@@ -8,12 +8,13 @@ on:
     - cron: '17 5 * * 1'
 permissions:
   contents: read
+  actions: read
 concurrency:
-  group: arandu-ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: arandu-ci-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 # Política v6.2 (docs/RISK_BASED_CI.md): A/B → fast; C → fast + backend
 # (PostgreSQL real); D → full (matriz integral) + integration (Demo efêmera).
-# Main, agenda e execução manual são sempre D.
+# Main é revalidada no SHA integrado pelo diff do push; agenda/manual são D.
 jobs:
   classify:
     runs-on: ubuntu-24.04
@@ -34,6 +35,8 @@ jobs:
         with:
           node-version: 24
       - id: policy
+        env:
+          GITHUB_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
         run: node scripts/ci/classify-event.mjs
   full:
     needs: classify

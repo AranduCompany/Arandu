@@ -31,3 +31,13 @@ Claude continua responsável por UI, estilos e testes de interface; este lote al
 ## Restante
 
 A separação PR/main/release, eliminação do gargalo de seed, seleção por impacto de domínios, fixtures efêmeras, métricas comparáveis, classificação estrutural mais ampla e validação integral do SHA final seguem pendentes. O caminho rápido ainda executa `check:all`, build e navegador; logo não se deve projetar o objetivo de 80% a partir deste lote. Não afrouxar o orçamento de bundle nem tornar a matriz normativa passiva apenas pela extensão do arquivo.
+
+## Continuidade — classificação e main
+
+Reprodução local sobre `main@8492b5a6` e #374 `f0c579be`: #370 permanece D; #371 passa de D para C; #374 passa de D para B, com 5 de 33 suítes financeiras Chromium selecionadas (central, external-proposals, negotiation-board, portfolio e procurement); #375 permanece D porque o contrato introduz semântica de API e permissões. A diferença é seleção, não uma duração medida. O grafo foi construído sobre a árvore real da #374. Uma nova alteração nessa PR exige nova reprodução.
+
+A main é reclassificada no diff integrado e executa os gates aplicáveis no próprio SHA; exige execução anterior da mesma CI, evento push na main, bem-sucedida no SHA anterior. Ausência de evidência, API indisponível, histórico inconsistente e outros casos não comprovados retornam D. Pushes da main não cancelam outros pushes; release manual e agenda continuam D. Sem alterações em rulesets ou hospedagem.
+
+Limitações: o caminho rápido continua executando `check:all` e builds; a descoberta unitária permanece conservadora em C; a regra histórica para scripts puros ainda precisa de análise transitiva mais forte. Não foram implementadas fixtures para substituir seed nem executado benchmark pós-mudança comparável. Os resultados da [execução integral anterior da PR #376](https://github.com/lucasweber1202/Arandu/actions/runs/46432626922) referem-se ao commit anterior, não comprovam o novo commit.
+
+O relatório `node scripts/ci/velocity-report.mjs lucasweber1202/Arandu 46432626922 ...` mediu 1.026 s de duração da tentativa e estimou 77 runner-minutes no run integral do commit anterior; 0 reruns. A classificação e o caminho crítico ficaram `null` no relatório por ausência de recibo/topologia suficiente: não inferir esses campos. Ainda não há medição equivalente do novo caminho rápido.
