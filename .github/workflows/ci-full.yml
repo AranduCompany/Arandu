@@ -158,7 +158,13 @@ jobs:
     needs: validate-source
     uses: ./.github/workflows/ci-browser.yml
     with:
-      browser_group: chromium_firefox
+      browser_group: chromium
+
+  validate-firefox:
+    needs: validate-source
+    uses: ./.github/workflows/ci-browser.yml
+    with:
+      browser_group: firefox
 
   validate-webkit:
     needs: validate-source
@@ -173,13 +179,14 @@ jobs:
       browser_group: safari
 
   browser-coverage:
-    needs: [validate-source, validate, validate-webkit, validate-safari]
+    needs: [validate-source, validate, validate-firefox, validate-webkit, validate-safari]
     if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
       BROWSER_PLAN: ${{ needs.validate-source.outputs.plan }}
-      BROWSER_CHROMIUM_FIREFOX: ${{ needs.validate.outputs.receipt }}
+      BROWSER_CHROMIUM: ${{ needs.validate.outputs.receipt }}
+      BROWSER_FIREFOX: ${{ needs.validate-firefox.outputs.receipt }}
       BROWSER_WEBKIT: ${{ needs.validate-webkit.outputs.receipt }}
       BROWSER_SAFARI: ${{ needs.validate-safari.outputs.receipt }}
     steps:
@@ -188,18 +195,24 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: scripts
-      - name: Check exact SHA and complete union of all three browser groups
+      - name: Check exact SHA and complete union of all four browser groups
         run: node scripts/ci-browser-coverage.mjs --job-outputs
 
+  # Duas partes por motor, equilibradas pela duração medida; juntas cobrem os
+  # cinco projetos da config de apresentação (scripts/ci-browser-groups.mjs).
   presentation:
     needs: validate-source
     runs-on: ubuntu-24.04
     timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [webkit, chromium_firefox]
     env:
       ARANDU_SITE_URL: https://arandu.example.com
       ARANDU_PRESENTATION_MODE: "true"
-      ARANDU_BROWSER_PROFILE_DIR: reports/ci-performance/presentation
-      ARANDU_BROWSER_GROUP: presentation
+      ARANDU_BROWSER_PROFILE_DIR: reports/ci-performance/presentation-${{ matrix.part }}
+      ARANDU_BROWSER_GROUP: presentation_${{ matrix.part }}
       VERCEL_ENV: preview
     steps:
       - name: Checkout
@@ -238,13 +251,13 @@ jobs:
           DEBIAN_FRONTEND: noninteractive
         run: |
           sudo "$(command -v node)" scripts/ci/apt-install.mjs --update-only
-          npx playwright install-deps chromium firefox webkit
+          npx playwright install-deps $(node --input-type=module -e "import {browserEngines} from './scripts/ci-browser-groups.mjs'; console.log(browserEngines(process.env.ARANDU_BROWSER_GROUP).join(' '))")
 
-      - name: Verify and install Chromium, Firefox and WebKit
+      - name: Verify and install the engines of this part
         timeout-minutes: 10
         env:
           PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT: '60000'
-        run: npx playwright install chromium firefox webkit
+        run: npx playwright install $(node --input-type=module -e "import {browserEngines} from './scripts/ci-browser-groups.mjs'; console.log(browserEngines(process.env.ARANDU_BROWSER_GROUP).join(' '))")
 
       - name: Verify browser launch and page rendering
         timeout-minutes: 2
@@ -263,12 +276,13 @@ jobs:
       - name: Build presentation for Safari layout smoke
         run: npm run pretest:e2e:presentation
       - name: Safari layout smoke
+        if: matrix.part == 'webkit'
         continue-on-error: true
         run: |
           mkdir -p reports/safari-layout
           npx playwright test --config playwright.presentation.config.js --project mobile-safari --grep 'comparação no celular|larguras estreitas' --reporter=list 2>&1 | tee reports/safari-layout/result.log
       - name: Retain early Safari layout evidence
-        if: always()
+        if: always() && matrix.part == 'webkit'
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -278,15 +292,15 @@ jobs:
             test-results
           if-no-files-found: ignore
           retention-days: 7
-      - name: Presentation journeys
+      - name: Presentation journeys (this part's projects)
         timeout-minutes: 25
-        run: npm run test:e2e:presentation
+        run: npm run test:e2e:presentation -- $(node --input-type=module -e "import {PRESENTATION_PARTS} from './scripts/ci-browser-groups.mjs'; console.log(PRESENTATION_PARTS[process.argv[1]].map(p=>'--project='+p).join(' '))" '${{ matrix.part }}')
       - name: Upload presentation browser evidence on failure
         if: failure()
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: arandu-presentation-evidence-${{ github.sha }}
+          name: arandu-presentation-evidence-${{ github.sha }}-${{ matrix.part }}
           path: |
             reports/playwright-presentation
             test-results

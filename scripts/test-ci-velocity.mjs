@@ -35,8 +35,9 @@ assert.equal(riskReceipt('ARANDU_RISK_RECEIPT '+JSON.stringify({sha:'a'.repeat(4
 assert.equal(riskReceipt('ARANDU_RISK_RECEIPT '+JSON.stringify({sha:'a'.repeat(40),risk:'A',reasons:[]})).passive,null);
 assert.equal(riskReceipt('ARANDU_RISK_RECEIPT '+JSON.stringify({sha:'a'.repeat(40),risk:'D',reasons:[],private:'DO_NOT_SERIALIZE'})).private,undefined);
 
-assert.deepEqual(browserEngines('chromium_firefox'),['chromium','firefox']);
-assert.throws(()=>browserEngines('firefox'));
+assert.deepEqual(browserEngines('chromium'),['chromium']);
+assert.deepEqual(browserEngines('firefox'),['firefox']);
+assert.throws(()=>browserEngines('chromium_firefox'),'grupo antigo não existe mais');
 assert.deepEqual(browserEngines('webkit'),['webkit']);
 assert.deepEqual(browserEngines('safari'),['webkit']);
 assert.throws(()=>browserEngines('typo'));
@@ -81,7 +82,7 @@ for(const filename of ['tests/e2e/perf-journey-weight.spec.js','tests/e2e/demo-w
 assert.equal(classifyChanges([{status:'modified',filename:'tests/e2e/finance-contract-os.spec.js'}]).risk,'B');
 assert.equal(classifyChanges([{status:'modified',filename:'tests/e2e/public-tour.spec.js'}]).risk,'B');
 
-const history={format_version:1,repository:'fixture/repo',run_id:1,head_sha:'a'.repeat(40),risk:'D',attempts:[100,120].map((seconds,i)=>({attempt:i+1,conclusion:'success',inherited_jobs:[],critical_path:{seconds},attempt_wall_seconds:seconds,jobs:['validate','webkit','safari'].map(name=>({name:name+' / browser'}))}))};
+const history={format_version:1,repository:'fixture/repo',run_id:1,head_sha:'a'.repeat(40),risk:'D',attempts:[100,120].map((seconds,i)=>({attempt:i+1,conclusion:'success',inherited_jobs:[],critical_path:{seconds},attempt_wall_seconds:seconds,jobs:['validate','firefox','webkit','safari'].map(name=>({name:name+' / browser'}))}))};
 const forecast=historicalEstimate([history,history],'D');assert.equal(forecast.seconds,110);assert.equal(forecast.samples,2,'duplicate attempts must not bias the estimate');assert.equal(forecast.empirical_p95_seconds,120);
 assert.throws(()=>historicalEstimate(history,'B'));
 for(const change of [a=>a.conclusion='failure',a=>a.critical_path=null,a=>a.inherited_jobs.push({name:'old'}),a=>a.jobs.pop(),a=>a.attempt_wall_seconds=-1]){const invalid=structuredClone(history);invalid.attempts.forEach(change);assert.throws(()=>historicalEstimate(invalid,'D'));}
