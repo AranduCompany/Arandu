@@ -203,19 +203,19 @@ function fingerprint(tables) {
   for (const [schema, table] of tables) out[`${schema}.${table}`] = psql(agg(`select * from ${schema}."${table}"`)).trim();
   return out;
 }
-/** Toda chave estrangeira de public verificada depois da carga com gatilhos desligados. */
-function foreignKeyViolations() {
+/** Toda chave estrangeira de public verificada depois da carga com gatilhos desligados (uma consulta só). */
+export function foreignKeyViolations() {
   const rows = psql(`select c.conname, c.conrelid::regclass, c.confrelid::regclass,
       (select string_agg(quote_ident(a.attname), ',' order by k.i) from unnest(c.conkey) with ordinality k(n,i) join pg_attribute a on a.attrelid=c.conrelid and a.attnum=k.n),
       (select string_agg(quote_ident(a.attname), ',' order by k.i) from unnest(c.confkey) with ordinality k(n,i) join pg_attribute a on a.attrelid=c.confrelid and a.attnum=k.n)
-    from pg_constraint c where c.contype='f' and c.connamespace='public'::regnamespace`).trim().split('\n').filter(Boolean);
-  const bad = [];
-  for (const row of rows) {
+    from pg_constraint c where c.contype='f' and c.connamespace='public'::regnamespace order by 1`).trim().split('\n').filter(Boolean);
+  if (!rows.length) return { checked: 0, bad: [] };
+  const checks = rows.map((row) => {
     const [name, child, parent, cols, refs] = row.split('|');
     const c = cols.split(','), r = refs.split(',');
-    const q = `select count(*) from ${child} x where ${c.map((col) => `x.${col} is not null`).join(' and ')} and not exists (select 1 from ${parent} y where ${c.map((col, i) => `y.${r[i]} = x.${col}`).join(' and ')})`;
-    if (Number(psql(q).trim())) bad.push(name);
-  }
+    return `select '${name.replace(/'/g, "''")}' as name where exists (select 1 from ${child} x where ${c.map((col) => `x.${col} is not null`).join(' and ')} and not exists (select 1 from ${parent} y where ${c.map((col, i) => `y.${r[i]} = x.${col}`).join(' and ')}))`;
+  });
+  const bad = psql(checks.join('\nunion all\n')).trim().split('\n').filter(Boolean);
   return { checked: rows.length, bad };
 }
 
