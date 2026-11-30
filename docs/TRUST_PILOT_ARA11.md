@@ -31,7 +31,11 @@ inspeção; configuração global e proteções adicionais não foram verificada
 A revisão exata não resolve sozinha corridas entre verificação e merge; cabe ao
 ruleset e a controles de identidade garantir a aplicação da política.
 
-## Ações administrativas necessárias: identidade antes da automação
+## Hipótese anterior: identidades por forks
+
+A avaliação abaixo foi revisada pela seção **Apps oficiais** ao final deste documento. Forks e contas adicionais são alternativas, não pré-requisitos já demonstrados.
+
+## Ações administrativas consideradas: identidade antes da automação
 
 1. Criar identidades GitHub separadas para cada agente, em contas que não sejam
    controladas por credenciais do proprietário. Executar os agentes em forks
@@ -69,3 +73,53 @@ O piloto passa a tratar alterações em `scripts/`, `tests/`, `vite.config.js` e
 conservador para esses caminhos, mas ainda não prova o fechamento transitivo
 completo de dependências executadas pelo CI; a separação de identidades e a
 revisão nativa de todas as PRs continuam necessárias.
+
+## Apps oficiais: avaliação anterior à criação de contas ou forks (30/11)
+
+A instalação `chatgpt-codex-connector` está disponível para o repositório atual.
+A API `GET /user/installations` informa permissões concedidas de escrita em
+`contents`, `pull_requests`, `actions`, `issues` e `workflows`; a listagem da
+instalação inclui `lucasweber1202/Arandu`. Isso demonstra acesso, não que esta
+sessão use exclusivamente a identidade da App: as PRs #383 e #385 aparecem
+como autor `lucasweber1202`, e `gh auth status` identifica a conta proprietária.
+O token atual deve ser tratado como credencial do proprietário. A API de
+instalações visíveis ao usuário não lista Claude; isso não prova que a App não
+esteja instalada por outro usuário. Não foram feitos testes de escrita como App.
+
+A [documentação do Claude](https://code.claude.com/docs/en/claude-code-on-the-web)
+descreve App e autenticação pelo `gh` do usuário como opções diferentes e diz
+que certas respostas são publicadas pela conta da pessoa. Portanto, App
+instalada ou commit atribuído a bot não provam que toda operação use apenas
+permissões da instalação. A [documentação do Codex](https://help.openai.com/en/articles/20001552-review-pull-requests-with-codex)
+também vincula alterações às permissões da conta conectada. Uma instalação de
+App pode ser uma identidade distinta, mas é necessário demonstrar qual token é
+usado para **push, abertura de PR, reviews e merge**, e que o agente não pode
+recuperar ou usar a credencial do proprietário. A concessão observada de
+`contents: write` e `pull_requests: write` não comprova ausência de merge ou de
+habilitação de auto-merge. A App não substitui a aprovação humana do owner.
+
+Sequência mínima recomendada, sem criar contas/forks de antemão:
+
+1. Owner confere nas configurações GitHub quais Apps oficiais estão instaladas
+   no Arandu, suas permissões efetivas e como cada ambiente de agente autentica.
+   Escolhe para piloto o fluxo oficial com credencial da App isolada; não expõe
+   token pessoal do owner aos agentes. Não remover a credencial desta sessão sem
+   planejar a continuidade do trabalho em andamento.
+2. Owner exige aprovação humana no ruleset da main, descarta revisões obsoletas
+   e protege alterações de CI/política; mantém quatro gates, base atualizada e
+   ausência de bypass. Confirma que sua própria revisão pode aprovar PR criada
+   pela App. **O ruleset atual exige zero aprovações.**
+3. Com PR de teste não crítica, verificar identidade efetiva de autoria e das
+   ações, isolamento do token, negação de alteração do ruleset e de acesso aos
+   secrets, aprovação do owner e invalidação após push. Testar se a App consegue
+   ativar auto-merge e fazer merge após os requisitos; não presumir negação só
+   por ter identidade diferente. Ensaio de ações de escrita requer ambiente e
+   autorização adequados.
+4. Se a App puder acionar auto-merge crítico, manter auto-merge global desligado
+   até haver controle comprovado por classe, ou limitar o agente com um mecanismo
+   nativo que se demonstre suficiente. Se a App ou o fluxo oficial não oferecer
+   o isolamento necessário, só então avaliar identidade/fork separado. A API
+   consultada não prova uma forma de dividir `contents: write` entre push e merge.
+
+Esses passos são propostas administrativas; não foram aplicados. O piloto Trust
+não substitui o ruleset, nem garante a identidade humana da aprovação.
