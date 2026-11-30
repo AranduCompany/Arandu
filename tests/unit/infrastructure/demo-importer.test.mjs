@@ -87,11 +87,13 @@ test('serialização canônica ignora a ordem das chaves', () => {
   assert.equal(canonicalJson({ b: 1, a: { d: 2, c: [3] } }), canonicalJson({ a: { c: [3], d: 2 }, b: 1 }));
 });
 
-test('seed valida o dataset antes da primeira leitura ou escrita em main()', () => {
+test('seed valida o dataset antes de main(), sem tocar o banco nem marcar provisionamento', () => {
   const src = fs.readFileSync('scripts/demo/seed.mjs', 'utf8');
-  const start = src.indexOf('async function main()');
-  const validation = src.indexOf('validateDataset({ ...data })', start);
-  const firstRead = src.indexOf('const marker =', start);
-  assert.ok(start >= 0 && validation > start, 'validação ausente em main()');
-  assert.ok(validation < firstRead, 'validação deve preceder a primeira leitura do banco');
+  const validation = src.indexOf('validateDataset({ ...data })');
+  const mainCall = src.indexOf('main().then(');
+  const firstRead = src.indexOf('const marker =');
+  assert.ok(validation > 0, 'validação ausente');
+  assert.ok(mainCall > validation, 'validação deve preceder a chamada de main()');
+  assert.ok(firstRead > 0, 'leitura do banco continua dentro de main()');
+  assert.ok(validation < src.indexOf('.catch(async (error)'), 'recusa do dataset não pode passar pelo caminho de falha do provisionamento');
 });
