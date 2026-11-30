@@ -167,11 +167,17 @@ console.log(`Risk policy v6.2: ${scenarios.length} scenarios (PR #314 → D/full
 // Semantic evidence cannot rewrite history, change limits, or disguise an
 // untrusted dependency as an ordinary test.
 const {isAppendOnlyImplementationRecord,testDependencyRisk} = await import('./risk-policy.mjs');
-// Accepted aggregate size is an effective threshold: even append-only growth
-// must retain the full path until its consequences are separately validated.
+// The growth log is history only: any content keeps it A and never raises the
+// effective limit (proved in test-build-size). The approved envelope, which is
+// the effective threshold, stays D whatever the change.
 for (const change of ['ordinary append','huge accepted value','rewritten history','removed limit','malformed json']) {
-  assert.equal(classifyChanges([{filename:'docs/perf/bundle-growth-log.json',status:'modified'}],{readBase:()=>'{\"entries\":[]}',readSource:()=>change}).risk,'D',change);
+  assert.equal(classifyChanges([{filename:'docs/perf/bundle-growth-log.json',status:'modified'}],{readBase:()=>'{\"entries\":[]}',readSource:()=>change}).risk,'A',change);
+  assert.equal(classifyChanges([{filename:'docs/perf/bundle-capacity-envelope.json',status:'modified'}],{readBase:()=>'{}',readSource:()=>change}).risk,'D',change);
 }
+assert.equal(classifyChanges([{filename:'docs/integration/ARANDU_14_CONTRACT.md',status:'modified'}],{readBase:()=>'',readSource:()=>''}).risk,'A','agent integration contract is documentation');
+assert.equal(classifyChanges([{filename:'docs/integration/deploy.md',status:'modified'}],{readBase:()=>'',readSource:()=>''}).risk,'D','critical terms still win');
+assert.equal(classifyChanges([{filename:'docs/perf/bundle-growth-log.json',status:'removed'}],{readBase:()=>'{}',readSource:()=>''}).risk,'D','removing the history stays D');
+assert.equal(classifyChanges([{filename:'docs/perf/bundle-growth-log.json',status:'modified'},{filename:'scripts/build-size.mjs',status:'modified'}],{readBase:()=>'{}',readSource:()=>'{}'}).risk,'D','log beside threshold code stays D');
 const matrix='existing\n';
 const addition='\n## Example (M1)\n\n| Capability | Estado | Evidência local | Limites |\n|---|---|---|---|\n| feature | M1 | tests | incomplete |\n';
 assert.equal(isAppendOnlyImplementationRecord(matrix,matrix+addition),true);

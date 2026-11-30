@@ -21,7 +21,7 @@ walk(dir);
 let profile = null;
 try { profile = JSON.parse(fs.readFileSync('reports/bundle-profile.json', 'utf8')); } catch { profile = null; }
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
-const result = assessBuildSize({ files, profile, growthLog: readJson('docs/perf/bundle-growth-log.json'), journeyBaseline: readJson('docs/perf/journey-js-baseline.json') });
+const result = assessBuildSize({ files, profile, growthLog: readJson('docs/perf/bundle-growth-log.json'), journeyBaseline: readJson('docs/perf/journey-js-baseline.json'), envelope: readJson('docs/perf/bundle-capacity-envelope.json') });
 
 console.log('Arandu Build Size Check');
 for (const key of Object.keys(result.limits)) console.log(`${key}: ${result.metrics[key]} / ${result.limits[key]} bytes (hard limit)`);

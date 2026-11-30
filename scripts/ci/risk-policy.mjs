@@ -55,7 +55,7 @@ const FUNCTIONAL_DOCS = new Set([
   'FINANCIAL_INSTITUTIONAL_DECLINE_V2', 'FINANCIAL_PASSPORT_ENTITIES', 'FINANCIAL_EMAIL_TEMPLATES',
   'PUBLIC_TOUR', 'DEMO_WORK_OS_V3', 'DEMO_WORK_OS_V3_REVIEW', 'DEMO_WORKSPACE_V2_REVIEW',
 ]);
-const FUNCTIONAL_DOC = /^docs\/(?:(?:guides|help)\/[a-z0-9-]+\.md|claude-[a-z0-9-]+-\d{4}-\d{2}-\d{2}\.md)$/;
+const FUNCTIONAL_DOC = /^docs\/(?:(?:guides|help)\/[a-z0-9-]+\.md|integration\/[A-Z0-9_]+\.md|claude-[a-z0-9-]+-\d{4}-\d{2}-\d{2}\.md)$/;
 
 // Conteúdo proibido num módulo puro: rede, ambiente, DOM, armazenamento,
 // escrita, avaliação dinâmica. Import só relativo e dentro de lib/finance.
@@ -191,6 +191,9 @@ function classifyPath(path, { status, readSource }) {
   // Critical path terms above still win. SVG/HTML/JSON/Markdown stay closed.
   if (/^docs\/evidence\/[a-z0-9_./-]+\.(?:png|jpg|webp)$/.test(path)) return { risk: 'A', why: 'passive raster test evidence' };
   if (/^(?:README|CHANGELOG)\.md$/.test(path)) return { risk: 'A', why: 'explanatory doc' };
+  // Histórico de crescimento do bundle: só justificativa. O limite efetivo vem
+  // de docs/perf/bundle-capacity-envelope.json, que segue crítico (default D).
+  if (path === 'docs/perf/bundle-growth-log.json' && status !== 'removed') return { risk: 'A', why: 'bundle growth history (does not set the effective limit)' };
   const doc = path.match(/^docs\/([A-Za-z0-9_]+)\.md$/);
   if ((doc && FUNCTIONAL_DOCS.has(doc[1])) || FUNCTIONAL_DOC.test(path)) return { risk: 'A', why: 'functional doc' };
   if (/^finance\/(?:style\.css|src\/icons\.svg)$/.test(path)) return { risk: 'A', why: 'style/asset' };

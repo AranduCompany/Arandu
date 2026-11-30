@@ -4,8 +4,10 @@
 //   * produto  — o que Oficial, Staging/Pilot e a Demo canônica (ARANDU_ENV=demo)
 //     publicam. Mesmo código em todo build. Desde 05/11/2026 o agregado de JS
 //     (800.000) é INDICADOR DE CAPACIDADE do catálogo, não teto de performance:
-//     passar dele exige registro em docs/perf/bundle-growth-log.json (valor
-//     aceito, justificativa, baseline de jornadas registrada). Sem registro, falha.
+//     passar dele só é aceito até o envelope aprovado em
+//     docs/perf/bundle-capacity-envelope.json (superfície crítica, autorização
+//     explícita). docs/perf/bundle-growth-log.json é histórico/justificativa e
+//     não altera o limite efetivo.
 //     Performance é protegida por rota/arquivo (hard) e pelo peso REAL por
 //     jornada (scripts/perf/measure-journeys.mjs + baseline com tolerância).
 //   * sandbox  — camada legada que só existe em build demonstrativo explícito
@@ -79,7 +81,7 @@ export function routeSizes(profile) {
  * @param {{ files: {name: string, size: number}[], profile: object|null }} input
  *   `files`: todo arquivo publicado em dist (caminho relativo a dist).
  */
-export function assessBuildSize({ files, profile, growthLog = null, journeyBaseline = null }) {
+export function assessBuildSize({ files, profile, growthLog = null, journeyBaseline = null, envelope = null }) {
   const problems = [];
   if (!profile || !Array.isArray(profile.chunks)) problems.push('reports/bundle-profile.json ausente ou inválido: rode o build antes do check (falha fechada).');
   const sandboxFiles = new Set((profile?.chunks || []).filter(sandboxChunk).map((chunk) => chunk.file));
@@ -106,7 +108,7 @@ export function assessBuildSize({ files, profile, growthLog = null, journeyBasel
   const warnings = [...Object.keys(LIMITS), ...Object.keys(CAPACITY)]
     .filter((key) => { const cap = LIMITS[key] ?? CAPACITY[key]; return metrics[key] <= cap && metrics[key] > cap * HEALTHY_RATIO; })
     .map((key) => `${key} acima do envelope saudável (${Math.round((metrics[key] / (LIMITS[key] ?? CAPACITY[key])) * 100)}% do ${key in LIMITS ? 'hard limit' : 'indicador de capacidade'}): reaja antes de encostar no limite.`);
-  const capacity = assessCapacity(metrics, growthLog, journeyBaseline);
+  const capacity = assessCapacity(metrics, growthLog, journeyBaseline, envelope);
   problems.push(...capacity.problems); warnings.push(...capacity.warnings);
   return { metrics, limits: LIMITS, capacity: CAPACITY, accepted: capacity.accepted, routes, largestRoute: largestRoute[0], problems, warnings, ok: problems.length === 0 };
 }
@@ -118,17 +120,19 @@ export function assessBuildSize({ files, profile, growthLog = null, journeyBasel
  * real foi medido antes de aceitar o crescimento). Cada novo crescimento acima
  * do último valor aceito exige nova entrada — o número não sobe sozinho.
  */
-export function assessCapacity(metrics, growthLog, journeyBaseline) {
+// Limite efetivo do agregado = envelope aprovado (docs/perf/bundle-capacity-envelope.json,
+// superfície crítica). O histórico (bundle-growth-log.json) só documenta e
+// justifica: nenhuma entrada dele amplia o limite efetivo.
+export function assessCapacity(metrics, growthLog, journeyBaseline, envelope = null) {
   const problems = []; const warnings = [];
   const value = metrics.javascript; const cap = CAPACITY.javascript;
   if (value <= cap) return { problems, warnings, accepted: null };
-  const entries = Array.isArray(growthLog?.entries) ? growthLog.entries : [];
-  const latest = entries.at(-1);
+  const limit = envelope?.javascript_bytes;
   const dates = new Set((journeyBaseline?.history || []).map((h) => h.date));
-  if (!latest) problems.push(`javascript: ${value} > ${cap} bytes (indicador de capacidade) sem registro em docs/perf/bundle-growth-log.json`);
-  else if (!Number.isSafeInteger(latest.accepted) || latest.accepted < value) problems.push(`javascript: ${value} bytes acima do último valor aceito (${latest.accepted}); registre nova entrada justificada`);
-  else if (typeof latest.reason !== 'string' || latest.reason.trim().length < MIN_GROWTH_REASON) problems.push(`javascript: entrada de crescimento sem justificativa (>= ${MIN_GROWTH_REASON} caracteres)`);
-  else if (!dates.has(latest.journeyBaseline)) problems.push(`javascript: entrada de crescimento não aponta uma baseline de jornadas registrada (journeyBaseline=${latest.journeyBaseline ?? '—'})`);
-  else warnings.push(`javascript: ${value} bytes acima do indicador de capacidade ${cap} (aceito até ${latest.accepted} em ${latest.date}: ${latest.reason.trim()})`);
-  return { problems, warnings, accepted: latest?.accepted ?? null };
+  const latest = (Array.isArray(growthLog?.entries) ? growthLog.entries : []).at(-1);
+  if (!Number.isSafeInteger(limit) || limit < cap) problems.push(`javascript: ${value} > ${cap} bytes (indicador de capacidade) sem envelope aprovado válido em docs/perf/bundle-capacity-envelope.json`);
+  else if (value > limit) problems.push(`javascript: ${value} bytes acima do envelope aprovado (${limit}); ampliar o envelope exige autorização e é mudança crítica`);
+  else if (!dates.has(envelope.journeyBaseline)) problems.push(`javascript: envelope não aponta uma baseline de jornadas registrada (journeyBaseline=${envelope.journeyBaseline ?? '—'})`);
+  else warnings.push(`javascript: ${value} bytes acima do indicador de capacidade ${cap}, dentro do envelope aprovado ${limit} (${envelope.approved_on})${latest?.reason ? `; último registro histórico: ${String(latest.reason).trim()}` : ''}`);
+  return { problems, warnings, accepted: Number.isSafeInteger(limit) ? limit : null };
 }
