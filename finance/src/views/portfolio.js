@@ -349,3 +349,5 @@ function guaranteeForm(ctx, entities, guarantee = null, result = null) {
   } });
 }
 
+
+// Benchmark sintético Velocity 10.3 (não mergear): mede o caminho proporcional.
