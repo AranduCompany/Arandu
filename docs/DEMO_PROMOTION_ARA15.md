@@ -1,95 +1,90 @@
-# ARA-15 — inspeção e promoção da Demo
+# ARA-15 — publicação controlada da Demo
 
-`demo-promotion-inspect.yml` executa `operate.mjs inspect` somente por dispatch
-na main, com concorrência serializada e sem alterar domínio. Reusa o deployment
-production já construído do projeto `arandu-demo`; verifica SHA atual da main,
-run oficial `push` de `ci.yml`, jobs e check-runs exatos (IDs, origem Actions,
-SHA e conclusão), dados do deployment e alias pela API autenticada do Vercel,
-liveness/readiness do URL imutável e preflight real somente leitura da Demo
-(schema e dados). Não instala dependências nem cria build.
+## Estado e pré-requisitos
 
-O environment `demo` já existe e tem secrets da Demo; para a inspeção completa,
-o proprietário deverá configurar nele `VERCEL_DEMO_TOKEN` com acesso apenas ao
-projeto Demo, se o plano permitir. Não copiar o token para o chat. O token e o
-acesso de leitura ao banco são privilegiados: usar somente código revisado na
-main. Se a plataforma não fornecer escopo por projeto, registrar o risco e não
-conceder token com acesso a Production ao processo. Nenhuma credencial foi criada.
+A Demo é o projeto Vercel `arandu-demo` (`prj_gNlaSRgQ7p6x6518q1fUmfzKNi6U`),
+e seu domínio público é `arandu-demo.vercel.app`. Não usar o projeto Production
+`arandu`. Em 30/11/2026 o alias apontava para
+`dpl_4DT1aWK2mE7Q1fjWqGrgcKrYqapN`, SHA
+`ffbfe7f7e57b5e7addfce6172266e78a91b5ea3e`. O conector não expõe a flag
+`autoAssignCustomDomains`; sua configuração e eficácia **não foram comprovadas**.
+Não presumir que um novo build não assumirá o domínio. Até confirmar a proteção,
+o owner preserva o deployment atual e não inicia publicação.
 
-`operate.mjs promote` contém chamadas à API nativa de promoção e rollback e
-revalida candidato, gates, schema, smoke, SHA e alias antes da escrita. O comando
-está **bloqueado no código**, independentemente de entradas e variáveis. Uma
-mudança revisada é necessária para desbloqueá-lo, após demonstrar que a proteção
-contra auto-atribuição continua eficaz durante e após a promoção e estabelecer
-um mecanismo de exclusão mútua também contra operadores externos. A concorrência
-do Actions só serializa este workflow; não impede um push à main, outro workflow
-ou ação no dashboard entre a última leitura e a promoção. Também falta provar a
-operação de rollback no plano, e uma aprovação do owner para a execução real.
-O código não é garantia transacional: o Vercel não oferece aqui CAS do alias.
+## Procedimento manual, sem rebuild redundante
 
-A chamada nativa de promoção pode reativar a autoatribuição; há um [relato aberto
-no projeto Vercel](https://github.com/vercel/vercel/issues/15095). Não foi
-reproduzido no projeto Demo. Aplicar PATCH depois da promoção deixaria uma janela
-de publicação e alteraria configuração administrativa, por isso não foi feito.
-A resposta resumida do conector não expõe `autoAssignCustomDomains`; confirmar
-no dashboard e em um deployment posterior, sem alterar o alias. Não foi possível
-acessar o dashboard nesta sessão. Até provar o comportamento, não promover nem
-considerar o release automatizado seguro.
+Este é um procedimento de operação do owner, não uma garantia automática nem
+uma autorização para este agente publicar. Ele depende de controle exclusivo do
+owner sobre a janela de publicação e de comprovação prévia de que novos builds
+não recebem o domínio automaticamente. Se qualquer evidência faltar, parar.
 
-Evidência de 30/11: o alias público aponta a `dpl_4DT1aWK2mE7Q1fjWqGrgcKrYqapN`,
-SHA `ffbfe7f7e57b5e7addfce6172266e78a91b5ea3e`. CI `46514256221` terminou
-com sucesso e os quatro checks foram correlacionados com seus jobs. O endpoint
-imutável `/api/health` respondeu 200 com identidade Demo e SHA correto, mas
-`/api/health?probe=ready` respondeu 503: candidato não elegível. Não houve teste
-de promoção ou rollback hospedado. Production e alias não foram alterados.
-O log de runtime da própria Demo atribuiu o 503 a
-`supabase_rest:access_blocked,critical_rpcs:not_run`. Isso identifica a etapa
-bloqueada, não sua causa de configuração; nenhuma alteração foi feita no banco.
+1. Owner confirma no painel da Demo, e em teste controlado sem afetar o domínio,
+   que o novo deployment ficará sem o alias; identifica o deployment público e
+   verifica que ele está READY e disponível para rollback. Registra IDs e URLs.
+   Um teste pendente ou um conflito de alias é NO-GO; não remover o alias público.
+2. Owner combina uma janela única, suspende merges/pushes na `main` e outras
+   promoções/rollbacks até terminar, inclusive operações manuais no dashboard.
+   Sem capacidade de assegurar exclusividade, não publicar: a releitura não é
+   uma operação atômica e não impede mudanças externas.
+3. Consulta o SHA completo atual da `main`; seleciona no projeto Demo um
+   deployment **production** já construído, READY, originado do repositório e
+   desse SHA e da branch `main`. Compara com a API/painel, não só com o nome da
+   URL. Preview promovido pode gerar outro build e não é o artefato testado.
+4. No GitHub, verifica a execução oficial `push` de `Arandu CI` (`ci.yml`) para
+   o mesmo SHA integrado, última execução e resultado, e os quatro jobs exigidos
+   concluídos com sucesso na execução correspondente. Verifica aprovação e base
+   atuais da PR integrada. Evidências de outra PR/SHA ou falha/cancelamento = NO-GO.
+5. Faz smoke na URL imutável: `/api/health` e `/api/health?probe=ready` devem
+   responder 200 e identificar `demo`, Supabase, branch `main` e o mesmo SHA.
+   Executa o preflight **somente leitura** existente
+   `scripts/demo/hosted-preflight.mjs --expected-sha=<SHA> --phase=status`
+   usando credenciais Demo já disponíveis em ambiente confiável e
+   `ARANDU_DEMO_APP_URL` apontando para a URL imutável validada. Exige READY,
+   schema compatible e sem migrations pendentes; sem credenciais/evidência,
+   NO-GO. Não imprimir secrets ou alterar schema. O catálogo não comprova corpos
+   ou grants de todas as RPCs; alterações de schema/RLS/finanças exigem também
+   evidências apropriadas dos gates de banco para o mesmo SHA.
+6. Imediatamente antes da ação, relê `main`, deployment, CI e alias público;
+   se algum mudou, cancela e reinicia. Owner autoriza a publicação explícita.
+   Usa o mecanismo nativo de promoção Vercel do **deployment production já
+   testado**, sem rebuild, somente após comprovar que a atribuição automática
+   permanecerá segura após a ação. Há [relato de regressão](https://github.com/vercel/vercel/issues/15095)
+   em que promoção reativa autoatribuição; não foi reproduzido aqui. Se não for
+   possível comprovar essa condição, manter o alias atual e parar. Não usar
+   Force Promote para contornar checks; não alterar settings como parte do fluxo.
+7. Confirma que o alias público aponta ao ID escolhido e repete health/readiness
+   no domínio com SHA exato. Se falhar, verifica primeiro que o alias ainda aponta
+   ao candidato; só então o owner usa o rollback nativo para o ID previamente
+   registrado e confirma alias e health. Se o alias mudou por outro operador,
+   interrompe e investiga; não sobrescrever. Registrar evidências e resultado.
 
-## Investigação do readiness e Deployment Checks (30/11)
+Rollback e promoção não foram ensaiados nesta sessão. O procedimento fica
+bloqueado se a garantia de autoatribuição, exclusividade ou rollback não puder
+ser demonstrada. Sem CAS no alias, a janela exclusiva é essencial.
 
-O readiness do mesmo deployment e do domínio público voltou a HTTP 200, com
-`ready`, ambiente `demo` e o mesmo SHA `ffbfe7f7e57b5e7addfce6172266e78a91b5ea3e`,
-sem mudança feita nesta investigação. Os logs de gateway do projeto Demo
-registraram um `GET /rest/v1/` HTTP 401 com `PostgREST; error=PGRST303` e outro
-HTTP 200 para essa rota. A comparação no próprio serviço de logs indicou a mesma
-chave nas duas requisições e em leituras `fin_settings` bem-sucedidas; apenas o
-tipo `sb_secret_` e o resultado da comparação foram consultados, não o valor ou
-hash da chave. [PGRST303](https://supabase.com/docs/guides/api/rest/postgrest-error-codes)
-significa falha de parsing ou validação de claims JWT. Não há evidência suficiente
-para atribuir a causa exata ao gateway, PostgREST, cache ou credencial. É uma
-observação pontual, não prova de estabilidade; manter monitoramento e coletar o
-`sb-request-id`, horário e erro sanitizado se ocorrer novamente.
+## Deployment Checks: otimização nativa
 
-O código publicado já chama `supabaseApiKeyHeaders`: para `sb_secret_` envia
-`apikey` e não envia a chave opaca como Bearer; para JWT legado envia ambos. Isso
-segue a [documentação de chaves](https://supabase.com/docs/guides/getting-started/api-keys).
-A [mudança de OpenAPI](https://supabase.com/changelog/42949-breaking-change-removing-access-to-openapi-spec-via-the-anon-key)
-restringiu o catálogo para `anon`/publishable e preserva secret/service role; o
-401 observado com `sb_secret_` não comprova que essa mudança seja a causa. Não
-foram alterados headers, banco, credenciais ou critérios de readiness. O teste
-adversarial novo verifica que 401 no catálogo continua bloqueando o readiness e
-as RPCs, mesmo quando schema/marker respondem.
+[Deployment Checks](https://vercel.com/docs/deployment-checks) podem aguardar
+GitHub Checks do commit e publicar o build existente, evitando orquestrador
+próprio. Sua disponibilidade/configuração no plano atual não foi confirmada.
+Antes de adotá-los: verificar no painel da Demo, associar os quatro gates e um
+smoke/schema do deployment com identidade e SHA comprovados, testar candidato
+falho e obsoleto, bypass, concorrência e rollback. GitHub Checks exigem
+atribuição automática ativa; não ativá-la até provar os checks e ausência de
+janela insegura. Caso indisponíveis, seguir o procedimento manual acima após seus
+pré-requisitos. A integração automática fica no backlog, não é requisito para
+preparar o procedimento manual nem deve ser declarada concluída sem o piloto.
 
-A alternativa preferencial a investigar é [Vercel Deployment Checks](https://vercel.com/docs/deployment-checks):
-Vercel constrói uma vez, aguarda os GitHub Checks do SHA e atribui o domínio
-quando os checks obrigatórios passam. Isso pode eliminar o orquestrador de
-promoção, **mas ainda não cobre automaticamente** o smoke do deployment imutável,
-compatibilidade real de schema, bloqueio de commit obsoleto, identidade das
-evidências e rollback. Para o smoke/schema, um workflow confiável na main deve
-correlacionar por API autenticada o deployment e o SHA, executar probes somente
-leitura e emitir um status exclusivo do projeto/ambiente; o disparo de evento
-não é evidência por si. Avaliar colisões de checks, múltiplos deployments por SHA,
-forged statuses, force-promote/bypass e como Vercel trata candidatos antigos
-antes de ativar. A documentação Vercel exige auto-aliasing ligado para GitHub
-Checks, enquanto a Demo teve autoatribuição desligada: não mudar essa configuração
-antes de preparar e provar os checks, para evitar janela sem proteção.
+## Incidente de readiness
 
-Administração mínima proposta: verificar disponibilidade dos GitHub Deployment
-Checks no plano e na integração GitHub atual; verificar no painel somente da
-Demo o estado real de autoatribuição, checks e quem pode fazer force-promote;
-revisar o teste de SHA/schema/smoke e seu vínculo ao deployment; depois executar
-um piloto controlado com candidato válido, falho e obsoleto e ensaio de rollback
-sem atingir Production. Eventual ativação de checks/autoalias exige procedimento
-administrativo autorizado e prova de que o deployment público permanece seguro.
-O conector disponível não expôs a configuração de checks nem a flag; nenhuma
-alteração administrativa ou de alias foi feita.
+O readiness respondeu 503 em 30/11 com `supabase_rest:access_blocked` e
+`critical_rpcs:not_run`, depois voltou a 200 no mesmo deployment/SHA sem mudança
+nesta sessão. Gateway registrou 401 `PGRST303` no catálogo e 200 posterior com
+a mesma chave do tipo `sb_secret_`; causa exata não determinada. O helper já usa
+`apikey` para chave opaca, conforme documentação. O readiness permanece
+fail-closed; se reincidir, registrar hora e `sb-request-id` para investigação,
+sem expor ou rotacionar chaves. A mudança Supabase para OpenAPI anônima não
+explica por si só este evento com chave secret.
+
+A camada experimental de promoção automática criada nesta PR foi retirada do
+escopo: não é necessária para esse fluxo e não foi validada em ambiente real.
