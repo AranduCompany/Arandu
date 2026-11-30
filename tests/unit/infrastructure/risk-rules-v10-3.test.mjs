@@ -53,3 +53,14 @@ test('teste de contrato de API registrado é C; injeções seguem D', () => {
   unregistered.scripts['check:finance'] = unregistered.scripts['check:finance'].replace(`node ${CRM} && `, '');
   assert.equal(risk(CRM, { 'package.json': JSON.stringify(unregistered) }), 'D', 'teste não executado pelo gate não reduz classe');
 });
+
+test('código só de servidor não arrasta suítes de navegador; importado pelo frontend amplia', async () => {
+  const { serverOnly, buildImportGraph } = await import('../../../scripts/ci/surfaces.mjs');
+  const graph = buildImportGraph('.');
+  assert.equal(serverOnly('lib/api/domains/finance.mjs', graph), true);
+  assert.equal(serverOnly('lib/finance/format.mjs', graph), false, 'lib/finance vai para o bundle');
+  const fake = { ...graph, importers: new Map([['lib/api/domains/x.mjs', new Set(['finance/src/views/x.js'])]]) };
+  assert.equal(serverOnly('lib/api/domains/x.mjs', fake), false, 'se o frontend importar, deixa de ser só servidor');
+  const serve = disk('scripts/serve-dist.mjs');
+  assert.match(serve, /pathname\.startsWith\('\/api\/finance\/'\)[\s\S]{0,200}writeHead\(401/, 'premissa: servidor de teste sem backend');
+});
