@@ -446,7 +446,14 @@ test('plano de renovações filtra por entidade jurídica e busca, e avisa cober
   await setup(page, { overview: { ...OVERVIEW, contracts, tasks: [] } });
   await page.route('**/api/finance/entities*', (route) => route.fulfill({ json: { ok: true, rows: [{ id: ENT, legal_name: 'Vitta Varejo Ltda', short_name: 'Vitta Varejo', kind: 'subsidiary', parent_id: null, status: 'active' }], scope: 'group', can_admin: true } }));
   await page.route('**/api/finance/contracts?*', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'falha' }) }));
+  // The partial-coverage fallback is only rendered after renewal-operations
+  // responds. Synchronize with that request rather than timing the assertion
+  // from navigation (WebKit may still be rendering the 200-contract fixture).
+  const renewalResponse = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === '/api/finance/renewal-operations'
+      && response.request().method() === 'GET');
   await page.goto('/finance/contracts.html#plano-renovacoes');
+  expect((await renewalResponse).status()).toBe(503);
   const plan = page.locator('#plano-renovacoes');
   await expect(plan).toContainText('a carteira completa não foi lida');
   await plan.getByLabel('Plano de renovações: entidade jurídica').selectOption(ENT);
