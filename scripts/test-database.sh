@@ -19,6 +19,25 @@ database_url() {
   printf '%s/%s' "${base_url%/*}" "$name"
 }
 
+# Os bancos clean/upgrade/fresh são independentes: cada passo "para todo banco"
+# roda um processo por banco, em paralelo, preservando a ordem das migrations
+# dentro de cada banco e com barreira entre passos. A saída de cada banco é
+# impressa inteira, em ordem; qualquer falha reprova o passo (fail-closed).
+for_each_db() {
+  local step="$1"; shift
+  local pids=() logs=() db log status=0 index
+  for db in "$@"; do
+    log="$(mktemp)"
+    ( set -euo pipefail; current_db="$db"; "$step" ) >"$log" 2>&1 &
+    pids+=("$!"); logs+=("$log")
+  done
+  for index in "${!pids[@]}"; do
+    if ! wait "${pids[$index]}"; then status=1; echo "falha em ${step} (banco ${index})" >&2; fi
+    cat "${logs[$index]}"; rm -f "${logs[$index]}"
+  done
+  return "$status"
+}
+
 apply_file() {
   local database="$1"
   local file="$2"
@@ -614,18 +633,19 @@ apply_file "$fresh_db" "ops/sql/pilot-isolation-canary.sql"
 apply_file "$fresh_db" "ops/sql/post-migration-probes.sql"
 
 # Current security patch and compatible rollback/forward-fix on both paths.
-for current_db in "$upgrade_db" "$fresh_db"; do
+loop_step_1() {
   apply_file "$current_db" "docs/supabase-financial-decision-authorization.sql"
   apply_file "$current_db" "docs/rollback/supabase-financial-decision-authorization.rollback.sql"
   apply_file "$current_db" "docs/supabase-financial-decision-authorization.sql"
   apply_file "$current_db" "docs/supabase-financial-decision-authorization.sql"
   node "$root_dir/tests/database/decision-membership-race.mjs" "$(database_url "$current_db")"
   apply_file "$current_db" "ops/sql/post-migration-probes.sql"
-done
+}
+for_each_db loop_step_1 "$upgrade_db" "$fresh_db"
 node "$root_dir/tests/database/pilot-schema-upgrade.mjs" "$base_url"
 
 # External ingestion: additive upgrade, pre-data rollback and reapply on both paths.
-for current_db in "$upgrade_db" "$fresh_db"; do
+loop_step_2() {
   # Newer source adapters must be rolled back before their underlying ingestion view.
   if [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select exists(select 1 from information_schema.columns where table_schema='public' and table_name='fin_contracts' and column_name='import_request_key')")" == t ]]; then
     apply_file "$current_db" "docs/rollback/supabase-financial-contract-import-integrity.rollback.sql"
@@ -641,11 +661,12 @@ for current_db in "$upgrade_db" "$fresh_db"; do
   node "$root_dir/tests/database/external-proposal-concurrency.mjs" "$(database_url "$current_db")"
   apply_file "$current_db" "ops/sql/post-migration-probes.sql"
   apply_file "$current_db" "ops/sql/pilot-isolation-canary.sql"
-done
+}
+for_each_db loop_step_2 "$upgrade_db" "$fresh_db"
 
 
 # Derived projection: clean/upgrade, idempotence and compatible rollback.
-for current_db in "$clean_db" "$upgrade_db" "$fresh_db"; do
+loop_step_3() {
   apply_file "$current_db" "docs/supabase-financial-relationship-continuity.sql"
   apply_file "$current_db" "docs/supabase-financial-relationship-continuity.sql"
   apply_file "$current_db" "docs/rollback/supabase-financial-relationship-continuity.rollback.sql"
@@ -653,22 +674,24 @@ for current_db in "$clean_db" "$upgrade_db" "$fresh_db"; do
   apply_file "$current_db" "tests/database/financial-relationship-continuity.sql"
   apply_file "$current_db" "ops/sql/post-migration-probes.sql"
   apply_file "$current_db" "ops/sql/pilot-isolation-canary.sql"
-done
+}
+for_each_db loop_step_3 "$clean_db" "$upgrade_db" "$fresh_db"
 
 # Typed external decisions: additive upgrade, guarded rollback, reapply and full flow.
-for current_db in "$clean_db" "$upgrade_db" "$fresh_db"; do
+loop_step_4() {
   apply_file "$current_db" "docs/supabase-financial-external-decision.sql"
   apply_file "$current_db" "docs/rollback/supabase-financial-external-decision.rollback.sql"
   apply_file "$current_db" "docs/supabase-financial-external-decision.sql"
   apply_file "$current_db" "docs/supabase-financial-external-decision.sql"
   apply_file "$current_db" "tests/database/financial-external-decision.sql"
   node "$root_dir/tests/database/external-decision-concurrency.mjs" "$(database_url "$current_db")"
-done
+}
+for_each_db loop_step_4 "$clean_db" "$upgrade_db" "$fresh_db"
 
 # Contract import intents (#276) on top of external decisions: clean, upgrade and
 # fresh paths, pre-use rollback restoring the decision marker, reapply twice,
 # SQL contract and real concurrency (eight retries, revocation, used rollback refused).
-for current_db in "$clean_db" "$upgrade_db" "$fresh_db"; do
+loop_step_5() {
   apply_file "$current_db" "docs/supabase-financial-contract-import-integrity.sql"
   apply_file "$current_db" "docs/rollback/supabase-financial-contract-import-integrity.rollback.sql"
   [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-external-decision-1 ]] || { echo "Rollback da intenção contratual não restaurou o marker da decisão externa" >&2; exit 1; }
@@ -679,11 +702,12 @@ for current_db in "$clean_db" "$upgrade_db" "$fresh_db"; do
   apply_file "$current_db" "ops/sql/post-migration-probes.sql"
   apply_file "$current_db" "ops/sql/pilot-isolation-canary.sql"
   [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-contract-import-integrity-1 ]] || { echo "Marker final diferente de financial-contract-import-integrity-1" >&2; exit 1; }
-done
+}
+for_each_db loop_step_5 "$clean_db" "$upgrade_db" "$fresh_db"
 
 # Provider receipts: every canonical installation path, rollback before use,
 # reapply, adversarial SQL and independent concurrent sessions.
-for current_db in "$clean_db" "$upgrade_db" "$fresh_db"; do
+loop_step_6() {
   apply_file "$current_db" "docs/supabase-financial-provider-intent-integrity.sql"
   apply_file "$current_db" "docs/rollback/supabase-financial-provider-intent-integrity.rollback.sql"
   [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-contract-import-integrity-1 ]] || exit 1
@@ -694,21 +718,23 @@ for current_db in "$clean_db" "$upgrade_db" "$fresh_db"; do
   apply_file "$current_db" "ops/sql/post-migration-probes.sql"
   apply_file "$current_db" "ops/sql/pilot-isolation-canary.sql"
   [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-provider-intent-integrity-1 ]] || exit 1
-done
+}
+for_each_db loop_step_6 "$clean_db" "$upgrade_db" "$fresh_db"
 
 echo "Arandu Database Integration Tests"
 echo "Instalação limpa, upgrade, reaplicação, rollback, RLS, transações, pedidos, invariantes PR38, outbox, fencing de workers, retenção, procurement financeiro e operação real do piloto (convite, janela de envio, aviso de renovação), finance_ops, destinatário do convite superfície exposta ao PostgREST (fidelidade aos default privileges do Supabase, matriz adversarial entre tenants) aviso ao próximo aprovador da cadeia Financial Passport (proveniência, histórico, snapshot imutável na RFQ, negação a provedor e a outro tenant) multi-entity (escopo por entidade, RLS, guarda de escrita, consolidação, trilha, rollback) Contract Center v2 (importado com próxima ação, duplicado e principal incoerente recusados, prorrogação reabre o ciclo de renovação, decisão presa à versão vista e envio × decisão sem deadlock em duas sessões reais, sessão revogada recusada no PostgREST, termos versionados, aditivo imutável, marcos idempotentes) Policy & Approval Engine v2 (precedência grupo/entidade, versão imutável, snapshot, SoD, exceção, delegação, prazos, rollback) e Public API v1/Webhooks (credencial por hash, escopo+entidade, keyset, idempotência, outbox mínimo, lease/backoff/dead-letter/replay, rollback) e Enterprise SSO (domínio verificado, autorização fail-closed, revogação de sessões, enforcement, rollback) e Data Governance (retenção versionada com hold, lote e rerun, export isolado sem segredo, offboarding com revogação idempotente, rollback só sem uso) e aposentadoria da vertical de arte (recusa sem export reconhecido, estado final sem arte, financeiro intacto, reaplicação, instalação limpa em uma passada) e intenção persistente de registro contratual (recibo por chave, replay, conflito material, responsável elegível, oito retries concorrentes, rollback só antes do uso) aprovados."
 
 # Versioned origin and confirmed opportunity outcome, after the older suites.
-for current_db in "$clean_db" "$upgrade_db" "$fresh_db"; do
+loop_step_7() {
   apply_file "$current_db" "docs/supabase-financial-negotiation-continuity.sql"
   apply_file "$current_db" "docs/rollback/supabase-financial-negotiation-continuity.rollback.sql"
   apply_file "$current_db" "docs/supabase-financial-negotiation-continuity.sql"
   apply_file "$current_db" "docs/supabase-financial-negotiation-continuity.sql"
   apply_file "$current_db" "tests/database/financial-negotiation-continuity.sql"
-done
+}
+for_each_db loop_step_7 "$clean_db" "$upgrade_db" "$fresh_db"
 
-for current_db in "$clean_db" "$upgrade_db" "$fresh_db"; do
+loop_step_8() {
   apply_file "$current_db" "docs/supabase-financial-institutional-decline.sql"
   apply_file "$current_db" "docs/rollback/supabase-financial-institutional-decline.rollback.sql"
   apply_file "$current_db" "docs/supabase-financial-institutional-decline.sql"
@@ -716,13 +742,14 @@ for current_db in "$clean_db" "$upgrade_db" "$fresh_db"; do
   apply_file "$current_db" "tests/database/financial-institutional-decline.sql"
   apply_file "$current_db" "ops/sql/post-migration-probes.sql"
   apply_file "$current_db" "ops/sql/pilot-isolation-canary.sql"
-done
+}
+for_each_db loop_step_8 "$clean_db" "$upgrade_db" "$fresh_db"
 
 # Three independent-session interleavings after the final schema (synthetic fixtures).
 node "$root_dir/tests/database/financial-intelligence-concurrency.mjs" "$(database_url "$fresh_db")"
 
 # CRM command surface: additive/reapply and non-destructive rollback in all flows.
-for current_db in "$clean_db" "$upgrade_db" "$fresh_db"; do
+loop_step_9() {
   apply_file "$current_db" "docs/supabase-financial-crm.sql"
   apply_file "$current_db" "docs/rollback/supabase-financial-crm.rollback.sql"
   apply_file "$current_db" "docs/supabase-financial-crm.sql"
@@ -730,12 +757,13 @@ for current_db in "$clean_db" "$upgrade_db" "$fresh_db"; do
   apply_file "$current_db" "tests/database/financial-crm.sql"
   apply_file "$current_db" "ops/sql/post-migration-probes.sql"
   apply_file "$current_db" "ops/sql/pilot-isolation-canary.sql"
-done
+}
+for_each_db loop_step_9 "$clean_db" "$upgrade_db" "$fresh_db"
 node "$root_dir/tests/database/financial-crm-concurrency.mjs" "$(database_url "$fresh_db")"
 
 # Specialized product terms use the canonical contract versions. Rollback keeps
 # history but withdraws specialized writes; every install path is revalidated.
-for current_db in "$clean_db" "$upgrade_db" "$fresh_db"; do
+loop_step_10() {
   apply_file "$current_db" "docs/supabase-financial-platform-intelligence.sql"
   apply_file "$current_db" "docs/rollback/supabase-financial-platform-intelligence.rollback.sql"
   apply_file "$current_db" "docs/supabase-financial-platform-intelligence.sql"
@@ -745,12 +773,13 @@ for current_db in "$clean_db" "$upgrade_db" "$fresh_db"; do
   node "$root_dir/scripts/test-product-intelligence.mjs" "$(database_url "$current_db")"
   apply_file "$current_db" "ops/sql/post-migration-probes.sql"
   apply_file "$current_db" "ops/sql/pilot-isolation-canary.sql"
-done
+}
+for_each_db loop_step_10 "$clean_db" "$upgrade_db" "$fresh_db"
 node "$root_dir/tests/database/copilot-tool-columns.mjs" "$(database_url "$fresh_db")"
 node "$root_dir/tests/database/product-terms-rollback.mjs" "$(database_url "$fresh_db")"
 
 # File/ERP fee observations use canonical reconciliation and immutable receipts.
-for current_db in "$clean_db" "$upgrade_db" "$fresh_db"; do
+loop_step_11() {
   apply_file "$current_db" "docs/supabase-financial-fee-ingestion.sql"
   apply_file "$current_db" "docs/rollback/supabase-financial-fee-ingestion.rollback.sql"
   apply_file "$current_db" "docs/supabase-financial-fee-ingestion.sql"
@@ -758,20 +787,22 @@ for current_db in "$clean_db" "$upgrade_db" "$fresh_db"; do
   apply_file "$current_db" "tests/database/financial-fee-ingestion.sql"
   apply_file "$current_db" "ops/sql/post-migration-probes.sql"
   apply_file "$current_db" "ops/sql/pilot-isolation-canary.sql"
-done
+}
+for_each_db loop_step_11 "$clean_db" "$upgrade_db" "$fresh_db"
 node "$root_dir/tests/database/fee-import-concurrency.mjs" "$(database_url "$fresh_db")"
 
 # Stable view representation, upgrade/reapply and rollback in every path.
-for current_db in "$clean_db" "$upgrade_db" "$fresh_db"; do
+loop_step_12() {
   apply_file "$current_db" "docs/supabase-financial-crm-view-roundtrip.sql"
   apply_file "$current_db" "docs/rollback/supabase-financial-crm-view-roundtrip.rollback.sql"
   apply_file "$current_db" "docs/supabase-financial-crm-view-roundtrip.sql"
   apply_file "$current_db" "docs/supabase-financial-crm-view-roundtrip.sql"
   apply_file "$current_db" "tests/database/financial-crm-institution.sql"
-done
+}
+for_each_db loop_step_12 "$clean_db" "$upgrade_db" "$fresh_db"
 # Authorized operating projections: forward, rollback, reapply and four real
 # SQL/RPC journeys on all historical installation paths, without deleting data.
-for current_db in "$clean_db" "$upgrade_db" "$fresh_db"; do
+loop_step_13() {
   apply_file "$current_db" "docs/supabase-financial-operating-context.sql"
   apply_file "$current_db" "docs/rollback/supabase-financial-operating-context.rollback.sql"
   apply_file "$current_db" "docs/supabase-financial-operating-context.sql"
@@ -784,7 +815,8 @@ for current_db in "$clean_db" "$upgrade_db" "$fresh_db"; do
   apply_file "$current_db" "tests/database/financial-contract-email-links.sql"
   apply_file "$current_db" "ops/sql/post-migration-probes.sql"
   apply_file "$current_db" "ops/sql/pilot-isolation-canary.sql"
-done
+}
+for_each_db loop_step_13 "$clean_db" "$upgrade_db" "$fresh_db"
 node "$root_dir/tests/database/recovery-schema-roundtrip.mjs" "$base_url"
 # Additional direct financial install: full catalog/ACL equivalence to history,
 # fresh secret, negative guards, post-migration probes and isolation canary.
@@ -793,43 +825,47 @@ node "$root_dir/scripts/test-financial-baseline.mjs"
 ARANDU_DATABASE_TEST_URL="$base_url" node "$root_dir/tests/database/legacy-seed-review.mjs"
 
 # Current-schema catalog + same-session membership/entity revocation attacks.
-for current_db in "$clean_db" "$upgrade_db" "$fresh_db"; do
+loop_step_14() {
   apply_file "$current_db" "tests/database/financial-privilege-revalidation.sql"
-done
+}
+for_each_db loop_step_14 "$clean_db" "$upgrade_db" "$fresh_db"
 # Historical Pilot marker: interrupted atomic migration, exact resume marker,
 # guarded retirement, old/new Auth trigger and pre-existing financial data.
 ARANDU_DATABASE_TEST_URL="$base_url" node "$root_dir/scripts/pilot-upgrade-rehearse.mjs"
 
 # Arandu 10 additive commands, retained-history rollback and reapply on all paths.
-for current_db in "$clean_db" "$upgrade_db" "$fresh_db"; do
+loop_step_15() {
   apply_file "$current_db" "docs/supabase-financial-arandu-10.sql"
   apply_file "$current_db" "tests/database/financial-arandu-10.sql"
   apply_file "$current_db" "docs/rollback/supabase-financial-arandu-10.rollback.sql"
   apply_file "$current_db" "docs/supabase-financial-arandu-10.sql"
   apply_file "$current_db" "docs/supabase-financial-arandu-10.sql"
   apply_file "$current_db" "tests/database/financial-arandu-10.sql"
-done
+}
+for_each_db loop_step_15 "$clean_db" "$upgrade_db" "$fresh_db"
 node "$root_dir/tests/database/arandu-10-concurrency.mjs" "$(database_url "$fresh_db")"
 
 # Arandu 12 idempotent invites + preview: forward, rollback, double reapply.
-for current_db in "$clean_db" "$upgrade_db" "$fresh_db"; do
+loop_step_16() {
   apply_file "$current_db" "docs/supabase-financial-invite-integrity.sql"
   apply_file "$current_db" "tests/database/financial-invite-integrity.sql"
   apply_file "$current_db" "docs/rollback/supabase-financial-invite-integrity.rollback.sql"
   apply_file "$current_db" "docs/supabase-financial-invite-integrity.sql"
   apply_file "$current_db" "docs/supabase-financial-invite-integrity.sql"
   apply_file "$current_db" "tests/database/financial-invite-integrity.sql"
-done
+}
+for_each_db loop_step_16 "$clean_db" "$upgrade_db" "$fresh_db"
 
 # OPS-POOL-01: workspace-scoped maintenance jobs; baseline/other visitors hashed.
-for current_db in "$clean_db" "$upgrade_db" "$fresh_db"; do
+loop_step_17() {
   apply_file "$current_db" "docs/supabase-financial-demo-pool-integrity.sql"
   apply_file "$current_db" "tests/database/financial-demo-pool-integrity.sql"
   apply_file "$current_db" "docs/rollback/supabase-financial-demo-pool-integrity.rollback.sql"
   apply_file "$current_db" "docs/supabase-financial-demo-pool-integrity.sql"
   apply_file "$current_db" "docs/supabase-financial-demo-pool-integrity.sql"
   apply_file "$current_db" "tests/database/financial-demo-pool-integrity.sql"
-done
+}
+for_each_db loop_step_17 "$clean_db" "$upgrade_db" "$fresh_db"
 
 # Executor de migrations hospedadas: lock, marcador real e rollback integral.
 (cd "$root_dir" && node tests/database/release-migration-guard.mjs "$base_url")
