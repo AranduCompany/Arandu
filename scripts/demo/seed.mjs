@@ -33,6 +33,7 @@ import {
   DEMO_EMAIL_DOMAINS, DEMO_MARKER_KEY, DEMO_MARKER_VALUE, isDemoEmail
 } from '../../lib/finance/demo-guard.mjs';
 import * as data from './dataset.mjs';
+import { validateDataset } from '../../lib/demo/dataset-validator.mjs';
 import { encodeSessionValue } from '../../lib/session-cookie.mjs';
 import { PASSPORT_TO_DEMAND } from '../../lib/finance/passport.mjs';
 import { demoPdf } from './pdf.mjs';
@@ -1170,7 +1171,10 @@ async function cleanupWorkspace(scope) {
 }
 
 async function main() {
-  const marker = (await service(`fin_settings?select=value&key=eq.${DEMO_MARKER_KEY}`)).payload?.[0]?.value || null;
+  // ARA-12: o dataset declarativo é validado antes de qualquer leitura ou escrita. Falha fechado.
+  const datasetViolations = validateDataset({ ...data });
+  if (datasetViolations.length) throw new DemoGuardError(['dataset da demonstração inválido (scripts/demo/dataset.mjs):', ...datasetViolations.map((v) => `dataset_invalid:${v}`)]);
+  const marker =(await service(`fin_settings?select=value&key=eq.${DEMO_MARKER_KEY}`)).payload?.[0]?.value || null;
   const organizations = await count('fin_organizations');
   const scope = await demoScope();
   // Trava 6. Num banco já marcado, as organizações existentes são as da própria demo.

@@ -33,15 +33,28 @@ node scripts/demo/dataset-manifest.mjs            # confere o manifesto
 Se um insumo mudar de propósito, rode `node scripts/demo/dataset-manifest.mjs --write` e revise
 o diff do manifesto no PR. Mudança silenciosa de fixture falha o teste.
 
+## Importador controlado (ARA-12)
+
+- `lib/demo/dataset-importer.mjs` (puro): recusa destino que não seja Supabase local descartável
+  (`ARANDU_DEMO_IMPORT_TARGET=disposable-local`, `ARANDU_ENV=demo`, `ARANDU_DEMO_CONFIRM=local`), dataset
+  com violações do validador, ou insumo/binário divergente do manifesto. Gera snapshot JSON canônico com digest.
+- `scripts/demo/dataset-import.mjs`: planeja por padrão; `--out <caminho absoluto novo>` grava o snapshot.
+  Não executa SQL. A escrita no banco continua sendo do seed real pela API.
+- `scripts/demo/seed.mjs`: `main()` valida o dataset antes de qualquer leitura ou escrita e falha fechado.
+  Com o dataset atual, o comportamento não muda.
+
 ## Medição
 
 - Carregar e validar o dataset: cerca de 5 ms + 3 ms nesta máquina (medição única, sem repetição estatística).
-- Preparação fria do seed real (Supabase local + API + sanidade): **não medida** nesta rodada, porque o
-  ambiente não tinha Docker. A meta de 120 s continua sem evidência até uma medição com `ARANDU_SEED_PROFILE_DIR`.
+- Preparação fria do seed real: **não medida**. Não há Docker neste ambiente.
+- CI: a run 46517283360 (`integration / demo-integration`) usou cache hit (`CI_DEMO_PREPARATION=fixture`,
+  `DEMO_FIXTURE_RESTORED ... seconds 8.03`). Isso não é preparação fria. Os 11 jobs recentes de
+  `demo-integration` com recibo não têm `ARANDU_SEED_BROWSER_PREPARATION` com `preparation: seed`.
+- A meta de 120 s continua sem evidência. Proposta: medir o caminho `seed` com cache miss forçado em um job
+  de `demo-integration` (uma execução por PR), gravando `ARANDU_SEED_BROWSER_PREPARATION` como artefato.
 
-## Pendências (não feitas aqui)
+## Pendências
 
-- Chamar `validateDataset` no início de `scripts/demo/seed.mjs`, antes de qualquer escrita (exige rodar o seed).
-- Importador controlado e cache declarativo: fora desta rodada. O cache existente de CI
-  (`scripts/ci-demo/fixture.mjs`) é snapshot de banco e não foi alterado.
-- `package.json` e `scripts/ci/discover-tests.mjs` não foram editados. O teste novo entra por `tests/unit/infrastructure/`.
+- Medição fria no CI: exige alteração de workflow (superfície compartilhada), não feita aqui.
+- Cache declarativo: o cache de CI (`scripts/ci-demo/fixture.mjs`) é snapshot de banco e não foi alterado.
+- `package.json` e `scripts/ci/discover-tests.mjs` não foram editados.
