@@ -115,9 +115,9 @@
     },
     {
       "date": "2026-11-30",
-      "accepted": 924507,
+      "accepted": 924523,
       "previous": 921710,
-      "reason": "Arandu 14 (PR #374), +2.797 B: ação 'Preparar refinanciamento' no portfólio e pré-preenchimento de solicitação a partir da facility (refinancing-intake.js, rotas portfolio/new-rfq, lazy); nenhum hard limit alterado.",
+      "reason": "Arandu 14 (PR #374), +2.813 B: ação 'Preparar refinanciamento' no portfólio e pré-preenchimento de solicitação a partir da facility (refinancing-intake.js, rotas portfolio/new-rfq, lazy); nenhum hard limit alterado.",
       "journeyBaseline": "2026-11-23"
     }
   ]
