@@ -50,9 +50,9 @@ async function appToken() {
 /** Fatos do GitHub para uma PR e a execução de CI correspondente ao seu head. */
 export async function collect({ prNumber, runId }) {
   const pr = await gh(`/repos/${REPO}/pulls/${prNumber}`);
-  const runs = runId ? [await gh(`/repos/${REPO}/actions/runs/${runId}`)]
-    : (await gh(`/repos/${REPO}/actions/runs?event=pull_request&head_sha=${pr.head.sha}&per_page=20`)).workflow_runs.filter((r) => r.name === CI_WORKFLOW);
-  const run = runs.sort((a, b) => b.run_number - a.run_number || b.run_attempt - a.run_attempt)[0] || null;
+  const runs = (await paged(`/repos/${REPO}/actions/workflows/ci.yml/runs?event=pull_request&head_sha=${pr.head.sha}`, 'workflow_runs')).filter((r) => r.name === CI_WORKFLOW);
+  const latest = runs.sort((a, b) => b.run_number - a.run_number || b.run_attempt - a.run_attempt)[0] || null;
+  const run = runId ? await gh(`/repos/${REPO}/actions/runs/${runId}`) : latest;
   const jobs = run ? await paged(`/repos/${REPO}/actions/runs/${run.id}/jobs?filter=latest`, 'jobs') : [];
   const classify = jobs.find((j) => j.name === 'classify');
   let candidateRisk = null;
@@ -73,17 +73,22 @@ export async function collect({ prNumber, runId }) {
     await Promise.all(keys.slice(i, i + 16).map(async ([ref, file]) => content.set(`${ref}:${file}`,
       await gh(`/repos/${REPO}/contents/${encodeURIComponent(file).replace(/%2F/g, '/')}?ref=${ref}`, { raw: true }).catch(() => null))));
   }
-  const events = await paged(`/repos/${REPO}/issues/${prNumber}/events`);
-  const head = await gh(`/repos/${REPO}/commits/${pr.head.sha}`);
+  for (const file of files) {
+    if (file.status !== 'removed' && content.get(`${pr.head.sha}:${file.filename}`) == null) throw Error(`head_content_unavailable:${file.filename}`);
+    if (file.status !== 'added' && content.get(`${pr.base.sha}:${file.previous_filename || file.filename}`) == null) throw Error(`base_content_unavailable:${file.filename}`);
+  }
+  const reviews = await paged(`/repos/${REPO}/pulls/${prNumber}/reviews`);
+  const latestReviews = new Map();
+  for (const review of reviews) if (review.state !== 'COMMENTED' && review.user?.login) latestReviews.set(review.user.login, review);
+  const policySha = process.env.GITHUB_SHA || null;
   return {
-    pr: { number: pr.number, head_sha: pr.head.sha, base_ref: pr.base.ref, state: pr.state },
+    pr: { number: pr.number, head_sha: pr.head.sha, base_ref: pr.base.ref, base_sha: pr.base.sha, state: pr.state },
     run: run && { id: run.id, head_sha: run.head_sha, event: run.event, name: run.name, path: run.path, run_attempt: run.run_attempt, status: run.status, conclusion: run.conclusion },
     jobs: jobs.map((j) => ({ name: j.name, conclusion: j.conclusion, head_sha: j.head_sha, run_attempt: j.run_attempt })),
     candidateRisk, files: files.map((f) => ({ filename: f.filename, status: f.status, previous_filename: f.previous_filename })),
     readBase: read(pr.base.sha), readHead: read(pr.head.sha),
-    labels: events.filter((e) => e.event === 'labeled').map((e) => ({ name: e.label?.name, created_at: e.created_at })),
-    // Último push = data do committer do head (limite inferior); label anterior a ele não vale.
-    headPushedAt: head.commit?.committer?.date
+    policy_sha: policySha, latest_run_id: latest?.id, latest_run_attempt: latest?.run_attempt,
+    owner: REPO.split('/')[0], reviews: [...latestReviews.values()].map((r) => ({ author: r.user.login, state: r.state, commit_id: r.commit_id }))
   };
 }
 
@@ -106,6 +111,8 @@ if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
   const facts = await collect({ prNumber, runId: process.env.TRUST_RUN_ID || null });
   const result = evaluate(facts);
   if (!result.head_sha) { console.log('TRUST_SKIPPED ' + JSON.stringify(result)); process.exit(1); }
+  const current = await gh(`/repos/${REPO}/pulls/${prNumber}`);
+  if (current.state !== 'open' || current.head.sha !== facts.pr.head_sha || current.base.sha !== facts.pr.base_sha) throw Error('candidate_changed_during_verification');
   const channel = process.env.TRUST_DRY_RUN === '1' ? 'dry_run' : await publish(result);
   const line = 'TRUST_RESULT ' + JSON.stringify({ ...result, channel, policy: POLICY_VERSION, seconds: (Date.now() - started) / 1000 });
   console.log(line);

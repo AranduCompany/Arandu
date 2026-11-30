@@ -9,9 +9,9 @@ const jobsFor = (risk, sha = SHA) => EXPECTED_JOBS[risk].map((name) => ({ name, 
 /** PR legítima de frontend (classe B), com execução real compatível. */
 function facts(over = {}) {
   const base = {
-    pr: { number: 1, head_sha: SHA, base_ref: 'main', state: 'open' },
+    pr: { number: 1, head_sha: SHA, base_ref: 'main', base_sha: SHA, state: 'open' },
     run: { id: 9, head_sha: SHA, event: 'pull_request', name: 'Arandu CI', path: '.github/workflows/ci.yml', run_attempt: 1, status: 'completed', conclusion: 'success' },
-    jobs: jobsFor('B'), candidateRisk: 'B',
+    jobs: jobsFor('B'), candidateRisk: 'B', policy_sha: SHA, latest_run_id: 9, latest_run_attempt: 1, owner: 'owner', reviews: [],
     files: [{ filename: 'finance/src/views/portfolio.js', status: 'modified' }],
     readBase: disk, readHead: disk, labels: [], headPushedAt: '2026-12-01T10:00:00Z'
   };
@@ -27,7 +27,7 @@ test('positivos: frontend B, backend C, CSS A e mudança de infraestrutura atest
   const a = evaluate(facts({ files: [{ filename: 'finance/style.css', status: 'modified' }], candidateRisk: 'A', jobs: jobsFor('A') }));
   assert.equal(a.ok, true, fails(a));
   const infra = evaluate(facts({ files: [{ filename: 'scripts/ci/risk-policy.mjs', status: 'modified' }], candidateRisk: 'D', jobs: jobsFor('D'),
-    labels: [{ name: ATTESTATION_LABEL, created_at: '2026-12-01T10:05:00Z' }] }));
+    reviews: [{ author: 'owner', state: 'APPROVED', commit_id: SHA }] }));
   assert.equal(infra.ok, true, fails(infra));
   const stronger = evaluate(facts({ candidateRisk: 'D', jobs: jobsFor('D') }));
   assert.equal(stronger.ok, true, 'validar a mais é permitido');
@@ -116,8 +116,8 @@ test('remoção e enfraquecimento de testes exigem atestação posterior ao últ
 test('15: o workflow confiável não executa código do candidato nem pede escrita além de status', () => {
   const wf = fs.readFileSync('.github/workflows/trust.yml', 'utf8');
   assert.match(wf, /workflow_run:\s*\n\s*workflows: \[Arandu CI\]/);
-  assert.match(wf, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}/, 'checkout só da branch padrão');
-  for (const ref of wf.matchAll(/^\s*ref: (.+)$/gm)) assert.doesNotMatch(ref[1], /head|sha|merge/i, 'nunca faz checkout do head do candidato');
+  assert.match(wf, /ref: \$\{\{ github\.sha \}\}/, 'checkout da revisão do workflow confiável');
+  for (const ref of wf.matchAll(/^\s*ref: (.+)$/gm)) assert.doesNotMatch(ref[1], /head|merge/i, 'nunca faz checkout do head do candidato');
   assert.equal([...wf.matchAll(/uses: actions\/checkout/g)].length, 1);
   assert.doesNotMatch(wf, /npm (?:ci|install|run)|npx |yarn|pnpm/, 'não instala nem roda scripts do pacote');
   assert.doesNotMatch(wf, /secrets\./, 'sem segredo neste estágio');
@@ -147,4 +147,16 @@ test('deriva: jobs exigidos pelo verificador existem com esses nomes nos workflo
   derived.add('integration / demo-integration');
   for (const risk of ['A', 'B', 'C', 'D']) for (const name of EXPECTED_JOBS[risk]) assert.ok(derived.has(name), `${risk}: ${name} não existe nos workflows`);
   for (const context of ['database', 'deploy-boundaries', 'validate', 'presentation']) for (const risk of ['A', 'B', 'C', 'D']) assert.ok(EXPECTED_JOBS[risk].includes(context), `${risk} sem ${context}`);
+});
+
+
+test('evidência e aprovação ficam vinculadas à execução e ao commit', () => {
+  const critical = { files: [{ filename: 'package.json', status: 'modified' }], candidateRisk: 'D', jobs: jobsFor('D') };
+  for (const reviews of [[], [{ author: 'agent', state: 'APPROVED', commit_id: SHA }], [{ author: 'owner', state: 'APPROVED', commit_id: 'b'.repeat(40) }], [{ author: 'owner', state: 'DISMISSED', commit_id: SHA }]]) {
+    assert.match(fails(evaluate(facts({ ...critical, reviews }))), /attestation_required/);
+  }
+  assert.match(fails(evaluate(facts({ latest_run_attempt: 2 }))), /run_not_latest/);
+  assert.match(fails(evaluate(facts({ jobs: jobsFor('B').map(j => ({ ...j, run_attempt: 2 })) }))), /job_wrong_attempt/);
+  assert.match(fails(evaluate(facts({ policy_sha: 'b'.repeat(40) }))), /policy_base_mismatch/);
+  assert.equal(evaluate(facts()).auto_merge_eligible, false);
 });
