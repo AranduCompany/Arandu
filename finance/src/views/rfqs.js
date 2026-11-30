@@ -1,6 +1,7 @@
 /* global __ARANDU_DEMO__ */
 // Lista operacional de solicitações e assistente de criação.
 
+import { refinancingPrefill } from './refinancing-intake.js';
 import { PRODUCTS, PRODUCT_IDS, checkAcquiringShares } from '../../../lib/finance/products.mjs';
 import { passportPrefill, SOURCE_LABELS } from '../../../lib/finance/passport.mjs';
 import { negotiationNextStep, ACTOR_LABEL } from '../../../lib/finance/negotiation-next-step.mjs';
@@ -263,6 +264,17 @@ function passportHint(item) {
   return `Do Financial Passport (${origin}${when}). Revise; alterar aqui não muda o Passport.`;
 }
 
+async function loadRefinancing(ctx, facilityId) {
+  try {
+    const result = await ctx.api(`portfolio?organization_id=${ctx.orgId}`);
+    const facility = (result.facilities || []).find((row) => row.id === facilityId && row.status === 'active');
+    if (!facility) return null;
+    const snapshot = (result.balances || []).filter((row) => row.facility_id === facility.id && row.outstanding_amount !== null && row.outstanding_amount !== undefined)
+      .sort((a, b) => String(b.as_of).localeCompare(String(a.as_of)))[0];
+    return refinancingPrefill({ facility, outstanding: snapshot?.outstanding_amount ?? null, asOf: snapshot?.as_of ?? null });
+  } catch { return null; }
+}
+
 export async function newRfq(ctx) {
   ctx.header({ title: 'Nova solicitação', subtitle: 'Quatro etapas. O rascunho é salvo automaticamente enquanto você preenche.',
     crumbs: [{ label: 'Solicitações', href: ctx.href('/finance/rfqs.html') }, { label: 'Nova' }] });
@@ -273,6 +285,9 @@ export async function newRfq(ctx) {
   const source = (ctx.data.rfqs || []).find((rfq) => rfq.id === params.get('clone')) || null;
   const profile = ctx.data.profile || [];
   const root = el('div', { class: 'wizard' });
+  // Refinanciamento iniciado do portfólio: dados vêm da facility canônica.
+  const refinance = params.get('refinance') && !source ? await loadRefinancing(ctx, params.get('refinance')) : null;
+  if (params.get('refinance') && !source && !refinance) root.append(el('p', { class: 'callout callout-warning', role: 'status' }, [icon('alert'), textSpan('A operação de origem não foi encontrada no portfólio desta organização. Comece uma demanda sem dados pré-preenchidos.')]));
   if (params.get('clone') && !source) root.append(el('p', { class: 'callout callout-warning' }, [icon('alert'), textSpan('A solicitação de origem não está disponível nesta organização. Comece uma nova demanda sem dados copiados.')]));
 
   const form = el('form', { id: 'rfq-form', class: 'wizard-form', novalidate: true });
@@ -664,7 +679,7 @@ export async function newRfq(ctx) {
   });
 
   // Montagem.
-  productSelect.value = source?.product || PRODUCT_IDS[0];
+  productSelect.value = source?.product || refinance?.product || PRODUCT_IDS[0];
   renderFields();
   deadline.value = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
   const recovered = el('div', { class: 'callout callout-info', hidden: true, role: 'status' });
@@ -679,9 +694,18 @@ export async function newRfq(ctx) {
     if (source.response_deadline && source.response_deadline > todayIso()) deadline.value = source.response_deadline;
     root.append(el('p', { class: 'callout callout-info' }, [icon('info'), textSpan('Dados da demanda anterior pré-preenchidos. Revise tudo antes de criar o novo rascunho. Convites, propostas e decisões não são copiados.')]));
   }
+  if (refinance) {
+    title.value = refinance.title;
+    description.value = refinance.description;
+    for (const [key, value] of Object.entries(refinance.demand)) {
+      const input = form.elements.namedItem(key);
+      if (input) { input.value = String(value); input.dispatchEvent(new Event('field:sync')); }
+    }
+    root.append(el('p', { class: 'callout callout-info', dataset: { refinanceFacility: refinance.internal.facility_id } }, [icon('info'), textSpan(`Pré-preenchido a partir da operação “${refinance.internal.name}” do portfólio. Os provedores convidados não veem o nome da operação nem o provedor atual. ${refinance.internal.amount_source ? 'O valor é o último saldo registrado; ' : 'Informe o valor desejado; '}prazo, carência e garantias ficam para você definir.`)]));
+  }
   ctx.api(`rfq-editor?organization_id=${ctx.orgId}`).then(({ draft }) => {
     editorRevision = draft?.revision ?? 0;
-    if (draft?.payload && !source && !dirty && PRODUCTS[draft.payload.product]) {
+    if (draft?.payload && !source && !refinance && !dirty && PRODUCTS[draft.payload.product]) {
       productSelect.value = draft.payload.product;
       renderFields();
       for (const [key, value] of Object.entries({ title: draft.payload.title, description: draft.payload.description, response_deadline: draft.payload.response_deadline, ...draft.payload.demand })) {
