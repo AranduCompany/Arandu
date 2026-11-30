@@ -14,18 +14,18 @@ const suitesOf = (p) => selectSuites(p, { graph, all });
 const scenarios = [];
 const record = (name, p) => { scenarios.push({ name, risk: p.risk, path: p.path, suites: suitesOf(p).length }); return p; };
 
-// 1. PR #314 real (main e93f7f3^1..e93f7f3): agora B → fast, sem banco nem integração.
+// 1. Legacy scripts with dynamic imports now fail closed until dependency closure is proven.
 const pr314 = record('PR #314 (negociação + sinais)', plan([
   'docs/FINANCIAL_NEGOTIATION_BOARD.md', 'finance/src/views/rfq.js', 'finance/src/views/rfqs.js',
   'lib/finance/central-signals.mjs', 'lib/finance/negotiation-board.mjs', 'scripts/test-finance-central-signals.mjs',
   'scripts/test-finance-negotiation-board.mjs', 'tests/e2e/finance-central.spec.js', 'tests/e2e/finance-negotiation-board.spec.js',
 ].map(m).concat([{ filename: 'lib/finance/negotiation-next-step.mjs', status: 'added' }])));
-assert.equal(pr314.risk, 'B', JSON.stringify(pr314.reasons.filter((r) => r.risk !== 'A' && r.risk !== 'B')));
-assert.equal(pr314.path, 'fast');
-for (const deep of ['database', 'recovery', 'demo-integration', 'validate']) assert.ok(!pr314.required.includes(deep), deep);
+assert.equal(pr314.risk, 'D');
+assert.equal(pr314.path, 'full');
+for (const deep of ['database', 'recovery', 'demo-integration', 'validate']) assert.ok(pr314.required.includes(deep), deep);
 const pr314Suites = suitesOf(pr314);
 for (const s of ['procurement', 'external-proposals', 'negotiation-board', 'central', 'crm']) assert.ok(pr314Suites.includes(`tests/e2e/finance-${s}.spec.js`), `#314 deve acionar ${s}`);
-assert.ok(pr314Suites.length < all.length, '#314 não deve ampliar para todas as suítes');
+assert.equal(pr314Suites.length, all.length, 'unknown dynamic dependencies require full selection');
 
 // 2. Cenários de aceitação por classe.
 const expect = (name, changes, risk, overrides) => { const p = record(name, plan(changes, overrides)); assert.equal(p.risk, risk, `${name}: ${JSON.stringify(p.reasons)}`); return p; };
@@ -33,8 +33,8 @@ expect('CSS simples', [m('finance/style.css')], 'A');
 expect('Documento de produto', [m('docs/FINANCIAL_CENTRAL_360_SIGNALS.md')], 'A');
 expect('View financeira', [m('finance/src/views/fees.js')], 'B');
 expect('Módulo puro', [m('lib/finance/negotiation-next-step.mjs')], 'B');
-expect('Presenter puro', [m('lib/finance/fee-presenter.mjs')], 'B');
-expect('Teste de módulo puro', [m('scripts/test-finance-negotiation-board.mjs')], 'B');
+expect('Presenter com dependência financeira crítica', [m('lib/finance/fee-presenter.mjs')], 'D');
+expect('Teste com import dinâmico', [m('scripts/test-finance-negotiation-board.mjs')], 'D');
 expect('API', [m('api/health.js')], 'C');
 expect('Domínio de API', [m('lib/api/domains/finance-crm.mjs')], 'C');
 expect('Persistência (módulo de domínio não listado)', [m('lib/finance/crm.mjs')], 'C');
@@ -162,23 +162,16 @@ assert.notEqual(run({ ...ok.C, RISK: 'B' }), 0, 'C rotulado como B não pode pul
 assert.notEqual(run({ ...ok.B, RISK: 'C' }), 0, 'C sem backend falha');
 
 if (process.argv.includes('--table')) console.table(scenarios);
-console.log(`Risk policy v6.2: ${scenarios.length} scenarios (PR #314 → B/fast, ${pr314Suites.length}/${all.length} Chromium suites), purity, surfaces, renames, removals and gate states PASS`);
+console.log(`Risk policy v6.2: ${scenarios.length} scenarios (PR #314 → D/full (dynamic imports), ${pr314Suites.length}/${all.length} Chromium suites), purity, surfaces, renames, removals and gate states PASS`);
 
 // Semantic evidence cannot rewrite history, change limits, or disguise an
 // untrusted dependency as an ordinary test.
-const {isAppendOnlyBundleEvidence,isAppendOnlyImplementationRecord,testDependencyRisk} = await import('./risk-policy.mjs');
-const oldGrowth = JSON.stringify({description:'capacity',entries:[{accepted:100}]});
-const growthRecord = {date:'2026-11-30',accepted:120,previous:100,reason:'Measured synthetic change to bundle size',journeyBaseline:'2026-11-23'};
-const growth = change => JSON.stringify(change);
-const growthData = {description:'capacity',entries:[{accepted:100},growthRecord]};
-assert.equal(isAppendOnlyBundleEvidence(oldGrowth,growth(growthData)),true);
-for (const altered of [
- {...growthData,description:'different'},
- {...growthData,entries:[{accepted:1},growthRecord]},
- {...growthData,entries:[{accepted:100},{...growthRecord,previous:99}]},
- {...growthData,entries:[{accepted:100},{...growthRecord,accepted:NaN}]},
- {...growthData,entries:[{accepted:100},{...growthRecord,hardLimit:9999999}]},
-]) assert.equal(isAppendOnlyBundleEvidence(oldGrowth,growth(altered)),false);
+const {isAppendOnlyImplementationRecord,testDependencyRisk} = await import('./risk-policy.mjs');
+// Accepted aggregate size is an effective threshold: even append-only growth
+// must retain the full path until its consequences are separately validated.
+for (const change of ['ordinary append','huge accepted value','rewritten history','removed limit','malformed json']) {
+  assert.equal(classifyChanges([{filename:'docs/perf/bundle-growth-log.json',status:'modified'}],{readBase:()=>'{\"entries\":[]}',readSource:()=>change}).risk,'D',change);
+}
 const matrix='existing\n';
 const addition='\n## Example (M1)\n\n| Capability | Estado | Evidência local | Limites |\n|---|---|---|---|\n| feature | M1 | tests | incomplete |\n';
 assert.equal(isAppendOnlyImplementationRecord(matrix,matrix+addition),true);
@@ -231,3 +224,4 @@ const ordinaryTest = "import assert from 'node:assert/strict'; import { x } from
 const unregistered = classifyChanges([{filename:'scripts/test-unregistered.mjs',status:'added'}], {readSource:p=>p==='package.json'?JSON.stringify({scripts:{'check:finance':'node scripts/test-something-else.mjs'}}):ordinaryTest});
 assert.equal(unregistered.risk,'D','new test cannot be fast unless the actual gate executes it');
 console.log('Unregistered test fallback: PASS');
+await import('./test-passive.mjs');

@@ -58,7 +58,7 @@ export function riskReceipt(log) {
   const match=line.match(/ARANDU_RISK_RECEIPT (\{.*\})$/);if(!match)continue;
   let value;try{value=JSON.parse(match[1]);}catch{continue;}
   if(!/^[a-f0-9]{40}$/.test(value.sha||'')||!['A','B','C','D'].includes(value.risk)||!Array.isArray(value.reasons))continue;
-  return {sha:value.sha,risk:value.risk,reasons:value.reasons.map(r=>({path:r.path,status:r.status,risk:r.risk,why:r.why})),required:value.required,suites:value.suites};
+  return {sha:value.sha,risk:value.risk,passive:typeof value.passive==='boolean'?value.passive:null,reasons:value.reasons.map(r=>({path:r.path,status:r.status,risk:r.risk,why:r.why})),required:value.required,suites:value.suites};
  }
  return null;
 }
