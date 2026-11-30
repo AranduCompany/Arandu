@@ -487,6 +487,7 @@ td.urgent,td.urgent .date-rel{color:var(--danger);font-weight:600}
 .process-deadline{font-size:var(--fs-sm);color:var(--text-secondary);text-align:right;white-space:nowrap}
 .process-deadline.urgent{color:var(--danger);font-weight:600}
 .mini-row{position:relative;display:flex;align-items:center;gap:var(--s3);padding:10px 0;border-top:1px solid var(--border)}
+.refinancing-row{flex-wrap:wrap}.refinancing-row .mini-main{flex-basis:12rem}
 .mini-row:first-child{border-top:0;padding-top:0}
 .mini-icon{display:grid;place-items:center;width:28px;height:28px;border-radius:7px;background:var(--surface-sunken);flex:none}
 .mini-icon.tone-warning{background:var(--warning-weak)}

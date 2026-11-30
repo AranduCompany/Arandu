@@ -140,7 +140,7 @@ export async function portfolio(ctx) {
     horizonSelect.addEventListener('change', () => { horizon = Number(horizonSelect.value); root.replaceChildren(loading()); load(); });
     out.push(card({
       title: 'Janelas de refinanciamento', subtitle: result.views.definitions.refinancing_window, actions: [horizonSelect],
-      body: result.views.refinancing_windows.length ? el('ul', { class: 'mini-list', role: 'list' }, result.views.refinancing_windows.map((row) => el('li', { class: 'mini-row' }, [
+      body: result.views.refinancing_windows.length ? el('ul', { class: 'mini-list', role: 'list' }, result.views.refinancing_windows.map((row) => el('li', { class: 'mini-row refinancing-row' }, [
         el('span', { class: 'mini-icon tone-warning' }, icon('calendar', { size: 14 })),
         el('div', { class: 'mini-main' }, [textStrong(row.name), el('span', { class: 'mini-meta', text: `${row.provider || 'Provedor'} · ${entityName(entities, row.legal_entity_id)} · saldo ${amount(row.outstanding, row.currency)}${row.as_of ? ` em ${formatDate(row.as_of)}` : ''}` })]),
         el('span', { class: 'mini-side warn', text: formatDate(row.maturity_on) }),
