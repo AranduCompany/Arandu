@@ -129,6 +129,8 @@ export function suitesForPath(file, graph) {
   if (/^scripts\/test-[a-z0-9-]+\.mjs$/.test(file)) {
     const abs = path.join(graph.root, file);
     if (!existsSync(abs)) return null;
+    // Import dinâmico: alvo não delimitável estaticamente → todas as suítes.
+    if (/\bimport\s*\(/.test(readFileSync(abs, 'utf8'))) return null;
     // Módulos sob teste = os da allowlist pura/presenters; demais imports de
     // lib/finance (ex.: catálogo de produtos) são fixtures inalteradas pelo diff.
     const targets = [...readFileSync(abs, 'utf8').matchAll(IMPORT)].map((x) => x[1])
@@ -162,8 +164,30 @@ export function suitesForPath(file, graph) {
   return suites.size ? [...suites].sort() : null;
 }
 
+const SMOKE = ['tests/e2e/finance-procurement.spec.js'];
+// Browser suites run against scripts/serve-dist.mjs, which has no backend
+// (every /api/finance route answers 401; suites mock responses). Server-only
+// code that no frontend file imports is therefore never executed by them; its
+// coverage is check:all (API contract tests) and the C database job.
+export function serverOnly(file, graph) {
+  return /^(?:lib\/api\/[a-z0-9/_-]+\.mjs|api\/[\w./\[\]-]+\.js)$/.test(file) && !(graph.importers.get(file)?.size);
+}
+
 export function selectSuites(plan, { graph, all }) {
-  if (plan.risk === 'A') return ['tests/e2e/finance-procurement.spec.js'];
+  if (plan.risk === 'A') return SMOKE;
+  if (plan.risk === 'C') {
+    const names = new Set();
+    for (const reason of plan.reasons) {
+      if (reason.risk === 'A') continue;
+      if (reason.status === 'removed' || reason.previous) return all;
+      if (reason.risk === 'C' && serverOnly(reason.path, graph)) continue;
+      const suites = suitesForPath(reason.path, graph);
+      if (!suites) return all;
+      for (const s of suites) names.add(s);
+    }
+    const selected = [...names].filter((s) => all.includes(s)).sort();
+    return selected.length ? selected : SMOKE;
+  }
   if (plan.risk !== 'B') return all;
   const names = new Set();
   for (const reason of plan.reasons) {

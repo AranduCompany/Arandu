@@ -114,16 +114,16 @@ if (exists('.github/workflows/ci.yml')) {
     if (!new RegExp(`^  ${job}:`, 'm').test(ci)) problems.push(`.github/workflows/ci.yml: job ${job} ausente.`);
   }
   // Evaluate each browser job: setup must run on cache hit and on cache miss.
-  for (const job of ['validate', 'validate-webkit', 'validate-safari', 'presentation']) {
+  for (const job of ['validate', 'validate-firefox', 'validate-webkit', 'validate-safari', 'presentation']) {
     let section = read('.github/workflows/ci-full.yml').split(new RegExp(`^  ${job}:`, 'm'))[1]?.split(/^  [a-z][\w-]*:/m)[0] || '';
     if (job !== 'presentation') {
-      const group={'validate':'chromium_firefox','validate-webkit':'webkit','validate-safari':'safari'}[job];
+      const group={'validate':'chromium','validate-firefox':'firefox','validate-webkit':'webkit','validate-safari':'safari'}[job];
       if(!section.includes('uses: ./.github/workflows/ci-browser.yml')||!section.includes('needs: validate-source')||!section.includes('browser_group: '+group))problems.push(`.github/workflows/ci-full.yml: ${job} perdeu o grupo ou preflight obrigatório.`);
       section=exists('.github/workflows/ci-browser.yml')?read('.github/workflows/ci-browser.yml').split(/^  browser:/m)[1]||'':'';
     }
     const steps = section.split(/      - name:/).slice(1);
-    const binarySteps = steps.filter((step) => (job==='presentation'?/run: npx playwright install (?:--with-deps )?chromium firefox webkit/:/run: npx playwright install \$BROWSER_ENGINES/).test(step));
-    const depsSteps = steps.filter((step) => (job==='presentation'?/(?:run: |run: \|\n(?:\s+.*\n)*?\s+)npx playwright install(?:-deps| --with-deps) chromium firefox webkit/:/(?:run: |run: \|\n(?:\s+.*\n)*?\s+)npx playwright install-deps \$BROWSER_ENGINES/).test(step));
+    const binarySteps = steps.filter((step) => (job==='presentation'?/run: npx playwright install \$\(node --input-type=module -e "import \{browserEngines\} from '\.\/scripts\/ci-browser-groups\.mjs'; console\.log\(browserEngines\(process\.env\.ARANDU_BROWSER_GROUP\)\.join\(' '\)\)"\)/:/run: npx playwright install \$BROWSER_ENGINES/).test(step));
+    const depsSteps = steps.filter((step) => (job==='presentation'?/(?:run: |run: \|\n(?:\s+.*\n)*?\s+)npx playwright install-deps \$\(node --input-type=module -e "import \{browserEngines\} from '\.\/scripts\/ci-browser-groups\.mjs'; console\.log\(browserEngines\(process\.env\.ARANDU_BROWSER_GROUP\)\.join\(' '\)\)"\)/:/(?:run: |run: \|\n(?:\s+.*\n)*?\s+)npx playwright install-deps \$BROWSER_ENGINES/).test(step));
     if (!binarySteps.length || !depsSteps.length) {
       problems.push(`.github/workflows/ci.yml: ${job} precisa instalar dependências e todos os motores exigidos.`);
     }
@@ -132,6 +132,12 @@ if (exists('.github/workflows/ci.yml')) {
         problems.push(`.github/workflows/ci.yml: instalação de ${job} deve ser incondicional e bloquear em falha.`);
       }
     }
+  }
+  // Apresentação em partes por motor: a união das partes precisa ser os cinco
+  // projetos e os três motores (scripts/ci-browser-groups.mjs).
+  {
+    const presentation = read('.github/workflows/ci-full.yml').split(/^  presentation:/m)[1]?.split(/^  [a-z][\w-]*:/m)[0] || '';
+    if (!/part: \[webkit, chromium_firefox\]/.test(presentation) || !/ARANDU_BROWSER_GROUP: presentation_\$\{\{ matrix\.part \}\}/.test(presentation)) problems.push('.github/workflows/ci-full.yml: presentation perdeu as partes por motor.');
   }
   if (/\|\|\s*true/.test(ci)) problems.push('.github/workflows/ci.yml: `|| true` mascara falha.');
   for (const config of ['playwright.config.js', 'playwright.presentation.config.js']) {

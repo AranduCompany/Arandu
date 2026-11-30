@@ -34,7 +34,9 @@ expect('Documento de produto', [m('docs/FINANCIAL_CENTRAL_360_SIGNALS.md')], 'A'
 expect('View financeira', [m('finance/src/views/fees.js')], 'B');
 expect('Módulo puro', [m('lib/finance/negotiation-next-step.mjs')], 'B');
 expect('Presenter com dependência financeira crítica', [m('lib/finance/fee-presenter.mjs')], 'D');
-expect('Teste com import dinâmico', [m('scripts/test-finance-negotiation-board.mjs')], 'D');
+// Velocity 10.3: import() of a string-literal relative module is resolved like a
+// static import (same allowlist/closure); non-literal import() stays D (see injections below).
+expect('Teste com import dinâmico literal', [m('scripts/test-finance-negotiation-board.mjs')], 'B');
 expect('API', [m('api/health.js')], 'C');
 expect('Domínio de API', [m('lib/api/domains/finance-crm.mjs')], 'C');
 expect('Persistência (módulo de domínio não listado)', [m('lib/finance/crm.mjs')], 'C');
@@ -125,7 +127,13 @@ assert.ok(sel('finance/src/views/shared/people.js').length <= all.length);
 assert.deepEqual(sel('tests/e2e/finance-crm.spec.js'), ['tests/e2e/finance-crm.spec.js']);
 assert.deepEqual(sel('tests/e2e/layout-evidence.js'), all, 'helper E2E amplia');
 assert.deepEqual(suitesOf(plan([{ filename: 'lib/finance/format.mjs', status: 'removed' }])), all, 'remoção amplia');
-assert.deepEqual(suitesOf(plan([m('api/health.js')])), all, 'C roda todas as suítes Chromium');
+// Velocity 10.3: browser suites never execute server-only code (serve-dist has
+// no backend); C server-only changes run the smoke suite plus check:all and the
+// database job. C changes reaching the frontend bundle keep graph/all selection.
+assert.deepEqual(suitesOf(plan([m('api/health.js')])), ['tests/e2e/finance-procurement.spec.js'], 'C só de servidor: smoke');
+assert.deepEqual(suitesOf(plan([m('lib/api/domains/finance-portfolio-context.mjs')])), ['tests/e2e/finance-procurement.spec.js']);
+assert.deepEqual(suitesOf(plan([m('lib/finance/debt-intelligence.mjs')])), all, 'lib/finance no bundle sem view mapeada amplia');
+assert.deepEqual(suitesOf(plan([{ filename: 'lib/api/domains/finance.mjs', status: 'removed' }])), all, 'remoção amplia');
 assert.equal(suitesForPath('lib/finance/not-imported.mjs', graph), null);
 for (const view of Object.keys(VIEW_SPECS)) assert.ok(existsSync(`finance/src/views/${view}`), `view mapeada inexistente: ${view}`);
 for (const s of Object.values(VIEW_SPECS).flat()) assert.ok(all.includes(`tests/e2e/finance-${s}.spec.js`), `suíte inexistente: ${s}`);
