@@ -20,12 +20,21 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { isDemoEmail } from '../../lib/finance/demo-guard.mjs';
+import { workspacePassword, workspaceSlugFromEmail } from '../../lib/finance/demo-workspaces.mjs';
 
 export const KEY_INPUTS = Object.freeze(['api', 'lib', 'docs/supabase-migrations.json', 'scripts/demo', 'scripts/pilot-local/up.sh',
   'scripts/pilot-local/docker-compose.yml', 'scripts/ci-demo/run.sh', 'scripts/ci-demo/seed-pool.mjs', 'scripts/ci-demo/seed-coordination.mjs',
   'scripts/ci-demo/fixture.mjs', 'package-lock.json']);
 const DB = 'arandu-pilot-local-db-1';
 const STORAGE = 'arandu-pilot-local-storage-1';
+// O backend de arquivos do Storage guarda content-type e cache-control em
+// xattrs (fs-xattr); tar do contêiner não os preserva, então vão à parte.
+const XATTRS_READ = `const x=require('/app/node_modules/fs-xattr'),fs=require('fs'),p=require('path');const out={};
+const walk=d=>{for(const e of fs.readdirSync(d,{withFileTypes:true})){const f=p.join(d,e.name);if(e.isDirectory())walk(f);else{const a={};
+for(const k of x.listSync(f))a[k]=x.getSync(f,k).toString('base64');out[p.relative('/var/lib/storage',f)]=a;}}};walk('/var/lib/storage');process.stdout.write(JSON.stringify(out));`;
+const XATTRS_WRITE = `const x=require('/app/node_modules/fs-xattr'),p=require('path');let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{
+for(const [f,a] of Object.entries(JSON.parse(s)))for(const [k,v] of Object.entries(a))x.setSync(p.join('/var/lib/storage',f),k,Buffer.from(v,'base64'));});`;
 const AUX = [['auth', 'users'], ['auth', 'identities'], ['storage', 'buckets'], ['storage', 'objects']];
 
 function files(entry) {
@@ -83,8 +92,11 @@ function capture(dir) {
   fs.writeFileSync(path.join(dir, 'data.sql'), dump, { mode: 0o600 });
   const tar = execFileSync('docker', ['exec', STORAGE, 'tar', '-C', '/var/lib/storage', '-cf', '-', '.'], { maxBuffer: 1 << 30 });
   fs.writeFileSync(path.join(dir, 'storage.tar'), tar, { mode: 0o600 });
+  const attrs = execFileSync('docker', ['exec', STORAGE, 'node', '-e', XATTRS_READ], { maxBuffer: 1 << 28 });
+  if (!Object.keys(JSON.parse(attrs)).length) throw Error('fixture_capture_storage_empty');
+  fs.writeFileSync(path.join(dir, 'storage-xattrs.json'), attrs, { mode: 0o600 });
   const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, f))).digest('hex');
-  const manifest = { version: 1, key: jobKey(), tables: fingerprint(tables), files: { 'data.sql': sha('data.sql'), 'storage.tar': sha('storage.tar') } };
+  const manifest = { version: 1, key: jobKey(), tables: fingerprint(tables), files: { 'data.sql': sha('data.sql'), 'storage.tar': sha('storage.tar'), 'storage-xattrs.json': sha('storage-xattrs.json') } };
   if (!Number(manifest.tables['auth.users'].split(':')[0]) || !Number(manifest.tables['public.fin_organizations'].split(':')[0])) throw Error('fixture_capture_from_empty_seed');
   fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest, null, 1), { mode: 0o600 });
   return manifest;
@@ -120,9 +132,23 @@ function restore(dir) {
   psql(null, { input: `begin;\n${truncate}\n${fs.readFileSync(path.join(dir, 'data.sql'), 'utf8')}\ncommit;\n` });
   execFileSync('docker', ['exec', STORAGE, 'sh', '-c', 'rm -rf /var/lib/storage/* && mkdir -p /var/lib/storage']);
   execFileSync('docker', ['exec', '-i', STORAGE, 'tar', '-C', '/var/lib/storage', '-xf', '-'], { input: fs.readFileSync(path.join(dir, 'storage.tar')) });
+  if (!manifest.files['storage-xattrs.json']) throw Error('fixture_storage_metadata_missing');
+  execFileSync('docker', ['exec', '-i', STORAGE, 'node', '-e', XATTRS_WRITE], { input: fs.readFileSync(path.join(dir, 'storage-xattrs.json')) });
+  const restoredAttrs = execFileSync('docker', ['exec', STORAGE, 'node', '-e', XATTRS_READ], { maxBuffer: 1 << 28 }).toString();
+  if (restoredAttrs !== fs.readFileSync(path.join(dir, 'storage-xattrs.json'), 'utf8')) throw Error('fixture_storage_metadata_not_equivalent');
   const now = fingerprint(tables);
   const diff = Object.keys(manifest.tables).filter((k) => manifest.tables[k] !== now[k]);
   if (diff.length) throw Error(`fixture_restore_not_equivalent:${diff.slice(0, 5).join(',')}`);
+  // A senha da Demo é segredo do stack (gerada a cada `up`), não estado de
+  // negócio: depois da prova de equivalência, as contas fictícias recebem a
+  // senha deste stack pela mesma derivação do seed oficial.
+  const secret = process.env.ARANDU_DEMO_PASSWORD;
+  if (!secret || secret.length < 12) throw Error('fixture_restore_requires_demo_password');
+  const emails = psql('select email from auth.users order by 1').trim().split('\n').filter(Boolean);
+  if (!emails.length || emails.some((email) => !isDemoEmail(email))) throw Error('fixture_restore_non_demo_account');
+  const quote = (v) => `'${String(v).replace(/'/g, "''")}'`;
+  const values = emails.map((email) => `(${quote(email)}, ${quote(workspaceSlugFromEmail(email) ? workspacePassword(secret, email) : secret)})`).join(',');
+  psql(null, { input: `update auth.users u set encrypted_password = extensions.crypt(v.pw, extensions.gen_salt('bf')) from (values ${values}) v(email, pw) where u.email = v.email;\n` });
   return { tables: Object.keys(now).length, rows: Object.values(now).reduce((a, v) => a + Number(v.split(':')[0]), 0) };
 }
 
