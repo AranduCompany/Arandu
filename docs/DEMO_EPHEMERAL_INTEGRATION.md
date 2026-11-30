@@ -164,3 +164,24 @@ componente. Os testes de fixtures do preflight não provam Auth/Storage reais.
 
 Rollback: reverter esta alteração do harness. Nenhuma migration, imagem,
 versão de serviço, segredo, configuração hospedada ou publicação foi alterada.
+
+## Fixture efêmera exata para PRs (Velocity 10.2)
+
+Motivo: o seed oficial gasta ~531 s esperando o rate limit real (a gestora
+financeira do baseline faz 82 escritas contra 60/600 s). Quota, limitador e
+autoria não mudam.
+
+- `scripts/ci-demo/fixture.mjs key` — chave = dia UTC + hash de migrations,
+  `api/`, `lib/`, `scripts/demo/`, stack, coordenação do seed e o próprio script.
+- **Captura** (`run.sh fixture-capture`): só quando o seed oficial REAL rodou e
+  passou `check` e `verify-pool`, antes das fases mutantes. Copia public,
+  `auth.users/identities`, `storage.buckets/objects`, binários e xattrs do
+  Storage, com hash de conteúdo por tabela.
+- **Restauração** (`run.sh fixture-restore`): só em `pull_request` com cache de
+  chave exata (sem `restore-keys`). Substitui os dados de um stack recém-migrado,
+  exige equivalência por hash em todas as tabelas e nos metadados do Storage, e
+  regrava as senhas fictícias com o segredo do stack. Chave, arquivo ou tabela
+  divergentes falham fechado.
+- Sobre o estado restaurado continuam rodando `check` (API real), `verify-pool`,
+  recovery, E2E, jornadas reais e ataques. A fixture não é evidência de operação
+  real; `main`, agenda, execução manual e cache ausente rodam o seed real.

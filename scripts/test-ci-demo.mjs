@@ -161,7 +161,7 @@ test('Playwright: só Chromium, um worker, sem trace', () => {
   assert.match(workflow, /run: node scripts\/ci-demo\/seed-browser\.mjs/);
   const prepare=fs.readFileSync('scripts/ci-demo/seed-browser.mjs','utf8');
   assert.match(prepare,/args:\['playwright','install','--with-deps','chromium'\]/);
-  assert.match(prepare,/bash scripts\/ci-demo\/run\.sh seed-pool/);
+  assert.match(prepare,/bash scripts\/ci-demo\/run\.sh \$\{preparation==='fixture'\?'fixture-restore':'seed-pool'\}/,'seed real por padrão; fixture só quando o workflow a escolhe');
   assert.match(workflow,/run: node scripts\/ci-demo\/seed-browser\.mjs --verify/);
   assert.doesNotMatch(workflow, /firefox|webkit/);
   assert.match(runner, /--workers 1 --trace off/);

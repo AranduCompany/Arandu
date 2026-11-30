@@ -60,15 +60,19 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
     if(process.argv.length!==2)throw Error('invalid_preparation_arguments');
     fs.mkdirSync(directory,{recursive:true});
     // Exclusive creation prevents accepting a stale or symlinked receipt.
+    // fixture só com cache exato num PR (decidido pelo workflow); qualquer
+    // outro valor é recusado em vez de cair silenciosamente num dos modos.
+    const preparation=process.env.CI_DEMO_PREPARATION||'seed';
+    if(!['seed','fixture'].includes(preparation))throw Error('invalid_preparation_mode');
     const fd=fs.openSync(file,'wx',0o600),controller=new AbortController();
     const onSignal=()=>controller.abort();process.once('SIGTERM',onSignal);process.once('SIGINT',onSignal);
     try {
       const result=await overlapPreparation([
-        {name:'seed',command:'bash',args:['-o','pipefail','-c','bash scripts/ci-demo/run.sh seed-pool 2>&1 | grep -v \'@\' | tee "$CI_DEMO_REPORTS/seed.txt"'],timeoutMs:25*60*1000,env:{...process.env,CI_DEMO_REPORTS:directory}},
+        {name:'seed',command:'bash',args:['-o','pipefail','-c',`bash scripts/ci-demo/run.sh ${preparation==='fixture'?'fixture-restore':'seed-pool'} 2>&1 | grep -v '@' | tee "$CI_DEMO_REPORTS/seed.txt"`],timeoutMs:25*60*1000,env:{...process.env,CI_DEMO_REPORTS:directory}},
         {name:'browser',command:'npx',args:['playwright','install','--with-deps','chromium'],timeoutMs:15*60*1000,
           env:{...process.env,DEBIAN_FRONTEND:'noninteractive',PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT:'60000'}}
       ],{signal:controller.signal});
-      const receipt={format_version:1,sha:identity.sha,run_id:identity.runId,attempt:identity.attempt,...result};
+      const receipt={format_version:1,preparation,sha:identity.sha,run_id:identity.runId,attempt:identity.attempt,...result};
       fs.writeFileSync(fd,JSON.stringify(receipt,null,2)+'\n');
       console.log('ARANDU_SEED_BROWSER_PREPARATION '+JSON.stringify(receipt));
       if(result.result!=='PASS')process.exitCode=1;
