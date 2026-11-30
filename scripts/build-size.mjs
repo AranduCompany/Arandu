@@ -1,29 +1,16 @@
-// Avaliação dos budgets do build (lógica pura; o CLI é scripts/check-build-size.mjs).
+// Avaliação de tamanho do build (lógica pura; o CLI é scripts/check-build-size.mjs).
 //
-// Duas superfícies, medidas separadamente para que uma não esconda a outra:
-//   * produto  — o que Oficial, Staging/Pilot e a Demo canônica (ARANDU_ENV=demo)
-//     publicam. Mesmo código em todo build. Desde 05/11/2026 o agregado de JS
-//     (800.000) é INDICADOR DE CAPACIDADE do catálogo, não teto de performance:
-//     passar dele só é aceito até o envelope aprovado em
-//     docs/perf/bundle-capacity-envelope.json (superfície crítica, autorização
-//     explícita). docs/perf/bundle-growth-log.json é histórico/justificativa e
-//     não altera o limite efetivo.
-//     Performance é protegida por rota/arquivo (hard) e pelo peso REAL por
-//     jornada (scripts/perf/measure-journeys.mjs + baseline com tolerância).
-//   * sandbox  — camada legada que só existe em build demonstrativo explícito
-//     (chunks 100% de `finance/demo/**`: motor no navegador, seed e Work OS).
-//     Congelada no tamanho medido em 06/10/2026 (327.597 bytes) e corrigida em
-//     04/11/2026 para 382.400: até então o motor (`finance/demo/engine.js`,
-//     ~53,6 KB) contava como produto porque o Rollup embutia nele
-//     `lib/finance/workflow.mjs`; com o workflow em chunk próprio (vite.config.js)
-//     o motor é sandbox, como sempre foi descrito. Soma produto+sandbox inalterada
-//     (+63 B de chunk). Não cresce; sai inteira quando `arandu-demo` migrar.
-// Antes, as duas somavam contra um único teto de 800.000; com 331 bytes de
-// margem, capabilities de produto eram retiradas do build demonstrativo para
-// caber (antigo `productionOnly`). Ver docs/FINANCIAL_BUNDLE_HEADROOM.md.
+// Política (ARA-14, decisão do proprietário em 30/11/2026): tamanho NÃO reprova.
+// Os valores abaixo são referências históricas: quando excedidos, o check emite
+// AVISO com a medição, para acompanhamento e otimização posterior. Só reprovam
+// ausência ou corrupção de evidência (perfil do build), que é o que este módulo
+// falha de forma fechada. Build inválido, erro funcional, segurança e integridade
+// continuam sendo verificados pelos demais gates, não por este arquivo.
 //
-// Além do total, o que o usuário baixa por tela: rota = fechamento estático do
-// app + fechamento estático da tela (união, sem contar chunk compartilhado duas vezes).
+// Superfícies medidas separadamente:
+//   * produto  — o que é publicado para Oficial, Staging/Pilot e Demo canônica.
+//   * sandbox  — chunks 100% de `finance/demo/**` (motor, seed e Work OS).
+// Mantidas para histórico e diagnóstico (docs/perf/*.json não são alterados).
 
 export const LIMITS = Object.freeze({
   total: 3000000,
@@ -31,16 +18,11 @@ export const LIMITS = Object.freeze({
   css: 650000,
   largestJavascript: 100000,
   largestRouteJavascript: 250000,
-  // A cascata canônica substitui 26 requests históricos; o limite por arquivo
-  // cresce apenas para ela, enquanto o budget CSS total continua inalterado.
   largestCss: 170000,
   largestImage: 750000
 });
-/** Indicadores de capacidade: crescer além exige registro justificado, não é silencioso. */
+/** Indicador de capacidade histórico do agregado de JS do produto (referência, não reprova). */
 export const CAPACITY = Object.freeze({ javascript: 800000 });
-export const MIN_GROWTH_REASON = 40;
-/** Envelope saudável (guideline §24.1): acima disto o build passa, mas avisa. */
-export const HEALTHY_RATIO = 0.9;
 
 const SANDBOX_PREFIX = 'finance/demo/';
 const ext = (name) => (name.match(/\.[^./]+$/)?.[0] || '').toLowerCase();
@@ -63,7 +45,7 @@ function closure(byFile, files) {
 
 /** Rotas do produto: cada tela `finance/src/views/*.js` somada ao app que a carrega. */
 export function routeSizes(profile) {
-  const chunks = profile?.chunks || [];
+  const chunks = Array.isArray(profile?.chunks) ? profile.chunks : [];
   const byFile = new Map(chunks.map((chunk) => [chunk.file, chunk]));
   const chunkOf = new Map();
   for (const chunk of chunks) for (const module of chunk.modules || []) chunkOf.set(module.source, chunk.file);
@@ -78,13 +60,16 @@ export function routeSizes(profile) {
 }
 
 /**
+ * Avalia o build. `problems` reprova (somente evidência ausente/inválida);
+ * `warnings` informa medições acima das referências históricas.
  * @param {{ files: {name: string, size: number}[], profile: object|null }} input
- *   `files`: todo arquivo publicado em dist (caminho relativo a dist).
  */
 export function assessBuildSize({ files, profile, growthLog = null, journeyBaseline = null, envelope = null }) {
   const problems = [];
-  if (!profile || !Array.isArray(profile.chunks)) problems.push('reports/bundle-profile.json ausente ou inválido: rode o build antes do check (falha fechada).');
-  const sandboxFiles = new Set((profile?.chunks || []).filter(sandboxChunk).map((chunk) => chunk.file));
+  const warnings = [];
+  if (!profile || !Array.isArray(profile.chunks)) problems.push('reports/bundle-profile.json ausente ou inválido: rode o build antes do check (evidência obrigatória).');
+  const profileChunks = Array.isArray(profile?.chunks) ? profile.chunks : [];
+  const sandboxFiles = new Set(profileChunks.filter(sandboxChunk).map((chunk) => chunk.file));
   const js = files.filter((file) => ['.js', '.mjs'].includes(ext(file.name)));
   const css = files.filter((file) => ext(file.name) === '.css');
   const images = files.filter((file) => ['.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.svg'].includes(ext(file.name)));
@@ -104,35 +89,26 @@ export function assessBuildSize({ files, profile, growthLog = null, journeyBasel
     largestCss: max(css),
     largestImage: max(images)
   };
-  for (const key of Object.keys(LIMITS)) if (metrics[key] > LIMITS[key]) problems.push(`${key}: ${metrics[key]} > ${LIMITS[key]} bytes`);
-  const warnings = [...Object.keys(LIMITS), ...Object.keys(CAPACITY)]
-    .filter((key) => { const cap = LIMITS[key] ?? CAPACITY[key]; return metrics[key] <= cap && metrics[key] > cap * HEALTHY_RATIO; })
-    .map((key) => `${key} acima do envelope saudável (${Math.round((metrics[key] / (LIMITS[key] ?? CAPACITY[key])) * 100)}% do ${key in LIMITS ? 'hard limit' : 'indicador de capacidade'}): reaja antes de encostar no limite.`);
-  const capacity = assessCapacity(metrics, growthLog, journeyBaseline, envelope);
-  problems.push(...capacity.problems); warnings.push(...capacity.warnings);
+  for (const key of Object.keys(LIMITS)) {
+    if (metrics[key] > LIMITS[key]) warnings.push(`${key}: ${metrics[key]} B acima da referência histórica ${LIMITS[key]} B (aviso, não reprova).`);
+  }
+  const capacity = assessCapacity(metrics, growthLog, envelope);
+  warnings.push(...capacity.warnings);
   return { metrics, limits: LIMITS, capacity: CAPACITY, accepted: capacity.accepted, routes, largestRoute: largestRoute[0], problems, warnings, ok: problems.length === 0 };
 }
 
 /**
- * Agregado de JS acima do indicador: só passa com entrada no registro de
- * crescimento cujo valor aceito cobre o medido, com justificativa e apontando
- * uma data presente no histórico da baseline de jornadas (prova de que o peso
- * real foi medido antes de aceitar o crescimento). Cada novo crescimento acima
- * do último valor aceito exige nova entrada — o número não sobe sozinho.
+ * Agregado de JS: acima do indicador histórico gera aviso com o envelope e o
+ * último registro de crescimento, para acompanhamento. Não reprova.
  */
-// Limite efetivo do agregado = envelope aprovado (docs/perf/bundle-capacity-envelope.json,
-// superfície crítica). O histórico (bundle-growth-log.json) só documenta e
-// justifica: nenhuma entrada dele amplia o limite efetivo.
-export function assessCapacity(metrics, growthLog, journeyBaseline, envelope = null) {
-  const problems = []; const warnings = [];
-  const value = metrics.javascript; const cap = CAPACITY.javascript;
-  if (value <= cap) return { problems, warnings, accepted: null };
-  const limit = envelope?.javascript_bytes;
-  const dates = new Set((journeyBaseline?.history || []).map((h) => h.date));
+export function assessCapacity(metrics, growthLog, envelope = null) {
+  const warnings = [];
+  const value = metrics.javascript;
+  const cap = CAPACITY.javascript;
+  if (value <= cap) return { warnings, accepted: null };
+  const limit = Number.isSafeInteger(envelope?.javascript_bytes) ? envelope.javascript_bytes : null;
   const latest = (Array.isArray(growthLog?.entries) ? growthLog.entries : []).at(-1);
-  if (!Number.isSafeInteger(limit) || limit < cap) problems.push(`javascript: ${value} > ${cap} bytes (indicador de capacidade) sem envelope aprovado válido em docs/perf/bundle-capacity-envelope.json`);
-  else if (value > limit) problems.push(`javascript: ${value} bytes acima do envelope aprovado (${limit}); ampliar o envelope exige autorização e é mudança crítica`);
-  else if (!dates.has(envelope.journeyBaseline)) problems.push(`javascript: envelope não aponta uma baseline de jornadas registrada (journeyBaseline=${envelope.journeyBaseline ?? '—'})`);
-  else warnings.push(`javascript: ${value} bytes acima do indicador de capacidade ${cap}, dentro do envelope aprovado ${limit} (${envelope.approved_on})${latest?.reason ? `; último registro histórico: ${String(latest.reason).trim()}` : ''}`);
-  return { problems, warnings, accepted: Number.isSafeInteger(limit) ? limit : null };
+  const ref = limit ? `, envelope de referência ${limit} (${envelope.approved_on})` : '';
+  warnings.push(`javascript: ${value} B acima do indicador de capacidade ${cap} B${ref}${latest?.reason ? `; último registro histórico: ${String(latest.reason).trim()}` : ''}. Aviso, não reprova.`);
+  return { warnings, accepted: limit };
 }
