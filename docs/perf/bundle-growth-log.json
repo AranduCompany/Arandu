@@ -112,13 +112,6 @@
       "previous": 918959,
       "reason": "Arandu 13 (PR #371), +2.751 B: card 'Custo declarado e sensibilidade a juros' no portfólio (rota portfolio, lazy) e módulo puro debt-intelligence só no servidor; nenhum hard limit alterado.",
       "journeyBaseline": "2026-11-23"
-    },
-    {
-      "date": "2026-11-30",
-      "accepted": 921749,
-      "previous": 921710,
-      "reason": "PR #372: atualização agrupada de @vercel/functions, @vercel/speed-insights, ai e Vite. CI 46416129235 mediu +39 B no JavaScript agregado em dois builds independentes (validate-source e deploy-boundaries); maior chunk 60.277 B, maior rota 162.655 B e sandbox 0 B no preview financeiro, todos dentro dos hard limits. Auditoria de dependências, banco e integração aprovados no HEAD anterior. Baseline de jornadas preservada; revalidação de navegador e apresentação no novo HEAD ainda pendente e necessária antes do merge. Nenhum hard limit ou tolerância alterado.",
-      "journeyBaseline": "2026-11-23"
     }
   ]
 }
