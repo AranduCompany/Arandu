@@ -88,3 +88,15 @@ explica por si só este evento com chave secret.
 
 A camada experimental de promoção automática criada nesta PR foi retirada do
 escopo: não é necessária para esse fluxo e não foi validada em ambiente real.
+
+## Ensaio de leitura do deployment atual
+
+Em 30/11/2026, sem promoção ou alteração de banco, foram conferidos: alias e
+metadata Vercel no mesmo deployment e SHA da main; os quatro jobs concluídos
+com sucesso no CI push `46514256221` para esse SHA; health/readiness 200 no
+domínio público; e leitura SQL dos marcadores `deployment_environment=demo` e
+`schema_version=financial-demo-pool-integrity-1`, correspondente à versão
+esperada no código. Esses dados demonstram partes do fluxo sobre o deployment
+atual, **não** comprovam o inventário completo de schema, um novo candidato,
+bloqueio de atribuição automática, promoção ou rollback. Não houve exercício
+de escrita no domínio. A janela manual permanece bloqueada até essas provas.
