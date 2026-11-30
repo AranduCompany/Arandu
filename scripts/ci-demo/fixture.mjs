@@ -180,14 +180,16 @@ export function assertLocalTarget(env = process.env, inspect = (name) => execFil
 }
 
 function psql(sql, { input } = {}) {
-  return execFileSync('docker', ['exec', '-i', '-e', `PGPASSWORD=${stackEnv().PGPW}`, DB, 'psql', '-h', '127.0.0.1', '-U', 'supabase_admin', '-d', 'postgres',
-    '-v', 'ON_ERROR_STOP=1', '-q', '-At', ...(sql ? ['-c', sql] : [])], { input, encoding: 'utf8', maxBuffer: 1 << 30 });
+  // Senha só por ambiente (`-e NOME`): mensagens de erro do execFileSync repetem os argumentos.
+  return execFileSync('docker', ['exec', '-i', '-e', 'PGPASSWORD', DB, 'psql', '-h', '127.0.0.1', '-U', 'supabase_admin', '-d', 'postgres',
+    '-v', 'ON_ERROR_STOP=1', '-q', '-At', ...(sql ? ['-c', sql] : [])], { input, encoding: 'utf8', maxBuffer: 1 << 30, env: { ...process.env, PGPASSWORD: stackEnv().PGPW } });
 }
 function publicTables() {
   return psql("select tablename from pg_tables where schemaname='public' order by 1").trim().split('\n').filter(Boolean).map((t) => ['public', t]);
 }
-function authUserColumns() {
-  return psql("select column_name from information_schema.columns where table_schema='auth' and table_name='users' order by ordinal_position").trim().split('\n');
+function authUserColumns({ writable = false } = {}) {
+  // Colunas geradas (ex.: confirmed_at) entram no fingerprint, não no COPY.
+  return psql(`select column_name from information_schema.columns where table_schema='auth' and table_name='users'${writable ? " and is_generated <> 'ALWAYS'" : ''} order by ordinal_position`).trim().split('\n');
 }
 /** auth.users projetado com senha e tokens vazios: é isso que se captura, compara e restaura. */
 function sanitizedUsers(columns = authUserColumns()) {
@@ -226,9 +228,9 @@ function capture(dir) {
   if (!emails.length || emails.some((email) => !isDemoEmail(email))) throw Error('fixture_capture_non_demo_account');
   const tables = [...publicTables(), ...AUX];
   const args = tables.flatMap(([s, t]) => ['-t', `${s}."${t}"`]);
-  let dump = execFileSync('docker', ['exec', '-e', `PGPASSWORD=${stack.PGPW}`, DB, 'pg_dump', '-h', '127.0.0.1', '-U', 'supabase_admin', '-d', 'postgres',
-    '--data-only', '--disable-triggers', '--no-owner', '--no-privileges', ...args], { maxBuffer: 1 << 30 }).toString();
-  const columns = authUserColumns();
+  let dump = execFileSync('docker', ['exec', '-e', 'PGPASSWORD', DB, 'pg_dump', '-h', '127.0.0.1', '-U', 'supabase_admin', '-d', 'postgres',
+    '--data-only', '--disable-triggers', '--no-owner', '--no-privileges', ...args], { maxBuffer: 1 << 30, env: { ...process.env, PGPASSWORD: stack.PGPW } }).toString();
+  const columns = authUserColumns({ writable: true });
   const users = psql(`copy (${sanitizedUsers(columns)}) to stdout`);
   dump = `${dump}\nset session_replication_role = replica;\ncopy auth.users (${columns.map((c) => `"${c}"`).join(', ')}) from stdin;\n${users}\\.\n`;
   const tar = execFileSync('docker', ['exec', STORAGE, 'tar', '-C', '/var/lib/storage', '-cf', '-', '.'], { maxBuffer: 1 << 30 });
