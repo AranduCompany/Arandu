@@ -20,7 +20,7 @@ const RANK = { A: 0, B: 1, C: 2, D: 3 };
 
 /** Código que decide ou executa a aprovação: mudança aqui nunca é ordinária. */
 export const TRUST_PATHS = Object.freeze([
-  /^\.github\//, /^scripts\/ci\//, /^scripts\/trust\//, /^scripts\/ci-[a-z0-9-]+\.mjs$/, /^scripts\/run-ci-browser-group\.mjs$/,
+  /^\.github\//, /^scripts\//, /^tests\//, /^vite\.config\.[cm]?js$/, /^vercel\.json$/, /^scripts\/ci\//, /^scripts\/trust\//, /^scripts\/ci-[a-z0-9-]+\.mjs$/, /^scripts\/run-ci-browser-group\.mjs$/,
   /^scripts\/verify-ci-browsers\.mjs$/, /^scripts\/check-governance\.mjs$/, /^scripts\/e2e-suites\.mjs$/, /^playwright(?:\.[a-z]+)?\.config\.js$/,
   /^scripts\/ci-demo\//, /^scripts\/test-database\.sh$/, /^\.npmrc$/, /^package(?:-lock)?\.json$/
 ]);
@@ -93,7 +93,7 @@ export function evaluate(i) {
   if (!i.run?.run_attempt || !i.run?.id || i.run.id !== i.latest_run_id || i.run.run_attempt !== i.latest_run_attempt) fail.push('run_not_latest');
   const jobs = new Map();
   for (const job of i.jobs || []) {
-    if (job.run_attempt !== i.run?.run_attempt) fail.push(`job_wrong_attempt:${job.name}`);
+    if (!Number.isInteger(job.run_attempt) || job.run_attempt < 1 || job.run_attempt > i.run?.run_attempt || job.run_id !== i.run?.id) fail.push(`job_wrong_attempt:${job.name}`);
     if (!job.head_sha || job.head_sha !== i.pr?.head_sha) fail.push(`job_foreign_sha:${job.name}`);
     if (jobs.has(job.name)) fail.push(`job_duplicated:${job.name}`);
     jobs.set(job.name, job);

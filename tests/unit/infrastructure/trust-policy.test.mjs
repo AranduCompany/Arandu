@@ -5,7 +5,7 @@ import { evaluate, EXPECTED_JOBS, ATTESTATION_LABEL, TRUST_PATHS } from '../../.
 
 const SHA = 'a'.repeat(40);
 const disk = (p) => (p && fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null);
-const jobsFor = (risk, sha = SHA) => EXPECTED_JOBS[risk].map((name) => ({ name, conclusion: 'success', head_sha: sha, run_attempt: 1 }));
+const jobsFor = (risk, sha = SHA) => EXPECTED_JOBS[risk].map((name) => ({ name, conclusion: 'success', head_sha: sha, run_id: 9, run_attempt: 1 }));
 /** PR legítima de frontend (classe B), com execução real compatível. */
 function facts(over = {}) {
   const base = {
@@ -77,7 +77,7 @@ test('10 e 11: base diferente da main, PR fechada e candidato obsoleto reprovam'
 });
 
 test('12: fixture/cache e verificadores de cache são caminho de confiança', () => {
-  for (const file of ['scripts/ci-demo/fixture.mjs', '.github/workflows/demo-integration.yml', 'scripts/ci-browser-coverage.mjs', 'package-lock.json']) {
+  for (const file of ['scripts/ci-demo/fixture.mjs', '.github/workflows/demo-integration.yml', 'scripts/ci-browser-coverage.mjs', 'scripts/other-helper.mjs', 'tests/unit/infrastructure/demo-promotion-policy.test.mjs', 'vite.config.js', 'package-lock.json']) {
     assert.ok(TRUST_PATHS.some((re) => re.test(file)), file);
     const r = evaluate(facts({ files: [{ filename: file, status: 'modified' }], candidateRisk: 'D', jobs: jobsFor('D') }));
     assert.match(fails(r), /attestation_required/, file);
@@ -159,4 +159,13 @@ test('evidência e aprovação ficam vinculadas à execução e ao commit', () =
   assert.match(fails(evaluate(facts({ jobs: jobsFor('B').map(j => ({ ...j, run_attempt: 2 })) }))), /job_wrong_attempt/);
   assert.match(fails(evaluate(facts({ policy_sha: 'b'.repeat(40) }))), /policy_base_mismatch/);
   assert.equal(evaluate(facts()).auto_merge_eligible, false);
+});
+
+
+test('tentativa anterior do mesmo run e SHA pode ser herdada em rerun parcial', () => {
+  const current = facts();
+  const inherited = evaluate(facts({run:{...current.run,run_attempt:2}, latest_run_attempt:2}));
+  assert.equal(inherited.ok, true, fails(inherited));
+  const foreign = evaluate(facts({jobs:jobsFor('B').map((j,i)=>i ? j : {...j,run_id:10})}));
+  assert.match(fails(foreign), /job_wrong_attempt/);
 });

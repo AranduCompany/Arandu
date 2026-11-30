@@ -84,7 +84,7 @@ export async function collect({ prNumber, runId }) {
   return {
     pr: { number: pr.number, head_sha: pr.head.sha, base_ref: pr.base.ref, base_sha: pr.base.sha, state: pr.state },
     run: run && { id: run.id, head_sha: run.head_sha, event: run.event, name: run.name, path: run.path, run_attempt: run.run_attempt, status: run.status, conclusion: run.conclusion },
-    jobs: jobs.map((j) => ({ name: j.name, conclusion: j.conclusion, head_sha: j.head_sha, run_attempt: j.run_attempt })),
+    jobs: jobs.map((j) => ({ name: j.name, conclusion: j.conclusion, head_sha: j.head_sha, run_id: j.run_id, run_attempt: j.run_attempt })),
     candidateRisk, files: files.map((f) => ({ filename: f.filename, status: f.status, previous_filename: f.previous_filename })),
     readBase: read(pr.base.sha), readHead: read(pr.head.sha),
     policy_sha: policySha, latest_run_id: latest?.id, latest_run_attempt: latest?.run_attempt,
@@ -111,8 +111,9 @@ if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
   const facts = await collect({ prNumber, runId: process.env.TRUST_RUN_ID || null });
   const result = evaluate(facts);
   if (!result.head_sha) { console.log('TRUST_SKIPPED ' + JSON.stringify(result)); process.exit(1); }
-  const current = await gh(`/repos/${REPO}/pulls/${prNumber}`);
-  if (current.state !== 'open' || current.head.sha !== facts.pr.head_sha || current.base.sha !== facts.pr.base_sha) throw Error('candidate_changed_during_verification');
+  const refreshed = await collect({ prNumber, runId: process.env.TRUST_RUN_ID || null });
+  const reevaluated = evaluate(refreshed);
+  if (JSON.stringify(result) !== JSON.stringify(reevaluated)) throw Error('candidate_or_evidence_changed_during_verification');
   const channel = process.env.TRUST_DRY_RUN === '1' ? 'dry_run' : await publish(result);
   const line = 'TRUST_RESULT ' + JSON.stringify({ ...result, channel, policy: POLICY_VERSION, seconds: (Date.now() - started) / 1000 });
   console.log(line);
