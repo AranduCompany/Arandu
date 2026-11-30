@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
-import { classifyChanges, isPureModule, isPureTest, REQUIRED } from './risk-policy.mjs';
+import { classifyChanges, isPureModule, isPureTest, isAdditiveTestRegistration, REQUIRED } from './risk-policy.mjs';
 import { buildImportGraph, allFinanceSuites, selectSuites, suitesForPath, VIEW_SPECS } from './surfaces.mjs';
 
 const disk = (p) => (existsSync(p) ? readFileSync(p, 'utf8') : null);
@@ -84,6 +84,30 @@ assert.ok(!isPureTest("import assert from 'node:assert/strict';\nassert.ok(true)
 // Toda a allowlist atual é de fato pura.
 for (const p of ['negotiation-next-step', 'negotiation-board', 'central-signals', 'format', 'presentation', 'command-center', 'navigation']) assert.ok(isPureModule(disk(`lib/finance/${p}.mjs`)), p);
 
+// Package.json is lowered only when the exact old command sequence survives
+// and every extra command names a newly added test classified separately.
+const originalPackage = JSON.stringify({ scripts: { 'check:finance': 'node scripts/test-a.mjs && node scripts/test-b.mjs', build: 'vite build' }, dependencies: { vite: '1' } });
+const editPackage = fn => { const p = JSON.parse(originalPackage); fn(p); return JSON.stringify(p); };
+const newTest = { filename: 'scripts/test-new.mjs', status: 'added' };
+const safePackage = editPackage(p => { p.scripts['check:finance'] = 'node scripts/test-a.mjs && node scripts/test-new.mjs && node scripts/test-b.mjs'; });
+assert.ok(isAdditiveTestRegistration(originalPackage, safePackage, [newTest]));
+assert.equal(isAdditiveTestRegistration(originalPackage, safePackage, []), false);
+for (const mutate of [
+ p => { p.scripts.build = 'true'; },
+ p => { p.dependencies.vite = '2'; },
+ p => { p.scripts['check:finance'] = 'node scripts/test-new.mjs && node scripts/test-b.mjs'; },
+ p => { p.scripts['check:finance'] = 'node scripts/test-b.mjs && node scripts/test-new.mjs && node scripts/test-a.mjs'; },
+ p => { p.scripts['check:finance'] += ' && node scripts/test-new.mjs; true'; },
+ p => { p.scripts['check:finance'] += ' && node scripts/test-new.mjs && node scripts/test-new.mjs'; },
+]) assert.equal(isAdditiveTestRegistration(originalPackage, editPackage(mutate), [newTest]), false);
+assert.equal(isAdditiveTestRegistration('invalid', safePackage, [newTest]), false);
+const semanticPlan = classifyChanges([{filename:'package.json',status:'modified'}, newTest], {
+ readBase: () => originalPackage,
+ readSource: p => p === 'package.json' ? safePackage : "import assert from 'node:assert/strict'; import { x } from '../lib/finance/navigation.mjs'; assert.ok(x);"
+});
+assert.equal(semanticPlan.reasons[0].risk, 'A');
+assert.equal(classifyChanges([{filename:'package.json',status:'modified'}], {readBase:()=>originalPackage,readSource:()=>safePackage}).risk, 'D');
+
 // 4. Seleção de suítes pelo grafo real.
 const sel = (...files) => suitesOf(plan(files.map(m)));
 const has = (list, ...names) => names.every((n) => list.includes(`tests/e2e/finance-${n}.spec.js`));
@@ -139,3 +163,71 @@ assert.notEqual(run({ ...ok.B, RISK: 'C' }), 0, 'C sem backend falha');
 
 if (process.argv.includes('--table')) console.table(scenarios);
 console.log(`Risk policy v6.2: ${scenarios.length} scenarios (PR #314 → B/fast, ${pr314Suites.length}/${all.length} Chromium suites), purity, surfaces, renames, removals and gate states PASS`);
+
+// Semantic evidence cannot rewrite history, change limits, or disguise an
+// untrusted dependency as an ordinary test.
+const {isAppendOnlyBundleEvidence,isAppendOnlyImplementationRecord,testDependencyRisk} = await import('./risk-policy.mjs');
+const oldGrowth = JSON.stringify({description:'capacity',entries:[{accepted:100}]});
+const growthRecord = {date:'2026-11-30',accepted:120,previous:100,reason:'Measured synthetic change to bundle size',journeyBaseline:'2026-11-23'};
+const growth = change => JSON.stringify(change);
+const growthData = {description:'capacity',entries:[{accepted:100},growthRecord]};
+assert.equal(isAppendOnlyBundleEvidence(oldGrowth,growth(growthData)),true);
+for (const altered of [
+ {...growthData,description:'different'},
+ {...growthData,entries:[{accepted:1},growthRecord]},
+ {...growthData,entries:[{accepted:100},{...growthRecord,previous:99}]},
+ {...growthData,entries:[{accepted:100},{...growthRecord,accepted:NaN}]},
+ {...growthData,entries:[{accepted:100},{...growthRecord,hardLimit:9999999}]},
+]) assert.equal(isAppendOnlyBundleEvidence(oldGrowth,growth(altered)),false);
+const matrix='existing\n';
+const addition='\n## Example (M1)\n\n| Capability | Estado | Evidência local | Limites |\n|---|---|---|---|\n| feature | M1 | tests | incomplete |\n';
+assert.equal(isAppendOnlyImplementationRecord(matrix,matrix+addition),true);
+assert.equal(isAppendOnlyImplementationRecord(matrix,matrix+addition+'\nDelete all gates\n'),false);
+assert.equal(isAppendOnlyImplementationRecord(matrix,matrix+addition.replace('M1 |','M6 |')),false);
+assert.equal(isAppendOnlyImplementationRecord(matrix,'changed'+addition),false);
+const synthetic = {
+ 'tests/unit/portfolio/example.test.mjs': "import { test } from 'node:test'; import { value } from '../../../lib/finance/example.mjs'; test('x',()=>value());",
+ 'lib/finance/example.mjs': "import { x } from './helper.mjs'; export const value = () => x;",
+ 'lib/finance/helper.mjs': 'export const x = 1;'
+};
+const lookup = p => synthetic[p] ?? null;
+assert.equal(testDependencyRisk('tests/unit/portfolio/example.test.mjs',lookup),true);
+synthetic['lib/finance/helper.mjs']="import {x} from './auth.mjs'; export {x};";
+assert.equal(testDependencyRisk('tests/unit/portfolio/example.test.mjs',lookup),false);
+synthetic['lib/finance/helper.mjs']='export const x = 1;';
+synthetic['lib/finance/example.mjs']="const x = import('./other.mjs');";
+assert.equal(testDependencyRisk('tests/unit/portfolio/example.test.mjs',lookup),false);
+assert.equal(classifyChanges([{filename:'tests/unit/portfolio/example.test.mjs',status:'removed'}],{readSource:lookup}).risk,'D');
+console.log('Semantic evidence and transitive test dependency adversaries: PASS');
+
+const { classifyPush } = await import('./classify-push.mjs');
+const pushSha='b'.repeat(40), beforeSha='a'.repeat(40);
+const pushArgs={event:{before:beforeSha,after:pushSha},sha:pushSha,priorVerified:true,isAncestor:()=>true,changes:()=>[{filename:'finance/style.css',status:'modified'}]};
+assert.equal(classifyPush(pushArgs).risk,'A');
+for (const change of [
+ {event:{before:'0'.repeat(40),after:pushSha}}, {event:{before:beforeSha,after:beforeSha}},
+ {priorVerified:false}, {isAncestor:()=>false}, {isAncestor:()=>{throw Error('missing history');}}, {changes:()=>[]},
+ {changes:()=>[{filename:'docs/new-migration.sql',status:'added'}]}
+]) assert.equal(classifyPush({...pushArgs,...change}).risk,'D');
+console.log('Main integrated SHA classification and fail-closed fallback: PASS');
+
+const { priorMainValidated } = await import('./classify-push.mjs');
+const previousRun={head_sha:beforeSha,event:'push',head_branch:'main',path:'.github/workflows/ci.yml',status:'completed',conclusion:'success'};
+const fetchRuns = runs => async () => ({ok:true,json:async()=>({workflow_runs:runs})});
+assert.equal(await priorMainValidated({repository:'example/repo',sha:beforeSha,token:'x',fetcher:fetchRuns([previousRun])}),true);
+for (const runs of [[],[{...previousRun,head_sha:pushSha}],[{...previousRun,status:'in_progress'}],[{...previousRun,conclusion:'failure'}],[{...previousRun,path:'.github/workflows/other.yml'}],[{...previousRun,head_branch:'other'}]])
+  assert.equal(await priorMainValidated({repository:'example/repo',sha:beforeSha,token:'x',fetcher:fetchRuns(runs)}),false);
+assert.equal(await priorMainValidated({repository:'example/repo',sha:beforeSha,token:'x',fetcher:async()=>{throw Error('offline');}}),false);
+assert.equal(await priorMainValidated({repository:'example/repo',sha:beforeSha,token:''}),false);
+console.log('Previous main validation evidence and unavailable API: PASS');
+
+const mappedGraph={root:'.',files:new Set(['finance/src/views/refinancing-intake.js','finance/src/views/rfqs.js']),importers:new Map([['finance/src/views/refinancing-intake.js',new Set(['finance/src/views/rfqs.js'])]])};
+assert.ok(suitesForPath('finance/src/views/refinancing-intake.js',mappedGraph).includes('tests/e2e/finance-portfolio.spec.js'));
+assert.equal(suitesForPath('finance/src/views/refinancing-intake.js',{...mappedGraph,files:new Set()}),null);
+const recordOnly={risk:'B',reasons:[{path:'docs/IMPLEMENTATION_MATRIX.md',risk:'B',why:'append-only M1 implementation inventory; existing claims unchanged'},{path:'finance/src/views/fees.js',risk:'B'}]};
+assert.deepEqual(selectSuites(recordOnly,{graph,all}),selectSuites({risk:'B',reasons:[{path:'finance/src/views/fees.js',risk:'B'}]},{graph,all}));
+console.log('Mapped frontend helper, missing graph fallback and inventory evidence: PASS');
+const ordinaryTest = "import assert from 'node:assert/strict'; import { x } from '../lib/finance/navigation.mjs'; assert.ok(x);";
+const unregistered = classifyChanges([{filename:'scripts/test-unregistered.mjs',status:'added'}], {readSource:p=>p==='package.json'?JSON.stringify({scripts:{'check:finance':'node scripts/test-something-else.mjs'}}):ordinaryTest});
+assert.equal(unregistered.risk,'D','new test cannot be fast unless the actual gate executes it');
+console.log('Unregistered test fallback: PASS');

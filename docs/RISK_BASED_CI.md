@@ -107,8 +107,11 @@ de estados dos quatro contextos.
 
 ## Regras que permanecem
 
-Push main, agenda semanal (segunda-feira 05:17 UTC) e workflow_dispatch executam
-D. Regressão pós-merge: registrar run/SHA e severidade, suspender promoção desse
+Push na main reclassifica o diff completo `before..after` e reexecuta os gates
+proporcionais no SHA integrado; histórico ausente, não ancestral ou inconsistente retorna D; também é necessária
+uma execução `push` da própria CI concluída com sucesso no SHA anterior. Sem
+evidência, inclusive API indisponível ou execução anterior pendente, retorna D. Não reutiliza o resultado da PR. Agenda semanal (segunda-feira 05:17
+UTC) e workflow_dispatch executam D. Regressão pós-merge: registrar run/SHA e severidade, suspender promoção desse
 candidato, preservar evidências e corrigir via PR ou reverter código por PR.
 Não restaurar banco automaticamente. Release exige full validation e integração
 real verdes no MESMO SHA; PR rápida não comprova M3/M4/M5 nem autoriza
@@ -140,3 +143,9 @@ local reutiliza esta política e a seleção de suítes da CI; não aprova merge
 Arquitetura dos três grupos, experimento de quatro grupos, espera de quota,
 preparação independente sobreposta, medições e limites estão em
 [CI_VELOCITY_V9.md](CI_VELOCITY_V9.md). Toda alteração desta política é D.
+
+## Velocity 10 — reclassificação conservadora
+
+A classificação de `package.json` só é reduzida para registros aditivos comprovados de testes novos; cada teste permanece classificado separadamente. Apêndices válidos ao histórico de crescimento são evidência de capacidade; alterações de limites, baseline ou código de budget continuam críticas. A matriz aceita apenas nova seção de inventário M1 em formato fechado sem alterar entradas anteriores. A descoberta unitária exige seleção não vazia e fecha para dependências críticas, dinâmicas ou indisponíveis; atualmente é classe C e todas as unidades continuam executadas por `check:finance`. Contratos de integração normativos permanecem D.
+
+No push da main, ausência de ancestralidade, SHA incompatível, CI anterior não comprovada, diff vazio ou erro de leitura fazem fallback para D. Pushes da main têm grupos de concorrência por SHA e não cancelam validações uns dos outros. Os quatro contextos continuam verificando os jobs efetivamente executados no SHA integrado. Esta mudança não é prova de release, não cria autorização para Production e não elimina o seed completo da integração crítica. O caminho rápido ainda executa `check:all`: redução de duração aguarda seleção de testes comprovada e medição.

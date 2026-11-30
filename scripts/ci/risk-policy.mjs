@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { PRODUCT_E2E } from '../e2e-suites.mjs';
 // Política fechada de CI proporcional ao risco (v6.2).
 //
@@ -87,6 +88,99 @@ export function isPureTest(source) {
   return libImports > 0;
 }
 
+// Package scripts remain critical except a strictly additive registration of
+// new, independently classified test files. No existing command can change,
+// disappear, move, or acquire shell syntax. The fast path runs check:finance.
+export function isAdditiveTestRegistration(before, after, changes) {
+  try {
+    const base = JSON.parse(before), candidate = JSON.parse(after);
+    const old = base.scripts?.['check:finance'], next = candidate.scripts?.['check:finance'];
+    if (typeof old !== 'string' || typeof next !== 'string' || old === next) return false;
+    delete base.scripts['check:finance']; delete candidate.scripts['check:finance'];
+    const stable = v => Array.isArray(v) ? v.map(stable) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, stable(v[k])])) : v;
+    if (JSON.stringify(stable(base)) !== JSON.stringify(stable(candidate))) return false;
+    const oldCommands = old.split(' && '), newCommands = next.split(' && ');
+    let index = 0, added = 0;
+    const newFiles = new Set(changes.filter(c => c.status === 'added').map(c => c.filename));
+    const seen = new Set(oldCommands);
+    for (const command of newCommands) {
+      if (command === oldCommands[index]) { index++; continue; }
+      const match = /^node (scripts\/test-[a-z0-9-]+\.mjs)$/.exec(command);
+      if (!match || !newFiles.has(match[1]) || seen.has(command)) return false;
+      seen.add(command); added++;
+    }
+    return added > 0 && index === oldCommands.length;
+  } catch { return false; }
+}
+
+// Evidence records can grow without changing the budget definition. Existing
+// entries, description and all other fields must match byte-for-byte as JSON.
+export function isAppendOnlyBundleEvidence(before, after) {
+  try {
+    const a = JSON.parse(before), b = JSON.parse(after);
+    if (!Array.isArray(a.entries) || !Array.isArray(b.entries) || b.entries.length <= a.entries.length) return false;
+    if (JSON.stringify(a.entries) !== JSON.stringify(b.entries.slice(0, a.entries.length))) return false;
+    const { entries: oldEntries, ...oldMeta } = a, { entries: newEntries, ...newMeta } = b;
+    if (JSON.stringify(oldMeta) !== JSON.stringify(newMeta)) return false;
+    let previous = oldEntries.at(-1)?.accepted;
+    if (!Number.isSafeInteger(previous)) return false;
+    for (const entry of newEntries.slice(oldEntries.length)) {
+      if (Object.keys(entry).sort().join(',') !== 'accepted,date,journeyBaseline,previous,reason' ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(entry.date) || !/^\d{4}-\d{2}-\d{2}$/.test(entry.journeyBaseline) ||
+          !Number.isSafeInteger(entry.accepted) || entry.accepted <= previous || entry.previous !== previous ||
+          typeof entry.reason !== 'string' || entry.reason.trim().length < 20 || entry.reason.length > 2000) return false;
+      previous = entry.accepted;
+    }
+    return true;
+  } catch { return false; }
+}
+
+// Only new implementation inventory rows, not edits to existing maturity
+// claims or normative sections. All unfamiliar formats remain critical.
+export function isAppendOnlyImplementationRecord(before, after) {
+  if (typeof before !== 'string' || typeof after !== 'string' || !after.startsWith(before)) return false;
+  const lines = after.slice(before.length).trim().split('\n');
+  if (lines.length < 4 || lines.length > 24 || !/^## [^<>\n]{1,160}\(M1[^<>\n]*\)$/.test(lines[0])) return false;
+  const rest = lines.slice(1).filter(Boolean);
+  if (rest[0] !== '| Capability | Estado | Evidência local | Limites |' || rest[1] !== '|---|---|---|---|') return false;
+  const rows = rest.slice(2);
+  return rows.length > 0 && rows.every(row => {
+    const cells = row.split('|');
+    return cells.length === 6 && cells[0] === '' && cells[5] === '' && cells.slice(1, 5).every(c => c.trim() && c.length < 2000 && !/[<>\\]/.test(c.replaceAll('<facility>', ''))) && /^\s*M1\b/.test(cells[2]) && !/\bM[3-6]\b/.test(cells[2]);
+  });
+}
+
+// New unit/interface tests are run by the existing full fast-path check. Resolve
+// every static import, including transitively; unknown, dynamic and sensitive
+// dependencies do not receive a reduced class merely because of their path.
+export function testDependencyRisk(file, readSource) {
+  const seen = new Set(); let hasTarget = false;
+  function visit(name, test = false) {
+    if (seen.has(name)) return true;
+    seen.add(name);
+    if (CRITICAL.test(name) || !/^(?:tests\/unit\/[a-z0-9-]+\/[a-z0-9-]+\.test\.mjs|scripts\/test-[a-z0-9-]+\.mjs|finance\/src\/[a-z0-9\/-]+\.js|lib\/finance\/[a-z0-9-]+\.mjs)$/.test(name)) return false;
+    const src = readSource(name);
+    if (typeof src !== 'string' || /\bimport\s*\(|\brequire\s*\(|\beval\s*\(|\bprocess\b|\bglobalThis\b|child_process|node:(?:net|http|https|fs|dns|worker_threads)/.test(src)) return false;
+    const imports = [...src.matchAll(IMPORT_SPEC)].map(m => m[1]);
+    for (const spec of imports) {
+      if (test && /^(?:node:assert(?:\/strict)?|node:test)$/.test(spec)) continue;
+      if (!spec.startsWith('.')) return false;
+      const target = path.posix.normalize(path.posix.join(path.posix.dirname(name), spec));
+      if (target.startsWith('lib/finance/') || target.startsWith('finance/src/')) hasTarget = true;
+      if (!visit(target)) return false;
+    }
+    return true;
+  }
+  return visit(file, true) && hasTarget;
+}
+
+function registeredInFinanceCheck(file, readSource) {
+  try {
+    const pkg = JSON.parse(readSource('package.json'));
+    return typeof pkg.scripts?.['check:finance'] === 'string' && pkg.scripts['check:finance'].split(' && ').includes(`node ${file}`);
+  } catch { return false; }
+}
+
 function classifyPath(path, { status, readSource }) {
   if (CRITICAL_PREFIX.test(path) || CRITICAL_FILE.test(path) || SQL.test(path) || CRITICAL.test(path)) {
     return { risk: 'D', why: 'critical surface' };
@@ -109,15 +203,19 @@ function classifyPath(path, { status, readSource }) {
       ? { risk: 'B', why: 'verified pure module' }
       : { risk: 'D', why: 'listed pure module violates purity contract' };
   }
+  if (/^tests\/unit\/[a-z0-9-]+\/[a-z0-9-]+\.test\.mjs$/.test(path)) {
+    if (!removed && testDependencyRisk(path, readSource)) return { risk: 'C', why: 'discovered unit test with verified dependency closure' };
+    return { risk: 'D', why: 'unit test removal or unverified dependencies' };
+  }
   if (/^scripts\/test-[a-z0-9-]+\.mjs$/.test(path)) {
-    if (!removed && isPureTest(readSource(path))) return { risk: 'B', why: 'verified pure-logic test' };
+    if (!removed && registeredInFinanceCheck(path, readSource) && (isPureTest(readSource(path)) || testDependencyRisk(path, readSource))) return { risk: 'B', why: 'registered pure-logic test' };
     return { risk: 'D', why: 'test script with side effects or unknown scope' };
   }
   if (/^lib\/(?:api|finance)\/.+\.mjs$/.test(path) || /^api\/.+\.js$/.test(path)) return { risk: 'C', why: 'API/domain' };
   return { risk: 'D', why: 'unknown path (closed policy)' };
 }
 
-export function classifyChanges(changes, { readSource = () => null } = {}) {
+export function classifyChanges(changes, { readSource = () => null, readBase = () => null } = {}) {
   if (!Array.isArray(changes) || changes.length === 0) throw new Error('Changes unavailable');
   let risk = 'A';
   const reasons = [];
@@ -127,7 +225,13 @@ export function classifyChanges(changes, { readSource = () => null } = {}) {
     paths.forEach((path, index) => {
       if (typeof path !== 'string' || !path || path.startsWith('/') || path.split('/').includes('..')) throw new Error('Invalid change path');
       const previous = change.status === 'renamed' && index === 1;
-      const result = classifyPath(path, { status: previous ? 'removed' : change.status, readSource });
+      const result = path === 'docs/IMPLEMENTATION_MATRIX.md' && change.status === 'modified' && isAppendOnlyImplementationRecord(readBase(path), readSource(path))
+        ? { risk: 'B', why: 'append-only M1 implementation inventory; existing claims unchanged' }
+        : path === 'docs/perf/bundle-growth-log.json' && change.status === 'modified' && isAppendOnlyBundleEvidence(readBase(path), readSource(path))
+        ? { risk: 'A', why: 'append-only bundle growth evidence; budgets remain independently enforced' }
+        : path === 'package.json' && change.status === 'modified' && isAdditiveTestRegistration(readBase(path), readSource(path), changes)
+        ? { risk: 'A', why: 'additive registration of independently classified new tests' }
+        : classifyPath(path, { status: previous ? 'removed' : change.status, readSource });
       reasons.push({ path, status: change.status, ...(previous ? { previous: true } : {}), risk: result.risk, why: result.why });
       if (rank[result.risk] > rank[risk]) risk = result.risk;
     });

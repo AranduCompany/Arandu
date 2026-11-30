@@ -18,6 +18,9 @@ const spec = (name) => `tests/e2e/finance-${name}.spec.js`;
 // Jornadas pedidas pelo proprietário (v6.2 §6). Uma view nova sem entrada aqui
 // cai em "todas as suítes" até ser mapeada.
 const NEGOTIATION = ['procurement', 'external-proposals', 'negotiation-board'];
+// Mapped ahead of the concurrently developed frontend module. It only affects
+// selection if that file actually exists in the candidate graph.
+const OPTIONAL_VIEW_SPECS = Object.freeze({ 'refinancing-intake.js': ['portfolio', ...NEGOTIATION] });
 const CRM = ['crm', 'relationship-center', 'central'];
 const PORTAL = ['provider-draft', 'external-proposals', 'procurement'];
 const FEES = ['fees', 'ingestion', 'contracts'];
@@ -129,7 +132,7 @@ export function suitesForPath(file, graph) {
     // Módulos sob teste = os da allowlist pura/presenters; demais imports de
     // lib/finance (ex.: catálogo de produtos) são fixtures inalteradas pelo diff.
     const targets = [...readFileSync(abs, 'utf8').matchAll(IMPORT)].map((x) => x[1])
-      .filter((x) => x.startsWith('../lib/finance/') && isListedPure(path.posix.normalize(path.posix.join('scripts', x))));
+      .filter((x) => x.startsWith('../finance/src/') || x.startsWith('../lib/finance/') && isListedPure(path.posix.normalize(path.posix.join('scripts', x))));
     if (!targets.length) return null;
     const union = new Set();
     for (const target of targets) {
@@ -139,7 +142,7 @@ export function suitesForPath(file, graph) {
     }
     return [...union].sort();
   }
-  if (!/^(?:finance\/src\/.+\.js|lib\/finance\/.+\.mjs)$/.test(file)) return null;
+  if (!/^(?:finance\/src\/.+\.js|lib\/finance\/.+\.mjs)$/.test(file) || !graph.files.has(file)) return null;
   const seen = new Set([file]);
   const queue = [file];
   const suites = new Set();
@@ -147,8 +150,9 @@ export function suitesForPath(file, graph) {
     const current = queue.shift();
     if (current.startsWith('finance/src/')) {
       const view = current.startsWith('finance/src/views/') ? current.slice('finance/src/views/'.length) : null;
-      if (!view || !VIEW_SPECS[view]) return null; // core/ui/shell/shared ou view não mapeada
-      for (const name of VIEW_SPECS[view]) suites.add(spec(name));
+      const mapped = view && (VIEW_SPECS[view] || OPTIONAL_VIEW_SPECS[view]);
+      if (!mapped) return null; // core/ui/shell/shared ou view não mapeada
+      for (const name of mapped) suites.add(spec(name));
     }
     for (const importer of graph.importers.get(current) || []) {
       if (!seen.has(importer)) { seen.add(importer); queue.push(importer); }
@@ -163,7 +167,7 @@ export function selectSuites(plan, { graph, all }) {
   if (plan.risk !== 'B') return all;
   const names = new Set();
   for (const reason of plan.reasons) {
-    if (reason.risk === 'A') continue;
+    if (reason.risk === 'A' || (reason.path === 'docs/IMPLEMENTATION_MATRIX.md' && reason.why === 'append-only M1 implementation inventory; existing claims unchanged')) continue;
     if (reason.status === 'removed' || reason.previous) return all;
     const suites = suitesForPath(reason.path, graph);
     if (!suites) return all;

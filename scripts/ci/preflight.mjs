@@ -37,7 +37,7 @@ export function preflight(base='origin/main',{historyFile}={}) {
  git('merge-base','--is-ancestor',baseSha,sha);
  if(git('status','--porcelain'))throw Error('Commit a clean checkpoint before preflight');
  const changes=parseChanges(execFileSync('git',['diff','--name-status','-z','--find-renames',baseSha+'...'+sha],{encoding:'utf8'}));
- const plan=classifyChanges(changes,{readSource:p=>fs.existsSync(p)?fs.readFileSync(p,'utf8'):null});
+ const plan=classifyChanges(changes,{readSource:p=>fs.existsSync(p)?fs.readFileSync(p,'utf8'):null,readBase:p=>{try{return execFileSync('git',['show',`${baseSha}:${p}`],{encoding:'utf8',stdio:['ignore','pipe','ignore']});}catch{return null;}}});
  const suites=selectSuites(plan,{graph:buildImportGraph('.'),all:allFinanceSuites()});
  // Measured references, deliberately not a forecast for an unmatched change.
  const history=JSON.parse(fs.readFileSync('ops/ci/acceleration-v7/historical-runs.json','utf8')).runs;
