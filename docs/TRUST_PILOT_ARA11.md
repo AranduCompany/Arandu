@@ -19,10 +19,12 @@
 
 ## Configurações administrativas: proprietário
 
-1. No ruleset existente, exigir pelo menos uma aprovação, descartar aprovações
+1. Antes de exigir aprovação no ruleset, comprovar uma segunda identidade
+   elegível: as quatro PRs atuais têm autoria do owner, que não pode aprovar a
+   própria PR. Não ativar revisão obrigatória enquanto isso não estiver provado.
+   Depois do ensaio, o owner poderá exigir uma aprovação, descartar revisões
    obsoletas e exigir aprovação do último push. Preservar os quatro checks, base
-   atualizada e zero bypasses. Proteger a política e os arquivos críticos com
-   revisão do owner, por CODEOWNERS e a regra correspondente se disponíveis.
+   atualizada e zero bypasses. Avaliar CODEOWNERS para CI e riscos.
 2. Desligar auto-merge do repositório até haver prova de que alterações críticas
    não podem ser incluídas. Não adicionar o piloto Trust como check obrigatório.
 3. Conferir as Apps oficiais e seus tokens: `chatgpt-codex-connector` aparece
