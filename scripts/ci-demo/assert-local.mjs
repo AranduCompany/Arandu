@@ -37,4 +37,4 @@ export function assertLocalEnv(env = process.env, label = 'fase') {
   console.log(`[${label}] alvo local confirmado: ${used.map((name) => `${name}→${new URL(env[name]).host}`).join(', ') || 'nenhuma URL definida'}`);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) assertLocalEnv(process.env, process.argv[2] || 'fase');
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) assertLocalEnv(process.env, process.argv[2] || 'fase');

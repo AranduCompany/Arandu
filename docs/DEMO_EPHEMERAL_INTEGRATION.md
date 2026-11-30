@@ -185,3 +185,26 @@ autoria não mudam.
 - Sobre o estado restaurado continuam rodando `check` (API real), `verify-pool`,
   recovery, E2E, jornadas reais e ataques. A fixture não é evidência de operação
   real; `main`, agenda, execução manual e cache ausente rodam o seed real.
+
+### Fixture v2 — segurança e proveniência (Velocity 10.3)
+
+O cache do Actions é legível por código de PR e não guarda segredo:
+- `auth.users` é capturado com `encrypted_password` e todos os tokens vazios;
+  colunas geradas ficam fora do `COPY`.
+- Antes de gravar e antes de restaurar, uma varredura fail-closed recusa hash
+  bcrypt, JWT, chave privada, URL assinada, chave de provedor e qualquer valor de
+  segredo do stack (`PGPW`, `JWT_SECRET`, chaves, senha da Demo).
+- Manifesto v2 com proveniência: só é aceita a fixture produzida por `push` na
+  `main` ou pela própria ref do candidato (o escopo de cache do GitHub já impede
+  leitura entre PRs; a checagem é defesa em profundidade).
+- Antes da primeira escrita: destino Demo local e contêineres do projeto
+  `arandu-pilot-local`, conjunto exato de arquivos, tamanhos, formato dos
+  hashes, tar sem link/dispositivo/`..`/caminho absoluto e caminhos de xattrs.
+- Depois da carga (gatilhos desligados): hash por tabela, metadados do Storage
+  e todas as chaves estrangeiras de `public` numa consulta.
+- A senha do banco descartável só circula por variável de ambiente.
+
+Banco (`scripts/test-database.sh`): os 17 passos que aplicam a mesma migration
+aos bancos clean/upgrade/fresh rodam um processo por banco (`for_each_db`), com
+ordem preservada em cada banco, barreira entre passos e saída em bloco. Local:
+456 s → 281 s com as mesmas 9 linhas `ok` e 29 aprovações.
