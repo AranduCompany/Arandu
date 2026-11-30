@@ -21,11 +21,20 @@ A partir de um checkout existente e limpo, com Git disponível:
 ```sh
 git fetch origin main
 git worktree list
-git worktree add ../arandu-ARA-10 -b chore/ara-10-lean-engineering origin/main
-cd ../arandu-ARA-10
+# tarefa nova: cria branch a partir da main
+git worktree add ../arandu-ARA-NN -b chore/ara-nn-descricao origin/main
+# tarefa com branch/PR já existente (ex.: ARA-10): sem -b
+git worktree add ../arandu-ARA-10 chore/ara-10-lean-engineering
+cd ../arandu-ARA-NN
 git status --short
 ```
 Exemplo: substitua ID e nome da branch pela tarefa real; se branch/worktree já existir, inspecione e reutilize apenas se for sua. Nunca sobrescreva trabalho de outro agente, faça force-push destrutivo ou remova worktree com alterações. Em ambiente que já fornece checkout isolado, use-o em vez de criar outro. Reserve superfícies compartilhadas antes de editar package.json, workflows, migrations, regras de segurança e budgets. Não paralelize alterações dependentes de forma artificial; implemente trabalho independente enquanto outro CI roda.
+
+Ensaio de 30/11/2026 (ARA-10): duas worktrees criadas a partir de `origin/main`, cada uma com arquivo-sonda próprio; nenhuma enxergou o arquivo da outra, o checkout principal permaneceu limpo e ambas foram removidas depois (`git worktree remove`). Observação: `ci:preflight` classifica mudança só de documentação em `CLAUDE.md`/`AGENTS.md`/`docs/` desconhecido como classe D (política fechada); isso é esperado e não deve ser contornado.
+
+## Linear ↔ GitHub (recurso nativo)
+
+Usar a integração nativa do Linear com o GitHub, sem automação própria: ID `ARA-NN` no nome da branch ou no título da PR vincula a PR à issue; PR aberta/draft move a issue para In Progress, e merge move para Done somente se o fluxo do time estiver configurado assim — o proprietário deve revisar os estados automáticos em Linear Settings → Integrations → GitHub para que Done não ocorra antes da evidência de aceite. Esta sessão não tinha conector do Linear nem acesso administrativo, então a configuração efetiva não foi verificada aqui (a PR #384 não recebeu comentário do Linear).
 
 ## Validação e integração
 
