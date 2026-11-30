@@ -54,7 +54,7 @@ if (exists('package.json') && exists('package-lock.json')) {
   if (!packageJson.scripts?.['check:governance']) {
     problems.push('package.json: script check:governance ausente.');
   }
-  if (!String(packageJson.scripts?.['check:all'] || '').includes('check:governance')) {
+  if (!String((packageJson.scripts?.['check:all'] === 'node scripts/ci/run-checks.mjs check:all:serial' ? packageJson.scripts?.['check:all:serial'] : packageJson.scripts?.['check:all']) || '').includes('check:governance')) {
     problems.push('package.json: check:all não executa check:governance.');
   }
   // Hierarquia sem ciclo: check:all agrega; nenhum check agregado chama check:all
@@ -64,9 +64,10 @@ if (exists('package.json') && exists('package-lock.json')) {
   const reachesAll = (name, seen = new Set()) => {
     if (seen.has(name)) return false;
     seen.add(name);
-    return invoked(name).some((child) => child === 'check:all' || reachesAll(child, seen));
+    return invoked(name).some((child) => child === 'check:all' || child === 'check:all:serial' || reachesAll(child, seen));
   };
-  for (const child of invoked('check:all')) {
+  // check:all delega a cadeia a check:all:serial (execução paralela).
+  for (const child of invoked(scripts['check:all'] === 'node scripts/ci/run-checks.mjs check:all:serial' ? 'check:all:serial' : 'check:all')) {
     if (reachesAll(child)) problems.push(`package.json: ${child} chama check:all de volta (recursão).`);
   }
   if (!packageJson.scripts?.['audit:ci']) {

@@ -108,7 +108,7 @@ if (exists(packagePath)) {
   if (!packageJson.scripts?.['staging:evidence']) {
     problems.push('package.json: script staging:evidence ausente.');
   }
-  if (!String(packageJson.scripts?.['check:all'] || '').includes('check:staging')) {
+  if (!String((packageJson.scripts?.['check:all'] === 'node scripts/ci/run-checks.mjs check:all:serial' ? packageJson.scripts?.['check:all:serial'] : packageJson.scripts?.['check:all']) || '').includes('check:staging')) {
     problems.push('package.json: check:all não executa check:staging.');
   }
 }
