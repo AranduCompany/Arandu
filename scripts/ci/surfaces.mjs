@@ -129,6 +129,8 @@ export function suitesForPath(file, graph) {
   if (/^scripts\/test-[a-z0-9-]+\.mjs$/.test(file)) {
     const abs = path.join(graph.root, file);
     if (!existsSync(abs)) return null;
+    // Import dinâmico: alvo não delimitável estaticamente → todas as suítes.
+    if (/\bimport\s*\(/.test(readFileSync(abs, 'utf8'))) return null;
     // Módulos sob teste = os da allowlist pura/presenters; demais imports de
     // lib/finance (ex.: catálogo de produtos) são fixtures inalteradas pelo diff.
     const targets = [...readFileSync(abs, 'utf8').matchAll(IMPORT)].map((x) => x[1])

@@ -159,10 +159,15 @@ export function testDependencyRisk(file, readSource) {
     if (seen.has(name)) return true;
     seen.add(name);
     if (CRITICAL.test(name) || !/^(?:tests\/unit\/[a-z0-9-]+\/[a-z0-9-]+\.test\.mjs|scripts\/test-[a-z0-9-]+\.mjs|finance\/src\/[a-z0-9\/-]+\.js|lib\/finance\/[a-z0-9-]+\.mjs)$/.test(name)) return false;
-    const src = readSource(name);
-    if (name.startsWith('lib/finance/') && !isPureModule(src)) return false;
+    const raw = readSource(name);
+    if (name.startsWith('lib/finance/') && !isPureModule(raw)) return false;
+    // `await import('./literal.mjs')` with a string literal is resolved like a
+    // static import (same allowlist and closure); any other import() stays
+    // unverifiable and fails closed below.
+    const dynamic = typeof raw === 'string' ? [...raw.matchAll(/\bimport\s*\(\s*(['"])(\.{1,2}\/[A-Za-z0-9_./-]+\.mjs)\1\s*\)/g)].map((m) => m[2]) : [];
+    const src = typeof raw === 'string' ? raw.replace(/\bimport\s*\(\s*(['"])\.{1,2}\/[A-Za-z0-9_./-]+\.mjs\1\s*\)/g, 'undefined') : raw;
     if (typeof src !== 'string' || AMBIGUOUS_MODULE_SYNTAX.test(src) || /\b(?:global|Function|Reflect|Proxy|WebAssembly)\b|\bimport\s*\(|\brequire\s*\(|\beval\s*\(|\bprocess\b|\bglobalThis\b|child_process|node:(?:net|http|https|fs|dns|worker_threads)/.test(src)) return false;
-    const imports = [...src.matchAll(IMPORT_SPEC)].map(m => m[1]);
+    const imports = [...[...src.matchAll(IMPORT_SPEC)].map(m => m[1]), ...dynamic];
     for (const spec of imports) {
       if (test && /^(?:node:assert(?:\/strict)?|node:test)$/.test(spec)) continue;
       if (!spec.startsWith('.')) return false;
@@ -175,6 +180,31 @@ export function testDependencyRisk(file, readSource) {
   return visit(file, true) && hasTarget;
 }
 
+// Legacy API contract test: the test file itself is executed by check:all on
+// every path; it only reaches non-critical lib/api|lib/finance modules (by
+// literal path) and node:assert/node:stream, mocking fetch/env through
+// globalThis/process. Network, filesystem, child processes, eval, require and
+// non-literal import() stay D. The class is C (database + all suites).
+export function apiContractTest(file, readSource) {
+  const raw = readSource(file);
+  if (typeof raw !== 'string') return false;
+  const literal = /\bimport\s*\(\s*(['"])(\.{1,2}\/[A-Za-z0-9_./-]+\.mjs)\1\s*\)/g;
+  const dynamic = [...raw.matchAll(literal)].map((m) => m[2]);
+  const src = raw.replace(literal, 'undefined');
+  if (AMBIGUOUS_MODULE_SYNTAX.test(src) || /\bimport\s*\(|\brequire\s*\(|\beval\s*\(|\b(?:Function|Reflect|Proxy|WebAssembly)\b|child_process|node:(?:net|http|https|fs|dns|worker_threads|vm|os)\b|\bprocess\s*\.\s*(?:exit|kill|chdir|binding|dlopen|setuid)/.test(src)) return false;
+  const imports = [...[...src.matchAll(IMPORT_SPEC)].map((m) => m[1]), ...dynamic];
+  let reachesApi = false;
+  for (const spec of imports) {
+    if (/^node:(?:assert(?:\/strict)?|stream|test)$/.test(spec)) continue;
+    if (!spec.startsWith('.')) return false;
+    const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), spec));
+    if (CRITICAL.test(target) || !/^lib\/(?:api\/domains|api|finance)\/[a-z0-9-]+\.mjs$/.test(target) || readSource(target) === null) return false;
+    if (target.startsWith('lib/api/')) reachesApi = true;
+  }
+  return reachesApi;
+}
+
+const NARRATIVE_DOC = /^docs\/(?:experience\/[A-Za-z0-9_/-]+\.md|ARANDU_\d+(?:_\d+)*_[A-Z0-9_]+\.md)$/;
 function registeredInFinanceCheck(file, readSource) {
   try {
     const pkg = JSON.parse(readSource('package.json'));
@@ -189,16 +219,21 @@ function classifyPath(path, { status, readSource }) {
   const removed = status === 'removed';
   // Passive raster test evidence is not a contract or executable document.
   // Critical path terms above still win. SVG/HTML/JSON/Markdown stay closed.
-  if (/^docs\/evidence\/[a-z0-9_./-]+\.(?:png|jpg|webp)$/.test(path)) return { risk: 'A', why: 'passive raster test evidence' };
+  if (/^docs\/[a-z0-9_./-]+\.(?:png|jpg|webp)$/i.test(path)) return { risk: 'A', why: 'passive raster test evidence' };
   if (/^(?:README|CHANGELOG)\.md$/.test(path)) return { risk: 'A', why: 'explanatory doc' };
   // Histórico de crescimento do bundle: só justificativa. O limite efetivo vem
   // de docs/perf/bundle-capacity-envelope.json, que segue crítico (default D).
   if (path === 'docs/perf/bundle-growth-log.json' && status !== 'removed') return { risk: 'A', why: 'bundle growth history (does not set the effective limit)' };
   const doc = path.match(/^docs\/([A-Za-z0-9_]+)\.md$/);
   if ((doc && FUNCTIONAL_DOCS.has(doc[1])) || FUNCTIONAL_DOC.test(path)) return { risk: 'A', why: 'functional doc' };
+  // Product/experience narrative docs (allowlist): not executed, not a release
+  // claim or norm. Still A non-passive (check:all, build, smoke). Guidelines,
+  // runbooks, security, evidence and CI docs are not in the allowlist and stay
+  // D; critical terms in the path already returned D above.
+  if (NARRATIVE_DOC.test(path) && status !== 'removed') return { risk: 'A', why: 'product narrative doc (check:all + build)' };
   if (/^finance\/(?:style\.css|src\/icons\.svg)$/.test(path)) return { risk: 'A', why: 'style/asset' };
   if (/^finance\/(?:styles|assets)\/.+\.(?:css|svg|png|jpg|webp)$/.test(path)) return { risk: 'A', why: 'style/asset' };
-  if (/^finance\/src\/.+\.js$/.test(path)) return { risk: 'B', why: 'view/component' };
+  if (/^finance\/src\/.+\.js$/.test(path) || path === 'finance/app.js') return { risk: 'B', why: 'view/component' };
   if (path === 'tests/e2e/public-tour.spec.js' || (/^tests\/e2e\/finance-[a-z0-9-]+\.spec\.js$/.test(path) && PRODUCT_E2E.includes(path))) return { risk: 'B', why: 'browser test executed by the fast path' };
   if (path.startsWith('tests/e2e/')) return { risk: 'D', why: 'browser suite outside verified fast-path selection' };
   if (PURE_MODULES.has(path) || PRESENTER.test(path)) {
@@ -213,6 +248,7 @@ function classifyPath(path, { status, readSource }) {
   }
   if (/^scripts\/test-[a-z0-9-]+\.mjs$/.test(path)) {
     if (!removed && registeredInFinanceCheck(path, readSource) && testDependencyRisk(path, readSource)) return { risk: 'B', why: 'registered pure-logic test' };
+    if (!removed && registeredInFinanceCheck(path, readSource) && apiContractTest(path, readSource)) return { risk: 'C', why: 'registered API contract test (mocked fetch/env)' };
     return { risk: 'D', why: 'test script with side effects or unknown scope' };
   }
   if (/^lib\/(?:api|finance)\/.+\.mjs$/.test(path) || /^api\/.+\.js$/.test(path)) return { risk: 'C', why: 'API/domain' };
@@ -261,5 +297,5 @@ export function isPassivePlan(plan) {
   return plan?.risk === 'A' && Array.isArray(plan.reasons) && plan.reasons.length > 0 && plan.reasons.every(r =>
     ['added','modified'].includes(r.status) && !r.previous &&
     ((/^(?:README|CHANGELOG)\.md$/.test(r.path) && r.why === 'explanatory doc') ||
-     (/^docs\/evidence\/[a-z0-9_./-]+\.(?:png|jpg|webp)$/.test(r.path) && r.why === 'passive raster test evidence')));
+     (/^docs\/[a-z0-9_./-]+\.(?:png|jpg|webp)$/i.test(r.path) && r.why === 'passive raster test evidence')));
 }

@@ -34,7 +34,9 @@ expect('Documento de produto', [m('docs/FINANCIAL_CENTRAL_360_SIGNALS.md')], 'A'
 expect('View financeira', [m('finance/src/views/fees.js')], 'B');
 expect('Módulo puro', [m('lib/finance/negotiation-next-step.mjs')], 'B');
 expect('Presenter com dependência financeira crítica', [m('lib/finance/fee-presenter.mjs')], 'D');
-expect('Teste com import dinâmico', [m('scripts/test-finance-negotiation-board.mjs')], 'D');
+// Velocity 10.3: import() of a string-literal relative module is resolved like a
+// static import (same allowlist/closure); non-literal import() stays D (see injections below).
+expect('Teste com import dinâmico literal', [m('scripts/test-finance-negotiation-board.mjs')], 'B');
 expect('API', [m('api/health.js')], 'C');
 expect('Domínio de API', [m('lib/api/domains/finance-crm.mjs')], 'C');
 expect('Persistência (módulo de domínio não listado)', [m('lib/finance/crm.mjs')], 'C');

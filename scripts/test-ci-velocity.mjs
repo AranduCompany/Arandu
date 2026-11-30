@@ -14,7 +14,10 @@ assert.throws(()=>parseChanges('X\0file\0'));
 const projects=Object.values(BROWSER_GROUPS).flat();
 assert.equal(projects.length,5);assert.equal(new Set(projects).size,5);
 assert.throws(()=>browserProjects('all'));
-for(const filename of ['docs/CONTRACT_PORTFOLIO_SCALE.md','docs/evidence/release-assurance-2026-10-25.md','docs/evidence/new-report.md','docs/help/auth.md','lib/api/domains/auth.mjs','docs/CI_VELOCITY_V9.md']) {
+// Narrative product docs (allowlist) are A non-passive; other docs stay D.
+assert.equal(classifyChanges([{status:'modified',filename:'docs/ARANDU_11_2_EXPERIENCE.md'}]).risk,'A');
+assert.equal(classifyChanges([{status:'modified',filename:'docs/experience/arandu-11/notes.md'}]).risk,'A');
+for(const filename of ['docs/CONTRACT_PORTFOLIO_SCALE.md','docs/evidence/release-assurance-2026-10-25.md','docs/evidence/new-report.md','docs/help/auth.md','lib/api/domains/auth.mjs','docs/CI_VELOCITY_V9.md','docs/ops/RECOVERY_ORCHESTRATOR.md','docs/rollback/x.md']) {
  assert.equal(classifyChanges([{status:'modified',filename}]).risk,'D',filename);
 }
 const run={id:1,head_sha:'a'.repeat(40),created_at:'2026-01-01T00:00:00Z',run_started_at:'2026-01-01T00:00:00Z',updated_at:'2026-01-02T00:00:00Z'};
