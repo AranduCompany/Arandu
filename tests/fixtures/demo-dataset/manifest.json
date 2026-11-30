@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "synthetic_only": true,
+  "sources": {
+    "scripts/demo/dataset.mjs": "ff6c8d32a4bfed70607a2f7de212328bd152eaa05f63102ca31dc678cbf9ad17",
+    "lib/finance/demo-personas.mjs": "2f87f102406031f7040889a8f4c17edfc1988369070f0b5cfa2a6b1ad2f4d151",
+    "lib/demo/dataset-validator.mjs": "795fda42b9fbc0d3a96145d811ee2eb1dea58128ff785affca617806e2ad23d1"
+  },
+  "binaries": {
+    "golden-pdf": "1894673772712aaa08992693de00b49eb1b665333d4736abcc1ef43884d9e285"
+  }
+}
