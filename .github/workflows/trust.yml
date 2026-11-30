@@ -1,0 +1,56 @@
+name: Arandu trust verify
+
+# Foundation 01 — Trust. Verificador independente do candidato.
+#
+# workflow_run e workflow_dispatch executam SEMPRE a definição deste arquivo
+# na branch padrão (main), nunca a da PR: o candidato não altera esta política
+# nem o verificador. Sem pull_request_target. Nenhum passo faz checkout, instala ou executa código do
+# candidato; os arquivos dele são lidos pela API como dados. Permissões mínimas.
+# Ver docs/TRUST_ARCHITECTURE.md (ativação da GitHub App e do ruleset).
+on:
+  workflow_run:
+    workflows: [Arandu CI]
+    types: [completed]
+  # Reavaliação depois da atestação (label trust/infra-approved) ou de falha
+  # transitória: mesma política da main, sem novo CI.
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Número da PR
+        required: true
+        type: number
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+  statuses: write
+
+concurrency:
+  group: arandu-trust-${{ github.event.workflow_run.head_sha || inputs.pr }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    # Só execuções de CI de PR do próprio repositório, ou reavaliação manual.
+    if: >-
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.pull_requests[0].number) ||
+      github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout trusted policy (default branch only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - name: Verify candidate against trusted policy
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TRUST_PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number || inputs.pr }}
+          TRUST_RUN_ID: ${{ github.event.workflow_run.id || '' }}
+        run: node scripts/trust/verify.mjs
