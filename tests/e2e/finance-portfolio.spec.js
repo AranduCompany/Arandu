@@ -298,3 +298,29 @@ test('retorno ao relacionamento recupera instituição autorizada fora do índic
  await expect(page.getByRole('dialog',{name:'Instituição fora do índice'})).toBeVisible();
  expect(reads).toBe(1);
 });
+
+test('janela de refinanciamento abre solicitação pré-preenchida pela facility, sem vazar provedor atual', async ({ page }) => {
+  const calls = await mockSession(page);
+  await page.route('**/api/finance/rfq-editor**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, draft: null }) }));
+  await page.goto('/finance/portfolio.html');
+  const prepare = page.locator('[data-intent="preparar-refinanciamento"]');
+  await expect(prepare).toHaveText('Preparar refinanciamento');
+  await prepare.click();
+  await expect(page).toHaveURL(/new-rfq\.html\?refinance=/);
+  await expect(page.locator(`[data-refinance-facility="${FACILITY}"]`)).toContainText('Conta garantida');
+  await expect(page.locator('input[name="title"]')).toHaveValue('Refinanciamento — crédito rotativo');
+  const description = await page.locator('textarea[name="description"]').inputValue();
+  expect(description).toContain('30/06/2027');
+  expect(description).not.toContain('Banco Um');
+  expect(description).not.toContain('Conta garantida');
+  expect(calls.some((call) => call.path === 'portfolio')).toBe(true);
+  await noHorizontalOverflow(page);
+});
+
+test('refinanciamento com facility fora do escopo avisa e não pré-preenche', async ({ page }) => {
+  await mockSession(page);
+  await page.route('**/api/finance/rfq-editor**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, draft: null }) }));
+  await page.goto('/finance/new-rfq.html?refinance=00000000-0000-4000-8000-000000000099');
+  await expect(page.getByText(/não foi encontrada no portfólio/)).toBeVisible();
+  await expect(page.locator('input[name="title"]')).toHaveValue('');
+});

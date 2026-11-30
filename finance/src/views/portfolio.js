@@ -143,7 +143,8 @@ export async function portfolio(ctx) {
       body: result.views.refinancing_windows.length ? el('ul', { class: 'mini-list', role: 'list' }, result.views.refinancing_windows.map((row) => el('li', { class: 'mini-row' }, [
         el('span', { class: 'mini-icon tone-warning' }, icon('calendar', { size: 14 })),
         el('div', { class: 'mini-main' }, [textStrong(row.name), el('span', { class: 'mini-meta', text: `${row.provider || 'Provedor'} · ${entityName(entities, row.legal_entity_id)} · saldo ${amount(row.outstanding, row.currency)}${row.as_of ? ` em ${formatDate(row.as_of)}` : ''}` })]),
-        el('span', { class: 'mini-side warn', text: formatDate(row.maturity_on) })
+        el('span', { class: 'mini-side warn', text: formatDate(row.maturity_on) }),
+        ctx.can('create_rfq') ? el('a', { class: 'btn btn-sm btn-secondary', href: ctx.href(`/finance/new-rfq.html?refinance=${encodeURIComponent(row.id)}`), dataset: { intent: 'preparar-refinanciamento' }, text: 'Preparar refinanciamento' }) : null
       ]))) : el('p', { class: 'muted', text: 'Nenhum vencimento final no horizonte escolhido.' })
     }));
 
