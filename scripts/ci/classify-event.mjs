@@ -1,7 +1,7 @@
 import { parseChanges } from './changes.mjs';
 import { readFileSync, appendFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { classifyChanges, PATHS, REQUIRED } from './risk-policy.mjs';
+import { classifyChanges, PATHS, REQUIRED, isPassivePlan } from './risk-policy.mjs';
 import { buildImportGraph, allFinanceSuites, selectSuites } from './surfaces.mjs';
 import { classifyPush, priorMainValidated } from './classify-push.mjs';
 
@@ -15,7 +15,7 @@ let plan = { risk: 'D', path: PATHS.D, required: REQUIRED.D, reasons: [{ path: '
 if (process.env.GITHUB_EVENT_NAME === 'pull_request') {
   const { base, head } = event.pull_request;
   const parents = git('rev-list', '--parents', '-n', '1', 'HEAD').split(' ').slice(1);
-  if (!parents.includes(base.sha) || !parents.includes(head.sha)) throw Error('Merge candidate does not match base/head');
+  if (parents.length !== 2 || parents[0] !== base.sha || parents[1] !== head.sha || base.sha === head.sha) throw Error('Merge candidate does not match ordered base/head');
   // Strict branch freshness: the candidate must already contain the current base.
   git('merge-base', '--is-ancestor', base.sha, head.sha);
   const changes = parseChanges(execFileSync('git', ['diff', '--name-status', '-z', '--find-renames', `${base.sha}...${head.sha}`], { encoding: 'utf8' }));
@@ -35,6 +35,7 @@ const suites = selectSuites(plan, { graph: buildImportGraph('.'), all });
 if (!suites.length) throw Error('No browser suites selected');
 const out = {
   risk: plan.risk,
+  passive: String(isPassivePlan(plan)),
   path: plan.path,
   deep: String(plan.risk === 'D'),
   sha,
@@ -42,7 +43,7 @@ const out = {
 };
 appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(out).map(([k, v]) => `${k}=${v}`).join('\n') + '\n');
 const rows = plan.reasons.map((r) => `| \`${r.path}\` | ${r.status || ''} | ${r.risk} | ${r.why || ''} |`).join('\n');
-appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Risk policy v6.2\nAnalyzed checkout: \`${sha}\`\n\n**Class ${plan.risk} → ${plan.path} path** · required: ${plan.required.join(', ')}\n\nChromium suites (${suites.length}/${all.length}): ${suites.map((s) => `\`${s.replace('tests/e2e/', '')}\``).join(', ')}\n\n| Path | Status | Class | Reason |\n|---|---|---|---|\n${rows}\n\nClassification time: ${Date.now() - started} ms\n`);
-console.log(`Class ${plan.risk} (${plan.path}); ${suites.length} Chromium suites; ${Date.now() - started} ms`);
+appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Risk policy v6.2\nAnalyzed checkout: \`${sha}\`\n\n**Class ${plan.risk} → ${plan.path} path** · required: ${plan.required.join(', ')}\n\nChromium suites: ${isPassivePlan(plan) ? 'not applicable (passive diff)' : `${suites.length}/${all.length}: ${suites.map((s) => `\`${s.replace('tests/e2e/', '')}\``).join(', ')}`}\n\n| Path | Status | Class | Reason |\n|---|---|---|---|\n${rows}\n\nClassification time: ${Date.now() - started} ms\n`);
+console.log(`Class ${plan.risk} (${plan.path}); ${isPassivePlan(plan) ? 'passive diff, no browser' : `${suites.length} Chromium suites`}; ${Date.now() - started} ms`);
 
-console.log('ARANDU_RISK_RECEIPT '+JSON.stringify({sha,risk:plan.risk,reasons:plan.reasons,required:plan.required,suites}));
+console.log('ARANDU_RISK_RECEIPT '+JSON.stringify({sha,risk:plan.risk,passive:isPassivePlan(plan),reasons:plan.reasons,required:plan.required,suites:isPassivePlan(plan)?[]:suites}));

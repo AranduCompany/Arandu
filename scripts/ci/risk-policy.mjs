@@ -55,16 +55,20 @@ const FUNCTIONAL_DOCS = new Set([
   'FINANCIAL_INSTITUTIONAL_DECLINE_V2', 'FINANCIAL_PASSPORT_ENTITIES', 'FINANCIAL_EMAIL_TEMPLATES',
   'PUBLIC_TOUR', 'DEMO_WORK_OS_V3', 'DEMO_WORK_OS_V3_REVIEW', 'DEMO_WORKSPACE_V2_REVIEW',
 ]);
-const FUNCTIONAL_DOC = /^docs\/(?:(?:guides|help)\/[a-z0-9-]+\.md|claude-[a-z0-9-]+-\d{4}-\d{2}-\d{2}\.md)$/;
+const FUNCTIONAL_DOC = /^docs\/(?:(?:guides|help)\/[a-z0-9-]+\.md|integration\/[A-Z0-9_]+\.md|claude-[a-z0-9-]+-\d{4}-\d{2}-\d{2}\.md)$/;
 
 // Conteúdo proibido num módulo puro: rede, ambiente, DOM, armazenamento,
 // escrita, avaliação dinâmica. Import só relativo e dentro de lib/finance.
-const IMPURE_TOKENS = /\bfetch\s*\(|\bprocess\b|\bglobalThis\b|\bwindow\b|\bdocument\.|localStorage|sessionStorage|indexedDB|XMLHttpRequest|WebSocket|\beval\s*\(|\bnew\s+Function\b|\bimport\s*\(|\brequire\s*\(|supabase|\.rpc\s*\(|\.insert\s*\(|\.upsert\s*\(|\.from\s*\(\s*['"`]/;
+const IMPURE_TOKENS = /\b(?:global|Function|Reflect|Proxy|WebAssembly)\b|\bfetch\s*\(|\bprocess\b|\bglobalThis\b|\bwindow\b|\bdocument\.|localStorage|sessionStorage|indexedDB|XMLHttpRequest|WebSocket|\beval\s*\(|\bnew\s+Function\b|\bimport\s*\(|\brequire\s*\(|supabase|\.rpc\s*\(|\.insert\s*\(|\.upsert\s*\(|\.from\s*\(\s*['"`]/;
 const IMPORT_SPEC = /(?:\bfrom\s+|^\s*import\s+|\bexport\s+\*\s+from\s+)['"]([^'"]+)['"]/gm;
 
+// The lightweight scanner is deliberately fail-closed for syntax it cannot
+// tokenize reliably (comments around import/from, adjacent quoted specifiers,
+// import.meta and side-effect imports). It is not a general JavaScript parser.
+const AMBIGUOUS_MODULE_SYNTAX = /\bimport\s*(?:\/|\.|\()|\bfrom(?=['"`\/])|(?:^|[;}]|\n)\s*import\s*['"]/;
 export function isPureModule(source) {
   if (typeof source !== 'string') return false;
-  if (IMPURE_TOKENS.test(source)) return false;
+  if (IMPURE_TOKENS.test(source) || AMBIGUOUS_MODULE_SYNTAX.test(source)) return false;
   for (const [, spec] of source.matchAll(IMPORT_SPEC)) {
     if (!/^\.\/[a-z0-9-]+\.mjs$/.test(spec)) return false;
     if (CRITICAL.test(spec)) return false;
@@ -72,12 +76,30 @@ export function isPureModule(source) {
   return true;
 }
 
+// Follow every statically recognized relative import/re-export. A missing,
+// critical or impure transitive module prevents pure-path classification.
+export function isPureDependencyClosure(file, readSource) {
+  const seen = new Set();
+  function visit(name) {
+    if (seen.has(name)) return true;
+    if (!/^lib\/finance\/[a-z0-9-]+\.mjs$/.test(name) || CRITICAL.test(name)) return false;
+    seen.add(name);
+    const source = readSource(name);
+    if (!isPureModule(source)) return false;
+    for (const [, spec] of source.matchAll(IMPORT_SPEC)) {
+      if (!spec.startsWith('./') || !visit(path.posix.normalize(path.posix.join(path.posix.dirname(name), spec)))) return false;
+    }
+    return true;
+  }
+  return visit(file);
+}
+
 // Teste de lógica pura: só asserções, leitura de arquivo e módulos de
 // lib/finance não críticos. Processos, rede, ambiente e escrita ficam fora.
 const TEST_IMPURE = /child_process|\bspawn|\bexec(?:File)?(?:Sync)?\s*\(|writeFile|appendFile|\brmSync|\bunlink|mkdir|\bfetch\s*\(|process\.env|node:(?:net|http|https|dns|worker_threads|child_process)|supabase|playwright/;
 const ALLOWED_TEST_IMPORT = /^(?:node:assert(?:\/strict)?|node:test|node:fs|\.\.\/lib\/finance\/[a-z0-9-]+\.mjs)$/;
 export function isPureTest(source) {
-  if (typeof source !== 'string' || TEST_IMPURE.test(source)) return false;
+  if (typeof source !== 'string' || TEST_IMPURE.test(source) || AMBIGUOUS_MODULE_SYNTAX.test(source)) return false;
   let libImports = 0;
   for (const [, spec] of source.matchAll(IMPORT_SPEC)) {
     if (!ALLOWED_TEST_IMPORT.test(spec) || CRITICAL.test(spec)) return false;
@@ -113,28 +135,6 @@ export function isAdditiveTestRegistration(before, after, changes) {
   } catch { return false; }
 }
 
-// Evidence records can grow without changing the budget definition. Existing
-// entries, description and all other fields must match byte-for-byte as JSON.
-export function isAppendOnlyBundleEvidence(before, after) {
-  try {
-    const a = JSON.parse(before), b = JSON.parse(after);
-    if (!Array.isArray(a.entries) || !Array.isArray(b.entries) || b.entries.length <= a.entries.length) return false;
-    if (JSON.stringify(a.entries) !== JSON.stringify(b.entries.slice(0, a.entries.length))) return false;
-    const { entries: oldEntries, ...oldMeta } = a, { entries: newEntries, ...newMeta } = b;
-    if (JSON.stringify(oldMeta) !== JSON.stringify(newMeta)) return false;
-    let previous = oldEntries.at(-1)?.accepted;
-    if (!Number.isSafeInteger(previous)) return false;
-    for (const entry of newEntries.slice(oldEntries.length)) {
-      if (Object.keys(entry).sort().join(',') !== 'accepted,date,journeyBaseline,previous,reason' ||
-          !/^\d{4}-\d{2}-\d{2}$/.test(entry.date) || !/^\d{4}-\d{2}-\d{2}$/.test(entry.journeyBaseline) ||
-          !Number.isSafeInteger(entry.accepted) || entry.accepted <= previous || entry.previous !== previous ||
-          typeof entry.reason !== 'string' || entry.reason.trim().length < 20 || entry.reason.length > 2000) return false;
-      previous = entry.accepted;
-    }
-    return true;
-  } catch { return false; }
-}
-
 // Only new implementation inventory rows, not edits to existing maturity
 // claims or normative sections. All unfamiliar formats remain critical.
 export function isAppendOnlyImplementationRecord(before, after) {
@@ -160,7 +160,8 @@ export function testDependencyRisk(file, readSource) {
     seen.add(name);
     if (CRITICAL.test(name) || !/^(?:tests\/unit\/[a-z0-9-]+\/[a-z0-9-]+\.test\.mjs|scripts\/test-[a-z0-9-]+\.mjs|finance\/src\/[a-z0-9\/-]+\.js|lib\/finance\/[a-z0-9-]+\.mjs)$/.test(name)) return false;
     const src = readSource(name);
-    if (typeof src !== 'string' || /\bimport\s*\(|\brequire\s*\(|\beval\s*\(|\bprocess\b|\bglobalThis\b|child_process|node:(?:net|http|https|fs|dns|worker_threads)/.test(src)) return false;
+    if (name.startsWith('lib/finance/') && !isPureModule(src)) return false;
+    if (typeof src !== 'string' || AMBIGUOUS_MODULE_SYNTAX.test(src) || /\b(?:global|Function|Reflect|Proxy|WebAssembly)\b|\bimport\s*\(|\brequire\s*\(|\beval\s*\(|\bprocess\b|\bglobalThis\b|child_process|node:(?:net|http|https|fs|dns|worker_threads)/.test(src)) return false;
     const imports = [...src.matchAll(IMPORT_SPEC)].map(m => m[1]);
     for (const spec of imports) {
       if (test && /^(?:node:assert(?:\/strict)?|node:test)$/.test(spec)) continue;
@@ -190,6 +191,9 @@ function classifyPath(path, { status, readSource }) {
   // Critical path terms above still win. SVG/HTML/JSON/Markdown stay closed.
   if (/^docs\/evidence\/[a-z0-9_./-]+\.(?:png|jpg|webp)$/.test(path)) return { risk: 'A', why: 'passive raster test evidence' };
   if (/^(?:README|CHANGELOG)\.md$/.test(path)) return { risk: 'A', why: 'explanatory doc' };
+  // Histórico de crescimento do bundle: só justificativa. O limite efetivo vem
+  // de docs/perf/bundle-capacity-envelope.json, que segue crítico (default D).
+  if (path === 'docs/perf/bundle-growth-log.json' && status !== 'removed') return { risk: 'A', why: 'bundle growth history (does not set the effective limit)' };
   const doc = path.match(/^docs\/([A-Za-z0-9_]+)\.md$/);
   if ((doc && FUNCTIONAL_DOCS.has(doc[1])) || FUNCTIONAL_DOC.test(path)) return { risk: 'A', why: 'functional doc' };
   if (/^finance\/(?:style\.css|src\/icons\.svg)$/.test(path)) return { risk: 'A', why: 'style/asset' };
@@ -199,7 +203,7 @@ function classifyPath(path, { status, readSource }) {
   if (path.startsWith('tests/e2e/')) return { risk: 'D', why: 'browser suite outside verified fast-path selection' };
   if (PURE_MODULES.has(path) || PRESENTER.test(path)) {
     if (removed) return { risk: 'B', why: 'pure module removed (build + all suites)' };
-    return isPureModule(readSource(path))
+    return isPureDependencyClosure(path, readSource)
       ? { risk: 'B', why: 'verified pure module' }
       : { risk: 'D', why: 'listed pure module violates purity contract' };
   }
@@ -208,7 +212,7 @@ function classifyPath(path, { status, readSource }) {
     return { risk: 'D', why: 'unit test removal or unverified dependencies' };
   }
   if (/^scripts\/test-[a-z0-9-]+\.mjs$/.test(path)) {
-    if (!removed && registeredInFinanceCheck(path, readSource) && (isPureTest(readSource(path)) || testDependencyRisk(path, readSource))) return { risk: 'B', why: 'registered pure-logic test' };
+    if (!removed && registeredInFinanceCheck(path, readSource) && testDependencyRisk(path, readSource)) return { risk: 'B', why: 'registered pure-logic test' };
     return { risk: 'D', why: 'test script with side effects or unknown scope' };
   }
   if (/^lib\/(?:api|finance)\/.+\.mjs$/.test(path) || /^api\/.+\.js$/.test(path)) return { risk: 'C', why: 'API/domain' };
@@ -227,8 +231,6 @@ export function classifyChanges(changes, { readSource = () => null, readBase = (
       const previous = change.status === 'renamed' && index === 1;
       const result = path === 'docs/IMPLEMENTATION_MATRIX.md' && change.status === 'modified' && isAppendOnlyImplementationRecord(readBase(path), readSource(path))
         ? { risk: 'B', why: 'append-only M1 implementation inventory; existing claims unchanged' }
-        : path === 'docs/perf/bundle-growth-log.json' && change.status === 'modified' && isAppendOnlyBundleEvidence(readBase(path), readSource(path))
-        ? { risk: 'A', why: 'append-only bundle growth evidence; budgets remain independently enforced' }
         : path === 'package.json' && change.status === 'modified' && isAdditiveTestRegistration(readBase(path), readSource(path), changes)
         ? { risk: 'A', why: 'additive registration of independently classified new tests' }
         : classifyPath(path, { status: previous ? 'removed' : change.status, readSource });
@@ -236,7 +238,13 @@ export function classifyChanges(changes, { readSource = () => null, readBase = (
       if (rank[result.risk] > rank[risk]) risk = result.risk;
     });
   }
-  return { risk, path: PATHS[risk], reasons, required: REQUIRED[risk] };
+  const plan = { risk, path: PATHS[risk], reasons, required: REQUIRED[risk] };
+  if (isPassivePlan(plan)) {
+    plan.required = ['passive-diff'];
+    if (reasons.some(r => ['README.md','CHANGELOG.md'].includes(r.path))) plan.required.push('secret-exposure');
+    if (reasons.some(r => r.path === 'README.md')) plan.required.push('governance');
+  }
+  return plan;
 }
 
 export function evaluateGate({ plan, results, expectedSha, actualSha }) {
@@ -245,4 +253,13 @@ export function evaluateGate({ plan, results, expectedSha, actualSha }) {
   const failed = plan.required.filter((name) => results?.[name] !== 'success');
   if (failed.length) throw new Error(`Required checks incomplete: ${failed.join(', ')}`);
   return true;
+}
+
+// Only these passive files bypass installation/build/browser. Semantic evidence,
+// styles, scripts, removals and unknown records never enter this path.
+export function isPassivePlan(plan) {
+  return plan?.risk === 'A' && Array.isArray(plan.reasons) && plan.reasons.length > 0 && plan.reasons.every(r =>
+    ['added','modified'].includes(r.status) && !r.previous &&
+    ((/^(?:README|CHANGELOG)\.md$/.test(r.path) && r.why === 'explanatory doc') ||
+     (/^docs\/evidence\/[a-z0-9_./-]+\.(?:png|jpg|webp)$/.test(r.path) && r.why === 'passive raster test evidence')));
 }

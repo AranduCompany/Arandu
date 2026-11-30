@@ -31,6 +31,8 @@ assert(!JSON.stringify(reportAttempt({...run,secret:'DO_NOT_SERIALIZE'},jobs)).i
 console.log('CI Velocity: shared diff parser, five projects once, sensitive/unknown docs D, DAG/queue/attempt accounting and metadata allowlist PASS');
 
 assert.equal(riskReceipt('not a receipt'),null);
+assert.equal(riskReceipt('ARANDU_RISK_RECEIPT '+JSON.stringify({sha:'a'.repeat(40),risk:'A',passive:true,reasons:[]})).passive,true);
+assert.equal(riskReceipt('ARANDU_RISK_RECEIPT '+JSON.stringify({sha:'a'.repeat(40),risk:'A',reasons:[]})).passive,null);
 assert.equal(riskReceipt('ARANDU_RISK_RECEIPT '+JSON.stringify({sha:'a'.repeat(40),risk:'D',reasons:[],private:'DO_NOT_SERIALIZE'})).private,undefined);
 
 assert.deepEqual(browserEngines('chromium_firefox'),['chromium','firefox']);

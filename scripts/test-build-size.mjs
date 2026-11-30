@@ -37,29 +37,30 @@ assert.equal(ok.largestRoute, 'company');
 const grow = (file, bytes) => ({ chunks: profile.chunks.map((item) => (item.file === file ? { ...item, bytes } : item)) });
 const filesOf = (p) => p.chunks.map((item) => ({ name: item.file, size: item.bytes }));
 let p = grow('assets/company.js', 801000);
-// Agregado acima de 800.000: falha sem registro; passa (com aviso) só com entrada
-// justificada, valor aceito >= medido e baseline de jornadas registrada.
-const big = () => assessBuildSize({ files: filesOf(p), profile: p, growthLog: log, journeyBaseline: jb });
+// Agregado acima de 800.000: o limite efetivo é o envelope aprovado; o
+// histórico de crescimento nunca o amplia (nem com valor "aceito" enorme).
+let envelope = null; let log = null;
+const big = () => assessBuildSize({ files: filesOf(p), profile: p, growthLog: log, journeyBaseline: jb, envelope });
 const jb = { history: [{ date: '2026-11-05', reason: 'baseline', cumulative: {} }] };
 const reason = 'Portal institucional e histórico documental; peso por jornada medido e dentro da baseline.';
-let log = null;
-assert.match(big().problems.join(), /indicador de capacidade\) sem registro/, 'sem registro, agregado acima do indicador falha');
-log = { entries: [{ date: '2026-11-05', accepted: 900000, reason, journeyBaseline: '2026-11-05' }] };
+assert.match(big().problems.join(), /sem envelope aprovado/, 'sem envelope, agregado acima do indicador falha');
+envelope = { javascript_bytes: 900000, approved_on: '2026-11-05', journeyBaseline: '2026-11-05' };
 assert.match(big().problems.join(), /largestJavascript/, 'arquivo de 801 KB continua violando o hard limit por arquivo');
 p = { chunks: [...profile.chunks, ...Array.from({ length: 9 }, (_, i) => chunk(`assets/lazy${i}.js`, 80000, [`finance/src/views/lazy${i}.js`]))] };
 const total = assessBuildSize({ files: filesOf(p), profile: p }).metrics.javascript;
 assert.ok(total > 800000);
-log = null; assert.match(big().problems.join(), /sem registro/);
-log = { entries: [{ date: '2026-11-05', accepted: total - 1, reason, journeyBaseline: '2026-11-05' }] };
-assert.match(big().problems.join(), /acima do último valor aceito/, 'crescer além do aceito exige nova entrada');
-log = { entries: [{ date: '2026-11-05', accepted: total, reason: 'curto', journeyBaseline: '2026-11-05' }] };
-assert.match(big().problems.join(), /sem justificativa/);
-log = { entries: [{ date: '2026-11-05', accepted: total, reason, journeyBaseline: '2026-10-01' }] };
-assert.match(big().problems.join(), /baseline de jornadas registrada/, 'crescimento só com jornadas medidas');
-log = { entries: [{ date: '2026-11-05', accepted: total, reason, journeyBaseline: '2026-11-05' }] };
+envelope = null; log = { entries: [{ date: '2026-11-05', accepted: total * 2, reason, journeyBaseline: '2026-11-05' }] };
+assert.match(big().problems.join(), /sem envelope aprovado/, 'registro histórico sozinho não cria limite');
+envelope = { javascript_bytes: total - 1, approved_on: '2026-11-05', journeyBaseline: '2026-11-05' };
+assert.match(big().problems.join(), /acima do envelope aprovado/, 'histórico com valor maior não amplia o envelope (adversarial)');
+envelope = { javascript_bytes: 799999, approved_on: '2026-11-05', journeyBaseline: '2026-11-05' };
+assert.match(big().problems.join(), /sem envelope aprovado válido/, 'envelope abaixo do indicador é inválido');
+envelope = { javascript_bytes: total, approved_on: '2026-11-05', journeyBaseline: '2026-10-01' };
+assert.match(big().problems.join(), /baseline de jornadas registrada/, 'envelope só com jornadas medidas');
+envelope = { javascript_bytes: total, approved_on: '2026-11-05', journeyBaseline: '2026-11-05' };
 const accepted = big();
 assert.equal(accepted.ok, true, accepted.problems.join('; '));
-assert.ok(accepted.warnings.some((w) => /indicador de capacidade/.test(w) && w.includes(reason)), 'aceito continua visível como aviso com a justificativa');
+assert.ok(accepted.warnings.some((w) => /envelope aprovado/.test(w) && w.includes(reason)), 'aceito continua visível como aviso com a justificativa histórica');
 p = grow('assets/engine.js', LIMITS.sandboxJavascript + 1);
 assert.match(assessBuildSize({ files: filesOf(p), profile: p }).problems.join(), /sandboxJavascript/, 'sandbox não cresce');
 p = { chunks: [...profile.chunks, chunk('assets/policy.js', 99000, ['finance/src/views/policy.js'], ['assets/company.js'])] };

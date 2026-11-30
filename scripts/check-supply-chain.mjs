@@ -81,7 +81,7 @@ for (const [action, shas] of usedShas) {
 
 const packageJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 if (packageJson.scripts?.['sbom:ci'] !== 'node scripts/create-sbom.mjs') issues.push('package.json: sbom:ci ausente ou não canônico.');
-if (!String(packageJson.scripts?.['check:all'] || '').includes('check:supply-chain')) issues.push('package.json: check:all não executa check:supply-chain.');
+if (!String((packageJson.scripts?.['check:all'] === 'node scripts/ci/run-checks.mjs check:all:serial' ? packageJson.scripts?.['check:all:serial'] : packageJson.scripts?.['check:all']) || '').includes('check:supply-chain')) issues.push('package.json: check:all não executa check:supply-chain.');
 if (!fs.existsSync(path.join(root, 'package-lock.json'))) issues.push('package-lock.json obrigatório para instalação determinística.');
 
 console.log('Arandu Supply Chain Check');

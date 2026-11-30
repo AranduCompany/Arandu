@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       risk: ${{ steps.policy.outputs.risk }}
+      passive: ${{ steps.policy.outputs.passive }}
       path: ${{ steps.policy.outputs.path }}
       deep: ${{ steps.policy.outputs.deep }}
       sha: ${{ steps.policy.outputs.sha }}
@@ -62,41 +63,59 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+          fetch-depth: 0
+      - name: Validate passive changes
+        if: needs.classify.outputs.passive == 'true'
+        run: node scripts/ci/validate-passive.mjs
+      - if: needs.classify.outputs.passive != 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 24
           cache: npm
-      - run: npm ci --include=optional
-      - run: npm run audit:ci
+      - if: needs.classify.outputs.passive != 'true'
+        run: npm ci --include=optional
+      - if: needs.classify.outputs.passive != 'true'
+        run: npm run audit:ci
       # Inclui todos os testes de lógica pura (check:finance) e governança.
-      - run: npm run check:all
-      - run: npm run build
-      - run: npm run check:build-size
-      - run: npm run check:dist-assets && npm run check:seo:dist
-      - run: npm run check:financial-surface && npm run check:financial-navigation
+      - if: needs.classify.outputs.passive != 'true'
+        run: npm run check:all
+      - if: needs.classify.outputs.passive != 'true'
+        run: npm run build
+      - if: needs.classify.outputs.passive != 'true'
+        run: npm run check:build-size
+      - if: needs.classify.outputs.passive != 'true'
+        run: npm run check:dist-assets && npm run check:seo:dist
+      - if: needs.classify.outputs.passive != 'true'
+        run: npm run check:financial-surface && npm run check:financial-navigation
       - name: Playwright version
+        if: needs.classify.outputs.passive != 'true'
         id: playwright
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
       # Só Chromium neste caminho; o cache evita o download a cada PR.
       - name: Restore Chromium
+        if: needs.classify.outputs.passive != 'true'
         id: browser-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-ubuntu-24.04-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
       - name: Install Chromium and system dependencies
+        if: needs.classify.outputs.passive != 'true'
         run: npx playwright install --with-deps chromium
       - name: Save Chromium
-        if: steps.browser-cache.outputs.cache-hit != 'true'
+        if: needs.classify.outputs.passive != 'true' && steps.browser-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: ${{ steps.browser-cache.outputs.cache-primary-key }}
       - name: Targeted journeys, Chromium desktop and mobile
+        if: needs.classify.outputs.passive != 'true'
         run: node scripts/ci/targeted-browser.mjs
-      - run: npm run pretest:e2e:presentation
-      - run: npx playwright test --config playwright.presentation.config.js tests/e2e/public-tour.spec.js --project=chromium-desktop --project=mobile-chrome
+      - if: needs.classify.outputs.passive != 'true'
+        run: npm run pretest:e2e:presentation
+      - if: needs.classify.outputs.passive != 'true'
+        run: npx playwright test --config playwright.presentation.config.js tests/e2e/public-tour.spec.js --project=chromium-desktop --project=mobile-chrome
   # Classe C: backend não crítico precisa de banco real (schema limpo, upgrade,
   # rollback, RLS e transações), mas não de Recovery real, Firefox/WebKit
   # integrais nem da Demo Integration.

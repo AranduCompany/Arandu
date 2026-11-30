@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
-import {classifyChanges} from './risk-policy.mjs';
+import {classifyChanges,isPassivePlan} from './risk-policy.mjs';
 import {parseChanges} from './changes.mjs';
 import {PRODUCT_E2E} from '../e2e-suites.mjs';
 import {BROWSER_GROUPS} from '../ci-browser-groups.mjs';
@@ -44,11 +44,12 @@ export function preflight(base='origin/main',{historyFile}={}) {
  const references=history.map(r=>({run_id:r.run_id,sha:r.head_sha,wall_seconds:r.wall_seconds,runner_minutes_estimate:r.runner_minutes_estimate}));
  const durations=references.map(r=>r.wall_seconds).filter(Number.isFinite).sort((a,b)=>a-b);
  const estimate=historyFile?historicalEstimate(readHistory(historyFile),plan.risk):plan.risk==='D'&&durations.length?{historical_median_seconds:durations[Math.ceil(durations.length*.5)-1],historical_p95_seconds:durations[Math.ceil(durations.length*.95)-1],samples:durations.length,architecture:'pre-v9 full-path reference; not a prediction for v9',seconds:null}:{seconds:null,reason:'No matched official repeated measurements for this risk class'};
- return {tool:'arandu-ci-preflight',sha,base:baseSha,...plan,suites,
- test_plan:{source_and_pure:'npm run check:all',product_suites:plan.risk==='D'?PRODUCT_E2E:suites,
-  browser_projects:plan.risk==='D'?Object.values(BROWSER_GROUPS).flat():['chromium-desktop','mobile-chrome'],
+ const passive=isPassivePlan(plan);
+ return {tool:'arandu-ci-preflight',sha,base:baseSha,...plan,passive,suites:passive?[]:suites,
+ test_plan:{source_and_pure:passive?`git diff --check ${baseSha}...${sha}${plan.required.includes('secret-exposure')?' && node scripts/check-secret-exposure.mjs':''}${plan.required.includes('governance')?' && node scripts/check-governance.mjs':''}`:'npm run check:all',product_suites:passive?[]:plan.risk==='D'?PRODUCT_E2E:suites,
+  browser_projects:passive?[]:plan.risk==='D'?Object.values(BROWSER_GROUPS).flat():['chromium-desktop','mobile-chrome'],
   browser_groups:plan.risk==='D'?BROWSER_GROUPS:null,
-  presentation:plan.risk==='D'?'complete playwright.presentation.config.js':'public-tour.spec.js on Chromium desktop/mobile',
+  presentation:passive?null:plan.risk==='D'?'complete playwright.presentation.config.js':'public-tour.spec.js on Chromium desktop/mobile',
   database:plan.required.includes('database'),recovery:plan.required.includes('recovery'),demo_integration:plan.required.includes('demo-integration')},
  jobs:['classify',...(plan.risk==='D'?['full','integration']:['fast',...(plan.risk==='C'?['backend']:[])]),'database','deploy-boundaries','validate','presentation'],
  historical_reference:references,estimate,
