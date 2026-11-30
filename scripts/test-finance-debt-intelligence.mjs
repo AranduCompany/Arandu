@@ -58,3 +58,21 @@ const only = debtIntelligence({ facilities: [{ id: 'x', currency: 'BRL', status:
 assert.equal(only.currencies[0].fixed_rate_avg.pct_year, null);
 assert.ok(!JSON.stringify(r).match(/"(score|rank|recommend|best)"/));
 console.log('debt intelligence: ok');
+
+const { declaredDebtSchedule } = await import('../lib/finance/debt-intelligence.mjs');
+const facility = { id:'one', status:'active', currency:'BRL', schedule_version:1 };
+const snap = { facility_id:'one', as_of:'2026-01-01', outstanding_amount:'100.00' };
+const installments = [30,70].map((principal_amount,i) => ({ facility_id:'one', schedule_version:1, due_on:`2026-0${i+2}-01`, principal_amount }));
+const projection = input => declaredDebtSchedule({ facilities:[facility], balances:[snap], repayments:installments, today:'2026-01-02', ...input }).items[0];
+assert.deepEqual(projection().cashflows.map(x=>x.projected_outstanding), [70,0]);
+assert.equal(projection({balances:[]}).cashflows[0].projected_outstanding,null);
+assert.ok(projection({balances:[]}).reasons.includes('balance_missing_or_invalid'));
+assert.ok(projection({repayments:[]}).reasons.includes('future_schedule_missing'));
+assert.equal(projection({balances:[{...snap,outstanding_amount:0}],repayments:[]}).status,'available');
+assert.ok(projection({repayments:[{...installments[0],principal_amount:101}]}).reasons.includes('principal_exceeds_balance'));
+assert.equal(projection({balances:[{...snap,outstanding_amount:'0.30'}],repayments:[{...installments[0],principal_amount:'0.10'},{...installments[1],principal_amount:'0.20'}]}).cashflows[1].projected_outstanding,0);
+assert.equal(projection({repayments:[{...installments[0],schedule_version:0}]}).status,'unavailable');
+console.log('declared debt schedule: ok');
+
+assert.ok(projection({today:'2026-03-01'}).reasons.includes('payments_since_balance_unknown'));
+assert.ok(projection({today:'2025-12-01'}).reasons.includes('balance_date_in_future'));
