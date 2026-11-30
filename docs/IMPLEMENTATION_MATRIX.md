@@ -2094,3 +2094,9 @@ continuam dependentes de acesso e autorização específicos.
 | Relationship 360 → renegociação | Ação contextual na gaveta da instituição via caminho único `shared/renegotiation.js` | M1 → M2 após CI | E2E `finance-relationship-center`; leitura real em `demo-baseline` |
 | Site institucional na Demo | `financial-public-demo.js` (runtime via `/api/health`) | M1 → M2 após CI; hospedado não verificado | E2E `demo-persona-entry` |
 | Prévia de convite no portal | **Não implementada** (exige migration; ver `docs/ARANDU_11_PRODUCT_ACTIVATION.md` §4) | — | — |
+
+## Arandu 14 — Frente A/B, lote 1 (M1, branch `claude/exciting-feynman-o1p2zz`)
+
+| Capability | Estado | Evidência local | Limites |
+|---|---|---|---|
+| Janela de refinanciamento → solicitação de crédito pré-preenchida | M1 (código + testes locais; M2 só com CI verde no HEAD) | `finance/src/views/refinancing-intake.js`, `portfolio.js`, `rfqs.js` (`new-rfq.html?refinance=<facility>`); `scripts/test-finance-refinancing-intake.mjs`; E2E `finance-portfolio.spec.js` (Chromium desktop + mobile) | usa só a facility canônica da API `portfolio`; valor = último saldo apenas em BRL; prazo/carência/taxa nunca inventados; título/contexto não carregam provedor atual nem nome interno; facility fora do escopo avisa e não pré-preenche; rascunho do editor não sobrescreve o pré-preenchimento. Vínculo persistido RFQ↔facility depende de contrato de API (Codex). |
