@@ -1,3 +1,11 @@
+## Tarefa e evidências
+
+- Linear (ARA-ID e link):
+- Escopo e critérios de aceite:
+- SHA candidato / run de CI (atualizar após novo push):
+- Classe e verificações locais executadas / não executadas:
+- Dependências, bloqueios e aprovação administrativa (se aplicável):
+
 ## Problema
 
 Descreva o problema, a causa e por que esta mudança é necessária.

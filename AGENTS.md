@@ -1,5 +1,7 @@
 # Arandu — Instruções para Codex e agentes de código
 
+**Prioridade operacional vigente (30/11/2026):** desenvolvimento de novas funcionalidades suspenso até o aceite da Lean Engineering Foundation. Use Linear como backlog único e siga `docs/LEAN_ENGINEERING.md` (issues ARA-10 a ARA-16, worktrees, validação e handoff). As regras de segurança, gates e guidelines de produto abaixo continuam válidas; prioridades históricas de produto não autorizam iniciar novas funcionalidades durante a suspensão.
+
 Antes de planejar ou modificar qualquer arquivo, leia:
 1. `CLAUDE.md` (instruções comuns, inclusive política de branches e gates).
 2. `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md` (autoridade normativa atual).
