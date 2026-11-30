@@ -21,3 +21,5 @@ O Arandu é um Financial Procurement Lifecycle OS B2B, não marketplace de arte,
 
 Este arquivo **não** autoriza instalar pacotes de terceiros sem revisar conteúdo, proveniência e efeitos da instalação. Consulte `docs/FRONTEND_AGENT_TOOLKIT.md` para a sequência e fronteiras de cada ferramenta.
 **Economia de builds e PRs documentais:** para uma alteração exclusivamente documental, acumular, revisar e validar todas as edições e enviar **um único commit/push** por PR, em vez de fazer commits sequenciais por arquivo. `vercel.json` define `git.deploymentEnabled`: `main=true`, `docs/**=false`, `**=false` — só a `main` gera deployment automático; branches de trabalho não geram preview (ver `docs/VERCEL_PREVIEW_POLICY.md`, inclusive reversão e exceções autorizadas). Valide localmente e publique a branch uma vez, quando o pacote estiver pronto. A Vercel pode continuar limitando builds globalmente; isto reduz builds desnecessários sem alterar a publicação da `main`.
+
+**Validação local rápida:** siga o item "Validação local rápida (Velocity 10.1)" do `CLAUDE.md` (`ci:preflight`, `check:quick`, `check:all` paralelo, envelope de bundle).
