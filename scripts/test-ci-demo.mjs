@@ -123,9 +123,12 @@ test('B exige SHA exato, fases críticas, evidência e cleanup; a hospedagem seg
     assert.match(workflow, new RegExp(`^\\s+${key}: \\$\\{\\{ steps\\.[a-z0-9_]+\\.outcome \\}\\}$`, 'm'), `${key} precisa vir do outcome real do workflow`);
   }
   assert.match(workflow, /TESTED_SHA: \$\{\{ steps\.tested_commit\.outputs\.sha \}\}/);
-  assert.match(workflow, /HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
+  assert.match(workflow, /HEAD_SHA: \$\{\{ github\.sha \}\}/);
+  assert.match(workflow, /ref: \$\{\{ github\.sha \}\}/);
+  assert.doesNotMatch(workflow, /github\.event\.pull_request\.head\.sha/);
   const outcomes = Object.fromEntries(DEMO_REHEARSAL_REQUIRED_OUTCOMES.map(([key]) => [key, 'success']));
-  const ready = assessDemoRehearsal({ ...outcomes, TESTED_SHA: 'a'.repeat(40), HEAD_SHA: 'b'.repeat(40) });
+  const ready = assessDemoRehearsal({ ...outcomes, TESTED_SHA: 'a'.repeat(40), HEAD_SHA: 'a'.repeat(40) });
+  assert.equal(assessDemoRehearsal({ ...outcomes, TESTED_SHA: 'a'.repeat(40), HEAD_SHA: 'b'.repeat(40) }).result, 'C_NO_GO', 'SHA diferente não valida candidato');
   assert.equal(ready.result, 'B_LOCAL_DEMO_VALIDATED');
   assert.equal(ready.maturity, 'CI_VALIDATED_ONLY');
   assert.equal(ready.hostedStatus, 'NOT_PROVEN');

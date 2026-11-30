@@ -87,6 +87,31 @@ export function isPureTest(source) {
   return libImports > 0;
 }
 
+// Package scripts remain critical except a strictly additive registration of
+// new, independently classified test files. No existing command can change,
+// disappear, move, or acquire shell syntax. The fast path runs check:finance.
+export function isAdditiveTestRegistration(before, after, changes) {
+  try {
+    const base = JSON.parse(before), candidate = JSON.parse(after);
+    const old = base.scripts?.['check:finance'], next = candidate.scripts?.['check:finance'];
+    if (typeof old !== 'string' || typeof next !== 'string' || old === next) return false;
+    delete base.scripts['check:finance']; delete candidate.scripts['check:finance'];
+    const stable = v => Array.isArray(v) ? v.map(stable) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, stable(v[k])])) : v;
+    if (JSON.stringify(stable(base)) !== JSON.stringify(stable(candidate))) return false;
+    const oldCommands = old.split(' && '), newCommands = next.split(' && ');
+    let index = 0, added = 0;
+    const newFiles = new Set(changes.filter(c => c.status === 'added').map(c => c.filename));
+    const seen = new Set(oldCommands);
+    for (const command of newCommands) {
+      if (command === oldCommands[index]) { index++; continue; }
+      const match = /^node (scripts\/test-[a-z0-9-]+\.mjs)$/.exec(command);
+      if (!match || !newFiles.has(match[1]) || seen.has(command)) return false;
+      seen.add(command); added++;
+    }
+    return added > 0 && index === oldCommands.length;
+  } catch { return false; }
+}
+
 function classifyPath(path, { status, readSource }) {
   if (CRITICAL_PREFIX.test(path) || CRITICAL_FILE.test(path) || SQL.test(path) || CRITICAL.test(path)) {
     return { risk: 'D', why: 'critical surface' };
@@ -117,7 +142,7 @@ function classifyPath(path, { status, readSource }) {
   return { risk: 'D', why: 'unknown path (closed policy)' };
 }
 
-export function classifyChanges(changes, { readSource = () => null } = {}) {
+export function classifyChanges(changes, { readSource = () => null, readBase = () => null } = {}) {
   if (!Array.isArray(changes) || changes.length === 0) throw new Error('Changes unavailable');
   let risk = 'A';
   const reasons = [];
@@ -127,7 +152,9 @@ export function classifyChanges(changes, { readSource = () => null } = {}) {
     paths.forEach((path, index) => {
       if (typeof path !== 'string' || !path || path.startsWith('/') || path.split('/').includes('..')) throw new Error('Invalid change path');
       const previous = change.status === 'renamed' && index === 1;
-      const result = classifyPath(path, { status: previous ? 'removed' : change.status, readSource });
+      const result = path === 'package.json' && change.status === 'modified' && isAdditiveTestRegistration(readBase(path), readSource(path), changes)
+        ? { risk: 'A', why: 'additive registration of independently classified new tests' }
+        : classifyPath(path, { status: previous ? 'removed' : change.status, readSource });
       reasons.push({ path, status: change.status, ...(previous ? { previous: true } : {}), risk: result.risk, why: result.why });
       if (rank[result.risk] > rank[risk]) risk = result.risk;
     });

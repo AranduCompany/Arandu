@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
-import { classifyChanges, isPureModule, isPureTest, REQUIRED } from './risk-policy.mjs';
+import { classifyChanges, isPureModule, isPureTest, isAdditiveTestRegistration, REQUIRED } from './risk-policy.mjs';
 import { buildImportGraph, allFinanceSuites, selectSuites, suitesForPath, VIEW_SPECS } from './surfaces.mjs';
 
 const disk = (p) => (existsSync(p) ? readFileSync(p, 'utf8') : null);
@@ -83,6 +83,30 @@ for (const injection of ["\nimport { spawnSync } from 'node:child_process';", "\
 assert.ok(!isPureTest("import assert from 'node:assert/strict';\nassert.ok(true);"), 'teste sem módulo testado não é puro');
 // Toda a allowlist atual é de fato pura.
 for (const p of ['negotiation-next-step', 'negotiation-board', 'central-signals', 'format', 'presentation', 'command-center', 'navigation']) assert.ok(isPureModule(disk(`lib/finance/${p}.mjs`)), p);
+
+// Package.json is lowered only when the exact old command sequence survives
+// and every extra command names a newly added test classified separately.
+const originalPackage = JSON.stringify({ scripts: { 'check:finance': 'node scripts/test-a.mjs && node scripts/test-b.mjs', build: 'vite build' }, dependencies: { vite: '1' } });
+const editPackage = fn => { const p = JSON.parse(originalPackage); fn(p); return JSON.stringify(p); };
+const newTest = { filename: 'scripts/test-new.mjs', status: 'added' };
+const safePackage = editPackage(p => { p.scripts['check:finance'] = 'node scripts/test-a.mjs && node scripts/test-new.mjs && node scripts/test-b.mjs'; });
+assert.ok(isAdditiveTestRegistration(originalPackage, safePackage, [newTest]));
+assert.equal(isAdditiveTestRegistration(originalPackage, safePackage, []), false);
+for (const mutate of [
+ p => { p.scripts.build = 'true'; },
+ p => { p.dependencies.vite = '2'; },
+ p => { p.scripts['check:finance'] = 'node scripts/test-new.mjs && node scripts/test-b.mjs'; },
+ p => { p.scripts['check:finance'] = 'node scripts/test-b.mjs && node scripts/test-new.mjs && node scripts/test-a.mjs'; },
+ p => { p.scripts['check:finance'] += ' && node scripts/test-new.mjs; true'; },
+ p => { p.scripts['check:finance'] += ' && node scripts/test-new.mjs && node scripts/test-new.mjs'; },
+]) assert.equal(isAdditiveTestRegistration(originalPackage, editPackage(mutate), [newTest]), false);
+assert.equal(isAdditiveTestRegistration('invalid', safePackage, [newTest]), false);
+const semanticPlan = classifyChanges([{filename:'package.json',status:'modified'}, newTest], {
+ readBase: () => originalPackage,
+ readSource: p => p === 'package.json' ? safePackage : "import assert from 'node:assert/strict'; import { x } from '../lib/finance/navigation.mjs'; assert.ok(x);"
+});
+assert.equal(semanticPlan.reasons[0].risk, 'A');
+assert.equal(classifyChanges([{filename:'package.json',status:'modified'}], {readBase:()=>originalPackage,readSource:()=>safePackage}).risk, 'D');
 
 // 4. Seleção de suítes pelo grafo real.
 const sel = (...files) => suitesOf(plan(files.map(m)));

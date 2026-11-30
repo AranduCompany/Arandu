@@ -19,7 +19,7 @@ if (process.env.GITHUB_EVENT_NAME === 'pull_request') {
   git('merge-base', '--is-ancestor', base.sha, head.sha);
   const changes = parseChanges(execFileSync('git', ['diff', '--name-status', '-z', '--find-renames', `${base.sha}...${head.sha}`], { encoding: 'utf8' }));
   // Purity is verified on the analysed candidate checkout (merge result).
-  plan = classifyChanges(changes, { readSource: (p) => (existsSync(p) ? readFileSync(p, 'utf8') : null) });
+  plan = classifyChanges(changes, { readSource: (p) => (existsSync(p) ? readFileSync(p, 'utf8') : null), readBase: (p) => { try { return execFileSync('git', ['show', `${base.sha}:${p}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; } } });
 }
 
 const all = allFinanceSuites();

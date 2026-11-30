@@ -56,7 +56,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.sha }}
 
       - name: Setup Node
         id: node
@@ -68,11 +68,11 @@ jobs:
       - name: Tested commit
         id: tested_commit
         env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          HEAD_SHA: ${{ github.sha }}
         run: |
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "SHA executado (checkout): $(git rev-parse HEAD) · HEAD da PR/evento: $HEAD_SHA"
+          echo "SHA executado (checkout): $(git rev-parse HEAD) · candidato integrado/evento: $HEAD_SHA"
           echo "Ref: $GITHUB_REF · evento: $GITHUB_EVENT_NAME · run: $GITHUB_RUN_ID tentativa $GITHUB_RUN_ATTEMPT"
 
       - name: Validate installation path before provisioning
@@ -239,7 +239,7 @@ jobs:
         env:
           NODE: ${{ steps.node.outcome }}
           TESTED_SHA: ${{ steps.tested_commit.outputs.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          HEAD_SHA: ${{ github.sha }}
           TESTED_COMMIT: ${{ steps.tested_commit.outcome }}
           PREREQUISITES: ${{ steps.prerequisites.outcome }}
           PREFLIGHT: ${{ steps.preflight.outcome }}
