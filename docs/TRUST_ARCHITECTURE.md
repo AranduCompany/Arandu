@@ -1,5 +1,7 @@
 # Arquitetura de confiança do CI (Foundation 01 — Trust)
 
+> Histórico da PR #383: a descrição de labels e ativação abaixo está desatualizada. O estado e os limites do piloto ARA-11 estão em [TRUST_PILOT_ARA11.md](TRUST_PILOT_ARA11.md). Não executar a ativação descrita abaixo.
+
 Documento canônico. Código: `scripts/trust/policy.mjs`, `scripts/trust/verify.mjs`,
 `.github/workflows/trust.yml`. Testes: `tests/unit/infrastructure/trust-policy.test.mjs`.
 
