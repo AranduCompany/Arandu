@@ -49,7 +49,7 @@ for(const job of ['validate','validate-firefox','validate-webkit','validate-safa
  assert.match(section,/needs: validate-source/);assert.match(section,/uses: \.\/\.github\/workflows\/ci-browser\.yml/);
 }
 assert.match(workflow,/needs: \[validate-source, validate, validate-firefox, validate-webkit, validate-safari\]/);
-assert.match(workflow,/node scripts\/ci-browser-coverage\.mjs --job-outputs/);
+assert.match(workflow,/node scripts\/ci-browser-coverage\.mjs reports\/browser-receipt/);
 assert.match(workflow,/Cheap explicit Demo build and unchanged budgets before browsers/);
 assert.doesNotMatch(workflow.split(/^  browser-coverage:/m)[1].split(/^  presentation:/m)[0],/continue-on-error:/);
 
