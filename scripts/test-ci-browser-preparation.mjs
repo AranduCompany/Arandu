@@ -55,14 +55,16 @@ assert.doesNotMatch(workflow.split(/^  browser-coverage:/m)[1].split(/^  present
 
 
 assert.match(browserWorkflow,/browserEngines/);
-assert.match(browserWorkflow,/install-deps \$BROWSER_ENGINES/);
 assert.match(browserWorkflow,/run: npx playwright install \$BROWSER_ENGINES/);
-assert.match(browserWorkflow,/hashFiles\('package-lock.json'\) }}-\$\{\{ inputs.browser_group }}/);
 
 for (const file of fs.readdirSync('.github/workflows')) {
   const text = fs.readFileSync(`.github/workflows/${file}`, 'utf8');
   assert.doesNotMatch(text, /apt-get update &&/, `${file}: an unclassified apt-get update masked by && is forbidden`);
   assert.doesNotMatch(text, /apt-get install[^\n]*\bage\b/, `${file}: age comes from the pinned release, not apt`);
 }
-assert.match(browserWorkflow, /apt-install\.mjs --update-only\n\s+npx playwright install-deps/);
+// Dependências do navegador vêm da imagem oficial do Playwright fixada por digest.
+// A versão da tag é a do lockfile (guarda no passo de versão), sem apt por job.
+assert.match(browserWorkflow, /container:\s*\n\s+image: mcr\.microsoft\.com\/playwright:v1\.65\.1-noble@sha256:[a-f0-9]{64}/, 'imagem oficial fixada por digest');
+assert.match(browserWorkflow, /PLAYWRIGHT_IMAGE_VERSION: '1\.65\.1'/, 'guarda de versão contra o lockfile');
+assert.doesNotMatch(browserWorkflow, /apt-install\.mjs|configure-ci-apt|install-deps/, 'sem apt por job no navegador');
 console.log('CI browser preparation: runner mirror first, official fallback, signed sources, classified apt, idempotence and suite fail-fast PASS.');

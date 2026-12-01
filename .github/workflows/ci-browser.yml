@@ -11,15 +11,27 @@ jobs:
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 70
+    # Imagem oficial do Playwright: navegadores e dependências do sistema já instalados,
+    # sem apt por job. Tag = versão do lockfile (verificada no passo de versão) e digest fixado.
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
     env:
       ARANDU_SITE_URL: https://arandu.example.com
       ARANDU_BROWSER_GROUP: ${{ inputs.browser_group }}
       ARANDU_BROWSER_PROFILE_DIR: reports/ci-performance
+      # O runner define HOME=/github/home (dono pwuser), mas o processo da imagem roda como root:
+      # o Firefox recusa iniciar ("$HOME não pertence ao usuário atual"). Orientação oficial do
+      # Playwright para contêineres: HOME=/root (run 46739523712, grupo firefox).
+      HOME: /root
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Com HOME=/root o git não lê o safe.directory que o runner grava em /github/home;
+      # sem isso o relatório de testes falha com "dubious ownership". Exceção só deste workspace.
+      - name: Trust candidate workspace for git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Setup Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -37,38 +49,12 @@ jobs:
         run: npm run check:build-size
       - name: Playwright version
         id: playwright
-        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-
-      # Cache de binários por ABI do runner, arquitetura, Playwright e lockfile.
-      # Dependências apt e probe de cada motor do grupo rodam em todo job.
-      # Salvar antes dos testes preserva o cache mesmo se a suíte for cancelada.
-      - name: Restore Playwright browsers
-        id: browser-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-ubuntu-24.04-${{ runner.arch }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('package-lock.json') }}-${{ inputs.browser_group }}
-          restore-keys: |
-            playwright-ubuntu-24.04-${{ runner.arch }}-${{ steps.playwright.outputs.version }}-
-
-      - name: Prepare signed Ubuntu archive and bounded apt network retries
-        run: sudo "$(command -v node)" scripts/configure-ci-apt.mjs
-
-      - name: Install browser system dependencies
-        timeout-minutes: 25
         env:
-          DEBIAN_FRONTEND: noninteractive
+          PLAYWRIGHT_IMAGE_VERSION: '1.65.1'
         run: |
-          sudo "$(command -v node)" scripts/ci/apt-install.mjs --update-only
-          npx playwright install-deps $BROWSER_ENGINES || {
-            echo "::warning title=CI_RETRY::tentativa 1 falhou (provável rede/espelho); nova tentativa em 30 s"
-            sleep 30
-            npx playwright install-deps $BROWSER_ENGINES || {
-              echo "::warning title=CI_RETRY::tentativa 2 falhou; nova tentativa em 60 s"
-              sleep 60
-              npx playwright install-deps $BROWSER_ENGINES
-            }
-          }
+          v="$(node -p "require('@playwright/test/package.json').version")"
+          test "$v" = "$PLAYWRIGHT_IMAGE_VERSION" || { echo "::error::lockfile usa Playwright $v; a imagem oficial é $PLAYWRIGHT_IMAGE_VERSION. Atualize a tag e o digest juntos."; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
 
       - name: Verify and install every engine required by this group
         timeout-minutes: 10
@@ -79,15 +65,6 @@ jobs:
       - name: Verify browser launch and page rendering
         timeout-minutes: 2
         run: node scripts/verify-ci-browsers.mjs
-
-      # Cache persistence is best-effort; installation and tests remain gates.
-      - name: Save verified Playwright browsers before tests
-        if: steps.browser-cache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ steps.browser-cache.outputs.cache-primary-key }}
 
       # Cobre jornadas públicas, do comprador, autenticação, seleção, contraste
       # e mobile nos três motores. A suíte de apresentação roda separada porque
