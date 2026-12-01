@@ -19,6 +19,10 @@ jobs:
       ARANDU_SITE_URL: https://arandu.example.com
       ARANDU_BROWSER_GROUP: ${{ inputs.browser_group }}
       ARANDU_BROWSER_PROFILE_DIR: reports/ci-performance
+      # O runner define HOME=/github/home (dono pwuser), mas o processo da imagem roda como root:
+      # o Firefox recusa iniciar ("$HOME não pertence ao usuário atual"). Orientação oficial do
+      # Playwright para contêineres: HOME=/root (run 46739523712, grupo firefox).
+      HOME: /root
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
