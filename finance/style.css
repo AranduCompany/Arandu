@@ -1529,3 +1529,6 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 .shock-input { display: grid; gap: 4px; font-size: 0.875rem; }
 .shock-input input { width: 7rem; max-width: 100%; }
 .debt-currency + .debt-currency { margin-top: var(--space-4, 16px); }
+
+/* Cenário comum de crédito: no modo cartão, o valor quebra para baixo do rótulo em vez de cortar. */
+.common-scenario .data-table td{flex-wrap:wrap}
