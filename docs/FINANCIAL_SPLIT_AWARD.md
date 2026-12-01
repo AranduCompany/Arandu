@@ -1,6 +1,6 @@
 # Contratação fracionada (split award)
 
-**Estado:** incremento 1 — regra de domínio puro, M1 local. Sem migration, sem tela, sem integração à aprovação nem a contratos neste incremento.
+**Estado:** incremento 1 (regra de domínio, PR #392, na main) e incremento 2 (persistência e invariantes no banco, ARA-20, M1 em banco descartável). Sem tela, sem integração à aprovação nem a contratos neste incremento.
 
 ## Problema
 
@@ -48,3 +48,34 @@ Justificativa: o modelo atual já tem uma decisão por proposta e um contrato po
 
 - O custo consolidado usa a fórmula PRICE, taxa pré-fixada, sem carência e sem tributos, como o motor atual. Para linhas com indexador, o total não é apresentado.
 - A alocação não calcula o efeito de a instituição aceitar menos que a demanda em outras condições, nem negocia.
+
+## Persistência (incremento 2, ARA-20)
+
+Migration aditiva `docs/supabase-financial-split-award.sql`, rollback em `docs/rollback/supabase-financial-split-award.rollback.sql`, registro em `docs/supabase-migrations.json`, classificação em `lib/finance/data-governance.mjs` (`fin_award_groups`, `fin_award_lines`, imutáveis), teste em `tests/database/financial-split-award.sql`.
+
+### Decisões de desenho
+
+- **Aceite explícito:** a instituição declara `accepts_partial_award: true` na própria versão da proposta. A alocação lê essa versão do banco. O valor ofertado não basta.
+- **Limites da instituição:** `min_award_amount` e `max_award_amount` na versão. A empresa não informa limites; a regra é lida da versão e não pode ser reduzida pela compradora.
+- **Versão exata:** cada linha grava `proposal_version` e `terms_snapshot`. Versão diferente da corrente é recusada (`proposal version changed`).
+- **Vencedor único preservado:** `fin_decisions`, `fin_record_decision`, `fin_record_decision_v2` e o índice `fin_decisions_one_per_rfq` não foram alterados.
+- **Exclusividade:** triggers impedem grupo em RFQ com decisão e decisão em RFQ com grupo (`decision already recorded for rfq` / `award group already recorded for rfq`), além do limite de um grupo por RFQ.
+- **Aprovação:** se a política da RFQ exige aprovação, a gravação do grupo é recusada (fail-closed). Aprovação por grupo é o próximo incremento.
+- **Precisão:** valores em centavos; mais de duas casas é recusado (nunca arredondado), inclusive nos limites da instituição.
+- **Atomicidade e idempotência:** uma função grava grupo e linhas juntos; a chave de idempotência é única por organização e replay idêntico devolve o mesmo grupo; chave com pedido diferente é recusada.
+- **Concorrência:** a função trava a RFQ (`for update`, mesma ordem de `fin_record_decision`) e as propostas envolvidas, em ordem fixa.
+- **Histórico:** `fin_award_groups` e `fin_award_lines` são append-only (update e delete recusados por trigger).
+- **RLS e isolamento:** leitura só para membros da organização; escrita só pela função, com `admin` ou `finance_manager`.
+
+### Evidência
+
+- Migração completa de instalação limpa (90 arquivos do manifesto) e teste aplicados em PostgreSQL 16 descartável, sem erro; teste passa em execução do zero e em reexecução no mesmo banco.
+- Rollback remove os objetos; reaplicação restaura; teste passa de novo.
+- Casos cobertos: acesso negado a analista; alocação diferente da demanda; chave curta; versão obsoleta; valor de 0,001 e com mais de duas casas; abaixo do mínimo; acima do máximo; acima da oferta; lista vazia e acima de 10 linhas; linha duplicada; instituição sem aceite parcial; sucesso com duas instituições; replay e chave reutilizada; decisão tradicional recusada na RFQ com grupo; alteração e remoção de registros recusadas; outra organização sem gravação nem leitura.
+
+### Limites desta etapa
+
+- Sem API HTTP nem tela: a função é o backend de gravação; a interface de alocação é o próximo incremento.
+- Sem integração à aprovação, contratos e obrigações (incrementos 3 a 5 da ARA-20).
+- Concorrência coberta pela ordem de locks; ainda não há teste de corrida com duas sessões (padrão `financial-decision-race.sh`).
+- Validação em PostgreSQL 16 local; o CI roda em PostgreSQL 17, onde a execução definitiva acontece.
