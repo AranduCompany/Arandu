@@ -65,3 +65,13 @@ banco ou segredos.
 O texto acima rege a política compartilhada de branches no `vercel.json`, especialmente a Demo. A exceção operacional **por projeto** é o Vercel `arandu` (produção), agora configurado para ignorar builds automáticos com `commandForIgnoringBuildStep = "exit 0"` e `autoAssignCustomDomains = false`. A Demo `arandu-demo` mantém o build automático da `main`.
 
 O projeto `arandu-pilot` foi excluído; referências antigas a três projetos neste documento são históricas. Não edite o `git.deploymentEnabled.main` compartilhado para bloquear Production, porque isso bloquearia também a Demo. A publicação para clientes é manual, em dois passos (stage protegido, depois promoção com aprovação separada), conforme [PRODUCTION_MANUAL_RELEASE.md](PRODUCTION_MANUAL_RELEASE.md).
+
+## Smoke da Demo pública (pós-promoção)
+
+O job `Demo pública / smoke pós-promoção (manual)` de `ci.yml` **não roda em push
+para `main`**. Um merge não publica a Demo; o domínio `arandu-demo` só passa a
+servir um SHA depois de promoção autorizada. Para validar o domínio público,
+execute `workflow_dispatch` com `public_demo_smoke=true` e `expected_sha` igual ao
+SHA promovido de 40 caracteres. O smoke continua exigindo identidade do release
+(`commit == expected_sha`), `environment=demo`, `datasource=supabase`, ausência de
+`misconfigured`, nove personas e a página de login. Não há `continue-on-error`.

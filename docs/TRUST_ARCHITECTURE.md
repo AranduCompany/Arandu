@@ -116,3 +116,24 @@ Mudou o nome de um job, um grupo de navegador ou a matriz de apresentação?
 O teste de deriva falha até `EXPECTED_JOBS` (em `scripts/trust/policy.mjs`)
 ser atualizado — numa PR atestada. Novos workflows não podem usar
 `pull_request_target` e toda action externa precisa de SHA fixo (testado).
+
+## 8. Procedimento de revisão por SHA (operacional)
+
+Quando `trust/verify` reprova com `attestation_required:trust_path:<arquivo>`, o
+bloqueio é de governança, não de código. Qualquer arquivo em `TRUST_PATHS`
+(`tests/`, `scripts/`, `.github/`, `package*.json`, `vercel.json`, configs de
+Playwright) e qualquer teste removido ou `skip/only/fixme` novo exigem decisão
+explícita do proprietário.
+
+1. Confirmar que os quatro gates e os jobs `full / …` do **SHA atual** da PR estão
+   em `success` (`gh api repos/<owner>/<repo>/commits/<sha>/check-runs`).
+2. Revisar o diff do arquivo de confiança no SHA atual, não em um SHA anterior.
+3. Decidir: aprovar a PR nesse SHA (review `APPROVED` do proprietário) **ou**
+   aplicar `trust/infra-approved` **depois** do último push. Qualquer novo push
+   invalida a decisão e exige nova revisão.
+4. Reavaliar: *Actions → Arandu trust verify → Run workflow (pr)*.
+
+Não se deve reduzir `TRUST_PATHS`, remover o arquivo do diff para passar nem
+tornar o status verde por flexibilização. Um teste novo em `tests/` é, por
+política, caminho de confiança: a forma correta é atestá-lo, não movê-lo para
+outro diretório confiável.

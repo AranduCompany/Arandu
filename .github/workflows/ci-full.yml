@@ -251,7 +251,15 @@ jobs:
           DEBIAN_FRONTEND: noninteractive
         run: |
           sudo "$(command -v node)" scripts/ci/apt-install.mjs --update-only
-          npx playwright install-deps $(node --input-type=module -e "import {browserEngines} from './scripts/ci-browser-groups.mjs'; console.log(browserEngines(process.env.ARANDU_BROWSER_GROUP).join(' '))")
+          npx playwright install-deps $(node --input-type=module -e "import {browserEngines} from './scripts/ci-browser-groups.mjs'; console.log(browserEngines(process.env.ARANDU_BROWSER_GROUP).join(' '))") || {
+            echo "::warning title=CI_RETRY::tentativa 1 falhou (provável rede/espelho); nova tentativa em 30 s"
+            sleep 30
+            npx playwright install-deps $(node --input-type=module -e "import {browserEngines} from './scripts/ci-browser-groups.mjs'; console.log(browserEngines(process.env.ARANDU_BROWSER_GROUP).join(' '))") || {
+              echo "::warning title=CI_RETRY::tentativa 2 falhou; nova tentativa em 60 s"
+              sleep 60
+              npx playwright install-deps $(node --input-type=module -e "import {browserEngines} from './scripts/ci-browser-groups.mjs'; console.log(browserEngines(process.env.ARANDU_BROWSER_GROUP).join(' '))")
+            }
+          }
 
       - name: Verify and install the engines of this part
         timeout-minutes: 10
