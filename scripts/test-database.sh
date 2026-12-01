@@ -869,7 +869,6 @@ for_each_db loop_step_17 "$clean_db" "$upgrade_db" "$fresh_db"
 
 # Contratação fracionada (ARA-20): aplicação, teste, rollback integral, reaplicação e teste.
 loop_step_18() {
-  local current_db="$1"
   apply_file "$current_db" "docs/supabase-financial-split-award.sql"
   apply_file "$current_db" "tests/database/financial-split-award.sql"
   apply_file "$current_db" "docs/rollback/supabase-financial-split-award.rollback.sql"
