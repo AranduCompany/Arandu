@@ -1,0 +1,29 @@
+# Imagem oficial do Playwright nos jobs de navegador
+
+Os grupos de navegador (`chromium`, `firefox`, `webkit`, `safari`) rodam em `ci-browser.yml`, job `browser`, dentro da imagem oficial do Playwright, em vez de instalar dependências do sistema por apt a cada job.
+
+## Por que
+
+O passo apt levava de 17 s a 519 s por job e causava timeouts do espelho, sem relação com o código (ver `docs/perf/ci-baseline-2026-12-01.md`).
+
+## Como está fixado
+
+- Imagem: `mcr.microsoft.com/playwright:v<versão>-noble@sha256:<digest>`.
+- A versão da tag é a versão de `@playwright/test` no `package-lock.json`. O passo "Playwright version" falha se forem diferentes (`PLAYWRIGHT_IMAGE_VERSION`).
+- O digest foi lido do registro do MCR (`Docker-Content-Digest`) para a tag `v1.65.1-noble`.
+- `scripts/check-governance.mjs` exige digest de 64 caracteres e versão igual à do lockfile.
+
+## Como atualizar (sempre tag e digest juntos)
+
+1. Atualize `@playwright/test` no `package.json` e no lockfile.
+2. Leia o digest da nova tag: `curl -sD - -o /dev/null -H "Accept: application/vnd.oci.image.index.v1+json" https://mcr.microsoft.com/v2/playwright/manifests/v<versão>-noble` e copie `docker-content-digest`.
+3. Troque a tag, o digest e `PLAYWRIGHT_IMAGE_VERSION` em `ci-browser.yml`, e a asserção de `scripts/test-ci-browser-preparation.mjs`.
+4. Rode `npm run check:all`. O CI do PR prova que a imagem tem os navegadores de cada grupo.
+
+## O que não mudou
+
+Os grupos de navegador, os recibos por SHA, run e tentativa, a verificação de lançamento dos navegadores (`scripts/verify-ci-browsers.mjs`) e os testes continuam os mesmos.
+
+## Presentation
+
+O job `presentation` (em `ci-full.yml`) ainda instala por apt. Migrar para a mesma imagem é o próximo passo, com a mesma verificação.
