@@ -872,6 +872,7 @@ loop_step_18() {
   apply_file "$current_db" "docs/supabase-financial-split-award.sql"
   apply_file "$current_db" "tests/database/financial-split-award.sql"
   apply_file "$current_db" "docs/rollback/supabase-financial-split-award.rollback.sql"
+  apply_file "$current_db" "tests/database/financial-split-award-rollback.sql"
   apply_file "$current_db" "docs/supabase-financial-split-award.sql"
   apply_file "$current_db" "tests/database/financial-split-award.sql"
 }

@@ -205,7 +205,7 @@ function localIso(value) {
 /** Formulário em duas etapas: preencher → revisar resumo → gravar. */
 function editor(ctx, rfq, { record = null, onSaved }) {
   const product = PRODUCTS[rfq.product];
-  const specs = product.proposalFields.filter((spec) => spec.key !== 'institution');
+  const specs = product.proposalFields.filter((spec) => spec.key !== 'institution' && !spec.portalOnly);
   const providers = (ctx.data.providers || []).filter((provider) => provider.status === 'active' || provider.id === record?.provider_id);
   // Chave estável por abertura do formulário: repetir após timeout reaproveita
   // o mesmo pedido em vez de criar um segundo registro.

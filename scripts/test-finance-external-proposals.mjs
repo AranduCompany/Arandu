@@ -9,7 +9,8 @@ import { handleFinance } from '../lib/api/domains/finance.mjs';
 const sql=readFileSync('docs/supabase-financial-external-proposals.sql','utf8');
 const schema=JSON.parse(/select '(\{"credit"[^\n]+)'::jsonb/.exec(sql)[1]);
 for(const [key,p] of Object.entries(PRODUCTS)) {
- const expected=p.proposalFields.map(({key,type,min,max,options})=>({key,type,...min!==undefined?{min}:{},...max!==undefined?{max}:{},...options?{options}:{}}));
+ // Campos portalOnly (aceite de contratação parcial) não existem no validador de proposta externa.
+ const expected=p.proposalFields.filter(f=>!f.portalOnly).map(({key,type,min,max,options})=>({key,type,...min!==undefined?{min}:{},...max!==undefined?{max}:{},...options?{options}:{}}));
  assert.deepEqual(schema[key],expected,'database validator mirrors the existing product schema');
 }
 for (const terms of [{offered_amount:[]},{offered_amount:false},{notes:{}},{offered_amount:-1}]) assert(normalizeExternalTerms('credit',terms).errors.length);

@@ -242,7 +242,7 @@ export async function providerRfqs(ctx) {
 
 // ------------------------------------------------------------- proposta
 const REQUIRED_FIRST = {
-  credit: [['Condições principais', ['institution', 'product_name', 'offered_amount', 'interest_rate_month', 'term_months']], ['Custo e amortização', ['cet_year', 'index', 'index_spread', 'fees_amount', 'declared_total_cost', 'amortization', 'grace_months']], ['Garantias, prazo e observações', ['collateral_required', 'valid_until', 'contracting_days', 'conditions_precedent', 'notes']]],
+  credit: [['Condições principais', ['institution', 'product_name', 'offered_amount', 'interest_rate_month', 'term_months']], ['Custo e amortização', ['cet_year', 'index', 'index_spread', 'fees_amount', 'declared_total_cost', 'amortization', 'grace_months']], ['Garantias, prazo e observações', ['collateral_required', 'valid_until', 'contracting_days', 'conditions_precedent', 'notes']], ['Contratação parcial', ['accepts_partial_award', 'min_award_amount', 'max_award_amount']]],
   acquiring: [['Condições principais', ['institution', 'product_name', 'mdr_debit', 'mdr_credit_cash']], ['Demais taxas e liquidação', ['mdr_credit_installment', 'pix_fee', 'anticipation_rate', 'settlement_days', 'terminal_rent', 'gateway_cost']], ['Contrato e observações', ['contract_months', 'early_exit_penalty', 'chargeback_terms', 'extra_services', 'valid_until', 'contracting_days', 'conditions_precedent', 'notes']]]
 };
 
