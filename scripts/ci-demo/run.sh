@@ -98,6 +98,7 @@ case "$phase" in
     resources
     ;;
   smoke) local_env; timeout 300 node "$here/smoke.mjs" ;;
+  materialize-identities) local_env; export ARANDU_DEMO_IMPORT_TARGET=disposable-local; timeout 180 node "$here/materialize-identities.mjs" ;;
   seed) local_env; fresh_app; timeout 1500 node "$root/scripts/demo/seed.mjs" --reset ;;
   seed-pool)
     local_env; fresh_app

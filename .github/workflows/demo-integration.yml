@@ -14,6 +14,10 @@ name: Arandu Demo Integration (ephemeral)
 on:
   workflow_dispatch:
     inputs:
+      exercise_materializer:
+        description: Run experimental identity materialization on an empty disposable stack
+        type: boolean
+        default: false
       install_flow:
         description: Fresh disposable installation path (never hosted upgrade)
         type: choice
@@ -137,6 +141,11 @@ jobs:
         id: smoke
         timeout-minutes: 6
         run: bash scripts/ci-demo/run.sh smoke 2>&1 | tee "$CI_DEMO_REPORTS/smoke.txt"
+
+      - name: Experimental identity materialization (disposable only)
+        if: github.event_name == 'workflow_dispatch' && inputs.exercise_materializer == true
+        timeout-minutes: 4
+        run: bash scripts/ci-demo/run.sh materialize-identities
 
       - name: Playwright version
         id: playwright_version
