@@ -83,8 +83,6 @@ jobs:
   validate-source:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    outputs:
-      plan: ${{ steps.plan.outputs.receipt }}
     env:
       ARANDU_BROWSER_PROFILE_DIR: reports/ci-performance
       ARANDU_SITE_URL: https://arandu.example.com
@@ -147,7 +145,14 @@ jobs:
         run: npm run test:e2e:list -- --reporter=./scripts/ci-browser-reporter.mjs
       - name: Required expected coverage plan
         id: plan
-        run: node scripts/ci-browser-receipt.mjs reports/ci-performance/browser-plan.json
+        run: node scripts/ci-browser-receipt.mjs reports/ci-performance/browser-plan.json reports/browser-receipt/browser-plan.json all plan
+      - name: Upload required browser plan
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: arandu-browser-receipt-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-plan
+          path: reports/browser-receipt/browser-plan.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Cheap explicit Demo build and unchanged budgets before browsers
         env:
           VERCEL_ENV: preview
@@ -184,19 +189,31 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
-      BROWSER_PLAN: ${{ needs.validate-source.outputs.plan }}
-      BROWSER_CHROMIUM: ${{ needs.validate.outputs.receipt }}
-      BROWSER_FIREFOX: ${{ needs.validate-firefox.outputs.receipt }}
-      BROWSER_WEBKIT: ${{ needs.validate-webkit.outputs.receipt }}
-      BROWSER_SAFARI: ${{ needs.validate-safari.outputs.receipt }}
+      SOURCE_RESULT: ${{ needs.validate-source.result }}
+      CHROMIUM_RESULT: ${{ needs.validate.result }}
+      FIREFOX_RESULT: ${{ needs.validate-firefox.result }}
+      WEBKIT_RESULT: ${{ needs.validate-webkit.result }}
+      SAFARI_RESULT: ${{ needs.validate-safari.result }}
     steps:
       - name: Checkout coverage verifier
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: scripts
-      - name: Check exact SHA and complete union of all four browser groups
-        run: node scripts/ci-browser-coverage.mjs --job-outputs
+      - name: Require all producer jobs to succeed
+        run: |
+          for result in "$SOURCE_RESULT" "$CHROMIUM_RESULT" "$FIREFOX_RESULT" "$WEBKIT_RESULT" "$SAFARI_RESULT"; do
+            test "$result" = success || exit 1
+          done
+      - name: Download receipts from this exact run and attempt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: arandu-browser-receipt-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-*
+          path: reports/browser-receipt
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Check exact SHA, run, attempt and complete union of all four browser groups
+        run: node scripts/ci-browser-coverage.mjs reports/browser-receipt
 
   # Duas partes por motor, equilibradas pela duração medida; juntas cobrem os
   # cinco projetos da config de apresentação (scripts/ci-browser-groups.mjs).
