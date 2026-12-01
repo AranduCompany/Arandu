@@ -69,7 +69,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
     try {
       const result=await overlapPreparation([
         {name:'seed',command:'bash',args:['-o','pipefail','-c',`bash scripts/ci-demo/run.sh ${preparation==='fixture'?'fixture-restore':'seed-pool'} 2>&1 | grep -v '@' | tee "$CI_DEMO_REPORTS/seed.txt"`],timeoutMs:25*60*1000,env:{...process.env,CI_DEMO_REPORTS:directory}},
-        {name:'browser',command:'npx',args:['playwright','install','--with-deps','chromium'],timeoutMs:15*60*1000,
+        {name:'browser',command:'bash',args:['-o','pipefail','-c','for a in 1 2 3; do npx playwright install --with-deps chromium && exit 0; [ "$a" -lt 3 ] && { echo "tentativa $a falhou (provável espelho apt); nova tentativa em $((a*30)) s" >&2; sleep $((a*30)); }; done; exit 1'],timeoutMs:20*60*1000,
           env:{...process.env,DEBIAN_FRONTEND:'noninteractive',PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT:'60000'}}
       ],{signal:controller.signal});
       const receipt={format_version:1,preparation,sha:identity.sha,run_id:identity.runId,attempt:identity.attempt,...result};

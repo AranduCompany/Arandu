@@ -160,7 +160,10 @@ test('recovery usa seed verificado antes da jornada que cadastra fatores MFA', (
 test('Playwright: só Chromium, um worker, sem trace', () => {
   assert.match(workflow, /run: node scripts\/ci-demo\/seed-browser\.mjs/);
   const prepare=fs.readFileSync('scripts/ci-demo/seed-browser.mjs','utf8');
-  assert.match(prepare,/args:\['playwright','install','--with-deps','chromium'\]/);
+  // Instalação com dependências do Chromium, com retentativas limitadas (3) e falha final preservada.
+  assert.match(prepare,/npx playwright install --with-deps chromium && exit 0/,'instalação com dependências do Chromium');
+  assert.match(prepare,/for a in 1 2 3;[\s\S]*exit 1'\]/,'retentativas limitadas; a falha final continua falhando');
+  assert.doesNotMatch(prepare,/continue-on-error|\|\| true/,'nenhuma falha silenciada');
   assert.match(prepare,/bash scripts\/ci-demo\/run\.sh \$\{preparation==='fixture'\?'fixture-restore':'seed-pool'\}/,'seed real por padrão; fixture só quando o workflow a escolhe');
   assert.match(workflow,/run: node scripts\/ci-demo\/seed-browser\.mjs --verify/);
   assert.doesNotMatch(workflow, /firefox|webkit/);

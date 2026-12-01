@@ -4,6 +4,15 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      public_demo_smoke:
+        description: 'Validar o domínio público da Demo (somente após promoção autorizada pelo proprietário)'
+        type: boolean
+        default: false
+      expected_sha:
+        description: 'SHA de 40 caracteres do candidato promovido (obrigatório com public_demo_smoke)'
+        type: string
+        default: ''
   schedule:
     - cron: '17 5 * * 1'
 permissions:
@@ -101,7 +110,16 @@ jobs:
           key: playwright-chromium-ubuntu-24.04-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
       - name: Install Chromium and system dependencies
         if: needs.classify.outputs.passive != 'true'
-        run: npx playwright install --with-deps chromium
+        run: |
+          npx playwright install --with-deps chromium || {
+            echo "::warning title=CI_RETRY::tentativa 1 falhou (provável rede/espelho); nova tentativa em 30 s"
+            sleep 30
+            npx playwright install --with-deps chromium || {
+              echo "::warning title=CI_RETRY::tentativa 2 falhou; nova tentativa em 60 s"
+              sleep 60
+              npx playwright install --with-deps chromium
+            }
+          }
       - name: Save Chromium
         if: needs.classify.outputs.passive != 'true' && steps.browser-cache.outputs.cache-hit != 'true'
         continue-on-error: true
@@ -249,23 +267,26 @@ jobs:
   # O branch CI valida funcionalidade; este job prova que a URL pública serve o SHA aprovado.
   # Não substitui Playwright autenticado nem promove Production.
   demo-hosted-smoke:
-    name: Demo pública / smoke somente leitura
+    name: Demo pública / smoke pós-promoção (manual)
     needs: [database, deploy-boundaries, validate, presentation]
     # Os gates têm ancestrais pulados por classificação de risco; status explícito evita o skip implícito do GitHub.
     # !cancelled() preserva cancelamento e só permite smoke quando TODOS os quatro gates concluírem em success.
-    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.database.result == 'success' && needs.deploy-boundaries.result == 'success' && needs.validate.result == 'success' && needs.presentation.result == 'success' }}
+    # Só manual e com SHA explícito: a Demo não é publicada automaticamente a cada merge (ver docs/VERCEL_PREVIEW_POLICY.md).
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.public_demo_smoke == true && needs.database.result == 'success' && needs.deploy-boundaries.result == 'success' && needs.validate.result == 'success' && needs.presentation.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 24
-      - name: Validar release pública, personas e frontend no SHA da main
+      - name: Validar release pública, personas e frontend no SHA promovido
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
         run: |
           node --input-type=module <<'NODE'
           const origin = 'https://arandu-demo.vercel.app';
-          const expectedSha = process.env.GITHUB_SHA;
-          if (!/^[a-f0-9]{40}$/.test(expectedSha || '')) throw new Error('SHA de CI ausente ou inválido');
+          const expectedSha = process.env.EXPECTED_SHA;
+          if (!/^[a-f0-9]{40}$/.test(expectedSha || '')) throw new Error('expected_sha ausente ou inválido: informe o SHA promovido de 40 caracteres');
           const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
           const get = async (path) => {
             const response = await fetch(new URL(path, origin), {

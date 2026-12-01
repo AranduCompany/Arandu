@@ -65,7 +65,15 @@ jobs:
           DEBIAN_FRONTEND: noninteractive
         run: |
           sudo "$(command -v node)" scripts/ci/apt-install.mjs --update-only
-          npx playwright install-deps $BROWSER_ENGINES
+          npx playwright install-deps $BROWSER_ENGINES || {
+            echo "::warning title=CI_RETRY::tentativa 1 falhou (provável rede/espelho); nova tentativa em 30 s"
+            sleep 30
+            npx playwright install-deps $BROWSER_ENGINES || {
+              echo "::warning title=CI_RETRY::tentativa 2 falhou; nova tentativa em 60 s"
+              sleep 60
+              npx playwright install-deps $BROWSER_ENGINES
+            }
+          }
 
       - name: Verify and install every engine required by this group
         timeout-minutes: 10
