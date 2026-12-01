@@ -1,6 +1,6 @@
 -- Arandu 10 ACL/index/schema probes; historical markers keep their own checks.
 do $$ begin
- if (select value from public.fin_settings where key='schema_version') in ('financial-arandu-10-1','financial-invite-integrity-1','financial-demo-pool-integrity-1') then
+ if (select value from public.fin_settings where key='schema_version') in ('financial-arandu-10-1','financial-invite-integrity-1','financial-demo-pool-integrity-1','financial-split-award-1') then
   if to_regclass('public.fin_decision_scenarios') is null or to_regclass('public.fin_renewal_operations') is null
    or not (select relrowsecurity from pg_class where oid='public.fin_decision_scenarios'::regclass)
    or has_table_privilege('authenticated','public.fin_decision_scenarios','INSERT')
@@ -11,7 +11,7 @@ do $$ begin
    raise exception 'Arandu 10 schema/ACL/index mismatch';
   end if;
  end if;
- if (select value from public.fin_settings where key='schema_version') in ('financial-invite-integrity-1','financial-demo-pool-integrity-1') then
+ if (select value from public.fin_settings where key='schema_version') in ('financial-invite-integrity-1','financial-demo-pool-integrity-1','financial-split-award-1') then
   if to_regprocedure('public.fin_send_provider_invite(uuid,uuid)') is null or to_regprocedure('public.fin_invite_preview(text,uuid)') is null
    or has_function_privilege('anon','public.fin_send_provider_invite(uuid,uuid)','EXECUTE')
    or has_function_privilege('anon','public.fin_invite_preview(text,uuid)','EXECUTE')
