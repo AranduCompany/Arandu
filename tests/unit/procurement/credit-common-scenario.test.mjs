@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { commonCreditScenarios, validateCommonScenario, MAX_COMMON_SCENARIOS, MAX_COMMON_PROPOSALS } from '../../../lib/finance/credit-scenario.mjs';
+import { estimateCreditTotalCost } from '../../../lib/finance/products.mjs';
+
+const pre = (rate, fees = 0, extra = {}) => ({ interest_rate_month: rate, index: 'pre', amortization: 'price', grace_months: 0, fees_amount: fees, ...extra });
+const base = [{ label: 'Base', amount: 100000, term: 24 }];
+
+test('cálculo confere com o motor de crédito no mesmo valor e prazo do cenário', () => {
+  const out = commonCreditScenarios('credit', [{ id: 'a', provider_name: 'Alfa', terms: pre(2, 100) }], base);
+  const expected = estimateCreditTotalCost({ offered_amount: 100000, interest_rate_month: 2, term_months: 24, fees_amount: 100, index: 'pre', amortization: 'price', grace_months: 0 });
+  const row = out.scenarios[0].rows[0];
+  assert.equal(row.estimate, true);
+  assert.equal(row.total_cost, expected.total_cost);
+  assert.equal(row.installment, expected.installment);
+  assert.equal(out.scenarios[0].offered_amount, 100000);
+  assert.equal(out.scenarios[0].term_months, 24);
+});
+
+test('o cenário comum substitui valor e prazo das propostas, mantendo a taxa declarada', () => {
+  const terms = { ...pre(1.5), offered_amount: 999, term_months: 6 };
+  const out = commonCreditScenarios('credit', [{ id: 'a', terms }], [{ amount: 50000, term: 12 }]);
+  assert.equal(out.scenarios[0].rows[0].interest_rate_month, 1.5);
+  assert.equal(out.scenarios[0].rows[0].total_cost > 50000, true);
+});
+
+test('indexado, SAC, carência e moeda não-BRL recusam o número com motivo', () => {
+  const proposals = [
+    { id: 'idx', terms: { ...pre(2), index: 'cdi' } },
+    { id: 'sac', terms: { ...pre(2), amortization: 'sac' } },
+    { id: 'grace', terms: { ...pre(2), grace_months: 3 } },
+    { id: 'usd', currency: 'USD', terms: pre(2) }
+  ];
+  const rows = commonCreditScenarios('credit', proposals, base).scenarios[0].rows;
+  for (const row of rows) {
+    assert.equal(row.estimate, false, row.proposal_id);
+    assert.equal(typeof row.reason, 'string');
+    assert.equal('total_cost' in row, false);
+  }
+  assert.match(rows[0].reason, /CDI/);
+  assert.match(rows[1].reason, /SAC/);
+  assert.match(rows[2].reason, /carência/);
+  assert.match(rows[3].reason, /BRL/);
+});
+
+test('campo ausente é reportado como ausência, nunca como zero', () => {
+  const terms = pre(2);
+  delete terms.fees_amount;
+  const row = commonCreditScenarios('credit', [{ id: 'a', terms }], base).scenarios[0].rows[0];
+  assert.equal(row.estimate, false);
+  assert.match(row.reason, /Ausência não é zero/);
+  assert.equal('total_cost' in row, false);
+});
+
+test('diferença entre estimativas só existe com duas ou mais calculáveis e não aponta vencedora', () => {
+  const one = commonCreditScenarios('credit', [{ id: 'a', terms: pre(2) }, { id: 'b', terms: { ...pre(2), index: 'cdi' } }], base).scenarios[0];
+  assert.equal(one.spread, null);
+  assert.equal(one.estimable_count, 1);
+
+  const two = commonCreditScenarios('credit', [{ id: 'a', terms: pre(1) }, { id: 'b', terms: pre(3) }], base).scenarios[0];
+  assert.equal(two.estimable_count, 2);
+  assert.equal(two.spread.difference, Math.round((two.spread.max - two.spread.min) * 100) / 100);
+  assert.ok(two.spread.difference > 0);
+});
+
+test('saída não contém ranking, vencedora ou recomendação', () => {
+  const out = commonCreditScenarios('credit', [{ id: 'a', terms: pre(1) }, { id: 'b', terms: pre(3) }], base);
+  const json = JSON.stringify(out).toLowerCase();
+  for (const word of ['rank', 'winner', 'vencedor', 'melhor', 'recomend', 'best']) {
+    // "recomenda" aparece apenas na negação do aviso ("não recomenda").
+    if (word === 'recomend') continue;
+    assert.equal(json.includes(word), false, word);
+  }
+  assert.match(out.notice, /não recomenda/);
+});
+
+test('produto não-crédito e entradas inválidas são recusados', () => {
+  assert.throws(() => commonCreditScenarios('acquiring', [], base), /apenas para propostas de crédito/);
+  assert.throws(() => commonCreditScenarios('credit', [], []), /de 1 a 5 cenários/);
+  assert.throws(() => commonCreditScenarios('credit', [], Array.from({ length: MAX_COMMON_SCENARIOS + 1 }, () => base[0])), /de 1 a 5/);
+  assert.throws(() => commonCreditScenarios('credit', Array.from({ length: MAX_COMMON_PROPOSALS + 1 }, (_, i) => ({ id: String(i), terms: pre(1) })), base), /limite de 50/);
+});
+
+test('validação de cenário: valor, prazo inteiro e texto com vírgula', () => {
+  assert.equal(validateCommonScenario({ amount: '10000,00', term: 12 }).ok, true);
+  assert.equal(validateCommonScenario({ amount: 0, term: 12 }).ok, false);
+  assert.equal(validateCommonScenario({ amount: 1000, term: 12.5 }).ok, false);
+  assert.equal(validateCommonScenario({ amount: 1000, term: 601 }).ok, false);
+  assert.equal(validateCommonScenario({ amount: 'abc', term: 12 }).ok, false);
+  const ok = validateCommonScenario({ amount: '1500,5', term: '12', label: '   ' });
+  assert.deepEqual(ok.value, { label: 'Cenário', amount: 1500.5, term: 12 });
+});
+
+test('instituição sem nome recebe rótulo neutro; lista vazia de propostas é aceita', () => {
+  const out = commonCreditScenarios('credit', [{ id: 'a', terms: pre(1) }], base);
+  assert.equal(out.columns[0].provider_name, 'Instituição');
+  const empty = commonCreditScenarios('credit', [], base);
+  assert.deepEqual(empty.scenarios[0].rows, []);
+  assert.equal(empty.scenarios[0].spread, null);
+});

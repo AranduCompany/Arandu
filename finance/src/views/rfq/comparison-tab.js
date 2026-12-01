@@ -6,6 +6,7 @@ import { el, icon } from '../../core.js';
 import { button, errorState, loading, mutedText } from '../../ui.js';
 import { comparisonMatrix, weightsPanel } from '../shared/comparison.js';
 import { exportProcess } from './export.js';
+import { commonScenarioPanel } from './common-scenario.js';
 import { buildComparison, applyUserWeights } from '../../../../lib/finance/comparison.mjs';
 
 export function comparisonTab(ctx, rfq, decision = null, { approvals = [], contract = null } = {}) {
@@ -54,6 +55,8 @@ export function comparisonTab(ctx, rfq, decision = null, { approvals = [], contr
     import('../negotiation-board.js').then((m) => { if (ready.parentNode) ready.replaceWith(m.readinessSection(ctx, rfq)); }).catch(() => ready.remove());
   }
   wrap.append(matrix);
+  // Crédito com duas ou mais propostas: as condições sob o mesmo valor e prazo.
+  if (rfq.product === 'credit' && proposals.length > 1) wrap.append(commonScenarioPanel(rfq, proposals));
   // Processo já decidido: a conta abre com os pesos que a empresa registrou na decisão.
   const recorded = ctx.weights[rfq.id] ? null : decision?.criteria?.weights;
   const panel = () => weightsPanel(rfq, proposals, { initial: ctx.weights[rfq.id] || recorded,
