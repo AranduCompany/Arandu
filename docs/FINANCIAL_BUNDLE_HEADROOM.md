@@ -1,5 +1,19 @@
 # Bundle headroom — previews financeiros
 
+> **Política vigente (ARA-14, decisão do proprietário em 30/11/2026).** Tamanho de
+> build e de bundle não é condição de reprovação. Todos os limites e indicadores
+> abaixo (JS total e agregado, arquivo/chunk, rota, CSS, imagem, total e peso por
+> jornada, envelope de capacidade) são **referências históricas**: excedê-los gera
+> **AVISO** em `npm run check:build-size` e em `npm run check:perf-journeys -- --check`,
+> sem falhar o CI. Os números desta página são preservados como histórico para
+> otimização posterior; não são novos tetos.
+>
+> Continuam reprovando: build inválido ou ausente (`dist`, `reports/bundle-profile.json`),
+> evidência obrigatória ausente (jornada sem medição ou sem baseline), cache quente
+> que baixa JS da rede, erros funcionais, segurança, integridade de artefatos e os
+> quatro gates. Limites de plataforma, quotas, banco, upload e rate limit não mudam.
+> Não há refatoração destinada apenas a reduzir bundle nesta etapa.
+
 Medição local em 04/10/2026, baseline `pilot` `7a0a839776bdaf1e95e6a67505f5f49289c51a59`.
 
 O preview financeiro deixa de habilitar implicitamente o sandbox. O projeto

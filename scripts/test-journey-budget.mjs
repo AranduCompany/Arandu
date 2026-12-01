@@ -27,19 +27,21 @@ assert.deepEqual(compareToBaseline({ journeys: [s] }, base).problems, []);
 // Code splitting não esconde peso: mover bytes para chunk lazy carregado na jornada
 // ainda conta no acumulado.
 const hidden = summarizeJourney({ id: 'j', label: 'J', steps: [] }, { ...cold, steps: [cold.steps[0], step(['/a.js', '/b.js', '/lazy.js', '/heavy.js'])] }, warm, (u) => ({ ...sizes, '/heavy.js': 400 })[u]);
-assert.match(compareToBaseline({ journeys: [hidden] }, base).problems.join(), /acumulado 2200 B > baseline 1800/);
+assert.match(compareToBaseline({ journeys: [hidden] }, base).notes.join(), /acumulado 2200 B acima da baseline 1800/, 'code splitting não esconde peso (aviso)');
 // Dentro da tolerância proporcional passa; requisições a mais acima de +10% falham.
 const near = structuredClone(s); near.cold.cumulative.decodedBytes = Math.floor(1800 * (1 + TOLERANCE.bytes));
-assert.deepEqual(compareToBaseline({ journeys: [near] }, base).problems, []);
+assert.deepEqual(compareToBaseline({ journeys: [near] }, base).notes, []);
 const chatty = structuredClone(s); chatty.cold.cumulative.requests = 7;
-assert.match(compareToBaseline({ journeys: [chatty] }, base).problems.join(), /requisições/);
+assert.match(compareToBaseline({ journeys: [chatty] }, base).notes.join(), /requisições/, 'requisições acima viram aviso');
+assert.deepEqual(compareToBaseline({ journeys: [chatty] }, base).problems, [], 'requisições não reprovam');
 // Cache quente que volta à rede é regressão; jornada nova ou sumida exige baseline.
 const uncached = structuredClone(s); uncached.warm.cumulative.transferBytes = 10;
 assert.match(compareToBaseline({ journeys: [uncached] }, base).problems.join(), /cache quente/);
 assert.match(compareToBaseline({ journeys: [{ ...s, id: 'novo' }] }, base).problems.join(), /novo: jornada sem baseline/);
 assert.match(compareToBaseline({ journeys: [] }, base).problems.join(), /não foi medida/);
 const heavyScreen = structuredClone(s); heavyScreen.cold.steps[1].loadedBytes = 250001; heavyScreen.cold.steps[1].url = '/2';
-assert.match(compareToBaseline({ journeys: [heavyScreen] }, base).problems.join(), /tela \/2 carregou 250001 B/, 'limite por rota vale para JS real da tela');
+assert.match(compareToBaseline({ journeys: [heavyScreen] }, base).notes.join(), /tela \/2 carregou 250001 B/, 'limite por rota vira aviso');
+assert.deepEqual(compareToBaseline({ journeys: [heavyScreen] }, base).problems, [], 'limite por rota não reprova');
 const smaller = structuredClone(s); smaller.cold.cumulative.decodedBytes = 1000;
 assert.match(compareToBaseline({ journeys: [smaller] }, base).notes.join(), /caiu/);
 
@@ -50,4 +52,5 @@ for (const id of ['buyer', 'institution', 'portfolio', 'contract360', 'relations
   assert.ok(committed.journeys.some((j) => j.id === id), `jornada ${id} na baseline`);
 }
 assert.ok(committed.history.every((h) => h.reason.length >= 20 && /^\d{4}-\d{2}-\d{2}$/.test(h.date)));
+assert.equal(compareToBaseline({ journeys: [{ ...s, id: 'novo' }] }, base).notes.length, 0, 'jornada nova não é aviso, é evidência ausente (teste de problems abaixo)');
 console.log('journey-budget: ok');

@@ -46,28 +46,32 @@ export function summarizeJourney(journey, cold, warm, sizeOf) {
 
 const allow = (base, tol, floor = 0) => Math.floor(base * (1 + tol)) + floor;
 
-/** Compara relatório com a baseline. problems => falha; notes => informativo. */
+/**
+ * Compara relatório com a baseline. Política (ARA-14): peso e requisições por
+ * jornada são AVISOS (`notes`) para acompanhamento, não reprovam. Reprovam
+ * (`problems`) apenas evidência ausente (jornada sem medição ou sem baseline) e
+ * integridade (cache quente que volta à rede indica cache imutável quebrado).
+ */
 export function compareToBaseline(report, baseline) {
   const problems = []; const notes = [];
   const byId = new Map((baseline.journeys || []).map((j) => [j.id, j]));
   for (const j of report.journeys) {
     const b = byId.get(j.id);
     if (!b) { problems.push(`${j.id}: jornada sem baseline (rode --update com --reason)`); continue; }
-    for (const [scope, key] of [['initial', 'decodedBytes'], ['cumulative', 'decodedBytes']]) {
-      const got = j.cold[scope][key]; const ref = b[scope][key];
-      if (got > allow(ref, TOLERANCE.bytes)) problems.push(`${j.id}: JS ${scope === 'initial' ? 'inicial' : 'acumulado'} ${got} B > baseline ${ref} B +${TOLERANCE.bytes * 100}%`);
-      else if (got < ref * (1 - TOLERANCE.bytes)) notes.push(`${j.id}: JS ${scope} caiu para ${got} B (baseline ${ref} B); atualize a baseline para travar o ganho`);
+    for (const scope of ['initial', 'cumulative']) {
+      const got = j.cold[scope].decodedBytes; const ref = b[scope].decodedBytes;
+      const label = scope === 'initial' ? 'inicial' : 'acumulado';
+      if (got > allow(ref, TOLERANCE.bytes)) notes.push(`${j.id}: JS ${label} ${got} B acima da baseline ${ref} B (+${TOLERANCE.bytes * 100}%); aviso, não reprova`);
+      else if (got < ref * (1 - TOLERANCE.bytes)) notes.push(`${j.id}: JS ${label} caiu para ${got} B (baseline ${ref} B); atualize a baseline para registrar o ganho`);
     }
-    // O limite por rota (250.000) vale para o JS REALMENTE carregado em cada tela,
-    // imports dinâmicos incluídos — não só para o fecho estático do build.
-    for (const st of j.cold.steps) if (st.loadedBytes > LIMITS.largestRouteJavascript) problems.push(`${j.id}: tela ${st.url} carregou ${st.loadedBytes} B de JS > limite por rota ${LIMITS.largestRouteJavascript}`);
+    for (const st of j.cold.steps) if (st.loadedBytes > LIMITS.largestRouteJavascript) notes.push(`${j.id}: tela ${st.url} carregou ${st.loadedBytes} B de JS (referência por rota ${LIMITS.largestRouteJavascript}); aviso`);
     const reqRef = b.cumulative.requests;
-    if (j.cold.cumulative.requests > allow(reqRef, TOLERANCE.requests, 1)) problems.push(`${j.id}: ${j.cold.cumulative.requests} requisições de JS > baseline ${reqRef} +10%`);
-    // Cache quente: /assets é imutável; nenhum byte de JS deveria voltar à rede.
+    if (j.cold.cumulative.requests > allow(reqRef, TOLERANCE.requests, 1)) notes.push(`${j.id}: ${j.cold.cumulative.requests} requisições de JS acima da baseline ${reqRef}; aviso`);
+    // Integridade: /assets é imutável; nenhum byte de JS deveria voltar à rede no cache quente.
     if (j.warm.cumulative.transferBytes > 0) problems.push(`${j.id}: cache quente baixou ${j.warm.cumulative.transferBytes} B de JS (cache imutável quebrado?)`);
-    if (j.cold.cumulative.scriptMs > (b.cumulative.scriptMs || 0) * 2 + 50) notes.push(`${j.id}: tempo de script ${j.cold.cumulative.scriptMs} ms vs ${b.cumulative.scriptMs} ms (laboratório, ruidoso; não bloqueia)`);
+    if (j.cold.cumulative.scriptMs > (b.cumulative.scriptMs || 0) * 2 + 50) notes.push(`${j.id}: tempo de script ${j.cold.cumulative.scriptMs} ms vs ${b.cumulative.scriptMs} ms (laboratório, ruidoso; aviso)`);
   }
-  for (const id of byId.keys()) if (!report.journeys.some((j) => j.id === id)) problems.push(`${id}: jornada da baseline não foi medida`);
+  for (const id of byId.keys()) if (!report.journeys.some((j) => j.id === id)) problems.push(`${id}: jornada da baseline não foi medida (evidência ausente)`);
   return { problems, notes };
 }
 
