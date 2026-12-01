@@ -12,11 +12,17 @@ Mostra a diferença entre a maior e a menor estimativa calculável. **Não recom
 
 - `lib/finance/credit-scenario.mjs`: cálculo puro, reaproveitando `estimateCreditTotalCost` (`lib/finance/products.mjs`).
 - `finance/src/views/rfq/common-scenario.js`: painel na aba Comparação (só crédito, com duas ou mais propostas).
-- `tests/unit/procurement/credit-common-scenario.test.mjs`: 9 casos (fórmula confere com o motor, recusas, ausência ≠ zero, ausência de ranking, validação de entrada).
+- `tests/unit/procurement/credit-common-scenario.test.mjs`: 19 casos, incluindo regressão dos defeitos D1 (origem externa sem moeda) e D2 (0,001) (fórmula confere com o motor, recusas, ausência ≠ zero, ausência de ranking, validação de entrada).
 
 ## Recusas (o motor não projeta)
 
 Devolvem o motivo no lugar do número: indexado (CDI/IPCA etc.), SAC ou bullet, carência, moeda não-BRL, e qualquer campo obrigatório ausente (`interest_rate_month`, `index`, `amortization`, `grace_months`, `fees_amount`).
+
+**Moeda:** proposta externa (`origin = buyer_recorded_external`) sem moeda declarada **não** é tratada como BRL; recebe o motivo "moeda não declarada". Proposta do portal sem moeda segue como BRL, pelo schema v1.
+
+**Valor:** mínimo de R$ 0,01 e máximo de R$ 1 trilhão, validados **depois** do arredondamento para centavos. Assim 0,001 e 0,004 são recusados (arredondariam para zero), e 0,005 vira 0,01.
+
+**Fluxo:** a interface passa às funções de cálculo os objetos de proposta inteiros (com `origin` e `currency`), incluindo as externas decidíveis, por `scenarioProposalsFor`.
 
 ## Premissas
 

@@ -98,3 +98,86 @@ test('instituição sem nome recebe rótulo neutro; lista vazia de propostas é 
   assert.deepEqual(empty.scenarios[0].rows, []);
   assert.equal(empty.scenarios[0].spread, null);
 });
+
+// ---- Regressão: defeitos reportados na revisão independente da ARA-18 ----
+import { scenarioProposalsFor } from '../../../lib/finance/credit-scenario.mjs';
+import { externalComparisonProposal } from '../../../lib/finance/external-proposals.mjs';
+
+const externalRow = (overrides = {}) => ({
+  id: 'ext-1', rfq_id: 'rfq-1', provider_id: 'prov-1', provider_name: 'Externa Delta', current_version: 1,
+  terms: pre(2), currency: null, rfq_revision: 1, recorded_at: '2026-12-01T10:00:00Z', recorded_by: 'Compradora',
+  received_at: '2026-12-01T09:00:00Z', channel: 'e-mail', source_reference: 'Anexo 1', decision_allowed: true,
+  ...overrides
+});
+
+test('D1: proposta externa sem moeda declarada não recebe estimativa como se fosse BRL', () => {
+  const rfq = { proposals: [], external_decision_alternatives: [externalComparisonProposal(externalRow({ currency: null }))] };
+  const cell = commonCreditScenarios('credit', scenarioProposalsFor(rfq), base).scenarios[0].rows[0];
+  assert.equal(cell.estimate, false);
+  assert.match(cell.reason, /não declarou a moeda/);
+  assert.equal('total_cost' in cell, false);
+});
+
+test('D1: fluxo completo da RFQ preserva origin ao chegar ao motor', () => {
+  const external = externalComparisonProposal(externalRow({ currency: 'BRL' }));
+  const rfq = { proposals: [{ id: 'portal-1', provider_name: 'Portal', terms: pre(1.5) }], external_decision_alternatives: [external] };
+  const list = scenarioProposalsFor(rfq);
+  assert.equal(list.find((p) => p.id === 'ext-1').origin, 'buyer_recorded_external');
+  const out = commonCreditScenarios('credit', list, base);
+  assert.equal(out.columns.find((c) => c.id === 'ext-1').currency, 'BRL');
+  assert.equal(out.scenarios[0].rows.find((r) => r.proposal_id === 'ext-1').estimate, true);
+});
+
+test('D1: externa declarada em moeda não-BRL é recusada, sem conversão', () => {
+  const out = commonCreditScenarios('credit', [externalComparisonProposal(externalRow({ currency: 'USD' }))], base);
+  assert.equal(out.scenarios[0].rows[0].estimate, false);
+  assert.match(out.scenarios[0].rows[0].reason, /BRL/);
+});
+
+test('D1: proposta do portal sem moeda continua BRL (comportamento preservado)', () => {
+  const out = commonCreditScenarios('credit', [{ id: 'p', terms: pre(2) }], base);
+  assert.equal(out.scenarios[0].rows[0].estimate, true);
+});
+
+test('scenarioProposalsFor não duplica por id; portal prevalece; entrada vazia devolve lista vazia', () => {
+  const ext = externalComparisonProposal(externalRow());
+  const list = scenarioProposalsFor({ proposals: [{ id: 'ext-1', terms: pre(1) }], external_decision_alternatives: [ext] });
+  assert.equal(list.length, 1);
+  assert.equal(list[0].origin, undefined);
+  assert.deepEqual(scenarioProposalsFor({}), []);
+});
+
+test('D2: 0,001 é recusado (arredondaria para zero) em todas as entradas', () => {
+  const checked = validateCommonScenario({ amount: 0.001, term: 12 });
+  assert.equal(checked.ok, false);
+  assert.match(checked.reason, /0,01/);
+  assert.equal(validateCommonScenario({ amount: '0,001', term: 12 }).ok, false);
+  assert.throws(() => commonCreditScenarios('credit', [], [{ amount: 0.001, term: 12 }]), /0,01/);
+});
+
+test('D2: 0,004 também é recusado depois do arredondamento; 0,005 vira 0,01', () => {
+  assert.equal(validateCommonScenario({ amount: 0.004, term: 12 }).ok, false);
+  const half = validateCommonScenario({ amount: 0.005, term: 12 });
+  assert.equal(half.ok, true);
+  assert.equal(half.value.amount, 0.01);
+});
+
+test('valores fracionários em vírgula e ponto são normalizados a centavos', () => {
+  assert.equal(validateCommonScenario({ amount: '1234,56', term: 12 }).value.amount, 1234.56);
+  assert.equal(validateCommonScenario({ amount: 1234.565, term: 12 }).value.amount, 1234.57);
+});
+
+test('limites monetários: teto de 1 trilhão aceito; acima recusado; NaN e infinito recusados', () => {
+  assert.equal(validateCommonScenario({ amount: 1e12, term: 12 }).ok, true);
+  assert.equal(validateCommonScenario({ amount: 1e12 + 1, term: 12 }).ok, false);
+  assert.equal(validateCommonScenario({ amount: Number.NaN, term: 12 }).ok, false);
+  assert.equal(validateCommonScenario({ amount: Number.POSITIVE_INFINITY, term: 12 }).ok, false);
+  assert.equal(validateCommonScenario({ amount: 'abc', term: 12 }).ok, false);
+});
+
+test('coerência no mínimo: R$ 0,01 em 1 mês, taxa 2% a.m. → parcela e total = 0,01 (sem valor negativo ou não finito)', () => {
+  const row = commonCreditScenarios('credit', [{ id: 'p', terms: pre(2, 0) }], [{ amount: 0.01, term: 1 }]).scenarios[0].rows[0];
+  assert.equal(row.estimate, true);
+  assert.equal(row.installment, 0.01);
+  assert.equal(row.total_cost, 0.01);
+});
