@@ -26,4 +26,6 @@ Os grupos de navegador, os recibos por SHA, run e tentativa, a verificação de 
 
 ## Presentation
 
-O job `presentation` (em `ci-full.yml`) ainda instala por apt. Migrar para a mesma imagem é o próximo passo, com a mesma verificação.
+O job `presentation` (em `ci-full.yml`, duas partes por motor) usa a mesma imagem fixada por digest, com a mesma guarda de versão e o mesmo passo de verificação de motores (`npx playwright install` + `scripts/verify-ci-browsers.mjs`, obrigatórios). Saíram do job o cache de binários do Playwright, o `apt` de dependências do sistema e o salvamento do cache. `scripts/test-ci-browser-preparation.mjs` e `scripts/check-governance.mjs` impedem a volta dessas etapas.
+
+O caminho rápido (`ci.yml`, job `validate` para as classes A/B/C) ainda instala Chromium com cache próprio. Ele não recebe a imagem por enquanto: a imagem é pesada e PRs apenas passivas não precisam de navegador. Uma troca exigiria `container:` condicional, o que só se justifica com medição de execuções desse caminho.
