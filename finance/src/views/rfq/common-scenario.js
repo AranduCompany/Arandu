@@ -39,7 +39,8 @@ export function commonScenarioPanel(rfq, proposals) {
     if (bad) { result.replaceChildren(el('p', { class: 'callout callout-error compact', role: 'alert', text: bad.reason })); return; }
     let out;
     try {
-      out = commonCreditScenarios('credit', proposals.map((p) => ({ id: p.id, provider_name: p.provider_name, currency: p.currency, terms: p.terms })), parsed.map((entry) => entry.value));
+      // Objetos recebidos inteiros: origin e currency chegam ao motor sem perda.
+      out = commonCreditScenarios('credit', proposals, parsed.map((entry) => entry.value));
     } catch (error) {
       result.replaceChildren(el('p', { class: 'callout callout-error compact', role: 'alert', text: error.message }));
       return;
