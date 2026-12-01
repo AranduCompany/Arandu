@@ -1532,3 +1532,6 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 
 /* Cenário comum de crédito: no modo cartão, o valor quebra para baixo do rótulo em vez de cortar. */
 .common-scenario .data-table td{flex-wrap:wrap}
+
+/* Contratação fracionada: valores da tabela de alocação quebram para baixo do rótulo no celular. */
+.split-award-panel .data-table td{flex-wrap:wrap}

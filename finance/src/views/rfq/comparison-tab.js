@@ -7,6 +7,7 @@ import { button, errorState, loading, mutedText } from '../../ui.js';
 import { comparisonMatrix, weightsPanel } from '../shared/comparison.js';
 import { exportProcess } from './export.js';
 import { commonScenarioPanel } from './common-scenario.js';
+import { splitAwardPanel } from './split-award-panel.js';
 import { scenarioProposalsFor } from '../../../../lib/finance/credit-scenario.mjs';
 import { buildComparison, applyUserWeights } from '../../../../lib/finance/comparison.mjs';
 
@@ -60,6 +61,8 @@ export function comparisonTab(ctx, rfq, decision = null, { approvals = [], contr
   // Propostas do portal e externas decidíveis, com origin e currency preservados.
   const scenarioProposals = scenarioProposalsFor(rfq);
   if (rfq.product === 'credit' && scenarioProposals.length > 1) wrap.append(commonScenarioPanel(rfq, scenarioProposals));
+  // Contratação fracionada: só para crédito, com a regra da empresa e a validação do backend.
+  if (rfq.product === 'credit' && proposals.length > 0) wrap.append(splitAwardPanel(ctx, rfq, proposals));
   // Processo já decidido: a conta abre com os pesos que a empresa registrou na decisão.
   const recorded = ctx.weights[rfq.id] ? null : decision?.criteria?.weights;
   const panel = () => weightsPanel(rfq, proposals, { initial: ctx.weights[rfq.id] || recorded,
