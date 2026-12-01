@@ -33,6 +33,7 @@ import {
   DEMO_EMAIL_DOMAINS, DEMO_MARKER_KEY, DEMO_MARKER_VALUE, isDemoEmail
 } from '../../lib/finance/demo-guard.mjs';
 import * as data from './dataset.mjs';
+import { validateDataset } from '../../lib/demo/dataset-validator.mjs';
 import { encodeSessionValue } from '../../lib/session-cookie.mjs';
 import { PASSPORT_TO_DEMAND } from '../../lib/finance/passport.mjs';
 import { demoPdf } from './pdf.mjs';
@@ -1170,7 +1171,7 @@ async function cleanupWorkspace(scope) {
 }
 
 async function main() {
-  const marker = (await service(`fin_settings?select=value&key=eq.${DEMO_MARKER_KEY}`)).payload?.[0]?.value || null;
+  const marker =(await service(`fin_settings?select=value&key=eq.${DEMO_MARKER_KEY}`)).payload?.[0]?.value || null;
   const organizations = await count('fin_organizations');
   const scope = await demoScope();
   // Trava 6. Num banco já marcado, as organizações existentes são as da própria demo.
@@ -1250,6 +1251,18 @@ async function markProvisioningFailed(reason) {
     body: await poolBody({ status: 'failed', failed_at: new Date().toISOString(), last_error: String(reason).slice(0, 500) }), prefer: 'return=minimal' }).catch(() => null);
 }
 for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => { markProvisioningFailed(`interrompido por ${signal}`).finally(() => process.exit(130)); });
+
+// ARA-12: o dataset declarativo é validado antes de qualquer leitura, escrita ou marcação de provisionamento.
+// Recusa fora do caminho de falha: não faz PATCH em fin_demo_workspaces. Falha fechado.
+{
+  const datasetViolations = validateDataset({ ...data });
+  if (datasetViolations.length) {
+    console.error('Seed da demonstração recusado. Nada foi escrito.');
+    console.error('  - dataset da demonstração inválido (scripts/demo/dataset.mjs):');
+    for (const v of datasetViolations) console.error(`  - dataset_invalid:${v}`);
+    process.exit(2);
+  }
+}
 
 main().then(()=>{stopHeartbeat();writeTiming(true);}).catch(async (error) => {
   await markProvisioningFailed(error.message || 'falha no seed');
