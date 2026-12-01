@@ -5,17 +5,12 @@ on:
       browser_group:
         type: string
         required: true
-    outputs:
-      receipt:
-        value: ${{ jobs.browser.outputs.receipt }}
 permissions:
   contents: read
 jobs:
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 70
-    outputs:
-      receipt: ${{ steps.receipt.outputs.receipt }}
     env:
       ARANDU_SITE_URL: https://arandu.example.com
       ARANDU_BROWSER_GROUP: ${{ inputs.browser_group }}
@@ -140,5 +135,14 @@ jobs:
         if: always()
         env:
           RECEIPT_FILE: reports/ci-performance/browser-${{ inputs.browser_group }}.json
-        run: node scripts/ci-browser-receipt.mjs "$RECEIPT_FILE"
+        run: node scripts/ci-browser-receipt.mjs "$RECEIPT_FILE" "reports/browser-receipt/browser-${ARANDU_BROWSER_GROUP}.json" "$ARANDU_BROWSER_GROUP" execution
+
+      - name: Upload required browser receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: arandu-browser-receipt-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.browser_group }}
+          path: reports/browser-receipt/browser-${{ inputs.browser_group }}.json
+          if-no-files-found: error
+          retention-days: 7
 

@@ -76,6 +76,22 @@ test('fonte com hash divergente é recusada', () => {
   assert.ok(plan.reasons.includes('source_hash_divergent:lib/demo/dataset-validator.mjs'));
 });
 
+test('manifesto com versão, classificação ou conjunto de entradas divergente é recusado', () => {
+  const variants = [
+    [{ ...committed(), version: 2 }, current(), 'manifest_version_invalid'],
+    [committed(), { ...current(), synthetic_only: false }, 'current_manifest_not_synthetic'],
+    [{ ...committed(), sources: { ...committed().sources, extra: '0'.repeat(64) } }, current(), 'manifest_entries_invalid:sources'],
+    [committed(), { ...current(), sources: {} }, 'manifest_entries_invalid:sources'],
+    [committed(), { ...current(), binaries: {} }, 'manifest_entries_invalid:binaries']
+  ];
+  for (const [manifest, fresh, expected] of variants) {
+    const plan = planImport({ data: dataset(), env: LOCAL_ENV, manifest, current: fresh });
+    assert.equal(plan.ok, false);
+    assert.equal(plan.snapshot, null);
+    assert.ok(plan.reasons.includes(expected), `${expected}: ${plan.reasons.join(', ')}`);
+  }
+});
+
 test('destino hospedado não gera snapshot mesmo com dataset válido', () => {
   const env = { ...LOCAL_ENV, SUPABASE_URL: 'https://abcdefghijklmnopqrst.supabase.co' };
   const plan = planImport({ data: dataset(), env, manifest: committed(), current: current() });
