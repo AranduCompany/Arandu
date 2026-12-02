@@ -8,14 +8,8 @@
 //   tokens vazios) e o conjunto inteiro passa por varredura de segredos antes
 //   de ser gravado: o cache do Actions é legível por código de PR e não guarda
 //   segredo algum.
-// restore: num stack local recém-criado com as MESMAS migrations, valida
-//   destino, proveniência, conjunto exato de arquivos, tamanhos, hashes e o tar
-//   ANTES de qualquer operação destrutiva; substitui os dados, prova
-//   equivalência por tabela, todas as chaves estrangeiras e os metadados do
-//   Storage, e só então grava as senhas fictícias do stack. Não é evidência de
-//   operação real: check pela API, pool, recovery, E2E, jornadas e ataques
-//   continuam rodando sobre este estado; main, agenda, execução manual e cache
-//   ausente rodam o seed real.
+// restore: desativado; o manifesto do cache não autentica o SQL armazenado.
+//   O seed oficial completo é usado até existir um formato seguro.
 // key: chave do cache (dia UTC + hash de migrations, api/, lib/, seed, stack e
 //   deste script): só reaproveita o que as mesmas entradas produziriam hoje.
 //
@@ -251,55 +245,9 @@ function capture(dir) {
   return manifest;
 }
 
-function restore(dir) {
-  assertLocalTarget();
-  // Tudo validado antes da primeira escrita destrutiva.
-  const listing = fs.readdirSync(dir);
-  for (const name of listing) { const st = fs.lstatSync(path.join(dir, name)); if (!st.isFile() || st.isSymbolicLink()) throw Error(`fixture_not_regular_file:${name}`); }
-  const manifestPath = path.join(dir, 'manifest.json');
-  if (!fs.existsSync(manifestPath) || fs.statSync(manifestPath).size > MANIFEST_MAX) throw Error('fixture_manifest_missing_or_large');
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  const sizes = Object.fromEntries(listing.map((name) => [name, fs.statSync(path.join(dir, name)).size]));
-  verifyManifest(manifest, { key: jobKey(), dirFiles: listing, sizes });
-  const content = Object.fromEntries(Object.keys(FILES).map((f) => [f, fs.readFileSync(path.join(dir, f))]));
-  for (const [file, hash] of Object.entries(manifest.files)) {
-    if (crypto.createHash('sha256').update(content[file]).digest('hex') !== hash) throw Error(`fixture_file_tampered:${file}`);
-  }
-  tarEntries(content['storage.tar']);
-  const attrs = JSON.parse(content['storage-xattrs.json'].toString('utf8'));
-  if (Object.keys(attrs).some((f) => f.startsWith('/') || f.split('/').includes('..'))) throw Error('fixture_xattr_path');
-  const findings = secretFindings(content, stackSecrets(stackEnv()));
-  if (findings.length) throw Error(`fixture_restore_secret_found:${findings.join(',')}`);
-  const tables = [...publicTables(), ...AUX];
-  const expected = ['auth.users', ...tables.map(([s, t]) => `${s}.${t}`)].sort().join(',');
-  if (Object.keys(manifest.tables).sort().join(',') !== expected) throw Error('fixture_schema_tables_differ');
-  // Banco recém-migrado: apaga dados (inclusive linhas criadas pelas próprias
-  // migrations, que voltam idênticas do dump) e carrega o estado capturado
-  // numa única transação.
-  const all = [...tables, ['auth', 'users']];
-  const truncate = `set session_replication_role=replica; truncate ${all.map(([s, t]) => `${s}."${t}"`).join(', ')} cascade;`;
-  psql(null, { input: `begin;\n${truncate}\n${content['data.sql'].toString('utf8')}\ncommit;\n` });
-  execFileSync('docker', ['exec', STORAGE, 'sh', '-c', 'rm -rf /var/lib/storage/* && mkdir -p /var/lib/storage']);
-  execFileSync('docker', ['exec', '-i', STORAGE, 'tar', '-C', '/var/lib/storage', '-xf', '-'], { input: content['storage.tar'] });
-  execFileSync('docker', ['exec', '-i', STORAGE, 'node', '-e', XATTRS_WRITE], { input: content['storage-xattrs.json'] });
-  const restoredAttrs = execFileSync('docker', ['exec', STORAGE, 'node', '-e', XATTRS_READ], { maxBuffer: 1 << 28 }).toString();
-  if (restoredAttrs !== content['storage-xattrs.json'].toString('utf8')) throw Error('fixture_storage_metadata_not_equivalent');
-  const now = fingerprint(tables);
-  const diff = Object.keys(manifest.tables).filter((k) => manifest.tables[k] !== now[k]);
-  if (diff.length) throw Error(`fixture_restore_not_equivalent:${diff.slice(0, 5).join(',')}`);
-  const fk = foreignKeyViolations();
-  if (fk.bad.length) throw Error(`fixture_restore_foreign_keys:${fk.bad.slice(0, 5).join(',')}`);
-  // Senha da Demo é segredo do stack (gerada a cada `up`), não estado de
-  // negócio: depois das provas, as contas fictícias recebem a senha deste
-  // stack pela mesma derivação do seed oficial.
-  const secret = process.env.ARANDU_DEMO_PASSWORD;
-  if (!secret || secret.length < 12) throw Error('fixture_restore_requires_demo_password');
-  const emails = psql('select email from auth.users order by 1').trim().split('\n').filter(Boolean);
-  if (!emails.length || emails.some((email) => !isDemoEmail(email))) throw Error('fixture_restore_non_demo_account');
-  const quote = (v) => `'${String(v).replace(/'/g, "''")}'`;
-  const values = emails.map((email) => `(${quote(email)}, ${quote(workspaceSlugFromEmail(email) ? workspacePassword(secret, email) : secret)})`).join(',');
-  psql(null, { input: `update auth.users u set encrypted_password = extensions.crypt(v.pw, extensions.gen_salt('bf')) from (values ${values}) v(email, pw) where u.email = v.email;\n` });
-  return { tables: Object.keys(now).length, rows: Object.values(now).reduce((a, v) => a + Number(v.split(':')[0]), 0), foreign_keys_checked: fk.checked, producer: manifest.producer.ref };
+function restore() {
+  // The cache manifest cannot authenticate the SQL it accompanies.
+  throw Error('fixture_restore_v2_untrusted_sql_disabled');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

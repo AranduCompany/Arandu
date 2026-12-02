@@ -164,7 +164,7 @@ test('Playwright: só Chromium, um worker, sem trace', () => {
   assert.match(prepare,/npx playwright install --with-deps chromium && exit 0/,'instalação com dependências do Chromium');
   assert.match(prepare,/for a in 1 2 3;[\s\S]*exit 1'\]/,'retentativas limitadas; a falha final continua falhando');
   assert.doesNotMatch(prepare,/continue-on-error|\|\| true/,'nenhuma falha silenciada');
-  assert.match(prepare,/bash scripts\/ci-demo\/run\.sh \$\{preparation==='fixture'\?'fixture-restore':'seed-pool'\}/,'seed real por padrão; fixture só quando o workflow a escolhe');
+  assert.match(prepare,/bash scripts\/ci-demo\/run\.sh seed-pool/,'seed oficial é obrigatório');
   assert.match(workflow,/run: node scripts\/ci-demo\/seed-browser\.mjs --verify/);
   assert.doesNotMatch(workflow, /firefox|webkit/);
   assert.match(runner, /--workers 1 --trace off/);

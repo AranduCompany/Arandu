@@ -43,18 +43,15 @@ o diff do manifesto no PR. Mudança silenciosa de fixture falha o teste.
 - `scripts/demo/seed.mjs`: `main()` valida o dataset antes de qualquer leitura ou escrita e falha fechado.
   Com o dataset atual, o comportamento não muda.
 
-## Medição
+## Medição e pendências
 
-- Carregar e validar o dataset: cerca de 5 ms + 3 ms nesta máquina (medição única, sem repetição estatística).
-- Preparação fria do seed real: **não medida**. Não há Docker neste ambiente.
-- CI: a run 46517283360 (`integration / demo-integration`) usou cache hit (`CI_DEMO_PREPARATION=fixture`,
-  `DEMO_FIXTURE_RESTORED ... seconds 8.03`). Isso não é preparação fria. Os 11 jobs recentes de
-  `demo-integration` com recibo não têm `ARANDU_SEED_BROWSER_PREPARATION` com `preparation: seed`.
-- A meta de 120 s continua sem evidência. Proposta: medir o caminho `seed` com cache miss forçado em um job
-  de `demo-integration` (uma execução por PR), gravando `ARANDU_SEED_BROWSER_PREPARATION` como artefato.
+A medição histórica fria do seed foi cerca de 651 s; o perfil anterior atribuiu
+aproximadamente 534 s à espera por rate limit. A meta de 120 s não foi atingida.
+O cache v2 de snapshot foi desativado porque o manifesto junto do SQL não
+comprova sua origem. O workflow executa cinco seeds oficiais e não baixa nem
+captura esse cache; antigos cache hits tornam-se seed integral. Uma restauração
+histórica em 8,03 s não mede o caminho atual nem equivale a uma preparação fria.
 
-## Pendências
-
-- Medição fria no CI: exige alteração de workflow (superfície compartilhada), não feita aqui.
-- Cache declarativo: o cache de CI (`scripts/ci-demo/fixture.mjs`) é snapshot de banco e não foi alterado.
-- `package.json` e `scripts/ci/discover-tests.mjs` não foram editados.
+Permanecem pendentes materialização financeira, equivalência semântica,
+benchmark e eventual cache de dados não executáveis. O dataset declarativo e o
+protótipo ficam disponíveis para pesquisa, sem substituição das jornadas.

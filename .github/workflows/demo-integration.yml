@@ -160,29 +160,10 @@ jobs:
           restore-keys: |
             playwright-ubuntu-24.04-${{ runner.arch }}-${{ steps.playwright_version.outputs.version }}-
 
-      # Fixture efêmera: só em pull_request e só com a chave EXATA (migrations,
-      # seed, dataset, api/, lib/, stack, dia UTC). Sem cache, em push para a
-      # main, agenda ou execução manual, o seed oficial real roda inteiro.
-      # Ver scripts/ci-demo/fixture.mjs e docs/DEMO_EPHEMERAL_INTEGRATION.md.
-      - name: Demo fixture key
-        id: fixture_key
-        run: echo "key=$(node scripts/ci-demo/fixture.mjs key)" >> "$GITHUB_OUTPUT"
-
-      - name: Restore Demo fixture (pull requests only)
-        id: fixture_cache
-        if: github.event_name == 'pull_request'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/demo-fixture
-          key: ${{ steps.fixture_key.outputs.key }}
-
-      - name: Phase 2 — Official baseline and four visitor seeds with coordinated global cron (or exact fixture)
+      # O cache v2 continha SQL não autenticado; executar sempre os cinco seeds.
+      - name: Phase 2 — Official baseline and four visitor seeds with coordinated global cron
         id: seed
         timeout-minutes: 26
-        env:
-          CI_DEMO_PREPARATION: ${{ steps.fixture_cache.outputs.cache-hit == 'true' && 'fixture' || 'seed' }}
-          CI_DEMO_FIXTURE_DIR: ${{ runner.temp }}/demo-fixture
-          CI_DEMO_FIXTURE_KEY: ${{ steps.fixture_key.outputs.key }}
         run: node scripts/ci-demo/seed-browser.mjs
 
       - name: Phase 2 — Seed sanity checks (read-only re-check)
@@ -194,25 +175,6 @@ jobs:
         id: pool
         timeout-minutes: 36
         run: bash scripts/ci-demo/run.sh verify-pool 2>&1 | grep -v '@' | tee "$CI_DEMO_REPORTS/pool.txt"
-
-      # Captura a fixture só de um seed oficial real que passou check e pool,
-      # antes das fases mutantes. PR grava no próprio escopo; a main grava o
-      # escopo que os PRs podem ler.
-      - name: Capture Demo fixture from the real seed
-        id: fixture_capture
-        if: steps.fixture_cache.outputs.cache-hit != 'true'
-        timeout-minutes: 6
-        env:
-          CI_DEMO_FIXTURE_DIR: ${{ runner.temp }}/demo-fixture
-          CI_DEMO_FIXTURE_KEY: ${{ steps.fixture_key.outputs.key }}
-        run: bash scripts/ci-demo/run.sh fixture-capture
-
-      - name: Save Demo fixture
-        if: steps.fixture_capture.outcome == 'success'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/demo-fixture
-          key: ${{ steps.fixture_key.outputs.key }}
 
       # Snapshot canônico após o seed e pool verificados, antes das fases mutantes.
       # journey cadastra três fatores MFA; este drill não preserva MFA e seu
