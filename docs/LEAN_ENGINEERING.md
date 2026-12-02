@@ -1,6 +1,6 @@
 # Lean Engineering — fluxo operacional
 
-Decisão operacional de 30/11/2026. Desenvolvimento de novas funcionalidades suspenso até o aceite da Engineering Foundation pelo proprietário. As guidelines de produto e os gates de segurança permanecem válidos; prioridades de produto históricas não autorizam iniciar novas funcionalidades durante a suspensão.
+Decisão operacional atualizada em 02/12/2026: desenvolvimento de produto pode avançar em paralelo à Engineering Foundation. As pendências da Foundation continuam abertas até evidência de aceite; não bloqueiam toda funcionalidade automaticamente. Dependências reais, segurança, gates e controles de release continuam aplicáveis.
 
 ## Fonte única de trabalho
 
@@ -39,7 +39,7 @@ Usar a integração nativa do Linear com o GitHub, sem automação própria: ID 
 ## Validação e integração
 
 1. Planeje pelo aceite da issue. Consulte os comandos existentes e as instruções normativas; não crie um novo runner ou orquestrador por conveniência.
-2. Durante a implementação execute testes direcionados, `npm run ci:preflight` e `npm run check:quick` conforme aplicável. Antes do push, cumpra as verificações locais exigidas por CLAUDE.md e pelo plano de risco. Registre o que não pôde rodar.
+2. Durante a implementação execute testes direcionados, `npm run ci:preflight` e `npm run check:quick` conforme aplicável. Antes do push, aplique a validação local proporcional de CLAUDE.md e registre o que não pôde rodar. O CI continua obrigatório no SHA candidato.
 3. Revise o diff, incluindo dependências transitivas, impactos em dados/segurança e rollback. Faça checkpoints locais e um push consolidado. Evite iniciar CI para commits parciais sem necessidade.
 4. Abra PR draft com ID ARA no título e vínculo à issue. Promova para revisão apenas com escopo e testes locais completos. Acompanhe o run do SHA exato, corrija a causa de falhas e revalide; não repita indefinidamente falhas determinísticas.
 5. Enquanto o CI roda, prossiga com outra tarefa independente em outra worktree. Não cancele benchmarks intencionalmente.
@@ -57,6 +57,6 @@ Dois ambientes hospedados permanentes: arandu-demo e arandu (Production). O buil
 - Segurança, isolamento, integridade financeira, recovery e budgets preservados.
 - Limitações e alterações administrativas explícitas.
 - Sem nova ferramenta paga ou infraestrutura própria se recurso nativo suficiente existir.
-- Aceite final pelo proprietário; nenhuma funcionalidade nova até ARA-16 aprovada.
+- Aceite da Foundation pelo proprietário após as evidências; funcionalidades independentes podem avançar em paralelo.
 
 Prompt padrão: "Implemente ARA-XX. Leia AGENTS.md, CLAUDE.md e docs/LEAN_ENGINEERING.md. Siga a issue, valide o escopo e entregue PR draft com evidências. Não faça merge nem altere configurações administrativas."
