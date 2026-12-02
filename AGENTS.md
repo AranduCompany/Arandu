@@ -1,6 +1,6 @@
 # Arandu — Instruções para Codex e agentes de código
 
-**Prioridade operacional vigente (30/11/2026):** desenvolvimento de novas funcionalidades suspenso até o aceite da Lean Engineering Foundation. Use Linear como backlog único e siga `docs/LEAN_ENGINEERING.md` (issues ARA-10 a ARA-16, worktrees, validação e handoff). As regras de segurança, gates e guidelines de produto abaixo continuam válidas; prioridades históricas de produto não autorizam iniciar novas funcionalidades durante a suspensão.
+**Prioridade operacional (02/12/2026):** o desenvolvimento de produto pode avançar em paralelo à Lean Engineering Foundation, sem declarar concluídas as pendências ARA-10 a ARA-16. Priorize bloqueios comprovados e evite dependências ou edição simultânea das mesmas superfícies. Use Linear como backlog e siga `docs/LEAN_ENGINEERING.md`; preserve segurança, gates e requisitos de release.
 
 Antes de planejar ou modificar qualquer arquivo, leia:
 1. `CLAUDE.md` (instruções comuns, inclusive política de branches e gates).
@@ -19,10 +19,10 @@ O Arandu é um Financial Procurement Lifecycle OS B2B, não marketplace de arte,
 
 **Trabalho paralelo:** branch nova da `main` atual; ownership de arquivos/superfícies sem sobreposição; não modificar branches, worktrees, serviços de Demo ou artefatos de outro agente. Se um arquivo compartilhado estiver reservado, não editar: fornecer proposta para o integrador. Nunca fazer merge direto, alterar secrets/configuração hospedada ou desabilitar gates para obter verde.
 
-**Frontend:** ferramentas externas de estética/design são orientação consultiva e **não** substituem a Design Constitution, os tokens, o Playwright existente ou os testes E2E. Antes/depois em Demo canônica se disponível. `check:design`, `check:all`, `build`, E2E pertinente e evidências no HEAD exato; executar antes de um único push quando o ambiente permitir. Sem alegar PASS quando não rodou.
+**Frontend:** ferramentas externas de estética/design são orientação consultiva e **não** substituem a Design Constitution, os tokens, o Playwright existente ou os testes E2E. Antes/depois em Demo canônica se disponível. Execute validações locais proporcionais à alteração e registre limitações; o CI no HEAD exato continua obrigatório. Sem alegar PASS quando não rodou.
 
 Este arquivo **não** autoriza instalar pacotes de terceiros sem revisar conteúdo, proveniência e efeitos da instalação. Consulte `docs/FRONTEND_AGENT_TOOLKIT.md` para a sequência e fronteiras de cada ferramenta.
-**Economia de builds e PRs documentais:** para uma alteração exclusivamente documental, acumular, revisar e validar todas as edições e enviar **um único commit/push** por PR, em vez de fazer commits sequenciais por arquivo. `vercel.json` define `git.deploymentEnabled`: `main=true`, `docs/**=false`, `**=false` — só a `main` gera deployment automático; branches de trabalho não geram preview (ver `docs/VERCEL_PREVIEW_POLICY.md`, inclusive reversão e exceções autorizadas). Valide localmente e publique a branch uma vez, quando o pacote estiver pronto. A Vercel pode continuar limitando builds globalmente; isto reduz builds desnecessários sem alterar a publicação da `main`.
+**Economia de builds e PRs documentais:** para uma alteração exclusivamente documental, acumular, revisar e validar todas as edições e preferir um push consolidado por lote, permitindo correções e novos pushes quando necessários. `vercel.json` define `git.deploymentEnabled`: `main=true`, `docs/**=false`, `**=false` — só a `main` gera deployment automático; branches de trabalho não geram preview (ver `docs/VERCEL_PREVIEW_POLICY.md`, inclusive reversão e exceções autorizadas). Valide localmente conforme o escopo e publique a branch quando o lote estiver pronto. A Vercel pode continuar limitando builds globalmente; isto reduz builds desnecessários sem alterar a publicação da `main`.
 
 **Validação local rápida:** siga o item "Validação local rápida (Velocity 10.1)" do `CLAUDE.md` (`ci:preflight`, `check:quick`, `check:all` paralelo, envelope de bundle).
 
