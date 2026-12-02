@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { selectPreparation } from '../../../scripts/ci-demo/seed-browser.mjs';
 import { fixtureKey, verifyManifest, jobKey, KEY_INPUTS, FILES, tarEntries, secretFindings, trustedProducer, assertLocalTarget, stackSecrets, AUTH_SECRET_COLUMNS } from '../../../scripts/ci-demo/fixture.mjs';
 
 const KEY = fixtureKey({ day: '2026-11-30' });
@@ -110,4 +112,13 @@ test('workflow: fixture só em pull_request, chave exata, captura só do seed re
   const capture = wf.slice(wf.indexOf('- name: Capture Demo fixture'), wf.indexOf('- name: Save Demo fixture'));
   assert.match(capture, /cache-hit != 'true'/);
   assert.ok(wf.indexOf('- name: Capture Demo fixture') > wf.indexOf('id: pool') && wf.indexOf('- name: Capture Demo fixture') < wf.indexOf('id: recovery'));
+});
+
+test('cache SQL não autenticado é recusado e cache hit executa o seed oficial', () => {
+  assert.equal(selectPreparation('fixture'), 'seed');
+  assert.equal(selectPreparation('seed'), 'seed');
+  assert.throws(() => selectPreparation('unknown'), /invalid_preparation_mode/);
+  const result = spawnSync(process.execPath, ['scripts/ci-demo/fixture.mjs', 'restore', '/nonexistent'], { encoding: 'utf8' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /fixture_restore_v2_untrusted_sql_disabled/);
 });

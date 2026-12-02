@@ -39,6 +39,11 @@ export async function overlapPreparation(tasks,{signal,graceMs=6000}={}) {
   } finally {clearTimeout(killTimer);signal?.removeEventListener('abort',abort);}
 }
 
+export function selectPreparation(requested='seed') {
+  if(!['seed','fixture'].includes(requested))throw Error('invalid_preparation_mode');
+  return 'seed';
+}
+
 export function verifyPreparation(receipt,{sha,runId,attempt}) {
   if(!/^[a-f0-9]{40}$/.test(sha||'')||receipt?.sha!==sha||receipt.run_id!==runId||receipt.attempt!==attempt||receipt.result!=='PASS'
     ||!Array.isArray(receipt.phases)||receipt.phases.length!==2||new Set(receipt.phases.map(p=>p.name)).size!==2
@@ -62,8 +67,11 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
     // Exclusive creation prevents accepting a stale or symlinked receipt.
     // fixture só com cache exato num PR (decidido pelo workflow); qualquer
     // outro valor é recusado em vez de cair silenciosamente num dos modos.
-    const preparation=process.env.CI_DEMO_PREPARATION||'seed';
-    if(!['seed','fixture'].includes(preparation))throw Error('invalid_preparation_mode');
+    const requestedPreparation=process.env.CI_DEMO_PREPARATION||'seed';
+    // v2 cache contains executable SQL without authenticated provenance. A cache
+    // hit is explicitly treated as a miss, before any restore or database write.
+    if(requestedPreparation==='fixture')console.warn('DEMO_FIXTURE_V2_DISABLED: untrusted SQL; running complete official seed');
+    const preparation=selectPreparation(requestedPreparation);
     const fd=fs.openSync(file,'wx',0o600),controller=new AbortController();
     const onSignal=()=>controller.abort();process.once('SIGTERM',onSignal);process.once('SIGINT',onSignal);
     try {
