@@ -38,9 +38,41 @@ for_each_db() {
   return "$status"
 }
 
+# Canário RLS: a mesma verificação por pessoa, dividida em fatias executadas em
+# paralelo (um processo por fatia; cada fatia cobre um subconjunto disjunto de
+# pessoas e roda todos os seus checkpoints). Fail-closed: qualquer fatia com falha
+# reprova o passo. ARANDU_CANARY_SHARDS=1 desliga o fatiamento (referência).
+canary_shards="${ARANDU_CANARY_SHARDS:-4}"
+
+apply_canary_sharded() {
+  local database="$1"
+  local file="$2"
+  local index status=0 started finished
+  local pids=() logs=()
+  started="$(date +%s%3N)"
+  for ((index = 0; index < canary_shards; index++)); do
+    logs+=("$(mktemp)")
+    ( psql "$(database_url "$database")" -X -v ON_ERROR_STOP=1 \
+        -c "select set_config('canary.shard_count','${canary_shards}',false), set_config('canary.shard_index','${index}',false)" \
+        -f "$root_dir/$file" ) >"${logs[$index]}" 2>&1 &
+    pids+=("$!")
+  done
+  for index in "${!pids[@]}"; do
+    if ! wait "${pids[$index]}"; then status=1; echo "falha no canário RLS (banco ${database}, fatia ${index}/${canary_shards})" >&2; fi
+    cat "${logs[$index]}"; rm -f "${logs[$index]}"
+  done
+  finished="$(date +%s%3N)"
+  echo "CANARY_TIMING banco=${database} fatias=${canary_shards} parede_ms=$((finished - started)) status=${status}"
+  return "$status"
+}
+
 apply_file() {
   local database="$1"
   local file="$2"
+  if [[ "$file" == "ops/sql/pilot-isolation-canary.sql" && "$canary_shards" -gt 1 ]]; then
+    apply_canary_sharded "$database" "$file"
+    return
+  fi
   psql "$(database_url "$database")" -v ON_ERROR_STOP=1 -f "$root_dir/$file"
 }
 

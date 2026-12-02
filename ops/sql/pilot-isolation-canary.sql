@@ -25,6 +25,17 @@ create temporary table canary_expected on commit drop as
   select '00000000-0000-4000-8000-00000000c0de'::uuid, '{}'::uuid[], '{}'::uuid[];
 grant select on canary_expected to authenticated;
 
+-- Fatiamento opcional por pessoa (paralelismo entre processos, mesma verificação).
+-- Sem GUC definido: shard_count = 1 e shard_index = 0, ou seja, todas as pessoas.
+-- Fail-closed: índice fora do intervalo nunca passa em silêncio.
+do $$ begin
+ if coalesce(nullif(current_setting('canary.shard_count', true), ''), '1')::int < 1
+    or coalesce(nullif(current_setting('canary.shard_index', true), ''), '0')::int
+       not between 0 and coalesce(nullif(current_setting('canary.shard_count', true), ''), '1')::int - 1 then
+  raise exception 'CANÁRIO: fatia inválida (índice fora de shard_count)';
+ end if;
+end $$;
+
 do $$
 declare
   p record; v_leaks text := ''; v_count bigint; v_people integer := 0; v_checks integer := 0;
@@ -80,7 +91,9 @@ begin
      or (to_regclass('public.fin_rfq_profile_snapshots') is not null) <> v_passport then
     raise exception 'CANÁRIO: schema_version e tabelas Passport divergentes';
   end if;
-  for p in select * from canary_expected loop
+  for p in select ce.* from canary_expected ce
+            where (hashtext(ce.user_id::text) & 2147483647) % coalesce(nullif(current_setting('canary.shard_count', true), ''), '1')::int
+                  = coalesce(nullif(current_setting('canary.shard_index', true), ''), '0')::int loop
     v_people := v_people + 1;
     perform set_config('request.jwt.claim.sub', p.user_id::text, true);
     perform set_config('request.jwt.claims', json_build_object('sub', p.user_id, 'role', 'authenticated', 'aal', 'aal1')::text, true);
@@ -226,7 +239,10 @@ begin
                     coalesce((select array_agg(e.id) from public.fin_member_entity_grants g
                                join public.fin_legal_entities e on e.organization_id = g.organization_id and (e.id = g.entity_id or e.parent_id = g.entity_id)
                               where g.organization_id = m.organization_id and g.user_id = m.user_id), '{}') as entities
-               from public.fin_members m where m.entity_scope = 'entities' loop
+               from public.fin_members m
+              where m.entity_scope = 'entities'
+                and (hashtext(m.user_id::text) & 2147483647) % coalesce(nullif(current_setting('canary.shard_count', true), ''), '1')::int
+                    = coalesce(nullif(current_setting('canary.shard_index', true), ''), '0')::int loop
       v_people := v_people + 1;
       perform set_config('request.jwt.claim.sub', r.user_id::text, true);
       perform set_config('request.jwt.claims', json_build_object('sub', r.user_id, 'role', 'authenticated', 'aal', 'aal1')::text, true);
