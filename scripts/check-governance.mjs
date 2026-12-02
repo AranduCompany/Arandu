@@ -126,7 +126,7 @@ if (exists('.github/workflows/ci.yml')) {
     const depsSteps = steps.filter((step) => (job==='presentation'?/(?:run: |run: \|\n(?:\s+.*\n)*?\s+)npx playwright install-deps \$\(node --input-type=module -e "import \{browserEngines\} from '\.\/scripts\/ci-browser-groups\.mjs'; console\.log\(browserEngines\(process\.env\.ARANDU_BROWSER_GROUP\)\.join\(' '\)\)"\)/:/(?:run: |run: \|\n(?:\s+.*\n)*?\s+)npx playwright install-deps \$BROWSER_ENGINES/).test(step));
     // Job de navegador com imagem oficial do Playwright: as dependências vêm da imagem,
     // que deve ser a versão do lockfile e estar fixada por digest (sem apt por job).
-    const pinned = job !== 'presentation' && /container:\s*\n\s+image: mcr\.microsoft\.com\/playwright:v(\d+\.\d+\.\d+)-noble@sha256:[a-f0-9]{64}/.exec(section);
+    const pinned = /container:\s*\n\s+image: mcr\.microsoft\.com\/playwright:v(\d+\.\d+\.\d+)-noble@sha256:[a-f0-9]{64}/.exec(section);
     const lockVersion = JSON.parse(read('package-lock.json')).packages?.['node_modules/@playwright/test']?.version;
     if (pinned && pinned[1] === lockVersion && binarySteps.length) continue;
     if (!binarySteps.length || !depsSteps.length) {

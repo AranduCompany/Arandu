@@ -67,4 +67,8 @@ for (const file of fs.readdirSync('.github/workflows')) {
 assert.match(browserWorkflow, /container:\s*\n\s+image: mcr\.microsoft\.com\/playwright:v1\.65\.1-noble@sha256:[a-f0-9]{64}/, 'imagem oficial fixada por digest');
 assert.match(browserWorkflow, /PLAYWRIGHT_IMAGE_VERSION: '1\.65\.1'/, 'guarda de versão contra o lockfile');
 assert.doesNotMatch(browserWorkflow, /apt-install\.mjs|configure-ci-apt|install-deps/, 'sem apt por job no navegador');
-console.log('CI browser preparation: runner mirror first, official fallback, signed sources, classified apt, idempotence and suite fail-fast PASS.');
+// Job presentation: mesma imagem fixada por digest, sem apt nem cache de binários.
+const presentationJob = workflow.split(/^  presentation:/m)[1].split(/^  [a-z][\w-]*:/m)[0];
+assert.match(presentationJob, /container:\s*\n\s+image: mcr\.microsoft\.com\/playwright:v1\.65\.1-noble@sha256:[a-f0-9]{64}/, 'presentation usa imagem oficial fixada por digest');
+assert.match(presentationJob, /PLAYWRIGHT_IMAGE_VERSION: '1\.65\.1'/, 'presentation tem guarda de versão contra o lockfile');
+assert.doesNotMatch(presentationJob, /apt-install\.mjs|configure-ci-apt|install-deps|actions\/cache|browser-cache/, 'presentation sem apt nem cache de binários');console.log('CI browser preparation: runner mirror first, official fallback, signed sources, classified apt, idempotence and suite fail-fast PASS.');
