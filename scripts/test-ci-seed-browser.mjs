@@ -4,9 +4,9 @@ const task=(name,source,timeoutMs=2000)=>({name,command:process.execPath,args:['
 const pass=await overlapPreparation([task('seed','setTimeout(()=>process.exit(0),100)'),task('browser','setTimeout(()=>process.exit(0),100)')]);
 assert.equal(pass.result,'PASS');assert(pass.overlap_ms>0);assert.equal(pass.phases.length,2);
 const identity={sha:'a'.repeat(40),runId:'1',attempt:'1'};
-const receipt={...pass,sha:identity.sha,run_id:'1',attempt:'1'};
+const receipt={...pass,preparation:'seed',sha:identity.sha,run_id:'1',attempt:'1'};
 assert(verifyPreparation(receipt,identity));
-for(const bad of [{...receipt,sha:'b'.repeat(40)},{...receipt,run_id:'2'},{...receipt,attempt:'2'},{...receipt,result:'FAIL'},{...receipt,phases:[pass.phases[0],pass.phases[0]]},{...receipt,phases:[]}])assert.throws(()=>verifyPreparation(bad,identity));
+for(const bad of [{...receipt,preparation:'fixture'},{...receipt,preparation:undefined},{...receipt,sha:'b'.repeat(40)},{...receipt,run_id:'2'},{...receipt,attempt:'2'},{...receipt,result:'FAIL'},{...receipt,phases:[pass.phases[0],pass.phases[0]]},{...receipt,phases:[]}])assert.throws(()=>verifyPreparation(bad,identity));
 for(const name of ['seed','browser']) {
  const result=await overlapPreparation([task(name,'process.exit(7)'),task(name==='seed'?'browser':'seed','setInterval(()=>{},100)')],{graceMs:50});
  assert.equal(result.result,'FAIL');assert(result.phases.every(p=>Number.isFinite(p.end_ms)));assert(result.phases.some(p=>p.result==='failure'));
