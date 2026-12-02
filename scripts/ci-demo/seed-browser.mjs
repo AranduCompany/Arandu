@@ -39,8 +39,13 @@ export async function overlapPreparation(tasks,{signal,graceMs=6000}={}) {
   } finally {clearTimeout(killTimer);signal?.removeEventListener('abort',abort);}
 }
 
+export function selectPreparation(requested='seed') {
+  if(!['seed','fixture'].includes(requested))throw Error('invalid_preparation_mode');
+  return 'seed';
+}
+
 export function verifyPreparation(receipt,{sha,runId,attempt}) {
-  if(!/^[a-f0-9]{40}$/.test(sha||'')||receipt?.sha!==sha||receipt.run_id!==runId||receipt.attempt!==attempt||receipt.result!=='PASS'
+  if(!/^[a-f0-9]{40}$/.test(sha||'')||receipt?.preparation!=='seed'||receipt.sha!==sha||receipt.run_id!==runId||receipt.attempt!==attempt||receipt.result!=='PASS'
     ||!Array.isArray(receipt.phases)||receipt.phases.length!==2||new Set(receipt.phases.map(p=>p.name)).size!==2
     ||!['seed','browser'].every(name=>receipt.phases.some(p=>p.name===name&&p.result==='success'&&Number.isFinite(p.wall_ms)&&p.wall_ms>=0)))throw Error('seed_browser_receipt_invalid');
   return true;
@@ -60,15 +65,16 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
     if(process.argv.length!==2)throw Error('invalid_preparation_arguments');
     fs.mkdirSync(directory,{recursive:true});
     // Exclusive creation prevents accepting a stale or symlinked receipt.
-    // fixture só com cache exato num PR (decidido pelo workflow); qualquer
-    // outro valor é recusado em vez de cair silenciosamente num dos modos.
-    const preparation=process.env.CI_DEMO_PREPARATION||'seed';
-    if(!['seed','fixture'].includes(preparation))throw Error('invalid_preparation_mode');
+    const requestedPreparation=process.env.CI_DEMO_PREPARATION||'seed';
+    // v2 cache contains executable SQL without authenticated provenance. A cache
+    // hit is explicitly treated as a miss, before any restore or database write.
+    if(requestedPreparation==='fixture')console.warn('DEMO_FIXTURE_V2_DISABLED: untrusted SQL; running complete official seed');
+    const preparation=selectPreparation(requestedPreparation);
     const fd=fs.openSync(file,'wx',0o600),controller=new AbortController();
     const onSignal=()=>controller.abort();process.once('SIGTERM',onSignal);process.once('SIGINT',onSignal);
     try {
       const result=await overlapPreparation([
-        {name:'seed',command:'bash',args:['-o','pipefail','-c',`bash scripts/ci-demo/run.sh ${preparation==='fixture'?'fixture-restore':'seed-pool'} 2>&1 | grep -v '@' | tee "$CI_DEMO_REPORTS/seed.txt"`],timeoutMs:25*60*1000,env:{...process.env,CI_DEMO_REPORTS:directory}},
+        {name:'seed',command:'bash',args:['-o','pipefail','-c',`bash scripts/ci-demo/run.sh seed-pool 2>&1 | grep -v '@' | tee "$CI_DEMO_REPORTS/seed.txt"`],timeoutMs:25*60*1000,env:{...process.env,CI_DEMO_REPORTS:directory}},
         {name:'browser',command:'bash',args:['-o','pipefail','-c','for a in 1 2 3; do npx playwright install --with-deps chromium && exit 0; [ "$a" -lt 3 ] && { echo "tentativa $a falhou (provável espelho apt); nova tentativa em $((a*30)) s" >&2; sleep $((a*30)); }; done; exit 1'],timeoutMs:20*60*1000,
           env:{...process.env,DEBIAN_FRONTEND:'noninteractive',PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT:'60000'}}
       ],{signal:controller.signal});

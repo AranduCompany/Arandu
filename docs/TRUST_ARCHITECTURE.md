@@ -28,7 +28,7 @@ provam, sozinhos, que a validação exigida rodou.
 | Remoção de teste, `skip/only/fixme` novo | aceito | `attestation_required` |
 | Mudança em CI/verificadores/fixture/lockfile | aceito | força D + `attestation_required` |
 | Status forjado com o nome do check | aceito | check da GitHub App (identidade não forjável) |
-| Cache envenenado | escopo por ref + hashes (fixture v2) | idem; fixture e cache são caminho de confiança |
+| Cache de fixture envenenado | escopo por ref e hashes não autenticam o SQL | restore v2 desativado; seed oficial integral, sem cache de fixture no workflow |
 | Código do candidato em contexto privilegiado | não havia | `workflow_run`/`workflow_dispatch` da main, sem checkout do head; `pull_request_target` proibido |
 
 ## 3. Arquitetura
