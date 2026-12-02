@@ -106,9 +106,8 @@ case "$phase" in
     timeout 1500 node "$here/seed-pool.mjs"
     ;;
   check) local_env; fresh_app; timeout 300 node "$root/scripts/demo/seed.mjs" --check ;;
-  # Fixture efêmera (scripts/ci-demo/fixture.mjs): só PR com cache exato
-  # capturado de um seed oficial real. Não substitui check, pool, recovery,
-  # jornadas nem ataques, que continuam rodando sobre o estado restaurado.
+  # Protótipo preservado para pesquisa manual; restore v2 recusa SQL não autenticado.
+  # O workflow não captura nem restaura a fixture.
   fixture-capture) local_env; timeout 300 node "$here/fixture.mjs" capture "${CI_DEMO_FIXTURE_DIR:?}" ;;
   fixture-restore) local_env; timeout 300 node "$here/fixture.mjs" restore "${CI_DEMO_FIXTURE_DIR:?}"; fresh_app ;;
   pool)

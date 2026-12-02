@@ -165,44 +165,28 @@ componente. Os testes de fixtures do preflight não provam Auth/Storage reais.
 Rollback: reverter esta alteração do harness. Nenhuma migration, imagem,
 versão de serviço, segredo, configuração hospedada ou publicação foi alterada.
 
-## Fixture efêmera exata para PRs (Velocity 10.2)
+## Fixture v2 desativada
 
-Motivo: o seed oficial gasta ~531 s esperando o rate limit real (a gestora
-financeira do baseline faz 82 escritas contra 60/600 s). Quota, limitador e
-autoria não mudam.
+O workflow executa sempre o seed oficial do baseline e dos quatro workspaces.
+A geração de chave, download, captura e armazenamento da fixture de banco foram
+retirados do job. Os caches de npm e Playwright continuam independentes.
+O recibo identifica `preparation: seed`; cache hit histórico não é restauração
+nem evidência de seed frio nesta versão.
 
-- `scripts/ci-demo/fixture.mjs key` — chave = dia UTC + hash de migrations,
-  `api/`, `lib/`, `scripts/demo/`, stack, coordenação do seed e o próprio script.
-- **Captura** (`run.sh fixture-capture`): só quando o seed oficial REAL rodou e
-  passou `check` e `verify-pool`, antes das fases mutantes. Copia public,
-  `auth.users/identities`, `storage.buckets/objects`, binários e xattrs do
-  Storage, com hash de conteúdo por tabela.
-- **Restauração** (`run.sh fixture-restore`): só em `pull_request` com cache de
-  chave exata (sem `restore-keys`). Substitui os dados de um stack recém-migrado,
-  exige equivalência por hash em todas as tabelas e nos metadados do Storage, e
-  regrava as senhas fictícias com o segredo do stack. Chave, arquivo ou tabela
-  divergentes falham fechado.
-- Sobre o estado restaurado continuam rodando `check` (API real), `verify-pool`,
-  recovery, E2E, jornadas reais e ataques. A fixture não é evidência de operação
-  real; `main`, agenda, execução manual e cache ausente rodam o seed real.
+O protótipo `scripts/ci-demo/fixture.mjs` permanece para pesquisa, mas seu
+`restore` recusa antes de escrever: `data.sql` e o manifesto vinham do mesmo
+artefato e hashes não autenticam sua origem. O cache anterior podia fornecer SQL
+arbitrário ao `psql` privilegiado dentro do contêiner de banco descartável. O
+workflow declara `contents: read`, não injeta secrets de repositório e desativa
+credenciais persistentes de checkout; o contêiner tem rede e credenciais locais
+efêmeras. O escopo de cache limita os produtores acessíveis, mas o manifesto não
+comprova sua identidade. Este é um risco potencial, não prova de exploração.
 
-### Fixture v2 — segurança e proveniência (Velocity 10.3)
-
-O cache do Actions é legível por código de PR e não guarda segredo:
-- `auth.users` é capturado com `encrypted_password` e todos os tokens vazios;
-  colunas geradas ficam fora do `COPY`.
-- Antes de gravar e antes de restaurar, uma varredura fail-closed recusa hash
-  bcrypt, JWT, chave privada, URL assinada, chave de provedor e qualquer valor de
-  segredo do stack (`PGPW`, `JWT_SECRET`, chaves, senha da Demo).
-- Manifesto v2 com proveniência: só é aceita a fixture produzida por `push` na
-  `main` ou pela própria ref do candidato (o escopo de cache do GitHub já impede
-  leitura entre PRs; a checagem é defesa em profundidade).
-- Antes da primeira escrita: destino Demo local e contêineres do projeto
-  `arandu-pilot-local`, conjunto exato de arquivos, tamanhos, formato dos
-  hashes, tar sem link/dispositivo/`..`/caminho absoluto e caminhos de xattrs.
-- Depois da carga (gatilhos desligados): hash por tabela, metadados do Storage
-  e todas as chaves estrangeiras de `public` numa consulta.
-- A senha do banco descartável só circula por variável de ambiente.
+O seed integral permanece exigido e antigo cache hit passa a incorrer seu custo
+completo. A preparação fria abaixo de 120 s, materializador financeiro,
+equivalência semântica e alternativa segura para cache ainda estão pendentes na
+ARA-12. Não restaurar o caminho antigo como rollback: ele reabilita SQL não
+autenticado. Qualquer substituição exige revisão e comprovação independentes.
 
 Banco (`scripts/test-database.sh`): os 17 passos que aplicam a mesma migration
 aos bancos clean/upgrade/fresh rodam um processo por banco (`for_each_db`), com

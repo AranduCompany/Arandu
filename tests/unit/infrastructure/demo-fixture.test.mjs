@@ -107,14 +107,12 @@ test('proveniência: main por push ou a própria ref', () => {
   assert.equal(trustedProducer(null, {}), false);
 });
 
-test('workflow: fixture só em pull_request, chave exata, captura só do seed real', () => {
+test('workflow não baixa, captura nem salva fixture executável; preserva cache de navegador', () => {
   const wf = fs.readFileSync('.github/workflows/demo-integration.yml', 'utf8');
-  const restore = wf.slice(wf.indexOf('- name: Restore Demo fixture'), wf.indexOf('- name: Phase 2 — Official baseline'));
-  assert.match(restore, /if: github\.event_name == 'pull_request'/);
-  assert.doesNotMatch(restore, /restore-keys/);
-  const capture = wf.slice(wf.indexOf('- name: Capture Demo fixture'), wf.indexOf('- name: Save Demo fixture'));
-  assert.match(capture, /cache-hit != 'true'/);
-  assert.ok(wf.indexOf('- name: Capture Demo fixture') > wf.indexOf('id: pool') && wf.indexOf('- name: Capture Demo fixture') < wf.indexOf('id: recovery'));
+  assert.doesNotMatch(wf, /fixture_key|fixture_cache|fixture_capture|CI_DEMO_FIXTURE|fixture-capture|fixture-restore/);
+  assert.match(wf, /Restore Playwright browsers/);
+  assert.match(wf, /node scripts\/ci-demo\/seed-browser\.mjs/);
+  assert.ok(wf.indexOf('id: seed') < wf.indexOf('id: pool') && wf.indexOf('id: pool') < wf.indexOf('id: recovery'));
 });
 
 test('cache SQL não autenticado é recusado e cache hit executa o seed oficial', () => {
