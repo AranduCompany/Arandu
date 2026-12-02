@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { selectPreparation } from '../../../scripts/ci-demo/seed-browser.mjs';
 import { fixtureKey, verifyManifest, jobKey, KEY_INPUTS, FILES, tarEntries, secretFindings, trustedProducer, assertLocalTarget, stackSecrets, AUTH_SECRET_COLUMNS } from '../../../scripts/ci-demo/fixture.mjs';
@@ -121,4 +124,21 @@ test('cache SQL não autenticado é recusado e cache hit executa o seed oficial'
   const result = spawnSync(process.execPath, ['scripts/ci-demo/fixture.mjs', 'restore', '/nonexistent'], { encoding: 'utf8' });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /fixture_restore_v2_untrusted_sql_disabled/);
+});
+
+test('cache adulterado com manifesto autoconsistente não executa comandos do psql', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arandu-fixture-adversarial-'));
+  try {
+    const marker = path.join(dir, 'executed');
+    const payloads = { 'data.sql': Buffer.from(`\\! touch ${marker}\n`), 'storage.tar': tar([{ name: 'stub/a', body: Buffer.from('x') }]), 'storage-xattrs.json': Buffer.from('{}') };
+    const manifest = good();
+    manifest.files = Object.fromEntries(Object.entries(payloads).map(([file, content]) => [file, crypto.createHash('sha256').update(content).digest('hex')]));
+    for (const [file, content] of Object.entries(payloads)) fs.writeFileSync(path.join(dir, file), content);
+    fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
+    assert.equal(ok(manifest, { sizes: Object.fromEntries(Object.entries(payloads).map(([f, b]) => [f, b.length])) }), true);
+    const result = spawnSync(process.execPath, ['scripts/ci-demo/fixture.mjs', 'restore', dir], { encoding: 'utf8' });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /fixture_restore_v2_untrusted_sql_disabled/);
+    assert.equal(fs.existsSync(marker), false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
