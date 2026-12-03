@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildAmortizationSchedule, validateScheduleInput, SCHEDULE_SYSTEMS } from '../../../lib/finance/amortization.mjs';
+import { buildAmortizationSchedule, validateScheduleInput, presentable, SCHEDULE_SYSTEMS } from '../../../lib/finance/amortization.mjs';
 
 // Valores de referência calculados com aritmética decimal de precisão arbitrária
 // (Python `decimal`, 80 dígitos), fora deste código:
@@ -210,15 +210,41 @@ test('custo total acima de 2^53 − 1 centavos é recusado (PRICE 1 trilhão a 1
   assert.match(out.reason, /limite de representação/);
 });
 
-test('taxa com 11 casas decimais é recusada quando o arredondamento excede a tolerância do principal', () => {
-  // 1,00000000001% tem erro de 10^−13 na taxa mensal; com R$ 1 trilhão em 600 meses o efeito passa de 1 centavo por parcela.
-  const out = run({ principal: 1e12, monthlyRatePct: 1.00000000001, termMonths: 600 });
-  assert.equal(out.ok, false);
-  assert.match(out.reason, /10 casas decimais/);
+// Referência independente (Decimal, 200 dígitos): R$ 100 mi, pagamento único, 3,000000000049% a.m., 240 meses.
+// Exato: 120.485.262.806,54. Arredondar a taxa para 3% daria 120.485.262.792,79 (diferença de R$ 13,75).
+test('taxa com precisão de 12 casas é usada sem arredondamento: pagamento único exato a centavos', () => {
+  const out = buildAmortizationSchedule({ system: 'bullet', principal: 100_000_000, monthlyRatePct: 3.000000000049, termMonths: 240 });
+  assert.equal(out.ok, true);
+  assert.equal(out.totals.total_cost, 120_485_262_806.54);
+  const rounded = buildAmortizationSchedule({ system: 'bullet', principal: 100_000_000, monthlyRatePct: 3, termMonths: 240 });
+  assert.equal(rounded.totals.total_cost, 120_485_262_792.79);
 });
 
-test('taxa com 11 casas decimais é aceita quando o efeito cabe na tolerância', () => {
+test('taxa com mais de 28 casas decimais em percentual é recusada, nunca arredondada', () => {
+  const out = run({ monthlyRatePct: 1e-30 });
+  assert.equal(out.ok, false);
+  assert.match(out.reason, /28 casas decimais/);
+});
+
+test('taxa com 11 casas decimais em PRICE pequeno é usada exatamente', () => {
   const out = run({ principal: 1000, monthlyRatePct: 1.00000000001, termMonths: 12 });
   assert.equal(out.ok, true);
   assert.equal(out.first_installment, 88.85);
+});
+
+test('valor que não reproduz os centavos em reais é recusado, nunca apresentado arredondado', () => {
+  // Caso reproduzido: R$ 999.999.999.999,07 a 110% a.m. por 6 meses, pagamento único.
+  // Exato: 85.766.120.999.920,24; em Number, formatado, sai ...,23. Recusa explícita.
+  const out = run({ system: 'bullet', principal: 999_999_999_999.07, monthlyRatePct: 110, termMonths: 6 });
+  assert.equal(out.ok, false);
+  assert.match(out.reason, /precisão de centavos exatos/);
+  assert.equal('rows' in out, false);
+});
+
+test('apresentação em reais: só centavos que a formatação com duas casas reproduz exatamente', () => {
+  assert.equal(presentable(106618546414010n), 1066185464140.1);
+  assert.equal(presentable(0n), 0);
+  assert.equal(presentable(-5n), -0.05);
+  // 85.766.120.999.920,24 não reproduz os centavos em Number: recusado.
+  assert.equal(presentable(8576612099992024n), null);
 });

@@ -3,6 +3,9 @@ import { pagedRfqs } from './helpers/rfq-pages.js';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { buildComparison, applyUserWeights } from '../../lib/finance/comparison.mjs';
+import { buildAmortizationSchedule } from '../../lib/finance/amortization.mjs';
+const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 2 });
+const BRL0 = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
 
 // Jornadas do Arandu Financial Procurement no build publicado (sem
 // demonstração). Sem sessão, o portal pede login; com sessão simulada por
@@ -517,6 +520,58 @@ test('comparação financeira: filtros, versões, origem e moedas incompatíveis
   await expect(page.getByLabel('Foco da comparação')).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
   await page.screenshot({ path: `reports/financial-visual/comparison-context-${Math.round((await page.viewportSize()).width)}.png`, fullPage: true });
+});
+
+test('cenário comum de crédito: cronograma PRICE, SAC e pagamento único, recusa e celular', async ({ page }) => {
+  // Valores esperados vêm do próprio motor de cronograma, formatados como a interface formata.
+  const data = overview();
+  const proposals = data.rfqs[0].proposals;
+  Object.assign(proposals[0].terms, { amortization: 'price', fees_amount: 0, grace_months: 0 });
+  Object.assign(proposals[1].terms, { amortization: 'sac', fees_amount: 0, grace_months: 0 });
+  proposals.push(
+    { id: 'p3', provider_id: 'x3', provider_name: 'Banco Três', status: 'submitted', version: 1, rfq_revision: 2, submitted_at: '2026-09-08T10:00:00Z',
+      terms: { index: 'pre', offered_amount: 500000, interest_rate_month: 1.3, term_months: 24, amortization: 'bullet', fees_amount: 0, grace_months: 0 } },
+    { id: 'p4', provider_id: 'x4', provider_name: 'Banco Quatro', status: 'submitted', version: 1, rfq_revision: 2, submitted_at: '2026-09-07T10:00:00Z',
+      terms: { index: 'pre', offered_amount: 500000, interest_rate_month: 1.5, term_months: 24, amortization: 'customizada', fees_amount: 0, grace_months: 0 } }
+  );
+  const price = buildAmortizationSchedule({ system: 'price', principal: 100000, monthlyRatePct: 1.4, termMonths: 12 });
+  const sac = buildAmortizationSchedule({ system: 'sac', principal: 100000, monthlyRatePct: 1.2, termMonths: 12 });
+  const bullet = buildAmortizationSchedule({ system: 'bullet', principal: 100000, monthlyRatePct: 1.3, termMonths: 12 });
+  expect(price.ok && sac.ok && bullet.ok).toBe(true);
+  const money = (value) => (Number.isInteger(value) ? BRL0 : BRL).format(value);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockSession(page, { data });
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  await page.getByRole('tab', { name: 'Comparação' }).click();
+  const panel = page.locator('#common-credit-scenario');
+  await panel.locator('summary').click();
+  await panel.getByLabel('Valor (R$)').fill('100000');
+  await panel.getByLabel('Prazo (meses)').fill('12');
+  await panel.getByRole('button', { name: 'Calcular cenário comum' }).click();
+  const result = panel.locator('[aria-label="Resultado do Cenário 1"]');
+  const row = (name) => result.locator('tr', { hasText: name });
+
+  // Parcelas por sistema: PRICE mostra a parcela; SAC mostra primeira e última; pagamento único, no vencimento.
+  await expect(row('Banco Um')).toContainText(money(price.first_installment));
+  await expect(row('Banco Dois')).toContainText(`1ª ${money(sac.first_installment)}`);
+  await expect(row('Banco Dois')).toContainText(`última ${money(sac.last_installment)}`);
+  await expect(row('Banco Três')).toContainText(`${money(bullet.first_installment)} no vencimento`);
+  // Amortização customizada é recusada com motivo, sem número.
+  await expect(row('Banco Quatro')).toContainText('CUSTOMIZADA');
+
+  // Cronograma: abre com todas as linhas e os valores da primeira e da última parcela.
+  await row('Banco Dois').getByText('Ver cronograma').click();
+  const schedule = row('Banco Dois').locator('table.data-table tbody tr');
+  await expect(schedule).toHaveCount(12);
+  await expect(schedule.first()).toContainText(money(sac.rows[0].interest));
+  await expect(schedule.last()).toContainText(money(sac.last_installment));
+  // Resíduo aparece quando não é zero (SAC de R$ 100 mil em 12 meses).
+  await expect(row('Banco Dois')).toContainText(`Resíduo de arredondamento de ${money(sac.residue)} na última amortização`);
+
+  // Celular: sem overflow horizontal e com o cronograma dentro de área rolável.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  await expect(row('Banco Dois').locator('.table-scroll')).toHaveCount(1);
 });
 
 test('comparação com coleta aberta: diz quantas convidadas responderam, sem tratar ausência como pior', async ({ page }) => {
