@@ -222,6 +222,9 @@ function scopedTables(scope) {
   const org = `organization_id=${inList(scope.orgs)}`;
   const list = (ids) => inList(ids.length ? ids : ['00000000-0000-0000-0000-000000000000']);
   return [
+    // Mesa de negociação: a rodada leva as filhas por cascata; antes de RFQ e fornecedores.
+    ['fin_negotiation_round_institutions', null, org, []],
+    ['fin_negotiation_rounds', null, org, []],
     // Pós-contrato: filhas antes das mães; registros imutáveis só saem num banco
     // marcado como demonstração (fin_immutable_row aceita o service role ali).
     ...['fin_extraction_reviews', 'fin_extraction_facts', 'fin_document_extractions',

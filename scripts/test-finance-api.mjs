@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { handleFinance, withRenewalWindow } from '../lib/api/domains/finance.mjs';
 import { UPSTREAM_MESSAGES, upstream } from '../lib/api/domains/finance-core.mjs';
+import { NEGOTIATION_ERRORS } from '../lib/api/domains/finance-negotiation.mjs';
 import { readFileSync } from 'node:fs';
 import { createDocumentStorage, downloadName, signedUrlTtl } from '../lib/finance/document-storage.mjs';
 import { createOpsMfa } from '../lib/finance/ops-access.mjs';
@@ -1238,7 +1239,7 @@ console.log('Document storage: caminhos validados; pede 120 s (envio) e 60 s (do
   for (const file of manifest.cleanInstall.filter((f) => /financial/.test(f))) {
     for (const match of readFileSync(file, 'utf8').matchAll(/raise exception '([^'%]+)'/g)) raised.add(match[1].trim());
   }
-  const untranslated = [...raised].filter((message) => !UPSTREAM_MESSAGES.some(([pattern]) => pattern.test(message)) && ![...INTERNAL.keys()].some((pattern) => pattern.test(message)));
+  const untranslated = [...raised].filter((message) => !UPSTREAM_MESSAGES.some(([pattern]) => pattern.test(message)) && ![...INTERNAL.keys()].some((pattern) => pattern.test(message)) && !NEGOTIATION_ERRORS.some(([pattern]) => pattern.test(message)));
   assert.deepEqual(untranslated, [], `exceções do banco sem mensagem para a pessoa: ${untranslated.join(', ')}`);
   for (const [pattern, status, message, code] of UPSTREAM_MESSAGES) {
     assert.ok([400, 401, 403, 404, 409, 410, 413, 422, 429].includes(status), `${pattern}: status ${status}`);

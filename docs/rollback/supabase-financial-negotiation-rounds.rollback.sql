@@ -39,6 +39,7 @@ drop table if exists public.fin_negotiation_commands;
 drop table if exists public.fin_negotiation_round_institutions;
 drop table if exists public.fin_negotiation_rounds;
 
+drop function if exists public.fin_negotiation_demo_reset();
 drop function if exists public.fin_negotiation_round_guard();
 drop function if exists public.fin_negotiation_append_only();
 

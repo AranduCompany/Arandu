@@ -48,7 +48,7 @@ create table if not exists public.fin_negotiation_rounds (
 );
 
 create table if not exists public.fin_negotiation_round_institutions (
-  round_id uuid not null references public.fin_negotiation_rounds(id),
+  round_id uuid not null references public.fin_negotiation_rounds(id) on delete cascade,
   organization_id uuid not null references public.fin_organizations(id),
   provider_id uuid not null,
   provider_organization_id uuid not null references public.fin_organizations(id),
@@ -69,7 +69,7 @@ create table if not exists public.fin_negotiation_commands (
 
 create table if not exists public.fin_negotiation_events (
   id uuid primary key default gen_random_uuid(),
-  round_id uuid not null references public.fin_negotiation_rounds(id),
+  round_id uuid not null references public.fin_negotiation_rounds(id) on delete cascade,
   seq integer not null check (seq >= 1),
   type text not null,
   provider_id uuid,
@@ -81,7 +81,7 @@ create table if not exists public.fin_negotiation_events (
 
 create table if not exists public.fin_negotiation_offers (
   id uuid primary key default gen_random_uuid(),
-  round_id uuid not null references public.fin_negotiation_rounds(id),
+  round_id uuid not null references public.fin_negotiation_rounds(id) on delete cascade,
   provider_id uuid not null,
   version integer not null check (version >= 1),
   kind text not null check (kind in ('offer','counter_response','bafo')),
@@ -94,7 +94,7 @@ create table if not exists public.fin_negotiation_offers (
 );
 
 create table if not exists public.fin_negotiation_counters (
-  round_id uuid not null references public.fin_negotiation_rounds(id),
+  round_id uuid not null references public.fin_negotiation_rounds(id) on delete cascade,
   id text not null,
   provider_id uuid not null,
   number integer not null check (number >= 1),
@@ -108,7 +108,7 @@ create table if not exists public.fin_negotiation_counters (
 
 create table if not exists public.fin_negotiation_approvals (
   id uuid primary key,
-  round_id uuid not null references public.fin_negotiation_rounds(id),
+  round_id uuid not null references public.fin_negotiation_rounds(id) on delete cascade,
   provider_id uuid not null,
   offer_version integer not null check (offer_version >= 1),
   rfq_revision integer not null check (rfq_revision >= 1),
@@ -127,9 +127,17 @@ create index if not exists fin_negotiation_approvals_round_idx on public.fin_neg
 -- Imutabilidade e transições
 -- ---------------------------------------------------------------------------
 
+create or replace function public.fin_negotiation_demo_reset()
+returns boolean language sql stable set search_path = '' as $$
+  select current_user = 'service_role'
+    and exists (select 1 from public.fin_settings where key = 'deployment_environment' and value = 'demo');
+$$;
+revoke all on function public.fin_negotiation_demo_reset() from public, anon, authenticated;
+
 create or replace function public.fin_negotiation_append_only()
 returns trigger language plpgsql set search_path = '' as $$
 begin
+  if tg_op = 'DELETE' and public.fin_negotiation_demo_reset() then return old; end if;
   raise exception 'negotiation history is append-only';
 end $$;
 
@@ -155,7 +163,10 @@ create trigger fin_negotiation_round_institutions_append_only before update or d
 create or replace function public.fin_negotiation_round_guard()
 returns trigger language plpgsql set search_path = '' as $$
 begin
-  if tg_op = 'DELETE' then raise exception 'negotiation rounds are not deletable'; end if;
+  if tg_op = 'DELETE' then
+    if public.fin_negotiation_demo_reset() then return old; end if;
+    raise exception 'negotiation rounds are not deletable';
+  end if;
   if new.id is distinct from old.id or new.organization_id is distinct from old.organization_id
     or new.rfq_id is distinct from old.rfq_id or new.number is distinct from old.number
     or new.rfq_revision is distinct from old.rfq_revision or new.deadline is distinct from old.deadline

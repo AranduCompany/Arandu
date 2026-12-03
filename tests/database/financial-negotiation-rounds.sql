@@ -189,7 +189,7 @@ select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000ab0004'
 do $$ declare v jsonb; begin
   v := public.fin_negotiation_read(pg_temp.nr('round'), '00000000-0000-4000-8000-000000ab0201');
   if v->>'visible' <> 'true' then raise exception 'invited institution must see the round'; end if;
-  if v::text like '%1.25%' or v::text like '%1.5%' or v::text like '%1.3%' then raise exception 'provider A view must not show provider B terms'; end if;
+  if v::text ~ '(^|[^0-9.])1\.(25|5|3)([^0-9]|$)' then raise exception 'provider A view must not show provider B terms'; end if;
   if v::text like '%00000000-0000-4000-8000-000000ab0202%' then raise exception 'provider A view must not show provider B id'; end if;
   if v::text like '%approval%' then raise exception 'approval must not appear to institutions'; end if;
   if (v->>'you_are_eligible_for_bafo') <> 'true' then raise exception 'provider A must be eligible for bafo'; end if;
