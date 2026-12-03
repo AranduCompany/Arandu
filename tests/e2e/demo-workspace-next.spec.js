@@ -111,8 +111,10 @@ test('tela de solicitação: cabeçalho, Arandu Timeline, abas com deep link e f
   await expect(timeline.locator('[aria-current=step]')).toContainText('Aprovação');
   await expect(timeline.locator('.is-done')).toHaveCount(4);
   const tabs = page.getByRole('tablist', { name: 'Seções da solicitação' });
-  await expect(tabs.getByRole('tab')).toHaveText([/^Visão geral/, /^Propostas/, /^Comparação/, /^Aprovação/, /^Decisão/, /^Histórico/]);
-  await tabs.getByRole('tab', { name: /^Histórico/ }).click();
+  // Lista real da solicitação de crédito: a mesa de negociação aparece após a comparação (ARA-38)
+  // e a última aba de histórico se chama "Atividade" (id #atividade).
+  await expect(tabs.getByRole('tab')).toHaveText([/^Visão geral/, /^Propostas/, /^Comparação/, /^Mesa de negociação/, /^Aprovação/, /^Decisão/, /^Atividade/]);
+  await tabs.getByRole('tab', { name: /^Atividade/ }).click();
   await expect(page).toHaveURL(/#atividade$/);
   await page.goto(`/demo/finance/rfq.html?id=${CAPITAL}#propostas`);
   await expect(page.getByRole('tab', { name: /^Propostas/ })).toHaveAttribute('aria-selected', 'true');
