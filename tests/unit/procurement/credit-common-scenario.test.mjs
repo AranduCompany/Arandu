@@ -24,10 +24,10 @@ test('o cenário comum substitui valor e prazo das propostas, mantendo a taxa de
   assert.equal(out.scenarios[0].rows[0].total_cost > 50000, true);
 });
 
-test('indexado, SAC, carência e moeda não-BRL recusam o número com motivo', () => {
+test('indexado, amortização customizada, carência e moeda não-BRL recusam o número com motivo', () => {
   const proposals = [
     { id: 'idx', terms: { ...pre(2), index: 'cdi' } },
-    { id: 'sac', terms: { ...pre(2), amortization: 'sac' } },
+    { id: 'custom', terms: { ...pre(2), amortization: 'customizada' } },
     { id: 'grace', terms: { ...pre(2), grace_months: 3 } },
     { id: 'usd', currency: 'USD', terms: pre(2) }
   ];
@@ -38,9 +38,25 @@ test('indexado, SAC, carência e moeda não-BRL recusam o número com motivo', (
     assert.equal('total_cost' in row, false);
   }
   assert.match(rows[0].reason, /CDI/);
-  assert.match(rows[1].reason, /SAC/);
+  assert.match(rows[1].reason, /CUSTOMIZADA/);
   assert.match(rows[2].reason, /carência/);
   assert.match(rows[3].reason, /BRL/);
+});
+
+test('SAC e pagamento único entram no cenário comum com o cronograma do motor', () => {
+  const proposals = [
+    { id: 'price', terms: pre(2) },
+    { id: 'sac', terms: { ...pre(2), amortization: 'sac' } },
+    { id: 'bullet', terms: { ...pre(2), amortization: 'bullet' } }
+  ];
+  const rows = commonCreditScenarios('credit', proposals, base).scenarios[0].rows;
+  assert.ok(rows.every((row) => row.estimate === true));
+  const sac = rows[1];
+  assert.equal(sac.system, 'sac');
+  assert.ok(sac.installment > sac.last_installment, 'SAC começa com a parcela maior');
+  assert.deepEqual(sac.inputs, { offered_amount: 100000, interest_rate_month: 2, term_months: 24, fees_amount: 0, amortization: 'sac' });
+  assert.equal(rows[2].system, 'bullet');
+  assert.equal(rows[2].installment, rows[2].total_cost);
 });
 
 test('campo ausente é reportado como ausência, nunca como zero', () => {

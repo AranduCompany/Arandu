@@ -134,11 +134,24 @@ assert.equal(historical.estimates.complete.declared_cet_year, null);
   assert.equal(indexed.estimate, false);
   assert.match(indexed.reason, /CDI/);
 }
-// A fórmula é PRICE. Aplicá-la a SAC ou bullet daria número errado com cara de certo.
-for (const amortization of ['sac', 'bullet', 'customizada']) {
-  const result = estimateCreditTotalCost({ offered_amount: 1000, interest_rate_month: 1, term_months: 12, amortization });
-  assert.equal(result.estimate, false, `${amortization} não pode usar a fórmula PRICE`);
-  assert.match(result.reason, /PRICE/);
+// Customizada depende de tabela própria da instituição: recusada com motivo.
+{
+  const result = estimateCreditTotalCost({ offered_amount: 1000, interest_rate_month: 1, term_months: 12, amortization: 'customizada' });
+  assert.equal(result.estimate, false);
+  assert.match(result.reason, /CUSTOMIZADA/);
+  assert.equal(result.total_cost, undefined);
+}
+// SAC e pagamento único são calculados pelo cronograma (lib/finance/amortization.mjs).
+{
+  const sac = estimateCreditTotalCost({ offered_amount: 1000, interest_rate_month: 1, term_months: 12, amortization: 'sac' });
+  assert.equal(sac.estimate, true);
+  assert.equal(sac.installment, 93.33);
+  assert.equal(sac.last_installment, 84.2);
+  assert.equal(sac.total_cost, 1065);
+  const bullet = estimateCreditTotalCost({ offered_amount: 1000, interest_rate_month: 1, term_months: 12, amortization: 'bullet' });
+  assert.equal(bullet.estimate, true);
+  assert.equal(bullet.installment, bullet.total_cost);
+  assert.ok(Math.abs(bullet.total_cost - 1000 * 1.01 ** 12) < 0.05);
 }
 // Carência muda o tratamento dos juros e varia por contrato.
 {
@@ -150,7 +163,7 @@ for (const amortization of ['sac', 'bullet', 'customizada']) {
   const estimate = estimateCreditTotalCost({ offered_amount: 500000, interest_rate_month: 1.85, term_months: 24, fees_amount: 1500 });
   assert.equal(estimate.estimate, true);
   assert.ok(estimate.formula.includes('parcela'));
-  assert.deepEqual(Object.keys(estimate.inputs).sort(), ['fees_amount', 'interest_rate_month', 'offered_amount', 'term_months']);
+  assert.deepEqual(Object.keys(estimate.inputs).sort(), ['amortization', 'fees_amount', 'interest_rate_month', 'offered_amount', 'term_months']);
   assert.ok(estimate.total_cost > 500000);
   // Conferência independente do fator PRICE.
   const i = 0.0185;
