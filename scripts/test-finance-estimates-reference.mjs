@@ -65,7 +65,7 @@ for (const term of [1, 7, 360]) {
 // 4. Recusas: nada de número quando faltam premissas ou a base não é PRICE pré.
 const refuse = [
   { label: 'pós-fixado', terms: { index: 'cdi' } },
-  { label: 'SAC', terms: { amortization: 'sac' } },
+  { label: 'amortização customizada', terms: { amortization: 'customizada' } },
   { label: 'carência', terms: { grace_months: 3 } },
   { label: 'taxa negativa', terms: { interest_rate_month: -0.5 } },
   { label: 'principal negativo', terms: { offered_amount: -1 } },
@@ -81,6 +81,43 @@ for (const { label, terms } of refuse) {
   assert.equal(r.estimate, false, `${label} deveria ser recusado`);
   assert.equal(r.total_cost, undefined, `${label} não pode trazer número`);
   cases += 1;
+}
+
+// 4b. SAC e pagamento único contra simulação mês a mês independente (sem usar
+// as fórmulas fechadas do motor). A tolerância cobre só o arredondamento de
+// centavos documentado: no máximo meio centavo por período de juros.
+for (let n = 0; n < 300; n += 1) {
+  const principal = Math.round(pick(10_000, 50_000_000) * 100) / 100;
+  const rate = Math.round(pick(0, 6) * 10_000) / 10_000;
+  const term = 1 + Math.floor(pick(0, 120));
+  const fees = Math.round(pick(0, 50_000) * 100) / 100;
+  const i = rate / 100;
+  // SAC: amortização constante principal/n; juros sobre o saldo do período anterior.
+  let balance = principal;
+  let sacInterest = 0;
+  let sacTotal = 0;
+  const sacFirst = principal / term + principal * i;
+  for (let k = 0; k < term; k += 1) {
+    const interest = balance * i;
+    sacInterest += interest;
+    sacTotal += principal / term + interest;
+    balance -= principal / term;
+  }
+  const sac = estimateCreditTotalCost({ offered_amount: principal, interest_rate_month: rate, term_months: term, fees_amount: fees, index: 'pre', amortization: 'sac', grace_months: 0 });
+  assert.equal(sac.estimate, true, `SAC deveria estimar: ${principal}, ${rate}%, ${term}m`);
+  // Teto: a amortização regular é truncada em centavos (até 0,01) e os juros são
+  // arredondados (até 0,005). Soma: 0,015.
+  assert.ok(Math.abs(sac.installment - sacFirst) <= 0.015 + 1e-9, `SAC primeira parcela ${sac.installment} ≠ ${sacFirst.toFixed(4)}`);
+  assert.ok(Math.abs(sac.total_cost - (sacTotal + fees)) <= 0.005 * term + term / 100 + 0.01, `SAC total ${sac.total_cost} ≠ ${(sacTotal + fees).toFixed(4)}`);
+  // Pagamento único: principal capitalizado mês a mês no saldo devedor.
+  let owed = principal;
+  for (let k = 0; k < term; k += 1) owed += owed * i;
+  const bullet = estimateCreditTotalCost({ offered_amount: principal, interest_rate_month: rate, term_months: term, fees_amount: fees, index: 'pre', amortization: 'bullet', grace_months: 0 });
+  assert.equal(bullet.estimate, true);
+  assert.ok(Math.abs(bullet.total_cost - (owed + fees)) <= 0.005 * term + 0.01, `bullet total ${bullet.total_cost} ≠ ${(owed + fees).toFixed(4)}`);
+  // A parcela única não inclui tarifas: parcela + tarifas = custo total, em centavos.
+  assert.ok(Math.abs(bullet.installment + fees - bullet.total_cost) < 1e-6, 'pagamento único: parcela + tarifas ≠ custo total');
+  cases += 2;
 }
 
 // 5. Adquirência: soma em centavos inteiros com fatias e taxas aleatórias.

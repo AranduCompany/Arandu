@@ -6,6 +6,55 @@
 import { el, money } from '../../core.js';
 import { button, field, mutedText } from '../../ui.js';
 import { commonCreditScenarios, validateCommonScenario, MAX_COMMON_SCENARIOS, COMMON_SCENARIO_NOTICE } from '../../../../lib/finance/credit-scenario.mjs';
+import { buildAmortizationSchedule } from '../../../../lib/finance/amortization.mjs';
+
+// Parcela exibida: PRICE tem parcela única; SAC começa na maior e termina na menor;
+// pagamento único aparece como um só pagamento no vencimento.
+function installmentLabel(row) {
+  if (row.system === 'bullet') return el('span', { text: `${money(row.installment)} no vencimento` });
+  if (row.system === 'sac') return el('span', { text: `1ª ${money(row.installment)} · última ${money(row.last_installment)}` });
+  return el('span', { text: money(row.installment) });
+}
+
+// Cronograma montado sob demanda, a partir das mesmas entradas do cálculo.
+function scheduleDetails(row) {
+  const details = el('details', { class: 'comparison-evidence' });
+  details.append(el('summary', { text: 'Ver cronograma' }));
+  let built = false;
+  details.addEventListener('toggle', () => {
+    if (!details.open || built) return;
+    built = true;
+    const { inputs } = row;
+    const schedule = buildAmortizationSchedule({
+      system: inputs.amortization,
+      principal: inputs.offered_amount,
+      monthlyRatePct: inputs.interest_rate_month,
+      termMonths: inputs.term_months,
+      feesAmount: inputs.fees_amount
+    });
+    if (!schedule.ok) {
+      details.append(el('p', { class: 'callout callout-error compact', role: 'alert', text: schedule.reason }));
+      return;
+    }
+    const body = schedule.rows.map((line) => el('tr', {}, [
+      el('td', { class: 'num', dataset: { label: 'Período' }, text: String(line.period) }),
+      el('td', { class: 'num', dataset: { label: 'Saldo inicial' }, text: money(line.opening_balance) }),
+      el('td', { class: 'num', dataset: { label: 'Juros' }, text: line.capitalized ? `${money(line.interest)} (capitalizados)` : money(line.interest) }),
+      el('td', { class: 'num', dataset: { label: 'Amortização' }, text: money(line.amortization) }),
+      el('td', { class: 'num', dataset: { label: 'Parcela' }, text: line.installment ? money(line.installment) : '—' }),
+      el('td', { class: 'num', dataset: { label: 'Saldo final' }, text: money(line.closing_balance) })
+    ]));
+    details.append(
+      el('p', { class: 'small muted', text: `${schedule.label}. ${schedule.rounding}` }),
+      el('div', { class: 'table-scroll' }, [el('table', { class: 'data-table' }, [
+        el('thead', {}, el('tr', {}, ['Período', 'Saldo inicial', 'Juros', 'Amortização', 'Parcela', 'Saldo final'].map((text) => el('th', { class: 'num', text })))),
+        el('tbody', {}, body)
+      ])]),
+      el('p', { class: 'small muted', text: `Total de juros ${money(schedule.totals.interest)}; total de parcelas ${money(schedule.totals.installments)}${schedule.totals.fees ? `; tarifas ${money(schedule.totals.fees)}` : ''}.` })
+    );
+  });
+  return details;
+}
 
 export function commonScenarioPanel(rfq, proposals) {
   const details = el('details', { class: 'comparison-evidence common-scenario', id: 'common-credit-scenario' });
@@ -52,8 +101,9 @@ export function commonScenarioPanel(rfq, proposals) {
   const scenarioBlock = (scenario) => {
     const rows = scenario.rows.map((row) => el('tr', {}, [
       el('td', { class: 'cell-primary', text: row.provider_name }),
-      el('td', { class: 'num', dataset: { label: 'Parcela estimada' } }, [row.estimate ? money(row.installment) : mutedText(row.reason, 'span')]),
-      el('td', { class: 'num', dataset: { label: 'Custo total estimado' } }, [row.estimate ? money(row.total_cost) : mutedText('—', 'span')])
+      el('td', { class: 'num', dataset: { label: 'Parcela estimada' } }, [row.estimate ? installmentLabel(row) : mutedText(row.reason, 'span')]),
+      el('td', { class: 'num', dataset: { label: 'Custo total estimado' } }, [row.estimate ? money(row.total_cost) : mutedText('—', 'span')]),
+      el('td', { dataset: { label: 'Cronograma' } }, [row.estimate ? scheduleDetails(row) : mutedText('—', 'span')])
     ]));
     const spread = scenario.spread
       ? el('p', { class: 'small', text: `Diferença entre a maior e a menor estimativa calculável: ${money(scenario.spread.difference)}.` })
@@ -61,7 +111,7 @@ export function commonScenarioPanel(rfq, proposals) {
     return el('section', { class: 'stack-sm', 'aria-label': `Resultado do ${scenario.label}` }, [
       el('h4', { class: 'small', text: `${scenario.label}: ${money(scenario.offered_amount)} em ${scenario.term_months} meses` }),
       el('table', { class: 'data-table' }, [
-        el('thead', {}, el('tr', {}, [el('th', { text: 'Instituição' }), el('th', { class: 'num', text: 'Parcela estimada' }), el('th', { class: 'num', text: 'Custo total estimado' })])),
+        el('thead', {}, el('tr', {}, [el('th', { text: 'Instituição' }), el('th', { class: 'num', text: 'Parcela estimada' }), el('th', { class: 'num', text: 'Custo total estimado' }), el('th', { text: 'Cronograma' })])),
         el('tbody', {}, rows)
       ]),
       spread
