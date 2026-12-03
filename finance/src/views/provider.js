@@ -7,6 +7,7 @@ import { greeting, el, icon, formatDate, formatDateTime, relativeDays, daysUntil
 import { card, pill, tag, button, linkButton, emptyState, errorState, loading, definitionList, toast, confirmDialog, field, catalogControl, saveIndicator, onSubmit, mutedText } from '../ui.js';
 import { collaboration } from './shared/collaboration.js';
 import { revisionDiff } from './shared/terms.js';
+import { institutionRoundsPanel } from './negotiation-rounds.js';
 import { proposalChanges } from '../../../lib/finance/comparison-context.mjs';
 
 const OPEN = ['open', 'collecting'];
@@ -493,6 +494,8 @@ export async function providerProposal(ctx) {
     history,
     card({ title: 'Perguntas e esclarecimentos', headingLevel: 3, body: collaboration(ctx, { id: assignment.rfq_id, title: assignment.title }, { provider: true }) })
   ]);
+  // Mesa de negociação de crédito (ARA-39): só rodadas que a instituição pode ver.
+  if (assignment.product === 'credit') main.prepend(institutionRoundsPanel(ctx, assignment));
   root.append(main, side);
   return root;
 }

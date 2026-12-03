@@ -922,6 +922,18 @@ loop_step_19() {
 }
 for_each_db loop_step_19 "$clean_db" "$upgrade_db" "$fresh_db"
 
+# Listagem da mesa de negociação (ARA-39): migration aditiva, isolamento por papel,
+# rollback e reaplicação. Só roda depois da mesa (step 19), que mantém o marcador -1.
+loop_step_20() {
+  apply_file "$current_db" "docs/supabase-financial-negotiation-rounds-list.sql"
+  apply_file "$current_db" "tests/database/financial-negotiation-rounds-list.sql"
+  apply_file "$current_db" "docs/rollback/supabase-financial-negotiation-rounds-list.rollback.sql"
+  apply_file "$current_db" "docs/supabase-financial-negotiation-rounds-list.sql"
+  apply_file "$current_db" "tests/database/financial-negotiation-rounds-list.sql"
+  [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-negotiation-rounds-list-1 ]] || exit 1
+}
+for_each_db loop_step_20 "$clean_db" "$upgrade_db" "$fresh_db"
+
 # Executor de migrations hospedadas: lock, marcador real e rollback integral.
 (cd "$root_dir" && node tests/database/release-migration-guard.mjs "$base_url")
 
