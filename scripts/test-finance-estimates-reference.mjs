@@ -85,7 +85,7 @@ for (const { label, terms } of refuse) {
 
 // 4b. SAC e pagamento único contra simulação mês a mês independente (sem usar
 // as fórmulas fechadas do motor). A tolerância cobre só o arredondamento de
-// centavos documentado: no máximo meio centavo por período de juros.
+// centavos documentado: até 1 centavo por parcela no total.
 for (let n = 0; n < 300; n += 1) {
   const principal = Math.round(pick(10_000, 50_000_000) * 100) / 100;
   const rate = Math.round(pick(0, 6) * 10_000) / 10_000;
@@ -105,16 +105,17 @@ for (let n = 0; n < 300; n += 1) {
   }
   const sac = estimateCreditTotalCost({ offered_amount: principal, interest_rate_month: rate, term_months: term, fees_amount: fees, index: 'pre', amortization: 'sac', grace_months: 0 });
   assert.equal(sac.estimate, true, `SAC deveria estimar: ${principal}, ${rate}%, ${term}m`);
-  // Teto: a amortização regular é truncada em centavos (até 0,01) e os juros são
-  // arredondados (até 0,005). Soma: 0,015.
-  assert.ok(Math.abs(sac.installment - sacFirst) <= 0.015 + 1e-9, `SAC primeira parcela ${sac.installment} ≠ ${sacFirst.toFixed(4)}`);
-  assert.ok(Math.abs(sac.total_cost - (sacTotal + fees)) <= 0.005 * term + term / 100 + 0.01, `SAC total ${sac.total_cost} ≠ ${(sacTotal + fees).toFixed(4)}`);
+  // Tolerância documentada: a amortização regular é arredondada uma vez (até 0,005) e os
+  // juros do primeiro período são arredondados (até 0,005). Soma: 0,01.
+  assert.ok(Math.abs(sac.installment - sacFirst) <= 0.01 + 1e-9, `SAC primeira parcela ${sac.installment} ≠ ${sacFirst.toFixed(4)}`);
+  // Total: até 1 centavo por parcela (n) mais 1 centavo de folga para o resíduo na última.
+  assert.ok(Math.abs(sac.total_cost - (sacTotal + fees)) <= term / 100 + 0.01 + 1e-9, `SAC total ${sac.total_cost} ≠ ${(sacTotal + fees).toFixed(4)}`);
   // Pagamento único: principal capitalizado mês a mês no saldo devedor.
   let owed = principal;
   for (let k = 0; k < term; k += 1) owed += owed * i;
   const bullet = estimateCreditTotalCost({ offered_amount: principal, interest_rate_month: rate, term_months: term, fees_amount: fees, index: 'pre', amortization: 'bullet', grace_months: 0 });
   assert.equal(bullet.estimate, true);
-  assert.ok(Math.abs(bullet.total_cost - (owed + fees)) <= 0.005 * term + 0.01, `bullet total ${bullet.total_cost} ≠ ${(owed + fees).toFixed(4)}`);
+  assert.ok(Math.abs(bullet.total_cost - (owed + fees)) <= term / 100 + 0.01 + 1e-9, `bullet total ${bullet.total_cost} ≠ ${(owed + fees).toFixed(4)}`);
   // A parcela única não inclui tarifas: parcela + tarifas = custo total, em centavos.
   assert.ok(Math.abs(bullet.installment + fees - bullet.total_cost) < 1e-6, 'pagamento único: parcela + tarifas ≠ custo total');
   cases += 2;

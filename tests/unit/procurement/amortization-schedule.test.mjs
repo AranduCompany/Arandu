@@ -129,5 +129,96 @@ test('validação devolve valores em centavos inteiros para uso do motor', () =>
   assert.equal(checked.ok, true);
   assert.equal(checked.value.system, 'sac');
   assert.equal(checked.value.principalCents, 123450);
-  assert.equal(checked.value.monthlyRate, 0.015);
+  assert.equal(checked.value.monthlyRatePct, 1.5);
+});
+
+// Os quatro casos reportados na PR #402. Totais exatos: como (1 + i)^−n < 10^−12 nesses
+// prazos, a parcela exata é P × i; o total exato é n × P × i (8%/360 = 2.880.000,00;
+// 10%/360 = 3.600.000,00; 5%/600 = 3.000.000,00; 6%/600 = 3.600.000,00). Tolerância: 1 centavo
+// por parcela (n + 1 centavos), sem alargamento.
+test('regressão PR #402: PRICE de R$ 100 mil em 8%/360, 10%/360, 5%/600 e 6%/600 fica dentro de n + 1 centavos', () => {
+  const cases = [
+    { monthlyRatePct: 8, termMonths: 360, exactTotal: 2_880_000 },
+    { monthlyRatePct: 10, termMonths: 360, exactTotal: 3_600_000 },
+    { monthlyRatePct: 5, termMonths: 600, exactTotal: 3_000_000 },
+    { monthlyRatePct: 6, termMonths: 600, exactTotal: 3_600_000 }
+  ];
+  for (const { monthlyRatePct, termMonths, exactTotal } of cases) {
+    const out = run({ principal: 100_000, monthlyRatePct, termMonths });
+    assert.equal(out.ok, true, `${monthlyRatePct}%/${termMonths}`);
+    assert.ok(Math.abs(out.totals.total_cost - exactTotal) <= (termMonths + 1) / 100, `${monthlyRatePct}%/${termMonths}: total ${out.totals.total_cost}`);
+    assert.equal(out.rows.at(-1).closing_balance, 0);
+    // Parcela constante até a última: o resíduo não vira deriva no meio do cronograma.
+    const regular = out.rows[0].installment;
+    assert.ok(out.rows.slice(0, -1).every((row) => row.installment === regular), `${monthlyRatePct}%/${termMonths}: parcela muda antes da última`);
+  }
+});
+
+test('regressão PR #402: 8%/360 usa a parcela exata de R$ 8.000,00 em cada período', () => {
+  const out = run({ principal: 100_000, monthlyRatePct: 8, termMonths: 360 });
+  assert.equal(out.first_installment, 8000);
+  assert.equal(out.rows.at(-2).installment, 8000);
+});
+
+test('resíduo de PRICE longo e de juros altos fica na última parcela, dentro de 1 centavo por período', () => {
+  // R$ 58,55 a 10% a.m. em 430 meses: parcela exata R$ 5,855…; a última absorve o resíduo acumulado.
+  const out = run({ principal: 58.55, monthlyRatePct: 10, termMonths: 430 });
+  assert.equal(out.ok, true);
+  assert.ok(Math.abs(out.residue) <= 430 / 100, `resíduo ${out.residue}`);
+  // Comparação em centavos inteiros (evita ruído de ponto flutuante na diferença).
+  assert.equal(Math.round(out.last_installment * 100) - Math.round(out.first_installment * 100), Math.round(out.residue * 100));
+  assert.equal(out.rows.at(-1).closing_balance, 0);
+});
+
+test('principal abaixo de um centavo por parcela é recusado, nunca calculado como zero', () => {
+  // R$ 0,10 em 1% a.m. em 12 meses: a parcela é ~0,9 centavo; o arredondamento quitaria antes do prazo.
+  const out = run({ principal: 0.1, monthlyRatePct: 1, termMonths: 12 });
+  assert.equal(out.ok, false);
+  assert.match(out.reason, /quitaria|zerada/);
+  assert.equal('rows' in out, false);
+});
+
+test('SAC com amortização inicial nula é recusado com motivo', () => {
+  const out = run({ system: 'sac', principal: 0.05, monthlyRatePct: 1, termMonths: 12 });
+  assert.equal(out.ok, false);
+  assert.match(out.reason, /amortização mensal fica zerada/);
+});
+
+test('quitação antecipada por arredondamento é recusada', () => {
+  const out = run({ principal: 0.5, monthlyRatePct: 0.5, termMonths: 60 });
+  assert.equal(out.ok, false);
+  assert.match(out.reason, /quitaria/);
+});
+
+test('pagamento único que estoura o limite de centavos seguros é recusado, não arredondado', () => {
+  // R$ 1 trilhão a 2% a.m. em 600 meses: dívida ~1,7 × 10^17 centavos, acima de 2^53 − 1.
+  const out = run({ system: 'bullet', principal: 1e12, monthlyRatePct: 2, termMonths: 600 });
+  assert.equal(out.ok, false);
+  assert.match(out.reason, /limite de representação/);
+});
+
+test('limite de valor: R$ 1 trilhão em PRICE 1% a.m. em 12 meses é calculado dentro de 1 centavo por parcela', () => {
+  const out = run({ principal: 1e12, monthlyRatePct: 1, termMonths: 12 });
+  assert.equal(out.ok, true);
+  // Exato: 1.066.185.464.140,10; tolerância de 13 centavos.
+  assert.ok(Math.abs(out.totals.total_cost - 1_066_185_464_140.1) <= 0.13, `total ${out.totals.total_cost}`);
+});
+
+test('custo total acima de 2^53 − 1 centavos é recusado (PRICE 1 trilhão a 1000% a.m.)', () => {
+  const out = run({ principal: 1e12, monthlyRatePct: 1000, termMonths: 12 });
+  assert.equal(out.ok, false);
+  assert.match(out.reason, /limite de representação/);
+});
+
+test('taxa com 11 casas decimais é recusada quando o arredondamento excede a tolerância do principal', () => {
+  // 1,00000000001% tem erro de 10^−13 na taxa mensal; com R$ 1 trilhão em 600 meses o efeito passa de 1 centavo por parcela.
+  const out = run({ principal: 1e12, monthlyRatePct: 1.00000000001, termMonths: 600 });
+  assert.equal(out.ok, false);
+  assert.match(out.reason, /10 casas decimais/);
+});
+
+test('taxa com 11 casas decimais é aceita quando o efeito cabe na tolerância', () => {
+  const out = run({ principal: 1000, monthlyRatePct: 1.00000000001, termMonths: 12 });
+  assert.equal(out.ok, true);
+  assert.equal(out.first_installment, 88.85);
 });

@@ -50,7 +50,10 @@ function scheduleDetails(row) {
         el('thead', {}, el('tr', {}, ['Período', 'Saldo inicial', 'Juros', 'Amortização', 'Parcela', 'Saldo final'].map((text) => el('th', { class: 'num', text })))),
         el('tbody', {}, body)
       ])]),
-      el('p', { class: 'small muted', text: `Total de juros ${money(schedule.totals.interest)}; total de parcelas ${money(schedule.totals.installments)}${schedule.totals.fees ? `; tarifas ${money(schedule.totals.fees)}` : ''}.` })
+      el('p', { class: 'small muted', text: `Total de juros ${money(schedule.totals.interest)}; total de parcelas ${money(schedule.totals.installments)}${schedule.totals.fees ? `; tarifas ${money(schedule.totals.fees)}` : ''}.` }),
+      ...(schedule.residue
+        ? [el('p', { class: 'small muted', text: `Resíduo de arredondamento de ${money(schedule.residue)} ${row.system === 'sac' ? 'na última amortização' : 'na última parcela'}, em relação à primeira.` })]
+        : [])
     );
   });
   return details;

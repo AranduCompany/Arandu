@@ -24,7 +24,7 @@ test('o cenário comum substitui valor e prazo das propostas, mantendo a taxa de
   assert.equal(out.scenarios[0].rows[0].total_cost > 50000, true);
 });
 
-test('indexado, SAC, carência e moeda não-BRL recusam o número com motivo', () => {
+test('indexado, amortização customizada, carência e moeda não-BRL recusam o número com motivo', () => {
   const proposals = [
     { id: 'idx', terms: { ...pre(2), index: 'cdi' } },
     { id: 'custom', terms: { ...pre(2), amortization: 'customizada' } },
