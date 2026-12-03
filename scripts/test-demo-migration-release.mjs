@@ -29,14 +29,14 @@ const report = JSON.parse(readFileSync('reports/migration-release-report.json', 
 assert.equal(report.status, 'planned');
 assert.equal(report.afterSchema, marker);
 assert.deepEqual(report.steps.find(s => s.name === 'canonical-order').detail.map(s => s.file),
-  ['docs/supabase-financial-arandu-10.sql', 'docs/supabase-financial-invite-integrity.sql', 'docs/supabase-financial-demo-pool-integrity.sql', 'docs/supabase-financial-split-award.sql']);
+  ['docs/supabase-financial-arandu-10.sql', 'docs/supabase-financial-invite-integrity.sql', 'docs/supabase-financial-demo-pool-integrity.sql', 'docs/supabase-financial-split-award.sql', 'docs/supabase-financial-negotiation-rounds.sql']);
 assert.match(dry.stdout, /Nenhuma conexão foi aberta/);
 
 blocked(['--environment=demo', '--dry-run'], /--after-schema/);
 blocked(['--environment=demo', '--flow=cleanInstall', '--after-schema=' + marker, '--dry-run'], /existingDatabase/);
 blocked([...flags, '--dry-run', '--apply'], /não podem ser combinados/);
 blocked(['--environment=demo', '--flow=existingDatabase', '--after-schema=financial-not-a-marker', '--dry-run'], /desconhecido|ambíguo/);
-blocked(['--environment=demo', '--flow=existingDatabase', '--after-schema=financial-split-award-1', '--dry-run'], /Nenhuma migration pendente/);
+blocked(['--environment=demo', '--flow=existingDatabase', '--after-schema=financial-negotiation-rounds-1', '--dry-run'], /Nenhuma migration pendente/);
 
 const preflight = [...flags, '--operator=demo-release', '--backup-reference=BACKUP-20261118-A',
   '--confirm-demo=ARANDU-DEMO'];
