@@ -910,6 +910,18 @@ loop_step_18() {
 }
 for_each_db loop_step_18 "$clean_db" "$upgrade_db" "$fresh_db"
 
+# Mesa de negociação de crédito (ARA-36): aplicação, teste adversarial, rollback integral,
+# reaplicação e teste de novo, nos três bancos.
+loop_step_19() {
+  apply_file "$current_db" "docs/supabase-financial-negotiation-rounds.sql"
+  apply_file "$current_db" "tests/database/financial-negotiation-rounds.sql"
+  apply_file "$current_db" "docs/rollback/supabase-financial-negotiation-rounds.rollback.sql"
+  apply_file "$current_db" "docs/supabase-financial-negotiation-rounds.sql"
+  apply_file "$current_db" "tests/database/financial-negotiation-rounds.sql"
+  [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-negotiation-rounds-1 ]] || exit 1
+}
+for_each_db loop_step_19 "$clean_db" "$upgrade_db" "$fresh_db"
+
 # Executor de migrations hospedadas: lock, marcador real e rollback integral.
 (cd "$root_dir" && node tests/database/release-migration-guard.mjs "$base_url")
 

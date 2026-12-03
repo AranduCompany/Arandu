@@ -55,9 +55,9 @@ await ok('manifesto: Arandu 10 introduz cenários e a view de renovações', () 
 await ok('schema completo = compatible', () => assert.equal(classifySchema(plan, allRelations).state, 'compatible'));
 await ok('sem Arandu 10 = incremental com pendentes em ordem', () => {
   // Banco sem Arandu 10 também não tem as migrations posteriores (split award incluído).
-  const r = classifySchema(plan, allRelations.filter((n) => !['fin_decision_scenarios', 'fin_renewal_operations', 'fin_award_groups', 'fin_award_lines'].includes(n)));
+  const r = classifySchema(plan, allRelations.filter((n) => !['fin_decision_scenarios', 'fin_renewal_operations', 'fin_award_groups', 'fin_award_lines', 'fin_negotiation_approvals', 'fin_negotiation_commands', 'fin_negotiation_counters', 'fin_negotiation_events', 'fin_negotiation_offers', 'fin_negotiation_round_institutions', 'fin_negotiation_rounds'].includes(n)));
   assert.equal(r.state, 'incremental');
-  assert.deepEqual(r.pending.slice(-4), ['docs/supabase-financial-arandu-10.sql', 'docs/supabase-financial-invite-integrity.sql', 'docs/supabase-financial-demo-pool-integrity.sql', 'docs/supabase-financial-split-award.sql']);
+  assert.deepEqual(r.pending.slice(-5), ['docs/supabase-financial-arandu-10.sql', 'docs/supabase-financial-invite-integrity.sql', 'docs/supabase-financial-demo-pool-integrity.sql', 'docs/supabase-financial-split-award.sql', 'docs/supabase-financial-negotiation-rounds.sql']);
   assert(r.pending.includes('docs/supabase-financial-contract-email-links.sql'), 'migration sem relação própria após a última completa também é pendente');
 });
 await ok('meia migration = partial', () => assert.equal(classifySchema(plan, allRelations.filter((n) => n !== 'fin_renewal_operations')).state, 'partial'));
@@ -90,10 +90,10 @@ await ok('GO: alvo, app canônico no commit, auth, storage privado, schema compl
 });
 await ok('NO-GO: estado público atual (sandbox sem ARANDU_ENV, Arandu 10 ausente)', async () => {
   const r = await runHostedPreflight({ env: env(), expectedSha: SHA, plan,
-    fetchImpl: fake({ release: { environment: null, mode: 'demo', datasource: 'synthetic-fixtures', commit: 'b'.repeat(40) }, relations: allRelations.filter((n) => !['fin_decision_scenarios', 'fin_renewal_operations', 'fin_award_groups', 'fin_award_lines'].includes(n)) }).impl });
+    fetchImpl: fake({ release: { environment: null, mode: 'demo', datasource: 'synthetic-fixtures', commit: 'b'.repeat(40) }, relations: allRelations.filter((n) => !['fin_decision_scenarios', 'fin_renewal_operations', 'fin_award_groups', 'fin_award_lines', 'fin_negotiation_approvals', 'fin_negotiation_commands', 'fin_negotiation_counters', 'fin_negotiation_events', 'fin_negotiation_offers', 'fin_negotiation_round_institutions', 'fin_negotiation_rounds'].includes(n)) }).impl });
   assert.equal(r.verdict, 'NO-GO');
   assert(r.codes.includes('APP_NOT_CANONICAL') && r.codes.includes('SCHEMA_PENDING'));
-  assert.deepEqual(r.schema.pending.slice(-4), ['docs/supabase-financial-arandu-10.sql', 'docs/supabase-financial-invite-integrity.sql', 'docs/supabase-financial-demo-pool-integrity.sql', 'docs/supabase-financial-split-award.sql']);
+  assert.deepEqual(r.schema.pending.slice(-5), ['docs/supabase-financial-arandu-10.sql', 'docs/supabase-financial-invite-integrity.sql', 'docs/supabase-financial-demo-pool-integrity.sql', 'docs/supabase-financial-split-award.sql', 'docs/supabase-financial-negotiation-rounds.sql']);
 });
 await ok('NO-GO: ref legado/produção recusado antes de qualquer requisição ao banco', async () => {
   const net = fake();
@@ -136,11 +136,11 @@ await ok('relação revogada do service_role (42501) conta como existente; ausê
 });
 await ok('schema_version: marcador desconhecido = divergente; pendente provado pelo marcador', () => {
   assert.equal(classifySchema(plan, allRelations, { schemaVersion: 'financial-unknown-1' }).reason, 'unknown_schema_version');
-  const before = classifySchema(plan, allRelations.filter((n) => !['fin_decision_scenarios', 'fin_renewal_operations', 'fin_award_groups', 'fin_award_lines'].includes(n)), { schemaVersion: 'financial-contract-email-links-1' });
-  assert.deepEqual(before.pending, ['docs/supabase-financial-arandu-10.sql', 'docs/supabase-financial-invite-integrity.sql', 'docs/supabase-financial-demo-pool-integrity.sql', 'docs/supabase-financial-split-award.sql']);
+  const before = classifySchema(plan, allRelations.filter((n) => !['fin_decision_scenarios', 'fin_renewal_operations', 'fin_award_groups', 'fin_award_lines', 'fin_negotiation_approvals', 'fin_negotiation_commands', 'fin_negotiation_counters', 'fin_negotiation_events', 'fin_negotiation_offers', 'fin_negotiation_round_institutions', 'fin_negotiation_rounds'].includes(n)), { schemaVersion: 'financial-contract-email-links-1' });
+  assert.deepEqual(before.pending, ['docs/supabase-financial-arandu-10.sql', 'docs/supabase-financial-invite-integrity.sql', 'docs/supabase-financial-demo-pool-integrity.sql', 'docs/supabase-financial-split-award.sql', 'docs/supabase-financial-negotiation-rounds.sql']);
   assert.equal(classifySchema(plan, allRelations, { schemaVersion: 'financial-contract-email-links-1' }).state, 'incremental');
-  assert.equal(classifySchema(plan, allRelations, { schemaVersion: 'financial-split-award-1' }).state, 'compatible');
-  assert.equal(classifySchema(plan, allRelations.filter((n) => !['fin_decision_scenarios', 'fin_renewal_operations', 'fin_award_groups', 'fin_award_lines'].includes(n)), { schemaVersion: 'financial-demo-pool-integrity-1' }).reason, 'schema_version_ahead_of_relations');
+  assert.equal(classifySchema(plan, allRelations, { schemaVersion: 'financial-negotiation-rounds-1' }).state, 'compatible');
+  assert.equal(classifySchema(plan, allRelations.filter((n) => !['fin_decision_scenarios', 'fin_renewal_operations', 'fin_award_groups', 'fin_award_lines', 'fin_negotiation_approvals', 'fin_negotiation_commands', 'fin_negotiation_counters', 'fin_negotiation_events', 'fin_negotiation_offers', 'fin_negotiation_round_institutions', 'fin_negotiation_rounds'].includes(n)), { schemaVersion: 'financial-demo-pool-integrity-1' }).reason, 'schema_version_ahead_of_relations');
 });
 await ok('NO-GO: schema parcial/divergente e storage público', async () => {
   assert((await runHostedPreflight({ env: env(), fetchImpl: fake({ relations: allRelations.filter((n) => n !== 'fin_renewal_operations') }).impl, plan })).codes.includes('SCHEMA_PARTIAL'));
