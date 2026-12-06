@@ -21,20 +21,23 @@ apply tests/database/bootstrap.sql
 expect "incremental" "banco vazio (só bootstrap)"
 mapfile -t files < <(node -e "for (const f of require('$root_dir/docs/supabase-migrations.json').cleanInstall) console.log(f)")
 last="${files[-1]}"
-rounds="${files[-2]}"
-sa="${files[-3]}"
-dpool="${files[-4]}"; inv="${files[-5]}"; a10="${files[-6]}"
-[ "$last" = "docs/supabase-financial-negotiation-rounds-list.sql" ] && [ "$rounds" = "docs/supabase-financial-negotiation-rounds.sql" ] && [ "$sa" = "docs/supabase-financial-split-award.sql" ] && [ "$dpool" = "docs/supabase-financial-demo-pool-integrity.sql" ] && [ "$inv" = "docs/supabase-financial-invite-integrity.sql" ] && [ "$a10" = "docs/supabase-financial-arandu-10.sql" ] || { echo "A última migration mudou ($last): revise este teste."; exit 1; }
-for file in "${files[@]:0:${#files[@]}-6}"; do apply "$file"; done
-expect "incremental pending=docs/supabase-financial-arandu-10.sql,docs/supabase-financial-invite-integrity.sql,docs/supabase-financial-demo-pool-integrity.sql,docs/supabase-financial-split-award.sql,docs/supabase-financial-negotiation-rounds.sql,docs/supabase-financial-negotiation-rounds-list.sql" "banco no estado anterior ao Arandu 10 (upgrade; schema_version prova a migration sem relação própria)"
+list="${files[-2]}"
+rounds="${files[-3]}"
+sa="${files[-4]}"
+dpool="${files[-5]}"; inv="${files[-6]}"; a10="${files[-7]}"
+[ "$last" = "docs/supabase-financial-negotiation-sod.sql" ] && [ "$list" = "docs/supabase-financial-negotiation-rounds-list.sql" ] && [ "$rounds" = "docs/supabase-financial-negotiation-rounds.sql" ] && [ "$sa" = "docs/supabase-financial-split-award.sql" ] && [ "$dpool" = "docs/supabase-financial-demo-pool-integrity.sql" ] && [ "$inv" = "docs/supabase-financial-invite-integrity.sql" ] && [ "$a10" = "docs/supabase-financial-arandu-10.sql" ] || { echo "A última migration mudou ($last): revise este teste."; exit 1; }
+for file in "${files[@]:0:${#files[@]}-7}"; do apply "$file"; done
+expect "incremental pending=docs/supabase-financial-arandu-10.sql,docs/supabase-financial-invite-integrity.sql,docs/supabase-financial-demo-pool-integrity.sql,docs/supabase-financial-split-award.sql,docs/supabase-financial-negotiation-rounds.sql,docs/supabase-financial-negotiation-rounds-list.sql,docs/supabase-financial-negotiation-sod.sql" "banco no estado anterior ao Arandu 10 (upgrade; schema_version prova a migration sem relação própria)"
 psql "$url" -qc "update public.fin_settings set value='financial-operating-context-1' where key='schema_version'" >/dev/null
-expect "incremental pending=docs/supabase-financial-contract-email-links.sql,docs/supabase-financial-arandu-10.sql,docs/supabase-financial-invite-integrity.sql,docs/supabase-financial-demo-pool-integrity.sql,docs/supabase-financial-split-award.sql,docs/supabase-financial-negotiation-rounds.sql,docs/supabase-financial-negotiation-rounds-list.sql" "marcador anterior: a migration sem relação volta ao plano (conservador)"
+expect "incremental pending=docs/supabase-financial-contract-email-links.sql,docs/supabase-financial-arandu-10.sql,docs/supabase-financial-invite-integrity.sql,docs/supabase-financial-demo-pool-integrity.sql,docs/supabase-financial-split-award.sql,docs/supabase-financial-negotiation-rounds.sql,docs/supabase-financial-negotiation-rounds-list.sql,docs/supabase-financial-negotiation-sod.sql" "marcador anterior: a migration sem relação volta ao plano (conservador)"
 apply docs/supabase-financial-contract-email-links.sql
 apply "$a10"
 apply "$inv"
 apply "$dpool"
 apply "$sa"
 apply "$rounds"
+apply "$list"
+expect "incremental" "após aplicar a listagem: a migration SoD segue pendente"
 apply "$last"
 expect "compatible" "após aplicar a pendente (upgrade incremental)"
 apply "$last"
@@ -47,7 +50,7 @@ expect "divergent reason=unexpected_relations" "relação fora do manifesto"
 psql "$url" -qc "drop table public.fin_rogue" >/dev/null
 psql "$url" -qc "update public.fin_settings set value='financial-unknown-9' where key='schema_version'" >/dev/null
 expect "divergent reason=unknown_schema_version" "marcador de versão desconhecido"
-psql "$url" -qc "update public.fin_settings set value='financial-negotiation-rounds-list-1' where key='schema_version'" >/dev/null
+psql "$url" -qc "update public.fin_settings set value='financial-negotiation-sod-1' where key='schema_version'" >/dev/null
 psql "$url" -qc "create table public.fin_rogue(id int)" >/dev/null
 psql "$url" -qc "drop table public.fin_rogue" >/dev/null
 expect "compatible" "estado restaurado"

@@ -107,6 +107,8 @@ test('erros do banco viram mensagens seguras e códigos estáveis; texto interno
     ['round version changed: expected 3, current 4', 409, 'negotiation_version_conflict'],
     ['rfq revision changed: reopen the round', 409, 'negotiation_revision_changed'],
     ['forbidden', 403, 'negotiation_forbidden'],
+    ['segregation of duties: the requester cannot approve their own round', 403, 'negotiation_segregation_of_duties'],
+    ['segregation of duties: the approver cannot decide', 403, 'negotiation_segregation_of_duties'],
     ['institution not invited to this round', 403, 'negotiation_institution_not_allowed'],
     ['final offer worsens: interest_rate_month', 422, 'negotiation_bafo_worsens'],
     ['approval required', 422, 'negotiation_approval_mismatch'],

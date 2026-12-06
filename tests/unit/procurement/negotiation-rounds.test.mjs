@@ -9,12 +9,15 @@ const NOW = '2026-12-03T12:00:00Z';
 const DEADLINE = '2026-12-10T18:00:00Z';
 const AFTER = '2026-12-11T09:00:00Z';
 let seq = 0;
+const REQ = "user-solicitante";
+const APR = "user-aprovador";
+const DEC = "user-decisor";
 const cmd = (label = 'c') => `${label}-${(seq += 1)}`;
 
 const terms = (over = {}) => ({ offered_amount: 500000, interest_rate_month: 1.4, term_months: 24, fees_amount: 0, amortization: 'price', ...over });
 
 function openRound({ institutions = ['bank-a', 'bank-b', 'bank-c'], approvalRequired = true, deadline = DEADLINE } = {}) {
-  const created = createRound({ id: 'r1', rfqId: 'rfq-1', rfqProduct: 'credit', rfqStatus: 'open', rfqRevision: 2, number: 1, deadline, institutions, approvalRequired, commandId: cmd('create'), now: NOW });
+  const created = createRound({ createdBy: REQ, id: 'r1', rfqId: 'rfq-1', rfqProduct: 'credit', rfqStatus: 'open', rfqRevision: 2, number: 1, deadline, institutions, approvalRequired, commandId: cmd('create'), now: NOW });
   assert.equal(created.ok, true, created.reason);
   const published = publishRound(created.state, { commandId: cmd('publish'), now: NOW });
   assert.equal(published.ok, true, published.reason);
@@ -33,16 +36,16 @@ test('transições: tabela única, só a empresa avança a rodada; estados finai
 });
 
 test('criação recusa prazo passado, instituições vazias e comando sem identificador', () => {
-  assert.equal(createRound({ id: 'x', rfqId: 'q', rfqProduct: 'credit', rfqStatus: 'open', rfqRevision: 1, number: 1, deadline: NOW, institutions: ['a'], commandId: 'k', now: NOW }).ok, false);
-  assert.equal(createRound({ id: 'x', rfqId: 'q', rfqProduct: 'credit', rfqStatus: 'open', rfqRevision: 1, number: 1, deadline: DEADLINE, institutions: [], commandId: 'k', now: NOW }).ok, false);
-  assert.equal(createRound({ id: 'x', rfqId: 'q', rfqProduct: 'credit', rfqStatus: 'open', rfqRevision: 1, number: 1, deadline: DEADLINE, institutions: ['a'], now: NOW }).ok, false);
+  assert.equal(createRound({ createdBy: REQ, id: 'x', rfqId: 'q', rfqProduct: 'credit', rfqStatus: 'open', rfqRevision: 1, number: 1, deadline: NOW, institutions: ['a'], commandId: 'k', now: NOW }).ok, false);
+  assert.equal(createRound({ createdBy: REQ, id: 'x', rfqId: 'q', rfqProduct: 'credit', rfqStatus: 'open', rfqRevision: 1, number: 1, deadline: DEADLINE, institutions: [], commandId: 'k', now: NOW }).ok, false);
+  assert.equal(createRound({ createdBy: REQ, id: 'x', rfqId: 'q', rfqProduct: 'credit', rfqStatus: 'open', rfqRevision: 1, number: 1, deadline: DEADLINE, institutions: ['a'], now: NOW }).ok, false);
 });
 
 test('associação à RFQ: a mesa só abre com a solicitação aberta, em coleta ou em comparação', () => {
   const base = { id: 'r9', rfqId: 'rfq-1', rfqProduct: 'credit', rfqRevision: 2, number: 1, deadline: DEADLINE, institutions: ['bank-a'], commandId: 'k', now: NOW };
-  for (const status of ['open', 'collecting', 'comparing']) assert.equal(createRound({ ...base, rfqStatus: status }).ok, true, status);
+  for (const status of ['open', 'collecting', 'comparing']) assert.equal(createRound({ createdBy: REQ, ...base, rfqStatus: status }).ok, true, status);
   for (const status of ['draft', 'decided', 'contracted', undefined]) {
-    const refused = createRound({ ...base, rfqStatus: status });
+    const refused = createRound({ createdBy: REQ, ...base, rfqStatus: status });
     assert.equal(refused.ok, false, String(status));
     assert.match(refused.reason, /a mesa só abre/);
   }
@@ -52,7 +55,7 @@ test('oferta só de instituição convidada, na revisão atual e em rodada abert
   const state = openRound({ institutions: ['bank-a', 'bank-b'] });
   assert.match(offer(state, 'intruder').reason, /não convidada/);
   assert.match(submitOffer(state, { commandId: cmd(), now: NOW, providerId: 'bank-a', terms: terms(), rfqRevision: 1 }).reason, /revisão 2/);
-  const bafoless = publishRound(createRound({ id: 'r2', rfqId: 'q', rfqProduct: 'credit', rfqStatus: 'open', rfqRevision: 2, number: 1, deadline: DEADLINE, institutions: ['bank-a'], commandId: cmd(), now: NOW }).state, { commandId: cmd(), now: NOW });
+  const bafoless = publishRound(createRound({ createdBy: REQ, id: 'r2', rfqId: 'q', rfqProduct: 'credit', rfqStatus: 'open', rfqRevision: 2, number: 1, deadline: DEADLINE, institutions: ['bank-a'], commandId: cmd(), now: NOW }).state, { commandId: cmd(), now: NOW });
   assert.equal(bafoless.ok, true);
 });
 
@@ -72,15 +75,15 @@ test('prazo é autoritativo: após o vencimento a rodada se comporta como encerr
   assert.match(late.reason, /encerrada/);
   // Decisão após o vencimento passa pelo fechamento de sistema, que fica no histórico.
   state = offer(state, 'bank-a', {}).state;
-  const approved = recordApproval(state, { commandId: cmd('approve'), now: AFTER, providerId: 'bank-a', approvalId: 'ap-1', status: 'approved', policyMarker: 'pm-1' });
+  const approved = recordApproval(state, { actorId: APR, commandId: cmd('approve'), now: AFTER, providerId: 'bank-a', approvalId: 'ap-1', status: 'approved', policyMarker: 'pm-1' });
   assert.equal(approved.ok, true, approved.reason);
-  const decided = decideRound(approved.state, { commandId: cmd('decide'), now: AFTER, providerId: 'bank-a', approvalId: 'ap-1', policyMarker: 'pm-1' });
+  const decided = decideRound(approved.state, { actorId: DEC, commandId: cmd('decide'), now: AFTER, providerId: 'bank-a', approvalId: 'ap-1', policyMarker: 'pm-1' });
   assert.equal(decided.ok, true, decided.reason);
   assert.ok(decided.state.history.some((e) => e.type === 'closed' && e.actor === 'system'));
 });
 
 test('publicar com prazo já vencido é recusado', () => {
-  const created = createRound({ id: 'r3', rfqId: 'q', rfqProduct: 'credit', rfqStatus: 'open', rfqRevision: 2, number: 1, deadline: '2026-12-03T13:00:00Z', institutions: ['bank-a'], commandId: cmd(), now: NOW });
+  const created = createRound({ createdBy: REQ, id: 'r3', rfqId: 'q', rfqProduct: 'credit', rfqStatus: 'open', rfqRevision: 2, number: 1, deadline: '2026-12-03T13:00:00Z', institutions: ['bank-a'], commandId: cmd(), now: NOW });
   const result = publishRound(created.state, { commandId: cmd(), now: '2026-12-03T14:00:00Z' });
   assert.equal(result.ok, false);
   assert.match(result.reason, /prazo já venceu/);
@@ -196,13 +199,13 @@ test('BAFO: oferta final que piora custo, valor ou condição fixa é recusada',
 test('decisão: só rodada encerrada; aponta instituição com oferta; exige aprovação quando a política exige', () => {
   let state = openRound();
   state = offer(state, 'bank-a').state;
-  assert.match(decideRound(state, { commandId: cmd(), now: NOW, providerId: 'bank-a', approvalId: 'ap', policyMarker: 'pm-1' }).reason, /encerrada/);
+  assert.match(decideRound(state, { actorId: DEC, commandId: cmd(), now: NOW, providerId: 'bank-a', approvalId: 'ap', policyMarker: 'pm-1' }).reason, /encerrada/);
   state = closeRound(state, { commandId: cmd(), now: NOW }).state;
-  assert.match(decideRound(state, { commandId: cmd(), now: NOW, providerId: 'bank-c', approvalId: 'ap', policyMarker: 'pm-1' }).reason, /com oferta/);
-  assert.match(decideRound(state, { commandId: cmd(), now: NOW, providerId: 'bank-a', policyMarker: 'pm-1' }).reason, /aprovação/);
-  const approved = recordApproval(state, { commandId: cmd(), now: NOW, providerId: 'bank-a', approvalId: 'ap-9', status: 'approved', policyMarker: 'pm-1' });
+  assert.match(decideRound(state, { actorId: DEC, commandId: cmd(), now: NOW, providerId: 'bank-c', approvalId: 'ap', policyMarker: 'pm-1' }).reason, /com oferta/);
+  assert.match(decideRound(state, { actorId: DEC, commandId: cmd(), now: NOW, providerId: 'bank-a', policyMarker: 'pm-1' }).reason, /aprovação/);
+  const approved = recordApproval(state, { actorId: APR, commandId: cmd(), now: NOW, providerId: 'bank-a', approvalId: 'ap-9', status: 'approved', policyMarker: 'pm-1' });
   assert.equal(approved.ok, true, approved.reason);
-  const decided = decideRound(approved.state, { commandId: cmd(), now: NOW, providerId: 'bank-a', approvalId: 'ap-9', policyMarker: 'pm-1' });
+  const decided = decideRound(approved.state, { actorId: DEC, commandId: cmd(), now: NOW, providerId: 'bank-a', approvalId: 'ap-9', policyMarker: 'pm-1' });
   assert.equal(decided.ok, true, decided.reason);
   assert.equal(decided.state.decision.provider_id, 'bank-a');
   assert.equal(decided.state.decision.approval_id, 'ap-9');
@@ -214,7 +217,7 @@ test('decisão sem aprovação exigida pela política dispensa approvalId; nada 
   state = offer(state, 'bank-b', { interest_rate_month: 1.0 }).state;
   state = closeRound(state, { commandId: cmd(), now: NOW }).state;
   assert.equal(state.decision, null, 'domínio não escolhe a melhor oferta');
-  const decided = decideRound(state, { commandId: cmd(), now: NOW, providerId: 'bank-a' });
+  const decided = decideRound(state, { actorId: DEC, commandId: cmd(), now: NOW, providerId: 'bank-a' });
   assert.equal(decided.ok, true, decided.reason);
   assert.equal(decided.state.decision.provider_id, 'bank-a', 'a escolha é a da empresa, não a de menor taxa');
 });
@@ -292,19 +295,19 @@ test('aprovação vale só para a versão exata da oferta, a revisão e a polít
   state = offer(state, 'bank-a', {}).state;
   state = offer(state, 'bank-b', {}).state;
   state = closeRound(state, { commandId: cmd(), now: NOW }).state;
-  const approved = recordApproval(state, { commandId: cmd(), now: NOW, providerId: 'bank-a', approvalId: 'ap-v1', status: 'approved', policyMarker: 'pm-1' });
+  const approved = recordApproval(state, { actorId: APR, commandId: cmd(), now: NOW, providerId: 'bank-a', approvalId: 'ap-v1', status: 'approved', policyMarker: 'pm-1' });
   assert.equal(approved.ok, true);
-  const rejected = recordApproval(state, { commandId: cmd(), now: NOW, providerId: 'bank-b', approvalId: 'ap-rej', status: 'rejected', policyMarker: 'pm-1' });
+  const rejected = recordApproval(state, { actorId: APR, commandId: cmd(), now: NOW, providerId: 'bank-b', approvalId: 'ap-rej', status: 'rejected', policyMarker: 'pm-1' });
   assert.equal(rejected.ok, true);
-  const rejectedDecision = decideRound(rejected.state, { commandId: cmd(), now: NOW, providerId: 'bank-b', approvalId: 'ap-rej', policyMarker: 'pm-1' });
+  const rejectedDecision = decideRound(rejected.state, { actorId: DEC, commandId: cmd(), now: NOW, providerId: 'bank-b', approvalId: 'ap-rej', policyMarker: 'pm-1' });
   assert.match(rejectedDecision.reason, /não está aprovada/);
-  const otherPolicy = decideRound(approved.state, { commandId: cmd(), now: NOW, providerId: 'bank-a', approvalId: 'ap-v1', policyMarker: 'pm-2' });
+  const otherPolicy = decideRound(approved.state, { actorId: DEC, commandId: cmd(), now: NOW, providerId: 'bank-a', approvalId: 'ap-v1', policyMarker: 'pm-2' });
   assert.match(otherPolicy.reason, /outra política/);
-  const otherInstitution = decideRound(approved.state, { commandId: cmd(), now: NOW, providerId: 'bank-b', approvalId: 'ap-v1', policyMarker: 'pm-1' });
+  const otherInstitution = decideRound(approved.state, { actorId: DEC, commandId: cmd(), now: NOW, providerId: 'bank-b', approvalId: 'ap-v1', policyMarker: 'pm-1' });
   assert.match(otherInstitution.reason, /não corresponde/);
-  const duplicate = recordApproval(approved.state, { commandId: cmd(), now: NOW, providerId: 'bank-a', approvalId: 'ap-v1', status: 'approved', policyMarker: 'pm-1' });
+  const duplicate = recordApproval(approved.state, { actorId: APR, commandId: cmd(), now: NOW, providerId: 'bank-a', approvalId: 'ap-v1', status: 'approved', policyMarker: 'pm-1' });
   assert.match(duplicate.reason, /já registrada/);
-  const exact = decideRound(approved.state, { commandId: cmd(), now: NOW, providerId: 'bank-a', approvalId: 'ap-v1', policyMarker: 'pm-1' });
+  const exact = decideRound(approved.state, { actorId: DEC, commandId: cmd(), now: NOW, providerId: 'bank-a', approvalId: 'ap-v1', policyMarker: 'pm-1' });
   assert.equal(exact.ok, true, exact.reason);
 });
 
@@ -312,13 +315,13 @@ test('aprovação exigida pela política vigente vale mesmo se a rodada foi cria
   let state = openRound({ approvalRequired: false });
   state = offer(state, 'bank-a', {}).state;
   state = closeRound(state, { commandId: cmd(), now: NOW }).state;
-  const blocked = decideRound(state, { commandId: cmd(), now: NOW, providerId: 'bank-a', policyRequired: true, policyMarker: 'pm-1' });
+  const blocked = decideRound(state, { actorId: DEC, commandId: cmd(), now: NOW, providerId: 'bank-a', policyRequired: true, policyMarker: 'pm-1' });
   assert.match(blocked.reason, /aprovação/);
 });
 
 test('escopo: só crédito, só condições suportadas e tipos numéricos exatos', () => {
   const base = { id: 'r7', rfqId: 'q', rfqRevision: 1, rfqStatus: 'open', number: 1, deadline: DEADLINE, institutions: ['bank-a'], commandId: cmd(), now: NOW };
-  assert.match(createRound({ ...base, rfqProduct: 'acquiring' }).reason, /apenas para solicitações de crédito/);
+  assert.match(createRound({ createdBy: REQ, ...base, rfqProduct: 'acquiring' }).reason, /apenas para solicitações de crédito/);
   assert.match(validateTerms(terms({ grace_months: 3 })).reason, /fora do escopo/);
   assert.match(validateTerms(terms({ index: 'cdi' })).reason, /fora do escopo/);
   assert.equal(validateTerms(terms({ amortization: 'annuity' })).ok, false);
@@ -328,7 +331,7 @@ test('escopo: só crédito, só condições suportadas e tipos numéricos exatos
 });
 
 test('visibilidade: rascunho é invisível para instituições, inclusive convidadas; empresa vê tudo', () => {
-  const created = createRound({ id: 'r8', rfqId: 'q', rfqProduct: 'credit', rfqStatus: 'open', rfqRevision: 2, number: 1, deadline: DEADLINE, institutions: ['bank-a'], commandId: cmd(), now: NOW });
+  const created = createRound({ createdBy: REQ, id: 'r8', rfqId: 'q', rfqProduct: 'credit', rfqStatus: 'open', rfqRevision: 2, number: 1, deadline: DEADLINE, institutions: ['bank-a'], commandId: cmd(), now: NOW });
   assert.deepEqual(viewFor(created.state, { role: 'institution', providerId: 'bank-a' }, NOW), { visible: false });
   assert.equal(viewFor(created.state, { role: 'company' }, NOW).visible, true);
 });
@@ -346,9 +349,47 @@ test('aprovação é controle interno da empresa: não aparece no histórico da 
   let state = openRound();
   state = offer(state, 'bank-a', {}).state;
   state = closeRound(state, { commandId: cmd(), now: NOW }).state;
-  state = recordApproval(state, { commandId: cmd(), now: NOW, providerId: 'bank-a', approvalId: 'ap-x', status: 'approved', policyMarker: 'pm-1' }).state;
+  state = recordApproval(state, { actorId: APR, commandId: cmd(), now: NOW, providerId: 'bank-a', approvalId: 'ap-x', status: 'approved', policyMarker: 'pm-1' }).state;
   const view = viewFor(state, { role: 'institution', providerId: 'bank-a' }, NOW);
   assert.equal(view.history.some((e) => e.type === 'approval_recorded'), false);
   assert.equal(JSON.stringify(view).includes('ap-x'), false);
   assert.equal(viewFor(state, { role: 'company' }, NOW).approvals.length, 1);
+});
+
+test('segregação de funções: solicitante, aprovador e decisor são pessoas distintas quando há aprovação (ARA-40)', () => {
+  const offered = offer(openRound(), 'bank-a', {}, NOW).state;
+  // Solicitante não aprova a própria rodada.
+  const selfApproval = recordApproval(offered, { actorId: REQ, commandId: cmd('self'), now: AFTER, providerId: 'bank-a', approvalId: 'ap-self', status: 'approved', policyMarker: 'pm-1' });
+  assert.equal(selfApproval.ok, false);
+  assert.match(selfApproval.reason, /solicitante não aprova/);
+  const approved = recordApproval(offered, { actorId: APR, commandId: cmd('approve'), now: AFTER, providerId: 'bank-a', approvalId: 'ap-1', status: 'approved', policyMarker: 'pm-1' });
+  assert.equal(approved.ok, true, approved.reason);
+  // Aprovador não decide a rodada que aprovou; solicitante não decide rodada que exige aprovação.
+  const approverDecides = decideRound(approved.state, { actorId: APR, commandId: cmd('d-apr'), now: AFTER, providerId: 'bank-a', approvalId: 'ap-1', policyMarker: 'pm-1' });
+  assert.equal(approverDecides.ok, false);
+  assert.match(approverDecides.reason, /aprovador não decide/);
+  const requesterDecides = decideRound(approved.state, { actorId: REQ, commandId: cmd('d-req'), now: AFTER, providerId: 'bank-a', approvalId: 'ap-1', policyMarker: 'pm-1' });
+  assert.equal(requesterDecides.ok, false);
+  assert.match(requesterDecides.reason, /solicitante não decide/);
+  // Decisor distinto, com a aprovação que confere, decide.
+  const decided = decideRound(approved.state, { actorId: DEC, commandId: cmd('d-dec'), now: AFTER, providerId: 'bank-a', approvalId: 'ap-1', policyMarker: 'pm-1' });
+  assert.equal(decided.ok, true, decided.reason);
+  assert.equal(decided.state.state, 'decided');
+  assert.equal(decided.state.approvals[0].approved_by, APR);
+});
+
+test('segregação: sem exigência de aprovação, o caminho atual permanece (solicitante decide sem aprovação)', () => {
+  const offered = offer(openRound({ approvalRequired: false }), 'bank-a', {}, NOW).state;
+  const decided = decideRound(offered, { actorId: REQ, commandId: cmd('d-noapr'), now: AFTER, providerId: 'bank-a', policyMarker: 'pm-1' });
+  assert.equal(decided.ok, true, decided.reason);
+  assert.equal(decided.state.decision.approval_id, null);
+});
+
+test('segregação: criação sem solicitante identificado e ações sem ator são recusadas', () => {
+  const orphan = createRound({ id: 'r-orphan', rfqId: 'rfq-1', rfqProduct: 'credit', rfqStatus: 'open', rfqRevision: 2, number: 1, deadline: DEADLINE, institutions: ['bank-a'], commandId: cmd('o'), now: NOW });
+  assert.equal(orphan.ok, false);
+  assert.match(orphan.reason, /solicitante/);
+  const offered = offer(openRound(), 'bank-a', {}, NOW).state;
+  assert.equal(recordApproval(offered, { commandId: cmd('no-actor'), now: AFTER, providerId: 'bank-a', approvalId: 'ap-x', status: 'approved', policyMarker: 'pm-1' }).ok, false);
+  assert.equal(decideRound(offered, { commandId: cmd('no-actor-d'), now: AFTER, providerId: 'bank-a', policyMarker: 'pm-1' }).ok, false);
 });
