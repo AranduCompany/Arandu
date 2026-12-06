@@ -38,3 +38,17 @@ Lógica: `lib/finance/negotiation-board.mjs` (teste `scripts/test-finance-negoti
 Convite recusado, revogado ou expirado não conta como espera (o "Aguardando instituições" do Painel contava; corrigido). Propostas externas não entram nesta regra porque a lista não as carrega — o Quadro de respostas continua sendo a visão completa (handoff 2 abaixo reduziria essa diferença).
 
 A lista ganhou o filtro "De quem é a vez" (`?vez=company|institution|approver`).
+
+## Segregação de funções na decisão (ARA-40, fatia 1)
+
+Quando a decisão exige aprovação (`approval_required` ou política vigente), três papéis são pessoas distintas:
+
+| Papel | Quem é | Regra no banco (`docs/supabase-financial-negotiation-sod.sql`) |
+|---|---|---|
+| Solicitante | quem criou a rodada (`created_by`) | não aprova a própria rodada; não decide rodada que exige aprovação |
+| Aprovador | quem registrou a aprovação (`created_by` da aprovação) | não decide a rodada que aprovou |
+| Decisor | quem chama a decisão | distinto dos dois anteriores |
+
+Sem exigência de aprovação, o caminho anterior permanece. Erros de segregação voltam como `403` com código `negotiation_segregation_of_duties`. Espelho executável: `lib/finance/negotiation-rounds.mjs` (`createdBy`, `actorId`, `approved_by`). Testes: `tests/database/financial-negotiation-sod.sql` e `tests/unit/procurement/negotiation-rounds.test.mjs`.
+
+**Ainda não coberto nesta fatia** (ARA-40, próximas entregas): a aprovação da mesa ainda não passa pelo motor corporativo `fin_approval_requests`, porque ele exige proposta (`fin_proposals`) e a oferta da rodada não é uma proposta; a vinculação da decisão à decisão da RFQ (`fin_record_decision`); geração de contrato e obrigações; compatibilidade com split award; exportação de governança; e E2E de duas instituições com tentativas de acesso indevido.
