@@ -157,6 +157,8 @@ export function makeExec({ cwd = process.cwd(), secrets = [], log = (line) => pr
     const failed = Boolean(result.error) || result.status !== 0;
     const out = sanitize(`${failed ? result.stdout || '' : ''}${result.stderr || ''}`, secrets);
     if (out.trim()) log(out.trim().split('\n').slice(-200).map((l) => `  [${stage}] ${l}`).join('\n'));
+    // Sucesso também fica registrado (sem stdout e sem argumentos: a URL leva senha).
+    if (!failed) log(`  [${stage}] ok (${path.basename(command)})`);
     if (!allowFail && (result.error || result.status !== 0)) {
       const blocked = /BLOQUEADO \(([A-Z_]+)\)/.exec(out)?.[1] || /\(((?:RECOVERY|STORAGE)_[A-Z_]+)\)/.exec(out)?.[1];
       stop(stage, blocked || 'STEP_FAILED', `Etapa ${stage} falhou (${command} ${args[0] || ''}); nada posterior foi executado.`);

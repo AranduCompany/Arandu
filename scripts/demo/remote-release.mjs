@@ -17,6 +17,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { makeExec, disposablePostgres, releaseGateChain, validateSourceUrl, pgEnv, sanitize, OrchestratorStop } from '../recovery/orchestrate.mjs';
 import { DEMO_REF, selectPendingSections, guardPrefix, transactionBody } from '../../lib/release-migration-guard.mjs';
+import { planRollbackChain, executeRollbackChain, RollbackChainError } from '../../lib/release-rollback-chain.mjs';
 import { DEMO_EMAIL_DOMAINS } from '../../lib/finance/demo-guard.mjs';
 import { PATHS, POLICY_VERSION, recoveryPath, classifyData, nonRegenerableState, decideDemoRelease } from '../../lib/demo-recovery-policy.mjs';
 
@@ -59,6 +60,7 @@ export function rehearse({ exec, sourceEnv, planned, workDir, postgres = disposa
   const at = now();
   const gate = releaseGateChain({ exec, sourceEnv, store: workDir, root, schema: planned.schema_version, postgres, at, dryRun: false });
   const checks = { restore: 'PASS' };
+  let rollbackTrace = [];
   const target = postgres(exec, { label: 'rehearsal' });
   const t = { ...pgEnv(target.url), PGSSLMODE: 'disable' }; // loopback descartável
   const psql = (stage, args) => exec(stage, 'psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', ...args], { env: t });
@@ -89,15 +91,26 @@ export function rehearse({ exec, sourceEnv, planned, workDir, postgres = disposa
     const atomic = (stage, expectedBefore, file) => exec(stage, 'psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-1'],
       { env: t, input: `${guardPrefix(expectedBefore)}\n-- ${file}\n${transactionBody(fs.readFileSync(path.join(root, file), 'utf8'), file)}\n` });
     const apply = () => { for (const m of planned.pending) { atomic('migrations', m.expectedBefore, m.file); if (marker() !== m.expectedAfter) stop('migrations', 'MIGRATION_MARKER_MISMATCH', `${m.file} não gravou ${m.expectedAfter}.`); } };
+    // Encadeamento dos rollbacks previsto ANTES de qualquer escrita: contrato de
+    // cada arquivo lido do SQL (versionado ou legado) e marcadores coerentes.
+    let rollbackPlan;
+    try {
+      rollbackPlan = planRollbackChain({ pending: planned.pending, origin: planned.schema_version,
+        rollbackSql: (m) => { if (!fs.existsSync(path.join(root, m.rollback))) stop('rollback', 'ROLLBACK_MISSING', `${m.rollback} ausente.`); return fs.readFileSync(path.join(root, m.rollback), 'utf8'); } });
+    } catch (error) { if (error instanceof RollbackChainError) stop('rollback', error.code, error.message); throw error; }
     apply(); checks.migrations_applied = 'PASS';
     psql('probes', ['-f', path.join(root, 'ops/sql/post-migration-probes.sql')]); checks.post_migration_probes = 'PASS';
     psql('canary', ['-f', path.join(root, 'ops/sql/pilot-isolation-canary.sql')]); checks.isolation_canary = 'PASS';
-    for (const m of [...planned.pending].reverse()) { if (!fs.existsSync(path.join(root, m.rollback))) stop('rollback', 'ROLLBACK_MISSING', `${m.rollback} ausente.`); atomic('rollback', planned.pending.at(-1).expectedAfter, m.rollback); }
-    // Os rollbacks versionados não regravam schema_version; só na cópia
-    // descartável o marcador volta ao da origem, para a reaplicação passar pelo
-    // mesmo guard (lock + marcador) do apply hospedado.
-    if (!/^financial-[a-z0-9-]+$/.test(planned.schema_version)) stop('rollback', 'PLAN_INVALID', 'Marcador de origem inválido.');
-    psql('rollback', ['-1', '-c', `update public.fin_settings set value = '${planned.schema_version}' where key = 'schema_version'`]);
+    // Cada arquivo: guard do marcador previsto + rollback na mesma transação; o
+    // marcador observado é conferido depois. Só a cópia volta à origem, e só se o
+    // estado previsto for o observado (mesma transação, sob advisory lock).
+    try {
+      rollbackTrace = executeRollbackChain({ plan: rollbackPlan, now,
+        rollbackAtomic: (step) => atomic('rollback', step.before, step.rollback),
+        resetAtomic: (from, to) => exec('rollback', 'psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-1'], { env: t,
+          input: `${guardPrefix(from)}\nupdate public.fin_settings set value = '${to}', updated_at = now() where key = 'schema_version';\n` }),
+        readMarker: marker });
+    } catch (error) { if (error instanceof RollbackChainError) stop('rollback', error.code, error.message); throw error; }
     checks.rollback = 'PASS';
     apply();
     psql('probes', ['-f', path.join(root, 'ops/sql/post-migration-probes.sql')]); checks.reapply = 'PASS';
@@ -106,7 +119,7 @@ export function rehearse({ exec, sourceEnv, planned, workDir, postgres = disposa
   return { result: 'passed', generated_at: at.toISOString(), source_ref: DEMO_REF, source_schema: planned.schema_version,
     snapshot_sha256: gate.backup_sha256, snapshot_file: gate.backup_file, release_gate: gate,
     restore: { backup_sha256: report.backupSha256, generated_at: report.generatedAt }, bundle_sha256: planned.bundle_sha256,
-    pending: planned.pending.map(({ file, sha256 }) => ({ file, sha256 })), checks,
+    pending: planned.pending.map(({ file, sha256 }) => ({ file, sha256 })), checks, rollback_trace: rollbackTrace,
     scope: { restored: 'public schema (data + constraints) with auth.users id placeholders', not_restored: 'Auth content, Storage binaries (see full recovery #365)' } };
 }
 
