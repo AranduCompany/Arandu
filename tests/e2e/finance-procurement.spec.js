@@ -545,7 +545,7 @@ test('cenário comum de crédito: cronograma PRICE, SAC e pagamento único, recu
   await page.goto(`/finance/rfq.html?id=${RFQ}`);
   await page.getByRole('tab', { name: 'Comparação' }).click();
   const panel = page.locator('#common-credit-scenario');
-  await panel.locator('summary').click();
+  await panel.locator(':scope > summary').click();
   await panel.getByLabel('Valor (R$)').fill('100000');
   await panel.getByLabel('Prazo (meses)').fill('12');
   await panel.getByRole('button', { name: 'Calcular cenário comum' }).click();
@@ -2001,6 +2001,48 @@ test('11.3 convites da RFQ: proposta retirada aparece como retirada e não entra
   await expect(card.locator('[data-provider="x1"]')).toContainText('Respondeu');
 });
 
+
+test('simulação CDI compara prefixado e informa premissas no celular', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockSession(page, { data: overview() });
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  await page.getByRole('tab', { name: 'Comparação' }).click();
+  await page.locator('#common-credit-scenario > summary').click();
+  const panel = page.locator('#indexed-credit-simulator');
+  await panel.locator(':scope > summary').click();
+  await panel.getByLabel('Principal (R$)').fill('1000');
+  await panel.getByLabel('Prazo simulado (meses)').fill('2');
+  await panel.getByLabel('Data inicial (dia 1 a 28)').fill('2024-01-02');
+  await panel.getByLabel('CDI projetado (% ao ano; só projeção)').fill('10.5');
+  await panel.getByLabel('Spread efetivo (% ao ano)').fill('2');
+  await panel.getByLabel('Taxa prefixada (% ao mês)').fill('1');
+  await panel.getByLabel('Fonte da projeção e calendário').fill('Cenário de teste');
+  await panel.getByLabel('Feriados ISO separados por vírgula, ou nenhum').fill('2024-02-12, 2024-02-13');
+  await panel.getByRole('button', { name: 'Simular estruturas' }).click();
+  await expect(panel).toContainText('Projeção informada, não garantida');
+  await expect(panel).toContainText('Prefixado informado');
+  await expect(panel).toContainText('Cenário de teste');
+  await expect(panel.locator('tbody tr')).toHaveCount(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  await panel.getByLabel('Feriados ISO separados por vírgula, ou nenhum').fill('');
+  await panel.getByRole('button', { name: 'Simular estruturas' }).click();
+  await expect(panel.getByRole('alert')).toContainText('Informe os feriados');
+  await panel.getByLabel('Tipo de trajetória CDI').selectOption('observed');
+  await panel.getByLabel('Data inicial (dia 1 a 28)').fill('2024-02-01');
+  await panel.getByLabel('Prazo simulado (meses)').fill('1');
+  await panel.getByLabel('Referência da série histórica (só histórico)').fill('2024-02-29');
+  await panel.getByLabel('Feriados ISO separados por vírgula, ou nenhum').fill('2024-02-12, 2024-02-13');
+  const observations = [];
+  for (let t = Date.UTC(2024, 1, 1); t < Date.UTC(2024, 2, 1); t += 86400000) {
+    const d = new Date(t), key = d.toISOString().slice(0, 10);
+    if (![0, 6].includes(d.getUTCDay()) && !['2024-02-12', '2024-02-13'].includes(key)) observations.push(`${key}=0.00041957`);
+  }
+  await panel.getByLabel('Taxas históricas: uma linha AAAA-MM-DD=fração diária').fill(observations.join('\n'));
+  await panel.getByRole('button', { name: 'Simular estruturas' }).click();
+  await expect(panel).toContainText('Série histórica informada pelo usuário, não verificada');
+  await expect(panel.locator('tbody tr')).toHaveCount(1);
+});
+
 test('cronograma permite estimar valor presente e recusa taxa ausente', async ({ page }) => {
   const data = overview();
   for (const proposal of data.rfqs[0].proposals) Object.assign(proposal.terms, { amortization: 'price', fees_amount: 0, grace_months: 0 });
@@ -2008,7 +2050,7 @@ test('cronograma permite estimar valor presente e recusa taxa ausente', async ({
   await page.goto(`/finance/rfq.html?id=${RFQ}`);
   await page.getByRole('tab', { name: 'Comparação' }).click();
   const panel = page.locator('#common-credit-scenario');
-  await panel.locator('summary').click();
+  await panel.locator(':scope > summary').click();
   await panel.getByLabel('Valor (R$)').fill('100000');
   await panel.getByLabel('Prazo (meses)').fill('12');
   await panel.getByRole('button', { name: 'Calcular cenário comum' }).click();

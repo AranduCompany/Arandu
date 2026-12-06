@@ -24,3 +24,14 @@ test('exemplo PRICE do Banco Central: primeira parcela publicada e VP com descon
   assert.equal(x.rows[0].present_value, 500.36); // 507,87 / 1,015, meio para cima
   assert.equal(x.total, 20000.01); // soma de cada VP arredondado, incluindo resíduo do cronograma
 });
+test('VP desconta cronogramas com taxas variáveis para os três sistemas', () => {
+  // Principal 1000, taxas de 10% e 20%: PRICE e SAC pagam 600 em cada período;
+  // bullet capitaliza 1000 × 1,1 × 1,2. Desconto de 10% e tarifa inicial de 10.
+  for (const system of ['price', 'sac', 'bullet']) {
+    const x = presentValueSchedule({ system, principal:1000, monthlyRatePct:0, periodRatesPct:[10, 20], termMonths:2, feesAmount:10 }, 10);
+    assert.equal(x.ok, true);
+    assert.deepEqual(x.rows.map(({ cash_flow, present_value }) => [cash_flow, present_value]), system === 'bullet' ? [[0, 0], [1320, 1090.91]] : [[600, 545.45], [600, 495.87]]);
+    assert.equal(x.total, system === 'bullet' ? 1100.91 : 1051.32);
+  }
+  assert.equal(presentValueSchedule({ ...input, periodRatesPct:[1, 2] }, 10).ok, false);
+});
