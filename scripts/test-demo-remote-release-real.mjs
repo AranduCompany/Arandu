@@ -80,7 +80,9 @@ try {
   const planned = plan({ exec, sourceEnv: demo.env, declaredEnvironment: 'demo', connectionRef: DEMO_REF });
   assert.equal(planned.path, PATHS.demo);
   assert.equal(planned.classification.fictitious, true, JSON.stringify(planned.classification));
-  assert.deepEqual(planned.pending.map((p) => p.file), ['docs/supabase-financial-invite-integrity.sql', 'docs/supabase-financial-demo-pool-integrity.sql']);
+  // Cadeia real a partir de arandu-10-1: dois legados (invite, demo-pool) e quatro versionados.
+  assert.deepEqual(planned.pending.map((p) => p.file), ['docs/supabase-financial-invite-integrity.sql', 'docs/supabase-financial-demo-pool-integrity.sql',
+    'docs/supabase-financial-split-award.sql', 'docs/supabase-financial-negotiation-rounds.sql', 'docs/supabase-financial-negotiation-rounds-list.sql', 'docs/supabase-financial-negotiation-sod.sql']);
   assert.equal(planned.non_regenerable.present, true); assert.equal(planned.non_regenerable.claimed_valid, 1);
   assert.equal(planned.inventory.storage.objects, 2); assert.equal(planned.inventory.users.workspace_accounts, 1);
   assert.equal(plan({ exec, sourceEnv: demo.env, declaredEnvironment: 'production', connectionRef: DEMO_REF }).path, PATHS.full);
@@ -89,6 +91,11 @@ try {
   // ---------------------------------------------------- ensaio na cópia
   const evidence = rehearse({ exec, sourceEnv: demo.env, planned, workDir: path.join(work, 'run'), postgres: pg });
   assert.deepEqual(evidence.checks, { restore: 'PASS', migrations_applied: 'PASS', post_migration_probes: 'PASS', isolation_canary: 'PASS', rollback: 'PASS', reapply: 'PASS' });
+  // Trilha: seis rollbacks em ordem inversa (cada um conferido) + reset da cópia à origem.
+  assert.equal(evidence.rollback_trace.length, 7, JSON.stringify(evidence.rollback_trace.map((t) => t.migration)));
+  assert.deepEqual(evidence.rollback_trace.map((t) => t.migration).slice(0, 2), ['supabase-financial-negotiation-sod.sql', 'supabase-financial-negotiation-rounds-list.sql']);
+  assert.ok(evidence.rollback_trace.every((t) => t.result === 'PASS' && t.observed_after === t.expected_after && t.started_at && t.finished_at));
+  assert.equal(evidence.rollback_trace.at(-1).migration, 'copy-reset-to-origin');
   assert.equal(evidence.restore.backup_sha256, evidence.snapshot_sha256);
   assert.equal(val(demo.env, "select value from fin_settings where key='schema_version'"), 'financial-arandu-10-1', 'origem só lida');
   assert.equal(protectedDigest(), before, 'ensaio não altera a origem');
@@ -150,7 +157,7 @@ try {
     '--restore-evidence=reports/backup-restore-verification.json', '--apply'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: os.homedir(),
     ARANDU_DATABASE_URL: url, ARANDU_STAGING_DATABASE_URL: url, ARANDU_BACKUP_PATH: evidence.snapshot_file, PGSSLMODE: 'disable' } });
   assert.equal(applied.status, 0, (applied.stdout + applied.stderr).replaceAll(new URL(demo.url).password, '***').slice(-1500));
-  assert.equal(val(demo.env, "select value from fin_settings where key='schema_version'"), 'financial-demo-pool-integrity-1');
+  assert.equal(val(demo.env, "select value from fin_settings where key='schema_version'"), 'financial-negotiation-sod-1');
   { const after = protectedDigest(); assert.equal(after, before, `baseline, visitante, Storage e sessão válida intactos após o apply: ${['orgs','users','workspaces','storage','events'].filter((_, i) => after.split(':')[i] !== before.split(':')[i])}`); }
   // O --apply recusa evidência de outro backup (hash trocado) e vencida.
   fs.appendFileSync(evidence.snapshot_file, 'x');
@@ -158,7 +165,7 @@ try {
     '--operator=demo-release-test', `--backup-reference=${evidence.release_gate.backup_reference}`, `--restore-reference=${evidence.release_gate.restore_reference}`, '--apply'],
     { encoding: 'utf8', env: { PATH: process.env.PATH, ARANDU_DATABASE_URL: url, ARANDU_STAGING_DATABASE_URL: url, ARANDU_BACKUP_PATH: evidence.snapshot_file, PGSSLMODE: 'disable' } });
   assert.notEqual(swapped.status, 0);
-  console.log(`Demo remote release (real, Supabase PG17 + GoTrue + Storage descartáveis): plan DEMO_PROPORTIONAL com 2 pendentes; ensaio ${Object.keys(evidence.checks).length}/6 PASS sem tocar a origem; NO-GO específico para sessão válida sem destino, lock alheio, evidência vencida/trocada/incompleta, dados desconhecidos, ambiente não Demo e autorização ausente; --apply real com o mesmo backup aplicou as 2 migrations preservando baseline, visitante, sessão e Storage; hash trocado recusado.`);
+  console.log(`Demo remote release (real, Supabase PG17 + GoTrue + Storage descartáveis): plan DEMO_PROPORTIONAL com 6 pendentes (2 legados + 4 versionados); ensaio ${Object.keys(evidence.checks).length}/6 PASS sem tocar a origem; NO-GO específico para sessão válida sem destino, lock alheio, evidência vencida/trocada/incompleta, dados desconhecidos, ambiente não Demo e autorização ausente; --apply real com o mesmo backup aplicou as 2 migrations preservando baseline, visitante, sessão e Storage; hash trocado recusado.`);
 } finally {
   for (const name of auxiliary) spawnSync('docker', ['rm', '-f', name]);
   for (const c of containers) c.close();

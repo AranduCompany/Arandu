@@ -950,6 +950,7 @@ for_each_db loop_step_21 "$clean_db" "$upgrade_db" "$fresh_db"
 
 # Executor de migrations hospedadas: lock, marcador real e rollback integral.
 (cd "$root_dir" && node tests/database/release-migration-guard.mjs "$base_url")
+(cd "$root_dir" && node tests/database/release-rollback-chain.mjs "$base_url")
 
 # Arandu 10.2: reconciliação de schema (compatible/incremental/partial/divergent)
 # contra PostgreSQL real, num banco próprio e descartável.
