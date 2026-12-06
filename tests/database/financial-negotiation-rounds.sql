@@ -12,7 +12,8 @@ insert into auth.users(id,email,email_confirmed_at) values
  ('00000000-0000-4000-8000-000000ab0004','nr-provider-a@example.invalid',now()),
  ('00000000-0000-4000-8000-000000ab0005','nr-provider-b@example.invalid',now()),
  ('00000000-0000-4000-8000-000000ab0006','nr-outsider@example.invalid',now()),
- ('00000000-0000-4000-8000-000000ab0007','nr-provider-c@example.invalid',now());
+ ('00000000-0000-4000-8000-000000ab0007','nr-provider-c@example.invalid',now()),
+ ('00000000-0000-4000-8000-000000ab0008','nr-finance-decider@example.invalid',now());
 
 insert into public.fin_organizations(id,legal_name,kind,created_by) values
  ('00000000-0000-4000-8000-000000ab0101','Negotiation buyer','BUYER','00000000-0000-4000-8000-000000ab0001'),
@@ -24,6 +25,7 @@ insert into public.fin_members(organization_id,user_id,role) values
  ('00000000-0000-4000-8000-000000ab0101','00000000-0000-4000-8000-000000ab0001','admin'),
  ('00000000-0000-4000-8000-000000ab0101','00000000-0000-4000-8000-000000ab0002','finance_manager'),
  ('00000000-0000-4000-8000-000000ab0101','00000000-0000-4000-8000-000000ab0003','analyst'),
+ ('00000000-0000-4000-8000-000000ab0101','00000000-0000-4000-8000-000000ab0008','finance_manager'),
  ('00000000-0000-4000-8000-000000ab0102','00000000-0000-4000-8000-000000ab0004','provider_user'),
  ('00000000-0000-4000-8000-000000ab0103','00000000-0000-4000-8000-000000ab0005','provider_user'),
  ('00000000-0000-4000-8000-000000ab0104','00000000-0000-4000-8000-000000ab0007','provider_user');
@@ -215,11 +217,14 @@ select pg_temp.nr_error(format($q$select public.fin_negotiation_close(%L, null, 
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000ab0003',true);
 select pg_temp.nr_error(format($q$select public.fin_negotiation_record_approval(%L, '00000000-0000-4000-8000-000000ab0201', '00000000-0000-4000-8000-000000ab0a01', 'approved', null, 'ap-analyst')$q$, pg_temp.nr('round')), 'forbidden');
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000ab0002',true);
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000ab0001',true);
 select pg_temp.nr_error(format($q$select public.fin_negotiation_record_approval(%L, '00000000-0000-4000-8000-000000ab0203', '00000000-0000-4000-8000-000000ab0a09', 'approved', null, 'ap-c')$q$, pg_temp.nr('round')), 'not invited');
 select public.fin_negotiation_record_approval(pg_temp.nr('round'), '00000000-0000-4000-8000-000000ab0201', '00000000-0000-4000-8000-000000ab0a01', 'approved', null, 'ap-a');
 select pg_temp.nr_error(format($q$select public.fin_negotiation_record_approval(%L, '00000000-0000-4000-8000-000000ab0201', '00000000-0000-4000-8000-000000ab0a01', 'approved', null, 'ap-dup')$q$, pg_temp.nr('round')), 'already recorded');
 
--- Aprovação da instituição A não serve para decidir B.
+-- Aprovação da instituição A não serve para decidir B. Decisor (0008) é distinto do
+-- solicitante (0002) e do aprovador (0001), como exige a segregação de funções.
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000ab0008',true);
 select pg_temp.nr_error(format($q$select public.fin_negotiation_decide(%L, '00000000-0000-4000-8000-000000ab0202', '00000000-0000-4000-8000-000000ab0a01', null, 'dec-cross')$q$, pg_temp.nr('round')), 'does not match');
 select public.fin_negotiation_decide(pg_temp.nr('round'), '00000000-0000-4000-8000-000000ab0201', '00000000-0000-4000-8000-000000ab0a01', null, 'dec-a');
 select pg_temp.nr_error(format($q$select public.fin_negotiation_decide(%L, '00000000-0000-4000-8000-000000ab0201', '00000000-0000-4000-8000-000000ab0a01', null, 'dec-again')$q$, pg_temp.nr('round')), 'only a closed round can be decided');
@@ -297,15 +302,15 @@ reset role;
 insert into public.fin_approval_policies(organization_id, required_for_decision, updated_by, updated_at)
   values ('00000000-0000-4000-8000-000000ab0101', false, '00000000-0000-4000-8000-000000ab0001', clock_timestamp() - interval '1 hour');
 set role authenticated;
-select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000ab0002',true);
--- Sem aprovação e com a política sem exigência, a rodada 2 decide sem aprovação (o caminho legítimo).
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000ab0001',true);
+-- Aprovador (0001) distinto do solicitante (0002). Sem exigência de política, a rodada 2 decide sem aprovação (o caminho legítimo).
 select public.fin_negotiation_record_approval(pg_temp.nr('round2'), '00000000-0000-4000-8000-000000ab0202', '00000000-0000-4000-8000-000000ab0a02', 'approved', null, 'r2-ap-b');
 
 reset role;
 update public.fin_approval_policies set required_for_decision = true, updated_at = clock_timestamp()
   where organization_id = '00000000-0000-4000-8000-000000ab0101';
 set role authenticated;
-select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000ab0002',true);
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000ab0008',true);
 -- A política mudou depois da aprovação: a aprovação antiga não vale mais.
 select pg_temp.nr_error(format($q$select public.fin_negotiation_decide(%L, '00000000-0000-4000-8000-000000ab0202', '00000000-0000-4000-8000-000000ab0a02', null, 'r2-dec-policy')$q$, pg_temp.nr('round2')), 'another policy');
 
@@ -313,7 +318,7 @@ select pg_temp.nr_error(format($q$select public.fin_negotiation_decide(%L, '0000
 reset role;
 update public.fin_rfqs set revision = 2 where id = '00000000-0000-4000-8000-000000ab0301';
 set role authenticated;
-select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000ab0002',true);
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000ab0008',true);
 select pg_temp.nr_error(format($q$select public.fin_negotiation_decide(%L, '00000000-0000-4000-8000-000000ab0202', '00000000-0000-4000-8000-000000ab0a02', null, 'r2-dec-rev')$q$, pg_temp.nr('round2')), 'rfq revision changed');
 
 -- ---- prazo autoritativo ------------------------------------------------------

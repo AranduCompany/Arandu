@@ -934,6 +934,20 @@ loop_step_20() {
 }
 for_each_db loop_step_20 "$clean_db" "$upgrade_db" "$fresh_db"
 
+# Segregação de funções da mesa (ARA-40): aplicação, teste adversarial, rollback integral,
+# reaplicação e reteste da mesa (rounds) com a regra nova, nos três bancos. Só roda depois
+# da listagem (step 20).
+loop_step_21() {
+  apply_file "$current_db" "docs/supabase-financial-negotiation-sod.sql"
+  apply_file "$current_db" "tests/database/financial-negotiation-sod.sql"
+  apply_file "$current_db" "docs/rollback/supabase-financial-negotiation-sod.rollback.sql"
+  apply_file "$current_db" "docs/supabase-financial-negotiation-sod.sql"
+  apply_file "$current_db" "tests/database/financial-negotiation-sod.sql"
+  apply_file "$current_db" "tests/database/financial-negotiation-rounds.sql"
+  [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-negotiation-sod-1 ]] || exit 1
+}
+for_each_db loop_step_21 "$clean_db" "$upgrade_db" "$fresh_db"
+
 # Executor de migrations hospedadas: lock, marcador real e rollback integral.
 (cd "$root_dir" && node tests/database/release-migration-guard.mjs "$base_url")
 
