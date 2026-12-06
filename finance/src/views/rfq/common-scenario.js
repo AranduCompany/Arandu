@@ -6,7 +6,7 @@
 import { el, money } from '../../core.js';
 import { button, field, mutedText } from '../../ui.js';
 import { commonCreditScenarios, validateCommonScenario, MAX_COMMON_SCENARIOS, COMMON_SCENARIO_NOTICE } from '../../../../lib/finance/credit-scenario.mjs';
-import { buildAmortizationSchedule } from '../../../../lib/finance/amortization.mjs';
+import { buildAmortizationSchedule, presentValueSchedule } from '../../../../lib/finance/amortization.mjs';
 
 // Parcela exibida: PRICE tem parcela única; SAC começa na maior e termina na menor;
 // pagamento único aparece como um só pagamento no vencimento.
@@ -44,6 +44,19 @@ function scheduleDetails(row) {
       el('td', { class: 'num', dataset: { label: 'Parcela' }, text: line.installment ? money(line.installment) : '—' }),
       el('td', { class: 'num', dataset: { label: 'Saldo final' }, text: money(line.closing_balance) })
     ]));
+    const discount = el('input', { class: 'input', type: 'text', inputmode: 'decimal' });
+    const pvResult = el('div', { 'aria-live': 'polite' });
+    discount.addEventListener('input', () => pvResult.replaceChildren());
+    const calculatePresentValue = () => {
+      const value = presentValueSchedule({ system: inputs.amortization, principal: inputs.offered_amount, monthlyRatePct: inputs.interest_rate_month, termMonths: inputs.term_months, feesAmount: inputs.fees_amount }, discount.value.trim().replace(',', '.'));
+      if (!value.ok) { pvResult.replaceChildren(el('p', { role: 'alert', class: 'callout callout-error compact', text: value.reason })); return; }
+      pvResult.replaceChildren(el('p', { text: `Valor presente estimado: ${money(value.total)} (inclui ${money(value.fees_at_start)} de tarifas à vista). Taxa de desconto: ${value.discount_rate_month_pct}% ao mês.` }),
+        el('p', { class: 'small muted', text: 'Cada parcela é descontada até o período inicial e arredondada em centavos, meio para cima; o total soma esses valores e a tarifa à vista. Não é CET nem valor de liquidação antecipada.' }),
+        el('div', { class: 'table-scroll' }, [el('table', { class: 'data-table' }, [
+          el('thead', {}, el('tr', {}, ['Período', 'Fluxo', 'Valor presente'].map((text) => el('th', { text })))),
+          el('tbody', {}, value.rows.map((flow) => el('tr', {}, [el('td', { text: String(flow.period), dataset: { label: 'Período' } }), el('td', { text: money(flow.cash_flow), dataset: { label: 'Fluxo' } }), el('td', { text: money(flow.present_value), dataset: { label: 'Valor presente' } })])))
+        ])]));
+    };
     details.append(
       el('p', { class: 'small muted', text: `${schedule.label}. ${schedule.rounding}` }),
       el('div', { class: 'table-scroll' }, [el('table', { class: 'data-table' }, [
@@ -53,7 +66,9 @@ function scheduleDetails(row) {
       el('p', { class: 'small muted', text: `Total de juros ${money(schedule.totals.interest)}; total de parcelas ${money(schedule.totals.installments)}${schedule.totals.fees ? `; tarifas ${money(schedule.totals.fees)}` : ''}.` }),
       ...(schedule.residue
         ? [el('p', { class: 'small muted', text: `Resíduo de arredondamento de ${money(schedule.residue)} ${row.system === 'sac' ? 'na última amortização' : 'na última parcela'}, em relação à primeira.` })]
-        : [])
+        : []),
+      field({ label: 'Taxa de desconto (% ao mês)', control: discount }),
+      button('Calcular valor presente', { size: 'sm', onClick: calculatePresentValue }), pvResult
     );
   });
   return details;
