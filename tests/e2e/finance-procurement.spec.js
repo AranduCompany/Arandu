@@ -2000,3 +2000,24 @@ test('11.3 convites da RFQ: proposta retirada aparece como retirada e não entra
   await expect(card.locator('[data-provider="x2"]')).toContainText('Proposta retirada');
   await expect(card.locator('[data-provider="x1"]')).toContainText('Respondeu');
 });
+
+test('cronograma permite estimar valor presente e recusa taxa ausente', async ({ page }) => {
+  const data = overview();
+  for (const proposal of data.rfqs[0].proposals) Object.assign(proposal.terms, { amortization: 'price', fees_amount: 0, grace_months: 0 });
+  await mockSession(page, { data });
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  await page.getByRole('tab', { name: 'Comparação' }).click();
+  const panel = page.locator('#common-credit-scenario');
+  await panel.locator('summary').click();
+  await panel.getByLabel('Valor (R$)').fill('100000');
+  await panel.getByLabel('Prazo (meses)').fill('12');
+  await panel.getByRole('button', { name: 'Calcular cenário comum' }).click();
+  const row = panel.locator('[aria-label="Resultado do Cenário 1"] tr', { hasText:'Banco Um' });
+  await row.getByText('Ver cronograma').click();
+  await row.getByRole('button', { name:'Calcular valor presente' }).click();
+  await expect(row.getByRole('alert')).toContainText('Informe taxa');
+  await row.getByLabel('Taxa de desconto (% ao mês)').fill('0');
+  await row.getByRole('button', { name:'Calcular valor presente' }).click();
+  await expect(row).toContainText('Valor presente estimado');
+  await expect(row).toContainText('Não é CET nem valor de liquidação antecipada');
+});
