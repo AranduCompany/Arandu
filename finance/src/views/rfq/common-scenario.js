@@ -7,6 +7,7 @@ import { el, money } from '../../core.js';
 import { button, field, mutedText } from '../../ui.js';
 import { commonCreditScenarios, validateCommonScenario, MAX_COMMON_SCENARIOS, COMMON_SCENARIO_NOTICE } from '../../../../lib/finance/credit-scenario.mjs';
 import { buildAmortizationSchedule } from '../../../../lib/finance/amortization.mjs';
+import { indexedSimulator } from './indexed-simulator.js';
 
 // Parcela exibida: PRICE tem parcela única; SAC começa na maior e termina na menor;
 // pagamento único aparece como um só pagamento no vencimento.
@@ -127,5 +128,6 @@ export function commonScenarioPanel(rfq, proposals) {
       button('Adicionar cenário', { size: 'sm', iconName: 'plus', onClick: () => addScenario() }),
       button('Calcular cenário comum', { size: 'sm', variant: 'primary', iconName: 'scale', onClick: run })
     ]), result);
+  body.append(indexedSimulator());
   return details;
 }
