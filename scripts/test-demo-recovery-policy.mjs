@@ -45,7 +45,11 @@ assert.equal(nonRegenerableState(inv({ visitor_state: undefined })).known, false
 const now = Date.parse('2026-11-24T20:00:00Z');
 const evidence = { result: 'passed', generated_at: '2026-11-24T19:00:00Z', source_ref: DEMO_REF, source_schema: 'financial-arandu-10-1', snapshot_sha256: 'a'.repeat(64),
   restore: { backup_sha256: 'a'.repeat(64) }, checks: { restore: 'PASS', migrations_applied: 'PASS', post_migration_probes: 'PASS', rollback: 'PASS', reapply: 'PASS', isolation_canary: 'PASS' } };
-const ok = { declaredEnvironment: 'demo', connectionRef: DEMO_REF, inventory: inv(), evidence, lock: { held: true, holder_matches: true }, authorization: 'issue-366-comment-0001', now };
+// Custódia do ponto de recuperação é obrigatória em todo apply (com ou sem visitante).
+const custodied = { destination_approved: true, plaintext_sha256: 'a'.repeat(64), ciphertext_sha256: 'c'.repeat(64), uploaded_sha256: 'c'.repeat(64) };
+const ok = { declaredEnvironment: 'demo', connectionRef: DEMO_REF, inventory: inv(), evidence, preservation: custodied, lock: { held: true, holder_matches: true }, authorization: 'issue-366-comment-0001', now };
+assert.deepEqual(codes0(), ['PRESERVATION_DESTINATION_MISSING'], 'sem destino privado, mesmo sem visitante, não há ponto de recuperação');
+function codes0() { return decideDemoRelease({ ...ok, preservation: undefined }).nogo.map((n) => n.code); }
 assert.deepEqual(decideDemoRelease(ok).nogo, []);
 assert.equal(decideDemoRelease(ok).go, true);
 const codes = (over) => decideDemoRelease({ ...ok, ...over }).nogo.map((n) => n.code);
@@ -64,8 +68,8 @@ assert(codes({ lock: { held: true, holder_matches: false } }).includes('LOCK_NOT
 assert(codes({ lock: undefined }).includes('LOCK_NOT_HELD'));
 for (const authorization of [undefined, '', 'ok', 'sim', 'postgres://x', 'eyJabc.def.ghi', 'owner@example.com']) assert(codes({ authorization }).includes('AUTHORIZATION_MISSING'), String(authorization));
 const live = inv({ workspaces: { claimed_valid: 1, provisioning: 0, claimed_valid_next_expiry: '2026-11-25T00:00:00Z' }, visitor_state: { organizations: 1, events_after_claim: 3 } });
-assert.deepEqual(codes({ inventory: live }), ['PRESERVATION_DESTINATION_MISSING']);
-const pres = { destination_approved: true, plaintext_sha256: 'a'.repeat(64), ciphertext_sha256: 'c'.repeat(64), uploaded_sha256: 'c'.repeat(64) };
+assert.deepEqual(codes({ inventory: live, preservation: undefined }), ['PRESERVATION_DESTINATION_MISSING']);
+const pres = custodied;
 assert.deepEqual(codes({ inventory: live, preservation: pres }), []);
 assert(codes({ inventory: live, preservation: { ...pres, uploaded_sha256: 'd'.repeat(64) } }).includes('PRESERVATION_TRANSFER_UNVERIFIED'));
 assert(codes({ inventory: live, preservation: { ...pres, plaintext_sha256: 'e'.repeat(64) } }).includes('PRESERVATION_SNAPSHOT_MISMATCH'));
