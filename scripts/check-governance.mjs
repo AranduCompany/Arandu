@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
+import { playwrightImageProblems } from './sync-playwright-image.mjs';
 
 const root = process.cwd();
 const problems = [];
@@ -37,6 +38,9 @@ function readJson(relativePath) {
 for (const file of requiredFiles) {
   if (!exists(file)) problems.push(`${file}: arquivo obrigatório ausente.`);
 }
+
+// Imagem Playwright × lockfile: a mensagem nomeia arquivos, versões e o comando de correção.
+if (exists('package-lock.json')) problems.push(...playwrightImageProblems(root));
 
 if (exists('package.json') && exists('package-lock.json')) {
   const packageJson = readJson('package.json');
@@ -127,10 +131,11 @@ if (exists('.github/workflows/ci.yml')) {
     // Job de navegador com imagem oficial do Playwright: as dependências vêm da imagem,
     // que deve ser a versão do lockfile e estar fixada por digest (sem apt por job).
     const pinned = /container:\s*\n\s+image: mcr\.microsoft\.com\/playwright:v(\d+\.\d+\.\d+)-noble@sha256:[a-f0-9]{64}/.exec(section);
-    const lockVersion = JSON.parse(read('package-lock.json')).packages?.['node_modules/@playwright/test']?.version;
-    if (pinned && pinned[1] === lockVersion && binarySteps.length) continue;
+    // Imagem fixada: tag, digest e guarda são conferidos por playwrightImageProblems, com a correção no erro.
+    if (pinned) continue;
     if (!binarySteps.length || !depsSteps.length) {
-      problems.push(`.github/workflows/ci.yml: ${job} precisa instalar dependências e todos os motores exigidos.`);
+      const file = job === 'presentation' ? 'ci-full.yml' : 'ci-browser.yml';
+      problems.push(`.github/workflows/${file}: ${job} sem imagem oficial fixada por digest e sem instalação de dependências e motores exigidos (docs/CI_PLAYWRIGHT_IMAGE.md).`);
     }
     for (const step of new Set([...binarySteps, ...depsSteps])) {
       if (/\n\s+if:|continue-on-error: true/.test(step)) {

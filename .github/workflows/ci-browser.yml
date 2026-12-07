@@ -14,7 +14,7 @@ jobs:
     # Imagem oficial do Playwright: navegadores e dependências do sistema já instalados,
     # sem apt por job. Tag = versão do lockfile (verificada no passo de versão) e digest fixado.
     container:
-      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+      image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
     env:
       ARANDU_SITE_URL: https://arandu.example.com
       ARANDU_BROWSER_GROUP: ${{ inputs.browser_group }}
@@ -33,7 +33,7 @@ jobs:
       - name: Trust candidate workspace for git
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -50,7 +50,7 @@ jobs:
       - name: Playwright version
         id: playwright
         env:
-          PLAYWRIGHT_IMAGE_VERSION: '1.65.1'
+          PLAYWRIGHT_IMAGE_VERSION: '1.65.2'
         run: |
           v="$(node -p "require('@playwright/test/package.json').version")"
           test "$v" = "$PLAYWRIGHT_IMAGE_VERSION" || { echo "::error::lockfile usa Playwright $v; a imagem oficial é $PLAYWRIGHT_IMAGE_VERSION. Atualize a tag e o digest juntos."; exit 1; }
