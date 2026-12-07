@@ -30,22 +30,23 @@ indicado (ver §4) e não avance.
 | --- | --- | --- | --- |
 | 1 | **Preflight**: workflow `plan` com `reviewed_sha` | automático (somente leitura) | `result` sem `BLOCKED`; caminho `DEMO_PROPORTIONAL`; pendentes listados |
 | 2 | **Janela exclusiva**: lease do pool obtido pelo mesmo controlador (`arandu-demo-pool`) | automático | `LOCK_NOT_HELD` ausente; lease liberado ao final |
-| 3 | **Snapshot recuperável**: `pg_dump` público-schema com ACLs, cifrado com `age` (chave pública) e enviado ao repositório privado do owner | automático (apply sempre preserva; ensaio também) | `PRESERVATION_*` sem NO-GO; `uploaded_sha256 = ciphertext_sha256`; `plaintext_sha256` confere |
+| 3 | **Snapshot recuperável**: `pg_dump` público-schema com ACLs, cifrado com `age` (chave pública) e enviado ao repositório privado do owner | automático só no `apply` (o `rehearse` não preserva; ele restaura uma cópia local) | `PRESERVATION_*` sem NO-GO; `uploaded_sha256 = ciphertext_sha256`; `plaintext_sha256` confere. **Hoje bloqueado**: os parâmetros `ARANDU_DEMO_BACKUP_*` estão vazios no ambiente `demo` (ver §6) |
 | 4 | **Ensaio na mesma execução**: `rehearse` restaura o snapshot numa cópia PostgreSQL 17 descartável e aplica as pendentes | automático | todos os checks `PASS`; `snapshot_state` (schema e contagens) registrado |
 | 5 | **Apply**: `apply` com `authorization_reference` e ensaio aprovado **na mesma execução** | automático, com ato de autorização do owner | `result: applied`; `schema_version` = alvo; marcadores das migrations presentes |
-| 6 | **Validação do candidato**: deployment candidato lê o banco aplicado | automático (`validate`, `presentation`) | `readiness` `ready`; RPCs críticas `PASS`; contagens inalteradas |
+| 6 | **Validação do candidato**: deployment candidato lê o banco aplicado | **administrativo/manual**: os checks de CI (`validate`, `presentation`) validam o código da `main`, não o deployment candidato contra o banco aplicado | `readiness` `ready` no candidato; RPCs críticas `PASS`; contagens inalteradas |
 | 7 | **Promoção sem rebuild**: alias público passa a apontar para o deployment já validado, sem recompilar | administrativo (Vercel, owner) | alias aponta para o mesmo `dpl_…` validado no passo 6 |
 | 8 | **Validação do domínio público**: `/api/health/ready` e amostragem de rotas da Demo | automático + observação | 200 sustentado; sem 503 persistente (ver §4) |
-| 9 | **Retorno coordenado**: se qualquer passo 5–8 falhar, executar o retorno (§3) | automático (`rollback chain`) ou administrativo (`recover`, owner) | banco reproduz o snapshot; alias volta ao deployment anterior |
+| 9 | **Retorno coordenado**: se qualquer passo 5–8 falhar, executar o retorno (§3) | **administrativo**: nenhum retorno é disparado automaticamente pelo workflow; o owner executa `recover` na própria máquina | banco reproduz o snapshot; alias volta ao deployment anterior (alias não é automatizado) |
 
 ### 2.1 Quem faz cada coisa
 
-- **Automático (workflow `demo-release.yml`):** passos 1 a 6, e o retorno pela
-  cadeia de rollbacks (passo 9, primeira opção).
+- **Automático (workflow `demo-release.yml`):** passos 1, 2, 3 (só no apply), 4 e 5.
+  Não há rollback automático: se o apply falhar depois de aplicar migrations, o
+  workflow para e a Demo fica no estado parcial até o owner agir.
 - **Administrativo (owner):** autorizar a janela e o `authorization_reference`
-  (passo 5); promover o alias (passo 7); conferir secrets/variáveis;
-  executar `recover` na máquina própria quando for necessário (passo 9, segunda
-  opção); decidir sobre perda de dados novos.
+  (passo 5); validar o candidato (passo 6); promover o alias (passo 7);
+  conferir secrets/variáveis; executar o retorno pela máquina própria (passo 9);
+  decidir sobre perda de dados novos.
 
 ## 3. Retorno
 
@@ -57,8 +58,12 @@ Ordem de preferência, sempre sem perda de dado novo sem aceite explícito:
    escrita pós-apply. Coberto por `tests/database/demo-recovery-rollback.mjs`
    (PostgreSQL 16 local).
 2. **Recuperação a partir do snapshot** (`node scripts/demo/remote-release.mjs
-   recover`): restaura o snapshot verificado numa cópia, confere o estado
-   canônico e só então substitui a Demo. Exige:
+   recover`). **Fato verificado no código:** o `recover` **não substitui a Demo
+   pelo snapshot**. Ele confere a custódia (ciphertext, plaintext, `pg_restore
+   --list`), ensaia o snapshot e a cadeia de rollbacks numa cópia, decide,
+   executa a cadeia de rollbacks no hospedado e compara o estado canônico com o
+   custodiado. Se diferir, para com `RECOVERY_STATE_MISMATCH` e não substitui nada:
+   a substituição pelo snapshot é último recurso manual, sem automação. Exige:
    - `ARANDU_RECOVERY_SCHEMA_VERSION`, `ARANDU_RECOVERY_AFTER_SCHEMA`;
    - hashes de custódia `ARANDU_RECOVERY_PLAINTEXT_SHA256`,
      `ARANDU_RECOVERY_CIPHERTEXT_SHA256`, `ARANDU_RECOVERY_SCHEMA_SHA256`,
@@ -141,3 +146,11 @@ apply, `ARANDU_RECOVERY_ACCEPT_NEW_DATA_LOSS` com referência escrita.
 - Causa do 503 público: **não confirmada**.
 - Testes de banco locais cobrem a cadeia de rollback e o caso de escrita
   pós-apply em tabela pré-existente; não cobrem a Demo hospedada.
+- **O lease do pool não impede reivindicações de visitante.** Nenhum trigger ou RPC
+  de claim consulta `fin_demo_pool_leases`. A linha de base do visitante (lida antes
+  do dump) detecta qualquer mudança até a decisão (`VISITOR_STATE_CHANGED_SINCE_SNAPSHOT`),
+  mas **não cobre uma reivindicação durante a aplicação das migrations**. Mitigação
+  operacional: janela com `claimed_valid = 0` e nenhum evento de visitante, confirmada
+  no `plan` imediatamente antes do dispatch.
+- A linha de base cobre só o estado medido (`visitor_state` e status dos workspaces).
+  Escrita de visitante em tabela pré-existente que não altere essas medidas não é detectada.

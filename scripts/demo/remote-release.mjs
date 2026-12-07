@@ -402,13 +402,14 @@ async function main() {
       const evidence = rehearse({ exec, sourceEnv, planned, workDir });
       report.rehearsal = { ...evidence, snapshot_file: undefined, release_gate: { ...evidence.release_gate, backup_file: undefined } };
       if (command === 'rehearse') { report.result = 'rehearsed'; write(); console.log(JSON.stringify({ result: report.result, checks: evidence.checks, snapshot_sha256: evidence.snapshot_sha256 })); return 0; }
-      const current = plan({ exec, sourceEnv, declaredEnvironment: 'demo', connectionRef: DEMO_REF }).inventory;
       // Ponto de recuperação SEMPRE custodiado (ciphertext em destino privado),
       // com ou sem visitante: sem ele o apply não tem retorno hospedado.
       const preservation = await preserve({ exec, evidence, recipient: process.env.ARANDU_DEMO_BACKUP_RECIPIENT, repository: process.env.ARANDU_DEMO_BACKUP_REPOSITORY, token: process.env.ARANDU_DEMO_BACKUP_TOKEN, workDir });
       report.preservation = preservation;
+      // Decisão com o inventário de agora, comparado à linha de base lida ANTES do
+      // dump: visitante que mudou o estado entre os dois momentos fica de fora do ciphertext.
       const decision = decideDemoRelease({ declaredEnvironment: 'demo', connectionRef: DEMO_REF, inventory: plan({ exec, sourceEnv, declaredEnvironment: 'demo', connectionRef: DEMO_REF }).inventory,
-        evidence, preservation, lock: { held: lease, holder_matches: lease }, authorization: process.env.ARANDU_RELEASE_AUTHORIZATION });
+        before: planned.inventory, evidence, preservation, lock: { held: lease, holder_matches: lease }, authorization: process.env.ARANDU_RELEASE_AUTHORIZATION });
       report.decision = decision;
       if (!decision.go) stop('decision', decision.nogo[0].code, decision.nogo.map((n) => `${n.code}: ${n.message}`).join(' | '));
       exec('apply', process.execPath, [path.join(root, 'scripts/release-migrations.mjs'), '--environment=demo', '--flow=existingDatabase', `--after-schema=${planned.schema_version}`,
