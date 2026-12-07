@@ -135,10 +135,10 @@
     "ci:report": "node scripts/ci/velocity-report.mjs"
   },
   "dependencies": {
-    "@vercel/functions": "3.11.4",
-    "@vercel/speed-insights": "^2.1.0",
-    "ai": "7.0.183",
-    "vite": "^8.3.8"
+    "@vercel/functions": "3.12.1",
+    "@vercel/speed-insights": "^2.1.1",
+    "ai": "7.1.0",
+    "vite": "^8.4.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1"
