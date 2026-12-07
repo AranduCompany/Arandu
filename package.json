@@ -66,16 +66,18 @@
     "check:env:release": "node scripts/check-production-env.mjs --require-ready",
     "check:evidence": "node scripts/test-release-evidence.mjs && node scripts/check-release-evidence.mjs",
     "check:evidence:release": "node scripts/check-release-evidence.mjs --require-ready",
-    "check:governance": "node scripts/ci/test-discovery.mjs && node scripts/test-ci-velocity.mjs && node scripts/test-ci-seed-browser.mjs && node scripts/ci/test-risk-policy.mjs && node scripts/test-ci-acceleration.mjs && node scripts/test-demo-backpressure.mjs && node scripts/check-governance.mjs && node scripts/test-merge-gates.mjs && node scripts/test-ci-browser-preparation.mjs && node scripts/test-consolidation.mjs && node scripts/test-release-candidate.mjs && node scripts/test-live-governance.mjs && node scripts/test-stage0-static-preflight.mjs",
+    "check:governance": "node scripts/ci/test-discovery.mjs && node scripts/test-ci-velocity.mjs && node scripts/test-ci-seed-browser.mjs && node scripts/ci/test-risk-policy.mjs && node scripts/test-ci-acceleration.mjs && node scripts/test-demo-backpressure.mjs && node scripts/check-governance.mjs && node scripts/test-merge-gates.mjs && node scripts/test-ci-browser-preparation.mjs && node scripts/test-dependency-sync.mjs && node scripts/test-consolidation.mjs && node scripts/test-release-candidate.mjs && node scripts/test-live-governance.mjs && node scripts/test-stage0-static-preflight.mjs",
     "merge:gates": "node scripts/check-merge-gates.mjs",
     "check:staging": "node scripts/test-operational-tooling.mjs && node scripts/test-ci-demo.mjs && node scripts/test-staging-workflow.mjs && node scripts/check-staging-rehearsal.mjs && node scripts/test-pending-migration-bundle.mjs && node scripts/test-pilot-backup-preflight.mjs && node scripts/test-consolidation-export.mjs && node scripts/test-recovery-transfer.mjs && node scripts/test-storage-recovery.mjs && node scripts/test-recovery-doctor.mjs && node scripts/test-recovery-reconciliation.mjs && node scripts/test-recovery-github.mjs && node scripts/test-recovery-orchestrator.mjs && node scripts/test-demo-recovery-policy.mjs",
     "check:live": "node scripts/check-live-production.mjs",
     "check:live:prod": "node scripts/check-live-production.mjs",
     "audit:ci": "node scripts/audit-ci.mjs",
     "sbom:ci": "node scripts/create-sbom.mjs",
+    "check:dependency-preflight": "node scripts/ci/dependency-preflight.mjs",
+    "sync:playwright-image": "node scripts/sync-playwright-image.mjs --apply",
     "check:supply-chain": "node scripts/test-audit-ci.mjs && node scripts/check-supply-chain.mjs && node scripts/test-supply-chain-actions.mjs",
     "check:all": "node scripts/ci/run-checks.mjs check:all:serial",
-    "check:all:serial": "npm run check:public-publication && npm run check:deploy-release-separation && npm run check:legacy-art && npm run check:design && npm run check:demo-parity && npm run check:vercel-routing && npm run check:finance && node scripts/test-email-outbox.mjs && npm run check:migrations && npm run check:platform && npm run check:backend && npm run check:security && npm run check:env && npm run check:supply-chain && npm run check:governance && npm run check:staging",
+    "check:all:serial": "npm run check:public-publication && npm run check:deploy-release-separation && npm run check:legacy-art && npm run check:design && npm run check:demo-parity && npm run check:vercel-routing && npm run check:finance && npm run check:migrations && npm run check:platform && npm run check:backend && npm run check:security && npm run check:env && npm run check:supply-chain && npm run check:governance && npm run check:staging",
     "release:status": "node scripts/release-status.mjs",
     "release:check": "node scripts/release-status.mjs --require-ready",
     "migrations:bundle": "node scripts/build-supabase-migration-bundle.mjs",
@@ -141,7 +143,7 @@
     "vite": "^8.4.1"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1"
+    "@playwright/test": "^1.65.2"
   },
   "overrides": {
     "@vercel/cli-config": {

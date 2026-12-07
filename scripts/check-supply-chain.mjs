@@ -47,11 +47,11 @@ for (const file of workflows) {
     }
     const [, action, , sha] = pin;
     if (!Object.hasOwn(approved, action)) {
-      issues.push(`${relative}:${index + 1}: Action ${action} não aprovada em .github/approved-actions.json.`);
+      issues.push(`${relative}:${index + 1}: Action ${action} não aprovada em .github/approved-actions.json. Adicione-a por PR revisada com procedência conferida (docs/CI_DEPENDENCY_SYNC.md, seção Actions).`);
       continue;
     }
     if (!Object.hasOwn(approved[action], sha)) {
-      issues.push(`${relative}:${index + 1}: ${action}@${sha} não é um SHA aprovado em .github/approved-actions.json.`);
+      issues.push(`${relative}:${index + 1}: ${action}@${sha} não é um SHA aprovado em .github/approved-actions.json. Para atualizar: confira o SHA da tag oficial, adicione-o a "${action}" com a versão exata e troque o uso nos workflows (docs/CI_DEPENDENCY_SYNC.md, seção Actions).`);
       continue;
     }
     if (!usedShas.has(action)) usedShas.set(action, new Set());

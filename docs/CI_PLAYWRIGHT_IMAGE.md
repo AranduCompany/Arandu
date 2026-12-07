@@ -10,15 +10,24 @@ O passo apt levava de 17 s a 519 s por job e causava timeouts do espelho, sem re
 
 - Imagem: `mcr.microsoft.com/playwright:v<versão>-noble@sha256:<digest>`.
 - A versão da tag é a versão de `@playwright/test` no `package-lock.json`. O passo "Playwright version" falha se forem diferentes (`PLAYWRIGHT_IMAGE_VERSION`).
-- O digest foi lido do registro do MCR (`Docker-Content-Digest`) para a tag `v1.65.1-noble`.
-- `scripts/check-governance.mjs` exige digest de 64 caracteres e versão igual à do lockfile.
+- O digest foi lido do registro do MCR (`Docker-Content-Digest`) para a tag `v1.65.2-noble`.
+- `scripts/check-governance.mjs` exige digest de 64 caracteres e versão igual à do lockfile, via `scripts/sync-playwright-image.mjs`, que nomeia arquivo, versões e a correção.
+- O gate `classify` (`scripts/ci/dependency-preflight.mjs`) executa essa conferência antes de qualquer job caro.
+- `scripts/test-ci-browser-preparation.mjs` deriva a versão do lockfile; não há mais versão escrita à mão no teste.
 
 ## Como atualizar (sempre tag e digest juntos)
 
-1. Atualize `@playwright/test` no `package.json` e no lockfile.
-2. Leia o digest da nova tag: `curl -sD - -o /dev/null -H "Accept: application/vnd.oci.image.index.v1+json" https://mcr.microsoft.com/v2/playwright/manifests/v<versão>-noble` e copie `docker-content-digest`.
-3. Troque a tag, o digest e `PLAYWRIGHT_IMAGE_VERSION` em `ci-browser.yml`, e a asserção de `scripts/test-ci-browser-preparation.mjs`.
-4. Rode `npm run check:all`. O CI do PR prova que a imagem tem os navegadores de cada grupo.
+Quando o Dependabot abrir a atualização de `@playwright/test` (só o lockfile muda), o gate reprova com a correção exata. Na branch da atualização:
+
+```bash
+npm run sync:playwright-image
+```
+
+O comando lê o `Docker-Content-Digest` da tag `v<versão>-noble` no MCR (leitura pública, sem token) e reescreve, de uma vez, a tag, o digest e `PLAYWRIGHT_IMAGE_VERSION` em `ci-browser.yml` e `ci-full.yml`, além da nota deste arquivo. Depois rode `npm run check:all` localmente e revise o diff.
+
+Verificação offline, sem rede: `node scripts/sync-playwright-image.mjs --check`.
+
+Referência de leitura manual do digest: `curl -sD - -o /dev/null -H "Accept: application/vnd.oci.image.index.v1+json" https://mcr.microsoft.com/v2/playwright/manifests/v<versão>-noble` e copie `docker-content-digest`. O procedimento e o inventário completo das dependências sincronizadas estão em `docs/CI_DEPENDENCY_SYNC.md`.
 
 ## O que não mudou
 
