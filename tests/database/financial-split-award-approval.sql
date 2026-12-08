@@ -8,6 +8,13 @@
 begin;
 \o /dev/null
 
+do $$ begin
+  if (select count(*) from public.fin_governance_export_datasets()
+      where dataset in ('lab_scenarios', 'lab_scenario_versions', 'award_approval_requests', 'award_approval_steps')) <> 4 then
+    raise exception 'catálogo de exportação incompleto após aplicar aprovação de grupo';
+  end if;
+end $$;
+
 insert into auth.users(id,email,email_confirmed_at) values
  ('00000000-0000-4000-8000-000000aa0c01','saa-requester@example.invalid',now()),
  ('00000000-0000-4000-8000-000000aa0c02','saa-approver@example.invalid',now()),

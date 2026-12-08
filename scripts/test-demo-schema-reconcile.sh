@@ -21,17 +21,18 @@ apply tests/database/bootstrap.sql
 expect "incremental" "banco vazio (só bootstrap)"
 mapfile -t files < <(node -e "for (const f of require('$root_dir/docs/supabase-migrations.json').cleanInstall) console.log(f)")
 last="${files[-1]}"
-bridge="${files[-2]}"
-sod="${files[-3]}"
-list="${files[-4]}"
-rounds="${files[-5]}"
-sa="${files[-6]}"
-dpool="${files[-7]}"; inv="${files[-8]}"; a10="${files[-9]}"
-[ "$last" = "docs/supabase-financial-split-award-approval.sql" ] && [ "$bridge" = "docs/supabase-financial-negotiation-corporate-decision.sql" ] && [ "$sod" = "docs/supabase-financial-negotiation-sod.sql" ] && [ "$list" = "docs/supabase-financial-negotiation-rounds-list.sql" ] && [ "$rounds" = "docs/supabase-financial-negotiation-rounds.sql" ] && [ "$sa" = "docs/supabase-financial-split-award.sql" ] && [ "$dpool" = "docs/supabase-financial-demo-pool-integrity.sql" ] && [ "$inv" = "docs/supabase-financial-invite-integrity.sql" ] && [ "$a10" = "docs/supabase-financial-arandu-10.sql" ] || { echo "A última migration mudou ($last): revise este teste."; exit 1; }
-for file in "${files[@]:0:${#files[@]}-9}"; do apply "$file"; done
-expect "incremental pending=docs/supabase-financial-arandu-10.sql,docs/supabase-financial-invite-integrity.sql,docs/supabase-financial-demo-pool-integrity.sql,docs/supabase-financial-split-award.sql,docs/supabase-financial-negotiation-rounds.sql,docs/supabase-financial-negotiation-rounds-list.sql,docs/supabase-financial-negotiation-sod.sql,docs/supabase-financial-negotiation-corporate-decision.sql,docs/supabase-financial-split-award-approval.sql" "banco no estado anterior ao Arandu 10 (upgrade; schema_version prova a migration sem relação própria)"
+lab="${files[-2]}"
+bridge="${files[-3]}"
+sod="${files[-4]}"
+list="${files[-5]}"
+rounds="${files[-6]}"
+sa="${files[-7]}"
+dpool="${files[-8]}"; inv="${files[-9]}"; a10="${files[-10]}"
+[ "$last" = "docs/supabase-financial-split-award-approval.sql" ] && [ "$lab" = "docs/supabase-financial-lab-scenarios.sql" ] && [ "$bridge" = "docs/supabase-financial-negotiation-corporate-decision.sql" ] && [ "$sod" = "docs/supabase-financial-negotiation-sod.sql" ] && [ "$list" = "docs/supabase-financial-negotiation-rounds-list.sql" ] && [ "$rounds" = "docs/supabase-financial-negotiation-rounds.sql" ] && [ "$sa" = "docs/supabase-financial-split-award.sql" ] && [ "$dpool" = "docs/supabase-financial-demo-pool-integrity.sql" ] && [ "$inv" = "docs/supabase-financial-invite-integrity.sql" ] && [ "$a10" = "docs/supabase-financial-arandu-10.sql" ] || { echo "A última migration mudou ($last): revise este teste."; exit 1; }
+for file in "${files[@]:0:${#files[@]}-10}"; do apply "$file"; done
+expect "incremental pending=docs/supabase-financial-arandu-10.sql,docs/supabase-financial-invite-integrity.sql,docs/supabase-financial-demo-pool-integrity.sql,docs/supabase-financial-split-award.sql,docs/supabase-financial-negotiation-rounds.sql,docs/supabase-financial-negotiation-rounds-list.sql,docs/supabase-financial-negotiation-sod.sql,docs/supabase-financial-negotiation-corporate-decision.sql,docs/supabase-financial-lab-scenarios.sql,docs/supabase-financial-split-award-approval.sql" "banco no estado anterior ao Arandu 10 (upgrade; schema_version prova a migration sem relação própria)"
 psql "$url" -qc "update public.fin_settings set value='financial-operating-context-1' where key='schema_version'" >/dev/null
-expect "incremental pending=docs/supabase-financial-contract-email-links.sql,docs/supabase-financial-arandu-10.sql,docs/supabase-financial-invite-integrity.sql,docs/supabase-financial-demo-pool-integrity.sql,docs/supabase-financial-split-award.sql,docs/supabase-financial-negotiation-rounds.sql,docs/supabase-financial-negotiation-rounds-list.sql,docs/supabase-financial-negotiation-sod.sql,docs/supabase-financial-negotiation-corporate-decision.sql,docs/supabase-financial-split-award-approval.sql" "marcador anterior: a migration sem relação volta ao plano (conservador)"
+expect "incremental pending=docs/supabase-financial-contract-email-links.sql,docs/supabase-financial-arandu-10.sql,docs/supabase-financial-invite-integrity.sql,docs/supabase-financial-demo-pool-integrity.sql,docs/supabase-financial-split-award.sql,docs/supabase-financial-negotiation-rounds.sql,docs/supabase-financial-negotiation-rounds-list.sql,docs/supabase-financial-negotiation-sod.sql,docs/supabase-financial-negotiation-corporate-decision.sql,docs/supabase-financial-lab-scenarios.sql,docs/supabase-financial-split-award-approval.sql" "marcador anterior: a migration sem relação volta ao plano (conservador)"
 apply docs/supabase-financial-contract-email-links.sql
 apply "$a10"
 apply "$inv"
@@ -43,7 +44,11 @@ expect "incremental" "após aplicar a listagem: a migration SoD segue pendente"
 apply "$sod"
 expect "incremental" "após aplicar a SoD: a ponte corporativa segue pendente"
 apply "$bridge"
-expect "incremental" "após aplicar a ponte corporativa: a aprovação de grupo segue pendente"
+expect "incremental" "após aplicar a ponte corporativa: o Financial Lab segue pendente"
+apply "$lab"
+expect "incremental" "após aplicar o Financial Lab: a aprovação de grupo segue pendente"
+apply "$lab"
+expect "incremental pending=docs/supabase-financial-split-award-approval.sql" "reaplicação idempotente do Financial Lab"
 apply "$last"
 expect "compatible" "após aplicar a pendente (upgrade incremental)"
 apply "$last"

@@ -364,6 +364,8 @@ grant execute on function public.fin_record_split_award(uuid, text, jsonb, jsonb
 create or replace function public.fin_governance_export_datasets()
 returns table(dataset text, query text) language sql immutable set search_path = '' as $$
   values
+    ('lab_scenarios', 'select * from public.fin_lab_scenarios where organization_id = $1'),
+    ('lab_scenario_versions', 'select * from public.fin_lab_scenario_versions where organization_id = $1'),
     ('decision_scenarios', 'select * from public.fin_decision_scenarios where organization_id = $1'),
     ('external_proposals', 'select * from public.fin_external_proposals where organization_id = $1'),
     ('external_proposal_versions', 'select * from public.fin_external_proposal_versions where organization_id = $1'),

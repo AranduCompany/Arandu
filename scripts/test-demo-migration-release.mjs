@@ -29,7 +29,7 @@ const report = JSON.parse(readFileSync('reports/migration-release-report.json', 
 assert.equal(report.status, 'planned');
 assert.equal(report.afterSchema, marker);
 assert.deepEqual(report.steps.find(s => s.name === 'canonical-order').detail.map(s => s.file),
-  ['docs/supabase-financial-arandu-10.sql', 'docs/supabase-financial-invite-integrity.sql', 'docs/supabase-financial-demo-pool-integrity.sql', 'docs/supabase-financial-split-award.sql', 'docs/supabase-financial-negotiation-rounds.sql', 'docs/supabase-financial-negotiation-rounds-list.sql', 'docs/supabase-financial-negotiation-sod.sql', 'docs/supabase-financial-negotiation-corporate-decision.sql', 'docs/supabase-financial-split-award-approval.sql']);
+  ['docs/supabase-financial-arandu-10.sql', 'docs/supabase-financial-invite-integrity.sql', 'docs/supabase-financial-demo-pool-integrity.sql', 'docs/supabase-financial-split-award.sql', 'docs/supabase-financial-negotiation-rounds.sql', 'docs/supabase-financial-negotiation-rounds-list.sql', 'docs/supabase-financial-negotiation-sod.sql', 'docs/supabase-financial-negotiation-corporate-decision.sql', 'docs/supabase-financial-lab-scenarios.sql', 'docs/supabase-financial-split-award-approval.sql']);
 assert.match(dry.stdout, /Nenhuma conexão foi aberta/);
 
 blocked(['--environment=demo', '--dry-run'], /--after-schema/);

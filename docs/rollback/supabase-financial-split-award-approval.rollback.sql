@@ -133,7 +133,7 @@ drop function if exists public.fin_award_request_hash(jsonb, jsonb, text);
 drop table if exists public.fin_award_approval_steps;
 drop table if exists public.fin_award_approval_requests;
 
-update public.fin_settings set value = 'financial-negotiation-corporate-decision-1', updated_at = now()
+update public.fin_settings set value = 'financial-lab-scenarios-1', updated_at = now()
   where key = 'schema_version' and value = 'financial-split-award-approval-1';
 
 -- Catálogo de exportação volta à definição anterior (sem os datasets de
@@ -141,6 +141,8 @@ update public.fin_settings set value = 'financial-negotiation-corporate-decision
 create or replace function public.fin_governance_export_datasets()
 returns table(dataset text, query text) language sql immutable set search_path = '' as $$
   values
+    ('lab_scenarios', 'select * from public.fin_lab_scenarios where organization_id = $1'),
+    ('lab_scenario_versions', 'select * from public.fin_lab_scenario_versions where organization_id = $1'),
     ('decision_scenarios', 'select * from public.fin_decision_scenarios where organization_id = $1'),
     ('external_proposals', 'select * from public.fin_external_proposals where organization_id = $1'),
     ('external_proposal_versions', 'select * from public.fin_external_proposal_versions where organization_id = $1'),

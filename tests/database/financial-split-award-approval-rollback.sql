@@ -6,6 +6,10 @@
 do $$
 declare r record; m text; missing text[] := '{}';
 begin
+  if (select count(*) from public.fin_governance_export_datasets()
+      where dataset in ('lab_scenarios', 'lab_scenario_versions')) <> 2 then
+    raise exception 'rollback da aprovação de grupo removeu datasets do Financial Lab';
+  end if;
   if exists (select 1 from public.fin_governance_export_datasets() where dataset like 'award_approval%') then
     raise exception 'catálogo de exportação ainda lista datasets de aprovação de grupo após rollback';
   end if;
