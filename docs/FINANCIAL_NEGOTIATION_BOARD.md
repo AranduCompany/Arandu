@@ -51,4 +51,22 @@ Quando a decisão exige aprovação (`approval_required` ou política vigente), 
 
 Sem exigência de aprovação, o caminho anterior permanece. Erros de segregação voltam como `403` com código `negotiation_segregation_of_duties`. Espelho executável: `lib/finance/negotiation-rounds.mjs` (`createdBy`, `actorId`, `approved_by`). Testes: `tests/database/financial-negotiation-sod.sql` e `tests/unit/procurement/negotiation-rounds.test.mjs`.
 
-**Ainda não coberto nesta fatia** (ARA-40, próximas entregas): a aprovação da mesa ainda não passa pelo motor corporativo `fin_approval_requests`, porque ele exige proposta (`fin_proposals`) e a oferta da rodada não é uma proposta; a vinculação da decisão à decisão da RFQ (`fin_record_decision`); geração de contrato e obrigações; compatibilidade com split award; exportação de governança; e E2E de duas instituições com tentativas de acesso indevido.
+## Decisão corporativa da mesa (ARA-40, fatia 2)
+
+A decisão da mesa agora usa o motor corporativo existente. Migration aditiva `docs/supabase-financial-negotiation-corporate-decision.sql` (rollback em `docs/rollback/`), marcador `financial-negotiation-corporate-decision-1`. Não aplicada em hospedagem.
+
+**Fluxo (rodada encerrada)**
+
+1. **Preparar decisão** (`link_proposals`, `fin_negotiation_link_proposals`): a oferta final de cada instituição vira UMA nova versão da proposta dela, em transação única, com autoria de quem enviou a oferta. Os termos negociados são aplicados sobre os termos anteriores (garantias e aceite parcial que a mesa não negocia permanecem). O vínculo rodada → oferta → versão é imutável e acontece uma vez por rodada.
+2. **Aprovação** pelo fluxo corporativo já existente (`fin_request_approval` ou `fin_request_policy_approval`, e `fin_act_on_approval_v2`), sobre a proposta vinculada. Nova versão da proposta ou mudança da solicitação invalida a aprovação (`approval stale`) e o vínculo (`proposal_current = false`).
+3. **Decidir** (`decide_corporate`, `fin_negotiation_decide_corporate`): confere vínculo vigente e, quando a rodada ou a política exige, aprovação concedida sobre a versão exata; chama `fin_record_decision_v2`, que grava `fin_decisions` e move a solicitação para decidida; fecha a rodada. O contrato nasce da decisão, pelo fluxo de contratos existente.
+
+**Segregação de funções.** Solicitante da rodada, solicitante do pedido de aprovação e quem votou não decidem (além das regras do motor de política).
+
+**Compatibilidade.** Rodadas sem vínculo seguem no fluxo legado (`approval`/`decide`). Depois do vínculo, os comandos legados recusam (`round is under corporate approval`): o único caminho é o corporativo. A tela não oferece mais "Registrar aprovação" nem "Registrar decisão" na rodada; oferece "Preparar decisão" e "Decidir por <instituição>".
+
+**Isolamento.** O estado da decisão (`GET negotiation?round_id=…&view=decision`) é só da empresa. A instituição vê apenas o próprio resultado (`your_decision`: instituição, versão da oferta e origem), sem ids de decisão, pedido de aprovação ou vínculo; o evento de vínculo não aparece no histórico dela.
+
+**Testes.** `tests/database/financial-negotiation-corporate-decision.sql` (fluxo completo, invalidação por nova versão e por mudança da solicitação, SoD, idempotência, bloqueio do legado, contrato, isolamento), `tests/database/financial-negotiation-decision.sql` (regressão do legado) e os unitários de API e visão.
+
+**Ainda não coberto** (ARA-40, próximas entregas): obrigações e carteira a partir da decisão negociada; compatibilidade com split award (ARA-20); exportação de governança; E2E de navegador com duas instituições e uma empresa. Chamada de pedido de aprovação direto da tela da mesa (hoje a tela aponta para a aba Decisão).

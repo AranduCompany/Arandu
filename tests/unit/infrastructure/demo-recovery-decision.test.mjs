@@ -5,7 +5,7 @@ import test from 'node:test';
 import { decideDemoRecovery, RECOVERY_CHECKS } from '../../../lib/demo-recovery-policy.mjs';
 import { DEMO_REF, LEGACY_REF } from '../../../lib/release-migration-guard.mjs';
 
-const AFTER = 'financial-negotiation-sod-1';
+const AFTER = 'financial-negotiation-corporate-decision-1';
 const TARGET = 'financial-demo-pool-integrity-1';
 const H = (c) => c.repeat(64);
 const now = Date.parse('2026-12-07T02:00:00Z');
