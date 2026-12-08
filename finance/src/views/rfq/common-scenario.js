@@ -8,6 +8,7 @@ import { button, field, mutedText } from '../../ui.js';
 import { commonCreditScenarios, validateCommonScenario, MAX_COMMON_SCENARIOS, COMMON_SCENARIO_NOTICE } from '../../../../lib/finance/credit-scenario.mjs';
 import { buildAmortizationSchedule, presentValueSchedule } from '../../../../lib/finance/amortization.mjs';
 import { estimateEarlySettlement } from '../../../../lib/finance/early-settlement.mjs';
+import { structuredSimulator } from './structured-simulator.js';
 import { indexedSimulator } from './indexed-simulator.js';
 
 // Parcela exibida: PRICE tem parcela única; SAC começa na maior e termina na menor;
@@ -165,5 +166,5 @@ export function commonScenarioPanel(rfq, proposals) {
       button('Calcular cenário comum', { size: 'sm', variant: 'primary', iconName: 'scale', onClick: run })
     ]), result);
   body.append(indexedSimulator());
-  return details;
+  return el('div', { class: 'stack' }, [details, structuredSimulator()]);
 }

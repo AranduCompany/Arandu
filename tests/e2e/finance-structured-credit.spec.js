@@ -88,7 +88,6 @@ test('estrutura capitalizada, custos e amortizações são revisáveis no navega
   await mockSession(page);
   await page.goto(`/finance/rfq.html?id=${RFQ}`);
   await page.getByRole('tab', { name: 'Comparação' }).click();
-  await page.locator('#common-credit-scenario > summary').click();
   const panel = page.locator('#structured-credit-simulator');
   await panel.locator(':scope > summary').click();
   await panel.getByLabel('Principal liberado (R$)', { exact: true }).fill('1000');
@@ -128,7 +127,9 @@ test('estrutura capitalizada, custos e amortizações são revisáveis no navega
   await panel.getByLabel('Nova taxa efetiva mensal (%)', { exact: true }).fill('0');
   await panel.getByLabel('Novo prazo total (meses)', { exact: true }).fill('2');
   await panel.getByLabel('Novos custos à vista (R$)', { exact: true }).fill('10');
+  await panel.getByLabel('Taxa mensal de desconto comum (%)', { exact: true }).fill('0');
   await panel.getByRole('button', { name: 'Comparar refinanciamento', exact: true }).click();
+  await expect(panel).toContainText('Refinanciar R$ 715. Diferença');
   await expect(panel).toContainText('Liquidação estimada R$ 705');
   await expect(panel).toContainText('pagamentos e custos à vista R$ 715');
   await panel.getByLabel('Primeiro vencimento projetado', { exact: true }).fill('2027-01-15');

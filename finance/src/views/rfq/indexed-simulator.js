@@ -1,4 +1,3 @@
-import { structuredSimulator } from './structured-simulator.js';
 // Simulação local; nenhuma alteração em proposta, negociação ou decisão.
 import { el, money } from '../../core.js';
 import { button, field } from '../../ui.js';
@@ -65,5 +64,5 @@ export function indexedSimulator() {
     el('div', { class: 'scenario-grid' }, [field({ label: 'Principal (R$)', control: principal }), field({ label: 'Prazo simulado (meses)', control: term }), field({ label: 'Data inicial (dia 1 a 28)', control: start }), field({ label: 'Amortização', control: system }), field({ label: 'Tipo de trajetória CDI', control: mode }), field({ label: 'CDI projetado (% ao ano; só projeção)', control: annual }), field({ label: 'Referência da série histórica (só histórico)', control: asOf }), field({ label: 'Taxas históricas: uma linha AAAA-MM-DD=fração diária', control: observations }), field({ label: 'Percentual do CDI (%)', control: percentage }), field({ label: 'Spread efetivo (% ao ano)', control: spread }), field({ label: 'CDI alternativo (% ao ano; opcional)', control: stressAnnual }), field({ label: 'Spread alternativo (% ao ano; opcional)', control: stressSpread }), field({ label: 'Tarifas à parte (R$)', control: fees }), field({ label: 'Taxa prefixada (% ao mês)', control: fixed }), field({ label: 'Fonte da projeção e calendário', control: source }), field({ label: 'Feriados ISO separados por vírgula, ou nenhum', control: holidays })]),
     button('Simular estruturas', { variant: 'primary', onClick: run }), result
   ]));
-  return el('div', { class: 'stack' }, [section, structuredSimulator()]);
+  return section;
 }
