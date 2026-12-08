@@ -546,8 +546,8 @@ test('cenário comum de crédito: cronograma PRICE, SAC e pagamento único, recu
   await page.getByRole('tab', { name: 'Comparação' }).click();
   const panel = page.locator('#common-credit-scenario');
   await panel.locator(':scope > summary').click();
-  await panel.getByRole('textbox', { name: 'Valor (R$)', exact: true }).fill('100000');
-  await panel.getByRole('spinbutton', { name: 'Prazo (meses)', exact: true }).fill('12');
+  await panel.getByRole('form', { name: 'Premissas do cenário comum', exact: true }).getByRole('textbox', { name: 'Valor (R$)', exact: true }).fill('100000');
+  await panel.getByRole('form', { name: 'Premissas do cenário comum', exact: true }).getByRole('spinbutton', { name: 'Prazo (meses)', exact: true }).fill('12');
   await panel.getByRole('button', { name: 'Calcular cenário comum' }).click();
   const result = panel.locator('[aria-label="Resultado do Cenário 1"]');
   const row = (name) => result.locator('tr', { hasText: name });
@@ -2064,8 +2064,8 @@ test('cronograma permite estimar valor presente e recusa taxa ausente', async ({
   await page.getByRole('tab', { name: 'Comparação' }).click();
   const panel = page.locator('#common-credit-scenario');
   await panel.locator(':scope > summary').click();
-  await panel.getByRole('textbox', { name: 'Valor (R$)', exact: true }).fill('100000');
-  await panel.getByRole('spinbutton', { name: 'Prazo (meses)', exact: true }).fill('12');
+  await panel.getByRole('form', { name: 'Premissas do cenário comum', exact: true }).getByRole('textbox', { name: 'Valor (R$)', exact: true }).fill('100000');
+  await panel.getByRole('form', { name: 'Premissas do cenário comum', exact: true }).getByRole('spinbutton', { name: 'Prazo (meses)', exact: true }).fill('12');
   await panel.getByRole('button', { name: 'Calcular cenário comum' }).click();
   const row = panel.locator('[aria-label="Resultado do Cenário 1"] tr', { hasText:'Banco Um' });
   await row.getByText('Ver cronograma').click();
@@ -2086,9 +2086,9 @@ test('carência comum, valor presente e liquidação mantêm hipóteses explíci
   await page.getByRole('tab', { name: 'Comparação' }).click();
   const panel = page.locator('#common-credit-scenario');
   await panel.locator(':scope > summary').click();
-  await panel.getByRole('textbox', { name: 'Valor (R$)', exact: true }).fill('1000');
-  await panel.getByRole('spinbutton', { name: 'Prazo (meses)', exact: true }).fill('4');
-  await panel.getByLabel('Carência de principal (meses; juros pagos)').fill('2');
+  await panel.getByRole('form', { name: 'Premissas do cenário comum', exact: true }).getByRole('textbox', { name: 'Valor (R$)', exact: true }).fill('1000');
+  await panel.getByRole('form', { name: 'Premissas do cenário comum', exact: true }).getByRole('spinbutton', { name: 'Prazo (meses)', exact: true }).fill('4');
+  await panel.getByRole('form', { name: 'Premissas do cenário comum', exact: true }).getByLabel('Carência de principal (meses; juros pagos)').fill('2');
   await panel.getByRole('button', { name: 'Calcular cenário comum' }).click();
   const row = panel.locator('tr', { hasText: 'Banco Um' }).first();
   await expect(row).toContainText('1.035');

@@ -51,7 +51,10 @@ export function structuredSimulator() {
       );
     } catch (error) { latestInput = null; result.replaceChildren(el('p', { role: 'alert', class: 'callout callout-error compact', text: error.message })); }
   };
-  panel.append(el('p', { class: 'small muted', text: 'Simulação temporária em BRL. O prazo total inclui a carência com juros capitalizados mensalmente em centavos. Eventos são amortizações da dívida, não parcelas totais. Extras ocorrem após a parcela regular; no PRICE/SAC reduzem parcelas futuras mantendo o prazo. Custos são valores fixos informados, sem alíquotas presumidas.' }),
+  const structureForm = el('form', { 'aria-label': 'Premissas da estrutura financeira', class: 'stack' });
+  structureForm.addEventListener('submit', event => event.preventDefault());
+  panel.append(structureForm);
+  structureForm.append(el('p', { class: 'small muted', text: 'Simulação temporária em BRL. O prazo total inclui a carência com juros capitalizados mensalmente em centavos. Eventos são amortizações da dívida, não parcelas totais. Extras ocorrem após a parcela regular; no PRICE/SAC reduzem parcelas futuras mantendo o prazo. Custos são valores fixos informados, sem alíquotas presumidas.' }),
     input('principal', 'Principal liberado (R$)'), input('rate', 'Taxa efetiva mensal (%)'), input('term', 'Prazo total (meses)'), input('grace', 'Carência capitalizada (meses)', '0'), field({ label: 'Estrutura', control: system }),
     input('upfront', 'Custos à vista (R$)', '0'), input('financed', 'Custos financiados (R$)', '0'),
     events('costs', 'Custos por período: período=valor (R$)', '1=10\n2=10'),
@@ -101,7 +104,10 @@ export function structuredSimulator() {
     if (!out.ok) { refiResult.replaceChildren(el('p', { role: 'alert', text: out.reason })); return; }
     refiResult.replaceChildren(el('p', { text: `Liquidação estimada ${money(out.estimated_payoff)}. Manter: pagamentos futuros ${money(out.keeping_payments)}. Refinanciar: pagamentos e custos à vista ${money(out.replacement_payments_and_upfront)}. Diferença nominal ${money(out.nominal_difference)}.` }), ...(out.present_value ? [el('p', { text: `Valor presente na data de referência, à taxa de ${out.present_value.monthly_discount_rate_pct}% ao mês. Manter ${money(out.present_value.keeping)}. Refinanciar ${money(out.present_value.replacement)}. Diferença ${money(out.present_value.difference)}.` })] : []), el('ul', { class: 'small muted' }, out.assumptions.map(text => el('li', { text }))));
   };
-  panel.append(el('h4', { text: 'Comparar manter versus refinanciar' }), el('p', { class: 'small muted', text: 'Use uma referência logo após o pagamento de um período. A nova liberação cobre a liquidação estimada; custos à vista são desembolsados pela empresa. Comparação nominal, com hipótese de encerramento dos custos futuros da dívida anterior.' }), refiField('period', 'Refinanciamento após período', '0'), refiField('fee', 'Custo conhecido de liquidação (R$)', '0'), refiField('rate', 'Nova taxa efetiva mensal (%)'), refiField('term', 'Novo prazo total (meses)'), field({ label: 'Nova estrutura', control: refiSystem }), refiField('upfront', 'Novos custos à vista (R$)', '0'), refiField('financed', 'Novos custos financiados (R$)', '0'), refiField('discount', 'Taxa mensal de desconto comum (%)'), button('Comparar refinanciamento', { onClick: compareRefinancing }), refiResult);
+  const refinancingForm = el('form', { 'aria-label': 'Premissas do refinanciamento', class: 'stack' });
+  refinancingForm.addEventListener('submit', event => event.preventDefault());
+  panel.append(refinancingForm);
+  refinancingForm.append(el('h4', { text: 'Comparar manter versus refinanciar' }), el('p', { class: 'small muted', text: 'Use uma referência logo após o pagamento de um período. A nova liberação cobre a liquidação estimada; custos à vista são desembolsados pela empresa. Comparação nominal, com hipótese de encerramento dos custos futuros da dívida anterior.' }), refiField('period', 'Refinanciamento após período', '0'), refiField('fee', 'Custo conhecido de liquidação (R$)', '0'), refiField('rate', 'Nova taxa efetiva mensal (%)'), refiField('term', 'Novo prazo total (meses)'), field({ label: 'Nova estrutura', control: refiSystem }), refiField('upfront', 'Novos custos à vista (R$)', '0'), refiField('financed', 'Novos custos financiados (R$)', '0'), refiField('discount', 'Taxa mensal de desconto comum (%)'), button('Comparar refinanciamento', { onClick: compareRefinancing }), refiResult);
   const firstDue = el('input', { class: 'input', type: 'date' }), leadTime = el('input', { class: 'input', type: 'number', min: '0', max: '365', value: '30' });
   const fundingResult = el('div', { class: 'stack', 'aria-live': 'polite' });
   const plan = () => {
