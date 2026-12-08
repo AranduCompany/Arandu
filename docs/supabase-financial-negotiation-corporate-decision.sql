@@ -315,6 +315,27 @@ drop trigger if exists fin_negotiation_decision_settle on public.fin_decisions;
 create trigger fin_negotiation_decision_settle after insert on public.fin_decisions
   for each row execute function public.fin_negotiation_decision_settle();
 
+-- A contratação fracionada (fin_record_split_award) não passa pela aprovação da mesa nem assenta a rodada:
+-- enquanto a RFQ tem rodada rascunho, aberta, em BAFO ou encerrada, ela é recusada. A decisão fracionada com
+-- aprovação por grupo (ARA-20) é uma etapa própria; até lá a mesa decide por proposta, pelo caminho corporativo.
+create or replace function public.fin_negotiation_award_guard()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  begin
+    perform 1 from public.fin_negotiation_rounds x where x.rfq_id = new.rfq_id and x.state in ('draft','open','bafo','closed') for update nowait;
+  exception when lock_not_available then
+    raise exception 'negotiation decision in progress: try again';
+  end;
+  if exists (select 1 from public.fin_negotiation_rounds x where x.rfq_id = new.rfq_id and x.state in ('draft','open','bafo','closed')) then
+    raise exception 'split award is not available while the rfq has a negotiation: decide through the negotiation or cancel the round';
+  end if;
+  return new;
+end $$;
+revoke all on function public.fin_negotiation_award_guard() from public, anon, authenticated, service_role;
+drop trigger if exists fin_negotiation_award_guard on public.fin_award_groups;
+create trigger fin_negotiation_award_guard before insert on public.fin_award_groups
+  for each row execute function public.fin_negotiation_award_guard();
+
 do $$
 declare f text;
 begin
