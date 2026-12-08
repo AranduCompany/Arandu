@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { comparisonRows, companyActions, institutionAction, ballFor, historyRows, stateText, latestOffers, institutionName } from '../../../lib/finance/negotiation-round-view.mjs';
+import { comparisonRows, companyActions, decisionRows, institutionAction, ballFor, historyRows, stateText, latestOffers, institutionName } from '../../../lib/finance/negotiation-round-view.mjs';
 
 const A = '00000000-0000-4000-8000-0000000000a1';
 const B = '00000000-0000-4000-8000-0000000000b1';
@@ -32,12 +32,36 @@ test('empresa: publicar só com instituição selecionada; BAFO e encerrar só n
   assert.ok(bafo.includes('close'));
 });
 
-test('empresa: aprovação e decisão ficam indisponíveis enquanto não integradas ao fluxo corporativo (ARA-40)', () => {
-  const closed = companyActions(round({ state: 'closed' }), { approvalRequired: true });
-  assert.equal(closed.find((a) => a.id === 'approval').enabled, false);
-  assert.equal(closed.find((a) => a.id === 'decide').enabled, false);
-  const noApproval = companyActions(round({ state: 'closed' }), { approvalRequired: false });
-  assert.equal(noApproval.find((a) => a.id === 'decide').enabled, true);
+test('empresa: rodada encerrada oferece "Preparar decisão" uma única vez; a decisão é por instituição', () => {
+  const before = companyActions(round({ state: 'closed' }));
+  assert.equal(before.find((a) => a.id === 'link_proposals').enabled, true);
+  assert.equal(before.some((a) => a.id === 'approval' || a.id === 'decide'), false, 'aprovação e decisão não são ações da rodada');
+  const linked = companyActions(round({ state: 'closed' }), { decisionState: { linked: true } });
+  assert.equal(linked.find((a) => a.id === 'link_proposals').enabled, false);
+  assert.ok(linked.find((a) => a.id === 'link_proposals').reason);
+});
+
+test('decisão: linhas por instituição, só decide com proposta vigente e aprovação concedida, sem ranking', () => {
+  const state = (patch = {}, providerPatch = {}) => ({ visible: true, linked: true, approval_required: true, decision: null,
+    providers: [
+      { provider_id: B, offer_version: 2, proposal_current: true, approval: { status: 'approved', stale: false }, ...providerPatch },
+      { provider_id: A, offer_version: 1, proposal_current: true, approval: null }
+    ], ...patch });
+  const rows = decisionRows(state(), NAMES);
+  assert.deepEqual(rows.map((r) => r.name), ['Banco Alfa', 'Banco Beta']);
+  assert.equal(rows.find((r) => r.providerId === B).canDecide, true);
+  assert.equal(rows.find((r) => r.providerId === A).canDecide, false);
+  assert.match(rows.find((r) => r.providerId === A).reason, /aprovação/i);
+  // Aprovação desatualizada e proposta que mudou depois da rodada não decidem.
+  assert.equal(decisionRows(state({}, { approval: { status: 'approved', stale: true } }), NAMES).find((r) => r.providerId === B).canDecide, false);
+  assert.equal(decisionRows(state({}, { proposal_current: false }), NAMES).find((r) => r.providerId === B).canDecide, false);
+  // Sem exigência de aprovação, decide direto; com decisão já registrada, ninguém decide.
+  assert.equal(decisionRows(state({ approval_required: false }), NAMES).find((r) => r.providerId === A).canDecide, true);
+  assert.equal(decisionRows(state({ decision: { decision_id: 'x' } }), NAMES).some((r) => r.canDecide), false);
+  for (const row of rows) { assert.doesNotMatch(row.name, /[0-9a-f]{8}-[0-9a-f]{4}/i); assert.equal('rank' in row || 'score' in row, false); }
+  // Estado não preparado ou invisível não gera linhas.
+  assert.deepEqual(decisionRows({ visible: true, linked: false, providers: [] }, NAMES), []);
+  assert.deepEqual(decisionRows({ visible: false }, NAMES), []);
 });
 
 test('estados finais não oferecem ação', () => {

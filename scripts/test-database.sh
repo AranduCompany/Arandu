@@ -949,6 +949,23 @@ loop_step_21() {
 }
 for_each_db loop_step_21 "$clean_db" "$upgrade_db" "$fresh_db"
 
+# Ponte entre a mesa e a decisão corporativa (ARA-40): aplicação, teste adversarial, rollback integral
+# (os testes legados da mesa voltam a passar), reaplicação dupla e reteste, nos três bancos.
+loop_step_22() {
+  apply_file "$current_db" "docs/supabase-financial-negotiation-corporate-decision.sql"
+  apply_file "$current_db" "tests/database/financial-negotiation-corporate-decision.sql"
+  apply_file "$current_db" "docs/rollback/supabase-financial-negotiation-corporate-decision.rollback.sql"
+  apply_file "$current_db" "tests/database/financial-negotiation-sod.sql"
+  apply_file "$current_db" "tests/database/financial-negotiation-decision.sql"
+  apply_file "$current_db" "docs/supabase-financial-negotiation-corporate-decision.sql"
+  apply_file "$current_db" "docs/supabase-financial-negotiation-corporate-decision.sql"
+  apply_file "$current_db" "tests/database/financial-negotiation-corporate-decision.sql"
+  apply_file "$current_db" "tests/database/financial-negotiation-decision.sql"
+  apply_file "$current_db" "tests/database/financial-negotiation-rounds.sql"
+  [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-negotiation-corporate-decision-1 ]] || exit 1
+}
+for_each_db loop_step_22 "$clean_db" "$upgrade_db" "$fresh_db"
+
 # Executor de migrations hospedadas: lock, marcador real e rollback integral.
 (cd "$root_dir" && node tests/database/release-migration-guard.mjs "$base_url")
 (cd "$root_dir" && node tests/database/release-rollback-chain.mjs "$base_url")

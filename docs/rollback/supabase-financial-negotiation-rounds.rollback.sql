@@ -31,6 +31,8 @@ drop function if exists public.fin_negotiation_policy_marker(uuid);
 drop function if exists public.fin_negotiation_worse_on_bafo(jsonb, jsonb);
 drop function if exists public.fin_negotiation_validate_terms(jsonb);
 
+-- Dependente de migration posterior (ponte corporativa, ARA-40): sai antes das tabelas de rodada.
+drop table if exists public.fin_negotiation_proposal_links;
 drop table if exists public.fin_negotiation_approvals;
 drop table if exists public.fin_negotiation_counters;
 drop table if exists public.fin_negotiation_offers;
