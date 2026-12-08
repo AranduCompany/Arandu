@@ -6,6 +6,12 @@
 
 begin;
 
+drop trigger if exists fin_negotiation_award_guard on public.fin_award_groups;
+drop function if exists public.fin_negotiation_award_guard();
+drop trigger if exists fin_negotiation_decision_guard on public.fin_decisions;
+drop trigger if exists fin_negotiation_decision_settle on public.fin_decisions;
+drop function if exists public.fin_negotiation_decision_guard();
+drop function if exists public.fin_negotiation_decision_settle();
 drop function if exists public.fin_negotiation_decision_state(uuid);
 drop function if exists public.fin_negotiation_decide_corporate(uuid, uuid, jsonb, text, integer, text);
 drop function if exists public.fin_negotiation_link_proposals(uuid, integer, text);
