@@ -4,7 +4,7 @@ O motor aceita `grace: { type: 'principal_interest_paid', months: g }` para PRIC
 
 Os valores internos usam centavos e ponto fixo BigInt com 30 casas; taxas seguem os limites de representação do motor. O cronograma posterior mantém seus limites de resíduo e recusas. O total inclui juros pagos na carência, sem capitalização ou dupla contagem. As datas são períodos mensais abstratos: calendário, dias úteis e ajustes contratuais não são calculados. Não é CET, previsão ou quitação oficial.
 
-Carência total, juros diferidos sem capitalização, pagamento único e taxas variáveis ou indexadas com carência são recusados. Não se infere CDI futuro. Sem `grace`, o comportamento anterior é preservado. A interface existente ainda não disponibiliza esta opção; consumidores devem informar explicitamente a modalidade e o prazo e apresentar as hipóteses. Cenários não são persistidos por este módulo.
+Carência total, juros diferidos sem capitalização, pagamento único e taxas variáveis ou indexadas com carência são recusados. Não se infere CDI futuro. Sem `grace`, o comportamento anterior é preservado. A interface de cenário comum disponibiliza a hipótese de carência com juros pagos, com prazo total e convenções explícitas. Cenários não são persistidos por este módulo.
 
 A tolerância do total é de até um centavo por período mais um centavo, incluindo a carência: cada juro pago na carência difere do valor matemático em no máximo meio centavo; a suboperação conserva sua verificação própria. `residue` compara a última parcela amortizante à primeira parcela amortizante no PRICE, ou a última amortização à primeira no SAC; não compara com pagamentos de juros da carência.
 
