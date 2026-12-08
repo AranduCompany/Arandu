@@ -2002,8 +2002,8 @@ test('11.3 convites da RFQ: proposta retirada aparece como retirada e não entra
 });
 
 
-test('simulação CDI compara prefixado e informa premissas no celular', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test('simulação CDI compara prefixado, importa SGS e informa premissas', async ({ page, isMobile }) => {
+  await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1440, height: 900 });
   await mockSession(page, { data: overview() });
   await page.goto(`/finance/rfq.html?id=${RFQ}`);
   await page.getByRole('tab', { name: 'Comparação' }).click();

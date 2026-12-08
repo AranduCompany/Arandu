@@ -1378,6 +1378,8 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 @media (max-width:640px){.rel-item{grid-template-columns:minmax(0,1fr)}.rel-item-actions{flex-direction:row;flex-wrap:wrap;align-items:center}}
 .opportunity-pending{margin:var(--s1) 0 0}
 /* Negotiation Studio: origem e jornada da renegociação */
+.negotiation-rounds{grid-template-columns:minmax(0,1fr)}
+.negotiation-table-wrap{max-width:100%;overflow-x:auto}
 .negotiation-journey{list-style:none;margin:0;padding:0;display:grid;gap:var(--s2);grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
 .incumbent-onboarding{display:grid;gap:var(--s2);justify-items:start;padding:var(--s3);border:1px solid var(--border);border-radius:var(--r-md)}
 .incumbent-onboarding p{margin:0;display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center}
