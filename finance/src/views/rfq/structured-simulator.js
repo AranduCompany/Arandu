@@ -1,5 +1,6 @@
 import { el, money } from '../../core.js';
 import { button, field } from '../../ui.js';
+import { projectStructuredFunding } from '../../../../lib/finance/structured-funding-plan.mjs';
 import { compareStructuredRefinancing } from '../../../../lib/finance/structured-refinancing.mjs';
 import { createStructuredScenario, reviseStructuredScenario, readStructuredScenario } from '../../../../lib/finance/structured-scenario.mjs';
 import { simulateStructuredCredit } from '../../../../lib/finance/structured-credit.mjs';
@@ -29,6 +30,7 @@ export function structuredSimulator() {
   }) : [];
   const run = () => {
     refiResult.replaceChildren();
+    fundingResult.replaceChildren();
     try {
       const costs = [];
       for (const key of ['upfront', 'financed']) costs.push({ id: key, payment: key, amount: number(controls[key].value) });
@@ -100,6 +102,17 @@ export function structuredSimulator() {
     refiResult.replaceChildren(el('p', { text: `Liquidação estimada ${money(out.estimated_payoff)}. Manter: pagamentos futuros ${money(out.keeping_payments)}. Refinanciar: pagamentos e custos à vista ${money(out.replacement_payments_and_upfront)}. Diferença nominal ${money(out.nominal_difference)}.` }), el('ul', { class: 'small muted' }, out.assumptions.map(text => el('li', { text }))));
   };
   panel.append(el('h4', { text: 'Comparar manter versus refinanciar' }), el('p', { class: 'small muted', text: 'Use uma referência logo após o pagamento de um período. A nova liberação cobre a liquidação estimada; custos à vista são desembolsados pela empresa. Comparação nominal, com hipótese de encerramento dos custos futuros da dívida anterior.' }), refiField('period', 'Refinanciamento após período', '0'), refiField('fee', 'Custo conhecido de liquidação (R$)', '0'), refiField('rate', 'Nova taxa efetiva mensal (%)'), refiField('term', 'Novo prazo total (meses)'), field({ label: 'Nova estrutura', control: refiSystem }), refiField('upfront', 'Novos custos à vista (R$)', '0'), refiField('financed', 'Novos custos financiados (R$)', '0'), button('Comparar refinanciamento', { onClick: compareRefinancing }), refiResult);
-  for (const control of [...Object.values(controls), system]) control.addEventListener('input', () => { latestInput = null; result.replaceChildren(); refiResult.replaceChildren(); portableResult.textContent = ''; });
+  const firstDue = el('input', { class: 'input', type: 'date' }), leadTime = el('input', { class: 'input', type: 'number', min: '0', max: '365', value: '30' });
+  const fundingResult = el('div', { class: 'stack', 'aria-live': 'polite' });
+  const plan = () => {
+    if (!latestInput) { fundingResult.replaceChildren(el('p', { role: 'alert', text: 'Calcule a estrutura atual antes de projetar calendário.' })); return; }
+    const out = projectStructuredFunding(latestInput, { firstDueDate: firstDue.value, leadTimeDays: number(leadTime.value) });
+    if (!out.ok) { fundingResult.replaceChildren(el('p', { role: 'alert', text: out.reason })); return; }
+    const dateText = iso => iso.split('-').reverse().join('/');
+    fundingResult.replaceChildren(el('ul', {}, out.rows.map(row => el('li', { text: `${dateText(row.due_date)}: pagamento projetado ${money(row.amount)}; iniciar negociação até ${dateText(row.negotiation_start)} pela antecedência informada.` }))), el('ul', { class: 'small muted' }, out.assumptions.map(text => el('li', { text }))));
+  };
+  for (const control of [firstDue, leadTime]) control.addEventListener('input', () => fundingResult.replaceChildren());
+  panel.append(el('h4', { text: 'Calendário prospectivo do cenário' }), el('p', { class: 'small muted', text: 'Projeção do cenário calculado. Não são obrigações contratadas ou caixa realizado. Informe o vencimento do primeiro período (incluindo carência), dia de 1 a 28, sem ajuste de feriados.' }), field({ label: 'Primeiro vencimento projetado', control: firstDue }), field({ label: 'Antecedência para negociação (dias corridos)', control: leadTime }), button('Projetar calendário de captação', { onClick: plan }), fundingResult);
+  for (const control of [...Object.values(controls), system]) control.addEventListener('input', () => { latestInput = null; result.replaceChildren(); refiResult.replaceChildren(); fundingResult.replaceChildren(); portableResult.textContent = ''; });
   return panel;
 }

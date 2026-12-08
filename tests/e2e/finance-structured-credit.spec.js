@@ -131,6 +131,11 @@ test('estrutura capitalizada, custos e amortizações são revisáveis no navega
   await panel.getByRole('button', { name: 'Comparar refinanciamento', exact: true }).click();
   await expect(panel).toContainText('Liquidação estimada R$ 705');
   await expect(panel).toContainText('pagamentos e custos à vista R$ 715');
+  await panel.getByLabel('Primeiro vencimento projetado', { exact: true }).fill('2027-01-15');
+  await panel.getByRole('button', { name: 'Projetar calendário de captação', exact: true }).click();
+  await expect(panel).toContainText('15/01/2027: pagamento projetado R$ 200');
+  await expect(panel).toContainText('16/12/2026 pela antecedência informada');
+
 
 
   await panel.getByLabel('Amortizações extraordinárias: período=valor (R$)', { exact: true }).fill('2=2000');
