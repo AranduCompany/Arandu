@@ -106,9 +106,9 @@ select pg_temp.cd_as('00000000-0000-4000-8000-000000ab0c06');
 select public.fin_submit_proposal(pg_temp.cd('prop_c'),
   '{"offered_amount":500000,"interest_rate_month":0.9,"term_months":24,"fees_amount":0,"amortization":"price"}', 'fora da mesa');
 select pg_temp.cd_as('00000000-0000-4000-8000-000000ab0c04');
-select public.fin_submit_proposal(pg_temp.cd('prop_plain'), '{"offered_amount":300000,"interest_rate_month":1.5,"term_months":12,"fees_amount":0,"amortization":"price"}', 'sem mesa');
-select public.fin_submit_proposal(pg_temp.cd('prop_active'), '{"offered_amount":300000,"interest_rate_month":1.5,"term_months":12,"fees_amount":0,"amortization":"price"}', 'mesa ativa');
-select public.fin_submit_proposal(pg_temp.cd('prop_cancelled'), '{"offered_amount":300000,"interest_rate_month":1.5,"term_months":12,"fees_amount":0,"amortization":"price"}', 'mesa cancelada');
+select public.fin_submit_proposal(pg_temp.cd('prop_plain'), '{"offered_amount":300000,"interest_rate_month":1.5,"term_months":12,"fees_amount":0,"amortization":"price","accepts_partial_award":true,"min_award_amount":100000}', 'sem mesa');
+select public.fin_submit_proposal(pg_temp.cd('prop_active'), '{"offered_amount":300000,"interest_rate_month":1.5,"term_months":12,"fees_amount":0,"amortization":"price","accepts_partial_award":true,"min_award_amount":100000}', 'mesa ativa');
+select public.fin_submit_proposal(pg_temp.cd('prop_cancelled'), '{"offered_amount":300000,"interest_rate_month":1.5,"term_months":12,"fees_amount":0,"amortization":"price","accepts_partial_award":true,"min_award_amount":100000}', 'mesa cancelada');
 select pg_temp.cd_as('00000000-0000-4000-8000-000000ab0c01');
 -- RFQ 33: rodada ativa (aberta, sem fechar). RFQ 34: rodada aberta e depois cancelada.
 select public.fin_negotiation_create('00000000-0000-4000-8000-000000ab0c33', 1, now() + interval '30 days', array['00000000-0000-4000-8000-000000ab0c21']::uuid[], false, 'cd-create-33');
@@ -228,6 +228,19 @@ select pg_temp.cd_error(format($q$select public.fin_record_decision_v2('00000000
 -- ---------------------------------------------------------------------------
 select pg_temp.cd_error(format($q$select public.fin_record_decision_v2('00000000-0000-4000-8000-000000ab0c33', %L, 1, '{}', 'mesa ativa')$q$, pg_temp.cd('prop_active')), 'negotiation');
 select pg_temp.cd_error(format($q$select public.fin_record_decision('00000000-0000-4000-8000-000000ab0c33', %L, '{}', 'mesa ativa v1')$q$, pg_temp.cd('prop_active')), 'permission denied');
+-- Contratação fracionada (fin_record_split_award) também não contorna a mesa: rodada ativa recusa; mesa cancelada segue.
+do $$ begin
+  begin
+    perform pg_temp.cd_error(format($q$select public.fin_record_split_award('00000000-0000-4000-8000-000000ab0c33', 'cd-split-active-1', %L::jsonb, '{}', 'fracionada com mesa ativa')$q$,
+      jsonb_build_array(jsonb_build_object('proposal_id', pg_temp.cd('prop_active'), 'version', 1, 'amount', 300000))::text), 'negotiation');
+    perform public.fin_record_split_award('00000000-0000-4000-8000-000000ab0c34', 'cd-split-cancelled-1',
+      jsonb_build_array(jsonb_build_object('proposal_id', pg_temp.cd('prop_cancelled'), 'version', 1, 'amount', 300000)), '{}', 'fracionada com mesa cancelada');
+    if (select status from public.fin_rfqs where id = '00000000-0000-4000-8000-000000ab0c34') <> 'decided' then raise exception 'split award with cancelled round must still work'; end if;
+    raise exception 'sentinel-rollback';
+  exception when others then
+    if sqlerrm <> 'sentinel-rollback' then raise; end if;
+  end;
+end $$;
 select public.fin_record_decision_v2('00000000-0000-4000-8000-000000ab0c32', pg_temp.cd('prop_plain'), 1, '{}', 'RFQ sem negociação');
 select public.fin_record_decision_v2('00000000-0000-4000-8000-000000ab0c34', pg_temp.cd('prop_cancelled'), 1, '{}', 'mesa cancelada');
 do $$ begin
