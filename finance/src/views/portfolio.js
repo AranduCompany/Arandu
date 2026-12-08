@@ -15,9 +15,9 @@ import { loadEntities, entityName, entityContextSelect, inContext } from './enti
 
 const SOURCES = { declared: 'Declarado pela empresa', contract: 'Contrato', import: 'Importação', integration: 'Integração', statement: 'Extrato' };
 
-function amount(value, currency) {
+function amount(value, currency, maximumFractionDigits = 0) {
   if (value === null || value === undefined || value === '') return '—';
-  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency, maximumFractionDigits: 0 }).format(Number(value));
+  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency, maximumFractionDigits }).format(Number(value));
 }
 
 function stat(label, value, hint) {
@@ -147,6 +147,26 @@ export async function portfolio(ctx) {
         ctx.can('create_rfq') ? el('a', { class: 'btn btn-sm btn-secondary', href: ctx.href(`/finance/new-rfq.html?refinance=${encodeURIComponent(row.id)}`), dataset: { intent: 'preparar-refinanciamento' }, text: 'Preparar refinanciamento' }) : null
       ]))) : el('p', { class: 'muted', text: 'Nenhum vencimento final no horizonte escolhido.' })
     }));
+
+    const facilitiesInContext = new Map(facilities.map(row => [row.id, row]));
+    const declared = (result.debt_schedule?.items || []).filter(item => facilitiesInContext.has(item.facility_id));
+    if (declared.length) {
+      const payments = declared.flatMap(item => item.status === 'available'
+        ? item.cashflows.map(flow => ({ ...flow, facility: facilitiesInContext.get(item.facility_id), currency: item.currency, asOf: item.as_of }))
+        : []).sort((left, right) => left.due_on.localeCompare(right.due_on));
+      const unavailable = declared.filter(item => item.status !== 'available');
+      out.push(card({
+        title: 'Calendário de principal declarado',
+        subtitle: 'Projeção a partir dos saldos e cronogramas registrados na carteira. Valores por moeda, sem juros e encargos.',
+        body: [
+          payments.length ? el('ul', { class: 'mini-list' }, payments.map(row => el('li', { class: 'mini-row' }, [
+            el('div', { class: 'mini-main' }, [textStrong(row.facility.name), mutedText(`Saldo de referência em ${formatDate(row.asOf)}`)]),
+            el('span', { class: 'mini-side', text: `${formatDate(row.due_on)} · ${amount(row.principal, row.currency, 2)}` })
+          ]))) : mutedText('Nenhuma amortização futura com cobertura suficiente.'),
+          unavailable.length ? mutedText(`Cobertura insuficiente: ${unavailable.map(item => facilitiesInContext.get(item.facility_id).name).join(', ')}. Confira saldos e cronogramas registrados.`) : null
+        ]
+      }));
+    }
 
     out.push(card({ title: 'Facilities', subtitle: 'Cada facility mostra a origem e a última confirmação do dado.', body: facilityTable(ctx, entities, facilities, result) }));
     out.push(card({
