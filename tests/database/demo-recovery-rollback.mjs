@@ -27,7 +27,7 @@ const dbUrl = (name) => Object.assign(new URL(base), { pathname: `/${name}` }).t
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'docs/supabase-migrations.json'), 'utf8'));
 const readSql = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 const TARGET = 'financial-demo-pool-integrity-1';
-const AFTER = 'financial-negotiation-corporate-decision-1';
+const AFTER = 'financial-split-award-approval-1';
 const exec = makeExec({ cwd: root, log: () => {} });
 // Loopback descartável sem TLS: sslmode explícito (pgEnv assume require quando ausente).
 const envOf = (url) => pgEnv(`${url}?sslmode=disable`);
@@ -81,9 +81,9 @@ must(spawnSync('pg_dump', [`${origin}?sslmode=disable`, '--schema=public', '--fo
 const expected = rehearseSnapshot({ exec, sourceEnv: envOf(origin), backupFile: snapshot, postgres: localPostgres });
 assert.equal(expected.marker, TARGET, 'snapshot restaura no marcador pré-apply');
 
-// Hospedado simulado: origem + as cinco migrations pendentes aplicadas com o guard do executor.
+// Hospedado simulado: origem + as seis migrations pendentes aplicadas com o guard do executor.
 const pending = pendingMigrations(TARGET);
-assert.equal(pending.length, 5, 'pendentes: split-award, rounds, rounds-list, sod, corporate-decision');
+assert.equal(pending.length, 6, 'pendentes: split-award, rounds, rounds-list, sod, corporate-decision, split-award-approval');
 const hosted = createDb('arandu_rec_hosted', 'arandu_rec_origin');
 for (const p of pending) fwd(hosted, p);
 assert.equal(marker(hosted), AFTER, 'hospedado no pós-apply');
