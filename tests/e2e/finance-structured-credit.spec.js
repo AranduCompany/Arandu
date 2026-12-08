@@ -134,6 +134,11 @@ test('estrutura capitalizada, custos e amortizações são revisáveis no navega
   await expect(panel).toContainText('Refinanciar R$ 715. Diferença');
   await expect(panel).toContainText('Liquidação estimada R$ 705');
   await expect(panel).toContainText('pagamentos e custos à vista R$ 715');
+  await refinancing.getByLabel('Aporte próprio na liquidação (R$)', { exact: true }).fill('100');
+  await refinancing.getByRole('button', { name: 'Comparar refinanciamento', exact: true }).click();
+  await expect(refinancing).toContainText('Aporte próprio R$ 100. Novo principal R$ 605. Desembolso inicial R$ 110.');
+  await expect(refinancing).toContainText('Refinanciar R$ 715. Diferença');
+
   await panel.getByLabel('Primeiro vencimento projetado', { exact: true }).fill('2027-01-15');
   await panel.getByRole('button', { name: 'Projetar calendário de captação', exact: true }).click();
   await expect(panel).toContainText('15/01/2027: pagamento projetado R$ 200');

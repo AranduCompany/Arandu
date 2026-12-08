@@ -25,3 +25,24 @@ test('desconta ambas as alternativas na referência comum e mantém custo inicia
   assert.deepEqual(result.present_value, { monthly_discount_rate_pct: 10, keeping: 440.50, replacement: 448.23, difference: -7.73 });
   assert.equal(compare(original, { afterPeriod: 2, settlementFee: 5, replacement, discountRatePct: -1 }).ok, false);
 });
+
+test('aporte parcial reduz a nova dívida e entra no VP exatamente uma vez', () => {
+  const result = compare(
+    { principal: 1000, monthlyRatePct: 0, termMonths: 2, system: 'sac' },
+    { afterPeriod: 1, settlementFee: 5, ownFunds: 100, discountRatePct: 1,
+      replacement: { monthlyRatePct: 0, termMonths: 1, system: 'sac', costs: [{ id: 'fee', payment: 'upfront', amount: 10 }] } }
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.new_principal, 405);
+  assert.equal(result.replacement_upfront, 110);
+  assert.equal(result.replacement_payments_and_upfront, 515);
+  // Mês zero: 110. Mês um: 405 / 1,01 = 400,99.
+  assert.equal(result.present_value.replacement, 510.99);
+  assert.equal(result.present_value.keeping, 495.05);
+  for (const ownFunds of [-1, 0.001, 505]) {
+    assert.equal(compare(
+      { principal: 1000, monthlyRatePct: 0, termMonths: 2, system: 'sac' },
+      { afterPeriod: 1, settlementFee: 5, ownFunds, replacement: { monthlyRatePct: 0, termMonths: 1, system: 'sac' } }
+    ).ok, false);
+  }
+});
