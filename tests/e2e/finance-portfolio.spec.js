@@ -336,12 +336,13 @@ test('calendário usa pagamentos declarados e sinaliza operações sem cobertura
       { facility_id: FACILITY, currency: 'BRL', status: 'available', as_of: '2026-09-30',
         cashflows: [{ due_on: '2027-06-30', principal: 10000.25 }] },
       { facility_id: missing.id, status: 'unavailable', reasons: ['payment_on_balance_date_unknown'], cashflows: [] },
-      { facility_id: zero.id, currency: 'BRL', status: 'available', outstanding: 0, cashflows: [] }
+      { facility_id: zero.id, currency: 'BRL', status: 'unavailable', outstanding: 0, reasons: ['payment_on_balance_date_unknown'], cashflows: [] }
     ] }
   } });
   await page.goto('/finance/portfolio.html');
   await expect(page.getByRole('heading', { name: 'Calendário de principal declarado' })).toBeVisible();
   await expect(page.getByText('30 de jun de 2027 · R$ 10.000,25', { exact: true })).toBeVisible();
   await expect(page.getByText(/Operação sem cronograma.*Projeção indisponível.*vencimento na data do saldo/)).toBeVisible();
+  await expect(page.getByText(/Operação quitada.*Projeção indisponível/)).toBeVisible();
   await expect(page.getByText('Operação quitada: saldo registrado de R$ 0,00.', { exact: true })).toBeVisible();
 });

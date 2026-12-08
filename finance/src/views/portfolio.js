@@ -155,7 +155,7 @@ export async function portfolio(ctx) {
         ? item.cashflows.map(flow => ({ ...flow, facility: facilitiesInContext.get(item.facility_id), currency: item.currency, asOf: item.as_of }))
         : []).sort((left, right) => left.due_on.localeCompare(right.due_on));
       const unavailable = declared.filter(item => item.status !== 'available');
-      const zeroBalances = declared.filter(item => item.status === 'available' && item.outstanding === 0);
+      const zeroBalances = declared.filter(item => item.outstanding === 0);
       out.push(card({
         title: 'Calendário de principal declarado',
         subtitle: 'Projeção a partir dos saldos e cronogramas registrados na carteira. Valores por moeda, sem juros e encargos.',
