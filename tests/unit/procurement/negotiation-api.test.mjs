@@ -101,6 +101,48 @@ test('decisão e aprovação validam situação, e cancelamento exige motivo', (
   assert.equal(decided.args.p_approval, null, 'aprovação é enviada ao banco, que decide se é exigida');
 });
 
+test('ponte corporativa: vincular e decidir validam o corpo e delegam ao banco', () => {
+  const link = NEGOTIATION_ACTIONS.link_proposals({ round_id: ROUND, expected_version: 4 });
+  assert.deepEqual(link, { name: 'fin_negotiation_link_proposals', args: { p_round: ROUND, p_expected: 4 } });
+  const decide = NEGOTIATION_ACTIONS.decide_corporate({ round_id: ROUND, provider_id: PROVIDER, rationale: '  menor custo total  ', criteria: { weights: { cost: 1 } } });
+  assert.equal(decide.name, 'fin_negotiation_decide_corporate');
+  assert.deepEqual(decide.args, { p_round: ROUND, p_provider: PROVIDER, p_criteria: { weights: { cost: 1 } }, p_rationale: 'menor custo total', p_expected: null });
+  assert.deepEqual(NEGOTIATION_ACTIONS.decide_corporate({ round_id: ROUND, provider_id: PROVIDER }).args.p_criteria, {});
+  assert.equal(NEGOTIATION_ACTIONS.decide_corporate({ round_id: ROUND, provider_id: PROVIDER }).args.p_rationale, null);
+  assert.throws(() => NEGOTIATION_ACTIONS.decide_corporate({ round_id: ROUND, provider_id: PROVIDER, criteria: [1] }), (e) => e.code === 'invalid_criteria');
+  assert.throws(() => NEGOTIATION_ACTIONS.decide_corporate({ round_id: ROUND, provider_id: PROVIDER, rationale: 'x'.repeat(4001) }), (e) => e.code === 'invalid_rationale');
+  assert.throws(() => NEGOTIATION_ACTIONS.decide_corporate({ round_id: ROUND }), (e) => /provider_id/.test(String(e.message)) || e.status === 400);
+});
+
+test('ponte corporativa: erros do banco viram mensagens seguras, sem ids nem texto interno', () => {
+  const cases = [
+    ['round is under corporate approval', 409, 'negotiation_under_corporate_approval'],
+    ['proposals already linked', 409, 'negotiation_link_state'],
+    ['proposals are not linked to this round', 409, 'negotiation_link_state'],
+    ['proposals can only be linked for a closed round (state open)', 409, 'negotiation_link_state'],
+    ['negotiated offer is no longer the current proposal', 409, 'negotiation_offer_superseded'],
+    ['approval required or stale', 422, 'negotiation_approval_mismatch'],
+    ['decision already recorded', 409, 'negotiation_decision_exists'],
+    ['proposal version changed', 409, 'negotiation_proposal_changed'],
+    ['segregation of duties: the approval requester cannot decide', 403, 'negotiation_segregation_of_duties']
+  ];
+  for (const [raw, status, code] of cases) {
+    const mapped = mapNegotiationError({ message: raw });
+    assert.equal(mapped.status, status, raw);
+    assert.equal(mapped.code, code, raw);
+    assert.doesNotMatch(mapped.message, /fin_|proposal_id|relation/i);
+  }
+});
+
+test('GET ?view=decision devolve o estado da decisão corporativa pela RPC própria', async () => {
+  const calls = [];
+  const res = { statusCode: 0, headers: {}, writeHead(code) { this.statusCode = code; }, setHeader() {}, end(chunk) { this.body = chunk; } };
+  await handleNegotiation({ method: 'GET' }, res, { token: 't', headers: {}, query: new URLSearchParams({ round_id: ROUND, view: 'decision' }),
+    rpcFn: async (token, name, args) => { calls.push([name, args]); return { visible: true, linked: false, providers: [] }; } });
+  assert.deepEqual(calls, [['fin_negotiation_decision_state', { p_round: ROUND }]]);
+  assert.equal(JSON.parse(res.body).decision.visible, true);
+});
+
 test('erros do banco viram mensagens seguras e códigos estáveis; texto interno nunca vaza', () => {
   const cases = [
     ['command id reused with different content or actor', 409, 'negotiation_command_conflict'],
