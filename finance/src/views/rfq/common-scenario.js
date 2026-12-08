@@ -8,6 +8,7 @@ import { button, field, mutedText } from '../../ui.js';
 import { commonCreditScenarios, validateCommonScenario, MAX_COMMON_SCENARIOS, COMMON_SCENARIO_NOTICE } from '../../../../lib/finance/credit-scenario.mjs';
 import { buildAmortizationSchedule, presentValueSchedule } from '../../../../lib/finance/amortization.mjs';
 import { estimateEarlySettlement } from '../../../../lib/finance/early-settlement.mjs';
+import { structuredSimulator } from './structured-simulator.js';
 import { indexedSimulator } from './indexed-simulator.js';
 
 // Parcela exibida: PRICE tem parcela única; SAC começa na maior e termina na menor;
@@ -159,11 +160,13 @@ export function commonScenarioPanel(rfq, proposals) {
   };
 
   addScenario();
-  body.append(el('p', { class: 'small muted', text: 'Use o mesmo valor e prazo para comparar propostas com condições diferentes. O prazo inclui a carência. A taxa e as tarifas de cada instituição são mantidas. A carência informada é hipótese do cenário, não altera a proposta; juros são pagos durante a carência.' }), list,
+  const form = el('form', { 'aria-label': 'Premissas do cenário comum', class: 'stack' });
+  form.addEventListener('submit', event => event.preventDefault());
+  form.append(el('p', { class: 'small muted', text: 'Use o mesmo valor e prazo para comparar propostas com condições diferentes. O prazo inclui a carência. A taxa e as tarifas de cada instituição são mantidas. A carência informada é hipótese do cenário, não altera a proposta; juros são pagos durante a carência.' }), list,
     el('div', { class: 'row-actions' }, [
       button('Adicionar cenário', { size: 'sm', iconName: 'plus', onClick: () => addScenario() }),
       button('Calcular cenário comum', { size: 'sm', variant: 'primary', iconName: 'scale', onClick: run })
     ]), result);
-  body.append(indexedSimulator());
-  return details;
+  body.append(form, indexedSimulator());
+  return el('div', { class: 'stack' }, [details, structuredSimulator()]);
 }

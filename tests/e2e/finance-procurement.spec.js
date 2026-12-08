@@ -522,7 +522,7 @@ test('comparação financeira: filtros, versões, origem e moedas incompatíveis
   await page.screenshot({ path: `reports/financial-visual/comparison-context-${Math.round((await page.viewportSize()).width)}.png`, fullPage: true });
 });
 
-test('cenário comum de crédito: cronograma PRICE, SAC e pagamento único, recusa e celular', async ({ page }) => {
+test('cenário comum de crédito: cronograma PRICE, SAC e pagamento único, recusa e celular', async ({ page, isMobile }) => {
   // Valores esperados vêm do próprio motor de cronograma, formatados como a interface formata.
   const data = overview();
   const proposals = data.rfqs[0].proposals;
@@ -540,14 +540,14 @@ test('cenário comum de crédito: cronograma PRICE, SAC e pagamento único, recu
   expect(price.ok && sac.ok && bullet.ok).toBe(true);
   const money = (value) => (Number.isInteger(value) ? BRL0 : BRL).format(value);
 
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1440, height: 900 });
   await mockSession(page, { data });
   await page.goto(`/finance/rfq.html?id=${RFQ}`);
   await page.getByRole('tab', { name: 'Comparação' }).click();
   const panel = page.locator('#common-credit-scenario');
   await panel.locator(':scope > summary').click();
-  await panel.getByLabel('Valor (R$)').fill('100000');
-  await panel.getByLabel('Prazo (meses)').fill('12');
+  await panel.getByRole('form', { name: 'Premissas do cenário comum', exact: true }).getByRole('textbox', { name: 'Valor (R$)', exact: true }).fill('100000');
+  await panel.getByRole('form', { name: 'Premissas do cenário comum', exact: true }).getByRole('spinbutton', { name: 'Prazo (meses)', exact: true }).fill('12');
   await panel.getByRole('button', { name: 'Calcular cenário comum' }).click();
   const result = panel.locator('[aria-label="Resultado do Cenário 1"]');
   const row = (name) => result.locator('tr', { hasText: name });
@@ -2064,8 +2064,8 @@ test('cronograma permite estimar valor presente e recusa taxa ausente', async ({
   await page.getByRole('tab', { name: 'Comparação' }).click();
   const panel = page.locator('#common-credit-scenario');
   await panel.locator(':scope > summary').click();
-  await panel.getByLabel('Valor (R$)').fill('100000');
-  await panel.getByLabel('Prazo (meses)').fill('12');
+  await panel.getByRole('form', { name: 'Premissas do cenário comum', exact: true }).getByRole('textbox', { name: 'Valor (R$)', exact: true }).fill('100000');
+  await panel.getByRole('form', { name: 'Premissas do cenário comum', exact: true }).getByRole('spinbutton', { name: 'Prazo (meses)', exact: true }).fill('12');
   await panel.getByRole('button', { name: 'Calcular cenário comum' }).click();
   const row = panel.locator('[aria-label="Resultado do Cenário 1"] tr', { hasText:'Banco Um' });
   await row.getByText('Ver cronograma').click();
@@ -2086,9 +2086,9 @@ test('carência comum, valor presente e liquidação mantêm hipóteses explíci
   await page.getByRole('tab', { name: 'Comparação' }).click();
   const panel = page.locator('#common-credit-scenario');
   await panel.locator(':scope > summary').click();
-  await panel.getByLabel('Valor (R$)').fill('1000');
-  await panel.getByLabel('Prazo (meses)').fill('4');
-  await panel.getByLabel('Carência de principal (meses; juros pagos)').fill('2');
+  await panel.getByRole('form', { name: 'Premissas do cenário comum', exact: true }).getByRole('textbox', { name: 'Valor (R$)', exact: true }).fill('1000');
+  await panel.getByRole('form', { name: 'Premissas do cenário comum', exact: true }).getByRole('spinbutton', { name: 'Prazo (meses)', exact: true }).fill('4');
+  await panel.getByRole('form', { name: 'Premissas do cenário comum', exact: true }).getByLabel('Carência de principal (meses; juros pagos)').fill('2');
   await panel.getByRole('button', { name: 'Calcular cenário comum' }).click();
   const row = panel.locator('tr', { hasText: 'Banco Um' }).first();
   await expect(row).toContainText('1.035');
