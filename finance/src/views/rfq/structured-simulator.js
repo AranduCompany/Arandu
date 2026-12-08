@@ -2,7 +2,7 @@ import { el, money } from '../../core.js';
 import { button, field } from '../../ui.js';
 import { projectStructuredFunding } from '../../../../lib/finance/structured-funding-plan.mjs';
 import { compareStructuredRefinancing } from '../../../../lib/finance/structured-refinancing.mjs';
-import { createStructuredScenario, reviseStructuredScenario, readStructuredScenario } from '../../../../lib/finance/structured-scenario.mjs';
+import { compareStructuredScenarioVersions, createStructuredScenario, reviseStructuredScenario, readStructuredScenario } from '../../../../lib/finance/structured-scenario.mjs';
 import { simulateStructuredCredit } from '../../../../lib/finance/structured-credit.mjs';
 
 export function structuredSimulator() {
@@ -62,12 +62,12 @@ export function structuredSimulator() {
     events('extras', 'Amortizações extraordinárias: período=valor (R$)', '3=100'),
     button('Calcular estrutura financeira', { onClick: run }), result);
   const imported = el('input', { class: 'input', type: 'file', accept: '.json,application/json' });
-  imported.addEventListener('change', async () => {
-    try {
-      const file = imported.files[0];
-      if (!file || file.size > 100000) throw Error('Selecione arquivo JSON de até 100 KB.');
-      const doc = readStructuredScenario(JSON.parse(await file.text()));
-      const version = doc.versions.at(-1), value = version.input;
+  const baseline = el('select', { class: 'input' });
+  const alternative = el('select', { class: 'input' });
+  const versionReview = el('div', { class: 'stack', hidden: true });
+  const comparisonResult = el('div', { 'aria-live': 'polite' });
+  function restoreVersion(version) {
+    const value = version.input;
       controls.principal.value = String(value.principal); controls.rate.value = String(value.monthlyRatePct);
       controls.term.value = String(value.termMonths); controls.grace.value = String(value.graceMonths || 0); system.value = value.system;
       const costs = value.costs || [];
@@ -75,8 +75,54 @@ export function structuredSimulator() {
       const lines = entries => entries.map(e => `${e.period}=${e.amount}`).join('\n');
       controls.costs.value = lines(costs.filter(c => c.payment === 'periodic'));
       controls.amortizations.value = lines(value.amortizations || []); controls.extras.value = lines(value.extras || []);
-      scenarioName.value = doc.name; notes.value = version.assumptions; scenarioDocument = doc;
-      run(); portableResult.textContent = `Cenário importado: ${doc.versions.length} versões preservadas no arquivo. Revise as entradas.`;
+    notes.value = version.assumptions;
+    run();
+  }
+  function refreshVersions() {
+    const versions = scenarioDocument.versions;
+    const options = () => versions.map(({ number }) => el('option', { value: String(number), text: `Versão ${number}` }));
+    baseline.replaceChildren(...options());
+    alternative.replaceChildren(...options());
+    alternative.value = String(versions.at(-1).number);
+    comparisonResult.replaceChildren();
+    versionReview.hidden = false;
+  }
+  const differenceText = cents => {
+    const negative = cents.startsWith('-');
+    const digits = (negative ? cents.slice(1) : cents).padStart(3, '0');
+    return `${negative ? '−' : ''}R$ ${digits.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${digits.slice(-2)}`;
+  };
+  const compareVersions = () => {
+    try {
+      const result = compareStructuredScenarioVersions(scenarioDocument, Number(baseline.value), Number(alternative.value));
+      const labels = { net_proceeds: 'Líquido recebido', total_interest: 'Juros totais', additional_costs: 'Custos adicionais', payments: 'Pagamentos', total_financial_cost: 'Custo financeiro' };
+      comparisonResult.replaceChildren(
+        el('p', { text: `Versão ${result.base.number}: ${result.base.assumptions || 'sem premissas descritas'}. Versão ${result.alternative.number}: ${result.alternative.assumptions || 'sem premissas descritas'}.` }),
+        el('ul', {}, result.metrics.map(row => el('li', { text: `${labels[row.key]}: ${money(row.base)} → ${money(row.alternative)}. Diferença ${differenceText(row.difference)}.` })))
+      );
+    } catch (error) { comparisonResult.replaceChildren(el('p', { role: 'alert', text: error.message })); }
+  };
+  versionReview.append(
+    field({ label: 'Versão de referência do arquivo', control: baseline }),
+    field({ label: 'Versão alternativa do arquivo', control: alternative }),
+    button('Comparar versões do arquivo', { onClick: compareVersions }),
+    button('Carregar versão alternativa no simulador', { onClick: () => {
+      const version = scenarioDocument.versions.find(item => item.number === Number(alternative.value));
+      if (version) restoreVersion(version);
+    } }),
+    comparisonResult
+  );
+  for (const select of [baseline, alternative]) select.addEventListener('change', () => comparisonResult.replaceChildren());
+  imported.addEventListener('change', async () => {
+    try {
+      const file = imported.files[0];
+      if (!file || file.size > 100000) throw Error('Selecione arquivo JSON de até 100 KB.');
+      const doc = readStructuredScenario(JSON.parse(await file.text()));
+      scenarioDocument = doc;
+      scenarioName.value = doc.name;
+      restoreVersion(doc.versions.at(-1));
+      refreshVersions();
+      portableResult.textContent = `Cenário importado: ${doc.versions.length} versões preservadas no arquivo. Revise as entradas.`;
     } catch (error) { portableResult.textContent = error.message; }
   });
   const exportScenario = () => {
@@ -89,11 +135,11 @@ export function structuredSimulator() {
       if (blob.size > 100000) throw Error('Histórico excede 100 KB; crie um novo cenário.');
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a'); link.href = url; link.download = 'arandu-cenario-financeiro.json'; link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000); scenarioDocument = valid;
+      setTimeout(() => URL.revokeObjectURL(url), 1000); scenarioDocument = valid; refreshVersions();
       portableResult.textContent = `Versão ${valid.versions.length} exportada. Arquivo local; não salvo na organização.`;
     } catch (error) { portableResult.textContent = error.message; }
   };
-  panel.append(el('h4', { text: 'Reutilizar cenário por arquivo' }), el('p', { class: 'small muted', text: 'O arquivo preserva entradas, hipóteses e versões para reprodução. Não é cenário persistido na organização nem snapshot aprovado.' }), field({ label: 'Nome do cenário portátil', control: scenarioName }), field({ label: 'Hipóteses e origem informadas pelo usuário', control: notes }), button('Exportar cenário com versões', { onClick: exportScenario }), field({ label: 'Importar cenário JSON', control: imported }), portableResult);
+  panel.append(el('h4', { text: 'Reutilizar cenário por arquivo' }), el('p', { class: 'small muted', text: 'O arquivo preserva entradas, hipóteses e versões para reprodução. Não é cenário persistido na organização nem snapshot aprovado.' }), field({ label: 'Nome do cenário portátil', control: scenarioName }), field({ label: 'Hipóteses e origem informadas pelo usuário', control: notes }), button('Exportar cenário com versões', { onClick: exportScenario }), field({ label: 'Importar cenário JSON', control: imported }), portableResult, versionReview);
   const refi = {}, refiResult = el('div', { class: 'stack', 'aria-live': 'polite' });
   const refiField = (key, label, value = '') => { const control = el('input', { class: 'input', value, inputmode: 'decimal' }); refi[key] = control; control.addEventListener('input', () => refiResult.replaceChildren()); return field({ label, control }); };
   const refiSystem = el('select', { class: 'input' }, ['price', 'sac'].map(value => el('option', { value, text: value.toUpperCase() })));

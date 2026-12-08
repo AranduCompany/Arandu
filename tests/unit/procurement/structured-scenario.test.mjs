@@ -18,3 +18,14 @@ test('recusa metodologia desconhecida, versões inválidas e cálculos não repr
   assert.throws(() => read({ ...valid, versions: [{ ...valid.versions[0], input: { ...input, principal: -1 } }] }));
   assert.throws(() => replay(valid, 2));
 });
+
+test('compara histórico em centavos sem substituir as entradas registradas', async () => {
+  const { compareStructuredScenarioVersions } = await import('../../../lib/finance/structured-scenario.mjs');
+  const original = create({ name: 'Cenário', input: { system: 'sac', principal: 1000, termMonths: 1, monthlyRatePct: 0 } });
+  const revised = revise(original, { input: { ...original.versions[0].input, monthlyRatePct: 1.25 } });
+  const comparison = compareStructuredScenarioVersions(revised, 1, 2);
+  assert.deepEqual(comparison.metrics.find(row => row.key === 'payments'), { key: 'payments', base: 1000, alternative: 1012.5, difference: '1250' });
+  assert.equal(compareStructuredScenarioVersions(revised, 2, 1).metrics.find(row => row.key === 'payments').difference, '-1250');
+  assert.throws(() => compareStructuredScenarioVersions(revised, 1, 1), /distintas/);
+  assert.equal(revised.versions[0].input.monthlyRatePct, 0);
+});
