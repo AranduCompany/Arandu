@@ -155,6 +155,7 @@ export async function portfolio(ctx) {
         ? item.cashflows.map(flow => ({ ...flow, facility: facilitiesInContext.get(item.facility_id), currency: item.currency, asOf: item.as_of }))
         : []).sort((left, right) => left.due_on.localeCompare(right.due_on));
       const unavailable = declared.filter(item => item.status !== 'available');
+      const zeroBalances = declared.filter(item => item.status === 'available' && item.outstanding === 0);
       out.push(card({
         title: 'Calendário de principal declarado',
         subtitle: 'Projeção a partir dos saldos e cronogramas registrados na carteira. Valores por moeda, sem juros e encargos.',
@@ -163,7 +164,10 @@ export async function portfolio(ctx) {
             el('div', { class: 'mini-main' }, [textStrong(row.facility.name), mutedText(`Saldo de referência em ${formatDate(row.asOf)}`)]),
             el('span', { class: 'mini-side', text: `${formatDate(row.due_on)} · ${amount(row.principal, row.currency, 2)}` })
           ]))) : mutedText('Nenhuma amortização futura com cobertura suficiente.'),
-          unavailable.length ? mutedText(`Cobertura insuficiente: ${unavailable.map(item => facilitiesInContext.get(item.facility_id).name).join(', ')}. Confira saldos e cronogramas registrados.`) : null
+          ...zeroBalances.map(item => mutedText(`${facilitiesInContext.get(item.facility_id).name}: saldo registrado de ${amount(0, item.currency, 2)}.`)),
+          ...unavailable.map(item => mutedText(`Cobertura insuficiente: ${facilitiesInContext.get(item.facility_id).name}. Projeção indisponível. ${item.reasons?.includes('payment_on_balance_date_unknown')
+            ? 'Há um vencimento na data do saldo registrado. Confirme se o pagamento já está refletido no saldo.'
+            : 'Confira saldos e cronogramas registrados.'}`))
         ]
       }));
     }
