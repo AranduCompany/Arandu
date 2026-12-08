@@ -2062,6 +2062,20 @@ test('simulação CDI compara prefixado, importa SGS e informa premissas', async
   await panel.getByRole('button', { name: 'Simular estruturas' }).click();
   await expect(panel).toContainText('Série histórica informada pelo usuário, não verificada');
   await expect(panel.locator('tbody tr')).toHaveCount(1);
+  await page.route('https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados?*', route => route.fulfill({
+    json: [{ data: '02/01/2024', valor: '0.043739' }], headers: { 'Access-Control-Allow-Origin': '*' }
+  }));
+  await panel.getByText('Consultar histórico DI do Banco Central', { exact: true }).click();
+  await panel.getByLabel('Data inicial da consulta DI', { exact: true }).fill('2024-01-02');
+  await panel.getByLabel('Data final da consulta DI', { exact: true }).fill('2024-01-02');
+  await panel.getByRole('button', { name: 'Consultar DI no Banco Central', exact: true }).click();
+  await expect(panel).toContainText('1 observações retornadas pelo Banco Central');
+  const series = panel.getByLabel('Taxas históricas: uma linha AAAA-MM-DD=fração diária');
+  await expect(series).toHaveValue(observations.join('\n'));
+  await panel.getByRole('button', { name: 'Aplicar série consultada', exact: true }).click();
+  await expect(series).toHaveValue('2024-01-02=0.00043739');
+  await expect(panel.getByLabel('Fonte da projeção e calendário')).toHaveValue(/coleta direta UTC/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 });
 
 test('cronograma permite estimar valor presente e recusa taxa ausente', async ({ page }) => {
