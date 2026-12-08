@@ -197,3 +197,19 @@ test('coerência no mínimo: R$ 0,01 em 1 mês, taxa 2% a.m. → parcela e total
   assert.equal(row.installment, 0.01);
   assert.equal(row.total_cost, 0.01);
 });
+
+test('carência hipotética comum não altera oferta e alimenta cronograma e VP', async () => {
+  const { buildAmortizationSchedule, presentValueSchedule } = await import('../../../lib/finance/amortization.mjs');
+  const terms = pre(1, 0, { amortization: 'sac', grace_months: 3 });
+  const out = commonCreditScenarios('credit', [{ id: 'a', terms }, { id: 'b', terms: pre(1, 0, { amortization: 'bullet' }) }], [{ amount: 1000, term: 4, graceMonths: 2 }]);
+  const [row, bullet] = out.scenarios[0].rows;
+  assert.equal(terms.grace_months, 3);
+  assert.equal(row.declared_grace_months, 3);
+  assert.equal(row.total_cost, 1035);
+  assert.equal(bullet.estimate, false);
+  const input = { system: row.inputs.amortization, principal: row.inputs.offered_amount, monthlyRatePct: row.inputs.interest_rate_month, termMonths: row.inputs.term_months, feesAmount: row.inputs.fees_amount, grace: row.inputs.grace };
+  assert.equal(buildAmortizationSchedule(input).totals.total_cost, row.total_cost);
+  assert.equal(presentValueSchedule(input, 1).total, 1000);
+  assert.equal(validateCommonScenario({ amount: 1000, term: 4, graceMonths: 4 }).ok, false);
+  assert.equal(validateCommonScenario({ amount: 1000, term: 4, graceMonths: -1 }).ok, false);
+});
