@@ -943,6 +943,7 @@ loop_step_21() {
   apply_file "$current_db" "docs/rollback/supabase-financial-negotiation-sod.rollback.sql"
   apply_file "$current_db" "docs/supabase-financial-negotiation-sod.sql"
   apply_file "$current_db" "tests/database/financial-negotiation-sod.sql"
+  apply_file "$current_db" "tests/database/financial-negotiation-decision.sql"
   apply_file "$current_db" "tests/database/financial-negotiation-rounds.sql"
   [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-negotiation-sod-1 ]] || exit 1
 }
