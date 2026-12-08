@@ -54,7 +54,8 @@ async function expectLock(name) {
 const source = readFileSync(new URL('./financial-negotiation-decision-bypass.sql', import.meta.url), 'utf8');
 const base = source.split('-- 5) Versão incompatível')[0].split('\n').filter((l) => !l.startsWith('\\o')).join('\n');
 function universe(prefix) {
-  const body = base.replaceAll('00000000-0000-4000-8000-000000ab0c', `${prefix}-0000-4000-8000-000000ab0c`).replaceAll('cd-', `${prefix}-`);
+  // Substitui apenas o texto original: o prefixo aleatório pode terminar em "cd".
+  const body = base.replace(/00000000(?=-0000-4000-8000-000000ab0c)|cd(?=-)/g, prefix);
   const file = `${body}\nreset role;\ncommit;\n`;
   execFileSync('psql', [db, '-Xq', '-v', 'ON_ERROR_STOP=1', '-f', '-'], { input: file, encoding: 'utf8', timeout: 60000, stdio: ['pipe', 'pipe', 'inherit'] });
   const id = (n) => `${prefix}-0000-4000-8000-000000ab0c${n}`;

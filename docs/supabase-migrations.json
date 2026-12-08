@@ -94,7 +94,8 @@
     "docs/supabase-financial-negotiation-rounds-list.sql",
     "docs/supabase-financial-negotiation-sod.sql",
     "docs/supabase-financial-negotiation-corporate-decision.sql",
-    "docs/supabase-financial-lab-scenarios.sql"
+    "docs/supabase-financial-lab-scenarios.sql",
+    "docs/supabase-financial-split-award-approval.sql"
   ],
   "existingDatabase": [
     "docs/supabase-sprint1-auth-ownership.sql",
@@ -190,6 +191,7 @@
     "docs/supabase-financial-negotiation-rounds-list.sql",
     "docs/supabase-financial-negotiation-sod.sql",
     "docs/supabase-financial-negotiation-corporate-decision.sql",
-    "docs/supabase-financial-lab-scenarios.sql"
+    "docs/supabase-financial-lab-scenarios.sql",
+    "docs/supabase-financial-split-award-approval.sql"
   ]
 }

@@ -81,7 +81,7 @@ apply_file() {
 after_decommission() {
   # Apply operational projections and the Financial Lab in their own steps
   # so the historical rollback checks see the objects for their schema marker.
-  node -e "const m=require('./docs/supabase-migrations.json'); const i=m.cleanInstall.indexOf('docs/supabase-financial-legacy-art-decommission.sql'); for (const f of m.cleanInstall.slice(i+1).filter(f=>!['docs/supabase-financial-operating-context.sql','docs/supabase-financial-lab-scenarios.sql'].includes(f))) console.log(f)"
+  node -e "const m=require('./docs/supabase-migrations.json'); const i=m.cleanInstall.indexOf('docs/supabase-financial-legacy-art-decommission.sql'); for (const f of m.cleanInstall.slice(i+1).filter(f=>!['docs/supabase-financial-operating-context.sql','docs/supabase-financial-lab-scenarios.sql','docs/supabase-financial-split-award-approval.sql'].includes(f))) console.log(f)"
 }
 
 apply_file "$clean_db" "tests/database/bootstrap.sql"
@@ -983,6 +983,27 @@ loop_step_23() {
 }
 for_each_db loop_step_23 "$clean_db" "$upgrade_db" "$fresh_db"
 node "$root_dir/tests/database/financial-lab-scenario-race.mjs" "$(database_url "$clean_db")"
+# Aprovação de grupo para a contratação fracionada (ARA-20): aplicação, teste
+# adversarial, rollback integral e reaplicação dupla com reteste, nos três
+# bancos. financial-split-award.sql não é reaplicado aqui: sua checagem de
+# idempotência conta linhas pela chave em toda a tabela (não por organização),
+# então rodar o arquivo mais de uma vez sem o rollback de
+# supabase-financial-split-award.rollback.sql (que limpa fin_award_groups/
+# fin_award_lines; não faz parte deste passo) quebra essa conta, não a regra
+# nova. O teste base já roda sem política de aprovação no step 18.
+loop_step_24() {
+  apply_file "$current_db" "docs/supabase-financial-split-award-approval.sql"
+  apply_file "$current_db" "tests/database/financial-split-award-approval.sql"
+  apply_file "$current_db" "docs/rollback/supabase-financial-split-award-approval.rollback.sql"
+  apply_file "$current_db" "tests/database/financial-split-award-approval-rollback.sql"
+  apply_file "$current_db" "ops/sql/pilot-isolation-canary.sql"
+  apply_file "$current_db" "docs/supabase-financial-split-award-approval.sql"
+  apply_file "$current_db" "docs/supabase-financial-split-award-approval.sql"
+  apply_file "$current_db" "tests/database/financial-split-award-approval.sql"
+  apply_file "$current_db" "ops/sql/pilot-isolation-canary.sql"
+  [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-split-award-approval-1 ]] || exit 1
+}
+for_each_db loop_step_24 "$clean_db" "$upgrade_db" "$fresh_db"
 
 # Executor de migrations hospedadas: lock, marcador real e rollback integral.
 (cd "$root_dir" && node tests/database/release-migration-guard.mjs "$base_url")

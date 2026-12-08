@@ -39,7 +39,7 @@ end $$;
 do $$
 declare
   p record; v_leaks text := ''; v_count bigint; v_people integer := 0; v_checks integer := 0;
-  v_tbl text; v_rule text; v_schema text; v_passport boolean; v_multi boolean; v_contracts boolean; v_lab_order integer; v_schemas text[]; v_order integer; r record;
+  v_tbl text; v_rule text; v_schema text; v_passport boolean; v_multi boolean; v_contracts boolean; v_lab_order integer; v_award_order integer; v_schemas text[]; v_order integer; r record;
 begin
   select value into v_schema from public.fin_settings where key='schema_version';
   -- Marcadores suportados, em ordem de aplicação: cada tabela nova é exigida a
@@ -47,9 +47,10 @@ begin
   v_schemas := array['financial-surface-hardening-1','financial-approval-handoff-1','financial-passport-1',
                                    'financial-multi-entity-1','financial-contracts-v2-1',
                                    'financial-relationships-portfolio-1','financial-passport-entities-1','financial-graph-1','financial-policy-engine-1','financial-public-api-1',
-                                   'financial-sso-1','financial-operational-resilience-1','financial-data-governance-1','financial-legacy-art-decommission-1','financial-p0-closure-1','financial-value-realization-1','financial-fee-intelligence-1','financial-opportunity-engine-1','financial-document-intelligence-1','financial-provider-qualification-1','financial-implementation-1','financial-covenants-1','financial-provider-performance-1','financial-spend-intelligence-1','financial-opportunity-discriminator-1','financial-demo-workspaces-1','financial-demo-pool-1', 'financial-security-closure-1', 'financial-request-receipts-1', 'financial-followup-hardening-1', 'financial-contract-onboarding-1', 'financial-renewal-cycles-1', 'financial-decision-integrity-1', 'financial-session-revocation-1', 'financial-document-upload-authorization-1', 'financial-implementation-task-labels-1', 'financial-task-accountability-1', 'financial-enterprise-integrity-1', 'financial-decision-authorization-1', 'financial-external-proposals-1', 'financial-relationship-continuity-1', 'financial-external-decision-1', 'financial-contract-import-integrity-1', 'financial-provider-intent-integrity-1','financial-negotiation-continuity-1','financial-institutional-decline-1','financial-crm-1','financial-platform-intelligence-1','financial-fee-ingestion-1','financial-crm-view-roundtrip-1','financial-operating-context-1','financial-contract-email-links-1','financial-arandu-10-1','financial-invite-integrity-1','financial-demo-pool-integrity-1', 'financial-split-award-1','financial-negotiation-rounds-1','financial-negotiation-rounds-list-1','financial-negotiation-sod-1','financial-negotiation-corporate-decision-1','financial-lab-scenarios-1'];
+                                   'financial-sso-1','financial-operational-resilience-1','financial-data-governance-1','financial-legacy-art-decommission-1','financial-p0-closure-1','financial-value-realization-1','financial-fee-intelligence-1','financial-opportunity-engine-1','financial-document-intelligence-1','financial-provider-qualification-1','financial-implementation-1','financial-covenants-1','financial-provider-performance-1','financial-spend-intelligence-1','financial-opportunity-discriminator-1','financial-demo-workspaces-1','financial-demo-pool-1', 'financial-security-closure-1', 'financial-request-receipts-1', 'financial-followup-hardening-1', 'financial-contract-onboarding-1', 'financial-renewal-cycles-1', 'financial-decision-integrity-1', 'financial-session-revocation-1', 'financial-document-upload-authorization-1', 'financial-implementation-task-labels-1', 'financial-task-accountability-1', 'financial-enterprise-integrity-1', 'financial-decision-authorization-1', 'financial-external-proposals-1', 'financial-relationship-continuity-1', 'financial-external-decision-1', 'financial-contract-import-integrity-1', 'financial-provider-intent-integrity-1','financial-negotiation-continuity-1','financial-institutional-decline-1','financial-crm-1','financial-platform-intelligence-1','financial-fee-ingestion-1','financial-crm-view-roundtrip-1','financial-operating-context-1','financial-contract-email-links-1','financial-arandu-10-1','financial-invite-integrity-1','financial-demo-pool-integrity-1', 'financial-split-award-1','financial-negotiation-rounds-1','financial-negotiation-rounds-list-1','financial-negotiation-sod-1','financial-negotiation-corporate-decision-1','financial-lab-scenarios-1','financial-split-award-approval-1'];
   v_order := array_position(v_schemas, v_schema);
   v_lab_order := array_position(v_schemas, 'financial-lab-scenarios-1');
+  v_award_order := array_position(v_schemas, 'financial-split-award-approval-1');
   if v_order is null then
     raise exception 'CANÁRIO: schema não suportado';
   end if;
@@ -74,6 +75,17 @@ begin
       raise exception 'CANÁRIO: schema_version e tabela % divergentes', v_tbl;
     end if;
     if v_order >= v_lab_order and not exists (
+      select 1 from pg_class
+      where oid = to_regclass('public.' || v_tbl) and relkind = 'r' and relrowsecurity
+    ) then
+      raise exception 'CANÁRIO: RLS obrigatório em %', v_tbl;
+    end if;
+  end loop;
+  foreach v_tbl in array array['fin_award_approval_requests', 'fin_award_approval_steps'] loop
+    if (to_regclass('public.' || v_tbl) is not null) <> (v_order >= v_award_order) then
+      raise exception 'CANÁRIO: schema_version e tabela % divergentes', v_tbl;
+    end if;
+    if v_order >= v_award_order and not exists (
       select 1 from pg_class
       where oid = to_regclass('public.' || v_tbl) and relkind = 'r' and relrowsecurity
     ) then
@@ -207,7 +219,9 @@ begin
       ('fin_crm_activities', 'not (organization_id = any($1))'),
       ('fin_crm_processes', 'not (organization_id = any($1))'),
       ('fin_governance_log', 'not (organization_id = any($1))'),
-      ('fin_private_documents',  'not (organization_id = any($1) or buyer_organization_id = any($1) or (visibility = ''shared'' and rfq_id = any($2)))')
+      ('fin_private_documents',  'not (organization_id = any($1) or buyer_organization_id = any($1) or (visibility = ''shared'' and rfq_id = any($2)))'),
+      ('fin_award_approval_requests', 'not (organization_id = any($1))'),
+      ('fin_award_approval_steps', 'not exists (select 1 from public.fin_award_approval_requests r where r.id = request_id and r.organization_id = any($1))')
     ) t(tbl, rule) loop
       if v_tbl in ('fin_decision_scenarios','fin_renewal_operations','fin_crm_activities','fin_crm_processes') and to_regclass('public.'||v_tbl) is null then continue; end if;
       -- Before Passport, these two tables must be absent (checked above).
@@ -230,6 +244,7 @@ begin
       if v_order < 22 and v_tbl in ('fin_obligations','fin_covenants','fin_obligation_periods','fin_covenant_measurements','fin_obligation_evidence','fin_obligation_reviews','fin_covenant_waivers') then continue; end if;
       if v_order < 21 and v_tbl like 'fin_implementation_%' then continue; end if;
       if v_order < 20 and v_tbl in ('fin_qualification_requirements','fin_provider_qualifications','fin_qualification_evidence','fin_qualification_exceptions','fin_qualification_events') then continue; end if;
+      if v_order < v_award_order and v_tbl in ('fin_award_approval_requests', 'fin_award_approval_steps') then continue; end if;
       execute format('select count(*) from public.%I where %s', v_tbl, v_rule) into v_count using p.orgs, p.invited_rfqs, p.user_id;
       v_checks := v_checks + 1;
       if v_count > 0 then v_leaks := v_leaks || format('pessoa#%s:%s=%s; ', v_people, v_tbl, v_count); end if;
