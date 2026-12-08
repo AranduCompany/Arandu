@@ -44,7 +44,7 @@ const RELATIONSHIP = {
   neutrality: 'Fatos do histórico da sua empresa e avaliações definidas por ela. O Arandu não classifica nem recomenda instituições.'
 };
 
-async function mockSession(page, role = 'finance_manager', { providers = [{ id: PROVIDER, name: 'Banco Um', kind: 'bank', status: 'active' }] } = {}) {
+async function mockSession(page, role = 'finance_manager', { providers = [{ id: PROVIDER, name: 'Banco Um', kind: 'bank', status: 'active' }], portfolio = PORTFOLIO } = {}) {
   const calls = [];
   await page.route('**/api/finance/**', async (route) => {
     const request = route.request();
@@ -58,7 +58,7 @@ async function mockSession(page, role = 'finance_manager', { providers = [{ id: 
       providers });
     if (path === 'members') return json({ ok: true, rows: [{ user_id: 'u1', role, display_name: 'Paula Nogueira' }], viewer_id: 'u1' });
     if (path === 'entities') return json({ ok: true, rows: [], scope: 'group', can_admin: false, base_currency: 'BRL' });
-    if (path === 'portfolio') return json(PORTFOLIO);
+    if (path === 'portfolio') return json(portfolio);
     if (path === 'provider-relationship') return json(RELATIONSHIP);
     if (['facilities', 'facility-balances', 'facility-schedule', 'guarantees', 'provider-reviews', 'provider-issues', 'provider-contacts'].includes(path)) return json({ ok: true, id: 'x' }, 201);
     if (['approvals', 'notifications', 'events', 'tasks'].includes(path)) return json({ ok: true, rows: [] });
@@ -323,4 +323,22 @@ test('refinanciamento com facility fora do escopo avisa e não pré-preenche', a
   await page.goto('/finance/new-rfq.html?refinance=00000000-0000-4000-8000-000000000099');
   await expect(page.getByText(/não foi encontrada no portfólio/)).toBeVisible();
   await expect(page.locator('input[name="title"]')).toHaveValue('');
+});
+
+
+test('calendário usa pagamentos declarados e sinaliza operações sem cobertura', async ({ page }) => {
+  const missing = { ...PORTFOLIO.facilities[0], id: 'facility-missing', name: 'Operação sem cronograma' };
+  await mockSession(page, 'viewer', { portfolio: {
+    ...PORTFOLIO,
+    facilities: [...PORTFOLIO.facilities, missing],
+    debt_schedule: { items: [
+      { facility_id: FACILITY, currency: 'BRL', status: 'available', as_of: '2026-09-30',
+        cashflows: [{ due_on: '2027-06-30', principal: 10000.25 }] },
+      { facility_id: missing.id, status: 'unavailable', cashflows: [] }
+    ] }
+  } });
+  await page.goto('/finance/portfolio.html');
+  await expect(page.getByRole('heading', { name: 'Calendário de principal declarado' })).toBeVisible();
+  await expect(page.getByText('30 de jun de 2027 · R$ 10.000,25', { exact: true })).toBeVisible();
+  await expect(page.getByText('Cobertura insuficiente: Operação sem cronograma. Confira saldos e cronogramas registrados.', { exact: true })).toBeVisible();
 });
