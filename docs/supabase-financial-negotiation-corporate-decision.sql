@@ -151,8 +151,7 @@ begin
   -- fin_record_decision_v2 repete a conferência de aprovação (versão, RFQ, política) e grava fin_decisions.
   v_id := public.fin_record_decision_v2(r.rfq_id, v_link.proposal_id, v_link.proposal_version,
     coalesce(p_criteria, '{}'::jsonb) || jsonb_build_object('negotiation', jsonb_build_object('round_id', p_round, 'offer_version', v_link.offer_version)), p_rationale);
-  perform public.fin_negotiation_emit(p_round, 'decided', 'company', p_provider, jsonb_build_object('offer_version', v_link.offer_version), 'decided', p_command,
-    jsonb_build_object('decision', jsonb_build_object('provider_id', p_provider, 'offer_version', v_link.offer_version, 'via', 'corporate', 'at', now())));
+  -- A rodada vira 'decided' (evento e decisão) no gatilho de fin_decisions: vale para qualquer caminho que grave a decisão.
   perform public.fin_negotiation_remember(p_round::text, p_command, 'decide_corporate', v_payload, v_id::text);
   return v_id;
 end $$;
@@ -250,6 +249,71 @@ begin
   perform public.fin_negotiation_remember(p_round::text, p_command, 'decide', v_payload, 'ok');
   return 'ok';
 end $$;
+
+-- 5) Guarda autoritativa no banco: toda decisão de uma RFQ com mesa de negociação segue as regras da mesa,
+--    seja qual for o caminho (fin_record_decision_v2 chamada direto, API, RPC). Não depende de interface,
+--    de campos do cliente nem de bloqueio na API. RFQ sem mesa (ou só com mesa cancelada) não é afetada.
+create or replace function public.fin_negotiation_decision_guard()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare r public.fin_negotiation_rounds%rowtype; v_link public.fin_negotiation_proposal_links%rowtype; v_current integer;
+  v_required boolean; v_req public.fin_approval_requests%rowtype;
+begin
+  begin
+    -- Trava as rodadas da RFQ sem esperar: quem está decidindo pela mesa já as segura; as demais tentam de novo.
+    perform 1 from public.fin_negotiation_rounds x where x.rfq_id = new.rfq_id and x.state in ('draft','open','bafo','closed') for update nowait;
+  exception when lock_not_available then
+    raise exception 'negotiation decision in progress: try again';
+  end;
+  if exists (select 1 from public.fin_negotiation_rounds x where x.rfq_id = new.rfq_id and x.state in ('draft','open','bafo')) then
+    raise exception 'rfq has a negotiation in progress: close or cancel the round before deciding';
+  end if;
+  select * into r from public.fin_negotiation_rounds x where x.rfq_id = new.rfq_id and x.state = 'closed' order by x.number desc limit 1;
+  if not found then return new; end if;
+  select * into v_link from public.fin_negotiation_proposal_links l where l.round_id = r.id and l.proposal_id = new.proposal_id;
+  if not found then
+    if not exists (select 1 from public.fin_negotiation_proposal_links l where l.round_id = r.id) then
+      raise exception 'negotiation proposals must be linked before the decision';
+    end if;
+    raise exception 'proposal is not part of the negotiation';
+  end if;
+  select p.current_version into v_current from public.fin_proposals p where p.id = v_link.proposal_id;
+  if v_current is distinct from v_link.proposal_version then raise exception 'negotiated offer is no longer the current proposal'; end if;
+  v_required := r.approval_required or public.fin_negotiation_policy_required(r.organization_id);
+  if v_required then
+    if new.decided_by = r.created_by then raise exception 'segregation of duties: the requester cannot decide a round that requires approval'; end if;
+    select * into v_req from public.fin_approval_requests q where q.rfq_id = r.rfq_id order by q.requested_at desc, q.id desc limit 1;
+    if v_req.id is null or v_req.status <> 'approved' or v_req.proposal_id is distinct from v_link.proposal_id or v_req.proposal_version <> v_link.proposal_version then
+      raise exception 'approval required or stale';
+    end if;
+    if v_req.requested_by = new.decided_by then raise exception 'segregation of duties: the approval requester cannot decide'; end if;
+    if exists (select 1 from public.fin_approval_steps s where s.request_id = v_req.id and s.acted_by = new.decided_by) then
+      raise exception 'segregation of duties: the approver cannot decide';
+    end if;
+  end if;
+  return new;
+end $$;
+revoke all on function public.fin_negotiation_decision_guard() from public, anon, authenticated, service_role;
+drop trigger if exists fin_negotiation_decision_guard on public.fin_decisions;
+create trigger fin_negotiation_decision_guard before insert on public.fin_decisions
+  for each row execute function public.fin_negotiation_decision_guard();
+
+-- Depois da decisão, a rodada fechada e vinculada acompanha a RFQ: 'decided', com evento e sem divergência.
+create or replace function public.fin_negotiation_decision_settle()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare r public.fin_negotiation_rounds%rowtype; v_link public.fin_negotiation_proposal_links%rowtype;
+begin
+  select * into r from public.fin_negotiation_rounds x where x.rfq_id = new.rfq_id and x.state = 'closed' order by x.number desc limit 1;
+  if not found then return new; end if;
+  select * into v_link from public.fin_negotiation_proposal_links l where l.round_id = r.id and l.proposal_id = new.proposal_id;
+  if not found then return new; end if;
+  perform public.fin_negotiation_emit(r.id, 'decided', 'company', v_link.provider_id, jsonb_build_object('offer_version', v_link.offer_version), 'decided', null,
+    jsonb_build_object('decision', jsonb_build_object('provider_id', v_link.provider_id, 'offer_version', v_link.offer_version, 'via', 'corporate', 'at', now())));
+  return new;
+end $$;
+revoke all on function public.fin_negotiation_decision_settle() from public, anon, authenticated, service_role;
+drop trigger if exists fin_negotiation_decision_settle on public.fin_decisions;
+create trigger fin_negotiation_decision_settle after insert on public.fin_decisions
+  for each row execute function public.fin_negotiation_decision_settle();
 
 do $$
 declare f text;
