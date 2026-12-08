@@ -52,11 +52,24 @@ reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','21000000-0000-4000-8000-000000000003',true);
 do $$ begin
-  if exists(select 1 from public.fin_lab_scenario_versions) then raise exception 'cross organization read'; end if;
+  if exists(select 1 from public.fin_lab_scenarios)
+     or exists(select 1 from public.fin_lab_scenario_versions) then
+    raise exception 'cross organization read';
+  end if;
+end $$;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-00000000c0de',true);
+do $$ begin
+  if exists(select 1 from public.fin_lab_scenarios)
+     or exists(select 1 from public.fin_lab_scenario_versions) then
+    raise exception 'external user read';
+  end if;
 end $$;
 select set_config('request.jwt.claim.sub','21000000-0000-4000-8000-000000000002',true);
 do $$ begin
-  if (select count(*) from public.fin_lab_scenario_versions) <> 3 then raise exception 'history unavailable'; end if;
+  if (select count(*) from public.fin_lab_scenarios) <> 2
+     or (select count(*) from public.fin_lab_scenario_versions) <> 3 then
+    raise exception 'scenarios or history unavailable';
+  end if;
   begin
     delete from public.fin_lab_scenario_versions;
     raise exception 'direct delete accepted';
