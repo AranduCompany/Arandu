@@ -294,6 +294,8 @@ function scopedTables(scope) {
     // Filhos antes dos pais; sem colunas aqui para o remapeamento não duplicar datas.
     ['fin_contracts', ['id'], `${org}&parent_contract_id=not.is.null`, []],
     ['fin_contracts', ['id'], org, ['created_at', 'updated_at']],
+    ['fin_lab_scenario_versions', ['id'], org, []],
+    ['fin_lab_scenarios', ['id'], org, []],
     ['fin_decision_scenarios', ['id'], org, ['created_at', 'updated_at']],
     ['fin_decisions', ['id'], org, ['decided_at']],
     ['fin_proposal_drafts', ['proposal_id'], `proposal_id=${list(scope.proposals)}`, ['updated_at']],

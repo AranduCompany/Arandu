@@ -60,7 +60,7 @@ export function comparisonTab(ctx, rfq, decision = null, { approvals = [], contr
   // Crédito com duas ou mais propostas: as condições sob o mesmo valor e prazo.
   // Propostas do portal e externas decidíveis, com origin e currency preservados.
   const scenarioProposals = scenarioProposalsFor(rfq);
-  if (rfq.product === 'credit' && scenarioProposals.length > 1) wrap.append(commonScenarioPanel(rfq, scenarioProposals));
+  if (rfq.product === 'credit' && scenarioProposals.length > 1) wrap.append(commonScenarioPanel(rfq, scenarioProposals, ctx));
   // Contratação fracionada: só para crédito, com a regra da empresa e a validação do backend.
   if (rfq.product === 'credit' && proposals.length > 0) wrap.append(splitAwardPanel(ctx, rfq, proposals));
   // Processo já decidido: a conta abre com os pesos que a empresa registrou na decisão.

@@ -969,6 +969,18 @@ loop_step_22() {
 }
 for_each_db loop_step_22 "$clean_db" "$upgrade_db" "$fresh_db"
 
+# Financial Lab: exercise the same migration on clean, upgraded and fresh databases.
+loop_step_23() {
+  apply_file "$current_db" "docs/supabase-financial-lab-scenarios.sql"
+  apply_file "$current_db" "tests/database/financial-lab-scenarios.sql"
+  apply_file "$current_db" "docs/rollback/supabase-financial-lab-scenarios.rollback.sql"
+  apply_file "$current_db" "docs/supabase-financial-lab-scenarios.sql"
+  apply_file "$current_db" "docs/supabase-financial-lab-scenarios.sql"
+  apply_file "$current_db" "tests/database/financial-lab-scenarios.sql"
+}
+for_each_db loop_step_23 "$clean_db" "$upgrade_db" "$fresh_db"
+node "$root_dir/tests/database/financial-lab-scenario-race.mjs" "$(database_url "$clean_db")"
+
 # Executor de migrations hospedadas: lock, marcador real e rollback integral.
 (cd "$root_dir" && node tests/database/release-migration-guard.mjs "$base_url")
 (cd "$root_dir" && node tests/database/release-rollback-chain.mjs "$base_url")
