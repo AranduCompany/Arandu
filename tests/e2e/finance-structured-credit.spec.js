@@ -124,6 +124,16 @@ test('estrutura capitalizada, custos e amortizações são revisáveis no navega
   expect(payload.versions[0].input.system).toBe('custom');
   await panel.getByLabel('Importar cenário JSON').setInputFiles({ name: 'scenario.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(payload)) });
   await expect(panel).toContainText('Cenário importado: 1 versões');
+  const history = structuredClone(payload);
+  history.versions.push({ ...history.versions[0], number: 2, assumptions: 'Alternativa a 1%', input: { ...history.versions[0].input, monthlyRatePct: 1 } });
+  await panel.getByLabel('Importar cenário JSON').setInputFiles({ name: 'history.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(history)) });
+  await expect(panel).toContainText('Cenário importado: 2 versões');
+  await panel.getByRole('button', { name: 'Comparar versões do arquivo', exact: true }).click();
+  await expect(panel).toContainText('Pagamentos: R$ 1.000 → R$ 1.032. Diferença R$ 32,00.');
+  await panel.getByLabel('Versão alternativa do arquivo').selectOption('1');
+  await panel.getByRole('button', { name: 'Carregar versão alternativa no simulador', exact: true }).click();
+  await expect(structure.getByLabel('Taxa efetiva mensal (%)', { exact: true })).toHaveValue('0');
+
   await refinancing.getByLabel('Refinanciamento após período', { exact: true }).fill('2');
   await refinancing.getByLabel('Custo conhecido de liquidação (R$)', { exact: true }).fill('5');
   await refinancing.getByLabel('Nova taxa efetiva mensal (%)', { exact: true }).fill('0');
