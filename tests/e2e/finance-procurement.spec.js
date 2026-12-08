@@ -2050,7 +2050,15 @@ test('simulação CDI compara prefixado e informa premissas no celular', async (
     const d = new Date(t), key = d.toISOString().slice(0, 10);
     if (![0, 6].includes(d.getUTCDay()) && !['2024-02-12', '2024-02-13'].includes(key)) observations.push(`${key}=0.00041957`);
   }
-  await panel.getByLabel('Taxas históricas: uma linha AAAA-MM-DD=fração diária').fill(observations.join('\n'));
+  const raw = { collectedAt: '2024-02-29T15:00:00.000Z', rows: observations.map(entry => {
+    const [date] = entry.split('=');
+    return { data: date.split('-').reverse().join('/'), valor: '0.041957' };
+  }) };
+  await panel.getByLabel('Importar arquivo da série DI (SGS 12)').setInputFiles({
+    name: 'sgs-12.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(raw))
+  });
+  await expect(panel.getByLabel('Taxas históricas: uma linha AAAA-MM-DD=fração diária')).toHaveValue(observations.join('\n'));
+
   await panel.getByRole('button', { name: 'Simular estruturas' }).click();
   await expect(panel).toContainText('Série histórica informada pelo usuário, não verificada');
   await expect(panel.locator('tbody tr')).toHaveCount(1);
