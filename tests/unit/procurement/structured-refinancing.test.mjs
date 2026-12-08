@@ -17,3 +17,11 @@ test('recusa referência, custos ausentes e dívida quitada', () => {
   assert.equal(compare(original, { afterPeriod: 1, replacement }).ok, false);
   assert.equal(compare(original, { afterPeriod: 0, settlementFee: 0, replacement }).ok, true);
 });
+
+test('desconta ambas as alternativas na referência comum e mantém custo inicial no mês zero', () => {
+  const result = compare(original, { afterPeriod: 2, settlementFee: 5, replacement, discountRatePct: 10 });
+  assert.equal(result.ok, true, result.reason);
+  // Manter: 255/1,10 + 252,50/1,21. Refinanciar: 10 + 252,50/1,10 + 252,50/1,21.
+  assert.deepEqual(result.present_value, { monthly_discount_rate_pct: 10, keeping: 440.50, replacement: 448.23, difference: -7.73 });
+  assert.equal(compare(original, { afterPeriod: 2, settlementFee: 5, replacement, discountRatePct: -1 }).ok, false);
+});
