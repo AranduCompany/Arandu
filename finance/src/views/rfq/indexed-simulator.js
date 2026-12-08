@@ -1,5 +1,5 @@
 // Simulação local; nenhuma alteração em proposta, negociação ou decisão.
-import { normalizeSgsDi } from '../../../../lib/finance/bcb-sgs-di.mjs';
+import { fetchSgsDi, normalizeSgsDi } from '../../../../lib/finance/bcb-sgs-di.mjs';
 import { el, money } from '../../core.js';
 import { button, field } from '../../ui.js';
 import { simulateIndexedCredit } from '../../../../lib/finance/indexed-credit.mjs';
@@ -31,6 +31,52 @@ export function indexedSimulator() {
       sgsStatus.textContent = error.message;
     }
   });
+  const officialFrom = input('', 'date');
+  const officialThrough = input('', 'date');
+  const officialStatus = el('p', { class: 'small muted', 'aria-live': 'polite' });
+  let officialReport = null;
+  let requestVersion = 0;
+  const applyOfficial = button('Aplicar série consultada', { onClick: () => {
+    if (!officialReport) return;
+    observations.value = officialReport.observations.map(({ date, dailyRate }) => date + '=' + dailyRate).join('\n');
+    mode.value = 'observed';
+    asOf.value = officialReport.as_of;
+    source.value = `${officialReport.source} | coleta direta UTC: ${officialReport.collected_at}`;
+    observations.dispatchEvent(new Event('input'));
+    officialStatus.textContent = 'Série aplicada com referência na data da coleta. Confira feriados e cobertura antes de simular.';
+  } });
+  applyOfficial.disabled = true;
+  const fetchOfficial = button('Consultar DI no Banco Central', { onClick: async () => {
+    const version = ++requestVersion;
+    officialReport = null;
+    applyOfficial.disabled = true;
+    fetchOfficial.disabled = true;
+    officialStatus.textContent = 'Consultando série DI…';
+    try {
+      const report = await fetchSgsDi({ from: officialFrom.value, through: officialThrough.value });
+      if (version !== requestVersion) return;
+      officialReport = report;
+      applyOfficial.disabled = false;
+      officialStatus.textContent = `${report.observations.length} observações retornadas pelo Banco Central. A consulta atual não certifica publicação ou revisões em datas anteriores.`;
+    } catch (error) {
+      if (version === requestVersion) officialStatus.textContent = `Consulta indisponível: ${error.message}`;
+    } finally {
+      if (version === requestVersion) fetchOfficial.disabled = false;
+    }
+  } });
+  for (const control of [officialFrom, officialThrough]) control.addEventListener('input', () => {
+    requestVersion++;
+    officialReport = null;
+    applyOfficial.disabled = true;
+    fetchOfficial.disabled = false;
+    officialStatus.textContent = '';
+  });
+  const officialPanel = el('details', { class: 'comparison-evidence' }, [
+    el('summary', { text: 'Consultar histórico DI do Banco Central' }),
+    field({ label: 'Data inicial da consulta DI', control: officialFrom }),
+    field({ label: 'Data final da consulta DI', control: officialThrough }),
+    fetchOfficial, applyOfficial, officialStatus
+  ]);
   const system = el('select', { class: 'input' }, [['price', 'PRICE'], ['sac', 'SAC'], ['bullet', 'Pagamento único']].map(([value, text]) => el('option', { value, text })));
   const result = el('div', { class: 'stack', 'aria-live': 'polite' });
   for (const control of [principal, term, start, annual, percentage, spread, fees, fixed, source, holidays, system, mode, asOf, observations, stressAnnual, stressSpread]) {
@@ -80,6 +126,7 @@ export function indexedSimulator() {
   section.append(el('div', { class: 'stack' }, [
     el('p', { class: 'small muted', text: 'Simulação local: informe projeção ou série histórica completa e confira todos os feriados do período. Datas de vencimento não são ajustadas. Nenhum dado é salvo.' }),
     el('div', { class: 'scenario-grid' }, [field({ label: 'Principal (R$)', control: principal }), field({ label: 'Prazo simulado (meses)', control: term }), field({ label: 'Data inicial (dia 1 a 28)', control: start }), field({ label: 'Amortização', control: system }), field({ label: 'Tipo de trajetória CDI', control: mode }), field({ label: 'CDI projetado (% ao ano; só projeção)', control: annual }), field({ label: 'Referência da série histórica (só histórico)', control: asOf }), field({ label: 'Taxas históricas: uma linha AAAA-MM-DD=fração diária', control: observations }), field({ label: 'Percentual do CDI (%)', control: percentage }), field({ label: 'Spread efetivo (% ao ano)', control: spread }), field({ label: 'CDI alternativo (% ao ano; opcional)', control: stressAnnual }), field({ label: 'Spread alternativo (% ao ano; opcional)', control: stressSpread }), field({ label: 'Tarifas à parte (R$)', control: fees }), field({ label: 'Taxa prefixada (% ao mês)', control: fixed }), field({ label: 'Fonte da projeção e calendário', control: source }), field({ label: 'Feriados ISO separados por vírgula, ou nenhum', control: holidays })]),
+    officialPanel,
     field({ label: 'Importar arquivo da série DI (SGS 12)', control: sgsFile, hint: 'Informe antes a data de referência histórica. O JSON deve ter rows com data e valor do SGS e collectedAt com a data e hora UTC da coleta declarada.' }), sgsStatus,
     button('Simular estruturas', { variant: 'primary', onClick: run }), result
   ]));
