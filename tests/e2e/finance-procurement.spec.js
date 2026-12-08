@@ -2076,3 +2076,30 @@ test('cronograma permite estimar valor presente e recusa taxa ausente', async ({
   await expect(row).toContainText('Valor presente estimado');
   await expect(row).toContainText('Não é CET nem valor de liquidação antecipada');
 });
+
+test('carência comum, valor presente e liquidação mantêm hipóteses explícitas', async ({ page, isMobile }) => {
+  const data = overview();
+  Object.assign(data.rfqs[0].proposals[0].terms, { amortization: 'sac', fees_amount: 0, grace_months: 0, interest_rate_month: 1 });
+  await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+  await mockSession(page, { data });
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  await page.getByRole('tab', { name: 'Comparação' }).click();
+  const panel = page.locator('#common-credit-scenario');
+  await panel.locator(':scope > summary').click();
+  await panel.getByLabel('Valor (R$)').fill('1000');
+  await panel.getByLabel('Prazo (meses)').fill('4');
+  await panel.getByLabel('Carência de principal (meses; juros pagos)').fill('2');
+  await panel.getByRole('button', { name: 'Calcular cenário comum' }).click();
+  const row = panel.locator('tr', { hasText: 'Banco Um' }).first();
+  await expect(row).toContainText('1.035');
+  await row.getByText('Ver cronograma').click();
+  await row.getByLabel('Taxa de desconto (% ao mês)').fill('1');
+  await row.getByRole('button', { name: 'Calcular valor presente' }).click();
+  await expect(row).toContainText('Valor presente estimado: R$ 1.000');
+  await row.getByLabel('Após período (zero para início)').fill('2');
+  await row.getByLabel('Custo de liquidação (R$)').fill('5');
+  await row.getByRole('button', { name: 'Estimar liquidação' }).click();
+  await expect(row).toContainText('liquidação estimada R$ 1.005');
+  await expect(row).toContainText('não substitui o saldo de quitação');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+});
