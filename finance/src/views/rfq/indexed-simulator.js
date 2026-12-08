@@ -1,4 +1,5 @@
 // Simulação local; nenhuma alteração em proposta, negociação ou decisão.
+import { normalizeSgsDi } from '../../../../lib/finance/bcb-sgs-di.mjs';
 import { el, money } from '../../core.js';
 import { button, field } from '../../ui.js';
 import { simulateIndexedCredit } from '../../../../lib/finance/indexed-credit.mjs';
@@ -13,6 +14,23 @@ export function indexedSimulator() {
   const stressAnnual = input(), stressSpread = input();
   const asOf = input('', 'date');
   const observations = el('textarea', { class: 'input', rows: '4', placeholder: '2024-01-02=0.00043739' });
+  const sgsFile = el('input', { class: 'input', type: 'file', accept: '.json,application/json' });
+  const sgsStatus = el('p', { class: 'small muted', 'aria-live': 'polite' });
+  sgsFile.addEventListener('change', async () => {
+    try {
+      const file = sgsFile.files[0];
+      if (!file || file.size > 1000000) throw Error('Selecione um arquivo JSON de até 1 MB.');
+      const raw = JSON.parse(await file.text());
+      const series = normalizeSgsDi(raw.rows, { collectedAt: raw.collectedAt, asOf: asOf.value });
+      observations.value = series.observations.map(({ date, dailyRate }) => date + '=' + dailyRate).join('\n');
+      mode.value = 'observed';
+      source.value = series.source + ' | coleta declarada: ' + series.collected_at;
+      observations.dispatchEvent(new Event('input'));
+      sgsStatus.textContent = series.observations.length + ' observações importadas. Confira datas e calendário antes de simular.';
+    } catch (error) {
+      sgsStatus.textContent = error.message;
+    }
+  });
   const system = el('select', { class: 'input' }, [['price', 'PRICE'], ['sac', 'SAC'], ['bullet', 'Pagamento único']].map(([value, text]) => el('option', { value, text })));
   const result = el('div', { class: 'stack', 'aria-live': 'polite' });
   for (const control of [principal, term, start, annual, percentage, spread, fees, fixed, source, holidays, system, mode, asOf, observations, stressAnnual, stressSpread]) {
@@ -62,6 +80,7 @@ export function indexedSimulator() {
   section.append(el('div', { class: 'stack' }, [
     el('p', { class: 'small muted', text: 'Simulação local: informe projeção ou série histórica completa e confira todos os feriados do período. Datas de vencimento não são ajustadas. Nenhum dado é salvo.' }),
     el('div', { class: 'scenario-grid' }, [field({ label: 'Principal (R$)', control: principal }), field({ label: 'Prazo simulado (meses)', control: term }), field({ label: 'Data inicial (dia 1 a 28)', control: start }), field({ label: 'Amortização', control: system }), field({ label: 'Tipo de trajetória CDI', control: mode }), field({ label: 'CDI projetado (% ao ano; só projeção)', control: annual }), field({ label: 'Referência da série histórica (só histórico)', control: asOf }), field({ label: 'Taxas históricas: uma linha AAAA-MM-DD=fração diária', control: observations }), field({ label: 'Percentual do CDI (%)', control: percentage }), field({ label: 'Spread efetivo (% ao ano)', control: spread }), field({ label: 'CDI alternativo (% ao ano; opcional)', control: stressAnnual }), field({ label: 'Spread alternativo (% ao ano; opcional)', control: stressSpread }), field({ label: 'Tarifas à parte (R$)', control: fees }), field({ label: 'Taxa prefixada (% ao mês)', control: fixed }), field({ label: 'Fonte da projeção e calendário', control: source }), field({ label: 'Feriados ISO separados por vírgula, ou nenhum', control: holidays })]),
+    field({ label: 'Importar arquivo da série DI (SGS 12)', control: sgsFile, hint: 'Informe antes a data de referência histórica. O JSON deve ter rows com data e valor do SGS e collectedAt com a data e hora UTC da coleta declarada.' }), sgsStatus,
     button('Simular estruturas', { variant: 'primary', onClick: run }), result
   ]));
   return section;
