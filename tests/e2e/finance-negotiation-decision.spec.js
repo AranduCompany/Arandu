@@ -76,6 +76,13 @@ for (const [label, size] of [['desktop', { width: 1280, height: 900 }], ['mobile
     await expect(card.getByRole('button', { name: 'Preparar decisão' })).toBeEnabled();
     await expect(card.getByRole('button', { name: /^Decidir por/ })).toHaveCount(0);
     await assertClean(page);
+    if (label === 'desktop') {
+      // Larger font metrics reproduce the intrinsic table width seen on the CI runner.
+      const style = await page.addStyleTag({ content: 'body { font-family: "DejaVu Sans", sans-serif !important; }' });
+      await assertClean(page);
+      await style.evaluate(node => node.remove());
+    }
+
 
     await card.getByRole('button', { name: 'Preparar decisão' }).click();
     await expect(card.getByRole('button', { name: 'Decidir por Atlas Bank' })).toBeVisible();

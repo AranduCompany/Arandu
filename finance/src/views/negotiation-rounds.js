@@ -104,7 +104,7 @@ function comparisonTable(round, names) {
   const rows = comparisonRows(round, names);
   if (!rows.length) return mutedText('Nenhuma instituição convidada nesta rodada.');
   const head = ['Instituição', 'Proposta', 'Valor', 'Taxa mensal', 'Tarifas', 'Prazo', 'Amortização', 'Situação'];
-  return el('div', { class: 'negotiation-table-wrap', style: 'overflow-x:auto' }, [el('table', { class: 'data-table negotiation-table' }, [
+  return el('div', { class: 'negotiation-table-wrap' }, [el('table', { class: 'data-table negotiation-table' }, [
     el('thead', {}, [el('tr', {}, head.map((text) => el('th', { scope: 'col', text })))]),
     el('tbody', {}, rows.map((row) => el('tr', { dataset: { provider: row.providerId } }, [
       el('th', { scope: 'row', class: 'cell-primary', text: row.name }),
