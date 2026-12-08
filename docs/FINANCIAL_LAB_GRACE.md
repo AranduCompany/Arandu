@@ -1,0 +1,7 @@
+# Carência de principal com juros pagos
+
+O motor aceita `grace: { type: 'principal_interest_paid', months: g }` para PRICE e SAC prefixados. `termMonths` é o prazo **total**, incluindo os `g` períodos de carência; `1 ≤ g < termMonths`. Em cada período de carência o principal permanece inalterado e paga-se principal × taxa mensal efetiva, arredondado em centavos meio para cima. Depois, o motor existente amortiza o principal nos períodos restantes. Juros, amortização e pagamentos ficam separados; tarifas continuam à vista, fora das parcelas. Valor presente usa os períodos completos, incluindo a carência.
+
+Os valores internos usam centavos e ponto fixo BigInt com 30 casas; taxas seguem os limites de representação do motor. O cronograma posterior mantém seus limites de resíduo e recusas. O total inclui juros pagos na carência, sem capitalização ou dupla contagem. As datas são períodos mensais abstratos: calendário, dias úteis e ajustes contratuais não são calculados. Não é CET, previsão ou quitação oficial.
+
+Carência total, juros diferidos sem capitalização, pagamento único e taxas variáveis ou indexadas com carência são recusados. Não se infere CDI futuro. Sem `grace`, o comportamento anterior é preservado. A interface existente ainda não disponibiliza esta opção; consumidores devem informar explicitamente a modalidade e o prazo e apresentar as hipóteses. Cenários não são persistidos por este módulo.
