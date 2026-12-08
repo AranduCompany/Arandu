@@ -53,3 +53,13 @@ test('ausência de carência mantém cronograma anterior', () => {
   assert.equal(result.ok, true);
   assert.deepEqual(result.rows.map(r => r.installment), [260, 257.5, 255, 252.5]);
 });
+
+test('tolerância cobre arredondamento dos juros de todos os períodos e resíduo é amortizante', () => {
+  const result = buildAmortizationSchedule({ ...base, principal: 1, monthlyRatePct: 0.5, termMonths: 13, grace: { ...base.grace, months: 12 } });
+  assert.equal(result.ok, true);
+  assert.equal(result.totals.installments, 1.13);
+  assert.equal(result.tolerance, 0.14);
+  assert.ok(Math.abs(result.totals.installments - 1.065) <= result.tolerance);
+  const price = buildAmortizationSchedule({ ...base, system: 'price', principal: 1000.01 });
+  assert.equal(Math.round(price.residue * 100), Math.round((price.rows.at(-1).installment - price.rows[2].installment) * 100));
+});

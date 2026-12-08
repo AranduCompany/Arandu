@@ -1,0 +1,111 @@
+import { test, expect } from '@playwright/test';
+import { pagedRfqs } from '../e2e/helpers/rfq-pages.js';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { buildComparison, applyUserWeights } from '../../lib/finance/comparison.mjs';
+import { buildAmortizationSchedule } from '../../lib/finance/amortization.mjs';
+const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 2 });
+const BRL0 = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+
+// Jornadas do Arandu Financial Procurement no build publicado (sem
+// demonstração). Sem sessão, o portal pede login; com sessão simulada por
+// `page.route`, verificamos o transporte HTTP real da interface: rascunho no
+// servidor, busca autorizada e comparação. O fluxo com dados reais é coberto
+// por `npm run test:database` (Postgres real) e pelas suítes de API.
+
+const COMPANY_PAGES = [
+  ['/finance/index.html', 'Painel'],
+  ['/finance/dashboard.html', 'Painel'],
+  ['/finance/rfqs.html', 'Solicitações'],
+  ['/finance/new-rfq.html', 'Nova solicitação'],
+  ['/finance/rfq.html', 'Detalhe da solicitação'],
+  ['/finance/approvals.html', 'Aprovações'],
+  ['/finance/providers.html', 'Instituições'],
+  ['/finance/passport.html', 'Financial Passport'],
+  ['/finance/proposals.html', 'Propostas recebidas'],
+  ['/finance/contracts.html', 'Contratos e renovações'],
+  ['/finance/portfolio.html', 'Dívida, limites e garantias'],
+  ['/finance/tasks.html', 'Tarefas'],
+  ['/finance/notifications.html', 'Notificações'],
+  ['/finance/settings.html', 'Configurações'],
+  ['/finance/boundaries.html', 'Limites do produto'],
+  ['/finance/ops.html', 'Console operacional']
+];
+const PROVIDER_PAGES = [
+  ['/provider/index.html', 'Portal da instituição'],
+  ['/provider/invite.html', 'Aceitar convite'],
+  ['/provider/rfqs.html', 'Oportunidades'],
+  ['/provider/proposal.html', 'Responder proposta']
+];
+
+const ORG = '00000000-0000-4000-8000-0000000000a1';
+const RFQ = '00000000-0000-4000-8000-0000000000b1';
+function overview(extra = {}) {
+  return {
+    ok: true, organization: { id: ORG, kind: 'BUYER', legal_name: 'Empresa de teste' }, profile: [], providers: [], contracts: [], tasks: [],
+    rfqs: [{ id: RFQ, title: 'Crédito expansão', product: 'credit', status: 'comparing', revision: 2, response_deadline: '2027-10-01',
+      demand: { amount: 500000, purpose: 'expansao', term_months: 24 }, invites_count: 2, owner_id: 'u1', created_at: '2026-09-01T10:00:00Z',
+      proposals: [
+        { id: 'p1', provider_id: 'x1', provider_name: 'Banco Um', status: 'submitted', version: 1, rfq_revision: 2, submitted_at: '2026-09-10T10:00:00Z',
+          terms: { index: 'pre', offered_amount: 500000, interest_rate_month: 1.4, term_months: 24, cet_year: 19 } },
+        { id: 'p2', provider_id: 'x2', provider_name: 'Banco Dois', status: 'submitted', version: 1, rfq_revision: 1, submitted_at: '2026-09-09T10:00:00Z',
+          terms: { index: 'pre', offered_amount: 450000, interest_rate_month: 1.2, term_months: 24 } }
+      ] }],
+    ...extra
+  };
+}
+/** Sessão simulada: responde as rotas que a interface usa. */
+async function mockSession(page, { organizations = [{ id: ORG, kind: 'BUYER', legal_name: 'Empresa de teste' }], data = overview(), editor = {}, onSearch = null, onDocuments = null, viewerRole = 'finance_manager' } = {}) {
+  const calls = [];
+  await page.route('**/api/finance/**', (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.replace('/api/finance/', '');
+    calls.push(`${request.method()} ${path}`);
+    const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    // Arandu 10.1: sem a API renewal-operations (503 = schema não aplicado), o plano cai no modo local degradado que estes testes cobrem.
+    if (path === 'renewal-operations') return json({ ok: false, error: 'Indisponível', code: 'schema_incompatible' }, 503);
+    if (path === 'organizations') return json({ ok: true, rows: organizations });
+    if (path === 'overview') return json(data);
+    if (path === 'rfqs' && request.method() === 'GET') { const page = pagedRfqs(data.rfqs, url); return json(page.body, page.status); }
+    if (path === 'members') return json({ ok: true, rows: [{ user_id: 'u1', role: viewerRole, display_name: 'Paula Nogueira', title: 'Gerente Financeira' }, { user_id: 'u2', role: 'analyst', display_name: 'Rui Tavares', title: 'Analista de Crédito' }], viewer_id: 'u1' });
+    if (path.startsWith('private-documents') || path.startsWith('ops/')) return onDocuments ? onDocuments(path, request, json) : json({ ok: true, rows: [] });
+    if (path === 'search') { onSearch?.(url); return json({ ok: true, rows: [{ kind: 'rfq', id: RFQ, title: 'Crédito expansão', detail: 'comparing', href: `/finance/rfq.html?id=${RFQ}` }] }); }
+    if (path === 'rfq-editor' && request.method() === 'GET') return json({ ok: true, draft: editor.draft || null });
+    if (path === 'rfq-editor' && request.method() === 'PATCH') return editor.patchStatus ? json({ ok: false, error: 'Esta solicitação foi alterada em outra aba.' }, editor.patchStatus) : json({ ok: true, revision: (editor.revision = (editor.revision || 0) + 1), updated_at: new Date().toISOString() });
+    if (['approvals', 'notifications', 'decisions', 'events', 'comments', 'rfq-revisions', 'tasks'].includes(path)) return json({ ok: true, rows: [] });
+    if (path === 'approval-policy') return json({ ok: true, required_for_decision: false });
+    if (path === 'approval-policies/preview') return json({ ok: true, evaluation: { approval_required: false } });
+    if (path === 'comparison') { const rfq = data.rfqs.find(row => row.id === request.postDataJSON().rfq_id); return json({ ok: true, comparison: buildComparison(rfq.product, rfq.proposals, rfq.demand, { revision: rfq.revision }), weighted: applyUserWeights(rfq.product, rfq.proposals, request.postDataJSON().weights) }); }
+    if (path === 'signals') return json({ ok: true });
+    return json({ ok: false }, 404);
+  });
+  return calls;
+}
+
+test('carência comum, valor presente e liquidação mantêm hipóteses explícitas', async ({ page }) => {
+  const data = overview();
+  Object.assign(data.rfqs[0].proposals[0].terms, { amortization: 'sac', fees_amount: 0, grace_months: 0, interest_rate_month: 1 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockSession(page, { data });
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  await page.getByRole('tab', { name: 'Comparação' }).click();
+  const panel = page.locator('#common-credit-scenario');
+  await panel.locator(':scope > summary').click();
+  await panel.getByLabel('Valor (R$)').fill('1000');
+  await panel.getByLabel('Prazo (meses)').fill('4');
+  await panel.getByLabel('Carência de principal (meses; juros pagos)').fill('2');
+  await panel.getByRole('button', { name: 'Calcular cenário comum' }).click();
+  const row = panel.locator('tr', { hasText: 'Banco Um' }).first();
+  await expect(row).toContainText('1.035');
+  await row.getByText('Ver cronograma').click();
+  await row.getByLabel('Taxa de desconto (% ao mês)').fill('1');
+  await row.getByRole('button', { name: 'Calcular valor presente' }).click();
+  await expect(row).toContainText('Valor presente estimado: R$ 1.000');
+  await row.getByLabel('Após período (zero para início)').fill('2');
+  await row.getByLabel('Custo de liquidação (R$)').fill('5');
+  await row.getByRole('button', { name: 'Estimar liquidação' }).click();
+  await expect(row).toContainText('liquidação estimada R$ 1.005');
+  await expect(row).toContainText('não substitui o saldo de quitação');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+});
