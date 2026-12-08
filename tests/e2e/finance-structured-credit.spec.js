@@ -156,3 +156,42 @@ test('estrutura capitalizada, custos e amortizações são revisáveis no navega
   await expect(panel.getByRole('alert')).toContainText('excede o saldo');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 });
+
+test('cenário da organização é retomado após recarregar o Financial Lab', async ({ page }) => {
+  await mockSession(page);
+  const scenario = { id: '00000000-0000-4000-8000-0000000000c1', name: 'Meu cenário' };
+  const versions = [];
+  await page.route('**/api/finance/lab-scenarios**', route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/create')) {
+      const body = request.postDataJSON();
+      expect(body.organization_id).toBe(ORG);
+      expect(body.input.principal).toBe(100.01);
+      versions.push({ version: 1, methodology: 'structured-credit-v1', inputs: body.input, assumptions: body.assumptions });
+      return route.fulfill({ json: { ok: true, scenario, version: versions[0] } });
+    }
+    return route.fulfill({ json: { ok: true, rows: path.endsWith('/versions') ? versions : versions.length ? [scenario] : [] } });
+  });
+  async function openLab() {
+    await page.goto(`/finance/rfq.html?id=${RFQ}`);
+    await page.getByRole('tab', { name: 'Comparação' }).click();
+    const panel = page.locator('#structured-credit-simulator');
+    await panel.locator(':scope > summary').click();
+    return panel;
+  }
+  let panel = await openLab();
+  const principal = () => panel.getByLabel('Principal liberado (R$)', { exact: true });
+  await expect(panel.getByText('Nenhum cenário salvo na organização.')).toBeVisible();
+  await principal().fill('100.01');
+  await panel.getByLabel('Taxa efetiva mensal (%)', { exact: true }).fill('0');
+  await panel.getByLabel('Prazo total (meses)', { exact: true }).fill('2');
+  await panel.getByRole('button', { name: 'Calcular estrutura financeira' }).click();
+  await panel.getByRole('button', { name: 'Salvar novo cenário' }).click();
+  await expect(panel.getByText('Cenário salvo na organização.')).toBeVisible();
+  panel = await openLab();
+  await expect(panel.getByLabel('Cenário salvo', { exact: true })).toHaveValue(scenario.id);
+  await panel.getByRole('button', { name: 'Abrir cenário salvo' }).click();
+  await expect(principal()).toHaveValue('100.01');
+  await expect(panel.getByText(/Dívida inicial R\$\s100,01/)).toBeVisible();
+});

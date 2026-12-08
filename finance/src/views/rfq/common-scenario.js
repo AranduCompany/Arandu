@@ -95,7 +95,7 @@ function scheduleDetails(row) {
   return details;
 }
 
-export function commonScenarioPanel(rfq, proposals) {
+export function commonScenarioPanel(rfq, proposals, ctx) {
   const details = el('details', { class: 'comparison-evidence common-scenario', id: 'common-credit-scenario' });
   details.append(el('summary', { text: 'Cenário comum de crédito (mesmo valor e prazo para todas)' }));
   const body = el('div', { class: 'stack' });
@@ -168,5 +168,5 @@ export function commonScenarioPanel(rfq, proposals) {
       button('Calcular cenário comum', { size: 'sm', variant: 'primary', iconName: 'scale', onClick: run })
     ]), result);
   body.append(form, indexedSimulator());
-  return el('div', { class: 'stack' }, [details, structuredSimulator()]);
+  return el('div', { class: 'stack' }, [details, structuredSimulator(ctx)]);
 }

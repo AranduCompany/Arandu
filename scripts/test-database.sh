@@ -79,9 +79,9 @@ apply_file() {
 # Migrations posteriores à aposentadoria da arte (o guarda de marker dela é
 # imutável e só aceita o estado anterior): aplicadas depois dela, duas vezes.
 after_decommission() {
-  # New projections are applied below after every historical rollback test,
-  # so their dependencies do not prevent exercising an older rollback.
-  node -e "const m=require('./docs/supabase-migrations.json'); const i=m.cleanInstall.indexOf('docs/supabase-financial-legacy-art-decommission.sql'); for (const f of m.cleanInstall.slice(i+1).filter(f=>f!=='docs/supabase-financial-operating-context.sql')) console.log(f)"
+  # Apply operational projections and the Financial Lab in their own steps
+  # so the historical rollback checks see the objects for their schema marker.
+  node -e "const m=require('./docs/supabase-migrations.json'); const i=m.cleanInstall.indexOf('docs/supabase-financial-legacy-art-decommission.sql'); for (const f of m.cleanInstall.slice(i+1).filter(f=>!['docs/supabase-financial-operating-context.sql','docs/supabase-financial-lab-scenarios.sql'].includes(f))) console.log(f)"
 }
 
 apply_file "$clean_db" "tests/database/bootstrap.sql"
@@ -968,6 +968,21 @@ loop_step_22() {
   [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-negotiation-corporate-decision-1 ]] || exit 1
 }
 for_each_db loop_step_22 "$clean_db" "$upgrade_db" "$fresh_db"
+
+# Financial Lab: exercise the same migration on clean, upgraded and fresh databases.
+loop_step_23() {
+  apply_file "$current_db" "docs/supabase-financial-lab-scenarios.sql"
+  apply_file "$current_db" "tests/database/financial-lab-scenarios.sql"
+  apply_file "$current_db" "ops/sql/pilot-isolation-canary.sql"
+  apply_file "$current_db" "docs/rollback/supabase-financial-lab-scenarios.rollback.sql"
+  apply_file "$current_db" "ops/sql/pilot-isolation-canary.sql"
+  apply_file "$current_db" "docs/supabase-financial-lab-scenarios.sql"
+  apply_file "$current_db" "docs/supabase-financial-lab-scenarios.sql"
+  apply_file "$current_db" "tests/database/financial-lab-scenarios.sql"
+  apply_file "$current_db" "ops/sql/pilot-isolation-canary.sql"
+}
+for_each_db loop_step_23 "$clean_db" "$upgrade_db" "$fresh_db"
+node "$root_dir/tests/database/financial-lab-scenario-race.mjs" "$(database_url "$clean_db")"
 
 # Executor de migrations hospedadas: lock, marcador real e rollback integral.
 (cd "$root_dir" && node tests/database/release-migration-guard.mjs "$base_url")
