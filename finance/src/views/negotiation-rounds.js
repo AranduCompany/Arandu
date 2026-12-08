@@ -4,10 +4,10 @@
 // pura lib/finance/negotiation-round-view.mjs. Não decide estado nem autorização: o banco é a
 // autoridade. Não exibe ids, enums nem ISO; nomes vêm dos convites já carregados.
 import { el, icon, money, percent, formatDate, formatDateTime, textSpan, textStrong } from '../core.js';
-import { card, button, emptyState, errorState, loading, mutedText, field, toast, toastError, confirmDialog } from '../ui.js';
+import { card, button, linkButton, emptyState, errorState, loading, mutedText, field, toast, toastError, confirmDialog } from '../ui.js';
 import { RFQ_STATUSES_FOR_ROUNDS } from '../../../lib/finance/negotiation-rounds.mjs';
 import {
-  stateText, comparisonRows, companyActions, institutionAction, ballFor, historyRows, AMORTIZATION_LABEL
+  stateText, comparisonRows, companyActions, decisionRows, institutionAction, ballFor, historyRows, AMORTIZATION_LABEL
 } from '../../../lib/finance/negotiation-round-view.mjs';
 
 const ACTIVE = ['draft', 'open', 'bafo', 'closed'];
@@ -134,6 +134,18 @@ async function loadRounds(ctx, rfqId) {
   return result.rounds || [];
 }
 
+/** Estado da decisão corporativa (vínculos, aprovação e decisão) das rodadas encerradas ou decididas. */
+async function loadDecisionStates(ctx, rounds) {
+  const states = new Map();
+  await Promise.all(rounds.filter((round) => ['closed', 'decided'].includes(round.state)).map(async (round) => {
+    try {
+      const result = await ctx.api(`negotiation?round_id=${encodeURIComponent(round.id)}&view=decision`);
+      states.set(round.id, result.decision || null);
+    } catch { states.set(round.id, null); }
+  }));
+  return states;
+}
+
 /** Aba "Mesa de negociação" da solicitação de crédito. */
 export function roundsTab(ctx, rfq) {
   if (__ARANDU_DEMO__ && ctx.mode === 'demo') {
@@ -157,7 +169,8 @@ export function roundsTab(ctx, rfq) {
     if (active) parts.push(mutedText('Há uma rodada ativa. Encerre ou cancele a atual antes de abrir outra.'));
     else if (RFQ_STATUSES_FOR_ROUNDS.includes(rfq.status)) parts.push(createRoundCard(ctx, rfq, accepted, rounds, render));
     else if (!rounds.length) parts.push(emptyState({ title: 'A mesa abre depois da publicação', text: 'Publique a solicitação para abrir uma rodada de negociação.', iconName: 'inbox', compact: true }));
-    for (const round of rounds) parts.push(roundCard(ctx, rfq, round, names, render));
+    const decisionStates = await loadDecisionStates(ctx, rounds);
+    for (const round of rounds) parts.push(roundCard(ctx, rfq, round, names, render, decisionStates.get(round.id) || null));
     slot.replaceChildren(...parts);
   };
   render();
@@ -202,14 +215,13 @@ function createRoundCard(ctx, rfq, accepted, rounds, onDone) {
   return card({ title: 'Nova rodada', subtitle: 'Cria a rodada em rascunho. Só a empresa pode criar e publicar.', body: [form] });
 }
 
-function roundCard(ctx, rfq, round, names, onDone) {
+function roundCard(ctx, rfq, round, names, onDone, decisionState = null) {
   const title = `Rodada ${round.number}`;
-  const actions = companyActions(round, { approvalRequired: round.approval_required !== false });
+  const actions = companyActions(round, { decisionState });
   const buttons = actions.map((action) => {
-    // Aprovação e decisão aparecem bloqueadas até a integração com o fluxo corporativo (ARA-40).
     const handler = async () => {
       if (action.id === 'cancel') return cancelRound(ctx, round, onDone);
-      const labels = { publish: 'Rodada publicada.', bafo_open: 'Oferta final aberta.', close: 'Rodada encerrada.', decide: 'Decisão registrada.' };
+      const labels = { publish: 'Rodada publicada.', bafo_open: 'Oferta final aberta.', close: 'Rodada encerrada.', link_proposals: 'Ofertas finais gravadas como propostas.' };
       const ok = await send(ctx, `${action.id}:${round.id}:${round.version}`, { action: action.id, round_id: round.id, expected_version: round.version }, labels[action.id] || 'Feito.');
       if (ok) onDone();
       return null;
@@ -221,11 +233,9 @@ function roundCard(ctx, rfq, round, names, onDone) {
 
   const body = [];
   body.push(el('p', { class: 'small', text: `${deadlineText(round)} · ${stateText(round.state)}` }));
-  if (round.state === 'closed') {
-    body.push(el('div', { class: 'callout callout-info', role: 'note' }, [icon('info'), el('div', {}, [textStrong('Encerrada. '), textSpan('A decisão aponta uma instituição e exige a aprovação corporativa quando marcada; essa integração ainda está em andamento.')])]));
-  }
+  if (round.state === 'closed') body.push(decisionPanel(ctx, round, names, decisionState, onDone));
   if (round.state === 'decided') {
-    body.push(mutedText('Rodada decidida. O contrato é registrado pelo fluxo de contratos da solicitação.'));
+    body.push(mutedText('Rodada decidida. O contrato é registrado na aba Decisão da solicitação, a partir da decisão registrada.'));
   }
   body.push(comparisonTable(round, names));
   // Contraproposta por instituição, enquanto a rodada está aberta e a instituição já tem proposta.
@@ -240,6 +250,49 @@ function roundCard(ctx, rfq, round, names, onDone) {
     historyList(round, names)
   ]));
   return card({ id: `rodada-${round.number}`, title, subtitle: `Mesa de negociação · ${stateText(round.state)}`, body });
+}
+
+/** Decisão da rodada encerrada: grava as ofertas finais como propostas, depois decide por instituição. */
+function decisionPanel(ctx, round, names, decisionState, onDone) {
+  if (!decisionState?.linked) {
+    return el('div', { class: 'callout callout-info', role: 'note' }, [icon('info'), el('div', {}, [
+      textStrong('Encerrada. '),
+      textSpan('Para decidir, use "Preparar decisão": a oferta final de cada instituição vira a proposta vigente dela e aprovações anteriores deixam de valer. A aprovação e a decisão seguem o fluxo corporativo da solicitação.')
+    ])]);
+  }
+  const rows = decisionRows(decisionState, names);
+  const list = rows.map((row) => {
+    const decide = button(`Decidir por ${row.name}`, { variant: 'primary', iconName: 'flag', onClick: () => decideFor(ctx, round, row, onDone) });
+    decide.disabled = !row.canDecide;
+    return el('li', { class: 'negotiation-decision-row' }, [
+      el('div', {}, [textStrong(row.name), textSpan(` · ${row.approvalText}`)]),
+      row.canDecide ? null : mutedText(row.reason, 'span'),
+      el('div', { class: 'row-actions' }, [linkButton('Pedir ou acompanhar aprovação', '#decisao', { iconName: 'arrowRight' }), decide])
+    ]);
+  });
+  return el('div', { class: 'stack', role: 'group', 'aria-label': 'Decisão da rodada' }, [
+    el('div', { class: 'callout callout-info', role: 'note' }, [icon('info'), el('div', {}, [
+      textStrong('Ofertas finais gravadas como propostas. '),
+      textSpan('Peça a aprovação pela proposta da instituição na aba Decisão e, concluída, decida aqui. Quem pediu a aprovação, quem votou e quem criou a rodada não decidem.')
+    ])]),
+    el('ul', { class: 'stack negotiation-decision', role: 'list' }, list)
+  ]);
+}
+
+async function decideFor(ctx, round, row, onDone) {
+  const rationale = el('textarea', { id: 'neg-decision-rationale', rows: '4', maxlength: '4000', 'aria-label': 'Justificativa da decisão' });
+  const ok = await confirmDialog({
+    title: `Decidir por ${row.name}?`,
+    description: 'A decisão é registrada na solicitação, que passa a decidida. Ela não pode ser desfeita por esta tela.',
+    body: field({ label: 'Justificativa', control: rationale, hint: 'Registre o motivo da escolha. Pesos e critérios são seus.', optionalLabel: true }),
+    confirmLabel: 'Registrar decisão'
+  });
+  if (!ok) return null;
+  const done = await send(ctx, `decide_corporate:${round.id}:${row.providerId}:${round.version}`, {
+    action: 'decide_corporate', round_id: round.id, provider_id: row.providerId, rationale: rationale.value.trim(), expected_version: round.version
+  }, 'Decisão registrada.');
+  if (done) onDone();
+  return null;
 }
 
 function counterForm(ctx, round, row, onDone) {
