@@ -962,6 +962,9 @@ loop_step_22() {
   apply_file "$current_db" "tests/database/financial-negotiation-corporate-decision.sql"
   apply_file "$current_db" "tests/database/financial-negotiation-decision.sql"
   apply_file "$current_db" "tests/database/financial-negotiation-rounds.sql"
+  # Brecha da decisão convencional: a guarda do banco vale para qualquer caminho; corrida nos dois sentidos.
+  apply_file "$current_db" "tests/database/financial-negotiation-decision-bypass.sql"
+  node "$root_dir/tests/database/financial-negotiation-decision-race.mjs" "$(database_url "$current_db")"
   [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-negotiation-corporate-decision-1 ]] || exit 1
 }
 for_each_db loop_step_22 "$clean_db" "$upgrade_db" "$fresh_db"
