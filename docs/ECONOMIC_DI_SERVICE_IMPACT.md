@@ -76,9 +76,8 @@ Casos sintéticos em `tests/fixtures/economic-impact/cases.mjs`. Nenhum dado rea
 
 ## Pendências
 
-- Dedupe das cópias de convenção e calendário (`parseCalendar` aqui,
-  `parseDiCalendar`/`DI_CONVENTIONS` em `contract-terms.mjs`), depois do merge da PR
-  do Economic Digital Twin (ARA-44). Não empilhar esta PR sobre a outra.
+- Convenção e calendário vêm de `contract-terms.mjs` (`DI_CONVENTIONS`,
+  `parseDiCalendar`), já na `main` desde o merge da PR #439 (ARA-44). Não há cópia local.
 - Rota de API e consumo pela Demo (incrementos seguintes).
 - Covenants, fluxo de caixa e impacto de caixa real: não avaliados.
 - Liquidação diária, carência e cronograma contratual canônico: não suportados.
