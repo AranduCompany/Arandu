@@ -1,5 +1,7 @@
 # Governança do repositório — Financial Procurement
 
+> **Escopo:** normas de proteção e merge continuam aplicáveis ao produto econômico definido em `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md` §46. Nenhum novo gate, autorização de publicação ou mudança de ruleset decorre da estratégia.
+
 ## Proteção da branch `main` — `OWNER_ACTION_REQUIRED`
 
 > Observação de 08/10/2026: `main@296b0357`, `protected: false`, rulesets `[]`.

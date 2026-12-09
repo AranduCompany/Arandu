@@ -1,5 +1,7 @@
 # Roteiro da demonstração (5–10 minutos)
 
+> **Escopo:** roteiro comprovável do núcleo Finance. Novo roteiro evento → impacto → missão somente quando implementado/testado (§46.7). Esta nota não autoriza reset hospedado, promoção ou alteração de Production.
+
 > Topologia vigente (07/10/2026): Demo e Production permanentes; Pilot é etapa
 > de validação. Nomes pilot:*/pilot-local são compatibilidade de ferramentas.
 > Conversão dos slots somente após os gates de TWO_ENVIRONMENT_CONSOLIDATION.md;

@@ -1,5 +1,7 @@
 # Limites do produto financeiro
 
+> **Atualização de escopo (08/12/2026):** a tese econômica da `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md` §46 não altera nenhuma proibição abaixo. Cenários, estimativas, investigação regulatória e missões supervisionadas não autorizam recomendação individualizada, decisão material, movimentação, execução de mercado ou assinatura. Novos efeitos externos exigem autorização específica e revisão jurídica quando aplicável.
+
 > **LEGAL_REVIEW_REQUIRED** — Este documento descreve intenção de produto e
 > comportamento do software. Ele **não é parecer jurídico** e **não afirma** que
 > a atividade descrita seja ou deixe de ser regulada em qualquer jurisdição.

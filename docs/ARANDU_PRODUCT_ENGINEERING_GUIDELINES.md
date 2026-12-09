@@ -1,6 +1,7 @@
 # Arandu — Diretrizes Mestras de Produto, Engenharia e Evolução
 
-**Versão 3.7 — 20 de outubro de 2026**
+**Versão 4.0 — 8 de dezembro de 2026**
+**Decisão estratégica vigente:** §46; base econômica aprovada pelo proprietário. Histórico v3.7 abaixo preservado.
 **Baseline técnica de referência desta revisão:** `main` @ `dd8c6a7af7c3622441825aa1bda2e7013e25f51e` (antes da PR documental v3.7; commits posteriores exigem reconciliação)
 **Status:** constituição normativa de produto e engenharia
 **Proposta de ampliação em revisão:** §45, mandato do proprietário de 30/10/2026; aprovação normativa pendente, sem promoção de maturidade.
@@ -2221,6 +2222,34 @@ Estados operacionais de cada entrega: código implementado, validação local, C
 ## 45.4 V1 e dependências comerciais
 
 Objetivo comercial de 31/12/2026 permanece uma meta de planejamento, não promessa de maturidade integral de todos os conectores, produto generativo hospedado ou operação de cliente. O plano V1 distingue escopo solicitado, código, teste, ambiente, blocker externo e hipótese comercial. Rever prioridade por resultados e dependências reais, preservando o histórico dos P0, da visita pública e dos gates canônicos. READY da visita pública não equivale a M3.
+
+---
+
+# 46. Autonomous Economic Intelligence & Operations — direção normativa v4.0 (08/12/2026)
+
+## 46.1 Escopo e precedência
+O proprietário aprovou a especialização econômica da visão B+ em 08/12/2026. Este capítulo DEVE prevalecer sobre qualquer definição anterior da categoria, ordem comercial, ICP, superfícies prioritárias, procurement como destino final ou IA apenas conversacional. §§1–45 e apêndices permanecem aplicáveis onde compatíveis, especialmente segurança, integridade, limites legais, decisão humana, maturidade, privacidade e operação. A visão de longo prazo é Autonomous Business Platform; o produto prioritário é Autonomous Economic Intelligence & Operations. Finance preserva o núcleo anterior. Não construir ERP, TMS, contabilidade responsável, CRM genérico, agentes administrativos generalistas ou controle físico como foco inicial. Nenhuma autorização de atividade regulada, integração externa, promoção, migration hospedada ou alteração em Production decorre desta decisão. Registros históricos preservam autoria e evidência, não comandam prioridades.
+
+## 46.2 Promessa, diferenciação e mercado
+O produto DEVE ligar acontecimentos econômicos/regulatórios a exposições concretas, quantificar efeitos, comparar alternativas, executar ações autorizadas e verificar resultados. Radar, chatbot, grafo visual, alerta isolado ou simulador avulso NÃO concluem o ciclo. Diferenciação a validar: granularidade contrato/entidade/fluxo, contexto brasileiro, proveniência temporal, modelos setoriais computáveis e fechamento de ciclo. Não alegar exclusividade, PMF ou TAM sem evidência. ICP hipotético: empresas com dívida indexada, contratos longos e exposição externa; energia/infraestrutura e indústria importadora para descoberta. ARA-42 seleciona uma vertical inicial por problema recorrente, dados autorizados, patrocinador, preço e implantação replicável. Desenvolvimento independente pode avançar em paralelo à descoberta; expansão de domínio depende de evidência.
+
+## 46.3 Economic Digital Twin — invariantes
+O twin DEVE ser computável, versionado e explicável, não mera visualização. Reutilizar Financial Graph, contratos, facilities, saldos, obrigações, covenants, Passport e motores financeiros; referência canônica por objeto, sem segundo ledger ou duplicação de tabelas. Inicialmente PostgreSQL; graph DB somente com ADR e necessidade medida. Relações tipadas de entidade, contrato/versão, indexador, exposição, fluxo, calendário, restrição, evento e ação; unidade, moeda, direção, regra, horizonte, fonte, escopo, versão, effective_at e observed_at. Separar observado/declarado/estimado/simulado/aprovado. Snapshots point-in-time e overlays de cenário imutáveis; revisão tardia não altera retrospectivamente evidência histórica. Explicitar cobertura, obsolescência e lacunas; ausência nunca vira zero. Controlar consolidação, compensações comprovadas, exposição bruta/líquida, estoque/fluxo e dupla contagem. Efeito direto contratual usa fórmula verificável; efeitos indiretos exigem hipótese, calibração, validação e incerteza. Não inferir causalidade por correlação nem inventar coeficientes.
+
+## 46.4 Economic Intelligence e motores quantitativos
+Fonte pública/licenciada e autorizada, com origem, calendário, unidade, competência, publicação/revisão e condições de uso. Ingestão idempotente, dedupe, qualidade, reprocessamento e materialidade por exposição; replay sem look-ahead. Começar por ARA-24 CDI e ARA-27 stress de dívida; Selic não é CDI. LLM interpreta, extrai candidatos, explica e planeja com citações; cálculos materiais DEVEM ser determinísticos, ou modelos estatísticos explicitamente validados quando apropriados; fórmulas, parâmetros, versões e resultado reproduzíveis. Separar cenário, previsão e realizado; não prometer precisão ou causalidade não comprovadas. Otimização com objetivos, restrições, premissas e alternativas transparentes; decisão humana material preservada. Sem treinamento intertenant por padrão.
+
+## 46.5 Autonomous Economic Operations — execução
+Detect → Connect → Quantify → Simulate → Plan → Authorize → Execute → Verify. ARA-43 coordena runtime durável mínimo, ARA-31 interpretação. Ações tipadas com escopo tenant/entity, identidade delegante/agente, autorização no servidor na execução, versão, idempotência, lease/fencing, orçamento, timeout, retries limitados, revogação, cancelamento, recuperação de efeito incerto, aprovação vinculada à versão e trilha. Sem SQL/código arbitrário, service role irrestrita, bypass RLS ou execução de instrução de documento não confiável. Distinguir leitura, rascunho, execução interna autorizada e decisão material humana. Não enviar comunicação externa sem autorização; não assinar, pagar, decidir pelo cliente, executar hedge/FX/investimentos ou recomendar instituição. Respeitar FINANCIAL_PRODUCT_BOUNDARIES e revisão jurídica humana. Verificar efeito antes de declarar missão concluída; separar ganho potencial, validado e realizado. Reutilizar jobs, outbox, CRM, RFQ, políticas e Recovery.
+
+## 46.6 Ordem de entrega
+Linear é backlog: ARA-24 fontes, ARA-27 stress, ARA-44 twin, ARA-43 missões, ARA-31 Copilot, ARA-42 discovery. Primeira fatia: replay CDI → exposição de dívida → serviço da dívida/covenant se dados suficientes → plano de revisão/refinanciamento → aprovação humana → verificação. Depois IPCA/reajustes, FX/hedge documentado, regulatory impact e recovery; vertical selecionada comercialmente; modelos indiretos/otimização após dados e avaliação. Finance e trabalho em curso preservados; não duplicar PRs ou interromper Foundation. Independência e validação proporcional conforme LEAN_ENGINEERING. Não criar novos gates globais, nem exigir reescrever todo sistema ou reler todos manuais para cada PR. P0/release/recovery existentes permanecem obrigações operacionais, não autorização de publicação.
+
+## 46.7 UX, Demo, claims e verificação
+Experiência alvo: Economic Command Center, eventos relevantes, exposições, impacto em R$ com horizonte e cobertura, cenários comparáveis, missões, fila de decisões, fontes e drilldown para módulos manuais. Preservar Design Constitution, acessibilidade, mobile e transparência. Demo usa mesma main, dados sintéticos e replay identificado; não fingir execução externa, conta real, agente ativo ou resultado realizado. Mostrar limites, incerteza e revisão. M0–M6 independentes; documento/mockup não promove maturidade. ARA-42 mede problema, preço, custo de implantação, tempo humano incluindo revisão e benefício comprovado. Benchmark inicial proposto ≥30 casos, referência independente, erro de impacto, cobertura, falsos alertas, custo/missão e resultado verificado; metas calibradas com parceiros, não claims. Testes aplicáveis: referência financeira, revisão tardia, dedupe, propagação, dupla contagem, isolamento, prompt injection, concorrência, aprovação obsoleta, revogação, crash/retry. Exigir verificações pertinentes à mudança; quatro gates vigentes no HEAD exato continuam obrigatórios.
+
+## 46.8 Gestão documental
+Detalhamento: `docs/ARANDU_AUTONOMOUS_ECONOMIC_INTELLIGENCE.md`. Histórico B+: `docs/ARANDU_AUTONOMOUS_BUSINESS_PLATFORM.md`. Matriz viva registra maturidade/evidência, não tese. Manuais financeiros, de release, recuperação e piloto regem os fluxos reais. Não renomear namespaces fin_*, rotas, serviços, projetos hospedados, branches, contratos de API ou schemas por branding. Atualizar documentação específica quando capacidade for implementada; não substituir manuais históricos por procedimentos fictícios.
 
 ---
 

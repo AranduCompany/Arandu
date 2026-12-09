@@ -1,5 +1,7 @@
 # Arandu — Financial Procurement Platform
 
+> **Escopo:** Financial Procurement é a competência financeira existente do Arandu Autonomous Economic Intelligence & Operations, não a definição integral da plataforma-alvo. Este manual rege jornadas atuais; capacidades econômicas seguem `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md` §46 e não relaxam boundaries.
+
 ## Definição de produto
 
 O Arandu é uma plataforma para empresas **estruturarem necessidades financeiras,
@@ -8,7 +10,7 @@ padronizada, decidirem com mais informação e acompanharem contratos e
 renovações**.
 
 A função do produto é organizar o processo competitivo de contratação de
-produtos financeiros B2B. Nada além disso. Os limites estão em
+produtos financeiros B2B nesta competência. Os limites estão em
 [`FINANCIAL_PRODUCT_BOUNDARIES.md`](FINANCIAL_PRODUCT_BOUNDARIES.md) e valem
 como regra de engenharia, não apenas como texto de marketing.
 

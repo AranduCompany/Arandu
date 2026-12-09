@@ -1,5 +1,7 @@
 # Arandu Financial Procurement — Demo Baseline
 
+> **Direção v4.0:** baseline financeiro continua válido; futuro roteiro econômico seguirá `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md` §46 com replay sintético, impacto e missão verificáveis, sem simular execução externa. Não afirmar que o twin está disponível antes de evidência.
+
 > Topologia vigente (07/10/2026): Demo e Production permanentes; Pilot é etapa
 > de validação. Nomes pilot:*/pilot-local são compatibilidade de ferramentas.
 > Conversão dos slots somente após os gates de TWO_ENVIRONMENT_CONSOLIDATION.md;

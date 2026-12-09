@@ -2,6 +2,7 @@
 
 - Linear (ARA-ID e link):
 - Escopo e critérios de aceite:
+- Se aplicável: contribuição à fatia econômica (§46), fonte/cobertura, cálculo reproduzível, política da ação e evidência; ou manutenção/segurança independente (não é gate novo).
 - SHA candidato / run de CI (atualizar após novo push):
 - Classe e verificações locais executadas / não executadas:
 - Dependências, bloqueios e aprovação administrativa (se aplicável):
