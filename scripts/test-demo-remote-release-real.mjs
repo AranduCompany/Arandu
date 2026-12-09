@@ -158,7 +158,7 @@ try {
     '--restore-evidence=reports/backup-restore-verification.json', '--apply'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: os.homedir(),
     ARANDU_DATABASE_URL: url, ARANDU_STAGING_DATABASE_URL: url, ARANDU_BACKUP_PATH: evidence.snapshot_file, PGSSLMODE: 'disable' } });
   assert.equal(applied.status, 0, (applied.stdout + applied.stderr).replaceAll(new URL(demo.url).password, '***').slice(-1500));
-  assert.equal(val(demo.env, "select value from fin_settings where key='schema_version'"), 'financial-split-award-approval-1');
+  assert.equal(val(demo.env, "select value from fin_settings where key='schema_version'"), 'financial-award-group-contracts-1');
   { const after = protectedDigest(); assert.equal(after, before, `baseline, visitante, Storage e sessão válida intactos após o apply: ${['orgs','users','workspaces','storage','events'].filter((_, i) => after.split(':')[i] !== before.split(':')[i])}`); }
   // O --apply recusa evidência de outro backup (hash trocado) e vencida.
   fs.appendFileSync(evidence.snapshot_file, 'x');
