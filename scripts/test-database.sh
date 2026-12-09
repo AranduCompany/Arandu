@@ -1005,6 +1005,21 @@ loop_step_24() {
 }
 for_each_db loop_step_24 "$clean_db" "$upgrade_db" "$fresh_db"
 
+# Contratos por instituição para grupos de contratação fracionada (ARA-20,
+# item 5): aplicação, teste adversarial, rollback integral com regressão e
+# reaplicação dupla com reteste, nos três bancos.
+loop_step_25() {
+  apply_file "$current_db" "docs/supabase-financial-award-group-contracts.sql"
+  apply_file "$current_db" "tests/database/financial-award-group-contracts.sql"
+  apply_file "$current_db" "docs/rollback/supabase-financial-award-group-contracts.rollback.sql"
+  apply_file "$current_db" "tests/database/financial-award-group-contracts-rollback.sql"
+  apply_file "$current_db" "docs/supabase-financial-award-group-contracts.sql"
+  apply_file "$current_db" "docs/supabase-financial-award-group-contracts.sql"
+  apply_file "$current_db" "tests/database/financial-award-group-contracts.sql"
+  [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-award-group-contracts-1 ]] || exit 1
+}
+for_each_db loop_step_25 "$clean_db" "$upgrade_db" "$fresh_db"
+
 # Executor de migrations hospedadas: lock, marcador real e rollback integral.
 (cd "$root_dir" && node tests/database/release-migration-guard.mjs "$base_url")
 (cd "$root_dir" && node tests/database/release-rollback-chain.mjs "$base_url")
