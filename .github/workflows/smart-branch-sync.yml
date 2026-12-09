@@ -1,0 +1,41 @@
+name: Arandu Smart Branch Sync
+on:
+  schedule:
+    - cron: '4,14,24,34,44,54 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+concurrency:
+  group: arandu-smart-branch-sync
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      vars.ARANDU_BRANCH_SYNC_MODE == 'dry-run' ||
+      vars.ARANDU_BRANCH_SYNC_MODE == 'apply')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: smart-branch-sync
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - name: Reconcile open pull requests
+        env:
+          SYNC_MODE: ${{ github.event_name == 'workflow_dispatch' && 'dry-run' || vars.ARANDU_BRANCH_SYNC_MODE }}
+          GITHUB_TOKEN: ${{ github.token }}
+          SYNC_APP_ID: ${{ vars.SYNC_APP_ID }}
+          SYNC_APP_INSTALLATION_ID: ${{ vars.SYNC_APP_INSTALLATION_ID }}
+          SYNC_APP_PRIVATE_KEY: ${{ secrets.SYNC_APP_PRIVATE_KEY }}
+        run: node scripts/branch-sync/run.mjs
