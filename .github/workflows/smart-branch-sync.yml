@@ -31,9 +31,18 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
-      - name: Reconcile open pull requests
+      - name: Reconcile open pull requests (dry-run)
+        if: github.event_name == 'workflow_dispatch' || vars.ARANDU_BRANCH_SYNC_MODE == 'dry-run'
         env:
-          SYNC_MODE: ${{ github.event_name == 'workflow_dispatch' && 'dry-run' || vars.ARANDU_BRANCH_SYNC_MODE }}
+          SYNC_MODE: dry-run
+          GITHUB_TOKEN: ${{ github.token }}
+          SYNC_APPROVALS: ${{ vars.SYNC_APPROVALS }}
+          SYNC_CI_INTEGRATION_ID: ${{ vars.SYNC_CI_INTEGRATION_ID }}
+        run: node scripts/branch-sync/run.mjs
+      - name: Reconcile open pull requests (apply)
+        if: github.event_name == 'schedule' && vars.ARANDU_BRANCH_SYNC_MODE == 'apply'
+        env:
+          SYNC_MODE: apply
           GITHUB_TOKEN: ${{ github.token }}
           SYNC_APPROVALS: ${{ vars.SYNC_APPROVALS }}
           SYNC_CI_INTEGRATION_ID: ${{ vars.SYNC_CI_INTEGRATION_ID }}

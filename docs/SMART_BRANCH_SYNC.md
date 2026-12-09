@@ -35,7 +35,9 @@ execuções e observa o CI correspondente por até seis consultas espaçadas.
    `smart-branch-sync` com política de branches limitada **exatamente a main**.
    Para a etapa de leitura, rodar manualmente o workflow ou definir a variável
    de repositório `ARANDU_BRANCH_SYNC_MODE=dry-run`. Rodadas manuais sempre
-   simulam, inclusive se o agendamento estiver escrevendo.
+   simulam, inclusive se o agendamento estiver escrevendo. O passo de dry-run
+   não recebe a chave privada nem os identificadores da App de escrita; o passo
+   apply é separado e só executa na agenda com modo `apply` explícito.
 2. Instalar uma GitHub App dedicada só neste repositório, sem webhooks,
    sem bypass e apenas com Contents e Pull requests em escrita. No
    environment protegido, preencher as variáveis `SYNC_APP_ID` e

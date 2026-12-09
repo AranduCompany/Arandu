@@ -1,11 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { approvalFingerprint, parseApprovals, reconcile } from '../../../scripts/branch-sync/run.mjs';
 
 const repo = 'owner/Arandu';
 const oldHead = 'a'.repeat(40);
 const newHead = 'b'.repeat(40);
 const main = { commit: { sha: 'c'.repeat(40), commit: { committer: { date: '2026-01-01T00:00:00Z' } } } };
+
+test('workflow manual e dry-run não recebem credencial de escrita', () => {
+  const source = readFileSync('.github/workflows/smart-branch-sync.yml', 'utf8');
+  const dry = source.split('- name: Reconcile open pull requests (dry-run)')[1]?.split('- name: Reconcile open pull requests (apply)')[0];
+  const apply = source.split('- name: Reconcile open pull requests (apply)')[1];
+  assert.ok(dry && apply);
+  assert.match(dry, /github\.event_name == 'workflow_dispatch' \|\| vars\.ARANDU_BRANCH_SYNC_MODE == 'dry-run'/);
+  assert.match(dry, /SYNC_MODE: dry-run/);
+  assert.doesNotMatch(dry, /SYNC_APP_|secrets\./);
+  assert.match(apply, /github\.event_name == 'schedule' && vars\.ARANDU_BRANCH_SYNC_MODE == 'apply'/);
+  assert.match(apply, /SYNC_APP_PRIVATE_KEY: \$\{\{ secrets\.SYNC_APP_PRIVATE_KEY \}\}/);
+});
 
 function harness({ state = 'behind', status = 'completed', stale = false, file = 'finance/style.css',
   existingComment = false, mode = 'apply', approved = true, native = false, strict = true,
