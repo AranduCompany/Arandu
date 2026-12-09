@@ -1,11 +1,13 @@
 # Índice operacional canônico — Arandu
 
+> **Precedência atual:** `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md` §46 e `docs/ARANDU_AUTONOMOUS_ECONOMIC_INTELLIGENCE.md` regem direção econômica; runbooks abaixo regem operação real, segurança, release e recuperação. Main é única branch longa; pilot é etapa de validação, não fonte estratégica alternativa.
+
 Ponto de entrada para operar o **Arandu Financial Procurement**. Quando um
 documento divergir, vale este índice, nesta ordem.
 
 ## Direção estratégica e produto
 
-- `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md` — **diretriz mestra normativa v3** (autoridade estratégica): tese B2B/enterprise, boundaries, princípios, modelo de maturidade M0–M6, arquitetura funcional, engenharia, capacity headroom, Definition of Done e sequência de maturidade (Stage 0–5). Na `main`, a versão pode ficar atrás da `pilot` até a promoção `pilot → main`.
+- `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md` — **diretriz mestra normativa v4.0** (autoridade estratégica): tese B2B/enterprise, boundaries, princípios, modelo de maturidade M0–M6, arquitetura funcional, engenharia, capacity headroom, Definition of Done e sequência de maturidade (Stage 0–5). A `main` é canônica; `pilot` é histórico.
 - `docs/IMPLEMENTATION_MATRIX.md` — **estado vivo** exigido pela v3 §1.3: maturity state por capability, evidência, blockers, ambiente/SHA validados e próximo gate.
 - `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES_V2_1_ADDENDUM.md` — **histórico/superseded** pela v3. Mantido como referência técnica para os IDs `Add. X.Y` citados em documentos e migrations antigos; não prevalece sobre a v3.
 - `docs/FINANCIAL_PRODUCT_BOUNDARIES.md` — limites funcionais/regulatórios do produto atual; prevalece para o que o software pode ou não afirmar/fazer nesta fase.

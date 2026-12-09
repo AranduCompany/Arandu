@@ -1,5 +1,7 @@
 # Arandu — Design Constitution
 
+> **Extensão v4.0 (08/12/2026):** aplicar padrões ao Economic Command Center, twin, cenários e missões (§46.7). Diferenciar fato, hipótese, cenário, aprovação e realizado; evidenciar fonte, horizonte, unidade, cobertura, incerteza e vínculos; estados vazios/obsoletos e ações pendentes nunca aparentam sucesso. Preservar regras de UX.
+
 **Versão 1.0 — 11/10/2026 · normativa** (Guideline v3.3 §35.5). Rege a aparência e o comportamento de todas as superfícies: workspace da empresa, portal da instituição, site público e Demo. Quando esta constituição e um documento técnico divergirem, vale esta; quando ela e a guideline divergirem, vale a guideline.
 
 > **Regra de interpretação.** Cada seção termina com critérios **verificáveis**. Um critério marcado *(automatizado)* tem teste ou checador no repositório; *(revisão)* exige captura renderizada e revisão humana registrada (§15). Critério sem um dos dois não conta como cumprido.

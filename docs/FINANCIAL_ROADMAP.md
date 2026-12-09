@@ -1,5 +1,7 @@
 # Roadmap — Financial Procurement
 
+> **Vigência:** histórico do núcleo Finance. Backlog ativo: Linear P-ARA-1; ordem estratégica atual: `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md` §46 e ARA-24/27/42/43/44. Não tratar esta sequência histórica como obrigação de implementar tudo antes do twin.
+
 ## Entregue até aqui
 
 **Pivot (PR #64):** crédito empresarial e adquirência ponta a ponta —

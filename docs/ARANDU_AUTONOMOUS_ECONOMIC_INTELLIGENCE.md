@@ -1,5 +1,7 @@
 # Arandu — Autonomous Economic Intelligence & Operations
 
+> **Precedência:** guideline mestra v4.0 §46 incorpora esta direção; segurança, boundaries e release prevalecem.
+
 Decisão de foco de 08/12/2026: caminho B (Economic Intelligence) integrado ao Economic Digital Twin e Autonomous Economic Operations, como especialização inicial da visão B+ aprovada em #431. Este adendo prevalece sobre a ordem comercial anterior, não altera limites regulatórios, Foundation ou autorizações de deploy. Não certifica funcionalidades disponíveis nem demanda. Referência main@676a196394634360df01007568612a435fe16bbf. Linear P-ARA-1, ARA-42, ARA-43, ARA-44.
 
 ## Tese

@@ -1,5 +1,7 @@
 # Lean Engineering — fluxo operacional
 
+> **Direção de produto:** `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md` §46 rege evolução econômica; P-ARA-1 mantém backlog de produto, P-ARA-2 Foundation. Não introduzir gate global adicional, checklist universal ou revalidação desproporcional. Coordenar ARA-24/27/43/44 por contratos e ownership.
+
 Decisão operacional atualizada em 02/12/2026: desenvolvimento de produto pode avançar em paralelo à Engineering Foundation. As pendências da Foundation continuam abertas até evidência de aceite; não bloqueiam toda funcionalidade automaticamente. Dependências reais, segurança, gates e controles de release continuam aplicáveis.
 
 ## Fonte única de trabalho

@@ -1,5 +1,7 @@
 # Playbook de piloto — Financial Procurement
 
+> **Escopo:** piloto histórico de procurement. Piloto econômico planejado em ARA-42 deverá possuir roteiro próprio comprovado; não afirmar prontidão com base neste playbook. Segurança e aprovação continuam obrigatórias.
+
 O objetivo do piloto é responder uma pergunta: **uma empresa real consegue
 levar uma cotação do começo ao fim aqui, sem improviso no fluxo principal?**
 

@@ -1,10 +1,8 @@
-# Arandu — Financial Procurement
+# Arandu — Autonomous Economic Intelligence & Operations
 
-**Direção de produto v3.7:** uma plataforma financeira B2B com ofertas-alvo **Arandu Essencial**, **Arandu Gestão** e **Arandu Enterprise** adaptadas à complexidade do cliente, além da experiência **Arandu Instituições** para bancos e adquirentes convidados. O comprador deve obter valor mesmo sem adesão bancária; contratos, relacionamento e propostas externas com proveniência fazem parte do ciclo pretendido. Isto é **decisão estratégica**, não anúncio de planos comercializados ou novas funcionalidades prontas. Leia `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md` §§39–44, `docs/ARANDU_SEGMENTED_PRODUCT_OPERATING_MODEL_V37.md` e `docs/ARANDU_V37_EVIDENCE_AND_DECISION_GATES.md`. Até 29/10, link público fiel e estação local READY (§37) continuam P0.
-**Arandu é uma plataforma B2B de procurement financeiro.** Ela ajuda empresas a
-estruturar uma demanda financeira, solicitar propostas a vários bancos e
-provedores, comparar as condições lado a lado, decidir com aprovação interna e
-acompanhar o contrato até a renovação.
+**Direção vigente (08/12/2026, v4.0):** Arandu Autonomous Economic Intelligence & Operations, com Economic Digital Twin no núcleo; Autonomous Business Platform (B+) é visão de longo prazo. Financial Procurement é uma competência existente, não a categoria final. Ciclo prioritário: evento → exposição → impacto → cenário → missão autorizada → verificação. A `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md` §46 prevalece sobre orientações estratégicas anteriores; segurança, boundaries, M0–M6, gates, recovery e autorização de release permanecem íntegros. Leia `docs/ARANDU_AUTONOMOUS_ECONOMIC_INTELLIGENCE.md`. Nenhuma capacidade planejada é declarada disponível.
+
+**Produto financeiro existente:** estrutura demanda financeira, solicita propostas, compara condições, registra decisão humana e acompanha contratos. Economic Digital Twin e missões econômicas são direção em desenvolvimento, não anúncio de disponibilidade.
 
 Produtos cobertos hoje:
 

@@ -1,8 +1,12 @@
 # Contribuindo com o Arandu
 
-O Arandu (Financial Procurement) está em preparação para o piloto. Toda mudança deve preservar a separação entre o que foi implementado no código e o que foi comprovado em staging, produção ou por aprovação humana.
+> **Direção vigente (08/12/2026, v4.0):** Arandu Autonomous Economic Intelligence & Operations, com Economic Digital Twin no núcleo; Autonomous Business Platform (B+) é visão de longo prazo. Financial Procurement é uma competência existente, não a categoria final. Ciclo prioritário: evento → exposição → impacto → cenário → missão autorizada → verificação. A `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md` §46 prevalece sobre orientações estratégicas anteriores; segurança, boundaries, M0–M6, gates, recovery e autorização de release permanecem íntegros. Leia `docs/ARANDU_AUTONOMOUS_ECONOMIC_INTELLIGENCE.md`. Nenhuma capacidade planejada é declarada disponível.
 
-Antes de propor ou implementar mudança relevante de produto, UX, arquitetura, dados, IA, integrações ou operação, leia `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md` (v3), `docs/IMPLEMENTATION_MATRIX.md` e `docs/FINANCIAL_PRODUCT_BOUNDARIES.md`. A guideline v3 é a referência estratégica do Arandu; o addendum v2.1 é histórico/superseded e não prevalece sobre ela. Mudanças que contradigam tese, limites, princípios, arquitetura de longo prazo, enterprise resilience, data governance ou papel da IA exigem decisão explícita e atualização documental; não devem entrar como efeito colateral de uma PR comum.
+**Obrigação:** observar §46 para trabalho econômico; respeitar Linear ARA-24/27/42/43/44, reutilizar a base, manter validação proporcional; não criar gates adicionais nem simular capacidades.
+
+O núcleo Finance está em preparação para piloto; a direção econômica segue §46. Toda mudança deve preservar a separação entre o que foi implementado no código e o que foi comprovado em staging, produção ou por aprovação humana.
+
+Antes de propor ou implementar mudança relevante de produto, UX, arquitetura, dados, IA, integrações ou operação, leia `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md` (v4.0), `docs/IMPLEMENTATION_MATRIX.md` e `docs/FINANCIAL_PRODUCT_BOUNDARIES.md`. A guideline v4.0 é a referência estratégica do Arandu; o addendum v2.1 é histórico/superseded e não prevalece sobre ela. Mudanças que contradigam tese, limites, princípios, arquitetura de longo prazo, enterprise resilience, data governance ou papel da IA exigem decisão explícita e atualização documental; não devem entrar como efeito colateral de uma PR comum.
 
 A guideline descreve o **target-state**, não uma autorização para implementar todo o roadmap. Cada PR deve respeitar a missão explícita da rodada, dependências e prioridade atual. Não antecipe Product Packs, network, benchmark ou refactors apenas porque aparecem como requisitos futuros.
 

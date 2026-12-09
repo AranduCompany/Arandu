@@ -1,4 +1,7 @@
 # Arandu Autonomous Business Platform — decisão estratégica B+
+
+> **Refinamento aprovado:** B+ é visão de longo prazo; foco atual é Economic Intelligence & Operations, conforme `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md` §46. Recovery é competência complementar; primeira fatia CDI.
+
  
 Data: 08/12/2026 (Brasil). Proprietário autorizou a mudança de foco após análise de mercado. Referência de código: main@42f4e3e9c3719b1bb513977fbd5ca1cb77c7d931. Este documento registra direção aprovada e plano proposto, não certifica capacidades, demanda comercial, integração ou release. Entrada em vigor no repositório mediante revisão e merge protegido. Linear: P-ARA-1, ARA-42, ARA-43.
 

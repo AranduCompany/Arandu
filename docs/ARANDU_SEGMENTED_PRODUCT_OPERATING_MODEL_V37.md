@@ -1,5 +1,7 @@
 # Arandu v3.7 — Modelo operacional das três ofertas e da adoção institucional
 
+> **Nota de vigência:** modelo v3.7 preservado como referência da competência Finance e histórico de packaging. Categoria, ordem de expansão e ICP seguem `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md` §46; ofertas e adoção bilateral não são destino final nem prioridade automática.
+
 **20/10/2026 · Proposta de execução subordinada à guideline §§39–44.** Este documento descreve produto-alvo, prioridades, hipóteses e critérios de aceite; NÃO representa capacidade implantada, planos comercializados, integração ativa nem maturidade M3–M6. P0-A/P0-B de 29/10 (§37) continuam acima deste backlog. Para estados reais, ler `docs/IMPLEMENTATION_MATRIX.md`.
 
 ## 1. Categoria, promessa e estrutura

@@ -1,3 +1,9 @@
+## 08/12/2026 — direção econômica v4.0 (planejamento, sem promoção de maturidade)
+
+Economic Digital Twin e Economic Operations são target-state, não M1/M2/M3 por decisão documental. ARA-24 fontes, ARA-27 stress, ARA-44 modelo e ARA-43 missão; primeira fatia CDI → dívida → impacto → resposta → verificação. ARA-42 valida mercado. Reutilizar capacidades registradas abaixo sem alterar seus estados sem evidência. Referência: `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md` §46. Nenhuma validação hospedada ou release decorre desta nota.
+
+---
+
 ## 09/11/2026 — Candidata integrada Arandu 9.1
 
 M1 com validação local em andamento; sem autorização de produção. Backend

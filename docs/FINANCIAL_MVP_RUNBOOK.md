@@ -1,5 +1,7 @@
 # Runbook do MVP — Financial Procurement
 
+> **Escopo:** manual do núcleo Finance existente, não roteiro do Economic Twin em desenvolvimento. Direção vigente: `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md` §46. Nenhum comando histórico substitui manifest e runbooks de release atuais.
+
 ## Pré-requisitos
 
 * Node 22, PostgreSQL 16 para os testes de banco.
