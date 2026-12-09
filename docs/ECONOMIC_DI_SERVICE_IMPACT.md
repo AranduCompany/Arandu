@@ -1,16 +1,18 @@
 # Impacto DI no serviço da dívida (ARA-27)
 
 Status: módulo puro (`lib/finance/di-impact.mjs`), sem rota de API nesta entrega.
-Metodologia: `economic-di-service-impact-v1`.
+Metodologia: `economic-di-service-impact-v2`.
 
 ## Entrada
 
-- Uma exposição com `classification = confirmed_calculable` no formato do
-  Economic Digital Twin (ADR `docs/ECONOMIC_TWIN_DI_ADR.md`), moeda BRL e convenção
-  `di_252_effective_multiplicative`.
+- Uma exposição com `classification = calculable_di_252` no formato do Economic
+  Digital Twin (ADR `docs/ECONOMIC_TWIN_DI_ADR.md`), moeda BRL e convenção
+  `di_252_effective_multiplicative`. Qualquer outra classificação é recusada
+  (`exposure_not_calculable`).
 - Premissas declaradas pelo chamador, que não existem como registro canônico:
   data inicial (dia de 1 a 28), prazo em meses (1 a 120), sistema
-  (`price`, `sac` ou `bullet`), calendário de feriados, fonte e tarifas opcionais.
+  (`price`, `sac` ou `bullet`), calendário de feriados, fonte, tarifa fixa opcional
+  (`feesAmount`), carência (somente 0) e liquidação (somente `period_end`).
 - Taxa de referência (`baselineAnnualDiPct`) e taxa do cenário
   (`alternativeAnnualDiPct`), em percentual a.a.; opcionalmente uma lista de
   sensibilidade (máximo 10).
@@ -24,24 +26,59 @@ registrada em `limitations`.
 - `labels.counterfactual` e `labels.scenario`: as duas taxas declaradas.
 - `labels.direct_contractual_impact = false`: a agenda é premissa, não contrato.
 - `labels.premise_dependent_estimate = true`: sempre.
-- `baseline`, `alternative`, `delta` (absoluta e percentual, meio para cima,
-  só com base positiva), `payments` por vencimento e `sensitivity`.
+- `baseline` e `alternative`: parcelas, juros e principal totais.
+- `delta`: diferença absoluta (`_cents` e texto) e percentual (quatro casas,
+  meio para cima, só com base positiva) para parcelas, juros e principal.
+- `payments`: por vencimento, com parcela, juros e principal de cada cenário.
+- `sensitivity`: delta de parcelas para cada taxa adicional, ou recusa individual.
+- `limitations`: lista explícita de premissas não modeladas.
+
+Tarifa fixa aparece em `premises.fees`. Ela não entra em parcelas, juros nem
+principal: o motor de amortização a registra à parte. Como é igual nos dois
+cenários, não altera o delta.
 
 ## Recusas (sem valor presumido)
 
-`exposure_not_confirmed`, `currency_outside_scope`, `convention_unsupported`,
+`exposure_not_calculable`, `currency_outside_scope`, `convention_unsupported`,
 `balance_unavailable`, `premises_required`, `start_date_invalid`, `term_invalid`,
 `system_unsupported`, `source_required`, `calendar_invalid`, `fees_invalid`,
-`sensitivity_too_large` e as recusas do motor de cronograma.
+`grace_unsupported` (carência diferente de 0), `settlement_unsupported`
+(liquidação diferente de `period_end`), `sensitivity_too_large`,
+`schedule_not_reconciled`, `principal_not_reconciled` (diferença de principal
+acima de 1 centavo entre cenários) e `calculation_refused` para recusas do motor.
 
-## Cálculo
+## Cálculo e reconciliação
 
-Reutiliza `compareDiDebtService` (PR #435): convenção 252 dias úteis, capitalização
-multiplicativa do spread e motor de amortização. Não há outra aritmética financeira.
+- Parcela por cenário: `compareDiDebtService` (PR #435), que fornece convenção 252
+  dias úteis, capitalização multiplicativa do spread e pagamentos por vencimento.
+- Juros e principal por vencimento: `simulateIndexedCredit` (`indexed-credit.mjs`),
+  mesma convenção, mesmo calendário e mesmas premissas.
+- Cada parcela de cada vencimento é conferida entre as duas leituras em centavos.
+  Divergência recusa o resultado. Não há segunda aritmética financeira.
+
+## Testes
+
+`tests/unit/procurement/di-impact.test.mjs` (15 testes):
+
+- Referência independente em ponto flutuante, com contagem de dias úteis feita
+  pelo próprio teste e feriados declarados, para bullet (tolerância 0,01) e SAC
+  (tolerância 0,5). PRICE é coberto por invariantes, sem fórmula fechada.
+- Decomposição por vencimento: parcela = juros + principal em cada cenário.
+- Principal igual nos dois cenários; diferença de parcelas igual à de juros em PRICE.
+- DI zero nos dois cenários: delta zero.
+- Arredondamento meio para cima do percentual, sensibilidade monotônica e limite.
+- Horizonte de 120 meses.
+- Recusas: classificação, moeda, saldo, convenção, premissas, carência, liquidação,
+  tarifa negativa.
+- Spread e calendário alteram o resultado quando declarados.
+
+Casos sintéticos em `tests/fixtures/economic-impact/cases.mjs`. Nenhum dado real.
 
 ## Pendências
 
-- Dedupe das cópias de convenção e calendário com `lib/finance/contract-terms.mjs`,
-  depois do merge da PR do Economic Digital Twin (ARA-44).
+- Dedupe das cópias de convenção e calendário (`parseCalendar` aqui,
+  `parseDiCalendar`/`DI_CONVENTIONS` em `contract-terms.mjs`), depois do merge da PR
+  do Economic Digital Twin (ARA-44). Não empilhar esta PR sobre a outra.
 - Rota de API e consumo pela Demo (incrementos seguintes).
-- Covenants e fluxo de caixa: não avaliados.
+- Covenants, fluxo de caixa e impacto de caixa real: não avaliados.
+- Liquidação diária, carência e cronograma contratual canônico: não suportados.
