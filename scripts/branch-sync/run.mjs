@@ -1,5 +1,5 @@
 import { appendFileSync } from 'node:fs';
-import { sign } from 'node:crypto';
+import { createHash, sign } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { TRUST_PATHS } from '../trust/policy.mjs';
@@ -9,12 +9,63 @@ const quietMs = 3 * 60 * 1000;
 const gates = ['database', 'deploy-boundaries', 'validate', 'presentation'];
 
 function eligible(pr, repo) {
-  return pr.state === 'open' && !pr.draft && pr.auto_merge &&
+  return pr.state === 'open' && !pr.draft && !pr.auto_merge &&
     pr.base?.ref === 'main' && pr.head?.ref !== 'main' &&
-    pr.head?.repo?.full_name === repo && !pr.labels.some(label => label.name === 'sync:hold');
+    pr.head?.repo?.full_name === repo && Array.isArray(pr.labels) &&
+    !pr.labels.some(label => label.name === 'sync:hold');
 }
 
-export async function reconcile({ api, write, repo, mode, report, now = Date.now, wait = sleep }) {
+// A human authorizes the exact reviewed diff, not an agent-controlled label.
+// The fingerprint survives a non-overlapping branch update, but any change to
+// a patch, blob, file identity or status invalidates it. Missing/binary/truncated
+// patches, renames and removals fail closed. Scope is deliberately A/B only.
+export function approvalFingerprint(repo, number, files) {
+  if (!Array.isArray(files) || files.length < 1 || files.length > 100) return null;
+  const seen = new Set();
+  for (const f of files) {
+    if (typeof f.filename !== 'string' || seen.has(f.filename) ||
+        !['added', 'modified'].includes(f.status) || f.previous_filename ||
+        TRUST_PATHS.some(rule => rule.test(f.filename)) ||
+        !/^[a-f0-9]{40}$/.test(f.sha || '') || typeof f.patch !== 'string' ||
+        !f.patch.startsWith('@@ ') || !Number.isSafeInteger(f.additions) ||
+        !Number.isSafeInteger(f.deletions) || f.additions < 0 || f.deletions < 0) return null;
+    seen.add(f.filename);
+    const lines = f.patch.split('\n');
+    if (lines.filter(line => line.startsWith('+')).length !== f.additions ||
+        lines.filter(line => line.startsWith('-')).length !== f.deletions) return null;
+  }
+  if (!['A', 'B'].includes(classifyChanges(files).risk)) return null;
+  const records = files.map(f => [f.filename, f.status, f.sha, f.patch, f.additions, f.deletions])
+    .sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+  return createHash('sha256').update(JSON.stringify([repo, number, records])).digest('hex');
+}
+
+export function parseApprovals(raw = '{}') {
+  const value = JSON.parse(raw || '{}');
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      Object.entries(value).some(([n, digest]) => !/^[1-9][0-9]*$/.test(n) ||
+        typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest))) {
+    throw new Error('SYNC_APPROVALS deve mapear número de PR para fingerprint SHA-256');
+  }
+  return new Map(Object.entries(value));
+}
+
+async function verifyNativeProtection(api, ciIntegrationId) {
+  const repository = await api('');
+  if (repository.allow_auto_merge !== false) throw new Error('Desative auto-merge nativo antes de apply');
+  const rules = await api('/rules/branches/main');
+  if (!Number.isSafeInteger(ciIntegrationId) || ciIntegrationId <= 0 ||
+      !Array.isArray(rules) || !rules.some(rule => rule.type === 'pull_request') ||
+      !rules.some(rule => rule.type === 'required_status_checks' &&
+        rule.parameters?.strict_required_status_checks_policy === true &&
+        gates.every(gate => rule.parameters.required_status_checks?.some(check =>
+          check.context === gate && check.integration_id === ciIntegrationId)))) {
+    throw new Error('Ruleset atual não comprova PR, base estrita e quatro checks da integração esperada');
+  }
+}
+
+export async function reconcile({ api, write, repo, mode, report, approvals = new Map(), ciIntegrationId, now = Date.now, wait = sleep }) {
+  if (mode === 'apply') await verifyNativeProtection(api, ciIntegrationId);
   const main = await api('/branches/main');
   const mainSha = main.commit.sha;
   const mainTime = Date.parse(main.commit.commit.committer.date);
@@ -32,7 +83,7 @@ export async function reconcile({ api, write, repo, mode, report, now = Date.now
     const path = '/pulls/' + item.number;
     const pr = await api(path);
     if (!eligible(pr, repo)) continue;
-    if (!['behind', 'dirty'].includes(pr.mergeable_state)) {
+    if (!['behind', 'dirty', 'clean'].includes(pr.mergeable_state)) {
       report('#' + pr.number + ' — ' + (pr.mergeable_state === 'unknown' ? 'aguardando cálculo do GitHub' : 'sem atualização elegível'));
       continue;
     }
@@ -41,16 +92,21 @@ export async function reconcile({ api, write, repo, mode, report, now = Date.now
       continue;
     }
     const files = await api(path + '/files?per_page=100');
-    if (files.length !== pr.changed_files || files.some(file => [file.filename, file.previous_filename]
-      .filter(Boolean).some(name => TRUST_PATHS.some(rule => rule.test(name)))) ||
-      classifyChanges(files).risk === 'D') {
-      report('#' + pr.number + ' — mudança crítica ou diff incompleto; revisão pelo responsável');
+    const digest = files.length === pr.changed_files ? approvalFingerprint(repo, pr.number, files) : null;
+    if (!digest) {
+      report('#' + pr.number + ' — fora do piloto A/B, Trust ou diff incompleto; revisão manual');
       continue;
     }
-    candidates.push(pr);
+    if (approvals.get(String(pr.number)) !== digest) {
+      report('#' + pr.number + ' — autorização do diff ausente ou desatualizada: ' + digest);
+      continue;
+    }
+    candidates.push({ pr, digest });
   }
 
-  for (const pr of candidates) {
+  // Prefer already-ready PRs; never update multiple stale branches for one merge.
+  candidates.sort((a, b) => Number(b.pr.mergeable_state === 'clean') - Number(a.pr.mergeable_state === 'clean'));
+  for (const { pr, digest } of candidates) {
     const path = '/pulls/' + pr.number;
     const head = pr.head.sha;
     const who = pr.assignees?.[0]?.login || pr.user?.login;
@@ -65,6 +121,7 @@ export async function reconcile({ api, write, repo, mode, report, now = Date.now
             await write('/issues/' + pr.number + '/comments', 'POST', {
               body: marker + '\n@' + who + ' o GitHub detectou conflito com a main. Resolva na branch da PR e aguarde o CI do novo SHA.'
             });
+            return;
           }
         }
       }
@@ -81,18 +138,46 @@ export async function reconcile({ api, write, repo, mode, report, now = Date.now
       continue;
     }
     const jobs = await api('/actions/runs/' + run.id + '/attempts/' + run.run_attempt + '/jobs?per_page=100');
-    if (!gates.every(gate => jobs.jobs.some(job => job.name === gate && job.head_sha === head && job.conclusion === 'success'))) {
+    if (!Array.isArray(jobs.jobs) || jobs.total_count > 100 ||
+        !gates.every(gate => jobs.jobs.filter(job => job.name === gate).length === 1 &&
+          jobs.jobs.some(job => job.name === gate && job.head_sha === head &&
+            job.status === 'completed' && job.conclusion === 'success'))) {
       report('#' + pr.number + ' — quatro gates do head não confirmados');
       continue;
     }
     if (mode !== 'apply') {
-      report('#' + pr.number + ' — atualizar em apply (' + head + ')');
+      report('#' + pr.number + ' — ' + (pr.mergeable_state === 'clean' ? 'integrar' : 'atualizar') + ' em apply (' + head + ')');
       return;
     }
     const current = await api(path);
-    if (!eligible(current, repo) || current.head.sha !== head || current.mergeable_state !== 'behind' ||
+    if (!eligible(current, repo) || current.head.sha !== head || current.mergeable_state !== pr.mergeable_state ||
+      current.changed_files !== pr.changed_files ||
       (await api('/branches/main')).commit.sha !== mainSha) {
       return report('#' + pr.number + ' — head, base ou elegibilidade mudou; reagendado');
+    }
+    const freshFiles = await api(path + '/files?per_page=100');
+    if (freshFiles.length !== current.changed_files ||
+        approvalFingerprint(repo, pr.number, freshFiles) !== digest) {
+      return report('#' + pr.number + ' — diff mudou; nova autorização necessária');
+    }
+    const comparison = await api('/compare/' + mainSha + '...' + head);
+    if (pr.mergeable_state === 'clean') {
+      if (!['ahead', 'identical'].includes(comparison.status) || comparison.behind_by !== 0) {
+        return report('#' + pr.number + ' — base não comprovada');
+      }
+      await verifyNativeProtection(api, ciIntegrationId);
+      const latest = await api(path);
+      if (!eligible(latest, repo) || latest.head.sha !== head || latest.mergeable_state !== 'clean' ||
+          (await api('/branches/main')).commit.sha !== mainSha) {
+        return report('#' + pr.number + ' — candidato mudou antes do merge');
+      }
+      // The server enforces the strict ruleset atomically; SHA prevents a
+      // concurrent head update. Do not use the persistent native auto-merge.
+      const status = await write(path + '/merge', 'PUT', { sha: head, merge_method: 'squash' });
+      return report('#' + pr.number + ' — ' + (status === 200 ? 'merge confirmado' : 'merge não confirmado: HTTP ' + status));
+    }
+    if (!['behind', 'diverged'].includes(comparison.status) || !(comparison.behind_by > 0)) {
+      return report('#' + pr.number + ' — divergência da base não comprovada');
     }
     const accepted = await write(path + '/update-branch', 'PUT', { expected_head_sha: head });
     if (accepted !== 202) return report('#' + pr.number + ' — GitHub retornou ' + accepted + '; próxima janela reavalia');
@@ -156,10 +241,15 @@ async function run() {
     }
     const result = await request(prefix + route, appToken, method, payload);
     if (!result.ok && ![409, 422].includes(result.status)) throw new Error('Escrita GitHub falhou: HTTP ' + result.status);
+    if (route.endsWith('/merge') && result.ok && !(await result.json()).merged) {
+      throw new Error('GitHub não confirmou integração');
+    }
     return result.status;
   };
   try {
-    if (await reconcile({ api, write, repo, mode, report }) === false) process.exitCode = 1;
+    const approvals = parseApprovals(env.SYNC_APPROVALS);
+    const ciIntegrationId = Number(env.SYNC_CI_INTEGRATION_ID);
+    if (await reconcile({ api, write, repo, mode, report, approvals, ciIntegrationId }) === false) process.exitCode = 1;
   } finally {
     if (appToken && !(await request('/installation/token', appToken, 'DELETE')).ok) report('A revogação imediata do token não foi confirmada');
   }

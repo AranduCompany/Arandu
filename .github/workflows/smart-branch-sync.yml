@@ -35,6 +35,8 @@ jobs:
         env:
           SYNC_MODE: ${{ github.event_name == 'workflow_dispatch' && 'dry-run' || vars.ARANDU_BRANCH_SYNC_MODE }}
           GITHUB_TOKEN: ${{ github.token }}
+          SYNC_APPROVALS: ${{ vars.SYNC_APPROVALS }}
+          SYNC_CI_INTEGRATION_ID: ${{ vars.SYNC_CI_INTEGRATION_ID }}
           SYNC_APP_ID: ${{ vars.SYNC_APP_ID }}
           SYNC_APP_INSTALLATION_ID: ${{ vars.SYNC_APP_INSTALLATION_ID }}
           SYNC_APP_PRIVATE_KEY: ${{ secrets.SYNC_APP_PRIVATE_KEY }}
