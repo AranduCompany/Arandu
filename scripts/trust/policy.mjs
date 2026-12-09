@@ -42,7 +42,8 @@ const count = (text, re) => (typeof text === 'string' ? (text.match(re) || []).l
 /** A avaliação usa fatos atuais; uma execução antiga não deve publicar no candidato atual. */
 export function publicationDisposition(i) {
   if (i.pr?.state !== 'open') return { publish: false, reason: i.pr?.merged_at ? 'retrospective_merged_pr' : 'retrospective_closed_pr' };
-  if (!i.run || i.run.head_sha !== i.pr.head_sha || i.run.id !== i.latest_run_id || i.run.run_attempt !== i.latest_run_attempt)
+  if (!i.run) return { publish: true, reason: 'current_candidate_without_run' };
+  if (i.run.head_sha !== i.pr.head_sha || i.run.id !== i.latest_run_id || i.run.run_attempt !== i.latest_run_attempt)
     return { publish: false, reason: 'superseded_or_unidentified_run' };
   return { publish: true, reason: 'current_candidate' };
 }

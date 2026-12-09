@@ -28,7 +28,8 @@ test('publicação é restrita ao candidato aberto e à tentativa atual', () => 
   assert.equal(publicationDisposition(facts({ run: { ...f.run, head_sha: 'b'.repeat(40) } })).publish, false);
   assert.equal(publicationDisposition(facts({ latest_run_id: 10 })).publish, false);
   assert.equal(publicationDisposition(facts({ latest_run_attempt: 2 })).publish, false);
-  assert.equal(publicationDisposition(facts({ run: null })).publish, false);
+  assert.equal(publicationDisposition(facts({ run: null })).publish, true, 'CI ausente deve publicar falha para candidato aberto');
+  assert.equal(evaluate(facts({ run: null })).ok, false);
   assert.equal(publicationDisposition(facts({ run: { ...f.run, conclusion: 'cancelled' } })).publish, true, 'falha atual não é ocultada');
 });
 
