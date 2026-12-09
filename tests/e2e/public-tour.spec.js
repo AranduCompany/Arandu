@@ -7,7 +7,7 @@ test('entrada leva à visita guiada com uma ação principal', async ({ page }) 
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/demo/index.html');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Contratações financeiras, do pedido à renovação.');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Como uma alta do DI afeta a dívida da empresa?');
   await expect(page.locator('.btn-primary')).toHaveCount(1);
   await expect(page.locator('#sobre')).toContainText('Simulação no navegador');
   await expect(page.locator('#sobre')).toContainText('Não está disponível neste link');
