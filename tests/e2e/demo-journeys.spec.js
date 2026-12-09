@@ -57,7 +57,7 @@ async function openDecision(page, text) {
 test('abre /demo sem login e deixa claro que é demonstrativo', async ({ page }) => {
   const offending = watchNetwork(page);
   await page.goto('/demo/index.html');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Contratações financeiras, do pedido à renovação.');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Como uma alta do DI afeta a dívida da empresa?');
   await expect(page.locator('#sobre')).toContainText('dados fictícios. Nenhuma operação financeira real será executada.');
   await page.getByRole('link', { name: 'Abrir a simulação' }).click();
   await expect(page).toHaveURL(/\/demo\/finance\/dashboard\.html$/);
