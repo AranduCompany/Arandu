@@ -33,33 +33,63 @@ prefixada fora do choque e outra com indexador desconhecido. A projeção é
 derivada, sem tabela paralela, migration, escrita ou efeito externo. Persistência
 do snapshot e execução de ações têm entregas próprias.
 
-## Estado da projeção ligada à API (ARA-44, 09/12/2026)
+## Estado da projeção ligada à API (ARA-44, 09/12/2026, revisão 2)
 
-Implementado: `lib/finance/economic-twin.mjs` monta um snapshot as-of das exposições
-da entidade. Entradas são linhas já autorizadas por RLS: `fin_facilities`,
-`fin_contract_versions` e `fin_facility_balances`. A rota é
+Implementado: `lib/finance/economic-twin.mjs` (metodologia `economic-twin-di-exposure-v2`)
+monta um snapshot as-of das exposições da entidade. A rota é
 `GET /api/finance/economic-twin/di-exposures?organization_id&legal_entity_id[&as_of]`
-(somente leitura, JWT do usuário, organização `BUYER`). Não grava, não cria tabela e
-não calcula impacto.
+(somente leitura, JWT do usuário, organização `BUYER`). Não grava, não cria tabela e não
+calcula impacto.
 
-Regras de conhecimento: versão com `effective_from <= as_of` e `recorded_at` até o fim
-do dia de corte (UTC); saldo com `as_of <= as_of` e `recorded_at` até o mesmo corte.
-Saldo sem instante de registro não é usado. Revisão posterior não altera o passado.
+### Garantias temporais por fonte
 
-Termos DI declarados na versão contratual (chaves do catálogo `contract-terms.mjs`,
-sem migração, pois `terms` é JSON validado):
+- `fin_contract_versions`: imutáveis. Conhecimento = `recorded_at` até o fim do dia de corte,
+  com `effective_from <= as_of`.
+- `fin_facility_balances`: append-only. Conhecimento = `recorded_at` até o corte, com
+  `as_of <= as_of`. Saldo sem instante de registro não é usado.
+- `fin_facilities`: mutáveis. Status, indexador, entidade, contrato, spread e moeda são
+  reconstruídos desfazendo as alterações posteriores ao corte, a partir de
+  `fin_facility_history`. A cobertura do trigger só existe desde sua instalação; alterações
+  anteriores não são verificáveis. Por isso `replay_integral` é sempre `false`.
+- RLS: só entidades visíveis ao usuário. Facility movida para entidade oculta não é observável.
 
-- `indexer = cdi` e `spread_pct_year`;
-- `di_percentage`: percentual do DI, 0 a 1000;
-- `di_convention = di_252_effective_multiplicative` (única convenção suportada);
-- `di_calendar`: datas AAAA-MM-DD separadas por vírgula, ou `nenhum`.
+### Termos DI declarados na versão contratual
 
-Classificações: `confirmed_calculable`, `candidate_incomplete` (com `missing_terms`),
-`outside_di`, `unknown_indexer`, `out_of_scope`, `evidence_conflict` (com `conflicts`).
-Facilities que compartilham o mesmo contrato viram `evidence_conflict`
-(`shared_contract_split_not_declared`) até que a divisão seja declarada. Totais
-são por moeda e em texto monetário exato. Volume acima do limite de leitura retorna 422,
-sem resposta parcial.
+Chaves do catálogo `contract-terms.mjs` (sem migração, pois `terms` é JSON validado):
+`indexer = cdi`, `spread_pct_year`, `di_percentage` (0 a 1000, até 4 casas),
+`di_convention = di_252_effective_multiplicative` e `di_calendar` (datas ou `nenhum`).
 
-Pendente para a próxima fatia (ARA-27): cálculo do serviço da dívida por exposição
-confirmada, com agenda declarada, e conexão à jornada da Demo.
+### Classificações e capacidades
+
+Classificações: `calculable_di_252` (termos DI completos, saldo conhecido e sem conflito),
+`candidate_incomplete` (com `missing_terms`), `outside_di`, `unknown_indexer`,
+`out_of_scope` (inativa, criada após o corte ou de outra entidade no corte) e
+`evidence_conflict` (com `conflicts`).
+
+Cada exposição traz `capabilities` separadas: `di_indexed_exposure`, `calculable_di_252`,
+`full_schedule_declared` (falso: cronograma não é canônico), `debt_service_projection_eligible`
+(falso) e `covenant_evaluation_eligible` (falso). Os motivos ficam em `limits`.
+
+Conflitos não resolvíveis são classificados, nunca escolhidos: versões divergentes na mesma
+chave, saldos divergentes no mesmo instante, histórico de facility ambíguo no mesmo instante,
+e contratos compartilhados por mais de uma facility (`shared_contract_split_not_declared`).
+
+### Três leituras de saldo, sem misturar
+
+- `registered_outstanding_by_currency`: saldo conhecido de todas as facilities no escopo.
+- `calculable_outstanding_by_currency`: só exposições `calculable_di_252`.
+- `consolidated_di_exposure`: `complete` somente quando nenhuma exposição DI bloqueia
+  (candidatas incompletas, conflitos e indexador desconhecido). Quando `partial`, `by_currency`
+  é `null`.
+
+### Precisão monetária
+
+Cadeia: banco numeric(18,2) → PostgREST (`outstanding_amount::text`, `spread_pct_year::text`)
+→ JSON string → texto decimal exato → centavos BigInt. Número JS só é aceito se a representação
+for exata; caso contrário o saldo é indisponível, nunca arredondado.
+
+### Pendências
+
+- Cálculo do serviço da dívida por exposição (ARA-27): PR separada, ver
+  `docs/ECONOMIC_DI_SERVICE_IMPACT.md`.
+- Covenants e cronograma completo: não avaliados.
