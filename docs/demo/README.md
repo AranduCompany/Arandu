@@ -25,7 +25,7 @@ mesma `main` serve demo e produção, e o que muda é configuração, banco e da
 Pré-requisitos: Node 22+ (o projeto declara 24.x), Docker e `psql`.
 
 ```bash
-git clone https://github.com/lucasweber1202/Arandu.git && cd Arandu
+git clone https://github.com/AranduCompany/Arandu.git && cd Arandu
 npm ci
 npm run demo:setup     # Supabase local real (Docker) + build + app em ARANDU_ENV=demo + seed da Vitta Foods
 ```

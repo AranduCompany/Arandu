@@ -76,7 +76,7 @@ Os quatro checks atuais continuam exigidos durante todo o processo.
 1. **GitHub App** (Settings → Developer settings → GitHub Apps → New, conta do
    proprietário; gratuita). Sem webhook. Permissões de repositório: Checks
    *write*; Actions, Contents, Pull requests, Metadata *read*. Instalar só em
-   `lucasweber1202/Arandu`.
+   `AranduCompany/Arandu`.
 2. **Environment `trust`** (repo → Settings → Environments → New): *Deployment
    branches and tags* = *Selected* → só `main`. Secrets: `TRUST_APP_PRIVATE_KEY`
    (PEM da App); variable: `TRUST_APP_ID`. PRs não acessam (rodam em

@@ -324,7 +324,7 @@ somente bucket AWS S3 privado existente, separado dos bancos, com HTTPS regional
 virtual-hosted. Não há destino informado no dispatch. A aprovação fica no
 Environment; nenhuma URL ou credencial deve ser enviada pela conversa.
 
-Local exato: https://github.com/lucasweber1202/Arandu/settings/environments .
+Local exato: https://github.com/AranduCompany/Arandu/settings/environments .
 Criar/verificar `database-recovery`: main somente, required reviewers e prevent
 self-review quando disponível. Confirmar esses controles na interface antes de
 executar; `environment:` sozinho não configura proteção. A integração rejeita
