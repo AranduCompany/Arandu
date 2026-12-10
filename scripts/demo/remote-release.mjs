@@ -128,14 +128,29 @@ export function isProtectedPreservationDestination({ name, id } = {}) {
   return PROTECTED_PRESERVATION_NAMES.includes(String(name || '').toLowerCase()) || id === PROTECTED_PRESERVATION_REPOSITORY_ID;
 }
 
+/**
+ * Identidade comprovada do repositório: resposta HTTP 2xx com JSON, ID numérico positivo e full_name textual.
+ * Qualquer outra forma (erro, corpo inválido, rede) devolve null: a preservação falha fechada.
+ */
+export async function readProvenRepositoryIdentity(api) {
+  let res;
+  try { res = await api(); } catch { return null; }
+  if (!res?.ok) return null;
+  let body;
+  try { body = await res.json(); } catch { return null; }
+  if (!Number.isSafeInteger(body?.id) || body.id <= 0 || typeof body.full_name !== 'string' || body.full_name === '') return null;
+  return body;
+}
+
 export async function preserve({ exec, evidence, recipient, repository, token, fetchImpl = globalThis.fetch, workDir }) {
   if (!/^age1[0-9a-z]{58}$/.test(recipient || '') || !repository || !token) return { destination_approved: false, reason: 'PRESERVATION_DESTINATION_MISSING' };
   if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(repository) || isProtectedPreservationDestination({ name: repository })) return { destination_approved: false, reason: 'PRESERVATION_DESTINATION_INVALID' };
   const api = (p, init = {}) => fetchImpl(`https://api.github.com${p}`, { ...init, headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', ...(init.headers || {}) } });
-  const repo = await (await api(`/repos/${repository}`)).json();
-  // Redirecionamento ou renomeação: a API devolve o repositório canônico; a identidade é reavaliada por ele, antes de qualquer envio.
-  if (isProtectedPreservationDestination({ name: repo?.full_name, id: repo?.id })) return { destination_approved: false, reason: 'PRESERVATION_DESTINATION_INVALID' };
-  if (repo?.private !== true) return { destination_approved: false, reason: 'PRESERVATION_DESTINATION_NOT_PRIVATE' };
+  const repo = await readProvenRepositoryIdentity(() => api(`/repos/${repository}`));
+  if (!repo) return { destination_approved: false, reason: 'PRESERVATION_DESTINATION_INVALID' };
+  // Redirecionamento ou renomeação: o repositório devolvido precisa ser exatamente o pedido e não pode ser o produto.
+  if (repo.full_name.toLowerCase() !== repository.toLowerCase() || isProtectedPreservationDestination({ name: repo.full_name, id: repo.id })) return { destination_approved: false, reason: 'PRESERVATION_DESTINATION_INVALID' };
+  if (repo.private !== true) return { destination_approved: false, reason: 'PRESERVATION_DESTINATION_NOT_PRIVATE' };
   const cipher = path.join(workDir, 'snapshot.dump.age');
   exec('preserve', 'age', ['--encrypt', '--recipient', recipient, '--output', cipher, evidence.snapshot_file]);
   const bytes = fs.readFileSync(cipher);

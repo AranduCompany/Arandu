@@ -62,8 +62,12 @@ O repositório `AranduCompany/Arandu` é **público**: artifacts e releases dele
 não servem para backup, nem cifrado. O destino de preservação é recusado antes
 de qualquer envio se for o repositório do produto: pelo nome (`lucasweber1202/Arandu`
 ou `AranduCompany/Arandu`, sem diferenciar caixa) ou pelo ID imutável `1262323860`,
-conferido também na resposta da API, o que cobre redirecionamento e renomeação
-(`scripts/demo/remote-release.mjs`, `isProtectedPreservationDestination`; regressão em
+conferido também na resposta da API, o que cobre redirecionamento e renomeação.
+A identidade é falha fechada: só segue se a resposta for HTTP 2xx com JSON, ID numérico
+positivo e `full_name` textual igual ao destino pedido; erro HTTP, corpo inválido, falha
+de rede ou redirecionamento para outro repositório recusam antes de qualquer release ou upload
+(`scripts/demo/remote-release.mjs`, `isProtectedPreservationDestination` e
+`readProvenRepositoryIdentity`; regressão em
 `tests/unit/infrastructure/demo-preservation-destination.test.mjs`). Destino suportado sem custo novo:
 **release draft num repositório GitHub privado do owner** (repositórios privados
 são gratuitos). O workflow envia `age` cifrado para a chave **pública**, relê o
