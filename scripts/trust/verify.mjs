@@ -106,6 +106,13 @@ async function publish(result) {
 
 if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
   const started = Date.now();
+  if (process.env.TRUST_RUN_EVENT === 'merge_group') {
+    // A workflow_run does not identify the complete ordered group. Until a
+    // trusted source binds membership, current HEADs and authorizations to the
+    // exact candidate, never issue a positive decision (including via App).
+    console.error('TRUST_GROUP_BLOCKED: ordered membership and authorizations are not independently proven');
+    process.exit(1);
+  }
   const prNumber = Number(process.env.TRUST_PR_NUMBER);
   if (!REPO || !Number.isInteger(prNumber) || prNumber < 1) { console.error('TRUST_PR_NUMBER e GITHUB_REPOSITORY são obrigatórios'); process.exit(2); }
   const facts = await collect({ prNumber, runId: process.env.TRUST_RUN_ID || null });

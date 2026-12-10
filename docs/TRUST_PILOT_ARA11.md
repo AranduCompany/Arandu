@@ -1,5 +1,21 @@
 # ARA-11 — governança mínima para retomar o desenvolvimento
 
+## Preparação ARA-49: grupos ainda bloqueados
+
+O workflow Trust preparado reconhece `workflow_run` de `merge_group`, mas
+recusa a decisão antes de publicar qualquer aprovação. Esse evento isolado não
+comprova a lista ordenada de PRs ou seus HEADs autorizados. O bloqueio é uma
+preparação, não enforcement: o workflow e a App ainda não são exigidos pelo
+ruleset, e o classificador da PR também não é uma fronteira independente.
+Não ativar a fila até existir coleta verificável de composição, autorização,
+política, SHA e tentativa e até o check da App ser exigido pela fonte correta.
+O procedimento administrativo de App e environment está em
+`docs/TRUST_ARCHITECTURE.md` §5; não executá-lo automaticamente. A credencial
+não deve ser exposta a PRs, e a identidade da App deve ser comprovada antes
+de alterar qualquer ruleset. Squash, rebase, evidências obsoletas e corridas
+de publicação continuam sem prova; não tratar este bloco como implementação
+completa de Trust para filas.
+
 ## Interpretação temporal das verificações
 
 O verificador registra a hora da observação, o estado atual da PR, a data de

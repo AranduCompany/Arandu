@@ -34,7 +34,7 @@ jobs:
   verify:
     # Só execuções de CI de PR do próprio repositório, ou reavaliação manual.
     if: >-
-      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.pull_requests[0].number) ||
+      (github.event_name == 'workflow_run' && ((github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.pull_requests[0].number) || github.event.workflow_run.event == 'merge_group')) ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -53,4 +53,5 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           TRUST_PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number || inputs.pr }}
           TRUST_RUN_ID: ${{ github.event.workflow_run.id || '' }}
+          TRUST_RUN_EVENT: ${{ github.event.workflow_run.event || '' }}
         run: node scripts/trust/verify.mjs
