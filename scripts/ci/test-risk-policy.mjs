@@ -239,3 +239,4 @@ const unregistered = classifyChanges([{filename:'scripts/test-unregistered.mjs',
 assert.equal(unregistered.risk,'D','new test cannot be fast unless the actual gate executes it');
 console.log('Unregistered test fallback: PASS');
 await import('./test-passive.mjs');
+import './test-merge-group.mjs';
