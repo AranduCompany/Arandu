@@ -1,7 +1,9 @@
 # Impacto DI no serviço da dívida (ARA-27)
 
-Status: módulo puro (`lib/finance/di-impact.mjs`), sem rota de API nesta entrega.
-Metodologia: `economic-di-service-impact-v2`.
+Status: módulo puro (`lib/finance/di-impact.mjs`), metodologia `economic-di-service-impact-v2`.
+Consumido pela leitura integrada `lib/finance/economic-impact-read.mjs` e exposto por
+`POST /api/finance/economic-twin/di-impact` (somente leitura; ver
+`docs/ECONOMIC_INTEGRATED_READING.md`).
 
 ## Entrada
 
@@ -78,6 +80,6 @@ Casos sintéticos em `tests/fixtures/economic-impact/cases.mjs`. Nenhum dado rea
 
 - Convenção e calendário vêm de `contract-terms.mjs` (`DI_CONVENTIONS`,
   `parseDiCalendar`), já na `main` desde o merge da PR #439 (ARA-44). Não há cópia local.
-- Rota de API e consumo pela Demo (incrementos seguintes).
+- Consumo pela interface da Demo: incremento D (ainda com valores estáticos).
 - Covenants, fluxo de caixa e impacto de caixa real: não avaliados.
 - Liquidação diária, carência e cronograma contratual canônico: não suportados.

@@ -93,3 +93,31 @@ for exata; caso contrário o saldo é indisponível, nunca arredondado.
 - Cálculo do serviço da dívida por exposição (ARA-27): PR separada, ver
   `docs/ECONOMIC_DI_SERVICE_IMPACT.md`.
 - Covenants e cronograma completo: não avaliados.
+
+## Revisão 3 — leitura integrada (ARA-44 + ARA-27 + ARA-24)
+
+Implementado: `lib/finance/economic-impact-read.mjs` (metodologia `economic-impact-read-v1`) e
+`POST /api/finance/economic-twin/di-impact` (somente leitura; nada é gravado). Detalhes em
+`docs/ECONOMIC_INTEGRATED_READING.md`. Este bloco substitui a pendência "Cálculo do serviço da dívida
+(ARA-27): PR separada" da revisão 2.
+
+- Exposições: snapshot as-of do twin, sem alteração de regra.
+- Impacto: `projectDiServiceImpact` (ARA-27), sem segunda aritmética.
+- CDI observado: série SGS 12 consultada na fonte oficial e aceita somente se coletada até o corte
+  (`replayDi`, ARA-24). Corte anterior à coleta recusa o baseline. Não há look-ahead.
+- Premissas por exposição (cronograma, prazo, calendário, carência, fonte): vêm do chamador. Sem
+  premissa, a exposição fica incompleta; não há cronograma presumido.
+
+Correções de defeitos comprovados nesta revisão:
+
+- Truncamento do PostgREST: a leitura completa usa `count=exact` e exige linhas recebidas iguais ao
+  total em `Content-Range`. Antes, um teto de servidor abaixo do limite declarado (ex.: 1000 contra 2000)
+  produzia snapshot silenciosamente incompleto.
+- UUID de entidade em maiúsculas: era aceito, mas a comparação literal excluía todas as facilities,
+  e o snapshot saía "completo" com zero exposição. Agora os ids são normalizados.
+- Ausência de exposição DI: o consolidado não é mais "complete" com total zero. Sem exposição DI
+  registrada, o status é `no_di_exposure_registered` e não há total.
+
+Limitações desta revisão: a janela de referência termina no `as_of` e exige que o dia já esteja
+publicado; antes da publicação, o baseline fica indisponível. Sem covenant, sem fluxo de caixa e sem
+conversão cambial. Selic não é convertida em CDI.
