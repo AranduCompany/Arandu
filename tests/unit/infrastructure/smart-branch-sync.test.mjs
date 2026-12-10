@@ -9,7 +9,7 @@ const main = { commit: { sha: 'c'.repeat(40), commit: { committer: { date: '2026
 
 function harness({ state = 'behind', status = 'completed', stale = false, file = 'finance/style.css',
   existingComment = false, mode = 'apply', approved = true, native = false, strict = true,
-  wrongCi = false, now = () => Date.parse('2026-01-01T00:10:00Z') } = {}) {
+  wrongCi = false, ordinaryPolicy = false, now = () => Date.parse('2026-01-01T00:10:00Z') } = {}) {
   const calls = [], reports = [];
   let written = false;
   let details = 0;
@@ -23,7 +23,7 @@ function harness({ state = 'behind', status = 'completed', stale = false, file =
     event: 'pull_request', status, conclusion: 'success' };
   return {
     calls, reports,
-    execute: () => reconcile({ repo, mode, now, ciIntegrationId: 42,
+    execute: () => reconcile({ repo, mode, now, ordinaryPolicy, ciIntegrationId: 42,
       approvals: approved && digest ? new Map([['12', digest]]) : new Map(),
       wait: async () => {}, report: message => reports.push(message),
       api: async route => {
@@ -110,4 +110,16 @@ test('fingerprint é restrito ao diff exato, à PR e ao escopo ordinário', () =
   assert.equal(approvalFingerprint(repo, 12, [{ ...f, status: 'removed' }]), null);
   assert.equal(parseApprovals(JSON.stringify({ 12: digest })).get('12'), digest);
   assert.throws(() => parseApprovals('{"12":"approved"}'));
+});
+
+
+test('política ordinária proposta não exige fingerprint, mas mantém escopo e gates', async () => {
+  const allowed = harness({state:'clean', approved:false, ordinaryPolicy:true});
+  await allowed.execute();
+  assert.deepEqual(allowed.calls, [['/pulls/12/merge','PUT',{sha:oldHead,merge_method:'squash'}]]);
+  for (const options of [{file:'tests/changed.js'}, {status:'in_progress'}, {native:true}]) {
+    const h = harness({...options, approved:false, ordinaryPolicy:true});
+    if (options.native) await assert.rejects(h.execute()); else await h.execute();
+    assert.deepEqual(h.calls, []);
+  }
 });

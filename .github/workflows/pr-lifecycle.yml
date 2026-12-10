@@ -7,6 +7,7 @@ permissions:
   contents: read
   actions: read
   pull-requests: read
+  issues: read
 concurrency:
   group: arandu-smart-branch-sync
   cancel-in-progress: false
@@ -44,6 +45,7 @@ jobs:
       contents: read
       actions: write
       pull-requests: read
+      issues: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

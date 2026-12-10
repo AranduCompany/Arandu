@@ -6,6 +6,8 @@ import { TRUST_PATHS } from '../trust/policy.mjs';
 import { classifyChanges } from '../ci/risk-policy.mjs';
 
 const quietMs = 3 * 60 * 1000;
+// Activation requires a separately authorized change to trusted main.
+export const ORDINARY_AUTO_MERGE = false;
 const gates = ['database', 'deploy-boundaries', 'validate', 'presentation'];
 
 function eligible(pr, repo) {
@@ -64,7 +66,7 @@ async function verifyNativeProtection(api, ciIntegrationId) {
   }
 }
 
-export async function reconcile({ api, write, repo, mode, report, approvals = new Map(), ciIntegrationId, now = Date.now, wait = sleep }) {
+export async function reconcile({ api, write, repo, mode, report, approvals = new Map(), ciIntegrationId, ordinaryPolicy = false, now = Date.now, wait = sleep }) {
   if (mode === 'apply') await verifyNativeProtection(api, ciIntegrationId);
   const main = await api('/branches/main');
   const mainSha = main.commit.sha;
@@ -97,7 +99,7 @@ export async function reconcile({ api, write, repo, mode, report, approvals = ne
       report('#' + pr.number + ' — fora do piloto A/B, Trust ou diff incompleto; revisão manual');
       continue;
     }
-    if (approvals.get(String(pr.number)) !== digest) {
+    if (!ordinaryPolicy && approvals.get(String(pr.number)) !== digest) {
       report('#' + pr.number + ' — autorização do diff ausente ou desatualizada: ' + digest);
       continue;
     }

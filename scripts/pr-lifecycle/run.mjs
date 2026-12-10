@@ -1,7 +1,9 @@
 import { appendFileSync } from 'node:fs';
 import { sign } from 'node:crypto';
 import { decide } from './plan.mjs';
-import { reconcile, parseApprovals } from '../branch-sync/run.mjs';
+import { reconcile, parseApprovals, ORDINARY_AUTO_MERGE } from '../branch-sync/run.mjs';
+import { collect } from '../trust/verify.mjs';
+import { evaluate } from '../trust/policy.mjs';
 
 const env=process.env, repo=env.GITHUB_REPOSITORY, mode=env.LIFECYCLE_MODE;
 const report=message=>{console.log(message); if(env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY,'- '+message+'\n');};
@@ -42,11 +44,13 @@ async function run() {
   // Atualizações e retries são exclusivamente responsabilidade da manutenção abaixo.
   if(repository.allow_auto_merge===false) {
     try {
-      await reconcile({api:read,repo,mode:mode==='apply'?'apply':'dry-run',report,approvals:parseApprovals(env.SYNC_APPROVALS),ciIntegrationId:Number(env.SYNC_CI_INTEGRATION_ID),write:async(route,method,payload)=>{
+      await reconcile({api:read,repo,mode:mode==='apply'?'apply':'dry-run',report,approvals:parseApprovals(env.SYNC_APPROVALS),ordinaryPolicy:ORDINARY_AUTO_MERGE,ciIntegrationId:Number(env.SYNC_CI_INTEGRATION_ID),write:async(route,method,payload)=>{
         if(!/^\/pulls\/\d+\/merge$/.test(route)) return 409;
-        const status=await read('/commits/'+payload.sha+'/status');
-        const trust=status.statuses?.find(s=>s.context==='trust/verify (report-only)');
-        if(status.sha!==payload.sha||trust?.state!=='success') {report('merge retido: Trust do HEAD não confirmado');return 422;}
+        // Recompute from protected main and API facts; an untrusted status name is not proof.
+        const prNumber=Number(route.match(/^\/pulls\/(\d+)\/merge$/)[1]);
+        const facts=await collect({prNumber});
+        const trust=evaluate(facts);
+        if(!trust.ok || trust.head_sha!==payload.sha || facts.policy_sha!==mainSha || facts.pr.base_sha!==mainSha) {report('merge retido: Trust independente do HEAD não confirmado');return 422;}
         if((await read('/branches/main')).commit.sha!==mainSha) return 409;
         attempted=true;
         const response=await request(prefix+route,await token(),method,payload);
