@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { evaluate, EXPECTED_JOBS, ATTESTATION_LABEL, TRUST_PATHS } from '../../../scripts/trust/policy.mjs';
+import { evaluate, publicationDisposition, EXPECTED_JOBS, ATTESTATION_LABEL, TRUST_PATHS } from '../../../scripts/trust/policy.mjs';
 
 const SHA = 'a'.repeat(40);
 const disk = (p) => (p && fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null);
@@ -19,6 +19,19 @@ function facts(over = {}) {
 }
 const head = (map) => (p) => (p in map ? map[p] : disk(p));
 const fails = (r) => r.failures.join(' | ');
+
+test('publicação é restrita ao candidato aberto e à tentativa atual', () => {
+  const f = facts();
+  assert.deepEqual(publicationDisposition(f), { publish: true, reason: 'current_candidate' });
+  assert.equal(publicationDisposition(facts({ pr: { ...f.pr, state: 'closed', merged_at: '2026-12-09T04:21:56Z' } })).reason, 'retrospective_merged_pr');
+  assert.equal(publicationDisposition(facts({ pr: { ...f.pr, state: 'closed' } })).reason, 'retrospective_closed_pr');
+  assert.equal(publicationDisposition(facts({ run: { ...f.run, head_sha: 'b'.repeat(40) } })).publish, false);
+  assert.equal(publicationDisposition(facts({ latest_run_id: 10 })).publish, false);
+  assert.equal(publicationDisposition(facts({ latest_run_attempt: 2 })).publish, false);
+  assert.equal(publicationDisposition(facts({ run: null })).publish, true, 'CI ausente deve publicar falha para candidato aberto');
+  assert.equal(evaluate(facts({ run: null })).ok, false);
+  assert.equal(publicationDisposition(facts({ run: { ...f.run, conclusion: 'cancelled' } })).publish, true, 'falha atual não é ocultada');
+});
 
 test('positivos: frontend B, backend C, CSS A e mudança de infraestrutura atestada passam', () => {
   assert.equal(evaluate(facts()).ok, true, fails(evaluate(facts())));

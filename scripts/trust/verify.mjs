@@ -11,7 +11,7 @@
 //     mas forjável por um candidato da mesma origem; não deve ser exigido.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { evaluate, CI_WORKFLOW, POLICY_VERSION } from './policy.mjs';
+import { evaluate, publicationDisposition, CI_WORKFLOW, POLICY_VERSION } from './policy.mjs';
 
 const API = process.env.GITHUB_API_URL || 'https://api.github.com';
 const REPO = process.env.GITHUB_REPOSITORY;
@@ -82,7 +82,7 @@ export async function collect({ prNumber, runId }) {
   for (const review of reviews) if (review.state !== 'COMMENTED' && review.user?.login) latestReviews.set(review.user.login, review);
   const policySha = process.env.GITHUB_SHA || null;
   return {
-    pr: { number: pr.number, head_sha: pr.head.sha, base_ref: pr.base.ref, base_sha: pr.base.sha, state: pr.state },
+    pr: { number: pr.number, head_sha: pr.head.sha, base_ref: pr.base.ref, base_sha: pr.base.sha, state: pr.state, merged_at: pr.merged_at || null },
     run: run && { id: run.id, head_sha: run.head_sha, event: run.event, name: run.name, path: run.path, run_attempt: run.run_attempt, status: run.status, conclusion: run.conclusion },
     jobs: jobs.map((j) => ({ name: j.name, conclusion: j.conclusion, head_sha: j.head_sha, run_id: j.run_id, run_attempt: j.run_attempt })),
     candidateRisk, files: files.map((f) => ({ filename: f.filename, status: f.status, previous_filename: f.previous_filename })),
@@ -114,8 +114,9 @@ if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
   const refreshed = await collect({ prNumber, runId: process.env.TRUST_RUN_ID || null });
   const reevaluated = evaluate(refreshed);
   if (JSON.stringify(result) !== JSON.stringify(reevaluated)) throw Error('candidate_or_evidence_changed_during_verification');
-  const channel = process.env.TRUST_DRY_RUN === '1' ? 'dry_run' : await publish(result);
-  const line = 'TRUST_RESULT ' + JSON.stringify({ ...result, channel, policy: POLICY_VERSION, seconds: (Date.now() - started) / 1000 });
+  const disposition = publicationDisposition(refreshed);
+  const channel = !disposition.publish ? 'not_published' : process.env.TRUST_DRY_RUN === '1' ? 'dry_run' : await publish(result);
+  const line = 'TRUST_RESULT ' + JSON.stringify({ ...result, channel, observation: disposition.reason, observed_at: new Date().toISOString(), pr_state: refreshed.pr.state, merged_at: refreshed.pr.merged_at, base_sha: refreshed.pr.base_sha, policy_sha: refreshed.policy_sha, run_head_sha: refreshed.run?.head_sha ?? null, run_attempt: refreshed.run?.run_attempt ?? null, latest_run_id: refreshed.latest_run_id ?? null, latest_run_attempt: refreshed.latest_run_attempt ?? null, policy: POLICY_VERSION, seconds: (Date.now() - started) / 1000 });
   console.log(line);
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Trust verify\n\n${line}\n`);
   process.exitCode = result.ok ? 0 : 1;
