@@ -70,12 +70,15 @@ async function run() {
     const pr=await read('/pulls/'+number);
     const sha=pr.head?.sha;
     if(!/^[a-f0-9]{40}$/.test(sha||'')) return {pr};
-    const [comparison,ci]=await Promise.all([
+    const [comparison,ci,branchCi]=await Promise.all([
       read('/compare/'+mainSha+'...'+sha),
-      read('/actions/workflows/ci.yml/runs?event=pull_request&head_sha='+sha+'&per_page=100')
+      read('/actions/workflows/ci.yml/runs?event=pull_request&head_sha='+sha+'&per_page=100'),
+      read('/actions/workflows/ci.yml/runs?event=pull_request&branch='+encodeURIComponent(pr.head.ref)+'&per_page=100')
     ]);
-    if(!Array.isArray(ci.workflow_runs)||!Number.isInteger(ci.total_count)||ci.total_count>100) return {pr,comparison};
-    return {pr,comparison,runs:ci.workflow_runs};
+    if(!Array.isArray(ci.workflow_runs)||!Number.isInteger(ci.total_count)||ci.total_count>100 ||
+       !Array.isArray(branchCi.workflow_runs)||!Number.isInteger(branchCi.total_count)||branchCi.total_count>100) return {pr,comparison};
+    // A branch-scoped inventory includes earlier heads; ambiguous active runs fail closed.
+    return {pr,comparison,runs:[...ci.workflow_runs,...branchCi.workflow_runs.filter(r=>r.status!=='completed')]};
   }
   const candidates=[];
   for(const item of prs){

@@ -10,6 +10,6 @@ export function decide({pr,repo,comparison,runs,now}) {
   if (comparison.behind_by>0 && ['behind','diverged'].includes(comparison.status)) return {kind:'update',sha};
   if (comparison.behind_by!==0 || !['ahead','identical'].includes(comparison.status)) return {kind:'hold',reason:'comparação inconsistente'};
   const latest=exact.sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)||b.id-a.id)[0];
-  if (latest?.conclusion==='cancelled' && latest.run_attempt===1 && Number.isSafeInteger(latest.id) && Number.isFinite(Date.parse(latest.updated_at)) && now-Date.parse(latest.updated_at)>=600000) return {kind:'retry',sha,run:latest.id};
-  return {kind:'hold',reason:latest?.conclusion==='cancelled'?'cancelamento: cooldown ou limite de uma recuperação':'sem atualização ou retry elegível'};
+  if (['cancelled','startup_failure'].includes(latest?.conclusion) && latest.run_attempt===1 && Number.isSafeInteger(latest.id) && Number.isFinite(Date.parse(latest.updated_at)) && now-Date.parse(latest.updated_at)>=600000) return {kind:'retry',sha,run:latest.id};
+  return {kind:'hold',reason:['cancelled','startup_failure'].includes(latest?.conclusion)?'recuperação: cooldown ou limite de uma tentativa':'sem atualização ou retry elegível'};
 }

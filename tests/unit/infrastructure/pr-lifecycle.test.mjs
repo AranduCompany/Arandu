@@ -317,3 +317,15 @@ const cases=[
 for (const [name,patch,comparison,runs,want] of cases) {
   test(name,()=>assert.equal(decide({pr:{...pr,...patch},repo,comparison,runs,now}).kind,want));
 }
+
+
+test('active CI on an earlier head prevents update', () => {
+  const older = {head_sha:'b'.repeat(40), event:'pull_request', path:'.github/workflows/ci.yml', pull_requests:[{number:443}], status:'in_progress'};
+  assert.equal(decide({pr,repo,comparison:{behind_by:1,status:'behind'},runs:[older],now}).kind,'hold');
+});
+test('startup failure has a single bounded recovery', () => {
+  const run = {id:43,head_sha:pr.head.sha,event:'pull_request',path:'.github/workflows/ci.yml',pull_requests:[{number:443}],status:'completed',conclusion:'startup_failure',run_attempt:1,created_at:'2026-12-10T10:00:00Z',updated_at:'2026-12-10T11:00:00Z'};
+  const facts = {pr,repo,comparison:{behind_by:0,status:'ahead'},runs:[run],now};
+  assert.equal(decide(facts).kind,'retry');
+  assert.equal(decide({...facts,runs:[{...run,run_attempt:2}]}).kind,'hold');
+});
