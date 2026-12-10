@@ -1,5 +1,19 @@
 # ARA-11 — governança mínima para retomar o desenvolvimento
 
+## Interpretação temporal das verificações
+
+O verificador registra a hora da observação, o estado atual da PR, a data de
+merge quando disponível, o SHA da política e a decisão no log do workflow.
+Uma avaliação após fechamento ou merge, ou de uma execução de CI que já não é
+a tentativa atual do HEAD, não publica status no candidato atual. A execução
+permanece com falha e com seus motivos no log: ela não é evidência de aprovação
+ou reprovação no instante do merge. Um CI atual cancelado ou falho continua
+publicando falha para PR aberta. Os fatos são relidos antes da publicação, mas
+o GitHub não oferece uma escrita de status condicional ao estado da PR: ainda
+existe uma janela de corrida entre a última leitura e a publicação. Os logs
+não constituem um recibo imutável de autorização no momento do merge; uma
+garantia histórica e identidade independente exigem mecanismo externo confiável.
+
 ## Indispensável
 
 - Manter o ruleset da `main` com os quatro checks `database`,
