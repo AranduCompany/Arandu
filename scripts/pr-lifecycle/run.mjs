@@ -9,7 +9,7 @@ const prefix='/repos/'+repo;
 let appToken;
 async function request(path,token,method='GET',payload) {
   if (!token) throw Error('Credencial necessária indisponível');
-  return fetch('https://api.github.com'+path,{method,headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},body:payload===undefined?undefined:JSON.stringify(payload),signal:AbortSignal.timeout(20000)});
+  return fetch('https://api.github.com'+path,{method,headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','Content-Type':'application/json','X-GitHub-Api-Version':'2022-11-28'},body:payload===undefined?undefined:JSON.stringify(payload),signal:AbortSignal.timeout(20000)});
 }
 async function read(route) {
   const response=await request(prefix+route,env.GITHUB_TOKEN);
@@ -97,10 +97,10 @@ async function run() {
   if(fresh.kind==='update'){
     response=await request(prefix+'/pulls/'+selected.number+'/update-branch',await token(),'PUT',{expected_head_sha:fresh.sha});
   }else{
-    response=await request(prefix+'/actions/runs/'+fresh.run+'/rerun-failed-jobs',env.GITHUB_TOKEN,'POST');
+    response=await request(prefix+'/actions/runs/'+fresh.run+'/rerun',env.GITHUB_TOKEN,'POST');
   }
   report('#'+selected.number+' — '+fresh.kind+' HTTP '+response.status+'; próxima janela revalida');
-  if(response.status!==202&&![409,422].includes(response.status)) throw Error('Mutação não confirmada');
+  if(response.status!==(fresh.kind==='update'?202:201)&&![409,422].includes(response.status)) throw Error('Mutação não confirmada');
 }
 try {await run();} catch(error){console.error(error.message);process.exitCode=1;}
 finally {if(appToken){try{if(!(await request('/installation/token',appToken,'DELETE')).ok) report('Revogação não confirmada');}catch{report('Revogação não confirmada');}}}
