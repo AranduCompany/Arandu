@@ -16,7 +16,7 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-       (vars.ARANDU_BRANCH_SYNC_MODE != 'apply' && vars.ARANDU_BRANCH_SYNC_MODE != 'dry-run' && vars.ARANDU_BRANCH_SYNC_MODE != 'lifecycle'))
+       (vars.ARANDU_BRANCH_SYNC_MODE != 'apply' && vars.ARANDU_BRANCH_SYNC_MODE != 'dry-run' && vars.ARANDU_BRANCH_SYNC_MODE != 'pilot'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -33,11 +33,12 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           SYNC_APPROVALS: ${{ vars.SYNC_APPROVALS }}
           SYNC_CI_INTEGRATION_ID: ${{ vars.SYNC_CI_INTEGRATION_ID }}
+          LIFECYCLE_PILOT: ${{ vars.LIFECYCLE_PILOT }}
         run: node scripts/pr-lifecycle/run.mjs
   apply:
     if: >-
       github.ref == 'refs/heads/main' && github.event_name == 'schedule' &&
-      vars.ARANDU_BRANCH_SYNC_MODE == 'lifecycle'
+      vars.ARANDU_BRANCH_SYNC_MODE == 'pilot'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: smart-branch-sync
@@ -60,6 +61,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           SYNC_APPROVALS: ${{ vars.SYNC_APPROVALS }}
           SYNC_CI_INTEGRATION_ID: ${{ vars.SYNC_CI_INTEGRATION_ID }}
+          LIFECYCLE_PILOT: ${{ vars.LIFECYCLE_PILOT }}
           SYNC_APP_ID: ${{ vars.SYNC_APP_ID }}
           SYNC_APP_INSTALLATION_ID: ${{ vars.SYNC_APP_INSTALLATION_ID }}
           SYNC_APP_PRIVATE_KEY: ${{ secrets.SYNC_APP_PRIVATE_KEY }}

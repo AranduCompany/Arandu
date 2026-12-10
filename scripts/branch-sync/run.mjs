@@ -66,7 +66,7 @@ async function verifyNativeProtection(api, ciIntegrationId) {
   }
 }
 
-export async function reconcile({ api, write, repo, mode, report, approvals = new Map(), ciIntegrationId, ordinaryPolicy = false, now = Date.now, wait = sleep }) {
+export async function reconcile({ api, write, repo, mode, report, approvals = new Map(), ciIntegrationId, ordinaryPolicy = false, allowedPrs = null, now = Date.now, wait = sleep }) {
   if (mode === 'apply') await verifyNativeProtection(api, ciIntegrationId);
   const main = await api('/branches/main');
   const mainSha = main.commit.sha;
@@ -81,7 +81,7 @@ export async function reconcile({ api, write, repo, mode, report, approvals = ne
   }
   const candidates = [];
   for (const item of pulls) {
-    if (item.draft || item.head?.repo?.full_name !== repo) continue;
+    if (item.draft || item.head?.repo?.full_name !== repo || (allowedPrs && !allowedPrs.has(item.number))) continue;
     const path = '/pulls/' + item.number;
     const pr = await api(path);
     if (!eligible(pr, repo)) continue;
@@ -211,7 +211,7 @@ async function run() {
   const repo = env.GITHUB_REPOSITORY;
   const mode = env.SYNC_MODE;
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo || '') || env.GITHUB_REF !== 'refs/heads/main' ||
-    !['dry-run', 'apply'].includes(mode)) throw new Error('Contexto inválido de sincronização');
+    mode !== 'dry-run') throw new Error('Contexto inválido de sincronização');
   const report = message => {
     console.log(message);
     if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, '- ' + message + '\n');

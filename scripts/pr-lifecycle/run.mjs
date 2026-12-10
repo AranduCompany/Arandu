@@ -1,6 +1,7 @@
 import { appendFileSync } from 'node:fs';
 import { sign } from 'node:crypto';
 import { decide } from './plan.mjs';
+import { parsePilot } from './allowlist.mjs';
 import { reconcile, parseApprovals, ORDINARY_AUTO_MERGE } from '../branch-sync/run.mjs';
 import { collect } from '../trust/verify.mjs';
 import { evaluate } from '../trust/policy.mjs';
@@ -33,6 +34,7 @@ async function token() {
 }
 async function run() {
   if(!/^[\w.-]+\/[\w.-]+$/.test(repo||'')||env.GITHUB_REF!=='refs/heads/main'||!['report','apply'].includes(mode)) throw Error('Contexto inválido');
+  const pilot=parsePilot(env.LIFECYCLE_PILOT);
   const main=await read('/branches/main');
   const mainSha=main.commit.sha;
   if(mainSha!==env.GITHUB_SHA) return report('main mudou; próxima janela usa a política nova');
@@ -44,7 +46,7 @@ async function run() {
   // Atualizações e retries são exclusivamente responsabilidade da manutenção abaixo.
   if(repository.allow_auto_merge===false) {
     try {
-      await reconcile({api:read,repo,mode:mode==='apply'?'apply':'dry-run',report,approvals:parseApprovals(env.SYNC_APPROVALS),ordinaryPolicy:ORDINARY_AUTO_MERGE,ciIntegrationId:Number(env.SYNC_CI_INTEGRATION_ID),write:async(route,method,payload)=>{
+      await reconcile({api:read,repo,mode:mode==='apply'?'apply':'dry-run',report,approvals:parseApprovals(env.SYNC_APPROVALS),ordinaryPolicy:ORDINARY_AUTO_MERGE,allowedPrs:pilot.merge,ciIntegrationId:Number(env.SYNC_CI_INTEGRATION_ID),write:async(route,method,payload)=>{
         if(!/^\/pulls\/\d+\/merge$/.test(route)) return 409;
         // Recompute from protected main and API facts; an untrusted status name is not proof.
         const prNumber=Number(route.match(/^\/pulls\/(\d+)\/merge$/)[1]);
@@ -90,7 +92,7 @@ async function run() {
     const facts=await snapshot(item.number);
     const plan=decide({...facts,repo,now:Date.now()});
     report('#'+item.number+' — '+(plan.reason||plan.kind)+' (HEAD '+(facts.pr.head?.sha||'desconhecido')+')');
-    if(plan.kind!=='hold') candidates.push({number:item.number,plan});
+    if(plan.kind!=='hold' && pilot[plan.kind]?.has(item.number)) candidates.push({number:item.number,plan});
   }
   // Uma mutação por janela. Retry de candidato já atualizado precede novo sync.
   candidates.sort((a,b)=>Number(b.plan.kind==='retry')-Number(a.plan.kind==='retry'));
