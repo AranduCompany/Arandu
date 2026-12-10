@@ -138,3 +138,15 @@ do E2E hospedado — todos no mesmo `expected_sha` que `/api/health` publica.
 com `ARANDU_ENV=production` apontando para o legado ("projeto Supabase sem atribuição ativa
 aprovada para production; concluir recuperação e cutover antes do deploy"). Esse é o comportamento
 correto até um cutover autorizado; a Demo não depende dele.
+# Preflight de schema do pool
+
+Antes de `provision`, `cleanup` ou `maintain`, inclusive no dry-run, o
+controlador verifica o marcador esperado pelo código e consulta, sem modificar
+dados, a relação `fin_negotiation_proposal_links`. Uma divergência, marcador
+ausente ou consulta indisponível interrompe antes do lease e de operações nos
+workspaces. `list` permanece disponível para diagnóstico. O preflight é uma
+barreira mínima, não prova de integridade de todas as tabelas nem substitui
+inventário, compatibilidade de release ou coordenação de migrations. Em caso
+de falha, interrompa manutenção e investigue o release e schema efetivos;
+não pule a tabela nem aplique migration sem o processo de release autorizado.
+
