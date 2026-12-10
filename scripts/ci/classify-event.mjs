@@ -25,7 +25,10 @@ if (process.env.GITHUB_EVENT_NAME === 'pull_request') {
 } else if (process.env.GITHUB_EVENT_NAME === 'merge_group') {
   validateMergeGroup({ event, sha, ref: process.env.GITHUB_REF, repository: process.env.GITHUB_REPOSITORY,
     isAncestor: (base, head) => { git('merge-base', '--is-ancestor', base, head); return true; } });
-  plan.reasons = [{ path: '*', risk: 'D', why: 'Merge group: full validation until individual authorization and combined risk are proven' }];
+  // The candidate can modify this workflow. This is a rollout guard, not an
+  // independent authorization boundary. Do not enable the queue until a
+  // trusted, independently enforced verifier is installed and tested.
+  throw Error('merge_group_authorization_unavailable: independent Trust enforcement is required');
 } else if (process.env.GITHUB_EVENT_NAME === 'push' && process.env.GITHUB_REF === 'refs/heads/main') {
   plan = classifyPush({ event, sha, priorVerified: await priorMainValidated({ repository: process.env.GITHUB_REPOSITORY, sha: event.before, token: process.env.GITHUB_TOKEN }),
     isAncestor: (before, after) => { git('merge-base', '--is-ancestor', before, after); return true; },

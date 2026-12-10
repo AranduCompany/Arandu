@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { validateMergeGroup } from './merge-group.mjs';
+import { readFileSync } from 'node:fs';
 
 const base = '1'.repeat(40), head = '2'.repeat(40);
 const valid = { event: { action: 'checks_requested', repository: { full_name: 'owner/repo' }, merge_group: {
@@ -17,3 +18,7 @@ for (const mutate of [
   assert.throws(() => validateMergeGroup(input));
 }
 console.log('merge group structural validation: ok');
+// A structurally valid group is not yet authorized: the rollout guard must
+// reject it before any candidate-produced aggregation can report success.
+const classifier = readFileSync(new URL('./classify-event.mjs', import.meta.url), 'utf8');
+assert.match(classifier, /throw Error\('merge_group_authorization_unavailable:/);
