@@ -18,6 +18,7 @@ import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import { assertDemoTarget, DemoGuardError, DEMO_MARKER_KEY, DEMO_MARKER_VALUE } from '../../lib/finance/demo-guard.mjs';
 import { newSlug, planPool, POOL_POLICY } from '../../lib/finance/demo-workspaces.mjs';
+import { assertPoolSchema } from '../../lib/demo/pool-schema-guard.mjs';
 
 const [command = 'list', ...rest] = process.argv.slice(2);
 const option = (name, fallback) => Number(rest.find((arg) => arg.startsWith(`--${name}=`))?.split('=')[1] ?? fallback);
@@ -39,6 +40,14 @@ async function service(path, { method = 'GET', body, prefer } = {}) {
 
 const marker = (await service(`fin_settings?select=value&key=eq.${DEMO_MARKER_KEY}`))?.[0]?.value;
 if (marker !== DEMO_MARKER_VALUE) { console.error('Banco sem marcador de demonstração: recusado. Semeie o baseline (npm run demo:seed) antes.'); process.exit(2); }
+
+// A leitura é anterior a lease, status de workspace e qualquer seed/cleanup.
+// Um marcador divergente ou uma relação inacessível exige diagnóstico de
+// release/schema; nunca tratar a ausência como limpeza concluída.
+if (['provision', 'cleanup', 'maintain'].includes(command)) {
+  try { console.log(JSON.stringify({ schema_preflight: await assertPoolSchema(service) })); }
+  catch (error) { console.error(`Recusado antes de mutações: ${error.message}`); process.exit(2); }
+}
 
 // Transição de schema (issue #366, auditoria pós-#367): heartbeat_at/failed_at
 // só existem após docs/supabase-financial-demo-pool-integrity.sql. No schema
