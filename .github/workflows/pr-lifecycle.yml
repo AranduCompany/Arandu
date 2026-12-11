@@ -1,0 +1,68 @@
+name: Arandu PR Lifecycle
+on:
+  schedule:
+    - cron: '4,14,24,34,44,54 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+  issues: read
+concurrency:
+  group: arandu-smart-branch-sync
+  cancel-in-progress: false
+jobs:
+  report:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (vars.ARANDU_BRANCH_SYNC_MODE != 'apply' && vars.ARANDU_BRANCH_SYNC_MODE != 'dry-run' && vars.ARANDU_BRANCH_SYNC_MODE != 'pilot'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - name: Inspect PR lifecycle without write credentials
+        env:
+          LIFECYCLE_MODE: report
+          GITHUB_TOKEN: ${{ github.token }}
+          SYNC_APPROVALS: ${{ vars.SYNC_APPROVALS }}
+          SYNC_CI_INTEGRATION_ID: ${{ vars.SYNC_CI_INTEGRATION_ID }}
+          LIFECYCLE_PILOT: ${{ vars.LIFECYCLE_PILOT }}
+        run: node scripts/pr-lifecycle/run.mjs
+  apply:
+    if: >-
+      github.ref == 'refs/heads/main' && github.event_name == 'schedule' &&
+      vars.ARANDU_BRANCH_SYNC_MODE == 'pilot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: smart-branch-sync
+    permissions:
+      contents: read
+      actions: write
+      pull-requests: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - name: Reconcile authorized lifecycle
+        env:
+          LIFECYCLE_MODE: apply
+          GITHUB_TOKEN: ${{ github.token }}
+          SYNC_APPROVALS: ${{ vars.SYNC_APPROVALS }}
+          SYNC_CI_INTEGRATION_ID: ${{ vars.SYNC_CI_INTEGRATION_ID }}
+          LIFECYCLE_PILOT: ${{ vars.LIFECYCLE_PILOT }}
+          SYNC_APP_ID: ${{ vars.SYNC_APP_ID }}
+          SYNC_APP_INSTALLATION_ID: ${{ vars.SYNC_APP_INSTALLATION_ID }}
+          SYNC_APP_PRIVATE_KEY: ${{ secrets.SYNC_APP_PRIVATE_KEY }}
+        run: node scripts/pr-lifecycle/run.mjs

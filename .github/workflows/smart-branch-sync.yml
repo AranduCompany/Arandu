@@ -18,8 +18,7 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-      vars.ARANDU_BRANCH_SYNC_MODE == 'dry-run' ||
-      vars.ARANDU_BRANCH_SYNC_MODE == 'apply')
+      vars.ARANDU_BRANCH_SYNC_MODE == 'dry-run')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: smart-branch-sync
@@ -33,11 +32,8 @@ jobs:
           node-version: 24
       - name: Reconcile open pull requests
         env:
-          SYNC_MODE: ${{ github.event_name == 'workflow_dispatch' && 'dry-run' || vars.ARANDU_BRANCH_SYNC_MODE }}
+          SYNC_MODE: dry-run
           GITHUB_TOKEN: ${{ github.token }}
           SYNC_APPROVALS: ${{ vars.SYNC_APPROVALS }}
           SYNC_CI_INTEGRATION_ID: ${{ vars.SYNC_CI_INTEGRATION_ID }}
-          SYNC_APP_ID: ${{ vars.SYNC_APP_ID }}
-          SYNC_APP_INSTALLATION_ID: ${{ vars.SYNC_APP_INSTALLATION_ID }}
-          SYNC_APP_PRIVATE_KEY: ${{ secrets.SYNC_APP_PRIVATE_KEY }}
         run: node scripts/branch-sync/run.mjs
