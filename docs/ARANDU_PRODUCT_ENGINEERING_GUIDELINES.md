@@ -4,26 +4,11 @@
 **Decisão estratégica vigente:** §46; base econômica aprovada pelo proprietário. Histórico v3.7 abaixo preservado.
 **Baseline técnica de referência desta revisão:** `main` @ `dd8c6a7af7c3622441825aa1bda2e7013e25f51e` (antes da PR documental v3.7; commits posteriores exigem reconciliação)
 **Status:** constituição normativa de produto e engenharia
-**Proposta de ampliação em revisão:** §45, mandato do proprietário de 30/10/2026; aprovação normativa pendente, sem promoção de maturidade.
 **Escopo:** tese de produto, boundaries, arquitetura funcional, maturidade, UX, engenharia, dados, segurança, IA, integrações, operação enterprise e critérios de evolução
 
 > **Propósito.** Esta guideline define o que o Arandu é, o que não é, como deve evoluir e quais garantias não podem ser sacrificadas. Ela governa pessoas e agentes de IA que alterem o produto.
 >
-> **Adição da v3.7.** §§39–44 tornam CORE a plataforma única com ofertas Essencial/Gestão/Enterprise, buyer-first, utilidade institucional independente, Central de Relacionamentos Financeiros, UX/qualidade detalhada, validação comercial, monetização neutra e governança de evidências. Não afirma entrega dos novos planos e não altera os P0 de 29/10. Planos de apoio: `docs/ARANDU_SEGMENTED_PRODUCT_OPERATING_MODEL_V37.md` e `docs/ARANDU_V37_EVIDENCE_AND_DECISION_GATES.md`.
->
-> **Adição da v3.6.** Novo §38: benchmark competitivo, adoção bilateral, sequência P0→P1-A/P1-B→piloto→integrações, contrato de performance com metas não reivindicadas, critérios de pesquisa com clientes e gates por funcionalidade. **Mantém integralmente a urgência dos P0 de 29/10 e todas as exigências de maturidade, segurança e recovery.** Plano: `docs/FINANCIAL_COMPETITIVE_EXECUTION_PLAN_2026-10-20.md`.
->
-> **Mudança de prioridades da v3.5.** Duas entregas P0 para 29/10: Demo pública compartilhável e fiel à main aprovada; estação local canônica comprovada. Hospedagem canônica M3 permanece objetivo separado e subordinado a recovery/cutover. Regras §37 e execução em docs/PUBLIC_DEMO_2026-10-29_PRIORITY.md.
->
-> **Mudança de garantias da v3.4.** Novo capítulo 36: revogação de sessões delimitada por superfície, integridade de decisões versionadas sob concorrência, recovery completo (banco, Auth, Storage e configuração) e critérios executáveis para a passagem de M2 para M3/M4/M5. Preserva os limites da v3.3; estados e evidências continuam na Implementation Matrix.
->
-> **Mudança de produto da v3.3.** Novo capítulo 35: posicionamento competitivo, personas, diferenciação, estratégia de design, Design Constitution normativa (`docs/ARANDU_DESIGN_CONSTITUTION.md`), anti-vibecode como critério objetivo, arquitetura de informação em cinco áreas, workspace orientado a tarefas, primeiro valor, experiência bilateral, claims comerciais, validação com usuários, métricas de experiência, QA visual, benchmark contínuo, supervisão humana da IA, prontidão comercial e integração marketing/produto/engenharia. Nenhuma garantia da v3.2 foi relaxada.
->
-> **Mudança operacional preservada da v3.2.** Apenas Demo e Production são ambientes hospedados permanentes. Pilot é a etapa de validação de release, por CI, Demo canônica, previews temporários e ensaios descartáveis; não exige terceiro projeto, banco ou branch. A conversão dos dois slots existentes é condicionada a inventário, ausência de cliente/PII necessária, export e recovery verificados.
->
-> **Mudança estratégica preservada da v3.1.** A tese é refinada para deixar explícito que RFQ/RFP e comparação são capabilities do core, não o moat isolado. O diferencial defensável do Arandu é o lifecycle de procurement financeiro de ponta a ponta, sustentado pelo Financial Graph, memória institucional, governança, workflow recorrente, dados com proveniência e integrações. Market data, pricing e execution venues especializados devem ser integrados quando fizer sentido, não reconstruídos como um terminal/OMS/EMS paralelo.
->
-> **Mudança estrutural preservada da v3.0.** A guideline não funciona simultaneamente como constituição, inventário de implementação e backlog. A direção estratégica permanece aqui; o estado vivo de cada capacidade, blockers e evidências pertencem a `docs/IMPLEMENTATION_MATRIX.md` e aos documentos operacionais especializados.
+> **Histórico de versões.** As versões v3.0 a v3.7 acrescentaram os capítulos 35 a 44; a v4.0 (§46) prevalece onde houver conflito. O texto de cada mudança está no histórico do Git.
 >
 > **Regra de interpretação.** "Existe em código", "passa no CI", "está validado em ambiente hospedado", "está pronto para produção" e "foi validado por cliente" são estados diferentes e NÃO DEVEM ser tratados como sinônimos.
 
@@ -1698,7 +1683,7 @@ Revisar antes de:
 
 # 33. Instruções normativas para agentes de IA
 
-Antes de implementação relevante, agente DEVE:
+Os passos abaixo orientam mudanças de produto, dados ou segurança; não são leitura obrigatória para toda PR (§46.6). Regras de fluxo: `CLAUDE.md`. Antes de implementação relevante, agente DEVE:
 
 1. ler esta guideline;
 2. ler `FINANCIAL_PRODUCT_BOUNDARIES.md`;
@@ -1724,7 +1709,6 @@ Durante implementação:
 - não confundir local com hosted;
 - manter PR coesa;
 - atualizar docs quando arquitetura, boundaries ou maturity mudarem;
-- se a base avançar, atualizar a branch antes do merge;
 - tratar regressão como motivo válido para rebaixar maturity.
 
 ---

@@ -14,10 +14,10 @@ assert.throws(()=>parseChanges('X\0file\0'));
 const projects=Object.values(BROWSER_GROUPS).flat();
 assert.equal(projects.length,5);assert.equal(new Set(projects).size,5);
 assert.throws(()=>browserProjects('all'));
-// Narrative product docs (allowlist) are A non-passive; other docs stay D.
-assert.equal(classifyChanges([{status:'modified',filename:'docs/ARANDU_11_2_EXPERIENCE.md'}]).risk,'A');
-assert.equal(classifyChanges([{status:'modified',filename:'docs/experience/arandu-11/notes.md'}]).risk,'A');
-for(const filename of ['docs/CONTRACT_PORTFOLIO_SCALE.md','docs/evidence/release-assurance-2026-10-25.md','docs/evidence/new-report.md','docs/help/auth.md','lib/api/domains/auth.mjs','docs/CI_VELOCITY_V9.md','docs/ops/RECOVERY_ORCHESTRATOR.md','docs/rollback/x.md']) {
+// Markdown is A non-passive; code and docs/rollback/ stay D.
+for(const filename of ['docs/ARANDU_11_2_EXPERIENCE.md','docs/experience/arandu-11/notes.md','docs/CONTRACT_PORTFOLIO_SCALE.md','docs/evidence/new-report.md','docs/help/auth.md','docs/CI_VELOCITY_V9.md','docs/ops/RECOVERY_ORCHESTRATOR.md'])
+ assert.equal(classifyChanges([{status:'modified',filename}]).risk,'A',filename);
+for(const filename of ['lib/api/domains/auth.mjs','docs/rollback/x.md']) {
  assert.equal(classifyChanges([{status:'modified',filename}]).risk,'D',filename);
 }
 const run={id:1,head_sha:'a'.repeat(40),created_at:'2026-01-01T00:00:00Z',run_started_at:'2026-01-01T00:00:00Z',updated_at:'2026-01-02T00:00:00Z'};
@@ -64,11 +64,11 @@ assert.equal(new Set(balance.designs.map(d=>d.total_worker_ms)).size,1,'partitio
 assert(balance.designs[2].max_worker_ms<balance.designs[0].max_worker_ms);
 
 for(const filename of ['docs/evidence/claude-ux-ui-audit-2026-10-18/rfqs-desktop-before.png','docs/evidence/browser-check/mobile.webp'])assert.equal(classifyChanges([{status:'modified',filename}]).risk,'A',filename);
-for(const filename of ['docs/evidence/auth.png','docs/evidence/contract.svg','docs/evidence/result.json','docs/evidence/notes.md','docs/evidence/frame.png.js','docs/evidence/migration/frame.png','docs/evidence/../frame.png']) {
+for(const filename of ['docs/evidence/auth.png','docs/evidence/contract.svg','docs/evidence/result.json','docs/evidence/frame.png.js','docs/evidence/migration/frame.png','docs/evidence/../frame.png']) {
  if(filename.includes('../'))assert.throws(()=>classifyChanges([{status:'modified',filename}]));
  else assert.equal(classifyChanges([{status:'modified',filename}]).risk,'D',filename);
 }
-assert.equal(classifyChanges([{status:'renamed',filename:'docs/evidence/frame.png',previous_filename:'docs/RISK_BASED_CI.md'}]).risk,'D');
+assert.equal(classifyChanges([{status:'renamed',filename:'docs/evidence/frame.png',previous_filename:'scripts/ci/risk-policy.mjs'}]).risk,'D');
 
 // Parse the real entrypoint without executing it or provisioning a stack.
 execFileSync(process.execPath,['--check','scripts/demo/seed.mjs'],{stdio:'pipe'});

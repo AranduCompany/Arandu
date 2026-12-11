@@ -1,48 +1,54 @@
-# Instruções para agentes (Claude Code e similares)
+# Instruções para agentes
 
-> **Direção vigente (08/12/2026, v4.0):** Arandu Autonomous Economic Intelligence & Operations, com Economic Digital Twin no núcleo; Autonomous Business Platform (B+) é visão de longo prazo. Financial Procurement é uma competência existente, não a categoria final. Ciclo prioritário: evento → exposição → impacto → cenário → missão autorizada → verificação. A `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md` §46 prevalece sobre orientações estratégicas anteriores; segurança, boundaries, M0–M6, gates, recovery e autorização de release permanecem íntegros. Leia `docs/ARANDU_AUTONOMOUS_ECONOMIC_INTELLIGENCE.md`. Nenhuma capacidade planejada é declarada disponível.
+Vale para Claude Code, Codex e qualquer agente. `AGENTS.md` aponta para cá.
 
-**Obrigação:** observar §46 para trabalho econômico; respeitar Linear ARA-24/27/42/43/44, reutilizar a base, manter validação proporcional; não criar gates adicionais nem simular capacidades.
+## Princípios (11/12/2026)
 
-**Prioridade operacional (02/12/2026):** o desenvolvimento de produto pode avançar em paralelo à Lean Engineering Foundation, sem declarar concluídas as pendências ARA-10 a ARA-16. Priorize bloqueios comprovados e evite dependências ou edição simultânea das mesmas superfícies. Use Linear como backlog e siga `docs/LEAN_ENGINEERING.md`; preserve segurança, gates e requisitos de release.
-- **Referência do núcleo Finance v3.7 (§§39–44, subordinada ao §46):** UMA plataforma para pequenas/médias/grandes empresas B2B via ofertas Essencial/Gestão/Enterprise; mesma segurança, autorizações, objetos, cálculos, API e histórico. Instituições são usuárias de portal de baixo atrito, NÃO rede obrigatória: buyer-first, resposta externa com autoria verdadeira, Central de Relacionamentos Financeiros por instituição/entidade e qualidade ponta a ponta. Este target-state é normativa de DIREÇÃO, não autorização para construir todos os módulos, criar forks, lançar tiers, integrar bancos, iniciar billing ou alterar produção. Leia `docs/ARANDU_SEGMENTED_PRODUCT_OPERATING_MODEL_V37.md` e `docs/ARANDU_V37_EVIDENCE_AND_DECISION_GATES.md`. Gestão como ICP inicial é hipótese; P0-A/P0-B de 29/10 prevalecem. Evitar métricas/claims comerciais sem teste com pessoas reais.
+1. **Native First.** Use o que GitHub, Linear, Vercel e Supabase já fazem. Não crie controlador, fila, bot ou processo próprio quando existir recurso nativo.
+2. **Minimum Governance.** Só existe regra que protege algo crítico. Não crie gate, checklist, leitura obrigatória ou documento de evidência novo.
+3. **Autonomy by Default.** O agente decide e executa o que pode ser desfeito: branch, código, testes, docs, PR pronta, auto-merge de PR ordinária, atualização de issue no Linear.
+4. **Human by Exception.** Só a lista abaixo espera o proprietário.
+5. **Operational First.** Documente o que opera hoje. Histórico fica no Git, não em `docs/`.
 
-- **P0 de entrega decidido em 19/10/2026 (preservado na guideline v3.6 §37):** link público https://arandu-demo.vercel.app/ compartilhável, acessível e fiel ao produto atual da main aprovada, com limitações da simulação explícitas; em paralelo estação local com Demo real validada na máquina do owner. M3 hospedado continua separado e bloqueado até recovery/cutover. Ver docs/PUBLIC_DEMO_2026-10-29_PRIORITY.md. Não adicionar capacidades ao sandbox histórico nem chamar vitrine de backend pronto. Priorizar essas duas entregas antes de funcionalidades enterprise secundárias ou Production não crítica.
-- **Sequência histórica Finance v3.6 (§38, subordinada ao §46):** benchmark com evidências, adoção bilateral, primeiro valor e portal da instituição (P1-A), Demo M3 em trilha separada com recovery/cutover autorizado (P1-B), piloto validado, integrações e expansão condicionada. Plano operacional `docs/FINANCIAL_COMPETITIVE_EXECUTION_PLAN_2026-10-20.md`. Não deslocar esforços dos dois P0 de 29/10, não declarar metas de performance como SLA, nem pesquisa sintética como validação comercial.
-- **Leia primeiro a diretriz mestra v4.0, a matriz viva e os boundaries.** Antes de planejar ou implementar qualquer alteração relevante, leia `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md` (v4.0, autoridade estratégica), `docs/IMPLEMENTATION_MATRIX.md` (estado vivo e maturity state M0–M6 de cada capability) e `docs/FINANCIAL_PRODUCT_BOUNDARIES.md`. `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES_V2_1_ADDENDUM.md` é histórico/superseded pela v3: serve de referência técnica para IDs `Add. X.Y` antigos e não prevalece sobre a v3. Documentos técnicos mais específicos regem a implementação concreta sem poder contradizer os limites e a direção de produto sem decisão explícita e atualização documental.
-- **Maturidade não é sinônimo.** "Existe em código" (M1), "CI verde no HEAD exato" (M2), "hospedado" (M3), "validação de release" (M4), "produção" (M5) e "cliente" (M6) são estados diferentes (guideline v3 §5). Não eleve maturidade sem evidência do estado anterior nem por causa de blocker externo.
-- **Não implemente a guideline inteira por inferência.** Requisitos `DEVE` de target-state governam como a capacidade será implementada quando chegar sua prioridade; não autorizam ampliar a missão da rodada, antecipar Product Packs, network/benchmark ou reconstruir módulos fora de escopo. Respeite missão explícita, dependências e roadmap antes de conveniência.
-- **Preserve a tese B2B/enterprise e o moat de lifecycle.** O Arandu evolui como Financial Procurement Lifecycle OS / Financial Sourcing, Relationship, Contract, Governance and Lifecycle Infrastructure. RFQ/RFP e comparison são capabilities do core, não o moat isolado. Priorize Financial Graph, memória institucional, workflow recorrente, governança, provenance e integrações. Não abra frente consumer, não crie ERP/TMS genérico, não reconstrua terminal/OMS/EMS/execution venue quando integração especializada for adequada, não transforme o produto em banco/fintech transacional e não introduza recomendação automática de instituição sem revisão explícita da guideline.
-- **Design é contrato (v3.3 §35).** Mudança de interface segue `docs/ARANDU_DESIGN_CONSTITUTION.md`: tokens únicos (tinta/petróleo), menu em cinco áreas com fonte única em `lib/finance/navigation.mjs`, nada de UUID/enum/função/ISO na tela, sem KPIs decorativos. `npm run check:design` falha se a identidade sair dos tokens; mudança visual relevante traz captura antes/depois (`npm run design:capture`, Demo canônica local).
-- **Toolkit de UX/frontend para agentes.** Em toda tarefa visual, siga `docs/FRONTEND_AGENT_TOOLKIT.md` além da Design Constitution; Taste Skill, Web Design Guidelines, Awesome Design MD, Image to Code e Playwright CLI são ferramentas consultivas/opcionais, nunca exceções à identidade, segurança, testes ou governança. Não instale skills externos automaticamente nem substitua `@playwright/test`; se outro agente estiver tocando arquivos comuns, faça handoff sem conflito.
-- **Legacy art marketplace is retired.** Do not reintroduce art-domain code, pages, assets, data, scripts, tests, routes, env vars or docs from Git history unless an explicit migration/recovery task authorizes it. `npm run check:legacy-art` (tree) e `check:financial-surface` (dist) falham se isso acontecer; contexto e ponte para o histórico em `docs/LEGACY_ART_RETIREMENT.md`.
-- **Toda tabela nova nasce classificada.** Registre-a em `lib/finance/data-governance.mjs` (classificação, system of record, retenção, exclusão, export, hold); `scripts/test-finance-data-governance.mjs` falha se faltar. Ver `docs/FINANCIAL_DATA_GOVERNANCE.md`.
-- **Financial Graph é conceito, não stack obrigatório.** Não introduza graph database, Neo4j, GraphQL, vector database ou nova camada de dados apenas por causa do nome `Financial Graph`; prove necessidade contra a arquitetura existente antes de adicionar tecnologia.
-- **Decisão humana e proveniência são invariantes.** Não crie ranking default de provedores, “melhor proposta”, savings sem metodologia, dado financeiro inventado ou ação material tomada por IA. Pesos, critérios, aprovações e decisão pertencem ao cliente; cálculos e extrações precisam de fonte/premissas rastreáveis.
-- **Enterprise foundations exigem operação real.** Mudanças que toquem dados, integrações, identidade, migrations ou produção devem avaliar, conforme aplicável, data minimization/retention, source of truth, idempotência/replay, degraded mode, auditabilidade, backup/restore, rollback, runbook, métricas e claims. Backup não equivale a restore comprovado; não alegue RPO/RTO, proteção de branch, certificação ou SLA sem evidência.
-- **PRs documentais.** Reúna e revise mudanças relacionadas; prefira um push por lote, sem proibir correções adicionais. Use `docs/*` apenas para documentação. A política de previews e os quatro checks permanecem vigentes.
-- **Validação local proporcional e push em lote.** Antes do push, revise o diff e rode verificações rápidas e testes pertinentes disponíveis (incluindo `ci:preflight` quando aplicável). Para interface, banco, segurança ou infraestrutura, selecione verificações relevantes ao risco; registre o que não rodou e por quê. `check:all`, `build`, E2E e banco podem rodar no CI quando adequados e não disponíveis localmente; não alegue sucesso sem evidência. Prefira um push por lote, permitindo pushes corretivos. Os quatro gates do SHA candidato e as exigências de release permanecem obrigatórios.
-- **Validação local rápida (Velocity 10.1).** `npm run ci:preflight` mostra a classe de risco e o que o CI vai exigir; `npm run check:quick` roda testes descobertos em `tests/unit/<domínio>/` (teste novo entra sozinho, sem editar `package.json`); `npm run check:all` executa a cadeia `check:all:serial` em paralelo (`CHECK_JOBS=N` ajusta; ~19 s em 4 núcleos) com a mesma cobertura. Folha de `check:all:serial` deve ser `node scripts/*.mjs` sem `||`/`;`. Bundle: tamanho é **informativo** (ARA-14, 30/11/2026): excessos de JS, CSS, imagem, rota, chunk, build ou peso por jornada geram aviso, não reprovam; `docs/perf/*` preserva as medições e o histórico. Reprovam só build inválido e evidência ausente. Ver `docs/FINANCIAL_BUNDLE_HEADROOM.md`.
-- **Fluxo de merge (11/12/2026, `docs/MERGE_FLOW.md`).** Native First e Human by Exception: os quatro checks obrigatórios são a única barreira automática. PR ordinária: o agente abre como pronta, liga o auto-merge nativo (squash) e segue; não espere update de branch nem revisão. PR que toca superfície crítica listada em `.github/CODEOWNERS` (CI/workflows, Trust, migrations/rollback, runtime-mode/topologia, governança de dados, dependências, deploy): não ligue auto-merge; peça aprovação explícita do proprietário no thread e só então faça o merge. `trust.yml` é report-only e não é gate; não fabrique atestação, review ou assinatura. Smart Branch Sync e PR Lifecycle foram aposentados; não recrie controladores próprios de fila, sync ou merge.
-- Não faça push vazio nem feche/reabra PR para disparar o CI.
-- Não desative checks, navegadores ou jobs, e não use `|| true` para ficar verde.
-- Migration nova: arquivo aditivo em `docs/`, rollback em `docs/rollback/`, registro em `docs/supabase-migrations.json`, `scripts/check-migrations.mjs` e `scripts/test-database.sh`, teste em `tests/database/`.
-- Branches: `main` é a **única** branch longa de produto. `feature/*` (e `fix/*`, `chore/*`, `docs/*`, `agent/*`, `claude/*`, `codex/*`) sai da ponta atual de `main` e volta para `main` por PR com os quatro gates verdes no HEAD exato; é temporária e apagada depois do merge. `pilot` está congelada (histórica) e não recebe PR. Demo e Production são os **dois ambientes permanentes** da mesma `main`. Pilot é etapa de validação; ARANDU_ENV=pilot permanece apenas para compatibilidade transitória até o cutover. A política única é `lib/runtime-mode.mjs`, com atribuições ativas e destinos separados em `lib/deployment-topology.mjs` — nunca por branch ou código divergente. Não use "merged" do GitHub como prova de integração: confirme com `git merge-base --is-ancestor <sha> origin/main` (a #135 foi mergeada em outra branch de feature). Ver `docs/FINANCIAL_DEPLOYMENT_WORKFLOW.md`.
-- Ambientes permanentes: `ARANDU_ENV=demo|production npm run release:candidate:doctor`; Pilot é release validation stage, não terceiro Supabase. `pilot` continua aceito apenas durante a transição.
-  Demo e Production nunca compartilham banco/Auth/Storage/segredos. Planejar a conversão de um ref não libera seed/reset: exige inventário, ausência de cliente/PII necessária, export e recovery. Diferença de comportamento entre ambientes (e-mail, webhooks, modelo externo, documentos reais, fixtures) só via `lib/runtime-mode.mjs`; não espalhe `if (demo)`.
-- Não acrescente capability ao sandbox legado `/demo` (`finance/demo/`): a demo canônica é `ARANDU_ENV=demo` + `scripts/demo/seed.mjs` pela API real. Capability nova entra no seed da demo.
-- Antes de considerar uma mudança pronta, aplique a Definition of Done e os gates da seção correspondente da guideline mestra v3 (§25.4, §26), incluindo testes negativos, cross-browser/mobile quando aplicável, ausência de overflow horizontal, documentação e evidência verificável.
+## Só com aprovação explícita do proprietário
 
-## Política CI proporcional — decisão v6.2 do proprietário
+- Production (Vercel `arandu`, Supabase de Production), dados de cliente, segredos e credenciais.
+- Migration aplicada em ambiente hospedado, reset/seed/cutover da Demo hospedada, mudança de alias.
+- PR que toca superfície crítica de `.github/CODEOWNERS`.
+- Ruleset, permissões do repositório, integrações pagas.
+- Mudança de boundary de produto (`docs/FINANCIAL_PRODUCT_BOUNDARIES.md`) ou da direção §46.
+- Envio de comunicação externa em nome da empresa.
 
-Os quatro contextos obrigatórios são preservados. `classify` determina a
-profundidade e cada contexto verifica o resultado aplicável ao SHA candidato.
-A/B executam verificações estáticas/build, testes puros e Chromium dirigido
-pelo grafo de imports; C acrescenta PostgreSQL real (`test:database`); só D
-executa matriz integral e integração efêmera real. Módulo novo de lógica pura
-só entra em B se listado em `PURE_MODULES` e aprovado na verificação de pureza;
-desconhecido continua D. Main, agenda e execução manual
-mantêm validação completa. Ver `docs/RISK_BASED_CI.md`. Caminho rápido não
-substitui gates de release, validação hospedada ou aprovação de cutover.
+## Fluxo de trabalho
 
-- **Conclusão e automação:** o agente responsável retira a própria PR de draft após concluir e validar o trabalho; não promove trabalho incompleto. Continue tarefas independentes diante de bloqueios externos. Não declare automação operacional apenas por código ou testes locais: exija evidência real, SHA exato, gates e proteções preservadas.
+- Issue no Linear (`ARA-NN` no título da PR ou no nome da branch). Branch curta a partir da ponta da `main`, a única branch longa. `pilot` está congelada.
+- Antes do push: `npm run ci:preflight` (mostra a classe de risco) e `npm run check:quick`; para mudança maior, `npm run check:all`. Registre na PR o que não rodou.
+- **Fluxo de merge (`docs/MERGE_FLOW.md`).** Os quatro checks obrigatórios (`database`, `deploy-boundaries`, `validate`, `presentation`) são a única barreira automática. PR ordinária: abra pronta, ligue o auto-merge nativo (squash) e siga; não espere update de branch nem revisão. PR que toca superfície crítica de `.github/CODEOWNERS`: sem auto-merge; peça aprovação explícita do proprietário e só então integre. `trust.yml` é report-only. Não fabrique atestação, review ou assinatura. Não recrie controladores próprios de fila, sync ou merge.
+- Confirme integração com `git merge-base --is-ancestor <sha> origin/main`, não pelo rótulo "merged".
+- Não faça push vazio, não feche/reabra PR para disparar CI, não desative checks nem use `|| true`.
+- Mudança só de Markdown é classe A no CI (rápida). Evidência de uma PR fica na PR, não em arquivo novo em `docs/`.
+
+## Direção de produto
+
+Arandu Autonomous Economic Intelligence & Operations, com Economic Digital Twin no núcleo (guideline `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md` §46 e `docs/ARANDU_AUTONOMOUS_ECONOMIC_INTELLIGENCE.md`). Financial Procurement é competência existente. Backlog e ordem de entrega: Linear, projeto P-ARA-1. Leia a guideline quando a tarefa mexer em direção, boundaries ou maturidade, não a cada PR.
+
+Invariantes de produto:
+- Decisão material é humana. Sem ranking default de instituição, "melhor proposta", savings sem metodologia, dado financeiro inventado ou ação material tomada por IA.
+- Cálculo material é determinístico e rastreável; ausência de dado nunca vira zero.
+- B2B. Não é banco, ERP, TMS, terminal ou marketplace. O marketplace de arte foi aposentado (`npm run check:legacy-art`).
+- Maturidade M0–M6 são estados distintos (código, CI, hospedado, release, produção, cliente). Não eleve sem evidência. Nada planejado é anunciado como disponível.
+- Financial Graph é conceito: sem graph DB, GraphQL ou vector DB sem necessidade medida.
+
+## Regras técnicas que os checks cobram
+
+- Ambientes: Demo e Production publicam a mesma `main`. Diferença de comportamento só via `lib/runtime-mode.mjs` e `lib/deployment-topology.mjs`; não espalhe `if (demo)`. Nunca compartilhe banco, Auth, Storage ou segredos entre eles.
+- Demo canônica: `ARANDU_ENV=demo` + `scripts/demo/seed.mjs`. Capability nova entra no seed. Não acrescente nada ao sandbox legado `/demo` (`finance/demo/`).
+- Tabela nova: registre em `lib/finance/data-governance.mjs`.
+- Migration nova: SQL aditivo em `docs/`, rollback em `docs/rollback/`, registro em `docs/supabase-migrations.json`, `scripts/check-migrations.mjs` e `scripts/test-database.sh`, teste em `tests/database/`.
+- Interface: `docs/ARANDU_DESIGN_CONSTITUTION.md` (tokens, menu de cinco áreas em `lib/finance/navigation.mjs`, nada de UUID/enum/ISO na tela). `npm run check:design` falha fora dos tokens. Mudança visual relevante traz antes/depois (`npm run design:capture`). Ferramentas externas de design são consultivas (`docs/FRONTEND_AGENT_TOOLKIT.md`).
+- Tamanho de bundle é informativo; só build inválido reprova.
+- Teste unitário novo em `tests/unit/<domínio>/` entra sozinho no `check:quick`.
+
+## Onde está cada coisa
+
+`docs/OPERATIONS_INDEX.md` lista os documentos vigentes. Código e testes são a fonte de verdade técnica; Linear é a de trabalho.
