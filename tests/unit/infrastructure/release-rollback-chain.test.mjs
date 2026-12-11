@@ -14,8 +14,9 @@ const pendingFrom = (schema) => selectPendingSections(manifest.map((file) => ({ 
   .map((s) => ({ file: s.file, rollback: rollbackOf(s.file), expectedBefore: s.expectedBefore, expectedAfter: s.expectedAfter }));
 const realRollback = (m) => readSql(m.rollback);
 
-test('contratos dos dez rollbacks reais: oito versionados e dois legados', () => {
+test('contratos dos onze rollbacks reais: nove versionados e dois legados', () => {
   const expected = {
+    'docs/rollback/supabase-financial-di-captures.rollback.sql': { mode: 'versioned', target: 'financial-award-group-contracts-1' },
     'docs/rollback/supabase-financial-invite-integrity.rollback.sql': { mode: 'legacy', target: null },
     'docs/rollback/supabase-financial-demo-pool-integrity.rollback.sql': { mode: 'legacy', target: null },
     'docs/rollback/supabase-financial-split-award.rollback.sql': { mode: 'versioned', target: 'financial-demo-pool-integrity-1' },
@@ -32,9 +33,10 @@ test('contratos dos dez rollbacks reais: oito versionados e dois legados', () =>
 
 test('cadeia atual (demo-pool-integrity-1): rollbacks em ordem inversa com marcadores encadeados', () => {
   const pending = pendingFrom('financial-demo-pool-integrity-1');
-  assert.equal(pending.length, 8);
+  assert.equal(pending.length, 9);
   const plan = planRollbackChain({ pending, origin: 'financial-demo-pool-integrity-1', rollbackSql: realRollback });
   assert.deepEqual(plan.steps.map(({ rollback, before, after, mode }) => [path.basename(rollback), before, after, mode]), [
+    ['supabase-financial-di-captures.rollback.sql', 'financial-di-captures-1', 'financial-award-group-contracts-1', 'versioned'],
     ['supabase-financial-award-group-contracts.rollback.sql', 'financial-award-group-contracts-1', 'financial-split-award-approval-1', 'versioned'],
     ['supabase-financial-split-award-approval.rollback.sql', 'financial-split-award-approval-1', 'financial-lab-scenarios-1', 'versioned'],
     ['supabase-financial-lab-scenarios.rollback.sql', 'financial-lab-scenarios-1', 'financial-negotiation-corporate-decision-1', 'versioned'],
@@ -48,13 +50,14 @@ test('cadeia atual (demo-pool-integrity-1): rollbacks em ordem inversa com marca
   assert.equal(plan.reset_required, false, 'origem e estado final coincidem: sem reset');
 });
 
-test('cadeia real a partir de arandu-10-1: dois legados no fim (invite, demo-pool) e oito versionados', () => {
+test('cadeia real a partir de arandu-10-1: dois legados no fim (invite, demo-pool) e nove versionados', () => {
   const pending = pendingFrom('financial-arandu-10-1');
   assert.deepEqual(pending.map((p) => path.basename(p.file)), ['supabase-financial-invite-integrity.sql', 'supabase-financial-demo-pool-integrity.sql',
     'supabase-financial-split-award.sql', 'supabase-financial-negotiation-rounds.sql', 'supabase-financial-negotiation-rounds-list.sql', 'supabase-financial-negotiation-sod.sql',
-    'supabase-financial-negotiation-corporate-decision.sql', 'supabase-financial-lab-scenarios.sql', 'supabase-financial-split-award-approval.sql', 'supabase-financial-award-group-contracts.sql']);
+    'supabase-financial-negotiation-corporate-decision.sql', 'supabase-financial-lab-scenarios.sql', 'supabase-financial-split-award-approval.sql', 'supabase-financial-award-group-contracts.sql', 'supabase-financial-di-captures.sql']);
   const plan = planRollbackChain({ pending, origin: 'financial-arandu-10-1', rollbackSql: realRollback });
   assert.deepEqual(plan.steps.map(({ rollback, mode, before, after }) => [path.basename(rollback), mode, before, after]), [
+    ['supabase-financial-di-captures.rollback.sql', 'versioned', 'financial-di-captures-1', 'financial-award-group-contracts-1'],
     ['supabase-financial-award-group-contracts.rollback.sql', 'versioned', 'financial-award-group-contracts-1', 'financial-split-award-approval-1'],
     ['supabase-financial-split-award-approval.rollback.sql', 'versioned', 'financial-split-award-approval-1', 'financial-lab-scenarios-1'],
     ['supabase-financial-lab-scenarios.rollback.sql', 'versioned', 'financial-lab-scenarios-1', 'financial-negotiation-corporate-decision-1'],
@@ -132,15 +135,15 @@ test('cadeia direta quebrada ou origem inválida são recusadas', () => {
 test('execução confere o marcador observado após cada arquivo e registra a trilha', () => {
   const pending = pendingFrom('financial-demo-pool-integrity-1');
   const plan = planRollbackChain({ pending, origin: 'financial-demo-pool-integrity-1', rollbackSql: realRollback });
-  let marker = 'financial-award-group-contracts-1';
+  let marker = 'financial-di-captures-1';
   const calls = [];
   const clock = (() => { let t = 0; return () => new Date(Date.UTC(2026, 11, 6, 0, 0, t++)); })();
   const trace = executeRollbackChain({ plan, now: clock,
     rollbackAtomic: (step) => { calls.push(['rollback', step.before]); if (step.before !== marker) throw new Error('guard'); marker = step.after; },
     resetAtomic: () => { throw new Error('não deveria resetar'); },
     readMarker: () => marker });
-  assert.deepEqual(calls.map(([, b]) => b), ['financial-award-group-contracts-1', 'financial-split-award-approval-1', 'financial-lab-scenarios-1', 'financial-negotiation-corporate-decision-1', 'financial-negotiation-sod-1', 'financial-negotiation-rounds-list-1', 'financial-negotiation-rounds-1', 'financial-split-award-1']);
-  assert.equal(trace.length, 8);
+  assert.deepEqual(calls.map(([, b]) => b), ['financial-di-captures-1', 'financial-award-group-contracts-1', 'financial-split-award-approval-1', 'financial-lab-scenarios-1', 'financial-negotiation-corporate-decision-1', 'financial-negotiation-sod-1', 'financial-negotiation-rounds-list-1', 'financial-negotiation-rounds-1', 'financial-split-award-1']);
+  assert.equal(trace.length, 9);
   assert.ok(trace.every((t) => t.result === 'PASS' && t.started_at && t.finished_at && t.expected_before && t.expected_after && t.observed_after === t.expected_after));
 });
 

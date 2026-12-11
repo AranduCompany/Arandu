@@ -96,7 +96,8 @@
     "docs/supabase-financial-negotiation-corporate-decision.sql",
     "docs/supabase-financial-lab-scenarios.sql",
     "docs/supabase-financial-split-award-approval.sql",
-    "docs/supabase-financial-award-group-contracts.sql"
+    "docs/supabase-financial-award-group-contracts.sql",
+    "docs/supabase-financial-di-captures.sql"
   ],
   "existingDatabase": [
     "docs/supabase-sprint1-auth-ownership.sql",
@@ -194,6 +195,7 @@
     "docs/supabase-financial-negotiation-corporate-decision.sql",
     "docs/supabase-financial-lab-scenarios.sql",
     "docs/supabase-financial-split-award-approval.sql",
-    "docs/supabase-financial-award-group-contracts.sql"
+    "docs/supabase-financial-award-group-contracts.sql",
+    "docs/supabase-financial-di-captures.sql"
   ]
 }
