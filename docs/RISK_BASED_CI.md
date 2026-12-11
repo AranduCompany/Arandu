@@ -26,7 +26,7 @@ completo + setup com cache npm em cada um).
 | A | docs funcionais explicitamente listados, estilos/assets | `fast` | audit, `check:all`, build, budgets, assets, SEO, superfície/navegação, smoke Chromium + tour público | banco, Firefox/WebKit, integração |
 | B | views/componentes, E2E, módulos puros **verificados**, testes puros **verificados** | `fast` | A + E2E Chromium desktop/mobile das jornadas alcançadas pelo grafo de imports | banco, Recovery, Firefox/WebKit, integração |
 | C | API e domínio não crítico (`api/`, `lib/api`, demais `lib/finance`) | `fast` + `backend` (paralelos) | B com todas as suítes Chromium + PostgreSQL real (`test:database`: instalação limpa, upgrade, rollback, RLS, corridas transacionais) | Recovery real, Firefox/WebKit integrais, Demo Integration |
-| D | Auth, sessão, permissões, RLS, Storage, Recovery/backup, migrations/SQL, economics/product-terms, deploy/release/Production, workflows/CI, governança, segurança, docs normativos, dependências, **qualquer caminho desconhecido** | `full` + `integration` | matriz integral (3 motores, 5 projetos), banco + export/restore real, deploy-boundaries, apresentação, Demo Integration efêmera | — |
+| D | Auth, sessão, permissões, RLS, Storage, Recovery/backup, migrations/SQL, economics/product-terms, deploy/release/Production, workflows/CI, governança, segurança, dependências, **qualquer caminho desconhecido** | `full` + `integration` | matriz integral (3 motores, 5 projetos), banco + export/restore real, deploy-boundaries, apresentação, Demo Integration efêmera | — |
 
 A classe mais alta prevalece. Renomes avaliam origem e destino; remoções contam.
 Termos críticos no caminho vencem qualquer allowlist. Labels, nomes de branch e
@@ -47,10 +47,10 @@ Um `scripts/test-*.mjs` só é B se `isPureTest` aprovar: imports apenas de
 módulos não críticos de `lib/finance`; sem processos, rede, ambiente ou escrita.
 Os demais testes (API, Auth, RLS, Recovery, CI, governança) continuam D.
 
-Documentação: só `FUNCTIONAL_DOCS` (lista fechada de docs de produto),
-`docs/guides|help/*.md` e notas `docs/claude-*-AAAA-MM-DD.md` são A.
-Guidelines, CLAUDE/AGENTS/CONTRIBUTING, este documento, runbooks, release,
-Recovery, Production, segurança e governança permanecem D.
+Documentação (11/12/2026): todo arquivo `.md` fora de `.github/` e
+`docs/rollback/` é A não passivo, inclusive guideline, CLAUDE/AGENTS/CONTRIBUTING,
+runbooks e remoções. Markdown não é executado; o caminho A ainda roda
+`check:all`, build e smoke, o que cobre testes que leem documentos.
 
 ## Seleção de testes
 
@@ -146,7 +146,7 @@ preparação independente sobreposta, medições e limites estão em
 
 ## Velocity 10 — reclassificação conservadora
 
-A classificação de `package.json` só é reduzida para registros aditivos comprovados de testes novos; cada teste permanece classificado separadamente. Apêndices ao histórico de crescimento alteram o agregado aceito e são D; alterações de limites, baseline ou código de budget também são críticas. A matriz aceita apenas nova seção de inventário M1 em formato fechado sem alterar entradas anteriores. A descoberta unitária exige seleção não vazia e fecha para dependências críticas, dinâmicas ou indisponíveis; atualmente é classe C e todas as unidades continuam executadas por `check:finance`. Contratos de integração normativos permanecem D.
+A classificação de `package.json` só é reduzida para registros aditivos comprovados de testes novos; cada teste permanece classificado separadamente. Apêndices ao histórico de crescimento alteram o agregado aceito e são D; alterações de limites, baseline ou código de budget também são críticas. A descoberta unitária exige seleção não vazia e fecha para dependências críticas, dinâmicas ou indisponíveis; atualmente é classe C e todas as unidades continuam executadas por `check:finance`. Contratos de integração normativos permanecem D.
 
 No push da main, ausência de ancestralidade, SHA incompatível, CI anterior não comprovada, diff vazio ou erro de leitura fazem fallback para D. Pushes da main têm grupos de concorrência por SHA e não cancelam validações uns dos outros. Os quatro contextos continuam verificando os jobs efetivamente executados no SHA integrado. Esta mudança não é prova de release, não cria autorização para Production e não elimina o seed completo da integração crítica. O caminho rápido ainda executa `check:all`: redução de duração aguarda seleção de testes comprovada e medição.
 
