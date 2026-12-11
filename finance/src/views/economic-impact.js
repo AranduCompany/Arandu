@@ -1,0 +1,326 @@
+// Impacto econômico da dívida (ARA-44, Onda 1): estimativa do efeito de um choque
+// no CDI sobre o serviço da dívida DI. Consome somente a API já existente
+// (POST economic-twin/di-impact), que não grava nada. Premissas declaradas pela
+// empresa são enviadas como premissas; nada aqui é valor contratual ou ação.
+
+import { el, icon, formatDate, formatDateTime, todayIso, textSpan } from '../core.js';
+import { card, button, field, emptyState, errorState, loading, onSubmit, mutedText } from '../ui.js';
+import { loadEntities, entityName } from './entities.js';
+import {
+  IMPACT_BOUNDARY, CALCULATION_COPY, PREMISE_SYSTEMS, baselineReasonText, exposureReasonText, covenantReasonText,
+  premiseFromForm, shockFromForm, windowFromForm, holidaysText, brl, ratePercent, coveragePercent
+} from '../../../lib/finance/economic-impact-copy.mjs';
+
+const DEFAULT_SHOCK = '1';
+const DEFAULT_WINDOW = 21;
+
+function input(attrs) { return el('input', { class: 'input', ...attrs }); }
+
+function definitions(rows) {
+  return el('dl', { class: 'impact-defs' }, rows.flatMap(([label, value]) => [
+    el('dt', { text: label }),
+    el('dd', { text: value })
+  ]));
+}
+
+function table(headers, rows, label) {
+  return el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact', 'aria-label': label }, [
+    el('thead', {}, el('tr', {}, headers.map((text) => el('th', { scope: 'col', text })))),
+    el('tbody', {}, rows.map((cells) => el('tr', {}, cells.map(([text, attrs]) => el('td', { ...(attrs || {}), text })))))
+  ]));
+}
+
+function callout(tone, text) {
+  return el('p', { class: `callout callout-${tone} compact` }, [icon('info', { size: 14 }), textSpan(text)]);
+}
+
+export async function economicImpact(ctx) {
+  const entities = await loadEntities(ctx);
+  ctx.header({
+    title: 'Impacto econômico da dívida',
+    subtitle: 'Quanto um choque no CDI mudaria o serviço da dívida DI. Estimativa sob premissas declaradas, com a data de coleta de cada dado.'
+  });
+  const root = el('div', { class: 'stack economic-impact' });
+  const results = el('div', { class: 'stack', 'aria-live': 'polite' });
+  // Premissas valem para um recorte (entidade e data). Ao trocar o recorte, elas são descartadas.
+  let premises = {};
+  let premisesKey = null;
+
+  if (!entities.available || !entities.rows.length) {
+    root.append(emptyState({
+      title: 'Nenhuma entidade disponível',
+      iconName: 'layers',
+      text: 'A leitura de impacto precisa de uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.'
+    }));
+    return root;
+  }
+
+  const entitySelect = el('select', { class: 'input', name: 'legal_entity_id' }, entities.rows.map((row) => el('option', { value: row.id, text: entityName(entities, row.id) })));
+  const asOf = input({ type: 'date', name: 'as_of', max: todayIso(), value: todayIso(), required: true });
+  const shock = input({ type: 'text', name: 'shock_pp', inputmode: 'decimal', value: DEFAULT_SHOCK, placeholder: 'Ex.: 1 ou 0,5' });
+  const windowDays = input({ type: 'number', name: 'window_business_days', min: '5', max: '252', step: '1', value: String(DEFAULT_WINDOW) });
+  const holidays = input({ type: 'text', name: 'holidays', value: 'nenhum', placeholder: 'nenhum, ou AAAA-MM-DD separadas por vírgula' });
+  const message = el('p', { id: 'impact-message', class: 'field-error', role: 'alert', hidden: true });
+  const submit = button('Calcular impacto', { variant: 'primary', type: 'submit', iconName: 'arrowRight' });
+
+  const form = el('form', { class: 'card-body impact-form', novalidate: 'novalidate' }, [
+    el('div', { class: 'impact-form-grid' }, [
+      field({ label: 'Entidade', control: entitySelect, required: true }),
+      field({ label: 'Data de corte', control: asOf, required: true, hint: 'Até hoje. A leitura usa só o que se sabia nesta data.' }),
+      field({ label: 'Choque no CDI (p.p.)', control: shock, hint: 'Somado ao CDI observado. Até 4 casas decimais.' }),
+      field({ label: 'Janela de referência (dias úteis)', control: windowDays, hint: 'De 5 a 252 dias úteis.' }),
+      field({ label: 'Feriados da janela', control: holidays, hint: 'Feriado não declarado não é presumido.', className: 'impact-wide' })
+    ]),
+    message,
+    el('div', { class: 'form-actions' }, [submit])
+  ]);
+
+  function readBase() {
+    const shockValue = shockFromForm(shock.value);
+    const windowValue = windowFromForm(windowDays.value);
+    const holidayValue = holidaysText(holidays.value);
+    const errors = [!asOf.value ? 'Data de corte: informe a data.' : null, shockValue.ok ? null : shockValue.error,
+      windowValue.ok ? null : windowValue.error, holidayValue.ok ? null : holidayValue.error].filter(Boolean);
+    if (errors.length) return { ok: false, errors };
+    return { ok: true, entity: entitySelect.value, asOf: asOf.value, shock: shockValue.value, window: windowValue.value, holidays: holidayValue.value };
+  }
+
+  async function calculate() {
+    const base = readBase();
+    if (!base.ok) {
+      message.textContent = base.errors.join(' ');
+      message.hidden = false;
+      return;
+    }
+    message.hidden = true;
+    const key = `${base.entity}|${base.asOf}`;
+    if (key !== premisesKey) { premises = {}; premisesKey = key; }
+    results.replaceChildren(loading('Calculando o impacto com a data de corte escolhida…'));
+    const query = new URLSearchParams({ organization_id: ctx.organization.id, legal_entity_id: base.entity, as_of: base.asOf });
+    const body = {
+      shock_pp: base.shock,
+      window_business_days: base.window,
+      holidays: base.holidays,
+      ...(Object.keys(premises).length ? { premises } : {})
+    };
+    try {
+      const result = await ctx.send(`economic-twin/di-impact?${query}`, body);
+      results.replaceChildren(...render(result));
+    } catch (error) {
+      results.replaceChildren(error.status === 404
+        ? emptyState({ title: 'Entidade indisponível', iconName: 'layers', text: 'Esta entidade não está disponível para a sua conta.' })
+        : errorState({ title: 'Não foi possível calcular o impacto', error, onRetry: calculate }));
+    }
+  }
+
+  onSubmit(form, (event) => { event.preventDefault(); return calculate(); });
+
+  function render(result) {
+    const out = [];
+    out.push(statusCard(result));
+    out.push(baseCard(result));
+    if (result.totals) out.push(totalsCard(result));
+    if (result.maturities?.length) out.push(maturitiesCard(result));
+    out.push(exposuresCard(result));
+    out.push(coverageCard(result));
+    out.push(covenantCard(result));
+    out.push(card({ title: 'Limites desta leitura', body: [mutedText(IMPACT_BOUNDARY)] }));
+    return out;
+  }
+
+  function statusCard(result) {
+    const status = result.calculation?.status;
+    const copy = CALCULATION_COPY[status] || { tone: 'attention', title: 'Leitura indisponível', text: 'O resultado não pôde ser interpretado. Tente novamente.' };
+    const lines = [callout(copy.tone === 'info' ? 'info' : 'attention', `${copy.title}. ${copy.text}`)];
+    if (status === 'baseline_unavailable') lines.push(mutedText(baselineReasonText(result.calculation.reason)));
+    if (result.source_status === 'unavailable') lines.push(callout('attention', 'Não foi possível consultar a série oficial do CDI agora. Isto não é zero: a leitura fica sem linha de base.'));
+    return card({ title: 'Estado do cálculo', body: lines });
+  }
+
+  function baseCard(result) {
+    const base = result.baseline;
+    const alt = result.alternative;
+    const rows = [
+      ['CDI de referência (anualizado)', base ? ratePercent(base.annual_di_pct) : 'Não informado'],
+      ['Janela de referência', base ? `${base.window_business_days} dias úteis, de ${formatDate(base.window_from)} a ${formatDate(base.window_to)}` : 'Não informado'],
+      ['Coleta do CDI usada', base?.collected_at ? formatDateTime(base.collected_at) : 'Não informado'],
+      ['Fonte', base ? base.source : 'Banco Central do Brasil, série do CDI (SGS 12)'],
+      ['CDI com o choque', alt ? `${ratePercent(alt.annual_di_pct)} (choque de ${alt.shock_pp} p.p.)` : 'Não calculado']
+    ];
+    return card({
+      title: 'Cenários de CDI',
+      subtitle: 'Premissa: taxa constante no horizonte. Selic não é convertida em CDI.',
+      body: [definitions(rows), mutedText('Cenário base usa o CDI observado; o cenário com choque soma o choque declarado.')]
+    });
+  }
+
+  function totalsCard(result) {
+    const t = result.totals;
+    // Principal não tem cenário próprio na leitura: só a diferença é informada.
+    const rows = [
+      [['Serviço da dívida (parcelas)', { 'data-label': 'Medida' }], [brl(t.baseline_installments), { 'data-label': 'Cenário base' }], [brl(t.alternative_installments), { 'data-label': 'Com choque' }], [brl(t.delta_installments), { 'data-label': 'Diferença' }]],
+      [['Juros', { 'data-label': 'Medida' }], [brl(t.baseline_interest), { 'data-label': 'Cenário base' }], [brl(t.alternative_interest), { 'data-label': 'Com choque' }], [brl(t.delta_interest), { 'data-label': 'Diferença' }]],
+      [['Principal', { 'data-label': 'Medida' }], ['Não se aplica', { 'data-label': 'Cenário base' }], ['Não se aplica', { 'data-label': 'Com choque' }], [brl(t.delta_principal), { 'data-label': 'Diferença' }]]
+    ];
+    return card({
+      title: 'Totais no horizonte',
+      subtitle: `Saldo comprovado ${brl(t.outstanding)} · horizonte de ${t.horizon_months} meses · último vencimento ${formatDate(t.last_period_end)}`,
+      body: [table(['Medida', 'Cenário base', 'Com choque', 'Diferença'], rows, 'Totais no horizonte'), mutedText('Valores em reais, estimados com as premissas declaradas. Não são realizados.')]
+    });
+  }
+
+  function maturitiesCard(result) {
+    const rows = result.maturities.map((row) => [
+      [formatDate(row.period_end), { 'data-label': 'Vencimento' }],
+      [brl(row.baseline_installment), { 'data-label': 'Parcela base' }],
+      [brl(row.alternative_installment), { 'data-label': 'Parcela com choque' }],
+      [brl(row.delta_installment), { 'data-label': 'Diferença' }]
+    ]);
+    return card({ title: 'Vencimentos afetados', body: [table(['Vencimento', 'Parcela base', 'Parcela com choque', 'Diferença'], rows, 'Vencimentos afetados')] });
+  }
+
+  function exposuresCard(result) {
+    const e = result.exposures || { eligible: [], incomplete: [], excluded: [], counts: { eligible: 0, incomplete: 0, excluded: 0 } };
+    const label = (index) => `Exposição ${index + 1}`;
+    const body = [];
+    body.push(el('p', { class: 'muted small', text: `Elegíveis: ${e.counts.eligible} · incompletas: ${e.counts.incomplete} · excluídas: ${e.counts.excluded}. Ausência de dado não vira zero.` }));
+
+    if (e.eligible.length) {
+      body.push(table(['Exposição', 'Saldo registrado', 'Diferença nas parcelas', 'Prazo declarado'], e.eligible.map((row, index) => [
+        [label(index), { 'data-label': 'Exposição' }],
+        [brl(row.outstanding), { 'data-label': 'Saldo' }],
+        [brl(row.impact?.delta_installments), { 'data-label': 'Diferença' }],
+        [row.impact ? `${row.impact.horizon_months} meses` : 'Não informado', { 'data-label': 'Prazo' }]
+      ]), 'Exposições elegíveis'));
+    }
+
+    if (e.incomplete.length) {
+      body.push(el('h3', { class: 'impact-subhead', text: 'Incompletas' }));
+      body.push(el('ul', { class: 'impact-list', role: 'list' }, e.incomplete.map((row, index) => el('li', {}, [
+        el('strong', { text: label(e.eligible.length + index) }),
+        textSpan(` · ${exposureReasonText(row.reason)}`)
+      ]))));
+      const pending = e.incomplete.map((row, index) => ({ row, name: label(e.eligible.length + index) })).filter((item) => item.row.reason === 'schedule_premises_missing');
+      if (pending.length) body.push(premiseForm(pending));
+    }
+
+    if (e.excluded.length) {
+      body.push(el('h3', { class: 'impact-subhead', text: 'Excluídas' }));
+      body.push(el('ul', { class: 'impact-list', role: 'list' }, e.excluded.map((row, index) => el('li', {}, [
+        el('strong', { text: label(e.eligible.length + e.incomplete.length + index) }),
+        textSpan(` · ${exposureReasonText(row.reason)}`)
+      ]))));
+    }
+
+    if (!e.eligible.length && !e.incomplete.length && !e.excluded.length) {
+      body.push(emptyState({ title: 'Nenhuma exposição ao DI nesta data', iconName: 'layers', text: 'Não há facility em CDI registrada até a data de corte. Isto não é um zero de impacto: é ausência de exposição registrada.' }));
+    }
+    return card({ title: 'Exposições ao CDI', body });
+  }
+
+  function premiseForm(pending) {
+    const blocks = pending.map(({ row, name }) => {
+      const start = input({ type: 'date', name: 'startDate', max: todayIso(), 'aria-label': `${name}: início do cronograma` });
+      const term = input({ type: 'number', name: 'termMonths', min: '1', max: '360', step: '1', 'aria-label': `${name}: prazo em meses` });
+      const system = el('select', { class: 'input', name: 'system', 'aria-label': `${name}: sistema de amortização` }, [
+        el('option', { value: '', text: 'Escolha o sistema' }),
+        ...PREMISE_SYSTEMS.map((item) => el('option', { value: item.value, text: item.label }))
+      ]);
+      const holidaysField = input({ type: 'text', name: 'holidays', value: 'nenhum', 'aria-label': `${name}: feriados` });
+      const source = input({ type: 'text', name: 'source', placeholder: 'Ex.: contrato, cláusula 4.1', 'aria-label': `${name}: fonte` });
+      return el('fieldset', { class: 'impact-premise', 'data-facility': row.facility_id }, [
+        el('legend', { text: `${name}: cronograma declarado` }),
+        el('div', { class: 'impact-form-grid' }, [
+          field({ label: 'Início do cronograma', control: start }),
+          field({ label: 'Prazo (meses)', control: term }),
+          field({ label: 'Sistema', control: system }),
+          field({ label: 'Feriados', control: holidaysField, hint: 'nenhum, ou datas AAAA-MM-DD' }),
+          field({ label: 'Fonte da premissa', control: source, className: 'impact-wide' })
+        ])
+      ]);
+    });
+    // Premissas do formulário: declaração da empresa, não valor contratual.
+    const premiseMessage = el('p', { class: 'field-error', role: 'alert', hidden: true });
+    const premiseSubmit = button('Usar premissas e recalcular', { variant: 'secondary', type: 'submit' });
+    const premiseFormNode = el('form', { class: 'impact-premises', novalidate: 'novalidate' }, [
+      el('p', { class: 'callout callout-info compact' }, [icon('info', { size: 14 }), textSpan('Estas são premissas declaradas por você para o cálculo. Não são o cronograma contratual e não substituem o contrato.')]),
+      ...blocks,
+      premiseMessage,
+      el('div', { class: 'form-actions' }, [premiseSubmit])
+    ]);
+    onSubmit(premiseFormNode, (event) => {
+      event.preventDefault();
+      const errors = [];
+      const next = {};
+      for (const fieldset of premiseFormNode.querySelectorAll('fieldset.impact-premise')) {
+        const values = Object.fromEntries([...fieldset.querySelectorAll('input,select')].map((node) => [node.name, node.value]));
+        if (!values.startDate && !values.termMonths && !values.system && !values.source) continue;
+        const parsed = premiseFromForm(values);
+        if (!parsed.ok) errors.push(...parsed.errors);
+        else next[fieldset.dataset.facility] = parsed.premise;
+      }
+      if (errors.length) {
+        premiseMessage.textContent = [...new Set(errors)].join(' ');
+        premiseMessage.hidden = false;
+        return;
+      }
+      if (!Object.keys(next).length) {
+        premiseMessage.textContent = 'Preencha o cronograma de pelo menos uma exposição.';
+        premiseMessage.hidden = false;
+        return;
+      }
+      premises = { ...premises, ...next };
+      return calculate();
+    });
+    return premiseFormNode;
+  }
+
+  function coverageCard(result) {
+    const c = result.coverage;
+    if (!c) return card({ title: 'Cobertura', body: [mutedText('Sem leitura de cobertura nesta resposta.')] });
+    const rows = [
+      ['Saldo registrado em CDI', brl(c.di_registered_outstanding_brl)],
+      ['Saldo elegível para o cálculo', brl(c.eligible_outstanding_brl)],
+      ['Cobertura do saldo elegível', coveragePercent(c.ratio_bps)],
+      ['Exposições incompletas', String(c.incomplete_count)],
+      ['Exposições excluídas', String(c.excluded_count)],
+      ['Saldos não informados', String(c.unknown_balance_count)]
+    ];
+    return card({ title: 'Cobertura', subtitle: 'Quanto do saldo em CDI entrou no cálculo.', body: [definitions(rows)] });
+  }
+
+  function covenantCard(result) {
+    const stress = result.covenant_stress;
+    if (!stress) {
+      return card({ title: 'Folga de covenant', body: [mutedText('Nenhuma premissa de covenant nesta leitura. A folga não foi calculada; isto não indica conformidade.')] });
+    }
+    const body = [];
+    if (stress.labels?.compliance_determination === false) body.push(callout('info', 'Margem estimada sob premissas declaradas. Não determina conformidade: a revisão do período continua humana.'));
+    for (const item of stress.covenants || []) {
+      const name = item.registered?.title || 'Covenant';
+      if (item.status !== 'evaluated') {
+        body.push(el('p', {}, [textSpan(`${name}: ${covenantReasonText(item.reason)}`)]));
+        continue;
+      }
+      body.push(el('div', { class: 'impact-covenant' }, [
+        el('strong', { text: name }),
+        definitions([
+          ['Índice no cenário base', `${item.baseline.ratio} (${item.baseline.status === 'within_threshold' ? 'dentro do limite' : 'fora do limite'})`],
+          ['Índice com o choque', `${item.alternative.ratio} (${item.alternative.status === 'within_threshold' ? 'dentro do limite' : 'fora do limite'})`],
+          ['Limite registrado', `${item.registered.operator === 'le' ? 'até' : item.registered.operator} ${item.registered.threshold}`],
+          ['Folga no cenário com choque', item.alternative.headroom],
+          ['Fórmula', item.formula.expression]
+        ]),
+        item.crosses_threshold_under_alternative ? callout('attention', 'Sob o choque, o índice cruza o limite. Isto é uma estimativa para revisão humana.') : null
+      ]));
+    }
+    return card({ title: 'Folga de covenant', subtitle: 'Estimativa com premissas declaradas do numerador e de outros componentes.', body });
+  }
+
+  root.append(
+    card({ title: 'Recorte da leitura', subtitle: 'Escolha a entidade, a data de corte e o choque. Nada é gravado.', body: [form] }),
+    results
+  );
+  results.replaceChildren(mutedText('Escolha o recorte e calcule para ver o impacto no serviço da dívida.'));
+  return root;
+}
