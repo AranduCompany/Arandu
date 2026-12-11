@@ -34,7 +34,18 @@ let history = [];
 let sent = [];
 let entityRows = [{ id: ENT }];
 
-globalThis.fetch = async (url) => {
+// Simula o PostgREST: `db-max-rows` do servidor corta a resposta mesmo quando o cliente pede mais,
+// e `Content-Range` informa o total real somente com `Prefer: count=exact`.
+let serverMaxRows = null;
+function respond(rows, init) {
+  const prefer = String(init?.headers?.Prefer ?? init?.headers?.prefer ?? '');
+  const served = serverMaxRows === null ? rows : rows.slice(0, serverMaxRows);
+  const total = prefer.includes('count=exact') ? String(rows.length) : '*';
+  const range = served.length ? `0-${served.length - 1}/${total}` : `*/${total}`;
+  return new Response(JSON.stringify(served), { status: 200, headers: { 'Content-Type': 'application/json', 'Content-Range': range } });
+}
+
+globalThis.fetch = async (url, init) => {
   const entry = { url: String(url) };
   sent.push(entry);
   let body = [];
@@ -44,7 +55,7 @@ globalThis.fetch = async (url) => {
   else if (entry.url.includes('fin_contract_versions?select=')) body = versions;
   else if (entry.url.includes('fin_facility_balances?select=')) body = balances;
   else if (entry.url.includes('fin_facility_history?select=')) body = history;
-  return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  return respond(body, init);
 };
 
 const okDeps = { requireUser: async () => ({ user: { id: ACTOR }, accessToken: 'user-jwt', headers: {} }), enforceRateLimit: async () => {} };
@@ -63,6 +74,7 @@ async function rejects(url, status, code, deps) {
   });
 }
 function reset() {
+  serverMaxRows = null;
   kind = 'BUYER';
   organizationRows = null;
   entityRows = [{ id: ENT }];
@@ -196,6 +208,31 @@ reset();
 {
   history = Array.from({ length: 10000 }, () => ({ facility_id: FAC_CDI, organization_id: ORG, changed_at: '2026-11-10T00:00:00Z', previous: { status: 'active' } }));
   await rejects(`${base}&as_of=2026-10-31`, 422, 'di_snapshot_too_large');
+}
+
+// ---------------------------------------------------------- regressões (endurecimento)
+// Teto de linhas do servidor abaixo do limite declarado: resposta cortada não pode virar snapshot completo.
+reset();
+serverMaxRows = 1;
+await rejects(`${base}&as_of=2026-10-31`, 502, 'operational_response_truncated');
+serverMaxRows = null;
+
+// UUID de entidade em maiúsculas é aceito pela rota e precisa encontrar as mesmas facilities.
+reset();
+{
+  const res = await call(`${base.replace(ENT, ENT.toUpperCase())}&as_of=2026-10-31`);
+  assert.equal(res.payload.scope.legal_entity_id, ENT, 'entidade normalizada');
+  assert.equal(res.payload.exposures.find((row) => row.facility_id === FAC_CDI)?.classification, 'calculable_di_252');
+  assert.equal(res.payload.summary.consolidated_di_exposure.by_currency.BRL, '2500000.00');
+}
+
+// Ausência de exposição DI não é exposição zero consolidada.
+reset();
+facilities = [];
+{
+  const res = await call(`${base}&as_of=2026-10-31`);
+  assert.equal(res.payload.summary.consolidated_di_exposure.status, 'no_di_exposure_registered');
+  assert.equal(res.payload.summary.consolidated_di_exposure.by_currency, null);
 }
 
 console.log('test-economic-twin-api: ok');
