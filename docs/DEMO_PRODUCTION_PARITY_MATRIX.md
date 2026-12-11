@@ -6,7 +6,7 @@ A Demo canônica (`ARANDU_ENV=demo`) é o mesmo build da `main` ligado a um Supa
 
 **Estado hospedado da Demo canônica:** `ASSIGNED_PENDING_EVIDENCE` — atribuição ativa registrada; falta evidência hospedada (deploy, seed, doctor, canary).
 
-**Denominador:** 31 capacidades. Verificadas localmente: 31. Parciais: 0. Limitadas pelo ambiente: 0. Não representadas: 0. Bloqueadas: 0.
+**Denominador:** 32 capacidades. Verificadas localmente: 31. Parciais: 1. Limitadas pelo ambiente: 0. Não representadas: 0. Bloqueadas: 0.
 
 | ID | Capacidade | Rotas (Oficial = Demo) | Recursos da API | Cobertura do dataset | Estado local | Lacuna / limitação |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -28,6 +28,7 @@ A Demo canônica (`ARANDU_ENV=demo`) é o mesmo build da `main` ligado a um Supa
 | PRT-CONTRACTS | Contratos e renovações | `/finance/contracts.html` | `contracts`, `contract-terms`, `contract-fact-suggestions` | “Contrato de adquirência vigente”; “Contrato de crédito em janela de renovação”; “Marco de renovação D-90 registrado pelo cron” | `PARITY_VERIFIED` | — |
 | PRT-DEBT | Dívida, limites, garantias e saldos | `/finance/portfolio.html` | `facilities`, `facility-balances`, `portfolio` | “Portfolio com limite, uso e saldo documentados” | `PARITY_VERIFIED` | — |
 | PRT-COVENANTS | Covenants e obrigações | `/finance/covenants.html` | `covenants/open` | “Covenants: conforme, aguardando dados e waiver” | `PARITY_VERIFIED` | — |
+| PRT-ECO-IMPACT | Impacto econômico da dívida: cenários de CDI com premissas declaradas | `/finance/economic-impact.html` | `economic-twin` | — | `PARITY_PARTIAL` | Dataset de impacto (facilities em CDI com termos, série SGS capturada e premissas) entra no seed da Demo canônica (Onda 2) |
 | PRT-FEES | Tarifas bancárias contratadas × observadas | `/finance/fees.html` | `fees/schedules`, `fees/observe`, `fees/verify` | “Fee Intelligence com observação e referência contratada” | `PARITY_VERIFIED` | — |
 | PRT-SPEND | Spend por moeda e tipo | `/finance/spend.html` | `spend` | “Spend por moeda/tipo, com e sem reconciliação”; “Spend preserva USD estimado sem conversão” | `PARITY_VERIFIED` | — |
 | PRT-VALUE | Valor e savings com metodologia | `/finance/value.html` | `value` | “Valor de procurement com metodologia e registro sem cálculo” | `PARITY_VERIFIED` | — |

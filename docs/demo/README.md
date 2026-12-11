@@ -132,3 +132,15 @@ CRON_SECRET só 34 checks e cobertura incompleta. A paridade com o produto
 oficial é verificada por `npm run check:demo-parity`
 ([matriz](../DEMO_PRODUCTION_PARITY_MATRIX.md)). Os 29 históricos não validam
 as adições Portfolio/Fee/USD da #137.
+
+## Roteiro econômico: evento → contratos → serviço da dívida → covenant
+
+Roteiro de 5 minutos para a tela **Impacto econômico** (Portfólio financeiro). Dados fictícios da Vitta Foods, com premissas declaradas na própria tela. Não é notícia real nem previsão: o choque é uma hipótese para medir o efeito.
+
+1. **Evento.** Uma decisão hipotética de política monetária sobe o CDI em 1 p.p. Pergunta da tesouraria: quanto isso muda o serviço da dívida em CDI?
+2. **Contratos.** Entre como Juliana Ramos (Gerente de Tesouraria) e abra *Portfólio financeiro → Impacto econômico*. Entidade: Vitta Foods S.A.; data de corte: hoje; choque: 1 p.p. Mostre a exposição elegível (linha vigente do Atlas Bank, indexada ao CDI com spread de 3,40% a.a.) e o saldo registrado, com a data de coleta da série oficial.
+3. **Serviço da dívida.** Compare o cenário base com o choque: parcelas, juros e a diferença no horizonte. Mostre os vencimentos afetados. Explique que o CDI observado é usado no cenário base e que a Selic não é convertida em CDI.
+4. **Premissa faltando.** Se a exposição estiver incompleta por falta de cronograma, a tela não presume prazo nem sistema. Preencha início, prazo, sistema e fonte no formulário e recalcule. Diga que isso é premissa declarada pela empresa, não o cronograma do contrato.
+5. **Covenant.** A folga de covenant só é calculada quando há premissas de covenant. Hoje a tela mostra "não calculada" e não indica conformidade. Diga que a revisão do período continua humana.
+
+Limites a dizer em voz alta: é estimativa, não é valor realizado, não aprova nem recomenda nenhuma ação. Sem captura da série na data de corte, a tela mostra linha de base indisponível e não um total. Isso vale para cortes passados até que a leitura histórica de capturas esteja disponível.
