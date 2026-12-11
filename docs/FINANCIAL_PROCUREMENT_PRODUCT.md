@@ -200,11 +200,11 @@ juridicamente.
 | --- | --- |
 | O que o Arandu Finance faz hoje? | este documento |
 | O que ele não faz? | [`FINANCIAL_PRODUCT_BOUNDARIES.md`](FINANCIAL_PRODUCT_BOUNDARIES.md) |
-| Como subir um piloto? | [`FINANCIAL_PILOT_ENVIRONMENT.md`](FINANCIAL_PILOT_ENVIRONMENT.md) |
+| Como subir um piloto? | `FINANCIAL_PILOT_ENVIRONMENT.md` |
 | Como criar empresa, provedor e a primeira RFQ? | [`FINANCIAL_MVP_RUNBOOK.md`](FINANCIAL_MVP_RUNBOOK.md) |
-| Como operar o piloto? | [`FINANCIAL_PILOT_PLAYBOOK.md`](FINANCIAL_PILOT_PLAYBOOK.md) e [`FIRST_FINANCIAL_PILOT.md`](FIRST_FINANCIAL_PILOT.md) |
-| Como diagnosticar um problema? | [`FINANCIAL_PILOT_SUPPORT.md`](FINANCIAL_PILOT_SUPPORT.md) |
-| O piloto pode começar? | [`FINANCIAL_PILOT_GO_NOGO.md`](FINANCIAL_PILOT_GO_NOGO.md) |
+| Como operar o piloto? | `FINANCIAL_PILOT_PLAYBOOK.md` e `FIRST_FINANCIAL_PILOT.md` |
+| Como diagnosticar um problema? | `FINANCIAL_PILOT_SUPPORT.md` |
+| O piloto pode começar? | `FINANCIAL_PILOT_GO_NOGO.md` |
 | O que depende do fundador? | [`FINANCIAL_OWNER_ACTIONS.md`](FINANCIAL_OWNER_ACTIONS.md) |
 | O que depende de advogado? | [`FINANCIAL_LEGAL_REVIEW_REQUIRED.md`](FINANCIAL_LEGAL_REVIEW_REQUIRED.md) |
 | Como os dados são tratados? | [`FINANCIAL_DATA_CLASSIFICATION.md`](FINANCIAL_DATA_CLASSIFICATION.md) |

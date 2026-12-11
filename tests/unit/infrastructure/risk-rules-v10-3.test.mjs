@@ -21,12 +21,15 @@ test('import() literal de módulo permitido entra no fechamento; demais formas f
   ]) assert.equal(risk(TEST, { [TEST]: base + injection }), 'D', injection);
 });
 
-test('docs narrativos de produto são A não passivo; normativos e críticos seguem D', () => {
+test('markdown é A não passivo, inclusive normativo e remoção; .github/ e docs/rollback/ seguem D', () => {
   assert.equal(risk('docs/ARANDU_11_2_EXPERIENCE.md'), 'A');
   assert.equal(risk('docs/experience/arandu-11-1/notes.md'), 'A');
   for (const doc of ['docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md', 'docs/ARANDU_12_SECURITY_CLOSURE.md', 'docs/ARANDU_14_RELEASE.md',
-    'docs/ARANDU_10_PG16_RECOVERY.md', 'docs/NEW_THING.md', 'docs/ops/RUNBOOK.md', 'docs/RISK_BASED_CI.md']) assert.equal(risk(doc), 'D', doc);
-  assert.equal(risk('docs/ARANDU_11_2_EXPERIENCE.md', {}, 'removed'), 'D', 'remoção segue fechada');
+    'docs/ARANDU_10_PG16_RECOVERY.md', 'docs/NEW_THING.md', 'docs/ops/RUNBOOK.md', 'docs/RISK_BASED_CI.md', 'CLAUDE.md', 'AGENTS.md']) assert.equal(risk(doc), 'A', doc);
+  assert.equal(risk('docs/ARANDU_11_2_EXPERIENCE.md', {}, 'removed'), 'A', 'remoção de markdown é A');
+  assert.equal(risk('.github/pull_request_template.md'), 'D');
+  assert.equal(risk('docs/rollback/notes.md'), 'D');
+  assert.equal(risk('docs/supabase-new.sql', {}, 'added'), 'D');
 });
 
 test('capturas raster em docs são passivas; SVG/HTML continuam fechados', () => {

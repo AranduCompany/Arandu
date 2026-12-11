@@ -15,7 +15,7 @@ const requiredFiles = [
   '.github/dependabot.yml',
   '.github/workflows/ci.yml',
   'docs/OPERATIONS_INDEX.md',
-  'docs/BRANCH_PROTECTION.md',
+  'docs/MERGE_FLOW.md',
   'docs/REPOSITORY_HYGIENE.md',
   'docs/VERSIONING.md',
   'ops/release-evidence.json',
@@ -192,14 +192,13 @@ if (exists('ops/release-evidence.json')) {
   }
 }
 
-// Merge só com os quatro gates verdes no HEAD exato (incidente da #118).
+// Merge só com os quatro checks verdes no HEAD exato (garantido pelo ruleset).
 if (exists('.github/pull_request_template.md')) {
   const template = read('.github/pull_request_template.md');
-  for (const required of ['npm run merge:gates', 'HEAD exato', 'database', 'deploy-boundaries', 'validate', 'presentation']) {
+  for (const required of ['HEAD exato', 'database', 'deploy-boundaries', 'validate', 'presentation']) {
     if (!template.includes(required)) problems.push(`.github/pull_request_template.md: regra de merge sem "${required}".`);
   }
 }
-if (exists('CONTRIBUTING.md') && !read('CONTRIBUTING.md').includes('npm run merge:gates')) problems.push('CONTRIBUTING.md: regra de merge no HEAD exato ausente.');
 
 console.log('Arandu Governance Check');
 console.log(`Arquivos obrigatórios: ${requiredFiles.length}`);

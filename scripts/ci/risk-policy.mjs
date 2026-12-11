@@ -9,9 +9,9 @@ import { PRODUCT_E2E } from '../e2e-suites.mjs';
 //     Chromium + PostgreSQL real (schema, RLS, rollback, transações). Sem
 //     Recovery real, Firefox/WebKit integrais e Demo Integration.
 // D — crítico: Auth, sessão, permissões, RLS, Storage, Recovery, migrations,
-//     integridade econômica, deploy, workflows/CI, governança, documentos
-//     normativos e QUALQUER caminho desconhecido. Matriz integral + Demo
-//     Integration efêmera.
+//     integridade econômica, deploy, workflows/CI, governança e QUALQUER
+//     caminho desconhecido. Matriz integral + Demo Integration efêmera.
+//     Markdown fora de .github/ e docs/rollback/ não é executado e é A.
 // A classe mais alta prevalece. Renomes avaliam origem e destino; remoções
 // contam. Pureza é verificada no conteúdo do candidato, não presumida pelo nome.
 const rank = { A: 0, B: 1, C: 2, D: 3 };
@@ -29,6 +29,7 @@ const CRITICAL = /(?:auth|session|cookie|permission|rls|recovery|restore|backup|
 const CRITICAL_PREFIX = /^(?:\.github\/|scripts\/ci\/|scripts\/ci-demo\/|docs\/rollback\/|supabase\/)/;
 const CRITICAL_FILE = /^(?:package(?:-lock)?\.json|\.npmrc|vercel\.json|vite\.config\.[cm]?js|playwright(?:\.[a-z]+)?\.config\.js|CLAUDE\.md|AGENTS\.md|CONTRIBUTING\.md|SECURITY\.md)$/;
 const SQL = /\.sql$/i;
+const MARKDOWN_DOC = /^(?!\.github\/|docs\/rollback\/)[A-Za-z0-9_./-]+\.md$/;
 
 // Módulos de lib/finance cuja função é organizar/apresentar estados já
 // autorizados. Só ficam em B se o conteúdo do candidato passar em isPureModule.
@@ -213,6 +214,11 @@ function registeredInFinanceCheck(file, readSource) {
 }
 
 function classifyPath(path, { status, readSource }) {
+  // Markdown não é executado: qualquer .md (inclusive instruções de agente,
+  // guideline, runbooks e remoções) é A não passivo, que ainda roda check:all,
+  // build e smoke. Exceções: .github/ e docs/rollback/ seguem críticos.
+  if (/^(?:README|CHANGELOG)\.md$/.test(path)) return { risk: 'A', why: 'explanatory doc' };
+  if (MARKDOWN_DOC.test(path)) return { risk: 'A', why: 'markdown documentation (not executed)' };
   if (CRITICAL_PREFIX.test(path) || CRITICAL_FILE.test(path) || SQL.test(path) || CRITICAL.test(path)) {
     return { risk: 'D', why: 'critical surface' };
   }
@@ -265,9 +271,7 @@ export function classifyChanges(changes, { readSource = () => null, readBase = (
     paths.forEach((path, index) => {
       if (typeof path !== 'string' || !path || path.startsWith('/') || path.split('/').includes('..')) throw new Error('Invalid change path');
       const previous = change.status === 'renamed' && index === 1;
-      const result = path === 'docs/IMPLEMENTATION_MATRIX.md' && change.status === 'modified' && isAppendOnlyImplementationRecord(readBase(path), readSource(path))
-        ? { risk: 'B', why: 'append-only M1 implementation inventory; existing claims unchanged' }
-        : path === 'package.json' && change.status === 'modified' && isAdditiveTestRegistration(readBase(path), readSource(path), changes)
+      const result = path === 'package.json' && change.status === 'modified' && isAdditiveTestRegistration(readBase(path), readSource(path), changes)
         ? { risk: 'A', why: 'additive registration of independently classified new tests' }
         : classifyPath(path, { status: previous ? 'removed' : change.status, readSource });
       reasons.push({ path, status: change.status, ...(previous ? { previous: true } : {}), risk: result.risk, why: result.why });

@@ -18,7 +18,7 @@ mesma `main` serve demo e produção, e o que muda é configuração, banco e da
 | Que dados existem (empresa, personas, processos) | [DATASET.md](DATASET.md) |
 | Como semear, resetar e quais são as travas | [RESET.md](RESET.md) |
 | Roteiro de 5–10 minutos para apresentar | [RUNBOOK.md](RUNBOOK.md) |
-| Roteiro de 12–15 minutos da apresentação de 29/10/2026 | [PRESENTATION_2026-10-29.md](PRESENTATION_2026-10-29.md) |
+| Roteiro de 12–15 minutos da apresentação de 29/10/2026 | PRESENTATION_2026-10-29.md |
 
 ## Subir a demo localmente
 
@@ -125,7 +125,7 @@ embora seu deploy seja main@fcc68f91 READY. Persona entry e API financeira
 canônicas retornam 404. Supabase Demo dedicado ainda não existe no acesso
 atual. As capabilities descritas acima existem no código/dataset, mas não
 foram vistas numa Demo canônica hospedada nesta rodada: M1/E1, não M3/E3.
-Cutover preparado em [HOSTED_ALIGNMENT_2026-10-06.md](../HOSTED_ALIGNMENT_2026-10-06.md).
+Cutover preparado em HOSTED_ALIGNMENT_2026-10-06.md.
 
 36 checks completos dependem do cron real de renovação/oportunidades; sem
 CRON_SECRET só 34 checks e cobertura incompleta. A paridade com o produto

@@ -1,9 +1,9 @@
 # Cartão do operador — apresentação de 29/10/2026 (Demo canônica local)
 
-> **Nomenclatura final de 29/10 (prevalece):** Plano A = demonstração financeira interativa **local**; Plano B = demonstração financeira **hospedada** (BLOCKED); Plano C = **visita pública** informativa. Fonte única: [GO_NO_GO_2026-10-29.md](GO_NO_GO_2026-10-29.md). Este cartão já usa essa nomenclatura.
+> **Nomenclatura final de 29/10 (prevalece):** Plano A = demonstração financeira interativa **local**; Plano B = demonstração financeira **hospedada** (BLOCKED); Plano C = **visita pública** informativa. Fonte única: GO_NO_GO_2026-10-29.md. Este cartão já usa essa nomenclatura.
 
 Para quem vai operar a estação, sem depender de quem desenvolve. O roteiro da
-fala está em [`PRESENTATION_2026-10-29.md`](PRESENTATION_2026-10-29.md); aqui
+fala está em `PRESENTATION_2026-10-29.md`; aqui
 ficam os comandos, as checagens e o que fazer quando algo falha. Tudo é o
 produto real (`main`) em `ARANDU_ENV=demo` com Auth, API, RLS e Storage reais
 em Docker e dados **fictícios** (Vitta Foods e instituições `*.example`).

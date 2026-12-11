@@ -49,14 +49,17 @@ expect('Rollback', [m('docs/rollback/supabase-financial-crm.rollback.sql')], 'D'
 expect('Recovery', [m('scripts/test-recovery-real.mjs')], 'D');
 expect('Workflow de CI', [m('.github/workflows/ci.yml')], 'D');
 expect('Política de CI', [m('scripts/ci/risk-policy.mjs')], 'D');
-expect('Documento normativo de CI', [m('docs/RISK_BASED_CI.md')], 'D');
-expect('Guideline mestra', [m('docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md')], 'D');
-expect('Runbook de Production', [m('docs/MIGRATION_RELEASE_RUNBOOK.md')], 'D');
-expect('Modelo de segurança', [m('docs/FINANCIAL_SECURITY_MODEL.md')], 'D');
-expect('Instruções de agentes', [m('CLAUDE.md')], 'D');
+expect('Documento normativo de CI', [m('docs/RISK_BASED_CI.md')], 'A');
+expect('Guideline mestra', [m('docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md')], 'A');
+expect('Runbook de Production', [m('docs/MIGRATION_RELEASE_RUNBOOK.md')], 'A');
+expect('Modelo de segurança', [m('docs/FINANCIAL_SECURITY_MODEL.md')], 'A');
+expect('Instruções de agentes', [m('CLAUDE.md')], 'A');
 expect('Dependências', [m('package-lock.json')], 'D');
 expect('Arquivo desconhecido', [m('unknown')], 'D');
-expect('Doc desconhecido', [m('docs/NEW_THING.md')], 'D');
+expect('Doc desconhecido', [m('docs/NEW_THING.md')], 'A');
+expect('Remoção de documento', [{ filename: 'docs/OLD_THING.md', status: 'removed' }], 'A');
+expect('Markdown em .github', [m('.github/pull_request_template.md')], 'D');
+expect('Markdown em rollback', [m('docs/rollback/notes.md')], 'D');
 expect('Script de teste com efeitos', [m('scripts/test-finance-api.mjs')], 'D');
 expect('Renomeação de view', [{ filename: 'finance/src/views/rfqs2.js', previous_filename: 'finance/src/views/rfqs.js', status: 'renamed' }], 'B');
 expect('Renomeação a partir de Auth', [{ filename: 'finance/src/core.js', previous_filename: 'lib/auth.mjs', status: 'renamed' }], 'D');
@@ -183,7 +186,7 @@ for (const change of ['ordinary append','huge accepted value','rewritten history
   assert.equal(classifyChanges([{filename:'docs/perf/bundle-capacity-envelope.json',status:'modified'}],{readBase:()=>'{}',readSource:()=>change}).risk,'D',change);
 }
 assert.equal(classifyChanges([{filename:'docs/integration/ARANDU_14_CONTRACT.md',status:'modified'}],{readBase:()=>'',readSource:()=>''}).risk,'A','agent integration contract is documentation');
-assert.equal(classifyChanges([{filename:'docs/integration/deploy.md',status:'modified'}],{readBase:()=>'',readSource:()=>''}).risk,'D','critical terms still win');
+assert.equal(classifyChanges([{filename:'docs/integration/deploy.md',status:'modified'}],{readBase:()=>'',readSource:()=>''}).risk,'A','markdown is not executed, even with critical terms');
 assert.equal(classifyChanges([{filename:'docs/perf/bundle-growth-log.json',status:'removed'}],{readBase:()=>'{}',readSource:()=>''}).risk,'D','removing the history stays D');
 assert.equal(classifyChanges([{filename:'docs/perf/bundle-growth-log.json',status:'modified'},{filename:'scripts/build-size.mjs',status:'modified'}],{readBase:()=>'{}',readSource:()=>'{}'}).risk,'D','log beside threshold code stays D');
 const matrix='existing\n';

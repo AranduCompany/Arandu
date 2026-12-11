@@ -70,7 +70,7 @@ independentes, com barreira de inicialização/allowlist e cron global serializa
 41 checks por seed exigidos. Primeiro trecho real seed+pool 1.232→629 s
 (-48,94%); cinco perfis/205 checks e requests app/Auth/REST equivalentes, com
 429 preservado. Run completo falhou depois; repetição corrigida/gates finais
-pendentes. [DAG, evidência e limites](CI_SEED_POOL_V8.md).
+pendentes. DAG, evidência e limites.
 
 Inventário hospedado somente leitura reconfirmado em 05/11: Pilot 71 tabelas
 públicas/33 financeiras/14 linhas; legado 16/0/42; ambos Auth 0 e Storage 0.
@@ -111,7 +111,7 @@ Profiler de seed mede HTTP, fases e espera 429 sem payload. Perfil histórico de
 três runs separa wall-clock, fila e runner-minutes. Conectividade/radar entram
 no catálogo completo, com detector de omissão. Ganho em runner e redução do seed
 ainda NOT_PROVEN; não estender esse M2 às alterações da candidata v8.
-[Contrato e métricas](CI_ACCELERATION_V7.md). Hosted continua bloqueado pelas
+Contrato e métricas. Hosted continua bloqueado pelas
 pré-condições específicas de preservação e autorização.
 
 ## 04/11/2026 — Operação, conteúdo do recovery e upgrade histórico
@@ -124,7 +124,7 @@ atômica/retomada, dados financeiros preservados e Auth após aposentadoria; ata
 de revogação entram nos três caminhos SQL. Leitura de contrato paraleliza origem
 da RFQ com JWT/RLS intactos. Capacidade e Vercel observados somente leitura;
 Demo segue fixtures/readiness 503 e Production bloqueada pelo gate correto.
-Recovery/cutover hospedados NOT_RUN. [Evidência e handoff único](evidence/hosted-operations-2026-11-04.md).
+Recovery/cutover hospedados NOT_RUN. Evidência e handoff único.
 CI do novo HEAD deve comprovar os quatro gates e integração profunda; não herda #321.
 
 ## 04/11/2026 — Consolidação financeira e baseline direta
@@ -137,7 +137,7 @@ adulterações de autorização. SQL PG17.11 e recovery age do mesmo backup sint
 PASS_LOCAL; hosted não alterado. Inventários renovados e matriz de 608 componentes,
 incluindo 43 definidoras autenticadas; nenhuma promoção de M2–M6 antecipada.
 Demo/Production continuam bloqueadas por classificação, preservação, restore
-e aprovação. [Evidência e retomada](evidence/financial-consolidation-2026-11-04.md),
+e aprovação. Evidência e retomada,
 [caminhos de instalação](FINANCIAL_BASELINE.md). CI exige os quatro gates no SHA próprio.
 
 ## Arquitetura backend v7 — lote em validação
@@ -173,7 +173,7 @@ CI do candidato ainda deve ser consultado na PR, sem herdar o verde de #306.
 Inventários atuais: Pilot ativo, PG17.6, 14 linhas públicas, marker antigo;
 legado ativo, 42 linhas, oito registros potencialmente pessoais. Demo pública
 continua synthetic-fixtures/readiness 503. Nenhuma alteração hospedada.
-[Provas, causa raiz, dependências e runbook](evidence/recovery-consolidation-2026-11-03.md).
+Provas, causa raiz, dependências e runbook.
 
 
 > **01/11/2026 — Financial Relationship Workspace (CRM visual 1.0), M1.** Interface sobre `financial-crm-v1` (#297): contatos, atividades/agenda, processos por etapa e histórico no painel da instituição, mais agenda da organização na Central. E2E com API simulada; sem validação canônica. [Detalhes, limites e handoffs](FINANCIAL_CRM_WORKSPACE_UI.md).
@@ -234,13 +234,13 @@ Fallback GHCR para cota de registro no `prepare-station`. Sem mudança de
 produto, migration ou ambiente hospedado. Estados: PUBLIC_SHAREABLE
 NOT_PROVEN até smoke pós-merge; LOCAL_STATION PREPARED (executor), READY só
 na máquina do owner; CANONICAL_HOSTED_M3 e PRODUCTION_M5 BLOCKED.
-[Evidência](evidence/claude-unified-final-readiness-2026-10-27.md).
+Evidência.
 
 ## 25/10/2026 — Release assurance: reconciliação por SHA
 
-Main remota `f57cbfa028a8482c4ff8a847cf7bb9377c3d00f2`, quatro gates SUCCESS no SHA exato. PR #265 aberta em `d92f4b3`: revisão do preflight e 23 verificações herméticas PASS no escopo do laboratório Linux; sem merge. **Atualização desta rodada:** validate/audit:ci no run `40222765199` falhou por GHSA-mrhx-c7xc-m3w5 (`zod@4.1.11` transitivo). Integração de release #265 agora BLOCKED até correção/revalidação; verdes de 23/10 são históricos. [Achado de segurança e patch isolado para integração coordenada](evidence/release-assurance-2026-10-25-security.md). Run canônico `40014337079` testou merge efêmero `593dea7`, com marker `financial-relationship-continuity-1` (inclui #262), 26 passos/63 ataques/zero falhas, 24 sondas PASS, recovery/teardown SUCCESS; browser desktop 8 PASS/1 SKIP, mobile 6 PASS/3 SKIP. Não converter skips em cobertura.
+Main remota `f57cbfa028a8482c4ff8a847cf7bb9377c3d00f2`, quatro gates SUCCESS no SHA exato. PR #265 aberta em `d92f4b3`: revisão do preflight e 23 verificações herméticas PASS no escopo do laboratório Linux; sem merge. **Atualização desta rodada:** validate/audit:ci no run `40222765199` falhou por GHSA-mrhx-c7xc-m3w5 (`zod@4.1.11` transitivo). Integração de release #265 agora BLOCKED até correção/revalidação; verdes de 23/10 são históricos. Achado de segurança e patch isolado para integração coordenada. Run canônico `40014337079` testou merge efêmero `593dea7`, com marker `financial-relationship-continuity-1` (inclui #262), 26 passos/63 ataques/zero falhas, 24 sondas PASS, recovery/teardown SUCCESS; browser desktop 8 PASS/1 SKIP, mobile 6 PASS/3 SKIP. Não converter skips em cobertura.
 
-Migration #262 SCHEMA_APP_COMPATIBLE na cobertura CI observada; schema hospedado NOT_PROVEN. PUBLIC_SHAREABLE, LOCAL_STATION_READY, CANONICAL_HOSTED_M3 e PRODUCTION_M5 permanecem NOT_PROVEN nesta rodada. Executor tem checkout antigo e proxy recusando conexões; API Vercel retorna VERCEL_ACCESS_BLOCKED_403 no scope autorizado. Sem freeze, deploy ou alteração de ambiente. [Auditoria, limites, fontes e handoff WSL2](evidence/release-assurance-2026-10-25.md). Entradas históricas abaixo preservadas.
+Migration #262 SCHEMA_APP_COMPATIBLE na cobertura CI observada; schema hospedado NOT_PROVEN. PUBLIC_SHAREABLE, LOCAL_STATION_READY, CANONICAL_HOSTED_M3 e PRODUCTION_M5 permanecem NOT_PROVEN nesta rodada. Executor tem checkout antigo e proxy recusando conexões; API Vercel retorna VERCEL_ACCESS_BLOCKED_403 no scope autorizado. Sem freeze, deploy ou alteração de ambiente. Auditoria, limites, fontes e handoff WSL2. Entradas históricas abaixo preservadas.
 
 ## 23/10/2026 — Continuidade do processo após #263
 
@@ -251,7 +251,7 @@ após resposta incerta sem segundo envio. Mesmos domínios, permissões e RLS;
 propostas externas não ganham decisão ou contratação. Sem migration, deploy,
 configuração hospedada ou sandbox novo. Quatro gates exigidos no HEAD próprio;
 stack canônica completa NOT_RUN por capacidade de disco durante extração da
-imagem fixada. [Implementação, antes/depois e provas](evidence/procurement-continuity-2026-10-23.md).
+imagem fixada. Implementação, antes/depois e provas.
 
 ## 23/10/2026 — Rodada intensiva: executar o trabalho no contexto do contrato
 
@@ -269,7 +269,7 @@ Não há novo domínio, cópia do Graph, migration ou configuração hospedada.
 
 SQL da main, incluindo #262, e RLS/concorrência validados em PostgreSQL 15.19
 real descartável; não é prova de Auth/Storage canônicos ou da estação física.
-[Implementação, antes/depois, testes e limites](evidence/lifecycle-actions-2026-10-23.md).
+Implementação, antes/depois, testes e limites.
 CI e maturidade desta entrega dependem dos quatro gates no HEAD próprio da PR.
 
 ## 23/10/2026 — Reconciliação pós-261 e continuidade isolada para depois do evento
@@ -297,7 +297,7 @@ Migration aditiva exige schema antes do app e janela para índices; rollback
 sem apagar registros. Não aplicada em hosted. Indicadores/mapa continuam do
 recorte inicial; demais limites permanecem explícitos.
 
-[Evidências, testes e comandos exatos 26/28/29](evidence/relationship-continuity-2026-10-23.md).
+Evidências, testes e comandos exatos 26/28/29.
 CI da base não substitui os quatro gates do HEAD próprio da nova PR.
 
 ## 22/10/2026 — Trilha B: relacionamento consulta seu próprio recorte (pós-29/10)
@@ -314,7 +314,7 @@ Sentinela explicita truncamento. Sem migration ou herança automática de owner.
 Suíte SQL original completa PASS em PostgreSQL 16.15 descartável, incluindo
 RLS, concorrência e upgrade com dump/restore real; não é jornada canônica.
 API/browser mocks e SQL permanecem provas distintas.
-[Evidência e limites](evidence/relationship-workspace-release-2026-10-22.md).
+Evidência e limites.
 
 ## 22/10/2026 — Missão master: publicação 257ce1d e handoff operacional
 
@@ -340,7 +340,7 @@ correção/adversariais; nenhuma migration antes da apresentação.
 Production segue failure; leitura Vercel 403 no scope correto. M3/M5 BLOCKED,
 sem alteração de assignments, schema, segredos, billing ou deployments.
 
-Evidência, limites e próximos gates: [missão master](evidence/codex-master-release-2026-10-22.md).
+Evidência, limites e próximos gates: missão master.
 A PR documental exige CI no seu próprio HEAD; o SHA público acima não é o seu HEAD.
 
 ## 22/10/2026 — Release assurance P0-A/P0-B e preparação M3
@@ -372,7 +372,7 @@ testes da área PASS; banco/Auth/Storage/seed locais e Firefox/WebKit NOT_RUN
 nesta rodada. CI/M2 desta alteração depende dos quatro gates no HEAD próprio
 da PR; CI da base não é herdado. Nenhum arquivo visual, migration, workflow,
 dependência, configuração ou dado hospedado alterado. Evidências, matriz M3,
-rollback e riscos: [relatório de release assurance](evidence/codex-release-assurance-2026-10-22.md).
+rollback e riscos: relatório de release assurance.
 
 ## 21/10/2026 — V3.7: prova pública e identidade da prontidão local
 
@@ -385,7 +385,7 @@ indevido com relatório de outro commit na baseline. Estação definitiva Window
 **STATION_NOT_VERIFIED**. Auditoria financeira sintética e PostgreSQL integral
 PASS; produção **ACCESS_BLOCKED** por 403 nos logs; M3 **BLOCKED**, atribuições
 inalteradas. Código novo M1/local; M2 exige quatro gates no HEAD próprio da PR.
-Evidência e plano operacional: [relatório V3.7](evidence/codex-v37-demo-reliability-2026-10-21.md).
+Evidência e plano operacional: relatório V3.7.
 Nenhuma promoção M3–M6 ou mutação hospedada.
 
 ## 20/10/2026 — Decisão estratégica v3.7: segmentação tripla, adoção de instituições e qualidade integral
@@ -2087,7 +2087,7 @@ combinados com organização/entidade/provedor e RLS existente. Detalhe de impla
 resolve proveniência legível por consultas limitadas com JWT do ator; IDs permanecem
 no contrato técnico. Criação de tarefa não confirma sucesso sem uma representação
 válida e mantém replay por chave de idempotência. Sem migration ou alteração de
-grants. Evidência e limites: [Mission F](evidence/codex-backend-platform-2026-10-16.md).
+grants. Evidência e limites: Mission F.
 Contrato aditivo: [Lifecycle API](FINANCIAL_CONTRACT_LIFECYCLE_API.md).
 Não promove M3: identidade canônica hospedada, recovery e provas de Auth/Storage
 continuam dependentes de acesso e autorização específicos.

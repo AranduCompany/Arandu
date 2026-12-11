@@ -97,8 +97,12 @@ test('12: fixture/cache e verificadores de cache são caminho de confiança', ()
   }
 });
 
-test('13: mudança crítica disfarçada de documentação segue D', () => {
-  for (const file of ['docs/ARANDU_12_SECURITY_CLOSURE.md', 'docs/rollback/x.md', 'docs/RISK_BASED_CI.md']) {
+test('13: markdown fora de rollback/.github é A; rollback disfarçado de documentação segue D', () => {
+  for (const file of ['docs/ARANDU_12_SECURITY_CLOSURE.md', 'docs/RISK_BASED_CI.md']) {
+    const r = evaluate(facts({ files: [{ filename: file, status: 'modified' }], candidateRisk: 'A', jobs: jobsFor('A') }));
+    assert.doesNotMatch(fails(r), /under_validated/, file);
+  }
+  for (const file of ['docs/rollback/x.md', '.github/pull_request_template.md']) {
     const r = evaluate(facts({ files: [{ filename: file, status: 'modified' }], candidateRisk: 'A', jobs: jobsFor('A') }));
     assert.match(fails(r), /under_validated:A<D/, file);
   }
