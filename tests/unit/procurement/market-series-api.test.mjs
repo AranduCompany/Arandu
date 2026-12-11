@@ -11,6 +11,7 @@ delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 
 const ORG = '00000000-0000-4000-8000-0000000000b1';
 const ACTOR = '00000000-0000-4000-8000-0000000000a1';
+let captureRows = [];
 let kind = 'BUYER';
 let bcb = 'ok';
 let sent = [];
@@ -24,16 +25,16 @@ globalThis.fetch = async (url, init) => {
     if (bcb === 'down') return new Response('erro', { status: 503 });
     return Response.json([{ data: today(), valor: '15.00' }]);
   }
-  const body = entry.url.includes('fin_organizations?select=id') ? [{ id: ORG, legal_name: 'Grupo', kind }] : [];
+  const body = entry.url.includes('fin_organizations?select=id') ? [{ id: ORG, legal_name: 'Grupo', kind }] : entry.url.includes('fin_di_captures?') ? captureRows : [];
   return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json', 'Content-Range': `0-${Math.max(body.length - 1, 0)}/*` } });
 };
 
 const deps = { requireUser: async () => ({ user: { id: ACTOR }, accessToken: 'user-jwt', headers: {} }), enforceRateLimit: async () => {} };
 
-async function get(query) {
-  const req = { method: 'GET', url: `/api/finance/economic-twin/market-series?${query}`, headers: {} };
+async function get(query, route = 'market-series') {
+  const req = { method: 'GET', url: `/api/finance/economic-twin/${route}?${query}`, headers: {} };
   const res = { headers: {}, setHeader(key, value) { this.headers[key] = value; }, end(value) { this.payload = JSON.parse(value); } };
-  await handleFinance(req, res, 'economic-twin/market-series', deps);
+  await handleFinance(req, res, 'economic-twin/' + route, deps);
   return res;
 }
 
@@ -66,4 +67,20 @@ test('série fora do catálogo e organização que não é BUYER são recusadas 
   kind = 'PROVIDER'; sent = [];
   await assert.rejects(() => get(`organization_id=${ORG}&series_id=432`), (error) => error.status >= 400);
   assert.equal(sent.some((row) => row.url.startsWith('https://api.bcb.gov.br/')), false);
+});
+
+test('captura DI usa o último registro anterior ao próximo dia UTC e não consulta o BCB', async () => {
+  kind = 'BUYER';
+  sent = [];
+  captureRows = [{ series_id: 12, collected_at: '2026-10-30T23:00:00Z' }];
+  const query = `organization_id=${ORG}&as_of=2026-10-30`;
+  const res = await get(query, 'di-captures');
+  assert.equal(res.payload.status, 'available');
+  assert.deepEqual(res.payload.capture, captureRows[0]);
+  const params = new URL(sent.find(row => row.url.includes('fin_di_captures?')).url).searchParams;
+  assert.equal(params.get('collected_at'), 'lt.2026-10-31T00:00:00.000Z');
+  assert.equal(params.get('order'), 'collected_at.desc,content_hash.asc');
+  assert.equal(sent.some(row => row.url.includes('bcb.gov.br')), false);
+  captureRows = [];
+  assert.equal((await get(query, 'di-captures')).payload.reason, 'no_capture_known_at_cutoff');
 });

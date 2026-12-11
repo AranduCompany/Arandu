@@ -67,3 +67,21 @@ Leitura: nada é gravado. A série SGS 12 é consultada na fonte oficial. Se a c
   premissas ausentes, escopo de entidade e de corte, cobertura incompleta, truncamento e ausência de escrita.
 - `tests/unit/procurement/economic-impact-reference.test.mjs`: benchmark de 46 casos contra referência independente
   (`docs/ECONOMIC_IMPACT_BENCHMARK.md`).
+
+## Captura DI registrada por data de corte
+
+`GET /api/finance/economic-twin/di-captures?organization_id=<uuid>&as_of=AAAA-MM-DD`
+exige sessão de membro de organização BUYER. O corte inclui o dia inteiro em UTC.
+A rota devolve a captura mais recente anterior à meia-noite do dia seguinte.
+Ela retorna `ok`, `series_id: 12`, `as_of`, `status`, `reason` e `capture`.
+Com `status: available`, `capture` contém
+`series_id`, `requested_from`, `requested_through`, `collected_at`,
+`origin_url`, `rows` e `content_hash`. Cada linha SGS usa
+`{ "data": "DD/MM/AAAA", "valor": "0.050000" }`; o valor está em percentual diário.
+Sem captura conhecida, a resposta traz `status: unavailable`,
+`reason: no_capture_known_at_cutoff` e `capture: null`.
+
+O seed do ambiente descartável escreve em `public.fin_di_captures` com a
+credencial de servidor e deduplica por `content_hash`. Registre uma origem
+explicitamente sintética para fixtures da Vitta e exiba essa proveniência na Demo.
+A leitura devolve a captura armazenada e não consulta o SGS ao vivo.
