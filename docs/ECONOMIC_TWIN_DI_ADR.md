@@ -121,3 +121,20 @@ Correções de defeitos comprovados nesta revisão:
 Limitações desta revisão: a janela de referência termina no `as_of` e exige que o dia já esteja
 publicado; antes da publicação, o baseline fica indisponível. Sem covenant, sem fluxo de caixa e sem
 conversão cambial. Selic não é convertida em CDI.
+
+## Revisão 4 — séries oficiais de mercado (ARA-24)
+
+Implementado: `lib/finance/bcb-sgs-series.mjs` e `GET /api/finance/economic-twin/market-series`
+(membro BUYER; somente leitura).
+
+- Catálogo fechado, conferido na página oficial de dados abertos do BCB (licença ODbL): SGS 11
+  (Selic, percentual ao dia), SGS 432 (Meta Selic, percentual ao ano) e SGS 1 (dólar americano
+  venda, R$ por US$, transação PTAX800). O CDI (SGS 12) segue em `bcb-sgs-di.mjs`.
+- O valor é o texto decimal publicado, sem conversão. Selic não vira CDI; câmbio não converte saldo.
+- Conhecimento no corte = capturas coletadas até o corte (`latestKnownObservation`). Captura
+  posterior é ignorada e contada. Revisão entre capturas fica visível. Observação acima da tolerância
+  da série (5 dias corridos) é `stale`; sem observação, `unavailable`, nunca zero.
+- A rota usa o instante da consulta como corte; ela não reconstrói o passado.
+
+Pendente: IPCA (o código SGS ainda não foi conferido na fonte oficial) e Focus (API Olinda,
+licença e convenções a verificar). Nenhuma série nova entra sem essa conferência.
