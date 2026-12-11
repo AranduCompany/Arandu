@@ -30,6 +30,6 @@ Este arquivo **não** autoriza instalar pacotes de terceiros sem revisar conteú
 
 **Validação local rápida:** siga o item "Validação local rápida (Velocity 10.1)" do `CLAUDE.md` (`ci:preflight`, `check:quick`, `check:all` paralelo, envelope de bundle).
 
-**Confiança do CI:** veja o item "Confiança do CI (Foundation 01)" do `CLAUDE.md`. Agentes não fabricam atestação, review ou assinatura; o mecanismo de autorização exige uma decisão humana específica e verificável.
+**Fluxo de merge e confiança do CI:** veja o item "Fluxo de merge" do `CLAUDE.md` e `docs/MERGE_FLOW.md`. PR ordinária usa auto-merge nativo; superfície crítica de `.github/CODEOWNERS` exige aprovação explícita do proprietário. Agentes não fabricam atestação, review ou assinatura.
 
 **Ciclo de integração:** o agente responsável deve retirar sua PR de draft quando o trabalho estiver efetivamente concluído e validado proporcionalmente; manter draft quando houver trabalho real pendente. Pendências independentes não bloqueiam trabalho que não dependa delas. Infraestrutura de automação só é declarada operacional com evidência de execução real, gates no SHA exato e proteção preservada.

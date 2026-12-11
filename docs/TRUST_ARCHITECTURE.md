@@ -147,6 +147,7 @@ O mecanismo candidato de assinatura Ed25519 vincula repositório, PR, HEAD e SHA
  da política. Sua lista inicial de chaves é vazia. Uma chave pública só pode ser
 introduzida por decisão humana específica independente da política candidata;
 o signatário mantém a chave privada fora do alcance dos agentes. Até o bootstrap
-ser aprovado e verificado, não há autorização por assinatura operacional. Veja
-`docs/PR_LIFECYCLE_RECOVERY.md` para o procedimento conjunto. Não usar status
+ser aprovado e verificado, não há autorização por assinatura operacional. O antigo
+procedimento conjunto (Smart Branch Sync/PR Lifecycle) foi aposentado; veja
+`docs/MERGE_FLOW.md`. Não usar status
 report-only como fonte independente de autorização.
