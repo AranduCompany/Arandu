@@ -40,8 +40,8 @@ test('positivos: frontend B, backend C, CSS A e mudança de infraestrutura atest
   const a = evaluate(facts({ files: [{ filename: 'finance/style.css', status: 'modified' }], candidateRisk: 'A', jobs: jobsFor('A') }));
   assert.equal(a.ok, true, fails(a));
   const infra = evaluate(facts({ files: [{ filename: 'scripts/ci/risk-policy.mjs', status: 'modified' }], candidateRisk: 'D', jobs: jobsFor('D'),
-    reviews: [{ author: 'owner', state: 'APPROVED', commit_id: SHA }] }));
-  assert.equal(infra.ok, true, fails(infra));
+    reviews: [{ author_id: 199529264, state: 'APPROVED', commit_id: SHA }] }));
+  assert.equal(infra.ok, false, 'review de identidade compartilhada não substitui assinatura independente');
   const stronger = evaluate(facts({ candidateRisk: 'D', jobs: jobsFor('D') }));
   assert.equal(stronger.ok, true, 'validar a mais é permitido');
 });
@@ -135,7 +135,7 @@ test('15: o workflow confiável não executa código do candidato nem pede escri
   assert.doesNotMatch(wf, /npm (?:ci|install|run)|npx |yarn|pnpm/, 'não instala nem roda scripts do pacote');
   assert.doesNotMatch(wf, /secrets\./, 'sem segredo neste estágio');
   const perms = wf.slice(wf.indexOf('permissions:'), wf.indexOf('concurrency:'));
-  assert.deepEqual(perms.trim().split('\n').slice(1).map((l) => l.trim()).sort(), ['actions: read', 'contents: read', 'pull-requests: read', 'statuses: write']);
+  assert.deepEqual(perms.trim().split('\n').slice(1).map((l) => l.trim()).sort(), ['actions: read', 'contents: read', 'issues: read', 'pull-requests: read', 'statuses: write']);
   for (const file of fs.readdirSync('.github/workflows')) {
     const src = fs.readFileSync(`.github/workflows/${file}`, 'utf8');
     assert.doesNotMatch(src, /pull_request_target\s*:/, `${file}: pull_request_target proibido`);
@@ -165,7 +165,7 @@ test('deriva: jobs exigidos pelo verificador existem com esses nomes nos workflo
 
 test('evidência e aprovação ficam vinculadas à execução e ao commit', () => {
   const critical = { files: [{ filename: 'package.json', status: 'modified' }], candidateRisk: 'D', jobs: jobsFor('D') };
-  for (const reviews of [[], [{ author: 'agent', state: 'APPROVED', commit_id: SHA }], [{ author: 'owner', state: 'APPROVED', commit_id: 'b'.repeat(40) }], [{ author: 'owner', state: 'DISMISSED', commit_id: SHA }]]) {
+  for (const reviews of [[], [{ author_id: 1, state: 'APPROVED', commit_id: SHA }], [{ author_id: 199529264, state: 'APPROVED', commit_id: 'b'.repeat(40) }], [{ author_id: 199529264, state: 'DISMISSED', commit_id: SHA }]]) {
     assert.match(fails(evaluate(facts({ ...critical, reviews }))), /attestation_required/);
   }
   assert.match(fails(evaluate(facts({ latest_run_attempt: 2 }))), /run_not_latest/);

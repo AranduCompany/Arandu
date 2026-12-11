@@ -137,3 +137,16 @@ Não se deve reduzir `TRUST_PATHS`, remover o arquivo do diff para passar nem
 tornar o status verde por flexibilização. Um teste novo em `tests/` é, por
 política, caminho de confiança: a forma correta é atestá-lo, não movê-lo para
 outro diretório confiável.
+
+## Transição proposta após migração para AranduCompany
+
+A versão candidata associa a chave ao ID estável do proprietário; o nome
+da organização não identifica uma pessoa e GitHub não permite autoaprovação.
+Reviews de identidade compartilhada não substituem a assinatura independente.
+O mecanismo candidato de assinatura Ed25519 vincula repositório, PR, HEAD e SHA
+ da política. Sua lista inicial de chaves é vazia. Uma chave pública só pode ser
+introduzida por decisão humana específica independente da política candidata;
+o signatário mantém a chave privada fora do alcance dos agentes. Até o bootstrap
+ser aprovado e verificado, não há autorização por assinatura operacional. Veja
+`docs/PR_LIFECYCLE_RECOVERY.md` para o procedimento conjunto. Não usar status
+report-only como fonte independente de autorização.
