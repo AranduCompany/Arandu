@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { projectDiExposureSnapshot } from '../../../lib/finance/economic-twin.mjs';
 import { projectEconomicImpactReading, expectedBusinessWindow } from '../../../lib/finance/economic-impact-read.mjs';
 const org='org', entity='entity', asOf='2026-10-30', id='f', contract='c';
-const terms={indexer:'cdi',spread_pct_year:2,di_percentage:100,di_convention:'di_252_effective_multiplicative',di_calendar:'nenhum',amortization:'price',fees:[{service:'Sem tarifa',unit:'one_off',amount:0}]};
+const terms={indexer:'cdi',spread_pct_year:2,di_percentage:100,di_convention:'di_252_effective_multiplicative',di_calendar:'nenhum',amortization:'price',payment_schedule:'mensal; carência: 0; pagamento: fim do período',fees:[{service:'Sem tarifa',unit:'one_off',amount:0}]};
 const facility={id,organization_id:org,legal_entity_id:entity,contract_id:contract,currency:'BRL',indexer:'cdi',spread_pct_year:'2',status:'active',name:'F',created_at:'2026-01-01T00:00:00Z',starts_on:'2026-11-01',maturity_on:'2027-11-01'};
 const version=(patch={})=>({organization_id:org,contract_id:contract,version:1,effective_from:'2026-01-01',recorded_at:'2026-01-02T00:00:00Z',terms,...patch});
 const balance={organization_id:org,facility_id:id,as_of:'2026-10-01',recorded_at:'2026-10-02T00:00:00Z',outstanding_amount:'10000.00'};
@@ -19,6 +19,7 @@ test('contrato parcial mantém ausência explícita',()=>{
  const row=read(snap([version({terms:{...terms,amortization:null}})])).exposures.incomplete[0];
  assert.equal(row.reason,'schedule_premises_missing');
  assert.equal(snap([version({terms:{...terms,fees:undefined}})]).exposures[0].contract_schedule,null);
+ assert.equal(snap([version({terms:{...terms,payment_schedule:undefined}})]).exposures[0].contract_schedule,null);
 });
 test('versão posterior ao corte é ignorada',()=>{
  const next=version({version:2,recorded_at:'2026-11-01T00:00:00Z',terms:{...terms,amortization:'sac'}});
