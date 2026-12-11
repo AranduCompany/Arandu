@@ -67,3 +67,7 @@ Leitura: nada é gravado. A série SGS 12 é consultada na fonte oficial. Se a c
   premissas ausentes, escopo de entidade e de corte, cobertura incompleta, truncamento e ausência de escrita.
 - `tests/unit/procurement/economic-impact-reference.test.mjs`: benchmark de 46 casos contra referência independente
   (`docs/ECONOMIC_IMPACT_BENCHMARK.md`).
+
+### Origem das premissas por exposição
+
+Quando não houver `premises` para a facility, a leitura tenta formar o cronograma a partir da versão contratual conhecida no corte e dos campos `starts_on`/`maturity_on` da facility reconstruídos no corte. A resposta inclui `premises_origin` (`contract` ou `declared`) e `premises_source` quando há premissa; o objeto declarado pelo chamador tem precedência integral. Não se presume prazo, calendário ou tarifa ausente. Esta primeira derivação aceita somente datas mensais com o mesmo dia, início não anterior ao corte, amortização suportada, resumo contratual exatamente `mensal; carência: 0; pagamento: fim do período` e uma tarifa única explicitamente registrada como zero; demais casos permanecem `schedule_premises_missing`. Não transforma um saldo atual em saldo histórico no início de um contrato já iniciado.
