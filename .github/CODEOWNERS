@@ -1,15 +1,16 @@
-# Responsável padrão
-* @lucasweber1202
-
-# Superfícies críticas
+# Superfícies críticas: PR que toca estes caminhos não usa auto-merge e exige
+# aprovação explícita do proprietário (Human by Exception, docs/MERGE_FLOW.md).
+# Todo o resto é alteração ordinária: quatro checks verdes + auto-merge nativo.
 /.github/ @lucasweber1202
-/api/ @lucasweber1202
-/lib/ @lucasweber1202
-/scripts/ @lucasweber1202
-/tests/ @lucasweber1202
-/ops/ @lucasweber1202
+/scripts/ci/ @lucasweber1202
+/scripts/trust/ @lucasweber1202
 /docs/*.sql @lucasweber1202
 /docs/rollback/ @lucasweber1202
+/docs/supabase-migrations.json @lucasweber1202
+/lib/runtime-mode.mjs @lucasweber1202
+/lib/deployment-topology.mjs @lucasweber1202
+/lib/finance/data-governance.mjs @lucasweber1202
+/ops/ @lucasweber1202
 /package.json @lucasweber1202
 /package-lock.json @lucasweber1202
 /vercel.json @lucasweber1202
