@@ -1,7 +1,7 @@
 name: Merge audit
 
 # Detecção pós-merge, não prevenção: a prevenção é a ruleset de
-# .github/rulesets/ (ver docs/BRANCH_PROTECTION.md). Um job curto, só leitura,
+# .github/rulesets/ (ver docs/MERGE_FLOW.md). Um job curto, só leitura,
 # que falha se o commit que entrou em pilot/main não veio de PR com os quatro
 # gates verdes no HEAD mergeado e com a base contida nesse HEAD.
 on:

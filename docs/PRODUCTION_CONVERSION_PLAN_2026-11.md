@@ -12,7 +12,7 @@ com campos potencialmente pessoais; duas views SECURITY DEFINER exigem revisão.
 Build de Production no SHA f83bdeb tem um único erro: atribuição ativa ausente.
 Site/cron/chaves aparecem presentes no log; não reconfigurar por inferência.
 Preservação e conversão continuam BLOQUEADAS. Inventário, hashes dos bundles e
-sequência executável em [recovery e consolidação](evidence/recovery-consolidation-2026-11-03.md).
+sequência executável em recovery e consolidação.
 
 ## Ponto de partida comprovado
 - Inventário anterior (19/10, `evidence/codex-hosted-blockers-2026-10-19.md`): 42 registros do produto de arte

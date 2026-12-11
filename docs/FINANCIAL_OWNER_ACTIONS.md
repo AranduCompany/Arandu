@@ -1,6 +1,6 @@
 # O que depende do proprietário
 
-> Checklist única e atualizada, com estado por item: [`FINANCIAL_PILOT_GO_LIVE.md`](FINANCIAL_PILOT_GO_LIVE.md).
+> Checklist única e atualizada, com estado por item: `FINANCIAL_PILOT_GO_LIVE.md`.
 
 Lista curta e fechada. **Só entra aqui o que é impossível resolver por código.**
 Esta lista separa ações externas de implementação. P1.4, Qualification,
@@ -57,7 +57,7 @@ SHA exato e exigir os quatro gates. `main` continua `protected: false`.
 
 Topologia e fluxo em [`FINANCIAL_DEPLOYMENT_WORKFLOW.md`](FINANCIAL_DEPLOYMENT_WORKFLOW.md).
 A branch `pilot` e os três projetos Vercel existem. Evidência atual por alias,
-SHA e ambiente em [`HOSTED_ALIGNMENT_2026-10-06.md`](HOSTED_ALIGNMENT_2026-10-06.md).
+SHA e ambiente em `HOSTED_ALIGNMENT_2026-10-06.md`.
 O conector lê metadados e nomes de env vars e permite criar env vars, mas
 logs/bypass retornam 403 de scope `lucas-projects467`. Reautorizar esse team
 na conexão Vercel. Production Branch não está exposta pelo update_project
@@ -145,7 +145,7 @@ restore num Postgres da Supabase novo, 24 comparações origem × restaurado e o
 canário de isolamento. Ensaiado contra o piloto local em 28/09/2026. Falta só
 rodar contra o piloto real, com `PILOT_SOURCE_DATABASE_URL` (string de conexão
 do painel, nunca em arquivo versionado) — ver
-[`FINANCIAL_PILOT_ENVIRONMENT.md`](FINANCIAL_PILOT_ENVIRONMENT.md#backups).
+`FINANCIAL_PILOT_ENVIRONMENT.md`.
 
 ## 5. E-mail transacional
 
@@ -163,7 +163,7 @@ isso em vez de fingir que enviou.
 
 * uma empresa compradora, com responsável financeiro disposto a usar de verdade;
 * dois ou três provedores dispostos a responder;
-* preencher [`FIRST_FINANCIAL_PILOT.md`](FIRST_FINANCIAL_PILOT.md);
+* preencher `FIRST_FINANCIAL_PILOT.md`;
 * cadastrar os e-mails em `fin_pilot_allowlist` — enquanto a tabela estiver
   vazia, **ninguém** consegue criar organização (falha fechada).
 

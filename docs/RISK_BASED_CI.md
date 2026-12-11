@@ -124,7 +124,7 @@ de navegadores, com união exata de recibos por caso/projeto/SHA. `full` só é
 success com preflight, ambos os grupos, coverage, SQL, apresentação e
 deploy-boundaries concluídos. A integração real continua separada e obrigatória
 para D. Nada nesta divisão reduz a classe de risco ou usa CI anterior como prova.
-Detalhes e métricas: [CI_ACCELERATION_V7.md](CI_ACCELERATION_V7.md).
+Detalhes e métricas: CI_ACCELERATION_V7.md.
 
 ## Refinamentos CI Velocity 9.0
 
@@ -142,7 +142,7 @@ local reutiliza esta política e a seleção de suítes da CI; não aprova merge
 
 Arquitetura dos três grupos, experimento de quatro grupos, espera de quota,
 preparação independente sobreposta, medições e limites estão em
-[CI_VELOCITY_V9.md](CI_VELOCITY_V9.md). Toda alteração desta política é D.
+CI_VELOCITY_V9.md. Toda alteração desta política é D.
 
 ## Velocity 10 — reclassificação conservadora
 

@@ -176,7 +176,7 @@ branch limpa e sem Export Compliance.
 * a branch `work/arandu-b2b-platform-pivot` foi **preservada**, e o histórico
   com ela;
 * a análise do que foi portado e do que ficou de fora está em
-  [`FINANCIAL_PIVOT_AUDIT.md`](FINANCIAL_PIVOT_AUDIT.md).
+  `FINANCIAL_PIVOT_AUDIT.md`.
 
 ## Dependabot
 

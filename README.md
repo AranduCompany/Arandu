@@ -1,6 +1,6 @@
 # Arandu — Autonomous Economic Intelligence & Operations
 
-**Direção vigente (08/12/2026, v4.0):** Arandu Autonomous Economic Intelligence & Operations, com Economic Digital Twin no núcleo; Autonomous Business Platform (B+) é visão de longo prazo. Financial Procurement é uma competência existente, não a categoria final. Ciclo prioritário: evento → exposição → impacto → cenário → missão autorizada → verificação. A `docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md` §46 prevalece sobre orientações estratégicas anteriores; segurança, boundaries, M0–M6, gates, recovery e autorização de release permanecem íntegros. Leia `docs/ARANDU_AUTONOMOUS_ECONOMIC_INTELLIGENCE.md`. Nenhuma capacidade planejada é declarada disponível.
+**Direção:** Autonomous Economic Intelligence & Operations, com Economic Digital Twin no núcleo ([guideline §46](docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md), [detalhe](docs/ARANDU_AUTONOMOUS_ECONOMIC_INTELLIGENCE.md)). Nada planejado é anunciado como disponível.
 
 **Produto financeiro existente:** estrutura demanda financeira, solicita propostas, compara condições, registra decisão humana e acompanha contratos. Economic Digital Twin e missões econômicas são direção em desenvolvimento, não anúncio de disponibilidade.
 
@@ -118,33 +118,17 @@ declarado). Fluxo `feature/* → PR → main → ambientes`, release e rollback:
 - **Demo**: [`docs/demo/README.md`](docs/demo/README.md) (canônica). O sandbox
   antigo no navegador (`ARANDU_DEPLOYMENT_KIND=demo`) está em
   [`docs/FINANCIAL_DEMO_MODE.md`](docs/FINANCIAL_DEMO_MODE.md) até ser aposentado.
-- **Pilot**: [`docs/FINANCIAL_PILOT_GO_LIVE.md`](docs/FINANCIAL_PILOT_GO_LIVE.md)
-  (checklist única), [`docs/FINANCIAL_PILOT_ENVIRONMENT.md`](docs/FINANCIAL_PILOT_ENVIRONMENT.md),
-  [`docs/FINANCIAL_PILOT_OPERATIONS.md`](docs/FINANCIAL_PILOT_OPERATIONS.md).
+- **Pilot**: etapa de validação de release (CI, Demo canônica e ensaios), sem branch nem banco próprios.
 - **Production**: mesmas migrations e o mesmo `finance:pilot:doctor` com
   `ARANDU_ENV=production`; nenhum dado do piloto é copiado.
 
 ## Estado operacional
 
-Estado histórico observado em 02/10/2026 (anterior à consolidação `main` canônica de 06/10/2026), separado por código e ambiente em
-[`docs/ARANDU_CURRENT_STATE_2026-10-02.md`](docs/ARANDU_CURRENT_STATE_2026-10-02.md):
-
-- **Código**: `main` com Onda 0 e CI verde; `pilot` 13 commits à frente e
-  0 atrás, em `187c032c` após a PR #96, com Financial Passport v2.
-  O run #721 teve presentation cancelado; o #722 concluiu os quatro gates
-  com SUCCESS. A árvore validada é idêntica à do merge #96.
-- **Supabase Pilot**: `financial-surface-hardening-1`; aprovação sequencial e
-  Passport pendentes. Allowlist vazia, e-mail desligado, Storage privado.
-- **Demo pública**: ainda sandbox em `main`; o Supabase DEMO dedicado não
-  pôde ser criado por limite de dois projetos ativos no Free.
-- **Produção**: deploy oficial antigo; não há Supabase Production dedicado.
-- **Dependências externas**: backup/restore do Pilot, configuração Vercel,
-  capacidade Supabase, proteção de branches e preparação jurídica/comercial.
-  Lista em [`docs/FINANCIAL_OWNER_ACTIONS.md`](docs/FINANCIAL_OWNER_ACTIONS.md).
-
-Nenhum item acima é declarado pronto sem evidência verificável. Gates externos
-de produção ficam em `ops/release-evidence.json` e não bloqueiam o piloto
-financeiro.
+O estado de cada capacidade (M0–M6) fica em
+[`docs/IMPLEMENTATION_MATRIX.md`](docs/IMPLEMENTATION_MATRIX.md); o trabalho em
+andamento, no Linear. Production não é considerada pronta por ter código em
+`main`. Gates externos de produção ficam em `ops/release-evidence.json`.
+O que só o proprietário pode fazer: [`docs/FINANCIAL_OWNER_ACTIONS.md`](docs/FINANCIAL_OWNER_ACTIONS.md).
 
 ## Rodar localmente
 
@@ -163,8 +147,8 @@ Supabase): `npm run pilot:local:up && npm run pilot:local:journey`.
 
 ## Validação local
 
-Antes de qualquer push (cada push custa minutos do GitHub Actions — ver
-[`docs/GITHUB_ACTIONS_MINUTES.md`](docs/GITHUB_ACTIONS_MINUTES.md)):
+Antes do push, rode o que for pertinente (`npm run ci:preflight` mostra a classe
+de risco; `npm run check:quick` cobre os testes unitários). Conjunto completo:
 
 ```bash
 npm run audit:ci
@@ -193,10 +177,9 @@ O CI (`.github/workflows/ci.yml`) roda os jobs `validate`, `database`,
 
 ## Contribuir
 
-Leia [`CONTRIBUTING.md`](CONTRIBUTING.md). Em resumo: branch `feature/*` a
-partir de `main`, PR para `main` com os quatro gates verdes no HEAD exato,
-validação local completa e **um push por lote**. `pilot` está congelada
-(histórica). Nunca registre segredo, e-mail real ou PII no Git.
+Leia [`CONTRIBUTING.md`](CONTRIBUTING.md) e [`CLAUDE.md`](CLAUDE.md). Branch curta a
+partir de `main`, PR pronta, auto-merge nativo depois dos quatro checks
+(`docs/MERGE_FLOW.md`). Nunca registre segredo, e-mail real ou PII no Git.
 
 ## Governança do repositório
 
@@ -205,7 +188,8 @@ validação local completa e **um push por lote**. `pilot` está congelada
 - [`docs/FINANCIAL_REPO_GOVERNANCE.md`](docs/FINANCIAL_REPO_GOVERNANCE.md) — proteção de branches e checks obrigatórios;
 - [`docs/FINANCIAL_DEPLOYMENT_WORKFLOW.md`](docs/FINANCIAL_DEPLOYMENT_WORKFLOW.md) — ambientes e promoção;
 - [`docs/OPERATIONS_INDEX.md`](docs/OPERATIONS_INDEX.md) — índice operacional;
-- [`CLAUDE.md`](CLAUDE.md) — regras para agentes.
+- [`docs/MERGE_FLOW.md`](docs/MERGE_FLOW.md) — fluxo de merge;
+- [`CLAUDE.md`](CLAUDE.md) — regras para pessoas e agentes.
 
 A CI executa `scripts/check-governance.mjs` para impedir regressões nos
 controles mínimos do repositório.

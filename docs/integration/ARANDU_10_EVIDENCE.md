@@ -122,7 +122,7 @@ cliente Ubuntu 16.15, mesma combinação do workflow, inclusive na main. A diff
 mostrou somente a opção interna pg_attver; a projeção de CHECKs era idêntica.
 A correção normaliza somente essa opção e adiciona proteções explícitas para
 opções semânticas de coluna/defaults. Nenhum assert ou gate foi retirado.
-Diagnóstico redigido e comandos: [ARANDU_10_PG16_RECOVERY.md](evidence/ARANDU_10_PG16_RECOVERY.md).
+Diagnóstico redigido e comandos: ARANDU_10_PG16_RECOVERY.md.
 A suíte integral também foi iniciada nessa combinação; seu resultado final por
 SHA e o gate de pré-publicação ficam na PR. O prepublish anterior em e571dd5f
 passou todas as etapas; a correção de recovery exige novo prepublish no HEAD final.
