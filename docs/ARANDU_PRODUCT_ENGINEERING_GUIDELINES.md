@@ -2251,6 +2251,12 @@ Experiência alvo: Economic Command Center, eventos relevantes, exposições, im
 ## 46.8 Gestão documental
 Detalhamento: `docs/ARANDU_AUTONOMOUS_ECONOMIC_INTELLIGENCE.md`. Histórico B+: `docs/ARANDU_AUTONOMOUS_BUSINESS_PLATFORM.md`. Matriz viva registra maturidade/evidência, não tese. Manuais financeiros, de release, recuperação e piloto regem os fluxos reais. Não renomear namespaces fin_*, rotas, serviços, projetos hospedados, branches, contratos de API ou schemas por branding. Atualizar documentação específica quando capacidade for implementada; não substituir manuais históricos por procedimentos fictícios.
 
+## 47. Engenharia Native First (decisão de 10/12/2026)
+
+**Native First (decisão de 10/12/2026):** seguir a seção Native First de `docs/LEAN_ENGINEERING.md`. ARA-49 / #444 é a trilha única da Merge Queue nativa; ARA-45/46 são ponte, não autoridade permanente. Não duplicar controladores ou repetir piloto básico já comprovado. Quatro gates, SHA exato, base efetiva atual, zero bypass e autorização humana crítica permanecem. Só automatizar entrada/merge ordinário após política autorizada e canário protegido do produto; pendência administrativa não impede trabalho independente. Não alterar Production ou ambientes hospedados.
+
+A arquitetura de integração usa recursos nativos como padrão. A complexidade diferencial do Arandu pertence ao produto econômico; governança de engenharia deve ser proporcional, mensurável e operacional. ARA-49 é a trilha única de adoção; não se autoriza ativação antes das condições de segurança e evidência previstas em LEAN_ENGINEERING. Esta decisão não altera §46, maturidade, boundaries ou release.
+
 ---
 
 # Apêndice A — Capability Map

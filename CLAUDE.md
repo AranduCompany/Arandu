@@ -46,3 +46,5 @@ mantêm validação completa. Ver `docs/RISK_BASED_CI.md`. Caminho rápido não
 substitui gates de release, validação hospedada ou aprovação de cutover.
 
 - **Conclusão e automação:** o agente responsável retira a própria PR de draft após concluir e validar o trabalho; não promove trabalho incompleto. Continue tarefas independentes diante de bloqueios externos. Não declare automação operacional apenas por código ou testes locais: exija evidência real, SHA exato, gates e proteções preservadas.
+
+**Native First (decisão de 10/12/2026):** seguir a seção Native First de `docs/LEAN_ENGINEERING.md`. ARA-49 / #444 é a trilha única da Merge Queue nativa; ARA-45/46 são ponte, não autoridade permanente. Não duplicar controladores ou repetir piloto básico já comprovado. Quatro gates, SHA exato, base efetiva atual, zero bypass e autorização humana crítica permanecem. Só automatizar entrada/merge ordinário após política autorizada e canário protegido do produto; pendência administrativa não impede trabalho independente. Não alterar Production ou ambientes hospedados.
