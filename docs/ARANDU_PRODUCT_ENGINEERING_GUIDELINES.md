@@ -1723,491 +1723,81 @@ Nunca inverter essa ordem apenas para produzir demo mais impressionante.
 
 ---
 
-# 35. Produto, design e prontidão comercial (v3.3)
+# 35–45. Normas de produto, experiência e operação (v3.3–v3.7, condensadas)
 
-Este capítulo consolida a direção de produto, experiência e posicionamento resultante da revisão de 11/10/2026. Ele **acrescenta** obrigações; nenhuma regra dos capítulos 1–34 é relaxada. Em conflito, prevalecem segurança, proveniência, neutralidade e decisão humana (§1.2).
+Os capítulos 35 a 45 nasceram entre 11/10 e 30/10/2026 e foram condensados em 11/12/2026 para manter só as normas vigentes. O texto integral está no Git (`git show 282f838:docs/ARANDU_PRODUCT_ENGINEERING_GUIDELINES.md`). Prioridades datadas, ownership entre agentes e planos de execução saíram daqui: o backlog vive no Linear e o estado das capabilities em `docs/IMPLEMENTATION_MATRIX.md`. O §46 prevalece em direção de produto; nada aqui relaxa §§1–34.
 
-## 35.1 Posicionamento competitivo
+# 35. Produto, design e prontidão comercial
 
-O Arandu é a plataforma operacional de **procurement financeiro, relacionamento institucional e ciclo de vida dos produtos financeiros corporativos**. Não é marketplace de crédito, comparador de bancos, suite S2P genérica, TMS nem ferramenta de spend de SaaS. O panorama observado e as fontes estão em `docs/ARANDU_COMPETITIVE_LANDSCAPE.md`; nenhum dado de concorrente é apresentado como fato no produto ou no site.
+- **35.1–35.3 Posicionamento.** B2B; não é marketplace de crédito, comparador de bancos, S2P genérico, TMS, ERP ou banco. Diferenciação: objeto financeiro tipado, neutralidade comprovável (sem ranking default, sem remuneração por sucesso), continuidade pós-contratação, relacionamento auditável no Financial Graph e experiência bilateral. Concorrência e fontes em `docs/ARANDU_COMPETITIVE_LANDSCAPE.md`, com fonte, data e confiança por observação.
+- **35.4–35.6 Design.** `docs/ARANDU_DESIGN_CONSTITUTION.md` é normativa (tokens, tipografia, componentes, microcopy, dados fictícios, QA visual). Mudança de identidade atualiza a constitution e `scripts/check-design-tokens.mjs` na mesma PR. Aparência de template é defeito; UUID, enum, nome de tabela ou ISO na tela é falha.
+- **35.7 Arquitetura de informação.** Menu de cinco áreas com fonte única em `lib/finance/navigation.mjs`. Reorganizar o menu não remove rota, não quebra deep link, não contorna autorização e não expõe rota da empresa ao provedor.
+- **35.8 Trabalho antes de painel.** A página inicial diz o que exige atenção, por quê, prazo, responsável, próxima ação e o que mudou. Indicador só aparece com dado válido, metodologia e cobertura. Ação inacessível ao papel não aparece como executável.
+- **35.9 Progressive disclosure.** Complexidade enterprise fica disponível sem ocupar a primeira leitura; a área atual nunca é escondida.
+- **35.10 Primeiro valor.** Valor antes da primeira proposta bancária: instituição, contrato existente, facility, tarifa ou vencimento. Onboarding progressivo por objetivo, reaproveitando cadastro, sem duplicar objeto.
+- **35.11 Portal do provedor.** Responder a um convite sem orientação externa, inclusive no celular. Baixo atrito nunca justifica permissão excessiva, bypass de autenticação ou visibilidade entre concorrentes.
+- **35.12 Claims.** Site e materiais usam capturas reais da Demo canônica, rotuladas. Proibidos: depoimento fictício, logo não autorizado, estatística ou economia inventada, certificação inexistente, SLA/RPO/RTO sem evidência, prontidão de produção sem M5 registrado. Capability só é anunciada como disponível em M3+ no ambiente anunciado; em M2, só como demonstração.
+- **35.13–35.14 Validação e telemetria.** Hipótese de UX só é validada com sessões registradas com o público-alvo, sem PII no repositório. Telemetria minimizada (§19.3): sem PII, valor financeiro ou conteúdo de proposta.
+- **35.15 QA visual.** Mudança visual relevante traz antes/depois renderizado em desktop e celular (`npm run design:capture`).
+- **35.17 IA com supervisão.** A IA pode estruturar demandas, extrair e resumir documentos, explicar diferenças, apontar lacunas e preparar follow-ups, sempre ligada a objetos reais, com proveniência e confirmação humana (§15–§16). Não aprova, assina, escolhe instituição, contrata, envia dado reservado nem fabrica dado.
+- **35.19–35.20 Prioridade e coerência.** Prioridade por valor operacional, recorrência, redução de trabalho e integração ao ciclo, nunca por efeito de apresentação. Site, produto e matriz contam a mesma história.
 
-## 35.2 Segmento e personas
+# 36. Segurança por superfície, integridade de decisão e maturidade
 
-Público inicial: empresas médias e grandes (incluindo grupos econômicos com várias entidades legais) com relacionamento ativo com várias instituições. Personas canônicas: CFO/diretor financeiro (aprova, decide), gerente financeiro/tesouraria (conduz processos e portfólio), analista (avalia propostas, mantém dados), aprovador (decide etapa com SoD), administrador (governança) e usuário da instituição financeira (responde convites). Testes automatizados de persona **não** são pesquisa com usuários (§35.13).
+- **36.1 Segurança por superfície.** Revogação de sessão declara em quais superfícies vale (API, Data API, Auth, Storage, Realtime, URLs assinadas). Rotas financeiras verificam permissão e isolamento por organização/entidade no servidor; RLS é defesa independente. Storage é validado por conta própria. Configuração hospedada só é comprovada por doctor, probe e jornada no release implantado.
+- **36.2 Integridade de decisão.** Decisão material registra a versão imutável das condições apresentadas, conferida no servidor e no banco. Proposta alterada faz a decisão falhar sem persistência parcial e com conflito recuperável. Operações concorrentes têm política explícita de lock/versão, idempotência e ordem estável, testada com interleavings determinísticos em sessões PostgreSQL independentes. Mudança de RPC/API define ordem de rollout e rollback ou forward-fix.
+- **36.3 Recovery.** Backup de banco não é backup do ambiente se faltarem binários de Storage, configuração de Auth, chaves, roles ou extensões. Preservação real tem manifesto, hashes, criptografia, retenção e restore do mesmo export em destino isolado. Limitação de exportador bloqueia o claim e o cutover que dependa dele. Export, restore, descarte, cutover e mudança hospedada exigem autorização explícita.
+- **36.4 Maturidade.** M2 em runner efêmero não autoriza M3. M3 exige ambiente hospedado com identidade, SHA e schema verificados, doctor/canário, jornadas e isolamento; READY da Vercel, HTTP 200 ou CI verde não bastam. M4 exige ensaio de release; M5, Production independente, operação e DR proporcional. Nunca promover contornando guardas.
+- **36.5 Evidência.** Estados distintos: IMPLEMENTED, LOCAL_VALIDATED, CI_VALIDATED, HOSTED_VALIDATED, BLOCKED, NOT_RUN, ligados a SHA e ambiente. Skipped não é PASS; retry não esconde defeito. Agentes avançam sozinhos em código, testes sintéticos e PRs e param antes de mudança hospedada sensível ou destrutiva.
 
-## 35.3 Diferenciação central
+# 37. Demo pública
 
-Os eixos defensáveis são: objeto financeiro tipado (CET, indexador, spread, MDR, garantias, covenants); neutralidade comprovável (sem ranking default, sem remuneração por sucesso); continuidade pós-contratação (renovação, aditivos, covenants, tarifas contratadas × observadas, valor realizado); relacionamento bancário auditável pelo Financial Graph; experiência bilateral com isolamento entre instituições. Benchmark de mercado agregado **não** é diferencial atual e NÃO DEVE ser simulado (§21).
+- A visita pública mostra telas reais do produto canônico no SHA aprovado, rotulada como demonstração. Não anuncia gravação em backend que não houve, não simula Auth real, não expõe segredo, PII ou dados de outra organização.
+- Não acrescentar capacidade ao sandbox legado `finance/demo/`; não duplicar regra de domínio para fabricar paridade.
+- Acesso público (visita), estação local e Demo canônica hospedada (M3) são provas distintas; nenhuma confere as outras.
 
-## 35.4 Estratégia de design
+# 38–41. Jornada buyer e provider, núcleo funcional e ofertas
 
-O Arandu DEVE parecer projetado por uma equipe de produto profissional: identidade própria, densidade adequada a decisões financeiras, consistência entre superfícies e linguagem de gente. Mudança visual existe para clareza, legibilidade e identidade — não para demonstrar atividade.
+- **Ciclo único.** Relacionamento → contratos existentes → condições e evidências → obrigações e prazos → necessidade → solicitação → resposta (provedor ou externa) → comparação → decisão humana → contrato → acompanhamento e renovação. O trabalho começa em qualquer ponto legítimo: contrato importado não exige decisão fabricada; aditivo e renovação não sobrescrevem termos anteriores.
+- **Buyer-first.** A empresa obtém valor sem provedor cadastrado, conta bancária conectada ou API externa. Nenhuma RFQ exige que todos os bancos criem conta.
+- **RFQ e comparação.** Schema tipado por modalidade, convite rastreado, versões imutáveis de propostas e decisão com snapshot. CET só informado, nunca fabricado. Pesos definidos pelo cliente; comparação incompleta não gera vencedor tácito. Fee, Spend e Value são ledgers distintos: diferença detectada ≠ erro confirmado ≠ economia realizada.
+- **Provider.** Escada de adesão sem coerção: participação leve (aceitar, recusar, responder, inclusive fora do portal), workspace opcional, integração após prova. Nunca vê notas internas, critérios reservados, concorrentes ou propostas alheias; dado negocial não transita entre compradores. Confirmação do banco não é verdade geral.
+- **Proposta externa.** Importação por usuário autorizado com emissor alegado, canal, data, documento/hash, campos, unidade, revisão humana e estado de confirmação; exibida como distinta de envio do provedor. IA de extração não persiste fato não revisado.
+- **Neutralidade comercial.** Vedados, até revisão formal: leilão de posição, lead vendido, resultado patrocinado, favorecimento de quem paga, "banco ideal" inferido e cessão de dados entre concorrentes. Receita ligada a transação ou lead exige parecer jurídico.
+- **Ofertas Essencial, Gestão e Enterprise.** São presets de uma única plataforma (mesmos objetos, schemas, APIs e regras), escolhidos por complexidade, não por faturamento. Segurança, rastreabilidade e obrigações legais são iguais em todas. Entitlements são server-authoritative; downgrade, cota ou inadimplência não apagam dado nem bloqueiam exportação. Packaging é intenção, não presença de feature.
+- **Central de relacionamentos e Passport.** A Central compõe capacidades existentes (Graph, portfólio, contratos, tarefas); não é CRM genérico, TMS, ledger ou data lake, e nunca guarda credencial bancária. Passport é reuso contextual autorizado, não score nem certificação: declarado, documentado, revisado, atual, validado por fonte e aceito por instituição são dimensões separadas.
+- **Integração.** Só com fonte autorizada, contrato de esquema, sincronização idempotente, reconciliação e degraded mode. Dado externo tem marca de frescor. Prioridade por horas manuais poupadas, não por número de conectores. Não reconstruir TMS, core banking, pagamentos, assinatura jurídica ou motor de crédito.
+- **Performance.** Core Web Vitals no p75 como referência; alvos de API (leitura p95 ≤ 500 ms, escrita ≤ 1 s, comparação de dez propostas ≤ 2 s) são metas de engenharia, não SLA. Nunca divulgar números de mock, CI ou local como desempenho de produção.
+- **Aceite.** Nenhuma entrega afrouxa RBAC/RLS, isolamento buyer/provider, SoD, sessão e revogação, idempotência, trilha imutável, LGPD ou fail closed. Escrita só é confirmada após persistência.
 
-## 35.5 Design Constitution
+# 42. Qualidade de produto
 
-`docs/ARANDU_DESIGN_CONSTITUTION.md` é normativa para tokens, tipografia, cor, espaço, componentes, navegação, acessibilidade, microcopy, dados fictícios e QA visual. Mudança de identidade (tokens de marca, monograma, escala tipográfica) exige atualização da constitution e do checador `scripts/check-design-tokens.mjs` na mesma PR.
+- Em qualquer tela a pessoa sabe onde está, o que se sabe e o que falta, o que fazer, quem responde, qual prazo e se a ação foi salva.
+- Fluxo material tem entrada, rascunho, validação, revisão humana, confirmação da escrita, erro recuperável, reentrada, permissão negada e trilha. Ação irreversível mostra consequências antes de confirmar.
+- Linguagem distingue informado, extraído, revisado, confirmado, validado por fonte, aceito pela instituição, derivado, estimado, não informado e não comparável. Ausência nunca vira zero; negociado, observado e realizado não se somam.
+- Compartilhamento mostra destinatários e campos antes de expor dados. URLs de convite, download e sessão não vazam por analytics, logs ou referer. Upload, parser, integração e IA são fronteiras de conteúdo não confiável. Dado externo degradado não aparece como atual.
+- WCAG 2.2 AA é referência verificável. Notificações respeitam opt-in, dedup e não levam conteúdo confidencial no assunto.
 
-## 35.6 Anti-vibecode como qualidade objetiva
+# 43–44. Evidência de mercado e mudança de estratégia
 
-"Aparência de template" é defeito de produto, não preferência estética. Os padrões listados na constitution §2 (KPIs genéricos, cards iguais sem hierarquia, decoração, copy vaga, múltiplos primários, vazamento técnico na tela) DEVEM ser evitados ou justificados por escrito. Vazamento de UUID, enum interno, nome de função/tabela ou timestamp ISO na interface é **bug**.
+- Mercado, ICP, preço e porta de entrada são hipóteses até pesquisa com compradores e instituições reais, sem PII no repositório. Benefício líquido = trabalho e risco reduzidos menos coleta, revisão e manutenção adicionadas.
+- Hipótese de monetização: SaaS pago pelo comprador; participação básica da instituição sem tarifa. Não cobrar pelo direito do cliente de recuperar seus dados.
+- Toda iniciativa relevante declara problema, persona, evidência ou hipótese, capacidade existente e estado M, decisão build/integrate/defer/remove, dados e permissões, riscos e métrica de sucesso. Telas, linhas de código ou número de PRs não medem crescimento.
+- Reavaliar a estratégia se a pesquisa mostrar baixa recorrência, custo de alimentação maior que o benefício, adesão bancária inviável ou ausência de disposição a pagar. Mudança estratégica relevante atualiza esta guideline.
 
-## 35.7 Arquitetura de informação
+# 45. Platform Intelligence 1.0
 
-O menu DEVE refletir objetivos (Meu trabalho, Contratações, Portfólio financeiro, Relacionamentos, Governança — §22), com fonte única em `lib/finance/navigation.mjs`. Reorganização de menu NÃO DEVE remover rota, quebrar deep link, contornar autorização nem expor rota da empresa ao provedor.
+As quatro frentes do mandato de 30/10/2026 continuam escopo de desenvolvimento, subordinadas ao §46:
 
-## 35.8 Workspace orientado a tarefas
+- **CRM financeiro:** contatos, atividades, pipeline e histórico sobre os objetos canônicos; estágio comercial não substitui estado financeiro; notas do comprador não vão à instituição.
+- **Copilot:** modelo real só com provedor e autorização legítimos; ferramentas tipadas, fontes autorizadas, citações e ação preparada para confirmação humana. Sem modelo configurado, declarar indisponibilidade.
+- **Product Intelligence:** registry canônico com códigos estáveis, schemas por modalidade, unidade, moeda, fonte e vigência. Modalidade cadastrada não ganha RFQ, economia ou integração sem implementação e testes. Sem curvas ou preços fabricados.
+- **Integrações ERP:** adapters sob documentação oficial, com autorização, preview, normalização, dedupe, reconciliação, histórico e revogação. Fixture não prova ERP ativo.
 
-A página inicial responde, nesta ordem: o que exige atenção, por quê, prazo, responsável, próxima ação e o que mudou. Indicadores executivos só aparecem com dado válido, metodologia e cobertura; cada um leva a uma ação ou contexto verificável. Ações inacessíveis ao papel não aparecem como executáveis.
-
-## 35.9 Progressive disclosure
-
-Complexidade enterprise (multi-entity, policies, governança, integrações) DEVE ficar disponível sem ocupar a primeira leitura de quem não precisa dela: grupos recolhíveis, detalhes sob demanda, filtros avançados recolhidos. A área da página atual nunca é escondida.
-
-## 35.10 Primeiro valor e ativação
-
-O Arandu DEVE gerar valor antes da primeira proposta bancária: registrar instituição, contrato existente, facility, tarifa ou vencimento são caminhos de primeiro valor. Onboarding é progressivo (dados mínimos → objetivo → primeira ação útil) e reutiliza cadastro existente; nunca duplica objeto.
-
-## 35.11 Experiência bilateral com instituições financeiras
-
-O portal do provedor DEVE permitir responder a um convite sem orientação externa: contexto da solicitação, prazo, perguntas, documentos, versão e status claros, inclusive no celular. Baixo atrito NUNCA justifica permissão excessiva, bypass de autenticação ou visibilidade entre concorrentes.
-
-## 35.12 Demonstração comercial e claims
-
-Site e materiais usam capturas reais da Demo canônica, rotuladas como demonstração. São proibidos: depoimentos fictícios, logos não autorizados, estatísticas e economias inventadas, certificações inexistentes, promessas de segurança/SLA/RPO/RTO sem evidência e declaração de prontidão de produção sem maturidade M5 registrada na matriz.
-
-## 35.13 Validação com usuários reais
-
-Hipóteses de UX (inclusive as cinco áreas) só são consideradas validadas com sessões registradas com pessoas do público-alvo (data, papel, tarefa, resultado), sem PII no repositório. Até lá, permanecem "hipótese implementada" na matriz.
-
-## 35.14 Métricas de experiência
-
-Eventos mínimos de ativação: início/conclusão de onboarding, primeira instituição, primeiro contrato, primeira solicitação, primeira comparação válida, primeiro convite, primeira resposta, primeira decisão, primeiro retorno e abandono por etapa. Telemetria segue minimização (§19.3): sem PII, sem valor financeiro, sem conteúdo de proposta; ferramenta externa só com base e contrato apropriados.
-
-## 35.15 Design QA e regressão visual
-
-Mudança visual relevante DEVE ter captura renderizada antes/depois em desktop e celular (`npm run design:capture`), checagem de overflow e checklist da constitution §15. Revisão visual não pode ser declarada sem renderização efetiva.
-
-## 35.16 Benchmark competitivo contínuo
-
-`docs/ARANDU_COMPETITIVE_LANDSCAPE.md` DEVE ser revisado trimestralmente, com fonte, data e grau de confiança por observação. O benchmark orienta prioridade; não autoriza copiar identidade, texto ou layout.
-
-## 35.17 AI assistance e supervisão humana
-
-A IA PODE estruturar demandas, resumir e extrair documentos, explicar diferenças e metodologias, apontar campos ausentes, preparar follow-ups e sugerir a próxima ação de processo — sempre ligada a objetos reais, com proveniência e confirmação humana (§15–§16). A IA NÃO PODE aprovar, assinar, escolher banco, contratar, enviar dado reservado sem autorização, fabricar benchmark, alterar dado crítico silenciosamente, contornar policy ou cruzar tenants. Fornecedor de IA, envio externo de dados ou dependência paga exigem autorização explícita. Sem infraestrutura segura, entregam-se apenas contratos de interface — nunca respostas simuladas apresentadas como inteligência.
-
-## 35.18 Critérios de prontidão comercial
-
-Uma capability só é anunciada como disponível quando está em M3+ no ambiente anunciado; em M2 pode ser demonstrada **como demonstração**. Venda para cliente com dados reais exige os gates jurídicos (§3) e de recuperabilidade (§26.7) aplicáveis.
-
-## 35.19 Priorização baseada em resultado
-
-Cada melhoria é avaliada por clareza, valor financeiro operacional, recorrência, diferenciação, redução de trabalho manual, integração ao lifecycle, reaproveitamento do Graph, segurança, maturidade, custo, performance, capacidade de validação e impacto comercial (§30). Impressionar em apresentação não é critério.
-
-## 35.20 Integração entre marketing, produto e engenharia
-
-Site, produto e documentação contam a mesma história: o site só promete o que a matriz registra, as capturas vêm do produto real e a terminologia é a mesma do menu. Mudança de posicionamento atualiza esta guideline, a matriz e o site na mesma rodada.
+Invariantes: uma plataforma (sem segunda tabela de contratos, RFQs ou propostas); separação buyer/provider; sem pagamentos, contratação, underwriting ou movimento de dinheiro; segredos nunca no frontend, log ou texto puro; nenhuma autorização nova para Production, migration hospedada ou segredos. Registry estático, tabela isolada, adapter vazio ou template não concluem uma frente.
 
 ---
 
-# 36. Garantias operacionais, sessões, decisões e passagem de M2 para M3 (v3.4)
-
-Este capítulo complementa os capítulos 1–35 com critérios normativos derivados da validação integrada e das revisões de segurança de outubro de 2026. Não altera a tese B2B, os limites regulatórios, o direito de decisão do cliente, os estados de maturidade ou a topologia de dois ambientes permanentes. A Implementation Matrix continua sendo o registro vivo dos estados e das evidências; nenhuma PR ou incidente específico equivale a validação hospedada.
-
-## 36.1 Contratos de segurança por superfície
-
-- A promessa de revogação de sessão DEVE declarar exatamente em quais superfícies é efetiva: API própria, PostgREST/Data API, Auth, Storage, Realtime, URLs assinadas e integrações. Um controle de pré-requisição do PostgREST NÃO DEVE ser descrito como proteção automática dos demais serviços.
-- Rotas autenticadas que leem ou escrevem dados financeiros DEVEM verificar permissões no servidor e isolamento por organização/entidade; RLS permanece defesa independente quando houver acesso ao banco. Roles privilegiadas, anonymous access, múltiplas sessões e logout local/global DEVEM ter comportamentos expressos e testes negativos.
-- Mudança de revogação de sessão baseada em sessão armazenada DEVE provar, em ambiente descartável, token vigente, token encerrado, outra sessão ainda ativa, tentativa de escrita revogada, acesso direto à Data API e regressões no service role. Claims de JWT e configurações do PostgREST não podem ser tomadas como prova de instalação: exigir probe pós-migration e teste HTTP direto.
-- Mudanças em auth.sessions, hooks e políticas gerenciadas do Supabase DEVEM considerar permissões, owner, search_path, compatibilidade e configurações de projetos gerenciados. A configuração real do ambiente hospedado continua não comprovada até doctor, probe e jornada no release implantado. Custos de autorização DEVEM ser medidos com consultas representativas, incluindo latência de cauda; não basta citar mediana.
-- Storage DEVE ser validado de forma autônoma: políticas de bucket, binários, caminhos, URLs assinadas e acesso do provedor. A proteção de uma API não comprova revogação de links já emitidos ou de outras superfícies.
-
-## 36.2 Integridade de decisão e concorrência no ciclo financeiro
-
-- Toda decisão material sobre proposta DEVE registrar a identidade e versão imutável das condições efetivamente apresentadas à pessoa que decide; a versão informada pelo cliente DEVE ser conferida no servidor e no banco, não aceita como verdade por si só.
-- Se a proposta mudou, a decisão DEVE falhar sem persistência parcial e informar o conflito de modo recuperável. A UI DEVE exibir as condições atualizadas antes de permitir nova confirmação, sem automatizar uma escolha diferente.
-- Operações concorrentes de proposta, aprovação, decisão, contrato e renovação DEVEM possuir política explícita de locks/versionamento, idempotência e ordem estável de aquisição. Se houver disputa, erro transacional não deve vazar stack ou ser anunciado como sucesso.
-- Correções de concorrência DEVEM ser sustentadas por interleavings determinísticos em sessões independentes do PostgreSQL, não somente por clique duplo, espera arbitrária ou retry. Invariantes testadas incluem versão, estado, decisão humana, eventos, histórico, RLS e ausência de escritas parciais.
-- Mudanças de RPC ou contrato de API DEVEM definir ordem de rollout de schema e aplicação, compatibilidade transitória e rollback/forward-fix. Reverter código não reverte dados, nem uma migration de forma automática.
-
-## 36.3 Recovery completo e demonstrável
-
-- Um backup PostgreSQL, ainda que criptografado e restaurado, NÃO DEVE ser declarado backup completo do ambiente quando faltarem binários de Storage, configuração externa de Auth/OAuth, chaves relevantes, roles, extensões ou demais dependências identificadas no inventário. Metadados de Storage e conteúdo binário são itens distintos.
-- Antes de converter Pilot ou Legacy, DEVE existir inventário de public/Auth/Storage e configuração, classificação/minimização de dados, dono responsável, decisão sobre dados de cliente e PII, destino privado durável e prova do mesmo conjunto preservado. Dados reais NÃO DEVEM ser reutilizados na Demo.
-- Toda preservação real DEVE produzir manifesto, hashes, criptografia, retenção e cadeia de custódia, com identidade da origem e SHA do executor. O restore DEVE usar o MESMO export, em destino isolado, com reconciliação de schema, conteúdo autorizado, ACL/RLS, Auth, referências de Storage e binários quando aplicável. Teste sintético e verificação de arquivo por hash não substituem restore de um backup real.
-- O executor de recovery NÃO PRECISA ser um runner próprio por definição: GitHub-hosted com destino privado durável aprovado, ou executor confiável com armazenamento persistente, são alternativas que DEVEM ser comparadas em custo, autorização, durabilidade, transferência e operação. Runner efêmero nunca é armazenamento único. Escolha de fornecedor pago exige aprovação.
-- Se o exportador não suportar arquivos de Storage, tamanho dos objetos, configuração essencial ou restore compatível com Supabase gerenciado, a limitação DEVE bloquear qualquer claim de preservação completa e o cutover que dependa dela. Não resolver esse problema apagando objetos, resetando o banco ou desativando checagens.
-- Operação real de export, restore, descarte, mudança de configuração hospedada e cutover exige autorização explícita, identidade do alvo e credenciais fora do repositório/chat. Preparação sintética e probes read-only podem avançar sem essas permissões.
-
-## 36.4 Passagem progressiva de M2 para M3, M4 e M5
-
-- M2 comprovado em runner efêmero autoriza afirmar integração em CI no SHA verificado; NÃO autoriza M3, mesmo com Auth, RLS, Storage, seed e E2E reais no runner.
-- O primeiro destino operacional é a Demo canônica hospedada, no projeto permanente de Demo, com banco/Auth/Storage próprios, exclusivamente dados sintéticos e workspaces de visitantes isolados. O sandbox público legado só deve ser substituído quando houver cutover e validação real seguros. Pilot continua etapa de validação, não terceiro ambiente permanente.
-- Antes de liberar M3, exigir recovery e classificação da origem quando aplicável, migrations e ajustes de configuração autorizados, identidade de ambiente/SHA/schema, verificação das funções e hooks efetivamente instalados, readiness/doctor/canário, jornadas do comprador e provedor, isolamento entre visitantes e observabilidade. Estado READY da Vercel, HTTP 200, CI verde ou build local são provas insuficientes.
-- M4 exige ensaio real de release com runbook, resposta a falhas, fluxos críticos e, quando aplicável, restore/rollback ou forward-fix verificáveis; M5 exige configuração Production independente, operação e suporte responsáveis, disaster recovery proporcional, release aprovado e evidências hospedadas. Não promover por contornar guardas ou alterar artificialmente ACTIVE_SUPABASE_ASSIGNMENTS.
-- A sequência de entrega DEVERIA ser: estabilizar CI → fechar lacunas de recovery e Auth/Storage → realizar preservação e restore autorizados → converter e validar a Demo canônica hospedada → ensaiar M4 → preparar e aprovar Production. Expansão de categorias permanece subordinada a esses gates.
-
-## 36.5 Evidência, eficiência de CI e comunicação
-
-- Testes pesados de banco/Auth/Storage/E2E DEVERIAM rodar em Linux efêmero com dados sintéticos e teardown fail-closed, sem depender do computador pessoal nem consumir serviços hospedados. Reutilizar suites existentes e ampliar somente riscos não cobertos; não usar retries para esconder defeitos, nem contar skipped como PASS.
-- Repetições independentes em SHA imutável comprovam estabilidade daquele commit, não do código futuro; mudanças no harness ou no produto demandam nova evidência proporcional. A entrada de um job custoso como gate obrigatório requer avaliação de frequência, duração, confiabilidade, custo e impacto na fila, sem afrouxar checks existentes.
-- Evidências DEVEM distinguir IMPLEMENTED, LOCAL_VALIDATED, CI_VALIDATED, HOSTED_VALIDATED, BLOCKED e NOT_RUN, e vincular SHA, ambiente, datasource, schema, run ID e hora. A Implementation Matrix, o relatório operacional e os claims comerciais devem permanecer coerentes.
-- Agentes de IA DEVEM avançar autonomamente em código, testes sintéticos, PRs e preparação, mas interromper antes de alterações hospedadas sensíveis ou operações destrutivas sem aprovação. Ao relatar bloqueio, indicar a menor intervenção indispensável e continuar frentes independentes.
-- A guideline é normativa, não backlog nem inventário de PRs: números de testes, status de projetos e impedimentos transitórios DEVEM ficar nos documentos operacionais e na Implementation Matrix.
-
----
-
-
-# 37. Distribuição da Demo pública e apresentação local (v3.5)
-
-Decisão do owner em 19/10/2026: para 29/10, o Arandu tem dois entregáveis P0 independentes. **P0-A: link público compartilhável e atualizado** no projeto arandu-demo, acessível a um prospect sem autenticação de plataforma, instalação ou dependência da máquina do apresentador. **P0-B: estação local definitiva** com a Demo canônica (API, Auth, RLS, Storage e dados sintéticos), validada e congelada na máquina que será usada na apresentação. Os marcos operacionais, owners e evidências pertencem a docs/PUBLIC_DEMO_2026-10-29_PRIORITY.md e à Implementation Matrix, não a esta constituição.
-
-## 37.1 Reordenação de trabalho
-
-- **P0-A — Demo pública compartilhável:** abrir https://arandu-demo.vercel.app/ sem conta GitHub/Vercel; apresentar a interface *atual da main aprovada*, fluxo comprador/provedor, identidade e dados fictícios claros, navegação em desktop/mobile, recursos e rotas corretos. Vercel SUCCESS sozinho NÃO comprova esse requisito.
-- **P0-B — Estação local:** software canônico e jornada com operações reais sobre dados fictícios, testes adversariais e recuperação, mais preflight READY na própria máquina definitiva, no SHA congelado. Executor efêmero só permite PREPARED.
-- **P1 — Demo canônica hospedada M3:** a mesma aplicação main com Supabase Demo exclusivo, Auth/RLS/Storage, visitantes isolados e jornada real; condicionada integralmente a classificação, preservação, restore, migrations, cutover e provas hospedadas (§23.4 e §36). A visita pública não substitui M3.
-- **P2 — Production e expansão:** após estabilizar os P0, salvo incidente crítico de segurança ou bloqueio direto desses marcos. M4/M5, dados reais e gates seguem intactos.
-
-## 37.2 Vitrine transitória sem criar produto paralelo
-
-Enquanto M3 estiver BLOCKED, P0-A PODE oferecer visita pública navegável baseada em **telas realmente renderizadas do produto canônico no SHA aprovado** ou reuso seguro de suas superfícies e assets, com limites honestos. Um sandbox histórico eventualmente acessível deve ser separado e rotulado **simulação no navegador, sem persistência no servidor**.
-
-- NÃO adicionar novas capacidades ao sandbox legado finance/demo; não duplicar regras de domínio, permissões ou cálculos para fabricar paridade. Fonte de telas, áreas, terminologia e design: produto canônico, navigation.mjs e Design Constitution.
-- NÃO anunciar que RFQs, propostas, aprovações, contratos ou arquivos foram gravados em backend se a experiência estiver só exibindo visita ou simulação. Não criar login fictício que pareça Auth real, recomendação financeira inventada ou ações externas reais.
-- NÃO expor secrets, dados pessoais, credenciais de cliente, links privados ou identidade de outras organizações. Preservar zero side effects externos e os limites de claims da seção 35.
-- A publicação pública M2 é aceitável como *demonstração do produto* com rótulo explícito e fidelidade visual comprovada. Status de backend M3 permanece próprio e independente.
-
-## 37.3 Prova do link e atualização
-
-- Smoke externo independente DEVE abrir raiz, início da exploração, telas de RFQ/propostas/comparação/contratos/tarefas e portal do provedor; verificar deep links, assets JS/CSS, responsividade, teclado, acessibilidade básica, ausência de loops/404 e ausência de Deployment Protection para visitantes anônimos.
-- A versão pública atualizada DEVE ser ligada a SHA aprovado da main, ambiente, modalidade (visita, sandbox ou canônica), data e evidência do que o visitante realmente visualizou. SHA da main sem deploy comprovado não equivale a conteúdo servido; freeze aprovado pode ser preferível a deploy automático inseguro.
-- Diferenciar explicitamente três provas: PUBLIC_SHAREABLE (acesso e paridade de visita), LOCAL_STATION_READY (estação real) e CANONICAL_HOSTED_M3 (backend hospedado). Nenhuma confere as outras. Sem evidência, NOT_PROVEN ou BLOCKED.
-- Código e UX da experiência pública ficam preferencialmente com Claude Code; deploy/roteamento/identidade/smoke externo e preparação M3 com Codex. PRs separadas, quatro gates no HEAD exato, sem alterações simultâneas em arquivos compartilhados.
-
-## 37.4 Fronteiras preservadas
-
-Esta prioridade NÃO autoriza trocar ARANDU_DEPLOYMENT_KIND por ARANDU_ENV, mudar ACTIVE_SUPABASE_ASSIGNMENTS, resetar Pilot/Legacy, criar terceiro ambiente permanente ou contornar recovery, LGPD, RLS, Vercel, branch protection e checks. O sandbox antigo não é arquitetura-alvo, mas não deve ser retirado antes de uma substituição acessível, honesta e verificada.
-
----
-
-
-# 38. Benchmark competitivo, adoção bilateral e performance baseada em evidência (v3.6)
-
-Este capítulo acrescenta critérios normativos a partir da revisão estratégica de 20/10/2026. **Não revoga, rebaixa nem posterga §37/P0-A/P0-B**, nem relaxa os gates de segurança, preservação, recovery, maturidade e autorização das seções anteriores. Sua sequência é progressiva: os preparativos que não competem por recursos com os P0 podem começar, mas funcionalidades secundárias não podem atrasar 29/10. O plano executável e o registro das hipóteses estão em \`docs/FINANCIAL_COMPETITIVE_EXECUTION_PLAN_2026-10-20.md\`; evidência de entrega/maturidade continua na Implementation Matrix.
-
-## 38.1 Tese e referência de mercado
-
-O Arandu é um **Financial Procurement Lifecycle OS B2B**, de compra e gestão do relacionamento financeiro: **necessidade → RFQ/convite → proposta comparável → aprovação e decisão humanas → contratação → acompanhamento de termos, tarifas, obrigações e performance → renovação/renegociação**. O cliente comprador controla critérios e acesso aos seus dados; a instituição convidada recebe somente os objetos autorizados. Comparar propostas é capability, **não** o moat isolado. O diferencial pretendido combina Financial Graph, memória institucional, dados tipados e rastreáveis, continuidade pós-contratação e governança.
-
-O benchmark DEVE separar quatro conjuntos: **concorrência direta** (ex.: Treasury Delta; Finpass no recorte de crédito), **procurement/intake** (Zip, ORO Labs, Ivalua), **CLM/relacionamento** (Gatekeeper), **tesouraria/fee intelligence** (Kyriba, Redbridge/HawkeyeBSB, Pagos) e **infraestrutura/banking workflows** (Nexxera, nCino). Uma capacidade anunciada em marketing externo **não equivale** a demo verificada, paridade de implantação, preço público ou desempenho medido. Novas comparações exigem fonte oficial identificável, data, jurisdição/segmento, confiança e diferença entre observado e inferido; não declarar unicidade, market share, ROI ou vantagem de performance sem evidência comparável.
-
-Arandu NÃO DEVE reconstruir TMS completo, core banking, rede transacional, pagamentos, assinatura jurídica, sistema de crédito decisório, marketplace de "melhor banco" ou benchmark de preços inventado. Construir workflows e Graph; **integrar** fontes especializadas quando autorizadas e economicamente justificadas; evitar feature war.
-
-## 38.2 Segmento inicial e jobs-to-be-done
-
-Buyer inicial: tesouraria e gestão financeira de empresas médias/grandes e grupos multi-entity com mais de uma instituição e processos recorrentes; a hipótese de nicho/porte permanece a validar. Papéis: CFO, gerente financeiro/tesouraria, analista, aprovador, administrador. Jobs mínimos: (a) estruturar demanda sem planilha informal, (b) comparar propostas com cobertura e premissas, (c) decidir com trilha defensável, (d) preservar contratos/condições, (e) não perder vencimentos/obrigações, (f) verificar tarifas e valor financeiro documentado.
-
-Provider inicial: banco, adquirente ou instituição autorizada convidada. Jobs mínimos: (a) compreender a oportunidade e prazo, (b) aceitar/recusar com pouco atrito, (c) elaborar e revisar proposta de modo seguro, (d) esclarecer dúvidas, (e) ver andamento e resultado **somente quando o comprador compartilhar**, (f) manter histórico da própria atuação. **Não presumir** que o fornecedor entrará espontaneamente nem que criará conta para cada comprador: importar proposta recebida fora da plataforma, com proveniência e confirmação humana, é capacidade importante de adoção.
-
-## 38.3 Priorização normativa e dependências
-
-Ordem estratégica **após** estabilização dos P0, sem alterar a classificação vigente da Demo canônica hospedada como P1 e Production/M5 como P2 operacional:
-
-1. **P0-A (até 29/10): distribuição pública comprovada** — SHA servido, visitante anônimo, interface atual, buyer/provider, desktop/mobile, capturas reais da Demo canônica ou reuso seguro, rótulo honesto de simulação. Cumprir §37.
-2. **P0-B (até 29/10): estação local real** — Auth/API/RLS/Storage e dados sintéticos, freeze e station READY **na máquina do owner**. Cumprir §37.
-3. **P1-A: adoção e experiência bilateral** — completar portal do provedor (D33-12), entrada por objetivo/primeiro valor (D33-09/14), jornada de contrato existente, acompanhamento por instituição, entrada/importação manual controlada de propostas externas, pesquisas com compradores e bancos (D33-16). Preparação e QA que caibam antes de 29/10 não tomam precedência sobre P0.
-4. **P1-B: Demo canônica hospedada M3** — mesmo produto \`main\`, Supabase Demo exclusivo, identidade, dados isolados, classificação/preservação, restore, migration, cutover autorizado, doctor e jornada hospedada. Pode progredir **em paralelo** a P1-A somente com owner e recursos separados; jamais alegar que P1-A ou a visita pública substituem M3.
-5. **P2-A: piloto comercial controlado** — somente com ambiente efetivamente apto, revisão jurídica, segurança, compliance, custódia/recovery, escopo de dados e autorizações aplicáveis. Avaliar ativação bilateral, recorrência, resultados e willingness to pay; não disponibilizar dados reais antecipadamente.
-6. **P2-B: integração priorizada por evidência** — começar por importação verificada de CSV/XLSX/PDF, quando juridicamente e tecnicamente admissível; avançar para ERP/TMS, extratos/fees, APIs bancárias e assinatura sob source of truth e contratos comuns. Integração real e qualidade da fonte precedem geração de inteligência; não alegar conectores que ainda não operam.
-7. **P3: novos financial product packs, benchmarking agregado e rede** — FX, garantias, cash management e network effects exigem core, validação de cliente, dados elegíveis e nova revisão legal/produto. Nenhuma expansão orientada apenas a efeito de demonstração.
-
-Os rótulos acima descrevem **decisões e propostas de produto**, não promoções automáticas M1→M6. Em conflito temporal, §37 prevalece até os dois P0 serem verificados ou declarados BLOCKED honestamente. Incidente de segurança crítico tem precedência sempre.
-
-## 38.4 Escopo funcional buyer e regras de comparação
-
-A jornada buyer DEVE permitir **primeiro valor sem proposta bancária** (cadastrar instituição, contrato existente, facilidade, tarifa ou vencimento) e mostrar ação próxima, responsável, prazo e fonte. Intake progressivo pergunta primeiro objetivo, tipo de produto e dados estritamente necessários, reaproveitando Passport e informações existentes; não bloquear o primeiro uso por campos enterprise irrelevantes.
-
-RFQ DEVE usar schema tipado por crédito/adquirência, perguntas e documentos associados, convite rastreado, versões imutáveis de propostas submetidas e decisões com snapshot. Crédito: principal, prazo, indexador, spread, amortização, CET **somente informado**, carência, garantias/covenants/tarifas quando aplicáveis. Adquirência: MDR por modalidade, PIX, mix, prazo de liquidação, antecipação, custos e suas premissas. Estimativas só com fórmula, cobertura, unidade, fonte e premissas completas (§§9–11); nunca fabricar CET, taxa de mercado ou cenário pós-fixado.
-
-Comparação preserva neutralidade, pesos **definidos pelo cliente** e cobertura de dados; comparações incompletas NÃO geram vencedor tácito. Explicar diferenças e não apenas ordenar taxas: garantias, riscos contratuais, prazo, serviço e implantação podem importar. Contratos originados de decisões e contratos importados coexistem sem criar objetos duplicados; revisões e renegociação preservam histórico. Fee/Spend/Value são ledgers distintos: diferença detectada ≠ erro confirmado ≠ economia realizada.
-
-## 38.5 Portal da instituição como workspace real
-
-O portal do provedor DEVE evoluir além do formulário de resposta e cobrir, de maneira progressiva e proporcional ao piloto: inbox de oportunidades com prazo e estado; aceite/recusa; documentos e perguntas autorizados; rascunho e revisão da própria proposta; autoria/colaboração interna autorizada; estado/resultado compartilhável; histórico da própria organização; notificações opt-in e follow-ups verificáveis. Modelos reutilizáveis de dados públicos/institucionais são aceitáveis quando não expõem outras RFQs.
-
-Em nenhum momento a instituição recebe notas internas, critérios reservados, concorrentes, propostas alheias ou dados extraídos do Passport inteiro por inferência. Compartilhamento de motivo de decisão é controle explícito do comprador. **Restrição histórica anterior ao mandato Platform Intelligence 1.0:** não construir CRM bancário integral. A proposta delimitada do §45 reconhece a ampliação solicitada pelo proprietário, incluindo CRM financeiro integrado e interoperabilidade com CRMs externos; sua revisão normativa permanece pendente. Medir aceitação, resposta, tempo de elaboração, conclusão e participação recorrente sem acesso cruzado.
-
-## 38.6 Integração, documentação e redução de trabalho manual
-
-O Arandu DEVE permitir participação de instituições que respondem por e-mail/documento, mediante importação estruturada de proposta por usuário autorizado, identificação de emissor, data, origem, documento/hash, campo, unidade, moeda, revisão e confirmação humana. Importação manual validada é distinta de envio do provedor; exibir isso claramente no histórico. PDF/XLSX/ZIP hostis e arquivos externos preservam hardening, limites e scanning existente; IA de extração não pode persistir fatos não revisados.
-
-Integrar somente quando existir fonte legalmente autorizada, contrato de esquema, sincronização idempotente, reconciliação e degraded mode. Open Finance não garante acesso a dados bancários por mera existência de API; source of truth e consentimento/legitimidade exigidos. Não importar dado externo como "atual" sem marca de frescor. Integração é priorizada pela evidência de horas manuais poupadas, cobertura e confiabilidade, não por número de conectores.
-
-## 38.7 Contrato de performance e capacidade — metas, não claims
-
-O produto DEVE **instrumentar e medir** orçamento técnico com distinção clara entre padrão externo, alvo proposto, baseline observada e SLA contratual aprovado. **Core Web Vitals (Google, referência externa)**: LCP ≤ 2,5 s, INP ≤ 200 ms e CLS ≤ 0,1 no p75 de visitas reais, segmentado por mobile/desktop. Sem tráfego suficiente, executar laboratório e declarar limitação de representatividade.
-
-**Alvos iniciais de engenharia, NÃO SLAs atuais**: API de leitura comum p95 ≤ 500 ms; escrita comum p95 ≤ 1 s; comparação de dez propostas com campos representativos p95 ≤ 2 s; erros de servidor elegíveis < 0,5%; objetivo de disponibilidade pós-operação 99,9% **apenas como hipótese**, sujeito a infraestrutura/monitoramento/custo e aprovação de compromisso. Fixar carga, endpoint, percentis, warm/cold, região, dados e concorrência no protocolo; nunca divulgar números derivados de mocks, CI efêmera ou ambiente local como desempenho de produção.
-
-Ensaios progressivos mínimos sugeridos: 10 organizações/30 usuários simultâneos, 50 organizações/100 usuários simultâneos, 10 mil contratos e 100 mil observações sintéticas, múltiplos provedores submetendo a mesma RFQ, atualização concorrente de decisão e falhas parciais de API/DB/Storage/e-mail. Esses números são **perfis propostos de teste**, não promessa de escalabilidade demonstrada. Paginação, índices, limites explícitos, tarefas assíncronas e uso cauteloso de cache devem ser preferidos a aumentar cegamente recursos ou budgets.
-
-Manter \`check:build-size\` e o envelope saudável de bundle (§24 e \`docs/FINANCIAL_BUNDLE_HEADROOM.md\`); a demo próxima ao teto NÃO autoriza aumentar limite, pular testes, copiar motor do sandbox ou remover verificações. Modularizar/lazy-load por rota antes de novas telas pesadas. Medir HTML/JS/CSS/rotas/deep links também no **domínio realmente publicado**.
-
-## 38.8 Integridade, autorização e operação são condições de aceite
-
-Nenhuma entrega de performance, integração ou experiência pode afrouxar: RBAC/RLS e entidade legal, isolamento buyer/provider, SoD, token/session/revocation, limites de documents/storage, idempotência e concorrência de decisões, trilha imutável de evidências, validação de dados externos, LGPD e fail closed. Confirmar escrita apenas depois de persistência; operações repetidas não geram contrato/proposta/decisão duplicada. Cenário de falha parcial deve expor estado honesto e permitir recuperação, sem reprocessamento perigoso.
-
-Release de cliente exige observabilidade com correlação e logs sem PII/valores de propostas, alertas significativos, versionamento reversível, backup e **restore validado** incluindo Auth/Storage/config necessários, runbooks, legal review, suporte definido e resultados M3/M4/M5 correspondentes. OWASP ASVS e WCAG 2.2 AA são referências para verificação proporcional ao produto; citar conformidade/certificação somente após auditoria apropriada.
-
-## 38.9 Validação de mercado obrigatória: comprador e instituição
-
-Testes automatizados validam comportamento, não Product-Market Fit. Antes de ampliar escopo, registrar sessões com pessoas reais de ambos os lados, sem inserir PII no repositório, conforme §35.13. **Hipóteses iniciais**, a revisar após entrevistas: cadastrar contrato e identificar próxima ação em até 10 min; RFQ simples em até 10 min com dados disponíveis; resposta do provedor em até 15 min com proposta preparada; identificar prazo/responsável sem assistência. Medir conclusão, abandono, erros, tempo e recorrência por papel. Esses tempos não são estatísticas de concorrentes nem claims comerciais.
-
-Indicadores de resultado: tempo para primeira ação útil; RFQs criadas/concluídas; taxa de instituições convidadas que respondem; tempo de resposta; propostas completas; dias até decisão; contratos/vencimentos com responsável; fee differences analisadas e resolvidas; economia **negociada separada de realizada** com evidência; retorno de comprador/provedor; intenção de renovação e disposição para pagar. Proibir registro de conteúdo sensível e dados financeiros em telemetria externa sem base jurídica e contrato.
-
-## 38.10 Gate de decisão build / integrate / defer
-
-Toda nova iniciativa ou nova capability relevante DEVE declarar: problema e persona; evidência de pesquisa vs hipótese; categoria e referência competitiva datada; contribuição para buyer/provider; job-to-be-done; capacidade já existente (e estado M); build/integrate/defer com justificativa; dados e permissões; fonte e proveniência; custo e performance; riscos e gates operacionais; teste e métrica de sucesso. Rejeitar trabalho orientado apenas a aparência, métricas sem fonte, features sem dono operacional ou sem caminho de adoção.
-
-**Critérios mínimos por iniciativa:** (1) funcional — fluxo completo buyer/provider com testes negativos; (2) qualidade — latência, acessibilidade, mobile, erro e bundle medidos; (3) operação — prova do ambiente correto; (4) mercado — hipótese testada com papel real antes de alegar adoção. Uma etapa pode ser M2 e continuar **hipótese comercial não validada**.
-
-## 38.11 Entregáveis e ownership sem conflito
-
-Atualizar \`docs/IMPLEMENTATION_MATRIX.md\` separando PRIORIDADE, IMPLEMENTAÇÃO, EVIDÊNCIA e ADOÇÃO. Preservar históricos e IDs D33; não reescrever estados legados retroativamente. O plano operacional v3.6 contém backlog por dependência e aceitação.
-
-**Claude Code**, por padrão: experiência buyer/provider, site/visita, primeiro valor, cópia e jornadas, QA visual e teste de compreensão. **Codex**, por padrão: deployment/distribuição/identidade da versão, testes externos, instrumentação, orçamento de performance, ensaios de carga, integridade e desenho de contratos para integração. Fronteiras são exemplos, não autorização de mutações: definir ownership explícito antes de cada rodada, não editar os mesmos arquivos ou worktrees, não trocar secrets nem executar cutover/reset/export/migrations hospedados sem autorização. Commits em branches próprias, PRs pequenos o suficiente para revisar, quatro gates verdes no SHA exato, sem auto-merge cego. Compatibilidade com \`AGENTS.md\`, \`CLAUDE.md\` e §37 é obrigatória.
-
----
-
-
-# 39. Tese obrigatória de produto segmentado e adoção bilateral (v3.7)
-
-**Decisão estratégica do owner, 20/10/2026:** o Arandu é UMA plataforma B2B para gerir relações, contratações, condições e o ciclo de vida de produtos financeiros empresariais, apresentada em TRÊS ofertas configuráveis — Essencial, Gestão e Enterprise — e com uma experiência própria para instituições financeiras convidadas. Esta é decisão de direção de produto e arquitetura; **não** é lançamento dos planos, preço aprovado, evidência de adesão, certificação nem autorização de conectividade bancária. A aplicação das regras de target-state ocorre por dependência e maturidade, jamais por inferência de que tudo deve ser desenvolvido agora.
-
-**Prevalência:** estes capítulos refinam §§2–4, 22, 27–30, 35 e 38 em temas de posicionamento, segmentação e descoberta. Não alteram §§3, 5, 23, 26, 36–37; preservam os P0 independentes de 29/10 (§37), M0–M6, a decisão humana, o modelo de tenant, recovery, legal review, os quatro gates e os ambientes. A antiga expressão "enterprise first" descreve o rigor de segurança e a direção arquitetural, **não proíbe empresas menores B2B**; para aquisição comercial inicial, Gestão é a hipótese preferida, a validar.
-
-## 39.1 Promessa e jobs-to-be-done
-
-A promessa de categoria é: **organizar e acompanhar relacionamentos, condições, negociações e contratos financeiros empresariais, com trabalho acionável, origem explícita e decisões humanas rastreáveis**. O Arandu não é ERP, TMS completo, banco, marketplace obrigatório ou motor de crédito. O usuário não compra "Financial Graph", "sistema operacional" ou quantidade de telas; compra menor retrabalho, controle de prazos, visibilidade de obrigações e melhor rastreabilidade das decisões — benefícios a comprovar.
-
-Três mensagens comerciais por contexto, sem garantias presumidas:
-- **Essencial:** conhecer o que a empresa contratou com bancos/adquirentes, suas condições e o próximo prazo ou ação;
-- **Gestão:** coordenar instituições, demandas, propostas, contratos e renegociações em uma operação financeira;
-- **Enterprise:** governar relações financeiras em múltiplas entidades, políticas, responsáveis e sistemas, com integração e evidências.
-
-No onboarding o produto DEVE começar pelo job do usuário (registrar contrato, monitorar vencimento, revisar condição, organizar proposta ou iniciar demanda), não por uma visita a todos os módulos. O destino deve conter uma ação concreta e retorno verificável. Quando não há dados, exibir passo útil e opcional de importação/entrada manual; nenhum gráfico fictício.
-
-## 39.2 Segmentação não equivale a faturamento
-
-Porte econômico pode ser atributo descritivo; a escolha da oferta depende principalmente de complexidade: número de relações bancárias, CNPJs/entidades, produtos e contratos ativos, frequência de revisão/renegociação, tamanho da equipe, segregação de funções, sistemas existentes, exigência de auditoria e custo de implantação. Rótulos "pequena/média/grande" **não** são enquadramento legal nem limite rígido de acesso. O cliente pode ter necessidade Enterprise com faturamento menor. Enquadramentos do BNDES/Sebrae são referenciais datados, não regras de entitlement.
-
-A segmentação comercial fica:
-| Oferta-alvo | Trabalho principal | Entrada de valor | Experiência | Hipótese de compra |
-| --- | --- | --- | --- | --- |
-| **Arandu Essencial** | organização e controle de contratos, condições e próximos prazos | primeiro contrato ou relacionamento; um próximo passo visível | guiada, baixa densidade, termos claros, configuração mínima | assinatura de baixo atrito; ainda sem preço/WTP validados |
-| **Arandu Gestão** | procurement e relacionamento recorrente com múltiplas instituições | contrato existente ou negociação organizada, depois acompanhamento | workspace completo, times, histórico, propostas e comparações | CFO/tesouraria; implantação limitada e ROI demonstrável a verificar |
-| **Arandu Enterprise** | governança de ciclo financeiro de várias entidades e fontes | perímetro aprovado, entidades, políticas e caso piloto escolhido | gestão multi-entity, políticas, integração, auditoria e suporte | compra corporativa, segurança e implantação sob contrato |
-
-**Não são três aplicações, bancos ou versões de regras financeiras.** DEVEM compartilhar identificação, entidades, instituições, contratos, RFQs, versões, comparação, decisões, Passport, Graph, trilha, schemas, APIs e infraestrutura. Diferenciação permitida: onboarding, presets de navegação e densidade, funcionalidades opcionais, cotas proporcionais, serviços e suporte, sempre com explicação, mudanças reversíveis e autorização testada no servidor. Não copiar o motor financeiro em três pacotes, criar fork/branch por cliente ou criar esquema de permissões diferente por preço.
-
-## 39.3 Invariantes dos planos
-
-RLS/RBAC, criptografia e isolamento, privacidade, acesso a dados próprios, histórico de alterações financeiras materiais, integridade, revogação, exportação aplicável, requisitos legais e resposta segura a falhas são **proteções básicas de todas as ofertas**. Nenhum tier pode reduzir segurança, rastreabilidade ou obrigações jurídicas. Políticas enterprise adicionais (SSO, alçadas customizadas, integrações e suporte) podem ter packaging próprio; permissões operacionais não se confundem com autorização de dados.
-
-Feature flags/entitlements DEVEM ser server-authoritative, por organização e quando aplicável entidade/contrato; UI é projeção, nunca enforcement. Testar downgrade, trial expirado, upgrade, inadimplência/pausa, limites e race conditions com preservação de dados e acesso/export sob política. Exceder cota não apaga contrato, não impede recuperar evidência nem faz downgrade silencioso; fornecer saída e comunicação claras. Billing, preço, tributos, política de cancelamento e monetização são DECISÕES FUTURAS, sujeitos a avaliação comercial e jurídica.
-
-## 39.4 Hipóteses concorrentes de porta de entrada
-
-Há três candidatas, sem vencedor decretado: (A) carteira de contratos, prazos e relações; (B) renegociação de adquirência e tarifas; (C) sourcing de crédito. Para cada uma testar frequência, custo de trabalho atual, valor percebido, necessidade de dados, participação de terceiros, recorrência, risco jurídico, onboarding, tempo para primeiro valor e disposição de contratar. **Gestão** é primeira hipótese de público para pesquisa, não exclusão de Essencial/Enterprise. A decisão de foco comercial deve resultar de sessões e comparação de evidências, não de estética da demo.
-
-## 39.5 Buyer-first e independência de rede
-
-Uma empresa DEVE obter primeiro valor sem provedor cadastrado no portal, sem conta bancária conectada, sem API externa ou proposta enviada pelo banco. O registro de relacionamento, contrato existente, condição, obrigação, responsável e vencimento pode gerar trabalho útil. **Nenhuma RFQ pode exigir que todos os bancos aceitem criar conta** para a empresa concluir a gestão do seu processo. O Arandu deve tolerar resposta externa registrada por comprador autorizado, rotulada de forma distinta e com prova de origem. Adoção de ambas as pontas é objetivo progressivo, não pré-condição escondida.
-
----
-
-# 40. Instituições financeiras: utilidade própria, cooperação e neutralidade (v3.7)
-
-## 40.1 Produto institucional com custo de participação explícito
-
-A instituição é contraparte convidada e usuária de uma experiência própria, não inventário comercial revendido. Sua proposta de valor inicial é receber uma demanda compreensível, prazo e requisitos, recusar sem atrito, responder por canal seguro e preservar o contexto **da própria atuação**. Sem prova de recorrência, não chamar o portal de CRM bancário ou rede de oportunidades qualificadas. Instituição não é obrigada a aderir, pagar, instalar app, conectar sistemas ou aceitar analytics de outras organizações.
-
-Por oportunidade, medir tempo de compreensão, aceite/recusa, trabalho para responder, pedidos de esclarecimento, desistências, canal escolhido, necessidade de reentrada, resposta até prazo e intenção de reutilização. Custos adicionais de autenticação, portal, preenchimento e suporte entram na conta. **Adoção só gera valor se reduzir atrito líquido para os dois lados**.
-
-## 40.2 Escada de adesão, sem coerção
-
-1. **Participação leve:** convite vinculado à identidade e escopo, página legível, aceitar/recusar, documentação autorizada, possibilidade de resposta por canal externo; nenhum cadastro institucional completo como exigência universal.
-2. **Workspace opcional:** oportunidades próprias, autoria, rascunhos, modelos e versões, perguntas autorizadas, colaboração interna, pendências/estado, avisos opt-in e histórico da própria organização. Controle estrito de papéis e vínculo com convite.
-3. **Integração após prova:** exportação e contratos de dados para CRM/ERP/tesouraria da instituição; APIs sob consentimento/contratos, scopes, auditoria, idempotência e volume medido; não replicar seu core de crédito. O CRM financeiro integrado solicitado no mandato de 30/10 e descrito no §45 complementa os objetos canônicos e preserva interoperabilidade com sistemas externos.
-
-Não implementar automaticamente links anônimos de edição; a experiência de "sem conta" pode ser registro externo realizado pelo comprador ou convite seguro com autenticação proporcional, nunca bypass de identidade.
-
-## 40.3 Incentivos bilaterais e resposta fora do portal
-
-Reuso de dados de instituição deve distinguir informação institucional publicável e preço/proposta **específico de um comprador**; dados negociais não transitam entre buyers. Resposta registrada fora do portal DEVE preservar: emissor alegado, canal, data de recebimento, documento e versão/hash disponíveis, ator registrador, campos transcritos/extraídos, unidade/moeda/prazo, revisão humana, estado de confirmação e eventuais divergências. Exibir **"registrada pela empresa a partir de resposta externa"**, jamais **"enviada pelo banco"** sem evidência de envio autenticado. Evitar duplicação ao vincular documentos, contratos, propostas e eventos; permitir reconciliação e correção auditável sem reescrever versão submetida.
-
-Instituição pode não querer revelar precificação padronizada ou razões de recusa. O desenho DEVE permitir "não informado", "não aplicável", justificativa autorizada, anexos e contato, sem inventar nota negativa ou taxa. Comparação exibe cobertura e diferenças, não vencedor automático. Cada banco recebe apenas suas oportunidades e seus próprios arquivos/estados; nunca vê preços de concorrentes, notas internas, orçamento reservado, Passport integral, analytics cruzados ou decisão sem compartilhamento granular explícito do comprador.
-
-## 40.4 Governança comercial e conflitos
-
-**Hipótese inicial de monetização:** comprador paga pelo software; participação básica da instituição, sobretudo em pilotos, sem tarifa. A proposta não é licença comercial prometida. Monetização da instituição por serviços internos, integrações ou recursos opcionais exige evidência de utilidade, consentimento, parecer jurídico e separação de interesse.
-
-São VEDADOS, até revisão formal e autorização, leilão de posição, lead vendido sem autorização, resultado patrocinado, favorecimento de quem paga, inferência de "banco ideal" ou cessão de dados/propostas entre concorrentes. Qualquer receita vinculada a transação, contratação ou lead exige revisão de enquadramento regulatório, conflitos de interesse, transparência e critérios neutros. O comprador define pesos; a instituição não conhece critérios internos não compartilhados.
-
-## 40.5 Relacionamento pós-negociação
-
-Não limitar a instituição à RFQ. Explorar somente com permissão e benefício validado: esclarecimentos de implantação, troca de responsável, calendário de renovação compartilhado, estado de pendências atribuídas ao provedor, evidência de condição acordada e confirmação bilateral de fatos quando exigida. **Confirmação do banco não equivale a verdade geral**: preservar escopo, autor, data, versão e eventual divergência com o contrato. Nenhuma atualização do provedor substitui unilateralmente a decisão do comprador.
-
----
-
-# 41. Núcleo funcional transversal e expansão disciplinada (v3.7)
-
-## 41.1 Um único ciclo de vida, independentemente da modalidade
-
-**Relacionamento → produtos/contratos existentes → condições e evidências → obrigações/prazos → necessidade/renegociação → solicitação → resposta externa ou provedor → comparação → aprovação e decisão humanas → contrato/implantação → acompanhamento e renovação → memória institucional.**
-
-Trabalho pode começar em qualquer ponto legítimo. Uma empresa nova NÃO precisa fazer RFQ para registrar um contrato; um contrato importado NÃO exige decisão fabricada; uma proposta externa NÃO implica conta de provedor; aditivo e renovação NÃO podem sobrescrever silenciosamente termos anteriores. A fonte canônica dos objetos e a timeline devem preservar essas relações sem duplicar tabelas por tier ou por pack.
-
-## 41.2 Central de Relacionamentos Financeiros como principal superfície integradora
-
-Desenho alvo: visão por instituição **e** por entidade legal, conectando contatos, produtos contratados, contas bancárias **quando autorizadas** (inventário e metadados, nunca credenciais ou execução de pagamentos), facilities/limites, propostas e revisões, contratos/aditivos, tarifas, obrigações/covenants, pendências, disputas e decisões. Possuir navegação contextual de "o que preciso fazer", sem replicar todos os dados em um novo armazenamento. Registrar fonte/vintage e diferenciar desconhecido, não aplicável, vencido, divergente, em revisão e confirmado.
-
-A Central É uma composição de capacidades existentes do Graph, portfólio, relacionamento, contratos, tarefas e sourcing; NÃO autoriza criar CRM genérico, TMS, contabilidade, ledger de dinheiro, bank account mandates, assinatura jurídica ou data lake. Contas e signatários, se um dia entrarem, exigem classificação sensível, acesso mínimo por papel/entidade, ocultação de identificadores, autorização para export, temporalidade e revisão jurídica. Referência ao banco NÃO equivale a conexão bancária ativa.
-
-## 41.3 Matriz de capacidade por complexidade e comportamento
-
-- **Essencial:** primeiro relacionamento/contrato em poucos passos, próximos prazos, termos claros, ofertas comparáveis em modo guiado, documentos e export; ações de alto risco sempre confirmadas e auditadas.
-- **Gestão:** múltiplas instituições, RFQs de crédito/adquirência, versões/convites, responsáveis, processos de aprovação, documentação e análise factual, renovações e diferença tarifária com evidência.
-- **Enterprise:** entidades/grupos, papéis/alçadas, políticas e auditoria ampliadas, SSO/SCIM quando maduro, integrações, governança de dados/consentimento, revisão de grandes portfólios e suporte de implantação.
-
-Essa matriz define **intenção de packaging**, não presença/funcionamento da feature. Um recurso só entra no plano quando seu nível M, autorização, UX, documentação, limites de carga, suporte e preço forem comprovados. Não promover capacidade por aparecer em captura ou no roadmap. UX simplificada não pode suprimir termos críticos; UX Enterprise não precisa exibir todos os comandos simultaneamente.
-
-## 41.4 Ordem de expansão por valor líquido
-
-**Preferir aprofundar:** contratos/condições existentes, relacionamento por instituição, propostas externas com origem, dossiê por finalidade, tarefas/prazos, renegociação, portal de baixa fricção e fee variance sustentada por fonte. **Integrar após evidência:** CSV/XLSX/PDF seguros, ERP, TMS, conectividade bancária via provedores autorizados e CRMs institucionais, com contrato versionado e reconciliação. **Adiar:** mais product packs (FX, seguro, garantia, leasing), benchmarking de rede, AI autônoma, extrato transacional massivo ou execução financeira sem uso demonstrado. **Evitar como core:** ERP/contabilidade genérica, conciliação bancária universal, pagamentos/PIX, underwriting, core banking, marketplace de recomendação, licenciamento de dados confidenciais.
-
-Para cada novo módulo perguntar: reduz esforço líquido de tarefa frequente? Aumenta qualidade de uma decisão verificável? Fecha lacuna no ciclo real? Cria manutenção, telas ou consentimentos desproporcionais? Se não houver ganho demonstrável, registrar DEFER.
-
-## 41.5 Passport/dossiê sem falsa certificação
-
-Passport é reuso contextual autorizado, não cadastro universal, score ou documento certificador. Separar dimensões independentes: dado declarado; documento associado e versão conhecida; revisão interna; confirmação de atualidade; validação por fonte específica; aceite por instituição em contexto e data. Nunca inferir uma dimensão de outra. Dossiê por finalidade e destinatário deve ter manifestação explícita de compartilhamento, minimização por campo/documento/entidade, vínculo de versão e escopo, trilha de destinatário, revogação quando tecnicamente possível e distinção entre revogação de acesso futuro e cópia já recebida. A instituição conserva sua diligência própria. Não introduzir saída externa de documentos sensíveis para IA sem gates do §15.
-
----
-
-# 42. Qualidade de produto: diferenças entre uma boa e uma má plataforma (v3.7)
-
-## 42.1 Orientação, carga cognitiva e conteúdo
-
-Em qualquer tela, o usuário DEVE conseguir identificar: (a) onde está/qual entidade; (b) o que sabe e não sabe; (c) o que precisa fazer e por quê; (d) quem é responsável; (e) qual prazo e consequência; (f) se sua ação foi realmente salva. Primária contextual única por região, secundárias discretas, avançadas sob demanda; nunca sacrificar descoberta de ações críticas para obedecer literalmente à regra de um botão. Tarefas são ordenadas por urgência/escopo verificáveis, jamais por patrocinador ou rótulos inventados. Empty, loading, partial, offline e denied states são experiências deliberadas, não becos sem saída.
-
-Não exigir cadastro de tudo antes da primeira tarefa. Campo obrigatório deve ter justificativa e validação próxima; máscaras de moeda, porcentagem, prazo, datas e fusos devem preservar valor sem arredondamento silencioso; mostrar unidade, moeda, indexador, periodicidade, regime, fonte e intervalo de validade no contexto de decisão. Regras de elegibilidade e termos contratuais não devem ficar ocultos por padrão em comparação financeira.
-
-## 42.2 Jornadas e microinterações
-
-Cada fluxo material (contrato importado, RFQ, convite, proposta interna/externa, decisão, aprovação, renovação, confirmação de evidência) DEVE ter: entrada, pré-requisitos, rascunho, validação, revisão humana, confirmação da escrita, estado posterior, erro recuperável, interrupção/reentrada, permissão negada e trilha/versão. Ações irreversíveis exigem resumo de consequências e confirmação proporcional; retry idempotente nunca produz duplicidade ou promessa de sucesso antes de persistir. Erros explicam **o que ocorreu e próximo passo**, sem revelar arquitetura interna ou dados de outra organização.
-
-Mudança de papel/entidade deve conservar orientação, revalidar autorização e impedir cache de dados cruzado; não reutilizar contexto privado ao alternar tenant. Deep links devem sobreviver a refresh quando autorizado, e expiração de sessão deve oferecer recuperação segura sem perder rascunho autorizado. Teclado, leitor de tela, zoom, touch targets, motion reduzido, estados de foco, tabelas móveis e WCAG 2.2 AA são referências verificáveis, sem claim de conformidade não auditada.
-
-## 42.3 Linguagem, evidência e integridade financeira
-
-Diferenciar em todas as superfícies: **informado**, **extraído**, **revisado**, **confirmado como atual**, **validado por fonte externa**, **aceito pela instituição**, **derivado**, **estimado**, **não informado** e **não comparável**. Valores ausentes nunca equivalem a zero; datas de extração nunca equivalem automaticamente ao período econômico. Medidas de savings: negociado, observado e realizado são diferentes e não se agregam sem comparabilidade, metodologia e fonte. Uma divergência tarifária não é cobrança indevida confirmada; taxa menor isolada não prova melhor oferta.
-
-Usar linguagem humana e adaptada a Essencial/Gestão/Enterprise, com termos técnicos explicados quando necessário; não mostrar UUID, enum, query ou stack. Números financeiros exigem precisão e representação explícita, limites de arredondamento e datas coerentes com timezone do evento. Veda-se manipulação visual de rankings para favorecimento ou simulação de negócio real com fixtures sem rótulo.
-
-## 42.4 Privacidade, segurança e confiança percebida
-
-A interface deve comunicar permissões e compartilhamento antes da exposição de dados, com prévia de destinatários/campos, confirmação e histórico. URLs de convite, download e sessão não podem vazar por analytics, logs ou referer. Upload hostil, parser, anexos, integrações e IA são fronteiras de conteúdo não confiável. Identidade de membro e instituição não pode ser inferida de nome/branding; convite, organização e vínculo exigem regras de autenticação e autorização. Dados do banco concorrente não podem vazar por comparação, busca, Graph, logs, export, cache ou webhook.
-
-Degradação de dados externos DEVE ser visível e não pode marcar informação obsoleta como atual. Exclusão/retenção/consentimento e revogação seguem §19 e parecer jurídico, sem prometer apagar cópias de terceiros. Recursos opcionais pagos não removem isolamento ou proteção mínima do cliente.
-
-## 42.5 Desempenho e simplicidade operacional
-
-Velocidade não é só benchmark: medir tarefas completas, erros, chamadas redundantes, latência p95, jornada no mobile, tempo de resposta de provedor e custo de alimentação. Lazy-load de seções secundárias sem esconder falha; paginação/limites com continuidade e totalling honesto; offline/read-only explícito em queda de backend; sinais de sucesso somente após gravação. Metas de §38.7 continuam ALVOS não SLAs.
-
-Documentação/ajuda devem explicar objetivo, não implementar SOP interno do fornecedor. Alertas/notificações devem respeitar relevância, opt-in/quiet hours, dedup, unsubscribe quando aplicável e não incluir conteúdo confidencial no assunto ou push. Suporte, incidentes, export, retenção, acessibilidade, disponibilidade e cancelamento são parte da experiência — não apêndice de TI.
-
----
-
-# 43. Evidência de mercado, monetização e seleção do foco (v3.7)
-
-## 43.1 Mercado e ICP não são fatos validados
-
-A pesquisa inicial deve incluir comprador econômico, operador diário, aprovador e contraparte institucional; identificar rotina, orçamento, decisão de compra, restrições e volume, sem PII no repositório. **Meta de descoberta**, não amostra representativa: cerca de 4 compradores por segmento (12) e 5–6 representantes de instituições, ajustada por saturação/variação do perfil. Registrar episódios reais anteriores e observar tarefas com fixtures; não considerar elogio, download, PR verde ou clique em demo como disposição real de pagar.
-
-Para cada segmento, documentar: trigger de compra, alternativa (planilha/ERP/TMS/banco), tempo manual, custo de manutenção da informação, magnitude do risco, implantação, segurança/compra, frequência, orçamento e quem aprova. Medir quatro eixos distintos por capability: **código/teste**, **operação ambiente**, **usabilidade observada**, **valor/adoção comercial**. M0–M6 permanecem canon; o eixo comercial evita falso avanço por features.
-
-## 43.2 Hipótese de preço e conflito de interesses
-
-Estratégia inicial a testar: SaaS buyer-paid; Essencial com autosserviço e custo controlado, Gestão com implantação limitada e Enterprise com serviço/integrações contratados. Não fixar preço por "porte" sem custo de servir e disposição de pagar. Avaliar receita por organização, entidades, contratos, módulos, uso e serviço; não penalizar práticas seguras nem cobrar pelo direito do cliente de recuperar seus dados. Não anunciar planos/pacotes como vendidos ou operacionais até suporte, billing, direito de uso e contratos aprovados.
-
-Portal básico gratuito para instituição é **hipótese de aquisição**, não subsídio perpétuo prometido. Serviços institucionais opcionais podem ser avaliados sem comprometer ranking, exposição, confidencialidade e neutralidade. Decisão de receita vinculada a leads/transações requer parecer jurídico humano.
-
-## 43.3 Custo operacional líquido e comportamento
-
-Para cada fluxo medir pelo menos: tempo para primeira ação útil, conclusão sem assistência, erros, reentrada, documentos/campos recolhidos, proporção de trabalho repetido, frequência/retorno, esforço de implantação, tempo do provedor e trabalho transferido de uma ponta para a outra. Benefício líquido é **tempo/risco/trabalho comprovadamente reduzido menos coleta, revisão, manutenção e mudança de processo adicionadas**. Não alegar ROI, savings ou NPS sem baseline verificável.
-
-Critérios de investigação: usuário pode entender próximo passo; consegue registrar contrato útil sem banco presente; instituição responde/recusa sem recriar seu CRM; ambos identificam fonte e validade dos dados; existe responsável operacional e uma próxima ação. Feedback negativo pode CANCELAR feature e alterar escopo. A pesquisa não precisa esperar M3 se usar fixtures consentidas; dados reais exigem todos os gates aplicáveis.
-
-## 43.4 Decisão build/integrate/defer/remove
-
-Uma proposta nova DEVE trazer: ICP/persona; episódio/problema observado; job; alternativa atual; evidence confidence; métricas de sucesso e base de comparação; dependência entre comprador e instituição; reuso de objetos; custo de implantação/suporte; segurança/privacidade/legal; autorização de dados e fonte; maturidade do requisito; concorrente/categoria e fonte datada; decisão de construir, integrar, simplificar, adiar ou remover; owner; experimento barato/reversível e condição de descarte.
-
-Não usar volume de telas, linhas de código ou número de PRs como crescimento do produto. Avanço comercial decorre de conclusão, repetição, retenção e contratação. Não expandir packs por cobertura artificial e não reconstruir módulos existentes sem evidência de falha.
-
----
-
-# 44. Governança de execução e fronteiras da atualização v3.7
-
-## 44.1 Constituição versus planos e evidência
-
-Esta guideline fixa invariantes; `docs/ARANDU_SEGMENTED_PRODUCT_OPERATING_MODEL_V37.md` detalha as modalidades, arquitetura de experiência, mapa de capabilities, jornadas, testes e decisões propostas, marcadas como hipóteses até validação; `docs/ARANDU_V37_EVIDENCE_AND_DECISION_GATES.md` registra rubricas, pesquisas, metas e protocolo para escolhas sem inventar resultados. A `docs/IMPLEMENTATION_MATRIX.md` mantém o estado de cada capability e prova no SHA/ambiente; documentos anteriores não devem ter status históricos reescritos retroativamente.
-
-A nova visão É CORE estratégico, mas **não desloca as entregas P0-A/P0-B de 29/10**. Até a apresentação: apenas documentação, entrevistas seguras sem dados reais, correções de segurança e UX que comprovadamente fortaleçam os P0. Após os P0: validar o ICP e porta de entrada, aprofundar gestão de relacionamentos/propostas externas e adoção institucional; M3 corre em trilha isolada mediante recovery e cutover autorizado. Não fundir PR documental com migrations, deployments ou código de produção.
-
-## 44.2 Responsabilidade e gates
-
-Toda iniciativa v3.7 precisa de ID, hipótese/estado, segmento, buyer/provider, owner, reversibilidade, arquivos exclusivos, dependências, métrica, baseline, privacy review, CI/M-state, evidência de usabilidade e próximo gate. Claude Code prioriza UX e superfícies; Codex prioriza domínio, contratos de dados, isolamento, testes, performance e hospedagem, com coordenação explícita de arquivos compartilhados. Nenhum agente deve interpretar este capítulo como ordem de implementação integral. Não tocar segredo, pagamento, corte de ambiente, migration hospedada, dados reais ou alteração de acesso remoto sem autorização específica.
-
-Mudanças passam pelos quatro gates obrigatórios no HEAD exato; melhoria visual exige QA com capturas renderizadas e testes de compreensão; dado/integridade exige testes negativos, concorrência, RLS, backup/recovery proporcional. M3, M4, M5 e M6 NÃO são deduzidos da nova estratégia. A aprovação de uma PR só valida o escopo e evidências reais da própria PR.
-
-## 44.3 Condições que justificam mudar a estratégia
-
-Reavaliar foco de Gestão, modelo buyer-paid ou três ofertas se entrevistas revelarem: baixa recorrência, custo de alimentação superior ao benefício, adesão bancária inviável, dificuldade de aquisição, exigência de integração não viável, ausência de willingness-to-pay, evidência de preferência por produto mais estreito ou concentração inesperada de valor em Essencial/Enterprise. Mudança estratégica significativa exige registro de decisão e comparação de hipóteses, sem seguir a visão atual por inércia.
-
----
-
-# 45. Platform Intelligence 1.0 — ampliação delimitada para revisão do proprietário
-
-**Estado desta seção: PROPOSTA NORMATIVA, aguardando revisão e aprovação do proprietário.** Mandato executivo recebido em 30/10/2026, baseline reconciliada `main@f25a207c103a35ea46e4da700c077aa47ef9656e`. O mandato autoriza os pacotes específicos de implementação; esta proposta não declara sua integração, operação hospedada ou sucesso comercial. Os capítulos anteriores continuam como registro da estratégia que os originou, sem reclassificação retroativa.
-
-## 45.1 Quatro frentes aprovadas como escopo de desenvolvimento
-
-1. **CRM bancário financeiro integrado:** contatos, atividades declaradas, responsáveis, pipeline comercial, colaboração e histórico persistentes para comprador e instituição, dentro do próprio escopo. Reutilizar organizações, instituições, tarefas, RFQs, propostas, contratos e eventos; estágio comercial nunca substitui o estado financeiro canônico. Notas do comprador não se tornam públicas para a instituição. Uma anotação de e-mail não é confirmação de entrega.
-2. **Copilot generativo:** execução real de modelo quando houver provedor, configuração e autorização legítimos; ferramentas tipadas dos domínios, fontes autorizadas, citações reconciliadas e preparação de ação para confirmação humana. Consultas guiadas determinísticas continuam úteis e devem ser identificadas como tal. Sem modelo configurado, declarar indisponibilidade; provider falso serve apenas a testes explicitamente identificados. Não consultar SQL arbitrário nem executar decisão financeira por instrução do modelo ou do documento.
-3. **Product Intelligence especializado e expansível:** ampliar o registry canônico existente, com códigos estáveis, schemas por modalidade, unidade, moeda, fonte, vigência e versionamento. Garantias, câmbio e hedge precisam de termos próprios. Uma modalidade cadastrada não adquire RFQ, economia ou integração sem implementação e testes correspondentes. Não fabricar curvas, fluxos, preço de mercado ou fórmulas sem parâmetros.
-4. **Integrações ERP empresariais diretas:** adapters concretos sob documentação oficial e versões explícitas, autorização, configuração segura, preview, normalização, sincronização persistida, dedupe, reconciliação, histórico e suspensão/revogação. API pública consumível por terceiros não equivale a conector nativo que busca dados. Fixtures de protocolo não provam ERP ativo; sem credencial autorizada, classificar a execução externa como bloqueada.
-
-## 45.2 Uma plataforma e invariantes preservadas
-
-As frentes complementam Relationship Intelligence, Radar, Negotiation Studio, Contract Intelligence, Economics, Instituições, ingestão e Financial Graph, sobre identidade compartilhada: organização → entidade → instituição → relacionamento → produto → contrato/condições → negociação → proposta → decisão → resultado → histórico. Não criar segunda tabela de contratos, RFQs, propostas institucionais, oportunidades ou livro de economias, nem banco de grafos, vetores ou microserviços por nome de arquitetura.
-
-Permanecem integrais: buyer-first; separação buyer/provider; RLS/RBAC e escopo de entidade; privacidade, origem e autoria; revisão humana de extração; concorrência e replay; critérios/pesos/decisão do cliente; e todos os gates de identidade, Auth, Storage, recovery e operação. Não executar pagamentos, contratação, underwriting ou movimento de dinheiro. Proposta externa registrada pela empresa não se torna proposta autenticada do banco. Economia estimada não se torna realizada automaticamente.
-
-O produto continua distinto de ERP, contabilidade e TMS genéricos. Integrações alimentam fontes autorizadas; não substituem os sistemas de origem indiscriminadamente. Documentos e respostas de modelo são dados não confiáveis, não instruções para ultrapassar permissões. Segredos não vão ao frontend, ao log ou a armazenamento em texto puro. Não há autorização nova para produção, migrations hospedadas, secrets, alterações de acesso, cutover ou deploy.
-
-## 45.3 Entrega, evidência e ownership
-
-Codex: domínios, APIs, persistência, SQL, migrations/rollback, IA backend, registry, conectores, normalização, testes e contratos técnicos. Claude Code: superfícies buyer/provider, CRM/Copilot/ERP Hub visual, catálogo e E2E de UI. Contratos de API devem acompanhar implementação verificável: método, request, response, papel/escopo, proveniência, estado, paginação, erros, persistência, limites e teste; contratos propostos devem dizer que ainda não estão implementados. Arquivos compartilhados exigem coordenação, sem sobrescrever a outra frente.
-
-Pacotes revisáveis e independentes quando possível; não encerrar a missão na primeira PR, nem agrupar todos os domínios em uma PR de alto risco. Schema aditivo, manifest, probes, clean/upgrade/reapply/rollback e testes negativos; concorrência em sessões independentes quando aplicável. Os quatro gates `database`, `deploy-boundaries`, `presentation`, `validate` continuam obrigatórios no SHA correto. A aprovação desta proposta exige revisão do proprietário e não é substituída por CI verde.
-
-Estados operacionais de cada entrega: código implementado, validação local, CI no SHA, validação hospedada, bloqueado e não executado. Esses rótulos complementam M0–M6, sem substituí-los ou pular estágios. Registry estático não conclui Product Intelligence; tabela/GET isolados não concluem CRM; adapter vazio não conclui ERP; templates não concluem geração. Registrar evidência de negócio separadamente da técnica, sem claims de eficiência ou adoção por quantidade de PRs.
-
-## 45.4 V1 e dependências comerciais
-
-Objetivo comercial de 31/12/2026 permanece uma meta de planejamento, não promessa de maturidade integral de todos os conectores, produto generativo hospedado ou operação de cliente. O plano V1 distingue escopo solicitado, código, teste, ambiente, blocker externo e hipótese comercial. Rever prioridade por resultados e dependências reais, preservando o histórico dos P0, da visita pública e dos gates canônicos. READY da visita pública não equivale a M3.
-
----
 
 # 46. Autonomous Economic Intelligence & Operations — direção normativa v4.0 (08/12/2026)
 
