@@ -10,8 +10,10 @@
 // verificador confere que a classe usada pelo candidato não é menor que a
 // confiável e que todos os jobs exigidos por ela terminaram em success no SHA
 // exato, na última tentativa. PRs que tocam TRUST_PATHS, removem testes ou
-// adicionam skip/only/fixme exigem atestação explícita posterior ao último push.
+// adicionam skip/only/fixme exigem assinatura humana do SHA exato.
 import { classifyChanges } from '../ci/risk-policy.mjs';
+import { verifyCriticalAuthorization } from './authorization.mjs';
+
 
 export const POLICY_VERSION = 'trust-1';
 export const CI_WORKFLOW = 'Arandu CI';
@@ -113,7 +115,7 @@ export function evaluate(i) {
     else if (job.conclusion !== 'success') fail.push(`job_${job.conclusion || 'incomplete'}:${name}`);
   }
   if (plan.attest.length) {
-    const approved = (i.reviews || []).some((review) => review.author === i.owner && review.state === 'APPROVED' && review.commit_id === i.pr?.head_sha);
+    const approved = verifyCriticalAuthorization({ repositoryId:i.repository_id, pr:i.pr?.number, headSha:i.pr?.head_sha, policySha:i.policy_sha, signatures:i.signatures });
     if (!approved) fail.push(`attestation_required:${plan.attest.slice(0, 5).join(',')}`);
   }
   return { ok: fail.length === 0, policy: POLICY_VERSION, trusted_risk: plan.risk, policy_risk: plan.policyRisk, candidate_risk: i.candidateRisk ?? null,

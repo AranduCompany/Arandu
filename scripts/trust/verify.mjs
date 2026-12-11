@@ -77,9 +77,16 @@ export async function collect({ prNumber, runId }) {
     if (file.status !== 'removed' && content.get(`${pr.head.sha}:${file.filename}`) == null) throw Error(`head_content_unavailable:${file.filename}`);
     if (file.status !== 'added' && content.get(`${pr.base.sha}:${file.previous_filename || file.filename}`) == null) throw Error(`base_content_unavailable:${file.filename}`);
   }
-  const reviews = await paged(`/repos/${REPO}/pulls/${prNumber}/reviews`);
+  const [reviews, comments, repository] = await Promise.all([
+    paged(`/repos/${REPO}/pulls/${prNumber}/reviews`),
+    paged(`/repos/${REPO}/issues/${prNumber}/comments`),
+    gh(`/repos/${REPO}`)
+  ]);
+  // Comments are untrusted transport; only an owner-held key can sign a claim.
+  const signatures = comments.flatMap(c => [...(c.body || '').matchAll(/<!-- arandu-critical-v1 ([A-Za-z0-9_-]{1,64}) ([A-Za-z0-9_-]{86}) -->/g)]
+    .map(m => ({keyId:m[1], signature:m[2]})));
   const latestReviews = new Map();
-  for (const review of reviews) if (review.state !== 'COMMENTED' && review.user?.login) latestReviews.set(review.user.login, review);
+  for (const review of reviews) if (review.state !== 'COMMENTED' && review.user?.id) latestReviews.set(review.user.id, review);
   const policySha = process.env.GITHUB_SHA || null;
   return {
     pr: { number: pr.number, head_sha: pr.head.sha, base_ref: pr.base.ref, base_sha: pr.base.sha, state: pr.state, merged_at: pr.merged_at || null },
@@ -88,7 +95,7 @@ export async function collect({ prNumber, runId }) {
     candidateRisk, files: files.map((f) => ({ filename: f.filename, status: f.status, previous_filename: f.previous_filename })),
     readBase: read(pr.base.sha), readHead: read(pr.head.sha),
     policy_sha: policySha, latest_run_id: latest?.id, latest_run_attempt: latest?.run_attempt,
-    owner: REPO.split('/')[0], reviews: [...latestReviews.values()].map((r) => ({ author: r.user.login, state: r.state, commit_id: r.commit_id }))
+    repository_id: repository.id, signatures, reviews: [...latestReviews.values()].map((r) => ({ author_id: r.user.id, state: r.state, commit_id: r.commit_id }))
   };
 }
 

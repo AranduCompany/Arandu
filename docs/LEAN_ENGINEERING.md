@@ -62,3 +62,7 @@ Dois ambientes hospedados permanentes: arandu-demo e arandu (Production). O buil
 - Aceite da Foundation pelo proprietário após as evidências; funcionalidades independentes podem avançar em paralelo.
 
 Prompt padrão: "Implemente ARA-XX. Leia AGENTS.md, CLAUDE.md e docs/LEAN_ENGINEERING.md. Siga a issue, valide o escopo e entregue PR draft com evidências. Não faça merge nem altere configurações administrativas."
+
+## Responsabilidade pelo ciclo de PR
+
+O agente responsável promove a PR de draft quando o trabalho estiver concluído e validado; draft intencional ou trabalho incompleto permanece. Um bloqueio externo não suspende etapas independentes. Automação de integração exige evidência operacional real e os gates do SHA exato; implementação e teste local são evidência parcial.
