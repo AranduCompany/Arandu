@@ -14,6 +14,7 @@ Corpo JSON (todos opcionais, exceto as premissas por exposição quando se quer 
 | `shock_pp` | Choque paralelo sobre o CDI observado, em pontos percentuais (até 4 casas). Padrão `0`. |
 | `window_business_days` | Dias úteis da referência, de 5 a 252. Padrão 21. |
 | `holidays` | Calendário da janela: datas `AAAA-MM-DD` separadas por vírgula, ou `nenhum`. |
+| `covenant_premises` | Opcional (ARA-27). Objeto por id de obrigação (covenant financeiro registrado) com `formula` (`debt_service_coverage` ou `interest_coverage`), `numerator_amount` e `numerator_source`, `other_amount` e `other_source` (parte do denominador fora das exposições DI, declarada mesmo quando `0.00`) e `window_months` (1 a 24, padrão 12). |
 | `premises` | Objeto por `facility_id` com `startDate`, `termMonths`, `system` (`price`, `sac`, `bullet`), `holidays`, `source`, e opcionalmente `feesAmount`, `graceMonths` (somente 0), `settlement` (somente `period_end`). |
 
 Leitura: nada é gravado. A série SGS 12 é consultada na fonte oficial. Se a consulta falhar,
@@ -34,7 +35,13 @@ Leitura: nada é gravado. A série SGS 12 é consultada na fonte oficial. Se a c
   `contract_terms_incomplete`, `indexer_unconfirmed`, `balance_unavailable`) e `excluded` (ex.: `evidence_conflict`,
   `currency_outside_scope`, `indexer_not_di`, `status_*`).
 - `totals` (BRL): saldo comprovado, serviço da dívida nos dois cenários, deltas de parcela, juros e principal, horizonte.
-- `maturities`: impacto por vencimento, agregado entre exposições.
+- `maturities`: por vencimento, agregado entre exposições: parcela e juros nos dois cenários e delta de parcela.
+- `covenant_stress` (só com `covenant_premises`; senão `null`): por covenant, índice e folga (`headroom`) no cenário
+  observado e no alternativo, `crosses_threshold_under_alternative` e a fórmula com numerador, componente DI, outro
+  componente e janela. Motivos de não avaliação: `formula_premises_missing`, `formula_unsupported`, `numerator_invalid`,
+  `numerator_source_missing`, `other_amount_not_declared`, `unit_not_ratio`, `threshold_not_supported`,
+  `covenant_outside_entity`, `covenant_registered_after_cutoff`, `di_coverage_incomplete`, `impact_reading_unavailable`,
+  `denominator_not_positive`, `covenant_not_found`.
 - `coverage`: saldo elegível sobre o saldo DI registrado, em pontos-base, com contagens.
 - `baseline` e `alternative`: taxas, janela, série, data de coleta.
 - `provenance` e `limitations`.
@@ -45,7 +52,10 @@ Leitura: nada é gravado. A série SGS 12 é consultada na fonte oficial. Se a c
 - Captura coletada depois do corte não entra no corte. Corte passado sem captura de época fica indisponível.
 - Ausência de exposição não é zero: sem exposição elegível não há total.
 - Saldo é o registrado conhecido ao corte, não o valor original contratado.
-- Covenant, fluxo de caixa e conversão cambial não são calculados.
+- Fluxo de caixa e conversão cambial não são calculados.
+- Covenant (metodologia `covenant-stress-di-v1`): só índices (`unit = ratio`) registrados na entidade antes do corte.
+  O numerador é declarado com fonte e não reage ao choque; só o denominador muda. Cobertura DI incompleta recusa a
+  avaliação. O resultado é estimativa: não determina conformidade, que continua na revisão humana do período.
 
 ## Testes
 
@@ -53,5 +63,7 @@ Leitura: nada é gravado. A série SGS 12 é consultada na fonte oficial. Se a c
   moeda, premissas, truncamento e ausência de escrita.
 - `tests/unit/procurement/economic-impact-read.test.mjs`: baseline, janela, calendário, choques, duplicidade,
   cobertura e proveniência.
+- `tests/unit/procurement/covenant-stress.test.mjs` e `covenant-stress-api.test.mjs`: índices conferidos à mão,
+  premissas ausentes, escopo de entidade e de corte, cobertura incompleta, truncamento e ausência de escrita.
 - `tests/unit/procurement/economic-impact-reference.test.mjs`: benchmark de 46 casos contra referência independente
   (`docs/ECONOMIC_IMPACT_BENCHMARK.md`).
