@@ -24,7 +24,7 @@ desta sessão.** Tentado novamente nesta rodada, com o mesmo resultado. A API
 respondeu, nas duas tentativas:
 
 ```
-GET /repos/lucasweber1202/Arandu/branches/main/protection
+GET /repos/AranduCompany/Arandu/branches/main/protection
 403 — "Resource not accessible by integration"
 ```
 
@@ -151,7 +151,7 @@ mostram que controle processual não basta — **as rulesets são a única preve
 plano **GitHub Free**. A API responde, com a identidade do owner (permissão `admin`):
 
 ```
-GET /repos/lucasweber1202/Arandu/rulesets
+GET /repos/AranduCompany/Arandu/rulesets
 403 "Upgrade to GitHub Pro or make this repository public to enable this feature."
 ```
 

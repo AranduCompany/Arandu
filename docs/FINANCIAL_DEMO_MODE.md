@@ -112,7 +112,7 @@ frontend não consegue removê-la.
 Opções, da mais recomendada para a menos:
 
 1. **Projeto de demonstração separado (recomendado).**
-   Vercel → Add New → Project → importar `lucasweber1202/Arandu` com o nome
+   Vercel → Add New → Project → importar `AranduCompany/Arandu` com o nome
    `arandu-demo` → Settings → Environment Variables: **só**
    `ARANDU_DEPLOYMENT_KIND=demo` (o `vercel.json` sobrepõe o Build Command do
    painel; a variável é o que liga o `build:demo`, e o build falha se houver

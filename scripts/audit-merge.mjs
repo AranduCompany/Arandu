@@ -6,7 +6,7 @@
 // a escapou. Só leitura.
 import { auditMerge } from '../lib/merge-gates.mjs';
 
-const [sha, repository = process.env.GITHUB_REPOSITORY || 'lucasweber1202/Arandu'] = process.argv.slice(2);
+const [sha, repository = process.env.GITHUB_REPOSITORY || 'AranduCompany/Arandu'] = process.argv.slice(2);
 if (!/^[0-9a-f]{40}$/.test(String(sha || '')) || !/^[\w.-]+\/[\w.-]+$/.test(repository)) {
   console.error('Uso: node scripts/audit-merge.mjs <sha-de-40-caracteres> [owner/repo]');
   process.exit(2);

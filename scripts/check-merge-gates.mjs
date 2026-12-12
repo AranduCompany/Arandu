@@ -5,7 +5,7 @@
 // merge: é a verificação que precede a decisão humana/agente de mergear.
 import { evaluateMergeGates, evaluateBaseFreshness } from '../lib/merge-gates.mjs';
 
-const [number, repository = process.env.GITHUB_REPOSITORY || 'lucasweber1202/Arandu'] = process.argv.slice(2);
+const [number, repository = process.env.GITHUB_REPOSITORY || 'AranduCompany/Arandu'] = process.argv.slice(2);
 if (!/^\d+$/.test(String(number || '')) || !/^[\w.-]+\/[\w.-]+$/.test(repository)) {
   console.error('Uso: npm run merge:gates -- <número-da-PR> [owner/repo]');
   process.exit(2);

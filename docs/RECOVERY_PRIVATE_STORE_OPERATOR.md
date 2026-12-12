@@ -162,10 +162,10 @@ read -r -s -p 'Conexão TLS do Pilot para o secret: ' ARANDU_PILOT_RECOVERY_DATA
 printf '\n'
 read -r -s -p 'Conexão TLS do legado para o secret: ' ARANDU_LEGACY_RECOVERY_DATABASE_URL
 printf '\n'
-test -n "${ARANDU_PILOT_RECOVERY_DATABASE_URL:-}" && printf '%s' "$ARANDU_PILOT_RECOVERY_DATABASE_URL" | gh secret set ARANDU_PILOT_RECOVERY_DATABASE_URL --env database-recovery --repo lucasweber1202/Arandu
-test -n "${ARANDU_LEGACY_RECOVERY_DATABASE_URL:-}" && printf '%s' "$ARANDU_LEGACY_RECOVERY_DATABASE_URL" | gh secret set ARANDU_LEGACY_RECOVERY_DATABASE_URL --env database-recovery --repo lucasweber1202/Arandu
-test -n "${ARANDU_RECOVERY_RECIPIENT:-}" && printf '%s' "$ARANDU_RECOVERY_RECIPIENT" | gh secret set ARANDU_RECOVERY_RECIPIENT --env database-recovery --repo lucasweber1202/Arandu
-gh secret list --env database-recovery --repo lucasweber1202/Arandu
+test -n "${ARANDU_PILOT_RECOVERY_DATABASE_URL:-}" && printf '%s' "$ARANDU_PILOT_RECOVERY_DATABASE_URL" | gh secret set ARANDU_PILOT_RECOVERY_DATABASE_URL --env database-recovery --repo AranduCompany/Arandu
+test -n "${ARANDU_LEGACY_RECOVERY_DATABASE_URL:-}" && printf '%s' "$ARANDU_LEGACY_RECOVERY_DATABASE_URL" | gh secret set ARANDU_LEGACY_RECOVERY_DATABASE_URL --env database-recovery --repo AranduCompany/Arandu
+test -n "${ARANDU_RECOVERY_RECIPIENT:-}" && printf '%s' "$ARANDU_RECOVERY_RECIPIENT" | gh secret set ARANDU_RECOVERY_RECIPIENT --env database-recovery --repo AranduCompany/Arandu
+gh secret list --env database-recovery --repo AranduCompany/Arandu
 ```
 
 Não executar printf com variável vazia; a listagem só confirma nomes/datas.
