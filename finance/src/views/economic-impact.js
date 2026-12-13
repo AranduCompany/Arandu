@@ -186,12 +186,18 @@ export async function economicImpact(ctx) {
     body.push(el('p', { class: 'muted small', text: `Elegíveis: ${e.counts.eligible} · incompletas: ${e.counts.incomplete} · excluídas: ${e.counts.excluded}. Ausência de dado não vira zero.` }));
 
     if (e.eligible.length) {
-      body.push(table(['Exposição', 'Saldo registrado', 'Diferença nas parcelas', 'Prazo declarado'], e.eligible.map((row, index) => [
+      body.push(table(['Exposição', 'Saldo registrado', 'Diferença nas parcelas', 'Prazo', 'Origem das premissas'], e.eligible.map((row, index) => [
         [label(index), { 'data-label': 'Exposição' }],
         [brl(row.outstanding), { 'data-label': 'Saldo' }],
         [brl(row.impact?.delta_installments), { 'data-label': 'Diferença' }],
-        [row.impact ? `${row.impact.horizon_months} meses` : 'Não informado', { 'data-label': 'Prazo' }]
+        [row.impact ? `${row.impact.horizon_months} meses` : 'Não informado', { 'data-label': 'Prazo' }],
+        [row.premises_origin === 'contract'
+          ? (row.impact?.remaining_schedule ? 'Contrato e saldo no período atual' : 'Contrato')
+          : 'Declaração', { 'data-label': 'Origem das premissas' }]
       ]), 'Exposições elegíveis'));
+      if (e.eligible.some(row => row.impact?.remaining_schedule)) {
+        body.push(mutedText('O saldo conhecido é projetado a partir do corte até os vencimentos restantes. A estimativa não inclui juros acumulados antes do corte.'));
+      }
     }
 
     if (e.incomplete.length) {
