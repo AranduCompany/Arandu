@@ -9,5 +9,5 @@ do $$ begin
   if pg_get_constraintdef((select oid from pg_constraint where conname = 'fin_tasks_related_type_check' and conrelid = 'public.fin_tasks'::regclass)) like '%economic_mission%' then
     raise exception 'task related type not restored'; end if;
   if public.fin_object_legal_entity('economic_mission', gen_random_uuid()) is not null then raise exception 'entity resolver not restored'; end if;
-  if (select value from public.fin_settings where key = 'schema_version') <> 'financial-award-group-contracts-1' then raise exception 'schema version not restored'; end if;
+  if (select value from public.fin_settings where key = 'schema_version') <> 'financial-di-captures-1' then raise exception 'schema version not restored'; end if;
 end $$;

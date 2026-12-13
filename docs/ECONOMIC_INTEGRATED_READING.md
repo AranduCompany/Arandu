@@ -17,8 +17,22 @@ Corpo JSON (todos opcionais, exceto as premissas por exposição quando se quer 
 | `covenant_premises` | Opcional (ARA-27). Objeto por id de obrigação (covenant financeiro registrado) com `formula` (`debt_service_coverage` ou `interest_coverage`), `numerator_amount` e `numerator_source`, `other_amount` e `other_source` (parte do denominador fora das exposições DI, declarada mesmo quando `0.00`) e `window_months` (1 a 24, padrão 12). |
 | `premises` | Objeto por `facility_id` com `startDate`, `termMonths`, `system` (`price`, `sac`, `bullet`), `holidays`, `source`, e opcionalmente `feesAmount`, `graceMonths` (somente 0), `settlement` (somente `period_end`). |
 
-Leitura: nada é gravado. A série SGS 12 é consultada na fonte oficial. Se a consulta falhar,
-`source_status` vira `unavailable` e o baseline fica indisponível.
+A leitura não grava dados. Para cortes passados, usa somente capturas SGS 12 conhecidas
+até o fim do dia UTC. Hoje consulta também o BCB. Se a fonte falhar, o replay ainda pode
+usar as capturas persistidas. O campo `source_status` distingue `consulted`, `stored` e
+`unavailable`. A janela exige cobertura integral. `captures` informa horário, origem e
+hash das capturas persistidas. Uma revisão posterior não altera a leitura de um corte anterior.
+
+O cron autenticado `GET /api/jobs/sgs` está agendado para 22h30 UTC. Coleta os últimos
+367 dias das séries 1, 11, 12 e 432, com lease de 90 segundos por série e verificação do
+token na escrita. O histórico de execuções fica em `fin_job_runs` (jobs `sgs_<id>`).
+Falha parcial retorna 502 e preserva as séries gravadas. Uma nova consulta recebe o instante
+real da nova coleta, mesmo para dados antigos. Repetir a mesma gravação é idempotente.
+A implantação depende da migration de capturas e das credenciais de cron e servidor existentes.
+
+Em `GET /api/finance/economic-twin/market-series`, o parâmetro opcional `as_of` seleciona
+o histórico das séries 1, 11 e 432 sem consulta externa. Sem ele, consulta também a fonte
+atual. A idade da observação determina se está defasada.
 
 ## Entrada e definição
 
@@ -68,6 +82,24 @@ Leitura: nada é gravado. A série SGS 12 é consultada na fonte oficial. Se a c
 - `tests/unit/procurement/economic-impact-reference.test.mjs`: benchmark de 46 casos contra referência independente
   (`docs/ECONOMIC_IMPACT_BENCHMARK.md`).
 
+## Captura DI registrada por data de corte
+
+`GET /api/finance/economic-twin/di-captures?organization_id=<uuid>&as_of=AAAA-MM-DD`
+exige sessão de membro de organização BUYER. O corte inclui o dia inteiro em UTC.
+A rota devolve a captura mais recente anterior à meia-noite do dia seguinte.
+Ela retorna `ok`, `series_id: 12`, `as_of`, `status`, `reason` e `capture`.
+Com `status: available`, `capture` contém
+`series_id`, `requested_from`, `requested_through`, `collected_at`,
+`origin_url`, `rows` e `content_hash`. Cada linha SGS usa
+`{ "data": "DD/MM/AAAA", "valor": "0.050000" }`; o valor está em percentual diário.
+Sem captura conhecida, a resposta traz `status: unavailable`,
+`reason: no_capture_known_at_cutoff` e `capture: null`.
+
+O seed do ambiente descartável escreve em `public.fin_di_captures` com a
+credencial de servidor e deduplica por `content_hash`. Registre uma origem
+explicitamente sintética para fixtures da Vitta e exiba essa proveniência na Demo.
+A leitura devolve a captura armazenada e não consulta o SGS ao vivo.
+
 ## Tela (ECO-02 v0)
 
 Página `/finance/economic-impact.html`, item "Impacto econômico" em Portfólio financeiro. Consome só a rota acima, por `ctx.send` (POST). Não grava nada.
@@ -77,3 +109,17 @@ Página `/finance/economic-impact.html`, item "Impacto econômico" em Portfólio
 - Premissas por exposição incompleta (`schedule_premises_missing`): formulário com início, prazo, sistema, feriados e fonte. A tela deixa explícito que são premissas declaradas pela empresa, não valor contratual. O envio recalcula com `premises`.
 - Folga de covenant só aparece quando a leitura recebe `covenant_premises`; a tela não as declara nesta versão.
 - Não está no sandbox legado `/demo` (`sandboxExcluded`).
+
+### Origem das premissas por exposição
+
+Quando não houver `premises` para a facility, a leitura tenta formar o cronograma a partir da versão contratual conhecida no corte e dos campos `starts_on`/`maturity_on` da facility reconstruídos no corte. A resposta inclui `premises_origin` (`contract` ou `declared`) e `premises_source` quando há premissa; o objeto declarado pelo chamador tem precedência integral. Não se presume prazo, calendário ou tarifa ausente. A derivação exige amortização suportada, datas mensais no mesmo dia (1 a 28), carência zero
+e pagamento no fim do período. O resumo aceita, por exemplo, `Mensal; sem carência; pagamento: no fim do período`.
+Tarifas únicas explícitas são somadas em centavos antes do início. Após o início, só se aceitam tarifas explicitamente
+zeradas, pois não há comprovação de pagamento.
+
+Para operações iniciadas, o saldo precisa ter data igual ou posterior ao aniversário mensal mais recente
+e ser conhecido no corte. O cálculo reamortiza esse saldo no prazo restante (até 120 prestações), a partir
+do corte, conservando os vencimentos. O primeiro período usa apenas os dias úteis restantes. Juros já
+incorridos ficam fora da projeção. Não se reconstrói o principal inicial nem se presume liquidação de parcelas.
+A proveniência inclui `projection_start`, `remaining_schedule`, a versão contratual e as datas do saldo.
+Operações vencidas, saldos antigos e cronogramas ambíguos não geram premissa automática.

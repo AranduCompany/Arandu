@@ -5,6 +5,10 @@
   "cleanUrls": false,
   "crons": [
     {
+      "path": "/api/jobs/sgs",
+      "schedule": "30 22 * * *"
+    },
+    {
       "path": "/api/email-dispatch",
       "schedule": "0 12 * * *"
     },

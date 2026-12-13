@@ -97,6 +97,7 @@
     "docs/supabase-financial-lab-scenarios.sql",
     "docs/supabase-financial-split-award-approval.sql",
     "docs/supabase-financial-award-group-contracts.sql",
+    "docs/supabase-financial-di-captures.sql",
     "docs/supabase-financial-economic-missions.sql"
   ],
   "existingDatabase": [
@@ -196,6 +197,7 @@
     "docs/supabase-financial-lab-scenarios.sql",
     "docs/supabase-financial-split-award-approval.sql",
     "docs/supabase-financial-award-group-contracts.sql",
+    "docs/supabase-financial-di-captures.sql",
     "docs/supabase-financial-economic-missions.sql"
   ]
 }

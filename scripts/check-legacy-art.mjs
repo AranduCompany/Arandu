@@ -109,7 +109,7 @@ if (distMode) {
   // 8. Roteador: só as rotas financeiras. Qualquer `route === '...'` ou
   // `route.startsWith('...')` fora da lista é handler novo a justificar aqui.
   const router = readFileSync(join(root, 'api/[...path].js'), 'utf8');
-  const ROUTES = new Set(['security-contact', 'jobs/renewals', 'jobs/webhooks', 'jobs/governance', 'v1', 'v1/', 'finance/', 'auth/', 'auth/login', 'auth/signup']);
+  const ROUTES = new Set(['security-contact', 'jobs/renewals', 'jobs/webhooks', 'jobs/governance', 'jobs/sgs', 'v1', 'v1/', 'finance/', 'auth/', 'auth/login', 'auth/signup']);
   for (const match of router.matchAll(/route(?:\.startsWith\(|\s*===\s*)'([^']+)'/g)) {
     if (!ROUTES.has(match[1])) issues.push(`roteador atende rota fora da superfície financeira: ${match[1]}`);
   }

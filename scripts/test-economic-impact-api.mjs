@@ -33,6 +33,7 @@ let facilities = [];
 let versions = [];
 let balances = [];
 let history = [];
+let stored = [];
 let sent = [];
 let writes = 0;
 
@@ -71,6 +72,7 @@ globalThis.fetch = async (url, init) => {
   else if (entry.url.includes('fin_facilities?select=')) body = facilities;
   else if (entry.url.includes('fin_contract_versions?select=')) body = versions;
   else if (entry.url.includes('fin_facility_balances?select=')) body = balances;
+  else if (entry.url.includes('fin_di_captures?')) body = stored;
   else if (entry.url.includes('fin_facility_history?select=')) body = history;
   return respond(body, init);
 };
@@ -163,6 +165,21 @@ reset();
   assert.equal(res.payload.calculation.status, 'baseline_unavailable', 'captura de hoje não é conhecimento de 30/10');
   assert.equal(res.payload.baseline, null);
   assert.equal(res.payload.totals, null);
+}
+
+reset();
+{
+  stored = [{
+    collected_at: '2026-10-30T21:00:00+00:00', content_hash: 'a'.repeat(64),
+    rows: sgsRows('https://api.bcb.gov.br/?dataInicial=01/09/2026&dataFinal=30/10/2026')
+  }];
+  const res = await post(`organization_id=${ORG}&legal_entity_id=${ENT}&as_of=2026-10-30`, { shock_pp: '1.0000', premises: premisesCdi });
+  assert.equal(res.payload.source_status, 'stored');
+  assert.equal(res.payload.calculation.status, 'calculated');
+  assert.equal(res.payload.baseline.collected_at, '2026-10-30T21:00:00.000Z');
+  assert.equal(res.payload.captures[0].content_hash, stored[0].content_hash);
+  assert.equal(sent.some(row => row.url.includes('api.bcb.gov.br')), false);
+  stored = [];
 }
 
 // ------------------------------------------------------------ premissas ausentes e recusadas
