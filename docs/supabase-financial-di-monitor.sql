@@ -19,10 +19,15 @@ begin
   if p_enabled is null or (p_enabled and (p_cents is null or p_cents not between 1 and 99999999999999
     or p_calendar is null or length(p_calendar)>2000 or p_calendar !~ '^(nenhum|[0-9]{4}-[0-9]{2}-[0-9]{2}(,[0-9]{4}-[0-9]{2}-[0-9]{2})*)$'))
     then raise exception 'invalid capture'; end if;
-  if p_enabled and p_calendar <> 'nenhum' and exists(
-    select 1 from unnest(string_to_array(p_calendar,',')) d
-    group by d having count(*)>1 or not pg_catalog.pg_input_is_valid(d,'date')
-  ) then raise exception 'invalid capture'; end if;
+  -- The Demo integration runs PostgreSQL 15. Validate actual calendar dates there too.
+  if p_enabled and p_calendar <> 'nenhum' then
+    begin
+      if exists(select 1 from unnest(string_to_array(p_calendar,',')) d
+        group by d::date having count(*)>1) then raise exception 'invalid capture'; end if;
+    exception when invalid_datetime_format or datetime_field_overflow then
+      raise exception 'invalid capture';
+    end;
+  end if;
   select id into last_id from public.fin_events where organization_id=p_org and legal_entity_id=p_entity
     and event_type='di_monitor_policy' order by happened_at desc,id desc limit 1;
   if last_id is distinct from p_expected then raise exception 'version conflict'; end if;
