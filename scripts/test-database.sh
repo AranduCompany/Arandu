@@ -1036,6 +1036,11 @@ for_each_db loop_step_25 "$clean_db" "$upgrade_db" "$fresh_db"
 # rollback integral com regressão, reaplicação dupla com reteste e executores
 # concorrentes em sessões independentes, nos três bancos.
 loop_step_26() {
+  # O manifesto completo já instala o motor (passo 27) sobre as missões: a cadeia exige
+  # desfazer o motor antes de exercitar o rollback das missões.
+  if [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select to_regclass('public.fin_economic_mission_intake') is not null")" == t ]]; then
+    apply_file "$current_db" "docs/rollback/supabase-financial-economic-mission-engine.rollback.sql"
+  fi
   apply_file "$current_db" "docs/supabase-financial-economic-missions.sql"
   apply_file "$current_db" "tests/database/financial-economic-missions.sql"
   apply_file "$current_db" "docs/rollback/supabase-financial-economic-missions.rollback.sql"
