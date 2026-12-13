@@ -47,7 +47,7 @@ const plan={
   invalidated_if:['a leitura recalculada no servidor muda']
 };
 
-async function setup(page){
+async function setup(page,extra=[]){
   const calls=[];
   let mission=null;const events=[];
   const at=(n)=>`2026-06-30T1${n}:00:00Z`;
@@ -64,7 +64,9 @@ async function setup(page){
     if(path==='entities')data={rows:[{id:ENT,name:'Entidade Teste 1',legal_name:'Entidade Teste 1 Ltda',status:'active'}],scope:'group',can_admin:true,base_currency:'BRL'};
     if(path.startsWith('economic-twin/di-impact'))data=reading;
     if(path==='economic-missions'&&request.method()==='GET'){
-      data=url.searchParams.has('mission_id')?{mission,events,task:mission?.task_id?{id:TASK,title:plan.action.task_title,status:'open'}:null}:{rows:mission?[mission]:[]};
+      const queue=[...(url.searchParams.get('queue')==='decisions'?extra:[]),...(mission?[mission]:[])];
+      data=url.searchParams.has('mission_id')?{mission,events,task:mission?.task_id?{id:TASK,title:plan.action.task_title,status:'open'}:null}
+        :url.searchParams.get('queue')==='decisions'?{rows:queue.filter(row=>row.state==='proposed')}:{rows:mission?[mission]:[]};
     }
     if(path==='economic-missions/propose'){
       calls.push({path,body,query:Object.fromEntries(url.searchParams)});
@@ -137,4 +139,50 @@ test('propor, aprovar a versão exibida, executar e ver o resultado verificado e
   expect(text).not.toMatch(UUID);
   expect(text).not.toMatch(ISO_TIMESTAMP);
   expect(text).toMatch(/não move dinheiro/);
+});
+
+// Motor (Frente A): proposta automática por evento material aparece na central de decisões,
+// separada da manual, com origem, política, autorizador, prioridade e as sete etapas.
+const AUTO='00000000-0000-4000-8000-0000000000aa';
+const POLICY_ADMIN='00000000-0000-4000-8000-0000000000c3';
+const autoPlan={...plan,
+  problem:{statement:'O CDI observado passou de 10,40% para 11,15% a.a. (captura oficial SGS 12). As parcelas estimadas mudam em R$ 12.500,00 no horizonte.',direction:'increase'},
+  facts:{...plan.facts,baseline_annual_di_pct:'10.40',observed_annual_di_pct:'11.15',capture:'c'.repeat(64)},
+  estimates:{delta_installments:'12500.00',horizon_months:12,labels:{realized:null,premise_dependent_estimate:true}},
+  materiality:{threshold_amount:'1000.00',threshold_source:'Política de monitoramento DI autorizada por administrador (limite por exposição)',estimated_magnitude:'12500.00',material:true},
+  action:{type:'create_internal_review_task',task_title:'Revisar dívida DI: impacto estimado de R$ 12.500,00 (captura de 02/10/2026)'}};
+const automatic={id:AUTO,organization_id:ORG,legal_entity_id:ENT,state:'proposed',version:1,objective:autoPlan.objective,plan:autoPlan,plan_hash:'b'.repeat(64),
+  as_of:'2026-10-02',proposed_by:null,proposed_at:'2026-10-02T09:05:00Z',task_id:null,evidence:null,closed_reason:null,origin_kind:'policy',source_event_id:'00000000-0000-4000-8000-0000000000ee',
+  policy_authorized_by:POLICY_ADMIN,origin:{kind:'policy',collected_at:'2026-10-02T09:00:00Z',methodologies:['di-monitor-v1','mission-priority-v1','economic-mission-plan-v1'],
+    policy:{authorized_by:POLICY_ADMIN,authorized_at:'2026-09-01T12:00:00Z',threshold_cents:100000}},
+  priority:{method:'mission-priority-v1',tier:'alta',impact_cents:'1250000',materiality_multiple:'12.50',horizon_months:12,material_exposures:1,exposures:1,coverage_gaps:0}};
+
+test('central de decisões: proposta automática distinta, com política, prioridade e etapas',async({page})=>{
+  const calls=await setup(page,[automatic]);
+  await page.goto('/finance/economic-impact.html');
+  const main=page.locator('#main');
+  const queue=main.getByTestId('decision-queue');
+  await expect(queue.getByText('Decisões pendentes')).toBeVisible();
+  const item=queue.locator('details.mission-item[data-mission-origin="automatic"]');
+  await expect(item.locator('summary').getByText('Proposta automática')).toBeVisible();
+  await expect(item.locator('summary').getByText('Prioridade alta')).toBeVisible();
+  await expect(item.locator('summary')).toContainText('Entidade Teste 1');
+  await expect(item).toContainText('Sistema (monitoramento do CDI), sem autor humano');
+  await expect(item).toContainText('Política que permitiu a proposta');
+  await expect(item).toContainText('Pessoa sem acesso atual');
+  await expect(item).toContainText('10,40% → 11,15%');
+  await expect(item).toContainText('12,50 vezes');
+  const stages=item.getByRole('list',{name:'Etapas da missão'});
+  await expect(stages.locator('[data-stage="detected"]')).toHaveAttribute('data-done','true');
+  await expect(stages.locator('[data-stage="proposed"]')).toHaveAttribute('data-done','true');
+  await expect(stages.locator('[data-stage="approved"]')).toHaveAttribute('data-done','false');
+  await expect(stages.locator('[data-stage="executed"]')).toHaveAttribute('data-done','false');
+  await expect(stages.locator('[data-stage="verified"]')).toHaveAttribute('data-done','false');
+  // Sem autor humano, a gestora pode decidir; nada foi chamado até ela agir.
+  await expect(item.getByRole('button',{name:'Aprovar esta versão'})).toBeVisible();
+  expect(calls.length).toBe(0);
+  const text=await main.innerText();
+  expect(text).not.toMatch(UUID);
+  expect(text).not.toMatch(ISO_TIMESTAMP);
+  expect(text).not.toMatch(/\bpolicy\b|\balta\b_|mission-priority/);
 });

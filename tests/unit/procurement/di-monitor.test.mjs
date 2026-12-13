@@ -87,6 +87,51 @@ test('monitor mantém o fence e falha se a escrita não for confirmada',async()=
     next=null;
     return true;
   };
-  assert.deepEqual(await monitorDi(call,lease),{evaluated:1,material:1,pending:false});
+  assert.deepEqual(await monitorDi(call,lease),{evaluated:1,material:1,failed:0,pending:false});
   await assert.rejects(monitorDi(async name=>name==='fin_di_monitor_next'?input:false,lease),/write failed/);
+});
+
+test('falha de cálculo isolada registra recibo sem impacto e permite processar outra entidade',async()=>{
+  const broken=fixture(), good=fixture(), lease={run_id:'job',lease_token:'token'};
+  broken.cents=0;
+  good.policy='other-policy';
+  good.entity='other-entity';
+  good.previous=null;
+  const queue=[broken,good], writes=[];
+  const call=async(name,args)=>{
+    assert.equal(args.p_run,lease.run_id);
+    assert.equal(args.p_lease,lease.lease_token);
+    if(name==='fin_di_monitor_next') return queue[0]??null;
+    assert.equal(name,'fin_di_monitor_record');
+    assert.equal(args.p_policy,queue[0].policy);
+    assert.equal(args.p_capture,queue[0].current.content_hash);
+    writes.push(args.p_evidence);
+    queue.shift();
+    return true;
+  };
+  assert.deepEqual(await monitorDi(call,lease),{evaluated:1,material:0,failed:1,pending:false});
+  assert.equal(writes[0].status,'assessment_failed');
+  assert.equal(writes[0].error_code,'di_assessment_failed');
+  assert.deepEqual(writes[0].exposures,[]);
+  assert.equal(writes[0].realized,null);
+  assert.equal(writes[1].status,'first_capture');
+  // Não avança sem confirmação de que o recibo foi gravado sob o fence.
+  await assert.rejects(monitorDi(async name=>name==='fin_di_monitor_next'?broken:false,lease),/monitor write failed/);
+});
+
+test('recibo SQL de falha já persistido não é gravado duas vezes e a fila continua',async()=>{
+  const good=fixture(), lease={run_id:'job',lease_token:'token'};
+  good.previous=null;
+  const queue=[{assessment_failed:true},good], writes=[];
+  const call=async(name,args)=>{
+    assert.equal(args.p_run,lease.run_id);
+    assert.equal(args.p_lease,lease.lease_token);
+    if(name==='fin_di_monitor_next') return queue.shift()??null;
+    assert.equal(name,'fin_di_monitor_record');
+    writes.push(args.p_evidence);
+    return true;
+  };
+  assert.deepEqual(await monitorDi(call,lease),{evaluated:1,material:0,failed:1,pending:false});
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].status,'first_capture');
 });

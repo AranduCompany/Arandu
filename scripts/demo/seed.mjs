@@ -268,6 +268,8 @@ function scopedTables(scope) {
     ['fin_notification_preferences', null, org, []],
     ['fin_comments', ['id'], `${org}&parent_id=not.is.null`, ['created_at']],
     ['fin_comments', ['id'], org, ['created_at']],
+    // Registro de admissão do motor referencia a missão: sai antes dela.
+    ['fin_economic_mission_intake', null, org, []],
     // Missão econômica referencia a tarefa interna que criou: sai antes de fin_tasks.
     ['fin_economic_missions', null, org, []],
     // Atestações de leitura: a missão as referencia; saem depois dela.

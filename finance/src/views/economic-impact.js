@@ -48,7 +48,7 @@ export async function economicImpact(ctx) {
   let premisesKey = null;
   // Recorte da última leitura calculada: a missão propõe exatamente este recorte (o servidor recalcula).
   let lastScope = null;
-  const missions = missionPanel(ctx, { scope: () => lastScope });
+  const missions = missionPanel(ctx, { scope: () => lastScope, entityLabel: (id) => entityName(entities, id), canAdmin: () => Boolean(entities?.canAdmin) });
 
   if (!entities.available || !entities.rows.length) {
     root.append(emptyState({
@@ -356,7 +356,9 @@ export async function economicImpact(ctx) {
           first_capture: 'Aguardando segunda coleta', unchanged: 'Taxa anualizada sem mudança',
           incomplete_window: 'Janela incompleta', invalid_capture: 'Captura inválida',
           stale: 'Dados defasados', conflict: 'Capturas conflitantes',
-          over_limit: 'Volume acima do limite', no_eligible: 'Sem operação elegível para cálculo'
+          over_limit: 'Volume acima do limite', no_eligible: 'Sem operação elegível para cálculo',
+          assessment_retry: 'Falha de avaliação; nova tentativa programada',
+          assessment_failed: 'Falha de avaliação; limite de tentativas atingido, impacto não calculado'
         };
         body.push(mutedText(`Última avaliação em ${formatDateTime(latest.happened_at)} · ${statuses[assessment.status] ?? 'Indisponível'}`));
         if (assessment.coverage) body.push(mutedText(`Cobertura do saldo em CDI: ${coveragePercent(assessment.coverage.ratio_bps)}.`));
@@ -426,7 +428,7 @@ export async function economicImpact(ctx) {
   loadMonitor();
   root.append(
     card({ title: 'Recorte da leitura', subtitle: 'Escolha a entidade, a data de corte e o choque. Calcular não grava dados. Propor uma missão grava.', body: [form] }),
-    monitor, results, ...missions.nodes
+    missions.queue, monitor, results, ...missions.nodes
   );
   entitySelect.addEventListener('change', () => missions.onEntity(entitySelect.value));
   missions.onEntity(entitySelect.value);

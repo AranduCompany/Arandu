@@ -93,7 +93,8 @@ Estado atual: M1. Para subir de maturidade, a ordem é: implementação com test
 
 - Só existe a ação `create_internal_review_task` (tarefa interna em `fin_tasks`). Nenhum efeito externo, movimentação ou renegociação.
 - Não há cálculo de covenant nem de fluxo de caixa; a proposta só usa o que a leitura integrada calcula.
-- **Sem disparo automático.** A missão nasce de um pedido manual na tela de impacto, com choque e premissas declarados pelo usuário. Não há monitoramento de novas observações do CDI. A origem gravada diz isso (`origin.provenance.trigger`), e nada é apresentado como monitoramento autônomo.
+- **Disparo automático só propõe.** Além do pedido manual, o motor da seção 10 cria propostas a partir de eventos materiais do monitor DI (#461). Ele nunca aprova nem executa. A origem gravada diz qual dos dois caminhos criou a missão (`origin_kind`, `origin.provenance.trigger`).
+- O motor só cobre o CDI (evento `di_material`). Outras séries e outros tipos de missão não têm disparo automático.
 - A leitura recalculada só se reproduz no mesmo `as_of`.
 - A atestação exige a chave de serviço no servidor. Sem ela, a API recusa propor e executar (503); não há modo degradado.
 
@@ -131,3 +132,78 @@ Prova com PostgreSQL e PostgREST reais em `scripts/test-economic-missions-api.mj
 Desvio consciente: quando a revalidação falha (leitura mudou, plano mudou após aprovação), a missão vai para `blocked` e uma nova proposta é exigida, em vez de voltar a aguardar aprovação. Assim, a aprovação nunca é reaproveitada para outro contexto econômico. Missão `blocked`, `rejected`, `cancelled`, `expired`, `failed` e `completed` é terminal.
 
 Cobertura dos testes da seção 5: `tests/database/financial-economic-missions.sql`, `tests/database/economic-mission-concurrency.mjs` (inclui revogação concorrente com execução), `tests/unit/procurement/economic-mission-*.test.mjs`, `tests/e2e/finance-economic-missions.spec.js`. Texto de fonte ou de usuário não altera escopo: a ação vem de catálogo fechado validado no banco e o plano aprovado é o do hash.
+
+## 10. Motor de missões: evento material vira proposta (Frente A)
+
+Fluxo: captura oficial SGS 12 → monitor DI (`di_material`) → `fin_economic_mission_intake_next` → missão `proposed` com `origin_kind='policy'` → decisão humana → execução interna → verificação. Migration: `docs/supabase-financial-economic-mission-engine.sql`. Rollback: `docs/rollback/supabase-financial-economic-mission-engine.rollback.sql`, que volta a `financial-di-monitor-1`. Ordem da cadeia: `financial-di-captures-1` → `financial-economic-missions-1` → `financial-di-monitor-1` → `financial-economic-mission-engine-1`.
+
+**Identidade operacional.** O job `economic_missions` do cron `sgs` roda depois do monitor, com lease e fencing de `fin_job_begin`. A função exige `auth.uid()` nulo e a lease válida do job, e só `service_role` a executa. A missão não tem `proposed_by`. Ela registra:
+- `proposed_by_job` e `intake_run`;
+- `policy_event_id` e `policy_authorized_by`, o administrador que assinou a política;
+- `source_event_id`.
+
+Não existe usuário humano inventado. A chave de serviço só aciona a fila: todas as validações rodam no banco.
+
+**Autorização de propostas, separada do monitoramento.** Monitorar não autoriza propor. Sem autorização, o evento material é registrado como `skipped_not_authorized` e nenhuma missão nasce.
+- `fin_economic_mission_authorize_proposals(org, entidade, ativa, esperado)` grava um evento `mission_proposal_authorization` com o JWT de um administrador do grupo (escopo `debt_service_review:di`, `grants=propose_only`). Desligada por padrão; versionada pelo `esperado` (versão obsoleta: conflito); revogável. A rota é `POST economic-missions/autopropose`; o estado, `GET economic-missions?authorization=proposals`.
+- Políticas de monitoramento antigas não concedem nada. Só valem eventos cuja captura é posterior à autorização: não há retroatividade.
+- A missão guarda `proposal_authorization_id` e `proposal_authorized_by`; a origem registra a autorização. Autor que deixa de ser administrador do grupo invalida a autorização.
+- Revogar fecha como `blocked` (`proposal_authorization_revoked`) as missões automáticas abertas (`proposed`/`approved`) e impede novas. Uma autorização renovada não revalida missões antigas: na reivindicação, a autorização vigente precisa ser a mesma da proposta.
+
+**Proposta não é autorização.**
+- A decisão continua em `fin_economic_mission_decide`, com JWT humano e papel `admin` ou `finance_manager`. O sistema (sem `auth.uid()`) não aprova.
+- A política autoriza propor; não autoriza aprovar nem executar.
+- Quem assinou a política pode aprovar uma missão automática. Ele aprovou um limite, não aquela proposta. A segregação proponente ≠ aprovador continua valendo para missões manuais.
+
+**Integridade do evento.** O evento não é copiado às cegas. O banco confere antes de propor:
+- O evento é do monitor, com `status=material`.
+- A captura existe, e o hash, o instante e a captura anterior batem.
+- O limite gravado é o da política.
+- Cada exposição pertence à organização e à entidade, com o contrato e a versão contratual registrada até a captura.
+- Pelo menos uma exposição alcança o limite.
+- A entidade está ativa, com comprador `BUYER`.
+- A política é a vigente e está habilitada, e quem a assinou ainda é administrador de grupo.
+
+Qualquer falha gera `rejected_evidence` ou `skipped_policy_*` no registro `fin_economic_mission_intake`, sem missão. O plano é montado no banco, de forma determinística, e guarda a captura, a captura anterior e o evento de origem. A leitura original continua no evento; a missão é uma nova leitura derivada dele.
+
+**Robustez da fila.** Cada evento é processado num bloco isolado. Erro inesperado grava `failed` com o SQLSTATE e `next_attempt_at` com espera exponencial (até 60 minutos); na quinta tentativa, `dead`, sem nova retentativa. A fila segue para os demais eventos, e o job termina como falha parcial (`intake_partial_failure`), com contagem de cada desfecho.
+
+**Identidade e deduplicação.**
+- `dedup_key` é o sha256 de organização, entidade, tipo, captura, política, exposições ordenadas e ação.
+- Repetição técnica: o índice único do monitor impede um segundo evento para a mesma captura. Um reprocessamento, por exemplo depois de perder o registro de admissão, resulta em `duplicate` e aponta a mesma missão.
+- Nova captura (revisão da fonte ou observação nova) gera novo evento:
+  - missão aberta `proposed`/`approved`: é encerrada como `blocked` (`superseded_by_new_event`) e o motor propõe outra. O plano e a aprovação antigos ficam intactos e nunca são reaproveitados.
+  - missão em `executing`/`verifying`: o evento fica `deferred` e volta à fila em 5 minutos.
+
+**Ciclo de vida antes do efeito.** Na primeira reivindicação de uma missão automática, `p_attestation` deve ser nulo. O banco revalida e, se algo mudou, bloqueia sem efeito. Avaliações sem materialidade não invalidam o plano:
+- política trocada ou pausada: `policy_changed_after_proposal`;
+- autor sem papel de administrador: `policy_revoked`;
+- autorização de propostas revogada ou renovada: `proposal_authorization_revoked`;
+- novo evento material depois da origem, ou facility, saldo, histórico ou versão contratual da entidade registrado depois da captura: `economic_context_changed`.
+
+Aprovação vencida, plano alterado e expiração no efeito seguem as seções 3 e 8.
+
+**Prioridade (`mission-priority-v1`).** A faixa vem do múltiplo do limite da política:
+- alta: 10 vezes ou mais;
+- média: de 3 a 10 vezes;
+- base: abaixo de 3 vezes.
+
+Os fatores gravados são impacto, limite, múltiplo, percentual sobre o saldo elegível, horizonte, exposições materiais, lacunas de cobertura e confiança. Não há nota composta nem peso escondido. A fila ordena por faixa, depois magnitude, depois antiguidade. Missões manuais não têm faixa e aparecem depois. Limitação: a prioridade mede só magnitude relativa ao limite; não mede urgência de vencimento nem covenant.
+
+**Central de decisões.** Na tela de impacto, o cartão "Decisões pendentes" lista as propostas em todas as entidades visíveis, sob RLS (`GET economic-missions?queue=decisions`). Cada missão mostra:
+- origem (automática ou manual), evento e política, e quem autorizou a política;
+- prioridade e seus fatores;
+- as sete etapas, sempre distintas: evento detectado, risco estimado, recomendação, missão proposta, ação aprovada por pessoa, efeito executado, resultado verificado.
+
+**Fora do escopo.** O motor não faz transferência, pagamento, contratação, envio de proposta a instituição, renegociação, mudança contratual, mudança de permissão nem autoaprovação. Ele não executa código, ferramenta ou comando arbitrário.
+
+**Provas.**
+- `tests/database/financial-economic-mission-engine.sql`: material → uma missão; abaixo do limite → nenhuma; recuperação; sistema, visualizador e outro tenant não aprovam; atestação recusada em missão automática; revisão não altera plano aprovado; adiamento; contexto alterado; política revogada e desativada; cinco formas de evidência incompatível; isolamento; monitoramento sem autorização de propostas; autorização sem retroatividade; revogação e renovação; avaliação irrelevante sem supersessão; evento problemático com retentativa delimitada.
+- `tests/database/economic-mission-engine-concurrency.mjs`: lease exclusiva, seis processadores concorrentes, interrupção sem resíduo.
+- `scripts/test-economic-missions-api.mjs`, passos "motor:": PostgREST real, da captura à tarefa verificada.
+- `tests/unit/procurement/economic-mission-intake.test.mjs` e `economic-mission-engine-copy.test.mjs`.
+- `tests/e2e/finance-economic-missions.spec.js`: central de decisões.
+
+Instalação limpa, upgrade e rollback com regressão ficam em `scripts/test-database.sh` (passo 27, três bancos).
+
+Estado: M1. A integração depende do merge autorizado de #460 (missões) e #461 (monitor). Nenhuma migration aplicada em ambiente hospedado.
