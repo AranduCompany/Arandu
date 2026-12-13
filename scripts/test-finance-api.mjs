@@ -1232,7 +1232,8 @@ console.log('Document storage: caminhos validados; pede 120 s (envio) e 60 s (do
     [/^(invalid job|invalid job result|job already finished|export too large|unknown template)$/, 'jobs/cron: falha registrada no próprio job'],
     [/ requires schema /, 'guarda de ordem de migration'],
     [/^versioned decision owner cannot call internal implementation$/, 'guarda de permissões executada somente pela migration'],
-    [/^(demo workspaces unavailable outside demo|invalid demo workspace claim|invalid demo workspace resume|invalid demo pool lease)$/, 'pool da Demo: controlador e login por persona']
+    [/^(demo workspaces unavailable outside demo|invalid demo workspace claim|invalid demo workspace resume|invalid demo pool lease)$/, 'pool da Demo: controlador e login por persona'],
+    [/^mission (in execution|state conflict|version conflict|segregation)$/, 'missão econômica: rota própria traduz (lib/api/domains/finance-economic-missions.mjs)'],
   ]);
   const manifest = JSON.parse(readFileSync('docs/supabase-migrations.json', 'utf8'));
   const raised = new Set();

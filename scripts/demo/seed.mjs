@@ -268,6 +268,8 @@ function scopedTables(scope) {
     ['fin_notification_preferences', null, org, []],
     ['fin_comments', ['id'], `${org}&parent_id=not.is.null`, ['created_at']],
     ['fin_comments', ['id'], org, ['created_at']],
+    // Missão econômica referencia a tarefa interna que criou: sai antes de fin_tasks.
+    ['fin_economic_missions', null, org, []],
     ['fin_tasks', ['id'], org, ['created_at']],
     ['fin_sso_events', ['id'], org, ['happened_at']],
     ['fin_sso_domains', ['domain'], org, ['created_at', 'verified_at']],
