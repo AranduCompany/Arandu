@@ -17,8 +17,22 @@ Corpo JSON (todos opcionais, exceto as premissas por exposição quando se quer 
 | `covenant_premises` | Opcional (ARA-27). Objeto por id de obrigação (covenant financeiro registrado) com `formula` (`debt_service_coverage` ou `interest_coverage`), `numerator_amount` e `numerator_source`, `other_amount` e `other_source` (parte do denominador fora das exposições DI, declarada mesmo quando `0.00`) e `window_months` (1 a 24, padrão 12). |
 | `premises` | Objeto por `facility_id` com `startDate`, `termMonths`, `system` (`price`, `sac`, `bullet`), `holidays`, `source`, e opcionalmente `feesAmount`, `graceMonths` (somente 0), `settlement` (somente `period_end`). |
 
-Leitura: nada é gravado. A série SGS 12 é consultada na fonte oficial. Se a consulta falhar,
-`source_status` vira `unavailable` e o baseline fica indisponível.
+A leitura não grava dados. Para cortes passados, usa somente capturas SGS 12 conhecidas
+até o fim do dia UTC. Hoje consulta também o BCB. Se a fonte falhar, o replay ainda pode
+usar as capturas persistidas. O campo `source_status` distingue `consulted`, `stored` e
+`unavailable`. A janela exige cobertura integral. `captures` informa horário, origem e
+hash das capturas persistidas. Uma revisão posterior não altera a leitura de um corte anterior.
+
+O cron autenticado `GET /api/jobs/sgs` está agendado para 22h30 UTC. Coleta os últimos
+367 dias das séries 1, 11, 12 e 432, com lease de 90 segundos por série e verificação do
+token na escrita. O histórico de execuções fica em `fin_job_runs` (jobs `sgs_<id>`).
+Falha parcial retorna 502 e preserva as séries gravadas. Uma nova consulta recebe o instante
+real da nova coleta, mesmo para dados antigos. Repetir a mesma gravação é idempotente.
+A implantação depende da migration de capturas e das credenciais de cron e servidor existentes.
+
+Em `GET /api/finance/economic-twin/market-series`, o parâmetro opcional `as_of` seleciona
+o histórico das séries 1, 11 e 432 sem consulta externa. Sem ele, consulta também a fonte
+atual. A idade da observação determina se está defasada.
 
 ## Entrada e definição
 

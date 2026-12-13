@@ -23,7 +23,7 @@ import {
 } from '../lib/api-core.mjs';
 
 // Roteador único da API do Arandu Financial Procurement. Rotas atendidas:
-// finance/*, auth/*, jobs/{renewals,webhooks,governance}, v1/* e
+// finance/*, auth/*, jobs/{renewals,webhooks,governance,sgs}, v1/* e
 // /.well-known/security.txt. Qualquer outra rota é 404 — a antiga vertical de
 // arte foi aposentada (docs/LEGACY_ART_RETIREMENT.md) e não tem handler aqui.
 
@@ -143,6 +143,7 @@ export default async function handler(req, res) {
     if (restrictedDeployment() && !routeAllowed(route)) return rejectClosedRoute(res);
     if (route === 'security-contact') return await handleSecurityText(req, res);
     // Agenda de renovação (cron do Vercel, segredo obrigatório, service role).
+    if (route === 'jobs/sgs') return await handleFinanceJobs(req, res, 'sgs');
     if (route === 'jobs/renewals') return await handleFinanceJobs(req, res, 'renewals');
     // Entrega de webhooks (cron/agendador externo com o mesmo segredo, service role).
     if (route === 'jobs/webhooks') return await handleFinanceJobs(req, res, 'webhooks');

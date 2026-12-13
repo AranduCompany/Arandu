@@ -26,7 +26,7 @@ globalThis.fetch = async (url, init) => {
     return Response.json([{ data: today(), valor: '15.00' }]);
   }
   const body = entry.url.includes('fin_organizations?select=id') ? [{ id: ORG, legal_name: 'Grupo', kind }] : entry.url.includes('fin_di_captures?') ? captureRows : [];
-  return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json', 'Content-Range': `0-${Math.max(body.length - 1, 0)}/*` } });
+  return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json', 'Content-Range': body.length ? `0-${body.length - 1}/${body.length}` : '*/0' } });
 };
 
 const deps = { requireUser: async () => ({ user: { id: ACTOR }, accessToken: 'user-jwt', headers: {} }), enforceRateLimit: async () => {} };
@@ -83,4 +83,21 @@ test('captura DI usa o último registro anterior ao próximo dia UTC e não cons
   assert.equal(sent.some(row => row.url.includes('bcb.gov.br')), false);
   captureRows = [];
   assert.equal((await get(query, 'di-captures')).payload.reason, 'no_capture_known_at_cutoff');
+});
+
+test('corte Selic usa revisão conhecida, sem acesso à fonte atual', async () => {
+  kind = 'BUYER';
+  sent = [];
+  captureRows = ['14.00', '15.00'].map((valor, i) => ({
+    collected_at: `2026-10-30T1${i}:00:00+00:00`, rows: [{ data: '29/10/2026', valor }]
+  }));
+  const { payload } = await get(`organization_id=${ORG}&series_id=432&as_of=2026-10-30`);
+  assert.equal(payload.source_status, 'stored');
+  assert.equal(payload.observation.value, '15.00');
+  assert.equal(payload.revision.revised, true);
+  const query = new URL(sent.find(row => row.url.includes('fin_di_captures?')).url).searchParams;
+  assert.equal(query.get('series_id'), 'eq.432');
+  assert.equal(query.get('collected_at'), 'lte.2026-10-30T23:59:59.999Z');
+  assert.equal(sent.some(row => row.url.includes('bcb.gov.br')), false);
+  captureRows = [];
 });

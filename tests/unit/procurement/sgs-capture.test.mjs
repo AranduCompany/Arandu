@@ -18,3 +18,38 @@ test('resposta vazia ou origem fora do BCB não produz captura',()=>{
  assert.throws(()=>prepareSgsCapture({...base,rows:[]}));
  assert.throws(()=>prepareSgsCapture({...base,originUrl:'https://example.com/dados/serie/bcdata.sgs.12/dados'}));
 });
+
+import { handleFinanceJobs } from '../../../lib/api/domains/finance-jobs.mjs';
+
+test('cron SGS autentica, respeita lease e registra falha parcial sem perder as outras séries', async () => {
+  const secret = 's'.repeat(32);
+  const calls = [];
+  const deps = {
+    env: { CRON_SECRET: secret }, databaseReady: () => true, now: () => new Date(base.collectedAt),
+    fetcher: async url => String(url).includes('sgs.11/') ? new Response('', { status: 503 })
+      : Response.json([{ data: '01/10/2026', valor: String(url).includes('sgs.432/') ? '15.00' : '0.050000' }]),
+    rpc: async (name, args) => {
+      calls.push({ name, args });
+      if (name === 'fin_job_begin') return args.p_job === 'sgs_1' ? null : { run_id: args.p_job, lease_token: 'lease' };
+      return true;
+    }
+  };
+  const res = { setHeader() {}, end(data) { this.payload = JSON.parse(data); } };
+  const req = { method: 'GET', headers: {} };
+  await handleFinanceJobs(req, res, 'sgs', deps);
+  assert.equal(res.statusCode, 401);
+  assert.equal(calls.length, 0);
+  req.headers.authorization = 'Bearer ' + secret;
+  await handleFinanceJobs(req, res, 'sgs', deps);
+  assert.equal(res.statusCode, 502);
+  assert.equal(res.payload.jobs[1].status, 'busy');
+  assert.equal(res.payload.jobs[11].status, 'failed');
+  const writes = calls.filter(c => c.name === 'fin_store_sgs_capture');
+  assert.equal(writes.length, 2);
+  for (const { args } of writes) {
+    assert.equal(args.p_run, 'sgs_' + args.p_capture.series_id);
+    assert.equal(args.p_lease, 'lease');
+    assert.match(args.p_capture.content_hash, /^[a-f0-9]{64}$/);
+  }
+  assert.equal(calls.find(c => c.name === 'fin_job_finish' && c.args.p_run === 'sgs_11').args.p_status, 'failed');
+});
