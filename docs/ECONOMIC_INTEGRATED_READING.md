@@ -146,7 +146,12 @@ absoluta das parcelas projetadas de pelo menos uma operação em BRL atingir o l
 centavos. Valores de sinais opostos não se compensam. Cobertura parcial e lacunas ficam
 registradas. Acima de 500 operações por entidade a avaliação registra o limite excedido.
 O processamento devolve pendência após 30 segundos entre avaliações e retoma os itens
-ainda válidos na próxima coleta bem-sucedida.
+ainda válidos na próxima coleta bem-sucedida. Uma exceção de cálculo de um snapshot
+gera recibo `assessment_failed` com impacto indisponível, sem evento material, e não
+impede a avaliação das demais entidades. O cron registra falha parcial; a próxima
+captura pode ser avaliada normalmente. O mesmo snapshot com erro fica registrado
+sem retentativa automática. Falhas de RPC, autorização ou lease continuam
+interrompendo a execução sem confirmar um efeito não verificado.
 
 `GET /api/finance/economic-twin/di-monitor` recebe `organization_id` e `legal_entity_id`
 na consulta e retorna a política, a avaliação mais recente e até 20 eventos materiais.

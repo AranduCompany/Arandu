@@ -6,6 +6,7 @@ declare
   org uuid:=gen_random_uuid(); entity uuid:=gen_random_uuid(); policy uuid;
   lease jsonb; worker uuid; token uuid; sample jsonb; evidence jsonb;
   hash text:=replace(gen_random_uuid()::text,'-','')||repeat('0',32);
+  failed_hash text:=replace(gen_random_uuid()::text,'-','')||repeat('1',32);
 begin
   if has_function_privilege('authenticated','public.fin_di_monitor_next(uuid,uuid)','EXECUTE')
     or has_function_privilege('anon','public.fin_di_policy(uuid,uuid,boolean,bigint,text,uuid)','EXECUTE')
@@ -67,6 +68,18 @@ begin
     or public.fin_di_monitor_next(worker,token) is not null then raise exception 'monitor did not progress'; end if;
   if public.fin_di_monitor_record(worker,token,policy,hash,'{}') then raise exception 'duplicate'; end if;
   if (select count(*) from public.fin_events where legal_entity_id=entity and event_type='di_material')<>1 then raise exception 'missing material event'; end if;
+  insert into public.fin_di_captures(requested_from,requested_through,collected_at,origin_url,rows,content_hash)
+    values('2020-01-03','2020-01-03',clock_timestamp(),'synthetic','[{"data":"03/01/2020","valor":"0.05"}]',failed_hash);
+  sample:=public.fin_di_monitor_next(worker,token);
+  if sample#>>'{current,content_hash}' is distinct from failed_hash then raise exception 'missing failed work'; end if;
+  evidence:=jsonb_build_object('status','assessment_failed','error_code','di_assessment_failed',
+    'collected_at',sample#>'{current,collected_at}','exposures','[]'::jsonb);
+  if not public.fin_di_monitor_record(worker,token,policy,failed_hash,evidence) then raise exception 'missing failure receipt'; end if;
+  if public.fin_di_monitor_record(worker,token,policy,failed_hash,evidence) then raise exception 'duplicate failure receipt'; end if;
+  if public.fin_di_monitor_next(worker,token) is not null then raise exception 'failed work blocked queue'; end if;
+  if not exists(select 1 from public.fin_events where legal_entity_id=entity and event_type='di_monitor_assessed'
+    and metadata->>'capture'=failed_hash and metadata->>'status'='assessment_failed') then raise exception 'failure receipt not visible'; end if;
+  if (select count(*) from public.fin_events where legal_entity_id=entity and event_type='di_material')<>1 then raise exception 'failure generated material event'; end if;
   perform set_config('request.jwt.claim.sub',actor::text,true);
   perform public.fin_di_policy(org,entity,false,null,null,policy);
   perform set_config('request.jwt.claim.sub','',true);

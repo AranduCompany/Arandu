@@ -356,7 +356,8 @@ export async function economicImpact(ctx) {
           first_capture: 'Aguardando segunda coleta', unchanged: 'Taxa anualizada sem mudança',
           incomplete_window: 'Janela incompleta', invalid_capture: 'Captura inválida',
           stale: 'Dados defasados', conflict: 'Capturas conflitantes',
-          over_limit: 'Volume acima do limite', no_eligible: 'Sem operação elegível para cálculo'
+          over_limit: 'Volume acima do limite', no_eligible: 'Sem operação elegível para cálculo',
+          assessment_failed: 'Falha de avaliação; impacto não calculado'
         };
         body.push(mutedText(`Última avaliação em ${formatDateTime(latest.happened_at)} · ${statuses[assessment.status] ?? 'Indisponível'}`));
         if (assessment.coverage) body.push(mutedText(`Cobertura do saldo em CDI: ${coveragePercent(assessment.coverage.ratio_bps)}.`));
