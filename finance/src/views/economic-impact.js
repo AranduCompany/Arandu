@@ -89,7 +89,9 @@ export async function economicImpact(ctx) {
     return { ok: true, entity: entitySelect.value, asOf: asOf.value, shock: shockValue.value, window: windowValue.value, holidays: holidayValue.value };
   }
 
+  let calculation = 0;
   async function calculate() {
+    const sequence = ++calculation;
     const base = readBase();
     if (!base.ok) {
       message.textContent = base.errors.join(' ');
@@ -109,11 +111,13 @@ export async function economicImpact(ctx) {
     };
     try {
       const result = await ctx.send(`economic-twin/di-impact?${query}`, body);
+      if (sequence !== calculation) return;
       lastScope = { entity: base.entity, asOf: base.asOf, body };
       results.replaceChildren(...render(result));
       missions.onReading(result);
       missions.onEntity(base.entity);
     } catch (error) {
+      if (sequence !== calculation) return;
       results.replaceChildren(error.status === 404
         ? emptyState({ title: 'Entidade indisponível', iconName: 'layers', text: 'Esta entidade não está disponível para a sua conta.' })
         : errorState({ title: 'Não foi possível calcular o impacto', error, onRetry: calculate }));
@@ -330,10 +334,99 @@ export async function economicImpact(ctx) {
     return card({ title: 'Folga de covenant', subtitle: 'Estimativa com premissas declaradas do numerador e de outros componentes.', body });
   }
 
+  const monitor = el('div', { 'aria-live': 'polite' });
+  let generation = 0;
+  async function loadMonitor() {
+    const request = ++generation;
+    const route = 'economic-twin/di-monitor?' + new URLSearchParams({
+      organization_id: ctx.organization.id, legal_entity_id: entitySelect.value
+    });
+    monitor.replaceChildren(loading('Consultando eventos do CDI…'));
+    try {
+      const { policy, latest, material = [] } = await ctx.api(route);
+      if (request !== generation) return;
+      const settings = policy?.metadata;
+      const body = [mutedText(settings?.enabled
+        ? `Limite autorizado por exposição: ${brl(settings.cents / 100)}. Janela de 21 dias úteis.`
+        : 'Monitoramento pausado. Apenas administradores podem autorizar um limite por entidade.')];
+      const assessment = latest?.metadata;
+      if (assessment && assessment.policy === policy?.id) {
+        const statuses = {
+          material: 'Limite atingido', below_threshold: 'Abaixo do limite nas operações calculadas',
+          first_capture: 'Aguardando segunda coleta', unchanged: 'Taxa anualizada sem mudança',
+          incomplete_window: 'Janela incompleta', invalid_capture: 'Captura inválida',
+          stale: 'Dados defasados', conflict: 'Capturas conflitantes',
+          over_limit: 'Volume acima do limite', no_eligible: 'Sem operação elegível para cálculo'
+        };
+        body.push(mutedText(`Última avaliação em ${formatDateTime(latest.happened_at)} · ${statuses[assessment.status] ?? 'Indisponível'}`));
+        if (assessment.coverage) body.push(mutedText(`Cobertura do saldo em CDI: ${coveragePercent(assessment.coverage.ratio_bps)}.`));
+      } else if (settings?.enabled) body.push(mutedText('Aguardando coleta após a autorização.'));
+      if (entities.canAdmin) {
+        const amount = input({ name: 'di_limit', inputmode: 'decimal', value: settings?.enabled ? (settings.cents / 100).toFixed(2).replace('.', ',') : '' });
+        const calendar = input({ name: 'di_calendar', value: settings?.calendar ?? '', placeholder: 'AAAA-MM-DD, … ou nenhum' });
+        const notice = el('p', { role: 'alert', class: 'field-error' });
+        const save = button('Autorizar monitoramento', { type: 'submit', variant: 'primary' });
+        const pause = button('Pausar monitoramento', { type: 'button' });
+        const controls = el('form', { class: 'stack' }, [
+          field({ label: 'Variação mínima por operação (R$)', control: amount }),
+          field({ label: 'Feriados da referência do CDI', control: calendar }),
+          el('div', { class: 'form-actions' }, settings?.enabled ? [save, pause] : [save]), notice
+        ]);
+        async function persist(enabled) {
+          if (request !== generation || save.disabled) return;
+          const value = amount.value.trim().replace(',', '.');
+          const cents = Math.round(Number(value) * 100);
+          if (enabled && (!/^\d{1,12}(?:\.\d{1,2})?$/.test(value) || !cents || !calendar.value.trim())) {
+            notice.textContent = 'Informe um limite positivo com até dois decimais e os feriados ou “nenhum”.';
+            return;
+          }
+          save.disabled = pause.disabled = true;
+          try {
+            await ctx.send(route, { enabled, version: policy?.id ?? null,
+              ...(enabled ? { threshold_cents: cents, calendar: calendar.value.trim() } : {}) });
+            if (request === generation) await loadMonitor();
+          } catch {
+            notice.textContent = 'Não foi possível atualizar. Confira as permissões e recarregue a página.';
+            save.disabled = pause.disabled = false;
+          }
+        }
+        onSubmit(controls, event => { event.preventDefault(); return persist(true); });
+        pause.addEventListener('click', () => persist(false));
+        body.push(el('details', {}, [el('summary', { text: 'Configurar monitoramento' }), controls]));
+      }
+      if (!material.length) body.push(mutedText('Nenhum evento material registrado para esta entidade.'));
+      for (const event of material) {
+        const data = event.metadata;
+        const changes = data.exposures.filter(item => item.material);
+        body.push(el('details', {}, [
+          el('summary', { text: `${formatDate(data.after.date)} · ${ratePercent(data.before.annual_pct)} → ${ratePercent(data.after.annual_pct)} · ${changes.length} acima ou no limite` }),
+          mutedText(`BCB, SGS 12 · coletas de ${formatDateTime(data.before.collected_at)} e ${formatDateTime(data.after.collected_at)}. ${data.revisions.length} revisões detectadas.`),
+          mutedText(`Limite por operação: ${brl(data.threshold_cents / 100)}. Cobertura: ${coveragePercent(data.coverage.ratio_bps)}. Estimativa, sem valor realizado.`),
+          ...changes.map((item, i) => definitions([
+            ['Operação', item.name || `Exposição ${i + 1}`],
+            ['Versão contratual', String(item.contract_version)],
+            ['Saldo em ' + formatDate(item.balance_as_of), brl(item.outstanding)],
+            ['Prazo', `${item.horizon_months} meses`],
+            ['Parcelas anteriores', brl(item.before_brl)], ['Parcelas recalculadas', brl(item.after_brl)],
+            ['Variação projetada', brl(Number(item.delta_cents) / 100)]
+          ]))
+        ]));
+      }
+      monitor.replaceChildren(card({ title: 'Eventos materiais do CDI', subtitle: 'Até 20 eventos recentes da entidade selecionada. O corte manual vale apenas para a simulação.', body }));
+    } catch {
+      if (request === generation) monitor.replaceChildren(callout('attention', 'Eventos do CDI indisponíveis. A simulação continua acessível.'));
+    }
+  }
+  entitySelect.addEventListener('change', () => {
+    calculation++;
+    premises = {};
+    results.replaceChildren(mutedText('Calcule o impacto para a entidade selecionada.'));
+    loadMonitor();
+  });
+  loadMonitor();
   root.append(
-    card({ title: 'Recorte da leitura', subtitle: 'Escolha a entidade, a data de corte e o choque. Calcular não grava nada; propor uma missão grava.', body: [form] }),
-    results,
-    ...missions.nodes
+    card({ title: 'Recorte da leitura', subtitle: 'Escolha a entidade, a data de corte e o choque. Calcular não grava dados. Propor uma missão grava.', body: [form] }),
+    monitor, results, ...missions.nodes
   );
   entitySelect.addEventListener('change', () => missions.onEntity(entitySelect.value));
   missions.onEntity(entitySelect.value);
