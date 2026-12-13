@@ -1537,3 +1537,18 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 
 /* Contratação fracionada: valores da tabela de alocação quebram para baixo do rótulo no celular. */
 .split-award-panel .data-table td{flex-wrap:wrap}
+
+/* Impacto econômico (ARA-44, Onda 1): formulário de recorte, definições e premissas declaradas. */
+.impact-form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:var(--s4)}
+.impact-form-grid>.impact-wide{grid-column:1/-1}
+.impact-form .form-actions,.impact-premises .form-actions{margin-top:var(--s3)}
+.impact-defs{display:grid;grid-template-columns:minmax(180px,max-content) 1fr;gap:var(--s2) var(--s4);margin:0;font-size:var(--fs-sm)}
+.impact-defs dt{color:var(--text-muted)}
+.impact-defs dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.impact-subhead{font-size:var(--fs-md);margin:var(--s4) 0 var(--s2)}
+.impact-list{list-style:none;margin:0;padding:0;display:grid;gap:var(--s2);font-size:var(--fs-sm)}
+.impact-premises{display:grid;gap:var(--s4);margin-top:var(--s4)}
+.impact-premise{border:1px solid var(--border);border-radius:var(--r-md);padding:var(--s4);margin:0;min-width:0}
+.impact-premise legend{font-weight:600;padding:0 var(--s1)}
+.impact-covenant{display:grid;gap:var(--s2);padding:var(--s3) 0;border-top:1px solid var(--border)}
+.impact-covenant:first-of-type{border-top:0}

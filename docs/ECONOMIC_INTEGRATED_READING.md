@@ -67,3 +67,13 @@ Leitura: nada é gravado. A série SGS 12 é consultada na fonte oficial. Se a c
   premissas ausentes, escopo de entidade e de corte, cobertura incompleta, truncamento e ausência de escrita.
 - `tests/unit/procurement/economic-impact-reference.test.mjs`: benchmark de 46 casos contra referência independente
   (`docs/ECONOMIC_IMPACT_BENCHMARK.md`).
+
+## Tela (ECO-02 v0)
+
+Página `/finance/economic-impact.html`, item "Impacto econômico" em Portfólio financeiro. Consome só a rota acima, por `ctx.send` (POST). Não grava nada.
+
+- Recorte: entidade, data de corte (até hoje), choque em p.p., janela de dias úteis e feriados declarados. Feriado não declarado não é presumido.
+- Cada `calculation.status` e cada motivo de exposição ou de linha de base têm texto próprio (`lib/finance/economic-impact-copy.mjs`). Estado ausente nunca vira zero.
+- Premissas por exposição incompleta (`schedule_premises_missing`): formulário com início, prazo, sistema, feriados e fonte. A tela deixa explícito que são premissas declaradas pela empresa, não valor contratual. O envio recalcula com `premises`.
+- Folga de covenant só aparece quando a leitura recebe `covenant_premises`; a tela não as declara nesta versão.
+- Não está no sandbox legado `/demo` (`sandboxExcluded`).

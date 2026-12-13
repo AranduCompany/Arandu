@@ -173,7 +173,7 @@ Tudo roda **dentro do WSL2** (Ubuntu); o navegador do Windows abre `https://loca
 
 1. No menu Iniciar do Windows, abra Docker Desktop e espere o Engine ficar ativo. Abra Ubuntu pelo menu Iniciar (ou `wsl -d Ubuntu` no PowerShell). Docker Desktop → Settings → Resources → WSL integration: ligado para a distribuição. Teste no WSL: `docker version` mostra Server.
 2. Node 24 **do WSL** (nvm). `command -v node npm` não pode apontar para `/mnt/c/...`.
-3. Clone **no disco Linux**: `cd ~ && git clone https://github.com/lucasweber1202/Arandu.git`. Nunca em `/mnt/c/...` (permissões dos segredos não valem e tudo fica lento).
+3. Clone **no disco Linux**: `cd ~ && git clone https://github.com/AranduCompany/Arandu.git`. Nunca em `/mnt/c/...` (permissões dos segredos não valem e tudo fica lento).
 4. Ferramentas: `sudo apt-get install -y postgresql-client openssl curl procps`.
 5. `bash scripts/demo/local.sh prepare-station --provision` — o preflight já recusa os erros acima (repositório em `/mnt/c`, npm do Windows, CRLF, `node_modules` de outro sistema, ferramenta ausente).
 6. Confirme o repositório no Ubuntu com `pwd`, `git remote get-url origin` e `git rev-parse HEAD`; deve ser este Arandu no SHA aprovado. No Windows, abra `https://localhost:4443/login.html#demonstracao` e aceite o certificado. Se não abrir e `station` disser App PASS, o encaminhamento de localhost do WSL pode estar desligado (`localhostForwarding=false` em `%UserProfile%\.wslconfig`). Confirme primeiro `curl --cacert scripts/pilot-local/.state/cert.pem https://localhost:4443/api/health` no Ubuntu. Se funciona só ali, corrija o encaminhamento antes do D-1; reiniciar WSL interrompe a stack e exige `resume` e nova prontidão. Não exponha portas na rede como atalho.

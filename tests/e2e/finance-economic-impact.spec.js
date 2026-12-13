@@ -1,0 +1,135 @@
+import {test,expect} from '@playwright/test';
+
+// Impacto econômico (ARA-44, Onda 1): a tela consome a API real de impacto; aqui a API é simulada.
+// Cobre leitura calculada, linha de base indisponível, sem exposição e premissa faltando.
+// Dados sintéticos: domínios .example e nomes fictícios.
+
+const ORG='00000000-0000-4000-8000-000000000001';
+const ENT='00000000-0000-4000-8000-0000000000e1';
+const FAC='00000000-0000-4000-8000-0000000000f1';
+const UUID=/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+const ISO_TIMESTAMP=/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+const base={
+  methodology:'economic-impact-read-v1',as_of:'2026-06-30',ok:true,source_status:'consulted',
+  baseline:{annual_di_pct:'14.1500',window_business_days:21,window_from:'2026-06-01',window_to:'2026-06-30',collected_at:'2026-06-30T18:20:00Z',observed_at:'2026-06-30',source:'Banco Central do Brasil, SGS 12',method:'economic-impact-read-v1',series_id:12,compounded_factor:'1.0120'},
+  alternative:{shock_pp:'1.0000',annual_di_pct:'15.1500'},
+  coverage:{di_registered_outstanding_brl:'1000000.00',eligible_outstanding_brl:'1000000.00',ratio_bps:10000,di_exposures:1,incomplete_count:0,excluded_count:0,unknown_balance_count:0},
+  covenant_stress:null,
+  boundary:'Estimativa dependente de premissas declaradas.'
+};
+
+const calculated={
+  ...base,
+  calculation:{status:'calculated',reason:null},
+  exposures:{counts:{eligible:1,incomplete:0,excluded:0},eligible:[{facility_id:FAC,contract_id:FAC,contract_version:2,outstanding:'1000000.00',impact:{baseline_installments:'1200000.00',alternative_installments:'1210000.00',delta_installments:'10000.00',delta_interest:'9000.00',delta_principal:'1000.00',horizon_months:36,premises_source:'Contrato, cláusula 4.1'}}],incomplete:[],excluded:[]},
+  totals:{currency:'BRL',outstanding:'1000000.00',baseline_installments:'1200000.00',alternative_installments:'1210000.00',delta_installments:'10000.00',baseline_interest:'200000.00',alternative_interest:'209000.00',delta_interest:'9000.00',delta_principal:'1000.00',horizon_months:36,last_period_end:'2029-06-30'},
+  maturities:[{period_end:'2026-12-31',baseline_installment:'100000.00',alternative_installment:'101000.00',delta_installment:'1000.00',exposures:1,baseline_interest:'10000.00',alternative_interest:'10900.00'}],
+  provenance:[{facility_id:FAC,contract_id:FAC,contract_version:2,balance_as_of:'2026-06-30',balance_recorded_at:'2026-06-30T10:00:00Z',premises_source:'Contrato, cláusula 4.1'}],
+  limitations:[]
+};
+
+const baselineUnavailable={
+  ...base,baseline:null,alternative:null,totals:null,maturities:null,
+  calculation:{status:'baseline_unavailable',reason:'baseline_capture_incomplete',detail:null},
+  exposures:{counts:{eligible:0,incomplete:0,excluded:0},eligible:[],incomplete:[],excluded:[]},
+  coverage:{di_registered_outstanding_brl:'1000000.00',eligible_outstanding_brl:null,ratio_bps:null,di_exposures:1,incomplete_count:0,excluded_count:0,unknown_balance_count:0}
+};
+
+const noExposure={
+  ...base,baseline:base.baseline,
+  calculation:{status:'no_eligible_exposure',reason:'Nenhuma exposição elegível com premissas completas; não há total a apresentar.'},
+  totals:null,maturities:null,
+  exposures:{counts:{eligible:0,incomplete:1,excluded:0},eligible:[],incomplete:[{facility_id:FAC,contract_id:FAC,contract_version:2,reason:'schedule_premises_missing'}],excluded:[]},
+  coverage:{di_registered_outstanding_brl:'1000000.00',eligible_outstanding_brl:null,ratio_bps:null,di_exposures:1,incomplete_count:1,excluded_count:0,unknown_balance_count:0}
+};
+
+async function setup(page,{responder}){
+  const posts=[];
+  await page.route('**/api/finance/**',async route=>{
+    const request=route.request();
+    const path=new URL(request.url()).pathname.replace('/api/finance/','');
+    let data={rows:[]};
+    if(path==='organizations')data={rows:[{id:ORG,kind:'BUYER',legal_name:'Empresa Teste Ltda'}]};
+    if(path==='overview')data={organization:{id:ORG,kind:'BUYER',legal_name:'Empresa Teste Ltda'},providers:[],contracts:[],rfqs:[],tasks:[]};
+    if(path==='members')data={rows:[{user_id:'u1',role:'admin'}],viewer_id:'u1'};
+    if(path==='entities')data={rows:[{id:ENT,name:'Entidade Teste 1',legal_name:'Entidade Teste 1 Ltda',status:'active'}],scope:'group',can_admin:true,base_currency:'BRL'};
+    if(path.startsWith('economic-twin/di-impact')&&request.method()==='POST'){
+      const body=request.postDataJSON();
+      posts.push({url:request.url(),body});
+      data=responder(posts.length,body);
+    }
+    await route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,...data})});
+  });
+  return posts;
+}
+
+async function openImpact(page){
+  await page.goto('/finance/economic-impact.html');
+  await expect(page.getByRole('heading',{level:1,name:'Impacto econômico da dívida'})).toBeVisible();
+}
+
+test('leitura calculada mostra totais, vencimentos e origem sem UUID nem data ISO',async({page})=>{
+  await setup(page,{responder:()=>calculated});
+  await openImpact(page);
+  await page.getByRole('button',{name:'Calcular impacto'}).click();
+  const main=page.locator('#main');
+  await expect(main.getByText('Cálculo feito')).toBeVisible();
+  await expect(main.getByRole('heading',{name:'Totais no horizonte'})).toBeVisible();
+  await expect(main.getByText('Vencimentos afetados')).toBeVisible();
+  await expect(main.getByText('14,15% a.a.')).toBeVisible();
+  await expect(main.getByText('Banco Central do Brasil, SGS 12')).toBeVisible();
+  const text=await main.innerText();
+  expect(text).not.toMatch(UUID);
+  expect(text).not.toMatch(ISO_TIMESTAMP);
+  expect(text).toMatch(/Estimativa sob premissas declaradas/);
+});
+
+test('base indisponível não mostra total e não apresenta zero',async({page})=>{
+  await setup(page,{responder:()=>baselineUnavailable});
+  await openImpact(page);
+  await page.getByRole('button',{name:'Calcular impacto'}).click();
+  const main=page.locator('#main');
+  await expect(main.getByText('Linha de base indisponível')).toBeVisible();
+  await expect(main.getByText(/captura coletada até a data de corte/)).toBeVisible();
+  await expect(main.getByRole('heading',{name:'Totais no horizonte'})).toHaveCount(0);
+  await expect(main.getByText('R$ 0,00')).toHaveCount(0);
+  await expect(main.getByText('Não informado').first()).toBeVisible();
+});
+
+test('sem exposição elegível diz que não é zero e pede o cronograma da exposição incompleta',async({page})=>{
+  await setup(page,{responder:()=>noExposure});
+  await openImpact(page);
+  await page.getByRole('button',{name:'Calcular impacto'}).click();
+  const main=page.locator('#main');
+  await expect(main.getByText('Sem total a apresentar')).toBeVisible();
+  await expect(main.getByText('Isto não é zero')).toBeVisible();
+  await expect(main.getByText('Falta declarar o cronograma: prazo, sistema e início.')).toBeVisible();
+  await expect(main.getByRole('button',{name:'Usar premissas e recalcular'})).toBeVisible();
+  await expect(main.getByText(/premissas declaradas por você/)).toBeVisible();
+});
+
+test('premissa faltando: erro em linha sem enviar, e envio correto recalcula com a premissa',async({page})=>{
+  const posts=await setup(page,{responder:(n)=>(n===1?noExposure:calculated)});
+  await openImpact(page);
+  await page.getByRole('button',{name:'Calcular impacto'}).click();
+  const main=page.locator('#main');
+  await expect(main.getByText('Sem total a apresentar')).toBeVisible();
+
+  await main.getByLabel('Exposição 1: prazo em meses').fill('0');
+  await main.getByLabel('Exposição 1: início do cronograma').fill('2025-01-15');
+  await main.getByLabel('Exposição 1: sistema de amortização').selectOption('price');
+  await main.getByRole('button',{name:'Usar premissas e recalcular'}).click();
+  await expect(main.getByRole('alert').filter({hasText:'Prazo: de 1 a 360 meses.'})).toBeVisible();
+  expect(posts.length).toBe(1);
+
+  await main.getByLabel('Exposição 1: prazo em meses').fill('36');
+  await main.getByLabel('Exposição 1: fonte').fill('Contrato, cláusula 4.1');
+  await main.getByRole('button',{name:'Usar premissas e recalcular'}).click();
+  await expect(main.getByText('Cálculo feito')).toBeVisible();
+  expect(posts.length).toBe(2);
+  const sent=posts[1].body;
+  expect(Object.keys(sent.premises)).toEqual([FAC]);
+  expect(sent.premises[FAC]).toMatchObject({startDate:'2025-01-15',termMonths:36,system:'price',source:'Contrato, cláusula 4.1'});
+  expect(sent.shock_pp).toBe('1');
+});

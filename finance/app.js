@@ -57,6 +57,7 @@ const VIEWS = {
   fees: lazy(() => import('./src/views/fees.js'), 'fees'),
   opportunities: lazy(() => import('./src/views/opportunities.js'), 'opportunities'),
   portfolio: lazy(() => import('./src/views/portfolio.js'), 'portfolio'),
+  economicImpact: lazy(() => import('./src/views/economic-impact.js'), 'economicImpact'),
   providerHome: lazy(providerViews, 'providerHome'), providerRfqs: lazy(providerViews, 'providerRfqs'),
   providerProposal: lazy(providerViews, 'providerProposal'), providerInvite: lazy(providerViews, 'providerInvite'),
   // Página estática: o conteúdo já está no HTML; só o shell é montado.
