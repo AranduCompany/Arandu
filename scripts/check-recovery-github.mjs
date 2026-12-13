@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { assessRecoveryGithub } from '../lib/recovery-github.mjs';
 
-const repository = process.argv[2] || process.env.GITHUB_REPOSITORY || 'lucasweber1202/Arandu';
+const repository = process.argv[2] || process.env.GITHUB_REPOSITORY || 'AranduCompany/Arandu';
 fs.mkdirSync('reports', { recursive: true });
 const output = 'reports/recovery-github.json';
 // A failed/invalid invocation must not leave an older prepared result behind.
