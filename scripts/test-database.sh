@@ -1017,6 +1017,12 @@ loop_step_25() {
   apply_file "$current_db" "docs/supabase-financial-award-group-contracts.sql"
   apply_file "$current_db" "tests/database/financial-award-group-contracts.sql"
   [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-award-group-contracts-1 ]] || exit 1
+  apply_file "$current_db" "docs/supabase-financial-di-captures.sql"
+  apply_file "$current_db" "tests/database/financial-di-captures.sql"
+  apply_file "$current_db" "docs/rollback/supabase-financial-di-captures.rollback.sql"
+  apply_file "$current_db" "docs/supabase-financial-di-captures.sql"
+  apply_file "$current_db" "docs/supabase-financial-di-captures.sql"
+  apply_file "$current_db" "tests/database/financial-di-captures.sql"
 }
 for_each_db loop_step_25 "$clean_db" "$upgrade_db" "$fresh_db"
 
