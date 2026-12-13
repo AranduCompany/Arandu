@@ -7,7 +7,8 @@ import { el, icon, formatDate, formatDateTime, textSpan } from '../core.js';
 import { card, button, field, emptyState, errorState, loading, mutedText, tag, onSubmit, toast, toastError, confirmDialog, promptDialog } from '../ui.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import {
-  MISSION_BOUNDARY, missionStateLabel, missionStateTone, closedReasonText, proposeReasonText,   eventLabel, confidenceText, alternativeLabel, missionActions, canPropose, thresholdFromForm
+  MISSION_BOUNDARY, missionStateLabel, missionStateTone, closedReasonText, proposeReasonText, eventLabel, confidenceText, alternativeLabel,
+  missionActions, canPropose, thresholdFromForm, missionOrigin, missionPriority, missionStages
 } from '../../../lib/finance/economic-mission-copy.mjs';
 
 function defs(rows) {
@@ -27,7 +28,8 @@ const who = (ctx, id) => {
  * @param {object} ctx contexto da aplicação
  * @param {{scope: () => ({entity:string, asOf:string, body:object}|null)}} options
  */
-export function missionPanel(ctx, { scope }) {
+export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade' }) {
+  const queueSlot = el('div', { class: 'stack', 'aria-live': 'polite', 'data-testid': 'decision-queue' });
   const proposeSlot = el('div', { class: 'stack' });
   const listSlot = el('div', { class: 'stack', 'aria-live': 'polite' });
   let entity = null;
@@ -80,7 +82,25 @@ export function missionPanel(ctx, { scope }) {
     });
   }
 
+  // Central de decisões: propostas aguardando decisão humana em todas as entidades visíveis.
+  async function refreshQueue() {
+    queueSlot.replaceChildren(loading('Carregando decisões pendentes…'));
+    try {
+      const result = await ctx.api(`economic-missions?organization_id=${ctx.organization.id}&queue=decisions`);
+      const rows = result.rows || [];
+      const body = rows.length
+        ? rows.map((mission, index) => missionItem(mission, index === 0, true))
+        : [emptyState({ title: 'Nenhuma decisão pendente', iconName: 'check', compact: true,
+          text: 'Quando o monitoramento do CDI detectar um evento material, ou alguém propuser uma missão, ela aparece aqui para decisão.' })];
+      queueSlot.replaceChildren(card({ title: 'Decisões pendentes',
+        subtitle: 'Missões propostas aguardando decisão humana, da prioridade mais alta para a mais baixa. Nada é executado sem aprovação.', body }));
+    } catch (error) {
+      queueSlot.replaceChildren(errorState({ title: 'Não foi possível carregar as decisões pendentes', error, onRetry: refreshQueue }));
+    }
+  }
+
   async function refresh(openId = null) {
+    refreshQueue();
     if (!entity) return;
     listSlot.replaceChildren(loading('Carregando missões desta entidade…'));
     try {
@@ -97,13 +117,17 @@ export function missionPanel(ctx, { scope }) {
     }
   }
 
-  function missionItem(mission, open) {
-    const details = el('details', { class: 'mission-item', 'data-mission-state': mission.state, ...(open ? { open: 'open' } : {}) });
+  function missionItem(mission, open, inQueue = false) {
+    const origin = missionOrigin(mission);
+    const priority = missionPriority(mission);
+    const details = el('details', { class: 'mission-item', 'data-mission-state': mission.state, 'data-mission-origin': origin.automatic ? 'automatic' : 'manual', ...(open ? { open: 'open' } : {}) });
     const summary = el('summary', { class: 'mission-summary' }, [
       el('strong', { text: mission.plan?.objective || mission.objective }),
       tag(missionStateLabel(mission.state), missionStateTone(mission.state)),
-      el('span', { class: 'muted small', text: `Proposta em ${formatDateTime(mission.proposed_at)} · corte ${formatDate(mission.as_of)}` })
-    ]);
+      tag(origin.label, origin.automatic ? 'accent' : 'neutral'),
+      priority ? tag(priority.label, priority.tone) : null,
+      el('span', { class: 'muted small', text: `${inQueue ? `${entityLabel(mission.legal_entity_id)} · ` : ''}Proposta em ${formatDateTime(mission.proposed_at)} · corte ${formatDate(mission.as_of)}${mission.plan?.estimates?.delta_installments ? ` · impacto estimado ${brl(mission.plan.estimates.delta_installments)}` : ''}` })
+    ].filter(Boolean));
     const body = el('div', { class: 'stack mission-body' });
     details.append(summary, body);
     const fill = () => body.replaceChildren(...missionBody(mission));
@@ -116,6 +140,35 @@ export function missionPanel(ctx, { scope }) {
     const out = [];
     const closed = closedReasonText(mission.closed_reason);
     if (closed) out.push(el('p', { class: `callout callout-${mission.state === 'completed' ? 'info' : 'attention'} compact` }, [icon('info', { size: 14 }), textSpan(closed)]));
+    // Etapas distintas: detectado, estimado, recomendado, proposto, aprovado, executado, verificado.
+    out.push(el('ol', { class: 'impact-list mission-stages', 'aria-label': 'Etapas da missão' }, missionStages(mission).map((stage) =>
+      el('li', { 'data-stage': stage.key, 'data-done': String(stage.done) }, [tag(stage.done ? 'Feito' : 'Pendente', stage.done ? 'success' : 'neutral'), textSpan(` ${stage.label}`)]))));
+    const origin = missionOrigin(mission);
+    out.push(el('h3', { class: 'impact-subhead', text: 'Origem' }));
+    out.push(el('p', { text: origin.detail }));
+    if (origin.automatic) {
+      const policy = mission.origin?.policy || {};
+      out.push(defs([
+        ['Evento', `Mudança material do CDI na captura oficial de ${formatDateTime(mission.origin?.collected_at)}`],
+        ['CDI anualizado', plan.facts?.baseline_annual_di_pct && plan.facts?.observed_annual_di_pct ? `${plan.facts.baseline_annual_di_pct.replace('.', ',')}% → ${plan.facts.observed_annual_di_pct.replace('.', ',')}%` : 'Não informado'],
+        ['Política que permitiu a proposta', `Limite de ${brl(Number(policy.threshold_cents) / 100)} por operação`],
+        ['Política autorizada por', `${who(ctx, mission.policy_authorized_by)} em ${formatDateTime(policy.authorized_at)}`],
+        ['Quem propôs', 'Sistema (monitoramento do CDI), sem autor humano'],
+        ['Metodologias', (mission.origin?.methodologies || []).length ? `${mission.origin.methodologies.length} registradas na trilha` : 'Não informadas']
+      ]));
+    }
+    const priority = missionPriority(mission);
+    if (priority) {
+      out.push(el('h3', { class: 'impact-subhead', text: 'Prioridade' }));
+      out.push(defs([
+        ['Faixa', `${priority.label}: ${priority.rule}`],
+        ['Múltiplo do limite', priority.multiple ? `${priority.multiple} vezes` : 'Não informado'],
+        ['Operações acima do limite', priority.materialExposures != null ? `${priority.materialExposures} de ${priority.exposures}` : 'Não informado'],
+        ['Horizonte', priority.horizonMonths ? `${priority.horizonMonths} meses` : 'Não informado'],
+        ['Exposições fora do cálculo', priority.gaps != null ? String(priority.gaps) : 'Não informado']
+      ]));
+      out.push(mutedText('A prioridade ordena a fila; não é nota de risco nem recomendação de instituição.'));
+    }
     out.push(el('h3', { class: 'impact-subhead', text: 'Por que esta missão existe' }));
     out.push(el('p', { text: plan.problem?.statement || 'Problema não informado.' }));
     out.push(defs([
@@ -154,7 +207,7 @@ export function missionPanel(ctx, { scope }) {
     out.push(defs([
       ['Estado', missionStateLabel(mission.state)],
       ['Versão', String(mission.version)],
-      ['Proposta por', who(ctx, mission.proposed_by)],
+      ['Proposta por', origin.automatic ? 'Sistema, sob política autorizada' : who(ctx, mission.proposed_by)],
       mission.decided_by ? ['Decidida por', `${who(ctx, mission.decided_by)} em ${formatDateTime(mission.decided_at)}`] : null,
       mission.decision_note ? ['Nota da decisão', mission.decision_note] : null,
       mission.approval_expires_at && ['approved', 'executing', 'verifying'].includes(mission.state) ? ['Aprovação vale até', formatDateTime(mission.approval_expires_at)] : null,
@@ -214,6 +267,7 @@ export function missionPanel(ctx, { scope }) {
   }
 
   return {
+    queue: queueSlot,
     nodes: [proposeSlot, listSlot],
     onReading(result) { proposeSlot.replaceChildren(proposeCard(result)); },
     async onEntity(nextEntity) { if (nextEntity !== entity) { entity = nextEntity; proposeSlot.replaceChildren(); } await refresh(); }

@@ -30,6 +30,7 @@ test('cron SGS autentica, respeita lease e registra falha parcial sem perder as 
       : Response.json([{ data: '01/10/2026', valor: String(url).includes('sgs.432/') ? '15.00' : '0.050000' }]),
     rpc: async (name, args) => {
       calls.push({ name, args });
+      if (name === 'fin_di_monitor_next' || name === 'fin_economic_mission_intake_next') return null;
       if (name === 'fin_job_begin') return args.p_job === 'sgs_1' ? null : { run_id: args.p_job, lease_token: 'lease' };
       return true;
     }
@@ -52,4 +53,6 @@ test('cron SGS autentica, respeita lease e registra falha parcial sem perder as 
     assert.match(args.p_capture.content_hash, /^[a-f0-9]{64}$/);
   }
   assert.equal(calls.find(c => c.name === 'fin_job_finish' && c.args.p_run === 'sgs_11').args.p_status, 'failed');
+  assert.equal(res.payload.jobs.economic_missions.status, 'succeeded');
+  assert.ok(calls.findIndex(c => c.name === 'fin_economic_mission_intake_next') > calls.findIndex(c => c.name === 'fin_store_sgs_capture' && c.args.p_capture.series_id === 12));
 });

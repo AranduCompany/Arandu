@@ -137,3 +137,31 @@ test('sem chave do servidor não há revalidação: nada é proposto', async () 
     assert.equal(sent.some((entry) => entry.url.includes('rpc/fin_economic_mission_propose')), false);
   } finally { process.env.SUPABASE_SERVICE_ROLE_KEY = saved; }
 });
+
+test('motor: missão proposta pelo sistema executa sem atestação e sem recálculo do cliente', async () => {
+  sent = [];
+  claimAnswer = { ok: false, reason: 'policy_revoked', state: 'blocked' };
+  missionRow = { id: MISSION, legal_entity_id: ENT, state: 'approved', version: 2, as_of: TODAY, task_id: null, origin_kind: 'policy',
+    proposed_by: null, reading_fingerprint: 'a'.repeat(64), inputs: { source_event: MISSION }, materiality: { threshold_amount: '5.00' } };
+  const result = await request('POST', 'economic-missions/execute', { organization_id: ORG, mission_id: MISSION, p_attestation: ATTESTATION });
+  assert.equal(result.status, 409);
+  assert.equal(result.body.reason, 'policy_revoked');
+  assert.match(result.body.error, /política/i);
+  const claim = sent.find((entry) => entry.url.includes('rpc/fin_economic_mission_claim'));
+  assert.equal(claim.body.p_attestation, null, 'nenhuma evidência do cliente para origem automática');
+  assert.equal(claim.auth, 'Bearer user-jwt', 'reivindicação com a identidade humana');
+  assert.equal(sent.some((entry) => entry.url.includes('rpc/fin_economic_mission_attest_')), false, 'sem atestação privilegiada');
+  assert.equal(sent.some((entry) => entry.url.includes('rpc/fin_economic_mission_perform')), false);
+  claimAnswer = { ok: false, reason: 'economic_context_changed', state: 'blocked' };
+});
+
+test('central de decisões: só propostas da organização, sob a identidade do usuário', async () => {
+  sent = [];
+  missionRow = { id: MISSION, state: 'proposed', priority: { tier: 'alta', impact_cents: '50000' }, created_at: '2026-12-01T00:00:00Z' };
+  const result = await request('GET', `economic-missions?organization_id=${ORG}&queue=decisions`);
+  assert.equal(result.status, 200);
+  const read = sent.find((entry) => entry.url.includes('fin_economic_missions?select='));
+  assert.match(read.url, /state=eq\.proposed/);
+  assert.match(read.url, new RegExp(`organization_id=eq\\.${ORG}`));
+  assert.equal(read.auth, 'Bearer user-jwt');
+});

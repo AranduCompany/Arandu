@@ -66,6 +66,11 @@ globalThis.fetch = async (url, init) => {
     if (bcbMode === 'unavailable') return new Response('erro', { status: 500 });
     return new Response(JSON.stringify(sgsRows(entry.url)), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }
+  if (entry.url.endsWith('/rpc/fin_di_policy')) {
+    assert.deepEqual(JSON.parse(init.body), { p_org: ORG, p_entity: ENT, p_enabled: true,
+      p_cents: 500, p_calendar: 'nenhum', p_expected: null });
+    return new Response(JSON.stringify(ACTOR));
+  }
   let body = [];
   if (entry.url.includes('fin_organizations?select=id')) body = [{ id: ORG, legal_name: 'Grupo', kind }];
   else if (entry.url.includes('fin_legal_entities?select=id')) body = entry.url.includes(`id=eq.${ENT}`) ? [{ id: ENT }] : [];
@@ -79,11 +84,11 @@ globalThis.fetch = async (url, init) => {
 
 const okDeps = { requireUser: async () => ({ user: { id: ACTOR }, accessToken: 'user-jwt', headers: {} }), enforceRateLimit: async () => {} };
 
-async function post(query, body, deps = okDeps) {
+async function post(query, body, deps = okDeps, sub = 'di-impact', method = 'POST') {
   const text = typeof body === 'string' ? body : JSON.stringify(body ?? {});
-  const req = Object.assign(Readable.from([text]), { method: 'POST', url: `/api/finance/economic-twin/di-impact?${query}`, headers: { 'content-length': String(Buffer.byteLength(text)) } });
+  const req = Object.assign(Readable.from([text]), { method, url: `/api/finance/economic-twin/${sub}?${query}`, headers: { 'content-length': String(Buffer.byteLength(text)) } });
   const res = { headers: {}, setHeader(key, value) { this.headers[key] = value; }, end(value) { this.payload = JSON.parse(value); } };
-  await handleFinance(req, res, 'economic-twin/di-impact', deps);
+  await handleFinance(req, res, 'economic-twin/' + sub, deps);
   return res;
 }
 
@@ -250,4 +255,20 @@ reset();
 serverMaxRows = 1;
 await rejects(base, { premises: premisesCdi }, 502, 'operational_response_truncated');
 
+reset();
+const monitor = (body, method) => post(base, body, okDeps, 'di-monitor', method);
+assert.deepEqual((await monitor({}, 'GET')).payload, { ok: true, policy: null, latest: null, material: [] });
+const requests = sent.filter(entry => entry.url.includes('fin_events?'));
+assert.equal(requests.length, 3);
+for (const { url } of requests) {
+  const params = new URL(url).searchParams;
+  assert.equal(params.get('organization_id'), 'eq.' + ORG);
+  assert.equal(params.get('legal_entity_id'), 'eq.' + ENT);
+}
+for (const threshold_cents of [0, 1.5, null]) {
+  await assert.rejects(monitor({ enabled: true, calendar: 'nenhum', threshold_cents }), { code: 'invalid_monitor_policy' });
+}
+assert.equal((await monitor({ enabled: true, calendar: 'nenhum', threshold_cents: 500, p_org: ACTOR })).payload.version, ACTOR);
+kind = 'PROVIDER';
+await assert.rejects(monitor({}, 'GET'));
 console.log('test-economic-impact-api: ok');

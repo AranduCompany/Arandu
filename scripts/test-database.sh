@@ -1023,6 +1023,12 @@ loop_step_25() {
   apply_file "$current_db" "docs/supabase-financial-di-captures.sql"
   apply_file "$current_db" "docs/supabase-financial-di-captures.sql"
   apply_file "$current_db" "tests/database/financial-di-captures.sql"
+  apply_file "$current_db" "docs/supabase-financial-di-monitor.sql"
+  apply_file "$current_db" "tests/database/financial-di-monitor.sql"
+  apply_file "$current_db" "docs/rollback/supabase-financial-di-monitor.rollback.sql"
+  apply_file "$current_db" "docs/supabase-financial-di-monitor.sql"
+  apply_file "$current_db" "docs/supabase-financial-di-monitor.sql"
+  apply_file "$current_db" "tests/database/financial-di-monitor.sql"
 }
 for_each_db loop_step_25 "$clean_db" "$upgrade_db" "$fresh_db"
 
@@ -1041,6 +1047,24 @@ loop_step_26() {
   [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-economic-missions-1 ]] || exit 1
 }
 for_each_db loop_step_26 "$clean_db" "$upgrade_db" "$fresh_db"
+
+# Motor de missões (Frente A): evento material do monitor DI vira proposta para decisão humana.
+# Aplicação, teste adversarial, rollback com regressão das missões, reaplicação dupla e
+# processadores concorrentes, nos três bancos.
+loop_step_27() {
+  apply_file "$current_db" "docs/supabase-financial-economic-mission-engine.sql"
+  apply_file "$current_db" "tests/database/financial-economic-mission-engine.sql"
+  apply_file "$current_db" "docs/rollback/supabase-financial-economic-mission-engine.rollback.sql"
+  [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-economic-missions-1 ]] || exit 1
+  apply_file "$current_db" "tests/database/financial-economic-missions.sql"
+  apply_file "$current_db" "docs/supabase-financial-economic-mission-engine.sql"
+  apply_file "$current_db" "docs/supabase-financial-economic-mission-engine.sql"
+  apply_file "$current_db" "tests/database/financial-economic-mission-engine.sql"
+  apply_file "$current_db" "tests/database/financial-economic-missions.sql"
+  (cd "$root_dir" && node tests/database/economic-mission-engine-concurrency.mjs "$(database_url "$current_db")")
+  [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-economic-mission-engine-1 ]] || exit 1
+}
+for_each_db loop_step_27 "$clean_db" "$upgrade_db" "$fresh_db"
 
 # Executor de migrations hospedadas: lock, marcador real e rollback integral.
 (cd "$root_dir" && node tests/database/release-migration-guard.mjs "$base_url")

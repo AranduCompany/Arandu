@@ -328,6 +328,70 @@ await step('lista por entidade sob RLS', async () => {
   assert.equal(outsider.body.rows.length, 0);
 });
 
+// ------------------------------------------------------------------ motor (Frente A)
+// Evento material do monitor DI → proposta do sistema → central de decisões → aprovação humana →
+// execução sem atestação → tarefa verificada. Entidade própria, para não substituir missões acima.
+const ENT2 = id(9203), CONTRACT2 = id(9402), FACILITY2 = id(9502);
+const { drainMissionIntake } = await import('../lib/finance/economic-mission-intake.mjs');
+const { runJob } = await import('../lib/api/domains/finance-jobs.mjs');
+const { adminSupabaseRpc } = await import('../lib/supabase.mjs');
+const drain = () => runJob('economic_missions', (c, l) => drainMissionIntake(c, l), { rpc: adminSupabaseRpc, requestId: `engine-${crypto.randomUUID()}`, now: () => new Date(), timeoutMs: 8000 });
+let engineMission;
+await step('motor: usuário autenticado não processa a fila nem grava admissão', async () => {
+  refused(await asUser(ADMIN, 'fin_economic_mission_intake_next', { p_run: id(1), p_lease: id(2) }), /permission denied/i);
+  const write = await direct(jwt(ADMIN), 'fin_economic_mission_intake', { body: { event_id: id(3), organization_id: ORG, legal_entity_id: ENT, outcome: 'proposed' } });
+  assert.ok(write.status >= 400, JSON.stringify(write));
+});
+await step('motor: evento material vira exatamente uma proposta do sistema', async () => {
+  psql(`insert into public.fin_legal_entities(id,organization_id,legal_name,created_by) values ('${ENT2}','${ORG}','Entidade Monitorada','${ADMIN}');
+insert into public.fin_contracts(id,organization_id,provider_id,product,starts_on,ends_on,owner_id,legal_entity_id,origin) values ('${CONTRACT2}','${ORG}','${PROVIDER}','credit','2026-01-01','2028-01-01','${ADMIN}','${ENT2}','imported');
+insert into public.fin_contract_versions(contract_id,organization_id,version,effective_from,source,terms,recorded_by,recorded_at) values ('${CONTRACT2}','${ORG}',1,'2026-01-01','registration','${JSON.stringify(terms)}','${ADMIN}','2026-01-02T10:00:00Z');
+insert into public.fin_facilities(id,organization_id,provider_id,kind,name,created_by,legal_entity_id,contract_id,currency,indexer,spread_pct_year,status,created_at,principal_amount) values ('${FACILITY2}','${ORG}','${PROVIDER}','term_loan','CCB CDI monitorada','${ADMIN}','${ENT2}','${CONTRACT2}','BRL','cdi',2,'active','2026-01-01T00:00:00Z',3000000.00);
+insert into public.fin_facility_balances(organization_id,facility_id,as_of,source,recorded_by,outstanding_amount,recorded_at) values ('${ORG}','${FACILITY2}','2026-09-30','statement','${ADMIN}',2500000.00,'2026-10-01T09:00:00Z');`);
+  const policy = await asUser(ADMIN, 'fin_di_policy', { p_org: ORG, p_entity: ENT2, p_enabled: true, p_cents: 100000, p_calendar: 'nenhum', p_expected: null });
+  assert.equal(policy.status, 200, JSON.stringify(policy));
+  const capture = (day) => { const h = crypto.randomBytes(32).toString('hex'); psql(`insert into public.fin_di_captures(requested_from,requested_through,collected_at,origin_url,rows,content_hash) values ('${day}','${day}',clock_timestamp(),'synthetic','[{"data":"01/10/2026","valor":"0.05"}]','${h}')`); return h; };
+  const before = capture('2026-10-01'); const after = capture('2026-10-02');
+  const lease = await asServer('fin_job_begin', { p_job: 'sgs_12', p_request_id: 'api-engine', p_started_at: new Date().toISOString(), p_lease_seconds: 60 });
+  const collected = psql(`select to_json(collected_at)#>>'{}' from public.fin_di_captures where content_hash='${after}'`);
+  const evidence = { status: 'material', method: 'di-monitor-v1', collected_at: collected, before: { hash: before, annual_pct: '10.40' }, after: { hash: after, annual_pct: '11.15' }, gaps: [],
+    exposures: [{ facility_id: FACILITY2, contract_id: CONTRACT2, contract_version: '1', name: 'CCB CDI monitorada', outstanding: '2500000.00', horizon_months: 12, delta_cents: '1250000' }] };
+  assert.equal(await asServer('fin_di_monitor_record', { p_run: lease.run_id, p_lease: lease.lease_token, p_policy: policy.body, p_capture: after, p_evidence: evidence }), true);
+  const run = await drain();
+  assert.equal(run.status, 'succeeded', JSON.stringify(run));
+  assert.equal(run.outcomes.proposed, 1);
+  const rows = JSON.parse(psql(`select json_agg(m) from public.fin_economic_missions m where legal_entity_id='${ENT2}'`));
+  assert.equal(rows.length, 1);
+  engineMission = rows[0];
+  assert.equal(engineMission.origin_kind, 'policy');
+  assert.equal(engineMission.proposed_by, null);
+  assert.equal(engineMission.policy_authorized_by, ADMIN);
+  assert.equal(engineMission.plan.estimates.delta_installments, '12500.00');
+  assert.equal((await drain()).processed, 0, 'segunda drenagem não reprocessa');
+});
+await step('motor: central de decisões mostra a proposta só à própria organização', async () => {
+  const mine = await call(VIEWER, 'GET', `economic-missions?organization_id=${ORG}&queue=decisions`);
+  assert.equal(mine.status, 200);
+  assert.ok(mine.body.rows.some((row) => row.id === engineMission.id && row.origin_kind === 'policy' && row.priority?.tier));
+  assert.ok(mine.body.rows.every((row) => row.state === 'proposed'));
+  const other = await call(OUTSIDER, 'GET', `economic-missions?organization_id=${OTHER_ORG}&queue=decisions`);
+  assert.ok(!other.body.rows.some((row) => row.id === engineMission.id));
+});
+await step('motor: aprovação humana, execução sem atestação, tarefa verificada', async () => {
+  const blocked = await call(ANALYST, 'POST', 'economic-missions/decide', { organization_id: ORG, mission_id: engineMission.id, version: engineMission.version, plan_hash: engineMission.plan_hash, decision: 'approve' });
+  assert.ok(blocked.status >= 400, 'analista não aprova');
+  const ok = await call(MANAGER, 'POST', 'economic-missions/decide', { organization_id: ORG, mission_id: engineMission.id, version: engineMission.version, plan_hash: engineMission.plan_hash, decision: 'approve' });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const bypass = await asUser(MANAGER, 'fin_economic_mission_claim', { p_mission: engineMission.id, p_attestation: id(77), p_lease_seconds: 60 });
+  refused(bypass, /mission attestation invalid/);
+  const before = taskCount();
+  const run = await call(MANAGER, 'POST', 'economic-missions/execute', { organization_id: ORG, mission_id: engineMission.id });
+  assert.equal(run.status, 200, JSON.stringify(run.body));
+  assert.equal(run.body.mission.state, 'completed');
+  assert.equal(run.body.task.related_id, engineMission.id);
+  assert.equal(taskCount(), before + 1);
+});
+
 proxy.close();
 console.log(JSON.stringify({ suite: 'economic-missions-api', status: 'PASS', steps: results }, null, 2));
 process.exit(0);
