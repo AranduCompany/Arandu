@@ -55,13 +55,13 @@ $$;
 -- O servidor atesta (papel privilegiado, como service_role) e o usuário consome com a
 -- própria identidade. Os wrappers reproduzem esse par; o consumo é sempre do JWT corrente.
 create or replace function pg_temp.em_attest_reading(p_org uuid,p_entity uuid,p_as_of date,p_fp text,p_inputs jsonb,p_origin jsonb,p_plan jsonb)
-returns uuid language sql security definer as $$
+returns uuid language sql security definer set search_path = '' as $$
  select public.fin_economic_mission_attest_reading(auth.uid(),p_org,p_entity,p_as_of,p_fp,p_inputs,p_origin,p_plan) $$;
 create or replace function pg_temp.em_propose(p_org uuid,p_entity uuid,p_as_of date,p_fp text,p_inputs jsonb,p_origin jsonb,p_plan jsonb)
 returns jsonb language sql as $$
  select public.fin_economic_mission_propose(pg_temp.em_attest_reading(p_org,p_entity,p_as_of,p_fp,p_inputs,p_origin,p_plan)) $$;
 create or replace function pg_temp.em_attest_exec(p_mission uuid,p_fp text)
-returns uuid language sql security definer as $$
+returns uuid language sql security definer set search_path = '' as $$
  select public.fin_economic_mission_attest_execution(auth.uid(),m.id,m.version,coalesce(m.approved_plan_hash,m.plan_hash),p_fp)
    from public.fin_economic_missions m where m.id=p_mission $$;
 create or replace function pg_temp.em_claim(p_mission uuid,p_fp text,p_lease integer default 120)
@@ -326,10 +326,12 @@ reset role;
 insert into em_fixture values
  ('a_analyst', public.fin_economic_mission_attest_reading('00000000-0000-4000-8000-0000000e4102','00000000-0000-4000-8000-0000000e4201','00000000-0000-4000-8000-0000000e4402',current_date,repeat('e',64),'{}','{"event":"cdi_shock"}',pg_temp.em_plan('7000.00','Revisar dívida DI: atestação'))),
  ('a_other_org', public.fin_economic_mission_attest_reading('00000000-0000-4000-8000-0000000e4102','00000000-0000-4000-8000-0000000e4202','00000000-0000-4000-8000-0000000e4403',current_date,repeat('e',64),'{}','{}',pg_temp.em_plan('7000.00')));
-insert into public.fin_economic_mission_attestations(organization_id,legal_entity_id,purpose,actor_id,as_of,reading_fingerprint,plan,plan_hash,created_at,expires_at)
+with expired as (
+ insert into public.fin_economic_mission_attestations(organization_id,legal_entity_id,purpose,actor_id,as_of,reading_fingerprint,plan,plan_hash,created_at,expires_at)
  select '00000000-0000-4000-8000-0000000e4201','00000000-0000-4000-8000-0000000e4402','propose','00000000-0000-4000-8000-0000000e4102',current_date,repeat('e',64),
-        pg_temp.em_plan('7000.00'),public.fin_economic_mission_plan_hash(pg_temp.em_plan('7000.00')),now()-interval '3 minutes',now()-interval '1 minute';
-insert into em_fixture select 'a_expired', id::text from public.fin_economic_mission_attestations where expires_at < now();
+        pg_temp.em_plan('7000.00'),public.fin_economic_mission_plan_hash(pg_temp.em_plan('7000.00')),now()-interval '3 minutes',now()-interval '1 minute'
+ returning id)
+insert into em_fixture select 'a_expired', id::text from expired;
 set role authenticated;
 -- Atestação de outro usuário, de outra organização ou vencida: recusada, nada muda.
 select pg_temp.as_user('00000000-0000-4000-8000-0000000e4104');

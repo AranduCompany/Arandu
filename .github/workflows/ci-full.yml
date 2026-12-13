@@ -54,6 +54,7 @@ jobs:
           curl -fsSL --retry 3 -o "$dir/postgrest.tar.xz" https://github.com/PostgREST/postgrest/releases/download/v12.2.9/postgrest-v12.2.9-linux-static-x86-64.tar.xz
           echo "$POSTGREST_SHA256  $dir/postgrest.tar.xz" | sha256sum -c -
           tar -xJf "$dir/postgrest.tar.xz" -C "$dir"
+          npm ci --include=optional
           POSTGREST_BIN="$dir/postgrest" npm run test:economic-missions-api
 
       - name: Prepare signed Ubuntu archive for recovery tools
