@@ -6,6 +6,9 @@
 begin;
 
 drop function if exists public.fin_economic_mission_intake_next(uuid, uuid);
+drop function if exists public.fin_economic_mission_intake_process(uuid, uuid);
+drop function if exists public.fin_economic_mission_authorize_proposals(uuid, uuid, boolean, uuid);
+drop function if exists public.fin_economic_mission_proposal_authorization(uuid, uuid, timestamptz);
 drop table if exists public.fin_economic_mission_intake;
 update public.fin_tasks t set related_type = null, related_id = null
   from public.fin_economic_missions m where t.related_type = 'economic_mission' and t.related_id = m.id and m.origin_kind = 'policy';
@@ -67,7 +70,8 @@ alter table public.fin_economic_missions alter column proposed_by set not null;
 alter table public.fin_economic_missions alter column proposal_attestation set not null;
 alter table public.fin_economic_missions drop column if exists priority, drop column if exists dedup_key,
   drop column if exists intake_run, drop column if exists proposed_by_job, drop column if exists policy_authorized_by,
-  drop column if exists policy_event_id, drop column if exists source_event_id, drop column if exists origin_kind;
+  drop column if exists policy_event_id, drop column if exists source_event_id, drop column if exists origin_kind,
+  drop column if exists proposal_authorization_id, drop column if exists proposal_authorized_by;
 
 delete from public.fin_job_leases where job = 'economic_missions';
 update public.fin_job_runs set status = 'failed', error_code = 'rolled_back', finished_at = coalesce(finished_at, clock_timestamp())

@@ -48,7 +48,7 @@ export async function economicImpact(ctx) {
   let premisesKey = null;
   // Recorte da última leitura calculada: a missão propõe exatamente este recorte (o servidor recalcula).
   let lastScope = null;
-  const missions = missionPanel(ctx, { scope: () => lastScope, entityLabel: (id) => entityName(entities, id) });
+  const missions = missionPanel(ctx, { scope: () => lastScope, entityLabel: (id) => entityName(entities, id), canAdmin: () => Boolean(entities?.canAdmin) });
 
   if (!entities.available || !entities.rows.length) {
     root.append(emptyState({

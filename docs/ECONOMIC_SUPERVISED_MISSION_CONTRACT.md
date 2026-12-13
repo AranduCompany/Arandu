@@ -135,7 +135,7 @@ Cobertura dos testes da seção 5: `tests/database/financial-economic-missions.s
 
 ## 10. Motor de missões: evento material vira proposta (Frente A)
 
-Fluxo: captura oficial SGS 12 → monitor DI (`di_material`) → `fin_economic_mission_intake_next` → missão `proposed` com `origin_kind='policy'` → decisão humana → execução interna → verificação. Migration: `docs/supabase-financial-economic-mission-engine.sql`. Rollback: `docs/rollback/supabase-financial-economic-mission-engine.rollback.sql`, que volta a `financial-economic-missions-1`.
+Fluxo: captura oficial SGS 12 → monitor DI (`di_material`) → `fin_economic_mission_intake_next` → missão `proposed` com `origin_kind='policy'` → decisão humana → execução interna → verificação. Migration: `docs/supabase-financial-economic-mission-engine.sql`. Rollback: `docs/rollback/supabase-financial-economic-mission-engine.rollback.sql`, que volta a `financial-di-monitor-1`. Ordem da cadeia: `financial-di-captures-1` → `financial-economic-missions-1` → `financial-di-monitor-1` → `financial-economic-mission-engine-1`.
 
 **Identidade operacional.** O job `economic_missions` do cron `sgs` roda depois do monitor, com lease e fencing de `fin_job_begin`. A função exige `auth.uid()` nulo e a lease válida do job, e só `service_role` a executa. A missão não tem `proposed_by`. Ela registra:
 - `proposed_by_job` e `intake_run`;
@@ -143,6 +143,12 @@ Fluxo: captura oficial SGS 12 → monitor DI (`di_material`) → `fin_economic_m
 - `source_event_id`.
 
 Não existe usuário humano inventado. A chave de serviço só aciona a fila: todas as validações rodam no banco.
+
+**Autorização de propostas, separada do monitoramento.** Monitorar não autoriza propor. Sem autorização, o evento material é registrado como `skipped_not_authorized` e nenhuma missão nasce.
+- `fin_economic_mission_authorize_proposals(org, entidade, ativa, esperado)` grava um evento `mission_proposal_authorization` com o JWT de um administrador do grupo (escopo `debt_service_review:di`, `grants=propose_only`). Desligada por padrão; versionada pelo `esperado` (versão obsoleta: conflito); revogável. A rota é `POST economic-missions/autopropose`; o estado, `GET economic-missions?authorization=proposals`.
+- Políticas de monitoramento antigas não concedem nada. Só valem eventos cuja captura é posterior à autorização: não há retroatividade.
+- A missão guarda `proposal_authorization_id` e `proposal_authorized_by`; a origem registra a autorização. Autor que deixa de ser administrador do grupo invalida a autorização.
+- Revogar fecha como `blocked` (`proposal_authorization_revoked`) as missões automáticas abertas (`proposed`/`approved`) e impede novas. Uma autorização renovada não revalida missões antigas: na reivindicação, a autorização vigente precisa ser a mesma da proposta.
 
 **Proposta não é autorização.**
 - A decisão continua em `fin_economic_mission_decide`, com JWT humano e papel `admin` ou `finance_manager`. O sistema (sem `auth.uid()`) não aprova.
@@ -160,6 +166,8 @@ Não existe usuário humano inventado. A chave de serviço só aciona a fila: to
 
 Qualquer falha gera `rejected_evidence` ou `skipped_policy_*` no registro `fin_economic_mission_intake`, sem missão. O plano é montado no banco, de forma determinística, e guarda a captura, a captura anterior e o evento de origem. A leitura original continua no evento; a missão é uma nova leitura derivada dele.
 
+**Robustez da fila.** Cada evento é processado num bloco isolado. Erro inesperado grava `failed` com o SQLSTATE e `next_attempt_at` com espera exponencial (até 60 minutos); na quinta tentativa, `dead`, sem nova retentativa. A fila segue para os demais eventos, e o job termina como falha parcial (`intake_partial_failure`), com contagem de cada desfecho.
+
 **Identidade e deduplicação.**
 - `dedup_key` é o sha256 de organização, entidade, tipo, captura, política, exposições ordenadas e ação.
 - Repetição técnica: o índice único do monitor impede um segundo evento para a mesma captura. Um reprocessamento, por exemplo depois de perder o registro de admissão, resulta em `duplicate` e aponta a mesma missão.
@@ -167,10 +175,11 @@ Qualquer falha gera `rejected_evidence` ou `skipped_policy_*` no registro `fin_e
   - missão aberta `proposed`/`approved`: é encerrada como `blocked` (`superseded_by_new_event`) e o motor propõe outra. O plano e a aprovação antigos ficam intactos e nunca são reaproveitados.
   - missão em `executing`/`verifying`: o evento fica `deferred` e volta à fila em 5 minutos.
 
-**Ciclo de vida antes do efeito.** Na primeira reivindicação de uma missão automática, `p_attestation` deve ser nulo. O banco revalida e, se algo mudou, bloqueia sem efeito:
+**Ciclo de vida antes do efeito.** Na primeira reivindicação de uma missão automática, `p_attestation` deve ser nulo. O banco revalida e, se algo mudou, bloqueia sem efeito. Avaliações sem materialidade não invalidam o plano:
 - política trocada ou pausada: `policy_changed_after_proposal`;
 - autor sem papel de administrador: `policy_revoked`;
-- captura avaliada depois da origem, ou facility, saldo, histórico ou versão contratual da entidade registrado depois da captura: `economic_context_changed`.
+- autorização de propostas revogada ou renovada: `proposal_authorization_revoked`;
+- novo evento material depois da origem, ou facility, saldo, histórico ou versão contratual da entidade registrado depois da captura: `economic_context_changed`.
 
 Aprovação vencida, plano alterado e expiração no efeito seguem as seções 3 e 8.
 
@@ -189,7 +198,7 @@ Os fatores gravados são impacto, limite, múltiplo, percentual sobre o saldo el
 **Fora do escopo.** O motor não faz transferência, pagamento, contratação, envio de proposta a instituição, renegociação, mudança contratual, mudança de permissão nem autoaprovação. Ele não executa código, ferramenta ou comando arbitrário.
 
 **Provas.**
-- `tests/database/financial-economic-mission-engine.sql`: material → uma missão; abaixo do limite → nenhuma; recuperação; sistema, visualizador e outro tenant não aprovam; atestação recusada em missão automática; revisão não altera plano aprovado; adiamento; contexto alterado; política revogada e desativada; cinco formas de evidência incompatível; isolamento.
+- `tests/database/financial-economic-mission-engine.sql`: material → uma missão; abaixo do limite → nenhuma; recuperação; sistema, visualizador e outro tenant não aprovam; atestação recusada em missão automática; revisão não altera plano aprovado; adiamento; contexto alterado; política revogada e desativada; cinco formas de evidência incompatível; isolamento; monitoramento sem autorização de propostas; autorização sem retroatividade; revogação e renovação; avaliação irrelevante sem supersessão; evento problemático com retentativa delimitada.
 - `tests/database/economic-mission-engine-concurrency.mjs`: lease exclusiva, seis processadores concorrentes, interrupção sem resíduo.
 - `scripts/test-economic-missions-api.mjs`, passos "motor:": PostgREST real, da captura à tarefa verificada.
 - `tests/unit/procurement/economic-mission-intake.test.mjs` e `economic-mission-engine-copy.test.mjs`.

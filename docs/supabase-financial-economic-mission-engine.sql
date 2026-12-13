@@ -16,6 +16,11 @@
 --     em execução, o evento é adiado.
 --   * Antes do primeiro efeito, a execução revalida no banco política, capturas posteriores e
 --     mudanças de contrato, saldo e exposição da entidade.
+--   * Monitorar não é autorizar propor: a proposição automática exige autorização própria
+--     (mission_proposal_authorization), explícita, versionada, revogável, por organização e
+--     entidade, desligada por padrão e válida só para capturas posteriores à concessão.
+--   * Um evento com falha não bloqueia a fila: cada evento roda em subtransação; falha grava
+--     tentativa e próxima janela (backoff); após 5 tentativas o evento é encerrado como dead.
 begin;
 
 -- ------------------------------------------------------------------ identidade operacional
@@ -57,16 +62,20 @@ alter table public.fin_economic_missions add column if not exists proposed_by_jo
 alter table public.fin_economic_missions add column if not exists intake_run uuid;
 alter table public.fin_economic_missions add column if not exists dedup_key text;
 alter table public.fin_economic_missions add column if not exists priority jsonb;
+alter table public.fin_economic_missions add column if not exists proposal_authorization_id uuid;
+alter table public.fin_economic_missions add column if not exists proposal_authorized_by uuid references auth.users(id);
 alter table public.fin_economic_missions alter column proposed_by drop not null;
 alter table public.fin_economic_missions alter column proposal_attestation drop not null;
 alter table public.fin_economic_missions drop constraint if exists fin_economic_missions_origin_kind_check;
 alter table public.fin_economic_missions add constraint fin_economic_missions_origin_kind_check check (
   (origin_kind = 'user' and proposed_by is not null and proposal_attestation is not null
-     and source_event_id is null and policy_event_id is null and proposed_by_job is null and dedup_key is null)
+     and source_event_id is null and policy_event_id is null and proposed_by_job is null and dedup_key is null
+     and proposal_authorization_id is null and proposal_authorized_by is null)
   or (origin_kind = 'policy' and proposed_by is null and proposal_attestation is null
      and source_event_id is not null and policy_event_id is not null and policy_authorized_by is not null
      and proposed_by_job = 'economic_missions' and intake_run is not null
-     and dedup_key ~ '^[a-f0-9]{64}$' and jsonb_typeof(priority) = 'object'));
+     and dedup_key ~ '^[a-f0-9]{64}$' and jsonb_typeof(priority) = 'object'
+     and proposal_authorization_id is not null and proposal_authorized_by is not null));
 -- A mesma alteração econômica nunca vira duas missões, em qualquer estado.
 create unique index if not exists fin_economic_missions_dedup_idx on public.fin_economic_missions(dedup_key) where dedup_key is not null;
 create unique index if not exists fin_economic_missions_source_event_idx on public.fin_economic_missions(source_event_id) where source_event_id is not null;
@@ -77,7 +86,7 @@ create table if not exists public.fin_economic_mission_intake (
   organization_id uuid not null references public.fin_organizations(id),
   legal_entity_id uuid not null,
   outcome text not null check (outcome in ('proposed','duplicate','deferred','skipped_policy_inactive','skipped_policy_changed',
-    'skipped_policy_revoked','rejected_evidence')),
+    'skipped_policy_revoked','skipped_not_authorized','rejected_evidence','failed','dead')),
   reason text not null check (length(reason) between 2 and 80),
   mission_id uuid,
   superseded_mission_id uuid,
@@ -85,10 +94,16 @@ create table if not exists public.fin_economic_mission_intake (
   run_id uuid not null,
   attempts integer not null default 1 check (attempts >= 1),
   processed_at timestamptz not null default now(),
+  -- Retentativa delimitada: só deferred e failed voltam à fila, depois desta janela.
+  next_attempt_at timestamptz,
+  last_error text check (last_error is null or last_error ~ '^[A-Z0-9]{5}$'),
+  check ((outcome in ('deferred','failed')) = (next_attempt_at is not null)),
   foreign key (organization_id, legal_entity_id) references public.fin_legal_entities(organization_id, id),
   foreign key (organization_id, mission_id) references public.fin_economic_missions(organization_id, id),
   check ((outcome in ('proposed','duplicate')) = (mission_id is not null))
 );
+create index if not exists fin_economic_mission_intake_retry_idx
+  on public.fin_economic_mission_intake(next_attempt_at) where next_attempt_at is not null;
 create index if not exists fin_economic_mission_intake_entity_idx
   on public.fin_economic_mission_intake(organization_id, legal_entity_id, processed_at desc);
 alter table public.fin_economic_mission_intake enable row level security;
@@ -134,14 +149,66 @@ begin
   return null;
 end $$;
 
+-- ------------------------------------------------------------------ autorização de proposição
+-- Monitorar não autoriza propor. Esta autorização é própria: explícita, versionada (p_expected),
+-- revogável, por organização e entidade, assinada por administrador de grupo e desligada por
+-- padrão (sem evento = sem autorização). Vale só para capturas coletadas depois da concessão.
+-- Revogar encerra as propostas automáticas abertas (proposed/approved) da entidade como
+-- bloqueadas, com o revogador como autor. Execução já reivindicada por uma pessoa não é
+-- interrompida: a aprovação humana dela é anterior à revogação.
+create or replace function public.fin_economic_mission_authorize_proposals(p_org uuid, p_entity uuid, p_enabled boolean, p_expected uuid)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare last_id uuid; new_id uuid; m public.fin_economic_missions; closed int := 0;
+begin
+  if auth.uid() is null or p_enabled is null then raise exception 'forbidden'; end if;
+  perform 1 from public.fin_legal_entities e join public.fin_organizations o on o.id = e.organization_id
+   where e.id = p_entity and e.organization_id = p_org and e.status = 'active' and o.kind = 'BUYER'
+     and public.fin_entity_allows(p_org, p_entity, array['admin'])
+     and exists (select 1 from public.fin_members x where x.organization_id = p_org and x.user_id = auth.uid()
+                   and x.role = 'admin' and x.entity_scope = 'group')
+   for update of e;
+  if not found then raise exception 'forbidden'; end if;
+  select id into last_id from public.fin_events where organization_id = p_org and legal_entity_id = p_entity
+     and event_type = 'mission_proposal_authorization' order by happened_at desc, id desc limit 1;
+  if last_id is distinct from p_expected then raise exception 'version conflict'; end if;
+  insert into public.fin_events(organization_id, entity_type, entity_id, event_type, actor_id, happened_at, metadata)
+  values (p_org, 'legal_entity', p_entity, 'mission_proposal_authorization', auth.uid(), clock_timestamp(),
+          jsonb_build_object('enabled', p_enabled, 'scope', 'debt_service_review:di', 'grants', 'propose_only', 'previous', p_expected))
+  returning id into new_id;
+  if not p_enabled then
+    for m in select * from public.fin_economic_missions where organization_id = p_org and legal_entity_id = p_entity
+               and origin_kind = 'policy' and state in ('proposed','approved') for update loop
+      perform public.fin_economic_mission_close(m, 'blocked', 'proposal_authorization_revoked', jsonb_build_object('authorization', new_id));
+      closed := closed + 1;
+    end loop;
+  end if;
+  return jsonb_build_object('id', new_id, 'enabled', p_enabled, 'closed_missions', closed);
+end $$;
+
+-- Autorização vigente para propor nesta entidade (e, com p_collected_at, concedida antes da captura).
+create or replace function public.fin_economic_mission_proposal_authorization(p_org uuid, p_entity uuid, p_collected_at timestamptz)
+returns public.fin_events language plpgsql stable security definer set search_path = '' as $$
+declare a public.fin_events;
+begin
+  select * into a from public.fin_events where organization_id = p_org and legal_entity_id = p_entity
+     and event_type = 'mission_proposal_authorization' order by happened_at desc, id desc limit 1;
+  if a.id is null or a.metadata->>'enabled' is distinct from 'true'
+     or (p_collected_at is not null and a.happened_at >= p_collected_at)
+     or not exists (select 1 from public.fin_members x where x.organization_id = p_org and x.user_id = a.actor_id
+                      and x.role = 'admin' and x.entity_scope = 'group') then
+    return null;
+  end if;
+  return a;
+end $$;
+
 -- ------------------------------------------------------------------ intake
--- Processa um evento material por chamada. Só o servidor, com lease do job economic_missions.
--- O chamador informa só a lease: evento, captura, política e plano vêm do banco.
-create or replace function public.fin_economic_mission_intake_next(p_run uuid, p_lease uuid)
+-- Processa um evento já travado pela fila. Erro aqui desfaz só a subtransação do evento.
+create or replace function public.fin_economic_mission_intake_process(p_event uuid, p_run uuid)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   ev public.fin_events%rowtype;
   pol public.fin_events%rowtype;
+  authz public.fin_events;
   cap public.fin_di_captures%rowtype;
   m public.fin_economic_missions;
   open_m public.fin_economic_missions;
@@ -151,15 +218,8 @@ declare
   v_gaps int; v_ids text; v_key text; v_plan jsonb; v_hash text; v_asof date; v_priority jsonb; v_tier text;
   v_multiple numeric; v_relative numeric; v_horizon int; v_title text; v_direction text; v_superseded uuid; x jsonb;
 begin
-  perform public.fin_economic_mission_job_lease(p_run, p_lease);
-  -- Evento ainda sem processamento final; adiados voltam depois de 5 minutos.
-  select e.* into ev from public.fin_events e
-   where e.event_type = 'di_material' and e.entity_type = 'legal_entity'
-     and not exists (select 1 from public.fin_economic_mission_intake i where i.event_id = e.id
-                       and (i.outcome <> 'deferred' or i.processed_at > clock_timestamp() - interval '5 minutes'))
-   order by e.happened_at, e.id
-   for update of e skip locked limit 1;
-  if not found then return null; end if;
+  select * into ev from public.fin_events where id = p_event and event_type = 'di_material';
+  if not found then raise exception 'invalid mission'; end if;
 
   -- Integridade da origem: evento do monitor, captura oficial, política coerente e exposições do tenant.
   select * into pol from public.fin_events where id = (ev.metadata->>'policy')::uuid and event_type = 'di_monitor_policy'
@@ -205,11 +265,16 @@ begin
   if v_problem is null then
     v_problem := public.fin_economic_mission_policy_problem(pol.id, ev.organization_id, ev.legal_entity_id);
   end if;
+  -- Monitoramento ativo não basta: sem autorização de proposição vigente e anterior à captura, nada é proposto.
+  if v_problem is null then
+    authz := public.fin_economic_mission_proposal_authorization(ev.organization_id, ev.legal_entity_id, cap.collected_at);
+    if authz.id is null then v_problem := 'skipped_not_authorized'; end if;
+  end if;
   if v_problem is not null then
     insert into public.fin_economic_mission_intake(event_id, organization_id, legal_entity_id, outcome, reason, run_id)
     values (ev.id, ev.organization_id, ev.legal_entity_id, v_problem, v_problem, p_run)
     on conflict (event_id) do update set outcome = excluded.outcome, reason = excluded.reason, run_id = excluded.run_id,
-      attempts = public.fin_economic_mission_intake.attempts + 1, processed_at = now();
+      attempts = public.fin_economic_mission_intake.attempts + 1, processed_at = now(), next_attempt_at = null, last_error = null;
     return jsonb_build_object('event', ev.id, 'outcome', v_problem);
   end if;
 
@@ -222,7 +287,7 @@ begin
     insert into public.fin_economic_mission_intake(event_id, organization_id, legal_entity_id, outcome, reason, mission_id, dedup_key, run_id)
     values (ev.id, ev.organization_id, ev.legal_entity_id, 'duplicate', 'equivalent_mission_exists', dup, v_key, p_run)
     on conflict (event_id) do update set outcome = excluded.outcome, reason = excluded.reason, mission_id = excluded.mission_id,
-      dedup_key = excluded.dedup_key, run_id = excluded.run_id, attempts = public.fin_economic_mission_intake.attempts + 1, processed_at = now();
+      dedup_key = excluded.dedup_key, run_id = excluded.run_id, attempts = public.fin_economic_mission_intake.attempts + 1, processed_at = now(), next_attempt_at = null, last_error = null;
     return jsonb_build_object('event', ev.id, 'outcome', 'duplicate', 'mission', dup);
   end if;
 
@@ -232,10 +297,10 @@ begin
    where organization_id = ev.organization_id and legal_entity_id = ev.legal_entity_id and kind = 'debt_service_review'
      and state in ('proposed','approved','executing','verifying') for update;
   if found and open_m.state in ('executing','verifying') then
-    insert into public.fin_economic_mission_intake(event_id, organization_id, legal_entity_id, outcome, reason, run_id)
-    values (ev.id, ev.organization_id, ev.legal_entity_id, 'deferred', 'mission_in_execution', p_run)
+    insert into public.fin_economic_mission_intake(event_id, organization_id, legal_entity_id, outcome, reason, run_id, next_attempt_at)
+    values (ev.id, ev.organization_id, ev.legal_entity_id, 'deferred', 'mission_in_execution', p_run, now() + interval '5 minutes')
     on conflict (event_id) do update set outcome = 'deferred', reason = 'mission_in_execution', run_id = excluded.run_id,
-      attempts = public.fin_economic_mission_intake.attempts + 1, processed_at = now();
+      attempts = public.fin_economic_mission_intake.attempts + 1, processed_at = now(), next_attempt_at = excluded.next_attempt_at, last_error = null;
     return jsonb_build_object('event', ev.id, 'outcome', 'deferred', 'mission', open_m.id);
   end if;
   if found then
@@ -317,37 +382,75 @@ begin
 
   insert into public.fin_economic_missions(organization_id, legal_entity_id, objective, origin, inputs, as_of,
     reading_fingerprint, plan, plan_hash, materiality, proposed_by, origin_kind, source_event_id, policy_event_id,
-    policy_authorized_by, proposed_by_job, intake_run, dedup_key, priority)
+    policy_authorized_by, proposed_by_job, intake_run, dedup_key, priority, proposal_authorization_id, proposal_authorized_by)
   values (ev.organization_id, ev.legal_entity_id, v_plan->>'objective',
     jsonb_build_object('kind', 'policy', 'job', 'economic_missions', 'run', p_run,
       'source_event', ev.id, 'event_type', ev.event_type, 'event_recorded_at', ev.happened_at,
       'capture', cap.content_hash, 'collected_at', cap.collected_at, 'origin_url', cap.origin_url,
       'policy', jsonb_build_object('id', pol.id, 'authorized_by', pol.actor_id, 'authorized_at', pol.happened_at,
         'threshold_cents', pol.metadata->'cents', 'calendar', pol.metadata->'calendar'),
+      'proposal_authorization', jsonb_build_object('id', authz.id, 'authorized_by', authz.actor_id, 'authorized_at', authz.happened_at,
+        'grants', 'propose_only'),
       'methodologies', coalesce(ev.metadata->'methodologies', '[]'::jsonb) || jsonb_build_array('mission-priority-v1','economic-mission-plan-v1'),
       'limitations', coalesce(ev.metadata->'limitations', '[]'::jsonb),
       'provenance', jsonb_build_object(
         'observed', 'Série oficial BCB SGS 12 (CDI): captura e captura anterior persistidas',
-        'human_premises', jsonb_build_array('limite por exposição e calendário da política assinada'),
+        'human_premises', jsonb_build_array('limite por exposição e calendário da política assinada',
+          'autorização explícita de proposição automática (só propor; não aprova nem executa)'),
         'server_computed', 'di-monitor-v1 no instante da captura; plano montado no banco a partir do evento',
         'inference', 'Plano economic-mission-plan-v1 (determinístico)',
         'decision', 'Pendente de aprovação humana',
         'trigger', 'Automático: evento material do monitoramento DI; a proposta não autoriza execução')),
     jsonb_build_object('source_event', ev.id, 'capture', cap.content_hash, 'policy', pol.id, 'threshold_cents', v_cents::text),
     v_asof, encode(sha256(convert_to(ev.metadata::text, 'UTF8')), 'hex'), v_plan, v_hash, v_plan->'materiality',
-    null, 'policy', ev.id, pol.id, pol.actor_id, 'economic_missions', p_run, v_key, v_priority)
+    null, 'policy', ev.id, pol.id, pol.actor_id, 'economic_missions', p_run, v_key, v_priority, authz.id, authz.actor_id)
   returning * into m;
   perform public.fin_economic_mission_event(m, 'mission_proposed', jsonb_build_object('plan_hash', v_hash,
     'origin', 'policy', 'job', 'economic_missions', 'run', p_run, 'source_event', ev.id, 'policy', pol.id,
-    'superseded', v_superseded));
+    'proposal_authorization', authz.id, 'superseded', v_superseded));
   insert into public.fin_economic_mission_intake(event_id, organization_id, legal_entity_id, outcome, reason, mission_id,
     superseded_mission_id, dedup_key, run_id)
   values (ev.id, ev.organization_id, ev.legal_entity_id, 'proposed', case when v_superseded is null then 'material_event' else 'supersedes_open_mission' end,
     m.id, v_superseded, v_key, p_run)
   on conflict (event_id) do update set outcome = 'proposed', reason = excluded.reason, mission_id = excluded.mission_id,
     superseded_mission_id = excluded.superseded_mission_id, dedup_key = excluded.dedup_key, run_id = excluded.run_id,
-    attempts = public.fin_economic_mission_intake.attempts + 1, processed_at = now();
+    attempts = public.fin_economic_mission_intake.attempts + 1, processed_at = now(), next_attempt_at = null, last_error = null;
   return jsonb_build_object('event', ev.id, 'outcome', 'proposed', 'mission', m.id, 'superseded', v_superseded);
+end $$;
+
+-- Fila: um evento por chamada. Só o servidor, com lease do job economic_missions; o chamador
+-- informa só a lease. Elegíveis: sem registro, ou deferred/failed com a janela vencida. Cada
+-- evento roda em subtransação: erro grava failed (backoff exponencial, até 60 min) e, na 5ª
+-- tentativa, dead (final). Um evento problemático nunca trava os demais.
+create or replace function public.fin_economic_mission_intake_next(p_run uuid, p_lease uuid)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare ev public.fin_events%rowtype; r jsonb; v_attempts int; v_state text;
+begin
+  perform public.fin_economic_mission_job_lease(p_run, p_lease);
+  select e.* into ev from public.fin_events e
+    left join public.fin_economic_mission_intake i on i.event_id = e.id
+   where e.event_type = 'di_material' and e.entity_type = 'legal_entity'
+     and (i.event_id is null or (i.outcome in ('deferred','failed') and i.next_attempt_at <= clock_timestamp()))
+   order by coalesce(i.next_attempt_at, e.happened_at), e.id
+   for update of e skip locked limit 1;
+  if not found then return null; end if;
+  begin
+    r := public.fin_economic_mission_intake_process(ev.id, p_run);
+  exception when others then
+    get stacked diagnostics v_state = returned_sqlstate;
+    select attempts into v_attempts from public.fin_economic_mission_intake where event_id = ev.id;
+    v_attempts := coalesce(v_attempts, 0) + 1;
+    insert into public.fin_economic_mission_intake(event_id, organization_id, legal_entity_id, outcome, reason, run_id, attempts, next_attempt_at, last_error)
+    values (ev.id, ev.organization_id, ev.legal_entity_id, case when v_attempts >= 5 then 'dead' else 'failed' end,
+            'processing_error', p_run, v_attempts,
+            case when v_attempts >= 5 then null else clock_timestamp() + make_interval(mins => least(60, (2 ^ v_attempts)::int)) end,
+            case when v_state ~ '^[A-Z0-9]{5}$' then v_state end)
+    on conflict (event_id) do update set outcome = excluded.outcome, reason = excluded.reason, run_id = excluded.run_id,
+      attempts = excluded.attempts, processed_at = now(), next_attempt_at = excluded.next_attempt_at, last_error = excluded.last_error,
+      mission_id = null, dedup_key = null, superseded_mission_id = null;
+    r := jsonb_build_object('event', ev.id, 'outcome', case when v_attempts >= 5 then 'dead' else 'failed' end, 'attempts', v_attempts);
+  end;
+  return r;
 end $$;
 
 -- Revalidação no banco de uma missão originada por política, imediatamente antes do primeiro
@@ -359,9 +462,13 @@ declare v_at timestamptz := (m.origin->>'collected_at')::timestamptz; v_problem 
 begin
   v_problem := public.fin_economic_mission_policy_problem(m.policy_event_id, m.organization_id, m.legal_entity_id);
   if v_problem is not null then return case v_problem when 'skipped_policy_revoked' then 'policy_revoked' else 'policy_changed_after_proposal' end; end if;
+  -- Autorização de proposição trocada, revogada ou sem administrador ativo.
+  if (public.fin_economic_mission_proposal_authorization(m.organization_id, m.legal_entity_id, null)).id is distinct from m.proposal_authorization_id then
+    return 'proposal_authorization_revoked';
+  end if;
   if exists (select 1 from public.fin_events e join public.fin_di_captures c on c.content_hash = e.metadata->>'capture'
               where e.organization_id = m.organization_id and e.legal_entity_id = m.legal_entity_id
-                and e.event_type in ('di_material','di_monitor_assessed') and c.collected_at > v_at)
+                and e.event_type = 'di_material' and c.collected_at > v_at)
      or exists (select 1 from public.fin_facilities f where f.organization_id = m.organization_id
                   and f.legal_entity_id = m.legal_entity_id and f.created_at > v_at)
      or exists (select 1 from public.fin_facility_history h join public.fin_facilities f on f.id = h.facility_id
@@ -439,6 +546,10 @@ grant execute on function public.fin_economic_mission_brl(numeric) to authentica
 revoke all on function public.fin_economic_mission_job_lease(uuid, uuid) from public, anon, authenticated, service_role;
 revoke all on function public.fin_economic_mission_policy_problem(uuid, uuid, uuid) from public, anon, authenticated, service_role;
 revoke all on function public.fin_economic_mission_policy_context(public.fin_economic_missions) from public, anon, authenticated, service_role;
+revoke all on function public.fin_economic_mission_intake_process(uuid, uuid) from public, anon, authenticated, service_role;
+revoke all on function public.fin_economic_mission_proposal_authorization(uuid, uuid, timestamptz) from public, anon, authenticated, service_role;
+revoke all on function public.fin_economic_mission_authorize_proposals(uuid, uuid, boolean, uuid) from public, anon, service_role;
+grant execute on function public.fin_economic_mission_authorize_proposals(uuid, uuid, boolean, uuid) to authenticated;
 revoke all on function public.fin_economic_mission_intake_next(uuid, uuid) from public, anon, authenticated;
 grant execute on function public.fin_economic_mission_intake_next(uuid, uuid) to service_role;
 

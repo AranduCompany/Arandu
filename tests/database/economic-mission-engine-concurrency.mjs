@@ -31,6 +31,8 @@ insert into public.fin_facilities(id,organization_id,provider_id,kind,name,creat
 insert into public.fin_contract_versions(contract_id,organization_id,version,effective_from,source,terms,recorded_by) values ('${e.contract}','${ORG}',1,'2026-01-01','registration','{"indexer":"cdi"}','${ADMIN}');
 insert into public.fin_facility_balances(organization_id,facility_id,as_of,source,outstanding_amount,recorded_by) values ('${ORG}','${e.facility}',current_date,'declared',100000,'${ADMIN}');`);
   e.policy = sql(`begin; select set_config('request.jwt.claim.sub','${ADMIN}',true); select public.fin_di_policy('${ORG}','${e.entity}',true,500,'nenhum',null); commit;`).split('\n').at(-1);
+  // Monitorar não autoriza propor: a autorização de proposta é explícita, por entidade.
+  e.authz = JSON.parse(sql(`begin; select set_config('request.jwt.claim.sub','${ADMIN}',true); select public.fin_economic_mission_authorize_proposals('${ORG}','${e.entity}',true,null); commit;`).split('\n').filter((l) => l.startsWith('{')).at(-1)).id;
 }
 
 const hash = () => createHash('sha256').update(randomUUID()).digest('hex');
@@ -89,4 +91,5 @@ assert.throws(() => sql(intake), /stale lease/);
 assert.equal(sql(`select count(*) from public.fin_tasks where organization_id='${ORG}'`), '0');
 // Dados confirmados ficam inertes para os demais testes: políticas desativadas.
 for (const e of ENTITIES) sql(`begin; select set_config('request.jwt.claim.sub','${ADMIN}',true); select public.fin_di_policy('${ORG}','${e.entity}',false,null,null,'${e.policy}'); commit;`);
+for (const e of ENTITIES) sql(`begin; select set_config('request.jwt.claim.sub','${ADMIN}',true); select public.fin_economic_mission_authorize_proposals('${ORG}','${e.entity}',false,'${e.authz}'); commit;`);
 console.log(`Motor de missões: lease exclusiva, ${ENTITIES.length} eventos → ${ENTITIES.length} missões com 6 processadores concorrentes, interrupção sem resíduo.`);

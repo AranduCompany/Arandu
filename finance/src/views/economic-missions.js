@@ -8,7 +8,7 @@ import { card, button, field, emptyState, errorState, loading, mutedText, tag, o
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import {
   MISSION_BOUNDARY, missionStateLabel, missionStateTone, closedReasonText, proposeReasonText, eventLabel, confidenceText, alternativeLabel,
-  missionActions, canPropose, thresholdFromForm, missionOrigin, missionPriority, missionStages
+  missionActions, canPropose, thresholdFromForm, missionOrigin, missionPriority, missionStages, proposalAuthorizationText
 } from '../../../lib/finance/economic-mission-copy.mjs';
 
 function defs(rows) {
@@ -28,7 +28,8 @@ const who = (ctx, id) => {
  * @param {object} ctx contexto da aplicação
  * @param {{scope: () => ({entity:string, asOf:string, body:object}|null)}} options
  */
-export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade' }) {
+export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAdmin = () => false }) {
+  const authzSlot = el('div', { class: 'stack', 'aria-live': 'polite', 'data-testid': 'proposal-authorization' });
   const queueSlot = el('div', { class: 'stack', 'aria-live': 'polite', 'data-testid': 'decision-queue' });
   const proposeSlot = el('div', { class: 'stack' });
   const listSlot = el('div', { class: 'stack', 'aria-live': 'polite' });
@@ -99,8 +100,48 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade' }) {
     }
   }
 
+  // Propostas automáticas: autorização própria, separada do monitoramento e desligada por padrão.
+  async function refreshAuthorization() {
+    if (!entity) { authzSlot.replaceChildren(); return; }
+    const current = entity;
+    try {
+      const result = await ctx.api(`economic-missions?organization_id=${ctx.organization.id}&legal_entity_id=${current}&authorization=proposals`);
+      if (current !== entity) return;
+      const authorization = result.authorization || {};
+      const text = proposalAuthorizationText(authorization);
+      const body = [el('p', { text: text.detail })];
+      if (authorization.enabled) body.push(mutedText(`Autorizado por ${who(ctx, authorization.authorized_by)} em ${formatDateTime(authorization.changed_at)}.`));
+      if (canAdmin()) {
+        const toggle = button(authorization.enabled ? 'Revogar propostas automáticas' : 'Autorizar propostas automáticas',
+          { type: 'button', variant: authorization.enabled ? 'secondary' : 'primary' });
+        toggle.addEventListener('click', async () => {
+          const enabling = !authorization.enabled;
+          const confirmed = await confirmDialog({
+            title: enabling ? 'Autorizar propostas automáticas?' : 'Revogar propostas automáticas?',
+            description: enabling
+              ? 'Eventos materiais do CDI capturados depois desta autorização viram propostas para decisão humana. Nada é aprovado ou executado automaticamente.'
+              : 'Nenhuma nova proposta automática será criada, e as propostas automáticas abertas desta entidade serão bloqueadas.',
+            confirmLabel: enabling ? 'Autorizar' : 'Revogar', tone: enabling ? 'primary' : 'danger'
+          });
+          if (!confirmed) return;
+          toggle.disabled = true;
+          try {
+            const response = await ctx.send('economic-missions/autopropose', { organization_id: ctx.organization.id, legal_entity_id: current, enabled: enabling, expected: authorization.id });
+            toast(enabling ? 'Propostas automáticas autorizadas.' : `Propostas automáticas revogadas${response.closed_missions ? `; ${response.closed_missions} proposta(s) aberta(s) bloqueada(s)` : ''}.`);
+            await refresh();
+          } catch (error) { toastError(error); toggle.disabled = false; }
+        });
+        body.push(el('div', { class: 'form-actions' }, [toggle]));
+      } else body.push(mutedText('Só administradores do grupo autorizam ou revogam propostas automáticas.'));
+      authzSlot.replaceChildren(card({ title: text.label, body }));
+    } catch (error) {
+      authzSlot.replaceChildren(errorState({ title: 'Não foi possível carregar a autorização de propostas', error, onRetry: refreshAuthorization }));
+    }
+  }
+
   async function refresh(openId = null) {
     refreshQueue();
+    refreshAuthorization();
     if (!entity) return;
     listSlot.replaceChildren(loading('Carregando missões desta entidade…'));
     try {
@@ -153,6 +194,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade' }) {
         ['CDI anualizado', plan.facts?.baseline_annual_di_pct && plan.facts?.observed_annual_di_pct ? `${plan.facts.baseline_annual_di_pct.replace('.', ',')}% → ${plan.facts.observed_annual_di_pct.replace('.', ',')}%` : 'Não informado'],
         ['Política que permitiu a proposta', `Limite de ${brl(Number(policy.threshold_cents) / 100)} por operação`],
         ['Política autorizada por', `${who(ctx, mission.policy_authorized_by)} em ${formatDateTime(policy.authorized_at)}`],
+        ['Propostas autorizadas por', mission.proposal_authorized_by ? `${who(ctx, mission.proposal_authorized_by)} em ${formatDateTime(mission.origin?.proposal_authorization?.authorized_at)}` : 'Não informado'],
         ['Quem propôs', 'Sistema (monitoramento do CDI), sem autor humano'],
         ['Metodologias', (mission.origin?.methodologies || []).length ? `${mission.origin.methodologies.length} registradas na trilha` : 'Não informadas']
       ]));
@@ -268,7 +310,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade' }) {
 
   return {
     queue: queueSlot,
-    nodes: [proposeSlot, listSlot],
+    nodes: [authzSlot, proposeSlot, listSlot],
     onReading(result) { proposeSlot.replaceChildren(proposeCard(result)); },
     async onEntity(nextEntity) { if (nextEntity !== entity) { entity = nextEntity; proposeSlot.replaceChildren(); } await refresh(); }
   };

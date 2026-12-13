@@ -66,7 +66,7 @@ declare
   contract uuid := gen_random_uuid(); facility uuid := gen_random_uuid();
   org_b uuid := gen_random_uuid(); entity_b uuid := gen_random_uuid(); provider_b uuid := gen_random_uuid();
   contract_b uuid := gen_random_uuid(); facility_b uuid := gen_random_uuid(); admin_b uuid := gen_random_uuid();
-  policy uuid; policy_b uuid; policy2 uuid; c0 text; c1 text; c2 text; c3 text; c4 text; c5 text; cb text;
+  policy uuid; policy_b uuid; policy2 uuid; authz uuid; authz2 uuid; c_old text; c_irr text; c6 text; c0 text; c1 text; c2 text; c3 text; c4 text; c5 text; cb text;
   r jsonb; m public.fin_economic_missions; m1 public.fin_economic_missions; m2 public.fin_economic_missions;
   approved_hash text; claim jsonb; n int; ev uuid;
 begin
@@ -124,6 +124,35 @@ begin
   if pg_temp.intake() is not null then raise exception 'non-material event processed'; end if;
   if exists (select 1 from public.fin_economic_missions where organization_id = org_b) then raise exception 'mission below materiality'; end if;
 
+  -- 2b. Monitoramento ativo sem autorização de proposição: o evento material não vira missão.
+  if not pg_temp.record(policy, c1, pg_temp.evidence(c1, facility, contract, -50000)) then raise exception 'material not recorded'; end if;
+  r := pg_temp.intake();
+  if r->>'outcome' <> 'skipped_not_authorized' then raise exception 'proposed without authorization: %', r; end if;
+  if exists (select 1 from public.fin_economic_missions where organization_id = org) then raise exception 'mission without authorization'; end if;
+  -- Autorização própria: só administrador de grupo, versionada, por entidade, desligada por padrão.
+  foreach ev in array array[fm, viewer, other] loop
+    perform pg_temp.as_user(ev);
+    begin
+      perform public.fin_economic_mission_authorize_proposals(org, entity, true, null);
+      raise exception 'non-admin authorized proposals';
+    exception when raise_exception then if sqlerrm <> 'forbidden' then raise; end if; end;
+  end loop;
+  perform set_config('request.jwt.claim.sub', '', true);
+  begin
+    perform public.fin_economic_mission_authorize_proposals(org, entity, true, null);
+    raise exception 'system authorized itself';
+  exception when raise_exception then if sqlerrm <> 'forbidden' then raise; end if; end;
+  perform pg_temp.as_user(admin);
+  authz := (public.fin_economic_mission_authorize_proposals(org, entity, true, null))->>'id';
+  begin
+    perform public.fin_economic_mission_authorize_proposals(org, entity, false, null);
+    raise exception 'stale authorization version accepted';
+  exception when raise_exception then if sqlerrm <> 'version conflict' then raise; end if; end;
+  -- Sem retroatividade: o evento anterior à autorização continua sem missão.
+  if pg_temp.intake() is not null then raise exception 'skipped event reprocessed'; end if;
+  c_old := c1;
+  c1 := pg_temp.capture('2026-01-02');
+
   -- 3. Evento material → exatamente uma missão, proposta pelo sistema, sem autor humano.
   if not pg_temp.record(policy, c1, pg_temp.evidence(c1, facility, contract, -50000)) then raise exception 'material not recorded'; end if;
   if pg_temp.record(policy, c1, pg_temp.evidence(c1, facility, contract, -50000)) then raise exception 'duplicate event recorded'; end if;
@@ -135,7 +164,8 @@ begin
   if m1.plan#>>'{facts,eligible_outstanding_brl}' <> '100000.00' or m1.state <> 'proposed' or m1.origin_kind <> 'policy' or m1.proposed_by is not null or m1.proposal_attestation is not null
      or m1.policy_authorized_by <> admin or m1.policy_event_id <> policy or m1.proposed_by_job <> 'economic_missions'
      or m1.legal_entity_id <> entity or m1.plan_hash <> public.fin_economic_mission_plan_hash(m1.plan)
-     or m1.plan#>>'{facts,capture}' <> c1 or m1.plan#>>'{facts,previous_capture}' <> c0
+     or m1.plan#>>'{facts,capture}' <> c1 or m1.plan#>>'{facts,previous_capture}' <> c_old or m1.proposal_authorization_id <> authz or m1.proposal_authorized_by <> admin
+     or m1.origin#>>'{proposal_authorization,grants}' <> 'propose_only'
      or m1.plan#>>'{estimates,delta_installments}' <> '-500.00' or m1.priority->>'tier' <> 'alta'
      or m1.priority->>'materiality_multiple' <> '100.00' or m1.plan#>>'{proposal,decision}' <> 'pending_human_approval'
      or m1.origin#>>'{policy,authorized_by}' <> admin::text or m1.origin->>'source_event' <> m1.source_event_id::text
@@ -192,6 +222,11 @@ begin
   select * into m2 from public.fin_economic_missions where id = (r->>'mission')::uuid;
   if m2.plan_hash = approved_hash then raise exception 'new reading reused approved plan'; end if;
   perform public.fin_economic_mission_decide(m2.id, m2.version, m2.plan_hash, 'approve');
+  -- Observação irrelevante (avaliação abaixo do limite) depois da captura não invalida o plano.
+  c_irr := pg_temp.capture('2026-01-03');
+  if not pg_temp.record(policy, c_irr, pg_temp.evidence(c_irr, facility, contract, -100)) then raise exception 'assessment not recorded'; end if;
+  if pg_temp.intake() is not null then raise exception 'assessment entered the queue'; end if;
+  perform pg_temp.as_user(fm);
   claim := public.fin_economic_mission_claim(m2.id, null, 60);
   if not (claim->>'ok')::boolean then raise exception 'claim failed: %', claim; end if;
   -- Durante a execução, novo evento é adiado, sem tocar a missão em curso.
@@ -210,9 +245,9 @@ begin
   if n <> 1 then raise exception 'effects: %', n; end if;
   if (select count(*) from public.fin_tasks where organization_id = org) <> 1 then raise exception 'extra effect'; end if;
   if pg_temp.intake() is not null then raise exception 'deferred retried too early'; end if;
-  update public.fin_economic_mission_intake set processed_at = now() - interval '6 minutes' where outcome = 'deferred' and organization_id = org;
+  update public.fin_economic_mission_intake set next_attempt_at = now() - interval '1 minute' where outcome = 'deferred' and organization_id = org;
   r := pg_temp.intake();
-  if r->>'outcome' <> 'proposed' or r->>'superseded' is not null then raise exception 'deferred not resumed: %', r; end if;
+  if r is null or r->>'outcome' <> 'proposed' or r->>'superseded' is not null then raise exception 'deferred not resumed: %', r; end if;
 
   -- 8. Mudança de contexto econômico depois da captura bloqueia antes do efeito.
   select * into m from public.fin_economic_missions where id = (r->>'mission')::uuid;
@@ -234,6 +269,38 @@ begin
   claim := public.fin_economic_mission_claim(m.id, null, 60);
   if claim->>'reason' <> 'policy_revoked' then raise exception 'revoked policy executed: %', claim; end if;
   update public.fin_members set role = 'admin' where organization_id = org and user_id = admin;
+
+  -- 9b. Autorização de proposição: troca bloqueia a execução; revogação encerra as abertas e barra novas.
+  c6 := pg_temp.capture('2026-01-05');
+  perform pg_temp.record(policy, c6, pg_temp.evidence(c6, facility, contract, -60000));
+  r := pg_temp.intake();
+  select * into m from public.fin_economic_missions where id = (r->>'mission')::uuid;
+  perform pg_temp.as_user(fm);
+  perform public.fin_economic_mission_decide(m.id, m.version, m.plan_hash, 'approve');
+  perform pg_temp.as_user(admin);
+  authz2 := (public.fin_economic_mission_authorize_proposals(org, entity, true, authz))->>'id';
+  perform pg_temp.as_user(fm);
+  claim := public.fin_economic_mission_claim(m.id, null, 60);
+  if claim->>'reason' <> 'proposal_authorization_revoked' then raise exception 'changed authorization executed: %', claim; end if;
+  c6 := pg_temp.capture('2026-01-05');
+  perform pg_temp.record(policy, c6, pg_temp.evidence(c6, facility, contract, -60000));
+  r := pg_temp.intake();
+  select * into m from public.fin_economic_missions where id = (r->>'mission')::uuid;
+  if m.state <> 'proposed' or m.proposal_authorization_id <> authz2 then raise exception 'not proposed under new authorization: %', r; end if;
+  perform pg_temp.as_user(admin);
+  r := public.fin_economic_mission_authorize_proposals(org, entity, false, authz2);
+  if (r->>'closed_missions')::int <> 1 then raise exception 'revocation did not close open proposal: %', r; end if;
+  authz := r->>'id';
+  select * into m from public.fin_economic_missions where id = m.id;
+  if m.state <> 'blocked' or m.closed_reason <> 'proposal_authorization_revoked' then raise exception 'open proposal survived revocation'; end if;
+  if not exists (select 1 from public.fin_events where entity_id = m.id and event_type = 'mission_blocked' and actor_id = admin) then
+    raise exception 'revocation not audited with the human revoker'; end if;
+  c6 := pg_temp.capture('2026-01-05');
+  perform pg_temp.record(policy, c6, pg_temp.evidence(c6, facility, contract, -60000));
+  r := pg_temp.intake();
+  if r->>'outcome' <> 'skipped_not_authorized' then raise exception 'revoked authorization still proposes: %', r; end if;
+  perform pg_temp.as_user(admin);
+  authz := (public.fin_economic_mission_authorize_proposals(org, entity, true, authz))->>'id';
 
   -- 10. Política alterada/desativada: missão pendente bloqueia e evento antigo é descartado.
   c5 := pg_temp.capture('2026-01-06');
@@ -292,6 +359,30 @@ begin
   if r->>'outcome' <> 'rejected_evidence' then raise exception 'unknown contract version accepted: %', r; end if;
   if exists (select 1 from public.fin_economic_missions where organization_id = org_b) then raise exception 'mission from rejected evidence'; end if;
   if pg_temp.intake() is not null then raise exception 'queue not drained'; end if;
+
+  -- 11b. Evento problemático não trava a fila: falha registrada, retentativa delimitada, dead na 5ª.
+  cb := pg_temp.capture('2026-01-12');
+  -- happened_at explícito e anterior: o evento problemático fica à frente do saudável na fila.
+  insert into public.fin_events(organization_id, entity_type, entity_id, event_type, happened_at, metadata)
+  values (org_b, 'legal_entity', entity_b, 'di_material', now() - interval '1 minute', pg_temp.evidence(cb, facility_b, contract_b, -60000)
+          || jsonb_build_object('collected_at', 'não é data', 'capture', cb, 'policy', policy_b, 'threshold_cents', 500)) returning id into ev;
+  perform pg_temp.as_user(admin);
+  policy := public.fin_di_policy(org, entity, true, 500, 'nenhum', policy2);
+  c6 := pg_temp.capture('2026-01-13');
+  perform pg_temp.record(policy, c6, pg_temp.evidence(c6, facility, contract, -60000));
+  r := pg_temp.intake();
+  if r->>'outcome' <> 'failed' or (r->>'event')::uuid <> ev then raise exception 'poison event not isolated: %', r; end if;
+  if (select last_error from public.fin_economic_mission_intake where event_id = ev) is null
+     or (select next_attempt_at from public.fin_economic_mission_intake where event_id = ev) <= clock_timestamp() then raise exception 'no bounded retry window'; end if;
+  r := pg_temp.intake();
+  if r->>'outcome' <> 'proposed' then raise exception 'healthy event blocked behind failure: %', r; end if;
+  for n in 2..5 loop
+    update public.fin_economic_mission_intake set next_attempt_at = clock_timestamp() - interval '1 second' where event_id = ev;
+    r := pg_temp.intake();
+    if (r->>'event')::uuid <> ev or r->>'outcome' <> (case when n = 5 then 'dead' else 'failed' end) then raise exception 'retry % wrong: %', n, r; end if;
+  end loop;
+  if pg_temp.intake() is not null then raise exception 'dead event retried'; end if;
+  if (select attempts from public.fin_economic_mission_intake where event_id = ev) <> 5 then raise exception 'attempts not counted'; end if;
 
   perform set_config('test.engine_org', org::text, true);
   perform set_config('test.engine_other', other::text, true);

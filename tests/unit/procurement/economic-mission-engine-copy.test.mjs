@@ -52,3 +52,12 @@ test('fila ordenada por faixa, depois magnitude, depois antiguidade', () => {
   ];
   assert.deepEqual(sortDecisionQueue(rows).map((r) => r.id), ['alta-maior', 'alta-menor', 'media', 'base', 'manual']);
 });
+
+test('autorização de propostas: desligada por padrão, só permite propor', async () => {
+  const { proposalAuthorizationText, closedReasonText, executeReasonText } = await import('../../../lib/finance/economic-mission-copy.mjs');
+  assert.equal(proposalAuthorizationText(null).enabled, false);
+  assert.equal(proposalAuthorizationText({ enabled: false }).enabled, false);
+  assert.match(proposalAuthorizationText({ enabled: true }).detail, /só propor/);
+  assert.match(closedReasonText('proposal_authorization_revoked'), /revogada/);
+  assert.equal(executeReasonText('proposal_authorization_revoked'), closedReasonText('proposal_authorization_revoked'));
+});

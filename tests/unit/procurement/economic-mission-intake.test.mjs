@@ -28,3 +28,13 @@ test('resposta inesperada do banco falha fechado', async () => {
   await assert.rejects(drainMissionIntake(async () => ({ outcome: 'approved' }), lease));
   await assert.rejects(drainMissionIntake(async () => true, lease));
 });
+
+test('evento com falha não interrompe a drenagem e marca a execução como falha parcial', async () => {
+  const queue = [{ outcome: 'failed' }, { outcome: 'proposed' }, { outcome: 'dead' }, { outcome: 'skipped_not_authorized' }, null];
+  const result = await drainMissionIntake(async () => queue.shift(), lease);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.error_code, 'intake_partial_failure');
+  assert.equal(result.processed, 2);
+  assert.equal(result.failed, 2);
+  assert.deepEqual([result.outcomes.failed, result.outcomes.dead, result.outcomes.skipped_not_authorized], [1, 1, 1]);
+});
