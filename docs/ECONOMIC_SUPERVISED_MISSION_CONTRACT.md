@@ -1,6 +1,6 @@
-# Contrato de missão supervisionada (ARA-43) — especificação
+# Contrato de missão supervisionada (ARA-43)
 
-Status: **M0 — especificação**. Nada deste contrato existe em código, banco ou rota. Nenhuma capacidade de missão é declarada disponível. Este documento vem **antes** de qualquer persistência, conforme a diretriz §46 e a missão do Economic Digital Twin.
+Status: **M1 — código e testes** (migration `docs/supabase-financial-economic-missions.sql`, RPCs `fin_economic_mission_*`, rota `/api/finance/economic-missions`, painel na tela de impacto). Migration **não aplicada** em Demo nem Production; nenhuma capacidade hospedada é declarada. Ver seção 8 para o mapeamento entre esta especificação e o que opera.
 
 Referências: `docs/ARANDU_AUTONOMOUS_ECONOMIC_INTELLIGENCE.md` (ciclo evento → exposição → impacto → cenário → missão → verificação), `docs/ECONOMIC_TWIN_DI_ADR.md`, `docs/ECONOMIC_INTEGRATED_READING.md` (leitura que a missão consumirá), `docs/FINANCIAL_PRODUCT_BOUNDARIES.md`.
 
@@ -87,10 +87,28 @@ Os testes de RLS e isolamento multi-tenant seguem o padrão existente; nenhum pa
 
 ## 6. Critério de maturidade
 
-Esta especificação é M0. Para subir de maturidade, a ordem é: implementação com testes (M1), CI verde no HEAD exato (M2), hospedagem (M3) e validação de release (M4). Não há elevação por causa de blocker externo. Pilot e Production não recebem missões antes de validação de release.
+Estado atual: M1. Para subir de maturidade, a ordem é: implementação com testes (M1), CI verde no HEAD exato (M2), hospedagem (M3) e validação de release (M4). Não há elevação por causa de blocker externo. Pilot e Production não recebem missões antes de validação de release.
 
 ## 7. Limitações declaradas
 
-- Nenhuma persistência, rota ou interface de missão existe.
-- Não há cálculo de covenant nem de fluxo de caixa; a proposta do primeiro caso só usa o que a leitura integrada calcula.
-- A aprovação humana é uma exigência do contrato, mas o mecanismo de autenticação e registro de aprovação ainda não foi desenhado em código.
+- Só existe a ação `create_internal_review_task` (tarefa interna em `fin_tasks`). Nenhum efeito externo, movimentação ou renegociação.
+- Não há cálculo de covenant nem de fluxo de caixa; a proposta só usa o que a leitura integrada calcula.
+- A leitura é recomputada no servidor e só é reproduzível no mesmo `as_of`. Um usuário autenticado com papel de proposição pode chamar a RPC de proposta diretamente com um plano próprio; a autoridade no banco é papel + segregação + aprovação do hash exato, e o único efeito possível é a tarefa interna. A revalidação econômica antes do efeito é feita pela rota de execução.
+- O teste de API ponta a ponta com PostgREST (`npm run test:economic-missions-api`) não roda no CI; o E2E de interface usa API simulada.
+
+## 8. Mapeamento para o implementado
+
+| Especificação | Estado em `fin_economic_missions` |
+|---|---|
+| proposta / aguardando_aprovação | `proposed` (a proposta já nasce aguardando decisão) |
+| aprovada | `approved` (vale para `approved_plan_hash` e até `approval_expires_at`) |
+| executando | `executing` (lease + `fence`) |
+| executada | `verifying` (tarefa criada, ainda não lida) |
+| verificada | `completed` (exige `task_id` e `evidence`) |
+| rejeitada | `rejected` |
+| revogada / expirada | `cancelled` com `approval_revoked`; `expired` |
+| falha_parcial → reconciliada | lease vencido em `executing`/`verifying` é retomado; o efeito é reconciliado pela `effect_key` antes de qualquer nova tentativa, sem duplicar. Efeito divergente vira `failed` (`effect_not_verified`) |
+
+Desvio consciente: quando a revalidação falha (leitura mudou, plano mudou após aprovação), a missão vai para `blocked` e uma nova proposta é exigida, em vez de voltar a aguardar aprovação. Assim, a aprovação nunca é reaproveitada para outro contexto econômico. Missão `blocked`, `rejected`, `cancelled`, `expired`, `failed` e `completed` é terminal.
+
+Cobertura dos testes da seção 5: `tests/database/financial-economic-missions.sql`, `tests/database/economic-mission-concurrency.mjs` (inclui revogação concorrente com execução), `tests/unit/procurement/economic-mission-*.test.mjs`, `tests/e2e/finance-economic-missions.spec.js`. Texto de fonte ou de usuário não altera escopo: a ação vem de catálogo fechado validado no banco e o plano aprovado é o do hash.

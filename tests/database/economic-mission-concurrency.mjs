@@ -49,4 +49,23 @@ assert.equal(sql(`select count(*) from public.fin_tasks where title='Revisão co
 const verified = JSON.parse(lastLine(sql(as(owner, `select public.fin_economic_mission_verify('${mission}',${winner.fence},'${winner.lease_token}')::text`))));
 assert.equal(verified.ok, true);
 assert.equal(sql(`select state from public.fin_economic_missions where id='${mission}'`), 'completed');
-console.log('economic mission concurrency: one lease, one effect, verified completion');
+
+// Revogação concorrente com execução: as duas transações disputam a trava da missão; exatamente
+// uma vence. Se a revogação vence, não há lease nem tarefa; se a execução vence, a revogação é recusada.
+const plan2 = plan.replace(`Revisão concorrente ${p}`, `Revisão revogável ${p}`);
+const second = JSON.parse(lastLine(sql(as(ANALYST, `select public.fin_economic_mission_propose('${ORG}','${ENT}',current_date,'${'cd'.repeat(32)}','{}','{}','${plan2}'::jsonb)::text`)))).id;
+sql(as(ADMIN, `select public.fin_economic_mission_decide('${second}',1,public.fin_economic_mission_plan_hash('${plan2}'::jsonb),'approve')`));
+const attempt = (user, body) => run('psql', [db, '-XAtq', '-v', 'ON_ERROR_STOP=1', '-c', as(user, body)], { timeout: 15000 }).then(({ stdout }) => ({ ok: true, stdout }), (error) => ({ ok: false, stderr: String(error.stderr) }));
+const [revoke, race] = await Promise.all([
+  attempt(ADMIN, `select public.fin_economic_mission_cancel('${second}',2,'revogação concorrente')::text`),
+  attempt(M1, `select public.fin_economic_mission_claim('${second}','${'cd'.repeat(32)}')::text`)
+]);
+const state = sql(`select state from public.fin_economic_missions where id='${second}'`);
+const claimed = race.ok && JSON.parse(lastLine(race.stdout)).ok === true;
+if (revoke.ok) {
+  assert.equal(state, 'cancelled'); assert.equal(claimed, false, 'revogada não recebe lease');
+} else {
+  assert.match(revoke.stderr, /mission (version conflict|in execution)/); assert.equal(claimed, true); assert.equal(state, 'executing');
+}
+assert.equal(sql(`select count(*) from public.fin_tasks where title='Revisão revogável ${p}'`), '0', 'nenhum efeito durante a disputa');
+console.log(`economic mission concurrency: one lease, one effect, verified completion; revoke race won by ${revoke.ok ? 'revocation' : 'execution'}`);

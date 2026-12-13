@@ -1552,3 +1552,9 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 .impact-premise legend{font-weight:600;padding:0 var(--s1)}
 .impact-covenant{display:grid;gap:var(--s2);padding:var(--s3) 0;border-top:1px solid var(--border)}
 .impact-covenant:first-of-type{border-top:0}
+/* Missão econômica (ARA-43): lista de missões com detalhe expansível. */
+.mission-item{border:1px solid var(--border);border-radius:var(--r-md);padding:var(--s3) var(--s4)}
+.mission-item+.mission-item{margin-top:var(--s3)}
+.mission-summary{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s3);cursor:pointer}
+.mission-body{margin-top:var(--s3)}
+.mission-history{list-style:decimal;padding-left:var(--s5)}
