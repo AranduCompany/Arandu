@@ -107,7 +107,7 @@ revoke all on function public.fin_job_begin(text, text, timestamptz, integer) fr
 grant execute on function public.fin_job_begin(text, text, timestamptz, integer) to service_role;
 -- Restaura o comportamento da migration anterior; mantém recibos históricos.
 create or replace function public.fin_di_monitor_next(p_run uuid,p_lease uuid)
-returns jsonb language plpgsql security definer set search_path='' as $
+returns jsonb language plpgsql security definer set search_path='' as $$
 declare
   policy public.fin_events%rowtype;
   cap public.fin_di_captures%rowtype;
@@ -178,10 +178,10 @@ begin
     'balances',coalesce((select jsonb_agg(b order by facility_id) from balances b where n=1),'[]'))
     into payload;
   return payload;
-end $;
+end $$;
 
 create or replace function public.fin_di_monitor_record(p_run uuid,p_lease uuid,p_policy uuid,p_capture text,p_evidence jsonb)
-returns boolean language plpgsql security definer set search_path='' as $
+returns boolean language plpgsql security definer set search_path='' as $$
 declare p public.fin_events%rowtype; material boolean;
 begin
   select * into p from public.fin_events where id=p_policy and event_type='di_monitor_policy' and metadata->>'enabled'='true';
@@ -212,7 +212,7 @@ begin
       p_evidence || jsonb_build_object('capture',p_capture,'policy',p.id,'threshold_cents',p.metadata->'cents','run',p_run))
     on conflict do nothing;
   return found;
-end $;
+end $$;
 revoke all on function public.fin_di_monitor_next(uuid,uuid), public.fin_di_monitor_record(uuid,uuid,uuid,text,jsonb)
   from public,anon,authenticated;
 grant execute on function public.fin_di_monitor_next(uuid,uuid), public.fin_di_monitor_record(uuid,uuid,uuid,text,jsonb) to service_role;

@@ -562,7 +562,7 @@ create index if not exists fin_di_monitor_retry_history
   where event_type='di_monitor_retry';
 
 create or replace function public.fin_di_monitor_next(p_run uuid,p_lease uuid)
-returns jsonb language plpgsql security definer set search_path='' as $
+returns jsonb language plpgsql security definer set search_path='' as $$
 declare
   policy public.fin_events%rowtype;
   cap public.fin_di_captures%rowtype;
@@ -649,13 +649,13 @@ begin
     -- não fingimos progresso. Nenhum detalhe SQL do tenant sai da função.
     if not public.fin_di_monitor_record(p_run,p_lease,policy.id,cap.content_hash,
       jsonb_build_object('status','assessment_failed','exposures','[]'::jsonb))
-      then raise exception 'monitor write failed'; end if;
+      then raise exception 'invalid job result'; end if;
     return jsonb_build_object('assessment_failed',true);
   end;
-end $;
+end $$;
 
 create or replace function public.fin_di_monitor_record(p_run uuid,p_lease uuid,p_policy uuid,p_capture text,p_evidence jsonb)
-returns boolean language plpgsql security definer set search_path='' as $
+returns boolean language plpgsql security definer set search_path='' as $$
 declare p public.fin_events%rowtype; material boolean;
   v_retry public.fin_events%rowtype; v_attempt integer; v_collected_at timestamptz;
 begin
@@ -715,7 +715,7 @@ begin
       p_evidence || jsonb_build_object('capture',p_capture,'policy',p.id,'threshold_cents',p.metadata->'cents','run',p_run))
     on conflict do nothing;
   return found;
-end $;
+end $$;
 revoke all on function public.fin_di_monitor_next(uuid,uuid), public.fin_di_monitor_record(uuid,uuid,uuid,text,jsonb)
   from public,anon,authenticated;
 grant execute on function public.fin_di_monitor_next(uuid,uuid), public.fin_di_monitor_record(uuid,uuid,uuid,text,jsonb) to service_role;
