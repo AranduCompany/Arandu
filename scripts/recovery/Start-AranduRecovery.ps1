@@ -16,7 +16,7 @@
 param(
   [Parameter(Mandatory = $true)][ValidatePattern('^[0-9a-f]{40}$')][string]$ReviewedSha,
   [string]$Distro = 'Ubuntu-24.04',
-  [string]$Repository = 'https://github.com/lucasweber1202/Arandu.git',
+  [string]$Repository = 'https://github.com/AranduCompany/Arandu.git',
   [switch]$CheckOnly
 )
 $ErrorActionPreference = 'Stop'

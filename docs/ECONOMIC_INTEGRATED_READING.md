@@ -71,3 +71,13 @@ Leitura: nada é gravado. A série SGS 12 é consultada na fonte oficial. Se a c
 ### Origem das premissas por exposição
 
 Quando não houver `premises` para a facility, a leitura tenta formar o cronograma a partir da versão contratual conhecida no corte e dos campos `starts_on`/`maturity_on` da facility reconstruídos no corte. A resposta inclui `premises_origin` (`contract` ou `declared`) e `premises_source` quando há premissa; o objeto declarado pelo chamador tem precedência integral. Não se presume prazo, calendário ou tarifa ausente. Esta primeira derivação aceita somente datas mensais com o mesmo dia, início não anterior ao corte, amortização suportada, resumo contratual exatamente `mensal; carência: 0; pagamento: fim do período` e uma tarifa única explicitamente registrada como zero; demais casos permanecem `schedule_premises_missing`. Não transforma um saldo atual em saldo histórico no início de um contrato já iniciado.
+
+## Tela (ECO-02 v0)
+
+Página `/finance/economic-impact.html`, item "Impacto econômico" em Portfólio financeiro. Consome só a rota acima, por `ctx.send` (POST). Não grava nada.
+
+- Recorte: entidade, data de corte (até hoje), choque em p.p., janela de dias úteis e feriados declarados. Feriado não declarado não é presumido.
+- Cada `calculation.status` e cada motivo de exposição ou de linha de base têm texto próprio (`lib/finance/economic-impact-copy.mjs`). Estado ausente nunca vira zero.
+- Premissas por exposição incompleta (`schedule_premises_missing`): formulário com início, prazo, sistema, feriados e fonte. A tela deixa explícito que são premissas declaradas pela empresa, não valor contratual. O envio recalcula com `premises`.
+- Folga de covenant só aparece quando a leitura recebe `covenant_premises`; a tela não as declara nesta versão.
+- Não está no sandbox legado `/demo` (`sandboxExcluded`).

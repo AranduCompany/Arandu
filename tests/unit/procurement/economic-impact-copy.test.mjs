@@ -1,0 +1,91 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  CALCULATION_COPY, baselineReasonText, exposureReasonText, covenantReasonText, premiseFromForm, shockFromForm,
+  windowFromForm, holidaysText, isCalendarDay, brl, ratePercent, coveragePercent, IMPACT_BOUNDARY
+} from '../../../lib/finance/economic-impact-copy.mjs';
+
+// Textos e validação da tela Impacto econômico (ARA-44, Onda 1). Dados sintéticos.
+
+const VALID_PREMISE = { startDate: '2025-01-15', termMonths: '36', system: 'price', holidays: 'nenhum', source: 'Contrato, cláusula 4.1' };
+
+test('cada status de cálculo tem texto próprio e nenhum status é tratado como zero', () => {
+  for (const status of ['calculated', 'no_eligible_exposure', 'baseline_unavailable', 'alternative_out_of_range']) {
+    assert.ok(CALCULATION_COPY[status].title.length > 0, status);
+    assert.ok(CALCULATION_COPY[status].text.length > 0, status);
+  }
+  assert.match(CALCULATION_COPY.no_eligible_exposure.text, /Isto não é zero/);
+});
+
+test('motivos de exposição conhecidos viram frase em português, sem código cru', () => {
+  for (const reason of ['schedule_premises_missing', 'premises_refused', 'contract_terms_incomplete', 'indexer_unconfirmed', 'balance_unavailable', 'evidence_conflict', 'currency_outside_scope', 'indexer_not_di']) {
+    const text = exposureReasonText(reason);
+    assert.ok(!/_/.test(text), `${reason} vazou código: ${text}`);
+    assert.notEqual(text, 'Motivo não detalhado pela leitura.', reason);
+  }
+  assert.match(exposureReasonText('status_inactive'), /sem status ativo/);
+  assert.equal(exposureReasonText('motivo_novo_desconhecido'), 'Motivo não detalhado pela leitura.');
+});
+
+test('motivo de linha de base e de covenant não expõem o código', () => {
+  assert.match(baselineReasonText('baseline_capture_incomplete'), /captura coletada até a data de corte/);
+  assert.equal(baselineReasonText('qualquer_coisa'), 'Não foi possível obter a linha de base do CDI para esta data.');
+  assert.match(covenantReasonText('di_coverage_incomplete'), /cobertura DI está incompleta/);
+  assert.equal(covenantReasonText('codigo_novo'), 'Margem não avaliada por este motivo.');
+});
+
+test('premissa válida é devolvida como declaração, com prazo numérico', () => {
+  const out = premiseFromForm(VALID_PREMISE);
+  assert.equal(out.ok, true);
+  assert.deepEqual(out.premise, { startDate: '2025-01-15', termMonths: 36, system: 'price', holidays: 'nenhum', source: 'Contrato, cláusula 4.1' });
+});
+
+test('premissa inválida reúne todos os erros, sem aceitar data inexistente', () => {
+  const out = premiseFromForm({ startDate: '2025-02-30', termMonths: '0', system: 'linear', holidays: '', source: 'x' });
+  assert.equal(out.ok, false);
+  assert.equal(out.errors.length, 4);
+  assert.ok(out.errors.some((text) => /data válida/.test(text)));
+  assert.ok(out.errors.some((text) => /1 a 360/.test(text)));
+  assert.ok(out.errors.some((text) => /Price, SAC ou Bullet/.test(text)));
+  assert.ok(out.errors.some((text) => /3 a 200/.test(text)));
+});
+
+test('feriados: aceita "nenhum", datas válidas e recusa data que não existe', () => {
+  assert.deepEqual(holidaysText(''), { ok: true, value: 'nenhum' });
+  assert.deepEqual(holidaysText('2026-01-01, 2026-04-21'), { ok: true, value: '2026-01-01,2026-04-21' });
+  assert.equal(holidaysText('2026-02-30').ok, false);
+  assert.equal(holidaysText('amanha').ok, false);
+  assert.equal(isCalendarDay('2024-02-29'), true);
+  assert.equal(isCalendarDay('2025-02-29'), false);
+});
+
+test('choque aceita até quatro casas e vírgula decimal; recusa o resto', () => {
+  assert.deepEqual(shockFromForm('1'), { ok: true, value: '1' });
+  assert.deepEqual(shockFromForm('0,5'), { ok: true, value: '0.5' });
+  assert.deepEqual(shockFromForm('-0.1234'), { ok: true, value: '-0.1234' });
+  assert.deepEqual(shockFromForm(''), { ok: true, value: '0' });
+  assert.equal(shockFromForm('1.12345').ok, false);
+  assert.equal(shockFromForm('um').ok, false);
+});
+
+test('janela de dias úteis respeita 5 a 252', () => {
+  assert.deepEqual(windowFromForm('21'), { ok: true, value: 21 });
+  assert.equal(windowFromForm('4').ok, false);
+  assert.equal(windowFromForm('253').ok, false);
+  assert.equal(windowFromForm('2,5').ok, false);
+});
+
+test('valores em texto viram reais e taxas com unidade, sem ponto flutuante na origem', () => {
+  assert.match(brl('1234.56'), /R\$\s?1\.234,56/);
+  assert.equal(brl(null), 'Não informado');
+  assert.equal(brl(''), 'Não informado');
+  assert.match(ratePercent('14.1500'), /14,15% a\.a\./);
+  assert.equal(ratePercent(undefined), 'Não informado');
+  assert.equal(coveragePercent(10000), '100%');
+  assert.equal(coveragePercent(null), 'Não calculada');
+});
+
+test('texto fixo de limite diz que é estimativa e não aprova ação', () => {
+  assert.match(IMPACT_BOUNDARY, /Estimativa/);
+  assert.match(IMPACT_BOUNDARY, /não aprova/);
+});
