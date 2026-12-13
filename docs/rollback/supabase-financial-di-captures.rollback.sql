@@ -8,6 +8,12 @@ alter table public.fin_job_runs add constraint fin_job_runs_job_check check(job 
 alter table public.fin_job_leases drop constraint if exists fin_job_leases_job_check;
 alter table public.fin_job_leases add constraint fin_job_leases_job_check check(job in
   ('renewals','contract_milestones','approval_deadlines','webhooks','email_outbox','retention','data_exports','offboarding','opportunities')) not valid;
+alter table public.fin_job_leases validate constraint fin_job_leases_job_check;
+do $$ begin
+  if not exists (select 1 from public.fin_job_runs where job in ('sgs_1','sgs_11','sgs_12','sgs_432')) then
+    alter table public.fin_job_runs validate constraint fin_job_runs_job_check;
+  end if;
+end $$;
 create or replace function public.fin_job_begin(p_job text, p_request_id text, p_started_at timestamptz, p_lease_seconds integer default 90)
 returns jsonb language plpgsql security definer set search_path = '' set lock_timeout = '1s' as $$
 declare v_id uuid; v_token uuid := gen_random_uuid(); v_expires timestamptz;

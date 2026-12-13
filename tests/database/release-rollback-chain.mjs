@@ -123,7 +123,7 @@ scenario('cópia de demo-pool-integrity-1: nove rollbacks versionados em cadeia,
   assert.equal(fingerprint(dbUrl('arandu_rc_pool')), poolFingerprint, 'origem: mesmo catálogo');
 });
 
-scenario('cadeia completa a partir de arandu-10-1: sete versionados, dois legados e reset só na cópia', () => {
+scenario('cadeia completa a partir de arandu-10-1: nove versionados, dois legados e reset só na cópia', () => {
   const url = copyOf('arandu_rc_arandu10', 'arandu_rc_t_mixed');
   const pending = pendingFrom(ORIGIN_ARANDU10);
   assert.equal(pending.length, 11);

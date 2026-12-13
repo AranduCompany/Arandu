@@ -123,7 +123,8 @@ try {
   assert.throws(() => assertSingleTransaction('begin;\ncommit;\nbegin;\ncommit;', 'x'), /ambíguo/);
   assert.throws(() => assertSingleTransaction('create index concurrently i on t(a);', 'x'), /não transacional/);
   assert.deepEqual(selectPendingSections(sections, 'financial-lab-scenarios-1').map((s) => s.file), ['docs/supabase-financial-split-award-approval.sql', 'docs/supabase-financial-award-group-contracts.sql', 'docs/supabase-financial-di-captures.sql']);
-  assert.equal(selectPendingSections(sections, 'financial-split-award-approval-1').length, 1);
+  assert.equal(selectPendingSections(sections, 'financial-split-award-approval-1').length, 2);
+  assert.deepEqual(selectPendingSections(sections, 'financial-award-group-contracts-1').map((s) => s.file), ['docs/supabase-financial-di-captures.sql']);
   assert.throws(() => selectPendingSections(sections, 'financial-di-captures-1'), /Nenhuma migration pendente/);
   assert.throws(() => selectPendingSections(sections, 'financial-unknown-9'), /desconhecido/);
   console.log('Release migration guard: lock, marcador real, rollback integral e seleção pendente aprovados em PostgreSQL real.');
