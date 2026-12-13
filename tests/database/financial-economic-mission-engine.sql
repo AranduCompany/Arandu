@@ -408,3 +408,70 @@ do $$ begin
 end $$;
 reset role;
 rollback;
+
+-- Monitor com retentativa persistente: erro de projeção na primeira entidade
+-- não impede outra entidade; o histórico é append-only, sem alterar a captura.
+begin;
+do $$
+declare
+  a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid();
+  o1 uuid:=gen_random_uuid(); o2 uuid:=gen_random_uuid();
+  e1 uuid:=gen_random_uuid(); e2 uuid:=gen_random_uuid();
+  bank uuid:=gen_random_uuid(); f uuid:=gen_random_uuid();
+  p1 uuid; p2 uuid; h1 text:=replace(gen_random_uuid()::text,'-','')||repeat('a',32);
+  h2 text:=replace(gen_random_uuid()::text,'-','')||repeat('b',32);
+  l jsonb; r jsonb; worker uuid; token uuid;
+begin
+  insert into auth.users(id,email) values(a,a||'@example.invalid'),(b,b||'@example.invalid');
+  insert into public.fin_organizations(id,legal_name,kind,created_by)
+    values(o1,'Monitor A','BUYER',a),(o2,'Monitor B','BUYER',b);
+  insert into public.fin_legal_entities(id,organization_id,legal_name,created_by)
+    values(e1,o1,'Unidade A',a),(e2,o2,'Unidade B',b);
+  insert into public.fin_members(organization_id,user_id,role) values(o1,a,'admin'),(o2,b,'admin');
+  insert into public.fin_providers(id,organization_id,name,kind,created_by) values(bank,o1,'Banco teste','bank',a);
+  insert into public.fin_facilities(id,organization_id,provider_id,kind,name,created_by,legal_entity_id,indexer,starts_on,maturity_on,principal_amount)
+    values(f,o1,bank,'term_loan','Giro',a,e1,'cdi','2026-01-01','2027-01-01',100000);
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  p1:=public.fin_di_policy(o1,e1,true,500,'nenhum',null);
+  perform set_config('request.jwt.claim.sub','',true);
+  insert into public.fin_di_captures(requested_from,requested_through,collected_at,origin_url,rows,content_hash)
+    values('2026-01-01','2026-01-01',clock_timestamp(),'synthetic','[{"data":"01/01/2026","valor":"0.05"}]',h1);
+  -- Histórico legado incompatível com jsonb_each: erro real na reconstrução
+  -- do snapshot h1. Em h2 o histórico já é anterior ao corte.
+  insert into public.fin_facility_history(organization_id,facility_id,changed_by,changed_at,previous,current)
+    values(o1,f,a,clock_timestamp(),'[]','{}');
+  perform set_config('request.jwt.claim.sub',b::text,true);
+  p2:=public.fin_di_policy(o2,e2,true,500,'nenhum',null);
+  perform set_config('request.jwt.claim.sub','',true);
+  insert into public.fin_di_captures(requested_from,requested_through,collected_at,origin_url,rows,content_hash)
+    values('2026-01-02','2026-01-02',clock_timestamp(),'synthetic','[{"data":"02/01/2026","valor":"0.05"}]',h2);
+  l:=public.fin_job_begin('sgs_12','monitor-retry-test',clock_timestamp(),90);
+  worker:=(l->>'run_id')::uuid; token:=(l->>'lease_token')::uuid;
+  r:=public.fin_di_monitor_next(worker,token);
+  if r->>'assessment_failed' is distinct from 'true' then raise exception 'projection error not isolated: %',r; end if;
+  if not exists(select 1 from public.fin_events where organization_id=o1 and legal_entity_id=e1
+    and event_type='di_monitor_retry' and metadata->>'capture'=h1 and metadata->>'attempts'='1'
+    and (metadata->>'retry_after')::timestamptz>clock_timestamp()) then raise exception 'missing retry'; end if;
+  if public.fin_di_monitor_record(worker,token,p1,h1,'{"status":"assessment_failed","exposures":[]}') then raise exception 'same run retried'; end if;
+  r:=public.fin_di_monitor_next(worker,token);
+  if r->>'policy' is distinct from p2::text or r#>>'{current,content_hash}' is distinct from h2 then raise exception 'healthy entity blocked: %',r; end if;
+  if not public.fin_di_monitor_record(worker,token,p2,h2,'{"status":"first_capture","exposures":[]}') then raise exception 'healthy record failed'; end if;
+  if public.fin_di_monitor_next(worker,token) is not null then raise exception 'retry before due or out of order'; end if;
+  -- Simula a passagem do tempo e tentativas prévias, sem atualizar/remover
+  -- recibos. Evento sintético somente na transação de teste.
+  insert into public.fin_events(organization_id,entity_type,entity_id,event_type,happened_at,metadata)
+    values(o1,'legal_entity',e1,'di_monitor_retry',clock_timestamp(),
+      jsonb_build_object('policy',p1,'capture',h1,'run',gen_random_uuid(),'attempts',4,
+        'retry_after',clock_timestamp()-interval '1 second','status','assessment_retry'));
+  r:=public.fin_di_monitor_next(worker,token);
+  if r->>'assessment_failed' is distinct from 'true' then raise exception 'final attempt not isolated'; end if;
+  if not exists(select 1 from public.fin_events where organization_id=o1 and legal_entity_id=e1
+    and event_type='di_monitor_assessed' and metadata->>'capture'=h1
+    and metadata->>'status'='assessment_failed' and metadata->>'attempts'='5') then raise exception 'missing terminal receipt'; end if;
+  r:=public.fin_di_monitor_next(worker,token);
+  if r->>'policy' is distinct from p1::text or r#>>'{current,content_hash}' is distinct from h2 then raise exception 'later capture not resumed: %',r; end if;
+  if not public.fin_di_monitor_record(worker,token,p1,h2,'{"status":"unchanged","exposures":[]}') then raise exception 'later record failed'; end if;
+  if public.fin_di_monitor_next(worker,token) is not null then raise exception 'terminal item repeated'; end if;
+  if exists(select 1 from public.fin_events where organization_id in(o1,o2) and event_type='di_material') then raise exception 'failure emitted material event'; end if;
+end $$;
+rollback;

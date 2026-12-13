@@ -118,3 +118,20 @@ test('falha de cálculo isolada registra recibo sem impacto e permite processar 
   // Não avança sem confirmação de que o recibo foi gravado sob o fence.
   await assert.rejects(monitorDi(async name=>name==='fin_di_monitor_next'?broken:false,lease),/monitor write failed/);
 });
+
+test('recibo SQL de falha já persistido não é gravado duas vezes e a fila continua',async()=>{
+  const good=fixture(), lease={run_id:'job',lease_token:'token'};
+  good.previous=null;
+  const queue=[{assessment_failed:true},good], writes=[];
+  const call=async(name,args)=>{
+    assert.equal(args.p_run,lease.run_id);
+    assert.equal(args.p_lease,lease.lease_token);
+    if(name==='fin_di_monitor_next') return queue.shift()??null;
+    assert.equal(name,'fin_di_monitor_record');
+    writes.push(args.p_evidence);
+    return true;
+  };
+  assert.deepEqual(await monitorDi(call,lease),{evaluated:1,material:0,failed:1,pending:false});
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].status,'first_capture');
+});

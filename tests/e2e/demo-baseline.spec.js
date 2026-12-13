@@ -227,7 +227,10 @@ test('pós-contrato: implantação → covenants → performance → spend → q
 });
 
 test('responsáveis de tarefa no backend real: reatribuir, deixar sem responsável, recarregar, idempotência e recusas', async ({ page, browser, baseURL }) => {
-  await login(page, 'juliana');
+  // A sequência de leitura anterior consome a cota por conta da Juliana.
+  // A CFO já é administradora legítima da mesma empresa e reatribui tarefas
+  // no seed canônico. Use uma única sessão dela; preserve todos os writes reais.
+  await login(page, 'helena');
   await page.waitForFunction(() => Boolean(window.__aranduCtx?.organization?.id));
   const org = await page.evaluate(() => window.__aranduCtx.organization.id);
   await page.goto('/finance/tasks.html');
@@ -236,17 +239,19 @@ test('responsáveis de tarefa no backend real: reatribuir, deixar sem responsáv
   // Cada troca espera a resposta do servidor (PATCH) e a releitura da lista: nada de sucesso presumido.
   const assign = async (target, option) => {
     const saved = page.waitForResponse((r) => r.url().includes('/api/finance/tasks') && r.request().method() === 'PATCH');
+    const reloaded = page.waitForResponse((r) => r.url().includes('/api/finance/tasks?') && r.request().method() === 'GET');
     await target.selectOption(option);
-    expect((await saved).status()).toBe(200);
-    await page.waitForResponse((r) => r.url().includes('/api/finance/tasks?') && r.request().method() === 'GET');
+    const response = await saved;
+    expect(response.status(), 'PATCH real de atribuição, Retry-After: ' + (response.headers()['retry-after'] || 'ausente')).toBe(200);
+    expect((await reloaded).status(), 'releitura real após atribuição').toBe(200);
   };
   const taskId = (await row.getAttribute('id')).replace('task-', '');
   // Seed: criada para Rafael e reatribuída a Juliana pela CFO, pela API real. Uma
   // execução anterior interrompida pode ter deixado outro responsável: devolve antes.
-  if ((await select.locator('option:checked').textContent()) !== 'Juliana Ramos (você)') {
-    await assign(select, { label: 'Juliana Ramos (você)' });
+  if ((await select.locator('option:checked').textContent()) !== 'Juliana Ramos') {
+    await assign(select, { label: 'Juliana Ramos' });
   }
-  await expect(select.locator('option:checked')).toHaveText('Juliana Ramos (você)');
+  await expect(select.locator('option:checked')).toHaveText('Juliana Ramos');
   await expect(select.locator('option')).not.toContainText(['Carlos Tavares']);
   await assign(select, { label: 'Rafael Menezes' });
   await page.reload();
@@ -254,15 +259,11 @@ test('responsáveis de tarefa no backend real: reatribuir, deixar sem responsáv
   await assign(row.locator('select.task-assignee'), '');
   await page.goto('/finance/tasks.html?filtro=sem-responsavel');
   await expect(row).toBeVisible();
-  await assign(row.locator('select.task-assignee'), { label: 'Juliana Ramos (você)' });
+  await assign(row.locator('select.task-assignee'), { label: 'Juliana Ramos' });
 
-  // A quota de escrita financeira é por usuário. No mobile, Juliana foi usada
-  // pelas jornadas anteriores; outro membro autorizado testa idempotência
-  // isoladamente, SEM elevar limite, limpar estado nem ignorar resposta 429.
-  // Helena é admin na MESMA organização; as operações continuam usando API real.
-  const admin = await browser.newContext({ baseURL, ignoreHTTPSErrors: true });
-  const helena = await admin.newPage();
-  await login(helena, 'helena');
+  // Reutiliza a sessão real da CFO para idempotência, sem novo login, sem reset
+  // de quota, sem ignorar 429 e sem criar usuário apenas para o teste.
+  const helena = page;
   const write = (method, body) => helena.request.fetch('/api/finance/tasks', {
     method, data: body, headers: { Origin: new URL(baseURL).origin }
   });
@@ -328,5 +329,4 @@ test('responsáveis de tarefa no backend real: reatribuir, deixar sem responsáv
   const attention = helena.getByRole('dialog', { name: 'Atlas Bank' }).locator('.rel-attention');
   await expect(attention.locator('.milestone-row').first()).toBeVisible();
   await expect(attention.getByRole('button', { name: /(Iniciar|Retomar) renegociação/ })).toHaveCount(1);
-  await admin.close();
 });
