@@ -25,14 +25,18 @@ insert into public.fin_legal_entities(id,organization_id,legal_name,created_by) 
 const plan = JSON.stringify({ methodology: 'economic-mission-plan-v1', kind: 'debt_service_review', objective: 'Revisar a dívida DI (teste de concorrência).',
   facts: { as_of: new Date().toISOString().slice(0, 10) }, materiality: { material: true }, action: { type: 'create_internal_review_task', task_title: `Revisão concorrente ${p}` } });
 const fingerprint = 'ab'.repeat(32);
-const mission = JSON.parse(lastLine(sql(as(ANALYST, `select public.fin_economic_mission_propose('${ORG}','${ENT}',current_date,'${fingerprint}','{}','{}','${plan}'::jsonb)::text`)))).id;
+// O servidor atesta a leitura (papel privilegiado); o usuário consome com o próprio JWT.
+const attestReading = (user, fp, p) => (sql(`select public.fin_economic_mission_attest_reading('${user}','${ORG}','${ENT}',current_date,'${fp}','{}','{}','${p}'::jsonb)`));
+const attestExec = (user, id, fp) => (sql(`select public.fin_economic_mission_attest_execution('${user}',m.id,m.version,m.approved_plan_hash,'${fp}') from public.fin_economic_missions m where m.id='${id}'`));
+const mission = JSON.parse(lastLine(sql(as(ANALYST, `select public.fin_economic_mission_propose('${attestReading(ANALYST, fingerprint, plan)}')::text`)))).id;
 sql(as(ADMIN, `select public.fin_economic_mission_decide('${mission}',1,public.fin_economic_mission_plan_hash('${plan}'::jsonb),'approve')`));
 
-async function claim(user) {
-  const { stdout } = await run('psql', [db, '-XAtq', '-v', 'ON_ERROR_STOP=1', '-c', as(user, `select public.fin_economic_mission_claim('${mission}','${fingerprint}')::text`)], { timeout: 15000 });
+async function claim(user, attestation) {
+  const { stdout } = await run('psql', [db, '-XAtq', '-v', 'ON_ERROR_STOP=1', '-c', as(user, `select public.fin_economic_mission_claim('${mission}','${attestation}')::text`)], { timeout: 15000 });
   return JSON.parse(lastLine(stdout));
 }
-const results = await Promise.all([claim(M1), claim(M2), claim(M1), claim(M2)]);
+const evidence = [M1, M2, M1, M2].map((user) => [user, attestExec(user, mission, fingerprint)]);
+const results = await Promise.all(evidence.map(([user, attestation]) => claim(user, attestation)));
 const winners = results.filter((row) => row.ok === true);
 assert.equal(winners.length, 1, `exactly one executor holds the lease: ${JSON.stringify(results)}`);
 assert.ok(results.filter((row) => row.ok === false).every((row) => row.reason === 'lease_held'));
@@ -53,12 +57,13 @@ assert.equal(sql(`select state from public.fin_economic_missions where id='${mis
 // Revogação concorrente com execução: as duas transações disputam a trava da missão; exatamente
 // uma vence. Se a revogação vence, não há lease nem tarefa; se a execução vence, a revogação é recusada.
 const plan2 = plan.replace(`Revisão concorrente ${p}`, `Revisão revogável ${p}`);
-const second = JSON.parse(lastLine(sql(as(ANALYST, `select public.fin_economic_mission_propose('${ORG}','${ENT}',current_date,'${'cd'.repeat(32)}','{}','{}','${plan2}'::jsonb)::text`)))).id;
+const second = JSON.parse(lastLine(sql(as(ANALYST, `select public.fin_economic_mission_propose('${attestReading(ANALYST, 'cd'.repeat(32), plan2)}')::text`)))).id;
 sql(as(ADMIN, `select public.fin_economic_mission_decide('${second}',1,public.fin_economic_mission_plan_hash('${plan2}'::jsonb),'approve')`));
+const raceEvidence = attestExec(M1, second, 'cd'.repeat(32));
 const attempt = (user, body) => run('psql', [db, '-XAtq', '-v', 'ON_ERROR_STOP=1', '-c', as(user, body)], { timeout: 15000 }).then(({ stdout }) => ({ ok: true, stdout }), (error) => ({ ok: false, stderr: String(error.stderr) }));
 const [revoke, race] = await Promise.all([
   attempt(ADMIN, `select public.fin_economic_mission_cancel('${second}',2,'revogação concorrente')::text`),
-  attempt(M1, `select public.fin_economic_mission_claim('${second}','${'cd'.repeat(32)}')::text`)
+  attempt(M1, `select public.fin_economic_mission_claim('${second}','${raceEvidence}')::text`)
 ]);
 const state = sql(`select state from public.fin_economic_missions where id='${second}'`);
 const claimed = race.ok && JSON.parse(lastLine(race.stdout)).ok === true;

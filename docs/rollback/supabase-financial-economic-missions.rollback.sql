@@ -12,10 +12,13 @@ update public.fin_tasks set related_type = null, related_id = null where related
 drop function if exists public.fin_economic_mission_verify(uuid, bigint, uuid);
 drop function if exists public.fin_economic_mission_perform(uuid, bigint, uuid);
 drop function if exists public.fin_economic_mission_fenced(uuid, bigint, uuid);
-drop function if exists public.fin_economic_mission_claim(uuid, text, integer);
+drop function if exists public.fin_economic_mission_claim(uuid, uuid, integer);
 drop function if exists public.fin_economic_mission_cancel(uuid, integer, text);
 drop function if exists public.fin_economic_mission_decide(uuid, integer, text, text, text, integer);
-drop function if exists public.fin_economic_mission_propose(uuid, uuid, date, text, jsonb, jsonb, jsonb);
+drop function if exists public.fin_economic_mission_propose(uuid);
+drop function if exists public.fin_economic_mission_consume(uuid, text, uuid, uuid);
+drop function if exists public.fin_economic_mission_attest_execution(uuid, uuid, integer, text, text);
+drop function if exists public.fin_economic_mission_attest_reading(uuid, uuid, uuid, date, text, jsonb, jsonb, jsonb);
 drop function if exists public.fin_economic_mission_close(public.fin_economic_missions, text, text, jsonb);
 drop function if exists public.fin_economic_mission_lock(uuid, text[]);
 drop function if exists public.fin_economic_mission_event(public.fin_economic_missions, text, jsonb);
@@ -42,6 +45,7 @@ $$;
 revoke all on function public.fin_object_legal_entity(text, uuid) from public, anon, authenticated;
 
 drop table if exists public.fin_economic_missions;
+drop table if exists public.fin_economic_mission_attestations;
 
 update public.fin_settings set value = 'financial-award-group-contracts-1' where key = 'schema_version';
 

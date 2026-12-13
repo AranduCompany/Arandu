@@ -15,7 +15,44 @@
 --     reconciliação procura a tarefa pela chave antes de criar.
 --   * "completed" exige tarefa verificada e evidência (constraint), não retorno de função.
 --   * Eventos de transição ficam em fin_events (entity_type economic_mission).
+--   * Origem econômica atestada: proposta e primeira execução só aceitam uma
+--     atestação de uso único e curta, gravada pelo servidor (service_role) depois
+--     de recalcular a leitura. O usuário não lê nem escreve atestações; ele só as
+--     consome com o próprio JWT, que mantém identidade, papel e escopo de entidade.
 begin;
+
+-- Evidência de que o servidor recalculou a leitura agora. Só service_role grava;
+-- authenticated não lê, não escreve e não executa as funções de atestação.
+create table if not exists public.fin_economic_mission_attestations (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.fin_organizations(id),
+  legal_entity_id uuid not null,
+  purpose text not null check (purpose in ('propose','execute')),
+  actor_id uuid not null references auth.users(id),
+  mission_id uuid,
+  mission_version integer,
+  as_of date not null,
+  reading_fingerprint text not null check (reading_fingerprint ~ '^[a-f0-9]{64}$'),
+  plan jsonb check (plan is null or jsonb_typeof(plan) = 'object'),
+  plan_hash text not null check (plan_hash ~ '^[a-f0-9]{64}$'),
+  inputs jsonb not null default '{}'::jsonb check (jsonb_typeof(inputs) = 'object'),
+  origin jsonb not null default '{}'::jsonb check (jsonb_typeof(origin) = 'object'),
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  consumed_at timestamptz,
+  foreign key (organization_id, legal_entity_id) references public.fin_legal_entities(organization_id, id),
+  check (expires_at > created_at and expires_at <= created_at + interval '5 minutes'),
+  check ((purpose = 'propose') = (mission_id is null and mission_version is null and plan is not null))
+);
+create index if not exists fin_economic_mission_attestations_org_idx
+  on public.fin_economic_mission_attestations(organization_id, created_at desc);
+alter table public.fin_economic_mission_attestations enable row level security;
+alter table public.fin_economic_mission_attestations force row level security;
+revoke all on public.fin_economic_mission_attestations from public, anon, authenticated;
+grant select, insert, delete on public.fin_economic_mission_attestations to service_role;
+drop policy if exists fin_economic_mission_attestation_service on public.fin_economic_mission_attestations;
+create policy fin_economic_mission_attestation_service on public.fin_economic_mission_attestations
+  for all to service_role using (true) with check (true);
 
 create table if not exists public.fin_economic_missions (
   id uuid primary key default gen_random_uuid(),
@@ -45,6 +82,8 @@ create table if not exists public.fin_economic_missions (
   fence bigint not null default 0 check (fence >= 0),
   claimed_by uuid references auth.users(id),
   effect_key uuid not null default gen_random_uuid(),
+  proposal_attestation uuid not null references public.fin_economic_mission_attestations(id),
+  execution_attestation uuid references public.fin_economic_mission_attestations(id),
   task_id uuid,
   evidence jsonb,
   closed_reason text check (closed_reason is null or length(closed_reason) <= 80),
@@ -146,31 +185,90 @@ begin
   return r;
 end $$;
 
+-- ------------------------------------------------------------------ atestar (só servidor)
+-- O servidor grava aqui o que acabou de recalcular, em nome do usuário autenticado
+-- (p_actor vem da sessão verificada no servidor). Nada é decidido aqui: papel, escopo,
+-- segregação e estado são conferidos na RPC que consome a atestação, com o JWT do usuário.
+create or replace function public.fin_economic_mission_attest_reading(
+  p_actor uuid, p_org uuid, p_entity uuid, p_as_of date, p_fingerprint text, p_inputs jsonb, p_origin jsonb, p_plan jsonb)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare v_id uuid;
+begin
+  if p_actor is null or p_plan is null or jsonb_typeof(p_plan) <> 'object' then raise exception 'invalid mission'; end if;
+  if not exists (select 1 from public.fin_legal_entities e where e.organization_id = p_org and e.id = p_entity) then
+    raise exception 'invalid legal entity';
+  end if;
+  insert into public.fin_economic_mission_attestations(organization_id, legal_entity_id, purpose, actor_id, as_of,
+    reading_fingerprint, plan, plan_hash, inputs, origin, expires_at)
+  values (p_org, p_entity, 'propose', p_actor, p_as_of, p_fingerprint, p_plan, public.fin_economic_mission_plan_hash(p_plan),
+    coalesce(p_inputs, '{}'::jsonb), coalesce(p_origin, '{}'::jsonb), now() + interval '2 minutes')
+  returning id into v_id;
+  return v_id;
+end $$;
+
+create or replace function public.fin_economic_mission_attest_execution(
+  p_actor uuid, p_mission uuid, p_mission_version integer, p_plan_hash text, p_fingerprint text)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare m public.fin_economic_missions; v_id uuid;
+begin
+  select * into m from public.fin_economic_missions where id = p_mission;
+  if not found or p_actor is null or p_mission_version is null then raise exception 'mission not found'; end if;
+  insert into public.fin_economic_mission_attestations(organization_id, legal_entity_id, purpose, actor_id, mission_id,
+    mission_version, as_of, reading_fingerprint, plan_hash, expires_at)
+  values (m.organization_id, m.legal_entity_id, 'execute', p_actor, m.id, p_mission_version, m.as_of, p_fingerprint,
+    p_plan_hash, now() + interval '2 minutes')
+  returning id into v_id;
+  return v_id;
+end $$;
+
+-- Consome uma atestação: precisa ser do mesmo usuário, propósito, organização e entidade,
+-- estar dentro do prazo e ainda não usada. Recusa não altera nada.
+create or replace function public.fin_economic_mission_consume(p_attestation uuid, p_purpose text, p_org uuid, p_entity uuid)
+returns public.fin_economic_mission_attestations language plpgsql security definer set search_path = '' as $$
+declare a public.fin_economic_mission_attestations;
+begin
+  select * into a from public.fin_economic_mission_attestations where id = p_attestation for update;
+  if not found or a.purpose <> p_purpose or a.actor_id is distinct from auth.uid()
+     or a.organization_id <> p_org or a.legal_entity_id <> p_entity
+     or a.consumed_at is not null or a.expires_at <= now() then
+    raise exception 'mission attestation invalid';
+  end if;
+  update public.fin_economic_mission_attestations set consumed_at = now() where id = a.id returning * into a;
+  return a;
+end $$;
+
 -- ------------------------------------------------------------------ propor
-create or replace function public.fin_economic_mission_propose(
-  p_org uuid, p_entity uuid, p_as_of date, p_fingerprint text, p_inputs jsonb, p_origin jsonb, p_plan jsonb)
+-- A proposta não recebe plano, leitura nem origem do cliente: tudo vem da atestação
+-- que o servidor gravou depois de recalcular a leitura.
+create or replace function public.fin_economic_mission_propose(p_attestation uuid)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   m public.fin_economic_missions;
-  v_hash text;
-  v_objective text := p_plan->>'objective';
+  a public.fin_economic_mission_attestations;
+  p_org uuid; p_entity uuid; p_plan jsonb; v_hash text; v_origin jsonb;
 begin
-  if auth.uid() is null or not public.fin_has_role(p_org, array['admin','finance_manager','analyst']) then raise exception 'forbidden'; end if;
+  if auth.uid() is null then raise exception 'forbidden'; end if;
+  select organization_id, legal_entity_id into p_org, p_entity from public.fin_economic_mission_attestations where id = p_attestation;
+  if not found then raise exception 'mission attestation invalid'; end if;
+  if not public.fin_has_role(p_org, array['admin','finance_manager','analyst']) then raise exception 'forbidden'; end if;
   if not exists (select 1 from public.fin_organizations o where o.id = p_org and o.kind = 'BUYER') then raise exception 'forbidden'; end if;
   if not exists (select 1 from public.fin_legal_entities e where e.organization_id = p_org and e.id = p_entity and e.status = 'active')
      or not public.fin_entity_visible(p_org, p_entity) then raise exception 'invalid legal entity'; end if;
-  if p_as_of is null or p_as_of > current_date then raise exception 'invalid mission'; end if;
-  if p_fingerprint is null or p_fingerprint !~ '^[a-f0-9]{64}$' then raise exception 'invalid mission'; end if;
+  a := public.fin_economic_mission_consume(p_attestation, 'propose', p_org, p_entity);
+  p_plan := a.plan;
+  if a.as_of > current_date then raise exception 'invalid mission'; end if;
   if jsonb_typeof(p_plan) <> 'object' or p_plan->>'methodology' <> 'economic-mission-plan-v1'
      or p_plan->>'kind' <> 'debt_service_review'
      or p_plan#>>'{action,type}' <> 'create_internal_review_task'
      or coalesce(length(p_plan#>>'{action,task_title}'), 0) not between 2 and 200
      or (p_plan#>>'{materiality,material}') is distinct from 'true'
-     or (p_plan#>>'{facts,as_of}') is distinct from p_as_of::text
-     or octet_length(p_plan::text) > 32768 or octet_length(p_inputs::text) > 65536 then
+     or (p_plan#>>'{facts,as_of}') is distinct from a.as_of::text
+     or octet_length(p_plan::text) > 32768 or octet_length(a.inputs::text) > 65536 then
     raise exception 'invalid mission';
   end if;
-  v_hash := public.fin_economic_mission_plan_hash(p_plan);
+  v_hash := a.plan_hash;
+  v_origin := a.origin || jsonb_build_object('attestation', jsonb_build_object(
+    'id', a.id, 'attested_at', a.created_at, 'by', 'server', 'reading_fingerprint', a.reading_fingerprint));
 
   select * into m from public.fin_economic_missions
    where organization_id = p_org and legal_entity_id = p_entity and kind = 'debt_service_review'
@@ -178,7 +276,7 @@ begin
    for update;
   if found then
     -- Mesma leitura e mesmo plano: a proposta já existe (reenvio idempotente).
-    if m.reading_fingerprint = p_fingerprint and m.plan_hash = v_hash then
+    if m.reading_fingerprint = a.reading_fingerprint and m.plan_hash = v_hash then
       return jsonb_build_object('id', m.id, 'reused', true);
     end if;
     if m.state in ('executing','verifying') then raise exception 'mission in execution'; end if;
@@ -187,11 +285,11 @@ begin
   end if;
 
   insert into public.fin_economic_missions(organization_id, legal_entity_id, objective, origin, inputs, as_of,
-    reading_fingerprint, plan, plan_hash, materiality, proposed_by)
-  values (p_org, p_entity, v_objective, coalesce(p_origin, '{}'::jsonb), coalesce(p_inputs, '{}'::jsonb), p_as_of,
-    p_fingerprint, p_plan, v_hash, p_plan->'materiality', auth.uid())
+    reading_fingerprint, plan, plan_hash, materiality, proposed_by, proposal_attestation)
+  values (p_org, p_entity, p_plan->>'objective', v_origin, a.inputs, a.as_of,
+    a.reading_fingerprint, p_plan, v_hash, p_plan->'materiality', auth.uid(), a.id)
   returning * into m;
-  perform public.fin_economic_mission_event(m, 'mission_proposed', jsonb_build_object('plan_hash', v_hash, 'reading_fingerprint', p_fingerprint));
+  perform public.fin_economic_mission_event(m, 'mission_proposed', jsonb_build_object('plan_hash', v_hash, 'reading_fingerprint', a.reading_fingerprint, 'attestation_id', a.id));
   return jsonb_build_object('id', m.id, 'reused', false);
 end $$;
 
@@ -249,9 +347,9 @@ end $$;
 -- Passo 1: reivindica a execução. Revalida papel, escopo, prazo da aprovação, hash do
 -- plano e a leitura recalculada no servidor. Retorna lease e fence; resultados de
 -- recusa que mudam o estado (expirada, bloqueada) são gravados e devolvidos sem exceção.
-create or replace function public.fin_economic_mission_claim(p_mission uuid, p_fingerprint text, p_lease_seconds integer default 120)
+create or replace function public.fin_economic_mission_claim(p_mission uuid, p_attestation uuid, p_lease_seconds integer default 120)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare m public.fin_economic_missions; r public.fin_economic_missions;
+declare m public.fin_economic_missions; r public.fin_economic_missions; a public.fin_economic_mission_attestations; p_fingerprint text;
 begin
   m := public.fin_economic_mission_lock(p_mission, array['admin','finance_manager']);
   if p_lease_seconds is null or p_lease_seconds not between 10 and 600 then raise exception 'invalid mission'; end if;
@@ -263,6 +361,13 @@ begin
   end if;
   -- Antes de existir efeito, aprovação vencida e leitura mudada impedem a execução.
   if m.task_id is null then
+    -- Sem efeito ainda: a revalidação econômica é obrigatória e só vale atestada pelo
+    -- servidor para esta missão, nesta versão, neste plano aprovado, por quem executa.
+    a := public.fin_economic_mission_consume(p_attestation, 'execute', m.organization_id, m.legal_entity_id);
+    if a.mission_id <> m.id or a.mission_version <> m.version or a.plan_hash <> m.approved_plan_hash or a.as_of <> m.as_of then
+      raise exception 'mission attestation invalid';
+    end if;
+    p_fingerprint := a.reading_fingerprint;
     if m.approval_expires_at <= now() then
       r := public.fin_economic_mission_close(m, 'expired', 'approval_expired');
       return jsonb_build_object('ok', false, 'reason', 'approval_expired', 'state', r.state);
@@ -281,7 +386,8 @@ begin
      set state = case when m.state = 'approved' then 'executing' else m.state end,
          fence = fence + 1, lease_token = gen_random_uuid(),
          lease_expires_at = now() + make_interval(secs => p_lease_seconds),
-         claimed_by = auth.uid(), version = version + 1, updated_at = now()
+         claimed_by = auth.uid(), version = version + 1, updated_at = now(),
+         execution_attestation = coalesce(a.id, execution_attestation)
    where id = m.id returning * into r;
   perform public.fin_economic_mission_event(r, case when m.state = 'approved' then 'mission_execution_claimed' else 'mission_recovery_claimed' end,
     jsonb_build_object('from', m.state, 'previous_fence', m.fence));
@@ -316,6 +422,11 @@ begin
    order by t.created_at limit 1;
   if v_task is not null then
     v_reconciled := true;
+  elsif m.approval_expires_at <= now() then
+    -- A lease não prolonga a autorização: sem efeito anterior, aprovação vencida
+    -- entre a reivindicação e o efeito encerra a missão sem criar nada.
+    r := public.fin_economic_mission_close(m, 'expired', 'approval_expired_before_effect');
+    return jsonb_build_object('ok', false, 'reason', 'approval_expired', 'state', r.state);
   else
     insert into public.fin_tasks(organization_id, title, related_type, related_id, created_by, idempotency_key, idempotency_hash)
     values (m.organization_id, v_title, 'economic_mission', m.id, auth.uid(), m.effect_key,
@@ -325,7 +436,7 @@ begin
   update public.fin_economic_missions set task_id = v_task, state = 'verifying', version = version + 1, updated_at = now()
    where id = m.id returning * into r;
   perform public.fin_economic_mission_event(r, 'mission_effect_recorded', jsonb_build_object('task_id', v_task, 'reconciled', v_reconciled));
-  return jsonb_build_object('task_id', v_task, 'reconciled', v_reconciled, 'state', r.state);
+  return jsonb_build_object('ok', true, 'task_id', v_task, 'reconciled', v_reconciled, 'state', r.state);
 end $$;
 
 -- Passo 3: conclusão só com o efeito observado: a tarefa existe, está no escopo da
@@ -346,7 +457,8 @@ begin
   update public.fin_economic_missions
      set evidence = jsonb_build_object('task_id', t.id, 'task_created_at', t.created_at, 'task_created_by', t.created_by,
            'task_status_at_verification', t.status, 'effect_key', m.effect_key, 'verified_at', now(), 'verified_by', auth.uid(),
-           'fence', m.fence, 'approved_plan_hash', m.approved_plan_hash, 'reading_fingerprint', m.reading_fingerprint),
+           'fence', m.fence, 'approved_plan_hash', m.approved_plan_hash, 'reading_fingerprint', m.reading_fingerprint,
+           'proposal_attestation', m.proposal_attestation, 'execution_attestation', m.execution_attestation),
          state = 'completed', closed_reason = 'effect_verified', closed_at = now(),
          lease_token = null, lease_expires_at = null, version = version + 1, updated_at = now()
    where id = m.id returning * into r;
@@ -361,16 +473,21 @@ revoke all on function public.fin_economic_mission_event(public.fin_economic_mis
 revoke all on function public.fin_economic_mission_lock(uuid, text[]) from public, anon, authenticated;
 revoke all on function public.fin_economic_mission_close(public.fin_economic_missions, text, text, jsonb) from public, anon, authenticated;
 revoke all on function public.fin_economic_mission_fenced(uuid, bigint, uuid) from public, anon, authenticated;
-revoke all on function public.fin_economic_mission_propose(uuid, uuid, date, text, jsonb, jsonb, jsonb) from public, anon;
+revoke all on function public.fin_economic_mission_propose(uuid) from public, anon;
+revoke all on function public.fin_economic_mission_consume(uuid, text, uuid, uuid) from public, anon, authenticated;
+revoke all on function public.fin_economic_mission_attest_reading(uuid, uuid, uuid, date, text, jsonb, jsonb, jsonb) from public, anon, authenticated;
+revoke all on function public.fin_economic_mission_attest_execution(uuid, uuid, integer, text, text) from public, anon, authenticated;
+grant execute on function public.fin_economic_mission_attest_reading(uuid, uuid, uuid, date, text, jsonb, jsonb, jsonb) to service_role;
+grant execute on function public.fin_economic_mission_attest_execution(uuid, uuid, integer, text, text) to service_role;
 revoke all on function public.fin_economic_mission_decide(uuid, integer, text, text, text, integer) from public, anon;
 revoke all on function public.fin_economic_mission_cancel(uuid, integer, text) from public, anon;
-revoke all on function public.fin_economic_mission_claim(uuid, text, integer) from public, anon;
+revoke all on function public.fin_economic_mission_claim(uuid, uuid, integer) from public, anon;
 revoke all on function public.fin_economic_mission_perform(uuid, bigint, uuid) from public, anon;
 revoke all on function public.fin_economic_mission_verify(uuid, bigint, uuid) from public, anon;
-grant execute on function public.fin_economic_mission_propose(uuid, uuid, date, text, jsonb, jsonb, jsonb) to authenticated;
+grant execute on function public.fin_economic_mission_propose(uuid) to authenticated;
 grant execute on function public.fin_economic_mission_decide(uuid, integer, text, text, text, integer) to authenticated;
 grant execute on function public.fin_economic_mission_cancel(uuid, integer, text) to authenticated;
-grant execute on function public.fin_economic_mission_claim(uuid, text, integer) to authenticated;
+grant execute on function public.fin_economic_mission_claim(uuid, uuid, integer) to authenticated;
 grant execute on function public.fin_economic_mission_perform(uuid, bigint, uuid) to authenticated;
 grant execute on function public.fin_economic_mission_verify(uuid, bigint, uuid) to authenticated;
 

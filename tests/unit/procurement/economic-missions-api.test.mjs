@@ -9,7 +9,8 @@ import { handleFinance } from '../../../lib/api/domains/finance.mjs';
 
 process.env.SUPABASE_URL = 'https://supabase.example.invalid';
 process.env.SUPABASE_ANON_KEY = 'test-anon-key';
-delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-key';
+const ATTESTATION = '00000000-0000-4000-8000-0000000000aa';
 
 const ORG = '00000000-0000-4000-8000-0000000000b1';
 const ENT = '00000000-0000-4000-8000-00000000e0a1';
@@ -35,7 +36,7 @@ function sgsRows(url) {
 }
 
 globalThis.fetch = async (url, init) => {
-  const entry = { url: String(url), method: init?.method || 'GET', body: init?.body ? JSON.parse(init.body) : null };
+  const entry = { url: String(url), method: init?.method || 'GET', body: init?.body ? JSON.parse(init.body) : null, auth: new Headers(init?.headers || {}).get('authorization') || '' };
   sent.push(entry);
   if (entry.url.startsWith('https://api.bcb.gov.br/')) return Response.json(sgsRows(entry.url));
   let body = [];
@@ -44,6 +45,7 @@ globalThis.fetch = async (url, init) => {
   else if (entry.url.includes('fin_facilities?select=')) body = [{ id: FAC, organization_id: ORG, legal_entity_id: ENT, contract_id: CONTRACT, currency: 'BRL', indexer: 'cdi', spread_pct_year: '2.0000', status: 'active', name: 'CDI', created_at: '2026-01-01T00:00:00Z' }];
   else if (entry.url.includes('fin_contract_versions?select=')) body = [{ contract_id: CONTRACT, organization_id: ORG, version: 1, effective_from: '2026-01-01', recorded_at: '2026-01-02T10:00:00Z', terms: TERMS }];
   else if (entry.url.includes('fin_facility_balances?select=')) body = [{ facility_id: FAC, organization_id: ORG, as_of: '2026-09-30', recorded_at: '2026-10-01T09:00:00Z', outstanding_amount: '2500000.00' }];
+  else if (entry.url.includes('rpc/fin_economic_mission_attest_')) body = ATTESTATION;
   else if (entry.url.includes('rpc/fin_economic_mission_propose')) body = { id: MISSION, reused: false };
   else if (entry.url.includes('rpc/fin_economic_mission_claim')) body = claimAnswer;
   else if (entry.url.includes('fin_economic_missions?select=')) body = missionRow ? [missionRow] : [];
@@ -70,8 +72,16 @@ test('propor: plano, impressão digital e materialidade vêm do servidor, não d
     plan: { action: { type: 'transfer_funds' } }, p_fingerprint: 'f'.repeat(64), materiality: { material: true }
   });
   assert.equal(result.status, 201);
-  const call = sent.find((entry) => entry.url.includes('rpc/fin_economic_mission_propose'));
-  assert.ok(call, 'RPC de proposta chamada');
+  // A leitura calculada vai só na atestação do servidor; a proposta do usuário leva apenas a evidência.
+  const call = sent.find((entry) => entry.url.includes('rpc/fin_economic_mission_attest_reading'));
+  const propose = sent.find((entry) => entry.url.includes('rpc/fin_economic_mission_propose'));
+  assert.ok(call && propose, 'atestação e proposta chamadas');
+  assert.deepEqual(propose.body, { p_attestation: ATTESTATION });
+  assert.equal(propose.auth, 'Bearer user-jwt', 'proposta com a identidade do usuário');
+  assert.equal(call.auth, 'Bearer test-service-key', 'atestação só com a chave do servidor');
+  assert.equal(call.body.p_actor, ACTOR, 'atestação em nome do usuário da sessão');
+  assert.equal(call.body.p_origin.provenance.trigger.includes('manual'), true);
+  assert.ok(sent.indexOf(call) < sent.indexOf(propose));
   assert.equal(call.body.p_plan.action.type, 'create_internal_review_task');
   assert.match(call.body.p_fingerprint, /^[a-f0-9]{64}$/);
   assert.notEqual(call.body.p_fingerprint, 'f'.repeat(64));
@@ -97,9 +107,15 @@ test('executar: leitura recalculada; recusa do banco interrompe antes do efeito'
   const result = await request('POST', 'economic-missions/execute', { organization_id: ORG, mission_id: MISSION });
   assert.equal(result.status, 409);
   assert.equal(result.body.reason, 'economic_context_changed');
+  const attest = sent.find((entry) => entry.url.includes('rpc/fin_economic_mission_attest_execution'));
   const claim = sent.find((entry) => entry.url.includes('rpc/fin_economic_mission_claim'));
-  assert.match(claim.body.p_fingerprint, /^[a-f0-9]{64}$/);
-  assert.notEqual(claim.body.p_fingerprint, 'a'.repeat(64), 'fingerprint recalculado, não copiado da missão');
+  assert.equal(claim.body.p_attestation, ATTESTATION);
+  assert.equal(claim.body.p_fingerprint, undefined, 'o cliente não envia leitura ao banco');
+  assert.equal(claim.auth, 'Bearer user-jwt');
+  assert.equal(attest.auth, 'Bearer test-service-key');
+  assert.deepEqual([attest.body.p_actor, attest.body.p_mission, attest.body.p_mission_version], [ACTOR, MISSION, 2]);
+  assert.match(attest.body.p_fingerprint, /^[a-f0-9]{64}$/);
+  assert.notEqual(attest.body.p_fingerprint, 'a'.repeat(64), 'fingerprint recalculado, não copiado da missão');
   assert.ok(sent.some((entry) => entry.url.startsWith('https://api.bcb.gov.br/')), 'série consultada de novo');
   assert.equal(sent.some((entry) => entry.url.includes('rpc/fin_economic_mission_perform')), false, 'nenhum efeito');
 });
@@ -107,4 +123,17 @@ test('executar: leitura recalculada; recusa do banco interrompe antes do efeito'
 test('decidir exige versão e hash exibidos', async () => {
   const result = await request('POST', 'economic-missions/decide', { organization_id: ORG, mission_id: MISSION, decision: 'approve' }).catch((error) => ({ status: error.status, body: { code: error.code } }));
   assert.equal(result.status, 400);
+});
+
+test('sem chave do servidor não há revalidação: nada é proposto', async () => {
+  sent = [];
+  const saved = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  try {
+    const result = await request('POST', `economic-missions/propose?organization_id=${ORG}&legal_entity_id=${ENT}&as_of=${TODAY}`, {
+      shock_pp: '1.0000', premises, threshold_amount: '1000.00', threshold_source: 'Política de tesouraria'
+    }).catch((error) => ({ status: error.status, body: { code: error.code } }));
+    assert.equal(result.status, 503);
+    assert.equal(sent.some((entry) => entry.url.includes('rpc/fin_economic_mission_propose')), false);
+  } finally { process.env.SUPABASE_SERVICE_ROLE_KEY = saved; }
 });

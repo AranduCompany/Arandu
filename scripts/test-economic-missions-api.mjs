@@ -1,6 +1,7 @@
 // Missão econômica supervisionada (ARA-43) de ponta a ponta na API, contra PostgreSQL real e
-// PostgREST real, com JWT de usuário e RLS — o mesmo caminho do produto, sem credencial
-// privilegiada. Só a série do BCB (SGS 12) é fixture sintética rotulada; contratos, saldos,
+// PostgREST real, com JWT de usuário e RLS — o mesmo caminho do produto. A única credencial
+// privilegiada é a do servidor para gravar a atestação da leitura recalculada (service_role),
+// e a suíte prova que um usuário autenticado chamando o PostgREST direto não a contorna. Só a série do BCB (SGS 12) é fixture sintética rotulada; contratos, saldos,
 // missão, aprovação, lease, tarefa e verificação são gravados e lidos no banco.
 //
 // Uso: ARANDU_DATABASE_TEST_URL=postgresql://postgres:postgres@localhost:5432/postgres \
@@ -79,7 +80,7 @@ const jwt = (sub, role = 'authenticated') => {
 };
 process.env.SUPABASE_URL = `http://127.0.0.1:${proxy.address().port}`;
 process.env.SUPABASE_ANON_KEY = jwt(null, 'anon');
-delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+process.env.SUPABASE_SERVICE_ROLE_KEY = jwt(null, 'service_role');
 for (let n = 0; n < 50; n++) {
   try { if ((await fetch(`http://127.0.0.1:${port}/`)).ok) break; } catch {}
   await new Promise((resolve) => setTimeout(resolve, 200));
@@ -115,6 +116,16 @@ const reading = { shock_pp: '1.0000', premises: { [FACILITY]: { startDate: today
 const propose = (user, extra = {}) => call(user, 'POST', `economic-missions/propose?${scope}`, { ...reading, threshold_amount: '1000.00', threshold_source: 'Política de tesouraria (sintética)', ...extra });
 const taskCount = () => Number(psql(`select count(*) from public.fin_tasks where related_type='economic_mission'`));
 const results = [];
+// PostgREST direto, como um usuário autenticado (ou o servidor) faria sem passar pela API.
+const direct = async (token, path, { method = 'POST', body } = {}) => {
+  const r = await realFetch(`${process.env.SUPABASE_URL}/rest/v1/${path}`, { method, headers: { apikey: process.env.SUPABASE_ANON_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const text = await r.text();
+  return { status: r.status, body: text ? JSON.parse(text) : null };
+};
+const asUser = (user, name, body) => direct(jwt(user), `rpc/${name}`, { body });
+const asServer = async (name, body) => { const r = await direct(process.env.SUPABASE_SERVICE_ROLE_KEY, `rpc/${name}`, { body }); assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body; };
+const attestExec = (actor, m, fingerprint = m.reading_fingerprint) => asServer('fin_economic_mission_attest_execution', { p_actor: actor, p_mission: m.id, p_mission_version: m.version, p_plan_hash: m.approved_plan_hash, p_fingerprint: fingerprint });
+const refused = (r, pattern) => { assert.ok(r.status >= 400, JSON.stringify(r)); assert.match(String(r.body?.message || ''), pattern); };
 const step = async (name, fn) => { await fn(); results.push(name); };
 
 let mission;
@@ -137,6 +148,8 @@ await step('missão criada a partir da leitura recalculada no servidor', async (
   assert.equal(mission.state, 'proposed'); assert.equal(mission.plan.action.type, 'create_internal_review_task');
   assert.notEqual(mission.reading_fingerprint, 'f'.repeat(64), 'fingerprint do cliente ignorado');
   assert.equal(mission.origin.series, 'BCB SGS 12'); assert.equal(mission.as_of, today);
+  assert.equal(mission.origin.attestation.by, 'server'); assert.equal(mission.origin.attestation.reading_fingerprint, mission.reading_fingerprint);
+  assert.match(mission.origin.provenance.trigger, /manual/);
   assert.ok(Number(mission.plan.estimates.delta_installments) > 1000);
   const again = await propose(ANALYST);
   assert.equal(again.body.reused, true); assert.equal(again.body.mission.id, mission.id);
@@ -210,8 +223,7 @@ await step('falha após o efeito e antes da confirmação: reconciliação sem d
   const m = await approveNew({ shock_pp: '3.5000' });
   // Executor A reivindica e cria a tarefa pelo PostgREST, e "morre" antes de verificar.
   const rpc = async (name, body) => (await realFetch(`${process.env.SUPABASE_URL}/rest/v1/rpc/${name}`, { method: 'POST', headers: { apikey: process.env.SUPABASE_ANON_KEY, Authorization: `Bearer ${jwt(MANAGER)}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
-  const fingerprint = m.reading_fingerprint;
-  const claim = await rpc('fin_economic_mission_claim', { p_mission: m.id, p_fingerprint: fingerprint, p_lease_seconds: 60 });
+  const claim = await rpc('fin_economic_mission_claim', { p_mission: m.id, p_attestation: await attestExec(MANAGER, m), p_lease_seconds: 60 });
   assert.equal(claim.ok, true, JSON.stringify(claim));
   const effect = await rpc('fin_economic_mission_perform', { p_mission: m.id, p_fence: claim.fence, p_token: claim.lease_token });
   assert.equal(taskCount(), 2);
@@ -225,6 +237,77 @@ await step('falha após o efeito e antes da confirmação: reconciliação sem d
   // O executor antigo, com fence antigo, não consegue mais agir.
   const stale = await rpc('fin_economic_mission_verify', { p_mission: m.id, p_fence: claim.fence, p_token: claim.lease_token });
   assert.match(stale.message, /mission lease invalid/);
+});
+await step('P0: usuário autenticado não atesta, não lê nem grava atestação pelo PostgREST', async () => {
+  const forged = { p_actor: ANALYST, p_org: ORG, p_entity: ENT, p_as_of: today, p_fingerprint: 'f'.repeat(64), p_inputs: {}, p_origin: { forged: true },
+    p_plan: { ...mission.plan, estimates: { delta_installments: '99999999.00' }, action: { ...mission.plan.action, task_title: 'Plano fabricado' } } };
+  for (const user of [ANALYST, MANAGER, ADMIN]) {
+    refused(await asUser(user, 'fin_economic_mission_attest_reading', forged), /permission denied/);
+    refused(await asUser(user, 'fin_economic_mission_attest_execution', { p_actor: user, p_mission: mission.id, p_mission_version: 1, p_plan_hash: 'a'.repeat(64), p_fingerprint: 'a'.repeat(64) }), /permission denied/);
+  }
+  refused(await direct(jwt(ADMIN), 'fin_economic_mission_attestations?select=id', { method: 'GET' }), /permission denied/);
+  refused(await direct(jwt(ANALYST), 'fin_economic_mission_attestations', { body: { organization_id: ORG, legal_entity_id: ENT, purpose: 'propose', actor_id: ANALYST, as_of: today, reading_fingerprint: 'f'.repeat(64), plan: forged.p_plan, plan_hash: 'f'.repeat(64), expires_at: new Date(Date.now() + 60000).toISOString() } }), /permission denied/);
+  refused(await direct(jwt(ADMIN), 'fin_economic_missions', { body: { organization_id: ORG } }), /permission denied/);
+  refused(await asUser(ANALYST, 'fin_economic_mission_propose', { p_attestation: crypto.randomUUID() }), /mission attestation invalid/);
+  // A assinatura antiga, com plano e leitura do cliente, não existe mais.
+  const legacy = await asUser(ANALYST, 'fin_economic_mission_propose', { p_org: ORG, p_entity: ENT, p_as_of: today, p_fingerprint: 'f'.repeat(64), p_inputs: {}, p_origin: {}, p_plan: forged.p_plan });
+  assert.ok(legacy.status >= 400);
+  assert.equal(psql(`select count(*) from public.fin_economic_missions where plan#>>'{action,task_title}'='Plano fabricado'`), '0');
+});
+await step('P0: evidência alheia, antiga ou reutilizada é recusada; a legítima vale uma vez', async () => {
+  // Atestação feita para o analista, mas consumida por outro usuário.
+  const forAnalyst = await asServer('fin_economic_mission_attest_reading', { p_actor: ANALYST, p_org: ORG, p_entity: ENT, p_as_of: today, p_fingerprint: 'e'.repeat(64), p_inputs: {}, p_origin: {}, p_plan: mission.plan });
+  refused(await asUser(MANAGER, 'fin_economic_mission_propose', { p_attestation: forAnalyst }), /mission attestation invalid/);
+  // Atestação de outra organização/entidade: o analista não tem papel lá.
+  const otherOrg = await asServer('fin_economic_mission_attest_reading', { p_actor: ANALYST, p_org: OTHER_ORG, p_entity: OTHER_ENT, p_as_of: today, p_fingerprint: 'e'.repeat(64), p_inputs: {}, p_origin: {}, p_plan: mission.plan });
+  refused(await asUser(ANALYST, 'fin_economic_mission_propose', { p_attestation: otherOrg }), /forbidden/);
+  // Entidade de outra organização dentro de uma atestação da organização: recusada já na gravação.
+  const crossed = await direct(process.env.SUPABASE_SERVICE_ROLE_KEY, 'rpc/fin_economic_mission_attest_reading', { body: { p_actor: ANALYST, p_org: ORG, p_entity: OTHER_ENT, p_as_of: today, p_fingerprint: 'e'.repeat(64), p_inputs: {}, p_origin: {}, p_plan: mission.plan } });
+  refused(crossed, /invalid legal entity/);
+  // A evidência que originou a missão concluída não serve para nada de novo.
+  refused(await asUser(ANALYST, 'fin_economic_mission_propose', { p_attestation: mission.origin.attestation.id }), /mission attestation invalid/);
+  // Vencida.
+  const expired = await asServer('fin_economic_mission_attest_reading', { p_actor: ANALYST, p_org: ORG, p_entity: ENT, p_as_of: today, p_fingerprint: 'e'.repeat(64), p_inputs: {}, p_origin: {}, p_plan: mission.plan });
+  psql(`update public.fin_economic_mission_attestations set created_at = now() - interval '3 minutes', expires_at = now() - interval '1 minute' where id='${expired}'`);
+  refused(await asUser(ANALYST, 'fin_economic_mission_propose', { p_attestation: expired }), /mission attestation invalid/);
+});
+await step('P0: chamada direta ao claim não contorna a revalidação econômica', async () => {
+  const m = await approveNew({ shock_pp: '5.0000' });
+  const other = (await call(MANAGER, 'GET', `economic-missions?organization_id=${ORG}&mission_id=${mission.id}`)).body.mission;
+  refused(await asUser(MANAGER, 'fin_economic_mission_claim', { p_mission: m.id, p_attestation: null }), /mission attestation invalid/);
+  refused(await asUser(MANAGER, 'fin_economic_mission_claim', { p_mission: m.id, p_attestation: crypto.randomUUID() }), /mission attestation invalid/);
+  // A assinatura antiga, com fingerprint copiado da missão, não existe mais.
+  assert.ok((await asUser(MANAGER, 'fin_economic_mission_claim', { p_mission: m.id, p_fingerprint: m.reading_fingerprint })).status >= 400);
+  // Evidência de outra missão, de versão anterior, de outro usuário e de proposta.
+  refused(await asUser(MANAGER, 'fin_economic_mission_claim', { p_mission: m.id, p_attestation: await attestExec(MANAGER, { ...other, approved_plan_hash: m.approved_plan_hash, version: m.version }) }), /mission attestation invalid/);
+  refused(await asUser(MANAGER, 'fin_economic_mission_claim', { p_mission: m.id, p_attestation: await attestExec(MANAGER, { ...m, version: m.version - 1 }) }), /mission attestation invalid/);
+  refused(await asUser(ADMIN, 'fin_economic_mission_claim', { p_mission: m.id, p_attestation: await attestExec(MANAGER, m) }), /mission attestation invalid/);
+  refused(await asUser(MANAGER, 'fin_economic_mission_claim', { p_mission: m.id, p_attestation: m.origin.attestation.id }), /mission attestation invalid/);
+  assert.equal(psql(`select state from public.fin_economic_missions where id='${m.id}'`), 'approved', 'evidência recusada não muda nada');
+  // A legítima vale uma vez; replay da mesma evidência é recusado.
+  const ok = await attestExec(MANAGER, m);
+  const claim = await asUser(MANAGER, 'fin_economic_mission_claim', { p_mission: m.id, p_attestation: ok, p_lease_seconds: 60 });
+  assert.equal(claim.body.ok, true, JSON.stringify(claim.body));
+  psql(`update public.fin_economic_missions set lease_expires_at = now() - interval '1 second' where id='${m.id}'`);
+  refused(await asUser(MANAGER, 'fin_economic_mission_claim', { p_mission: m.id, p_attestation: ok }), /mission attestation invalid/);
+  // Revogação concorrente com a execução reivindicada: recusada, sem efeito; a API conclui depois.
+  const revoke = await call(ADMIN, 'POST', 'economic-missions/cancel', { organization_id: ORG, mission_id: m.id, version: Number(psql(`select version from public.fin_economic_missions where id='${m.id}'`)) });
+  assert.equal(revoke.status, 409); assert.equal(revoke.body.code, 'mission_in_execution');
+  const done = await call(MANAGER, 'POST', 'economic-missions/execute', { organization_id: ORG, mission_id: m.id });
+  assert.equal(done.status, 200, JSON.stringify(done.body)); assert.equal(done.body.mission.state, 'completed');
+  assert.ok(done.body.mission.evidence.execution_attestation);
+  assert.equal(psql(`select count(*) from public.fin_tasks where related_id='${m.id}'`), '1');
+});
+await step('P1: aprovação vencida entre claim e perform não cria efeito', async () => {
+  const m = await approveNew({ shock_pp: '5.5000' });
+  const before = taskCount();
+  const claim = await asUser(MANAGER, 'fin_economic_mission_claim', { p_mission: m.id, p_attestation: await attestExec(MANAGER, m), p_lease_seconds: 600 });
+  assert.equal(claim.body.ok, true);
+  psql(`update public.fin_economic_missions set approval_expires_at = now() - interval '1 second' where id='${m.id}'`);
+  const effect = await asUser(MANAGER, 'fin_economic_mission_perform', { p_mission: m.id, p_fence: claim.body.fence, p_token: claim.body.lease_token });
+  assert.equal(effect.body.ok, false); assert.equal(effect.body.reason, 'approval_expired');
+  assert.equal(psql(`select state||':'||closed_reason from public.fin_economic_missions where id='${m.id}'`), 'expired:approval_expired_before_effect');
+  assert.equal(taskCount(), before, 'nenhuma tarefa');
 });
 await step('rejeição encerra sem execução', async () => {
   const p = await propose(ANALYST, { shock_pp: '4.0000' });

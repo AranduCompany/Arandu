@@ -43,6 +43,19 @@ jobs:
           ARANDU_DATABASE_TEST_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: npm run test:database
 
+      # Missão econômica (ARA-43): API real contra PostgreSQL e PostgREST reais, incluindo
+      # chamadas diretas de usuário autenticado ao PostgREST. Binário oficial fixado por hash.
+      - name: Economic mission API against real PostgREST
+        env:
+          ARANDU_DATABASE_TEST_URL: postgresql://postgres:postgres@localhost:5432/postgres
+          POSTGREST_SHA256: cfed98394d6f81a96a37225fe0792a6b0094c62dcde04009e6c5c9d2fddfb0bc
+        run: |
+          dir="$(mktemp -d)"
+          curl -fsSL --retry 3 -o "$dir/postgrest.tar.xz" https://github.com/PostgREST/postgrest/releases/download/v12.2.9/postgrest-v12.2.9-linux-static-x86-64.tar.xz
+          echo "$POSTGREST_SHA256  $dir/postgrest.tar.xz" | sha256sum -c -
+          tar -xJf "$dir/postgrest.tar.xz" -C "$dir"
+          POSTGREST_BIN="$dir/postgrest" npm run test:economic-missions-api
+
       - name: Prepare signed Ubuntu archive for recovery tools
         run: sudo "$(command -v node)" scripts/configure-ci-apt.mjs
 

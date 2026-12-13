@@ -1,6 +1,6 @@
 # Contrato de missão supervisionada (ARA-43)
 
-Status: **M1 — código e testes** (migration `docs/supabase-financial-economic-missions.sql`, RPCs `fin_economic_mission_*`, rota `/api/finance/economic-missions`, painel na tela de impacto). Migration **não aplicada** em Demo nem Production; nenhuma capacidade hospedada é declarada. Ver seção 8 para o mapeamento entre esta especificação e o que opera.
+Status: **M1 — código e testes** (migration `docs/supabase-financial-economic-missions.sql`, RPCs `fin_economic_mission_*`, rota `/api/finance/economic-missions`, painel na tela de impacto). Migration **não aplicada** em Demo nem Production; nenhuma capacidade hospedada é declarada. A seção 8 descreve a fronteira de confiança e a seção 9, o mapeamento entre esta especificação e o que opera.
 
 Referências: `docs/ARANDU_AUTONOMOUS_ECONOMIC_INTELLIGENCE.md` (ciclo evento → exposição → impacto → cenário → missão → verificação), `docs/ECONOMIC_TWIN_DI_ADR.md`, `docs/ECONOMIC_INTEGRATED_READING.md` (leitura que a missão consumirá), `docs/FINANCIAL_PRODUCT_BOUNDARIES.md`.
 
@@ -93,10 +93,29 @@ Estado atual: M1. Para subir de maturidade, a ordem é: implementação com test
 
 - Só existe a ação `create_internal_review_task` (tarefa interna em `fin_tasks`). Nenhum efeito externo, movimentação ou renegociação.
 - Não há cálculo de covenant nem de fluxo de caixa; a proposta só usa o que a leitura integrada calcula.
-- A leitura é recomputada no servidor e só é reproduzível no mesmo `as_of`. Um usuário autenticado com papel de proposição pode chamar a RPC de proposta diretamente com um plano próprio; a autoridade no banco é papel + segregação + aprovação do hash exato, e o único efeito possível é a tarefa interna. A revalidação econômica antes do efeito é feita pela rota de execução.
-- O teste de API ponta a ponta com PostgREST (`npm run test:economic-missions-api`) não roda no CI; o E2E de interface usa API simulada.
+- **Sem disparo automático.** A missão nasce de um pedido manual na tela de impacto, com choque e premissas declarados pelo usuário. Não há monitoramento de novas observações do CDI. A origem gravada diz isso (`origin.provenance.trigger`), e nada é apresentado como monitoramento autônomo.
+- A leitura recalculada só se reproduz no mesmo `as_of`.
+- A atestação exige a chave de serviço no servidor. Sem ela, a API recusa propor e executar (503); não há modo degradado.
 
-## 8. Mapeamento para o implementado
+## 8. Fronteira de confiança: origem atestada pelo servidor
+
+O banco não aceita leitura, plano nem fingerprint vindos do cliente.
+
+- Depois de recalcular a leitura, o servidor grava em `fin_economic_mission_attestations` uma atestação de uso único que vence em 2 minutos. Ela fica vinculada ao usuário da sessão verificada, à organização, à entidade, ao `as_of` e ao fingerprint. Na proposta, guarda também o plano e as premissas declaradas; na execução, guarda a missão, a versão e o hash do plano aprovado.
+- Só `service_role` grava e lê essa tabela e executa `fin_economic_mission_attest_*`. Um usuário autenticado não tem `select`, `insert` nem `execute` nessas funções.
+- `fin_economic_mission_propose(p_attestation)` e `fin_economic_mission_claim(p_mission, p_attestation, …)` rodam com o JWT do usuário. Papel, escopo de entidade, segregação, estado, versão e hash continuam sendo conferidos ali.
+- A atestação é recusada (`mission attestation invalid`), sem nenhuma mudança, quando:
+  - é de outro usuário, de outra missão, organização ou entidade;
+  - é de outra versão ou de outro plano aprovado;
+  - já foi consumida ou está vencida.
+- A missão registra a evidência usada (`proposal_attestation`, `execution_attestation`, `origin.attestation`), e a evidência final da tarefa também a inclui.
+- Na origem, cada coisa fica separada: o dado observado (série SGS 12 e contratos), as premissas humanas (choque, janela, feriados, premissas de contrato, limiar e sua fonte), o cálculo do servidor, a inferência (plano determinístico) e a decisão (humana, pendente).
+- Prazo no momento do efeito: a lease não prolonga a aprovação. Se a aprovação vence entre `claim` e `perform` e ainda não há efeito, a missão vai para `expired` (`approval_expired_before_effect`) sem criar nada. Um efeito que já ocorreu é reconciliado pela `effect_key` e verificado, sem criar outro.
+- Revogação concorrente: revogar uma missão já reivindicada é recusado (`mission in execution`); revogar antes da reivindicação encerra a missão, e a execução seguinte é recusada.
+
+Prova com PostgreSQL e PostgREST reais em `scripts/test-economic-missions-api.mjs`. O teste roda no job `database` do CI, com o binário oficial do PostgREST fixado por hash. Prova em SQL em `tests/database/financial-economic-missions.sql`, seções 14 e 15.
+
+## 9. Mapeamento para o implementado
 
 | Especificação | Estado em `fin_economic_missions` |
 |---|---|

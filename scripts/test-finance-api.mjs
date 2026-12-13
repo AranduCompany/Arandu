@@ -3,6 +3,7 @@ import { Readable } from 'node:stream';
 import { handleFinance, withRenewalWindow } from '../lib/api/domains/finance.mjs';
 import { UPSTREAM_MESSAGES, upstream } from '../lib/api/domains/finance-core.mjs';
 import { NEGOTIATION_ERRORS } from '../lib/api/domains/finance-negotiation.mjs';
+import { MISSION_ERRORS } from '../lib/api/domains/finance-economic-missions.mjs';
 import { readFileSync } from 'node:fs';
 import { createDocumentStorage, downloadName, signedUrlTtl } from '../lib/finance/document-storage.mjs';
 import { createOpsMfa } from '../lib/finance/ops-access.mjs';
@@ -1233,14 +1234,18 @@ console.log('Document storage: caminhos validados; pede 120 s (envio) e 60 s (do
     [/ requires schema /, 'guarda de ordem de migration'],
     [/^versioned decision owner cannot call internal implementation$/, 'guarda de permissões executada somente pela migration'],
     [/^(demo workspaces unavailable outside demo|invalid demo workspace claim|invalid demo workspace resume|invalid demo pool lease)$/, 'pool da Demo: controlador e login por persona'],
-    [/^mission (in execution|state conflict|version conflict|segregation)$/, 'missão econômica: rota própria traduz (lib/api/domains/finance-economic-missions.mjs)'],
   ]);
   const manifest = JSON.parse(readFileSync('docs/supabase-migrations.json', 'utf8'));
   const raised = new Set();
   for (const file of manifest.cleanInstall.filter((f) => /financial/.test(f))) {
     for (const match of readFileSync(file, 'utf8').matchAll(/raise exception '([^'%]+)'/g)) raised.add(match[1].trim());
   }
-  const untranslated = [...raised].filter((message) => !UPSTREAM_MESSAGES.some(([pattern]) => pattern.test(message)) && ![...INTERNAL.keys()].some((pattern) => pattern.test(message)) && !NEGOTIATION_ERRORS.some(([pattern]) => pattern.test(message)));
+  const untranslated = [...raised].filter((message) => !UPSTREAM_MESSAGES.some(([pattern]) => pattern.test(message)) && ![...INTERNAL.keys()].some((pattern) => pattern.test(message)) && !NEGOTIATION_ERRORS.some(([pattern]) => pattern.test(message)) && !MISSION_ERRORS.some(([pattern]) => pattern.test(message)));
+  // A tradução da missão é a da própria rota: cada exceção de missão tem status e texto para a pessoa.
+  for (const message of [...raised].filter((m) => /^mission /.test(m))) {
+    const hit = MISSION_ERRORS.find(([pattern]) => pattern.test(message));
+    assert.ok(hit && hit[1] >= 400 && hit[1] < 500 && hit[2].length > 10, `exceção de missão sem tradução própria: ${message}`);
+  }
   assert.deepEqual(untranslated, [], `exceções do banco sem mensagem para a pessoa: ${untranslated.join(', ')}`);
   for (const [pattern, status, message, code] of UPSTREAM_MESSAGES) {
     assert.ok([400, 401, 403, 404, 409, 410, 413, 422, 429].includes(status), `${pattern}: status ${status}`);
