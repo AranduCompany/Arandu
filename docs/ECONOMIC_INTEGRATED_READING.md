@@ -77,3 +77,17 @@ Página `/finance/economic-impact.html`, item "Impacto econômico" em Portfólio
 - Premissas por exposição incompleta (`schedule_premises_missing`): formulário com início, prazo, sistema, feriados e fonte. A tela deixa explícito que são premissas declaradas pela empresa, não valor contratual. O envio recalcula com `premises`.
 - Folga de covenant só aparece quando a leitura recebe `covenant_premises`; a tela não as declara nesta versão.
 - Não está no sandbox legado `/demo` (`sandboxExcluded`).
+
+### Origem das premissas por exposição
+
+Quando não houver `premises` para a facility, a leitura tenta formar o cronograma a partir da versão contratual conhecida no corte e dos campos `starts_on`/`maturity_on` da facility reconstruídos no corte. A resposta inclui `premises_origin` (`contract` ou `declared`) e `premises_source` quando há premissa; o objeto declarado pelo chamador tem precedência integral. Não se presume prazo, calendário ou tarifa ausente. A derivação exige amortização suportada, datas mensais no mesmo dia (1 a 28), carência zero
+e pagamento no fim do período. O resumo aceita, por exemplo, `Mensal; sem carência; pagamento: no fim do período`.
+Tarifas únicas explícitas são somadas em centavos antes do início. Após o início, só se aceitam tarifas explicitamente
+zeradas, pois não há comprovação de pagamento.
+
+Para operações iniciadas, o saldo precisa ter data igual ou posterior ao aniversário mensal mais recente
+e ser conhecido no corte. O cálculo reamortiza esse saldo no prazo restante (até 120 prestações), a partir
+do corte, conservando os vencimentos. O primeiro período usa apenas os dias úteis restantes. Juros já
+incorridos ficam fora da projeção. Não se reconstrói o principal inicial nem se presume liquidação de parcelas.
+A proveniência inclui `projection_start`, `remaining_schedule`, a versão contratual e as datas do saldo.
+Operações vencidas, saldos antigos e cronogramas ambíguos não geram premissa automática.

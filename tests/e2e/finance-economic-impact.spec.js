@@ -133,3 +133,15 @@ test('premissa faltando: erro em linha sem enviar, e envio correto recalcula com
   expect(sent.premises[FAC]).toMatchObject({startDate:'2025-01-15',termMonths:36,system:'price',source:'Contrato, cláusula 4.1'});
   expect(sent.shock_pp).toBe('1');
 });
+
+test('expõe a origem contratual e o limite do primeiro período remanescente',async({page})=>{
+  const result=structuredClone(calculated);
+  const exposure=result.exposures.eligible[0];
+  exposure.premises_origin='contract';
+  exposure.impact.remaining_schedule=true;
+  await setup(page,{responder:()=>result});
+  await openImpact(page);
+  await page.getByRole('button',{name:'Calcular impacto'}).click();
+  await expect(page.getByText('Contrato e saldo no período atual')).toBeVisible();
+  await expect(page.getByText(/não inclui juros acumulados antes do corte/)).toBeVisible();
+});
