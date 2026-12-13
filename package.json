@@ -134,7 +134,8 @@
     "recovery:github:check": "node scripts/check-recovery-github.mjs",
     "ci:preflight": "node scripts/ci/preflight.mjs",
     "ci:prepublish": "node scripts/ci-prepublish.mjs",
-    "ci:report": "node scripts/ci/velocity-report.mjs"
+    "ci:report": "node scripts/ci/velocity-report.mjs",
+    "test:economic-missions-api": "node scripts/test-economic-missions-api.mjs"
   },
   "dependencies": {
     "@vercel/functions": "3.12.1",

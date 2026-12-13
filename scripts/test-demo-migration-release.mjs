@@ -36,7 +36,7 @@ blocked(['--environment=demo', '--dry-run'], /--after-schema/);
 blocked(['--environment=demo', '--flow=cleanInstall', '--after-schema=' + marker, '--dry-run'], /existingDatabase/);
 blocked([...flags, '--dry-run', '--apply'], /não podem ser combinados/);
 blocked(['--environment=demo', '--flow=existingDatabase', '--after-schema=financial-not-a-marker', '--dry-run'], /desconhecido|ambíguo/);
-blocked(['--environment=demo', '--flow=existingDatabase', '--after-schema=financial-award-group-contracts-1', '--dry-run'], /Nenhuma migration pendente/);
+blocked(['--environment=demo', '--flow=existingDatabase', '--after-schema=financial-economic-missions-1', '--dry-run'], /Nenhuma migration pendente/);
 
 const preflight = [...flags, '--operator=demo-release', '--backup-reference=BACKUP-20261118-A',
   '--confirm-demo=ARANDU-DEMO'];
