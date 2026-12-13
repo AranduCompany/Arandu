@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import { assessLiveGovernance } from '../lib/live-governance.mjs';
 
-const repository = process.argv[2] || process.env.GITHUB_REPOSITORY || 'lucasweber1202/Arandu';
+const repository = process.argv[2] || process.env.GITHUB_REPOSITORY || 'AranduCompany/Arandu';
 const output = 'reports/live-governance.json';
 fs.mkdirSync('reports', { recursive: true });
 // Invalidate previous success even for invalid arguments.
