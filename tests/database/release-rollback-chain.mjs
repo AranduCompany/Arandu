@@ -107,12 +107,12 @@ const poolFingerprint = fingerprint(dbUrl('arandu_rc_pool'));
 scenario('cópia de demo-pool-integrity-1: dez rollbacks versionados em cadeia, origem intacta, reaplicação', () => {
   const url = copyOf('arandu_rc_pool', 'arandu_rc_t_versioned');
   const pending = pendingFrom(ORIGIN_POOL);
-  assert.equal(pending.length, 10);
+  assert.equal(pending.length, 11);
   applyForward(url, pending);
   const plan = planRollbackChain({ pending, origin: ORIGIN_POOL, rollbackSql: (m) => readSql(m.rollback) });
   assert.equal(plan.reset_required, false);
   const trace = executeRollbackChain({ plan, ...ops(url) });
-  assert.equal(trace.length, 10);
+  assert.equal(trace.length, 11);
   assert.ok(trace.every((t) => t.result === 'PASS' && t.observed_after === t.expected_after));
   assert.equal(marker(url), ORIGIN_POOL);
   assert.equal(hasList(url), false, 'fin_negotiation_list removida pelo rollback do rounds-list');
@@ -126,12 +126,12 @@ scenario('cópia de demo-pool-integrity-1: dez rollbacks versionados em cadeia, 
 scenario('cadeia completa a partir de arandu-10-1: dez versionados, dois legados e reset só na cópia', () => {
   const url = copyOf('arandu_rc_arandu10', 'arandu_rc_t_mixed');
   const pending = pendingFrom(ORIGIN_ARANDU10);
-  assert.equal(pending.length, 12);
+  assert.equal(pending.length, 13);
   applyForward(url, pending);
   const plan = planRollbackChain({ pending, origin: ORIGIN_ARANDU10, rollbackSql: (m) => readSql(m.rollback) });
   assert.equal(plan.reset_required, true);
   const trace = executeRollbackChain({ plan, ...ops(url) });
-  assert.equal(trace.length, 13, '12 rollbacks + reset da cópia');
+  assert.equal(trace.length, 14, '13 rollbacks + reset da cópia');
   assert.equal(trace.at(-1).migration, 'copy-reset-to-origin');
   assert.equal(marker(url), ORIGIN_ARANDU10, 'reset condicional devolve a cópia à origem');
   applyForward(url, pending);
