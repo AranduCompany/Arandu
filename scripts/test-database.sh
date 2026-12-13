@@ -1026,6 +1026,22 @@ loop_step_25() {
 }
 for_each_db loop_step_25 "$clean_db" "$upgrade_db" "$fresh_db"
 
+# Missão econômica supervisionada (ARA-43): aplicação, teste adversarial,
+# rollback integral com regressão, reaplicação dupla com reteste e executores
+# concorrentes em sessões independentes, nos três bancos.
+loop_step_26() {
+  apply_file "$current_db" "docs/supabase-financial-economic-missions.sql"
+  apply_file "$current_db" "tests/database/financial-economic-missions.sql"
+  apply_file "$current_db" "docs/rollback/supabase-financial-economic-missions.rollback.sql"
+  apply_file "$current_db" "tests/database/financial-economic-missions-rollback.sql"
+  apply_file "$current_db" "docs/supabase-financial-economic-missions.sql"
+  apply_file "$current_db" "docs/supabase-financial-economic-missions.sql"
+  apply_file "$current_db" "tests/database/financial-economic-missions.sql"
+  (cd "$root_dir" && node tests/database/economic-mission-concurrency.mjs "$(database_url "$current_db")")
+  [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-economic-missions-1 ]] || exit 1
+}
+for_each_db loop_step_26 "$clean_db" "$upgrade_db" "$fresh_db"
+
 # Executor de migrations hospedadas: lock, marcador real e rollback integral.
 (cd "$root_dir" && node tests/database/release-migration-guard.mjs "$base_url")
 (cd "$root_dir" && node tests/database/release-rollback-chain.mjs "$base_url")

@@ -1,6 +1,6 @@
-# Contrato de missão supervisionada (ARA-43) — especificação
+# Contrato de missão supervisionada (ARA-43)
 
-Status: **M0 — especificação**. Nada deste contrato existe em código, banco ou rota. Nenhuma capacidade de missão é declarada disponível. Este documento vem **antes** de qualquer persistência, conforme a diretriz §46 e a missão do Economic Digital Twin.
+Status: **M1 — código e testes** (migration `docs/supabase-financial-economic-missions.sql`, RPCs `fin_economic_mission_*`, rota `/api/finance/economic-missions`, painel na tela de impacto). Migration **não aplicada** em Demo nem Production; nenhuma capacidade hospedada é declarada. A seção 8 descreve a fronteira de confiança e a seção 9, o mapeamento entre esta especificação e o que opera.
 
 Referências: `docs/ARANDU_AUTONOMOUS_ECONOMIC_INTELLIGENCE.md` (ciclo evento → exposição → impacto → cenário → missão → verificação), `docs/ECONOMIC_TWIN_DI_ADR.md`, `docs/ECONOMIC_INTEGRATED_READING.md` (leitura que a missão consumirá), `docs/FINANCIAL_PRODUCT_BOUNDARIES.md`.
 
@@ -87,10 +87,47 @@ Os testes de RLS e isolamento multi-tenant seguem o padrão existente; nenhum pa
 
 ## 6. Critério de maturidade
 
-Esta especificação é M0. Para subir de maturidade, a ordem é: implementação com testes (M1), CI verde no HEAD exato (M2), hospedagem (M3) e validação de release (M4). Não há elevação por causa de blocker externo. Pilot e Production não recebem missões antes de validação de release.
+Estado atual: M1. Para subir de maturidade, a ordem é: implementação com testes (M1), CI verde no HEAD exato (M2), hospedagem (M3) e validação de release (M4). Não há elevação por causa de blocker externo. Pilot e Production não recebem missões antes de validação de release.
 
 ## 7. Limitações declaradas
 
-- Nenhuma persistência, rota ou interface de missão existe.
-- Não há cálculo de covenant nem de fluxo de caixa; a proposta do primeiro caso só usa o que a leitura integrada calcula.
-- A aprovação humana é uma exigência do contrato, mas o mecanismo de autenticação e registro de aprovação ainda não foi desenhado em código.
+- Só existe a ação `create_internal_review_task` (tarefa interna em `fin_tasks`). Nenhum efeito externo, movimentação ou renegociação.
+- Não há cálculo de covenant nem de fluxo de caixa; a proposta só usa o que a leitura integrada calcula.
+- **Sem disparo automático.** A missão nasce de um pedido manual na tela de impacto, com choque e premissas declarados pelo usuário. Não há monitoramento de novas observações do CDI. A origem gravada diz isso (`origin.provenance.trigger`), e nada é apresentado como monitoramento autônomo.
+- A leitura recalculada só se reproduz no mesmo `as_of`.
+- A atestação exige a chave de serviço no servidor. Sem ela, a API recusa propor e executar (503); não há modo degradado.
+
+## 8. Fronteira de confiança: origem atestada pelo servidor
+
+O banco não aceita leitura, plano nem fingerprint vindos do cliente.
+
+- Depois de recalcular a leitura, o servidor grava em `fin_economic_mission_attestations` uma atestação de uso único que vence em 2 minutos. Ela fica vinculada ao usuário da sessão verificada, à organização, à entidade, ao `as_of` e ao fingerprint. Na proposta, guarda também o plano e as premissas declaradas; na execução, guarda a missão, a versão e o hash do plano aprovado.
+- Só `service_role` grava e lê essa tabela e executa `fin_economic_mission_attest_*`. Um usuário autenticado não tem `select`, `insert` nem `execute` nessas funções.
+- `fin_economic_mission_propose(p_attestation)` e `fin_economic_mission_claim(p_mission, p_attestation, …)` rodam com o JWT do usuário. Papel, escopo de entidade, segregação, estado, versão e hash continuam sendo conferidos ali.
+- A atestação é recusada (`mission attestation invalid`), sem nenhuma mudança, quando:
+  - é de outro usuário, de outra missão, organização ou entidade;
+  - é de outra versão ou de outro plano aprovado;
+  - já foi consumida ou está vencida.
+- A missão registra a evidência usada (`proposal_attestation`, `execution_attestation`, `origin.attestation`), e a evidência final da tarefa também a inclui.
+- Na origem, cada coisa fica separada: o dado observado (série SGS 12 e contratos), as premissas humanas (choque, janela, feriados, premissas de contrato, limiar e sua fonte), o cálculo do servidor, a inferência (plano determinístico) e a decisão (humana, pendente).
+- Prazo no momento do efeito: a lease não prolonga a aprovação. Se a aprovação vence entre `claim` e `perform` e ainda não há efeito, a missão vai para `expired` (`approval_expired_before_effect`) sem criar nada. Um efeito que já ocorreu é reconciliado pela `effect_key` e verificado, sem criar outro.
+- Revogação concorrente: revogar uma missão já reivindicada é recusado (`mission in execution`); revogar antes da reivindicação encerra a missão, e a execução seguinte é recusada.
+
+Prova com PostgreSQL e PostgREST reais em `scripts/test-economic-missions-api.mjs`. O teste roda no job `database` do CI, com o binário oficial do PostgREST fixado por hash. Prova em SQL em `tests/database/financial-economic-missions.sql`, seções 14 e 15.
+
+## 9. Mapeamento para o implementado
+
+| Especificação | Estado em `fin_economic_missions` |
+|---|---|
+| proposta / aguardando_aprovação | `proposed` (a proposta já nasce aguardando decisão) |
+| aprovada | `approved` (vale para `approved_plan_hash` e até `approval_expires_at`) |
+| executando | `executing` (lease + `fence`) |
+| executada | `verifying` (tarefa criada, ainda não lida) |
+| verificada | `completed` (exige `task_id` e `evidence`) |
+| rejeitada | `rejected` |
+| revogada / expirada | `cancelled` com `approval_revoked`; `expired` |
+| falha_parcial → reconciliada | lease vencido em `executing`/`verifying` é retomado; o efeito é reconciliado pela `effect_key` antes de qualquer nova tentativa, sem duplicar. Efeito divergente vira `failed` (`effect_not_verified`) |
+
+Desvio consciente: quando a revalidação falha (leitura mudou, plano mudou após aprovação), a missão vai para `blocked` e uma nova proposta é exigida, em vez de voltar a aguardar aprovação. Assim, a aprovação nunca é reaproveitada para outro contexto econômico. Missão `blocked`, `rejected`, `cancelled`, `expired`, `failed` e `completed` é terminal.
+
+Cobertura dos testes da seção 5: `tests/database/financial-economic-missions.sql`, `tests/database/economic-mission-concurrency.mjs` (inclui revogação concorrente com execução), `tests/unit/procurement/economic-mission-*.test.mjs`, `tests/e2e/finance-economic-missions.spec.js`. Texto de fonte ou de usuário não altera escopo: a ação vem de catálogo fechado validado no banco e o plano aprovado é o do hash.

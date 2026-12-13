@@ -1,0 +1,221 @@
+// Missão econômica supervisionada (ARA-43) dentro da tela Impacto econômico.
+// Propor usa a mesma leitura que a tela calculou, mas o servidor recalcula tudo: daqui só
+// saem parâmetros declarados (recorte, choque, premissas e limite de materialidade).
+// Aprovar, revogar e executar passam pelas regras do servidor; os botões são só atalhos.
+
+import { el, icon, formatDate, formatDateTime, textSpan } from '../core.js';
+import { card, button, field, emptyState, errorState, loading, mutedText, tag, onSubmit, toast, toastError, confirmDialog, promptDialog } from '../ui.js';
+import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
+import {
+  MISSION_BOUNDARY, missionStateLabel, missionStateTone, closedReasonText, proposeReasonText,   eventLabel, confidenceText, alternativeLabel, missionActions, canPropose, thresholdFromForm
+} from '../../../lib/finance/economic-mission-copy.mjs';
+
+function defs(rows) {
+  return el('dl', { class: 'impact-defs' }, rows.filter(Boolean).flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { text: value })]));
+}
+function list(items, label) {
+  return el('ul', { class: 'impact-list', role: 'list', 'aria-label': label }, items.map((text) => el('li', { text })));
+}
+const who = (ctx, id) => {
+  if (!id) return 'Não informado';
+  if (id === ctx.viewer?.id) return 'Você';
+  const member = (ctx.members || []).find((row) => row.user_id === id);
+  return member?.display_name || (member ? 'Membro da equipe' : 'Pessoa sem acesso atual');
+};
+
+/**
+ * @param {object} ctx contexto da aplicação
+ * @param {{scope: () => ({entity:string, asOf:string, body:object}|null)}} options
+ */
+export function missionPanel(ctx, { scope }) {
+  const proposeSlot = el('div', { class: 'stack' });
+  const listSlot = el('div', { class: 'stack', 'aria-live': 'polite' });
+  let entity = null;
+
+  function proposeCard(result) {
+    if (!canPropose(ctx.viewer?.role)) {
+      return card({ title: 'Missão econômica', body: [mutedText('Sua função pode acompanhar missões, mas não propor. Peça a alguém de finanças.')] });
+    }
+    if (result?.calculation?.status !== 'calculated' || !result?.totals) {
+      return card({ title: 'Missão econômica', body: [mutedText('Uma missão só é proposta a partir de uma leitura calculada. Complete as premissas e recalcule.')] });
+    }
+    const amount = el('input', { class: 'input', name: 'threshold_amount', inputmode: 'decimal', placeholder: 'Ex.: 50000,00', required: true });
+    const source = el('input', { class: 'input', name: 'threshold_source', placeholder: 'Ex.: Política de tesouraria, item 3', required: true, maxlength: '300' });
+    const message = el('p', { class: 'field-error', role: 'alert', hidden: true });
+    const outcome = el('div', { 'aria-live': 'polite' });
+    const submit = button('Propor missão', { variant: 'primary', type: 'submit', iconName: 'flag' });
+    const form = el('form', { class: 'impact-premises', novalidate: 'novalidate', 'aria-label': 'Propor missão econômica' }, [
+      el('div', { class: 'impact-form-grid' }, [
+        field({ label: 'Limite de materialidade (R$)', control: amount, required: true, hint: 'Diferença nas parcelas a partir da qual a empresa quer revisão.' }),
+        field({ label: 'Fonte do limite', control: source, required: true, hint: 'De onde vem o limite: política, ata ou decisão.' })
+      ]),
+      message,
+      el('div', { class: 'form-actions' }, [submit]),
+      outcome
+    ]);
+    onSubmit(form, async (event) => {
+      event.preventDefault();
+      const parsed = thresholdFromForm(amount.value);
+      const errors = [parsed.ok ? null : parsed.error, source.value.trim().length < 3 ? 'Fonte do limite: informe de onde vem.' : null].filter(Boolean);
+      if (errors.length) { message.textContent = errors.join(' '); message.hidden = false; return; }
+      message.hidden = true;
+      const current = scope();
+      if (!current) return;
+      const query = new URLSearchParams({ organization_id: ctx.organization.id, legal_entity_id: current.entity, as_of: current.asOf });
+      try {
+        const response = await ctx.send(`economic-missions/propose?${query}`, { ...current.body, threshold_amount: parsed.value, threshold_source: source.value.trim() });
+        if (!response.ok) {
+          outcome.replaceChildren(el('p', { class: 'callout callout-attention compact' }, [icon('info', { size: 14 }), textSpan(proposeReasonText(response.reason))]));
+          return;
+        }
+        outcome.replaceChildren(el('p', { class: 'callout callout-info compact' }, [icon('check', { size: 14 }),
+          textSpan(response.reused ? 'Esta leitura já tem uma missão aberta. Ela aparece abaixo.' : 'Missão proposta. Ela aguarda aprovação de outra pessoa com papel de aprovação.')]));
+        await refresh(response.mission?.id);
+      } catch (error) { toastError(error); }
+    });
+    return card({
+      title: 'Missão econômica',
+      subtitle: 'Transforme esta leitura em uma proposta de revisão, com aprovação humana antes de qualquer efeito.',
+      body: [mutedText(MISSION_BOUNDARY), form]
+    });
+  }
+
+  async function refresh(openId = null) {
+    if (!entity) return;
+    listSlot.replaceChildren(loading('Carregando missões desta entidade…'));
+    try {
+      const result = await ctx.api(`economic-missions?organization_id=${ctx.organization.id}&legal_entity_id=${entity}`);
+      const rows = result.rows || [];
+      if (!rows.length) {
+        listSlot.replaceChildren(card({ title: 'Missões desta entidade', body: [emptyState({ title: 'Nenhuma missão registrada', iconName: 'flag', compact: true, text: 'Quando uma leitura material for proposta, ela aparece aqui com o histórico.' })] }));
+        return;
+      }
+      const items = rows.map((mission) => missionItem(mission, mission.id === openId || (!openId && rows[0].id === mission.id)));
+      listSlot.replaceChildren(card({ title: 'Missões desta entidade', subtitle: 'Da mais recente para a mais antiga.', body: items }));
+    } catch (error) {
+      listSlot.replaceChildren(errorState({ title: 'Não foi possível carregar as missões', error, onRetry: () => refresh(openId) }));
+    }
+  }
+
+  function missionItem(mission, open) {
+    const details = el('details', { class: 'mission-item', 'data-mission-state': mission.state, ...(open ? { open: 'open' } : {}) });
+    const summary = el('summary', { class: 'mission-summary' }, [
+      el('strong', { text: mission.plan?.objective || mission.objective }),
+      tag(missionStateLabel(mission.state), missionStateTone(mission.state)),
+      el('span', { class: 'muted small', text: `Proposta em ${formatDateTime(mission.proposed_at)} · corte ${formatDate(mission.as_of)}` })
+    ]);
+    const body = el('div', { class: 'stack mission-body' });
+    details.append(summary, body);
+    const fill = () => body.replaceChildren(...missionBody(mission));
+    if (open) fill(); else details.addEventListener('toggle', () => { if (details.open && !body.childElementCount) fill(); });
+    return details;
+  }
+
+  function missionBody(mission) {
+    const plan = mission.plan || {};
+    const out = [];
+    const closed = closedReasonText(mission.closed_reason);
+    if (closed) out.push(el('p', { class: `callout callout-${mission.state === 'completed' ? 'info' : 'attention'} compact` }, [icon('info', { size: 14 }), textSpan(closed)]));
+    out.push(el('h3', { class: 'impact-subhead', text: 'Por que esta missão existe' }));
+    out.push(el('p', { text: plan.problem?.statement || 'Problema não informado.' }));
+    out.push(defs([
+      ['Limite de materialidade', `${brl(plan.materiality?.threshold_amount)} (${plan.materiality?.threshold_source || 'fonte não informada'})`],
+      ['Diferença estimada nas parcelas', brl(plan.estimates?.delta_installments)],
+      ['Diferença estimada nos juros', brl(plan.estimates?.delta_interest)],
+      ['Horizonte', plan.estimates?.horizon_months ? `${plan.estimates.horizon_months} meses` : 'Não informado'],
+      ['Confiança', confidenceText(plan.confidence)]
+    ]));
+    out.push(el('h3', { class: 'impact-subhead', text: 'Fatos observados' }));
+    out.push(defs([
+      ['Data de corte', formatDate(plan.facts?.as_of)],
+      ['CDI de referência (anualizado)', plan.facts?.baseline_annual_di_pct ? `${plan.facts.baseline_annual_di_pct.replace('.', ',')}%` : 'Não informado'],
+      ['Fonte', plan.facts?.source || 'Não informada'],
+      ['Saldo elegível', brl(plan.facts?.eligible_outstanding_brl)],
+      ['Saldo registrado em CDI', brl(plan.facts?.di_registered_outstanding_brl)],
+      ['Exposições', plan.facts?.exposures ? `${plan.facts.exposures.eligible} elegíveis · ${plan.facts.exposures.incomplete} incompletas · ${plan.facts.exposures.excluded} excluídas` : 'Não informado']
+    ]));
+    out.push(el('h3', { class: 'impact-subhead', text: 'Premissas' }), list(plan.assumptions || [], 'Premissas'));
+    out.push(el('h3', { class: 'impact-subhead', text: 'Inferência' }), el('p', { text: plan.inference || 'Não informada.' }));
+    out.push(el('h3', { class: 'impact-subhead', text: 'Alternativas consideradas' }));
+    out.push(el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact', 'aria-label': 'Alternativas consideradas' }, [
+      el('thead', {}, el('tr', {}, ['Alternativa', 'Benefícios', 'Custos', 'Riscos', 'Executável aqui'].map((text) => el('th', { scope: 'col', text })))),
+      el('tbody', {}, (plan.alternatives || []).map((alt) => el('tr', {}, [
+        el('td', { 'data-label': 'Alternativa', text: `${alternativeLabel(alt.key)}${plan.proposal?.alternative === alt.key ? ' (proposta)' : ''}` }),
+        el('td', { 'data-label': 'Benefícios', text: (alt.benefits || []).join('; ') }),
+        el('td', { 'data-label': 'Custos', text: (alt.costs || []).join('; ') }),
+        el('td', { 'data-label': 'Riscos', text: (alt.risks || []).join('; ') }),
+        el('td', { 'data-label': 'Executável aqui', text: alt.executable ? 'Sim, após aprovação' : 'Não' })
+      ])))
+    ])));
+    out.push(defs([['Proposta', plan.proposal?.rationale || 'Não informada.'], ['Decisão', 'Humana. A missão não decide nada financeiro.']]));
+    out.push(el('h3', { class: 'impact-subhead', text: 'Limitações e o que invalida a proposta' }));
+    out.push(list([...(plan.missing_information || []), ...(plan.invalidated_if || []).map((line) => `Invalida: ${line}`)], 'Limitações'));
+    out.push(el('h3', { class: 'impact-subhead', text: 'Autorização e resultado' }));
+    out.push(defs([
+      ['Estado', missionStateLabel(mission.state)],
+      ['Versão', String(mission.version)],
+      ['Proposta por', who(ctx, mission.proposed_by)],
+      mission.decided_by ? ['Decidida por', `${who(ctx, mission.decided_by)} em ${formatDateTime(mission.decided_at)}`] : null,
+      mission.decision_note ? ['Nota da decisão', mission.decision_note] : null,
+      mission.approval_expires_at && ['approved', 'executing', 'verifying'].includes(mission.state) ? ['Aprovação vale até', formatDateTime(mission.approval_expires_at)] : null,
+      ['Ação autorizável', plan.action?.task_title ? `Criar a tarefa “${plan.action.task_title}”` : 'Não informada'],
+      mission.evidence ? ['Resultado verificado', `Tarefa criada em ${formatDateTime(mission.evidence.task_created_at)} e conferida em ${formatDateTime(mission.evidence.verified_at)}`] : null
+    ]));
+    if (mission.task_id) out.push(el('p', {}, [el('a', { href: `tasks.html?task=${encodeURIComponent(mission.task_id)}`, text: 'Abrir a tarefa de revisão' })]));
+    out.push(actionsRow(mission));
+    const history = el('div', { class: 'stack' }, [button('Ver histórico de eventos', { variant: 'ghost', size: 'sm', iconName: 'clock', onClick: () => loadHistory(mission, history) })]);
+    out.push(history);
+    return out;
+  }
+
+  async function loadHistory(mission, slot) {
+    slot.replaceChildren(loading('Carregando histórico…'));
+    try {
+      const detail = await ctx.api(`economic-missions?organization_id=${ctx.organization.id}&mission_id=${mission.id}`);
+      slot.replaceChildren(el('ol', { class: 'impact-list mission-history', 'aria-label': 'Histórico da missão' }, (detail.events || []).map((event) => el('li', {}, [
+        el('strong', { text: eventLabel(event.event_type) }),
+        textSpan(` · ${who(ctx, event.actor_id)} · ${formatDateTime(event.happened_at)}`),
+        event.metadata?.reason ? textSpan(` · ${closedReasonText(event.metadata.reason)}`) : null
+      ].filter(Boolean)))));
+    } catch (error) { slot.replaceChildren(errorState({ title: 'Histórico indisponível', error, onRetry: () => loadHistory(mission, slot) })); }
+  }
+
+  function actionsRow(mission) {
+    const can = missionActions(mission, ctx.viewer);
+    const buttons = [];
+    const act = async (path, body, success) => {
+      try {
+        const response = await ctx.send(`economic-missions/${path}`, { organization_id: ctx.organization.id, mission_id: mission.id, ...body });
+        toast(success);
+      } catch (error) { toastError(error); }
+      await refresh(mission.id);
+    };
+    if (can.approve) buttons.push(button('Aprovar esta versão', { variant: 'primary', iconName: 'check', onClick: async () => {
+      const ok = await confirmDialog({ title: 'Aprovar a missão?', description: `Autoriza somente criar a tarefa “${mission.plan?.action?.task_title}”. A aprovação vale por 4 horas e cai se a leitura econômica mudar.`, confirmLabel: 'Aprovar' });
+      if (ok) await act('decide', { version: mission.version, plan_hash: mission.plan_hash, decision: 'approve' }, 'Missão aprovada.');
+    } }));
+    if (can.reject) buttons.push(button('Rejeitar', { iconName: 'x', onClick: async () => {
+      const note = await promptDialog({ title: 'Rejeitar a missão', label: 'Motivo (opcional)', confirmLabel: 'Rejeitar', tone: 'danger' });
+      if (note !== null && note !== undefined) await act('decide', { version: mission.version, plan_hash: mission.plan_hash, decision: 'reject', note }, 'Missão rejeitada.');
+    } }));
+    if (can.execute) buttons.push(button(mission.state === 'approved' ? 'Executar ação aprovada' : 'Retomar e verificar', { variant: 'primary', iconName: 'arrowRight', onClick: () => act('execute', {}, 'Tarefa criada e verificada. Missão concluída.') }));
+    if (can.revoke) buttons.push(button('Revogar aprovação', { iconName: 'x', onClick: async () => {
+      const ok = await confirmDialog({ title: 'Revogar a aprovação?', description: 'A missão é encerrada sem executar nada.', confirmLabel: 'Revogar', tone: 'danger' });
+      if (ok) await act('cancel', { version: mission.version }, 'Aprovação revogada.');
+    } }));
+    if (can.cancel) buttons.push(button('Cancelar proposta', { iconName: 'x', onClick: async () => {
+      const ok = await confirmDialog({ title: 'Cancelar a proposta?', confirmLabel: 'Cancelar proposta', tone: 'danger' });
+      if (ok) await act('cancel', { version: mission.version }, 'Proposta cancelada.');
+    } }));
+    const notes = [];
+    if (can.segregationNote) notes.push(mutedText('Você propôs esta missão: outra pessoa com papel de aprovação precisa decidir.'));
+    if (!buttons.length && !notes.length) return mutedText(['proposed', 'approved'].includes(mission.state) ? 'Sua função acompanha a missão; decisão e execução cabem a gestores de finanças.' : 'Nenhuma ação pendente.');
+    return el('div', { class: 'stack' }, [el('div', { class: 'form-actions' }, buttons), ...notes]);
+  }
+
+  return {
+    nodes: [proposeSlot, listSlot],
+    onReading(result) { proposeSlot.replaceChildren(proposeCard(result)); },
+    async onEntity(nextEntity) { if (nextEntity !== entity) { entity = nextEntity; proposeSlot.replaceChildren(); } await refresh(); }
+  };
+}

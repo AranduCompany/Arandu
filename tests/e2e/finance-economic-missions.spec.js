@@ -1,0 +1,140 @@
+import {test,expect} from '@playwright/test';
+
+// Missão econômica supervisionada (ARA-43) pela interface: leitura calculada → proposta com
+// limite de materialidade → aprovação da versão exibida → execução → resultado verificado e
+// histórico. A API aqui é simulada com estado (mock rotulado); as regras reais de papel,
+// segregação, versão, lease e verificação são provadas contra PostgreSQL e PostgREST reais em
+// scripts/test-economic-missions-api.mjs. Dados sintéticos.
+
+const ORG='00000000-0000-4000-8000-000000000001';
+const ENT='00000000-0000-4000-8000-0000000000e1';
+const FAC='00000000-0000-4000-8000-0000000000f1';
+const MISSION='00000000-0000-4000-8000-0000000000a9';
+const TASK='00000000-0000-4000-8000-0000000000b9';
+const ME='00000000-0000-4000-8000-0000000000c1';
+const ANALYST='00000000-0000-4000-8000-0000000000c2';
+const UUID=/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+const ISO_TIMESTAMP=/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+const reading={
+  methodology:'economic-impact-read-v1',as_of:'2026-06-30',ok:true,source_status:'consulted',
+  baseline:{annual_di_pct:'14.1500',window_business_days:21,window_from:'2026-06-01',window_to:'2026-06-30',collected_at:'2026-06-30T18:20:00Z',source:'Banco Central do Brasil, SGS 12'},
+  alternative:{shock_pp:'1.0000',annual_di_pct:'15.1500'},
+  coverage:{di_registered_outstanding_brl:'1000000.00',eligible_outstanding_brl:'1000000.00',ratio_bps:10000,di_exposures:1,incomplete_count:0,excluded_count:0,unknown_balance_count:0},
+  covenant_stress:null,calculation:{status:'calculated',reason:null},
+  exposures:{counts:{eligible:1,incomplete:0,excluded:0},eligible:[{facility_id:FAC,outstanding:'1000000.00',impact:{delta_installments:'60000.00',horizon_months:36}}],incomplete:[],excluded:[]},
+  totals:{currency:'BRL',outstanding:'1000000.00',baseline_installments:'1200000.00',alternative_installments:'1260000.00',delta_installments:'60000.00',baseline_interest:'200000.00',alternative_interest:'260000.00',delta_interest:'60000.00',delta_principal:'0.00',horizon_months:36,last_period_end:'2029-06-30'},
+  maturities:[],limitations:[]
+};
+
+const plan={
+  methodology:'economic-mission-plan-v1',kind:'debt_service_review',
+  objective:'Revisar a dívida indexada ao CDI diante de aumento material estimado do serviço da dívida.',
+  problem:{statement:'Choque declarado de 1 p.p. no CDI altera em R$ 60.000,00 as parcelas estimadas no horizonte.',direction:'increase'},
+  facts:{as_of:'2026-06-30',baseline_annual_di_pct:'14.1500',source:'BCB SGS 12 (CDI), capturas conhecidas até o corte',eligible_outstanding_brl:'1000000.00',di_registered_outstanding_brl:'1000000.00',exposures:{eligible:1,incomplete:0,excluded:0}},
+  assumptions:['CDI constante no horizonte (taxa de referência observada)','choque paralelo declarado de 1 p.p.'],
+  estimates:{delta_installments:'60000.00',delta_interest:'60000.00',horizon_months:36,labels:{realized:null,premise_dependent_estimate:true}},
+  inference:'A diferença estimada, em valor absoluto (R$ 60.000,00), alcança o limite de materialidade de R$ 50.000,00 declarado (Política de tesouraria).',
+  materiality:{threshold_amount:'50000.00',threshold_source:'Política de tesouraria',estimated_magnitude:'60000.00',material:true},
+  confidence:'moderate',missing_information:['impacto de caixa não calculado','covenant não avaliado nesta missão'],
+  alternatives:[
+    {key:'no_action',benefits:['sem custo operacional imediato'],costs:['exposição estimada permanece sem revisão'],risks:['efeito segue sem dono'],executable:false},
+    {key:'internal_review_task',benefits:['revisão com responsável e trilha'],costs:['tempo da equipe'],risks:['a revisão continua humana'],executable:true},
+    {key:'refinancing_analysis',benefits:['pode reduzir a sensibilidade'],costs:['custos não estimados'],risks:['sem metodologia de economia'],executable:false}
+  ],
+  proposal:{alternative:'internal_review_task',rationale:'Única ação reversível e interna.',decision:'pending_human_approval'},
+  action:{type:'create_internal_review_task',task_title:'Revisar dívida DI: impacto estimado de R$ 60.000,00 (corte 30/06/2026)'},
+  invalidated_if:['a leitura recalculada no servidor muda']
+};
+
+async function setup(page){
+  const calls=[];
+  let mission=null;const events=[];
+  const at=(n)=>`2026-06-30T1${n}:00:00Z`;
+  const push=(type,actor)=>events.push({id:String(events.length),event_type:type,actor_id:actor,metadata:{},happened_at:at(events.length)});
+  await page.route('**/api/finance/**',async route=>{
+    const request=route.request();
+    const url=new URL(request.url());
+    const path=url.pathname.replace('/api/finance/','');
+    const body=request.method()==='POST'?request.postDataJSON():null;
+    let data={rows:[]};let status=200;
+    if(path==='organizations')data={rows:[{id:ORG,kind:'BUYER',legal_name:'Empresa Teste Ltda'}]};
+    if(path==='overview')data={organization:{id:ORG,kind:'BUYER',legal_name:'Empresa Teste Ltda'},providers:[],contracts:[],rfqs:[],tasks:[]};
+    if(path==='members')data={rows:[{user_id:ME,role:'finance_manager',display_name:'Gestora Teste'},{user_id:ANALYST,role:'analyst',display_name:'Analista Teste'}],viewer_id:ME};
+    if(path==='entities')data={rows:[{id:ENT,name:'Entidade Teste 1',legal_name:'Entidade Teste 1 Ltda',status:'active'}],scope:'group',can_admin:true,base_currency:'BRL'};
+    if(path.startsWith('economic-twin/di-impact'))data=reading;
+    if(path==='economic-missions'&&request.method()==='GET'){
+      data=url.searchParams.has('mission_id')?{mission,events,task:mission?.task_id?{id:TASK,title:plan.action.task_title,status:'open'}:null}:{rows:mission?[mission]:[]};
+    }
+    if(path==='economic-missions/propose'){
+      calls.push({path,body,query:Object.fromEntries(url.searchParams)});
+      // Simulação: a proposta é registrada como feita pela analista, para a gestora poder aprovar.
+      mission={id:MISSION,organization_id:ORG,legal_entity_id:ENT,state:'proposed',version:1,objective:plan.objective,plan,plan_hash:'a'.repeat(64),as_of:'2026-06-30',proposed_by:ANALYST,proposed_at:at(0),task_id:null,evidence:null,closed_reason:null};
+      push('mission_proposed',ANALYST);
+      status=201;data={created:true,reused:false,mission};
+    }
+    if(path==='economic-missions/decide'){
+      calls.push({path,body});
+      mission={...mission,state:'approved',version:2,decided_by:ME,decided_at:at(1),approval_expires_at:'2026-06-30T23:00:00Z',approved_plan_hash:mission.plan_hash};
+      push('mission_approved',ME);data={mission};
+    }
+    if(path==='economic-missions/execute'){
+      calls.push({path,body});
+      push('mission_execution_claimed',ME);push('mission_effect_recorded',ME);push('mission_completed',ME);
+      mission={...mission,state:'completed',version:5,task_id:TASK,closed_reason:'effect_verified',closed_at:at(2),evidence:{task_id:TASK,task_created_at:at(2),verified_at:at(2)}};
+      data={reconciled:false,task:{id:TASK},mission};
+    }
+    await route.fulfill({status,contentType:'application/json',body:JSON.stringify({ok:true,...data})});
+  });
+  return calls;
+}
+
+test('propor, aprovar a versão exibida, executar e ver o resultado verificado e o histórico',async({page})=>{
+  const calls=await setup(page);
+  await page.goto('/finance/economic-impact.html');
+  await expect(page.getByRole('heading',{level:1,name:'Impacto econômico da dívida'})).toBeVisible();
+  const main=page.locator('#main');
+  await expect(main.getByText('Nenhuma missão registrada')).toBeVisible();
+  await page.getByRole('button',{name:'Calcular impacto'}).click();
+  await expect(main.getByText('Cálculo feito')).toBeVisible();
+
+  const form=main.getByRole('form',{name:'Propor missão econômica'});
+  await form.getByRole('button',{name:'Propor missão'}).click();
+  await expect(form.getByRole('alert')).toContainText('Limite: valor em reais');
+  expect(calls.length).toBe(0);
+  await form.getByLabel('Limite de materialidade (R$)').fill('50.000,00');
+  await form.getByLabel('Fonte do limite').fill('Política de tesouraria');
+  await form.getByRole('button',{name:'Propor missão'}).click();
+  await expect(main.getByText('Missão proposta.')).toBeVisible();
+  expect(calls[0].body).toMatchObject({threshold_amount:'50000.00',threshold_source:'Política de tesouraria',shock_pp:'1'});
+  expect(calls[0].body.plan).toBeUndefined();
+  expect(calls[0].query).toMatchObject({organization_id:ORG,legal_entity_id:ENT});
+
+  const item=main.locator('details.mission-item').first();
+  await expect(item.locator('summary').getByText('Aguardando aprovação')).toBeVisible();
+  await expect(item.getByRole('table',{name:'Alternativas consideradas'})).toContainText('Não agir agora');
+  await expect(item.getByRole('table',{name:'Alternativas consideradas'})).toContainText('Tarefa interna de revisão da dívida (proposta)');
+  await expect(item.getByText('Moderada: cobertura do saldo alta')).toBeVisible();
+  await expect(item.getByText('Invalida: a leitura recalculada no servidor muda')).toBeVisible();
+
+  await item.getByRole('button',{name:'Aprovar esta versão'}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Aprovar'}).click();
+  await expect(main.locator('details.mission-item').first().locator('summary').getByText('Aprovada, aguardando execução')).toBeVisible();
+  expect(calls[1].body).toMatchObject({mission_id:MISSION,version:1,plan_hash:'a'.repeat(64),decision:'approve'});
+
+  await main.locator('details.mission-item').first().getByRole('button',{name:'Executar ação aprovada'}).click();
+  const done=main.locator('details.mission-item').first();
+  await expect(done.locator('summary').getByText('Concluída com resultado verificado')).toBeVisible();
+  await expect(done.getByText('A tarefa de revisão foi criada e conferida no registro de tarefas.')).toBeVisible();
+  await expect(done.getByRole('link',{name:'Abrir a tarefa de revisão'})).toBeVisible();
+  await done.getByRole('button',{name:'Ver histórico de eventos'}).click();
+  const history=done.getByRole('list',{name:'Histórico da missão'});
+  await expect(history).toContainText('Proposta registrada');
+  await expect(history).toContainText('Aprovada');
+  await expect(history).toContainText('Resultado verificado e missão concluída');
+
+  const text=await main.innerText();
+  expect(text).not.toMatch(UUID);
+  expect(text).not.toMatch(ISO_TIMESTAMP);
+  expect(text).toMatch(/não move dinheiro/);
+});
