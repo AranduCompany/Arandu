@@ -47,6 +47,6 @@ revoke all on function public.fin_object_legal_entity(text, uuid) from public, a
 drop table if exists public.fin_economic_missions;
 drop table if exists public.fin_economic_mission_attestations;
 
-update public.fin_settings set value = 'financial-di-monitor-1' where key = 'schema_version';
+update public.fin_settings set value = 'financial-di-captures-1' where key = 'schema_version';
 
 commit;

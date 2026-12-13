@@ -101,5 +101,5 @@ end $$;
 
 revoke all on function public.fin_job_begin(text, text, timestamptz, integer) from public, anon, authenticated;
 grant execute on function public.fin_job_begin(text, text, timestamptz, integer) to service_role;
-update public.fin_settings set value = 'financial-economic-missions-1' where key = 'schema_version';
+update public.fin_settings set value = 'financial-di-monitor-1' where key = 'schema_version';
 commit;

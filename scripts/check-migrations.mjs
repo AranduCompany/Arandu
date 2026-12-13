@@ -14,7 +14,7 @@ for (const [flow, files] of Object.entries(manifest)) {
     continue;
   }
   if (new Set(files).size !== files.length) issues.push(`${flow}: contém migration duplicada.`);
-  if (files.indexOf('docs/supabase-financial-di-monitor.sql') !== files.indexOf('docs/supabase-financial-di-captures.sql') + 1) issues.push(`${flow}: monitor DI deve seguir capturas SGS.`);
+  if (files.indexOf('docs/supabase-financial-di-monitor.sql') !== files.indexOf('docs/supabase-financial-economic-missions.sql') + 1) issues.push(`${flow}: monitor DI deve seguir missões econômicas.`);
   files.forEach((file) => {
     const absolute = path.join(root, file);
     if (!fs.existsSync(absolute)) issues.push(`${flow}: arquivo ausente ${file}.`);
@@ -55,8 +55,8 @@ for (const [flow, files] of Object.entries(manifest)) {
   if (files.indexOf('docs/supabase-financial-fee-ingestion.sql') !== files.indexOf('docs/supabase-financial-platform-intelligence.sql')+1) issues.push(`${flow}: ingestão deve seguir Platform Intelligence.`);
   if (files.indexOf('docs/supabase-financial-crm.sql') !== files.indexOf('docs/supabase-financial-institutional-decline.sql')+1) issues.push(`${flow}: CRM deve seguir recusa institucional.`);
   if (files.indexOf('docs/supabase-financial-crm-view-roundtrip.sql') !== files.indexOf('docs/supabase-financial-fee-ingestion.sql')+1) issues.push(`${flow}: aliases estáveis da view devem seguir ingestão.`);
-  if (files.indexOf('docs/supabase-financial-economic-missions.sql') !== files.indexOf('docs/supabase-financial-di-monitor.sql')+1) issues.push(`${flow}: missões econômicas devem seguir o monitor de DI.`);
-  if (files.indexOf('docs/supabase-financial-economic-mission-engine.sql') !== files.indexOf('docs/supabase-financial-economic-missions.sql')+1) issues.push(`${flow}: motor de missões deve seguir as missões econômicas.`);
+  if (files.indexOf('docs/supabase-financial-economic-missions.sql') !== files.indexOf('docs/supabase-financial-di-captures.sql')+1) issues.push(`${flow}: missões econômicas devem seguir as capturas de DI.`);
+  if (files.indexOf('docs/supabase-financial-economic-mission-engine.sql') !== files.indexOf('docs/supabase-financial-di-monitor.sql')+1) issues.push(`${flow}: motor de missões deve seguir o monitor de DI.`);
   if (files.indexOf('docs/supabase-financial-operating-context.sql') !== files.indexOf('docs/supabase-financial-crm-view-roundtrip.sql')+1) issues.push(`${flow}: projeções operacionais devem seguir os aliases estáveis de CRM.`);
   const sprint2 = files.indexOf('docs/supabase-sprint2-catalog-readiness.sql');
   const collections = files.indexOf('docs/arandu-mvp-collections.sql');

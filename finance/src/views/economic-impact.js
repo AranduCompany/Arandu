@@ -111,12 +111,11 @@ export async function economicImpact(ctx) {
     };
     try {
       const result = await ctx.send(`economic-twin/di-impact?${query}`, body);
-      if (sequence === calculation) {
-        lastScope = { entity: base.entity, asOf: base.asOf, body };
-        results.replaceChildren(...render(result));
-        missions.onReading(result);
-        missions.onEntity(base.entity);
-      }
+      if (sequence !== calculation) return;
+      lastScope = { entity: base.entity, asOf: base.asOf, body };
+      results.replaceChildren(...render(result));
+      missions.onReading(result);
+      missions.onEntity(base.entity);
     } catch (error) {
       if (sequence !== calculation) return;
       results.replaceChildren(error.status === 404
@@ -426,9 +425,8 @@ export async function economicImpact(ctx) {
   });
   loadMonitor();
   root.append(
-    card({ title: 'Recorte da leitura', subtitle: 'Escolha a entidade, a data de corte e o choque. Calcular não grava nada; propor uma missão grava.', body: [form] }),
-    missions.queue, monitor, results,
-    ...missions.nodes
+    card({ title: 'Recorte da leitura', subtitle: 'Escolha a entidade, a data de corte e o choque. Calcular não grava dados. Propor uma missão grava.', body: [form] }),
+    missions.queue, monitor, results, ...missions.nodes
   );
   entitySelect.addEventListener('change', () => missions.onEntity(entitySelect.value));
   missions.onEntity(entitySelect.value);

@@ -104,7 +104,7 @@ const scenario = (name, fn) => { fn(); results.push(name); console.log(`ok - ${n
 buildOrigins();
 const poolFingerprint = fingerprint(dbUrl('arandu_rc_pool'));
 
-scenario('cópia de demo-pool-integrity-1: doze rollbacks versionados em cadeia, origem intacta, reaplicação', () => {
+scenario('cópia de demo-pool-integrity-1: dez rollbacks versionados em cadeia, origem intacta, reaplicação', () => {
   const url = copyOf('arandu_rc_pool', 'arandu_rc_t_versioned');
   const pending = pendingFrom(ORIGIN_POOL);
   assert.equal(pending.length, 12);
@@ -123,7 +123,7 @@ scenario('cópia de demo-pool-integrity-1: doze rollbacks versionados em cadeia,
   assert.equal(fingerprint(dbUrl('arandu_rc_pool')), poolFingerprint, 'origem: mesmo catálogo');
 });
 
-scenario('cadeia completa a partir de arandu-10-1: doze versionados, dois legados e reset só na cópia', () => {
+scenario('cadeia completa a partir de arandu-10-1: dez versionados, dois legados e reset só na cópia', () => {
   const url = copyOf('arandu_rc_arandu10', 'arandu_rc_t_mixed');
   const pending = pendingFrom(ORIGIN_ARANDU10);
   assert.equal(pending.length, 14);
