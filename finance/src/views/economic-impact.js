@@ -6,6 +6,7 @@
 import { el, icon, formatDate, formatDateTime, todayIso, textSpan } from '../core.js';
 import { card, button, field, emptyState, errorState, loading, onSubmit, mutedText } from '../ui.js';
 import { loadEntities, entityName } from './entities.js';
+import { missionPanel } from './economic-missions.js';
 import {
   IMPACT_BOUNDARY, CALCULATION_COPY, PREMISE_SYSTEMS, baselineReasonText, exposureReasonText, covenantReasonText,
   premiseFromForm, shockFromForm, windowFromForm, holidaysText, brl, ratePercent, coveragePercent
@@ -45,6 +46,9 @@ export async function economicImpact(ctx) {
   // Premissas valem para um recorte (entidade e data). Ao trocar o recorte, elas são descartadas.
   let premises = {};
   let premisesKey = null;
+  // Recorte da última leitura calculada: a missão propõe exatamente este recorte (o servidor recalcula).
+  let lastScope = null;
+  const missions = missionPanel(ctx, { scope: () => lastScope });
 
   if (!entities.available || !entities.rows.length) {
     root.append(emptyState({
@@ -107,7 +111,11 @@ export async function economicImpact(ctx) {
     };
     try {
       const result = await ctx.send(`economic-twin/di-impact?${query}`, body);
-      if (sequence === calculation) results.replaceChildren(...render(result));
+      if (sequence !== calculation) return;
+      lastScope = { entity: base.entity, asOf: base.asOf, body };
+      results.replaceChildren(...render(result));
+      missions.onReading(result);
+      missions.onEntity(base.entity);
     } catch (error) {
       if (sequence !== calculation) return;
       results.replaceChildren(error.status === 404
@@ -417,9 +425,11 @@ export async function economicImpact(ctx) {
   });
   loadMonitor();
   root.append(
-    card({ title: 'Recorte da leitura', subtitle: 'Escolha a entidade, a data de corte e o choque. Esta simulação não grava dados.', body: [form] }),
-    monitor, results
+    card({ title: 'Recorte da leitura', subtitle: 'Escolha a entidade, a data de corte e o choque. Calcular não grava dados. Propor uma missão grava.', body: [form] }),
+    monitor, results, ...missions.nodes
   );
+  entitySelect.addEventListener('change', () => missions.onEntity(entitySelect.value));
+  missions.onEntity(entitySelect.value);
   results.replaceChildren(mutedText('Escolha o recorte e calcule para ver o impacto no serviço da dívida.'));
   return root;
 }
