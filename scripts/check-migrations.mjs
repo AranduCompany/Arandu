@@ -14,6 +14,7 @@ for (const [flow, files] of Object.entries(manifest)) {
     continue;
   }
   if (new Set(files).size !== files.length) issues.push(`${flow}: contém migration duplicada.`);
+  if (files.indexOf('docs/supabase-financial-di-monitor.sql') !== files.indexOf('docs/supabase-financial-di-captures.sql') + 1) issues.push(`${flow}: monitor DI deve seguir capturas SGS.`);
   files.forEach((file) => {
     const absolute = path.join(root, file);
     if (!fs.existsSync(absolute)) issues.push(`${flow}: arquivo ausente ${file}.`);

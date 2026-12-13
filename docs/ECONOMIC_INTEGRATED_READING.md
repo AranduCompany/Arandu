@@ -123,3 +123,34 @@ do corte, conservando os vencimentos. O primeiro período usa apenas os dias út
 incorridos ficam fora da projeção. Não se reconstrói o principal inicial nem se presume liquidação de parcelas.
 A proveniência inclui `projection_start`, `remaining_schedule`, a versão contratual e as datas do saldo.
 Operações vencidas, saldos antigos e cronogramas ambíguos não geram premissa automática.
+
+## Monitoramento contínuo do CDI por entidade
+
+Em **Impacto econômico da dívida**, escolha a entidade e abra **Configurar monitoramento**.
+O administrador informa o limite positivo por operação e o calendário da janela observada
+(datas ISO separadas por vírgulas ou `nenhum`). A política começa pausada. Cada autorização
+ou pausa exige a versão atual. A configuração vale para coletas posteriores e o processamento
+exige que o autorizador mantenha acesso administrativo ao grupo. Após perda desse acesso,
+outro administrador precisa autorizar novamente.
+
+O cron SGS avalia a série 12 com a mesma reserva de execução da coleta. Para cada par
+consecutivo de capturas, confere os hashes, compara as últimas 21 observações úteis de
+cada janela e distingue novas datas de revisões. A primeira captura pode servir como
+referência mesmo antes da autorização. Janela incompleta, conflito, observação mais recente
+com mais de cinco dias de atraso ou intervalo superior a cinco dias entre as datas finais
+impedem a emissão material. A comparação usa a taxa anualizada com quatro casas.
+
+O Twin aplica as duas taxas à mesma carteira no instante da segunda coleta, com saldo,
+versão, cronograma e convenção DI/252 conhecidos no corte. Há evento se a variação
+absoluta das parcelas projetadas de pelo menos uma operação em BRL atingir o limite em
+centavos. Valores de sinais opostos não se compensam. Cobertura parcial e lacunas ficam
+registradas. Acima de 500 operações por entidade a avaliação registra o limite excedido.
+O processamento devolve pendência após 30 segundos entre avaliações e retoma os itens
+ainda válidos na próxima coleta bem-sucedida.
+
+`GET /api/finance/economic-twin/di-monitor` recebe `organization_id` e `legal_entity_id`
+na consulta e retorna a política, a avaliação mais recente e até 20 eventos materiais.
+O POST usa o mesmo escopo com `enabled`, `version` (nula inicialmente), `threshold_cents`
+e `calendar`. A pausa exige apenas a versão e `enabled=false`. O histórico em `fin_events`
+conserva evidência para análise humana. Nenhuma missão é criada e nenhum impacto projetado
+é contabilizado como realizado.

@@ -44,12 +44,13 @@ const noExposure={
   coverage:{di_registered_outstanding_brl:'1000000.00',eligible_outstanding_brl:null,ratio_bps:null,di_exposures:1,incomplete_count:1,excluded_count:0,unknown_balance_count:0}
 };
 
-async function setup(page,{responder}){
+async function setup(page,{responder,monitor}){
   const posts=[];
   await page.route('**/api/finance/**',async route=>{
     const request=route.request();
     const path=new URL(request.url()).pathname.replace('/api/finance/','');
     let data={rows:[]};
+    if(path==='economic-twin/di-monitor' && monitor) data=monitor(request);
     if(path==='organizations')data={rows:[{id:ORG,kind:'BUYER',legal_name:'Empresa Teste Ltda'}]};
     if(path==='overview')data={organization:{id:ORG,kind:'BUYER',legal_name:'Empresa Teste Ltda'},providers:[],contracts:[],rfqs:[],tasks:[]};
     if(path==='members')data={rows:[{user_id:'u1',role:'admin'}],viewer_id:'u1'};
@@ -144,4 +145,42 @@ test('expõe a origem contratual e o limite do primeiro período remanescente',a
   await page.getByRole('button',{name:'Calcular impacto'}).click();
   await expect(page.getByText('Contrato e saldo no período atual')).toBeVisible();
   await expect(page.getByText(/não inclui juros acumulados antes do corte/)).toBeVisible();
+});
+
+test('monitor exibe revisão, impacto e limite autorizado, permite pausar e recusa limite zero',async({page})=>{
+  const writes=[];
+  let policy=null;
+  const metadata={
+    after:{date:'2026-10-15',annual_pct:'13.5000',collected_at:'2026-10-15T19:00:00Z'},
+    before:{annual_pct:'12.1000',collected_at:'2026-10-14T19:00:00Z'},
+    revisions:[{}],threshold_cents:50000,coverage:{ratio_bps:9000},
+    exposures:[{material:true,name:'Giro industrial',contract_version:2,balance_as_of:'2026-10-01',outstanding:'100000.00',
+      horizon_months:12,before_brl:'110000.00',after_brl:'111000.00',delta_cents:'100000'}]
+  };
+  await setup(page,{monitor:request=>{
+    if(request.method()==='POST'){
+      const body=request.postDataJSON();
+      writes.push(body);
+      policy={id:FAC,metadata:{enabled:body.enabled,calendar:body.calendar,cents:body.threshold_cents}};
+      return {version:FAC};
+    }
+    return {policy,material:[{metadata}]};
+  }});
+  await openImpact(page);
+  await page.getByText(/acima ou no limite/).click();
+  await expect(page.getByText('Giro industrial')).toBeVisible();
+  await expect(page.getByText('Variação projetada',{exact:true})).toBeVisible();
+  await page.getByText('Configurar monitoramento').click();
+  await page.locator('[name=di_limit]').fill('0');
+  await page.locator('[name=di_calendar]').fill('nenhum');
+  await page.getByRole('button',{name:'Autorizar monitoramento'}).click();
+  await expect(page.getByText(/Informe um limite positivo/)).toBeVisible();
+  expect(writes).toHaveLength(0);
+  await page.locator('[name=di_limit]').fill('500,25');
+  await page.getByRole('button',{name:'Autorizar monitoramento'}).click();
+  await expect(page.getByText(/Limite autorizado por exposição/)).toBeVisible();
+  await page.getByText('Configurar monitoramento').click();
+  await page.getByRole('button',{name:'Pausar monitoramento'}).click();
+  await expect(page.getByText(/Monitoramento pausado/)).toBeVisible();
+  expect(writes).toEqual([{enabled:true,threshold_cents:50025,calendar:'nenhum',version:null},{enabled:false,version:FAC}]);
 });

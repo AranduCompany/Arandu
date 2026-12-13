@@ -1023,6 +1023,12 @@ loop_step_25() {
   apply_file "$current_db" "docs/supabase-financial-di-captures.sql"
   apply_file "$current_db" "docs/supabase-financial-di-captures.sql"
   apply_file "$current_db" "tests/database/financial-di-captures.sql"
+  apply_file "$current_db" "docs/supabase-financial-di-monitor.sql"
+  apply_file "$current_db" "tests/database/financial-di-monitor.sql"
+  apply_file "$current_db" "docs/rollback/supabase-financial-di-monitor.rollback.sql"
+  apply_file "$current_db" "docs/supabase-financial-di-monitor.sql"
+  apply_file "$current_db" "docs/supabase-financial-di-monitor.sql"
+  apply_file "$current_db" "tests/database/financial-di-monitor.sql"
 }
 for_each_db loop_step_25 "$clean_db" "$upgrade_db" "$fresh_db"
 

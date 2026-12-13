@@ -30,6 +30,7 @@ test('cron SGS autentica, respeita lease e registra falha parcial sem perder as 
       : Response.json([{ data: '01/10/2026', valor: String(url).includes('sgs.432/') ? '15.00' : '0.050000' }]),
     rpc: async (name, args) => {
       calls.push({ name, args });
+      if (name === 'fin_di_monitor_next') return null;
       if (name === 'fin_job_begin') return args.p_job === 'sgs_1' ? null : { run_id: args.p_job, lease_token: 'lease' };
       return true;
     }

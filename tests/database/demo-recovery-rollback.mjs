@@ -27,7 +27,7 @@ const dbUrl = (name) => Object.assign(new URL(base), { pathname: `/${name}` }).t
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'docs/supabase-migrations.json'), 'utf8'));
 const readSql = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 const TARGET = 'financial-demo-pool-integrity-1';
-const AFTER = 'financial-di-captures-1';
+const AFTER = 'financial-di-monitor-1';
 const exec = makeExec({ cwd: root, log: () => {} });
 // Loopback descartável sem TLS: sslmode explícito (pgEnv assume require quando ausente).
 const envOf = (url) => pgEnv(`${url}?sslmode=disable`);
@@ -83,7 +83,7 @@ assert.equal(expected.marker, TARGET, 'snapshot restaura no marcador pré-apply'
 
 // Hospedado simulado: origem + as sete migrations pendentes aplicadas com o guard do executor.
 const pending = pendingMigrations(TARGET);
-assert.equal(pending.length, 9, 'pendentes: split-award, rounds, rounds-list, sod, corporate-decision, financial-lab-scenarios, split-award-approval, award-group-contracts, di-captures');
+assert.equal(pending.length, 10, 'pendentes: split-award, rounds, rounds-list, sod, corporate-decision, financial-lab-scenarios, split-award-approval, award-group-contracts, di-captures, di-monitor');
 const hosted = createDb('arandu_rec_hosted', 'arandu_rec_origin');
 for (const p of pending) fwd(hosted, p);
 assert.equal(marker(hosted), AFTER, 'hospedado no pós-apply');

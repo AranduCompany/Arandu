@@ -138,3 +138,23 @@ Implementado: `lib/finance/bcb-sgs-series.mjs` e `GET /api/finance/economic-twin
 
 Pendente: IPCA (o código SGS ainda não foi conferido na fonte oficial) e Focus (API Olinda,
 licença e convenções a verificar). Nenhuma série nova entra sem essa conferência.
+
+## Monitor contínuo de DI (ARA-24 e ARA-44)
+
+A unidade de avaliação é uma entidade e uma captura SGS 12. A configuração é uma
+decisão explícita de administrador da compradora, com limite positivo em centavos
+por exposição e calendário informado. Cada versão vale para coletas posteriores.
+Pausar ou perder a autorização interrompe o processamento. Não há limite implícito.
+
+O job sgs_12 reutiliza o lease existente. Lê duas capturas consecutivas e compara
+as janelas de 21 dias úteis encerradas nas respectivas últimas observações.
+Aplica ambas as taxas anualizadas ao mesmo snapshot no instante da coleta nova.
+A diferença é parcela projetada atual menos anterior, em BRL, por operação no
+horizonte remanescente. Não compensa exposições e não infere CDI de outras séries.
+Revisão é mudança no conteúdo observado, sem presumir publicação pelo BCB.
+
+A trilha fin_events já possui RLS por entidade. Guarda configuração, recibo de avaliação
+ou evento material com hashes, horários, política, versão, cobertura, limites e efeitos.
+A chave entidade/captura e o fencing protegem a repetição. O registro de evidência
+não cria missão nem concede autoridade à ARA-43. O consumidor futuro precisará
+revalidar a evidência e as permissões no contrato definitivo.

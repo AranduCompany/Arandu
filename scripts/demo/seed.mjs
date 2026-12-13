@@ -1210,6 +1210,16 @@ async function main() {
     await profile.phase('seedStory',()=>seedStory());
     await profile.phase('finishStory',()=>finishStory());
     const moved = await profile.phase('applyTimeline',()=>applyTimeline());
+    // Explicitly paused. The synthetic workspace never authorizes a live financial threshold.
+    const { id: entity } = await post(people.helena, 'entities', {
+      organization_id: ctx.org, legal_name: data.COMPANY.legal_name
+    });
+    const monitorPath = `economic-twin/di-monitor?organization_id=${ctx.org}&legal_entity_id=${entity}`;
+    const policy = await post(people.helena, monitorPath, { enabled: false });
+    const monitor = await api(people.helena, 'GET', monitorPath);
+    if (!policy.version || monitor.policy?.id !== policy.version || monitor.policy.metadata.enabled !== false) {
+      throw Error('A configuração inicial do monitor de CDI não foi confirmada.');
+    }
     log(`História semeada em ${Math.round((Date.now() - started) / 1000)} s; ${moved} registros reposicionados na linha do tempo.`);
   }
 
