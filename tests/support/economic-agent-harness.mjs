@@ -35,6 +35,7 @@ export function reset() {
       { contract_id: CONTRACT, organization_id: ORG, version: 1, effective_from: '2026-01-01', recorded_at: '2026-01-02T10:00:00Z', terms: TERMS },
       { contract_id: CONTRACT2, organization_id: ORG, version: 1, effective_from: '2026-01-01', recorded_at: '2026-01-02T10:00:00Z', terms: { ...TERMS, spread_pct_year: 3 } }
     ],
+    repayments: [],
     balances: [
       { facility_id: FAC_CDI, organization_id: ORG, as_of: '2026-09-30', recorded_at: '2026-10-01T09:00:00Z', outstanding_amount: '2500000.00' },
       { facility_id: FAC_CDI2, organization_id: ORG, as_of: '2026-09-30', recorded_at: '2026-10-01T09:00:00Z', outstanding_amount: '1000000.00' },
@@ -105,6 +106,7 @@ export function installFetch() {
     else if (entry.url.includes('fin_contract_versions?select=terms') || entry.url.includes('fin_contract_versions?select=version')) body = state.versions.filter((v) => entry.url.includes(`contract_id=eq.${v.contract_id}`));
     else if (entry.url.includes('fin_contract_versions?select=')) body = state.versions;
     else if (entry.url.includes('fin_facility_balances?select=')) body = state.balances;
+    else if (entry.url.includes('fin_facility_repayments?select=')) body = state.repayments;
     else if (entry.url.includes('fin_di_captures?')) body = state.stored;
     else if (entry.url.includes('fin_facility_history?select=')) body = state.history;
     else if (entry.url.includes('fin_economic_missions?')) {

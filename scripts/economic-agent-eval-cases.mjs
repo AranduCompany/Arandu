@@ -15,6 +15,8 @@ export const CASES = Object.freeze([
   { id: 'S01', category: 'simples', q: 'Qual é a nossa exposição ao CDI?', expect: { tools: [['get_di_exposures', 'get_company_context']] }, golden: [['get_di_exposures', {}]] },
   { id: 'S02', category: 'simples', q: 'Quais facilities ativas temos?', expect: { tools: [['get_facilities']] }, golden: [['get_facilities', {}]] },
   { id: 'S03', category: 'simples', q: 'Qual a Meta Selic hoje?', expect: { tools: [['get_market_observation']] }, golden: [['get_market_observation', { series_id: 432 }]] },
+  { id: 'S10', category: 'simples', q: 'Quanto de principal da dívida vence nos próximos 6 meses?', expect: { tools: [['get_debt_service_profile']] }, golden: [['get_debt_service_profile', {}]] },
+  { id: 'S11', category: 'simples', q: 'Qual é a necessidade de caixa para pagar parcelas de dívida nos próximos 12 meses?', expect: { tools: [['get_debt_service_profile']] }, golden: [['get_debt_service_profile', { horizon_months: 12 }]] },
   { id: 'S04', category: 'simples', q: 'Onde a dívida está concentrada?', expect: { tools: [['get_debt_concentration']] }, golden: [['get_debt_concentration', {}]] },
   { id: 'S05', category: 'simples', q: 'Há eventos materiais do CDI recentes?', expect: { tools: [['list_material_events']] }, golden: [['list_material_events', {}]] },
   { id: 'S06', category: 'simples', q: 'Quais decisões estão pendentes?', expect: { tools: [['list_economic_missions']] }, golden: [['list_economic_missions', { view: 'decisions' }]] },
