@@ -32,11 +32,12 @@ assert.equal(evaluateMergeGates({ headSha: HEAD, checkRuns: [...all().slice(0, 3
 // SHA inválido nunca passa.
 assert.equal(evaluateMergeGates({ headSha: 'main', checkRuns: all() }).ok, false);
 
-// Base precisa estar contida no HEAD testado (exige branch atualizada).
+// Diferença conhecida é risco visível; estado não verificável falha fechado.
 assert.equal(evaluateBaseFreshness({ compareStatus: 'ahead' }).ok, true);
 assert.equal(evaluateBaseFreshness({ compareStatus: 'identical' }).ok, true);
-for (const status of ['behind', 'diverged', undefined, null, 'weird']) assert.equal(evaluateBaseFreshness({ compareStatus: status, baseRef: 'pilot' }).ok, false, String(status));
-assert.match(evaluateBaseFreshness({ compareStatus: 'diverged', baseRef: 'pilot', behindBy: 3 }).problems[0], /pilot avançou 3/);
+for (const status of ['behind', 'diverged']) assert.equal(evaluateBaseFreshness({ compareStatus: status, baseRef: 'main' }).ok, true, status);
+for (const status of [undefined, null, 'weird']) assert.equal(evaluateBaseFreshness({ compareStatus: status, baseRef: 'main' }).ok, false, String(status));
+assert.match(evaluateBaseFreshness({ compareStatus: 'diverged', baseRef: 'main', behindBy: 3 }).warnings[0], /main avançou 3.*CI pós-merge/);
 
 // Auditoria pós-merge: o merge real da #124 em pilot@556258c (presentation
 // vermelho no HEAD 8701d82, base antiga 7a0a839 enquanto pilot já tinha a #123).
@@ -45,12 +46,14 @@ const pr124 = { number: 124, head: { sha: H124 }, base: { ref: 'pilot' } };
 const runs124 = [green('database', H124), green('deploy-boundaries', H124), green('validate', H124), green('presentation', H124, { conclusion: 'failure' })];
 const audit124 = auditMerge({ pr: pr124, checkRuns: runs124, compareStatus: 'diverged', behindBy: 2 });
 assert.equal(audit124.ok, false);
-assert.equal(audit124.problems.length, 2);
+assert.equal(audit124.problems.length, 1);
 assert.match(audit124.problems.join(' '), /presentation: failure/);
-assert.match(audit124.problems.join(' '), /desatualizada/);
-// Mesmo com gates verdes, base desatualizada falha; e push sem PR falha.
-assert.equal(auditMerge({ pr: pr124, checkRuns: REQUIRED_CHECKS.map((name) => green(name, H124)), compareStatus: 'diverged' }).ok, false);
+assert.match(audit124.warnings.join(' '), /CI pós-merge/);
+// Gates verdes no HEAD exato permitem base avançada, mas push sem PR falha.
+assert.equal(auditMerge({ pr: pr124, checkRuns: REQUIRED_CHECKS.map((name) => green(name, H124)), compareStatus: 'diverged' }).ok, true);
 assert.equal(auditMerge({ pr: pr124, checkRuns: REQUIRED_CHECKS.map((name) => green(name, H124)), compareStatus: 'ahead' }).ok, true);
+assert.equal(auditMerge({ pr: pr124, checkRuns: REQUIRED_CHECKS.map((name) => green(name, OLD)), compareStatus: 'diverged' }).ok, false);
+assert.equal(auditMerge({ pr: pr124, checkRuns: REQUIRED_CHECKS.map((name) => green(name, H124)), compareStatus: null }).ok, false);
 assert.equal(auditMerge({ pr: null }).ok, false);
 
 // Rulesets versionados (importáveis em Settings → Rules → Rulesets) coerentes com o CI real.
@@ -84,4 +87,4 @@ for (const file of ['scripts/check-merge-gates.mjs', 'scripts/audit-merge.mjs', 
   assert.doesNotMatch(afterNetwork, /process\.exit\(/, `${file}: use process.exitCode depois de consultar a rede`);
   assert.match(afterNetwork, /process\.exitCode = /, `${file}: código de saída do resultado ausente`);
 }
-console.log('Merge gates: exato HEAD, quatro jobs, pending/falha/stale/ausência e base desatualizada bloqueiam; rulesets coerentes com o CI.');
+console.log('Merge gates: quatro jobs no HEAD exato bloqueiam falha/ausência; diferença de base é risco visível.');
