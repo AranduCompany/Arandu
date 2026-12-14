@@ -83,7 +83,7 @@ test('plano de investigação: custos e serviço da dívida usam as ferramentas 
   let plan;
   await ask(h.scriptedProvider([h.toolCall('plan_investigation', { goal: 'costs' }), (o) => { plan = h.lastToolResult(o); return h.answer('Plano lido.'); }]));
   const tools = plan.data.steps.map((s) => s.tool);
-  assert.deepEqual(tools, ['get_financial_costs', 'get_realized_payments', 'get_financial_performance', 'get_projected_debt_service', 'get_facilities']);
+  assert.deepEqual(tools, ['get_financial_costs', 'get_realized_payments', 'get_payment_divergences', 'get_financial_performance', 'get_projected_debt_service', 'get_facilities']);
   assert.equal(plan.data.steps[1].ready, false, 'sem pagamento lançado a etapa de pagamentos realizados não está pronta');
   assert.equal(plan.data.steps[0].ready, false, 'sem tarifa lançada a etapa de custos não está pronta');
   assert.ok(plan.coverage_gaps.some((g) => /get_financial_costs/.test(g)));
