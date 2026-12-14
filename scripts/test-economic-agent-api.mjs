@@ -123,7 +123,7 @@ h.reset();
   assert.deepEqual(r.trace.map((t) => t.status), ['ok', 'cached']); ok();
   const loop = h.scriptedProvider([(o, calls) => h.toolCall('list_economic_missions', { view: 'entity' }, `x${calls.length}`)]);
   const lr = await ask({ ...base, messages: msg('loop') }, loop);
-  assert.ok(lr.trace.length <= AGENT_LIMITS.toolCalls); assert.notEqual(lr.state, 'completed'); ok();
+  assert.ok(lr.trace.filter((t) => t.status !== 'refused' && t.status !== 'cached').length <= AGENT_LIMITS.toolCalls); assert.ok(lr.trace.some((t) => t.status === 'cached')); assert.notEqual(lr.state, 'completed'); ok();
 }
 // 12. Falha do provedor e cancelamento.
 h.reset();

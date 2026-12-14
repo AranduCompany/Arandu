@@ -6,7 +6,8 @@
 import { el, icon, formatDateTime, todayIso, textSpan } from '../core.js';
 import { card, button, field, emptyState, errorState, loading, tag, confirmDialog, toast, mutedText } from '../ui.js';
 import { loadEntities, entityName } from './entities.js';
-import { PREMISE_SYSTEMS, shockFromForm, holidaysText, premiseFromForm } from '../../../lib/finance/economic-impact-copy.mjs';
+import { PREMISE_SYSTEMS, premiseFromForm } from '../../../lib/finance/economic-impact-copy.mjs';
+import { buildEconomicReport, REPORT_KINDS } from '../../../lib/finance/economic-report.mjs';
 
 const BASIS = { observed: ['Observado', 'info'], declared: ['Declarado', 'neutral'], computed: ['Calculado', 'success'], simulated: ['Simulado', 'warning'], inferred: ['Inferido pelo modelo', 'neutral'] };
 const STARTERS = [
@@ -90,12 +91,57 @@ function sourceChips(ids, sources) {
 }
 
 const TOOL_LABELS = {
+  compare_refinancing_alternative: 'Comparação de refinanciamento', plan_investigation: 'Plano de investigação',
   list_authorized_entities: 'Entidades autorizadas', get_company_context: 'Contexto da empresa', get_facilities: 'Facilities', get_di_exposures: 'Exposições ao CDI',
   get_debt_concentration: 'Concentração da dívida', get_covenants: 'Covenants', get_market_observation: 'Observação de mercado', calculate_cdi_impact: 'Impacto de um choque no CDI',
   compare_cdi_scenarios: 'Comparação de cenários', list_material_events: 'Eventos materiais', list_economic_missions: 'Missões', prepare_mission_proposal: 'Preparar missão',
   read_financial: 'Registros financeiros', contract_terms: 'Termos do contrato', contracts_expiring: 'Contratos a vencer'
 };
+const STEP_LABELS = {
+  list_authorized_entities: 'Verificando entidades autorizadas', get_company_context: 'Consultando o contexto da empresa', get_facilities: 'Recuperando operações e contratos',
+  get_di_exposures: 'Consultando exposições ao CDI', get_debt_concentration: 'Analisando a concentração da dívida', get_covenants: 'Consultando covenants',
+  get_market_observation: 'Consultando o Banco Central', calculate_cdi_impact: 'Calculando o cenário econômico', compare_cdi_scenarios: 'Comparando cenários',
+  compare_refinancing_alternative: 'Comparando as condições informadas', plan_investigation: 'Montando o plano de investigação', list_material_events: 'Consultando eventos materiais',
+  list_economic_missions: 'Consultando missões e decisões', prepare_mission_proposal: 'Preparando a missão para revisão', read_financial: 'Consultando registros financeiros',
+  contract_terms: 'Recuperando termos do contrato', contracts_expiring: 'Consultando vencimentos de contratos'
+};
 const STATUS_LABELS = { ok: 'consultado', cached: 'reaproveitado', error: 'indisponível', refused: 'recusado', no_coverage: 'sem cobertura' };
+
+/** Lê o NDJSON do agente: progresso real por ferramenta; o resultado (e seus valores) só existe no evento final validado. */
+async function streamAsk(body, signal, onProgress) {
+  const response = await fetch('/api/finance/economic-agent/ask', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' }, body: JSON.stringify(body), signal });
+  if (!response.ok) {
+    let payload = {};
+    try { payload = await response.json(); } catch { payload = {}; }
+    throw Object.assign(new Error(payload.error || `Falha ${response.status}.`), { status: response.status, code: payload.code });
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '', result = null;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let index;
+    while ((index = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, index).trim();
+      buffer = buffer.slice(index + 1);
+      if (!line) continue;
+      const event = JSON.parse(line);
+      if (event.type === 'progress') onProgress(event);
+      else if (event.type === 'result') result = event;
+      else if (event.type === 'error') throw Object.assign(new Error(event.message), { status: 503, code: event.code });
+    }
+  }
+  if (!result) throw Object.assign(new Error('A conexão foi interrompida antes do resultado final. Nenhum valor foi apresentado.'), { status: 0, code: 'stream_interrupted' });
+  return result;
+}
+
+const contextNote = (result) => {
+  const parts = (result.trace || []).filter((t) => ['ok', 'cached'].includes(t.status) && t.args && Object.keys(t.args).length).slice(0, 4)
+    .map((t) => `${TOOL_LABELS[t.tool] || 'Consulta'}: ${JSON.stringify(t.args).slice(0, 160)}`);
+  return parts.length ? `\n[Parâmetros da análise anterior, sem valor probatório; os dados são revalidados: ${parts.join('; ')}]` : '';
+};
 
 export async function economicCenter(ctx) {
   const entities = await loadEntities(ctx);
@@ -113,6 +159,7 @@ export async function economicCenter(ctx) {
   let declared = {};
   let scopeKey = null;
   let history = [];
+  let turns = [];
   let busy = null;
   let availability = null;
 
@@ -125,7 +172,7 @@ export async function economicCenter(ctx) {
   stop.hidden = true;
 
   const scopeNow = () => ({ organization_id: org, legal_entity_id: entitySelect.value, as_of: asOf.value });
-  const syncScope = () => { const key = `${entitySelect.value}|${asOf.value}`; if (key !== scopeKey) { scopeKey = key; declared = {}; history = []; thread.replaceChildren(intro()); loadBriefing(); } };
+  const syncScope = () => { const key = `${entitySelect.value}|${asOf.value}`; if (key !== scopeKey) { scopeKey = key; declared = {}; history = []; turns = []; thread.replaceChildren(intro()); loadBriefing(); } };
 
   function intro() {
     return el('div', { class: 'eco-intro' }, [
@@ -229,6 +276,17 @@ export async function economicCenter(ctx) {
     ]);
   }
 
+  function liveSteps() {
+    const list = el('ul', { class: 'eco-steps', role: 'list' });
+    const rows = new Map();
+    const node = el('div', { class: 'eco-msg eco-assistant', 'aria-live': 'polite' }, [el('div', { class: 'eco-who', text: 'Arandu' }), el('p', { class: 'muted small', text: 'Trabalhando na análise. Cada etapa abaixo é uma consulta real.' }), list]);
+    return { node, event(e) {
+      if (e.phase === 'tool_start') { const li = el('li', { class: 'eco-step is-running', text: `${STEP_LABELS[e.tool] || 'Consultando'}…` }); rows.set(e.seq, li); list.append(li); }
+      if (e.phase === 'tool_end') { const li = rows.get(e.seq); if (li) { li.className = `eco-step ${e.status === 'ok' || e.status === 'cached' ? 'is-done' : 'is-failed'}`; li.textContent = `${STEP_LABELS[e.tool] || 'Consulta'} — ${STATUS_LABELS[e.status] || e.status}`; } }
+      if (e.phase === 'stage' && e.stage === 'verifying') { const li = el('li', { class: 'eco-step is-running', text: 'Verificando os valores da resposta…' }); rows.set('verify', li); list.append(li); }
+    } };
+  }
+
   async function ask(text) {
     const question = String(text ?? input.value).trim();
     if (!question || busy) return;
@@ -236,23 +294,45 @@ export async function economicCenter(ctx) {
     input.value = '';
     thread.querySelector('.eco-intro')?.remove();
     thread.append(el('article', { class: 'eco-msg eco-user' }, [el('div', { class: 'eco-who', text: 'Você' }), el('p', { text: question })]));
-    const pending = el('div', { class: 'eco-msg eco-assistant' }, loading('Consultando as ferramentas autorizadas…'));
-    thread.append(pending);
-    pending.scrollIntoView({ block: 'nearest' });
+    const live = liveSteps();
+    thread.append(live.node);
+    live.node.scrollIntoView({ block: 'nearest' });
     busy = new AbortController(); send.disabled = true; stop.hidden = false;
     const messages = [...history, { role: 'user', content: question }];
     try {
-      const result = await ctx.api('economic-agent/ask', { method: 'POST', body: JSON.stringify({ ...scopeNow(), messages, declared }), signal: busy.signal });
-      history = [...messages, { role: 'assistant', content: result.answer?.summary || 'Sem resposta textual validada; veja os blocos.' }].slice(-12);
-      pending.replaceWith(assistantMessage(result));
+      const result = await streamAsk({ ...scopeNow(), messages, declared }, busy.signal, live.event);
+      history = [...messages, { role: 'assistant', content: `${result.answer?.summary || 'Sem resposta textual validada; veja os blocos.'}${contextNote(result)}`.slice(0, 1900) }].slice(-12);
+      turns = [...turns, { question, result }].slice(-12);
+      live.node.replaceWith(assistantMessage(result));
+      reportBar.hidden = false;
     } catch (error) {
       history = messages.slice(0, -1);
+      const aborted = error.name === 'AbortError';
       const unavailable = error.code === 'agent_not_configured' || error.status === 503;
-      pending.replaceWith(el('article', { class: 'eco-msg eco-assistant' }, [errorState({
-        title: error.name === 'AbortError' ? 'Análise cancelada' : unavailable ? 'Análise com IA indisponível' : 'Não foi possível concluir a análise',
-        error: error.name === 'AbortError' ? null : error, onRetry: error.name === 'AbortError' || unavailable ? null : () => ask(question)
+      live.node.replaceWith(el('article', { class: 'eco-msg eco-assistant' }, [errorState({
+        title: aborted ? 'Análise cancelada' : unavailable ? 'Análise com IA indisponível' : 'Não foi possível concluir a análise',
+        error: aborted ? null : error, onRetry: aborted || unavailable ? null : () => ask(question)
       })]));
-    } finally { busy = null; send.disabled = false; stop.hidden = true; }
+    } finally { busy = null; send.disabled = availability ? !availability.available : false; stop.hidden = true; }
+  }
+
+  // ───────── Relatório ─────────
+  const reportKind = el('select', { class: 'input', 'aria-label': 'Tipo de relatório' }, Object.entries(REPORT_KINDS).map(([value, label]) => el('option', { value, text: label })));
+  const reportBar = el('div', { class: 'eco-report-bar', hidden: true }, [
+    reportKind,
+    button('Gerar relatório da conversa', { iconName: 'file', onClick: () => showReport() })
+  ]);
+  function showReport() {
+    const report = buildEconomicReport({ kind: reportKind.value, entity: entityName(entities, entitySelect.value), asOf: asOf.value, turns, generatedOn: new Date().toLocaleDateString('pt-BR') });
+    const pre = el('pre', { class: 'eco-report', tabindex: '0', text: report.markdown });
+    const copy = button('Copiar', { onClick: async () => { try { await navigator.clipboard.writeText(report.markdown); toast('Relatório copiado.', 'success'); } catch { toast('Não foi possível copiar. Selecione o texto e copie.', 'error'); } } });
+    const download = button('Baixar (.md)', { iconName: 'download', onClick: () => {
+      const url = URL.createObjectURL(new Blob([report.markdown], { type: 'text/markdown;charset=utf-8' }));
+      const a = el('a', { href: url, download: `relatorio-economico-${asOf.value}.md` }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } });
+    const node = card({ title: report.title, subtitle: 'Montado apenas com os resultados já validados desta conversa. Nada foi recalculado.', body: [pre, el('div', { class: 'form-actions' }, [copy, download])] });
+    thread.append(node);
+    node.scrollIntoView({ block: 'nearest' });
   }
 
   // ───────── Resumo (sem modelo) ─────────
@@ -267,14 +347,15 @@ export async function economicCenter(ctx) {
       const list = (items, empty) => (items.length ? el('ul', { class: 'impact-list', role: 'list' }, items) : mutedText(empty));
       aside.replaceChildren(
         card({ title: 'Decisões pendentes', subtitle: b.pending_decisions_total ? `${b.pending_decisions_total} aguardando` : null, body: [
-          list(b.pending_decisions.map((m) => el('li', {}, [el('a', { href: '/finance/economic-impact.html', text: m.objective })])), 'Nenhuma proposta aguardando decisão.')
+          list(b.pending_decisions.map((m) => el('li', {}, [el('a', { href: '/finance/economic-impact.html', text: m.objective }), ' ', button('Explicar', { size: 'sm', onClick: () => ask(`Explique a decisão pendente "${m.objective}": origem, materialidade, premissas e alternativas.`) })])), 'Nenhuma proposta aguardando decisão.')
         ] }),
         card({ title: 'Em andamento', body: [list(b.in_flight.map((m) => el('li', { text: m.objective })), 'Nenhuma missão em andamento.')] }),
         card({ title: 'Eventos materiais do CDI', body: [
           b.monitor.note ? mutedText(b.monitor.note) : null,
-          list(b.material_events.map((e) => el('li', { text: formatDateTime(e.happened_at) })), 'Nenhum evento material registrado.')
+          list(b.material_events.map((e) => el('li', {}, [textSpan(formatDateTime(e.happened_at)), ' ', button('Investigar', { size: 'sm', onClick: () => ask(`Investigue o evento material do CDI detectado em ${formatDateTime(e.happened_at)}: o que mudou, quais exposições foram afetadas e qual a materialidade.`) })])), 'Nenhum evento material registrado.')
         ] }),
         card({ title: 'Resultados recentes', body: [list(b.recent_results.map((m) => el('li', { text: m.objective })), 'Nenhuma missão concluída ainda.')] }),
+        ...(b.suggestions?.length ? [card({ title: 'Para investigar', body: [el('div', { class: 'eco-chips' }, b.suggestions.map((t) => button(t, { size: 'sm', onClick: () => ask(t) })))] })] : []),
         el('p', { class: 'muted small', text: b.boundary })
       );
     } catch (error) {
@@ -300,12 +381,17 @@ export async function economicCenter(ctx) {
   root.append(
     el('div', { class: 'eco-main' }, [
       el('div', { class: 'eco-scope' }, [field({ label: 'Entidade', control: entitySelect }), field({ label: 'Data de corte', control: asOf, hint: 'A análise usa só o que se sabia nesta data.' })]),
-      status, premisesPanel(), thread, form
+      status, premisesPanel(), thread, reportBar, form
     ]),
     aside
   );
   scopeKey = `${entitySelect.value}|${asOf.value}`;
   thread.append(intro());
+  // Entrada contextual: outras telas abrem a Central com a entidade e a pergunta já preenchidas (a pessoa ainda precisa enviar).
+  const entry = new URLSearchParams(location.search);
+  const wantedEntity = entry.get('entidade');
+  if (wantedEntity && [...entitySelect.options].some((o) => o.value === wantedEntity)) { entitySelect.value = wantedEntity; scopeKey = `${entitySelect.value}|${asOf.value}`; }
+  if (entry.get('pergunta')) input.value = entry.get('pergunta').slice(0, 2000);
   loadStatus(); loadBriefing();
   return root;
 }
