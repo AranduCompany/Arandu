@@ -176,3 +176,14 @@ test('mobile 390px: painel de cenários aberto não gera rolagem horizontal da p
   const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });
+
+test('trabalhos completos: um clique envia o pedido literal e o plano é do servidor',async({page})=>{
+  const calls=await setup(page);
+  await open(page);
+  const main=page.locator('#main');
+  await expect(main.getByRole('heading',{name:'Trabalhos completos'})).toBeVisible();
+  await main.getByRole('button',{name:'Faça um diagnóstico financeiro da empresa.'}).click();
+  await expect(main.getByText('Um choque de 1 ponto percentual')).toBeVisible();
+  expect(calls.asks[0].messages.at(-1).content).toBe('Faça um diagnóstico financeiro da empresa.');
+  expect(calls.asks[0].declared).toEqual({});
+});

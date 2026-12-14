@@ -11,6 +11,14 @@ import { SCENARIO_FIELDS, MAX_SCENARIOS, buildScenarioQuestion } from '../../../
 import { buildEconomicReport, REPORT_KINDS, TOOL_LABEL } from '../../../lib/finance/economic-report.mjs';
 
 const BASIS = { observed: ['Observado', 'info'], declared: ['Declarado', 'neutral'], computed: ['Calculado', 'success'], simulated: ['Simulado', 'warning'], inferred: ['Inferido pelo modelo', 'neutral'] };
+// Trabalhos completos: o agente planeja (plan_investigation), executa as etapas com cobertura e declara as lacunas.
+const JOBS = [
+  'Faça um diagnóstico financeiro da empresa.',
+  'Investigue a evolução dos custos financeiros.',
+  'Identifique os principais compromissos dos próximos 12 meses.',
+  'Analise a exposição da empresa a juros, inflação e câmbio.',
+  'Prepare uma análise de refinanciamento.'
+];
 const STARTERS = [
   'Qual é a nossa exposição ao CDI?',
   'O que acontece se o CDI subir 1 ponto percentual?',
@@ -187,6 +195,9 @@ export async function economicCenter(ctx) {
   function intro() {
     return el('div', { class: 'eco-intro' }, [
       el('p', { text: 'Faça uma pergunta em linguagem natural. Cada resposta mostra as ferramentas consultadas, as fontes e o que ficou sem cobertura.' }),
+      el('h4', { class: 'impact-subhead', text: 'Trabalhos completos' }),
+      el('div', { class: 'eco-chips' }, JOBS.map((text) => button(text, { size: 'sm', variant: 'primary', onClick: () => ask(text) }))),
+      el('h4', { class: 'impact-subhead', text: 'Perguntas rápidas' }),
       el('div', { class: 'eco-chips' }, STARTERS.map((text) => button(text, { size: 'sm', onClick: () => ask(text) })))
     ]);
   }
