@@ -12,6 +12,11 @@ updates:
       time: "09:00"
       timezone: "America/Sao_Paulo"
     open-pull-requests-limit: 5
+    # Scheduled Playwright updates must include the pinned CI image and digest.
+    # Prepare them together with npm run sync:playwright-image.
+    ignore:
+      - dependency-name: "@playwright/test"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
     groups:
       production-dependencies:
         dependency-type: "production"

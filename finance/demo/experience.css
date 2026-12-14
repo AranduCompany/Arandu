@@ -1615,7 +1615,7 @@ a.ncenter-title:hover{text-decoration:underline}
 @media (max-width:860px){.int-layout{grid-template-columns:minmax(0,1fr)}.int-nav{position:static}.int-nav ul{display:flex;overflow-x:auto}.int-nav a{white-space:nowrap}.int-table{display:block;overflow-x:auto}}
 
 /* uso da demonstração */
-.usage{display:grid;gap:20px}
+.usage{display:grid;grid-template-columns:minmax(0,1fr);gap:20px}
 .usage-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:20px;align-items:start}
 .funnel{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .funnel-step{display:grid;grid-template-columns:110px 1fr 40px;gap:10px;align-items:center;font-size:13px}
@@ -1629,6 +1629,8 @@ a.ncenter-title:hover{text-decoration:underline}
 .flag label{display:flex;align-items:center;gap:6px;font-size:13.5px}
 .flag p{margin:2px 0 0 22px;font-size:12.5px}
 .usage-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.usage .seg{flex-wrap:wrap;max-width:100%}
+.usage-actions .btn{white-space:normal;max-width:100%;height:auto;min-height:var(--control-h);text-align:left}
 [class*=" origin-"]{background:var(--surface-subtle);color:var(--text-secondary)}
 .tag.origin-slack,.tag.origin-teams{background:var(--accent-soft);color:var(--accent-text)}
 .tag.origin-erp{background:var(--warning-soft);color:var(--warning)}

@@ -61,12 +61,17 @@ Estado da atualização `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce` (`v7.2.0`): *
 
 ## 5. Procedimento: atualizar o Playwright
 
+Prepare a atualização em uma branch da `main`. O Dependabot ignora atualizações programadas de versão de `@playwright/test`; a regra por tipo semver preserva os alertas e atualizações de segurança. Se uma atualização de segurança chegar sem a imagem correspondente, sincronize na branch ou prepare uma PR substituta sobre a `main` quando o GitHub impedir edição da branch original.
+
 ```bash
+npm install --save-dev @playwright/test@<versão>
 npm run sync:playwright-image
+npm run ci:preflight
+npm run check:quick
 npm run check:all
 ```
 
-O primeiro comando precisa de rede até o MCR (`mcr.microsoft.com`). Ele não usa token. Depois de revisar o diff, a PR segue o fluxo normal.
+Use a versão de destino no primeiro comando. A sincronização consulta o digest oficial no MCR (`mcr.microsoft.com`). Aguarde a publicação da tag oficial caso ela ainda esteja indisponível. Inclua o lockfile, os workflows e a nota da imagem na mesma PR. Os caminhos críticos exigem aprovação explícita do proprietário conforme `docs/MERGE_FLOW.md`.
 
 ## 6. Medições
 
