@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { prepareSgsCapture } from '../../../lib/finance/sgs-capture.mjs';
 import { replayDi } from '../../../lib/finance/di-replay.mjs';
+import { replayIpca } from '../../../lib/finance/bcb-sgs-ipca.mjs';
 const base={seriesId:12,from:'2026-10-01',through:'2026-10-02',rows:[{data:'01/10/2026',valor:'0.050000'}],collectedAt:'2026-10-02T09:00:00.000Z',originUrl:'https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados?formato=json'};
 test('captura idempotente não elimina uma consulta posterior',()=>{
  const first=prepareSgsCapture(base);
@@ -17,6 +18,19 @@ test('revisão posterior não muda o corte anterior',()=>{
 test('resposta vazia ou origem fora do BCB não produz captura',()=>{
  assert.throws(()=>prepareSgsCapture({...base,rows:[]}));
  assert.throws(()=>prepareSgsCapture({...base,originUrl:'https://example.com/dados/serie/bcdata.sgs.12/dados'}));
+});
+
+test('IPCA preserva o conhecido no corte, revisões posteriores e integridade da captura',()=>{
+ const input={seriesId:433,from:'2026-09-01',through:'2026-10-02',rows:[{data:'01/09/2026',valor:'0.25'}],collectedAt:'2026-10-02T09:00:00.000Z',originUrl:'https://api.bcb.gov.br/dados/serie/bcdata.sgs.433/dados?formato=json'};
+ const first=prepareSgsCapture(input);
+ const revised=prepareSgsCapture({...input,rows:[{data:'01/09/2026',valor:'0.35'}],collectedAt:'2026-10-03T09:00:00.000Z'});
+ assert.equal(replayIpca({captures:[revised,first],cutoff:'2026-10-02T23:59:59.999Z'}).observations[0].value,'0.25');
+ assert.equal(replayIpca({captures:[first,revised],cutoff:'2026-10-03T23:59:59.999Z'}).observations[0].value,'0.35');
+ assert.deepEqual(replayIpca({captures:[revised],cutoff:'2026-10-02T23:59:59.999Z'}).observations,[]);
+ assert.throws(()=>replayIpca({captures:[{...first,rows:[{data:'01/09/2026',valor:'0.99'}]}],cutoff:'2026-10-03T23:59:59.999Z'}));
+ assert.throws(()=>prepareSgsCapture({...input,rows:[{data:'02/09/2026',valor:'0.25'}]}));
+ const conflict=prepareSgsCapture({...input,rows:[{data:'01/09/2026',valor:'0.35'}]});
+ assert.throws(()=>replayIpca({captures:[first,conflict],cutoff:'2026-10-03T23:59:59.999Z'}),/conflitantes/);
 });
 
 import { handleFinanceJobs } from '../../../lib/api/domains/finance-jobs.mjs';
