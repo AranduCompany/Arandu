@@ -195,9 +195,9 @@ console.log('test-economic-ipca: ok (9 grupos de verificação, referência inde
   assert.equal(trailing12mPct(parsed), null, 'menos de 12 observações: sem acumulado');
   const gap = got.observations.filter((o) => o.competence !== '2026-05');
   assert.equal(trailing12mPct(gap), null, 'lacuna: sem acumulado');
-  // Série fora do catálogo capturado continua recusada pelo caminho padrão.
+  // Série mensal faz parte do catálogo capturado.
   const { seriesDefinition } = await import('../lib/finance/bcb-sgs-series.mjs');
-  assert.throws(() => seriesDefinition(433), /fora do catálogo/);
+  assert.equal(seriesDefinition(433).frequency, 'monthly');
   assert.equal(seriesDefinition(433, { extended: true }).frequency, 'monthly');
 }
 

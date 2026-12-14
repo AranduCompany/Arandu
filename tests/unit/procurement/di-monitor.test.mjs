@@ -135,3 +135,17 @@ test('recibo SQL de falha já persistido não é gravado duas vezes e a fila con
   assert.equal(writes.length,1);
   assert.equal(writes[0].status,'first_capture');
 });
+
+test('limita itens por execução mesmo com relógio parado e recupera o restante na próxima execução',async()=>{
+  const lease={run_id:'job',lease_token:'token'};
+  let remaining=101;
+  const call=async name=>{
+    assert.equal(name,'fin_di_monitor_next');
+    if (!remaining) return null;
+    remaining--;
+    return {assessment_failed:true};
+  };
+  assert.deepEqual(await monitorDi(call,lease,()=>0),{evaluated:0,material:0,failed:100,pending:true});
+  assert.equal(remaining,1);
+  assert.deepEqual(await monitorDi(call,lease,()=>0),{evaluated:0,material:0,failed:1,pending:false});
+});

@@ -107,17 +107,17 @@ const poolFingerprint = fingerprint(dbUrl('arandu_rc_pool'));
 scenario('cópia de demo-pool-integrity-1: dez rollbacks versionados em cadeia, origem intacta, reaplicação', () => {
   const url = copyOf('arandu_rc_pool', 'arandu_rc_t_versioned');
   const pending = pendingFrom(ORIGIN_POOL);
-  assert.equal(pending.length, 13);
+  assert.equal(pending.length, 14);
   applyForward(url, pending);
   const plan = planRollbackChain({ pending, origin: ORIGIN_POOL, rollbackSql: (m) => readSql(m.rollback) });
   assert.equal(plan.reset_required, false);
   const trace = executeRollbackChain({ plan, ...ops(url) });
-  assert.equal(trace.length, 13);
+  assert.equal(trace.length, 14);
   assert.ok(trace.every((t) => t.result === 'PASS' && t.observed_after === t.expected_after));
   assert.equal(marker(url), ORIGIN_POOL);
   assert.equal(hasList(url), false, 'fin_negotiation_list removida pelo rollback do rounds-list');
   applyForward(url, pending);
-  assert.equal(marker(url), 'financial-facility-payments-1', 'reaplicação chega ao alvo');
+  assert.equal(marker(url), 'financial-sgs-ipca-1', 'reaplicação chega ao alvo');
   assert.equal(hasList(url), true);
   assert.equal(marker(dbUrl('arandu_rc_pool')), ORIGIN_POOL, 'origem intacta');
   assert.equal(fingerprint(dbUrl('arandu_rc_pool')), poolFingerprint, 'origem: mesmo catálogo');
@@ -126,16 +126,16 @@ scenario('cópia de demo-pool-integrity-1: dez rollbacks versionados em cadeia, 
 scenario('cadeia completa a partir de arandu-10-1: dez versionados, dois legados e reset só na cópia', () => {
   const url = copyOf('arandu_rc_arandu10', 'arandu_rc_t_mixed');
   const pending = pendingFrom(ORIGIN_ARANDU10);
-  assert.equal(pending.length, 15);
+  assert.equal(pending.length, 16);
   applyForward(url, pending);
   const plan = planRollbackChain({ pending, origin: ORIGIN_ARANDU10, rollbackSql: (m) => readSql(m.rollback) });
   assert.equal(plan.reset_required, true);
   const trace = executeRollbackChain({ plan, ...ops(url) });
-  assert.equal(trace.length, 16, '15 rollbacks + reset da cópia');
+  assert.equal(trace.length, 17, '16 rollbacks + reset da cópia');
   assert.equal(trace.at(-1).migration, 'copy-reset-to-origin');
   assert.equal(marker(url), ORIGIN_ARANDU10, 'reset condicional devolve a cópia à origem');
   applyForward(url, pending);
-  assert.equal(marker(url), 'financial-facility-payments-1');
+  assert.equal(marker(url), 'financial-sgs-ipca-1');
   assert.equal(marker(dbUrl('arandu_rc_arandu10')), ORIGIN_ARANDU10, 'origem arandu-10 intacta');
 });
 
