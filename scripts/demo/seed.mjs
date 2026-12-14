@@ -1019,7 +1019,7 @@ function demoCreditSchedule(credit) {
 }
 
 async function seedEconomicPortfolio(parent) {
-  const { helena, juliana, rafael } = people;
+  const { helena, rafael } = people;
   const { id: logistics } = await post(helena, 'entities', {
     organization_id: ctx.org, legal_name: 'Vitta Logística Ltda. (DEMO)', short_name: 'Vitta Logística'
   });
@@ -1031,7 +1031,7 @@ async function seedEconomicPortfolio(parent) {
     const { starts_on, maturity_on, items } = demoCreditSchedule(credit);
     const { name, principal, indexer, amortization, spread_pct_year, rate_pct_month } = credit;
     const source_reference = `DEMO sintética · ${name} · data de corte ${isoDate(0)}`;
-    const { id: contract_id } = await post(juliana, 'contract-import', {
+    const { id: contract_id } = await post(helena, 'contract-import', {
       organization_id, legal_entity_id, provider_id, product: 'credit', title: name,
       starts_on, ends_on: maturity_on, currency: 'BRL',
       terms: {
@@ -1043,13 +1043,13 @@ async function seedEconomicPortfolio(parent) {
         } : {})
       }
     });
-    const { id: facility_id } = await post(juliana, 'facilities', {
+    const { id: facility_id } = await post(rafael, 'facilities', {
       organization_id, legal_entity_id, provider_id, contract_id, name, currency: 'BRL',
       kind: 'term_loan', approved_limit: principal, principal_amount: principal, indexer,
       amortization, spread_pct_year, ...(rate_pct_month ? { rate_pct_year: 12.6825 } : {}),
       starts_on, maturity_on, source: 'contract', source_reference
     });
-    await post(juliana, 'facility-schedule', {
+    await post(rafael, 'facility-schedule', {
       facility_id, expected_version: 0, items: items.filter(item => item.principal_amount > 0)
     });
     // Uma linha documenta a ausência de extrato. O saldo nunca é preenchido com zero.
@@ -1064,7 +1064,7 @@ async function seedEconomicPortfolio(parent) {
       });
     }
     if (amortization === 'price') {
-      await post(juliana, 'guarantees', {
+      await post(rafael, 'guarantees', {
         organization_id, legal_entity_id, provider_id, contract_id, facility_id, kind: 'equipment',
         description: 'Equipamentos financiados da unidade logística (sintético)',
         currency: 'BRL', committed_amount: principal, starts_on, ends_on: maturity_on, source: 'contract'
@@ -1108,7 +1108,10 @@ async function sanity() {
   // na véspera continua passando, e uma tarefa em data errada continua reprovando.
   check('Contrato existente com revisão de renovação agendada', existing && Boolean(existing.review_from) && existingTask?.due_on === existing.review_from,
     existing ? `${existing.status}, tarefa ${existingTask ? `para ${existingTask.due_on}` : 'ausente'}` : 'ausente');
-  const renewing = contracts.find((row) => row.product === 'credit');
+  const workingCapitalDecision = byTitle(data.RFQ_WORKING_CAPITAL_CURRENT.title)?.decision_id;
+  const renewing = workingCapitalDecision
+    ? contracts.find(row => row.decision_id === workingCapitalDecision && row.product === 'credit')
+    : null;
   check('Contrato de crédito em janela de renovação', renewing && ['active', 'renewing'].includes(renewing.status) && renewing.days_to_end > 0 && renewing.days_to_end <= 90 && renewing.review_from > isoDate(0), renewing ? `${renewing.status}, ${renewing.days_to_end} dias para o fim, aviso prévio em ${renewing.review_from}` : 'ausente');
   if (CRON) {
     const milestones = await count('fin_renewal_milestones', `contract_id=eq.${renewing?.id}`);
@@ -1223,7 +1226,7 @@ async function sanity() {
   const work = await api(people.rafael, 'GET', `work-intelligence?organization_id=${org.id}&section=tasks&limit=20`);
   check('Caixa de trabalho lida do servidor sem total inventado', Array.isArray(work.rows) && work.coverage?.total === null, `${work.rows?.length || 0} tarefa(s) na página`);
   const renewals = await api(juliana, 'GET', `renewal-operations?organization_id=${org.id}&limit=50`);
-  const workingCapital = (renewals.rows || []).find((row) => row.product === 'credit' && row.status === 'active');
+  const workingCapital = (renewals.rows || []).find(row => row.id === renewing?.id && row.status === 'active');
   check('Plano de renovações com contrato de crédito vigente e ação canônica', workingCapital?.actions?.can_start_renewal === true && workingCapital.actions.automatic_negotiation === false, workingCapital ? `aviso prévio ${workingCapital.notice_on}` : 'ausente');
   const environment = (await api(juliana, 'GET', 'organizations')).environment;
   check('Aplicação em ARANDU_ENV=demo', environment === 'demo', String(environment));
