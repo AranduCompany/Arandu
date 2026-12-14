@@ -1,0 +1,121 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { realizedPaymentsAnalysis, REALIZED_PAYMENTS_METHODOLOGY } from '../../../lib/finance/realized-payments.mjs';
+
+const F = new Map([
+  ['f1', { id: 'f1', name: 'Giro CDI', provider_id: 'p1', indexer: 'cdi', currency: 'BRL' }],
+  ['f2', { id: 'f2', name: 'Bond IPCA', provider_id: 'p2', indexer: 'ipca', currency: 'BRL' }],
+  ['f3', { id: 'f3', name: 'Trade USD', provider_id: 'p1', indexer: 'fixed', currency: 'USD' }]
+]);
+const names = new Map([['p1', 'Banco Um'], ['p2', 'Banco Dois']]);
+const pay = (o) => ({ id: o.id ?? `${o.facility_id}-${o.competence}`, entry_kind: 'payment', verification_status: 'unverified', currency: 'BRL', principal_amount: null, interest_amount: null, monetary_correction_amount: null, fees_amount: null, charges_amount: null, ...o });
+const run = (payments, extra = {}) => realizedPaymentsAnalysis({ payments, facilities: F, providerNames: names, from: '2026-01-01', to: '2026-06-30', asOf: '2026-06-30', ...extra });
+
+test('ausência de componente nunca vira zero; zero informado é zero', () => {
+  const r = run([pay({ facility_id: 'f1', competence: '2026-01-01', paid_on: '2026-01-10', principal_amount: '1000.00' }),
+    pay({ facility_id: 'f1', competence: '2026-02-01', paid_on: '2026-02-10', principal_amount: '1000.00', monetary_correction_amount: '0.00' })]);
+  const c = r.by_currency[0];
+  assert.equal(c.components.principal.total, '2000.00');
+  assert.equal(c.components.interest.total, null, 'juros não informados');
+  assert.equal(c.components.interest.entries_without_component, 2);
+  assert.equal(c.components.monetary_correction.total, '0.00');
+  assert.equal(c.components.monetary_correction.informed_entries, 1);
+  assert.equal(c.cost_informed_total, '0.00');
+  assert.equal(c.cost_complete, false);
+});
+
+test('estorno subtrai o original e rejeitado não entra', () => {
+  const original = pay({ id: 'a', facility_id: 'f1', competence: '2026-01-01', paid_on: '2026-01-10', principal_amount: '500.00', interest_amount: '120.50' });
+  const reversal = pay({ id: 'b', entry_kind: 'reversal', reverses_payment_id: 'a', facility_id: 'f1', competence: '2026-01-01', paid_on: '2026-01-20', principal_amount: '500.00', interest_amount: '120.50' });
+  const kept = pay({ id: 'c', facility_id: 'f1', competence: '2026-02-01', paid_on: '2026-02-10', principal_amount: '300.00', interest_amount: '80.00' });
+  const rejected = pay({ id: 'd', facility_id: 'f1', competence: '2026-03-01', paid_on: '2026-03-10', principal_amount: '9999.00', verification_status: 'rejected' });
+  const r = run([original, reversal, kept, rejected]);
+  const c = r.by_currency[0];
+  assert.equal(c.components.principal.total, '300.00');
+  assert.equal(c.components.interest.total, '80.00');
+  assert.equal(c.reversed_entries, 1);
+  assert.equal(r.excluded.rejected, 1);
+});
+
+test('moedas nunca se somam e há quebra por operação, instituição, indexador e mês', () => {
+  const r = run([
+    pay({ facility_id: 'f1', competence: '2026-01-01', paid_on: '2026-01-10', interest_amount: '100.00' }),
+    pay({ facility_id: 'f2', competence: '2026-01-01', paid_on: '2026-01-10', interest_amount: '50.00', monetary_correction_amount: '20.00' }),
+    pay({ facility_id: 'f3', competence: '2026-01-01', paid_on: '2026-01-10', currency: 'USD', interest_amount: '10.00' })
+  ]);
+  assert.deepEqual(r.by_currency.map((c) => c.currency), ['BRL', 'USD']);
+  const brl = r.by_currency[0];
+  assert.equal(brl.components.interest.total, '150.00');
+  assert.equal(r.by_currency[1].components.interest.total, '10.00');
+  assert.deepEqual(brl.by_indexer.map((x) => [x.indexer, x.components.interest.total]), [['cdi', '100.00'], ['ipca', '50.00']]);
+  assert.deepEqual(brl.by_institution.map((x) => x.institution), ['Banco Dois', 'Banco Um'].sort());
+  assert.equal(brl.by_month.length, 1);
+  assert.equal(brl.by_operation.find((o) => o.operation === 'Bond IPCA').components.monetary_correction.total, '20.00');
+});
+
+test('conciliação com o cronograma: igual, atraso, abaixo, acima, sem registro e ainda não vencida', () => {
+  const repayments = [
+    { facility_id: 'f1', schedule_version: 1, due_on: '2026-01-15', principal_amount: '1000.00' },
+    { facility_id: 'f1', schedule_version: 2, due_on: '2026-01-15', principal_amount: '1000.00' },
+    { facility_id: 'f1', schedule_version: 2, due_on: '2026-02-15', principal_amount: '1000.00' },
+    { facility_id: 'f1', schedule_version: 2, due_on: '2026-03-15', principal_amount: '1000.00' },
+    { facility_id: 'f1', schedule_version: 2, due_on: '2026-04-15', principal_amount: '1000.00' },
+    { facility_id: 'f1', schedule_version: 2, due_on: '2026-05-15', principal_amount: '1000.00' },
+    { facility_id: 'f1', schedule_version: 2, due_on: '2026-06-15', principal_amount: '1000.00' }
+  ];
+  const payments = [
+    pay({ facility_id: 'f1', competence: '2026-01-01', paid_on: '2026-01-15', principal_amount: '1000.00' }),
+    pay({ facility_id: 'f1', competence: '2026-02-01', paid_on: '2026-02-20', principal_amount: '1000.00' }),
+    pay({ facility_id: 'f1', competence: '2026-03-01', paid_on: '2026-03-15', principal_amount: '800.00' }),
+    pay({ facility_id: 'f1', competence: '2026-04-01', paid_on: '2026-04-15', principal_amount: '1500.00' }),
+    pay({ facility_id: 'f1', competence: '2026-06-01', paid_on: '2026-06-15', interest_amount: '10.00' })
+  ];
+  const r = run(payments, { repayments, asOf: '2026-05-31' });
+  const by = Object.fromEntries(r.reconciliation.rows.map((x) => [x.month, x]));
+  assert.equal(by['2026-01'].status, 'matched');
+  assert.equal(by['2026-02'].status, 'matched_paid_late');
+  assert.equal(by['2026-02'].days_late, 5);
+  assert.equal(by['2026-03'].status, 'below_schedule');
+  assert.equal(by['2026-03'].difference, '-200.00');
+  assert.equal(by['2026-04'].status, 'above_schedule');
+  assert.equal(by['2026-04'].difference, '500.00');
+  assert.equal(by['2026-05'].status, 'no_payment_record');
+  assert.match(by['2026-05'].detail, /não prova inadimplência/);
+  assert.equal(by['2026-06'].status, 'not_yet_due', 'junho vence depois do corte e o pagamento depois do corte é ignorado');
+  assert.equal(r.excluded.after_cutoff, 1);
+  const text = JSON.stringify(r);
+  assert.ok(!/cobran[çc]a indevida/i.test(text), 'a leitura nunca afirma cobrança indevida');
+  assert.match(by['2026-03'].detail, /evidência insuficiente/);
+});
+
+test('principal sem parcela e pagamento sem principal informado não viram conclusão', () => {
+  const repayments = [{ facility_id: 'f1', schedule_version: 1, due_on: '2026-02-15', principal_amount: '1000.00' }];
+  const r = run([
+    pay({ facility_id: 'f1', competence: '2026-01-01', paid_on: '2026-01-10', principal_amount: '700.00' }),
+    pay({ facility_id: 'f1', competence: '2026-02-01', paid_on: '2026-02-10', interest_amount: '40.00' })
+  ], { repayments });
+  const by = Object.fromEntries(r.reconciliation.rows.map((x) => [x.month, x]));
+  assert.equal(by['2026-01'].status, 'principal_without_schedule');
+  assert.equal(by['2026-02'].status, 'principal_not_informed');
+  assert.equal(by['2026-02'].realized_principal, null);
+});
+
+test('janela, corte e entradas inválidas', () => {
+  assert.equal(run([], { from: '2026-07-01', to: '2026-06-30' }).ok, false);
+  const r = run([
+    pay({ facility_id: 'f1', competence: '2025-12-01', paid_on: '2025-12-10', principal_amount: '1.00' }),
+    pay({ facility_id: 'f1', competence: '2026-01-01', paid_on: '2026-01-10', principal_amount: 'abc' }),
+    pay({ facility_id: 'f1', competence: '2026-01-01', paid_on: '2026-01-10' }),
+    pay({ facility_id: 'ghost', competence: '2026-01-01', paid_on: '2026-01-10', principal_amount: '1.00' }),
+    pay({ facility_id: 'f1', competence: '2026-01-01', paid_on: '2026-01-10', principal_amount: '2.00' })
+  ]);
+  assert.deepEqual(r.excluded, { rejected: 0, outside_window: 1, invalid: 2, unknown_facility: 1, after_cutoff: 0 });
+  assert.equal(r.by_currency[0].components.principal.total, '2.00');
+  assert.equal(r.methodology, REALIZED_PAYMENTS_METHODOLOGY);
+  assert.ok(r.limitations.includes('diferenca_nao_e_cobranca_indevida'));
+});
+
+test('determinístico: mesma entrada, mesma saída', () => {
+  const input = [pay({ facility_id: 'f2', competence: '2026-01-01', paid_on: '2026-01-10', interest_amount: '5.00' }), pay({ facility_id: 'f1', competence: '2026-01-01', paid_on: '2026-01-10', interest_amount: '7.00' })];
+  assert.deepEqual(run(input), run([...input].reverse()));
+});

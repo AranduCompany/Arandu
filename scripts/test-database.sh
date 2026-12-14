@@ -81,7 +81,7 @@ apply_file() {
 after_decommission() {
   # Apply operational projections and the Financial Lab in their own steps
   # so the historical rollback checks see the objects for their schema marker.
-  node -e "const m=require('./docs/supabase-migrations.json'); const i=m.cleanInstall.indexOf('docs/supabase-financial-legacy-art-decommission.sql'); for (const f of m.cleanInstall.slice(i+1).filter(f=>!['docs/supabase-financial-operating-context.sql','docs/supabase-financial-lab-scenarios.sql','docs/supabase-financial-split-award-approval.sql'].includes(f))) console.log(f)"
+  node -e "const m=require('./docs/supabase-migrations.json'); const i=m.cleanInstall.indexOf('docs/supabase-financial-legacy-art-decommission.sql'); for (const f of m.cleanInstall.slice(i+1).filter(f=>!['docs/supabase-financial-operating-context.sql','docs/supabase-financial-lab-scenarios.sql','docs/supabase-financial-split-award-approval.sql','docs/supabase-financial-facility-payments.sql'].includes(f))) console.log(f)"
 }
 
 apply_file "$clean_db" "tests/database/bootstrap.sql"
@@ -1033,6 +1033,9 @@ for_each_db loop_step_25 "$clean_db" "$upgrade_db" "$fresh_db"
 loop_step_26() {
   # O manifesto completo já instala o motor (passo 27) sobre as missões: a cadeia exige
   # desfazer o motor antes de exercitar o rollback das missões.
+  if [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select to_regclass('public.fin_facility_payments') is not null")" == t ]]; then
+    apply_file "$current_db" "docs/rollback/supabase-financial-facility-payments.rollback.sql"
+  fi
   if [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select to_regclass('public.fin_economic_mission_intake') is not null")" == t ]]; then
     apply_file "$current_db" "docs/rollback/supabase-financial-economic-mission-engine.rollback.sql"
   fi
@@ -1059,6 +1062,11 @@ for_each_db loop_step_26 "$clean_db" "$upgrade_db" "$fresh_db"
 # Aplicação, teste adversarial, rollback com regressão das missões, reaplicação dupla e
 # processadores concorrentes, nos três bancos.
 loop_step_27() {
+  # O manifesto completo já instala os pagamentos (passo 28) sobre o motor: a cadeia exige
+  # desfazê-los antes de exercitar o rollback do motor.
+  if [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select to_regclass('public.fin_facility_payments') is not null")" == t ]]; then
+    apply_file "$current_db" "docs/rollback/supabase-financial-facility-payments.rollback.sql"
+  fi
   apply_file "$current_db" "docs/supabase-financial-economic-mission-engine.sql"
   apply_file "$current_db" "tests/database/financial-economic-mission-engine.sql"
   apply_file "$current_db" "docs/rollback/supabase-financial-economic-mission-engine.rollback.sql"
@@ -1073,6 +1081,22 @@ loop_step_27() {
   [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-economic-mission-engine-1 ]] || exit 1
 }
 for_each_db loop_step_27 "$clean_db" "$upgrade_db" "$fresh_db"
+
+# Pagamentos realizados por operação (ARA-52): aplicação, teste adversarial (papéis, isolamento,
+# idempotência, reversão, verificação), rollback com regressão do motor, reaplicação dupla e
+# reteste, nos três bancos.
+loop_step_28() {
+  apply_file "$current_db" "docs/supabase-financial-facility-payments.sql"
+  apply_file "$current_db" "tests/database/financial-facility-payments.sql"
+  apply_file "$current_db" "docs/rollback/supabase-financial-facility-payments.rollback.sql"
+  apply_file "$current_db" "tests/database/financial-facility-payments-rollback.sql"
+  apply_file "$current_db" "tests/database/financial-economic-mission-engine.sql"
+  apply_file "$current_db" "docs/supabase-financial-facility-payments.sql"
+  apply_file "$current_db" "docs/supabase-financial-facility-payments.sql"
+  apply_file "$current_db" "tests/database/financial-facility-payments.sql"
+  [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-facility-payments-1 ]] || exit 1
+}
+for_each_db loop_step_28 "$clean_db" "$upgrade_db" "$fresh_db"
 
 # Executor de migrations hospedadas: lock, marcador real e rollback integral.
 (cd "$root_dir" && node tests/database/release-migration-guard.mjs "$base_url")

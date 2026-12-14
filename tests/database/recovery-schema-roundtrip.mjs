@@ -2,6 +2,8 @@
 // canonical pre-repair migrations, then tests repair, rollback and tampering.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { loopbackTarget } from '../../lib/recovery-reconciliation.mjs';
@@ -24,13 +26,19 @@ function resetTarget() {
   sql(connection.PGDATABASE,`create database ${target}`);
   apply(target,'tests/database/bootstrap.sql');
   const archive=run('pg_dump',['-d',source,'--schema=public','--no-owner','--no-acl','-Fc'],{encoding:'buffer'});
-  // Fresh bootstrap already owns public; remove just that TOC entry. pg_restore
-  // exits on every other error, so an incomplete restore cannot appear green.
-  const toc=run('pg_restore',['-l'],{input:archive}).split('\n').filter(l=>!/^\d+; \d+ \d+ (SCHEMA - public |DEFAULT ACL )/.test(l)).join('\n');
-  const list=`/tmp/arandu-fp-${suffix}.list`;
-  fs.writeFileSync(list,toc,{mode:0o600});
-  try { run('pg_restore',['-d',target,'--no-owner','--exit-on-error','-L',list],{input:archive}); }
-  finally { fs.rmSync(list,{force:true}); }
+  // The archive goes through a private temp file, not stdin: pg_restore -l exits
+  // after reading the TOC and closes the pipe, which made large archives fail
+  // with EPIPE. Fresh bootstrap already owns public; remove just that TOC entry.
+  // pg_restore exits on every other error, so an incomplete restore cannot appear green.
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'arandu-fp-'));
+  try {
+    fs.chmodSync(dir,0o700);
+    const archiveFile=path.join(dir,'schema.dump'), list=path.join(dir,'schema.list');
+    fs.writeFileSync(archiveFile,archive,{mode:0o600,flag:'wx'});
+    const toc=run('pg_restore',['-l',archiveFile]).split('\n').filter(l=>!/^\d+; \d+ \d+ (SCHEMA - public |DEFAULT ACL )/.test(l)).join('\n');
+    fs.writeFileSync(list,toc,{mode:0o600,flag:'wx'});
+    run('pg_restore',['-d',target,'--no-owner','--exit-on-error','-L',list,archiveFile]);
+  } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 }
 try {
   sql(connection.PGDATABASE,`create database ${source}`);

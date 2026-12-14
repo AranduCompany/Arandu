@@ -309,6 +309,38 @@ await rejects('POST', 'facility-schedule', { body: { facility_id: FACILITY, item
 reset(() => new Error('schedule version conflict'));
 await rejects('POST', 'facility-schedule', { body: { facility_id: FACILITY, expected_version: 0, items: [{ due_on: '2027-01-01', principal_amount: 1 }] } }, 409, 'schedule_version_conflict');
 
+// Pagamentos realizados: validação antes do banco; componente não informado nunca vira zero;
+// tarifa já observada não se informa de novo; estorno e verificação só por RPC.
+const payment = { facility_id: FACILITY, competence: '2026-09-01', paid_on: '2026-09-15', currency: 'brl', source_type: 'bank_statement', source_reference: 'extrato-0926', evidence_reference: 'doc-001', principal_amount: '1000.00', interest_amount: 250.5 };
+reset((entry) => buyer(entry) ?? '00000000-0000-4000-8000-0000000000e9');
+{
+  const res = await call('POST', 'facility-payments', { body: { ...payment, organization_id: 'x', recorded_by: 'x' } });
+  assert.equal(res.statusCode, 201);
+  const body = sent.find((entry) => entry.url.includes('rpc/fin_record_facility_payment')).body;
+  assert.equal(body.p_facility, FACILITY);
+  assert.equal(body.p_input.principal_amount, 1000);
+  assert.equal(body.p_input.interest_amount, 250.5);
+  assert.equal(body.p_input.currency, 'BRL');
+  for (const absent of ['monetary_correction_amount', 'fees_amount', 'charges_amount', 'organization_id', 'recorded_by']) assert.ok(!(absent in body.p_input), `${absent} ausente não vira valor`);
+}
+reset(buyer);
+await rejects('POST', 'facility-payments', { body: { ...payment, source_type: 'palpite' } }, 400, 'invalid_payment');
+await rejects('POST', 'facility-payments', { body: { ...payment, principal_amount: undefined, interest_amount: undefined } }, 400, 'invalid_payment');
+await rejects('POST', 'facility-payments', { body: { ...payment, principal_amount: -5 } }, 400, 'invalid_amount');
+await rejects('POST', 'facility-payments', { body: { ...payment, paid_on: '15/09/2026' } }, 400, 'invalid_date');
+await rejects('POST', 'facility-payments', { body: { ...payment, evidence_reference: '' } }, 400, 'invalid_payment');
+await rejects('POST', 'facility-payments', { body: { ...payment, fees_amount: 10, fee_observation_id: '00000000-0000-4000-8000-0000000000e8' } }, 400, 'invalid_payment');
+assert.ok(!sent.some((entry) => entry.url.includes('rpc/')), 'validação antes do banco');
+reset(() => new Error('payment conflict'));
+await rejects('POST', 'facility-payments', { body: payment }, 409, 'payment_conflict');
+reset(() => new Error('segregation of duties'));
+await rejects('POST', 'facility-payments/verify', { body: { payment_id: FACILITY, status: 'verified', reason: 'conferido no extrato' } }, 403, 'segregation_of_duties');
+reset(buyer);
+await rejects('POST', 'facility-payments/verify', { body: { payment_id: FACILITY, status: 'aprovado', reason: 'conferido' } }, 400, 'invalid_verification');
+reset((entry) => buyer(entry) ?? FACILITY);
+await call('POST', 'facility-payments/reverse', { body: { payment_id: FACILITY, reason: 'lançamento duplicado' } });
+assert.equal(sent.find((entry) => entry.url.includes('rpc/fin_reverse_facility_payment')).body.p_reason, 'lançamento duplicado');
+
 // Portfólio: leituras sob RLS e visões por moeda.
 reset((entry) => buyer(entry)
   ?? (entry.url.includes('fin_facilities') ? [{ id: FACILITY, provider_id: PROVIDER, currency: 'BRL', status: 'active', approved_limit: 100, schedule_version: 0 }]
