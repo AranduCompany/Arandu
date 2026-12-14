@@ -16,6 +16,13 @@ begin
   end;
   stored:=public.fin_store_sgs_capture((lease->>'run_id')::uuid,(lease->>'lease_token')::uuid,payload);
   if not stored or not public.fin_store_sgs_capture((lease->>'run_id')::uuid,(lease->>'lease_token')::uuid,payload) then raise exception 'capture not idempotent'; end if;
+  begin
+    perform public.fin_store_sgs_capture((lease->>'run_id')::uuid,(lease->>'lease_token')::uuid,
+      jsonb_set(payload,'{rows}',jsonb_build_array(jsonb_build_object('data',to_char(now_at at time zone 'UTC','01/MM/YYYY'),'valor','0.99'))));
+    raise exception 'hash collision accepted';
+  exception when raise_exception then
+    if sqlerrm='hash collision accepted' then raise; end if;
+  end;
   payload:=jsonb_set(jsonb_set(payload,'{content_hash}',to_jsonb(repeat('b',64))),'{rows}',jsonb_build_array(jsonb_build_object('data',to_char(now_at at time zone 'UTC','01/MM/YYYY'),'valor','0.30')));
   if not public.fin_store_sgs_capture((lease->>'run_id')::uuid,(lease->>'lease_token')::uuid,payload) then raise exception 'revision not saved'; end if;
   if (select count(*) from public.fin_di_captures where content_hash in (h,repeat('b',64)))<>2 then raise exception 'revision lost'; end if;
