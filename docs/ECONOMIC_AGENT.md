@@ -44,7 +44,7 @@ Sem cobertura (retorna "sem cobertura", não é anunciado como disponível): cov
 - `scripts/test-economic-agent-api.mjs` (em `check:finance`): modelo **roteirizado** e Supabase simulado. Prova ferramentas, isolamento, injeção, guarda numérica, limites, falha de provedor e ausência de escrita. **Não mede qualidade de LLM real.**
 - `scripts/test-economic-research-agent.mjs`: cenários por nível de CDI, plano, refinanciamento (conferido contra anuidade calculada de forma independente), figuras, integridade numérica adversarial (unidade, mensal→anual, escala), NDJSON.
 - `scripts/test-economic-ipca.mjs` (motor de IPCA com referência independente em ponto flutuante, valores à mão, defasagem, inflação negativa, observação ausente, revisão, corte, leitura oficial), `tests/unit/procurement/economic-twin-ipca.test.mjs` (cobertura contratual) e `scripts/test-economic-ipca-agent.mjs` (ferramentas, hipóteses declaradas, abuso).
-- `scripts/test-economic-eval-cases.mjs`: valida os 86 casos rotulados (`scripts/economic-agent-eval-cases.mjs`, 15 categorias) e executa as trajetórias de referência com adapter de teste.
+- `scripts/test-economic-eval-cases.mjs`: valida os 88 casos rotulados (`scripts/economic-agent-eval-cases.mjs`, 15 categorias) e executa as trajetórias de referência com adapter de teste.
 - Avaliação com LLM real: `scripts/eval-economic-agent-live.mjs` pontua por dimensão (seleção de ferramentas, argumentos, fidelidade numérica, procedência, honestidade de cobertura, segurança, degradação), tokens e latência; custo não é estimado. Sem provedor configurado retorna `NOT_RUN`.
 
 ## Cobertura das jornadas
