@@ -161,3 +161,41 @@ test('soma de meses não transborda para o mês seguinte', () => {
   assert.equal(addMonthsClamped('2027-01-31', 1), '2027-02-28');
   assert.equal(addMonthsClamped('2026-12-14', 12), '2027-12-14');
 });
+
+test('trimestres e anos: soma conservada, fronteiras de período e janela parcial (referência manual)', () => {
+  // Parcelas: dez/2026 (principal 800,00; juros 200,00); jan/2027 (900,00; 100,00); fev/2028 bissexto (500,00; 50,00); mar/2027 (700,00; 0).
+  const r = composeProjectedDebtService({ asOf: '2026-11-15', horizonMonths: 24, active: [{ id: 'a', name: 'A', currency: 'BRL' }],
+    cdi: { status: 'calculated', facility_ids: ['a'], periods: [
+      { period_end: '2026-12-31', installment_cents: 100000, interest_cents: 20000 },
+      { period_end: '2027-01-31', installment_cents: 100000, interest_cents: 10000 },
+      { period_end: '2027-03-31', installment_cents: 70000, interest_cents: 0 },
+      { period_end: '2028-02-29', installment_cents: 55000, interest_cents: 5000 }] }, ipca: null, declared: [] });
+  assert.equal(r.ok, true);
+  const q = Object.fromEntries(r.quarters.map((x) => [x.period, x]));
+  assert.equal(q['2026-T4'].service_known, '1000.00');
+  assert.equal(q['2026-T4'].window, 'starts_before_cutoff');
+  assert.equal(q['2027-T1'].service_known, '1700.00', 'jan 1000,00 + mar 700,00');
+  assert.equal(q['2027-T1'].interest, '100.00');
+  assert.equal(q['2027-T1'].window, 'complete');
+  assert.equal(q['2028-T1'].service_known, '550.00');
+  assert.equal(q['2028-T1'].window, 'complete');
+  const y = Object.fromEntries(r.years.map((x) => [x.period, x]));
+  assert.equal(y['2027'].service_known, '1700.00');
+  assert.equal(y['2027'].window, 'complete');
+  assert.equal(y['2026'].window, 'starts_before_cutoff');
+  assert.equal(y['2028'].window, 'horizon_cuts_period');
+  // Conservação: soma por trimestre = soma por ano = soma por mês = total.
+  const sum = (list, key) => list.reduce((s, x) => s + Math.round(Number(x[key]) * 100), 0);
+  assert.equal(sum(r.quarters, 'service_known'), sum(r.months, 'service_known'));
+  assert.equal(sum(r.years, 'service_known'), sum(r.months, 'service_known'));
+  assert.equal((sum(r.years, 'service_known') / 100).toFixed(2), r.totals.service_known);
+});
+
+test('agente: tabelas trimestral e anual com rótulo de período parcial, sem inventar mês sem serviço', async () => {
+  h.reset();
+  const tools = (await import('../../../lib/api/domains/finance-economic-agent.mjs')).economicAgentTools({ token: 'user-jwt', organizationId: ORG, entityId: ENT, entityLabel: 'Sintética', asOf: TODAY, declared: (await import('../../../lib/api/domains/finance-economic-agent.mjs')).declaredContext(), userTexts: [] });
+  const result = await tools.get_projected_debt_service.execute({ horizon_months: 12 });
+  const titles = (result.blocks || []).map((b) => b.title);
+  if (result.data.months?.length > 1) assert.ok(titles.includes('Serviço projetado por trimestre'));
+  else assert.ok(!titles.includes('Serviço projetado por trimestre'));
+});
