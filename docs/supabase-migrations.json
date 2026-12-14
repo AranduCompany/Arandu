@@ -100,7 +100,8 @@
     "docs/supabase-financial-di-captures.sql",
     "docs/supabase-financial-economic-missions.sql",
     "docs/supabase-financial-di-monitor.sql",
-    "docs/supabase-financial-economic-mission-engine.sql"
+    "docs/supabase-financial-economic-mission-engine.sql",
+    "docs/supabase-financial-facility-payments.sql"
   ],
   "existingDatabase": [
     "docs/supabase-sprint1-auth-ownership.sql",
@@ -202,6 +203,7 @@
     "docs/supabase-financial-di-captures.sql",
     "docs/supabase-financial-economic-missions.sql",
     "docs/supabase-financial-di-monitor.sql",
-    "docs/supabase-financial-economic-mission-engine.sql"
+    "docs/supabase-financial-economic-mission-engine.sql",
+    "docs/supabase-financial-facility-payments.sql"
   ]
 }
