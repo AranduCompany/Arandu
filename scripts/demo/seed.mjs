@@ -997,6 +997,8 @@ const economicCredits = [
     indexer: 'pre', amortization: 'price', rate_pct_month: 1, principal: 2400000, months: 24 },
   { name: 'Vitta DEMO — ponte IPCA', entity: 'logistics', provider: 'atlas',
     indexer: 'ipca', amortization: 'bullet', spread_pct_year: 6, principal: 4200000, months: 3 },
+  { name: 'Vitta DEMO — financiamento em dólar', entity: 'parent', provider: 'atlas',
+    currency: 'USD', indexer: 'sofr', amortization: 'bullet', spread_pct_year: 2, principal: 500000, months: 12 },
   { name: 'Vitta DEMO — linha CDI aguardando extrato', entity: 'parent', provider: 'atlas',
     indexer: 'cdi', amortization: 'bullet', spread_pct_year: 2.8, principal: 1800000, months: 9, missingBalance: true }
 ];
@@ -1034,12 +1036,13 @@ async function seedEconomicPortfolio(parent) {
     const provider_id = ctx.providerRow[credit.provider];
     const { starts_on, maturity_on, items } = demoCreditSchedule(credit);
     const { name, principal, indexer, amortization, spread_pct_year, rate_pct_month } = credit;
+    const currency = credit.currency || 'BRL';
     const source_reference = `DEMO sintética · ${name} · data de corte ${isoDate(0)}`;
     const { id: contract_id } = await post(helena, 'contract-import', {
       organization_id, legal_entity_id, provider_id, product: 'credit', title: name,
-      starts_on, ends_on: maturity_on, currency: 'BRL',
+      starts_on, ends_on: maturity_on, currency,
       terms: {
-        currency: 'BRL', principal_amount: principal, indexer, amortization, spread_pct_year, rate_pct_month,
+        currency, principal_amount: principal, indexer, amortization, spread_pct_year, rate_pct_month,
         payment_schedule: 'Mensal; sem carência; pagamento: fim do período',
         ...(indexer === 'cdi' ? {
           di_percentage: 100, di_convention: 'di_252_effective_multiplicative', di_calendar: 'nenhum',
@@ -1053,7 +1056,7 @@ async function seedEconomicPortfolio(parent) {
       }
     });
     const { id: facility_id } = await post(rafael, 'facilities', {
-      organization_id, legal_entity_id, provider_id, contract_id, name, currency: 'BRL',
+      organization_id, legal_entity_id, provider_id, contract_id, name, currency,
       kind: 'term_loan', approved_limit: principal, principal_amount: principal, indexer,
       amortization, spread_pct_year, ...(rate_pct_month ? { rate_pct_year: 12.6825 } : {}),
       starts_on, maturity_on, source: 'contract', source_reference
@@ -1078,7 +1081,7 @@ async function seedEconomicPortfolio(parent) {
     if (!credit.missingBalance) {
       for (const item of items.filter(row => row.due_on <= isoDate(0) && row.principal_amount > 0)) {
         const { id: payment_id } = await post(rafael, 'facility-payments', {
-          facility_id, competence: `${item.due_on.slice(0, 7)}-01`, paid_on: item.due_on, currency: 'BRL',
+          facility_id, competence: `${item.due_on.slice(0, 7)}-01`, paid_on: item.due_on, currency,
           source_type: 'bank_statement', source_reference: `Extrato fictício · ${item.due_on} · ${name}`,
           evidence_reference: `DEMO sintética · comprovante ${item.due_on}`, schedule_due_on: item.due_on,
           principal_amount: item.principal_amount, ...(item.interest_amount === null ? {} : { interest_amount: item.interest_amount })
@@ -1203,11 +1206,17 @@ async function sanity() {
     const facility = portfolio.facilities.find(row => row.name === credit.name);
     const balances = portfolio.balances.filter(row => row.facility_id === facility?.id);
     return facility?.indexer === credit.indexer && facility?.amortization === credit.amortization
+      && facility?.currency === (credit.currency || 'BRL')
       && facility.schedule_version === 1 && (credit.missingBalance ? balances.length === 0 : balances.length >= 2);
   });
   check('Portfolio com limite, uso e saldo documentados',
     portfolio.facilities.some(f => f.name === L().facility.name) && seededCredits,
     `${portfolio.facilities.length} linha(s), cronogramas e saldos sintéticos verificados: ${seededCredits}`);
+  const usdFacility = portfolio.facilities.find(row => row.name === 'Vitta DEMO — financiamento em dólar');
+  const usdBalances = portfolio.balances.filter(row => row.facility_id === usdFacility?.id);
+  check('Exposição cambial sintética em USD com saldo e cronograma',
+    usdFacility?.currency === 'USD' && usdFacility?.schedule_version === 1 && usdBalances.some(row => Number(row.outstanding_amount) > 0),
+    usdFacility ? `${usdFacility.currency}; ${usdBalances.length} saldo(s) registrado(s)` : 'operação ausente');
   const paymentFacility = portfolio.facilities.find(row => row.name === 'Vitta DEMO — capital de giro CDI');
   const paymentRows = paymentFacility ? (await service(`fin_facility_payments?select=verification_status,interest_amount,principal_amount&facility_id=eq.${paymentFacility.id}`)).payload : null;
   check('Pagamentos sintéticos conferidos das parcelas vencidas, juros não informados', Array.isArray(paymentRows) && paymentRows.length >= 1
