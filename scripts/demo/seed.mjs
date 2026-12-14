@@ -986,6 +986,89 @@ async function applyTimeline() {
   return updated;
 }
 
+// O calendário sintético usa o dia 15 de cada mês. Os saldos refletem o
+// principal após as parcelas vencidas até o corte do extrato fictício.
+const economicCredits = [
+  { name: 'Vitta DEMO — capital de giro CDI', entity: 'parent', provider: 'atlas',
+    indexer: 'cdi', amortization: 'sac', spread_pct_year: 2.1, principal: 9600000, months: 12 },
+  { name: 'Vitta DEMO — equipamentos prefixados', entity: 'logistics', provider: 'atlas',
+    indexer: 'pre', amortization: 'price', rate_pct_month: 1, principal: 2400000, months: 24 },
+  { name: 'Vitta DEMO — ponte IPCA', entity: 'logistics', provider: 'atlas',
+    indexer: 'ipca', amortization: 'bullet', spread_pct_year: 6, principal: 4200000, months: 3 }
+];
+
+function demoCreditSchedule(credit) {
+  const end = offset => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 2 + offset, 15))
+    .toISOString().slice(0, 10);
+  const principalCents = credit.principal * 100;
+  const rate = credit.rate_pct_month / 100;
+  const payment = credit.amortization === 'price'
+    ? Math.round(principalCents * rate / (1 - (1 + rate) ** -credit.months)) : 0;
+  let remaining = principalCents;
+  const items = Array.from({ length: credit.months }, (_, index) => {
+    let principal = 0;
+    if (index === credit.months - 1) principal = remaining;
+    else if (credit.amortization === 'sac') principal = Math.floor(principalCents / credit.months);
+    else if (credit.amortization === 'price') principal = payment - Math.round(remaining * rate);
+    remaining -= principal;
+    return { due_on: end(index + 1), principal_amount: principal / 100 };
+  });
+  return { starts_on: end(0), maturity_on: end(credit.months), items };
+}
+
+async function seedEconomicPortfolio(parent) {
+  const { helena, juliana, rafael } = people;
+  const { id: logistics } = await post(helena, 'entities', {
+    organization_id: ctx.org, legal_name: 'Vitta Logística Ltda. (DEMO)', short_name: 'Vitta Logística'
+  });
+  const entities = { parent, logistics };
+  for (const credit of economicCredits) {
+    const organization_id = ctx.org;
+    const legal_entity_id = entities[credit.entity];
+    const provider_id = ctx.providerRow[credit.provider];
+    const { starts_on, maturity_on, items } = demoCreditSchedule(credit);
+    const { name, principal, indexer, amortization, spread_pct_year, rate_pct_month } = credit;
+    const source_reference = `DEMO sintética · ${name} · data de corte ${isoDate(0)}`;
+    const { id: contract_id } = await post(juliana, 'contract-import', {
+      organization_id, legal_entity_id, provider_id, product: 'credit', title: name,
+      starts_on, ends_on: maturity_on, currency: 'BRL',
+      terms: {
+        currency: 'BRL', principal_amount: principal, indexer, amortization, spread_pct_year, rate_pct_month,
+        payment_schedule: 'Mensal; sem carência; pagamento: fim do período',
+        ...(indexer === 'cdi' ? {
+          di_percentage: 100, di_convention: 'di_252_effective_multiplicative', di_calendar: 'nenhum',
+          fees: [{ service: 'Tarifa inicial conforme contrato DEMO', unit: 'one_off', amount: 0 }]
+        } : {})
+      }
+    });
+    const { id: facility_id } = await post(juliana, 'facilities', {
+      organization_id, legal_entity_id, provider_id, contract_id, name, currency: 'BRL',
+      kind: 'term_loan', approved_limit: principal, principal_amount: principal, indexer,
+      amortization, spread_pct_year, ...(rate_pct_month ? { rate_pct_year: 12.6825 } : {}),
+      starts_on, maturity_on, source: 'contract', source_reference
+    });
+    await post(juliana, 'facility-schedule', {
+      facility_id, expected_version: 0, items: items.filter(item => item.principal_amount > 0)
+    });
+    for (const as_of of [starts_on, isoDate(0)]) {
+      const paidCents = items.filter(item => item.due_on <= as_of)
+        .reduce((total, item) => total + Math.round(item.principal_amount * 100), 0);
+      const outstanding = (principal * 100 - paidCents) / 100;
+      await post(rafael, 'facility-balances', {
+        facility_id, as_of, outstanding_amount: outstanding, used_limit_amount: outstanding,
+        source: 'statement', source_reference: `Extrato fictício · ${as_of} · ${name}`
+      });
+    }
+    if (amortization === 'price') {
+      await post(juliana, 'guarantees', {
+        organization_id, legal_entity_id, provider_id, contract_id, facility_id, kind: 'equipment',
+        description: 'Equipamentos financiados da unidade logística (sintético)',
+        currency: 'BRL', committed_amount: principal, starts_on, ends_on: maturity_on, source: 'contract'
+      });
+    }
+  }
+}
+
 // ------------------------------------------------------------ sanidade
 async function sanity() {
   const checks = [];
@@ -1086,7 +1169,15 @@ async function sanity() {
   check('Spend por moeda/tipo, com e sem reconciliação', spend.rows.length >= 5 && spend.cards[0].lines.some((line) => line.startsWith('BRL · Observado')), `${spend.rows.length} registro(s)`);
   check('Spend preserva USD estimado sem conversão', spend.rows.some(r=>r.cells[0]==='Estimado · USD' && r.cells[1].includes('1.234,50')), 'USD separado de BRL');
   const portfolio=await page('portfolio');
-  check('Portfolio com limite, uso e saldo documentados', portfolio.facilities.some(f=>f.name===L().facility.name) && portfolio.balances.length>=1, `${portfolio.facilities.length} linha(s)`);
+  const seededCredits = economicCredits.every(credit => {
+    const facility = portfolio.facilities.find(row => row.name === credit.name);
+    const balances = portfolio.balances.filter(row => row.facility_id === facility?.id);
+    return facility?.indexer === credit.indexer && facility?.amortization === credit.amortization
+      && facility.schedule_version === 1 && balances.length >= 2;
+  });
+  check('Portfolio com limite, uso e saldo documentados',
+    portfolio.facilities.some(f => f.name === L().facility.name) && seededCredits,
+    `${portfolio.facilities.length} linha(s), cronogramas e saldos sintéticos verificados: ${seededCredits}`);
   const fees=await page('fees');
   check('Fee Intelligence com observação e referência contratada', fees.rows.length>=1, `${fees.rows.length} comparação(ões)`);
   const value = await api(juliana, 'GET', `value?organization_id=${org.id}&start=${isoDate(-60)}&end=${isoDate(400)}`);
@@ -1220,6 +1311,7 @@ async function main() {
     const { id: entity } = await post(people.helena, 'entities', {
       organization_id: ctx.org, legal_name: data.COMPANY.legal_name
     });
+    await profile.phase('seedEconomicPortfolio', () => seedEconomicPortfolio(entity));
     const monitorPath = `economic-twin/di-monitor?organization_id=${ctx.org}&legal_entity_id=${entity}`;
     const policy = await post(people.helena, monitorPath, { enabled: false });
     const monitor = await api(people.helena, 'GET', monitorPath);
