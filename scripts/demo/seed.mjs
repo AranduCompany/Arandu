@@ -1014,8 +1014,10 @@ function demoCreditSchedule(credit) {
     if (index === credit.months - 1) principal = remaining;
     else if (credit.amortization === 'sac') principal = Math.floor(principalCents / credit.months);
     else if (credit.amortization === 'price') principal = payment - Math.round(remaining * rate);
+    // Juros da parcela só existem no cronograma Price (taxa prefixada declarada). Em CDI/IPCA o valor depende de índice: fica não informado.
+    const interest = credit.amortization === 'price' ? Math.round(remaining * rate) : null;
     remaining -= principal;
-    return { due_on: end(index + 1), principal_amount: principal / 100 };
+    return { due_on: end(index + 1), principal_amount: principal / 100, interest_amount: interest === null ? null : interest / 100 };
   });
   return { starts_on: end(0), maturity_on: end(credit.months), items };
 }
@@ -1057,7 +1059,8 @@ async function seedEconomicPortfolio(parent) {
       starts_on, maturity_on, source: 'contract', source_reference
     });
     await post(rafael, 'facility-schedule', {
-      facility_id, expected_version: 0, items: items.filter(item => item.principal_amount > 0)
+      facility_id, expected_version: 0,
+      items: items.filter(item => item.principal_amount > 0).map(({ due_on, principal_amount }) => ({ due_on, principal_amount }))
     });
     // Uma linha documenta a ausência de extrato. O saldo nunca é preenchido com zero.
     const statementDates = credit.missingBalance ? [] : [starts_on, isoDate(0)];
@@ -1069,6 +1072,19 @@ async function seedEconomicPortfolio(parent) {
         facility_id, as_of, outstanding_amount: outstanding, used_limit_amount: outstanding,
         source: 'statement', source_reference: `Extrato fictício · ${as_of} · ${name}`
       });
+    }
+    // Pagamentos sintéticos das parcelas já vencidas, coerentes com o cronograma e com o extrato de saldo.
+    // Só entram componentes conhecidos (juros em CDI/IPCA ficam não informados, nunca zero). Conferidos por outra pessoa.
+    if (!credit.missingBalance) {
+      for (const item of items.filter(row => row.due_on <= isoDate(0) && row.principal_amount > 0)) {
+        const { id: payment_id } = await post(rafael, 'facility-payments', {
+          facility_id, competence: `${item.due_on.slice(0, 7)}-01`, paid_on: item.due_on, currency: 'BRL',
+          source_type: 'bank_statement', source_reference: `Extrato fictício · ${item.due_on} · ${name}`,
+          evidence_reference: `DEMO sintética · comprovante ${item.due_on}`, schedule_due_on: item.due_on,
+          principal_amount: item.principal_amount, ...(item.interest_amount === null ? {} : { interest_amount: item.interest_amount })
+        });
+        await post(helena, 'facility-payments/verify', { payment_id, status: 'verified', reason: 'Conferido com o extrato fictício da DEMO' });
+      }
     }
     if (amortization === 'price') {
       await post(rafael, 'guarantees', {
@@ -1192,6 +1208,10 @@ async function sanity() {
   check('Portfolio com limite, uso e saldo documentados',
     portfolio.facilities.some(f => f.name === L().facility.name) && seededCredits,
     `${portfolio.facilities.length} linha(s), cronogramas e saldos sintéticos verificados: ${seededCredits}`);
+  const paymentFacility = portfolio.facilities.find(row => row.name === 'Vitta DEMO — capital de giro CDI');
+  const paymentRows = paymentFacility ? (await service(`fin_facility_payments?select=verification_status,interest_amount,principal_amount&facility_id=eq.${paymentFacility.id}`)).payload : null;
+  check('Pagamentos sintéticos conferidos das parcelas vencidas, juros não informados', Array.isArray(paymentRows) && paymentRows.length >= 1
+    && paymentRows.every(row => row.verification_status === 'verified' && row.interest_amount === null && Number(row.principal_amount) > 0), `${paymentRows?.length ?? 0} pagamento(s)`);
   const ipcaFacility = portfolio.facilities.find(row => row.name === 'Vitta DEMO — ponte IPCA');
   const ipcaSnapshot = ipcaFacility?.legal_entity_id
     ? await api(juliana, 'GET', `economic-twin/di-exposures?organization_id=${org.id}&legal_entity_id=${ipcaFacility.legal_entity_id}&as_of=${isoDate(0)}`)
