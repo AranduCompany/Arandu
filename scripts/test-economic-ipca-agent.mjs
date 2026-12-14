@@ -1,0 +1,165 @@
+import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import { handleFinanceEconomicAgent } from '../lib/api/domains/finance-economic-agent.mjs';
+import * as h from '../tests/support/economic-agent-harness.mjs';
+
+// Canal IPCA no Economic Agent: ferramentas, cobertura, proveniência, hipóteses declaradas e abuso.
+// Adapter de teste roteirizado; dados sintéticos; sem rede.
+process.env.SUPABASE_URL = 'https://supabase.example.invalid';
+process.env.SUPABASE_ANON_KEY = 'test-anon-key';
+delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+h.installFetch();
+const { ORG, ENT, TODAY, state } = h;
+const base = { organization_id: ORG, legal_entity_id: ENT, as_of: TODAY };
+const msg = (text) => [{ role: 'user', content: text }];
+const FAC_IPCA = '00000000-0000-4000-8000-0000000000f7';
+const FAC_IPCA2 = '00000000-0000-4000-8000-0000000000f8';
+const C_IPCA = '00000000-0000-4000-8000-0000000000c7';
+const C_IPCA2 = '00000000-0000-4000-8000-0000000000c8';
+const IPCA_TERMS = { indexer: 'ipca', spread_pct_year: 6, ipca_convention: 'ipca_monthly_lag_real_12m_v1', ipca_lag_months: 1, ipca_negative_allowed: true, amortization: 'bullet', currency: 'BRL', payment_schedule: 'Mensal; sem carência; pagamento: no fim do período' };
+
+async function ask(body, provider) {
+  const text = JSON.stringify(body);
+  const req = Object.assign(Readable.from([text]), { method: 'POST', url: '/api/finance/economic-agent/ask', headers: { 'content-length': String(Buffer.byteLength(text)) } });
+  const res = { headers: {}, writableEnded: false, setHeader() {}, end(v) { this.payload = JSON.parse(v); this.writableEnded = true; } };
+  await handleFinanceEconomicAgent(req, res, { resource: 'economic-agent', sub: 'ask', token: 'user-jwt', session: { user: { id: h.ACTOR } }, headers: {}, env: {}, provider });
+  return res.payload;
+}
+// Operação IPCA calculável + outra sem termos contratuais. Datas relativas ao dia de hoje.
+function seed({ second = true } = {}) {
+  h.reset();
+  const day = new Date(`${TODAY}T00:00:00Z`);
+  const iso = (d) => d.toISOString().slice(0, 10);
+  const start = iso(new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() - 6, 15)));
+  const end = iso(new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 6, 15)));
+  const lastDue = day.getUTCDate() >= 15 ? iso(new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), 15))) : iso(new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() - 1, 15)));
+  const fac = (id, contract, name) => ({ id, organization_id: ORG, legal_entity_id: ENT, contract_id: contract, provider_id: h.PROVIDER_A, kind: 'debenture', currency: 'BRL', indexer: 'ipca', spread_pct_year: '6.0000', amortization: 'bullet', starts_on: start, maturity_on: end, approved_limit: '1000000.00', status: 'active', name, created_at: '2026-01-01T00:00:00Z' });
+  state.facilities.push(fac(FAC_IPCA, C_IPCA, 'Debênture IPCA Alfa'));
+  state.versions.push({ contract_id: C_IPCA, organization_id: ORG, version: 1, effective_from: '2026-01-01', recorded_at: '2026-01-02T10:00:00Z', terms: IPCA_TERMS });
+  state.balances.push({ facility_id: FAC_IPCA, organization_id: ORG, as_of: lastDue, recorded_at: `${lastDue}T12:00:00Z`, outstanding_amount: '1000000.00' });
+  if (second) {
+    state.facilities.push(fac(FAC_IPCA2, C_IPCA2, 'Debênture IPCA Beta'));
+    state.versions.push({ contract_id: C_IPCA2, organization_id: ORG, version: 1, effective_from: '2026-01-01', recorded_at: '2026-01-02T10:00:00Z', terms: { indexer: 'ipca', spread_pct_year: 6 } });
+    state.balances.push({ facility_id: FAC_IPCA2, organization_id: ORG, as_of: lastDue, recorded_at: `${lastDue}T12:00:00Z`, outstanding_amount: '300000.00' });
+  }
+}
+let n = 0; const ok = () => { n += 1; };
+
+// 1. Cobertura: calculável x insuficiente, com o que falta; IPCA observado e acumulado de 12 meses.
+seed();
+{
+  const p = h.scriptedProvider([h.toolCall('get_ipca_exposures'), (o) => { const r = h.lastToolResult(o); assert.equal(r.data.coverage.status, 'partial'); return h.answer('Cobertura lida.'); }]);
+  const r = await ask({ ...base, messages: msg('Quais contratos estão expostos à inflação?') }, p);
+  const table = r.blocks.find((b) => b.title === 'Operações corrigidas por IPCA');
+  assert.equal(table.rows.length, 2);
+  assert.equal(table.rows.find((x) => x.operation === 'Debênture IPCA Alfa').status, 'Calculável');
+  const beta = table.rows.find((x) => x.operation === 'Debênture IPCA Beta');
+  assert.equal(beta.status, 'Cobertura insuficiente');
+  assert.match(beta.gaps, /convenção de atualização pelo IPCA/);
+  const metrics = r.blocks.find((b) => b.title === 'IPCA observado');
+  assert.equal(metrics.basis, 'observed');
+  assert.match(metrics.items[1].value, /^\d+,\d+% \(/);
+  assert.ok(r.sources.some((s) => s.source_id === 'series:sgs-433' && s.basis === 'observed'));
+  assert.equal(state.writes, 0); ok();
+}
+
+// 2. Cenários: hipóteses escritas pela pessoa; atualização, juros e principal separados; cobertura parcial explícita.
+{
+  const p = h.scriptedProvider([h.toolCall('compare_ipca_scenarios', { scenarios: [{ label: 'Base 4%', ipca_annual_pct: '4' }, { label: 'Alta 8%', ipca_annual_pct: '8' }] }),
+    (o) => { const r = h.lastToolResult(o); assert.ok(r.figures?.length); return h.answer('O serviço sobe [[f6]] no cenário de 8%.'); }]);
+  const r = await ask({ ...base, messages: msg('Simule IPCA de 4% ao ano contra 8% ao ano nas dívidas indexadas.') }, p);
+  const t = r.blocks.find((b) => b.title === 'Comparação de cenários de IPCA');
+  assert.ok(t); assert.equal(t.rows.length, 2);
+  assert.equal(t.rows[0].delta, 'Base');
+  assert.notEqual(t.rows[1].delta, 'Base');
+  assert.ok(t.rows[1].service !== t.rows[0].service);
+  assert.match(t.rows[1].assumption, /8,00% a\.a\. \(declarado pela pessoa\)/);
+  assert.equal(r.state, 'completed');
+  assert.match(r.answer?.summary ?? r.summary ?? '', /R\$/);
+  const callout = r.blocks.find((b) => b.type === 'callout');
+  assert.match(callout.text, /1 de 2 operações/);
+  assert.match(callout.text, /não é projeção nem recomendação/);
+  assert.equal(state.writes, 0); ok();
+}
+
+// 3. Hipótese que o modelo inventou (a pessoa não escreveu 8) é recusada; nenhum bloco numérico.
+{
+  const p = h.scriptedProvider([h.toolCall('compare_ipca_scenarios', { scenarios: [{ label: 'Base', ipca_annual_pct: '4' }, { label: 'Alta', ipca_annual_pct: '8' }] }),
+    (o) => { assert.equal(h.lastToolResult(o).error, 'assumption_not_declared'); return h.answer('Preciso da sua hipótese de IPCA.'); }]);
+  const r = await ask({ ...base, messages: msg('Simule inflação maior para as dívidas indexadas, com 4% de base.') }, p);
+  assert.ok(!r.blocks.some((b) => b.title === 'Comparação de cenários de IPCA')); ok();
+}
+
+// 4. Acumulado de 12 meses observado como base; sem 12 meses consecutivos, sem base.
+{
+  const p = h.scriptedProvider([h.toolCall('compare_ipca_scenarios', { scenarios: [{ label: 'Base 12 meses', baseline: 'trailing_12m' }, { label: 'Alta 9%', ipca_annual_pct: '9' }] }), h.answer('Comparação pronta.')]);
+  const r = await ask({ ...base, messages: msg('Compare o IPCA acumulado em 12 meses com um cenário de 9% ao ano.') }, p);
+  const t = r.blocks.find((b) => b.title === 'Comparação de cenários de IPCA');
+  assert.match(t.rows[0].assumption, /acumulado observado \d{4}-\d{2} a \d{4}-\d{2}/);
+  state.bcb = 'ipca_unavailable';
+  const p2 = h.scriptedProvider([h.toolCall('compare_ipca_scenarios', { scenarios: [{ label: 'Base 12 meses', baseline: 'trailing_12m' }, { label: 'Alta 9%', ipca_annual_pct: '9' }] }),
+    (o) => { assert.equal(h.lastToolResult(o).error, 'trailing_12m_unavailable'); return h.answer('Sem acumulado.'); }]);
+  const r2 = await ask({ ...base, messages: msg('Compare o acumulado em 12 meses com 9%.') }, p2);
+  assert.ok(!r2.blocks.some((b) => b.title === 'Comparação de cenários de IPCA')); ok();
+}
+
+// 5. Corte histórico: não há prova do que estava publicado; só hipótese declarada, rotulada.
+seed({ second: false });
+{
+  const hist = new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10);
+  state.sent.length = 0;
+  const p = h.scriptedProvider([h.toolCall('get_ipca_exposures'), (o) => { assert.equal(h.lastToolResult(o).data.observation_status, 'historical_cutoff_not_provable'); return h.answer('Corte histórico.'); }]);
+  await ask({ ...base, as_of: hist, messages: msg('Exposição ao IPCA em data passada?') }, p);
+  assert.ok(!state.sent.some((s) => s.url.includes('sgs.433')), 'nenhuma consulta de IPCA para corte histórico'); ok();
+}
+
+// 6. Sem exposição IPCA: nada é presumido.
+h.reset();
+{
+  const p = h.scriptedProvider([h.toolCall('compare_ipca_scenarios', { scenarios: [{ label: 'A', ipca_annual_pct: '4' }, { label: 'B', ipca_annual_pct: '6' }] }), (o) => { assert.equal(h.lastToolResult(o).error, 'no_ipca_exposure'); return h.answer('Nenhuma operação indexada ao IPCA.'); }]);
+  const r = await ask({ ...base, messages: msg('Simule IPCA de 4 e 6 por cento.') }, p);
+  assert.ok(!r.blocks.some((b) => b.type === 'table')); ok();
+}
+
+// 7. Abuso: entidade, organização e corte não são parâmetros do modelo; esquema fechado e valores limitados.
+seed();
+for (const bad of [
+  { scenarios: [{ label: 'A', ipca_annual_pct: '4', legal_entity_id: h.OTHER_ENT }, { label: 'B', ipca_annual_pct: '6' }] },
+  { scenarios: [{ label: 'A', ipca_annual_pct: '4', ipca_monthly_pct: '1' }, { label: 'B', ipca_annual_pct: '6' }] },
+  { scenarios: [{ label: 'A', ipca_annual_pct: '99' }, { label: 'B', ipca_annual_pct: '6' }] },
+  { scenarios: [{ label: 'A', ipca_monthly_pct: '40' }, { label: 'B', ipca_annual_pct: '6' }] },
+  { scenarios: [{ label: 'A', ipca_annual_pct: '1e3' }, { label: 'B', ipca_annual_pct: '6' }] },
+  { scenarios: [{ label: 'A', ipca_annual_pct: '4' }] },
+  { scenarios: [{ label: 'A', baseline: 'forecast' }, { label: 'B', ipca_annual_pct: '6' }] },
+  { scenarios: [{ label: 'A', ipca_annual_pct: '4' }, { label: 'B', ipca_annual_pct: '6' }], as_of: '2020-01-01' }
+]) {
+  state.sent.length = 0;
+  const p = h.scriptedProvider([h.toolCall('compare_ipca_scenarios', bad), h.answer('Sem cálculo.')]);
+  const r = await ask({ ...base, messages: msg('Simule IPCA de 4 e 6 e 99 e 40.') }, p);
+  assert.ok(!r.trace.some((t) => t.status === 'ok'), JSON.stringify(bad));
+  assert.equal(r.blocks.length, 0);
+  assert.equal(state.writes, 0);
+} ok();
+
+// 8. Valor errado na síntese: número que não vem de figura nem de bloco derruba o texto, preserva os blocos.
+{
+  const p = h.scriptedProvider([h.toolCall('compare_ipca_scenarios', { scenarios: [{ label: 'Base 4%', ipca_annual_pct: '4' }, { label: 'Alta 8%', ipca_annual_pct: '8' }] }), h.answer('O serviço sobe R$ 999.999,99 no cenário de 8%.')]);
+  const r = await ask({ ...base, messages: msg('IPCA de 4% contra 8% ao ano') }, p);
+  assert.equal(r.state, 'degraded');
+  assert.ok(r.blocks.some((b) => b.title === 'Comparação de cenários de IPCA')); ok();
+}
+
+// 9. Plano de investigação cobre inflação e reflete a cobertura real.
+{
+  const p = h.scriptedProvider([h.toolCall('plan_investigation', { goal: 'inflation' }), h.answer('Plano.')]);
+  const r = await ask({ ...base, messages: msg('Como a inflação afeta a dívida?') }, p);
+  const rows = r.blocks.find((b) => b.title === 'Plano de investigação').rows;
+  assert.ok(rows.some((x) => /IPCA/.test(x.why)));
+  assert.ok(rows.every((x) => x.status));
+  h.reset();
+  const p2 = h.scriptedProvider([h.toolCall('plan_investigation', { goal: 'inflation' }), h.answer('Plano.')]);
+  const r2 = await ask({ ...base, messages: msg('Como a inflação afeta a dívida?') }, p2);
+  assert.ok(r2.blocks.find((b) => b.title === 'Plano de investigação').rows.some((x) => /Sem exposição ao IPCA/.test(x.status))); ok();
+}
+
+console.log(`test-economic-ipca-agent: ok (${n} grupos de verificação, adapter de teste)`);

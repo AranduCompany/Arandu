@@ -14,6 +14,7 @@ const STARTERS = [
   'Qual é a nossa exposição ao CDI?',
   'O que acontece se o CDI subir 1 ponto percentual?',
   'Compare o cenário base com +1 e -2 pontos.',
+  'Quais contratos estão expostos à inflação?',
   'Onde a dívida está concentrada?',
   'Quais vencimentos temos à frente?'
 ];

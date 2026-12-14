@@ -49,6 +49,20 @@ export function reset() {
 }
 reset();
 
+// IPCA mensal sintético (SGS 433): competência no dia 01, publicada até o mês anterior ao corrente.
+function ipcaRows(url) {
+  const params = new URL(url).searchParams;
+  const toIso = (value) => value.split('/').reverse().join('-');
+  const from = new Date(`${toIso(params.get('dataInicial'))}T00:00:00Z`), to = new Date(`${toIso(params.get('dataFinal'))}T00:00:00Z`);
+  const last = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - 1, 1));
+  const rows = [];
+  for (let d = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), 1)); d <= to && d <= last; d = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))) {
+    if (d < from) continue;
+    rows.push({ data: d.toISOString().slice(0, 10).split('-').reverse().join('/'), valor: '0.40' });
+  }
+  return rows;
+}
+
 function sgsRows(url) {
   const params = new URL(url).searchParams;
   const toIso = (value) => value.split('/').reverse().join('-');
@@ -76,7 +90,8 @@ export function installFetch() {
     if (entry.method !== 'GET') state.writes += 1;
     if (entry.url.startsWith('https://api.bcb.gov.br/')) {
       if (state.bcb === 'unavailable') return new Response('erro', { status: 500 });
-      return new Response(JSON.stringify(sgsRows(entry.url)), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (state.bcb === 'ipca_unavailable' && entry.url.includes('sgs.433')) return new Response('erro', { status: 500 });
+      return new Response(JSON.stringify(entry.url.includes('sgs.433') ? ipcaRows(entry.url) : sgsRows(entry.url)), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
     if (state.failTable && entry.url.includes(state.failTable)) return new Response('erro interno', { status: 500 });
     const org = new URL(entry.url).searchParams.get('organization_id') || '';

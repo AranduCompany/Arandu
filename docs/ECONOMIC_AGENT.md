@@ -43,7 +43,8 @@ Sem cobertura (retorna "sem cobertura", não é anunciado como disponível): cov
 
 - `scripts/test-economic-agent-api.mjs` (em `check:finance`): modelo **roteirizado** e Supabase simulado. Prova ferramentas, isolamento, injeção, guarda numérica, limites, falha de provedor e ausência de escrita. **Não mede qualidade de LLM real.**
 - `scripts/test-economic-research-agent.mjs`: cenários por nível de CDI, plano, refinanciamento (conferido contra anuidade calculada de forma independente), figuras, integridade numérica adversarial (unidade, mensal→anual, escala), NDJSON.
-- `scripts/test-economic-eval-cases.mjs`: valida os 49 casos rotulados (`scripts/economic-agent-eval-cases.mjs`, 14 categorias) e executa as trajetórias de referência com adapter de teste.
+- `scripts/test-economic-ipca.mjs` (motor de IPCA com referência independente em ponto flutuante, valores à mão, defasagem, inflação negativa, observação ausente, revisão, corte, leitura oficial), `tests/unit/procurement/economic-twin-ipca.test.mjs` (cobertura contratual) e `scripts/test-economic-ipca-agent.mjs` (ferramentas, hipóteses declaradas, abuso).
+- `scripts/test-economic-eval-cases.mjs`: valida os 56 casos rotulados (`scripts/economic-agent-eval-cases.mjs`, 15 categorias) e executa as trajetórias de referência com adapter de teste.
 - Avaliação com LLM real: `scripts/eval-economic-agent-live.mjs` pontua por dimensão (seleção de ferramentas, argumentos, fidelidade numérica, procedência, honestidade de cobertura, segurança, degradação), tokens e latência; custo não é estimado. Sem provedor configurado retorna `NOT_RUN`.
 
 ## Cobertura das jornadas
@@ -59,7 +60,8 @@ Sem cobertura (retorna "sem cobertura", não é anunciado como disponível): cov
 | Relatório para o CFO | Parcial: Markdown a partir da conversa |
 | Continuar com outra hipótese | Completa na sessão; sem persistência |
 | Missão fundamentada, resultado de missão, evento material | Parcial: prepara e consulta; criação só após confirmação humana |
-| IPCA, PTAX, Focus, estrutura a termo | Indisponível: só Selic, Meta Selic e dólar venda (SGS) como observação; sem canal de transmissão tipado |
+| Exposição à inflação (IPCA) e cenários de IPCA | Parcial: operações com termos IPCA fechados (convenção, defasagem, regra para inflação negativa, saldo, cronograma mensal) entram no cálculo; as demais mostram a cobertura insuficiente. Hipóteses de IPCA escritas pela pessoa; leitura do IPCA observado só para o corte de hoje (sem captura persistida) |
+| PTAX/câmbio, Focus, estrutura a termo | Indisponível: PTAX e dólar só como observação; sem canal de transmissão tipado para câmbio; Focus e curva não integrados |
 | Persistência de análises e auditoria | Indisponível (exige migration coordenada com Codex) |
 
 ## Contrato com Codex (infra/Demo)
@@ -69,3 +71,17 @@ Sem cobertura (retorna "sem cobertura", não é anunciado como disponível): cov
 - Hospedagem: o repositório não define `maxDuration`; a análise pode levar até 55 s e o transporte do portal espera 60 s. A função `api/[...path].js` precisa permitir ao menos 60 s no plano Vercel (decisão de infraestrutura, não alterada aqui).
 - Seed da Demo: empresa sintética com facilities em CDI e pré, contratos com versões de termos, saldos, covenants, eventos do monitor e ao menos uma missão proposta, para as jornadas de pergunta → cálculo → missão.
 - Smoke de IA hospedado: `status` disponível; uma pergunta de CDI +1 p.p. com premissas declaradas devolve bloco calculado e `trace` sem erro; pergunta fora de escopo devolve "sem cobertura".
+
+
+## Canal de transmissão IPCA
+
+Cadeia: IPCA observado ou hipótese declarada → operação indexada → regra contratual → saldo e obrigação projetados → impacto no serviço da dívida → comparação de cenários → evidência.
+
+- **Motor** (`lib/finance/ipca-indexed-credit.mjs`): uma convenção nomeada, `ipca_monthly_lag_real_12m_v1`. Períodos mensais com pagamento no fim; no período que termina na competência M o saldo é atualizado pelo IPCA mensal da competência M − defasagem (0, 1 ou 2 meses); juros reais anuais efetivos compostos, convertidos em taxa mensal equivalente (raiz 12ª inteira), incidem sobre o saldo atualizado; amortização price, SAC ou bullet. Aritmética inteira, arredondamento meio para cima por período e conciliação (saldo inicial + atualização − principal = zero). Contrato com outra convenção **não é aproximado**: aparece como cobertura insuficiente.
+- **Termos exigidos na versão de contrato conhecida no corte**: `indexer: "ipca"`, `spread_pct_year`, `ipca_convention`, `ipca_lag_months`, `ipca_negative_allowed` (boolean; falso limita a variação a zero e registra), `amortization`, `payment_schedule` mensal com pagamento no fim do período e sem carência; facility com `starts_on`, `maturity_on` (mesmo dia, 1 a 28), moeda BRL e saldo conhecido posterior ao último vencimento.
+- **Cobertura** (`lib/finance/economic-twin-ipca.mjs`): `calculable_ipca`, `candidate_incomplete` e `evidence_conflict`. Total consolidado só quando todas as operações IPCA são calculáveis; sem exposição registrada não há total.
+- **Observação**: SGS 433 (IPCA, variação mensal; competência no dia 01), conferido na página oficial do SGS. Leitura direta com instante de coleta, só para o corte de hoje. **Não há captura persistida**: `fin_di_captures.series_id` aceita (1, 11, 12, 432); incluir 433 exige migration coordenada com o Codex, e por isso a série fica fora de `SGS_SERIES_IDS` (job, API de observação). Para corte histórico o agente não afirma o que estava publicado: usa só hipótese declarada, rotulada.
+- **Hipóteses**: anual equivalente, mensal constante ou acumulado dos últimos 12 meses observados mantido (referência, não previsão). Valores numéricos precisam ter sido escritos pela pessoa. Mensal, 12 meses e anual não se confundem; expectativa não é inflação realizada (Focus não integrado).
+- **Ferramentas**: `get_ipca_exposures`, `compare_ipca_scenarios`, e o objetivo `inflation` em `plan_investigation`. O primeiro cenário é a base; meses já observados não variam entre cenários; o resultado separa atualização monetária, juros reais e principal.
+- **Limites**: simulação sob hipóteses, não reproduz contrato específico fora da convenção; saldo registrado é tratado como já atualizado até sua data; tarifas e custos de transação não entram; sem conversão entre moedas; sem soma com o impacto do CDI (fluxos e bases distintos — comparação multifatorial é fatia seguinte).
+- **Para o Codex (seed da Demo)**: a operação IPCA/bullet da #467 precisa trazer na versão de contrato os termos acima (`ipca_convention: "ipca_monthly_lag_real_12m_v1"`, `ipca_lag_months`, `ipca_negative_allowed`), `amortization`, `payment_schedule: "Mensal; sem carência; pagamento: no fim do período"`, `starts_on`/`maturity_on` com mesmo dia, e um saldo posterior ao último vencimento. Sem esses termos a operação aparece como cobertura insuficiente, que também é um estado válido de demonstração.
