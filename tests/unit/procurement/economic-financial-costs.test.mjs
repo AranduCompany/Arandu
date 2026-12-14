@@ -104,7 +104,7 @@ test('briefing: fatos só com dados registrados, com natureza e investigação c
   const fact = withFees.facts.find((f) => f.kind === 'observed_cost');
   assert.equal(fact.basis, 'observed');
   assert.match(fact.value, /750,00/);
-  assert.match(fact.detail, /Juros pagos não têm registro/);
+  assert.match(fact.detail, /só existem onde há pagamento realizado lançado/);
   assert.ok(fact.investigate.length > 10);
   assert.equal(state.writes, 0);
   state.failTable = 'fin_fee_observations';
