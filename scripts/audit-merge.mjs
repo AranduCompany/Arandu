@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Uso (CI, push em pilot/main): GITHUB_TOKEN=... node scripts/audit-merge.mjs <sha-do-merge> [owner/repo]
 // Detecção pós-merge: falha se o commit não veio de uma PR cujo HEAD tinha os
-// quatro gates verdes e continha a base no momento do merge. Não substitui a
+// quatro gates verdes. Informa diferença de base e exige CI integrado. Não substitui a
 // ruleset (que impede o merge); torna visível, no mesmo minuto, um merge que
 // a escapou. Só leitura.
 import { auditMerge } from '../lib/merge-gates.mjs';
@@ -40,12 +40,13 @@ try {
   const result = auditMerge({ pr, checkRuns, compareStatus, behindBy });
   console.log(`Merge ${sha}${pr ? ` · PR #${pr.number} · HEAD ${pr.head.sha}` : ''}`);
   for (const gate of result.gates) console.log(`  ${gate.state === 'success' ? 'OK  ' : 'BLOQ'} ${gate.name}: ${gate.state}`);
+  for (const warning of result.warnings) console.warn(`  RISCO ${warning}`);
   if (!result.ok) {
     console.error('MERGE FORA DA REGRA (corrija em PR nova; não reescreva a história):');
     for (const problem of result.problems) console.error(`  - ${problem}`);
     process.exitCode = 1;
   } else {
-    console.log('Merge auditado: quatro gates verdes no HEAD mergeado, base contida.');
+    console.log('Merge auditado: quatro gates verdes no HEAD da PR; acompanhe o CI da main após a integração.');
   }
 } catch (error) {
   console.error(`AUDITORIA INCONCLUSIVA: ${error.message}`);
