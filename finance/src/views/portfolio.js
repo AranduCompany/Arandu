@@ -7,7 +7,7 @@ import { graphContextCard } from './graph-context.js';
 // ausência. Nenhuma métrica é nota, risco ou recomendação.
 
 import { el, icon, formatDate, percent, enumLabel, plural, textSpan, textStrong } from '../core.js';
-import { card, button, tag, field, drawer, toast, emptyState, errorState, loading, onSubmit, mutedText, toastError } from '../ui.js';
+import { card, button, linkButton, tag, field, drawer, toast, emptyState, errorState, loading, onSubmit, mutedText, toastError } from '../ui.js';
 import { FACILITY_KINDS, GUARANTEE_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { INDEXERS, AMORTIZATION } from '../../../lib/finance/contract-terms.mjs';
 import { entityTree } from '../../../lib/finance/entities.mjs';
@@ -108,7 +108,7 @@ export async function portfolio(ctx) {
   const context = entityContextSelect(entities, { onChange: () => ctx.rerender() });
   const add = manage ? button('Registrar facility', { variant: 'primary', iconName: 'plus', attrs: { 'data-intent': 'registrar-facility' }, onClick: () => facilityForm(ctx, entities) }) : null;
   const addGuarantee = manage ? button('Registrar garantia', { iconName: 'shield', onClick: () => guaranteeForm(ctx, entities, null) }) : null;
-  ctx.header({ title: 'Dívida, limites e garantias', subtitle: 'Visão de procurement e relacionamento, por moeda. Dados registrados pela empresa, com origem e data.', actions: [context, addGuarantee, add].filter(Boolean) });
+  ctx.header({ title: 'Dívida, limites e garantias', subtitle: 'Visão de procurement e relacionamento, por moeda. Dados registrados pela empresa, com origem e data.', actions: [context, linkButton('Analisar com IA', `/finance/economic-center.html?pergunta=${encodeURIComponent('Faça uma análise da composição do endividamento, da concentração e dos vencimentos desta carteira.')}`, { iconName: 'sparkles' }), addGuarantee, add].filter(Boolean) });
   const root = el('div', { class: 'stack portfolio' }, loading('Carregando portfólio…'));
   let horizon = 12;
   const shocks = { cdi: 1 };

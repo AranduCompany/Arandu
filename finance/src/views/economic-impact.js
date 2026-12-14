@@ -4,7 +4,7 @@
 // empresa são enviadas como premissas; nada aqui é valor contratual ou ação.
 
 import { el, icon, formatDate, formatDateTime, todayIso, textSpan } from '../core.js';
-import { card, button, field, emptyState, errorState, loading, onSubmit, mutedText } from '../ui.js';
+import { card, button, linkButton, field, emptyState, errorState, loading, onSubmit, mutedText } from '../ui.js';
 import { loadEntities, entityName } from './entities.js';
 import { missionPanel } from './economic-missions.js';
 import {
@@ -39,7 +39,8 @@ export async function economicImpact(ctx) {
   const entities = await loadEntities(ctx);
   ctx.header({
     title: 'Impacto econômico da dívida',
-    subtitle: 'Quanto um choque no CDI mudaria o serviço da dívida DI. Estimativa sob premissas declaradas, com a data de coleta de cada dado.'
+    subtitle: 'Quanto um choque no CDI mudaria o serviço da dívida DI. Estimativa sob premissas declaradas, com a data de coleta de cada dado.',
+    actions: [linkButton('Aprofundar com IA', `/finance/economic-center.html?pergunta=${encodeURIComponent('Compare cenários de CDI para os próximos 12 meses e identifique os contratos mais sensíveis.')}`, { iconName: 'sparkles' })]
   });
   const root = el('div', { class: 'stack economic-impact' });
   const results = el('div', { class: 'stack', 'aria-live': 'polite' });

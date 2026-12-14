@@ -1600,3 +1600,11 @@ a.eco-source:hover{background:var(--surface-hover)}
 .eco-composer{display:grid;gap:var(--s2)}
 .eco-input{width:100%;resize:vertical}
 @media (max-width:960px){.eco-center{grid-template-columns:minmax(0,1fr)}.eco-metrics{grid-template-columns:1fr}}
+.eco-steps{list-style:none;margin:0;padding:0;display:grid;gap:var(--s2);font-size:var(--fs-sm)}
+.eco-step{padding-left:var(--s4);position:relative;color:var(--text-secondary)}
+.eco-step::before{content:"";position:absolute;left:0;top:7px;width:8px;height:8px;border-radius:var(--r-pill);background:var(--border-strong)}
+.eco-step.is-running::before{background:var(--accent)}
+.eco-step.is-done::before{background:var(--success)}
+.eco-step.is-failed::before{background:var(--warning)}
+.eco-report-bar{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center}
+.eco-report{white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--font);font-size:var(--fs-sm);background:var(--surface-sunken);border:1px solid var(--border);border-radius:var(--r-md);padding:var(--s4);max-height:520px;overflow:auto;margin:0 0 var(--s3)}

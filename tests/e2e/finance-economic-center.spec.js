@@ -27,7 +27,7 @@ const answer={
 const withMission={...answer,prepared_actions:[{type:'propose_economic_mission',method:'POST',confirmation_required:true,endpoint:`/api/finance/economic-missions/propose?organization_id=${ORG}&legal_entity_id=${ENT}&as_of=2026-12-14`,body:{shock_pp:'1'},summary:'Revisar a exposição ao CDI após a variação material.',notice:'Ao confirmar, o servidor recalcula a leitura.'}]};
 const briefing={ok:true,model_used:false,entity:'Entidade Teste 1',as_of:'2026-12-14',monitor:{enabled:false,note:'O monitor do CDI está pausado para esta entidade.'},material_events:[],pending_decisions:[{mission_id:MISSION,objective:'Revisar a exposição ao CDI',priority:'high',origin:'automatic'}],pending_decisions_total:1,in_flight:[],recent_results:[],suggestions:[],boundary:'Resumo determinístico dos eventos e missões já registrados.'};
 
-async function setup(page,{available=true,reply=answer,askStatus=200}={}){
+async function setup(page,{available=true,reply=answer,askStatus=200,interrupted=false}={}){
   const calls={asks:[],proposals:[]};
   await page.route('**/api/finance/**',async route=>{
     const request=route.request();
@@ -41,6 +41,11 @@ async function setup(page,{available=true,reply=answer,askStatus=200}={}){
     if(path==='economic-agent/briefing')data=briefing;
     if(path==='economic-agent/ask'){calls.asks.push(request.postDataJSON());status=askStatus;data=askStatus===200?reply:{error:'Nenhum modelo de IA está habilitado neste ambiente. Nenhuma análise foi inventada.',code:'agent_not_configured'};}
     if(path.startsWith('economic-missions/propose')){calls.proposals.push(request.postDataJSON());data={mission:{id:MISSION}};}
+    if(path==='economic-agent/ask'&&status===200){
+      const lines=interrupted?[{type:'progress',phase:'tool_start',tool:'calculate_cdi_impact',seq:1}]:[{type:'progress',phase:'tool_start',tool:'calculate_cdi_impact',seq:1},{type:'progress',phase:'tool_end',tool:'calculate_cdi_impact',seq:1,status:'ok'},{type:'progress',phase:'stage',stage:'verifying'},{type:'result',ok:true,...data}];
+      await route.fulfill({status:200,contentType:'application/x-ndjson',body:lines.map(l=>JSON.stringify(l)).join('\n')+'\n'});
+      return;
+    }
     await route.fulfill({status,contentType:'application/json',body:JSON.stringify(status===200?{ok:true,...data}:data)});
   });
   return calls;
@@ -99,4 +104,36 @@ test('mobile 390px: sem rolagem horizontal da página',async({page})=>{
   await expect(page.locator('#main').getByText('Um choque de 1 ponto percentual')).toBeVisible();
   const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
+});
+
+test('relatório da conversa usa só os resultados validados e permite copiar',async({page})=>{
+  await page.context().grantPermissions(['clipboard-read','clipboard-write']).catch(()=>{});
+  await setup(page);
+  await open(page);
+  await page.getByLabel('Pergunta').fill('E se o CDI subir 1 ponto?');
+  await page.getByRole('button',{name:'Perguntar'}).click();
+  await expect(page.locator('#main').getByText('Um choque de 1 ponto percentual')).toBeVisible();
+  await page.getByRole('button',{name:'Gerar relatório da conversa'}).click();
+  const report=page.locator('.eco-report');
+  await expect(report).toContainText('Resumo executivo');
+  await expect(report).toContainText('R$ 10.000,00');
+  await expect(report).toContainText('Limitações');
+  const text=await report.innerText();
+  expect(text).not.toMatch(UUID);
+});
+
+test('fluxo interrompido não apresenta valores nem "análise concluída"',async({page})=>{
+  await setup(page,{interrupted:true});
+  await open(page);
+  await page.getByLabel('Pergunta').fill('E se o CDI subir 1 ponto?');
+  await page.getByRole('button',{name:'Perguntar'}).click();
+  await expect(page.getByText('Não foi possível concluir a análise')).toBeVisible();
+  await expect(page.locator('#main').getByText('R$ 10.000,00')).toHaveCount(0);
+});
+
+test('entrada contextual preenche a pergunta e a entidade sem enviar',async({page})=>{
+  const calls=await setup(page);
+  await page.goto(`/finance/economic-center.html?entidade=${ENT}&pergunta=${encodeURIComponent('Explique a exposição desta carteira')}`);
+  await expect(page.getByLabel('Pergunta')).toHaveValue('Explique a exposição desta carteira');
+  expect(calls.asks.length).toBe(0);
 });
