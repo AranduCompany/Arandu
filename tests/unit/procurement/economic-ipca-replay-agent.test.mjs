@@ -113,3 +113,10 @@ test('projeção histórica não é liberada sem versão de cronograma comprová
     assert.equal(r.data.status, 'historical_cutoff_not_provable', name);
   }
 });
+
+test('relatório executivo declara o intervalo de coleta e a divulgação não comprovada', async () => {
+  const { buildEconomicReport } = await import('../../../lib/finance/economic-report.mjs');
+  const report = buildEconomicReport({ entity: 'Sintética', asOf: '2026-04-30', turns: [{ question: 'IPCA em abril?', result: { blocks: [], trace: [],
+    sources: [{ source_id: 'series:sgs-433', label: 'IPCA', basis: 'observed', first_known_at: '2026-03-10T12:00:00.000Z', last_known_at: '2026-04-10T12:00:00.000Z', publication_history: 'unknown' }] } }] });
+  assert.match(report.markdown, /coletadas entre 2026-03-10 e 2026-04-10; a data de divulgação pelo emissor não é comprovada/);
+});
