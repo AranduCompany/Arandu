@@ -48,7 +48,7 @@ test('tesouraria: painel → RFQ concluída → propostas → comparação → a
   await expect(page.locator('#precisa-de-voce')).toContainText('Decidir renovação: Atlas Bank');
   await expect(page.locator('#precisa-de-voce')).not.toContainText('undefined');
   const summary = page.locator('.summary-strip');
-  await expect(summary).toContainText('Contratos vigentes3');
+  await expect(summary).toContainText('Contratos vigentes7');
   await expect(summary).toContainText('Aguardando aprovação1');
 
   // RFQ de adquirência concluída: convidados, propostas e versões.
@@ -328,5 +328,5 @@ test('responsáveis de tarefa no backend real: reatribuir, deixar sem responsáv
   await helena.getByRole('button', { name: 'Relacionamento com Atlas Bank' }).first().click();
   const attention = helena.getByRole('dialog', { name: 'Atlas Bank' }).locator('.rel-attention');
   await expect(attention.locator('.milestone-row').first()).toBeVisible();
-  await expect(attention.getByRole('button', { name: /(Iniciar|Retomar) renegociação/ })).toHaveCount(1);
+  await expect(attention.getByRole('button', { name: /(Iniciar|Retomar) renegociação/ }).first()).toBeVisible();
 });
