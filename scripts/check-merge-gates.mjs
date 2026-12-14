@@ -25,14 +25,15 @@ try {
   const headSha = pr.head.sha;
   const checks = await get(`commits/${headSha}/check-runs?per_page=100`);
   const result = evaluateMergeGates({ headSha, checkRuns: checks.check_runs || [] });
-  // A ponta ATUAL da base precisa estar contida no HEAD testado.
+  // A diferença de base é informativa quando conhecida; falha de consulta bloqueia.
   const base = await get(`branches/${encodeURIComponent(pr.base.ref)}`);
   const compare = await get(`compare/${base.commit.sha}...${headSha}`);
   const fresh = evaluateBaseFreshness({ compareStatus: compare.status, baseRef: pr.base.ref, behindBy: compare.behind_by });
   result.problems.push(...fresh.problems);
   console.log(`PR #${number} · HEAD ${headSha}`);
   for (const gate of result.gates) console.log(`  ${gate.state === 'success' ? 'OK  ' : 'BLOQ'} ${gate.name}: ${gate.state}`);
-  console.log(`  ${fresh.ok ? 'OK  ' : 'BLOQ'} base ${pr.base.ref}@${base.commit.sha.slice(0, 7)}: ${compare.status}`);
+  console.log(`  ${!fresh.ok ? 'BLOQ' : fresh.warnings.length ? 'RISCO' : 'OK  '} base ${pr.base.ref}@${base.commit.sha.slice(0, 7)}: ${compare.status}`);
+  for (const warning of fresh.warnings) console.warn(`  RISCO ${warning}`);
   if (pr.mergeable_state && ['dirty', 'unknown'].includes(pr.mergeable_state)) result.problems.push(`mergeable_state=${pr.mergeable_state}: resolva/aguarde antes do merge.`);
   if (result.problems.length) {
     console.error('MERGE BLOQUEADO:');
