@@ -1,6 +1,6 @@
 # Contrato de missão supervisionada (ARA-43)
 
-Status: **M1 — código e testes** (migration `docs/supabase-financial-economic-missions.sql`, RPCs `fin_economic_mission_*`, rota `/api/finance/economic-missions`, painel na tela de impacto). Migration **não aplicada** em Demo nem Production; nenhuma capacidade hospedada é declarada. A seção 8 descreve a fronteira de confiança e a seção 9, o mapeamento entre esta especificação e o que opera.
+Status: **M2 — CI validado no head da PR #460 (run `49145399681`)** (migration `docs/supabase-financial-economic-missions.sql`, RPCs `fin_economic_mission_*`, rota `/api/finance/economic-missions`, painel na tela de impacto). Migration **não aplicada** em Demo nem Production; nenhuma capacidade hospedada é declarada. A seção 8 descreve a fronteira de confiança e a seção 9, o mapeamento entre esta especificação e o que opera.
 
 Referências: `docs/ARANDU_AUTONOMOUS_ECONOMIC_INTELLIGENCE.md` (ciclo evento → exposição → impacto → cenário → missão → verificação), `docs/ECONOMIC_TWIN_DI_ADR.md`, `docs/ECONOMIC_INTEGRATED_READING.md` (leitura que a missão consumirá), `docs/FINANCIAL_PRODUCT_BOUNDARIES.md`.
 
@@ -87,7 +87,7 @@ Os testes de RLS e isolamento multi-tenant seguem o padrão existente; nenhum pa
 
 ## 6. Critério de maturidade
 
-Estado atual: M1. Para subir de maturidade, a ordem é: implementação com testes (M1), CI verde no HEAD exato (M2), hospedagem (M3) e validação de release (M4). Não há elevação por causa de blocker externo. Pilot e Production não recebem missões antes de validação de release.
+Estado atual: M2 no head da PR #460. O CI do push do squash falhou no run `49153919114`. O CI da main passou posteriormente no run `49288915068`, SHA `56c50d56`. M3 exige validação hospedada e M4 exige validação de release. Não há elevação por causa de blocker externo. Pilot e Production não recebem missões antes de validação de release.
 
 ## 7. Limitações declaradas
 
@@ -206,4 +206,4 @@ Os fatores gravados são impacto, limite, múltiplo, percentual sobre o saldo el
 
 Instalação limpa, upgrade e rollback com regressão ficam em `scripts/test-database.sh` (passo 27, três bancos).
 
-Estado: M1. A integração depende do merge autorizado de #460 (missões) e #461 (monitor). Nenhuma migration aplicada em ambiente hospedado.
+Estado: M2 no head da PR #462 (run `49169235281`, quatro gates e Demo integration). As PRs #460, #461 e #462 estão integradas. O schema hospedado da Demo está em `financial-demo-pool-integrity-1`. A jornada material e o rollout hospedados permanecem pendentes.
