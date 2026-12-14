@@ -32,7 +32,7 @@ Sem cobertura (retorna "sem cobertura", não é anunciado como disponível): cov
 - Missão: o agente só **prepara** (`prepared_actions` com `confirmation_required`). A pessoa confirma na interface pelo endpoint existente (`economic-missions/propose`) sob o próprio JWT; a aprovação continua sendo de outra pessoa. O limiar de materialidade é declarado por humano.
 - Auditoria: cada resposta traz o `trace` (ferramenta, digest dos argumentos, status, duração, bytes, fontes) e o servidor registra um evento `economic_agent` sem valores. **Não há tabela de auditoria persistente**; criá-la exige migration hospedada, coordenada com Codex.
 - Progresso por NDJSON: cada ferramenta emite início e fim reais; nenhum valor sai antes do evento final validado. Cancelamento: o fechamento da conexão aborta a execução no servidor. Não há streaming de texto parcial (preservaria a validação numérica).
-- Relatório (`lib/finance/economic-report.mjs`): montado no navegador, só com blocos, respostas validadas e fontes da conversa; exporta Markdown (copiar/baixar). Sem PDF/DOCX.
+- Relatório (`lib/finance/economic-report.mjs`): montado no navegador, só com blocos, respostas validadas e fontes da conversa; exporta Markdown (copiar/baixar) e CSV longo (uma célula por linha: tabelas, séries, indicadores; RFC 4180; fórmulas neutralizadas; só reaproveita o que já foi validado). Sem PDF/DOCX.
 - Continuidade: o histórico da conversa vai a cada chamada, junto de um resumo dos parâmetros da análise anterior marcado como sem valor probatório; os dados são sempre revalidados pelas ferramentas. Trocar entidade ou data zera a conversa e as premissas. Nada é persistido.
 
 ## Política de ambiente

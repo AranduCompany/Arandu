@@ -331,7 +331,11 @@ export async function economicCenter(ctx) {
       const url = URL.createObjectURL(new Blob([report.markdown], { type: 'text/markdown;charset=utf-8' }));
       const a = el('a', { href: url, download: `relatorio-economico-${asOf.value}.md` }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     } });
-    const node = card({ title: report.title, subtitle: 'Montado apenas com os resultados já validados desta conversa. Nada foi recalculado.', body: [pre, el('div', { class: 'form-actions' }, [copy, download])] });
+    const downloadCsv = button('Baixar (.csv)', { iconName: 'download', onClick: () => {
+      const url = URL.createObjectURL(new Blob([report.csv], { type: 'text/csv;charset=utf-8' }));
+      const a = el('a', { href: url, download: `relatorio-economico-${asOf.value}.csv` }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } });
+    const node = card({ title: report.title, subtitle: 'Montado apenas com os resultados já validados desta conversa. Nada foi recalculado.', body: [pre, el('div', { class: 'form-actions' }, [copy, download, downloadCsv])] });
     thread.append(node);
     node.scrollIntoView({ block: 'nearest' });
   }
