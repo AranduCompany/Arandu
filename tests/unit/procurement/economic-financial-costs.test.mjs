@@ -77,3 +77,37 @@ test('agente: sem tarifas não vira custo zero; argumentos abusivos recusados', 
     assert.ok(!r.trace.some((t) => t.status === 'ok'), JSON.stringify(bad));
   }
 });
+
+test('plano de investigação: custos e serviço da dívida usam as ferramentas novas e declaram a lacuna de tarifas', async () => {
+  h.reset();
+  let plan;
+  await ask(h.scriptedProvider([h.toolCall('plan_investigation', { goal: 'costs' }), (o) => { plan = h.lastToolResult(o); return h.answer('Plano lido.'); }]));
+  const tools = plan.data.steps.map((s) => s.tool);
+  assert.deepEqual(tools, ['get_financial_costs', 'get_projected_debt_service', 'get_facilities']);
+  assert.equal(plan.data.steps[0].ready, false, 'sem tarifa lançada a etapa de custos não está pronta');
+  assert.ok(plan.coverage_gaps.some((g) => /get_financial_costs/.test(g)));
+  state.fees.push({ provider_id: h.PROVIDER_A, service: 'TAC', currency: 'BRL', period_start: '2026-01-01', period_end: '2026-01-31', observed_amount: '10.00', verification_status: 'verified' });
+  await ask(h.scriptedProvider([h.toolCall('plan_investigation', { goal: 'debt_service' }), (o) => { plan = h.lastToolResult(o); return h.answer('Plano lido.'); }]));
+  assert.ok(['get_debt_service_profile', 'get_projected_debt_service', 'get_capital_structure'].every((t) => plan.data.steps.some((s) => s.tool === t)));
+});
+
+test('briefing: fatos só com dados registrados, com natureza e investigação contextual; sem alerta artificial', async () => {
+  const { buildBriefing } = await import('../../../lib/api/domains/finance-economic-agent.mjs');
+  h.reset();
+  const scope = { org: ORG, entity: ENT, asOf: TODAY, label: 'Sintética' };
+  const empty = await buildBriefing('user-jwt', scope);
+  assert.deepEqual(empty.facts, [], 'sem tarifa e sem cronograma não há fato nem alerta');
+  const m = TODAY.slice(0, 7);
+  state.fees.push({ provider_id: h.PROVIDER_A, service: 'TAC', currency: 'BRL', period_start: `${m}-01`, period_end: `${m}-01`, observed_amount: '750.00', verification_status: 'unverified' });
+  const withFees = await buildBriefing('user-jwt', scope);
+  const fact = withFees.facts.find((f) => f.kind === 'observed_cost');
+  assert.equal(fact.basis, 'observed');
+  assert.match(fact.value, /750,00/);
+  assert.match(fact.detail, /Juros pagos não têm registro/);
+  assert.ok(fact.investigate.length > 10);
+  assert.equal(state.writes, 0);
+  state.failTable = 'fin_fee_observations';
+  const failed = await buildBriefing('user-jwt', scope);
+  assert.equal(failed.facts.length, 0, 'falha de leitura omite o fato, não inventa');
+  assert.equal(failed.model_used, false);
+});
