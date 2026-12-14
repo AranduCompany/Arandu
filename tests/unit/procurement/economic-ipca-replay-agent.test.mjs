@@ -49,3 +49,67 @@ test('sem captura até o corte o histórico não é comprovável', async () => {
   const result = await exposures('2026-04-30');
   assert.equal(result.data.observation_status, 'historical_cutoff_not_provable');
 });
+
+const store = (...captures) => { h.state.stored = captures.map((c) => ({ ...c, series_id: 433, requested_from: c.from ?? '2024-10-01', requested_through: c.through ?? c.collected_at.slice(0, 10) })); };
+const hint = (r) => JSON.stringify(r.blocks);
+
+test('captura adulterada torna o replay indisponível, sem cair no BCB ao vivo', async () => {
+  setup();
+  const c = capture('2026-03-10T12:00:00.000Z', [['2026-01', '0.30'], ['2026-02', '0.40']]);
+  store({ ...c, rows: rows([['2026-01', '0.30'], ['2026-02', '9.99']]) });
+  const r = await exposures('2026-04-30');
+  assert.equal(r.data.observation_status, 'replay_unavailable');
+  assert.doesNotMatch(hint(r), /competência 2026-02/);
+  assert.ok(!h.state.sent.some((u) => String(u).includes('sgs.433')));
+});
+
+test('capturas conflitantes no mesmo instante tornam o replay indisponível', async () => {
+  setup();
+  const a = capture('2026-03-10T12:00:00.000Z', [['2026-02', '0.40']]);
+  const b = capture('2026-03-10T12:00:00.000Z', [['2026-02', '0.41']]);
+  store(a, b);
+  assert.equal((await exposures('2026-04-30')).data.observation_status, 'replay_unavailable');
+});
+
+test('revisões em instantes distintos: vale a última coletada até o corte', async () => {
+  setup();
+  const a = capture('2026-03-10T12:00:00.000Z', [['2026-02', '0.40']]);
+  const b = capture('2026-04-10T12:00:00.000Z', [['2026-02', '0.45'], ['2026-03', '0.50']]);
+  const c = capture('2026-06-10T12:00:00.000Z', [['2026-02', '0.99'], ['2026-03', '0.99']]);
+  store(c, b, a);
+  const r = await exposures('2026-04-30');
+  assert.equal(r.data.observation_status, 'replayed');
+  assert.match(hint(r), /0,50% \(competência 2026-03\)/);
+  const src = r.sources.find((x) => x.source_id === 'series:sgs-433');
+  assert.equal(src.last_known_at, '2026-04-10T12:00:00.000Z');
+  const before = await exposures('2026-03-31');
+  assert.match(hint(before), /0,40% \(competência 2026-02\)/, 'em março a revisão de abril não existe');
+});
+
+test('limite temporal: coleta no fim do dia do corte entra; no dia seguinte não', async () => {
+  setup();
+  store(capture('2026-04-30T23:59:59.999Z', [['2026-03', '0.50']]));
+  assert.equal((await exposures('2026-04-30')).data.observation_status, 'replayed');
+  setup();
+  store(capture('2026-05-01T00:00:00.000Z', [['2026-03', '0.50']]));
+  assert.equal((await exposures('2026-04-30')).data.observation_status, 'historical_cutoff_not_provable');
+});
+
+test('competências parciais não geram acumulado de 12 meses', async () => {
+  setup();
+  store(capture('2026-04-10T12:00:00.000Z', [['2026-01', '0.30'], ['2026-03', '0.50']]));
+  const r = await exposures('2026-04-30');
+  assert.equal(r.data.observation_status, 'replayed');
+  assert.match(hint(r), /Indisponível/);
+});
+
+test('projeção histórica não é liberada sem versão de cronograma comprovável', async () => {
+  setup();
+  store(capture('2026-04-10T12:00:00.000Z', [['2026-03', '0.50']]));
+  const t = tools('2026-04-30');
+  for (const name of ['get_projected_debt_service', 'get_liquidity_commitments']) {
+    if (!t[name]) continue;
+    const r = await t[name].execute({});
+    assert.equal(r.data.status, 'historical_cutoff_not_provable', name);
+  }
+});
