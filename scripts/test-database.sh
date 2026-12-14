@@ -81,7 +81,7 @@ apply_file() {
 after_decommission() {
   # Apply operational projections and the Financial Lab in their own steps
   # so the historical rollback checks see the objects for their schema marker.
-  node -e "const m=require('./docs/supabase-migrations.json'); const i=m.cleanInstall.indexOf('docs/supabase-financial-legacy-art-decommission.sql'); for (const f of m.cleanInstall.slice(i+1).filter(f=>!['docs/supabase-financial-operating-context.sql','docs/supabase-financial-lab-scenarios.sql','docs/supabase-financial-split-award-approval.sql','docs/supabase-financial-facility-payments.sql'].includes(f))) console.log(f)"
+  node -e "const m=require('./docs/supabase-migrations.json'); const i=m.cleanInstall.indexOf('docs/supabase-financial-legacy-art-decommission.sql'); for (const f of m.cleanInstall.slice(i+1).filter(f=>!['docs/supabase-financial-operating-context.sql','docs/supabase-financial-lab-scenarios.sql','docs/supabase-financial-split-award-approval.sql','docs/supabase-financial-facility-payments.sql','docs/supabase-financial-sgs-ipca.sql'].includes(f))) console.log(f)"
 }
 
 apply_file "$clean_db" "tests/database/bootstrap.sql"
@@ -1095,6 +1095,19 @@ loop_step_28() {
   apply_file "$current_db" "docs/supabase-financial-facility-payments.sql"
   apply_file "$current_db" "tests/database/financial-facility-payments.sql"
   [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-facility-payments-1 ]] || exit 1
+  apply_file "$current_db" "docs/supabase-financial-sgs-ipca.sql"
+  apply_file "$current_db" "tests/database/financial-sgs-ipca.sql"
+  # Rollback must not erase collected evidence. Remove only this synthetic fixture after the check.
+  psql "$(database_url "$current_db")" -X -v ON_ERROR_STOP=1 -c "insert into public.fin_di_captures(series_id,requested_from,requested_through,collected_at,origin_url,rows,content_hash) values (433,current_date,current_date,clock_timestamp(),'https://api.bcb.gov.br/dados/serie/bcdata.sgs.433/dados?formato=json','[{\"data\":\"01/01/2026\",\"valor\":\"0.20\"}]'::jsonb,repeat('f',64))"
+  if apply_file "$current_db" "docs/rollback/supabase-financial-sgs-ipca.rollback.sql" >/dev/null 2>&1; then
+    echo "IPCA rollback erased evidence" >&2; exit 1
+  fi
+  [[ "$(psql "$(database_url "$current_db")" -X -qAt -c "select count(*) from public.fin_di_captures where content_hash=repeat('f',64)")" == 1 ]] || exit 1
+  psql "$(database_url "$current_db")" -X -v ON_ERROR_STOP=1 -c "delete from public.fin_di_captures where content_hash=repeat('f',64)"
+  apply_file "$current_db" "docs/rollback/supabase-financial-sgs-ipca.rollback.sql"
+  apply_file "$current_db" "docs/supabase-financial-sgs-ipca.sql"
+  apply_file "$current_db" "docs/supabase-financial-sgs-ipca.sql"
+  apply_file "$current_db" "tests/database/financial-sgs-ipca.sql"
 }
 for_each_db loop_step_28 "$clean_db" "$upgrade_db" "$fresh_db"
 
