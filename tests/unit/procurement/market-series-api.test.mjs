@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handleFinance } from '../../../lib/api/domains/finance.mjs';
 import { prepareSgsCapture } from '../../../lib/finance/sgs-capture.mjs';
+import { readIpcaReplay } from '../../../lib/api/domains/finance-economic-twin.mjs';
 
 // ARA-24: GET /api/finance/economic-twin/market-series. Membro BUYER, catálogo fechado,
 // fonte indisponível vira estado e nada é gravado. Rede simulada.
@@ -80,6 +81,10 @@ test('IPCA mensal usa captura íntegra conhecida no corte e expõe revisões', a
   assert.equal(payload.revision.revised,true);
   assert.equal(payload.series.frequency,'monthly');
   assert.equal(sent.some(row=>row.url.includes('bcb.gov.br')),false);
+  const replay=await readIpcaReplay('user-jwt',{cutoff:'2026-10-30T23:59:59.999Z'});
+  assert.equal(replay.observations[0].value,'0.30');
+  assert.match(replay.observations[0].capture_hash,/^[a-f0-9]{64}$/);
+  await assert.rejects(()=>readIpcaReplay('user-jwt',{cutoff:'2026-10-30'}),/Corte UTC/);
   captureRows[0].rows[0].valor='0.99';
   await assert.rejects(()=>get(query),/adulterada/);
   captureRows=[];
