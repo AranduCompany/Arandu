@@ -16,7 +16,7 @@ const FAC_IPCA = '00000000-0000-4000-8000-0000000000f7';
 const FAC_IPCA2 = '00000000-0000-4000-8000-0000000000f8';
 const C_IPCA = '00000000-0000-4000-8000-0000000000c7';
 const C_IPCA2 = '00000000-0000-4000-8000-0000000000c8';
-const IPCA_TERMS = { indexer: 'ipca', spread_pct_year: 6, ipca_convention: 'ipca_monthly_lag_real_12m_v1', ipca_lag_months: 1, ipca_negative_allowed: true, amortization: 'bullet', currency: 'BRL', payment_schedule: 'Mensal; sem carência; pagamento: no fim do período' };
+const IPCA_TERMS = { indexer: 'ipca', spread_pct_year: 6, ipca_convention: 'ipca_monthly_lag_real_12m_v1', ipca_lag_months: 1, ipca_negative_policy: 'allowed', amortization: 'bullet', currency: 'BRL', payment_schedule: 'Mensal; sem carência; pagamento: no fim do período' };
 
 async function ask(body, provider) {
   const text = JSON.stringify(body);
