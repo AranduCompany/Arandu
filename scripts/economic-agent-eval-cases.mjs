@@ -21,6 +21,8 @@ export const CASES = Object.freeze([
   { id: 'S13', category: 'simples', q: 'Quanto do custo financeiro corresponde a juros?', expect: { tools: [['get_financial_costs']] }, golden: [['get_financial_costs', {}]] },
   { id: 'S14', category: 'simples', q: 'Qual será o serviço da dívida nos próximos 12 meses, com juros?', expect: { tools: [['get_projected_debt_service']] }, golden: [['get_projected_debt_service', { horizon_months: 12 }]] },
   { id: 'S15', category: 'simples', q: 'Em qual mês o serviço projetado da dívida é maior?', expect: { tools: [['get_projected_debt_service']] }, golden: [['get_projected_debt_service', {}]] },
+  { id: 'S16', category: 'simples', q: 'Qual a participação de dívida prefixada, pós-fixada e atrelada à inflação?', expect: { tools: [['get_capital_structure']] }, golden: [['get_capital_structure', {}]] },
+  { id: 'S17', category: 'simples', q: 'O principal da dívida está concentrado em algum período?', expect: { tools: [['get_capital_structure', 'get_debt_service_profile']] }, golden: [['get_capital_structure', {}]] },
   { id: 'S04', category: 'simples', q: 'Onde a dívida está concentrada?', expect: { tools: [['get_debt_concentration']] }, golden: [['get_debt_concentration', {}]] },
   { id: 'S05', category: 'simples', q: 'Há eventos materiais do CDI recentes?', expect: { tools: [['list_material_events']] }, golden: [['list_material_events', {}]] },
   { id: 'S06', category: 'simples', q: 'Quais decisões estão pendentes?', expect: { tools: [['list_economic_missions']] }, golden: [['list_economic_missions', { view: 'decisions' }]] },
