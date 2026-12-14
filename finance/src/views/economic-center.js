@@ -331,7 +331,11 @@ export async function economicCenter(ctx) {
       const url = URL.createObjectURL(new Blob([report.markdown], { type: 'text/markdown;charset=utf-8' }));
       const a = el('a', { href: url, download: `relatorio-economico-${asOf.value}.md` }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     } });
-    const node = card({ title: report.title, subtitle: 'Montado apenas com os resultados já validados desta conversa. Nada foi recalculado.', body: [pre, el('div', { class: 'form-actions' }, [copy, download])] });
+    const downloadCsv = button('Baixar (.csv)', { iconName: 'download', onClick: () => {
+      const url = URL.createObjectURL(new Blob([report.csv], { type: 'text/csv;charset=utf-8' }));
+      const a = el('a', { href: url, download: `relatorio-economico-${asOf.value}.csv` }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } });
+    const node = card({ title: report.title, subtitle: 'Montado apenas com os resultados já validados desta conversa. Nada foi recalculado.', body: [pre, el('div', { class: 'form-actions' }, [copy, download, downloadCsv])] });
     thread.append(node);
     node.scrollIntoView({ block: 'nearest' });
   }
@@ -347,6 +351,9 @@ export async function economicCenter(ctx) {
       if (seq !== briefingSeq) return;
       const list = (items, empty) => (items.length ? el('ul', { class: 'impact-list', role: 'list' }, items) : mutedText(empty));
       aside.replaceChildren(
+        ...((b.facts ?? []).length ? [card({ title: 'Fatos dos registros', subtitle: 'Só o que está lançado, com a natureza de cada valor', body: [
+          list(b.facts.map((f) => el('li', {}, [el('strong', { text: `${f.title}: ${f.value}` }), ' ', mutedText(`${f.basis === 'observed' ? 'Observado' : 'Declarado'}. ${f.detail}`), ' ', button('Investigar', { size: 'sm', onClick: () => ask(f.investigate) })])), '')
+        ] })] : []),
         card({ title: 'Decisões pendentes', subtitle: b.pending_decisions_total ? `${b.pending_decisions_total} aguardando` : null, body: [
           list(b.pending_decisions.map((m) => el('li', {}, [el('a', { href: '/finance/economic-impact.html', text: m.objective }), ' ', button('Explicar', { size: 'sm', onClick: () => ask(`Explique a decisão pendente "${m.objective}": origem, materialidade, premissas e alternativas.`) })])), 'Nenhuma proposta aguardando decisão.')
         ] }),
