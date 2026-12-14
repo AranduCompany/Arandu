@@ -7,6 +7,7 @@ import { el, icon, formatDateTime, todayIso, textSpan } from '../core.js';
 import { card, button, field, emptyState, errorState, loading, tag, confirmDialog, toast, mutedText } from '../ui.js';
 import { loadEntities, entityName } from './entities.js';
 import { PREMISE_SYSTEMS, premiseFromForm } from '../../../lib/finance/economic-impact-copy.mjs';
+import { SCENARIO_FIELDS, MAX_SCENARIOS, buildScenarioQuestion } from '../../../lib/finance/economic-scenario-question.mjs';
 import { buildEconomicReport, REPORT_KINDS, TOOL_LABEL } from '../../../lib/finance/economic-report.mjs';
 
 const BASIS = { observed: ['Observado', 'info'], declared: ['Declarado', 'neutral'], computed: ['Calculado', 'success'], simulated: ['Simulado', 'warning'], inferred: ['Inferido pelo modelo', 'neutral'] };
@@ -235,6 +236,47 @@ export async function economicCenter(ctx) {
     return details;
   }
 
+  // ───────── Cenários declarados ─────────
+  // Os campos só montam uma pergunta visível na conversa; os motores respondem no servidor e nada é recalculado aqui.
+  function scenarioPanel() {
+    const rows = Array.from({ length: MAX_SCENARIOS }, (_, index) => {
+      const label = el('input', { class: 'input', type: 'text', maxlength: '40', placeholder: index === 0 ? 'Referência' : `Cenário ${index + 1}`, 'aria-label': `Nome do cenário ${index + 1}` });
+      const inputs = Object.fromEntries(SCENARIO_FIELDS.map((f) => [f.key, el('input', { class: 'input', type: 'text', inputmode: 'decimal', autocomplete: 'off', 'aria-label': `${f.label}, cenário ${index + 1}` })]));
+      return { label, inputs };
+    });
+    const ebitda = el('input', { class: 'input', type: 'text', inputmode: 'decimal', placeholder: 'Ex.: 3.000.000,00' });
+    const denominator = el('input', { class: 'input', type: 'text', inputmode: 'decimal', placeholder: 'Ex.: 1.600.000,00' });
+    const covenant = el('input', { class: 'input', type: 'text', maxlength: '120', placeholder: 'Título do covenant registrado' });
+    const message = el('p', { class: 'field-error', role: 'alert', hidden: true });
+    const groups = rows.map((r, index) => el('fieldset', { class: 'eco-scenario' }, [
+      el('legend', { text: index === 0 ? 'Cenário de referência' : `Cenário alternativo ${index}` }),
+      el('div', { class: 'impact-form-grid' }, [
+        field({ label: 'Nome', control: r.label }),
+        ...SCENARIO_FIELDS.map((f) => field({ label: f.label, control: r.inputs[f.key] }))
+      ])
+    ]));
+    const form = el('form', { class: 'eco-premises', novalidate: 'novalidate' }, [
+      mutedText('Valores escritos por você, como se estivessem na conversa. Campo vazio não entra no cenário. O primeiro cenário é a referência; cada fator é calculado pelo seu motor, sem total único entre canais.'),
+      ...groups,
+      el('div', { class: 'impact-form-grid' }, [
+        field({ label: 'EBITDA (R$)', control: ebitda, optionalLabel: true, hint: 'Só se algum cenário variar o EBITDA.' }),
+        field({ label: 'Denominador do índice (R$)', control: denominator, optionalLabel: true, hint: 'Juros, serviço da dívida ou dívida líquida.' }),
+        field({ label: 'Covenant', control: covenant, optionalLabel: true })
+      ]),
+      message,
+      el('div', { class: 'form-actions' }, [button('Comparar cenários', { variant: 'primary', type: 'submit', iconName: 'send' })])
+    ]);
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const built = buildScenarioQuestion({ scenarios: rows.map((r) => ({ label: r.label.value, ...Object.fromEntries(SCENARIO_FIELDS.map((f) => [f.key, r.inputs[f.key].value])) })),
+        ebitda_brl: ebitda.value, denominator_brl: denominator.value, covenant_title: covenant.value });
+      if (!built.ok) { message.textContent = built.errors.join(' '); message.hidden = false; return; }
+      message.hidden = true;
+      ask(built.text);
+    });
+    return el('details', { class: 'eco-details' }, [el('summary', { text: 'Comparar cenários declarados' }), form]);
+  }
+
   // ───────── Resposta do agente ─────────
   function assistantMessage(result) {
     const nodes = [];
@@ -397,7 +439,7 @@ export async function economicCenter(ctx) {
   root.append(
     el('div', { class: 'eco-main' }, [
       el('div', { class: 'eco-scope' }, [field({ label: 'Entidade', control: entitySelect }), field({ label: 'Data de corte', control: asOf, hint: 'A análise usa só o que se sabia nesta data.' })]),
-      status, premisesPanel(), thread, reportBar, form
+      status, premisesPanel(), scenarioPanel(), thread, reportBar, form
     ]),
     aside
   );

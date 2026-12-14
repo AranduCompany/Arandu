@@ -1562,11 +1562,15 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 /* Central econômica (ARA-31): conversa + resumo. Só tokens do sistema. */
 .eco-center{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:var(--s6);align-items:start}
 .eco-main{display:grid;gap:var(--s4);min-width:0}
+.eco-main>*{min-width:0}
+.eco-scenario{border:1px solid var(--border);border-radius:var(--r-md);padding:var(--s3);display:grid;gap:var(--s3)}
+.eco-scenario legend{padding:0 var(--s2);font-size:var(--fs-sm);font-weight:600;color:var(--text-secondary)}
 .eco-scope{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:var(--s4)}
 .eco-aside{display:grid;gap:var(--s4);min-width:0}
 .eco-thread{display:grid;gap:var(--s4);min-height:240px}
 .eco-intro{display:grid;gap:var(--s3);padding:var(--s4);border:1px dashed var(--border-strong);border-radius:var(--r-lg);background:var(--surface)}
 .eco-chips{display:flex;flex-wrap:wrap;gap:var(--s2)}
+.eco-chips .btn{max-width:100%;height:auto;min-height:32px;padding-block:6px;white-space:normal;text-align:left}
 .eco-msg{display:grid;gap:var(--s3);padding:var(--s4);border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);min-width:0}
 .eco-user{background:var(--accent-weak);border-color:transparent}
 .eco-who{font-size:var(--fs-xs);font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em}
