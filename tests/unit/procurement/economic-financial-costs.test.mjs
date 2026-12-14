@@ -61,7 +61,7 @@ test('agente: tarifas observadas com aviso de juros não registrados; somente le
   assert.equal(result.data.by_currency[0].total, '2500.00');
   assert.equal(result.data.by_currency[0].unverified_total, '2500.00');
   assert.equal(result.coverage, 'observed_fees_only');
-  assert.match(r.blocks.find((b) => b.type === 'callout').text, /não têm lançamento/);
+  assert.match(r.blocks.find((b) => b.type === 'callout').text, /Sem lançamento de juros pagos e correção monetária paga/);
   assert.ok(result.data.by_currency[0].by_institution.every((i) => !('provider_id' in i)));
   assert.equal(state.writes, 0);
 });
@@ -83,12 +83,13 @@ test('plano de investigação: custos e serviço da dívida usam as ferramentas 
   let plan;
   await ask(h.scriptedProvider([h.toolCall('plan_investigation', { goal: 'costs' }), (o) => { plan = h.lastToolResult(o); return h.answer('Plano lido.'); }]));
   const tools = plan.data.steps.map((s) => s.tool);
-  assert.deepEqual(tools, ['get_financial_costs', 'get_projected_debt_service', 'get_facilities']);
+  assert.deepEqual(tools, ['get_financial_costs', 'get_realized_payments', 'get_projected_debt_service', 'get_facilities']);
+  assert.equal(plan.data.steps[1].ready, false, 'sem pagamento lançado a etapa de pagamentos realizados não está pronta');
   assert.equal(plan.data.steps[0].ready, false, 'sem tarifa lançada a etapa de custos não está pronta');
   assert.ok(plan.coverage_gaps.some((g) => /get_financial_costs/.test(g)));
   state.fees.push({ provider_id: h.PROVIDER_A, service: 'TAC', currency: 'BRL', period_start: '2026-01-01', period_end: '2026-01-31', observed_amount: '10.00', verification_status: 'verified' });
   await ask(h.scriptedProvider([h.toolCall('plan_investigation', { goal: 'debt_service' }), (o) => { plan = h.lastToolResult(o); return h.answer('Plano lido.'); }]));
-  assert.ok(['get_debt_service_profile', 'get_projected_debt_service', 'get_capital_structure'].every((t) => plan.data.steps.some((s) => s.tool === t)));
+  assert.ok(['get_debt_service_profile', 'get_projected_debt_service', 'get_realized_payments', 'get_capital_structure'].every((t) => plan.data.steps.some((s) => s.tool === t)));
 });
 
 test('briefing: fatos só com dados registrados, com natureza e investigação contextual; sem alerta artificial', async () => {

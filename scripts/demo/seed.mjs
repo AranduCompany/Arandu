@@ -236,6 +236,7 @@ function scopedTables(scope) {
       'fin_implementation_acceptances', 'fin_implementation_issues', 'fin_implementation_dependencies', 'fin_implementation_milestones', 'fin_implementation_plans'
     ].map((table) => [table, null, org, []]),
     ['fin_guarantees', ['id'], org, ['created_at', 'updated_at']],
+    ['fin_facility_payments', null, org, []],
     ['fin_facility_repayments', null, org, []],
     ['fin_facility_balances', null, org, []],
     ['fin_facility_history', null, org, []],
