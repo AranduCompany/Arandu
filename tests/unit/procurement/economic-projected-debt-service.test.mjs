@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
-import { composeProjectedDebtService } from '../../../lib/finance/projected-debt-service.mjs';
+import { composeProjectedDebtService, addMonthsClamped } from '../../../lib/finance/projected-debt-service.mjs';
 import { handleFinanceEconomicAgent } from '../../../lib/api/domains/finance-economic-agent.mjs';
 import * as h from '../../support/economic-agent-harness.mjs';
 
@@ -95,4 +95,69 @@ test('agente: argumentos abusivos e corte histórico', async () => {
   let result;
   await ask(h.scriptedProvider([h.toolCall('get_projected_debt_service', {}), (o) => { result = h.lastToolResult(o); return h.answer('x'); }]), { as_of: '2026-01-31' });
   assert.equal(result.data.status, 'historical_cutoff_not_provable');
+});
+
+// ── Correção monetária: referência independente para bullet, SAC e Price ──
+import { simulateIpcaCredit } from '../../../lib/finance/ipca-indexed-credit.mjs';
+const flatMonthly = 0.4; // % a.m. constante, hipótese declarada
+function floatReference({ balance, n, system, spreadYear }) {
+  const g = Math.pow(1 + spreadYear / 100, 1 / 12);
+  let open = balance; const rows = [];
+  for (let i = 0; i < n; i++) {
+    const updated = open * (1 + flatMonthly / 100), k = n - i, int = updated * (g - 1);
+    let principal;
+    if (k === 1) principal = updated; else if (system === 'bullet') principal = 0; else if (system === 'sac') principal = updated / k;
+    else principal = (updated * (g - 1) * Math.pow(g, k)) / (Math.pow(g, k) - 1) - int;
+    rows.push({ correction: updated - open, interest: int, principal }); open = updated - principal;
+  }
+  return rows;
+}
+for (const system of ['bullet', 'sac', 'price']) {
+  test(`correção capitalizada no serviço IPCA (${system}): sem omissão e sem dupla contagem`, () => {
+    const n = 6, balance = 100000, spread = 6;
+    const run = simulateIpcaCredit({ balance: '100000.00', firstPaymentCompetence: '2027-01', termMonths: n, system, spreadPctYear: '6', lagMonths: 0, negativeAllowed: true, observations: [], assumption: { kind: 'monthly_pct', value: String(flatMonthly) } });
+    assert.ok(run.ok, run.reason);
+    const periods = run.periods.map((p) => ({ period_end: p.period_end, principal_cents: Number(p.principal_cents), interest_cents: Number(p.interest_cents), correction_cents: Number(p.correction_cents) }));
+    const r = composeProjectedDebtService({ asOf: '2026-12-31', horizonMonths: 12, active: [{ id: 'x', name: 'Op IPCA', currency: 'BRL' }], cdi: { status: 'none', periods: [], facility_ids: [] }, ipca: { status: 'calculated', periods, facility_ids: ['x'] }, declared: [] });
+    assert.equal(r.coverage.complete, true);
+    const ref = floatReference({ balance, n, system, spreadYear: spread });
+    const sum = (k) => ref.reduce((s, x) => s + x[k], 0);
+    // serviço mensal = juros + principal pago (já sobre o saldo corrigido), conferido período a período contra a referência
+    r.months.forEach((m, i) => {
+      assert.ok(Math.abs(Number(m.principal) - ref[i].principal) < 0.05, `${system} principal ${m.month}: ${m.principal} vs ${ref[i].principal}`);
+      assert.ok(Math.abs(Number(m.interest) - ref[i].interest) < 0.05, `${system} juros ${m.month}`);
+      assert.equal(m.service_known, (Number(m.principal) + Number(m.interest)).toFixed(2), 'serviço = principal + juros, sem somar a correção');
+    });
+    // sem omissão: o principal pago no prazo inteiro = saldo inicial + correção capitalizada (conciliação do motor)
+    assert.ok(Math.abs(Number(r.totals.principal) - (balance + sum('correction'))) < 0.1, `${system}: principal pago ${r.totals.principal} vs ${balance + sum('correction')}`);
+    assert.ok(Math.abs(Number(r.totals.correction) - sum('correction')) < 0.1);
+    // sem dupla contagem: o serviço total não inclui a correção por fora
+    assert.ok(Math.abs(Number(r.totals.service_known) - (sum('principal') + sum('interest'))) < 0.1);
+    assert.notEqual(r.totals.service_known, fmtSum(Number(r.totals.principal) + Number(r.totals.interest) + Number(r.totals.correction)));
+    if (system === 'bullet') assert.equal(r.months.slice(0, -1).every((m) => Number(m.principal) === 0), true, 'bullet: sem amortização antes do vencimento');
+  });
+}
+const fmtSum = (v) => v.toFixed(2);
+
+test('horizonte menor que o prazo: correção ainda não amortizada fica fora do serviço, sem conciliação falsa', () => {
+  const run = simulateIpcaCredit({ balance: '100000.00', firstPaymentCompetence: '2027-01', termMonths: 12, system: 'bullet', spreadPctYear: '6', lagMonths: 0, negativeAllowed: true, observations: [], assumption: { kind: 'monthly_pct', value: '0.4' } });
+  const periods = run.periods.map((p) => ({ period_end: p.period_end, principal_cents: Number(p.principal_cents), interest_cents: Number(p.interest_cents), correction_cents: Number(p.correction_cents) }));
+  const r = composeProjectedDebtService({ asOf: '2026-12-31', horizonMonths: 6, active: [{ id: 'x', name: 'Op IPCA', currency: 'BRL' }], cdi: { status: 'none', periods: [], facility_ids: [] }, ipca: { status: 'calculated', periods, facility_ids: ['x'] }, declared: [] });
+  assert.equal(r.totals.principal, '0.00', 'bullet só amortiza no fim; nada no horizonte de 6 meses');
+  assert.ok(Number(r.totals.correction) > 0, 'a correção capitalizada aparece só como informação');
+  assert.equal(r.coverage.beyond_horizon_periods, 6);
+});
+
+test('parcela vencida antes do corte não é serviço futuro e impede cobertura completa', () => {
+  const r = composeProjectedDebtService({ asOf: '2027-02-15', horizonMonths: 12, active: [{ id: 'x', name: 'Op IPCA', currency: 'BRL' }], cdi: { status: 'none', periods: [], facility_ids: [] },
+    ipca: { status: 'calculated', facility_ids: ['x'], periods: [{ period_end: '2027-01-31', principal_cents: 100, interest_cents: 10, correction_cents: 1 }, { period_end: '2027-03-31', principal_cents: 200, interest_cents: 20, correction_cents: 2 }] }, declared: [] });
+  assert.equal(r.coverage.elapsed_periods_excluded, 1);
+  assert.equal(r.coverage.complete, false);
+  assert.equal(r.months.length, 1);
+});
+
+test('soma de meses não transborda para o mês seguinte', () => {
+  assert.equal(addMonthsClamped('2026-12-31', 6), '2027-06-30');
+  assert.equal(addMonthsClamped('2027-01-31', 1), '2027-02-28');
+  assert.equal(addMonthsClamped('2026-12-14', 12), '2027-12-14');
 });
