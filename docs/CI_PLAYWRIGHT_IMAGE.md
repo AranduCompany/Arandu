@@ -10,7 +10,7 @@ O passo apt levava de 17 s a 519 s por job e causava timeouts do espelho, sem re
 
 - Imagem: `mcr.microsoft.com/playwright:v<versão>-noble@sha256:<digest>`.
 - A versão da tag é a versão de `@playwright/test` no `package-lock.json`. O passo "Playwright version" falha se forem diferentes (`PLAYWRIGHT_IMAGE_VERSION`).
-- O digest foi lido do registro do MCR (`Docker-Content-Digest`) para a tag `v1.65.2-noble`.
+- O digest foi lido do registro do MCR (`Docker-Content-Digest`) para a tag `v1.66.0-noble`.
 - `scripts/check-governance.mjs` exige digest de 64 caracteres e versão igual à do lockfile, via `scripts/sync-playwright-image.mjs`, que nomeia arquivo, versões e a correção.
 - O gate `classify` (`scripts/ci/dependency-preflight.mjs`) executa essa conferência antes de qualquer job caro.
 - `scripts/test-ci-browser-preparation.mjs` deriva a versão do lockfile; não há mais versão escrita à mão no teste.
