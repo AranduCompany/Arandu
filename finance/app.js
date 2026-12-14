@@ -57,6 +57,7 @@ const VIEWS = {
   fees: lazy(() => import('./src/views/fees.js'), 'fees'),
   opportunities: lazy(() => import('./src/views/opportunities.js'), 'opportunities'),
   portfolio: lazy(() => import('./src/views/portfolio.js'), 'portfolio'),
+  economicCenter: lazy(() => import('./src/views/economic-center.js'), 'economicCenter'),
   economicImpact: lazy(() => import('./src/views/economic-impact.js'), 'economicImpact'),
   providerHome: lazy(providerViews, 'providerHome'), providerRfqs: lazy(providerViews, 'providerRfqs'),
   providerProposal: lazy(providerViews, 'providerProposal'), providerInvite: lazy(providerViews, 'providerInvite'),
@@ -95,6 +96,8 @@ const httpTransport = {
     const writing = !['GET', 'HEAD'].includes(String(options.method || 'GET').toUpperCase());
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), writing ? 60000 : 30000);
+    // Cancelamento pedido por quem chama (ex.: Central econômica) encerra a mesma requisição.
+    if (options.signal) { if (options.signal.aborted) controller.abort(); else options.signal.addEventListener('abort', () => controller.abort(), { once: true }); }
     let response;
     try {
       response = await fetch(`/api/finance/${path}`, { credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, ...options, signal: controller.signal });

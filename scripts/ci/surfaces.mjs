@@ -38,6 +38,7 @@ export const VIEW_SPECS = Object.freeze({
   'provider-relationship.js': CRM,
   'context-signals.js': CRM,
   'dashboard.js': ['central', 'crm'],
+  'economic-center.js': ['economic-center'],
   'fees.js': FEES,
   'fee-import.js': FEES,
   'contract-center.js': ['contracts', 'fees'],
