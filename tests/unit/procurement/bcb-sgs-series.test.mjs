@@ -10,14 +10,13 @@ const at = (iso) => ({ collectedAt: iso });
 const rows = (...pairs) => pairs.map(([data, valor]) => ({ data, valor }));
 
 test('catálogo fechado: só séries conferidas na fonte oficial, com unidade, periodicidade e licença', () => {
-  assert.deepEqual(SGS_SERIES_IDS, [1, 11, 432]);
+  assert.deepEqual(SGS_SERIES_IDS, [1, 11, 432, 433]);
   for (const id of SGS_SERIES_IDS) {
     const definition = seriesDefinition(id);
     assert.ok(definition.unit && definition.frequency && definition.license.includes('ODbL'));
-    assert.match(definition.page, /^https:\/\/dadosabertos\.bcb\.gov\.br\/dataset\//);
+    assert.match(definition.page, /^https:\/\/(dadosabertos\.bcb\.gov\.br|www3\.bcb\.gov\.br)\//);
   }
   assert.throws(() => seriesDefinition(12), /catálogo/, 'CDI fica no módulo próprio');
-  assert.throws(() => seriesDefinition(433), /catálogo/, 'série não conferida não entra');
   assert.throws(() => seriesDefinition('432'), /catálogo/);
 });
 
@@ -86,7 +85,7 @@ test('consulta fixa ao SGS da série pedida, sem credenciais, com limites', asyn
     }
   });
   assert.equal(result.collectedAt, '2026-12-08T00:00:00.000Z');
-  await assert.rejects(fetchSgsSeriesRows({ seriesId: 433, from: '2026-12-01', through: '2026-12-07' }, { now: clock }), /catálogo/);
+  await assert.rejects(fetchSgsSeriesRows({ seriesId: 434, from: '2026-12-01', through: '2026-12-07' }, { now: clock }), /catálogo/);
   await assert.rejects(fetchSgsSeriesRows({ seriesId: 432, from: '2026-12-07', through: '2026-12-01' }, { now: clock }), /intervalo/);
   await assert.rejects(fetchSgsSeriesRows({ seriesId: 432, from: '2026-12-01', through: '2026-12-09' }, { now: clock }), /intervalo/);
   await assert.rejects(fetchSgsSeriesRows({ seriesId: 432, from: '2026-12-01', through: '2026-12-07' }, {

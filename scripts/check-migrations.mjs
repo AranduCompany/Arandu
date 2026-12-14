@@ -58,6 +58,7 @@ for (const [flow, files] of Object.entries(manifest)) {
   if (files.indexOf('docs/supabase-financial-economic-missions.sql') !== files.indexOf('docs/supabase-financial-di-captures.sql')+1) issues.push(`${flow}: missões econômicas devem seguir as capturas de DI.`);
   if (files.indexOf('docs/supabase-financial-economic-mission-engine.sql') !== files.indexOf('docs/supabase-financial-di-monitor.sql')+1) issues.push(`${flow}: motor de missões deve seguir o monitor de DI.`);
   if (files.indexOf('docs/supabase-financial-facility-payments.sql') !== files.indexOf('docs/supabase-financial-economic-mission-engine.sql')+1) issues.push(`${flow}: pagamentos realizados devem seguir o motor de missões.`);
+  if (files.indexOf('docs/supabase-financial-sgs-ipca.sql') !== files.indexOf('docs/supabase-financial-facility-payments.sql')+1) issues.push(`${flow}: captura IPCA deve seguir pagamentos realizados.`);
   if (files.indexOf('docs/supabase-financial-operating-context.sql') !== files.indexOf('docs/supabase-financial-crm-view-roundtrip.sql')+1) issues.push(`${flow}: projeções operacionais devem seguir os aliases estáveis de CRM.`);
   const sprint2 = files.indexOf('docs/supabase-sprint2-catalog-readiness.sql');
   const collections = files.indexOf('docs/arandu-mvp-collections.sql');

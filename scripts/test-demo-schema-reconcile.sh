@@ -36,9 +36,9 @@ sa="${files[-13]}"
 dpool="${files[-14]}"; inv="${files[-15]}"; a10="${files[-16]}"
 [ "$payments" = "docs/supabase-financial-facility-payments.sql" ] && [ "$missions" = "docs/supabase-financial-economic-missions.sql" ] && [ "$engine" = "docs/supabase-financial-economic-mission-engine.sql" ] && [ "$monitor" = "docs/supabase-financial-di-monitor.sql" ] && [ "$sgs" = "docs/supabase-financial-di-captures.sql" ] && [ "$last" = "docs/supabase-financial-award-group-contracts.sql" ] && [ "$approval" = "docs/supabase-financial-split-award-approval.sql" ] && [ "$lab" = "docs/supabase-financial-lab-scenarios.sql" ] && [ "$bridge" = "docs/supabase-financial-negotiation-corporate-decision.sql" ] && [ "$sod" = "docs/supabase-financial-negotiation-sod.sql" ] && [ "$list" = "docs/supabase-financial-negotiation-rounds-list.sql" ] && [ "$rounds" = "docs/supabase-financial-negotiation-rounds.sql" ] && [ "$sa" = "docs/supabase-financial-split-award.sql" ] && [ "$dpool" = "docs/supabase-financial-demo-pool-integrity.sql" ] && [ "$inv" = "docs/supabase-financial-invite-integrity.sql" ] && [ "$a10" = "docs/supabase-financial-arandu-10.sql" ] || { echo "A última migration mudou ($last): revise este teste."; exit 1; }
 for file in "${files[@]:0:${#files[@]}-16}"; do apply "$file"; done
-expect "incremental pending=docs/supabase-financial-arandu-10.sql,docs/supabase-financial-invite-integrity.sql,docs/supabase-financial-demo-pool-integrity.sql,docs/supabase-financial-split-award.sql,docs/supabase-financial-negotiation-rounds.sql,docs/supabase-financial-negotiation-rounds-list.sql,docs/supabase-financial-negotiation-sod.sql,docs/supabase-financial-negotiation-corporate-decision.sql,docs/supabase-financial-lab-scenarios.sql,docs/supabase-financial-split-award-approval.sql,docs/supabase-financial-award-group-contracts.sql,docs/supabase-financial-di-captures.sql,docs/supabase-financial-economic-missions.sql,docs/supabase-financial-di-monitor.sql,docs/supabase-financial-economic-mission-engine.sql,docs/supabase-financial-facility-payments.sql" "banco no estado anterior ao Arandu 10 (upgrade; schema_version prova a migration sem relação própria)"
+expect "incremental pending=docs/supabase-financial-arandu-10.sql,docs/supabase-financial-invite-integrity.sql,docs/supabase-financial-demo-pool-integrity.sql,docs/supabase-financial-split-award.sql,docs/supabase-financial-negotiation-rounds.sql,docs/supabase-financial-negotiation-rounds-list.sql,docs/supabase-financial-negotiation-sod.sql,docs/supabase-financial-negotiation-corporate-decision.sql,docs/supabase-financial-lab-scenarios.sql,docs/supabase-financial-split-award-approval.sql,docs/supabase-financial-award-group-contracts.sql,docs/supabase-financial-di-captures.sql,docs/supabase-financial-economic-missions.sql,docs/supabase-financial-di-monitor.sql,docs/supabase-financial-economic-mission-engine.sql,docs/supabase-financial-facility-payments.sql,docs/supabase-financial-sgs-ipca.sql" "banco no estado anterior ao Arandu 10 (upgrade; schema_version prova a migration sem relação própria)"
 psql "$url" -qc "update public.fin_settings set value='financial-operating-context-1' where key='schema_version'" >/dev/null
-expect "incremental pending=docs/supabase-financial-contract-email-links.sql,docs/supabase-financial-arandu-10.sql,docs/supabase-financial-invite-integrity.sql,docs/supabase-financial-demo-pool-integrity.sql,docs/supabase-financial-split-award.sql,docs/supabase-financial-negotiation-rounds.sql,docs/supabase-financial-negotiation-rounds-list.sql,docs/supabase-financial-negotiation-sod.sql,docs/supabase-financial-negotiation-corporate-decision.sql,docs/supabase-financial-lab-scenarios.sql,docs/supabase-financial-split-award-approval.sql,docs/supabase-financial-award-group-contracts.sql,docs/supabase-financial-di-captures.sql,docs/supabase-financial-economic-missions.sql,docs/supabase-financial-di-monitor.sql,docs/supabase-financial-economic-mission-engine.sql,docs/supabase-financial-facility-payments.sql" "marcador anterior: a migration sem relação volta ao plano (conservador)"
+expect "incremental pending=docs/supabase-financial-contract-email-links.sql,docs/supabase-financial-arandu-10.sql,docs/supabase-financial-invite-integrity.sql,docs/supabase-financial-demo-pool-integrity.sql,docs/supabase-financial-split-award.sql,docs/supabase-financial-negotiation-rounds.sql,docs/supabase-financial-negotiation-rounds-list.sql,docs/supabase-financial-negotiation-sod.sql,docs/supabase-financial-negotiation-corporate-decision.sql,docs/supabase-financial-lab-scenarios.sql,docs/supabase-financial-split-award-approval.sql,docs/supabase-financial-award-group-contracts.sql,docs/supabase-financial-di-captures.sql,docs/supabase-financial-economic-missions.sql,docs/supabase-financial-di-monitor.sql,docs/supabase-financial-economic-mission-engine.sql,docs/supabase-financial-facility-payments.sql,docs/supabase-financial-sgs-ipca.sql" "marcador anterior: a migration sem relação volta ao plano (conservador)"
 apply docs/supabase-financial-contract-email-links.sql
 apply "$a10"
 apply "$inv"
@@ -54,18 +54,18 @@ expect "incremental" "após aplicar a ponte corporativa: o Financial Lab segue p
 apply "$lab"
 expect "incremental" "após aplicar o Financial Lab: a aprovação de grupo segue pendente"
 apply "$lab"
-expect "incremental pending=docs/supabase-financial-split-award-approval.sql,docs/supabase-financial-award-group-contracts.sql,docs/supabase-financial-di-captures.sql,docs/supabase-financial-economic-missions.sql,docs/supabase-financial-di-monitor.sql,docs/supabase-financial-economic-mission-engine.sql,docs/supabase-financial-facility-payments.sql" "reaplicação idempotente do Financial Lab"
+expect "incremental pending=docs/supabase-financial-split-award-approval.sql,docs/supabase-financial-award-group-contracts.sql,docs/supabase-financial-di-captures.sql,docs/supabase-financial-economic-missions.sql,docs/supabase-financial-di-monitor.sql,docs/supabase-financial-economic-mission-engine.sql,docs/supabase-financial-facility-payments.sql,docs/supabase-financial-sgs-ipca.sql" "reaplicação idempotente do Financial Lab"
 apply "$approval"
 expect "incremental" "após aplicar a aprovação de grupo: os contratos por instituição seguem pendentes"
 apply "$approval"
-expect "incremental pending=docs/supabase-financial-award-group-contracts.sql,docs/supabase-financial-di-captures.sql,docs/supabase-financial-economic-missions.sql,docs/supabase-financial-di-monitor.sql,docs/supabase-financial-economic-mission-engine.sql,docs/supabase-financial-facility-payments.sql" "reaplicação idempotente da aprovação de grupo"
+expect "incremental pending=docs/supabase-financial-award-group-contracts.sql,docs/supabase-financial-di-captures.sql,docs/supabase-financial-economic-missions.sql,docs/supabase-financial-di-monitor.sql,docs/supabase-financial-economic-mission-engine.sql,docs/supabase-financial-facility-payments.sql,docs/supabase-financial-sgs-ipca.sql" "reaplicação idempotente da aprovação de grupo"
 apply "$last"
 apply "$sgs"
 apply "$missions"
 apply "$monitor"
-expect "incremental pending=docs/supabase-financial-economic-mission-engine.sql,docs/supabase-financial-facility-payments.sql" "após o monitor de DI: o motor e os pagamentos seguem pendentes"
+expect "incremental pending=docs/supabase-financial-economic-mission-engine.sql,docs/supabase-financial-facility-payments.sql,docs/supabase-financial-sgs-ipca.sql" "após o monitor de DI: o motor e os pagamentos seguem pendentes"
 apply "$engine"
-expect "incremental pending=docs/supabase-financial-facility-payments.sql" "após o motor: os pagamentos realizados seguem pendentes"
+expect "incremental pending=docs/supabase-financial-facility-payments.sql,docs/supabase-financial-sgs-ipca.sql" "após o motor: os pagamentos realizados seguem pendentes"
 apply "$payments"
 expect "compatible" "após aplicar a pendente (upgrade incremental)"
 apply "$last"
@@ -83,7 +83,7 @@ expect "divergent reason=unexpected_relations" "relação fora do manifesto"
 psql "$url" -qc "drop table public.fin_rogue" >/dev/null
 psql "$url" -qc "update public.fin_settings set value='financial-unknown-9' where key='schema_version'" >/dev/null
 expect "divergent reason=unknown_schema_version" "marcador de versão desconhecido"
-psql "$url" -qc "update public.fin_settings set value='financial-facility-payments-1' where key='schema_version'" >/dev/null
+psql "$url" -qc "update public.fin_settings set value='financial-sgs-ipca-1' where key='schema_version'" >/dev/null
 psql "$url" -qc "create table public.fin_rogue(id int)" >/dev/null
 psql "$url" -qc "drop table public.fin_rogue" >/dev/null
 expect "compatible" "estado restaurado"

@@ -33,6 +33,21 @@ test('IPCA preserva o conhecido no corte, revisões posteriores e integridade da
  assert.throws(()=>replayIpca({captures:[first,conflict],cutoff:'2026-10-03T23:59:59.999Z'}),/conflitantes/);
 });
 
+test('cron persiste IPCA mensal sob a lease da própria série', async()=>{
+  const calls=[];
+  const res={setHeader(){},end(data){this.payload=JSON.parse(data);}};
+  await handleFinanceJobs({method:'GET',headers:{authorization:'Bearer '+'s'.repeat(32)}},res,'sgs',{
+    env:{CRON_SECRET:'s'.repeat(32)},databaseReady:()=>true,now:()=>new Date(base.collectedAt),
+    fetcher:async url=>Response.json([{data:'01/10/2026',valor:String(url).includes('sgs.433/')?'0.25':String(url).includes('sgs.432/')?'15.00':'0.050000'}]),
+    rpc:async(name,args)=>{calls.push({name,args}); if(name==='fin_job_begin') return {run_id:args.p_job,lease_token:'lease'}; if(name==='fin_di_monitor_next'||name==='fin_economic_mission_intake_next') return null; return true;}
+  });
+  const stored=calls.find(c=>c.name==='fin_store_sgs_capture' && c.args.p_capture.series_id===433);
+  assert.ok(stored);
+  assert.equal(stored.args.p_run,'sgs_433');
+  assert.equal(stored.args.p_capture.rows[0].valor,'0.25');
+  assert.equal(res.payload.jobs[433].status,'succeeded');
+});
+
 import { handleFinanceJobs } from '../../../lib/api/domains/finance-jobs.mjs';
 
 test('cron SGS autentica, respeita lease e registra falha parcial sem perder as outras séries', async () => {
