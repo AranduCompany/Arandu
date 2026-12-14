@@ -31,6 +31,9 @@ test('IPCA preserva o conhecido no corte, revisões posteriores e integridade da
  assert.throws(()=>prepareSgsCapture({...input,rows:[{data:'02/09/2026',valor:'0.25'}]}));
  const conflict=prepareSgsCapture({...input,rows:[{data:'01/09/2026',valor:'0.35'}]});
  assert.throws(()=>replayIpca({captures:[first,conflict],cutoff:'2026-10-03T23:59:59.999Z'}),/conflitantes/);
+ const overlap=prepareSgsCapture({...input,from:'2026-08-01'});
+ const opts={cutoff:'2026-10-03T23:59:59.999Z'};
+ assert.deepEqual(replayIpca({...opts,captures:[first,overlap]}),replayIpca({...opts,captures:[overlap,first]}));
 });
 
 test('cron persiste IPCA mensal sob a lease da própria série', async()=>{
