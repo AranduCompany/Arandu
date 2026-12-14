@@ -994,7 +994,9 @@ const economicCredits = [
   { name: 'Vitta DEMO — equipamentos prefixados', entity: 'logistics', provider: 'atlas',
     indexer: 'pre', amortization: 'price', rate_pct_month: 1, principal: 2400000, months: 24 },
   { name: 'Vitta DEMO — ponte IPCA', entity: 'logistics', provider: 'atlas',
-    indexer: 'ipca', amortization: 'bullet', spread_pct_year: 6, principal: 4200000, months: 3 }
+    indexer: 'ipca', amortization: 'bullet', spread_pct_year: 6, principal: 4200000, months: 3 },
+  { name: 'Vitta DEMO — linha CDI aguardando extrato', entity: 'parent', provider: 'atlas',
+    indexer: 'cdi', amortization: 'bullet', spread_pct_year: 2.8, principal: 1800000, months: 9, missingBalance: true }
 ];
 
 function demoCreditSchedule(credit) {
@@ -1050,7 +1052,9 @@ async function seedEconomicPortfolio(parent) {
     await post(juliana, 'facility-schedule', {
       facility_id, expected_version: 0, items: items.filter(item => item.principal_amount > 0)
     });
-    for (const as_of of [starts_on, isoDate(0)]) {
+    // Uma linha documenta a ausência de extrato. O saldo nunca é preenchido com zero.
+    const statementDates = credit.missingBalance ? [] : [starts_on, isoDate(0)];
+    for (const as_of of statementDates) {
       const paidCents = items.filter(item => item.due_on <= as_of)
         .reduce((total, item) => total + Math.round(item.principal_amount * 100), 0);
       const outstanding = (principal * 100 - paidCents) / 100;
@@ -1173,7 +1177,7 @@ async function sanity() {
     const facility = portfolio.facilities.find(row => row.name === credit.name);
     const balances = portfolio.balances.filter(row => row.facility_id === facility?.id);
     return facility?.indexer === credit.indexer && facility?.amortization === credit.amortization
-      && facility.schedule_version === 1 && balances.length >= 2;
+      && facility.schedule_version === 1 && (credit.missingBalance ? balances.length === 0 : balances.length >= 2);
   });
   check('Portfolio com limite, uso e saldo documentados',
     portfolio.facilities.some(f => f.name === L().facility.name) && seededCredits,
