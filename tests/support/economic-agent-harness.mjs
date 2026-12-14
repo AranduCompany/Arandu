@@ -70,7 +70,7 @@ function sgsRows(url) {
   const rows = [];
   for (let d = new Date(`${toIso(params.get('dataInicial'))}T00:00:00Z`); d <= new Date(`${toIso(params.get('dataFinal'))}T00:00:00Z`); d = new Date(d.getTime() + 86400000)) {
     if ([0, 6].includes(d.getUTCDay())) continue;
-    rows.push({ data: d.toISOString().slice(0, 10).split('-').reverse().join('/'), valor: '0.050000' });
+    rows.push({ data: d.toISOString().slice(0, 10).split('-').reverse().join('/'), valor: /sgs\.1\/dados/.test(url) ? '5.000000' : '0.050000' });
   }
   return rows;
 }
