@@ -7,7 +7,7 @@ import { el, icon, formatDateTime, todayIso, textSpan } from '../core.js';
 import { card, button, field, emptyState, errorState, loading, tag, confirmDialog, toast, mutedText } from '../ui.js';
 import { loadEntities, entityName } from './entities.js';
 import { PREMISE_SYSTEMS, premiseFromForm } from '../../../lib/finance/economic-impact-copy.mjs';
-import { buildEconomicReport, REPORT_KINDS } from '../../../lib/finance/economic-report.mjs';
+import { buildEconomicReport, REPORT_KINDS, TOOL_LABEL } from '../../../lib/finance/economic-report.mjs';
 
 const BASIS = { observed: ['Observado', 'info'], declared: ['Declarado', 'neutral'], computed: ['Calculado', 'success'], simulated: ['Simulado', 'warning'], inferred: ['Inferido pelo modelo', 'neutral'] };
 const STARTERS = [
@@ -16,7 +16,9 @@ const STARTERS = [
   'Compare o cenário base com +1 e -2 pontos.',
   'Quais contratos estão expostos à inflação?',
   'Onde a dívida está concentrada?',
-  'Quais vencimentos temos à frente?'
+  'Quais compromissos financeiros temos nos próximos 12 meses?',
+  'Compare os juros pagos nos últimos 6 meses com o semestre anterior.',
+  'Quais pagamentos divergem do cronograma declarado?'
 ];
 
 const basisTag = (basis) => { const [label, tone] = BASIS[basis] || BASIS.inferred; return tag(label, tone); };
@@ -92,6 +94,7 @@ function sourceChips(ids, sources) {
 }
 
 const TOOL_LABELS = {
+  ...TOOL_LABEL,
   compare_refinancing_alternative: 'Comparação de refinanciamento', plan_investigation: 'Plano de investigação',
   list_authorized_entities: 'Entidades autorizadas', get_company_context: 'Contexto da empresa', get_facilities: 'Facilities', get_di_exposures: 'Exposições ao CDI',
   get_debt_concentration: 'Concentração da dívida', get_covenants: 'Covenants', get_market_observation: 'Observação de mercado', calculate_cdi_impact: 'Impacto de um choque no CDI',
@@ -104,7 +107,12 @@ const STEP_LABELS = {
   get_market_observation: 'Consultando o Banco Central', calculate_cdi_impact: 'Calculando o cenário econômico', compare_cdi_scenarios: 'Comparando cenários',
   compare_refinancing_alternative: 'Comparando as condições informadas', plan_investigation: 'Montando o plano de investigação', list_material_events: 'Consultando eventos materiais',
   list_economic_missions: 'Consultando missões e decisões', prepare_mission_proposal: 'Preparando a missão para revisão', read_financial: 'Consultando registros financeiros',
-  contract_terms: 'Recuperando termos do contrato', contracts_expiring: 'Consultando vencimentos de contratos'
+  contract_terms: 'Recuperando termos do contrato', contracts_expiring: 'Consultando vencimentos de contratos',
+  get_financial_costs: 'Consultando custos financeiros observados', get_realized_payments: 'Consultando pagamentos realizados', get_financial_performance: 'Comparando o custo pago entre períodos',
+  get_payment_divergences: 'Conferindo pagamentos contra o cronograma', get_liquidity_commitments: 'Consultando compromissos futuros', compare_covenant_ebitda: 'Calculando a sensibilidade do covenant ao EBITDA',
+  get_fx_exposures: 'Consultando exposições em dólar', compare_fx_scenarios: 'Comparando cenários cambiais', get_capital_structure: 'Analisando a estrutura de capital',
+  get_projected_debt_service: 'Projetando o serviço da dívida', get_debt_service_profile: 'Consultando o principal a vencer', get_ipca_exposures: 'Consultando exposições ao IPCA',
+  compare_ipca_scenarios: 'Comparando cenários de IPCA', compare_multifactor_scenarios: 'Comparando cenários de CDI e IPCA', compare_composite_scenarios: 'Organizando cenários compostos por canal'
 };
 const STATUS_LABELS = { ok: 'consultado', cached: 'reaproveitado', error: 'indisponível', refused: 'recusado', no_coverage: 'sem cobertura' };
 
