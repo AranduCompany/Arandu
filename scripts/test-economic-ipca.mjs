@@ -200,4 +200,21 @@ console.log('test-economic-ipca: ok (9 grupos de verificação, referência inde
   assert.throws(() => seriesDefinition(433), /fora do catálogo/);
   assert.equal(seriesDefinition(433, { extended: true }).frequency, 'monthly');
 }
+
+// 11. Auditoria: spread zero não pode dividir por zero; Price com juros reais zero amortiza em parcelas iguais de principal.
+{
+  const zero = simulateIpcaCredit({ ...base, spreadPctYear: '0', termMonths: 4, system: 'price', observations: [], assumption: { kind: 'monthly_pct', value: '0' } });
+  assert.ok(zero.ok, zero.reason);
+  assert.deepEqual(zero.periods.map((p) => p.principal_cents), [2500000n, 2500000n, 2500000n, 2500000n]);
+  assert.equal(zero.totals.interest_cents, 0n);
+  // SAC e Price com IPCA zero e juros zero coincidem.
+  const sac = simulateIpcaCredit({ ...base, spreadPctYear: '0', termMonths: 4, system: 'sac', observations: [], assumption: { kind: 'monthly_pct', value: '0' } });
+  assert.equal(sac.totals.service_cents, zero.totals.service_cents);
+  // Referência independente de Price com juros reais: parcela constante (±1 centavo por arredondamento) em IPCA zero.
+  const price = simulateIpcaCredit({ ...base, termMonths: 6, system: 'price', observations: [], assumption: { kind: 'monthly_pct', value: '0' } });
+  const services = price.periods.map((p) => Number(p.service_cents));
+  assert.ok(Math.max(...services) - Math.min(...services) <= 2, `parcelas constantes: ${services}`);
+  // Sem IPCA, o primeiro período do saldo corrente não tem atualização.
+  assert.equal(price.totals.correction_cents, 0n);
+}
 console.log('test-economic-ipca: leitura oficial ok');

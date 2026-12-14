@@ -162,4 +162,57 @@ for (const bad of [
   assert.ok(r2.blocks.find((b) => b.title === 'Plano de investigação').rows.some((x) => /Sem exposição ao IPCA/.test(x.status))); ok();
 }
 
+// 10. Multifatorial: CDI e IPCA lado a lado; soma só na janela comum, sem dupla contagem; prefixado não varia.
+const premisesAll = { [h.FAC_CDI]: h.PREMISES, [h.FAC_CDI2]: h.PREMISES };
+seed({ second: false });
+{
+  const Q = 'Compare CDI de 12% com IPCA de 5% contra CDI de 15% com IPCA de 8%.';
+  const args = { scenarios: [{ label: 'CDI 12% IPCA 5%', cdi_pct: 12, ipca_annual_pct: '5' }, { label: 'CDI 15% IPCA 8%', cdi_pct: 15, ipca_annual_pct: '8' }] };
+  const p = h.scriptedProvider([h.toolCall('compare_multifactor_scenarios', args), (o) => { assert.ok(h.lastToolResult(o).data.channels.cdi && h.lastToolResult(o).data.channels.ipca); return h.answer('Comparação pronta.'); }]);
+  const r = await ask({ ...base, messages: msg(Q), declared: { premises: premisesAll } }, p);
+  const t = r.blocks.find((b) => b.title === 'Cenários combinados: efeito por canal');
+  assert.ok(t); assert.equal(t.rows[0].cdi_delta, 'Base'); assert.equal(t.rows[0].ipca_delta, 'Base');
+  assert.notEqual(t.rows[1].cdi_delta, 'Indisponível'); assert.notEqual(t.rows[1].ipca_delta, 'Indisponível');
+  const sum = r.blocks.find((b) => b.title.startsWith('Soma dos dois canais na janela comum'));
+  assert.ok(sum, 'operações distintas e janela comum: soma permitida');
+  assert.notEqual(sum.rows[1].total, 'Base');
+  const kinds = r.blocks.find((b) => b.title === 'Sensibilidade por tipo de contrato').rows;
+  assert.ok(kinds.find((k) => k.kind === 'Prefixado').effect.startsWith('Não varia'));
+  assert.ok(kinds.find((k) => k.kind.startsWith('Pós-fixado')) && kinds.find((k) => k.kind.startsWith('Indexado')));
+  assert.match(r.blocks.at(-1).text, /não é o impacto total da carteira/);
+  assert.equal(r.state, 'completed'); assert.equal(state.writes, 0);
+  // Hipótese que a pessoa não escreveu (15 e 8 ausentes da conversa) é recusada.
+  const p2 = h.scriptedProvider([h.toolCall('compare_multifactor_scenarios', args), (o) => { assert.equal(h.lastToolResult(o).error, 'assumption_not_declared'); return h.answer('Preciso das hipóteses.'); }]);
+  const r2 = await ask({ ...base, messages: msg('Compare CDI de 12% com IPCA de 5%.'), declared: { premises: premisesAll } }, p2);
+  assert.ok(!r2.blocks.some((b) => b.title?.startsWith('Cenários combinados'))); ok();
+}
+// 11. Sem exposição IPCA, ou sem premissas de CDI: um canal só, resultados separados, nenhuma soma.
+{
+  h.reset();
+  const p = h.scriptedProvider([h.toolCall('compare_multifactor_scenarios', { scenarios: [{ label: 'A', cdi_pct: 12, ipca_annual_pct: '5' }, { label: 'B', cdi_pct: 15, ipca_annual_pct: '8' }] }), h.answer('Parcial.')]);
+  const r = await ask({ ...base, messages: msg('CDI de 12% e IPCA de 5% contra CDI de 15% e IPCA de 8%'), declared: { premises: premisesAll } }, p);
+  assert.ok(!r.blocks.some((b) => b.title?.startsWith('Soma dos dois canais')));
+  assert.match(r.blocks.at(-1).text, /separados/);
+  assert.match(r.blocks.at(-1).text, /nenhuma operação corrigida por IPCA/i);
+  seed({ second: false });
+  const p2 = h.scriptedProvider([h.toolCall('compare_multifactor_scenarios', { scenarios: [{ label: 'A', cdi_pct: 12, ipca_annual_pct: '5' }, { label: 'B', cdi_pct: 15, ipca_annual_pct: '8' }] }), h.answer('Só IPCA.')]);
+  const r2 = await ask({ ...base, messages: msg('CDI de 12% e IPCA de 5% contra CDI de 15% e IPCA de 8%') }, p2);
+  assert.ok(!r2.blocks.some((b) => b.title?.startsWith('Soma dos dois canais')));
+  assert.ok(r2.blocks.some((b) => b.title === 'Cenários combinados: efeito por canal')); ok();
+}
+// 12. Abuso: fatores diferentes entre cenários, fatores demais, esquema aberto, nenhum fator.
+seed({ second: false });
+for (const bad of [
+  { scenarios: [{ label: 'A', cdi_pct: 12 }, { label: 'B', ipca_annual_pct: '5' }] },
+  { scenarios: [{ label: 'A' }, { label: 'B' }] },
+  { scenarios: [{ label: 'A', cdi_pct: 12, shock_pp: 1 }, { label: 'B', cdi_pct: 13, shock_pp: 1 }] },
+  { scenarios: [{ label: 'A', cdi_pct: 12, ebitda_pct: 4 }, { label: 'B', cdi_pct: 13, ebitda_pct: 5 }] },
+  { scenarios: [{ label: 'A', cdi_pct: 12, ipca_annual_pct: '5', ipca_monthly_pct: '1' }, { label: 'B', cdi_pct: 13, ipca_annual_pct: '5', ipca_monthly_pct: '1' }] },
+  { scenarios: [{ label: 'A', cdi_pct: 99 }, { label: 'B', cdi_pct: 13 }] }
+]) {
+  const p = h.scriptedProvider([h.toolCall('compare_multifactor_scenarios', bad), h.answer('Sem cálculo.')]);
+  const r = await ask({ ...base, messages: msg('CDI 12 13 99 IPCA 5 1 4 simule') }, p);
+  assert.ok(!r.trace.some((t) => t.status === 'ok'), JSON.stringify(bad)); assert.equal(r.blocks.length, 0);
+} ok();
+
 console.log(`test-economic-ipca-agent: ok (${n} grupos de verificação, adapter de teste)`);
