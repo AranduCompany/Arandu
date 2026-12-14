@@ -39,6 +39,7 @@ import { PASSPORT_TO_DEMAND } from '../../lib/finance/passport.mjs';
 import { demoPdf } from './pdf.mjs';
 import { schemaField } from '../../lib/finance/document-intelligence.mjs';
 import { BASELINE_VERSION, isSlug, workspaceEmail, workspacePassword, workspaceSlugFromEmail } from '../../lib/finance/demo-workspaces.mjs';
+import { projectIpcaExposures } from '../../lib/finance/economic-twin-ipca.mjs';
 
 const args = new Set(process.argv.slice(2));
 const MODE = args.has('--check') ? 'check' : args.has('--cleanup') ? 'cleanup' : args.has('--reset') ? 'reset' : 'seed';
@@ -1040,6 +1041,11 @@ async function seedEconomicPortfolio(parent) {
         ...(indexer === 'cdi' ? {
           di_percentage: 100, di_convention: 'di_252_effective_multiplicative', di_calendar: 'nenhum',
           fees: [{ service: 'Tarifa inicial conforme contrato DEMO', unit: 'one_off', amount: 0 }]
+        } : indexer === 'ipca' ? {
+          // Premissas contratuais fictícias: IPCA mensal com defasagem de uma competência;
+          // inflação negativa reduz o saldo. Juros reais e amortização estão acima.
+          ipca_convention: 'ipca_monthly_lag_real_12m_v1', ipca_lag_months: 1,
+          ipca_negative_policy: 'allowed'
         } : {})
       }
     });
@@ -1185,6 +1191,14 @@ async function sanity() {
   check('Portfolio com limite, uso e saldo documentados',
     portfolio.facilities.some(f => f.name === L().facility.name) && seededCredits,
     `${portfolio.facilities.length} linha(s), cronogramas e saldos sintéticos verificados: ${seededCredits}`);
+  const ipcaFacility = portfolio.facilities.find(row => row.name === 'Vitta DEMO — ponte IPCA');
+  const ipcaSnapshot = ipcaFacility?.legal_entity_id
+    ? await api(juliana, 'GET', `economic-twin/di-exposures?organization_id=${org.id}&legal_entity_id=${ipcaFacility.legal_entity_id}&as_of=${isoDate(0)}`)
+    : null;
+  const ipcaExposure = ipcaSnapshot && projectIpcaExposures(ipcaSnapshot).exposures.find(row => row.facility_id === ipcaFacility.id);
+  check('Ponte IPCA sintética calculável com termos importados e saldo no corte',
+    ipcaExposure?.classification === 'calculable_ipca',
+    ipcaExposure ? `${ipcaExposure.classification}; lacunas: ${ipcaExposure.missing_terms.join(', ') || 'nenhuma'}` : 'exposição ausente');
   const fees=await page('fees');
   check('Fee Intelligence com observação e referência contratada', fees.rows.length>=1, `${fees.rows.length} comparação(ões)`);
   const value = await api(juliana, 'GET', `value?organization_id=${org.id}&start=${isoDate(-60)}&end=${isoDate(400)}`);
