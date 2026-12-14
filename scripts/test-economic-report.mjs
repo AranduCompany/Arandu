@@ -32,4 +32,21 @@ assert.doesNotMatch(empty.markdown, /R\$/);
 const degraded = buildEconomicReport({ entity: 'E', asOf: '2026-12-14', turns: [{ question: 'q', result: { ...result, state: 'degraded', answer: null, notice: 'A resposta textual foi descartada.' } }] });
 assert.match(degraded.markdown, /A resposta textual foi descartada/);
 assert.match(degraded.markdown, /Sem resposta textual validada/);
+
+// CSV: mesmas células do relatório (nada recalculado), RFC 4180, sem fórmula executável e sem UUID.
+import { REPORT_CSV_COLUMNS } from '../lib/finance/economic-report.mjs';
+const lines = r.csv.split('\r\n');
+assert.equal(lines.at(-1), '', 'termina em CRLF');
+assert.equal(lines[0], REPORT_CSV_COLUMNS.map((c) => `"${c}"`).join(','));
+assert.ok(lines.includes('"cabecalho","meta","entidade","","","","Empresa Sintética"'));
+assert.ok(lines.some((l) => l === '"Análise quantitativa","tabela","Contratos | sensíveis","simulado","1","Variação","R$ 13.066,91"'), 'célula de tabela, uma por linha');
+assert.ok(lines.some((l) => l === '"Cenários e séries","serie","Parcelas","simulado","2026-12-31","Com choque","101000"'), 'ponto de série numérico');
+assert.doesNotMatch(r.csv, /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/i);
+const hostile = buildEconomicReport({ entity: 'E', asOf: '2026-12-14', turns: [{ question: '=HYPERLINK("http://x")', result: { ...result, blocks: [{ type: 'table', title: 'T', basis: 'declared', columns: [{ key: 'a', label: 'A' }], rows: [{ a: '=1+1' }, { a: '@SUM(A1)' }, { a: '-5' }, { a: 'diz "oi", ok\nlinha' }] }] } }] });
+assert.ok(hostile.csv.includes('"\'=HYPERLINK(""http://x"")"') || hostile.csv.includes("\"'=HYPERLINK"), 'fórmula neutralizada');
+assert.ok(hostile.csv.includes(`"'=1+1"`) && hostile.csv.includes(`"'@SUM(A1)"`));
+assert.ok(hostile.csv.includes('"-5"'), 'número negativo puro preservado');
+assert.ok(hostile.csv.includes('"diz ""oi"", ok linha"'), 'aspas duplicadas e quebra de linha achatada');
+const emptyCsv = buildEconomicReport({ entity: 'E', asOf: '2026-12-14', turns: [] }).csv;
+assert.doesNotMatch(emptyCsv, /R\$/);
 console.log('test-economic-report: ok');
