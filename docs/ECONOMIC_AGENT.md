@@ -53,15 +53,18 @@ Sem cobertura (retorna "sem cobertura", não é anunciado como disponível): cov
 |---|---|
 | Análise completa, riscos, composição da dívida, vencimentos, contratos sensíveis | Parcial: depende de modelo habilitado e de premissas de cronograma declaradas; exposições sem premissa ficam fora do cálculo |
 | Simular +2 p.p., comparar 3 cenários, CDI de 10/12/15% | Completa para dívida em CDI com premissas declaradas |
-| Refinanciamento | Parcial: só comparação de condições informadas pela pessoa (pré-fixado, BRL, nominal). Não há ofertas, custo efetivo total nem recomendação |
-| Custos financeiros | Indisponível (sem ferramenta de custos observados) |
-| Covenants | Parcial: lista registrados; margem sob cenário só com premissas de covenant declaradas |
+| Refinanciamento | Parcial: comparação de condições informadas pela pessoa (BRL; sistemas Price/SAC; custos pagos à vista declarados) e taxa de equilíbrio (`refinancing-breakeven-v1`, taxa mensal da alternativa que iguala o custo total). Sem ofertas, taxa de desconto presumida, multa presumida nem recomendação; comparação nominal, não por valor presente |
+| Custos financeiros | Parcial: `get_financial_costs` (observado), `get_realized_payments` (pagamentos lançados, conciliação com cronograma), `get_financial_performance` (custo pago entre períodos, contribuição por operação, sem causa inferida) e `get_payment_divergences` (diferença confirmada, explicável ou sem dados). Só onde há pagamento ou tarifa lançados; ausência não vira zero; moedas nunca somadas |
+| Covenants | Parcial: lista registrados; margem sob cenário só com premissas de covenant declaradas; `compare_covenant_ebitda` (sensibilidade a choque de EBITDA declarado, EBITDA de equilíbrio) só para fórmulas `EBITDA/denominador` ou `denominador/EBITDA` com insumos declarados pela pessoa. Margem sob hipótese não comprova cumprimento contratual |
 | Comparar entidades | Parcial: uma entidade por análise |
-| Relatório para o CFO | Parcial: Markdown a partir da conversa |
+| Relatório para o CFO | Parcial: Markdown e CSV a partir da conversa (resultados dos motores, fontes com intervalo de coleta, limitações). Sem geração por modelo de números novos |
 | Continuar com outra hipótese | Completa na sessão; sem persistência |
 | Missão fundamentada, resultado de missão, evento material | Parcial: prepara e consulta; criação só após confirmação humana |
-| Exposição à inflação (IPCA) e cenários de IPCA | Parcial: operações com termos IPCA fechados (convenção, defasagem, regra para inflação negativa, saldo, cronograma mensal) entram no cálculo; as demais mostram a cobertura insuficiente. Hipóteses de IPCA escritas pela pessoa; leitura do IPCA observado só para o corte de hoje (sem captura persistida) |
-| PTAX/câmbio, Focus, estrutura a termo | Indisponível: PTAX e dólar só como observação; sem canal de transmissão tipado para câmbio; Focus e curva não integrados |
+| Exposição à inflação (IPCA) e cenários de IPCA | Parcial: operações com termos IPCA fechados (convenção, defasagem, regra para inflação negativa, saldo, cronograma mensal) entram no cálculo; as demais mostram a cobertura insuficiente. Hipóteses de IPCA escritas pela pessoa; IPCA observado por consulta direta para hoje e por replay de capturas persistidas para cortes passados (sem prova da data de divulgação) |
+| Câmbio (USD/BRL) | Parcial: `compare_fx_scenarios` traduz saldo e principal futuro em USD sob taxa declarada (`fx-translation-v1`); sem juros em dólar, hedge nem serviço total em USD |
+| Compromissos e liquidez | Parcial: `get_liquidity_commitments` mostra compromissos registrados por mês; posição de caixa só com caixa, entradas e obrigações declarados; limite de linha não é disponibilidade |
+| Cenários compostos | Parcial: `compare_composite_scenarios` organiza CDI, IPCA, câmbio e EBITDA por natureza, sem total entre canais |
+| Focus, estrutura a termo, indicadores de crédito | Indisponível: dependem de captura do Codex; PTAX e dólar só como observação |
 | Persistência de análises e auditoria | Indisponível (exige migration coordenada com Codex) |
 
 ## Contrato com Codex (infra/Demo)
