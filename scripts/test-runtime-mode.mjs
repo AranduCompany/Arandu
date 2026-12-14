@@ -46,6 +46,12 @@ for (const capability of ['canSendEmail', 'canDispatchWebhooks', 'canCallExterna
   assert.equal(sideEffectBlockReason(capability, { ARANDU_ENV: 'production' }), null);
 }
 assert.equal(demo.canUseSyntheticFixtures, true);
+// Modelo com dados sintéticos: capacidade estreita, só na Demo com banco próprio; nunca abre os provedores externos gerais.
+assert.equal(demo.canCallModelWithSyntheticData, true);
+assert.equal(official.canCallModelWithSyntheticData, false);
+assert.equal(resolveRuntime({ ARANDU_ENV: 'bogus' }).canCallModelWithSyntheticData, false);
+assert.equal(resolveRuntime({ ARANDU_DEPLOYMENT_KIND: 'demo' }).canCallModelWithSyntheticData, false);
+assert.equal(resolveRuntime({ ARANDU_DEPLOYMENT_KIND: 'demo', ARANDU_ENV: 'demo' }).canCallModelWithSyntheticData, false);
 assert.equal(demo.label, 'Ambiente de demonstração');
 
 const sandbox = resolveRuntime({ ARANDU_DEPLOYMENT_KIND: 'demo', VERCEL_ENV: 'production' });

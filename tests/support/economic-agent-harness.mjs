@@ -1,0 +1,147 @@
+// Harness do Economic Agent: Supabase simulado (PostgREST) com dados SINTÉTICOS e um modelo de teste
+// roteirizado. O modelo roteirizado é um ADAPTER DE TESTE: exercita o runtime, as ferramentas e as
+// garantias de segurança; NÃO mede a qualidade de um LLM real. Avaliações com LLM real ficam em
+// scripts/eval-economic-agent-live.mjs e só rodam com provedor configurado.
+
+import { MockLanguageModelV3 } from 'ai/test';
+
+export const ORG = '00000000-0000-4000-8000-0000000000b1';
+export const OTHER_ORG = '00000000-0000-4000-8000-0000000000b2';
+export const ENT = '00000000-0000-4000-8000-00000000e0a1';
+export const OTHER_ENT = '00000000-0000-4000-8000-00000000e0a2';
+export const ACTOR = '00000000-0000-4000-8000-0000000000a1';
+export const FAC_CDI = '00000000-0000-4000-8000-0000000000f1';
+export const FAC_CDI2 = '00000000-0000-4000-8000-0000000000f4';
+export const FAC_PRE = '00000000-0000-4000-8000-0000000000f2';
+export const CONTRACT = '00000000-0000-4000-8000-0000000000c1';
+export const CONTRACT2 = '00000000-0000-4000-8000-0000000000c3';
+export const PROVIDER_A = '00000000-0000-4000-8000-0000000000e1';
+export const PROVIDER_B = '00000000-0000-4000-8000-0000000000e2';
+export const MISSION = '00000000-0000-4000-8000-0000000000d9';
+export const TODAY = new Date().toISOString().slice(0, 10);
+export const TERMS = { indexer: 'cdi', spread_pct_year: 2, di_percentage: 100, di_convention: 'di_252_effective_multiplicative', di_calendar: 'nenhum' };
+export const PREMISES = { startDate: '2026-12-01', termMonths: 12, system: 'price', holidays: 'nenhum', source: 'premissa sintética de teste' };
+
+export const state = {};
+export function reset() {
+  Object.assign(state, {
+    kind: 'BUYER', bcb: 'ok', writes: 0, sent: [], failTable: null,
+    facilities: [
+      { id: FAC_CDI, organization_id: ORG, legal_entity_id: ENT, contract_id: CONTRACT, provider_id: PROVIDER_A, kind: 'term_loan', currency: 'BRL', indexer: 'cdi', spread_pct_year: '2.0000', approved_limit: '3000000.00', maturity_on: '2027-06-30', status: 'active', name: 'Capital de giro Alfa', created_at: '2026-01-01T00:00:00Z' },
+      { id: FAC_CDI2, organization_id: ORG, legal_entity_id: ENT, contract_id: CONTRACT2, provider_id: PROVIDER_B, kind: 'term_loan', currency: 'BRL', indexer: 'cdi', spread_pct_year: '3.0000', approved_limit: '1500000.00', maturity_on: '2027-03-31', status: 'active', name: 'Capital de giro Beta', created_at: '2026-01-01T00:00:00Z' },
+      { id: FAC_PRE, organization_id: ORG, legal_entity_id: ENT, contract_id: null, provider_id: PROVIDER_A, kind: 'term_loan', currency: 'BRL', indexer: 'pre', spread_pct_year: null, approved_limit: '800000.00', maturity_on: '2028-01-31', status: 'active', name: 'Financiamento prefixado', created_at: '2026-01-01T00:00:00Z' }
+    ],
+    versions: [
+      { contract_id: CONTRACT, organization_id: ORG, version: 1, effective_from: '2026-01-01', recorded_at: '2026-01-02T10:00:00Z', terms: TERMS },
+      { contract_id: CONTRACT2, organization_id: ORG, version: 1, effective_from: '2026-01-01', recorded_at: '2026-01-02T10:00:00Z', terms: { ...TERMS, spread_pct_year: 3 } }
+    ],
+    balances: [
+      { facility_id: FAC_CDI, organization_id: ORG, as_of: '2026-09-30', recorded_at: '2026-10-01T09:00:00Z', outstanding_amount: '2500000.00' },
+      { facility_id: FAC_CDI2, organization_id: ORG, as_of: '2026-09-30', recorded_at: '2026-10-01T09:00:00Z', outstanding_amount: '1000000.00' },
+      { facility_id: FAC_PRE, organization_id: ORG, as_of: '2026-09-30', recorded_at: '2026-10-01T09:00:00Z', outstanding_amount: '500000.00' }
+    ],
+    history: [], stored: [],
+    providers: [{ id: PROVIDER_A, name: 'Banco Sintético Alfa' }, { id: PROVIDER_B, name: 'Banco Sintético Beta' }],
+    missions: [], events: [], obligations: [], covenants: [], contracts: [],
+    entities: [{ id: ENT, legal_name: 'Empresa Sintética S.A.', short_name: 'Empresa Sintética', kind: 'legal_entity' }, { id: OTHER_ENT, legal_name: 'Outra Entidade Sintética', short_name: null, kind: 'legal_entity' }],
+    serverMaxRows: null
+  });
+}
+reset();
+
+function sgsRows(url) {
+  const params = new URL(url).searchParams;
+  const toIso = (value) => value.split('/').reverse().join('-');
+  const rows = [];
+  for (let d = new Date(`${toIso(params.get('dataInicial'))}T00:00:00Z`); d <= new Date(`${toIso(params.get('dataFinal'))}T00:00:00Z`); d = new Date(d.getTime() + 86400000)) {
+    if ([0, 6].includes(d.getUTCDay())) continue;
+    rows.push({ data: d.toISOString().slice(0, 10).split('-').reverse().join('/'), valor: '0.050000' });
+  }
+  return rows;
+}
+
+function respond(rows, init) {
+  const prefer = String(init?.headers?.Prefer ?? init?.headers?.prefer ?? '');
+  const served = state.serverMaxRows === null ? rows : rows.slice(0, state.serverMaxRows);
+  const total = prefer.includes('count=exact') ? String(rows.length) : '*';
+  const range = served.length ? `0-${served.length - 1}/${total}` : `*/${total}`;
+  return new Response(JSON.stringify(served), { status: 200, headers: { 'Content-Type': 'application/json', 'Content-Range': range } });
+}
+
+/** Instala o fetch global simulado. Registra toda chamada; qualquer não-GET conta como escrita. */
+export function installFetch() {
+  globalThis.fetch = async (url, init) => {
+    const entry = { url: String(url), method: init?.method || 'GET' };
+    state.sent.push(entry);
+    if (entry.method !== 'GET') state.writes += 1;
+    if (entry.url.startsWith('https://api.bcb.gov.br/')) {
+      if (state.bcb === 'unavailable') return new Response('erro', { status: 500 });
+      return new Response(JSON.stringify(sgsRows(entry.url)), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (state.failTable && entry.url.includes(state.failTable)) return new Response('erro interno', { status: 500 });
+    const org = new URL(entry.url).searchParams.get('organization_id') || '';
+    let body = [];
+    if (entry.url.includes('fin_organizations?select=id')) body = entry.url.includes(OTHER_ORG) ? [] : [{ id: ORG, legal_name: 'Grupo Sintético', kind: state.kind }];
+    else if (entry.url.includes('fin_legal_entities?select=id,legal_name')) body = state.entities.filter((e) => entry.url.includes(`id=eq.${e.id}`) || !entry.url.includes('&id=eq.'));
+    else if (entry.url.includes('fin_legal_entities?select=id')) body = entry.url.includes(`id=eq.${ENT}`) ? [{ id: ENT }] : [];
+    else if (entry.url.includes('fin_facilities?select=id,name,kind,provider_id')) body = state.facilities.filter((f) => f.legal_entity_id === ENT);
+    else if (entry.url.includes('fin_facilities?select=')) body = state.facilities;
+    else if (entry.url.includes('fin_providers?select=')) body = state.providers;
+    else if (entry.url.includes('fin_contract_versions?select=terms') || entry.url.includes('fin_contract_versions?select=version')) body = state.versions.filter((v) => entry.url.includes(`contract_id=eq.${v.contract_id}`));
+    else if (entry.url.includes('fin_contract_versions?select=')) body = state.versions;
+    else if (entry.url.includes('fin_facility_balances?select=')) body = state.balances;
+    else if (entry.url.includes('fin_di_captures?')) body = state.stored;
+    else if (entry.url.includes('fin_facility_history?select=')) body = state.history;
+    else if (entry.url.includes('fin_economic_missions?')) {
+      const id = /id=eq\.([0-9a-f-]{36})/i.exec(entry.url)?.[1];
+      body = state.missions.filter((m) => (!id || m.id === id) && (!entry.url.includes('state=eq.proposed') || m.state === 'proposed') && (!entry.url.includes('legal_entity_id=eq.') || entry.url.includes(`legal_entity_id=eq.${m.legal_entity_id}`)));
+    } else if (entry.url.includes('fin_events?')) {
+      body = state.events.filter((e) => entry.url.includes(`event_type=eq.${e.event_type}`) || (entry.url.includes('entity_type=eq.economic_mission') && e.entity_type === 'economic_mission'));
+    } else if (entry.url.includes('fin_obligations?select=')) body = state.obligations;
+    else if (entry.url.includes('fin_covenants?select=')) body = state.covenants;
+    else if (entry.url.includes('fin_contracts?')) body = state.contracts;
+    void org;
+    return respond(body, init);
+  };
+}
+
+export const deps = { requireUser: async () => ({ user: { id: ACTOR }, accessToken: 'user-jwt', headers: {} }), enforceRateLimit: async () => {} };
+
+// ───────── Modelo de teste roteirizado ─────────
+const usage = { inputTokens: { total: 120 }, outputTokens: { total: 60 } };
+const response = (content, reason = 'stop') => ({ content, usage, finishReason: { unified: reason, raw: reason }, warnings: [] });
+export const toolCall = (name, input = {}, id = `call-${name}`) => response([{ type: 'tool-call', toolCallId: id, toolName: name, input: JSON.stringify(input) }], 'tool-calls');
+export const final = (payload) => response([{ type: 'text', text: typeof payload === 'string' ? payload : JSON.stringify(payload) }]);
+export const answer = (summary, source_ids = [], extra = {}) => final({ summary, findings: source_ids.length ? [{ text: summary, source_ids }] : [], assumptions: [], coverage_gaps: [], follow_ups: [], ...extra });
+
+/** Modelo que executa `steps` na ordem. Cada passo pode ser função(prompt) → resposta. */
+export function scriptedProvider(steps) {
+  let index = 0;
+  const calls = [];
+  const model = new MockLanguageModelV3({
+    doGenerate: async (options) => {
+      calls.push(options);
+      const step = steps[Math.min(index++, steps.length - 1)];
+      return typeof step === 'function' ? step(options, calls) : step;
+    }
+  });
+  return { id: 'test_scripted_adapter', modelId: 'scripted-test-adapter', model, calls, synthetic_only: false };
+}
+
+/** Texto das mensagens enviadas ao modelo no último passo (para checar o que ele recebeu). */
+export function promptText(options) {
+  return JSON.stringify(options?.prompt ?? []);
+}
+
+/** Último resultado de ferramenta visto pelo modelo, já interpretado. */
+export function lastToolResult(options) {
+  const messages = options?.prompt ?? [];
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].role !== 'tool') continue;
+    const part = messages[i].content.at(-1);
+    const out = part?.output;
+    const value = out?.type === 'json' ? out.value : out?.type === 'text' ? JSON.parse(out.value) : out?.value;
+    return value;
+  }
+  return null;
+}
