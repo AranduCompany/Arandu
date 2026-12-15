@@ -27,6 +27,8 @@ const mission={id:DONE,organization_id:ORG,legal_entity_id:ENT,state:'completed'
   decided_by:ME,decided_at:'2026-10-01T13:00:00Z',closed_at:'2026-10-01T14:00:00Z',task_id:TASK,closed_reason:'effect_verified',evidence:{task_id:TASK,task_created_at:'2026-10-01T14:00:00Z',verified_at:'2026-10-01T14:00:00Z'},
   origin:{investigation:link},origin_kind:'manual'};
 const briefing={ok:true,model_used:false,entity:'Entidade Alfa',as_of:'2026-12-14',monitor:{enabled:true,note:null},material_events:[],
+  facts:[{id:'payment_divergence',kind:'payment_divergence',title:'Principal pago × cronograma declarado (6 meses)',value:'1 diferença(s) confirmada(s); 0 com dado insuficiente',basis:'observed',
+    detail:'Diferença não é, por si, cobrança indevida e ausência de registro não prova inadimplência.',investigate:'Quais meses têm diferença entre o principal pago e o cronograma, e que evidência falta?'}],
   pending_decisions:[
     {mission_id:PENDING,legal_entity_id:ENT,objective:'Revisar a exposição ao CDI',entity_scope:'entity',origin_label:'Proposta de investigação',investigation_title:'Serviço da dívida sob alta do CDI',priority:'high',origin:'manual'},
     {mission_id:OTHER,legal_entity_id:ENT2,objective:'Revisar a dívida da controlada',entity_scope:'other_entity',origin_label:'Proposta manual',investigation_title:null,priority:null,origin:'manual'}],
@@ -34,10 +36,11 @@ const briefing={ok:true,model_used:false,entity:'Entidade Alfa',as_of:'2026-12-1
   recent_results:[
     {mission_id:DONE,legal_entity_id:ENT,objective:plan.objective,origin_label:'Proposta de investigação',investigation_title:'Serviço da dívida sob alta do CDI',closed_at:'2026-10-01T14:00:00Z',task_id:TASK,task_status:'done',review_notes:1,observed_status:'measured',attribution_status:'not_established'},
     {mission_id:'00000000-0000-4000-8000-0000000000a4',legal_entity_id:ENT,objective:'Revisar covenants',origin_label:'Proposta manual',investigation_title:null,closed_at:'2026-11-01T14:00:00Z',task_id:null,task_status:null,review_notes:null,observed_status:null,attribution_status:null}],
-  facts:[],suggestions:[],boundary:'Resumo determinístico dos eventos e missões já registrados. Não é recomendação nem previsão.'};
+  suggestions:[],boundary:'Resumo determinístico dos eventos e missões já registrados. Não é recomendação nem previsão.'};
 
-async function setup(page){
+async function setup(page,calls=[]){
   await page.route('**/api/finance/**',async route=>{
+    calls.push({path:new URL(route.request().url()).pathname.replace('/api/finance/',''),method:route.request().method(),body:route.request().postData()});
     const request=route.request();
     const url=new URL(request.url());
     const path=url.pathname.replace('/api/finance/','');
@@ -141,4 +144,21 @@ test('link de investigação de outra entidade ou inexistente não abre a invest
   await page.goto(`/finance/economic-center.html?entidade=${ENT}&investigacao=abc`);
   await expect(page.getByRole('button',{name:'Investigações salvas'})).toHaveAttribute('aria-pressed','true');
   await expect(page.getByTestId('investigation-link-unavailable')).toHaveCount(0);
+});
+
+test('sem modelo de IA, o que é determinístico não passa pela IA: fato abre investigação salva e decisão abre a missão',async({page})=>{
+  const calls=[];
+  await setup(page,calls);
+  await page.goto('/finance/economic-center.html');
+  await expect(page.getByText('Nenhum modelo de IA está habilitado neste ambiente.')).toBeVisible();
+  await page.getByRole('button',{name:'Investigar'}).first().click();
+  await expect(page.getByRole('button',{name:'Investigações salvas'})).toHaveAttribute('aria-pressed','true');
+  await expect.poll(()=>calls.filter(c=>c.path==='economic-investigations/create').length).toBe(1);
+  const created=JSON.parse(calls.find(c=>c.path==='economic-investigations/create').body);
+  expect(created.objective_kind).toBe('costs');
+  expect(created.legal_entity_id).toBe(ENT);
+  await page.goto('/finance/economic-center.html');
+  await page.getByTestId('center-pending-decision').nth(1).getByRole('button',{name:'Explicar'}).click();
+  await expect(page).toHaveURL(`/finance/economic-impact.html?entidade=${ENT2}&missao=${OTHER}`);
+  expect(calls.some(c=>c.path.startsWith('economic-agent/ask'))).toBe(false);
 });
