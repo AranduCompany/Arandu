@@ -293,7 +293,8 @@ export async function economicCenter(ctx) {
     busy = new AbortController(); send.disabled = true; stop.hidden = false;
     const messages = [...history, { role: 'user', content: question }];
     try {
-      const result = await streamAsk({ ...scopeNow(), messages, declared }, busy.signal, live.event);
+      const origin = { scope: scopeNow(), premises: structuredClone(declared) };
+      const result = await streamAsk({ ...origin.scope, messages, declared: origin.premises }, busy.signal, live.event);
       history = [...messages, { role: 'assistant', content: `${result.answer?.summary || 'Sem resposta textual validada; veja os blocos.'}${contextNote(result)}`.slice(0, 1900) }].slice(-12);
       turns = [...turns, { question, result }].slice(-12);
       const answerNode = assistantMessage(result);
@@ -301,7 +302,7 @@ export async function economicCenter(ctx) {
       // Continuidade: a conversa não é guardada; a investigação salva refaz o plano e as etapas no servidor.
       if (journey) answerNode.append(el('div', { class: 'eco-continue' }, [
         mutedText('Para guardar esta análise com fontes, premissas e versões, abra uma investigação. O servidor executa as etapas de novo; esta resposta não é copiada.'),
-        button('Continuar como investigação salva', { variant: 'secondary', size: 'sm', onClick: () => { setMode('saved'); saved.startJourney(journey); } })
+        button('Continuar como investigação salva', { variant: 'secondary', size: 'sm', onClick: () => { setMode('saved'); saved.startJourney(journey, origin); } })
       ]));
       live.node.replaceWith(answerNode);
       reportBar.hidden = false;

@@ -77,3 +77,15 @@ test('as cinco jornadas mapeiam para objetivos aceitos pelo servidor e pelo plan
   assert.equal(journeyFor('Qual é a nossa exposição ao CDI?'), null);
   assert.equal(journeyTitle(JOURNEYS[0], '2026-12-14'), 'Diagnóstico financeiro · corte em 14/12/2026');
 });
+
+test('identidade da jornada inclui escopo e premissas; ordem das chaves não importa', async () => {
+  const { JOURNEYS, journeyIdentity } = await import('../../../lib/finance/economic-investigation-copy.mjs');
+  const j = JOURNEYS[1];
+  const s = { organization_id: 'o', legal_entity_id: 'e', as_of: '2026-12-14' };
+  const a = journeyIdentity(j, s, { premises: { x: { termMonths: 12, system: 'price' } } });
+  assert.equal(a, journeyIdentity(j, s, { premises: { x: { system: 'price', termMonths: 12 } } }));
+  assert.notEqual(a, journeyIdentity(j, s, { premises: { x: { termMonths: 24, system: 'price' } } }));
+  assert.notEqual(a, journeyIdentity(j, { ...s, as_of: '2026-12-13' }, { premises: { x: { termMonths: 12, system: 'price' } } }));
+  assert.notEqual(a, journeyIdentity(j, { ...s, legal_entity_id: 'f' }, { premises: { x: { termMonths: 12, system: 'price' } } }));
+  assert.notEqual(journeyIdentity(j, s, {}), journeyIdentity(JOURNEYS[2], s, {}));
+});
