@@ -61,3 +61,16 @@ test('linhas da interface: medido mostra períodos e diferença; atribuição nu
   assert.match(none, /Resultado econômico observado: Resultado econômico não apurado\./);
   assert.deepEqual(outcomeRows(null), []);
 });
+
+test('leitura cortada no limite de operações ou de pagamentos não vira resultado medido', () => {
+  const payments = [pay('2026-07-10', '1000.00'), pay('2026-10-10', '800.00')];
+  const base = { mission, task: { status: 'done' }, notes: 1, facilities: 200, today: '2026-12-15', payments };
+  assert.equal(missionOutcome(base).observed.status, 'measured');
+  for (const truncated of [{ facilities: true }, { payments: true }]) {
+    const r = missionOutcome({ ...base, truncated });
+    assert.equal(r.observed.status, 'not_measured');
+    assert.match(r.observed.reasons.join(' '), /incompleta/);
+    assert.equal(r.observed.delta, undefined);
+    assert.equal(r.attribution.status, 'not_established');
+  }
+});
