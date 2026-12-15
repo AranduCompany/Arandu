@@ -1,8 +1,8 @@
 {
   "source_run": 41936120694,
   "source_head": "34d5baf5e9a1b078cd6b2e03ad6a819164ca59ea",
-  "checks": 47,
-  "check_names_sha256": "692121d35cb11bdb7013840e3f4bfa663ad767e31e8b1263aef66d8c5f29bb2f",
+  "checks": 48,
+  "check_names_sha256": "d9dba828e7285c8092d4383c8d8ef9cb2d7c90e5a4e8a436b5cea6f6bbe78869",
   "classification": "synthetic_seed_sanity_contract_no_row_contents",
-  "amended_by": "Arandu 10.2: +4 checagens (cen\u00e1rios salvos, hist\u00f3rico do cen\u00e1rio, caixa de trabalho, plano de renova\u00e7\u00f5es); hash dos nomes medido no seed local real; ARA-44: +1 checagem (ponte IPCA sint\u00e9tica calcul\u00e1vel pela API autenticada); contagem e hash dos nomes medidos nos cinco seeds reais do run 49344338741 (baseline e quatro workspaces id\u00eanticos, 46/46); ARA-52: +1 checagem (pagamentos sint\u00e9ticos conferidos das parcelas vencidas); hash dos nomes calculado a partir dos 46 nomes medidos no run 49344338741 mais o novo nome (m\u00e9todo reproduz o hash anterior); a CI do seed real \u00e9 quem confirma"
+  "amended_by": "Arandu 10.2: +4 checagens (cen\u00e1rios salvos, hist\u00f3rico do cen\u00e1rio, caixa de trabalho, plano de renova\u00e7\u00f5es); hash dos nomes medido no seed local real; ARA-44: +1 checagem (ponte IPCA sint\u00e9tica calcul\u00e1vel pela API autenticada); contagem e hash dos nomes medidos nos cinco seeds reais do run 49344338741 (baseline e quatro workspaces id\u00eanticos, 46/46); ARA-52: +1 checagem (pagamentos sint\u00e9ticos conferidos das parcelas vencidas); hash dos nomes calculado a partir dos 46 nomes medidos no run 49344338741 mais o novo nome (m\u00e9todo reproduz o hash anterior); a CI do seed real \u00e9 quem confirma; ARA-24: +1 checagem (exposi\u00e7\u00e3o cambial sint\u00e9tica em USD com saldo e cronograma); contagem e hash dos nomes medidos nos cinco seeds reais do run 49382565322 (baseline e quatro workspaces id\u00eanticos, 48/48); sem o novo nome, os 47 nomes restantes reproduzem o hash anterior"
 }

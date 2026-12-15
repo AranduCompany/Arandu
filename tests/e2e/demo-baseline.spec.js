@@ -48,7 +48,7 @@ test('tesouraria: painel → RFQ concluída → propostas → comparação → a
   await expect(page.locator('#precisa-de-voce')).toContainText('Decidir renovação: Atlas Bank');
   await expect(page.locator('#precisa-de-voce')).not.toContainText('undefined');
   const summary = page.locator('.summary-strip');
-  await expect(summary).toContainText('Contratos vigentes7');
+  await expect(summary).toContainText('Contratos vigentes8');
   await expect(summary).toContainText('Aguardando aprovação1');
 
   // RFQ de adquirência concluída: convidados, propostas e versões.
