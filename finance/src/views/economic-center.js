@@ -123,11 +123,27 @@ export async function economicCenter(ctx) {
   const scopeNow = () => ({ organization_id: org, legal_entity_id: entitySelect.value, as_of: asOf.value });
   const syncScope = () => { const key = `${entitySelect.value}|${asOf.value}`; if (key !== scopeKey) { scopeKey = key; declared = {}; history = []; turns = []; thread.replaceChildren(intro()); loadBriefing(); if (mode === 'saved') saved.refresh(); } };
 
+  // Jornada como investigação salva: não usa o modelo. Premissas e escopo são os declarados agora.
+  function startSaved(journey) {
+    setMode('saved');
+    saved.startJourney(journey, { scope: scopeNow(), premises: structuredClone(declared) });
+  }
+  // Com IA indisponível, o trabalho completo vira investigação determinística em vez de uma conversa que falharia.
+  function job(text) {
+    const journey = journeyFor(text);
+    if (availability && !availability.available && journey) return startSaved(journey);
+    return ask(text);
+  }
+
   function intro() {
     return el('div', { class: 'eco-intro' }, [
       el('p', { text: 'Faça uma pergunta em linguagem natural. Cada resposta mostra as ferramentas consultadas, as fontes e o que ficou sem cobertura.' }),
       el('h4', { class: 'impact-subhead', text: 'Trabalhos completos' }),
-      el('div', { class: 'eco-chips' }, JOBS.map((text) => button(text, { size: 'sm', variant: 'primary', onClick: () => ask(text) }))),
+      el('div', { class: 'eco-chips' }, JOBS.map((text) => button(text, { size: 'sm', variant: 'primary', onClick: () => job(text) }))),
+      // Sem modelo de IA: as mesmas jornadas como investigação salva, planejada e executada pelo catálogo determinístico.
+      el('h4', { class: 'impact-subhead', text: 'Investigações sem IA' }),
+      mutedText('Abrem uma investigação salva com plano determinístico. As etapas rodam pelo catálogo de ferramentas, sem modelo de IA; a interpretação em texto é que depende dele.'),
+      el('div', { class: 'eco-chips' }, JOURNEYS.map((journey) => button(`Iniciar: ${journey.title}`, { size: 'sm', onClick: () => startSaved(journey) }))),
       el('h4', { class: 'impact-subhead', text: 'Perguntas rápidas' }),
       el('div', { class: 'eco-chips' }, STARTERS.map((text) => button(text, { size: 'sm', onClick: () => ask(text) })))
     ]);
@@ -376,7 +392,10 @@ export async function economicCenter(ctx) {
       availability = await ctx.api(`economic-agent/status?organization_id=${encodeURIComponent(org)}`);
       status.replaceChildren(availability.available
         ? el('p', { class: 'callout callout-info compact' }, [icon('info', { size: 14 }), textSpan(availability.notice)])
-        : el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan(availability.notice)]));
+        : el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan(availability.notice)]),
+        el('p', { class: 'muted small', role: 'note', text: availability.available
+          ? 'Investigações determinísticas: disponíveis. Interpretação assistida por IA: disponível.'
+          : 'Investigações determinísticas: disponíveis, sem IA (os trabalhos completos abrem como investigação salva). Interpretação assistida por IA: indisponível.' }));
       send.disabled = !availability.available;
     } catch { status.replaceChildren(el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan('Não foi possível verificar se a análise com IA está disponível.')])); }
   }

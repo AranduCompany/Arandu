@@ -415,3 +415,19 @@ test('investigação: parâmetros declarados na própria etapa e execução coor
   await expect.poll(()=>db.calls.length).toBeGreaterThan(before);
   expect(db.calls.at(-1)).toMatchObject({sub:'steps',body:{tool:'compare_cdi_scenarios',args:{scenarios:[{label:'Base',shock_pp:'0'},{label:'Alta de 2 pontos',shock_pp:'2'}]}}});
 });
+
+test('sem IA: as cinco jornadas abrem como investigação determinística e o estado de cada capacidade é explícito',async({page})=>{
+  const calls=await setup(page,{available:false,askStatus:503});
+  const db=await mockInvestigations(page);
+  await open(page);
+  const main=page.locator('#main');
+  await expect(main.getByText('Investigações determinísticas: disponíveis, sem IA (os trabalhos completos abrem como investigação salva). Interpretação assistida por IA: indisponível.')).toBeVisible();
+  for(const title of ['Diagnóstico financeiro','Custos financeiros','Compromissos dos próximos 12 meses','Exposição a juros, inflação e câmbio','Análise de refinanciamento'])
+    await expect(main.getByRole('button',{name:`Iniciar: ${title}`})).toBeVisible();
+  await main.getByRole('button',{name:'Investigue a evolução dos custos financeiros.'}).click();
+  await expect.poll(()=>db.calls.map(c=>c.sub)).toEqual(['create','steps']);
+  expect(db.calls[0].body).toMatchObject({objective_kind:'costs'});
+  expect(db.calls[1].body).toMatchObject({tool:'plan_investigation',args:{goal:'costs'}});
+  await expect(main.getByRole('button',{name:'Executar análises disponíveis'})).toBeVisible();
+  expect(calls.asks).toHaveLength(0);
+});
