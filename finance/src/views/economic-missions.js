@@ -171,8 +171,21 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
     ].filter(Boolean));
     const body = el('div', { class: 'stack mission-body' });
     details.append(summary, body);
-    const fill = () => body.replaceChildren(...missionBody(mission));
-    if (open) fill(); else details.addEventListener('toggle', () => { if (details.open && !body.childElementCount) fill(); });
+    const fill = () => {
+      body.replaceChildren(...missionBody(mission));
+      if (mission.task_id) {
+        const status = el('p', { class: 'muted small', text: 'Consultando estado da tarefa…' });
+        body.append(status);
+        ctx.api(`economic-missions?organization_id=${ctx.organization.id}&mission_id=${mission.id}`).then((detail) => {
+          const labels = { open: 'Aberta', done: 'Concluída', cancelled: 'Cancelada' };
+          status.textContent = detail.task && labels[detail.task.status]
+            ? `Estado atual da tarefa: ${labels[detail.task.status]}. O resultado econômico não foi apurado por esta missão.`
+            : 'Estado atual da tarefa indisponível. O resultado econômico não foi apurado por esta missão.';
+        }).catch(() => { status.textContent = 'Não foi possível consultar o estado atual da tarefa.'; });
+      }
+    };
+    if (open) fill();
+    details.addEventListener('toggle', () => { if (details.open) fill(); });
     return details;
   }
 
