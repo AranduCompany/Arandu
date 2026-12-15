@@ -3,7 +3,7 @@
 // saem parâmetros declarados (recorte, choque, premissas e limite de materialidade).
 // Aprovar, revogar e executar passam pelas regras do servidor; os botões são só atalhos.
 
-import { el, icon, formatDate, formatDateTime, textSpan } from '../core.js';
+import { el, icon, formatDate, formatDateTime, textSpan, uid } from '../core.js';
 import { card, button, field, emptyState, errorState, loading, mutedText, tag, onSubmit, toast, toastError, confirmDialog, promptDialog } from '../ui.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import {
@@ -269,11 +269,57 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
       ['Ação autorizável', plan.action?.task_title ? `Criar a tarefa “${plan.action.task_title}”` : 'Não informada'],
       mission.evidence ? ['Resultado verificado', `Tarefa criada em ${formatDateTime(mission.evidence.task_created_at)} e conferida em ${formatDateTime(mission.evidence.verified_at)}`] : null
     ]));
-    if (mission.task_id) out.push(el('p', {}, [el('a', { href: `tasks.html?task=${encodeURIComponent(mission.task_id)}`, text: 'Abrir a tarefa de revisão' })]));
+    if (mission.task_id) {
+      out.push(el('p', {}, [el('a', { href: `tasks.html?task=${encodeURIComponent(mission.task_id)}`, text: 'Abrir a tarefa de revisão' })]));
+      out.push(reviewNotes(mission.task_id));
+    }
     out.push(actionsRow(mission));
     const history = el('div', { class: 'stack' }, [button('Ver histórico de eventos', { variant: 'ghost', size: 'sm', iconName: 'clock', onClick: () => loadHistory(mission, history) })]);
     out.push(history);
     return out;
+  }
+
+  function reviewNotes(taskId) {
+    const section = el('section', { class: 'stack', 'aria-label': 'Registros da revisão' });
+    const items = el('div', { 'aria-live': 'polite' }, loading('Carregando registros…'));
+    const load = async () => {
+      try {
+        const result = await ctx.api(`comments?organization_id=${ctx.organization.id}&object_type=task&object_id=${encodeURIComponent(taskId)}`);
+        const rows = result.rows || [];
+        items.replaceChildren(rows.length ? el('ul', { class: 'impact-list' }, rows.map(row =>
+          el('li', {}, [el('strong', { text: row.author_name || who(ctx, row.author_id) }),
+            textSpan(` · ${formatDateTime(row.created_at)} · ${row.body}`)]))) : mutedText('Nenhum registro da revisão.'));
+        if (result.has_more) items.append(mutedText('Mostrando os 50 registros mais recentes.'));
+      } catch (error) {
+        items.replaceChildren(errorState({ title: 'Registros da revisão indisponíveis', error, onRetry: load }));
+      }
+    };
+    section.append(el('h3', { class: 'impact-subhead', text: 'Registros da revisão' }),
+      mutedText('Declarações da equipe na tarefa. Não comprovam resultado financeiro.'), items);
+    if (['admin', 'finance_manager', 'analyst'].includes(ctx.viewer?.role)) {
+      const input = el('textarea', { rows: '3', maxlength: '4000', 'aria-label': 'Registro da revisão' });
+      const submit = button('Registrar na tarefa', { type: 'submit', variant: 'secondary' });
+      const form = el('form', { class: 'stack' }, [input, submit]);
+      let clientId = uid(), lastBody = null;
+      onSubmit(form, async event => {
+        event.preventDefault();
+        const body = input.value.trim();
+        if (!body || /[<>]/.test(body)) { toastError(new Error('Informe texto simples, sem < ou >.')); return; }
+        if (lastBody !== null && lastBody !== body) clientId = uid();
+        lastBody = body;
+        submit.disabled = true;
+        try {
+          await ctx.send('comments', { organization_id: ctx.organization.id, object_type: 'task', object_id: taskId,
+            visibility: 'internal', body, mention_ids: [], client_id: clientId });
+          input.value = ''; lastBody = null; clientId = uid();
+          await load();
+        } catch (error) { toastError(error); }
+        finally { submit.disabled = false; }
+      });
+      section.append(form);
+    }
+    void load();
+    return section;
   }
 
   async function loadHistory(mission, slot) {

@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { classifyChanges, PATHS, REQUIRED, isPassivePlan } from './risk-policy.mjs';
 import { buildImportGraph, allFinanceSuites, selectSuites } from './surfaces.mjs';
 import { classifyPush, priorMainValidated } from './classify-push.mjs';
+import { candidateChanges } from './merge-candidate.mjs';
 
 const started = Date.now();
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
@@ -14,11 +15,7 @@ if (sha !== process.env.GITHUB_SHA) throw Error('Checkout SHA mismatch');
 let plan = { risk: 'D', path: PATHS.D, required: REQUIRED.D, reasons: [{ path: '*', risk: 'D', why: 'Unverified event, scheduled or manual full validation' }] };
 if (process.env.GITHUB_EVENT_NAME === 'pull_request') {
   const { base, head } = event.pull_request;
-  const parents = git('rev-list', '--parents', '-n', '1', 'HEAD').split(' ').slice(1);
-  if (parents.length !== 2 || parents[0] !== base.sha || parents[1] !== head.sha || base.sha === head.sha) throw Error('Merge candidate does not match ordered base/head');
-  // Strict branch freshness: the candidate must already contain the current base.
-  git('merge-base', '--is-ancestor', base.sha, head.sha);
-  const changes = parseChanges(execFileSync('git', ['diff', '--name-status', '-z', '--find-renames', `${base.sha}...${head.sha}`], { encoding: 'utf8' }));
+  const changes = candidateChanges({ base: base.sha, head: head.sha, sha, expectedSha: process.env.GITHUB_SHA });
   // Purity is verified on the analysed candidate checkout (merge result).
   plan = classifyChanges(changes, { readSource: (p) => (existsSync(p) ? readFileSync(p, 'utf8') : null), readBase: (p) => { try { return execFileSync('git', ['show', `${base.sha}:${p}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; } } });
 } else if (process.env.GITHUB_EVENT_NAME === 'push' && process.env.GITHUB_REF === 'refs/heads/main') {
