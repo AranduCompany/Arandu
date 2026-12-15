@@ -60,8 +60,11 @@ const port = 30000 + crypto.randomInt(20000);
 const pgrst = spawn(bin, [], { env: { ...process.env, PGRST_DB_URI: dbUrl.replace('postgres:postgres@', `authenticator:${password}@`), PGRST_DB_SCHEMAS: 'public', PGRST_DB_ANON_ROLE: 'anon', PGRST_JWT_SECRET: secret, PGRST_SERVER_PORT: String(port), PGRST_DB_POOL: '4' }, stdio: ['ignore', 'ignore', 'pipe'] });
 children.push(pgrst);
 // O cliente do produto fala com /rest/v1 (Supabase); o proxy só remove esse prefixo.
+// capPayments simula db-max-rows: o PostgREST real devolve só a primeira linha e informa o total em Content-Range.
+let capPayments = false;
 const proxy = http.createServer((req, res) => {
-  const upstream = http.request({ host: '127.0.0.1', port, path: req.url.replace(/^\/rest\/v1/, ''), method: req.method, headers: req.headers }, (answer) => { res.writeHead(answer.statusCode, answer.headers); answer.pipe(res); });
+  const capped = capPayments && req.method === 'GET' && req.url.includes('/fin_facility_payments?');
+  const upstream = http.request({ host: '127.0.0.1', port, path: req.url.replace(/^\/rest\/v1/, ''), method: req.method, headers: capped ? { ...req.headers, 'range-unit': 'items', range: '0-0' } : req.headers }, (answer) => { res.writeHead(answer.statusCode, answer.headers); answer.pipe(res); });
   upstream.on('error', () => { res.writeHead(502); res.end(); });
   req.pipe(upstream);
 });
@@ -226,6 +229,12 @@ await step('resultado da missão: cinco conceitos distintos; observado só com p
   assert.equal(partial.observed.status, 'measured', JSON.stringify(partial.observed));
   assert.equal(partial.observed.before.interest, '21000.00'); assert.equal(partial.observed.after.interest, '19500.00'); assert.equal(partial.observed.delta, '-1500.00');
   assert.equal(partial.attribution.status, 'not_established', 'redução observada não é atribuída à missão');
+  // Servidor corta a resposta abaixo do limite pedido: a linha extra nunca chega, mas o total do Content-Range denuncia o corte.
+  capPayments = true;
+  const capped = (await call(VIEWER, 'GET', `economic-missions?organization_id=${ORG}&mission_id=${mission.id}`)).body.outcome;
+  capPayments = false;
+  assert.equal(capped.observed.status, 'not_measured', JSON.stringify(capped.observed)); assert.match(capped.observed.reasons.join(' '), /incompleta/);
+  assert.equal(capped.observed.delta, undefined);
   // Pagamento só de principal, sem juros informado: lacuna, não zero.
   psql(`insert into public.fin_facility_payments(organization_id,legal_entity_id,facility_id,competence,paid_on,currency,interest_amount,principal_amount,source_type,source_reference,evidence_reference,recorded_by,dedupe_key) values ('${ORG}','${ENT}','${FACILITY}','${day(-20).slice(0, 8)}01','${day(-20)}','BRL',null,1000.00,'bank_statement','extrato sintético','comprovante sintético','${ADMIN}','dk-${crypto.randomUUID()}')`);
   const gap = (await call(VIEWER, 'GET', `economic-missions?organization_id=${ORG}&mission_id=${mission.id}`)).body.outcome;
