@@ -210,6 +210,12 @@ await step('interromper, retomar, consolidar, exportar; terminal', async () => {
   const res = { statusCode: 200, headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(v) { this.text = v; } };
   await handleFinance(Object.assign(R.from([]), req), res, 'economic-investigations', { requireUser: async () => ({ user: { id: VIEWER }, accessToken: jwt(VIEWER), headers: {} }), enforceRateLimit: async () => {} });
   assert.match(res.text, /^# Cenários de CDI/); assert.match(res.text, /Não é recomendação/);
+  for (const [format, pattern] of [['cfo-markdown', /^# Relatório para o CFO[\s\S]*Estado da investigação e da decisão[\s\S]*não aprova missão/], ['cfo-csv', /^"secao","tipo"/]]) {
+    const out = { statusCode: 200, headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(v) { this.text = v; } };
+    await handleFinance(Object.assign(R.from([]), { ...req, url: req.url.replace('format=markdown', `format=${format}`) }), out, 'economic-investigations', { requireUser: async () => ({ user: { id: VIEWER }, accessToken: jwt(VIEWER), headers: {} }), enforceRateLimit: async () => {} });
+    assert.match(out.text, pattern, `${format}: ${String(out.text).slice(0, 300)}`);
+    assert.doesNotMatch(out.text, /undefined|NaN/);
+  }
   assert.equal(psql(`select count(*) from public.fin_events where entity_type='economic_investigation' and entity_id='${inv.id}' and metadata::text ~ '2400000|2500000'`), '0');
 });
 

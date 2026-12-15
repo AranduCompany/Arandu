@@ -1,0 +1,270 @@
+// Investigações econômicas salvas (ARA-31): o registro persistente de uma análise da Central econômica.
+// Cada etapa foi executada no servidor por uma ferramenta determinística e gravada com cobertura, lacunas,
+// metodologias, fontes e resultado. Esta tela só lê, dispara etapas e transições e mostra o que foi gravado:
+// não recalcula valor, não escolhe ferramenta por conta própria e não simula progresso assíncrono.
+// Investigação não autoriza operação: decisão material continua humana, no fluxo de missões.
+
+import { el, icon, formatDate, formatDateTime, textSpan } from '../core.js';
+import { card, button, field, emptyState, errorState, loading, tag, confirmDialog, promptDialog, toast, toastError, mutedText } from '../ui.js';
+import { renderBlock, basisTag } from './economic-blocks.js';
+import {
+  OBJECTIVE_LABEL, ACTION_LABEL, VERIFY_LABEL, toolLabel, objectiveLabel, stateLabel, statusLabel, planArgs, actionsFor, canRunNext,
+  freshnessText, uncheckedText, consolidationText, shortHash, needsReload
+} from '../../../lib/finance/economic-investigation-copy.mjs';
+
+const RESOURCE = 'economic-investigations';
+
+/**
+ * @param ctx contexto do portal (api/send)
+ * @param scope () => ({ organization_id, legal_entity_id, as_of }) lido dos controles da Central
+ * @param declared () => premissas declaradas da conversa atual (mesmo formato de `declared` do agente)
+ */
+export function investigationsPanel({ ctx, scope, declared }) {
+  const root = el('section', { class: 'eco-investigations', 'aria-label': 'Investigações salvas' });
+  let detail = null;
+  let seq = 0;
+
+  const params = (extra = {}) => new URLSearchParams({ organization_id: scope().organization_id, ...extra });
+
+  // ───────── Lista ─────────
+  async function showList() {
+    detail = null;
+    const mine = ++seq;
+    root.replaceChildren(card({ title: 'Investigações salvas', body: [loading('Carregando as investigações…')] }));
+    try {
+      const s = scope();
+      const result = await ctx.api(`${RESOURCE}?${params({ legal_entity_id: s.legal_entity_id })}`);
+      if (mine !== seq) return;
+      const rows = result.investigations || [];
+      root.replaceChildren(
+        newForm(result.objective_kinds || Object.keys(OBJECTIVE_LABEL)),
+        card({ title: 'Investigações desta entidade', subtitle: rows.length ? `${rows.length} registrada(s), da mais recente para a mais antiga` : null, body: [
+          rows.length
+            ? el('ul', { class: 'eco-inv-list', role: 'list' }, rows.map((row) => {
+              const [label, tone] = stateLabel(row.state);
+              return el('li', { class: 'eco-inv-item' }, [
+                el('div', { class: 'eco-inv-main' }, [
+                  button(row.title, { variant: 'ghost', onClick: () => openInvestigation(row.id) }),
+                  mutedText(`${objectiveLabel(row.objective_kind)} · corte em ${formatDate(row.as_of)} · atualizada em ${formatDateTime(row.updated_at)}`)
+                ]),
+                tag(label, tone)
+              ]);
+            }))
+            : emptyState({ title: 'Nenhuma investigação salva', iconName: 'layers', compact: true, text: 'Abra uma para guardar a análise etapa por etapa, com premissas, lacunas e fontes. Nada é decidido por ela.' })
+        ] })
+      );
+    } catch (error) {
+      if (mine !== seq) return;
+      root.replaceChildren(error?.status === 404
+        ? emptyState({ title: 'Investigações salvas indisponíveis neste ambiente', iconName: 'layers', text: 'A conversa e os resultados da Central continuam disponíveis.' })
+        : errorState({ title: 'Não foi possível carregar as investigações', error, onRetry: showList }));
+    }
+  }
+
+  function newForm(kinds) {
+    // Uma chave por abertura do formulário: reenviar o mesmo envio não duplica a investigação.
+    let requestKey = crypto.randomUUID();
+    const objective = el('select', { class: 'input', name: 'objective_kind' }, kinds.map((kind) => el('option', { value: kind, text: objectiveLabel(kind) })));
+    const title = el('input', { class: 'input', type: 'text', name: 'title', maxlength: '160', placeholder: 'Ex.: Revisão da dívida do semestre' });
+    const message = el('p', { class: 'field-error', role: 'alert', hidden: true });
+    const premises = declared();
+    const frozen = Object.keys(premises.premises || {}).length;
+    const form = el('form', { class: 'eco-premises', novalidate: 'novalidate' }, [
+      mutedText(`A investigação guarda a data de corte (${formatDate(scope().as_of)}) e as premissas declaradas agora na conversa${frozen ? ` (${frozen} operação(ões) com cronograma declarado)` : ' (nenhuma)'}. Mudar as premissas depois cria uma nova versão e avisa quais etapas ficaram para trás.`),
+      el('div', { class: 'impact-form-grid' }, [field({ label: 'Objetivo', control: objective }), field({ label: 'Título', control: title })]),
+      message,
+      el('div', { class: 'form-actions' }, [button('Abrir investigação', { variant: 'primary', type: 'submit' })])
+    ]);
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const name = title.value.trim();
+      if (name.length < 3 || /[<>]/.test(name)) { message.textContent = 'Título: de 3 a 160 caracteres, sem < ou >.'; message.hidden = false; return; }
+      message.hidden = true;
+      try {
+        const s = scope();
+        const result = await ctx.send(`${RESOURCE}/create`, { organization_id: s.organization_id, legal_entity_id: s.legal_entity_id, objective_kind: objective.value, title: name, as_of: s.as_of, premises: declared(), request_key: requestKey });
+        requestKey = crypto.randomUUID();
+        toast(result.reused ? 'Esta investigação já estava aberta; ela foi reaproveitada.' : 'Investigação aberta.', 'success');
+        await openInvestigation(result.investigation.id);
+      } catch (error) { message.textContent = error.message; message.hidden = false; }
+    });
+    return el('details', { class: 'eco-details', open: 'open' }, [el('summary', { text: 'Nova investigação' }), form]);
+  }
+
+  // ───────── Detalhe ─────────
+  async function openInvestigation(id) {
+    const mine = ++seq;
+    root.replaceChildren(card({ title: 'Investigação', body: [loading('Carregando a investigação…')] }));
+    try {
+      const result = await ctx.api(`${RESOURCE}?${params({ investigation_id: id })}`);
+      if (mine !== seq) return;
+      detail = result;
+      renderDetail();
+    } catch (error) {
+      if (mine !== seq) return;
+      root.replaceChildren(errorState({ title: 'Não foi possível carregar a investigação', error, onRetry: () => openInvestigation(id) }));
+    }
+  }
+
+  const reload = () => openInvestigation(detail.investigation.id);
+
+  /** Escrita com concorrência otimista: se outra pessoa mexeu antes, recarrega em vez de sobrescrever. */
+  async function write(path, body, done) {
+    try {
+      const result = await ctx.send(`${RESOURCE}/${path}`, { organization_id: scope().organization_id, investigation_id: detail.investigation.id, ...body });
+      if (done) toast(done, 'success');
+      await reload();
+      return result;
+    } catch (error) {
+      toastError(error);
+      if (needsReload(error)) await reload();
+      return null;
+    }
+  }
+
+  const runTool = (tool, args = {}) => write('steps', { version: detail.investigation.version, tool, args }, 'Etapa registrada.');
+
+  async function transition(action) {
+    const info = detail.investigation;
+    if (action === 'cancel') {
+      const reason = await promptDialog({ title: 'Cancelar investigação', description: 'O registro continua guardado, mas ela deixa de aceitar etapas.', label: 'Motivo', minLength: 3, confirmLabel: 'Cancelar investigação', tone: 'danger' });
+      if (!reason) return;
+      await write('transition', { version: info.version, action, reason }, 'Investigação cancelada.');
+      return;
+    }
+    if (action === 'consolidate') {
+      const ok = await confirmDialog({ title: 'Consolidar a investigação', description: 'Fecha o registro: nenhuma etapa nova será aceita. O resumo conta só as etapas já gravadas; não é recomendação nem decisão.', confirmLabel: 'Consolidar' });
+      if (!ok) return;
+    }
+    await write('transition', { version: info.version, action }, action === 'consolidate' ? 'Investigação consolidada.' : action === 'pause' ? 'Investigação interrompida.' : 'Investigação retomada.');
+  }
+
+  async function adoptPremises() {
+    const ok = await confirmDialog({ title: 'Usar as premissas da conversa', description: 'Cria uma nova versão das premissas desta investigação. Etapas anteriores continuam gravadas e ficam marcadas como feitas sob premissas anteriores.', confirmLabel: 'Atualizar premissas' });
+    if (!ok) return;
+    const result = await write('premises', { version: detail.investigation.version, premises: declared() });
+    if (result && result.changed === false) toast('As premissas da conversa são as mesmas desta investigação.', 'info');
+  }
+
+  async function verify(step, slot) {
+    slot.replaceChildren(loading('Reexecutando a etapa…'));
+    try {
+      const result = await ctx.send(`${RESOURCE}/verify`, { organization_id: scope().organization_id, investigation_id: detail.investigation.id, seq: step.seq });
+      const [label, tone] = VERIFY_LABEL[result.outcome] || ['Sem conclusão', 'neutral'];
+      slot.replaceChildren(el('div', { class: `callout callout-${tone === 'warning' ? 'warning' : 'info'} compact`, role: 'status' }, [
+        icon('info', { size: 14 }), el('span', {}, [tag(label, tone), ' ', textSpan(result.note || '')])
+      ]));
+      if (result.outcome === 'diverged' && result.current?.result?.blocks?.length) {
+        slot.append(el('details', { class: 'eco-details' }, [el('summary', { text: 'Ver o resultado de agora (não foi gravado)' }), ...result.current.result.blocks.map(renderBlock).filter(Boolean)]));
+      }
+    } catch (error) { slot.replaceChildren(errorState({ title: 'Não foi possível verificar a etapa', error })); }
+  }
+
+  function exportLink() {
+    const href = `/api/finance/${RESOURCE}?${params({ investigation_id: detail.investigation.id, format: 'markdown' })}`;
+    return el('a', { class: 'btn btn-secondary', href, download: 'investigacao.md' }, [icon('download'), el('span', { class: 'btn-label', text: 'Baixar registro (.md)' })]);
+  }
+
+  // Relatório executivo do CFO: só de investigação consolidada, montado no servidor a partir das etapas gravadas.
+  function cfoLinks(id) {
+    return [['cfo-markdown', 'relatorio-cfo.md', 'Relatório do CFO (.md)'], ['cfo-csv', 'relatorio-cfo.csv', 'Relatório do CFO (.csv)']].map(([format, file, label]) =>
+      el('a', { class: 'btn btn-secondary', href: `/api/finance/${RESOURCE}?${params({ investigation_id: id, format })}`, download: file }, [icon('download'), el('span', { class: 'btn-label', text: label })]));
+  }
+
+  function renderDetail() {
+    const { investigation: info, steps, freshness, next } = detail;
+    const [stateText, stateTone] = stateLabel(info.state);
+    const hasResult = steps.some((s) => s.status === 'ok');
+    const staleOf = new Map((freshness?.steps || []).map((s) => [s.seq, s]));
+    const unchecked = uncheckedText(freshness);
+
+    const actions = [
+      ...actionsFor(info.state, { hasResult }).map((action) => button(ACTION_LABEL[action], { variant: action === 'cancel' ? 'ghost' : action === 'consolidate' ? 'primary' : 'secondary', onClick: () => transition(action) })),
+      ...(info.state === 'open' ? [button('Usar premissas da conversa', { variant: 'ghost', onClick: adoptPremises })] : []),
+      exportLink(),
+      ...(info.state === 'consolidated' ? cfoLinks(info.id) : [])
+    ];
+    const headCard = card({
+      title: info.title,
+      subtitle: `${objectiveLabel(info.objective_kind)} · ${detail.entity || 'Entidade'} · corte em ${formatDate(info.as_of)} · premissas, versão ${info.premises_version}`,
+      actions: [tag(stateText, stateTone)],
+      body: [
+        info.state === 'consolidated' && info.consolidation ? el('p', { class: 'callout callout-info compact' }, [icon('info', { size: 14 }), textSpan(`Consolidada: ${consolidationText(info.consolidation)} Resumo do registro, não recomendação.`)]) : null,
+        info.state === 'cancelled' ? el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan(`Cancelada${info.cancel_reason ? `: ${info.cancel_reason}` : '.'}`)]) : null,
+        unchecked ? mutedText(unchecked) : null,
+        el('div', { class: 'form-actions' }, actions)
+      ]
+    });
+
+    root.replaceChildren(
+      el('div', { class: 'form-actions' }, [button('Voltar à lista', { variant: 'ghost', iconName: 'chevronLeft', onClick: showList })]),
+      headCard,
+      nextCard(info, steps, next),
+      card({ title: 'Etapas registradas', subtitle: steps.length ? `${steps.length} etapa(s), da primeira à última` : null, body: [
+        steps.length ? el('div', { class: 'eco-steps' }, steps.map((step) => stepArticle(step, staleOf.get(step.seq), info))) : emptyState({ title: 'Nenhuma etapa ainda', iconName: 'layers', compact: true, text: 'Planeje a investigação ou execute uma etapa. Cada etapa fica gravada com o que foi consultado e o que ficou sem cobertura.' })
+      ] })
+    );
+  }
+
+  function nextCard(info, steps, next) {
+    const open = info.state === 'open';
+    const body = [];
+    if (!next?.planned) {
+      body.push(mutedText('Ainda não há plano. O plano diz quais etapas têm cobertura nos registros desta entidade e quais estão sem dado.'));
+      if (open) body.push(el('div', { class: 'form-actions' }, [button('Planejar investigação', { variant: 'primary', onClick: () => runTool('plan_investigation', planArgs(info.objective_kind)) })]));
+    } else {
+      if (next.plan_stale) body.push(el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan('O plano foi feito sob premissas anteriores. Planeje de novo para conferir a cobertura atual.')]));
+      body.push(el('ol', { class: 'eco-next', role: 'list' }, next.steps.map((step) => nextItem(step, open))));
+      if (open) body.push(el('div', { class: 'form-actions' }, [button('Planejar de novo', { variant: 'ghost', onClick: () => runTool('plan_investigation', planArgs(info.objective_kind)) })]));
+    }
+    if (!open && !body.length) return null;
+    return card({ title: 'Próximas etapas', subtitle: 'O servidor decide a cobertura; aqui você só dispara o que está pronto', body });
+  }
+
+  function nextItem(step, open) {
+    const blocked = step.status === 'blocked_by_dependency';
+    const uncovered = step.ready === false || step.status === 'no_coverage';
+    let tail;
+    if (step.done) tail = tag('Já executada', 'success');
+    else if (uncovered) tail = tag('Sem cobertura', 'warning');
+    else if (blocked) tail = tag('Aguarda outra etapa', 'warning');
+    else if (step.needs_input) tail = tag('Precisa de valores seus', 'neutral');
+    else if (canRunNext(step, detail.investigation.state) && open) tail = button('Executar', { size: 'sm', onClick: () => runTool(step.tool, {}) });
+    else tail = null;
+    const note = uncovered ? step.note : blocked ? 'Depende de uma etapa do plano que está sem cobertura.' : step.needs_input && !step.done ? 'Exige hipóteses escritas por você (por exemplo cenários de taxa ou câmbio); faça-as na conversa por enquanto.' : null;
+    return el('li', { class: 'eco-next-item' }, [
+      el('div', { class: 'eco-next-main' }, [el('strong', { text: toolLabel(step.tool) }), ' ', mutedText(`${step.why || ''}${step.competence ? ` · ${step.competence}` : ''}`), note ? mutedText(note) : null]),
+      tail
+    ]);
+  }
+
+  function stepArticle(step, signal, info) {
+    const [label, tone] = statusLabel(step.status);
+    const stale = freshnessText(signal);
+    const slot = el('div', { class: 'eco-verify', 'aria-live': 'polite' });
+    const blocks = (step.result?.blocks || []).map(renderBlock).filter(Boolean);
+    const evidence = el('details', { class: 'eco-details' }, [
+      el('summary', { text: 'Evidência desta etapa' }),
+      el('dl', { class: 'eco-metrics' }, [
+        el('dt', { text: 'Executada em' }), el('dd', { text: formatDateTime(step.executed_at) }),
+        el('dt', { text: 'Corte' }), el('dd', { text: formatDate(step.as_of || info.as_of) }),
+        el('dt', { text: 'Premissas' }), el('dd', { text: `versão ${step.premises_version}${step.premises_version !== info.premises_version ? ' (anterior à atual)' : ''}` }),
+        el('dt', { text: 'Metodologias' }), el('dd', { text: (step.methodologies || []).length ? step.methodologies.join(', ') : 'Não declaradas' }),
+        el('dt', { text: 'Registro do resultado' }), el('dd', { text: shortHash(step.result_hash) })
+      ]),
+      (step.sources || []).length ? el('ul', { class: 'impact-list', role: 'list' }, step.sources.map((source) => el('li', {}, [source.basis ? basisTag(source.basis) : null, ' ', source.href && String(source.href).startsWith('/finance/') ? el('a', { href: source.href, text: source.label }) : textSpan(source.label || 'Fonte')]))) : mutedText('Sem fontes registradas nesta etapa.')
+    ]);
+    return el('article', { class: 'eco-step' }, [
+      el('header', { class: 'eco-block-head' }, [el('h3', { class: 'eco-step-title', text: `${step.seq}. ${toolLabel(step.tool)}` }), tag(label, tone)]),
+      step.status === 'error' ? el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan('A etapa não foi concluída e não gerou resultado. Nada foi estimado no lugar.')]) : null,
+      stale ? el('p', { class: 'callout callout-warning compact' }, [icon('clock', { size: 14 }), textSpan(stale)]) : null,
+      ...(step.coverage_gaps || []).length ? [el('div', { class: 'eco-gaps' }, [el('strong', { text: 'Lacunas de cobertura' }), el('ul', { class: 'impact-list', role: 'list' }, step.coverage_gaps.map((gap) => el('li', { text: gap })))])] : [],
+      ...blocks,
+      evidence,
+      el('div', { class: 'form-actions' }, [button('Verificar etapa', { size: 'sm', onClick: () => verify(step, slot) })]),
+      slot
+    ]);
+  }
+
+  return { node: root, refresh: showList, showing: () => Boolean(detail) };
+}
