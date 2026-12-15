@@ -74,6 +74,29 @@ test('pergunta livre mostra resumo, blocos, fontes e como foi feito, sem UUID ne
   await expect(main.locator('svg.eco-chart-svg')).toBeVisible();
 });
 
+test('gráfico de barras: barras dentro da área do gráfico e meses e datas sem ISO na tela',async({page})=>{
+  const bars={type:'chart',title:'Juros pagos por mês (BRL)',kind:'bar',unit:'BRL',basis:'observed',series:[{label:'Juros pagos',points:[{x:'2026-11',y:24000},{x:'2026-12',y:23500}]}]};
+  const table={type:'table',title:'Principal pago × cronograma declarado',basis:'observed',columns:[{key:'month',label:'Mês'},{key:'note',label:'Situação'}],rows:[{month:'2026-11',note:'Igual ao cronograma'},{month:'2026-12-15',note:'2026-12 informado'}]};
+  await setup(page,{reply:{...answer,blocks:[answer.blocks[1],bars,table]}});
+  await open(page);
+  await page.getByLabel('Pergunta').fill('Quanto pagamos de juros?');
+  await page.getByRole('button',{name:'Perguntar'}).click();
+  const main=page.locator('#main');
+  const chart=main.locator('figure.eco-chart').filter({has:page.locator('rect.eco-bar')});
+  await expect(chart).toBeVisible();
+  // Nenhuma barra começa antes da área do gráfico (rótulos do eixo à esquerda) nem passa da borda direita.
+  const extents=await chart.locator('rect.eco-bar').evaluateAll((rects)=>rects.map((r)=>[Number(r.getAttribute('x')),Number(r.getAttribute('x'))+Number(r.getAttribute('width'))]));
+  expect(extents.length).toBe(2);
+  for(const [x0,x1] of extents){ expect(x0).toBeGreaterThanOrEqual(52); expect(x1).toBeLessThanOrEqual(548); }
+  const axis=await main.locator('text.eco-axis').allTextContents();
+  expect(axis).toEqual(expect.arrayContaining(['nov/2026','dez/2026','31/12/2026']));
+  await expect(main.getByRole('cell',{name:'nov/2026'})).toBeVisible();
+  await expect(main.getByRole('cell',{name:'15/12/2026'})).toBeVisible();
+  // Texto livre que só contém um mês não é reescrito.
+  await expect(main.getByRole('cell',{name:'2026-12 informado'})).toBeVisible();
+  expect(axis.join(' ')).not.toMatch(/\d{4}-\d{2}/);
+});
+
 test('modelo indisponível: aviso real, sem resposta inventada',async({page})=>{
   await setup(page,{available:false,askStatus:503});
   await open(page);
