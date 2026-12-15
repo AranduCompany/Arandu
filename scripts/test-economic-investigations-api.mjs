@@ -81,10 +81,14 @@ const jwt = (sub, role = 'authenticated') => {
 process.env.SUPABASE_URL = `http://127.0.0.1:${proxy.address().port}`;
 process.env.SUPABASE_ANON_KEY = jwt(null, 'anon');
 process.env.SUPABASE_SERVICE_ROLE_KEY = jwt(null, 'service_role');
-for (let n = 0; n < 50; n++) {
-  try { if ((await fetch(`http://127.0.0.1:${port}/`)).ok) break; } catch {}
-  await new Promise((resolve) => setTimeout(resolve, 200));
+// PostgREST carrega o cache de schema antes de responder; em runner lento isso passa de 10 s. Sem resposta, falha aqui
+// em vez de seguir e transformar a porta fechada num 502 no primeiro passo.
+let pgrstReady = false;
+for (let n = 0; n < 300 && !pgrstReady; n++) {
+  try { pgrstReady = (await fetch(`http://127.0.0.1:${port}/`)).ok; } catch {}
+  if (!pgrstReady) await new Promise((resolve) => setTimeout(resolve, 200));
 }
+if (!pgrstReady) throw new Error('PostgREST não respondeu em 60 s');
 
 // Fixture rotulada: CDI diário sintético constante (0,05% a.d.) para a janela pedida.
 const realFetch = globalThis.fetch;
@@ -210,7 +214,8 @@ await step('interromper, retomar, consolidar, exportar; terminal', async () => {
   const res = { statusCode: 200, headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(v) { this.text = v; } };
   await handleFinance(Object.assign(R.from([]), req), res, 'economic-investigations', { requireUser: async () => ({ user: { id: VIEWER }, accessToken: jwt(VIEWER), headers: {} }), enforceRateLimit: async () => {} });
   assert.match(res.text, /^# Cenários de CDI/); assert.match(res.text, /Não é recomendação/);
-  for (const [format, pattern] of [['cfo-markdown', /^# Relatório para o CFO[\s\S]*Estado da investigação e da decisão[\s\S]*não aprova missão/], ['cfo-csv', /^"secao","tipo"/]]) {
+  for (const [format, pattern] of [['cfo-markdown', /^# Relatório para o CFO[\s\S]*Estado da investigação e da decisão[\s\S]*não aprova missão/], ['cfo-csv', /^"secao","tipo"/],
+    ['briefing-markdown', /^# Briefing de decisão econômica[\s\S]*## Situação econômica da empresa[\s\S]*## Impactos[\s\S]*## Suficiência[\s\S]*## Decisões pendentes[\s\S]*## Fontes[\s\S]*## Limitações/], ['briefing-csv', /^"secao","tipo"[\s\S]*"Decisões pendentes"/]]) {
     const out = { statusCode: 200, headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(v) { this.text = v; } };
     await handleFinance(Object.assign(R.from([]), { ...req, url: req.url.replace('format=markdown', `format=${format}`) }), out, 'economic-investigations', { requireUser: async () => ({ user: { id: VIEWER }, accessToken: jwt(VIEWER), headers: {} }), enforceRateLimit: async () => {} });
     assert.match(out.text, pattern, `${format}: ${String(out.text).slice(0, 300)}`);

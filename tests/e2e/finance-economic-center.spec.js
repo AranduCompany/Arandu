@@ -304,6 +304,8 @@ test('investigações salvas: abrir, planejar, executar, ler lacunas e defasagem
   await expect(main.getByRole('button',{name:'Consolidar'})).toHaveCount(0);
   await expect(main.getByRole('button',{name:'Executar',exact:true})).toHaveCount(0);
   await expect(main.getByRole('link',{name:'Relatório do CFO (.csv)'})).toHaveAttribute('href',/format=cfo-csv/);
+  await expect(main.getByRole('link',{name:'Briefing de decisão (.md)'})).toHaveAttribute('href',/format=briefing-markdown/);
+  await expect(main.getByRole('link',{name:'Briefing de decisão (.csv)'})).toHaveAttribute('href',/format=briefing-csv/);
 });
 
 test('trabalho completo continua como investigação salva: refaz o plano no servidor e não copia a resposta',async({page})=>{
