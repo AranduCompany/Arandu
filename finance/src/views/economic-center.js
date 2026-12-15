@@ -9,8 +9,9 @@ import { loadEntities, entityName } from './entities.js';
 import { PREMISE_SYSTEMS, premiseFromForm } from '../../../lib/finance/economic-impact-copy.mjs';
 import { SCENARIO_FIELDS, MAX_SCENARIOS, buildScenarioQuestion } from '../../../lib/finance/economic-scenario-question.mjs';
 import { buildEconomicReport, REPORT_KINDS, TOOL_LABEL } from '../../../lib/finance/economic-report.mjs';
+import { renderBlock, basisTag } from './economic-blocks.js';
+import { investigationsPanel } from './economic-investigations.js';
 
-const BASIS = { observed: ['Observado', 'info'], declared: ['Declarado', 'neutral'], computed: ['Calculado', 'success'], simulated: ['Simulado', 'warning'], inferred: ['Inferido pelo modelo', 'neutral'] };
 // Trabalhos completos: o agente planeja (plan_investigation), executa as etapas com cobertura e declara as lacunas.
 const JOBS = [
   'Faça um diagnóstico financeiro da empresa.',
@@ -29,71 +30,6 @@ const STARTERS = [
   'Compare os juros pagos nos últimos 6 meses com o semestre anterior.',
   'Quais pagamentos divergem do cronograma declarado?'
 ];
-
-const basisTag = (basis) => { const [label, tone] = BASIS[basis] || BASIS.inferred; return tag(label, tone); };
-
-function metricsBlock(block) {
-  return el('dl', { class: 'eco-metrics' }, (block.items || []).flatMap((item) => [
-    el('dt', { text: item.label }),
-    el('dd', {}, [textSpan(item.value), item.hint ? el('small', { class: 'muted', text: ` ${item.hint}` }) : null])
-  ]));
-}
-
-function tableBlock(block) {
-  const columns = block.columns || [];
-  return el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact', 'aria-label': block.title || 'Tabela' }, [
-    el('thead', {}, el('tr', {}, columns.map((c) => el('th', { scope: 'col', text: c.label, class: c.align === 'end' ? 'num' : '' })))),
-    el('tbody', {}, (block.rows || []).map((row) => el('tr', {}, columns.map((c, index) => {
-      const value = row[c.key] ?? '—';
-      const cell = index === 0 && typeof row.href === 'string' && row.href.startsWith('/finance/') ? el('a', { href: row.href, text: String(value) }) : textSpan(String(value));
-      return el('td', { class: c.align === 'end' ? 'num' : '' }, cell);
-    }))))
-  ]));
-}
-
-const NS = 'http://www.w3.org/2000/svg';
-const svg = (tag_, attrs = {}) => { const node = document.createElementNS(NS, tag_); for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v)); return node; };
-const compactBrl = (value) => new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 }).format(value);
-
-function chartBlock(block) {
-  const series = (block.series || []).filter((s) => s.points?.length);
-  if (!series.length) return mutedText('Sem pontos para o gráfico.');
-  const W = 560, H = 200, pad = { l: 52, r: 12, t: 12, b: 28 };
-  const all = series.flatMap((s) => s.points.map((p) => p.y));
-  const lo = Math.min(...all), hi = Math.max(...all);
-  // Barras partem do zero; linhas ocupam a faixa dos dados, para que a diferença entre cenários apareça (o eixo mostra os valores).
-  const span = hi - lo || Math.abs(hi) || 1;
-  const min = block.kind === 'bar' ? Math.min(0, lo) : lo - span * 0.1, max = block.kind === 'bar' ? Math.max(hi, 1) : hi + span * 0.1;
-  const xs = series[0].points.map((p) => p.x);
-  const x = (i) => pad.l + (xs.length === 1 ? (W - pad.l - pad.r) / 2 : (i * (W - pad.l - pad.r)) / (xs.length - 1));
-  const y = (v) => pad.t + (1 - (v - min) / (max - min || 1)) * (H - pad.t - pad.b);
-  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'eco-chart-svg', role: 'img', 'aria-label': block.title || 'Gráfico' });
-  for (const t of [0, 0.5, 1]) {
-    const v = min + (max - min) * t;
-    root.append(svg('line', { x1: pad.l, x2: W - pad.r, y1: y(v), y2: y(v), class: 'eco-grid' }));
-    const label = svg('text', { x: pad.l - 6, y: y(v) + 4, 'text-anchor': 'end', class: 'eco-axis' }); label.textContent = compactBrl(v); root.append(label);
-  }
-  const step = Math.max(1, Math.ceil(xs.length / 6));
-  xs.forEach((value, i) => { if (i % step === 0) { const t = svg('text', { x: x(i), y: H - 8, 'text-anchor': 'middle', class: 'eco-axis' }); t.textContent = String(value).slice(0, 10); root.append(t); } });
-  if (block.kind === 'bar') {
-    const bw = Math.max(6, Math.min(36, (W - pad.l - pad.r) / (xs.length * (series.length + 1))));
-    series.forEach((s, si) => s.points.forEach((p, i) => root.append(svg('rect', { x: x(i) - (bw * series.length) / 2 + si * bw, y: y(Math.max(p.y, 0)), width: bw - 2, height: Math.abs(y(p.y) - y(0)), class: `eco-bar eco-s${si % 3}` }))));
-  } else {
-    series.forEach((s, si) => root.append(svg('polyline', { points: s.points.map((p, i) => `${x(i)},${y(p.y)}`).join(' '), class: `eco-line eco-s${si % 3}`, fill: 'none' })));
-  }
-  const legend = el('ul', { class: 'eco-legend', role: 'list' }, series.map((s, si) => el('li', {}, [el('span', { class: `eco-swatch eco-s${si % 3}`, 'aria-hidden': 'true' }), textSpan(s.label)])));
-  return el('figure', { class: 'eco-chart' }, [root, legend, block.note ? el('figcaption', { class: 'muted small', text: block.note }) : null]);
-}
-
-function renderBlock(block) {
-  if (block.type === 'callout') return el('p', { class: `callout callout-${block.tone === 'attention' ? 'warning' : 'info'} compact` }, [icon('info', { size: 14 }), textSpan(block.text)]);
-  const body = block.type === 'metrics' ? metricsBlock(block) : block.type === 'table' ? tableBlock(block) : block.type === 'chart' ? chartBlock(block) : null;
-  if (!body) return null;
-  return el('section', { class: 'eco-block' }, [
-    el('header', { class: 'eco-block-head' }, [el('h4', { text: block.title || '' }), block.basis ? basisTag(block.basis) : null]),
-    body
-  ]);
-}
 
 function sourceChips(ids, sources) {
   const byId = new Map(sources.map((s) => [s.source_id, s]));
@@ -190,7 +126,7 @@ export async function economicCenter(ctx) {
   stop.hidden = true;
 
   const scopeNow = () => ({ organization_id: org, legal_entity_id: entitySelect.value, as_of: asOf.value });
-  const syncScope = () => { const key = `${entitySelect.value}|${asOf.value}`; if (key !== scopeKey) { scopeKey = key; declared = {}; history = []; turns = []; thread.replaceChildren(intro()); loadBriefing(); } };
+  const syncScope = () => { const key = `${entitySelect.value}|${asOf.value}`; if (key !== scopeKey) { scopeKey = key; declared = {}; history = []; turns = []; thread.replaceChildren(intro()); loadBriefing(); if (mode === 'saved') saved.refresh(); } };
 
   function intro() {
     return el('div', { class: 'eco-intro' }, [
@@ -447,10 +383,29 @@ export async function economicCenter(ctx) {
   input.addEventListener('keydown', (event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); ask(); } });
   entitySelect.addEventListener('change', syncScope); asOf.addEventListener('change', syncScope);
 
+  // Duas visões da mesma análise: a conversa (nada é guardado) e as investigações salvas (cada etapa é gravada no servidor).
+  const chat = el('div', { class: 'eco-chat' }, [status, premisesPanel(), scenarioPanel(), thread, reportBar, form]);
+  const saved = investigationsPanel({ ctx, scope: scopeNow, declared: () => declared });
+  saved.node.hidden = true;
+  const modeButtons = {
+    chat: button('Conversa', { variant: 'secondary', size: 'sm', attrs: { 'aria-pressed': 'true' }, onClick: () => setMode('chat') }),
+    saved: button('Investigações salvas', { variant: 'secondary', size: 'sm', attrs: { 'aria-pressed': 'false' }, onClick: () => setMode('saved') })
+  };
+  const modeBar = el('div', { class: 'eco-mode', role: 'group', 'aria-label': 'Visão da Central' }, [modeButtons.chat, modeButtons.saved]);
+  let mode = 'chat';
+  function setMode(next) {
+    mode = next;
+    chat.hidden = next !== 'chat';
+    saved.node.hidden = next !== 'saved';
+    for (const [key, node] of Object.entries(modeButtons)) node.setAttribute('aria-pressed', String(key === next));
+    if (next === 'saved') saved.refresh();
+  }
   root.append(
     el('div', { class: 'eco-main' }, [
       el('div', { class: 'eco-scope' }, [field({ label: 'Entidade', control: entitySelect }), field({ label: 'Data de corte', control: asOf, hint: 'A análise usa só o que se sabia nesta data.' })]),
-      status, premisesPanel(), scenarioPanel(), thread, reportBar, form
+      modeBar,
+      chat,
+      saved.node
     ]),
     aside
   );

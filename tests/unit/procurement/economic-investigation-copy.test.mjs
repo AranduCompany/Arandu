@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as copy from '../../../lib/finance/economic-investigation-copy.mjs';
+import { INVESTIGATION_TOOLS, OBJECTIVE_KINDS } from '../../../lib/api/domains/finance-economic-investigations.mjs';
+
+test('todo objetivo e toda ferramenta do catálogo das investigações têm texto em português', () => {
+  for (const kind of OBJECTIVE_KINDS) assert.ok(copy.OBJECTIVE_LABEL[kind], `${kind}: sem rótulo`);
+  for (const tool of [...INVESTIGATION_TOOLS.reads, ...INVESTIGATION_TOOLS.scenarios, ...INVESTIGATION_TOOLS.prepare]) {
+    assert.notEqual(copy.toolLabel(tool), 'Etapa de análise', `${tool}: sem rótulo legível`);
+  }
+  assert.equal(copy.toolLabel('inexistente'), 'Etapa de análise');
+});
+
+test('o plano recebe o objetivo como meta, sem inventar parâmetro', () => {
+  assert.deepEqual(copy.planArgs('costs'), { goal: 'costs' });
+});
+
+test('ações oferecidas seguem o estado: consolidar só com resultado; encerradas não têm ação', () => {
+  assert.deepEqual(copy.actionsFor('open', { hasResult: false }), ['pause', 'cancel']);
+  assert.deepEqual(copy.actionsFor('open', { hasResult: true }), ['consolidate', 'pause', 'cancel']);
+  assert.deepEqual(copy.actionsFor('paused', { hasResult: true }), ['consolidate', 'resume', 'cancel']);
+  assert.deepEqual(copy.actionsFor('consolidated', { hasResult: true }), []);
+  assert.deepEqual(copy.actionsFor('cancelled'), []);
+});
+
+test('só se executa com um clique etapa pronta, pendente e sem hipótese a escrever', () => {
+  const step = { tool: 'get_facilities', done: false, needs_input: false };
+  assert.equal(copy.canRunNext(step, 'open'), true);
+  assert.equal(copy.canRunNext({ ...step, done: true }, 'open'), false);
+  assert.equal(copy.canRunNext({ ...step, needs_input: true }, 'open'), false);
+  assert.equal(copy.canRunNext(step, 'paused'), false);
+  assert.equal(copy.canRunNext(step, 'consolidated'), false);
+});
+
+test('defasagem é sinal, não conclusão: nomeia o que mudou e diz que só a verificação confere', () => {
+  assert.equal(copy.freshnessText({ seq: 1, premises_changed: false, records_after_step: [], possibly_stale: false }), null);
+  const text = copy.freshnessText({ seq: 2, premises_changed: true, records_after_step: ['balance_recorded', 'payment_recorded'], possibly_stale: true });
+  assert.match(text, /premissas declaradas mudaram/);
+  assert.match(text, /saldo lançado, pagamento lançado/);
+  assert.match(text, /sinal de possível defasagem/);
+  assert.doesNotMatch(text, /desatualizad[ao] e inválid|resultado mudou\./i);
+  assert.doesNotMatch(text, /balance_recorded|payment_recorded|_/);
+});
+
+test('fonte de registro não conferida aparece como lacuna, não como "sem novidade"', () => {
+  assert.equal(copy.uncheckedText({ unchecked: [] }), null);
+  const text = copy.uncheckedText({ unchecked: ['fee_recorded', 'market_capture_collected'] });
+  assert.match(text, /tarifa lançada, nova coleta de mercado/);
+  assert.match(text, /não prova que nada mudou/);
+});
+
+test('consolidação resume só as etapas gravadas, sem recomendação', () => {
+  assert.equal(copy.consolidationText({ steps: 5, ok: 3, no_coverage: 1, error: 1, stale_premises: 2 }), '3 de 5 etapas com resultado; 1 sem cobertura; 1 não concluída(s); 2 sob premissas anteriores.');
+  assert.equal(copy.consolidationText(null), null);
+});
+
+test('hash aparece abreviado e erro de versão pede recarga', () => {
+  assert.equal(copy.shortHash('a'.repeat(64)), `${'a'.repeat(12)}…`);
+  assert.equal(copy.shortHash(null), '—');
+  assert.equal(copy.needsReload({ code: 'investigation_version_conflict' }), true);
+  assert.equal(copy.needsReload({ code: 'invalid_investigation_args' }), false);
+});
+
+test('a tela não importa módulo de servidor nem calcula valor', () => {
+  const view = readFileSync(new URL('../../../finance/src/views/economic-investigations.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(view, /from '\.\.\/\.\.\/\.\.\/lib\/api\//);
+  assert.doesNotMatch(view, /BigInt|Decimal|parseFloat|toFixed\(/);
+});
