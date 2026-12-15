@@ -21,3 +21,14 @@ test('identidade usa parâmetros canônicos, sem misturar análises da mesma fer
   assert.equal(compareInvestigationSteps(a, b).comparable, true); b.step.args.months = 6;
   assert.equal(compareInvestigationSteps(a, b).comparable, false);
 });
+
+test('coberturas igualmente desconhecidas ou incompletas não são equivalentes', () => {
+  for (const coverage of [undefined, null, 'unknown', 'incomplete', 'observed_fees_only']) {
+    const a = side(), b = side();
+    for (const x of [a, b]) {
+      x.step.coverage = coverage;
+      if (coverage === 'observed_fees_only') x.step.coverage_gaps = ['Registros de tarifas incompletos'];
+    }
+    assert.equal(compareInvestigationSteps(a, b).comparable, false, String(coverage));
+  }
+});
