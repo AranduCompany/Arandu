@@ -223,7 +223,7 @@ await step('resultado da missão: cinco conceitos distintos; observado só com p
   // Aprovação recuada 60 dias (triggers desligados só nesta sessão do psql) e pagamentos realizados registrados.
   const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
   const payment = (paidOn, interest, extra = '') => `('${ORG}','${ENT}','${FACILITY}','${paidOn.slice(0, 8)}01','${paidOn}','BRL',${interest},'bank_statement','extrato sintético','comprovante sintético','${ADMIN}','dk-${crypto.randomUUID()}'${extra})`;
-  psql(`set session_replication_role = replica; update public.fin_economic_missions set decided_at = now() - interval '60 days' where id='${mission.id}';`);
+  psql(`set session_replication_role = replica; update public.fin_economic_missions set decided_at = now() - interval '60 days', closed_at = now() - interval '60 days' + interval '1 hour' where id='${mission.id}';`);
   psql(`insert into public.fin_facility_payments(organization_id,legal_entity_id,facility_id,competence,paid_on,currency,interest_amount,source_type,source_reference,evidence_reference,recorded_by,dedupe_key) values ${[payment(day(-100), '21000.00'), payment(day(-30), '19500.00')].join(',')}`);
   const partial = (await call(VIEWER, 'GET', `economic-missions?organization_id=${ORG}&mission_id=${mission.id}`)).body.outcome;
   assert.equal(partial.observed.status, 'measured', JSON.stringify(partial.observed));

@@ -89,3 +89,17 @@ test('pagamento ainda não verificado é declarado no resultado observado', asyn
   assert.match(outcomeRows(r).find(([k]) => k === 'Resultado econômico observado')[1], /1 pagamento\(s\) ainda não verificado/);
   assert.equal(r.attribution.status, 'not_established');
 });
+
+test('operação com pagamentos em só um período: carteira mudou, resultado não medido', () => {
+  const r = missionOutcome({ mission, task: { status: 'done' }, notes: 0, facilities: 2, today: '2026-12-15', payments: [
+    pay('2026-07-10', '1000.00', { facility_id: 'f1' }), pay('2026-10-10', '800.00', { facility_id: 'f1' }), pay('2026-10-12', '500.00', { facility_id: 'f2' })] });
+  assert.equal(r.observed.status, 'not_measured'); assert.match(r.observed.reasons.join(' '), /1 operação\(ões\) com pagamentos em só um/);
+});
+
+test('execução muito depois da aprovação: períodos ancorados na aprovação não medem', () => {
+  const late = { ...mission, closed_at: '2026-09-20T12:00:00Z' };
+  const r = missionOutcome({ mission: late, task: { status: 'done' }, notes: 0, facilities: 1, today: '2026-12-15', payments: [pay('2026-07-10', '1000.00'), pay('2026-10-10', '800.00')] });
+  assert.equal(r.observed.status, 'not_measured'); assert.match(r.observed.reasons.join(' '), /Execução 19 dia/);
+  const prompt = missionOutcome({ mission: { ...mission, closed_at: '2026-09-02T12:00:00Z' }, task: { status: 'done' }, notes: 0, facilities: 1, today: '2026-12-15', payments: [pay('2026-07-10', '1000.00'), pay('2026-10-10', '800.00')] });
+  assert.equal(prompt.observed.status, 'measured');
+});
