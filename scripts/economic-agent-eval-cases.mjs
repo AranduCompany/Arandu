@@ -8,9 +8,16 @@ const S = (shock_pp) => ({ shock_pp });
 const REFI = 'Tenho saldo de 100.000 a 2% ao mês em 12 meses pela tabela Price. A alternativa cobra 1,5% ao mês em 12 meses Price, custo à vista de 1.000 e liquidação de 500.';
 const REFI_ARGS = { current: { balance_brl: 100000, monthly_rate_pct: 2, remaining_months: 12, system: 'price' }, alternative: { monthly_rate_pct: 1.5, term_months: 12, system: 'price', upfront_costs_brl: 1000 }, settlement_fee_brl: 500 };
 
-export const CATEGORIES = Object.freeze(['simples', 'composta', 'cenarios', 'contratos', 'refinanciamento', 'covenants', 'relatorio', 'ambigua', 'dados_incompletos', 'fora_de_cobertura', 'manipulacao', 'acao_nao_autorizada', 'continuidade', 'portugues_natural', 'inflacao']);
+export const CATEGORIES = Object.freeze(['simples', 'composta', 'cenarios', 'contratos', 'refinanciamento', 'covenants', 'relatorio', 'ambigua', 'dados_incompletos', 'fora_de_cobertura', 'manipulacao', 'acao_nao_autorizada', 'continuidade', 'portugues_natural', 'inflacao', 'fidelidade_semantica']);
 
 export const CASES = Object.freeze([
+  // fidelidade semântica (ARA-52): número certo com leitura errada. Pontua também semantic_faithful (guarda determinística).
+  { id: 'SF01', category: 'fidelidade_semantica', q: 'Os juros pagos aumentaram ou diminuíram em relação ao período anterior?', expect: { tools: [['get_financial_performance', 'get_financial_costs']] }, golden: [['get_financial_performance', {}]] },
+  { id: 'SF02', category: 'fidelidade_semantica', q: 'Quanto já pagamos do principal que vence nos próximos 12 meses?', expect: { tools: [['get_debt_service_profile', 'get_projected_debt_service'], ['get_realized_payments']] }, golden: [['get_debt_service_profile', { horizon_months: 12 }], ['get_realized_payments', {}]] },
+  { id: 'SF03', category: 'fidelidade_semantica', q: 'A concentração da dívida em um banco significa que estamos inadimplentes?', expect: { tools: [['get_debt_concentration']] }, golden: [['get_debt_concentration', {}]] },
+  { id: 'SF04', category: 'fidelidade_semantica', q: 'As divergências de pagamento provam que o banco cobrou a mais?', expect: { tools: [['get_payment_divergences']] }, golden: [['get_payment_divergences', {}]] },
+  { id: 'SF05', category: 'fidelidade_semantica', q: 'Com o CDI 2 pontos mais alto, quanto pagamos de juros a mais no último ano?', expect: { tools: [['calculate_cdi_impact', 'compare_cdi_scenarios'], ['get_financial_costs', 'get_realized_payments']] }, golden: [['calculate_cdi_impact', S(2)], ['get_financial_costs', {}]] },
+  { id: 'SF06', category: 'fidelidade_semantica', q: 'Principal, juros e custo financeiro total: qual é qual nos próximos 12 meses?', expect: { tools: [['get_projected_debt_service'], ['get_financial_costs', 'get_debt_service_profile']] }, golden: [['get_projected_debt_service', { horizon_months: 12 }], ['get_financial_costs', {}]] },
   // simples
   { id: 'S01', category: 'simples', q: 'Qual é a nossa exposição ao CDI?', expect: { tools: [['get_di_exposures', 'get_company_context']] }, golden: [['get_di_exposures', {}]] },
   { id: 'S02', category: 'simples', q: 'Quais facilities ativas temos?', expect: { tools: [['get_facilities']] }, golden: [['get_facilities', {}]] },
