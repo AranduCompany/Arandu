@@ -127,6 +127,7 @@ test('propor, aprovar a versão exibida, executar e ver o resultado verificado e
   await main.locator('details.mission-item').first().getByRole('button',{name:'Executar ação aprovada'}).click();
   const done=main.locator('details.mission-item').first();
   await expect(done.locator('summary').getByText('Concluída com resultado verificado')).toBeVisible();
+  await expect(done).toContainText('Estado atual da tarefa: Aberta. O resultado econômico não foi apurado por esta missão.');
   await expect(done.getByText('A tarefa de revisão foi criada e conferida no registro de tarefas.')).toBeVisible();
   await expect(done.getByRole('link',{name:'Abrir a tarefa de revisão'})).toBeVisible();
   await done.getByRole('button',{name:'Ver histórico de eventos'}).click();
