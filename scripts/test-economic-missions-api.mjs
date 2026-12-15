@@ -720,6 +720,29 @@ await step('investigação → missão: aprovação humana separada; execução 
   assert.equal(taskCount(), before + 1); assert.equal(ex.body.task.related_id, invMission.id);
   assert.equal(ex.body.mission.origin.investigation.id, inv.id, 'a origem segue com a missão executada');
 });
+await step('prova vertical: investigação → reprodução → proposta → aprovação → tarefa verificada → revisão → resultado econômico', async () => {
+  // Continua a missão originada da investigação acima: nenhum dado é escrito fora das APIs, exceto o tempo decorrido
+  // (datas da decisão e da execução recuadas) e os pagamentos realizados, que são registros operacionais da empresa.
+  const detail = await call(VIEWER, 'GET', `economic-missions?organization_id=${ORG}&mission_id=${invMission.id}`);
+  assert.equal(detail.body.mission.state, 'completed');
+  assert.equal(detail.body.mission.origin.investigation.reproduced, true, 'etapa reproduzida antes da proposta');
+  assert.deepEqual(detail.body.events.map((e) => e.event_type), ['mission_proposed', 'mission_approved', 'mission_execution_claimed', 'mission_effect_recorded', 'mission_completed']);
+  const taskId = detail.body.mission.evidence.task_id;
+  assert.equal(detail.body.task.id, taskId, 'tarefa verificada pela missão');
+  const review = await call(ANALYST, 'POST', 'comments', { organization_id: ORG, object_type: 'task', object_id: taskId, visibility: 'internal',
+    body: 'Revisão do serviço da dívida registrada; evidência: ata interna sintética.', mention_ids: [], client_id: crypto.randomUUID() });
+  assert.equal(review.status, 201, JSON.stringify(review.body));
+  psql(`set session_replication_role = replica; update public.fin_economic_missions set decided_at = now() - interval '60 days', closed_at = now() - interval '60 days' + interval '1 hour' where id='${invMission.id}';`);
+  const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  const pay = (paidOn, interest) => `('${ORG}','${ENT3}','${FACILITY3}','${paidOn.slice(0, 8)}01','${paidOn}','BRL',${interest},'bank_statement','extrato sintético','comprovante sintético','${ADMIN}','dk-${crypto.randomUUID()}')`;
+  psql(`insert into public.fin_facility_payments(organization_id,legal_entity_id,facility_id,competence,paid_on,currency,interest_amount,source_type,source_reference,evidence_reference,recorded_by,dedupe_key) values ${[pay(day(-90), '30000.00'), pay(day(-20), '31000.00')].join(',')}`);
+  const outcome = (await call(VIEWER, 'GET', `economic-missions?organization_id=${ORG}&mission_id=${invMission.id}`)).body.outcome;
+  assert.equal(outcome.operational.done, true);
+  assert.equal(outcome.declared.count, 1, 'registro de revisão é declaração da equipe, não resultado');
+  assert.equal(outcome.observed.status, 'measured', JSON.stringify(outcome.observed));
+  assert.equal(outcome.observed.before.interest, '30000.00'); assert.equal(outcome.observed.after.interest, '31000.00'); assert.equal(outcome.observed.delta, '1000.00');
+  assert.equal(outcome.attribution.status, 'not_established', 'resultado observado não é benefício atribuível');
+});
 await step('investigação → missão: premissas trocadas e investigação cancelada não originam', async () => {
   const { investigation } = await invDetail(inv.id);
   const changed = await call(ANALYST, 'POST', 'economic-investigations/premises', { organization_id: ORG, investigation_id: inv.id, version: investigation.version,
