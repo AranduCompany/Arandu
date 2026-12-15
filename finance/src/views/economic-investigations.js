@@ -8,7 +8,7 @@ import { el, icon, formatDate, formatDateTime, textSpan } from '../core.js';
 import { card, button, field, emptyState, errorState, loading, tag, confirmDialog, promptDialog, toast, toastError, mutedText } from '../ui.js';
 import { renderBlock, basisTag } from './economic-blocks.js';
 import {
-  OBJECTIVE_LABEL, ACTION_LABEL, VERIFY_LABEL, toolLabel, objectiveLabel, stateLabel, statusLabel, planArgs, journeyTitle, journeyIdentity, actionsFor, canRunNext,
+  OBJECTIVE_LABEL, ACTION_LABEL, VERIFY_LABEL, toolLabel, objectiveLabel, stateLabel, statusLabel, planArgs, journeyTitle, journeyIdentity, actionsFor, canRunNext, sufficiencyText,
   freshnessText, uncheckedText, consolidationText, shortHash, needsReload
 } from '../../../lib/finance/economic-investigation-copy.mjs';
 
@@ -214,6 +214,8 @@ export function investigationsPanel({ ctx, scope, declared }) {
       if (open) body.push(el('div', { class: 'form-actions' }, [button('Planejar investigação', { variant: 'primary', onClick: () => runTool('plan_investigation', planArgs(info.objective_kind)) })]));
     } else {
       if (next.plan_stale) body.push(el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan('O plano foi feito sob premissas anteriores. Planeje de novo para conferir a cobertura atual.')]));
+      const sufficiency = sufficiencyText(next);
+      if (sufficiency) body.push(el('p', { class: `callout ${next.sufficiency?.complete ? 'callout-info' : 'callout-warning'} compact` }, [icon(next.sufficiency?.complete ? 'check' : 'alert', { size: 14 }), textSpan(sufficiency)]));
       body.push(el('ol', { class: 'eco-next', role: 'list' }, next.steps.map((step) => nextItem(step, open))));
       if (open) body.push(el('div', { class: 'form-actions' }, [button('Planejar de novo', { variant: 'ghost', onClick: () => runTool('plan_investigation', planArgs(info.objective_kind)) })]));
     }
@@ -225,13 +227,18 @@ export function investigationsPanel({ ctx, scope, declared }) {
     const blocked = step.status === 'blocked_by_dependency';
     const uncovered = step.ready === false || step.status === 'no_coverage';
     let tail;
-    if (step.done) tail = tag('Já executada', 'success');
+    const waiting = (step.waiting_on || []).length > 0;
+    if (step.outcome === 'complete') tail = tag('Com resultado', 'success');
+    else if (step.outcome === 'partial') tail = tag('Resultado parcial', 'warning');
     else if (uncovered) tail = tag('Sem cobertura', 'warning');
+    else if (step.outcome === 'no_coverage' || step.outcome === 'error') tail = open && canRunNext(step, detail.investigation.state) ? button('Executar de novo', { size: 'sm', variant: 'ghost', onClick: () => runTool(step.tool, {}) }) : tag(step.outcome === 'error' ? 'Não concluída' : 'Sem resultado', 'warning');
     else if (blocked) tail = tag('Aguarda outra etapa', 'warning');
     else if (step.needs_input) tail = tag('Precisa de valores seus', 'neutral');
     else if (canRunNext(step, detail.investigation.state) && open) tail = button('Executar', { size: 'sm', onClick: () => runTool(step.tool, {}) });
     else tail = null;
-    const note = uncovered ? step.note : blocked ? 'Depende de uma etapa do plano que está sem cobertura.' : step.needs_input && !step.done ? 'Exige hipóteses escritas por você (por exemplo cenários de taxa ou câmbio); faça-as na conversa por enquanto.' : null;
+    const note = uncovered ? step.note : blocked ? 'Depende de uma etapa do plano que está sem cobertura.' : waiting && !step.done ? `Depende de ${step.waiting_on.map(toolLabel).join(', ')}, ainda sem resultado nesta versão das premissas.`
+      : step.outcome === 'no_coverage' ? 'A última execução não encontrou dado; consolidar não preenche esta lacuna.'
+      : (step.partial_dependencies || []).length ? `Usa ${step.partial_dependencies.map(toolLabel).join(', ')}, que tem resultado parcial; esta leitura não passa de parcial.` : step.needs_input && !step.done ? 'Exige hipóteses escritas por você (por exemplo cenários de taxa ou câmbio); faça-as na conversa por enquanto.' : null;
     return el('li', { class: 'eco-next-item' }, [
       el('div', { class: 'eco-next-main' }, [el('strong', { text: toolLabel(step.tool) }), ' ', mutedText(`${step.why || ''}${step.competence ? ` · ${step.competence}` : ''}`), note ? mutedText(note) : null]),
       tail

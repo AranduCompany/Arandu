@@ -213,7 +213,7 @@ async function mockInvestigations(page,{conflictOnce=false,createConflictOnce=fa
     }
     if(request.method()==='GET'){
       const planned=db.steps.some(s=>s.tool==='plan_investigation');
-      const next=planned?{planned:true,plan_seq:1,plan_stale:false,steps:nextAll.map(n=>({...n,done:db.steps.some(s=>s.tool===n.tool)}))}:{planned:false,steps:[]};
+      const next=planned?{planned:true,plan_seq:1,plan_stale:false,steps:nextAll.map(n=>{const ran=db.steps.some(s=>s.tool===n.tool);return {...n,done:ran,outcome:ran?'partial':'pending',waiting_on:[]};}),sufficiency:{executable:2,with_result:db.steps.filter(s=>s.tool!=='plan_investigation').length,partial:db.steps.filter(s=>s.tool!=='plan_investigation').length,no_coverage:0,error:0,pending:db.steps.some(s=>s.tool==='get_financial_costs')?1:2,uncovered_in_plan:1,complete:false}}:{planned:false,steps:[]};
       const freshness={unchecked:['fee_recorded'],steps:db.steps.map(s=>({seq:s.seq,premises_changed:false,records_after_step:s.seq===2?['payment_recorded']:[],possibly_stale:s.seq===2}))};
       return json(200,{ok:true,entity:'Entidade Teste 1',investigation:info(),steps:db.steps,events:[],freshness,next,tools:{}});
     }
@@ -273,6 +273,8 @@ test('investigações salvas: abrir, planejar, executar, ler lacunas e defasagem
   expect(db.calls[2]).toMatchObject({sub:'steps',body:{tool:'get_financial_costs',version:2}});
   await expect(main.getByText('R$ 120.000,00')).toBeVisible();
   await expect(main.getByText('Pagamentos realizados lançados só para 2 de 3 operações.')).toBeVisible();
+  await expect(main.getByText('Resultado parcial',{exact:true})).toBeVisible();
+  await expect(main.getByText(/Ainda não é suficiente para o objetivo: 1 de 2 etapas executáveis com resultado; 1 parcial; 1 por executar; 1 sem cobertura no plano/)).toBeVisible();
   await expect(main.getByText(/Houve registro novo depois dela \(pagamento lançado\)/)).toBeVisible();
   await expect(main.getByText(/Não foi possível conferir registros novos de: tarifa lançada/)).toBeVisible();
 
