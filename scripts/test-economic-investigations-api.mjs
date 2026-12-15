@@ -60,10 +60,12 @@ const port = 30000 + crypto.randomInt(20000);
 const pgrst = spawn(bin, [], { env: { ...process.env, PGRST_DB_URI: dbUrl.replace('postgres:postgres@', `authenticator:${password}@`), PGRST_DB_SCHEMAS: 'public', PGRST_DB_ANON_ROLE: 'anon', PGRST_JWT_SECRET: secret, PGRST_SERVER_PORT: String(port), PGRST_DB_POOL: '4' }, stdio: ['ignore', 'ignore', 'pipe'] });
 children.push(pgrst);
 // O cliente do produto fala com /rest/v1 (Supabase); o proxy só remove esse prefixo.
+let capFeeRows = false;
 let capScheduleRows = false;
 const proxy = http.createServer((req, res) => {
   const path = req.url.replace(/^\/rest\/v1/, '');
-  const limited = capScheduleRows && path.startsWith('/fin_facility_repayments?');
+  const limited = (capFeeRows && path.includes('fin_fee_observations?select=id,contract_id'))
+    || (capScheduleRows && path.startsWith('/fin_facility_repayments?'));
   const upstream = http.request({ host: '127.0.0.1', port, path: limited ? path.replace(/limit=\d+/, 'limit=1') : path, method: req.method, headers: req.headers }, (answer) => { res.writeHead(answer.statusCode, answer.headers); answer.pipe(res); });
   upstream.on('error', () => { res.writeHead(502); res.end(); });
   req.pipe(upstream);
@@ -317,6 +319,26 @@ await step('cronograma truncado na origem não pode gerar total nem evidência',
     assert.equal(partial.status, 502, JSON.stringify(partial.body));
     assert.equal(partial.body.code, 'operational_response_truncated');
   } finally { capScheduleRows = false; }
+});
+
+await step('contagem exata do PostgREST detecta tarifas truncadas abaixo do limite', async () => {
+  psql(`insert into public.fin_fee_observations(organization_id, contract_id, legal_entity_id, provider_id, service, charging_unit, currency, period_start, period_end, observed_amount, source_type, source_reference, evidence_reference, owner_id, dedupe_key)
+    values ('${ORG}', '${CONTRACT}', '${ENT}', '${PROVIDER}', 'Tarifa A', 'one_off', 'BRL', '${today}', '${today}', 12, 'manual', 'teste A', 'teste A', '${ANALYST}', 'teste A'),
+           ('${ORG}', '${CONTRACT}', '${ENT}', '${PROVIDER}', 'Tarifa B', 'one_off', 'BRL', '${today}', '${today}', 15, 'manual', 'teste B', 'teste B', '${ANALYST}', 'teste B')`);
+  const made = await create(ANALYST, { title: 'Tarifas', request_key: ID(8201) });
+  assert.equal(made.status, 201);
+  const row = made.body.investigation;
+  const send = (version) => call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: row.id, version, tool: 'get_financial_costs', args: {} });
+  const complete = await send(row.version);
+  assert.equal(complete.status, 201, JSON.stringify(complete.body));
+  assert.match(complete.body.step.result.data.portfolio_hash, /^[a-f0-9]{64}$/);
+  capFeeRows = true;
+  try {
+    const partial = await send(complete.body.version);
+    assert.equal(partial.status, 201, JSON.stringify(partial.body));
+    assert.equal(partial.body.step.coverage, 'truncated_source');
+    assert.equal(partial.body.step.result.data.portfolio_hash, null);
+  } finally { capFeeRows = false; }
 });
 
 proxy.close();
