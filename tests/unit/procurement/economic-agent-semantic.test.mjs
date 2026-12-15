@@ -90,3 +90,11 @@ test('ponta a ponta: interpretação proibida degrada o texto e preserva os bloc
   assert.equal(ok.state, 'completed');
   assert.deepEqual(ok.semantic_check.conflicts, []);
 });
+
+test('evidência que só menciona ou nega a condição não libera afirmação positiva', () => {
+  assert.deepEqual(rules('Há inadimplência na carteira.', ['Não há inadimplência registrada.']), ['unsupported_inference'], 'evidência negada');
+  assert.deepEqual(rules('Há inadimplência na carteira.', ['Sem eventos de inadimplência no período, contratos em dia.']), ['unsupported_inference']);
+  assert.deepEqual(rules('O banco cobrou indevidamente a tarifa.', ['Nenhuma cobrança indevida foi confirmada; há divergência a revisar.']), ['unsupported_inference']);
+  assert.deepEqual(rules('Há inadimplência na carteira.', ['Não há atraso no contrato A. Evento: inadimplência registrada no contrato B.']), [], 'menção afirmativa em outra oração vale');
+  assert.deepEqual(rules('Há inadimplência na carteira.', ['Contratos em dia, sem inadimplência; evento: inadimplência registrada no contrato B.']), []);
+});
