@@ -176,7 +176,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
   }
 
   function comparisonCard(info, steps) {
-    const eligible = (list) => list.filter((s) => ['get_financial_costs', 'get_debt_concentration'].includes(s.tool));
+    const eligible = (list) => list.filter((s) => ['get_financial_costs', 'get_debt_concentration', 'get_liquidity_commitments'].includes(s.tool));
     const options = (list) => eligible(list).map((s) => el('option', { value: String(s.seq), text: `Etapa ${s.seq} · ${toolLabel(s.tool)}` }));
     const reference = el('select', { class: 'input', 'aria-label': 'Etapa de referência' }, options(steps));
     const investigation = el('select', { class: 'input', 'aria-label': 'Investigação comparada' });
@@ -214,7 +214,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
       try {
         const { comparison: c } = await ctx.send(`${RESOURCE}/compare`, { organization_id: scope().organization_id, reference_id: info.id, reference_version: info.version, reference_seq: Number(reference.value), compared_id: target.investigation.id, compared_version: target.investigation.version, compared_seq: Number(compared.value) });
         result.replaceChildren(
-          el('p', { class: 'callout callout-info compact' }, [textSpan(c.comparable ? (c.classification === 'same_cutoff_revision_possible' ? 'Mesmo corte: a diferença pode refletir alteração ou revisão dos registros.' : 'Cortes diferentes: diferença entre registros, sem atribuição de causa.') : 'Não comparável: não foi calculada diferença.')]),
+          el('p', { class: 'callout callout-info compact' }, [textSpan(c.comparable ? (c.classification === 'confirmed_same_declared_principal' ? 'Mesmo conjunto de parcelas de principal no corte e no horizonte selecionados.' : c.classification === 'same_cutoff_revision_possible' ? 'Mesmo corte: a diferença pode refletir alteração ou revisão dos registros.' : 'Cortes diferentes: diferença entre registros, sem atribuição de causa.') : 'Não comparável: não foi calculada diferença.')]),
           ...c.reasons.map((reason) => el('p', { class: 'muted', text: reason })),
           ...c.evidence.map((e) => el('p', { class: 'muted', text: `${e.title} · corte ${formatDate(e.as_of)} · premissas v${e.premises_version} · etapa ${e.seq} · evidência ${shortHash(e.result_hash)}` })),
           mutedText(`Metodologia: ${c.methodology || 'não informada'} · ${c.gaps.flat().length ? 'Há limitações registradas nas etapas.' : 'Sem lacunas registradas nas etapas.'}`),

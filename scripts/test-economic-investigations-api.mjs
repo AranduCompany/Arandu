@@ -60,8 +60,11 @@ const port = 30000 + crypto.randomInt(20000);
 const pgrst = spawn(bin, [], { env: { ...process.env, PGRST_DB_URI: dbUrl.replace('postgres:postgres@', `authenticator:${password}@`), PGRST_DB_SCHEMAS: 'public', PGRST_DB_ANON_ROLE: 'anon', PGRST_JWT_SECRET: secret, PGRST_SERVER_PORT: String(port), PGRST_DB_POOL: '4' }, stdio: ['ignore', 'ignore', 'pipe'] });
 children.push(pgrst);
 // O cliente do produto fala com /rest/v1 (Supabase); o proxy só remove esse prefixo.
+let capScheduleRows = false;
 const proxy = http.createServer((req, res) => {
-  const upstream = http.request({ host: '127.0.0.1', port, path: req.url.replace(/^\/rest\/v1/, ''), method: req.method, headers: req.headers }, (answer) => { res.writeHead(answer.statusCode, answer.headers); answer.pipe(res); });
+  const path = req.url.replace(/^\/rest\/v1/, '');
+  const limited = capScheduleRows && path.startsWith('/fin_facility_repayments?');
+  const upstream = http.request({ host: '127.0.0.1', port, path: limited ? path.replace(/limit=\d+/, 'limit=1') : path, method: req.method, headers: req.headers }, (answer) => { res.writeHead(answer.statusCode, answer.headers); answer.pipe(res); });
   upstream.on('error', () => { res.writeHead(502); res.end(); });
   req.pipe(upstream);
 });
@@ -273,6 +276,47 @@ await step('comparação: resultados atestados, versões e isolamento', async ()
   assert.equal((await call(VIEWER, 'POST', 'economic-investigations/compare', { ...payload, reference_version: 1 })).body.code, 'investigation_version_conflict');
   assert.ok([403, 404].includes((await call(OUTSIDER, 'POST', 'economic-investigations/compare', payload)).status));
   assert.equal((await call(OUTSIDER, 'POST', 'economic-investigations/compare', { ...payload, organization_id: OTHER_ORG })).status, 404);
+});
+
+await step('cronograma truncado na origem não pode gerar total nem evidência', async () => {
+  const due = (days) => new Date(Date.parse(today) + days * 86400000).toISOString().slice(0, 10);
+  psql(`update public.fin_facilities set schedule_version=1 where id='${FACILITY}';
+    insert into public.fin_facility_repayments(organization_id, facility_id, schedule_version, due_on, principal_amount, recorded_by)
+    values ('${ORG}', '${FACILITY}', 1, '${due(1)}', 1200000.00, '${ADMIN}'),
+           ('${ORG}', '${FACILITY}', 1, '${due(2)}', 1200000.00, '${ADMIN}')`);
+  const made = await create(ANALYST, { title: 'Cronograma completo', request_key: ID(8309) });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const row = made.body.investigation;
+  const send = () => call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: row.id, version: row.version, tool: 'get_liquidity_commitments', args: {} });
+  const reference = await send();
+  assert.equal(reference.status, 201, JSON.stringify(reference.body));
+  const evidence = reference.body.step.result.data.principal_evidence;
+  assert.equal(evidence.status, 'available');
+  assert.deepEqual(evidence.installments.map((item) => [item.facility_id, item.contract_version, item.schedule_version, item.due_on, item.principal, item.interest]),
+    [[FACILITY, 1, 1, due(1), '1200000.00', null], [FACILITY, 1, 1, due(2), '1200000.00', null]]);
+  const second = await create(ANALYST, { title: 'Mesmo cronograma', request_key: ID(8310) });
+  assert.equal(second.status, 201);
+  const compared = second.body.investigation;
+  const run = (version) => call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: compared.id, version, tool: 'get_liquidity_commitments', args: {} });
+  const exact = await run(compared.version);
+  assert.equal(exact.status, 201, JSON.stringify(exact.body));
+  const compare = (step) => call(VIEWER, 'POST', 'economic-investigations/compare', { organization_id: ORG, reference_id: row.id, reference_seq: reference.body.step.seq, reference_version: reference.body.version,
+    compared_id: compared.id, compared_version: step.body.version, compared_seq: step.body.step.seq });
+  const match = await compare(exact);
+  assert.equal(match.body.comparison.classification, 'confirmed_same_declared_principal');
+  assert.equal(match.body.comparison.metrics[0].difference, '0.00');
+  psql(`insert into public.fin_facility_repayments(organization_id, facility_id, schedule_version, due_on, principal_amount, recorded_by)
+    select organization_id, facility_id, 2, due_on, principal_amount, recorded_by from public.fin_facility_repayments where facility_id='${FACILITY}' and schedule_version=1;
+    update public.fin_facilities set schedule_version=2 where id='${FACILITY}'`);
+  const revised = await run(exact.body.version);
+  assert.equal(revised.status, 201, JSON.stringify(revised.body));
+  assert.equal((await compare(revised)).body.comparison.comparable, false);
+  capScheduleRows = true;
+  try {
+    const partial = await run(revised.body.version);
+    assert.equal(partial.status, 502, JSON.stringify(partial.body));
+    assert.equal(partial.body.code, 'operational_response_truncated');
+  } finally { capScheduleRows = false; }
 });
 
 proxy.close();
