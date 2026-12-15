@@ -40,8 +40,23 @@ test('decisões pendentes: só da leitura autorizada; não consultado não vira 
   const none = buildDecisionBriefing({ investigation: inv, steps, label: 'Alfa', missions: [{ state: 'completed', objective: 'Revisar serviço da dívida' }] });
   assert.match(none.sections.find((s) => s.heading === 'Decisões pendentes').text, /Nenhuma missão aguardando/);
   const some = buildDecisionBriefing({ investigation: inv, steps, label: 'Alfa', missions: [{ id: '00000000-0000-4000-8000-000000000001', state: 'proposed', objective: 'Revisar serviço da dívida' }] });
-  assert.deepEqual(some.sections.find((s) => s.heading === 'Decisões pendentes').list, ['Revisar serviço da dívida: aguarda decisão humana.']);
+  assert.deepEqual(some.sections.find((s) => s.heading === 'Decisões pendentes').list, ['Da entidade, outra origem — Revisar serviço da dívida: aguarda decisão humana.']);
   assert.doesNotMatch(some.markdown, /00000000-0000/);
+});
+
+test('decisões desta investigação separadas das demais da entidade, só pela proveniência persistida', () => {
+  const r = buildDecisionBriefing({ investigation: inv, steps, label: 'Alfa', missions: [
+    { state: 'approved', objective: 'Exposição ao CDI', linked: false },
+    { state: 'proposed', objective: 'Revisar dívida DI', linked: true },
+    { state: 'proposed', objective: 'Revisar covenants' },
+    { state: 'completed', objective: 'Concluída', linked: true }
+  ] });
+  assert.deepEqual(r.sections.find((s) => s.heading === 'Decisões pendentes').list, [
+    'Desta investigação — Revisar dívida DI: aguarda decisão humana.',
+    'Da entidade, outra origem — Exposição ao CDI: aprovada, aguarda execução.',
+    'Da entidade, outra origem — Revisar covenants: aguarda decisão humana.'
+  ], 'mesmo título da investigação não cria vínculo; vínculo ausente não é vínculo');
+  assert.ok(r.csv.includes('Desta investigação — Revisar dívida DI'));
 });
 
 test('interface, Markdown e CSV coerentes: cada seção e valor aparece nos três', () => {
