@@ -187,6 +187,11 @@ await step('execução autorizada cria e verifica a tarefa; encerramento auditá
   const detail = await call(VIEWER, 'GET', `economic-missions?organization_id=${ORG}&mission_id=${mission.id}`);
   assert.deepEqual(detail.body.events.map((e) => e.event_type), ['mission_proposed', 'mission_approved', 'mission_execution_claimed', 'mission_effect_recorded', 'mission_completed']);
   assert.equal(detail.body.task.id, r.body.task.id);
+  assert.equal(detail.body.task.status, 'open');
+  psql(`update public.fin_tasks set status='done' where id='${r.body.task.id}'`);
+  const afterWork = await call(VIEWER, 'GET', `economic-missions?organization_id=${ORG}&mission_id=${mission.id}`);
+  assert.equal(afterWork.body.task.status, 'done', 'detalhe acompanha o estado atual da tarefa');
+  assert.equal(afterWork.body.mission.state, 'completed', 'o encerramento da missão continua distinto da tarefa');
 });
 await step('execução duplicada não duplica o efeito', async () => {
   assert.equal((await call(MANAGER, 'POST', 'economic-missions/execute', { organization_id: ORG, mission_id: mission.id })).body.code, 'mission_not_executable');
