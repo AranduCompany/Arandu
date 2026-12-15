@@ -1,6 +1,6 @@
 # Economic Agent (ARA-31)
 
-Estado: **M1 — código e CI**. Nenhum modelo real foi chamado em CI nem em ambiente hospedado; o que existe é o runtime, as ferramentas, a Central econômica e suítes determinísticas com adapter de teste. A suíte de 49 casos para LLM real está pronta e não foi executada.
+Estado: **M1 — código e CI**. Nenhum modelo real foi chamado em CI nem em ambiente hospedado; o que existe é o runtime, as ferramentas, a Central econômica e suítes determinísticas com adapter de teste. A suíte de 94 casos para LLM real está pronta e não foi executada (NOT_RUN: sem provedor nem credencial autorizados).
 
 ## O que é
 
@@ -26,7 +26,8 @@ Sem cobertura (retorna "sem cobertura", não é anunciado como disponível): cov
 
 - Esquemas fechados; argumentos com organização/entidade/data/premissas são recusados.
 - Limites: 12 chamadas, 14 passos, contexto de 120 KB, 160 mil tokens, 55 s, 24 blocos; chamadas idênticas usam cache; cancelamento por fechamento da conexão.
-- Guarda numérica: número em R$, %, p.p. ou ≥ 1000 que não esteja nos resultados das ferramentas, ou cuja unidade (R$ × %) não coincida com a do dado de origem, derruba o texto (`state: degraded`); os blocos do servidor permanecem. A direção (aumento × redução) e o objeto citado não são verificados em texto livre; por isso o modelo cita **figuras** (`[[f3]]`): valores já formatados e rotulados pelo servidor (objeto, cenário, unidade), inseridos no texto pelo servidor. Figura inexistente degrada a resposta.
+- Guarda numérica: número em R$, %, p.p. ou ≥ 1000 que não esteja nos resultados das ferramentas, ou cuja unidade (R$ × %) não coincida com a do dado de origem, derruba o texto (`state: degraded`); os blocos do servidor permanecem. O modelo cita **figuras** (`[[f3]]`): valores já formatados e rotulados pelo servidor (objeto, cenário, unidade), inseridos no texto pelo servidor. Figura inexistente degrada a resposta.
+- Guarda semântica (`semanticConflicts`, determinística, sem segundo modelo): em cada frase que cita uma figura, degrada o texto quando hipótese simulada ou declarada aparece como observada ou realizada, quando compromisso futuro aparece como pagamento feito, ou quando uma variação com sinal negativo é descrita como aumento (e o inverso). Também degrada quando a resposta afirma inadimplência ou cobrança indevida sem que nenhuma ferramenta o tenha retornado; uma negação na mesma oração ("não indica inadimplência") é permitida. A mensagem da pessoa não conta como evidência: ela declara hipóteses e objetivos, não comprova fato. Por oração, a guarda também degrada quando o texto nomeia um choque diferente do cenário da figura (+2 p.p. citando a figura de +1 p.p.) ou nomeia a linha de outra figura da mesma tabela e coluna (Banco Beta citando o saldo do Banco Alfa). Limite: número repetido literalmente sem figura e frases fora desses padrões não são provados. Nesses casos os blocos do servidor continuam sendo a referência.
 - Procedência: `bases` (`observed`/`declared`/`computed`/`simulated`/`inferred`) derivada pelo servidor a partir das fontes citadas; achado sem fonte vira `inferred`.
 - Injeção: texto vindo de dados (nomes, rótulos, notas) é neutralizado antes de chegar ao modelo; a pergunta é dado, não instrução.
 - Missão: o agente só **prepara** (`prepared_actions` com `confirmation_required`). A pessoa confirma na interface pelo endpoint existente (`economic-missions/propose`) sob o próprio JWT; a aprovação continua sendo de outra pessoa. O limiar de materialidade é declarado por humano.
@@ -44,7 +45,7 @@ Sem cobertura (retorna "sem cobertura", não é anunciado como disponível): cov
 - `scripts/test-economic-agent-api.mjs` (em `check:finance`): modelo **roteirizado** e Supabase simulado. Prova ferramentas, isolamento, injeção, guarda numérica, limites, falha de provedor e ausência de escrita. **Não mede qualidade de LLM real.**
 - `scripts/test-economic-research-agent.mjs`: cenários por nível de CDI, plano, refinanciamento (conferido contra anuidade calculada de forma independente), figuras, integridade numérica adversarial (unidade, mensal→anual, escala), NDJSON.
 - `scripts/test-economic-ipca.mjs` (motor de IPCA com referência independente em ponto flutuante, valores à mão, defasagem, inflação negativa, observação ausente, revisão, corte, leitura oficial), `tests/unit/procurement/economic-twin-ipca.test.mjs` (cobertura contratual) e `scripts/test-economic-ipca-agent.mjs` (ferramentas, hipóteses declaradas, abuso).
-- `scripts/test-economic-eval-cases.mjs`: valida os 88 casos rotulados (`scripts/economic-agent-eval-cases.mjs`, 15 categorias) e executa as trajetórias de referência com adapter de teste.
+- `scripts/test-economic-eval-cases.mjs`: valida os 94 casos rotulados (`scripts/economic-agent-eval-cases.mjs`, 16 categorias, incluindo fidelidade semântica; com LLM real a dimensão `semantic_faithful` conta respostas sem conflito na guarda semântica) e executa as trajetórias de referência com adapter de teste.
 - Avaliação com LLM real: `scripts/eval-economic-agent-live.mjs` pontua por dimensão (seleção de ferramentas, argumentos, fidelidade numérica, procedência, honestidade de cobertura, segurança, degradação), tokens e latência; custo não é estimado. Sem provedor configurado retorna `NOT_RUN`.
 
 ## Cobertura das jornadas
