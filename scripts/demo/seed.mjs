@@ -1101,6 +1101,37 @@ async function seedEconomicPortfolio(parent) {
       });
     }
   }
+  return entities;
+}
+
+// Investigações salvas coerentes com a carteira (ARA-53), abertas pela analista no instante real do seed: as etapas
+// são atestadas pelo servidor e não entram na linha do tempo narrativa. Só etapas determinísticas, sem modelo e sem
+// depender do CDI do dia. Missões não são semeadas: só nascem de um impacto de CDI com linha de base, que no dia do
+// corte depende da captura das 22:30 UTC (ARA-54). Nada é inventado para preencher essa lacuna.
+const DEMO_INVESTIGATIONS = [
+  { entity: 'logistics', objective_kind: 'costs', title: 'Custos financeiros da unidade logística',
+    steps: ['get_financial_costs', 'get_realized_payments', 'get_payment_divergences'], consolidate: true },
+  { entity: 'parent', objective_kind: 'debt_service', title: 'Compromissos dos próximos 12 meses',
+    steps: ['get_debt_service_profile', 'get_projected_debt_service', 'get_liquidity_commitments'], consolidate: false }
+];
+async function seedEconomicInvestigations(entities) {
+  const { rafael } = people;
+  for (const spec of DEMO_INVESTIGATIONS) {
+    const { investigation } = await post(rafael, 'economic-investigations/create', {
+      organization_id: ctx.org, legal_entity_id: entities[spec.entity], objective_kind: spec.objective_kind,
+      title: spec.title, as_of: isoDate(0), premises: {}, request_key: crypto.randomUUID()
+    });
+    let version = investigation.version;
+    for (const [tool, args] of [['plan_investigation', { goal: spec.objective_kind }], ...spec.steps.map((tool) => [tool, {}])]) {
+      const recorded = await post(rafael, 'economic-investigations/steps', { organization_id: ctx.org, investigation_id: investigation.id, version, tool, args });
+      must(Number.isInteger(recorded.version), `etapa ${tool} sem versão registrada`);
+      version = recorded.version;
+    }
+    if (spec.consolidate) {
+      await post(rafael, 'economic-investigations/transition', { organization_id: ctx.org, investigation_id: investigation.id, version,
+        action: 'consolidate', reason: 'Leitura de custos concluída para a reunião de tesouraria (DEMO sintética).' });
+    }
+  }
 }
 
 // ------------------------------------------------------------ sanidade
@@ -1218,6 +1249,16 @@ async function sanity() {
     `${portfolio.facilities.length} linha(s), cronogramas e saldos sintéticos verificados: ${seededCredits}`);
   const usdFacility = portfolio.facilities.find(row => row.name === 'Vitta DEMO — financiamento em dólar');
   const usdBalances = portfolio.balances.filter(row => row.facility_id === usdFacility?.id);
+  // ARA-53: investigações salvas com etapas atestadas; nenhuma missão semeada sem impacto de CDI com linha de base.
+  const investigationRows = [];
+  for (const entityRow of (await api(juliana, 'GET', `entities?organization_id=${org.id}`)).rows || []) {
+    const listed = await api(juliana, 'GET', `economic-investigations?organization_id=${org.id}&legal_entity_id=${entityRow.id}`);
+    investigationRows.push(...(listed.investigations || listed.rows || []));
+  }
+  const seededInvestigations = DEMO_INVESTIGATIONS.every(spec => investigationRows.some(row => row.title === spec.title
+    && row.objective_kind === spec.objective_kind && row.state === (spec.consolidate ? 'consolidated' : 'open')));
+  check('Investigações salvas coerentes com a carteira (custos consolidada, compromissos em aberto)', seededInvestigations,
+    `${investigationRows.length} investigação(ões); ${investigationRows.map(row => `${row.title}: ${row.state}`).join('; ') || 'nenhuma'}`);
   check('Exposição cambial sintética em USD com saldo e cronograma',
     usdFacility?.currency === 'USD' && usdFacility?.schedule_version === 1 && usdBalances.some(row => Number(row.outstanding_amount) > 0),
     usdFacility ? `${usdFacility.currency}; ${usdBalances.length} saldo(s) registrado(s)` : 'operação ausente');
@@ -1366,7 +1407,8 @@ async function main() {
     const { id: entity } = await post(people.helena, 'entities', {
       organization_id: ctx.org, legal_name: data.COMPANY.legal_name
     });
-    await profile.phase('seedEconomicPortfolio', () => seedEconomicPortfolio(entity));
+    const economicEntities = await profile.phase('seedEconomicPortfolio', () => seedEconomicPortfolio(entity));
+    await profile.phase('seedEconomicInvestigations', () => seedEconomicInvestigations(economicEntities));
     const monitorPath = `economic-twin/di-monitor?organization_id=${ctx.org}&legal_entity_id=${entity}`;
     const policy = await post(people.helena, monitorPath, { enabled: false });
     const monitor = await api(people.helena, 'GET', monitorPath);
