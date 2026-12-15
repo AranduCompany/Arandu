@@ -226,7 +226,8 @@ export function investigationsPanel({ ctx, scope, declared }) {
       if (!target || !reference.value || !compared.value) { result.replaceChildren(mutedText('Selecione uma etapa em cada investigação.')); return; }
       result.replaceChildren(loading('Comparando evidências…'));
       try {
-        const { comparison: c } = await ctx.send(`${RESOURCE}/compare`, { organization_id: scope().organization_id, reference_id: info.id, reference_version: info.version, reference_seq: Number(reference.value), compared_id: target.investigation.id, compared_version: target.investigation.version, compared_seq: Number(compared.value) });
+        const chosen = { reference_seq: Number(reference.value), compared_id: target.investigation.id, compared_version: target.investigation.version, compared_seq: Number(compared.value) };
+        const { comparison: c } = await ctx.send(`${RESOURCE}/compare`, { organization_id: scope().organization_id, reference_id: info.id, reference_version: info.version, ...chosen });
         result.replaceChildren(
           el('p', { class: 'callout callout-info compact' }, [textSpan(c.comparable ? (c.classification === 'same_cutoff_revision_possible' ? 'Mesmo corte: a diferença pode refletir alteração ou revisão dos registros.' : 'Cortes diferentes: diferença entre registros, sem atribuição de causa.') : 'Não comparável: não foi calculada diferença.')]),
           ...c.reasons.map((reason) => el('p', { class: 'muted', text: reason })),
@@ -236,7 +237,11 @@ export function investigationsPanel({ ctx, scope, declared }) {
           ...c.evidence.flatMap((e) => (e.sources || []).map((source) => mutedText(`Fonte de ${e.title}: ${source.label || 'Fonte registrada'}`))),
           ...(c.source_changed ? [mutedText('As referências de fonte registradas são diferentes; isso não comprova uma revisão.')] : []),
           ...c.metrics.map((m) => el('p', { text: `${m.label} (${m.currency}): referência ${m.reference} · comparada ${m.compared} · diferença ${m.difference}` })),
-          mutedText(c.note)
+          mutedText(c.note),
+          // O briefing refaz a comparação no servidor a partir dos mesmos identificadores; nenhum valor sai daqui.
+          ...(info.state === 'consolidated' ? [el('a', { class: 'btn btn-secondary', 'data-testid': 'briefing-with-comparison', download: 'briefing-decisao-comparacao.md',
+            href: `/api/finance/${RESOURCE}?${params({ investigation_id: info.id, format: 'briefing-markdown', ...Object.fromEntries(Object.entries(chosen).map(([k, v]) => [k, String(v)])) })}` },
+          [icon('download'), el('span', { class: 'btn-label', text: 'Briefing de decisão com esta comparação (.md)' })])] : [])
         );
       } catch (error) { result.replaceChildren(errorState({ title: 'Não foi possível comparar', error })); }
     };
