@@ -118,8 +118,8 @@ modelo de IA nem do CDI do dia.
 
 | Investigação | Entidade | Etapas | Estado |
 | --- | --- | --- | --- |
-| Custos financeiros da unidade logística | Vitta Logística | plano, custos observados, pagamentos realizados, divergências de principal | Consolidada |
-| Compromissos dos próximos 12 meses | Vitta Foods (controladora) | plano, perfil do principal, serviço projetado, compromissos de liquidez | Em aberto |
+| Custos financeiros da unidade logística | Vitta Logística | plano e as seis etapas executáveis: custos observados, pagamentos realizados, divergências de principal, desempenho do custo pago, serviço projetado, operações | Consolidada |
+| Compromissos dos próximos 12 meses | Vitta Foods (controladora) | plano e as cinco etapas executáveis: perfil do principal, serviço projetado, pagamentos realizados, compromissos de liquidez, estrutura de capital; cenários de CDI aguardam hipótese declarada | Em aberto |
 
 O seed não cria missões. Uma missão só nasce de um impacto de CDI com linha de
 base. No dia do corte, essa linha de base depende da captura das 22:30 UTC

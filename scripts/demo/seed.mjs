@@ -1106,13 +1106,16 @@ async function seedEconomicPortfolio(parent) {
 
 // Investigações salvas coerentes com a carteira (ARA-53), abertas pela analista no instante real do seed: as etapas
 // são atestadas pelo servidor e não entram na linha do tempo narrativa. Só etapas determinísticas, sem modelo e sem
-// depender do CDI do dia. Missões não são semeadas: só nascem de um impacto de CDI com linha de base, que no dia do
+// depender do CDI do dia; cada uma executa as etapas executáveis do seu plano (os cenários de CDI ficam à espera de
+// hipótese declarada). Missões não são semeadas: só nascem de um impacto de CDI com linha de base, que no dia do
 // corte depende da captura das 22:30 UTC (ARA-54). Nada é inventado para preencher essa lacuna.
 const DEMO_INVESTIGATIONS = [
   { entity: 'logistics', objective_kind: 'costs', title: 'Custos financeiros da unidade logística',
-    steps: ['get_financial_costs', 'get_realized_payments', 'get_payment_divergences'], consolidate: true },
+    steps: ['get_financial_costs', 'get_realized_payments', 'get_payment_divergences', 'get_financial_performance', 'get_projected_debt_service', 'get_facilities'],
+    consolidate: true },
   { entity: 'parent', objective_kind: 'debt_service', title: 'Compromissos dos próximos 12 meses',
-    steps: ['get_debt_service_profile', 'get_projected_debt_service', 'get_liquidity_commitments'], consolidate: false }
+    steps: ['get_debt_service_profile', 'get_projected_debt_service', 'get_realized_payments', 'get_liquidity_commitments', 'get_capital_structure'],
+    consolidate: false }
 ];
 async function seedEconomicInvestigations(entities) {
   const { rafael } = people;
