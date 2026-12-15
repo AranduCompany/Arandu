@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {missionOutcome} from '../../lib/finance/economic-mission-outcome.mjs';
 
 // Missão econômica supervisionada (ARA-43) pela interface: leitura calculada → proposta com
 // limite de materialidade → aprovação da versão exibida → execução → resultado verificado e
@@ -71,7 +72,7 @@ async function setup(page,extra=[]){
     }
     if(path==='economic-missions'&&request.method()==='GET'){
       const queue=[...(url.searchParams.get('queue')==='decisions'?extra:[]),...(mission?[mission]:[])];
-      data=url.searchParams.has('mission_id')?{mission,events,task:mission?.task_id?{id:TASK,title:plan.action.task_title,status:'open'}:null}
+      data=url.searchParams.has('mission_id')?{mission,events,task:mission?.task_id?{id:TASK,title:plan.action.task_title,status:'open'}:null,outcome:missionOutcome({mission,task:mission?.task_id?{status:'open'}:null,notes:1,payments:null,today:'2026-12-15'})}
         :url.searchParams.get('queue')==='decisions'?{rows:queue.filter(row=>row.state==='proposed')}:{rows:mission?[mission]:[]};
     }
     if(path==='economic-missions/propose'){
@@ -133,7 +134,13 @@ test('propor, aprovar a versão exibida, executar e ver o resultado verificado e
   await main.locator('details.mission-item').first().getByRole('button',{name:'Executar ação aprovada'}).click();
   const done=main.locator('details.mission-item').first();
   await expect(done.locator('summary').getByText('Concluída com resultado verificado')).toBeVisible();
-  await expect(done).toContainText('Estado atual da tarefa: Aberta. O resultado econômico não foi apurado por esta missão.');
+  await expect(done).toContainText('Estado atual da tarefa: Aberta.');
+  const result=done.getByRole('region',{name:'Resultado da missão'});
+  await expect(result).toContainText('Tarefa ainda aberta.');
+  await expect(result).toContainText('1 registro(s) da equipe na tarefa. São declarações; não medem resultado.');
+  await expect(result).toContainText('Resultado econômico observado');
+  await expect(result).toContainText('Resultado econômico não apurado.');
+  await expect(result).toContainText('Benefício atribuível à missão');
   await expect(done.getByText('A tarefa de revisão foi criada e conferida no registro de tarefas.')).toBeVisible();
   await expect(done.getByRole('link',{name:'Abrir a tarefa de revisão'})).toBeVisible();
   const notes=done.getByRole('region',{name:'Registros da revisão'});
