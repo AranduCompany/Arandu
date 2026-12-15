@@ -88,13 +88,17 @@ for (let n = 0; n < 50; n++) {
 
 // Fixture rotulada: CDI diário sintético constante (0,05% a.d.) para a janela pedida.
 const realFetch = globalThis.fetch;
+// Gancho de teste: permite simular mudança da fonte ou da investigação entre duas leituras do mesmo pedido.
+let bcbHook = null; let bcbCalls = 0;
 globalThis.fetch = async (url, init) => {
   if (String(url).startsWith('https://api.bcb.gov.br/')) {
+    bcbCalls += 1;
+    const forced = bcbHook ? await bcbHook(bcbCalls) : null;
     const params = new URL(String(url)).searchParams;
     const iso = (value) => value.split('/').reverse().join('-');
     const rows = [];
     for (let d = new Date(`${iso(params.get('dataInicial'))}T00:00:00Z`); d <= new Date(`${iso(params.get('dataFinal'))}T00:00:00Z`); d = new Date(d.getTime() + 86400000)) {
-      if (d.getUTCDay() % 6) rows.push({ data: d.toISOString().slice(0, 10).split('-').reverse().join('/'), valor: '0.050000' });
+      if (d.getUTCDay() % 6) rows.push({ data: d.toISOString().slice(0, 10).split('-').reverse().join('/'), valor: forced ?? '0.050000' });
     }
     return Response.json(rows);
   }
@@ -643,6 +647,32 @@ await step('investigação → missão: etapa sem resultado ou adulterada é rec
   assert.equal((await fromInv(ANALYST, inv.id, cdiSeq2)).body.code, 'step_evidence_tampered', 'hash trocado junto não reproduz');
   psql(`set session_replication_role = replica; update public.fin_economic_investigation_steps set result_hash = '${JSON.parse(before).result_hash}' where investigation_id='${inv.id}' and seq=${cdiSeq2}`);
   assert.equal(Number(psql(`select count(*) from public.fin_economic_missions where legal_entity_id='${ENT3}'`)), 0);
+});
+await step('investigação → missão: fonte ou investigação alteradas entre a reprodução e a proposta são recusadas', async () => {
+  // Fonte: a segunda leitura (cálculo da missão) vê outro CDI que a reprodução.
+  let first = null;
+  bcbHook = async (n) => { first ??= n; return n > first ? '0.060000' : null; };
+  try { assert.equal((await fromInv(ANALYST, inv.id, cdiSeq)).body.code, 'mission_reading_diverged'); } finally { bcbHook = null; }
+  // Investigação: premissas trocadas por outra pessoa durante a leitura da missão.
+  first = null; let changed = false;
+  bcbHook = async (n) => {
+    first ??= n;
+    if (n > first && !changed) {
+      changed = true;
+      const { investigation } = await invDetail(inv.id);
+      const r = await call(MANAGER, 'POST', 'economic-investigations/premises', { organization_id: ORG, investigation_id: inv.id, version: investigation.version,
+        premises: { premises: { [FACILITY3]: { ...invPremises.premises[FACILITY3], source: 'alterada em paralelo' } } } });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+    }
+    return null;
+  };
+  try { assert.equal((await fromInv(ANALYST, inv.id, cdiSeq)).body.code, 'investigation_version_conflict'); } finally { bcbHook = null; }
+  assert.equal(Number(psql(`select count(*) from public.fin_economic_missions where legal_entity_id='${ENT3}'`)), 0, 'nenhuma proposta com proveniência incompatível');
+  // Volta às premissas da etapa para o restante da suíte: registra de novo a etapa de choque.
+  const { investigation } = await invDetail(inv.id);
+  assert.equal((await call(ANALYST, 'POST', 'economic-investigations/premises', { organization_id: ORG, investigation_id: inv.id, version: investigation.version, premises: invPremises })).status, 200);
+  cdiSeq = await invStep(inv.id, 'calculate_cdi_impact', { shock_pp: '1' });
+  cdiSeq2 = await invStep(inv.id, 'calculate_cdi_impact', { shock_pp: '1' });
 });
 await step('investigação → missão: proposta com proveniência atestada pelo servidor', async () => {
   const r = await fromInv(ANALYST, inv.id, cdiSeq);
