@@ -8,7 +8,7 @@ import { el, icon, formatDate, formatDateTime, textSpan } from '../core.js';
 import { card, button, field, emptyState, errorState, loading, tag, confirmDialog, promptDialog, toast, toastError, mutedText } from '../ui.js';
 import { renderBlock, basisTag } from './economic-blocks.js';
 import {
-  OBJECTIVE_LABEL, ACTION_LABEL, VERIFY_LABEL, toolLabel, objectiveLabel, stateLabel, statusLabel, planArgs, actionsFor, canRunNext,
+  OBJECTIVE_LABEL, ACTION_LABEL, VERIFY_LABEL, toolLabel, objectiveLabel, stateLabel, statusLabel, planArgs, journeyTitle, journeyIdentity, actionsFor, canRunNext,
   freshnessText, uncheckedText, consolidationText, shortHash, needsReload
 } from '../../../lib/finance/economic-investigation-copy.mjs';
 
@@ -266,5 +266,34 @@ export function investigationsPanel({ ctx, scope, declared }) {
     ]);
   }
 
-  return { node: root, refresh: showList, showing: () => Boolean(detail) };
+  // Jornada vinda da conversa: abre (ou reaproveita) a investigação com o mesmo objetivo, entidade, corte e premissas
+  // declaradas e pede o plano ao servidor. Nada da resposta da conversa é gravado.
+  const journeyKeys = new Map();
+  // `origin`: escopo e premissas da análise que gerou o botão, capturados quando a pergunta foi feita, não no clique.
+  // Trocar entidade, data ou premissas depois da resposta não muda o que é salvo a partir dela.
+  async function startJourney(journey, origin = { scope: scope(), premises: declared() }) {
+    const s = origin.scope;
+    const premises = origin.premises ?? {};
+    const identity = journeyIdentity(journey, s, premises);
+    if (!journeyKeys.has(identity)) journeyKeys.set(identity, crypto.randomUUID());
+    root.replaceChildren(card({ title: journey.title, body: [loading('Abrindo a investigação…')] }));
+    const create = () => ctx.send(`${RESOURCE}/create`, { organization_id: s.organization_id, legal_entity_id: s.legal_entity_id, objective_kind: journey.kind,
+      title: journeyTitle(journey, s.as_of), as_of: s.as_of, premises, request_key: journeyKeys.get(identity) });
+    try {
+      let result;
+      try { result = await create(); } catch (error) {
+        // A chave já foi usada com conteúdo diferente no servidor: nunca reaproveitar; abrir outra investigação.
+        if (error.code !== 'investigation_conflict') throw error;
+        journeyKeys.set(identity, crypto.randomUUID());
+        result = await create();
+      }
+      await openInvestigation(result.investigation.id);
+      // Investigação reaproveitada já consolidada ou cancelada: é recuperada como registro, sem etapa nova.
+      if (detail?.investigation.state === 'open' && !detail.steps.some((step) => step.tool === 'plan_investigation' && step.premises_version === detail.investigation.premises_version)) {
+        await runTool('plan_investigation', planArgs(journey.kind));
+      }
+    } catch (error) { root.replaceChildren(errorState({ title: 'Não foi possível abrir a investigação', error, onRetry: () => startJourney(journey, origin) })); }
+  }
+
+  return { node: root, refresh: showList, showing: () => Boolean(detail), startJourney };
 }
