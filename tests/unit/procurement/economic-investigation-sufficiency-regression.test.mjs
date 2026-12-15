@@ -28,3 +28,15 @@ test('dependência ausente do plano não desaparece da suficiência', () => {
   assert.deepEqual(r.steps[0].waiting_on, ['get_facilities']);
   assert.equal(r.sufficiency.complete, false);
 });
+
+test('uma hipótese diferente não satisfaz o plano nem encobre uma reexecução malsucedida', () => {
+  const tool = 'compare_cdi_scenarios';
+  const args = { scenarios: [{ shock_pp: '2', label: 'Alta' }] };
+  const specific = { ...plan, result: { data: { steps: [{ ...p(tool), args }] } } };
+  const wrong = run(2, tool, 'ok', { scenarios: [{ shock_pp: '1', label: 'Alta' }] });
+  const exact = run(3, tool, 'ok', { scenarios: [{ label: 'Alta', shock_pp: '2' }] });
+  const check = (...steps) => nextSteps({ premises_version: 1 }, [specific, ...steps]).steps[0].outcome;
+  assert.equal(check(wrong), 'pending');
+  assert.equal(check(wrong, exact), 'complete');
+  assert.equal(check(wrong, exact, run(4, tool, 'error', args)), 'error');
+});
