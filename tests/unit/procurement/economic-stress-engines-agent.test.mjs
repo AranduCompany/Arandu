@@ -101,3 +101,29 @@ test('covenant × EBITDA: título inexistente não calcula', async () => {
   assert.equal(result.error, 'covenant_not_found');
   assert.deepEqual(result.data.registered_titles, ['Cobertura de juros']);
 });
+
+test('briefing: custo pago, divergência e concentração só com registros, sem alerta inventado', async () => {
+  const { buildBriefing } = await import('../../../lib/api/domains/finance-economic-agent.mjs');
+  h.reset();
+  state.facilities.forEach((f) => { f.schedule_version = 1; });
+  state.balances.length = 0;
+  state.balances.push({ facility_id: h.FAC_CDI, organization_id: ORG, as_of: TODAY, recorded_at: `${TODAY}T12:00:00Z`, outstanding_amount: '1000000.00' });
+  const scope = { org: ORG, entity: ENT, asOf: TODAY, label: 'Sintética' };
+  const empty = await buildBriefing('user-jwt', scope);
+  assert.ok(!empty.facts.some((f) => ['paid_cost', 'payment_divergence'].includes(f.kind)), 'sem pagamento lançado não há fato de custo pago nem de divergência');
+  state.repayments.push(
+    { facility_id: h.FAC_CDI, schedule_version: 1, due_on: monthStart(1), principal_amount: '1000.00' },
+    { facility_id: h.FAC_CDI, schedule_version: 1, due_on: monthsAhead(1), principal_amount: '250000.00' },
+    { facility_id: h.FAC_CDI, schedule_version: 1, due_on: monthsAhead(2), principal_amount: '750000.00' });
+  state.payments.push(pay({ facility_id: h.FAC_CDI, competence: monthStart(1), paid_on: monthStart(1), principal_amount: '900.00', interest_amount: '50.00' }));
+  const b = await buildBriefing('user-jwt', scope);
+  const byKind = Object.fromEntries(b.facts.map((f) => [f.kind, f]));
+  assert.match(byKind.paid_cost.value, /50,00/);
+  assert.match(byKind.paid_cost.detail, /Principal amortizado fica fora do custo/);
+  assert.match(byKind.paid_cost.detail, /não são zero/);
+  assert.match(byKind.payment_divergence.value, /1 diferença\(s\) confirmada\(s\)/);
+  assert.match(byKind.payment_divergence.detail, /não é, por si, cobrança indevida/);
+  assert.match(byKind.commitment_concentration.detail, /não indica cobertura nem falta de caixa/);
+  assert.ok(Object.values(byKind).every((f) => f.investigate.length > 10 && ['observed', 'declared'].includes(f.basis)));
+  assert.equal(state.writes, 0);
+});
