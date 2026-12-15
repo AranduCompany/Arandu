@@ -199,7 +199,7 @@ const nextAll=[
   {n:2,tool:'get_payment_divergences',competence:'Cost Intelligence',why:'Divergências entre principal pago e cronograma',ready:false,note:'Nenhum pagamento realizado lançado para a entidade.',done:false,needs_input:false},
   {n:3,tool:'compare_cdi_scenarios',competence:'Scenario & Stress Testing',why:'Choques de CDI declarados',ready:true,note:null,done:false,needs_input:true}
 ];
-async function mockInvestigations(page,{conflictOnce=false}={}){
+async function mockInvestigations(page,{conflictOnce=false,createConflictOnce=false}={}){
   const db={rows:[],steps:[],state:'open',version:1,premisesVersion:1,calls:[],verifyOutcome:'diverged'};
   const info=()=>({id:INV,organization_id:ORG,legal_entity_id:ENT,objective_kind:'costs',title:'Custos do semestre',as_of:'2026-12-14',state:db.state,version:db.version,premises:{},premises_version:db.premisesVersion,consolidation:db.state==='consolidated'?{steps:db.steps.length,ok:db.steps.filter(s=>s.status==='ok').length,no_coverage:0,error:0,stale_premises:0,results_digest:HASH}:null,cancel_reason:null,created_at:'2026-12-14T11:00:00Z',updated_at:'2026-12-14T12:05:00Z'});
   let conflict=conflictOnce;
@@ -220,6 +220,9 @@ async function mockInvestigations(page,{conflictOnce=false}={}){
     const body=request.postDataJSON();
     db.calls.push({sub,body});
     if(sub==='create'){
+      if(createConflictOnce){createConflictOnce=false;return json(409,{error:'Já existe uma investigação com esta chave e conteúdo diferente.',code:'investigation_conflict'});}
+      if(db.rows.length&&db.lastKey===body.request_key)return json(200,{ok:true,created:false,reused:true,investigation:info()});
+      db.lastKey=body.request_key;
       db.rows=[{id:INV,objective_kind:body.objective_kind,title:body.title,as_of:body.as_of,state:'open',version:1,premises_version:1,created_at:'2026-12-14T11:00:00Z',updated_at:'2026-12-14T12:05:00Z'}];
       return json(201,{ok:true,created:true,reused:false,investigation:info()});
     }
@@ -298,6 +301,25 @@ test('investigações salvas: abrir, planejar, executar, ler lacunas e defasagem
   await expect(main.getByText(/2 de 2 etapas com resultado/)).toBeVisible();
   await expect(main.getByRole('button',{name:'Consolidar'})).toHaveCount(0);
   await expect(main.getByRole('button',{name:'Executar'})).toHaveCount(0);
+  await expect(main.getByRole('link',{name:'Relatório do CFO (.csv)'})).toHaveAttribute('href',/format=cfo-csv/);
+});
+
+test('trabalho completo continua como investigação salva: refaz o plano no servidor e não copia a resposta',async({page})=>{
+  const calls=await setup(page);
+  const db=await mockInvestigations(page);
+  await open(page);
+  const main=page.locator('#main');
+  await main.getByRole('button',{name:'Investigue a evolução dos custos financeiros.'}).click();
+  await expect(main.getByText('Um choque de 1 ponto percentual')).toBeVisible();
+  expect(calls.asks.length).toBe(1);
+  await main.getByRole('button',{name:'Continuar como investigação salva'}).click();
+  await expect(main.getByRole('heading',{name:/1\. /})).toBeVisible();
+  expect(db.calls[0]).toMatchObject({sub:'create',body:{objective_kind:'costs',premises:{}}});
+  expect(db.calls[0].body.title).toMatch(/^Custos financeiros · corte em \d{2}\/\d{2}\/\d{4}$/);
+  expect(db.calls[1]).toMatchObject({sub:'steps',body:{tool:'plan_investigation',args:{goal:'costs'}}});
+  expect(JSON.stringify(db.calls)).not.toContain('Um choque de 1 ponto percentual');
+  expect(db.calls.length).toBe(2);
+  expect(calls.asks.length).toBe(1);
 });
 
 test('investigações salvas: conflito de versão recarrega em vez de sobrescrever',async({page})=>{
@@ -336,6 +358,27 @@ test('investigações salvas indisponíveis no ambiente: aviso claro e a convers
   await openSaved(page);
   const main=page.locator('#main');
   await expect(main.getByText('Investigações salvas indisponíveis neste ambiente')).toBeVisible();
-  await main.getByRole('button',{name:'Conversa'}).click();
+  await main.getByRole('button',{name:'Conversa',exact:true}).click();
   await expect(main.getByLabel('Pergunta')).toBeVisible();
+});
+
+test('continuar como investigação: repetir o clique reaproveita; consolidada é recuperada sem etapa nova; conflito abre outra',async({page})=>{
+  await setup(page);
+  const db=await mockInvestigations(page,{createConflictOnce:true});
+  await open(page);
+  const main=page.locator('#main');
+  await main.getByRole('button',{name:'Investigue a evolução dos custos financeiros.'}).click();
+  await main.getByRole('button',{name:'Continuar como investigação salva'}).click();
+  await expect(main.getByRole('heading',{name:/1\. /})).toBeVisible();
+  const creates=()=>db.calls.filter(c=>c.sub==='create');
+  expect(creates().length).toBe(2);
+  expect(creates()[1].body.request_key).not.toBe(creates()[0].body.request_key);
+  const key=creates()[1].body.request_key;
+  db.state='consolidated';
+  await main.getByRole('button',{name:'Conversa',exact:true}).click();
+  await main.getByRole('button',{name:'Continuar como investigação salva'}).click();
+  await expect(main.getByText('Consolidada',{exact:true}).first()).toBeVisible();
+  expect(creates().length).toBe(3);
+  expect(creates()[2].body.request_key).toBe(key);
+  expect(db.calls.filter(c=>c.sub==='steps').length).toBe(1);
 });
