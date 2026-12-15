@@ -1563,7 +1563,7 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 .eco-center{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:var(--s6);align-items:start}
 .eco-main{display:grid;gap:var(--s4);min-width:0}
 .eco-main>*{min-width:0}
-.eco-scenario{border:1px solid var(--border);border-radius:var(--r-md);padding:var(--s3);display:grid;gap:var(--s3)}
+.eco-scenario{margin-top:var(--s3);border:1px solid var(--border);border-radius:var(--r-md);padding:var(--s3);display:grid;gap:var(--s3)}
 .eco-scenario legend{padding:0 var(--s2);font-size:var(--fs-sm);font-weight:600;color:var(--text-secondary)}
 .eco-scope{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:var(--s4)}
 .eco-aside{display:grid;gap:var(--s4);min-width:0}
