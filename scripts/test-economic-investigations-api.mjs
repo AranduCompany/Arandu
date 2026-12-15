@@ -288,6 +288,42 @@ await step('comparação: resultados atestados, versões e isolamento', async ()
   assert.equal((await call(OUTSIDER, 'POST', 'economic-investigations/compare', { ...payload, organization_id: OTHER_ORG })).status, 404);
 });
 
+await step('briefing com comparação: recalculada no servidor; parâmetros parciais, versão velha e outra organização recusados', async () => {
+  const records = [];
+  for (const n of [8103, 8104]) {
+    const made = await create(ANALYST, { title: `Briefing comparado ${n}`, request_key: ID(n) });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const i = made.body.investigation;
+    const run = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: i.id, version: i.version, tool: 'get_debt_concentration', args: {} });
+    assert.equal(run.status, 201, JSON.stringify(run.body));
+    records.push((await call(VIEWER, 'GET', `economic-investigations?organization_id=${ORG}&investigation_id=${i.id}`)).body.investigation);
+  }
+  const done = await call(ANALYST, 'POST', 'economic-investigations/transition', { organization_id: ORG, investigation_id: records[0].id, version: records[0].version, action: 'consolidate' });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  const { Readable: R } = await import('node:stream');
+  const briefing = async (user, query) => {
+    const out = { statusCode: 200, headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(v) { this.text = v; } };
+    try {
+      await handleFinance(Object.assign(R.from([]), { method: 'GET', url: `/api/finance/economic-investigations?organization_id=${ORG}&investigation_id=${records[0].id}&format=briefing-markdown${query}`, headers: {} }), out, 'economic-investigations',
+        { requireUser: async () => ({ user: { id: user }, accessToken: jwt(user), headers: {} }), enforceRateLimit: async () => {} });
+    } catch (error) { out.statusCode = error.status ?? 500; out.code = error.code; }
+    if (out.statusCode >= 400 && !out.code) { try { out.code = JSON.parse(out.text).code; } catch { /* corpo não JSON */ } }
+    return out;
+  };
+  const full = `&reference_seq=1&compared_id=${records[1].id}&compared_version=${records[1].version}&compared_seq=1`;
+  const ok = await briefing(VIEWER, full);
+  assert.equal(ok.statusCode, 200, String(ok.text).slice(0, 300));
+  assert.match(ok.text, /## Comparação entre investigações[\s\S]*Referência \(esta investigação\): "Briefing comparado 8103"[\s\S]*Comparada: "Briefing comparado 8104"[\s\S]*diferença registrada R\$\s0,00[\s\S]*sem atribuição de causa/);
+  assert.doesNotMatch(ok.text, /undefined|NaN/);
+  // Sem parâmetros: o briefing não ganha a seção.
+  assert.doesNotMatch((await briefing(VIEWER, '')).text, /Comparação entre investigações/);
+  // Parcial ou com valor do cliente: recusado, nunca completado.
+  assert.equal((await briefing(VIEWER, `&reference_seq=1&compared_id=${records[1].id}`)).code, 'invalid_briefing_comparison');
+  assert.equal((await briefing(VIEWER, full.replace('compared_seq=1', 'compared_seq=1.5'))).code, 'invalid_briefing_comparison');
+  assert.equal((await briefing(VIEWER, full.replace(`compared_version=${records[1].version}`, 'compared_version=1'))).code, 'investigation_version_conflict');
+  assert.ok([403, 404].includes((await briefing(OUTSIDER, full)).statusCode));
+});
+
 await step('contagem exata do PostgREST detecta tarifas truncadas abaixo do limite', async () => {
   psql(`insert into public.fin_fee_observations(organization_id, contract_id, legal_entity_id, provider_id, service, charging_unit, currency, period_start, period_end, observed_amount, source_type, source_reference, evidence_reference, owner_id, dedupe_key)
     values ('${ORG}', '${CONTRACT}', '${ENT}', '${PROVIDER}', 'Tarifa A', 'one_off', 'BRL', '${today}', '${today}', 12, 'manual', 'teste A', 'teste A', '${ANALYST}', 'teste A'),
