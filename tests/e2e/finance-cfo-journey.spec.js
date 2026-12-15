@@ -1,0 +1,110 @@
+import {test,expect} from '@playwright/test';
+import {missionOutcome} from '../../lib/finance/economic-mission-outcome.mjs';
+
+// Jornada do CFO entre telas (ARA-31): Central → missão → investigação de origem. A API é SIMULADA com dados sintéticos;
+// isto prova a navegação e a apresentação, não as regras de acesso. Escopo por organização/entidade, RLS e proveniência
+// são provados em PostgreSQL e PostgREST reais (scripts/test-economic-missions-api.mjs).
+
+const ORG='00000000-0000-4000-8000-000000000001';
+const ENT='00000000-0000-4000-8000-0000000000e1';
+const ENT2='00000000-0000-4000-8000-0000000000e2';
+const INV='00000000-0000-4000-8000-0000000000f7';
+const PENDING='00000000-0000-4000-8000-0000000000a1';
+const OTHER='00000000-0000-4000-8000-0000000000a2';
+const DONE='00000000-0000-4000-8000-0000000000a3';
+const TASK='00000000-0000-4000-8000-0000000000b3';
+const ME='00000000-0000-4000-8000-0000000000c1';
+const UUID=/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+const ISO_TIMESTAMP=/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+const link={id:INV,objective_kind:'debt_service',title:'Serviço da dívida sob alta do CDI',state:'consolidated',version:3,as_of:'2026-12-14',premises_version:2,premises_hash:'a'.repeat(64),
+  step_seq:2,step_id:'00000000-0000-4000-8000-0000000000f8',tool:'calculate_cdi_impact',args:{shock_pp:'1'},result_hash:'b'.repeat(64),computed_at:'2026-12-14T12:00:00Z',coverage:'complete',coverage_gaps:[],methodologies:['economic-impact-read-v1'],sources:[],
+  reproduced:true,reproduction_hash:'c'.repeat(64),reproduction_basis:'same_premises',eligibility:'calculate_cdi_impact',confirmed_by:ME};
+const plan={objective:'Revisar a dívida indexada ao CDI',problem:{statement:'Choque declarado de 1 p.p. altera as parcelas estimadas.'},materiality:{threshold_amount:'50000.00',threshold_source:'Política de tesouraria'},
+  estimates:{delta_installments:'60000.00',delta_interest:'60000.00',horizon_months:12},alternatives:[],proposal:{alternative:'internal_review_task'},action:{task_title:'Revisar dívida DI'},assumptions:[],missing_information:[]};
+const mission={id:DONE,organization_id:ORG,legal_entity_id:ENT,state:'completed',version:5,objective:plan.objective,plan,plan_hash:'d'.repeat(64),as_of:'2026-12-14',proposed_by:ME,proposed_at:'2026-10-01T12:00:00Z',
+  decided_by:ME,decided_at:'2026-10-01T13:00:00Z',closed_at:'2026-10-01T14:00:00Z',task_id:TASK,closed_reason:'effect_verified',evidence:{task_id:TASK,task_created_at:'2026-10-01T14:00:00Z',verified_at:'2026-10-01T14:00:00Z'},
+  origin:{investigation:link},origin_kind:'manual'};
+const briefing={ok:true,model_used:false,entity:'Entidade Alfa',as_of:'2026-12-14',monitor:{enabled:true,note:null},material_events:[],
+  pending_decisions:[
+    {mission_id:PENDING,legal_entity_id:ENT,objective:'Revisar a exposição ao CDI',entity_scope:'entity',origin_label:'Proposta de investigação',investigation_title:'Serviço da dívida sob alta do CDI',priority:'high',origin:'manual'},
+    {mission_id:OTHER,legal_entity_id:ENT2,objective:'Revisar a dívida da controlada',entity_scope:'other_entity',origin_label:'Proposta manual',investigation_title:null,priority:null,origin:'manual'}],
+  pending_decisions_total:2,pending_decisions_entity:1,in_flight:[],
+  recent_results:[
+    {mission_id:DONE,legal_entity_id:ENT,objective:plan.objective,origin_label:'Proposta de investigação',investigation_title:'Serviço da dívida sob alta do CDI',closed_at:'2026-10-01T14:00:00Z',task_id:TASK,task_status:'done',review_notes:1,observed_status:'measured',attribution_status:'not_established'},
+    {mission_id:'00000000-0000-4000-8000-0000000000a4',legal_entity_id:ENT,objective:'Revisar covenants',origin_label:'Proposta manual',investigation_title:null,closed_at:'2026-11-01T14:00:00Z',task_id:null,task_status:null,review_notes:null,observed_status:null,attribution_status:null}],
+  facts:[],suggestions:[],boundary:'Resumo determinístico dos eventos e missões já registrados. Não é recomendação nem previsão.'};
+
+async function setup(page){
+  await page.route('**/api/finance/**',async route=>{
+    const request=route.request();
+    const url=new URL(request.url());
+    const path=url.pathname.replace('/api/finance/','');
+    let data={rows:[]};
+    if(path==='organizations')data={rows:[{id:ORG,kind:'BUYER',legal_name:'Empresa Teste Ltda'}]};
+    if(path==='overview')data={organization:{id:ORG,kind:'BUYER',legal_name:'Empresa Teste Ltda'},providers:[],contracts:[],rfqs:[],tasks:[]};
+    if(path==='members')data={rows:[{user_id:ME,role:'finance_manager',display_name:'Gestora Teste'}],viewer_id:ME};
+    if(path==='entities')data={rows:[{id:ENT,name:'Entidade Alfa',legal_name:'Entidade Alfa Ltda',status:'active'},{id:ENT2,name:'Entidade Beta',legal_name:'Entidade Beta Ltda',status:'active'}],scope:'group',can_admin:true,base_currency:'BRL'};
+    if(path==='economic-agent/status')data={available:false,notice:'Nenhum modelo de IA está habilitado neste ambiente.'};
+    if(path==='economic-agent/briefing')data=briefing;
+    if(path==='economic-investigations')data={investigations:[],objective_kinds:[]};
+    if(path==='economic-missions'){
+      const entity=url.searchParams.get('legal_entity_id');
+      data=url.searchParams.has('mission_id')
+        ?{mission,events:[],task:{id:TASK,title:'Revisar dívida DI',status:'done'},outcome:missionOutcome({mission,task:{status:'done'},notes:1,payments:null,today:'2026-12-15'})}
+        :url.searchParams.get('queue')==='decisions'?{rows:[]}:{rows:entity===ENT?[mission]:[]};
+    }
+    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,...data})});
+  });
+}
+
+test('Central: decisões desta e de outra entidade, origem na investigação e missão concluída sem benefício atribuído',async({page})=>{
+  await setup(page);
+  await page.goto('/finance/economic-center.html');
+  const aside=page.locator('#main');
+  const pending=aside.getByTestId('center-pending-decision');
+  await expect(pending).toHaveCount(2);
+  await expect(aside.getByText('2 aguardando no grupo; 1 desta entidade')).toBeVisible();
+  await expect(pending.nth(0).getByText('Esta entidade')).toBeVisible();
+  await expect(pending.nth(0).getByText('Da investigação "Serviço da dívida sob alta do CDI".')).toBeVisible();
+  await expect(pending.nth(1).getByText('Outra entidade')).toBeVisible();
+  // Cada decisão leva à missão na entidade DELA, não à entidade selecionada na Central.
+  await expect(pending.nth(1).getByRole('link',{name:'Revisar a dívida da controlada'})).toHaveAttribute('href',`/finance/economic-impact.html?entidade=${ENT2}&missao=${OTHER}`);
+  await expect(aside.getByText('Aprovar é uma decisão humana')).toBeVisible();
+  const done=aside.getByTestId('center-recent-result');
+  await expect(done.nth(0)).toContainText('Tarefa interna concluída pela equipe. 1 registro(s) de revisão. Resultado econômico observado: medido nos juros pagos registrados. Benefício atribuível à missão: não comprovado.');
+  // Leitura que falhou não vira zero nem "nenhum".
+  await expect(done.nth(1)).toContainText('Estado da tarefa não consultado. Resultado econômico: não consultado. Benefício atribuível à missão: não comprovado.');
+  const text=await page.locator('#main').innerText();
+  expect(text).not.toMatch(UUID);expect(text).not.toMatch(ISO_TIMESTAMP);
+});
+
+test('link da Central abre a missão certa, com tarefa, revisão, resultado e volta à investigação de origem',async({page})=>{
+  await setup(page);
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&missao=${DONE}`);
+  const item=page.locator(`details[data-mission-origin="investigation"]`);
+  await expect(item).toHaveAttribute('open','open');
+  await expect(item.getByText('Concluída: tarefa criada e verificada').first()).toBeVisible();
+  await expect(item.getByRole('link',{name:'Abrir a tarefa de revisão'})).toBeVisible();
+  await expect(item.getByText('Resultado da missão')).toBeVisible();
+  await expect(item.getByText('Benefício atribuível à missão')).toBeVisible();
+  const back=item.getByTestId('mission-investigation-link');
+  await expect(back).toHaveAttribute('href',`/finance/economic-center.html?entidade=${ENT}&investigacao=${INV}`);
+  await back.click();
+  await expect(page.getByRole('heading',{level:1,name:'Central econômica'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Investigações salvas'})).toHaveAttribute('aria-pressed','true');
+  const text=await page.locator('#main').innerText();
+  expect(text).not.toMatch(UUID);
+});
+
+test('link para missão fora da entidade ou inexistente não abre nada e não diz qual dos dois',async({page})=>{
+  await setup(page);
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT2}&missao=${DONE}`);
+  await expect(page.getByTestId('mission-link-unavailable')).toBeHidden();
+  await expect(page.getByText('Nenhuma missão registrada')).toBeVisible();
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&missao=00000000-0000-4000-8000-0000000000ff`);
+  await expect(page.getByTestId('mission-link-unavailable')).toHaveText('A missão do link não está entre as missões recentes desta entidade disponíveis para a sua conta.');
+  await page.goto(`/finance/economic-impact.html?entidade=00000000-0000-4000-8000-0000000000ee&missao=${DONE}`);
+  await expect(page.locator('details[open]')).toHaveCount(1);
+  await expect(page.getByTestId('mission-link-unavailable')).toHaveCount(0);
+});
