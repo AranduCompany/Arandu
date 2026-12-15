@@ -337,7 +337,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
     if (step.outcome === 'complete') tail = another ?? tag('Com resultado', 'success');
     else if (step.outcome === 'partial') tail = another ?? tag('Resultado parcial', 'warning');
     else if (uncovered) tail = tag('Sem cobertura', 'warning');
-    else if (open && step.args?.scenarios && !waiting && !blocked) tail = button('Executar cenário do plano', { size: 'sm', variant: 'secondary', onClick: () => runTool(step.tool, step.args) });
+    else if (open && !detail.next?.plan_stale && step.args?.scenarios && !waiting && !blocked) tail = button('Executar cenário do plano', { size: 'sm', variant: 'secondary', onClick: () => runTool(step.tool, step.args) });
     else if (step.outcome === 'no_coverage' || step.outcome === 'error') tail = open && canRunNext(step, detail.investigation.state) ? button('Executar de novo', { size: 'sm', variant: 'ghost', onClick: () => runTool(step.tool, {}) }) : tag(step.outcome === 'error' ? 'Não concluída' : 'Sem resultado', 'warning');
     else if (blocked) tail = tag('Aguarda outra etapa', 'warning');
     else if (step.needs_input && open && hasParamForm(step.tool)) tail = button('Informar parâmetros', { size: 'sm', variant: 'secondary', onClick: () => toggleForm(item, step.tool) });

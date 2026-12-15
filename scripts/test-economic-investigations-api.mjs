@@ -293,6 +293,21 @@ await step('comparação: resultados atestados, versões e isolamento', async ()
   assert.equal((await call(OUTSIDER, 'POST', 'economic-investigations/compare', { ...payload, organization_id: OTHER_ORG })).status, 404);
 });
 
+await step('compromissos exigem o perfil de principal do horizonte do plano', async () => {
+  const made = await create(ANALYST, { objective_kind: 'debt_service', title: 'Horizonte do principal', request_key: ID(8301) });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const row = made.body.investigation;
+  const send = (version, tool, args) => call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: row.id, version, tool, args });
+  const plan = await send(row.version, 'plan_investigation', { goal: 'debt_service' });
+  assert.equal(plan.status, 201, JSON.stringify(plan.body));
+  const commitments = plan.body.step.result.data.steps.find((item) => item.tool === 'get_liquidity_commitments');
+  assert.deepEqual(commitments.depends_on, [{ tool: 'get_debt_service_profile', args: {} }]);
+  const otherHorizon = await send(plan.body.version, 'get_debt_service_profile', { horizon_months: 6 });
+  assert.equal(otherHorizon.status, 201, JSON.stringify(otherHorizon.body));
+  const read = await call(VIEWER, 'GET', `economic-investigations?organization_id=${ORG}&investigation_id=${row.id}`);
+  assert.deepEqual(read.body.next.steps.find((item) => item.tool === commitments.tool).waiting_on, ['get_debt_service_profile']);
+});
+
 proxy.close();
 console.log(JSON.stringify({ suite: 'economic-investigations-api', status: 'PASS', steps: results }, null, 2));
 process.exit(0);
