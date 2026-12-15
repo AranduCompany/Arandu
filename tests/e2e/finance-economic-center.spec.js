@@ -415,3 +415,31 @@ test('investigação: parâmetros declarados na própria etapa e execução coor
   await expect.poll(()=>db.calls.length).toBeGreaterThan(before);
   expect(db.calls.at(-1)).toMatchObject({sub:'steps',body:{tool:'compare_cdi_scenarios',args:{scenarios:[{label:'Base',shock_pp:'0'},{label:'Alta de 2 pontos',shock_pp:'2'}]}}});
 });
+
+test('investigação → missão: etapa de choque no CDI prepara proposta só com confirmação e o servidor decide o vínculo',async({page})=>{
+  await setup(page);
+  const db=await mockInvestigations(page);
+  db.rows=[{id:INV,objective_kind:'debt_service',title:'Custos do semestre',as_of:'2026-12-14',state:'open',version:1,premises_version:1,created_at:'2026-12-14T11:00:00Z',updated_at:'2026-12-14T12:05:00Z'}];
+  db.steps.push({...costStep,seq:1,tool:'calculate_cdi_impact',args:{shock_pp:'1'},coverage:'complete',coverage_gaps:[],result:{data:{},blocks:[{type:'metrics',title:'Choque de 1 p.p. no CDI',basis:'simulated',items:[{label:'Diferença nas parcelas',value:'R$ 25.000,00'}]}]}});
+  db.steps.push({...costStep,seq:2});
+  const sent=[];
+  await page.route('**/api/finance/economic-missions/propose-from-investigation',async route=>{
+    sent.push(route.request().postDataJSON());
+    await route.fulfill({status:201,contentType:'application/json',body:JSON.stringify({ok:true,created:true,reused:false,investigation_linked:true,mission:{id:'m1',state:'proposed'}})});
+  });
+  await openSaved(page);
+  const main=page.locator('#main');
+  await main.getByRole('button',{name:/Custos do semestre/}).first().click();
+  const prepare=main.getByRole('button',{name:'Preparar proposta de missão'});
+  await expect(prepare).toHaveCount(1);
+  await prepare.click();
+  const form=main.getByRole('form',{name:'Preparar proposta de missão'});
+  await form.getByRole('button',{name:'Confirmar e preparar proposta'}).click();
+  await expect(form.getByRole('alert')).toContainText('Limite');
+  expect(sent).toHaveLength(0);
+  await form.getByLabel('Limite de materialidade (R$)').fill('10.000,00');
+  await form.getByLabel('Fonte do limite').fill('Política de tesouraria, item 3');
+  await form.getByRole('button',{name:'Confirmar e preparar proposta'}).click();
+  await expect(form.getByRole('status')).toContainText('aguarda aprovação de outra pessoa');
+  expect(sent).toEqual([{organization_id:ORG,investigation_id:INV,investigation_version:1,seq:1,threshold_amount:'10000.00',threshold_source:'Política de tesouraria, item 3',confirm:true}]);
+});

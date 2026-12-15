@@ -569,6 +569,102 @@ insert into public.fin_facility_balances(organization_id,facility_id,as_of,sourc
   assert.equal(detail.body.mission.state, 'completed');
 });
 
+// ---------------------------------------------------------------- investigação → missão (ARA-43)
+// Vínculo autorizado: o servidor carrega investigação e etapa pelo JWT, exige estado, versão, premissas
+// vigentes, ferramenta elegível, resultado íntegro e reprodução idêntica; a missão é uma missão comum.
+const ENT3 = id(9211), CONTRACT3 = id(9411), FACILITY3 = id(9511);
+psql(`insert into public.fin_legal_entities(id,organization_id,legal_name,created_by) values ('${ENT3}','${ORG}','Entidade da investigação','${ADMIN}');
+insert into public.fin_contracts(id,organization_id,provider_id,product,starts_on,ends_on,owner_id,legal_entity_id,origin) values ('${CONTRACT3}','${ORG}','${PROVIDER}','credit','2026-01-01','2028-01-01','${ADMIN}','${ENT3}','imported');
+insert into public.fin_contract_versions(contract_id,organization_id,version,effective_from,source,terms,recorded_by,recorded_at) values ('${CONTRACT3}','${ORG}',1,'2026-01-01','registration','${JSON.stringify(terms)}','${ADMIN}','2026-01-02T10:00:00Z');
+insert into public.fin_facilities(id,organization_id,provider_id,kind,name,created_by,legal_entity_id,contract_id,currency,indexer,spread_pct_year,status,created_at,principal_amount) values ('${FACILITY3}','${ORG}','${PROVIDER}','term_loan','CCB CDI investigada','${ADMIN}','${ENT3}','${CONTRACT3}','BRL','cdi',2,'active','2026-01-01T00:00:00Z',3000000.00);
+insert into public.fin_facility_balances(organization_id,facility_id,as_of,source,recorded_by,outstanding_amount,recorded_at) values ('${ORG}','${FACILITY3}','2026-09-30','statement','${ADMIN}',2500000.00,'2026-10-01T09:00:00Z');`);
+const invPremises = { premises: { [FACILITY3]: { startDate: today, termMonths: 12, system: 'price', holidays: 'nenhum', source: 'premissa sintética de teste' } } };
+const invDetail = async (invId, user = ANALYST) => (await call(user, 'GET', `economic-investigations?organization_id=${ORG}&investigation_id=${invId}`)).body;
+const invStep = async (invId, tool, args) => {
+  const { investigation } = await invDetail(invId);
+  const r = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: invId, version: investigation.version, tool, args });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  return r.body.step?.seq ?? (await invDetail(invId)).steps.at(-1).seq;
+};
+const fromInv = async (user, invId, seq, extra = {}) => {
+  const { investigation } = await invDetail(invId);
+  return call(user, 'POST', 'economic-missions/propose-from-investigation', { organization_id: ORG, investigation_id: invId, investigation_version: investigation.version, seq,
+    threshold_amount: '1000.00', threshold_source: 'Política de tesouraria (sintética)', confirm: true, ...extra });
+};
+let inv, cdiSeq, cdiSeq2, factsSeq, invMission;
+await step('investigação: etapas registradas para originar a proposta', async () => {
+  const r = await call(ANALYST, 'POST', 'economic-investigations/create', { organization_id: ORG, legal_entity_id: ENT3, objective_kind: 'debt_service', title: 'Serviço da dívida sob alta do CDI', as_of: today, premises: invPremises, request_key: crypto.randomUUID() });
+  assert.equal(r.status, 201, JSON.stringify(r.body)); inv = r.body.investigation;
+  cdiSeq = await invStep(inv.id, 'calculate_cdi_impact', { shock_pp: '1' });
+  cdiSeq2 = await invStep(inv.id, 'calculate_cdi_impact', { shock_pp: '1' });
+  factsSeq = await invStep(inv.id, 'get_facilities', {});
+  assert.equal(Number(psql(`select count(*) from public.fin_economic_missions where legal_entity_id='${ENT3}'`)), 0, 'consolidar ou registrar etapas não cria missão');
+});
+await step('investigação → missão: confirmação, campos e escopo são exigidos', async () => {
+  assert.equal((await fromInv(ANALYST, inv.id, cdiSeq, { confirm: false })).body.code, 'mission_origin_unconfirmed');
+  assert.equal((await fromInv(ANALYST, inv.id, cdiSeq, { result_hash: 'a'.repeat(64) })).body.code, 'invalid_mission_origin', 'hash do cliente não é aceito');
+  assert.equal((await fromInv(VIEWER, inv.id, cdiSeq)).status, 403, 'leitor não propõe');
+  assert.equal((await call(OUTSIDER, 'POST', 'economic-missions/propose-from-investigation', { organization_id: ORG, investigation_id: inv.id, investigation_version: 1, seq: cdiSeq, confirm: true })).status, 403);
+  assert.equal((await call(OUTSIDER, 'POST', 'economic-missions/propose-from-investigation', { organization_id: OTHER_ORG, investigation_id: inv.id, investigation_version: 1, seq: cdiSeq, confirm: true })).body.code, 'investigation_not_found', 'investigação de outra organização');
+  assert.equal((await fromInv(ANALYST, inv.id, 99)).body.code, 'investigation_step_not_found');
+  assert.equal((await fromInv(ANALYST, inv.id, factsSeq)).body.code, 'step_not_eligible');
+  assert.equal((await fromInv(ANALYST, inv.id, cdiSeq, { investigation_version: 1 })).body.code, 'investigation_version_conflict', 'versão exibida desatualizada');
+});
+// Etapas são imutáveis (trigger). Para simular adulteração direta no banco, o teste desliga os triggers só na sessão do psql.
+await step('investigação → missão: etapa sem resultado ou adulterada é recusada sem efeito', async () => {
+  const before = psql(`select row_to_json(s) from public.fin_economic_investigation_steps s where investigation_id='${inv.id}' and seq=${cdiSeq2}`);
+  psql(`set session_replication_role = replica; update public.fin_economic_investigation_steps set status='no_coverage' where investigation_id='${inv.id}' and seq=${cdiSeq2}`);
+  assert.equal((await fromInv(ANALYST, inv.id, cdiSeq2)).body.code, 'step_without_result');
+  psql(`set session_replication_role = replica; update public.fin_economic_investigation_steps set status='ok', result = jsonb_set(result, '{tampered}', 'true') where investigation_id='${inv.id}' and seq=${cdiSeq2}`);
+  assert.equal((await fromInv(ANALYST, inv.id, cdiSeq2)).body.code, 'step_evidence_tampered');
+  psql(`set session_replication_role = replica; update public.fin_economic_investigation_steps set result = ${`'${JSON.stringify(JSON.parse(before).result).replace(/'/g, "''")}'::jsonb`}, result_hash = repeat('b', 64) where investigation_id='${inv.id}' and seq=${cdiSeq2}`);
+  assert.equal((await fromInv(ANALYST, inv.id, cdiSeq2)).body.code, 'step_evidence_tampered', 'hash trocado junto não reproduz');
+  psql(`set session_replication_role = replica; update public.fin_economic_investigation_steps set result_hash = '${JSON.parse(before).result_hash}' where investigation_id='${inv.id}' and seq=${cdiSeq2}`);
+  assert.equal(Number(psql(`select count(*) from public.fin_economic_missions where legal_entity_id='${ENT3}'`)), 0);
+});
+await step('investigação → missão: proposta com proveniência atestada pelo servidor', async () => {
+  const r = await fromInv(ANALYST, inv.id, cdiSeq);
+  assert.equal(r.status, 201, JSON.stringify(r.body)); invMission = r.body.mission;
+  assert.equal(r.body.investigation_linked, true);
+  assert.equal(invMission.state, 'proposed'); assert.equal(invMission.legal_entity_id, ENT3); assert.equal(invMission.as_of, inv.as_of);
+  const link = invMission.origin.investigation;
+  const recorded = JSON.parse(psql(`select row_to_json(s) from public.fin_economic_investigation_steps s where investigation_id='${inv.id}' and seq=${cdiSeq}`));
+  assert.equal(link.id, inv.id); assert.equal(link.step_seq, cdiSeq); assert.equal(link.step_id, recorded.id); assert.equal(link.tool, 'calculate_cdi_impact');
+  assert.equal(link.result_hash, recorded.result_hash); assert.equal(link.reproduced, true); assert.match(link.reproduction_hash, /^[a-f0-9]{64}$/); assert.equal(link.premises_hash, recorded.premises_hash);
+  assert.deepEqual(link.args, { shock_pp: '1' }); assert.equal(link.objective_kind, 'debt_service'); assert.equal(link.confirmed_by, ANALYST);
+  assert.equal(invMission.origin.attestation.by, 'server'); assert.match(invMission.origin.provenance.trigger, /investigação/);
+  assert.equal(Number(invMission.inputs.shock_pp), 1, 'parâmetro vem da etapa, não do pedido');
+  assert.ok(Number(invMission.plan.estimates.delta_installments) > 1000);
+  const again = await fromInv(ANALYST, inv.id, cdiSeq);
+  assert.equal(again.body.reused, true); assert.equal(again.body.mission.id, invMission.id); assert.equal(again.body.investigation_linked, true, 'proposta duplicada reaproveita');
+  const other = await fromInv(ANALYST, inv.id, cdiSeq2);
+  assert.equal(other.body.reused, true); assert.equal(other.body.investigation_linked, false, 'outra etapa com a mesma leitura não reescreve a origem');
+  assert.match(other.body.link_note, /reaproveitada/);
+  const read = await call(VIEWER, 'GET', `economic-missions?organization_id=${ORG}&mission_id=${invMission.id}`);
+  assert.equal(read.body.mission.origin.investigation.id, inv.id, 'proveniência legível pela leitura da missão');
+});
+await step('investigação → missão: aprovação humana separada; execução cria só a tarefa interna', async () => {
+  assert.equal((await call(MANAGER, 'POST', 'economic-missions/execute', { organization_id: ORG, mission_id: invMission.id })).body.code, 'mission_not_executable', 'sem aprovação não executa');
+  assert.equal((await call(ANALYST, 'POST', 'economic-missions/decide', { organization_id: ORG, mission_id: invMission.id, version: invMission.version, plan_hash: invMission.plan_hash, decision: 'approve' })).status, 403, 'proponente/analista não aprova');
+  const ok = await call(MANAGER, 'POST', 'economic-missions/decide', { organization_id: ORG, mission_id: invMission.id, version: invMission.version, plan_hash: invMission.plan_hash, decision: 'approve' });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const before = taskCount();
+  const ex = await call(MANAGER, 'POST', 'economic-missions/execute', { organization_id: ORG, mission_id: invMission.id });
+  assert.equal(ex.status, 200, JSON.stringify(ex.body)); assert.equal(ex.body.mission.state, 'completed');
+  assert.equal(taskCount(), before + 1); assert.equal(ex.body.task.related_id, invMission.id);
+  assert.equal(ex.body.mission.origin.investigation.id, inv.id, 'a origem segue com a missão executada');
+});
+await step('investigação → missão: premissas trocadas e investigação cancelada não originam', async () => {
+  const { investigation } = await invDetail(inv.id);
+  const changed = await call(ANALYST, 'POST', 'economic-investigations/premises', { organization_id: ORG, investigation_id: inv.id, version: investigation.version,
+    premises: { premises: { [FACILITY3]: { ...invPremises.premises[FACILITY3], termMonths: 24 } } } });
+  assert.equal(changed.status, 200, JSON.stringify(changed.body));
+  assert.equal((await fromInv(ANALYST, inv.id, cdiSeq)).body.code, 'step_premises_outdated');
+  const now = (await invDetail(inv.id)).investigation;
+  assert.equal((await call(ANALYST, 'POST', 'economic-investigations/transition', { organization_id: ORG, investigation_id: inv.id, version: now.version, action: 'cancel', reason: 'teste de elegibilidade' })).status, 200);
+  assert.equal((await fromInv(ANALYST, inv.id, cdiSeq)).body.code, 'investigation_not_eligible');
+});
+
 proxy.close();
 console.log(JSON.stringify({ suite: 'economic-missions-api', status: 'PASS', steps: results }, null, 2));
 process.exit(0);

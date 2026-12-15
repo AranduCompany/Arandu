@@ -13,6 +13,7 @@ import {
 } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { PARAM_FORMS, hasParamForm, buildArgs } from '../../../lib/finance/economic-investigation-params.mjs';
 import { eligibleToRun, runProgressText } from '../../../lib/finance/economic-investigation-run.mjs';
+import { canPropose, thresholdFromForm, proposeReasonText, MISSION_BOUNDARY } from '../../../lib/finance/economic-mission-copy.mjs';
 
 const RESOURCE = 'economic-investigations';
 
@@ -324,7 +325,56 @@ export function investigationsPanel({ ctx, scope, declared }) {
     form.querySelector('input, select')?.focus();
   }
 
+  // Missão a partir da etapa (ARA-43): só a leitura de choque no CDI, com resultado e premissas vigentes, numa investigação
+  // aberta ou consolidada. O servidor confere tudo de novo e reproduz a etapa; aqui só se decide se o botão aparece.
+  function missionEligible(step, info) {
+    return step.tool === 'calculate_cdi_impact' && step.status === 'ok' && step.premises_version === info.premises_version
+      && ['open', 'consolidated'].includes(info.state) && canPropose(ctx.viewer?.role);
+  }
+
+  function toggleMission(step, slot) {
+    if (slot.firstChild) { slot.replaceChildren(); return; }
+    const amount = el('input', { class: 'input', name: 'threshold_amount', inputmode: 'decimal', placeholder: 'Ex.: 50000,00', autocomplete: 'off' });
+    const source = el('input', { class: 'input', name: 'threshold_source', placeholder: 'Ex.: Política de tesouraria, item 3', maxlength: '300', autocomplete: 'off' });
+    const message = el('p', { class: 'callout callout-warning compact', role: 'alert', hidden: true });
+    const outcome = el('div', { 'aria-live': 'polite' });
+    const form = el('form', { class: 'eco-params eco-premises', novalidate: 'novalidate', 'aria-label': 'Preparar proposta de missão' }, [
+      mutedText(`A proposta usa esta etapa (${step.seq}) como origem: o servidor confere a investigação, reproduz o resultado com as mesmas premissas e recalcula a leitura. ${MISSION_BOUNDARY}`),
+      el('div', { class: 'impact-form-grid' }, [
+        field({ label: 'Limite de materialidade (R$)', control: amount, required: true, hint: 'Diferença nas parcelas a partir da qual a empresa quer revisão.' }),
+        field({ label: 'Fonte do limite', control: source, required: true, hint: 'De onde vem o limite: política, ata ou decisão.' })
+      ]),
+      message,
+      el('div', { class: 'form-actions' }, [button('Confirmar e preparar proposta', { variant: 'primary', type: 'submit' }), button('Cancelar', { variant: 'ghost', onClick: () => slot.replaceChildren() })]),
+      outcome
+    ]);
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const parsed = thresholdFromForm(amount.value);
+      const errors = [parsed.ok ? null : parsed.error, source.value.trim().length < 3 ? 'Fonte do limite: informe de onde vem.' : null].filter(Boolean);
+      if (errors.length) { message.textContent = errors.join(' '); message.hidden = false; return; }
+      message.hidden = true;
+      try {
+        const response = await ctx.send('economic-missions/propose-from-investigation', { organization_id: scope().organization_id, investigation_id: detail.investigation.id,
+          investigation_version: detail.investigation.version, seq: step.seq, threshold_amount: parsed.value, threshold_source: source.value.trim(), confirm: true });
+        if (!response.ok) {
+          outcome.replaceChildren(el('p', { class: 'callout callout-attention compact' }, [icon('info', { size: 14 }), textSpan(proposeReasonText(response.reason))]));
+          return;
+        }
+        const text = response.investigation_linked === false ? response.link_note
+          : response.reused ? 'Esta etapa já originou uma proposta aberta. Ela está em Missões, aguardando decisão.'
+          : 'Proposta preparada com esta investigação como origem. Ela aguarda aprovação de outra pessoa em Missões; nada foi executado.';
+        outcome.replaceChildren(el('p', { class: 'callout callout-info compact', role: 'status' }, [icon('check', { size: 14 }), textSpan(text)]));
+      } catch (error) {
+        if (error?.code === 'investigation_version_conflict') { toast('A investigação mudou. Recarregando.'); await openInvestigation(detail.investigation.id); return; }
+        message.textContent = error?.message || 'Não foi possível preparar a proposta.'; message.hidden = false;
+      }
+    });
+    slot.replaceChildren(form);
+  }
+
   function stepArticle(step, signal, info) {
+    const missionSlot = el('div', { class: 'eco-mission-slot' });
     const [label, tone] = statusLabel(step.status);
     const stale = freshnessText(signal);
     const slot = el('div', { class: 'eco-verify', 'aria-live': 'polite' });
@@ -347,8 +397,10 @@ export function investigationsPanel({ ctx, scope, declared }) {
       ...(step.coverage_gaps || []).length ? [el('div', { class: 'eco-gaps' }, [el('strong', { text: 'Lacunas de cobertura' }), el('ul', { class: 'impact-list', role: 'list' }, step.coverage_gaps.map((gap) => el('li', { text: gap })))])] : [],
       ...blocks,
       evidence,
-      el('div', { class: 'form-actions' }, [button('Verificar etapa', { size: 'sm', onClick: () => verify(step, slot) })]),
-      slot
+      el('div', { class: 'form-actions' }, [button('Verificar etapa', { size: 'sm', onClick: () => verify(step, slot) }),
+        missionEligible(step, info) ? button('Preparar proposta de missão', { size: 'sm', variant: 'secondary', iconName: 'flag', onClick: () => toggleMission(step, missionSlot) }) : null]),
+      slot,
+      missionSlot
     ]);
   }
 
