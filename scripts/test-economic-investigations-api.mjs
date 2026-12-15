@@ -174,6 +174,24 @@ await step('cenário: hipóteses vêm dos parâmetros da pessoa; resultado grava
   inv = (await detail()).body.investigation;
 });
 
+await step('plano persistido de CDI exige a hipótese declarada e reconhece somente sua execução', async () => {
+  const send = async (tool, args) => {
+    const response = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: inv.id, version: inv.version, tool, args });
+    assert.equal(response.status, 201, JSON.stringify(response.body));
+    inv = (await detail()).body.investigation;
+    return response.body.step;
+  };
+  const current = async () => (await detail()).body.next.steps.find((item) => item.tool === 'compare_cdi_scenarios');
+  await send('plan_investigation', { goal: 'scenario' });
+  assert.equal((await current()).outcome, 'pending');
+  const scenarios = [{ label: 'Base', shock_pp: '0' }, { label: 'Alta maior', shock_pp: '2' }];
+  const planned = await send('plan_investigation', { goal: 'scenario', cdi_scenarios: scenarios });
+  assert.deepEqual(planned.result.data.steps.find((item) => item.tool === 'compare_cdi_scenarios').args, { scenarios });
+  assert.equal((await current()).latest_seq, null);
+  const executed = await send('compare_cdi_scenarios', { scenarios });
+  assert.equal((await current()).latest_seq, executed.seq);
+});
+
 await step('PostgREST direto não inventa resultado', async () => {
   const forged = await asUser(ANALYST, 'fin_economic_investigation_attest_step', { p_actor: ANALYST, p_investigation: inv.id, p_version: inv.version, p_tool: 'get_facilities', p_args: {}, p_payload: { status: 'ok', result: { data: { total: '1' } } } });
   assert.ok(forged.status >= 400, JSON.stringify(forged));
