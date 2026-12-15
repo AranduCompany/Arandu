@@ -210,7 +210,8 @@ await step('interromper, retomar, consolidar, exportar; terminal', async () => {
   const res = { statusCode: 200, headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(v) { this.text = v; } };
   await handleFinance(Object.assign(R.from([]), req), res, 'economic-investigations', { requireUser: async () => ({ user: { id: VIEWER }, accessToken: jwt(VIEWER), headers: {} }), enforceRateLimit: async () => {} });
   assert.match(res.text, /^# Cenários de CDI/); assert.match(res.text, /Não é recomendação/);
-  for (const [format, pattern] of [['cfo-markdown', /^# Relatório para o CFO[\s\S]*Estado da investigação e da decisão[\s\S]*não aprova missão/], ['cfo-csv', /^"secao","tipo"/]]) {
+  for (const [format, pattern] of [['cfo-markdown', /^# Relatório para o CFO[\s\S]*Estado da investigação e da decisão[\s\S]*não aprova missão/], ['cfo-csv', /^"secao","tipo"/],
+    ['briefing-markdown', /^# Briefing de decisão econômica[\s\S]*## Situação econômica da empresa[\s\S]*## Impactos[\s\S]*## Suficiência[\s\S]*## Decisões pendentes[\s\S]*## Fontes[\s\S]*## Limitações/], ['briefing-csv', /^"secao","tipo"[\s\S]*"Decisões pendentes"/]]) {
     const out = { statusCode: 200, headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(v) { this.text = v; } };
     await handleFinance(Object.assign(R.from([]), { ...req, url: req.url.replace('format=markdown', `format=${format}`) }), out, 'economic-investigations', { requireUser: async () => ({ user: { id: VIEWER }, accessToken: jwt(VIEWER), headers: {} }), enforceRateLimit: async () => {} });
     assert.match(out.text, pattern, `${format}: ${String(out.text).slice(0, 300)}`);

@@ -169,7 +169,8 @@ export function investigationsPanel({ ctx, scope, declared }) {
 
   // Relatório executivo do CFO: só de investigação consolidada, montado no servidor a partir das etapas gravadas.
   function cfoLinks(id) {
-    return [['cfo-markdown', 'relatorio-cfo.md', 'Relatório do CFO (.md)'], ['cfo-csv', 'relatorio-cfo.csv', 'Relatório do CFO (.csv)']].map(([format, file, label]) =>
+    return [['cfo-markdown', 'relatorio-cfo.md', 'Relatório do CFO (.md)'], ['cfo-csv', 'relatorio-cfo.csv', 'Relatório do CFO (.csv)'],
+      ['briefing-markdown', 'briefing-decisao.md', 'Briefing de decisão (.md)'], ['briefing-csv', 'briefing-decisao.csv', 'Briefing de decisão (.csv)']].map(([format, file, label]) =>
       el('a', { class: 'btn btn-secondary', href: `/api/finance/${RESOURCE}?${params({ investigation_id: id, format })}`, download: file }, [icon('download'), el('span', { class: 'btn-label', text: label })]));
   }
 
