@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compareInvestigationSteps } from '../../../lib/finance/economic-investigation-comparison.mjs';
 
-const side = (total = '100.00') => ({ investigation: { organization_id: 'o', legal_entity_id: 'e', title: 'Análise', as_of: '2026-01-01', version: 2, premises_version: 1 }, step: { tool: 'get_financial_costs', args: {months: 12}, seq: 1, status: 'ok', premises_version: 1, premises_hash: 'p', coverage: 'observed_fees_only', coverage_gaps: [], methodologies: ['financial-cost-observed-v1'], sources: [], result_hash: 'hash', result: {data: { methodology: 'financial-cost-observed-v1', window: { from: '2025-02-01', to: '2026-01-01' }, by_currency: [{currency: 'BRL', nature: 'observed_fee', total, verified_total: total, unverified_total: '0.00'}]}} } });
+const side = (total = '100.00') => ({ investigation: { organization_id: 'o', legal_entity_id: 'e', title: 'Análise', as_of: '2026-01-01', version: 2, premises_version: 1 }, step: { tool: 'get_financial_costs', args: {months: 12}, seq: 1, status: 'ok', premises_version: 1, premises_hash: 'p', coverage: 'observed_fees_only', coverage_gaps: [], methodologies: ['financial-cost-observed-v1'], sources: [], result_hash: 'hash', result: {data: { methodology: 'financial-cost-observed-v1', portfolio_hash: 'a'.repeat(64), window: { from: '2025-02-01', to: '2026-01-01' }, by_currency: [{currency: 'BRL', nature: 'observed_fee', total, verified_total: total, unverified_total: '0.00'}]}} } });
 test('compara valores estruturados com precisão decimal, inclusive iguais', () => {
   assert.equal(compareInvestigationSteps(side(), side('110.50')).metrics[0].difference, '10.50');
   assert.equal(compareInvestigationSteps(side(), side()).metrics[0].difference, '0.00');
@@ -31,4 +31,12 @@ test('coberturas igualmente desconhecidas ou incompletas não são equivalentes'
     }
     assert.equal(compareInvestigationSteps(a, b).comparable, false, String(coverage));
   }
+});
+
+test('a mesma quantidade de registros não comprova a mesma composição', () => {
+  const a = side(), b = side();
+  b.step.result.data.portfolio_hash = 'b'.repeat(64);
+  assert.equal(compareInvestigationSteps(a, b).comparable, false);
+  delete b.step.result.data.portfolio_hash;
+  assert.equal(compareInvestigationSteps(a, b).comparable, false);
 });

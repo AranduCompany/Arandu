@@ -5,6 +5,7 @@ import { el, icon, formatDate, relativeDays, daysUntil, ROLE_LABELS, todayIso, t
 import { card, button, emptyState, errorState, loading, toast, confirmDialog, field, onSubmit, toastError } from '../../ui.js';
 import { TASK_EDITORS, taskChangeError } from '../shared/tasks.js';
 import { CONTRACT_CATEGORIES } from '../../../../lib/finance/contract-terms.mjs';
+import { missionHref } from '../../../../lib/finance/economic-mission-copy.mjs';
 
 const TASK_FILTERS = [['abertas', 'Abertas'], ['minhas', 'Atribuídas a mim'], ['sem-responsavel', 'Sem responsável'], ['concluidas', 'Concluídas']];
 function assigneeCandidates(ctx) {
@@ -248,6 +249,9 @@ export async function tasks(ctx) {
         // concluir a tarefa não muda o vencimento nem o aviso prévio.
         const contract = task.related_type === 'contract' ? contractsById.get(task.related_id) : null;
         const related = task.related_type === 'rfq' && rfqs.get(task.related_id) ? el('a', { href: ctx.href(`/finance/rfq.html?id=${task.related_id}`), text: rfqs.get(task.related_id).title })
+          // Tarefa criada por missão econômica: volta à missão (com a revisão e o resultado), na entidade da própria tarefa.
+          : task.related_type === 'economic_mission' && missionHref({ mission_id: task.related_id, legal_entity_id: task.legal_entity_id })
+            ? el('a', { href: missionHref({ mission_id: task.related_id, legal_entity_id: task.legal_entity_id }), 'data-testid': 'task-mission-link', text: 'Missão econômica: revisão e resultado' })
           : task.related_type === 'contract' ? el('a', { href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${task.related_id}`), text: contract ? `${contract.provider_name || 'Contrato'} · ${contract.title || CONTRACT_CATEGORIES[contract.product] || 'contrato'}` : 'Ver contrato' }) : null;
         // Volta ao relacionamento pela instituição registrada no próprio contrato (sem inferência).
         const providerLink = contract?.provider_id ? el('a', { href: ctx.href(`/finance/providers.html?provider_id=${encodeURIComponent(contract.provider_id)}`), text: `Relacionamento com ${contract.provider_name || 'a instituição'}` }) : null;

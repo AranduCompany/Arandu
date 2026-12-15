@@ -60,8 +60,11 @@ const port = 30000 + crypto.randomInt(20000);
 const pgrst = spawn(bin, [], { env: { ...process.env, PGRST_DB_URI: dbUrl.replace('postgres:postgres@', `authenticator:${password}@`), PGRST_DB_SCHEMAS: 'public', PGRST_DB_ANON_ROLE: 'anon', PGRST_JWT_SECRET: secret, PGRST_SERVER_PORT: String(port), PGRST_DB_POOL: '4' }, stdio: ['ignore', 'ignore', 'pipe'] });
 children.push(pgrst);
 // O cliente do produto fala com /rest/v1 (Supabase); o proxy só remove esse prefixo.
+let capFeeRows = false;
 const proxy = http.createServer((req, res) => {
-  const upstream = http.request({ host: '127.0.0.1', port, path: req.url.replace(/^\/rest\/v1/, ''), method: req.method, headers: req.headers }, (answer) => { res.writeHead(answer.statusCode, answer.headers); answer.pipe(res); });
+  const path = req.url.replace(/^\/rest\/v1/, '');
+  const limited = capFeeRows && path.includes('fin_fee_observations?select=id,contract_id');
+  const upstream = http.request({ host: '127.0.0.1', port, path: limited ? path.replace('limit=2000', 'limit=1') : path, method: req.method, headers: req.headers }, (answer) => { res.writeHead(answer.statusCode, answer.headers); answer.pipe(res); });
   upstream.on('error', () => { res.writeHead(502); res.end(); });
   req.pipe(upstream);
 });
@@ -92,8 +95,10 @@ if (!pgrstReady) throw new Error('PostgREST não respondeu em 60 s');
 
 // Fixture rotulada: CDI diário sintético constante (0,05% a.d.) para a janela pedida.
 const realFetch = globalThis.fetch;
+let syntheticCdiRequests = 0;
 globalThis.fetch = async (url, init) => {
   if (String(url).startsWith('https://api.bcb.gov.br/')) {
+    syntheticCdiRequests += 1;
     const params = new URL(String(url)).searchParams;
     const iso = (value) => value.split('/').reverse().join('-');
     const rows = [];
@@ -167,10 +172,18 @@ await step('recusas: ferramenta fora do catálogo, parâmetros inválidos, vers�
   assert.equal(psql(`select count(*) from public.fin_economic_investigation_steps where investigation_id='${inv.id}'`), '1');
 });
 
-await step('cenário: hipóteses vêm dos parâmetros da pessoa; resultado gravado', async () => {
-  const r = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: inv.id, version: inv.version, tool: 'compare_cdi_scenarios', args: { scenarios: [{ label: 'Base', shock_pp: '0' }, { label: 'Alta', shock_pp: '1' }] } });
+await step('cenário: nível absoluto e choque usam uma única captura e a mesma carteira', async () => {
+  const before = syntheticCdiRequests;
+  const scenarios = [{ label: 'Nível', cdi_pct: '15.25' }, { label: 'Alta', shock_pp: '1' }];
+  const r = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: inv.id, version: inv.version, tool: 'compare_cdi_scenarios', args: { scenarios } });
   assert.equal(r.status, 201, JSON.stringify(r.body));
-  assert.ok(['ok', 'no_coverage', 'error'].includes(r.body.step.status));
+  assert.equal(syntheticCdiRequests - before, 1);
+  const evidence = r.body.step.result.data.evidence;
+  assert.equal(evidence.basis, 'simulated');
+  assert.match(evidence.reference.context.baseline.observation_digest, /^[0-9a-f]{64}$/);
+  assert.equal(evidence.alternatives[0].comparable, true);
+  assert.equal(Number(evidence.alternatives[0].annual_di_pct), 15.25);
+  assert.equal(evidence.reference.context.operations[0].facility_id, FACILITY);
   inv = (await detail()).body.investigation;
 });
 
@@ -273,6 +286,26 @@ await step('comparação: resultados atestados, versões e isolamento', async ()
   assert.equal((await call(VIEWER, 'POST', 'economic-investigations/compare', { ...payload, reference_version: 1 })).body.code, 'investigation_version_conflict');
   assert.ok([403, 404].includes((await call(OUTSIDER, 'POST', 'economic-investigations/compare', payload)).status));
   assert.equal((await call(OUTSIDER, 'POST', 'economic-investigations/compare', { ...payload, organization_id: OTHER_ORG })).status, 404);
+});
+
+await step('contagem exata do PostgREST detecta tarifas truncadas abaixo do limite', async () => {
+  psql(`insert into public.fin_fee_observations(organization_id, contract_id, legal_entity_id, provider_id, service, charging_unit, currency, period_start, period_end, observed_amount, source_type, source_reference, evidence_reference, owner_id, dedupe_key)
+    values ('${ORG}', '${CONTRACT}', '${ENT}', '${PROVIDER}', 'Tarifa A', 'one_off', 'BRL', '${today}', '${today}', 12, 'manual', 'teste A', 'teste A', '${ANALYST}', 'teste A'),
+           ('${ORG}', '${CONTRACT}', '${ENT}', '${PROVIDER}', 'Tarifa B', 'one_off', 'BRL', '${today}', '${today}', 15, 'manual', 'teste B', 'teste B', '${ANALYST}', 'teste B')`);
+  const made = await create(ANALYST, { title: 'Tarifas', request_key: ID(8201) });
+  assert.equal(made.status, 201);
+  const row = made.body.investigation;
+  const send = (version) => call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: row.id, version, tool: 'get_financial_costs', args: {} });
+  const complete = await send(row.version);
+  assert.equal(complete.status, 201, JSON.stringify(complete.body));
+  assert.match(complete.body.step.result.data.portfolio_hash, /^[a-f0-9]{64}$/);
+  capFeeRows = true;
+  try {
+    const partial = await send(complete.body.version);
+    assert.equal(partial.status, 201, JSON.stringify(partial.body));
+    assert.equal(partial.body.step.coverage, 'truncated_source');
+    assert.equal(partial.body.step.result.data.portfolio_hash, null);
+  } finally { capFeeRows = false; }
 });
 
 proxy.close();
