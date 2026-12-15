@@ -40,10 +40,18 @@ test('premissas alteradas: plano antigo não executa nada até planejar de novo'
 });
 
 test('progresso diz o que rodou e o que ficou para a pessoa', () => {
-  assert.match(runProgressText({ done: 2, failed: 1, finished: true }), /2 etapas registradas; 1 não concluída\. .*ficaram para você/);
-  assert.match(runProgressText({ done: 1, finished: true, stop: true }), /^Execução interrompida: 1 etapa registrada/);
+  assert.match(runProgressText({ done: 2, failed: 1, finished: true }), /parada na primeira falha: 2 etapas registradas; 1 não concluída./);
+  assert.match(runProgressText({ done: 1, finished: true, stop: true }), /^Execução interrompida .*: 1 etapa registrada/);
 });
 
 test('progresso em andamento nomeia a análise', () => {
   assert.equal(runProgressText({ done: 1, currentLabel: 'Facilities' }), 'Executando: Facilities… 1 etapa registrada até agora.');
+});
+
+test('falha no meio: para, diz que recarregou e que nada foi repetido; interromper não promete desfazer', async () => {
+  const { runProgressText } = await import('../../../lib/finance/economic-investigation-run.mjs');
+  const failed = runProgressText({ done: 1, failed: 1, finished: true, failedLabel: 'Custos financeiros' });
+  assert.match(failed, /parada na primeira falha \(Custos financeiros\)/);
+  assert.match(failed, /recarregado do servidor e nenhuma etapa foi repetida automaticamente/);
+  assert.match(runProgressText({ done: 0, finished: true, stop: true }), /a etapa já enviada, se houver, segue registrada/);
 });
