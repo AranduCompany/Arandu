@@ -56,6 +56,7 @@ jobs:
           tar -xJf "$dir/postgrest.tar.xz" -C "$dir"
           npm ci --include=optional
           POSTGREST_BIN="$dir/postgrest" npm run test:economic-missions-api
+          POSTGREST_BIN="$dir/postgrest" npm run test:economic-investigations-api
 
       - name: Prepare signed Ubuntu archive for recovery tools
         run: sudo "$(command -v node)" scripts/configure-ci-apt.mjs

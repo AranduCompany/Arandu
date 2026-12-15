@@ -135,7 +135,8 @@
     "ci:preflight": "node scripts/ci/preflight.mjs",
     "ci:prepublish": "node scripts/ci-prepublish.mjs",
     "ci:report": "node scripts/ci/velocity-report.mjs",
-    "test:economic-missions-api": "node scripts/test-economic-missions-api.mjs"
+    "test:economic-missions-api": "node scripts/test-economic-missions-api.mjs",
+    "test:economic-investigations-api": "node scripts/test-economic-investigations-api.mjs"
   },
   "dependencies": {
     "@vercel/functions": "4.0.0",

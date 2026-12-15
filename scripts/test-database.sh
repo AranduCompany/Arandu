@@ -81,7 +81,7 @@ apply_file() {
 after_decommission() {
   # Apply operational projections and the Financial Lab in their own steps
   # so the historical rollback checks see the objects for their schema marker.
-  node -e "const m=require('./docs/supabase-migrations.json'); const i=m.cleanInstall.indexOf('docs/supabase-financial-legacy-art-decommission.sql'); for (const f of m.cleanInstall.slice(i+1).filter(f=>!['docs/supabase-financial-operating-context.sql','docs/supabase-financial-lab-scenarios.sql','docs/supabase-financial-split-award-approval.sql','docs/supabase-financial-facility-payments.sql','docs/supabase-financial-sgs-ipca.sql'].includes(f))) console.log(f)"
+  node -e "const m=require('./docs/supabase-migrations.json'); const i=m.cleanInstall.indexOf('docs/supabase-financial-legacy-art-decommission.sql'); for (const f of m.cleanInstall.slice(i+1).filter(f=>!['docs/supabase-financial-operating-context.sql','docs/supabase-financial-lab-scenarios.sql','docs/supabase-financial-split-award-approval.sql','docs/supabase-financial-facility-payments.sql','docs/supabase-financial-sgs-ipca.sql','docs/supabase-financial-economic-investigations.sql'].includes(f))) console.log(f)"
 }
 
 apply_file "$clean_db" "tests/database/bootstrap.sql"
@@ -1110,6 +1110,22 @@ loop_step_28() {
   apply_file "$current_db" "tests/database/financial-sgs-ipca.sql"
 }
 for_each_db loop_step_28 "$clean_db" "$upgrade_db" "$fresh_db"
+
+# Investigações econômicas persistentes (ARA-31): aplicação, teste adversarial (superfície, papéis,
+# isolamento, atestação, concorrência, estados, premissas, imutabilidade, revogação, exportação),
+# rollback com regressão da captura IPCA, reaplicação dupla e reteste, nos três bancos.
+loop_step_29() {
+  apply_file "$current_db" "docs/supabase-financial-economic-investigations.sql"
+  apply_file "$current_db" "tests/database/financial-economic-investigations.sql"
+  apply_file "$current_db" "docs/rollback/supabase-financial-economic-investigations.rollback.sql"
+  apply_file "$current_db" "tests/database/financial-economic-investigations-rollback.sql"
+  apply_file "$current_db" "tests/database/financial-sgs-ipca.sql"
+  apply_file "$current_db" "docs/supabase-financial-economic-investigations.sql"
+  apply_file "$current_db" "docs/supabase-financial-economic-investigations.sql"
+  apply_file "$current_db" "tests/database/financial-economic-investigations.sql"
+  [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-economic-investigations-1 ]] || exit 1
+}
+for_each_db loop_step_29 "$clean_db" "$upgrade_db" "$fresh_db"
 
 # Executor de migrations hospedadas: lock, marcador real e rollback integral.
 (cd "$root_dir" && node tests/database/release-migration-guard.mjs "$base_url")

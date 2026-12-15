@@ -6,7 +6,7 @@ A Demo canônica (`ARANDU_ENV=demo`) é o mesmo build da `main` ligado a um Supa
 
 **Estado hospedado da Demo canônica:** `ASSIGNED_PENDING_EVIDENCE` — atribuição ativa registrada; falta evidência hospedada (deploy, seed, doctor, canary).
 
-**Denominador:** 36 capacidades. Verificadas localmente: 31. Parciais: 5. Limitadas pelo ambiente: 0. Não representadas: 0. Bloqueadas: 0.
+**Denominador:** 37 capacidades. Verificadas localmente: 31. Parciais: 6. Limitadas pelo ambiente: 0. Não representadas: 0. Bloqueadas: 0.
 
 | ID | Capacidade | Rotas (Oficial = Demo) | Recursos da API | Cobertura do dataset | Estado local | Lacuna / limitação |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -32,6 +32,7 @@ A Demo canônica (`ARANDU_ENV=demo`) é o mesmo build da `main` ligado a um Supa
 | PRT-ECO-IMPACT | Impacto econômico da dívida: cenários de CDI com premissas declaradas | `/finance/economic-impact.html` | `economic-twin` | — | `PARITY_PARTIAL` | Dataset de impacto (facilities em CDI com termos, série SGS capturada e premissas) entra no seed da Demo canônica (Onda 2) |
 | PRT-ECO-MISSION | Missão econômica supervisionada: proposta, aprovação, tarefa interna verificada | `/finance/economic-impact.html` | `economic-missions` | — | `PARITY_PARTIAL` | Depende do dataset de impacto da Demo canônica (Onda 2); a migration fin_economic_missions também não está aplicada na Demo hospedada |
 | PRT-ECO-MISSION-ENGINE | Missões propostas automaticamente a partir de eventos materiais do CDI, para decisão humana | `/finance/economic-impact.html` | `economic-missions` | — | `PARITY_PARTIAL` | Depende do replay material sintético do monitor de DI (PRT-ECO-MONITOR) e das migrations de missões, que não estão aplicadas na Demo hospedada |
+| PRT-ECO-INVESTIGATIONS | Investigações econômicas persistentes: etapas executadas pelo servidor, premissas versionadas, retomada, reprodução e exportação | `/finance/economic-center.html` | `economic-investigations` | — | `PARITY_PARTIAL` | API e banco testados localmente (PostgreSQL e PostgREST reais); sem tela na Central ainda e migration não aplicada na Demo hospedada |
 | PRT-ECO-AGENT | Central econômica: agente de IA com ferramentas determinísticas, fontes e missões preparadas para revisão humana | `/finance/economic-center.html` | `economic-agent` | — | `PARITY_PARTIAL` | Depende de modelo habilitado só para dados sintéticos na Demo (decisão do proprietário) e do dataset de impacto da Demo canônica |
 | PRT-FEES | Tarifas bancárias contratadas × observadas | `/finance/fees.html` | `fees/schedules`, `fees/observe`, `fees/verify` | “Fee Intelligence com observação e referência contratada” | `PARITY_VERIFIED` | — |
 | PRT-SPEND | Spend por moeda e tipo | `/finance/spend.html` | `spend` | “Spend por moeda/tipo, com e sem reconciliação”; “Spend preserva USD estimado sem conversão” | `PARITY_VERIFIED` | — |
