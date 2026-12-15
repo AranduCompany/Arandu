@@ -92,6 +92,12 @@ Maturidade: nada aqui está disponível em ambiente hospedado nem em produção 
 - Smoke de IA hospedado: `status` disponível; uma pergunta de CDI +1 p.p. com premissas declaradas devolve bloco calculado e `trace` sem erro; pergunta fora de escopo devolve "sem cobertura".
 
 
+### Evidência de cenários CDI para o Briefing
+
+A etapa persistida de `compare_cdi_scenarios` expõe `result.data.evidence` (versão 1). Consuma esse objeto apenas da investigação carregada com o JWT da pessoa, com os metadados da etapa (versão e hash das premissas, hash do resultado, data de corte e fontes). O consumidor não fornece valores. A referência é o choque de zero ponto percentual, com a janela observada, as metodologias e as operações cobertas. Cada alternativa traz o choque e o impacto incremental em BRL quando a base, a cobertura, o horizonte e a composição por operação coincidem. A natureza é sempre simulada. O impacto se limita à exposição elegível descrita na cobertura. Etapas gravadas antes desse contrato não têm evidência estruturada equivalente.
+
+Todos os choques de uma etapa usam uma única leitura da carteira e da série SGS 12. A janela inclui um hash das datas e taxas diárias efetivamente usadas. O nível absoluto é convertido a partir dessa mesma referência.
+
 ## Canal de transmissão IPCA
 
 Cadeia: IPCA observado ou hipótese declarada → operação indexada → regra contratual → saldo e obrigação projetados → impacto no serviço da dívida → comparação de cenários → evidência.

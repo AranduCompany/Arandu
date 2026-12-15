@@ -95,8 +95,10 @@ if (!pgrstReady) throw new Error('PostgREST não respondeu em 60 s');
 
 // Fixture rotulada: CDI diário sintético constante (0,05% a.d.) para a janela pedida.
 const realFetch = globalThis.fetch;
+let syntheticCdiRequests = 0;
 globalThis.fetch = async (url, init) => {
   if (String(url).startsWith('https://api.bcb.gov.br/')) {
+    syntheticCdiRequests += 1;
     const params = new URL(String(url)).searchParams;
     const iso = (value) => value.split('/').reverse().join('-');
     const rows = [];
@@ -170,10 +172,18 @@ await step('recusas: ferramenta fora do catálogo, parâmetros inválidos, vers�
   assert.equal(psql(`select count(*) from public.fin_economic_investigation_steps where investigation_id='${inv.id}'`), '1');
 });
 
-await step('cenário: hipóteses vêm dos parâmetros da pessoa; resultado gravado', async () => {
-  const r = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: inv.id, version: inv.version, tool: 'compare_cdi_scenarios', args: { scenarios: [{ label: 'Base', shock_pp: '0' }, { label: 'Alta', shock_pp: '1' }] } });
+await step('cenário: nível absoluto e choque usam uma única captura e a mesma carteira', async () => {
+  const before = syntheticCdiRequests;
+  const scenarios = [{ label: 'Nível', cdi_pct: '15.25' }, { label: 'Alta', shock_pp: '1' }];
+  const r = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: inv.id, version: inv.version, tool: 'compare_cdi_scenarios', args: { scenarios } });
   assert.equal(r.status, 201, JSON.stringify(r.body));
-  assert.ok(['ok', 'no_coverage', 'error'].includes(r.body.step.status));
+  assert.equal(syntheticCdiRequests - before, 1);
+  const evidence = r.body.step.result.data.evidence;
+  assert.equal(evidence.basis, 'simulated');
+  assert.match(evidence.reference.context.baseline.observation_digest, /^[0-9a-f]{64}$/);
+  assert.equal(evidence.alternatives[0].comparable, true);
+  assert.equal(Number(evidence.alternatives[0].annual_di_pct), 15.25);
+  assert.equal(evidence.reference.context.operations[0].facility_id, FACILITY);
   inv = (await detail()).body.investigation;
 });
 
