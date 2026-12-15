@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { missionOutcome, comparisonWindows, NOT_MEASURED } from '../../../lib/finance/economic-mission-outcome.mjs';
+
+const mission = { state: 'completed', evidence: { task_id: 't1' }, decided_at: '2026-09-01T12:00:00Z' };
+const pay = (paid_on, interest_amount, extra = {}) => ({ paid_on, interest_amount, currency: 'BRL', entry_kind: 'payment', ...extra });
+
+test('cinco conceitos são separados: tarefa concluída e registros não viram resultado econômico', () => {
+  const r = missionOutcome({ mission, task: { status: 'done' }, notes: 2, payments: [], today: '2026-12-15' });
+  assert.equal(r.operational.done, true);
+  assert.equal(r.task.done, true);
+  assert.match(r.declared.text, /declarações; não medem/);
+  assert.equal(r.observed.status, 'not_measured');
+  assert.equal(r.observed.text, NOT_MEASURED);
+  assert.match(r.observed.reasons.join(' '), /ausência não é zero/);
+  assert.equal(r.attribution.status, 'not_established');
+});
+
+test('missão não executada não tem resultado a acompanhar', () => {
+  const r = missionOutcome({ mission: { state: 'proposed' }, payments: [pay('2026-08-01', '10.00')], today: '2026-12-15' });
+  assert.equal(r.operational.done, false);
+  assert.equal(r.observed.status, 'not_measured');
+});
+
+test('períodos iguais; período posterior curto não compara', () => {
+  assert.deepEqual(comparisonWindows('2026-12-01', '2026-12-15'), { ok: false, reason: 'after_period_short', elapsed: 14 });
+  const w = comparisonWindows('2026-09-01', '2026-12-15');
+  assert.equal(w.days, 105);
+  assert.equal(w.before.to, '2026-08-31'); assert.equal(w.after.from, '2026-09-01');
+});
+
+test('medido: juros antes e depois com estorno; atribuição continua não comprovada', () => {
+  const r = missionOutcome({ mission, task: { status: 'open' }, notes: 0, facilities: 2, today: '2026-12-15', payments: [
+    pay('2026-07-10', '1000.00'), pay('2026-08-10', '1000.00'), pay('2026-08-11', '100.00', { entry_kind: 'reversal' }),
+    pay('2026-10-10', '800.50'), pay('2026-11-10', '800.50'), pay('2025-01-01', '99999.00')
+  ] });
+  assert.equal(r.observed.status, 'measured');
+  assert.equal(r.observed.before.interest, '1900.00');
+  assert.equal(r.observed.after.interest, '1601.00');
+  assert.equal(r.observed.delta, '-299.00');
+  assert.equal(r.attribution.status, 'not_established');
+  assert.match(r.attribution.text, /não comprovado/);
+  assert.ok(r.attribution.limits.includes('variação do CDI no período'));
+});
+
+test('valor de juros ausente é lacuna; moedas diferentes não somam', () => {
+  const gap = missionOutcome({ mission, today: '2026-12-15', payments: [pay('2026-08-10', null), pay('2026-08-11', '10.00'), pay('2026-10-10', '10.00')] });
+  assert.equal(gap.observed.status, 'not_measured'); assert.match(gap.observed.reasons.join(' '), /sem valor de juros/);
+  const fx = missionOutcome({ mission, today: '2026-12-15', payments: [pay('2026-08-10', '10.00'), pay('2026-10-10', '10.00', { currency: 'USD' })] });
+  assert.equal(fx.observed.status, 'not_measured'); assert.match(fx.observed.reasons.join(' '), /moedas diferentes/);
+});
+
+test('linhas da interface: medido mostra períodos e diferença; atribuição nunca afirmada', async () => {
+  const { outcomeRows } = await import('../../../lib/finance/economic-mission-outcome.mjs');
+  const r = missionOutcome({ mission, today: '2026-12-15', payments: [pay('2026-08-10', '1234.50'), pay('2026-10-10', '1000.00')] });
+  const text = outcomeRows(r).map((row) => row.join(': ')).join('\n');
+  assert.match(text, /R\$ 1\.234,50 de 19\/05\/2026 a 31\/08\/2026/);
+  assert.match(text, /Diferença observada: -R\$ 234,50/);
+  assert.match(text, /Benefício atribuível à missão: Benefício atribuível à missão não comprovado/);
+  const none = outcomeRows(missionOutcome({ mission: { state: 'proposed' }, today: '2026-12-15' })).map((row) => row.join(': ')).join('\n');
+  assert.match(none, /Resultado econômico observado: Resultado econômico não apurado\./);
+  assert.deepEqual(outcomeRows(null), []);
+});

@@ -6,6 +6,7 @@
 import { el, icon, formatDate, formatDateTime, textSpan, uid } from '../core.js';
 import { card, button, field, emptyState, errorState, loading, mutedText, tag, onSubmit, toast, toastError, confirmDialog, promptDialog } from '../ui.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
+import { outcomeRows } from '../../../lib/finance/economic-mission-outcome.mjs';
 import {
   MISSION_BOUNDARY, missionStateLabel, missionStateTone, closedReasonText, proposeReasonText, eventLabel, confidenceText, alternativeLabel,
   missionActions, canPropose, thresholdFromForm, missionOrigin, missionPriority, missionStages, proposalAuthorizationText
@@ -179,9 +180,14 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
         ctx.api(`economic-missions?organization_id=${ctx.organization.id}&mission_id=${mission.id}`).then((detail) => {
           const labels = { open: 'Aberta', done: 'Concluída', cancelled: 'Cancelada' };
           status.textContent = detail.task && labels[detail.task.status]
-            ? `Estado atual da tarefa: ${labels[detail.task.status]}. O resultado econômico não foi apurado por esta missão.`
-            : 'Estado atual da tarefa indisponível. O resultado econômico não foi apurado por esta missão.';
-        }).catch(() => { status.textContent = 'Não foi possível consultar o estado atual da tarefa.'; });
+            ? `Estado atual da tarefa: ${labels[detail.task.status]}.`
+            : 'Estado atual da tarefa indisponível.';
+          // Cinco conceitos distintos: efeito, tarefa, declaração, resultado observado e benefício atribuível.
+          const rows = outcomeRows(detail.outcome);
+          if (rows.length) status.after(el('section', { class: 'mission-outcome', 'aria-label': 'Resultado da missão' }, [
+            el('h3', { class: 'impact-subhead', text: 'Resultado da missão' }), defs(rows),
+            mutedText('Tarefa concluída e registros da equipe não comprovam resultado econômico. A comparação usa juros pagos registrados nas operações CDI da entidade, em períodos iguais antes e depois da aprovação.')]));
+        }).catch(() => { status.textContent = 'Não foi possível consultar o estado atual da tarefa nem o resultado.'; });
       }
     };
     if (open) fill();
