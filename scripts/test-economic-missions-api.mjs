@@ -488,6 +488,74 @@ from public.fin_events where event_type='di_material' and legal_entity_id='${ENT
   assert.equal((await drain()).status, 'succeeded', 'retentativa só depois do intervalo');
 });
 
+// Os valores abaixo são inteiramente sintéticos. A URL usa a forma exigida pelo contrato de captura;
+// não há chamada ao BCB neste ensaio.
+await step('monitor real: captura sintética, impacto e política produzem missão e tarefa verificada', async () => {
+  const { prepareSgsCapture } = await import('../lib/finance/sgs-capture.mjs');
+  const { monitorDi } = await import('../lib/finance/di-monitor.mjs');
+  const entity = id(9204), contract = id(9404), facility = id(9504);
+  const day = new Date().toISOString().slice(0, 10);
+  const start = new Date(Date.now() - 70 * 86400000).toISOString().slice(0, 10);
+  const end = new Date(Date.now() + 300 * 86400000).toISOString().slice(0, 10);
+  const contractStart = start.slice(0, 7) + '-01', contractEnd = end.slice(0, 7) + '-01';
+  const recorded = new Date(Date.now() - 60000).toISOString();
+  const monitorTerms = { ...terms, amortization: 'bullet', payment_schedule: 'mensal; sem carência; pagamento: fim do período', fees: [{ unit: 'one_off', amount: 0 }] };
+  psql(`insert into public.fin_legal_entities(id,organization_id,legal_name,created_by) values ('${entity}','${ORG}','Monitor sintético','${ADMIN}');
+insert into public.fin_contracts(id,organization_id,provider_id,product,starts_on,ends_on,owner_id,legal_entity_id,origin) values ('${contract}','${ORG}','${PROVIDER}','credit','${start}','${end}','${ADMIN}','${entity}','imported');
+insert into public.fin_contract_versions(contract_id,organization_id,version,effective_from,source,terms,recorded_by,recorded_at) values ('${contract}','${ORG}',1,'${start}','registration','${JSON.stringify(monitorTerms)}','${ADMIN}','${recorded}');
+insert into public.fin_facilities(id,organization_id,provider_id,kind,name,created_by,legal_entity_id,contract_id,currency,indexer,spread_pct_year,status,created_at,principal_amount,starts_on,maturity_on,amortization) values ('${facility}','${ORG}','${PROVIDER}','term_loan','CCB sintética','${ADMIN}','${entity}','${contract}','BRL','cdi',2,'active','${recorded}',3000000,'${contractStart}','${contractEnd}','bullet');
+insert into public.fin_facility_balances(organization_id,facility_id,as_of,source,recorded_by,outstanding_amount,recorded_at) values ('${ORG}','${facility}','${day}','statement','${ADMIN}',2500000,'${recorded}');`);
+  const rows = rate => {
+    const list = [];
+    for (let d = new Date(start + 'T00:00:00Z'); d.toISOString().slice(0, 10) <= day; d.setUTCDate(d.getUTCDate() + 1)) {
+      if (![0, 6].includes(d.getUTCDay())) list.push({ data: d.toISOString().slice(0, 10).split('-').reverse().join('/'), valor: rate });
+    }
+    return list;
+  };
+  const capture = rate => prepareSgsCapture({ seriesId: 12, from: start, through: day, rows: rows(rate),
+    collectedAt: new Date().toISOString(), originUrl: 'https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados?formato=json' });
+  const job = action => runJob('sgs_12', action, { rpc: adminSupabaseRpc, requestId: `vertical-${crypto.randomUUID()}`, now: () => new Date(), timeoutMs: 8000 });
+  const baseline = capture('0.040000');
+  assert.equal((await job(async (rpc, lease) => {
+    assert.equal(await rpc('fin_store_sgs_capture', { p_run: lease.run_id, p_lease: lease.lease_token, p_capture: baseline }), true);
+    return { status: 'succeeded', processed: 1, failed: 0 };
+  })).status, 'succeeded');
+  const policy = await asUser(ADMIN, 'fin_di_policy', { p_org: ORG, p_entity: entity, p_enabled: true, p_cents: 100, p_calendar: 'nenhum', p_expected: null });
+  assert.equal(policy.status, 200, JSON.stringify(policy));
+  const grant = await call(ADMIN, 'POST', 'economic-missions/autopropose', { organization_id: ORG, legal_entity_id: entity, enabled: true, expected: null });
+  assert.equal(grant.status, 200, JSON.stringify(grant.body));
+  // Captura posterior à política, inclusive quando os relógios têm precisão diferente.
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const current = capture('0.050000');
+  const result = await job(async (rpc, lease) => {
+    assert.equal(await rpc('fin_store_sgs_capture', { p_run: lease.run_id, p_lease: lease.lease_token, p_capture: current }), true);
+    const monitored = await monitorDi(rpc, lease);
+    return { status: monitored.failed || monitored.pending ? 'failed' : 'succeeded', processed: monitored.evaluated, failed: monitored.failed, monitored };
+  });
+  assert.equal(result.status, 'succeeded', JSON.stringify(result));
+  const eventRow = psql(`select row_to_json(e) from public.fin_events e where event_type='di_material' and legal_entity_id='${entity}' and metadata->>'capture'='${current.content_hash}'`);
+  assert.ok(eventRow, JSON.stringify({ result, events: psql(`select coalesce(json_agg(metadata),'[]') from public.fin_events where legal_entity_id='${entity}' and event_type='di_monitor_assessed'`) }));
+  const event = JSON.parse(eventRow);
+  assert.equal(event.metadata.before.hash, baseline.content_hash);
+  assert.equal(event.metadata.after.hash, current.content_hash);
+  assert.equal(event.metadata.policy, policy.body);
+  assert.equal(event.metadata.exposures[0].facility_id, facility);
+  assert.ok(BigInt(event.metadata.exposures[0].delta_cents) >= 100n);
+  const intake = await drain();
+  assert.equal(intake.outcomes.proposed, 1, JSON.stringify(intake));
+  const mission = JSON.parse(psql(`select row_to_json(m) from public.fin_economic_missions m where source_event_id='${event.id}'`));
+  assert.equal((await drain()).outcomes.proposed, 0, 'evento não gera uma segunda proposta');
+  const decision = await call(MANAGER, 'POST', 'economic-missions/decide', { organization_id: ORG, mission_id: mission.id, version: mission.version, plan_hash: mission.plan_hash, decision: 'approve' });
+  assert.equal(decision.status, 200, JSON.stringify(decision.body));
+  const execution = await call(MANAGER, 'POST', 'economic-missions/execute', { organization_id: ORG, mission_id: mission.id });
+  assert.equal(execution.status, 200, JSON.stringify(execution.body));
+  assert.equal(execution.body.task.related_id, mission.id);
+  assert.equal(execution.body.mission.evidence.task_id, execution.body.task.id);
+  const detail = await call(VIEWER, 'GET', `economic-missions?organization_id=${ORG}&mission_id=${mission.id}`);
+  assert.equal(detail.body.task.status, 'open');
+  assert.equal(detail.body.mission.state, 'completed');
+});
+
 proxy.close();
 console.log(JSON.stringify({ suite: 'economic-missions-api', status: 'PASS', steps: results }, null, 2));
 process.exit(0);
