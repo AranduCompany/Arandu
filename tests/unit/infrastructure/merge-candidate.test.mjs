@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { candidateChanges } from '../../../scripts/ci/merge-candidate.mjs';
+import { classifyChanges } from '../../../scripts/ci/risk-policy.mjs';
+
+test('candidato com main avançada classifica o diff efetivo e rejeita adulteração e conflito', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'arandu-candidate-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  git('init', '-q'); git('config', 'user.name', 'Test'); git('config', 'user.email', 'test@example.invalid');
+  mkdirSync(join(cwd, 'docs')); writeFileSync(join(cwd, 'docs', 'shared.md'), 'original\n');
+  git('add', '.'); git('commit', '-qm', 'base');
+  const common = git('rev-parse', 'HEAD');
+  git('checkout', '-qb', 'feature'); writeFileSync(join(cwd, 'docs', 'feature.md'), 'feature\n');
+  writeFileSync(join(cwd, 'unrecognized-file.xyz'), 'conteúdo não classificado\n');
+  git('add', '.'); git('commit', '-qm', 'feature'); const head = git('rev-parse', 'HEAD');
+  git('checkout', '-qb', 'main-test', common); writeFileSync(join(cwd, 'docs', 'shared.md'), 'main\n');
+  git('add', '.'); git('commit', '-qm', 'advance'); const base = git('rev-parse', 'HEAD');
+  git('merge', '--no-ff', '-qm', 'candidate', head); const sha = git('rev-parse', 'HEAD');
+  const args = { base, head, sha, expectedSha: sha, cwd };
+  assert.deepEqual(candidateChanges(args), [{ status: 'added', filename: 'docs/feature.md' }, { status: 'added', filename: 'unrecognized-file.xyz' }]);
+  assert.equal(classifyChanges(candidateChanges(args)).risk, 'D');
+  assert.throws(() => candidateChanges({ ...args, expectedSha: common }), /SHA mismatch/);
+  assert.throws(() => candidateChanges({ ...args, base: head, head: base }), /ordered/);
+  writeFileSync(join(cwd, 'docs', 'feature.md'), 'adulterado\n'); git('add', '.');
+  const tree = git('write-tree'); const forged = git('commit-tree', tree, '-p', base, '-p', head, '-m', 'forged');
+  git('checkout', '-q', '--detach', forged);
+  assert.throws(() => candidateChanges({ ...args, sha: forged, expectedSha: forged }), /tree mismatch/);
+  git('checkout', '-q', '-b', 'conflicting', common); writeFileSync(join(cwd, 'docs', 'shared.md'), 'conflict\n');
+  git('add', '.'); git('commit', '-qm', 'conflict'); const conflict = git('rev-parse', 'HEAD');
+  const fake = git('commit-tree', git('rev-parse', base + '^{tree}'), '-p', base, '-p', conflict, '-m', 'fake merge');
+  git('checkout', '-q', '--detach', fake);
+  assert.throws(() => candidateChanges({ base, head: conflict, sha: fake, expectedSha: fake, cwd }));
+});
