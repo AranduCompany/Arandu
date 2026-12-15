@@ -237,7 +237,8 @@ export function investigationsPanel({ ctx, scope, declared }) {
     else if (canRunNext(step, detail.investigation.state) && open) tail = button('Executar', { size: 'sm', onClick: () => runTool(step.tool, {}) });
     else tail = null;
     const note = uncovered ? step.note : blocked ? 'Depende de uma etapa do plano que está sem cobertura.' : waiting && !step.done ? `Depende de ${step.waiting_on.map(toolLabel).join(', ')}, ainda sem resultado nesta versão das premissas.`
-      : step.outcome === 'no_coverage' ? 'A última execução não encontrou dado; consolidar não preenche esta lacuna.' : step.needs_input && !step.done ? 'Exige hipóteses escritas por você (por exemplo cenários de taxa ou câmbio); faça-as na conversa por enquanto.' : null;
+      : step.outcome === 'no_coverage' ? 'A última execução não encontrou dado; consolidar não preenche esta lacuna.'
+      : (step.partial_dependencies || []).length ? `Usa ${step.partial_dependencies.map(toolLabel).join(', ')}, que tem resultado parcial; esta leitura não passa de parcial.` : step.needs_input && !step.done ? 'Exige hipóteses escritas por você (por exemplo cenários de taxa ou câmbio); faça-as na conversa por enquanto.' : null;
     return el('li', { class: 'eco-next-item' }, [
       el('div', { class: 'eco-next-main' }, [el('strong', { text: toolLabel(step.tool) }), ' ', mutedText(`${step.why || ''}${step.competence ? ` · ${step.competence}` : ''}`), note ? mutedText(note) : null]),
       tail

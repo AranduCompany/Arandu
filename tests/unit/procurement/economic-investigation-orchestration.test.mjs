@@ -26,8 +26,11 @@ test('resultado parcial é executado, mas não suficiente', () => {
   assert.equal(r.steps[0].done, true);
   assert.equal(r.steps[0].outcome, 'partial');
   assert.deepEqual(r.steps[1].waiting_on, []);
+  // A dependência parcial não satisfaz integralmente: a concentração, completa por si, cai para parcial.
+  assert.deepEqual(r.steps[1].partial_dependencies, ['get_facilities']);
+  assert.equal(r.steps[1].outcome, 'partial');
   assert.equal(r.sufficiency.complete, false);
-  assert.equal(r.sufficiency.partial, 1);
+  assert.equal(r.sufficiency.partial, 2);
 });
 
 test('etapa de outra versão das premissas não conta e o plano antigo fica marcado', () => {
@@ -58,4 +61,20 @@ test('relatório do CFO diz quando a investigação consolidada ainda não é su
   const r = buildInvestigationReport({ investigation, steps, label: 'Alfa', next: nextSteps(investigation, steps) });
   assert.match(r.markdown, /Ainda não é suficiente para o objetivo: 0 de 2 etapas executáveis com resultado; 1 sem dado; 1 por executar/);
   assert.match(r.csv, /Ainda não é suficiente/);
+});
+
+test('identidade da análise: parâmetros diferentes são análises independentes; repetição com os mesmos parâmetros substitui', () => {
+  const scen = [{ n: 1, tool: 'compare_cdi_scenarios', competence: 'S', why: 'Cenários', ready: true, status: 'needs_input', depends_on: [] }];
+  const a = { shocks: ['1'] }, b = { shocks: ['2'] };
+  const r = nextSteps(inv, [plan(1, 1, scen), step(2, 'compare_cdi_scenarios', 'ok', { args: a }), step(3, 'compare_cdi_scenarios', 'no_coverage', { args: b })]);
+  assert.equal(r.steps[0].outcome, 'complete', 'cenário B sem dado não apaga o cenário A');
+  assert.equal(r.steps[0].analyses, 2);
+  const again = nextSteps(inv, [plan(1, 1, scen), step(2, 'compare_cdi_scenarios', 'ok', { args: a }), step(3, 'compare_cdi_scenarios', 'no_coverage', { args: { shocks: ['1'] } })]);
+  assert.equal(again.steps[0].outcome, 'no_coverage', 'mesma análise repetida: vale a última');
+});
+
+test('leitura independente continua executável mesmo com dependência pendente', () => {
+  const r = nextSteps(inv, [plan(1, 1, planned)]);
+  assert.equal(r.steps[1].ready, true);
+  assert.deepEqual(r.steps[1].waiting_on, ['get_facilities']);
 });
