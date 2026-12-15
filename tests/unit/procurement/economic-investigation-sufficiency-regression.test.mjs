@@ -21,3 +21,10 @@ test('ciclo de dependências não comprova suficiência', () => {
   const r = nextSteps({premises_version:1}, [cyclic, run(2, 'get_facilities', 'ok'), run(3, 'get_debt_concentration', 'ok')]);
   assert.equal(r.sufficiency.complete, false);
 });
+
+test('dependência ausente do plano não desaparece da suficiência', () => {
+  const incomplete = { ...plan, result: { data: { steps: [p('get_covenants', ['get_facilities'])] } } };
+  const r = nextSteps({ premises_version: 1 }, [incomplete, run(2, 'get_covenants', 'ok')]);
+  assert.deepEqual(r.steps[0].waiting_on, ['get_facilities']);
+  assert.equal(r.sufficiency.complete, false);
+});
