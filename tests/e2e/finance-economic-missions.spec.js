@@ -49,7 +49,7 @@ const plan={
 
 async function setup(page,extra=[]){
   const calls=[];
-  let mission=null;const events=[];
+  let mission=null;const events=[], comments=[];
   const at=(n)=>`2026-06-30T1${n}:00:00Z`;
   const push=(type,actor)=>events.push({id:String(events.length),event_type:type,actor_id:actor,metadata:{},happened_at:at(events.length)});
   await page.route('**/api/finance/**',async route=>{
@@ -63,6 +63,12 @@ async function setup(page,extra=[]){
     if(path==='members')data={rows:[{user_id:ME,role:'finance_manager',display_name:'Gestora Teste'},{user_id:ANALYST,role:'analyst',display_name:'Analista Teste'}],viewer_id:ME};
     if(path==='entities')data={rows:[{id:ENT,name:'Entidade Teste 1',legal_name:'Entidade Teste 1 Ltda',status:'active'}],scope:'group',can_admin:true,base_currency:'BRL'};
     if(path.startsWith('economic-twin/di-impact'))data=reading;
+    if(path==='comments'&&request.method()==='GET')data={rows:comments};
+    if(path==='comments'&&request.method()==='POST'){
+      calls.push({path,body});
+      comments.push({id:body.client_id,body:body.body,author_name:'Gestora Teste',created_at:at(3)});
+      data={id:body.client_id};
+    }
     if(path==='economic-missions'&&request.method()==='GET'){
       const queue=[...(url.searchParams.get('queue')==='decisions'?extra:[]),...(mission?[mission]:[])];
       data=url.searchParams.has('mission_id')?{mission,events,task:mission?.task_id?{id:TASK,title:plan.action.task_title,status:'open'}:null}
@@ -130,6 +136,12 @@ test('propor, aprovar a versão exibida, executar e ver o resultado verificado e
   await expect(done).toContainText('Estado atual da tarefa: Aberta. O resultado econômico não foi apurado por esta missão.');
   await expect(done.getByText('A tarefa de revisão foi criada e conferida no registro de tarefas.')).toBeVisible();
   await expect(done.getByRole('link',{name:'Abrir a tarefa de revisão'})).toBeVisible();
+  const notes=done.getByRole('region',{name:'Registros da revisão'});
+  await expect(notes).toContainText('Não comprovam resultado financeiro');
+  await notes.getByLabel('Registro da revisão').fill('Revisão concluída; documento de suporte: ata interna 42.');
+  await notes.getByRole('button',{name:'Registrar na tarefa'}).click();
+  await expect(notes).toContainText('ata interna 42');
+  expect(calls.at(-1).body).toMatchObject({object_type:'task',object_id:TASK,visibility:'internal',body:'Revisão concluída; documento de suporte: ata interna 42.'});
   await done.getByRole('button',{name:'Ver histórico de eventos'}).click();
   const history=done.getByRole('list',{name:'Histórico da missão'});
   await expect(history).toContainText('Proposta registrada');

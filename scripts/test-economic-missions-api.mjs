@@ -192,6 +192,19 @@ await step('execução autorizada cria e verifica a tarefa; encerramento auditá
   const afterWork = await call(VIEWER, 'GET', `economic-missions?organization_id=${ORG}&mission_id=${mission.id}`);
   assert.equal(afterWork.body.task.status, 'done', 'detalhe acompanha o estado atual da tarefa');
   assert.equal(afterWork.body.mission.state, 'completed', 'o encerramento da missão continua distinto da tarefa');
+  const note = { organization_id: ORG, object_type: 'task', object_id: r.body.task.id, visibility: 'internal',
+    body: 'Revisão registrada; evidência: ata interna sintética 42.', mention_ids: [], client_id: crypto.randomUUID() };
+  const saved = await call(ANALYST, 'POST', 'comments', note);
+  assert.equal(saved.status, 201, JSON.stringify(saved.body));
+  const retry = await call(ANALYST, 'POST', 'comments', note);
+  assert.equal(retry.body.id, saved.body.id, 'retentativa mantém um único registro');
+  const notes = await call(VIEWER, 'GET', `comments?organization_id=${ORG}&object_type=task&object_id=${r.body.task.id}`);
+  assert.equal(notes.body.rows.filter(row => row.id === saved.body.id).length, 1);
+  assert.equal(notes.body.rows[0].body, note.body);
+  const outsider = await call(OUTSIDER, 'POST', 'comments', { ...note, client_id: crypto.randomUUID(), organization_id: OTHER_ORG });
+  assert.ok(outsider.status >= 400, 'outra organização não registra na tarefa');
+  const reader = await call(VIEWER, 'POST', 'comments', { ...note, client_id: crypto.randomUUID() });
+  assert.ok(reader.status >= 400, 'leitor não registra na tarefa');
 });
 await step('execução duplicada não duplica o efeito', async () => {
   assert.equal((await call(MANAGER, 'POST', 'economic-missions/execute', { organization_id: ORG, mission_id: mission.id })).body.code, 'mission_not_executable');
