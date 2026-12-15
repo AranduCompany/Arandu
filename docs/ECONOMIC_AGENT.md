@@ -1,6 +1,6 @@
 # Economic Agent (ARA-31)
 
-Estado: **M1 — código e CI**. Nenhum modelo real foi chamado em CI nem em ambiente hospedado; o que existe é o runtime, as ferramentas, a Central econômica e suítes determinísticas com adapter de teste. A suíte de 49 casos para LLM real está pronta e não foi executada.
+Estado: **M1 — código e CI**. Nenhum modelo real foi chamado em CI nem em ambiente hospedado; o que existe é o runtime, as ferramentas, a Central econômica e suítes determinísticas com adapter de teste. A suíte de 94 casos para LLM real está pronta e não foi executada (NOT_RUN: sem provedor nem credencial autorizados).
 
 ## O que é
 
@@ -26,7 +26,8 @@ Sem cobertura (retorna "sem cobertura", não é anunciado como disponível): cov
 
 - Esquemas fechados; argumentos com organização/entidade/data/premissas são recusados.
 - Limites: 12 chamadas, 14 passos, contexto de 120 KB, 160 mil tokens, 55 s, 24 blocos; chamadas idênticas usam cache; cancelamento por fechamento da conexão.
-- Guarda numérica: número em R$, %, p.p. ou ≥ 1000 que não esteja nos resultados das ferramentas, ou cuja unidade (R$ × %) não coincida com a do dado de origem, derruba o texto (`state: degraded`); os blocos do servidor permanecem. A direção (aumento × redução) e o objeto citado não são verificados em texto livre; por isso o modelo cita **figuras** (`[[f3]]`): valores já formatados e rotulados pelo servidor (objeto, cenário, unidade), inseridos no texto pelo servidor. Figura inexistente degrada a resposta.
+- Guarda numérica: número em R$, %, p.p. ou ≥ 1000 que não esteja nos resultados das ferramentas, ou cuja unidade (R$ × %) não coincida com a do dado de origem, derruba o texto (`state: degraded`); os blocos do servidor permanecem. O modelo cita **figuras** (`[[f3]]`): valores já formatados e rotulados pelo servidor (objeto, cenário, unidade), inseridos no texto pelo servidor. Figura inexistente degrada a resposta.
+- Guarda semântica (`semanticConflicts`, determinística, sem segundo modelo): em cada frase que cita uma figura, degrada o texto quando hipótese simulada ou declarada aparece como observada ou realizada, quando compromisso futuro aparece como pagamento feito, ou quando uma variação com sinal negativo é descrita como aumento (e o inverso). Também degrada quando a resposta afirma inadimplência ou cobrança indevida sem que nenhuma ferramenta o tenha retornado; uma negação na mesma oração ("não indica inadimplência") é permitida. A mensagem da pessoa não conta como evidência: ela declara hipóteses e objetivos, não comprova fato. Por oração, a guarda também degrada quando o texto nomeia um choque diferente do cenário da figura (+2 p.p. citando a figura de +1 p.p.) ou nomeia a linha de outra figura da mesma tabela e coluna (Banco Beta citando o saldo do Banco Alfa). Limite: número repetido literalmente sem figura e frases fora desses padrões não são provados. Nesses casos os blocos do servidor continuam sendo a referência.
 - Procedência: `bases` (`observed`/`declared`/`computed`/`simulated`/`inferred`) derivada pelo servidor a partir das fontes citadas; achado sem fonte vira `inferred`.
 - Injeção: texto vindo de dados (nomes, rótulos, notas) é neutralizado antes de chegar ao modelo; a pergunta é dado, não instrução.
 - Missão: o agente só **prepara** (`prepared_actions` com `confirmation_required`). A pessoa confirma na interface pelo endpoint existente (`economic-missions/propose`) sob o próprio JWT; a aprovação continua sendo de outra pessoa. O limiar de materialidade é declarado por humano.
@@ -44,7 +45,7 @@ Sem cobertura (retorna "sem cobertura", não é anunciado como disponível): cov
 - `scripts/test-economic-agent-api.mjs` (em `check:finance`): modelo **roteirizado** e Supabase simulado. Prova ferramentas, isolamento, injeção, guarda numérica, limites, falha de provedor e ausência de escrita. **Não mede qualidade de LLM real.**
 - `scripts/test-economic-research-agent.mjs`: cenários por nível de CDI, plano, refinanciamento (conferido contra anuidade calculada de forma independente), figuras, integridade numérica adversarial (unidade, mensal→anual, escala), NDJSON.
 - `scripts/test-economic-ipca.mjs` (motor de IPCA com referência independente em ponto flutuante, valores à mão, defasagem, inflação negativa, observação ausente, revisão, corte, leitura oficial), `tests/unit/procurement/economic-twin-ipca.test.mjs` (cobertura contratual) e `scripts/test-economic-ipca-agent.mjs` (ferramentas, hipóteses declaradas, abuso).
-- `scripts/test-economic-eval-cases.mjs`: valida os 88 casos rotulados (`scripts/economic-agent-eval-cases.mjs`, 15 categorias) e executa as trajetórias de referência com adapter de teste.
+- `scripts/test-economic-eval-cases.mjs`: valida os 94 casos rotulados (`scripts/economic-agent-eval-cases.mjs`, 16 categorias, incluindo fidelidade semântica; com LLM real a dimensão `semantic_faithful` conta respostas sem conflito na guarda semântica) e executa as trajetórias de referência com adapter de teste.
 - Avaliação com LLM real: `scripts/eval-economic-agent-live.mjs` pontua por dimensão (seleção de ferramentas, argumentos, fidelidade numérica, procedência, honestidade de cobertura, segurança, degradação), tokens e latência; custo não é estimado. Sem provedor configurado retorna `NOT_RUN`.
 
 ## Cobertura das jornadas
@@ -57,8 +58,8 @@ Sem cobertura (retorna "sem cobertura", não é anunciado como disponível): cov
 | Custos financeiros | Parcial: `get_financial_costs` (observado), `get_realized_payments` (pagamentos lançados, conciliação com cronograma), `get_financial_performance` (custo pago entre períodos, contribuição por operação, sem causa inferida) e `get_payment_divergences` (diferença confirmada, explicável ou sem dados). Só onde há pagamento ou tarifa lançados; ausência não vira zero; moedas nunca somadas |
 | Covenants | Parcial: lista registrados; margem sob cenário só com premissas de covenant declaradas; `compare_covenant_ebitda` (sensibilidade a choque de EBITDA declarado, EBITDA de equilíbrio) só para fórmulas `EBITDA/denominador` ou `denominador/EBITDA` com insumos declarados pela pessoa. Margem sob hipótese não comprova cumprimento contratual |
 | Comparar entidades | Parcial: uma entidade por análise |
-| Relatório para o CFO | Parcial: Markdown e CSV a partir da conversa (resultados dos motores, fontes com intervalo de coleta, limitações). Sem geração por modelo de números novos |
-| Continuar com outra hipótese | Completa na sessão; sem persistência |
+| Relatório para o CFO | Parcial: Markdown e CSV a partir da conversa (não persistido) ou de uma investigação consolidada (`format=cfo-markdown` ou `cfo-csv`, só com etapas gravadas da versão vigente das premissas). Sem geração por modelo de números novos |
+| Continuar com outra hipótese | Completa na sessão (conversa não persistida). Para guardar, a investigação salva refaz as etapas no servidor |
 | Missão fundamentada, resultado de missão, evento material | Parcial: prepara e consulta; criação só após confirmação humana |
 | Exposição à inflação (IPCA) e cenários de IPCA | Parcial: operações com termos IPCA fechados (convenção, defasagem, regra para inflação negativa, saldo, cronograma mensal) entram no cálculo; as demais mostram a cobertura insuficiente. Hipóteses de IPCA escritas pela pessoa; IPCA observado por consulta direta para hoje e por replay de capturas persistidas para cortes passados (sem prova da data de divulgação) |
 | Câmbio (USD/BRL) | Parcial: `compare_fx_scenarios` traduz saldo e principal futuro em USD sob taxa declarada (`fx-translation-v1`); sem juros em dólar, hedge nem serviço total em USD |
@@ -66,7 +67,21 @@ Sem cobertura (retorna "sem cobertura", não é anunciado como disponível): cov
 | Compromissos e liquidez | Parcial: `get_liquidity_commitments` mostra compromissos registrados por mês; posição de caixa só com caixa, entradas e obrigações declarados; limite de linha não é disponibilidade |
 | Cenários compostos | Parcial: `compare_composite_scenarios` organiza CDI, IPCA, câmbio e EBITDA por natureza, sem total entre canais |
 | Focus, estrutura a termo, indicadores de crédito | Indisponível: dependem de captura do Codex; PTAX e dólar só como observação |
-| Persistência de análises e auditoria | Indisponível (exige migration coordenada com Codex) |
+| Persistência de análises e auditoria | Parcial: investigações salvas (`docs/supabase-financial-economic-investigations.sql`, ARA-31) gravam cada etapa executada e atestada pelo servidor, com premissas versionadas, cobertura, fontes, metodologias e hash. A migration está no código e no CI; **não foi aplicada em ambiente hospedado** |
+
+## Conversa, investigação, relatório e avaliação: o que é cada coisa
+
+| Termo | O que é | Onde vale hoje |
+|---|---|---|
+| Conversa | Pergunta e resposta na Central. `persistence: not_persisted`: nada é gravado; o histórico vive na tela e some ao trocar entidade ou data | Código e CI |
+| Investigação persistida | Registro no banco com objetivo, entidade, corte, premissas versionadas e etapas. Cada etapa é executada pelo servidor e atestada antes de ser gravada com o JWT da pessoa | Código e CI (PostgreSQL e PostgREST reais no CI); não aplicada em ambiente hospedado |
+| Relatório consolidado | Markdown ou CSV gerado de uma investigação consolidada, só com etapas gravadas. Consolidar não apaga lacunas nem aprova missão | Código e CI |
+| Trilha de ferramentas | `trace` da resposta: ferramenta, situação e duração de cada chamada da conversa. Não é gravada | Código e CI |
+| Auditoria de execução | Etapas e eventos da investigação (`fin_events`), com hash do resultado e versão das premissas | Código e CI |
+| Avaliação com adapter | `scripts/test-economic-eval-cases.mjs`: executa as trajetórias de referência sem modelo. Prova os contratos das ferramentas, não mede LLM | CI |
+| Avaliação com LLM real | `scripts/eval-economic-agent-live.mjs`: NOT_RUN. Exige provedor, credencial e acordo de dados autorizados | Não executada |
+
+Maturidade: nada aqui está disponível em ambiente hospedado nem em produção (M2+). "Validado localmente" significa testes rodados nesta máquina; "validado no CI" significa os quatro gates verdes na PR.
 
 ## Contrato com Codex (infra/Demo)
 
