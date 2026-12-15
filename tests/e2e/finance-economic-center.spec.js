@@ -199,7 +199,7 @@ const nextAll=[
   {n:2,tool:'get_payment_divergences',competence:'Cost Intelligence',why:'Divergências entre principal pago e cronograma',ready:false,note:'Nenhum pagamento realizado lançado para a entidade.',done:false,needs_input:false},
   {n:3,tool:'compare_cdi_scenarios',competence:'Scenario & Stress Testing',why:'Choques de CDI declarados',ready:true,note:null,done:false,needs_input:true}
 ];
-async function mockInvestigations(page,{conflictOnce=false,createConflictOnce=false}={}){
+async function mockInvestigations(page,{conflictOnce=false,createConflictOnce=false,loseResponseOnce=false}={}){
   const db={rows:[],steps:[],state:'open',version:1,premisesVersion:1,calls:[],verifyOutcome:'diverged'};
   const info=()=>({id:INV,organization_id:ORG,legal_entity_id:ENT,objective_kind:'costs',title:'Custos do semestre',as_of:'2026-12-14',state:db.state,version:db.version,premises:{},premises_version:db.premisesVersion,consolidation:db.state==='consolidated'?{steps:db.steps.length,ok:db.steps.filter(s=>s.status==='ok').length,no_coverage:0,error:0,stale_premises:0,results_digest:HASH}:null,cancel_reason:null,created_at:'2026-12-14T11:00:00Z',updated_at:'2026-12-14T12:05:00Z'});
   let conflict=conflictOnce;
@@ -230,6 +230,8 @@ async function mockInvestigations(page,{conflictOnce=false,createConflictOnce=fa
       if(conflict){conflict=false;db.version+=1;return json(409,{error:'A investigação mudou desde que você a abriu. Recarregue antes de continuar.',code:'investigation_version_conflict'});}
       const step=body.tool==='plan_investigation'?{...planStep,seq:db.steps.length+1}:{...costStep,seq:db.steps.length+1};
       db.steps.push(step);db.version+=1;
+      // Gravou no servidor e a resposta se perdeu no caminho.
+      if(loseResponseOnce&&body.tool!=='plan_investigation'){loseResponseOnce=false;return json(502,{error:'Fonte indisponível. Tente novamente.',code:'upstream_unavailable'});}
       return json(201,{ok:true,version:db.version,step:{seq:step.seq,tool:body.tool,status:'ok'}});
     }
     if(sub==='verify')return json(200,{ok:true,seq:body.seq,tool:'get_financial_costs',outcome:db.verifyOutcome,recorded_hash:HASH,current_hash:'0'.repeat(64),note:db.verifyOutcome==='diverged'?'Resultado diferente com os mesmos parâmetros, corte e premissas: houve registro novo, revisão de fonte ou mudança de metodologia depois da etapa.':'Mesmo resultado com os mesmos parâmetros, corte e premissas.',current:db.verifyOutcome==='diverged'?{coverage:'partial',coverage_gaps:[],methodologies:[],result:{data:{},blocks:[{type:'metrics',title:'Custo pago no semestre',basis:'observed',items:[{label:'Juros pagos',value:'R$ 131.000,00'}]}]}}:null});
@@ -430,4 +432,19 @@ test('sem IA: as cinco jornadas abrem como investigação determinística e o es
   expect(db.calls[1].body).toMatchObject({tool:'plan_investigation',args:{goal:'costs'}});
   await expect(main.getByRole('button',{name:'Executar análises disponíveis'})).toBeVisible();
   expect(calls.asks).toHaveLength(0);
+});
+
+test('execução coordenada: resposta perdida depois da gravação para, recarrega o estado real e não repete a etapa',async({page})=>{
+  await setup(page);
+  const db=await mockInvestigations(page,{loseResponseOnce:true});
+  await openSaved(page);
+  const main=page.locator('#main');
+  await main.getByLabel('Objetivo').selectOption({label:'Custos'});
+  await main.getByLabel('Título').fill('Custos do semestre');
+  await main.getByRole('button',{name:'Abrir investigação'}).click();
+  await main.getByRole('button',{name:'Planejar investigação'}).click();
+  await main.getByRole('button',{name:'Executar análises disponíveis'}).click();
+  await expect(page.getByText(/Execução parada na primeira falha \(.+\): 0 etapas registradas; 1 não concluída\. O estado foi recarregado do servidor/)).toBeVisible();
+  await expect(main.getByText('R$ 120.000,00')).toBeVisible();
+  expect(db.calls.filter(c=>c.sub==='steps'&&c.body.tool==='get_financial_costs')).toHaveLength(1);
 });
