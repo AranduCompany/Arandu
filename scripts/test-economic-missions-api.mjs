@@ -588,7 +588,7 @@ const invStep = async (invId, tool, args) => {
 };
 const fromInv = async (user, invId, seq, extra = {}) => {
   const { investigation } = await invDetail(invId);
-  return call(user, 'POST', 'economic-missions/propose-from-investigation', { organization_id: ORG, investigation_id: invId, investigation_version: investigation.version, seq,
+  return call(user, 'POST', 'economic-investigations/propose-mission', { organization_id: ORG, investigation_id: invId, investigation_version: investigation.version, seq,
     threshold_amount: '1000.00', threshold_source: 'Política de tesouraria (sintética)', confirm: true, ...extra });
 };
 let inv, cdiSeq, cdiSeq2, factsSeq, invMission;
@@ -604,8 +604,8 @@ await step('investigação → missão: confirmação, campos e escopo são exig
   assert.equal((await fromInv(ANALYST, inv.id, cdiSeq, { confirm: false })).body.code, 'mission_origin_unconfirmed');
   assert.equal((await fromInv(ANALYST, inv.id, cdiSeq, { result_hash: 'a'.repeat(64) })).body.code, 'invalid_mission_origin', 'hash do cliente não é aceito');
   assert.equal((await fromInv(VIEWER, inv.id, cdiSeq)).status, 403, 'leitor não propõe');
-  assert.equal((await call(OUTSIDER, 'POST', 'economic-missions/propose-from-investigation', { organization_id: ORG, investigation_id: inv.id, investigation_version: 1, seq: cdiSeq, confirm: true })).status, 403);
-  assert.equal((await call(OUTSIDER, 'POST', 'economic-missions/propose-from-investigation', { organization_id: OTHER_ORG, investigation_id: inv.id, investigation_version: 1, seq: cdiSeq, confirm: true })).body.code, 'investigation_not_found', 'investigação de outra organização');
+  assert.equal((await call(OUTSIDER, 'POST', 'economic-investigations/propose-mission', { organization_id: ORG, investigation_id: inv.id, investigation_version: 1, seq: cdiSeq, confirm: true })).status, 403);
+  assert.equal((await call(OUTSIDER, 'POST', 'economic-investigations/propose-mission', { organization_id: OTHER_ORG, investigation_id: inv.id, investigation_version: 1, seq: cdiSeq, confirm: true })).body.code, 'investigation_not_found', 'investigação de outra organização');
   assert.equal((await fromInv(ANALYST, inv.id, 99)).body.code, 'investigation_step_not_found');
   assert.equal((await fromInv(ANALYST, inv.id, factsSeq)).body.code, 'step_not_eligible');
   assert.equal((await fromInv(ANALYST, inv.id, cdiSeq, { investigation_version: 1 })).body.code, 'investigation_version_conflict', 'versão exibida desatualizada');

@@ -355,7 +355,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
       if (errors.length) { message.textContent = errors.join(' '); message.hidden = false; return; }
       message.hidden = true;
       try {
-        const response = await ctx.send('economic-missions/propose-from-investigation', { organization_id: scope().organization_id, investigation_id: detail.investigation.id,
+        const response = await ctx.send('economic-investigations/propose-mission', { organization_id: scope().organization_id, investigation_id: detail.investigation.id,
           investigation_version: detail.investigation.version, seq: step.seq, threshold_amount: parsed.value, threshold_source: source.value.trim(), confirm: true });
         if (!response.ok) {
           outcome.replaceChildren(el('p', { class: 'callout callout-attention compact' }, [icon('info', { size: 14 }), textSpan(proposeReasonText(response.reason))]));

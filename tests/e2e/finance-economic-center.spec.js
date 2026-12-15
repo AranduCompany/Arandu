@@ -423,7 +423,7 @@ test('investigação → missão: etapa de choque no CDI prepara proposta só co
   db.steps.push({...costStep,seq:1,tool:'calculate_cdi_impact',args:{shock_pp:'1'},coverage:'complete',coverage_gaps:[],result:{data:{},blocks:[{type:'metrics',title:'Choque de 1 p.p. no CDI',basis:'simulated',items:[{label:'Diferença nas parcelas',value:'R$ 25.000,00'}]}]}});
   db.steps.push({...costStep,seq:2});
   const sent=[];
-  await page.route('**/api/finance/economic-missions/propose-from-investigation',async route=>{
+  await page.route('**/api/finance/economic-investigations/propose-mission',async route=>{
     sent.push(route.request().postDataJSON());
     await route.fulfill({status:201,contentType:'application/json',body:JSON.stringify({ok:true,created:true,reused:false,investigation_linked:true,mission:{id:'m1',state:'proposed'}})});
   });
