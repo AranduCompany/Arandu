@@ -11,6 +11,8 @@ import {
   OBJECTIVE_LABEL, ACTION_LABEL, VERIFY_LABEL, toolLabel, objectiveLabel, stateLabel, statusLabel, planArgs, journeyTitle, journeyIdentity, actionsFor, canRunNext, sufficiencyText,
   freshnessText, uncheckedText, consolidationText, shortHash, needsReload
 } from '../../../lib/finance/economic-investigation-copy.mjs';
+import { PARAM_FORMS, hasParamForm, buildArgs } from '../../../lib/finance/economic-investigation-params.mjs';
+import { eligibleToRun, runProgressText } from '../../../lib/finance/economic-investigation-run.mjs';
 
 const RESOURCE = 'economic-investigations';
 
@@ -216,6 +218,8 @@ export function investigationsPanel({ ctx, scope, declared }) {
       if (next.plan_stale) body.push(el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan('O plano foi feito sob premissas anteriores. Planeje de novo para conferir a cobertura atual.')]));
       const sufficiency = sufficiencyText(next);
       if (sufficiency) body.push(el('p', { class: `callout ${next.sufficiency?.complete ? 'callout-info' : 'callout-warning'} compact` }, [icon(next.sufficiency?.complete ? 'check' : 'alert', { size: 14 }), textSpan(sufficiency)]));
+      const eligible = eligibleToRun(next);
+      if (open && (eligible.length || runner)) body.push(runBar(eligible));
       body.push(el('ol', { class: 'eco-next', role: 'list' }, next.steps.map((step) => nextItem(step, open))));
       if (open) body.push(el('div', { class: 'form-actions' }, [button('Planejar de novo', { variant: 'ghost', onClick: () => runTool('plan_investigation', planArgs(info.objective_kind)) })]));
     }
@@ -223,26 +227,101 @@ export function investigationsPanel({ ctx, scope, declared }) {
     return card({ title: 'Próximas etapas', subtitle: 'O servidor decide a cobertura; aqui você só dispara o que está pronto', body });
   }
 
+  // Execução coordenada: uma etapa por vez, pela mesma API atestada; recalcula o plano depois de cada uma.
+  // Não executa etapa que precisa de valores, que já tem resultado nesta versão nem que aguarda dependência.
+  // Interromper mantém o que já foi gravado; a retomada parte do que falta.
+  let runner = null;
+  function runBar(eligible) {
+    const status = el('p', { class: 'muted', 'aria-live': 'polite', text: runner ? runProgressText(runner) : `${eligible.length} análise${eligible.length > 1 ? 's' : ''} pronta${eligible.length > 1 ? 's' : ''} para executar sem valores seus.` });
+    const action = runner
+      ? button('Interromper', { variant: 'ghost', onClick: () => { runner.stop = true; status.textContent = 'Interrompendo depois da etapa em andamento…'; } })
+      : button('Executar análises disponíveis', { variant: 'primary', onClick: () => runAvailable() });
+    return el('div', { class: 'eco-run-bar' }, [status, el('div', { class: 'form-actions' }, [action])]);
+  }
+
+  async function runAvailable() {
+    if (runner) return;
+    const id = detail.investigation.id;
+    runner = { stop: false, done: 0, failed: 0, attempted: new Set(), currentLabel: null };
+    const limit = 12;
+    try {
+      while (!runner.stop && runner.attempted.size < limit && detail?.investigation.id === id && detail.investigation.state === 'open') {
+        const step = eligibleToRun(detail.next).find((s) => !runner.attempted.has(s.tool));
+        if (!step) break;
+        runner.attempted.add(step.tool);
+        runner.currentLabel = toolLabel(step.tool);
+        renderDetail();
+        const result = await write('steps', { version: detail.investigation.version, tool: step.tool, args: {} });
+        if (result) runner.done += 1; else { runner.failed += 1; if (!detail || detail.investigation.state !== 'open') break; }
+      }
+    } finally {
+      const summary = runProgressText({ ...runner, currentLabel: null, finished: true });
+      runner = null;
+      if (detail?.investigation.id === id) renderDetail();
+      toast(summary, 'info');
+    }
+  }
+
   function nextItem(step, open) {
     const blocked = step.status === 'blocked_by_dependency';
     const uncovered = step.ready === false || step.status === 'no_coverage';
     let tail;
     const waiting = (step.waiting_on || []).length > 0;
-    if (step.outcome === 'complete') tail = tag('Com resultado', 'success');
-    else if (step.outcome === 'partial') tail = tag('Resultado parcial', 'warning');
+    const another = step.needs_input && open && hasParamForm(step.tool) && step.done ? button('Outro cenário', { size: 'sm', variant: 'ghost', onClick: () => toggleForm(item, step.tool) }) : null;
+    if (step.outcome === 'complete') tail = another ?? tag('Com resultado', 'success');
+    else if (step.outcome === 'partial') tail = another ?? tag('Resultado parcial', 'warning');
     else if (uncovered) tail = tag('Sem cobertura', 'warning');
     else if (step.outcome === 'no_coverage' || step.outcome === 'error') tail = open && canRunNext(step, detail.investigation.state) ? button('Executar de novo', { size: 'sm', variant: 'ghost', onClick: () => runTool(step.tool, {}) }) : tag(step.outcome === 'error' ? 'Não concluída' : 'Sem resultado', 'warning');
     else if (blocked) tail = tag('Aguarda outra etapa', 'warning');
+    else if (step.needs_input && open && hasParamForm(step.tool)) tail = button('Informar parâmetros', { size: 'sm', variant: 'secondary', onClick: () => toggleForm(item, step.tool) });
     else if (step.needs_input) tail = tag('Precisa de valores seus', 'neutral');
     else if (canRunNext(step, detail.investigation.state) && open) tail = button('Executar', { size: 'sm', onClick: () => runTool(step.tool, {}) });
     else tail = null;
     const note = uncovered ? step.note : blocked ? 'Depende de uma etapa do plano que está sem cobertura.' : waiting && !step.done ? `Depende de ${step.waiting_on.map(toolLabel).join(', ')}, ainda sem resultado nesta versão das premissas.`
       : step.outcome === 'no_coverage' ? 'A última execução não encontrou dado; consolidar não preenche esta lacuna.'
-      : (step.partial_dependencies || []).length ? `Usa ${step.partial_dependencies.map(toolLabel).join(', ')}, que tem resultado parcial; esta leitura não passa de parcial.` : step.needs_input && !step.done ? 'Exige hipóteses escritas por você (por exemplo cenários de taxa ou câmbio); faça-as na conversa por enquanto.' : null;
-    return el('li', { class: 'eco-next-item' }, [
-      el('div', { class: 'eco-next-main' }, [el('strong', { text: toolLabel(step.tool) }), ' ', mutedText(`${step.why || ''}${step.competence ? ` · ${step.competence}` : ''}`), note ? mutedText(note) : null]),
-      tail
+      : (step.partial_dependencies || []).length ? `Usa ${step.partial_dependencies.map(toolLabel).join(', ')}, que tem resultado parcial; esta leitura não passa de parcial.` : step.needs_input && !step.done ? (hasParamForm(step.tool) ? 'Exige valores seus. Eles entram como hipótese declarada desta etapa, com unidade, e o servidor calcula.' : 'Exige preparação na conversa; a investigação não prepara ação.') : null;
+    const item = el('li', { class: 'eco-next-item' });
+    item.append(el('div', { class: 'eco-next-main' }, [el('strong', { text: toolLabel(step.tool) }), ' ', mutedText(`${step.why || ''}${step.competence ? ` · ${step.competence}` : ''}`), note ? mutedText(note) : null]), tail ?? '');
+    return item;
+  }
+
+  // Formulário dos parâmetros da etapa: espelha o esquema da ferramenta; o servidor valida e calcula.
+  function toggleForm(item, tool) {
+    const existing = item.querySelector('.eco-params');
+    if (existing) { existing.remove(); return; }
+    const spec = PARAM_FORMS[tool];
+    const message = el('p', { class: 'callout callout-warning compact', role: 'alert', hidden: true });
+    const controls = [];
+    const input = (key, f) => {
+      const control = f.type === 'select'
+        ? el('select', { class: 'input', name: key }, [el('option', { value: '', text: 'Escolha' }), ...f.options.map(([value, text]) => el('option', { value, text }))])
+        : el('input', { class: 'input', name: key, type: 'text', inputmode: f.number || f.integer ? 'decimal' : 'text', autocomplete: 'off' });
+      controls.push([key, control]);
+      return field({ label: `${f.label}${f.unit ? ` (${f.unit})` : ''}`, control, hint: f.hint ?? null, required: Boolean(f.required), optionalLabel: !f.required });
+    };
+    const grid = spec.rows
+      ? Array.from({ length: spec.rows.max }, (_, i) => el('fieldset', { class: 'eco-param-row' }, [el('legend', { text: `Cenário ${i + 1}${i < spec.rows.min ? '' : ' (opcional)'}` }),
+        ...spec.rows.columns.map((c) => input(`rows.${i}.${c.key}`, { ...c, required: i < spec.rows.min && c.required }))]))
+      : spec.fields.map((f) => input(f.key, f));
+    const form = el('form', { class: 'eco-params eco-premises', novalidate: 'novalidate' }, [
+      mutedText(`${spec.title}. Valores declarados por você para esta etapa: são hipóteses, não observações, e ficam registrados com o resultado.`),
+      el('div', { class: 'impact-form-grid' }, grid), message,
+      el('div', { class: 'form-actions' }, [button('Executar com estes valores', { variant: 'primary', type: 'submit' }), button('Cancelar', { variant: 'ghost', onClick: () => form.remove() })])
     ]);
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const values = { rows: [] };
+      for (const [key, control] of controls) {
+        const m = key.match(/^rows\.(\d+)\.(.+)$/);
+        if (m) (values.rows[Number(m[1])] ??= {})[m[2]] = control.value; else values[key] = control.value;
+      }
+      const built = buildArgs(tool, values);
+      if (built.errors) { message.textContent = built.errors.join(' '); message.hidden = false; return; }
+      message.hidden = true;
+      await runTool(tool, built.args);
+    });
+    item.append(form);
+    form.querySelector('input, select')?.focus();
   }
 
   function stepArticle(step, signal, info) {
