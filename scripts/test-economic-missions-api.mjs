@@ -206,6 +206,28 @@ await step('execução autorizada cria e verifica a tarefa; encerramento auditá
   const reader = await call(VIEWER, 'POST', 'comments', { ...note, client_id: crypto.randomUUID() });
   assert.ok(reader.status >= 400, 'leitor não registra na tarefa');
 });
+await step('resultado da missão: cinco conceitos distintos; observado só com pagamentos comparáveis', async () => {
+  const first = await call(VIEWER, 'GET', `economic-missions?organization_id=${ORG}&mission_id=${mission.id}`);
+  const o1 = first.body.outcome;
+  assert.equal(o1.operational.done, true); assert.equal(o1.task.done, true, 'tarefa concluída no passo anterior');
+  assert.equal(o1.declared.count, 1);
+  assert.equal(o1.observed.status, 'not_measured', 'aprovação recente: período posterior curto');
+  assert.equal(o1.attribution.status, 'not_established');
+  // Aprovação recuada 60 dias (triggers desligados só nesta sessão do psql) e pagamentos realizados registrados.
+  const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  const payment = (paidOn, interest, extra = '') => `('${ORG}','${ENT}','${FACILITY}','${paidOn.slice(0, 8)}01','${paidOn}','BRL',${interest},'bank_statement','extrato sintético','comprovante sintético','${ADMIN}','dk-${crypto.randomUUID()}'${extra})`;
+  psql(`set session_replication_role = replica; update public.fin_economic_missions set decided_at = now() - interval '60 days' where id='${mission.id}';`);
+  psql(`insert into public.fin_facility_payments(organization_id,legal_entity_id,facility_id,competence,paid_on,currency,interest_amount,source_type,source_reference,evidence_reference,recorded_by,dedupe_key) values ${[payment(day(-100), '21000.00'), payment(day(-30), '19500.00')].join(',')}`);
+  const partial = (await call(VIEWER, 'GET', `economic-missions?organization_id=${ORG}&mission_id=${mission.id}`)).body.outcome;
+  assert.equal(partial.observed.status, 'measured', JSON.stringify(partial.observed));
+  assert.equal(partial.observed.before.interest, '21000.00'); assert.equal(partial.observed.after.interest, '19500.00'); assert.equal(partial.observed.delta, '-1500.00');
+  assert.equal(partial.attribution.status, 'not_established', 'redução observada não é atribuída à missão');
+  // Pagamento só de principal, sem juros informado: lacuna, não zero.
+  psql(`insert into public.fin_facility_payments(organization_id,legal_entity_id,facility_id,competence,paid_on,currency,interest_amount,principal_amount,source_type,source_reference,evidence_reference,recorded_by,dedupe_key) values ('${ORG}','${ENT}','${FACILITY}','${day(-20).slice(0, 8)}01','${day(-20)}','BRL',null,1000.00,'bank_statement','extrato sintético','comprovante sintético','${ADMIN}','dk-${crypto.randomUUID()}')`);
+  const gap = (await call(VIEWER, 'GET', `economic-missions?organization_id=${ORG}&mission_id=${mission.id}`)).body.outcome;
+  assert.equal(gap.observed.status, 'not_measured', 'juros ausente é lacuna, não zero'); assert.match(gap.observed.reasons.join(' '), /sem valor de juros/);
+  assert.equal((await call(OUTSIDER, 'GET', `economic-missions?organization_id=${OTHER_ORG}&mission_id=${mission.id}`)).status, 404, 'resultado não vaza para outra organização');
+});
 await step('execução duplicada não duplica o efeito', async () => {
   assert.equal((await call(MANAGER, 'POST', 'economic-missions/execute', { organization_id: ORG, mission_id: mission.id })).body.code, 'mission_not_executable');
   assert.equal(taskCount(), 1);
