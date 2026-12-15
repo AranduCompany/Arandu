@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { nextSteps } from '../../../lib/api/domains/finance-economic-investigations.mjs';
+const p = (tool, depends_on = []) => ({ tool, ready: true, status: 'available', depends_on });
+const plan = { seq: 1, tool: 'plan_investigation', status: 'ok', premises_version: 1, result: { data: { steps: [p('get_facilities'), p('get_debt_concentration', ['get_facilities']), p('get_covenants', ['get_debt_concentration'])] } } };
+const run = (seq, tool, status, args = {}) => ({ seq, tool, status, args, premises_version: 1, coverage: 'complete', coverage_gaps: [] });
+test('dependência sem cobertura também invalida a suficiência transitiva', () => {
+  const r = nextSteps({premises_version:1}, [plan, run(2, 'get_facilities', 'no_coverage'), run(3, 'get_debt_concentration', 'ok'), run(4, 'get_covenants', 'ok')]);
+  assert.notEqual(r.steps[1].outcome, 'complete');
+  assert.notEqual(r.steps[2].outcome, 'complete');
+  assert.equal(r.sufficiency.complete, false);
+});
+test('dependência parcial propaga a limitação por toda a cadeia', () => {
+  const a = { ...run(2, 'get_facilities', 'ok'), coverage: 'partial', coverage_gaps: ['saldo ausente'] };
+  const r = nextSteps({premises_version:1}, [plan, a, run(3, 'get_debt_concentration', 'ok'), run(4, 'get_covenants', 'ok')]);
+  assert.deepEqual(r.steps.map(s => s.outcome), ['partial', 'partial', 'partial']);
+  assert.equal(r.sufficiency.complete, false);
+});
+test('ciclo de dependências não comprova suficiência', () => {
+  const cyclic = { ...plan, result: { data: { steps: [p('get_facilities', ['get_debt_concentration']), p('get_debt_concentration', ['get_facilities'])] } } };
+  const r = nextSteps({premises_version:1}, [cyclic, run(2, 'get_facilities', 'ok'), run(3, 'get_debt_concentration', 'ok')]);
+  assert.equal(r.sufficiency.complete, false);
+});
+
+test('dependência ausente do plano não desaparece da suficiência', () => {
+  const incomplete = { ...plan, result: { data: { steps: [p('get_covenants', ['get_facilities'])] } } };
+  const r = nextSteps({ premises_version: 1 }, [incomplete, run(2, 'get_covenants', 'ok')]);
+  assert.deepEqual(r.steps[0].waiting_on, ['get_facilities']);
+  assert.equal(r.sufficiency.complete, false);
+});
