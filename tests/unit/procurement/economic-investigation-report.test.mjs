@@ -54,3 +54,15 @@ test('última execução sem dado prevalece: vira limitação, não reaproveita 
   assert.doesNotMatch(r.markdown, /R\$ 9,00/);
   assert.match(r.markdown, /fonte indisponível/);
 });
+
+test('mesma ferramenta com parâmetros diferentes: cada análise identificada pelos parâmetros', () => {
+  const blk = (v) => ({ type: 'metrics', title: 'Impacto do choque', basis: 'simulated', items: [{ label: 'Impacto', value: v }] });
+  const runs = [
+    { seq: 1, tool: 'calculate_cdi_impact', args: { shock_pp: '1' }, premises_version: 1, status: 'ok', result: { blocks: [blk('R$ 10,00')] } },
+    { seq: 2, tool: 'calculate_cdi_impact', args: { shock_pp: '2' }, premises_version: 1, status: 'ok', result: { blocks: [blk('R$ 20,00')] } }
+  ];
+  const r = buildInvestigationReport({ investigation: { ...inv, premises_version: 1 }, steps: runs, label: 'Alfa' });
+  assert.match(r.markdown, /Impacto do choque \(etapa 1; parâmetros: shock_pp = 1\)/);
+  assert.match(r.markdown, /Impacto do choque \(etapa 2; parâmetros: shock_pp = 2\)/);
+  assert.match(r.csv, /parâmetros: shock_pp = 2/);
+});
