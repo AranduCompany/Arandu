@@ -175,6 +175,57 @@ export function investigationsPanel({ ctx, scope, declared }) {
       el('a', { class: 'btn btn-secondary', href: `/api/finance/${RESOURCE}?${params({ investigation_id: id, format })}`, download: file }, [icon('download'), el('span', { class: 'btn-label', text: label })]));
   }
 
+  function comparisonCard(info, steps) {
+    const eligible = (list) => list.filter((s) => ['get_financial_costs', 'get_debt_concentration'].includes(s.tool));
+    const options = (list) => eligible(list).map((s) => el('option', { value: String(s.seq), text: `Etapa ${s.seq} · ${toolLabel(s.tool)}` }));
+    const reference = el('select', { class: 'input', 'aria-label': 'Etapa de referência' }, options(steps));
+    const investigation = el('select', { class: 'input', 'aria-label': 'Investigação comparada' });
+    const compared = el('select', { class: 'input', 'aria-label': 'Etapa comparada' });
+    const result = el('div', { 'aria-live': 'polite' });
+    let target = null;
+    const load = async () => {
+      result.replaceChildren(loading('Carregando investigações…'));
+      try {
+        const list = await ctx.api(`${RESOURCE}?${params({ legal_entity_id: info.legal_entity_id })}`);
+        const rows = (list.investigations || []).filter((r) => r.id !== info.id && r.state !== 'cancelled');
+        investigation.replaceChildren(...rows.map((r) => el('option', { value: r.id, text: `${r.title} · ${formatDate(r.as_of)}` })));
+        if (!rows.length) { result.replaceChildren(mutedText('Não há outra investigação disponível nesta entidade.')); return; }
+        await loadTarget();
+      } catch (error) { result.replaceChildren(errorState({ title: 'Não foi possível carregar a comparação', error })); }
+    };
+    const loadTarget = async () => {
+      result.replaceChildren(loading('Carregando etapas…'));
+      try {
+        target = await ctx.api(`${RESOURCE}?${params({ investigation_id: investigation.value })}`);
+        compared.replaceChildren(...options(target.steps || []));
+        result.replaceChildren(mutedText(compared.options.length ? 'Escolha etapas equivalentes. O servidor confere as evidências e a compatibilidade.' : 'A investigação escolhida não tem etapa suportada.'));
+      } catch (error) { target = null; result.replaceChildren(errorState({ title: 'Não foi possível carregar etapas', error })); }
+    };
+    investigation.addEventListener('change', loadTarget);
+    const run = async () => {
+      if (!target || !reference.value || !compared.value) { result.replaceChildren(mutedText('Selecione uma etapa em cada investigação.')); return; }
+      result.replaceChildren(loading('Comparando evidências…'));
+      try {
+        const { comparison: c } = await ctx.send(`${RESOURCE}/compare`, { organization_id: scope().organization_id, reference_id: info.id, reference_version: info.version, reference_seq: Number(reference.value), compared_id: target.investigation.id, compared_version: target.investigation.version, compared_seq: Number(compared.value) });
+        result.replaceChildren(
+          el('p', { class: 'callout callout-info compact' }, [textSpan(c.comparable ? (c.classification === 'same_cutoff_revision_possible' ? 'Mesmo corte: a diferença pode refletir alteração ou revisão dos registros.' : 'Cortes diferentes: diferença entre registros, sem atribuição de causa.') : 'Não comparável: não foi calculada diferença.')]),
+          ...c.reasons.map((reason) => el('p', { class: 'muted', text: reason })),
+          ...c.evidence.map((e) => el('p', { class: 'muted', text: `${e.title} · corte ${formatDate(e.as_of)} · premissas v${e.premises_version} · etapa ${e.seq} · evidência ${shortHash(e.result_hash)}` })),
+          mutedText(`Metodologia: ${c.methodology || 'não informada'} · ${c.gaps.flat().length ? 'Há limitações registradas nas etapas.' : 'Sem lacunas registradas nas etapas.'}`),
+          ...c.gaps.flat().map((gap) => mutedText(`Limitação: ${gap}`)),
+          ...c.evidence.flatMap((e) => (e.sources || []).map((source) => mutedText(`Fonte de ${e.title}: ${source.label || 'Fonte registrada'}`))),
+          ...(c.source_changed ? [mutedText('As referências de fonte registradas são diferentes; isso não comprova uma revisão.')] : []),
+          ...c.metrics.map((m) => el('p', { text: `${m.label} (${m.currency}): referência ${m.reference} · comparada ${m.compared} · diferença ${m.difference}` })),
+          mutedText(c.note)
+        );
+      } catch (error) { result.replaceChildren(errorState({ title: 'Não foi possível comparar', error })); }
+    };
+    const body = [mutedText('Compare resultados registrados nesta investigação com outra investigação da mesma entidade.'), field({ label: 'Etapa de referência', control: reference }), field({ label: 'Investigação comparada', control: investigation }), field({ label: 'Etapa comparada', control: compared }), button('Comparar investigações', { variant: 'secondary', onClick: run }), result];
+    if (!eligible(steps).length) body.unshift(mutedText('Registre uma análise de custos observados ou concentração de dívida para comparar.'));
+    else void load();
+    return card({ title: 'Comparar investigações', body });
+  }
+
   function renderDetail() {
     const { investigation: info, steps, freshness, next } = detail;
     const [stateText, stateTone] = stateLabel(info.state);
@@ -203,6 +254,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
     root.replaceChildren(
       el('div', { class: 'form-actions' }, [button('Voltar à lista', { variant: 'ghost', iconName: 'chevronLeft', onClick: showList })]),
       headCard,
+      comparisonCard(info, steps),
       nextCard(info, steps, next),
       card({ title: 'Etapas registradas', subtitle: steps.length ? `${steps.length} etapa(s), da primeira à última` : null, body: [
         steps.length ? el('div', { class: 'eco-steps' }, steps.map((step) => stepArticle(step, staleOf.get(step.seq), info))) : emptyState({ title: 'Nenhuma etapa ainda', iconName: 'layers', compact: true, text: 'Planeje a investigação ou execute uma etapa. Cada etapa fica gravada com o que foi consultado e o que ficou sem cobertura.' })
