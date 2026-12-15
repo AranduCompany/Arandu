@@ -137,3 +137,53 @@ test('entrada contextual preenche a pergunta e a entidade sem enviar',async({pag
   await expect(page.getByLabel('Pergunta')).toHaveValue('Explique a exposição desta carteira');
   expect(calls.asks.length).toBe(0);
 });
+
+test('cenários declarados: campos montam a pergunta visível, sem valor oculto, e recusam entrada incompleta',async({page})=>{
+  const calls=await setup(page);
+  await open(page);
+  const main=page.locator('#main');
+  await main.getByText('Comparar cenários declarados').click();
+  await main.getByRole('button',{name:'Comparar cenários'}).click();
+  await expect(main.getByRole('alert').filter({hasText:'ao menos dois cenários'})).toBeVisible();
+  expect(calls.asks.length).toBe(0);
+  await main.getByLabel('CDI (% a.a.), cenário 1').fill('12');
+  await main.getByLabel('IPCA (% a.a.), cenário 1').fill('5');
+  await main.getByLabel('CDI (% a.a.), cenário 2').fill('15');
+  await main.getByLabel('Variação do EBITDA (%), cenário 2').fill('-15');
+  await main.getByRole('button',{name:'Comparar cenários'}).click();
+  await expect(main.getByRole('alert').filter({hasText:'EBITDA em reais'})).toBeVisible();
+  expect(calls.asks.length).toBe(0);
+  await main.getByLabel('EBITDA (R$)').fill('3.000.000,00');
+  await main.getByLabel('Denominador do índice (R$)').fill('1.600.000,00');
+  await main.getByLabel('Covenant').fill('Cobertura de juros');
+  await main.getByRole('button',{name:'Comparar cenários'}).click();
+  await expect(main.getByText('Um choque de 1 ponto percentual')).toBeVisible();
+  const sent=calls.asks[0].messages.at(-1).content;
+  expect(sent).toContain('CDI 12%');
+  expect(sent).toContain('IPCA 5%');
+  expect(sent).toContain('EBITDA -15%');
+  expect(sent).toContain('R$ 3.000.000,00');
+  expect(sent).not.toMatch(/Dólar/);
+  await expect(main.getByText(sent)).toBeVisible();
+});
+
+test('mobile 390px: painel de cenários aberto não gera rolagem horizontal da página',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await setup(page);
+  await open(page);
+  await page.locator('#main').getByText('Comparar cenários declarados').click();
+  await expect(page.locator('#main').getByLabel('CDI (% a.a.), cenário 1')).toBeVisible();
+  const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+});
+
+test('trabalhos completos: um clique envia o pedido literal e o plano é do servidor',async({page})=>{
+  const calls=await setup(page);
+  await open(page);
+  const main=page.locator('#main');
+  await expect(main.getByRole('heading',{name:'Trabalhos completos'})).toBeVisible();
+  await main.getByRole('button',{name:'Faça um diagnóstico financeiro da empresa.'}).click();
+  await expect(main.getByText('Um choque de 1 ponto percentual')).toBeVisible();
+  expect(calls.asks[0].messages.at(-1).content).toBe('Faça um diagnóstico financeiro da empresa.');
+  expect(calls.asks[0].declared).toEqual({});
+});
