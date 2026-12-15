@@ -11,7 +11,7 @@ import { SCENARIO_FIELDS, MAX_SCENARIOS, buildScenarioQuestion } from '../../../
 import { buildEconomicReport, REPORT_KINDS, TOOL_LABEL } from '../../../lib/finance/economic-report.mjs';
 import { renderBlock, basisTag } from './economic-blocks.js';
 import { investigationsPanel } from './economic-investigations.js';
-import { JOURNEYS, journeyFor } from '../../../lib/finance/economic-investigation-copy.mjs';
+import { JOURNEYS, journeyFor, journeyForFact } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { missionHref, missionResultSummary } from '../../../lib/finance/economic-mission-copy.mjs';
 
 // Trabalhos completos: o agente planeja (plan_investigation), executa as etapas com cobertura e declara as lacunas.
@@ -357,6 +357,18 @@ export async function economicCenter(ctx) {
     node.scrollIntoView({ block: 'nearest' });
   }
 
+  // Sem modelo, o que já é determinístico não passa pela IA: o fato abre a investigação salva correspondente e a
+  // decisão pendente abre a própria missão, que mostra origem, materialidade, premissas e alternativas registradas.
+  const modelOff = () => Boolean(availability && !availability.available);
+  function investigateFact(f) {
+    const journey = modelOff() ? journeyForFact(f.kind) : null;
+    return journey ? startSaved(journey) : ask(f.investigate);
+  }
+  function explainDecision(m) {
+    const href = modelOff() ? missionHref(m) : null;
+    if (href) { location.assign(href); return; }
+    ask(`Explique a decisão pendente "${m.objective}": origem, materialidade, premissas e alternativas.`);
+  }
   // Link para a missão com a entidade dela; sem identificadores válidos, só o texto.
   const missionLink = (m) => { const href = missionHref(m); return href ? el('a', { href, text: m.objective }) : el('span', { text: m.objective }); };
 
@@ -372,7 +384,7 @@ export async function economicCenter(ctx) {
       const list = (items, empty) => (items.length ? el('ul', { class: 'impact-list', role: 'list' }, items) : mutedText(empty));
       aside.replaceChildren(
         ...((b.facts ?? []).length ? [card({ title: 'Fatos dos registros', subtitle: 'Só o que está lançado, com a natureza de cada valor', body: [
-          list(b.facts.map((f) => el('li', {}, [el('strong', { text: `${f.title}: ${f.value}` }), ' ', mutedText(`${f.basis === 'observed' ? 'Observado' : 'Declarado'}. ${f.detail}`), ' ', button('Investigar', { size: 'sm', onClick: () => ask(f.investigate) })])), '')
+          list(b.facts.map((f) => el('li', {}, [el('strong', { text: `${f.title}: ${f.value}` }), ' ', mutedText(`${f.basis === 'observed' ? 'Observado' : 'Declarado'}. ${f.detail}`), ' ', button('Investigar', { size: 'sm', onClick: () => investigateFact(f) })])), '')
         ] })] : []),
         card({ title: 'Decisões pendentes', subtitle: b.pending_decisions_total ? `${b.pending_decisions_total} aguardando no grupo; ${b.pending_decisions_entity ?? 0} desta entidade` : null, body: [
           list(b.pending_decisions.map((m) => el('li', { 'data-testid': 'center-pending-decision' }, [
@@ -380,7 +392,7 @@ export async function economicCenter(ctx) {
             m.entity_scope === 'other_entity' ? tag('Outra entidade', 'neutral') : m.entity_scope === 'entity' ? tag('Esta entidade', 'accent') : null, ' ',
             m.origin_label ? tag(m.origin_label, 'neutral') : null,
             m.investigation_title ? mutedText(` Da investigação "${m.investigation_title}".`) : null, ' ',
-            button('Explicar', { size: 'sm', onClick: () => ask(`Explique a decisão pendente "${m.objective}": origem, materialidade, premissas e alternativas.`) })
+            button('Explicar', { size: 'sm', onClick: () => explainDecision(m) })
           ].filter(Boolean))), 'Nenhuma proposta aguardando decisão.'),
           b.pending_decisions_total ? mutedText('Aprovar é uma decisão humana, feita na missão por quem tem permissão. Propor não aprova nada.') : null
         ].filter(Boolean) }),
