@@ -8,7 +8,7 @@ import { el, icon, formatDate, formatDateTime, textSpan } from '../core.js';
 import { card, button, field, emptyState, errorState, loading, tag, confirmDialog, promptDialog, toast, toastError, mutedText } from '../ui.js';
 import { renderBlock, basisTag } from './economic-blocks.js';
 import {
-  OBJECTIVE_LABEL, ACTION_LABEL, VERIFY_LABEL, toolLabel, objectiveLabel, stateLabel, statusLabel, planArgs, actionsFor, canRunNext,
+  OBJECTIVE_LABEL, ACTION_LABEL, VERIFY_LABEL, toolLabel, objectiveLabel, stateLabel, statusLabel, planArgs, journeyTitle, actionsFor, canRunNext,
   freshnessText, uncheckedText, consolidationText, shortHash, needsReload
 } from '../../../lib/finance/economic-investigation-copy.mjs';
 
@@ -266,5 +266,24 @@ export function investigationsPanel({ ctx, scope, declared }) {
     ]);
   }
 
-  return { node: root, refresh: showList, showing: () => Boolean(detail) };
+  // Jornada vinda da conversa: abre (ou reaproveita) a investigação com o mesmo objetivo, entidade, corte e premissas
+  // declaradas e pede o plano ao servidor. Nada da resposta da conversa é gravado.
+  const journeyKeys = new Map();
+  async function startJourney(journey) {
+    const s = scope();
+    // Mesma jornada, entidade e corte nesta tela: a mesma chave, para o servidor reaproveitar em vez de duplicar.
+    const keyOf = `${journey.id}|${s.legal_entity_id}|${s.as_of}`;
+    if (!journeyKeys.has(keyOf)) journeyKeys.set(keyOf, crypto.randomUUID());
+    root.replaceChildren(card({ title: journey.title, body: [loading('Abrindo a investigação…')] }));
+    try {
+      const result = await ctx.send(`${RESOURCE}/create`, { organization_id: s.organization_id, legal_entity_id: s.legal_entity_id, objective_kind: journey.kind,
+        title: journeyTitle(journey, s.as_of), as_of: s.as_of, premises: declared(), request_key: journeyKeys.get(keyOf) });
+      await openInvestigation(result.investigation.id);
+      if (detail?.investigation.state === 'open' && !detail.steps.some((step) => step.tool === 'plan_investigation' && step.premises_version === detail.investigation.premises_version)) {
+        await runTool('plan_investigation', planArgs(journey.kind));
+      }
+    } catch (error) { root.replaceChildren(errorState({ title: 'Não foi possível abrir a investigação', error, onRetry: () => startJourney(journey) })); }
+  }
+
+  return { node: root, refresh: showList, showing: () => Boolean(detail), startJourney };
 }

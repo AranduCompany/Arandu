@@ -67,3 +67,13 @@ test('a tela não importa módulo de servidor nem calcula valor', () => {
   assert.doesNotMatch(view, /from '\.\.\/\.\.\/\.\.\/lib\/api\//);
   assert.doesNotMatch(view, /BigInt|Decimal|parseFloat|toFixed\(/);
 });
+
+test('as cinco jornadas mapeiam para objetivos aceitos pelo servidor e pelo plano', async () => {
+  const { JOURNEYS, journeyFor, journeyTitle } = await import('../../../lib/finance/economic-investigation-copy.mjs');
+  const { OBJECTIVE_KINDS } = await import('../../../lib/api/domains/finance-economic-investigations.mjs');
+  assert.equal(JOURNEYS.length, 5);
+  for (const j of JOURNEYS) assert.ok(OBJECTIVE_KINDS.includes(j.kind), j.kind);
+  assert.equal(journeyFor('  Prepare uma análise de refinanciamento. ').kind, 'refinancing');
+  assert.equal(journeyFor('Qual é a nossa exposição ao CDI?'), null);
+  assert.equal(journeyTitle(JOURNEYS[0], '2026-12-14'), 'Diagnóstico financeiro · corte em 14/12/2026');
+});

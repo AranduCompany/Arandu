@@ -296,6 +296,25 @@ test('investigações salvas: abrir, planejar, executar, ler lacunas e defasagem
   await expect(main.getByText(/2 de 2 etapas com resultado/)).toBeVisible();
   await expect(main.getByRole('button',{name:'Consolidar'})).toHaveCount(0);
   await expect(main.getByRole('button',{name:'Executar'})).toHaveCount(0);
+  await expect(main.getByRole('link',{name:'Relatório do CFO (.csv)'})).toHaveAttribute('href',/format=cfo-csv/);
+});
+
+test('trabalho completo continua como investigação salva: refaz o plano no servidor e não copia a resposta',async({page})=>{
+  const calls=await setup(page);
+  const db=await mockInvestigations(page);
+  await open(page);
+  const main=page.locator('#main');
+  await main.getByRole('button',{name:'Investigue a evolução dos custos financeiros.'}).click();
+  await expect(main.getByText('Um choque de 1 ponto percentual')).toBeVisible();
+  expect(calls.asks.length).toBe(1);
+  await main.getByRole('button',{name:'Continuar como investigação salva'}).click();
+  await expect(main.getByRole('heading',{name:/1\. /})).toBeVisible();
+  expect(db.calls[0]).toMatchObject({sub:'create',body:{objective_kind:'costs',premises:{}}});
+  expect(db.calls[0].body.title).toMatch(/^Custos financeiros · corte em \d{2}\/\d{2}\/\d{4}$/);
+  expect(db.calls[1]).toMatchObject({sub:'steps',body:{tool:'plan_investigation',args:{goal:'costs'}}});
+  expect(JSON.stringify(db.calls)).not.toContain('Um choque de 1 ponto percentual');
+  expect(db.calls.length).toBe(2);
+  expect(calls.asks.length).toBe(1);
 });
 
 test('investigações salvas: conflito de versão recarrega em vez de sobrescrever',async({page})=>{

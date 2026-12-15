@@ -11,15 +11,10 @@ import { SCENARIO_FIELDS, MAX_SCENARIOS, buildScenarioQuestion } from '../../../
 import { buildEconomicReport, REPORT_KINDS, TOOL_LABEL } from '../../../lib/finance/economic-report.mjs';
 import { renderBlock, basisTag } from './economic-blocks.js';
 import { investigationsPanel } from './economic-investigations.js';
+import { JOURNEYS, journeyFor } from '../../../lib/finance/economic-investigation-copy.mjs';
 
 // Trabalhos completos: o agente planeja (plan_investigation), executa as etapas com cobertura e declara as lacunas.
-const JOBS = [
-  'Faça um diagnóstico financeiro da empresa.',
-  'Investigue a evolução dos custos financeiros.',
-  'Identifique os principais compromissos dos próximos 12 meses.',
-  'Analise a exposição da empresa a juros, inflação e câmbio.',
-  'Prepare uma análise de refinanciamento.'
-];
+const JOBS = JOURNEYS.map((j) => j.text);
 const STARTERS = [
   'Qual é a nossa exposição ao CDI?',
   'O que acontece se o CDI subir 1 ponto percentual?',
@@ -301,7 +296,14 @@ export async function economicCenter(ctx) {
       const result = await streamAsk({ ...scopeNow(), messages, declared }, busy.signal, live.event);
       history = [...messages, { role: 'assistant', content: `${result.answer?.summary || 'Sem resposta textual validada; veja os blocos.'}${contextNote(result)}`.slice(0, 1900) }].slice(-12);
       turns = [...turns, { question, result }].slice(-12);
-      live.node.replaceWith(assistantMessage(result));
+      const answerNode = assistantMessage(result);
+      const journey = journeyFor(question);
+      // Continuidade: a conversa não é guardada; a investigação salva refaz o plano e as etapas no servidor.
+      if (journey) answerNode.append(el('div', { class: 'eco-continue' }, [
+        mutedText('Para guardar esta análise com fontes, premissas e versões, abra uma investigação. O servidor executa as etapas de novo; esta resposta não é copiada.'),
+        button('Continuar como investigação salva', { variant: 'secondary', size: 'sm', onClick: () => { setMode('saved'); saved.startJourney(journey); } })
+      ]));
+      live.node.replaceWith(answerNode);
       reportBar.hidden = false;
     } catch (error) {
       history = messages.slice(0, -1);
