@@ -743,6 +743,20 @@ await step('prova vertical: investigação → reprodução → proposta → apr
   assert.equal(outcome.observed.before.interest, '30000.00'); assert.equal(outcome.observed.after.interest, '31000.00'); assert.equal(outcome.observed.delta, '1000.00');
   assert.equal(outcome.attribution.status, 'not_established', 'resultado observado não é benefício atribuível');
 });
+await step('briefing do CFO: missão concluída liga origem, tarefa, revisão e resultado sem atribuir benefício', async () => {
+  // Leitura real (PostgREST + RLS) do resumo da Central para a entidade da investigação: cada campo vem de relação
+  // persistida (origin.investigation, task_id, comentários da tarefa, pagamentos), nunca de coincidência de título ou valor.
+  const r = await call(VIEWER, 'GET', `economic-agent/briefing?organization_id=${ORG}&legal_entity_id=${ENT3}&as_of=${today}`);
+  assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.model_used, false);
+  const done = r.body.recent_results.find((m) => m.mission_id === invMission.id);
+  assert.ok(done, 'missão concluída aparece no resumo');
+  assert.equal(done.legal_entity_id, ENT3); assert.equal(done.investigation_title, inv.title); assert.equal(done.origin_label, 'Proposta de investigação');
+  const task = JSON.parse(psql(`select row_to_json(t) from (select t.id, t.status from public.fin_tasks t join public.fin_economic_missions m on m.task_id = t.id where m.id='${invMission.id}') t`));
+  assert.equal(done.task_id, task.id); assert.equal(done.task_status, task.status, 'estado da tarefa lido da tarefa vinculada');
+  assert.equal(done.review_notes, 1); assert.equal(done.observed_status, 'measured'); assert.equal(done.attribution_status, 'not_established');
+  for (const m of r.body.pending_decisions) assert.equal(m.entity_scope, m.legal_entity_id === ENT3 ? 'entity' : 'other_entity');
+  assert.equal(r.body.pending_decisions_entity, r.body.pending_decisions.filter((m) => m.legal_entity_id === ENT3).length);
+});
 await step('investigação → missão: premissas trocadas e investigação cancelada não originam', async () => {
   const { investigation } = await invDetail(inv.id);
   const changed = await call(ANALYST, 'POST', 'economic-investigations/premises', { organization_id: ORG, investigation_id: inv.id, version: investigation.version,

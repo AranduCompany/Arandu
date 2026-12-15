@@ -432,7 +432,15 @@ export async function economicImpact(ctx) {
     missions.queue, monitor, results, ...missions.nodes
   );
   entitySelect.addEventListener('change', () => missions.onEntity(entitySelect.value));
-  missions.onEntity(entitySelect.value);
+  // Link de outra tela (Central, investigação): entidade e missão pedidas. A entidade só vale se estiver entre as
+  // autorizadas; a missão só abre se estiver na lista dessa entidade lida sob o acesso do usuário.
+  const entry = new URLSearchParams(location.search);
+  const wantedEntity = entry.get('entidade');
+  const wantedMission = entry.get('missao');
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (wantedEntity && [...entitySelect.options].some((o) => o.value === wantedEntity)) entitySelect.value = wantedEntity;
+  if (wantedMission && uuid.test(wantedMission) && entitySelect.value === wantedEntity) missions.openRequested(entitySelect.value, wantedMission.toLowerCase());
+  else missions.onEntity(entitySelect.value);
   results.replaceChildren(mutedText('Escolha o recorte e calcule para ver o impacto no serviço da dívida.'));
   return root;
 }
