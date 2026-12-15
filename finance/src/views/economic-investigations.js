@@ -252,7 +252,13 @@ export function investigationsPanel({ ctx, scope, declared }) {
         runner.currentLabel = toolLabel(step.tool);
         renderDetail();
         const result = await write('steps', { version: detail.investigation.version, tool: step.tool, args: {} });
-        if (result) runner.done += 1; else { runner.failed += 1; if (!detail || detail.investigation.state !== 'open') break; }
+        if (result) { runner.done += 1; continue; }
+        // Falha intermediária (sessão, limite de uso, rede, conflito): a gravação pode ter ocorrido antes da resposta
+        // se perder. Reconcilia pelo servidor e para; repetir fica para a pessoa, depois de ver o estado real.
+        runner.failed += 1;
+        runner.failedLabel = toolLabel(step.tool);
+        try { await reload(); } catch { /* o aviso do erro já foi mostrado */ }
+        break;
       }
     } finally {
       const summary = runProgressText({ ...runner, currentLabel: null, finished: true });
