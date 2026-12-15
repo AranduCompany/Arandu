@@ -12,6 +12,7 @@ import { buildEconomicReport, REPORT_KINDS, TOOL_LABEL } from '../../../lib/fina
 import { renderBlock, basisTag } from './economic-blocks.js';
 import { investigationsPanel } from './economic-investigations.js';
 import { JOURNEYS, journeyFor } from '../../../lib/finance/economic-investigation-copy.mjs';
+import { missionHref, missionResultSummary } from '../../../lib/finance/economic-mission-copy.mjs';
 
 // Trabalhos completos: o agente planeja (plan_investigation), executa as etapas com cobertura e declara as lacunas.
 const JOBS = JOURNEYS.map((j) => j.text);
@@ -356,6 +357,9 @@ export async function economicCenter(ctx) {
     node.scrollIntoView({ block: 'nearest' });
   }
 
+  // Link para a missão com a entidade dela; sem identificadores válidos, só o texto.
+  const missionLink = (m) => { const href = missionHref(m); return href ? el('a', { href, text: m.objective }) : el('span', { text: m.objective }); };
+
   // ───────── Resumo (sem modelo) ─────────
   let briefingSeq = 0;
   async function loadBriefing() {
@@ -370,15 +374,25 @@ export async function economicCenter(ctx) {
         ...((b.facts ?? []).length ? [card({ title: 'Fatos dos registros', subtitle: 'Só o que está lançado, com a natureza de cada valor', body: [
           list(b.facts.map((f) => el('li', {}, [el('strong', { text: `${f.title}: ${f.value}` }), ' ', mutedText(`${f.basis === 'observed' ? 'Observado' : 'Declarado'}. ${f.detail}`), ' ', button('Investigar', { size: 'sm', onClick: () => ask(f.investigate) })])), '')
         ] })] : []),
-        card({ title: 'Decisões pendentes', subtitle: b.pending_decisions_total ? `${b.pending_decisions_total} aguardando` : null, body: [
-          list(b.pending_decisions.map((m) => el('li', {}, [el('a', { href: '/finance/economic-impact.html', text: m.objective }), ' ', button('Explicar', { size: 'sm', onClick: () => ask(`Explique a decisão pendente "${m.objective}": origem, materialidade, premissas e alternativas.`) })])), 'Nenhuma proposta aguardando decisão.')
-        ] }),
-        card({ title: 'Em andamento', body: [list(b.in_flight.map((m) => el('li', { text: m.objective })), 'Nenhuma missão em andamento.')] }),
+        card({ title: 'Decisões pendentes', subtitle: b.pending_decisions_total ? `${b.pending_decisions_total} aguardando no grupo; ${b.pending_decisions_entity ?? 0} desta entidade` : null, body: [
+          list(b.pending_decisions.map((m) => el('li', { 'data-testid': 'center-pending-decision' }, [
+            missionLink(m), ' ',
+            m.entity_scope === 'other_entity' ? tag('Outra entidade', 'neutral') : m.entity_scope === 'entity' ? tag('Esta entidade', 'accent') : null, ' ',
+            m.origin_label ? tag(m.origin_label, 'neutral') : null,
+            m.investigation_title ? mutedText(` Da investigação "${m.investigation_title}".`) : null, ' ',
+            button('Explicar', { size: 'sm', onClick: () => ask(`Explique a decisão pendente "${m.objective}": origem, materialidade, premissas e alternativas.`) })
+          ].filter(Boolean))), 'Nenhuma proposta aguardando decisão.'),
+          b.pending_decisions_total ? mutedText('Aprovar é uma decisão humana, feita na missão por quem tem permissão. Propor não aprova nada.') : null
+        ].filter(Boolean) }),
+        card({ title: 'Em andamento', subtitle: 'Aprovadas ou em execução nesta entidade', body: [list(b.in_flight.map((m) => el('li', { 'data-testid': 'center-in-flight' }, [missionLink(m), ' ', tag(m.state_label ?? 'Em andamento', 'accent'),
+          m.investigation_title ? mutedText(` Da investigação "${m.investigation_title}".`) : null].filter(Boolean))), 'Nenhuma missão em andamento.')] }),
         card({ title: 'Eventos materiais do CDI', body: [
           b.monitor.note ? mutedText(b.monitor.note) : null,
           list(b.material_events.map((e) => el('li', {}, [textSpan(formatDateTime(e.happened_at)), ' ', button('Investigar', { size: 'sm', onClick: () => ask(`Investigue o evento material do CDI detectado em ${formatDateTime(e.happened_at)}: o que mudou, quais exposições foram afetadas e qual a materialidade.`) })])), 'Nenhum evento material registrado.')
         ] }),
-        card({ title: 'Resultados recentes', body: [list(b.recent_results.map((m) => el('li', { text: m.objective })), 'Nenhuma missão concluída ainda.')] }),
+        card({ title: 'Missões concluídas', subtitle: 'Tarefa, resultado observado e benefício atribuível são coisas diferentes', body: [list(b.recent_results.map((m) => el('li', { 'data-testid': 'center-recent-result' }, [
+          missionLink(m), ' ', m.investigation_title ? mutedText(`Da investigação "${m.investigation_title}". `) : null, mutedText(missionResultSummary(m))
+        ].filter(Boolean))), 'Nenhuma missão concluída ainda.')] }),
         ...(b.suggestions?.length ? [card({ title: 'Para investigar', body: [el('div', { class: 'eco-chips' }, b.suggestions.map((t) => button(t, { size: 'sm', onClick: () => ask(t) })))] })] : []),
         el('p', { class: 'muted small', text: b.boundary })
       );
@@ -438,6 +452,8 @@ export async function economicCenter(ctx) {
   const wantedEntity = entry.get('entidade');
   if (wantedEntity && [...entitySelect.options].some((o) => o.value === wantedEntity)) { entitySelect.value = wantedEntity; scopeKey = `${entitySelect.value}|${asOf.value}`; }
   if (entry.get('pergunta')) input.value = entry.get('pergunta').slice(0, 2000);
+  // Vindo de uma missão originada de investigação: abre as investigações salvas da mesma entidade.
+  if (entry.get('investigacao') && entitySelect.value === wantedEntity) setMode('saved');
   loadStatus(); loadBriefing();
   return root;
 }

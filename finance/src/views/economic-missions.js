@@ -35,6 +35,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
   const proposeSlot = el('div', { class: 'stack' });
   const listSlot = el('div', { class: 'stack', 'aria-live': 'polite' });
   let entity = null;
+  let requestedId = null;
 
   function proposeCard(result) {
     if (!canPropose(ctx.viewer?.role)) {
@@ -153,7 +154,14 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
         return;
       }
       const items = rows.map((mission) => missionItem(mission, mission.id === openId || (!openId && rows[0].id === mission.id)));
-      listSlot.replaceChildren(card({ title: 'Missões desta entidade', subtitle: 'Da mais recente para a mais antiga.', body: items }));
+      // Link vindo de outra tela: só abre se a missão estiver na lista desta entidade, lida sob o acesso do usuário.
+      // Fora dela, a mesma mensagem vale para "não existe" e "não é sua": nada vaza entre organizações ou entidades.
+      const wanted = requestedId && requestedId === openId;
+      const found = wanted && rows.some((m) => m.id === openId);
+      const notice = wanted && !found ? el('p', { class: 'callout callout-attention compact', role: 'status', 'data-testid': 'mission-link-unavailable' }, [icon('info', { size: 14 }), textSpan('A missão do link não está entre as missões recentes desta entidade disponíveis para a sua conta.')]) : null;
+      listSlot.replaceChildren(card({ title: 'Missões desta entidade', subtitle: 'Da mais recente para a mais antiga.', body: [notice, ...items].filter(Boolean) }));
+      if (found) items[rows.findIndex((m) => m.id === openId)].scrollIntoView({ block: 'start' });
+      requestedId = null;
     } catch (error) {
       listSlot.replaceChildren(errorState({ title: 'Não foi possível carregar as missões', error, onRetry: () => refresh(openId) }));
     }
@@ -218,7 +226,11 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
         ['Metodologias', (mission.origin?.methodologies || []).length ? `${mission.origin.methodologies.length} registradas na trilha` : 'Não informadas']
       ]));
     }
-    if (origin.investigation) out.push(defs(investigationProvenance(mission.origin.investigation, { formatDate, formatDateTime, who: (id) => who(ctx, id) })));
+    if (origin.investigation) {
+      out.push(defs(investigationProvenance(mission.origin.investigation, { formatDate, formatDateTime, who: (id) => who(ctx, id) })));
+      // Volta à investigação pela relação gravada na origem (mesma entidade da missão), não por título ou data.
+      out.push(el('p', {}, [el('a', { href: `/finance/economic-center.html?${new URLSearchParams({ entidade: mission.legal_entity_id, investigacao: mission.origin.investigation.id })}`, 'data-testid': 'mission-investigation-link' }, [icon('arrowRight', { size: 14 }), textSpan(' Voltar às investigações salvas da entidade')])]));
+    }
     const priority = missionPriority(mission);
     if (priority) {
       out.push(el('h3', { class: 'impact-subhead', text: 'Prioridade' }));
@@ -378,6 +390,8 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
     queue: queueSlot,
     nodes: [authzSlot, proposeSlot, listSlot],
     onReading(result) { proposeSlot.replaceChildren(proposeCard(result)); },
-    async onEntity(nextEntity) { if (nextEntity !== entity) { entity = nextEntity; proposeSlot.replaceChildren(); } await refresh(); }
+    async onEntity(nextEntity) { if (nextEntity !== entity) { entity = nextEntity; proposeSlot.replaceChildren(); } await refresh(); },
+    /** Abre uma missão pedida por link, dentro da entidade escolhida. */
+    async openRequested(nextEntity, missionId) { requestedId = missionId; entity = nextEntity; proposeSlot.replaceChildren(); await refresh(missionId); }
   };
 }

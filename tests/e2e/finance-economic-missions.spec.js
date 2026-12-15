@@ -133,7 +133,7 @@ test('propor, aprovar a versão exibida, executar e ver o resultado verificado e
 
   await main.locator('details.mission-item').first().getByRole('button',{name:'Executar ação aprovada'}).click();
   const done=main.locator('details.mission-item').first();
-  await expect(done.locator('summary').getByText('Concluída com resultado verificado')).toBeVisible();
+  await expect(done.locator('summary').getByText('Concluída: tarefa criada e verificada')).toBeVisible();
   await expect(done).toContainText('Estado atual da tarefa: Aberta.');
   const result=done.getByRole('region',{name:'Resultado da missão'});
   await expect(result).toContainText('Tarefa ainda aberta.');

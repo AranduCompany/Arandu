@@ -263,6 +263,28 @@ await step('isolamento: outra organização não lê a investigação nem a list
   assert.equal(list.body.investigations.length, 2);
 });
 
+await step('comparação: resultados atestados, versões e isolamento', async () => {
+  const records = [];
+  for (const n of [8101, 8102]) {
+    const made = await create(ANALYST, { title: `Comparação ${n}`, request_key: ID(n) });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const i = made.body.investigation;
+    const run = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: i.id, version: i.version, tool: 'get_debt_concentration', args: {} });
+    assert.equal(run.status, 201, JSON.stringify(run.body));
+    const read = await call(VIEWER, 'GET', `economic-investigations?organization_id=${ORG}&investigation_id=${i.id}`);
+    records.push(read.body.investigation);
+  }
+  const payload = { organization_id: ORG, reference_id: records[0].id, reference_version: records[0].version, reference_seq: 1, compared_id: records[1].id, compared_version: records[1].version, compared_seq: 1 };
+  const good = await call(VIEWER, 'POST', 'economic-investigations/compare', payload);
+  assert.equal(good.status, 200, JSON.stringify(good.body));
+  assert.equal(good.body.comparison.comparable, true, JSON.stringify(good.body));
+  assert.equal(good.body.comparison.metrics[0].difference, '0.00');
+  assert.equal((await call(VIEWER, 'POST', 'economic-investigations/compare', { ...payload, result: { total: '0' } })).body.code, 'invalid_investigation_request');
+  assert.equal((await call(VIEWER, 'POST', 'economic-investigations/compare', { ...payload, reference_version: 1 })).body.code, 'investigation_version_conflict');
+  assert.ok([403, 404].includes((await call(OUTSIDER, 'POST', 'economic-investigations/compare', payload)).status));
+  assert.equal((await call(OUTSIDER, 'POST', 'economic-investigations/compare', { ...payload, organization_id: OTHER_ORG })).status, 404);
+});
+
 proxy.close();
 console.log(JSON.stringify({ suite: 'economic-investigations-api', status: 'PASS', steps: results }, null, 2));
 process.exit(0);
