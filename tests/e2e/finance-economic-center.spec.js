@@ -266,10 +266,10 @@ test('investigações salvas: abrir, planejar, executar, ler lacunas e defasagem
   expect(db.calls[1]).toMatchObject({sub:'steps',body:{tool:'plan_investigation',args:{goal:'costs'},version:1}});
   await expect(main.getByRole('heading',{name:/1\. /})).toBeVisible();
   await expect(main.getByText('Sem cobertura',{exact:true}).first()).toBeVisible();
-  await expect(main.getByText('Precisa de valores seus')).toBeVisible();
-  await expect(main.getByText('faça-as na conversa por enquanto')).toBeVisible();
+  await expect(main.getByRole('button',{name:'Informar parâmetros'})).toBeVisible();
+  await expect(main.getByText('faça-as na conversa por enquanto')).toHaveCount(0);
 
-  await main.getByRole('button',{name:'Executar'}).click();
+  await main.getByRole('button',{name:'Executar',exact:true}).click();
   expect(db.calls[2]).toMatchObject({sub:'steps',body:{tool:'get_financial_costs',version:2}});
   await expect(main.getByText('R$ 120.000,00')).toBeVisible();
   await expect(main.getByText('Pagamentos realizados lançados só para 2 de 3 operações.')).toBeVisible();
@@ -300,7 +300,7 @@ test('investigações salvas: abrir, planejar, executar, ler lacunas e defasagem
   expect(db.calls.at(-1)).toMatchObject({sub:'transition',body:{action:'consolidate',version:3}});
   await expect(main.getByText(/2 de 2 etapas com resultado/)).toBeVisible();
   await expect(main.getByRole('button',{name:'Consolidar'})).toHaveCount(0);
-  await expect(main.getByRole('button',{name:'Executar'})).toHaveCount(0);
+  await expect(main.getByRole('button',{name:'Executar',exact:true})).toHaveCount(0);
   await expect(main.getByRole('link',{name:'Relatório do CFO (.csv)'})).toHaveAttribute('href',/format=cfo-csv/);
 });
 
@@ -346,7 +346,7 @@ test('mobile 390px: investigação salva aberta não gera rolagem horizontal da 
   await main.getByLabel('Título').fill('Custos do semestre');
   await main.getByRole('button',{name:'Abrir investigação'}).click();
   await main.getByRole('button',{name:'Planejar investigação'}).click();
-  await main.getByRole('button',{name:'Executar'}).click();
+  await main.getByRole('button',{name:'Executar',exact:true}).click();
   await expect(main.getByText('R$ 120.000,00')).toBeVisible();
   const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
@@ -381,4 +381,37 @@ test('continuar como investigação: repetir o clique reaproveita; consolidada �
   expect(creates().length).toBe(3);
   expect(creates()[2].body.request_key).toBe(key);
   expect(db.calls.filter(c=>c.sub==='steps').length).toBe(1);
+});
+
+test('investigação: parâmetros declarados na própria etapa e execução coordenada das análises disponíveis',async({page})=>{
+  await setup(page);
+  const db=await mockInvestigations(page);
+  await openSaved(page);
+  const main=page.locator('#main');
+  await main.getByLabel('Objetivo').selectOption({label:'Custos'});
+  await main.getByLabel('Título').fill('Custos do semestre');
+  await main.getByRole('button',{name:'Abrir investigação'}).click();
+  await main.getByRole('button',{name:'Planejar investigação'}).click();
+  await expect(main.getByText('1 análise pronta para executar sem valores seus.')).toBeVisible();
+  await expect(main.getByText('faça-as na conversa por enquanto')).toHaveCount(0);
+
+  await main.getByRole('button',{name:'Executar análises disponíveis'}).click();
+  await expect(main.getByText('R$ 120.000,00')).toBeVisible();
+  const runs=db.calls.filter(c=>c.sub==='steps'&&c.body.tool!=='plan_investigation');
+  expect(runs.map(c=>c.body.tool)).toEqual(['get_financial_costs']);
+  expect(runs[0].body.args).toEqual({});
+  await expect(main.getByRole('button',{name:'Executar análises disponíveis'})).toHaveCount(0);
+
+  await main.getByRole('button',{name:'Informar parâmetros'}).click();
+  await main.getByRole('button',{name:'Executar com estes valores'}).click();
+  await expect(main.getByRole('alert').filter({hasText:'Informe ao menos 2 cenários.'})).toBeVisible();
+  const before=db.calls.length;
+  const params=main.locator('.eco-params');
+  await params.getByLabel('Nome do cenário').nth(0).fill('Base');
+  await params.getByLabel('Choque (p.p.)').nth(0).fill('0');
+  await params.getByLabel('Nome do cenário').nth(1).fill('Alta de 2 pontos');
+  await params.getByLabel('Choque (p.p.)').nth(1).fill('2');
+  await main.getByRole('button',{name:'Executar com estes valores'}).click();
+  await expect.poll(()=>db.calls.length).toBeGreaterThan(before);
+  expect(db.calls.at(-1)).toMatchObject({sub:'steps',body:{tool:'compare_cdi_scenarios',args:{scenarios:[{label:'Base',shock_pp:'0'},{label:'Alta de 2 pontos',shock_pp:'2'}]}}});
 });
