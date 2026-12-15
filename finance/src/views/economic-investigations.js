@@ -183,6 +183,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
     const compared = el('select', { class: 'input', 'aria-label': 'Etapa comparada' });
     const result = el('div', { 'aria-live': 'polite' });
     let target = null;
+    let targetRequest = 0;
     const load = async () => {
       result.replaceChildren(loading('Carregando investigações…'));
       try {
@@ -194,12 +195,17 @@ export function investigationsPanel({ ctx, scope, declared }) {
       } catch (error) { result.replaceChildren(errorState({ title: 'Não foi possível carregar a comparação', error })); }
     };
     const loadTarget = async () => {
+      const request = ++targetRequest;
+      target = null;
+      compared.replaceChildren();
       result.replaceChildren(loading('Carregando etapas…'));
       try {
-        target = await ctx.api(`${RESOURCE}?${params({ investigation_id: investigation.value })}`);
+        const loaded = await ctx.api(`${RESOURCE}?${params({ investigation_id: investigation.value })}`);
+        if (request !== targetRequest) return;
+        target = loaded;
         compared.replaceChildren(...options(target.steps || []));
         result.replaceChildren(mutedText(compared.options.length ? 'Escolha etapas equivalentes. O servidor confere as evidências e a compatibilidade.' : 'A investigação escolhida não tem etapa suportada.'));
-      } catch (error) { target = null; result.replaceChildren(errorState({ title: 'Não foi possível carregar etapas', error })); }
+      } catch (error) { if (request === targetRequest) result.replaceChildren(errorState({ title: 'Não foi possível carregar etapas', error })); }
     };
     investigation.addEventListener('change', loadTarget);
     const run = async () => {
