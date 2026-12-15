@@ -40,3 +40,16 @@ test('uma hipótese diferente não satisfaz o plano nem encobre uma reexecução
   assert.equal(check(wrong, exact), 'complete');
   assert.equal(check(wrong, exact, run(4, tool, 'error', args)), 'error');
 });
+
+test('resultado de outro corte, entidade ou versão não satisfaz a hipótese do plano', () => {
+  const scope = { premises_version: 1, organization_id: 'org', legal_entity_id: 'entity', as_of: '2026-10-01' };
+  const tool = 'compare_cdi_scenarios';
+  const args = { scenarios: [{ label: 'Base', shock_pp: '0' }, { label: 'Alta', shock_pp: '2' }] };
+  const specific = { ...plan, ...scope, result: { data: { steps: [{ ...p(tool), args }] } } };
+  const exact = { ...run(2, tool, 'ok', args), ...scope };
+  for (const mismatch of [{ as_of: '2026-10-02' }, { legal_entity_id: 'other' }, { organization_id: 'other' }, { premises_version: 2 }]) {
+    const result = nextSteps(scope, [specific, { ...exact, ...mismatch }]);
+    assert.equal(result.steps[0].outcome, 'pending');
+  }
+  assert.equal(nextSteps(scope, [specific, exact]).steps[0].outcome, 'complete');
+});
