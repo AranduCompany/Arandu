@@ -270,6 +270,10 @@ function scopedTables(scope) {
     ['fin_notification_preferences', null, org, []],
     ['fin_comments', ['id'], `${org}&parent_id=not.is.null`, ['created_at']],
     ['fin_comments', ['id'], org, ['created_at']],
+    // Investigações: atestações e etapas antes da investigação (que referencia entidade e a anterior).
+    ['fin_economic_investigation_attestations', null, org, []],
+    ['fin_economic_investigation_steps', null, org, []],
+    ['fin_economic_investigations', null, org, []],
     // Registro de admissão do motor referencia a missão: sai antes dela.
     ['fin_economic_mission_intake', null, org, []],
     // Missão econômica referencia a tarefa interna que criou: sai antes de fin_tasks.

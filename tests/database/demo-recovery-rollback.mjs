@@ -27,7 +27,7 @@ const dbUrl = (name) => Object.assign(new URL(base), { pathname: `/${name}` }).t
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'docs/supabase-migrations.json'), 'utf8'));
 const readSql = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 const TARGET = 'financial-demo-pool-integrity-1';
-const AFTER = 'financial-sgs-ipca-1';
+const AFTER = 'financial-economic-investigations-1';
 const exec = makeExec({ cwd: root, log: () => {} });
 // Loopback descartável sem TLS: sslmode explícito (pgEnv assume require quando ausente).
 const envOf = (url) => pgEnv(`${url}?sslmode=disable`);
