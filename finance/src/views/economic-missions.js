@@ -9,7 +9,7 @@ import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { outcomeRows } from '../../../lib/finance/economic-mission-outcome.mjs';
 import {
   MISSION_BOUNDARY, missionStateLabel, missionStateTone, closedReasonText, proposeReasonText, eventLabel, confidenceText, alternativeLabel,
-  missionActions, canPropose, thresholdFromForm, missionOrigin, missionPriority, missionStages, proposalAuthorizationText
+  missionActions, canPropose, thresholdFromForm, missionOrigin, investigationProvenance, missionPriority, missionStages, proposalAuthorizationText
 } from '../../../lib/finance/economic-mission-copy.mjs';
 
 function defs(rows) {
@@ -162,11 +162,11 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
   function missionItem(mission, open, inQueue = false) {
     const origin = missionOrigin(mission);
     const priority = missionPriority(mission);
-    const details = el('details', { class: 'mission-item', 'data-mission-state': mission.state, 'data-mission-origin': origin.automatic ? 'automatic' : 'manual', ...(open ? { open: 'open' } : {}) });
+    const details = el('details', { class: 'mission-item', 'data-mission-state': mission.state, 'data-mission-origin': origin.automatic ? 'automatic' : origin.investigation ? 'investigation' : 'manual', ...(open ? { open: 'open' } : {}) });
     const summary = el('summary', { class: 'mission-summary' }, [
       el('strong', { text: mission.plan?.objective || mission.objective }),
       tag(missionStateLabel(mission.state), missionStateTone(mission.state)),
-      tag(origin.label, origin.automatic ? 'accent' : 'neutral'),
+      tag(origin.label, origin.automatic || origin.investigation ? 'accent' : 'neutral'),
       priority ? tag(priority.label, priority.tone) : null,
       el('span', { class: 'muted small', text: `${inQueue ? `${entityLabel(mission.legal_entity_id)} · ` : ''}Proposta em ${formatDateTime(mission.proposed_at)} · corte ${formatDate(mission.as_of)}${mission.plan?.estimates?.delta_installments ? ` · impacto estimado ${brl(mission.plan.estimates.delta_installments)}` : ''}` })
     ].filter(Boolean));
@@ -218,6 +218,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
         ['Metodologias', (mission.origin?.methodologies || []).length ? `${mission.origin.methodologies.length} registradas na trilha` : 'Não informadas']
       ]));
     }
+    if (origin.investigation) out.push(defs(investigationProvenance(mission.origin.investigation, { formatDate, formatDateTime, who: (id) => who(ctx, id) })));
     const priority = missionPriority(mission);
     if (priority) {
       out.push(el('h3', { class: 'impact-subhead', text: 'Prioridade' }));
