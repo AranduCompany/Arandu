@@ -228,6 +228,7 @@ await step('resultado da missão: cinco conceitos distintos; observado só com p
   const partial = (await call(VIEWER, 'GET', `economic-missions?organization_id=${ORG}&mission_id=${mission.id}`)).body.outcome;
   assert.equal(partial.observed.status, 'measured', JSON.stringify(partial.observed));
   assert.equal(partial.observed.before.interest, '21000.00'); assert.equal(partial.observed.after.interest, '19500.00'); assert.equal(partial.observed.delta, '-1500.00');
+  assert.equal(partial.observed.unverified, 2, 'pagamentos sem verificação são declarados, não escondidos');
   assert.equal(partial.attribution.status, 'not_established', 'redução observada não é atribuída à missão');
   // Servidor corta a resposta abaixo do limite pedido: a linha extra nunca chega, mas o total do Content-Range denuncia o corte.
   capPayments = true;

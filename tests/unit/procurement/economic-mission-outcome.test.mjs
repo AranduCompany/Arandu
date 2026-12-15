@@ -74,3 +74,18 @@ test('leitura cortada no limite de operações ou de pagamentos não vira result
     assert.equal(r.attribution.status, 'not_established');
   }
 });
+
+test('tarefa cancelada: sem intervenção concluída, resultado não medido', () => {
+  const r = missionOutcome({ mission, task: { status: 'cancelled' }, notes: 0, facilities: 1, today: '2026-12-15', payments: [pay('2026-07-10', '1000.00'), pay('2026-10-10', '800.00')] });
+  assert.equal(r.task.text, 'Tarefa cancelada pela equipe.');
+  assert.equal(r.observed.status, 'not_measured'); assert.match(r.observed.reasons.join(' '), /cancelada/);
+});
+
+test('pagamento ainda não verificado é declarado no resultado observado', async () => {
+  const { outcomeRows } = await import('../../../lib/finance/economic-mission-outcome.mjs');
+  const r = missionOutcome({ mission, task: { status: 'done' }, notes: 0, facilities: 1, today: '2026-12-15',
+    payments: [pay('2026-07-10', '1000.00', { verification_status: 'verified' }), pay('2026-10-10', '800.00', { verification_status: 'unverified' })] });
+  assert.equal(r.observed.status, 'measured'); assert.equal(r.observed.unverified, 1);
+  assert.match(outcomeRows(r).find(([k]) => k === 'Resultado econômico observado')[1], /1 pagamento\(s\) ainda não verificado/);
+  assert.equal(r.attribution.status, 'not_established');
+});
