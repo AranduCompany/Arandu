@@ -213,11 +213,33 @@ await step('interromper, retomar, consolidar, exportar; terminal', async () => {
   assert.equal(psql(`select count(*) from public.fin_events where entity_type='economic_investigation' and entity_id='${inv.id}' and metadata::text ~ '2400000|2500000'`), '0');
 });
 
+await step('adversarial: concorrência, revogação, consolidada imutável, atestação vencida', async () => {
+  const fresh = (await create(ANALYST, { request_key: ID(7010), title: 'Concorrência' })).body.investigation;
+  const fire = () => call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: fresh.id, version: fresh.version, tool: 'get_facilities', args: {} });
+  const both = await Promise.all([fire(), fire()]);
+  assert.deepEqual(both.map((r) => r.status).sort(), [201, 409], JSON.stringify(both.map((r) => r.body)));
+  assert.equal(psql(`select count(*) from public.fin_economic_investigation_steps where investigation_id='${fresh.id}'`), '1');
+  // Atestação vencida não grava, mesmo do próprio dono.
+  const v = Number(psql(`select version from public.fin_economic_investigations where id='${fresh.id}'`));
+  const old = await asServer('fin_economic_investigation_attest_step', { p_actor: ANALYST, p_investigation: fresh.id, p_version: v, p_tool: 'get_facilities', p_args: {}, p_payload: { status: 'ok', result: { data: {}, blocks: [] } } });
+  psql(`update public.fin_economic_investigation_attestations set created_at = now() - interval '3 minutes', expires_at = now() - interval '1 second' where id='${old}'`);
+  refused(await asUser(ANALYST, 'fin_economic_investigation_record_step', { p_attestation: old }), /attestation invalid/);
+  // Consolidada: nem premissas, nem etapa, nem cancelamento.
+  assert.equal((await call(ANALYST, 'POST', 'economic-investigations/premises', { organization_id: ORG, investigation_id: inv.id, version: inv.version, premises: { window_business_days: 40 } })).body.code, 'investigation_state_conflict');
+  refused(await asUser(ANALYST, 'fin_economic_investigation_set_premises', { p_investigation: inv.id, p_version: inv.version, p_premises: {} }), /state conflict/);
+  // Revogação: quem perde o vínculo deixa de executar e de ler.
+  psql(`delete from public.fin_members where organization_id='${ORG}' and user_id='${ANALYST}'`);
+  const after = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: fresh.id, version: v, tool: 'get_facilities', args: {} });
+  assert.ok([403, 404].includes(after.status), JSON.stringify(after));
+  assert.ok([403, 404].includes((await call(ANALYST, 'GET', `economic-investigations?organization_id=${ORG}&investigation_id=${fresh.id}`)).status));
+  psql(`insert into public.fin_members(organization_id,user_id,role) values ('${ORG}','${ANALYST}','analyst')`);
+});
+
 await step('isolamento: outra organização não lê a investigação nem a lista', async () => {
   assert.ok([403, 404].includes((await call(OUTSIDER, 'GET', `economic-investigations?organization_id=${ORG}&investigation_id=${inv.id}`)).status));
   assert.equal((await call(OUTSIDER, 'GET', `economic-investigations?organization_id=${OTHER_ORG}&investigation_id=${inv.id}`)).status, 404);
   const list = await call(ANALYST, 'GET', `economic-investigations?organization_id=${ORG}&legal_entity_id=${ENT}`);
-  assert.equal(list.body.investigations.length, 1);
+  assert.equal(list.body.investigations.length, 2);
 });
 
 proxy.close();
