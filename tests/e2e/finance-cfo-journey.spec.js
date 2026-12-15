@@ -49,7 +49,9 @@ async function setup(page,calls=[]){
     if(path==='overview')data={organization:{id:ORG,kind:'BUYER',legal_name:'Empresa Teste Ltda'},providers:[],contracts:[],rfqs:[],tasks:[]};
     if(path==='members')data={rows:[{user_id:ME,role:'finance_manager',display_name:'Gestora Teste'}],viewer_id:ME};
     if(path==='entities')data={rows:[{id:ENT,name:'Entidade Alfa',legal_name:'Entidade Alfa Ltda',status:'active'},{id:ENT2,name:'Entidade Beta',legal_name:'Entidade Beta Ltda',status:'active'}],scope:'group',can_admin:true,base_currency:'BRL'};
-    if(path==='economic-agent/status')data={available:false,notice:'Nenhum modelo de IA está habilitado neste ambiente.'};
+    if(path==='tasks')data={rows:[{id:TASK,title:'Revisar dívida DI',due_on:null,status:'open',related_type:'economic_mission',related_id:DONE,legal_entity_id:ENT,created_at:'2026-10-01T14:00:00Z',assignee_id:null},
+      {id:'00000000-0000-4000-8000-0000000000b9',title:'Tarefa sem entidade',due_on:null,status:'open',related_type:'economic_mission',related_id:DONE,legal_entity_id:null,created_at:'2026-10-01T14:00:00Z',assignee_id:null}]};
+        if(path==='economic-agent/status')data={available:false,notice:'Nenhum modelo de IA está habilitado neste ambiente.'};
     if(path==='economic-agent/briefing')data=briefing;
     if(path==='economic-investigations'){
       const id=url.searchParams.get('investigation_id');
@@ -144,6 +146,18 @@ test('link de investigação de outra entidade ou inexistente não abre a invest
   await page.goto(`/finance/economic-center.html?entidade=${ENT}&investigacao=abc`);
   await expect(page.getByRole('button',{name:'Investigações salvas'})).toHaveAttribute('aria-pressed','true');
   await expect(page.getByTestId('investigation-link-unavailable')).toHaveCount(0);
+});
+
+test('tarefa criada pela missão volta à missão, na entidade da própria tarefa',async({page})=>{
+  await setup(page);
+  await page.goto('/finance/tasks.html');
+  await expect(page.getByText('Tarefa sem entidade')).toBeVisible();
+  const links=page.getByTestId('task-mission-link');
+  // Só a tarefa com entidade e missão válidas ganha o link; sem entidade, não há link inventado.
+  await expect(links).toHaveCount(1);
+  await expect(links).toHaveAttribute('href',`/finance/economic-impact.html?entidade=${ENT}&missao=${DONE}`);
+  await links.click();
+  await expect(page.locator('details[data-mission-origin="investigation"]')).toHaveAttribute('open','open');
 });
 
 test('sem modelo de IA, o que é determinístico não passa pela IA: fato abre investigação salva e decisão abre a missão',async({page})=>{
