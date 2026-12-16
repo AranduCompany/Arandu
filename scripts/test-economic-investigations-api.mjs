@@ -482,6 +482,10 @@ await step('divergência → missão: origem, aprovação segregada, efeito úni
   assert.equal((await call(ANALYST, 'POST', 'economic-missions/decide', approve)).status, 403);
   const approved = await call(MANAGER, 'POST', 'economic-missions/decide', approve);
   assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  psql(`update public.fin_members set role='viewer' where organization_id='${ORG}' and user_id='${MANAGER}'`);
+  assert.equal((await call(MANAGER, 'POST', 'economic-missions/execute', { organization_id: ORG, mission_id: mission.id })).status, 403);
+  assert.equal(psql(`select count(*) from public.fin_tasks where related_type='economic_mission' and related_id='${mission.id}'`), '0');
+  psql(`update public.fin_members set role='finance_manager' where organization_id='${ORG}' and user_id='${MANAGER}'`);
   const executed = await call(MANAGER, 'POST', 'economic-missions/execute', { organization_id: ORG, mission_id: mission.id });
   assert.equal(executed.status, 200, JSON.stringify(executed.body));
   assert.equal(executed.body.mission.state, 'completed');
@@ -507,6 +511,23 @@ await step('divergência → missão: origem, aprovação segregada, efeito úni
   const staleExecution = await call(MANAGER, 'POST', 'economic-missions/execute', { organization_id: ORG, mission_id: stale.id });
   assert.equal(staleExecution.status, 409, JSON.stringify(staleExecution.body));
   assert.equal(psql(`select count(*) from public.fin_tasks where related_type='economic_mission' and related_id='${stale.id}'`), '0');
+  // Aprovação expirada não autoriza efeito, mesmo com leitura reproduzível.
+  const third = await create(ANALYST, { title: 'Revisão expirada', legal_entity_id: entity, request_key: ID(11804) });
+  const thirdReading = await call(ANALYST, 'POST', 'economic-investigations/steps', {
+    organization_id: ORG, investigation_id: third.body.investigation.id, version: third.body.investigation.version, tool: 'get_payment_divergences', args: {}
+  });
+  assert.equal(thirdReading.status, 201, JSON.stringify(thirdReading.body));
+  const thirdProposal = await call(ANALYST, 'POST', 'economic-investigations/propose-mission', {
+    ...origin, investigation_id: third.body.investigation.id, investigation_version: thirdReading.body.version, seq: thirdReading.body.step.seq
+  });
+  assert.equal(thirdProposal.status, 201, JSON.stringify(thirdProposal.body));
+  const expired = thirdProposal.body.mission;
+  assert.equal((await call(MANAGER, 'POST', 'economic-missions/decide', { ...approve, mission_id: expired.id, version: expired.version, plan_hash: expired.plan_hash })).status, 200);
+  psql(`update public.fin_economic_missions set approval_expires_at=now()-interval '1 second' where id='${expired.id}'`);
+  const expiredExecution = await call(MANAGER, 'POST', 'economic-missions/execute', { organization_id: ORG, mission_id: expired.id });
+  assert.equal(expiredExecution.status, 409, JSON.stringify(expiredExecution.body));
+  assert.equal(expiredExecution.body.reason, 'approval_expired');
+  assert.equal(psql(`select count(*) from public.fin_tasks where related_type='economic_mission' and related_id='${expired.id}'`), '0');
 });
 
 
