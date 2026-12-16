@@ -41,8 +41,10 @@ test('tesouraria: painel → RFQ concluída → propostas → comparação → a
   const problems = watch(page);
   await login(page, 'juliana');
 
-  // Painel: a empresa já opera o procurement financeiro no Arandu.
-  await expect(page).toHaveURL(/\/finance\//);
+  // A empresa entra pela Central Econômica; o procurement segue no Painel.
+  await expect(page).toHaveURL(/\/finance\/economic-center\.html$/);
+  await page.goto('/finance/dashboard.html');
+  await expect(page.locator('#view')).not.toHaveAttribute('aria-busy', 'true');
   await expect(page.locator('#environment-chip')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Precisa de você' })).toBeVisible();
   await expect(page.locator('#precisa-de-voce')).toContainText('Decidir renovação: Atlas Bank');
@@ -102,6 +104,8 @@ test('tesouraria: painel → RFQ concluída → propostas → comparação → a
 test('CFO: aprovação pendente chega a ela, com contexto', async ({ page }) => {
   const problems = watch(page);
   await login(page, 'helena');
+  await expect(page).toHaveURL(/\/finance\/economic-center\.html$/);
+  await page.goto('/finance/dashboard.html');
   await expect(page.locator('#precisa-de-voce')).toContainText('Aprovar: Capital de giro — nova linha');
   await page.goto('/finance/approvals.html');
   await expect(page.locator('#view')).toContainText('Etapa 2 de 2');

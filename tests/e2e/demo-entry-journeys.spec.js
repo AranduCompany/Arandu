@@ -53,8 +53,8 @@ test('visitante entra pela página pública, escreve no próprio workspace, troc
   expect(health.ok).toBe(true);
   testInfo.annotations.push({ type: 'release', description: JSON.stringify(health.release) });
 
-  // 1. Gestora entra pela entrada pública e cai no Painel do produto real.
-  await enterAs(page, 'juliana', '**/finance/dashboard.html');
+  // 1. Gestora entra pela entrada pública e cai na Central Econômica do produto real.
+  await enterAs(page, 'juliana', '**/finance/economic-center.html');
   await expect(page.locator('#environment-chip')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Trocar persona da demonstração' })).toBeVisible();
   const a = await buyerOrg(page);
@@ -71,13 +71,13 @@ test('visitante entra pela página pública, escreve no próprio workspace, troc
   await expect(page.locator('.task-item', { hasText: title }), 'persistiu no servidor').toBeVisible({ timeout: 15000 });
 
   // 3. Outra persona autorizada do MESMO visitante vê o resultado (mesmo workspace).
-  await enterAs(page, 'rafael', '**/finance/dashboard.html');
+  await enterAs(page, 'rafael', '**/finance/economic-center.html');
   expect((await buyerOrg(page)).org?.id, 'troca de persona mantém o workspace').toBe(a.org.id);
   await page.goto('/finance/tasks.html');
   await expect(page.locator('.task-item', { hasText: title })).toBeVisible({ timeout: 15000 });
 
   // 4. Leitor: vê, mas não recebe controle de escrita (o servidor também recusa).
-  await enterAs(page, 'carlos', '**/finance/dashboard.html');
+  await enterAs(page, 'carlos', '**/finance/economic-center.html');
   await page.goto('/finance/tasks.html');
   await expect(page.locator('.task-item', { hasText: title })).toBeVisible({ timeout: 15000 });
   await expect(page.locator('.task-item').getByRole('checkbox')).toHaveCount(0);
@@ -127,7 +127,7 @@ test('visitante entra pela página pública, escreve no próprio workspace, troc
   // 6. Segundo visitante, ao mesmo tempo: outro workspace, nada do primeiro.
   const other = await browser.newContext({ ignoreHTTPSErrors: true, locale: 'pt-BR' });
   const second = await other.newPage();
-  await enterAs(second, 'juliana', '**/finance/dashboard.html');
+  await enterAs(second, 'juliana', '**/finance/economic-center.html');
   const b = await buyerOrg(second);
   expect(b.org?.id).toBeTruthy();
   expect(b.org.id, 'visitantes em workspaces diferentes').not.toBe(a.org.id);
@@ -135,7 +135,7 @@ test('visitante entra pela página pública, escreve no próprio workspace, troc
   await expect(second.locator('.task-list, .empty-state').first()).toBeVisible({ timeout: 15000 });
   await expect(second.locator('.task-item', { hasText: title }), 'escrita de um visitante não vaza para outro').toHaveCount(0);
   // O primeiro visitante continua no próprio workspace depois da entrada do segundo.
-  await enterAs(page, 'juliana', '**/finance/dashboard.html');
+  await enterAs(page, 'juliana', '**/finance/economic-center.html');
   expect((await buyerOrg(page)).org?.id).toBe(a.org.id);
 
   // 7. Sair encerra a sessão: o portal volta a pedir login.
