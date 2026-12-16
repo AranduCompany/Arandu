@@ -70,16 +70,9 @@ test('visitante entra pela página pública, escreve no próprio workspace, troc
   await page.reload();
   await expect(page.locator('.task-item', { hasText: title }), 'persistiu no servidor').toBeVisible({ timeout: 15000 });
 
-  // 3. Outra persona autorizada do MESMO visitante vê o resultado (mesmo workspace).
-  await enterAs(page, 'rafael', '**/finance/economic-center.html');
-  expect((await buyerOrg(page)).org?.id, 'troca de persona mantém o workspace').toBe(a.org.id);
-  await page.goto('/finance/tasks.html');
-  await expect(page.locator('.task-item', { hasText: title })).toBeVisible({ timeout: 15000 });
-
-  // 3b. Missão de revisão de divergências (ARA-52), semeada pela API real com diferença sintética explícita:
-  // a gestora (que não propôs) aprova a versão exibida, executa a tarefa interna e lê o resultado sem benefício econômico.
-  await enterAs(page, 'juliana', '**/finance/economic-center.html');
-  const buyer = await buyerOrg(page);
+  // 2b. Missão de revisão de divergências (ARA-52), semeada pela API real com diferença sintética explícita:
+  // a gestora (que não propôs) aprova, na MESMA sessão do passo 1 (sem nova entrada: o limite de entradas por rede é compartilhado com os demais testes da Demo) a versão exibida, executa a tarefa interna e lê o resultado sem benefício econômico.
+  const buyer = a;
   const divergence = await page.evaluate(async (orgId) => {
     const entities = (await (await fetch(`/api/finance/entities?organization_id=${orgId}`, { credentials: 'same-origin' })).json()).rows || [];
     for (const entity of entities) {
@@ -107,6 +100,12 @@ test('visitante entra pela página pública, escreve no próprio workspace, troc
   // Persistência só conta depois de recarregar.
   await page.reload();
   await expect(page.locator('details.mission-item').filter({ hasText: 'Divergência identificada' }).first().locator('summary')).toContainText('Concluída', { timeout: 20000 });
+
+  // 3. Outra persona autorizada do MESMO visitante vê o resultado (mesmo workspace).
+  await enterAs(page, 'rafael', '**/finance/economic-center.html');
+  expect((await buyerOrg(page)).org?.id, 'troca de persona mantém o workspace').toBe(a.org.id);
+  await page.goto('/finance/tasks.html');
+  await expect(page.locator('.task-item', { hasText: title })).toBeVisible({ timeout: 15000 });
 
   // 4. Leitor: vê, mas não recebe controle de escrita (o servidor também recusa).
   await enterAs(page, 'carlos', '**/finance/economic-center.html');
