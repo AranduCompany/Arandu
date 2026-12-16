@@ -101,6 +101,42 @@ test('sem corte na leitura do modelo, a Central não mostra aviso de leitura par
   await expect(page.locator('[data-eco-partial-read]')).toHaveCount(0);
 });
 
+test('resposta degradada por limite de contexto diz o que foi e o que não foi analisado, o que segue válido e o que fazer',async({page})=>{
+  const degraded={...answer,state:'degraded',answer:null,limit_reached:'context_limit',
+    notice:'A análise atingiu um limite de segurança antes de concluir. Os blocos abaixo trazem o que foi calculado.',
+    trace:[{tool:'calculate_cdi_impact',status:'ok'},{tool:'get_facilities',status:'refused',code:'context_limit'}]};
+  await setup(page,{reply:degraded});
+  await open(page);
+  await page.getByLabel('Pergunta').fill('Quanto pagamos de juros em todas as unidades?');
+  await page.getByRole('button',{name:'Perguntar'}).click();
+  const main=page.locator('#main');
+  const report=main.locator('[data-eco-limits]');
+  await expect(report).toBeVisible();
+  await expect(report.getByRole('heading',{name:'Analisado',exact:true})).toBeVisible();
+  await expect(report.getByRole('heading',{name:'Não analisado',exact:true})).toBeVisible();
+  await expect(report.getByText('Impacto de um choque no CDI')).toBeVisible();
+  await expect(report.getByText(/Facilities: não coube/)).toBeVisible();
+  await expect(report).toContainText('continuam válidos');
+  await expect(report).toContainText('nenhuma conclusão foi liberada');
+  await expect(report).toContainText('recorte menor');
+  // Os blocos calculados seguem na tela e nenhum resumo escrito é apresentado como conclusão.
+  await expect(main.getByRole('heading',{name:'Choque de 1 p.p. no CDI'})).toBeVisible();
+  await expect(main.locator('.eco-summary')).toHaveCount(0);
+  const text=await report.innerText();
+  expect(text).not.toMatch(/context_limit|get_facilities|calculate_cdi_impact|limit_reached/);
+  expect(text).not.toMatch(UUID);
+  expect(text).not.toMatch(ISO_TIMESTAMP);
+});
+
+test('resposta completa não mostra o relatório de limite',async({page})=>{
+  await setup(page);
+  await open(page);
+  await page.getByLabel('Pergunta').fill('E se o CDI subir 1 ponto?');
+  await page.getByRole('button',{name:'Perguntar'}).click();
+  await expect(page.locator('#main').getByText('Um choque de 1 ponto percentual')).toBeVisible();
+  await expect(page.locator('[data-eco-limits]')).toHaveCount(0);
+});
+
 test('gráfico de barras: barras dentro da área do gráfico e meses e datas sem ISO na tela',async({page})=>{
   const bars={type:'chart',title:'Juros pagos por mês (BRL)',kind:'bar',unit:'BRL',basis:'observed',series:[{label:'Juros pagos',points:[{x:'2026-11',y:24000},{x:'2026-12',y:23500}]}]};
   const table={type:'table',title:'Principal pago × cronograma declarado',basis:'observed',columns:[{key:'month',label:'Mês'},{key:'note',label:'Situação'}],rows:[{month:'2026-11',note:'Igual ao cronograma'},{month:'2026-12-15',note:'2026-12 informado'}]};
