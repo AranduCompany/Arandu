@@ -16,7 +16,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { collectBaselineFacts, classifyBaseline, recoveryPlan, OPERATIONS } from '../../lib/demo/baseline-state.mjs';
 import { runHostedPreflight } from '../../lib/demo/hosted-preflight.mjs';
-import { RFQ_OPEN, RFQ_CREDIT, RFQ_ACQUIRING } from './dataset.mjs';
+import { RFQ_OPEN, RFQ_CREDIT, RFQ_ACQUIRING, BASELINE_CURRENCY_PROBES } from './dataset.mjs';
 
 const [mode = 'inspect', ...rest] = process.argv.slice(2);
 const arg = (name) => rest.find((item) => item.startsWith(`--${name}=`))?.split('=').slice(1).join('=') || null;
@@ -41,7 +41,7 @@ async function inspect() {
   const preflight = await runHostedPreflight({ env: process.env, phase: 'recovery' });
   // A app só é indispensável para escrever (o seed usa a API real); ler o banco não depende dela.
   const blocking = preflight.checks.filter((check) => !check.ok && (mode === 'execute' || check.id !== 'app'));
-  const facts = await collectBaselineFacts({ env: process.env, expectedRfqTitles: [RFQ_OPEN.title, RFQ_CREDIT.title, RFQ_ACQUIRING.title], schemaState: preflight.schema?.state || 'indeterminate' });
+  const facts = await collectBaselineFacts({ env: process.env, expectedRfqTitles: [RFQ_OPEN.title, RFQ_CREDIT.title, RFQ_ACQUIRING.title], currencyProbes: BASELINE_CURRENCY_PROBES, schemaState: preflight.schema?.state || 'indeterminate' });
   if (blocking.length) facts.readErrors.push(...blocking.map((check) => `preflight-${check.id}:${check.code}`));
   const classification = classifyBaseline(facts);
   const plan = recoveryPlan(classification, { ref: facts.ref, schemaVersion: preflight.schema?.schema_version ?? null });
@@ -60,6 +60,7 @@ function report({ preflight, facts, classification, plan }) {
   if (classification.counts) console.log(`Contagens: ${Object.entries(classification.counts).map(([k, v]) => `${k}=${v}`).join(' ')}`);
   console.log(plan.operations.length ? 'Plano (em ordem):' : 'Plano: nenhuma operação automática.');
   for (const [index, step] of plan.operations.entries()) console.log(`  ${index + 1}. ${step.write ? 'ESCRITA' : 'leitura'} ${step.id}${step.slug ? ` ${step.slug}` : ''}${step.count ? ` count=${step.count}` : ''} — ${step.scope}`);
+  if (plan.notice) console.log(`Observação: ${plan.notice}`);
   console.log(`Próximo passo: ${plan.next}`);
   console.log(`Requisições: ${facts.requests.length + preflight.requests.length}, todas GET/HEAD.`);
   console.log(`DEMO_BASELINE_STATE=${classification.state}`);
@@ -113,6 +114,6 @@ try {
   write(documentOf(result, { verdict: 'EXECUTED', authorization_reference: authorization, executed }));
   console.log('Plano executado. Rode verify-after (somente leitura) para comprovar.');
 } catch (error) {
-  console.error(`Interrompido: ${['WRITE_ATTEMPT', 'TARGET_PRODUCTION', 'TARGET_INVALID'].includes(error?.code) ? error.message : error?.name === 'DemoGuardError' ? `guard da Demo: ${(error.reasons || []).join('; ')}` : 'erro interno (detalhes omitidos).'}`);
+  console.error(`Interrompido: ${['WRITE_ATTEMPT', 'TARGET_PRODUCTION', 'TARGET_INVALID', 'PROBE_INVALID'].includes(error?.code) ? error.message : error?.name === 'DemoGuardError' ? `guard da Demo: ${(error.reasons || []).join('; ')}` : 'erro interno (detalhes omitidos).'}`);
   process.exit(1);
 }

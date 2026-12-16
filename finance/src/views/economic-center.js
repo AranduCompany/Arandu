@@ -412,6 +412,20 @@ export async function economicCenter(ctx) {
     ].filter(Boolean));
   }
 
+  // Investigação do evento (vínculo persistido no servidor): estado, texto e a ação legítima. Com investigação, abre a
+  // mesma (só se for desta entidade, conferido pelo painel); sem, oferece abrir; leitura que falhou não oferece nada.
+  function eventInvestigationNote(e) {
+    const inv = e.investigation;
+    if (!inv) return null;
+    const entity = entitySelect.value;
+    const action = inv.status === 'linked' && inv.investigation?.id
+      ? button('Ver investigação', { size: 'sm', variant: 'secondary', onClick: () => { setMode('saved'); saved.openLinked(inv.investigation.id, entity); } })
+      : inv.status === 'none' ? button('Abrir investigação', { size: 'sm', variant: 'secondary', onClick: () => { setMode('saved'); saved.startFromEvent(e.id, scopeNow()); } }) : null;
+    return el('div', { class: 'eco-event-investigation', 'data-testid': 'center-event-investigation', 'data-investigation': inv.status }, [
+      tag(inv.label, inv.tone), ' ', mutedText(inv.text), action ? el('div', { class: 'form-actions' }, [action]) : null
+    ].filter(Boolean));
+  }
+
   // ───────── Resumo (sem modelo) ─────────
   let briefingSeq = 0;
   async function loadBriefing() {
@@ -440,7 +454,7 @@ export async function economicCenter(ctx) {
           m.investigation_title ? mutedText(` Da investigação "${m.investigation_title}".`) : null].filter(Boolean))), 'Nenhuma missão em andamento.')] }),
         card({ title: 'Eventos materiais do CDI', body: [
           b.monitor.note ? mutedText(b.monitor.note) : null,
-          list(b.material_events.map((e) => el('li', { 'data-testid': 'center-material-event' }, [textSpan(formatDateTime(e.happened_at)), ' ', button('Investigar', { size: 'sm', onClick: () => ask(`Investigue o evento material do CDI detectado em ${formatDateTime(e.happened_at)}: o que mudou, quais exposições foram afetadas e qual a materialidade.`) }), eventDispositionNote(e.disposition)].filter(Boolean))), 'Nenhum evento material registrado.')
+          list(b.material_events.map((e) => el('li', { 'data-testid': 'center-material-event' }, [textSpan(formatDateTime(e.happened_at)), ' ', button('Investigar', { size: 'sm', onClick: () => ask(`Investigue o evento material do CDI detectado em ${formatDateTime(e.happened_at)}: o que mudou, quais exposições foram afetadas e qual a materialidade.`) }), eventDispositionNote(e.disposition), eventInvestigationNote(e)].filter(Boolean))), 'Nenhum evento material registrado.')
         ] }),
         card({ title: 'Missões concluídas', subtitle: 'Tarefa, resultado observado e benefício atribuível são coisas diferentes', body: [list(b.recent_results.map((m) => el('li', { 'data-testid': 'center-recent-result' }, [
           missionLink(m), ' ', m.investigation_title ? mutedText(`Da investigação "${m.investigation_title}". `) : null, mutedText(missionResultSummary(m)),

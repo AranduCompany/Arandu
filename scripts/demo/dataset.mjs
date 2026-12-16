@@ -319,3 +319,25 @@ export const LIFECYCLE = {
     ['performance_review_due', { cooldown_days: 30 }]
   ]
 };
+
+// Carteira econômica sintética (ARA-24): entidade da unidade logística criada pelo seed.
+export const LOGISTICS_ENTITY = Object.freeze({ legal_name: 'Vitta Logística Ltda. (DEMO)', short_name: 'Vitta Logística' });
+
+// Investigações salvas da baseline (ARA-53); o seed as cria e a sanidade as confere.
+export const DEMO_INVESTIGATIONS = Object.freeze([
+  { entity: 'logistics', objective_kind: 'costs', title: 'Custos financeiros da unidade logística',
+    steps: ['get_financial_costs', 'get_realized_payments', 'get_payment_divergences', 'get_financial_performance', 'get_projected_debt_service', 'get_facilities'],
+    consolidate: true },
+  { entity: 'parent', objective_kind: 'debt_service', title: 'Compromissos dos próximos 12 meses',
+    steps: ['get_debt_service_profile', 'get_projected_debt_service', 'get_realized_payments', 'get_liquidity_commitments', 'get_capital_structure'],
+    consolidate: false }
+]);
+
+// Capacidades mais recentes da história, na ordem em que o seed as cria. Servem para a inspeção
+// SOMENTE LEITURA reconhecer uma baseline semeada por uma versão anterior deste dataset
+// (lib/demo/baseline-state.mjs): estruturalmente completa, mas sem estas linhas. Cada sonda lê
+// uma coluna de uma tabela, no escopo da organização compradora da baseline.
+export const BASELINE_CURRENCY_PROBES = Object.freeze([
+  { id: 'economic-portfolio', table: 'fin_legal_entities', column: 'legal_name', values: [LOGISTICS_ENTITY.legal_name] },
+  { id: 'saved-investigations', table: 'fin_economic_investigations', column: 'title', values: DEMO_INVESTIGATIONS.map((spec) => spec.title) }
+]);

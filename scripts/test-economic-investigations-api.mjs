@@ -142,6 +142,13 @@ const direct = async (token, path, { method = 'POST', body } = {}) => {
 const asUser = (user, name, body) => direct(jwt(user), `rpc/${name}`, { body });
 const asServer = async (name, body) => { const r = await direct(process.env.SUPABASE_SERVICE_ROLE_KEY, `rpc/${name}`, { body }); assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body; };
 const refused = (r, pattern) => { assert.ok(r.status >= 400, JSON.stringify(r)); assert.match(String(r.body?.message || ''), pattern); };
+// Exportações em texto (Markdown/CSV) passam por res.end com texto, não JSON.
+async function fetchText(user, route) {
+  const out = { statusCode: 200, headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(v) { this.text = v; } };
+  await handleFinance(Object.assign(Readable.from([]), { method: 'GET', url: `/api/finance/${route}`, headers: {} }), out, route.split('?')[0], { requireUser: async () => ({ user: { id: user }, accessToken: jwt(user), headers: {} }), enforceRateLimit: async () => {} });
+  assert.equal(out.statusCode, 200, String(out.text).slice(0, 300));
+  return String(out.text);
+}
 const results = [];
 const step = async (name, fn) => { await fn(); results.push(name); };
 
@@ -500,6 +507,75 @@ await step('pagamentos volumosos: agregados persistidos, reprodução e detalhe 
   if (process.env.ARANDU_MEASURE_CONTEXT === '1') {
     console.log(JSON.stringify({ rawSize, legacySize: JSON.stringify(legacy.result).length, storedSize: JSON.stringify(stored).length, persistedPayments: 540, targetedPayments: 6 }));
   }
+});
+
+await step('evento material → investigação: identidade no servidor, vínculo persistido, idempotência, isolamento, briefing e relatório', async () => {
+  // Eventos do monitor gravados como o servidor grava (o cliente não escreve em fin_events): dois na entidade, um em outra organização.
+  const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+  const meta = (after, before, collected) => JSON.stringify({ method: 'di-monitor-v1', series_id: 12, currency: 'BRL', status: 'material', collected_at: collected,
+    before: { hash: before }, after: { hash: after }, capture: after, policy: ID(8801), threshold_cents: 100000, run: ID(8802),
+    exposures: [{ facility_id: FACILITY, delta_cents: 250000 }] });
+  const EV1 = ID(8701), EV2 = ID(8702), EVX = ID(8703);
+  psql(`insert into public.fin_events(id,organization_id,entity_type,entity_id,event_type,legal_entity_id,metadata,happened_at) values
+    ('${EV1}','${ORG}','legal_entity','${ENT}','di_material','${ENT}','${meta('1'.repeat(64), '2'.repeat(64), `${day(3)}T15:00:00Z`)}','${day(3)}T16:00:00Z'),
+    ('${EV2}','${ORG}','legal_entity','${ENT}','di_material','${ENT}','${meta('3'.repeat(64), '1'.repeat(64), `${day(1)}T15:00:00Z`)}','${day(1)}T16:00:00Z'),
+    ('${EVX}','${OTHER_ORG}','legal_entity','${OTHER_ENT}','di_material','${OTHER_ENT}','${meta('1'.repeat(64), '2'.repeat(64), `${day(3)}T15:00:00Z`)}','${day(3)}T16:00:00Z')`);
+  const briefingOf = async (user) => {
+    const r = await call(user, 'GET', `economic-agent/briefing?organization_id=${ORG}&legal_entity_id=${ENT}&as_of=${today}`);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return new Map(r.body.material_events.map((e) => [e.id, e.investigation]));
+  };
+  // Antes: nenhuma investigação, dito como "sem investigação" (não "sem risco").
+  assert.equal((await briefingOf(VIEWER)).get(EV1).status, 'none');
+  const fromEvent = (user, extra = {}) => call(user, 'POST', 'economic-investigations/from-event', { organization_id: ORG, legal_entity_id: ENT, event_id: EV1, request_key: ID(8901), ...extra });
+  // Papéis e identidade: viewer e outra organização recusados; evento de outra organização é "não encontrado"; campo extra recusado.
+  assert.equal((await fromEvent(VIEWER)).status, 403);
+  assert.ok((await fromEvent(OUTSIDER)).status >= 400);
+  const foreign = await fromEvent(ANALYST, { event_id: EVX });
+  assert.equal(foreign.status, 404, JSON.stringify(foreign.body)); assert.equal(foreign.body.code, 'investigation_event_not_found');
+  assert.equal((await fromEvent(ANALYST, { title: 'outro' })).status, 400);
+  // Criação: objetivo, corte na data do evento, premissas vazias e origem persistida.
+  const created = await fromEvent(ANALYST);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const first = created.body.investigation;
+  assert.equal(created.body.linked, 'created'); assert.equal(first.objective_kind, 'event'); assert.equal(first.as_of, day(3));
+  assert.deepEqual(first.premises, {}); assert.equal(first.origin_event_id, EV1); assert.equal(first.origin.capture, '1'.repeat(64));
+  assert.equal(first.legal_entity_id, ENT);
+  // Idempotência: mesma chave, outra pessoa e pedidos simultâneos recuperam a mesma investigação.
+  const again = await fromEvent(ANALYST);
+  assert.equal(again.status, 200); assert.equal(again.body.investigation.id, first.id); assert.equal(again.body.linked, 'existing');
+  const parallel = await Promise.all([fromEvent(MANAGER, { request_key: ID(8902) }), fromEvent(ADMIN, { request_key: ID(8903) }), fromEvent(MANAGER, { request_key: ID(8904) })]);
+  for (const r of parallel) { assert.ok([200, 201].includes(r.status), JSON.stringify(r.body)); assert.equal(r.body.investigation.id, first.id); }
+  assert.equal(psql(`select count(*) from public.fin_economic_investigations where origin_event_id='${EV1}'`), '1');
+  // Mesma chave apontando para outro evento: conflito, nada criado.
+  assert.equal((await fromEvent(ANALYST, { event_id: EV2 })).body.code, 'investigation_conflict');
+  // Outro evento (outra publicação) é outra investigação.
+  const second = await fromEvent(MANAGER, { event_id: EV2, request_key: ID(8905) });
+  assert.equal(second.status, 201); assert.notEqual(second.body.investigation.id, first.id);
+  // A pessoa não altera a origem pelo PostgREST.
+  refused(await direct(jwt(ADMIN), `fin_economic_investigations?id=eq.${first.id}`, { method: 'PATCH', body: { origin_event_id: EV2 } }), /permission denied/i);
+  // Briefing: cada evento mostra a SUA investigação; outra organização não lê nada.
+  const linked = await briefingOf(VIEWER);
+  assert.equal(linked.get(EV1).status, 'linked'); assert.equal(linked.get(EV1).investigation.id, first.id);
+  assert.equal(linked.get(EV2).investigation.id, second.body.investigation.id);
+  assert.ok((await call(OUTSIDER, 'GET', `economic-agent/briefing?organization_id=${ORG}&legal_entity_id=${ENT}&as_of=${today}`)).status >= 400);
+  // Plano do objetivo "evento" e eventos listados sem look-ahead: o corte do primeiro evento não enxerga o segundo.
+  const plan = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: first.id, version: first.version, tool: 'plan_investigation', args: { goal: 'event' } });
+  assert.equal(plan.status, 201, JSON.stringify(plan.body));
+  const listed = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: first.id, version: plan.body.version, tool: 'list_material_events', args: {} });
+  assert.equal(listed.status, 201, JSON.stringify(listed.body));
+  assert.equal(listed.body.step.result.data.events.length, 1, 'evento posterior ao corte não aparece');
+  assert.equal(listed.body.step.result.data.events[0].summary.capture, '1'.repeat(64));
+  // Nada operacional nasce da origem por evento.
+  assert.equal(psql(`select count(*) from public.fin_economic_missions where legal_entity_id='${ENT}' and origin->'investigation'->>'id' in ('${first.id}','${second.body.investigation.id}')`), '0');
+  // Relatório executivo e exportação carregam a origem e a ressalva de que o evento não estabelece impacto.
+  const consolidated = await call(ANALYST, 'POST', 'economic-investigations/transition', { organization_id: ORG, investigation_id: first.id, version: listed.body.version, action: 'consolidate' });
+  assert.equal(consolidated.status, 200, JSON.stringify(consolidated.body));
+  const report = await fetchText(ANALYST, `economic-investigations?organization_id=${ORG}&investigation_id=${first.id}&format=briefing-markdown`);
+  assert.match(report, /Origem: evento material do CDI/); assert.match(report, /impacto sobre a carteira só fica estabelecido/);
+  // Consolidada é recuperada como registro, não reaberta.
+  const recovered = await fromEvent(ADMIN, { request_key: ID(8906) });
+  assert.equal(recovered.body.investigation.id, first.id); assert.equal(recovered.body.investigation.state, 'consolidated');
 });
 
 proxy.close();

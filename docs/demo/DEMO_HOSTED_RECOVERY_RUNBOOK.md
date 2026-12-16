@@ -65,10 +65,17 @@ publica `reports/demo-baseline-inspect.json` + resumo:
 | `empty` / `marker_only` | nada da Demo além do marcador | seed → check → 2 workspaces |
 | `baseline_partial` | só personas fictícias e o que elas criaram; história interrompida | reset **escopado** da baseline (que semeia de novo) → check → 2 workspaces |
 | `baseline_complete` | 9 personas, 1+5 organizações, RFQs e contratos esperados | check → workspaces faltantes |
+| `baseline_outdated` | estrutura completa, mas semeada por versão anterior do dataset: falta alguma capacidade de `BASELINE_CURRENCY_PROBES` (`scripts/demo/dataset.mjs`) | reset **escopado** da baseline → check → workspaces faltantes; workspaces prontos ficam com a versão anterior |
 | `inconsistent` | identidade fictícia desconhecida, organização/RFQ duplicada, baseline sem marcador, workspaces sem baseline | **nenhum** — revisão manual |
 | `foreign` | marcador de outro ambiente, conta fora de `.example`, organização criada por quem não é persona | **nenhum** — parar |
 | `schema_blocked` | schema ≠ `compatible` | **nenhum** — reconciliar schema antes |
 | `indeterminate` | qualquer leitura falhou | **nenhum** — repetir/investigar |
+
+As sondas de atualidade leem uma coluna por capacidade recente (hoje: entidade da carteira
+econômica e investigações salvas) na organização compradora da baseline. Sonda com parte das
+linhas é história interrompida (`baseline_partial`); sem nenhuma, dataset anterior
+(`baseline_outdated`). Capacidade nova do seed que precise aparecer na Demo hospedada entra nessa
+lista.
 
 Workspaces com contas sem linha em `fin_demo_workspaces`, ou presos em
 `provisioning|cleaning|failed`, entram no plano como limpeza **por slug** (`seed.mjs --cleanup`,

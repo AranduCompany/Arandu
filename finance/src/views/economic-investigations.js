@@ -9,7 +9,7 @@ import { card, button, field, emptyState, errorState, loading, tag, confirmDialo
 import { renderBlock, basisTag } from './economic-blocks.js';
 import {
   OBJECTIVE_LABEL, ACTION_LABEL, VERIFY_LABEL, toolLabel, objectiveLabel, stateLabel, statusLabel, planArgs, journeyTitle, journeyIdentity, actionsFor, canRunNext, sufficiencyText,
-  freshnessText, uncheckedText, consolidationText, shortHash, needsReload
+  freshnessText, uncheckedText, consolidationText, shortHash, needsReload, originLines
 } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { PARAM_FORMS, hasParamForm, buildArgs } from '../../../lib/finance/economic-investigation-params.mjs';
 import { buildEvidenceIndex, BASIS_ORDER, BASIS_GROUP_LABEL, methodologyLabel, stepRefs, evidenceSummaryText } from '../../../lib/finance/economic-evidence-index.mjs';
@@ -50,7 +50,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
               return el('li', { class: 'eco-inv-item' }, [
                 el('div', { class: 'eco-inv-main' }, [
                   button(row.title, { variant: 'ghost', onClick: () => openInvestigation(row.id) }),
-                  mutedText(`${objectiveLabel(row.objective_kind)} · corte em ${formatDate(row.as_of)} · atualizada em ${formatDateTime(row.updated_at)}`)
+                  mutedText(`${objectiveLabel(row.objective_kind)}${row.origin_event_id ? ' · originada de evento do monitor' : ''} · corte em ${formatDate(row.as_of)} · atualizada em ${formatDateTime(row.updated_at)}`)
                 ]),
                 tag(label, tone)
               ]);
@@ -253,6 +253,13 @@ export function investigationsPanel({ ctx, scope, declared }) {
     return card({ title: 'Comparar investigações', body });
   }
 
+  // Origem por evento: registrada pelo servidor na criação, imutável. Só aparece quando existe.
+  function originBlock(info) {
+    const lines = originLines(info);
+    return lines.length ? [el('div', { class: 'callout callout-info compact', 'data-testid': 'investigation-origin' }, [icon('info', { size: 14 }),
+      el('div', {}, lines.map((line) => el('p', { class: 'small', text: line })))])] : [];
+  }
+
   function renderDetail() {
     const { investigation: info, steps, freshness, next } = detail;
     const [stateText, stateTone] = stateLabel(info.state);
@@ -274,6 +281,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
         info.state === 'consolidated' && info.consolidation ? el('p', { class: 'callout callout-info compact' }, [icon('info', { size: 14 }), textSpan(`Consolidada: ${consolidationText(info.consolidation)} Resumo do registro, não recomendação.`)]) : null,
         info.state === 'cancelled' ? el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan(`Cancelada${info.cancel_reason ? `: ${info.cancel_reason}` : '.'}`)]) : null,
         unchecked ? mutedText(unchecked) : null,
+        ...originBlock(info),
         el('div', { class: 'form-actions' }, actions)
       ]
     });
@@ -590,5 +598,29 @@ export function investigationsPanel({ ctx, scope, declared }) {
     } catch (error) { root.replaceChildren(errorState({ title: 'Não foi possível abrir a investigação', error, onRetry: () => startJourney(journey, origin) })); }
   }
 
-  return { node: root, refresh: showList, showing: () => Boolean(detail), startJourney, openLinked };
+  // Evento material → investigação. O servidor resolve o evento sob o acesso da pessoa e garante uma investigação ativa
+  // por evento: clique repetido, outra aba ou outra pessoa recuperam a mesma. Uma chave por evento nesta tela.
+  // Abrir pede só o plano (objetivo "evento"); nenhuma etapa que dependa de hipótese é executada sem a pessoa.
+  const eventKeys = new Map();
+  async function startFromEvent(eventId, s = scope()) {
+    if (!eventKeys.has(eventId)) eventKeys.set(eventId, crypto.randomUUID());
+    root.replaceChildren(card({ title: 'Investigação do evento', body: [loading('Abrindo a investigação do evento…')] }));
+    const open = () => ctx.send(`${RESOURCE}/from-event`, { organization_id: s.organization_id, legal_entity_id: s.legal_entity_id, event_id: eventId, request_key: eventKeys.get(eventId) });
+    try {
+      let result;
+      try { result = await open(); } catch (error) {
+        if (error.code !== 'investigation_conflict') throw error;
+        eventKeys.set(eventId, crypto.randomUUID());
+        result = await open();
+      }
+      toast(result.created ? 'Investigação do evento aberta.' : 'Este evento já tinha uma investigação; ela foi aberta.', 'success');
+      await openInvestigation(result.investigation.id);
+      if (detail?.investigation.id === result.investigation.id && detail.investigation.state === 'open'
+          && !detail.steps.some((step) => step.tool === 'plan_investigation' && step.premises_version === detail.investigation.premises_version)) {
+        await runTool('plan_investigation', planArgs('event'));
+      }
+    } catch (error) { root.replaceChildren(errorState({ title: 'Não foi possível abrir a investigação do evento', error, onRetry: () => startFromEvent(eventId, s) })); }
+  }
+
+  return { node: root, refresh: showList, showing: () => Boolean(detail), startJourney, openLinked, startFromEvent };
 }
