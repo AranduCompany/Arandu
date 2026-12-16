@@ -620,6 +620,23 @@ await step('divergência concluída: acompanhamento com a evidência atestada, r
   assert.equal((await call(OUTSIDER, 'GET', `economic-missions?organization_id=${OTHER_ORG}&mission_id=${mission.id}`)).status, 404);
 });
 
+await step('divergência em corte passado: operações de hoje são declaradas, não tratadas como a carteira da época', async () => {
+  const entity = ID(11811);
+  const yesterday = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
+  const made = await create(ANALYST, { title: 'Divergência em corte passado', legal_entity_id: entity, as_of: yesterday, request_key: ID(11820) });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const inv2 = made.body.investigation;
+  const step = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: inv2.id, version: inv2.version, tool: 'get_payment_divergences', args: {} });
+  assert.equal(step.status, 201, JSON.stringify(step.body));
+  const gaps = step.body.step.coverage_gaps.join(' | ');
+  assert.match(gaps, /nome, moeda, indexador e situação das operações são os de hoje/);
+  assert.match(gaps, /operação\(ões\) criada\(s\) depois do corte/, gaps);
+  // Corte de hoje: sem a ressalva (a carteira lida é a vigente).
+  const current = await create(ANALYST, { title: 'Divergência hoje', legal_entity_id: entity, request_key: ID(11821) });
+  const now = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: current.body.investigation.id, version: current.body.investigation.version, tool: 'get_payment_divergences', args: {} });
+  assert.doesNotMatch(now.body.step.coverage_gaps.join(' | '), /corte passado/);
+});
+
 await step('pagamentos volumosos: agregados persistidos, reprodução e detalhe escopado com PostgREST real', async () => {
   const tool = 'get_realized_payments';
   const name = 'Operação sintética 90 & CDI';
