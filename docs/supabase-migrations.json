@@ -105,7 +105,8 @@
     "docs/supabase-financial-sgs-ipca.sql",
     "docs/supabase-financial-economic-investigations.sql",
     "docs/supabase-financial-economic-investigation-origins.sql",
-    "docs/supabase-financial-divergence-missions.sql"
+    "docs/supabase-financial-divergence-missions.sql",
+    "docs/supabase-financial-mission-followups.sql"
   ],
   "existingDatabase": [
     "docs/supabase-sprint1-auth-ownership.sql",
@@ -212,6 +213,7 @@
     "docs/supabase-financial-sgs-ipca.sql",
     "docs/supabase-financial-economic-investigations.sql",
     "docs/supabase-financial-economic-investigation-origins.sql",
-    "docs/supabase-financial-divergence-missions.sql"
+    "docs/supabase-financial-divergence-missions.sql",
+    "docs/supabase-financial-mission-followups.sql"
   ]
 }

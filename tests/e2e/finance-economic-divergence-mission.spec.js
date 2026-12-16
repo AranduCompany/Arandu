@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import {mkdirSync} from 'node:fs';
 import {missionOutcome} from '../../lib/finance/economic-mission-outcome.mjs';
 import {planDivergenceMission} from '../../lib/finance/economic-divergence-mission.mjs';
-import {compareDivergenceFollowUp} from '../../lib/finance/economic-divergence-followup.mjs';
+import {compareDivergenceFollowUp,followUpReview,followUpChanges} from '../../lib/finance/economic-divergence-followup.mjs';
 
 // Missão de revisão de divergências de pagamento (ARA-52) pela interface: aprovação da versão exibida →
 // execução da tarefa interna → resultado verificado, sem texto de CDI e sem benefício econômico.
@@ -38,7 +38,8 @@ const scenarios={
   impossible:()=>compareDivergenceFollowUp({original,current:{...reread(original.items),truncated:true},originalCoverage:COVERAGE,currentCoverage:COVERAGE})
 };
 async function setup(page,scenario='same'){
-  const calls=[];const events=[];
+  const calls=[];const events=[];const observations=[];
+  calls.setScenario=(next)=>{scenario=next;};
   let mission={id:MISSION,organization_id:ORG,legal_entity_id:ENT,kind:'payment_divergence_review',state:'proposed',version:1,objective:plan.objective,
     origin:{event:'payment_divergence',investigation:{id:INV,version:3,step_seq:2,tool:'get_payment_divergences',reproduced:true,title:'Divergências de pagamento (sintético)',as_of:'2026-06-30',premises_version:1}},
     plan,plan_hash:'a'.repeat(64),as_of:'2026-06-30',proposed_by:ANALYST,proposed_at:'2026-06-30T10:00:00Z',task_id:null,evidence:null,closed_reason:null};
@@ -56,12 +57,17 @@ async function setup(page,scenario='same'){
     if(path==='entities')data={rows:[{id:ENT,name:'Entidade Teste 1',legal_name:'Entidade Teste 1 Ltda',status:'active'}],scope:'group',can_admin:true,base_currency:'BRL'};
     if(path==='economic-missions'&&request.method()==='GET'){
       data=url.searchParams.has('mission_id')?{mission,events,task:mission.task_id?{id:TASK,title:plan.action.task_title,status:'open'}:null,
-        outcome:missionOutcome({mission,task:mission.task_id?{status:'open'}:null,notes:0,payments:null,today:'2026-12-15',...(mission.task_id?{followUp:scenarios[scenario]()}:{})})}
+        outcome:missionOutcome({mission,task:mission.task_id?{status:'open'}:null,notes:0,payments:null,today:'2026-12-15',...(mission.task_id?{followUp:scenarios[scenario]()}:{})}),followups:[...observations].reverse()}
         :url.searchParams.get('queue')==='decisions'?{rows:mission.state==='proposed'?[mission]:[]}:{rows:[mission]};
     }
     if(path==='economic-missions/decide'){calls.push({path,body});mission={...mission,state:'approved',version:2,decided_by:ME,decided_at:at(1),approval_expires_at:'2026-06-30T23:00:00Z',approved_plan_hash:mission.plan_hash};push('mission_approved',ME);data={mission};}
     if(path==='economic-missions/execute'){calls.push({path,body});push('mission_execution_claimed',ME);push('mission_effect_recorded',ME);push('mission_completed',ME);
       mission={...mission,state:'completed',version:5,task_id:TASK,closed_reason:'effect_verified',closed_at:at(2),evidence:{task_id:TASK,task_created_at:at(2),verified_at:at(2)}};data={reconciled:false,task:{id:TASK},mission};}
+    if(path==='economic-missions/record-followup'){calls.push({path,body});
+      const followUp=scenarios[scenario]();const previous=observations.at(-1);
+      const deduped=Boolean(previous&&JSON.stringify(previous.comparison)===JSON.stringify(followUp));
+      if(!deduped)observations.push({id:`o${observations.length+1}`,seq:observations.length+1,observed_at:at(5),recorded_by:ME,comparison:followUp,review_status:followUpReview(followUp,{taskDone:false}).status,changes:followUpChanges(previous?.comparison??null,followUp)});
+      data={deduped,seq:observations.length,followups:[...observations].reverse()};}
     await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,...data})});
   });
   return calls;
@@ -155,4 +161,36 @@ test('acompanhamento: comparação impossível não afirma nada',async({page})=>
   await expect(section).toHaveAttribute('data-followup','impossible');
   await expect(section).toContainText('Comparação impossível');
   await expect(section).toContainText('Nada é afirmado sobre a divergência');
+});
+
+test('memória: consulta não grava; registrar é explícito, deduplica a leitura igual e mostra as mudanças entre observações',async({page})=>{
+  const calls=await setup(page,'same');
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&missao=${MISSION}`);
+  const main=page.locator('#main');
+  const item=main.locator('details.mission-item').first();
+  await item.getByRole('button',{name:'Aprovar esta versão'}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Aprovar'}).click();
+  await main.locator('details.mission-item').first().getByRole('button',{name:'Executar ação aprovada'}).click();
+  const section=()=>main.locator('details.mission-item').first().getByRole('region',{name:'Acompanhamento das divergências'});
+  await expect(section()).toContainText('Esta releitura é uma consulta temporária');
+  await expect(section()).toContainText('Nenhuma observação registrada ainda');
+  expect(calls.filter(c=>c.path==='economic-missions/record-followup')).toHaveLength(0);
+  await section().getByTestId('followup-record').click();
+  await expect(section().getByTestId('followup-history')).toContainText('Observação 1');
+  await expect(section().getByTestId('followup-history')).toContainText('Primeira observação');
+  await section().getByTestId('followup-record').click();
+  await expect(page.getByText('nada novo foi gravado')).toBeVisible();
+  await expect(section().getByTestId('followup-history').locator('> li')).toHaveCount(1);
+  calls.setScenario('enlarged');
+  await page.reload();
+  await section().getByTestId('followup-record').click();
+  const history=section().getByTestId('followup-history');
+  await expect(history.locator('> li')).toHaveCount(2);
+  await expect(history.locator('> li').first()).toContainText('Observação 2');
+  await expect(history.locator('> li').first()).toContainText('Divergência persistente → Divergência ampliada');
+  await expect(history.locator('> li').first()).toContainText('Registros de pagamentos e cronograma: iguais aos da investigação → alterados');
+  expect(await section().innerText()).not.toMatch(UUID);
+  expect(await section().innerText()).not.toMatch(ISO_TIMESTAMP);
+  expect(calls.filter(c=>c.path==='economic-missions/record-followup')).toHaveLength(3);
+  if(SHOTS)await page.screenshot({path:`${SHOTS}/4-memoria-longitudinal.png`,fullPage:true});
 });

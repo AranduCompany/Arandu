@@ -140,3 +140,14 @@ test('carteira alterada entre as leituras impede atribuir item ausente; sem regi
   assert.equal(legacy.portfolio, 'unknown');
   assert.equal(legacy.items[0].status, 'insufficient_evidence');
 });
+
+test('mudanças entre observações registradas: item, registros, carteira e sinal; sem anterior não há mudança', async () => {
+  const { followUpChanges } = await import('../../../lib/finance/economic-divergence-followup.mjs');
+  const a = compareDivergenceFollowUp({ original, current: reading(original.items.map((i) => ({ ...i })), { hash: 'a', matched: 10 }) });
+  const b = compareDivergenceFollowUp({ original, current: reading([item('A', '2026-01', '1800.00'), item('B', '2026-02', '-200.00'), item('C', '2026-03', '50.00'), item('D', '2026-04', '10.00'), item('F', '2026-05', '30.00')], { hash: 'b', matched: 10 }) });
+  assert.deepEqual(followUpChanges(null, a), []);
+  assert.deepEqual(followUpChanges(a, a), []);
+  const changes = followUpChanges(a, b);
+  assert.deepEqual(changes.filter((c) => c.kind === 'state').map((c) => [c.field, c.from, c.to]), [['records', 'unchanged', 'changed'], ['new_investigation', 'not_suggested', 'suggested']]);
+  assert.deepEqual(changes.filter((c) => c.kind === 'item').map((c) => [c.operation, c.from, c.to, c.to_difference]), [['A', 'persistent', 'enlarged', '1800.00']]);
+});

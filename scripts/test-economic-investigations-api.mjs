@@ -574,6 +574,23 @@ await step('divergência concluída: acompanhamento com a evidência atestada, r
   assert.ok(sig(first.body).not_established.includes('financial_benefit'));
   assert.deepEqual((await read()).body.outcome.followup, sig(first.body), 'a releitura sobre os mesmos registros é determinística');
 
+  // Memória longitudinal: abrir a missão (consulta) nunca grava; só o pedido explícito de uma pessoa com papel registra.
+  const record = (user = ANALYST) => call(user, 'POST', 'economic-missions/record-followup', { organization_id: ORG, mission_id: mission.id });
+  const stored = () => Number(psql(`select count(*) from public.fin_economic_mission_followups where mission_id='${mission.id}'`));
+  assert.equal(stored(), 0, 'consultas e renderizações não gravam observação');
+  assert.deepEqual(first.body.followups, []);
+  assert.equal((await record(VIEWER)).status, 403, 'quem só lê não registra');
+  assert.ok([403, 404].includes((await record(OUTSIDER)).status), 'fora da organização não registra');
+  assert.equal(stored(), 0);
+  const rec1 = await record();
+  assert.equal(rec1.status, 200, JSON.stringify(rec1.body));
+  assert.deepEqual([rec1.body.deduped, rec1.body.seq], [false, 1]);
+  const again = await record(MANAGER);
+  assert.deepEqual([again.body.deduped, again.body.seq], [true, 1], 'mesma leitura = deduplicada');
+  assert.equal(stored(), 1);
+  assert.equal(rec1.body.followups[0].review_status, 'no_observed_change');
+  assert.deepEqual(rec1.body.followups[0].changes, [], 'primeira observação não tem mudança anterior');
+
   // 2. Novo lançamento verificado no mesmo mês: divergência ampliada e nova investigação sugerida.
   psql(payment(late, 100, 'followup-extra'));
   const enlarged = sig((await read()).body);
@@ -581,6 +598,13 @@ await step('divergência concluída: acompanhamento com a evidência atestada, r
   assert.deepEqual(enlarged.items.map((item) => item.status), ['enlarged']);
   assert.deepEqual(enlarged.new_investigation, { suggested: true, reasons: ['enlarged'] });
   assert.equal((await read()).body.outcome.review.status, 'new_investigation_suggested');
+  const rec2 = await record();
+  assert.deepEqual([rec2.status, rec2.body.deduped, rec2.body.seq], [200, false, 2], JSON.stringify(rec2.body));
+  const [latestObs] = rec2.body.followups;
+  assert.equal(latestObs.review_status, 'new_investigation_suggested');
+  assert.equal(latestObs.new_investigation_suggested, true);
+  assert.deepEqual(latestObs.changes.filter((c) => c.kind === 'item').map((c) => [c.from, c.to]), [['persistent', 'enlarged']]);
+  assert.ok(latestObs.changes.some((c) => c.kind === 'state' && c.field === 'records' && c.to === 'changed'));
 
   // 3. Correção pelo caminho legítimo (estorno + novo lançamento verificado com o valor do cronograma): a diferença deixa de
   // ser observada em leitura comparável, mas isso não prova resolução da causa nem atribui benefício.
@@ -598,6 +622,13 @@ await step('divergência concluída: acompanhamento com a evidência atestada, r
   assert.match(corrected.outcome.review.text, /não prova que a causa foi resolvida/);
   assert.equal(corrected.outcome.attribution.status, 'not_established');
   assert.doesNotMatch(JSON.stringify(corrected.outcome), /benefício comprovado|economia de/i);
+  const rec3 = await record();
+  assert.deepEqual([rec3.status, rec3.body.seq], [200, 3], JSON.stringify(rec3.body));
+  assert.deepEqual(rec3.body.followups[0].changes.filter((x) => x.kind === 'item').map((x) => [x.from, x.to]), [['enlarged', 'no_longer_observed']]);
+  assert.equal(rec3.body.followups[0].review_status, 'review_candidate');
+  assert.deepEqual(rec3.body.followups.map((row) => row.seq), [3, 2, 1], 'histórico em ordem, sem apagar o anterior');
+  assert.equal((await read()).body.followups.length, 3);
+  assert.equal(Number(psql(`select count(*) from public.fin_economic_mission_followups where seq > 1 and previous_id is null`)), 0, 'encadeamento');
 
   // 4. Linha de conciliação nova (pagamento de principal sem parcela declarada): as linhas deixam de ser as mesmas e o
   // item que sumiu vira ausência de evidência, não resolução.
@@ -613,6 +644,10 @@ await step('divergência concluída: acompanhamento com a evidência atestada, r
   } finally { psql('alter table public.fin_economic_investigation_steps enable trigger user'); }
   const tampered = sig((await read()).body);
   assert.deepEqual([tampered.ok, tampered.reason], [false, 'evidence_tampered']);
+  const refused = await record();
+  assert.equal(refused.status, 409, 'evidência adulterada não vira observação');
+  assert.equal(refused.body.code, 'followup_origin_invalid');
+  assert.equal(stored(), 3);
   assert.equal((await read()).body.outcome.review.status, 'insufficient_evidence');
 
   // 6. Isolamento: quem não pertence à organização não lê a missão nem o acompanhamento.
