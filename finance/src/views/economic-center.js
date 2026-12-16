@@ -12,7 +12,7 @@ import { buildEconomicReport, REPORT_KINDS, TOOL_LABEL } from '../../../lib/fina
 import { renderBlock, basisTag } from './economic-blocks.js';
 import { investigationsPanel } from './economic-investigations.js';
 import { JOURNEYS, journeyFor, journeyForFact } from '../../../lib/finance/economic-investigation-copy.mjs';
-import { missionHref, missionResultSummary } from '../../../lib/finance/economic-mission-copy.mjs';
+import { missionHref, missionResultSummary, missionReviewNote } from '../../../lib/finance/economic-mission-copy.mjs';
 import { describeLimitedAnswer } from '../../../lib/finance/economic-degraded-copy.mjs';
 
 // Trabalhos completos: o agente planeja (plan_investigation), executa as etapas com cobertura e declara as lacunas.
@@ -391,6 +391,12 @@ export async function economicCenter(ctx) {
   // Link para a missão com a entidade dela; sem identificadores válidos, só o texto.
   const missionLink = (m) => { const href = missionHref(m); return href ? el('a', { href, text: m.objective }) : el('span', { text: m.objective }); };
 
+  // Reavaliação econômica da missão concluída: só o sinal do cálculo, com o texto dele. Não reclassifica o resultado.
+  function reviewNote(m) {
+    const note = missionReviewNote(m);
+    return el('div', { class: 'eco-result-review', 'data-testid': 'center-result-review', 'data-review': note.status ?? 'unavailable' }, [tag(note.label, note.tone), ' ', mutedText(note.text)]);
+  }
+
   // ───────── Resumo (sem modelo) ─────────
   let briefingSeq = 0;
   async function loadBriefing() {
@@ -422,7 +428,8 @@ export async function economicCenter(ctx) {
           list(b.material_events.map((e) => el('li', {}, [textSpan(formatDateTime(e.happened_at)), ' ', button('Investigar', { size: 'sm', onClick: () => ask(`Investigue o evento material do CDI detectado em ${formatDateTime(e.happened_at)}: o que mudou, quais exposições foram afetadas e qual a materialidade.`) })])), 'Nenhum evento material registrado.')
         ] }),
         card({ title: 'Missões concluídas', subtitle: 'Tarefa, resultado observado e benefício atribuível são coisas diferentes', body: [list(b.recent_results.map((m) => el('li', { 'data-testid': 'center-recent-result' }, [
-          missionLink(m), ' ', m.investigation_title ? mutedText(`Da investigação "${m.investigation_title}". `) : null, mutedText(missionResultSummary(m))
+          missionLink(m), ' ', m.investigation_title ? mutedText(`Da investigação "${m.investigation_title}". `) : null, mutedText(missionResultSummary(m)),
+          reviewNote(m)
         ].filter(Boolean))), 'Nenhuma missão concluída ainda.')] }),
         ...(b.suggestions?.length ? [card({ title: 'Para investigar', body: [el('div', { class: 'eco-chips' }, b.suggestions.map((t) => button(t, { size: 'sm', onClick: () => ask(t) })))] })] : []),
         el('p', { class: 'muted small', text: b.boundary })
