@@ -638,6 +638,16 @@ await step('divergência concluída: acompanhamento com a evidência atestada, r
   assert.deepEqual(widened.items.map((item) => item.status), ['insufficient_evidence'], JSON.stringify(widened.items));
   assert.equal((await read()).body.outcome.review.status, 'insufficient_evidence');
 
+  // 4b. Concorrência: seis pedidos simultâneos para registrar a MESMA leitura nova geram exatamente uma observação
+  // (a missão é travada; os demais deduplicam contra a mais recente), com sequência contígua e encadeada.
+  const burst = await Promise.all(Array.from({ length: 6 }, () => record()));
+  assert.ok(burst.every((r) => r.status === 200), JSON.stringify(burst.map((r) => [r.status, r.body.code])));
+  assert.equal(burst.filter((r) => r.body.deduped === false).length, 1, 'uma única gravação');
+  assert.equal(new Set(burst.map((r) => r.body.seq)).size, 1, 'todos apontam a mesma observação');
+  assert.equal(stored(), 4, 'a rajada não multiplicou linhas');
+  assert.equal(psql(`select string_agg(seq::text, ',' order by seq) from public.fin_economic_mission_followups where mission_id='${mission.id}'`), '1,2,3,4');
+  assert.equal(Number(psql(`select count(*) from public.fin_economic_mission_followups f join public.fin_economic_mission_followups p on p.id = f.previous_id where f.mission_id='${mission.id}' and p.seq = f.seq - 1`)), 3, 'encadeamento contíguo');
+
   // 5. Evidência original adulterada depois da gravação: comparação impossível, nunca "resolvida".
   try {
     psql(`alter table public.fin_economic_investigation_steps disable trigger user; update public.fin_economic_investigation_steps set result = jsonb_set(result,'{data,counts,confirmed_difference}','0') where investigation_id='${inv.id}' and tool='get_payment_divergences'; alter table public.fin_economic_investigation_steps enable trigger user`);
@@ -647,7 +657,7 @@ await step('divergência concluída: acompanhamento com a evidência atestada, r
   const refused = await record();
   assert.equal(refused.status, 409, 'evidência adulterada não vira observação');
   assert.equal(refused.body.code, 'followup_origin_invalid');
-  assert.equal(stored(), 3);
+  assert.equal(stored(), 4);
   assert.equal((await read()).body.outcome.review.status, 'insufficient_evidence');
 
   // 6. Isolamento: quem não pertence à organização não lê a missão nem o acompanhamento.
