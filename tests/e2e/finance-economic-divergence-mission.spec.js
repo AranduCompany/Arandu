@@ -1,0 +1,100 @@
+import {test,expect} from '@playwright/test';
+import {mkdirSync} from 'node:fs';
+import {missionOutcome} from '../../lib/finance/economic-mission-outcome.mjs';
+import {planDivergenceMission} from '../../lib/finance/economic-divergence-mission.mjs';
+
+// Missão de revisão de divergências de pagamento (ARA-52) pela interface: aprovação da versão exibida →
+// execução da tarefa interna → resultado verificado, sem texto de CDI e sem benefício econômico.
+// A API é simulada com estado (mock rotulado, dados sintéticos); regras reais de papel, segregação, origem,
+// lease e verificação estão provadas contra PostgreSQL e PostgREST reais em scripts/test-economic-investigations-api.mjs.
+
+const ORG='00000000-0000-4000-8000-000000000001';
+const ENT='00000000-0000-4000-8000-0000000000e1';
+const MISSION='00000000-0000-4000-8000-0000000000a9';
+const INV='00000000-0000-4000-8000-0000000000d1';
+const TASK='00000000-0000-4000-8000-0000000000b9';
+const ME='00000000-0000-4000-8000-0000000000c1';
+const ANALYST='00000000-0000-4000-8000-0000000000c2';
+const UUID=/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+const ISO_TIMESTAMP=/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+const SHOTS=process.env.DIVERGENCE_SHOTS_DIR;
+
+const result={methodology:'payment-divergence-v1',as_of:'2026-06-30',truncated:false,evidence_hash:'e'.repeat(64),
+  counts:{confirmed_difference:2,explainable_difference:1,insufficient_data:0},
+  items:[{category:'confirmed_difference',currency:'BRL',difference:'1500.00'},{category:'confirmed_difference',currency:'BRL',difference:'-200.00'},{category:'explainable_difference',currency:'BRL',difference:'10.00'}]};
+const planned=planDivergenceMission({result,coverage:'recorded_payments_vs_declared_schedule',organizationId:ORG,entityId:ENT,asOf:'2026-06-30',thresholdAmount:'1000.00',thresholdSource:'Política de tesouraria'});
+if(!planned.ok)throw new Error('plano sintético inválido');
+const plan=planned.plan;
+
+async function setup(page){
+  const calls=[];const events=[];
+  let mission={id:MISSION,organization_id:ORG,legal_entity_id:ENT,kind:'payment_divergence_review',state:'proposed',version:1,objective:plan.objective,
+    origin:{event:'payment_divergence',investigation:{id:INV,version:3,step_seq:2,tool:'get_payment_divergences',reproduced:true,title:'Divergências de pagamento (sintético)',as_of:'2026-06-30',premises_version:1}},
+    plan,plan_hash:'a'.repeat(64),as_of:'2026-06-30',proposed_by:ANALYST,proposed_at:'2026-06-30T10:00:00Z',task_id:null,evidence:null,closed_reason:null};
+  const at=(n)=>`2026-06-30T1${n}:00:00Z`;
+  const push=(type,actor)=>events.push({id:String(events.length),event_type:type,actor_id:actor,metadata:{},happened_at:at(events.length)});
+  push('mission_proposed',ANALYST);
+  await page.route('**/api/finance/**',async route=>{
+    const request=route.request();const url=new URL(request.url());
+    const path=url.pathname.replace('/api/finance/','');
+    const body=request.method()==='POST'?request.postDataJSON():null;
+    let data={rows:[]};
+    if(path==='organizations')data={rows:[{id:ORG,kind:'BUYER',legal_name:'Empresa Teste Ltda'}]};
+    if(path==='overview')data={organization:{id:ORG,kind:'BUYER',legal_name:'Empresa Teste Ltda'},providers:[],contracts:[],rfqs:[],tasks:[]};
+    if(path==='members')data={rows:[{user_id:ME,role:'finance_manager',display_name:'Gestora Teste'},{user_id:ANALYST,role:'analyst',display_name:'Analista Teste'}],viewer_id:ME};
+    if(path==='entities')data={rows:[{id:ENT,name:'Entidade Teste 1',legal_name:'Entidade Teste 1 Ltda',status:'active'}],scope:'group',can_admin:true,base_currency:'BRL'};
+    if(path==='economic-missions'&&request.method()==='GET'){
+      data=url.searchParams.has('mission_id')?{mission,events,task:mission.task_id?{id:TASK,title:plan.action.task_title,status:'open'}:null,
+        outcome:missionOutcome({mission,task:mission.task_id?{status:'open'}:null,notes:0,payments:null,today:'2026-12-15'})}
+        :url.searchParams.get('queue')==='decisions'?{rows:mission.state==='proposed'?[mission]:[]}:{rows:[mission]};
+    }
+    if(path==='economic-missions/decide'){calls.push({path,body});mission={...mission,state:'approved',version:2,decided_by:ME,decided_at:at(1),approval_expires_at:'2026-06-30T23:00:00Z',approved_plan_hash:mission.plan_hash};push('mission_approved',ME);data={mission};}
+    if(path==='economic-missions/execute'){calls.push({path,body});push('mission_execution_claimed',ME);push('mission_effect_recorded',ME);push('mission_completed',ME);
+      mission={...mission,state:'completed',version:5,task_id:TASK,closed_reason:'effect_verified',closed_at:at(2),evidence:{task_id:TASK,task_created_at:at(2),verified_at:at(2)}};data={reconciled:false,task:{id:TASK},mission};}
+    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,...data})});
+  });
+  return calls;
+}
+
+test('divergência: aprovar a versão exibida, executar a tarefa interna e ler o resultado sem benefício econômico',async({page})=>{
+  if(SHOTS)mkdirSync(SHOTS,{recursive:true});
+  const shot=async(name)=>{if(SHOTS)await page.screenshot({path:`${SHOTS}/${name}.png`,fullPage:true});};
+  const calls=await setup(page);
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&missao=${MISSION}`);
+  const main=page.locator('#main');
+  const item=main.locator('details.mission-item').first();
+  await expect(item.locator('summary').getByText('Aguardando aprovação')).toBeVisible();
+  if(!(await item.evaluate((el)=>el.open)))await item.locator('summary').click();
+  await expect(item.getByText('Divergência identificada')).toBeVisible();
+  await expect(item.getByText('Diferença conferida (sem estimativa de impacto)')).toBeVisible();
+  await expect(item.getByText('Revisão interna sugerida')).toBeVisible();
+  await expect(item).toContainText('Diferenças confirmadas');
+  await expect(item).toContainText('Diferenças acima do limite');
+  await expect(item).toContainText('A diferença não comprova cobrança indevida, fraude ou inadimplência.');
+  await expect(item).toContainText('divergências entre pagamentos registrados e cronograma declarado');
+  await expect(item).not.toContainText('Problema não informado');
+  await expect(item).not.toContainText('CDI de referência');
+  await expect(item).not.toContainText('impacto de choque');
+  await expect(item).not.toContainText('Cobertura da etapa');
+  await shot('1-proposta-aguardando-aprovacao');
+
+  await item.getByRole('button',{name:'Aprovar esta versão'}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Aprovar'}).click();
+  const approved=main.locator('details.mission-item').first();
+  await expect(approved.locator('summary').getByText('Aprovada, aguardando execução')).toBeVisible();
+  expect(calls[0].body).toMatchObject({mission_id:MISSION,version:1,plan_hash:'a'.repeat(64),decision:'approve'});
+  await approved.getByRole('button',{name:'Executar ação aprovada'}).click();
+  const done=main.locator('details.mission-item').first();
+  await expect(done.locator('summary').getByText('Concluída: tarefa criada e verificada')).toBeVisible();
+  const outcome=done.getByRole('region',{name:'Resultado da missão'});
+  await expect(outcome).toContainText('Resultado econômico não apurado.');
+  await expect(outcome).toContainText('Benefício atribuível à missão');
+  await expect(done).toContainText('ainda não possui metodologia de medição');
+  await expect(done).not.toContainText('juros pagos registrados nas operações CDI');
+  await shot('2-concluida-sem-beneficio-economico');
+
+  const text=await main.innerText();
+  expect(text).not.toMatch(UUID);
+  expect(text).not.toMatch(ISO_TIMESTAMP);
+  expect(text).not.toMatch(/fraude comprovada|economia de R\$/i);
+});

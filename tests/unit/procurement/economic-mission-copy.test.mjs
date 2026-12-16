@@ -54,6 +54,8 @@ test('missão de divergência: etapas, linhas e proveniência não presumem CDI 
   const stepRow = copy.investigationProvenance({ tool: 'get_payment_divergences', step_seq: 2 }).find(([k]) => k === 'Etapa de origem');
   assert.match(stepRow[1], /divergências entre pagamentos registrados e cronograma declarado/);
   assert.doesNotMatch(stepRow[1], /CDI/);
+  const labels = copy.investigationProvenance({ tool: 'get_payment_divergences', step_seq: 2, reproduced: true }).map(([k]) => k);
+  assert.ok(!labels.includes('Metodologias') && !labels.includes('Cobertura da etapa') && labels.includes('Reprodução no servidor'));
   assert.match(copy.proposeReasonText('mixed_currency_materiality'), /nada foi convertido/);
   assert.match(copy.closedReasonText('investigation_changed'), /Nada foi executado/);
 });
