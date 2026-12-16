@@ -132,3 +132,12 @@ test('mudança verificada é candidata a revisão e preserva a moeda sem atribui
   assert.match(text, /Diferença observada: USD 250,00/);
   assert.doesNotMatch(text, /R\$/);
 });
+
+test('revisão de divergências não usa juros CDI como resultado nem atribui benefício', () => {
+  const r = missionOutcome({ mission: { ...mission, kind: 'payment_divergence_review' }, task: { status: 'done' },
+    notes: 1, facilities: ['f1'], today: '2026-12-15', payments: [pay('2026-08-01', '100.00'), pay('2026-10-01', '20.00')] });
+  assert.equal(r.observed.status, 'not_measured');
+  assert.equal(r.observed.component, 'divergências de principal');
+  assert.equal(r.attribution.status, 'not_established');
+  assert.match(r.review.text, /Reavalie a investigação/);
+});

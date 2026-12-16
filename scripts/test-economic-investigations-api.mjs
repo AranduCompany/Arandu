@@ -443,6 +443,67 @@ await step('contagem exata do PostgREST detecta tarifas truncadas abaixo do limi
 });
 
 
+await step('divergência → missão: origem, aprovação segregada, efeito único e verificação', async () => {
+  const facility = ID(11800), entity = ID(11802);
+  const month = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - 1, 1)).toISOString().slice(0, 10);
+  psql(`insert into public.fin_legal_entities(id,organization_id,legal_name,created_by) values ('${entity}','${ORG}','Entidade divergência sintética','${ADMIN}');
+    insert into public.fin_facilities(id,organization_id,legal_entity_id,provider_id,kind,name,currency,status,created_by,principal_amount,schedule_version)
+    values ('${facility}','${ORG}','${entity}','${PROVIDER}','term_loan','Divergência sintética','BRL','active','${ADMIN}',10000,1);
+    insert into public.fin_facility_repayments(organization_id,facility_id,schedule_version,due_on,principal_amount,recorded_by)
+    values ('${ORG}','${facility}',1,'${month}',1000,'${ADMIN}');
+    insert into public.fin_facility_payments(organization_id,legal_entity_id,facility_id,competence,paid_on,currency,principal_amount,source_type,source_reference,evidence_reference,recorded_by,verification_status,verified_by,verified_at,verification_reason,dedupe_key)
+    values ('${ORG}','${entity}','${facility}','${month}','${month}','BRL',1500,'manual','teste sintético','extrato sintético','${ANALYST}','verified','${MANAGER}',now(),'revisão de teste','divergence-mission-fixture');`);
+  const made = await create(ANALYST, { title: 'Revisão de divergência', legal_entity_id: entity, request_key: ID(11801) });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const inv = made.body.investigation;
+  const reading = await call(ANALYST, 'POST', 'economic-investigations/steps', {
+    organization_id: ORG, investigation_id: inv.id, version: inv.version, tool: 'get_payment_divergences', args: {}
+  });
+  assert.equal(reading.status, 201, JSON.stringify(reading.body));
+  assert.ok(reading.body.step.result.data.counts.confirmed_difference >= 1);
+  const origin = { organization_id: ORG, investigation_id: inv.id, investigation_version: reading.body.version,
+    seq: reading.body.step.seq, threshold_amount: '100.00', threshold_source: 'Política sintética', confirm: true };
+  assert.ok([403, 404].includes((await call(OUTSIDER, 'POST', 'economic-investigations/propose-mission', origin)).status));
+  assert.equal((await call(OUTSIDER, 'POST', 'economic-investigations/propose-mission', { ...origin, organization_id: OTHER_ORG })).status, 404);
+  const proposals = await Promise.all([1, 2].map(() => call(ANALYST, 'POST', 'economic-investigations/propose-mission', origin)));
+  assert.deepEqual(proposals.map((p) => p.status).sort(), [200, 201], JSON.stringify(proposals.map((p) => p.body)));
+  assert.equal(proposals[0].body.mission.id, proposals[1].body.mission.id);
+  const mission = proposals[0].body.mission;
+  assert.throws(() => psqlFile('docs/rollback/supabase-financial-divergence-missions.rollback.sql'));
+  assert.equal(psql(`select count(*) from public.fin_economic_missions where id='${mission.id}'`), '1');
+  assert.equal(mission.kind, 'payment_divergence_review');
+  const approve = { organization_id: ORG, mission_id: mission.id, version: mission.version, plan_hash: mission.plan_hash, decision: 'approve' };
+  assert.equal((await call(ANALYST, 'POST', 'economic-missions/decide', approve)).status, 403);
+  const approved = await call(MANAGER, 'POST', 'economic-missions/decide', approve);
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  const executed = await call(MANAGER, 'POST', 'economic-missions/execute', { organization_id: ORG, mission_id: mission.id });
+  assert.equal(executed.status, 200, JSON.stringify(executed.body));
+  assert.equal(executed.body.mission.state, 'completed');
+  assert.equal((await call(MANAGER, 'POST', 'economic-missions/execute', { organization_id: ORG, mission_id: mission.id })).status, 409);
+  assert.equal(psql(`select count(*) from public.fin_tasks where related_type='economic_mission' and related_id='${mission.id}'`), '1');
+  const detail = await call(VIEWER, 'GET', `economic-missions?organization_id=${ORG}&mission_id=${mission.id}`);
+  assert.equal(detail.body.outcome.attribution.status, 'not_established');
+  assert.equal(detail.body.outcome.observed.status, 'not_measured');
+  // Uma nova decisão não autoriza criar efeito se surgirem pagamentos depois da leitura.
+  const second = await create(ANALYST, { title: 'Revisão obsoleta', legal_entity_id: entity, request_key: ID(11803) });
+  const secondReading = await call(ANALYST, 'POST', 'economic-investigations/steps', {
+    organization_id: ORG, investigation_id: second.body.investigation.id, version: second.body.investigation.version, tool: 'get_payment_divergences', args: {}
+  });
+  assert.equal(secondReading.status, 201, JSON.stringify(secondReading.body));
+  const secondProposal = await call(ANALYST, 'POST', 'economic-investigations/propose-mission', {
+    ...origin, investigation_id: second.body.investigation.id, investigation_version: secondReading.body.version, seq: secondReading.body.step.seq
+  });
+  assert.equal(secondProposal.status, 201, JSON.stringify(secondProposal.body));
+  const stale = secondProposal.body.mission;
+  assert.equal((await call(MANAGER, 'POST', 'economic-missions/decide', { ...approve, mission_id: stale.id, version: stale.version, plan_hash: stale.plan_hash })).status, 200);
+  psql(`insert into public.fin_facility_payments(organization_id,legal_entity_id,facility_id,competence,paid_on,currency,principal_amount,source_type,source_reference,evidence_reference,recorded_by,verification_status,verified_by,verified_at,verification_reason,dedupe_key)
+    values ('${ORG}','${entity}','${facility}','${month}','${month}','BRL',50,'manual','novo pagamento','novo extrato','${ANALYST}','verified','${MANAGER}',now(),'revisão de teste','divergence-mission-stale');`);
+  const staleExecution = await call(MANAGER, 'POST', 'economic-missions/execute', { organization_id: ORG, mission_id: stale.id });
+  assert.equal(staleExecution.status, 409, JSON.stringify(staleExecution.body));
+  assert.equal(psql(`select count(*) from public.fin_tasks where related_type='economic_mission' and related_id='${stale.id}'`), '0');
+});
+
+
 await step('pagamentos volumosos: agregados persistidos, reprodução e detalhe escopado com PostgREST real', async () => {
   const tool = 'get_realized_payments';
   const name = 'Operação sintética 90 & CDI';
@@ -577,6 +638,8 @@ await step('evento material → investigação: identidade no servidor, vínculo
   const recovered = await fromEvent(ADMIN, { request_key: ID(8906) });
   assert.equal(recovered.body.investigation.id, first.id); assert.equal(recovered.body.investigation.state, 'consolidated');
 });
+
+
 
 proxy.close();
 console.log(JSON.stringify({ suite: 'economic-investigations-api', status: 'PASS', steps: results }, null, 2));
