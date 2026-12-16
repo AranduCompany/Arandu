@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import { handleFinance, withRenewalWindow } from '../lib/api/domains/finance.mjs';
 import { UPSTREAM_MESSAGES, upstream } from '../lib/api/domains/finance-core.mjs';
 import { NEGOTIATION_ERRORS } from '../lib/api/domains/finance-negotiation.mjs';
-import { MISSION_ERRORS } from '../lib/api/domains/finance-economic-missions.mjs';
+import { MISSION_ERRORS, FOLLOWUP_ERRORS } from '../lib/api/domains/finance-economic-missions.mjs';
 import { INVESTIGATION_ERRORS } from '../lib/api/domains/finance-economic-investigations.mjs';
 import { readFileSync } from 'node:fs';
 import { createDocumentStorage, downloadName, signedUrlTtl } from '../lib/finance/document-storage.mjs';
@@ -1241,7 +1241,7 @@ console.log('Document storage: caminhos validados; pede 120 s (envio) e 60 s (do
   for (const file of manifest.cleanInstall.filter((f) => /financial/.test(f))) {
     for (const match of readFileSync(file, 'utf8').matchAll(/raise exception '([^'%]+)'/g)) raised.add(match[1].trim());
   }
-  const untranslated = [...raised].filter((message) => !UPSTREAM_MESSAGES.some(([pattern]) => pattern.test(message)) && ![...INTERNAL.keys()].some((pattern) => pattern.test(message)) && !NEGOTIATION_ERRORS.some(([pattern]) => pattern.test(message)) && !MISSION_ERRORS.some(([pattern]) => pattern.test(message)) && !INVESTIGATION_ERRORS.some(([pattern]) => pattern.test(message)));
+  const untranslated = [...raised].filter((message) => !UPSTREAM_MESSAGES.some(([pattern]) => pattern.test(message)) && ![...INTERNAL.keys()].some((pattern) => pattern.test(message)) && !NEGOTIATION_ERRORS.some(([pattern]) => pattern.test(message)) && !MISSION_ERRORS.some(([pattern]) => pattern.test(message)) && !INVESTIGATION_ERRORS.some(([pattern]) => pattern.test(message)) && !FOLLOWUP_ERRORS.some(([pattern]) => pattern.test(message)));
   // A tradução da missão é a da própria rota: cada exceção de missão tem status e texto para a pessoa.
   for (const message of [...raised].filter((m) => /^mission /.test(m))) {
     const hit = MISSION_ERRORS.find(([pattern]) => pattern.test(message));
