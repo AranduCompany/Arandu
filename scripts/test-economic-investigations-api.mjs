@@ -531,6 +531,95 @@ await step('divergência → missão: origem, aprovação segregada, efeito úni
 });
 
 
+await step('divergência concluída: acompanhamento com a evidência atestada, registros alterados, correção, adulteração e isolamento', async () => {
+  const facility = ID(11810), entity = ID(11811);
+  const monthStart = (back) => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - back, 1)).toISOString().slice(0, 10);
+  const [late, early] = [monthStart(1), monthStart(2)];
+  const payment = (competence, amount, key, status = 'verified') => `insert into public.fin_facility_payments(organization_id,legal_entity_id,facility_id,competence,paid_on,currency,principal_amount,source_type,source_reference,evidence_reference,recorded_by,verification_status,verified_by,verified_at,verification_reason,dedupe_key)
+    values ('${ORG}','${entity}','${facility}','${competence}','${competence}','BRL',${amount},'manual','teste sintético','extrato sintético','${ANALYST}','${status}','${MANAGER}',now(),'revisão de teste','${key}');`;
+  psql(`insert into public.fin_legal_entities(id,organization_id,legal_name,created_by) values ('${entity}','${ORG}','Entidade acompanhamento sintética','${ADMIN}');
+    insert into public.fin_facilities(id,organization_id,legal_entity_id,provider_id,kind,name,currency,status,created_by,principal_amount,schedule_version)
+    values ('${facility}','${ORG}','${entity}','${PROVIDER}','term_loan','Acompanhamento sintético','BRL','active','${ADMIN}',10000,1);
+    insert into public.fin_facility_repayments(organization_id,facility_id,schedule_version,due_on,principal_amount,recorded_by)
+    values ('${ORG}','${facility}',1,'${early}',1000,'${ADMIN}'),('${ORG}','${facility}',1,'${late}',1000,'${ADMIN}');
+    ${payment(early, 1000, 'followup-early')} ${payment(late, 1500, 'followup-late')}`);
+  const made = await create(ANALYST, { title: 'Acompanhamento de divergência', legal_entity_id: entity, request_key: ID(11812) });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const inv = made.body.investigation;
+  const reading = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: inv.id, version: inv.version, tool: 'get_payment_divergences', args: {} });
+  assert.equal(reading.status, 201, JSON.stringify(reading.body));
+  assert.equal(reading.body.step.result.data.counts.confirmed_difference, 1);
+  const proposed = await call(ANALYST, 'POST', 'economic-investigations/propose-mission', { organization_id: ORG, investigation_id: inv.id,
+    investigation_version: reading.body.version, seq: reading.body.step.seq, threshold_amount: '100.00', threshold_source: 'Política sintética', confirm: true });
+  assert.equal(proposed.status, 201, JSON.stringify(proposed.body));
+  const mission = proposed.body.mission;
+  // Antes do efeito não há acompanhamento: a missão ainda não executou nada.
+  const before = await call(VIEWER, 'GET', `economic-missions?organization_id=${ORG}&mission_id=${mission.id}`);
+  assert.equal(before.body.outcome.followup, undefined);
+  const decided = await call(MANAGER, 'POST', 'economic-missions/decide', { organization_id: ORG, mission_id: mission.id, version: mission.version, plan_hash: mission.plan_hash, decision: 'approve' });
+  assert.equal(decided.status, 200, JSON.stringify(decided.body));
+  assert.equal((await call(MANAGER, 'POST', 'economic-missions/execute', { organization_id: ORG, mission_id: mission.id })).status, 200);
+  const read = async (user = VIEWER) => (await call(user, 'GET', `economic-missions?organization_id=${ORG}&mission_id=${mission.id}`));
+  const sig = (body) => body.outcome.followup;
+
+  // 1. Registros iguais: divergência persistente, nenhuma mudança observada, sem benefício nem resolução.
+  const first = await read();
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(sig(first.body).ok, true, JSON.stringify(sig(first.body)));
+  assert.equal(sig(first.body).records, 'unchanged');
+  assert.deepEqual(sig(first.body).items.map((item) => item.status), ['persistent']);
+  assert.equal(first.body.outcome.review.status, 'no_observed_change');
+  assert.equal(first.body.outcome.attribution.status, 'not_established');
+  assert.equal(first.body.outcome.observed.status, 'not_measured');
+  assert.ok(sig(first.body).not_established.includes('financial_benefit'));
+  assert.deepEqual((await read()).body.outcome.followup, sig(first.body), 'a releitura sobre os mesmos registros é determinística');
+
+  // 2. Novo lançamento verificado no mesmo mês: divergência ampliada e nova investigação sugerida.
+  psql(payment(late, 100, 'followup-extra'));
+  const enlarged = sig((await read()).body);
+  assert.equal(enlarged.records, 'changed');
+  assert.deepEqual(enlarged.items.map((item) => item.status), ['enlarged']);
+  assert.deepEqual(enlarged.new_investigation, { suggested: true, reasons: ['enlarged'] });
+  assert.equal((await read()).body.outcome.review.status, 'new_investigation_suggested');
+
+  // 3. Correção pelo caminho legítimo (estorno + novo lançamento verificado com o valor do cronograma): a diferença deixa de
+  // ser observada em leitura comparável, mas isso não prova resolução da causa nem atribui benefício.
+  const ids = psql(`select string_agg(id::text, ',') from public.fin_facility_payments where dedupe_key in ('followup-late','followup-extra')`).split(',');
+  for (const id of ids) {
+    const reversed = await asUser(MANAGER, 'fin_reverse_facility_payment', { p_payment: id, p_reason: 'Correção sintética do lançamento' });
+    assert.equal(reversed.status, 200, JSON.stringify(reversed.body));
+  }
+  psql(`update public.fin_facility_payments set verification_status='verified', verified_by='${MANAGER}', verified_at=now(), verification_reason='revisão de teste' where entry_kind='reversal' and facility_id='${facility}' and verification_status<>'verified'; ${payment(late, 1000, 'followup-fixed')}`);
+  const corrected = (await read()).body;
+  assert.equal(sig(corrected).records, 'changed');
+  assert.equal(sig(corrected).rows_comparable, true, JSON.stringify(sig(corrected)));
+  assert.deepEqual(sig(corrected).items.map((item) => item.status), ['no_longer_observed'], JSON.stringify(sig(corrected).items));
+  assert.equal(corrected.outcome.review.status, 'review_candidate');
+  assert.match(corrected.outcome.review.text, /não prova que a causa foi resolvida/);
+  assert.equal(corrected.outcome.attribution.status, 'not_established');
+  assert.doesNotMatch(JSON.stringify(corrected.outcome), /benefício comprovado|economia de/i);
+
+  // 4. Linha de conciliação nova (pagamento de principal sem parcela declarada): as linhas deixam de ser as mesmas e o
+  // item que sumiu vira ausência de evidência, não resolução.
+  psql(payment(monthStart(3), 70, 'followup-unscheduled'));
+  const widened = sig((await read()).body);
+  assert.equal(widened.rows_comparable, false);
+  assert.deepEqual(widened.items.map((item) => item.status), ['insufficient_evidence'], JSON.stringify(widened.items));
+  assert.equal((await read()).body.outcome.review.status, 'insufficient_evidence');
+
+  // 5. Evidência original adulterada depois da gravação: comparação impossível, nunca "resolvida".
+  try {
+    psql(`alter table public.fin_economic_investigation_steps disable trigger user; update public.fin_economic_investigation_steps set result = jsonb_set(result,'{data,counts,confirmed_difference}','0') where investigation_id='${inv.id}' and tool='get_payment_divergences'; alter table public.fin_economic_investigation_steps enable trigger user`);
+  } finally { psql('alter table public.fin_economic_investigation_steps enable trigger user'); }
+  const tampered = sig((await read()).body);
+  assert.deepEqual([tampered.ok, tampered.reason], [false, 'evidence_tampered']);
+  assert.equal((await read()).body.outcome.review.status, 'insufficient_evidence');
+
+  // 6. Isolamento: quem não pertence à organização não lê a missão nem o acompanhamento.
+  assert.ok([403, 404].includes((await read(OUTSIDER)).status));
+  assert.equal((await call(OUTSIDER, 'GET', `economic-missions?organization_id=${OTHER_ORG}&mission_id=${mission.id}`)).status, 404);
+});
+
 await step('pagamentos volumosos: agregados persistidos, reprodução e detalhe escopado com PostgREST real', async () => {
   const tool = 'get_realized_payments';
   const name = 'Operação sintética 90 & CDI';
