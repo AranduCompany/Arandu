@@ -59,6 +59,10 @@ insert into public.fin_facility_balances(organization_id,facility_id,as_of,sourc
 const port = 30000 + crypto.randomInt(20000);
 const pgrst = spawn(bin, [], { env: { ...process.env, PGRST_DB_URI: dbUrl.replace('postgres:postgres@', `authenticator:${password}@`), PGRST_DB_SCHEMAS: 'public', PGRST_DB_ANON_ROLE: 'anon', PGRST_JWT_SECRET: secret, PGRST_SERVER_PORT: String(port), PGRST_DB_POOL: '4' }, stdio: ['ignore', 'ignore', 'pipe'] });
 children.push(pgrst);
+// O stderr do PostgREST precisa ser lido: ele diz se o processo caiu ou só demorou a carregar o schema. Guarda só o final.
+let pgrstLog = ''; let pgrstExit = null;
+pgrst.stderr.on('data', (chunk) => { pgrstLog = (pgrstLog + chunk).slice(-4000); });
+pgrst.on('exit', (code, signal) => { pgrstExit = { code, signal }; });
 // O cliente do produto fala com /rest/v1 (Supabase); o proxy só remove esse prefixo.
 let capFeeRows = false;
 let capScheduleRows = false;
@@ -90,12 +94,15 @@ process.env.SUPABASE_ANON_KEY = jwt(null, 'anon');
 process.env.SUPABASE_SERVICE_ROLE_KEY = jwt(null, 'service_role');
 // PostgREST carrega o cache de schema antes de responder; em runner lento isso passa de 10 s. Sem resposta, falha aqui
 // em vez de seguir e transformar a porta fechada num 502 no primeiro passo.
-let pgrstReady = false;
-for (let n = 0; n < 300 && !pgrstReady; n++) {
-  try { pgrstReady = (await fetch(`http://127.0.0.1:${port}/`)).ok; } catch {}
+let pgrstReady = false; let lastAnswer = 'sem conexão';
+for (let n = 0; n < 300 && !pgrstReady && !pgrstExit; n++) {
+  try { const answer = await fetch(`http://127.0.0.1:${port}/`); pgrstReady = answer.ok; lastAnswer = `HTTP ${answer.status}`; } catch (error) { lastAnswer = `sem conexão (${error.cause?.code || error.message})`; }
   if (!pgrstReady) await new Promise((resolve) => setTimeout(resolve, 200));
 }
-if (!pgrstReady) throw new Error('PostgREST não respondeu em 60 s');
+if (!pgrstReady) {
+  const state = pgrstExit ? `encerrou antes de responder (${pgrstExit.signal || `código ${pgrstExit.code}`})` : `não respondeu em 60 s (última resposta: ${lastAnswer})`;
+  throw new Error(`PostgREST ${state}${pgrstLog.trim() ? `\n--- stderr do PostgREST (final) ---\n${pgrstLog.trim()}` : ' (stderr vazio)'}`);
+}
 
 // Fixture rotulada: CDI diário sintético constante (0,05% a.d.) para a janela pedida.
 const realFetch = globalThis.fetch;
