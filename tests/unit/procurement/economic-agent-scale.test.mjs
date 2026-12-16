@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
-import { handleFinanceEconomicAgent } from '../../../lib/api/domains/finance-economic-agent.mjs';
+import { economicAgentTools, handleFinanceEconomicAgent } from '../../../lib/api/domains/finance-economic-agent.mjs';
 import { sanitizeToolData, truncationGap, MODEL_VIEW_LIMITS } from '../../../lib/finance/economic-agent.mjs';
 import * as h from '../../support/economic-agent-harness.mjs';
 
@@ -80,14 +80,24 @@ test('em escala, o modelo recebe a lacuna declarada, o usuário é avisado e os 
   assert.ok(seen, 'o modelo deveria ter recebido o resultado da ferramenta');
   const gaps = seen.coverage_gaps.filter((g) => /Leitura parcial do modelo/.test(g));
   assert.ok(gaps.length >= 1, `lacuna de leitura parcial ausente: ${JSON.stringify(seen.coverage_gaps)}`);
-  assert.match(gaps.join(' '), /\b60\b/);
+  assert.match(gaps.join(' '), /0 de 100 itens/);
+  assert.match(gaps.join(' '), /0 de 600 itens/);
   assert.match(gaps.join(' '), /não conclua sobre os itens não mostrados/);
   // O servidor informa ao usuário e à auditoria o que o modelo não leu por inteiro.
   const cuts = result.model_view.truncated_lists;
   assert.ok(cuts.length >= 1 && cuts.every((c) => c.tool === 'get_realized_payments' && c.shown <= 80 && c.total > c.shown));
   assert.ok(result.trace.find((t) => t.tool === 'get_realized_payments').model_view_cuts >= 1);
-  // Os blocos são do servidor, sem corte do modelo.
-  assert.ok(result.blocks.length >= 1);
+  const tools = economicAgentTools({ token: 'user-jwt', organizationId: ORG, entityId: ENT, asOf: TODAY });
+  const raw = await tools.get_realized_payments.execute({});
+  const { by_operation, ...aggregates } = raw.data.by_currency[0];
+  assert.equal(by_operation.length, 100);
+  assert.equal(raw.data.reconciliation.rows.length, 600);
+  assert.deepEqual(seen.data.by_currency[0], { ...aggregates, by_operation: [] });
+  assert.deepEqual(seen.data.reconciliation, { ...raw.data.reconciliation, rows: [] });
+  assert.deepEqual(seen.data.window, raw.data.window);
+  assert.deepEqual(seen.data.limitations, raw.data.limitations);
+  assert.equal(seen.coverage, raw.coverage);
+  assert.deepEqual(result.blocks, raw.blocks);
   assert.equal(state.writes, 0);
 });
 
@@ -119,10 +129,40 @@ test('o modelo pode citar os números da lacuna sem ser barrado pelo guarda num�
   assert.ok(result.answer?.coverage_gaps?.[0]);
 });
 
+test('agregados preservam moedas separadas e o limite de leitura da origem', async () => {
+  scaleTo(350);
+  const usd = new Set(state.facilities.slice(170).map((facility) => facility.id));
+  for (const facility of state.facilities) if (usd.has(facility.id)) facility.currency = 'USD';
+  state.payments = state.payments.slice(0, 2000);
+  for (const payment of state.payments) if (usd.has(payment.facility_id)) payment.currency = 'USD';
+  let seen;
+  const provider = h.scriptedProvider([
+    h.toolCall('get_realized_payments', {}),
+    (options) => { seen = h.lastToolResult(options); return h.answer('Leitura parcial dos pagamentos registrados.'); }
+  ]);
+  await ask(provider, 'Quanto pagamos de juros por moeda?');
+  assert.equal(seen.coverage, 'truncated_at_2000');
+  assert.equal(seen.data.truncated, true);
+  assert.deepEqual(seen.data.by_currency.map(({ currency, entries, components }) => [currency, entries, components.interest.total, components.fees.total]),
+    [['BRL', 1020, '1020000.00', null], ['USD', 980, '980000.00', null]]);
+  assert.match(seen.coverage_gaps.join(' '), /mantêm a cobertura informada/);
+});
+
+test('100 operações: os agregados de pagamentos permitem concluir as quatro leituras da auditoria', async () => {
+  scaleTo(100);
+  const names = ['get_realized_payments', 'get_payment_divergences', 'get_financial_performance', 'get_facilities'];
+  const provider = h.scriptedProvider([...names.map((name) => h.toolCall(name, {})), h.answer('Diagnóstico disponível nos resultados.')]);
+  const result = await ask(provider, 'Faça um diagnóstico financeiro completo da empresa.');
+  assert.equal(result.state, 'completed');
+  assert.deepEqual(result.trace.map(({ tool, status }) => [tool, status]), names.map((name) => [name, 'ok']));
+  assert.ok(result.trace[0].bytes < 40000, 'a leitura de pagamentos deve caber com margem para as outras ferramentas');
+  assert.equal(state.writes, 0);
+});
+
 test('em escala, o orçamento de contexto esgota de forma declarada: blocos já calculados ficam, a ferramenta recusada consta e nenhum texto é inventado', async () => {
   scaleTo(100);
-  const heavy = ['get_realized_payments', 'get_payment_divergences', 'get_financial_performance', 'get_facilities', 'get_liquidity_commitments', 'get_projected_debt_service', 'get_financial_costs'];
-  const provider = h.scriptedProvider([...heavy.map((name) => h.toolCall(name, {})), h.answer('Resposta completa sobre todas as ferramentas.')]);
+  const calls = Array.from({ length: 10 }, (_, i) => h.toolCall('get_payment_divergences', { months: i + 6 }, `divergences-${i}`));
+  const provider = h.scriptedProvider([...calls, h.answer('Resposta completa sobre todas as ferramentas.')]);
   const result = await ask(provider, 'Faça um diagnóstico financeiro completo da empresa.');
   assert.equal(result.limit_reached, 'context_limit');
   assert.equal(result.state, 'degraded');

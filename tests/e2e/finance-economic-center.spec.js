@@ -75,7 +75,7 @@ test('pergunta livre mostra resumo, blocos, fontes e como foi feito, sem UUID ne
 });
 
 test('leitura parcial do modelo em listas longas é avisada à pessoa; sem corte, nenhum aviso',async({page})=>{
-  await setup(page,{reply:{...answer,model_view:{truncated_lists:[{tool:'get_realized_payments',path:'by_currency[].by_operation',shown:60,total:100,lists:1}]}}});
+  await setup(page,{reply:{...answer,model_view:{truncated_lists:[{tool:'get_realized_payments',path:'by_currency[].by_operation',shown:0,total:100,lists:1}]}}});
   await open(page);
   await page.getByLabel('Pergunta').fill('Quanto pagamos de juros?');
   await page.getByRole('button',{name:'Perguntar'}).click();
@@ -83,8 +83,8 @@ test('leitura parcial do modelo em listas longas é avisada à pessoa; sem corte
   await expect(main.getByText('Um choque de 1 ponto percentual')).toBeVisible();
   const notice=main.locator('[data-eco-partial-read]');
   await expect(notice).toBeVisible();
-  await expect(notice).toContainText('leu só parte de uma lista longa');
-  await expect(notice).toContainText('vêm completos dos motores');
+  await expect(notice).toContainText('detalhes limitados em uma lista longa');
+  await expect(notice).toContainText('indicações de cobertura');
   // O aviso fala em linguagem de gente: nada de caminho técnico, nome de ferramenta, UUID nem ISO.
   const text=await notice.innerText();
   expect(text).not.toMatch(/by_currency|get_realized_payments|\[\]/);
