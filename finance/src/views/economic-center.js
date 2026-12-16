@@ -97,7 +97,7 @@ const contextNote = (result) => {
 
 export async function economicCenter(ctx) {
   const entities = await loadEntities(ctx);
-  ctx.header({ title: 'Central econômica', subtitle: 'Pergunte sobre a dívida e o CDI. Os valores vêm dos motores de cálculo; o modelo explica e cita as fontes.' });
+  ctx.header({ title: 'Central econômica', subtitle: 'O que aconteceu, o que pede decisão e o que já foi feito na dívida e no CDI. Os valores vêm dos motores de cálculo; cada análise cita as fontes.' });
   const root = el('div', { class: 'eco-center' });
   if (!entities.available || !entities.rows.length) {
     root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'layers', text: 'A análise precisa de uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.' }));
@@ -437,9 +437,10 @@ export async function economicCenter(ctx) {
       if (seq !== briefingSeq) return;
       const list = (items, empty) => (items.length ? el('ul', { class: 'impact-list', role: 'list' }, items) : mutedText(empty));
       aside.replaceChildren(
-        ...((b.facts ?? []).length ? [card({ title: 'Fatos dos registros', subtitle: 'Só o que está lançado, com a natureza de cada valor', body: [
-          list(b.facts.map((f) => el('li', {}, [el('strong', { text: `${f.title}: ${f.value}` }), ' ', mutedText(`${f.basis === 'observed' ? 'Observado' : 'Declarado'}. ${f.detail}`), ' ', button('Investigar', { size: 'sm', onClick: () => investigateFact(f) })])), '')
-        ] })] : []),
+        card({ title: 'Eventos materiais do CDI', body: [
+          b.monitor.note ? mutedText(b.monitor.note) : null,
+          list(b.material_events.map((e) => el('li', { 'data-testid': 'center-material-event' }, [textSpan(formatDateTime(e.happened_at)), ' ', button('Investigar', { size: 'sm', onClick: () => ask(`Investigue o evento material do CDI detectado em ${formatDateTime(e.happened_at)}: o que mudou, quais exposições foram afetadas e qual a materialidade.`) }), eventDispositionNote(e.disposition), eventInvestigationNote(e)].filter(Boolean))), 'Nenhum evento material registrado.')
+        ] }),
         card({ title: 'Decisões pendentes', subtitle: b.pending_decisions_total ? `${b.pending_decisions_total} aguardando no grupo; ${b.pending_decisions_entity ?? 0} desta entidade` : null, body: [
           list(b.pending_decisions.map((m) => el('li', { 'data-testid': 'center-pending-decision' }, [
             missionLink(m), ' ',
@@ -452,14 +453,13 @@ export async function economicCenter(ctx) {
         ].filter(Boolean) }),
         card({ title: 'Em andamento', subtitle: 'Aprovadas ou em execução nesta entidade', body: [list(b.in_flight.map((m) => el('li', { 'data-testid': 'center-in-flight' }, [missionLink(m), ' ', tag(m.state_label ?? 'Em andamento', 'accent'),
           m.investigation_title ? mutedText(` Da investigação "${m.investigation_title}".`) : null].filter(Boolean))), 'Nenhuma missão em andamento.')] }),
-        card({ title: 'Eventos materiais do CDI', body: [
-          b.monitor.note ? mutedText(b.monitor.note) : null,
-          list(b.material_events.map((e) => el('li', { 'data-testid': 'center-material-event' }, [textSpan(formatDateTime(e.happened_at)), ' ', button('Investigar', { size: 'sm', onClick: () => ask(`Investigue o evento material do CDI detectado em ${formatDateTime(e.happened_at)}: o que mudou, quais exposições foram afetadas e qual a materialidade.`) }), eventDispositionNote(e.disposition), eventInvestigationNote(e)].filter(Boolean))), 'Nenhum evento material registrado.')
-        ] }),
         card({ title: 'Missões concluídas', subtitle: 'Tarefa, resultado observado e benefício atribuível são coisas diferentes', body: [list(b.recent_results.map((m) => el('li', { 'data-testid': 'center-recent-result' }, [
           missionLink(m), ' ', m.investigation_title ? mutedText(`Da investigação "${m.investigation_title}". `) : null, mutedText(missionResultSummary(m)),
           reviewNote(m)
         ].filter(Boolean))), 'Nenhuma missão concluída ainda.')] }),
+        ...((b.facts ?? []).length ? [card({ title: 'Fatos dos registros', subtitle: 'Só o que está lançado, com a natureza de cada valor', body: [
+          list(b.facts.map((f) => el('li', {}, [el('strong', { text: `${f.title}: ${f.value}` }), ' ', mutedText(`${f.basis === 'observed' ? 'Observado' : 'Declarado'}. ${f.detail}`), ' ', button('Investigar', { size: 'sm', onClick: () => investigateFact(f) })])), '')
+        ] })] : []),
         ...(b.suggestions?.length ? [card({ title: 'Para investigar', body: [el('div', { class: 'eco-chips' }, b.suggestions.map((t) => button(t, { size: 'sm', onClick: () => ask(t) })))] })] : []),
         el('p', { class: 'muted small', text: b.boundary })
       );
