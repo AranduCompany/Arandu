@@ -9,6 +9,7 @@ test('drena a fila só com a lease e conta cada desfecho', async () => {
   const calls = [];
   const result = await drainMissionIntake(async (name, args) => { calls.push([name, args]); return queue.shift(); }, lease);
   assert.equal(result.status, 'succeeded');
+  assert.equal(result.exhausted, false);
   assert.equal(result.processed, 3);
   assert.deepEqual([result.outcomes.proposed, result.outcomes.duplicate, result.outcomes.rejected_evidence], [1, 1, 1]);
   assert.ok(calls.every(([name, args]) => name === 'fin_economic_mission_intake_next'
@@ -22,6 +23,7 @@ test('respeita limite e orçamento de tempo', async () => {
   let t = 0;
   const timed = await drainMissionIntake(async () => ({ outcome: 'proposed' }), lease, { now: () => (t += 10000), budgetMs: 25000 });
   assert.ok(timed.processed < 3);
+  assert.equal(timed.exhausted, true, 'limite de tempo deixa a existência de mais eventos desconhecida');
 });
 
 test('resposta inesperada do banco falha fechado', async () => {
