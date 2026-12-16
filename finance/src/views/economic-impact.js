@@ -7,6 +7,8 @@ import { el, icon, formatDate, formatDateTime, todayIso, textSpan } from '../cor
 import { card, button, linkButton, field, emptyState, errorState, loading, onSubmit, mutedText } from '../ui.js';
 import { loadEntities, entityName } from './entities.js';
 import { missionPanel } from './economic-missions.js';
+import { scenarioJourneyPanel } from './economic-scenario-journey.js';
+import { canPropose } from '../../../lib/finance/economic-mission-copy.mjs';
 import {
   IMPACT_BOUNDARY, CALCULATION_COPY, PREMISE_SYSTEMS, baselineReasonText, exposureReasonText, covenantReasonText,
   premiseFromForm, shockFromForm, windowFromForm, holidaysText, brl, ratePercent, coveragePercent
@@ -49,6 +51,7 @@ export async function economicImpact(ctx) {
   let premisesKey = null;
   // Recorte da última leitura calculada: a missão propõe exatamente este recorte (o servidor recalcula).
   let lastScope = null;
+  const journey = scenarioJourneyPanel(ctx, { entityLabel: (id) => entityName(entities, id), canWrite: () => canPropose(ctx.viewer?.role) });
   const missions = missionPanel(ctx, { scope: () => lastScope, entityLabel: (id) => entityName(entities, id), canAdmin: () => Boolean(entities?.canAdmin) });
 
   if (!entities.available || !entities.rows.length) {
@@ -116,6 +119,7 @@ export async function economicImpact(ctx) {
       lastScope = { entity: base.entity, asOf: base.asOf, body };
       results.replaceChildren(...render(result));
       missions.onReading(result);
+      journey.onReading(result, { entity: base.entity, asOf: base.asOf, body });
       missions.onEntity(base.entity);
     } catch (error) {
       if (sequence !== calculation) return;
@@ -425,13 +429,17 @@ export async function economicImpact(ctx) {
     calculation++;
     premises = {};
     results.replaceChildren(mutedText('Calcule o impacto para a entidade selecionada.'));
+    journey.onEntity(entitySelect.value);
     loadMonitor();
   });
   loadMonitor();
   root.append(
     card({ title: 'Recorte da leitura', subtitle: 'Escolha a entidade, a data de corte e o choque. Calcular não grava dados. Propor uma missão grava.', body: [form] }),
-    missions.queue, monitor, results, ...missions.nodes
+    journey.node, missions.queue, monitor, results, ...missions.nodes
   );
+  journey.onEntity(entitySelect.value);
+  shock.addEventListener('input', () => journey.onShock(shock.value));
+  journey.onShock(shock.value);
   entitySelect.addEventListener('change', () => missions.onEntity(entitySelect.value));
   // Link de outra tela (Central, investigação): entidade e missão pedidas. A entidade só vale se estiver entre as
   // autorizadas; a missão só abre se estiver na lista dessa entidade lida sob o acesso do usuário.

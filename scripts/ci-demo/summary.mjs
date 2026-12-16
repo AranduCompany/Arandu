@@ -11,6 +11,7 @@ const read = (name) => { try { return fs.readFileSync(path.join(dir, name), 'utf
 const label = (outcome) => ({ success: 'PASS', failure: 'FAIL', cancelled: 'NÃO EXECUTADA (cancelada)', skipped: 'NÃO EXECUTADA' })[outcome] || 'NÃO EXECUTADA';
 const last = (text, pattern) => (text.match(pattern) || [])[0] || '—';
 const playwright = (text) => ['passed', 'failed', 'skipped', 'flaky'].map((word) => last(text, new RegExp(`\\d+ ${word}`))).filter((value) => value !== '—').join(', ') || '—';
+const jsonField = (name, pick) => { try { return pick(JSON.parse(read(name))); } catch { return '—'; } };
 const assessment = assessDemoRehearsal(process.env);
 
 const phases = [
@@ -24,8 +25,10 @@ const phases = [
   ['Imagens fixadas (tag + digest)', 'IMAGES', read('images.env').trim().split('\n').filter(Boolean).length + ' imagem(ns)'],
   ['Supabase + migrations + app demo', 'UP', ['cleanInstall','financialBaseline'].includes(process.env.PILOT_LOCAL_INSTALL_FLOW || 'cleanInstall') ? (process.env.PILOT_LOCAL_INSTALL_FLOW || 'cleanInstall') : 'INVALID_INSTALL_FLOW'],
   ['Smoke: banco, Auth, PostgREST, Storage, API, RLS', 'SMOKE', last(read('smoke.txt'), /\d+\/\d+ verificações PASS\./)],
+  ['Ingestão do SGS 12 pela rota do cron (fonte oficial real)', 'SGS_INGESTION', jsonField('sgs-ingestion.json', (r) => `${r.status}${r.status === 'ingested' ? ` · ${r.processed} linhas` : ''}`)],
   ['Seed oficial da Vitta Foods', 'SEED', last(read('seed.txt'), /\d+\/\d+ checagens OK\./)],
   ['Sanidade do seed (releitura)', 'CHECK', last(read('seed-check.txt'), /\d+\/\d+ checagens OK\./)],
+  ['Cobertura econômica por categoria (missões CDI e divergência)', 'COVERAGE', jsonField('economic-coverage.json', (r) => `${r.result} · ${Object.entries(r.by_category ?? {}).map(([name, states]) => `${name}: ${states.join('/')}`).join('; ')}`)],
   ['Pool: quatro workspaces reais, personas e capacidade', 'POOL', last(read('pool.txt'), /VISITOR_POOL_VALIDATED.*/)],
   ['Versão do Playwright', 'PLAYWRIGHT_VERSION', ''],
   ['Instalação de Chromium', 'INSTALL_CHROMIUM', ''],
