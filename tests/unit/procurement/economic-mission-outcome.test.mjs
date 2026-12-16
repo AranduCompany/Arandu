@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { missionOutcome, comparisonWindows, NOT_MEASURED } from '../../../lib/finance/economic-mission-outcome.mjs';
 
 const mission = { state: 'completed', evidence: { task_id: 't1' }, decided_at: '2026-09-01T12:00:00Z' };
-const pay = (paid_on, interest_amount, extra = {}) => ({ paid_on, interest_amount, currency: 'BRL', entry_kind: 'payment', ...extra });
+const pay = (paid_on, interest_amount, extra = {}) => ({ paid_on, interest_amount, currency: 'BRL', facility_id: 'f1', entry_kind: 'payment', ...extra });
 
 test('cinco conceitos são separados: tarefa concluída e registros não viram resultado econômico', () => {
   const r = missionOutcome({ mission, task: { status: 'done' }, notes: 2, payments: [], today: '2026-12-15' });
@@ -30,7 +30,7 @@ test('períodos iguais; período posterior curto não compara', () => {
 });
 
 test('medido: juros antes e depois com estorno; atribuição continua não comprovada', () => {
-  const r = missionOutcome({ mission, task: { status: 'open' }, notes: 0, facilities: 2, today: '2026-12-15', payments: [
+  const r = missionOutcome({ mission, task: { status: 'open' }, notes: 0, facilities: ['f1'], today: '2026-12-15', payments: [
     pay('2026-07-10', '1000.00'), pay('2026-08-10', '1000.00'), pay('2026-08-11', '100.00', { entry_kind: 'reversal' }),
     pay('2026-10-10', '800.50'), pay('2026-11-10', '800.50'), pay('2025-01-01', '99999.00')
   ] });
@@ -44,15 +44,15 @@ test('medido: juros antes e depois com estorno; atribuição continua não compr
 });
 
 test('valor de juros ausente é lacuna; moedas diferentes não somam', () => {
-  const gap = missionOutcome({ mission, today: '2026-12-15', payments: [pay('2026-08-10', null), pay('2026-08-11', '10.00'), pay('2026-10-10', '10.00')] });
+  const gap = missionOutcome({ mission, facilities: ['f1'], today: '2026-12-15', payments: [pay('2026-08-10', null), pay('2026-08-11', '10.00'), pay('2026-10-10', '10.00')] });
   assert.equal(gap.observed.status, 'not_measured'); assert.match(gap.observed.reasons.join(' '), /sem valor de juros/);
-  const fx = missionOutcome({ mission, today: '2026-12-15', payments: [pay('2026-08-10', '10.00'), pay('2026-10-10', '10.00', { currency: 'USD' })] });
+  const fx = missionOutcome({ mission, facilities: ['f1'], today: '2026-12-15', payments: [pay('2026-08-10', '10.00'), pay('2026-10-10', '10.00', { currency: 'USD' })] });
   assert.equal(fx.observed.status, 'not_measured'); assert.match(fx.observed.reasons.join(' '), /moedas diferentes/);
 });
 
 test('linhas da interface: medido mostra períodos e diferença; atribuição nunca afirmada', async () => {
   const { outcomeRows } = await import('../../../lib/finance/economic-mission-outcome.mjs');
-  const r = missionOutcome({ mission, today: '2026-12-15', payments: [pay('2026-08-10', '1234.50'), pay('2026-10-10', '1000.00')] });
+  const r = missionOutcome({ mission, facilities: ['f1'], today: '2026-12-15', payments: [pay('2026-08-10', '1234.50'), pay('2026-10-10', '1000.00')] });
   const text = outcomeRows(r).map((row) => row.join(': ')).join('\n');
   assert.match(text, /R\$ 1\.234,50 de 19\/05\/2026 a 31\/08\/2026/);
   assert.match(text, /Diferença observada: -R\$ 234,50/);
@@ -64,7 +64,7 @@ test('linhas da interface: medido mostra períodos e diferença; atribuição nu
 
 test('leitura cortada no limite de operações ou de pagamentos não vira resultado medido', () => {
   const payments = [pay('2026-07-10', '1000.00'), pay('2026-10-10', '800.00')];
-  const base = { mission, task: { status: 'done' }, notes: 1, facilities: 200, today: '2026-12-15', payments };
+  const base = { mission, task: { status: 'done' }, notes: 1, facilities: ['f1'], today: '2026-12-15', payments };
   assert.equal(missionOutcome(base).observed.status, 'measured');
   for (const truncated of [{ facilities: true }, { payments: true }]) {
     const r = missionOutcome({ ...base, truncated });
@@ -76,14 +76,14 @@ test('leitura cortada no limite de operações ou de pagamentos não vira result
 });
 
 test('tarefa cancelada: sem intervenção concluída, resultado não medido', () => {
-  const r = missionOutcome({ mission, task: { status: 'cancelled' }, notes: 0, facilities: 1, today: '2026-12-15', payments: [pay('2026-07-10', '1000.00'), pay('2026-10-10', '800.00')] });
+  const r = missionOutcome({ mission, task: { status: 'cancelled' }, notes: 0, facilities: ['f1'], today: '2026-12-15', payments: [pay('2026-07-10', '1000.00'), pay('2026-10-10', '800.00')] });
   assert.equal(r.task.text, 'Tarefa cancelada pela equipe.');
   assert.equal(r.observed.status, 'not_measured'); assert.match(r.observed.reasons.join(' '), /cancelada/);
 });
 
 test('pagamento ainda não verificado é declarado no resultado observado', async () => {
   const { outcomeRows } = await import('../../../lib/finance/economic-mission-outcome.mjs');
-  const r = missionOutcome({ mission, task: { status: 'done' }, notes: 0, facilities: 1, today: '2026-12-15',
+  const r = missionOutcome({ mission, task: { status: 'done' }, notes: 0, facilities: ['f1'], today: '2026-12-15',
     payments: [pay('2026-07-10', '1000.00', { verification_status: 'verified' }), pay('2026-10-10', '800.00', { verification_status: 'unverified' })] });
   assert.equal(r.observed.status, 'measured'); assert.equal(r.observed.unverified, 1);
   assert.match(outcomeRows(r).find(([k]) => k === 'Resultado econômico observado')[1], /1 pagamento\(s\) ainda não verificado/);
@@ -91,22 +91,44 @@ test('pagamento ainda não verificado é declarado no resultado observado', asyn
 });
 
 test('operação com pagamentos em só um período: carteira mudou, resultado não medido', () => {
-  const r = missionOutcome({ mission, task: { status: 'done' }, notes: 0, facilities: 2, today: '2026-12-15', payments: [
+  const r = missionOutcome({ mission, task: { status: 'done' }, notes: 0, facilities: ['f1', 'f2'], today: '2026-12-15', payments: [
     pay('2026-07-10', '1000.00', { facility_id: 'f1' }), pay('2026-10-10', '800.00', { facility_id: 'f1' }), pay('2026-10-12', '500.00', { facility_id: 'f2' })] });
   assert.equal(r.observed.status, 'not_measured'); assert.match(r.observed.reasons.join(' '), /1 operação\(ões\) com pagamentos em só um/);
 });
 
 test('execução muito depois da aprovação: períodos ancorados na aprovação não medem', () => {
   const late = { ...mission, closed_at: '2026-09-20T12:00:00Z' };
-  const r = missionOutcome({ mission: late, task: { status: 'done' }, notes: 0, facilities: 1, today: '2026-12-15', payments: [pay('2026-07-10', '1000.00'), pay('2026-10-10', '800.00')] });
+  const r = missionOutcome({ mission: late, task: { status: 'done' }, notes: 0, facilities: ['f1'], today: '2026-12-15', payments: [pay('2026-07-10', '1000.00'), pay('2026-10-10', '800.00')] });
   assert.equal(r.observed.status, 'not_measured'); assert.match(r.observed.reasons.join(' '), /Execução 19 dia/);
-  const prompt = missionOutcome({ mission: { ...mission, closed_at: '2026-09-02T12:00:00Z' }, task: { status: 'done' }, notes: 0, facilities: 1, today: '2026-12-15', payments: [pay('2026-07-10', '1000.00'), pay('2026-10-10', '800.00')] });
+  const prompt = missionOutcome({ mission: { ...mission, closed_at: '2026-09-02T12:00:00Z' }, task: { status: 'done' }, notes: 0, facilities: ['f1'], today: '2026-12-15', payments: [pay('2026-07-10', '1000.00'), pay('2026-10-10', '800.00')] });
   assert.equal(prompt.observed.status, 'measured');
 });
 
-test('resultado medido declara o escopo: carteira CDI inteira, não a exposição da missão', async () => {
+test('resultado medido identifica a carteira CDI consultada', async () => {
   const { outcomeRows } = await import('../../../lib/finance/economic-mission-outcome.mjs');
-  const r = missionOutcome({ mission, task: { status: 'done' }, notes: 0, facilities: 1, today: '2026-12-15', payments: [pay('2026-07-10', '1000.00'), pay('2026-10-10', '800.00')] });
+  const r = missionOutcome({ mission, task: { status: 'done' }, notes: 0, facilities: ['f1'], today: '2026-12-15', payments: [pay('2026-07-10', '1000.00'), pay('2026-10-10', '800.00')] });
   assert.equal(r.observed.scope, 'entity_cdi_portfolio');
-  assert.match(outcomeRows(r).find(([k]) => k === 'Resultado econômico observado')[1], /toda a carteira CDI da entidade, não só a exposição/);
+  assert.match(outcomeRows(r).find(([k]) => k === 'Resultado econômico observado')[1], /carteira CDI consultada da entidade/);
+});
+
+test('operação sem pagamentos nos dois períodos impede medir a carteira inteira', () => {
+  const result = missionOutcome({ mission, today: '2026-12-15', facilities: ['f1', 'f2'],
+    payments: [pay('2026-07-10', '1000.00'), pay('2026-10-10', '800.00')] });
+  assert.equal(result.observed.status, 'not_measured');
+  assert.match(result.observed.reasons.join(' '), /operações sem pagamentos registrados/);
+  assert.equal(result.review.status, 'insufficient_evidence');
+});
+
+test('mudança verificada é candidata a revisão e preserva a moeda sem atribuir benefício', async () => {
+  const { outcomeRows } = await import('../../../lib/finance/economic-mission-outcome.mjs');
+  const extra = { currency: 'USD', verification_status: 'verified' };
+  const result = missionOutcome({ mission, today: '2026-12-15', facilities: ['f1'],
+    payments: [pay('2026-07-10', '1000.00', extra), pay('2026-10-10', '1250.00', extra)] });
+  assert.equal(result.observed.direction, 'increase');
+  assert.equal(result.observed.delta, '250.00');
+  assert.equal(result.review.status, 'review_candidate');
+  assert.equal(result.attribution.status, 'not_established');
+  const text = outcomeRows(result).flat().join(' ');
+  assert.match(text, /Diferença observada: USD 250,00/);
+  assert.doesNotMatch(text, /R\$/);
 });
