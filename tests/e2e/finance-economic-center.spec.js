@@ -74,6 +74,56 @@ test('pergunta livre mostra resumo, blocos, fontes e como foi feito, sem UUID ne
   await expect(main.locator('svg.eco-chart-svg')).toBeVisible();
 });
 
+test('leitura parcial do modelo em listas longas é avisada à pessoa; sem corte, nenhum aviso',async({page})=>{
+  await setup(page,{reply:{...answer,model_view:{truncated_lists:[{tool:'get_realized_payments',path:'by_currency[].by_operation',shown:60,total:100,lists:1}]}}});
+  await open(page);
+  await page.getByLabel('Pergunta').fill('Quanto pagamos de juros?');
+  await page.getByRole('button',{name:'Perguntar'}).click();
+  const main=page.locator('#main');
+  await expect(main.getByText('Um choque de 1 ponto percentual')).toBeVisible();
+  const notice=main.locator('[data-eco-partial-read]');
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText('leu só parte de uma lista longa');
+  await expect(notice).toContainText('vêm completos dos motores');
+  // O aviso fala em linguagem de gente: nada de caminho técnico, nome de ferramenta, UUID nem ISO.
+  const text=await notice.innerText();
+  expect(text).not.toMatch(/by_currency|get_realized_payments|\[\]/);
+  expect(text).not.toMatch(UUID);
+  expect(text).not.toMatch(ISO_TIMESTAMP);
+});
+
+test('sem corte na leitura do modelo, a Central não mostra aviso de leitura parcial',async({page})=>{
+  await setup(page,{reply:{...answer,model_view:{truncated_lists:[]}}});
+  await open(page);
+  await page.getByLabel('Pergunta').fill('E se o CDI subir 1 ponto?');
+  await page.getByRole('button',{name:'Perguntar'}).click();
+  await expect(page.locator('#main').getByText('Um choque de 1 ponto percentual')).toBeVisible();
+  await expect(page.locator('[data-eco-partial-read]')).toHaveCount(0);
+});
+
+test('gráfico de barras: barras dentro da área do gráfico e meses e datas sem ISO na tela',async({page})=>{
+  const bars={type:'chart',title:'Juros pagos por mês (BRL)',kind:'bar',unit:'BRL',basis:'observed',series:[{label:'Juros pagos',points:[{x:'2026-11',y:24000},{x:'2026-12',y:23500}]}]};
+  const table={type:'table',title:'Principal pago × cronograma declarado',basis:'observed',columns:[{key:'month',label:'Mês'},{key:'note',label:'Situação'}],rows:[{month:'2026-11',note:'Igual ao cronograma'},{month:'2026-12-15',note:'2026-12 informado'}]};
+  await setup(page,{reply:{...answer,blocks:[answer.blocks[1],bars,table]}});
+  await open(page);
+  await page.getByLabel('Pergunta').fill('Quanto pagamos de juros?');
+  await page.getByRole('button',{name:'Perguntar'}).click();
+  const main=page.locator('#main');
+  const chart=main.locator('figure.eco-chart').filter({has:page.locator('rect.eco-bar')});
+  await expect(chart).toBeVisible();
+  // Nenhuma barra começa antes da área do gráfico (rótulos do eixo à esquerda) nem passa da borda direita.
+  const extents=await chart.locator('rect.eco-bar').evaluateAll((rects)=>rects.map((r)=>[Number(r.getAttribute('x')),Number(r.getAttribute('x'))+Number(r.getAttribute('width'))]));
+  expect(extents.length).toBe(2);
+  for(const [x0,x1] of extents){ expect(x0).toBeGreaterThanOrEqual(52); expect(x1).toBeLessThanOrEqual(548); }
+  const axis=await main.locator('text.eco-axis').allTextContents();
+  expect(axis).toEqual(expect.arrayContaining(['nov/2026','dez/2026','31/12/2026']));
+  await expect(main.getByRole('cell',{name:'nov/2026'})).toBeVisible();
+  await expect(main.getByRole('cell',{name:'15/12/2026'})).toBeVisible();
+  // Texto livre que só contém um mês não é reescrito.
+  await expect(main.getByRole('cell',{name:'2026-12 informado'})).toBeVisible();
+  expect(axis.join(' ')).not.toMatch(/\d{4}-\d{2}/);
+});
+
 test('modelo indisponível: aviso real, sem resposta inventada',async({page})=>{
   await setup(page,{available:false,askStatus:503});
   await open(page);
@@ -274,14 +324,14 @@ test('investigações salvas: abrir, planejar, executar, ler lacunas e defasagem
   await main.getByRole('button',{name:'Executar',exact:true}).click();
   expect(db.calls[2]).toMatchObject({sub:'steps',body:{tool:'get_financial_costs',version:2}});
   await expect(main.getByText('R$ 120.000,00')).toBeVisible();
-  await expect(main.getByText('Pagamentos realizados lançados só para 2 de 3 operações.')).toBeVisible();
+  await expect(main.locator('.eco-step .eco-gaps').getByText('Pagamentos realizados lançados só para 2 de 3 operações.')).toBeVisible();
   await expect(main.getByText('Resultado parcial',{exact:true})).toBeVisible();
   await expect(main.getByText(/Ainda não é suficiente para o objetivo: 1 de 2 etapas executáveis com resultado; 1 parcial; 1 por executar; 1 sem cobertura no plano/)).toBeVisible();
   await expect(main.getByText(/Houve registro novo depois dela \(pagamento lançado\)/)).toBeVisible();
   await expect(main.getByText(/Não foi possível conferir registros novos de: tarifa lançada/)).toBeVisible();
 
   await main.getByText('Evidência desta etapa').last().click();
-  await expect(main.getByText('financial-costs-v1')).toBeVisible();
+  await expect(main.locator('.eco-step').getByText('Metodologia registrada (financial-costs-v1)')).toBeVisible();
   await expect(main.getByText('a1b2c3d4e5f6…')).toBeVisible();
 
   await main.getByRole('button',{name:'Verificar etapa'}).last().click();
@@ -324,6 +374,47 @@ test('trabalho completo continua como investigação salva: refaz o plano no ser
   expect(JSON.stringify(db.calls)).not.toContain('Um choque de 1 ponto percentual');
   expect(db.calls.length).toBe(2);
   expect(calls.asks.length).toBe(1);
+});
+
+test('explorador de evidências: fontes por natureza, metodologias com nome legível, lacunas e etapas sob premissas anteriores',async({page})=>{
+  await setup(page);
+  const db=await mockInvestigations(page);
+  await openSaved(page);
+  const main=page.locator('#main');
+  await main.getByLabel('Título').fill('Custos do semestre');
+  await main.getByRole('button',{name:'Abrir investigação'}).click();
+  await expect(main.getByText('Nenhuma etapa ainda')).toBeVisible();
+  await expect(main.getByText('Explorador de evidências')).toHaveCount(0);
+  expect(await main.innerText()).not.toMatch(/\bnull\b|\bundefined\b/);
+  await main.getByRole('button',{name:'Planejar investigação'}).click();
+  await main.getByRole('button',{name:'Executar',exact:true}).click();
+  await expect(main.getByRole('heading',{name:'Explorador de evidências'})).toBeVisible();
+  await expect(main.getByText('2 etapas registradas · 2 fontes · 1 metodologia · 1 lacuna distinta.')).toBeVisible();
+  const sources=main.locator('[data-evidence="sources"]');
+  await sources.locator('summary').click();
+  await expect(sources.getByRole('heading',{name:'Observadas (1)'})).toBeVisible();
+  await expect(sources.getByRole('heading',{name:'Calculadas (1)'})).toBeVisible();
+  await expect(sources.getByRole('link',{name:'Pagamentos realizados'})).toHaveAttribute('href','/finance/portfolio.html');
+  await expect(sources.getByText('etapa 2')).toBeVisible();
+  const methods=main.locator('[data-evidence="methodologies"]');
+  await methods.locator('summary').click();
+  // Identificador sem nome cadastrado: aparece como registrado, sem descrição inventada.
+  await expect(methods.getByText('Metodologia registrada')).toBeVisible();
+  const gaps=main.locator('[data-evidence="gaps"]');
+  await expect(gaps.getByText('Pagamentos realizados lançados só para 2 de 3 operações.')).toBeVisible();
+  await expect(gaps.getByText(/etapa 2/)).toBeVisible();
+  await expect(main.getByText(/foi executada sob premissas anteriores/)).toHaveCount(0);
+  // As premissas mudam depois: as etapas gravadas passam a ser histórico, e o explorador diz isso.
+  db.premisesVersion=2;
+  await main.getByRole('button',{name:'Voltar à lista'}).click();
+  await main.getByRole('button',{name:/Custos do semestre/}).first().click();
+  await expect(main.getByText(/Etapas 1 e 2 foram executadas sob premissas anteriores às vigentes: vale como histórico, não como o estado atual\./)).toBeVisible();
+  await expect(main.locator('[data-evidence="gaps"]').getByText(/só em etapa de premissas anteriores/)).toBeVisible();
+  const text=await main.innerText();
+  expect(text).not.toMatch(UUID);
+  expect(text).not.toMatch(ISO_TIMESTAMP);
+  expect(text).not.toMatch(/\b(get_|compare_|plan_investigation|no_coverage|source_id)\b/);
+  expect(text).not.toMatch(/\bnull\b|\bundefined\b/);
 });
 
 test('investigações salvas: conflito de versão recarrega em vez de sobrescrever',async({page})=>{
@@ -502,4 +593,36 @@ test('compara investigações com evidência e mostra o motivo quando não são 
   await main.getByRole('button', { name: 'Comparar investigações' }).click();
   await expect(main.getByText('Períodos de custos diferentes.')).toBeVisible();
   expect(requestBody).toMatchObject({ reference_id: INV, reference_seq: 2, compared_id: other, compared_version: 3, compared_seq: 2 });
+  await expect(main.getByTestId('briefing-with-comparison')).toHaveCount(0);
+});
+
+test('investigação consolidada: o briefing com a comparação leva só os identificadores; o servidor refaz a comparação', async ({ page }) => {
+  await setup(page);
+  const db = await mockInvestigations(page);
+  const other = '00000000-0000-4000-8000-0000000000a8';
+  db.rows = [{ id: INV, title: 'Custos do semestre', objective_kind: 'costs', as_of: '2026-12-14', state: 'open', updated_at: '2026-12-14T12:05:00Z' }, { id: other, title: 'Custos anteriores', objective_kind: 'costs', as_of: '2026-11-14', state: 'open', updated_at: '2026-11-14T12:05:00Z' }];
+  db.steps = [costStep];
+  db.state = 'consolidated';
+  let requestBody;
+  await page.route('**/api/finance/economic-investigations**', async route => {
+    const req = route.request(), url = new URL(req.url());
+    if (req.method() === 'GET' && url.searchParams.get('investigation_id') === other) return route.fulfill({ status: 200, json: { investigation: { id: other, version: 3 }, steps: [costStep] } });
+    if (url.pathname.endsWith('/compare')) {
+      requestBody = req.postDataJSON();
+      return route.fulfill({ status: 200, json: { comparison: { comparable: false, reasons: ['Períodos de custos diferentes.'], evidence: [{title:'Custos do semestre', as_of:'2026-12-14', premises_version:1, seq:2, result_hash:HASH, sources:[]}, {title:'Custos anteriores', as_of:'2026-11-14', premises_version:1, seq:2, result_hash:HASH, sources:[]}], methodology:'financial-cost-observed-v1', gaps:[[],[]], metrics:[], note:'Sem atribuição de causa.' } } });
+    }
+    return route.fallback();
+  });
+  await openSaved(page);
+  const main = page.locator('#main');
+  await main.getByRole('button', { name: 'Custos do semestre' }).click();
+  await expect(main.getByLabel('Etapa comparada').locator('option')).toHaveCount(1);
+  await main.getByRole('button', { name: 'Comparar investigações' }).click();
+  await expect(main.getByText('Períodos de custos diferentes.')).toBeVisible();
+  expect(requestBody).toMatchObject({ reference_id: INV, reference_seq: 2, compared_id: other, compared_version: 3, compared_seq: 2 });
+  const link = main.getByTestId('briefing-with-comparison');
+  await expect(link).toHaveText('Briefing de decisão com esta comparação (.md)');
+  const href = new URL(await link.getAttribute('href'), 'https://x.example');
+  expect(href.pathname).toBe('/api/finance/economic-investigations');
+  expect(Object.fromEntries(href.searchParams)).toEqual({ organization_id: ORG, investigation_id: INV, format: 'briefing-markdown', reference_seq: '2', compared_id: other, compared_version: '3', compared_seq: '2' });
 });

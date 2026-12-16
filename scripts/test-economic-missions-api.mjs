@@ -709,6 +709,29 @@ await step('investigação → missão: proposta com proveniência atestada pelo
   const read = await call(VIEWER, 'GET', `economic-missions?organization_id=${ORG}&mission_id=${invMission.id}`);
   assert.equal(read.body.mission.origin.investigation.id, inv.id, 'proveniência legível pela leitura da missão');
 });
+await step('investigação ↔ missão: só a proveniência persistida liga missão e investigação (detalhe e briefing)', async () => {
+  // Detalhe da investigação: missões originadas dela, sob o JWT do usuário.
+  const d = await invDetail(inv.id, VIEWER);
+  assert.ok(Array.isArray(d.missions), JSON.stringify(d.missions));
+  assert.deepEqual(d.missions.map((m) => m.id), [invMission.id], 'só a missão cuja origem atestada é esta investigação');
+  assert.equal(d.missions[0].state, 'proposed'); assert.equal(Number(d.missions[0].step_seq), cdiSeq);
+  // Outra investigação da MESMA entidade e mesmo título: a missão não passa a ser dela.
+  const twin = await call(ANALYST, 'POST', 'economic-investigations/create', { organization_id: ORG, legal_entity_id: ENT3, objective_kind: 'debt_service', title: inv.title, as_of: today, premises: invPremises, request_key: crypto.randomUUID() });
+  assert.equal(twin.status, 201, JSON.stringify(twin.body));
+  await invStep(twin.body.investigation.id, 'get_facilities', {});
+  assert.deepEqual((await invDetail(twin.body.investigation.id)).missions, [], 'mesmo título e entidade não criam vínculo');
+  const { investigation: t } = await invDetail(twin.body.investigation.id);
+  const c = await call(ANALYST, 'POST', 'economic-investigations/transition', { organization_id: ORG, investigation_id: t.id, version: t.version, action: 'consolidate' });
+  assert.equal(c.status, 200, JSON.stringify(c.body));
+  // Briefing exportado: texto, não JSON.
+  const text = '';
+  const req = Object.assign(Readable.from([]), { method: 'GET', url: `/api/finance/economic-investigations?organization_id=${ORG}&investigation_id=${t.id}&format=briefing-markdown`, headers: { 'content-length': '0' } });
+  const res = { statusCode: 200, headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(v) { this.payload = String(v ?? text); } };
+  await handleFinance(req, res, 'economic-investigations', { requireUser: async () => ({ user: { id: VIEWER }, accessToken: jwt(VIEWER), headers: {} }), enforceRateLimit: async () => {} });
+  assert.equal(res.statusCode, 200, res.payload);
+  assert.match(res.payload, /## Decisões pendentes[\s\S]*Da entidade, outra origem — /, 'proposta de outra investigação aparece como da entidade');
+  assert.doesNotMatch(res.payload, /Desta investigação — /, 'nenhuma proposta pertence à investigação gêmea');
+});
 await step('investigação → missão: aprovação humana separada; execução cria só a tarefa interna', async () => {
   assert.equal((await call(MANAGER, 'POST', 'economic-missions/execute', { organization_id: ORG, mission_id: invMission.id })).body.code, 'mission_not_executable', 'sem aprovação não executa');
   assert.equal((await call(ANALYST, 'POST', 'economic-missions/decide', { organization_id: ORG, mission_id: invMission.id, version: invMission.version, plan_hash: invMission.plan_hash, decision: 'approve' })).status, 403, 'proponente/analista não aprova');

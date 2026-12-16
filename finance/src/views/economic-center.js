@@ -240,6 +240,8 @@ export async function economicCenter(ctx) {
   function assistantMessage(result) {
     const nodes = [];
     if (result.state === 'degraded') nodes.push(el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan(result.notice)]));
+    const partial = result.model_view?.truncated_lists?.length || 0;
+    if (partial) nodes.push(el('p', { class: 'callout callout-info compact', 'data-eco-partial-read': '' }, [icon('info', { size: 14 }), textSpan(`O assistente leu só parte de ${partial === 1 ? 'uma lista longa' : `${partial} listas longas`} desta consulta. As tabelas e os totais abaixo vêm completos dos motores; confira-os antes de concluir sobre itens específicos.`)]));
     if (result.answer) {
       nodes.push(el('p', { class: 'eco-summary', text: result.answer.summary }));
       if (result.answer.findings?.length) nodes.push(el('ul', { class: 'eco-findings', role: 'list' }, result.answer.findings.map((f) => el('li', {}, [
@@ -464,8 +466,12 @@ export async function economicCenter(ctx) {
   const wantedEntity = entry.get('entidade');
   if (wantedEntity && [...entitySelect.options].some((o) => o.value === wantedEntity)) { entitySelect.value = wantedEntity; scopeKey = `${entitySelect.value}|${asOf.value}`; }
   if (entry.get('pergunta')) input.value = entry.get('pergunta').slice(0, 2000);
-  // Vindo de uma missão originada de investigação: abre as investigações salvas da mesma entidade.
-  if (entry.get('investigacao') && entitySelect.value === wantedEntity) setMode('saved');
+  // Vindo de uma missão originada de investigação: abre exatamente essa investigação, se for da entidade do link.
+  const wantedInvestigation = String(entry.get('investigacao') ?? '').toLowerCase();
+  if (wantedInvestigation && entitySelect.value === wantedEntity) {
+    setMode('saved');
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(wantedInvestigation)) saved.openLinked(wantedInvestigation, wantedEntity);
+  }
   loadStatus(); loadBriefing();
   return root;
 }

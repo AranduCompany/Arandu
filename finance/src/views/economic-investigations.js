@@ -12,10 +12,12 @@ import {
   freshnessText, uncheckedText, consolidationText, shortHash, needsReload
 } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { PARAM_FORMS, hasParamForm, buildArgs } from '../../../lib/finance/economic-investigation-params.mjs';
+import { buildEvidenceIndex, BASIS_ORDER, BASIS_GROUP_LABEL, methodologyLabel, stepRefs, evidenceSummaryText } from '../../../lib/finance/economic-evidence-index.mjs';
 import { eligibleToRun, runProgressText } from '../../../lib/finance/economic-investigation-run.mjs';
-import { canPropose, thresholdFromForm, proposeReasonText, MISSION_BOUNDARY } from '../../../lib/finance/economic-mission-copy.mjs';
+import { canPropose, thresholdFromForm, proposeReasonText, MISSION_BOUNDARY, missionHref, missionStateLabel } from '../../../lib/finance/economic-mission-copy.mjs';
 
 const RESOURCE = 'economic-investigations';
+const cap = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
 /**
  * @param ctx contexto do portal (api/send)
@@ -107,6 +109,20 @@ export function investigationsPanel({ ctx, scope, declared }) {
       if (mine !== seq) return;
       root.replaceChildren(errorState({ title: 'Não foi possível carregar a investigação', error, onRetry: () => openInvestigation(id) }));
     }
+  }
+
+  // Link de outra tela (missão → investigação de origem): só abre investigação da entidade selecionada, lida sob a
+  // permissão de quem acessa. Fora disso, mostra a lista da entidade com um aviso neutro (não diz se ela existe).
+  async function openLinked(id, entity) {
+    const mine = ++seq;
+    root.replaceChildren(card({ title: 'Investigação', body: [loading('Carregando a investigação…')] }));
+    let result = null;
+    try { result = await ctx.api(`${RESOURCE}?${params({ investigation_id: id })}`); } catch { result = null; }
+    if (mine !== seq) return;
+    if (result?.investigation?.legal_entity_id === entity) { detail = result; renderDetail(); return; }
+    await showList();
+    root.prepend(el('p', { class: 'callout callout-warning compact', 'data-testid': 'investigation-link-unavailable' }, [icon('alert', { size: 14 }),
+      textSpan('A investigação do link não está disponível para esta entidade na sua conta.')]));
   }
 
   const reload = () => openInvestigation(detail.investigation.id);
@@ -212,7 +228,8 @@ export function investigationsPanel({ ctx, scope, declared }) {
       if (!target || !reference.value || !compared.value) { result.replaceChildren(mutedText('Selecione uma etapa em cada investigação.')); return; }
       result.replaceChildren(loading('Comparando evidências…'));
       try {
-        const { comparison: c } = await ctx.send(`${RESOURCE}/compare`, { organization_id: scope().organization_id, reference_id: info.id, reference_version: info.version, reference_seq: Number(reference.value), compared_id: target.investigation.id, compared_version: target.investigation.version, compared_seq: Number(compared.value) });
+        const chosen = { reference_seq: Number(reference.value), compared_id: target.investigation.id, compared_version: target.investigation.version, compared_seq: Number(compared.value) };
+        const { comparison: c } = await ctx.send(`${RESOURCE}/compare`, { organization_id: scope().organization_id, reference_id: info.id, reference_version: info.version, ...chosen });
         result.replaceChildren(
           el('p', { class: 'callout callout-info compact' }, [textSpan(c.comparable ? (c.classification === 'same_cutoff_revision_possible' ? 'Mesmo corte: a diferença pode refletir alteração ou revisão dos registros.' : 'Cortes diferentes: diferença entre registros, sem atribuição de causa.') : 'Não comparável: não foi calculada diferença.')]),
           ...c.reasons.map((reason) => el('p', { class: 'muted', text: reason })),
@@ -222,7 +239,11 @@ export function investigationsPanel({ ctx, scope, declared }) {
           ...c.evidence.flatMap((e) => (e.sources || []).map((source) => mutedText(`Fonte de ${e.title}: ${source.label || 'Fonte registrada'}`))),
           ...(c.source_changed ? [mutedText('As referências de fonte registradas são diferentes; isso não comprova uma revisão.')] : []),
           ...c.metrics.map((m) => el('p', { text: `${m.label} (${m.currency}): referência ${m.reference} · comparada ${m.compared} · diferença ${m.difference}` })),
-          mutedText(c.note)
+          mutedText(c.note),
+          // O briefing refaz a comparação no servidor a partir dos mesmos identificadores; nenhum valor sai daqui.
+          ...(info.state === 'consolidated' ? [el('a', { class: 'btn btn-secondary', 'data-testid': 'briefing-with-comparison', download: 'briefing-decisao-comparacao.md',
+            href: `/api/finance/${RESOURCE}?${params({ investigation_id: info.id, format: 'briefing-markdown', ...Object.fromEntries(Object.entries(chosen).map(([k, v]) => [k, String(v)])) })}` },
+          [icon('download'), el('span', { class: 'btn-label', text: 'Briefing de decisão com esta comparação (.md)' })])] : [])
         );
       } catch (error) { result.replaceChildren(errorState({ title: 'Não foi possível comparar', error })); }
     };
@@ -257,15 +278,80 @@ export function investigationsPanel({ ctx, scope, declared }) {
       ]
     });
 
-    root.replaceChildren(
+    // Cartões condicionais devolvem null quando não se aplicam; replaceChildren(null) escreveria "null" na tela.
+    root.replaceChildren(...[
       el('div', { class: 'form-actions' }, [button('Voltar à lista', { variant: 'ghost', iconName: 'chevronLeft', onClick: showList })]),
       headCard,
+      missionsCard(detail.missions),
       comparisonCard(info, steps),
       nextCard(info, steps, next),
+      evidenceCard(info, steps),
       card({ title: 'Etapas registradas', subtitle: steps.length ? `${steps.length} etapa(s), da primeira à última` : null, body: [
         steps.length ? el('div', { class: 'eco-steps' }, steps.map((step) => stepArticle(step, staleOf.get(step.seq), info))) : emptyState({ title: 'Nenhuma etapa ainda', iconName: 'layers', compact: true, text: 'Planeje a investigação ou execute uma etapa. Cada etapa fica gravada com o que foi consultado e o que ficou sem cobertura.' })
       ] })
-    );
+    ].filter(Boolean));
+  }
+
+  // Explorador de evidências: índice cruzado do que as etapas gravaram (fontes, metodologias, lacunas, premissas
+  // anteriores). Só reorganiza o registro; não calcula valor, não decide suficiência e não completa o que falta.
+  const SOURCE_LIST_CAP = 12;
+  function evidenceCard(info, steps) {
+    const index = buildEvidenceIndex({ investigation: info, steps });
+    if (!index.summary.steps) return null;
+    const notes = [];
+    if (index.outdated.length) notes.push(el('p', { class: 'callout callout-warning compact' }, [icon('clock', { size: 14 }), textSpan(`${cap(stepRefs(index.outdated.map((o) => o.seq)))} ${index.outdated.length > 1 ? 'foram executadas' : 'foi executada'} sob premissas anteriores às vigentes: vale como histórico, não como o estado atual.`)]));
+    if (index.without_result.length) notes.push(el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan(`Sem resultado: ${index.without_result.map((o) => `${stepRefs([o.seq])} (${statusLabel(o.status)[0].toLowerCase()})`).join('; ')}. O que falta continua declarado como lacuna, nunca como zero.`)]));
+    if (index.without_sources.length) notes.push(mutedText(`Sem fonte registrada em ${stepRefs(index.without_sources.map((o) => o.seq))}.`));
+
+    const sourceGroups = BASIS_ORDER.map((basis) => {
+      const items = index.sources.filter((source) => source.basis === basis);
+      if (!items.length) return null;
+      return el('div', {}, [
+        el('h4', { class: 'impact-subhead', text: `${BASIS_GROUP_LABEL[basis]} (${items.length})` }),
+        el('ul', { class: 'impact-list', role: 'list' }, [
+          ...items.slice(0, SOURCE_LIST_CAP).map((source) => el('li', {}, [
+            source.href && String(source.href).startsWith('/finance/') ? el('a', { href: source.href, text: source.label }) : el('span', { text: source.label }),
+            mutedText(` · ${stepRefs(source.seqs)}${source.collected_at ? ` · coletada em ${formatDate(source.collected_at)}` : ''}${source.status === 'stale' ? ' · defasada' : ''}${source.seqs.length && !source.current_seqs.length ? ' · só em etapa de premissas anteriores' : ''}`, 'span')
+          ])),
+          items.length > SOURCE_LIST_CAP ? el('li', { class: 'muted', text: `e mais ${items.length - SOURCE_LIST_CAP}` }) : null
+        ].filter(Boolean))
+      ]);
+    }).filter(Boolean);
+
+    const sections = [
+      el('details', { class: 'eco-details', 'data-evidence': 'sources' }, [el('summary', { text: `Fontes (${index.sources.length})` }),
+        ...(sourceGroups.length ? sourceGroups : [mutedText('Nenhuma etapa registrou fonte. Sem fonte, o resultado não tem como ser conferido.')])]),
+      el('details', { class: 'eco-details', 'data-evidence': 'methodologies' }, [el('summary', { text: `Metodologias (${index.methodologies.length})` }),
+        index.methodologies.length
+          ? el('ul', { class: 'impact-list', role: 'list' }, index.methodologies.map((m) => el('li', {}, [
+            el('strong', { text: m.label }), mutedText(` (${m.id}) · ${stepRefs(m.seqs)}`, 'span'), m.note ? mutedText(m.note) : null
+          ].filter(Boolean))))
+          : mutedText('Nenhuma etapa declarou metodologia.')]),
+      el('details', { class: 'eco-details', 'data-evidence': 'gaps', ...(index.gaps.length ? { open: '' } : {}) }, [el('summary', { text: `Lacunas (${index.gaps.length})` }),
+        index.gaps.length
+          ? el('ul', { class: 'impact-list', role: 'list' }, index.gaps.map((gap) => el('li', {}, [textSpan(gap.text), mutedText(` · ${stepRefs(gap.seqs)}${gap.current_seqs.length ? '' : ' · só em etapa de premissas anteriores'}`, 'span')])))
+          : mutedText('Nenhuma etapa registrou lacuna. Isso não prova que o dado está completo: veja a suficiência do plano.')])
+    ];
+    return card({ title: 'Explorador de evidências', subtitle: evidenceSummaryText(index), body: [...notes, ...sections] });
+  }
+
+  // Missões originadas desta investigação: só as que o servidor vinculou pela proveniência atestada
+  // (origin.investigation), na mesma entidade. Proposta, aprovação, execução e resultado são coisas diferentes.
+  function missionsCard(missions) {
+    if (missions === undefined) return null;
+    const body = missions === null
+      ? [mutedText('Não foi possível consultar as missões desta investigação agora. Isso não significa que não existam.')]
+      : missions.length
+        ? [el('ul', { class: 'impact-list', role: 'list' }, missions.map((m) => {
+          const href = missionHref(m);
+          return el('li', { 'data-testid': 'investigation-mission' }, [
+            href ? el('a', { href, text: m.objective || 'Missão' }) : el('span', { text: m.objective || 'Missão' }), ' ',
+            tag(missionStateLabel(m.state), 'neutral'),
+            Number.isInteger(Number(m.step_seq)) && m.step_seq !== null ? mutedText(` A partir da etapa ${m.step_seq}.`) : null
+          ].filter(Boolean));
+        })), mutedText('Propor não aprova nada. A aprovação é humana, na missão; a execução só cria a tarefa interna de revisão.')]
+        : [mutedText('Nenhuma missão foi proposta a partir desta investigação.')];
+    return card({ title: 'Missões originadas desta investigação', body });
   }
 
   function nextCard(info, steps, next) {
@@ -450,7 +536,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
         el('dt', { text: 'Executada em' }), el('dd', { text: formatDateTime(step.executed_at) }),
         el('dt', { text: 'Corte' }), el('dd', { text: formatDate(step.as_of || info.as_of) }),
         el('dt', { text: 'Premissas' }), el('dd', { text: `versão ${step.premises_version}${step.premises_version !== info.premises_version ? ' (anterior à atual)' : ''}` }),
-        el('dt', { text: 'Metodologias' }), el('dd', { text: (step.methodologies || []).length ? step.methodologies.join(', ') : 'Não declaradas' }),
+        el('dt', { text: 'Metodologias' }), el('dd', { text: (step.methodologies || []).length ? step.methodologies.map((id) => `${methodologyLabel(id)} (${id})`).join('; ') : 'Não declaradas' }),
         el('dt', { text: 'Registro do resultado' }), el('dd', { text: shortHash(step.result_hash) })
       ]),
       (step.sources || []).length ? el('ul', { class: 'impact-list', role: 'list' }, step.sources.map((source) => el('li', {}, [source.basis ? basisTag(source.basis) : null, ' ', source.href && String(source.href).startsWith('/finance/') ? el('a', { href: source.href, text: source.label }) : textSpan(source.label || 'Fonte')]))) : mutedText('Sem fontes registradas nesta etapa.')
@@ -498,5 +584,5 @@ export function investigationsPanel({ ctx, scope, declared }) {
     } catch (error) { root.replaceChildren(errorState({ title: 'Não foi possível abrir a investigação', error, onRetry: () => startJourney(journey, origin) })); }
   }
 
-  return { node: root, refresh: showList, showing: () => Boolean(detail), startJourney };
+  return { node: root, refresh: showList, showing: () => Boolean(detail), startJourney, openLinked };
 }
