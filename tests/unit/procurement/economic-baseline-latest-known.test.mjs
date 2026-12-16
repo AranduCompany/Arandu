@@ -118,6 +118,16 @@ test('sem look-ahead: captura coletada depois do corte não define a linha de ba
   assert.equal(known.baseline, null);
 });
 
+test('a coleta exibida é a última efetivamente usada na janela do corte', () => {
+  const exact = read({ asOf: FRIDAY, captures: liveShape, baselinePolicy: 'latest_known' });
+  const future = capture({ through: FRIDAY, collectedAt: '2026-10-31T09:00:00.000Z', rate: '0.060000' });
+  const result = read({ asOf: FRIDAY, captures: [...liveShape, future], baselinePolicy: 'latest_known' });
+  assert.deepEqual(result.totals, exact.totals);
+  assert.equal(result.baseline.collected_at, '2026-10-30T22:30:00.000Z');
+  assert.equal(result.baseline.publication_history, 'unknown');
+  assert.equal(result.baseline.observation_digest, exact.baseline.observation_digest);
+});
+
 test('feriado não declarado dentro da janela continua recusando o cálculo; declarado, calcula', () => {
   const holiday = '2026-10-12'; // segunda-feira, feriado nacional sem observação no SGS
   const cap = [capture({ through: '2026-10-29', collectedAt: '2026-10-30T22:30:00.000Z', skip: [holiday] })];

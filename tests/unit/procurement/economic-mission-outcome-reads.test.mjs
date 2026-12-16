@@ -15,14 +15,14 @@ const TASK = '00000000-0000-4000-8000-0000000000b1';
 const FAC = '00000000-0000-4000-8000-0000000000f1';
 const day = (offset) => new Date(Date.now() + offset * 86400000).toISOString();
 
-function roundsFetch(routes) {
+function roundsFetch(routes, contentRange = (body) => `0-${Math.max(body.length - 1, 0)}/${body.length}`) {
   const pending = [];
   const seen = [];
   globalThis.fetch = (url) => new Promise((resolve) => {
     const path = decodeURIComponent(new URL(String(url)).pathname + new URL(String(url)).search);
     seen.push(path);
     const body = routes(path);
-    pending.push(() => resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json', 'content-range': `0-${Math.max(body.length - 1, 0)}/${body.length}` } })));
+    pending.push(() => resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json', 'content-range': contentRange(body, path) } })));
   });
   return { seen, async settle(promise) {
     let done = false, rounds = 0, value;
@@ -64,4 +64,27 @@ test('tarefa que falha não derruba o resultado e não vira tarefa concluída', 
   const { value } = await net.settle(readOutcome('user-jwt', ORG, mission, Promise.reject(new Error('indisponível'))));
   assert.equal(value.attribution.status, 'not_established');
   assert.equal(value.task.status, null); assert.equal(value.task.done, false);
+});
+
+
+test('sem contagem exata no PostgREST, juros visíveis não provam resultado da carteira', async () => {
+  const net = roundsFetch((path) => path.includes('fin_facility_payments') ? [
+    { facility_id: FAC, paid_on: day(-90).slice(0, 10), currency: 'BRL', interest_amount: '300.00' },
+    { facility_id: FAC, paid_on: day(-20).slice(0, 10), currency: 'BRL', interest_amount: '250.00' }
+  ] : routes(path), (body, path) => path.includes('fin_facility_payments') ? '0-1/*' : `0-0/${body.length}`);
+  const mission = { legal_entity_id: ENT, state: 'completed', evidence: { task_id: TASK }, decided_at: day(-60), closed_at: day(-60) };
+  const { value } = await net.settle(readOutcome('user-jwt', ORG, mission, {status:'done'}));
+  assert.equal(value.observed.status, 'not_measured');
+  assert.match(value.observed.reasons.join(' '), /Pagamentos realizados não consultados/);
+  assert.equal(value.review.status, 'insufficient_evidence');
+});
+
+
+test('carteira cortada encerra a leitura antes de buscar pagamentos parciais', async () => {
+  const net = roundsFetch(routes, (body, path) => path.includes('fin_facilities') ? '0-0/2' : `0-0/${body.length}`);
+  const mission = { legal_entity_id: ENT, state: 'completed', evidence: { task_id: TASK }, decided_at: day(-60), closed_at: day(-60) };
+  const { value } = await net.settle(readOutcome('user-jwt', ORG, mission, {status:'done'}));
+  assert.equal(value.observed.status, 'not_measured');
+  assert.match(value.observed.reasons.join(' '), /mais operações CDI/);
+  assert.ok(!net.seen.some((path) => path.includes('fin_facility_payments')));
 });
