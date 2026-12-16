@@ -100,23 +100,10 @@ test('ordem das chaves guardadas no banco não torna a releitura inconsistente',
   assert.equal(compareDivergenceFollowUp({ original, current: reordered }).ok, true);
 });
 
-test('operações homônimas: com id da operação cada uma é comparada separadamente; sem id, a comparação é impossível', () => {
-  const withId = (id, op, month, diff) => ({ ...item(op, month, diff), facility_id: id });
-  const orig = reading([withId('f1', 'Capital de giro', '2026-01', '100.00'), withId('f2', 'Capital de giro', '2026-01', '300.00')], { matched: 10 });
-  const cur = reading([withId('f1', 'Capital de giro', '2026-01', '100.00'), withId('f2', 'Capital de giro', '2026-01', '450.00')], { hash: 'b', matched: 10 });
+test('operações homônimas na mesma moeda e competência não se distinguem: comparação impossível', () => {
+  const orig = reading([item('Capital de giro', '2026-01', '100.00'), item('Capital de giro', '2026-01', '300.00')], { matched: 10 });
+  const cur = reading([item('Capital de giro', '2026-01', '100.00'), item('Capital de giro', '2026-01', '450.00')], { hash: 'b', matched: 10 });
   const result = compareDivergenceFollowUp({ original: orig, current: cur });
-  assert.equal(result.ok, true);
-  assert.deepEqual(result.items.map((row) => row.status).sort(), ['enlarged', 'persistent']);
-  const strip = (r) => ({ ...r, items: r.items.map(({ facility_id: _id, ...rest }) => rest) });
-  const blind = compareDivergenceFollowUp({ original: strip(orig), current: strip(cur) });
-  assert.equal(blind.ok, false);
-  assert.equal(blind.reason, 'ambiguous_operation');
-});
-
-test('leitura original sem id da operação (anterior à inclusão) segue comparável por nome', () => {
-  const orig = reading([item('A', '2026-01', '100.00')], { matched: 10 });
-  const cur = reading([{ ...item('A', '2026-01', '100.00'), facility_id: 'f1' }], { matched: 10 });
-  const result = compareDivergenceFollowUp({ original: orig, current: cur });
-  assert.equal(result.ok, true);
-  assert.equal(result.items[0].status, 'persistent');
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'ambiguous_operation');
 });
