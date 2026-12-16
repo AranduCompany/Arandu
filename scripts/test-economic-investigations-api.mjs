@@ -62,10 +62,12 @@ children.push(pgrst);
 // O cliente do produto fala com /rest/v1 (Supabase); o proxy só remove esse prefixo.
 let capFeeRows = false;
 let capScheduleRows = false;
+let capPaymentRows = false;
 const proxy = http.createServer((req, res) => {
   const path = req.url.replace(/^\/rest\/v1/, '');
   const limited = (capFeeRows && path.includes('fin_fee_observations?select=id,contract_id'))
-    || (capScheduleRows && path.startsWith('/fin_facility_repayments?'));
+    || (capScheduleRows && path.startsWith('/fin_facility_repayments?'))
+    || (capPaymentRows && path.startsWith('/fin_facility_payments?'));
   const upstream = http.request({ host: '127.0.0.1', port, path: limited ? path.replace(/limit=\d+/, 'limit=1') : path, method: req.method, headers: req.headers }, (answer) => { res.writeHead(answer.statusCode, answer.headers); answer.pipe(res); });
   upstream.on('error', () => { res.writeHead(502); res.end(); });
   req.pipe(upstream);
@@ -422,6 +424,73 @@ await step('contagem exata do PostgREST detecta tarifas truncadas abaixo do limi
     assert.equal(partial.body.step.coverage, 'truncated_source');
     assert.equal(partial.body.step.result.data.portfolio_hash, null);
   } finally { capFeeRows = false; }
+});
+
+
+await step('pagamentos volumosos: agregados persistidos, reprodução e detalhe escopado com PostgREST real', async () => {
+  const tool = 'get_realized_payments';
+  const name = 'Operação sintética 90 & CDI';
+  const facility = ID(10090);
+  const foreign = ID(10999), foreignProvider = ID(10998);
+  psql(`insert into public.fin_providers(id,organization_id,name,kind,created_by) values ('${foreignProvider}','${OTHER_ORG}','Banco externo sintético','bank','${OUTSIDER}');
+    insert into public.fin_facilities(id,organization_id,legal_entity_id,provider_id,kind,name,currency,indexer,status,created_by,principal_amount,spread_pct_year)
+    select ('00000000-0000-4000-8000-' || lpad((10000+n)::text,12,'0'))::uuid, '${ORG}', '${ENT}', '${PROVIDER}',
+      'term_loan', 'Operação sintética ' || n || ' & CDI', 'BRL', 'cdi', 'active', '${ADMIN}', 10000.00, 2 from generate_series(1,90) n;
+    insert into public.fin_facilities(id,organization_id,legal_entity_id,provider_id,kind,name,currency,status,created_by,principal_amount)
+    values ('${foreign}','${OTHER_ORG}','${OTHER_ENT}','${foreignProvider}','term_loan','${name}','BRL','active','${OUTSIDER}',10000.00);
+    insert into public.fin_facility_payments(organization_id,legal_entity_id,facility_id,competence,paid_on,currency,principal_amount,interest_amount,
+      source_type,source_reference,evidence_reference,recorded_by,dedupe_key)
+    select '${ORG}','${ENT}',f.id,d::date,d::date,'BRL',100,10,'manual','fixture pagamentos','fixture extrato','${ANALYST}',f.id::text || d::text
+      from public.fin_facilities f cross join generate_series(date_trunc('month', current_date) - interval '5 months', date_trunc('month', current_date), interval '1 month') d
+      where f.organization_id='${ORG}' and f.name like 'Operação sintética %';`);
+  const made = await create(ANALYST, { title: 'Pagamentos em escala', request_key: ID(8320) });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const row = made.body.investigation;
+  const { runInvestigationTool, stepPayload } = await import('../lib/api/domains/finance-economic-investigations.mjs');
+  const raw = await runInvestigationTool({ token: jwt(ANALYST), investigation: row, label: 'Entidade Sintética', tool, args: {} });
+  const rawSize = JSON.stringify({ data: raw.data, blocks: raw.blocks }).length;
+  assert.ok(rawSize > 100000, String(rawSize));
+  const legacy = stepPayload(raw, { tool, legacyOmission: true });
+  assert.deepEqual(legacy.result.data, { omitted: 'size' });
+  const verifiedLegacy = await asServer('fin_economic_investigation_attest_step', { p_actor: ANALYST, p_investigation: row.id, p_version: row.version, p_tool: tool, p_args: {}, p_payload: legacy });
+  const recordedLegacy = await asUser(ANALYST, 'fin_economic_investigation_record_step', { p_attestation: verifiedLegacy });
+  assert.equal(recordedLegacy.status, 200, JSON.stringify(recordedLegacy.body));
+  const send = (version, args) => call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: row.id, version, tool, args });
+  const verify = (seq) => call(ANALYST, 'POST', 'economic-investigations/verify', { organization_id: ORG, investigation_id: row.id, seq });
+  assert.equal((await verify(recordedLegacy.body.seq)).body.outcome, 'reproduced');
+  const portfolio = await send(recordedLegacy.body.version, {});
+  assert.equal(portfolio.status, 201, JSON.stringify(portfolio.body));
+  const stored = portfolio.body.step.result;
+  assert.equal(stored.data.storage_view.version, 1);
+  assert.match(stored.data.storage_view.structured_hash, /^[a-f0-9]{64}$/);
+  assert.equal(stored.data.by_currency[0].entries, 540);
+  assert.equal(stored.data.by_currency[0].components.principal.total, '54000.00');
+  assert.equal(stored.data.by_currency[0].components.interest.total, '5400.00');
+  assert.equal(stored.data.by_currency[0].components.fees.total, null);
+  assert.deepEqual(stored.data.reconciliation.counts, raw.data.reconciliation.counts);
+  assert.deepEqual(stored.blocks, raw.blocks);
+  assert.equal((await verify(portfolio.body.step.seq)).body.outcome, 'reproduced');
+
+  const targeted = await send(portfolio.body.version, { operation: name });
+  assert.equal(targeted.status, 201, JSON.stringify(targeted.body));
+  const detail = targeted.body.step.result.data;
+  assert.deepEqual(detail.operation_scope, { facility_id: facility, operation: name });
+  assert.equal(detail.by_currency[0].entries, 6);
+  assert.equal(detail.by_currency[0].components.interest.total, '60.00');
+  assert.equal(detail.reconciliation.rows.length, 6);
+  const hidden = await send(targeted.body.version, { facility_id: foreign });
+  assert.equal(hidden.status, 201, JSON.stringify(hidden.body));
+  assert.equal(hidden.body.step.status, 'no_coverage');
+  assert.deepEqual(hidden.body.step.result.data, {});
+  capPaymentRows = true;
+  try {
+    const truncated = await send(hidden.body.version, { facility_id: facility });
+    assert.equal(truncated.status, 502, JSON.stringify(truncated.body));
+    assert.equal(truncated.body.code, 'operational_response_truncated');
+  } finally { capPaymentRows = false; }
+  if (process.env.ARANDU_MEASURE_CONTEXT === '1') {
+    console.log(JSON.stringify({ rawSize, legacySize: JSON.stringify(legacy.result).length, storedSize: JSON.stringify(stored).length, persistedPayments: 540, targetedPayments: 6 }));
+  }
 });
 
 proxy.close();

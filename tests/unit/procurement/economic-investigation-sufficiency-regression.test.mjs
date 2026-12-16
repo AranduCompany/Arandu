@@ -53,3 +53,12 @@ test('resultado de outro corte, entidade ou versão não satisfaz a hipótese do
   }
   assert.equal(nextSteps(scope, [specific, exact]).steps[0].outcome, 'complete');
 });
+
+test('pagamentos de uma operação não satisfazem o plano de pagamentos da carteira', () => {
+  const tool = 'get_realized_payments';
+  const specific = { ...plan, result: { data: { steps: [p(tool)] } } };
+  const filtered = run(2, tool, 'ok', { operation: 'Operação sintética' });
+  assert.equal(nextSteps({ premises_version: 1 }, [specific, filtered]).steps[0].outcome, 'pending');
+  const portfolio = run(3, tool, 'ok');
+  assert.equal(nextSteps({ premises_version: 1 }, [specific, filtered, portfolio]).steps[0].latest_seq, 3);
+});

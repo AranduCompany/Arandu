@@ -148,6 +148,41 @@ test('agregados preservam moedas separadas e o limite de leitura da origem', asy
   assert.match(seen.coverage_gaps.join(' '), /mantêm a cobertura informada/);
 });
 
+test('detalhe de uma operação independe do tamanho da carteira e mantém os filtros da fonte', async () => {
+  for (const count of [100, 250, 500, 1000]) {
+    scaleTo(count);
+    const target = state.facilities.at(-1);
+    let seen;
+    const provider = h.scriptedProvider([
+      h.toolCall('get_realized_payments', { operation: target.name }),
+      (options) => { seen = h.lastToolResult(options); return h.answer('Detalhe dos pagamentos da operação solicitada.'); }
+    ]);
+    const result = await ask(provider, `Quanto pagamos de juros na ${target.name}?`);
+    assert.equal(result.state, 'completed');
+    assert.deepEqual(seen.data.operation_scope, { facility_id: target.id, operation: target.name });
+    assert.equal(seen.data.by_currency[0].entries, 6);
+    assert.equal(seen.data.by_currency[0].components.interest.total, '6000.00');
+    assert.equal(seen.data.by_currency[0].components.charges.total, null);
+    assert.equal(seen.data.reconciliation.rows.length, 6);
+    const queries = state.sent.map(({ url }) => new URL(url));
+    assert.ok(queries.find((url) => url.pathname.endsWith('/fin_facilities') && url.searchParams.get('name') === `eq.${target.name}`));
+    for (const resource of ['fin_facility_payments', 'fin_facility_repayments']) {
+      const matched = queries.filter((url) => url.pathname.endsWith(`/${resource}`));
+      assert.equal(matched.length, 1);
+      assert.equal(matched[0].searchParams.get('facility_id'), `eq.${target.id}`);
+      assert.equal(matched[0].searchParams.get('organization_id'), `eq.${ORG}`);
+    }
+    assert.equal(state.writes, 0);
+    if (count >= 500) {
+      const tools = economicAgentTools({ token: 'user-jwt', organizationId: ORG, entityId: ENT, asOf: TODAY });
+      await assert.rejects(tools.get_realized_payments.execute({}), { code: 'di_snapshot_too_large' });
+    }
+    if (process.env.ARANDU_MEASURE_CONTEXT === '1') {
+      console.log(JSON.stringify({ scale: count, bytes: result.trace[0].bytes, requests: queries.length, payment_rows: 6, tool_ms: result.trace[0].duration_ms }));
+    }
+  }
+});
+
 test('100 operações: os agregados de pagamentos permitem concluir as quatro leituras da auditoria', async () => {
   scaleTo(100);
   const names = ['get_realized_payments', 'get_payment_divergences', 'get_financial_performance', 'get_facilities'];

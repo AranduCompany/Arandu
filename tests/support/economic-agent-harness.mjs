@@ -95,7 +95,8 @@ export function installFetch() {
       return new Response(JSON.stringify(entry.url.includes('sgs.433') ? ipcaRows(entry.url) : sgsRows(entry.url)), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
     if (state.failTable && entry.url.includes(state.failTable)) return new Response('erro interno', { status: 500 });
-    const org = new URL(entry.url).searchParams.get('organization_id') || '';
+    const params = new URL(entry.url).searchParams;
+    const equal = (key) => params.get(key)?.startsWith('eq.') ? params.get(key).slice(3) : undefined;
     let body = [];
     if (entry.url.includes('fin_organizations?select=id')) body = entry.url.includes(OTHER_ORG) ? [] : [{ id: ORG, legal_name: 'Grupo Sintético', kind: state.kind }];
     else if (entry.url.includes('fin_legal_entities?select=id,legal_name')) body = state.entities.filter((e) => entry.url.includes(`id=eq.${e.id}`) || !entry.url.includes('&id=eq.'));
@@ -119,7 +120,13 @@ export function installFetch() {
     } else if (entry.url.includes('fin_obligations?select=')) body = state.obligations;
     else if (entry.url.includes('fin_covenants?select=')) body = state.covenants;
     else if (entry.url.includes('fin_contracts?')) body = state.contracts;
-    void org;
+    if (entry.url.includes('fin_facilities?select=id,name,provider_id,currency,indexer')) {
+      body = body.filter((row) => row.organization_id === equal('organization_id') && row.legal_entity_id === equal('legal_entity_id')
+        && (!equal('id') || row.id === equal('id')) && (!equal('name') || row.name === equal('name')));
+    }
+    if (equal('facility_id') && /fin_facility_(payments|repayments)\?/.test(entry.url)) {
+      body = body.filter((row) => row.facility_id === equal('facility_id'));
+    }
     return respond(body, init);
   };
 }
