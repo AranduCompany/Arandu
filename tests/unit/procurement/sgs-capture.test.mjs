@@ -116,3 +116,41 @@ test('cron SGS registra falha parcial de avaliação e ainda processa o próximo
   assert.equal(finishes.find(x=>x.p_run==='sgs_12').p_failed,1);
   assert.equal(res.payload.jobs.economic_missions.status,'succeeded');
 });
+
+test('cron IPCA solicita competências mensais no primeiro dia sem antecipar publicação', async () => {
+  for (const day of ['2024-02-29', '2026-01-16', '2026-02-01', '2026-02-16', '2026-03-31']) {
+    const calls = [], ranges = [];
+    const now = () => new Date(`${day}T12:00:00.000Z`);
+    const res = { setHeader() {}, end(data) { this.payload = JSON.parse(data); } };
+    await handleFinanceJobs({ method: 'GET', headers: { authorization: 'Bearer ' + 's'.repeat(32) } }, res, 'sgs', {
+      env: { CRON_SECRET: 's'.repeat(32) }, databaseReady: () => true, now,
+      fetcher: async (url) => {
+        const u = new URL(url), id = Number(u.pathname.match(/sgs\.(\d+)/)[1]);
+        const from = u.searchParams.get('dataInicial'), through = u.searchParams.get('dataFinal');
+        if (id === 433) {
+          ranges.push({ from, through });
+          // Simula o contrato da API mensal, que exige datas no primeiro dia da competência.
+          if (!from.startsWith('01/') || !through.startsWith('01/')) return new Response('intervalo mensal inválido', { status: 400 });
+          const [y, m] = day.split('-').map(Number);
+          const prev = new Date(Date.UTC(y, m - 2, 1));
+          const date = `01/${String(prev.getUTCMonth() + 1).padStart(2, '0')}/${prev.getUTCFullYear()}`;
+          return Response.json([{ data: date, valor: '0.25' }]);
+        }
+        const date = day.split('-').reverse().join('/');
+        return Response.json([{ data: date, valor: id === 432 ? '15.00' : '0.050000' }]);
+      },
+      rpc: async (name, args) => {
+        calls.push({ name, args });
+        if (name === 'fin_job_begin') return { run_id: args.p_job, lease_token: 'lease' };
+        if (name === 'fin_di_monitor_next' || name === 'fin_economic_mission_intake_next') return null;
+        return true;
+      }
+    });
+    assert.equal(res.payload.jobs[433].status, 'succeeded', JSON.stringify(res.payload.jobs[433]));
+    assert.equal(ranges[0].through, `01/${day.slice(5, 7)}/${day.slice(0, 4)}`);
+    const capture = calls.find(({ name, args }) => name === 'fin_store_sgs_capture' && args.p_capture.series_id === 433).args.p_capture;
+    assert.equal(capture.requested_through, `${day.slice(0, 7)}-01`);
+    assert.equal(capture.rows.length, 1);
+    assert.notEqual(capture.rows[0].data, ranges[0].through, 'não inventa publicação da competência atual');
+  }
+});

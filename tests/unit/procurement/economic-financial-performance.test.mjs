@@ -54,8 +54,11 @@ test('lançamento sem juros numa janela impede variação de juros', () => {
 test('operação presente em só uma janela não tem contribuição comparável', () => {
   const only = payments.filter((p) => p.facility_id === F1 || p.competence < '2026-02-01');
   const r = financialPerformance({ current: analyse(only, '2026-07-01', '2026-12-31'), previous: prev });
-  const rows = r.by_currency[0].cost_components.find((x) => x.component === 'interest').comparison.contribution_by_operation;
-  assert.equal(rows.find((o) => o.operation === 'Prefixado').status, 'not_comparable');
+  const comparison = r.by_currency[0].cost_components.find((x) => x.component === 'interest').comparison;
+  assert.equal(comparison.status, 'not_comparable');
+  assert.match(comparison.reason, /composição/);
+  assert.equal(comparison.contribution_by_operation.find((o) => o.operation === 'Prefixado').status, 'not_comparable');
+  assert.equal(comparison.delta, undefined);
 });
 
 test('janelas sobrepostas ou de duração diferente são recusadas', () => {
@@ -70,4 +73,26 @@ test('sem janela anterior só descreve o realizado; moedas nunca se somam', () =
   assert.equal(r.previous_window, null);
   assert.ok(r.by_currency[0].cost_components.every((x) => !('comparison' in x)));
   assert.equal(r.by_currency.find((c) => c.currency === 'BRL').cost_informed_total, '170.00');
+});
+
+
+test('valores iguais não tornam comparáveis operações diferentes', () => {
+  const one = analyse([pay(F1, '2026-07-01', { interest_amount: '50.00' })], '2026-07-01', '2026-12-31');
+  const another = analyse([pay(F2, '2026-02-01', { interest_amount: '50.00' })], '2026-01-01', '2026-06-30');
+  const row = financialPerformance({ current: one, previous: another }).by_currency[0].cost_components.find(x => x.component === 'interest');
+  assert.equal(row.current, '50.00'); assert.equal(row.previous, '50.00');
+  assert.equal(row.comparison.status, 'not_comparable');
+  assert.equal(row.comparison.delta, undefined);
+});
+
+test('identidade de operação ausente ou duplicada não comprova a composição', () => {
+  for (const by_operation of [
+    [...cur.by_currency[0].by_operation, cur.by_currency[0].by_operation[0]],
+    cur.by_currency[0].by_operation.map((o, i) => i ? o : { ...o, facility_id: null })
+  ]) {
+    const changed = { ...cur, by_currency: [{ ...cur.by_currency[0], by_operation }] };
+    const row = financialPerformance({ current: changed, previous: prev }).by_currency[0].cost_components.find(x => x.component === 'interest');
+    assert.equal(row.comparison.status, 'not_comparable');
+    assert.equal(row.comparison.delta, undefined);
+  }
 });

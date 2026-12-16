@@ -174,6 +174,7 @@ console.log('test-economic-ipca: ok (9 grupos de verificação, referência inde
     const q = new URL(url).searchParams;
     const [fd, fm, fy] = q.get('dataInicial').split('/').map(Number);
     const [td, tm, ty] = q.get('dataFinal').split('/').map(Number);
+    assert.equal(fd, 1); assert.equal(td, 1); // SGS mensal recebe competências no dia 01.
     const out = [];
     for (let y = fy, m = fm; y * 12 + m <= ty * 12 + tm; m === 12 ? (y++, m = 1) : m++) {
       if (y * 12 + m > 2026 * 12 + 11) break; // última competência publicada: 2026-11
@@ -184,6 +185,8 @@ console.log('test-economic-ipca: ok (9 grupos de verificação, referência inde
   };
   const got = await fetchIpcaObservations({ through: '2026-12-14', fetcher, now: () => new Date(at) });
   assert.equal(calls.length, 2);
+  await assert.rejects(fetchIpcaObservations({ through: '2026-12-31', fetcher, now: () => new Date(at) }), /Corte IPCA inválido/);
+  await assert.rejects(fetchIpcaObservations({ through: '2026-02-30', fetcher, now: () => new Date(at) }), /Corte IPCA inválido/);
   assert.ok(calls.every((c) => c.startsWith('https://api.bcb.gov.br/dados/serie/bcdata.sgs.433/dados')));
   assert.equal(got.observations.at(-1).competence, '2026-11');
   assert.ok(got.observations.length >= 20);
