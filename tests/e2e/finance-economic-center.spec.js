@@ -543,7 +543,8 @@ test('investigação: parâmetros declarados na própria etapa e execução coor
   await params.getByLabel('Nome do cenário').nth(1).fill('Alta de 2 pontos');
   await params.getByLabel('Choque (p.p.)').nth(1).fill('2');
   await main.getByRole('button',{name:'Executar com estes valores'}).click();
-  await expect.poll(()=>db.calls.length).toBeGreaterThan(before);
+  await expect.poll(()=>db.calls.length).toBe(before + 2);
+  expect(db.calls.at(-2)).toMatchObject({sub:'steps',body:{tool:'plan_investigation',args:{cdi_scenarios:[{label:'Base',shock_pp:'0'},{label:'Alta de 2 pontos',shock_pp:'2'}]}}});
   expect(db.calls.at(-1)).toMatchObject({sub:'steps',body:{tool:'compare_cdi_scenarios',args:{scenarios:[{label:'Base',shock_pp:'0'},{label:'Alta de 2 pontos',shock_pp:'2'}]}}});
 });
 
