@@ -21,3 +21,9 @@ test('proveniência mostra só o que o servidor gravou, sem identificadores téc
   assert.doesNotMatch(text, /[0-9a-f]{8}-[0-9a-f]{4}/);
   assert.deepEqual(investigationProvenance(null), []);
 });
+
+test('a origem declara a natureza: choque é cenário (hipótese), divergência é observação dos registros', () => {
+  const nature = (link) => investigationProvenance(link).find(([key]) => key === 'Natureza da origem')[1];
+  assert.match(nature({ tool: 'calculate_cdi_impact', step_seq: 1, args: { shock_pp: '1' } }), /hipótese declarada.*não é evento observado/);
+  assert.match(nature({ tool: 'get_payment_divergences', step_seq: 2 }), /observada nos pagamentos/);
+});
