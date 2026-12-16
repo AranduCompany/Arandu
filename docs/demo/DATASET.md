@@ -110,6 +110,21 @@ função (quem registra não revisa). Valores em BRL; nenhuma conversão de moed
 | Documento lido | Cédula do Atlas (PDF fictício com rótulos): fatos extraídos pelo leitor determinístico, aviso prévio, moeda e indexador confirmados | Juliana |
 | Oportunidades | Regras ativas: covenant com prazo, covenant sem dados, waiver vencendo, implantação bloqueada, renovação (90 dias), revisão de performance; o job diário abre as oportunidades | Helena define as regras |
 
+## Investigações salvas (ARA-53)
+
+Abertas pelo Rafael no instante real do seed, com etapas executadas e atestadas
+pelo servidor. Não entram na linha do tempo narrativa. Nenhuma etapa depende de
+modelo de IA nem do CDI do dia.
+
+| Investigação | Entidade | Etapas | Estado |
+| --- | --- | --- | --- |
+| Custos financeiros da unidade logística | Vitta Logística | plano e as seis etapas executáveis: custos observados, pagamentos realizados, divergências de principal, desempenho do custo pago, serviço projetado, operações | Consolidada |
+| Compromissos dos próximos 12 meses | Vitta Foods (controladora) | plano e as cinco etapas executáveis: perfil do principal, serviço projetado, pagamentos realizados, compromissos de liquidez, estrutura de capital; cenários de CDI aguardam hipótese declarada | Em aberto |
+
+O seed não cria missões. Uma missão só nasce de um impacto de CDI com linha de
+base. No dia do corte, essa linha de base depende da captura das 22:30 UTC
+(ARA-54). O seed não usa DI sintético nem retroage datas para contornar isso.
+
 ## Economia (savings) — Valor de procurement
 
 O produto não estima economia sem metodologia explícita. Desde 11/10/2026 o
