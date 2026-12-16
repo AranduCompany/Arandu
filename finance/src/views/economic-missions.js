@@ -229,7 +229,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
     if (origin.investigation) {
       out.push(defs(investigationProvenance(mission.origin.investigation, { formatDate, formatDateTime, who: (id) => who(ctx, id) })));
       // Volta à investigação pela relação gravada na origem (mesma entidade da missão), não por título ou data.
-      out.push(el('p', {}, [el('a', { href: `/finance/economic-center.html?${new URLSearchParams({ entidade: mission.legal_entity_id, investigacao: mission.origin.investigation.id })}`, 'data-testid': 'mission-investigation-link' }, [icon('arrowRight', { size: 14 }), textSpan(' Voltar às investigações salvas da entidade')])]));
+      out.push(el('p', {}, [el('a', { href: `/finance/economic-center.html?${new URLSearchParams({ entidade: mission.legal_entity_id, investigacao: mission.origin.investigation.id })}`, 'data-testid': 'mission-investigation-link' }, [icon('arrowRight', { size: 14 }), textSpan(' Abrir a investigação de origem')])]));
     }
     const priority = missionPriority(mission);
     if (priority) {
