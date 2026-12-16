@@ -207,3 +207,14 @@ Os fatores gravados são impacto, limite, múltiplo, percentual sobre o saldo el
 Instalação limpa, upgrade e rollback com regressão ficam em `scripts/test-database.sh` (passo 27, três bancos).
 
 Estado: M2 no head da PR #462 (run `49169235281`, quatro gates e Demo integration). As PRs #460, #461 e #462 estão integradas. O schema hospedado da Demo está em `financial-demo-pool-integrity-1`. A jornada material e o rollout hospedados permanecem pendentes.
+
+## 11. Missão de divergência de pagamento (ARA-52) e rollback
+
+Segunda categoria, `payment_divergence_review`: origem em etapa reproduzida `get_payment_divergences`, plano `payment-divergence-mission-v1`, único efeito = tarefa interna de revisão. Migration `docs/supabase-financial-divergence-missions.sql` (marcador `financial-divergence-missions-1`); rollback `docs/rollback/supabase-financial-divergence-missions.rollback.sql`, que volta ao marcador `financial-economic-investigation-origins-1`. A diferença é aritmética, não irregularidade: não afirma fraude, cobrança indevida nem economia, e o resultado econômico da categoria não tem metodologia de medição.
+
+**Rollback e histórico.** O rollback recusa (`divergence missions exist; preserve history before rollback`) se existir qualquer missão da categoria, em qualquer estado. Ele nunca apaga histórico. Com missões existentes:
+
+1. Não force o rollback nem apague linhas para passá-lo.
+2. Preserve antes: exporte, com o procedimento de backup do ambiente, `fin_economic_missions` da categoria, seus `fin_events` (`entity_type='economic_mission'`), as tarefas ligadas (`task_id`) e as atestações de leitura. Registre onde ficou e quem custodia.
+3. Prefira não reverter: o código anterior ignora a categoria, mas o CHECK de `kind` só aceita as duas categorias enquanto a migration está aplicada. Reverter só com decisão explícita do proprietário.
+4. Se a reversão for decidida e o histórico preservado, a remoção das linhas da categoria é decisão humana separada, nunca automática, e fora deste rollback.
