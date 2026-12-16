@@ -99,6 +99,15 @@ case "$phase" in
     ;;
   smoke) local_env; timeout 300 node "$here/smoke.mjs" ;;
   materialize-identities) local_env; export ARANDU_DEMO_IMPORT_TARGET=disposable-local; timeout 180 node "$here/materialize-identities.mjs" ;;
+  # ARA-58: ingestão do SGS REAL pela rota existente do cron (a mesma do Vercel), antes dos seeds. Indisponibilidade do BCB é
+  # declarada no relatório (a categoria CDI deixa de ser dada como coberta); falha da rota em si reprova a fase.
+  sgs)
+    local_env; fresh_app
+    http="$(curl -sk --max-time 120 -o "$out/sgs-ingestion.raw.json" -w '%{http_code}' -H "Authorization: Bearer $CRON_SECRET" https://localhost:4443/api/jobs/sgs || true)"
+    [ -f "$out/sgs-ingestion.raw.json" ] || : > "$out/sgs-ingestion.raw.json"
+    node "$here/economic-coverage.mjs" sgs "${http:-000}" "$out/sgs-ingestion.raw.json" "$out/sgs-ingestion.json"
+    ;;
+  coverage) CI_DEMO_SGS_INGESTION="$out/sgs-ingestion.json" node "$here/economic-coverage.mjs" report "$out/seed-check.txt" "$out/economic-coverage.json" ;;
   seed) local_env; fresh_app; timeout 1500 node "$root/scripts/demo/seed.mjs" --reset ;;
   seed-pool)
     local_env; fresh_app
@@ -179,5 +188,5 @@ case "$phase" in
     left="$(docker ps -aq --filter label=com.docker.compose.project=arandu-pilot-local | wc -l)"
     echo "containers restantes do projeto: $left"; [ "$left" = 0 ]
     ;;
-  *) echo "uso: bash scripts/ci-demo/run.sh preflight|images|up|smoke|seed|check|fixture-capture|fixture-restore|e2e <projeto>|journey|platform|adversarial|evidence|down"; exit 2 ;;
+  *) echo "uso: bash scripts/ci-demo/run.sh preflight|images|up|smoke|seed|check|fixture-capture|fixture-restore|e2e <projeto>|journey|platform|adversarial|sgs|coverage|evidence|down"; exit 2 ;;
 esac

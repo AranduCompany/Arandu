@@ -160,6 +160,13 @@ jobs:
           restore-keys: |
             playwright-ubuntu-24.04-${{ runner.arch }}-${{ steps.playwright_version.outputs.version }}-
 
+      # ARA-58: captura oficial real do SGS 12 pela rota existente do cron, antes dos seeds. Indisponibilidade do BCB é
+      # declarada no relatório de cobertura (nunca vira sucesso); falha da própria rota reprova.
+      - name: Phase 2 — Official SGS ingestion through the existing cron route
+        id: sgs
+        timeout-minutes: 4
+        run: bash scripts/ci-demo/run.sh sgs 2>&1 | grep -v '@' | tee "$CI_DEMO_REPORTS/sgs.txt"
+
       # O cache v2 continha SQL não autenticado; executar sempre os cinco seeds.
       - name: Phase 2 — Official baseline and four visitor seeds with coordinated global cron
         id: seed
@@ -170,6 +177,13 @@ jobs:
         id: check
         timeout-minutes: 6
         run: bash scripts/ci-demo/run.sh check 2>&1 | grep -v '@' | tee "$CI_DEMO_REPORTS/seed-check.txt"
+
+      # Cobertura por categoria econômica a partir do seed canônico: divergência é obrigatória; CDI só é dado como coberto com
+      # captura oficial; lacuna é declarada (aviso) e inconsistência reprova.
+      - name: Phase 2 — Economic coverage by category
+        id: coverage
+        timeout-minutes: 2
+        run: bash scripts/ci-demo/run.sh coverage 2>&1 | tee "$CI_DEMO_REPORTS/economic-coverage.txt"
 
       - name: Phase 2 — Verify four fully seeded real visitor workspaces
         id: pool
@@ -259,8 +273,10 @@ jobs:
           IMAGES: ${{ steps.images.outcome }}
           UP: ${{ steps.up.outcome }}
           SMOKE: ${{ steps.smoke.outcome }}
+          SGS_INGESTION: ${{ steps.sgs.outcome }}
           SEED: ${{ steps.seed.outcome }}
           CHECK: ${{ steps.check.outcome }}
+          COVERAGE: ${{ steps.coverage.outcome }}
           POOL: ${{ steps.pool.outcome }}
           PLAYWRIGHT_VERSION: ${{ steps.playwright_version.outcome }}
           INSTALL_CHROMIUM: ${{ steps.install_chromium.outcome }}

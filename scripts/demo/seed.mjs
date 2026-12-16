@@ -40,6 +40,7 @@ import { demoPdf } from './pdf.mjs';
 import { schemaField } from '../../lib/finance/document-intelligence.mjs';
 import { BASELINE_VERSION, isSlug, workspaceEmail, workspacePassword, workspaceSlugFromEmail } from '../../lib/finance/demo-workspaces.mjs';
 import { projectIpcaExposures } from '../../lib/finance/economic-twin-ipca.mjs';
+import { classifyDemoEconomicCoverage, COVERAGE_LINE } from '../../lib/finance/demo-economic-coverage.mjs';
 
 const args = new Set(process.argv.slice(2));
 const MODE = args.has('--check') ? 'check' : args.has('--cleanup') ? 'cleanup' : args.has('--reset') ? 'reset' : 'seed';
@@ -1354,6 +1355,15 @@ async function sanity() {
   const missionStates = cdiMissions.map(row => row.state).sort().join(',');
   const missionsCoherent = (missionStates === '' || (missionStates === 'completed,proposed' && Boolean(cdiMissions.find(row => row.state === 'completed')?.task_id)))
     && divergenceMissions.length === 1 && divergenceMissions[0].state === 'proposed';
+  // Cobertura econômica por categoria (ARA-58): lacuna de captura oficial é declarada, nunca sucesso silencioso. Não é uma
+  // checagem nova (o contrato de sanidade em ops/ci e a equivalência semântica dos seeds ficam como estão): é um relatório.
+  let officialCapture = null;
+  try {
+    const { payload, headers } = await service('fin_di_captures?select=collected_at&series_id=eq.12&order=collected_at.desc&limit=1', { prefer: 'count=exact' });
+    const total = Number(String(headers.get('content-range') || '').split('/')[1]);
+    if (Number.isInteger(total)) officialCapture = { count: total, latest_collected_at: payload?.[0]?.collected_at ?? null };
+  } catch { /* leitura indisponível: a cobertura do CDI fica "desconhecida", nunca zero */ }
+  console.log(COVERAGE_LINE + JSON.stringify(classifyDemoEconomicCoverage({ cdiMissions, divergenceMissions, capture: officialCapture })));
   // Mesmo nome de checagem (contrato de sanidade em ops/ci): as missões da jornada entram na coerência das investigações.
   check('Investigações salvas coerentes com a carteira (custos consolidada, compromissos em aberto)', seededInvestigations && missionsCoherent,
     `${investigationRows.length} investigação(ões); ${investigationRows.map(row => `${row.title}: ${row.state}`).join('; ') || 'nenhuma'}; missões de CDI: ${missionStates || 'nenhuma (sem captura oficial do CDI no seed)'}; divergências: ${divergenceMissions.map(row => row.state).join(',') || 'nenhuma'}`);
