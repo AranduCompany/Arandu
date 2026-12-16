@@ -107,3 +107,22 @@ test('operações homônimas na mesma moeda e competência não se distinguem: c
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'ambiguous_operation');
 });
+
+test('com referência opaca da operação, homônimas são comparadas separadamente', () => {
+  const ref = (r, op, month, diff) => ({ ...item(op, month, diff), operation_ref: r });
+  const orig = reading([ref('op_a', 'Capital de giro', '2026-01', '100.00'), ref('op_b', 'Capital de giro', '2026-01', '300.00')], { matched: 10 });
+  const cur = reading([ref('op_a', 'Capital de giro', '2026-01', '100.00'), ref('op_b', 'Capital de giro', '2026-01', '450.00')], { hash: 'b', matched: 10 });
+  const result = compareDivergenceFollowUp({ original: orig, current: cur });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.items.map((row) => row.status).sort(), ['enlarged', 'persistent']);
+  // A referência não vaza no resultado do acompanhamento.
+  assert.ok(!JSON.stringify(result).includes('op_a'));
+});
+
+test('evidência original sem referência (anterior a ela) segue comparável por nome', () => {
+  const orig = reading([item('A', '2026-01', '100.00')], { matched: 10 });
+  const cur = reading([{ ...item('A', '2026-01', '100.00'), operation_ref: 'op_x' }], { matched: 10 });
+  const result = compareDivergenceFollowUp({ original: orig, current: cur });
+  assert.equal(result.ok, true);
+  assert.equal(result.items[0].status, 'persistent');
+});

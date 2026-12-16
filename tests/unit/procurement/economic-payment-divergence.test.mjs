@@ -52,3 +52,12 @@ test('pagamento sem parcela e sem principal ficam como dado insuficiente', () =>
 test('entrada inválida é recusada', () => {
   assert.equal(investigatePaymentDivergences({}).reason, 'invalid_reconciliation');
 });
+
+test('itens levam referência opaca e estável da operação, nunca o id interno', () => {
+  const r = run([pay('f1', '2026-01-01', '2026-01-15', '900.00'), pay('f2', '2026-01-01', '2026-01-15', '800.00')], [sched('f1', '2026-01-15', '1000.00'), sched('f2', '2026-01-15', '1000.00')]);
+  assert.equal(r.items.length, 2);
+  assert.ok(r.items.every((i) => /^op_[a-f0-9]{20}$/.test(i.operation_ref) && !('facility_id' in i)));
+  assert.notEqual(r.items[0].operation_ref, r.items[1].operation_ref);
+  assert.ok(!JSON.stringify(r).includes('"f1"') && !JSON.stringify(r).includes('"f2"'));
+  assert.equal(r.items[0].operation_ref, run([pay('f1', '2026-01-01', '2026-01-15', '900.00')], [sched('f1', '2026-01-15', '1000.00')]).items[0].operation_ref);
+});
