@@ -123,6 +123,28 @@ scenario('cópia de demo-pool-integrity-1: dez rollbacks versionados em cadeia, 
   assert.equal(fingerprint(dbUrl('arandu_rc_pool')), poolFingerprint, 'origem: mesmo catálogo');
 });
 
+scenario('rollback da memória longitudinal recusa enquanto houver observações e preserva o histórico', () => {
+  const url = copyOf('arandu_rc_pool', 'arandu_rc_t_followup_history');
+  applyForward(url, pendingFrom(ORIGIN_POOL));
+  assert.equal(marker(url), 'financial-mission-followups-1');
+  const rollback = 'docs/rollback/supabase-financial-mission-followups.rollback.sql';
+  // Sem observações o rollback é permitido, mas aqui o objetivo é provar a recusa: uma observação sintética mínima
+  // (réplica desliga gatilhos e chaves só nesta sessão; a linha não passa por nenhuma regra de negócio).
+  const hash = 'a'.repeat(64);
+  must(psql(url, ['-X', '-v', 'ON_ERROR_STOP=1', '-c', `set session_replication_role = replica;
+    insert into public.fin_economic_mission_followups(organization_id, legal_entity_id, mission_id, mission_version, plan_hash, seq, as_of,
+      origin_investigation_id, origin_step_seq, origin_result_hash, methodology, coverage, outcome, impossible_reason, review_status,
+      new_investigation_suggested, comparison, comparison_hash, recorded_by)
+    values (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 1, '${hash}', 1, current_date, gen_random_uuid(), 1, '${hash}',
+      'payment-divergence-followup-v1', 'x', 'impossible', 'not_comparable', 'insufficient_evidence', false, '{}'::jsonb, '${hash}', gen_random_uuid())`]), 'observação sintética');
+  const refused = psql(url, ['-X', '-v', 'ON_ERROR_STOP=1', '-f', path.join(root, rollback)]);
+  assert.notEqual(refused.status, 0, 'rollback com histórico existente deve falhar');
+  assert.match(String(refused.stderr), /mission followups exist; preserve history before rollback/);
+  assert.equal(marker(url), 'financial-mission-followups-1', 'marcador intacto');
+  assert.equal(scalar(url, 'select count(*) from public.fin_economic_mission_followups'), '1', 'histórico preservado');
+  assert.equal(scalar(url, "select to_regprocedure('public.fin_economic_mission_record_followup(uuid,uuid,jsonb,text,jsonb)') is not null"), 't', 'função preservada');
+});
+
 scenario('cadeia completa a partir de arandu-10-1: dez versionados, dois legados e reset só na cópia', () => {
   const url = copyOf('arandu_rc_arandu10', 'arandu_rc_t_mixed');
   const pending = pendingFrom(ORIGIN_ARANDU10);
