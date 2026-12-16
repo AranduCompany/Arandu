@@ -212,3 +212,26 @@ test('em escala, o orçamento de contexto esgota de forma declarada: blocos já 
   assert.ok(bytes <= result.limits.contextBytes, `o contexto concluído (${bytes}) passou do orçamento (${result.limits.contextBytes})`);
   assert.equal(state.writes, 0);
 });
+
+test('divergências recusam cronograma cortado pela origem mesmo abaixo do limite solicitado', async () => {
+  scaleTo(5);
+  state.repayments = state.facilities.map((f, i) => ({
+    facility_id: f.id, schedule_version: 1, due_on: '2026-08-01', principal_amount: '10000.00', id: String(i)
+  }));
+  // A carteira cabe no primeiro retorno; a fonte corta somente o cronograma.
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const response = await originalFetch(url, init);
+    if (!String(url).includes('fin_facility_repayments?')) return response;
+    const rows = await response.json();
+    return new Response(JSON.stringify(rows.slice(0, 1)), { headers: {
+      'content-type': 'application/json', 'content-range': `0-0/${rows.length}`
+    } });
+  };
+  try {
+    const tools = economicAgentTools({ token: 'user-jwt', organizationId: ORG, entityId: ENT, asOf: TODAY });
+    await assert.rejects(tools.get_payment_divergences.execute({}), { code: 'operational_response_truncated' });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
