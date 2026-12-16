@@ -13,6 +13,7 @@ import crypto from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
+import { freeLoopbackPort, LOOPBACK } from './free-port.mjs';
 
 const base = process.env.ARANDU_DATABASE_TEST_URL || 'postgresql://postgres:postgres@localhost:5432/postgres';
 const bin = process.env.POSTGREST_BIN;
@@ -56,8 +57,9 @@ insert into public.fin_contract_versions(contract_id,organization_id,version,eff
 insert into public.fin_facilities(id,organization_id,provider_id,kind,name,created_by,legal_entity_id,contract_id,currency,indexer,spread_pct_year,status,created_at,principal_amount) values ('${FACILITY}','${ORG}','${PROVIDER}','term_loan','CCB CDI','${ADMIN}','${ENT}','${CONTRACT}','BRL','cdi',2,'active','2026-01-01T00:00:00Z',3000000.00);
 insert into public.fin_facility_balances(organization_id,facility_id,as_of,source,recorded_by,outstanding_amount,recorded_at) values ('${ORG}','${FACILITY}','2026-09-30','statement','${ADMIN}',2500000.00,'2026-10-01T09:00:00Z');`);
 
-const port = 30000 + crypto.randomInt(20000);
-const pgrst = spawn(bin, [], { env: { ...process.env, PGRST_DB_URI: dbUrl.replace('postgres:postgres@', `authenticator:${password}@`), PGRST_DB_SCHEMAS: 'public', PGRST_DB_ANON_ROLE: 'anon', PGRST_JWT_SECRET: secret, PGRST_SERVER_PORT: String(port), PGRST_DB_POOL: '4' }, stdio: ['ignore', 'ignore', 'pipe'] });
+// Porta escolhida pelo sistema operacional (scripts/free-port.mjs): sorteio na faixa efêmera colidia com portas em uso.
+const port = await freeLoopbackPort();
+const pgrst = spawn(bin, [], { env: { ...process.env, PGRST_DB_URI: dbUrl.replace('postgres:postgres@', `authenticator:${password}@`), PGRST_DB_SCHEMAS: 'public', PGRST_DB_ANON_ROLE: 'anon', PGRST_JWT_SECRET: secret, PGRST_SERVER_HOST: LOOPBACK, PGRST_SERVER_PORT: String(port), PGRST_DB_POOL: '4' }, stdio: ['ignore', 'ignore', 'pipe'] });
 children.push(pgrst);
 // O stderr do PostgREST precisa ser lido: ele diz se o processo caiu ou só demorou a carregar o schema. Guarda só o final.
 let pgrstLog = ''; let pgrstExit = null;
