@@ -843,6 +843,13 @@ await step('briefing do CFO: missão concluída liga origem, tarefa, revisão e 
   const task = JSON.parse(psql(`select row_to_json(t) from (select t.id, t.status from public.fin_tasks t join public.fin_economic_missions m on m.task_id = t.id where m.id='${invMission.id}') t`));
   assert.equal(done.task_id, task.id); assert.equal(done.task_status, task.status, 'estado da tarefa lido da tarefa vinculada');
   assert.equal(done.review_notes, 1); assert.equal(done.observed_status, 'measured'); assert.equal(done.attribution_status, 'not_established');
+  // Reavaliação (ARA-56): o resumo da Central mostra o mesmo sinal do detalhe da missão (calculado uma vez, no servidor), sem reclassificar o resultado.
+  const reviewed = (await call(VIEWER, 'GET', `economic-missions?organization_id=${ORG}&mission_id=${invMission.id}`)).body.outcome;
+  assert.ok(['review_candidate', 'verify_records', 'no_observed_change', 'insufficient_evidence'].includes(reviewed.review?.status), JSON.stringify(reviewed.review));
+  assert.equal(done.review_status, reviewed.review.status, 'a Central e a missão mostram o mesmo sinal de reavaliação');
+  assert.equal(done.review_text, reviewed.review.text);
+  assert.equal(done.observed_status, reviewed.observed.status, 'o sinal de reavaliação não reclassifica o resultado observado');
+  assert.equal(done.attribution_status, 'not_established', 'reavaliar não atribui benefício');
   for (const m of r.body.pending_decisions) assert.equal(m.entity_scope, m.legal_entity_id === ENT3 ? 'entity' : 'other_entity');
   assert.equal(r.body.pending_decisions_entity, r.body.pending_decisions.filter((m) => m.legal_entity_id === ENT3).length);
 });
