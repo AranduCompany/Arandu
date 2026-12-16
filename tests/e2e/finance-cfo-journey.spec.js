@@ -9,6 +9,7 @@ const ORG='00000000-0000-4000-8000-000000000001';
 const ENT='00000000-0000-4000-8000-0000000000e1';
 const ENT2='00000000-0000-4000-8000-0000000000e2';
 const INV='00000000-0000-4000-8000-0000000000f7';
+const INV_OTHER='00000000-0000-4000-8000-0000000000f9';
 const PENDING='00000000-0000-4000-8000-0000000000a1';
 const OTHER='00000000-0000-4000-8000-0000000000a2';
 const DONE='00000000-0000-4000-8000-0000000000a3';
@@ -52,7 +53,16 @@ async function setup(page,calls=[]){
       {id:'00000000-0000-4000-8000-0000000000b9',title:'Tarefa sem entidade',due_on:null,status:'open',related_type:'economic_mission',related_id:DONE,legal_entity_id:null,created_at:'2026-10-01T14:00:00Z',assignee_id:null}]};
         if(path==='economic-agent/status')data={available:false,notice:'Nenhum modelo de IA está habilitado neste ambiente.'};
     if(path==='economic-agent/briefing')data=briefing;
-    if(path==='economic-investigations')data={investigations:[],objective_kinds:[]};
+    if(path==='economic-investigations'){
+      const id=url.searchParams.get('investigation_id');
+      data=!id?{investigations:[],objective_kinds:[]}
+        :id===INV?{entity:'Entidade Alfa',investigation:{id:INV,organization_id:ORG,legal_entity_id:ENT,objective_kind:'debt_service',title:'Serviço da dívida sob alta do CDI',as_of:'2026-12-14',state:'open',version:3,premises:{},premises_version:2,consolidation:null},
+          steps:[],events:[],freshness:{unchecked:[],steps:[]},next:{planned:false,steps:[]},tools:{},
+          missions:[{id:DONE,legal_entity_id:ENT,state:'completed',objective:plan.objective,task_id:TASK,step_seq:'2'},{id:PENDING,legal_entity_id:ENT,state:'proposed',objective:'Revisar a exposição ao CDI',task_id:null,step_seq:'2'}]}
+        :id===INV_OTHER?{entity:'Entidade Beta',investigation:{id:INV_OTHER,organization_id:ORG,legal_entity_id:ENT2,objective_kind:'costs',title:'Custos da controlada',as_of:'2026-12-14',state:'open',version:1,premises:{},premises_version:1,consolidation:null},steps:[],events:[],freshness:{unchecked:[],steps:[]},next:{planned:false,steps:[]},tools:{},missions:[]}
+        :null;
+      if(!data)return route.fulfill({status:404,contentType:'application/json',body:JSON.stringify({ok:false,code:'investigation_not_found',error:'Investigação não encontrada.'})});
+    }
     if(path==='economic-missions'){
       const entity=url.searchParams.get('legal_entity_id');
       data=url.searchParams.has('mission_id')
@@ -95,9 +105,18 @@ test('link da Central abre a missão certa, com tarefa, revisão, resultado e vo
   await expect(item.getByText('Benefício atribuível à missão')).toBeVisible();
   const back=item.getByTestId('mission-investigation-link');
   await expect(back).toHaveAttribute('href',`/finance/economic-center.html?entidade=${ENT}&investigacao=${INV}`);
+  await expect(back).toHaveText('Abrir a investigação de origem');
   await back.click();
   await expect(page.getByRole('heading',{level:1,name:'Central econômica'})).toBeVisible();
   await expect(page.getByRole('button',{name:'Investigações salvas'})).toHaveAttribute('aria-pressed','true');
+  // A investigação exata, com as missões que ela originou (proveniência persistida), cada uma levando à sua missão.
+  await expect(page.getByRole('heading',{name:'Serviço da dívida sob alta do CDI'})).toBeVisible();
+  const linked=page.getByTestId('investigation-mission');
+  await expect(linked).toHaveCount(2);
+  await expect(linked.nth(0)).toContainText('Concluída: tarefa criada e verificada');
+  await expect(linked.nth(0)).toContainText('A partir da etapa 2.');
+  await expect(linked.nth(1).getByRole('link',{name:'Revisar a exposição ao CDI'})).toHaveAttribute('href',`/finance/economic-impact.html?entidade=${ENT}&missao=${PENDING}`);
+  await expect(page.getByText('Propor não aprova nada. A aprovação é humana, na missão')).toBeVisible();
   const text=await page.locator('#main').innerText();
   expect(text).not.toMatch(UUID);
 });
@@ -112,6 +131,21 @@ test('link para missão fora da entidade ou inexistente não abre nada e não di
   await page.goto(`/finance/economic-impact.html?entidade=00000000-0000-4000-8000-0000000000ee&missao=${DONE}`);
   await expect(page.locator('details[open]')).toHaveCount(1);
   await expect(page.getByTestId('mission-link-unavailable')).toHaveCount(0);
+});
+
+test('link de investigação de outra entidade ou inexistente não abre a investigação',async({page})=>{
+  await setup(page);
+  // Investigação existente, mas de outra entidade que a do link.
+  await page.goto(`/finance/economic-center.html?entidade=${ENT}&investigacao=${INV_OTHER}`);
+  await expect(page.getByTestId('investigation-link-unavailable')).toHaveText('A investigação do link não está disponível para esta entidade na sua conta.');
+  await expect(page.getByRole('heading',{name:'Custos da controlada'})).toHaveCount(0);
+  // Inexistente: o mesmo aviso, sem dizer se existe.
+  await page.goto(`/finance/economic-center.html?entidade=${ENT}&investigacao=00000000-0000-4000-8000-0000000000fe`);
+  await expect(page.getByTestId('investigation-link-unavailable')).toBeVisible();
+  // Identificador inválido: nem consulta; só a lista.
+  await page.goto(`/finance/economic-center.html?entidade=${ENT}&investigacao=abc`);
+  await expect(page.getByRole('button',{name:'Investigações salvas'})).toHaveAttribute('aria-pressed','true');
+  await expect(page.getByTestId('investigation-link-unavailable')).toHaveCount(0);
 });
 
 test('tarefa criada pela missão volta à missão, na entidade da própria tarefa',async({page})=>{

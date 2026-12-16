@@ -464,8 +464,12 @@ export async function economicCenter(ctx) {
   const wantedEntity = entry.get('entidade');
   if (wantedEntity && [...entitySelect.options].some((o) => o.value === wantedEntity)) { entitySelect.value = wantedEntity; scopeKey = `${entitySelect.value}|${asOf.value}`; }
   if (entry.get('pergunta')) input.value = entry.get('pergunta').slice(0, 2000);
-  // Vindo de uma missão originada de investigação: abre as investigações salvas da mesma entidade.
-  if (entry.get('investigacao') && entitySelect.value === wantedEntity) setMode('saved');
+  // Vindo de uma missão originada de investigação: abre exatamente essa investigação, se for da entidade do link.
+  const wantedInvestigation = String(entry.get('investigacao') ?? '').toLowerCase();
+  if (wantedInvestigation && entitySelect.value === wantedEntity) {
+    setMode('saved');
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(wantedInvestigation)) saved.openLinked(wantedInvestigation, wantedEntity);
+  }
   loadStatus(); loadBriefing();
   return root;
 }

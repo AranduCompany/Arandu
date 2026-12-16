@@ -525,4 +525,36 @@ test('compara investigações com evidência e mostra o motivo quando não são 
   await main.getByRole('button', { name: 'Comparar investigações' }).click();
   await expect(main.getByText('Períodos de custos diferentes.')).toBeVisible();
   expect(requestBody).toMatchObject({ reference_id: INV, reference_seq: 2, compared_id: other, compared_version: 3, compared_seq: 2 });
+  await expect(main.getByTestId('briefing-with-comparison')).toHaveCount(0);
+});
+
+test('investigação consolidada: o briefing com a comparação leva só os identificadores; o servidor refaz a comparação', async ({ page }) => {
+  await setup(page);
+  const db = await mockInvestigations(page);
+  const other = '00000000-0000-4000-8000-0000000000a8';
+  db.rows = [{ id: INV, title: 'Custos do semestre', objective_kind: 'costs', as_of: '2026-12-14', state: 'open', updated_at: '2026-12-14T12:05:00Z' }, { id: other, title: 'Custos anteriores', objective_kind: 'costs', as_of: '2026-11-14', state: 'open', updated_at: '2026-11-14T12:05:00Z' }];
+  db.steps = [costStep];
+  db.state = 'consolidated';
+  let requestBody;
+  await page.route('**/api/finance/economic-investigations**', async route => {
+    const req = route.request(), url = new URL(req.url());
+    if (req.method() === 'GET' && url.searchParams.get('investigation_id') === other) return route.fulfill({ status: 200, json: { investigation: { id: other, version: 3 }, steps: [costStep] } });
+    if (url.pathname.endsWith('/compare')) {
+      requestBody = req.postDataJSON();
+      return route.fulfill({ status: 200, json: { comparison: { comparable: false, reasons: ['Períodos de custos diferentes.'], evidence: [{title:'Custos do semestre', as_of:'2026-12-14', premises_version:1, seq:2, result_hash:HASH, sources:[]}, {title:'Custos anteriores', as_of:'2026-11-14', premises_version:1, seq:2, result_hash:HASH, sources:[]}], methodology:'financial-cost-observed-v1', gaps:[[],[]], metrics:[], note:'Sem atribuição de causa.' } } });
+    }
+    return route.fallback();
+  });
+  await openSaved(page);
+  const main = page.locator('#main');
+  await main.getByRole('button', { name: 'Custos do semestre' }).click();
+  await expect(main.getByLabel('Etapa comparada').locator('option')).toHaveCount(1);
+  await main.getByRole('button', { name: 'Comparar investigações' }).click();
+  await expect(main.getByText('Períodos de custos diferentes.')).toBeVisible();
+  expect(requestBody).toMatchObject({ reference_id: INV, reference_seq: 2, compared_id: other, compared_version: 3, compared_seq: 2 });
+  const link = main.getByTestId('briefing-with-comparison');
+  await expect(link).toHaveText('Briefing de decisão com esta comparação (.md)');
+  const href = new URL(await link.getAttribute('href'), 'https://x.example');
+  expect(href.pathname).toBe('/api/finance/economic-investigations');
+  expect(Object.fromEntries(href.searchParams)).toEqual({ organization_id: ORG, investigation_id: INV, format: 'briefing-markdown', reference_seq: '2', compared_id: other, compared_version: '3', compared_seq: '2' });
 });
