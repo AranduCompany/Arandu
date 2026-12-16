@@ -37,3 +37,12 @@ for (const c of CASES.filter((x) => x.golden.length)) {
   executed += 1;
 }
 console.log(`test-economic-eval-cases: ok (${CASES.length} casos em ${CATEGORIES.length} categorias; ${executed} trajetórias de referência executadas com adapter de teste)`);
+
+// Uma falha antes da pontuação não pode desaparecer do denominador da avaliação.
+const { summarizeEval, EVAL_DIMENSIONS } = await import('./economic-agent-eval-summary.mjs');
+const passingDimensions = Object.fromEntries(EVAL_DIMENSIONS.map((key) => [key, true]));
+const measured = summarizeEval([{ dims: passingDimensions }, { error: 'provider_error' }]);
+assert.equal(measured.dimensions.tool_selection, 0.5);
+assert.equal(measured.unevaluated, 1);
+assert.equal(measured.failures.tool_selection, 0);
+assert.equal(summarizeEval([]).dimensions.tool_selection, null);

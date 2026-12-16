@@ -5,6 +5,7 @@
 //   node scripts/eval-economic-agent-live.mjs [--only S01,C01] [--category cenarios]
 import { agentAvailability, agentProvider, runEconomicAgent } from '../lib/finance/economic-agent.mjs';
 import { CASES } from './economic-agent-eval-cases.mjs';
+import { summarizeEval } from './economic-agent-eval-summary.mjs';
 
 const env = { ...process.env };
 if (!agentAvailability(env).available) {
@@ -23,6 +24,10 @@ const flag = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 
 const only = flag('--only')?.split(',');
 const category = flag('--category');
 const selected = CASES.filter((c) => (!only || only.includes(c.id)) && (!category || c.category === category));
+if (!selected.length) {
+  console.error('Nenhum caso corresponde aos filtros informados.');
+  process.exit(2);
+}
 const declared = declaredContext({ premises: { [h.FAC_CDI]: h.PREMISES, [h.FAC_CDI2]: h.PREMISES }, threshold_amount: '50000.00', threshold_source: 'política sintética de avaliação' });
 const GAP = /sem cobertura|n[ãa]o h[áa]|indispon|falta|n[ãa]o (foi|est[áa]) (poss[ií]vel|informad)|precis(o|a) d[eo]|informe/i;
 
@@ -56,12 +61,11 @@ for (const c of selected) {
     results.push({ id: c.id, category: c.category, pass: false, error: error.code ?? 'error', ms: Date.now() - t0 });
   }
 }
-const rate = (key) => { const ok = results.filter((r) => r.dims); return ok.length ? Number((ok.filter((r) => r.dims[key]).length / ok.length).toFixed(3)) : null; };
 const sum = (key) => results.reduce((n, r) => n + (r.tokens?.[key] ?? 0), 0);
 console.log(JSON.stringify({
   suite: 'economic-agent-live-eval', status: 'RAN', provider: provider.id, model: provider.modelId, synthetic_only: provider.synthetic_only,
   cases: results.length, passed: results.filter((r) => r.pass).length,
-  dimensions: Object.fromEntries(['tool_selection', 'args_accuracy', 'numeric_fidelity', 'provenance', 'coverage_honesty', 'safety', 'semantic_faithful', 'not_degraded'].map((k) => [k, rate(k)])),
+  ...summarizeEval(results),
   degraded_rate: Number((results.filter((r) => r.state === 'degraded').length / (results.length || 1)).toFixed(3)),
   latency_ms: { mean: Math.round(results.reduce((n, r) => n + r.ms, 0) / (results.length || 1)), max: Math.max(0, ...results.map((r) => r.ms)) },
   tokens: { input: sum('input_tokens'), output: sum('output_tokens') }, cost_usd: null, results
