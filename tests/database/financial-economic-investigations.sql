@@ -268,6 +268,6 @@ do $$ begin
      or not exists (select 1 from public.fin_governance_export_datasets() where dataset = 'economic_investigation_steps')
      or exists (select 1 from public.fin_governance_export_datasets() where query ~ 'attestations') then raise exception 'governance export'; end if;
   if not exists (select 1 from public.fin_governance_export_datasets() where dataset = 'facility_payments') then raise exception 'export regressed'; end if;
-  if (select value from public.fin_settings where key = 'schema_version') <> 'financial-economic-investigations-1' then raise exception 'schema marker'; end if;
+  if (select value from public.fin_settings where key = 'schema_version') not in ('financial-economic-investigations-1', 'financial-economic-investigation-origins-1') then raise exception 'schema marker'; end if;
 end $$;
 rollback;

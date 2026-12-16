@@ -345,7 +345,7 @@ const nextAll=[
 ];
 async function mockInvestigations(page,{conflictOnce=false,createConflictOnce=false,loseResponseOnce=false}={}){
   const db={rows:[],steps:[],state:'open',version:1,premisesVersion:1,calls:[],verifyOutcome:'diverged'};
-  const info=()=>({id:INV,organization_id:ORG,legal_entity_id:ENT,objective_kind:'costs',title:'Custos do semestre',as_of:'2026-12-14',state:db.state,version:db.version,premises:{},premises_version:db.premisesVersion,consolidation:db.state==='consolidated'?{steps:db.steps.length,ok:db.steps.filter(s=>s.status==='ok').length,no_coverage:0,error:0,stale_premises:0,results_digest:HASH}:null,cancel_reason:null,created_at:'2026-12-14T11:00:00Z',updated_at:'2026-12-14T12:05:00Z'});
+  const info=()=>({id:INV,organization_id:ORG,legal_entity_id:ENT,objective_kind:db.origin?'event':'costs',title:db.origin?'Evento material do CDI de 13/12/2026':'Custos do semestre',as_of:db.origin?'2026-12-13':'2026-12-14',origin_event_id:db.origin?.event_id??null,origin:db.origin??null,state:db.state,version:db.version,premises:{},premises_version:db.premisesVersion,consolidation:db.state==='consolidated'?{steps:db.steps.length,ok:db.steps.filter(s=>s.status==='ok').length,no_coverage:0,error:0,stale_premises:0,results_digest:HASH}:null,cancel_reason:null,created_at:'2026-12-14T11:00:00Z',updated_at:'2026-12-14T12:05:00Z'});
   let conflict=conflictOnce;
   await page.route('**/api/finance/economic-investigations**',async route=>{
     const request=route.request();
@@ -370,6 +370,12 @@ async function mockInvestigations(page,{conflictOnce=false,createConflictOnce=fa
       db.rows=[{id:INV,objective_kind:body.objective_kind,title:body.title,as_of:body.as_of,state:'open',version:1,premises_version:1,created_at:'2026-12-14T11:00:00Z',updated_at:'2026-12-14T12:05:00Z'}];
       return json(201,{ok:true,created:true,reused:false,investigation:info()});
     }
+    if(sub==='from-event'){
+      const existing=Boolean(db.origin);
+      db.origin={kind:'economic_event',event_id:body.event_id,reference_date:'2026-12-13',capture:'1'.repeat(64),baseline_capture:'2'.repeat(64),exposures:2,threshold_cents:100000,evidence_hash:'3'.repeat(64)};
+      if(!existing)db.rows=[{id:INV,objective_kind:'event',title:'Evento material do CDI de 13/12/2026',as_of:'2026-12-13',state:'open',version:1,premises_version:1,origin_event_id:body.event_id,created_at:'2026-12-14T11:00:00Z',updated_at:'2026-12-14T11:00:00Z'}];
+      return json(existing?200:201,{ok:true,created:!existing,linked:existing?'existing':'created',investigation:info()});
+    }
     if(sub==='steps'){
       if(conflict){conflict=false;db.version+=1;return json(409,{error:'A investigação mudou desde que você a abriu. Recarregue antes de continuar.',code:'investigation_version_conflict'});}
       const step=body.tool==='plan_investigation'?{...planStep,seq:db.steps.length+1}:{...costStep,seq:db.steps.length+1};
@@ -384,6 +390,44 @@ async function mockInvestigations(page,{conflictOnce=false,createConflictOnce=fa
   });
   return db;
 }
+// Evento material → investigação: o vínculo vem do servidor (persistido); a Central mostra o estado e a ação legítima.
+test('evento material: sem investigação oferece abrir, ligada oferece ver, não consultada não oferece nada; abrir planeja o objetivo do evento',async({page})=>{
+  const EV1='00000000-0000-4000-8000-0000000000f1',EV2='00000000-0000-4000-8000-0000000000f2',EV3='00000000-0000-4000-8000-0000000000f3';
+  const event=(id,minute,investigation)=>({id,happened_at:`2026-12-14T11:${minute}:00.000Z`,metadata:{},disposition:{...eventDisposition(null),mission:null},investigation});
+  const material_events=[
+    event(EV1,'05',{status:'none',label:'Sem investigação',tone:'neutral',text:'Ninguém abriu uma investigação deste evento. Abrir não decide nada: analisa o impacto na carteira com a data do evento. Sem investigação não significa sem risco.',investigation:null}),
+    event(EV2,'10',{status:'linked',label:'Investigação concluída',tone:'success',text:'A investigação deste evento foi consolidada.',investigation:{id:INV,legal_entity_id:ENT,state:'consolidated',title:'Evento material do CDI'}}),
+    event(EV3,'15',{status:'unavailable',label:'Investigação não consultada',tone:'neutral',text:'Não foi possível consultar se há investigação deste evento. Tente de novo; isso não indica que não haja.',investigation:null})
+  ];
+  await setup(page,{briefingData:{...briefing,monitor:{enabled:true,note:null},material_events}});
+  const db=await mockInvestigations(page);
+  await open(page);
+  const rows=page.getByTestId('center-material-event');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0).getByText('Sem investigação',{exact:true})).toBeVisible();
+  await expect(rows.nth(0).getByText(/não significa sem risco/)).toBeVisible();
+  await expect(rows.nth(1).getByRole('button',{name:'Ver investigação'})).toBeVisible();
+  await expect(rows.nth(1).getByRole('button',{name:'Abrir investigação'})).toHaveCount(0);
+  await expect(rows.nth(2).getByText('Investigação não consultada')).toBeVisible();
+  await expect(rows.nth(2).getByRole('button',{name:/investigação/i})).toHaveCount(0);
+  const texts=(await rows.allInnerTexts()).join('\n');
+  expect(texts).not.toMatch(UUID); expect(texts).not.toMatch(/linked|unavailable|undefined|null/);
+  // Abrir: o cliente só aponta o evento; organização e entidade vêm do escopo; o plano pedido é o do objetivo "evento".
+  await rows.nth(0).getByRole('button',{name:'Abrir investigação'}).click();
+  const main=page.locator('#main');
+  await expect(main.getByRole('heading',{name:'Evento material do CDI de 13/12/2026'})).toBeVisible();
+  expect(db.calls[0]).toMatchObject({sub:'from-event',body:{organization_id:ORG,legal_entity_id:ENT,event_id:EV1}});
+  expect(Object.keys(db.calls[0].body).sort()).toEqual(['event_id','legal_entity_id','organization_id','request_key']);
+  await expect.poll(()=>db.calls.filter(c=>c.sub==='steps').length).toBe(1);
+  expect(db.calls.find(c=>c.sub==='steps')).toMatchObject({body:{tool:'plan_investigation',args:{goal:'event'}}});
+  // A origem registrada aparece com a ressalva de que o evento não estabelece impacto.
+  const origin=main.getByTestId('investigation-origin');
+  await expect(origin.getByText(/data de referência 13\/12\/2026/)).toBeVisible();
+  await expect(origin.getByText(/impacto sobre a carteira só fica estabelecido/)).toBeVisible();
+  const shown=await origin.innerText();
+  expect(shown).not.toMatch(UUID); expect(shown).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+});
+
 async function openSaved(page){
   await open(page);
   await page.locator('#main').getByRole('button',{name:'Investigações salvas'}).click();
