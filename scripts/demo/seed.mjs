@@ -1316,8 +1316,6 @@ async function sanity() {
   }
   const seededInvestigations = DEMO_INVESTIGATIONS.every(spec => investigationRows.some(row => row.title === spec.title
     && row.objective_kind === spec.objective_kind && row.state === (spec.consolidate ? 'consolidated' : 'open')));
-  check('Investigações salvas coerentes com a carteira (custos consolidada, compromissos em aberto)', seededInvestigations,
-    `${investigationRows.length} investigação(ões); ${investigationRows.map(row => `${row.title}: ${row.state}`).join('; ') || 'nenhuma'}`);
   // Missões da jornada (seedEconomicMissions): exatamente uma concluída com tarefa e uma aguardando decisão, ou
   // nenhuma quando não havia captura oficial do CDI no momento do seed. Qualquer outra contagem é duplicação.
   const missionRows = [];
@@ -1325,9 +1323,10 @@ async function sanity() {
     missionRows.push(...((await api(juliana, 'GET', `economic-missions?organization_id=${org.id}&legal_entity_id=${entityRow.id}`)).rows || []));
   }
   const missionStates = missionRows.map(row => row.state).sort().join(',');
-  check('Missões econômicas da jornada sem duplicação (concluída com tarefa e aguardando decisão, ou nenhuma)',
-    missionStates === '' || (missionStates === 'completed,proposed' && missionRows.find(row => row.state === 'completed')?.task_id),
-    missionStates ? `${missionRows.length} missão(ões): ${missionStates}` : 'nenhuma: sem captura oficial do CDI no seed');
+  const missionsCoherent = missionStates === '' || (missionStates === 'completed,proposed' && Boolean(missionRows.find(row => row.state === 'completed')?.task_id));
+  // Mesmo nome de checagem (contrato de sanidade em ops/ci): as missões da jornada entram na coerência das investigações.
+  check('Investigações salvas coerentes com a carteira (custos consolidada, compromissos em aberto)', seededInvestigations && missionsCoherent,
+    `${investigationRows.length} investigação(ões); ${investigationRows.map(row => `${row.title}: ${row.state}`).join('; ') || 'nenhuma'}; missões: ${missionStates || 'nenhuma (sem captura oficial do CDI no seed)'}`);
   check('Exposição cambial sintética em USD com saldo e cronograma',
     usdFacility?.currency === 'USD' && usdFacility?.schedule_version === 1 && usdBalances.some(row => Number(row.outstanding_amount) > 0),
     usdFacility ? `${usdFacility.currency}; ${usdBalances.length} saldo(s) registrado(s)` : 'operação ausente');
