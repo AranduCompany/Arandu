@@ -8,7 +8,7 @@ const counted = (items) => ({ confirmed_difference: items.filter((i) => i.catego
 // Linhas de conciliação = itens + conciliadas + a vencer; `rows` fixa o total para simular linhas criadas ou removidas.
 const reading = (items, { hash = 'a', matched = 10, notDue = 2, as_of = '2026-06-30', months = 12, ...extra } = {}) => ({
   methodology: 'payment-divergence-v1', truncated: false, as_of, months, evidence_hash: hash.repeat(64), items, counts: counted(items),
-  matched_months: matched, not_yet_due_months: notDue, ...extra });
+  matched_months: matched, not_yet_due_months: notDue, portfolio_hash: 'p'.repeat(64).replace(/p/g, '9'), ...extra });
 
 const original = reading([item('A', '2026-01', '1500.00'), item('B', '2026-02', '-200.00'), item('C', '2026-03', '50.00'), item('D', '2026-04', '10.00'), item('F', '2026-05', '30.00')], { matched: 10 });
 
@@ -125,4 +125,18 @@ test('evidência original sem referência (anterior a ela) segue comparável por
   const result = compareDivergenceFollowUp({ original: orig, current: cur });
   assert.equal(result.ok, true);
   assert.equal(result.items[0].status, 'persistent');
+});
+
+test('carteira alterada entre as leituras impede atribuir item ausente; sem registro, é desconhecida', () => {
+  const o = reading([item('A', '2026-01', '100.00')], { matched: 10, portfolio_hash: 'c'.repeat(64) });
+  const gone = (portfolio_hash) => reading([], { hash: 'b', matched: 11, portfolio_hash });
+  const changed = compareDivergenceFollowUp({ original: o, current: gone('d'.repeat(64)) });
+  assert.equal(changed.portfolio, 'changed');
+  assert.equal(changed.items[0].status, 'insufficient_evidence');
+  const same = compareDivergenceFollowUp({ original: o, current: gone('c'.repeat(64)) });
+  assert.equal(same.portfolio, 'unchanged');
+  assert.equal(same.items[0].status, 'no_longer_observed');
+  const legacy = compareDivergenceFollowUp({ original: reading([item('A', '2026-01', '100.00')], { matched: 10, portfolio_hash: undefined }), current: gone('c'.repeat(64)) });
+  assert.equal(legacy.portfolio, 'unknown');
+  assert.equal(legacy.items[0].status, 'insufficient_evidence');
 });

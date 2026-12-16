@@ -28,7 +28,7 @@ if(!planned.ok)throw new Error('plano sintético inválido');
 const plan=planned.plan;
 
 // Releitura sintética no mesmo corte: `followUp` troca o cenário (registros iguais, ampliada, impossível).
-const original=({months:12,matched_months:3,not_yet_due_months:1,evidence_hash:'e'.repeat(64),...result,items:[{operation:'Equipamentos (sintético)',currency:'BRL',month:'2026-03',category:'confirmed_difference',difference:'1500.00'}],counts:{confirmed_difference:1,explainable_difference:0,insufficient_data:0}});
+const original=({portfolio_hash:'9'.repeat(64),months:12,matched_months:3,not_yet_due_months:1,evidence_hash:'e'.repeat(64),...result,items:[{operation:'Equipamentos (sintético)',currency:'BRL',month:'2026-03',category:'confirmed_difference',difference:'1500.00'}],counts:{confirmed_difference:1,explainable_difference:0,insufficient_data:0}});
 const reread=(items,hash='e')=>({...original,evidence_hash:hash.repeat(64),items,counts:{confirmed_difference:items.length,explainable_difference:0,insufficient_data:0},matched_months:3+(1-items.length)});
 const COVERAGE='recorded_payments_vs_declared_schedule';
 const scenarios={
