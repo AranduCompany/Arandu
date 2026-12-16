@@ -34,7 +34,7 @@ const briefing={ok:true,model_used:false,entity:'Entidade Alfa',as_of:'2026-12-1
     {mission_id:OTHER,legal_entity_id:ENT2,objective:'Revisar a dívida da controlada',entity_scope:'other_entity',origin_label:'Proposta manual',investigation_title:null,priority:null,origin:'manual'}],
   pending_decisions_total:2,pending_decisions_entity:1,in_flight:[],
   recent_results:[
-    {mission_id:DONE,legal_entity_id:ENT,objective:plan.objective,origin_label:'Proposta de investigação',investigation_title:'Serviço da dívida sob alta do CDI',closed_at:'2026-10-01T14:00:00Z',task_id:TASK,task_status:'done',review_notes:1,observed_status:'measured',attribution_status:'not_established'},
+    {mission_id:DONE,legal_entity_id:ENT,objective:plan.objective,origin_label:'Proposta de investigação',investigation_title:'Serviço da dívida sob alta do CDI',closed_at:'2026-10-01T14:00:00Z',task_id:TASK,task_status:'done',review_notes:1,observed_status:'measured',attribution_status:'not_established',review_status:'review_candidate',review_text:'A diferença observada pode ser examinada em revisão humana. Materialidade e atribuição permanecem em aberto.'},
     {mission_id:'00000000-0000-4000-8000-0000000000a4',legal_entity_id:ENT,objective:'Revisar covenants',origin_label:'Proposta manual',investigation_title:null,closed_at:'2026-11-01T14:00:00Z',task_id:null,task_status:null,review_notes:null,observed_status:null,attribution_status:null}],
   suggestions:[],boundary:'Resumo determinístico dos eventos e missões já registrados. Não é recomendação nem previsão.'};
 
@@ -90,6 +90,12 @@ test('Central: decisões desta e de outra entidade, origem na investigação e m
   await expect(done.nth(0)).toContainText('Tarefa interna concluída pela equipe. 1 registro(s) de revisão. Resultado econômico observado: medido nos juros pagos registrados. Benefício atribuível à missão: não comprovado.');
   // Leitura que falhou não vira zero nem "nenhum".
   await expect(done.nth(1)).toContainText('Estado da tarefa não consultado. Resultado econômico: não consultado. Benefício atribuível à missão: não comprovado.');
+  // Reavaliação (ARA-56): o sinal do cálculo aparece ao lado do resultado, sem reclassificá-lo; sem sinal, "não consultada".
+  await expect(done.nth(0).getByTestId('center-result-review')).toContainText('Candidata à reavaliação');
+  await expect(done.nth(0).getByTestId('center-result-review')).toContainText('pode ser examinada em revisão humana');
+  await expect(done.nth(0)).toContainText('Benefício atribuível à missão: não comprovado.');
+  await expect(done.nth(1).getByTestId('center-result-review')).toContainText('Reavaliação não consultada');
+  await expect(done.nth(1).getByTestId('center-result-review')).toContainText('não indica que nada precise ser reavaliado');
   const text=await page.locator('#main').innerText();
   expect(text).not.toMatch(UUID);expect(text).not.toMatch(ISO_TIMESTAMP);
 });
