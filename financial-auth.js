@@ -88,7 +88,7 @@ document.querySelectorAll('[data-finance-auth]').forEach(form => form.addEventLi
     }
     status.textContent = 'Conta ativa. Abrindo o workspace…';
     // Only fixed first-party workspaces are valid return destinations.
-    location.assign(returnTo() || '/finance/index.html');
+    location.assign(returnTo() || '/finance/economic-center.html');
   } catch (error) {
     status.textContent = error.message;
     form.querySelectorAll('input').forEach(input => input.setAttribute('aria-invalid', 'true'));

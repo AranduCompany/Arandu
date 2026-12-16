@@ -89,7 +89,7 @@ test('entrada da Demo: comprador e instituições separados, dados fictícios di
   // Foco no primeiro cartão quando se chega por #demonstracao (troca de persona).
   await expect(buyers.locator('.demo-persona').first()).toBeFocused();
   await buyers.locator('[data-persona="juliana"]').click();
-  await page.waitForURL('**/finance/dashboard.html');
+  await page.waitForURL('**/finance/economic-center.html');
   // Só a chave sai do navegador: nada de e-mail, papel ou workspace.
   expect(posts).toEqual([{ persona: 'juliana' }]);
 });
@@ -180,7 +180,7 @@ test('entrada da Demo: o link que trouxe o visitante vale só para o lado da per
   // Destino fora da regra é ignorado.
   await page.goto(`/login.html?next=${encodeURIComponent('https://evil.example/finance/x.html')}#demonstracao`);
   await page.locator('[data-persona="juliana"]').click();
-  await page.waitForURL('**/finance/dashboard.html');
+  await page.waitForURL('**/finance/economic-center.html');
 });
 
 // ------------------------------------------------------------------------

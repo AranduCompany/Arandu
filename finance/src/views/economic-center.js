@@ -100,7 +100,8 @@ export async function economicCenter(ctx) {
   ctx.header({ title: 'Central econômica', subtitle: 'O que aconteceu, o que pede decisão e o que já foi feito na dívida e no CDI. Os valores vêm dos motores de cálculo; cada análise cita as fontes.' });
   const root = el('div', { class: 'eco-center' });
   if (!entities.available || !entities.rows.length) {
-    root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'layers', text: 'A análise precisa de uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.' }));
+    root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'layers', text: 'A análise precisa de uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.',
+      action: el('a', { class: 'btn btn-secondary btn-sm', href: ctx.href('/finance/dashboard.html'), text: 'Ir para o Painel' }) }));
     return root;
   }
 

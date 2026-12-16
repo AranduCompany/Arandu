@@ -140,13 +140,13 @@ test('login do provedor retorna ao portal atribuído sem redirect externo', asyn
   await page.getByLabel('E-mail corporativo').fill('provedor@example.invalid');
   await page.getByLabel('Senha').fill('example-password');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-  await expect(page).toHaveURL(/\/finance\/index\.html$/);
+  await expect(page).toHaveURL(/\/finance\/economic-center\.html$/);
   // Link compartilhado com o id do registro volta ao registro; query fora da regra não passa.
   for (const [next, landing] of [
     [`/finance/rfq.html?id=${RFQ}`, new RegExp(`/finance/rfq\\.html\\?id=${RFQ}$`)],
-    ['/finance/rfq.html?id=<script>', /\/finance\/index\.html$/],
-    ['//evil.example/finance/rfq.html', /\/finance\/index\.html$/],
-    ['/finance/rfq.html?id=1#x', /\/finance\/index\.html$/]
+    ['/finance/rfq.html?id=<script>', /\/finance\/economic-center\.html$/],
+    ['//evil.example/finance/rfq.html', /\/finance\/economic-center\.html$/],
+    ['/finance/rfq.html?id=1#x', /\/finance\/economic-center\.html$/]
   ]) {
     await page.goto(`/login.html?next=${encodeURIComponent(next)}`);
     await page.getByLabel('E-mail corporativo').fill('provedor@example.invalid');

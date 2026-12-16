@@ -24,7 +24,7 @@ export const PERSONA_GUIDE = {
   nexo: { side: PROVIDER, org: 'Nexo Payments', role: 'Instituição convidada', journey: 'Vê só os convites e as propostas da própria instituição.' }
 };
 
-const DESTINATION = { [BUYER]: '/finance/dashboard.html', [PROVIDER]: '/provider/index.html' };
+const DESTINATION = { [BUYER]: '/finance/economic-center.html', [PROVIDER]: '/provider/index.html' };
 
 /**
  * Roteiro guiado: o ciclo de vida em ordem, cada passo entra como a persona

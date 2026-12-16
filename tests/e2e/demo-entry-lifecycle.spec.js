@@ -70,13 +70,14 @@ test('roteiro de 29/10 pela entrada pública: compra, aprovação, contrato, pó
   const apiErrors = [];
   page.on('response', (r) => { if (r.url().includes('/api/finance/') && r.status() >= 500) apiErrors.push(`${r.status()} ${new URL(r.url()).pathname}`); });
 
-  // 1–2. Entrada, organização, papel e Painel.
-  await enterAs(page, 'juliana', '**/finance/dashboard.html');
+  // 1–2. Entrada pela Central Econômica, organização, papel e Painel.
+  await enterAs(page, 'juliana', '**/finance/economic-center.html');
   const workspace = await buyerOrg(page);
   expect(workspace).toBeTruthy();
   await expect(page.locator('#environment-chip')).toBeVisible();
   await expect(page.locator('.side-user-name')).toHaveText('Juliana Ramos');
   await expect(page.locator('.workspace-switch')).toContainText('Vitta Foods');
+  await page.goto('/finance/dashboard.html'); await settle(page);
   await expect(page.locator('#precisa-de-voce')).toBeVisible();
 
   // 3–5. Necessidade, condições, convites e propostas da nova linha (cenário A).
@@ -100,7 +101,7 @@ test('roteiro de 29/10 pela entrada pública: compra, aprovação, contrato, pó
   await expect(visiblePanel(page)).toContainText(/versão 2|v2/);
 
   // CFO decide a etapa dela; a gestora vê o efeito no Painel.
-  await enterAs(page, 'helena', '**/finance/dashboard.html');
+  await enterAs(page, 'helena', '**/finance/economic-center.html');
   expect(await buyerOrg(page), 'troca de persona mantém o workspace').toBe(workspace);
   await page.goto('/finance/approvals.html'); await settle(page);
   const pending = page.locator('.inbox-row.mine').first();
@@ -113,7 +114,8 @@ test('roteiro de 29/10 pela entrada pública: compra, aprovação, contrato, pó
   await page.getByRole('tab', { name: /Concluídas/ }).click();
   await expect(page.locator('.inbox-row', { hasText: approvalTitle }).first(), 'aprovação persistiu').toBeVisible();
 
-  await enterAs(page, 'juliana', '**/finance/dashboard.html');
+  await enterAs(page, 'juliana', '**/finance/economic-center.html');
+  await page.goto('/finance/dashboard.html'); await settle(page);
   await expect(page.locator('#precisa-de-voce .action-row', { hasText: 'Registrar decisão' }).first()).toBeVisible();
 
   // 8–11. Contrato com origem, implantação, covenants e renovação.
@@ -184,7 +186,7 @@ test('roteiro de 29/10 pela entrada pública: compra, aprovação, contrato, pó
   for (const leak of ['Meridian', '1,27', 'mesa agro']) await expect(page.locator('main')).not.toContainText(leak);
 
   // 24–25. De volta à empresa: a versão 2 chegou e a coleta reflete as duas respostas.
-  await enterAs(page, 'juliana', '**/finance/dashboard.html');
+  await enterAs(page, 'juliana', '**/finance/economic-center.html');
   expect(await buyerOrg(page)).toBe(workspace);
   await openRfq(page, RFQ_OPEN.title);
   await tab(page, 'Propostas').click();
@@ -193,7 +195,7 @@ test('roteiro de 29/10 pela entrada pública: compra, aprovação, contrato, pó
   await expect(page.locator('.task-item', { hasText: title })).toBeVisible();
 
   // Leitor vê a mesma tarefa, sem controle de escrita.
-  await enterAs(page, 'carlos', '**/finance/dashboard.html');
+  await enterAs(page, 'carlos', '**/finance/economic-center.html');
   await page.goto('/finance/tasks.html'); await settle(page);
   await expect(page.locator('.task-item', { hasText: title })).toBeVisible();
   await expect(page.locator('.task-item').getByRole('checkbox')).toHaveCount(0);
