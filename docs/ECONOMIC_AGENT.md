@@ -130,8 +130,24 @@ Consequências, todas declaradas e cobertas por `tests/unit/procurement/economic
 
 - A leitura parcial vira lacuna (ver "Leitura parcial declarada"). Blocos e totais do servidor seguem completos.
 - O orçamento de contexto da conversa é de 120 KB. Com 100 operações, `get_realized_payments`, `get_payment_divergences` e `get_financial_performance` somam 111 KB, e a quarta ferramenta é recusada com `limit_reached: context_limit`: a resposta fica `degraded`, sem texto do modelo, e os blocos já calculados são entregues. Uma conversa que precise de mais ferramentas que isso deve virar investigação salva, em que cada etapa roda uma ferramenta por vez.
+- Na tela (`data-eco-limits`, texto em `lib/finance/economic-degraded-copy.mjs`), a resposta `degraded` por limite ou por consulta que não completou lista o que foi analisado, o que não foi (com o motivo: não coube, limite de consultas, indisponível, sem cobertura), que os blocos seguem válidos sem resumo escrito e a próxima ação (recorte menor ou tentar de novo). Texto descartado por valor sem fonte ou natureza trocada mantém só o aviso próprio.
 - Na investigação salva, cada etapa grava o resultado com orçamento próprio de 100 KB; acima disso grava só a apresentação e declara a lacuna (`finance-economic-investigations.mjs`). Com 100 operações o dado estruturado de `get_realized_payments` (286 KB) passaria desse orçamento. Isso foi lido no código e **não** foi executado ponta a ponta neste ambiente.
 - Não há medição com carteira maior, banco real, hospedagem ou modelo real; nada aqui sustenta afirmação de desempenho em produção.
+
+#### Visão do modelo para pagamentos realizados
+
+Quando a lista por operação ou a lista de conciliação passa de 60 linhas, o modelo recebe os agregados existentes e o aviso de omissão das linhas detalhadas. Totais e componentes por moeda, mês, instituição e indexador, contagens de conciliação, janela, fontes e lacunas da origem continuam na resposta da ferramenta, sujeitos aos limites gerais da visão do modelo. O motor, o resultado estruturado e os blocos da aplicação mantêm os mesmos contratos. As tabelas da aplicação já têm limites próprios. O detalhe omitido pode requerer consulta à fonte autorizada no módulo financeiro; a conversa não oferece uma nova busca por linha nem preserva um snapshot integral por meio desse aviso.
+
+Medição local com o adapter de teste e a fixture sintética de seis pagamentos por operação de `tests/unit/procurement/economic-agent-scale.test.mjs`. A sequência foi pagamentos realizados, divergências, desempenho e operações. A métrica soma os bytes JSON dos resultados aceitos pelo orçamento de 120.000 bytes. As quatro escalas fizeram 14 requisições simuladas por execução, antes e depois.
+
+| Operações | Bytes antes | Bytes depois | Resultados aceitos antes | Resultados aceitos depois |
+|---:|---:|---:|---:|---:|
+| 5 | 45.446 | 45.446 | 4 | 4 |
+| 25 | 94.378 | 72.475 | 4 | 4 |
+| 100 | 111.379 | 68.615 | 3 | 4 |
+| 250 | 111.604 | 68.785 | 3 | 4 |
+
+Em 100 operações, a resposta de pagamentos enviada ao modelo caiu de 77.920 para 22.751 bytes. O motor processou 600 pagamentos em BRL, com R$ 6.000.000,00 de principal, R$ 600.000,00 de juros e tarifas, correção e encargos sem valor informado. O resultado estruturado manteve 290.633 bytes, e os blocos de pagamentos tiveram o mesmo hash nas duas execuções. Passaram a ser omitidas da visão detalhada do modelo as 100 linhas por operação e 600 linhas de conciliação; as contagens continuam disponíveis. A fixture não continha parcelas de cronograma e classificou as 600 linhas de conciliação como principal sem parcela declarada. A degradação por limite continua testada com consultas distintas a divergências. Os números não medem tokens de um provedor real, custo, desempenho hospedado, capacidade do banco nas escalas acima ou completude da persistência.
 
 ### Explorador de evidências
 
