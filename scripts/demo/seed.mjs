@@ -998,7 +998,10 @@ const economicCredits = [
   { name: 'Vitta DEMO — capital de giro CDI', entity: 'parent', provider: 'atlas',
     indexer: 'cdi', amortization: 'sac', spread_pct_year: 2.1, principal: 9600000, months: 12 },
   { name: 'Vitta DEMO — equipamentos prefixados', entity: 'logistics', provider: 'atlas',
-    indexer: 'pre', amortization: 'price', rate_pct_month: 1, principal: 2400000, months: 24 },
+    indexer: 'pre', amortization: 'price', rate_pct_month: 1, principal: 2400000, months: 24,
+    // Divergência sintética EXPLÍCITA (ARA-52): o primeiro pagamento vencido lança principal diferente do cronograma
+    // declarado. É a diferença aritmética entre dois registros; não representa cobrança indevida nem fraude.
+    divergentPayment: { principal_delta: 1800 } },
   { name: 'Vitta DEMO — ponte IPCA', entity: 'logistics', provider: 'atlas',
     indexer: 'ipca', amortization: 'bullet', spread_pct_year: 6, principal: 4200000, months: 3 },
   { name: 'Vitta DEMO — financiamento em dólar', entity: 'parent', provider: 'atlas',
@@ -1083,12 +1086,16 @@ async function seedEconomicPortfolio(parent) {
     // Pagamentos sintéticos das parcelas já vencidas, coerentes com o cronograma e com o extrato de saldo.
     // Só entram componentes conhecidos (juros em CDI/IPCA ficam não informados, nunca zero). Conferidos por outra pessoa.
     if (!credit.missingBalance) {
+      let divergenceApplied = false;
       for (const item of items.filter(row => row.due_on <= isoDate(0) && row.principal_amount > 0)) {
+        const divergent = credit.divergentPayment && !divergenceApplied;
+        divergenceApplied ||= Boolean(divergent);
+        const paidPrincipal = divergent ? Math.round((item.principal_amount + credit.divergentPayment.principal_delta) * 100) / 100 : item.principal_amount;
         const { id: payment_id } = await post(rafael, 'facility-payments', {
           facility_id, competence: `${item.due_on.slice(0, 7)}-01`, paid_on: item.due_on, currency,
           source_type: 'bank_statement', source_reference: `Extrato fictício · ${item.due_on} · ${name}`,
-          evidence_reference: `DEMO sintética · comprovante ${item.due_on}`, schedule_due_on: item.due_on,
-          principal_amount: item.principal_amount, ...(item.interest_amount === null ? {} : { interest_amount: item.interest_amount })
+          evidence_reference: `DEMO sintética · comprovante ${item.due_on}${divergent ? ' · divergência intencional de principal para demonstração' : ''}`, schedule_due_on: item.due_on,
+          principal_amount: paidPrincipal, ...(item.interest_amount === null ? {} : { interest_amount: item.interest_amount })
         });
         await post(helena, 'facility-payments/verify', { payment_id, status: 'verified', reason: 'Conferido com o extrato fictício da DEMO' });
       }
@@ -1191,6 +1198,26 @@ async function seedEconomicMissions(entities) {
   must(pending.mission?.state === 'proposed', 'segunda missão não ficou aguardando decisão');
   log('  · missões: uma concluída (tarefa verificada) e uma aguardando decisão humana');
   return { missions: 2 };
+}
+
+// Missão de revisão de divergências (ARA-52): parte da investigação de custos da unidade logística, que já guarda a
+// etapa get_payment_divergences. A diferença vem do pagamento sintético explícito semeado acima; a proposta passa pela
+// API real (reprodução e atestação no servidor) e fica aguardando decisão humana, sem aprovar nem executar.
+async function seedDivergenceMission(entities) {
+  const { rafael } = people;
+  const title = DEMO_INVESTIGATIONS.find((spec) => spec.entity === 'logistics')?.title;
+  const listed = await api(rafael, 'GET', `economic-investigations?organization_id=${ctx.org}&legal_entity_id=${entities.logistics}`);
+  const row = (listed.investigations || listed.rows || []).find((item) => item.title === title);
+  if (!row) { log('  · missão de divergência não semeada: investigação de custos da unidade logística ausente'); return { missions: 0, reason: 'no_investigation' }; }
+  const read = await api(rafael, 'GET', `economic-investigations?organization_id=${ctx.org}&investigation_id=${row.id}`);
+  const step = (read.steps || []).find((item) => item.tool === 'get_payment_divergences' && item.status === 'ok');
+  if (!step) { log('  · missão de divergência não semeada: etapa de divergências sem resultado'); return { missions: 0, reason: 'no_step' }; }
+  const response = await post(rafael, 'economic-investigations/propose-mission', { organization_id: ctx.org, investigation_id: row.id,
+    investigation_version: read.investigation.version, seq: step.seq, confirm: true,
+    threshold_amount: '1000.00', threshold_source: 'Política de tesouraria da Vitta Foods (DEMO sintética)' });
+  must(response.mission?.kind === 'payment_divergence_review' && response.mission?.state === 'proposed', 'missão de divergência não ficou aguardando decisão');
+  log('  · missão de divergência: uma revisão interna aguardando decisão humana (diferença sintética explícita)');
+  return { missions: 1 };
 }
 
 // ------------------------------------------------------------ sanidade
@@ -1322,11 +1349,14 @@ async function sanity() {
   for (const entityRow of (await api(juliana, 'GET', `entities?organization_id=${org.id}`)).rows || []) {
     missionRows.push(...((await api(juliana, 'GET', `economic-missions?organization_id=${org.id}&legal_entity_id=${entityRow.id}`)).rows || []));
   }
-  const missionStates = missionRows.map(row => row.state).sort().join(',');
-  const missionsCoherent = missionStates === '' || (missionStates === 'completed,proposed' && Boolean(missionRows.find(row => row.state === 'completed')?.task_id));
+  const cdiMissions = missionRows.filter(row => row.kind !== 'payment_divergence_review');
+  const divergenceMissions = missionRows.filter(row => row.kind === 'payment_divergence_review');
+  const missionStates = cdiMissions.map(row => row.state).sort().join(',');
+  const missionsCoherent = (missionStates === '' || (missionStates === 'completed,proposed' && Boolean(cdiMissions.find(row => row.state === 'completed')?.task_id)))
+    && divergenceMissions.length === 1 && divergenceMissions[0].state === 'proposed';
   // Mesmo nome de checagem (contrato de sanidade em ops/ci): as missões da jornada entram na coerência das investigações.
   check('Investigações salvas coerentes com a carteira (custos consolidada, compromissos em aberto)', seededInvestigations && missionsCoherent,
-    `${investigationRows.length} investigação(ões); ${investigationRows.map(row => `${row.title}: ${row.state}`).join('; ') || 'nenhuma'}; missões: ${missionStates || 'nenhuma (sem captura oficial do CDI no seed)'}`);
+    `${investigationRows.length} investigação(ões); ${investigationRows.map(row => `${row.title}: ${row.state}`).join('; ') || 'nenhuma'}; missões de CDI: ${missionStates || 'nenhuma (sem captura oficial do CDI no seed)'}; divergências: ${divergenceMissions.map(row => row.state).join(',') || 'nenhuma'}`);
   check('Exposição cambial sintética em USD com saldo e cronograma',
     usdFacility?.currency === 'USD' && usdFacility?.schedule_version === 1 && usdBalances.some(row => Number(row.outstanding_amount) > 0),
     usdFacility ? `${usdFacility.currency}; ${usdBalances.length} saldo(s) registrado(s)` : 'operação ausente');
@@ -1478,6 +1508,7 @@ async function main() {
     const economicEntities = await profile.phase('seedEconomicPortfolio', () => seedEconomicPortfolio(entity));
     await profile.phase('seedEconomicInvestigations', () => seedEconomicInvestigations(economicEntities));
     await profile.phase('seedEconomicMissions', () => seedEconomicMissions(economicEntities));
+    await profile.phase('seedDivergenceMission', () => seedDivergenceMission(economicEntities));
     const monitorPath = `economic-twin/di-monitor?organization_id=${ctx.org}&legal_entity_id=${entity}`;
     const policy = await post(people.helena, monitorPath, { enabled: false });
     const monitor = await api(people.helena, 'GET', monitorPath);
