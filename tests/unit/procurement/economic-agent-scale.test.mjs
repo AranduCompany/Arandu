@@ -118,3 +118,22 @@ test('o modelo pode citar os números da lacuna sem ser barrado pelo guarda num�
   assert.equal(result.state, 'completed', JSON.stringify(result.numeric_check));
   assert.ok(result.answer?.coverage_gaps?.[0]);
 });
+
+test('em escala, o orçamento de contexto esgota de forma declarada: blocos já calculados ficam, a ferramenta recusada consta e nenhum texto é inventado', async () => {
+  scaleTo(100);
+  const heavy = ['get_realized_payments', 'get_payment_divergences', 'get_financial_performance', 'get_facilities', 'get_liquidity_commitments', 'get_projected_debt_service', 'get_financial_costs'];
+  const provider = h.scriptedProvider([...heavy.map((name) => h.toolCall(name, {})), h.answer('Resposta completa sobre todas as ferramentas.')]);
+  const result = await ask(provider, 'Faça um diagnóstico financeiro completo da empresa.');
+  assert.equal(result.limit_reached, 'context_limit');
+  assert.equal(result.state, 'degraded');
+  assert.match(result.notice, /limite de segurança/);
+  assert.equal(result.answer, null, 'sem conclusão do modelo quando o limite foi atingido');
+  const refused = result.trace.filter((t) => t.status === 'refused');
+  assert.ok(refused.length >= 1 && refused.every((t) => t.code === 'context_limit'));
+  const done = result.trace.filter((t) => t.status === 'ok');
+  assert.ok(done.length >= 3, `esperava várias ferramentas concluídas antes do limite, vieram ${done.length}`);
+  assert.ok(result.blocks.length >= done.length, 'os blocos das ferramentas concluídas continuam entregues');
+  const bytes = done.reduce((n, t) => n + t.bytes, 0);
+  assert.ok(bytes <= result.limits.contextBytes, `o contexto concluído (${bytes}) passou do orçamento (${result.limits.contextBytes})`);
+  assert.equal(state.writes, 0);
+});
