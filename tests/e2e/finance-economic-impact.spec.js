@@ -135,6 +135,28 @@ test('premissa faltando: erro em linha sem enviar, e envio correto recalcula com
   expect(sent.shock_pp).toBe('1');
 });
 
+test('janela do CDI que termina antes da data da leitura declara a defasagem; sem defasagem, a linha não aparece',async({page})=>{
+  const lagged=structuredClone(calculated);
+  lagged.baseline={...lagged.baseline,reference_policy:'latest_known_at_cutoff_v1',reference_lag_business_days:1};
+  lagged.limitations=[...(lagged.limitations||[]),'baseline_reference_precedes_as_of'];
+  await setup(page,{responder:()=>lagged});
+  await openImpact(page);
+  await page.getByRole('button',{name:'Calcular impacto'}).click();
+  const main=page.locator('#main');
+  await expect(main.getByText('Defasagem da referência')).toBeVisible();
+  await expect(main.getByText(/1 dia\(s\) útil\(eis\) antes da data da leitura/)).toBeVisible();
+  const text=await main.innerText();
+  expect(text).not.toMatch(/latest_known|reference_lag|baseline_reference|[0-9a-f]{8}-[0-9a-f]{4}/);
+});
+
+test('leitura sem defasagem não mostra a linha de defasagem',async({page})=>{
+  await setup(page,{responder:()=>calculated});
+  await openImpact(page);
+  await page.getByRole('button',{name:'Calcular impacto'}).click();
+  await expect(page.locator('#main').getByText('Cálculo feito')).toBeVisible();
+  await expect(page.locator('#main').getByText('Defasagem da referência')).toHaveCount(0);
+});
+
 test('expõe a origem contratual e o limite do primeiro período remanescente',async({page})=>{
   const result=structuredClone(calculated);
   const exposure=result.exposures.eligible[0];

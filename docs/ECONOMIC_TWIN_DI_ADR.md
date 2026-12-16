@@ -158,3 +158,18 @@ ou evento material com hashes, horários, política, versão, cobertura, limites
 A chave entidade/captura e o fencing protegem a repetição. O registro de evidência
 não cria missão nem concede autoridade à ARA-43. O consumidor futuro precisará
 revalidar a evidência e as permissões no contrato definitivo.
+
+## Revisão 5 — linha de base com o último DI já publicado no corte (ARA-54)
+
+Observado em 16/12/2026 (consulta só de leitura ao SGS 12, uma amostra): às 22:05 em Brasília de um dia útil, a série ainda terminava no dia útil anterior. A janela da revisão 3 termina no próprio `as_of` e exigia o DI desse dia, que só aparece depois do fechamento: a leitura de impacto, o agente, a investigação e a missão por investigação ficavam sem linha de base (`baseline_capture_incomplete`), e uma captura do dia seguinte não serve ao corte do dia por causa do corte temporal.
+
+Regra (`latest_known_at_cutoff_v1`, usada por `prepareEconomicImpact`): a janela de 21 dias úteis termina no último dia útil, até 5 dias corridos antes do `as_of`, cujo DI já constava de captura coletada até o corte. A conta é a mesma; só muda o dia final da janela.
+
+- A defasagem é declarada: `baseline.reference_policy`, `baseline.reference_lag_business_days` (0 quando o próprio dia já estava publicado: resultado idêntico ao da janela exata), a limitação `baseline_reference_precedes_as_of`, a linha "Defasagem da referência" na tela de impacto, a dica do bloco da Central e `baseline_window.lag_business_days` nos fatos da missão. A janela usada (`window_from` a `window_to`) e o resumo dela já iam na leitura.
+- Sem observação nos últimos 5 dias corridos, a leitura segue indisponível; não há taxa velha nem zero.
+- Sem look-ahead: só entram capturas coletadas até o corte.
+- Feriado nacional não declarado dentro da janela continua recusando o cálculo (a regra "feriado não declarado não é presumido" não mudou); a declaração do calendário segue obrigatória.
+- O monitor fixa a própria data (`baselineAsOf`) e não é afetado.
+- Sem a política (`baselinePolicy: 'exact'`, o padrão do motor puro), o resultado não ganha campo algum.
+
+Não validado: o atraso de publicação vem de uma única amostra e a história de publicação segue `unknown` no replay; o limite de 5 dias corridos é uma escolha conservadora (a do monitor), não uma propriedade da fonte.

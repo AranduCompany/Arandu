@@ -155,6 +155,7 @@ export async function economicImpact(ctx) {
     const rows = [
       ['CDI de referência (anualizado)', base ? ratePercent(base.annual_di_pct) : 'Não informado'],
       ['Janela de referência', base ? `${base.window_business_days} dias úteis, de ${formatDate(base.window_from)} a ${formatDate(base.window_to)}` : 'Não informado'],
+      ...(base?.reference_lag_business_days > 0 ? [['Defasagem da referência', `${base.reference_lag_business_days} dia(s) útil(eis) antes da data da leitura: o CDI mais recente ainda não estava publicado no corte`]] : []),
       ['Coleta do CDI usada', base?.collected_at ? formatDateTime(base.collected_at) : 'Não informado'],
       ['Fonte', base ? base.source : 'Banco Central do Brasil, série do CDI (SGS 12)'],
       ['CDI com o choque', alt ? `${ratePercent(alt.annual_di_pct)} (choque de ${alt.shock_pp} p.p.)` : 'Não calculado']
