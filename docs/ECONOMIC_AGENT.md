@@ -114,6 +114,25 @@ Cadeia: IPCA observado ou hipótese declarada → operação indexada → regra 
 - **Limites**: simulação sob hipóteses, não reproduz contrato específico fora da convenção; saldo registrado é tratado como já atualizado até sua data; tarifas e custos de transação não entram; sem conversão entre moedas; a soma entre canais só ocorre na ferramenta multifatorial, nas condições acima.
 - **Para o Codex (seed da Demo)**: a operação IPCA/bullet da #467 precisa trazer na versão de contrato os termos acima (`ipca_convention: "ipca_monthly_lag_real_12m_v1"`, `ipca_lag_months`, `ipca_negative_policy`), `amortization`, `payment_schedule: "Mensal; sem carência; pagamento: no fim do período"`, `starts_on`/`maturity_on` com mesmo dia, e um saldo posterior ao último vencimento. Sem esses termos a operação aparece como cobertura insuficiente, que também é um estado válido de demonstração.
 
+### Escala: o que foi medido e o que fica declarado
+
+Medido com dados **sintéticos** de 100 operações (36 parcelas e 6 pagamentos por operação), no Supabase simulado do teste; é latência de CPU do motor, não de rede, banco nem modelo. Cada ferramenta sem argumento levou até cerca de 30 ms. O que cresce é o tamanho do que o modelo lê:
+
+| Ferramenta | Dado estruturado | Visão do modelo | Corte declarado |
+|---|---|---|---|
+| `get_realized_payments` | 286 KB | 70 KB (78 KB com a moldura) | sim (por operação e conciliação) |
+| `get_payment_divergences` | 21 KB | 21 KB (23 KB com a moldura) | não |
+| `get_financial_performance` | 15 KB | 10 KB | sim (contribuição por operação) |
+| `get_facilities` | 8 KB | 8 KB | não |
+| `get_projected_debt_service` | 6 KB | 5 KB | sim |
+
+Consequências, todas declaradas e cobertas por `tests/unit/procurement/economic-agent-scale.test.mjs`:
+
+- A leitura parcial vira lacuna (ver "Leitura parcial declarada"). Blocos e totais do servidor seguem completos.
+- O orçamento de contexto da conversa é de 120 KB. Com 100 operações, `get_realized_payments`, `get_payment_divergences` e `get_financial_performance` somam 111 KB, e a quarta ferramenta é recusada com `limit_reached: context_limit`: a resposta fica `degraded`, sem texto do modelo, e os blocos já calculados são entregues. Uma conversa que precise de mais ferramentas que isso deve virar investigação salva, em que cada etapa roda uma ferramenta por vez.
+- Na investigação salva, cada etapa grava o resultado com orçamento próprio de 100 KB; acima disso grava só a apresentação e declara a lacuna (`finance-economic-investigations.mjs`). Com 100 operações o dado estruturado de `get_realized_payments` (286 KB) passaria desse orçamento. Isso foi lido no código e **não** foi executado ponta a ponta neste ambiente.
+- Não há medição com carteira maior, banco real, hospedagem ou modelo real; nada aqui sustenta afirmação de desempenho em produção.
+
 ### Explorador de evidências
 
 Cartão da investigação salva (`lib/finance/economic-evidence-index.mjs`, função pura `buildEvidenceIndex`). Reorganiza o que as etapas gravaram: fontes agrupadas por natureza (observada, declarada, calculada, simulada, inferida e "sem natureza declarada", nunca promovida a observada), metodologias com nome legível (`METHODOLOGY_INFO`; identificador desconhecido aparece como "Metodologia registrada", sem descrição inventada), lacunas distintas com as etapas de origem, etapas sem resultado, etapas sem fonte e etapas executadas sob premissas anteriores às vigentes (histórico, não estado atual). Não calcula valor, não decide suficiência e não completa o que a etapa não registrou: ausência de lacuna não é dado completo. A ordem de entrada não altera o índice. Teste: `tests/unit/procurement/economic-evidence-index.test.mjs`.
