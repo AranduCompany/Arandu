@@ -107,35 +107,57 @@ const poolFingerprint = fingerprint(dbUrl('arandu_rc_pool'));
 scenario('cópia de demo-pool-integrity-1: dez rollbacks versionados em cadeia, origem intacta, reaplicação', () => {
   const url = copyOf('arandu_rc_pool', 'arandu_rc_t_versioned');
   const pending = pendingFrom(ORIGIN_POOL);
-  assert.equal(pending.length, 17);
+  assert.equal(pending.length, 18);
   applyForward(url, pending);
   const plan = planRollbackChain({ pending, origin: ORIGIN_POOL, rollbackSql: (m) => readSql(m.rollback) });
   assert.equal(plan.reset_required, false);
   const trace = executeRollbackChain({ plan, ...ops(url) });
-  assert.equal(trace.length, 17);
+  assert.equal(trace.length, 18);
   assert.ok(trace.every((t) => t.result === 'PASS' && t.observed_after === t.expected_after));
   assert.equal(marker(url), ORIGIN_POOL);
   assert.equal(hasList(url), false, 'fin_negotiation_list removida pelo rollback do rounds-list');
   applyForward(url, pending);
-  assert.equal(marker(url), 'financial-divergence-missions-1', 'reaplicação chega ao alvo');
+  assert.equal(marker(url), 'financial-mission-followups-1', 'reaplicação chega ao alvo');
   assert.equal(hasList(url), true);
   assert.equal(marker(dbUrl('arandu_rc_pool')), ORIGIN_POOL, 'origem intacta');
   assert.equal(fingerprint(dbUrl('arandu_rc_pool')), poolFingerprint, 'origem: mesmo catálogo');
 });
 
+scenario('rollback da memória longitudinal recusa enquanto houver observações e preserva o histórico', () => {
+  const url = copyOf('arandu_rc_pool', 'arandu_rc_t_followup_history');
+  applyForward(url, pendingFrom(ORIGIN_POOL));
+  assert.equal(marker(url), 'financial-mission-followups-1');
+  const rollback = 'docs/rollback/supabase-financial-mission-followups.rollback.sql';
+  // Sem observações o rollback é permitido, mas aqui o objetivo é provar a recusa: uma observação sintética mínima
+  // (réplica desliga gatilhos e chaves só nesta sessão; a linha não passa por nenhuma regra de negócio).
+  const hash = 'a'.repeat(64);
+  must(psql(url, ['-X', '-v', 'ON_ERROR_STOP=1', '-c', `set session_replication_role = replica;
+    insert into public.fin_economic_mission_followups(organization_id, legal_entity_id, mission_id, mission_version, plan_hash, seq, as_of,
+      origin_investigation_id, origin_step_seq, origin_result_hash, methodology, coverage, outcome, impossible_reason, review_status,
+      new_investigation_suggested, comparison, comparison_hash, recorded_by)
+    values (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 1, '${hash}', 1, current_date, gen_random_uuid(), 1, '${hash}',
+      'payment-divergence-followup-v1', 'x', 'impossible', 'not_comparable', 'insufficient_evidence', false, '{}'::jsonb, '${hash}', gen_random_uuid())`]), 'observação sintética');
+  const refused = psql(url, ['-X', '-v', 'ON_ERROR_STOP=1', '-f', path.join(root, rollback)]);
+  assert.notEqual(refused.status, 0, 'rollback com histórico existente deve falhar');
+  assert.match(String(refused.stderr), /mission followups exist; preserve history before rollback/);
+  assert.equal(marker(url), 'financial-mission-followups-1', 'marcador intacto');
+  assert.equal(scalar(url, 'select count(*) from public.fin_economic_mission_followups'), '1', 'histórico preservado');
+  assert.equal(scalar(url, "select to_regprocedure('public.fin_economic_mission_record_followup(uuid,uuid,jsonb,text,jsonb,uuid)') is not null"), 't', 'função preservada');
+});
+
 scenario('cadeia completa a partir de arandu-10-1: dez versionados, dois legados e reset só na cópia', () => {
   const url = copyOf('arandu_rc_arandu10', 'arandu_rc_t_mixed');
   const pending = pendingFrom(ORIGIN_ARANDU10);
-  assert.equal(pending.length, 19);
+  assert.equal(pending.length, 20);
   applyForward(url, pending);
   const plan = planRollbackChain({ pending, origin: ORIGIN_ARANDU10, rollbackSql: (m) => readSql(m.rollback) });
   assert.equal(plan.reset_required, true);
   const trace = executeRollbackChain({ plan, ...ops(url) });
-  assert.equal(trace.length, 20, '19 rollbacks + reset da cópia');
+  assert.equal(trace.length, 21, '20 rollbacks + reset da cópia');
   assert.equal(trace.at(-1).migration, 'copy-reset-to-origin');
   assert.equal(marker(url), ORIGIN_ARANDU10, 'reset condicional devolve a cópia à origem');
   applyForward(url, pending);
-  assert.equal(marker(url), 'financial-divergence-missions-1');
+  assert.equal(marker(url), 'financial-mission-followups-1');
   assert.equal(marker(dbUrl('arandu_rc_arandu10')), ORIGIN_ARANDU10, 'origem arandu-10 intacta');
 });
 

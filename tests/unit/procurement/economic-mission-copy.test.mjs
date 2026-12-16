@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { missionActions, missionStateLabel, closedReasonText, eventLabel, thresholdFromForm, proposeReasonText, executeReasonText, MISSION_STATE } from '../../../lib/finance/economic-mission-copy.mjs';
+import { missionActions, missionStateLabel, closedReasonText, eventLabel, thresholdFromForm, proposeReasonText, executeReasonText, MISSION_STATE, followUpHistoryView } from '../../../lib/finance/economic-mission-copy.mjs';
 
 const mission = (state, proposedBy = 'p') => ({ state, proposed_by: proposedBy });
 
@@ -58,4 +58,29 @@ test('missão de divergência: etapas, linhas e proveniência não presumem CDI 
   assert.ok(!labels.includes('Metodologias') && !labels.includes('Cobertura da etapa') && labels.includes('Reprodução no servidor'));
   assert.match(copy.proposeReasonText('mixed_currency_materiality'), /nada foi convertido/);
   assert.match(copy.closedReasonText('investigation_changed'), /Nada foi executado/);
+});
+
+test('histórico de observações: texto das mudanças sem identificadores, primeira observação como base', () => {
+  const view = followUpHistoryView([
+    { seq: 2, observed_at: '2026-12-16T10:00:00Z', review_status: 'new_investigation_suggested', recorded_by: 'u1',
+      changes: [{ kind: 'state', field: 'records', from: 'unchanged', to: 'changed' }, { kind: 'item', operation: 'Equipamentos', month: '2026-03', from: 'persistent', to: 'enlarged' }, { kind: 'x' }] },
+    { seq: 1, observed_at: '2026-12-15T10:00:00Z', review_status: 'no_observed_change', recorded_by: 'u1', changes: [] }
+  ], { who: () => 'Ana', formatDateTime: (v) => `em ${v.slice(0, 10)}` });
+  assert.equal(view.length, 2);
+  assert.deepEqual(view[0].changes, ['Registros de pagamentos e cronograma: iguais aos da investigação → alterados', 'Equipamentos · mar/2026: Divergência persistente → Divergência ampliada']);
+  assert.equal(view[0].detail, 'Nova investigação sugerida · registrada por Ana');
+  assert.equal(view[1].first, true);
+  assert.equal(followUpHistoryView(null), null);
+  assert.deepEqual(followUpHistoryView([]), []);
+});
+
+test('histórico: homônimas ficam distintas na tela sem mostrar a referência; identidade indeterminada é dita', () => {
+  const view = followUpHistoryView([{ seq: 2, observed_at: '2026-06-30T12:00:00Z', review_status: 'review_candidate', recorded_by: 'u1', changes: [
+    { kind: 'item', operation: 'Capital de giro', operation_ref: 'op_zzz', currency: 'BRL', month: '2026-01', from: 'persistent', to: 'enlarged' },
+    { kind: 'item', operation: 'Capital de giro', operation_ref: 'op_aaa', currency: 'BRL', month: '2026-01', from: 'persistent', to: 'reduced' },
+    { kind: 'state', field: 'operation_identity', from: null, to: 'indeterminate' }] }]);
+  const lines = view[0].changes;
+  assert.ok(lines[0].includes('operação B') && lines[1].includes('operação A'), lines.join(' | '));
+  assert.ok(lines[2].startsWith('Identidade das operações'));
+  assert.ok(!lines.join(' ').includes('op_'), 'a referência opaca não aparece na tela');
 });
