@@ -240,6 +240,8 @@ export async function economicCenter(ctx) {
   function assistantMessage(result) {
     const nodes = [];
     if (result.state === 'degraded') nodes.push(el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan(result.notice)]));
+    const partial = result.model_view?.truncated_lists?.length || 0;
+    if (partial) nodes.push(el('p', { class: 'callout callout-info compact', 'data-eco-partial-read': '' }, [icon('info', { size: 14 }), textSpan(`O assistente leu só parte de ${partial === 1 ? 'uma lista longa' : `${partial} listas longas`} desta consulta. As tabelas e os totais abaixo vêm completos dos motores; confira-os antes de concluir sobre itens específicos.`)]));
     if (result.answer) {
       nodes.push(el('p', { class: 'eco-summary', text: result.answer.summary }));
       if (result.answer.findings?.length) nodes.push(el('ul', { class: 'eco-findings', role: 'list' }, result.answer.findings.map((f) => el('li', {}, [

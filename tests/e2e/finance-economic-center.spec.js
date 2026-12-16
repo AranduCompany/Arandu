@@ -74,6 +74,33 @@ test('pergunta livre mostra resumo, blocos, fontes e como foi feito, sem UUID ne
   await expect(main.locator('svg.eco-chart-svg')).toBeVisible();
 });
 
+test('leitura parcial do modelo em listas longas é avisada à pessoa; sem corte, nenhum aviso',async({page})=>{
+  await setup(page,{reply:{...answer,model_view:{truncated_lists:[{tool:'get_realized_payments',path:'by_currency[].by_operation',shown:60,total:100,lists:1}]}}});
+  await open(page);
+  await page.getByLabel('Pergunta').fill('Quanto pagamos de juros?');
+  await page.getByRole('button',{name:'Perguntar'}).click();
+  const main=page.locator('#main');
+  await expect(main.getByText('Um choque de 1 ponto percentual')).toBeVisible();
+  const notice=main.locator('[data-eco-partial-read]');
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText('leu só parte de uma lista longa');
+  await expect(notice).toContainText('vêm completos dos motores');
+  // O aviso fala em linguagem de gente: nada de caminho técnico, nome de ferramenta, UUID nem ISO.
+  const text=await notice.innerText();
+  expect(text).not.toMatch(/by_currency|get_realized_payments|\[\]/);
+  expect(text).not.toMatch(UUID);
+  expect(text).not.toMatch(ISO_TIMESTAMP);
+});
+
+test('sem corte na leitura do modelo, a Central não mostra aviso de leitura parcial',async({page})=>{
+  await setup(page,{reply:{...answer,model_view:{truncated_lists:[]}}});
+  await open(page);
+  await page.getByLabel('Pergunta').fill('E se o CDI subir 1 ponto?');
+  await page.getByRole('button',{name:'Perguntar'}).click();
+  await expect(page.locator('#main').getByText('Um choque de 1 ponto percentual')).toBeVisible();
+  await expect(page.locator('[data-eco-partial-read]')).toHaveCount(0);
+});
+
 test('gráfico de barras: barras dentro da área do gráfico e meses e datas sem ISO na tela',async({page})=>{
   const bars={type:'chart',title:'Juros pagos por mês (BRL)',kind:'bar',unit:'BRL',basis:'observed',series:[{label:'Juros pagos',points:[{x:'2026-11',y:24000},{x:'2026-12',y:23500}]}]};
   const table={type:'table',title:'Principal pago × cronograma declarado',basis:'observed',columns:[{key:'month',label:'Mês'},{key:'note',label:'Situação'}],rows:[{month:'2026-11',note:'Igual ao cronograma'},{month:'2026-12-15',note:'2026-12 informado'}]};
