@@ -14,7 +14,7 @@
 import { el, icon, ROLE_LABELS, needsRenewalAttention } from './src/core.js';
 import { emptyState, linkButton, errorState, loading, toast, SESSION_EXPIRED_WRITE } from './src/ui.js';
 import { renderSidebar, renderTopbar, renderMobileNav, renderDemoBanner, installCommandCenter, installNotificationCenter, installConnectivityNotice } from './src/shell.js';
-import { locate } from '../lib/finance/navigation.mjs';
+import { locate, homePath } from '../lib/finance/navigation.mjs';
 import { requestedAction } from '../lib/finance/intent-actions.mjs';
 import { canRole } from '../lib/finance/permissions.mjs';
 /* global __ARANDU_DEMO__ */
@@ -227,7 +227,7 @@ function createContext(transport) {
         return;
       }
       toast(`Visualizando como ${persona.name} (${persona.title}).`, 'info');
-      const target = persona.audience === 'provider' ? '/provider/index.html' : '/finance/dashboard.html';
+      const target = homePath(persona.audience, ctx.mode);
       // Mesma página: recarrega (mudar só a âncora não recarregaria o conteúdo).
       setTimeout(() => (stay ? location.reload() : location.assign(ctx.href(target))), 250);
     } : null
@@ -274,7 +274,7 @@ async function loadSession(ctx) {
     // Conta só do outro lado (ex.: provedor que entrou por /login.html): leva ao
     // espaço certo em vez de sugerir criar uma organização do tipo errado.
     const other = organizations.some((organization) => organization.kind === (kind === 'BUYER' ? 'PROVIDER' : 'BUYER'));
-    if (other && !demoPage && !PUBLIC_WHEN_SIGNED_OUT.has(view)) return { empty: true, redirect: kind === 'BUYER' ? '/provider/index.html' : '/finance/dashboard.html' };
+    if (other && !demoPage && !PUBLIC_WHEN_SIGNED_OUT.has(view)) return { empty: true, redirect: homePath(kind === 'BUYER' ? 'provider' : 'company', demoPage ? 'demo' : 'real') };
     return { empty: true };
   }
   let remembered = '';
@@ -331,7 +331,7 @@ function signedOutView(ctx, error) {
   // Depois de entrar, volta à página aberta (link compartilhado, nova aba), não ao Início.
   const here = `${location.pathname}${location.search}`;
   const destination = /^\/(?:provider|finance)\/[a-z-]+\.html(?:\?[A-Za-z0-9_.~%=&-]{1,300})?$/.test(here) ? here
-    : audience === 'provider' ? '/provider/index.html' : '/finance/dashboard.html';
+    : homePath(audience, ctx.mode);
   return el('div', { class: 'gate' }, [
     el('span', { class: 'gate-icon' }, icon(denied ? 'lock' : 'shield', { size: 22 })),
     el('h2', { class: 'gate-title', text: denied ? 'Acesso negado' : 'Entre para usar o portal' }),
