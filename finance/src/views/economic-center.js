@@ -226,7 +226,8 @@ export async function economicCenter(ctx) {
         field({ label: 'Covenant', control: covenant, optionalLabel: true })
       ]),
       message,
-      el('div', { class: 'form-actions' }, [button('Comparar cenários', { variant: 'primary', type: 'submit', iconName: 'send' })])
+      el('div', { class: 'form-actions' }, [button('Comparar cenários', { variant: 'primary', type: 'submit', iconName: 'send' }),
+        button('Seguir o roteiro guiado de um cenário', { variant: 'ghost', onClick: () => location.assign(`/finance/economic-impact.html?entidade=${encodeURIComponent(entitySelect.value)}`) })])
     ]);
     form.addEventListener('submit', (event) => {
       event.preventDefault();
