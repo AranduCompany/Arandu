@@ -189,6 +189,28 @@ await step('cenário: nível absoluto e choque usam uma única captura e a mesma
   inv = (await detail()).body.investigation;
 });
 
+await step('plano persistido de CDI exige a hipótese declarada e reconhece somente sua execução', async () => {
+  const send = async (tool, args) => {
+    const response = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: inv.id, version: inv.version, tool, args });
+    assert.equal(response.status, 201, JSON.stringify(response.body));
+    inv = (await detail()).body.investigation;
+    return response.body.step;
+  };
+  const current = async () => (await detail()).body.next.steps.find((item) => item.tool === 'compare_cdi_scenarios');
+  await send('plan_investigation', { goal: 'scenario' });
+  assert.equal((await current()).outcome, 'pending');
+  const scenarios = [{ label: 'Base', shock_pp: '0' }, { label: 'Alta maior', shock_pp: '2' }];
+  const planned = await send('plan_investigation', { goal: 'scenario', cdi_scenarios: scenarios });
+  assert.deepEqual(planned.result.data.steps.find((item) => item.tool === 'compare_cdi_scenarios').args, { scenarios });
+  assert.equal((await current()).latest_seq, null);
+  const executed = await send('compare_cdi_scenarios', { scenarios });
+  assert.equal((await current()).latest_seq, executed.seq);
+  await send('plan_investigation', { goal: 'scenario', cdi_scenarios: scenarios });
+  assert.equal((await current()).outcome, 'pending');
+  const repeated = await send('compare_cdi_scenarios', { scenarios });
+  assert.equal((await current()).latest_seq, repeated.seq);
+});
+
 await step('PostgREST direto não inventa resultado', async () => {
   const forged = await asUser(ANALYST, 'fin_economic_investigation_attest_step', { p_actor: ANALYST, p_investigation: inv.id, p_version: inv.version, p_tool: 'get_facilities', p_args: {}, p_payload: { status: 'ok', result: { data: { total: '1' } } } });
   assert.ok(forged.status >= 400, JSON.stringify(forged));
@@ -266,6 +288,21 @@ await step('isolamento: outra organização não lê a investigação nem a list
   assert.equal((await call(OUTSIDER, 'GET', `economic-investigations?organization_id=${OTHER_ORG}&investigation_id=${inv.id}`)).status, 404);
   const list = await call(ANALYST, 'GET', `economic-investigations?organization_id=${ORG}&legal_entity_id=${ENT}`);
   assert.equal(list.body.investigations.length, 2);
+});
+
+await step('compromissos exigem o perfil de principal do horizonte do plano', async () => {
+  const made = await create(ANALYST, { objective_kind: 'debt_service', title: 'Horizonte do principal', request_key: ID(8301) });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const row = made.body.investigation;
+  const send = (version, tool, args) => call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: row.id, version, tool, args });
+  const plan = await send(row.version, 'plan_investigation', { goal: 'debt_service' });
+  assert.equal(plan.status, 201, JSON.stringify(plan.body));
+  const commitments = plan.body.step.result.data.steps.find((item) => item.tool === 'get_liquidity_commitments');
+  assert.deepEqual(commitments.depends_on, [{ tool: 'get_debt_service_profile', args: {} }]);
+  const otherHorizon = await send(plan.body.version, 'get_debt_service_profile', { horizon_months: 6 });
+  assert.equal(otherHorizon.status, 201, JSON.stringify(otherHorizon.body));
+  const read = await call(VIEWER, 'GET', `economic-investigations?organization_id=${ORG}&investigation_id=${row.id}`);
+  assert.deepEqual(read.body.next.steps.find((item) => item.tool === commitments.tool).waiting_on, ['get_debt_service_profile']);
 });
 
 await step('comparação: resultados atestados, versões e isolamento', async () => {
