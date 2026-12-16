@@ -2,6 +2,8 @@ import { ciWorkers } from './scripts/ci-resource-policy.mjs';
 import { defineConfig, devices } from '@playwright/test';
 import presentation from './playwright.presentation.config.js';
 import hostedDemo from './playwright.demo.config.js';
+// Chromium fora da versão fixada (ex.: ambiente com navegador pré-instalado): PW_CHROMIUM aponta o executável.
+const chromiumLaunch = process.env.PW_CHROMIUM ? { launchOptions: { executablePath: process.env.PW_CHROMIUM } } : {};
 export default defineConfig({
   testDir: './tests/e2e',
   // A suíte de apresentação/demonstração depende de um build com variável
@@ -16,10 +18,10 @@ export default defineConfig({
   reporter: [['list'], ['html', { outputFolder: 'reports/playwright', open: 'never' }], ['./scripts/ci-browser-reporter.mjs']],
   use: { baseURL: 'http://127.0.0.1:4173', trace: 'retain-on-failure', screenshot: 'only-on-failure' },
   projects: [
-    { name: 'chromium-desktop', use: { ...devices['Desktop Chrome'] } },
+    { name: 'chromium-desktop', use: { ...devices['Desktop Chrome'], ...chromiumLaunch } },
     { name: 'firefox-desktop', use: { ...devices['Desktop Firefox'] } },
     { name: 'webkit-desktop', use: { ...devices['Desktop Safari'] } },
-    { name: 'mobile-chrome', use: { ...devices['Pixel 7'] } },
+    { name: 'mobile-chrome', use: { ...devices['Pixel 7'], ...chromiumLaunch } },
     { name: 'mobile-safari', use: { ...devices['iPhone 15'] } }
   ],
   webServer: { command: 'npm run serve:test', url: 'http://127.0.0.1:4173', reuseExistingServer: !process.env.CI, timeout: 120000 }
