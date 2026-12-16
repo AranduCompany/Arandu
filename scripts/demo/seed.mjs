@@ -1107,8 +1107,7 @@ async function seedEconomicPortfolio(parent) {
 // Investigações salvas coerentes com a carteira (ARA-53), abertas pela analista no instante real do seed: as etapas
 // são atestadas pelo servidor e não entram na linha do tempo narrativa. Só etapas determinísticas, sem modelo e sem
 // depender do CDI do dia; cada uma executa as etapas executáveis do seu plano (os cenários de CDI ficam à espera de
-// hipótese declarada). Missões não são semeadas: só nascem de um impacto de CDI com linha de base, que no dia do
-// corte depende da captura das 22:30 UTC (ARA-54). Nada é inventado para preencher essa lacuna.
+// hipótese declarada). As missões vêm depois, em seedEconomicMissions, só quando há captura oficial do CDI.
 const { DEMO_INVESTIGATIONS } = data;
 async function seedEconomicInvestigations(entities) {
   const { rafael } = people;
@@ -1128,6 +1127,70 @@ async function seedEconomicInvestigations(entities) {
         action: 'consolidate', reason: 'Leitura de custos concluída para a reunião de tesouraria (DEMO sintética).' });
     }
   }
+}
+
+// Jornada econômica supervisionada (ARA-53), pela API e com segregação de funções: a analista declara premissas,
+// lê o choque no CDI sobre a captura OFICIAL do SGS 12 já gravada pelo job diário, propõe a missão; a gerente de
+// tesouraria aprova e executa a ação interna, registra a evidência e conclui a tarefa. Uma segunda missão fica
+// aguardando decisão. Sem captura oficial que cubra a janela, nada é proposto e o motivo fica no log: missão não
+// nasce de taxa inventada. O choque é hipótese declarada (cenário), não evento observado.
+const JOURNEY_CREDIT = 'Vitta DEMO — capital de giro CDI';
+function nationalHolidays(year) {
+  const a = year % 19, b = Math.floor(year / 100), c = year % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+  const easter = Date.UTC(year, month - 1, day);
+  const shift = (days) => new Date(easter + days * 86400000).toISOString().slice(0, 10);
+  const fixed = ['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '12-25'];
+  if (year >= 2024) fixed.push('11-20');
+  return [...fixed.map((md) => `${year}-${md}`), shift(-48), shift(-47), shift(-2), shift(60)];
+}
+async function seedEconomicMissions(entities) {
+  const { rafael, juliana } = people;
+  const asOf = isoDate(0);
+  const year = Number(asOf.slice(0, 4));
+  // Calendário declarado: feriados bancários nacionais. Sem ele a janela de 21 dias úteis espera DI em feriado.
+  const holidays = [year - 1, year, year + 1].flatMap(nationalHolidays).sort().join(',');
+  const portfolio = await api(rafael, 'GET', `portfolio?organization_id=${ctx.org}&horizon_months=12`);
+  const facility = (portfolio.facilities ?? portfolio.rows ?? []).find((f) => f.name === JOURNEY_CREDIT);
+  must(facility?.id, `crédito "${JOURNEY_CREDIT}" não encontrado na carteira`);
+  const premises = { holidays, premises: { [facility.id]: { startDate: asOf, termMonths: 12, system: 'sac', holidays,
+    source: 'Premissa declarada para a demonstração (DEMO sintética): prazo e sistema do contrato semeado.' } } };
+  const threshold = { threshold_amount: '10000.00', threshold_source: 'Política de tesouraria da Vitta Foods (DEMO sintética)' };
+  const detail = (id) => api(rafael, 'GET', `economic-investigations?organization_id=${ctx.org}&investigation_id=${id}`);
+  async function proposal(title, shock) {
+    const { investigation } = await post(rafael, 'economic-investigations/create', {
+      organization_id: ctx.org, legal_entity_id: entities.parent, objective_kind: 'debt_service', title, as_of: asOf, premises, request_key: crypto.randomUUID()
+    });
+    await post(rafael, 'economic-investigations/steps', { organization_id: ctx.org, investigation_id: investigation.id, version: investigation.version,
+      tool: 'calculate_cdi_impact', args: { shock_pp: shock } });
+    const read = await detail(investigation.id);
+    const step = read.steps.at(-1);
+    if (step.status !== 'ok') return { skipped: step.error_code || step.status, investigation: read.investigation };
+    const { mission } = await post(rafael, 'economic-investigations/propose-mission', { organization_id: ctx.org, investigation_id: investigation.id,
+      investigation_version: read.investigation.version, seq: step.seq, confirm: true, ...threshold });
+    return { mission, investigation: read.investigation, seq: step.seq };
+  }
+  const done = await proposal('Serviço da dívida sob alta de 1 p.p. no CDI', '1');
+  if (done.skipped) { log(`  · missões não semeadas: leitura do CDI sem resultado (${done.skipped}); rode o job SGS e semeie de novo`); return { missions: 0, reason: done.skipped }; }
+  const { mission } = done;
+  await post(juliana, 'economic-missions/decide', { organization_id: ctx.org, mission_id: mission.id, version: mission.version, plan_hash: mission.plan_hash,
+    decision: 'approve', note: 'Aprovada na reunião de tesouraria (DEMO sintética).' });
+  const run = await post(juliana, 'economic-missions/execute', { organization_id: ctx.org, mission_id: mission.id });
+  must(run.mission?.state === 'completed' && run.task?.id, 'execução da missão sem tarefa interna');
+  await post(juliana, 'comments', { organization_id: ctx.org, object_type: 'task', object_id: run.task.id, visibility: 'internal', mention_ids: [],
+    body: 'Revisão da dívida CDI feita em reunião de tesouraria; ata interna anexada ao processo (DEMO sintética).', client_id: crypto.randomUUID() });
+  await api(juliana, 'PATCH', 'tasks', { organization_id: ctx.org, task_id: run.task.id, status: 'done' });
+  const verified = await post(rafael, 'economic-investigations/verify', { organization_id: ctx.org, investigation_id: done.investigation.id, seq: done.seq });
+  must(verified.outcome === 'reproduced', `etapa do CDI não se reproduziu (${verified.outcome})`);
+  const latest = (await detail(done.investigation.id)).investigation;
+  await post(rafael, 'economic-investigations/transition', { organization_id: ctx.org, investigation_id: latest.id, version: latest.version,
+    action: 'consolidate', reason: 'Cenário de +1 p.p. lido e encaminhado como missão (DEMO sintética).' });
+  const pending = await proposal('Serviço da dívida sob alta de 2 p.p. no CDI', '2');
+  must(pending.mission?.state === 'proposed', 'segunda missão não ficou aguardando decisão');
+  log('  · missões: uma concluída (tarefa verificada) e uma aguardando decisão humana');
+  return { missions: 2 };
 }
 
 // ------------------------------------------------------------ sanidade
@@ -1253,8 +1316,17 @@ async function sanity() {
   }
   const seededInvestigations = DEMO_INVESTIGATIONS.every(spec => investigationRows.some(row => row.title === spec.title
     && row.objective_kind === spec.objective_kind && row.state === (spec.consolidate ? 'consolidated' : 'open')));
-  check('Investigações salvas coerentes com a carteira (custos consolidada, compromissos em aberto)', seededInvestigations,
-    `${investigationRows.length} investigação(ões); ${investigationRows.map(row => `${row.title}: ${row.state}`).join('; ') || 'nenhuma'}`);
+  // Missões da jornada (seedEconomicMissions): exatamente uma concluída com tarefa e uma aguardando decisão, ou
+  // nenhuma quando não havia captura oficial do CDI no momento do seed. Qualquer outra contagem é duplicação.
+  const missionRows = [];
+  for (const entityRow of (await api(juliana, 'GET', `entities?organization_id=${org.id}`)).rows || []) {
+    missionRows.push(...((await api(juliana, 'GET', `economic-missions?organization_id=${org.id}&legal_entity_id=${entityRow.id}`)).rows || []));
+  }
+  const missionStates = missionRows.map(row => row.state).sort().join(',');
+  const missionsCoherent = missionStates === '' || (missionStates === 'completed,proposed' && Boolean(missionRows.find(row => row.state === 'completed')?.task_id));
+  // Mesmo nome de checagem (contrato de sanidade em ops/ci): as missões da jornada entram na coerência das investigações.
+  check('Investigações salvas coerentes com a carteira (custos consolidada, compromissos em aberto)', seededInvestigations && missionsCoherent,
+    `${investigationRows.length} investigação(ões); ${investigationRows.map(row => `${row.title}: ${row.state}`).join('; ') || 'nenhuma'}; missões: ${missionStates || 'nenhuma (sem captura oficial do CDI no seed)'}`);
   check('Exposição cambial sintética em USD com saldo e cronograma',
     usdFacility?.currency === 'USD' && usdFacility?.schedule_version === 1 && usdBalances.some(row => Number(row.outstanding_amount) > 0),
     usdFacility ? `${usdFacility.currency}; ${usdBalances.length} saldo(s) registrado(s)` : 'operação ausente');
@@ -1405,6 +1477,7 @@ async function main() {
     });
     const economicEntities = await profile.phase('seedEconomicPortfolio', () => seedEconomicPortfolio(entity));
     await profile.phase('seedEconomicInvestigations', () => seedEconomicInvestigations(economicEntities));
+    await profile.phase('seedEconomicMissions', () => seedEconomicMissions(economicEntities));
     const monitorPath = `economic-twin/di-monitor?organization_id=${ctx.org}&legal_entity_id=${entity}`;
     const policy = await post(people.helena, monitorPath, { enabled: false });
     const monitor = await api(people.helena, 'GET', monitorPath);
