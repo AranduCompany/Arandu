@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {eventDisposition} from '../../lib/finance/economic-event-disposition.mjs';
 
 // Central econômica (ARA-31): a tela conversa com o Economic Agent; aqui a API é simulada com dados SINTÉTICOS.
 // Cobre jornada com análise, indisponibilidade real do modelo, missão preparada com confirmação humana
@@ -27,7 +28,7 @@ const answer={
 const withMission={...answer,prepared_actions:[{type:'propose_economic_mission',method:'POST',confirmation_required:true,endpoint:`/api/finance/economic-missions/propose?organization_id=${ORG}&legal_entity_id=${ENT}&as_of=2026-12-14`,body:{shock_pp:'1'},summary:'Revisar a exposição ao CDI após a variação material.',notice:'Ao confirmar, o servidor recalcula a leitura.'}]};
 const briefing={ok:true,model_used:false,entity:'Entidade Teste 1',as_of:'2026-12-14',monitor:{enabled:false,note:'O monitor do CDI está pausado para esta entidade.'},material_events:[],pending_decisions:[{mission_id:MISSION,objective:'Revisar a exposição ao CDI',priority:'high',origin:'automatic'}],pending_decisions_total:1,in_flight:[],recent_results:[],suggestions:[],boundary:'Resumo determinístico dos eventos e missões já registrados.'};
 
-async function setup(page,{available=true,reply=answer,askStatus=200,interrupted=false}={}){
+async function setup(page,{available=true,reply=answer,askStatus=200,interrupted=false,briefingData=briefing}={}){
   const calls={asks:[],proposals:[]};
   await page.route('**/api/finance/**',async route=>{
     const request=route.request();
@@ -38,7 +39,7 @@ async function setup(page,{available=true,reply=answer,askStatus=200,interrupted
     if(path==='members')data={rows:[{user_id:'u1',role:'admin'}],viewer_id:'u1'};
     if(path==='entities')data={rows:[{id:ENT,name:'Entidade Teste 1',legal_name:'Entidade Teste 1 Ltda',status:'active'}],scope:'group',can_admin:true,base_currency:'BRL'};
     if(path==='economic-agent/status')data={available,notice:available?'Modelo habilitado.':'Nenhum modelo de IA está habilitado neste ambiente. As análises determinísticas e o briefing continuam disponíveis.'};
-    if(path==='economic-agent/briefing')data=briefing;
+    if(path==='economic-agent/briefing')data=briefingData;
     if(path==='economic-agent/ask'){calls.asks.push(request.postDataJSON());status=askStatus;data=askStatus===200?reply:{error:'Nenhum modelo de IA está habilitado neste ambiente. Nenhuma análise foi inventada.',code:'agent_not_configured'};}
     if(path.startsWith('economic-missions/propose')){calls.proposals.push(request.postDataJSON());data={mission:{id:MISSION}};}
     if(path==='economic-agent/ask'&&status===200){
@@ -54,6 +55,63 @@ async function open(page){
   await page.goto('/finance/economic-center.html');
   await expect(page.getByRole('heading',{level:1,name:'Central econômica'})).toBeVisible();
 }
+
+// ARA-55: a Central mostra o que o motor fez com cada evento material do CDI. Dados SINTÉTICOS; os textos vêm do módulo
+// que o servidor usa, então a tela e a API não divergem. Sem UUID, enum, SQLSTATE nem data ISO na tela.
+test('eventos materiais do CDI mostram o que o motor fez: proposta ligada, sem autorização, falha, encerrado e não consultado',async({page})=>{
+  const next=new Date(Date.now()+10*60000).toISOString();
+  const event=(n,disposition,minute)=>({id:`00000000-0000-4000-8000-0000000000f${n}`,happened_at:`2026-12-14T1${n}:${minute}:00.000Z`,metadata:{},disposition});
+  const withMission=(over)=>({...eventDisposition({outcome:'proposed',attempts:1,mission_id:MISSION}),mission:{mission_id:MISSION,legal_entity_id:ENT,objective:'Revisar o serviço da dívida após o CDI',state:'proposed',state_label:'Aguardando aprovação',...over}});
+  const material_events=[
+    event(1,withMission(),'05'),
+    event(2,{...eventDisposition({outcome:'skipped_not_authorized',attempts:1}),mission:null},'10'),
+    event(3,{...eventDisposition({outcome:'failed',attempts:2,next_attempt_at:next}),mission:null},'15'),
+    event(4,{...eventDisposition({outcome:'dead',attempts:5}),mission:null},'20'),
+    event(5,{...eventDisposition(null),mission:null},'25'),
+    event(6,{...eventDisposition(null,{available:false}),mission:null},'30')
+  ];
+  await setup(page,{briefingData:{...briefing,monitor:{enabled:true,note:null},material_events}});
+  await open(page);
+  const rows=page.getByTestId('center-material-event');
+  await expect(rows).toHaveCount(6);
+  // Proposta: tag, link para a missão (com a entidade) e o estado dela; "nada foi executado" fica dito.
+  const proposed=rows.nth(0);
+  await expect(proposed.getByText('Missão proposta')).toBeVisible();
+  await expect(proposed.getByRole('link',{name:'Revisar o serviço da dívida após o CDI'})).toHaveAttribute('href',new RegExp(`missao=${MISSION}`));
+  await expect(proposed.getByText('Aguardando aprovação')).toBeVisible();
+  await expect(proposed.getByText(/nada foi executado/i)).toBeVisible();
+  // Sem proposta não é sem risco: o texto diz e o botão de investigar continua ao alcance.
+  const skipped=rows.nth(1);
+  await expect(skipped.getByText('Sem autorização de propostas')).toBeVisible();
+  await expect(skipped.getByText(/não significa sem risco/i)).toBeVisible();
+  await expect(skipped.getByRole('link')).toHaveCount(0);
+  await expect(skipped.getByRole('button',{name:'Investigar'})).toBeVisible();
+  // Falha com retentativa: tentativas e próxima tentativa formatada; encerrada: sem prometer nova tentativa.
+  const failed=rows.nth(2);
+  await expect(failed.getByText('Falha ao processar')).toBeVisible();
+  await expect(failed.getByText(/2 tentativas até agora\. Próxima tentativa automática:/)).toBeVisible();
+  const dead=rows.nth(3);
+  await expect(dead.getByText('Processamento encerrado')).toBeVisible();
+  await expect(dead.getByText(/5 tentativas até encerrar/)).toBeVisible();
+  await expect(dead.getByText(/Próxima tentativa/)).toHaveCount(0);
+  await expect(dead.getByText(/operador/i)).toBeVisible();
+  // Sem registro e leitura que falhou são coisas diferentes, e nenhuma delas vira "sem proposta".
+  await expect(rows.nth(4).getByText('Ainda não processado')).toBeVisible();
+  await expect(rows.nth(5).getByText('Processamento não consultado')).toBeVisible();
+  const all=(await rows.allInnerTexts()).join('\n');
+  expect(all).not.toMatch(UUID);
+  expect(all).not.toMatch(ISO_TIMESTAMP);
+  expect(all).not.toMatch(/skipped_|rejected_evidence|SQLSTATE|undefined|null/);
+});
+
+test('evento material sem informação de processamento (resposta antiga) continua legível e investigável',async({page})=>{
+  await setup(page,{briefingData:{...briefing,monitor:{enabled:true,note:null},material_events:[{id:'00000000-0000-4000-8000-0000000000f1',happened_at:'2026-12-14T11:05:00.000Z',metadata:{}}]}});
+  await open(page);
+  const row=page.getByTestId('center-material-event');
+  await expect(row).toHaveCount(1);
+  await expect(row.getByRole('button',{name:'Investigar'})).toBeVisible();
+  await expect(page.getByTestId('center-event-disposition')).toHaveCount(0);
+});
 
 test('pergunta livre mostra resumo, blocos, fontes e como foi feito, sem UUID nem ISO',async({page})=>{
   const calls=await setup(page);

@@ -1606,6 +1606,7 @@ a.eco-source:hover{background:var(--surface-hover)}
 .eco-block{display:grid;gap:var(--s2);padding:var(--s3);border:1px solid var(--border);border-radius:var(--r-md);min-width:0}
 .eco-block-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s2)}
 .eco-block-head h4{margin:0;font-size:var(--fs-md)}
+.eco-event-disposition{margin-top:var(--s1)}
 .eco-action{border-color:var(--accent)}
 .eco-metrics{display:grid;grid-template-columns:minmax(140px,max-content) 1fr;gap:var(--s2) var(--s4);margin:0;font-size:var(--fs-sm)}
 .eco-metrics dt{color:var(--text-muted)}

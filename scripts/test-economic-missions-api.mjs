@@ -402,6 +402,13 @@ const { runJob } = await import('../lib/api/domains/finance-jobs.mjs');
 const { adminSupabaseRpc } = await import('../lib/supabase.mjs');
 const drain = () => runJob('economic_missions', (c, l) => drainMissionIntake(c, l), { rpc: adminSupabaseRpc, requestId: `engine-${crypto.randomUUID()}`, now: () => new Date(), timeoutMs: 8000 });
 let engineMission, enginePolicy, engineAuthz;
+// O que a Central mostra do evento material (ARA-55): leitura real do resumo, sob o JWT de quem consulta.
+const briefingEvents = async (user, entity = ENT2) => {
+  const r = await call(user, 'GET', `economic-agent/briefing?organization_id=${ORG}&legal_entity_id=${entity}&as_of=${today}`);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  return r.body.material_events;
+};
+const eventIdOf = (capture) => psql(`select id from public.fin_events where event_type='di_material' and metadata->>'capture'='${capture}'`);
 const engineCapture = (day) => { const h = crypto.randomBytes(32).toString('hex'); psql(`insert into public.fin_di_captures(requested_from,requested_through,collected_at,origin_url,rows,content_hash) values ('${day}','${day}',clock_timestamp(),'synthetic','[{"data":"01/10/2026","valor":"0.05"}]','${h}')`); return h; };
 let engineDay = 1;
 // Grava um evento material como o monitor grava (lease do sgs_12, encerrada em seguida).
@@ -457,13 +464,31 @@ insert into public.fin_facility_balances(organization_id,facility_id,as_of,sourc
   // Sem retroatividade: o evento anterior à autorização não é reprocessado.
   assert.equal((await drain()).processed, 0);
   assert.equal(psql(`select outcome from public.fin_economic_mission_intake where event_id=(select id from public.fin_events where metadata->>'capture'='${first}' and event_type='di_material')`), 'skipped_not_authorized');
-  await recordMaterial();
+  // A Central diz o que o motor fez: sem autorização o evento fica sem proposta, e isso nunca é apresentado como "sem risco".
+  const firstEvent = eventIdOf(first);
+  const skipped = (await briefingEvents(VIEWER)).find((e) => e.id === firstEvent);
+  assert.equal(skipped.disposition.status, 'recorded');
+  assert.equal(skipped.disposition.outcome, 'skipped_not_authorized');
+  assert.equal(skipped.disposition.mission, null, 'sem proposta, nenhuma missão ligada');
+  assert.match(skipped.disposition.text, /não significa sem risco/i);
+  assert.equal((await call(OUTSIDER, 'GET', `economic-agent/briefing?organization_id=${ORG}&legal_entity_id=${ENT2}&as_of=${today}`)).status >= 400, true, 'outra organização não lê o que o motor fez');
+  const second = await recordMaterial();
   run = await drain();
   assert.equal(run.status, 'succeeded', JSON.stringify(run));
   assert.equal(run.outcomes.proposed, 1);
   const rows = JSON.parse(psql(`select json_agg(m) from public.fin_economic_missions m where legal_entity_id='${ENT2}'`));
   assert.equal(rows.length, 1);
   engineMission = rows[0];
+  // O evento que gerou a proposta mostra a missão ligada (relação gravada) e o estado dela; o anterior segue sem proposta.
+  const shown = await briefingEvents(VIEWER);
+  const proposedEvent = shown.find((e) => e.id === eventIdOf(second));
+  assert.equal(proposedEvent.disposition.outcome, 'proposed');
+  assert.equal(proposedEvent.disposition.mission.mission_id, engineMission.id);
+  assert.equal(proposedEvent.disposition.mission.legal_entity_id, ENT2);
+  assert.equal(proposedEvent.disposition.mission.objective, engineMission.objective);
+  assert.equal(proposedEvent.disposition.mission.state, 'proposed');
+  assert.equal(proposedEvent.disposition.mission.state_label, 'Aguardando aprovação');
+  assert.equal(shown.find((e) => e.id === firstEvent).disposition.outcome, 'skipped_not_authorized');
   assert.equal(engineMission.origin_kind, 'policy');
   assert.equal(engineMission.proposed_by, null);
   assert.equal(engineMission.policy_authorized_by, ADMIN);
@@ -538,14 +563,39 @@ await step('motor: evento problemático registra falha delimitada e não trava a
   // Cópia de um evento real (captura nova, para não colidir com a avaliação única) com a data de coleta corrompida: passa a forma, falha no processamento.
   const poison = engineCapture('2026-10-28');
   psql(`insert into public.fin_events(organization_id,entity_type,entity_id,event_type,happened_at,metadata)
-select organization_id,entity_type,entity_id,event_type,now() - interval '1 minute', jsonb_set(metadata, '{after,hash}', to_jsonb('${poison}'::text)) || jsonb_build_object('collected_at','não é data','capture','${poison}')
+select organization_id,entity_type,entity_id,event_type,clock_timestamp(), jsonb_set(metadata, '{after,hash}', to_jsonb('${poison}'::text)) || jsonb_build_object('collected_at','não é data','capture','${poison}')
 from public.fin_events where event_type='di_material' and legal_entity_id='${ENT2}' order by happened_at desc limit 1`);
+  // Antes da drenagem o evento ainda não tem registro: a Central diz "ainda não processado", não "sem proposta".
+  const poisonEvent = eventIdOf(poison);
+  const waiting = (await briefingEvents(VIEWER)).find((e) => e.id === poisonEvent);
+  assert.equal(waiting.disposition.status, 'pending');
+  assert.equal(waiting.disposition.outcome, null);
   const run = await drain();
   assert.equal(run.status, 'failed', JSON.stringify(run));
   assert.equal(run.error_code, 'intake_partial_failure');
   assert.equal(run.outcomes.failed, 1);
   assert.equal(psql(`select outcome||':'||(next_attempt_at > now()) from public.fin_economic_mission_intake where outcome='failed' and legal_entity_id='${ENT2}'`), 'failed:true');
   assert.equal((await drain()).status, 'succeeded', 'retentativa só depois do intervalo');
+  // A falha isolada é visível a quem acompanha a entidade, com tentativas e próxima tentativa; o código do banco não sai.
+  const failedShown = (await briefingEvents(VIEWER)).find((e) => e.id === poisonEvent);
+  assert.equal(failedShown.disposition.outcome, 'failed');
+  assert.equal(failedShown.disposition.attempts, 1);
+  assert.ok(new Date(failedShown.disposition.next_attempt_at) > new Date(), 'próxima tentativa no futuro');
+  assert.equal(failedShown.disposition.mission, null);
+  assert.ok(!JSON.stringify(failedShown.disposition).includes('last_error'), 'detalhe técnico não sai pelo resumo');
+  // Falhas repetidas encerram o processamento (5ª tentativa) e a Central deixa de prometer nova tentativa.
+  let last;
+  for (let attempt = 2; attempt <= 5; attempt++) {
+    psql(`update public.fin_economic_mission_intake set next_attempt_at = now() - interval '1 second' where event_id='${poisonEvent}'`);
+    last = await drain();
+  }
+  assert.equal(last.outcomes.dead, 1, JSON.stringify(last));
+  const deadShown = (await briefingEvents(VIEWER)).find((e) => e.id === poisonEvent);
+  assert.equal(deadShown.disposition.outcome, 'dead');
+  assert.equal(deadShown.disposition.attempts, 5);
+  assert.equal(deadShown.disposition.next_attempt_at, null);
+  assert.match(deadShown.disposition.text, /não vai tentar de novo/i);
+  assert.equal((await drain()).processed, 0, 'evento encerrado não volta à fila');
 });
 
 // Os valores abaixo são inteiramente sintéticos. A URL usa a forma exigida pelo contrato de captura;
