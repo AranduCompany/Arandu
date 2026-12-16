@@ -70,6 +70,37 @@ test('visitante entra pela página pública, escreve no próprio workspace, troc
   await page.reload();
   await expect(page.locator('.task-item', { hasText: title }), 'persistiu no servidor').toBeVisible({ timeout: 15000 });
 
+  // 2b. Missão de revisão de divergências (ARA-52), semeada pela API real com diferença sintética explícita:
+  // a gestora (que não propôs) aprova, na MESMA sessão do passo 1 (sem nova entrada: o limite de entradas por rede é compartilhado com os demais testes da Demo) a versão exibida, executa a tarefa interna e lê o resultado sem benefício econômico.
+  const buyer = a;
+  const divergence = await page.evaluate(async (orgId) => {
+    const entities = (await (await fetch(`/api/finance/entities?organization_id=${orgId}`, { credentials: 'same-origin' })).json()).rows || [];
+    for (const entity of entities) {
+      const rows = (await (await fetch(`/api/finance/economic-missions?organization_id=${orgId}&legal_entity_id=${entity.id}`, { credentials: 'same-origin' })).json()).rows || [];
+      const mission = rows.find((row) => row.kind === 'payment_divergence_review');
+      if (mission) return { entity: entity.id, mission: mission.id, state: mission.state };
+    }
+    return null;
+  }, buyer.org.id);
+  expect(divergence?.state, 'a Demo semeia uma missão de divergência aguardando decisão').toBe('proposed');
+  await page.goto(`/finance/economic-impact.html?entidade=${divergence.entity}&missao=${divergence.mission}`);
+  const review = page.locator('details.mission-item').filter({ hasText: 'Divergência identificada' }).first();
+  await expect(review).toContainText('Diferenças confirmadas', { timeout: 20000 });
+  await expect(review).toContainText('A diferença não comprova cobrança indevida, fraude ou inadimplência.');
+  await expect(review).not.toContainText('CDI de referência');
+  if (process.env.DIVERGENCE_SHOTS_DIR) await page.screenshot({ path: `${process.env.DIVERGENCE_SHOTS_DIR}/real-1-aguardando-decisao.png`, fullPage: true });
+  await review.getByRole('button', { name: 'Aprovar esta versão' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Aprovar' }).click();
+  await expect(review.locator('summary').getByText('Aprovada, aguardando execução')).toBeVisible({ timeout: 20000 });
+  await review.getByRole('button', { name: 'Executar ação aprovada' }).click();
+  await expect(review.locator('summary').getByText('Concluída: tarefa criada e verificada')).toBeVisible({ timeout: 30000 });
+  await expect(review).toContainText('ainda não possui metodologia de medição');
+  await expect(review.getByRole('link', { name: 'Abrir a tarefa de revisão' })).toBeVisible();
+  if (process.env.DIVERGENCE_SHOTS_DIR) await page.screenshot({ path: `${process.env.DIVERGENCE_SHOTS_DIR}/real-2-concluida.png`, fullPage: true });
+  // Persistência só conta depois de recarregar.
+  await page.reload();
+  await expect(page.locator('details.mission-item').filter({ hasText: 'Divergência identificada' }).first().locator('summary')).toContainText('Concluída', { timeout: 20000 });
+
   // 3. Outra persona autorizada do MESMO visitante vê o resultado (mesmo workspace).
   await enterAs(page, 'rafael', '**/finance/economic-center.html');
   expect((await buyerOrg(page)).org?.id, 'troca de persona mantém o workspace').toBe(a.org.id);

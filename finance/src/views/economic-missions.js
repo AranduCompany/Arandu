@@ -9,7 +9,7 @@ import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { outcomeRows } from '../../../lib/finance/economic-mission-outcome.mjs';
 import {
   MISSION_BOUNDARY, missionStateLabel, missionStateTone, closedReasonText, proposeReasonText, eventLabel, confidenceText, alternativeLabel,
-  missionActions, canPropose, isDivergenceMission, divergenceMissionRows, DIVERGENCE_OUTCOME_NOTE, thresholdFromForm, missionOrigin, investigationProvenance, missionPriority, missionStages, proposalAuthorizationText
+  missionActions, canPropose, isDivergenceMission, divergenceMissionRows, divergenceFollowUpView, DIVERGENCE_OUTCOME_NOTE, thresholdFromForm, missionOrigin, investigationProvenance, missionPriority, missionStages, proposalAuthorizationText
 } from '../../../lib/finance/economic-mission-copy.mjs';
 
 function defs(rows) {
@@ -195,12 +195,27 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
           if (rows.length) status.after(el('section', { class: 'mission-outcome', 'aria-label': 'Resultado da missão' }, [
             el('h3', { class: 'impact-subhead', text: 'Resultado da missão' }), defs(rows),
             mutedText(isDivergenceMission(mission) ? DIVERGENCE_OUTCOME_NOTE : 'Tarefa concluída e registros da equipe não comprovam resultado econômico. A comparação usa juros pagos registrados nas operações CDI da entidade, em períodos iguais antes e depois da aprovação.')]));
+          const followup = isDivergenceMission(mission) ? divergenceFollowUpView(detail.outcome?.followup, { money: (v, c) => (c === 'BRL' ? brl(v) : `${c} ${v}`), formatDate }) : null;
+          if (followup) status.after(divergenceFollowUpSection(followup, mission));
         }).catch(() => { status.textContent = 'Não foi possível consultar o estado atual da tarefa nem o resultado.'; });
       }
     };
     if (open) fill();
     details.addEventListener('toggle', () => { if (details.open) fill(); });
     return details;
+  }
+
+  // Acompanhamento das divergências: releitura no mesmo corte, sem inferir causa nem benefício. A nova investigação é sugerida, nunca aberta sozinha.
+  function divergenceFollowUpSection(view, mission) {
+    if (view.impossible) return el('section', { class: 'mission-followup', 'aria-label': 'Acompanhamento das divergências', 'data-followup': 'impossible' }, [
+      el('h3', { class: 'impact-subhead', text: 'Acompanhamento das divergências' }), mutedText(view.text)]);
+    const link = mission.origin?.investigation?.id
+      ? el('p', {}, [el('a', { href: `/finance/economic-center.html?${new URLSearchParams({ entidade: mission.legal_entity_id, investigacao: mission.origin.investigation.id })}`, 'data-testid': 'followup-investigation-link' },
+        [icon('arrowRight', { size: 14 }), textSpan(view.newInvestigation ? ' Abrir a investigação para uma nova leitura' : ' Abrir a investigação de origem')])]) : null;
+    return el('section', { class: 'mission-followup', 'aria-label': 'Acompanhamento das divergências', 'data-followup': view.newInvestigation ? 'new-investigation' : 'ok' }, [
+      el('h3', { class: 'impact-subhead', text: 'Acompanhamento das divergências' }), defs(view.summary),
+      view.items.length ? el('ul', { class: 'impact-list', role: 'list', 'aria-label': 'Divergências acompanhadas' }, view.items.map((item) => el('li', {}, [el('strong', { text: item.label }), textSpan(` — ${item.detail}`)]))) : mutedText('A investigação original não tinha diferença confirmada para acompanhar.'),
+      mutedText(view.boundary), link]);
   }
 
   function missionBody(mission) {

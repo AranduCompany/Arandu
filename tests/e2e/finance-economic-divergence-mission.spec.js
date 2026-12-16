@@ -2,6 +2,7 @@ import {test,expect} from '@playwright/test';
 import {mkdirSync} from 'node:fs';
 import {missionOutcome} from '../../lib/finance/economic-mission-outcome.mjs';
 import {planDivergenceMission} from '../../lib/finance/economic-divergence-mission.mjs';
+import {compareDivergenceFollowUp} from '../../lib/finance/economic-divergence-followup.mjs';
 
 // Missão de revisão de divergências de pagamento (ARA-52) pela interface: aprovação da versão exibida →
 // execução da tarefa interna → resultado verificado, sem texto de CDI e sem benefício econômico.
@@ -26,7 +27,17 @@ const planned=planDivergenceMission({result,coverage:'recorded_payments_vs_decla
 if(!planned.ok)throw new Error('plano sintético inválido');
 const plan=planned.plan;
 
-async function setup(page){
+// Releitura sintética no mesmo corte: `followUp` troca o cenário (registros iguais, ampliada, impossível).
+const original=({portfolio_hash:'9'.repeat(64),months:12,matched_months:3,not_yet_due_months:1,evidence_hash:'e'.repeat(64),...result,items:[{operation:'Equipamentos (sintético)',currency:'BRL',month:'2026-03',category:'confirmed_difference',difference:'1500.00'}],counts:{confirmed_difference:1,explainable_difference:0,insufficient_data:0}});
+const reread=(items,hash='e')=>({...original,evidence_hash:hash.repeat(64),items,counts:{confirmed_difference:items.length,explainable_difference:0,insufficient_data:0},matched_months:3+(1-items.length)});
+const COVERAGE='recorded_payments_vs_declared_schedule';
+const scenarios={
+  same:()=>compareDivergenceFollowUp({original,current:reread(original.items),originalCoverage:COVERAGE,currentCoverage:COVERAGE}),
+  enlarged:()=>compareDivergenceFollowUp({original,current:reread([{...original.items[0],difference:'1800.00'}],'f'),originalCoverage:COVERAGE,currentCoverage:COVERAGE}),
+  gone:()=>compareDivergenceFollowUp({original,current:reread([],'f'),originalCoverage:COVERAGE,currentCoverage:COVERAGE}),
+  impossible:()=>compareDivergenceFollowUp({original,current:{...reread(original.items),truncated:true},originalCoverage:COVERAGE,currentCoverage:COVERAGE})
+};
+async function setup(page,scenario='same'){
   const calls=[];const events=[];
   let mission={id:MISSION,organization_id:ORG,legal_entity_id:ENT,kind:'payment_divergence_review',state:'proposed',version:1,objective:plan.objective,
     origin:{event:'payment_divergence',investigation:{id:INV,version:3,step_seq:2,tool:'get_payment_divergences',reproduced:true,title:'Divergências de pagamento (sintético)',as_of:'2026-06-30',premises_version:1}},
@@ -45,7 +56,7 @@ async function setup(page){
     if(path==='entities')data={rows:[{id:ENT,name:'Entidade Teste 1',legal_name:'Entidade Teste 1 Ltda',status:'active'}],scope:'group',can_admin:true,base_currency:'BRL'};
     if(path==='economic-missions'&&request.method()==='GET'){
       data=url.searchParams.has('mission_id')?{mission,events,task:mission.task_id?{id:TASK,title:plan.action.task_title,status:'open'}:null,
-        outcome:missionOutcome({mission,task:mission.task_id?{status:'open'}:null,notes:0,payments:null,today:'2026-12-15'})}
+        outcome:missionOutcome({mission,task:mission.task_id?{status:'open'}:null,notes:0,payments:null,today:'2026-12-15',...(mission.task_id?{followUp:scenarios[scenario]()}:{})})}
         :url.searchParams.get('queue')==='decisions'?{rows:mission.state==='proposed'?[mission]:[]}:{rows:[mission]};
     }
     if(path==='economic-missions/decide'){calls.push({path,body});mission={...mission,state:'approved',version:2,decided_by:ME,decided_at:at(1),approval_expires_at:'2026-06-30T23:00:00Z',approved_plan_hash:mission.plan_hash};push('mission_approved',ME);data={mission};}
@@ -97,4 +108,51 @@ test('divergência: aprovar a versão exibida, executar a tarefa interna e ler o
   expect(text).not.toMatch(UUID);
   expect(text).not.toMatch(ISO_TIMESTAMP);
   expect(text).not.toMatch(/fraude comprovada|economia de R\$/i);
+});
+
+async function completed(page,scenario){
+  await setup(page,scenario);
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&missao=${MISSION}`);
+  const main=page.locator('#main');
+  const item=main.locator('details.mission-item').first();
+  await item.getByRole('button',{name:'Aprovar esta versão'}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Aprovar'}).click();
+  await main.locator('details.mission-item').first().getByRole('button',{name:'Executar ação aprovada'}).click();
+  const done=main.locator('details.mission-item').first();
+  await expect(done.locator('summary').getByText('Concluída: tarefa criada e verificada')).toBeVisible();
+  return {main,done,section:done.getByRole('region',{name:'Acompanhamento das divergências'})};
+}
+
+test('acompanhamento: registros iguais mostram divergência persistente e o limite de resolução e benefício',async({page})=>{
+  const {done,section}=await completed(page,'same');
+  await expect(section).toContainText('Iguais aos da investigação');
+  await expect(section).toContainText('Divergência persistente');
+  await expect(section).toContainText('Deixar de ser observada não prova que a causa foi resolvida');
+  await expect(section).toContainText('não comprova benefício financeiro nem economia');
+  await expect(section).toHaveAttribute('data-followup','ok');
+  await expect(done.getByRole('region',{name:'Resultado da missão'})).toContainText('Reavaliação econômica');
+  expect(await section.innerText()).not.toMatch(UUID);
+});
+
+test('acompanhamento: divergência ampliada sugere nova investigação com link para a investigação de origem',async({page})=>{
+  const {section}=await completed(page,'enlarged');
+  await expect(section).toHaveAttribute('data-followup','new-investigation');
+  await expect(section).toContainText('Divergência ampliada');
+  await expect(section).toContainText('Sugerida: há divergência nova, ampliada ou com sinal alterado');
+  await expect(section.getByTestId('followup-investigation-link')).toContainText('nova leitura');
+  await expect(section.getByTestId('followup-investigation-link')).toHaveAttribute('href',new RegExp(`investigacao=${INV}`));
+  if(SHOTS)await page.screenshot({path:`${SHOTS}/3-acompanhamento-nova-investigacao.png`,fullPage:true});
+});
+
+test('acompanhamento: diferença não mais observada não é apresentada como resolvida nem como economia',async({page})=>{
+  const {section}=await completed(page,'gone');
+  await expect(section).toContainText('Não mais observada em leitura comparável (não prova resolução da causa)');
+  await expect(section).not.toContainText(/resolvid[ao] com sucesso|economia de R\$/i);
+});
+
+test('acompanhamento: comparação impossível não afirma nada',async({page})=>{
+  const {section}=await completed(page,'impossible');
+  await expect(section).toHaveAttribute('data-followup','impossible');
+  await expect(section).toContainText('Comparação impossível');
+  await expect(section).toContainText('Nada é afirmado sobre a divergência');
 });
