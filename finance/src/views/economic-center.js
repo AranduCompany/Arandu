@@ -13,6 +13,7 @@ import { renderBlock, basisTag } from './economic-blocks.js';
 import { investigationsPanel } from './economic-investigations.js';
 import { JOURNEYS, journeyFor, journeyForFact } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { missionHref, missionResultSummary } from '../../../lib/finance/economic-mission-copy.mjs';
+import { describeLimitedAnswer } from '../../../lib/finance/economic-degraded-copy.mjs';
 
 // Trabalhos completos: o agente planeja (plan_investigation), executa as etapas com cobertura e declara as lacunas.
 const JOBS = JOURNEYS.map((j) => j.text);
@@ -240,6 +241,7 @@ export async function economicCenter(ctx) {
   function assistantMessage(result) {
     const nodes = [];
     if (result.state === 'degraded') nodes.push(el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan(result.notice)]));
+    nodes.push(limitedAnswer(result));
     const partial = result.model_view?.truncated_lists?.length || 0;
     if (partial) nodes.push(el('p', { class: 'callout callout-info compact', 'data-eco-partial-read': '' }, [icon('info', { size: 14 }), textSpan(`O assistente leu só parte de ${partial === 1 ? 'uma lista longa' : `${partial} listas longas`} desta consulta. As tabelas e os totais abaixo vêm completos dos motores; confira-os antes de concluir sobre itens específicos.`)]));
     if (result.answer) {
@@ -256,6 +258,21 @@ export async function economicCenter(ctx) {
     if (result.answer?.follow_ups?.length) nodes.push(el('div', { class: 'eco-chips' }, result.answer.follow_ups.map((text) => button(text, { size: 'sm', onClick: () => ask(text) }))));
     nodes.push(trace(result));
     return el('article', { class: 'eco-msg eco-assistant' }, [el('div', { class: 'eco-who', text: 'Arandu' }), ...nodes.filter(Boolean)]);
+  }
+
+  // Resposta degradada por limite ou por consulta que não completou: o que foi e o que não foi analisado,
+  // o que continua válido e a próxima ação possível. Sem isso a pessoa só vê um aviso genérico.
+  function limitedAnswer(result) {
+    const info = describeLimitedAnswer(result, (tool) => TOOL_LABELS[tool] || 'Consulta');
+    if (!info) return null;
+    const list = (title, items) => (items.length ? el('div', {}, [el('h4', { class: 'impact-subhead', text: title }), el('ul', { class: 'impact-list', role: 'list' }, items.map((t) => el('li', { text: t })))]) : null);
+    return el('section', { class: 'eco-limits', 'data-eco-limits': '' }, [
+      info.stopped ? el('p', { text: info.stopped }) : null,
+      list('Analisado', info.analyzed),
+      list('Não analisado', info.not_analyzed.map((item) => `${item.label}: ${item.reason}.`)),
+      mutedText(info.valid),
+      el('p', { class: 'small', text: info.next })
+    ].filter(Boolean));
   }
 
   function trace(result) {
