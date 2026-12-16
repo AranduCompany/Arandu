@@ -56,6 +56,11 @@ test('briefing: a seção de evidência entra só com etapa de cenários de CDI 
   assert.match(r.markdown, /## Cenários de CDI — evidência estruturada \(simulação\)/);
   assert.match(r.csv, /Cenários de CDI — evidência estruturada \(simulação\)/);
   assert.doesNotMatch(r.markdown, /undefined|NaN|f1|c1/);
+  const pending = buildDecisionBriefing({
+    investigation: inv, steps: [step(4, { evidence })], label: 'Vitta',
+    next: { planned: true, steps: [{ tool: 'compare_cdi_scenarios', hypothesis_pending: true, latest_seq: null }] }
+  });
+  assert.match(pending.markdown, /Etapa 4: simulação registrada separadamente da hipótese do plano vigente/);
 });
 
 // Comparação autorizada (evidence_version 1), montada pelo mesmo motor da rota de comparação.
