@@ -136,7 +136,7 @@ Consequências, todas declaradas e cobertas por `tests/unit/procurement/economic
 
 #### Visão do modelo para pagamentos realizados
 
-Quando a lista por operação ou a lista de conciliação passa de 60 linhas, o modelo recebe os agregados existentes e o aviso de omissão das linhas detalhadas. Totais e componentes por moeda, mês, instituição e indexador, contagens de conciliação, janela, fontes e lacunas da origem continuam na resposta da ferramenta, sujeitos aos limites gerais da visão do modelo. O motor, o resultado estruturado e os blocos da aplicação mantêm os mesmos contratos. As tabelas da aplicação já têm limites próprios. O detalhe omitido pode requerer consulta à fonte autorizada no módulo financeiro; a conversa não oferece uma nova busca por linha nem preserva um snapshot integral por meio desse aviso.
+Quando a lista por operação ou a lista de conciliação passa de 60 linhas, o modelo recebe os agregados existentes e o aviso de omissão das linhas detalhadas. Totais e componentes por moeda, mês, instituição e indexador, contagens de conciliação, janela, fontes e lacunas da origem continuam na resposta da ferramenta, sujeitos aos limites gerais da visão do modelo. O motor, o resultado estruturado e os blocos da aplicação mantêm os mesmos contratos. As tabelas da aplicação já têm limites próprios. A leitura de uma operação usa a mesma ferramenta com um filtro explícito, conforme descrito abaixo.
 
 Medição local com o adapter de teste e a fixture sintética de seis pagamentos por operação de `tests/unit/procurement/economic-agent-scale.test.mjs`. A sequência foi pagamentos realizados, divergências, desempenho e operações. A métrica soma os bytes JSON dos resultados aceitos pelo orçamento de 120.000 bytes. As quatro escalas fizeram 14 requisições simuladas por execução, antes e depois.
 
@@ -148,6 +148,16 @@ Medição local com o adapter de teste e a fixture sintética de seis pagamentos
 | 250 | 111.604 | 68.785 | 3 | 4 |
 
 Em 100 operações, a resposta de pagamentos enviada ao modelo caiu de 77.920 para 22.751 bytes. O motor processou 600 pagamentos em BRL, com R$ 6.000.000,00 de principal, R$ 600.000,00 de juros e tarifas, correção e encargos sem valor informado. O resultado estruturado manteve 290.633 bytes, e os blocos de pagamentos tiveram o mesmo hash nas duas execuções. Passaram a ser omitidas da visão detalhada do modelo as 100 linhas por operação e 600 linhas de conciliação; as contagens continuam disponíveis. A fixture não continha parcelas de cronograma e classificou as 600 linhas de conciliação como principal sem parcela declarada. A degradação por limite continua testada com consultas distintas a divergências. Os números não medem tokens de um provedor real, custo, desempenho hospedado, capacidade do banco nas escalas acima ou completude da persistência.
+
+#### Detalhe de uma operação e persistência de pagamentos
+
+`get_realized_payments` aceita o nome exato de uma operação (`operation`) ou seu identificador (`facility_id`), com a mesma janela em meses e data de corte. O servidor resolve a operação sob o JWT, organização e entidade já selecionados. Nome ambíguo ou operação fora do escopo gera indisponibilidade. As consultas de pagamentos e cronograma são filtradas pela operação e verificadas por contagem exata. Os totais descrevem apenas o recorte indicado em `operation_scope`. Uma etapa direcionada não satisfaz uma etapa de carteira no plano.
+
+Em teste sintético com seis lançamentos da operação selecionada, a visão de detalhe ocupou 10.724, 10.733, 10.741 e 10.741 bytes em carteiras de 100, 250, 500 e 1.000 operações, respectivamente. Cada leitura fez sete requisições simuladas. A consulta integral continuou limitada a menos de 500 operações. Reproduza com `ARANDU_MEASURE_CONTEXT=1 node --test tests/unit/procurement/economic-agent-scale.test.mjs`.
+
+A persistência usa um orçamento de 100.000 unidades de comprimento do JSON no aplicativo. A etapa de pagamentos que ultrapassa esse orçamento pode gravar os agregados existentes, as contagens de conciliação, a apresentação, as listas omitidas e o hash do resultado estruturado original. A lacuna aparece na cobertura registrada. Se o resultado ainda for grande, vale o fallback que grava a apresentação e declara a omissão. Etapas anteriores nesse formato continuam reproduzíveis. O hash identifica o resultado calculado e não fornece cópia das linhas omitidas.
+
+A fixture de integração com PostgreSQL e PostgREST reais produziu 272.003 unidades para 540 pagamentos. Antes, o payload com apresentação e marcador de omissão tinha 10.133. A projeção atestada gravou os agregados em 15.826, preservando R$ 54.000,00 de principal e R$ 5.400,00 de juros e mantendo tarifas sem valor informado. A suíte verifica reprodução, recusa de leitura truncada e isolamento de outra organização. O teste de 1.000 operações mede o detalhe com fonte simulada, sem comprovar capacidade integral do banco nessa escala.
 
 ### Explorador de evidências
 
