@@ -129,7 +129,7 @@ export function renderPage(page, { demo = false } = {}) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 ${page.referrer ? '<meta name="referrer" content="no-referrer">\n' : ''}<meta name="robots" content="noindex,nofollow">
-<title>${escape(page.title)}${demo ? ' — Demonstração' : ''} | Arandu Financial Procurement</title>
+<title>${escape(page.title)}${demo ? ' — Demonstração' : ''} | Arandu</title>
 <meta name="description" content="${escape(page.description)}">
 <meta name="theme-color" content="#f6f7f9">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -139,7 +139,7 @@ ${demo ? DEMO_HEAD : ''}</head>
 <a class="skip-link" href="#main">Pular para o conteúdo</a>
 ${banner}<div class="app-shell">
   <aside class="sidebar">
-    <a class="brand" href="${link(home)}">${BRAND_MARK}<span class="brand-text"><span class="brand-name">Arandu</span><span class="brand-sub">Financial Procurement</span></span></a>
+    <a class="brand" href="${link(home)}">${BRAND_MARK}<span class="brand-text"><span class="brand-name">Arandu</span><span class="brand-sub">${page.audience === 'provider' ? 'Portal da instituição' : 'Inteligência econômica'}</span></span></a>
     <nav class="side-nav" aria-label="Navegacao do portal">${nav}</nav>
   </aside>
   <div class="workspace">
@@ -152,7 +152,7 @@ ${banner}<div class="app-shell">
       <p id="message" class="sr-only" role="status" aria-live="polite"></p>
       <div id="view">${body}</div>
     </main>
-    <footer class="app-footer"><p>Arandu — procurement financeiro B2B. <a href="${link(page.audience === 'provider' ? '/finance/dashboard.html' : '/provider/index.html')}">${page.audience === 'provider' ? 'Portal da empresa' : 'Portal da instituição'}</a> · <a href="${demo ? '/demo/index.html' : '/'}">${demo ? 'Início da demonstração' : 'Site institucional'}</a> · <a href="${link('/finance/boundaries.html')}">Limites do produto</a></p></footer>
+    <footer class="app-footer"><p>Arandu — ${page.audience === 'provider' ? 'procurement financeiro B2B' : 'inteligência econômica B2B'}. <a href="${link(page.audience === 'provider' ? '/finance/dashboard.html' : '/provider/index.html')}">${page.audience === 'provider' ? 'Portal da empresa' : 'Portal da instituição'}</a> · <a href="${demo ? '/demo/index.html' : '/'}">${demo ? 'Início da demonstração' : 'Site institucional'}</a> · <a href="${link('/finance/boundaries.html')}">Limites do produto</a></p></footer>
   </div>
 </div>
 <script type="module" src="/finance/app.js"></script>
