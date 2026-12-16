@@ -9,7 +9,7 @@ import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { outcomeRows } from '../../../lib/finance/economic-mission-outcome.mjs';
 import {
   MISSION_BOUNDARY, missionStateLabel, missionStateTone, closedReasonText, proposeReasonText, eventLabel, confidenceText, alternativeLabel,
-  missionActions, canPropose, thresholdFromForm, missionOrigin, investigationProvenance, missionPriority, missionStages, proposalAuthorizationText
+  missionActions, canPropose, isDivergenceMission, divergenceMissionRows, DIVERGENCE_OUTCOME_NOTE, thresholdFromForm, missionOrigin, investigationProvenance, missionPriority, missionStages, proposalAuthorizationText
 } from '../../../lib/finance/economic-mission-copy.mjs';
 
 function defs(rows) {
@@ -194,7 +194,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
           const rows = outcomeRows(detail.outcome);
           if (rows.length) status.after(el('section', { class: 'mission-outcome', 'aria-label': 'Resultado da missão' }, [
             el('h3', { class: 'impact-subhead', text: 'Resultado da missão' }), defs(rows),
-            mutedText('Tarefa concluída e registros da equipe não comprovam resultado econômico. A comparação usa juros pagos registrados nas operações CDI da entidade, em períodos iguais antes e depois da aprovação.')]));
+            mutedText(isDivergenceMission(mission) ? DIVERGENCE_OUTCOME_NOTE : 'Tarefa concluída e registros da equipe não comprovam resultado econômico. A comparação usa juros pagos registrados nas operações CDI da entidade, em períodos iguais antes e depois da aprovação.')]));
         }).catch(() => { status.textContent = 'Não foi possível consultar o estado atual da tarefa nem o resultado.'; });
       }
     };
@@ -243,6 +243,13 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
       ]));
       out.push(mutedText('A prioridade ordena a fila; não é nota de risco nem recomendação de instituição.'));
     }
+    if (isDivergenceMission(mission)) {
+      out.push(el('h3', { class: 'impact-subhead', text: 'Por que esta missão existe' }));
+      out.push(el('p', { text: plan.objective || mission.objective || 'Revisar divergências de principal entre pagamentos e cronograma.' }));
+      out.push(defs(divergenceMissionRows(mission, { formatDate, money: (v, c) => (c === 'BRL' || !c ? brl(v) : `${c} ${v}`) })));
+      out.push(el('h3', { class: 'impact-subhead', text: 'Limitações' }), list(plan.limitations || [], 'Limitações'));
+      out.push(defs([['Proposta', 'Criar uma tarefa interna de revisão. Nenhuma ação financeira é executada.'], ['Decisão', 'Humana. A missão não decide nada financeiro.']]));
+    } else {
     out.push(el('h3', { class: 'impact-subhead', text: 'Por que esta missão existe' }));
     out.push(el('p', { text: plan.problem?.statement || 'Problema não informado.' }));
     out.push(defs([
@@ -277,6 +284,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
     out.push(defs([['Proposta', plan.proposal?.rationale || 'Não informada.'], ['Decisão', 'Humana. A missão não decide nada financeiro.']]));
     out.push(el('h3', { class: 'impact-subhead', text: 'Limitações e o que invalida a proposta' }));
     out.push(list([...(plan.missing_information || []), ...(plan.invalidated_if || []).map((line) => `Invalida: ${line}`)], 'Limitações'));
+    }
     out.push(el('h3', { class: 'impact-subhead', text: 'Autorização e resultado' }));
     out.push(defs([
       ['Estado', missionStateLabel(mission.state)],

@@ -34,3 +34,26 @@ test('limite de materialidade em formato brasileiro', () => {
   assert.deepEqual(thresholdFromForm('1000'), { ok: true, value: '1000.00' });
   for (const bad of ['', '0', '0,00', '-5', 'abc', '1,234']) assert.equal(thresholdFromForm(bad).ok, false, bad);
 });
+
+test('missão de divergência: etapas, linhas e proveniência não presumem CDI nem estimam impacto', async () => {
+  const copy = await import('../../../lib/finance/economic-mission-copy.mjs');
+  const mission = { kind: 'payment_divergence_review', origin: { event: 'payment_divergence' }, proposed_at: '2026-12-16T10:00:00Z',
+    plan: { facts: { as_of: '2026-12-15', confirmed_count: 3, material_count: 2 },
+      materiality: { threshold_amount: '1000.00', threshold_source: 'Política de tesouraria', currency: 'BRL' }, proposal: { alternative: 'internal_review_task' } } };
+  assert.equal(copy.isDivergenceMission(mission), true);
+  assert.equal(copy.isDivergenceMission({ kind: 'debt_service_review' }), false);
+  const stages = copy.missionStages(mission);
+  assert.equal(stages.find((s) => s.key === 'detected').label, 'Divergência identificada');
+  assert.match(stages.find((s) => s.key === 'estimated').label, /sem estimativa de impacto/);
+  assert.equal(stages.find((s) => s.key === 'estimated').done, true);
+  const rows = Object.fromEntries(copy.divergenceMissionRows(mission));
+  assert.equal(rows['Diferenças confirmadas'], '3');
+  assert.equal(rows['Diferenças acima do limite'], '2');
+  assert.match(rows['Natureza da leitura'], /Não é apuração de cobrança, inadimplência nem economia/);
+  assert.equal(Object.fromEntries(copy.divergenceMissionRows({ kind: 'payment_divergence_review', plan: {} }))['Diferenças confirmadas'], 'Não informado');
+  const stepRow = copy.investigationProvenance({ tool: 'get_payment_divergences', step_seq: 2 }).find(([k]) => k === 'Etapa de origem');
+  assert.match(stepRow[1], /divergências entre pagamentos registrados e cronograma declarado/);
+  assert.doesNotMatch(stepRow[1], /CDI/);
+  assert.match(copy.proposeReasonText('mixed_currency_materiality'), /nada foi convertido/);
+  assert.match(copy.closedReasonText('investigation_changed'), /Nada foi executado/);
+});
