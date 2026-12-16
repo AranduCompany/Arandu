@@ -472,6 +472,12 @@ await step('divergência → missão: origem, aprovação segregada, efeito úni
   assert.throws(() => psqlFile('docs/rollback/supabase-financial-divergence-missions.rollback.sql'));
   assert.equal(psql(`select count(*) from public.fin_economic_missions where id='${mission.id}'`), '1');
   assert.equal(mission.kind, 'payment_divergence_review');
+  const foreignEntityAttestation = await asServer('fin_economic_mission_attest_reading', {
+    p_actor: ANALYST, p_org: ORG, p_entity: ENT, p_as_of: inv.as_of, p_fingerprint: mission.reading_fingerprint,
+    p_inputs: mission.inputs, p_origin: mission.origin, p_plan: mission.plan
+  });
+  const wrongEntity = await asUser(ANALYST, 'fin_economic_mission_propose', { p_attestation: foreignEntityAttestation });
+  refused(wrongEntity, /invalid mission origin/);
   const approve = { organization_id: ORG, mission_id: mission.id, version: mission.version, plan_hash: mission.plan_hash, decision: 'approve' };
   assert.equal((await call(ANALYST, 'POST', 'economic-missions/decide', approve)).status, 403);
   const approved = await call(MANAGER, 'POST', 'economic-missions/decide', approve);
