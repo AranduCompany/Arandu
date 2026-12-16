@@ -1031,7 +1031,7 @@ function demoCreditSchedule(credit) {
 async function seedEconomicPortfolio(parent) {
   const { helena, rafael } = people;
   const { id: logistics } = await post(helena, 'entities', {
-    organization_id: ctx.org, legal_name: 'Vitta Logística Ltda. (DEMO)', short_name: 'Vitta Logística'
+    organization_id: ctx.org, ...data.LOGISTICS_ENTITY
   });
   const entities = { parent, logistics };
   for (const credit of economicCredits) {
@@ -1109,14 +1109,7 @@ async function seedEconomicPortfolio(parent) {
 // depender do CDI do dia; cada uma executa as etapas executáveis do seu plano (os cenários de CDI ficam à espera de
 // hipótese declarada). Missões não são semeadas: só nascem de um impacto de CDI com linha de base, que no dia do
 // corte depende da captura das 22:30 UTC (ARA-54). Nada é inventado para preencher essa lacuna.
-const DEMO_INVESTIGATIONS = [
-  { entity: 'logistics', objective_kind: 'costs', title: 'Custos financeiros da unidade logística',
-    steps: ['get_financial_costs', 'get_realized_payments', 'get_payment_divergences', 'get_financial_performance', 'get_projected_debt_service', 'get_facilities'],
-    consolidate: true },
-  { entity: 'parent', objective_kind: 'debt_service', title: 'Compromissos dos próximos 12 meses',
-    steps: ['get_debt_service_profile', 'get_projected_debt_service', 'get_realized_payments', 'get_liquidity_commitments', 'get_capital_structure'],
-    consolidate: false }
-];
+const { DEMO_INVESTIGATIONS } = data;
 async function seedEconomicInvestigations(entities) {
   const { rafael } = people;
   for (const spec of DEMO_INVESTIGATIONS) {
