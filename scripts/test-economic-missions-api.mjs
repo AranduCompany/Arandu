@@ -93,7 +93,8 @@ for (let n = 0; n < 300 && !pgrstReady; n++) {
 }
 if (!pgrstReady) throw new Error('PostgREST não respondeu em 60 s');
 
-// Fixture rotulada: CDI diário sintético constante (0,05% a.d.) para a janela pedida.
+// Fixture rotulada: CDI diário sintético constante (0,05% a.d.) para a janela pedida. No formato real do SGS (ARA-54), o DI
+// do dia corrente ainda não foi publicado quando a leitura acontece: a série termina no último dia útil anterior.
 const realFetch = globalThis.fetch;
 // Gancho de teste: permite simular mudança da fonte ou da investigação entre duas leituras do mesmo pedido.
 let bcbHook = null; let bcbCalls = 0;
@@ -105,7 +106,7 @@ globalThis.fetch = async (url, init) => {
     const iso = (value) => value.split('/').reverse().join('-');
     const rows = [];
     for (let d = new Date(`${iso(params.get('dataInicial'))}T00:00:00Z`); d <= new Date(`${iso(params.get('dataFinal'))}T00:00:00Z`); d = new Date(d.getTime() + 86400000)) {
-      if (d.getUTCDay() % 6) rows.push({ data: d.toISOString().slice(0, 10).split('-').reverse().join('/'), valor: forced ?? '0.050000' });
+      if (d.getUTCDay() % 6 && d.toISOString().slice(0, 10) < new Date().toISOString().slice(0, 10)) rows.push({ data: d.toISOString().slice(0, 10).split('-').reverse().join('/'), valor: forced ?? '0.050000' });
     }
     return Response.json(rows);
   }
@@ -162,6 +163,12 @@ await step('missão criada a partir da leitura recalculada no servidor', async (
   assert.equal(mission.origin.attestation.by, 'server'); assert.equal(mission.origin.attestation.reading_fingerprint, mission.reading_fingerprint);
   assert.match(mission.origin.provenance.trigger, /manual/);
   assert.ok(Number(mission.plan.estimates.delta_installments) > 1000);
+  // ARA-54: com o DI do dia ainda não publicado, a janela termina no último dia útil conhecido e a missão declara a defasagem.
+  const todayWeekday = new Date(`${today}T00:00:00Z`).getUTCDay();
+  const lagWindow = mission.plan.facts.baseline_window;
+  assert.equal(lagWindow.lag_business_days, todayWeekday % 6 ? 1 : 0, JSON.stringify(lagWindow));
+  assert.ok(lagWindow.to < today, 'a janela do CDI termina antes do dia da leitura: o DI de hoje não existia no corte');
+  assert.equal(lagWindow.business_days, 21);
   const again = await propose(ANALYST);
   assert.equal(again.body.reused, true); assert.equal(again.body.mission.id, mission.id);
 });
