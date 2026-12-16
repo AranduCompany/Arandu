@@ -58,6 +58,15 @@ start_app() {
   echo "O app local não respondeu em https://localhost:4443 (veja $state/app.log)."; exit 1
 }
 
+capture_sgs() {
+  # Mesma rota que o cron do Vercel chama: grava a captura OFICIAL do SGS (DI e índices) com o instante real de coleta.
+  # As missões do seed só nascem com essa captura; sem rede para o BCB, o seed registra o motivo e não as cria.
+  local code
+  code="$(curl -sk -o "$state/sgs.json" -w '%{http_code}' -H "Authorization: Bearer $CRON_SECRET" https://localhost:4443/api/jobs/sgs)"
+  if grep -q '"12":{"status":"succeeded"' "$state/sgs.json" 2>/dev/null; then echo "Captura oficial do CDI (SGS 12) gravada."
+  else echo "Captura do SGS 12 não confirmada (HTTP $code); o seed seguirá sem missões. Detalhe em $state/sgs.json."; fi
+}
+
 case "$command" in
   setup)
     ensure_password
@@ -67,6 +76,7 @@ case "$command" in
     fi
     load_env
     start_app
+    capture_sgs
     node "$here/seed.mjs" --reset
     echo
     echo "Demonstração local: https://localhost:4443/login.html (certificado autoassinado)"
@@ -135,7 +145,7 @@ case "$command" in
   station) shift; node "$here/station.mjs" "$@" ;;
   freeze) shift; node "$here/station.mjs" freeze "$@" ;;
   password) ensure_password ;;
-  reset) load_env; node "$here/seed.mjs" --reset ;;
+  reset) load_env; capture_sgs; node "$here/seed.mjs" --reset ;;
   check) load_env; node "$here/seed.mjs" --check ;;
   readiness) shift; load_env; node "$here/readiness.mjs" "$@" ;;
   app) load_env; start_app; echo "App local em modo demo: https://localhost:4443" ;;
