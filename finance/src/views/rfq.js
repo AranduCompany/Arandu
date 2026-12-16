@@ -62,7 +62,7 @@ export async function rfqDetail(ctx) {
     try { externalUi=await import('./external-proposals.js');rfq=await externalUi.loadExternalDecisionChoices(ctx,rfq); }
     catch { rfq={...rfq,external_decision_error:true,external_decision_alternatives:[]}; }
   }
-  document.title = `${rfq.title} | Arandu Financial Procurement`;
+  document.title = `${rfq.title} | Arandu`;
   const manage = ctx.can('create_rfq');
   const proposals = rfq.proposals || [];
   // Leitura de governança que falhou não vira "sem decisão" nem "aprovação não

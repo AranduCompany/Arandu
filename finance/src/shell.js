@@ -81,7 +81,7 @@ export function renderSidebar(ctx, counts = {}) {
   }
   const brand = el('a', { class: 'brand', href: ctx.href(ctx.audience === 'provider' ? '/provider/index.html' : '/finance/dashboard.html') }, [
     brandMark(),
-    el('span', { class: 'brand-text' }, [el('span', { class: 'brand-name', text: 'Arandu' }), el('span', { class: 'brand-sub', text: 'Financial Procurement' })])
+    el('span', { class: 'brand-text' }, [el('span', { class: 'brand-name', text: 'Arandu' }), el('span', { class: 'brand-sub', text: ctx.audience === 'provider' ? 'Portal da instituição' : 'Inteligência econômica' })])
   ]);
   const workspace = ctx.organization ? el('div', { class: 'workspace-switch' }, [
     el('span', { class: 'workspace-avatar', 'aria-hidden': 'true', text: (ctx.organization.legal_name || '?').slice(0, 1) }),
