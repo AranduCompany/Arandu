@@ -97,8 +97,10 @@ if (!pgrstReady) throw new Error('PostgREST não respondeu em 60 s');
 
 // Fixture rotulada: CDI diário sintético constante (0,05% a.d.) para a janela pedida.
 const realFetch = globalThis.fetch;
+let syntheticCdiRequests = 0;
 globalThis.fetch = async (url, init) => {
   if (String(url).startsWith('https://api.bcb.gov.br/')) {
+    syntheticCdiRequests += 1;
     const params = new URL(String(url)).searchParams;
     const iso = (value) => value.split('/').reverse().join('-');
     const rows = [];
@@ -172,10 +174,18 @@ await step('recusas: ferramenta fora do catálogo, parâmetros inválidos, vers�
   assert.equal(psql(`select count(*) from public.fin_economic_investigation_steps where investigation_id='${inv.id}'`), '1');
 });
 
-await step('cenário: hipóteses vêm dos parâmetros da pessoa; resultado gravado', async () => {
-  const r = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: inv.id, version: inv.version, tool: 'compare_cdi_scenarios', args: { scenarios: [{ label: 'Base', shock_pp: '0' }, { label: 'Alta', shock_pp: '1' }] } });
+await step('cenário: nível absoluto e choque usam uma única captura e a mesma carteira', async () => {
+  const before = syntheticCdiRequests;
+  const scenarios = [{ label: 'Nível', cdi_pct: '15.25' }, { label: 'Alta', shock_pp: '1' }];
+  const r = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: inv.id, version: inv.version, tool: 'compare_cdi_scenarios', args: { scenarios } });
   assert.equal(r.status, 201, JSON.stringify(r.body));
-  assert.ok(['ok', 'no_coverage', 'error'].includes(r.body.step.status));
+  assert.equal(syntheticCdiRequests - before, 1);
+  const evidence = r.body.step.result.data.evidence;
+  assert.equal(evidence.basis, 'simulated');
+  assert.match(evidence.reference.context.baseline.observation_digest, /^[0-9a-f]{64}$/);
+  assert.equal(evidence.alternatives[0].comparable, true);
+  assert.equal(Number(evidence.alternatives[0].annual_di_pct), 15.25);
+  assert.equal(evidence.reference.context.operations[0].facility_id, FACILITY);
   inv = (await detail()).body.investigation;
 });
 
@@ -278,6 +288,42 @@ await step('comparação: resultados atestados, versões e isolamento', async ()
   assert.equal((await call(VIEWER, 'POST', 'economic-investigations/compare', { ...payload, reference_version: 1 })).body.code, 'investigation_version_conflict');
   assert.ok([403, 404].includes((await call(OUTSIDER, 'POST', 'economic-investigations/compare', payload)).status));
   assert.equal((await call(OUTSIDER, 'POST', 'economic-investigations/compare', { ...payload, organization_id: OTHER_ORG })).status, 404);
+});
+
+await step('briefing com comparação: recalculada no servidor; parâmetros parciais, versão velha e outra organização recusados', async () => {
+  const records = [];
+  for (const n of [8103, 8104]) {
+    const made = await create(ANALYST, { title: `Briefing comparado ${n}`, request_key: ID(n) });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const i = made.body.investigation;
+    const run = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: i.id, version: i.version, tool: 'get_debt_concentration', args: {} });
+    assert.equal(run.status, 201, JSON.stringify(run.body));
+    records.push((await call(VIEWER, 'GET', `economic-investigations?organization_id=${ORG}&investigation_id=${i.id}`)).body.investigation);
+  }
+  const done = await call(ANALYST, 'POST', 'economic-investigations/transition', { organization_id: ORG, investigation_id: records[0].id, version: records[0].version, action: 'consolidate' });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  const { Readable: R } = await import('node:stream');
+  const briefing = async (user, query) => {
+    const out = { statusCode: 200, headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(v) { this.text = v; } };
+    try {
+      await handleFinance(Object.assign(R.from([]), { method: 'GET', url: `/api/finance/economic-investigations?organization_id=${ORG}&investigation_id=${records[0].id}&format=briefing-markdown${query}`, headers: {} }), out, 'economic-investigations',
+        { requireUser: async () => ({ user: { id: user }, accessToken: jwt(user), headers: {} }), enforceRateLimit: async () => {} });
+    } catch (error) { out.statusCode = error.status ?? 500; out.code = error.code; }
+    if (out.statusCode >= 400 && !out.code) { try { out.code = JSON.parse(out.text).code; } catch { /* corpo não JSON */ } }
+    return out;
+  };
+  const full = `&reference_seq=1&compared_id=${records[1].id}&compared_version=${records[1].version}&compared_seq=1`;
+  const ok = await briefing(VIEWER, full);
+  assert.equal(ok.statusCode, 200, String(ok.text).slice(0, 300));
+  assert.match(ok.text, /## Comparação entre investigações[\s\S]*Referência \(esta investigação\): "Briefing comparado 8103"[\s\S]*Comparada: "Briefing comparado 8104"[\s\S]*diferença registrada R\$\s0,00[\s\S]*sem atribuição de causa/);
+  assert.doesNotMatch(ok.text, /undefined|NaN/);
+  // Sem parâmetros: o briefing não ganha a seção.
+  assert.doesNotMatch((await briefing(VIEWER, '')).text, /Comparação entre investigações/);
+  // Parcial ou com valor do cliente: recusado, nunca completado.
+  assert.equal((await briefing(VIEWER, `&reference_seq=1&compared_id=${records[1].id}`)).code, 'invalid_briefing_comparison');
+  assert.equal((await briefing(VIEWER, full.replace('compared_seq=1', 'compared_seq=1.5'))).code, 'invalid_briefing_comparison');
+  assert.equal((await briefing(VIEWER, full.replace(`compared_version=${records[1].version}`, 'compared_version=1'))).code, 'investigation_version_conflict');
+  assert.ok([403, 404].includes((await briefing(OUTSIDER, full)).statusCode));
 });
 
 await step('cronograma truncado na origem não pode gerar total nem evidência', async () => {

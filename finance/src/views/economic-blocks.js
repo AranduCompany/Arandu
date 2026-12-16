@@ -1,7 +1,9 @@
 // Blocos estruturados que o servidor devolve (métricas, tabela, gráfico, aviso): renderização única da Central
-// econômica e das investigações salvas. Só desenha o que chegou; nada é recalculado nem reformatado aqui.
+// econômica e das investigações salvas. Só desenha o que chegou; nada é recalculado. Datas e meses ISO viram texto
+// de tela (displayPeriod); qualquer outro valor passa intacto.
 import { el, icon, textSpan } from '../core.js';
 import { tag, mutedText } from '../ui.js';
+import { displayPeriod } from '../../../lib/finance/display-period.mjs';
 
 export const BASIS = { observed: ['Observado', 'info'], declared: ['Declarado', 'neutral'], computed: ['Calculado', 'success'], simulated: ['Simulado', 'warning'], inferred: ['Inferido pelo modelo', 'neutral'] };
 export const basisTag = (basis) => { const [label, tone] = BASIS[basis] || BASIS.inferred; return tag(label, tone); };
@@ -18,7 +20,7 @@ function tableBlock(block) {
   return el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact', 'aria-label': block.title || 'Tabela' }, [
     el('thead', {}, el('tr', {}, columns.map((c) => el('th', { scope: 'col', text: c.label, class: c.align === 'end' ? 'num' : '' })))),
     el('tbody', {}, (block.rows || []).map((row) => el('tr', {}, columns.map((c, index) => {
-      const value = row[c.key] ?? '—';
+      const value = displayPeriod(row[c.key] ?? '—');
       const cell = index === 0 && typeof row.href === 'string' && row.href.startsWith('/finance/') ? el('a', { href: row.href, text: String(value) }) : textSpan(String(value));
       return el('td', { class: c.align === 'end' ? 'num' : '' }, cell);
     }))))
@@ -39,7 +41,9 @@ function chartBlock(block) {
   const span = hi - lo || Math.abs(hi) || 1;
   const min = block.kind === 'bar' ? Math.min(0, lo) : lo - span * 0.1, max = block.kind === 'bar' ? Math.max(hi, 1) : hi + span * 0.1;
   const xs = series[0].points.map((p) => p.x);
-  const x = (i) => pad.l + (xs.length === 1 ? (W - pad.l - pad.r) / 2 : (i * (W - pad.l - pad.r)) / (xs.length - 1));
+  // Barras ocupam faixas dentro da área do gráfico; linhas vão de borda a borda. Nenhuma marca invade o eixo.
+  const plotW = W - pad.l - pad.r;
+  const x = (i) => pad.l + (block.kind === 'bar' || xs.length === 1 ? ((i + 0.5) * plotW) / xs.length : (i * plotW) / (xs.length - 1));
   const y = (v) => pad.t + (1 - (v - min) / (max - min || 1)) * (H - pad.t - pad.b);
   const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'eco-chart-svg', role: 'img', 'aria-label': block.title || 'Gráfico' });
   for (const t of [0, 0.5, 1]) {
@@ -48,7 +52,7 @@ function chartBlock(block) {
     const label = svg('text', { x: pad.l - 6, y: y(v) + 4, 'text-anchor': 'end', class: 'eco-axis' }); label.textContent = compactBrl(v); root.append(label);
   }
   const step = Math.max(1, Math.ceil(xs.length / 6));
-  xs.forEach((value, i) => { if (i % step === 0) { const t = svg('text', { x: x(i), y: H - 8, 'text-anchor': 'middle', class: 'eco-axis' }); t.textContent = String(value).slice(0, 10); root.append(t); } });
+  xs.forEach((value, i) => { if (i % step === 0) { const t = svg('text', { x: x(i), y: H - 8, 'text-anchor': 'middle', class: 'eco-axis' }); t.textContent = String(displayPeriod(value)).slice(0, 10); root.append(t); } });
   if (block.kind === 'bar') {
     const bw = Math.max(6, Math.min(36, (W - pad.l - pad.r) / (xs.length * (series.length + 1))));
     series.forEach((s, si) => s.points.forEach((p, i) => root.append(svg('rect', { x: x(i) - (bw * series.length) / 2 + si * bw, y: y(Math.max(p.y, 0)), width: bw - 2, height: Math.abs(y(p.y) - y(0)), class: `eco-bar eco-s${si % 3}` }))));
