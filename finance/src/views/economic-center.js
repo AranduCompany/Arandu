@@ -12,7 +12,8 @@ import { buildEconomicReport, REPORT_KINDS, TOOL_LABEL } from '../../../lib/fina
 import { renderBlock, basisTag } from './economic-blocks.js';
 import { investigationsPanel } from './economic-investigations.js';
 import { JOURNEYS, journeyFor, journeyForFact } from '../../../lib/finance/economic-investigation-copy.mjs';
-import { missionHref, missionResultSummary, missionReviewNote } from '../../../lib/finance/economic-mission-copy.mjs';
+import { missionHref, missionResultSummary, missionReviewNote, missionStateTone } from '../../../lib/finance/economic-mission-copy.mjs';
+import { attemptsNote } from '../../../lib/finance/economic-event-disposition.mjs';
 import { describeLimitedAnswer } from '../../../lib/finance/economic-degraded-copy.mjs';
 
 // Trabalhos completos: o agente planeja (plan_investigation), executa as etapas com cobertura e declara as lacunas.
@@ -397,6 +398,20 @@ export async function economicCenter(ctx) {
     return el('div', { class: 'eco-result-review', 'data-testid': 'center-result-review', 'data-review': note.status ?? 'unavailable' }, [tag(note.label, note.tone), ' ', mutedText(note.text)]);
   }
 
+  // O que o motor fez com o evento: tag, explicação, tentativas, próxima tentativa e missão ligada (só relação gravada).
+  // Texto e rótulos vêm de economic-event-disposition.mjs; aqui só se monta o DOM.
+  function eventDispositionNote(d) {
+    if (!d) return null;
+    const retry = ['failed', 'deferred'].includes(d.outcome) && d.next_attempt_at ? `Próxima tentativa automática: ${formatDateTime(d.next_attempt_at)}.` : null;
+    const attempts = attemptsNote(d);
+    const m = d.mission;
+    return el('div', { class: 'eco-event-disposition', 'data-testid': 'center-event-disposition', 'data-disposition': d.status }, [
+      tag(d.label, d.tone), ' ', mutedText(d.text),
+      attempts || retry ? mutedText(` ${[attempts, retry].filter(Boolean).join(' ')}`) : null,
+      m ? el('div', {}, [m.objective ? missionLink(m) : textSpan('Missão ligada'), ' ', tag(m.state_label, m.state ? missionStateTone(m.state) : 'neutral')]) : null
+    ].filter(Boolean));
+  }
+
   // ───────── Resumo (sem modelo) ─────────
   let briefingSeq = 0;
   async function loadBriefing() {
@@ -425,7 +440,7 @@ export async function economicCenter(ctx) {
           m.investigation_title ? mutedText(` Da investigação "${m.investigation_title}".`) : null].filter(Boolean))), 'Nenhuma missão em andamento.')] }),
         card({ title: 'Eventos materiais do CDI', body: [
           b.monitor.note ? mutedText(b.monitor.note) : null,
-          list(b.material_events.map((e) => el('li', {}, [textSpan(formatDateTime(e.happened_at)), ' ', button('Investigar', { size: 'sm', onClick: () => ask(`Investigue o evento material do CDI detectado em ${formatDateTime(e.happened_at)}: o que mudou, quais exposições foram afetadas e qual a materialidade.`) })])), 'Nenhum evento material registrado.')
+          list(b.material_events.map((e) => el('li', { 'data-testid': 'center-material-event' }, [textSpan(formatDateTime(e.happened_at)), ' ', button('Investigar', { size: 'sm', onClick: () => ask(`Investigue o evento material do CDI detectado em ${formatDateTime(e.happened_at)}: o que mudou, quais exposições foram afetadas e qual a materialidade.`) }), eventDispositionNote(e.disposition)].filter(Boolean))), 'Nenhum evento material registrado.')
         ] }),
         card({ title: 'Missões concluídas', subtitle: 'Tarefa, resultado observado e benefício atribuível são coisas diferentes', body: [list(b.recent_results.map((m) => el('li', { 'data-testid': 'center-recent-result' }, [
           missionLink(m), ' ', m.investigation_title ? mutedText(`Da investigação "${m.investigation_title}". `) : null, mutedText(missionResultSummary(m)),
