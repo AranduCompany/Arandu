@@ -490,10 +490,10 @@ export function investigationsPanel({ ctx, scope, declared }) {
     form.querySelector('input, select')?.focus();
   }
 
-  // Missão a partir da etapa (ARA-43): só a leitura de choque no CDI, com resultado e premissas vigentes, numa investigação
+  // Missão a partir da etapa (ARA-43/ARA-52): leitura de choque no CDI ou divergências de pagamento, com resultado e premissas vigentes, numa investigação
   // aberta ou consolidada. O servidor confere tudo de novo e reproduz a etapa; aqui só se decide se o botão aparece.
   function missionEligible(step, info) {
-    return step.tool === 'calculate_cdi_impact' && step.status === 'ok' && step.premises_version === info.premises_version
+    return ['calculate_cdi_impact', 'get_payment_divergences'].includes(step.tool) && step.status === 'ok' && step.premises_version === info.premises_version
       && ['open', 'consolidated'].includes(info.state) && canPropose(ctx.viewer?.role);
   }
 
