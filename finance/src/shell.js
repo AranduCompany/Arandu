@@ -4,7 +4,7 @@
 
 import { el, icon, timeAgo, RFQ_STATUS, CONTRACT_STATUS, formatDate, textSpan, textStrong } from './core.js';
 import { avatar, iconButton, button, toast, confirmDialog, toastError } from './ui.js';
-import { areasFor, navItems, locate } from '../../lib/finance/navigation.mjs';
+import { areasFor, navItems, locate, homePath } from '../../lib/finance/navigation.mjs';
 
 // Monograma do Arandu: "A" em traço com a barra em petróleo (mesmo desenho do
 // favicon e do site público). SVG em linha, sem asset externo.
@@ -79,7 +79,7 @@ export function renderSidebar(ctx, counts = {}) {
     }
     nav.append(section);
   }
-  const brand = el('a', { class: 'brand', href: ctx.href(ctx.audience === 'provider' ? '/provider/index.html' : '/finance/dashboard.html') }, [
+  const brand = el('a', { class: 'brand', href: ctx.href(homePath(ctx.audience, ctx.mode)) }, [
     brandMark(),
     el('span', { class: 'brand-text' }, [el('span', { class: 'brand-name', text: 'Arandu' }), el('span', { class: 'brand-sub', text: ctx.audience === 'provider' ? 'Portal da instituição' : 'Inteligência econômica' })])
   ]);
@@ -160,7 +160,7 @@ export function readableDetail(detail) {
 export function renderTopbar(ctx) {
   const bar = document.querySelector('.topbar');
   if (!bar) return {};
-  const mobileBrand = el('a', { class: 'topbar-brand', href: ctx.href(ctx.audience === 'provider' ? '/provider/index.html' : '/finance/dashboard.html'), 'aria-label': 'Arandu — início' },
+  const mobileBrand = el('a', { class: 'topbar-brand', href: ctx.href(homePath(ctx.audience, ctx.mode)), 'aria-label': 'Arandu — início' },
     [brandMark(), el('span', { class: 'topbar-org', text: ctx.organization?.legal_name || 'Arandu' })]);
   const actions = el('div', { class: 'topbar-actions' });
   // No celular a faixa da demonstração rola para fora da tela: este selo fica sempre visível.
@@ -259,7 +259,7 @@ export function renderDemoBanner(ctx) {
     if (!ok) return;
     ctx.transport.reset();
     toast('Demonstração restaurada ao estado inicial.');
-    setTimeout(() => location.assign(ctx.href(persona?.audience === 'provider' ? '/provider/index.html' : '/finance/dashboard.html')), 400);
+    setTimeout(() => location.assign(ctx.href(homePath(persona?.audience, ctx.mode))), 400);
   });
   banner.append(text, el('div', { class: 'demo-controls' }, [group, who, reset]));
   document.body.prepend(banner);
