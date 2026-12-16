@@ -8,6 +8,7 @@
 //      POSTGREST_BIN=/caminho/postgrest node scripts/test-economic-investigations-api.mjs
 // Sem PostgREST ou banco, imprime NOT_RUN com o motivo e sai com código 2 (não é sucesso).
 import assert from 'node:assert/strict';
+import { followUpChanges } from '../lib/finance/economic-divergence-followup.mjs';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
@@ -109,7 +110,9 @@ if (!pgrstReady) {
 // Fixture rotulada: CDI diário sintético constante (0,05% a.d.) para a janela pedida.
 const realFetch = globalThis.fetch;
 let syntheticCdiRequests = 0;
+let beforeRecordRpc = null; // gancho de teste: roda antes de a rota gravar a observação (simula concorrência determinística)
 globalThis.fetch = async (url, init) => {
+  if (beforeRecordRpc && String(url).includes('rpc/fin_economic_mission_record_followup')) await beforeRecordRpc();
   if (String(url).startsWith('https://api.bcb.gov.br/')) {
     syntheticCdiRequests += 1;
     const params = new URL(String(url)).searchParams;
@@ -648,6 +651,68 @@ await step('divergência concluída: acompanhamento com a evidência atestada, r
   assert.equal(psql(`select string_agg(seq::text, ',' order by seq) from public.fin_economic_mission_followups where mission_id='${mission.id}'`), '1,2,3,4');
   assert.equal(Number(psql(`select count(*) from public.fin_economic_mission_followups f join public.fin_economic_mission_followups p on p.id = f.previous_id where f.mission_id='${mission.id}' and p.seq = f.seq - 1`)), 3, 'encadeamento contíguo');
 
+  let followupRows = stored();
+  // 4c. Concorrência entre observações DIFERENTES. O servidor calcula `changes` contra o predecessor que leu; o banco
+  // confere esse predecessor sob o lock da missão. Reproduzido antes da correção: as duas observações eram gravadas e
+  // encadeadas, a segunda com mudanças calculadas contra um predecessor que não era o seu previous_id.
+  {
+    const lastRow = () => JSON.parse(psql(`select row_to_json(t) from (select id, seq, comparison from public.fin_economic_mission_followups where mission_id='${mission.id}' order by seq desc limit 1) t`));
+    const variant = (base, status, diff) => ({ ...base, items: base.items.map((item, index) => (index === 0 ? { ...item, status, current_difference: diff } : item)) });
+    const rpcRecord = (cmp, prior) => direct(process.env.SUPABASE_SERVICE_ROLE_KEY, 'rpc/fin_economic_mission_record_followup', { body: {
+      p_actor: ANALYST, p_mission: mission.id, p_comparison: cmp, p_review_status: 'review_candidate',
+      p_changes: followUpChanges(prior.comparison, cmp), p_expected_previous: prior.id } });
+    const rowsBefore = stored();
+
+    // (a) Duas observações diferentes disputam o mesmo predecessor: só uma grava; a outra é recusada sem gravar nada.
+    const base = lastRow();
+    const raced = await Promise.all([rpcRecord(variant(base.comparison, 'reduced', '10.00'), base), rpcRecord(variant(base.comparison, 'enlarged', '90.00'), base)]);
+    assert.deepEqual(raced.map((r) => r.status).sort(), [200, 400], JSON.stringify(raced.map((r) => [r.status, r.body?.message])));
+    assert.match(String(raced.find((r) => r.status !== 200).body?.message), /followup predecessor changed/);
+    assert.equal(stored(), rowsBefore + 1, 'só uma das observações concorrentes foi gravada');
+    const winner = lastRow();
+    assert.equal(winner.seq, base.seq + 1);
+
+    // (b) Pela rota: outra observação entra entre a leitura do predecessor e a gravação. A rota relê, recalcula `changes`
+    // contra o NOVO predecessor e grava uma vez.
+    psql(payment(monthStart(4), 55, 'followup-race-1'));
+    const injectedOnce = lastRow();
+    let injected = 0;
+    beforeRecordRpc = async () => { beforeRecordRpc = null; injected += 1; const r = await rpcRecord(variant(injectedOnce.comparison, 'persistent', '1.00'), injectedOnce); assert.equal(r.status, 200, JSON.stringify(r.body)); };
+    const retried = await record();
+    beforeRecordRpc = null;
+    assert.equal(retried.status, 200, JSON.stringify(retried.body));
+    assert.equal(injected, 1);
+    assert.equal(retried.body.deduped, false);
+    const [mine, injectedRow] = retried.body.followups;
+    assert.equal(mine.seq, injectedOnce.seq + 2, 'a observação da rota vem depois da concorrente');
+    assert.equal(injectedRow.seq, injectedOnce.seq + 1);
+
+    // (c) Disputa persistente: a rota desiste depois do limite de tentativas, sem gravar nada sob predecessor desatualizado.
+    psql(payment(monthStart(4), 45, 'followup-race-2'));
+    const rowsMid = stored();
+    let tip = lastRow(); let injections = 0;
+    beforeRecordRpc = async () => { injections += 1; const r = await rpcRecord(variant(tip.comparison, 'persistent', `${injections}.50`), tip); assert.equal(r.status, 200, JSON.stringify(r.body)); tip = lastRow(); };
+    const exhausted = await record();
+    beforeRecordRpc = null;
+    assert.equal(exhausted.status, 409, JSON.stringify(exhausted.body));
+    assert.equal(exhausted.body.code, 'followup_concurrent');
+    assert.equal(injections, 3, 'tentativas limitadas');
+    assert.equal(stored(), rowsMid + 3, 'só as três concorrentes foram gravadas; nada da rota sob predecessor desatualizado');
+
+    // Invariante: em todas as linhas, `changes` é a comparação com o predecessor efetivamente persistido (previous_id).
+    const all = JSON.parse(psql(`select json_agg(t order by t.seq) from (select f.seq, f.changes, f.comparison, p.comparison as prev_comparison, (f.previous_id = p.id) as chained from public.fin_economic_mission_followups f left join public.fin_economic_mission_followups p on p.id = f.previous_id where f.mission_id='${mission.id}') t`));
+    for (const row of all) {
+      if (row.seq === 1) { assert.deepEqual(row.changes, []); continue; }
+      assert.equal(row.chained, true, `linha ${row.seq} encadeada`);
+      assert.deepEqual(row.changes, followUpChanges(row.prev_comparison, row.comparison), `linha ${row.seq}: changes corresponde ao previous_id persistido`);
+    }
+    // Identidade opaca: a observação guarda a referência da operação, nunca o id interno.
+    const stored_ = psql(`select string_agg(comparison::text || changes::text, ' ') from public.fin_economic_mission_followups where mission_id='${mission.id}'`);
+    assert.ok(!/facility/i.test(stored_), 'nenhum id interno de operação nas observações');
+    assert.match(stored_, /"operation_ref": ?"op_[0-9a-f]{20}"/, 'a referência opaca acompanha os itens');
+    followupRows = stored();
+  }
+
   // 5. Evidência original adulterada depois da gravação: comparação impossível, nunca "resolvida".
   try {
     psql(`alter table public.fin_economic_investigation_steps disable trigger user; update public.fin_economic_investigation_steps set result = jsonb_set(result,'{data,counts,confirmed_difference}','0') where investigation_id='${inv.id}' and tool='get_payment_divergences'; alter table public.fin_economic_investigation_steps enable trigger user`);
@@ -657,7 +722,7 @@ await step('divergência concluída: acompanhamento com a evidência atestada, r
   const refused = await record();
   assert.equal(refused.status, 409, 'evidência adulterada não vira observação');
   assert.equal(refused.body.code, 'followup_origin_invalid');
-  assert.equal(stored(), 4);
+  assert.equal(stored(), followupRows);
   assert.equal((await read()).body.outcome.review.status, 'insufficient_evidence');
 
   // 6. Isolamento: quem não pertence à organização não lê a missão nem o acompanhamento.

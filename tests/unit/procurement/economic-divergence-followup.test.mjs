@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compareDivergenceFollowUp, followUpReview } from '../../../lib/finance/economic-divergence-followup.mjs';
+import { compareDivergenceFollowUp, followUpReview, followUpChanges } from '../../../lib/finance/economic-divergence-followup.mjs';
 
 const item = (operation, month, difference, category = 'confirmed_difference', currency = 'BRL') => ({ operation, currency, month, category, difference });
 const counted = (items) => ({ confirmed_difference: items.filter((i) => i.category === 'confirmed_difference').length,
@@ -115,8 +115,9 @@ test('com referência opaca da operação, homônimas são comparadas separadame
   const result = compareDivergenceFollowUp({ original: orig, current: cur });
   assert.equal(result.ok, true);
   assert.deepEqual(result.items.map((row) => row.status).sort(), ['enlarged', 'persistent']);
-  // A referência não vaza no resultado do acompanhamento.
-  assert.ok(!JSON.stringify(result).includes('op_a'));
+  // A referência opaca acompanha o item (o histórico longitudinal precisa dela); o id interno da operação nunca aparece.
+  assert.deepEqual(result.items.map((row) => row.operation_ref).sort(), ['op_a', 'op_b']);
+  assert.ok(!/facility/i.test(JSON.stringify(result)));
 });
 
 test('evidência original sem referência (anterior a ela) segue comparável por nome', () => {
@@ -150,4 +151,45 @@ test('mudanças entre observações registradas: item, registros, carteira e sin
   const changes = followUpChanges(a, b);
   assert.deepEqual(changes.filter((c) => c.kind === 'state').map((c) => [c.field, c.from, c.to]), [['records', 'unchanged', 'changed'], ['new_investigation', 'not_suggested', 'suggested']]);
   assert.deepEqual(changes.filter((c) => c.kind === 'item').map((c) => [c.operation, c.from, c.to, c.to_difference]), [['A', 'persistent', 'enlarged', '1800.00']]);
+});
+
+// ---- Identidade opaca no histórico longitudinal (ARA-52): duas operações de mesmo nome, moeda e competência.
+const ref = (r, op, month, diff) => ({ ...item(op, month, diff), operation_ref: r });
+const twins = (diffA, diffB, hash) => reading([ref('op_a', 'Capital de giro', '2026-01', diffA), ref('op_b', 'Capital de giro', '2026-01', diffB)], { hash, matched: 10 });
+const observe = (current) => compareDivergenceFollowUp({ original: twins('100.00', '300.00', 'a'), current });
+
+test('histórico: homônimas com referências diferentes têm mudanças separadas e atribuídas à operação certa', () => {
+  const first = observe(twins('100.00', '300.00', 'a'));
+  const second = observe(twins('100.00', '450.00', 'b'));
+  assert.equal(first.ok && second.ok, true);
+  const changes = followUpChanges(first, second);
+  const itemChanges = changes.filter((c) => c.kind === 'item');
+  // Só a operação op_b mudou; a op_a (mesmo nome, moeda e competência) não recebe mudança.
+  assert.deepEqual(itemChanges.map((c) => [c.operation_ref, c.from, c.to, c.to_difference]), [['op_b', 'persistent', 'enlarged', '450.00']]);
+  assert.ok(!changes.some((c) => c.field === 'operation_identity'));
+  // Troca de estado cruzada: cada uma muda para um lado; nenhuma é confundida com a outra.
+  const crossed = followUpChanges(observe(twins('150.00', '300.00', 'c')), observe(twins('100.00', '450.00', 'd')));
+  assert.deepEqual(crossed.filter((c) => c.kind === 'item').map((c) => [c.operation_ref, c.from, c.to]), [['op_a', 'enlarged', 'persistent'], ['op_b', 'persistent', 'enlarged']]);
+  assert.ok(!/facility/i.test(JSON.stringify(changes)));
+});
+
+test('histórico: observação anterior sem referência é comparada por nome; homônimas ficam com identidade indeterminada', () => {
+  const legacyItems = (diffs) => diffs.map(([op, month, diff]) => ({ operation: op, currency: 'BRL', month, original_difference: '1.00', current_difference: diff, status: 'persistent' }));
+  const withRefs = (rows) => ({ items: rows.map((r, index) => ({ ...r, operation_ref: `op_${index}` })), records: 'unchanged', portfolio: 'unchanged', ok: true, new_investigation: { suggested: false } });
+  // Nomes únicos: compatibilidade com observações anteriores à referência.
+  const previous = { ok: true, records: 'unchanged', portfolio: 'unchanged', new_investigation: { suggested: false }, items: legacyItems([['Capital de giro', '2026-01', '100.00']]) };
+  const current = withRefs(legacyItems([['Capital de giro', '2026-01', '120.00']]));
+  assert.deepEqual(followUpChanges(previous, current).filter((c) => c.kind === 'item').map((c) => [c.operation, c.to_difference, 'operation_ref' in c]), [['Capital de giro', '120.00', false]]);
+  // Nomes repetidos sem referência: nada é afirmado sobre elas, e a indeterminação é registrada.
+  const twinsLegacy = { ...previous, items: legacyItems([['Capital de giro', '2026-01', '100.00'], ['Capital de giro', '2026-01', '300.00']]) };
+  const twinsNow = { ...previous, items: legacyItems([['Capital de giro', '2026-01', '100.00'], ['Capital de giro', '2026-01', '450.00']]) };
+  const changes = followUpChanges(twinsLegacy, twinsNow);
+  assert.deepEqual(changes, [{ kind: 'state', field: 'operation_identity', from: null, to: 'indeterminate' }]);
+});
+
+test('histórico: referência ausente em apenas um item derruba toda a comparação para o nome, nunca mistura chaves', () => {
+  const rows = (items) => ({ ok: true, records: 'unchanged', portfolio: 'unchanged', new_investigation: { suggested: false }, items });
+  const a = rows([{ operation: 'A', operation_ref: 'op_a', currency: 'BRL', month: '2026-01', status: 'persistent', current_difference: '1.00' }, { operation: 'B', currency: 'BRL', month: '2026-01', status: 'persistent', current_difference: '2.00' }]);
+  const b = rows([{ operation: 'A', operation_ref: 'op_a', currency: 'BRL', month: '2026-01', status: 'enlarged', current_difference: '3.00' }, { operation: 'B', currency: 'BRL', month: '2026-01', status: 'persistent', current_difference: '2.00' }]);
+  assert.deepEqual(followUpChanges(a, b).filter((c) => c.kind === 'item').map((c) => [c.operation, c.to, 'operation_ref' in c]), [['A', 'enlarged', false]]);
 });

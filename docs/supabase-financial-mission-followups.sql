@@ -62,8 +62,11 @@ grant select, insert on public.fin_economic_mission_followups to service_role;
 
 -- Registra (ou deduplica) uma observação. O servidor recalculou a comparação; aqui se confere quem pede, a missão, a
 -- origem atestada (lida da própria missão, nunca do chamador) e se a observação mudou em relação à última.
+-- p_changes foi calculado pelo servidor contra o predecessor que ele LEU (p_expected_previous; nulo = nenhuma observação
+-- anterior). Sob o lock da missão o predecessor efetivo é conferido: se outra observação foi gravada no intervalo, nada é
+-- gravado e quem chama relê e recalcula (nunca grava mudanças contra um predecessor que não é o previous_id persistido).
 create or replace function public.fin_economic_mission_record_followup(
-  p_actor uuid, p_mission uuid, p_comparison jsonb, p_review_status text, p_changes jsonb)
+  p_actor uuid, p_mission uuid, p_comparison jsonb, p_review_status text, p_changes jsonb, p_expected_previous uuid)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   m public.fin_economic_missions; st public.fin_economic_investigation_steps; prev public.fin_economic_mission_followups;
@@ -103,6 +106,7 @@ begin
   if found and prev.comparison_hash = v_hash then
     return jsonb_build_object('ok', true, 'deduped', true, 'id', prev.id, 'seq', prev.seq);
   end if;
+  if prev.id is distinct from p_expected_previous then raise exception 'followup predecessor changed'; end if;
   v_seq := coalesce(prev.seq, 0) + 1;
   if v_seq > 200 then raise exception 'followup limit'; end if;
   insert into public.fin_economic_mission_followups(organization_id, legal_entity_id, mission_id, mission_version, plan_hash, seq, previous_id, as_of,
@@ -117,8 +121,8 @@ begin
   returning id into v_id;
   return jsonb_build_object('ok', true, 'deduped', false, 'id', v_id, 'seq', v_seq);
 end $$;
-revoke all on function public.fin_economic_mission_record_followup(uuid, uuid, jsonb, text, jsonb) from public, anon, authenticated;
-grant execute on function public.fin_economic_mission_record_followup(uuid, uuid, jsonb, text, jsonb) to service_role;
+revoke all on function public.fin_economic_mission_record_followup(uuid, uuid, jsonb, text, jsonb, uuid) from public, anon, authenticated;
+grant execute on function public.fin_economic_mission_record_followup(uuid, uuid, jsonb, text, jsonb, uuid) to service_role;
 
 insert into public.fin_settings(key, value) values ('schema_version', 'financial-mission-followups-1')
 on conflict (key) do update set value = excluded.value, updated_at = now();

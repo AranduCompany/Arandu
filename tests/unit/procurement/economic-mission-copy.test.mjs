@@ -73,3 +73,14 @@ test('histórico de observações: texto das mudanças sem identificadores, prim
   assert.equal(followUpHistoryView(null), null);
   assert.deepEqual(followUpHistoryView([]), []);
 });
+
+test('histórico: homônimas ficam distintas na tela sem mostrar a referência; identidade indeterminada é dita', () => {
+  const view = followUpHistoryView([{ seq: 2, observed_at: '2026-06-30T12:00:00Z', review_status: 'review_candidate', recorded_by: 'u1', changes: [
+    { kind: 'item', operation: 'Capital de giro', operation_ref: 'op_zzz', currency: 'BRL', month: '2026-01', from: 'persistent', to: 'enlarged' },
+    { kind: 'item', operation: 'Capital de giro', operation_ref: 'op_aaa', currency: 'BRL', month: '2026-01', from: 'persistent', to: 'reduced' },
+    { kind: 'state', field: 'operation_identity', from: null, to: 'indeterminate' }] }]);
+  const lines = view[0].changes;
+  assert.ok(lines[0].includes('operação B') && lines[1].includes('operação A'), lines.join(' | '));
+  assert.ok(lines[2].startsWith('Identidade das operações'));
+  assert.ok(!lines.join(' ').includes('op_'), 'a referência opaca não aparece na tela');
+});

@@ -142,7 +142,7 @@ scenario('rollback da memória longitudinal recusa enquanto houver observações
   assert.match(String(refused.stderr), /mission followups exist; preserve history before rollback/);
   assert.equal(marker(url), 'financial-mission-followups-1', 'marcador intacto');
   assert.equal(scalar(url, 'select count(*) from public.fin_economic_mission_followups'), '1', 'histórico preservado');
-  assert.equal(scalar(url, "select to_regprocedure('public.fin_economic_mission_record_followup(uuid,uuid,jsonb,text,jsonb)') is not null"), 't', 'função preservada');
+  assert.equal(scalar(url, "select to_regprocedure('public.fin_economic_mission_record_followup(uuid,uuid,jsonb,text,jsonb,uuid)') is not null"), 't', 'função preservada');
 });
 
 scenario('cadeia completa a partir de arandu-10-1: dez versionados, dois legados e reset só na cópia', () => {

@@ -66,20 +66,21 @@ $$;
 -- Superfície: authenticated não escreve, não executa a função e não lê o que não vê.
 do $$ begin
   assert (select count(*) from information_schema.table_privileges where table_name='fin_economic_mission_followups' and grantee='authenticated' and privilege_type in ('INSERT','UPDATE','DELETE')) = 0, 'authenticated não escreve';
-  assert not has_function_privilege('authenticated','public.fin_economic_mission_record_followup(uuid,uuid,jsonb,text,jsonb)','execute'), 'authenticated não executa';
-  assert not has_function_privilege('anon','public.fin_economic_mission_record_followup(uuid,uuid,jsonb,text,jsonb)','execute'), 'anon não executa';
-  assert has_function_privilege('service_role','public.fin_economic_mission_record_followup(uuid,uuid,jsonb,text,jsonb)','execute'), 'service_role executa';
+  assert not has_function_privilege('authenticated','public.fin_economic_mission_record_followup(uuid,uuid,jsonb,text,jsonb,uuid)','execute'), 'authenticated não executa';
+  assert not has_function_privilege('anon','public.fin_economic_mission_record_followup(uuid,uuid,jsonb,text,jsonb,uuid)','execute'), 'anon não executa';
+  assert has_function_privilege('service_role','public.fin_economic_mission_record_followup(uuid,uuid,jsonb,text,jsonb,uuid)','execute'), 'service_role executa';
 end $$;
 
 create or replace function pg_temp.expect(p_ok boolean, p_msg text) returns void language plpgsql as $$ begin if p_ok is not true then raise exception 'falhou: %', p_msg; end if; end $$;
+create or replace function pg_temp.latest() returns uuid language sql as $$ select id from public.fin_economic_mission_followups where mission_id='00000000-0000-4000-8000-0000000f7a11' order by seq desc limit 1 $$;
 set local role service_role;
 -- Primeira observação; mesma leitura de novo = deduplicada, sem nova linha.
-select pg_temp.expect((public.fin_economic_mission_record_followup('00000000-0000-4000-8000-0000000f7102','00000000-0000-4000-8000-0000000f7a11', pg_temp.cmp('1500.00','b'), 'no_observed_change', '[]')) ->> 'seq' = '1', 'primeira observação é seq 1');
-select pg_temp.expect((public.fin_economic_mission_record_followup('00000000-0000-4000-8000-0000000f7102','00000000-0000-4000-8000-0000000f7a11', pg_temp.cmp('1500.00','b'), 'no_observed_change', '[]')) ->> 'deduped' = 'true', 'leitura idêntica à mais recente é deduplicada');
+select pg_temp.expect((public.fin_economic_mission_record_followup('00000000-0000-4000-8000-0000000f7102','00000000-0000-4000-8000-0000000f7a11', pg_temp.cmp('1500.00','b'), 'no_observed_change', '[]', pg_temp.latest())) ->> 'seq' = '1', 'primeira observação é seq 1');
+select pg_temp.expect((public.fin_economic_mission_record_followup('00000000-0000-4000-8000-0000000f7102','00000000-0000-4000-8000-0000000f7a11', pg_temp.cmp('1500.00','b'), 'no_observed_change', '[]', pg_temp.latest())) ->> 'deduped' = 'true', 'leitura idêntica à mais recente é deduplicada');
 -- Outra leitura (hash diferente) encadeia na anterior.
-select pg_temp.expect((public.fin_economic_mission_record_followup('00000000-0000-4000-8000-0000000f7104','00000000-0000-4000-8000-0000000f7a11', pg_temp.cmp('1800.00','c'), 'new_investigation_suggested', '[{"kind":"item","from":"persistent","to":"enlarged"}]')) ->> 'seq' = '2', 'segunda observação é seq 2');
+select pg_temp.expect((public.fin_economic_mission_record_followup('00000000-0000-4000-8000-0000000f7104','00000000-0000-4000-8000-0000000f7a11', pg_temp.cmp('1800.00','c'), 'new_investigation_suggested', '[{"kind":"item","from":"persistent","to":"enlarged"}]', pg_temp.latest())) ->> 'seq' = '2', 'segunda observação é seq 2');
 -- Voltar ao estado da primeira não é duplicata da mais recente: nova linha (seq 3).
-select pg_temp.expect((public.fin_economic_mission_record_followup('00000000-0000-4000-8000-0000000f7102','00000000-0000-4000-8000-0000000f7a11', pg_temp.cmp('1500.00','b'), 'no_observed_change', '[]')) ->> 'seq' = '3', 'retorno ao estado anterior é nova observação');
+select pg_temp.expect((public.fin_economic_mission_record_followup('00000000-0000-4000-8000-0000000f7102','00000000-0000-4000-8000-0000000f7a11', pg_temp.cmp('1500.00','b'), 'no_observed_change', '[]', pg_temp.latest())) ->> 'seq' = '3', 'retorno ao estado anterior é nova observação');
 reset role;
 
 do $$ declare n integer; r record; begin
@@ -94,11 +95,19 @@ do $$ declare n integer; r record; begin
   assert r.recorded_by = '00000000-0000-4000-8000-0000000f7104'::uuid, 'quem registrou';
 end $$;
 
+-- Predecessor esperado (controle otimista): o servidor calculou `changes` contra o que leu. Se outra observação entrou no
+-- intervalo, nada é gravado; a mesma leitura já registrada como a mais recente continua deduplicando.
+create or replace function pg_temp.stale(p_cmp jsonb, p_prev uuid) returns text language plpgsql as $$
+begin
+  perform public.fin_economic_mission_record_followup('00000000-0000-4000-8000-0000000f7102','00000000-0000-4000-8000-0000000f7a11', p_cmp, 'review_candidate', '[]', p_prev);
+  return 'gravou';
+exception when others then return sqlerrm;
+end $$;
 -- Recusas: papel, escopo, missão de outro tipo/estado, origem adulterada, entrada inválida, limite.
 create or replace function pg_temp.refuses(p_actor uuid, p_mission uuid, p_cmp jsonb, p_status text, p_expect text) returns void language plpgsql as $$
 begin
   begin
-    perform public.fin_economic_mission_record_followup(p_actor, p_mission, p_cmp, p_status, '[]');
+    perform public.fin_economic_mission_record_followup(p_actor, p_mission, p_cmp, p_status, '[]', pg_temp.latest());
     raise exception 'esperava recusa: %', p_expect;
   exception when others then
     if sqlerrm not like '%' || p_expect || '%' then raise; end if;
@@ -113,6 +122,10 @@ select pg_temp.refuses('00000000-0000-4000-8000-0000000f7102','00000000-0000-400
 select pg_temp.refuses('00000000-0000-4000-8000-0000000f7102','00000000-0000-4000-8000-0000000f7a99', pg_temp.cmp('1500.00','d'), 'no_observed_change', 'mission not found');
 select pg_temp.refuses('00000000-0000-4000-8000-0000000f7102','00000000-0000-4000-8000-0000000f7a11', jsonb_set(pg_temp.cmp('1500.00','d'),'{as_of}','"2026-05-31"'), 'no_observed_change', 'invalid followup');
 select pg_temp.refuses('00000000-0000-4000-8000-0000000f7102','00000000-0000-4000-8000-0000000f7a11', jsonb_set(pg_temp.cmp('1500.00','d'),'{methodology}','"outra"'), 'no_observed_change', 'invalid followup');
+select pg_temp.expect(pg_temp.stale(pg_temp.cmp('2000.00','e'), (select id from public.fin_economic_mission_followups where seq = 1)) = 'followup predecessor changed', 'predecessor desatualizado é recusado');
+select pg_temp.expect(pg_temp.stale(pg_temp.cmp('2000.00','e'), null) = 'followup predecessor changed', 'declarar sem anterior com histórico é recusado');
+select pg_temp.expect(pg_temp.stale(pg_temp.cmp('2000.00','e'), gen_random_uuid()) = 'followup predecessor changed', 'predecessor inexistente é recusado');
+select pg_temp.expect((public.fin_economic_mission_record_followup('00000000-0000-4000-8000-0000000f7102','00000000-0000-4000-8000-0000000f7a11', pg_temp.cmp('1500.00','b'), 'no_observed_change', '[]', (select id from public.fin_economic_mission_followups where seq = 1))) ->> 'deduped' = 'true', 'a mesma leitura já registrada como a mais recente deduplica');
 reset role;
 
 -- Missão ainda não concluída e missão de outro tipo não aceitam observação.
