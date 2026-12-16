@@ -324,14 +324,14 @@ test('investigações salvas: abrir, planejar, executar, ler lacunas e defasagem
   await main.getByRole('button',{name:'Executar',exact:true}).click();
   expect(db.calls[2]).toMatchObject({sub:'steps',body:{tool:'get_financial_costs',version:2}});
   await expect(main.getByText('R$ 120.000,00')).toBeVisible();
-  await expect(main.getByText('Pagamentos realizados lançados só para 2 de 3 operações.')).toBeVisible();
+  await expect(main.locator('.eco-step .eco-gaps').getByText('Pagamentos realizados lançados só para 2 de 3 operações.')).toBeVisible();
   await expect(main.getByText('Resultado parcial',{exact:true})).toBeVisible();
   await expect(main.getByText(/Ainda não é suficiente para o objetivo: 1 de 2 etapas executáveis com resultado; 1 parcial; 1 por executar; 1 sem cobertura no plano/)).toBeVisible();
   await expect(main.getByText(/Houve registro novo depois dela \(pagamento lançado\)/)).toBeVisible();
   await expect(main.getByText(/Não foi possível conferir registros novos de: tarifa lançada/)).toBeVisible();
 
   await main.getByText('Evidência desta etapa').last().click();
-  await expect(main.getByText('financial-costs-v1')).toBeVisible();
+  await expect(main.locator('.eco-step').getByText('Metodologia registrada (financial-costs-v1)')).toBeVisible();
   await expect(main.getByText('a1b2c3d4e5f6…')).toBeVisible();
 
   await main.getByRole('button',{name:'Verificar etapa'}).last().click();
@@ -374,6 +374,47 @@ test('trabalho completo continua como investigação salva: refaz o plano no ser
   expect(JSON.stringify(db.calls)).not.toContain('Um choque de 1 ponto percentual');
   expect(db.calls.length).toBe(2);
   expect(calls.asks.length).toBe(1);
+});
+
+test('explorador de evidências: fontes por natureza, metodologias com nome legível, lacunas e etapas sob premissas anteriores',async({page})=>{
+  await setup(page);
+  const db=await mockInvestigations(page);
+  await openSaved(page);
+  const main=page.locator('#main');
+  await main.getByLabel('Título').fill('Custos do semestre');
+  await main.getByRole('button',{name:'Abrir investigação'}).click();
+  await expect(main.getByText('Nenhuma etapa ainda')).toBeVisible();
+  await expect(main.getByText('Explorador de evidências')).toHaveCount(0);
+  expect(await main.innerText()).not.toMatch(/\bnull\b|\bundefined\b/);
+  await main.getByRole('button',{name:'Planejar investigação'}).click();
+  await main.getByRole('button',{name:'Executar',exact:true}).click();
+  await expect(main.getByRole('heading',{name:'Explorador de evidências'})).toBeVisible();
+  await expect(main.getByText('2 etapas registradas · 2 fontes · 1 metodologia · 1 lacuna distinta.')).toBeVisible();
+  const sources=main.locator('[data-evidence="sources"]');
+  await sources.locator('summary').click();
+  await expect(sources.getByRole('heading',{name:'Observadas (1)'})).toBeVisible();
+  await expect(sources.getByRole('heading',{name:'Calculadas (1)'})).toBeVisible();
+  await expect(sources.getByRole('link',{name:'Pagamentos realizados'})).toHaveAttribute('href','/finance/portfolio.html');
+  await expect(sources.getByText('etapa 2')).toBeVisible();
+  const methods=main.locator('[data-evidence="methodologies"]');
+  await methods.locator('summary').click();
+  // Identificador sem nome cadastrado: aparece como registrado, sem descrição inventada.
+  await expect(methods.getByText('Metodologia registrada')).toBeVisible();
+  const gaps=main.locator('[data-evidence="gaps"]');
+  await expect(gaps.getByText('Pagamentos realizados lançados só para 2 de 3 operações.')).toBeVisible();
+  await expect(gaps.getByText(/etapa 2/)).toBeVisible();
+  await expect(main.getByText(/foi executada sob premissas anteriores/)).toHaveCount(0);
+  // As premissas mudam depois: as etapas gravadas passam a ser histórico, e o explorador diz isso.
+  db.premisesVersion=2;
+  await main.getByRole('button',{name:'Voltar à lista'}).click();
+  await main.getByRole('button',{name:/Custos do semestre/}).first().click();
+  await expect(main.getByText(/Etapas 1 e 2 foram executadas sob premissas anteriores às vigentes: vale como histórico, não como o estado atual\./)).toBeVisible();
+  await expect(main.locator('[data-evidence="gaps"]').getByText(/só em etapa de premissas anteriores/)).toBeVisible();
+  const text=await main.innerText();
+  expect(text).not.toMatch(UUID);
+  expect(text).not.toMatch(ISO_TIMESTAMP);
+  expect(text).not.toMatch(/\b(get_|compare_|plan_investigation|no_coverage|source_id)\b/);
+  expect(text).not.toMatch(/\bnull\b|\bundefined\b/);
 });
 
 test('investigações salvas: conflito de versão recarrega em vez de sobrescrever',async({page})=>{
