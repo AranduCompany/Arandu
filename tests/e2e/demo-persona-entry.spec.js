@@ -75,16 +75,18 @@ test('entrada da Demo: comprador e instituições separados, dados fictícios di
   await expect(entry).toContainText('produto real');
   await expect(entry).toContainText('Dados fictícios');
   // Antes de escolher, o visitante sabe o que é o produto, o que ele não é e como sair.
-  await expect(entry).toContainText('organiza como uma empresa contrata produtos financeiros');
+  await expect(entry).toContainText('o que uma mudança econômica, como uma alta do CDI, faz com a dívida de uma empresa');
+  await expect(entry).toContainText('não são previsão nem dado oficial');
   await expect(entry).toContainText('O Arandu não é banco');
   await expect(entry).toContainText('fica gravado de verdade');
   await expect(entry).toContainText('"Sair" no menu da sua conta');
   await expect(entry).toContainText('Um espaço só seu');
-  const buyers = entry.locator('.demo-entry-group', { hasText: 'Empresa compradora' });
+  const buyers = entry.locator('.demo-entry-group', { hasText: 'Empresa · Vitta Foods' });
   const providers = entry.locator('.demo-entry-group', { hasText: 'Instituições financeiras' });
   await expect(buyers.locator('.demo-persona')).toHaveCount(Object.keys(BUYERS).length);
   await expect(providers.locator('.demo-persona')).toHaveCount(Object.keys(PROVIDERS).length);
-  await expect(buyers.locator('[data-persona="carlos"]')).toContainText('Leitura');
+  await expect(buyers.locator('[data-persona="carlos"]')).toContainText('Controller · leitura');
+  await expect(buyers.locator('[data-persona="juliana"]')).toContainText('Gerente de tesouraria');
   await expect(page.getByRole('heading', { name: 'Entrar na conta' })).toBeVisible();
   // Foco no primeiro cartão quando se chega por #demonstracao (troca de persona).
   await expect(buyers.locator('.demo-persona').first()).toBeFocused();
@@ -246,16 +248,22 @@ test('identidade hospedada: liveness certo não mascara readiness de outro deplo
 
 test('roteiro guiado: passos em ordem, cada um entra como a persona e abre a tela do passo', async ({ page }) => {
   const posts = await personaServer(page);
-  await page.route('**/finance/contracts.html*', (r) => r.fulfill({ contentType: 'text/html', body: '<h1>Carteira</h1>' }));
+  await page.route('**/finance/economic-center.html*', (r) => r.fulfill({ contentType: 'text/html', body: '<h1>Central</h1>' }));
   await page.goto('/login.html');
   const tour = page.locator('.demo-tour');
   await expect(tour.getByRole('heading', { name: 'Roteiro guiado' })).toBeVisible();
   await expect(tour.locator('[data-tour-step]')).toHaveCount(GUIDED_TOUR.length);
   await expect(tour.locator('[data-tour-step="1"]')).toContainText('como Juliana Ramos');
-  await expect(tour.locator('[data-tour-step="3"]')).toContainText('Portal da instituição');
+  await expect(tour.locator('[data-tour-step="3"]')).toContainText('como Rafael Menezes');
+  await expect(tour.locator('[data-tour-step="3"]')).toContainText('Compromissos dos próximos 12 meses');
+  // O roteiro vem antes da lista de personas: é por onde o visitante começa.
+  expect(await page.locator('.demo-entry > *').evaluateAll((nodes) => nodes.findIndex((n) => n.classList.contains('demo-tour')) < nodes.findIndex((n) => n.classList.contains('demo-entry-group')))).toBe(true);
+  // A narrativa principal é econômica; a renegociação é complementar.
+  await expect(tour.locator('[data-tour-step]').first()).toContainText('O que mudou e o que pede decisão');
+  await expect(tour.locator('[data-tour-step]', { hasText: 'renegociar' })).toContainText('Complementar');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
   await tour.locator('[data-tour-step="1"]').click();
-  await page.waitForURL('**/finance/contracts.html?excecao=window');
+  await page.waitForURL('**/finance/economic-center.html');
   expect(posts).toEqual([{ persona: 'juliana' }]);
 });
 
@@ -290,7 +298,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await expect(banner.getByRole('link', { name: 'Escolher persona e entrar' })).toHaveAttribute('href', '/login.html#demonstracao');
     if (viewport.width > 760) await expect(page.locator('.nav-cta')).toHaveText('Entrar na demonstração');
     await expect(page.locator('a[href="/login.html"], a[href="/provider/index.html"]')).toHaveCount(0);
-    await expect(page.locator('#acesso h2')).toHaveText('Explore o ciclo completo como empresa ou instituição.');
+    await expect(page.locator('#acesso h2')).toHaveText('Veja o que uma mudança no CDI faz com a dívida de uma empresa.');
     await expect(page.locator('#acesso')).not.toContainText('piloto');
     await expect(page.locator('.hero .actions a').first()).toHaveText('Entrar na demonstração');
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);

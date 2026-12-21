@@ -50,7 +50,7 @@ guarda as ferramentas de procurement. Nenhuma rota mudou; deep links continuam.
 | Dados e governança | Documentos e fatos, Perfil financeiro, Configurações | De onde vêm os dados e quem pode o quê |
 | Operações financeiras *(secundária)* | Solicitações, Propostas, Implantação, Qualificação, Performance, Valor e savings | Executar uma necessidade identificada junto a instituições |
 
-Menu principal: 17 entradas (antes, 23 em cinco áreas, com procurement no mesmo nível do núcleo).
+Menu principal: 18 entradas, contando a Visão do Twin (antes, 23 em cinco áreas, com procurement no mesmo nível do núcleo).
 
 ## 4. Matriz de capacidades
 
@@ -66,12 +66,12 @@ Nada aqui é prontidão de produção ou validação com cliente.
 
 | Capacidade | Categoria | Área | Conexão com o ciclo | Maturidade comprovada | Lacuna para integrar | Testes a preservar |
 | --- | --- | --- | --- | --- | --- | --- |
-| Central econômica (agente, briefing, decisões pendentes) | CORE | Central | Entrada do ciclo; abre investigações e missões | Código+CI; Demo hospedada (carrega, sem IA) | Abre como conversa; faltam blocos de situação e atenção antes do chat (fatia 3) | `tests/e2e/finance-economic-center.spec.js`, `finance-cfo-journey.spec.js` |
-| Investigações salvas | CORE | Investigações | Conectar/quantificar com etapas no servidor; originam missões | Código+CI | Página própria criada nesta fatia; continuidade a partir de riscos e exposições (fatia 3) | `scripts/test-economic-investigations-api.mjs`, `finance-economic-center.spec.js` |
-| Cenários de CDI e impacto no serviço da dívida | CORE | Cenários | Simular com premissas declaradas | Código+CI | IPCA/câmbio e comparação lado a lado ainda parciais | `scripts/test-economic-impact-api.mjs`, `finance-economic-impact.spec.js`, `finance-economic-scenario-journey.spec.js` |
-| Missões econômicas (CDI, divergência de pagamento) | CORE | Missões | Planejar, autorizar, executar tarefa interna, verificar | Código+CI | Página própria criada nesta fatia; links canônicos ainda apontam para Cenários | `scripts/test-economic-missions-api.mjs`, `finance-economic-missions.spec.js`, `finance-economic-divergence-mission.spec.js` |
+| Central econômica (agente, briefing, decisões pendentes) | CORE | Central | Entrada do ciclo; abre investigações e missões | Código+CI; Demo hospedada (carrega, sem IA) | Fatia 3: blocos Situação, Pede atenção, Investigações e Decisões e missões antes do agente, montados sem modelo; falta ler o efeito sobre o Twin além do CDI (fatia 4) | `tests/e2e/finance-economic-center.spec.js`, `finance-cfo-journey.spec.js` |
+| Investigações salvas | CORE | Investigações | Conectar/quantificar com etapas no servidor; originam missões | Código+CI | Página própria (fatia 1); a Central e as missões levam a ela (fatia 3); continuidade a partir de exposições do Twin (fatia 4) | `scripts/test-economic-investigations-api.mjs`, `finance-economic-center.spec.js` |
+| Cenários de CDI e impacto no serviço da dívida | CORE | Cenários | Simular com premissas declaradas | Código+CI | Fatia 5: até três choques de CDI lado a lado na página Cenários, sem IA, uma leitura do servidor por choque; IPCA e câmbio ainda só pela Central com IA | `scripts/test-economic-impact-api.mjs`, `finance-economic-impact.spec.js`, `finance-economic-scenario-journey.spec.js` |
+| Missões econômicas (CDI, divergência de pagamento) | CORE | Missões | Planejar, autorizar, executar tarefa interna, verificar | Código+CI | Página própria (fatia 1); links canônicos da Central, tarefas, investigações e roteiro de cenário levam a ela (fatia 3); o endereço antigo em Cenários continua abrindo a missão | `scripts/test-economic-missions-api.mjs`, `finance-economic-missions.spec.js`, `finance-economic-divergence-mission.spec.js` |
 | Monitor de eventos do CDI | CORE | Central / Cenários | Detectar | Código+CI | Fonte e replay identificados na Demo | `scripts/test-economic-twin-api.mjs` |
-| Economic Digital Twin (DI) | ENABLER | Digital Twin | Base de todos os cálculos | Código+CI | Navegação grupo → entidade → exposição → evidência (fatia 4) | `scripts/test-economic-twin-api.mjs` |
+| Economic Digital Twin (DI) | ENABLER | Digital Twin | Base de todos os cálculos | Código+CI | Fatia 4: Visão do Twin (`/finance/twin.html`) com grupo → entidade → operação → evidência para o CDI; IPCA, câmbio e estrutura de capital ainda só aparecem por investigações | `scripts/test-economic-twin-api.mjs`, `tests/unit/portfolio/economic-twin-copy.test.mjs`, `finance-economic-areas.spec.js` |
 | Carteira: facilities, limites, garantias, indexadores | ENABLER | Digital Twin | Exposições computáveis | Código+CI; Demo hospedada | Ligar exposição a investigações e cenários | `finance-portfolio.spec.js`, `scripts/test-finance-portfolio.mjs` |
 | Contratos, versões, termos e renovações | ENABLER | Digital Twin | Fonte do twin (termos DI) | Código+CI; Demo hospedada | Mostrar uso do contrato no twin | `finance-contracts.spec.js`, `finance-contract-os.spec.js` |
 | Covenants | ENABLER | Digital Twin | Restrição e sensibilidade a EBITDA | Código+CI | Sensibilidade em cenários | `finance-covenants.spec.js` |
@@ -80,6 +80,7 @@ Nada aqui é prontidão de produção ou validação com cliente.
 | Financial Spend | ENABLER | Digital Twin | Custos financeiros por tipo | Código+CI | Idem | `finance-spend.spec.js`, `scripts/test-finance-spend.mjs` |
 | Opportunity Engine (sinais por regra) | ENABLER | Investigações | Origem de investigações | Código+CI | Abrir investigação a partir do sinal | `finance-opportunities.spec.js`, `scripts/test-finance-opportunities.mjs` |
 | Document Intelligence (documentos e fatos) | ENABLER | Dados e governança | Fatos verificáveis para o twin | Código+CI | Mostrar fato → contrato → exposição | `finance-extractions.spec.js` |
+| Primeiros passos econômicos | ENABLER | Central | Leva uma empresa nova até a primeira leitura com dado suficiente | Código+CI (fatia 7) | Passos comprovados pelo servidor (operação, termos em CDI, monitor, investigação); o painel por objetivo do Painel continua com os objetivos de contratação | `tests/unit/portfolio/economic-first-steps.test.mjs`, `finance-cfo-journey.spec.js` |
 | Financial Passport | ENABLER | Dados e governança | Perfil e cobertura de dados | Código+CI; Demo hospedada | Cobertura no onboarding (fatia 7) | `finance-passport.spec.js`, `scripts/test-finance-passport.mjs` |
 | Aprovações | GOVERNANCE | Missões | Autorizar | Código+CI; Demo hospedada (escrita) | Distinguir aprovação de missão e de contratação na fila | `demo-journeys.spec.js`, `scripts/test-approval-next-action.mjs` |
 | Tarefas | EXECUTION | Missões | Executar etapa interna | Código+CI; Demo hospedada (escrita) | Mostrar missão de origem | `demo-entry-journeys.spec.js` |
@@ -90,7 +91,8 @@ Nada aqui é prontidão de produção ou validação com cliente.
 | Value Realization | SECONDARY | Operações financeiras | Verificação de benefício (realizado ≠ estimado) | Código+CI | Ligar à verificação de missões | `finance-value.spec.js`, `scripts/test-finance-value.mjs` |
 | Portal da instituição | EXECUTION | Portal próprio | Resposta da contraparte | Código+CI; Demo hospedada (escrita e isolamento) | — | `finance-provider-draft.spec.js`, `demo-entry-journeys.spec.js` |
 | Configurações, equipe, políticas, auditoria, RLS | GOVERNANCE | Dados e governança | Limites de autorização do ciclo | Código+CI | — | `tests/database/` |
-| Visita pública e página inicial de procurement | LEGACY | Site público / Demo | — | Publicado | Reposicionar para as jornadas econômicas (fatia 2) | `scripts/test-public-tour.mjs` |
+| Site público e entrada da Demo | GOVERNANCE | Site público / Demo | Primeiro contato; explica o ciclo e os limites | Código+CI (fatia 2) | Página inicial, Plataforma, imagem social, personas e roteiro da Demo já falam do ciclo econômico; a visita guiada estática (`demo/visita.html`) ainda percorre o processo de contratação | `finance-procurement.spec.js`, `demo-persona-entry.spec.js`, `scripts/check-financial-surface.mjs` |
+| Visita guiada estática de procurement | LEGACY | Site público | Mostra a jornada complementar | Publicado | Reescrever as etapas para as jornadas econômicas (fatia 6, com o seed) | `scripts/test-public-tour.mjs`, `public-tour.spec.js` |
 
 ## 5. Jornadas canônicas
 
@@ -124,10 +126,10 @@ resultado (5 min) são hipóteses: só viram claim com sessões observadas.
 
 | Fatia | Entrega | Estado |
 | --- | --- | --- |
-| 1 | Este registro, seis áreas, páginas Investigações e Missões | Em PR |
-| 2 | Identidade pública, personas e roteiro da Demo econômico | Pendente |
-| 3 | Central como Economic Command Center e continuidade de links | Pendente |
-| 4 | Experiência do Digital Twin | Pendente |
-| 5 | Workspace de cenários | Pendente |
+| 1 | Este registro, seis áreas, páginas Investigações e Missões | Integrada (PR 557) |
+| 2 | Identidade pública, personas e roteiro da Demo econômico | Em PR |
+| 3 | Central como Economic Command Center e continuidade de links | Em PR |
+| 4 | Experiência do Digital Twin | Em PR |
+| 5 | Workspace de cenários | Em PR |
 | 6 | Demo canônica econômica (seed e narrativa) | Pendente |
-| 7 | Onboarding econômico e validação de produto | Pendente |
+| 7 | Onboarding econômico e validação de produto | Em PR (primeiros passos na Central); validação com pessoas pendente |

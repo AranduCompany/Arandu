@@ -1559,10 +1559,32 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 .mission-body{margin-top:var(--s3)}
 .mission-history{list-style:decimal;padding-left:var(--s5)}
 
-/* Central econômica (ARA-31): conversa + resumo. Só tokens do sistema. */
-.eco-center{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:var(--s6);align-items:start}
-.eco-main{display:grid;gap:var(--s4);min-width:0}
-.eco-main>*{min-width:0}
+/* Central econômica (ARA-31, ARA-58): blocos do centro de comando e, abaixo, o agente. Só tokens do sistema. */
+.eco-center{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s6);align-items:start}
+.eco-center>*{min-width:0}
+.eco-blocks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s4);align-items:start}
+.eco-blocks>*{min-width:0}
+.eco-boundary{grid-column:1/-1;margin:0}
+.eco-command-first-steps{grid-column:1/-1}
+.eco-first-steps{margin:0;padding-left:var(--s5);display:grid;gap:var(--s3)}
+.eco-first-steps p{margin:0}
+.eco-first-step-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2)}
+.eco-command .impact-list{margin:0}
+.eco-agent{display:grid;gap:var(--s4);min-width:0;padding-top:var(--s5);border-top:1px solid var(--border)}
+.eco-agent-head{display:grid;gap:var(--s1)}
+.eco-suggestions{display:grid;gap:var(--s2)}
+.eco-suggestions:empty{display:none}
+/* Visão do Digital Twin (ARA-58): grupo, entidade, exposição e evidência. */
+.twin-view,.twin-group,.twin-detail,.twin-entity{display:grid;gap:var(--s4);min-width:0}
+.twin-entity-head{display:grid;gap:var(--s1)}
+.twin-consolidated{display:grid;gap:var(--s1);padding:var(--s3) var(--s4);border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface)}
+.twin-amount{font-size:var(--fs-lg);font-weight:600}
+.twin-exposures{list-style:none;margin:0;padding:0;display:grid;gap:var(--s3)}
+.twin-exposure{display:grid;gap:var(--s2);padding:var(--s3) var(--s4);border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);min-width:0}
+.twin-exposure p{margin:0}
+.twin-exposure-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2)}
+.twin-evidence a{white-space:nowrap}
+.twin-entity-link{height:auto;min-height:32px;padding-inline:0;white-space:normal;text-align:left;font-weight:600;color:var(--text)}
 .eco-scenario{margin-top:var(--s3);border:1px solid var(--border);border-radius:var(--r-md);padding:var(--s3);display:grid;gap:var(--s3)}
 .eco-scenario legend{padding:0 var(--s2);font-size:var(--fs-sm);font-weight:600;color:var(--text-secondary)}
 .eco-chat,.eco-investigations{display:grid;gap:var(--s4);min-width:0}
@@ -1589,7 +1611,6 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 .eco-run-bar{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);flex-wrap:wrap}
 .eco-step .eco-details .eco-metrics{margin-bottom:var(--s3)}
 .eco-scope{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:var(--s4)}
-.eco-aside{display:grid;gap:var(--s4);min-width:0}
 .eco-thread{display:grid;gap:var(--s4);min-height:240px}
 .eco-intro{display:grid;gap:var(--s3);padding:var(--s4);border:1px dashed var(--border-strong);border-radius:var(--r-lg);background:var(--surface)}
 .eco-chips{display:flex;flex-wrap:wrap;gap:var(--s2)}
@@ -1628,7 +1649,7 @@ a.eco-source:hover{background:var(--surface-hover)}
 .eco-details[open] summary{margin-bottom:var(--s3)}
 .eco-composer{display:grid;gap:var(--s2)}
 .eco-input{width:100%;resize:vertical}
-@media (max-width:960px){.eco-center{grid-template-columns:minmax(0,1fr)}.eco-metrics{grid-template-columns:1fr}}
+@media (max-width:960px){.eco-blocks{grid-template-columns:minmax(0,1fr)}.eco-metrics{grid-template-columns:1fr}}
 .eco-steps{list-style:none;margin:0;padding:0;display:grid;gap:var(--s2);font-size:var(--fs-sm)}
 .eco-step{padding-left:var(--s4);position:relative;color:var(--text-secondary)}
 .eco-step::before{content:"";position:absolute;left:0;top:7px;width:8px;height:8px;border-radius:var(--r-pill);background:var(--border-strong)}

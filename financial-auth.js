@@ -170,6 +170,6 @@ if (loginForm) fetch('/api/auth/demo-personas',{credentials:'same-origin'}).then
   main.prepend(section);
   // Ao fim do carregamento o Firefox rola até o #demonstracao e limpa o foco:
   // focar na tarefa seguinte ao load, depois de o navegador tratar o fragmento.
-  const focusEntry=()=>section.querySelector('button')?.focus();
+  const focusEntry=()=>(section.querySelector('.demo-entry-group button')||section.querySelector('button'))?.focus();
   if(location.hash==='#demonstracao'){if(document.readyState==='complete')focusEntry();else addEventListener('load',()=>setTimeout(focusEntry),{once:true});}
 }).catch(()=>{});

@@ -206,3 +206,34 @@ test('monitor exibe revisão, impacto e limite autorizado, permite pausar e recu
   await expect(page.getByText(/Monitoramento pausado/)).toBeVisible();
   expect(writes).toEqual([{enabled:true,threshold_cents:50025,calendar:'nenhum',version:null},{enabled:false,version:FAC}]);
 });
+
+test('comparar choques: uma leitura do servidor por choque, mesmo recorte, e choque sem cálculo não vira número',async({page})=>{
+  const posts=await setup(page,{responder:(n,body)=>body.shock_pp==='5'?baselineUnavailable:{...calculated,alternative:{shock_pp:body.shock_pp,annual_di_pct:(14.15+Number(body.shock_pp)).toFixed(4)},
+    totals:{...calculated.totals,delta_installments:(10000*Number(body.shock_pp)).toFixed(2),delta_interest:(9000*Number(body.shock_pp)).toFixed(2)}}});
+  await openImpact(page);
+  const shocks=page.getByLabel('Choques a comparar (p.p.)');
+  // Entrada inválida: erro em linha, nenhum pedido.
+  await shocks.fill('1; 2; 3; 4');
+  await page.getByRole('button',{name:'Comparar choques'}).click();
+  await expect(page.getByText('Comparação: no máximo 3 choques por vez.')).toBeVisible();
+  expect(posts).toHaveLength(0);
+  await shocks.fill('-1; 0,5; 5');
+  await page.getByRole('button',{name:'Comparar choques'}).click();
+  const table=page.getByTestId('impact-comparison');
+  await expect(table.getByRole('row')).toHaveCount(4);
+  expect(posts.map(p=>p.body.shock_pp)).toEqual(['-1','0.5','5']);
+  // Mesmo recorte, janela e feriados em todas as leituras.
+  expect(new Set(posts.map(p=>new URL(p.url).search)).size).toBe(1);
+  expect(posts.every(p=>p.body.window_business_days===21)).toBe(true);
+  const rows=table.getByRole('row');
+  await expect(rows.nth(1)).toContainText('-1 p.p.');
+  await expect(rows.nth(1)).toContainText('Cálculo feito');
+  await expect(rows.nth(2)).toContainText('+0,5 p.p.');
+  await expect(rows.nth(2)).toContainText('R$ 5.000,00');
+  await expect(rows.nth(3)).toContainText('+5 p.p.');
+  await expect(rows.nth(3)).toContainText('Linha de base indisponível');
+  await expect(rows.nth(3)).not.toContainText('R$');
+  await expect(table.getByText('Comparar não grava dados.')).toBeVisible();
+  const text=await page.locator('#main').innerText();
+  expect(text).not.toMatch(UUID);expect(text).not.toMatch(ISO_TIMESTAMP);
+});

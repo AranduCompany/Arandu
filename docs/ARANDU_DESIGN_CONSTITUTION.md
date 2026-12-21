@@ -85,7 +85,7 @@ Seis áreas que seguem o ciclo econômico (§46.5, `docs/ARANDU_PRODUCT_CONVERGE
 
 Área secundária **Operações financeiras** (Solicitações, Propostas, Implantação, Qualificação, Performance, Valor e savings): começa recolhida e fica depois das seis; é ferramenta de execução acionada por uma necessidade econômica, não destino principal.
 
-Regras: nenhuma rota muda; deep links continuam; a área da página atual nunca fica recolhida; a pessoa pode recolher ou abrir as demais (lembrado no navegador); menu principal com no máximo 17 entradas; páginas sem trilha própria mostram a área na barra superior. Provedor tem uma única área e nunca vê rota da empresa. Critérios *(automatizado)*: `scripts/test-finance-command-center.mjs` (fonte única, rotas preservadas, áreas, deep links, isolamento do provedor); `scripts/generate-finance-pages.mjs --check`.
+Regras: nenhuma rota muda; deep links continuam; a área da página atual nunca fica recolhida; a pessoa pode recolher ou abrir as demais (lembrado no navegador); menu principal com no máximo 18 entradas; páginas sem trilha própria mostram a área na barra superior. Provedor tem uma única área e nunca vê rota da empresa. Critérios *(automatizado)*: `scripts/test-finance-command-center.mjs` (fonte única, rotas preservadas, áreas, deep links, isolamento do provedor); `scripts/generate-finance-pages.mjs --check`.
 
 ## 8. Componentes e padrões
 

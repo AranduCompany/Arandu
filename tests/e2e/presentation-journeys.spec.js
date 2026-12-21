@@ -5,7 +5,7 @@ import { test, expect } from '@playwright/test';
 
 test('a página inicial oferece a demonstração sem esconder o acesso real', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Contratações financeiras');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Quando a economia muda');
   await expect(page.getByRole('link', { name: 'Explorar demonstração' })).toHaveAttribute('href', '/demo/index.html');
   await expect(page.getByRole('link', { name: /Acessar plataforma/ })).toBeVisible();
   await expect(page.locator('body')).not.toContainText(/Comprar arte|Artistas|Curadoria antes da vitrine/);

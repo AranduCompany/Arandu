@@ -11,7 +11,7 @@ import { scenarioJourneyPanel } from './economic-scenario-journey.js';
 import { canPropose } from '../../../lib/finance/economic-mission-copy.mjs';
 import {
   IMPACT_BOUNDARY, CALCULATION_COPY, PREMISE_SYSTEMS, baselineReasonText, exposureReasonText, covenantReasonText,
-  premiseFromForm, shockFromForm, windowFromForm, holidaysText, brl, ratePercent, coveragePercent
+  premiseFromForm, shockFromForm, shockListFromForm, windowFromForm, holidaysText, brl, ratePercent, coveragePercent
 } from '../../../lib/finance/economic-impact-copy.mjs';
 
 const DEFAULT_SHOCK = '1';
@@ -130,6 +130,64 @@ export async function economicImpact(ctx) {
   }
 
   onSubmit(form, (event) => { event.preventDefault(); return calculate(); });
+
+  // ───────── Comparar choques (ARA-58) ─────────
+  // Até três choques com o mesmo recorte, janela, feriados e premissas. Cada linha é uma leitura completa do servidor,
+  // em sequência; nada é interpolado, somado entre linhas ou guardado. Sem cálculo, a linha diz por quê, sem número.
+  const compareShocks = input({ type: 'text', name: 'compare_shocks', value: '-1; 1; 2', placeholder: 'Ex.: -2; 1; 2' });
+  const compareMessage = el('p', { class: 'field-error', role: 'alert', hidden: true });
+  const compareOut = el('div', { class: 'stack', 'aria-live': 'polite' });
+  const compareForm = el('form', { class: 'card-body impact-form', novalidate: 'novalidate' }, [
+    el('div', { class: 'impact-form-grid' }, [field({ label: 'Choques a comparar (p.p.)', control: compareShocks, hint: 'Até três, separados por ponto e vírgula. A vírgula é a casa decimal.', className: 'impact-wide' })]),
+    compareMessage,
+    el('div', { class: 'form-actions' }, [button('Comparar choques', { type: 'submit', iconName: 'arrowRight' })])
+  ]);
+  let comparison = 0;
+  async function compare() {
+    const sequence = ++comparison;
+    const base = readBase();
+    const list = shockListFromForm(compareShocks.value);
+    const errors = [...(base.ok ? [] : base.errors.filter((text) => !text.startsWith('Choque'))), ...(list.ok ? [] : [list.error])];
+    if (errors.length) { compareMessage.textContent = errors.join(' '); compareMessage.hidden = false; return; }
+    compareMessage.hidden = true;
+    const key = `${base.entity}|${base.asOf}`;
+    const declared = key === premisesKey && Object.keys(premises).length ? { premises } : {};
+    const query = new URLSearchParams({ organization_id: ctx.organization.id, legal_entity_id: base.entity, as_of: base.asOf });
+    const rows = [];
+    for (const value of list.values) {
+      compareOut.replaceChildren(loading(`Calculando o choque de ${value.replace('.', ',')} p.p. (${rows.length + 1} de ${list.values.length})…`));
+      try {
+        rows.push({ value, result: await ctx.send(`economic-twin/di-impact?${query}`, { shock_pp: value, window_business_days: base.window, holidays: base.holidays, ...declared }) });
+      } catch (error) { rows.push({ value, error }); }
+      if (sequence !== comparison) return;
+    }
+    compareOut.replaceChildren(comparisonTable(rows, base, Boolean(declared.premises)));
+  }
+  onSubmit(compareForm, (event) => { event.preventDefault(); return compare(); });
+
+  function comparisonTable(rows, base, withPremises) {
+    const cell = (text, label) => [text, { 'data-label': label }];
+    const body = rows.map(({ value, result, error }) => {
+      const shockText = `${Number(value) > 0 ? '+' : ''}${value.replace('.', ',')} p.p.`;
+      if (error) return [cell(shockText, 'Choque'), cell('Não calculado', 'CDI com o choque'), cell('Não calculado', 'Diferença nas parcelas'), cell('Não calculado', 'Diferença nos juros'), cell('Leitura indisponível', 'Situação')];
+      const status = result.calculation?.status;
+      const copy = CALCULATION_COPY[status] || { title: 'Leitura indisponível' };
+      const t = status === 'calculated' ? result.totals : null;
+      return [
+        cell(shockText, 'Choque'),
+        cell(result.alternative ? ratePercent(result.alternative.annual_di_pct) : 'Não calculado', 'CDI com o choque'),
+        cell(t ? brl(t.delta_installments) : 'Não calculado', 'Diferença nas parcelas'),
+        cell(t ? brl(t.delta_interest) : 'Não calculado', 'Diferença nos juros'),
+        cell(copy.title, 'Situação')
+      ];
+    });
+    const first = rows.find((row) => row.result?.baseline)?.result.baseline;
+    return el('div', { class: 'stack', 'data-testid': 'impact-comparison' }, [
+      table(['Choque', 'CDI com o choque', 'Diferença nas parcelas', 'Diferença nos juros', 'Situação'], body, 'Comparação de choques'),
+      mutedText(`${entityName(entities, base.entity)} · corte em ${formatDate(base.asOf)} · janela de ${base.window} dias úteis${first ? ` · CDI de referência ${ratePercent(first.annual_di_pct)}` : ''}${withPremises ? ' · com as premissas declaradas neste recorte' : ''}.`),
+      mutedText('Cada linha é uma leitura completa, com o mesmo recorte; diferenças contra o cenário base, em reais, no horizonte das exposições elegíveis. Nada é interpolado nem somado entre linhas. Comparar não grava dados.')
+    ]);
+  }
 
   function render(result) {
     const out = [];
@@ -429,12 +487,15 @@ export async function economicImpact(ctx) {
     calculation++;
     premises = {};
     results.replaceChildren(mutedText('Calcule o impacto para a entidade selecionada.'));
+    comparison += 1;
+    compareOut.replaceChildren();
     journey.onEntity(entitySelect.value);
     loadMonitor();
   });
   loadMonitor();
   root.append(
     card({ title: 'Recorte da leitura', subtitle: 'Escolha a entidade, a data de corte e o choque. Calcular não grava dados. Propor uma missão grava.', body: [form] }),
+    card({ title: 'Comparar choques', subtitle: 'Vários choques lado a lado, com o recorte acima. Sem modelo de IA: os valores vêm do mesmo motor da leitura.', body: [compareForm, compareOut] }),
     journey.node, missions.queue, monitor, results, ...missions.nodes
   );
   journey.onEntity(entitySelect.value);

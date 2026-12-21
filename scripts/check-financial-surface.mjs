@@ -25,9 +25,11 @@ for (const path of html) {
     assert.match(readFileSync(path, 'utf8'), /name="robots" content="noindex,nofollow"/, 'Área interna indexável: ' + name);
   }
 }
-assert.match(readFileSync(join(dist, 'index.html'), 'utf8'), /Procurement financeiro B2B/i);
+// Identidade vigente (§46, docs/ARANDU_PRODUCT_CONVERGENCE.md): inteligência econômica; procurement não é o propósito principal.
+assert.match(readFileSync(join(dist, 'index.html'), 'utf8'), /Inteligência econômica corporativa/i);
+assert.doesNotMatch(readFileSync(join(dist, 'index.html'), 'utf8'), /<title>[^<]*procurement/i, 'Página inicial ainda se apresenta como procurement');
 for (const manifest of ['manifest.webmanifest', 'site.webmanifest']) {
-  assert.match(JSON.parse(readFileSync(join(dist, manifest), 'utf8')).description, /procurement financeiro/i, 'Manifesto sem descrição financeira: ' + manifest);
+  assert.match(JSON.parse(readFileSync(join(dist, manifest), 'utf8')).description, /inteligência econômica/i, 'Manifesto sem a descrição vigente: ' + manifest);
 }
 assert.match(readFileSync(join(dist, 'login.html'), 'utf8'), /acesso corporativo/i);
 const invite = readFileSync(join(dist, 'provider/invite.html'), 'utf8');
