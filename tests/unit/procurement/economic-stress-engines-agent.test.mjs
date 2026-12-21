@@ -124,6 +124,7 @@ test('briefing: custo pago, divergência e concentração só com registros, sem
   assert.match(byKind.payment_divergence.value, /1 diferença\(s\) confirmada\(s\)/);
   assert.match(byKind.payment_divergence.detail, /não é, por si, cobrança indevida/);
   assert.match(byKind.commitment_concentration.detail, /não indica cobertura nem falta de caixa/);
+  assert.doesNotMatch(byKind.commitment_concentration.value, /\d{4}-\d{2}/, 'mês por extenso, sem data ISO na tela');
   assert.ok(Object.values(byKind).every((f) => f.investigate.length > 10 && ['observed', 'declared'].includes(f.basis)));
   assert.equal(state.writes, 0);
 });

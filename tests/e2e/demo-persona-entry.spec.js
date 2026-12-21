@@ -254,8 +254,9 @@ test('roteiro guiado: passos em ordem, cada um entra como a persona e abre a tel
   await expect(tour.getByRole('heading', { name: 'Roteiro guiado' })).toBeVisible();
   await expect(tour.locator('[data-tour-step]')).toHaveCount(GUIDED_TOUR.length);
   await expect(tour.locator('[data-tour-step="1"]')).toContainText('como Juliana Ramos');
-  await expect(tour.locator('[data-tour-step="3"]')).toContainText('como Rafael Menezes');
-  await expect(tour.locator('[data-tour-step="3"]')).toContainText('Compromissos dos próximos 12 meses');
+  await expect(tour.locator('[data-tour-step="2"]')).toContainText('Onde a dívida está exposta ao CDI');
+  await expect(tour.locator('[data-tour-step="4"]')).toContainText('como Rafael Menezes');
+  await expect(tour.locator('[data-tour-step="4"]')).toContainText('Compromissos dos próximos 12 meses');
   // O roteiro vem antes da lista de personas: é por onde o visitante começa.
   expect(await page.locator('.demo-entry > *').evaluateAll((nodes) => nodes.findIndex((n) => n.classList.contains('demo-tour')) < nodes.findIndex((n) => n.classList.contains('demo-entry-group')))).toBe(true);
   // A narrativa principal é econômica; a renegociação é complementar.

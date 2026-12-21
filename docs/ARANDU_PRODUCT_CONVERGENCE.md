@@ -127,9 +127,27 @@ resultado (5 min) são hipóteses: só viram claim com sessões observadas.
 | Fatia | Entrega | Estado |
 | --- | --- | --- |
 | 1 | Este registro, seis áreas, páginas Investigações e Missões | Integrada (PR 557) |
-| 2 | Identidade pública, personas e roteiro da Demo econômico | Em PR |
-| 3 | Central como Economic Command Center e continuidade de links | Em PR |
-| 4 | Experiência do Digital Twin | Em PR |
-| 5 | Workspace de cenários | Em PR |
+| 2 | Identidade pública, personas e roteiro da Demo econômico | Integrada (PR 558) |
+| 3 | Central como Economic Command Center e continuidade de links | Integrada (PR 558) |
+| 4 | Experiência do Digital Twin | Integrada (PR 558) |
+| 5 | Workspace de cenários | Integrada (PR 558) |
 | 6 | Demo canônica econômica (seed e narrativa) | Pendente |
-| 7 | Onboarding econômico e validação de produto | Em PR (primeiros passos na Central); validação com pessoas pendente |
+| 7 | Onboarding econômico e validação de produto | Primeiros passos integrados (PR 558); validação com pessoas pendente |
+| 8 | Correções da validação da Demo hospedada (21/12/2026) | Em PR |
+
+### Validação da Demo hospedada (fatia 8)
+
+A jornada completa no domínio da Demo (persona, Central, Twin, Cenários, Investigações, Missões) chamou os motores
+reais em cada tela. Problemas encontrados e tratados na fatia 8:
+
+- A janela de 21 dias úteis atravessou o feriado de 20/11 sem declaração e a leitura de impacto parou com
+  "linha de base indisponível" sem dizer o motivo; a tela ainda dizia "nenhuma exposição elegível". Agora a resposta
+  nomeia o dia útil sem CDI (`baseline_gap`) e as operações que esperam a linha de base (`awaiting_baseline`), fora da
+  leitura (o hash das etapas não muda). A pessoa declara o feriado com um botão e o servidor recalcula; o calendário
+  bancário nacional (`lib/finance/brazil-bank-holidays.mjs`) só entra por ação dela. A Central passa o calendário
+  declarado também para a janela do CDI.
+- O roteiro guiado não passava pela Visão do Twin; ganhou o passo "Onde a dívida está exposta ao CDI".
+- Mês em formato técnico nos fatos da Central e choque com zeros técnicos ("1.0000 p.p.") saíram da tela.
+- A origem da missão mostrava o identificador técnico da metodologia e chamava o objetivo "Serviço da dívida" de
+  "Compromissos futuros"; agora usa o nome legível e o mesmo vocabulário da página de Investigações.
+

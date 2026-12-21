@@ -237,3 +237,46 @@ test('comparar choques: uma leitura do servidor por choque, mesmo recorte, e cho
   const text=await page.locator('#main').innerText();
   expect(text).not.toMatch(UUID);expect(text).not.toMatch(ISO_TIMESTAMP);
 });
+
+// ARA-58: na Demo, a janela de 21 dias úteis atravessou o feriado de 20/11 sem declaração e o cálculo parou sem dizer
+// por quê. A tela nomeia o dia sem CDI, mantém a operação calculável como calculável e só declara o feriado por ação
+// da pessoa; o servidor recalcula com o calendário declarado.
+const baselineGap={
+  ...baselineUnavailable,
+  exposures:{counts:{eligible:0,incomplete:1,excluded:1},eligible:[],incomplete:[{facility_id:FAC,contract_id:FAC,contract_version:1,reason:'contract_terms_incomplete',missing_terms:['balance_known_at_cutoff']}],excluded:[]},
+  baseline_gap:{window_from:'2026-11-20',window_to:'2026-12-18',missing_count:1,missing_days:['2026-11-20']},
+  awaiting_baseline:{count:1,facility_ids:[FAC]}
+};
+
+test('linha de base sem um dia útil: nomeia o dia, não diz que falta exposição e recalcula com o feriado declarado',async({page})=>{
+  const posts=await setup(page,{responder:(n,body)=>String(body.holidays).includes('2026-11-20')?calculated:baselineGap});
+  await openImpact(page);
+  await page.getByRole('button',{name:'Calcular impacto'}).click();
+  const main=page.locator('#main');
+  await expect(main.getByText('Linha de base indisponível')).toBeVisible();
+  await expect(main.getByText(/Sem CDI publicado em 20\/11\/2026 na janela de 20\/11\/2026 a 18\/12\/2026/).first()).toBeVisible();
+  await expect(main.getByText(/1 operação\(ões\) em CDI com termos e saldo para calcular/)).toBeVisible();
+  await expect(main.getByText(/Nenhuma exposição elegível: não é impacto zero/)).toHaveCount(0);
+  expect(posts[0].body.holidays,'nada é presumido antes da ação da pessoa').toBe('nenhum');
+  await main.getByRole('button',{name:/^Declarar .+ como feriado e recalcular$/}).click();
+  await expect(main.getByText('Cálculo feito')).toBeVisible();
+  expect(posts.at(-1).body.holidays).toBe('2026-11-20');
+  await expect(page.locator('input[name="holidays"]').first()).toHaveValue('2026-11-20');
+  await expect(main.getByText('(choque de 1 p.p.)',{exact:false})).toBeVisible();
+  expect(await main.innerText()).not.toMatch(/1\.0000/);
+});
+
+test('feriados bancários nacionais entram no campo só pelo botão, visíveis e editáveis antes de calcular',async({page})=>{
+  const posts=await setup(page,{responder:()=>calculated});
+  await openImpact(page);
+  const field=page.locator('input[name="holidays"]').first();
+  await expect(field).toHaveValue('nenhum');
+  await page.locator('input[name="as_of"]').fill('2026-12-21');
+  await page.getByRole('button',{name:'Usar feriados bancários nacionais'}).click();
+  await expect(field).toHaveValue(/2026-11-20/);
+  await expect(field).toHaveValue(/2026-02-16, 2026-02-17/);
+  await expect(field).not.toHaveValue(/2026-12-25/);
+  await page.getByRole('button',{name:'Calcular impacto'}).click();
+  await expect(page.locator('#main').getByText('Cálculo feito')).toBeVisible();
+  expect(posts.at(-1).body.holidays.split(',')).toContain('2026-11-20');
+});

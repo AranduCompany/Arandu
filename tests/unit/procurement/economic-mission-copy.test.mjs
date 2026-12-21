@@ -84,3 +84,15 @@ test('histórico: homônimas ficam distintas na tela sem mostrar a referência; 
   assert.ok(lines[2].startsWith('Identidade das operações'));
   assert.ok(!lines.join(' ').includes('op_'), 'a referência opaca não aparece na tela');
 });
+
+// ARA-58 (validação da Demo hospedada): a origem da missão mostrava o identificador técnico da metodologia e outro
+// nome de objetivo que a página de Investigações. Mesmo vocabulário nas duas telas, sem código na tela.
+test('origem da missão: metodologia pelo nome legível e objetivo com o mesmo nome das investigações', async () => {
+  const { OBJECTIVE_LABEL } = await import('../../../lib/finance/economic-investigation-copy.mjs');
+  const copy = await import('../../../lib/finance/economic-mission-copy.mjs');
+  const rows = Object.fromEntries(copy.investigationProvenance({ tool: 'calculate_cdi_impact', step_seq: 1, args: { shock_pp: '2' }, objective_kind: 'debt_service',
+    version: 2, premises_version: 1, reproduced: true, methodologies: ['economic-impact-read-v1', 'economic-impact-read-v1', 'metodologia-desconhecida-v9'] }));
+  assert.equal(rows.Objetivo, OBJECTIVE_LABEL.debt_service);
+  assert.equal(rows.Metodologias, 'Leitura econômica integrada; Metodologia registrada');
+  assert.doesNotMatch(rows.Metodologias, /-v\d/);
+});

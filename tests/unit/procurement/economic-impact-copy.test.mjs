@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CALCULATION_COPY, baselineReasonText, exposureReasonText, covenantReasonText, premiseFromForm, shockFromForm,
-  windowFromForm, holidaysText, isCalendarDay, brl, ratePercent, coveragePercent, IMPACT_BOUNDARY
+  windowFromForm, holidaysText, isCalendarDay, brl, ratePercent, coveragePercent, IMPACT_BOUNDARY, ppText, mergeHolidays
 } from '../../../lib/finance/economic-impact-copy.mjs';
 
 // Textos e validação da tela Impacto econômico (ARA-44, Onda 1). Dados sintéticos.
@@ -98,4 +98,20 @@ test('comparação de choques: até três, vírgula decimal, sem repetição e s
   assert.equal(shockListFromForm('1; 2; 3; 4').ok, false);
   assert.equal(shockListFromForm('1; 1,0').ok, false);
   assert.equal(shockListFromForm('1; abc').ok, false);
+});
+
+test('choque em p.p. aparece sem zeros técnicos e com vírgula decimal', () => {
+  assert.equal(ppText('1.0000'), '1');
+  assert.equal(ppText('-0.5000'), '−0,5');
+  assert.equal(ppText('0.2500'), '0,25');
+  assert.equal(ppText(null), 'Não informado');
+  assert.equal(ppText('abc'), 'Não informado');
+});
+
+test('feriados declarados por botão juntam-se ao campo, sem repetir e sem aceitar data inexistente', () => {
+  assert.equal(mergeHolidays('nenhum', ['2026-11-20']), '2026-11-20');
+  assert.equal(mergeHolidays('2026-12-25, 2026-11-20', ['2026-11-20', '2026-11-15']), '2026-11-15, 2026-11-20, 2026-12-25');
+  assert.equal(mergeHolidays('nenhum', ['2026-02-30']), 'nenhum');
+  assert.equal(mergeHolidays('texto inválido', ['2026-11-20']), '2026-11-20');
+  assert.equal(holidaysText(mergeHolidays('nenhum', ['2026-11-20', '2026-12-25'])).ok, true, 'o resultado é aceito pelo campo');
 });

@@ -765,3 +765,23 @@ test('investigação consolidada: o briefing com a comparação leva só os iden
   expect(href.pathname).toBe('/api/finance/economic-investigations');
   expect(Object.fromEntries(href.searchParams)).toEqual({ organization_id: ORG, investigation_id: INV, format: 'briefing-markdown', reference_seq: '2', compared_id: other, compared_version: '3', compared_seq: '2' });
 });
+
+// ARA-58: o calendário declarado na Central também vale para a janela do CDI; sem ele, um feriado na janela deixava a
+// linha de base incompleta e as perguntas sobre o CDI paravam sem cálculo. Só entra por ação da pessoa.
+test('premissas: feriados bancários nacionais entram por botão e seguem como calendário declarado da janela do CDI',async({page})=>{
+  const calls=await setup(page);
+  await open(page);
+  const main=page.locator('#main');
+  await main.getByText('Premissas e limiar declarados').click();
+  const field=main.locator('input[name="holidays"]');
+  await expect(field).toHaveValue('nenhum');
+  await main.getByRole('button',{name:'Usar feriados bancários nacionais'}).click();
+  await expect(field).toHaveValue(/\d{4}-11-20/);
+  await main.locator('input[name="source"]').fill('Calendário bancário nacional, conferido pela tesouraria');
+  await main.getByRole('button',{name:'Aplicar às exposições em CDI'}).click();
+  await expect(page.getByText(/Nenhuma exposição precisa de premissa|Premissas aplicadas/).first()).toBeVisible();
+  await main.getByRole('button',{name:'Faça um diagnóstico financeiro da empresa.'}).click();
+  await expect(main.getByText('Um choque de 1 ponto percentual')).toBeVisible();
+  expect(calls.asks[0].declared.holidays).toMatch(/\d{4}-11-20/);
+  expect(calls.asks[0].declared.holidays).not.toMatch(/\s/);
+});

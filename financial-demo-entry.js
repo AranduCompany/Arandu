@@ -39,6 +39,8 @@ const DESTINATION = { [BUYER]: '/finance/economic-center.html', [PROVIDER]: '/pr
 export const GUIDED_TOUR = Object.freeze([
   { persona: 'juliana', title: 'O que mudou e o que pede decisão', destination: '/finance/economic-center.html',
     text: 'Comece pela Central econômica: eventos do CDI, decisões pendentes e o que já foi feito na dívida da Vitta Foods.' },
+  { persona: 'juliana', title: 'Onde a dívida está exposta ao CDI', destination: '/finance/twin.html',
+    text: 'Na Visão do Twin, veja por entidade quais operações indexadas ao CDI o Arandu consegue calcular, o que falta para calcular as demais e de qual contrato vem cada número.' },
   { persona: 'juliana', title: 'O que acontece com a dívida se o CDI subir', destination: '/finance/economic-impact.html',
     text: 'Em Cenários, calcule o efeito de um choque no CDI sobre o serviço da dívida, com premissas declaradas, data de coleta e cobertura. É estimativa, não valor contratual.' },
   { persona: 'rafael', title: 'Compromissos dos próximos 12 meses', destination: '/finance/investigations.html',

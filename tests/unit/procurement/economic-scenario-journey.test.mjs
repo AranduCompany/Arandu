@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scenarioJourney, SCENARIO_NOTICE, SCENARIO_STAGES } from '../../../lib/finance/economic-scenario-journey.mjs';
+import { scenarioJourney, baselineGapText, SCENARIO_NOTICE, SCENARIO_STAGES } from '../../../lib/finance/economic-scenario-journey.mjs';
 
 const reading = (over = {}) => ({ calculation: { status: 'calculated' }, baseline: { annual_di_pct: '10.5', collected_at: '2026-12-16T10:00:00Z' }, exposures: { counts: { eligible: 2, incomplete: 1, excluded: 0 } }, ...over });
 const states = (j) => Object.fromEntries(j.stages.map((s) => [s.id, s.state]));
@@ -62,4 +62,30 @@ test('investigação, comparação, missão proposta, decisão e acompanhamento 
 test('sempre no máximo um estágio atual e nunca um estágio concluído depois de um pendente por dependência', () => {
   const j = scenarioJourney({ entity: 'e1', shock: '1', reading: reading() });
   assert.ok(j.stages.filter((s) => s.state === 'current').length <= 1);
+});
+
+// ARA-58: linha de base ausente por um dia sem CDI não pode dizer que falta exposição.
+test('linha de base ausente com operação calculável: exposição concluída e a referência nomeia o dia que falta', () => {
+  const missing = { calculation: { status: 'baseline_unavailable', reason: 'baseline_capture_incomplete' }, baseline: null,
+    exposures: { counts: { eligible: 0, incomplete: 1, excluded: 1 } }, awaiting_baseline: { count: 1, facility_ids: ['f1'] },
+    baseline_gap: { window_from: '2026-11-20', window_to: '2026-12-18', missing_count: 1, missing_days: ['2026-11-20'] } };
+  const j = scenarioJourney({ entity: 'e1', shock: '1', reading: missing });
+  assert.equal(states(j).exposure, 'done');
+  assert.match(j.stages.find((s) => s.id === 'exposure').detail, /1 operação\(ões\) em CDI com termos e saldo para calcular/);
+  assert.equal(states(j).reference, 'blocked');
+  assert.equal(j.current, 'reference');
+  const detail = j.stages.find((s) => s.id === 'reference').detail;
+  assert.match(detail, /Sem CDI publicado em 20\/11\/2026 na janela de 20\/11\/2026 a 18\/12\/2026/);
+  assert.doesNotMatch(detail, /\d{4}-\d{2}-\d{2}/, 'sem data ISO na tela');
+});
+
+test('linha de base ausente sem operação calculável continua bloqueando a exposição', () => {
+  const j = scenarioJourney({ entity: 'e1', shock: '1', reading: { calculation: { status: 'baseline_unavailable' }, baseline: null, exposures: { counts: { eligible: 0, incomplete: 1, excluded: 0 } }, awaiting_baseline: { count: 0 } } });
+  assert.equal(states(j).exposure, 'blocked');
+});
+
+test('texto da lacuna lista até os dias recebidos e diz quantos faltam além deles', () => {
+  assert.equal(baselineGapText(null), null);
+  assert.equal(baselineGapText({ missing_days: [] }), null);
+  assert.match(baselineGapText({ missing_days: ['2026-11-20', '2026-12-25'], missing_count: 4 }), /^Sem CDI publicado em 20\/11\/2026 e 25\/12\/2026 e mais 2\./);
 });
