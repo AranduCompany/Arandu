@@ -135,6 +135,7 @@ resultado (5 min) são hipóteses: só viram claim com sessões observadas.
 | 7 | Onboarding econômico e validação de produto | Primeiros passos integrados (PR 558); validação com pessoas pendente |
 | 8 | Correções da validação da Demo hospedada (21/12/2026) | Integrada (PR 559) e promovida à Demo em 21/12/2026 |
 | 9 | Painel da equipe com decisões de missão, Sinais da empresa e Twin → Missões | Em PR |
+| 10 | Contrato de reavaliação de missões e replay histórico do CDI em Cenários | Em PR |
 
 ### Validação da Demo hospedada (fatia 8)
 
@@ -185,3 +186,20 @@ produziu. Usa os limites de `mission-outcome-v2` (PR 534) e a comparação de di
 - O contrato não grava, não agenda job, não muda estado, não carrega valor econômico e não muda a atribuição
   ("benefício não comprovado"). Observações anteriores nunca são reescritas; a nova é acrescentada por uma pessoa.
 - A resposta do detalhe da missão traz `reevaluation`, e a tela mostra a linha "Agenda de reavaliação".
+
+### Replay histórico do CDI (`historical-cdi-replay-v1`)
+
+Cenários ganhou o cartão "Replay de um ciclo histórico do CDI". Ele mostra o ciclo do Arandu com um evento que
+aconteceu, sem fabricar captura nem ligar o monitor.
+
+- Episódios (`lib/finance/economic-replay.mjs`): só datas escolhidas, alta de 2021 e 2022, queda de 2023 e 2024,
+  alta de 2024 e 2025. As taxas vêm da série oficial SGS 12 a cada consulta (`GET economic-twin/di-replay`), com a
+  mesma regra da linha de base: 21 datas publicadas compostas e anualizadas a 252. Série incompleta ou defasada
+  devolve erro e nenhum número.
+- O replay não grava: não cria captura de mercado, evento do monitor, investigação nem missão.
+- A tela separa quatro camadas: evento observado (histórico), cenário declarado (o choque somado ao CDI de hoje,
+  na dívida de hoje), resultado simulado (o mesmo motor `di-impact`) e resultado realizado ("Nenhum").
+- Aplicar só preenche o choque e calcula. O resultado leva o aviso de simulação a partir do episódio; outro choque
+  digitado retira o aviso. Propor missão continua sendo o botão humano de sempre, que leva à decisão em Missões e à
+  agenda de reavaliação.
+
