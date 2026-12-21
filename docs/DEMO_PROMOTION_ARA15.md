@@ -4,12 +4,63 @@
 
 A Demo é o projeto Vercel `arandu-demo` (`prj_gNlaSRgQ7p6x6518q1fUmfzKNi6U`),
 e seu domínio público é `arandu-demo.vercel.app`. Não usar o projeto Production
-`arandu`. Em 30/11/2026 o alias apontava para
-`dpl_4DT1aWK2mE7Q1fjWqGrgcKrYqapN`, SHA
-`ffbfe7f7e57b5e7addfce6172266e78a91b5ea3e`. O conector não expõe a flag
-`autoAssignCustomDomains`; sua configuração e eficácia **não foram comprovadas**.
-Não presumir que um novo build não assumirá o domínio. Até confirmar a proteção,
-o owner preserva o deployment atual e não inicia publicação.
+`arandu`. Em 21/12/2026 o projeto da Demo tinha `autoAssignCustomDomains=false`
+(lido pela API) e os builds de production de 1f30fc58 e 6c7f9204 ficaram READY
+sem assumir o domínio até a promoção explícita. Reler a
+flag antes de cada publicação continua obrigatório (issue vercel 15095).
+
+## Build automático da Demo (sem promoção)
+
+Desde 10/12/2026 a Vercel não constrói a `main` sozinha. O repositório passou
+para a organização AranduCompany e o app do GitHub da Vercel não está instalado
+nela. Instalar o app religaria também os builds de Production.
+
+`.github/workflows/demo-build.yml` religa só a Demo. Depois do "Arandu CI" de
+push na `main`, com os quatro gates verdes no mesmo SHA e a `main` ainda nele,
+chama o Deploy Hook do projeto `arandu-demo`. O hook só constrói esse projeto e
+essa branch. O build não assume o domínio; a promoção segue o procedimento
+abaixo.
+
+O workflow não tem token da Vercel, porque um token de equipe alcançaria também
+Production. Por isso `autoAssignCustomDomains=false` é conferido fora dele, com
+`scripts/demo/verify-build-target.mjs`. O script faz só dois GET: o projeto
+`arandu-demo` e o alias `arandu-demo.vercel.app`. Não imprime id ou URL de hook.
+
+Ativação (proprietário; nenhum passo é feito por agente sem autorização):
+
+1. `node scripts/demo/verify-build-target.mjs --phase=before-hook` → `PASS`.
+   Em 21/12/2026 deu PASS: flag `false`, nenhum hook, alias em
+   `dpl_62BQ3w7YYBb51N6wAVh74HcNSYDX`.
+2. No projeto `arandu-demo` da Vercel: Settings → Git → Deploy Hooks, criar um
+   hook para a branch `main`.
+3. `node scripts/demo/verify-build-target.mjs --phase=activation` → `PASS`
+   (exatamente um hook, na `main`, e a flag ainda `false`).
+4. No GitHub: no ambiente `demo-build`, guardar a URL do hook no secret
+   `ARANDU_DEMO_DEPLOY_HOOK`. O ambiente não recebe nenhuma credencial de banco
+   nem token da Vercel.
+
+Sem o secret, o workflow termina como inativo, sem disparar nada. Com o secret
+fora do formato ou de outro projeto, ele falha sem disparar.
+
+Manutenção: depois de cada promoção ou rollback manual, rodar de novo a fase
+`activation`, por causa da regressão relatada em que a promoção religa a
+autoatribuição. Se der `FAIL`, primeiro remover o secret (isso desativa o
+workflow) e depois investigar.
+
+Alarme por execução: antes do disparo, o workflow lê o commit servido em
+`/api/health` no domínio público. Durante 15 minutos depois (um build leva
+cerca de 6), confere que esse commit não mudou. Se mudou sem promoção manual,
+o job falha e indica o caminho de contenção. O alarme não distingue um rebuild
+do mesmo commit já publicado.
+
+Janela de corrida: o Deploy Hook constrói a ponta da `main` no momento do clone,
+não um SHA fixo. Se outro merge entrar entre a verificação e o clone, o
+candidato é um commit cujo CI de push ainda roda. Os checks de PR desse commit
+já passaram pelo ruleset. Isso muda só qual SHA vira candidato, nunca o que é
+publicado: a promoção (passos 3–4 abaixo) confere o `githubCommitSha` do
+deployment, os quatro gates de push desse SHA e que ele está na `main`. O CI do
+commit novo dispara o próprio build. `cancel-in-progress` descarta execuções
+antigas, e o workflow avisa quando a `main` andou logo após o disparo.
 
 ## Procedimento manual, sem rebuild redundante
 
