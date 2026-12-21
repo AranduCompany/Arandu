@@ -165,9 +165,11 @@ igualdade exata, qualquer ordem abre uma janela:
 
 Quando a migration é só aditiva e o código novo funciona sem ela, o código
 declara `TOLERATED_PREDECESSOR_SCHEMA` (`lib/finance/pilot-doctor.mjs`).
-Readiness, pool e `hosted-preflight --phase=status` aceitam então o marcador
-anterior, e só com a última migration pendente. O doctor e o executor de
-release continuam exatos. Um teste exige que a tolerância seja `null` ou o
+**Só a Demo** aceita então o marcador anterior: o readiness com
+`runtime.isDemo` (decidido por `resolveRuntime`), o pool e
+`hosted-preflight --phase=status`, sempre com só a última migration pendente.
+Production, staging e qualquer outro ambiente continuam exigindo igualdade
+exata, assim como o doctor e o executor de release. Um teste exige que a tolerância seja `null` ou o
 marcador anterior à última migration do manifesto. Assim, a próxima migration
 obriga a revê-la.
 

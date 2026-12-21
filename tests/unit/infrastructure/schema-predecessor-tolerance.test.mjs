@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { EXPECTED_SCHEMA_VERSION, TOLERATED_PREDECESSOR_SCHEMA, REQUIRED_RPCS, schemaCompatibility } from '../../../lib/finance/pilot-doctor.mjs';
 import { finalMarker } from '../../../lib/release-migration-guard.mjs';
-import { evaluateReadiness, resetReadinessCache } from '../../../lib/readiness.mjs';
+import { evaluateReadiness, resetReadinessCache, readinessSchemaStatus } from '../../../lib/readiness.mjs';
+import { resolveRuntime, TRANSITIONAL_ENVIRONMENTS } from '../../../lib/runtime-mode.mjs';
 import { assertPoolSchema } from '../../../lib/demo/pool-schema-guard.mjs';
 import { DOCUMENT_BUCKET, DOCUMENT_MAX_BYTES, DOCUMENT_MIME_TYPES } from '../../../lib/finance/document-storage.mjs';
 
@@ -21,10 +22,28 @@ test('a tolerância é null ou o marcador anterior à última migration do manif
   }
 });
 
-test('schemaCompatibility: esperado, anterior tolerado e o resto incompatível', () => {
+test('schemaCompatibility: tolerância só com opt-in explícito; sem ele, o anterior é incompatível', () => {
   assert.equal(schemaCompatibility(EXPECTED_SCHEMA_VERSION), 'expected');
-  assert.equal(schemaCompatibility(TOLERATED_PREDECESSOR_SCHEMA), TOLERATED_PREDECESSOR_SCHEMA ? 'predecessor' : 'incompatible');
-  for (const value of [markerOf(manifest.at(-3)), null, undefined, '', 'financial-x-1']) assert.equal(schemaCompatibility(value), 'incompatible');
+  assert.equal(schemaCompatibility(TOLERATED_PREDECESSOR_SCHEMA), 'incompatible', 'padrão exato');
+  for (const opt of [{}, { allowPredecessor: 'true' }, { allowPredecessor: 1 }]) assert.equal(schemaCompatibility(TOLERATED_PREDECESSOR_SCHEMA, opt), 'incompatible');
+  assert.equal(schemaCompatibility(TOLERATED_PREDECESSOR_SCHEMA, { allowPredecessor: true }), TOLERATED_PREDECESSOR_SCHEMA ? 'predecessor' : 'incompatible');
+  for (const value of [markerOf(manifest.at(-3)), null, undefined, '', 'financial-x-1']) assert.equal(schemaCompatibility(value, { allowPredecessor: true }), 'incompatible');
+});
+
+test('readiness: só a Demo tolera o anterior; Production, staging e ambiente não declarado exigem o esperado', () => {
+  const rows = (value) => [{ value }];
+  const demo = resolveRuntime({ ARANDU_ENV: 'demo' });
+  assert.equal(demo.isDemo, true);
+  assert.equal(readinessSchemaStatus(rows(EXPECTED_SCHEMA_VERSION), demo), 'ok');
+  assert.equal(readinessSchemaStatus(rows(TOLERATED_PREDECESSOR_SCHEMA), demo), TOLERATED_PREDECESSOR_SCHEMA ? 'predecessor' : 'incompatible');
+  for (const env of [{ ARANDU_ENV: 'production' }, ...TRANSITIONAL_ENVIRONMENTS.map((e) => ({ ARANDU_ENV: e })), {}]) {
+    const runtime = resolveRuntime(env);
+    assert.equal(runtime.isDemo, false, JSON.stringify(env));
+    assert.equal(readinessSchemaStatus(rows(EXPECTED_SCHEMA_VERSION), runtime), 'ok');
+    assert.equal(readinessSchemaStatus(rows(TOLERATED_PREDECESSOR_SCHEMA), runtime), 'incompatible', `${env.ARANDU_ENV ?? 'sem ambiente'} não tolera`);
+  }
+  for (const bad of [[], null, [{ value: EXPECTED_SCHEMA_VERSION }, { value: EXPECTED_SCHEMA_VERSION }]]) assert.equal(readinessSchemaStatus(bad, demo), 'incompatible');
+  assert.equal(readinessSchemaStatus(rows(TOLERATED_PREDECESSOR_SCHEMA), null), 'incompatible');
 });
 
 const DEMO_REF = 'offgpyysgdhfemjlchod';
