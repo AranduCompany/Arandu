@@ -134,8 +134,9 @@ resultado (5 min) são hipóteses: só viram claim com sessões observadas.
 | 6 | Demo canônica econômica (seed e narrativa) | Pendente |
 | 7 | Onboarding econômico e validação de produto | Primeiros passos integrados (PR 558); validação com pessoas pendente |
 | 8 | Correções da validação da Demo hospedada (21/12/2026) | Integrada (PR 559) e promovida à Demo em 21/12/2026 |
-| 9 | Painel da equipe com decisões de missão, Sinais da empresa e Twin → Missões | Em PR |
-| 10 | Contrato de reavaliação de missões e replay histórico do CDI em Cenários | Em PR |
+| 9 | Painel da equipe com decisões de missão, Sinais da empresa e Twin → Missões | Integrada (PR 560) |
+| 10 | Contrato de reavaliação de missões e replay histórico do CDI em Cenários | Integrada (PR 561) |
+| 11 | Jornada completa: replay → investigação → missão → aviso → reavaliação | Em PR |
 
 ### Validação da Demo hospedada (fatia 8)
 
@@ -202,4 +203,21 @@ aconteceu, sem fabricar captura nem ligar o monitor.
 - Aplicar só preenche o choque e calcula. O resultado leva o aviso de simulação a partir do episódio; outro choque
   digitado retira o aviso. Propor missão continua sendo o botão humano de sempre, que leva à decisão em Missões e à
   agenda de reavaliação.
+
+### Jornada completa a partir do replay (fatia 11)
+
+O roteiro do cenário em Cenários liga as áreas sem objeto novo nem segunda base:
+
+1. **Replay → investigação.** Quando o choque calculado é o do episódio, o roteiro diz isso, e "Registrar como
+   investigação" grava o título "Replay do <episódio>: CDI X p.p. em <entidade>". Sem replay, o título continua
+   "Cenário: …". A etapa gravada é a mesma `calculate_cdi_impact`, refeita pelo servidor.
+2. **Investigação → missão.** A proposta nasce da etapa atestada, como sempre. A proveniência da missão mostra o
+   título da investigação; assim, o episódio fica visível em Missões sem campo novo.
+3. **Missão → aviso.** Com os avisos econômicos (PR 562, depois de aplicada a migration na Demo), quem decide recebe
+   o aviso, e o link abre a missão na entidade dela.
+4. **Missão concluída → reavaliação.** O estágio "Acompanhar execução e resultado" mostra a agenda do contrato
+   `mission-reevaluation-v1` (a mesma frase da missão), só depois da conclusão.
+
+As camadas continuam separadas: a variação é observada no passado; aplicá-la hoje é hipótese declarada; o cálculo é
+simulado; o resultado realizado só existe pela metodologia de resultado da missão.
 

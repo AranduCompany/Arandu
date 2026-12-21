@@ -165,7 +165,7 @@ export async function economicImpact(ctx) {
       const fromReplay = replayed && shockFromForm(replayShockField(replayed)).value === base.shock ? replayed : null;
       results.replaceChildren(...(fromReplay ? [el('p', { class: 'callout callout-attention compact', 'data-replay': fromReplay.episode.key }, [icon('info', { size: 14 }), textSpan(replayBanner(fromReplay))])] : []), ...render(result));
       missions.onReading(result);
-      journey.onReading(result, { entity: base.entity, asOf: base.asOf, body });
+      journey.onReading(result, { entity: base.entity, asOf: base.asOf, body, replay: fromReplay?.episode ?? null });
       missions.onEntity(base.entity);
     } catch (error) {
       if (sequence !== calculation) return;

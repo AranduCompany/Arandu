@@ -2,7 +2,8 @@
 // vindo do motor determinístico (leitura de impacto) e da investigação atestada. Cenário é hipótese declarada, não evento.
 import { el, formatDate } from '../core.js';
 import { card, button, linkButton, mutedText, toast } from '../ui.js';
-import { scenarioJourney } from '../../../lib/finance/economic-scenario-journey.mjs';
+import { scenarioJourney, scenarioInvestigationTitle } from '../../../lib/finance/economic-scenario-journey.mjs';
+import { reevaluationText } from '../../../lib/finance/economic-mission-reevaluation.mjs';
 import { missionHref } from '../../../lib/finance/economic-mission-copy.mjs';
 
 const STATE_TEXT = { done: 'Concluído', current: 'Agora', blocked: 'Bloqueado', pending: 'Pendente' };
@@ -10,7 +11,7 @@ const INVESTIGATIONS = 'economic-investigations';
 const sameShock = (a, b) => Number(String(a ?? '').replace(',', '.')) === Number(String(b ?? '').replace(',', '.'));
 
 export function scenarioJourneyPanel(ctx, { entityLabel, canWrite }) {
-  const state = { entity: null, shock: null, asOf: null, reading: null, body: null, investigation: null, mission: null };
+  const state = { entity: null, shock: null, asOf: null, reading: null, body: null, investigation: null, mission: null, replay: null };
   const list = el('ol', { class: 'scenario-journey', 'aria-label': 'Etapas do cenário' });
   const notice = el('p', { class: 'callout callout-info compact', role: 'note' });
   const actions = el('div', { class: 'form-actions' });
@@ -18,7 +19,8 @@ export function scenarioJourneyPanel(ctx, { entityLabel, canWrite }) {
   let facts = 0;
 
   function paint() {
-    const journey = scenarioJourney({ entity: state.entity, shock: state.shock, reading: state.reading, investigation: state.investigation, mission: state.mission });
+    const journey = scenarioJourney({ entity: state.entity, shock: state.shock, reading: state.reading, investigation: state.investigation, mission: state.mission,
+      replay: state.replay, reevaluation: state.mission?.reevaluation ?? null });
     notice.textContent = journey.notice;
     list.replaceChildren(...journey.stages.map((stage, index) => el('li', { class: `scenario-step scenario-step-${stage.state}`, ...(stage.state === 'current' ? { 'aria-current': 'step' } : {}) }, [
       el('span', { class: 'scenario-step-index', text: String(index + 1) }),
@@ -55,6 +57,12 @@ export function scenarioJourneyPanel(ctx, { entityLabel, canWrite }) {
         if (mine !== facts) return;
         const found = (missions.rows || []).find((m) => m.origin?.investigation?.id === row.id);
         state.mission = found ? { id: found.id, state: found.state } : null;
+        // Missão concluída: a agenda de reavaliação vem do detalhe (contrato mission-reevaluation-v1); falha não bloqueia.
+        if (found?.state === 'completed') {
+          const detail = await ctx.api(`economic-missions?organization_id=${org}&mission_id=${found.id}`).catch(() => null);
+          if (mine !== facts) return;
+          state.mission.reevaluation = reevaluationText(detail?.reevaluation) ?? null;
+        }
         break;
       }
     } catch { /* a orientação nunca bloqueia a leitura: sem fatos persistidos, o roteiro mostra só o que a leitura prova */ }
@@ -68,7 +76,7 @@ export function scenarioJourneyPanel(ctx, { entityLabel, canWrite }) {
       const requestKey = crypto.randomUUID();
       const premises = { window_business_days: state.body.window_business_days, holidays: state.body.holidays, premises: state.body.premises ?? {} };
       const created = await ctx.send(`${INVESTIGATIONS}/create`, { organization_id: ctx.organization.id, legal_entity_id: state.entity, objective_kind: 'debt_service',
-        title: `Cenário: CDI ${state.shock} p.p. em ${entityLabel(state.entity)}`.slice(0, 160), as_of: state.asOf, premises, request_key: requestKey });
+        title: scenarioInvestigationTitle({ shock: state.shock, entity: entityLabel(state.entity), replay: state.replay }), as_of: state.asOf, premises, request_key: requestKey });
       const inv = created.investigation;
       await ctx.send(`${INVESTIGATIONS}/steps`, { organization_id: ctx.organization.id, investigation_id: inv.id, version: inv.version, tool: 'calculate_cdi_impact', args: { shock_pp: String(state.shock).replace(',', '.') } });
       status.textContent = '';
@@ -84,9 +92,10 @@ export function scenarioJourneyPanel(ctx, { entityLabel, canWrite }) {
   const node = card({ title: 'Roteiro do cenário', subtitle: 'Do corte oficial à decisão humana, em ordem. Cada etapa mostra o que já está comprovado.', body: [notice, list, actions, status] });
   return {
     node,
-    onEntity(entity) { Object.assign(state, { entity, reading: null, body: null, investigation: null, mission: null }); facts++; paint(); },
+    onEntity(entity) { Object.assign(state, { entity, reading: null, body: null, investigation: null, mission: null, replay: null }); facts++; paint(); },
     onShock(shock) { state.shock = shock; paint(); },
-    onReading(result, { entity, asOf, body }) { Object.assign(state, { reading: result, entity, asOf, body, shock: body.shock_pp }); loadFacts(); paint(); },
+    // `replay`: episódio do replay histórico quando o choque calculado é o dele; senão null (cenário declarado).
+    onReading(result, { entity, asOf, body, replay = null }) { Object.assign(state, { reading: result, entity, asOf, body, shock: body.shock_pp, replay: replay ? { key: replay.key, title: replay.title } : null }); loadFacts(); paint(); },
     asOfLabel: () => (state.asOf ? formatDate(state.asOf) : '')
   };
 }
