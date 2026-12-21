@@ -7,6 +7,7 @@ import { el, icon, formatDate, formatDateTime, textSpan, uid } from '../core.js'
 import { card, button, field, emptyState, errorState, loading, mutedText, tag, onSubmit, toast, toastError, confirmDialog, promptDialog } from '../ui.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { outcomeRows } from '../../../lib/finance/economic-mission-outcome.mjs';
+import { reevaluationText } from '../../../lib/finance/economic-mission-reevaluation.mjs';
 import {
   MISSION_BOUNDARY, missionStateLabel, missionStateTone, closedReasonText, proposeReasonText, eventLabel, confidenceText, alternativeLabel,
   missionActions, canPropose, isDivergenceMission, divergenceMissionRows, divergenceFollowUpView, followUpHistoryView, FOLLOWUP_TEMPORARY_NOTE, FOLLOWUP_DEDUP_NOTE, DIVERGENCE_OUTCOME_NOTE, thresholdFromForm, missionOrigin, investigationProvenance, missionPriority, missionStages, proposalAuthorizationText, investigationHref
@@ -191,7 +192,8 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
             ? `Estado atual da tarefa: ${labels[detail.task.status]}.`
             : 'Estado atual da tarefa indisponível.';
           // Cinco conceitos distintos: efeito, tarefa, declaração, resultado observado e benefício atribuível.
-          const rows = outcomeRows(detail.outcome);
+          const agenda = reevaluationText(detail.reevaluation);
+          const rows = [...outcomeRows(detail.outcome), ...(agenda && detail.outcome ? [['Agenda de reavaliação', agenda]] : [])];
           if (rows.length) status.after(el('section', { class: 'mission-outcome', 'aria-label': 'Resultado da missão' }, [
             el('h3', { class: 'impact-subhead', text: 'Resultado da missão' }), defs(rows),
             mutedText(isDivergenceMission(mission) ? DIVERGENCE_OUTCOME_NOTE : 'Tarefa concluída e registros da equipe não comprovam resultado econômico. A comparação usa juros pagos registrados nas operações CDI da entidade, em períodos iguais antes e depois da aprovação.')]));

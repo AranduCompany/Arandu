@@ -3,6 +3,7 @@ import {mkdirSync} from 'node:fs';
 import {missionOutcome} from '../../lib/finance/economic-mission-outcome.mjs';
 import {planDivergenceMission} from '../../lib/finance/economic-divergence-mission.mjs';
 import {compareDivergenceFollowUp,followUpReview,followUpChanges} from '../../lib/finance/economic-divergence-followup.mjs';
+import {reevaluationSchedule} from '../../lib/finance/economic-mission-reevaluation.mjs';
 
 // Missão de revisão de divergências de pagamento (ARA-52) pela interface: aprovação da versão exibida →
 // execução da tarefa interna → resultado verificado, sem texto de CDI e sem benefício econômico.
@@ -57,7 +58,8 @@ async function setup(page,scenario='same'){
     if(path==='entities')data={rows:[{id:ENT,name:'Entidade Teste 1',legal_name:'Entidade Teste 1 Ltda',status:'active'}],scope:'group',can_admin:true,base_currency:'BRL'};
     if(path==='economic-missions'&&request.method()==='GET'){
       data=url.searchParams.has('mission_id')?{mission,events,task:mission.task_id?{id:TASK,title:plan.action.task_title,status:'open'}:null,
-        outcome:missionOutcome({mission,task:mission.task_id?{status:'open'}:null,notes:0,payments:null,today:'2026-12-15',...(mission.task_id?{followUp:scenarios[scenario]()}:{})}),followups:[...observations].reverse()}
+        outcome:missionOutcome({mission,task:mission.task_id?{status:'open'}:null,notes:0,payments:null,today:'2026-12-15',...(mission.task_id?{followUp:scenarios[scenario]()}:{})}),followups:[...observations].reverse(),
+        reevaluation:reevaluationSchedule({mission,today:'2026-12-15',observations:[...observations].reverse(),taskStatus:mission.task_id?'open':null})}
         :url.searchParams.get('queue')==='decisions'?{rows:mission.state==='proposed'?[mission]:[]}:{rows:[mission]};
     }
     if(path==='economic-missions/decide'){calls.push({path,body});mission={...mission,state:'approved',version:2,decided_by:ME,decided_at:at(1),approval_expires_at:'2026-06-30T23:00:00Z',approved_plan_hash:mission.plan_hash};push('mission_approved',ME);data={mission};}
@@ -193,4 +195,19 @@ test('memória: consulta não grava; registrar é explícito, deduplica a leitur
   expect(await section().innerText()).not.toMatch(ISO_TIMESTAMP);
   expect(calls.filter(c=>c.path==='economic-missions/record-followup')).toHaveLength(3);
   if(SHOTS)await page.screenshot({path:`${SHOTS}/4-memoria-longitudinal.png`,fullPage:true});
+});
+
+// Agenda de reavaliação (mission-reevaluation-v1): a resposta traz só marcos e datas; a tela diz qual marco está devido
+// desde a conclusão da revisão, sem número econômico, sem gravar e sem mudar o resultado acima.
+test('agenda: marco vencido sem observação aparece como reavaliação devida, sem valor e sem gravar',async({page})=>{
+  const calls=await setup(page,'same');
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&missao=${MISSION}`);
+  const main=page.locator('#main');
+  await main.locator('details.mission-item').first().getByRole('button',{name:'Aprovar esta versão'}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Aprovar'}).click();
+  await main.locator('details.mission-item').first().getByRole('button',{name:'Executar ação aprovada'}).click();
+  const outcome=main.locator('details.mission-item').first().getByRole('region',{name:'Resultado da missão'});
+  await expect(outcome).toContainText('Agenda de reavaliação');
+  await expect(outcome).toContainText('Reavaliação devida: marco de 90 dias da conclusão da revisão em 28/09/2026, sem observação registrada desde então. Registrar a observação não muda as anteriores.');
+  expect(calls.filter(c=>c.path==='economic-missions/record-followup')).toHaveLength(0);
 });
