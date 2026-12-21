@@ -217,10 +217,10 @@ function render() {
 ${step.case ? `<p class="tour-case"><span class="tour-case-tag">${esc(CASES[step.case].tag)}</span> ${esc(DATASET[step.case].title)}</p>` : ''}
 <h2 id="${step.id}-title"><span class="tour-step-n">Etapa ${stepNumber(step)} de ${TOUR_STEPS.length}</span> ${esc(step.title)}</h2>
 <div class="tour-body"><div class="tour-text">${BODY[step.id]()}</div>${capture(step, captures)}</div>
-<nav class="tour-pager" aria-label="Etapas vizinhas">${step.id === 'instituicao-proposta' ? '<a class="tour-skip" href="#areas">Pular para as cinco áreas</a>' : ''}${prev ? `<a class="btn" href="#${prev.id}" rel="prev">← ${esc(prev.title)}</a>` : '<a class="btn" href="#topo">← Início da visita</a>'}${next ? `<a class="btn btn-primary" href="#${next.id}" rel="next">${esc(next.title)} →</a>` : '<a class="btn btn-primary" href="#areas">Ver as cinco áreas →</a>'}</nav>
+<nav class="tour-pager" aria-label="Etapas vizinhas">${step.id === 'instituicao-proposta' ? '<a class="tour-skip" href="#areas">Pular para as áreas do produto</a>' : ''}${prev ? `<a class="btn" href="#${prev.id}" rel="prev">← ${esc(prev.title)}</a>` : '<a class="btn" href="#topo">← Início da visita</a>'}${next ? `<a class="btn btn-primary" href="#${next.id}" rel="next">${esc(next.title)} →</a>` : '<a class="btn btn-primary" href="#areas">Ver as áreas do produto →</a>'}</nav>
 </section>`;
   };
-  const areas = COMPANY_AREAS.map((area) => `<li class="tour-area"><h3>${esc(area.label)}</h3><p>${esc(area.hint)}</p><ul>${area.items.filter((item) => !item.mobileOnly).map((item) => {
+  const areas = COMPANY_AREAS.map((area) => `<li class="tour-area${area.secondary ? ' tour-area-secondary' : ''}"><h3>${esc(area.label)}</h3><p>${esc(area.hint)}</p><ul>${area.items.filter((item) => !item.mobileOnly).map((item) => {
     const step = TOUR_STEPS.find((entry) => entry.nav === item.key);
     return `<li>${step ? `<a href="#${step.id}">${esc(item.label)}</a>` : esc(item.label)}</li>`;
   }).join('')}</ul></li>`).join('');
@@ -255,7 +255,7 @@ ${step.case ? `<p class="tour-case"><span class="tour-case-tag">${esc(CASES[step
 <nav class="tour-steps" aria-label="Etapas da visita">
   <p class="tour-steps-title">Empresa</p><ol>${buyer.map(navLink).join('')}</ol>
   <p class="tour-steps-title">Instituição financeira</p><ol start="${buyer.length + 1}">${providerSteps.map(navLink).join('')}</ol>
-  <p class="tour-steps-title"><a href="#areas">As cinco áreas</a></p>
+  <p class="tour-steps-title"><a href="#areas">As áreas do produto</a></p>
 </nav>
 <main id="main" tabindex="-1" class="tour-main">
 <section class="tour-intro" id="topo" aria-labelledby="tour-title">
@@ -275,8 +275,8 @@ ${step.case ? `<p class="tour-case"><span class="tour-case-tag">${esc(CASES[step
 </section>
 ${TOUR_STEPS.map(section).join('\n')}
 <section class="tour-areas" id="areas" aria-labelledby="areas-title">
-  <h2 id="areas-title">As cinco áreas do produto</h2>
-  <p>O menu do Arandu é organizado pelo trabalho do time financeiro. Os itens com link foram mostrados nesta visita.</p>
+  <h2 id="areas-title">As seis áreas do produto</h2>
+  <p>O menu do Arandu segue o ciclo econômico: entender a situação, investigar, simular, agir com aprovação humana e governar os dados. As ferramentas de contratação ficam numa área secundária, acionada quando uma necessidade econômica pede. Os itens com link foram mostrados nesta visita.</p>
   <ul class="tour-area-list">${areas}</ul>
   <p class="tour-note">Instituições financeiras usam um portal próprio: ${esc(PROVIDER_AREAS[0].items.map((item) => item.label).join(', '))}.</p>
   <nav class="tour-pager" aria-label="Fim da visita"><a class="btn" href="#${TOUR_STEPS.at(-1).id}" rel="prev">← ${esc(TOUR_STEPS.at(-1).title)}</a><a class="btn btn-primary" href="/demo/index.html">Voltar ao início</a></nav>

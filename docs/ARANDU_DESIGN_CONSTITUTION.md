@@ -70,19 +70,22 @@ petróleo/branco 7,76:1 · tinta/branco 17,2:1 · muted `#5b6474`/branco 5,97:1 
 
 ## 6. Responsividade
 
-Breakpoints existentes: 1279, 1099, 959, 759, 420 px. No celular: barra inferior com quatro destinos (Início, Solicitações, Contratos, Aprovações) e folha "Mais" com todas as áreas agrupadas. Tabelas densas viram lista ou rolagem interna, nunca rolagem da página.
+Breakpoints existentes: 1279, 1099, 959, 759, 420 px. No celular: barra inferior com quatro destinos (Central, Carteira, Missões, Aprovações; no sandbox legado /demo, os quatro primeiros existentes — `mobileTabs()` em `lib/finance/navigation.mjs`) e folha "Mais" com todas as áreas agrupadas. Tabelas densas viram lista ou rolagem interna, nunca rolagem da página.
 
 ## 7. Arquitetura de informação e navegação
 
-Cinco áreas por objetivo, fonte única em `lib/finance/navigation.mjs`:
+Seis áreas que seguem o ciclo econômico (§46.5, `docs/ARANDU_PRODUCT_CONVERGENCE.md` §3), fonte única em `lib/finance/navigation.mjs`:
 
-1. **Meu trabalho** — Início, Tarefas, Aprovações (Notificações pelo sino/folha).
-2. **Contratações** — Solicitações, Propostas, Documentos e fatos, Implantação.
-3. **Portfólio financeiro** — Contratos e renovações, Dívida e limites, Covenants e obrigações, Tarifas bancárias, Spend, Valor e savings, Oportunidades.
-4. **Relacionamentos** — Instituições e provedores, Qualificação, Performance.
-5. **Governança** — Perfil financeiro, Configurações.
+1. **Central econômica** — Central econômica (entrada da empresa), Painel da equipe (Notificações pelo sino/folha).
+2. **Digital Twin** — Carteira de dívida, Contratos, Covenants, Contrapartes, Tarifas observadas, Custos financeiros.
+3. **Investigações** — Investigações, Sinais da empresa.
+4. **Cenários** — Cenários e impacto.
+5. **Missões** — Missões, Aprovações, Tarefas.
+6. **Dados e governança** — Documentos e fatos, Perfil financeiro, Configurações.
 
-Regras: nenhuma rota muda; deep links continuam; a área da página atual nunca fica recolhida; a pessoa pode recolher as demais (lembrado no navegador); páginas sem trilha própria mostram a área na barra superior. Provedor tem uma única área e nunca vê rota da empresa. Critérios *(automatizado)*: `scripts/test-finance-command-center.mjs` (fonte única, rotas preservadas, áreas, deep links, isolamento do provedor); `scripts/generate-finance-pages.mjs --check`.
+Área secundária **Operações financeiras** (Solicitações, Propostas, Implantação, Qualificação, Performance, Valor e savings): começa recolhida e fica depois das seis; é ferramenta de execução acionada por uma necessidade econômica, não destino principal.
+
+Regras: nenhuma rota muda; deep links continuam; a área da página atual nunca fica recolhida; a pessoa pode recolher ou abrir as demais (lembrado no navegador); menu principal com no máximo 17 entradas; páginas sem trilha própria mostram a área na barra superior. Provedor tem uma única área e nunca vê rota da empresa. Critérios *(automatizado)*: `scripts/test-finance-command-center.mjs` (fonte única, rotas preservadas, áreas, deep links, isolamento do provedor); `scripts/generate-finance-pages.mjs --check`.
 
 ## 8. Componentes e padrões
 

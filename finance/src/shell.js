@@ -4,7 +4,7 @@
 
 import { el, icon, timeAgo, RFQ_STATUS, CONTRACT_STATUS, formatDate, textSpan, textStrong } from './core.js';
 import { avatar, iconButton, button, toast, confirmDialog, toastError } from './ui.js';
-import { areasFor, navItems, locate, homePath } from '../../lib/finance/navigation.mjs';
+import { areasFor, navItems, locate, homePath, mobileTabs } from '../../lib/finance/navigation.mjs';
 
 // Monograma do Arandu: "A" em traço com a barra em petróleo (mesmo desenho do
 // favicon e do site público). SVG em linha, sem asset externo.
@@ -23,7 +23,6 @@ export function brandMark() {
 
 // Menu em cinco áreas por objetivo (fonte única em lib/finance/navigation.mjs,
 // também usada pela casca estática). Nenhuma rota muda; deep links continuam.
-const MOBILE_TABS = { company: ['dashboard', 'rfqs', 'contracts', 'approvals'], provider: ['providerHome', 'providerRfqs', 'providerInvite'] };
 const COLLAPSED_KEY = 'arandu-nav-collapsed';
 
 export function navFor(audience, mode = 'real') { return navItems(audience, mode); }
@@ -49,7 +48,8 @@ export function renderSidebar(ctx, counts = {}) {
     if (!items.length) continue;
     const pending = items.reduce((sum, item) => sum + (Number(counts[item.key]) || 0), 0);
     // A área da página atual nunca fica recolhida: a pessoa sempre vê onde está.
-    const open = area.key === currentArea || !collapsed.has(area.key);
+    // A memória guarda o que a pessoa inverteu: área secundária começa recolhida, as demais abertas.
+    const open = area.key === currentArea || (collapsed.has(area.key) ? Boolean(area.secondary) : !area.secondary);
     const listId = `nav-area-${area.key}`;
     const list = el('ul', { role: 'list', id: listId, hidden: !open });
     for (const item of items) {
@@ -115,7 +115,7 @@ export function renderMobileNav(ctx, counts = {}) {
   const current = activeKey(ctx);
   const items = navFor(ctx.audience, ctx.mode);
   const bar = el('nav', { class: 'mobile-tabbar', 'aria-label': 'Navegação principal' });
-  for (const key of MOBILE_TABS[ctx.audience]) {
+  for (const key of mobileTabs(ctx.audience, ctx.mode)) {
     const item = items.find((entry) => entry.key === key);
     const count = counts[key];
     bar.append(el('a', { href: ctx.href(item.path), class: 'tab-item', 'aria-current': key === current ? 'page' : null }, [

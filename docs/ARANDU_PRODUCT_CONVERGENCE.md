@@ -1,0 +1,133 @@
+# Arandu B+ Product Convergence
+
+Registro vivo da convergência do produto para Autonomous Economic Intelligence &
+Operations (guideline §46, aprovada em 08/12/2026). Este documento **não muda a
+direção nem os limites de produto**: aplica §46 à arquitetura de informação, à
+Central, à Demo e ao destino das capacidades anteriores. Boundaries continuam em
+`FINANCIAL_PRODUCT_BOUNDARIES.md`; maturidade continua em `IMPLEMENTATION_MATRIX.md`.
+
+## 1. Posicionamento
+
+O Arandu é uma plataforma de inteligência econômica corporativa: monitora mudanças
+na economia, entende seus impactos sobre a empresa e coordena ações supervisionadas
+para proteger a saúde financeira e melhorar decisões.
+
+- **Visão de longo prazo:** Autonomous Business Platform.
+- **Especialização inicial:** Autonomous Economic Intelligence & Operations.
+- **Primeiro domínio:** dívida corporativa, custos financeiros, exposições,
+  compromissos, riscos e decisões de tesouraria.
+- **Ciclo:** detectar → conectar → quantificar → simular → planejar → autorizar →
+  executar → verificar (§46.5).
+- **ICP (hipótese, §46.2):** empresas com dívida indexada, contratos longos e
+  exposição externa. Validação comercial em ARA-42; nada aqui é claim de mercado.
+- **Não é:** ERP, CRM, marketplace, terminal de mercado, chatbot genérico ou
+  coleção de calculadoras. O agente é uma porta de acesso, não o produto.
+
+## 2. Papéis das camadas
+
+| Camada | Papel | Onde está no código |
+| --- | --- | --- |
+| Economic Digital Twin | Base computacional da empresa: entidades, contratos, facilities, saldos, cronogramas, indexadores, garantias, covenants | `lib/finance/economic-twin.mjs`, `lib/finance/di-impact.mjs`, `lib/finance/contract-terms.mjs`, portfólio e contratos |
+| Economic Agent | Investigação e interpretação; não calcula valores materiais | `finance/src/views/economic-center.js`, `docs/ECONOMIC_AGENT.md` |
+| Investigações | Trabalho econômico persistente, etapa por etapa, executado no servidor | `finance/src/views/economic-investigations.js`, API `economic-investigations` |
+| Cenários | Exploração de alternativas com premissas declaradas | `finance/src/views/economic-impact.js`, `economic-scenario-journey.js` |
+| Missões | Operação supervisionada: proposta, decisão humana, execução interna, verificação | `finance/src/views/economic-missions.js`, `docs/ECONOMIC_SUPERVISED_MISSION_CONTRACT.md` |
+| Central econômica | Une tudo: o que mudou, por que importa, o que pede decisão | `finance/src/views/economic-center.js` |
+
+## 3. Arquitetura de informação
+
+Fonte única: `lib/finance/navigation.mjs` (teste: `scripts/test-finance-command-center.mjs`).
+Seis áreas principais seguem o ciclo; uma sétima, secundária e recolhida por padrão,
+guarda as ferramentas de procurement. Nenhuma rota mudou; deep links continuam.
+
+| Área | Itens | Pergunta que responde |
+| --- | --- | --- |
+| Central econômica | Central econômica, Painel da equipe | O que mudou, o que importa, o que pede decisão |
+| Digital Twin | Carteira de dívida, Contratos, Covenants, Contrapartes, Tarifas observadas, Custos financeiros | Como é a estrutura econômica da empresa |
+| Investigações | Investigações, Sinais da empresa | O que estamos analisando e com que evidência |
+| Cenários | Cenários e impacto | O que acontece se o CDI mudar |
+| Missões | Missões, Aprovações, Tarefas | O que foi proposto, decidido, executado e verificado |
+| Dados e governança | Documentos e fatos, Perfil financeiro, Configurações | De onde vêm os dados e quem pode o quê |
+| Operações financeiras *(secundária)* | Solicitações, Propostas, Implantação, Qualificação, Performance, Valor e savings | Executar uma necessidade identificada junto a instituições |
+
+Menu principal: 17 entradas (antes, 23 em cinco áreas, com procurement no mesmo nível do núcleo).
+
+## 4. Matriz de capacidades
+
+Categorias: **CORE** núcleo; **ENABLER** necessária ao núcleo; **EXECUTION** acionada
+por missão; **GOVERNANCE** segurança e administração; **SECONDARY** acessória;
+**LEGACY** experiência desalinhada a reposicionar. A classificação **não** exclui
+dados, APIs ou regras de domínio.
+
+Maturidade usa os estados de §46.7/M0–M6. "Código+CI" = implementado e coberto pelos
+gates. "Demo hospedada" = exercitado no domínio público da Demo em 21/12/2026
+(navegação por persona e jornadas de escrita do roteiro `scripts/demo/interactive.mjs`).
+Nada aqui é prontidão de produção ou validação com cliente.
+
+| Capacidade | Categoria | Área | Conexão com o ciclo | Maturidade comprovada | Lacuna para integrar | Testes a preservar |
+| --- | --- | --- | --- | --- | --- | --- |
+| Central econômica (agente, briefing, decisões pendentes) | CORE | Central | Entrada do ciclo; abre investigações e missões | Código+CI; Demo hospedada (carrega, sem IA) | Abre como conversa; faltam blocos de situação e atenção antes do chat (fatia 3) | `tests/e2e/finance-economic-center.spec.js`, `finance-cfo-journey.spec.js` |
+| Investigações salvas | CORE | Investigações | Conectar/quantificar com etapas no servidor; originam missões | Código+CI | Página própria criada nesta fatia; continuidade a partir de riscos e exposições (fatia 3) | `scripts/test-economic-investigations-api.mjs`, `finance-economic-center.spec.js` |
+| Cenários de CDI e impacto no serviço da dívida | CORE | Cenários | Simular com premissas declaradas | Código+CI | IPCA/câmbio e comparação lado a lado ainda parciais | `scripts/test-economic-impact-api.mjs`, `finance-economic-impact.spec.js`, `finance-economic-scenario-journey.spec.js` |
+| Missões econômicas (CDI, divergência de pagamento) | CORE | Missões | Planejar, autorizar, executar tarefa interna, verificar | Código+CI | Página própria criada nesta fatia; links canônicos ainda apontam para Cenários | `scripts/test-economic-missions-api.mjs`, `finance-economic-missions.spec.js`, `finance-economic-divergence-mission.spec.js` |
+| Monitor de eventos do CDI | CORE | Central / Cenários | Detectar | Código+CI | Fonte e replay identificados na Demo | `scripts/test-economic-twin-api.mjs` |
+| Economic Digital Twin (DI) | ENABLER | Digital Twin | Base de todos os cálculos | Código+CI | Navegação grupo → entidade → exposição → evidência (fatia 4) | `scripts/test-economic-twin-api.mjs` |
+| Carteira: facilities, limites, garantias, indexadores | ENABLER | Digital Twin | Exposições computáveis | Código+CI; Demo hospedada | Ligar exposição a investigações e cenários | `finance-portfolio.spec.js`, `scripts/test-finance-portfolio.mjs` |
+| Contratos, versões, termos e renovações | ENABLER | Digital Twin | Fonte do twin (termos DI) | Código+CI; Demo hospedada | Mostrar uso do contrato no twin | `finance-contracts.spec.js`, `finance-contract-os.spec.js` |
+| Covenants | ENABLER | Digital Twin | Restrição e sensibilidade a EBITDA | Código+CI | Sensibilidade em cenários | `finance-covenants.spec.js` |
+| Contrapartes (instituições) | ENABLER | Digital Twin | Fonte de exposição e concentração | Código+CI; Demo hospedada | Visão por contraparte no twin | `finance-crm.spec.js` |
+| Tarifas observadas (Fee Intelligence) | ENABLER | Digital Twin | Custos observados com fonte | Código+CI | Evidência em investigações de custo | `finance-fees.spec.js` |
+| Financial Spend | ENABLER | Digital Twin | Custos financeiros por tipo | Código+CI | Idem | `finance-spend.spec.js`, `scripts/test-finance-spend.mjs` |
+| Opportunity Engine (sinais por regra) | ENABLER | Investigações | Origem de investigações | Código+CI | Abrir investigação a partir do sinal | `finance-opportunities.spec.js`, `scripts/test-finance-opportunities.mjs` |
+| Document Intelligence (documentos e fatos) | ENABLER | Dados e governança | Fatos verificáveis para o twin | Código+CI | Mostrar fato → contrato → exposição | `finance-extractions.spec.js` |
+| Financial Passport | ENABLER | Dados e governança | Perfil e cobertura de dados | Código+CI; Demo hospedada | Cobertura no onboarding (fatia 7) | `finance-passport.spec.js`, `scripts/test-finance-passport.mjs` |
+| Aprovações | GOVERNANCE | Missões | Autorizar | Código+CI; Demo hospedada (escrita) | Distinguir aprovação de missão e de contratação na fila | `demo-journeys.spec.js`, `scripts/test-approval-next-action.mjs` |
+| Tarefas | EXECUTION | Missões | Executar etapa interna | Código+CI; Demo hospedada (escrita) | Mostrar missão de origem | `demo-entry-journeys.spec.js` |
+| Painel da equipe | SECONDARY | Central | Fila operacional | Código+CI; Demo hospedada | Texto ainda de procurement | `demo-baseline.spec.js` |
+| Solicitações, propostas, comparação, decisão | EXECUTION | Operações financeiras | Desdobramento de necessidade identificada (ex.: refinanciamento) | Código+CI; Demo hospedada (escrita) | Origem a partir de missão/investigação (já existe `negotiation-origin`) | `finance-procurement.spec.js`, `finance-external-proposals.spec.js` |
+| Implantação pós-award | EXECUTION | Operações financeiras | Executar decisão tomada | Código+CI; Demo hospedada (escrita) | — | `finance-implementations.spec.js`, `scripts/test-finance-implementation.mjs` |
+| Qualificação e performance de instituições | SECONDARY | Operações financeiras | Apoio a contratação | Código+CI | — | `finance-qualifications.spec.js`, `scripts/test-provider-qualification.mjs` |
+| Value Realization | SECONDARY | Operações financeiras | Verificação de benefício (realizado ≠ estimado) | Código+CI | Ligar à verificação de missões | `finance-value.spec.js`, `scripts/test-finance-value.mjs` |
+| Portal da instituição | EXECUTION | Portal próprio | Resposta da contraparte | Código+CI; Demo hospedada (escrita e isolamento) | — | `finance-provider-draft.spec.js`, `demo-entry-journeys.spec.js` |
+| Configurações, equipe, políticas, auditoria, RLS | GOVERNANCE | Dados e governança | Limites de autorização do ciclo | Código+CI | — | `tests/database/` |
+| Visita pública e página inicial de procurement | LEGACY | Site público / Demo | — | Publicado | Reposicionar para as jornadas econômicas (fatia 2) | `scripts/test-public-tour.mjs` |
+
+## 5. Jornadas canônicas
+
+1. **O que acontece com a dívida quando o CDI muda?** Gerente de tesouraria:
+   contexto → exposição ao CDI → investigação → impacto no serviço da dívida →
+   cenários → evidências → missão → aprovação humana.
+2. **Quais são nossos compromissos dos próximos 12 meses?** Analista: estrutura da
+   dívida → exposições → principal a vencer → serviço projetado nos limites da
+   cobertura → concentrações → lacunas.
+3. **Por que existe uma divergência financeira?** Analista ou gerente: divergência
+   sintética de pagamento → metodologia → registros de origem → investigação →
+   missão → acompanhamento.
+4. **Complementar — renegociação:** procurement como desdobramento de uma
+   necessidade econômica, nunca como finalidade principal.
+
+## 6. Critérios de prioridade
+
+P0 convergência (IA, Central, identidade, roteiro da Demo) e continuidade
+(Central ↔ Investigações ↔ Cenários ↔ Missões, verificação). P1 compreensão e
+ativação (twin, cobertura, onboarding, evidências, experiência sem IA) e evolução
+da autonomia. Não expandir adquirência, CRM, portal, negociação ou novas
+categorias financeiras sem ligação direta a uma jornada econômica prioritária.
+
+## 7. Critérios de aceite da iniciativa
+
+Identidade, usabilidade, honestidade econômica, governança e Demo, conforme a
+missão B+ Product Convergence e §46.7. Metas de compreensão (1 min) e de primeiro
+resultado (5 min) são hipóteses: só viram claim com sessões observadas.
+
+## 8. Fatias e estado
+
+| Fatia | Entrega | Estado |
+| --- | --- | --- |
+| 1 | Este registro, seis áreas, páginas Investigações e Missões | Em PR |
+| 2 | Identidade pública, personas e roteiro da Demo econômico | Pendente |
+| 3 | Central como Economic Command Center e continuidade de links | Pendente |
+| 4 | Experiência do Digital Twin | Pendente |
+| 5 | Workspace de cenários | Pendente |
+| 6 | Demo canônica econômica (seed e narrativa) | Pendente |
+| 7 | Onboarding econômico e validação de produto | Pendente |
