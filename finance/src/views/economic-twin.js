@@ -84,6 +84,7 @@ export async function economicTwinPage(ctx) {
     const rows = [...snap.exposures].sort((a, b) => CLASSIFICATION_ORDER.indexOf(a.classification) - CLASSIFICATION_ORDER.indexOf(b.classification));
     const scenario = `/finance/economic-impact.html?${new URLSearchParams({ entidade: entity })}`;
     const investigations = `/finance/investigations.html?${new URLSearchParams({ entidade: entity })}`;
+    const missions = `/finance/missions.html?${new URLSearchParams({ entidade: entity })}`;
     const heading = el('h2', { class: 'card-title', tabindex: '-1', text: name });
     detail.replaceChildren(
       el('section', { class: 'twin-entity', 'aria-label': `Operações de ${name}` }, [
@@ -95,7 +96,8 @@ export async function economicTwinPage(ctx) {
         ]),
         el('div', { class: 'form-actions' }, [
           linkButton('Simular um choque no CDI', ctx.href(scenario), { variant: 'primary', size: 'sm' }),
-          linkButton('Abrir investigações da entidade', ctx.href(investigations), { size: 'sm' })
+          linkButton('Abrir investigações da entidade', ctx.href(investigations), { size: 'sm' }),
+          linkButton('Ver missões da entidade', ctx.href(missions), { size: 'sm' })
         ]),
         rows.length
           ? el('ul', { class: 'twin-exposures', role: 'list' }, rows.map((row) => exposureItem(row)))

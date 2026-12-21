@@ -14,7 +14,7 @@ const RELATIONSHIP = { ok: true, provider: { id: P_ATLAS, name: 'Atlas Bank' }, 
   metrics: { invited: 0, responded: 0, response_rate: null, median_response_days: null, active_contracts: 1, open_issues: 0, median_resolution_days: null, definitions: {} } };
 const SUMMARY = [{ currency: 'BRL', schedules: 4, schedules_observed: 3, observations: 6, verified: 4, above: 2, above_total: 880.4, below: 0, below_total: 0, equal: 1, not_comparable: 1, missing_reference: 0, open_review: 2, under_review: 0, closed_review: 1, contracted_total: 1000, observed_total: 1880.4 }];
 
-async function setup(page, { role = 'admin', crmFails = false, feesStatus = 200, overview = OVERVIEW, extraActivities = [] } = {}) {
+async function setup(page, { role = 'admin', crmFails = false, feesStatus = 200, overview = OVERVIEW, extraActivities = [], missions = [], missionsStatus = 200 } = {}) {
   const activities = [...extraActivities, { id: A1, organization_id: ORG, version: 1, kind: 'follow_up', subject: 'Retornar sobre tarifa PIX', status: 'planned', due_on: day(-1), owner_id: 'u1', source_reference: 'Reunião de 20/10', related_type: 'provider', related_id: P_ATLAS }];
   const calls = [];
   await page.route('**/api/finance/**', async (route) => {
@@ -29,6 +29,7 @@ async function setup(page, { role = 'admin', crmFails = false, feesStatus = 200,
     if (path === 'members') return json({ ok: true, rows: [{ user_id: 'u1', role, display_name: 'Paula Nogueira' }], viewer_id: 'u1' });
     if (path === 'entities') return json({ ok: true, rows: [], scope: 'group', can_admin: role === 'admin' });
     if (path === 'provider-relationship') return json(RELATIONSHIP);
+    if (path === 'economic-missions' && u.searchParams.get('queue') === 'decisions') return missionsStatus === 200 ? json({ ok: true, rows: missions }) : json({ ok: false, error: 'indisponível' }, missionsStatus);
     if (path === 'fees/summary') return feesStatus === 200 ? json({ ok: true, summary: SUMMARY, lines: [] }) : json({ ok: false, error: 'indisponível' }, feesStatus);
     if (path === 'fees' && req.method() === 'GET') return json({ ok: true, cards: [], columns: ['Serviço'], rows: [], next: null, empty: { title: 'Sem cobranças', text: '—' }, options: { review_status: [['new', 'Revisão necessária']], currency: [['BRL', 'BRL']] }, forms: [] });
     if (path.startsWith('crm-')) {
@@ -556,4 +557,42 @@ test('11.3 painel: aviso prévio ausente da resposta também é desconhecido; 0 
   await expect(attention).toContainText('Decidir renovação: Banco Zero');
   await expect(attention).not.toContainText('Invalid');
   await expect(attention).not.toContainText('undefined');
+});
+
+// Missões econômicas no Painel da equipe: a fila de decisões da API entra em "Precisa de você" só para quem pode
+// decidir (papel de aprovação e não ter proposto), leva à missão com a entidade e tem filtro próprio.
+const M_ENT = '00000000-0000-4000-8000-0000000000e1';
+const MISSION = { id: '00000000-0000-4000-8000-0000000000f1', legal_entity_id: M_ENT, state: 'proposed', objective: 'Revisar a dívida indexada ao CDI diante de aumento de 2 p.p.',
+  proposed_by: 'u2', proposed_by_job: null, as_of: '2026-12-18', priority: { tier: 'alta', materiality_multiple: '12' } };
+
+test('Painel traz a missão econômica que espera a decisão de quem lê, com link para a missão e filtro próprio', async ({ page }) => {
+  const { calls } = await setup(page, { role: 'finance_manager', missions: [MISSION] });
+  await page.goto('/finance/dashboard.html');
+  const attention = page.locator('#precisa-de-voce');
+  const link = attention.getByRole('link', { name: `Decidir missão: ${MISSION.objective}` });
+  await expect(link).toBeVisible();
+  await expect(link).toHaveAttribute('href', `/finance/missions.html?entidade=${M_ENT}&missao=${MISSION.id}`);
+  await expect(attention.getByText(/Prioridade alta · leitura com corte em 18\/12\/2026/)).toBeVisible();
+  await expect(attention.getByText(/nada é executado fora do Arandu/)).toBeVisible();
+  expect(calls.find((c) => c.path === 'economic-missions').query).toMatchObject({ organization_id: ORG, queue: 'decisions' });
+  const filters = attention.getByRole('group', { name: 'Filtrar pendências por origem' });
+  await filters.getByRole('button', { name: /Missões econômicas/ }).click();
+  await expect(link).toBeVisible();
+  await expect(attention.getByRole('link', { name: 'Retornar sobre tarifa PIX · Atlas Bank' })).toBeHidden();
+});
+
+test('Painel não pede decisão de missão a quem a propôs nem a quem não aprova, e não consulta a fila sem papel de aprovação', async ({ page }) => {
+  const { calls } = await setup(page, { role: 'analyst', missions: [MISSION] });
+  await page.goto('/finance/dashboard.html');
+  await expect(page.locator('#precisa-de-voce').getByRole('heading', { name: 'Precisa de você' })).toBeVisible();
+  await expect(page.getByText(/Decidir missão/)).toHaveCount(0);
+  expect(calls.some((c) => c.path === 'economic-missions')).toBe(false);
+});
+
+test('Painel avisa quando a fila de missões não carrega, em vez de dizer que nada espera decisão', async ({ page }) => {
+  await setup(page, { role: 'admin', missionsStatus: 500 });
+  await page.goto('/finance/dashboard.html');
+  const warning = page.locator('[data-signals="failed"]');
+  await expect(warning).toContainText('Missões econômicas');
+  await expect(warning.getByRole('link', { name: 'Abrir Missões' })).toHaveAttribute('href', '/finance/missions.html');
 });
