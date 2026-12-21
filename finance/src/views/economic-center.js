@@ -7,7 +7,8 @@
 import { el, icon, formatDate, formatDateTime, todayIso, textSpan } from '../core.js';
 import { card, button, field, emptyState, errorState, loading, tag, confirmDialog, toast, mutedText } from '../ui.js';
 import { loadEntities, entityName } from './entities.js';
-import { PREMISE_SYSTEMS, premiseFromForm } from '../../../lib/finance/economic-impact-copy.mjs';
+import { PREMISE_SYSTEMS, premiseFromForm, mergeHolidays } from '../../../lib/finance/economic-impact-copy.mjs';
+import { nationalBankHolidaysBetween } from '../../../lib/finance/brazil-bank-holidays.mjs';
 import { SCENARIO_FIELDS, MAX_SCENARIOS, buildScenarioQuestion } from '../../../lib/finance/economic-scenario-question.mjs';
 import { buildEconomicReport, REPORT_KINDS, TOOL_LABEL } from '../../../lib/finance/economic-report.mjs';
 import { renderBlock, basisTag } from './economic-blocks.js';
@@ -173,10 +174,16 @@ export async function economicCenter(ctx) {
       el('div', { class: 'impact-form-grid' }, [
         field({ label: 'Início do cronograma', control: start }), field({ label: 'Prazo (meses)', control: term }),
         field({ label: 'Sistema de amortização', control: system }), field({ label: 'Fonte da premissa', control: src }),
-        field({ label: 'Feriados', control: holidays, hint: 'Feriado não declarado não é presumido.' }),
+        field({ label: 'Feriados', control: holidays, hint: 'Valem para o cronograma e para a janela do CDI. Feriado não declarado não é presumido.' }),
         field({ label: 'Limiar de materialidade (R$)', control: threshold, optionalLabel: true, hint: 'Necessário só para preparar uma missão.' }),
         field({ label: 'Fonte do limiar', control: thresholdSource, optionalLabel: true })
       ]),
+      el('div', { class: 'impact-holiday-help' }, [button('Usar feriados bancários nacionais', { variant: 'ghost', iconName: 'calendar', onClick: () => {
+        // Declaração explícita, visível e editável: feriados bancários nacionais do último ano até o corte.
+        const cut = scopeNow().as_of || todayIso();
+        holidays.value = mergeHolidays(holidays.value, nationalBankHolidaysBetween(new Date(Date.parse(`${cut}T00:00:00Z`) - 400 * 86400000).toISOString().slice(0, 10), cut));
+        holidays.focus();
+      } })]),
       message,
       el('div', { class: 'form-actions' }, [button('Aplicar às exposições em CDI', { variant: 'primary', type: 'submit' }), button('Limpar', { onClick: () => { declared = {}; message.hidden = true; toast('Premissas removidas desta conversa.', 'info'); } })])
     ]);
@@ -195,7 +202,9 @@ export async function economicCenter(ctx) {
         const probe = await ctx.send(`economic-twin/di-impact?${query}`, { shock_pp: '0' });
         const pending = (probe.exposures?.incomplete || []).filter((row) => row.reason === 'schedule_premises_missing').map((row) => row.facility_id);
         const premises = Object.fromEntries(pending.map((id) => [id, parsed.premise]));
-        declared = { ...(Object.keys(premises).length ? { premises } : {}), ...(amount ? { threshold_amount: Number(amount).toFixed(2), threshold_source: thresholdSource.value.trim() } : {}) };
+        // O calendário declarado também vale para a janela do CDI: sem ele, um feriado na janela deixa a linha de base incompleta.
+        const calendar = parsed.premise?.holidays && parsed.premise.holidays !== 'nenhum' ? { holidays: parsed.premise.holidays } : {};
+        declared = { ...(Object.keys(premises).length ? { premises } : {}), ...calendar, ...(amount ? { threshold_amount: Number(amount).toFixed(2), threshold_source: thresholdSource.value.trim() } : {}) };
         toast(pending.length ? `Premissas aplicadas a ${pending.length} exposição(ões) em CDI.` : 'Nenhuma exposição precisa de premissa de cronograma.', 'success');
       } catch (error) { message.textContent = 'Não foi possível consultar as exposições. Nada foi aplicado.'; message.hidden = false; }
     });

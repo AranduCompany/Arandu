@@ -1541,6 +1541,7 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 /* Impacto econômico (ARA-44, Onda 1): formulário de recorte, definições e premissas declaradas. */
 .impact-form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:var(--s4)}
 .impact-form-grid>.impact-wide{grid-column:1/-1}
+.impact-holiday-help{display:flex;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s2)}
 .impact-form .form-actions,.impact-premises .form-actions{margin-top:var(--s3)}
 .impact-defs{display:grid;grid-template-columns:minmax(180px,max-content) 1fr;gap:var(--s2) var(--s4);margin:0;font-size:var(--fs-sm)}
 .impact-defs dt{color:var(--text-muted)}

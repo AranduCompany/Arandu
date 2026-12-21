@@ -27,6 +27,7 @@ import path from 'node:path';
 import { seedProfiler } from './profile.mjs';
 import { seedCoordination } from '../ci-demo/seed-coordination.mjs';
 import { retryDelayMs } from './backpressure.mjs';
+import { nationalBankHolidays } from '../../lib/finance/brazil-bank-holidays.mjs';
 import { scopedStoragePaths, deleteStorageObjects, STORAGE_BUCKET } from '../../lib/demo/storage-cleanup.mjs';
 import {
   assertDemoTarget, assertDemoDatabase, assertDemoApplication, DemoGuardError,
@@ -1143,23 +1144,12 @@ async function seedEconomicInvestigations(entities) {
 // aguardando decisão. Sem captura oficial que cubra a janela, nada é proposto e o motivo fica no log: missão não
 // nasce de taxa inventada. O choque é hipótese declarada (cenário), não evento observado.
 const JOURNEY_CREDIT = 'Vitta DEMO — capital de giro CDI';
-function nationalHolidays(year) {
-  const a = year % 19, b = Math.floor(year / 100), c = year % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
-  const g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
-  const l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
-  const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
-  const easter = Date.UTC(year, month - 1, day);
-  const shift = (days) => new Date(easter + days * 86400000).toISOString().slice(0, 10);
-  const fixed = ['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '12-25'];
-  if (year >= 2024) fixed.push('11-20');
-  return [...fixed.map((md) => `${year}-${md}`), shift(-48), shift(-47), shift(-2), shift(60)];
-}
 async function seedEconomicMissions(entities) {
   const { rafael, juliana } = people;
   const asOf = isoDate(0);
   const year = Number(asOf.slice(0, 4));
   // Calendário declarado: feriados bancários nacionais. Sem ele a janela de 21 dias úteis espera DI em feriado.
-  const holidays = [year - 1, year, year + 1].flatMap(nationalHolidays).sort().join(',');
+  const holidays = [year - 1, year, year + 1].flatMap(nationalBankHolidays).sort().join(',');
   const portfolio = await api(rafael, 'GET', `portfolio?organization_id=${ctx.org}&horizon_months=12`);
   const facility = (portfolio.facilities ?? portfolio.rows ?? []).find((f) => f.name === JOURNEY_CREDIT);
   must(facility?.id, `crédito "${JOURNEY_CREDIT}" não encontrado na carteira`);

@@ -11,8 +11,10 @@ import { scenarioJourneyPanel } from './economic-scenario-journey.js';
 import { canPropose } from '../../../lib/finance/economic-mission-copy.mjs';
 import {
   IMPACT_BOUNDARY, CALCULATION_COPY, PREMISE_SYSTEMS, baselineReasonText, exposureReasonText, covenantReasonText,
-  premiseFromForm, shockFromForm, shockListFromForm, windowFromForm, holidaysText, brl, ratePercent, coveragePercent
+  premiseFromForm, shockFromForm, shockListFromForm, windowFromForm, holidaysText, brl, ratePercent, coveragePercent, ppText, mergeHolidays
 } from '../../../lib/finance/economic-impact-copy.mjs';
+import { baselineGapText } from '../../../lib/finance/economic-scenario-journey.mjs';
+import { nationalBankHolidaysBetween } from '../../../lib/finance/brazil-bank-holidays.mjs';
 
 const DEFAULT_SHOCK = '1';
 const DEFAULT_WINDOW = 21;
@@ -69,6 +71,15 @@ export async function economicImpact(ctx) {
   const windowDays = input({ type: 'number', name: 'window_business_days', min: '5', max: '252', step: '1', value: String(DEFAULT_WINDOW) });
   const holidays = input({ type: 'text', name: 'holidays', value: 'nenhum', placeholder: 'nenhum, ou AAAA-MM-DD separadas por vírgula' });
   const message = el('p', { id: 'impact-message', class: 'field-error', role: 'alert', hidden: true });
+  // Declaração explícita: preenche o campo com os feriados bancários nacionais do último ano até o corte (janela de
+  // até 252 dias úteis). Nada é presumido: o texto fica visível e editável antes de calcular.
+  const nationalHolidaysButton = button('Usar feriados bancários nacionais', { variant: 'ghost', type: 'button', iconName: 'calendar' });
+  nationalHolidaysButton.addEventListener('click', () => {
+    const cut = asOf.value || todayIso();
+    const from = new Date(Date.parse(`${cut}T00:00:00Z`) - 400 * 86400000).toISOString().slice(0, 10);
+    holidays.value = mergeHolidays(holidays.value, nationalBankHolidaysBetween(from, cut));
+    holidays.focus();
+  });
   const submit = button('Calcular impacto', { variant: 'primary', type: 'submit', iconName: 'arrowRight' });
 
   const form = el('form', { class: 'card-body impact-form', novalidate: 'novalidate' }, [
@@ -79,6 +90,7 @@ export async function economicImpact(ctx) {
       field({ label: 'Janela de referência (dias úteis)', control: windowDays, hint: 'De 5 a 252 dias úteis.' }),
       field({ label: 'Feriados da janela', control: holidays, hint: 'Feriado não declarado não é presumido.', className: 'impact-wide' })
     ]),
+    el('div', { class: 'impact-holiday-help' }, [nationalHolidaysButton]),
     message,
     el('div', { class: 'form-actions' }, [submit])
   ]);
@@ -206,7 +218,17 @@ export async function economicImpact(ctx) {
     const status = result.calculation?.status;
     const copy = CALCULATION_COPY[status] || { tone: 'attention', title: 'Leitura indisponível', text: 'O resultado não pôde ser interpretado. Tente novamente.' };
     const lines = [callout(copy.tone === 'info' ? 'info' : 'attention', `${copy.title}. ${copy.text}`)];
-    if (status === 'baseline_unavailable') lines.push(mutedText(baselineReasonText(result.calculation.reason)));
+    if (status === 'baseline_unavailable') {
+      const gapText = baselineGapText(result.baseline_gap);
+      lines.push(mutedText(gapText || baselineReasonText(result.calculation.reason)));
+      const days = result.baseline_gap?.missing_days ?? [];
+      // Poucos dias faltando costumam ser feriado não declarado; a pessoa decide e o servidor recalcula.
+      if (days.length && result.baseline_gap.missing_count <= 3) {
+        const declare = button(`Declarar ${days.map((day) => formatDate(day)).join(', ')} como feriado e recalcular`, { variant: 'secondary', type: 'button', iconName: 'calendar' });
+        declare.addEventListener('click', () => { holidays.value = mergeHolidays(holidays.value, days); return calculate(); });
+        lines.push(el('div', { class: 'form-actions' }, [declare]));
+      }
+    }
     if (result.source_status === 'unavailable') lines.push(callout('attention', 'Não foi possível consultar a série oficial do CDI agora. Isto não é zero: a leitura fica sem linha de base.'));
     return card({ title: 'Estado do cálculo', body: lines });
   }
@@ -220,7 +242,7 @@ export async function economicImpact(ctx) {
       ...(base?.reference_lag_business_days > 0 ? [['Defasagem da referência', `${base.reference_lag_business_days} dia(s) útil(eis) antes da data da leitura: o CDI mais recente ainda não estava publicado no corte`]] : []),
       ['Coleta do CDI usada', base?.collected_at ? formatDateTime(base.collected_at) : 'Não informado'],
       ['Fonte', base ? base.source : 'Banco Central do Brasil, série do CDI (SGS 12)'],
-      ['CDI com o choque', alt ? `${ratePercent(alt.annual_di_pct)} (choque de ${alt.shock_pp} p.p.)` : 'Não calculado']
+      ['CDI com o choque', alt ? `${ratePercent(alt.annual_di_pct)} (choque de ${ppText(alt.shock_pp)} p.p.)` : 'Não calculado']
     ];
     return card({
       title: 'Cenários de CDI',

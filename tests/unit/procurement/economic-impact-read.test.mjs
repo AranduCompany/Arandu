@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { projectDiExposureSnapshot } from '../../../lib/finance/economic-twin.mjs';
 import {
-  projectEconomicImpactReading, expectedBusinessWindow, observedBaseline, BASELINE_METHOD
+  projectEconomicImpactReading, expectedBusinessWindow, observedBaseline, baselineGap, exposuresAwaitingBaseline, BASELINE_METHOD
 } from '../../../lib/finance/economic-impact-read.mjs';
 
 // Leitura econômica integrada (ARA-44 + ARA-27 + ARA-24): regras de baseline, janela, choque,
@@ -179,4 +179,27 @@ test('proveniência e limitações explicitam premissas, saldo e o que não é c
     assert.ok(reading.limitations.includes(limit), limit);
   }
   assert.equal(reading.labels.direct_contractual_impact, false);
+});
+
+// ARA-58: a tela precisa dizer QUAL dia falta e que a operação calculável continua calculável. Sem mudar a leitura.
+test('lacuna da linha de base: nomeia o dia útil sem CDI e some quando a pessoa declara o feriado', () => {
+  const missing = captures({ skip: ['2026-10-20'], days: 30 });
+  const reading = projectEconomicImpactReading({ snapshot: twoFacilities(), asOf: AS_OF, captures: missing, windowBusinessDays: 21, shockPp: '1.0000', premisesByFacility: { [F1]: PREMISES } });
+  assert.equal(reading.calculation.status, 'baseline_unavailable');
+  assert.equal(reading.calculation.reason, 'baseline_capture_incomplete');
+  assert.equal(reading.exposures.counts.eligible, 0, 'sem linha de base não há elegível calculado');
+  const gap = baselineGap({ captures: missing, cutoff: CUTOFF, asOf: AS_OF, windowBusinessDays: 21 });
+  assert.deepEqual(gap.missing_days, ['2026-10-20']);
+  assert.equal(gap.missing_count, 1);
+  assert.equal(gap.window_to, AS_OF);
+  assert.equal(baselineGap({ captures: missing, cutoff: CUTOFF, asOf: AS_OF, windowBusinessDays: 21, holidays: '2026-10-20' }), null, 'feriado declarado fecha a lacuna');
+  assert.equal(baselineGap({ captures: captures({ days: 30 }), cutoff: CUTOFF, asOf: AS_OF, windowBusinessDays: 21 }), null, 'janela completa não tem lacuna');
+  const declared = projectEconomicImpactReading({ snapshot: twoFacilities(), asOf: AS_OF, captures: missing, windowBusinessDays: 21, holidays: '2026-10-20', shockPp: '1.0000', premisesByFacility: { [F1]: PREMISES } });
+  assert.equal(declared.calculation.status, 'calculated', 'com o feriado declarado a mesma série calcula');
+});
+
+test('operações que esperam a linha de base seguem a triagem da leitura: premissa ausente não conta', () => {
+  assert.deepEqual(exposuresAwaitingBaseline({ snapshot: twoFacilities(), premisesByFacility: { [F1]: PREMISES } }), [F1]);
+  assert.deepEqual(exposuresAwaitingBaseline({ snapshot: twoFacilities() }), [], 'sem cronograma declarado nem contratual, nada é calculável');
+  assert.deepEqual(exposuresAwaitingBaseline({ snapshot: null }), []);
 });
