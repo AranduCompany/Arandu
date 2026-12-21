@@ -486,7 +486,7 @@ export async function economicCenter(ctx) {
       listOf(facts.map((f) => el('li', { 'data-testid': 'center-fact' }, [el('strong', { text: `${f.title}: ${f.value}` }), ' ', mutedText(`${f.basis === 'observed' ? 'Observado' : 'Declarado'}. ${f.detail}`), ' ',
         button('Investigar', { size: 'sm', onClick: () => { toAgent(); investigateFact(f); } })])),
       'Nenhum fato dos registros a destacar nesta data. Isso não significa que não haja exposição: significa que nada lançado atingiu os critérios destes fatos.')
-    ], areaLink('/finance/portfolio.html', 'Abrir a carteira'));
+    ], areaLink(`/finance/twin.html?entidade=${encodeURIComponent(entitySelect.value)}`, 'Abrir o Twin'));
   }
 
   // 3. Investigações desta entidade: as mais recentes, cada uma levando à própria investigação na área Investigações.

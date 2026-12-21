@@ -66,8 +66,8 @@ for (const kind of SEARCH_KINDS) assert.ok(SEARCH_KIND_LABELS[kind], `rótulo au
   assert.equal(mobileTabs('company', 'demo').length, 4);
   for (const key of mobileTabs('company', 'demo')) assert.ok(navItems('company', 'demo').some((item) => item.key === key), `aba sem página no sandbox: ${key}`);
   assert.deepEqual(mobileTabs('provider'), ['providerHome', 'providerRfqs', 'providerInvite']);
-  // Menu principal (sem a área secundária e itens só do celular) cabe numa tela: no máximo 17 entradas (eram 23 em cinco áreas).
-  assert.ok(PRIMARY_AREAS.flatMap((area) => area.items).filter((item) => !item.mobileOnly).length <= 17);
+  // Menu principal (sem a área secundária e itens só do celular) cabe numa tela: no máximo 18 entradas (eram 23 em cinco áreas; a 18ª é a Visão do Twin).
+  assert.ok(PRIMARY_AREAS.flatMap((area) => area.items).filter((item) => !item.mobileOnly).length <= 18);
   // Todas as rotas do menu plano de 21 itens (até a #158) continuam no menu.
   const previous = ['economic-center', 'economic-impact', 'dashboard', 'rfqs', 'approvals', 'proposals', 'implementations', 'spend', 'performance', 'covenants', 'extractions', 'contracts', 'portfolio', 'value', 'fees', 'opportunities', 'providers', 'qualifications', 'passport', 'tasks', 'notifications', 'settings'];
   const paths = navItems('company').map((item) => item.path);

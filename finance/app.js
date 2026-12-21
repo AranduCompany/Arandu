@@ -59,6 +59,7 @@ const VIEWS = {
   portfolio: lazy(() => import('./src/views/portfolio.js'), 'portfolio'),
   economicCenter: lazy(() => import('./src/views/economic-center.js'), 'economicCenter'),
   economicImpact: lazy(() => import('./src/views/economic-impact.js'), 'economicImpact'),
+  economicTwin: lazy(() => import('./src/views/economic-twin.js'), 'economicTwinPage'),
   economicInvestigations: lazy(() => import('./src/views/economic-investigations.js'), 'economicInvestigationsPage'),
   economicMissions: lazy(() => import('./src/views/economic-missions.js'), 'economicMissionsPage'),
   providerHome: lazy(providerViews, 'providerHome'), providerRfqs: lazy(providerViews, 'providerRfqs'),

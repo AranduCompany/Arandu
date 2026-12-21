@@ -42,10 +42,33 @@ async function setup(page) {
       data = url.searchParams.get('queue') === 'decisions' ? { rows: [PROPOSED] } : { rows: forEntity && forEntity !== ENT ? [] : [PROPOSED] };
       if (url.searchParams.has('mission_id')) data = { mission: PROPOSED, events: [], task: null, outcome: null };
     }
+    if (path === 'economic-twin/di-exposures') {
+      if (url.searchParams.get('legal_entity_id') === ENT2) return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'Fonte indisponível.' }) });
+      data = TWIN;
+    }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, ...data }) });
   });
   return seen;
 }
+
+// Snapshot sintético do Twin (forma de economic-twin.mjs): uma operação calculável, uma em CDI sem dado e uma em IPCA.
+const CONTRACT = '00000000-0000-4000-8000-0000000000f1';
+const TWIN = {
+  methodology: 'economic-twin-di-exposure-v2', as_of: '2026-06-30', cutoff: '2026-06-30T23:59:59.999Z',
+  summary: { counts: { calculable_di_252: 1, candidate_incomplete: 1, outside_di: 1, unknown_indexer: 0, out_of_scope: 0, evidence_conflict: 0 }, unavailable_balance_count: 0,
+    registered_outstanding_by_currency: { BRL: '3500000.00' }, calculable_outstanding_by_currency: { BRL: '2000000.00' }, di_rows: 2,
+    consolidated_di_exposure: { status: 'partial', by_currency: null, blocking: ['candidate_incomplete'], note: 'x' } },
+  exposures: [
+    { facility_id: '00000000-0000-4000-8000-0000000000b1', name: 'Capital de giro Banco Sintético', contract_id: CONTRACT, currency: 'BRL', indexer: 'cdi', status: 'active', classification: 'calculable_di_252', contract_version: 2,
+      balance: { as_of: '2026-06-28', recorded_at: '2026-06-28T15:00:00Z', outstanding: '2000000.00', conflict: false }, missing_terms: [], conflicts: [], reasons: [], attributes_changed_after_cutoff: false },
+    { facility_id: '00000000-0000-4000-8000-0000000000b2', name: 'Nota de crédito Banco Exemplo', contract_id: null, currency: 'BRL', indexer: 'cdi', status: 'active', classification: 'candidate_incomplete', contract_version: null,
+      balance: null, missing_terms: ['balance_known_at_cutoff', 'contract'], conflicts: [], reasons: [], attributes_changed_after_cutoff: false },
+    { facility_id: '00000000-0000-4000-8000-0000000000b3', name: 'Debênture IPCA', contract_id: null, currency: 'BRL', indexer: 'ipca', status: 'active', classification: 'outside_di', contract_version: null,
+      balance: { as_of: '2026-06-28', recorded_at: '2026-06-28T15:00:00Z', outstanding: '1500000.00', conflict: false }, missing_terms: [], conflicts: [], reasons: ['indexer_not_di'], attributes_changed_after_cutoff: false }
+  ],
+  excluded: { other_organization: 0, other_entity_at_cutoff: 0, created_after_cutoff: 0 },
+  limitations: ['impact_not_calculated_by_snapshot', 'no_currency_conversion']
+};
 
 test('menu com seis áreas do ciclo econômico e procurement recolhido por padrão', async ({ page, isMobile }) => {
   test.skip(isMobile, 'barra lateral é do desktop; o celular é coberto abaixo');
@@ -105,4 +128,41 @@ test('celular: barra inferior leva às áreas econômicas', async ({ page, isMob
   const bar = page.getByRole('navigation', { name: 'Navegação principal' });
   await expect(bar.locator('.tab-label')).toHaveText(['Central', 'Carteira', 'Missões', 'Aprovações', 'Mais']);
   await expect(bar.getByRole('link', { name: 'Missões' })).toHaveAttribute('aria-current', 'page');
+});
+
+test('Visão do Twin: grupo → entidade → operação → evidência, sem total parcial e sem esconder leitura que falhou', async ({ page }) => {
+  const seen = await setup(page);
+  await page.goto('/finance/twin.html');
+  await expect(page.getByRole('heading', { level: 1, name: 'Visão do Digital Twin' })).toBeVisible();
+  const rows = page.getByTestId('twin-entity-row');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText('Entidade Teste 1');
+  await expect(rows.nth(0)).toContainText('Total não consolidado');
+  // A segunda entidade falhou na leitura: diz isso, sem zero.
+  await expect(rows.nth(1)).toContainText('Leitura indisponível. Nada é presumido.');
+  // Entidade → operações: as com pendência primeiro, cada uma com o que falta e a evidência usada.
+  await expect(page.getByTestId('twin-consolidated')).toHaveAttribute('data-status', 'partial');
+  await expect(page.getByTestId('twin-consolidated')).not.toContainText('R$');
+  const exposures = page.getByTestId('twin-exposure');
+  await expect(exposures).toHaveCount(3);
+  await expect(exposures.nth(0)).toHaveAttribute('data-classification', 'candidate_incomplete');
+  await expect(exposures.nth(0)).toContainText('nenhum saldo registrado até a data de corte');
+  await expect(exposures.nth(0)).toContainText('operação sem contrato vinculado');
+  await expect(exposures.nth(0)).toContainText('Saldo não registrado');
+  await expect(exposures.nth(1)).toContainText('Capital de giro Banco Sintético');
+  await expect(exposures.nth(1)).toContainText('Contrato, versão 2');
+  await expect(exposures.nth(1).getByRole('link', { name: 'Abrir o contrato' })).toHaveAttribute('href', `/finance/contracts.html?abrir=contrato#contract-${CONTRACT}`);
+  await expect(exposures.nth(2)).toContainText('Outro índice');
+  await expect(page.getByRole('link', { name: 'Simular um choque no CDI' })).toHaveAttribute('href', `/finance/economic-impact.html?entidade=${ENT}`);
+  await expect(page.getByRole('link', { name: 'Abrir investigações da entidade' })).toHaveAttribute('href', `/finance/investigations.html?entidade=${ENT}`);
+  // Leitura por data de corte, sob a organização; a tela não pede nada além do snapshot.
+  expect(seen.filter((q) => q.startsWith('economic-twin/di-exposures?')).every((q) => q.includes(`organization_id=${ORG}`) && /as_of=\d{4}-\d{2}-\d{2}/.test(q))).toBe(true);
+  // Escolher a entidade que falhou mostra o erro dela, não a anterior.
+  await rows.nth(1).getByRole('button', { name: 'Ver operações de Entidade Teste 2 Ltda' }).click();
+  await expect(page.getByText('Não foi possível ler o Twin de Entidade Teste 2')).toBeVisible();
+  await expect(page.getByTestId('twin-exposure')).toHaveCount(0);
+  const text = await page.locator('#main').innerText();
+  expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+  expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
+  expect(text).not.toMatch(/candidate_incomplete|calculable_di_252|balance_known_at_cutoff/);
 });

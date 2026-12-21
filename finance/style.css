@@ -1570,6 +1570,17 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 .eco-agent-head{display:grid;gap:var(--s1)}
 .eco-suggestions{display:grid;gap:var(--s2)}
 .eco-suggestions:empty{display:none}
+/* Visão do Digital Twin (ARA-58): grupo, entidade, exposição e evidência. */
+.twin-view,.twin-group,.twin-detail,.twin-entity{display:grid;gap:var(--s4);min-width:0}
+.twin-entity-head{display:grid;gap:var(--s1)}
+.twin-consolidated{display:grid;gap:var(--s1);padding:var(--s3) var(--s4);border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface)}
+.twin-amount{font-size:var(--fs-lg);font-weight:600}
+.twin-exposures{list-style:none;margin:0;padding:0;display:grid;gap:var(--s3)}
+.twin-exposure{display:grid;gap:var(--s2);padding:var(--s3) var(--s4);border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);min-width:0}
+.twin-exposure p{margin:0}
+.twin-exposure-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2)}
+.twin-evidence a{white-space:nowrap}
+.twin-entity-link{height:auto;min-height:32px;padding-inline:0;white-space:normal;text-align:left;font-weight:600;color:var(--text)}
 .eco-scenario{margin-top:var(--s3);border:1px solid var(--border);border-radius:var(--r-md);padding:var(--s3);display:grid;gap:var(--s3)}
 .eco-scenario legend{padding:0 var(--s2);font-size:var(--fs-sm);font-weight:600;color:var(--text-secondary)}
 .eco-chat,.eco-investigations{display:grid;gap:var(--s4);min-width:0}

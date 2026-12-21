@@ -50,7 +50,7 @@ guarda as ferramentas de procurement. Nenhuma rota mudou; deep links continuam.
 | Dados e governança | Documentos e fatos, Perfil financeiro, Configurações | De onde vêm os dados e quem pode o quê |
 | Operações financeiras *(secundária)* | Solicitações, Propostas, Implantação, Qualificação, Performance, Valor e savings | Executar uma necessidade identificada junto a instituições |
 
-Menu principal: 17 entradas (antes, 23 em cinco áreas, com procurement no mesmo nível do núcleo).
+Menu principal: 18 entradas, contando a Visão do Twin (antes, 23 em cinco áreas, com procurement no mesmo nível do núcleo).
 
 ## 4. Matriz de capacidades
 
@@ -71,7 +71,7 @@ Nada aqui é prontidão de produção ou validação com cliente.
 | Cenários de CDI e impacto no serviço da dívida | CORE | Cenários | Simular com premissas declaradas | Código+CI | IPCA/câmbio e comparação lado a lado ainda parciais | `scripts/test-economic-impact-api.mjs`, `finance-economic-impact.spec.js`, `finance-economic-scenario-journey.spec.js` |
 | Missões econômicas (CDI, divergência de pagamento) | CORE | Missões | Planejar, autorizar, executar tarefa interna, verificar | Código+CI | Página própria (fatia 1); links canônicos da Central, tarefas, investigações e roteiro de cenário levam a ela (fatia 3); o endereço antigo em Cenários continua abrindo a missão | `scripts/test-economic-missions-api.mjs`, `finance-economic-missions.spec.js`, `finance-economic-divergence-mission.spec.js` |
 | Monitor de eventos do CDI | CORE | Central / Cenários | Detectar | Código+CI | Fonte e replay identificados na Demo | `scripts/test-economic-twin-api.mjs` |
-| Economic Digital Twin (DI) | ENABLER | Digital Twin | Base de todos os cálculos | Código+CI | Navegação grupo → entidade → exposição → evidência (fatia 4) | `scripts/test-economic-twin-api.mjs` |
+| Economic Digital Twin (DI) | ENABLER | Digital Twin | Base de todos os cálculos | Código+CI | Fatia 4: Visão do Twin (`/finance/twin.html`) com grupo → entidade → operação → evidência para o CDI; IPCA, câmbio e estrutura de capital ainda só aparecem por investigações | `scripts/test-economic-twin-api.mjs`, `tests/unit/portfolio/economic-twin-copy.test.mjs`, `finance-economic-areas.spec.js` |
 | Carteira: facilities, limites, garantias, indexadores | ENABLER | Digital Twin | Exposições computáveis | Código+CI; Demo hospedada | Ligar exposição a investigações e cenários | `finance-portfolio.spec.js`, `scripts/test-finance-portfolio.mjs` |
 | Contratos, versões, termos e renovações | ENABLER | Digital Twin | Fonte do twin (termos DI) | Código+CI; Demo hospedada | Mostrar uso do contrato no twin | `finance-contracts.spec.js`, `finance-contract-os.spec.js` |
 | Covenants | ENABLER | Digital Twin | Restrição e sensibilidade a EBITDA | Código+CI | Sensibilidade em cenários | `finance-covenants.spec.js` |
@@ -128,7 +128,7 @@ resultado (5 min) são hipóteses: só viram claim com sessões observadas.
 | 1 | Este registro, seis áreas, páginas Investigações e Missões | Em PR |
 | 2 | Identidade pública, personas e roteiro da Demo econômico | Em PR |
 | 3 | Central como Economic Command Center e continuidade de links | Em PR |
-| 4 | Experiência do Digital Twin | Pendente |
+| 4 | Experiência do Digital Twin | Em PR |
 | 5 | Workspace de cenários | Pendente |
 | 6 | Demo canônica econômica (seed e narrativa) | Pendente |
 | 7 | Onboarding econômico e validação de produto | Pendente |
