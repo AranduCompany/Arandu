@@ -6,10 +6,19 @@ name: Arandu Demo — build automático (sem promoção)
 #
 # - dispara depois do "Arandu CI" de push na main, e só se os quatro gates obrigatórios passaram NESTE SHA;
 # - chama o Deploy Hook do projeto `arandu-demo` (secret ARANDU_DEMO_DEPLOY_HOOK, só no ambiente `demo-build`).
-#   O hook só sabe construir esse projeto e essa branch: não há token que alcance Production ou outro projeto;
-# - não promove. O projeto da Demo tem autoAssignCustomDomains=false: o build não assume o domínio. A promoção continua
-#   manual e autorizada (docs/DEMO_PROMOTION_ARA15.md), depois do smoke na URL imutável;
+#   O hook só sabe construir esse projeto e essa branch. Não há token da Vercel aqui: um token de equipe alcançaria
+#   também Production;
+# - não promove. A Demo depende de autoAssignCustomDomains=false, conferido FORA deste workflow por
+#   scripts/demo/verify-build-target.mjs antes da ativação e depois de cada promoção/rollback manual
+#   (docs/DEMO_PROMOTION_ARA15.md). Aqui, a cada execução, o alias público é observado como alarme: se mudar
+#   durante a janela do build, o job falha;
 # - não aplica migration, não semeia, não mexe no pool e não lê credencial de banco.
+#
+# Janela de corrida: o Deploy Hook constrói a ponta da main no momento em que a Vercel clona, não um SHA fixo. Entre
+# a verificação da main e o clone, outro merge pode entrar; o candidato então é um commit cujo CI de push ainda roda
+# (seus checks de PR já passaram pelo ruleset). Isso só muda QUAL SHA vira candidato, nunca o que é publicado: sem
+# autoatribuição, a promoção manual confere o githubCommitSha do deployment, os quatro gates de push desse SHA e que
+# ele está na main. O CI do commit novo dispara o próprio build; execuções antigas são canceladas.
 on:
   workflow_run:
     workflows: ["Arandu CI"]
@@ -22,7 +31,7 @@ permissions:
 
 concurrency:
   group: arandu-demo-build
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -33,9 +42,35 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
     environment: demo-build
-    timeout-minutes: 10
+    timeout-minutes: 25
+    env:
+      DEMO_URL: https://arandu-demo.vercel.app
     steps:
+      # Sem o secret, o build automático está inativo (ativação é do proprietário, depois da verificação). Não falha.
+      - name: Activation (hook present and well-formed)
+        id: active
+        env:
+          HOOK: ${{ secrets.ARANDU_DEMO_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "::notice::Build automático da Demo inativo: ARANDU_DEMO_DEPLOY_HOOK não configurado no ambiente demo-build."
+            echo "on=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          node -e '
+            const hook = process.env.HOOK;
+            if (!/^https:\/\/api\.vercel\.com\/v1\/integrations\/deploy\/prj_[A-Za-z0-9]+\/[A-Za-z0-9]+$/.test(hook)) {
+              console.error("ARANDU_DEMO_DEPLOY_HOOK fora do formato de Deploy Hook da Vercel; nada foi disparado.");
+              process.exit(1);
+            }
+            if (!hook.includes("/prj_gNlaSRgQ7p6x6518q1fUmfzKNi6U/")) {
+              console.error("O Deploy Hook não é do projeto arandu-demo; nada foi disparado.");
+              process.exit(1);
+            }'
+          echo "on=true" >> "$GITHUB_OUTPUT"
+
       - name: Required CI contexts green on this exact SHA (fail closed)
+        if: steps.active.outputs.on == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.event.workflow_run.head_sha }}
@@ -48,9 +83,8 @@ jobs:
             const bad = need.filter((name) => !runs.some((r) => r.name === name && r.status === "completed" && r.conclusion === "success"));
             if (bad.length) { console.error("Contextos obrigatórios não verdes neste SHA: " + bad.join(", ")); process.exit(1); }' "$RUNNER_TEMP/checks.json"
 
-      # O hook constrói a ponta da main no momento da chamada. Se a main já andou, o CI do commit novo dispara o
-      # próprio build; este termina sem construir um SHA que não foi o verificado.
       - name: Main still points to the verified SHA
+        if: steps.active.outputs.on == 'true'
         id: head
         env:
           GH_TOKEN: ${{ github.token }}
@@ -59,31 +93,60 @@ jobs:
         run: |
           current="$(gh api "repos/$REPO/commits/main" --jq .sha)"
           if [ "$current" != "$SHA" ]; then
-            echo "A main avançou para $current; o build fica com o CI desse commit."
+            echo "::notice::A main avançou para $current; o build fica com o CI desse commit."
             echo "current=false" >> "$GITHUB_OUTPUT"
           else
             echo "current=true" >> "$GITHUB_OUTPUT"
           fi
+
+      # Commit servido pelo domínio público antes do disparo (endpoint público, sem credencial).
+      - name: Public alias before
+        if: steps.head.outputs.current == 'true'
+        id: before
+        run: |
+          commit="$(curl -sS --max-time 20 "$DEMO_URL/api/health" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const c=JSON.parse(s)?.release?.commit;process.stdout.write(/^[a-f0-9]{40}$/.test(c||"")?c:"")}catch{}})')"
+          if [ -z "$commit" ]; then
+            echo "Não foi possível ler o commit servido em $DEMO_URL; sem linha de base para o alarme, nada é disparado."
+            exit 1
+          fi
+          echo "Domínio público servindo $commit"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
 
       - name: Trigger Demo build (Deploy Hook, no promotion)
         if: steps.head.outputs.current == 'true'
         env:
           HOOK: ${{ secrets.ARANDU_DEMO_DEPLOY_HOOK }}
           SHA: ${{ github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
-          node -e '
-            const hook = process.env.HOOK || "";
-            if (!/^https:\/\/api\.vercel\.com\/v1\/integrations\/deploy\/prj_[A-Za-z0-9]+\/[A-Za-z0-9]+$/.test(hook)) {
-              console.error("ARANDU_DEMO_DEPLOY_HOOK ausente ou fora do formato de Deploy Hook da Vercel; nada foi disparado.");
-              process.exit(1);
-            }
-            if (!hook.includes("/prj_gNlaSRgQ7p6x6518q1fUmfzKNi6U/")) {
-              console.error("O Deploy Hook não é do projeto arandu-demo; nada foi disparado.");
-              process.exit(1);
-            }'
           status="$(curl -sS -o "$RUNNER_TEMP/hook.json" -w '%{http_code}' -X POST "$HOOK")"
           if [ "$status" != "201" ] && [ "$status" != "200" ]; then
             echo "Deploy Hook respondeu HTTP $status; nenhum build confirmado."
             exit 1
           fi
           node -e 'const r=require(process.argv[1]); console.log(`Build da Demo pedido para ${process.env.SHA}: job ${r?.job?.id ?? "sem id"} (${r?.job?.state ?? "estado desconhecido"}). Promoção continua manual.`)' "$RUNNER_TEMP/hook.json"
+          after="$(gh api "repos/$REPO/commits/main" --jq .sha)"
+          if [ "$after" != "$SHA" ]; then
+            echo "::warning::A main avançou para $after logo após o disparo; o candidato pode ser esse commit. A promoção confere o githubCommitSha do deployment."
+          fi
+
+      # Alarme sem token: um build com autoatribuição ligada assumiria o domínio em ~6 min. Se o commit servido mudar
+      # nesta janela sem promoção manual registrada, tratar como incidente e reler a flag com o script de verificação.
+      # Limite: um rebuild do MESMO commit já publicado não é distinguível por este endpoint.
+      - name: Public alias did not move (tripwire)
+        if: steps.head.outputs.current == 'true'
+        env:
+          BEFORE: ${{ steps.before.outputs.commit }}
+        run: |
+          for i in $(seq 1 30); do
+            sleep 30
+            if ! now="$(curl -sS --max-time 20 "$DEMO_URL/api/health" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(JSON.parse(s)?.release?.commit||"")}catch{}})')"; then
+              continue
+            fi
+            if [ -n "$now" ] && [ "$now" != "$BEFORE" ]; then
+              echo "::error::O domínio público passou de $BEFORE para $now sem promoção deste workflow. Se ninguém promoveu manualmente, a autoatribuição pode estar ligada: remova ARANDU_DEMO_DEPLOY_HOOK, rode scripts/demo/verify-build-target.mjs e siga o rollback de docs/DEMO_PROMOTION_ARA15.md."
+              exit 1
+            fi
+          done
+          echo "Domínio público continuou em $BEFORE por 15 minutos após o disparo."

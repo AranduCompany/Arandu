@@ -21,15 +21,46 @@ chama o Deploy Hook do projeto `arandu-demo`. O hook só constrói esse projeto 
 essa branch. O build não assume o domínio; a promoção segue o procedimento
 abaixo.
 
-Pré-requisitos do proprietário (não feitos por agente):
+O workflow não tem token da Vercel, porque um token de equipe alcançaria também
+Production. Por isso `autoAssignCustomDomains=false` é conferido fora dele, com
+`scripts/demo/verify-build-target.mjs`. O script faz só dois GET: o projeto
+`arandu-demo` e o alias `arandu-demo.vercel.app`. Não imprime id ou URL de hook.
 
-1. No projeto `arandu-demo` da Vercel: Settings → Git → Deploy Hooks, criar um
+Ativação (proprietário; nenhum passo é feito por agente sem autorização):
+
+1. `node scripts/demo/verify-build-target.mjs --phase=before-hook` → `PASS`.
+   Em 21/12/2026 deu PASS: flag `false`, nenhum hook, alias em
+   `dpl_62BQ3w7YYBb51N6wAVh74HcNSYDX`.
+2. No projeto `arandu-demo` da Vercel: Settings → Git → Deploy Hooks, criar um
    hook para a branch `main`.
-2. No GitHub: criar o ambiente `demo-build` e guardar a URL do hook no secret
-   `ARANDU_DEMO_DEPLOY_HOOK` desse ambiente. O ambiente não recebe nenhuma
-   credencial de banco.
+3. `node scripts/demo/verify-build-target.mjs --phase=activation` → `PASS`
+   (exatamente um hook, na `main`, e a flag ainda `false`).
+4. No GitHub: no ambiente `demo-build`, guardar a URL do hook no secret
+   `ARANDU_DEMO_DEPLOY_HOOK`. O ambiente não recebe nenhuma credencial de banco
+   nem token da Vercel.
 
-Sem o secret, o workflow falha sem disparar nada.
+Sem o secret, o workflow termina como inativo, sem disparar nada. Com o secret
+fora do formato ou de outro projeto, ele falha sem disparar.
+
+Manutenção: depois de cada promoção ou rollback manual, rodar de novo a fase
+`activation`, por causa da regressão relatada em que a promoção religa a
+autoatribuição. Se der `FAIL`, primeiro remover o secret (isso desativa o
+workflow) e depois investigar.
+
+Alarme por execução: antes do disparo, o workflow lê o commit servido em
+`/api/health` no domínio público. Durante 15 minutos depois (um build leva
+cerca de 6), confere que esse commit não mudou. Se mudou sem promoção manual,
+o job falha e indica o caminho de contenção. O alarme não distingue um rebuild
+do mesmo commit já publicado.
+
+Janela de corrida: o Deploy Hook constrói a ponta da `main` no momento do clone,
+não um SHA fixo. Se outro merge entrar entre a verificação e o clone, o
+candidato é um commit cujo CI de push ainda roda. Os checks de PR desse commit
+já passaram pelo ruleset. Isso muda só qual SHA vira candidato, nunca o que é
+publicado: a promoção (passos 3–4 abaixo) confere o `githubCommitSha` do
+deployment, os quatro gates de push desse SHA e que ele está na `main`. O CI do
+commit novo dispara o próprio build. `cancel-in-progress` descarta execuções
+antigas, e o workflow avisa quando a `main` andou logo após o disparo.
 
 ## Procedimento manual, sem rebuild redundante
 
