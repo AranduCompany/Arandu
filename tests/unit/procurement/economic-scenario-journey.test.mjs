@@ -89,3 +89,32 @@ test('texto da lacuna lista até os dias recebidos e diz quantos faltam além de
   assert.equal(baselineGapText({ missing_days: [] }), null);
   assert.match(baselineGapText({ missing_days: ['2026-11-20', '2026-12-25'], missing_count: 4 }), /^Sem CDI publicado em 20\/11\/2026 e 25\/12\/2026 e mais 2\./);
 });
+
+test('replay histórico: aviso e estágio do choque dizem a origem; continua hipótese com resultado simulado', async () => {
+  const { REPLAY_NOTICE } = await import('../../../lib/finance/economic-scenario-journey.mjs');
+  const replay = { key: 'alta-2021-2022', title: 'Ciclo de alta de 2021–2022' };
+  const j = scenarioJourney({ entity: 'e1', shock: '11,4', reading: reading(), replay });
+  assert.equal(j.notice, REPLAY_NOTICE);
+  assert.match(j.notice, /hipótese declarada; o resultado é simulado, não é previsão nem resultado realizado/);
+  assert.match(j.stages.find((s) => s.id === 'shock').detail, /^Choque tirado do replay do ciclo de alta de 2021–2022 \(variação observada na série oficial\)/);
+  for (const bad of [null, {}, { title: '  ' }]) assert.equal(scenarioJourney({ entity: 'e1', shock: '1', replay: bad }).notice, SCENARIO_NOTICE);
+});
+
+test('título da investigação: replay leva o episódio; cenário declarado mantém o rótulo de cenário; até 160 caracteres', async () => {
+  const { scenarioInvestigationTitle } = await import('../../../lib/finance/economic-scenario-journey.mjs');
+  assert.equal(scenarioInvestigationTitle({ shock: '11,4', entity: 'Arandu Indústria', replay: { title: 'Ciclo de alta de 2021–2022' } }),
+    'Replay do ciclo de alta de 2021–2022: CDI 11,4 p.p. em Arandu Indústria');
+  assert.equal(scenarioInvestigationTitle({ shock: '1', entity: 'Arandu Indústria' }), 'Cenário: CDI 1 p.p. em Arandu Indústria');
+  assert.equal(scenarioInvestigationTitle({ shock: '1', entity: 'x'.repeat(300) }).length, 160);
+});
+
+test('acompanhamento: missão concluída mostra a agenda do contrato de reavaliação; sem agenda, só o estado', () => {
+  const agenda = 'Primeira comparação possível em 20/01/2027 (30 dias da aprovação).';
+  const done = scenarioJourney({ entity: 'e1', shock: '1', reading: reading(), investigation: { id: 'i' }, mission: { id: 'm', state: 'completed' }, reevaluation: agenda });
+  assert.equal(states(done).follow_up, 'done');
+  assert.match(done.stages.find((s) => s.id === 'follow_up').detail, /Primeira comparação possível em 20\/01\/2027/);
+  const bare = scenarioJourney({ entity: 'e1', shock: '1', reading: reading(), investigation: { id: 'i' }, mission: { id: 'm', state: 'completed' } });
+  assert.equal(bare.stages.find((s) => s.id === 'follow_up').detail, 'Executada e verificada; o resultado econômico só existe com metodologia.');
+  const open = scenarioJourney({ entity: 'e1', shock: '1', reading: reading(), investigation: { id: 'i' }, mission: { id: 'm', state: 'approved' }, reevaluation: agenda });
+  assert.doesNotMatch(open.stages.find((s) => s.id === 'follow_up').detail, /20\/01\/2027/, 'agenda só depois da conclusão');
+});
