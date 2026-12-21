@@ -168,3 +168,20 @@ tratadas na fatia 9:
 Continuam de contratação: o resumo e as etapas do Painel, e os avisos de Notificações. Avisos econômicos dependem de
 migration (os avisos nascem de gatilhos SQL), por isso pedem aprovação específica do proprietário.
 
+
+### Reavaliação de missões concluídas (contrato `mission-reevaluation-v1`)
+
+`lib/finance/economic-mission-reevaluation.mjs` decide quando uma missão concluída deve ser relida, nunca o que ela
+produziu. Usa os limites de `mission-outcome-v2` (PR 534) e a comparação de divergências de
+`payment-divergence-followup-v1` (PR 553) sem redefini-los.
+
+- Âncora: aprovação (serviço da dívida, a mesma de `comparisonWindows`) ou conclusão da revisão (divergência).
+- Marcos: 30, 60, 90 e 180 dias. O primeiro é o mínimo da comparação e o último, o máximo.
+- Serviço da dívida: a leitura é refeita a cada abertura e nada é gravado; a agenda só diz o marco atingido e o
+  próximo.
+- Divergência: um marco vencido sem observação registrada desde a data dele fica "devido", com chave de
+  idempotência estável (missão, contrato e marco). Registro alterado depois da última observação também torna a
+  reavaliação devida, se quem chama provar a data.
+- O contrato não grava, não agenda job, não muda estado, não carrega valor econômico e não muda a atribuição
+  ("benefício não comprovado"). Observações anteriores nunca são reescritas; a nova é acrescentada por uma pessoa.
+- A resposta do detalhe da missão traz `reevaluation`, e a tela mostra a linha "Agenda de reavaliação".

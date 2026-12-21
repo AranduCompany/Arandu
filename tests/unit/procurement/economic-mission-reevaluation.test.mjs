@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { reevaluationSchedule, reevaluationText, REEVALUATION_CONTRACT, CHECKPOINT_DAYS } from '../../../lib/finance/economic-mission-reevaluation.mjs';
+import { MIN_DAYS, MAX_DAYS, OUTCOME_METHODOLOGY } from '../../../lib/finance/economic-mission-outcome.mjs';
+import { DIVERGENCE_FOLLOWUP_METHODOLOGY } from '../../../lib/finance/economic-divergence-followup.mjs';
+
+const ID = '00000000-0000-4000-8000-0000000000f1';
+const debt = (over = {}) => ({ id: ID, kind: 'debt_service_review', state: 'completed', decided_at: '2026-10-01T12:00:00Z', closed_at: '2026-10-01T12:30:00Z', evidence: { task_id: 't1' }, ...over });
+const divergence = (over = {}) => ({ ...debt(), kind: 'payment_divergence_review', closed_at: '2026-10-05T09:00:00Z', ...over });
+
+test('marcos reaproveitam os limites de mission-outcome-v2 em vez de redefini-los', () => {
+  assert.equal(CHECKPOINT_DAYS[0], MIN_DAYS);
+  assert.equal(CHECKPOINT_DAYS.at(-1), MAX_DAYS);
+  assert.deepEqual([...CHECKPOINT_DAYS], [...CHECKPOINT_DAYS].sort((a, b) => a - b));
+});
+
+test('serviço da dívida: âncora na aprovação, leitura refeita a cada abertura, nada devido nem gravado', () => {
+  const before = reevaluationSchedule({ mission: debt(), today: '2026-10-20' });
+  assert.equal(before.method, OUTCOME_METHODOLOGY);
+  assert.equal(before.anchor, '2026-10-01');
+  assert.equal(before.due, null);
+  assert.equal(before.next_on, '2026-10-31');
+  assert.equal(before.writes, 'none');
+  assert.equal(reevaluationText(before), 'Primeira comparação possível em 31/10/2026 (30 dias da aprovação).');
+  const mid = reevaluationSchedule({ mission: debt(), today: '2026-12-21' });
+  assert.deepEqual(mid.checkpoints.map((c) => c.state), ['covered', 'covered', 'future', 'future']);
+  assert.equal(mid.due, null);
+  assert.equal(reevaluationText(mid), 'Marco de 60 dias da aprovação atingido em 30/11/2026; a leitura acima é refeita a cada abertura. Próximo marco em 30/12/2026.');
+  const end = reevaluationSchedule({ mission: debt(), today: '2027-06-01' });
+  assert.equal(end.closed, true);
+  assert.match(reevaluationText(end), /^Acompanhamento automático encerrado: 180 dias da aprovação\./);
+});
+
+test('divergência: âncora na conclusão, marco vencido sem observação fica devido com chave estável', () => {
+  const s = reevaluationSchedule({ mission: divergence(), today: '2026-12-21', observations: [] });
+  assert.equal(s.method, DIVERGENCE_FOLLOWUP_METHODOLOGY);
+  assert.equal(s.anchor, '2026-10-05');
+  // 30 dias = 04/11, 60 = 04/12: os dois vencidos; vale o mais recente.
+  assert.deepEqual(s.due, { trigger: 'checkpoint', days: 60, since: '2026-12-04', key: `${ID}:${REEVALUATION_CONTRACT}:d60` });
+  assert.equal(s.next_on, '2027-01-03');
+  assert.equal(reevaluationText(s), 'Reavaliação devida: marco de 60 dias da conclusão da revisão em 04/12/2026, sem observação registrada desde então. Registrar a observação não muda as anteriores.');
+  // Mesma entrada, mesma resposta (determinístico).
+  assert.deepEqual(reevaluationSchedule({ mission: divergence(), today: '2026-12-21', observations: [] }), s);
+});
+
+test('divergência: observação no marco ou depois cobre; observação anterior ao marco não cobre', () => {
+  const covered = reevaluationSchedule({ mission: divergence(), today: '2026-12-21', observations: [{ observed_at: '2026-12-10T10:00:00Z' }] });
+  assert.equal(covered.due, null);
+  assert.equal(reevaluationText(covered), 'Próxima reavaliação em 03/01/2027.');
+  const early = reevaluationSchedule({ mission: divergence(), today: '2026-12-21', observations: [{ observed_at: '2026-11-10T10:00:00Z' }] });
+  assert.equal(early.due.days, 60, 'observação de novembro cobre o marco de 30 dias, não o de 60');
+  assert.deepEqual(early.checkpoints.slice(0, 2).map((c) => c.state), ['covered', 'due']);
+});
+
+test('divergência: registro alterado depois da última observação torna a reavaliação devida fora do calendário', () => {
+  const s = reevaluationSchedule({ mission: divergence(), today: '2026-12-21', observations: [{ observed_at: '2026-12-05T10:00:00Z' }], recordsChangedAt: '2026-12-15T08:00:00Z' });
+  assert.deepEqual(s.due, { trigger: 'records_changed', days: null, since: '2026-12-15', key: `${ID}:${REEVALUATION_CONTRACT}:r2026-12-15` });
+  assert.match(reevaluationText(s), /^Reavaliação devida: registros alterados em 15\/12\/2026, depois da última observação\./);
+  // Alteração anterior ao primeiro marco, anterior à última observação ou no futuro não dispara.
+  for (const recordsChangedAt of ['2026-10-20', '2026-12-01', '2027-01-01']) {
+    assert.equal(reevaluationSchedule({ mission: divergence(), today: '2026-12-21', observations: [{ observed_at: '2026-12-05T10:00:00Z' }], recordsChangedAt }).due, null, recordsChangedAt);
+  }
+});
+
+test('sem efeito executado, tarefa cancelada, sem âncora ou histórico ilegível: sem agenda, nunca "em dia"', () => {
+  assert.equal(reevaluationSchedule({ mission: debt({ state: 'approved' }), today: '2026-12-21' }).reason, 'not_completed');
+  assert.equal(reevaluationSchedule({ mission: debt({ evidence: null }), today: '2026-12-21' }).reason, 'no_executed_effect');
+  const cancelled = reevaluationSchedule({ mission: debt(), today: '2026-12-21', taskStatus: 'cancelled' });
+  assert.equal(cancelled.applicable, false);
+  assert.equal(reevaluationText(cancelled), 'Sem reavaliação: a tarefa da missão foi cancelada.');
+  assert.equal(reevaluationSchedule({ mission: debt({ decided_at: null }), today: '2026-12-21' }).reason, 'no_anchor');
+  const unread = reevaluationSchedule({ mission: divergence(), today: '2026-12-21', observations: null });
+  assert.equal(unread.reason, 'history_unavailable');
+  assert.equal(unread.due, null);
+  assert.match(reevaluationText(unread), /não é mostrada/);
+  assert.equal(reevaluationSchedule({ mission: debt({ kind: 'outro' }), today: '2026-12-21' }).reason, 'kind_without_method');
+});
+
+test('o contrato não carrega valor econômico nem altera a missão recebida', () => {
+  const mission = divergence();
+  const frozen = JSON.stringify(mission);
+  const s = reevaluationSchedule({ mission, today: '2026-12-21', observations: [] });
+  assert.equal(JSON.stringify(mission), frozen);
+  assert.doesNotMatch(JSON.stringify(s), /interest|amount|delta|benef|R\$/i);
+});
