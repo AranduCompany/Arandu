@@ -4,12 +4,32 @@
 
 A Demo é o projeto Vercel `arandu-demo` (`prj_gNlaSRgQ7p6x6518q1fUmfzKNi6U`),
 e seu domínio público é `arandu-demo.vercel.app`. Não usar o projeto Production
-`arandu`. Em 30/11/2026 o alias apontava para
-`dpl_4DT1aWK2mE7Q1fjWqGrgcKrYqapN`, SHA
-`ffbfe7f7e57b5e7addfce6172266e78a91b5ea3e`. O conector não expõe a flag
-`autoAssignCustomDomains`; sua configuração e eficácia **não foram comprovadas**.
-Não presumir que um novo build não assumirá o domínio. Até confirmar a proteção,
-o owner preserva o deployment atual e não inicia publicação.
+`arandu`. Em 21/12/2026 o projeto da Demo tinha `autoAssignCustomDomains=false`
+(lido pela API) e os builds de production de 1f30fc58 e 6c7f9204 ficaram READY
+sem assumir o domínio até a promoção explícita. Reler a
+flag antes de cada publicação continua obrigatório (issue vercel 15095).
+
+## Build automático da Demo (sem promoção)
+
+Desde 10/12/2026 a Vercel não constrói a `main` sozinha. O repositório passou
+para a organização AranduCompany e o app do GitHub da Vercel não está instalado
+nela. Instalar o app religaria também os builds de Production.
+
+`.github/workflows/demo-build.yml` religa só a Demo. Depois do "Arandu CI" de
+push na `main`, com os quatro gates verdes no mesmo SHA e a `main` ainda nele,
+chama o Deploy Hook do projeto `arandu-demo`. O hook só constrói esse projeto e
+essa branch. O build não assume o domínio; a promoção segue o procedimento
+abaixo.
+
+Pré-requisitos do proprietário (não feitos por agente):
+
+1. No projeto `arandu-demo` da Vercel: Settings → Git → Deploy Hooks, criar um
+   hook para a branch `main`.
+2. No GitHub: criar o ambiente `demo-build` e guardar a URL do hook no secret
+   `ARANDU_DEMO_DEPLOY_HOOK` desse ambiente. O ambiente não recebe nenhuma
+   credencial de banco.
+
+Sem o secret, o workflow falha sem disparar nada.
 
 ## Procedimento manual, sem rebuild redundante
 

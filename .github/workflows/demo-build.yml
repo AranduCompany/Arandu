@@ -1,0 +1,89 @@
+name: Arandu Demo — build automático (sem promoção)
+
+# Desde 10/12/2026 a Vercel não constrói a main sozinha: o repositório passou para a organização AranduCompany e o app
+# do GitHub da Vercel não está instalado nela (ARA-15). Instalar o app religaria os builds dos DOIS projetos, inclusive
+# o de Production (`arandu`). Este workflow religa só a Demo:
+#
+# - dispara depois do "Arandu CI" de push na main, e só se os quatro gates obrigatórios passaram NESTE SHA;
+# - chama o Deploy Hook do projeto `arandu-demo` (secret ARANDU_DEMO_DEPLOY_HOOK, só no ambiente `demo-build`).
+#   O hook só sabe construir esse projeto e essa branch: não há token que alcance Production ou outro projeto;
+# - não promove. O projeto da Demo tem autoAssignCustomDomains=false: o build não assume o domínio. A promoção continua
+#   manual e autorizada (docs/DEMO_PROMOTION_ARA15.md), depois do smoke na URL imutável;
+# - não aplica migration, não semeia, não mexe no pool e não lê credencial de banco.
+on:
+  workflow_run:
+    workflows: ["Arandu CI"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  checks: read
+
+concurrency:
+  group: arandu-demo-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    environment: demo-build
+    timeout-minutes: 10
+    steps:
+      - name: Required CI contexts green on this exact SHA (fail closed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api "repos/$REPO/commits/$SHA/check-runs?per_page=100" > "$RUNNER_TEMP/checks.json"
+          node -e '
+            const runs = require(process.argv[1]).check_runs || [];
+            const need = ["database", "deploy-boundaries", "validate", "presentation"];
+            const bad = need.filter((name) => !runs.some((r) => r.name === name && r.status === "completed" && r.conclusion === "success"));
+            if (bad.length) { console.error("Contextos obrigatórios não verdes neste SHA: " + bad.join(", ")); process.exit(1); }' "$RUNNER_TEMP/checks.json"
+
+      # O hook constrói a ponta da main no momento da chamada. Se a main já andou, o CI do commit novo dispara o
+      # próprio build; este termina sem construir um SHA que não foi o verificado.
+      - name: Main still points to the verified SHA
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          current="$(gh api "repos/$REPO/commits/main" --jq .sha)"
+          if [ "$current" != "$SHA" ]; then
+            echo "A main avançou para $current; o build fica com o CI desse commit."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Trigger Demo build (Deploy Hook, no promotion)
+        if: steps.head.outputs.current == 'true'
+        env:
+          HOOK: ${{ secrets.ARANDU_DEMO_DEPLOY_HOOK }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          node -e '
+            const hook = process.env.HOOK || "";
+            if (!/^https:\/\/api\.vercel\.com\/v1\/integrations\/deploy\/prj_[A-Za-z0-9]+\/[A-Za-z0-9]+$/.test(hook)) {
+              console.error("ARANDU_DEMO_DEPLOY_HOOK ausente ou fora do formato de Deploy Hook da Vercel; nada foi disparado.");
+              process.exit(1);
+            }
+            if (!hook.includes("/prj_gNlaSRgQ7p6x6518q1fUmfzKNi6U/")) {
+              console.error("O Deploy Hook não é do projeto arandu-demo; nada foi disparado.");
+              process.exit(1);
+            }'
+          status="$(curl -sS -o "$RUNNER_TEMP/hook.json" -w '%{http_code}' -X POST "$HOOK")"
+          if [ "$status" != "201" ] && [ "$status" != "200" ]; then
+            echo "Deploy Hook respondeu HTTP $status; nenhum build confirmado."
+            exit 1
+          fi
+          node -e 'const r=require(process.argv[1]); console.log(`Build da Demo pedido para ${process.env.SHA}: job ${r?.job?.id ?? "sem id"} (${r?.job?.state ?? "estado desconhecido"}). Promoção continua manual.`)' "$RUNNER_TEMP/hook.json"
