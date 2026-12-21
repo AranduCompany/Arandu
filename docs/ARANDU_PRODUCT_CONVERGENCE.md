@@ -90,7 +90,8 @@ Nada aqui é prontidão de produção ou validação com cliente.
 | Value Realization | SECONDARY | Operações financeiras | Verificação de benefício (realizado ≠ estimado) | Código+CI | Ligar à verificação de missões | `finance-value.spec.js`, `scripts/test-finance-value.mjs` |
 | Portal da instituição | EXECUTION | Portal próprio | Resposta da contraparte | Código+CI; Demo hospedada (escrita e isolamento) | — | `finance-provider-draft.spec.js`, `demo-entry-journeys.spec.js` |
 | Configurações, equipe, políticas, auditoria, RLS | GOVERNANCE | Dados e governança | Limites de autorização do ciclo | Código+CI | — | `tests/database/` |
-| Visita pública e página inicial de procurement | LEGACY | Site público / Demo | — | Publicado | Reposicionar para as jornadas econômicas (fatia 2) | `scripts/test-public-tour.mjs` |
+| Site público e entrada da Demo | GOVERNANCE | Site público / Demo | Primeiro contato; explica o ciclo e os limites | Código+CI (fatia 2) | Página inicial, Plataforma, imagem social, personas e roteiro da Demo já falam do ciclo econômico; a visita guiada estática (`demo/visita.html`) ainda percorre o processo de contratação | `finance-procurement.spec.js`, `demo-persona-entry.spec.js`, `scripts/check-financial-surface.mjs` |
+| Visita guiada estática de procurement | LEGACY | Site público | Mostra a jornada complementar | Publicado | Reescrever as etapas para as jornadas econômicas (fatia 6, com o seed) | `scripts/test-public-tour.mjs`, `public-tour.spec.js` |
 
 ## 5. Jornadas canônicas
 
@@ -125,7 +126,7 @@ resultado (5 min) são hipóteses: só viram claim com sessões observadas.
 | Fatia | Entrega | Estado |
 | --- | --- | --- |
 | 1 | Este registro, seis áreas, páginas Investigações e Missões | Em PR |
-| 2 | Identidade pública, personas e roteiro da Demo econômico | Pendente |
+| 2 | Identidade pública, personas e roteiro da Demo econômico | Em PR |
 | 3 | Central como Economic Command Center e continuidade de links | Pendente |
 | 4 | Experiência do Digital Twin | Pendente |
 | 5 | Workspace de cenários | Pendente |

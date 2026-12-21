@@ -115,10 +115,12 @@ test('portais da empresa e do provedor abrem, são acessíveis e cabem na viewpo
   }
 });
 
-test('página inicial, login e cadastro falam de procurement financeiro', async ({ page }) => {
+test('página inicial apresenta inteligência econômica e mantém procurement como ferramenta de execução', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Contratações financeiras');
-  await expect(page.locator('main')).toContainText('crédito empresarial e adquirência');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Quando a economia muda');
+  await expect(page.locator('.hero .eyebrow')).toHaveText('INTELIGÊNCIA ECONÔMICA CORPORATIVA');
+  await expect(page.locator('main')).toContainText('Renegociar é um desdobramento, não o ponto de partida.');
+  await expect(page.locator('.public-header nav')).not.toContainText(/Crédito|Adquirência/);
   await expect(page.locator('body')).not.toContainText(/Comprar arte|Portal do artista|Enviar portfólio/);
   // Build publicado sem demonstração: nenhum atalho para /demo.
   await expect(page.locator('[data-demo-cta]')).toHaveCount(0);

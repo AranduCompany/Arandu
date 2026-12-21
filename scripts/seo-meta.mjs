@@ -7,13 +7,13 @@ export const SEO_MARKER_START = '<!-- arandu:seo:start -->';
 export const SEO_MARKER_END = '<!-- arandu:seo:end -->';
 export const SEO_THEME_COLOR = '#122536';
 export const SEO_DEFAULT_DESCRIPTION =
-  'Procurement financeiro B2B para estruturar demandas, comparar propostas e documentar decisões.';
+  'Inteligência econômica corporativa: impacto de mudanças econômicas na dívida da empresa, com fontes, premissas e ações supervisionadas.';
 
 const SITE_NAME = 'Arandu';
 const LOCALE = 'pt_BR';
 const SOCIAL_IMAGE_PATH = '/financial-og.png';
 const SOCIAL_IMAGE_ALT =
-  'Arandu — procurement financeiro B2B para crédito empresarial e adquirência.';
+  'Arandu — inteligência econômica corporativa: o que uma mudança econômica faz com a dívida da empresa.';
 
 function decodeEntities(value) {
   return String(value || '')

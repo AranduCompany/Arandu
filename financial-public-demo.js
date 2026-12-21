@@ -36,8 +36,8 @@ export function applyDemoEntry(doc = document) {
   if (access) {
     const title = access.querySelector('h2');
     const lead = access.querySelector('h2 + p');
-    if (title) title.textContent = 'Explore o ciclo completo como empresa ou instituição.';
-    if (lead) lead.textContent = 'Cada visitante entra num espaço só seu, com permissões reais da persona escolhida. O espaço expira sozinho.';
+    if (title) title.textContent = 'Veja o que uma mudança no CDI faz com a dívida de uma empresa.';
+    if (lead) lead.textContent = 'Escolha uma persona e siga a investigação, os cenários e a missão. Cada visitante entra num espaço só seu, com permissões reais da persona escolhida, que expira sozinho.';
     const eyebrow = access.querySelector('.eyebrow');
     if (eyebrow) eyebrow.textContent = 'DEMONSTRAÇÃO';
     const scope = access.querySelector('a[href="/limites.html"]');

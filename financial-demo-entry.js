@@ -13,13 +13,13 @@ const PROVIDER = 'provider';
 
 /** Chave da persona (lib/finance/demo-personas.mjs) → lado, papel e o que ela faz no dataset. */
 export const PERSONA_GUIDE = {
-  juliana: { side: BUYER, org: 'Vitta Foods', role: 'Gestão financeira', journey: 'Conduz as contratações: solicitações, convites, comparação de propostas, pedido de aprovação, decisão e contrato.' },
-  helena: { side: BUYER, org: 'Vitta Foods', role: 'Administração · aprovadora', journey: 'Tem uma aprovação esperando por ela na nova linha de crédito e administra equipe e regra de aprovação.' },
-  rafael: { side: BUYER, org: 'Vitta Foods', role: 'Análise', journey: 'Compara propostas, mantém o perfil financeiro e conclui tarefas. Não registra decisão nem contrato.' },
-  carlos: { side: BUYER, org: 'Vitta Foods', role: 'Leitura', journey: 'Acompanha processos, contratos e tarefas sem alterar nada: veja o que fica indisponível para quem só lê.' },
-  meridian: { side: PROVIDER, org: 'Meridian Financial', role: 'Instituição convidada', journey: 'Tem uma concorrência de capital de giro em coleta: prepara o rascunho e envia a proposta.' },
-  atlas: { side: PROVIDER, org: 'Atlas Bank', role: 'Instituição convidada', journey: 'Acompanha a proposta enviada em duas versões para a nova linha de crédito.' },
-  lumina: { side: PROVIDER, org: 'Lumina Pay', role: 'Instituição contratada', journey: 'Vê o histórico da proposta que virou o contrato de adquirência vigente.' },
+  juliana: { side: BUYER, org: 'Vitta Foods', role: 'Gerente de tesouraria', journey: 'Entende o que uma alta do CDI faz com a dívida: exposição, cenários com premissas declaradas, evidências e a missão que pede decisão.' },
+  helena: { side: BUYER, org: 'Vitta Foods', role: 'CFO · aprovadora', journey: 'Vê na Central o que mudou e o que pede decisão do grupo, decide missões e acompanha os resultados verificados.' },
+  rafael: { side: BUYER, org: 'Vitta Foods', role: 'Análise financeira', journey: 'Investiga os compromissos dos próximos 12 meses e a divergência de pagamento da unidade logística. Propõe missões, mas não as aprova.' },
+  carlos: { side: BUYER, org: 'Vitta Foods', role: 'Controller · leitura', journey: 'Acompanha investigações, cenários e missões sem alterar nada: veja o que fica indisponível para quem só lê.' },
+  meridian: { side: PROVIDER, org: 'Meridian Financial', role: 'Instituição convidada', journey: 'Jornada complementar: responde pelo portal a uma concorrência de capital de giro aberta pela Vitta.' },
+  atlas: { side: PROVIDER, org: 'Atlas Bank', role: 'Credora da Vitta', journey: 'Jornada complementar: acompanha a proposta enviada em duas versões para a nova linha de crédito.' },
+  lumina: { side: PROVIDER, org: 'Lumina Pay', role: 'Instituição contratada', journey: 'Jornada complementar: vê o histórico da proposta que virou o contrato de adquirência vigente.' },
   orbe: { side: PROVIDER, org: 'Orbe Capital', role: 'Instituição convidada', journey: 'Vê só os convites e as propostas da própria instituição.' },
   nexo: { side: PROVIDER, org: 'Nexo Payments', role: 'Instituição convidada', journey: 'Vê só os convites e as propostas da própria instituição.' }
 };
@@ -27,26 +27,32 @@ export const PERSONA_GUIDE = {
 const DESTINATION = { [BUYER]: '/finance/economic-center.html', [PROVIDER]: '/provider/index.html' };
 
 /**
- * Roteiro guiado: o ciclo de vida em ordem, cada passo entra como a persona
- * certa e abre a tela certa. Só descreve o que o dataset canônico garante
- * (scripts/demo/seed.mjs e seu verificador): crédito com a Atlas em janela de
- * renovação, concorrência em coleta para a Meridian, aprovação para a Helena,
- * covenants e documentos registrados. Passo cuja persona o servidor não
- * oferece some, em vez de prometer o que não está lá.
+ * Roteiro guiado: as três jornadas econômicas da Demo (docs/ARANDU_PRODUCT_CONVERGENCE.md §5)
+ * e a complementar de renegociação. Cada passo entra como a persona certa e abre a tela
+ * certa. Só descreve o que o dataset canônico garante (scripts/demo/seed.mjs e dataset.mjs):
+ * investigações salvas "Compromissos dos próximos 12 meses" e "Custos financeiros da unidade
+ * logística" (com a divergência intencional de principal), crédito com a Atlas em janela de
+ * renovação e concorrência em coleta para a Meridian. Missões de CDI dependem de uma leitura
+ * oficial do CDI no seed; o texto diz isso em vez de prometê-las. Passo cuja persona o servidor
+ * não oferece some.
  */
 export const GUIDED_TOUR = Object.freeze([
-  { persona: 'juliana', title: 'Carteira e renovação', destination: '/finance/contracts.html?excecao=window',
-    text: 'O contrato de crédito com a Atlas está na janela de renovação. Abra-o: obrigações, documentos com histórico de versões e o que falta para decidir.' },
-  { persona: 'juliana', title: 'Renegociar o contrato existente', destination: '/finance/contracts.html?excecao=window',
-    text: 'No contrato, inicie a renegociação: o rascunho nasce ligado ao contrato e a Atlas pode ser convidada a responder pelo portal.' },
+  { persona: 'juliana', title: 'O que mudou e o que pede decisão', destination: '/finance/economic-center.html',
+    text: 'Comece pela Central econômica: eventos do CDI, decisões pendentes e o que já foi feito na dívida da Vitta Foods.' },
+  { persona: 'juliana', title: 'O que acontece com a dívida se o CDI subir', destination: '/finance/economic-impact.html',
+    text: 'Em Cenários, calcule o efeito de um choque no CDI sobre o serviço da dívida, com premissas declaradas, data de coleta e cobertura. É estimativa, não valor contratual.' },
+  { persona: 'rafael', title: 'Compromissos dos próximos 12 meses', destination: '/finance/investigations.html',
+    text: 'Abra a investigação salva da Vitta Foods: principal a vencer, serviço projetado nos limites da cobertura e o que falta para concluir.' },
+  { persona: 'rafael', title: 'Por que existe uma divergência de pagamento', destination: '/finance/investigations.html',
+    text: 'Escolha a entidade Vitta Logística e abra "Custos financeiros da unidade logística": pagamentos lançados comparados ao cronograma, com metodologia e registros de origem.' },
+  { persona: 'helena', title: 'Decisão humana sobre a missão', destination: '/finance/missions.html',
+    text: 'Em Missões, veja as propostas aguardando decisão e as concluídas com resultado verificado. Quem propõe não aprova; se o CDI não foi lido nesta Demo, não há missão de CDI.' },
+  { persona: 'juliana', title: 'Complementar: renegociar, se for preciso', destination: '/finance/contracts.html?excecao=window',
+    text: 'Quando a análise pede novas condições, o contrato em janela de renovação pode virar uma solicitação às instituições. Nada é enviado sem autorização.' },
   { persona: 'meridian', title: 'Portal da instituição', destination: '/provider/index.html',
     text: 'Como instituição convidada: prepare o rascunho e envie a proposta à concorrência de capital de giro, com autoria própria.' },
-  { persona: 'helena', title: 'Aprovação', destination: '/finance/approvals.html',
-    text: 'A aprovação da nova linha de crédito espera por Helena: a decisão é humana e fica registrada.' },
-  { persona: 'juliana', title: 'Obrigações e prazos', destination: '/finance/tasks.html#deadline-radar',
-    text: 'Covenants, marcos e avisos prévios de todos os contratos na Caixa de Trabalho.' },
-  { persona: 'carlos', title: 'Quem só lê', destination: '/finance/contracts.html',
-    text: 'A mesma carteira para quem só acompanha: veja o que fica indisponível para leitura.' }
+  { persona: 'carlos', title: 'Quem só lê', destination: '/finance/economic-center.html',
+    text: 'A mesma informação para quem acompanha: veja o que fica indisponível para leitura.' }
 ]);
 
 const node = (tag, attrs = {}, children = []) => {
@@ -137,7 +143,7 @@ export function demoEntry(personas, { enter, next = null, navigate = (url) => lo
   const steps = GUIDED_TOUR.filter((step) => offered.has(step.persona) && PERSONA_GUIDE[step.persona]);
   const tour = steps.length ? node('div', { class: 'demo-tour' }, [
     node('h3', { text: 'Roteiro guiado' }),
-    node('p', { class: 'demo-entry-intro', text: 'O ciclo completo em ordem: cada passo entra como a persona indicada e abre a tela do passo. Volte aqui para seguir ao próximo.' }),
+    node('p', { class: 'demo-entry-intro', text: 'Comece por aqui. Três jornadas econômicas em ordem, e uma complementar: cada passo entra como a persona indicada e abre a tela do passo. Volte aqui para seguir ao próximo.' }),
     node('ol', { class: 'demo-tour-list' }, steps.map((step, index) => {
       const persona = offered.get(step.persona);
       const button = // Nome acessível próprio do passo: não confunde com o cartão da persona.
@@ -154,17 +160,18 @@ export function demoEntry(personas, { enter, next = null, navigate = (url) => lo
   section.append(...[
     node('p', { class: 'eyebrow', text: 'DEMONSTRAÇÃO' }),
     node('h2', { id: 'demo-entry-title', text: 'Conheça o Arandu por dentro' }),
-    node('p', { class: 'lead', text: 'O Arandu organiza como uma empresa contrata produtos financeiros: a solicitação, as propostas das instituições, a aprovação, o contrato e as obrigações que vêm depois. Este é o produto real, com uma empresa e instituições fictícias. Escolha quem você quer ser.' }),
+    node('p', { class: 'lead', text: 'O Arandu mostra o que uma mudança econômica, como uma alta do CDI, faz com a dívida de uma empresa: quais operações são afetadas, quanto custa sob premissas declaradas, o que investigar e qual ação propor para decisão humana. Este é o produto real, com uma empresa e instituições fictícias.' }),
     node('ul', { class: 'demo-entry-facts', role: 'list' }, [
       node('li', { text: 'Dados fictícios: Vitta Foods e as instituições não existem; nenhum e-mail é enviado e nada sai do ambiente.' }),
       node('li', { text: 'Um espaço só seu: o que você criar, enviar ou aprovar fica gravado de verdade, não aparece para outros visitantes e expira automaticamente.' }),
       node('li', { text: 'Permissões reais: cada persona só vê e faz o que o papel dela permite.' }),
+      node('li', { text: 'Cenários são sintéticos e identificados: não são previsão nem dado oficial. Sem modelo de IA, a análise continua funcionando pelos motores de cálculo.' }),
       node('li', { text: 'O Arandu não é banco: não concede crédito, não movimenta dinheiro e não escolhe a instituição. A decisão é sempre de quem usa.' })
     ]),
-    group('Empresa compradora · Vitta Foods', 'Quem conduz, analisa, aprova e acompanha as contratações financeiras.', known.filter((persona) => PERSONA_GUIDE[persona.key].side === BUYER)),
-    group('Instituições financeiras', 'Quem responde aos convites da Vitta pelo portal da instituição. Cada uma vê só o que é dela.', known.filter((persona) => PERSONA_GUIDE[persona.key].side === PROVIDER)),
-    group('Outras personas', null, other),
     tour,
+    group('Empresa · Vitta Foods', 'Quem acompanha a dívida, investiga, decide e verifica.', known.filter((persona) => PERSONA_GUIDE[persona.key].side === BUYER)),
+    group('Instituições financeiras · jornada complementar', 'Quem responde pelo portal quando a Vitta decide buscar novas condições. Cada uma vê só o que é dela.', known.filter((persona) => PERSONA_GUIDE[persona.key].side === PROVIDER)),
+    group('Outras personas', null, other),
     status,
     node('p', { class: 'fine', text: 'Para trocar de persona depois, use "Trocar persona" no topo do workspace; para sair, "Sair" no menu da sua conta. Quem já tem conta entra com e-mail e senha abaixo.' })
   ].filter(Boolean));
