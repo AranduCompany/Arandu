@@ -139,10 +139,10 @@
     "test:economic-investigations-api": "node scripts/test-economic-investigations-api.mjs"
   },
   "dependencies": {
-    "@vercel/functions": "4.0.0",
+    "@vercel/functions": "4.0.4",
     "@vercel/speed-insights": "^2.1.1",
-    "ai": "7.1.4",
-    "vite": "^8.4.2"
+    "ai": "7.1.14",
+    "vite": "^8.4.4"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2"
