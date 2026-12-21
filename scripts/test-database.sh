@@ -81,7 +81,7 @@ apply_file() {
 after_decommission() {
   # Apply operational projections and the Financial Lab in their own steps
   # so the historical rollback checks see the objects for their schema marker.
-  node -e "const m=require('./docs/supabase-migrations.json'); const i=m.cleanInstall.indexOf('docs/supabase-financial-legacy-art-decommission.sql'); for (const f of m.cleanInstall.slice(i+1).filter(f=>!['docs/supabase-financial-operating-context.sql','docs/supabase-financial-lab-scenarios.sql','docs/supabase-financial-split-award-approval.sql','docs/supabase-financial-facility-payments.sql','docs/supabase-financial-sgs-ipca.sql','docs/supabase-financial-economic-investigations.sql','docs/supabase-financial-economic-investigation-origins.sql','docs/supabase-financial-divergence-missions.sql','docs/supabase-financial-mission-followups.sql'].includes(f))) console.log(f)"
+  node -e "const m=require('./docs/supabase-migrations.json'); const i=m.cleanInstall.indexOf('docs/supabase-financial-legacy-art-decommission.sql'); for (const f of m.cleanInstall.slice(i+1).filter(f=>!['docs/supabase-financial-operating-context.sql','docs/supabase-financial-lab-scenarios.sql','docs/supabase-financial-split-award-approval.sql','docs/supabase-financial-facility-payments.sql','docs/supabase-financial-sgs-ipca.sql','docs/supabase-financial-economic-investigations.sql','docs/supabase-financial-economic-investigation-origins.sql','docs/supabase-financial-divergence-missions.sql','docs/supabase-financial-mission-followups.sql','docs/supabase-financial-economic-notifications.sql'].includes(f))) console.log(f)"
 }
 
 apply_file "$clean_db" "tests/database/bootstrap.sql"
@@ -1164,6 +1164,18 @@ loop_step_32() {
   [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-mission-followups-1 ]] || exit 1
 }
 for_each_db loop_step_32 "$clean_db" "$upgrade_db" "$fresh_db"
+
+# Avisos econômicos: upgrade, destinatários/preferência/decisão real pela RPC, reversão e reaplicação idempotente.
+loop_step_33() {
+  apply_file "$current_db" "docs/supabase-financial-economic-notifications.sql"
+  apply_file "$current_db" "tests/database/financial-economic-notifications.sql"
+  apply_file "$current_db" "docs/rollback/supabase-financial-economic-notifications.rollback.sql"
+  [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-mission-followups-1 ]] || exit 1
+  apply_file "$current_db" "docs/supabase-financial-economic-notifications.sql"
+  apply_file "$current_db" "docs/supabase-financial-economic-notifications.sql"
+  [[ "$(psql "$(database_url "$current_db")" -X -qAt -v ON_ERROR_STOP=1 -c "select value from public.fin_settings where key='schema_version'")" == financial-economic-notifications-1 ]] || exit 1
+}
+for_each_db loop_step_33 "$clean_db" "$upgrade_db" "$fresh_db"
 
 # Executor de migrations hospedadas: lock, marcador real e rollback integral.
 (cd "$root_dir" && node tests/database/release-migration-guard.mjs "$base_url")
