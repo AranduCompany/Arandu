@@ -11,7 +11,8 @@ import { scenarioJourneyPanel } from './economic-scenario-journey.js';
 import { canPropose } from '../../../lib/finance/economic-mission-copy.mjs';
 import {
   IMPACT_BOUNDARY, CALCULATION_COPY, PREMISE_SYSTEMS, baselineReasonText, exposureReasonText, covenantReasonText,
-  premiseFromForm, shockFromForm, shockListFromForm, windowFromForm, holidaysText, brl, ratePercent, coveragePercent, ppText, mergeHolidays
+  premiseFromForm, shockFromForm, shockListFromForm, windowFromForm, holidaysText, brl, ratePercent, coveragePercent, ppText, mergeHolidays,
+  replayLayers, replayBanner, replayShockField
 } from '../../../lib/finance/economic-impact-copy.mjs';
 import { baselineGapText } from '../../../lib/finance/economic-scenario-journey.mjs';
 import { nationalBankHolidaysBetween } from '../../../lib/finance/brazil-bank-holidays.mjs';
@@ -95,6 +96,37 @@ export async function economicImpact(ctx) {
     el('div', { class: 'form-actions' }, [submit])
   ]);
 
+  // Replay histórico (historical-cdi-replay-v1): um evento que aconteceu, aplicado à dívida de hoje só por ação da
+  // pessoa. A API consulta a série oficial e não grava nada; aplicar preenche o choque declarado e usa o mesmo cálculo.
+  let replayed = null;
+  const episodeSelect = el('select', { class: 'input', name: 'replay_episode', 'aria-label': 'Episódio histórico do CDI' }, [el('option', { value: '', text: 'Carregando episódios…' })]);
+  const replayOut = el('div', { class: 'stack', 'aria-live': 'polite' });
+  const replayButton = button('Ver o evento histórico', { type: 'button', iconName: 'search' });
+  const replayBody = [el('div', { class: 'impact-form-grid' }, [field({ label: 'Episódio', control: episodeSelect, hint: 'Datas escolhidas; as taxas vêm da série oficial a cada consulta.' })]),
+    el('div', { class: 'form-actions' }, [replayButton]), replayOut];
+  ctx.api(`economic-twin/di-replay?${new URLSearchParams({ organization_id: ctx.organization.id })}`).then((catalog) => {
+    episodeSelect.replaceChildren(...(catalog.episodes || []).map((episode) => el('option', { value: episode.key, text: episode.title })));
+  }).catch(() => { episodeSelect.replaceChildren(el('option', { value: '', text: 'Episódios indisponíveis' })); replayButton.disabled = true; });
+  replayButton.addEventListener('click', async () => {
+    if (!episodeSelect.value) return;
+    replayButton.disabled = true;
+    replayOut.replaceChildren(loading('Consultando a série oficial do CDI nas duas datas…'));
+    try {
+      const { event } = await ctx.api(`economic-twin/di-replay?${new URLSearchParams({ organization_id: ctx.organization.id, episode: episodeSelect.value })}`);
+      const apply = button(`Aplicar ${ppText(event.shock_pp)} p.p. à dívida de hoje e calcular`, { variant: 'primary', type: 'button', iconName: 'arrowRight' });
+      apply.addEventListener('click', () => {
+        shock.value = replayShockField(event);
+        journey.onShock(shock.value);
+        replayed = event;
+        calculate();
+        results.scrollIntoView?.({ block: 'start' });
+      });
+      replayOut.replaceChildren(definitions(replayLayers(event)), el('div', { class: 'form-actions' }, [apply]));
+    } catch (error) {
+      replayOut.replaceChildren(errorState({ title: 'Evento histórico indisponível', error, onRetry: () => replayButton.click() }));
+    } finally { replayButton.disabled = false; }
+  });
+
   function readBase() {
     const shockValue = shockFromForm(shock.value);
     const windowValue = windowFromForm(windowDays.value);
@@ -129,7 +161,9 @@ export async function economicImpact(ctx) {
       const result = await ctx.send(`economic-twin/di-impact?${query}`, body);
       if (sequence !== calculation) return;
       lastScope = { entity: base.entity, asOf: base.asOf, body };
-      results.replaceChildren(...render(result));
+      // O aviso do replay só vale para o choque que ele declarou; outro choque digitado desfaz o vínculo.
+      const fromReplay = replayed && shockFromForm(replayShockField(replayed)).value === base.shock ? replayed : null;
+      results.replaceChildren(...(fromReplay ? [el('p', { class: 'callout callout-attention compact', 'data-replay': fromReplay.episode.key }, [icon('info', { size: 14 }), textSpan(replayBanner(fromReplay))])] : []), ...render(result));
       missions.onReading(result);
       journey.onReading(result, { entity: base.entity, asOf: base.asOf, body });
       missions.onEntity(base.entity);
@@ -517,6 +551,7 @@ export async function economicImpact(ctx) {
   loadMonitor();
   root.append(
     card({ title: 'Recorte da leitura', subtitle: 'Escolha a entidade, a data de corte e o choque. Calcular não grava dados. Propor uma missão grava.', body: [form] }),
+    card({ title: 'Replay de um ciclo histórico do CDI', subtitle: 'Um evento que aconteceu, aplicado à dívida registrada hoje. Observado, declarado, simulado e realizado aparecem separados.', body: replayBody }),
     card({ title: 'Comparar choques', subtitle: 'Vários choques lado a lado, com o recorte acima. Sem modelo de IA: os valores vêm do mesmo motor da leitura.', body: [compareForm, compareOut] }),
     journey.node, missions.queue, monitor, results, ...missions.nodes
   );

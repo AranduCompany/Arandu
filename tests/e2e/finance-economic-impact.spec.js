@@ -44,13 +44,14 @@ const noExposure={
   coverage:{di_registered_outstanding_brl:'1000000.00',eligible_outstanding_brl:null,ratio_bps:null,di_exposures:1,incomplete_count:1,excluded_count:0,unknown_balance_count:0}
 };
 
-async function setup(page,{responder,monitor}){
+async function setup(page,{responder,monitor,replay}){
   const posts=[];
   await page.route('**/api/finance/**',async route=>{
     const request=route.request();
     const path=new URL(request.url()).pathname.replace('/api/finance/','');
     let data={rows:[]};
     if(path==='economic-twin/di-monitor' && monitor) data=monitor(request);
+    if(path==='economic-twin/di-replay' && replay) data=replay(new URL(request.url()).searchParams);
     if(path==='organizations')data={rows:[{id:ORG,kind:'BUYER',legal_name:'Empresa Teste Ltda'}]};
     if(path==='overview')data={organization:{id:ORG,kind:'BUYER',legal_name:'Empresa Teste Ltda'},providers:[],contracts:[],rfqs:[],tasks:[]};
     if(path==='members')data={rows:[{user_id:'u1',role:'admin'}],viewer_id:'u1'};
@@ -279,4 +280,58 @@ test('feriados bancários nacionais entram no campo só pelo botão, visíveis e
   await page.getByRole('button',{name:'Calcular impacto'}).click();
   await expect(page.locator('#main').getByText('Cálculo feito')).toBeVisible();
   expect(posts.at(-1).body.holidays.split(',')).toContain('2026-11-20');
+});
+
+// Replay histórico (historical-cdi-replay-v1): o evento vem da série oficial pela API (aqui simulada), aplicar só
+// preenche o choque declarado, o cálculo é o mesmo motor, e nada é proposto, gravado ou realizado.
+const EPISODES=[{key:'alta-2021-2022',title:'Ciclo de alta de 2021 e 2022',from:'2021-03-01',to:'2022-09-30'},{key:'queda-2023-2024',title:'Ciclo de queda de 2023 e 2024',from:'2023-07-31',to:'2024-06-28'}];
+const REPLAY_EVENT={ok:true,methodology:'historical-cdi-replay-v1',layer:'historical_observed',episode:{key:'alta-2021-2022',title:'Ciclo de alta de 2021 e 2022'},
+  start:{date:'2021-03-01',annual_di_pct:'1.8999'},end:{date:'2022-09-30',annual_di_pct:'13.6500'},shock_pp:'11.7501',direction:'up',
+  source:'Banco Central do Brasil, SGS 12',consulted_at:'2026-12-21T12:00:00Z',origin_urls:[],realized:null,boundaries:[]};
+
+test('replay histórico: separa observado, declarado, simulado e realizado; aplicar calcula com o choque do episódio',async({page})=>{
+  const replayCalls=[];
+  const posts=await setup(page,{responder:()=>calculated,replay:(params)=>{replayCalls.push(params.get('episode'));return params.get('episode')?{event:REPLAY_EVENT}:{episodes:EPISODES};}});
+  await openImpact(page);
+  const main=page.locator('#main');
+  const select=main.getByLabel('Episódio histórico do CDI');
+  await expect(select.locator('option')).toHaveCount(2);
+  expect(replayCalls).toEqual([null]);
+  await select.selectOption('alta-2021-2022');
+  await main.getByRole('button',{name:'Ver o evento histórico'}).click();
+  await expect(main.getByText('Evento observado (histórico)',{exact:true})).toBeVisible();
+  await expect(main.getByText(/CDI de 1,8999% a\.a\. em 01\/03\/2021 para 13,65% a\.a\. em 30\/09\/2022/)).toBeVisible();
+  await expect(main.getByText('Cenário declarado',{exact:true})).toBeVisible();
+  await expect(main.getByText('Resultado simulado',{exact:true})).toBeVisible();
+  await expect(main.getByText(/Nenhum\. Um replay não gera pagamento/)).toBeVisible();
+  expect(posts).toHaveLength(0);
+  await main.getByRole('button',{name:/Aplicar \+?11,7501 p\.p\. à dívida de hoje e calcular/}).click();
+  await expect(main.getByText('Cálculo feito')).toBeVisible();
+  expect(posts).toHaveLength(1);
+  expect(posts[0].body.shock_pp).toBe('11.7501');
+  await expect(main.locator('input[name="shock_pp"]')).toHaveValue('11,7501');
+  const banner=main.locator('[data-replay="alta-2021-2022"]');
+  await expect(banner).toContainText('Simulação a partir de um evento histórico');
+  await expect(banner).toContainText('não foi realizado');
+  const text=await main.innerText();
+  expect(text).not.toMatch(UUID);
+  expect(text).not.toMatch(ISO_TIMESTAMP);
+  // Outro choque digitado desfaz o vínculo com o episódio.
+  await main.locator('input[name="shock_pp"]').fill('1');
+  await page.getByRole('button',{name:'Calcular impacto'}).click();
+  await expect.poll(()=>posts.length).toBe(2);
+  await expect(main.locator('[data-replay]')).toHaveCount(0);
+});
+
+test('replay histórico: fonte oficial indisponível não vira choque nem cálculo',async({page})=>{
+  const posts=await setup(page,{responder:()=>calculated,replay:(params)=>params.get('episode')?null:{episodes:EPISODES}});
+  await page.route('**/api/finance/economic-twin/di-replay?*episode=*',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({ok:false,error:'replay_source_unavailable'})}));
+  await openImpact(page);
+  const main=page.locator('#main');
+  await expect(main.getByLabel('Episódio histórico do CDI').locator('option')).toHaveCount(2);
+  await main.getByRole('button',{name:'Ver o evento histórico'}).click();
+  await expect(main.getByText('Evento histórico indisponível')).toBeVisible();
+  await expect(main.getByRole('button',{name:/Aplicar .* à dívida de hoje/})).toHaveCount(0);
+  await expect(main.locator('input[name="shock_pp"]')).not.toHaveValue(/11/);
+  expect(posts).toHaveLength(0);
 });
