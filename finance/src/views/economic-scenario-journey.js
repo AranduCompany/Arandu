@@ -3,6 +3,7 @@
 import { el, formatDate } from '../core.js';
 import { card, button, linkButton, mutedText, toast } from '../ui.js';
 import { scenarioJourney } from '../../../lib/finance/economic-scenario-journey.mjs';
+import { missionHref } from '../../../lib/finance/economic-mission-copy.mjs';
 
 const STATE_TEXT = { done: 'Concluído', current: 'Agora', blocked: 'Bloqueado', pending: 'Pendente' };
 const INVESTIGATIONS = 'economic-investigations';
@@ -31,7 +32,8 @@ export function scenarioJourneyPanel(ctx, { entityLabel, canWrite }) {
     const calculated = state.reading?.calculation?.status === 'calculated';
     if (calculated && !state.investigation && canWrite()) next.push(button('Registrar como investigação', { variant: 'primary', onClick: register }));
     if (state.investigation) next.push(linkButton('Comparar cenários e preparar a missão', `/finance/economic-center.html?investigacao=${encodeURIComponent(state.investigation.id)}&entidade=${encodeURIComponent(state.entity)}`, { variant: 'secondary' }));
-    if (state.mission) next.push(linkButton('Abrir a missão', `/finance/economic-impact.html?entidade=${encodeURIComponent(state.entity)}&missao=${encodeURIComponent(state.mission.id)}`, { variant: 'ghost' }));
+    const missionLink = state.mission ? missionHref({ id: state.mission.id, legal_entity_id: state.entity }) : null;
+    if (missionLink) next.push(linkButton('Abrir a missão', missionLink, { variant: 'ghost' }));
     actions.replaceChildren(...next);
   }
 

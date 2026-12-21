@@ -84,7 +84,7 @@ test('Central: decisões desta e de outra entidade, origem na investigação e m
   await expect(pending.nth(0).getByText('Da investigação "Serviço da dívida sob alta do CDI".')).toBeVisible();
   await expect(pending.nth(1).getByText('Outra entidade')).toBeVisible();
   // Cada decisão leva à missão na entidade DELA, não à entidade selecionada na Central.
-  await expect(pending.nth(1).getByRole('link',{name:'Revisar a dívida da controlada'})).toHaveAttribute('href',`/finance/economic-impact.html?entidade=${ENT2}&missao=${OTHER}`);
+  await expect(pending.nth(1).getByRole('link',{name:'Revisar a dívida da controlada'})).toHaveAttribute('href',`/finance/missions.html?entidade=${ENT2}&missao=${OTHER}`);
   await expect(aside.getByText('Aprovar é uma decisão humana')).toBeVisible();
   const done=aside.getByTestId('center-recent-result');
   await expect(done.nth(0)).toContainText('Tarefa interna concluída pela equipe. 1 registro(s) de revisão. Resultado econômico observado: medido nos juros pagos registrados. Benefício atribuível à missão: não comprovado.');
@@ -110,18 +110,17 @@ test('link da Central abre a missão certa, com tarefa, revisão, resultado e vo
   await expect(item.getByText('Resultado da missão')).toBeVisible();
   await expect(item.getByText('Benefício atribuível à missão')).toBeVisible();
   const back=item.getByTestId('mission-investigation-link');
-  await expect(back).toHaveAttribute('href',`/finance/economic-center.html?entidade=${ENT}&investigacao=${INV}`);
+  await expect(back).toHaveAttribute('href',`/finance/investigations.html?entidade=${ENT}&investigacao=${INV}`);
   await expect(back).toHaveText('Abrir a investigação de origem');
   await back.click();
-  await expect(page.getByRole('heading',{level:1,name:'Central econômica'})).toBeVisible();
-  await expect(page.getByRole('button',{name:'Investigações salvas'})).toHaveAttribute('aria-pressed','true');
+  await expect(page.getByRole('heading',{level:1,name:'Investigações econômicas'})).toBeVisible();
   // A investigação exata, com as missões que ela originou (proveniência persistida), cada uma levando à sua missão.
   await expect(page.getByRole('heading',{name:'Serviço da dívida sob alta do CDI'})).toBeVisible();
   const linked=page.getByTestId('investigation-mission');
   await expect(linked).toHaveCount(2);
   await expect(linked.nth(0)).toContainText('Concluída: tarefa criada e verificada');
   await expect(linked.nth(0)).toContainText('A partir da etapa 2.');
-  await expect(linked.nth(1).getByRole('link',{name:'Revisar a exposição ao CDI'})).toHaveAttribute('href',`/finance/economic-impact.html?entidade=${ENT}&missao=${PENDING}`);
+  await expect(linked.nth(1).getByRole('link',{name:'Revisar a exposição ao CDI'})).toHaveAttribute('href',`/finance/missions.html?entidade=${ENT}&missao=${PENDING}`);
   await expect(page.getByText('Propor não aprova nada. A aprovação é humana, na missão')).toBeVisible();
   const text=await page.locator('#main').innerText();
   expect(text).not.toMatch(UUID);
@@ -161,7 +160,7 @@ test('tarefa criada pela missão volta à missão, na entidade da própria taref
   const links=page.getByTestId('task-mission-link');
   // Só a tarefa com entidade e missão válidas ganha o link; sem entidade, não há link inventado.
   await expect(links).toHaveCount(1);
-  await expect(links).toHaveAttribute('href',`/finance/economic-impact.html?entidade=${ENT}&missao=${DONE}`);
+  await expect(links).toHaveAttribute('href',`/finance/missions.html?entidade=${ENT}&missao=${DONE}`);
   await links.click();
   await expect(page.locator('details[data-mission-origin="investigation"]')).toHaveAttribute('open','open');
 });
@@ -179,6 +178,54 @@ test('sem modelo de IA, o que é determinístico não passa pela IA: fato abre i
   expect(created.legal_entity_id).toBe(ENT);
   await page.goto('/finance/economic-center.html');
   await page.getByTestId('center-pending-decision').nth(1).getByRole('button',{name:'Explicar'}).click();
-  await expect(page).toHaveURL(`/finance/economic-impact.html?entidade=${ENT2}&missao=${OTHER}`);
+  await expect(page).toHaveURL(`/finance/missions.html?entidade=${ENT2}&missao=${OTHER}`);
   expect(calls.some(c=>c.path.startsWith('economic-agent/ask'))).toBe(false);
+});
+
+test('Central como centro de comando: blocos determinísticos antes do agente, sem IA, com links para Investigações e Missões',async({page})=>{
+  const calls=[];
+  await setup(page,calls);
+  // Rota registrada depois tem precedência: a lista desta entidade traz uma investigação; o resto segue o setup.
+  await page.route('**/api/finance/economic-investigations?*',async route=>{
+    const url=new URL(route.request().url());
+    if(url.searchParams.has('investigation_id'))return route.fallback();
+    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,objective_kinds:[],investigations:[
+      {id:INV,legal_entity_id:url.searchParams.get('legal_entity_id'),objective_kind:'debt_service',title:'Serviço da dívida sob alta do CDI',state:'open',as_of:'2026-12-14',updated_at:'2026-12-15T10:00:00Z',origin_event_id:null}]})});
+  });
+  await page.goto('/finance/economic-center.html');
+  const main=page.locator('#main');
+  await expect(main.getByTestId('center-pending-decision')).toHaveCount(2);
+  // Ordem: situação, atenção, investigações, decisões e missões; o agente vem depois.
+  const headings=await main.getByRole('heading',{level:2}).allInnerTexts();
+  const order=['Situação','Pede atenção','Investigações','Decisões e missões','Agente econômico'].map(t=>headings.indexOf(t));
+  expect(order.every(i=>i>=0),JSON.stringify(headings)).toBe(true);
+  expect([...order].sort((a,b)=>a-b)).toEqual(order);
+  // Sem modelo de IA os blocos continuam completos; nenhum pedido ao agente para montá-los.
+  await expect(page.getByText('Nenhum modelo de IA está habilitado neste ambiente.')).toBeVisible();
+  expect(calls.some(c=>c.path.startsWith('economic-agent/ask'))).toBe(false);
+  const situation=main.locator('.eco-command-situation');
+  await expect(situation.getByText('Nenhum evento material registrado.')).toBeVisible();
+  await expect(situation.getByRole('link',{name:'Simular um cenário'})).toHaveAttribute('href',`/finance/economic-impact.html?entidade=${ENT}`);
+  const investigations=main.locator('.eco-command-investigations');
+  await expect(investigations.getByRole('link',{name:'Serviço da dívida sob alta do CDI'})).toHaveAttribute('href',`/finance/investigations.html?entidade=${ENT}&investigacao=${INV}`);
+  await expect(investigations.getByRole('link',{name:'Ver todas'})).toHaveAttribute('href',`/finance/investigations.html?entidade=${ENT}`);
+  const decisions=main.locator('.eco-command-decisions');
+  await expect(decisions.getByRole('link',{name:'Abrir Missões'})).toHaveAttribute('href',`/finance/missions.html?entidade=${ENT}`);
+  await expect(decisions.getByTestId('center-pending-decision').nth(0).getByRole('link',{name:'Revisar a exposição ao CDI'})).toHaveAttribute('href',`/finance/missions.html?entidade=${ENT}&missao=${PENDING}`);
+  // A investigação aberta pelo bloco é a mesma, na área Investigações.
+  await investigations.getByRole('link',{name:'Serviço da dívida sob alta do CDI'}).click();
+  await expect(page.getByRole('heading',{level:1,name:'Investigações econômicas'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Serviço da dívida sob alta do CDI'})).toBeVisible();
+  const text=await page.locator('#main').innerText();
+  expect(text).not.toMatch(UUID);expect(text).not.toMatch(ISO_TIMESTAMP);
+});
+
+test('Central: leitura de investigações que falha diz que falhou, sem afirmar que não há investigações',async({page})=>{
+  await setup(page);
+  await page.route('**/api/finance/economic-investigations?*',route=>new URL(route.request().url()).searchParams.has('investigation_id')?route.fallback():route.fulfill({status:503,contentType:'application/json',body:'{"ok":false,"error":"Fonte indisponível."}'}));
+  await page.goto('/finance/economic-center.html');
+  const investigations=page.locator('.eco-command-investigations');
+  await expect(investigations.getByText('Não foi possível consultar as investigações desta entidade. Isso não indica que não existam.')).toBeVisible();
+  await expect(investigations.getByText('Nenhuma investigação registrada')).toHaveCount(0);
+  await expect(page.locator('.eco-command-decisions').getByTestId('center-pending-decision')).toHaveCount(2);
 });

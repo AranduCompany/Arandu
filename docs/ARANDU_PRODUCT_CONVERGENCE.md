@@ -66,10 +66,10 @@ Nada aqui é prontidão de produção ou validação com cliente.
 
 | Capacidade | Categoria | Área | Conexão com o ciclo | Maturidade comprovada | Lacuna para integrar | Testes a preservar |
 | --- | --- | --- | --- | --- | --- | --- |
-| Central econômica (agente, briefing, decisões pendentes) | CORE | Central | Entrada do ciclo; abre investigações e missões | Código+CI; Demo hospedada (carrega, sem IA) | Abre como conversa; faltam blocos de situação e atenção antes do chat (fatia 3) | `tests/e2e/finance-economic-center.spec.js`, `finance-cfo-journey.spec.js` |
-| Investigações salvas | CORE | Investigações | Conectar/quantificar com etapas no servidor; originam missões | Código+CI | Página própria criada nesta fatia; continuidade a partir de riscos e exposições (fatia 3) | `scripts/test-economic-investigations-api.mjs`, `finance-economic-center.spec.js` |
+| Central econômica (agente, briefing, decisões pendentes) | CORE | Central | Entrada do ciclo; abre investigações e missões | Código+CI; Demo hospedada (carrega, sem IA) | Fatia 3: blocos Situação, Pede atenção, Investigações e Decisões e missões antes do agente, montados sem modelo; falta ler o efeito sobre o Twin além do CDI (fatia 4) | `tests/e2e/finance-economic-center.spec.js`, `finance-cfo-journey.spec.js` |
+| Investigações salvas | CORE | Investigações | Conectar/quantificar com etapas no servidor; originam missões | Código+CI | Página própria (fatia 1); a Central e as missões levam a ela (fatia 3); continuidade a partir de exposições do Twin (fatia 4) | `scripts/test-economic-investigations-api.mjs`, `finance-economic-center.spec.js` |
 | Cenários de CDI e impacto no serviço da dívida | CORE | Cenários | Simular com premissas declaradas | Código+CI | IPCA/câmbio e comparação lado a lado ainda parciais | `scripts/test-economic-impact-api.mjs`, `finance-economic-impact.spec.js`, `finance-economic-scenario-journey.spec.js` |
-| Missões econômicas (CDI, divergência de pagamento) | CORE | Missões | Planejar, autorizar, executar tarefa interna, verificar | Código+CI | Página própria criada nesta fatia; links canônicos ainda apontam para Cenários | `scripts/test-economic-missions-api.mjs`, `finance-economic-missions.spec.js`, `finance-economic-divergence-mission.spec.js` |
+| Missões econômicas (CDI, divergência de pagamento) | CORE | Missões | Planejar, autorizar, executar tarefa interna, verificar | Código+CI | Página própria (fatia 1); links canônicos da Central, tarefas, investigações e roteiro de cenário levam a ela (fatia 3); o endereço antigo em Cenários continua abrindo a missão | `scripts/test-economic-missions-api.mjs`, `finance-economic-missions.spec.js`, `finance-economic-divergence-mission.spec.js` |
 | Monitor de eventos do CDI | CORE | Central / Cenários | Detectar | Código+CI | Fonte e replay identificados na Demo | `scripts/test-economic-twin-api.mjs` |
 | Economic Digital Twin (DI) | ENABLER | Digital Twin | Base de todos os cálculos | Código+CI | Navegação grupo → entidade → exposição → evidência (fatia 4) | `scripts/test-economic-twin-api.mjs` |
 | Carteira: facilities, limites, garantias, indexadores | ENABLER | Digital Twin | Exposições computáveis | Código+CI; Demo hospedada | Ligar exposição a investigações e cenários | `finance-portfolio.spec.js`, `scripts/test-finance-portfolio.mjs` |
@@ -127,7 +127,7 @@ resultado (5 min) são hipóteses: só viram claim com sessões observadas.
 | --- | --- | --- |
 | 1 | Este registro, seis áreas, páginas Investigações e Missões | Em PR |
 | 2 | Identidade pública, personas e roteiro da Demo econômico | Em PR |
-| 3 | Central como Economic Command Center e continuidade de links | Pendente |
+| 3 | Central como Economic Command Center e continuidade de links | Em PR |
 | 4 | Experiência do Digital Twin | Pendente |
 | 5 | Workspace de cenários | Pendente |
 | 6 | Demo canônica econômica (seed e narrativa) | Pendente |

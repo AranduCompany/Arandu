@@ -1,9 +1,10 @@
-// Central econômica (ARA-31): conversa com o Economic Agent sobre a dívida e o CDI da empresa.
-// O modelo interpreta e explica; os valores vêm dos motores determinísticos e chegam como blocos
-// renderizados a partir do servidor. Nada aqui executa ação material: uma missão é apenas PREPARADA
-// pelo agente e só nasce depois que a pessoa confirma, sob o próprio acesso.
+// Central econômica (ARA-31, ARA-58): centro de comando econômico da empresa.
+// Primeiro os blocos determinísticos, que funcionam sem modelo de IA: situação (o que mudou), o que pede atenção
+// nos registros, investigações em curso, decisões e missões. Depois o agente: o modelo interpreta e explica; os
+// valores vêm dos motores determinísticos e chegam como blocos renderizados a partir do servidor. Nada aqui executa
+// ação material: uma missão é apenas PREPARADA pelo agente e só nasce depois que a pessoa confirma, sob o próprio acesso.
 
-import { el, icon, formatDateTime, todayIso, textSpan } from '../core.js';
+import { el, icon, formatDate, formatDateTime, todayIso, textSpan } from '../core.js';
 import { card, button, field, emptyState, errorState, loading, tag, confirmDialog, toast, mutedText } from '../ui.js';
 import { loadEntities, entityName } from './entities.js';
 import { PREMISE_SYSTEMS, premiseFromForm } from '../../../lib/finance/economic-impact-copy.mjs';
@@ -12,7 +13,7 @@ import { buildEconomicReport, REPORT_KINDS, TOOL_LABEL } from '../../../lib/fina
 import { renderBlock, basisTag } from './economic-blocks.js';
 import { investigationsPanel } from './economic-investigations.js';
 import { JOURNEYS, journeyFor, journeyForFact } from '../../../lib/finance/economic-investigation-copy.mjs';
-import { missionHref, missionResultSummary, missionReviewNote, missionStateTone } from '../../../lib/finance/economic-mission-copy.mjs';
+import { missionHref, investigationHref, missionResultSummary, missionReviewNote, missionStateTone } from '../../../lib/finance/economic-mission-copy.mjs';
 import { attemptsNote } from '../../../lib/finance/economic-event-disposition.mjs';
 import { describeLimitedAnswer } from '../../../lib/finance/economic-degraded-copy.mjs';
 
@@ -97,7 +98,7 @@ const contextNote = (result) => {
 
 export async function economicCenter(ctx) {
   const entities = await loadEntities(ctx);
-  ctx.header({ title: 'Central econômica', subtitle: 'O que aconteceu, o que pede decisão e o que já foi feito na dívida e no CDI. Os valores vêm dos motores de cálculo; cada análise cita as fontes.' });
+  ctx.header({ title: 'Central econômica', subtitle: 'O que mudou, o que pede atenção, o que está sendo investigado e o que espera decisão. Os valores vêm dos motores de cálculo; cada análise cita as fontes.' });
   const root = el('div', { class: 'eco-center' });
   if (!entities.available || !entities.rows.length) {
     root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'layers', text: 'A análise precisa de uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.',
@@ -117,7 +118,8 @@ export async function economicCenter(ctx) {
   let availability = null;
 
   const thread = el('div', { class: 'eco-thread', role: 'log', 'aria-live': 'polite', 'aria-label': 'Conversa' });
-  const aside = el('aside', { class: 'eco-aside', 'aria-label': 'Resumo e decisões' });
+  const blocks = el('div', { class: 'eco-blocks' });
+  const suggestions = el('div', { class: 'eco-suggestions' });
   const status = el('div', { class: 'eco-status' });
   const input = el('textarea', { class: 'input eco-input', rows: '2', maxlength: '2000', placeholder: 'Ex.: E se o CDI subir 1 ponto? Quais contratos são mais sensíveis?', 'aria-label': 'Pergunta' });
   const send = button('Perguntar', { variant: 'primary', type: 'submit', iconName: 'send' });
@@ -126,6 +128,8 @@ export async function economicCenter(ctx) {
 
   const scopeNow = () => ({ organization_id: org, legal_entity_id: entitySelect.value, as_of: asOf.value });
   const syncScope = () => { const key = `${entitySelect.value}|${asOf.value}`; if (key !== scopeKey) { scopeKey = key; declared = {}; history = []; turns = []; thread.replaceChildren(intro()); loadBriefing(); if (mode === 'saved') saved.refresh(); } };
+  // Perguntas e investigações disparadas pelos blocos acontecem na seção do agente: leva a pessoa até lá.
+  const toAgent = () => agentSection.scrollIntoView({ block: 'start' });
 
   // Jornada como investigação salva: não usa o modelo. Premissas e escopo são os declarados agora.
   function startSaved(journey) {
@@ -389,6 +393,7 @@ export async function economicCenter(ctx) {
   function explainDecision(m) {
     const href = modelOff() ? missionHref(m) : null;
     if (href) { location.assign(href); return; }
+    toAgent();
     ask(`Explique a decisão pendente "${m.objective}": origem, materialidade, premissas e alternativas.`);
   }
   // Link para a missão com a entidade dela; sem identificadores válidos, só o texto.
@@ -421,53 +426,111 @@ export async function economicCenter(ctx) {
     if (!inv) return null;
     const entity = entitySelect.value;
     const action = inv.status === 'linked' && inv.investigation?.id
-      ? button('Ver investigação', { size: 'sm', variant: 'secondary', onClick: () => { setMode('saved'); saved.openLinked(inv.investigation.id, entity); } })
-      : inv.status === 'none' ? button('Abrir investigação', { size: 'sm', variant: 'secondary', onClick: () => { setMode('saved'); saved.startFromEvent(e.id, scopeNow()); } }) : null;
+      ? button('Ver investigação', { size: 'sm', variant: 'secondary', onClick: () => { setMode('saved'); toAgent(); saved.openLinked(inv.investigation.id, entity); } })
+      : inv.status === 'none' ? button('Abrir investigação', { size: 'sm', variant: 'secondary', onClick: () => { setMode('saved'); toAgent(); saved.startFromEvent(e.id, scopeNow()); } }) : null;
     return el('div', { class: 'eco-event-investigation', 'data-testid': 'center-event-investigation', 'data-investigation': inv.status }, [
       tag(inv.label, inv.tone), ' ', mutedText(inv.text), action ? el('div', { class: 'form-actions' }, [action]) : null
     ].filter(Boolean));
   }
 
-  // ───────── Resumo (sem modelo) ─────────
+  // ───────── Blocos do centro de comando (sem modelo) ─────────
+  // Tudo aqui vem do briefing determinístico e da lista de investigações: eventos, fatos e missões já registrados.
+  // Bloco sem registro diz que não há registro; leitura que falhou diz que falhou. Nada é preenchido para enfeitar.
+  const block = (key, title, subtitle, body, action = null) => card({ title, subtitle, headingLevel: 2, className: `eco-command eco-command-${key}`,
+    actions: action ? [action] : null, body });
+  const areaLink = (href, text) => el('a', { class: 'btn btn-ghost btn-sm', href: ctx.href(href) }, el('span', { class: 'btn-label', text }));
+  const listOf = (items, empty) => (items.length ? el('ul', { class: 'impact-list', role: 'list' }, items) : mutedText(empty));
+  const subhead = (text) => el('h3', { class: 'impact-subhead', text });
+
   let briefingSeq = 0;
   async function loadBriefing() {
     const seq = ++briefingSeq;
-    aside.replaceChildren(card({ title: 'Resumo', body: [loading('Carregando o resumo…')] }));
-    try {
-      const query = new URLSearchParams(scopeNow());
-      const b = await ctx.api(`economic-agent/briefing?${query}`);
-      if (seq !== briefingSeq) return;
-      const list = (items, empty) => (items.length ? el('ul', { class: 'impact-list', role: 'list' }, items) : mutedText(empty));
-      aside.replaceChildren(
-        card({ title: 'Eventos materiais do CDI', body: [
-          b.monitor.note ? mutedText(b.monitor.note) : null,
-          list(b.material_events.map((e) => el('li', { 'data-testid': 'center-material-event' }, [textSpan(formatDateTime(e.happened_at)), ' ', button('Investigar', { size: 'sm', onClick: () => ask(`Investigue o evento material do CDI detectado em ${formatDateTime(e.happened_at)}: o que mudou, quais exposições foram afetadas e qual a materialidade.`) }), eventDispositionNote(e.disposition), eventInvestigationNote(e)].filter(Boolean))), 'Nenhum evento material registrado.')
-        ] }),
-        card({ title: 'Decisões pendentes', subtitle: b.pending_decisions_total ? `${b.pending_decisions_total} aguardando no grupo; ${b.pending_decisions_entity ?? 0} desta entidade` : null, body: [
-          list(b.pending_decisions.map((m) => el('li', { 'data-testid': 'center-pending-decision' }, [
-            missionLink(m), ' ',
-            m.entity_scope === 'other_entity' ? tag('Outra entidade', 'neutral') : m.entity_scope === 'entity' ? tag('Esta entidade', 'accent') : null, ' ',
-            m.origin_label ? tag(m.origin_label, 'neutral') : null,
-            m.investigation_title ? mutedText(` Da investigação "${m.investigation_title}".`) : null, ' ',
-            button('Explicar', { size: 'sm', onClick: () => explainDecision(m) })
-          ].filter(Boolean))), 'Nenhuma proposta aguardando decisão.'),
-          b.pending_decisions_total ? mutedText('Aprovar é uma decisão humana, feita na missão por quem tem permissão. Propor não aprova nada.') : null
-        ].filter(Boolean) }),
-        card({ title: 'Em andamento', subtitle: 'Aprovadas ou em execução nesta entidade', body: [list(b.in_flight.map((m) => el('li', { 'data-testid': 'center-in-flight' }, [missionLink(m), ' ', tag(m.state_label ?? 'Em andamento', 'accent'),
-          m.investigation_title ? mutedText(` Da investigação "${m.investigation_title}".`) : null].filter(Boolean))), 'Nenhuma missão em andamento.')] }),
-        card({ title: 'Missões concluídas', subtitle: 'Tarefa, resultado observado e benefício atribuível são coisas diferentes', body: [list(b.recent_results.map((m) => el('li', { 'data-testid': 'center-recent-result' }, [
-          missionLink(m), ' ', m.investigation_title ? mutedText(`Da investigação "${m.investigation_title}". `) : null, mutedText(missionResultSummary(m)),
-          reviewNote(m)
-        ].filter(Boolean))), 'Nenhuma missão concluída ainda.')] }),
-        ...((b.facts ?? []).length ? [card({ title: 'Fatos dos registros', subtitle: 'Só o que está lançado, com a natureza de cada valor', body: [
-          list(b.facts.map((f) => el('li', {}, [el('strong', { text: `${f.title}: ${f.value}` }), ' ', mutedText(`${f.basis === 'observed' ? 'Observado' : 'Declarado'}. ${f.detail}`), ' ', button('Investigar', { size: 'sm', onClick: () => investigateFact(f) })])), '')
-        ] })] : []),
-        ...(b.suggestions?.length ? [card({ title: 'Para investigar', body: [el('div', { class: 'eco-chips' }, b.suggestions.map((t) => button(t, { size: 'sm', onClick: () => ask(t) })))] })] : []),
-        el('p', { class: 'muted small', text: b.boundary })
-      );
-    } catch (error) {
-      if (seq === briefingSeq) aside.replaceChildren(errorState({ title: 'Não foi possível carregar o resumo', error, onRetry: loadBriefing }));
+    blocks.replaceChildren(card({ title: 'Situação', headingLevel: 2, body: [loading('Carregando a situação da entidade…')] }));
+    const scope = scopeNow();
+    const query = new URLSearchParams(scope);
+    const [briefing, investigations] = await Promise.allSettled([
+      ctx.api(`economic-agent/briefing?${query}`),
+      ctx.api(`economic-investigations?${new URLSearchParams({ organization_id: scope.organization_id, legal_entity_id: scope.legal_entity_id })}`)
+    ]);
+    if (seq !== briefingSeq) return;
+    if (briefing.status === 'rejected') {
+      blocks.replaceChildren(errorState({ title: 'Não foi possível carregar a situação', error: briefing.reason, onRetry: loadBriefing }));
+      return;
     }
+    const b = briefing.value;
+    paintSuggestions(b);
+    blocks.replaceChildren(
+      situationBlock(b),
+      attentionBlock(b),
+      investigationsBlock(investigations, scope.legal_entity_id),
+      decisionsBlock(b),
+      el('p', { class: 'muted small eco-boundary', text: b.boundary })
+    );
+  }
+
+  // 1. Situação: o que mudou na economia (eventos materiais do CDI detectados pelo monitor) para esta entidade.
+  function situationBlock(b) {
+    return block('situation', 'Situação', 'O que mudou no CDI e como o monitor tratou cada mudança', [
+      b.monitor.note ? el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan(b.monitor.note)]) : mutedText('Monitor do CDI ativo para esta entidade.'),
+      subhead('Eventos materiais do CDI'),
+      listOf(b.material_events.map((e) => el('li', { 'data-testid': 'center-material-event' }, [textSpan(formatDateTime(e.happened_at)), ' ',
+        button('Investigar', { size: 'sm', onClick: () => { toAgent(); ask(`Investigue o evento material do CDI detectado em ${formatDateTime(e.happened_at)}: o que mudou, quais exposições foram afetadas e qual a materialidade.`); } }),
+        eventDispositionNote(e.disposition), eventInvestigationNote(e)].filter(Boolean))), 'Nenhum evento material registrado.')
+    ], areaLink(`/finance/economic-impact.html?entidade=${encodeURIComponent(entitySelect.value)}`, 'Simular um cenário'));
+  }
+
+  // 2. Pede atenção: fatos dos registros da empresa, com a natureza de cada valor (observado ou declarado).
+  function attentionBlock(b) {
+    const facts = b.facts ?? [];
+    return block('attention', 'Pede atenção', 'Fatos dos registros, com a natureza de cada valor. Não é alerta nem recomendação', [
+      listOf(facts.map((f) => el('li', { 'data-testid': 'center-fact' }, [el('strong', { text: `${f.title}: ${f.value}` }), ' ', mutedText(`${f.basis === 'observed' ? 'Observado' : 'Declarado'}. ${f.detail}`), ' ',
+        button('Investigar', { size: 'sm', onClick: () => { toAgent(); investigateFact(f); } })])),
+      'Nenhum fato dos registros a destacar nesta data. Isso não significa que não haja exposição: significa que nada lançado atingiu os critérios destes fatos.')
+    ], areaLink('/finance/portfolio.html', 'Abrir a carteira'));
+  }
+
+  // 3. Investigações desta entidade: as mais recentes, cada uma levando à própria investigação na área Investigações.
+  function investigationsBlock(result, entity) {
+    const action = areaLink(`/finance/investigations.html?entidade=${encodeURIComponent(entity)}`, 'Ver todas');
+    if (result.status === 'rejected') return block('investigations', 'Investigações', null, [mutedText('Não foi possível consultar as investigações desta entidade. Isso não indica que não existam.')], action);
+    const rows = (result.value?.investigations || []).slice(0, 4);
+    return block('investigations', 'Investigações', 'Perguntas da equipe guardadas com etapas, fontes e lacunas', [
+      listOf(rows.map((row) => {
+        const href = investigationHref({ id: row.id, legal_entity_id: entity });
+        return el('li', { 'data-testid': 'center-investigation' }, [href ? el('a', { href, text: row.title }) : textSpan(row.title), ' ',
+          mutedText(`· corte em ${formatDate(row.as_of)} · atualizada em ${formatDateTime(row.updated_at)}`)]);
+      }), 'Nenhuma investigação registrada para esta entidade.')
+    ], action);
+  }
+
+  // 4. Decisões e missões: o que espera decisão humana, o que está em andamento e o que já foi concluído.
+  function decisionsBlock(b) {
+    return block('decisions', 'Decisões e missões', b.pending_decisions_total ? `${b.pending_decisions_total} aguardando no grupo; ${b.pending_decisions_entity ?? 0} desta entidade` : 'Propostas, missões em andamento e resultados', [
+      subhead('Decisões pendentes'),
+      listOf(b.pending_decisions.map((m) => el('li', { 'data-testid': 'center-pending-decision' }, [
+        missionLink(m), ' ',
+        m.entity_scope === 'other_entity' ? tag('Outra entidade', 'neutral') : m.entity_scope === 'entity' ? tag('Esta entidade', 'accent') : null, ' ',
+        m.origin_label ? tag(m.origin_label, 'neutral') : null,
+        m.investigation_title ? mutedText(` Da investigação "${m.investigation_title}".`) : null, ' ',
+        button('Explicar', { size: 'sm', onClick: () => explainDecision(m) })
+      ].filter(Boolean))), 'Nenhuma proposta aguardando decisão.'),
+      b.pending_decisions_total ? mutedText('Aprovar é uma decisão humana, feita na missão por quem tem permissão. Propor não aprova nada.') : null,
+      subhead('Em andamento'),
+      listOf(b.in_flight.map((m) => el('li', { 'data-testid': 'center-in-flight' }, [missionLink(m), ' ', tag(m.state_label ?? 'Em andamento', 'accent'),
+        m.investigation_title ? mutedText(` Da investigação "${m.investigation_title}".`) : null].filter(Boolean))), 'Nenhuma missão em andamento.'),
+      subhead('Missões concluídas'),
+      mutedText('Tarefa, resultado observado e benefício atribuível são coisas diferentes.'),
+      listOf(b.recent_results.map((m) => el('li', { 'data-testid': 'center-recent-result' }, [
+        missionLink(m), ' ', m.investigation_title ? mutedText(`Da investigação "${m.investigation_title}". `) : null, mutedText(missionResultSummary(m)),
+        reviewNote(m)
+      ].filter(Boolean))), 'Nenhuma missão concluída ainda.')
+    ].filter(Boolean), areaLink(`/finance/missions.html?entidade=${encodeURIComponent(entitySelect.value)}`, 'Abrir Missões'));
+  }
+
+  // Sugestões de pergunta do briefing ficam com o agente: dependem do modelo para virar resposta.
+  function paintSuggestions(b) {
+    const items = b?.suggestions ?? [];
+    suggestions.replaceChildren(...(items.length ? [subhead('Para investigar'), el('div', { class: 'eco-chips' }, items.map((t) => button(t, { size: 'sm', onClick: () => ask(t) })))] : []));
   }
 
   async function loadStatus() {
@@ -505,14 +568,21 @@ export async function economicCenter(ctx) {
     for (const [key, node] of Object.entries(modeButtons)) node.setAttribute('aria-pressed', String(key === next));
     if (next === 'saved') saved.refresh();
   }
-  root.append(
-    el('div', { class: 'eco-main' }, [
-      el('div', { class: 'eco-scope' }, [field({ label: 'Entidade', control: entitySelect }), field({ label: 'Data de corte', control: asOf, hint: 'A análise usa só o que se sabia nesta data.' })]),
-      modeBar,
-      chat,
-      saved.node
+  // 5. Agente: conversa (nada é guardado) ou investigações salvas. Sem modelo, os blocos acima continuam completos.
+  const agentSection = el('section', { class: 'eco-agent', 'aria-labelledby': 'eco-agent-title' }, [
+    el('div', { class: 'eco-agent-head' }, [
+      el('h2', { class: 'card-title', id: 'eco-agent-title', text: 'Agente econômico' }),
+      mutedText('Pergunte em linguagem natural ou abra uma investigação salva. O modelo explica; os valores vêm dos motores de cálculo.')
     ]),
-    aside
+    modeBar,
+    suggestions,
+    chat,
+    saved.node
+  ]);
+  root.append(
+    el('div', { class: 'eco-scope' }, [field({ label: 'Entidade', control: entitySelect }), field({ label: 'Data de corte', control: asOf, hint: 'A análise usa só o que se sabia nesta data.' })]),
+    el('section', { class: 'eco-command-grid', 'aria-label': 'Centro de comando' }, [blocks]),
+    agentSection
   );
   scopeKey = `${entitySelect.value}|${asOf.value}`;
   thread.append(intro());

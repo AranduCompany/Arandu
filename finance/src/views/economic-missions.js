@@ -9,7 +9,7 @@ import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { outcomeRows } from '../../../lib/finance/economic-mission-outcome.mjs';
 import {
   MISSION_BOUNDARY, missionStateLabel, missionStateTone, closedReasonText, proposeReasonText, eventLabel, confidenceText, alternativeLabel,
-  missionActions, canPropose, isDivergenceMission, divergenceMissionRows, divergenceFollowUpView, followUpHistoryView, FOLLOWUP_TEMPORARY_NOTE, FOLLOWUP_DEDUP_NOTE, DIVERGENCE_OUTCOME_NOTE, thresholdFromForm, missionOrigin, investigationProvenance, missionPriority, missionStages, proposalAuthorizationText
+  missionActions, canPropose, isDivergenceMission, divergenceMissionRows, divergenceFollowUpView, followUpHistoryView, FOLLOWUP_TEMPORARY_NOTE, FOLLOWUP_DEDUP_NOTE, DIVERGENCE_OUTCOME_NOTE, thresholdFromForm, missionOrigin, investigationProvenance, missionPriority, missionStages, proposalAuthorizationText, investigationHref
 } from '../../../lib/finance/economic-mission-copy.mjs';
 
 function defs(rows) {
@@ -210,8 +210,9 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
     const memory = followUpMemory(mission, followups);
     if (view.impossible) return el('section', { class: 'mission-followup', 'aria-label': 'Acompanhamento das divergências', 'data-followup': 'impossible' }, [
       el('h3', { class: 'impact-subhead', text: 'Acompanhamento das divergências' }), mutedText(view.text), ...memory]);
-    const link = mission.origin?.investigation?.id
-      ? el('p', {}, [el('a', { href: `/finance/economic-center.html?${new URLSearchParams({ entidade: mission.legal_entity_id, investigacao: mission.origin.investigation.id })}`, 'data-testid': 'followup-investigation-link' },
+    const originHref = investigationHref({ id: mission.origin?.investigation?.id, legal_entity_id: mission.legal_entity_id });
+    const link = originHref
+      ? el('p', {}, [el('a', { href: originHref, 'data-testid': 'followup-investigation-link' },
         [icon('arrowRight', { size: 14 }), textSpan(view.newInvestigation ? ' Abrir a investigação para uma nova leitura' : ' Abrir a investigação de origem')])]) : null;
     return el('section', { class: 'mission-followup', 'aria-label': 'Acompanhamento das divergências', 'data-followup': view.newInvestigation ? 'new-investigation' : 'ok' }, [
       el('h3', { class: 'impact-subhead', text: 'Acompanhamento das divergências' }), defs(view.summary),
@@ -266,7 +267,8 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
     if (origin.investigation) {
       out.push(defs(investigationProvenance(mission.origin.investigation, { formatDate, formatDateTime, who: (id) => who(ctx, id) })));
       // Volta à investigação pela relação gravada na origem (mesma entidade da missão), não por título ou data.
-      out.push(el('p', {}, [el('a', { href: `/finance/economic-center.html?${new URLSearchParams({ entidade: mission.legal_entity_id, investigacao: mission.origin.investigation.id })}`, 'data-testid': 'mission-investigation-link' }, [icon('arrowRight', { size: 14 }), textSpan(' Abrir a investigação de origem')])]));
+      const originHref = investigationHref({ id: mission.origin.investigation.id, legal_entity_id: mission.legal_entity_id });
+      if (originHref) out.push(el('p', {}, [el('a', { href: originHref, 'data-testid': 'mission-investigation-link' }, [icon('arrowRight', { size: 14 }), textSpan(' Abrir a investigação de origem')])]));
     }
     const priority = missionPriority(mission);
     if (priority) {
