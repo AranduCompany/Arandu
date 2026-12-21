@@ -89,3 +89,13 @@ test('texto fixo de limite diz que é estimativa e não aprova ação', () => {
   assert.match(IMPACT_BOUNDARY, /Estimativa/);
   assert.match(IMPACT_BOUNDARY, /não aprova/);
 });
+
+test('comparação de choques: até três, vírgula decimal, sem repetição e sem lista vazia', async () => {
+  const { shockListFromForm } = await import('../../../lib/finance/economic-impact-copy.mjs');
+  assert.deepEqual(shockListFromForm('-2; 1; 0,5'), { ok: true, values: ['-2', '1', '0.5'] });
+  assert.deepEqual(shockListFromForm('1\n2').values, ['1', '2']);
+  assert.equal(shockListFromForm('').ok, false);
+  assert.equal(shockListFromForm('1; 2; 3; 4').ok, false);
+  assert.equal(shockListFromForm('1; 1,0').ok, false);
+  assert.equal(shockListFromForm('1; abc').ok, false);
+});
