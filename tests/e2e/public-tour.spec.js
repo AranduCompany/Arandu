@@ -39,7 +39,7 @@ test('a jornada completa avança e volta etapa por etapa, sem API', async ({ pag
     await expect(page.locator('.tour-steps [aria-current="step"]')).toContainText(title);
     if (index < titles.length - 1) await current.getByRole('link', { name: `${titles[index + 1]} →` }).click();
   }
-  await page.locator('.tour-step.is-current').getByRole('link', { name: 'Ver as cinco áreas →' }).click();
+  await page.locator('.tour-step.is-current').getByRole('link', { name: 'Ver as áreas do produto →' }).click();
   for (const area of ['Central econômica', 'Digital Twin', 'Investigações', 'Cenários', 'Missões', 'Dados e governança', 'Operações financeiras']) await expect(page.locator('#areas')).toContainText(area);
   await page.goBack();
   await expect(page.locator('.tour-step.is-current h2')).toContainText('Por que a instituição participa');

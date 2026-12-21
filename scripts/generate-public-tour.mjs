@@ -3,7 +3,7 @@
 //
 // Fontes (nenhum valor é escrito à mão aqui):
 //   lib/public-tour.mjs            etapas, rotas canônicas e classificação
-//   lib/finance/navigation.mjs     cinco áreas e rótulos do menu
+//   lib/finance/navigation.mjs     áreas e rótulos do menu
 //   lib/finance/demo-personas.mjs  pessoas e instituições fictícias
 //   scripts/demo/dataset.mjs       valores do cenário (o mesmo do seed real)
 //   demo/visita/captures.json      capturas da Demo canônica, com proveniência

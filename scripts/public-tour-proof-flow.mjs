@@ -27,7 +27,7 @@ const flow = { approved_sha: sha, source: 'Approved main; all canonical TOUR_STE
   step('tasks-renewals', 'continuidade', nav('continuidade')),
   step('provider', 'instituicao', nav('instituicao')),
   step('provider-proposal', 'instituicao-proposta', nav('instituicao-proposta')),
-  { stage: 'areas', path: `${TOUR_PAGE}#areas`, selector: byId['instituicao-valor'] ? '.tour-steps a[href="#areas"]' : '#instituicao-proposta a[href="#areas"]', content: '#areas-title', text: 'As cinco áreas do produto' },
+  { stage: 'areas', path: `${TOUR_PAGE}#areas`, selector: byId['instituicao-valor'] ? '.tour-steps a[href="#areas"]' : '#instituicao-proposta a[href="#areas"]', content: '#areas-title', text: 'As seis áreas do produto' },
   { stage: 'return', path: '/demo/index.html', selector: '#areas a[href="/demo/index.html"]', content: '#tour-start', text: 'Conhecer a plataforma' }
 ] };
 // #244 adds these real source stages; do not invent paths on earlier builds.
