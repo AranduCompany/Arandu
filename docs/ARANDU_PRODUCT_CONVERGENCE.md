@@ -126,7 +126,7 @@ resultado (5 min) são hipóteses: só viram claim com sessões observadas.
 
 | Fatia | Entrega | Estado |
 | --- | --- | --- |
-| 1 | Este registro, seis áreas, páginas Investigações e Missões | Em PR |
+| 1 | Este registro, seis áreas, páginas Investigações e Missões | Integrada (PR 557) |
 | 2 | Identidade pública, personas e roteiro da Demo econômico | Em PR |
 | 3 | Central como Economic Command Center e continuidade de links | Em PR |
 | 4 | Experiência do Digital Twin | Em PR |
