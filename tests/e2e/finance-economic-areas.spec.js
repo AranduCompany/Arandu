@@ -155,6 +155,7 @@ test('Visão do Twin: grupo → entidade → operação → evidência, sem tota
   await expect(exposures.nth(2)).toContainText('Outro índice');
   await expect(page.getByRole('link', { name: 'Simular um choque no CDI' })).toHaveAttribute('href', `/finance/economic-impact.html?entidade=${ENT}`);
   await expect(page.getByRole('link', { name: 'Abrir investigações da entidade' })).toHaveAttribute('href', `/finance/investigations.html?entidade=${ENT}`);
+  await expect(page.getByRole('link', { name: 'Ver missões da entidade' })).toHaveAttribute('href', `/finance/missions.html?entidade=${ENT}`);
   // Leitura por data de corte, sob a organização; a tela não pede nada além do snapshot.
   expect(seen.filter((q) => q.startsWith('economic-twin/di-exposures?')).every((q) => q.includes(`organization_id=${ORG}`) && /as_of=\d{4}-\d{2}-\d{2}/.test(q))).toBe(true);
   // Escolher a entidade que falhou mostra o erro dela, não a anterior.

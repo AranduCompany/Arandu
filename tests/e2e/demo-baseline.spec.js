@@ -217,7 +217,7 @@ test('pós-contrato: implantação → covenants → performance → spend → q
   await open('/finance/extractions.html', 'Documentos e fatos extraídos');
   await expect(page.locator('#view')).toContainText('Cédula de crédito bancário');
 
-  await open('/finance/opportunities.html', 'Oportunidades');
+  await open('/finance/opportunities.html', 'Sinais da empresa');
   await expect(page.locator('#view')).not.toContainText(/melhor proposta|recomendamos|vencedor/i);
 
   // Executivo no painel e busca global.

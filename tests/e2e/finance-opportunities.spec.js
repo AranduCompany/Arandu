@@ -37,7 +37,7 @@ async function setup(page, { role = 'admin', fail = false } = {}) {
 test('worklist explica fato, regra, fonte, prazo e ação possível; filtros no servidor', async ({ page }) => {
   const calls = await setup(page);
   await page.goto('/finance/opportunities.html');
-  await expect(page.getByRole('heading', { name: 'Oportunidades', exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sinais da empresa', exact: true }).first()).toBeVisible();
   await expect(page.getByText(/2 ativas/)).toBeVisible();
   await expect(page.getByRole('cell', { name: /Aviso prévio em 16\/03\/2026/ })).toBeVisible();
   await expect(page.getByRole('cell', { name: /80% dos limites aprovados em BRL.*máximo da sua política: 60%/ })).toBeVisible();

@@ -78,21 +78,21 @@ Nada aqui é prontidão de produção ou validação com cliente.
 | Contrapartes (instituições) | ENABLER | Digital Twin | Fonte de exposição e concentração | Código+CI; Demo hospedada | Visão por contraparte no twin | `finance-crm.spec.js` |
 | Tarifas observadas (Fee Intelligence) | ENABLER | Digital Twin | Custos observados com fonte | Código+CI | Evidência em investigações de custo | `finance-fees.spec.js` |
 | Financial Spend | ENABLER | Digital Twin | Custos financeiros por tipo | Código+CI | Idem | `finance-spend.spec.js`, `scripts/test-finance-spend.mjs` |
-| Opportunity Engine (sinais por regra) | ENABLER | Investigações | Origem de investigações | Código+CI | Abrir investigação a partir do sinal | `finance-opportunities.spec.js`, `scripts/test-finance-opportunities.mjs` |
+| Opportunity Engine (sinais por regra) | ENABLER | Investigações | Origem de investigações | Código+CI | Página com o mesmo nome do menu, "Sinais da empresa" (fatia 9); falta abrir investigação a partir do sinal | `finance-opportunities.spec.js`, `scripts/test-finance-opportunities.mjs` |
 | Document Intelligence (documentos e fatos) | ENABLER | Dados e governança | Fatos verificáveis para o twin | Código+CI | Mostrar fato → contrato → exposição | `finance-extractions.spec.js` |
 | Primeiros passos econômicos | ENABLER | Central | Leva uma empresa nova até a primeira leitura com dado suficiente | Código+CI (fatia 7) | Passos comprovados pelo servidor (operação, termos em CDI, monitor, investigação); o painel por objetivo do Painel continua com os objetivos de contratação | `tests/unit/portfolio/economic-first-steps.test.mjs`, `finance-cfo-journey.spec.js` |
 | Financial Passport | ENABLER | Dados e governança | Perfil e cobertura de dados | Código+CI; Demo hospedada | Cobertura no onboarding (fatia 7) | `finance-passport.spec.js`, `scripts/test-finance-passport.mjs` |
 | Aprovações | GOVERNANCE | Missões | Autorizar | Código+CI; Demo hospedada (escrita) | Distinguir aprovação de missão e de contratação na fila | `demo-journeys.spec.js`, `scripts/test-approval-next-action.mjs` |
 | Tarefas | EXECUTION | Missões | Executar etapa interna | Código+CI; Demo hospedada (escrita) | Mostrar missão de origem | `demo-entry-journeys.spec.js` |
-| Painel da equipe | SECONDARY | Central | Fila operacional | Código+CI; Demo hospedada | Texto ainda de procurement | `demo-baseline.spec.js` |
+| Painel da equipe | SECONDARY | Central | Fila operacional | Código+CI; Demo hospedada | Missão que espera a decisão de quem lê entra em "Precisa de você", com filtro próprio (fatia 9); resumo e etapas ainda contam solicitações de contratação | `demo-baseline.spec.js` |
 | Solicitações, propostas, comparação, decisão | EXECUTION | Operações financeiras | Desdobramento de necessidade identificada (ex.: refinanciamento) | Código+CI; Demo hospedada (escrita) | Origem a partir de missão/investigação (já existe `negotiation-origin`) | `finance-procurement.spec.js`, `finance-external-proposals.spec.js` |
 | Implantação pós-award | EXECUTION | Operações financeiras | Executar decisão tomada | Código+CI; Demo hospedada (escrita) | — | `finance-implementations.spec.js`, `scripts/test-finance-implementation.mjs` |
 | Qualificação e performance de instituições | SECONDARY | Operações financeiras | Apoio a contratação | Código+CI | — | `finance-qualifications.spec.js`, `scripts/test-provider-qualification.mjs` |
 | Value Realization | SECONDARY | Operações financeiras | Verificação de benefício (realizado ≠ estimado) | Código+CI | Ligar à verificação de missões | `finance-value.spec.js`, `scripts/test-finance-value.mjs` |
 | Portal da instituição | EXECUTION | Portal próprio | Resposta da contraparte | Código+CI; Demo hospedada (escrita e isolamento) | — | `finance-provider-draft.spec.js`, `demo-entry-journeys.spec.js` |
 | Configurações, equipe, políticas, auditoria, RLS | GOVERNANCE | Dados e governança | Limites de autorização do ciclo | Código+CI | — | `tests/database/` |
-| Site público e entrada da Demo | GOVERNANCE | Site público / Demo | Primeiro contato; explica o ciclo e os limites | Código+CI (fatia 2) | Página inicial, Plataforma, imagem social, personas e roteiro da Demo já falam do ciclo econômico; a visita guiada estática (`demo/visita.html`) ainda percorre o processo de contratação | `finance-procurement.spec.js`, `demo-persona-entry.spec.js`, `scripts/check-financial-surface.mjs` |
-| Visita guiada estática de procurement | LEGACY | Site público | Mostra a jornada complementar | Publicado | Reescrever as etapas para as jornadas econômicas (fatia 6, com o seed) | `scripts/test-public-tour.mjs`, `public-tour.spec.js` |
+| Site público e entrada da Demo | GOVERNANCE | Site público / Demo | Primeiro contato; explica o ciclo e os limites | Código+CI (fatia 2) | Página inicial, Plataforma, imagem social, personas e roteiro da Demo já falam do ciclo econômico; o roteiro da Demo hospedada é o da entrada por persona (`financial-demo-entry.js`) | `finance-procurement.spec.js`, `demo-persona-entry.spec.js`, `scripts/check-financial-surface.mjs` |
+| Visita guiada estática de procurement | LEGACY | Sandbox legado `/demo` | Mostra a jornada complementar | Só no build demonstrativo independente; a Demo hospedada e Production não a publicam (404 em 21/12/2026) | Não reescrever no sandbox legado (regra de não acrescentar a `/demo`); aposentar ou substituir pelo roteiro por persona é decisão do proprietário | `scripts/test-public-tour.mjs`, `public-tour.spec.js` |
 
 ## 5. Jornadas canônicas
 
@@ -133,7 +133,8 @@ resultado (5 min) são hipóteses: só viram claim com sessões observadas.
 | 5 | Workspace de cenários | Integrada (PR 558) |
 | 6 | Demo canônica econômica (seed e narrativa) | Pendente |
 | 7 | Onboarding econômico e validação de produto | Primeiros passos integrados (PR 558); validação com pessoas pendente |
-| 8 | Correções da validação da Demo hospedada (21/12/2026) | Em PR |
+| 8 | Correções da validação da Demo hospedada (21/12/2026) | Integrada (PR 559) e promovida à Demo em 21/12/2026 |
+| 9 | Painel da equipe com decisões de missão, Sinais da empresa e Twin → Missões | Em PR |
 
 ### Validação da Demo hospedada (fatia 8)
 
@@ -150,4 +151,20 @@ reais em cada tela. Problemas encontrados e tratados na fatia 8:
 - Mês em formato técnico nos fatos da Central e choque com zeros técnicos ("1.0000 p.p.") saíram da tela.
 - A origem da missão mostrava o identificador técnico da metodologia e chamava o objetivo "Serviço da dívida" de
   "Compromissos futuros"; agora usa o nome legível e o mesmo vocabulário da página de Investigações.
+
+### Auditoria como visitante sem contexto (fatia 9)
+
+Percorrendo a Demo hospedada a partir da Central, as cinco áreas econômicas já levam umas às outras com a entidade e o
+registro (Central → Twin, Cenários, investigação e missão; Cenários e Missões → investigação de origem). Lacunas
+tratadas na fatia 9:
+
+- O Painel da equipe só listava pendências de contratação, tarifas e relacionamentos. Agora a fila de decisões de
+  missões (`economic-missions?queue=decisions`) entra em "Precisa de você" para quem pode decidir, pela mesma regra
+  de segregação da tela de Missões (`missionActions`); quem propôs ou só acompanha não recebe o item. Se a fila não
+  carregar, o Painel avisa em vez de dizer que nada espera decisão.
+- O menu chamava a página de "Sinais da empresa" e a página se chamava "Oportunidades".
+- A Visão do Twin levava a Cenários e Investigações, mas não às missões da entidade.
+
+Continuam de contratação: o resumo e as etapas do Painel, e os avisos de Notificações. Avisos econômicos dependem de
+migration (os avisos nascem de gatilhos SQL), por isso pedem aprovação específica do proprietário.
 

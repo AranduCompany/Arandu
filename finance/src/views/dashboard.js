@@ -191,17 +191,22 @@ export async function crossModuleSignals(ctx, { today = todayIso() } = {}) {
   const org = ctx.orgId;
   const result = { items: [], failed: [], unavailable: [] };
   if ((__ARANDU_DEMO__ && ctx.mode === 'demo') || !(await loadSignals())) return result;
-  const { relationshipSignals, feeSignals, feeWindow, shiftDay } = S;
+  const { relationshipSignals, feeSignals, feeWindow, shiftDay, missionSignals } = S;
   const horizon = 2;
   const editor = TASK_EDITORS.includes(ctx.viewer?.role);
   const crm = (resource, params) => ctx.api(`${resource}?${new URLSearchParams({ organization_id: ctx.organization.id, limit: '100', ...params })}`);
   const span = feeWindow(today);
-  const [activities, processes, fees] = await Promise.allSettled([
+  // Fila de decisões econômicas: só para quem tem papel de aprovação (a API confere de novo).
+  const decides = ['admin', 'finance_manager'].includes(ctx.viewer?.role);
+  const [activities, processes, fees, missions] = await Promise.allSettled([
     crm('crm-activities', { status: 'planned', sort: 'due_on.asc.nullslast,id.asc', due_before: shiftDay(today, horizon) }),
     crm('crm-processes', { status: 'active' }),
-    ctx.can('create_rfq') ? ctx.api(`fees/summary?organization_id=${org}&start=${span.start}&end=${span.end}`) : Promise.resolve(null)
+    ctx.can('create_rfq') ? ctx.api(`fees/summary?organization_id=${org}&start=${span.start}&end=${span.end}`) : Promise.resolve(null),
+    decides ? ctx.api(`economic-missions?${new URLSearchParams({ organization_id: ctx.organization.id, queue: 'decisions' })}`) : Promise.resolve(null)
   ]);
   const note = (label, outcome) => { if (outcome.status === 'rejected') (outcome.reason?.status === 503 ? result.unavailable : result.failed).push(label); };
+  if (missions.status === 'rejected') note('Missões econômicas', missions);
+  else if (missions.value) result.items.push(...missionSignals(missions.value.rows || [], { viewer: ctx.viewer }));
   if (activities.status === 'rejected' || processes.status === 'rejected') note('Relacionamentos', activities.status === 'rejected' ? activities : processes);
   else result.items.push(...relationshipSignals({ activities: activities.value.rows || [], processes: processes.value.rows || [], providers: ctx.data.providers || [],
     contracts: ctx.data.contracts || [], viewerId: ctx.viewer?.id, editor, today, horizon }));
@@ -267,7 +272,7 @@ function actionRow(item, ctx = null) {
   return row;
 }
 
-const KIND_GROUPS = [['decide', 'Aprovações e decisões', ['Aprovação', 'Decisão', 'Avaliação']], ['deadline', 'Prazos e convites', ['Prazo', 'Convites']],
+const KIND_GROUPS = [['decide', 'Aprovações e decisões', ['Aprovação', 'Decisão', 'Avaliação', 'Missão']], ['deadline', 'Prazos e convites', ['Prazo', 'Convites']],
   ['contract', 'Contratos e renovações', ['Renovação', 'Contrato']], ['task', 'Tarefas', ['Tarefa', 'Atribuição']], ['data', 'Dados incompletos', ['Dados']]];
 /** Grupo de tipo do item para o filtro do Painel (outros tipos ficam só em "Todas"). Exportada para teste. */
 export const kindGroup = (item) => KIND_GROUPS.find(([, , kinds]) => kinds.includes(item.kind))?.[0] || 'other';
@@ -358,7 +363,9 @@ export async function dashboard(ctx) {
   // Fonte que falhou não pode virar "Tudo em dia" (mesma regra das aprovações).
   const signalsMissing = signals.failed.length ? el('p', { class: 'callout callout-warning compact', role: 'alert', 'data-signals': 'failed' }, [icon('alert'),
     textSpan(`Não conseguimos carregar ${signals.failed.join(' e ')} agora; pode haver pendência fora desta lista. `),
-    signals.failed.includes('Relacionamentos') ? el('a', { href: ctx.href('/finance/providers.html#crm-agenda'), text: 'Abrir agenda comercial' }) : el('a', { href: ctx.href('/finance/fees.html'), text: 'Abrir Tarifas' })]) : null;
+    signals.failed.includes('Relacionamentos') ? el('a', { href: ctx.href('/finance/providers.html#crm-agenda'), text: 'Abrir agenda comercial' })
+      : signals.failed.includes('Tarifas') ? el('a', { href: ctx.href('/finance/fees.html'), text: 'Abrir Tarifas' })
+        : el('a', { href: ctx.href('/finance/missions.html'), text: 'Abrir Missões' })]) : null;
   const signalsOff = signals.unavailable.length ? el('p', { class: 'muted small', 'data-signals': 'unavailable', text: `${signals.unavailable.join(' e ')}: ainda não disponível neste ambiente; não entra nesta lista.` }) : null;
   for (const node of [signalsMissing, signalsOff, kindChips, chips]) if (node) attention.append(node);
   attention.append(items.length ? el('div', {}, [list, rest, filtered].filter(Boolean)) : approvalsMissing || signalsMissing ? mutedText('Os demais itens (prazos, renovações e tarefas) não pedem ação agora.') : emptyState({ title: 'Tudo em dia', text: ctx.can('create_rfq') ? 'Nenhuma aprovação, prazo ou renovação exige ação. Que tal estruturar a próxima necessidade?' : 'Nenhuma aprovação aguarda você.', iconName: 'checkCircle',
