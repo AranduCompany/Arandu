@@ -80,6 +80,7 @@ Nada aqui é prontidão de produção ou validação com cliente.
 | Financial Spend | ENABLER | Digital Twin | Custos financeiros por tipo | Código+CI | Idem | `finance-spend.spec.js`, `scripts/test-finance-spend.mjs` |
 | Opportunity Engine (sinais por regra) | ENABLER | Investigações | Origem de investigações | Código+CI | Abrir investigação a partir do sinal | `finance-opportunities.spec.js`, `scripts/test-finance-opportunities.mjs` |
 | Document Intelligence (documentos e fatos) | ENABLER | Dados e governança | Fatos verificáveis para o twin | Código+CI | Mostrar fato → contrato → exposição | `finance-extractions.spec.js` |
+| Primeiros passos econômicos | ENABLER | Central | Leva uma empresa nova até a primeira leitura com dado suficiente | Código+CI (fatia 7) | Passos comprovados pelo servidor (operação, termos em CDI, monitor, investigação); o painel por objetivo do Painel continua com os objetivos de contratação | `tests/unit/portfolio/economic-first-steps.test.mjs`, `finance-cfo-journey.spec.js` |
 | Financial Passport | ENABLER | Dados e governança | Perfil e cobertura de dados | Código+CI; Demo hospedada | Cobertura no onboarding (fatia 7) | `finance-passport.spec.js`, `scripts/test-finance-passport.mjs` |
 | Aprovações | GOVERNANCE | Missões | Autorizar | Código+CI; Demo hospedada (escrita) | Distinguir aprovação de missão e de contratação na fila | `demo-journeys.spec.js`, `scripts/test-approval-next-action.mjs` |
 | Tarefas | EXECUTION | Missões | Executar etapa interna | Código+CI; Demo hospedada (escrita) | Mostrar missão de origem | `demo-entry-journeys.spec.js` |
@@ -131,4 +132,4 @@ resultado (5 min) são hipóteses: só viram claim com sessões observadas.
 | 4 | Experiência do Digital Twin | Em PR |
 | 5 | Workspace de cenários | Em PR |
 | 6 | Demo canônica econômica (seed e narrativa) | Pendente |
-| 7 | Onboarding econômico e validação de produto | Pendente |
+| 7 | Onboarding econômico e validação de produto | Em PR (primeiros passos na Central); validação com pessoas pendente |

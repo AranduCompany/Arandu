@@ -229,3 +229,40 @@ test('Central: leitura de investigações que falha diz que falhou, sem afirmar 
   await expect(investigations.getByText('Nenhuma investigação registrada')).toHaveCount(0);
   await expect(page.locator('.eco-command-decisions').getByTestId('center-pending-decision')).toHaveCount(2);
 });
+
+test('Central: primeiros passos comprovados pelo servidor, com o próximo levando ao Twin, e somem quando tudo está feito',async({page})=>{
+  await setup(page);
+  let calculable=0;
+  await page.route('**/api/finance/economic-twin/di-exposures?*',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,
+    exposures:[{classification:calculable?'calculable_di_252':'candidate_incomplete'}],summary:{di_rows:1,counts:{calculable_di_252:calculable}}})}));
+  let investigations=[];
+  await page.route('**/api/finance/economic-investigations?*',route=>new URL(route.request().url()).searchParams.has('investigation_id')?route.fallback()
+    :route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,objective_kinds:[],investigations})}));
+  await page.goto('/finance/economic-center.html');
+  const steps=page.getByTestId('center-first-step');
+  await expect(steps).toHaveCount(4);
+  await expect(steps.nth(0)).toHaveAttribute('data-state','done');
+  await expect(steps.nth(1)).toHaveAttribute('data-state','todo');
+  await expect(steps.nth(1).getByRole('link',{name:'Complete termos e saldo de uma operação em CDI'})).toHaveAttribute('href',`/finance/twin.html?entidade=${ENT}`);
+  await expect(steps.nth(2)).toHaveAttribute('data-state','done');
+  await expect(steps.nth(3)).toHaveAttribute('data-step','investigation');
+  await expect(steps.nth(3)).toHaveAttribute('data-state','todo');
+  // Os passos vêm antes dos demais blocos.
+  const headings=await page.locator('#main').getByRole('heading',{level:2}).allInnerTexts();
+  expect(headings.indexOf('Primeiros passos')).toBeLessThan(headings.indexOf('Situação'));
+  // Com tudo comprovado, o bloco não aparece.
+  calculable=1;investigations=[{id:INV,title:'Serviço da dívida sob alta do CDI',state:'open',as_of:'2026-12-14',updated_at:'2026-12-15T10:00:00Z'}];
+  await page.reload();
+  await expect(page.locator('.eco-command-decisions')).toBeVisible();
+  await expect(page.getByTestId('center-first-step')).toHaveCount(0);
+});
+
+test('Central: leitura do Twin que falha deixa os passos "não verificado", sem marcar nada como feito',async({page})=>{
+  await setup(page);
+  await page.route('**/api/finance/economic-twin/di-exposures?*',route=>route.fulfill({status:503,contentType:'application/json',body:'{"ok":false,"error":"Fonte indisponível."}'}));
+  await page.goto('/finance/economic-center.html');
+  const steps=page.getByTestId('center-first-step');
+  await expect(steps.first()).toHaveAttribute('data-state','unknown');
+  await expect(page.locator('.eco-command-first-steps')).toContainText('não puderam ser verificados agora');
+  await expect(steps.filter({has:page.locator('[data-state="done"]')})).toHaveCount(0);
+});

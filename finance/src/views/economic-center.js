@@ -16,6 +16,7 @@ import { JOURNEYS, journeyFor, journeyForFact } from '../../../lib/finance/econo
 import { missionHref, investigationHref, missionResultSummary, missionReviewNote, missionStateTone } from '../../../lib/finance/economic-mission-copy.mjs';
 import { attemptsNote } from '../../../lib/finance/economic-event-disposition.mjs';
 import { describeLimitedAnswer } from '../../../lib/finance/economic-degraded-copy.mjs';
+import { economicFirstSteps, economicFirstStepsProgress } from '../../../lib/finance/economic-first-steps.mjs';
 
 // Trabalhos completos: o agente planeja (plan_investigation), executa as etapas com cobertura e declara as lacunas.
 const JOBS = JOURNEYS.map((j) => j.text);
@@ -448,9 +449,10 @@ export async function economicCenter(ctx) {
     blocks.replaceChildren(card({ title: 'Situação', headingLevel: 2, body: [loading('Carregando a situação da entidade…')] }));
     const scope = scopeNow();
     const query = new URLSearchParams(scope);
-    const [briefing, investigations] = await Promise.allSettled([
+    const [briefing, investigations, twin] = await Promise.allSettled([
       ctx.api(`economic-agent/briefing?${query}`),
-      ctx.api(`economic-investigations?${new URLSearchParams({ organization_id: scope.organization_id, legal_entity_id: scope.legal_entity_id })}`)
+      ctx.api(`economic-investigations?${new URLSearchParams({ organization_id: scope.organization_id, legal_entity_id: scope.legal_entity_id })}`),
+      ctx.api(`economic-twin/di-exposures?${query}`)
     ]);
     if (seq !== briefingSeq) return;
     if (briefing.status === 'rejected') {
@@ -459,13 +461,36 @@ export async function economicCenter(ctx) {
     }
     const b = briefing.value;
     paintSuggestions(b);
-    blocks.replaceChildren(
+    const value = (result) => (result.status === 'fulfilled' ? result.value : null);
+    blocks.replaceChildren(...[
+      firstStepsBlock(scope.legal_entity_id, { twin: value(twin), investigations: value(investigations)?.investigations ?? null, briefing: b }),
       situationBlock(b),
       attentionBlock(b),
       investigationsBlock(investigations, scope.legal_entity_id),
       decisionsBlock(b),
       el('p', { class: 'muted small eco-boundary', text: b.boundary })
-    );
+    ].filter(Boolean));
+  }
+
+  // 0. Primeiros passos: só enquanto falta algo para a Central responder sobre a dívida desta entidade. Cada passo é
+  // comprovado pelo que o servidor devolveu agora; leitura que falhou fica "não verificado". Some quando tudo está feito.
+  const STEP_STATE = { done: ['Feito', 'success'], todo: ['A fazer', 'warning'], unknown: ['Não verificado', 'neutral'] };
+  function firstStepsBlock(entity, facts) {
+    const steps = economicFirstSteps({ entity, ...facts });
+    const progress = economicFirstStepsProgress(steps);
+    if (progress.complete) return null;
+    const status = progress.unknown
+      ? `${progress.done} de ${progress.total} passos comprovados; ${progress.unknown} não puderam ser verificados agora.`
+      : `${progress.done} de ${progress.total} passos comprovados pelo que está registrado.`;
+    return block('first-steps', 'Primeiros passos', status, [
+      el('ol', { class: 'eco-first-steps', role: 'list' }, steps.map((step) => {
+        const [label, tone] = STEP_STATE[step.state];
+        return el('li', { 'data-testid': 'center-first-step', 'data-step': step.key, 'data-state': step.state }, [
+          el('div', { class: 'eco-first-step-head' }, [step.state === 'done' ? el('strong', { text: step.title }) : el('a', { href: ctx.href(step.path), text: step.title }), tag(label, tone)]),
+          mutedText(step.detail)
+        ]);
+      }))
+    ]);
   }
 
   // 1. Situação: o que mudou na economia (eventos materiais do CDI detectados pelo monitor) para esta entidade.
