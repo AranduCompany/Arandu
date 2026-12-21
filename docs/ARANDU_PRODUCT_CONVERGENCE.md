@@ -148,4 +148,6 @@ reais em cada tela. Problemas encontrados e tratados na fatia 8:
   declarado também para a janela do CDI.
 - O roteiro guiado não passava pela Visão do Twin; ganhou o passo "Onde a dívida está exposta ao CDI".
 - Mês em formato técnico nos fatos da Central e choque com zeros técnicos ("1.0000 p.p.") saíram da tela.
+- A origem da missão mostrava o identificador técnico da metodologia e chamava o objetivo "Serviço da dívida" de
+  "Compromissos futuros"; agora usa o nome legível e o mesmo vocabulário da página de Investigações.
 
