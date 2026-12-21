@@ -624,3 +624,40 @@ export function investigationsPanel({ ctx, scope, declared }) {
 
   return { node: root, refresh: showList, showing: () => Boolean(detail), startJourney, openLinked, startFromEvent };
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * Área Investigações (/finance/investigations.html): o mesmo painel de investigações salvas da Central,
+ * como objeto de trabalho próprio. Nada é recalculado aqui; o servidor executa cada etapa.
+ * Aceita ?entidade=&investigacao= (os mesmos parâmetros da Central).
+ */
+export async function economicInvestigationsPage(ctx) {
+  const { loadEntities, entityName } = await import('./entities.js');
+  const { todayIso } = await import('../core.js');
+  const entities = await loadEntities(ctx);
+  ctx.header({ title: 'Investigações econômicas', subtitle: 'Cada investigação guarda objetivo, premissas, etapas executadas pelo servidor, fontes, lacunas e as missões que originou. Nada é decidido por ela.' });
+  const root = el('div', { class: 'stack' });
+  if (!entities.available || !entities.rows.length) {
+    root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'layers', text: 'Uma investigação precisa de uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.' }));
+    return root;
+  }
+  const entitySelect = el('select', { class: 'input', name: 'legal_entity_id' }, entities.rows.map((row) => el('option', { value: row.id, text: entityName(entities, row.id) })));
+  const asOf = el('input', { class: 'input', type: 'date', name: 'as_of', max: todayIso(), value: todayIso() });
+  const scope = () => ({ organization_id: ctx.organization.id, legal_entity_id: entitySelect.value, as_of: asOf.value });
+  const panel = investigationsPanel({ ctx, scope, declared: () => ({}) });
+  const entry = new URLSearchParams(location.search);
+  const wantedEntity = entry.get('entidade');
+  if (wantedEntity && [...entitySelect.options].some((o) => o.value === wantedEntity)) entitySelect.value = wantedEntity;
+  entitySelect.addEventListener('change', () => panel.refresh());
+  asOf.addEventListener('change', () => { if (!panel.showing()) panel.refresh(); });
+  root.append(
+    el('div', { class: 'eco-scope' }, [field({ label: 'Entidade', control: entitySelect }), field({ label: 'Data de corte', control: asOf, hint: 'Novas investigações usam só o que se sabia nesta data.' })]),
+    el('p', { class: 'muted' }, [textSpan('Para perguntar em linguagem natural, use a '), el('a', { href: ctx.href('/finance/economic-center.html'), text: 'Central econômica' }), textSpan('. Para simular choques, use '), el('a', { href: ctx.href('/finance/economic-impact.html'), text: 'Cenários' }), textSpan('.')]),
+    panel.node
+  );
+  const wanted = String(entry.get('investigacao') ?? '').toLowerCase();
+  if (wanted && UUID.test(wanted) && entitySelect.value === wantedEntity) panel.openLinked(wanted, wantedEntity);
+  else panel.refresh();
+  return root;
+}

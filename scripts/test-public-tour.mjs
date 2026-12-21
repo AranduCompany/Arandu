@@ -33,8 +33,8 @@ for (const step of TOUR_STEPS.filter((entry) => entry.case)) {
   const start = html.indexOf(`<section class="tour-step" id="${step.id}"`);
   assert.ok(html.slice(start, html.indexOf('</section>', start)).includes('class="tour-case"'), `${step.id}: sem rótulo de processo`);
 }
-// Cinco áreas, com os rótulos do menu canônico.
-assert.equal(COMPANY_AREAS.length, 5);
+// Seis áreas principais e a secundária, com os rótulos do menu canônico.
+assert.equal(COMPANY_AREAS.filter((area) => !area.secondary).length, 6);
 for (const area of COMPANY_AREAS) assert.ok(html.includes(`<h3>${area.label}</h3>`), `área ausente: ${area.label}`);
 // Entrada: uma ação principal, que leva à visita; classificação explícita.
 assert.equal((entry.match(/btn-primary/g) || []).length, 1, 'entrada com mais de uma ação principal');
@@ -66,4 +66,4 @@ if (existsSync('demo/visita/captures.json')) {
 }
 // Fronteira de build: só o build demonstrativo publica a visita.
 assert.match(readFileSync('vite.config.js', 'utf8'), /demoMode \? \['demo\/index\.html', 'demo\/visita\.html'/);
-console.log(`Visita pública: ${TOUR_STEPS.length} etapas, cinco áreas, comprador e instituição, sem promessas de backend.`);
+console.log(`Visita pública: ${TOUR_STEPS.length} etapas, seis áreas, comprador e instituição, sem promessas de backend.`);

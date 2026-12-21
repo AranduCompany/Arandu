@@ -440,3 +440,37 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
     async openRequested(nextEntity, missionId) { requestedId = missionId; entity = nextEntity; proposeSlot.replaceChildren(); await refresh(missionId); }
   };
 }
+
+const MISSION_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * Área Missões (/finance/missions.html): fila de decisão e missões da entidade, com o mesmo painel usado em
+ * Cenários. Propor exige uma leitura calculada, por isso a proposta continua em Cenários ou numa investigação.
+ * Aceita ?entidade=&missao= (os mesmos parâmetros de Cenários).
+ */
+export async function economicMissionsPage(ctx) {
+  const { loadEntities, entityName } = await import('./entities.js');
+  const entities = await loadEntities(ctx);
+  ctx.header({ title: 'Missões econômicas', subtitle: 'Propostas de ação, decisão humana, execução interna autorizada e verificação do resultado. Nenhuma ação externa ou financeira é executada pelo Arandu.' });
+  const root = el('div', { class: 'stack' });
+  if (!entities.available || !entities.rows.length) {
+    root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'layers', text: 'Missões pertencem a uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.' }));
+    return root;
+  }
+  const entitySelect = el('select', { class: 'input', name: 'legal_entity_id' }, entities.rows.map((row) => el('option', { value: row.id, text: entityName(entities, row.id) })));
+  const panel = missionPanel(ctx, { scope: () => null, entityLabel: (id) => entityName(entities, id), canAdmin: () => Boolean(entities?.canAdmin) });
+  root.append(
+    el('div', { class: 'eco-scope' }, [field({ label: 'Entidade', control: entitySelect })]),
+    el('p', { class: 'muted' }, [textSpan('Uma missão nasce de uma leitura calculada: proponha a partir de '), el('a', { href: ctx.href('/finance/economic-impact.html'), text: 'Cenários' }), textSpan(' ou de uma '), el('a', { href: ctx.href('/finance/investigations.html'), text: 'investigação' }), textSpan('. Tarefas e aprovações da equipe ficam em '), el('a', { href: ctx.href('/finance/tasks.html'), text: 'Tarefas' }), textSpan(' e '), el('a', { href: ctx.href('/finance/approvals.html'), text: 'Aprovações' }), textSpan('.')]),
+    panel.queue,
+    ...panel.nodes
+  );
+  const entry = new URLSearchParams(location.search);
+  const wantedEntity = entry.get('entidade');
+  if (wantedEntity && [...entitySelect.options].some((o) => o.value === wantedEntity)) entitySelect.value = wantedEntity;
+  entitySelect.addEventListener('change', () => panel.onEntity(entitySelect.value));
+  const wanted = String(entry.get('missao') ?? '').toLowerCase();
+  if (wanted && MISSION_UUID.test(wanted) && entitySelect.value === wantedEntity) panel.openRequested(entitySelect.value, wanted);
+  else panel.onEntity(entitySelect.value);
+  return root;
+}

@@ -45,16 +45,31 @@ for (const kind of SEARCH_KINDS) assert.ok(SEARCH_KIND_LABELS[kind], `rótulo au
 // Menu: fonte única (lib/finance/navigation.mjs) para a casca estática e o
 // runtime; nenhuma rota do menu anterior se perde na reorganização em áreas.
 {
-  const { COMPANY_AREAS, PROVIDER_AREAS, areasFor, navItems, locate } = await import('../lib/finance/navigation.mjs');
+  const { COMPANY_AREAS, PRIMARY_AREAS, PROVIDER_AREAS, areasFor, navItems, locate, mobileTabs, homePath } = await import('../lib/finance/navigation.mjs');
   const generator = readFileSync('scripts/generate-finance-pages.mjs', 'utf8');
   const shell = readFileSync('finance/src/shell.js', 'utf8');
   assert.match(generator, /from '\.\.\/lib\/finance\/navigation\.mjs'/);
   assert.match(shell, /from '\.\.\/\.\.\/lib\/finance\/navigation\.mjs'/);
   assert.doesNotMatch(generator, /const COMPANY_NAV/);
   assert.doesNotMatch(shell, /const COMPANY_NAV/);
-  assert.deepEqual(COMPANY_AREAS.map((area) => area.label), ['Meu trabalho', 'Contratações', 'Portfólio financeiro', 'Relacionamentos', 'Governança']);
+  // Seis áreas do ciclo econômico (docs/ARANDU_PRODUCT_CONVERGENCE.md §3) e uma área secundária de operações.
+  assert.deepEqual(PRIMARY_AREAS.map((area) => area.label), ['Central econômica', 'Digital Twin', 'Investigações', 'Cenários', 'Missões', 'Dados e governança']);
+  assert.deepEqual(COMPANY_AREAS.filter((area) => area.secondary).map((area) => area.key), ['operations']);
+  assert.equal(COMPANY_AREAS.at(-1).secondary, true, 'área secundária fica depois das seis principais');
+  // Procurement continua acessível, mas não compete com as áreas principais.
+  for (const key of ['rfqs', 'proposals', 'implementations', 'qualifications', 'performance', 'value']) assert.equal(locate('company', key).area, 'operations', key);
+  assert.equal(homePath('company'), '/finance/economic-center.html');
+  assert.equal(locate('company', 'economicInvestigations').area, 'investigations');
+  assert.equal(locate('company', 'economicMissions').area, 'missions');
+  // Barra do celular: quatro destinos existentes no modo (o sandbox /demo não tem as páginas econômicas).
+  assert.deepEqual(mobileTabs('company'), ['economicCenter', 'portfolio', 'economicMissions', 'approvals']);
+  assert.equal(mobileTabs('company', 'demo').length, 4);
+  for (const key of mobileTabs('company', 'demo')) assert.ok(navItems('company', 'demo').some((item) => item.key === key), `aba sem página no sandbox: ${key}`);
+  assert.deepEqual(mobileTabs('provider'), ['providerHome', 'providerRfqs', 'providerInvite']);
+  // Menu principal (sem a área secundária e itens só do celular) cabe numa tela: no máximo 17 entradas (eram 23 em cinco áreas).
+  assert.ok(PRIMARY_AREAS.flatMap((area) => area.items).filter((item) => !item.mobileOnly).length <= 17);
   // Todas as rotas do menu plano de 21 itens (até a #158) continuam no menu.
-  const previous = ['dashboard', 'rfqs', 'approvals', 'proposals', 'implementations', 'spend', 'performance', 'covenants', 'extractions', 'contracts', 'portfolio', 'value', 'fees', 'opportunities', 'providers', 'qualifications', 'passport', 'tasks', 'notifications', 'settings'];
+  const previous = ['economic-center', 'economic-impact', 'dashboard', 'rfqs', 'approvals', 'proposals', 'implementations', 'spend', 'performance', 'covenants', 'extractions', 'contracts', 'portfolio', 'value', 'fees', 'opportunities', 'providers', 'qualifications', 'passport', 'tasks', 'notifications', 'settings'];
   const paths = navItems('company').map((item) => item.path);
   for (const key of previous) assert.ok(paths.includes(`/finance/${key}.html`), `rota perdida: ${key}`);
   assert.equal(new Set(paths).size, paths.length, 'rota duplicada no menu');
@@ -63,7 +78,7 @@ for (const kind of SEARCH_KINDS) assert.ok(SEARCH_KIND_LABELS[kind], `rótulo au
   assert.ok(navItems('company', 'demo').length < navItems('company').length);
   assert.ok(areasFor('company', 'demo').every((area) => area.items.length));
   // Views internas ficam na área certa (deep links mantêm o contexto).
-  assert.equal(locate('company', 'rfq').area, 'sourcing');
+  assert.equal(locate('company', 'rfq').area, 'operations');
   assert.equal(locate('company', 'newRfq').key, 'rfqs');
   assert.equal(locate('company', 'home').key, 'dashboard');
   assert.equal(locate('provider', 'providerProposal').key, 'providerRfqs');
