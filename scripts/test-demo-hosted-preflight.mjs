@@ -21,7 +21,7 @@ const openapi = (relations) => ({ paths: Object.fromEntries([...relations.map((n
 function fake(over = {}) {
   return fakeWith({ ...over, over });
 }
-function fakeWith({ over = {}, hidden = ['fin_renewal_operations'], relations = allRelations, release = { environment: 'demo', datasource: 'supabase', commit: SHA }, marker = null, organizations = 0, bucket = { public: false }, status = {} } = {}) {
+function fakeWith({ over = {}, hidden = ['fin_renewal_operations'], relations = allRelations, release = { environment: 'demo', datasource: 'supabase', commit: SHA }, marker = null, organizations = 0, bucket = { public: false }, status = {}, schemaVersion = null } = {}) {
   const seen = [];
   const impl = async (url, options = {}) => {
     seen.push(options.method || 'GET');
@@ -36,7 +36,7 @@ function fakeWith({ over = {}, hidden = ['fin_renewal_operations'], relations = 
       const name = u.pathname.slice('/rest/v1/'.length);
       return hidden.includes(name) && relations.includes(name) ? reply({ code: '42501' }, 403) : relations.includes(name) ? reply([]) : reply({ code: '42P01' }, 404);
     }
-    if (u.pathname === '/rest/v1/fin_settings') return reply(u.searchParams.get('key') === 'eq.schema_version' ? [] : marker === null ? [] : [{ value: marker }]);
+    if (u.pathname === '/rest/v1/fin_settings') return reply(u.searchParams.get('key') === 'eq.schema_version' ? (schemaVersion === null ? [] : [{ value: schemaVersion }]) : marker === null ? [] : [{ value: marker }]);
     if (u.pathname === '/rest/v1/fin_demo_workspaces') return reply(Array.from({ length: over.workspaces ?? 0 }, () => ({ status: 'ready' })));
     if (u.pathname === '/rest/v1/fin_organizations') return reply(Array.from({ length: organizations }, (_, i) => ({ id: i })));
     return reply({}, 404);
@@ -176,6 +176,23 @@ await ok('status pós-provisionamento: READY só com dados marcados e 2 workspac
   const sandbox = await runHostedPreflight({ env: env(), plan, fetchImpl: fake({ release: { environment: null, datasource: 'synthetic-fixtures' } }).impl });
   assert.equal(sandbox.layers.app_compiled, 'present'); assert.equal(sandbox.layers.api, 'unexpected');
   assert.equal(sandbox.layers.canonical_runtime, 'sem ARANDU_ENV+synthetic-fixtures', 'HTTP 200 não vira readiness');
+});
+await ok('status: marcador anterior tolerado com só a última migration pendente é READY; mais pendências não', async () => {
+  const { EXPECTED_SCHEMA_VERSION, TOLERATED_PREDECESSOR_SCHEMA } = await import('../lib/finance/pilot-doctor.mjs');
+  if (!TOLERATED_PREDECESSOR_SCHEMA) return;
+  const lastRelations = new Set(plan.at(-1).relations);
+  assert.equal(lastRelations.size, 0, 'a migration tolerada não cria relação nova');
+  const prev = await runHostedPreflight({ env: env(), phase: 'status', plan, fetchImpl: fake({ marker: 'demo', organizations: 4, workspaces: 2, schemaVersion: TOLERATED_PREDECESSOR_SCHEMA }).impl });
+  assert.equal(prev.verdict, 'READY', JSON.stringify(prev.checks));
+  assert.match(prev.checks.find((c) => c.id === 'schema').detail, /marcador anterior tolerado; pendente: docs\/supabase-financial-economic-notifications\.sql/);
+  const exact = await runHostedPreflight({ env: env(), phase: 'status', plan, fetchImpl: fake({ marker: 'demo', organizations: 4, workspaces: 2, schemaVersion: EXPECTED_SCHEMA_VERSION }).impl });
+  assert.equal(exact.verdict, 'READY');
+  const older = plan.at(-3);
+  const olderMarker = (await import('../lib/release-migration-guard.mjs')).finalMarker((await import('node:fs')).readFileSync(older.file, 'utf8'));
+  const behind = await runHostedPreflight({ env: env(), phase: 'status', plan, fetchImpl: fake({ marker: 'demo', organizations: 4, workspaces: 2, schemaVersion: olderMarker }).impl });
+  assert.equal(behind.verdict, 'NOT_READY'); assert(behind.codes.includes('SCHEMA_PENDING'));
+  const seed = await runHostedPreflight({ env: env(), plan, fetchImpl: fake({ schemaVersion: TOLERATED_PREDECESSOR_SCHEMA }).impl });
+  assert(seed.codes.includes('SCHEMA_PENDING'), 'fora da fase status, pendência continua pendência');
 });
 // ---------------------------------------------------------- workflow
 await ok('workflow: só dispatch na main; preflight sem escrita; provisionamento depende de GO e autorização', async () => {

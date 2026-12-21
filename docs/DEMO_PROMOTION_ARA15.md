@@ -100,3 +100,43 @@ esperada no código. Esses dados demonstram partes do fluxo sobre o deployment
 atual, **não** comprovam o inventário completo de schema, um novo candidato,
 bloqueio de atribuição automática, promoção ou rollback. Não houve exercício
 de escrita no domínio. A janela manual permanece bloqueada até essas provas.
+
+## Migration sem janela de incompatibilidade
+
+Readiness (`/api/health?probe=ready`) e o pool (`demo-pool.yml`, código da
+`main`) exigem que o marcador hospedado seja o esperado pelo código. Com
+igualdade exata, qualquer ordem abre uma janela:
+
+- **merge antes da migration**: o pool da `main` falha com `pool_schema_mismatch`
+  até a migration ser aplicada;
+- **migration antes da promoção**: o deployment público, com o código antigo,
+  responde readiness 503 até a promoção.
+
+Quando a migration é só aditiva e o código novo funciona sem ela, o código
+declara `TOLERATED_PREDECESSOR_SCHEMA` (`lib/finance/pilot-doctor.mjs`).
+Readiness, pool e `hosted-preflight --phase=status` aceitam então o marcador
+anterior, e só com a última migration pendente. O doctor e o executor de
+release continuam exatos. Um teste exige que a tolerância seja `null` ou o
+marcador anterior à última migration do manifesto. Assim, a próxima migration
+obriga a revê-la.
+
+Ordem, com cada passo hospedado autorizado à parte pelo proprietário:
+
+1. Merge da PR da migration. Nada hospedado muda. O pool segue no marcador
+   anterior.
+2. CI de push verde no SHA da `main`. Build da Demo desse SHA, sem promoção.
+3. Smoke na URL imutável: SHA certo, readiness 200 e preflight de status
+   `READY` com "marcador anterior tolerado; pendente: <migration>".
+4. **Promoção** do candidato (mudança de alias). A Demo pública passa a rodar o
+   código novo sobre o schema antigo.
+5. **Migration** pelo `demo-release.yml` (`plan` → `rehearse` → `apply`). O
+   guard transacional confirma o marcador anterior. Readiness e pool continuam
+   verdes antes, durante e depois.
+6. Doctor GO no marcador novo, preflight `READY` sem pendência, jornada real da
+   capability nova e verificação do alias (fase `activation` ou `before-hook`).
+
+Rollback sem janela: se o `apply` falhar, a transação não grava nada e o código
+publicado tolera o marcador. Se a capability falhar depois, o rollback SQL volta
+ao marcador anterior, que o código publicado aceita. Voltar o alias para o
+deployment anterior só depois do rollback SQL, porque o código antigo exige o
+marcador antigo.
