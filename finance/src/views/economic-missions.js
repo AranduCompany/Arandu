@@ -448,7 +448,7 @@ const MISSION_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 /**
  * Área Missões (/finance/missions.html): fila de decisão e missões da entidade, com o mesmo painel usado em
  * Cenários. Propor exige uma leitura calculada, por isso a proposta continua em Cenários ou numa investigação.
- * Aceita ?entidade=&missao= (os mesmos parâmetros de Cenários).
+ * Aceita ?entidade=&missao= (os mesmos parâmetros de Cenários) e ?missao= sozinha (link de aviso).
  */
 export async function economicMissionsPage(ctx) {
   const { loadEntities, entityName } = await import('./entities.js');
@@ -473,6 +473,16 @@ export async function economicMissionsPage(ctx) {
   entitySelect.addEventListener('change', () => panel.onEntity(entitySelect.value));
   const wanted = String(entry.get('missao') ?? '').toLowerCase();
   if (wanted && MISSION_UUID.test(wanted) && entitySelect.value === wantedEntity) panel.openRequested(entitySelect.value, wanted);
-  else panel.onEntity(entitySelect.value);
+  else if (wanted && MISSION_UUID.test(wanted) && !wantedEntity) {
+    // Link de aviso (Notificações): só a missão. A entidade vem do detalhe lido sob o acesso do usuário; fora do escopo
+    // ou indisponível, a página abre na entidade padrão sem a missão.
+    ctx.api(`economic-missions?${new URLSearchParams({ organization_id: ctx.organization.id, mission_id: wanted })}`)
+      .then(({ mission }) => {
+        const owner = String(mission?.legal_entity_id ?? '');
+        if (mission?.id && [...entitySelect.options].some((o) => o.value === owner)) { entitySelect.value = owner; return panel.openRequested(owner, wanted); }
+        return panel.onEntity(entitySelect.value);
+      })
+      .catch(() => panel.onEntity(entitySelect.value));
+  } else panel.onEntity(entitySelect.value);
   return root;
 }

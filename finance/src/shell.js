@@ -287,6 +287,9 @@ export function installCommandCenter(ctx, trigger) {
 // ------------------------------------------------------ notificações
 export const NOTIFICATION_META = Object.freeze({
   approval_requested: { label: 'Aprovação', icon: 'checkCircle', priority: 0, tone: 'warning' },
+  economic_mission_proposed: { label: 'Missão econômica', icon: 'scale', priority: 0, tone: 'warning' },
+  economic_mission_decided: { label: 'Missão econômica', icon: 'checkCircle', priority: 2, tone: 'info' },
+  economic_mission_closed: { label: 'Missão econômica', icon: 'flag', priority: 3, tone: 'neutral' },
   policy_exception_requested: { label: 'Exceção', icon: 'alert', priority: 0, tone: 'warning' },
   policy_exception_decided: { label: 'Exceção', icon: 'checkCircle', priority: 2, tone: 'info' },
   mention: { label: 'Menção', icon: 'at', priority: 1, tone: 'accent' },
@@ -317,6 +320,7 @@ export function notificationHref(ctx, row) {
   }
   if (row.object_type === 'contract') return ctx.href(`/finance/contracts.html?abrir=contrato#contract-${id}`);
   if (row.object_type === 'task') return ctx.href(`/finance/tasks.html#task-${id}`);
+  if (row.object_type === 'economic_mission') return ctx.href(`/finance/missions.html?missao=${id}`);
   return ctx.href('/finance/notifications.html');
 }
 

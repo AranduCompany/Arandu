@@ -1,0 +1,72 @@
+import {test,expect} from '@playwright/test';
+
+// Avisos econômicos (financial-economic-notifications-1) na interface: o aviso de missão aparece com o rótulo de
+// missão econômica, sem identificador na tela, e o link leva à missão certa mesmo sem a entidade no endereço (a página
+// lê o detalhe sob o acesso do usuário). Os destinatários e a preferência são provados no PostgreSQL real
+// (tests/database/financial-economic-notifications.sql). API simulada; dados sintéticos.
+
+const ORG='00000000-0000-4000-8000-000000000001';
+const ENT_A='00000000-0000-4000-8000-0000000000e1';
+const ENT_B='00000000-0000-4000-8000-0000000000e2';
+const MISSION='00000000-0000-4000-8000-0000000000a9';
+const ME='00000000-0000-4000-8000-0000000000c1';
+const UUID=/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+const mission={id:MISSION,organization_id:ORG,legal_entity_id:ENT_B,kind:'debt_service_review',state:'proposed',version:1,
+  objective:'Revisar a dívida indexada ao CDI (fixture)',origin:{},inputs:{},as_of:'2026-06-30',plan:{objective:'Revisar a dívida indexada ao CDI (fixture)'},
+  plan_hash:'c'.repeat(64),materiality:{},proposed_by:'00000000-0000-4000-8000-0000000000c2',proposed_at:'2026-06-30T10:00:00Z',created_at:'2026-06-30T10:00:00Z'};
+const notice={id:'00000000-0000-4000-8000-0000000000d1',event_type:'economic_mission_proposed',object_type:'economic_mission',object_id:MISSION,
+  title:'Missão econômica para decidir',body:'Uma missão econômica aguarda decisão. Abra a missão para ver a leitura e o plano. Aprovar autoriza só a tarefa interna do plano.',
+  created_at:new Date(Date.now()-3600_000).toISOString(),read_at:null};
+
+async function setup(page,{detailStatus=200}={}){
+  const seen=[];
+  await page.route('**/api/finance/**',async route=>{
+    const request=route.request();
+    const url=new URL(request.url());
+    const path=url.pathname.replace('/api/finance/','');
+    seen.push(`${request.method()} ${path}?${url.searchParams}`);
+    let data={rows:[]};
+    if(path==='organizations')data={rows:[{id:ORG,kind:'BUYER',legal_name:'Empresa Teste Ltda'}]};
+    if(path==='overview')data={organization:{id:ORG,kind:'BUYER',legal_name:'Empresa Teste Ltda'},providers:[],contracts:[],rfqs:[],tasks:[]};
+    if(path==='members')data={rows:[{user_id:ME,role:'finance_manager'}],viewer_id:ME};
+    if(path==='entities')data={rows:[{id:ENT_A,name:'Controladora',legal_name:'Controladora Ltda',status:'active'},{id:ENT_B,name:'Logística',legal_name:'Logística Ltda',status:'active'}],scope:'group',can_admin:false,base_currency:'BRL'};
+    if(path==='notifications'&&request.method()==='GET')data={rows:[notice]};
+    if(path==='economic-missions'&&url.searchParams.get('mission_id')){
+      if(detailStatus!==200)return route.fulfill({status:detailStatus,contentType:'application/json',body:JSON.stringify({ok:false,error:'mission_not_found'})});
+      data={mission,events:[],task:null,outcome:null};
+    }
+    else if(path==='economic-missions'&&url.searchParams.get('legal_entity_id')===ENT_B)data={rows:[mission]};
+    await route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,...data})});
+  });
+  return seen;
+}
+
+test('aviso de missão econômica: rótulo próprio, sem identificador, e o link abre a missão na entidade dela',async({page})=>{
+  const seen=await setup(page);
+  await page.goto('/finance/notifications.html');
+  const main=page.locator('#main');
+  const item=main.locator('a.notice',{hasText:'Missão econômica para decidir'});
+  await expect(item).toBeVisible();
+  await expect(item).toContainText('Missão econômica ·');
+  expect(await main.innerText()).not.toMatch(UUID);
+  expect(await item.getAttribute('href')).toContain(`/finance/missions.html?missao=${MISSION}`);
+  await page.goto(`/finance/missions.html?missao=${MISSION}`);
+  await expect(page.locator('select[name="legal_entity_id"]')).toHaveValue(ENT_B);
+  await expect.poll(()=>seen.some((s)=>s.startsWith('GET economic-missions?')&&s.includes(`mission_id=${MISSION}`))).toBe(true);
+  await expect(page.locator('#main').getByText('Revisar a dívida indexada ao CDI (fixture)').first()).toBeVisible();
+});
+
+test('link de aviso para missão fora do acesso abre a página na entidade padrão, sem a missão',async({page})=>{
+  await setup(page,{detailStatus:404});
+  await page.goto(`/finance/missions.html?missao=${MISSION}`);
+  await expect(page.locator('select[name="legal_entity_id"]')).toHaveValue(ENT_A);
+  await expect(page.locator('#main').getByText('Revisar a dívida indexada ao CDI (fixture)')).toHaveCount(0);
+});
+
+test('preferências listam os três avisos econômicos',async({page})=>{
+  await setup(page);
+  await page.goto('/finance/settings.html');
+  for(const label of ['Missão econômica para decidir','Missão econômica que propus foi decidida','Missão econômica encerrada'])
+    await expect(page.getByRole('checkbox',{name:`${label} no aplicativo`})).toBeAttached();
+});
