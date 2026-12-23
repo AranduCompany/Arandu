@@ -1,6 +1,6 @@
 # Arandu — Panorama competitivo e mapa de diferenciação
 
-**Versão:** 1.1 — 13/10/2026 (incremento: §7) · **Normativo?** Não. É insumo da Guideline v3.3 (§35–§36) e deve ser revisado a cada trimestre (§36.16 da guideline).
+**Versão:** 1.2 — 23/12/2026 (incremento: §8) · **Normativo?** Não. É insumo da Guideline v3.3 (§35–§36) e deve ser revisado a cada trimestre (§36.16 da guideline).
 
 ## Método e limites
 
@@ -74,7 +74,7 @@
 
 ## 4. Mapa de diferenciação do Arandu
 
-**Nenhum concorrente observado trata o produto financeiro corporativo (crédito, adquirência, garantias, tarifas bancárias, covenants) como objeto de procurement com ciclo de vida.** Suites S2P tratam fornecedores genéricos; ferramentas de SaaS spend dependem de benchmark agregado; TMS cuida de caixa e pagamentos; marketplaces brasileiros intermediam crédito com remuneração por sucesso.
+**Na rodada de 11/10/2026, nenhum dos concorrentes de §1 tratava o produto financeiro corporativo (crédito, adquirência, garantias, tarifas bancárias, covenants) como objeto de procurement com ciclo de vida.** A rodada de 23/12/2026 (§8) encontrou empresas que já vendem controle de dívida e de covenants no Brasil e na Europa; a frase vale só para o recorte de procurement e não sustenta alegação de exclusividade. Suites S2P tratam fornecedores genéricos; ferramentas de SaaS spend dependem de benchmark agregado; TMS cuida de caixa e pagamentos; marketplaces brasileiros intermediam crédito com remuneração por sucesso.
 
 | Eixo | Arandu (estado real, ver matriz) | Mercado | Decisão |
 | --- | --- | --- | --- |
@@ -111,3 +111,33 @@ Kyriba, Trovata (dados bancários/tarifas), Nexxera (adquirência, conciliação
 | SAP Ariba, help "Bid analysis" | página renderizada só por JavaScript; conteúdo não lido pela ferramenta | não verificada | proprietária | — | nenhuma conclusão registrada |
 
 Observação de produto que virou código nesta rodada (padrão comum a suites de procurement e CLM: valor extraído e revisado por pessoa reaproveitado no registro, sem redigitar): fatos confirmados de documentos do contrato preenchem os termos estruturados com origem visível (`docs/FINANCIAL_DOCUMENT_INTELLIGENCE.md`). Hipótese, não medida: reduz redigitação de 5–7 termos por contrato importado com documento revisado.
+
+## 8. Incremento de 23/12/2026 — inteligência econômica, planejamento e tesouraria
+
+Observado por busca em páginas públicas (trechos indexados das páginas citadas, sem trial nem área autenticada). São alegações dos fornecedores. A data de cada linha é 23/12/2026. "Não encontrado" é resultado da busca, não prova de que a capacidade não existe.
+
+| Empresa | Capacidade observada | Problema que resolve | Aderência ao ICP (CFO e tesouraria de médias e grandes no Brasil) | Sobreposição com o Arandu | Lacuna do Arandu | Diferença a comprovar | Evidência · confiança |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Palantir (Ontology) | objetos, vínculos e ações governadas; cenário como sandbox de uma mudança; registro das decisões | operar decisões sobre um modelo digital da organização | parcial: plataforma ampla, exige modelagem | Twin, cenários, missões | integração com sistemas externos e escala | domínio de dívida pronto, sem projeto de modelagem | [ontologia](https://www.palantir.com/docs/foundry/ontology/overview), [plataforma](https://www.palantir.com/docs/foundry/platform-overview/overview) · alta |
+| Celonis | grafo de processos orientado a objetos; motor que coordena agentes, tarefas humanas e automações | ver e corrigir processos entre sistemas | parcial: processo operacional, não dívida | ciclo detectar → agir → medir | conectores e dados de processo | impacto econômico de contratos financeiros | [grafo](https://www.celonis.com/news/article/celonis-process-intelligence-graph-provides-a-common-language-for-enterprise-process-performance) · média |
+| Aera | recomendação, aprovação, escrita no sistema de origem e memória com impacto esperado e real | fechar o ciclo da decisão | parcial: foco observado em cadeia de suprimentos | missões, cronologia, reavaliação | efeito econômico medido; o Arandu hoje diz "não comprovado" | verificação sem atribuir benefício por presunção | [tecnologia](https://www.aeratechnology.com/aera-decision-cloud/), [modelo de decisão](https://www.aeratechnology.com/decision-data-model/) · média |
+| Pigment | planejamento com cenários e agentes de análise, planejamento e modelagem | orçamento e previsão entre áreas | alta em FP&A, baixa em dívida | cenários, agente | modelagem livre, colaboração em plano | cláusula e cronograma do contrato como fonte do cálculo | [plataforma](https://www.pigment.com/platform), [agentes](https://www.pigment.com/blog/ai-agents-announcement) · média |
+| Workday Adaptive | cenários ilimitados separados da base, agente que explica variação e volta à transação | orçamento e previsão | alta em grandes | cenários e rastreabilidade | versões de plano, junção de cenário à base | idem Pigment | [cenários](https://www.workday.com/en-ca/products/adaptive-planning/financial-planning/scenario-planning.html) · média |
+| HighRadius | tesouraria com agentes de previsão de caixa; acompanha fluxos de dívida e linhas de crédito | previsão de caixa e contas a receber | média: grandes empresas | compromissos de dívida | caixa e entradas não existem no Arandu | leitura do contrato e covenants (não encontrados nas páginas) | [caixa](https://www.highradius.com/product/treasury-management-software/cash-management/) · média |
+| Embat | empréstimos, arrendamentos e linhas em uma carteira; cronograma que recalcula na mudança da taxa; vencimentos na previsão de caixa; agente com permissão do usuário | tesouraria de médias empresas europeias | alta no perfil; presença no Brasil não encontrada | **alta**: dívida, vencimentos, covenants em caso de cliente, agente | conexão bancária, caixa, lançamento contábil | ciclo governado até a verificação; índices brasileiros | [risco](https://www.embat.io/financial-risk-management), [caso SeQura](https://www.embat.io/success-stories/sequra) · média |
+| Kyriba | risco de câmbio, dívida, investimento e juros; agente com política, fonte e aprovação | tesouraria enterprise | alta em grandes | dívida, câmbio, aprovação humana | conectividade, pagamentos, hedge | não competir em TMS; usar como fonte | [tesouraria](https://www.kyriba.com/products/treasury/), [agente](https://www.kyriba.com/blog/agentic-ai-tai-launch/) · média |
+| Laqus (BR) | controle de dívida, aplicações e derivativos com projeção, vencimentos e hedge accounting; produto de covenants com cláusulas, responsáveis, alertas e histórico; integração com SAP | controle de dívida e obrigações | **alta** | **a maior encontrada**: vencimentos, covenants, projeção | contabilização, derivativos, integração com ERP, tempo de mercado | choque → operação afetada → investigação → missão → reavaliação no mesmo registro | [dívida](https://laqus.com.br/servicos/controle/controle-da-divida), [covenants](https://www.laqus.com.br/servicos/controle/controle-das-obrigacoes) · média |
+| Lever Fin | empresa ou produto não localizado em duas buscas | — | — | — | — | nenhuma conclusão | sem fonte · não verificada |
+| Quantitus (BR) | consultoria de derivativos, hedge e valor justo; software não encontrado | risco de mercado em financiamentos | alta como serviço | análise de risco | precificação de derivativos | software recorrente, não serviço | [perfil](https://br.linkedin.com/company/quantitus) · baixa |
+| Accountfy (BR) | consolidação contábil, orçamento, relatórios e demonstrações | fechamento e FP&A | alta | relatório executivo | consolidação e demonstrações; fora do escopo (não é ERP) | relatório parte do contrato, com lacunas declaradas | [KPMG](https://kpmg.com/br/pt/home/servicos/aliancas-estrategicas-kpmg/accountfy-kpmg.html), [B2B Stack](https://www.b2bstack.com.br/product/accountfy) · baixa, fontes de terceiros |
+| Oxford Economics | modelo macroeconômico global e cenários com probabilidades, por portal, planilha e API | hipótese macro | média: insumo, não aplicação | cenários | previsão macro; o Arandu não faz previsão | aplicar a hipótese à dívida registrada | [modelo](https://www.oxfordeconomics.com/service/subscription-services/macro/global-economic-model/), [cenários](https://www.oxfordeconomics.com/subscriptions/global-scenarios-service/) · alta |
+| Datanomik (BR/LatAm) | tesouraria multibanco e iniciação de pagamento autorizada | conexão bancária e conciliação | alta | baixa | dado bancário automático | não mover dinheiro; possível fonte de dados | [Finsiders](https://finsidersbrasil.com.br/reportagem-exclusiva-fintechs/datanomik-quer-ser-piloto-automatico-de-tesourarias-de-empresas-da-economia-real/) · média |
+| Trovata | caixa por API bancária, previsão e agentes por agenda, gatilho ou regra | visibilidade de caixa | média | agentes e alertas | conexão bancária | idem Datanomik | [plataforma](https://trovata.io/platform-overview) · média |
+
+### O que isso muda
+
+1. **Carteira de dívida, vencimentos e covenants são o mínimo da categoria**, não diferenciação: Laqus e Embat já vendem. Não anunciar como exclusivo.
+2. **A hipótese de diferenciação é o ciclo inteiro no mesmo registro**: evento → operação afetada → impacto calculado → investigação → decisão com segregação → efeito conferido → reavaliação. O código existe; falta comprovar valor com cliente.
+3. **Dependências que limitam a comparação:** caixa e entradas, conexão com ERP e banco, derivativos. Sem elas, o Arandu diz que não sabe; não estima.
+4. **Escrita em sistema externo** (Palantir, Aera, Celonis) fica fora: a missão do Arandu cria só trabalho interno.
+5. **Fontes possíveis, não concorrentes diretos:** Oxford Economics (hipótese macro), Datanomik, Trovata e Kyriba (dado bancário). Nenhuma está contratada.
