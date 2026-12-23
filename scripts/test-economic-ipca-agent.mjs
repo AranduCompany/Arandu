@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
-import { handleFinanceEconomicAgent } from '../lib/api/domains/finance-economic-agent.mjs';
+import { declaredContext, handleFinanceEconomicAgent, impactBody } from '../lib/api/domains/finance-economic-agent.mjs';
+import { prepareEconomicImpact } from '../lib/api/domains/finance-economic-twin.mjs';
 import * as h from '../tests/support/economic-agent-harness.mjs';
 
 // Canal IPCA no Economic Agent: ferramentas, cobertura, proveniência, hipóteses declaradas e abuso.
@@ -214,5 +215,39 @@ for (const bad of [
   const r = await ask({ ...base, messages: msg('CDI 12 13 99 IPCA 5 1 4 simule') }, p);
   assert.ok(!r.trace.some((t) => t.status === 'ok'), JSON.stringify(bad)); assert.equal(r.blocks.length, 0);
 } ok();
+
+// 13. Uma observação CDI para todos os cenários; dois dias de vencimento no
+// mesmo mês devem contribuir ambos ao delta da janela comum.
+seed({ second: false });
+{
+  const premises = {
+    [h.FAC_CDI]: h.PREMISES,
+    [h.FAC_CDI2]: { ...h.PREMISES, startDate: h.PREMISES.startDate.slice(0, 8) + '15' }
+  };
+  const scenarios = [{ label: 'Base', shock_pp: '0', ipca_annual_pct: '5' }, { label: 'Alta', shock_pp: '2', ipca_annual_pct: '8' }];
+  let data;
+  const provider = h.scriptedProvider([h.toolCall('compare_multifactor_scenarios', { scenarios }),
+    input => { data = h.lastToolResult(input).data; return h.answer('Comparação lida.'); }]);
+  await ask({ ...base, messages: msg('CDI sobe 2 p.p. e IPCA passa de 5% a 8% ao ano.'), declared: { premises } }, provider);
+  assert.equal(state.sent.filter(entry => entry.url.includes('bcdata.sgs.12/dados')).length, 1);
+  assert.equal(data.aggregation.methodology, 'multifactor-service-common-months-v2');
+  assert.equal(data.aggregation.currency, 'BRL');
+  assert.equal(data.aggregation.as_of, TODAY);
+  const { project } = await prepareEconomicImpact('user-jwt', {
+    org: ORG, entity: ENT, asOf: TODAY, body: impactBody(declaredContext({ premises }), '0')
+  });
+  const nominal = project('0').maturities;
+  const higher = project('2').maturities;
+  const selected = new Set(data.aggregation.months);
+  const inWindow = rows => rows.filter(row => selected.has(row.period_end.slice(0, 7)));
+  assert.ok(inWindow(nominal).length > selected.size, 'fixture contém dois vencimentos distintos no mesmo mês');
+  const sum = rows => inWindow(rows).reduce((total, row) => total + BigInt(row.alternative_installment.replace('.', '')), 0n);
+  const cdi = BigInt(data.aggregation.scenarios[1].cdi_delta.replace('.', ''));
+  const ipca = BigInt(data.aggregation.scenarios[1].ipca_delta.replace('.', ''));
+  assert.equal(cdi, sum(higher) - sum(nominal));
+  assert.equal(BigInt(data.aggregation.scenarios[1].total_delta.replace('.', '')), cdi + ipca);
+  assert.equal(data.aggregation.scenarios[0].total_delta, '0.00');
+  ok();
+}
 
 console.log(`test-economic-ipca-agent: ok (${n} grupos de verificação, adapter de teste)`);
