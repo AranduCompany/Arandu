@@ -47,7 +47,7 @@ test('fila de documentos: estado, revisão pendente e origem; extrair não é de
   await page.getByRole('button', { name: 'Aplicar filtros' }).click();
   await expect.poll(() => calls.filter((c) => c.path === 'extractions').at(-1)?.query.schema_key).toBe('credit_proposal');
   for (const banned of [/recomend/i, /melhor proposta/i, /vencedor/i]) await expect(page.getByText(banned)).toHaveCount(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('extração: documento, tipo e leitor enviados ao servidor', async ({ page }) => {

@@ -98,7 +98,7 @@ for (const role of ['admin', 'finance_manager', 'analyst', 'approver', 'viewer']
 }
 
 async function noHorizontalOverflow(page) {
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 }
 
 test('portfólio por moeda: limites, ausência explícita, vencimentos e fronteira declarada', async ({ page }) => {

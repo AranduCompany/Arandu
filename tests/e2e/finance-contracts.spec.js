@@ -50,7 +50,7 @@ async function mockSession(page, { providers = [{ id: PROVIDER, name: 'Banco Car
 }
 
 async function noHorizontalOverflow(page) {
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 }
 
 test('contrato da carteira: termos vigentes, histórico com diff e marco recorrente', async ({ page }) => {

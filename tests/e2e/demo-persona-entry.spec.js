@@ -14,7 +14,7 @@ test('persona entry is server-driven and names render as text',async({page})=>{
  await panel.locator('[data-persona="juliana"]').click();
  await expect(panel.getByRole('status')).toHaveText('Demonstração indisponível.');
  expect(await page.evaluate(()=>window.personaXss)).toBeUndefined();
- expect(await page.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth)).toBeLessThanOrEqual(1);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 test('no persona capability keeps standard account login',async({page})=>{
  await page.route('**/api/auth/demo-personas',r=>r.fulfill({status:404,body:'{}'}));
@@ -125,7 +125,7 @@ test('entrada da Demo: recusas e queda de rede não dizem que entrou e liberam a
   await juliana.click();
   await expect(status).toHaveAttribute('data-tone', 'error');
   await expect(page).toHaveURL(/login\.html/);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('entrada da Demo: persona nova do servidor aparece com nome e cargo, sem jornada inventada', async ({ page }) => {
@@ -262,7 +262,7 @@ test('roteiro guiado: passos em ordem, cada um entra como a persona e abre a tel
   // A narrativa principal é econômica; a renegociação é complementar.
   await expect(tour.locator('[data-tour-step]').first()).toContainText('O que mudou e o que pede decisão');
   await expect(tour.locator('[data-tour-step]', { hasText: 'renegociar' })).toContainText('Complementar');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   await tour.locator('[data-tour-step="1"]').click();
   await page.waitForURL('**/finance/economic-center.html');
   expect(posts).toEqual([{ persona: 'juliana' }]);
@@ -302,7 +302,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await expect(page.locator('#acesso h2')).toHaveText('Veja o que uma mudança no CDI faz com a dívida de uma empresa.');
     await expect(page.locator('#acesso')).not.toContainText('piloto');
     await expect(page.locator('.hero .actions a').first()).toHaveText('Entrar na demonstração');
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     await page.route('**/api/auth/demo-personas', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, personas: SERVER_PERSONAS }) }));

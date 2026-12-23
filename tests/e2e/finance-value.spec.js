@@ -39,7 +39,7 @@ test('valor separado por tipo e moeda, filtros no servidor, detalhe com baseline
   await expect(dialog.getByText(/Metodologia v1/)).toBeVisible();
   await expect(dialog.getByRole('heading',{name:'Contrato de destino · versão 2'})).toBeVisible();
   await expect(dialog.getByText(/EVIDENCE-TEST/)).toBeVisible();
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 test('viewer não recebe ações materiais',async({page})=>{
   await setup(page,{role:'viewer'});await page.goto('/finance/value.html');

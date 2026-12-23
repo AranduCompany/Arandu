@@ -49,7 +49,7 @@ test('worklist explica fato, regra, fonte, prazo e ação possível; filtros no 
   await expect.poll(() => calls.filter((c) => c.path === 'opportunities').at(-1)?.query.status).toBe('open');
   expect(calls.filter((c) => c.path === 'opportunities').at(-1).query.due_before).toBe('2026-04-01');
   for (const banned of [/recomend/i, /melhor banco/i, /cobrança indevida/i]) await expect(page.getByText(banned)).toHaveCount(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('detalhe com regra e histórico; revisão com revisor; RFQ só com confirmação', async ({ page }) => {

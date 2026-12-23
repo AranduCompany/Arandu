@@ -236,7 +236,7 @@ test('agenda da organização na Central lista pendências e abre a instituiçã
   await expect(agenda.locator('[data-crm="activity"]')).toHaveCount(1);
   await agenda.getByRole('button', { name: 'Abrir relacionamento com Atlas Bank' }).click();
   await expect(page.getByRole('dialog', { name: 'Atlas Bank' })).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('agenda da organização filtra por instituição, responsável e itens sem prazo', async ({ page }) => {

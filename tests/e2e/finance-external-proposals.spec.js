@@ -68,7 +68,7 @@ test('fonte externa: decisão interna, confirmação persistida e vínculo contr
   await expect.poll(()=>calls.filter(c=>c.path==='external-proposals/contract').length).toBe(1);
   expect(calls.find(c=>c.path==='external-proposals/contract').body).toMatchObject({id:X1,expected_version:1,rfq_revision:1,confirmed_contract_record:true,expected_contract_version:1});
   await expect(page.getByRole('link',{name:'Abrir ciclo de vida do contrato'})).toBeVisible();
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
   await page.screenshot({path:`reports/external-decision-${testInfo.project.name}.png`,fullPage:true});
 });
 
@@ -121,7 +121,7 @@ test('proposta ainda não conferida não permite escolher ou contratar', async (
   await dialog.getByRole('button', { name: 'Confirmar conferência' }).click();
   await expect.poll(() => calls.find((c) => c.path === 'external-proposals/confirm')?.body).toEqual({ id: X1, expected_version: 1, reason: 'Conferido contra o e-mail original do gerente.', material_reviewed: true, document_read: false });
   expect(calls.some((c) => /external-proposals\/(decision|contract)/.test(c.path))).toBe(false);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('analista registra mas não confere; leitor não vê ações de escrita', async ({ page }) => {
