@@ -133,6 +133,10 @@ export function balanceForm(ctx, facility) {
   } });
 }
 
+/** Pagamento de uma operação já escolhida, aberto pelo endereço (`?acao=registrar-pagamento`). */
+export const registerPayment = (ctx, facility) => import('./portfolio-payments.js').then((m) => m.paymentForm(ctx, { operations: [{ facility_id: facility.id, operation: facility.name, currency: facility.currency }],
+  onSaved: () => { resolving = null; ctx.reload(); } }));
+
 export function scheduleForm(ctx, entities, facilities, facility) {
   const rows = el('div', { class: 'schedule-rows' });
   const addRow = () => {

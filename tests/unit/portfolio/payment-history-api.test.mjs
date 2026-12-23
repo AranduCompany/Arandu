@@ -53,3 +53,20 @@ test('recorte: período fora da lista, corte passado, método e entidade alheia 
   await assert.rejects(call({ legal_entity_id: '00000000-0000-4000-8000-00000000dead' }), (e) => e.status === 404);
   await assert.rejects(call({}, 'POST'), (e) => e.status === 405);
 });
+
+test('pagamentos de uma operação: lidos pela operação que a pessoa enxerga; cronograma que falha volta nulo', async () => {
+  const get = async (id) => {
+    const req = Object.assign(Readable.from([]), { method: 'GET', url: `/api/finance/facility-payments?facility_id=${id}`, headers: {} });
+    const res = { setHeader() {}, end(value) { this.payload = JSON.parse(value); } };
+    await handleFinance(req, res, 'facility-payments', h.deps);
+    return res.payload;
+  };
+  const id = h.state.facilities[0].id;
+  h.state.payments = [payment()];
+  const out = await get(id);
+  assert.deepEqual([out.facility.id, out.rows.length, out.rows[0].informed_total], [id, 1, '110.00']);
+  assert.ok(h.state.sent.some((e) => e.url.includes('/fin_facility_payments') && e.url.includes(`facility_id=eq.${id}`) && e.url.includes('organization_id=eq.')));
+  h.state.failTable = 'fin_facility_repayments';
+  assert.equal((await get(id)).open, null);
+  await assert.rejects(get('nada'), (e) => e.status === 400);
+});

@@ -8,6 +8,7 @@ import { operationRows } from '../../../lib/finance/portfolio-view.mjs';
 import { contextPanel, definitionList, lazySection, recordButton, recordLink, recordRows } from './context-panel.js';
 import { currentPeriods, obligationState } from './record/covenant-shared.js';
 import { graphContextCard } from './graph-context.js';
+import { paymentsSection } from './portfolio-payments.js';
 import { entityName, loadEntities } from './entities.js';
 import { SOURCES, amount, rateText } from './portfolio-shared.js';
 
@@ -27,10 +28,10 @@ export async function readRecord(ctx, { id }, panel) {
   const row = operationRows({ facilities: result.facilities, balances: result.balances, windows: result.views.refinancing_windows, reviewDue: result.views.review_due }).find((item) => item.id === id);
   if (!row) throw Object.assign(new Error('Operação não encontrada.'), { code: 'record_not_found' });
   const run = (fn) => () => import('./portfolio-forms.js').then(fn).catch(toastError);
-  return operationView(ctx, { row, entities, result, manage: ctx.can('edit_profile'), run, close: panel.close });
+  return operationView(ctx, { row, entities, result, manage: ctx.can('edit_profile'), run, close: panel.close, onSaved: panel.saved });
 }
 
-function operationView(ctx, { row, entities, result, manage, run, close }) {
+function operationView(ctx, { row, entities, result, manage, run, close, onSaved = null }) {
   const { facility, last, snapshots } = row;
   const money = (value, digits = 2) => amount(value, facility.currency, digits);
   const schedule = (result.debt_schedule?.items ?? []).find((item) => item.facility_id === facility.id);
@@ -70,6 +71,7 @@ function operationView(ctx, { row, entities, result, manage, run, close }) {
         payments.length ? list(payments.slice(0, PAYMENTS_SHOWN).map((item) => [formatDate(item.due_on), money(item.principal)])) : mutedText((schedule?.reasons ?? []).map((code) => SCHEDULE_COVERAGE[code]).filter(Boolean).join(' ') || 'Nenhuma parcela futura registrada.'),
         payments.length > PAYMENTS_SHOWN ? mutedText(`Mais ${plural(payments.length - PAYMENTS_SHOWN, 'parcela', 'parcelas')} até ${formatDate(payments.at(-1).due_on)}.`) : null,
         manage ? el('div', { class: 'context-links' }, [button(payments.length ? 'Atualizar cronograma' : 'Registrar cronograma', { size: 'sm', variant: 'ghost', onClick: form((m) => m.scheduleForm(ctx, entities, result.facilities, facility)) })]) : null] } : null,
+      paymentsSection(ctx, facility, { onSaved }),
       facility.contract_id ? lazySection('Covenants do contrato', { testid: 'record-obligations', empty: 'Nenhum covenant ou obrigação registrado no contrato desta operação.',
         read: () => ctx.api(`contract-detail?id=${encodeURIComponent(facility.contract_id)}&section=obligations`),
         render: ({ rows }) => (rows.length ? recordRows(currentPeriods(rows).map((p) => [recordLink(ctx, 'covenant', p.id, p.title), tag(...obligationState(p.facts?.status)), `Prazo ${formatDate(p.due_on)}`])) : null) }) : null,

@@ -2,7 +2,7 @@
 // a divisão por operação e as tarifas observadas. Tudo vem de spend/history (lib/finance/payment-history.mjs); aqui nada é
 // recalculado. A lista de lançamentos de gasto continua na última aba.
 import { el, formatDate, icon, moneyIn, plural, textSpan } from '../core.js';
-import { button, card, emptyState, errorState, field, linkButton, loading, mutedText, tabs, tag } from '../ui.js';
+import { button, card, emptyState, errorState, field, linkButton, loading, mutedText, tabs, tag, toastError } from '../ui.js';
 import { economicEntitySelect, loadEntities } from './entities.js';
 import { renderBlock } from './economic-blocks.js';
 import { ledgerPage } from './ledger.js';
@@ -27,13 +27,17 @@ const signed = (value, currency) => `${String(value).startsWith('-') ? '−' : '
 const percentText = (value) => (value === null ? '' : ` (${String(value).startsWith('-') ? '−' : '+'}${String(value).replace('-', '').replace('.', ',')}%)`);
 const value = (amount, currency) => (amount === null ? 'Não informado' : moneyIn(amount, currency));
 
+const canRecordPayments = (ctx) => ctx.can('edit_profile');
+
 export async function spend(ctx) {
   const entities = await loadEntities(ctx);
   const params = new URLSearchParams(location.search);
   const scope = economicEntitySelect(entities, { name: 'entidade', group: { value: GROUP, label: 'Todas as entidades' } });
   const period = el('select', { class: 'input', name: 'meses' }, PERIODS.map(([months, label]) => el('option', { value: String(months), text: label })));
   if (PERIODS.some(([months]) => String(months) === params.get('meses'))) period.value = params.get('meses');
-  ctx.header({ title: 'Custos financeiros', subtitle: 'O que foi pago por componente, contra o cronograma e contra o período anterior.' });
+  const newPayment = canRecordPayments(ctx) ? button('Registrar pagamento', { variant: 'primary', iconName: 'plus', onClick: () => register(data.operations) }) : null;
+  if (newPayment) newPayment.disabled = true;
+  ctx.header({ title: 'Custos financeiros', subtitle: 'O que foi pago por componente, contra o cronograma e contra o período anterior.', actions: [newPayment].filter(Boolean) });
   const body = el('div', { class: 'stack' }, loading('Lendo os pagamentos…'));
   let data = null;
   let seq = 0;
@@ -44,6 +48,8 @@ export async function spend(ctx) {
     ? el('a', { href: ctx.href(recordPage('operacao', row.facility_id)), ...recordAttrs('operacao', row.facility_id), text: row.operation }) : textSpan(row.operation));
   // Na leitura do grupo a linha diz de que entidade é a operação.
   const whose = (row) => [row.institution, data.scope === 'group' ? data.entities[row.facility_id] : null].filter(Boolean).join(' · ');
+  const register = (operations, installment = null) => import('./portfolio-payments.js').then((m) => m.paymentForm(ctx, { operations, installment, onSaved: load })).catch(toastError);
+  const canRecord = canRecordPayments(ctx);
   const periodText = () => `${formatDate(data.window.from)} a ${formatDate(data.window.to)}`;
 
   // --------------------------------------------------------------- posição
@@ -132,6 +138,8 @@ export async function spend(ctx) {
       el('p', { text: pluralText(item.note ?? item.explanation ?? item.reason ?? '') }),
       el('dl', { class: 'plan-item-values' }, [['Parcela declarada', item.scheduled_principal], ['Principal pago', item.realized_principal], ...(item.difference ? [['Diferença', item.difference]] : [])]
         .map(([name, amount]) => el('div', {}, [el('dt', { text: name }), el('dd', { text: amount === null || amount === undefined ? 'Sem registro' : name === 'Diferença' ? signed(amount, item.currency) : moneyIn(amount, item.currency) })]))),
+      item.status === 'no_payment_record' && canRecord ? el('div', {}, button('Registrar pagamento', { size: 'sm', attrs: { 'aria-label': `Registrar pagamento de ${item.operation}, ${monthName(item.month)}` },
+        onClick: () => register([{ facility_id: item.facility_id, operation: item.operation, currency: item.currency }], { month: item.month, principal: item.scheduled_principal }) })) : null,
       item.evidence_needed?.length ? soft(`Para concluir: ${item.evidence_needed.join(', ')}.`) : null
     ].filter(Boolean));
   }
@@ -177,7 +185,7 @@ export async function spend(ctx) {
     ] }));
   }
 
-  const nothing = () => card({ body: [emptyState({ title: 'Nenhum pagamento lançado no período', iconName: 'layers', compact: true, text: 'Registre pagamentos nas operações da carteira para ver a evolução. Ausência de registro não é custo zero.', action: linkButton('Abrir a carteira', ctx.href('/finance/portfolio.html'), { variant: 'primary' }) })] });
+  const nothing = () => card({ body: [emptyState({ title: 'Nenhum pagamento lançado no período', iconName: 'layers', compact: true, text: `${canRecord && data.operations.length ? 'Registre o que saiu para ver a evolução.' : 'Os custos aparecem quando a equipe lança os pagamentos das operações.'} Ausência de registro não é custo zero.`, action: linkButton('Abrir a carteira', ctx.href('/finance/portfolio.html')) })] });
   const pane = (build) => () => el('div', { class: 'stack' }, build());
   // Os registros têm leitura e filtros próprios: abrem sem esperar o histórico e continuam úteis se ele falhar.
   const records = () => { const slot = el('div', {}, loading('Lendo os registros…')); ledgerPage(ctx, { embedded: true, resource: 'spend', scope: 'Filtros', filters: [['start', 'Início', 'date'], ['end', 'Fim', 'date'], ['provider_id', 'Provedor', 'providers'], ['legal_entity_id', 'Entidade', 'entities']] })
@@ -208,7 +216,7 @@ export async function spend(ctx) {
     if (scope.value && scope.value !== GROUP) query.set('legal_entity_id', scope.value);
     try {
       const next = await ctx.api(`spend/history?${query}`);
-      if (mine === seq) { data = next; draw(); }
+      if (mine === seq) { data = next; if (newPayment) newPayment.disabled = !data.operations.length; draw(); }
     } catch (error) { if (mine === seq) { data = null; draw(error); } }
     finally { if (mine === seq) body.removeAttribute('aria-busy'); }
   }

@@ -281,6 +281,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none;bor
 [aria-invalid=true]{border-color:var(--danger)!important;background:#fffafa}
 input[type=checkbox],input[type=radio]{width:16px;height:16px;accent-color:var(--accent);margin:0;flex:none}
 input[type=range]{accent-color:var(--accent);width:100%}
+/* Campos de uma linha têm a mesma altura, seja texto, data ou lista; no toque, a altura mínima maior prevalece. */
+:where(input:not([type=checkbox],[type=radio],[type=range],[type=file]),select:not([multiple])){height:38px}
 input:disabled,input:not([type=checkbox]):not([type=radio]):not([type=range]):disabled,select:disabled,textarea:disabled,.input:disabled{background:var(--surface-sunken);color:var(--text-muted);cursor:not-allowed}
 fieldset{border:0;padding:0;margin:0;min-width:0}
 legend{padding:0}
@@ -2245,3 +2247,27 @@ a.eco-source:hover{background:var(--surface-hover)}
   .plan-cell{min-width:52px;padding:4px 2px;font-size:var(--fs-xs)}
   .plan-cell .plan-mark{display:flex;justify-content:center;margin:0 0 2px}
 }
+
+/* Pagamentos de uma operação, no painel. */
+.pay-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s3);min-height:32px}
+.pay-head>.btn{margin-left:auto}
+.pay-open,.pay-rows{list-style:none;margin:0;padding:0;display:grid;font-size:var(--fs-sm)}
+.pay-open{gap:var(--s2)}
+.pay-open li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:var(--s2);align-items:center;padding:var(--s2) var(--s3);border:1px solid var(--warning-border);border-radius:var(--r-md);background:var(--warning-weak)}
+.pay-open .icon{color:var(--warning)}
+.pay-rows>li+li{border-top:1px solid var(--border)}
+.pay-row>summary{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:var(--s3);align-items:center;padding:var(--s2) 0;cursor:pointer;list-style:none;border-radius:var(--r-sm)}
+.pay-row>summary::-webkit-details-marker{display:none}
+.pay-row>summary strong{font-variant-numeric:tabular-nums}
+.pay-day::before{content:'';display:inline-block;width:6px;height:6px;margin-right:10px;border-right:1.5px solid var(--text-muted);border-bottom:1.5px solid var(--text-muted);transform:rotate(-45deg);transition:transform .12s}
+.pay-row[open] .pay-day::before{transform:translateY(-2px) rotate(45deg)}
+.pay-row:is([data-state=reversed],[data-state=rejected])>summary strong{text-decoration:line-through;color:var(--text-muted)}
+.pay-body{display:grid;gap:var(--s2);padding:var(--s1) 0 var(--s4) var(--s4)}
+@media (max-width:560px){.pay-row>summary{grid-template-columns:minmax(0,1fr) auto;gap:2px var(--s3)}.pay-row>summary .tag{grid-column:1;justify-self:start;margin-left:var(--s4)}}
+.pay-form{gap:var(--s3) var(--s4)}
+.pay-amounts{border-top:1px solid var(--border);padding-top:var(--s4);margin-top:var(--s1)}
+.pay-amounts h3{font-size:var(--fs-md);font-weight:600}
+.pay-amounts p{margin:2px 0 0;font-size:var(--fs-sm)}
+.pay-total{display:grid;align-content:end;padding-bottom:var(--s2);font-size:var(--fs-sm);color:var(--text-secondary)}
+.pay-total strong{font-size:var(--fs-lg);color:var(--text);font-variant-numeric:tabular-nums}
+@media (max-width:560px){.pay-form{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s3)}}

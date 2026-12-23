@@ -423,17 +423,22 @@ export function field({ label, control, hint = null, required = false, optionalL
  * `submit(valores)` recebe números como Number (vazio = null), caixas como boolean e
  * texto vazio como null; o erro do servidor aparece no próprio formulário.
  */
-export function formDrawer(title, intro, specs, submit, done = 'Registro preservado.', { onUncertain = null } = {}) {
+/** `specs` lista os campos; um elemento pronto entre eles entra como está. `grid` põe os campos em duas colunas, com `wide` ocupando a linha. */
+export function formDrawer(title, intro, specs, submit, done = 'Registro preservado.', { onUncertain = null, grid = null } = {}) {
   const values = {};
   const read = [];
-  const form = el('form', { class: 'stack' }, [intro ? el('p', { class: 'muted small', text: intro }) : null, ...specs.map(([key, label, kind = 'text', attrs = {}]) => {
-    const control = Array.isArray(kind) ? el('select', {}, kind.map(([value, text]) => el('option', { value, text, selected: attrs.value !== undefined && value === attrs.value })))
+  const form = el('form', { class: grid ? `field-grid ${grid}` : 'stack' }, [intro ? el('p', { class: 'muted small span-2', text: intro }) : null, ...specs.map((spec) => {
+    if (spec instanceof Node) return spec;
+    const [key, label, kind = 'text', { wide = false, ...attrs } = {}] = spec;
+    const control = Array.isArray(kind) ? el('select', { name: attrs.name ?? null }, kind.map(([value, text]) => el('option', { value, text, selected: attrs.value !== undefined && value === attrs.value })))
       : el(kind === 'textarea' ? 'textarea' : 'input', { type: kind === 'textarea' ? null : kind, maxlength: kind === 'text' ? 200 : kind === 'textarea' ? 1000 : null, ...(kind === 'number' ? { min: 0, step: '.01' } : {}), ...attrs });
     read.push(() => { values[key] = kind === 'checkbox' ? control.checked : control.value === '' ? null : kind === 'number' ? Number(control.value) : control.value; });
-    return field({ label, control, required: Boolean(attrs.required) });
+    const node = field({ label, control, required: Boolean(attrs.required) });
+    if (wide) node.classList.add('span-2');
+    return node;
   })]);
-  const errors = el('p', { class: 'callout callout-error', role: 'alert', hidden: true });
-  const save = button('Registrar', { variant: 'primary', type: 'submit' });
+  const errors = el('p', { class: 'callout callout-error span-2', role: 'alert', hidden: true });
+  const save = button('Registrar', { variant: 'primary', type: 'submit', attrs: grid ? { class: 'btn btn-primary span-2' } : {} });
   form.append(errors, save);
   const dialog = drawer({ title, body: form });
   form.addEventListener('submit', async (event) => {

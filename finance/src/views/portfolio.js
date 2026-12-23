@@ -107,7 +107,8 @@ export async function portfolio(ctx) {
     if (!facility) return;
     act((m) => {
       if (fromCentral) m.resolvingFromCentral(id);
-      ({ 'registrar-saldo': () => m.balanceForm(ctx, facility), 'registrar-cronograma': () => m.scheduleForm(ctx, entities, result.facilities, facility), 'completar-operacao': () => m.facilityForm(ctx, entities, facility) })[action]();
+      ({ 'registrar-saldo': () => m.balanceForm(ctx, facility), 'registrar-cronograma': () => m.scheduleForm(ctx, entities, result.facilities, facility), 'completar-operacao': () => m.facilityForm(ctx, entities, facility),
+        'registrar-pagamento': () => m.registerPayment(ctx, facility) })[action]();
     })();
   }
 
