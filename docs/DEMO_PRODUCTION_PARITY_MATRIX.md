@@ -6,7 +6,7 @@ A Demo canônica (`ARANDU_ENV=demo`) é o mesmo build da `main` ligado a um Supa
 
 **Estado hospedado da Demo canônica:** `ASSIGNED_PENDING_EVIDENCE` — atribuição ativa registrada; falta evidência hospedada (deploy, seed, doctor, canary).
 
-**Denominador:** 38 capacidades. Verificadas localmente: 31. Parciais: 7. Limitadas pelo ambiente: 0. Não representadas: 0. Bloqueadas: 0.
+**Denominador:** 39 capacidades. Verificadas localmente: 31. Parciais: 8. Limitadas pelo ambiente: 0. Não representadas: 0. Bloqueadas: 0.
 
 | ID | Capacidade | Rotas (Oficial = Demo) | Recursos da API | Cobertura do dataset | Estado local | Lacuna / limitação |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -25,10 +25,11 @@ A Demo canônica (`ARANDU_ENV=demo`) é o mesmo build da `main` ligado a um Supa
 | SRC-PROPOSALS | Propostas recebidas e versões | `/finance/proposals.html` | `proposals` | “RFQ ”; “Portal do provedor (Lumina Pay) com histórico” | `PARITY_VERIFIED` | — |
 | SRC-EXTRACT | Documentos e fatos extraídos com proveniência | `/finance/extractions.html` | `extractions/start`, `extractions/review` | “Documento lido com fatos e proveniência” | `PARITY_VERIFIED` | — |
 | SRC-IMPL | Implantação pós-award | `/finance/implementations.html` | `implementations/open`, `implementations/milestone` | “Implantação pós-award em andamento com bloqueio” | `PARITY_VERIFIED` | — |
-| PRT-CONTRACTS | Contratos e renovações | `/finance/contracts.html` | `contracts`, `contract-terms`, `contract-fact-suggestions` | “Contrato de adquirência vigente”; “Contrato de crédito em janela de renovação”; “Marco de renovação D-90 registrado pelo cron” | `PARITY_VERIFIED` | — |
-| PRT-DEBT | Dívida, limites, garantias e saldos | `/finance/portfolio.html` | `facilities`, `facility-balances`, `facility-payments`, `portfolio` | “Portfolio com limite, uso e saldo documentados” | `PARITY_VERIFIED` | — |
+| PRT-CONTRACTS | Contratos e renovações | `/finance/contracts.html` | `contracts`, `contract-terms`, `contract-fact-suggestions`, `contract-operations` | “Contrato de adquirência vigente”; “Contrato de crédito em janela de renovação”; “Marco de renovação D-90 registrado pelo cron” | `PARITY_VERIFIED` | — |
+| PRT-DEBT | Dívida, limites, garantias e saldos | `/finance/portfolio.html` | `facilities`, `facility-balances`, `facility-imports`, `facility-payments`, `portfolio` | “Portfolio com limite, uso e saldo documentados” | `PARITY_VERIFIED` | — |
 | PRT-COVENANTS | Covenants e obrigações | `/finance/covenants.html` | `covenants/open` | “Covenants: conforme, aguardando dados e waiver” | `PARITY_VERIFIED` | — |
 | PRT-ECO-TWIN | Visão do Digital Twin: estrutura da dívida, vencimentos, covenants, custos pagos, cobertura e exposição ao CDI por grupo e entidade | `/finance/twin.html` | `economic-twin` | — | `PARITY_PARTIAL` | A tela lê os registros criados pelo seed (economic-twin/structure e di-exposures); nenhuma sessão na Demo hospedada observou esta tela |
+| PRT-ECO-REPORT | Relatório executivo periódico por entidade, sem modelo de IA | `/finance/executive-report.html` | `economic-report` | — | `PARITY_PARTIAL` | A tela lê os registros criados pelo seed; nenhuma sessão na Demo hospedada observou esta tela |
 | PRT-ECO-MONITOR | Eventos materiais do CDI por entidade | `/finance/economic-impact.html` | `economic-twin` | — | `PARITY_PARTIAL` | O seed verifica a política pausada. O replay material sintético requer duas capturas e exposição elegível. |
 | PRT-ECO-IMPACT | Impacto econômico da dívida: cenários de CDI, IPCA, câmbio, EBITDA e condições de crédito com premissas declaradas | `/finance/economic-impact.html` | `economic-twin`, `economic-scenarios` | — | `PARITY_PARTIAL` | Dataset de impacto (facilities em CDI com termos, série SGS capturada e premissas) entra no seed da Demo canônica (Onda 2) |
 | PRT-ECO-MISSION | Missão econômica supervisionada: proposta, aprovação, tarefa interna verificada | `/finance/economic-impact.html`<br>`/finance/missions.html` | `economic-missions` | — | `PARITY_PARTIAL` | Depende do dataset de impacto da Demo canônica (Onda 2); a migration fin_economic_missions também não está aplicada na Demo hospedada |

@@ -122,6 +122,12 @@ export function openContract(ctx, contract, { initialDetail = null } = {}) {
     sections.push(el('section', { class: 'cc-section' }, [el('div', { class: 'cc-head' }, [el('h3', { text: `Termos vigentes${effective ? ` (v${effective.version})` : ''}` }), termsActions]),
       termsList(current.product, effective?.terms, current.currency),
       detail.versions.length ? el('details', { class: 'cc-history' }, [el('summary', { text: `Histórico de versões (${detail.versions.length})` }), versions]) : null]));
+    // Do contrato à exposição: operações ligadas, diferenças, uso no Digital Twin e divergências de pagamento.
+    if (!__ARANDU_DEMO__) {
+      const opsSlot = el('div');
+      sections.push(opsSlot);
+      import('./contract-center/operations.js').then((m) => { if (opsSlot.parentNode) opsSlot.replaceWith(m.contractOperationsSection(ctx, current, { manage: ctx.can('edit_profile') })); }).catch(() => opsSlot.remove());
+    }
     if (!(__ARANDU_DEMO__ && ctx.mode === 'demo')) {
       const crmSlot = el('div');
       sections.push(crmSlot);

@@ -8,7 +8,7 @@ import { el, icon, formatDate, formatDateTime, textSpan } from '../core.js';
 import { card, button, field, emptyState, errorState, loading, tag, confirmDialog, promptDialog, toast, toastError, mutedText } from '../ui.js';
 import { renderBlock, basisTag } from './economic-blocks.js';
 import {
-  OBJECTIVE_LABEL, ACTION_LABEL, VERIFY_LABEL, toolLabel, objectiveLabel, stateLabel, statusLabel, planArgs, journeyTitle, journeyIdentity, actionsFor, canRunNext, sufficiencyText,
+  OBJECTIVE_LABEL, ACTION_LABEL, VERIFY_LABEL, toolLabel, objectiveLabel, stateLabel, statusLabel, planArgs, journeyTitle, journeyIdentity, journeyById, actionsFor, canRunNext, sufficiencyText,
   freshnessText, uncheckedText, consolidationText, shortHash, needsReload, originLines
 } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { hasParamForm } from '../../../lib/finance/economic-investigation-params.mjs';
@@ -633,11 +633,21 @@ export async function economicInvestigationsPage(ctx) {
   const entry = new URLSearchParams(location.search);
   const wantedEntity = entry.get('entidade');
   if (wantedEntity && [...entitySelect.options].some((o) => o.value === wantedEntity)) entitySelect.value = wantedEntity;
+  const wantedDay = entry.get('corte');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(wantedDay ?? '') && wantedDay <= todayIso()) asOf.value = wantedDay;
+  // Partida vinda do Twin, de um cenário ou de um sinal: só prepara. Criar é um clique, com entidade e data à vista.
+  const journey = journeyById(entry.get('iniciar'));
+  const start = journey ? card({ title: `Nova investigação: ${journey.title}`, subtitle: 'Confira a entidade e a data acima. O servidor monta o plano; as etapas ficam guardadas.', body: [
+    el('div', { class: 'form-actions' }, [
+      button('Abrir esta investigação', { variant: 'primary', iconName: 'arrowRight', onClick: () => { start.remove(); return panel.startJourney(journey, { scope: scope(), premises: {} }); } }),
+      button('Dispensar', { variant: 'ghost', onClick: () => start.remove() })])] }) : null;
+  if (start) start.dataset.testid = 'investigation-start';
   entitySelect.addEventListener('change', () => panel.refresh());
   asOf.addEventListener('change', () => { if (!panel.showing()) panel.refresh(); });
   root.append(
     el('div', { class: 'eco-scope' }, [field({ label: 'Entidade', control: entitySelect }), field({ label: 'Data de corte', control: asOf, hint: 'Novas investigações usam só o que se sabia nesta data.' })]),
     el('p', { class: 'muted' }, [textSpan('Para perguntar em linguagem natural, use a '), el('a', { href: ctx.href('/finance/economic-center.html'), text: 'Central econômica' }), textSpan('. Para simular choques, use '), el('a', { href: ctx.href('/finance/economic-impact.html'), text: 'Cenários' }), textSpan('.')]),
+    ...(start ? [start] : []),
     panel.node
   );
   const wanted = String(entry.get('investigacao') ?? '').toLowerCase();

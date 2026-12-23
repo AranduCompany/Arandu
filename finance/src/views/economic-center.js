@@ -5,7 +5,7 @@
 // ação material: uma missão é apenas PREPARADA pelo agente e só nasce depois que a pessoa confirma, sob o próprio acesso.
 
 import { el, icon, formatDate, formatDateTime, todayIso, textSpan } from '../core.js';
-import { card, button, field, emptyState, errorState, loading, tag, confirmDialog, toast, mutedText } from '../ui.js';
+import { card, button, field, emptyState, errorState, loading, tag, confirmDialog, linkButton, toast, mutedText } from '../ui.js';
 import { loadEntities, entityName } from './entities.js';
 import { PREMISE_SYSTEMS, premiseFromForm, mergeHolidays } from '../../../lib/finance/economic-impact-copy.mjs';
 import { nationalBankHolidaysBetween } from '../../../lib/finance/brazil-bank-holidays.mjs';
@@ -101,9 +101,12 @@ const contextNote = (result) => {
   return parts.length ? `\n[Parâmetros da análise anterior, sem valor probatório; os dados são revalidados: ${parts.join('; ')}]` : '';
 };
 
+const PAGE_TITLE = 'Central econômica';
+const PAGE_SUBTITLE = 'O que mudou, o que pede atenção, o que está sendo investigado e o que espera decisão. Os valores vêm dos motores de cálculo; cada análise cita as fontes.';
+
 export async function economicCenter(ctx) {
   const entities = await loadEntities(ctx);
-  ctx.header({ title: 'Central econômica', subtitle: 'O que mudou, o que pede atenção, o que está sendo investigado e o que espera decisão. Os valores vêm dos motores de cálculo; cada análise cita as fontes.' });
+  ctx.header({ title: PAGE_TITLE, subtitle: PAGE_SUBTITLE });
   const root = el('div', { class: 'eco-center' });
   if (!entities.available || !entities.rows.length) {
     root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'layers', text: 'A análise precisa de uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.',
@@ -114,6 +117,12 @@ export async function economicCenter(ctx) {
   const org = ctx.organization.id;
   const entitySelect = el('select', { class: 'input', name: 'legal_entity_id' }, entities.rows.map((row) => el('option', { value: row.id, text: entityName(entities, row.id) })));
   const asOf = el('input', { class: 'input', type: 'date', name: 'as_of', max: todayIso(), value: todayIso() });
+  // Relatório periódico da mesma entidade: página própria, sem ocupar mais um item do menu.
+  const reportLink = linkButton('Relatório executivo', '/finance/executive-report.html', { iconName: 'file' });
+  const syncReportLink = () => { reportLink.href = ctx.href(`/finance/executive-report.html?entidade=${encodeURIComponent(entitySelect.value)}`); };
+  syncReportLink();
+  entitySelect.addEventListener('change', syncReportLink);
+  ctx.header({ title: PAGE_TITLE, subtitle: PAGE_SUBTITLE, actions: [reportLink] });
   // Premissas declaradas valem para a sessão e o recorte; trocar entidade ou data as descarta.
   let declared = {};
   let scopeKey = null;
@@ -667,7 +676,7 @@ export async function economicCenter(ctx) {
   // Entrada contextual: outras telas abrem a Central com a entidade e a pergunta já preenchidas (a pessoa ainda precisa enviar).
   const entry = new URLSearchParams(location.search);
   const wantedEntity = entry.get('entidade');
-  if (wantedEntity && [...entitySelect.options].some((o) => o.value === wantedEntity)) { entitySelect.value = wantedEntity; scopeKey = `${entitySelect.value}|${asOf.value}`; }
+  if (wantedEntity && [...entitySelect.options].some((o) => o.value === wantedEntity)) { entitySelect.value = wantedEntity; syncReportLink(); scopeKey = `${entitySelect.value}|${asOf.value}`; }
   if (entry.get('pergunta')) input.value = entry.get('pergunta').slice(0, 2000);
   // Vindo de uma missão originada de investigação: abre exatamente essa investigação, se for da entidade do link.
   const wantedInvestigation = String(entry.get('investigacao') ?? '').toLowerCase();

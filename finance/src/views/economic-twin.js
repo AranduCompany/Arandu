@@ -6,9 +6,16 @@
 import { el, formatDate, formatDateTime, todayIso, textSpan, moneyIn } from '../core.js';
 import { button, field, emptyState, errorState, loading, tag, mutedText, linkButton, tabs } from '../ui.js';
 import { loadEntities, entityName } from './entities.js';
+import { startInvestigationHref } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { structurePanel, ladderPanel, covenantsPanel, costsPanel, coveragePanel } from './economic-structure.js';
 import { classificationView, CLASSIFICATION_ORDER, exposureGaps, consolidatedView, limitationText, indexerLabel } from '../../../lib/finance/economic-twin-copy.mjs';
 
+// Cada aba leva à investigação do seu tema; a página de destino só prepara, criar continua sendo um clique da pessoa.
+const TAB_TOPIC = Object.freeze({
+  estrutura: { journey: 'concentration', label: 'a concentração' }, vencimentos: { journey: 'commitments', label: 'os compromissos' },
+  covenants: { journey: 'covenants', label: 'os covenants' }, custos: { journey: 'costs', label: 'os custos' },
+  cobertura: { journey: 'diagnosis', label: 'a posição completa' }, cdi: { journey: 'exposure', label: 'a exposição' }
+});
 const GROUP_LIMIT = 12;
 const GROUP = 'grupo';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -36,6 +43,7 @@ export async function economicTwinPage(ctx) {
   const panes = { estrutura: pane(), vencimentos: pane(), covenants: pane(), custos: pane(), cobertura: pane(), cdi: pane() };
   const actions = el('div', { class: 'form-actions' });
   let seq = 0;
+  let tabId = 'estrutura';
   let cdiOpen = false;
   let cdiKey = null;
 
@@ -151,10 +159,11 @@ export async function economicTwinPage(ctx) {
 
   // Continuidade: o ciclo segue para cenários, investigações e missões no mesmo recorte.
   function renderActions() {
+    const topic = TAB_TOPIC[tabId] ?? TAB_TOPIC.estrutura;
     const suffix = entity() ? `?${new URLSearchParams({ entidade: entity() })}` : '';
     actions.replaceChildren(
       linkButton('Simular cenários', ctx.href(`/finance/economic-impact.html${suffix}`), { variant: 'primary', size: 'sm' }),
-      linkButton('Abrir investigações', ctx.href(`/finance/investigations.html${suffix}`), { size: 'sm' }),
+      linkButton(`Investigar ${topic.label}`, ctx.href(startInvestigationHref({ journey: topic.journey, entity: entity() || null, asOf: asOf.value })), { size: 'sm' }),
       linkButton('Ver missões', ctx.href(`/finance/missions.html${suffix}`), { size: 'sm' })
     );
   }
@@ -178,7 +187,7 @@ export async function economicTwinPage(ctx) {
     { id: 'custos', label: 'Custos pagos', render: () => panes.custos },
     { id: 'cobertura', label: 'Cobertura dos dados', render: () => panes.cobertura },
     { id: 'cdi', label: 'Exposição ao CDI', render: () => panes.cdi }
-  ], { label: 'Leituras do Digital Twin', onChange: (id) => { if (id === 'cdi') { cdiOpen = true; loadCdi(); } } });
+  ], { label: 'Leituras do Digital Twin', onChange: (id) => { tabId = id; if (asOf.value) renderActions(); if (id === 'cdi') { cdiOpen = true; loadCdi(); } } });
   root.append(
     el('div', { class: 'eco-scope' }, [
       field({ label: 'Entidade', control: scope }),

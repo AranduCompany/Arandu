@@ -44,7 +44,7 @@ export function suggestMapping(columns) {
   for (const [key, words] of Object.entries(hints)) { const hit = columns.find((c) => words.includes(fold(c)) && !Object.values(out).includes(c)); if (hit) out[key] = hit; }
   return out;
 }
-const toBase64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
+export const toBase64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
 
 /** Período e valor legíveis (datas por extenso, moeda declarada pela fonte; nunca R$ por padrão). */
 export function periodText(v = {}) {

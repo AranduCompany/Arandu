@@ -107,8 +107,9 @@ export async function portfolio(ctx) {
   const manage = ctx.can('edit_profile');
   const context = entityContextSelect(entities, { onChange: () => ctx.rerender() });
   const add = manage ? button('Registrar facility', { variant: 'primary', iconName: 'plus', attrs: { 'data-intent': 'registrar-facility' }, onClick: () => facilityForm(ctx, entities) }) : null;
+  const importSheet = manage ? button('Importar planilha', { iconName: 'download', attrs: { 'data-intent': 'importar-dividas' }, onClick: () => import('./facility-import.js').then((m) => m.openFacilityImport(ctx, entities)) }) : null;
   const addGuarantee = manage ? button('Registrar garantia', { iconName: 'shield', onClick: () => guaranteeForm(ctx, entities, null) }) : null;
-  ctx.header({ title: 'Dívida, limites e garantias', subtitle: 'Visão de procurement e relacionamento, por moeda. Dados registrados pela empresa, com origem e data.', actions: [context, linkButton('Analisar com IA', `/finance/economic-center.html?pergunta=${encodeURIComponent('Faça uma análise da composição do endividamento, da concentração e dos vencimentos desta carteira.')}`, { iconName: 'sparkles' }), addGuarantee, add].filter(Boolean) });
+  ctx.header({ title: 'Dívida, limites e garantias', subtitle: 'Visão de procurement e relacionamento, por moeda. Dados registrados pela empresa, com origem e data.', actions: [context, linkButton('Analisar com IA', `/finance/economic-center.html?pergunta=${encodeURIComponent('Faça uma análise da composição do endividamento, da concentração e dos vencimentos desta carteira.')}`, { iconName: 'sparkles' }), addGuarantee, importSheet, add].filter(Boolean) });
   const root = el('div', { class: 'stack portfolio' }, loading('Carregando portfólio…'));
   let horizon = 12;
   const shocks = { cdi: 1 };
@@ -126,7 +127,7 @@ export async function portfolio(ctx) {
     const facilities = result.facilities.filter((row) => inContext(entities, row));
     const guarantees = result.guarantees.filter((row) => inContext(entities, row));
     if (!result.facilities.length && !result.guarantees.length) {
-      return [emptyState({ title: 'Nenhuma facility registrada', iconName: 'layers', text: 'Registre empréstimos, linhas e limites atuais com a origem de cada dado. O Arandu organiza vencimentos, limites e concentração; não calcula juros nem substitui a contabilidade.', action: add })];
+      return [emptyState({ title: 'Nenhuma facility registrada', iconName: 'layers', text: 'Registre empréstimos, linhas e limites atuais com a origem de cada dado. O Arandu organiza vencimentos, limites e concentração; não calcula juros nem substitui a contabilidade.', action: add ? [importSheet, add] : null })];
     }
     const filtered = facilities.length !== result.facilities.length;
     const out = [];
@@ -251,7 +252,8 @@ function submitDrawer({ title, subtitle, form, onSubmit, label }) {
   return dialog;
 }
 
-function facilityForm(ctx, entities, facility = null) {
+/** `draft` abre o cadastro com valores de outro registro (um contrato, por exemplo); a pessoa confere e grava. */
+export function facilityForm(ctx, entities, facility = null, draft = null) {
   const providers = [...(ctx.data.providers || [])];
   if (facility?.provider_id && !providers.some(row => row.id === facility.provider_id)) providers.push({ id: facility.provider_id, name: facility.provider_name || 'Instituição desta operação' });
   if (!facility && !providers.length) {
@@ -262,11 +264,11 @@ function facilityForm(ctx, entities, facility = null) {
       action: canRegister ? el('a', { class: 'btn btn-primary', href: ctx.href('/finance/providers.html?acao=cadastrar-instituicao'), text: 'Cadastrar instituição' }) : null
     }) });
   }
-  const value = (key) => facility?.[key] ?? '';
+  const value = (key) => (facility ?? draft)?.[key] ?? '';
   const form = el('form', { class: 'field-grid', id: 'facility-form', novalidate: true });
   const controls = {
     name: el('input', { name: 'name', maxlength: '200', value: value('name') }),
-    kind: select('kind', Object.entries(FACILITY_KINDS), value('kind') || 'term_loan'),
+    kind: select('kind', draft ? [['', 'Escolha o tipo'], ...Object.entries(FACILITY_KINDS)] : Object.entries(FACILITY_KINDS), value('kind') || (draft ? '' : 'term_loan')),
     provider_id: select('provider_id', providers.map((row) => [row.id, row.name]), value('provider_id')),
     legal_entity_id: entitySelect(entities, value('legal_entity_id')),
     currency: el('input', { name: 'currency', maxlength: '3', class: 'input-short', value: value('currency') || 'BRL' }),
@@ -274,6 +276,7 @@ function facilityForm(ctx, entities, facility = null) {
     principal_amount: el('input', { name: 'principal_amount', type: 'number', min: '0', step: 'any', value: value('principal_amount') }),
     indexer: select('indexer', [['', 'Não informado'], ...INDEXERS.map((item) => [item, item.toUpperCase()])], value('indexer')),
     spread_pct_year: el('input', { name: 'spread_pct_year', type: 'number', step: 'any', value: value('spread_pct_year') }),
+    rate_pct_year: el('input', { name: 'rate_pct_year', type: 'number', min: '0', step: 'any', value: value('rate_pct_year') }),
     amortization: select('amortization', [['', 'Não informado'], ...AMORTIZATION.map((item) => [item, enumLabel(item)])], value('amortization')),
     starts_on: el('input', { name: 'starts_on', type: 'date', value: value('starts_on') }),
     maturity_on: el('input', { name: 'maturity_on', type: 'date', value: value('maturity_on') }),
@@ -287,14 +290,20 @@ function facilityForm(ctx, entities, facility = null) {
     field({ label: 'Moeda', control: controls.currency }), field({ label: 'Limite aprovado', control: controls.approved_limit, optionalLabel: true }),
     field({ label: 'Principal contratado', control: controls.principal_amount, optionalLabel: true, hint: 'Informe limite ou principal (ou os dois).' }),
     field({ label: 'Indexador', control: controls.indexer }), field({ label: 'Spread (% a.a.)', control: controls.spread_pct_year, optionalLabel: true }),
+    field({ label: 'Taxa (% a.a.)', control: controls.rate_pct_year, optionalLabel: true, hint: 'Para operação prefixada.' }),
     field({ label: 'Amortização', control: controls.amortization }), field({ label: 'Início', control: controls.starts_on, optionalLabel: true }),
     field({ label: 'Vencimento final', control: controls.maturity_on, optionalLabel: true }), field({ label: 'Origem do dado', control: controls.source }),
     field({ label: 'Referência da origem', control: controls.source_reference, optionalLabel: true }), field({ label: 'Revisar a cada (dias)', control: controls.review_after_days })
   );
-  return submitDrawer({ title: facility ? 'Editar facility' : 'Registrar facility', subtitle: 'Alterações ficam no histórico da facility.', form, label: facility ? 'Salvar' : 'Registrar', onSubmit: async () => {
+  const read = () => Object.fromEntries(Object.entries(controls).map(([key, control]) => [key, control.value.trim()]));
+  const shown = read();
+  return submitDrawer({ title: facility ? 'Editar facility' : 'Registrar facility', subtitle: draft?.contract_id ? `Ligada ao contrato ${draft.name ?? ''}`.trim() + '. Confira cada valor antes de gravar.' : 'Alterações ficam no histórico da facility.', form, label: facility ? 'Salvar' : 'Registrar', onSubmit: async () => {
     if (controls.name.value.trim().length < 2 || !controls.provider_id.value) { toast('Informe nome e provedor.', 'error'); return false; }
-    const body = Object.fromEntries(Object.entries(controls).map(([key, control]) => [key, control.value.trim?.() ?? control.value]));
-    for (const key of Object.keys(body)) if (body[key] === '') delete body[key];
+    if (!controls.kind.value) { toast('Escolha o tipo da operação.', 'error'); return false; }
+    const typed = read();
+    // Edição envia só o que a pessoa mudou (inclusive o que ela limpou): o servidor mantém o resto como estava.
+    const body = facility ? Object.fromEntries(Object.entries(typed).filter(([key, item]) => item !== shown[key]))
+      : { ...(draft?.contract_id ? { contract_id: draft.contract_id } : {}), ...Object.fromEntries(Object.entries(typed).filter(([, item]) => item !== '')) };
     await ctx.send('facilities', { organization_id: ctx.organization.id, ...(facility ? { facility_id: facility.id } : {}), ...body });
     toast(facility ? 'Facility atualizada.' : 'Facility registrada.');
     ctx.reload();
