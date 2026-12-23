@@ -98,7 +98,7 @@ Parar no passo indicado e não avançar quando ocorrer qualquer item:
 | 4 | Qualquer check do ensaio diferente de `PASS` ou `REHEARSAL_INCOMPLETE` | Sem apply. |
 | 5 | `AUTHORIZATION_MISSING`, `authorization_reference` inválida, SHA diferente do revisado | Sem apply. |
 | 6 | Readiness não `ready` após o apply, RPCs críticas `incompatible`, contagens alteradas | Retorno (§3). |
-| 8 | 503 em `/api/health/ready` persistente na amostragem pública | Retorno de alias (passo 7 revertido). A causa do 503 atual ainda não está confirmada (§5). |
+| 8 | 503 em `/api/health/ready` persistente na amostragem pública | Retorno de alias (passo 7 revertido). |
 
 Limites de tempo e taxas de erro para estes critérios **não estão fixados**: são
 parâmetros a definir pelo owner com base em medição, não estimados aqui.
@@ -110,11 +110,11 @@ parâmetros a definir pelo owner com base em medição, não estimados aqui.
   (`reports/demo-release.json`) e anotado em `ARA-15` antes de qualquer nova janela.
 - **Durante o apply** a Demo pode responder com readiness não pronta. Visitantes
   devem ser informados pelo canal de demonstração, não pela API.
-- **Causa do 503 público atual** (`/api/health/ready`): ainda **não confirmada**.
-  Hipóteses registradas: timeout da probe de catálogo (`supabase_rest_timeout`) ou
-  bloqueio de marcador (`environment_marker_access_blocked`). A confirmação exige
-  os logs de runtime da Vercel do deployment público; não foi possível obtê-los
-  nesta entrega.
+- **Causa do 503 passageiro** (`/api/health/ready`): confirmada no log do
+  deployment público em 23/12/2026: `environment_marker:access_blocked` na
+  primeira leitura depois de ociosidade. Ver "Incidente de readiness" em
+  `docs/DEMO_PROMOTION_ARA15.md`. Um 503 que persiste continua sendo critério de
+  parada.
 
 ## 6. Parâmetros de autorização do owner
 
