@@ -174,7 +174,7 @@ export async function economicTwinPage(ctx) {
     actions.replaceChildren(
       linkButton(simulateLabel, ctx.href(`/finance/economic-impact.html${simulate.size ? `?${simulate}` : ''}`), { variant: 'primary', size: 'sm' }),
       linkButton(`Investigar ${topic.label}`, ctx.href(startInvestigationHref({ journey: topic.journey, entity: entity() || null, asOf: asOf.value })), { size: 'sm' }),
-      linkButton('Ver missões', ctx.href(`/finance/missions.html${suffix}`), { size: 'sm' })
+      tabId === 'vencimentos' ? linkButton('Abrir calendário', ctx.href(`/finance/calendar.html${suffix}`), { size: 'sm' }) : linkButton('Ver missões', ctx.href(`/finance/missions.html${suffix}`), { size: 'sm' })
     );
   }
 

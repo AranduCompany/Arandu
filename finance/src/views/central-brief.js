@@ -76,7 +76,7 @@ function commitmentsBlock(ctx, brief, entity) {
   return block('Próximos compromissos', 'agenda', [
     mutedText(lead), c.items.length ? el('ul', { class: 'agenda', role: 'list' }, c.items.slice(0, SHOWN).map(row)) : null,
     c.outside ? mutedText(`${plural(c.outside, 'operação ficou', 'operações ficaram')} fora por falta de saldo ou cronograma.`) : null
-  ], linkButton(rest > 0 ? `Ver mais ${rest}` : 'Ver vencimentos', ctx.href(`/finance/twin.html?entidade=${encodeURIComponent(entity)}#vencimentos`), { size: 'sm', variant: 'ghost' }));
+  ], linkButton(rest > 0 ? `Mais ${rest} no calendário` : 'Abrir calendário', ctx.href(`/finance/calendar.html?entidade=${encodeURIComponent(entity)}`), { size: 'sm', variant: 'ghost' }));
 }
 
 function changesBlock(ctx, brief, entity, { showGroup, showFollow }) {
