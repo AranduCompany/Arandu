@@ -210,7 +210,11 @@ test('pós-contrato: implantação → covenants → performance → spend → q
   await expect(page.locator('#view')).toContainText('Primeiro mês da Lumina Pay');
   await expect(page.locator('#view')).toContainText('Sem nota universal ou recomendação de banco');
 
-  await open('/finance/spend.html', 'Financial Spend');
+  await open('/finance/spend.html', 'Custos financeiros');
+  await expect(page.getByTestId('history-BRL')).toContainText('Custo pago informado');
+  await page.getByRole('tab', { name: 'Pago × cronograma' }).click();
+  await expect(page.locator('.plan-item').filter({ hasText: 'equipamentos prefixados' })).toContainText('Diferença confirmada');
+  await page.getByRole('tab', { name: 'Registros' }).click();
   await expect(page.locator('#view')).toContainText('Não soma moedas ou tipos');
   await expect(page.locator('#view')).toContainText('Observado · BRL');
   await expect(page.locator('#view')).toContainText('Contratado · BRL');

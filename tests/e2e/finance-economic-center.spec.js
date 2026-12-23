@@ -620,7 +620,8 @@ test('investigações salvas: conflito de versão recarrega em vez de sobrescrev
   await expect(page.getByRole('alert').filter({hasText:'A investigação mudou desde que você a abriu'})).toBeVisible();
   expect(db.steps.length).toBe(0);
   await main.getByRole('button',{name:'Planejar investigação'}).click();
-  expect(db.calls.at(-1).body.version).toBe(2);
+  // O clique volta antes de o pedido chegar à API simulada: espera o pedido novo, que precisa levar a versão recarregada.
+  await expect.poll(()=>db.calls.at(-1).body.version).toBe(2);
   await expect(analyses(main).getByRole('listitem').first()).toBeVisible();
 });
 

@@ -70,7 +70,7 @@ export function originContext(ctx, { contractId, noun, controls, filters, entiti
   return { node: box, update: describe };
 }
 
-export async function ledgerPage(ctx, { resource, title, subtitle, filters, scope = 'Escopo', originNoun = null, detailExtra = null, extraActions = null }) {
+export async function ledgerPage(ctx, { resource, title, subtitle, filters, scope = 'Escopo', originNoun = null, detailExtra = null, extraActions = null, embedded = false }) {
   currentCtx = ctx;
   const entities = await loadEntities(ctx);
   const params = new URL(location.href).searchParams;
@@ -114,7 +114,8 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
   }, undefined, { onUncertain: reload });
   let forms = [];
   const actions = el('div', { class: 'actions' });
-  ctx.header({ title, subtitle, actions: [actions] });
+  // Dentro de outra tela o cabeçalho é dela; as ações acompanham os filtros.
+  if (!embedded) ctx.header({ title, subtitle, actions: [actions] });
   async function load() {
     if (busy) return;
     busy = true;
@@ -159,7 +160,7 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
       dialog = drawer({ title: humanizeText(ctx, d.title), body, footer: buttons.length ? el('div', { class: 'actions' }, buttons) : null });
     } catch (e) { toastError(e); }
   }
-  const root = el('div', { class: 'stack portfolio' }, [origin?.node, card({ title: scope, body: [grid, button('Aplicar filtros', { onClick: reload })] }), result].filter(Boolean));
+  const root = el('div', { class: 'stack portfolio' }, [origin?.node, card({ title: scope, body: [grid, embedded ? el('div', { class: 'ledger-actions' }, [button('Aplicar filtros', { onClick: reload }), actions]) : button('Aplicar filtros', { onClick: reload })] }), result].filter(Boolean));
   await load();
   if (params.get('id')) await detail(params.get('id'));
   return root;

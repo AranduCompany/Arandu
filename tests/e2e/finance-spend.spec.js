@@ -1,10 +1,131 @@
-import {test,expect} from '@playwright/test';
-import {presentSpendPage,presentSpendDetail} from '../../lib/finance/spend-presenter.mjs';
-const ID='00000000-0000-4000-8000-000000000001';
-const row={id:ID,contract_id:ID,organization_id:ID,provider_id:ID,value_kind:'observed',currency:'BRL',amount:'100.00',source_table:'fin_spend_records',source_id:ID,source_reference:'Arquivo 001',source_line:'1',reconciliation_status:'unreviewed',included:false,period_start:'2026-09-01',period_end:'2026-09-30'};
-async function setup(page,role='admin',source='fin_spend_records'){
- await page.route('**/api/finance/**',async route=>{const path=new URL(route.request().url()).pathname.replace('/api/finance/','');let data={rows:[]};if(path==='organizations')data={rows:[{id:ID,kind:'BUYER',legal_name:'Teste'}]};if(path==='overview')data={organization:{id:ID,kind:'BUYER',legal_name:'Teste'},providers:[],contracts:[],rfqs:[],tasks:[]};if(path==='members')data={rows:[{user_id:'u1',role}],viewer_id:'u1'};if(path==='entities')data={rows:[],scope:'group',can_admin:role==='admin'};if(path==='spend')data=presentSpendPage({rows:[row],contracts:[],summary:{rows:[{currency:'BRL',value_kind:'observed',amount:null,included_records:0,records:1,outside_complete_period:0}]},next:null});if(path==='spend/detail')data=presentSpendDetail({row:{...row,source_table:source},history:[],reviews:[]});await route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,...data})});});
+import { test, expect } from '@playwright/test';
+import { presentSpendPage, presentSpendDetail } from '../../lib/finance/spend-presenter.mjs';
+import { buildPaymentHistory } from '../../lib/finance/payment-history.mjs';
+
+// Custos financeiros. API simulada com a mesma composição do servidor; fontes e escopo estão em tests/unit/portfolio/payment-history-api.test.mjs.
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const ID = id(1), MATRIZ = id(2), FILIAL = id(3), GIRO = id(10), EQUIP = id(11), DOLAR = id(12);
+const row = { id: ID, contract_id: ID, organization_id: ID, provider_id: ID, value_kind: 'observed', currency: 'BRL', amount: '100.00', source_table: 'fin_spend_records', source_id: ID, source_reference: 'Arquivo 001', source_line: '1', reconciliation_status: 'unreviewed', included: false, period_start: '2026-09-01', period_end: '2026-09-30' };
+
+const facilities = [{ id: GIRO, name: 'Capital de giro', provider_id: 'p1', currency: 'BRL', indexer: 'cdi' }, { id: EQUIP, name: 'Equipamentos', provider_id: 'p2', currency: 'BRL', indexer: 'pre' }, { id: DOLAR, name: 'Trade finance', provider_id: 'p1', currency: 'USD', indexer: 'sofr' }];
+const months = ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'];
+const payment = (facility_id, month, values, currency = 'BRL') => ({ id: `${facility_id}-${month}`, facility_id, entry_kind: 'payment', competence: `${month}-01`, paid_on: `${month}-15`, currency, verification_status: 'verified',
+  principal_amount: null, interest_amount: null, monetary_correction_amount: null, fees_amount: null, charges_amount: null, ...values });
+const payments = [
+  ...months.map((month, i) => payment(EQUIP, month, { principal_amount: month === '2026-11' ? '90776.33' : '88976.33', interest_amount: `${26000 - i * 900}.00`, ...(i > 3 ? { fees_amount: '420.00' } : {}) })),
+  payment(GIRO, '2026-10', { principal_amount: '800000.00' }), payment(DOLAR, '2026-11', { interest_amount: '8125.00' }, 'USD')];
+const repayments = [...months.map((month) => ({ facility_id: EQUIP, schedule_version: 1, due_on: `${month}-15`, principal_amount: '88976.33' })),
+  ...['2026-10', '2026-11', '2026-12'].map((month) => ({ facility_id: GIRO, schedule_version: 1, due_on: `${month}-15`, principal_amount: '800000.00' }))];
+const fees = [{ id: 'f', provider_id: 'p1', service: 'Aluguel de terminais', currency: 'BRL', period_start: '2026-11-01', period_end: '2026-11-30', observed_amount: '7140.00', verification_status: 'verified' }];
+const history = (count, more = {}) => ({ ...buildPaymentHistory({ asOf: '2026-12-23', months: count, payments, repayments, facilities, providerNames: new Map([['p1', 'Banco Atlas'], ['p2', 'Banco Horizonte']]), fees, ...more }),
+  scope: 'group', entities: { [GIRO]: 'Matriz', [EQUIP]: 'Filial', [DOLAR]: 'Matriz' }, boundary: 'Só o que foi lançado. Moedas não são somadas.' });
+
+async function setup(page, { role = 'admin', source = 'fin_spend_records', fail = false, more = {} } = {}) {
+  const calls = [], state = { fail };
+  await page.route('**/api/finance/**', async (route) => {
+    const url = new URL(route.request().url()), path = url.pathname.replace('/api/finance/', '');
+    const json = (payload, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ ok: status < 400, ...payload }) });
+    if (path === 'organizations') return json({ rows: [{ id: ID, kind: 'BUYER', legal_name: 'Teste' }] });
+    if (path === 'overview') return json({ organization: { id: ID, kind: 'BUYER', legal_name: 'Teste' }, providers: [], contracts: [], rfqs: [], tasks: [] });
+    if (path === 'members') return json({ rows: [{ user_id: 'u1', role }], viewer_id: 'u1' });
+    if (path === 'entities') return json({ rows: [{ id: MATRIZ, legal_name: 'Matriz' }, { id: FILIAL, legal_name: 'Filial' }], scope: 'group', can_admin: role === 'admin' });
+    if (path === 'spend/history') { calls.push(url.searchParams.toString()); return state.fail ? json({ error: 'Fonte indisponível' }, 502) : json(history(Number(url.searchParams.get('months')), more)); }
+    if (path === 'spend') return json(presentSpendPage({ rows: [row], contracts: [], summary: { rows: [{ currency: 'BRL', value_kind: 'observed', amount: null, included_records: 0, records: 1, outside_complete_period: 0 }] }, next: null }));
+    if (path === 'spend/detail') return json(presentSpendDetail({ row: { ...row, source_table: source }, history: [], reviews: [] }));
+    return json({ rows: [] });
+  });
+  return { calls, state };
 }
-test('reconciliação exige confirmação explícita de duplicatas',async({page})=>{await setup(page);await page.goto(`/finance/spend.html?id=${ID}`);await page.getByRole('dialog').getByRole('button',{name:'Reconciliar',exact:true}).click();await expect(page.getByRole('dialog').last().getByLabel('Comparou com tarifas e outras fontes?')).toHaveValue('false');});
-test('viewer inspeciona origem sem alterações e sem overflow',async({page})=>{await setup(page,'viewer');await page.goto(`/finance/spend.html?id=${ID}`);await expect(page.getByRole('dialog').getByText(/Arquivo 001/)).toBeVisible();await expect(page.getByRole('button',{name:'Reconciliar',exact:true})).toHaveCount(0);expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);});
-test('evidência derivada de tarifa é somente leitura',async({page})=>{await setup(page,'admin','fin_fee_observations');await page.goto(`/finance/spend.html?id=${ID}`);await expect(page.getByRole('dialog').getByText(/Tarifa observada/)).toBeVisible();await expect(page.getByRole('button',{name:'Corrigir registro'})).toHaveCount(0);});
+const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+test('evolução: compara componente a componente, abre a contribuição e o endereço guarda o período', async ({ page }) => {
+  const { calls } = await setup(page);
+  await page.goto('/finance/spend.html');
+  const brl = page.getByTestId('history-BRL');
+  await expect(brl).toContainText('R$ 68.040,00');
+  // O capital de giro não informa juros: o total não se compara, a operação que informa sim.
+  await expect(brl).toContainText('Nem toda operação informa juros. Equipamentos: −R$ 8.100,00 (−10,8%).');
+  await expect(brl).toContainText('Correção monetária e encargos: sem lançamento, o que não é zero.');
+  // Moedas ficam em linhas separadas; o dólar não tem período anterior com que comparar.
+  await expect(page.getByTestId('history-USD')).toContainText('Não comparável');
+  const interest = page.locator('.hist-open').filter({ hasText: 'Juros pagos' });
+  await interest.locator('summary').click();
+  await expect(interest.getByRole('link', { name: 'Equipamentos' })).toBeVisible();
+  await expect(interest).toContainText('Há lançamentos sem este componente na janela atual.');
+  await expect(interest).toContainText('Banco Horizonte · Filial');
+  // O gráfico diz "sem registro" onde não houve lançamento, em vez de zero.
+  await page.getByRole('group', { name: /Custo pago por mês em BRL/ }).focus();
+  await page.keyboard.press('Home');
+  await expect(page.locator('.eco-tip').first()).toContainText('Sem registro');
+  await page.getByLabel('Período').selectOption('6');
+  await expect.poll(() => calls.at(-1)).toContain('months=6');
+  await expect(page).toHaveURL(/meses=6/);
+  await page.reload();
+  await expect(page.getByLabel('Período')).toHaveValue('6');
+  expect(await overflow(page)).toBeLessThanOrEqual(1);
+});
+
+test('pago × cronograma: o quadro situa cada mês e a lista diz o que conferir, sem afirmar a causa', async ({ page }) => {
+  await setup(page);
+  await page.goto('/finance/spend.html#cronograma');
+  const grid = page.getByRole('table', { name: /Principal pago contra o cronograma/ });
+  await expect(grid.locator('.plan-cell[data-state="above"]')).toContainText('Acima do cronograma, parcela de R$ 88.976,33, pago R$ 90.776,33, diferença de +R$ 1.800,00');
+  await expect(grid.locator('.plan-cell[data-state="missing"]')).toHaveCount(2);
+  const items = page.locator('.plan-item');
+  await expect(items).toHaveCount(3);
+  await expect(items.first()).toContainText('Diferença confirmada');
+  await expect(items.first()).toContainText('não é, por si, cobrança indevida');
+  await expect(items.nth(1)).toContainText('ausência de registro não prova inadimplência');
+  await expect(items.nth(1)).toContainText('Sem registro');
+  await expect(page.getByRole('link', { name: 'Investigar custos' })).toHaveAttribute('href', /iniciar=costs/);
+  await expect(page.locator('#view')).not.toContainText(/\d{4}-\d{2}-\d{2}|confirmed_difference/);
+  expect(await overflow(page)).toBeLessThanOrEqual(1);
+});
+
+test('divisão e tarifas: cada recorte na própria moeda; tarifa observada não se soma ao pago', async ({ page }) => {
+  await setup(page);
+  await page.goto('/finance/spend.html#divisao');
+  await expect(page.getByRole('region', { name: 'Custo pago em BRL' })).toContainText('Custo não informado');
+  await page.getByRole('button', { name: 'Indexador' }).click();
+  await expect(page.getByRole('region', { name: 'Custo pago em BRL' })).toContainText('Prefixado');
+  await page.getByRole('tab', { name: 'Tarifas' }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Tarifas' })).toContainText('não se soma ao que foi pago');
+  await expect(page.getByRole('tabpanel', { name: 'Tarifas' })).toContainText('R$ 7.140,00');
+});
+
+test('fonte que falha: cronograma não lido é dito; sem pagamentos a tela tenta de novo e os registros seguem abertos', async ({ page }) => {
+  const { state } = await setup(page, { more: { repayments: null } });
+  await page.goto('/finance/spend.html#cronograma');
+  await expect(page.getByText('O cronograma não pôde ser lido agora')).toBeVisible();
+  state.fail = true;
+  await page.reload();
+  await expect(page.getByText('Não foi possível ler os pagamentos')).toBeVisible();
+  await page.getByRole('tab', { name: 'Registros' }).click();
+  await expect(page.getByRole('cell', { name: 'Observado · BRL' })).toBeVisible();
+  state.fail = false;
+  await page.getByRole('tab', { name: 'Evolução' }).click();
+  await page.getByRole('button', { name: 'Tentar novamente' }).click();
+  await expect(page.getByTestId('history-BRL')).toBeVisible();
+});
+
+test('reconciliação exige confirmação explícita de duplicatas', async ({ page }) => {
+  await setup(page);
+  await page.goto(`/finance/spend.html?id=${ID}`);
+  await page.getByRole('dialog').getByRole('button', { name: 'Reconciliar', exact: true }).click();
+  await expect(page.getByRole('dialog').last().getByLabel('Comparou com tarifas e outras fontes?')).toHaveValue('false');
+});
+
+test('viewer inspeciona origem sem alterações e sem overflow', async ({ page }) => {
+  await setup(page, { role: 'viewer' });
+  await page.goto(`/finance/spend.html?id=${ID}`);
+  await expect(page.getByRole('dialog').getByText(/Arquivo 001/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reconciliar', exact: true })).toHaveCount(0);
+  expect(await overflow(page)).toBeLessThanOrEqual(1);
+});
+
+test('evidência derivada de tarifa é somente leitura', async ({ page }) => {
+  await setup(page, { source: 'fin_fee_observations' });
+  await page.goto(`/finance/spend.html?id=${ID}`);
+  await expect(page.getByRole('dialog').getByText(/Tarifa observada/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Corrigir registro' })).toHaveCount(0);
+});
