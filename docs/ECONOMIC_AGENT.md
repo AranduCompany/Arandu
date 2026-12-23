@@ -170,3 +170,17 @@ A Central permite escolher explicitamente uma etapa em cada investigação da me
 O Briefing pode consumir a resposta autorizada de `economic-investigations/compare` com `evidence_version: 1`. Cada lado identifica a investigação, etapa, versões, ferramenta, argumentos, hash do resultado, hash das premissas, composição e fontes. A comparação de saldos exige a mesma composição de operações, contratos, indexadores e moedas. Tarifas exigem a mesma janela e os mesmos lançamentos identificados, além da contagem exata do PostgREST. Etapas antigas sem esse registro permanecem consultáveis e precisam ser recalculadas para gerar um delta. O Briefing aceita a comparação pelos identificadores (`reference_seq`, `compared_id`, `compared_version`, `compared_seq`, com a investigação do briefing como referência) e a refaz pelo mesmo caminho verificado da rota de comparação; parâmetros parciais são recusados e nenhum valor do cliente é aceito.
 
 O contrato também compara a equivalência do principal declarado no mesmo corte e horizonte. A evidência registra operação, contrato e versão conhecida, versão do cronograma, vencimento, moeda e principal. Juros e encargos permanecem ausentes. A origem é o cronograma declarado, sem inferir amortização contratual nem recuperar versões históricas inexistentes. A soma das parcelas futuras deve reconciliar com o saldo conhecido, e as duas investigações precisam conter exatamente as mesmas parcelas e versões. Composições incompletas, fontes truncadas, janelas distintas e dados anteriores sem evidência não geram diferença.
+
+### Corte das leituras de pagamentos lançados
+
+O dia UTC de corte inclui suas frações de segundo. A consulta exige pagamento
+no dia ou antes e registro anterior à meia-noite seguinte. Confirmação e
+rejeição são conhecidas a partir de `verified_at`: quando a transição é posterior
+ao corte, o pagamento já registrado permanece sem verificação naquela leitura.
+O cronograma usado na conciliação também respeita o corte de registro.
+
+Só estornos admitidos na leitura marcam o lançamento original como estornado.
+Na conciliação de principal, um original estornado deixa de contribuir para o
+indicador de atraso do pagamento efetivo. Esta leitura preserva a versão
+registrada dos relatórios existentes; um recálculo histórico pode corrigir totais
+ou estados que antes usavam informação posterior ao corte.
