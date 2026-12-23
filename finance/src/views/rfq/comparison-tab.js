@@ -3,11 +3,12 @@
 // Extraído de views/rfq.js (v7.0).
 
 import { el, icon } from '../../core.js';
-import { button, errorState, loading, mutedText } from '../../ui.js';
+import { button, card, errorState, loading, mutedText } from '../../ui.js';
 import { comparisonMatrix, weightsPanel } from '../shared/comparison.js';
 import { exportProcess } from './export.js';
 import { commonScenarioPanel } from './common-scenario.js';
 import { splitAwardPanel } from './split-award-panel.js';
+import { exposureEffectPanel } from './exposure-effect.js';
 import { scenarioProposalsFor } from '../../../../lib/finance/credit-scenario.mjs';
 import { buildComparison, applyUserWeights } from '../../../../lib/finance/comparison.mjs';
 
@@ -60,9 +61,13 @@ export function comparisonTab(ctx, rfq, decision = null, { approvals = [], contr
   // Crédito com duas ou mais propostas: as condições sob o mesmo valor e prazo.
   // Propostas do portal e externas decidíveis, com origin e currency preservados.
   const scenarioProposals = scenarioProposalsFor(rfq);
-  if (rfq.product === 'credit' && scenarioProposals.length > 1) wrap.append(commonScenarioPanel(rfq, scenarioProposals, ctx));
+  const tools = [];
+  if (rfq.product === 'credit' && scenarioProposals.length > 1) tools.push(commonScenarioPanel(rfq, scenarioProposals, ctx));
+  // Quanto cada proposta mudaria na dívida com cada instituição: fato da carteira, lido só ao abrir.
+  if (rfq.product === 'credit' && scenarioProposals.length && !(__ARANDU_DEMO__ && ctx.mode === 'demo')) tools.push(exposureEffectPanel(ctx, scenarioProposals));
   // Contratação fracionada: só para crédito, com a regra da empresa e a validação do backend.
-  if (rfq.product === 'credit' && proposals.length > 0) wrap.append(splitAwardPanel(ctx, rfq, proposals));
+  if (rfq.product === 'credit' && proposals.length > 0) tools.push(splitAwardPanel(ctx, rfq, proposals));
+  if (tools.length) wrap.append(card({ className: 'analysis-tools', title: 'Análises desta comparação', subtitle: 'Abra só a que precisar. Nenhuma escolhe por você.', body: tools }));
   // Processo já decidido: a conta abre com os pesos que a empresa registrou na decisão.
   const recorded = ctx.weights[rfq.id] ? null : decision?.criteria?.weights;
   const panel = () => weightsPanel(rfq, proposals, { initial: ctx.weights[rfq.id] || recorded,

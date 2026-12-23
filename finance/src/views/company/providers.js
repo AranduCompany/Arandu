@@ -12,13 +12,14 @@ export async function providers(ctx) {
   const entities = await loadEntities(ctx);
   const relationshipEnabled = entities.available;
   // Só o botão de registro é usado aqui: o Contract 360 inteiro não entra na rota.
-  const [{ importContractButton }] = await Promise.all([import('../contract-center/import-button.js'), need('center', ...(relationshipEnabled ? ['relationship'] : []))]);
+  // A dívida por instituição abre a página: chega junto com ela, para nada mudar de lugar depois.
+  const [{ importContractButton }, exposure] = await Promise.all([import('../contract-center/import-button.js'), rows.length ? import('../counterparty-exposure.js').then((m) => m.counterpartyExposureCard(ctx, entities)) : null, need('center', ...(relationshipEnabled ? ['relationship'] : []))]);
   const manage = ctx.can('create_rfq');
   const add = manage ? button('Cadastrar instituição', { variant: 'primary', iconName: 'plus', attrs: { 'data-intent': 'cadastrar-instituicao' }, onClick: () => providerDrawer(ctx) }) : null;
   // Consultas guiadas (sem IA) e catálogo: carregados só ao abrir.
   const queries = button('Consultas', { iconName: 'search', attrs: { 'data-intent': 'consultas' }, onClick: () => import('../guided-queries.js').then((m) => m.openGuidedQueries(ctx)) });
   const catalog = button('Catálogo de produtos', { iconName: 'layers', attrs: { 'data-intent': 'catalogo' }, onClick: () => import('../product-catalog.js').then((m) => m.openProductCatalog(ctx)) });
-  ctx.header({ title: 'Instituições', subtitle: 'Bancos, fintechs e adquirentes com quem a empresa se relaciona: contratos, vencimentos e processos de cada uma. É um cadastro da empresa, não uma atestação.', actions: [queries, catalog, add].filter(Boolean) });
+  ctx.header({ title: 'Instituições', subtitle: 'Dívida, contratos, processos e pendências com cada banco, fintech e adquirente.', actions: [queries, catalog, add].filter(Boolean) });
   if (!rows.length) return emptyState({ title: 'Nenhuma instituição cadastrada', text: 'Registre a primeira instituição para organizar o relacionamento e as condições existentes.', iconName: 'building', action: add ? button('Cadastrar instituição', { variant: 'primary', iconName: 'plus', onClick: () => providerDrawer(ctx) }) : null });
   // Índice de relacionamento: fatos do histórico da própria empresa, em ordem alfabética (nada de ranking).
   const participation = new Map();
@@ -37,20 +38,22 @@ export async function providers(ctx) {
   const search = el('input', { type: 'search', class: 'input', placeholder: 'Buscar por nome, tipo ou região', 'aria-label': 'Buscar provedor' });
   const count = el('span', { class: 'result-count', role: 'status', 'aria-live': 'polite' });
   const table = el('table', { class: 'data-table provider-table' });
-  table.append(el('thead', {}, el('tr', {}, ['Instituição', 'Tipo e região', 'Contratos vigentes carregados', 'Próximo vencimento carregado', 'Processos carregados', 'Verificação'].map((label) => el('th', { scope: 'col', text: label })))));
+  table.append(el('thead', {}, el('tr', {}, ['Instituição', 'Tipo e região', 'Contratos vigentes', 'Próximo término', 'Processos', 'Verificação'].map((label) => el('th', { scope: 'col', text: label })))));
   const body = el('tbody');
   table.append(body);
+  const openRelationship = relationshipEnabled ? (provider) => { const url = new URL(location.href); url.searchParams.set('provider_id', provider.id); history.replaceState(null, '', url.pathname + url.search + url.hash); mods.relationship.openProviderRelationship(ctx, provider); } : null;
   const draw = () => {
     const term = fold(search.value);
     body.replaceChildren();
     const visible = rows.filter((row) => fold(`${row.name} ${row.region} ${PROVIDER_KINDS[row.kind]}`).includes(term));
     for (const provider of visible) {
       body.append(el('tr', { id: `provider-${provider.id}`, dataset: { entity: 'provider', id: provider.id } }, [
-        el('td', { 'data-label': 'Provedor', class: 'cell-primary' }, [person(provider.name, provider.website || null),
-          relationshipEnabled ? button('Relacionamento', { size: 'sm', variant: 'ghost', iconName: 'users', attrs: { 'aria-label': `Relacionamento com ${provider.name}` }, onClick: () => { const url = new URL(location.href); url.searchParams.set('provider_id', provider.id); history.replaceState(null, '', url.pathname + url.search + url.hash); mods.relationship.openProviderRelationship(ctx, provider); } }) : null]),
+        el('td', { 'data-label': 'Provedor', class: 'cell-primary' }, relationshipEnabled
+          ? el('button', { type: 'button', class: 'row-open provider-open', 'aria-label': `Relacionamento com ${provider.name}`, 'aria-haspopup': 'dialog', onclick: () => openRelationship(provider) }, person(provider.name, provider.website?.replace(/^https?:\/\//, '') || null))
+          : person(provider.name, provider.website || null)),
         el('td', { 'data-label': 'Tipo e região' }, [textSpan(PROVIDER_KINDS[provider.kind] || 'Tipo não informado'), el('span', { class: 'cell-sub muted small', text: provider.region || 'Região não informada' })]),
         el('td', { 'data-label': 'Contratos vigentes', class: 'num', text: String((liveContracts.get(provider.id) || []).length) }),
-        el('td', { 'data-label': 'Próximo vencimento' }, (() => {
+        el('td', { 'data-label': 'Próximo término' }, (() => {
           const next = (liveContracts.get(provider.id) || []).map((contract) => contract.ends_on).filter(Boolean).sort()[0];
           return next ? [textSpan(formatDate(next)), el('span', { class: 'cell-sub muted small', text: relativeDays(next) })] : el('span', { class: 'muted', text: (liveContracts.get(provider.id) || []).length ? 'Vencimento não informado' : 'Nenhum no recorte carregado' });
         })()),
@@ -77,16 +80,18 @@ export async function providers(ctx) {
     });
   }
   draw();
-  const openRelationship = relationshipEnabled ? (provider) => { const url = new URL(location.href); url.searchParams.set('provider_id', provider.id); history.replaceState(null, '', url.pathname + url.search + url.hash); mods.relationship.openProviderRelationship(ctx, provider); } : null;
   const center = mods.center.relationshipWorkQueue(ctx, { entities, onOpenProvider: openRelationship,
     importButton: manage ? (providerId) => importContractButton(ctx, entities, { label: 'Registrar contrato existente', size: 'sm', providerId }) : null });
   const agenda = relationshipEnabled ? (await import('../crm/organization-panel.js')).crmOrganizationPanel(ctx, { providers: rows, contracts: ctx.data.contracts || [], onOpenProvider: openRelationship }) : null;
-  return el('div', { class: 'list-page' }, [
+  return el('div', { class: 'stack' }, [
+    exposure,
     center,
-    agenda,
-    el('h2', { class: 'form-section-title', text: 'Todas as instituições' }),
-    el('p', { class: 'callout callout-info compact', role: 'note', text: 'Recorte dos registros carregados e autorizados: até 200 instituições, 200 contratos e 200 solicitações recentes. Convites e propostas se referem a essas solicitações; rascunhos e propostas retiradas não contam. Contagens e vencimentos não representam o histórico completo.' }),
-    el('div', { class: 'toolbar' }, [el('div', { class: 'toolbar-search' }, [icon('search'), search]), count]), el('div', { class: 'table-card' }, table)
+    el('section', { class: 'card', 'aria-labelledby': 'providers-title' }, [
+      el('div', { class: 'card-head' }, el('div', { class: 'card-head-text' }, [el('h2', { class: 'card-title', id: 'providers-title', text: 'Todas as instituições' }),
+        el('p', { class: 'card-subtitle', role: 'note', text: 'Cadastro da empresa, não atestação. Até 200 instituições, 200 contratos e 200 solicitações recentes; as contagens não representam o histórico completo.' })])),
+      el('div', { class: 'toolbar provider-toolbar' }, [el('div', { class: 'toolbar-search' }, [icon('search'), search]), count]), el('div', { class: 'provider-scroll' }, table)
+    ]),
+    agenda
   ]);
 }
 

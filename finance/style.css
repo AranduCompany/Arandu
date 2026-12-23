@@ -1522,18 +1522,71 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 /* Central de Relacionamentos 2.0: fila de trabalho por instituição */
 .rel-filters{display:flex;flex-wrap:wrap;gap:var(--s2)}
 .rel-filters select{flex:1 1 200px;width:auto;min-width:0;max-width:100%}
-.rel-queue{list-style:none;margin:0;padding:0;display:grid;gap:var(--s3)}
-.rel-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s3);padding:var(--s3) var(--s4);border:1px solid var(--border);border-left-width:3px;border-radius:var(--r-md);background:var(--surface)}
-.rel-item.tone-danger{border-left-color:var(--danger)}
-.rel-item.tone-warning{border-left-color:var(--warning)}
-.rel-item.tone-info{border-left-color:var(--accent)}
-.rel-item-main{display:grid;gap:var(--s1);min-width:0}
-.rel-item-kicker{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);margin:0}
-.rel-item-title{font-size:var(--fs-md);margin:0;overflow-wrap:anywhere}
-.rel-item-meta{display:flex;align-items:center;gap:var(--s1);margin:0}
-.rel-item-actions{display:flex;flex-direction:column;align-items:flex-end;gap:var(--s2)}
+.rel-notes{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px var(--s4)}
+.rel-note{margin:0;font-size:var(--fs-sm);color:var(--text-muted)}
+.rel-queue{list-style:none;margin:0;padding:0}
+.rel-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s2) var(--s5);padding:var(--s3) 0;border-top:1px solid var(--border)}
+.rel-item-main{display:grid;gap:2px;min-width:0}
+.rel-item-head{display:flex;flex-wrap:wrap;align-items:center;gap:2px var(--s2)}
+.rel-item-title{font-size:var(--fs-md);line-height:1.4;margin:0;overflow-wrap:anywhere}
+.rel-item-detail{margin:0;font-size:var(--fs-sm);color:var(--text-secondary);max-width:90ch}
+.rel-item-meta{margin:0;font-size:var(--fs-sm);color:var(--text-muted)}
+.rel-item-provider{font-weight:500;color:var(--accent-text)}
+.rel-item-more{font-size:var(--fs-sm)}
+.rel-item-more>summary{display:inline-flex;align-items:center;min-height:24px;color:var(--text-muted);cursor:pointer;text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:3px}
+.rel-item-more>summary:hover{color:var(--accent-text)}
+.rel-item-more>summary:focus-visible{outline:none;box-shadow:var(--focus-ring);border-radius:var(--r-sm)}
+.rel-item-more ul{list-style:none;margin:var(--s1) 0 0;padding:0 0 0 var(--s3);border-left:2px solid var(--border);display:grid;gap:2px;color:var(--text-secondary)}
+.rel-item-links{display:flex;flex-wrap:wrap;gap:var(--s1);margin-top:var(--s1)}
+.rel-item-actions{display:flex;flex-direction:column;align-items:flex-end;gap:var(--s1)}
 .rel-missing-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s2);padding:var(--s2) 0;border-bottom:1px solid var(--border)}
 @media (max-width:640px){.rel-item{grid-template-columns:minmax(0,1fr)}.rel-item-actions{flex-direction:row;flex-wrap:wrap;align-items:center}}
+/* Dívida por instituição: nome, participação e valores na mesma linha. */
+.cpx-card .card-actions select{width:auto;max-width:260px}
+.cpx-body{display:grid;gap:var(--s5)}
+.cpx-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px var(--s4);padding-bottom:var(--s2);border-bottom:1px solid var(--border)}
+.cpx-head h3{margin:0;font-size:var(--fs-md);font-weight:500}
+.cpx-head strong,.cpx-value,.cpx-share strong{font-variant-numeric:tabular-nums}
+.cpx-head .muted,.cpx-name .muted,.cpx-cell .muted,.cpx-share .muted{font-size:var(--fs-sm)}
+.cpx-rows{list-style:none;margin:0;padding:0}
+.cpx-row{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(120px,1fr) repeat(3,minmax(120px,.7fr));gap:var(--s2) var(--s5);align-items:start;padding:var(--s3) 0;border-bottom:1px solid var(--border)}
+.cpx-rows>li:last-child{border-bottom:0;padding-bottom:0}
+.cpx-name,.cpx-cell,.cpx-share{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
+.cpx-name>a,.cpx-name>strong{font-weight:600}
+.cpx-share .share-bar{grid-row:auto;margin-top:4px}
+.cpx-label{font-size:var(--fs-xs);color:var(--text-muted)}
+.cpx-note{margin:0;font-size:var(--fs-sm)}
+.cpx-empty{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s3)}
+@media (max-width:640px){.cpx-card>.card-head{display:grid}.cpx-card .card-actions{margin:0}.cpx-card .card-actions select{width:100%;max-width:none}.rel-filters select,.crm-org-body .toolbar select{flex:1 1 calc(50% - var(--s2));width:auto}}
+@media (max-width:980px){.cpx-row{grid-template-columns:repeat(2,minmax(0,1fr))}.cpx-name,.cpx-share{grid-column:1/-1}}
+.analysis-tools>.card-body{padding-top:var(--s2);padding-bottom:var(--s2)}
+.analysis-tools details.comparison-evidence{max-width:none;margin:0;font-size:var(--fs-md);color:var(--text)}
+.analysis-tools .card-body>*+*,.analysis-tools .card-body>.stack>*+*{border-top:1px solid var(--border)}
+.analysis-tools .card-body>.stack{gap:0}
+.analysis-tools details.comparison-evidence>summary{min-height:44px;padding:var(--s2) 0;display:flex;align-items:center;gap:var(--s3);font-weight:600;list-style:none}
+.analysis-tools details.comparison-evidence>summary::-webkit-details-marker{display:none}
+.analysis-tools details.comparison-evidence>summary::before{content:"";flex:none;width:7px;height:7px;border:solid var(--text-muted);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform .15s}
+.analysis-tools details.comparison-evidence[open]>summary::before{transform:rotate(45deg)}
+.analysis-tools details.comparison-evidence>summary:focus-visible{outline:none;box-shadow:var(--focus-ring);border-radius:var(--r-sm)}
+.analysis-tools details.comparison-evidence[open]{padding-bottom:var(--s4)}
+.cpe-body>.field{max-width:520px}
+.cpe-rows{list-style:none;margin:0;padding:0}
+.cpe-row{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,minmax(120px,.7fr)) minmax(200px,1.3fr);gap:var(--s2) var(--s4);align-items:start;padding:var(--s3) 0;border-top:1px solid var(--border)}
+.cpe-shares{display:grid;gap:4px;min-width:0}
+.cpe-bar{display:grid;grid-template-columns:46px minmax(0,1fr) 52px;gap:var(--s2);align-items:center}
+.cpe-bar .share-bar{grid-column:auto;grid-row:auto}
+.cpe-bar strong{text-align:right;font-variant-numeric:tabular-nums}
+.cpe-bar.before .share-fill{background:var(--border-strong)}
+@media (max-width:980px){.cpe-row{grid-template-columns:repeat(2,minmax(0,1fr))}.cpe-name,.cpe-shares{grid-column:1/-1}}
+.provider-toolbar{padding:var(--s4) var(--s5) var(--s3);margin:0}
+.provider-scroll{overflow-x:auto}
+.provider-open{display:block;width:100%}
+.provider-open .person-detail{font-weight:400}
+.crm-org-body{display:grid;gap:var(--s3)}
+.crm-org-body .toolbar{margin:0}
+.crm-org-body .crm-list{gap:0;margin:0}
+.crm-org-body .crm-row{border-width:1px 0 0;border-radius:0;padding:var(--s3) 0}
+.crm-stages{margin:0;font-size:var(--fs-sm)}
 .opportunity-pending{margin:var(--s1) 0 0}
 /* Negotiation Studio: origem e jornada da renegociação */
 .negotiation-rounds{grid-template-columns:minmax(0,1fr)}
@@ -1581,8 +1634,7 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 .crm-card{display:grid;gap:4px;padding:var(--s2) var(--s3);background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);overflow-wrap:anywhere}
 .crm-card-title{font-weight:600;text-align:left}
 .crm-stage-field{margin-top:var(--s1)}
-.crm-org .pipeline{grid-template-columns:repeat(4,minmax(0,1fr))}
-@media (max-width:759px){.crm-board{grid-template-columns:repeat(6,minmax(220px,85vw))}.crm-org .pipeline{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:759px){.crm-board{grid-template-columns:repeat(6,minmax(220px,85vw))}}
 .crm-tabs .segment[aria-selected=true]{background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm)}
 .link-button{border:0;background:none;padding:0;color:var(--accent);font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .link-button:focus-visible{outline:none;box-shadow:var(--focus-ring)}
