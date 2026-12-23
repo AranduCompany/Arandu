@@ -5,6 +5,7 @@ import { el, formatDate, todayIso, textSpan, moneyIn } from '../core.js';
 import { button, drawer, field, linkButton, mutedText, onSubmit, tag } from '../ui.js';
 import { assigneeSelect, unknownOutcome, TASK_EDITORS } from './shared/tasks.js';
 import { contractHref, dataStep, facilityHref } from '../../../lib/finance/resolution-queue.mjs';
+import { alternativesHref } from '../../../lib/finance/debt-links.mjs';
 
 /** Seções vazias não aparecem (`node` é conteúdo próprio, já com título); o rodapé leva só as ações que existem. */
 export function contextPanel({ title, subtitle = null, status = null, sections = [], actions = [] }) {
@@ -31,6 +32,7 @@ export function operationFacts(o) {
 export const operationLinks = (ctx, o) => el('div', { class: 'context-links' }, [
   linkButton('Ver na carteira', ctx.href(facilityHref(o.facility_id)), { size: 'sm', variant: 'ghost' }),
   o.contract_id ? linkButton('Abrir contrato', ctx.href(contractHref(o.contract_id)), { size: 'sm', variant: 'ghost' }) : null,
+  o.indexer === 'cdi' && o.currency === 'BRL' ? linkButton('Comparar estruturas', ctx.href(alternativesHref(o)), { size: 'sm', variant: 'ghost' }) : null,
   linkButton('Simular cenário', ctx.href(`/finance/economic-impact.html?entidade=${encodeURIComponent(o.legal_entity_id)}#fatores`), { size: 'sm', variant: 'ghost' })
 ].filter(Boolean));
 

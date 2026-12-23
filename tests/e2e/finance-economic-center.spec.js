@@ -216,7 +216,10 @@ test('gráfico de barras: barras dentro da área do gráfico e meses e datas sem
   // Nenhuma barra começa antes da área do gráfico (rótulos do eixo à esquerda) nem passa da borda direita.
   const extents=await chart.locator('rect.eco-bar').evaluateAll((rects)=>rects.map((r)=>[Number(r.getAttribute('x')),Number(r.getAttribute('x'))+Number(r.getAttribute('width'))]));
   expect(extents.length).toBe(2);
-  for(const [x0,x1] of extents){ expect(x0).toBeGreaterThanOrEqual(52); expect(x1).toBeLessThanOrEqual(548); }
+  // O desenho usa a largura real do lugar (sem escala): a área do gráfico vai de 56 px até 14 px antes da borda.
+  const drawn=await chart.locator('svg').evaluate((node)=>({box:node.viewBox.baseVal.width,real:node.getBoundingClientRect().width}));
+  expect(Math.abs(drawn.box-drawn.real)).toBeLessThanOrEqual(1);
+  for(const [x0,x1] of extents){ expect(x0).toBeGreaterThanOrEqual(56); expect(x1).toBeLessThanOrEqual(drawn.box-14); }
   const axis=await main.locator('text.eco-axis').allTextContents();
   expect(axis).toEqual(expect.arrayContaining(['nov/2026','dez/2026','31/12/2026']));
   await expect(main.getByRole('cell',{name:'nov/2026'})).toBeVisible();
