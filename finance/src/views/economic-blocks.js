@@ -1,6 +1,7 @@
 // Blocos estruturados que o servidor devolve (métricas, tabela, gráfico, aviso): renderização única da Central
 // econômica e das investigações salvas. Só desenha o que chegou; nada é recalculado. Datas e meses ISO viram texto
 // de tela (displayPeriod); qualquer outro valor passa intacto.
+import { attrsForHref } from '../../../lib/finance/record-links.mjs';
 import { el, icon, textSpan } from '../core.js';
 import { tag, mutedText } from '../ui.js';
 import { readableText } from '../../../lib/finance/economic-report.mjs';
@@ -22,7 +23,7 @@ function tableBlock(block) {
     el('thead', {}, el('tr', {}, columns.map((c) => el('th', { scope: 'col', text: c.label, class: c.align === 'end' ? 'num' : '' })))),
     el('tbody', {}, (block.rows || []).map((row) => el('tr', {}, columns.map((c, index) => {
       const value = displayPeriod(row[c.key] ?? '—');
-      const cell = index === 0 && typeof row.href === 'string' && row.href.startsWith('/finance/') ? el('a', { href: row.href, text: String(value) }) : textSpan(String(value));
+      const cell = index === 0 && typeof row.href === 'string' && row.href.startsWith('/finance/') ? el('a', { href: row.href, ...attrsForHref(row.href), text: String(value) }) : textSpan(String(value));
       return el('td', { class: c.align === 'end' ? 'num' : '', 'data-label': c.label }, cell);
     }))))
   ]));

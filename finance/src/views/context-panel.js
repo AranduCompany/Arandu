@@ -2,18 +2,49 @@
 // que a pessoa está, com os caminhos para as telas completas. Só mostra o que a tela já leu; não calcula nem grava, a não
 // ser a tarefa interna que a pessoa pede, pela mesma rota da Caixa de Trabalho.
 import { el, formatDate, todayIso, textSpan, moneyIn } from '../core.js';
-import { button, drawer, field, linkButton, mutedText, onSubmit, tag } from '../ui.js';
+import { button, drawer, field, linkButton, loading, mutedText, onSubmit, tag } from '../ui.js';
 import { assigneeSelect, unknownOutcome, TASK_EDITORS } from './shared/tasks.js';
-import { contractHref, dataStep, facilityHref } from '../../../lib/finance/resolution-queue.mjs';
+import { dataStep } from '../../../lib/finance/resolution-queue.mjs';
+import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
 import { alternativesHref } from '../../../lib/finance/debt-links.mjs';
 
-/** Seções vazias não aparecem (`node` é conteúdo próprio, já com título); o rodapé leva só as ações que existem. */
+/** Seções vazias não aparecem (`node` é conteúdo próprio, já com título). */
+export const contextBody = ({ status = null, sections = [] }) => el('div', { class: 'context-panel' }, [status, ...sections.filter((s) => s && (s.node || [s.body].flat().filter(Boolean).length))
+  .map((s) => s.node ?? el('section', { class: 'context-section', ...(s.testid ? { 'data-testid': s.testid } : {}) }, [el('h3', { text: s.title }), ...[s.body].flat().filter(Boolean)]))].filter(Boolean));
+
+/** Painel com o que a tela já leu; o rodapé leva só as ações que existem. */
 export function contextPanel({ title, subtitle = null, status = null, sections = [], actions = [] }) {
-  const body = el('div', { class: 'context-panel' }, [status, ...sections.filter((s) => s && (s.node || [s.body].flat().filter(Boolean).length))
-    .map((s) => s.node ?? el('section', { class: 'context-section', ...(s.testid ? { 'data-testid': s.testid } : {}) }, [el('h3', { text: s.title }), ...[s.body].flat().filter(Boolean)]))].filter(Boolean));
   const footer = actions.filter(Boolean);
-  return drawer({ title, subtitle, body, footer: footer.length ? footer : null, className: 'drawer-context' });
+  return drawer({ title, subtitle, body: contextBody({ status, sections }), footer: footer.length ? footer : null, className: 'drawer-context' });
 }
+
+/** Link para um registro: abre o painel dele ao lado; Ctrl/⌘+clique abre a página. */
+export const recordLink = (ctx, kind, id, text, { href = null, ...attrs } = {}) => el('a', { href: ctx.href(href ?? recordPage(kind, id)), ...recordAttrs(kind, id), ...attrs, text });
+export const recordButton = (ctx, kind, id, label) => linkButton(label, ctx.href(recordPage(kind, id)), { size: 'sm', variant: 'ghost', attrs: recordAttrs(kind, id) });
+
+/** Linhas de registros: o que é, o valor ou a data à direita e uma nota embaixo. */
+export const recordRows = (rows) => el('ul', { class: 'context-amounts', role: 'list' }, rows.map(([what, value = null, note = null]) => el('li', {}, [
+  what instanceof Node ? what : textSpan(what), value === null ? null : value instanceof Node ? value : el('strong', { text: value }), note ? mutedText(note, 'span') : null].filter(Boolean))));
+
+/** Seção que lê o próprio dado depois que o painel abriu. Falha diz que não leu e deixa tentar de novo; nunca vira "nenhum". */
+export function lazySection(title, { read, render, empty = null, testid = null }) {
+  const head = () => el('h3', { text: title });
+  const node = el('section', { class: 'context-section', ...(testid ? { 'data-testid': testid } : {}) });
+  const load = async () => {
+    node.replaceChildren(head(), loading('Lendo…'));
+    try {
+      const content = [render(await read())].flat().filter(Boolean);
+      if (content.length) node.replaceChildren(head(), ...content);
+      else if (empty) node.replaceChildren(head(), mutedText(empty));
+      else node.remove();
+    } catch { node.replaceChildren(head(), el('p', { class: 'context-unread' }, [mutedText('Não foi possível ler isto agora. ', 'span'), button('Tentar de novo', { size: 'sm', variant: 'ghost', onClick: load })])); }
+  };
+  load();
+  return { node };
+}
+
+/** Contrato sem título é chamado pela instituição, sem se confundir com o registro dela. */
+export const contractLabel = (contract) => contract?.title || (contract?.provider_name ? `Contrato com ${contract.provider_name}` : 'Contrato');
 
 export function definitionList(rows) {
   return el('dl', { class: 'context-facts' }, rows.filter(Boolean).flatMap(([label, value]) => [el('dt', { text: label }), el('dd', {}, value instanceof Node ? value : textSpan(value))]));
@@ -30,8 +61,8 @@ export function operationFacts(o) {
   ]);
 }
 export const operationLinks = (ctx, o) => el('div', { class: 'context-links' }, [
-  linkButton('Ver na carteira', ctx.href(facilityHref(o.facility_id)), { size: 'sm', variant: 'ghost' }),
-  o.contract_id ? linkButton('Abrir contrato', ctx.href(contractHref(o.contract_id)), { size: 'sm', variant: 'ghost' }) : null,
+  linkButton('Ver na carteira', ctx.href(recordPage('operacao', o.facility_id)), { size: 'sm', variant: 'ghost' }),
+  o.contract_id ? recordButton(ctx, 'contrato', o.contract_id, 'Abrir contrato') : null,
   o.indexer === 'cdi' && o.currency === 'BRL' ? linkButton('Comparar estruturas', ctx.href(alternativesHref(o)), { size: 'sm', variant: 'ghost' }) : null,
   linkButton('Simular cenário', ctx.href(`/finance/economic-impact.html?entidade=${encodeURIComponent(o.legal_entity_id)}#fatores`), { size: 'sm', variant: 'ghost' })
 ].filter(Boolean));

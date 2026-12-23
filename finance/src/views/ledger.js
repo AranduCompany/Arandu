@@ -70,7 +70,7 @@ function originContext(ctx, { contractId, noun, controls, filters, entities }) {
   return { node: box, update: describe };
 }
 
-export async function ledgerPage(ctx, { resource, title, subtitle, filters, scope = 'Escopo', originNoun = null, detailExtra = null, extraActions = null }) {
+export async function ledgerPage(ctx, { resource, title, subtitle, filters, scope = 'Escopo', originNoun = null, detailExtra = null, extraActions = null, openDetail = null }) {
   currentCtx = ctx;
   const entities = await loadEntities(ctx);
   const params = new URL(location.href).searchParams;
@@ -148,6 +148,8 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
     if (refetch) { refetch = false; await load(); }
   }
   async function detail(id) {
+    // Registro com painel próprio abre nele, com os mesmos formulários do servidor.
+    if (openDetail) return openDetail(id);
     try {
       const d = await ctx.api(`${resource}/detail?${new URLSearchParams({ id, organization_id: ctx.organization.id })}`);
       const body = el('div', { class: 'stack' }, [...lines(d.lines), ...(d.links || []).map((l) => el('p', {}, el('a', { href: l.href, text: l.text }))), ...(d.sections || []).map((s) => card({ title: s.title, body: s.items.length ? el('ol', { class: 'plain-list small' }, s.items.map((text) => textItem(humanizeText(ctx, text)))) : el('p', { class: 'muted', text: s.empty }) }))]);
@@ -161,6 +163,6 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
   }
   const root = el('div', { class: 'stack portfolio' }, [origin?.node, card({ title: scope, body: [grid, button('Aplicar filtros', { onClick: reload })] }), result].filter(Boolean));
   await load();
-  if (params.get('id')) await detail(params.get('id'));
+  if (params.get('id') && !(openDetail && params.has('painel'))) await detail(params.get('id'));
   return root;
 }

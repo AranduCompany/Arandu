@@ -4,6 +4,7 @@
 // o agente: o modelo interpreta e explica; os valores vêm dos motores determinísticos. Nada aqui executa ação material:
 // uma missão é apenas PREPARADA pelo agente e só nasce depois que a pessoa confirma, sob o próprio acesso.
 
+import { attrsForHref } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, formatDateTime, todayIso, plural, textSpan } from '../core.js';
 import { card, button, field, emptyState, errorState, tag, confirmDialog, linkButton, skeleton, tabs, toast, mutedText } from '../ui.js';
 import { economicEntitySelect, loadEntities, entityName } from './entities.js';
@@ -417,7 +418,7 @@ export async function economicCenter(ctx) {
     return journey ? startSaved(journey) : ask(f.investigate);
   }
   // Link para a missão com a entidade dela; sem identificadores válidos, só o texto.
-  const missionLink = (m) => { const href = missionHref(m); return href ? el('a', { href, text: m.objective }) : el('span', { text: m.objective }); };
+  const missionLink = (m) => { const href = missionHref(m); return href ? el('a', { href, ...attrsForHref(href), text: m.objective }) : el('span', { text: m.objective }); };
 
   // Reavaliação econômica da missão concluída: só o sinal do cálculo, com o texto dele. Não reclassifica o resultado.
   function reviewNote(m) {
@@ -568,7 +569,7 @@ export async function economicCenter(ctx) {
             const href = investigationHref({ id: row.id, legal_entity_id: entity });
             const [label, tone] = stateLabel(row.state);
             return el('li', { 'data-testid': 'center-investigation' }, [
-              el('div', { class: 'follow-main' }, [href ? el('a', { href, text: row.title }) : textSpan(row.title), mutedText(`Corte em ${formatDate(row.as_of)} · atualizada em ${formatDateTime(row.updated_at)}`)]), tag(label, tone)]);
+              el('div', { class: 'follow-main' }, [href ? el('a', { href, ...attrsForHref(href), text: row.title }) : textSpan(row.title), mutedText(`Corte em ${formatDate(row.as_of)} · atualizada em ${formatDateTime(row.updated_at)}`)]), tag(label, tone)]);
           }), 'Nenhuma investigação registrada para esta entidade.')], areaLink(`/finance/investigations.html?entidade=${at}`, 'Ver todas')) },
       ...(costs.length ? [{ id: 'custos', label: 'Custos registrados', count: costs.length, render: () => pane([
         listOf(costs.map((f) => el('li', { 'data-testid': 'center-fact' }, [el('strong', { text: `${f.title}: ${f.value}` }), ' ', mutedText(`${f.basis === 'observed' ? 'Observado' : 'Declarado'}. ${f.detail}`), ' ',

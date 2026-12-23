@@ -1,6 +1,7 @@
 // Tarefas operacionais: criação, atribuição, filtros e conclusão.
 // Extraído de company.js (v7.0): uma capability por módulo e rota.
 
+import { linkAttrs, recordAttrs } from '../../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, relativeDays, daysUntil, todayIso, textSpan } from '../../core.js';
 import { card, button, emptyState, errorState, loading, toast, confirmDialog, field, onSubmit, toastError, mutedText } from '../../ui.js';
 import { TASK_EDITORS, taskChangeError, assigneeSelect, unknownOutcome } from '../shared/tasks.js';
@@ -93,7 +94,7 @@ export async function tasks(ctx) {
   const scopedContract = contractScope ? (ctx.data.contracts || []).find((row) => row.id === contractScope) : null;
   const contractChip = contractScope ? el('span', { class: 'callout callout-info compact task-contract-scope' }, [
     textSpan(`Somente tarefas do contrato ${scopedContract ? `${scopedContract.provider_name || 'Contrato'} · ${scopedContract.title || CONTRACT_CATEGORIES[scopedContract.product] || 'contrato'}` : 'selecionado'}`),
-    el('a', { class: 'btn btn-ghost btn-sm', href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${contractScope}`), text: 'Abrir contrato' }),
+    el('a', { class: 'btn btn-ghost btn-sm', ...linkAttrs(ctx, `/finance/contracts.html?abrir=contrato#contract-${contractScope}`), text: 'Abrir contrato' }),
     button('Ver todas as tarefas', { variant: 'ghost', size: 'sm', onClick: () => {
       contractScope = null; contractChip.remove();
       const next = new URL(location.href); next.searchParams.delete('contrato');
@@ -236,10 +237,10 @@ export async function tasks(ctx) {
         const related = task.related_type === 'rfq' && rfqs.get(task.related_id) ? el('a', { href: ctx.href(`/finance/rfq.html?id=${task.related_id}`), text: rfqs.get(task.related_id).title })
           // Tarefa criada por missão econômica: volta à missão (com a revisão e o resultado), na entidade da própria tarefa.
           : task.related_type === 'economic_mission' && missionHref({ mission_id: task.related_id, legal_entity_id: task.legal_entity_id })
-            ? el('a', { href: missionHref({ mission_id: task.related_id, legal_entity_id: task.legal_entity_id }), 'data-testid': 'task-mission-link', text: 'Missão econômica: revisão e resultado' })
-          : task.related_type === 'contract' ? el('a', { href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${task.related_id}`), text: contract ? `${contract.provider_name || 'Contrato'} · ${contract.title || CONTRACT_CATEGORIES[contract.product] || 'contrato'}` : 'Ver contrato' }) : null;
+            ? el('a', { href: missionHref({ mission_id: task.related_id, legal_entity_id: task.legal_entity_id }), ...recordAttrs('missao', task.related_id), 'data-testid': 'task-mission-link', text: 'Missão econômica: revisão e resultado' })
+          : task.related_type === 'contract' ? el('a', { ...linkAttrs(ctx, `/finance/contracts.html?abrir=contrato#contract-${task.related_id}`), text: contract ? `${contract.provider_name || 'Contrato'} · ${contract.title || CONTRACT_CATEGORIES[contract.product] || 'contrato'}` : 'Ver contrato' }) : null;
         // Volta ao relacionamento pela instituição registrada no próprio contrato (sem inferência).
-        const providerLink = contract?.provider_id ? el('a', { href: ctx.href(`/finance/providers.html?provider_id=${encodeURIComponent(contract.provider_id)}`), text: `Relacionamento com ${contract.provider_name || 'a instituição'}` }) : null;
+        const providerLink = contract?.provider_id ? el('a', { ...linkAttrs(ctx, `/finance/providers.html?provider_id=${encodeURIComponent(contract.provider_id)}`), text: `Relacionamento com ${contract.provider_name || 'a instituição'}` }) : null;
         const contractDue = contract && ['active', 'renewing'].includes(contract.status) && contract.ends_on
           ? el('span', { class: 'task-contract-due', text: `Contrato vence em ${formatDate(contract.ends_on)}${contract.review_from ? ` · aviso prévio até ${formatDate(contract.review_from)}` : ''}` }) : null;
         const owner = !task.assignee_id ? 'Sem responsável' : task.assignee_id === ctx.viewer?.id ? `${task.assignee_name || 'Você'} (você)` : task.assignee_name || 'Responsável indisponível';

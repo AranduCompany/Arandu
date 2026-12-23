@@ -1,6 +1,7 @@
 // Painéis da estrutura econômica no Digital Twin (ARA-58). Só desenham a resposta de economic-twin/structure:
 // valores, participações e folgas chegam calculados do servidor. Seção não lida mostra o motivo, nunca zero.
 
+import { recordAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, plural, textSpan, moneyIn } from '../core.js';
 import { button, emptyState, linkButton, mutedText, tag } from '../ui.js';
 import { dataStep } from '../../../lib/finance/resolution-queue.mjs';
@@ -11,10 +12,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const amount = (value, currency, missing = 'Não informado') => moneyIn(value, currency) ?? missing;
 const share = (bps) => (Number.isInteger(bps) ? `${(bps / 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%` : '—');
 const decimal = (value) => (value === null || value === undefined ? null : Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 4 }));
-const facilityLink = (ctx, row) => (UUID.test(String(row.facility_id ?? '')) ? el('a', { href: ctx.href(`/finance/portfolio.html#facility-${row.facility_id}`), text: row.operation }) : textSpan(row.operation));
+const facilityLink = (ctx, row) => (UUID.test(String(row.facility_id ?? '')) ? el('a', { href: ctx.href(`/finance/portfolio.html#facility-${row.facility_id}`), ...recordAttrs('operacao', row.facility_id), text: row.operation }) : textSpan(row.operation));
 const completeLink = (ctx, gap, operation) => { if (!operation) return null; const step = dataStep(gap, operation); return linkButton(step.verb, ctx.href(step.href), { size: 'sm', variant: 'ghost', attrs: { 'aria-label': `${step.verb}: ${operation.operation}` } }); };
 const contractLink = (ctx, row) => (UUID.test(String(row.contract_id ?? ''))
-  ? el('a', { href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${row.contract_id}`), 'aria-label': `Abrir o contrato de ${row.operation ?? row.title}`, text: row.contract_version ? `Versão ${row.contract_version}` : 'Abrir contrato' })
+  ? el('a', { href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${row.contract_id}`), ...recordAttrs('contrato', row.contract_id), 'aria-label': `Abrir o contrato de ${row.operation ?? row.title}`, text: row.contract_version ? `Versão ${row.contract_version}` : 'Abrir contrato' })
   : textSpan('Sem contrato'));
 
 const notice = (text, tone = 'info') => el('p', { class: `callout callout-${tone} compact` }, [icon(tone === 'info' ? 'info' : 'alert', { size: 14 }), textSpan(text)]);
@@ -165,7 +166,7 @@ export function covenantsPanel(ctx, data) {
   const unit = (i, value) => (value === null ? null : i.currency ? moneyIn(value, i.currency) : `${decimal(value)}${i.unit ? ` ${i.unit}` : ''}`);
   return stack([
     table('Covenants financeiros', [
-      { label: 'Covenant', cell: (i) => (UUID.test(String(i.contract_id ?? '')) ? el('a', { href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${i.contract_id}`), text: i.title }) : i.title) },
+      { label: 'Covenant', cell: (i) => (UUID.test(String(i.contract_id ?? '')) ? el('a', { href: ctx.href(`/finance/covenants.html?${new URLSearchParams({ contract_id: i.contract_id, contrato: i.contract_id })}`), ...recordAttrs('obrigacao', i.obligation_id), text: i.title }) : i.title) },
       ...(group ? [{ label: 'Entidade', cell: (i) => i.entity }] : []),
       { label: 'Limite', cell: (i) => (i.threshold === null ? 'Não informado' : `${i.metric ? `${i.metric} ` : ''}${i.operator ?? ''} ${unit(i, i.threshold)}`) },
       { label: 'Última medição', num: true, cell: (i) => (i.last_measurement ? `${unit(i, i.last_measurement.value)} em ${formatDate(i.last_measurement.period_end)}` : 'Sem medição') },

@@ -1110,7 +1110,7 @@ main#main.landing{max-width:1120px;margin:0 auto;padding:var(--s6) var(--s6) var
 @media (pointer:coarse){
   .btn,.btn-sm,.chip,.tab{min-height:44px}
   .chip{height:auto}
-  .command-option,.attention-filters>summary{min-height:44px}
+  .command-option,.attention-filters>summary,.record-back{min-height:44px}
   .btn-icon-only,.icon-btn{min-width:44px;min-height:44px}
   .toast .icon-btn{width:44px;height:44px}
 }
@@ -1850,6 +1850,24 @@ details.rail-block{gap:0}
 .context-options li{display:grid;gap:2px;padding:var(--s2) 0;border-top:1px solid var(--border)}
 .context-gap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s2);font-size:var(--fs-sm)}
 .context-links{display:flex;flex-wrap:wrap;gap:0 var(--s1);margin-left:-10px}
+/* Painel de registro: a trilha volta um passo; "Abrir página" fica à esquerda e as ações do registro à direita. */
+.drawer-record .drawer-title{outline:0}
+.record-back{display:inline-flex;align-items:center;gap:4px;max-width:100%;margin:0 0 var(--s3) -4px;padding:4px;border:0;border-radius:var(--r-sm);background:none;color:var(--text-muted);font:inherit;font-size:var(--fs-sm);cursor:pointer}
+.record-back span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.record-back:hover{color:var(--text)}
+.record-back:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.record-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--s2);flex:1;min-width:0}
+.record-foot .record-page{margin-right:auto}
+@media (max-width:759px){.record-foot .btn{flex:1 1 40%}.record-foot .btn-primary{flex-basis:100%}.record-foot .record-page{margin:0}}
+.record-measure{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s4)}
+.record-measure>div{display:grid;gap:2px;font-size:var(--fs-sm)}
+.record-measure strong{font-size:var(--fs-lg);font-variant-numeric:tabular-nums}
+.record-stages{list-style:none;margin:0;padding:0;display:grid;font-size:var(--fs-sm)}
+.record-stages li{position:relative;display:flex;justify-content:space-between;gap:var(--s3);padding:5px 0 5px 22px}
+.record-stages li::before{content:"";position:absolute;left:3px;top:10px;width:9px;height:9px;border-radius:50%;border:1.5px solid var(--border-strong);background:var(--surface)}
+.record-stages li[data-done="true"]::before{border-color:var(--accent);background:var(--accent)}
+.record-stages li+li::after{content:"";position:absolute;left:7px;top:-8px;height:16px;width:1px;background:var(--border-strong)}
+.context-unread{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--s2)}
 .context-assign{display:grid;gap:var(--s2)}
 .context-assign-row{display:grid;grid-template-columns:minmax(0,1fr) 160px auto;align-items:end;gap:var(--s3)}
 @media (max-width:959px){.res-item{grid-template-columns:minmax(0,1fr) auto}.res-main{grid-column:1/-1;grid-row:auto}.res-figure{grid-column:1;justify-items:start;text-align:left}.res-action{grid-column:2}}

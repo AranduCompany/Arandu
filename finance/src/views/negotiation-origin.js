@@ -2,6 +2,7 @@
 // A origem vem do evento canônico `rfq_created_from_contract` (gravado por
 // fin_start_contract_rfq); nada é inferido por título ou instituição. Etapa sem
 // registro aparece ausente, nunca concluída.
+import { linkAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, plural, productLabel, CONTRACT_STATUS, RFQ_STATUS, textStrong } from '../core.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { mutedText, button, toastError } from '../ui.js';
@@ -113,8 +114,8 @@ export function negotiationOrigin(ctx, rfq, { decision = null, contract = null, 
         economics,
         el('nav', { class: 'row-actions', 'aria-label': 'Contexto da renegociação' }, [
           el('a', { class: 'btn btn-secondary btn-sm', href: contractHref }, [icon('briefcase', { size: 14 }), el('span', { class: 'btn-label', text: 'Contrato de origem' })]),
-          origin?.provider_id ? el('a', { class: 'btn btn-ghost btn-sm', href: ctx.href(`/finance/providers.html?provider_id=${encodeURIComponent(origin.provider_id)}`) }, [el('span', { class: 'btn-label', text: `Relacionamento com ${origin.provider_name || 'a instituição'}` })]) : null,
-          contract ? el('a', { class: 'btn btn-ghost btn-sm', href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${contract.id}`) }, [el('span', { class: 'btn-label', text: 'Contrato resultante' })]) : null,
+          origin?.provider_id ? el('a', { class: 'btn btn-ghost btn-sm', ...linkAttrs(ctx, `/finance/providers.html?provider_id=${encodeURIComponent(origin.provider_id)}`) }, [el('span', { class: 'btn-label', text: `Relacionamento com ${origin.provider_name || 'a instituição'}` })]) : null,
+          contract ? el('a', { class: 'btn btn-ghost btn-sm', ...linkAttrs(ctx, `/finance/contracts.html?abrir=contrato#contract-${contract.id}`) }, [el('span', { class: 'btn-label', text: 'Contrato resultante' })]) : null,
           back ? el('a', { class: 'btn btn-ghost btn-sm', href: ctx.href('/finance/providers.html#relationship-center') }, [icon('arrowRight', { size: 14 }), el('span', { class: 'btn-label', text: 'Voltar à Central de Relacionamentos' })]) : null
         ].filter(Boolean))
       ].filter(Boolean)));

@@ -8,7 +8,7 @@ import { el, icon, formatDateTime, textSpan, textStrong } from '../core.js';
 import { button, emptyState, errorState, loading, toast, confirmDialog, field, onSubmit, mutedText, toastError } from '../ui.js';
 import { memberName } from './shared/people.js';
 
-const TYPES = {
+export const FILE_TYPES = {
   'application/pdf': 'PDF',
   'image/jpeg': 'JPG',
   'image/png': 'PNG',
@@ -24,10 +24,19 @@ export function fileSize(bytes) {
   return `${(value / (1024 * 1024)).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB`;
 }
 
+/** Pede a URL assinada na hora e baixa; o servidor confere o acesso de novo. */
+export async function downloadDocument(ctx, id, version) {
+  try {
+    const result = await ctx.send('private-documents/download', { document_id: id, version });
+    if (result.url) window.location.assign(result.url);
+    else toast(result.notice || 'Download registrado.', 'info');
+  } catch (error) { toastError(error); }
+}
+
 /** Validação local: mesmas regras do servidor, antes de gastar rede. */
 export function checkFile(file) {
   if (!file) return 'Escolha um arquivo.';
-  if (!TYPES[file.type]) return 'Tipo de arquivo não aceito. Envie PDF, JPG, PNG, XLSX ou DOCX.';
+  if (!FILE_TYPES[file.type]) return 'Tipo de arquivo não aceito. Envie PDF, JPG, PNG, XLSX ou DOCX.';
   if (file.size < 1) return 'O arquivo está vazio.';
   if (file.size > MAX_BYTES) return `O arquivo tem ${fileSize(file.size)} e o limite é 10 MB. Reduza o tamanho ou divida em partes.`;
   return null;
@@ -51,13 +60,7 @@ export function documentsPanel(ctx, { entityType, entityId, canUpload = false, s
   const status = el('p', { class: 'document-status', role: 'status', 'aria-live': 'polite' });
   const people = (id) => (id && id === ctx.viewer?.id ? 'você' : ctx.audience === 'provider' ? 'sua instituição' : memberName(ctx.members, id));
 
-  const download = async (row, version) => {
-    try {
-      const result = await ctx.send('private-documents/download', { document_id: row.id, version });
-      if (result.url) window.location.assign(result.url);
-      else toast(result.notice || 'Download registrado.', 'info');
-    } catch (error) { toastError(error); }
-  };
+  const download = (row, version) => downloadDocument(ctx, row.id, version);
 
   const upload = async ({ file, title, visibility, documentId = null }) => {
     const problem = checkFile(file);
@@ -84,7 +87,7 @@ export function documentsPanel(ctx, { entityType, entityId, canUpload = false, s
   };
 
   const versionInput = (row) => {
-    const input = el('input', { type: 'file', accept: Object.keys(TYPES).join(','), hidden: true, tabindex: '-1', 'aria-label': `Nova versão de ${row.title}` });
+    const input = el('input', { type: 'file', accept: Object.keys(FILE_TYPES).join(','), hidden: true, tabindex: '-1', 'aria-label': `Nova versão de ${row.title}` });
     input.addEventListener('change', async () => { if (input.files?.[0]) await upload({ file: input.files[0], title: row.title, visibility: row.visibility, documentId: row.id }); input.value = ''; });
     const trigger = button('Nova versão', { size: 'sm', variant: 'ghost', iconName: 'refresh', onClick: () => input.click(), attrs: { 'aria-label': `Enviar nova versão de ${row.title}` } });
     return el('span', {}, [input, trigger]);
@@ -143,7 +146,7 @@ export function documentsPanel(ctx, { entityType, entityId, canUpload = false, s
       el('span', { class: 'document-icon', 'aria-hidden': 'true' }, icon('file', { size: 18 })),
       el('div', { class: 'document-main' }, [
         el('p', { class: 'document-title' }, [textStrong(row.title), current ? el('span', { class: 'tag tag-neutral', text: `v${current.version}` }) : null]),
-        el('p', { class: 'document-meta', text: current ? `${TYPES[current.mime_type] || 'Arquivo'} · ${fileSize(current.size_bytes)} · ${formatDateTime(current.completed_at)} · ${ours ? people(current.uploaded_by) : 'enviado pela outra parte'}` : 'Envio em andamento' }),
+        el('p', { class: 'document-meta', text: current ? `${FILE_TYPES[current.mime_type] || 'Arquivo'} · ${fileSize(current.size_bytes)} · ${formatDateTime(current.completed_at)} · ${ours ? people(current.uploaded_by) : 'enviado pela outra parte'}` : 'Envio em andamento' }),
         visibility, history
       ]),
       actions
@@ -161,7 +164,7 @@ export function documentsPanel(ctx, { entityType, entityId, canUpload = false, s
   section.append(list);
   if (canUpload) {
     const form = el('form', { class: 'document-form', novalidate: true });
-    const fileInput = el('input', { type: 'file', name: 'file', accept: Object.keys(TYPES).join(','), required: true });
+    const fileInput = el('input', { type: 'file', name: 'file', accept: Object.keys(FILE_TYPES).join(','), required: true });
     const titleInput = el('input', { name: 'title', maxlength: '200', placeholder: 'Ex.: Balanço patrimonial 2025' });
     // O nome acompanha o arquivo escolhido até a pessoa editar o campo.
     let titleEdited = false;
@@ -171,7 +174,7 @@ export function documentsPanel(ctx, { entityType, entityId, canUpload = false, s
       if (file && !titleEdited) titleInput.value = file.name.replace(/\.[^.]+$/, '').slice(0, 200);
       const problem = checkFile(file);
       status.dataset.tone = problem ? 'error' : '';
-      status.textContent = problem || (file ? `${TYPES[file.type]} · ${fileSize(file.size)}` : '');
+      status.textContent = problem || (file ? `${FILE_TYPES[file.type]} · ${fileSize(file.size)}` : '');
     });
     const choices = shareLabel ? el('fieldset', { class: 'visibility-choice' }, [
       el('legend', { class: 'field-label', text: 'Quem pode ver' }),

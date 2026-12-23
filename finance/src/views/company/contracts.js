@@ -2,6 +2,7 @@
 // Contratos: ciclo de vida, próxima ação e entrada para o centro de contrato.
 // Extraído de company.js (v7.0): uma capability por módulo e rota.
 
+import { linkAttrs } from '../../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, relativeDays, daysUntil, plural, productLabel, CONTRACT_STATUS, todayIso, renewalStage, textSpan } from '../../core.js';
 import { disclosureHead, pill, tag, button, emptyState, toast, confirmDialog, mutedText, toastError, errorState } from '../../ui.js';
 import { memberName } from '../shared/people.js';
@@ -264,7 +265,7 @@ function portfolioControlTower(ctx, ordered, { card, focusId, entities = null, c
         el('div', { class: 'mini-main' }, [
           el('button', { type: 'button', class: 'link-button mini-title', 'aria-pressed': String(filters.provider_id === r.providerId), onclick: () => { filters.provider_id = filters.provider_id === r.providerId ? '' : r.providerId; controls.provider_id.value = filters.provider_id; draw(); } }, r.name),
           el('span', { class: 'mini-meta', text: `${plural(r.live, 'contrato vigente', 'contratos vigentes')}${r.withExceptions ? ` · ${r.withExceptions} com pendência` : ''} · ${r.products.map((k) => CONTRACT_CATEGORIES[k] || productLabel(k)).join(', ')}` })]),
-        el('a', { class: 'btn btn-ghost btn-sm', href: ctx.href(`/finance/providers.html?provider_id=${encodeURIComponent(r.providerId)}`), text: 'Relacionamento', 'aria-label': `Relacionamento com ${r.name}` })
+        el('a', { class: 'btn btn-ghost btn-sm', ...linkAttrs(ctx, `/finance/providers.html?provider_id=${encodeURIComponent(r.providerId)}`), text: 'Relacionamento', 'aria-label': `Relacionamento com ${r.name}` })
       ]))) : mutedText('Nenhuma instituição no recorte.'));
     const visible = filterContracts(ordered, filters, exceptions);
     count.textContent = `${visible.length} de ${ordered.length} contratos`;

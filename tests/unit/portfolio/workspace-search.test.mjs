@@ -45,10 +45,28 @@ test('servidor: operação, empresa, investigação, missão e contrato pelo tí
   assert.deepEqual(out.rows.map((r) => r.kind), ['facility', 'entity', 'investigation', 'mission', 'document', 'contract', 'task'], 'o mesmo contrato não aparece duas vezes');
   assert.deepEqual([out.rows[0].href, out.rows[2].href, out.rows[4].href], [`/finance/portfolio.html#facility-${id(10)}`, `/finance/investigations.html?entidade=${ENT}&investigacao=${id(20)}`, `/finance/contracts.html?abrir=contrato#contract-${id(30)}`]);
   assert.deepEqual([out.has_more, out.unavailable], [false, []]);
-  for (const call of seen.filter((c) => c.name !== 'fin_search')) assert.equal(call.params.get('organization_id'), `eq.${ORG}`, call.name);
+  for (const call of seen.filter((c) => c.name !== 'fin_search')) assert.equal(call.params.get(call.name === 'fin_private_documents' ? 'buyer_organization_id' : 'organization_id'), `eq.${ORG}`, call.name);
   for (const call of seen) assert.equal(call.auth, 'Bearer jwt-da-pessoa');
   // Só navegação: nenhuma coluna de valor, taxa, plano ou premissa é pedida.
   for (const call of seen) assert.doesNotMatch(call.params.get('select') ?? '', /amount|rate|spread|limit|plan|premises|materiality|note/);
+});
+
+test('servidor: arquivo guardado no Arandu aparece em Documentos, aponta para onde está ligado e vem antes da referência externa', async () => {
+  const stored = [{ id: id(70), title: 'CCB assinada', entity_type: 'contract', entity_id: id(30), rfq_id: null }, { id: id(71), title: 'CCB proposta', entity_type: 'proposal', entity_id: id(31), rfq_id: id(32) },
+    { id: id(72), title: 'CCB pedido', entity_type: 'rfq', entity_id: id(32), rfq_id: id(32) }, { id: id(73), title: 'CCB cadastro', entity_type: 'profile', entity_id: ORG, rfq_id: null }];
+  const external = [{ id: id(50), title: 'CCB no cofre', entity_type: 'contract', entity_id: id(30) }];
+  const { seen, search } = server({ tables: { fin_private_documents: stored, fin_documents: external } });
+  const out = await search('q=ccb');
+  assert.deepEqual(out.rows.map((r) => [r.kind, r.title, Boolean(r.stored)]), [...stored.map((r) => ['document', r.title, true]), ['document', 'CCB no cofre', false]]);
+  assert.deepEqual(out.rows.slice(0, 4).map((r) => r.href), [`/finance/contracts.html?abrir=contrato#contract-${id(30)}`, `/finance/rfq.html?id=${id(32)}#propostas`, `/finance/rfq.html?id=${id(32)}#documentos`, '/finance/passport.html']);
+  for (const row of out.rows) assert.ok(existsSync(`.${new URL(row.href, 'https://x').pathname}`), row.href);
+  const asked = seen.find((c) => c.name === 'fin_private_documents').params;
+  assert.deepEqual([asked.get('removed_at'), asked.get('current_version')], ['is.null', 'gt.0'], 'removido ou envio que não terminou não aparece');
+  assert.doesNotMatch(asked.get('select'), /sha256|storage|visibility/);
+  seen.length = 0;
+  assert.deepEqual((await search('q=ccb&type=document')).rows.map((r) => r.id), [...stored, ...external].map((r) => r.id));
+  assert.deepEqual(seen.map((c) => c.name).sort(), ['fin_documents', 'fin_private_documents']);
+  assert.deepEqual((await server({ fail: { fin_private_documents: 500, fin_documents: 500 } }).search('q=ccb')).unavailable, ['document'], 'uma fonte que falha duas vezes é dita uma vez');
 });
 
 test('servidor: curingas e aspas digitados são texto, não filtro', async () => {

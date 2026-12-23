@@ -2,6 +2,7 @@
 // foi contratado, com quem, em qual entidade, quando, de onde veio o registro,
 // quais termos valem e quem responde. Lacunas são fatos que impedem uma decisão
 // específica (não uma nota de qualidade) e vêm com a ação autorizada, quando há.
+import { linkAttrs } from '../../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, CONTRACT_STATUS, renewalStage, textSpan } from '../../core.js';
 import { tag, button, mutedText } from '../../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../../lib/finance/contract-terms.mjs';
@@ -60,7 +61,7 @@ export function contractSummaryCard(ctx, detail, { onStructureTerms = null, onAm
     ? el('a', { href: ctx.href(`/finance/rfq.html?id=${encodeURIComponent(s.origin.rfq.id)}#decisao`), text: `Negociação “${s.origin.rfq.title}”` })
     : s.origin.kind === 'imported' ? 'Contrato existente registrado na carteira (sem negociação no Arandu)' : 'Registro manual (sem negociação no Arandu)';
   const facts = el('dl', { class: 'deflist contract-summary-facts' }, [
-    row('Instituição', el('a', { href: ctx.href(`/finance/providers.html?provider_id=${encodeURIComponent(c.provider_id)}`), text: c.provider_name || 'Instituição' })),
+    row('Instituição', el('a', { ...linkAttrs(ctx, `/finance/providers.html?provider_id=${encodeURIComponent(c.provider_id)}`), text: c.provider_name || 'Instituição' })),
     row('Produto', s.product),
     entityLabel ? row('Entidade', entityLabel) : null,
     row('Vigência', `${s.period[0] ? formatDate(s.period[0]) : 'início não informado'} → ${s.period[1] ? formatDate(s.period[1]) : 'fim não informado'}`),

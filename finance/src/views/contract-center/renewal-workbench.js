@@ -9,6 +9,7 @@
 // como "sem data para planejar" — nunca como tranquilo. Nada aqui é risco,
 // recomendação ou renovação executada.
 
+import { linkAttrs, attrsForHref } from '../../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, relativeDays, productLabel, plural, renewalStage, textSpan } from '../../core.js';
 import { button, confirmDialog, mutedText, tag, toast } from '../../ui.js';
 import { renewalButton } from './renewal.js';
@@ -137,7 +138,7 @@ export function renewalWorkbench(ctx, contracts, { coverage = { state: 'complete
     const count = taskCount(contract);
     return el('li', { class: 'renewal-row', dataset: { contract: contract.id } }, [
       el('div', { class: 'renewal-main' }, [
-        el('a', { class: 'renewal-title', href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${contract.id}`), text: `${contract.provider_name || 'Instituição'} · ${contract.title || productLabel(contract.product, { short: true })}` }),
+        el('a', { class: 'renewal-title', ...linkAttrs(ctx, `/finance/contracts.html?abrir=contrato#contract-${contract.id}`), text: `${contract.provider_name || 'Instituição'} · ${contract.title || productLabel(contract.product, { short: true })}` }),
         el('span', { class: 'row-sub', text: deadline ? `Aviso prévio até ${formatDate(deadline)} (${relativeDays(deadline)}) · fim ${formatDate(contract.ends_on)}` : contract.ends_on ? `Data-limite do aviso desconhecida · fim ${formatDate(contract.ends_on)} (${relativeDays(contract.ends_on)})` : 'Fim de vigência não cadastrado' }),
         el('span', { class: 'renewal-meta' }, [
           who ? textSpan(`Responsável: ${who}`) : tag('Sem responsável', 'warning'),
@@ -287,15 +288,15 @@ export function renewalOperations(ctx, { entities = null, contracts = [], fallba
     const links = [
       ...(item.renewal_rfqs || []).map((rfq) => el('a', { href: ctx.href(`/finance/rfq.html?id=${encodeURIComponent(rfq.id)}&contrato=${encodeURIComponent(item.id)}`), text: `Concorrência de renovação: ${rfq.title || 'sem título'} (${RFQ_LABEL[rfq.status] || 'situação não informada'})` })),
       item.history?.source_rfq_id ? el('a', { href: ctx.href(`/finance/rfq.html?id=${encodeURIComponent(item.history.source_rfq_id)}`), text: 'Concorrência de origem' }) : null,
-      item.history?.parent_contract_id ? el('a', { href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${item.history.parent_contract_id}`), text: 'Contrato anterior' }) : null,
-      el('a', { href: contractHref, text: 'Histórico do contrato' })
+      item.history?.parent_contract_id ? el('a', { ...linkAttrs(ctx, `/finance/contracts.html?abrir=contrato#contract-${item.history.parent_contract_id}`), text: 'Contrato anterior' }) : null,
+      el('a', { href: contractHref, ...attrsForHref(contractHref), text: 'Histórico do contrato' })
     ].filter(Boolean);
     const tasks = (item.tasks || []).filter((task) => !task.status || task.status === 'open'), milestones = item.milestones || [];
     const nextMilestone = milestones.find((m) => m.status !== 'done' && m.status !== 'completed');
     const canStart = item.actions?.can_start_renewal && ['active', 'renewing'].includes(item.status);
     return el('li', { class: 'renewal-row', dataset: { contract: item.id, urgency: item.urgency } }, [
       el('div', { class: 'renewal-main' }, [
-        el('a', { class: 'renewal-title', href: contractHref, text: `${contract.provider_name || 'Instituição'} · ${item.title || productLabel(item.product, { short: true })}` }),
+        el('a', { class: 'renewal-title', href: contractHref, ...attrsForHref(contractHref), text: `${contract.provider_name || 'Instituição'} · ${item.title || productLabel(item.product, { short: true })}` }),
         el('span', { class: 'row-sub', text: [
           item.notice_on ? `Aviso prévio ${formatDate(item.notice_on)} (${relativeDays(item.notice_on)})` : 'Aviso prévio não cadastrado',
           item.ends_on ? `fim ${formatDate(item.ends_on)}${Number.isFinite(item.days_to_end) ? ` · ${item.days_to_end >= 0 ? `${item.days_to_end} dia(s) restantes` : `encerrado há ${-item.days_to_end} dia(s)`}` : ''}` : 'fim não cadastrado'

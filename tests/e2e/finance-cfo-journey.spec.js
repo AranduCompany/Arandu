@@ -125,7 +125,9 @@ test('link da Central abre a missão certa, com tarefa, revisão, resultado e vo
   const back=item.getByTestId('mission-investigation-link');
   await expect(back).toHaveAttribute('href',`/finance/investigations.html?entidade=${ENT}&investigacao=${INV}`);
   await expect(back).toHaveText('Abrir a investigação de origem');
+  // A origem abre ao lado da missão; de lá, a investigação completa.
   await back.click();
+  await page.getByRole('dialog').getByRole('link',{name:/(Continuar|Abrir) investigação/}).click();
   await expect(page.getByRole('heading',{level:1,name:'Investigações econômicas'})).toBeVisible();
   // A investigação exata, com as missões que ela originou (proveniência persistida), cada uma levando à sua missão.
   await expect(page.getByRole('heading',{name:'Serviço da dívida sob alta do CDI'})).toBeVisible();
@@ -176,6 +178,7 @@ test('tarefa criada pela missão volta à missão, na entidade da própria taref
   await expect(links).toHaveCount(1);
   await expect(links).toHaveAttribute('href',`/finance/missions.html?entidade=${ENT}&missao=${DONE}`);
   await links.click();
+  await page.getByRole('dialog').getByRole('link',{name:'Abrir missão'}).click();
   await expect(page.locator('details[data-mission-origin="investigation"]')).toHaveAttribute('open','open');
 });
 
@@ -235,6 +238,7 @@ test('Central como centro de comando: fila e acompanhamento antes do agente, sem
   await expect(decisions(page).getByRole('link',{name:'Decidir: Revisar a exposição ao CDI'})).toHaveAttribute('href',`/finance/missions.html?entidade=${ENT}&missao=${PENDING}`);
   // A investigação aberta pelo bloco é a mesma, na área Investigações.
   await investigations.getByRole('link',{name:'Serviço da dívida sob alta do CDI'}).click();
+  await page.getByRole('dialog').getByRole('link',{name:/(Continuar|Abrir) investigação/}).click();
   await expect(page.getByRole('heading',{level:1,name:'Investigações econômicas'})).toBeVisible();
   await expect(page.getByRole('heading',{name:'Serviço da dívida sob alta do CDI'})).toBeVisible();
   const text=await page.locator('#main').innerText();

@@ -151,8 +151,11 @@ test('busca: páginas, ações e registros do ciclo econômico num só lugar, co
   expect(await dialog.innerText()).not.toMatch(/2026-12-01|[0-9a-f]{8}-[0-9a-f]{4}-/);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/busca-${test.info().project.name}.png` });
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(new RegExp(`portfolio\\.html#facility-${FAC}$`));
+  // O registro abre ao lado; a tela em que a pessoa estava continua ali.
+  await expect(page).toHaveURL(`/finance/dashboard.html?painel=operacao:${FAC}`);
   await page.waitForLoadState('networkidle');
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL('/finance/dashboard.html');
   await page.keyboard.press('Control+k');
   await expect(dialog.getByRole('group', { name: 'Abertos há pouco' }).getByRole('option')).toHaveCount(1);
   await expect(dialog.getByRole('option').first()).toContainText('Capital de giro Atlas');
