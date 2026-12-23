@@ -218,7 +218,7 @@ export function coveragePanel(ctx, data) {
   if (!s.operations_total) return noOperations(ctx);
   const group = s.scope === 'group';
   return stack([
-    mutedText('Quantas operações ativas têm cada dado. Cada linha leva ao formulário que completa o que falta.'),
+    el('p', { class: 'muted' }, [textSpan('Quantas operações ativas têm cada dado. '), el('a', { href: ctx.href('/finance/data-quality.html'), text: 'Conferir e resolver em Qualidade dos dados' }), textSpan('.')]),
     el('ul', { class: 'twin-coverage', role: 'list', 'data-testid': 'twin-coverage' }, s.coverage.map((item) => {
       const head = [el('strong', { text: item.label }), tag(item.missing_total ? `${item.covered} de ${item.total}` : `Todas as ${item.total}`, item.missing_total ? 'warning' : 'neutral')];
       return el('li', { class: 'twin-coverage-item' }, item.missing_total ? el('details', {}, [

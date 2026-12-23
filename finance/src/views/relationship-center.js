@@ -5,7 +5,7 @@
 
 import { linkAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, relativeDays, plural, productLabel, renewalStage, RFQ_STATUS, textSpan } from '../core.js';
-import { button, emptyState, confirmDialog, toast, mutedText } from '../ui.js';
+import { button, emptyState, mutedText, tag } from '../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { TASK_EDITORS } from './shared/tasks.js';
 import { entityName } from './entities.js';
@@ -87,7 +87,7 @@ export function relationshipWorkItems({ contracts = [], rfqs = [], tasks = [], m
       continue;
     }
     const stage = renewalStage(contract);
-    const notice = `aviso prévio de ${contract.renewal_notice_days} dias registrado no cadastro (confira no documento)`;
+    const notice = `aviso prévio de ${contract.renewal_notice_days} dias registrado no cadastro; confira no documento`;
     const situation = stage.stage === 'expired' ? 'expired' : stage.stage === 'past_notice' ? 'past_notice' : contract.status === 'renewing' ? 'renewing' : stage.stage === 'window' ? 'window' : null;
     if (!situation) continue;
     const detail = {
@@ -139,7 +139,7 @@ export function relationshipWorkQueue(ctx, { entities, onOpenProvider = null, im
   let items = base;
   // Radar: sinais vivos do Opportunity Engine, buscados por estado (e por
   // instituição quando o filtro está ativo, porque a linha apresentada não traz o provedor).
-  const radarNote = el('p', { class: 'muted small', id: 'rel-radar-note', role: 'status' });
+  const radarNote = el('p', { class: 'rel-note', id: 'rel-radar-note', role: 'status' });
   let radarSeq = 0;
   const loadRadar = async () => {
     const seq = ++radarSeq;
@@ -154,7 +154,7 @@ export function relationshipWorkQueue(ctx, { entities, onOpenProvider = null, im
       const more = pages.some(({ page }) => page.next);
       items = [...base, ...radarWorkItems(rows, { providerId, providerName, providers: ctx.data.providers || [] })].sort(order);
       radarNote.textContent = rows.length
-        ? `${plural(rows.length, 'sinal ativo', 'sinais ativos')} das regras da empresa${providerName ? ` ligados a ${providerName}` : ''}${more ? ' (há mais em Oportunidades)' : ''}.${providerId ? '' : ' Filtre por instituição para ver só os sinais dela.'}`
+        ? `${plural(rows.length, 'sinal ativo', 'sinais ativos')} das regras da empresa${providerName ? ` ligados a ${providerName}` : ''}${more ? ' (há mais em Oportunidades)' : ''}.`
         : `Nenhum sinal ativo das regras da empresa${providerName ? ` ligado a ${providerName}` : ''}. Sem regra ativa nada dispara.`;
     } catch {
       if (seq !== radarSeq) return;
@@ -175,18 +175,18 @@ export function relationshipWorkQueue(ctx, { entities, onOpenProvider = null, im
   const categories = [...new Set(items.map((item) => item.category).filter(Boolean))];
   const byCategory = categories.length > 1 ? select('Condição', categories.map((key) => [key, categoryLabel(key)])) : null;
   const bySituation = select('Situação', Object.entries(SITUATIONS).filter(([key]) => items.some((item) => item.situation === key) || (key.startsWith('signal') && ctx.can('create_rfq'))).map(([key, meta]) => [key, meta.label]));
-  const status = el('p', { class: 'muted small', role: 'status', 'aria-live': 'polite' });
+  const status = el('p', { class: 'rel-note', role: 'status', 'aria-live': 'polite' });
   const list = el('ol', { class: 'rel-queue', 'aria-label': 'Fila de próximas ações' });
   const more = button('Mostrar todos', { size: 'sm', variant: 'ghost' });
   let expanded = false;
-  const LIMIT = 8;
+  const LIMIT = 6;
   const draw = () => {
     const visible = items.filter((item) => (!byProvider.value || (item.providerIds || [item.providerId]).includes(byProvider.value))
       && (!byEntity?.value || (item.entityUnknown ? false : byEntity.value === '__group__' ? !item.entityId : item.entityId === byEntity.value || entities.byId?.get(item.entityId)?.parent_id === byEntity.value))
       && (!byCategory?.value || item.category === byCategory.value) && (!bySituation.value || item.situation === bySituation.value));
     const urgent = visible.filter((item) => SITUATIONS[item.situation].tone === 'danger').length;
     const scope = capped.length ? ' nos registros carregados' : '';
-    status.textContent = visible.length ? `${plural(visible.length, 'item pede atenção', 'itens pedem atenção')}${scope}${urgent ? `, ${urgent} com prazo vencido` : ''}. Ordem: vencido, prazo próximo, em andamento, informação ausente.` : '';
+    status.textContent = visible.length ? `${plural(visible.length, 'item pede atenção', 'itens pedem atenção')}${scope}${urgent ? `, ${urgent} com prazo vencido` : ''}.` : '';
     // Redesenho (ex.: sinais do Radar chegando depois) não pode tirar o foco de quem navega por teclado.
     const active = list.contains(document.activeElement) ? document.activeElement : null;
     const owner = active?.closest('[data-key]');
@@ -205,11 +205,11 @@ export function relationshipWorkQueue(ctx, { entities, onOpenProvider = null, im
   const missing = providers.filter((row) => !withContract.has(row.id));
   return el('section', { class: 'card rel-center', id: 'relationship-center', 'aria-labelledby': 'rel-center-title' }, [
     el('div', { class: 'card-head' }, el('div', { class: 'card-head-text' }, [el('h2', { class: 'card-title', id: 'rel-center-title', text: 'O que pede ação nos relacionamentos' }),
-      el('p', { class: 'card-subtitle', text: 'Contratos, renovações, negociações e tarefas de cada instituição, com quem pode agir e a origem da informação.' })])),
+      el('p', { class: 'card-subtitle', text: 'Contratos, renovações, negociações, tarefas e sinais. Primeiro o que venceu, depois o prazo mais próximo.' })])),
     el('div', { class: 'card-body stack' }, [
       el('div', { class: 'rel-filters' }, [byProvider, byEntity, byCategory, bySituation].filter(Boolean)),
       capped.length ? el('p', { class: 'callout callout-info compact', role: 'note', id: 'rel-center-scope' }, [icon('info', { size: 14 }), textSpan(`Recorte: o resumo lê até ${OVERVIEW_LIMITS.contracts} contratos, ${OVERVIEW_LIMITS.tasks} tarefas abertas e ${OVERVIEW_LIMITS.rfqs} solicitações, e chegou ao limite em ${capped.join(', ')}. A fila mostra só o que foi carregado; as listas de Contratos e Tarefas consultam o restante.`)]) : null,
-      status, radarNote, list, more,
+      el('div', { class: 'rel-notes' }, [status, radarNote]), list, more,
       missing.length ? el('details', { class: 'rel-missing' }, [el('summary', { text: `${plural(missing.length, 'instituição sem contrato vigente registrado', 'instituições sem contrato vigente registrado')}` }),
         mutedText('Comece pelo que a empresa já tem: registre o contrato existente para acompanhar condições, prazo e renovação, mesmo que a instituição não use o Arandu.'),
         el('ul', { class: 'plain-list' }, missing.map((row) => el('li', { class: 'rel-missing-row' }, [textSpan(row.name), importButton ? importButton(row.id) : null].filter(Boolean))))]) : null
@@ -218,30 +218,32 @@ export function relationshipWorkQueue(ctx, { entities, onOpenProvider = null, im
 }
 
 const ACTORS = { manage: 'Pode agir: administração e gestão financeira', task: 'Pode agir: administração, gestão financeira e análise' };
+const UNOWNED = { tarefa: 'Tarefa sem responsável', sinal: 'Revisor e histórico no detalhe do sinal' };
 function queueItem(ctx, item, onOpenProvider, entities) {
   const meta = SITUATIONS[item.situation];
   const canAct = item.actor === 'task' ? TASK_EDITORS.includes(ctx.viewer?.role) : ctx.can('create_rfq');
   const entityText = !entities?.rows?.length || (item.role === 'sinal' && item.entityUnknown) ? null : item.entityUnknown ? 'Entidade não carregada' : entityName(entities, item.entityId);
   // Negociação com várias instituições não abre um relacionamento só.
   const provider = item.providerIds && item.providerIds.length > 1 ? null : (ctx.data.providers || []).find((row) => row.id === item.providerId);
+  const name = item.providerName || provider?.name || (item.signalNoProvider ? 'Sem instituição vinculada na fonte' : item.role === 'sinal' ? 'Instituição no detalhe do sinal' : item.entityUnknown ? 'Instituição do contrato não carregada' : 'Sem instituição convidada');
+  const line = [provider && onOpenProvider ? el('button', { type: 'button', class: 'row-open rel-item-provider', 'aria-label': `Relacionamento com ${provider.name}`, 'aria-haspopup': 'dialog', text: provider.name, onclick: () => onOpenProvider(provider) }) : el('span', { text: name }),
+    entityText ? el('span', { text: ` · ${entityText}` }) : null, item.who ? el('span', { text: ` · ${item.who}` }) : null].filter(Boolean);
+  const more = [item.contractHref ? ['Contrato', item.contractHref] : null, item.sourceHref ? ['Origem do sinal', item.sourceHref] : null, item.linkedRfqHref ? ['Negociação ligada', item.linkedRfqHref] : null].filter(Boolean);
   return el('li', { class: `rel-item tone-${meta.tone}`, dataset: { situation: item.situation, key: item.id } }, [
     el('div', { class: 'rel-item-main' }, [
-      el('p', { class: 'rel-item-kicker' }, [el('span', { class: `pill pill-${meta.tone} pill-sm` }, [el('span', { class: 'pill-dot', 'aria-hidden': 'true' }), textSpan(meta.label)]),
-        mutedText(item.providerName || provider?.name || (item.signalNoProvider ? 'Sem instituição vinculada na fonte' : item.role === 'sinal' ? 'Instituição no detalhe do sinal' : item.entityUnknown ? 'Instituição do contrato não carregada' : 'Sem instituição convidada'), 'span'),
-        entityText ? el('span', { class: 'muted small rel-item-entity', text: `· ${entityText}` }) : null]),
-      el('h3', { class: 'rel-item-title', text: item.title }),
-      el('p', { class: 'small', text: item.detail }),
-      el('p', { class: 'muted small rel-item-meta' }, [icon('users', { size: 12 }), ` ${item.who ? `Responsável pela ${item.role === 'contrato' ? 'relação contratual' : item.role}: ${item.who}` : item.role === 'tarefa' ? 'Tarefa sem responsável' : item.role === 'sinal' ? 'Revisor e histórico no detalhe do sinal' : 'Responsável não informado no registro'}`]),
-      el('p', { class: 'muted small rel-item-meta' }, [icon('lock', { size: 12 }), ` ${canAct ? 'Você pode agir neste item.' : `${ACTORS[item.actor]}; seu papel acompanha.`}`]),
-      el('p', { class: 'muted small rel-item-meta' }, [icon('file', { size: 12 }), ` Origem: ${item.source}`])
+      el('div', { class: 'rel-item-head' }, [el('h3', { class: 'rel-item-title', text: item.title }), tag(meta.label, meta.tone)]),
+      el('p', { class: 'rel-item-detail', text: item.detail }),
+      el('p', { class: 'rel-item-meta' }, [...line, ...more.flatMap(([label, href]) => [textSpan(' · '), el('a', { ...linkAttrs(ctx, href), text: label })])]),
+      el('details', { class: 'rel-item-more' }, [el('summary', { text: item.who ? 'Origem e quem pode agir' : 'Responsável e origem' }),
+        el('ul', { role: 'list' }, [
+          el('li', { text: item.who ? `Responsável pela ${item.role === 'contrato' ? 'relação contratual' : item.role}: ${item.who}` : UNOWNED[item.role] ?? 'Responsável não informado no registro' }),
+          el('li', { text: canAct ? 'Você pode agir neste item.' : `${ACTORS[item.actor]}; seu papel acompanha.` }),
+          el('li', { text: `Origem: ${item.source}` })
+        ])])
     ]),
     el('div', { class: 'rel-item-actions' }, [
-      el('a', { class: 'btn btn-secondary btn-sm', ...linkAttrs(ctx, item.href) }, [el('span', { class: 'btn-label', text: item.cta }), icon('arrowRight', { size: 14 })]),
-      renegotiateButton(ctx, item),
-      item.contractHref ? el('a', { class: 'btn btn-ghost btn-sm', ...linkAttrs(ctx, item.contractHref), text: 'Contrato' }) : null,
-      item.sourceHref ? el('a', { class: 'btn btn-ghost btn-sm', ...linkAttrs(ctx, item.sourceHref), text: 'Origem do sinal' }) : null,
-      item.linkedRfqHref ? el('a', { class: 'btn btn-ghost btn-sm', ...linkAttrs(ctx, item.linkedRfqHref), text: 'Negociação ligada' }) : null,
-      provider && onOpenProvider ? button('Relacionamento', { size: 'sm', variant: 'ghost', attrs: { 'aria-label': `Relacionamento com ${provider.name}` }, onClick: () => onOpenProvider(provider) }) : null
+      el('a', { class: 'btn btn-secondary btn-sm', ...linkAttrs(ctx, item.href) }, el('span', { class: 'btn-label', text: item.cta })),
+      renegotiateButton(ctx, item)
     ].filter(Boolean))
   ]);
 }

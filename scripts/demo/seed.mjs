@@ -999,13 +999,13 @@ async function applyTimeline() {
 const economicCredits = [
   { name: 'Vitta DEMO — capital de giro CDI', entity: 'parent', provider: 'atlas',
     indexer: 'cdi', amortization: 'sac', spread_pct_year: 2.1, principal: 9600000, months: 12 },
-  { name: 'Vitta DEMO — equipamentos prefixados', entity: 'logistics', provider: 'atlas',
+  { name: 'Vitta DEMO — equipamentos prefixados', entity: 'logistics', provider: 'orbe',
     // Seis parcelas já vencidas: a evolução dos juros compara o trimestre com o anterior.
     indexer: 'pre', amortization: 'price', rate_pct_month: 1, principal: 2750000, months: 28, elapsed: 6,
     // Divergência sintética EXPLÍCITA (ARA-52): o pagamento do mês anterior ao do corte lança principal diferente do cronograma
     // declarado. É a diferença aritmética entre dois registros; não representa cobrança indevida nem fraude.
     divergentPayment: { principal_delta: 1800 } },
-  { name: 'Vitta DEMO — ponte IPCA', entity: 'logistics', provider: 'atlas',
+  { name: 'Vitta DEMO — ponte IPCA', entity: 'logistics', provider: 'orbe',
     indexer: 'ipca', amortization: 'bullet', spread_pct_year: 6, principal: 4200000, months: 3 },
   { name: 'Vitta DEMO — financiamento em dólar', entity: 'parent', provider: 'atlas',
     currency: 'USD', indexer: 'sofr', amortization: 'bullet', spread_pct_year: 2, principal: 500000, months: 12 },

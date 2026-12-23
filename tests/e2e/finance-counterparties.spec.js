@@ -1,0 +1,109 @@
+import { test, expect } from '@playwright/test';
+import { buildComparison } from '../../lib/finance/comparison.mjs';
+import { counterpartyBoard } from '../../lib/finance/counterparty-board.mjs';
+import { buildDebtStructure } from '../../lib/finance/debt-structure.mjs';
+
+// Contrapartes: dívida por instituição e efeito de cada proposta na concentração. API simulada com a composição do servidor;
+// escopo e fontes estão em tests/unit/portfolio/counterparties-api.test.mjs.
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const [ORG, MATRIZ, FILIAL, ATLAS, BOREAL, NOVO, RFQ, GIRO, PONTE, LINHA] = [1, 2, 3, 10, 11, 12, 20, 30, 31, 32].map(id);
+const RAW = /[0-9a-f]{8}-[0-9a-f]{4}-|\d{4}-\d{2}-\d{2}|undefined|null|NaN/;
+const TODAY = '2026-12-23';
+const PROVIDERS = [[ATLAS, 'Atlas Bank'], [BOREAL, 'Banco Boreal'], [NOVO, 'Cedro Crédito']].map(([key, name]) => ({ id: key, name, kind: 'bank', status: 'active' }));
+
+function board({ entity = null, read = true } = {}) {
+  const exposure = (facility_id, name, outstanding, legal_entity_id, more = {}) => ({ facility_id, name, legal_entity_id, status: 'active', currency: 'BRL', indexer: 'cdi', contract_id: null, balance: outstanding && { outstanding, as_of: TODAY }, ...more });
+  const exposures = [exposure(GIRO, 'Capital de giro', '7000000.00', MATRIZ), exposure(PONTE, 'Ponte IPCA', '3000000.00', FILIAL), exposure(LINHA, 'Linha sem extrato', null, MATRIZ)].filter((row) => !entity || row.legal_entity_id === entity);
+  const registry = new Map([[GIRO, { provider_id: ATLAS, provider: 'Atlas Bank', maturity_on: '2029-01-10' }], [PONTE, { provider_id: BOREAL, provider: 'Banco Boreal', maturity_on: '2027-01-15' }], [LINHA, { provider_id: ATLAS, provider: 'Atlas Bank', maturity_on: null }]]);
+  const structure = buildDebtStructure({ asOf: TODAY, exposures, registry, group: !entity, entryLimit: 5000, institutionLimit: 5000,
+    scheduleItems: [{ facility_id: GIRO, status: 'available', cashflows: [{ due_on: '2027-02-10', principal: 2000000 }, { due_on: '2029-01-10', principal: 5000000 }] }] });
+  return counterpartyBoard({ today: TODAY, structure, contracts: read ? [{ id: id(40), provider_id: ATLAS, status: 'active', ends_on: '2029-01-10' }] : null,
+    guarantees: [{ id: id(41), facility_id: GIRO, currency: 'BRL', committed_amount: '2400000.00' }], covenants: [] });
+}
+
+async function setup(page, { read = true, fail = false } = {}) {
+  const calls = [], state = { fail };
+  const terms = (offered_amount, more = {}) => ({ index: 'pre', offered_amount, interest_rate_month: 1.4, term_months: 24, ...more });
+  const rfq = { id: RFQ, title: 'Nova linha', product: 'credit', status: 'comparing', revision: 1, demand: { amount: 5000000, purpose: 'capital_de_giro', term_months: 24 }, owner_id: 'u1', created_at: '2026-12-01T10:00:00Z', invites: [],
+    proposals: [[NOVO, 'Cedro Crédito', 5000000], [ATLAS, 'Atlas Bank', 5000000]].map(([provider_id, provider_name, amount], i) => ({ id: `p${i}`, provider_id, provider_name, status: 'submitted', currency: 'BRL', version: 1, rfq_revision: 1, submitted_at: '2026-12-10T10:00:00Z', terms: terms(amount) })) };
+  const overview = { organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo Vitta' }, profile: [], tasks: [], contracts: [], providers: PROVIDERS, rfqs: [rfq] };
+  await page.route('**/api/finance/**', async (route) => {
+    const request = route.request(), url = new URL(request.url()), path = url.pathname.replace('/api/finance/', '');
+    calls.push({ path, entity: url.searchParams.get('legal_entity_id') });
+    const json = (payload, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ ok: status < 400, ...payload }) });
+    if (path === 'organizations') return json({ rows: [{ id: ORG, kind: 'BUYER', legal_name: 'Grupo Vitta' }] });
+    if (path === 'overview') return json(overview);
+    if (path === 'members') return json({ rows: [{ user_id: 'u1', role: 'finance_manager', display_name: 'Paula Nogueira' }], viewer_id: 'u1' });
+    if (path === 'entities') return json({ rows: [{ id: MATRIZ, legal_name: 'Matriz', status: 'active' }, { id: FILIAL, legal_name: 'Filial', status: 'active' }], scope: 'group', can_admin: false });
+    if (path === 'rfqs') return json({ rows: [rfq], next: null });
+    if (path === 'comparison') return json(buildComparison(rfq.product, rfq.proposals, rfq.demand, { revision: 1 }));
+    if (path === 'counterparties') return state.fail ? json({ error: 'Fonte indisponível' }, 502) : json(board({ entity: url.searchParams.get('legal_entity_id'), read }));
+    return json({ rows: [] });
+  });
+  return { calls, state };
+}
+const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+test('dívida por instituição: participação, vencimento em 12 meses e vínculos; a operação sem saldo é dita', async ({ page }) => {
+  await setup(page);
+  await page.goto('/finance/providers.html');
+  const card = page.locator('#counterparty-exposure');
+  await expect(card).toContainText('Dívida em BRL: R$ 10.000.000,00');
+  await expect(card).toContainText('1 operação sem saldo fica fora da conta');
+  const rows = card.getByTestId('counterparty');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('Atlas Bank');
+  for (const text of ['70%', 'R$ 7.000.000,00', 'R$ 2.000.000,00', '10 de fev de 2027', '2 operações · 1 sem saldo · 1 contrato vigente · R$ 2.400.000,00 em garantia']) await expect(rows.first()).toContainText(text);
+  await expect(rows.last()).toContainText('30%');
+  await expect(rows.first().getByRole('link', { name: 'Atlas Bank' })).toHaveAttribute('data-record', `instituicao:${ATLAS}`);
+  await expect(card.getByRole('link', { name: 'Ver vencimentos no Twin' })).toHaveAttribute('href', /twin\.html#vencimentos/);
+  expect(await card.innerText()).not.toMatch(RAW);
+  for (const banned of [/melhor/i, /recomendad/i, /\bnota\b/i]) await expect(card.getByText(banned)).toHaveCount(0);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+});
+
+test('entidade: a leitura leva o recorte e a participação é refeita dentro dele', async ({ page }) => {
+  const { calls } = await setup(page);
+  await page.goto('/finance/providers.html');
+  const card = page.locator('#counterparty-exposure');
+  await card.getByLabel('Entidade da dívida').selectOption(FILIAL);
+  await expect(card.getByTestId('counterparty')).toHaveCount(1);
+  await expect(card.getByTestId('counterparty')).toContainText('100%');
+  await expect(card.getByRole('link', { name: 'Ver vencimentos no Twin' })).toHaveAttribute('href', new RegExp(`entidade=${FILIAL}#vencimentos`));
+  expect(calls.filter((c) => c.path === 'counterparties').map((c) => c.entity)).toEqual([null, FILIAL]);
+});
+
+test('fonte não lida é dita e a falha geral fica no cartão, com nova tentativa', async ({ page }) => {
+  const { state } = await setup(page, { read: false, fail: true });
+  await page.goto('/finance/providers.html');
+  const card = page.locator('#counterparty-exposure');
+  await expect(card).toContainText('Não foi possível ler a dívida por instituição');
+  await expect(page.locator('#provider-' + ATLAS)).toBeVisible();
+  state.fail = false;
+  await card.getByRole('button', { name: 'Tentar novamente' }).click();
+  await expect(card.getByTestId('counterparty').first()).toContainText('contratos não puderam ser lidos agora');
+});
+
+test('comparação: cada proposta mostra a dívida hoje e depois; quitar uma operação refaz a conta', async ({ page }) => {
+  const { calls } = await setup(page);
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  await page.getByRole('tab', { name: 'Comparação' }).click();
+  const panel = page.locator('#exposure-effect-panel');
+  await expect(panel).toBeVisible();
+  expect(calls.some((c) => c.path === 'counterparties')).toBe(false);
+  await panel.locator('summary').click();
+  const rows = panel.getByTestId('exposure-effect-row');
+  // A ordem é a das propostas, não a do resultado.
+  await expect(rows.first()).toContainText('Cedro Crédito');
+  for (const text of ['Nenhuma registrada', 'R$ 5.000.000,00', '33,3%', 'Maior participação depois: Atlas Bank, 46,7%']) await expect(rows.first()).toContainText(text);
+  for (const text of ['R$ 7.000.000,00', 'R$ 12.000.000,00', '70%', '80%']) await expect(rows.last()).toContainText(text);
+  await panel.getByLabel('Esta contratação quita alguma operação atual?').selectOption(GIRO);
+  await expect(rows.first()).toContainText('62,5%');
+  await expect(rows.last()).toContainText('62,5%');
+  await expect(rows.last()).toContainText('R$ 5.000.000,00');
+  // Operação sem saldo não entra na escolha: não há quanto tirar.
+  await expect(panel.locator('option', { hasText: 'Linha sem extrato' })).toHaveCount(0);
+  for (const banned of [/melhor/i, /recomend/i, /vencedor/i]) await expect(panel.getByText(banned)).toHaveCount(0);
+  expect(await panel.innerText()).not.toMatch(RAW);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+});

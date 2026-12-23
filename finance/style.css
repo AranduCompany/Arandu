@@ -1233,6 +1233,8 @@ tr.highlighted>td,.proposal-card.highlighted,.document-row.highlighted,.comment.
 /* Multi-entity: contexto de entidade, administração e consolidado. */
 .entity-context-select{max-width:260px;min-width:0}
 .table-scroll{overflow-x:auto;max-width:100%}
+/* Dentro da própria área de rolagem, o cabeçalho fixo da página desceria e cobriria a primeira linha. */
+:is(.table-scroll,.provider-scroll) table.data-table thead th{position:static}
 .entity-list{list-style:none;margin:0 0 var(--s4);padding:0;display:grid;gap:var(--s2)}
 .entity-row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3);padding:var(--s3);border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface)}
 .entity-row.depth-1{margin-left:var(--s6);border-style:dashed}
@@ -1522,18 +1524,71 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 /* Central de Relacionamentos 2.0: fila de trabalho por instituição */
 .rel-filters{display:flex;flex-wrap:wrap;gap:var(--s2)}
 .rel-filters select{flex:1 1 200px;width:auto;min-width:0;max-width:100%}
-.rel-queue{list-style:none;margin:0;padding:0;display:grid;gap:var(--s3)}
-.rel-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s3);padding:var(--s3) var(--s4);border:1px solid var(--border);border-left-width:3px;border-radius:var(--r-md);background:var(--surface)}
-.rel-item.tone-danger{border-left-color:var(--danger)}
-.rel-item.tone-warning{border-left-color:var(--warning)}
-.rel-item.tone-info{border-left-color:var(--accent)}
-.rel-item-main{display:grid;gap:var(--s1);min-width:0}
-.rel-item-kicker{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);margin:0}
-.rel-item-title{font-size:var(--fs-md);margin:0;overflow-wrap:anywhere}
-.rel-item-meta{display:flex;align-items:center;gap:var(--s1);margin:0}
-.rel-item-actions{display:flex;flex-direction:column;align-items:flex-end;gap:var(--s2)}
+.rel-notes{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px var(--s4)}
+.rel-note{margin:0;font-size:var(--fs-sm);color:var(--text-muted)}
+.rel-queue{list-style:none;margin:0;padding:0}
+.rel-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s2) var(--s5);padding:var(--s3) 0;border-top:1px solid var(--border)}
+.rel-item-main{display:grid;gap:2px;min-width:0}
+.rel-item-head{display:flex;flex-wrap:wrap;align-items:center;gap:2px var(--s2)}
+.rel-item-title{font-size:var(--fs-md);line-height:1.4;margin:0;overflow-wrap:anywhere}
+.rel-item-detail{margin:0;font-size:var(--fs-sm);color:var(--text-secondary);max-width:90ch}
+.rel-item-meta{margin:0;font-size:var(--fs-sm);color:var(--text-muted)}
+.rel-item-provider{font-weight:500;color:var(--accent-text)}
+.rel-item-more{font-size:var(--fs-sm)}
+.rel-item-more>summary{display:inline-flex;align-items:center;min-height:24px;color:var(--text-muted);cursor:pointer;text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:3px}
+.rel-item-more>summary:hover{color:var(--accent-text)}
+.rel-item-more>summary:focus-visible{outline:none;box-shadow:var(--focus-ring);border-radius:var(--r-sm)}
+.rel-item-more ul{list-style:none;margin:var(--s1) 0 0;padding:0 0 0 var(--s3);border-left:2px solid var(--border);display:grid;gap:2px;color:var(--text-secondary)}
+.rel-item-actions{display:flex;flex-direction:column;align-items:flex-end;gap:var(--s1)}
 .rel-missing-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s2);padding:var(--s2) 0;border-bottom:1px solid var(--border)}
 @media (max-width:640px){.rel-item{grid-template-columns:minmax(0,1fr)}.rel-item-actions{flex-direction:row;flex-wrap:wrap;align-items:center}}
+/* Dívida por instituição: nome, participação e valores na mesma linha. */
+.cpx-card .card-actions select{width:auto;max-width:260px}
+.cpx-body{display:grid;gap:var(--s5)}
+.cpx-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px var(--s4);padding-bottom:var(--s2);border-bottom:1px solid var(--border)}
+.cpx-head h3{margin:0;font-size:var(--fs-md);font-weight:500}
+.cpx-head strong,.cpx-value,.cpx-share strong{font-variant-numeric:tabular-nums}
+.cpx-head .muted,.cpx-name .muted,.cpx-cell .muted,.cpx-share .muted{font-size:var(--fs-sm)}
+.cpx-rows{list-style:none;margin:0;padding:0}
+.cpx-row{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(120px,1fr) repeat(3,minmax(120px,.7fr));gap:var(--s2) var(--s5);align-items:start;padding:var(--s3) 0;border-bottom:1px solid var(--border)}
+.cpx-rows>li:last-child{border-bottom:0;padding-bottom:0}
+.cpx-name,.cpx-cell,.cpx-share{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
+.cpx-name>a,.cpx-name>strong{font-weight:600}
+.cpx-share .share-bar{grid-row:auto;margin-top:4px}
+.cpx-label{font-size:var(--fs-xs);color:var(--text-muted)}
+.cpx-note{margin:0;font-size:var(--fs-sm)}
+.cpx-empty{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s3)}
+@media (max-width:640px){.cpx-card>.card-head{display:grid}.cpx-card .card-actions{margin:0}.cpx-card .card-actions select{width:100%;max-width:none}.rel-filters select,.crm-org-body .toolbar select{flex:1 1 calc(50% - var(--s2));width:auto}}
+@media (max-width:980px){.cpx-row{grid-template-columns:repeat(2,minmax(0,1fr))}.cpx-name,.cpx-share{grid-column:1/-1}}
+.analysis-tools>.card-body{padding-top:var(--s2);padding-bottom:var(--s2)}
+.analysis-tools details.analysis-tool{max-width:none;margin:0;font-size:var(--fs-md);color:var(--text)}
+.analysis-tools .card-body>*+*,.analysis-tools .card-body>.stack>*+*{border-top:1px solid var(--border)}
+.analysis-tools .card-body>.stack{gap:0}
+.analysis-tools .card-body>*,.analysis-tools .card-body>.stack>*{min-width:0}
+.analysis-tools details.analysis-tool>summary{min-height:44px;padding:var(--s2) 0;display:flex;align-items:center;gap:var(--s3);font-weight:600;list-style:none}
+.analysis-tools details.analysis-tool>summary::-webkit-details-marker{display:none}
+.analysis-tools details.analysis-tool>summary::before{content:"";flex:none;width:7px;height:7px;border:solid var(--text-muted);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform .15s}
+.analysis-tools details.analysis-tool[open]>summary::before{transform:rotate(45deg)}
+.analysis-tools details.analysis-tool>summary:focus-visible{outline:none;box-shadow:var(--focus-ring);border-radius:var(--r-sm)}
+.analysis-tools details.analysis-tool[open]{padding-bottom:var(--s4)}
+.cpe-body>.field{max-width:520px}
+.cpe-rows{list-style:none;margin:0;padding:0}
+.cpe-row{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,minmax(120px,.7fr)) minmax(200px,1.3fr);gap:var(--s2) var(--s4);align-items:start;padding:var(--s3) 0;border-top:1px solid var(--border)}
+.cpe-shares{display:grid;gap:4px;min-width:0}
+.cpe-bar{display:grid;grid-template-columns:46px minmax(0,1fr) 52px;gap:var(--s2);align-items:center}
+.cpe-bar .share-bar{grid-column:auto;grid-row:auto}
+.cpe-bar strong{text-align:right;font-variant-numeric:tabular-nums}
+.cpe-bar.before .share-fill{background:var(--border-strong)}
+@media (max-width:980px){.cpe-row{grid-template-columns:repeat(2,minmax(0,1fr))}.cpe-name,.cpe-shares{grid-column:1/-1}}
+.provider-toolbar{padding:var(--s4) var(--s5) var(--s3);margin:0}
+.provider-scroll{overflow-x:auto}
+.provider-open{display:block;width:100%}
+.provider-open .person-detail{font-weight:400}
+.crm-org-body{display:grid;gap:var(--s3)}
+.crm-org-body .toolbar{margin:0}
+.crm-org-body .crm-list{gap:0;margin:0}
+.crm-org-body .crm-row{border-width:1px 0 0;border-radius:0;padding:var(--s3) 0}
+.crm-stages{margin:0;font-size:var(--fs-sm)}
 .opportunity-pending{margin:var(--s1) 0 0}
 /* Negotiation Studio: origem e jornada da renegociação */
 .negotiation-rounds{grid-template-columns:minmax(0,1fr)}
@@ -1581,8 +1636,7 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 .crm-card{display:grid;gap:4px;padding:var(--s2) var(--s3);background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);overflow-wrap:anywhere}
 .crm-card-title{font-weight:600;text-align:left}
 .crm-stage-field{margin-top:var(--s1)}
-.crm-org .pipeline{grid-template-columns:repeat(4,minmax(0,1fr))}
-@media (max-width:759px){.crm-board{grid-template-columns:repeat(6,minmax(220px,85vw))}.crm-org .pipeline{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:759px){.crm-board{grid-template-columns:repeat(6,minmax(220px,85vw))}}
 .crm-tabs .segment[aria-selected=true]{background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm)}
 .link-button{border:0;background:none;padding:0;color:var(--accent);font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .link-button:focus-visible{outline:none;box-shadow:var(--focus-ring)}
@@ -2271,3 +2325,76 @@ a.eco-source:hover{background:var(--surface-hover)}
 .pay-total{display:grid;align-content:end;padding-bottom:var(--s2);font-size:var(--fs-sm);color:var(--text-secondary)}
 .pay-total strong{font-size:var(--fs-lg);color:var(--text);font-variant-numeric:tabular-nums}
 @media (max-width:560px){.pay-form{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s3)}}
+
+/* Qualidade dos dados. */
+.dq-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:var(--s5) var(--s8);padding:var(--s5)}
+.dq-summary>div{display:grid;gap:2px;align-content:start;font-size:var(--fs-sm)}
+.dq-big{font-size:var(--fs-xl);font-weight:650;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.dq-share{display:block;height:6px;margin:4px 0;border-radius:var(--r-pill);background:var(--surface-sunken);overflow:hidden}
+.dq-share>span{display:block;height:100%;background:var(--accent);border-radius:inherit}
+/* Os dados são as colunas da matriz; em tela estreita viram só o filtro, e a linha diz por escrito o que falta. */
+.dq-card{--dq-cols:minmax(0,1fr) repeat(7,88px) 104px}
+.dq-dims,.dq-head{display:grid;grid-template-columns:var(--dq-cols);gap:var(--s2);align-items:center}
+.dq-dims-name{align-self:end;padding-bottom:var(--s2);font-size:var(--fs-xs);color:var(--text-muted)}
+.dq-dim{display:grid;gap:3px;min-width:0;padding:6px 6px 8px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);font:inherit;font-size:var(--fs-xs);text-align:left;color:var(--text);cursor:pointer}
+.dq-dim:hover{border-color:var(--border-strong)}
+.dq-dim[aria-pressed=true]{border-color:var(--accent);background:var(--accent-weak)}
+.dq-dim:focus-visible{outline:none;box-shadow:var(--focus-ring)}
+.dq-dim-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dq-dim strong{font-size:var(--fs-md);font-weight:600;font-variant-numeric:tabular-nums}
+.dq-bar{display:flex;gap:2px;height:4px}
+.dq-bar>span{border-radius:var(--r-pill);background:var(--border-strong)}
+.dq-bar>[data-state=ok]{background:var(--success)}
+.dq-bar>[data-state=check]{background:var(--info)}
+.dq-bar>[data-state=gap]{background:var(--warning)}
+.dq-rows,.dq-pending,.dq-list{list-style:none;margin:0;padding:0}
+.dq-rows{border-top:1px solid var(--border);margin-top:var(--s2)}
+.dq-row{border-bottom:1px solid var(--border)}
+.dq-row:last-child{border-bottom:0}
+.dq-head{padding:var(--s3) 0;list-style:none;font-size:var(--fs-sm)}
+summary.dq-head{cursor:pointer;border-radius:var(--r-sm)}
+summary.dq-head::-webkit-details-marker{display:none}
+summary.dq-head:focus-visible{outline:none;box-shadow:var(--focus-ring)}
+.dq-name{display:grid;gap:1px;padding-left:18px;position:relative;min-width:0}
+.dq-name strong{font-size:var(--fs-md);font-weight:600}
+summary .dq-name::before{content:'';position:absolute;left:2px;top:7px;width:6px;height:6px;border-right:1.5px solid var(--text-muted);border-bottom:1.5px solid var(--text-muted);transform:rotate(-45deg);transition:transform .12s}
+details[open]>summary .dq-name::before{transform:translateY(-2px) rotate(45deg)}
+.dq-cell{display:grid;place-items:center;height:32px;border-radius:var(--r-md);background:var(--surface-sunken);color:var(--text-muted)}
+.dq-cell[data-state=ok]{background:var(--success-weak);color:var(--success)}
+.dq-cell[data-state=check]{background:var(--info-weak);color:var(--info)}
+.dq-cell[data-state=gap]{background:var(--warning-weak);color:var(--warning)}
+.dq-cell[data-picked]{box-shadow:inset 0 0 0 1px currentColor}
+.dq-status{justify-self:end}
+.dq-mark{display:inline-grid;place-items:center;flex:none;width:26px;height:26px;border-radius:var(--r-sm);background:var(--surface-sunken);color:var(--text-muted)}
+.dq-mark[data-state=ok]{background:var(--success-weak);color:var(--success)}
+.dq-mark[data-state=check]{background:var(--info-weak);color:var(--info)}
+.dq-mark[data-state=gap]{background:var(--warning-weak);color:var(--warning)}
+.dq-pending{display:grid;padding:0 0 var(--s3) 18px;font-size:var(--fs-sm)}
+.dq-pending>li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:var(--s3);align-items:center;padding:var(--s2) 0}
+.dq-pending p{margin:0}
+.dq-group+.dq-group,.dq-group+.dq-clean{border-top:1px solid var(--border);padding-top:var(--s4);margin-top:var(--s4)}
+.dq-group{display:grid;gap:var(--s1);font-size:var(--fs-sm)}
+.dq-group p{margin:0}
+.dq-group-head{display:flex;align-items:center;gap:var(--s3)}
+.dq-group h3{font-size:var(--fs-md);font-weight:600}
+.dq-list>li{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);padding:var(--s2) 0}
+.dq-list>li>div{display:grid;gap:1px;min-width:0}
+.dq-list strong{font-weight:600}
+.dq-clean{display:flex;align-items:center;gap:var(--s3);margin:0;font-size:var(--fs-sm)}
+.dq-legend{list-style:none;display:flex;flex-wrap:wrap;gap:var(--s2) var(--s4);margin:var(--s2) 0 0;padding:0;font-size:var(--fs-xs);color:var(--text-secondary)}
+.dq-legend li{display:flex;align-items:center;gap:6px}
+.dq-legend .dq-mark{width:20px;height:20px}
+@media (min-width:1181px){.dq-missing{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}}
+@media (max-width:1180px){
+  .dq-dims{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .dq-dims-name,.dq-cell,.dq-legend{display:none}
+  .dq-head{grid-template-columns:minmax(0,1fr) auto;gap:var(--s3)}
+  .dq-missing{color:var(--text-secondary)}
+}
+@media (max-width:760px){
+  .dq-dims{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dq-dim{grid-template-columns:minmax(0,1fr) auto;align-items:baseline}
+  .dq-dim .dq-bar{grid-column:1/-1}
+  .dq-pending>li{grid-template-columns:auto minmax(0,1fr);align-items:start}
+  .dq-pending>li>:is(.btn){grid-column:2;justify-self:start}
+}

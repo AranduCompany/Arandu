@@ -6,7 +6,7 @@ A Demo canônica (`ARANDU_ENV=demo`) é o mesmo build da `main` ligado a um Supa
 
 **Estado hospedado da Demo canônica:** `ASSIGNED_PENDING_EVIDENCE` — atribuição ativa registrada; falta evidência hospedada (deploy, seed, doctor, canary).
 
-**Denominador:** 40 capacidades. Verificadas localmente: 31. Parciais: 9. Limitadas pelo ambiente: 0. Não representadas: 0. Bloqueadas: 0.
+**Denominador:** 41 capacidades. Verificadas localmente: 31. Parciais: 10. Limitadas pelo ambiente: 0. Não representadas: 0. Bloqueadas: 0.
 
 | ID | Capacidade | Rotas (Oficial = Demo) | Recursos da API | Cobertura do dataset | Estado local | Lacuna / limitação |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -30,6 +30,7 @@ A Demo canônica (`ARANDU_ENV=demo`) é o mesmo build da `main` ligado a um Supa
 | PRT-COVENANTS | Covenants e obrigações | `/finance/covenants.html` | `covenants/open` | “Covenants: conforme, aguardando dados e waiver” | `PARITY_VERIFIED` | — |
 | PRT-ECO-TWIN | Visão do Digital Twin: estrutura da dívida, vencimentos, covenants, custos pagos, cobertura e exposição ao CDI por grupo e entidade | `/finance/twin.html` | `economic-twin` | — | `PARITY_PARTIAL` | A tela lê os registros criados pelo seed (economic-twin/structure e di-exposures); nenhuma sessão na Demo hospedada observou esta tela |
 | PRT-ECO-CALENDAR | Calendário financeiro: principal, vencimentos, covenants, contratos, garantias e prazos da equipe por mês | `/finance/calendar.html` | `economic-twin` | — | `PARITY_PARTIAL` | A tela lê os registros criados pelo seed (economic-twin/calendar); nenhuma sessão na Demo hospedada observou esta tela |
+| PRT-DATA-QUALITY | Qualidade dos dados: o que falta por operação, o efeito e o formulário que resolve | `/finance/data-quality.html` | `data-quality` | — | `PARITY_PARTIAL` | A tela lê os registros criados pelo seed (data-quality); nenhuma sessão na Demo hospedada observou esta tela |
 | PRT-ECO-REPORT | Relatório executivo periódico por entidade, sem modelo de IA | `/finance/executive-report.html` | `economic-report` | — | `PARITY_PARTIAL` | A tela lê os registros criados pelo seed; nenhuma sessão na Demo hospedada observou esta tela |
 | PRT-ECO-MONITOR | Eventos materiais do CDI por entidade | `/finance/economic-impact.html` | `economic-twin` | — | `PARITY_PARTIAL` | O seed verifica a política pausada. O replay material sintético requer duas capturas e exposição elegível. |
 | PRT-ECO-IMPACT | Impacto econômico da dívida: cenários de CDI, IPCA, câmbio, EBITDA, liquidez e condições de crédito com premissas declaradas | `/finance/economic-impact.html` | `economic-twin`, `economic-scenarios` | — | `PARITY_PARTIAL` | Dataset de impacto (facilities em CDI com termos, série SGS capturada e premissas) entra no seed da Demo canônica (Onda 2) |

@@ -1,0 +1,77 @@
+// Dívida por instituição (ARA-51): concentração, o que vence em 12 meses e os outros vínculos com cada contraparte.
+// Só desenha GET counterparties. A ordem é a do saldo dentro de cada moeda; não há nota nem comparação entre instituições.
+import { el, formatDate, moneyIn, plural, textSpan } from '../core.js';
+import { card, errorState, linkButton, loading, mutedText } from '../ui.js';
+import { economicEntitySelect } from './entities.js';
+import { recordLink } from './context-panel.js';
+
+const GROUP = 'all';
+const percent = (bps) => `${(bps / 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
+const soft = (text) => mutedText(text, 'span');
+const cell = (label, value, note = null) => el('span', { class: 'cpx-cell' }, [el('span', { class: 'cpx-label', text: label }), el('span', { class: 'cpx-value', text: value }), note ? soft(note) : null]);
+
+/** O que mais existe com a instituição, em uma linha. Fonte não lida é dita; zero só aparece quando foi lido. */
+export function relationText(relation, read) {
+  if (!relation) return '';
+  const parts = [];
+  if (relation.contracts?.live) parts.push(plural(relation.contracts.live, 'contrato vigente', 'contratos vigentes'));
+  for (const g of relation.guarantees ?? []) parts.push(g.committed === null ? plural(g.count, 'garantia sem valor', 'garantias sem valor') : `${moneyIn(g.committed, g.currency)} em ${g.count === 1 ? 'garantia' : 'garantias'}`);
+  if (relation.covenants?.total) parts.push(relation.covenants.act ? `${plural(relation.covenants.act, 'covenant pede', 'covenants pedem')} ação` : plural(relation.covenants.total, 'covenant acompanhado', 'covenants acompanhados'));
+  const missing = [['contracts', 'contratos'], ['guarantees', 'garantias'], ['covenants', 'covenants']].filter(([key]) => !read[key]).map(([, label]) => label);
+  if (missing.length) parts.push(`${missing.join(' e ')} não puderam ser lidos agora`);
+  return parts.join(' · ');
+}
+
+function institutionRow(ctx, row, currency, relation, read) {
+  const share = row.share_bps ?? 0;
+  const meta = [plural(row.operations, 'operação', 'operações'), row.without_balance ? `${row.without_balance} sem saldo` : null, relationText(relation, read)].filter(Boolean).join(' · ');
+  return el('li', { class: 'cpx-row', 'data-testid': 'counterparty' }, [
+    el('div', { class: 'cpx-name' }, [row.provider_id ? recordLink(ctx, 'instituicao', row.provider_id, row.name) : el('strong', { text: row.name }), soft(meta)]),
+    el('div', { class: 'cpx-share' }, row.share_bps === null ? [soft('Sem saldo registrado')] : [el('strong', { text: percent(share) }), el('span', { class: 'share-bar', 'aria-hidden': 'true' }, el('span', { class: 'share-fill', style: `width:${Math.max(1, share / 100)}%` }))]),
+    cell('Saldo', row.outstanding === null ? '—' : moneyIn(row.outstanding, currency)),
+    cell('Vence em 12 meses', row.due_12m === null ? '—' : moneyIn(row.due_12m, currency), row.undated ? `${moneyIn(row.undated, currency)} sem data` : null),
+    cell('Próxima parcela', row.next_due_on ? formatDate(row.next_due_on) : 'Sem data')
+  ]);
+}
+
+// Contratos, garantias e covenants são da instituição, não da moeda: aparecem uma vez, na primeira moeda em que ela está.
+function currencyBlock(ctx, view, data, relations) {
+  const facts = [plural(view.institutions.length, 'instituição', 'instituições'), view.due_12m === null ? null : `${moneyIn(view.due_12m, view.currency)} vencem em 12 meses`,
+    view.without_balance ? `${plural(view.without_balance, 'operação sem saldo fica', 'operações sem saldo ficam')} fora da conta` : null].filter(Boolean);
+  return el('section', { class: 'cpx-currency', 'data-currency': view.currency }, [
+    el('div', { class: 'cpx-head' }, [el('h3', {}, [textSpan(`Dívida em ${view.currency}: `), el('strong', { text: view.outstanding === null ? 'sem saldo registrado' : moneyIn(view.outstanding, view.currency) })]), soft(facts.join(' · '))]),
+    el('ul', { class: 'cpx-rows', role: 'list' }, view.institutions.map((row) => {
+      const relation = relations.get(row.provider_id);
+      relations.delete(row.provider_id);
+      return institutionRow(ctx, row, view.currency, relation, data.read);
+    }))
+  ]);
+}
+
+/** Devolve o cartão já lido. A falha fica dentro dele, com nova tentativa, e não derruba a página. */
+export async function counterpartyExposureCard(ctx, entities) {
+  if (!entities.available || !entities.rows.length) return null;
+  const scope = economicEntitySelect(entities, { name: 'entidade', group: { value: GROUP, label: 'Todas as entidades' } });
+  scope.setAttribute('aria-label', 'Entidade da dívida');
+  const body = el('div', { class: 'cpx-body' }, loading('Lendo a dívida por instituição…'));
+  let seq = 0;
+  async function load() {
+    const mine = ++seq;
+    const entity = scope.value === GROUP ? null : scope.value;
+    body.setAttribute('aria-busy', 'true');
+    try {
+      const data = await ctx.api(`counterparties?${new URLSearchParams({ organization_id: ctx.organization.id, ...(entity ? { legal_entity_id: entity } : {}) })}`);
+      if (mine !== seq) return;
+      const relations = new Map(data.relations.map((row) => [row.provider_id, row]));
+      body.replaceChildren(...(data.by_currency.length ? [...data.by_currency.map((view) => currencyBlock(ctx, view, data, relations)),
+        el('p', { class: 'cpx-note muted' }, [textSpan(data.ladder_status === 'available' ? 'Principal pelas parcelas declaradas ou, sem elas, pelo saldo no vencimento final. ' : 'As parcelas não puderam ser lidas agora. '),
+          el('a', { href: ctx.href(`/finance/twin.html${entity ? `?entidade=${encodeURIComponent(entity)}` : ''}#vencimentos`), text: 'Ver vencimentos no Twin' }), textSpan('.')])]
+        : [el('div', { class: 'cpx-empty' }, [mutedText(entity ? 'Esta entidade não tem operação de dívida ativa.' : 'Nenhuma operação de dívida ativa registrada.'), linkButton('Abrir a carteira', ctx.href('/finance/portfolio.html'), { size: 'sm' })])]));
+    } catch (error) {
+      if (mine === seq) body.replaceChildren(errorState({ title: 'Não foi possível ler a dívida por instituição', error, onRetry: load }));
+    } finally { if (mine === seq) body.removeAttribute('aria-busy'); }
+  }
+  scope.addEventListener('change', load);
+  await load();
+  return card({ className: 'cpx-card', id: 'counterparty-exposure', title: 'Dívida por instituição', subtitle: 'Quanto do saldo está com cada uma. A ordem é a do saldo, não uma avaliação.', actions: entities.rows.length > 1 ? scope : null, body });
+}

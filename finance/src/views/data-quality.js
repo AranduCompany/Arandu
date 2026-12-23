@@ -1,0 +1,166 @@
+// Qualidade dos dados (ARA-51): o que falta em cada operação, o que isso impede e o formulário que resolve, sem sair da tela.
+// A situação de cada dado vem pronta de lib/finance/data-quality.mjs; os formulários são os da Carteira.
+import { el, formatDate, icon, moneyIn, plural, textSpan } from '../core.js';
+import { button, card, emptyState, errorState, field, linkButton, loading, mutedText, tag, toast, toastError } from '../ui.js';
+import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
+import { economicEntitySelect, loadEntities } from './entities.js';
+
+const GROUP = 'grupo';
+const STATE = { ok: ['check', 'Em dia'], none: ['', 'Nada a registrar'], gap: ['x', 'Falta'], check: ['alert', 'Conferir'], waits: ['clock', 'Depende de outro dado'], unread: ['refresh', 'Não lido'] };
+const PENDING = ['gap', 'check', 'waits', 'unread'];
+const VERB = { balance: 'Registrar saldo', complete: 'Completar cadastro', schedule: 'Registrar cronograma', terms: 'Registrar termos', payment: 'Registrar pagamento', verify: 'Ver pagamentos', payments: 'Ver pagamentos', confirm: 'Confirmar cadastro' };
+const soft = (text) => mutedText(text, 'span');
+const monthName = (month) => new Date(`${month}-01T12:00:00Z`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const LIST = new Intl.ListFormat('pt-BR', { type: 'conjunction' });
+// O que a pessoa abriu continua aberto depois de gravar, quando a tela relê.
+const opened = new Set();
+
+/** Abre, sobre esta tela, o formulário que resolve a pendência. A carteira só é lida quando alguém vai gravar. */
+function resolver(ctx, entities) {
+  let book = null;
+  const facilities = () => (book ??= ctx.api(`portfolio?organization_id=${ctx.organization.id}&horizon_months=12`).then((data) => data.facilities).catch((error) => { book = null; throw error; }));
+  return async (o, cell, trigger) => {
+    trigger.disabled = true;
+    try {
+      if (cell.action === 'confirm') { await ctx.send('facilities/confirm', { facility_id: o.facility_id }); toast('Cadastro confirmado como atual.'); ctx.reload(); return; }
+      if (cell.action === 'payment') {
+        const { paymentForm } = await import('./portfolio-payments.js');
+        paymentForm(ctx, { operations: [{ facility_id: o.facility_id, operation: o.operation, currency: o.currency }], installment: cell.months[0].principal ? cell.months[0] : null, onSaved: () => ctx.reload() });
+        return;
+      }
+      const [rows, forms] = await Promise.all([facilities(), import('./portfolio-forms.js')]);
+      const facility = rows.find((row) => row.id === o.facility_id);
+      if (!facility) throw new Error('Esta operação não está mais disponível para a sua conta.');
+      if (cell.action === 'balance') forms.balanceForm(ctx, facility);
+      else if (cell.action === 'schedule') forms.scheduleForm(ctx, entities, rows, facility);
+      else forms.facilityForm(ctx, entities, facility).querySelector(`[name="${cell.field}"]`)?.focus();
+    } catch (error) { toastError(error); } finally { trigger.disabled = false; }
+  };
+}
+
+function actionFor(ctx, o, cell, { manage, resolve, what }) {
+  if (cell.action === 'terms') return linkButton(manage ? VERB.terms : 'Ver contrato', ctx.href(recordPage('contrato', o.contract_id)), { size: 'sm', attrs: recordAttrs('contrato', o.contract_id) });
+  if (['verify', 'payments'].includes(cell.action)) return linkButton(VERB[cell.action], ctx.href(recordPage('operacao', o.facility_id)), { size: 'sm', attrs: recordAttrs('operacao', o.facility_id) });
+  if (!manage || !cell.action) return null;
+  const node = button(VERB[cell.action], { size: 'sm', attrs: { 'aria-label': `${VERB[cell.action]}: ${o.operation}, ${what}` }, onClick: () => resolve(o, cell, node) });
+  return node;
+}
+
+const mark = (state) => el('span', { class: 'dq-mark', 'data-state': state, 'aria-hidden': 'true' }, STATE[state][0] ? icon(STATE[state][0], { size: 14 }) : null);
+
+function operationRow(ctx, o, dimensions, { picked = null, ...options }) {
+  const every = dimensions.filter((d) => PENDING.includes(o.cells[d.key].state));
+  const pending = picked ? every.filter((d) => d.key === picked) : every;
+  const names = every.map((d) => d.label.toLowerCase());
+  const status = !every.length ? tag('Em dia', 'success') : o.gaps ? tag(plural(o.gaps, 'dado falta', 'dados faltam'), 'warning') : o.checks ? tag('Conferir', 'info') : tag('Não lido', 'neutral');
+  const head = [
+    el('div', { class: 'dq-name' }, [el('strong', { text: o.operation }), soft([o.institution, o.entity].filter(Boolean).join(' · ')),
+      names.length ? el('span', { class: 'dq-missing', text: `Pendente: ${LIST.format(names)}.` }) : null].filter(Boolean)),
+    ...dimensions.map((d) => el('span', { class: 'dq-cell', 'data-state': o.cells[d.key].state, 'data-picked': picked === d.key ? 'true' : null, 'aria-hidden': 'true', title: `${d.label}: ${STATE[o.cells[d.key].state][1].toLowerCase()}` }, STATE[o.cells[d.key].state][0] ? icon(STATE[o.cells[d.key].state][0], { size: 14 }) : null)),
+    el('span', { class: 'dq-status' }, status)
+  ];
+  if (!pending.length) return el('li', { class: 'dq-row' }, el('div', { class: 'dq-head' }, head));
+  const box = el('details', { open: opened.has(o.facility_id) || options.expand ? 'open' : null, ontoggle: () => (box.open ? opened.add(o.facility_id) : opened.delete(o.facility_id)) }, [
+    el('summary', { class: 'dq-head' }, head),
+    el('ul', { class: 'dq-pending', role: 'list' }, pending.map((d) => {
+      const cell = o.cells[d.key];
+      const text = cell.months?.length ? `${cell.text.slice(0, -1)}: ${LIST.format(cell.months.map((m) => monthName(m.month)))}.` : cell.text;
+      return el('li', {}, [mark(cell.state), el('div', {}, [el('p', {}, [el('strong', { text: `${d.label}. ` }), textSpan(`${text}${cell.on ? ` Data: ${formatDate(cell.on)}.` : ''}`)]),
+        ['gap', 'check'].includes(cell.state) ? soft(d.effect) : null].filter(Boolean)), actionFor(ctx, o, cell, { ...options, what: d.label.toLowerCase() })].filter(Boolean));
+    }))
+  ]);
+  return el('li', { class: 'dq-row' }, box);
+}
+
+function summary(data) {
+  return el('section', { class: 'card dq-summary', 'aria-label': 'Resumo', 'data-testid': 'quality-summary' }, [
+    el('div', {}, [mutedText('Operações com tudo registrado', 'span'), el('strong', { class: 'dq-big', text: `${data.operations_ready} de ${data.operations_total}` }), soft('Ativas, na data de hoje.')]),
+    ...data.by_currency.map((c) => {
+      const share = c.outstanding && Number(c.outstanding) ? (Number(c.outstanding_ready) / Number(c.outstanding)) * 100 : 0;
+      return el('div', {}, [mutedText(`Saldo em ${c.currency} nessas operações`, 'span'), el('strong', { class: 'dq-big', text: c.outstanding === null ? 'Sem saldo registrado' : moneyIn(c.outstanding_ready, c.currency) }),
+        c.outstanding === null ? null : el('span', { class: 'dq-share', 'aria-hidden': 'true' }, el('span', { style: `width:${share}%` })),
+        soft([c.outstanding === null ? null : `de ${moneyIn(c.outstanding, c.currency)} registrados`, c.without_balance ? `${plural(c.without_balance, 'operação sem saldo fica', 'operações sem saldo ficam')} fora desta conta` : null].filter(Boolean).join('; ') + '.')].filter(Boolean));
+    })
+  ]);
+}
+
+function outsideRow(ctx, item, { manage, guarantee }) {
+  const label = { size: 'sm', variant: 'ghost' };
+  const action = item.kind === 'garantia' ? (manage ? button(item.action, { ...label, onClick: () => guarantee(item.id) }) : null)
+    : item.kind === 'extracao' ? linkButton(item.action, ctx.href(`/finance/extractions.html?id=${encodeURIComponent(item.id)}`), label)
+      : linkButton(item.action, ctx.href(recordPage(item.kind, item.id)), { ...label, attrs: recordAttrs(item.kind, item.id) });
+  return el('li', {}, [el('div', {}, [el('strong', { text: item.title }), soft([item.text, item.on ? `Prazo ${formatDate(item.on)}${item.late ? ', vencido' : ''}.` : null].filter(Boolean).join(' '))]), action].filter(Boolean));
+}
+
+export async function dataQuality(ctx) {
+  ctx.header({ title: 'Qualidade dos dados', subtitle: 'O que falta registrar, o que isso impede e onde resolver.' });
+  const entities = await loadEntities(ctx);
+  const root = el('div', { class: 'stack dq-page' });
+  const params = new URLSearchParams(location.search);
+  if (!entities.available || !entities.rows.length) {
+    root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'layers', text: 'A conferência reúne os registros das entidades liberadas para a sua conta.' }));
+    return root;
+  }
+  const scope = economicEntitySelect(entities, { name: 'entidade', group: { value: GROUP, label: 'Grupo: todas as entidades que você pode ler' } });
+  const manage = ctx.can('edit_profile');
+  const resolve = resolver(ctx, entities);
+  const body = el('div', { class: 'stack' }, loading('Conferindo os registros…'));
+  let focus = params.get('dado');
+  let data = null;
+  let seq = 0;
+  const remember = () => {
+    const url = new URL(location.href);
+    if (focus) url.searchParams.set('dado', focus); else url.searchParams.delete('dado');
+    history.replaceState(null, '', url.pathname + url.search + url.hash);
+  };
+  const guarantee = async (id) => {
+    try {
+      const [result, forms] = await Promise.all([ctx.api(`portfolio?organization_id=${ctx.organization.id}&horizon_months=12`), import('./portfolio-forms.js')]);
+      forms.guaranteeForm(ctx, entities, result.guarantees.find((row) => row.id === id), result);
+    } catch (error) { toastError(error); }
+  };
+
+  function draw(target = null) {
+    if (!data.dimensions.some((d) => d.key === focus)) focus = null;
+    const rows = data.operations.filter((o) => !focus || PENDING.includes(o.cells[focus].state));
+    const picked = data.dimensions.find((d) => d.key === focus) ?? null;
+    const pick = el('div', { class: 'dq-dims', role: 'group', 'aria-label': 'Mostrar só as operações em que falta' }, [el('span', { class: 'dq-dims-name', 'aria-hidden': 'true', text: 'Operação' }), ...data.dimensions.map((d) => el('button', { type: 'button', class: 'dq-dim', 'data-dim': d.key, 'aria-pressed': String(focus === d.key),
+      'aria-label': `${d.label}: ${d.ok} de ${d.total} operações em dia${d.unread ? `, ${d.unread} não lidas` : ''}`, onclick: () => { focus = focus === d.key ? null : d.key; remember(); draw(`[data-dim="${d.key}"]`); } }, [
+      el('span', { class: 'dq-dim-name', text: d.label }), el('strong', { text: `${d.ok}/${d.total}` }),
+      el('span', { class: 'dq-bar', 'aria-hidden': 'true' }, [['ok', d.ok], ['check', d.check], ['gap', d.gap]].filter(([, n]) => n).map(([state, n]) => el('span', { 'data-state': state, style: `flex:${n}` })))
+    ]))]);
+    const outside = data.outside.filter((group) => group.items.length || !group.read);
+    const clean = data.outside.filter((group) => group.read && !group.items.length && group.total);
+    body.replaceChildren(...[
+      data.operations_total ? summary(data) : null,
+      data.operations_total ? card({ className: 'dq-card', headingLevel: 2, title: 'Por operação', subtitle: picked ? `${picked.label}: ${rows.length ? plural(rows.length, 'operação com pendência', 'operações com pendência') : 'nenhuma pendência'}. ${rows.length ? `Sem este dado: ${picked.effect.charAt(0).toLowerCase()}${picked.effect.slice(1)}` : ''}` : 'Escolha um dado para ver só as operações em que ele falta, ou abra uma operação.',
+        actions: picked ? button('Ver todas', { size: 'sm', variant: 'ghost', onClick: () => { focus = null; remember(); draw('[data-dim]'); } }) : null, body: [pick,
+          rows.length ? el('ul', { class: 'dq-rows', role: 'list' }, rows.map((o) => operationRow(ctx, o, data.dimensions, { manage, resolve, picked: focus, expand: Boolean(picked) }))) : el('p', { class: 'muted', text: 'Todas as operações têm este dado em dia.' }),
+          rows.length ? el('ul', { class: 'dq-legend', role: 'list', 'aria-label': 'Significado das marcas' }, Object.keys(STATE).filter((state) => rows.some((o) => Object.values(o.cells).some((cell) => cell.state === state))).map((state) => el('li', {}, [mark(state), textSpan(STATE[state][1])]))) : null].filter(Boolean) })
+        : emptyState({ title: 'Nenhuma operação ativa', iconName: 'layers', text: 'A qualidade é conferida por operação de dívida. Registre a primeira na carteira.', action: linkButton('Abrir a carteira', ctx.href('/finance/portfolio.html'), { variant: 'primary' }) }),
+      outside.length || clean.length ? card({ headingLevel: 2, title: 'Outros registros', subtitle: scope.value === GROUP ? 'Covenants, contratos, garantias e documentos.' : 'Covenants, contratos e garantias desta entidade. Documentos aparecem na visão do grupo.', body: [
+        ...outside.map((group) => el('section', { class: 'dq-group', 'data-group': group.key }, [el('div', { class: 'dq-group-head' }, [el('h3', { text: group.label }), group.read ? tag(`${group.items.length} de ${group.total}`, 'warning') : tag('Não lido', 'neutral')]),
+          mutedText(group.read ? group.effect : 'Não foi possível ler estes registros agora. Isso não quer dizer que estejam em dia.'),
+          group.items.length ? el('ul', { class: 'dq-list', role: 'list' }, group.items.map((item) => outsideRow(ctx, item, { manage, guarantee }))) : null].filter(Boolean))),
+        clean.length ? el('p', { class: 'dq-clean' }, [mark('ok'), textSpan(`Sem pendência: ${LIST.format(clean.map((group) => `${group.label.toLowerCase()} (${group.total})`))}.`)]) : null].filter(Boolean) }) : null,
+      el('p', { class: 'muted small', text: data.sources === null ? 'As datas das fontes oficiais não puderam ser lidas agora.' : data.sources.length
+        ? `Fontes oficiais guardadas (Banco Central): ${LIST.format(data.sources.map((s) => `${s.name}, consultado até ${formatDate(s.through)}`))}.` : 'Nenhuma consulta às fontes oficiais foi guardada ainda.' })
+    ].filter(Boolean));
+    if (target) body.querySelector(target)?.focus({ preventScroll: true });
+  }
+
+  async function load() {
+    const mine = ++seq;
+    if (!data) body.replaceChildren(loading('Conferindo os registros…'));
+    const query = new URLSearchParams({ organization_id: ctx.organization.id });
+    if (scope.value !== GROUP) query.set('legal_entity_id', scope.value);
+    try {
+      const next = await ctx.api(`data-quality?${query}`);
+      if (mine === seq) { data = next; draw(); }
+    } catch (error) { if (mine === seq) { data = null; body.replaceChildren(errorState({ title: 'Não foi possível conferir os dados', error, onRetry: load })); } }
+  }
+  scope.addEventListener('change', load);
+  root.append(el('div', { class: 'cal-filters' }, [field({ label: 'Entidade', control: scope })]), body);
+  load();
+  return root;
+}

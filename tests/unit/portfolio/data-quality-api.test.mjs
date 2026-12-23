@@ -1,0 +1,54 @@
+import test, { beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import { handleFinance } from '../../../lib/api/domains/finance.mjs';
+import * as h from '../../support/economic-agent-harness.mjs';
+
+// GET /api/finance/data-quality (ARA-51): escopo, só leitura e fontes independentes. Rede simulada; RLS está testada no banco.
+process.env.SUPABASE_URL = 'https://supabase.example.invalid';
+process.env.SUPABASE_ANON_KEY = 'test-anon-key';
+delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+const originalFetch = globalThis.fetch;
+beforeEach(() => { h.reset(); h.installFetch(); });
+test.after(() => { globalThis.fetch = originalFetch; });
+
+async function call(params = {}, method = 'GET') {
+  const req = Object.assign(Readable.from([]), { method, url: `/api/finance/data-quality?${new URLSearchParams({ organization_id: h.ORG, ...params })}`, headers: {} });
+  const res = { setHeader() {}, end(value) { this.payload = JSON.parse(value); } };
+  await handleFinance(req, res, 'data-quality', h.deps);
+  return res.payload;
+}
+const urls = (table) => h.state.sent.filter((e) => e.url.includes(`/${table}?`)).map((e) => decodeURIComponent(e.url));
+
+test('grupo: conta as operações ativas, só lê e inclui os documentos', async () => {
+  const out = await call();
+  assert.deepEqual([out.scope, out.as_of, out.dimensions.length], ['group', h.TODAY, 7]);
+  assert.equal(out.operations_total, h.state.facilities.filter((row) => row.status === 'active').length);
+  assert.ok(out.outside.some((group) => group.key === 'documents'));
+  assert.equal(h.state.writes, 0);
+});
+
+test('entidade: toda leitura leva organização e entidade; documentos ficam fora do recorte', async () => {
+  const out = await call({ legal_entity_id: h.ENT });
+  assert.equal(out.scope, 'entity');
+  assert.equal(out.outside.some((group) => group.key === 'documents'), false);
+  assert.equal(urls('fin_extraction_facts').length, 0);
+  for (const table of ['fin_guarantees', 'fin_obligation_monitor', 'fin_facility_payments']) assert.ok(urls(table).length && urls(table).every((url) => url.includes(`organization_id=eq.${h.ORG}`) && url.includes(`legal_entity_id=eq.${h.ENT}`)), table);
+});
+
+test('fonte que falha volta como não lida, sem derrubar as outras; a base que falha derruba', async () => {
+  h.state.failTable = 'fin_guarantees';
+  assert.deepEqual((await call()).outside.filter((group) => !group.read).map((group) => group.key), ['guarantees']);
+  h.state.failTable = 'fin_facility_payments';
+  const out = await call();
+  assert.ok(out.operations.every((o) => o.cells.payments.state === 'unread' && !o.ready));
+  h.state.failTable = 'fin_legal_entities';
+  await assert.rejects(call());
+});
+
+test('corte passado, método e entidade alheia são recusados', async () => {
+  await assert.rejects(call({ as_of: '2026-01-01' }), (e) => e.status === 400);
+  await assert.rejects(call({}, 'POST'), (e) => e.status === 405);
+  await assert.rejects(call({ legal_entity_id: '00000000-0000-4000-8000-0000000000aa' }), (e) => e.status === 404);
+});

@@ -1,7 +1,7 @@
 // Agenda de relacionamento da organização (tela de instituições).
 // Extraído de views/crm-workspace.js (v7.0).
 
-import { el, formatDate, todayIso, textStrong } from '../../core.js';
+import { el, formatDate, todayIso, textSpan, textStrong } from '../../core.js';
 import { button, tag, loading, errorState, emptyState, mutedText } from '../../ui.js';
 import { ACTIVITY_KINDS, STAGES, STAGE_ORDER, crmErrorMessage, memberLabel, crmList } from './model.js';
 import { select } from './form.js';
@@ -11,10 +11,10 @@ export function crmOrganizationPanel(ctx, { providers = [], contracts = [], onOp
   const providerName = new Map(providers.map((p) => [p.id, p.name]));
   const contractProvider = new Map(contracts.map((c) => [c.id, c.provider_id]));
   const providerOf = (row) => row.related_type === 'provider' ? row.related_id : row.related_type === 'contract' ? contractProvider.get(row.related_id) : null;
-  const headline = el('div', { class: 'cc-head' }, [el('div', {}, [el('h2', { id: 'crm-org-title', class: 'card-title', text: 'Agenda e processos comerciais' }),
-    mutedText('Compromissos pendentes e processos ativos registrados pela equipe, de todas as instituições do seu escopo.')])]);
+  const headline = el('div', { class: 'card-head' }, [el('div', { class: 'card-head-text' }, [el('h2', { id: 'crm-org-title', class: 'card-title', text: 'Agenda e processos comerciais' }),
+    el('p', { class: 'card-subtitle', text: 'Compromissos pendentes e processos ativos registrados pela equipe.' })])]);
   const load = async () => {
-    root.replaceChildren(headline, loading('Carregando agenda…'));
+    root.replaceChildren(headline, el('div', { class: 'card-body' }, loading('Carregando agenda…')));
     try {
       const [planned, processes] = await Promise.all([crmList(ctx, 'crm-activities', { status: 'planned' }), crmList(ctx, 'crm-processes', { status: 'active' })]);
       const today = todayIso();
@@ -52,14 +52,15 @@ export function crmOrganizationPanel(ctx, { providers = [], contracts = [], onOp
       };
       for (const node of [filter, inst, owner]) node.addEventListener('change', draw);
       const stageCounts = STAGE_ORDER.slice(0, 4).map((s) => [s, processes.rows.filter((p) => p.stage === s).length]);
-      root.replaceChildren(headline,
-        el('ul', { class: 'pipeline', 'aria-label': 'Processos ativos por etapa' }, stageCounts.map(([s, n]) => el('li', { class: `pipeline-stage${n ? '' : ' empty'}` }, [el('span', { class: 'pipeline-count', text: String(n) }), el('span', { class: 'pipeline-label', text: STAGES[s] })]))),
+      const active = stageCounts.filter(([, n]) => n);
+      root.replaceChildren(headline, el('div', { class: 'card-body crm-org-body' }, [
+        active.length ? el('p', { class: 'crm-stages' }, [mutedText('Processos ativos por etapa: ', 'span'), textSpan(active.map(([stage, n]) => `${STAGES[stage]} ${n}`).join(' · '))]) : null,
         el('div', { class: 'toolbar' }, [filter, inst, owner]), list,
-        ...(planned.truncated || processes.truncated ? [mutedText('Mostrando os primeiros 200 registros de cada tipo.')] : []));
+        ...(planned.truncated || processes.truncated ? [mutedText('Mostrando os primeiros 200 registros de cada tipo.')] : [])].filter(Boolean)));
       draw();
     } catch (error) {
-      if (error.status === 503) { root.replaceChildren(headline, el('p', { class: 'callout callout-info compact', text: 'O registro comercial ainda não está disponível neste ambiente.' })); return; }
-      root.replaceChildren(headline, errorState({ title: 'Agenda indisponível', error: { ...error, message: crmErrorMessage(error) }, onRetry: load }));
+      if (error.status === 503) { root.replaceChildren(headline, el('div', { class: 'card-body' }, mutedText('O registro comercial ainda não está disponível neste ambiente.'))); return; }
+      root.replaceChildren(headline, el('div', { class: 'card-body' }, errorState({ title: 'Agenda indisponível', error: { ...error, message: crmErrorMessage(error) }, onRetry: load })));
     }
   };
   load();
