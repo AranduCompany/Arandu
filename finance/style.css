@@ -1242,7 +1242,8 @@ tr.highlighted>td,.proposal-card.highlighted,.document-row.highlighted,.comment.
 .inline-details{display:inline-block}
 .inline-details .inline-form{display:inline-flex;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s1)}
 .contract-entity{margin-top:var(--s1)}
-.entity-summary>.card-body{display:grid;gap:var(--s3)}
+.entity-summary>.card-body{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s3)}
+.entity-summary .table-scroll{position:relative}
 .entity-summary-table .num{text-align:right;font-variant-numeric:tabular-nums}
 .entity-summary-table tr.entity-child td.cell-primary{padding-left:var(--s6)}
 @media (max-width:719px){
