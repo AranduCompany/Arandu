@@ -1,3 +1,4 @@
+import { fileSources } from './file-sources.js';
 // ERP Hub sobre `erp-fees` (docs/PLATFORM_INGESTION_BACKEND_CONTRACTS_2026_11.md).
 //
 // Único adaptador implementado: Microsoft Dynamics 365 Business Central API v2.0
@@ -40,6 +41,7 @@ export function erpHubSection(ctx, { contracts = [] } = {}) {
   const reader = ['admin', 'finance_manager'].includes(ctx.viewer?.role);
   const contractName = (id) => { const c = contracts.find((x) => x.id === id); return c ? `${c.title || 'Contrato'} · ${c.provider_name || 'instituição'}` : 'Contrato do seu escopo'; };
   const head = [
+    ...(admin && ctx.can?.("edit_profile") ? [fileSources(ctx)] : []),
     el('h3', { id: 'erp-hub-title', text: 'Conectores de ERP' }),
     el('p', { class: 'small', text: 'Além da API pública e dos webhooks, o Arandu tem um adaptador de leitura para o Business Central. "Configurada" registra o mapeamento; a conexão só é comprovada quando uma prévia lê dados reais com credencial aprovada no servidor.' })
   ];
