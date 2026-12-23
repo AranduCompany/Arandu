@@ -759,3 +759,16 @@ test('alternativas: cenário guardado volta ao formulário na aba certa, sem cal
   expect(calls[0].body.args).toEqual(args);
   await expect(page.getByTestId('alternatives-result').getByRole('row',{name:/Valor presente/})).toContainText('Descontado a 13% a.a.');
 });
+
+test('rastreia o impacto do CDI até operação, versão e contrato sem nova simulação', async ({ page }) => {
+  const posts = await setup(page, { responder: () => calculated });
+  await openImpact(page);
+  await page.getByRole('button', { name: 'Calcular impacto' }).click();
+  const trace = page.getByRole('table', { name: 'Exposições elegíveis' }).locator('details');
+  await trace.locator('summary').click();
+  await expect(trace).toContainText('Versão do contrato no corte: 2');
+  await expect(trace).toContainText(/Juros: R\$\s*9\.000,00 · Principal: R\$\s*1\.000,00/);
+  await expect(trace.getByText('Abrir operação')).toHaveAttribute('data-record', 'operacao:' + FAC);
+  await expect(trace.getByText('Abrir contrato')).toHaveAttribute('data-record', 'contrato:' + FAC);
+  expect(posts).toHaveLength(1);
+});
