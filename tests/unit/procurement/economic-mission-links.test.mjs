@@ -24,7 +24,7 @@ test('investigationHref leva à investigação, na área Investigações, na ent
 
 test('resultado separa tarefa, revisão, resultado observado e benefício atribuível', () => {
   const text = missionResultSummary({ task_status: 'done', review_notes: 2, observed_status: 'measured', attribution_status: 'not_established' });
-  assert.match(text, /^Tarefa interna concluída pela equipe\. 2 registro\(s\) de revisão\. Resultado econômico observado: medido nos juros pagos registrados\. Benefício atribuível à missão: não comprovado\.$/);
+  assert.match(text, /^Tarefa interna concluída pela equipe\. 2 registros de revisão\. Resultado econômico observado: medido nos juros pagos registrados\. Benefício atribuível à missão: não comprovado\.$/);
   assert.match(missionResultSummary({ task_status: 'open', review_notes: 0, observed_status: 'not_measured' }), /Sem registro de revisão\. Resultado econômico observado: ainda não medido\./);
 });
 
