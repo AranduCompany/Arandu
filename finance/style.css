@@ -424,7 +424,6 @@ td.urgent,td.urgent .date-rel{color:var(--danger);font-weight:600}
 .command-kind{font-size:11px;color:var(--text-muted)}
 .command-title{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;min-width:0}
 .command-detail{font-size:var(--fs-sm);color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1 1 0;min-width:0;text-align:right}
-@media (pointer:coarse){.command-option{min-height:44px}}
 .command-status{padding:4px var(--s4);font-size:var(--fs-xs);color:var(--text-muted);min-height:22px}
 .command-foot{display:flex;flex-wrap:wrap;align-items:center;gap:4px var(--s4);padding:8px var(--s4);border-top:1px solid var(--border);font-size:var(--fs-xs);color:var(--text-muted);background:var(--surface-sunken)}
 
@@ -465,7 +464,6 @@ td.urgent,td.urgent .date-rel{color:var(--danger);font-weight:600}
 .attention-filters>summary::-webkit-details-marker{display:none}
 .attention-filters>summary:focus-visible{outline:none;box-shadow:var(--focus-ring);border-radius:var(--r-sm)}
 .attention-filter-rows{display:grid;gap:var(--s2);padding-top:var(--s2)}
-@media (pointer:coarse){.attention-filters>summary{min-height:44px}}
 .attention>[data-signals]{margin:var(--s3) var(--s5) 0}
 .action-list{list-style:none;margin:var(--s3) 0 var(--s2);padding:0}
 .action-row{position:relative;display:flex;align-items:center;gap:var(--s3);padding:12px var(--s5);border-top:1px solid var(--border)}
@@ -1106,6 +1104,7 @@ main#main.landing{max-width:1120px;margin:0 auto;padding:var(--s6) var(--s6) var
 @media (pointer:coarse){
   .btn,.btn-sm,.chip,.tab{min-height:44px}
   .chip{height:auto}
+  .command-option,.attention-filters>summary,.row-tools .btn{min-height:44px}
   .btn-icon-only,.icon-btn{min-width:44px;min-height:44px}
   .toast .icon-btn{width:44px;height:44px}
 }
@@ -1288,7 +1287,6 @@ tr.highlighted>td,.proposal-card.highlighted,.document-row.highlighted,.comment.
 .maturity-table th,.maturity-table td{padding-inline:var(--s2)}
 .row-tools{display:flex;flex-wrap:wrap;gap:0 2px;margin:2px 0 0 -8px}
 .row-tools .btn{height:26px;padding:0 8px;font-weight:550;color:var(--accent-text)}
-@media (pointer:coarse){.row-tools .btn{height:40px}}
 .schedule-calendar .same-month td{border-top-color:transparent}
 .row-actions{display:flex;flex-wrap:wrap;gap:var(--s1)}
 .guarantee-list li{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center;padding:var(--s2) 0;border-bottom:1px solid var(--border)}
@@ -1602,9 +1600,9 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 .impact-form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:var(--s4)}
 .impact-form-grid>.impact-wide{grid-column:1/-1}
 .scenario-scope{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:var(--s4);padding:var(--s4) var(--s5)}
-.scenario-holidays{display:grid;gap:2px;justify-items:start;align-content:start}
+.scenario-holidays,.impact-holiday-help{display:grid;gap:2px;justify-items:start;align-content:start}
 .scenario-holidays>.field{width:100%}
-.scenario-holidays>.btn{margin-left:-10px}
+.scenario-holidays>.btn,.impact-holiday-help>.btn{margin-left:-10px}
 .scenario-form{display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--s3) var(--s4)}
 .scenario-form>.field{width:min(100%,280px)}
 .scenario-form>.form-actions{margin-top:26px}
