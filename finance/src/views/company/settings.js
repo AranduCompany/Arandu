@@ -147,7 +147,7 @@ export async function settings(ctx) {
   }
 
   if (entities.available) {
-    add('governanca', 'scorecards', 'Scorecards de instituições', 'Critérios e pesos definidos pela sua empresa para avaliar instituições. Versionados; o Arandu não fornece nota própria.', async () => { await need('relationship'); return mods.relationship.scorecardSettings(ctx); });
+    add('governanca', 'scorecards', 'Modelos de avaliação de instituições', 'Critérios e pesos definidos pela sua empresa para avaliar instituições. Versionados; o Arandu não fornece nota própria.', async () => { await need('relationship'); return mods.relationship.scorecardSettings(ctx); });
   }
 
   // Preferências de notificação.

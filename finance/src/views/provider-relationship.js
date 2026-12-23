@@ -177,12 +177,12 @@ export async function openProviderRelationship(ctx, provider, {initialDetail = n
     const reviews = detail.reviews.map((row) => {
       const template = detail.templates.find((item) => item.id === row.template_id);
       return el('li', {}, [textStrong(row.weighted_result === null ? '—' : `${Number(row.weighted_result).toLocaleString('pt-BR')} de 100`),
-        textSpan(` · ${template?.name || 'Scorecard'} · ${formatDate(row.period_start)} → ${formatDate(row.period_end)} · cobertura ${percent(row.answered_weight)}${row.comment ? ` · ${row.comment}` : ''}`)]);
+        textSpan(` · ${template?.name || 'Modelo de avaliação'} · ${formatDate(row.period_start)} → ${formatDate(row.period_end)} · cobertura ${percent(row.answered_weight)}${row.comment ? ` · ${row.comment}` : ''}`)]);
     });
     advanced.push(el('section', { class: 'cc-section' }, [el('div', { class: 'cc-head' }, [el('h3', { text: 'Avaliações definidas pela sua empresa' }),
       write && detail.templates.length ? button('Registrar avaliação', { size: 'sm', iconName: 'plus', onClick: () => reviewForm(detail) }) : null]),
       mutedText(m.definitions.review),
-      reviews.length ? el('ul', { class: 'plain-list' }, reviews) : el('p', { class: 'muted', text: detail.templates.length ? 'Nenhuma avaliação registrada.' : 'Crie um scorecard em Configurações → Scorecards para avaliar instituições com critérios da sua empresa.' })]));
+      reviews.length ? el('ul', { class: 'plain-list' }, reviews) : el('p', { class: 'muted', text: detail.templates.length ? 'Nenhuma avaliação registrada.' : 'Crie um modelo em Configurações → Modelos de avaliação para avaliar instituições com os critérios da sua empresa.' })]));
 
     // Memória: histórico sob demanda.
     sections.push(disclosure('rel-historico', `Histórico (${detail.timeline.length})`, [
@@ -341,10 +341,10 @@ export async function openProviderRelationship(ctx, provider, {initialDetail = n
     const start = el('input', { type: 'date' });
     const end = el('input', { type: 'date' });
     const comment = el('textarea', { rows: '2', maxlength: '2000' });
-    const form = el('form', { class: 'stack', novalidate: true }, [field({ label: 'Scorecard', control: template }), scores,
+    const form = el('form', { class: 'stack', novalidate: true }, [field({ label: 'Modelo de avaliação', control: template }), scores,
       el('div', { class: 'field-grid' }, [field({ label: 'Início do período', control: start, required: true }), field({ label: 'Fim do período', control: end, required: true })]),
       field({ label: 'Comentário', control: comment, optionalLabel: true }),
-      mutedText('O resultado é a média ponderada pelos pesos do seu scorecard, só sobre os critérios respondidos, com a cobertura exibida. Avaliação registrada não é editada.'),
+      mutedText('O resultado é a média ponderada pelos pesos do modelo escolhido, só sobre os critérios respondidos, com a cobertura exibida. Avaliação registrada não é editada.'),
       el('div', { class: 'form-actions' }, button('Registrar avaliação', { variant: 'primary', type: 'submit', iconName: 'check' }))]);
     onSubmit(form, async (event) => {
       event.preventDefault();
@@ -363,32 +363,32 @@ export async function openProviderRelationship(ctx, provider, {initialDetail = n
   return dialog;
 }
 
-/** Configurações → Scorecards: critérios e pesos da empresa, versionados. */
+/** Configurações → Modelos de avaliação: critérios e pesos da empresa, versionados. */
 export function scorecardSettings(ctx) {
   const box = el('div', {}, loading());
   const load = () => ctx.api(`scorecard-templates?organization_id=${ctx.orgId}`).then((result) => {
     const active = result.rows.filter((row) => row.status === 'active');
     const list = active.length ? el('ul', { class: 'plain-list' }, active.map((row) => el('li', {}, [textStrong(`${row.name} (v${row.version})`),
-      textSpan(` · ${row.criteria.map((item) => `${item.label} ${item.weight}`).join(' · ')}`)]))) : el('p', { class: 'muted', text: 'Nenhum scorecard criado.' });
+      textSpan(` · ${row.criteria.map((item) => `${item.label} ${item.weight}`).join(' · ')}`)]))) : el('p', { class: 'muted', text: 'Nenhum modelo criado.' });
     const parts = [mutedText(result.notice), list];
     if (ctx.can('create_rfq')) {
       const name = el('input', { maxlength: '120', value: 'Relacionamento bancário' });
       const criteria = el('textarea', { rows: '4', placeholder: 'Um critério por linha: rótulo; peso; escala (5, 10 ou 100)', value: '' });
       criteria.value = 'Atendimento; 40; 5\nPrazo de resposta; 30; 5\nQualidade da implantação; 30; 5';
-      const form = el('form', { class: 'stack', novalidate: true }, [field({ label: 'Nome do scorecard', control: name }), field({ label: 'Critérios', control: criteria, hint: 'Salvar com o mesmo nome cria uma nova versão; avaliações antigas mantêm a versão delas.' }),
-        el('div', { class: 'form-actions' }, button('Salvar scorecard', { type: 'submit', iconName: 'check' }))]);
+      const form = el('form', { class: 'stack', novalidate: true }, [field({ label: 'Nome do modelo', control: name }), field({ label: 'Critérios', control: criteria, hint: 'Salvar com o mesmo nome cria uma nova versão; avaliações antigas mantêm a versão delas.' }),
+        el('div', { class: 'form-actions' }, button('Salvar modelo', { type: 'submit', iconName: 'check' }))]);
       onSubmit(form, async (event) => {
         event.preventDefault();
         const slug = (text) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^([0-9])/, 'c_$1').slice(0, 40);
         const items = criteria.value.split('\n').map((line) => line.split(';').map((part) => part.trim())).filter((parts) => parts[0]).map(([label, weight, scale]) => ({ key: slug(label), label, weight: Number(weight), scale_max: Number(scale || 5) }));
         try {
           await ctx.send('scorecard-templates', { organization_id: ctx.organization.id, template_key: slug(name.value) || 'scorecard', name: name.value.trim(), criteria: items });
-          toast('Scorecard salvo.');
+          toast('Modelo salvo.');
           box.replaceChildren(loading());
           load();
         } catch (error) { toastError(error); }
       });
-      parts.push(el('details', {}, [el('summary', { text: 'Criar ou nova versão de scorecard' }), form]));
+      parts.push(el('details', {}, [el('summary', { text: 'Criar um modelo ou uma nova versão' }), form]));
     }
     box.replaceChildren(...parts);
   }).catch((error) => box.replaceChildren(errorState({ error })));

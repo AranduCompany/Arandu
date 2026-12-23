@@ -44,6 +44,11 @@ const itemList = (items) => el('ul', { class: 'ledger-items', role: 'list' }, it
   el('div', {}, [el('span', { class: 'ledger-item-title', text: item.title }), item.meta ? el('span', { class: 'ledger-item-meta', text: item.meta }) : null,
     ...(item.details || []).map((text) => el('span', { class: 'ledger-item-detail', text: humanizeText(currentCtx, text) }))]),
   item.tag ? tag(item.tag.text, item.tag.tone) : null])));
+/** Detalhe: tabela de critérios e pares rótulo–valor, com o mesmo cuidado de nunca mostrar identificador. */
+const detailTable = (ctx, { title, columns, rows }) => el('section', { class: 'ledger-block' }, [el('h3', { text: title }), el('table', { class: 'data-table compact ledger-criteria', 'aria-label': title }, [
+  el('thead', {}, el('tr', {}, columns.map((text) => el('th', { scope: 'col', text })))),
+  el('tbody', {}, rows.map((row) => el('tr', {}, row.map((text, index) => el('td', { class: index ? null : 'cell-primary', 'data-label': index ? columns[index] : null, text: humanizeText(ctx, text) })))))])]);
+const detailFields = (ctx, { title, items }) => el('section', { class: 'ledger-block' }, [el('h3', { text: title }), el('dl', { class: 'ledger-pairs' }, items.map(([label, text]) => el('div', {}, [el('dt', { text: label }), el('dd', { text: humanizeText(ctx, text).replace('registro vinculado', / por$/.test(label) ? 'Pessoa não identificada' : 'registro vinculado') })])))]);
 const lines = (items = [], cls = null) => items.map((text) => el('p', { class: cls, text: currentCtx ? humanizeText(currentCtx, text) : text }));
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -94,7 +99,7 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
   };
   const controls = {};
   const filterField = ([key, label, kind]) => {
-    const control = kind === 'date' ? el('input', { type: 'date' }) : kind === 'start' || kind === 'end' ? el('input', { type: 'date', value: `${year}-${kind === 'start' ? '01-01' : '12-31'}` })
+    const control = kind === 'date' ? el('input', { type: 'date' }) : /^(start|end)\b/.test(kind) ? el('input', { type: 'date', value: `${year + Number(kind.split(':')[1] ?? 0)}-${kind.startsWith('start') ? '01-01' : '12-31'}` })
       : el('select', {}, (sources[kind] || [['', 'Todos']]).map(([value, text]) => el('option', { value, text })));
     // Filtro vindo de link (ex.: contract_id) nunca se perde em silêncio: sem a
     // opção na lista carregada, entra uma opção neutra com o mesmo valor.
@@ -158,8 +163,9 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
         const tone = row.tones?.[index];
         // De qual contrato é a linha: o servidor manda o vínculo e a tela usa o nome que a pessoa conhece.
         const contract = index === 0 && row.contract_id ? known.get(row.contract_id) : null;
+        const sub = index === 0 ? [row.note, contract && contract !== value ? contract : null].filter(Boolean).join(' · ') : '';
         return el('td', { class: [index === 0 && 'cell-primary', numeric.has(index) && 'num', tone === 'late' && 'urgent', String(value || '').length > 48 && 'cell-long'].filter(Boolean).join(' ') || null, 'data-label': index === 0 ? null : data.columns[index] || '' },
-          [tone && tone !== 'late' ? tag(value, tone) : textSpan(value), contract && contract !== value ? el('span', { class: 'row-sub', text: contract }) : null]);
+          [tone && tone !== 'late' ? tag(value, tone) : textSpan(value), sub ? el('span', { class: 'row-sub', text: sub }) : null]);
       };
       const table = data.rows.length ? el('div', { class: 'table-card' }, el('div', { class: 'table-scroll' }, el('table', { class: 'data-table ledger-table' }, [
         el('thead', {}, el('tr', {}, [...data.columns, ''].map((text, index) => el('th', { scope: 'col', class: numeric.has(index) ? 'num' : null, text })))),
@@ -185,7 +191,7 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
   async function detail(id) {
     try {
       const d = await ctx.api(`${resource}/detail?${new URLSearchParams({ id, organization_id: ctx.organization.id })}`);
-      const body = el('div', { class: 'stack' }, [...lines(d.lines), ...(d.links || []).map((l) => el('p', {}, el('a', { href: l.href, text: l.text }))), ...(d.sections || []).map((s) => card({ title: s.title, body: s.items.length ? el('ol', { class: 'plain-list small' }, s.items.map((text) => textItem(humanizeText(ctx, text)))) : el('p', { class: 'muted', text: s.empty }) }))]);
+      const body = el('div', { class: 'stack' }, [d.facts?.length ? el('div', { class: 'ledger-facts' }, metricStrip(d.facts)) : null, ...lines(d.lines), ...(d.tables || []).map((t) => detailTable(ctx, t)), ...(d.fields || []).map((f) => detailFields(ctx, f)), ...(d.links || []).map((l) => el('p', {}, el('a', { href: l.href, text: l.text }))), ...(d.sections || []).map((s) => card({ title: s.title, body: s.items.length ? el('ol', { class: 'plain-list small' }, s.items.map((text) => textItem(humanizeText(ctx, text)))) : el('p', { class: 'muted', text: s.empty }) }))]);
       if (d.graph) body.append(await import('./graph-context.js').then((m) => m.graphContextCard(ctx, d.graph)));
       let dialog;
       if (detailExtra) body.append(await detailExtra(ctx, id, { manage, onDone: () => reload() }));

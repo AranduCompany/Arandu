@@ -2645,10 +2645,16 @@ details[open]>summary .dq-name::before{transform:translateY(-2px) rotate(45deg)}
 .ledger-metric:first-child{border-left:0}
 .ledger-metric dt{font-size:var(--fs-xs);color:var(--text-muted)}
 .ledger-metric dd{margin:2px 0 0;display:grid}
-.ledger-value{font-size:var(--fs-xl);font-weight:650;letter-spacing:-.01em;overflow-wrap:anywhere}
+.ledger-value{font-size:var(--fs-xl);font-weight:650;letter-spacing:-.01em;overflow-wrap:break-word}
 .ledger-metric.is-warning .ledger-value{color:var(--warning)}.ledger-metric.is-danger .ledger-value{color:var(--danger)}
 .ledger-note{font-size:var(--fs-xs);color:var(--text-muted)}
 .ledger-strip+p{margin-top:var(--s4)}
+.ledger-table .tag{white-space:nowrap}
+.ledger-facts{border:1px solid var(--border);border-radius:var(--r-md);padding:var(--s4) 0}
+.ledger-facts .ledger-strip{margin:0;gap:var(--s4) 0}.ledger-facts .ledger-metric{flex-basis:130px;padding:0 var(--s4)}
+.ledger-block{min-width:0}.ledger-block h3{margin:0 0 var(--s2);font-size:var(--fs-md)}
+.ledger-pairs{margin:0}.ledger-pairs>div{display:grid;grid-template-columns:minmax(110px,.36fr) minmax(0,1fr);gap:var(--s3);padding:var(--s2) 0;border-top:1px solid var(--border)}
+.ledger-pairs dt{color:var(--text-muted);font-size:var(--fs-sm)}.ledger-pairs dd{margin:0;overflow-wrap:anywhere}
 .ledger-items{list-style:none;margin:0;padding:0}
 .ledger-items>li{display:flex;align-items:center;justify-content:space-between;gap:var(--s4);padding:10px 0;border-top:1px solid var(--border)}
 .ledger-items>li:first-child{border-top:0;padding-top:0}
@@ -2663,7 +2669,7 @@ details[open]>summary .dq-name::before{transform:translateY(-2px) rotate(45deg)}
 .ledger-items+p{margin-top:var(--s3)}
 .ledger-table td .tag{white-space:normal;height:auto;min-height:22px;padding-block:2px}
 @media (max-width:599px){.ledger-fields,.ledger-more-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}:is(.ledger-fields,.ledger-more-fields)>.field{max-width:none}.ledger-fields>.btn{grid-column:1/-1}
-  .ledger-strip{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.ledger-metric{border-left:0}}
+  .ledger-strip{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.ledger-metric{border-left:0}.ledger-value{font-size:var(--fs-lg)}.ledger-facts .ledger-metric{padding:0 var(--s3)}.ledger-facts .ledger-metric:last-child:nth-child(3){grid-column:1/-1}}
 
 /* Propostas recebidas: um quadro por solicitação, condições em colunas. */
 .group-label{font-size:var(--fs-sm);font-weight:600;color:var(--text-secondary)}
