@@ -157,6 +157,12 @@ test('painel mostra o consolidado por entidade sem somar moedas', async ({ page 
   await expect(summary.getByText('Sem soma de valores entre moedas')).toBeVisible();
   await expect(summary.getByText('Alimentos › Nordeste')).toBeVisible();
   await noHorizontalOverflow(page);
+  // A grade deve ceder espaço à rolagem interna da tabela, inclusive com a barra lateral.
+  if (page.viewportSize().width >= 1024) {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await noHorizontalOverflow(page);
+    await expect(summary.getByRole("button", { name: /Relações/ }).first()).toBeVisible();
+  }
 });
 
 test('contrato anterior à fundação pode ganhar entidade uma vez, com confirmação', async ({ page }) => {

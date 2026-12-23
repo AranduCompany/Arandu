@@ -10,7 +10,7 @@ const period = (pid, due, extra) => ({ id: pid, obligation_id: CLAUSE, contract_
   period_start: '2026-09-01', period_end: '2026-11-30', due_on: due, facts: facts(extra) });
 const FORM = { label: 'Revisar período', title: 'Revisar período', intro: 'A revisão fica registrada.', post: 'covenants/review', fixed: { period_id: COV }, fields: [['reason', 'Motivo', 'textarea', { required: true }]] };
 
-async function setup(page, { role = 'finance_manager', fail = {} } = {}) {
+async function setup(page, { role = 'finance_manager', fail = {}, entity = null } = {}) {
   const calls = [], state = { reviewed: false, fail };
   await page.route('**/api/finance/**', async (route) => {
     const request = route.request(), url = new URL(request.url()), path = url.pathname.replace('/api/finance/', ''), q = url.searchParams;
@@ -22,9 +22,12 @@ async function setup(page, { role = 'finance_manager', fail = {} } = {}) {
     if (path === 'overview') return json({ organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo Vitta' }, profile: [], tasks: [], rfqs: [], providers: [{ id: BANK, name: 'Banco Carteira', kind: 'bank', status: 'active' }],
       contracts: [{ id: CONTRACT, provider_id: BANK, provider_name: 'Banco Carteira', product: 'credit', status: 'active', title: null, ends_on: '2027-03-18', renewal_notice_days: 60 }] });
     if (path === 'members') return json({ rows: [{ user_id: 'u1', role, display_name: 'Paula Nogueira' }], viewer_id: 'u1' });
-    if (path === 'entities') return json({ rows: [], scope: 'group', can_admin: false, base_currency: 'BRL' });
+    if (path === 'economic-investigations' && entity && q.get('legal_entity_id') === entity && q.get('organization_id') === ORG) {
+      return json({ investigations: [{ id: id(90), title: 'Cenário de juros', as_of: '2026-11-01' }] });
+    }
+    if (path === 'entities') return json({ rows: entity ? [{ id: entity, legal_name: 'Empresa Alfa' }] : [], scope: 'group', can_admin: false, base_currency: 'BRL' });
     if (path === 'tasks') return json({ rows: Array.from({ length: 24 }, (_, i) => ({ id: i ? id(700 + i) : TASK, title: i ? `Conferir extrato ${i}` : 'Revisar covenant do trimestre', due_on: '2027-02-01', status: 'open', related_type: i % 5 ? null : 'contract', related_id: i % 5 ? null : CONTRACT, assignee_id: 'u1', assignee_name: 'Paula Nogueira', created_at: '2026-12-01T10:00:00Z' })), page: { has_more: false, next_cursor: null, limit: 50 } });
-    if (path === 'contract-detail' && !q.get('section')) return json({ contract: { id: CONTRACT, organization_id: ORG, provider_id: BANK, provider_name: 'Banco Carteira', product: 'credit', starts_on: '2025-03-03', ends_on: '2027-03-18', renewal_notice_days: 60, auto_renew: false, owner_id: 'u1', status: 'active', origin: 'manual', title: null, currency: 'BRL', current_version: 0 },
+    if (path === 'contract-detail' && !q.get('section')) return json({ contract: { id: CONTRACT, legal_entity_id: entity, organization_id: ORG, provider_id: BANK, provider_name: 'Banco Carteira', product: 'credit', starts_on: '2025-03-03', ends_on: '2027-03-18', renewal_notice_days: 60, auto_renew: false, owner_id: 'u1', status: 'active', origin: 'manual', title: null, currency: 'BRL', current_version: 0 },
       source_rfq: null, effective: null, versions: [], amendments: [], milestones: [], renewal_milestones: [], children: [], coverage: { sections: {} }, information_quality: { fields: {}, signals: [], renewal: { stage: 'window', deadline: '2027-01-17', daysToDeadline: 25 } } });
     if (path === 'contract-detail') return json({ page: { has_more: false }, rows: { obligations: [period(COV_OLD, '2026-09-03', { status: 'compliant', review_id: 'r0' }), period(COV, '2026-12-03', state.reviewed ? { status: 'compliant', review_id: 'r1' } : {})],
       tasks: [{ id: TASK, title: 'Revisar covenant do trimestre', due_on: '2027-02-01', status: 'open', assignee_name: 'Paula Nogueira' }], documents: [{ id: DOC, title: 'Cédula assinada', current: { completed_at: '2026-11-01T13:00:00Z' } }] }[q.get('section')] ?? [] });
@@ -157,4 +160,15 @@ test('quem só lê não recebe ação; falha de uma parte não derruba o resto; 
   state.fail = {};
   await panel(page).getByRole('button', { name: /Tentar novamente/ }).click();
   await expect(panel(page).getByRole('heading', { name: 'Contrato com Banco Carteira' })).toBeVisible();
+});
+
+test('contrato consulta investigações da entidade somente a pedido', async ({ page }) => {
+  const { calls } = await setup(page, { entity: id(80) });
+  await page.goto('/finance/tasks.html?painel=contrato:' + CONTRACT);
+  const action = panel(page).getByRole('button', { name: 'Consultar investigações da entidade' });
+  await expect(action).toBeVisible();
+  expect(calls.some(c => c.path === 'economic-investigations')).toBe(false);
+  await action.click();
+  await expect(panel(page).getByRole('link', { name: 'Cenário de juros' })).toHaveAttribute('data-record', 'investigacao:' + id(90));
+  await expect(panel(page)).toContainText('não prova que o contrato foi analisado');
 });
