@@ -1598,7 +1598,20 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 /* Impacto econômico (ARA-44, Onda 1): formulário de recorte, definições e premissas declaradas. */
 .impact-form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:var(--s4)}
 .impact-form-grid>.impact-wide{grid-column:1/-1}
-.impact-holiday-help{display:flex;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s2)}
+.scenario-scope{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:var(--s4);padding:var(--s4) var(--s5)}
+.scenario-holidays{display:grid;gap:2px;justify-items:start;align-content:start}
+.scenario-holidays>.field{width:100%}
+.scenario-holidays>.btn{margin-left:-10px}
+.scenario-form{display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--s3) var(--s4)}
+.scenario-form>.field{width:min(100%,280px)}
+.scenario-form>.form-actions{margin-top:26px}
+.scenario-form>.field-error{flex-basis:100%;margin:0}
+.scenario-kind{max-width:420px}
+.scenario-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:var(--s4);align-items:start}
+.scenario-guide{display:grid;gap:var(--s2)}
+.scenario-guide .form-actions:empty,.scenario-guide [role=status]:empty{display:none}
+.scenario-progress{margin-left:var(--s2);font-weight:400;color:var(--text-muted)}
+@media (max-width:599px){.scenario-progress{display:block;margin:2px 0 0 18px}.scenario-form>.form-actions{margin-top:0;width:100%}}
 .impact-form .form-actions,.impact-premises .form-actions{margin-top:var(--s3)}
 .impact-defs{display:grid;grid-template-columns:minmax(180px,max-content) 1fr;gap:var(--s2) var(--s4);margin:0;font-size:var(--fs-sm)}
 .impact-defs dt{color:var(--text-muted)}
@@ -1650,7 +1663,7 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 .twin-dimensions h3{margin:0 0 var(--s2);font-size:var(--fs-md)}
 .twin-dimensions .share-list{gap:var(--s1)}
 .twin-balance{display:inline-grid;justify-items:end;white-space:nowrap}
-@media (min-width:720px){.twin-view .data-table .num,.eco-block .data-table .num,.schedule-calendar .num{text-align:right}}
+@media (min-width:720px){.twin-view .data-table .num,.eco-block .data-table .num,.economic-impact .data-table .num,.schedule-calendar .num{text-align:right}}
 @media (min-width:960px){.facility-table th:first-child{width:36%}}
 .twin-share{width:100%;min-height:44px;padding:var(--s2);margin:0;border:1px solid transparent;border-radius:var(--r-md);background:none;color:var(--text);font:inherit;font-size:var(--fs-sm);text-align:left;cursor:pointer}
 
@@ -1751,11 +1764,13 @@ a.eco-source:hover{background:var(--surface-hover)}
 .eco-report{white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--font);font-size:var(--fs-sm);background:var(--surface-sunken);border:1px solid var(--border);border-radius:var(--r-md);padding:var(--s4);max-height:520px;overflow:auto;margin:0 0 var(--s3)}
 
 /* Roteiro do cenário (ARA-59): estado sempre dito em palavras, nunca só por cor. */
-.scenario-journey{list-style:none;margin:0;padding:0;display:grid;gap:var(--s2)}
-.scenario-step{display:grid;grid-template-columns:28px 1fr;gap:var(--s2);padding:10px 12px;border-radius:var(--r-md);background:var(--surface-sunken);border:1px solid transparent}
+.scenario-journey{list-style:none;margin:var(--s2) 0 0;padding:0;display:grid}
+.scenario-step{display:grid;grid-template-columns:24px minmax(0,1fr);gap:var(--s3);padding:var(--s2) 0;border-top:1px solid var(--border)}
+.scenario-step:first-child{border-top:0}
 .scenario-step-index{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1px solid var(--border-strong);font-size:12px}
-.scenario-step-done{border-color:var(--success-border)}
-.scenario-step-current{border-color:var(--info-border);background:var(--info-weak)}
-.scenario-step-blocked{border-color:var(--warning-border);background:var(--warning-weak)}
-.scenario-step-state{font-size:12px}
+.scenario-step-done .scenario-step-index{border-color:var(--success-border);background:var(--success-weak);color:var(--success)}
+.scenario-step-current .scenario-step-index{border-color:var(--accent);background:var(--accent);color:var(--on-accent)}
+.scenario-step-blocked .scenario-step-index{border-color:var(--warning-border);background:var(--warning-weak);color:var(--warning)}
+.scenario-step-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 var(--s2)}
+.scenario-step-state{font-size:12px;color:var(--text-muted)}
 .scenario-step-body{display:grid;gap:2px;min-width:0}

@@ -42,9 +42,9 @@ export function operationsBody(ctx, queue, { entityLabel }) {
       rest.length ? el('details', {}, [el('summary', { text: `Ver mais ${rest.length}` }), list(rest)]) : null
     ].filter(Boolean)));
   }
-  if (!nodes.length) nodes.push(mutedText(queue.gaps.length ? 'Nenhuma pendência entre os registros que puderam ser lidos.' : 'Nenhuma execução, aprovação ou reavaliação pendente.'));
+  if (!nodes.length) nodes.push(mutedText(queue.gaps.length ? 'Nenhuma pendência entre os registros que puderam ser lidos.' : 'Nenhuma execução, aprovação de execução ou reavaliação pendente.'));
   const next = queue.groups.scheduled?.[0];
-  if (next) nodes.push(mutedText(`Próxima reavaliação prevista: ${formatDate(next.on)}, ${entityLabel(next.legal_entity_id)}.`));
+  if (next) nodes.push(mutedText(`Próxima reavaliação prevista para ${formatDate(next.on)} em ${entityLabel(next.legal_entity_id).replace(/\.$/, '')}.`));
   if (queue.groups.running?.length) nodes.push(mutedText(queue.groups.running.length === 1 ? '1 missão está sendo executada agora.' : `${queue.groups.running.length} missões estão sendo executadas agora.`));
   for (const gap of queue.gaps) nodes.push(el('p', { class: 'callout callout-warning compact', 'data-testid': 'operations-gap' }, [textSpan(operationGapText(gap))]));
   return nodes;

@@ -71,7 +71,7 @@ test('linha de base ausente com operação calculável: exposição concluída e
     baseline_gap: { window_from: '2026-11-20', window_to: '2026-12-18', missing_count: 1, missing_days: ['2026-11-20'] } };
   const j = scenarioJourney({ entity: 'e1', shock: '1', reading: missing });
   assert.equal(states(j).exposure, 'done');
-  assert.match(j.stages.find((s) => s.id === 'exposure').detail, /1 operação\(ões\) em CDI com termos e saldo para calcular/);
+  assert.match(j.stages.find((s) => s.id === 'exposure').detail, /1 operação em CDI com termos e saldo para calcular/);
   assert.equal(states(j).reference, 'blocked');
   assert.equal(j.current, 'reference');
   const detail = j.stages.find((s) => s.id === 'reference').detail;

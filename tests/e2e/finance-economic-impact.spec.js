@@ -66,6 +66,9 @@ async function setup(page,{responder,monitor,replay}){
   return posts;
 }
 
+// Cada análise fica na sua aba, com o mesmo recorte no topo.
+const openTab=(page,name)=>page.getByRole('tab',{name,exact:true}).click();
+
 async function openImpact(page){
   await page.goto('/finance/economic-impact.html');
   await expect(page.getByRole('heading',{level:1,name:'Impacto econômico da dívida'})).toBeVisible();
@@ -145,7 +148,7 @@ test('janela do CDI que termina antes da data da leitura declara a defasagem; se
   await page.getByRole('button',{name:'Calcular impacto'}).click();
   const main=page.locator('#main');
   await expect(main.getByText('Defasagem da referência')).toBeVisible();
-  await expect(main.getByText(/1 dia\(s\) útil\(eis\) antes da data da leitura/)).toBeVisible();
+  await expect(main.getByText(/1 dia útil antes da data da leitura/)).toBeVisible();
   const text=await main.innerText();
   expect(text).not.toMatch(/latest_known|reference_lag|baseline_reference|[0-9a-f]{8}-[0-9a-f]{4}/);
 });
@@ -190,6 +193,7 @@ test('monitor exibe revisão, impacto e limite autorizado, permite pausar e recu
     return {policy,material:[{metadata}]};
   }});
   await openImpact(page);
+  await openTab(page,'Monitoramento');
   await page.getByText(/acima ou no limite/).click();
   await expect(page.getByText('Giro industrial')).toBeVisible();
   await expect(page.getByText('Variação projetada',{exact:true})).toBeVisible();
@@ -212,6 +216,7 @@ test('comparar choques: uma leitura do servidor por choque, mesmo recorte, e cho
   const posts=await setup(page,{responder:(n,body)=>body.shock_pp==='5'?baselineUnavailable:{...calculated,alternative:{shock_pp:body.shock_pp,annual_di_pct:(14.15+Number(body.shock_pp)).toFixed(4)},
     totals:{...calculated.totals,delta_installments:(10000*Number(body.shock_pp)).toFixed(2),delta_interest:(9000*Number(body.shock_pp)).toFixed(2)}}});
   await openImpact(page);
+  await openTab(page,'Comparar choques');
   const shocks=page.getByLabel('Choques a comparar (p.p.)');
   // Entrada inválida: erro em linha, nenhum pedido.
   await shocks.fill('1; 2; 3; 4');
@@ -255,8 +260,9 @@ test('linha de base sem um dia útil: nomeia o dia, não diz que falta exposiç�
   await page.getByRole('button',{name:'Calcular impacto'}).click();
   const main=page.locator('#main');
   await expect(main.getByText('Linha de base indisponível')).toBeVisible();
-  await expect(main.getByText(/Sem CDI publicado em 20\/11\/2026 na janela de 20\/11\/2026 a 18\/12\/2026/).first()).toBeVisible();
-  await expect(main.getByText(/1 operação\(ões\) em CDI com termos e saldo para calcular/)).toBeVisible();
+  await expect(main.getByText(/Sem CDI publicado em 20\/11\/2026 na janela de 20\/11\/2026 a 18\/12\/2026/).filter({visible:true}).first()).toBeVisible();
+  await main.getByText('Roteiro do cenário',{exact:true}).click();
+  await expect(main.getByText(/1 operação em CDI com termos e saldo para calcular/)).toBeVisible();
   await expect(main.getByText(/Nenhuma exposição elegível: não é impacto zero/)).toHaveCount(0);
   expect(posts[0].body.holidays,'nada é presumido antes da ação da pessoa').toBe('nenhum');
   await main.getByRole('button',{name:/^Declarar .+ como feriado e recalcular$/}).click();
@@ -293,6 +299,7 @@ test('replay histórico: separa observado, declarado, simulado e realizado; apli
   const replayCalls=[];
   const posts=await setup(page,{responder:()=>calculated,replay:(params)=>{replayCalls.push(params.get('episode'));return params.get('episode')?{event:REPLAY_EVENT}:{episodes:EPISODES};}});
   await openImpact(page);
+  await openTab(page,'Ciclo histórico');
   const main=page.locator('#main');
   const select=main.getByLabel('Episódio histórico do CDI');
   await expect(select.locator('option')).toHaveCount(2);
@@ -327,6 +334,7 @@ test('replay histórico: fonte oficial indisponível não vira choque nem cálcu
   const posts=await setup(page,{responder:()=>calculated,replay:(params)=>params.get('episode')?null:{episodes:EPISODES}});
   await page.route('**/api/finance/economic-twin/di-replay?*episode=*',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({ok:false,error:'replay_source_unavailable'})}));
   await openImpact(page);
+  await openTab(page,'Ciclo histórico');
   const main=page.locator('#main');
   await expect(main.getByLabel('Episódio histórico do CDI').locator('option')).toHaveCount(2);
   await main.getByRole('button',{name:'Ver o evento histórico'}).click();
@@ -359,6 +367,7 @@ const ipcaAnswer={kind:'ipca',as_of:'2026-06-30',status:'calculated',reason:null
 test('outros fatores: IPCA calcula sem IA, mostra lacunas e fontes, e guardar refaz a conta na investigação',async({page})=>{
   const calls=await factorSetup(page,{answer:ipcaAnswer});
   await openImpact(page);
+  await openTab(page,'Vários fatores');
   await page.getByLabel('Tipo de cenário').selectOption({label:'Inflação (IPCA)'});
   const form=page.getByRole('form',{name:'Cenário: Inflação (IPCA)'});
   await form.getByRole('button',{name:'Calcular cenário'}).click();
@@ -383,6 +392,7 @@ test('outros fatores: IPCA calcula sem IA, mostra lacunas e fontes, e guardar re
 test('outros fatores: sem dólar registrado não há formulário; covenant é escolhido entre os registrados; recusa não traz número',async({page})=>{
   const calls=await factorSetup(page,{answer:{kind:'covenant',as_of:'2026-06-30',status:'not_calculated',reason:'engine_rejected',coverage:'none',coverage_gaps:[],blocks:[],sources:[]}});
   await openImpact(page);
+  await openTab(page,'Vários fatores');
   const kind=page.getByLabel('Tipo de cenário');
   await kind.selectOption({label:'Câmbio (dólar)'});
   await expect(page.locator('#main')).toContainText('Nenhuma operação em dólar registrada');
@@ -403,6 +413,7 @@ test('outros fatores: sem dólar registrado não há formulário; covenant é es
 test('outros fatores: investigação criada sem a etapa não é apresentada como guardada',async({page})=>{
   await factorSetup(page,{answer:ipcaAnswer,stepStatus:503});
   await openImpact(page);
+  await openTab(page,'Vários fatores');
   await page.getByLabel('Tipo de cenário').selectOption({label:'Inflação (IPCA)'});
   const form=page.getByRole('form',{name:'Cenário: Inflação (IPCA)'});
   await form.locator('[name="rows.0.ipca_annual_pct"]').fill('4');await form.locator('[name="rows.1.ipca_annual_pct"]').fill('5');
@@ -433,6 +444,7 @@ const allFactors={cdi:1,ipca:2,usd:1,covenants:['Alavancagem máxima']};
 test('cenário combinado: um pedido com quatro fatores, quadro por natureza e uma etapa guardada por motor',async({page},info)=>{
   const calls=await factorSetup(page,{answer:combinedAnswer,factors:allFactors});
   await openImpact(page);
+  await openTab(page,'Vários fatores');
   const form=page.getByRole('form',{name:'Cenário: Cenário combinado'});
   await form.getByRole('button',{name:'Calcular cenário'}).click();
   await expect(form.getByRole('alert')).toContainText('Informe ao menos uma alternativa');
@@ -473,6 +485,7 @@ test('cenário combinado: um pedido com quatro fatores, quadro por natureza e um
 test('cenário combinado: só pergunta o que a entidade tem e avisa quando guarda só parte',async({page})=>{
   await factorSetup(page,{answer:combinedAnswer,factors:{cdi:1,ipca:0,usd:0,covenants:[]},stepStatus:body=>body.tool==='compare_fx_scenarios'?503:200});
   await openImpact(page);
+  await openTab(page,'Vários fatores');
   const form=page.getByRole('form',{name:'Cenário: Cenário combinado'});
   await expect(form).toContainText('inflação (nenhuma operação em IPCA); câmbio (nenhuma operação em dólar); EBITDA (nenhum covenant financeiro ativo)');
   await expect(form.locator('[name$="rate"],[name$="ipca_annual_pct"],[name$="ebitda_pct"]')).toHaveCount(0);
