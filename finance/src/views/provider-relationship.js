@@ -5,6 +5,7 @@
 // atribui nota nem recomenda instituição; o scorecard é do cliente, com
 // critérios e pesos dele, e o resultado é rotulado assim.
 
+import { linkAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, percent, textSpan, textStrong, renewalStage } from '../core.js';
 import { button, tag, field, drawer, toast, loading, errorState, onSubmit, mutedText, toastError } from '../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
@@ -208,7 +209,7 @@ export async function openProviderRelationship(ctx, provider, {initialDetail = n
     const KIND = { overdue: ['Vencido', 'danger'], soon: ['Próximo', 'warning'], open: ['Em andamento', 'accent'], missing: ['Não informado', 'neutral'] };
     const action = (item) => {
       if (item.target.type === 'contract') {
-        const open = el('a', { class: 'btn btn-sm btn-secondary', href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${item.target.id}`), text: 'Abrir contrato' });
+        const open = el('a', { class: 'btn btn-sm btn-secondary', ...linkAttrs(ctx, `/finance/contracts.html?abrir=contrato#contract-${item.target.id}`), text: 'Abrir contrato' });
         // Prazo de renovação no relacionamento: a renegociação começa aqui, sem perder o contexto.
         const contract = (detail.contracts || []).find((row) => row.id === item.target.id);
         const renegotiate = contract && ['overdue', 'soon'].includes(item.kind) && canRenegotiate(ctx, { contractId: contract.id, category: contract.product, contractStatus: contract.status })

@@ -3,6 +3,7 @@
 // nenhum armazenamento, cálculo financeiro ou ranking novo. Cada item diz a
 // situação, quem pode agir, de onde vem a informação e para onde seguir.
 
+import { linkAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, relativeDays, plural, productLabel, renewalStage, RFQ_STATUS, textSpan } from '../core.js';
 import { button, emptyState, confirmDialog, toast, mutedText } from '../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
@@ -235,11 +236,11 @@ function queueItem(ctx, item, onOpenProvider, entities) {
       el('p', { class: 'muted small rel-item-meta' }, [icon('file', { size: 12 }), ` Origem: ${item.source}`])
     ]),
     el('div', { class: 'rel-item-actions' }, [
-      el('a', { class: 'btn btn-secondary btn-sm', href: ctx.href(item.href) }, [el('span', { class: 'btn-label', text: item.cta }), icon('arrowRight', { size: 14 })]),
+      el('a', { class: 'btn btn-secondary btn-sm', ...linkAttrs(ctx, item.href) }, [el('span', { class: 'btn-label', text: item.cta }), icon('arrowRight', { size: 14 })]),
       renegotiateButton(ctx, item),
-      item.contractHref ? el('a', { class: 'btn btn-ghost btn-sm', href: ctx.href(item.contractHref), text: 'Contrato' }) : null,
-      item.sourceHref ? el('a', { class: 'btn btn-ghost btn-sm', href: ctx.href(item.sourceHref), text: 'Origem do sinal' }) : null,
-      item.linkedRfqHref ? el('a', { class: 'btn btn-ghost btn-sm', href: ctx.href(item.linkedRfqHref), text: 'Negociação ligada' }) : null,
+      item.contractHref ? el('a', { class: 'btn btn-ghost btn-sm', ...linkAttrs(ctx, item.contractHref), text: 'Contrato' }) : null,
+      item.sourceHref ? el('a', { class: 'btn btn-ghost btn-sm', ...linkAttrs(ctx, item.sourceHref), text: 'Origem do sinal' }) : null,
+      item.linkedRfqHref ? el('a', { class: 'btn btn-ghost btn-sm', ...linkAttrs(ctx, item.linkedRfqHref), text: 'Negociação ligada' }) : null,
       provider && onOpenProvider ? button('Relacionamento', { size: 'sm', variant: 'ghost', attrs: { 'aria-label': `Relacionamento com ${provider.name}` }, onClick: () => onOpenProvider(provider) }) : null
     ].filter(Boolean))
   ]);

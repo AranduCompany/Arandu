@@ -1,5 +1,6 @@
 // Cenários guardados (ARA-51): a lista da entidade, o quadro lado a lado e a volta das hipóteses ao formulário.
 // Os valores vêm gravados do servidor. A tela não calcula diferença e avisa quando as bases não são as mesmas.
+import { recordAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, plural, textSpan } from '../core.js';
 import { button, emptyState, errorState, linkButton, loading, mutedText, tag } from '../ui.js';
 import { basisTag } from './economic-blocks.js';
@@ -61,7 +62,7 @@ export function savedScenariosPanel(ctx, { entity, reopen, start }) {
         ]),
         el('div', { class: 'saved-actions' }, [
           item.form ? button('Reabrir', { size: 'sm', variant: 'secondary', attrs: { 'aria-label': `Reabrir ${item.title}` }, onClick: () => reopen(item) }) : null,
-          linkButton('Investigação', investigationHref({ id: item.id, legal_entity_id: entity() }), { size: 'sm', variant: 'ghost', attrs: { 'aria-label': `Abrir a investigação ${item.title}` } })])
+          linkButton('Investigação', investigationHref({ id: item.id, legal_entity_id: entity() }), { size: 'sm', variant: 'ghost', attrs: { ...recordAttrs('investigacao', item.id), 'aria-label': `Abrir a investigação ${item.title}` } })])
       ]);
     });
     list.replaceChildren(el('div', { class: 'saved-bar' }, [go, note]), el('ul', { class: 'saved-list', role: 'list' }, items),

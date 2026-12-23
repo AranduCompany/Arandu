@@ -4,6 +4,7 @@
 // não recalcula valor, não escolhe ferramenta por conta própria e não simula progresso assíncrono.
 // Investigação não autoriza operação: decisão material continua humana, no fluxo de missões.
 
+import { attrsForHref } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, formatDateTime, plural, textSpan } from '../core.js';
 import { card, button, linkButton, field, emptyState, errorState, loading, tag, confirmDialog, promptDialog, toast, toastError, mutedText } from '../ui.js';
 import { renderBlock, basisTag } from './economic-blocks.js';
@@ -356,7 +357,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
         ? [el('ul', { class: 'impact-list', role: 'list' }, missions.map((m) => {
           const href = missionHref(m);
           return el('li', { 'data-testid': 'investigation-mission' }, [
-            href ? el('a', { href, text: m.objective || 'Missão' }) : el('span', { text: m.objective || 'Missão' }), ' ',
+            href ? el('a', { href, ...attrsForHref(href), text: m.objective || 'Missão' }) : el('span', { text: m.objective || 'Missão' }), ' ',
             tag(missionStateLabel(m.state), 'neutral'),
             Number.isInteger(Number(m.step_seq)) && m.step_seq !== null ? mutedText(` A partir da etapa ${m.step_seq}.`) : null
           ].filter(Boolean));

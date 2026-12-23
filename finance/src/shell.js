@@ -284,6 +284,27 @@ export function installCommandCenter(ctx, trigger) {
   });
 }
 
+// ----------------------------------------------------- painel de registro
+const recordPanels = (ctx) => typeof HTMLDialogElement !== 'undefined' && ctx.audience === 'company' && !(__ARANDU_DEMO__ && ctx.mode === 'demo');
+/** Abre o registro ao lado da tela; sem registro, sem suporte ou se o módulo não carregar, segue para a página. */
+export function openRecordPanel(ctx, ref, fallback) {
+  if (!ref || !recordPanels(ctx)) return fallback?.();
+  return import('./views/record-panel.js').then((m) => m.openRecord(ctx, ref)).catch(() => fallback?.());
+}
+/** Clique simples em `a[data-record]` abre o painel; Ctrl/⌘, Shift e botão do meio seguem o link. `?painel=` reabre. */
+export function installRecordPanels(ctx) {
+  if (!recordPanels(ctx)) return;
+  document.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = event.target.closest?.('a[data-record]');
+    if (!link) return;
+    event.preventDefault();
+    openRecordPanel(ctx, link.dataset.record, () => location.assign(link.href));
+  });
+  const asked = new URLSearchParams(location.search).get('painel');
+  if (asked) openRecordPanel(ctx, asked);
+}
+
 // ------------------------------------------------------ notificações
 export const NOTIFICATION_META = Object.freeze({
   approval_requested: { label: 'Aprovação', icon: 'checkCircle', priority: 0, tone: 'warning' },

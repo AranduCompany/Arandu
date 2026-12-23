@@ -4,9 +4,10 @@
 import { el, icon, formatDate, formatDateTime, plural, textSpan, moneyIn } from '../core.js';
 import { button, card, linkButton, loading, mutedText, tag } from '../ui.js';
 import { RESOLUTION_GROUPS } from '../../../lib/finance/resolution-queue.mjs';
+import { recordAttrs } from '../../../lib/finance/record-links.mjs';
 import { attemptsNote } from '../../../lib/finance/economic-event-disposition.mjs';
-import { alternativeLabel, missionStateTone, missionHref } from '../../../lib/finance/economic-mission-copy.mjs';
-import { assignForm, contextPanel, operationFacts, operationLinks, taskLine } from './context-panel.js';
+import { missionStateTone, missionHref } from '../../../lib/finance/economic-mission-copy.mjs';
+import { assignForm, contextBody, contextPanel, operationFacts, operationLinks, taskLine } from './context-panel.js';
 
 const PAGE = 8;
 const moment = (value) => (String(value).length === 10 ? formatDate(value) : formatDateTime(value));
@@ -38,19 +39,9 @@ const bullets = (rows) => (rows.length ? el('ul', { class: 'impact-list', role: 
 function missionDetail(ctx, item) {
   const slot = el('div', { class: 'context-panel', 'data-testid': 'center-mission-detail' }, [loading('Lendo a proposta…')]);
   const query = new URLSearchParams({ organization_id: ctx.organization.id, legal_entity_id: item.entity_id, mission_id: item.mission_id });
-  const section = (title, body) => (body.filter(Boolean).length ? el('section', { class: 'context-section' }, [el('h3', { text: title }), ...body.filter(Boolean)]) : null);
-  ctx.api(`economic-missions?${query}`).then(({ mission }) => {
-    const plan = mission?.plan;
-    if (!plan) throw new Error('A proposta não foi lida.');
-    const limit = plan.materiality?.threshold_amount ? `Limite de materialidade da empresa: ${moneyIn(plan.materiality.threshold_amount, plan.materiality.currency ?? 'BRL')}${plan.materiality.threshold_source ? ` (${plan.materiality.threshold_source})` : ''}.` : null;
-    slot.replaceChildren(...[
-      section('Por que importa', [plan.problem?.statement ? el('p', { text: plan.problem.statement }) : null, limit ? soft(limit) : null]),
-      section('Alternativas registradas', [plan.alternatives?.length ? el('ul', { class: 'context-options', role: 'list' }, plan.alternatives.map((a) => el('li', {}, [
-        el('div', {}, [el('strong', { text: alternativeLabel(a.key) }), ' ', plan.proposal?.alternative === a.key ? tag('Proposta', 'accent') : null].filter(Boolean)), el('p', { text: a.description }),
-        a.risks?.length ? soft(`Risco: ${a.risks.join('; ')}.`) : null].filter(Boolean)))) : null]),
-      section('O que falta', [bullets(plan.missing_information?.length ? plan.missing_information : plan.limitations ?? [])]),
-      item.group === 'decide' && plan.action?.task_title ? section('O que a aprovação autoriza', [el('p', { text: `Só criar a tarefa interna “${plan.action.task_title}”. Nenhum pagamento, contratação ou envio a terceiros.` })]) : null
-    ].filter(Boolean));
+  Promise.all([ctx.api(`economic-missions?${query}`), import('./mission-context.js')]).then(([{ mission }, { missionSections }]) => {
+    if (!mission?.plan) throw new Error('A proposta não foi lida.');
+    slot.replaceChildren(...contextBody({ sections: missionSections(mission.plan, { deciding: item.group === 'decide' }) }).childNodes);
   }).catch(() => slot.replaceChildren(mutedText('Não foi possível ler a proposta inteira agora. Abra a missão para ver premissas e alternativas.')));
   return slot;
 }
@@ -75,7 +66,7 @@ export function openResolutionItem(ctx, item, { facilities, entityLabel, primary
       { title: item.kind === 'data' || item.kind === 'monitor' ? 'Situação' : 'O que aconteceu', body: [
         rateText(e) ? el('p', {}, [el('strong', { text: `${rateText(e)}.` }), textSpan(` Detectado em ${formatDateTime(e.at)}.`)]) : null,
         el('p', { text: item.what }), ...item.origin.map((text) => soft(`${text}.`)), attempts ? soft(attempts) : null,
-        mission && missionHref(mission) ? el('p', {}, [el('a', { href: ctx.href(missionHref(mission)), text: mission.objective ?? 'Missão ligada' }), ' ', tag(mission.state_label, mission.state ? missionStateTone(mission.state) : 'neutral')]) : null
+        mission && missionHref(mission) ? el('p', {}, [el('a', { href: ctx.href(missionHref(mission)), ...recordAttrs('missao', mission.mission_id ?? mission.id), text: mission.objective ?? 'Missão ligada' }), ' ', tag(mission.state_label, mission.state ? missionStateTone(mission.state) : 'neutral')]) : null
       ] },
       { title: 'Quanto', body: [
         item.value ? el('p', {}, [el('strong', { text: item.value }), soft(` · ${item.basis}`)]) : null,

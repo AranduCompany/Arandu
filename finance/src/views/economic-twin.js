@@ -3,6 +3,7 @@
 // Os números vêm prontos do servidor (economic-twin/structure e economic-twin/di-exposures), sob o acesso do usuário.
 // Nada é calculado, somado entre moedas ou completado aqui: o que falta aparece como falta.
 
+import { recordAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, formatDate, formatDateTime, todayIso, textSpan, moneyIn } from '../core.js';
 import { button, field, emptyState, errorState, loading, tag, mutedText, linkButton, tabs } from '../ui.js';
 import { economicEntitySelect, loadEntities, entityName } from './entities.js';
@@ -148,7 +149,7 @@ export async function economicTwinPage(ctx) {
       el('p', { class: 'num', text: balance }),
       mutedText(view.text),
       gaps.length ? el('ul', { class: 'impact-list', role: 'list', 'aria-label': 'O que falta ou conflita' }, gaps.map((text) => el('li', { text }))) : null,
-      el('p', { class: 'muted small twin-evidence' }, [textSpan(`Evidência: ${evidence}. `), contract ? el('a', { href: contract, text: 'Abrir o contrato' }) : null].filter(Boolean))
+      el('p', { class: 'muted small twin-evidence' }, [textSpan(`Evidência: ${evidence}. `), contract ? el('a', { href: contract, ...recordAttrs('contrato', row.contract_id), text: 'Abrir o contrato' }) : null].filter(Boolean))
     ].filter(Boolean));
   }
 

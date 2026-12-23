@@ -4,7 +4,8 @@ import { el, icon, productLabel, RFQ_STATUS, formatDate } from './core.js';
 import { GROUPS, KIND_LABELS, RECENT_KEY, commandItemsFor, commandList, matchRank, pushRecent, readRecent } from '../../lib/finance/workspace-search.mjs';
 import { MISSION_STATE } from '../../lib/finance/economic-mission-copy.mjs';
 import { stateLabel } from '../../lib/finance/economic-investigation-copy.mjs';
-import { readableDetail } from './shell.js';
+import { SEARCH_RECORDS, recordRef, refFromHref } from '../../lib/finance/record-links.mjs';
+import { openRecordPanel, readableDetail } from './shell.js';
 
 const KIND_ICONS = { rfq: 'file', proposal: 'inbox', provider: 'building', contract: 'briefcase', task: 'tasks', implementation: 'tasks', covenant: 'calendar', performance: 'scale', spend: 'layers',
   facility: 'layers', entity: 'building', investigation: 'file', mission: 'flag', document: 'file', page: 'arrowRight', action: 'plus' };
@@ -74,7 +75,8 @@ export function createCommandCenter(ctx, trigger) {
     remember(row);
     if (newTab) { window.open(ctx.href(row.path), '_blank', 'noopener'); return; }
     dialog.close();
-    location.assign(ctx.href(row.path));
+    // Registro abre ao lado, sem trocar de tela; página e ação levam até ela.
+    openRecordPanel(ctx, row.record ?? refFromHref(row.path), () => location.assign(ctx.href(row.path)));
   };
   const render = (rows, note = '') => {
     options = [];
@@ -119,7 +121,7 @@ export function createCommandCenter(ctx, trigger) {
         const response = await ctx.api(`search?organization_id=${ctx.orgId}&q=${encodeURIComponent(term)}`);
         if (current !== sequence || !dialog.open) return;
         const seen = new Set();
-        const records = (response.rows || []).map((row) => ({ kind: row.kind, title: row.title, detail: detailOf(row), path: recordHref(row.kind, row.id, row.href) }))
+        const records = (response.rows || []).map((row) => ({ kind: row.kind, title: row.title, detail: detailOf(row), path: recordHref(row.kind, row.id, row.href), record: recordRef(row.stored ? 'documento' : SEARCH_RECORDS[row.kind], row.id) }))
           .filter((row) => { const key = `${row.kind}:${row.title}:${row.path}`; if (seen.has(key)) return false; seen.add(key); return true; });
         const missing = (response.unavailable || []).map((kind) => GROUP_LABEL[kind]).filter(Boolean);
         const notes = [

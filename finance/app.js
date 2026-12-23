@@ -13,7 +13,7 @@
 
 import { el, icon, ROLE_LABELS, needsRenewalAttention } from './src/core.js';
 import { emptyState, linkButton, errorState, loading, toast, SESSION_EXPIRED_WRITE } from './src/ui.js';
-import { renderSidebar, renderTopbar, renderMobileNav, renderDemoBanner, installCommandCenter, installNotificationCenter, installConnectivityNotice } from './src/shell.js';
+import { renderSidebar, renderTopbar, renderMobileNav, renderDemoBanner, installCommandCenter, installNotificationCenter, installRecordPanels, installConnectivityNotice } from './src/shell.js';
 import { locate, homePath } from '../lib/finance/navigation.mjs';
 import { requestedAction } from '../lib/finance/intent-actions.mjs';
 import { canRole } from '../lib/finance/permissions.mjs';
@@ -417,6 +417,7 @@ async function render({ refresh = false, rebuildShell = false } = {}) {
     const { searchButton, bell } = renderTopbar(ctx);
     if (!failure && !session?.empty) {
       if (!workspace) installCommandCenter(ctx, searchButton);
+      if (!shellReady) installRecordPanels(ctx);
       bellApi = installNotificationCenter(ctx, bell);
       ctx.refreshBell = () => bellApi?.refresh();
     }

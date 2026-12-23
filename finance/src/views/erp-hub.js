@@ -7,6 +7,7 @@
 // a prévia é o único teste real, e só com credencial aprovada no servidor.
 // Nenhum segredo é pedido ou aceito aqui.
 
+import { linkAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, formatDateTime, uid, plural, textSpan, textStrong } from '../core.js';
 import { button, tag, field, drawer, toast, confirmDialog, sessionLink, loading, errorState, mutedText } from '../ui.js';
 import { CHARGING_UNITS } from '../../../lib/finance/fee-intelligence.mjs';
@@ -162,7 +163,7 @@ export function erpHubSection(ctx, { contracts = [] } = {}) {
           const r = await ctx.send('erp-fees/confirm', { organization_id: ctx.organization.id, integration_id: cfg.id, period_start: start.value, period_end: end.value, confirmation: true, preview_fingerprint: preview.fingerprint, selected_lines: [...selected].sort((a, b) => a - b), request_key: confirmKey });
           out.replaceChildren(el('p', { class: 'callout callout-success', role: 'status' }, [icon('checkCircle', { size: 16 }), textSpan(`${r.replayed ? 'Já registrado antes; nada duplicado. ' : ''}${plural(r.imported ?? 0, 'lançamento importado', 'lançamentos importados')}, ${plural(r.ignored ?? 0, 'ignorado', 'ignorados')}. Período ${formatDate(start.value)} a ${formatDate(end.value)}.`)]),
             el('a', { class: 'btn btn-secondary btn-sm', href: ctx.href(`/finance/fees.html?contract_id=${enc(cfg.contract_id)}`) }, el('span', { class: 'btn-label', text: 'Ver tarifas do contrato' })),
-            el('a', { class: 'btn btn-ghost btn-sm', href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${cfg.contract_id}`) }, el('span', { class: 'btn-label', text: 'Abrir contrato' })));
+            el('a', { class: 'btn btn-ghost btn-sm', ...linkAttrs(ctx, `/finance/contracts.html?abrir=contrato#contract-${cfg.contract_id}`) }, el('span', { class: 'btn-label', text: 'Abrir contrato' })));
         } catch (error) {
           out.querySelector('.erp-confirm-error')?.remove();
           out.append(el('p', { class: 'callout callout-error compact erp-confirm-error', role: 'alert' }, [textSpan(erpErrorMessage(error)), ...(sessionLink(error) ? [' ', sessionLink(error)] : [])]));

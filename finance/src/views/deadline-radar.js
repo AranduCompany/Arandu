@@ -10,6 +10,7 @@
 // pode decidir uma aprovação vem do servidor (viewer_can_act) e falha de leitura
 // é dita, nunca tratada como "nada pendente".
 
+import { linkAttrs, recordAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, daysUntil, renewalStage, plural, textSpan } from '../core.js';
 import { tag, mutedText, button } from '../ui.js';
 import { loadEntities, entityName } from './entities.js';
@@ -99,7 +100,7 @@ export function deadlineItems({ contracts = [], rfqs = [], tasks = [] } = {}, { 
     const providerId = row.provider_id || contract?.provider_id || null;
     push({ kind: 'obligation', date: row.due_on || null, title: `${row.kind_label || 'Obrigação'}: ${row.title || 'sem título'}`,
       detail: [row.status_label, row.has_data ? 'dados registrados' : 'dados ausentes', contract ? `contrato ${contract.title || contract.provider_name || ''}`.trim() : null].filter(Boolean).join(' · '),
-      owner: row.owner_id || null, provider: contract?.provider_name || null, providerIds: providerId ? [providerId] : [], entityId: row.legal_entity_id || contract?.legal_entity_id || null,
+      owner: row.owner_id || null, provider: contract?.provider_name || null, providerIds: providerId ? [providerId] : [], entityId: row.legal_entity_id || contract?.legal_entity_id || null, record: ['covenant', row.id],
       href: `/finance/covenants.html?${new URLSearchParams(row.contract_id ? { contract_id: row.contract_id, contrato: row.contract_id } : {})}`, sourceId: row.id });
   }
   return items.sort((a, b) => (a.days ?? Infinity) - (b.days ?? Infinity) || String(a.title).localeCompare(String(b.title), 'pt-BR'));
@@ -179,7 +180,7 @@ export function deadlineRadar(ctx, { onlyMine: initialMine = false } = {}) {
     && (!entityFilter || item.entityId === entityFilter));
   const row = (item) => el('li', { class: 'milestone-row deadline-item', dataset: { kind: item.kind } }, [
     el('div', { class: 'milestone-main' }, [
-      el('a', { href: ctx.href(item.href), text: item.title }),
+      el('a', { ...linkAttrs(ctx, item.href), ...(item.record ? recordAttrs(...item.record) : {}), text: item.title }),
       mutedText([KIND_LABEL[item.kind],
         item.date ? formatDate(item.date) : null,
         item.days === null ? null : item.days < 0 ? `há ${-item.days} ${-item.days === 1 ? 'dia' : 'dias'}` : item.days === 0 ? 'hoje' : `em ${item.days} ${item.days === 1 ? 'dia' : 'dias'}`,

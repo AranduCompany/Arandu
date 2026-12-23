@@ -1,5 +1,6 @@
 // Situação da Central (ARA-51): quatro leituras com consequência no topo e, ao lado da fila, o que vence, o que mudou e onde a
 // dívida pesa. Os números vêm de lib/finance/central-brief.mjs; aqui só se desenha e se leva a pessoa até a evidência.
+import { recordAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, formatDate, icon, moneyIn, plural, textSpan } from '../core.js';
 import { linkButton, mutedText, skeleton } from '../ui.js';
 import { CHANGE_DAYS, COMMITMENT_DAYS, debtSnapshot, recentChanges, upcomingCommitments } from '../../../lib/finance/central-brief.mjs';
@@ -64,7 +65,7 @@ function commitmentsBlock(ctx, brief, entity) {
     const [d, m] = dayMonth(i.on);
     const o = i.facility_id ? operations.get(i.facility_id) : null;
     const title = o ? el('button', { type: 'button', class: 'row-open', 'aria-haspopup': 'dialog', text: i.title, onclick: () => openOperation(ctx, o, structure) })
-      : i.kind === 'covenant' ? el('a', { href: ctx.href(`/finance/covenants.html${i.contract_id ? `?${new URLSearchParams({ contract_id: i.contract_id, contrato: i.contract_id })}` : ''}`), text: i.title }) : textSpan(i.title);
+      : i.kind === 'covenant' ? el('a', { href: ctx.href(`/finance/covenants.html${i.contract_id ? `?${new URLSearchParams({ contract_id: i.contract_id, contrato: i.contract_id })}` : ''}`), ...recordAttrs('obrigacao', i.obligation_id), text: i.title }) : textSpan(i.title);
     return el('li', { class: 'agenda-row', 'data-kind': i.kind }, [
       el('time', { class: 'agenda-date', datetime: i.on }, [el('strong', { text: d }), textSpan(m)]),
       el('div', { class: 'agenda-main' }, [title, small(i.kind === 'covenant' ? `Covenant · ${String(i.state ?? '').toLowerCase() || 'prazo'}` : i.kind === 'maturity' ? 'Vencimento final, sem cronograma' : 'Parcela de principal')]),

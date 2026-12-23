@@ -3,6 +3,7 @@
 // saem parâmetros declarados (recorte, choque, premissas e limite de materialidade).
 // Aprovar, revogar e executar passam pelas regras do servidor; os botões são só atalhos.
 
+import { attrsForHref } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, formatDateTime, textSpan, uid } from '../core.js';
 import { card, button, field, emptyState, errorState, loading, mutedText, tag, onSubmit, toast, toastError, confirmDialog, promptDialog } from '../ui.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
@@ -218,7 +219,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
       el('h3', { class: 'impact-subhead', text: 'Acompanhamento das divergências' }), mutedText(view.text), ...memory]);
     const originHref = investigationHref({ id: mission.origin?.investigation?.id, legal_entity_id: mission.legal_entity_id });
     const link = originHref
-      ? el('p', {}, [el('a', { href: originHref, 'data-testid': 'followup-investigation-link' },
+      ? el('p', {}, [el('a', { href: originHref, ...attrsForHref(originHref), 'data-testid': 'followup-investigation-link' },
         [icon('arrowRight', { size: 14 }), textSpan(view.newInvestigation ? ' Abrir a investigação para uma nova leitura' : ' Abrir a investigação de origem')])]) : null;
     return el('section', { class: 'mission-followup', 'aria-label': 'Acompanhamento das divergências', 'data-followup': view.newInvestigation ? 'new-investigation' : 'ok' }, [
       el('h3', { class: 'impact-subhead', text: 'Acompanhamento das divergências' }), defs(view.summary),
@@ -274,7 +275,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
       out.push(defs(investigationProvenance(mission.origin.investigation, { formatDate, formatDateTime, who: (id) => who(ctx, id) })));
       // Volta à investigação pela relação gravada na origem (mesma entidade da missão), não por título ou data.
       const originHref = investigationHref({ id: mission.origin.investigation.id, legal_entity_id: mission.legal_entity_id });
-      if (originHref) out.push(el('p', {}, [el('a', { href: originHref, 'data-testid': 'mission-investigation-link' }, [icon('arrowRight', { size: 14 }), textSpan(' Abrir a investigação de origem')])]));
+      if (originHref) out.push(el('p', {}, [el('a', { href: originHref, ...attrsForHref(originHref), 'data-testid': 'mission-investigation-link' }, [icon('arrowRight', { size: 14 }), textSpan(' Abrir a investigação de origem')])]));
     }
     const priority = missionPriority(mission);
     if (priority) {

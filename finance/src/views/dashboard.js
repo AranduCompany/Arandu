@@ -1,6 +1,7 @@
 /* global __ARANDU_DEMO__ */
 // Painel: começa pelo que precisa da pessoa agora, não por números.
 
+import { linkAttrs, attrsForHref } from '../../../lib/finance/record-links.mjs';
 import { greeting, el, icon, todayIso, daysUntil, relativeDays, plural, formatDate, formatDateTime, productLabel, demandHeadline, RFQ_STATUS, timeAgo, money, renewalStage, textSpan, textStrong } from '../core.js';
 import { card, disclosureHead, pill, linkButton, emptyState, person, progress, button, tabs, toast, mutedText } from '../ui.js';
 import { memberName } from './shared/people.js';
@@ -260,7 +261,7 @@ function actionRow(item, ctx = null) {
   const row = el('li', { class: `action-row tone-${item.tone}`, dataset: { source: sourceOf(item) } }, [
     el('span', { class: 'action-icon' }, icon(item.icon, { size: 16 })),
     el('div', { class: 'action-text' }, [
-      el('a', { class: 'action-title stretched', href: item.href, text: item.title }),
+      el('a', { class: 'action-title stretched', href: item.href, ...(item.href.includes('providers.html') ? {} : attrsForHref(item.href)), text: item.title }),
       el('span', { class: 'action-detail' }, [el('span', { class: 'action-kind', text: item.kind }), textSpan(item.detail), item.secondary ? ' ' : null, item.secondary ? el('a', { class: 'action-secondary', href: item.secondary.href, text: item.secondary.label }) : null].filter(Boolean)),
       status
     ].filter(Boolean)),
@@ -429,7 +430,7 @@ export async function dashboard(ctx) {
     return el('li', { class: 'mini-row' }, [
       el('span', { class: `mini-icon ${inWindow ? 'tone-warning' : 'tone-neutral'}` }, icon(inWindow ? 'repeat' : 'calendar', { size: 14 })),
       el('div', { class: 'mini-main' }, [
-        el('a', { class: 'mini-title stretched', href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${contract.id}`), text: contract.provider_name }),
+        el('a', { class: 'mini-title stretched', ...linkAttrs(ctx, `/finance/contracts.html?abrir=contrato#contract-${contract.id}`), text: contract.provider_name }),
         el('span', { class: 'mini-meta', text: `${productLabel(contract.product, { short: true })} · ${stage.stage === 'past_notice' ? 'aviso prévio vencido' : inWindow ? `decidir até ${formatDate(stage.deadline, { withYear: 'auto' })}` : `janela abre ${formatDate(stage.opensAt, { withYear: 'auto' })}`}` })
       ]),
       // Mesma conta e mesmo texto da página Contratos ("vence em N dias"): um
@@ -488,7 +489,7 @@ export async function dashboard(ctx) {
   const waitingCard = () => card({ title: 'Aguardando outras pessoas', id: 'aguardando-terceiros', subtitle: 'Aprovações na vez de outro aprovador e convites ainda sem resposta.',
     body: [el('ul', { class: 'mini-list', role: 'list' }, waiting.slice(0, PANE_ROWS).map((row) => el('li', { class: 'mini-row', dataset: { waiting: row.icon === 'send' ? 'institution' : 'approval' } }, [
       el('span', { class: 'mini-icon tone-neutral' }, icon(row.icon, { size: 14 })),
-      el('div', { class: 'mini-main' }, [el('a', { class: 'mini-title stretched', href: ctx.href(row.href), text: row.title }), el('span', { class: 'mini-meta', text: row.detail })])
+      el('div', { class: 'mini-main' }, [el('a', { class: 'mini-title stretched', ...linkAttrs(ctx, row.href), text: row.title }), el('span', { class: 'mini-meta', text: row.detail })])
     ]))), waiting.length > PANE_ROWS ? mutedText(`Mais ${plural(waiting.length - PANE_ROWS, 'item', 'itens')} em Aprovações e Solicitações.`) : null].filter(Boolean) });
 
   // Atividade recente da organização.

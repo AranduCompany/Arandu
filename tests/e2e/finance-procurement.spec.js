@@ -1674,7 +1674,9 @@ test('busca abre o contrato, a instituição e a tarefa encontrados, não a list
   await dialog.getByRole('combobox').fill('atlas bank');
   await expect(dialog.getByRole('option', { name: /Atlas Bank/ })).toHaveCount(1);
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(new RegExp(`contracts\\.html\\?abrir=contrato#contract-${SEARCH_CONTRACT}$`));
+  // O contrato encontrado abre ao lado, na tela em que a busca foi feita.
+  await expect(page).toHaveURL(new RegExp(`[?&]painel=contrato:${SEARCH_CONTRACT}$`));
+  await expect(page.locator('dialog.drawer-record')).toBeVisible();
 });
 
 test('busca com mais resultados no servidor avisa que a lista não é exaustiva', async ({ page }) => {

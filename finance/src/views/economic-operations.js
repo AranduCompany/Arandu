@@ -1,5 +1,6 @@
 // Fila de operações (ARA-43) na Central e em Missões: o que precisa de ação, em qual entidade e por quê.
 // Só lê e leva à missão. Aprovar, executar, retomar e registrar continuam na missão, onde o servidor confere de novo.
+import { linkAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, formatDate, formatDateTime, textSpan } from '../core.js';
 import { card, errorState, loading, mutedText, tag } from '../ui.js';
 import { missionHref } from '../../../lib/finance/economic-mission-copy.mjs';
@@ -23,7 +24,7 @@ function row(ctx, item, entityLabel) {
   const reason = operationReason(item.reason);
   const href = missionHref(item);
   return el('li', { class: 'ops-item', 'data-testid': 'operations-item', 'data-reason': item.reason }, [
-    el('div', { class: 'ops-item-head' }, [href ? el('a', { href: ctx.href(href), text: item.objective }) : el('span', { text: item.objective }), tag(reason.label, reason.tone)]),
+    el('div', { class: 'ops-item-head' }, [href ? el('a', { ...linkAttrs(ctx, href), text: item.objective }) : el('span', { text: item.objective }), tag(reason.label, reason.tone)]),
     mutedText([entityLabel(item.legal_entity_id), when(item)].filter(Boolean).join(' · ')),
     el('p', { class: 'small', text: item.note ?? reason.text })
   ]);
