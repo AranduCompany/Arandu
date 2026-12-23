@@ -1,4 +1,5 @@
 import { supabaseApiKeyHeaders } from '../lib/supabase-api-headers.mjs';
+import { fetchPastClockSkew } from '../lib/supabase-clock-skew.mjs';
 import { createHash } from 'node:crypto';
 import { createAuthDomain } from '../lib/api/domains/auth.mjs';
 import { handleSecurityText, publicSiteUrl } from '../lib/api/domains/security-contact.mjs';
@@ -78,7 +79,7 @@ async function enforceRateLimit(req, scope, limit, windowMs, identity = '', opti
     throw new HttpError(503, 'A proteção distribuída contra abuso ainda não foi configurada.', 'rate_limit_unconfigured');
   }
   let response;
-  try { response = await fetch(`${SUPABASE_URL.replace(/\/$/, '')}/rest/v1/rpc/consume_rate_limit`, {
+  try { response = await fetchPastClockSkew(() => fetch(`${SUPABASE_URL.replace(/\/$/, '')}/rest/v1/rpc/consume_rate_limit`, {
     method: 'POST',
     signal: AbortSignal.timeout(EXTERNAL_REQUEST_TIMEOUT_MS),
     headers: {
@@ -91,7 +92,7 @@ async function enforceRateLimit(req, scope, limit, windowMs, identity = '', opti
       p_limit: limit,
       p_window_seconds: Math.max(1, Math.ceil(windowMs / 1000))
     })
-  }); } catch {
+  }), { operation: 'rate_limit' }); } catch {
     throw new HttpError(503, 'A proteção contra abuso está temporariamente indisponível.', 'rate_limit_unavailable');
   }
   const allowed = await response.json().catch(() => null);
