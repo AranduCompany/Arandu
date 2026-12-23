@@ -117,7 +117,7 @@ for (const system of ['bullet', 'sac', 'price']) {
     const n = 6, balance = 100000, spread = 6;
     const run = simulateIpcaCredit({ balance: '100000.00', firstPaymentCompetence: '2027-01', termMonths: n, system, spreadPctYear: '6', lagMonths: 0, negativeAllowed: true, observations: [], assumption: { kind: 'monthly_pct', value: String(flatMonthly) } });
     assert.ok(run.ok, run.reason);
-    const periods = run.periods.map((p) => ({ period_end: p.period_end, principal_cents: Number(p.principal_cents), interest_cents: Number(p.interest_cents), correction_cents: Number(p.correction_cents) }));
+    const periods = run.periods.map((p) => ({ period_end: `${p.period_end}-15`, principal_cents: Number(p.principal_cents), interest_cents: Number(p.interest_cents), correction_cents: Number(p.correction_cents) }));
     const r = composeProjectedDebtService({ asOf: '2026-12-31', horizonMonths: 12, active: [{ id: 'x', name: 'Op IPCA', currency: 'BRL' }], cdi: { status: 'none', periods: [], facility_ids: [] }, ipca: { status: 'calculated', periods, facility_ids: ['x'] }, declared: [] });
     assert.equal(r.coverage.complete, true);
     const ref = floatReference({ balance, n, system, spreadYear: spread });
@@ -141,7 +141,7 @@ const fmtSum = (v) => v.toFixed(2);
 
 test('horizonte menor que o prazo: correção ainda não amortizada fica fora do serviço, sem conciliação falsa', () => {
   const run = simulateIpcaCredit({ balance: '100000.00', firstPaymentCompetence: '2027-01', termMonths: 12, system: 'bullet', spreadPctYear: '6', lagMonths: 0, negativeAllowed: true, observations: [], assumption: { kind: 'monthly_pct', value: '0.4' } });
-  const periods = run.periods.map((p) => ({ period_end: p.period_end, principal_cents: Number(p.principal_cents), interest_cents: Number(p.interest_cents), correction_cents: Number(p.correction_cents) }));
+  const periods = run.periods.map((p) => ({ period_end: `${p.period_end}-15`, principal_cents: Number(p.principal_cents), interest_cents: Number(p.interest_cents), correction_cents: Number(p.correction_cents) }));
   const r = composeProjectedDebtService({ asOf: '2026-12-31', horizonMonths: 6, active: [{ id: 'x', name: 'Op IPCA', currency: 'BRL' }], cdi: { status: 'none', periods: [], facility_ids: [] }, ipca: { status: 'calculated', periods, facility_ids: ['x'] }, declared: [] });
   assert.equal(r.totals.principal, '0.00', 'bullet só amortiza no fim; nada no horizonte de 6 meses');
   assert.ok(Number(r.totals.correction) > 0, 'a correção capitalizada aparece só como informação');
@@ -198,4 +198,78 @@ test('agente: tabelas trimestral e anual com rótulo de período parcial, sem in
   const titles = (result.blocks || []).map((b) => b.title);
   if (result.data.months?.length > 1) assert.ok(titles.includes('Serviço projetado por trimestre'));
   else assert.ok(!titles.includes('Serviço projetado por trimestre'));
+});
+
+test('horizonte de um mês usa datas contratuais das duas operações IPCA', () => {
+  const r = composeProjectedDebtService({
+    asOf: '2027-01-17',
+    horizonMonths: 1,
+    active: [{ id: 'a', name: 'IPCA dia 17', currency: 'BRL' }, { id: 'b', name: 'IPCA dia 18', currency: 'BRL' }],
+    ipca: { status: 'calculated', facility_ids: ['a', 'b'], periods: [
+      { period_end: '2027-01-18', principal_cents: 15000n, interest_cents: 1000n, correction_cents: -250n },
+      { period_end: '2027-02-17', principal_cents: 20000n, interest_cents: 2000n, correction_cents: 0n },
+      { period_end: '2027-02-18', principal_cents: 90000n, interest_cents: 100n, correction_cents: 110n }
+    ] }
+  });
+  assert.equal(r.methodology, 'projected-debt-service-composition-v2');
+  assert.deepEqual(r.months.map(row => row.service_known), ['160.00', '220.00']);
+  assert.equal(r.totals.service_known, '380.00');
+  assert.equal(r.totals.correction, '-2.50');
+  assert.equal(r.coverage.beyond_horizon_periods, 1);
+});
+
+test('preserva centavos em soma acima do limite inteiro seguro de Number', () => {
+  const r = composeProjectedDebtService({
+    ...base,
+    cdi: { ...cdi, periods: [{ period_end: '2027-01-31', installment_cents: 9007199254740992n, interest_cents: 1n }] },
+    ipca: { ...ipca, periods: [{ period_end: '2027-01-31', principal_cents: 10n, interest_cents: 7n, correction_cents: -1n }] },
+    declared: [{ ...declared[0], cashflows: [{ due_on: '2027-01-31', principal_cents: 6 }] }]
+  });
+  assert.equal(r.totals.principal, '90071992547410.07');
+  assert.equal(r.totals.interest, '0.08');
+  assert.equal(r.totals.service_known, '90071992547410.15');
+  assert.equal(r.totals.correction, '-0.01');
+  assert.equal(r.quarters[0].service_known, r.totals.service_known);
+  assert.equal(r.years[0].service_known, r.totals.service_known);
+});
+
+for (const [name, overrides, reason] of [
+  ['moeda não BRL em canal calculado', { active: [{ ...base.active[0], currency: 'USD' }, ...base.active.slice(1)] }, 'invalid_channel_scope'],
+  ['operação fora do escopo ativo', { cdi: { ...cdi, facility_ids: ['other'] } }, 'invalid_channel_scope'],
+  ['operação repetida dentro do canal', { cdi: { ...cdi, facility_ids: ['a', 'a'] } }, 'invalid_channel_scope'],
+  ['cronograma duplicado', { declared: [...declared, ...declared] }, 'duplicate_declared_facility'],
+  ['data sem dia contratual', { ipca: { ...ipca, periods: [{ ...ipca.periods[0], period_end: '2027-01' }] } }, 'invalid_service_period'],
+  ['dia inexistente', { ipca: { ...ipca, periods: [{ ...ipca.periods[0], period_end: '2027-02-29' }] } }, 'invalid_service_period'],
+  ['centavos inseguros em Number', { ipca: { ...ipca, periods: [{ ...ipca.periods[0], principal_cents: 9007199254740992 }] } }, 'invalid_service_period']
+]) {
+  test(`serviço projetado recusa ${name}`, () => {
+    assert.deepEqual(composeProjectedDebtService({ ...base, cdi, ipca, declared, ...overrides }), { ok: false, reason });
+  });
+}
+
+test('agente preserva o vencimento IPCA do Twin na borda do horizonte', async () => {
+  h.reset();
+  const [year, month, todayDay] = TODAY.split('-').map(Number);
+  const paymentDay = String(Math.min(todayDay + 1, 28)).padStart(2, '0');
+  const date = offset => new Date(Date.UTC(year, month - 1 + offset, Number(paymentDay))).toISOString().slice(0, 10);
+  const ipcaFacility = {
+    ...state.facilities[0], indexer: 'ipca', spread_pct_year: '6', amortization: 'bullet',
+    starts_on: date(-6), maturity_on: date(8), created_at: date(-7) + 'T00:00:00Z'
+  };
+  state.facilities = [ipcaFacility];
+  state.versions = [{ ...state.versions[0], effective_from: date(-6), recorded_at: date(-7) + 'T00:00:00Z',
+    terms: { indexer: 'ipca', currency: 'BRL', spread_pct_year: 6, amortization: 'bullet',
+      ipca_convention: 'ipca_monthly_lag_real_12m_v1', ipca_lag_months: 1, ipca_negative_policy: 'allowed',
+      payment_schedule: 'Mensal; sem carência; pagamento: no fim do período' } }];
+  state.balances = [{ ...state.balances[0], as_of: TODAY, recorded_at: TODAY + 'T00:00:00Z' }];
+  let result;
+  await ask(h.scriptedProvider([
+    h.toolCall('get_projected_debt_service', { horizon_months: 1 }),
+    input => { result = h.lastToolResult(input); return h.answer('Serviço lido.'); }
+  ]));
+  assert.equal(result.data.channels.ipca, 'calculated');
+  assert.equal(result.data.coverage.elapsed_periods_excluded, 0);
+  assert.equal(result.data.months.length, 1);
+  assert.equal(result.data.months[0].month, date(todayDay < Number(paymentDay) ? 0 : 1).slice(0, 7));
+  assert.ok(Number(result.data.months[0].interest) > 0);
 });

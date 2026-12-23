@@ -83,3 +83,18 @@ Casos sintéticos em `tests/fixtures/economic-impact/cases.mjs`. Nenhum dado rea
 - Consumo pela interface da Demo: incremento D (ainda com valores estáticos).
 - Covenants, fluxo de caixa e impacto de caixa real: não avaliados.
 - Liquidação diária, carência e cronograma contratual canônico: não suportados.
+
+## Composição com IPCA e principal declarado
+
+`get_projected_debt_service` usa `projected-debt-service-composition-v2`. O
+vencimento efetivo determina se uma parcela entra no horizonte inclusivo, inclusive
+quando o horizonte termina no meio do mês. Para o IPCA com cronograma mensal
+comprovado, o Twin fornece o dia contratual; a competência do motor continua
+em AAAA-MM. A composição preserva centavos inteiros e devolve valores decimais
+em texto. Correção capitalizada, inclusive negativa, é informativa: integra o
+principal quando amortizada.
+
+Cada canal calculado cobre operações ativas em BRL. Operação repetida em
+dois canais, escopo incompatível, duplicidade cadastral ou parcela sem data
+válida ou valor integral em centavos retorna uma recusa sem total. Cronograma
+de principal removido por moeda incompatível aparece na cobertura.
