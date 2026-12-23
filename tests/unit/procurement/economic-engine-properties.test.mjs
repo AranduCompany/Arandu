@@ -38,22 +38,28 @@ test('liquidez: o total conhecido por moeda é a soma ingênua dos componentes i
     const first = monthStart(0), last = monthStart(horizon - 1);
     const cents = (t) => Number(t.replace('.', ''));
     const expected = { BRL: 0, USD: 0 }, seen = { BRL: new Set(), USD: new Set() };
+    const informed = new Set();
     let past = 0, outside = 0;
     for (const o of obligations) {
       if (o.due_on <= ASOF) { past += 1; continue; }
       const m = o.due_on.slice(0, 7);
       if (m < first || m > last) { outside += 1; continue; }
       seen[o.currency].add(m);
-      for (const k of ['principal', 'interest', 'monetary_correction']) if (o[k] !== null) expected[o.currency] += cents(o[k]);
+      for (const k of ['principal', 'interest', 'monetary_correction']) {
+        if (o[k] === null) continue;
+        informed.add(o.currency);
+        expected[o.currency] += cents(o[k]);
+      }
     }
     assert.deepEqual({ past: r.excluded.past, outside: r.excluded.outside_horizon, invalid: r.excluded.invalid }, { past, outside, invalid: 0 });
     for (const c of r.by_currency) {
-      assert.equal(cents(c.known_total), expected[c.currency], `${c.currency} rodada ${round}`);
+      const knownTotal = c.known_total === null ? null : cents(c.known_total);
+      assert.equal(knownTotal, informed.has(c.currency) ? expected[c.currency] : null, `${c.currency} rodada ${round}`);
       assert.equal(c.by_month.reduce((s, m) => s + (m.known_total === null ? 0 : cents(m.known_total)), 0), expected[c.currency], 'soma dos meses = total');
       assert.equal(c.by_month.length, horizon);
       assert.equal(c.credit_availability, 'not_assessed');
       assert.equal(c.cash_position.status, 'not_computable', 'sem caixa declarado nunca há saldo');
-      assert.equal(c.months_with_commitments, seen[c.currency].size === 0 ? 0 : c.by_month.filter((m) => m.known_total !== null).length);
+      assert.equal(c.months_with_commitments, seen[c.currency].size);
     }
     // Moeda sem nenhuma obrigação no horizonte não aparece: ausência não vira uma linha de zero.
     for (const cur of ['BRL', 'USD']) assert.equal(r.by_currency.some((c) => c.currency === cur), seen[cur].size > 0, `${cur} presente só se houver compromisso`);
@@ -68,7 +74,9 @@ test('liquidez: mês sem lançamento é nulo, componente nunca informado é nulo
     const b = liquidityCommitments({ asOf: ASOF, horizonMonths: 12, obligations: shuffle(rnd, obligations) });
     assert.deepEqual(b, a, 'invariância de ordem');
     for (const c of a.by_currency) for (const m of c.by_month) {
-      if (m.entries === 0) assert.equal(m.known_total, null, 'mês vazio não é zero');
+      if (Object.values(m.components).every(component => component.informed_entries === 0)) {
+        assert.equal(m.known_total, null, 'mês sem valor informado não é zero');
+      }
       for (const comp of Object.values(m.components)) if (comp.informed_entries === 0) assert.equal(comp.total, null, 'componente ausente não é zero');
       assert.equal(m.complete, m.entries > 0 && Object.values(m.components).every((x) => x.entries_without_component === 0));
     }
@@ -92,11 +100,11 @@ test('liquidez: saldo declarado bate com a conta corrida ingênua; entrada falta
     const horizon = int(rnd, 1, 8);
     const months = Array.from({ length: horizon }, (_, i) => monthStart(i));
     const obligations = months.filter(() => rnd() < 0.7).map((m, i) => ({ facility_id: `f${i}`, operation: 'Giro', currency: 'BRL', nature: 'declared', due_on: `${m}-${m === monthStart(0) ? '20' : '15'}`, principal: money(int(rnd, 0, 900_000)), interest: money(int(rnd, 0, 90_000)), monetary_correction: '0.00' }));
-    const cash = { currency: 'BRL', amount: money(int(rnd, 0, 2_000_000)), as_of: '2026-12-10', source: 'Extrato bancário sintético de teste' };
+    const cash = { currency: 'BRL', amount: money(int(rnd, 0, 2_000_000)), as_of: ASOF, source: 'Extrato bancário sintético de teste' };
     const inflows = months.map((m) => ({ currency: 'BRL', month: m, amount: money(int(rnd, 0, 700_000)), source: 'Recebimentos declarados de teste' }));
-    const r = liquidityCommitments({ asOf: ASOF, horizonMonths: horizon, obligations, declaredCash: cash, declaredInflows: inflows });
+    const declaredOutflowCoverage = months.map(month => ({ currency: 'BRL', month, source: 'Agenda completa declarada de teste' }));
+    const r = liquidityCommitments({ asOf: ASOF, horizonMonths: horizon, obligations, declaredCash: cash, declaredInflows: inflows, declaredOutflowCoverage });
     const brl = r.by_currency.find((c) => c.currency === 'BRL');
-    if (!brl) continue;
     assert.equal(brl.cash_position.status, 'computed_from_declared_premises');
     let balance = Number(cash.amount.replace('.', ''));
     brl.cash_position.path.forEach((p, i) => {
@@ -104,7 +112,7 @@ test('liquidez: saldo declarado bate com a conta corrida ingênua; entrada falta
       balance += Number(inflows[i].amount.replace('.', '')) - out;
       assert.equal(p.balance, `${balance < 0 ? '-' : ''}${Math.floor(Math.abs(balance) / 100)}.${String(Math.abs(balance) % 100).padStart(2, '0')}`, `mês ${months[i]}`);
     });
-    const missing = liquidityCommitments({ asOf: ASOF, horizonMonths: horizon, obligations, declaredCash: cash, declaredInflows: inflows.slice(1) }).by_currency.find((c) => c.currency === 'BRL');
+    const missing = liquidityCommitments({ asOf: ASOF, horizonMonths: horizon, obligations, declaredCash: cash, declaredInflows: inflows.slice(1), declaredOutflowCoverage }).by_currency.find((c) => c.currency === 'BRL');
     assert.equal(missing.cash_position.status, 'not_computable');
   }
 });

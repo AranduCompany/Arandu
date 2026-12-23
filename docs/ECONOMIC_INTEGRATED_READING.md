@@ -163,3 +163,21 @@ O POST usa o mesmo escopo com `enabled`, `version` (nula inicialmente), `thresho
 e `calendar`. A pausa exige apenas a versão e `enabled=false`. O histórico em `fin_events`
 conserva evidência para análise humana. Nenhuma missão é criada e nenhum impacto projetado
 é contabilizado como realizado.
+
+## Compromissos de liquidez e saldo sob premissas
+
+`get_liquidity_commitments` apresenta o principal do cronograma vigente por mês
+e moeda. Um compromisso sem componente informado tem total desconhecido.
+A ausência de lançamentos não comprova ausência de obrigações.
+
+O motor `liquidityCommitments` aceita uma hipótese de saldo em
+`declaredCash` com valor, moeda, fonte e data igual ao corte. Cada mês da mesma
+moeda exige uma entrada em `declaredInflows`, inclusive quando ela for zero,
+e uma confirmação de cobertura de saídas em
+`declaredOutflowCoverage: [{ currency, month, source }]`. A confirmação
+declara que a agenda fornecida cobre o mês. Qualquer obrigação presente ainda
+precisa de principal, juros e correção explícitos. O saldo
+`liquidity-declared-cash-v2` devolve fontes por mês e permanece indisponível
+quando há lacunas, entradas conflitantes ou registros inválidos. Trata-se de
+saldo sob premissas declaradas. A ferramenta do agente segue restrita à leitura
+dos compromissos registrados e não recebe premissas de saldo.

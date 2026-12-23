@@ -43,12 +43,36 @@ test('limite contratado nunca vira disponibilidade; sem caixa não há saldo nem
 
 test('saldo só com caixa, entradas e compromissos completos; senão cada lacuna é nomeada', () => {
   const complete = [ob('2027-01-15', { principal: '1000.00', interest: '100.00', monetary_correction: '0.00' }), ob('2027-02-15', { principal: '2000.00', interest: '100.00', monetary_correction: '0.00' })];
-  const cash = { currency: 'BRL', amount: '1500.00', as_of: '2026-12-10', source: 'Extrato bancário sintético DEMO' };
+  const cash = { currency: 'BRL', amount: '1500.00', as_of: asOf, source: 'Extrato bancário sintético DEMO' };
   const inflows = ['2026-12', '2027-01', '2027-02'].map((month) => ({ currency: 'BRL', month, amount: month === '2026-12' ? '0.00' : '500.00', source: 'Recebimentos declarados DEMO' }));
-  const ok = liquidityCommitments({ asOf, horizonMonths: 3, obligations: complete, declaredCash: cash, declaredInflows: inflows }).by_currency[0].cash_position;
+  const declaredOutflowCoverage = inflows.map(({ month }) => ({ month, currency: 'BRL', source: 'Agenda de saídas declarada DEMO' }));
+  const ok = liquidityCommitments({ asOf, horizonMonths: 3, obligations: complete, declaredCash: cash, declaredInflows: inflows, declaredOutflowCoverage }).by_currency[0].cash_position;
   assert.equal(ok.status, 'computed_from_declared_premises');
   assert.deepEqual(ok.path.map((p) => p.balance), ['1500.00', '900.00', '-700.00']);
   assert.equal(ok.first_negative_month, '2027-02');
+  assert.equal(ok.methodology, 'liquidity-declared-cash-v2');
+  assert.deepEqual(ok.premises.months[0], {
+    month: '2026-12', inflow_source: 'Recebimentos declarados DEMO', outflow_coverage_source: 'Agenda de saídas declarada DEMO'
+  });
+  const uncovered = liquidityCommitments({
+    asOf, horizonMonths: 3, obligations: complete, declaredCash: cash, declaredInflows: inflows,
+    declaredOutflowCoverage: declaredOutflowCoverage.slice(1)
+  }).by_currency[0].cash_position;
+  assert.equal(uncovered.status, 'not_computable');
+  assert.match(uncovered.reasons.join(' '), /cobertura de saídas.*1 mês/);
+  assert.ok(!Object.hasOwn(uncovered, 'first_negative_month'));
+  const conflicting = liquidityCommitments({
+    asOf, horizonMonths: 3, obligations: complete, declaredCash: cash, declaredOutflowCoverage,
+    declaredInflows: [...inflows, { ...inflows[0], amount: '1.00' }]
+  }).by_currency[0].cash_position;
+  assert.equal(conflicting.status, 'not_computable');
+  assert.match(conflicting.reasons.join(' '), /entradas conflitantes/);
+  const stale = liquidityCommitments({
+    asOf, horizonMonths: 3, obligations: complete, declaredCash: { ...cash, as_of: '2026-12-13' },
+    declaredInflows: inflows, declaredOutflowCoverage
+  }).by_currency[0].cash_position;
+  assert.equal(stale.status, 'not_computable');
+  assert.match(stale.reasons.join(' '), /anterior ao corte/);
   assert.match(ok.note, /não é previsão/);
   const noInflow = liquidityCommitments({ asOf, horizonMonths: 3, obligations: complete, declaredCash: cash, declaredInflows: inflows.slice(0, 2) }).by_currency[0].cash_position;
   assert.equal(noInflow.status, 'not_computable');
@@ -67,4 +91,28 @@ test('entradas inválidas, valores malformados e horizonte inválido são recusa
   const r = liquidityCommitments({ asOf, obligations: [ob('2027-01-15', { principal: '10,5' }), ob('2027-01-15', { nature: 'palpite', principal: '1.00' })] });
   assert.equal(r.excluded.invalid, 2);
   assert.equal(r.by_currency.length, 0);
+});
+
+test('compromisso inteiramente desconhecido não produz total, zero nem concentração', () => {
+  const result = liquidityCommitments({ asOf, obligations: [ob('2027-01-15')] }).by_currency[0];
+  assert.equal(result.known_total, null);
+  assert.equal(result.months_with_commitments, 1);
+  assert.equal(result.by_month[1].known_total, null);
+  assert.deepEqual(result.peak_months, []);
+});
+
+test('total agregado acima do limite monetário por linha não perde centavos', () => {
+  const result = liquidityCommitments({ asOf, obligations: [
+    ob('2027-01-15', { principal: '999999999999999.99', interest: '0.01' }),
+    ob('2027-01-17', { facility_id: 'f2', principal: '0.02' })
+  ] }).by_currency[0];
+  assert.equal(result.known_total, '1000000000000000.02');
+  assert.equal(result.peak_months[0].share_bps, 10000);
+});
+
+test('dia inexistente é recusado no corte e nas obrigações', () => {
+  assert.equal(liquidityCommitments({ asOf: '2027-02-29' }).reason, 'invalid_as_of');
+  const result = liquidityCommitments({ asOf, obligations: [ob('2027-02-30', { principal: '10.00' })] });
+  assert.equal(result.excluded.invalid, 1);
+  assert.deepEqual(result.by_currency, []);
 });
