@@ -825,10 +825,11 @@ test('alternativas: cenário guardado volta ao formulário na aba certa, sem cal
 });
 
 test('rastreia o impacto do CDI até operação, versão e contrato sem nova simulação', async ({ page }) => {
-  const posts = await setup(page, { responder: () => calculated });
+  const posts = await setup(page, { responder: () => ({ ...calculated, operation_names: { [FAC]: 'Capital de giro Banco Atlas' } }) });
   await openImpact(page);
   await page.getByRole('button', { name: 'Calcular impacto' }).click();
   const trace = page.getByRole('table', { name: 'Exposições elegíveis' }).locator('details');
+  await expect(trace.locator('summary')).toHaveText('Capital de giro Banco Atlas · conferir origem');
   await trace.locator('summary').click();
   await expect(trace).toContainText('Versão do contrato no corte: 2');
   await expect(trace).toContainText(/Juros: R\$\s*9\.000,00 · Principal: R\$\s*1\.000,00/);
