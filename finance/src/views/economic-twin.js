@@ -40,11 +40,21 @@ export async function economicTwinPage(ctx) {
   const actions = el('div', { class: 'form-actions' });
   let seq = 0;
   let tabId = 'estrutura';
-  let cdiOpen = false;
+
   let cdiKey = null;
 
   // ───────── Estrutura, vencimentos, covenants, custos e cobertura: uma leitura só ─────────
+  // Only materialize the selected panel. Drop all deferred renders on scope changes.
+  const pending = new Map();
+  function reveal(id) {
+    const render = pending.get(id);
+    if (!render) return;
+    pending.delete(id);
+    try { panes[id].replaceChildren(render()); }
+    catch (error) { panes[id].replaceChildren(errorState({ error, onRetry: loadStructure })); }
+  }
   async function loadStructure() {
+    pending.clear();
     const mine = ++seq;
     const targets = ['estrutura', 'vencimentos', 'covenants', 'custos', 'cobertura'];
     for (const id of targets) panes[id].replaceChildren(loading('Lendo os registros…'));
@@ -53,11 +63,12 @@ export async function economicTwinPage(ctx) {
     try {
       const data = await ctx.api(`economic-twin/structure?${params}`);
       if (mine !== seq) return;
-      panes.estrutura.replaceChildren(structurePanel(ctx, data));
-      panes.vencimentos.replaceChildren(ladderPanel(ctx, data));
-      panes.covenants.replaceChildren(covenantsPanel(ctx, data));
-      panes.custos.replaceChildren(costsPanel(ctx, data));
-      panes.cobertura.replaceChildren(coveragePanel(ctx, data));
+      pending.set('estrutura', () => structurePanel(ctx, data));
+      pending.set('vencimentos', () => ladderPanel(ctx, data));
+      pending.set('covenants', () => covenantsPanel(ctx, data));
+      pending.set('custos', () => costsPanel(ctx, data));
+      pending.set('cobertura', () => coveragePanel(ctx, data));
+      reveal(tabId);
     } catch (error) {
       if (mine !== seq) return;
       for (const id of targets) panes[id].replaceChildren(errorState({ title: 'Não foi possível ler a estrutura', error, onRetry: loadStructure }));
@@ -68,7 +79,7 @@ export async function economicTwinPage(ctx) {
   const read = (id) => ctx.api(`economic-twin/di-exposures?${new URLSearchParams({ organization_id: org, legal_entity_id: id, as_of: asOf.value })}`);
   async function loadCdi({ force = false } = {}) {
     const key = `${scope.value}|${asOf.value}`;
-    if (!cdiOpen || (key === cdiKey && !force)) return;
+    if (tabId !== 'cdi' || (key === cdiKey && !force)) return;
     cdiKey = key;
     panes.cdi.replaceChildren(loading('Lendo as exposições ao CDI…'));
     const id = entity();
@@ -186,7 +197,7 @@ export async function economicTwinPage(ctx) {
     { id: 'custos', label: 'Custos pagos', render: () => panes.custos },
     { id: 'cobertura', label: 'Cobertura dos dados', render: () => panes.cobertura },
     { id: 'cdi', label: 'Exposição ao CDI', render: () => panes.cdi }
-  ], { label: 'Leituras do Digital Twin', onChange: (id) => { tabId = id; if (asOf.value) renderActions(); if (id === 'cdi') { cdiOpen = true; loadCdi(); } } });
+  ], { label: 'Leituras do Digital Twin', onChange: (id) => { tabId = id; reveal(id); if (asOf.value) renderActions(); if (id === 'cdi' && asOf.value) loadCdi(); } });
   root.append(
     el('div', { class: 'eco-scope' }, [
       field({ label: 'Entidade', control: scope }),

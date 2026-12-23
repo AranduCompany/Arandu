@@ -352,3 +352,19 @@ test('entidade escolhida segue a pessoa entre as telas, fica no endereço e não
   await page.goto('/finance/missions.html');
   await expect(page.getByLabel('Entidade', { exact: true }).first()).toHaveValue(other);
 });
+
+test('Twin adia a nova consulta de CDI enquanto a aba está oculta', async ({ page }) => {
+  const seen = await setup(page);
+  await page.goto('/finance/twin.html#cdi');
+  await expect(page.getByTestId('twin-entity-row')).toHaveCount(2);
+  const reads = () => seen.filter(q => q.startsWith('economic-twin/di-exposures?'));
+  expect(reads()).toHaveLength(2);
+  await page.getByRole('tab', { name: 'Estrutura da dívida' }).click();
+  await expect(page.getByTestId('twin-currency').first()).toBeVisible();
+  await page.getByLabel('Entidade', { exact: true }).selectOption(ENT2);
+  await expect.poll(() => seen.some(q => q.startsWith('economic-twin/structure?') && q.includes(ENT2))).toBe(true);
+  expect(reads()).toHaveLength(2);
+  await page.getByRole('tab', { name: 'Exposição ao CDI' }).click();
+  await expect(page.getByText('Não foi possível ler o Twin de Entidade Teste 2')).toBeVisible();
+  expect(reads()).toHaveLength(3);
+});
