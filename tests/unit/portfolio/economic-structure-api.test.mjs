@@ -79,3 +79,21 @@ test('escopo inválido é recusado antes de qualquer leitura de carteira', async
   await assert.rejects(call({}, 'POST'), (e) => e.status === 405);
   assert.equal(h.state.sent.some((e) => e.url.includes('fin_facilities')), false);
 });
+
+test('vizinhança do CDI só percorre operações autorizadas e não grava', async () => {
+  const params = { legal_entity_id: h.ENT, focus: 'indexer:cdi' };
+  const { graph } = await call(params);
+  assert.deepEqual(graph.neighbors.map(n => n.node.id), [h.FAC_CDI, h.FAC_CDI2]);
+  const back = await call({ ...params, focus: graph.neighbors[0].node.key, relation: 'indexer' });
+  assert.deepEqual(back.graph.neighbors.map(n => n.node.key), [params.focus]);
+  assert.equal(h.state.writes, 0);
+});
+
+test('foco não amplia escopo nem aceita filtro arbitrário', async () => {
+  const focus = 'indexer:cdi';
+  for (const [params, status] of [
+    [{ focus, legal_entity_id: '00000000-0000-4000-8000-00000000dead' }, 404],
+    [{ focus: 'operation:unavailable' }, 404], [{ focus, relation: 'constructor' }, 400],
+    [{ focus, offset: '-1' }, 400], [{ focus, offset: '10001' }, 400]
+  ]) await assert.rejects(call(params), e => e.status === status);
+});

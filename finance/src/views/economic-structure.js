@@ -1,3 +1,4 @@
+import { dependencyPanel } from './economic-neighborhood.js';
 // Painéis da estrutura econômica no Digital Twin (ARA-58). Só desenham a resposta de economic-twin/structure:
 // valores, participações e folgas chegam calculados do servidor. Seção não lida mostra o motivo, nunca zero.
 
@@ -111,7 +112,7 @@ export function structurePanel(ctx, data) {
   renderOperations();
   return stack([
     mutedText('Escolha uma linha para ver as operações que a formam. Participações sobre o saldo registrado de cada moeda.'),
-    ...currencies, operations,
+    dependencyPanel(ctx, s), ...currencies, operations,
     el('details', { class: 'eco-details' }, [el('summary', { text: 'Limites desta leitura' }), el('ul', { class: 'impact-list', role: 'list' }, s.limitations.map((text) => el('li', { text })))])
   ]);
 }
