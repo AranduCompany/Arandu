@@ -119,3 +119,40 @@ test('determinístico: mesma entrada, mesma saída', () => {
   const input = [pay({ facility_id: 'f2', competence: '2026-01-01', paid_on: '2026-01-10', interest_amount: '5.00' }), pay({ facility_id: 'f1', competence: '2026-01-01', paid_on: '2026-01-10', interest_amount: '7.00' })];
   assert.deepEqual(run(input), run([...input].reverse()));
 });
+
+test('rejeição ou confirmação posterior ao corte ainda é pagamento sem verificação no corte', () => {
+  const p = { facility_id: 'f1', competence: '2026-06-01', paid_on: '2026-06-29', recorded_at: '2026-06-30T23:59:59.999999Z' };
+  const rows = [
+    pay({ ...p, id: 'later-rejected', interest_amount: '10.00', verification_status: 'rejected', verified_at: '2026-07-01T00:00:00Z' }),
+    pay({ ...p, id: 'later-confirmed', interest_amount: '20.00', verification_status: 'verified', verified_at: '2026-06-30T22:00:00-03:00' }),
+    pay({ ...p, id: 'earlier-confirmed', interest_amount: '30.00', verification_status: 'verified', verified_at: '2026-06-30T23:59:59.999999Z' }),
+    pay({ ...p, id: 'not-yet-recorded', interest_amount: '100.00', recorded_at: '2026-07-01T00:00:00Z' })
+  ];
+  const prior = run(rows);
+  assert.equal(prior.by_currency[0].components.interest.total, '60.00');
+  assert.equal(prior.by_currency[0].unverified_entries, 2);
+  assert.equal(prior.excluded.after_cutoff, 1);
+  const after = run(rows, { asOf: '2026-07-01' });
+  assert.equal(after.by_currency[0].components.interest.total, '150.00');
+  assert.equal(after.by_currency[0].unverified_entries, 1);
+  assert.equal(after.excluded.rejected, 1);
+});
+
+test('estorno futuro não marca o original; original estornado não atribui atraso ao pagamento substituto', () => {
+  const p = { facility_id: 'f1', competence: '2026-06-01', principal_amount: '1000.00' };
+  const rows = [
+    pay({ ...p, id: 'original', paid_on: '2026-06-17' }),
+    pay({ ...p, id: 'reversal', paid_on: '2026-06-20', entry_kind: 'reversal', reverses_payment_id: 'original', recorded_at: '2026-06-20T12:00:00.000Z' }),
+    pay({ ...p, id: 'replacement', paid_on: '2026-06-15', recorded_at: '2026-06-21T12:00:00.000Z' })
+  ];
+  const v1 = { facility_id: 'f1', schedule_version: 1, due_on: '2026-06-15', principal_amount: '1000.00', recorded_at: '2026-06-01T00:00:00.000Z' };
+  const v2 = { ...v1, schedule_version: 2, principal_amount: '2000.00', recorded_at: '2026-07-01T00:00:00.000Z' };
+  const repayments = [v1, v2];
+  const before = run(rows, { repayments, asOf: '2026-06-19' });
+  assert.equal(before.by_currency[0].reversed_entries, 0);
+  assert.equal(before.reconciliation.rows[0].status, 'matched_paid_late');
+  const after = run(rows, { repayments, asOf: '2026-06-21' });
+  assert.equal(after.by_currency[0].reversed_entries, 1);
+  assert.equal(after.reconciliation.rows[0].status, 'matched');
+  assert.equal(after.reconciliation.rows[0].scheduled_principal, '1000.00');
+});

@@ -13,8 +13,8 @@ const m0 = `${TODAY.slice(0, 7)}-01`;
 const prev = new Date(Date.UTC(Number(TODAY.slice(0, 4)), Number(TODAY.slice(5, 7)) - 2, 1)).toISOString().slice(0, 10);
 const pay = (o) => ({ id: o.id ?? `${o.facility_id}-${o.competence}`, entry_kind: 'payment', verification_status: 'unverified', currency: 'BRL', principal_amount: null, interest_amount: null, monetary_correction_amount: null, fees_amount: null, charges_amount: null, ...o });
 
-async function ask(provider) {
-  const text = JSON.stringify({ organization_id: ORG, legal_entity_id: ENT, as_of: TODAY, messages: [{ role: 'user', content: 'O que foi efetivamente pago?' }] });
+async function ask(provider, asOf = TODAY) {
+  const text = JSON.stringify({ organization_id: ORG, legal_entity_id: ENT, as_of: asOf, messages: [{ role: 'user', content: 'O que foi efetivamente pago?' }] });
   const req = Object.assign(Readable.from([text]), { method: 'POST', url: '/api/finance/economic-agent/ask', headers: { 'content-length': String(Buffer.byteLength(text)) } });
   const res = { headers: {}, writableEnded: false, setHeader() {}, end(v) { this.payload = JSON.parse(v); this.writableEnded = true; } };
   await handleFinanceEconomicAgent(req, res, { resource: 'economic-agent', sub: 'ask', token: 'user-jwt', session: { user: { id: h.ACTOR } }, headers: {}, env: {}, provider });
@@ -64,7 +64,10 @@ test('escopo vem do servidor: a consulta é por organização e entidade, e só 
   const url = state.sent.map((e) => e.url).find((u) => u.includes('fin_facility_payments?select='));
   assert.ok(url, 'a leitura de pagamentos foi feita');
   assert.ok(url.includes(`organization_id=eq.${ORG}`) && url.includes(`legal_entity_id=eq.${ENT}`));
-  assert.ok(url.includes(`paid_on=lte.${TODAY}`) && url.includes(`recorded_at=lte.${TODAY}T23:59:59Z`), 'point-in-time: nada registrado ou pago depois do corte');
+  const nextDay = new Date(Date.parse(TODAY) + 86400000).toISOString();
+  assert.ok(url.includes(`paid_on=lte.${TODAY}`) && url.includes(`recorded_at=lt.${nextDay}`), 'point-in-time: nada registrado ou pago depois do corte');
+  const installmentRequest = state.sent.find(entry => entry.url.includes('fin_facility_repayments?select='));
+  assert.ok(installmentRequest.url.includes(`recorded_at=lt.${nextDay}`));
   assert.ok(!state.sent.some((e) => e.url.includes(h.OTHER_ENT)), 'entidade escolhida pelo modelo nunca chega à consulta');
 });
 
@@ -80,4 +83,23 @@ test('custos financeiros passam a usar o registro: juros pagos viram "recorded" 
   assert.equal(result.data.by_currency[0].total, '300.00', 'tarifas observadas não somam com pagamentos');
   assert.equal(result.coverage, 'observed_fees_and_realized_payments');
   assert.ok(result.coverage_gaps.some((g) => /correção monetária paga/.test(g)));
+});
+
+test('corte histórico apresenta rejeição posterior como pagamento ainda sem verificação', async () => {
+  h.reset();
+  const historical = prev.slice(0, 7) + '-17';
+  state.payments.push(pay({
+    facility_id: h.FAC_CDI, competence: prev, paid_on: historical, principal_amount: '7.00',
+    recorded_at: historical + 'T23:59:59.999999Z',
+    verification_status: 'rejected', verified_at: prev.slice(0, 7) + '-18T00:00:00.000Z'
+  }));
+  let result;
+  await ask(h.scriptedProvider([
+    h.toolCall('get_realized_payments', {}),
+    input => { result = h.lastToolResult(input); return h.answer('Valor registrado.'); }
+  ]), historical);
+  assert.equal(result.data.by_currency[0].components.principal.total, '7.00');
+  assert.equal(result.data.by_currency[0].unverified_entries, 1);
+  assert.equal(result.data.excluded.rejected, 0);
+  assert.equal(state.writes, 0);
 });
