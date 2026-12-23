@@ -40,7 +40,7 @@ async function setup(page, { role = 'finance_manager', more = {}, empty = false 
   return { calls, state };
 }
 const row = (page, name) => page.locator('.dq-row').filter({ hasText: name });
-const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 test('resolver sem sair da tela: o saldo registrado relê a conferência e destrava o cronograma', async ({ page }) => {
   const { calls } = await setup(page);

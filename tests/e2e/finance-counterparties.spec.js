@@ -42,7 +42,7 @@ async function setup(page, { read = true, fail = false } = {}) {
   });
   return { calls, state };
 }
-const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 test('dívida por instituição: participação, vencimento em 12 meses e vínculos; a operação sem saldo é dita', async ({ page }) => {
   await setup(page);
