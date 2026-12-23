@@ -98,3 +98,15 @@ test('consulta fixa ao SGS da série pedida, sem credenciais, com limites', asyn
     now: clock, fetcher: async () => new Response('erro', { status: 500 })
   }), /indisponível/);
 });
+
+test('histórico diário conserva observação no fim de semana e escolhe a mesma captura em qualquer ordem', () => {
+  const first = { ...at('2026-12-07T20:00:00.000Z'), rows: rows(['05/12/2026', '14.50']), content_hash: 'b' };
+  const second = { ...first, content_hash: 'a' };
+  const request = { seriesId: 432, cutoff: '2026-12-07T23:59:59.999Z', window: { from: '2026-12-04', through: '2026-12-07' } };
+  const read = latestKnownObservation({ ...request, captures: [first, second, first] });
+  assert.deepEqual(read, latestKnownObservation({ ...request, captures: [second, first] }));
+  assert.equal(read.revision.captures, 1);
+  assert.equal(read.history.observations[0].date, '2026-12-05');
+  assert.equal(read.history.observations[0].capture_hash, 'a');
+  assert.deepEqual(read.history.unobserved_dates, ['2026-12-04', '2026-12-07']);
+});

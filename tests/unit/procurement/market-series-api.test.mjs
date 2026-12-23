@@ -122,3 +122,66 @@ test('corte Selic usa revisão conhecida, sem acesso à fonte atual', async () =
   assert.equal(sent.some(row => row.url.includes('bcb.gov.br')), false);
   captureRows = [];
 });
+
+test('janela histórica conserva proveniência, revisão e lacunas sem consultar o BCB', async () => {
+  kind = 'BUYER'; sent = [];
+  const row = (collectedAt, entries) => prepareSgsCapture({
+    seriesId: 1, from: '2026-10-01', through: '2026-10-30', collectedAt,
+    originUrl: 'https://api.bcb.gov.br/dados/serie/bcdata.sgs.1/dados?formato=json',
+    rows: entries.map(([data, valor]) => ({ data, valor }))
+  });
+  const first = row('2026-10-30T10:00:00.000Z', [['26/10/2026', '4.99'], ['27/10/2026', '5.00']]);
+  const revision = row('2026-10-30T11:00:00.000Z', [['27/10/2026', '5.10'], ['30/10/2026', '5.20']]);
+  const late = row('2026-11-01T09:00:00.000Z', [['27/10/2026', '8.00'], ['29/10/2026', '9.00']]);
+  captureRows = [late, revision, first, first];
+  const { payload } = await get(`organization_id=${ORG}&series_id=1&history_from=2026-10-27&as_of=2026-10-30`);
+  assert.equal(payload.source_status, 'stored');
+  assert.equal(payload.observation.value, '5.20');
+  assert.equal(payload.captures_after_cutoff_ignored, 1);
+  assert.deepEqual(payload.history, {
+    methodology: 'sgs-capture-window-v1',
+    publication_history: 'unknown',
+    window: { from: '2026-10-27', through: '2026-10-30' },
+    observations: ['27', '30'].map((day, i) => ({
+      date: `2026-10-${day}`, value: i ? '5.20' : '5.10', observed_at: revision.collected_at,
+      origin_url: revision.origin_url, capture_hash: revision.content_hash, revised: i === 0
+    })),
+    unobserved_dates: ['2026-10-28', '2026-10-29'],
+    unobserved_basis: 'weekday_without_holiday_adjustment'
+  });
+  const query = new URL(sent.find(row => row.url.includes('fin_di_captures?')).url).searchParams;
+  assert.equal(query.get('requested_from'), 'lte.2026-10-30');
+  assert.equal(query.get('requested_through'), 'gte.2026-10-27');
+  assert.equal(sent.some(row => row.url.includes('bcb.gov.br')), false);
+  captureRows = [{ ...revision, content_hash: first.content_hash }];
+  await assert.rejects(
+    () => get(`organization_id=${ORG}&series_id=1&history_from=2026-10-27&as_of=2026-10-30`),
+    /Captura adulterada/
+  );
+  captureRows = [];
+});
+
+test('janela mensal sem capturas mostra competências sem cobertura e períodos inválidos são recusados', async () => {
+  kind = 'BUYER'; sent = []; captureRows = [];
+  const query = `organization_id=${ORG}&series_id=433`;
+  const { payload } = await get(query + '&history_from=2026-08-02&as_of=2026-10-31');
+  assert.equal(payload.status, 'unavailable');
+  assert.equal(payload.observation, null);
+  assert.deepEqual(payload.history.observations, []);
+  assert.equal(payload.history.unobserved_basis, 'month_start');
+  assert.deepEqual(payload.history.unobserved_dates, ['2026-09-01', '2026-10-01']);
+  sent = [];
+  for (const dates of [
+    'history_from=2026-09-01',
+    'history_from=2026-09-01&as_of=',
+    'history_from=2026-02-30&as_of=2026-09-01',
+    'history_from=2026-10-01&as_of=2026-09-30',
+    'history_from=2025-01-01&as_of=2026-09-30'
+  ]) {
+    await assert.rejects(() => get(query + '&' + dates), { code: 'invalid_market_window' });
+  }
+  kind = 'PROVIDER';
+  await assert.rejects(() => get(query + '&history_from=2026-09-01&as_of=2026-10-31'), (error) => error.status >= 400);
+  kind = 'BUYER';
+  assert.equal(sent.some(row => row.url.includes('fin_di_captures?') || row.url.includes('bcb.gov.br')), false);
+});

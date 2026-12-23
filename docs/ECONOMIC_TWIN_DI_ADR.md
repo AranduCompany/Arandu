@@ -134,10 +134,27 @@ Implementado: `lib/finance/bcb-sgs-series.mjs` e `GET /api/finance/economic-twin
 - Conhecimento no corte = capturas coletadas até o corte (`latestKnownObservation`). Captura
   posterior é ignorada e contada. Revisão entre capturas fica visível. Observação acima da tolerância
   da série (5 dias corridos) é `stale`; sem observação, `unavailable`, nunca zero.
-- A rota usa o instante da consulta como corte; ela não reconstrói o passado.
+- Sem `history_from`, a rota mantém a leitura da última observação conhecida. Um `as_of`
+  explícito consulta apenas as capturas persistidas.
 
-Pendente: IPCA (o código SGS ainda não foi conferido na fonte oficial) e Focus (API Olinda,
-licença e convenções a verificar). Nenhuma série nova entra sem essa conferência.
+### Janela de capturas SGS
+
+`GET /api/finance/economic-twin/market-series?organization_id=<uuid>&series_id=1&history_from=2026-10-27&as_of=2026-10-30`
+solicita uma janela inclusiva de até 367 dias corridos. O servidor verifica o conteúdo das capturas
+persistidas e seleciona, por data de referência, a última versão coletada até o fim do dia UTC
+de corte (limitado ao instante da consulta para o dia atual). A rota usa a autorização BUYER e
+RLS existentes. A leitura dessa janela dispensa consulta atual ao BCB e dispensa permissão de escrita.
+
+`history.methodology` é `sgs-capture-window-v1`. Cada item de `history.observations` traz
+`date`, `value` em texto na unidade de `series.unit`, `observed_at` da coleta, `origin_url`,
+`capture_hash` e `revised`. `history.publication_history` é `unknown` pois o timestamp de
+coleta só demonstra quando a observação já era conhecida. `history.unobserved_dates` explicita
+competências mensais (dia 01) ou dias de segunda a sexta sem observação conhecida. A lista diária
+dispensa ajustes de feriados e não comprova atraso de publicação. Uma janela sem observações tem
+`status: unavailable` e `observation: null`. Intervalo inválido retorna 400 (`invalid_market_window`).
+
+O IPCA mensal (SGS 433) usa competências com referência no dia 01. Focus segue pendente de
+conferência da API Olinda, licença e convenções.
 
 ## Monitor contínuo de DI (ARA-24 e ARA-44)
 
