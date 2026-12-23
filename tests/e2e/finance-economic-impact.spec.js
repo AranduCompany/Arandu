@@ -707,6 +707,13 @@ test('alternativas: compara amortizar e alongar contra a estrutura de hoje, guar
   await expect(chart.locator('.eco-tip dt')).toHaveText(['Hoje','Amortizar','48 meses, Prefixada']);
   if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/alternativas-${info.project.name}.png`});
   await page.keyboard.press('Escape');await expect(chart.locator('.eco-tip')).toBeHidden();
+  // Com o ponteiro parado sobre o gráfico, Esc fecha e continua fechado: o Safari reenvia o movimento na mesma posição.
+  const at=await chart.evaluate(node=>{const box=node.getBoundingClientRect();return {clientX:Math.round(box.left+box.width*0.8),clientY:Math.round(box.top+60)};});
+  const moved=(extra={})=>chart.dispatchEvent('pointermove',{...at,...extra});
+  await moved({clientX:at.clientX-20});await moved();await expect(chart.locator('.eco-tip')).toBeVisible();
+  await page.keyboard.press('Escape');await moved();await moved();await expect(chart.locator('.eco-tip')).toBeHidden();
+  await moved({clientX:at.clientX-40});await expect(chart.locator('.eco-tip')).toBeVisible();
+  await page.keyboard.press('Escape');await expect(chart.locator('.eco-tip')).toBeHidden();
   const request=out.getByRole('link',{name:'Solicitar: 48 meses, Prefixada'});
   await expect(request).toHaveAttribute('href',`/finance/new-rfq.html?refinance=${FAC}&valor=2000000.00&prazo=48`);
   await expect(out.getByLabel('Nome do cenário')).toHaveValue(/^Capital de giro CDI: amortiza R\$\s500\.000,00, sem custo ou 48 meses/);

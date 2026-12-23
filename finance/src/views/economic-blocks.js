@@ -117,13 +117,19 @@ function chartBlock(block) {
     const share = (((event.clientX - box.left) / (box.width || 1)) * W - pad.l) / (W - pad.l - pad.r);
     show(bars || xs.length === 1 ? Math.floor(share * xs.length) : Math.round(share * (xs.length - 1)));
   };
-  plot.addEventListener('pointermove', near);
+  // Depois do Esc, só um movimento de verdade reabre os valores: ao mudar o layout, o Safari reenvia o ponteiro parado.
+  let still = null;
+  plot.addEventListener('pointermove', (event) => {
+    if (still === true) { still = `${event.clientX},${event.clientY}`; return; }
+    if (still === `${event.clientX},${event.clientY}`) return;
+    still = null; near(event);
+  });
   plot.addEventListener('pointerdown', near);
   plot.addEventListener('pointerleave', () => { if (document.activeElement !== plot) hide(); });
   plot.addEventListener('blur', hide);
   plot.addEventListener('keydown', (event) => {
     const to = { ArrowRight: tip.hidden ? 0 : at + 1, ArrowLeft: tip.hidden ? xs.length - 1 : at - 1, Home: 0, End: xs.length - 1 }[event.key];
-    if (event.key === 'Escape') hide();
+    if (event.key === 'Escape') { hide(); still = true; }
     if (to === undefined) return;
     event.preventDefault(); show(to);
   });
