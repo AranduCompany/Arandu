@@ -206,7 +206,7 @@ test('pós-contrato: implantação → covenants → performance → spend → q
   await expect(page.getByRole('dialog')).toContainText('Conforme após revisão');
   await page.keyboard.press('Escape');
 
-  await open('/finance/performance.html', 'Performance do provedor');
+  await open('/finance/performance.html', 'Performance da instituição');
   await expect(page.locator('#view')).toContainText('Primeiro mês da Lumina Pay');
   await expect(page.locator('#view')).toContainText('Sem nota universal ou recomendação de banco');
 
@@ -219,7 +219,7 @@ test('pós-contrato: implantação → covenants → performance → spend → q
   await expect(page.locator('#view')).toContainText('Observado · BRL');
   await expect(page.locator('#view')).toContainText('Contratado · BRL');
 
-  await open('/finance/qualifications.html', 'Qualificação de provedores');
+  await open('/finance/qualifications.html', 'Qualificação de instituições');
   await expect(page.locator('#view')).toContainText('Atlas Bank');
 
   await open('/finance/extractions.html', 'Documentos e fatos extraídos');

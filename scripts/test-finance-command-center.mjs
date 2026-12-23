@@ -16,7 +16,7 @@ const items = commandItems(data);
 assert.equal(searchCommandItems(items, '')[0].title, 'Criar solicitação');
 assert.equal(searchCommandItems(items, 'credito expansao')[0].href, '/finance/rfq.html?id=a%3Fb');
 assert.equal(searchCommandItems(items, 'arvore')[0].kind, 'Proposta');
-assert.equal(searchCommandItems(items, 'litoral')[0].kind, 'Provedor');
+assert.equal(searchCommandItems(items, 'litoral')[0].kind, 'Instituição');
 assert.equal(searchCommandItems(items, '2027-02')[0].kind, 'Contrato');
 assert.equal(searchCommandItems(items, 'garantias')[0].kind, 'Tarefa');
 assert.deepEqual(searchCommandItems(commandItems({ rfqs: [] }), 'crédito'), []);

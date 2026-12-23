@@ -182,7 +182,7 @@ export async function openProviderRelationship(ctx, provider, {initialDetail = n
     advanced.push(el('section', { class: 'cc-section' }, [el('div', { class: 'cc-head' }, [el('h3', { text: 'Avaliações definidas pela sua empresa' }),
       write && detail.templates.length ? button('Registrar avaliação', { size: 'sm', iconName: 'plus', onClick: () => reviewForm(detail) }) : null]),
       mutedText(m.definitions.review),
-      reviews.length ? el('ul', { class: 'plain-list' }, reviews) : el('p', { class: 'muted', text: detail.templates.length ? 'Nenhuma avaliação registrada.' : 'Crie um scorecard em Configurações → Scorecards para avaliar provedores com critérios da sua empresa.' })]));
+      reviews.length ? el('ul', { class: 'plain-list' }, reviews) : el('p', { class: 'muted', text: detail.templates.length ? 'Nenhuma avaliação registrada.' : 'Crie um scorecard em Configurações → Scorecards para avaliar instituições com critérios da sua empresa.' })]));
 
     // Memória: histórico sob demanda.
     sections.push(disclosure('rel-historico', `Histórico (${detail.timeline.length})`, [

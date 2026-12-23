@@ -216,7 +216,7 @@ export const APPROVAL_STATUS = Object.freeze({
   superseded: { label: 'Substituída', tone: 'neutral', icon: 'more' }
 });
 export const ROLE_LABELS = Object.freeze({
-  admin: 'Administrador', finance_manager: 'Gestão financeira', analyst: 'Análise financeira', viewer: 'Leitura e aprovação', provider_user: 'Provedor'
+  admin: 'Administrador', finance_manager: 'Gestão financeira', analyst: 'Análise financeira', viewer: 'Leitura e aprovação', provider_user: 'Instituição'
 });
 export const PROVIDER_KINDS = Object.freeze({
   bank: 'Banco', fintech: 'Fintech', acquirer: 'Adquirente', subacquirer: 'Subadquirente',

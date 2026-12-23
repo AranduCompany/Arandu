@@ -356,7 +356,7 @@ test('confidencialidade entre provedores: pergunta de concorrente e documentos i
   await expect(docs).toContainText('Balanço patrimonial 2025');
   await docs.getByText('Anexar documento', { exact: true }).first().click();
   await docs.locator('.document-form input[type=file]').setInputFiles({ name: 'Cronograma de garantias.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
-  await docs.getByRole('radio', { name: /Visível aos provedores/ }).check();
+  await docs.getByRole('radio', { name: /Visível às instituições/ }).check();
   await docs.locator('.document-form').getByRole('button', { name: 'Anexar documento' }).click();
   await expect(docs.locator('.document-status')).toContainText('Documento anexado');
   await docs.getByRole('button', { name: /Baixar Cronograma de garantias/ }).click();
@@ -371,7 +371,7 @@ test('confidencialidade entre provedores: pergunta de concorrente e documentos i
   await expect(view).not.toContainText('Balanço patrimonial 2025');
   await expect(view).not.toContainText('Vocês aceitam garantia 100%');
   await expect(view).toContainText('Resposta da empresa a uma pergunta enviada por outra instituição');
-  await expect(view).toContainText('Da empresa a todos os provedores convidados');
+  await expect(view).toContainText('Da empresa a todas as instituições convidadas');
   const stored = await page.evaluate(() => localStorage.getItem('arandu_demo_state_v1'));
   expect(stored).not.toContain('%PDF');
   expect(offending).toEqual([]);

@@ -6,5 +6,5 @@ export const value = (ctx) => ledgerPage(ctx, {
   resource: 'value', title: 'Valor de procurement', scope: 'Escopo da apuração',
   subtitle: 'Custos declarados com evidência, por tipo e moeda. Decisão humana.',
   filters: [['start', 'Período inicial', 'start'], ['end', 'Período final', 'end'], ['product', 'Categoria'], ['kind', 'Tipo de valor'], ['currency', 'Moeda'],
-    ['legal_entity_id', 'Entidade', 'entities'], ['provider_id', 'Provedor', 'providers']]
+    ['legal_entity_id', 'Entidade', 'entities'], ['provider_id', 'Instituição', 'providers']]
 });

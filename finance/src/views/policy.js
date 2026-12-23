@@ -384,7 +384,7 @@ function simulationForm(ctx, options, onRun) {
   const form = el('form', { class: 'stack-sm', novalidate: true }, [
     el('div', { class: 'policy-inline' }, [field({ label: 'Produto', control: product }), field({ label: 'Moeda', control: currency }), field({ label: 'Valor', control: amount })]),
     el('div', { class: 'policy-inline' }, [field({ label: 'Propostas', control: proposals }), field({ label: 'Prazo (meses)', control: duration }), field({ label: 'Entidade', control: entity })]),
-    el('div', { class: 'check-row' }, [el('label', { class: 'check-option' }, [providerNew, textSpan('Provedor novo')]),
+    el('div', { class: 'check-row' }, [el('label', { class: 'check-option' }, [providerNew, textSpan('Instituição nova')]),
       el('label', { class: 'check-option' }, [guarantee, textSpan('Garantia exigida')]), el('label', { class: 'check-option' }, [covenant, textSpan('Covenant presente')])]),
     button('Simular', { type: 'submit', size: 'sm', iconName: 'checkCircle' })
   ]);

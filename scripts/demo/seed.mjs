@@ -1309,7 +1309,7 @@ async function sanity() {
   const covenantStates = covenants.rows.map((row) => row.cells[1]);
   check('Covenants: conforme, aguardando dados e waiver', covenants.rows.length >= 4 && covenantStates.includes('Conforme após revisão') && covenantStates.some((s) => ['Aguardando dados', 'Prazo próximo'].includes(s)) && covenantStates.includes('Waiver vigente'), covenantStates.join(' | '));
   const performance = await page('performance');
-  check('Performance do provedor com período aberto', performance.rows.length === 1, `${performance.rows.length} período(s)`);
+  check('Performance da instituição com período aberto', performance.rows.length === 1, `${performance.rows.length} período(s)`);
   const spend = await page('spend');
   check('Spend por moeda/tipo, com e sem reconciliação', spend.rows.length >= 5 && spend.cards[0].lines.some((line) => line.startsWith('BRL · Observado')), `${spend.rows.length} registro(s)`);
   check('Spend preserva USD estimado sem conversão', spend.rows.some(r=>r.cells[0]==='Estimado · USD' && r.cells[1].includes('1.234,50')), 'USD separado de BRL');

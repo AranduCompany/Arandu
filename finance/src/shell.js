@@ -87,7 +87,7 @@ export function renderSidebar(ctx, counts = {}) {
     el('span', { class: 'workspace-avatar', 'aria-hidden': 'true', text: (ctx.organization.legal_name || '?').slice(0, 1) }),
     el('span', { class: 'workspace-text' }, [
       el('span', { class: 'workspace-name', text: ctx.organization.legal_name }),
-      el('span', { class: 'workspace-kind', text: ctx.audience === 'provider' ? 'Espaço do provedor' : 'Espaço da empresa' })
+      el('span', { class: 'workspace-kind', text: ctx.audience === 'provider' ? 'Espaço da instituição' : 'Espaço da empresa' })
     ])
   ]) : null;
   if (workspace && ctx.organizations?.length > 1) {

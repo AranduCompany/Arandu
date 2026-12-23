@@ -21,7 +21,7 @@ const OFFBOARDING_LABEL = {
   requested: 'pedido registrado', export_pending: 'aguardando exportação', export_ready: 'exportação pronta', access_revocation: 'revogando acessos',
   retention_window: 'janela de retenção', scheduled_for_deletion: 'exclusão agendada', closed: 'encerrado', cancelled: 'cancelado'
 };
-const SCOPE_LABEL = { organization: 'Organização inteira', retention_class: 'Classe de retenção', legal_entity: 'Entidade', rfq: 'Solicitação', contract: 'Contrato', provider: 'Provedor' };
+const SCOPE_LABEL = { organization: 'Organização inteira', retention_class: 'Classe de retenção', legal_entity: 'Entidade', rfq: 'Solicitação', contract: 'Contrato', provider: 'Instituição' };
 
 function post(ctx, path, body) { return ctx.send(path, body); }
 function bytes(value) { return value >= 1e6 ? `${(value / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round((value || 0) / 1e3))} kB`; }
@@ -223,7 +223,7 @@ function exportSection(ctx, data, render) {
     try { const result = await post(ctx, 'governance/exports', { organization_id: ctx.organization.id }); toast(result.notice || 'Exportação pedida.'); render(); } catch (error) { toastError(error); }
   } });
   return el('section', { class: 'stack-sm', 'aria-labelledby': 'gov-export' }, [el('h3', { id: 'gov-export', text: 'Exportação e portabilidade' }),
-    el('p', { class: 'small muted', text: 'Inclui organização, entidades, membros (sem e-mail), Passport, solicitações, propostas, decisões, contratos, provedores, operações de dívida, garantias, políticas, aprovações, tarefas, trilha e metadados de documentos. Não inclui hashes de token, segredos de webhook, verificação de domínio, caminhos internos de storage nem os arquivos de documentos.' }),
+    el('p', { class: 'small muted', text: 'Inclui organização, entidades, membros (sem e-mail), Passport, solicitações, propostas, decisões, contratos, instituições, operações de dívida, garantias, políticas, aprovações, tarefas, trilha e metadados de documentos. Não inclui hashes de token, segredos de webhook, verificação de domínio, caminhos internos de storage nem os arquivos de documentos.' }),
     el('div', { class: 'row-actions' }, request), list]);
 }
 

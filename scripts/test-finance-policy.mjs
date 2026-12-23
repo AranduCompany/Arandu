@@ -60,7 +60,7 @@ assert.equal(describeRule({ ...groupDocument.rules[1] }).requires[0], 'Ao menos 
 assert.match(describeStage(stage({ due_hours: null })), /Tesouraria do grupo \(escopo de grupo\)$/);
 // O engine não fala em melhor, score ou recomendação: a policy é do cliente.
 const vocabulary = JSON.stringify({ POLICY_FACTS, STEP_REASON_CODES, EXCEPTION_REASON_CODES }) + readFileSync('finance/src/views/policy.js', 'utf8') + readFileSync('lib/finance/policy.mjs', 'utf8');
-assert.doesNotMatch(vocabulary, /melhor (banco|proposta|provedor)|score do arandu|recomendamos|ranking/i);
+assert.doesNotMatch(vocabulary, /melhor (banco|proposta|provedor|instituição)|score do arandu|recomendamos|ranking/i);
 
 // ------------------------------------------------------------ indicações e fatos
 const U = (n) => `00000000-0000-4000-8000-0000000001${String(n).padStart(2, '0')}`;

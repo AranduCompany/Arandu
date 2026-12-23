@@ -34,13 +34,13 @@ export function revisionTimeline(ctx, rfq) {
 
 const VISIBILITY = {
   internal: { icon: 'lock', label: 'Somente sua empresa', tone: 'internal' },
-  provider_visible: { icon: 'eye', label: 'Visível ao provedor', tone: 'shared' }
+  provider_visible: { icon: 'eye', label: 'Visível à instituição', tone: 'shared' }
 };
 
 export function visibilityBadge(visibility, { provider = false, fromBuyer = false } = {}) {
   const meta = VISIBILITY[visibility] || VISIBILITY.internal;
   const label = provider && visibility === 'provider_visible'
-    ? (fromBuyer ? 'Da empresa a todos os provedores convidados' : 'Visível à empresa compradora') : meta.label;
+    ? (fromBuyer ? 'Da empresa a todas as instituições convidadas' : 'Visível à empresa compradora') : meta.label;
   return el('span', { class: `visibility visibility-${meta.tone}` }, [icon(meta.icon, { size: 12 }), textSpan(label)]);
 }
 
@@ -82,8 +82,8 @@ export function collaboration(ctx, rfq, { provider = false } = {}) {
     const help = el('p', { class: 'composer-help' });
     const setHelp = () => {
       help.replaceChildren(visibilityBadge(visibility, { provider }), textSpan(visibility === 'internal'
-        ? ' Só pessoas da sua empresa leem. Provedores nunca veem.'
-        : provider ? ' A empresa compradora lê. Outros provedores não veem.' : ' Todos os provedores convidados para esta solicitação leem.'));
+        ? ' Só pessoas da sua empresa leem. Instituições nunca veem.'
+        : provider ? ' A empresa compradora lê. Outras instituições não veem.' : ' Todas as instituições convidadas para esta solicitação leem.'));
     };
     const controls = el('div', { class: 'composer-controls' });
     if (!provider && !parent) {
@@ -240,7 +240,7 @@ export function collaboration(ctx, rfq, { provider = false } = {}) {
 const EVENT_LABELS = Object.freeze({
   rfq_created: 'criou a solicitação', rfq_open: 'abriu para propostas', rfq_collecting: 'passou a coletar propostas', rfq_comparing: 'encerrou a coleta e iniciou a avaliação',
   rfq_revised: 'publicou uma nova revisão', rfq_decided: 'marcou como decidida', rfq_cancelled: 'cancelou a solicitação', rfq_closed: 'encerrou a solicitação',
-  provider_invited: 'convidou um provedor', invite_accepted: 'aceitou o convite', proposal_submitted: 'enviou proposta', proposal_revised: 'enviou nova versão da proposta',
+  provider_invited: 'convidou uma instituição', invite_accepted: 'aceitou o convite', proposal_submitted: 'enviou proposta', proposal_revised: 'enviou nova versão da proposta',
   approval_requested: 'solicitou aprovação', approval_step_approved: 'aprovou uma etapa', approval_approved: 'concluiu a aprovação', approval_rejected: 'rejeitou a aprovação',
   approval_changes_requested: 'pediu alterações', approval_cancelled: 'cancelou o pedido de aprovação', decision_recorded: 'registrou a decisão',
   contract_registered: 'registrou o contrato', comment_added: 'comentou', renewal_task_created: 'criou tarefa de renovação', renewal_rfq_started: 'iniciou nova concorrência',
@@ -256,7 +256,7 @@ const EVENT_TITLES = Object.freeze({
   proposal_submitted: 'Nova proposta', proposal_revised: 'Proposta revisada', approval_requested: 'Aprovação solicitada', approval_approved: 'Aprovação concluída',
   approval_step_approved: 'Etapa aprovada', approval_rejected: 'Aprovação rejeitada', approval_changes_requested: 'Alterações pedidas', approval_cancelled: 'Pedido de aprovação cancelado',
   decision_recorded: 'Decisão registrada', contract_registered: 'Contrato registrado', rfq_revised: 'Nova revisão', rfq_created: 'Solicitação criada',
-  rfq_open: 'Aberta para propostas', rfq_collecting: 'Coleta reaberta', rfq_comparing: 'Coleta encerrada', rfq_cancelled: 'Solicitação cancelada', provider_invited: 'Provedor convidado',
+  rfq_open: 'Aberta para propostas', rfq_collecting: 'Coleta reaberta', rfq_comparing: 'Coleta encerrada', rfq_cancelled: 'Solicitação cancelada', provider_invited: 'Instituição convidada',
   invite_accepted: 'Convite aceito', comment_added: 'Comentário', renewal_task_created: 'Renovação em atenção', renewal_milestone_reached: 'Marco de renovação',
   renewal_rfq_started: 'Nova concorrência de renovação', rfq_demand_updated: 'Demanda atualizada', rfq_demand_updated_after_open: 'Demanda alterada após abertura',
   document_uploaded: 'Documento anexado', document_version_added: 'Nova versão de documento', document_removed: 'Documento removido',

@@ -14,7 +14,7 @@ const DEMO_BUILD = typeof __ARANDU_DEMO__ !== 'undefined' && __ARANDU_DEMO__ ===
 const REVENUE_BANDS = [['ate_360k', 'Até R$ 360 mil'], ['360k_4_8m', 'R$ 360 mil a R$ 4,8 milhões'], ['4_8m_30m', 'R$ 4,8 a R$ 30 milhões'], ['30m_300m', 'R$ 30 a R$ 300 milhões'], ['acima_300m', 'Acima de R$ 300 milhões']];
 const PREFERENCE_TYPES = [['approval_requested', 'Aprovação solicitada a mim'], ['approval_approved', 'Aprovação concluída'], ['approval_rejected', 'Aprovação rejeitada'],
   ['approval_changes_requested', 'Alterações pedidas'], ['proposal_received', 'Nova proposta recebida'], ['proposal_revised', 'Proposta revisada'], ['mention', 'Menções'],
-  ['comment', 'Comentários de provedores'], ['renewal_due', 'Renovação de contrato'], ['task_assigned', 'Tarefa atribuída'],
+  ['comment', 'Comentários de instituições'], ['renewal_due', 'Renovação de contrato'], ['task_assigned', 'Tarefa atribuída'],
   ['policy_exception_requested', 'Exceção de política para decidir'], ['policy_exception_decided', 'Exceção de política decidida'],
   ['economic_mission_proposed', 'Missão econômica para decidir'], ['economic_mission_decided', 'Missão econômica que propus foi decidida'],
   ['economic_mission_closed', 'Missão econômica encerrada']];
@@ -147,7 +147,7 @@ export async function settings(ctx) {
   }
 
   if (entities.available) {
-    add('governanca', 'scorecards', 'Scorecards de provedores', 'Critérios e pesos definidos pela sua empresa para avaliar provedores. Versionados; o Arandu não fornece nota própria.', async () => { await need('relationship'); return mods.relationship.scorecardSettings(ctx); });
+    add('governanca', 'scorecards', 'Scorecards de instituições', 'Critérios e pesos definidos pela sua empresa para avaliar instituições. Versionados; o Arandu não fornece nota própria.', async () => { await need('relationship'); return mods.relationship.scorecardSettings(ctx); });
   }
 
   // Preferências de notificação.

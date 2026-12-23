@@ -35,7 +35,7 @@ export async function providers(ctx) {
     list.push(contract);
     liveContracts.set(contract.provider_id, list);
   }
-  const search = el('input', { type: 'search', class: 'input', placeholder: 'Buscar por nome, tipo ou região', 'aria-label': 'Buscar provedor' });
+  const search = el('input', { type: 'search', class: 'input', placeholder: 'Buscar por nome, tipo ou região', 'aria-label': 'Buscar instituição' });
   const count = el('span', { class: 'result-count', role: 'status', 'aria-live': 'polite' });
   const table = el('table', { class: 'data-table provider-table' });
   table.append(el('thead', {}, el('tr', {}, ['Instituição', 'Tipo e região', 'Contratos vigentes', 'Próximo término', 'Processos', 'Verificação'].map((label) => el('th', { scope: 'col', text: label })))));
@@ -48,7 +48,7 @@ export async function providers(ctx) {
     const visible = rows.filter((row) => fold(`${row.name} ${row.region} ${PROVIDER_KINDS[row.kind]}`).includes(term));
     for (const provider of visible) {
       body.append(el('tr', { id: `provider-${provider.id}`, dataset: { entity: 'provider', id: provider.id } }, [
-        el('td', { 'data-label': 'Provedor', class: 'cell-primary' }, relationshipEnabled
+        el('td', { 'data-label': 'Instituição', class: 'cell-primary' }, relationshipEnabled
           ? el('button', { type: 'button', class: 'row-open provider-open', 'aria-label': `Relacionamento com ${provider.name}`, 'aria-haspopup': 'dialog', onclick: () => openRelationship(provider) }, person(provider.name, provider.website?.replace(/^https?:\/\//, '') || null))
           : person(provider.name, provider.website || null)),
         el('td', { 'data-label': 'Tipo e região' }, [textSpan(PROVIDER_KINDS[provider.kind] || 'Tipo não informado'), el('span', { class: 'cell-sub muted small', text: provider.region || 'Região não informada' })]),
@@ -106,12 +106,12 @@ function providerDrawer(ctx) {
   const nameField = field({ label: 'Nome', control: name, required: true });
   form.append(nameField, field({ label: 'Tipo', control: kind }), field({ label: 'Região de atuação', control: region, optionalLabel: true }),
     field({ label: 'Site', control: website, optionalLabel: true, hint: 'Somente https.' }), field({ label: 'Notas internas', control: notes, optionalLabel: true, hint: 'Visíveis apenas para a sua empresa.' }),
-    el('p', { class: 'callout callout-info compact' }, [icon('shield', { size: 14 }), textSpan('O Arandu não afirma que um provedor é regulado sem autoridade, registro, evidência e data de consulta.')]));
+    el('p', { class: 'callout callout-info compact' }, [icon('shield', { size: 14 }), textSpan('O Arandu não afirma que uma instituição é regulada sem autoridade, registro, evidência e data de consulta.')]));
   const save = button('Cadastrar instituição', { variant: 'primary', type: 'submit', iconName: 'check', attrs: { form: 'provider-form' } });
   const dialog = drawer({ title: 'Cadastrar instituição', body: form, footer: [button('Cancelar', { variant: 'ghost', onClick: () => dialog.close() }), save] });
   onSubmit(form, async (event) => {
     event.preventDefault();
-    if (name.value.trim().length < 2) { nameField.setError('Informe o nome do provedor.'); name.focus(); return; }
+    if (name.value.trim().length < 2) { nameField.setError('Informe o nome da instituição.'); name.focus(); return; }
     if (website.value && !/^https:\/\//.test(website.value)) { website.closest('.field').setError('Use um endereço https.'); return; }
     save.disabled = true;
     try {
