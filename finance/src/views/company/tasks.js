@@ -291,6 +291,7 @@ export async function tasks(ctx) {
     }).catch(() => radarSlot.replaceChildren(el('p', { class: 'callout callout-warning compact', role: 'alert', text: 'O radar de prazos não carregou. Recarregue a página para tentar de novo; a lista de tarefas não foi afetada.' })));
   }
   root.append(el('div', { class: 'segmented', role: 'group', 'aria-label': 'Visão das tarefas' }, choices), list, radarSlot);
+  if (!__ARANDU_DEMO__ || ctx.mode !== 'demo') root.firstChild.after(el('p', { class: 'muted small' }, [textSpan('Parcelas e vencimentos da dívida, com 12 meses à frente, ficam no '), el('a', { href: ctx.href('/finance/calendar.html'), text: 'calendário financeiro' }), textSpan('.')]));
   show(location.hash === '#deadline-radar' ? 'radar' : 'lista');
   return root;
 }

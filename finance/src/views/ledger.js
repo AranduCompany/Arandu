@@ -38,14 +38,14 @@ let currentCtx = null;
 const lines = (items = [], cls = null) => items.map((text) => el('p', { class: cls, text: currentCtx ? humanizeText(currentCtx, text) : text }));
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const contractName = (contract) => contract.title
+export const contractName = (contract) => contract.title
   || [contract.provider_name, productLabel(contract.product, { short: true }), contract.ends_on ? `vence ${formatDate(contract.ends_on)}` : ''].filter(Boolean).join(' · ') || 'Contrato sem título';
 
 // Chegada a partir de um contrato (?contrato=): diz de onde a pessoa veio,
 // devolve-a ao contrato e declara o recorte que o servidor de fato aplicou.
 // A API filtra por instituição/entidade, não por contrato: a lista pode ter
 // itens de outros contratos com a mesma instituição, e a tela diz isso.
-function originContext(ctx, { contractId, noun, controls, filters, entities }) {
+export function originContext(ctx, { contractId, noun, controls, filters, entities }) {
   if (!noun || !contractId || !UUID.test(contractId)) return null;
   const contract = (ctx.data.contracts || []).find((row) => row.id === contractId);
   const box = el('aside', { class: 'callout callout-info origin-context', 'aria-label': 'Contrato de origem' });
@@ -70,7 +70,7 @@ function originContext(ctx, { contractId, noun, controls, filters, entities }) {
   return { node: box, update: describe };
 }
 
-export async function ledgerPage(ctx, { resource, title, subtitle, filters, scope = 'Escopo', originNoun = null, detailExtra = null, extraActions = null, openDetail = null }) {
+export async function ledgerPage(ctx, { resource, title, subtitle, filters, scope = 'Escopo', originNoun = null, detailExtra = null, extraActions = null }) {
   currentCtx = ctx;
   const entities = await loadEntities(ctx);
   const params = new URL(location.href).searchParams;
@@ -148,8 +148,6 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
     if (refetch) { refetch = false; await load(); }
   }
   async function detail(id) {
-    // Registro com painel próprio abre nele, com os mesmos formulários do servidor.
-    if (openDetail) return openDetail(id);
     try {
       const d = await ctx.api(`${resource}/detail?${new URLSearchParams({ id, organization_id: ctx.organization.id })}`);
       const body = el('div', { class: 'stack' }, [...lines(d.lines), ...(d.links || []).map((l) => el('p', {}, el('a', { href: l.href, text: l.text }))), ...(d.sections || []).map((s) => card({ title: s.title, body: s.items.length ? el('ol', { class: 'plain-list small' }, s.items.map((text) => textItem(humanizeText(ctx, text)))) : el('p', { class: 'muted', text: s.empty }) }))]);
@@ -163,6 +161,6 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
   }
   const root = el('div', { class: 'stack portfolio' }, [origin?.node, card({ title: scope, body: [grid, button('Aplicar filtros', { onClick: reload })] }), result].filter(Boolean));
   await load();
-  if (params.get('id') && !(openDetail && params.has('painel'))) await detail(params.get('id'));
+  if (params.get('id')) await detail(params.get('id'));
   return root;
 }
