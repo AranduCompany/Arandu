@@ -101,4 +101,4 @@ console.log('Implementation provenance: authorized names, neutral missing refere
 
 assert.match(shown(presentImplementationDetail({ ...context, contracts: [{ id: C1, title: null }] })), /Contrato sem título/);
 assert.match(shown(presentImplementationDetail({ ...context, plan: { ...plan, source_reference: null, template_version: 'unknown', decision_id: id(999) } })), /Decisão indisponível/);
-assert.match(shown(presentImplementationDetail({ ...context, plan: { ...plan, source_reference: null, template_version: 'unknown' } })), /Template indisponível/);
+assert.match(shown(presentImplementationDetail({ ...context, plan: { ...plan, source_reference: null, template_version: 'unknown' } })), /Modelo de marcos indisponível/);

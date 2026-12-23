@@ -7,6 +7,7 @@
 // Docs: docs/FINANCIAL_DATA_GOVERNANCE.md.
 
 import { el, formatDateTime, formatDate, textSpan, textStrong, textItem, plural } from '../core.js';
+import { recordPicker } from './shared/record-picker.js';
 import { button, linkButton, tag, field, emptyState, errorState, loading, toast, confirmDialog, promptDialog, onSubmit, mutedText, toastError } from '../ui.js';
 
 const CLASS_LABEL = {
@@ -22,6 +23,11 @@ const OFFBOARDING_LABEL = {
   retention_window: 'janela de retenção', scheduled_for_deletion: 'exclusão agendada', closed: 'encerrado', cancelled: 'cancelado'
 };
 const SCOPE_LABEL = { organization: 'Organização inteira', retention_class: 'Classe de retenção', legal_entity: 'Entidade', rfq: 'Solicitação', contract: 'Contrato', provider: 'Instituição' };
+
+// O tipo que a busca do espaço usa para cada escopo que aponta para um registro.
+const SEARCH_KIND = { legal_entity: 'entity', rfq: 'rfq', contract: 'contract', provider: 'provider' };
+const holdTitle = (hold) => SEARCH_KIND[hold.scope_type] ? `${SCOPE_LABEL[hold.scope_type]}: ${hold.scope_name || 'nome não disponível'}`
+  : hold.scope_type === 'retention_class' && CLASS_LABEL[hold.scope_class] ? CLASS_LABEL[hold.scope_class] : SCOPE_LABEL[hold.scope_type] || 'Escopo não reconhecido';
 
 function post(ctx, path, body) { return ctx.send(path, body); }
 function bytes(value) { return value >= 1e6 ? `${(value / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round((value || 0) / 1e3))} kB`; }
@@ -126,7 +132,7 @@ function retentionSection(ctx, data, render) {
 function holdSection(ctx, data, render) {
   const holds = data.holds || [];
   const list = holds.length ? el('ul', { class: 'plain-list' }, holds.map((hold) => el('li', { class: 'card' }, el('div', { class: 'card-body stack-sm' }, [
-    el('div', { class: 'policy-head' }, [textStrong(SCOPE_LABEL[hold.scope_type] || hold.scope_type),
+    el('div', { class: 'policy-head' }, [textStrong(holdTitle(hold)),
       tag(hold.status === 'active' ? 'ativo' : 'liberado', hold.status === 'active' ? 'warning' : 'neutral')]),
     el('span', { class: 'small', text: hold.reason }),
     el('span', { class: 'small muted', text: `Criado em ${formatDateTime(hold.created_at)}${hold.reference ? ` · ${hold.reference}` : ''}${hold.released_at ? ` · liberado em ${formatDateTime(hold.released_at)}` : ''}` }),
@@ -139,20 +145,20 @@ function holdSection(ctx, data, render) {
 
   const scope = el('select', { name: 'scope_type' }, ['organization', 'retention_class', 'legal_entity', 'rfq', 'contract', 'provider'].map((key) => el('option', { value: key, text: SCOPE_LABEL[key] })));
   const scopeClass = el('select', { name: 'scope_class' }, (data.summary?.retention_classes || []).map((entry) => el('option', { value: entry.retention_class, text: CLASS_LABEL[entry.retention_class] || entry.retention_class })));
-  const scopeId = el('input', { name: 'scope_id', maxlength: '36', placeholder: 'Identificador do objeto', autocomplete: 'off' });
+  const record = recordPicker(ctx);
   const classField = field({ label: 'Classe', control: scopeClass });
-  const idField = field({ label: 'Identificador', control: scopeId, hint: 'Copie da página do objeto.' });
-  const sync = () => { classField.hidden = scope.value !== 'retention_class'; idField.hidden = ['organization', 'retention_class'].includes(scope.value); };
+  const sync = () => { classField.hidden = scope.value !== 'retention_class'; record.show(['organization', 'retention_class'].includes(scope.value) ? null : SEARCH_KIND[scope.value]); };
   scope.addEventListener('change', sync); sync();
   const reason = el('input', { name: 'reason', maxlength: '1000', required: true, placeholder: 'Ex.: auditoria externa em curso' });
   const ref = el('input', { name: 'reference', maxlength: '120', placeholder: 'Protocolo ou ticket', autocomplete: 'off' });
-  const form = el('form', { class: 'field-grid', novalidate: true }, [field({ label: 'Escopo', control: scope }), classField, idField,
+  const form = el('form', { class: 'field-grid', novalidate: true }, [field({ label: 'Escopo', control: scope }), classField, record.node,
     field({ label: 'Motivo (sem dado pessoal)', control: reason }), field({ label: 'Referência', control: ref, optionalLabel: true }),
     el('div', { class: 'form-actions span-2' }, button('Criar preservação legal', { type: 'submit', size: 'sm', iconName: 'shield' }))]);
   onSubmit(form, async (event) => {
     event.preventDefault();
+    if (!record.node.hidden && !record.value()) { record.require(); return; }
     try {
-      await post(ctx, 'governance/legal-holds', { organization_id: ctx.organization.id, scope_type: scope.value, scope_class: scopeClass.value, scope_id: scopeId.value.trim(), reason: reason.value, reference: ref.value });
+      await post(ctx, 'governance/legal-holds', { organization_id: ctx.organization.id, scope_type: scope.value, scope_class: scopeClass.value, scope_id: record.node.hidden ? '' : record.value(), reason: reason.value, reference: ref.value });
       toast('Preservação legal criada.'); render();
     } catch (error) { toastError(error); }
   });
