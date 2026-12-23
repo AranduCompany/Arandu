@@ -85,7 +85,7 @@ test('comentários com escopo: provedor vê só o que é dele; interno nunca vaz
   await thread.locator('textarea').fill('Nota interna: comparar com a garantia do Horizonte.');
   await thread.getByRole('button', { name: 'Comentar' }).click();
   await expect(thread.locator('.cmt')).toHaveCount(1);
-  await thread.getByRole('radio', { name: 'Visível à instituição' }).click();
+  await thread.getByRole('radio', { name: 'Visível ao provedor' }).click();
   await thread.locator('textarea').fill('Camila, vocês conseguem confirmar a carência de 3 meses?');
   await thread.getByRole('button', { name: 'Comentar' }).click();
   await expect(thread.locator('.cmt[data-scope=provider]')).toHaveCount(1);
