@@ -107,8 +107,9 @@ export async function portfolio(ctx) {
   const manage = ctx.can('edit_profile');
   const context = entityContextSelect(entities, { onChange: () => ctx.rerender() });
   const add = manage ? button('Registrar facility', { variant: 'primary', iconName: 'plus', attrs: { 'data-intent': 'registrar-facility' }, onClick: () => facilityForm(ctx, entities) }) : null;
+  const importSheet = manage ? button('Importar planilha', { iconName: 'download', attrs: { 'data-intent': 'importar-dividas' }, onClick: () => import('./facility-import.js').then((m) => m.openFacilityImport(ctx, entities)) }) : null;
   const addGuarantee = manage ? button('Registrar garantia', { iconName: 'shield', onClick: () => guaranteeForm(ctx, entities, null) }) : null;
-  ctx.header({ title: 'Dívida, limites e garantias', subtitle: 'Visão de procurement e relacionamento, por moeda. Dados registrados pela empresa, com origem e data.', actions: [context, linkButton('Analisar com IA', `/finance/economic-center.html?pergunta=${encodeURIComponent('Faça uma análise da composição do endividamento, da concentração e dos vencimentos desta carteira.')}`, { iconName: 'sparkles' }), addGuarantee, add].filter(Boolean) });
+  ctx.header({ title: 'Dívida, limites e garantias', subtitle: 'Visão de procurement e relacionamento, por moeda. Dados registrados pela empresa, com origem e data.', actions: [context, linkButton('Analisar com IA', `/finance/economic-center.html?pergunta=${encodeURIComponent('Faça uma análise da composição do endividamento, da concentração e dos vencimentos desta carteira.')}`, { iconName: 'sparkles' }), addGuarantee, importSheet, add].filter(Boolean) });
   const root = el('div', { class: 'stack portfolio' }, loading('Carregando portfólio…'));
   let horizon = 12;
   const shocks = { cdi: 1 };
@@ -126,7 +127,7 @@ export async function portfolio(ctx) {
     const facilities = result.facilities.filter((row) => inContext(entities, row));
     const guarantees = result.guarantees.filter((row) => inContext(entities, row));
     if (!result.facilities.length && !result.guarantees.length) {
-      return [emptyState({ title: 'Nenhuma facility registrada', iconName: 'layers', text: 'Registre empréstimos, linhas e limites atuais com a origem de cada dado. O Arandu organiza vencimentos, limites e concentração; não calcula juros nem substitui a contabilidade.', action: add })];
+      return [emptyState({ title: 'Nenhuma facility registrada', iconName: 'layers', text: 'Registre empréstimos, linhas e limites atuais com a origem de cada dado. O Arandu organiza vencimentos, limites e concentração; não calcula juros nem substitui a contabilidade.', action: add ? [importSheet, add] : null })];
     }
     const filtered = facilities.length !== result.facilities.length;
     const out = [];

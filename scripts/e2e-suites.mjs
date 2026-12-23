@@ -35,6 +35,7 @@ export const PRODUCT_E2E = Object.freeze([
   "tests/e2e/finance-covenants.spec.js",
   "tests/e2e/finance-economic-impact.spec.js",
   "tests/e2e/finance-economic-report.spec.js",
+  "tests/e2e/finance-facility-import.spec.js",
   "tests/e2e/finance-economic-center.spec.js",
   "tests/e2e/finance-economic-missions.spec.js",
   "tests/e2e/finance-economic-divergence-mission.spec.js",
