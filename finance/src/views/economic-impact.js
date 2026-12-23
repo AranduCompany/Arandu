@@ -391,7 +391,7 @@ export async function economicImpact(ctx) {
     }
 
     if (!e.eligible.length && !e.incomplete.length && !e.excluded.length) {
-      body.push(emptyState({ title: 'Nenhuma exposição ao DI nesta data', iconName: 'layers', text: 'Não há facility em CDI registrada até a data de corte. Isto não é um zero de impacto: é ausência de exposição registrada.' }));
+      body.push(emptyState({ title: 'Nenhuma exposição ao DI nesta data', iconName: 'layers', text: 'Não há operação em CDI registrada até a data de corte. Isto não é um zero de impacto: é ausência de exposição registrada.' }));
     }
     return card({ title: 'Exposições ao CDI', body });
   }

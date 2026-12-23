@@ -19,13 +19,13 @@ export function relationshipContext(ctx, detail) {
   const href = path => ctx.href(path);
   const quickLinks = [['fees', 'Tarifas e cobranças'], ['covenants', 'Obrigações e covenants'], ['opportunities', 'Renovações e oportunidades'], ['qualifications', 'Qualificação'], ['performance', 'Performance'], ['spend', 'Spend']];
   return el('div', { class: 'stack relationship-context' }, [
-    mutedText(`Recorte autorizado: contratos carregados por página; até 200 facilities e 500 convites, propostas e solicitações; 2.000 fotografias de saldo. Os indicadores e o mapa descrevem o recorte inicial, não o histórico completo. As listas de contratos e tarefas permitem carregar mais. Cadastro ${provider.verification_state === 'EVIDENCIA_REGISTRADA' ? 'com evidência registrada; não é atestação de regularidade' : 'sem verificação registrada'}.`),
+    mutedText(`Recorte autorizado: contratos carregados por página; até 200 operações e 500 convites, propostas e solicitações; 2.000 fotografias de saldo. Os indicadores e o mapa descrevem o recorte inicial, não o histórico completo. As listas de contratos e tarefas permitem carregar mais. Cadastro ${provider.verification_state === 'EVIDENCIA_REGISTRADA' ? 'com evidência registrada; não é atestação de regularidade' : 'sem verificação registrada'}.`),
     section('Contratos e condições', contracts, contract => el('li', {}, [el('a', { href: href(`/finance/contracts.html?abrir=contrato#contract-${contract.id}`), text: contract.title || [CONTRACT_CATEGORIES[contract.product] || (contract.product ? productLabel(contract.product) : ''), contract.ends_on ? `vence ${date(contract.ends_on)}` : ''].filter(Boolean).join(' · ') || 'Contrato sem título' }), el('p', { class: 'small muted', text: `${CONTRACT_STATUS[contract.status]?.label || 'Estado não informado'} · início ${date(contract.starts_on)} · término ${date(contract.ends_on)}. Abra o contrato para condições, versões, obrigações e renovação.` })]), 'Nenhum contrato disponível neste recorte.'),
-    section('Facilities e limites', facilities, facility => {
+    section('Operações e limites', facilities, facility => {
       const balance = balances.get(facility.id);
       return el('li', {}, [el('a', { href: href(`/finance/portfolio.html#facility-${facility.id}`), text: facility.name }), el('p', { class: 'small', text: `${FACILITY_KINDS[facility.kind] || 'Facility'} · ${facility.currency} · limite aprovado ${amount(facility.approved_limit, facility.currency)} · vencimento ${date(facility.maturity_on)}` }),
         el('p', { class: 'small muted', text: balance ? `Fotografia de ${date(balance.as_of)}: dívida ${amount(balance.outstanding_amount, facility.currency)} · limite utilizado ${amount(balance.used_limit_amount, facility.currency)}. Origem: ${balance.source_reference || 'referência não informada'}. Informação histórica; não é saldo atual nem conciliação bancária.` : 'Saldo e utilização não registrados neste recorte. Ausência não é zero.' })]);
-    }, 'Nenhuma facility disponível neste recorte.'),
+    }, 'Nenhuma operação disponível neste recorte.'),
     section('Solicitações, convites e propostas', rfqs, rfq => {
       const invites = (detail.invites || []).filter(row => row.rfq_id === rfq.id);
       const proposals = (detail.proposals || []).filter(row => row.rfq_id === rfq.id);
@@ -120,7 +120,7 @@ export function relationshipCoverage(detail) {
     ['Contratos', detail.contracts, 'recorded', pages.contracts],
     ['Tarefas abertas', detail.tasks, 'recorded', pages.tasks],
     ['Solicitações e propostas', detail.rfqs, 'recorded', null],
-    ['Facilities e limites', detail.facilities, 'declared', null],
+    ['Operações e limites', detail.facilities, 'declared', null],
     ['Saldos e utilização', detail.balances, 'snapshot', null],
     ['Questões e follow-ups', detail.issues, 'recorded', null],
     ['Histórico', detail.timeline, 'recorded', null]

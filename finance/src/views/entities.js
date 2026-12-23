@@ -7,7 +7,7 @@ import { graphContextCard } from './graph-context.js';
 // contexto nunca amplia acesso. Sem entidades cadastradas (ou num transporte
 // que não as conhece), tudo continua funcionando como antes.
 
-import { el, icon, formatDate, textSpan, textStrong } from '../core.js';
+import { el, icon, formatDate, plural, textSpan, textStrong } from '../core.js';
 import { card, button, tag, field, emptyState, errorState, loading, toast, confirmDialog, person, drawer, onSubmit, mutedText, toastError } from '../ui.js';
 import { entityLabel, entityTree } from '../../../lib/finance/entities.mjs';
 
@@ -120,25 +120,24 @@ export function entitySummaryCard(ctx) {
   ctx.api(`entity-summary?organization_id=${ctx.orgId}`).then((result) => {
     const rows = result.rows || [];
     if (!rows.length) { box.replaceChildren(emptyState({ title: 'Nenhuma entidade no seu escopo', compact: true, iconName: 'building' })); return; }
-    const table = el('table', { class: 'data-table entity-summary-table' });
-    table.append(el('thead', {}, el('tr', {}, ['Entidade', 'Moeda', 'Processos em aberto', 'Decididos', 'Contratos ativos', 'Aviso prévio em até 30 dias', 'Próximo vencimento']
-      .map((label) => el('th', { scope: 'col', text: label })))));
+    const cell = (label, content, attrs = {}) => el('td', { 'data-label': label, ...attrs }, content);
+    const table = el('table', { class: 'data-table pair-table entity-summary-table' });
+    table.append(el('thead', {}, el('tr', {}, [['Entidade'], ['Processos'], ['Contratos ativos', 'num'], ['Aviso prévio em 30 dias', 'num'], ['Próximo vencimento'], ['Relações', 'sr-only']]
+      .map(([label, kind]) => el('th', { scope: 'col', ...(kind === 'num' ? { class: 'num' } : {}) }, kind === 'sr-only' ? el('span', { class: 'sr-only', text: label }) : textSpan(label))))));
     const body = el('tbody');
     for (const row of rows) {
       body.append(el('tr', { class: row.depth ? 'entity-child' : '' }, [
-        el('td', { 'data-label': 'Entidade', class: 'cell-primary' }, [textSpan(`${row.depth ? '— ' : ''}${row.label}`), row.status === 'archived' ? tag('arquivada') : null, row.key !== 'group' ? button('Relações', { size: 'sm', onClick: () => drawer({ title: row.label, body: graphContextCard(ctx, { type: 'entity', id: row.key }) }) }) : null]),
-        el('td', { 'data-label': 'Moeda', text: row.currency || '—' }),
-        el('td', { 'data-label': 'Processos em aberto', text: String(row.rfqs_open) }),
-        el('td', { 'data-label': 'Decididos', text: String(row.rfqs_decided) }),
-        el('td', { 'data-label': 'Contratos ativos', text: String(row.contracts_active) }),
-        el('td', { 'data-label': 'Aviso prévio em até 30 dias', class: row.contracts_notice_due ? 'urgent' : '', text: String(row.contracts_notice_due) }),
-        el('td', { 'data-label': 'Próximo vencimento', text: row.next_contract_end ? formatDate(row.next_contract_end) : '—' })
+        cell('Entidade', [textStrong(row.label), row.currency ? el('span', { class: 'row-sub', text: row.currency }) : null, row.status === 'archived' ? tag('arquivada') : null], { class: 'cell-primary' }),
+        cell('Processos', textSpan(`${row.rfqs_open} em aberto · ${plural(row.rfqs_decided, 'decidido', 'decididos')}`)), cell('Contratos ativos', textSpan(row.contracts_active), { class: 'num' }),
+        cell('Aviso prévio em 30 dias', textSpan(row.contracts_notice_due), { class: row.contracts_notice_due ? 'num urgent' : 'num' }),
+        cell('Próximo vencimento', textSpan(row.next_contract_end ? formatDate(row.next_contract_end) : '—')),
+        el('td', { class: 'num' }, row.key === 'group' ? null : button('Relações', { size: 'sm', variant: 'ghost', attrs: { 'aria-label': `Relações de ${row.label}` }, onClick: () => drawer({ title: row.label, body: graphContextCard(ctx, { type: 'entity', id: row.key }) }) }))
       ]));
     }
     table.append(body);
     box.replaceChildren(el('div', { class: 'table-scroll' }, table), mutedText(`${result.definition}${result.truncated ? ' Lista truncada em 5.000 registros.' : ''}`));
   }).catch((error) => box.replaceChildren(errorState({ error })));
-  return card({ title: 'Consolidado por entidade', subtitle: 'Somente o que o seu escopo permite ler. Unidades aparecem abaixo da entidade legal.', body: [box, graphContextCard(ctx, { type: 'organization', id: ctx.organization.id })], className: 'entity-summary' });
+  return card({ title: 'Consolidado por entidade', subtitle: 'Só o que o seu acesso permite ler. Unidades aparecem abaixo da entidade legal.', body: [box, graphContextCard(ctx, { type: 'organization', id: ctx.organization.id })], className: 'entity-summary' });
 }
 
 /** Seção de Configurações: entidades, moeda base e escopo dos membros. */

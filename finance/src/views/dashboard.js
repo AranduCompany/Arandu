@@ -2,7 +2,7 @@
 // Painel: começa pelo que precisa da pessoa agora, não por números.
 
 import { greeting, el, icon, todayIso, daysUntil, relativeDays, plural, formatDate, formatDateTime, productLabel, demandHeadline, RFQ_STATUS, timeAgo, money, renewalStage, textSpan, textStrong } from '../core.js';
-import { card, disclosureHead, pill, linkButton, emptyState, person, progress, button, toast, mutedText } from '../ui.js';
+import { card, disclosureHead, pill, linkButton, emptyState, person, progress, button, tabs, toast, mutedText } from '../ui.js';
 import { memberName } from './shared/people.js';
 import { currentStep, approvalSummaryLine, isViewerTurn } from './shared/approvals.js';
 import { eventTitle } from './shared/collaboration.js';
@@ -18,6 +18,8 @@ const sourceOf = (item) => (S ? S.sourceOf(item) : 'negotiation');
 // Pendências visíveis antes de "Mostrar mais" (Constitution §1.3: uma próxima ação clara).
 const FIRST_ITEMS = 5;
 const FIRST_TASKS = 3;
+// Linhas por aba de acompanhamento; a lista completa fica a um clique, na página própria.
+const PANE_ROWS = 6;
 const PIPELINE = [['draft', 'Rascunho'], ['open', 'Aberta'], ['collecting', 'Em coleta'], ['comparing', 'Em avaliação'], ['decided', 'Decidida'], ['contracted', 'Contratada']];
 
 
@@ -169,7 +171,7 @@ export function contractGaps(contract) {
  * prazo já usados na ordenação. Não é pontuação nem recomendação.
  */
 export function priorityReason(item) {
-  if (item.rank === 0) return 'Sua vez de decidir na aprovação';
+  if (item.rank === 0) return 'Sua vez de decidir';
   if (Number.isFinite(item.due)) {
     if (item.due < 0) return `Prazo vencido há ${plural(-item.due, 'dia', 'dias')}`;
     if (item.due === 0) return 'Prazo hoje';
@@ -258,10 +260,8 @@ function actionRow(item, ctx = null) {
   const row = el('li', { class: `action-row tone-${item.tone}`, dataset: { source: sourceOf(item) } }, [
     el('span', { class: 'action-icon' }, icon(item.icon, { size: 16 })),
     el('div', { class: 'action-text' }, [
-      el('span', { class: 'action-kind', text: item.kind }),
       el('a', { class: 'action-title stretched', href: item.href, text: item.title }),
-      el('span', { class: 'action-detail', text: item.detail }),
-      item.secondary ? el('a', { class: 'action-secondary small', href: item.secondary.href, text: item.secondary.label }) : null,
+      el('span', { class: 'action-detail' }, [el('span', { class: 'action-kind', text: item.kind }), textSpan(item.detail), item.secondary ? ' ' : null, item.secondary ? el('a', { class: 'action-secondary', href: item.secondary.href, text: item.secondary.label }) : null].filter(Boolean)),
       status
     ].filter(Boolean)),
     el('span', { class: `action-why${item.due < 0 ? ' is-late' : ''}` }, [el('span', { class: 'sr-only', text: 'Por que aqui: ' }), textSpan(priorityReason(item))]),
@@ -286,12 +286,18 @@ export async function dashboard(ctx) {
     // Entrada por objetivo: um único primário; cada intenção leva ao fluxo existente.
     actions: [button('Consultas', { iconName: 'search', attrs: { 'data-intent': 'consultas' }, onClick: () => import('./guided-queries.js').then((m) => m.openGuidedQueries(ctx)) }), startButton(ctx)].filter(Boolean)
   });
-  const approvals = await ctx.loadApprovals();
+  // Leituras independentes partem juntas: a página espera a mais lenta, não a soma delas.
+  // Sinais (Central 360°): compromissos comerciais e revisões de tarifa entram na mesma fila.
+  const [approvals, editor, signals, entities] = await Promise.all([
+    ctx.loadApprovals(),
+    ctx.can('create_rfq') ? ctx.api(`rfq-editor?organization_id=${ctx.orgId}`).catch(() => null) : null,
+    crossModuleSignals(ctx).catch(() => ({ items: [], failed: ['Relacionamentos', 'Tarifas'], unavailable: [] })),
+    loadEntities(ctx)
+  ]);
   const items = actionItems(ctx, approvals);
   // Rascunho do assistente ainda não criado: sem isso, quem sai no meio só
   // reencontra o que digitou abrindo "Nova solicitação" por acaso.
-  if (ctx.can('create_rfq')) {
-    const editor = await ctx.api(`rfq-editor?organization_id=${ctx.orgId}`).catch(() => null);
+  if (editor) {
     const payload = editor?.draft?.payload;
     if (payload && (payload.title || payload.product)) {
       items.push({ rank: 2, tone: 'neutral', icon: 'edit', kind: 'Rascunho em edição', title: `Continuar: ${payload.title || 'nova solicitação sem título'}`,
@@ -300,8 +306,6 @@ export async function dashboard(ctx) {
     }
   }
 
-  // Central 360°: compromissos comerciais e revisões de tarifa entram na mesma fila.
-  const signals = await crossModuleSignals(ctx).catch(() => ({ items: [], failed: ['Relacionamentos', 'Tarifas'], unavailable: [] }));
   items.push(...signals.items);
   if (S) S.sortSignals(items);
 
@@ -376,15 +380,7 @@ export async function dashboard(ctx) {
   attention.append(items.length ? el('div', {}, [list, rest, filtered].filter(Boolean)) : approvalsMissing || signalsMissing ? mutedText('Os demais itens (prazos, renovações e tarefas) não pedem ação agora.') : emptyState({ title: 'Tudo em dia', text: ctx.can('create_rfq') ? 'Nenhuma aprovação, prazo ou renovação exige ação. Que tal estruturar a próxima necessidade?' : 'Nenhuma aprovação aguarda você.', iconName: 'checkCircle',
     action: ctx.can('create_rfq') ? linkButton('Nova solicitação', ctx.href('/finance/new-rfq.html'), { iconName: 'plus' }) : null }));
 
-  // Resumo discreto: contagens reais, nenhuma estimativa de economia.
-  const active = rfqs.filter((rfq) => ['open', 'collecting', 'comparing'].includes(rfq.status));
-  const proposals = rfqs.reduce((sum, rfq) => sum + (rfq.proposals || []).length, 0);
   const contracts = (data.contracts || []).filter((row) => ['active', 'renewing'].includes(row.status));
-  // Cada contagem leva à lista que a explica: número sem consequência não entra (Constitution §2).
-  const summary = el('dl', { class: 'summary-strip', 'aria-label': 'Resumo' }, [
-    ['Concorrências ativas', active.length, '/finance/rfqs.html'], ['Propostas recebidas', proposals, '/finance/proposals.html'],
-    ['Aguardando aprovação', approvals.filter((row) => row.status === 'pending').length, '/finance/approvals.html'], ['Contratos vigentes', contracts.length, '/finance/contracts.html']
-  ].map(([label, value, path]) => el('div', { class: 'summary-item' }, [el('dt', { text: label }), el('dd', {}, el('a', { class: 'summary-link', href: ctx.href(path), text: String(value), 'aria-label': `${label}: ${value}. Abrir lista` }))])));
 
   // Pipeline clicável.
   const pipeline = el('ol', { class: 'pipeline', 'aria-label': 'Solicitações por etapa' });
@@ -412,15 +408,20 @@ export async function dashboard(ctx) {
         : el('span', { class: `process-deadline${daysUntil(rfq.response_deadline) !== null && daysUntil(rfq.response_deadline) <= 2 ? ' urgent' : ''}`, text: rfq.response_deadline ? relativeDays(rfq.response_deadline) : 'sem prazo' })
     ]);
   }));
-  const pipelineCard = card({ title: 'Concorrências em andamento', subtitle: 'Da abertura à avaliação, com prazo e respostas.',
+  // Contagens que levam à lista que as explica: número sem consequência não entra (Constitution §2).
+  const received = rfqs.reduce((sum, rfq) => sum + (rfq.proposals || []).length, 0);
+  const pending = approvals.filter((row) => row.status === 'pending').length;
+  const totals = [received ? [plural(received, 'proposta recebida', 'propostas recebidas'), '/finance/proposals.html'] : null, pending ? [`${pending} aguardando aprovação`, '/finance/approvals.html'] : null].filter(Boolean);
+  const pipelineCard = () => card({ title: 'Concorrências em andamento', subtitle: 'Da abertura à avaliação, com prazo e respostas.',
     actions: [linkButton('Ver todas', ctx.href('/finance/rfqs.html'), { variant: 'ghost', size: 'sm', iconName: 'arrowRight' })],
     body: [inFlight.length ? processes : emptyState({ title: 'Nenhuma concorrência em andamento', text: 'Solicitações abertas aparecem aqui com prazo e número de respostas.', compact: true,
       action: ctx.can('create_rfq') ? linkButton('Nova solicitação', ctx.href('/finance/new-rfq.html'), { variant: 'secondary', size: 'sm', iconName: 'plus' }) : null }),
+      totals.length ? el('p', { class: 'pane-links' }, totals.map(([text, path]) => el('a', { class: 'link-button', href: ctx.href(path), text }))) : null,
       // Contagem por etapa é consulta, não tarefa: fica sob demanda.
-      el('details', { class: 'pipeline-more' }, [el('summary', { text: 'Ver solicitações por etapa' }), pipeline])] });
+      el('details', { class: 'pipeline-more' }, [el('summary', { text: 'Ver solicitações por etapa' }), pipeline])].filter(Boolean) });
 
   // Contratos: próximos marcos.
-  const upcoming = contracts.sort((a, b) => String(a.review_from).localeCompare(String(b.review_from))).slice(0, 3);
+  const upcoming = contracts.sort((a, b) => String(a.review_from).localeCompare(String(b.review_from))).slice(0, PANE_ROWS);
   const contractList = el('ul', { class: 'mini-list', role: 'list' }, upcoming.map((contract) => {
     const days = daysUntil(contract.ends_on);
     const stage = renewalStage(contract);
@@ -436,14 +437,15 @@ export async function dashboard(ctx) {
       el('span', { class: `mini-side${inWindow ? ' warn' : ''}`, text: days === null ? '—' : days === 0 ? 'vence hoje' : days === 1 ? 'vence amanhã' : days < 0 ? 'vencido' : `vence em ${days} dias` })
     ]);
   }));
-  const contractsCard = card({ title: 'Contratos e renovações', actions: [linkButton('Contratos', ctx.href('/finance/contracts.html'), { variant: 'ghost', size: 'sm', iconName: 'arrowRight' })],
+  const contractsCard = () => card({ title: 'Contratos e renovações', subtitle: contracts.length > upcoming.length ? `Os ${upcoming.length} próximos de ${contracts.length} contratos vigentes.` : null, actions: [linkButton('Contratos', ctx.href('/finance/contracts.html'), { variant: 'ghost', size: 'sm', iconName: 'arrowRight' })],
     // Primeiro valor (§35.10): contrato que a empresa já tem entra sem concorrência.
     body: upcoming.length ? contractList : emptyState({ title: 'Nenhum contrato vigente', text: 'Registre um contrato que a empresa já tem ou feche uma concorrência: vencimento, aviso prévio e renovação passam a ser acompanhados aqui.', compact: true,
       action: ctx.can('create_rfq') ? linkButton('Registrar contrato existente', ctx.href('/finance/contracts.html?acao=registrar-contrato'), { size: 'sm', iconName: 'plus' }) : null }) });
 
   // Tarefas com conclusão rápida. O que já está em "Precisa de você" não se repete aqui.
   const listed = new Set(items.map((item) => item.taskId).filter(Boolean));
-  const tasks = (data.tasks || []).filter((task) => !listed.has(task.id)).slice(0, 5);
+  const openTasks = (data.tasks || []).filter((task) => !listed.has(task.id));
+  const tasks = openTasks.slice(0, PANE_ROWS);
   const taskList = el('ul', { class: 'mini-list', role: 'list' });
   // Mesma regra do banco (fin_task_edit): leitor acompanha, não conclui.
   const canEdit = TASK_EDITORS.includes(ctx.viewer?.role);
@@ -469,7 +471,7 @@ export async function dashboard(ctx) {
     ]), el('span', { class: `mini-side${days !== null && days < 0 ? ' danger' : ''}`, text: days === null ? '' : relativeDays(task.due_on) })]);
     taskList.append(row);
   }
-  const tasksCard = card({ title: listed.size ? 'Outras tarefas' : 'Tarefas', actions: [linkButton('Radar de prazos', ctx.href('/finance/tasks.html#deadline-radar'), { variant: 'ghost', size: 'sm', iconName: 'calendar' }), linkButton('Todas', ctx.href('/finance/tasks.html'), { variant: 'ghost', size: 'sm', iconName: 'arrowRight' })],
+  const tasksCard = () => card({ title: listed.size ? 'Outras tarefas' : 'Tarefas', subtitle: openTasks.length > tasks.length ? `As ${tasks.length} mais próximas entre ${openTasks.length} da equipe${(data.tasks || []).length >= 100 ? ', das 100 carregadas' : ''}.` : null, actions: [linkButton('Radar de prazos', ctx.href('/finance/tasks.html#deadline-radar'), { variant: 'ghost', size: 'sm', iconName: 'calendar' }), linkButton('Todas', ctx.href('/finance/tasks.html'), { variant: 'ghost', size: 'sm', iconName: 'arrowRight' })],
     body: tasks.length ? taskList : emptyState({ title: listed.size ? 'Nenhuma outra tarefa aberta' : 'Nenhuma tarefa aberta', text: listed.size ? 'As tarefas com prazo próximo estão em "Precisa de você".' : undefined, compact: true, iconName: 'checkCircle' }) });
 
   // Aguardando outras pessoas: aprovações na vez de outro aprovador e convites
@@ -483,11 +485,11 @@ export async function dashboard(ctx) {
     });
   const waitingInstitutions = (S ? S.waitingOnInstitutions(rfqs, todayIso()) : []).map((row) => ({ ...row, icon: 'send' }));
   const waiting = [...waitingApprovals, ...waitingInstitutions];
-  const waitingCard = waiting.length ? card({ title: 'Aguardando outras pessoas', id: 'aguardando-terceiros', subtitle: 'Aprovações na vez de outro aprovador e convites ainda sem resposta.',
-    body: [el('ul', { class: 'mini-list', role: 'list' }, waiting.slice(0, 5).map((row) => el('li', { class: 'mini-row', dataset: { waiting: row.icon === 'send' ? 'institution' : 'approval' } }, [
+  const waitingCard = () => card({ title: 'Aguardando outras pessoas', id: 'aguardando-terceiros', subtitle: 'Aprovações na vez de outro aprovador e convites ainda sem resposta.',
+    body: [el('ul', { class: 'mini-list', role: 'list' }, waiting.slice(0, PANE_ROWS).map((row) => el('li', { class: 'mini-row', dataset: { waiting: row.icon === 'send' ? 'institution' : 'approval' } }, [
       el('span', { class: 'mini-icon tone-neutral' }, icon(row.icon, { size: 14 })),
       el('div', { class: 'mini-main' }, [el('a', { class: 'mini-title stretched', href: ctx.href(row.href), text: row.title }), el('span', { class: 'mini-meta', text: row.detail })])
-    ]))), waiting.length > 5 ? mutedText(`Mais ${plural(waiting.length - 5, 'item', 'itens')} em Aprovações e Solicitações.`) : null].filter(Boolean) }) : null;
+    ]))), waiting.length > PANE_ROWS ? mutedText(`Mais ${plural(waiting.length - PANE_ROWS, 'item', 'itens')} em Aprovações e Solicitações.`) : null].filter(Boolean) });
 
   // Atividade recente da organização.
   const feed = el('ol', { class: 'activity compact' }, el('li', { class: 'muted', text: 'Carregando…' }));
@@ -518,27 +520,25 @@ export async function dashboard(ctx) {
     disclosureHead('Atividade recente da empresa', ''), feed]);
   let feedLoaded = false;
   activity.addEventListener('toggle', () => { if (activity.open && !feedLoaded) { feedLoaded = true; loadFeed(); } });
-  const activityCard = activity;
 
-  // Consolidado por entidade: só aparece quando o grupo tem entidades.
-  const entities = await loadEntities(ctx);
-  const entityCard = entities.rows.length ? entitySummaryCard(ctx) : null;
-  // Inteligência de valor só no produto real (a demo não simula esses SoR);
-  // carregada sob demanda para não pesar no bundle do Painel.
-  const valueCard = (__ARANDU_DEMO__ && ctx.mode === 'demo') ? null : await import('./executive.js').then((m) => m.executiveSection(ctx, entities)).catch(() => null);
   // Caixa de trabalho canônica (work-intelligence): só com servidor real; o
   // sandbox legado não simula essa API e não ganha capability nova.
   // Carregada sob demanda (orçamento de JS da jornada): o módulo só baixa ao
   // abrir; quem deixou aberta da última vez a reencontra aberta (preferência local).
-  const workCard = (__ARANDU_DEMO__ && ctx.mode === 'demo') ? null : lazyWorkQueue(ctx);
-  root.append(...[attention, workCard, summary].filter(Boolean), el('div', { class: 'dash-grid' }, [
-    // Trabalho antes de painel (Constitution §1.3, guideline §35.8): processos,
-    // renovações e tarefas vêm antes dos indicadores de portfólio. No celular a
-    // coluna lateral desce: a inteligência de valor fica depois dela, em largura
-    // total, para não empurrar renovações e tarefas para o fim da página.
-    el('div', { class: 'dash-main' }, [pipelineCard, tasksCard].filter(Boolean)),
-    el('div', { class: 'dash-side' }, [waitingCard, contractsCard].filter(Boolean))
-  ]), ...[entityCard, valueCard, goalsCard(ctx), activityCard].filter(Boolean));
+  const legacy = __ARANDU_DEMO__ && ctx.mode === 'demo';
+  const workCard = legacy ? null : lazyWorkQueue(ctx);
+  // Acompanhamento em abas: a contagem de cada frente fica à vista e só a que a pessoa abre ocupa a tela.
+  // Trabalho antes de indicador (guideline §35.8): processos, renovações e tarefas primeiro. Consolidado e
+  // inteligência de valor só são lidos do servidor, e o módulo de valor só é baixado, quando a aba abre.
+  const follow = tabs([
+    { id: 'concorrencias', label: 'Concorrências', count: inFlight.length || null, render: pipelineCard },
+    { id: 'renovacoes', label: 'Contratos', count: contracts.length || null, render: contractsCard },
+    { id: 'tarefas', label: 'Tarefas', count: openTasks.length || null, render: tasksCard },
+    waiting.length ? { id: 'aguardando', label: 'Aguardando outros', count: waiting.length, render: waitingCard } : null,
+    entities.rows.length ? { id: 'entidades', label: 'Por entidade', render: () => entitySummaryCard(ctx) } : null,
+    legacy ? null : { id: 'valor', label: 'Valor', render: () => import('./executive.js').then((m) => m.executiveSection(ctx, entities)) }
+  ].filter(Boolean), { label: 'Acompanhamento', initial: inFlight.length || !contracts.length ? 'concorrencias' : 'renovacoes' });
+  root.append(attention, follow.node, el('div', { class: 'disclosure-group' }, [workCard, goalsCard(ctx), activity].filter(Boolean)));
   // Primeiros passos até a primeira solicitação (lista ausente = mostrar; nunca esconder por suposição).
   if (!Array.isArray(ctx.data.rfqs) || !ctx.data.rfqs.length) root.prepend(firstUse(ctx));
   return root;

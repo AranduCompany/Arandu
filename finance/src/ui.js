@@ -498,8 +498,8 @@ export function menu(label, items, { iconName = 'more', visibleLabel = '' } = {}
   const closeMenu = () => { list.hidden = true; trigger.setAttribute('aria-expanded', 'false'); };
   for (const item of items.filter(Boolean)) {
     const entry = item.href
-      ? el('a', { role: 'menuitem', class: 'menu-item', href: item.href }, [icon(item.icon || 'arrowRight'), textSpan(item.label)])
-      : el('button', { type: 'button', role: 'menuitem', class: `menu-item${item.danger ? ' danger' : ''}` }, [icon(item.icon || 'arrowRight'), textSpan(item.label)]);
+      ? el('a', { role: 'menuitem', class: 'menu-item', href: item.href, ...item.attrs }, [icon(item.icon || 'arrowRight'), textSpan(item.label)])
+      : el('button', { type: 'button', role: 'menuitem', class: `menu-item${item.danger ? ' danger' : ''}`, ...item.attrs }, [icon(item.icon || 'arrowRight'), textSpan(item.label)]);
     if (item.onClick) entry.addEventListener('click', () => { closeMenu(); item.onClick(); });
     list.append(entry);
   }

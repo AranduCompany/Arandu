@@ -50,9 +50,9 @@ test('tesouraria: painel → RFQ concluída → propostas → comparação → a
   await expect(page.getByRole('heading', { name: 'Precisa de você' })).toBeVisible();
   await expect(page.locator('#precisa-de-voce')).toContainText('Decidir renovação: Atlas Bank');
   await expect(page.locator('#precisa-de-voce')).not.toContainText('undefined');
-  const summary = page.locator('.summary-strip');
-  await expect(summary).toContainText('Contratos vigentes8');
-  await expect(summary).toContainText('Aguardando aprovação1');
+  await expect(page.getByRole('tab', { name: /^Contratos/ })).toHaveText('Contratos8');
+  await page.getByRole('tab', { name: /^Concorrências/ }).click();
+  await expect(page.getByRole('tabpanel', { name: /^Concorrências/ }).getByRole('link', { name: '1 aguardando aprovação' })).toHaveAttribute('href', /approvals\.html$/);
 
   // RFQ de adquirência concluída: convidados, propostas e versões.
   await openRfq(page, 'Adquirência');

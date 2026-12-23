@@ -275,7 +275,7 @@ const EVENT_TITLES = Object.freeze({
   performance_period_opened: 'Período de performance aberto', performance_measured: 'Performance medida', performance_reviewed: 'Performance revisada',
   fee_schedule_created: 'Tarifa contratada registrada', fee_observation_recorded: 'Tarifa observada registrada', fee_observation_verified: 'Tarifa observada verificada',
   fee_variance_detected: 'Diferença de tarifa identificada', contract_terms_registration: 'Termos do contrato registrados',
-  facility_created: 'Facility registrada', facility_balance_recorded: 'Saldo de facility registrado'
+  facility_created: 'Operação registrada', facility_balance_recorded: 'Saldo de operação registrado'
 });
 /** Título curto para feeds. */
 

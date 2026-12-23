@@ -94,7 +94,8 @@ test('da planilha ao calendário: agrupa por contrato, confere com o saldo e seg
 test('a partir da operação: planilha sem contrato e substituição só entra se a pessoa marcar', async ({ page }) => {
   const calls = await setup(page);
   await page.goto('/finance/portfolio.html');
-  await page.locator(`#facility-${FROTA}`).getByRole('button', { name: 'Cronograma' }).click();
+  await page.getByRole('button', { name: 'Renovação de frota', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Renovação de frota' }).getByRole('button', { name: 'Registrar cronograma' }).click();
   await page.getByRole('dialog', { name: 'Cronograma de Renovação de frota' }).getByRole('button', { name: 'Importar de uma planilha' }).click();
   const dialog = page.getByRole('dialog', { name: 'Importar cronogramas de amortização' });
   await upload(dialog, `Data;Principal\n${br(day(4))};80.000,00`);
@@ -118,7 +119,8 @@ test('a partir da operação: planilha sem contrato e substituição só entra s
 test('sem permissão de registro não há importação', async ({ page }) => {
   await setup(page, { role: 'viewer' });
   await page.goto('/finance/portfolio.html?acao=importar-cronogramas');
-  await expect(page.getByRole('heading', { name: 'Calendário de principal declarado' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Vencimentos' }).click();
+  await expect(page.getByRole('heading', { name: 'Principal declarado por mês' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Importar cronogramas' })).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });

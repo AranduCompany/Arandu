@@ -89,7 +89,7 @@ export function contractOperationsSection(ctx, contract, { manage = false } = {}
   }
   async function register(draft) {
     try {
-      const [{ loadEntities }, { facilityForm }] = await Promise.all([import('../entities.js'), import('../portfolio.js')]);
+      const [{ loadEntities }, { facilityForm }] = await Promise.all([import('../entities.js'), import('../portfolio-forms.js')]);
       facilityForm({ ...ctx, reload: load }, await loadEntities(ctx), null, draft);
     } catch (error) { toastError(error); }
   }

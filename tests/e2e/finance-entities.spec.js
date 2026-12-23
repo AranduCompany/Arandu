@@ -145,7 +145,13 @@ test('quem não é admin vê a estrutura sem controles de administração', asyn
 
 test('painel mostra o consolidado por entidade sem somar moedas', async ({ page }) => {
   await mockSession(page);
+  const reads = [];
+  page.on('request', (request) => { if (request.url().includes('/entity-summary')) reads.push(request.url()); });
   await page.goto('/finance/dashboard.html');
+  // O consolidado só é lido quando a aba abre.
+  await expect(page.getByRole('tab', { name: 'Por entidade' })).toBeVisible();
+  expect(reads).toHaveLength(0);
+  await page.getByRole('tab', { name: 'Por entidade' }).click();
   const summary = page.locator('.entity-summary');
   await expect(summary.getByRole('heading', { name: 'Consolidado por entidade' })).toBeVisible();
   await expect(summary.getByText('Sem soma de valores entre moedas')).toBeVisible();
@@ -173,7 +179,8 @@ test('sem entidades cadastradas a interface segue como antes', async ({ page }) 
   await expect(page.locator('.rfq-table tbody tr')).toHaveCount(4);
   await expect(page.getByLabel('Filtrar por entidade')).toHaveCount(0);
   await page.goto('/finance/dashboard.html');
-  await expect(page.locator('.entity-summary')).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: /^Concorrências/ })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Por entidade' })).toHaveCount(0);
 });
 
 test('limpar filtros zera entidade, produto e ordem e recomeça a leitura sem cursor', async ({ page }) => {

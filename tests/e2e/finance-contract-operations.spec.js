@@ -73,7 +73,7 @@ test('vincular pede confirmação, envia só o vínculo e relê', async ({ page 
 test('registrar operação parte dos termos do contrato e exige o tipo', async ({ page }) => {
   const { section, posts } = await open(page, { reply: empty });
   await section.getByRole('button', { name: 'Registrar operação deste contrato' }).click();
-  const form = page.getByRole('dialog', { name: 'Registrar facility' });
+  const form = page.getByRole('dialog', { name: 'Registrar operação' });
   await expect(form.getByLabel('Principal contratado')).toHaveValue('5000000');
   await expect(form.getByLabel('Referência da origem')).toHaveValue('Contrato 77, versão 2');
   await form.getByRole('button', { name: 'Registrar', exact: true }).click();

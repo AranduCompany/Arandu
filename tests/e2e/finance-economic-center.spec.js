@@ -181,7 +181,7 @@ test('resposta degradada por limite de contexto diz o que foi e o que não foi a
   await expect(report.getByRole('heading',{name:'Analisado',exact:true})).toBeVisible();
   await expect(report.getByRole('heading',{name:'Não analisado',exact:true})).toBeVisible();
   await expect(report.getByText('Impacto de um choque no CDI')).toBeVisible();
-  await expect(report.getByText(/Facilities: não coube/)).toBeVisible();
+  await expect(report.getByText(/Operações de dívida: não coube/)).toBeVisible();
   await expect(report).toContainText('continuam válidos');
   await expect(report).toContainText('nenhuma conclusão foi liberada');
   await expect(report).toContainText('recorte menor');
