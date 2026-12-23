@@ -114,6 +114,22 @@ Cadeia: IPCA observado ou hipótese declarada → operação indexada → regra 
 - **Limites**: simulação sob hipóteses, não reproduz contrato específico fora da convenção; saldo registrado é tratado como já atualizado até sua data; tarifas e custos de transação não entram; sem conversão entre moedas; a soma entre canais só ocorre na ferramenta multifatorial, nas condições acima.
 - **Para o Codex (seed da Demo)**: a operação IPCA/bullet da #467 precisa trazer na versão de contrato os termos acima (`ipca_convention: "ipca_monthly_lag_real_12m_v1"`, `ipca_lag_months`, `ipca_negative_policy`), `amortization`, `payment_schedule: "Mensal; sem carência; pagamento: no fim do período"`, `starts_on`/`maturity_on` com mesmo dia, e um saldo posterior ao último vencimento. Sem esses termos a operação aparece como cobertura insuficiente, que também é um estado válido de demonstração.
 
+### Janela comum de cenários CDI e IPCA
+
+`compare_multifactor_scenarios` usa uma fotografia autorizada da carteira e uma
+única leitura de referência do CDI para todos os choques. Se a cobertura de
+operações CDI mudar entre cenários, o canal fica sem comparação consolidada.
+A tabela de saldos separa indexador e moeda. A soma nominal exige canais sem
+operações em comum em BRL e compõe somente os meses presentes nos dois canais
+em todos os cenários. Cada vencimento distinto de um mês entra na soma.
+
+Quando a soma é válida, `data.aggregation` retorna
+`methodology: multifactor-service-common-months-v2`, `as_of`, `currency`, `months`
+e, por cenário, as diferenças `cdi_delta`, `ipca_delta` e `total_delta` como valores
+decimais em texto. As diferenças usam o primeiro cenário como base. Se a
+interação não puder ser agregada, `data.aggregation` é nulo e as limitações
+constam da cobertura.
+
 ### Escala: o que foi medido e o que fica declarado
 
 Medido com dados **sintéticos** de 100 operações (36 parcelas e 6 pagamentos por operação), no Supabase simulado do teste; é latência de CPU do motor, não de rede, banco nem modelo. Cada ferramenta sem argumento levou até cerca de 30 ms. O que cresce é o tamanho do que o modelo lê:
