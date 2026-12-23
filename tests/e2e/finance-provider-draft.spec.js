@@ -122,7 +122,7 @@ test('histórico do provedor: condições de cada versão enviada, mudanças leg
   await expect(terms).toContainText('Pré-fixado');
   await expect(terms).toContainText('Não informado');
   await expect(history).not.toContainText(/\{|\bpre\b|\bcdi\b|null|undefined|NaN/);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 // Envio da proposta pelo portal, no formato real da API (POST proposals → versão).
@@ -226,7 +226,7 @@ test('nome longo do comprador (buyer_name da #215) cabe no celular estreito e ap
   await mockProvider(page, { assignment: { ...ASSIGNMENT, buyer_name: buyer } });
   await page.goto('/provider/index.html');
   await expect(page.locator('#provider-status')).toContainText(buyer);
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
   for (const node of await page.locator('.opportunity-kicker').all()) {
     expect((await node.innerText()).split(buyer).length - 1).toBeLessThanOrEqual(1);
@@ -240,7 +240,7 @@ test('proposta: quem pediu aparece no topo e no resumo do celular; sem nome, nad
   await page.goto(`/provider/proposal.html?proposal=${PROPOSAL}`);
   await expect(page.locator('.meta-buyer')).toHaveText(`Solicitado por ${buyer}`);
   await expect(page.locator('.demand-peek-title')).toHaveText(`O que ${buyer} pediu`);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   // A barra de envio no celular não cobre o formulário: no máximo 1/5 da tela.
   const bar = await page.locator('.proposal-bar').boundingBox();
   if (page.viewportSize().width < 760) expect(bar.height).toBeLessThanOrEqual(720 / 5 + 8);
@@ -268,7 +268,7 @@ test('caixa da instituição: rascunho separado do que falta responder e frontei
   await expect(page.getByRole('heading', { name: /^Para responder/ })).toHaveCount(0);
   await expect(page.getByRole('note')).toContainText('apenas as suas propostas');
   await expect(page.getByRole('note')).toContainText('nunca aparecem aqui');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 // v3.8: pendências da própria proposta no portal — sem dado da empresa ou de concorrentes.
@@ -313,7 +313,7 @@ test('revisão antiga: erro é explícito, retry recupera os dois snapshots sem 
  await expect(review.locator('.diff-list')).toContainText('2.000.000');
  await expect(page.getByLabel('Valor ofertado (R$)')).toHaveValue('1700000');
  if(process.env.LIFECYCLE_CAPTURE)await page.screenshot({path:`reports/provider-revision-${process.env.LIFECYCLE_CAPTURE}-${testInfo.project.name}.png`});
- expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
 });
 
 test('snapshot antigo não autorizado não vira ausência de alterações',async({page})=>{
@@ -338,7 +338,7 @@ test('lifecycle: instituição recupera proposta autorizada fora da lista sem pe
   await page.getByLabel('Valor ofertado (R$)').fill('935000');
   await expect(page.locator('#proposal-form .save-indicator')).toContainText('Rascunho salvo');
   expect(exact).toBe(1);
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('lifecycle: proposta não autorizada nunca abre formulário de outra instituição',async({page})=>{

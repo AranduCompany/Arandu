@@ -79,7 +79,7 @@ async function mockPassport(page, { role = 'finance_manager', kind = 'BUYER', sn
 }
 
 async function noOverflow(page, label) {
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow, `overflow horizontal em ${label}`).toBeLessThanOrEqual(1);
 }
 
@@ -400,5 +400,5 @@ test('intake: resumo lista obrigatórios em branco, leva ao campo e conta sugest
   await page.locator('#rfq-form').getByLabel('Título da solicitação').fill('Capital de giro com pendências');
   await expect(pending).toHaveAttribute('data-pending', '0');
   await expect(pending).toContainText(/Passport: \d+ sugest/);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });

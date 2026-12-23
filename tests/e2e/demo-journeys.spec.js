@@ -76,7 +76,7 @@ test('abre /demo sem login e deixa claro que é demonstrativo', async ({ page })
   for (const path of ['/demo/finance/rfqs.html', '/demo/finance/contracts.html', '/demo/finance/approvals.html', '/demo/provider/index.html']) {
     await page.goto(path);
     await expect(demoIndicator(page)).toHaveAccessibleName(/Ambiente demonstrativo/);
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, path).toBeLessThanOrEqual(1);
   }
   await expect(page.locator('script[src*="speed-insights"]')).toHaveCount(0);

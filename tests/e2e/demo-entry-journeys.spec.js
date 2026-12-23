@@ -84,22 +84,22 @@ test('visitante entra pela página pública, escreve no próprio workspace, troc
   }, buyer.org.id);
   expect(divergence?.state, 'a Demo semeia uma missão de divergência aguardando decisão').toBe('proposed');
   await page.goto(`/finance/economic-impact.html?entidade=${divergence.entity}&missao=${divergence.mission}`);
-  const review = page.locator('details.mission-item').filter({ hasText: 'Divergência identificada' }).first();
+  const review = page.locator('details.mission-item').filter({ hasText: 'sem estimativa de impacto' }).first();
   await expect(review).toContainText('Diferenças confirmadas', { timeout: 20000 });
   await expect(review).toContainText('A diferença não comprova cobrança indevida, fraude ou inadimplência.');
   await expect(review).not.toContainText('CDI de referência');
   if (process.env.DIVERGENCE_SHOTS_DIR) await page.screenshot({ path: `${process.env.DIVERGENCE_SHOTS_DIR}/real-1-aguardando-decisao.png`, fullPage: true });
   await review.getByRole('button', { name: 'Aprovar esta versão' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Aprovar' }).click();
-  await expect(review.locator('summary').getByText('Aprovada, aguardando execução')).toBeVisible({ timeout: 20000 });
+  await expect(review.locator('> summary').getByText('Aprovada, aguardando execução')).toBeVisible({ timeout: 20000 });
   await review.getByRole('button', { name: 'Executar ação aprovada' }).click();
-  await expect(review.locator('summary').getByText('Concluída: tarefa criada e verificada')).toBeVisible({ timeout: 30000 });
+  await expect(review.locator('> summary').getByText('Concluída: tarefa criada e verificada')).toBeVisible({ timeout: 30000 });
   await expect(review).toContainText('ainda não possui metodologia de medição');
   await expect(review.getByRole('link', { name: 'Abrir a tarefa de revisão' })).toBeVisible();
   if (process.env.DIVERGENCE_SHOTS_DIR) await page.screenshot({ path: `${process.env.DIVERGENCE_SHOTS_DIR}/real-2-concluida.png`, fullPage: true });
   // Persistência só conta depois de recarregar.
   await page.reload();
-  await expect(page.locator('details.mission-item').filter({ hasText: 'Divergência identificada' }).first().locator('summary')).toContainText('Concluída', { timeout: 20000 });
+  await expect(page.locator('details.mission-item').filter({ hasText: 'sem estimativa de impacto' }).first().locator('> summary')).toContainText('Concluída', { timeout: 20000 });
 
   // 3. Outra persona autorizada do MESMO visitante vê o resultado (mesmo workspace).
   await enterAs(page, 'rafael', '**/finance/economic-center.html');

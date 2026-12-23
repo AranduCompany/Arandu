@@ -193,7 +193,7 @@ test('Caixa de Trabalho: pendência de contrato abre o Contract 360 do contrato 
   await expect(link).toHaveAttribute('href', `/finance/contracts.html?abrir=contrato#contract-${C1}`);
   await link.click();
   await expect(page.getByRole('dialog', { name: 'Capital de giro' })).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 // Arandu 9.1 — Caixa de Trabalho recortada por contrato: o recorte vai ao
@@ -215,7 +215,7 @@ test('Caixa de Trabalho por contrato: contract_id no servidor, combinado com sem
   await expect.poll(() => seen.at(-1).get('contract_id')).toBeNull();
   await expect(page).not.toHaveURL(/contrato=/);
   await expect(page.getByText(/Somente tarefas do contrato/)).toHaveCount(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('Contract 360 leva às tarefas do contrato na Caixa de Trabalho', async ({ page }) => {
@@ -236,7 +236,7 @@ test('Contract 360: índice leva à seção sem trocar o endereço do contrato',
   await index.getByRole('button', { name: 'Marcos e obrigações' }).click();
   await expect(dialog.getByRole('heading', { name: 'Marcos e obrigações' })).toBeFocused();
   await expect(page).toHaveURL(new RegExp(`abrir=contrato#contract-${C1}$`));
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('Caixa de Trabalho: tarefa de contrato volta ao relacionamento; vazio no recorte não fala da empresa toda', async ({ page }) => {
@@ -286,7 +286,7 @@ test('plano de renovações agrupa pelo prazo do aviso, mostra tarefas e quem re
   await plan.getByLabel('Plano de renovações: buscar instituição ou contrato').fill('');
   await plan.getByLabel('Plano de renovações: responsável').selectOption('none');
   await expect(plan.locator('[data-contract]')).toHaveCount(1);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('plano de renovações registra tarefa de preparação; resposta incerta reenvia a mesma chave sem duplicar', async ({ page }) => {
@@ -429,7 +429,7 @@ test('central de ações: explica a prioridade, filtra por tipo e assume tarefa 
   await taskRow.getByRole('button', { name: 'Assumir tarefa: Coletar certidões' }).click();
   await expect(taskRow).toContainText('Atribuída a você · confirmada pelo servidor.');
   expect(patches).toEqual([{ organization_id: ORG, task_id: T_FREE, assignee_id: 'u1' }]);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('central de ações: leitor não recebe "Assumir"', async ({ page }) => {
@@ -469,7 +469,7 @@ test('plano de renovações filtra por entidade jurídica e busca, e avisa cober
   await expect(plan.locator('[data-contract]')).toHaveCount(1);
   await plan.getByLabel('Plano de renovações: buscar instituição ou contrato').fill('nada-encontrado');
   await expect(plan).toContainText('Nenhum contrato vigente neste recorte.');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 // Arandu 11.2 — Financial Workspace. API SIMULADA (não é validação hospedada).
@@ -523,7 +523,7 @@ test('11.2 painel: objetivos continuam disponíveis depois da primeira solicita�
   await expect(goals.getByRole('radiogroup', { name: 'O que você quer conseguir primeiro?' })).toBeVisible();
   await page.reload();
   await expect(page.locator('#objetivos')).toHaveAttribute('open', '');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 // Arandu 11.3 — semântica canônica do aviso prévio (renewalStage): nulo é

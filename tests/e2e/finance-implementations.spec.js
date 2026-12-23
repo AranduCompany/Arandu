@@ -26,7 +26,7 @@ test('aceite exige confirmação humana e envia versão do plano',async({page})=
 test('viewer consulta estado e evidência sem poder aceitar',async({page})=>{
  await setup(page,'viewer');await page.goto(`/finance/implementations.html?id=${ID}`);
  await expect(page.getByRole('dialog').getByText(/Pronta para aceite/)).toBeVisible();await expect(page.getByRole('button',{name:'Registrar aceite de go-live'})).toHaveCount(0);
- expect(await page.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth)).toBeLessThanOrEqual(1);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 test('detalhe composto no servidor não mostra identificador nem instante ISO: contrato pelo nome, data legível, pessoa sem nome neutra',async({page})=>{
  const DEC='00000000-0000-4000-8000-0000000000d7',GHOST='00000000-0000-4000-8000-0000000000e9';
@@ -105,5 +105,5 @@ test('lista de implantação: no celular, cada valor aparece com o seu rótulo',
   const label=await row.locator('td[data-label="Estado"]').evaluate(n=>getComputedStyle(n,'::before').content);
   expect(label).toContain('Estado');
  }
- expect(await page.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth)).toBeLessThanOrEqual(1);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });

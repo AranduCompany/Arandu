@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { missionOrigin, missionPriority, missionStages, closedReasonText, executeReasonText, missionActions } from '../../../lib/finance/economic-mission-copy.mjs';
+import { missionOrigin, missionPriority, closedReasonText, executeReasonText, missionActions } from '../../../lib/finance/economic-mission-copy.mjs';
 import { sortDecisionQueue } from '../../../lib/api/domains/finance-economic-missions.mjs';
 
 const policyMission = { origin_kind: 'policy', source_event_id: 'e', proposed_by: null, proposed_at: '2026-12-01T00:00:00Z', state: 'proposed',
@@ -13,19 +13,6 @@ test('origem automática é distinta da manual e nunca tem autor humano', () => 
   // Sem autor humano: qualquer aprovador pode decidir; o sistema não aparece como aprovador.
   assert.equal(missionActions(policyMission, { id: 'u', role: 'finance_manager' }).approve, true);
   assert.equal(missionActions(policyMission, { id: 'u', role: 'viewer' }).approve, false);
-});
-
-test('etapas distintas: proposta não é aprovação, aprovação não é efeito, efeito não é verificação', () => {
-  const stages = (m) => Object.fromEntries(missionStages(m).map((s) => [s.key, s.done]));
-  assert.deepEqual(stages(policyMission), { detected: true, estimated: true, recommended: true, proposed: true, approved: false, executed: false, verified: false });
-  const approved = { ...policyMission, state: 'approved', approved_plan_hash: 'h', decided_at: 'x' };
-  assert.equal(stages(approved).approved, true);
-  assert.equal(stages(approved).executed, false);
-  const executed = { ...approved, state: 'verifying', task_id: 't' };
-  assert.equal(stages(executed).executed, true);
-  assert.equal(stages(executed).verified, false);
-  assert.equal(stages({ ...executed, state: 'completed', evidence: {} }).verified, true);
-  assert.equal(missionStages(policyMission).length, 7);
 });
 
 test('prioridade explica fatores sem nota composta', () => {

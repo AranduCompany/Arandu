@@ -46,7 +46,7 @@ async function mockSession(page, { role = 'admin', brokerConfigured = false } = 
 }
 
 async function noHorizontalOverflow(page) {
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 }
 

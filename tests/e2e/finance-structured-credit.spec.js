@@ -154,7 +154,7 @@ test('estrutura capitalizada, custos e amortizações são revisáveis no navega
   await structure.getByLabel('Amortizações extraordinárias: período=valor (R$)', { exact: true }).fill('2=2000');
   await structure.getByRole('button', { name: 'Calcular estrutura financeira' }).click();
   await expect(panel.getByRole('alert')).toContainText('excede o saldo');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('cenário da organização é retomado após recarregar o Financial Lab', async ({ page }) => {

@@ -143,7 +143,7 @@ test('Financial Passport: cobertura, proveniência, histórico e fotografia na R
   await page.getByRole('button', { name: 'Histórico de Faturamento anual (R$)' }).click();
   await expect(page.getByRole('dialog')).toContainText('R$ 158.000.000 → R$ 182.000.000');
   await page.keyboard.press('Escape');
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 
   await openRfq(page, 'Capital de giro — nova linha');
@@ -168,7 +168,7 @@ test('Financial Passport: cobertura, proveniência, histórico e fotografia na R
 test('pós-contrato: implantação → covenants → performance → spend → qualificação → documento → oportunidades → executivo e busca', async ({ page }) => {
   const problems = watch(page);
   await login(page, 'juliana');
-  const noOverflow = async (label) => expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), label).toBeLessThanOrEqual(1);
+  const noOverflow = async (label) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), label).toBeLessThanOrEqual(1);
   const open = async (path, heading) => {
     await page.goto(path);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);

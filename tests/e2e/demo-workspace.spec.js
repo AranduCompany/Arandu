@@ -446,7 +446,7 @@ test('contrato: ação de lifecycle cabe no cartão e abre por teclado em telas 
       const geometry = await action.evaluate((button) => {
         const card = button.closest('.contract-card').getBoundingClientRect();
         const rect = button.getBoundingClientRect();
-        return { left: rect.left - card.left, right: rect.right - card.right, overflow: document.documentElement.scrollWidth - innerWidth };
+        return { left: rect.left - card.left, right: rect.right - card.right, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
       });
       expect(geometry.left).toBeGreaterThanOrEqual(0);
       expect(geometry.right).toBeLessThanOrEqual(1);
@@ -471,7 +471,7 @@ test('layout móvel e desktop sem rolagem horizontal, com e sem tema escuro', as
     for (const path of ['/demo/index.html', '/demo/finance/dashboard.html', '/demo/finance/rfqs.html', '/demo/finance/contracts.html', '/demo/finance/settings.html', '/demo/provider/index.html']) {
       await page.goto(path);
       await page.waitForTimeout(250);
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       const overflowSources = overflow > 1 ? await page.evaluate(() => [...document.querySelectorAll('body *')]
         .map((element) => {
           const rect = element.getBoundingClientRect();

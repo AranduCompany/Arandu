@@ -45,7 +45,7 @@ test('lista: estados, vencimento e exigências da empresa; não escolhe provedor
   await page.getByRole('button', { name: 'Aplicar filtros' }).click();
   await expect.poll(() => calls.filter((c) => c.path === 'qualifications').at(-1)?.query.status).toBe('qualified');
   for (const banned of [/recomend/i, /melhor provedor/i, /verificado pelo Arandu/i]) await expect(page.getByText(banned)).toHaveCount(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('detalhe sem prontidão: pendências visíveis e decisão de qualificar indisponível', async ({ page }) => {

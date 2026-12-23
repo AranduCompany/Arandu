@@ -42,10 +42,6 @@ test('missão de divergência: etapas, linhas e proveniência não presumem CDI 
       materiality: { threshold_amount: '1000.00', threshold_source: 'Política de tesouraria', currency: 'BRL' }, proposal: { alternative: 'internal_review_task' } } };
   assert.equal(copy.isDivergenceMission(mission), true);
   assert.equal(copy.isDivergenceMission({ kind: 'debt_service_review' }), false);
-  const stages = copy.missionStages(mission);
-  assert.equal(stages.find((s) => s.key === 'detected').label, 'Divergência identificada');
-  assert.match(stages.find((s) => s.key === 'estimated').label, /sem estimativa de impacto/);
-  assert.equal(stages.find((s) => s.key === 'estimated').done, true);
   const rows = Object.fromEntries(copy.divergenceMissionRows(mission));
   assert.equal(rows['Diferenças confirmadas'], '3');
   assert.equal(rows['Diferenças acima do limite'], '2');

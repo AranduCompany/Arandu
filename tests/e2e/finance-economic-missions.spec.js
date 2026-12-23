@@ -120,7 +120,7 @@ test('propor, aprovar a versão exibida, executar e ver o resultado verificado e
   expect(calls[0].query).toMatchObject({organization_id:ORG,legal_entity_id:ENT});
 
   const item=main.locator('details.mission-item').first();
-  await expect(item.locator('summary').getByText('Aguardando aprovação')).toBeVisible();
+  await expect(item.locator('> summary').getByText('Aguardando aprovação')).toBeVisible();
   await expect(item.getByRole('table',{name:'Alternativas consideradas'})).toContainText('Não agir agora');
   await expect(item.getByRole('table',{name:'Alternativas consideradas'})).toContainText('Tarefa interna de revisão da dívida (proposta)');
   await expect(item.getByText('Moderada: cobertura do saldo alta')).toBeVisible();
@@ -128,16 +128,16 @@ test('propor, aprovar a versão exibida, executar e ver o resultado verificado e
 
   await item.getByRole('button',{name:'Aprovar esta versão'}).click();
   await page.getByRole('dialog').getByRole('button',{name:'Aprovar'}).click();
-  await expect(main.locator('details.mission-item').first().locator('summary').getByText('Aprovada, aguardando execução')).toBeVisible();
+  await expect(main.locator('details.mission-item').first().locator('> summary').getByText('Aprovada, aguardando execução')).toBeVisible();
   expect(calls[1].body).toMatchObject({mission_id:MISSION,version:1,plan_hash:'a'.repeat(64),decision:'approve'});
 
   await main.locator('details.mission-item').first().getByRole('button',{name:'Executar ação aprovada'}).click();
   const done=main.locator('details.mission-item').first();
-  await expect(done.locator('summary').getByText('Concluída: tarefa criada e verificada')).toBeVisible();
+  await expect(done.locator('> summary').getByText('Concluída: tarefa criada e verificada')).toBeVisible();
   await expect(done).toContainText('Estado atual da tarefa: Aberta.');
   const result=done.getByRole('region',{name:'Resultado da missão'});
   await expect(result).toContainText('Tarefa ainda aberta.');
-  await expect(result).toContainText('1 registro(s) da equipe na tarefa. São declarações; não medem resultado.');
+  await expect(result).toContainText('1 registro da equipe na tarefa. São declarações; não medem resultado.');
   await expect(result).toContainText('Resultado econômico observado');
   await expect(result).toContainText('Resultado econômico não apurado.');
   await expect(result).toContainText('Benefício atribuível à missão');
@@ -149,6 +149,7 @@ test('propor, aprovar a versão exibida, executar e ver o resultado verificado e
   await notes.getByRole('button',{name:'Registrar na tarefa'}).click();
   await expect(notes).toContainText('ata interna 42');
   expect(calls.at(-1).body).toMatchObject({object_type:'task',object_id:TASK,visibility:'internal',body:'Revisão concluída; documento de suporte: ata interna 42.'});
+  await done.getByText('Autorização e registro').click();
   await done.getByRole('button',{name:'Ver histórico de eventos'}).click();
   const history=done.getByRole('list',{name:'Histórico da missão'});
   await expect(history).toContainText('Proposta registrada');
@@ -185,20 +186,19 @@ test('central de decisões: proposta automática distinta, com política, priori
   const queue=main.getByTestId('decision-queue');
   await expect(queue.getByText('Decisões pendentes')).toBeVisible();
   const item=queue.locator('details.mission-item[data-mission-origin="automatic"]');
-  await expect(item.locator('summary').getByText('Proposta automática')).toBeVisible();
-  await expect(item.locator('summary').getByText('Prioridade alta')).toBeVisible();
-  await expect(item.locator('summary')).toContainText('Entidade Teste 1');
+  await expect(item.locator('> summary').getByText('Proposta automática')).toBeVisible();
+  await expect(item.locator('> summary').getByText('Prioridade alta')).toBeVisible();
+  await expect(item.locator('> summary')).toContainText('Entidade Teste 1');
   await expect(item).toContainText('Sistema (monitoramento do CDI), sem autor humano');
   await expect(item).toContainText('Política que permitiu a proposta');
   await expect(item).toContainText('Pessoa sem acesso atual');
   await expect(item).toContainText('10,40% → 11,15%');
   await expect(item).toContainText('12,50 vezes');
-  const stages=item.getByRole('list',{name:'Etapas da missão'});
-  await expect(stages.locator('[data-stage="detected"]')).toHaveAttribute('data-done','true');
-  await expect(stages.locator('[data-stage="proposed"]')).toHaveAttribute('data-done','true');
-  await expect(stages.locator('[data-stage="approved"]')).toHaveAttribute('data-done','false');
-  await expect(stages.locator('[data-stage="executed"]')).toHaveAttribute('data-done','false');
-  await expect(stages.locator('[data-stage="verified"]')).toHaveAttribute('data-done','false');
+  const trail=item.getByTestId('resolution-trail');
+  await expect(trail.getByRole('list')).toHaveAccessibleName('Passos da resolução: 5 de 8 feitos');
+  for(const [step,state] of [['problem','done'],['evidence','done'],['decision','now'],['execution','todo'],['verification','todo']])
+    await expect(trail.locator(`[data-step="${step}"]`)).toHaveAttribute('data-state',state);
+  await expect(trail.getByRole('heading',{name:'Falta a sua decisão'})).toBeVisible();
   // Sem autor humano, a gestora pode decidir; nada foi chamado até ela agir.
   await expect(item.getByRole('button',{name:'Aprovar esta versão'})).toBeVisible();
   expect(calls.length).toBe(0);

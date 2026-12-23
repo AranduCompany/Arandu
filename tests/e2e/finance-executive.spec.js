@@ -48,7 +48,7 @@ test('painel mostra valor, tarifas e oportunidades separados por moeda e tipo, c
   await expect.poll(() => calls.filter((c) => c.path === 'executive').at(-1)?.query.start).toBe('2025-01-01');
   expect(calls.filter((c) => c.path === 'executive').at(-1).query.end).toBe('2025-06-30');
   for (const banned of [/recomend/i, /melhor banco/i, /cobrança indevida/i]) await expect(page.getByText(banned)).toHaveCount(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('indisponibilidade da inteligência de valor não derruba o painel nem inventa número', async ({ page }) => {

@@ -58,7 +58,7 @@ test('relatório: só gera a pedido, mostra seções legíveis e baixa os mesmos
   await expect(report.locator('td').nth(1)).toHaveAttribute('data-label', 'Principal');
   const text = await report.innerText();
   expect(text).not.toMatch(/undefined|null|\d{4}-\d{2}-\d{2}|[0-9a-f]{8}-[0-9a-f]{4}-/);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   const [file] = await Promise.all([page.waitForEvent('download'), report.getByRole('button', { name: 'Baixar planilha (CSV)' }).click()]);
   expect(file.suggestedFilename()).toBe('relatorio-executivo-2026-05-30.csv');
   await page.getByLabel('Entidade', { exact: true }).selectOption(ENT2);

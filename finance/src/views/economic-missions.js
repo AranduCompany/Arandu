@@ -5,22 +5,24 @@
 
 import { attrsForHref } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, formatDateTime, textSpan, uid } from '../core.js';
-import { card, button, field, emptyState, errorState, loading, mutedText, tag, onSubmit, toast, toastError, confirmDialog, promptDialog } from '../ui.js';
+import { card, button, linkButton, field, emptyState, errorState, loading, mutedText, tag, onSubmit, toast, toastError, confirmDialog, promptDialog } from '../ui.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { outcomeRows } from '../../../lib/finance/economic-mission-outcome.mjs';
 import { reevaluationText } from '../../../lib/finance/economic-mission-reevaluation.mjs';
 import { missionTimeline, approvalComparison } from '../../../lib/finance/mission-timeline.mjs';
+import { pluralText } from '../../../lib/finance/display-text.mjs';
+import { missionTrailNode } from './mission-context.js';
 import { operationsPanel } from './economic-operations.js';
 import {
   MISSION_BOUNDARY, missionStateLabel, missionStateTone, closedReasonText, proposeReasonText, eventLabel, confidenceText, alternativeLabel,
-  missionActions, canPropose, isDivergenceMission, divergenceMissionRows, divergenceFollowUpView, followUpHistoryView, FOLLOWUP_TEMPORARY_NOTE, FOLLOWUP_DEDUP_NOTE, DIVERGENCE_OUTCOME_NOTE, thresholdFromForm, missionOrigin, investigationProvenance, missionPriority, missionStages, proposalAuthorizationText, investigationHref
+  missionActions, canPropose, isDivergenceMission, divergenceMissionRows, divergenceFollowUpView, followUpHistoryView, FOLLOWUP_TEMPORARY_NOTE, FOLLOWUP_DEDUP_NOTE, DIVERGENCE_OUTCOME_NOTE, thresholdFromForm, missionOrigin, investigationProvenance, missionPriority, proposalAuthorizationText, investigationHref
 } from '../../../lib/finance/economic-mission-copy.mjs';
 
 function defs(rows) {
-  return el('dl', { class: 'impact-defs' }, rows.filter(Boolean).flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { text: value })]));
+  return el('dl', { class: 'impact-defs' }, rows.filter(Boolean).flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { text: pluralText(value) })]));
 }
 function list(items, label) {
-  return el('ul', { class: 'impact-list', role: 'list', 'aria-label': label }, items.map((text) => el('li', { text })));
+  return el('ul', { class: 'impact-list', role: 'list', 'aria-label': label }, items.map((text) => el('li', { text: pluralText(text) })));
 }
 const who = (ctx, id) => {
   if (!id) return 'Não informado';
@@ -146,11 +148,18 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
     }
   }
 
+  // Primeira leitura de cada parte: a página mostra uma por vez, na ordem, e nada desce quando a de cima chega.
+  let started = null;
+  const first = new Promise((resolve) => { started = resolve; });
   async function refresh(openId = null) {
-    if (withQueue) refreshQueue();
-    operations?.refresh();
-    refreshAuthorization();
-    if (!entity) return;
+    const queue = withQueue ? refreshQueue() : null;
+    const parts = { queue, operations: operations?.refresh() ?? null, authorization: refreshAuthorization(), list: entity ? refreshList(openId) : null };
+    started?.(parts);
+    started = null;
+    await parts.list;
+  }
+
+  async function refreshList(openId) {
     listSlot.replaceChildren(loading('Carregando missões desta entidade…'));
     try {
       const result = await ctx.api(`economic-missions?organization_id=${ctx.organization.id}&legal_entity_id=${entity}`);
@@ -165,8 +174,9 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
       const wanted = requestedId && requestedId === openId;
       const found = wanted && rows.some((m) => m.id === openId);
       const notice = wanted && !found ? el('p', { class: 'callout callout-attention compact', role: 'status', 'data-testid': 'mission-link-unavailable' }, [icon('info', { size: 14 }), textSpan('A missão do link não está entre as missões recentes desta entidade disponíveis para a sua conta.')]) : null;
-      listSlot.replaceChildren(card({ title: 'Missões desta entidade', subtitle: 'Da mais recente para a mais antiga.', body: [notice, ...items].filter(Boolean) }));
-      if (found) items[rows.findIndex((m) => m.id === openId)].scrollIntoView({ block: 'start' });
+      const first = found ? items.splice(rows.findIndex((m) => m.id === openId), 1) : [];
+      listSlot.replaceChildren(card({ title: 'Missões desta entidade', subtitle: found ? 'A missão aberta primeiro; as demais, da mais recente para a mais antiga.' : 'Da mais recente para a mais antiga.', body: [notice, ...first, ...items].filter(Boolean) }));
+      if (found && listSlot.getBoundingClientRect().top > window.innerHeight / 2) first[0].scrollIntoView({ block: 'start' });
       requestedId = null;
     } catch (error) {
       listSlot.replaceChildren(errorState({ title: 'Não foi possível carregar as missões', error, onRetry: () => refresh(openId) }));
@@ -198,6 +208,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
             : 'Estado atual da tarefa indisponível.';
           // Cinco conceitos distintos: efeito, tarefa, declaração, resultado observado e benefício atribuível.
           const agenda = reevaluationText(detail.reevaluation);
+          body.querySelector('.trail')?.replaceWith(trailOf(detail.mission ?? mission, detail));
           const rows = [...outcomeRows(detail.outcome), ...(agenda && detail.outcome ? [['Agenda de reavaliação', agenda]] : [])];
           if (rows.length) status.after(el('section', { class: 'mission-outcome', 'aria-label': 'Resultado da missão' }, [
             el('h3', { class: 'impact-subhead', text: 'Resultado da missão' }), defs(rows),
@@ -248,20 +259,62 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
     return nodes;
   }
 
+  const trailOf = (mission, detail = {}) => missionTrailNode(ctx, { ...detail, mission }, { actions: (trail) => [...missionButtons(mission), trail.headline.restart ? restartLink(mission) : null] });
+  /** Encerrada sem efeito: a retomada é uma leitura nova, na investigação de origem ou em Cenários. */
+  function restartLink(mission) {
+    const origin = investigationHref({ id: mission.origin?.investigation?.id, legal_entity_id: mission.legal_entity_id });
+    return linkButton(origin ? 'Refazer na investigação' : 'Refazer em Cenários', ctx.href(origin ?? `/finance/economic-impact.html?entidade=${encodeURIComponent(mission.legal_entity_id)}`), { variant: 'primary' });
+  }
+  const subhead = (text) => el('h3', { class: 'impact-subhead', text });
+  const fold = (title, nodes, attrs = {}) => el('details', { class: 'eco-details mission-fold', ...attrs }, [el('summary', { text: title }), el('div', { class: 'stack' }, nodes.filter(Boolean))]);
+
   function missionBody(mission) {
     const plan = mission.plan || {};
-    const out = [];
-    const closed = closedReasonText(mission.closed_reason);
-    if (closed) out.push(el('p', { class: `callout callout-${mission.state === 'completed' ? 'info' : 'attention'} compact` }, [icon('info', { size: 14 }), textSpan(closed)]));
-    // Etapas distintas: detectado, estimado, recomendado, proposto, aprovado, executado, verificado.
-    out.push(el('ol', { class: 'impact-list mission-stages', 'aria-label': 'Etapas da missão' }, missionStages(mission).map((stage) =>
-      el('li', { 'data-stage': stage.key, 'data-done': String(stage.done) }, [tag(stage.done ? 'Feito' : 'Pendente', stage.done ? 'success' : 'neutral'), textSpan(` ${stage.label}`)]))));
     const origin = missionOrigin(mission);
-    out.push(el('h3', { class: 'impact-subhead', text: 'Origem' }));
-    out.push(el('p', { text: origin.detail }));
-    if (origin.automatic) {
-      const policy = mission.origin?.policy || {};
-      out.push(defs([
+    const divergence = isDivergenceMission(mission);
+    const closed = closedReasonText(mission.closed_reason);
+    const priority = missionPriority(mission);
+    const out = [trailOf(mission)];
+    // O encerramento sem efeito já está na trilha; o motivo da conclusão fica à vista aqui.
+    if (closed && mission.state === 'completed') out.push(el('p', { class: 'callout callout-info compact' }, [icon('info', { size: 14 }), textSpan(closed)]));
+
+    // À vista: o que decide a proposta. O registro completo fica recolhido logo abaixo.
+    if (divergence) {
+      out.push(subhead('Por que esta missão existe'), el('p', { text: plan.objective || mission.objective || 'Revisar divergências de principal entre pagamentos e cronograma.' }),
+        defs(divergenceMissionRows(mission, { formatDate, money: (v, c) => (c === 'BRL' || !c ? brl(v) : `${c} ${v}`) })),
+        subhead('Limitações'), list(plan.limitations || [], 'Limitações'),
+        defs([['Proposta', 'Criar uma tarefa interna de revisão. Nenhuma ação financeira é executada.'], ['Decisão', 'Humana. A missão não decide nada financeiro.']]));
+    } else {
+      out.push(subhead('Por que esta missão existe'), el('p', { text: plan.problem?.statement || 'Problema não informado.' }),
+        defs([
+          ['Limite de materialidade', `${brl(plan.materiality?.threshold_amount)} (${plan.materiality?.threshold_source || 'fonte não informada'})`],
+          ['Diferença estimada nas parcelas', brl(plan.estimates?.delta_installments)],
+          ['Diferença estimada nos juros', brl(plan.estimates?.delta_interest)],
+          ['Horizonte', plan.estimates?.horizon_months ? `${plan.estimates.horizon_months} meses` : 'Não informado'],
+          ['Confiança', confidenceText(plan.confidence)]
+        ]),
+        subhead('Alternativas consideradas'), el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact', 'aria-label': 'Alternativas consideradas' }, [
+          el('thead', {}, el('tr', {}, ['Alternativa', 'Benefícios', 'Custos', 'Riscos', 'Executável aqui'].map((text) => el('th', { scope: 'col', text })))),
+          el('tbody', {}, (plan.alternatives || []).map((alt) => el('tr', {}, [
+            el('td', { class: 'cell-primary', 'data-label': 'Alternativa', text: `${alternativeLabel(alt.key)}${plan.proposal?.alternative === alt.key ? ' (proposta)' : ''}` }),
+            el('td', { 'data-label': 'Benefícios', text: (alt.benefits || []).join('; ') }),
+            el('td', { 'data-label': 'Custos', text: (alt.costs || []).join('; ') }),
+            el('td', { 'data-label': 'Riscos', text: (alt.risks || []).join('; ') }),
+            el('td', { 'data-label': 'Executável aqui', text: alt.executable ? 'Sim, após aprovação' : 'Não' })
+          ])))
+        ])),
+        defs([['Proposta', plan.proposal?.rationale || 'Não informada.'], ['Decisão', 'Humana. A missão não decide nada financeiro.']]),
+        subhead('O que falta e o que invalida a proposta'), list([...(plan.missing_information || []), ...(plan.invalidated_if || []).map((line) => `Invalida: ${line}`)], 'Limitações'));
+    }
+    if (mission.task_id) out.push(el('p', {}, [el('a', { href: `tasks.html?task=${encodeURIComponent(mission.task_id)}`, text: 'Abrir a tarefa de revisão' })]));
+
+    const policy = mission.origin?.policy || {};
+    const originHref = origin.investigation ? investigationHref({ id: mission.origin.investigation.id, legal_entity_id: mission.legal_entity_id }) : null;
+    // Volta à investigação pela relação gravada na origem (mesma entidade da missão), não por título ou data.
+    if (originHref) out.push(el('p', {}, [el('a', { class: 'link-arrow', href: originHref, ...attrsForHref(originHref), 'data-testid': 'mission-investigation-link' }, [textSpan('Abrir a investigação de origem'), icon('arrowRight', { size: 14 })])]));
+    out.push(fold('Origem e prioridade', [
+      el('p', { text: origin.detail }),
+      origin.automatic ? defs([
         ['Evento', `Mudança material do CDI na captura oficial de ${formatDateTime(mission.origin?.collected_at)}`],
         ['CDI anualizado', plan.facts?.baseline_annual_di_pct && plan.facts?.observed_annual_di_pct ? `${plan.facts.baseline_annual_di_pct.replace('.', ',')}% → ${plan.facts.observed_annual_di_pct.replace('.', ',')}%` : 'Não informado'],
         ['Política que permitiu a proposta', `Limite de ${brl(Number(policy.threshold_cents) / 100)} por operação`],
@@ -269,87 +322,43 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
         ['Propostas autorizadas por', mission.proposal_authorized_by ? `${who(ctx, mission.proposal_authorized_by)} em ${formatDateTime(mission.origin?.proposal_authorization?.authorized_at)}` : 'Não informado'],
         ['Quem propôs', 'Sistema (monitoramento do CDI), sem autor humano'],
         ['Metodologias', (mission.origin?.methodologies || []).length ? `${mission.origin.methodologies.length} registradas na trilha` : 'Não informadas']
-      ]));
-    }
-    if (origin.investigation) {
-      out.push(defs(investigationProvenance(mission.origin.investigation, { formatDate, formatDateTime, who: (id) => who(ctx, id) })));
-      // Volta à investigação pela relação gravada na origem (mesma entidade da missão), não por título ou data.
-      const originHref = investigationHref({ id: mission.origin.investigation.id, legal_entity_id: mission.legal_entity_id });
-      if (originHref) out.push(el('p', {}, [el('a', { href: originHref, ...attrsForHref(originHref), 'data-testid': 'mission-investigation-link' }, [icon('arrowRight', { size: 14 }), textSpan(' Abrir a investigação de origem')])]));
-    }
-    const priority = missionPriority(mission);
-    if (priority) {
-      out.push(el('h3', { class: 'impact-subhead', text: 'Prioridade' }));
-      out.push(defs([
+      ]) : null,
+      origin.investigation ? defs(investigationProvenance(mission.origin.investigation, { formatDate, formatDateTime, who: (id) => who(ctx, id) })) : null,
+      priority ? defs([
         ['Faixa', `${priority.label}: ${priority.rule}`],
         ['Múltiplo do limite', priority.multiple ? `${priority.multiple} vezes` : 'Não informado'],
         ['Operações acima do limite', priority.materialExposures != null ? `${priority.materialExposures} de ${priority.exposures}` : 'Não informado'],
         ['Horizonte', priority.horizonMonths ? `${priority.horizonMonths} meses` : 'Não informado'],
         ['Exposições fora do cálculo', priority.gaps != null ? String(priority.gaps) : 'Não informado']
-      ]));
-      out.push(mutedText('A prioridade ordena a fila; não é nota de risco nem recomendação de instituição.'));
-    }
-    if (isDivergenceMission(mission)) {
-      out.push(el('h3', { class: 'impact-subhead', text: 'Por que esta missão existe' }));
-      out.push(el('p', { text: plan.objective || mission.objective || 'Revisar divergências de principal entre pagamentos e cronograma.' }));
-      out.push(defs(divergenceMissionRows(mission, { formatDate, money: (v, c) => (c === 'BRL' || !c ? brl(v) : `${c} ${v}`) })));
-      out.push(el('h3', { class: 'impact-subhead', text: 'Limitações' }), list(plan.limitations || [], 'Limitações'));
-      out.push(defs([['Proposta', 'Criar uma tarefa interna de revisão. Nenhuma ação financeira é executada.'], ['Decisão', 'Humana. A missão não decide nada financeiro.']]));
-    } else {
-    out.push(el('h3', { class: 'impact-subhead', text: 'Por que esta missão existe' }));
-    out.push(el('p', { text: plan.problem?.statement || 'Problema não informado.' }));
-    out.push(defs([
-      ['Limite de materialidade', `${brl(plan.materiality?.threshold_amount)} (${plan.materiality?.threshold_source || 'fonte não informada'})`],
-      ['Diferença estimada nas parcelas', brl(plan.estimates?.delta_installments)],
-      ['Diferença estimada nos juros', brl(plan.estimates?.delta_interest)],
-      ['Horizonte', plan.estimates?.horizon_months ? `${plan.estimates.horizon_months} meses` : 'Não informado'],
-      ['Confiança', confidenceText(plan.confidence)]
+      ]) : null,
+      priority ? mutedText('A prioridade ordena a fila; não é nota de risco nem recomendação de instituição.') : null
     ]));
-    out.push(el('h3', { class: 'impact-subhead', text: 'Fatos observados' }));
-    out.push(defs([
-      ['Data de corte', formatDate(plan.facts?.as_of)],
-      ['CDI de referência (anualizado)', plan.facts?.baseline_annual_di_pct ? `${plan.facts.baseline_annual_di_pct.replace('.', ',')}%` : 'Não informado'],
-      ['Fonte', plan.facts?.source || 'Não informada'],
-      ['Saldo elegível', brl(plan.facts?.eligible_outstanding_brl)],
-      ['Saldo registrado em CDI', brl(plan.facts?.di_registered_outstanding_brl)],
-      ['Exposições', plan.facts?.exposures ? `${plan.facts.exposures.eligible} elegíveis · ${plan.facts.exposures.incomplete} incompletas · ${plan.facts.exposures.excluded} excluídas` : 'Não informado']
+    if (!divergence) out.push(fold('Fatos, premissas e inferência', [
+      defs([
+        ['Data de corte', formatDate(plan.facts?.as_of)],
+        ['CDI de referência (anualizado)', plan.facts?.baseline_annual_di_pct ? `${plan.facts.baseline_annual_di_pct.replace('.', ',')}%` : 'Não informado'],
+        ['Fonte', plan.facts?.source || 'Não informada'],
+        ['Saldo elegível', brl(plan.facts?.eligible_outstanding_brl)],
+        ['Saldo registrado em CDI', brl(plan.facts?.di_registered_outstanding_brl)],
+        ['Exposições', plan.facts?.exposures ? `${plan.facts.exposures.eligible} elegíveis · ${plan.facts.exposures.incomplete} incompletas · ${plan.facts.exposures.excluded} excluídas` : 'Não informado']
+      ]),
+      subhead('Premissas'), list(plan.assumptions || [], 'Premissas'), subhead('Inferência'), el('p', { text: plan.inference || 'Não informada.' })
     ]));
-    out.push(el('h3', { class: 'impact-subhead', text: 'Premissas' }), list(plan.assumptions || [], 'Premissas'));
-    out.push(el('h3', { class: 'impact-subhead', text: 'Inferência' }), el('p', { text: plan.inference || 'Não informada.' }));
-    out.push(el('h3', { class: 'impact-subhead', text: 'Alternativas consideradas' }));
-    out.push(el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact', 'aria-label': 'Alternativas consideradas' }, [
-      el('thead', {}, el('tr', {}, ['Alternativa', 'Benefícios', 'Custos', 'Riscos', 'Executável aqui'].map((text) => el('th', { scope: 'col', text })))),
-      el('tbody', {}, (plan.alternatives || []).map((alt) => el('tr', {}, [
-        el('td', { 'data-label': 'Alternativa', text: `${alternativeLabel(alt.key)}${plan.proposal?.alternative === alt.key ? ' (proposta)' : ''}` }),
-        el('td', { 'data-label': 'Benefícios', text: (alt.benefits || []).join('; ') }),
-        el('td', { 'data-label': 'Custos', text: (alt.costs || []).join('; ') }),
-        el('td', { 'data-label': 'Riscos', text: (alt.risks || []).join('; ') }),
-        el('td', { 'data-label': 'Executável aqui', text: alt.executable ? 'Sim, após aprovação' : 'Não' })
-      ])))
-    ])));
-    out.push(defs([['Proposta', plan.proposal?.rationale || 'Não informada.'], ['Decisão', 'Humana. A missão não decide nada financeiro.']]));
-    out.push(el('h3', { class: 'impact-subhead', text: 'Limitações e o que invalida a proposta' }));
-    out.push(list([...(plan.missing_information || []), ...(plan.invalidated_if || []).map((line) => `Invalida: ${line}`)], 'Limitações'));
-    }
-    out.push(el('h3', { class: 'impact-subhead', text: 'Autorização e resultado' }));
-    out.push(defs([
-      ['Estado', missionStateLabel(mission.state)],
-      ['Versão', String(mission.version)],
-      ['Proposta por', origin.automatic ? 'Sistema, sob política autorizada' : who(ctx, mission.proposed_by)],
-      mission.decided_by ? ['Decidida por', `${who(ctx, mission.decided_by)} em ${formatDateTime(mission.decided_at)}`] : null,
-      mission.decision_note ? ['Nota da decisão', mission.decision_note] : null,
-      mission.approval_expires_at && ['approved', 'executing', 'verifying'].includes(mission.state) ? ['Aprovação vale até', formatDateTime(mission.approval_expires_at)] : null,
-      ...approvalComparison(mission),
-      ['Ação autorizável', plan.action?.task_title ? `Criar a tarefa “${plan.action.task_title}”` : 'Não informada'],
-      mission.evidence ? ['Resultado verificado', `Tarefa criada em ${formatDateTime(mission.evidence.task_created_at)} e conferida em ${formatDateTime(mission.evidence.verified_at)}`] : null
-    ]));
-    if (mission.task_id) {
-      out.push(el('p', {}, [el('a', { href: `tasks.html?task=${encodeURIComponent(mission.task_id)}`, text: 'Abrir a tarefa de revisão' })]));
-      out.push(reviewNotes(mission.task_id));
-    }
-    out.push(actionsRow(mission));
     const history = el('div', { class: 'stack' }, [button('Ver histórico de eventos', { variant: 'ghost', size: 'sm', iconName: 'clock', onClick: () => loadHistory(mission, history) })]);
-    out.push(history);
+    out.push(fold('Autorização e registro', [
+      defs([
+        ['Estado', missionStateLabel(mission.state)],
+        ['Versão', String(mission.version)],
+        ['Proposta por', origin.automatic ? 'Sistema, sob política autorizada' : who(ctx, mission.proposed_by)],
+        mission.decided_by ? ['Decidida por', `${who(ctx, mission.decided_by)} em ${formatDateTime(mission.decided_at)}`] : null,
+        mission.decision_note ? ['Nota da decisão', mission.decision_note] : null,
+        mission.approval_expires_at && ['approved', 'executing', 'verifying'].includes(mission.state) ? ['Aprovação vale até', formatDateTime(mission.approval_expires_at)] : null,
+        ...approvalComparison(mission),
+        ['Ação autorizável', plan.action?.task_title ? `Criar a tarefa “${plan.action.task_title}”` : 'Não informada'],
+        mission.evidence ? ['Resultado verificado', `Tarefa criada em ${formatDateTime(mission.evidence.task_created_at)} e conferida em ${formatDateTime(mission.evidence.verified_at)}`] : null
+      ]), history
+    ]));
+    if (mission.task_id) out.push(reviewNotes(mission.task_id));
     return out;
   }
 
@@ -409,7 +418,8 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
     } catch (error) { slot.replaceChildren(errorState({ title: 'Histórico indisponível', error, onRetry: () => loadHistory(mission, slot) })); }
   }
 
-  function actionsRow(mission) {
+  /** Ações que esta pessoa pode pedir agora; o servidor confere papel, segregação, versão e prazo. */
+  function missionButtons(mission) {
     const can = missionActions(mission, ctx.viewer);
     const buttons = [];
     const act = async (path, body, success) => {
@@ -436,14 +446,11 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
       const ok = await confirmDialog({ title: 'Cancelar a proposta?', confirmLabel: 'Cancelar proposta', tone: 'danger' });
       if (ok) await act('cancel', { version: mission.version }, 'Proposta cancelada.');
     } }));
-    const notes = [];
-    if (can.expired) notes.push(mutedText('A aprovação venceu sem execução e nada foi feito. Encerre esta missão e proponha de novo com a leitura atual.'));
-    if (can.segregationNote) notes.push(mutedText('Você propôs esta missão: outra pessoa com papel de aprovação precisa decidir.'));
-    if (!buttons.length && !notes.length) return mutedText(['proposed', 'approved'].includes(mission.state) ? 'Sua função acompanha a missão; decisão e execução cabem a gestores de finanças.' : 'Nenhuma ação pendente.');
-    return el('div', { class: 'stack' }, [el('div', { class: 'form-actions' }, buttons), ...notes]);
+    return buttons;
   }
 
   return {
+    first,
     queue: queueSlot,
     operations: operations?.node ?? null,
     nodes: { authorization: authzSlot, propose: proposeSlot, list: listSlot },
@@ -472,14 +479,17 @@ export async function economicMissionsPage(ctx) {
   }
   const entitySelect = economicEntitySelect(entities);
   const panel = missionPanel(ctx, { scope: () => null, entityLabel: (id) => entityName(entities, id), canAdmin: () => Boolean(entities?.canAdmin), withOperations: true });
+  // Vindo de um link, a missão pedida abre no topo; as filas da empresa vêm depois.
+  const queues = [['queue', panel.queue], ['operations', panel.operations]];
+  const mine = ['list', panel.nodes.list];
+  const parts = [...(new URLSearchParams(location.search).has('missao') ? [mine, ...queues] : [...queues, mine]), ['authorization', panel.nodes.authorization]];
   root.append(
     el('div', { class: 'eco-scope' }, [field({ label: 'Entidade', control: entitySelect })]),
     el('p', { class: 'muted' }, [textSpan('Uma missão nasce de uma leitura calculada: proponha a partir de '), el('a', { href: ctx.href('/finance/economic-impact.html'), text: 'Cenários' }), textSpan(' ou de uma '), el('a', { href: ctx.href('/finance/investigations.html'), text: 'investigação' }), textSpan('. Tarefas e aprovações da equipe ficam em '), el('a', { href: ctx.href('/finance/tasks.html'), text: 'Tarefas' }), textSpan(' e '), el('a', { href: ctx.href('/finance/approvals.html'), text: 'Aprovações' }), textSpan('.')]),
-    panel.queue,
-    panel.operations,
-    panel.nodes.list,
-    panel.nodes.authorization
+    ...parts.map(([, node]) => node)
   );
+  for (const [, node] of parts.slice(1)) node.hidden = true;
+  panel.first.then(async (ready) => { for (const [index, [key]] of parts.entries()) { await Promise.allSettled([ready[key]]); if (parts[index + 1]) parts[index + 1][1].hidden = false; } });
   const entry = new URLSearchParams(location.search);
   const wantedEntity = entry.get('entidade');
   if (wantedEntity && [...entitySelect.options].some((o) => o.value === wantedEntity)) entitySelect.value = wantedEntity;

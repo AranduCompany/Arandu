@@ -293,7 +293,7 @@ test('celular: contexto compacto no lugar de esconder, alvos de toque e navegaç
     const height = await page.locator(selector).first().evaluate((node) => Math.round(node.getBoundingClientRect().height * 64) / 64);
     expect(height, selector).toBeGreaterThanOrEqual(44);
   }
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
   // Aprovação no celular: folha com o contexto e as ações.
   await asPersona(page, 'approver', 'Ricardo Alves');
@@ -348,7 +348,7 @@ test('zoom 200% e 400% (1440 px → 720 e 360 px úteis) sem rolagem horizontal 
     await page.setViewportSize({ width, height });
     for (const path of ['/demo/finance/dashboard.html', '/demo/finance/rfqs.html', `/demo/finance/rfq.html?id=${CAPITAL}`, '/demo/finance/approvals.html', '/demo/finance/settings.html']) {
       await ready(page, path);
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect(overflow, `zoom ${width}px ${path}`).toBeLessThanOrEqual(1);
     }
     await ready(page, `/demo/finance/rfq.html?id=${CAPITAL}`);

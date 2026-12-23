@@ -63,7 +63,7 @@ test('tarifas por moeda, comparação segura, filtros no servidor e detalhe rast
   await expect(dialog.getByText(/Fonte: Extrato bancário · STATEMENT-03/)).toBeVisible();
   await expect(dialog.getByText(/Revisão iniciada pela tesouraria/)).toBeVisible();
   for (const banned of [/cobrança indevida/i, /erro do banco/i, /fraude/i]) await expect(page.getByText(banned)).toHaveCount(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('revisão humana com estado esperado e cobrança observada com origem explícita', async ({ page }) => {

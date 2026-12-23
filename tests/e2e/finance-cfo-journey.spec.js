@@ -131,6 +131,7 @@ test('link da Central abre a missão certa, com tarefa, revisão, resultado e vo
   await expect(page.getByRole('heading',{level:1,name:'Investigações econômicas'})).toBeVisible();
   // A investigação exata, com as missões que ela originou (proveniência persistida), cada uma levando à sua missão.
   await expect(page.getByRole('heading',{name:'Serviço da dívida sob alta do CDI'})).toBeVisible();
+  await page.getByRole('tab',{name:/^Missões/}).click();
   const linked=page.getByTestId('investigation-mission');
   await expect(linked).toHaveCount(2);
   await expect(linked.nth(0)).toContainText('Concluída: tarefa criada e verificada');

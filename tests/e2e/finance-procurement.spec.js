@@ -108,7 +108,7 @@ test('portais da empresa e do provedor abrem, são acessíveis e cabem na viewpo
     const unlabeled = await page.locator('input:not([type=hidden]),select,textarea')
       .evaluateAll((nodes) => nodes.filter((node) => !node.getAttribute('aria-label') && !node.labels?.length).map((node) => node.outerHTML));
     expect(unlabeled, `controles sem rótulo em ${path}`).toEqual([]);
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, `overflow horizontal em ${path}`).toBeLessThanOrEqual(1);
     if (path === '/finance/boundaries.html') await expect(page.locator('main')).toContainText('não concede crédito');
     else await expect(page.getByRole('link', { name: 'Limites do produto' }).first()).toBeAttached();
@@ -293,7 +293,7 @@ test('entrada por objetivo leva ao fluxo existente e só oferece o que o papel p
   // Valor fora da lista fechada não aciona nada.
   await page.goto('/finance/contracts.html?acao=logout');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('leitor não recebe ações de criação na entrada por objetivo', async ({ page }) => {
@@ -315,7 +315,7 @@ test('índice de instituições declara recorte e distingue vencimento ausente',
   await expect(page.getByRole('columnheader', { name: 'Contratos vigentes carregados' })).toBeVisible();
   await expect(page.locator('#provider-x1')).toContainText('Vencimento não informado');
   await expect(page.locator('#provider-x1')).not.toContainText('Sem contrato vigente');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('conflito de rascunho entre abas é explicado e para de salvar', async ({ page }) => {
@@ -520,7 +520,7 @@ test('comparação financeira: filtros, versões, origem e moedas incompatíveis
   await expect(page.locator('.score-row')).toHaveCount(0);
   await page.getByLabel('Foco da comparação').focus();
   await expect(page.getByLabel('Foco da comparação')).toBeFocused();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   await page.screenshot({ path: `reports/financial-visual/comparison-context-${Math.round((await page.viewportSize()).width)}.png`, fullPage: true });
 });
 
@@ -572,7 +572,7 @@ test('cenário comum de crédito: cronograma PRICE, SAC e pagamento único, recu
   await expect(row('Banco Dois')).toContainText(`Resíduo de arredondamento de ${money(sac.residue)} na última amortização`);
 
   // Celular: sem overflow horizontal e com o cronograma dentro de área rolável.
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   await expect(row('Banco Dois').locator('.table-scroll')).toHaveCount(1);
 });
 
@@ -629,7 +629,7 @@ test('configurações: "Seu acesso" diz papel, organização, o que pode e o que
   const trade = page.locator('#organization-form input[name=trade_name]');
   await expect(trade).toBeDisabled();
   expect(await trade.evaluate((node) => getComputedStyle(node).backgroundColor)).not.toBe('rgb(255, 255, 255)');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('comparação indisponível recusa cálculo local silencioso e oferece repetição', async ({ page }) => {
@@ -684,7 +684,7 @@ test('propostas recebidas: condições principais na lista, ausência como "não
   await expect(two).toContainText('não informado');
   await expect(two).not.toContainText(/:\s0(\D|$)/);
   await expect(one).not.toContainText('após o prazo');
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
@@ -757,7 +757,7 @@ test('comparação: condição alterada na versão atual mostra o valor anterior
   await expect(page.getByText('Recorte: até 500 propostas')).toBeHidden();
   await page.getByText('Como ler esta comparação').click();
   await expect(page.getByText(/Recorte: até 500 propostas/)).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('decisão com versão alterada pelo provedor: nada é registrado, a mudança aparece e exige confirmação', async ({ page }) => {
@@ -840,7 +840,7 @@ for (const [status, warned] of [[503, true], [200, false]]) {
     expect(await page.evaluate(() => [sessionStorage.getItem('arandu.pending-invite'), sessionStorage.getItem('arandu-finance-org')])).toEqual([null, null]);
     if (warned) await expect(page.getByRole('alert')).toContainText('Não foi possível confirmar o encerramento da sua sessão em outros dispositivos');
     else await expect(page.locator('#logout-unconfirmed')).toHaveCount(0);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   });
 }
 
@@ -1099,7 +1099,7 @@ test('painel: acompanhamento em abas, trabalho antes de indicador; valor só é 
   await page.getByRole('tab', { name: 'Valor' }).click();
   await expect(page.locator('#value-intelligence')).toContainText('Sem registros de valor no período.');
   expect(reads).toBe(1);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('painel: até cinco pendências à vista, sem tarefas soterrando processos, o restante sob demanda; atividade só é buscada ao abrir', async ({ page }) => {
@@ -1124,7 +1124,7 @@ test('painel: até cinco pendências à vista, sem tarefas soterrando processos,
   expect(events).toEqual([]);
   await page.getByText('Atividade recente da empresa').click();
   await expect.poll(() => events.length).toBeGreaterThan(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('solicitação: próximo passo visível em qualquer aba, com atalho e quem age; comparação abre com resumo factual', async ({ page }) => {
@@ -1142,7 +1142,7 @@ test('solicitação: próximo passo visível em qualquer aba, com atalho e quem 
   // Uma só região de próximo passo: o cartão lateral da Visão geral saiu.
   await page.getByRole('tab', { name: 'Visão geral' }).click();
   await expect(page.getByRole('region', { name: 'Próximo passo' })).toHaveCount(1);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('solicitação para leitor: próximo passo diz quem age e não oferece ação de gestão', async ({ page }) => {
@@ -1179,7 +1179,7 @@ test('Demo canônica: o selo do ambiente vem com "Trocar persona" para a entrada
   await expect(change).toHaveAttribute('href', '/login.html#demonstracao');
   const box = await change.boundingBox();
   expect(box.height).toBeGreaterThanOrEqual(page.viewportSize().width < 760 ? 40 : 32);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await mockSession(page);
   await page.goto('/finance/dashboard.html');
@@ -1201,7 +1201,7 @@ test('site público no celular: "Entrar" inteiro no cabeçalho, sem botão corta
     expect(box, path).not.toBeNull();
     expect(box.x, path).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width, `${path}: "Entrar" cabe na tela`).toBeLessThanOrEqual(width);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), path).toBeLessThanOrEqual(1);
   }
 });
 
@@ -1220,7 +1220,7 @@ test('lifecycle: RFQ fora do resumo abre decisão e contrato reais do processo',
   await expect(page.getByRole('link',{name:'Abrir ciclo de vida do contrato'})).toHaveAttribute('href','/finance/contracts.html?abrir=contrato#contract-contract-old');
   await expect(page.locator('#contract-form')).toHaveCount(0);
   expect(new URL(urls[0]).searchParams.get('rfq_id')).toBe(RFQ);
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('lifecycle: registro incerto preserva formulário e encontra contrato sem segundo POST',async({page})=>{
@@ -1488,7 +1488,7 @@ test('RFQs paginadas: percorre 101 registros e reinicia o cursor ao mudar o filt
   expect(requests.at(-1).cursor).toBeUndefined();
   expect(requests.every(q => q.paged === '1' && q.context === '1')).toBe(true);
   await expect(page.getByText(/todas deste filtro/)).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
 
 test('RFQs paginadas: falha na continuação não vira fim do acervo e permite tentar de novo', async ({ page }) => {
@@ -1529,7 +1529,7 @@ test('portal institucional paginado: 101 oportunidades e continuidade após erro
   await expect(page.getByText('Oportunidade sintética 26', { exact: true })).toBeVisible();
   for (let i=0;i<3;i++) { await page.getByRole('button', { name: 'Próxima página', exact: true }).click(); await expect(page.getByText(`Oportunidade sintética ${51+i*25}`, { exact: true })).toBeVisible(); }
   await expect(page.getByRole('button', { name: 'Próxima página', exact: true })).toBeDisabled();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
 
 test('busca e ordem por respostas avisam que valem só para as carregadas quando há mais páginas', async ({ page }) => {
@@ -1609,7 +1609,7 @@ test('escala: 230 solicitações percorridas por cursor sem duplicar nem inventa
   expect(seen).toHaveLength(10);
   expect(new Set(seen.slice(1).map((q) => q.get('cursor'))).size).toBe(9);
   await expect(page.locator('main')).not.toContainText(/total de \d+/i);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('escala: trocar o produto enquanto a página anterior carrega não mistura recortes', async ({ page }) => {
@@ -1748,7 +1748,7 @@ test('comparação → proposta completa → volta à comparação com a mesma l
   await expect(page.getByLabel('Foco da comparação')).toHaveValue('differences');
   await page.goBack();
   await expect(page.getByRole('tab', { name: /Propostas/ })).toHaveAttribute('aria-selected', 'true');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('link direto para uma proposta abre a aba de propostas e o cartão dela', async ({ page }) => {
@@ -1797,7 +1797,7 @@ test('estúdio: dois cenários pelo mesmo motor mostram que a primeira posição
   await expect(sens.locator('[data-criterion="offered_amount"]')).toContainText('a ordem muda para Banco Dois → Banco Um');
   await expect(sens.locator('[data-criterion="interest_rate_month"]')).toContainText('a ordem se mantém');
   await expect(studio).not.toContainText(/recomend|melhor proposta/i);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('estúdio: cenários continuam ao ir à proposta e voltar; pesos alterados invalidam o resultado', async ({ page }) => {
@@ -1943,7 +1943,7 @@ test('jornada conectada: do Painel ao Estúdio, à proposta e de volta, sem perd
   await page.keyboard.press('Escape');
   await page.getByRole('tab', { name: /Aprovações/ }).click();
   await expect(page).toHaveURL(new RegExp(`id=${RFQ}#aprovacoes$`));
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 // Arandu 10 — Approval Workspace: resumo "Antes de decidir", motivo de
@@ -1977,7 +1977,7 @@ test('caixa de aprovações: motivo de desatualização do servidor, resumo ante
   await page.keyboard.press('Escape');
   await page.getByLabel('Buscar aprovações').fill('zzz-sem-resultado');
   await expect(page.getByRole('tabpanel').getByText('Nenhum pedido corresponde à busca')).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 // Arandu 10 — Decision Studio: duplicar qualquer cenário e recalcular os
@@ -2043,7 +2043,7 @@ test('simulação CDI compara prefixado, importa SGS e informa premissas', async
   await expect(sensitivity.locator('tbody tr')).toHaveCount(2);
   const first = sensitivity.locator('tbody tr').first().locator('td');
   expect(await first.nth(1).textContent()).not.toBe(await first.nth(2).textContent());
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   await panel.getByLabel('CDI alternativo (% ao ano; opcional)').fill('');
   await panel.getByRole('button', { name: 'Simular estruturas' }).click();
   await expect(panel.getByRole('alert')).toContainText('informe CDI e spread alternativos');
@@ -2086,7 +2086,7 @@ test('simulação CDI compara prefixado, importa SGS e informa premissas', async
   await panel.getByRole('button', { name: 'Aplicar série consultada', exact: true }).click();
   await expect(series).toHaveValue('2024-01-02=0.00043739');
   await expect(panel.getByLabel('Fonte da projeção e calendário')).toHaveValue(/coleta direta UTC/);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('cronograma permite estimar valor presente e recusa taxa ausente', async ({ page }) => {
@@ -2134,5 +2134,5 @@ test('carência comum, valor presente e liquidação mantêm hipóteses explíci
   await row.getByRole('button', { name: 'Estimar liquidação' }).click();
   await expect(row).toContainText('liquidação estimada R$ 1.005');
   await expect(row).toContainText('não substitui o saldo de quitação');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });

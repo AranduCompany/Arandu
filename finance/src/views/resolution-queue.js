@@ -39,9 +39,9 @@ const bullets = (rows) => (rows.length ? el('ul', { class: 'impact-list', role: 
 function missionDetail(ctx, item) {
   const slot = el('div', { class: 'context-panel', 'data-testid': 'center-mission-detail' }, [loading('Lendo a proposta…')]);
   const query = new URLSearchParams({ organization_id: ctx.organization.id, legal_entity_id: item.entity_id, mission_id: item.mission_id });
-  Promise.all([ctx.api(`economic-missions?${query}`), import('./mission-context.js')]).then(([{ mission }, { missionSections }]) => {
+  Promise.all([ctx.api(`economic-missions?${query}`), import('./mission-context.js')]).then(([{ mission, task, outcome }, { missionSections, missionTrailNode }]) => {
     if (!mission?.plan) throw new Error('A proposta não foi lida.');
-    slot.replaceChildren(...contextBody({ sections: missionSections(mission.plan, { deciding: item.group === 'decide' }) }).childNodes);
+    slot.replaceChildren(missionTrailNode(ctx, { mission, task, outcome }), ...contextBody({ sections: missionSections(mission.plan, { deciding: item.group === 'decide' }) }).childNodes);
   }).catch(() => slot.replaceChildren(mutedText('Não foi possível ler a proposta inteira agora. Abra a missão para ver premissas e alternativas.')));
   return slot;
 }

@@ -60,7 +60,7 @@ test('fila mostra o que pede ação, por urgência, com responsável, origem e d
   await expect(center.locator('[data-situation="window"]')).toContainText('Origem: Contrato registrado pela empresa (carteira existente)');
   await expect(center.locator('[data-situation="window"]').getByRole('link', { name: /Decidir renovação no contrato/ })).toHaveAttribute('href', /contracts\.html\?abrir=contrato#contract-00000000-0000-4000-8000-0000000000c1/);
   for (const banned of [/melhor/i, /recomendad/i, /score/i]) await expect(center.getByText(banned)).toHaveCount(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('filtros por instituição, entidade, condição e situação recortam a fila', async ({ page }) => {
@@ -225,7 +225,7 @@ test('workspace consulta tarefas próprias, expande a fila e atualiza sem o cach
   await dialog.getByText(/Ver mais .* pendências deste recorte/).click();
   await expect(dialog).toContainText('Tarefa: Pendência atual 7');
   await expect(dialog.locator('.rel-attention').getByRole('link', { name: 'Abrir tarefa' })).toHaveCount(8);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await dialog.getByRole('button', { name: 'Atualizar relacionamento' }).click();
   await expect.poll(() => reads).toBe(2);
   await expect(dialog).not.toContainText('Tarefa: Pendência atual');
@@ -274,7 +274,7 @@ test('relacionamento continua contratos e tarefas; erro parcial preserva o que j
   await page.keyboard.press('Enter');
   await expect(dialog.getByRole('link',{name:'Contrato anterior recuperado'})).toHaveAttribute('href',/contract-outside-contract$/);
   await expect(dialog.locator('.rel-contracts-pages')).toContainText('4 contratos carregados');
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
   await expect(dialog.getByRole('button',{name:'Registrar contrato existente'})).toHaveCount(0);
 });
 
@@ -378,7 +378,7 @@ test('central 3.0: celular 390px e teclado percorrem a fila sem overflow', async
   release();
   await expect(page.locator('#rel-radar-note')).toContainText('Nenhum sinal ativo');
   await expect(first).toBeFocused();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 // Radar: sinais do Opportunity Engine entram na mesma fila, com motivo, estado,
@@ -457,7 +457,7 @@ test('renegociação: fila inicia pelo contrato e a solicitação mostra origem,
   await expect(origin.getByRole('link', { name: 'Relacionamento com Atlas Bank' })).toHaveAttribute('href', new RegExp(`provider_id=${P_ATLAS}`));
   await expect(origin.getByRole('link', { name: 'Voltar à Central de Relacionamentos' })).toBeVisible();
   for (const banned of [/melhor/i, /recomendad/i, /vencedor sugerido/i]) await expect(origin.getByText(banned)).toHaveCount(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   expect(calls.filter((c) => c.path === 'contract-renewal-rfq')).toHaveLength(0); // rota dedicada acima atendeu a chamada
 });
 
@@ -559,7 +559,7 @@ test('economics: versão de origem, mix validado sem correção e resultado do b
   await expect(panel.locator('dd.missing')).toContainText(['Não informada']);
   await expect(panel).toContainText('Nada foi gravado.');
   for (const banned of [/economia realizada:/i, /melhor proposta/i, /recomendad/i]) await expect(panel.getByText(banned)).toHaveCount(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('economics: componente não comparável não vira total nem economia', async ({ page }) => {
@@ -636,7 +636,7 @@ test('catálogo: busca, família, suporte real e ação apropriada por modalidad
   await expect(acq.getByRole('link', { name: 'Iniciar negociação' })).toHaveAttribute('href', /new-rfq\.html\?product=acquiring/);
   await drawerNode.getByLabel('Buscar produto financeiro').fill('xyz inexistente');
   await expect(drawerNode.getByRole('status')).toContainText('Outro produto financeiro');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('catálogo: as 30 modalidades e 10 famílias vêm da API; falha e versão inesperada são declaradas', async ({ page }) => {
@@ -768,7 +768,7 @@ test('renegociação: convida a instituição do contrato para o portal e entreg
   await expect(dialog.getByLabel('Link de convite')).toHaveValue(/\/provider\/invite\.html#token=tok_/);
   await expect(dialog).toContainText('Só a conta com o e-mail de contato cadastrado');
   expect(sent).toEqual([{ rfq_id: RENEWAL, provider_id: P_ATLAS }]);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('renegociação: instituição já no portal não recebe convite repetido; leitura não convida', async ({ page }) => {
