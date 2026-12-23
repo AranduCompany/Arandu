@@ -2478,6 +2478,12 @@ details[open]>summary .dq-name::before{transform:translateY(-2px) rotate(45deg)}
 .liq-offers-table .is-short{color:var(--warning)}
 .liq-table thead th{white-space:normal}
 .liq-offers-table td.num .cell-sub{white-space:normal}
+.cash-plans{list-style:none;margin:0;padding:0;display:grid;gap:var(--s5)}
+.cash-plan{display:grid;gap:var(--s2);min-width:0}
+.cash-plan-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--s3)}
+.cash-plan-head>div{display:grid;gap:2px;min-width:0}
+.comparison-evidence .liq-offers-table :is(td,th).num{text-align:right}
+.cash-plan-stale{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);margin:0;font-size:var(--fs-sm)}
 .liq-form .form-actions{padding-top:var(--s4);border-top:1px solid var(--border)}
 .liq-form .form-actions .btn{width:100%}
 .liq-card .card-body{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4)}
@@ -2523,6 +2529,8 @@ details[open]>summary .dq-name::before{transform:translateY(-2px) rotate(45deg)}
   .data-table.liq-offers-table tbody tr td.cell-primary{justify-content:flex-start}
   .liq-table td.liq-with .cell-sub,.liq-offers-table td .cell-sub{order:1;width:100%;text-align:right}
   .data-table.liq-offers-table td.cell-primary .cell-sub{margin-left:0;text-align:left}
+  .cash-plan-head{display:grid;gap:var(--s1)}
+  .cash-plan-head>.btn{justify-self:start;margin-left:-10px}
   .data-table.liq-table tbody tr td.liq-month{display:block;grid-column:1;order:1;font-size:var(--fs-md)}
   .data-table.liq-table tbody tr td.liq-balance{grid-column:2;order:2;font-size:var(--fs-md);color:var(--text)}
   .data-table.liq-table tbody tr td:is(.liq-balance,.liq-month)::before{content:none}

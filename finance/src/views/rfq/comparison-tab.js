@@ -64,6 +64,9 @@ export function comparisonTab(ctx, rfq, decision = null, { approvals = [], contr
     load: () => import('./structured-simulator.js').then((m) => m.structuredSimulator(ctx)) }));
   // Quanto cada proposta mudaria na dívida com cada instituição: fato da carteira, lido só ao abrir.
   if (rfq.product === 'credit' && scenarioProposals.length && !(__ARANDU_DEMO__ && ctx.mode === 'demo')) tools.push(exposureEffectPanel(ctx, scenarioProposals));
+  // O que já foi estudado no caixa com estas propostas, como evidência para quem decide.
+  if (rfq.product === 'credit' && scenarioProposals.length && !(__ARANDU_DEMO__ && ctx.mode === 'demo')) tools.push(lazyDetails({ id: 'cash-plans-panel', className: 'comparison-evidence', summary: 'Planos de caixa guardados com estas propostas',
+    load: () => import('./cash-plans.js').then((m) => m.cashPlansPanel(ctx, rfq, scenarioProposals)) }));
   // Contratação fracionada: só para crédito, com a regra da empresa e a validação do backend.
   if (rfq.product === 'credit' && proposals.length > 0) tools.push(lazyDetails({ id: 'split-award-panel', className: 'comparison-evidence split-award split-award-panel', summary: 'Contratação fracionada: distribuir a demanda entre instituições',
     load: () => import('./split-award-panel.js').then((m) => m.splitAwardPanel(ctx, rfq, proposals)) }));

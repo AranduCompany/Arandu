@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { economicAgentTools, declaredContext } from '../../../lib/api/domains/finance-economic-agent.mjs';
+import { savedCashPlans } from '../../../lib/api/domains/finance-economic-scenarios.mjs';
 import { liquidityPlan } from '../../../lib/finance/liquidity-plan.mjs';
 import { proposalCashflow } from '../../../lib/finance/proposal-cashflow.mjs';
 import * as h from '../../support/economic-agent-harness.mjs';
@@ -113,4 +114,44 @@ test('sem caixa declarado as parcelas da proposta entram no calendário e o sald
   assert.equal(plan.status, 'calendar');
   assert.equal(plan.funding.proposals[0].outcome, null);
   assert.ok(plan.months.some((m) => m.proposals[0].due !== null && m.proposals[0].balance === null));
+});
+
+// Planos guardados: o que a comparação mostra é a evidência gravada, conferida, e só a da solicitação pedida.
+test('planos guardados: só os que estudaram propostas da solicitação, com hash conferido e sem os cancelados', async () => {
+  setup();
+  const { data } = await run({ ...INPUT, minimum_cash_brl: 100000, funding: { proposal_ids: [P_PRE, P_GAP], received_on: ON } });
+  const plain = (await run(INPUT)).data;
+  const PLAN = ['00000000-0000-4000-8000-0000000000e1', '00000000-0000-4000-8000-0000000000e2', '00000000-0000-4000-8000-0000000000e3'];
+  const step = (id, seq, result, extra = {}) => ({ investigation_id: id, legal_entity_id: ENT, seq, tool: 'project_liquidity_position', args: INPUT, as_of: TODAY, status: 'ok', executed_at: `${TODAY}T1${seq}:00:00Z`, result_hash: 'h1', result: { data: result }, ...extra });
+  // O segundo foi refeito sem propostas; o terceiro foi cancelado.
+  const steps = [step(PLAN[0], 1, data), step(PLAN[1], 1, data), step(PLAN[1], 2, plain), step(PLAN[2], 1, data)];
+  const investigations = PLAN.map((id, i) => ({ id, title: `Plano ${i + 1}`, state: i === 2 ? 'cancelled' : 'open', as_of: TODAY }));
+  const inner = globalThis.fetch, seen = [];
+  let hash = 'h1';
+  globalThis.fetch = async (url, init) => {
+    const text = String(url), params = new URL(text).searchParams;
+    const reply = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (text.includes('/rpc/fin_economic_investigation_hash')) return reply(hash);
+    if (text.includes('fin_economic_investigation_steps')) {
+      seen.push(params);
+      const wanted = params.get('result->data->funding->proposals');
+      const id = params.get('investigation_id')?.slice(3);
+      return reply(steps.filter((row) => (id ? row.investigation_id === id : row.result.data.funding?.proposals.some((p) => p.rfq_id === JSON.parse(wanted.slice(3))[0].rfq_id))));
+    }
+    if (text.includes('fin_economic_investigations')) return reply(investigations.filter((row) => params.get('id').includes(row.id) && row.state !== 'cancelled'));
+    if (text.includes('fin_legal_entities')) return reply([{ id: ENT, legal_name: 'Empresa Sintética S.A.', short_name: 'Sintética' }]);
+    return inner(url, init);
+  };
+  try {
+    const { plans, truncated } = await savedCashPlans('user-jwt', ORG, RFQ);
+    assert.equal(truncated, false);
+    assert.deepEqual(plans.map((row) => [row.title, row.entity_name, row.received_on]), [['Plano 1', 'Sintética', ON]]);
+    assert.deepEqual(plans[0].proposals.map((row) => [row.proposal_id, row.version, row.outcome.closing]), [[P_PRE, 2, data.funding.proposals[0].position.closing]], 'a que não calculou fica fora');
+    assert.equal(plans[0].base.closing, data.position.closing);
+    assert.ok(seen.every((params) => params.get('organization_id') === `eq.${ORG}`));
+    assert.deepEqual((await savedCashPlans('user-jwt', ORG, '00000000-0000-4000-8000-000000000a99')).plans, []);
+    hash = 'outro';
+    await assert.rejects(savedCashPlans('user-jwt', ORG, RFQ), (e) => e.code === 'step_evidence_tampered');
+    assert.equal(state.writes, 0);
+  } finally { globalThis.fetch = inner; }
 });
