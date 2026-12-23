@@ -76,7 +76,7 @@ export async function economicImpact(ctx) {
   const asOf = input({ type: 'date', name: 'as_of', max: todayIso(), value: todayIso(), required: true });
   const shock = input({ type: 'text', name: 'shock_pp', inputmode: 'decimal', value: DEFAULT_SHOCK, placeholder: 'Ex.: 1 ou 0,5' });
   const windowDays = input({ type: 'number', name: 'window_business_days', min: '5', max: '252', step: '1', value: String(DEFAULT_WINDOW) });
-  const holidays = input({ type: 'text', name: 'holidays', value: 'nenhum', placeholder: 'nenhum, ou AAAA-MM-DD separadas por vírgula' });
+  const holidays = input({ type: 'text', name: 'holidays', value: 'nenhum', placeholder: 'nenhum, ou DD/MM/AAAA separadas por vírgula' });
   const message = el('p', { id: 'impact-message', class: 'field-error', role: 'alert', hidden: true });
   // Declaração explícita: preenche o campo com os feriados bancários nacionais do último ano até o corte (janela de
   // até 252 dias úteis). Nada é presumido: o texto fica visível e editável antes de calcular.
@@ -439,7 +439,7 @@ export async function economicImpact(ctx) {
           field({ label: 'Início do cronograma', control: start }),
           field({ label: 'Prazo (meses)', control: term }),
           field({ label: 'Sistema', control: system }),
-          field({ label: 'Feriados', control: holidaysField, hint: 'nenhum, ou datas AAAA-MM-DD' }),
+          field({ label: 'Feriados', control: holidaysField, hint: 'nenhum, ou datas DD/MM/AAAA separadas por vírgula' }),
           field({ label: 'Fonte da premissa', control: source, className: 'impact-wide' })
         ])
       ]);
@@ -554,7 +554,7 @@ export async function economicImpact(ctx) {
       } else if (settings?.enabled) body.push(mutedText('Aguardando coleta após a autorização.'));
       if (entities.canAdmin) {
         const amount = input({ name: 'di_limit', inputmode: 'decimal', value: settings?.enabled ? (settings.cents / 100).toFixed(2).replace('.', ',') : '' });
-        const calendar = input({ name: 'di_calendar', value: settings?.calendar ?? '', placeholder: 'AAAA-MM-DD, … ou nenhum' });
+        const calendar = input({ name: 'di_calendar', value: settings?.calendar ? mergeHolidays(settings.calendar) : '', placeholder: 'DD/MM/AAAA, … ou nenhum' });
         const notice = el('p', { role: 'alert', class: 'field-error' });
         const save = button('Autorizar monitoramento', { type: 'submit', variant: 'primary' });
         const pause = button('Pausar monitoramento', { type: 'button' });
@@ -571,10 +571,12 @@ export async function economicImpact(ctx) {
             notice.textContent = 'Informe um limite positivo com até dois decimais e os feriados ou “nenhum”.';
             return;
           }
+          const declared = holidaysText(calendar.value);
+          if (enabled && !declared.ok) { notice.textContent = declared.error; return; }
           save.disabled = pause.disabled = true;
           try {
             await ctx.send(route, { enabled, version: policy?.id ?? null,
-              ...(enabled ? { threshold_cents: cents, calendar: calendar.value.trim() } : {}) });
+              ...(enabled ? { threshold_cents: cents, calendar: declared.value } : {}) });
             if (request === generation) await loadMonitor();
           } catch {
             notice.textContent = 'Não foi possível atualizar. Confira as permissões e recarregue a página.';

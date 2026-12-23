@@ -81,7 +81,7 @@ test('admin vê governança sem prazo sugerido, cria política, faz prévia, hol
   await expect.poll(() => calls.find((call) => call.path === 'governance/retention-policies')?.body).toEqual({
     organization_id: ORG, retention_class: 'SECURITY_EVENT', retention_days: 730, reason: 'Investigação de acesso por dois anos', decision_reference: '' });
   await section.getByRole('button', { name: 'Prévia: o que sairia hoje (sem apagar)' }).click();
-  await expect(section.getByText(/12 registro\(s\) elegível\(is\) pela política v1/)).toBeVisible();
+  await expect(section.getByText(/12 registros elegíveis pela política v1/)).toBeVisible();
   await section.getByLabel('Motivo (sem dado pessoal)').fill('Auditoria externa em curso');
   await section.getByRole('button', { name: 'Criar legal hold' }).click();
   await expect.poll(() => calls.find((call) => call.path === 'governance/legal-holds')?.body?.scope_type).toBe('organization');

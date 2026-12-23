@@ -4,7 +4,7 @@
 // Aprovar, revogar e executar passam pelas regras do servidor; os botões são só atalhos.
 
 import { attrsForHref } from '../../../lib/finance/record-links.mjs';
-import { el, icon, formatDate, formatDateTime, textSpan, uid } from '../core.js';
+import { el, icon, formatDate, formatDateTime, textSpan, uid, plural } from '../core.js';
 import { card, button, linkButton, field, emptyState, errorState, loading, mutedText, tag, onSubmit, toast, toastError, confirmDialog, promptDialog } from '../ui.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { outcomeRows } from '../../../lib/finance/economic-mission-outcome.mjs';
@@ -134,7 +134,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
           toggle.disabled = true;
           try {
             const response = await ctx.send('economic-missions/autopropose', { organization_id: ctx.organization.id, legal_entity_id: current, enabled: enabling, expected: authorization.id });
-            toast(enabling ? 'Propostas automáticas autorizadas.' : `Propostas automáticas revogadas${response.closed_missions ? `; ${response.closed_missions} proposta(s) aberta(s) bloqueada(s)` : ''}.`);
+            toast(enabling ? 'Propostas automáticas autorizadas.' : `Propostas automáticas revogadas${response.closed_missions ? `; ${plural(response.closed_missions, 'proposta aberta bloqueada', 'propostas abertas bloqueadas')}` : ''}.`);
             await refresh();
           } catch (error) { toastError(error); toggle.disabled = false; }
         });

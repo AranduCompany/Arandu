@@ -174,7 +174,7 @@ test('Decision Studio: cria, salva, recupera após recarregar, edita com versão
   await studio(page).locator('.scenario-saved').getByRole('button', { name: /^Duplicar/ }).click();
   await expect(studio(page).locator('.scenario-saved')).toHaveCount(2);
   for (const box of await studio(page).locator('.scenario-saved input[type=checkbox]').all()) await box.check();
-  await studio(page).getByRole('button', { name: 'Comparar 2 selecionado(s)' }).click();
+  await studio(page).getByRole('button', { name: 'Comparar 2 selecionados' }).click();
   await expect(studio(page).locator('.studio-source')).toContainText('Comparação de cenários salvos');
   await expect(studio(page).locator('.studio-table tbody tr')).toHaveCount(2);
   expect(calls.find((c) => c.path === 'decision-scenarios/compare').body.scenario_ids).toHaveLength(2);
@@ -220,7 +220,7 @@ test('Decision Studio: cenário desatualizado bloqueia comparação até atualiz
   const row = studio(page).locator('.scenario-saved');
   await expect(row).toContainText('Desatualizado: as propostas mudaram.');
   await row.locator('input[type=checkbox]').check();
-  await studio(page).getByRole('button', { name: 'Comparar 1 selecionado(s)' }).click();
+  await studio(page).getByRole('button', { name: 'Comparar 1 selecionado' }).click();
   await expect(studio(page).locator('.scenario-library-status')).toContainText('Atualize o contexto do cenário antes de comparar');
   await row.getByRole('button', { name: 'Atualizar contexto de Base' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Atualizar contexto' }).click();
@@ -229,7 +229,7 @@ test('Decision Studio: cenário desatualizado bloqueia comparação até atualiz
   // UX-01/UX-02 (auditoria hospedada 11.3): um único cenário salvo recalculado
   // mostra o resultado (não só "recalculado") e o dossiê registra a análise.
   await studio(page).locator('.scenario-saved input[type=checkbox]').check();
-  await studio(page).getByRole('button', { name: 'Comparar 1 selecionado(s)' }).click();
+  await studio(page).getByRole('button', { name: 'Comparar 1 selecionado' }).click();
   // Este cenário usa Taxa com bases incompatíveis: o motor recusa e diz por quê.
   await expect(studio(page).getByRole('region', { name: 'Comparação entre cenários' })).toContainText('Base: Os critérios escolhidos têm bases incompatíveis');
   await studio(page).getByRole('button', { name: 'Abrir dossiê da análise' }).click();
@@ -418,7 +418,7 @@ test('Decision Studio: um cenário salvo comparado mostra o resultado e entra no
   await setup(page, { scenarios: server });
   await page.goto(`/finance/rfq.html?id=${RFQ}#comparacao`);
   await studio(page).locator('.scenario-saved input[type=checkbox]').check();
-  await studio(page).getByRole('button', { name: 'Comparar 1 selecionado(s)' }).click();
+  await studio(page).getByRole('button', { name: 'Comparar 1 selecionado' }).click();
   await expect(studio(page).locator('[data-state="single-scenario"]')).toContainText('Resultado do cenário “Prazo longo”');
   await expect(studio(page).locator('[data-state="single-scenario"]')).toContainText('selecione mais um cenário salvo');
   await expect(studio(page).getByRole('region', { name: 'Tabela de cenários' })).toContainText('Atlas Bank');

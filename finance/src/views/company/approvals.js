@@ -108,7 +108,7 @@ function approvalContext(ctx, request, rfq) {
     el('section', { class: 'drawer-section' }, [el('h3', { text: 'Comparação com as demais propostas' }), mutedText(`A proposta de ${proposal?.provider_name || '—'} está na primeira coluna.`),
       comparisonMatrix(rfq, [proposal, ...(rfq.proposals || []).filter((item) => item.id !== request.proposal_id)].filter(Boolean))]),
     el('section', { class: 'drawer-section' }, [el('h3', { text: 'Mudanças na solicitação' }), revisionTimeline(ctx, rfq)]),
-    el('section', { class: 'drawer-section' }, [el('h3', { text: request.policy_snapshot ? 'Fluxo pela policy' : 'Etapas de aprovação' }),
+    el('section', { class: 'drawer-section' }, [el('h3', { text: request.policy_snapshot ? 'Fluxo pela política' : 'Etapas de aprovação' }),
       request.policy_snapshot ? mods.policy.policyTimeline(ctx, request, { onChange: () => ctx.reload() }) : approvalSteps(request, ctx.members)])
   ].filter(Boolean);
   const footer = (request.viewer_can_act ?? step?.approver_id === ctx.viewer?.id) && !request.stale && !contextBlocked(request)

@@ -7,7 +7,7 @@
 // seções recolhidas. Num transporte que não conhece o engine (demonstração),
 // tudo cai no fluxo de aprovação manual de antes.
 
-import { el, icon, formatDateTime, timeAgo, ROLE_LABELS, textSpan, textStrong } from '../core.js';
+import { el, icon, formatDateTime, timeAgo, ROLE_LABELS, textSpan, textStrong, plural } from '../core.js';
 import { button, tag, pill, field, emptyState, errorState, loading, toast, confirmDialog, promptDialog, drawer, onSubmit, mutedText, toastError } from '../ui.js';
 import { memberName, memberTitle } from './shared/people.js';
 import {
@@ -44,7 +44,7 @@ export function policySettings(ctx, entities) {
     ctx.policiesPromise = null;
     const result = await loadPolicies(ctx);
     if (!result) {
-      box.replaceChildren(emptyState({ title: 'Policies de aprovação indisponíveis neste ambiente', text: 'O pedido de aprovação com aprovadores escolhidos em ordem continua disponível.', compact: true, iconName: 'shield' }));
+      box.replaceChildren(emptyState({ title: 'Políticas de aprovação indisponíveis neste ambiente', text: 'O pedido de aprovação com aprovadores escolhidos em ordem continua disponível.', compact: true, iconName: 'shield' }));
       return;
     }
     const options = { entities: entities?.rows || [], flags: result.flags || [] };
@@ -56,15 +56,15 @@ export function policySettings(ctx, entities) {
       if (!policy && !result.can_admin) continue;
       list.append(policyCard(ctx, { policy, scope, options, canAdmin: result.can_admin, onChange: render }));
     }
-    if (!list.children.length) list.append(emptyState({ title: 'Nenhuma policy ativa', text: 'Sem policy, vale a regra geral abaixo e o pedido de aprovação com aprovadores escolhidos em ordem.', compact: true, iconName: 'shield' }));
-    const intro = mutedText('Precedência: a policy do grupo vale para todas as entidades; a da entidade (ou da entidade-mãe de uma unidade) acrescenta etapas e nunca remove as do grupo. Sem regra casada, vale o fallback da policy. Versão ativada é imutável; pedido em andamento segue a versão gravada nele.');
+    if (!list.children.length) list.append(emptyState({ title: 'Nenhuma política ativa', text: 'Sem política, vale a regra geral abaixo e o pedido de aprovação com aprovadores escolhidos em ordem.', compact: true, iconName: 'shield' }));
+    const intro = mutedText('Precedência: a política do grupo vale para todas as entidades; a da entidade (ou da entidade-mãe de uma unidade) acrescenta etapas e nunca remove as do grupo. Quando nenhuma regra se aplica, vale a regra padrão. Versão ativada é imutável; pedido em andamento segue a versão gravada nele.');
     const parts = [intro, list];
     if (result.can_admin) parts.push(flagSettings(ctx, result.flags || [], render));
     if (ctx.can?.('create_rfq')) {
       parts.push(el('div', { class: 'row-actions' }, button('Processar prazos de aprovação agora', { size: 'sm', iconName: 'clock', onClick: async () => {
         try {
           const out = await ctx.send('approval-policies/process-deadlines', { organization_id: ctx.organization.id });
-          toast(out.processed ? `${out.processed} pendência(s) de prazo tratada(s): escaladas ou expiradas.` : 'Nenhum prazo vencido.');
+          toast(out.processed ? `${plural(out.processed, 'pendência de prazo tratada: escalada ou expirada', 'pendências de prazo tratadas: escaladas ou expiradas')}.` : 'Nenhum prazo vencido.');
         } catch (error) { toastError(error); }
       } })), mutedText('A rotina diária também processa prazos. Escalar avisa e cria tarefa; nada é aprovado por tempo.'));
     }
@@ -82,13 +82,13 @@ function policyCard(ctx, { policy, scope, options, canAdmin, onChange }) {
       el('h3', { class: 'policy-title', text: policy?.name || scope.label }),
       mutedText(`${scope.label}${active ? ` · versão ${active.version} ativa desde ${formatDateTime(active.activated_at)}` : policy?.status === 'retired' ? ' · aposentada' : ' · sem versão ativa'}`)
     ]),
-    el('div', { class: 'policy-tags' }, [active ? tag(`v${active.version}`, 'success') : tag('Sem policy', 'neutral'), draft ? tag(`Rascunho v${draft.version}`, 'warning') : null])
+    el('div', { class: 'policy-tags' }, [active ? tag(`v${active.version}`, 'success') : tag('Sem política', 'neutral'), draft ? tag(`Rascunho v${draft.version}`, 'warning') : null])
   ]);
   const body = [head];
   if (active) body.push(documentSummary(active.document, options));
   const actions = el('div', { class: 'row-actions' });
   if (canAdmin) {
-    actions.append(button(draft ? `Editar rascunho v${draft.version}` : active ? 'Nova versão' : 'Criar policy', { size: 'sm', iconName: 'edit', onClick: () => openPolicyEditor(ctx, { policy, scope, base: draft || active, options, onChange }) }));
+    actions.append(button(draft ? `Editar rascunho v${draft.version}` : active ? 'Nova versão' : 'Criar política', { size: 'sm', iconName: 'edit', onClick: () => openPolicyEditor(ctx, { policy, scope, base: draft || active, options, onChange }) }));
     if (draft) {
       actions.append(button(`Ativar v${draft.version}`, { size: 'sm', variant: 'primary', iconName: 'check', onClick: async () => {
         if (!await confirmDialog({ title: `Ativar a versão ${draft.version}?`, description: 'Ela passa a valer para pedidos novos. Pedidos em andamento continuam na versão gravada neles. Depois de ativada, a versão não pode ser editada.', confirmLabel: 'Ativar' })) return;
@@ -100,8 +100,8 @@ function policyCard(ctx, { policy, scope, options, canAdmin, onChange }) {
     }
     if (active) {
       actions.append(button('Aposentar', { size: 'sm', variant: 'danger-ghost', iconName: 'x', onClick: async () => {
-        if (!await confirmDialog({ title: 'Aposentar esta policy?', description: 'Pedidos novos deixam de seguir esta policy (vale a do grupo ou a regra geral). Pedidos em andamento continuam na versão gravada.', confirmLabel: 'Aposentar', tone: 'danger' })) return;
-        try { await ctx.send('approval-policies/retire', { policy_id: policy.id }); toast('Policy aposentada.'); onChange(); } catch (error) { toastError(error); }
+        if (!await confirmDialog({ title: 'Aposentar esta política?', description: 'Pedidos novos deixam de seguir esta política (vale a do grupo ou a regra geral). Pedidos em andamento continuam na versão gravada.', confirmLabel: 'Aposentar', tone: 'danger' })) return;
+        try { await ctx.send('approval-policies/retire', { policy_id: policy.id }); toast('Política aposentada.'); onChange(); } catch (error) { toastError(error); }
       } }));
     }
   }
@@ -124,12 +124,12 @@ function documentSummary(document, options) {
       el('ul', { class: 'plain-list small' }, described.requires.map((text) => el('li', { text })))]);
   }));
   const extras = [];
-  if (document.fallback) extras.push(`Fallback (nenhuma regra casou): ${describeRule({ ...document.fallback, when: [] }, options).requires.join('; ')}`);
+  if (document.fallback) extras.push(`Regra padrão (nenhuma outra se aplicou): ${describeRule({ ...document.fallback, when: [] }, options).requires.join('; ')}`);
   if (document.sod?.requester_cannot_decide) extras.push('Quem pede a aprovação não registra a decisão.');
   if (document.sod?.decider_not_sole_final_approver === false) extras.push('A pessoa que decide pode ser a única aprovadora da etapa final.');
   if (document.expire_after_hours) extras.push(`Pedido expira em ${document.expire_after_hours} h sem conclusão.`);
   extras.push(`Exceções decididas por: ${(document.exception_approver_roles || ['admin']).map((role) => ROLE_LABELS[role] || role).join(', ')}.`);
-  return el('div', { class: 'stack-sm' }, [(document.rules || []).length ? rules : mutedText('Sem regras; só o fallback.'),
+  return el('div', { class: 'stack-sm' }, [(document.rules || []).length ? rules : mutedText('Sem regras; só a regra padrão.'),
     el('ul', { class: 'plain-list small muted' }, extras.map((text) => el('li', { text })))]);
 }
 
@@ -276,7 +276,7 @@ export function openPolicyEditor(ctx, { policy, scope, base, options, onChange }
   const note = el('input', { maxlength: '1000', placeholder: 'Ex.: sobe o limite da tesouraria para R$ 5 mi' });
   const editor = el('div', { class: 'stack' });
   const error = el('p', { class: 'field-error', role: 'alert', hidden: true });
-  const json = el('textarea', { rows: '10', class: 'mono', 'aria-label': 'Documento da policy em JSON' });
+  const json = el('textarea', { rows: '10', class: 'mono', 'aria-label': 'Documento da política em JSON' });
   let savedVersion = base?.status === 'draft' ? base.id : null;
   const simulation = el('div', { class: 'stack-sm' });
 
@@ -297,9 +297,9 @@ export function openPolicyEditor(ctx, { policy, scope, base, options, onChange }
       }),
       ...(document.rules.length < 30 ? [button('Adicionar regra', { iconName: 'plus', onClick: () => { document.rules.push(EMPTY_RULE(document.rules.length + 1)); rerender(); } })] : []),
       el('section', { class: 'card' }, el('div', { class: 'card-body stack-sm' }, [
-        el('h4', { text: 'Fallback (quando nenhuma regra desta policy casar)' }),
-        document.fallback ? stagesSection(document.fallback, rerender) : button('Definir fallback', { size: 'sm', iconName: 'plus', onClick: () => { document.fallback = { stages: [EMPTY_STAGE()] }; rerender(); } }),
-        document.fallback ? button('Remover fallback', { size: 'sm', variant: 'ghost', iconName: 'x', onClick: () => { delete document.fallback; rerender(); } }) : null
+        el('h4', { text: 'Regra padrão (quando nenhuma outra desta política se aplicar)' }),
+        document.fallback ? stagesSection(document.fallback, rerender) : button('Definir regra padrão', { size: 'sm', iconName: 'plus', onClick: () => { document.fallback = { stages: [EMPTY_STAGE()] }; rerender(); } }),
+        document.fallback ? button('Remover regra padrão', { size: 'sm', variant: 'ghost', iconName: 'x', onClick: () => { delete document.fallback; rerender(); } }) : null
       ])),
       governanceEditor(document)
     );
@@ -345,10 +345,10 @@ export function openPolicyEditor(ctx, { policy, scope, base, options, onChange }
 
   rerender();
   drawer({
-    title: base ? `Nova versão — ${scope.label}` : `Criar policy — ${scope.label}`,
+    title: base ? `Nova versão — ${scope.label}` : `Criar política — ${scope.label}`,
     subtitle: 'Regras do cliente: quem aprova, em que ordem e quando. O Arandu não pontua nem recomenda.',
     className: 'drawer-wide',
-    body: [el('div', { class: 'stack' }, [field({ label: 'Nome da policy', control: name }), field({ label: 'O que muda nesta versão', control: note, optionalLabel: true }),
+    body: [el('div', { class: 'stack' }, [field({ label: 'Nome da política', control: name }), field({ label: 'O que muda nesta versão', control: note, optionalLabel: true }),
       editor, advanced, el('details', { class: 'policy-simulation' }, [el('summary', { text: 'Simular esta versão com fatos de exemplo' }), simulateForm, simulation]), error])],
     footer: [button('Salvar rascunho', { variant: 'primary', iconName: 'check', onClick: save })]
   });
@@ -364,7 +364,7 @@ function governanceEditor(document) {
     mutedText('Sempre valem: quem pede não aprova; ninguém ocupa duas etapas do mesmo pedido; só membros da empresa compradora aprovam.'),
     el('label', { class: 'check-option' }, [rcd, textSpan('Quem pede a aprovação não registra a decisão')]),
     el('label', { class: 'check-option' }, [dnsfa, textSpan('Quem decide não pode ser o único aprovador da etapa final')]),
-    checkboxGroup('Quem decide exceções desta policy', POLICY_ROLES, document.exception_approver_roles || ['admin'], (roles) => { document.exception_approver_roles = roles; }),
+    checkboxGroup('Quem decide exceções desta política', POLICY_ROLES, document.exception_approver_roles || ['admin'], (roles) => { document.exception_approver_roles = roles; }),
     checkboxGroup('Quem recebe escalação de prazo', POLICY_ROLES, document.escalation_roles || ['admin'], (roles) => { document.escalation_roles = roles; }),
     field({ label: 'Validade do pedido (horas)', control: numberInput(document.expire_after_hours, { min: 1, max: 2160, placeholder: 'sem validade', onInput: (value) => { document.expire_after_hours = value; } }), optionalLabel: true,
       hint: 'Pedido não concluído nesse prazo expira (não é aprovado).' })
@@ -456,7 +456,7 @@ export function planSummary(ctx, evaluation, { simulation = false, stages = null
   if (!evaluation) return el('span');
   const parts = [];
   const policies = (evaluation.policies || []).map((policy) => `${policy.name} v${policy.version} (${policy.scope === 'group' ? 'grupo' : 'entidade'})`);
-  parts.push(el('p', { class: 'small' }, [textStrong(simulation ? 'Simulação: ' : 'Policy aplicável: '), textSpan(policies.length ? policies.join(' + ') : 'nenhuma policy ativa')]));
+  parts.push(el('p', { class: 'small' }, [textStrong(simulation ? 'Simulação: ' : 'Política aplicável: '), textSpan(policies.length ? policies.join(' + ') : 'nenhuma política ativa')]));
   const matched = evaluation.matched || [];
   if (matched.length) {
     parts.push(el('ul', { class: 'plain-list small' }, matched.map((rule) => el('li', {}, [icon('flag', { size: 12 }), textSpan(` ${rule.label}`),
@@ -472,12 +472,12 @@ export function planSummary(ctx, evaluation, { simulation = false, stages = null
       group.length > 1 ? tag('em paralelo', 'info') : null
     ]))));
   } else {
-    parts.push(mutedText('Nenhuma etapa de aprovação exigida pela policy.'));
+    parts.push(mutedText('Nenhuma etapa de aprovação exigida pela política.'));
   }
   for (const blocker of evaluation.blockers || []) {
     parts.push(el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan(`A regra exige ao menos ${blocker.required} propostas; há ${blocker.actual}. Só segue com exceção aprovada.`)]));
   }
-  if (evaluation.requirements?.justification) parts.push(mutedText('A policy exige justificativa de quem pede.'));
+  if (evaluation.requirements?.justification) parts.push(mutedText('A política exige justificativa de quem pede.'));
   return el('div', { class: 'policy-plan-box stack-sm' }, parts);
 }
 
@@ -495,7 +495,7 @@ export function policyTimeline(ctx, request, { onChange } = {}) {
       el('span', { class: 'step-icon' }, icon(stage.status === 'approved' ? 'checkCircle' : stage.status === 'active' ? 'clock' : stage.status === 'rejected' ? 'x' : 'more', { size: 14 })),
       el('span', { class: 'step-body' }, [
         el('span', { class: 'step-who' }, [textStrong(`${stage.sequence}. ${stage.label}`), el('span', { class: 'muted', text: ` · ${STAGE_STATUS_LABELS[stage.status] || stage.status}${due}${stage.escalated_at ? ' · escalada' : ''}` })]),
-        el('span', { class: 'step-state', text: `${stage.min_approvals} de ${people.length} indicado(s): ${people.map((step) => {
+        el('span', { class: 'step-state', text: `${stage.min_approvals} de ${plural(people.length, 'indicado', 'indicados')}: ${people.map((step) => {
           const acted = step.acted_by && step.acted_by !== step.approver_id ? ` (por ${memberName(ctx.members, step.acted_by)}, delegação)` : '';
           const verb = { approved: 'aprovou', rejected: 'rejeitou', changes_requested: 'devolveu', not_required: 'não precisou', waived: 'dispensado', expired: 'expirou', superseded: 'substituído', cancelled: 'encerrado' }[step.status] || 'aguardando';
           return `${memberName(ctx.members, step.approver_id)} ${verb}${acted}`;
@@ -504,11 +504,11 @@ export function policyTimeline(ctx, request, { onChange } = {}) {
       ])
     ]);
   });
-  const header = el('p', { class: 'small' }, [textStrong('Policy: '), textSpan((snapshot.policies || []).map((policy) => `${policy.name} v${policy.version}`).join(' + ') || '—'),
+  const header = el('p', { class: 'small' }, [textStrong('Política: '), textSpan((snapshot.policies || []).map((policy) => `${policy.name} v${policy.version}`).join(' + ') || '—'),
     el('span', { class: 'muted', text: ` · avaliada ${formatDateTime(request.evaluated_at || snapshot.evaluated_at)}${request.expires_at ? ` · válida até ${formatDateTime(request.expires_at)}` : ''}` })]);
   const rules = el('details', {}, [el('summary', { text: `Regras acionadas (${(snapshot.matched || []).length})` }), planSummary(ctx, snapshot, { stages: [] })]);
   const exceptions = exceptionList(ctx, request, { onChange });
-  return el('section', { class: 'policy-timeline stack-sm', 'aria-label': 'Fluxo de aprovação pela policy' }, [header, el('ol', { class: 'steps-list' }, items), exceptions, rules,
+  return el('section', { class: 'policy-timeline stack-sm', 'aria-label': 'Fluxo de aprovação pela política' }, [header, el('ol', { class: 'steps-list' }, items), exceptions, rules,
     request.justification ? el('p', { class: 'small' }, [textStrong('Justificativa: '), textSpan(request.justification)]) : null,
     request.resolution_note ? mutedText(`Encerramento: ${request.resolution_note}`) : null]);
 }
@@ -555,7 +555,7 @@ async function decideException(ctx, item, decision, onChange) {
 
 function requestException(ctx, request, onChange) {
   const matched = request.policy_snapshot.matched || [];
-  const rule = el('select', {}, matched.map((row, index) => el('option', { value: String(index), text: `${row.label}${row.fallback ? ' (fallback)' : ''}` })));
+  const rule = el('select', {}, matched.map((row, index) => el('option', { value: String(index), text: `${row.label}${row.fallback ? ' (padrão)' : ''}` })));
   const code = el('select', {}, Object.entries(EXCEPTION_REASON_CODES).map(([value, text]) => el('option', { value, text })));
   const reason = el('textarea', { rows: '4', maxlength: '2000', placeholder: 'Explique por que a regra não deve valer neste caso.' });
   const evidence = el('input', { maxlength: '300', placeholder: 'Ex.: ata do comitê de crédito de 02/10' });
@@ -568,7 +568,7 @@ function requestException(ctx, request, onChange) {
       try {
         await ctx.send('approval-exceptions', { request_id: request.id, policy_version_id: target.policy_version_id, rule_id: target.rule_id, reason_code: code.value,
           reason: reason.value.trim(), evidence: evidence.value.trim() ? [{ label: 'Referência', reference: evidence.value.trim() }] : [] });
-        toast('Exceção pedida. Quem decide exceções desta policy vê o pedido no processo.');
+        toast('Exceção pedida. Quem decide exceções desta política vê o pedido no processo.');
         dialog.close();
         onChange?.();
       } catch (failure) { error.textContent = failure.message; error.hidden = false; }
@@ -580,7 +580,7 @@ export function stageAssignments(ctx, stages, assignments) {
   const box = el('div', { class: 'stack-sm' });
   for (const stage of stages) {
     assignments[stage.key] ||= [];
-    const group = el('fieldset', { class: 'approver-pick' }, el('legend', { class: 'field-label', text: `${stage.sequence}. ${stage.label} — ${stage.min_approvals} aprovação(ões)` }));
+    const group = el('fieldset', { class: 'approver-pick' }, el('legend', { class: 'field-label', text: `${stage.sequence}. ${stage.label} — ${plural(stage.min_approvals, 'aprovação', 'aprovações')}` }));
     group.append(el('p', { class: 'field-hint', text: describeStage(stage) }));
     const candidates = (ctx.members || []).filter((member) => member.user_id !== ctx.viewer?.id && stage.roles.includes(member.role)
       && (stage.scope !== 'group' || (member.entity_scope || 'group') === 'group') && (stage.scope !== 'entity' || member.entity_scope === 'entities'));
@@ -592,7 +592,7 @@ export function stageAssignments(ctx, stages, assignments) {
       });
       group.append(el('label', { class: 'approver-option' }, [box2, el('span', { class: 'order-badge', 'aria-hidden': 'true' }), textSpan(`${member.display_name || memberName(ctx.members, member.user_id)} · ${member.title || memberTitle(ctx.members, member.user_id) || ROLE_LABELS[member.role]}`)]));
     }
-    if (!candidates.length) group.append(mutedText('Nenhum membro com o papel e o escopo desta etapa. Ajuste o escopo de acesso ou a policy.'));
+    if (!candidates.length) group.append(mutedText('Nenhum membro com o papel e o escopo desta etapa. Ajuste o escopo de acesso ou a política.'));
     box.append(group);
   }
   return box;

@@ -6,7 +6,7 @@
 // afirma conformidade jurídica, e nenhum prazo vem preenchido pelo produto.
 // Docs: docs/FINANCIAL_DATA_GOVERNANCE.md.
 
-import { el, icon, formatDateTime, formatDate, textSpan, textStrong, textItem } from '../core.js';
+import { el, icon, formatDateTime, formatDate, textSpan, textStrong, textItem, plural } from '../core.js';
 import { button, linkButton, tag, field, emptyState, errorState, loading, toast, confirmDialog, promptDialog, onSubmit, mutedText, toastError } from '../ui.js';
 
 const CLASS_LABEL = {
@@ -110,7 +110,7 @@ function retentionSection(ctx, data, render) {
       const items = result?.items || [];
       previewSlot.replaceChildren(items.length ? el('ul', { class: 'plain-list' }, items.map((item) => el('li', { class: 'small', text: item.held
         ? `${CLASS_LABEL[item.retention_class] || item.retention_class}: retida por legal hold.`
-        : `${CLASS_LABEL[item.retention_class] || item.retention_class}: ${item.eligible} registro(s) elegível(is) pela política v${item.policy_version}.` })))
+        : `${CLASS_LABEL[item.retention_class] || item.retention_class}: ${plural(item.eligible, 'registro elegível', 'registros elegíveis')} pela política v${item.policy_version}.` })))
         : el('p', { class: 'small muted', text: 'Nenhuma política ativa: nada sairia.' }));
     } catch (error) { toastError(error); }
   } });
@@ -223,7 +223,7 @@ function exportSection(ctx, data, render) {
     try { const result = await post(ctx, 'governance/exports', { organization_id: ctx.organization.id }); toast(result.notice || 'Export pedido.'); render(); } catch (error) { toastError(error); }
   } });
   return el('section', { class: 'stack-sm', 'aria-labelledby': 'gov-export' }, [el('h3', { id: 'gov-export', text: 'Export e portabilidade' }),
-    el('p', { class: 'small muted', text: 'Inclui organização, entidades, membros (sem e-mail), Passport, solicitações, propostas, decisões, contratos, provedores, operações de dívida, garantias, policies, aprovações, tarefas, trilha e metadados de documentos. Não inclui hashes de token, segredos de webhook, verificação de domínio, caminhos internos de storage nem os arquivos de documentos.' }),
+    el('p', { class: 'small muted', text: 'Inclui organização, entidades, membros (sem e-mail), Passport, solicitações, propostas, decisões, contratos, provedores, operações de dívida, garantias, políticas, aprovações, tarefas, trilha e metadados de documentos. Não inclui hashes de token, segredos de webhook, verificação de domínio, caminhos internos de storage nem os arquivos de documentos.' }),
     el('div', { class: 'row-actions' }, request), list]);
 }
 

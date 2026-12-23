@@ -55,7 +55,7 @@ assert.equal(describeCondition({ fact: 'amount', op: 'gte', value: 1000000, curr
 assert.equal(describeCondition({ fact: 'legal_entity', op: 'in', value: ['e1'] }, { entities: [{ id: 'e1', legal_name: 'Vitta Alimentos Ltda', short_name: 'Vitta' }] }), 'Entidade legal é uma de Vitta');
 const described = describeRule(groupDocument.rules[0]);
 assert.equal(described.when, 'Valor da operação maior ou igual a BRL 1.000.000');
-assert.match(described.requires[0], /Tesouraria do grupo: 1 aprovação\(ões\) de Administração ou Gestão financeira/);
+assert.match(described.requires[0], /Tesouraria do grupo: 1 aprovação de Administração ou Gestão financeira/);
 assert.equal(describeRule({ ...groupDocument.rules[1] }).requires[0], 'Ao menos 2 propostas (ou exceção aprovada)');
 assert.match(describeStage(stage({ due_hours: null })), /Tesouraria do grupo \(escopo de grupo\)$/);
 // O engine não fala em melhor, score ou recomendação: a policy é do cliente.

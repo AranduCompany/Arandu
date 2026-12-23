@@ -1,7 +1,7 @@
 // Configurações da organização, preferências e acessos avançados.
 // Extraído de company.js (v7.0): uma capability por módulo e rota.
 
-import { el, icon, money, percent, formatDateTime, CONTRACT_STATUS, PROPOSAL_STATUS, ROLE_LABELS, textSpan, textStrong } from '../../core.js';
+import { el, icon, money, percent, formatDateTime, CONTRACT_STATUS, PROPOSAL_STATUS, ROLE_LABELS, textSpan, textStrong, plural } from '../../core.js';
 import { card, tag, button, linkButton, emptyState, errorState, loading, toast, field, person, avatar, onSubmit, mutedText, toastError } from '../../ui.js';
 import { memberName } from '../shared/people.js';
 import { loadEntities } from '../entities.js';
@@ -15,7 +15,7 @@ const REVENUE_BANDS = [['ate_360k', 'Até R$ 360 mil'], ['360k_4_8m', 'R$ 360 mi
 const PREFERENCE_TYPES = [['approval_requested', 'Aprovação solicitada a mim'], ['approval_approved', 'Aprovação concluída'], ['approval_rejected', 'Aprovação rejeitada'],
   ['approval_changes_requested', 'Alterações pedidas'], ['proposal_received', 'Nova proposta recebida'], ['proposal_revised', 'Proposta revisada'], ['mention', 'Menções'],
   ['comment', 'Comentários de provedores'], ['renewal_due', 'Renovação de contrato'], ['task_assigned', 'Tarefa atribuída'],
-  ['policy_exception_requested', 'Exceção de policy para decidir'], ['policy_exception_decided', 'Exceção de policy decidida'],
+  ['policy_exception_requested', 'Exceção de política para decidir'], ['policy_exception_decided', 'Exceção de política decidida'],
   ['economic_mission_proposed', 'Missão econômica para decidir'], ['economic_mission_decided', 'Missão econômica que propus foi decidida'],
   ['economic_mission_closed', 'Missão econômica encerrada']];
 
@@ -129,12 +129,12 @@ export async function settings(ctx) {
       mutedText(policy.updated_at ? ` Atualizada em ${formatDateTime(policy.updated_at)}.` : ' Nenhuma exigência configurada.', 'span')])]),
     ctx.viewer?.role && ctx.viewer.role !== 'admin' ? mutedText(`Somente administradores alteram esta regra.${(__ARANDU_DEMO__ && ctx.mode === 'demo') ? ' Troque para a persona Admin para experimentar.' : ''}`) : mutedText('Mudanças ficam registradas na trilha da organização.'));
   }).catch((error) => policyBox.replaceChildren(errorState({ error })));
-  add('aprovacao', 'Regra geral de aprovação', 'Quando ligada, nenhuma decisão é registrada sem um pedido aprovado para a mesma proposta e versão. Policies abaixo detalham quem aprova e em que ordem.', policyBox);
+  add('aprovacao', 'Regra geral de aprovação', 'Quando ligada, nenhuma decisão é registrada sem um pedido aprovado para a mesma proposta e versão. Políticas abaixo detalham quem aprova e em que ordem.', policyBox);
 
   // Governança: Policy & Approval Engine v2 e delegação temporária. O
   // transporte da demonstração não tem o engine; lá vale só a regra geral.
   if (!(__ARANDU_DEMO__ && ctx.mode === 'demo')) {
-    add('governanca', 'Governança: policies de aprovação', 'Regras da sua empresa, por grupo e por entidade: quem aprova, em que ordem, sob qual versão. Versões ativadas são imutáveis.', mods.policy.policySettings(ctx, entities));
+    add('governanca', 'Governança: políticas de aprovação', 'Regras da sua empresa, por grupo e por entidade: quem aprova, em que ordem, sob qual versão. Versões ativadas são imutáveis.', mods.policy.policySettings(ctx, entities));
     add('delegacao', 'Delegação de aprovação', 'Substituto temporário para as suas etapas de aprovação, com trilha.', mods.policy.delegationSettings(ctx));
     // Public API v1 & Webhooks: administração da organização.
     if (ctx.viewer?.role === 'admin') {
@@ -189,7 +189,7 @@ export async function settings(ctx) {
   if ((__ARANDU_DEMO__ && ctx.mode === 'demo')) {
     const fail = button('Simular falha na próxima gravação', { iconName: 'alert', onClick: () => { ctx.transport.simulateFailure(); toast('A próxima ação que grava dados vai falhar uma vez. Veja a mensagem de erro e tente de novo.', 'info'); } });
     add('demonstracao', 'Demonstração', 'Ferramentas para experimentar estados de erro. Existem só no ambiente demonstrativo.', [
-      mutedText(`Estado salvo neste navegador (chave ${ctx.transport.storageKey}). ${ctx.transport.counts().emails} e-mail(s) simulado(s) — nenhum enviado.`), fail,
+      mutedText(`Estado salvo neste navegador (chave ${ctx.transport.storageKey}). ${plural(ctx.transport.counts().emails, 'e-mail simulado', 'e-mails simulados')}, nenhum enviado.`), fail,
       mutedText('O console operacional da plataforma (saúde de jobs, outbox e envios, sem dados de clientes) também tem uma versão de exemplo.'),
       linkButton('Ver console operacional de exemplo', ctx.href('/finance/ops.html'), { iconName: 'shield', size: 'sm' })]);
     // Aparência e layout: preferências locais da camada de experiência da demo.

@@ -1846,7 +1846,7 @@ test('estúdio: dossiê factual traz versões, pendências, cenários, aprovaç�
   const dossier = page.locator('#dossie');
   await expect(dossier).toContainText('Não é recomendação do Arandu');
   await expect(dossier).toContainText('Banco Um: versão 2');
-  await expect(dossier).toContainText('condição(ões) alterada(s)');
+  await expect(dossier).toContainText(/\d+ condiç(ão alterada|ões alteradas) em relação à versão anterior/);
   await expect(dossier).toContainText(/Condições com informação pendente: .*CET informado/);
   await expect(dossier).toContainText('Cenário A — pesos: Taxa (% a.m.) 100%');
   // Aprovação da v1 com proposta já na v2: aparece desatualizada (regra conservadora da 9.1).

@@ -1304,7 +1304,7 @@ async function sanity() {
   // Pós-contrato: cada capability tem dado demonstrável e as regras do produto aparecem.
   const page = async (resource) => api(juliana, 'GET', `${resource}?organization_id=${org.id}`);
   const implementations = await page('implementations');
-  check('Implantação pós-award em andamento com bloqueio', implementations.rows.length === 1 && /Bloquead/.test(implementations.rows[0].cells[1]), implementations.rows.map((row) => row.cells[1]).join(', ') || 'nenhuma');
+  check('Implantação dos contratos em andamento com bloqueio', implementations.rows.length === 1 && /Bloquead/.test(implementations.rows[0].cells[1]), implementations.rows.map((row) => row.cells[1]).join(', ') || 'nenhuma');
   const covenants = await page('covenants');
   const covenantStates = covenants.rows.map((row) => row.cells[1]);
   check('Covenants: conforme, aguardando dados e waiver', covenants.rows.length >= 4 && covenantStates.includes('Conforme após revisão') && covenantStates.some((s) => ['Aguardando dados', 'Prazo próximo'].includes(s)) && covenantStates.includes('Waiver vigente'), covenantStates.join(' | '));

@@ -52,7 +52,7 @@ test('detalhe sem prontidão: pendências visíveis e decisão de qualificar ind
   await setup(page);
   await page.goto(`/finance/qualifications.html?id=${Q}`);
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByText(/Prontidão: 0 atendida\(s\) · 0 com exceção · 2 pendente\(s\)/)).toBeVisible();
+  await expect(dialog.getByText(/Prontidão: 0 atendidas · 0 com exceção · 2 pendentes/)).toBeVisible();
   await expect(dialog.getByText(/Serviço especializado externo \(KYC\/KYB\/sanções, etc\.\) \(Serviço KYB contratado\) · KYB-2026-10 · Enviada/)).toBeVisible();
   await dialog.getByRole('button', { name: 'Mudar estado / decidir' }).click();
   const form = page.getByRole('dialog').last();

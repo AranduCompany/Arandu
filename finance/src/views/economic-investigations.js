@@ -82,7 +82,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
     const premises = declared?.() ?? {};
     const frozen = Object.keys(premises.premises || {}).length;
     const form = el('form', { class: 'eco-premises', novalidate: 'novalidate' }, [
-      mutedText(`A investigação guarda a data de corte (${formatDate(scope().as_of)}) e as premissas declaradas agora na conversa${frozen ? ` (${frozen} operação(ões) com cronograma declarado)` : ' (nenhuma)'}. Mudar as premissas depois cria uma nova versão e avisa quais etapas ficaram para trás.`),
+      mutedText(`A investigação guarda a data de corte (${formatDate(scope().as_of)}) e as premissas declaradas agora na conversa${frozen ? ` (${plural(frozen, 'operação', 'operações')} com cronograma declarado)` : ' (nenhuma)'}. Mudar as premissas depois cria uma nova versão e avisa quais etapas ficaram para trás.`),
       el('div', { class: 'impact-form-grid' }, [field({ label: 'Objetivo', control: objective }), field({ label: 'Título', control: title })]),
       message,
       el('div', { class: 'form-actions' }, [button('Abrir investigação', { variant: 'primary', type: 'submit' })])

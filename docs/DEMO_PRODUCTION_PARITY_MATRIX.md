@@ -24,7 +24,7 @@ A Demo canônica (`ARANDU_ENV=demo`) é o mesmo build da `main` ligado a um Supa
 | SRC-DECISION | Decisão registrada com justificativa | `/finance/rfq.html` | `decisions` | “Decisões com justificativa” | `PARITY_VERIFIED` | — |
 | SRC-PROPOSALS | Propostas recebidas e versões | `/finance/proposals.html` | `proposals` | “RFQ ”; “Portal do provedor (Lumina Pay) com histórico” | `PARITY_VERIFIED` | — |
 | SRC-EXTRACT | Documentos e fatos extraídos com proveniência | `/finance/extractions.html` | `extractions/start`, `extractions/review` | “Documento lido com fatos e proveniência” | `PARITY_VERIFIED` | — |
-| SRC-IMPL | Implantação pós-award | `/finance/implementations.html` | `implementations/open`, `implementations/milestone` | “Implantação pós-award em andamento com bloqueio” | `PARITY_VERIFIED` | — |
+| SRC-IMPL | Implantação dos contratos | `/finance/implementations.html` | `implementations/open`, `implementations/milestone` | “Implantação dos contratos em andamento com bloqueio” | `PARITY_VERIFIED` | — |
 | PRT-CONTRACTS | Contratos e renovações | `/finance/contracts.html` | `contracts`, `contract-terms`, `contract-fact-suggestions`, `contract-operations` | “Contrato de adquirência vigente”; “Contrato de crédito em janela de renovação”; “Marco de renovação D-90 registrado pelo cron” | `PARITY_VERIFIED` | — |
 | PRT-DEBT | Dívida, limites, garantias e saldos | `/finance/portfolio.html` | `facilities`, `facility-balances`, `facility-imports`, `facility-payments`, `portfolio`, `schedule-imports` | “Portfolio com limite, uso e saldo documentados” | `PARITY_VERIFIED` | — |
 | PRT-COVENANTS | Covenants e obrigações | `/finance/covenants.html` | `covenants/open` | “Covenants: conforme, aguardando dados e waiver” | `PARITY_VERIFIED` | — |

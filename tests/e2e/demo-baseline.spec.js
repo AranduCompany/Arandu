@@ -180,7 +180,7 @@ test('pós-contrato: implantação → covenants → performance → spend → q
   // recorte é o próprio contrato (contract_id, #211) e a devolve ao cartão.
   await open('/finance/contracts.html', 'Contratos e renovações');
   await (await openContract(page, 'Lumina Pay')).getByRole('link', { name: 'Implantação deste contrato' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Implantação pós-award');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Implantação dos contratos');
   const origin = page.getByRole('complementary', { name: 'Contrato de origem' });
   await expect(origin).toContainText('com Lumina Pay');
   await expect(origin).toContainText('Filtro aplicado: este contrato.');
@@ -190,7 +190,7 @@ test('pós-contrato: implantação → covenants → performance → spend → q
   await expect(page).toHaveURL(/\/finance\/contracts\.html#contract-/);
   await expect(page.locator('.contract-card:focus')).toContainText('Lumina Pay');
 
-  await open('/finance/implementations.html', 'Implantação pós-award');
+  await open('/finance/implementations.html', 'Implantação dos contratos');
   await expect(page.locator('#view')).toContainText('Migração da adquirência para a Lumina Pay');
   await expect(page.locator('#view')).toContainText('Bloqueada');
   await page.getByRole('button', { name: 'Detalhe' }).first().click();

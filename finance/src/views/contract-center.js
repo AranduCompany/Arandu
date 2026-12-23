@@ -6,7 +6,7 @@
 // quem escreve (papel + escopo de entidade); a tela só esconde o que a pessoa
 // claramente não pode fazer e mostra o erro do servidor quando ele recusa.
 import { graphContextCard } from './graph-context.js';
-import { el, icon, formatDate, formatDateTime, percent, textSpan, textStrong, textItem } from '../core.js';
+import { el, icon, formatDate, formatDateTime, percent, textSpan, textStrong, textItem, plural } from '../core.js';
 import { button, tag, field, drawer, toast, loading, errorState, confirmDialog, onSubmit, readableError, mutedText, toastError } from '../ui.js';
 import { CONTRACT_CATEGORIES, MILESTONE_KINDS, RECURRENCES, contractTermFields } from '../../../lib/finance/contract-terms.mjs';
 import { termValue, termsList, termsEditor } from './contract-center/terms.js';
@@ -45,7 +45,7 @@ function confirmedFactsPanel(ctx, contractId, editor) {
         if (result === 'filled') filled += 1; else if (result === 'kept') kept += 1;
       }
       status.textContent = [`${filled} ${filled === 1 ? 'campo preenchido' : 'campos preenchidos'} com a origem indicada.`,
-        kept ? `${kept} mantido(s) como você digitou.` : null, 'Revise antes de gravar.'].filter(Boolean).join(' ');
+        kept ? `${plural(kept, 'mantido', 'mantidos')} como você digitou.` : null, 'Revise antes de gravar.'].filter(Boolean).join(' ');
     } }));
     const conflictList = conflicts.length ? el('ul', { class: 'plain-list small' }, conflicts.map((item) =>
       textItem(`${item.label}: ${item.reason === 'currency_mismatch' ? 'documentos em moedas diferentes' : `valores diferentes (${item.values.map((v) => (typeof v.value === 'number' ? v.value.toLocaleString('pt-BR') : v.value)).join(' × ')})`}; preencha a partir do contrato assinado.`))) : null;

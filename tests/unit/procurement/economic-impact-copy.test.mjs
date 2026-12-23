@@ -53,7 +53,9 @@ test('premissa inválida reúne todos os erros, sem aceitar data inexistente', (
 test('feriados: aceita "nenhum", datas válidas e recusa data que não existe', () => {
   assert.deepEqual(holidaysText(''), { ok: true, value: 'nenhum' });
   assert.deepEqual(holidaysText('2026-01-01, 2026-04-21'), { ok: true, value: '2026-01-01,2026-04-21' });
+  assert.deepEqual(holidaysText('01/01/2026, 21/04/2026'), { ok: true, value: '2026-01-01,2026-04-21' });
   assert.equal(holidaysText('2026-02-30').ok, false);
+  assert.equal(holidaysText('30/02/2026').ok, false);
   assert.equal(holidaysText('amanha').ok, false);
   assert.equal(isCalendarDay('2024-02-29'), true);
   assert.equal(isCalendarDay('2025-02-29'), false);
@@ -109,9 +111,9 @@ test('choque em p.p. aparece sem zeros técnicos e com vírgula decimal', () => 
 });
 
 test('feriados declarados por botão juntam-se ao campo, sem repetir e sem aceitar data inexistente', () => {
-  assert.equal(mergeHolidays('nenhum', ['2026-11-20']), '2026-11-20');
-  assert.equal(mergeHolidays('2026-12-25, 2026-11-20', ['2026-11-20', '2026-11-15']), '2026-11-15, 2026-11-20, 2026-12-25');
+  assert.equal(mergeHolidays('nenhum', ['2026-11-20']), '20/11/2026');
+  assert.equal(mergeHolidays('2026-12-25, 2026-11-20', ['2026-11-20', '2026-11-15']), '15/11/2026, 20/11/2026, 25/12/2026');
   assert.equal(mergeHolidays('nenhum', ['2026-02-30']), 'nenhum');
-  assert.equal(mergeHolidays('texto inválido', ['2026-11-20']), '2026-11-20');
+  assert.equal(mergeHolidays('texto inválido', ['2026-11-20']), '20/11/2026');
   assert.equal(holidaysText(mergeHolidays('nenhum', ['2026-11-20', '2026-12-25'])).ok, true, 'o resultado é aceito pelo campo');
 });

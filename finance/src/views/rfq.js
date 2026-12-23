@@ -318,8 +318,8 @@ function nextStepCard(ctx, rfq, { pending, approvals = [], decision, contract, p
       if (pending.policy_snapshot) {
         const active = (pending.stages || []).filter((stage) => stage.status === 'active').map((stage) => stage.label);
         return pending.viewer_can_act
-          ? ['Sua aprovação é necessária', `Etapa ativa: ${active.join(' e ')}. Veja a policy e o contexto na aba Aprovações.`]
-          : [active.length ? `Aguardando: ${active.join(' e ')}` : 'Aguardando exceção pendente', 'O fluxo segue a policy gravada no pedido. Você será avisado quando avançar.'];
+          ? ['Sua aprovação é necessária', `Etapa ativa: ${active.join(' e ')}. Veja a política e o contexto na aba Aprovações.`]
+          : [active.length ? `Aguardando: ${active.join(' e ')}` : 'Aguardando exceção pendente', 'O fluxo segue a política gravada no pedido. Você será avisado quando avançar.'];
       }
       return step?.approver_id === ctx.viewer?.id
         ? ['Sua aprovação é necessária', `Etapa ${step.position} de ${total}. Veja o contexto na aba Aprovações e decida.`]

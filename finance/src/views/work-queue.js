@@ -7,7 +7,7 @@
 // carteira. Ações levam ao comando canônico; a presença na fila não autoriza
 // nada — o servidor reconfere tudo, e aprovação só é votada no detalhe.
 
-import { el, formatDate, relativeDays, productLabel, timeAgo, textSpan, textStrong } from '../core.js';
+import { el, formatDate, relativeDays, productLabel, timeAgo, textSpan, textStrong, plural } from '../core.js';
 import { button, mutedText, tag, toast } from '../ui.js';
 import { memberName } from './shared/people.js';
 import { sequence, operationalError, pagerFooter, sectionError, queryString } from './shared/operational.js';
@@ -39,7 +39,7 @@ export function workReason(section, row, today = new Date().toISOString().slice(
     if (!r) return 'Prontidão não informada';
     if (r.ready) return 'Campos obrigatórios preenchidos';
     const n = r.coverage?.missing ?? r.missing_fields?.length ?? 0;
-    return n ? `${n} campo(s) obrigatório(s) faltando` : 'Há campos com valor inválido';
+    return n ? `${plural(n, 'campo obrigatório', 'campos obrigatórios')} faltando` : 'Há campos com valor inválido';
   }
   if (section === 'contracts') {
     if (row.owner_status === 'member_unavailable') return 'Responsável não é mais membro da organização';
@@ -121,7 +121,7 @@ export function workQueue(ctx) {
       sub = `${row.notice_on ? `Aviso prévio ${formatDate(row.notice_on)} (${relativeDays(row.notice_on)})` : 'Aviso prévio não cadastrado'} · fim ${row.ends_on ? formatDate(row.ends_on) : 'não cadastrado'} · ${row.owner_status === 'assigned' ? `responsável ${memberName(ctx.members, row.owner_id)}` : row.owner_status === 'member_unavailable' ? 'responsável sem acesso à organização' : 'sem responsável'}`;
       const [label, tone] = URGENCY[row.urgency] || ['Situação não informada', 'neutral'];
       tags.push(tag(label, tone));
-      if (row.renewal_rfqs?.length) tags.push(tag(`${row.renewal_rfqs.length} concorrência(s) de renovação`, 'neutral'));
+      if (row.renewal_rfqs?.length) tags.push(tag(`${plural(row.renewal_rfqs.length, 'concorrência', 'concorrências')} de renovação`, 'neutral'));
     }
     return el('li', { class: 'work-row', dataset: { id: row.id, section: key } }, [
       el('div', { class: 'work-main' }, [el('a', { class: 'work-title', href, text: title }), el('span', { class: 'row-sub', text: sub }),

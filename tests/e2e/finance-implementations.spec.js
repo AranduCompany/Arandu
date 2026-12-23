@@ -19,13 +19,13 @@ async function setup(page,role='admin') {
 }
 test('aceite exige confirmação humana e envia versão do plano',async({page})=>{
  const calls=await setup(page);await page.goto(`/finance/implementations.html?id=${ID}`);
- await page.getByRole('dialog').getByRole('button',{name:'Registrar aceite de go-live'}).click();
- const form=page.getByRole('dialog').last();await form.getByLabel('Go-live efetivo').fill('2026-10-05');await form.getByLabel('Referência do aceite').fill('Evidência testada');await form.getByLabel('Confirmação humana').selectOption('true');await form.getByRole('button',{name:/Salvar|Enviar|Registrar|Confirmar/}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'Registrar aceite da entrada em operação'}).click();
+ const form=page.getByRole('dialog').last();await form.getByLabel('Entrada em operação efetiva').fill('2026-10-05');await form.getByLabel('Referência do aceite').fill('Evidência testada');await form.getByLabel('Confirmação humana').selectOption('true');await form.getByRole('button',{name:/Salvar|Enviar|Registrar|Confirmar/}).click();
  await expect.poll(()=>calls.find(c=>c.path==='implementations/accept')?.body).toMatchObject({plan_id:ID,expected_version:4,confirm:'true'});
 });
 test('viewer consulta estado e evidência sem poder aceitar',async({page})=>{
  await setup(page,'viewer');await page.goto(`/finance/implementations.html?id=${ID}`);
- await expect(page.getByRole('dialog').getByText(/Pronta para aceite/)).toBeVisible();await expect(page.getByRole('button',{name:'Registrar aceite de go-live'})).toHaveCount(0);
+ await expect(page.getByRole('dialog').getByText(/Pronta para aceite/)).toBeVisible();await expect(page.getByRole('button',{name:'Registrar aceite da entrada em operação'})).toHaveCount(0);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 test('detalhe composto no servidor não mostra identificador nem instante ISO: contrato pelo nome, data legível, pessoa sem nome neutra',async({page})=>{
@@ -69,9 +69,9 @@ test('registro sem resposta do servidor: o formulário não deixa repetir às ce
  const calls=await setup(page);
  await page.route('**/api/finance/implementations/accept',route=>{calls.push({path:'implementations/accept'});return route.abort('failed');});
  await page.goto(`/finance/implementations.html?id=${ID}`);
- await page.getByRole('dialog').getByRole('button',{name:'Registrar aceite de go-live'}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'Registrar aceite da entrada em operação'}).click();
  const form=page.getByRole('dialog').last();
- await form.getByLabel('Go-live efetivo').fill('2026-10-05');await form.getByLabel('Referência do aceite').fill('Evidência testada');await form.getByLabel('Confirmação humana').selectOption('true');
+ await form.getByLabel('Entrada em operação efetiva').fill('2026-10-05');await form.getByLabel('Referência do aceite').fill('Evidência testada');await form.getByLabel('Confirmação humana').selectOption('true');
  await form.getByRole('button',{name:'Registrar'}).click();
  await expect(form.getByRole('alert')).toContainText('não foi possível confirmar se a operação foi registrada');
  const save=form.getByRole('button',{name:'Confira antes de repetir'});
@@ -85,20 +85,20 @@ test('registro sem resposta do servidor: o formulário não deixa repetir às ce
 });
 test('registro recusado pelo servidor (4xx) continua editável para corrigir',async({page})=>{
  await setup(page);
- await page.route('**/api/finance/implementations/accept',route=>route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({ok:false,error:'Informe a data efetiva do go-live.'})}));
+ await page.route('**/api/finance/implementations/accept',route=>route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({ok:false,error:'Informe a data efetiva da entrada em operação.'})}));
  await page.goto(`/finance/implementations.html?id=${ID}`);
- await page.getByRole('dialog').getByRole('button',{name:'Registrar aceite de go-live'}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'Registrar aceite da entrada em operação'}).click();
  const form=page.getByRole('dialog').last();
- await form.getByLabel('Go-live efetivo').fill('2026-10-05');await form.getByLabel('Referência do aceite').fill('Evidência testada');await form.getByLabel('Confirmação humana').selectOption('true');
+ await form.getByLabel('Entrada em operação efetiva').fill('2026-10-05');await form.getByLabel('Referência do aceite').fill('Evidência testada');await form.getByLabel('Confirmação humana').selectOption('true');
  await form.getByRole('button',{name:'Registrar'}).click();
- await expect(form.getByRole('alert')).toContainText('Informe a data efetiva do go-live.');
+ await expect(form.getByRole('alert')).toContainText('Informe a data efetiva da entrada em operação.');
  await expect(form.getByRole('button',{name:'Registrar'})).toBeEnabled();
 });
 test('lista de implantação: no celular, cada valor aparece com o seu rótulo',async({page})=>{
  await setup(page);await page.goto('/finance/implementations.html');
  const row=page.locator('table tbody tr').first();
  // Sem cabeçalho visível no celular, o rótulo vem de data-label em cada célula de valor.
- await expect(row.locator('td[data-label="Go-live previsto"]')).toHaveCount(1);
+ await expect(row.locator('td[data-label="Entrada em operação prevista"]')).toHaveCount(1);
  await expect(row.locator('td[data-label="Estado"]')).toHaveCount(1);
  await expect(row.getByRole('button',{name:'Detalhe'})).toBeVisible();
  if(page.viewportSize().width<760){

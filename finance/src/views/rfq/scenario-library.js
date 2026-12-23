@@ -10,7 +10,7 @@
 // Criação/duplicação levam request_key; envio sem confirmação reaproveita a
 // mesma chave, e o servidor devolve o mesmo registro em vez de duplicar.
 
-import { el, icon, formatDateTime, textSpan, textStrong } from '../../core.js';
+import { el, icon, formatDateTime, textSpan, textStrong, plural } from '../../core.js';
 import { button, confirmDialog, drawer, mutedText, tag, toast } from '../../ui.js';
 import { memberName } from '../shared/people.js';
 import { sequence, requestKey, outcomeUnknown, operationalError, pagerFooter, sectionError, queryString } from '../shared/operational.js';
@@ -252,7 +252,7 @@ export function scenarioLibrary(ctx, rfq, { specs, onEdit, onCompared }) {
     }));
     compareButton.hidden = state.status !== 'active';
     compareButton.disabled = !state.selected.size;
-    compareButton.querySelector('.btn-label') && (compareButton.querySelector('.btn-label').textContent = state.selected.size ? `Comparar ${state.selected.size} selecionado(s)` : 'Selecione até 3 para comparar');
+    compareButton.querySelector('.btn-label') && (compareButton.querySelector('.btn-label').textContent = state.selected.size ? `Comparar ${plural(state.selected.size, 'selecionado', 'selecionados')}` : 'Selecione até 3 para comparar');
     const content = [];
     if (state.error) content.push(sectionError(state.error, () => load()));
     else if (state.loading && !state.rows.length) content.push(el('p', { class: 'muted small', role: 'status', text: 'Carregando cenários salvos…' }));

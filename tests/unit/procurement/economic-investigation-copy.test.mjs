@@ -51,7 +51,7 @@ test('fonte de registro não conferida aparece como lacuna, não como "sem novid
 });
 
 test('consolidação resume só as etapas gravadas, sem recomendação', () => {
-  assert.equal(copy.consolidationText({ steps: 5, ok: 3, no_coverage: 1, error: 1, stale_premises: 2 }), '3 de 5 etapas com resultado; 1 sem cobertura; 1 não concluída(s); 2 sob premissas anteriores.');
+  assert.equal(copy.consolidationText({ steps: 5, ok: 3, no_coverage: 1, error: 1, stale_premises: 2 }), '3 de 5 etapas com resultado; 1 sem cobertura; 1 não concluída; 2 sob premissas anteriores.');
   assert.equal(copy.consolidationText(null), null);
 });
 

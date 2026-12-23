@@ -6,7 +6,7 @@
 // critérios e pesos dele, e o resultado é rotulado assim.
 
 import { linkAttrs } from '../../../lib/finance/record-links.mjs';
-import { el, icon, formatDate, percent, textSpan, textStrong, renewalStage } from '../core.js';
+import { el, icon, formatDate, percent, textSpan, textStrong, renewalStage, plural } from '../core.js';
 import { button, tag, field, drawer, toast, loading, errorState, onSubmit, mutedText, toastError } from '../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { relationshipContext, relationshipSummary, relationshipCoverageSection } from './relationship-context.js';
@@ -116,7 +116,7 @@ export async function openProviderRelationship(ctx, provider, {initialDetail = n
         button('Registrar contrato existente', { size: 'sm', variant: 'primary', iconName: 'plus', onClick: async () => { const { importContractButton } = await import('./contract-center/import-button.js'); importContractButton(ctx, entities, { providerId: provider.id })?.click(); } })]) : null;
       startBox.replaceChildren(...[start].filter(Boolean));
       const renewing = (detail.contracts || []).filter((row) => ['active', 'renewing'].includes(row.status) && ['window', 'past_notice'].includes(renewalStage(row).stage));
-      const renewalLink = renewing.length ? el('p', { class: 'small rel-renewals' }, [textSpan(`${renewing.length} contrato(s) desta instituição na janela de aviso prévio. `),
+      const renewalLink = renewing.length ? el('p', { class: 'small rel-renewals' }, [textSpan(`${plural(renewing.length, 'contrato', 'contratos')} desta instituição na janela de aviso prévio. `),
         el('a', { href: ctx.href(`/finance/contracts.html?plano=renovacoes&plano_busca=${encodeURIComponent(provider.name || '')}`), text: 'Ver no plano de renovações' })]) : null;
       attention.replaceChildren(...[attentionSection(summary.attention, detail), renewalLink, controls('tasks'), relationshipCoverageSection(detail)].filter(Boolean));
       if (expanded && attention.querySelector('details')) attention.querySelector('details').open = true;
@@ -149,7 +149,7 @@ export async function openProviderRelationship(ctx, provider, {initialDetail = n
       ]) : el('p', { class: 'muted', text: 'Sem contratos ou operações com esta instituição no seu escopo.' })]));
 
     if (!__ARANDU_DEMO__) advanced.push(el('p', {}, el('a', {href:`/finance/performance.html?provider_id=${encodeURIComponent(provider.id)}`,text:'Performance: períodos, metas e fontes'})));
-    if (!__ARANDU_DEMO__) advanced.push(el('p', {}, el('a', {href:`/finance/spend.html?provider_id=${encodeURIComponent(provider.id)}`,text:'Spend do provedor: moedas e fontes'})));
+    if (!__ARANDU_DEMO__) advanced.push(el('p', {}, el('a', {href:`/finance/spend.html?provider_id=${encodeURIComponent(provider.id)}`,text:'Custos pagos a esta instituição, por moeda e fonte'})));
     // Relação por entidade.
     const relList = el('ul', { class: 'plain-list' }, detail.relationships.map((row) => el('li', {}, [textStrong(entityName(entities, row.legal_entity_id)),
       textSpan(` · ${REL_STATUS[row.status]}${row.categories.length ? ` · ${row.categories.map((item) => CONTRACT_CATEGORIES[item] || item).join(', ')}` : ''}${row.since_on ? ` · desde ${formatDate(row.since_on)}` : ''}`)])));

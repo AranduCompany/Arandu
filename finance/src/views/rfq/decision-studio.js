@@ -13,7 +13,7 @@
 // aba (pesos ainda não salvos e prévia de cálculo). No sandbox legado não há
 // servidor: lá o rascunho continua sendo a única forma, e a tela diz isso.
 
-import { el, icon, formatDate, formatDateTime, productLabel, RFQ_STATUS, APPROVAL_STATUS, textSpan, textStrong } from '../../core.js';
+import { el, icon, formatDate, formatDateTime, productLabel, RFQ_STATUS, APPROVAL_STATUS, textSpan, textStrong, plural } from '../../core.js';
 import { button, card, drawer, mutedText, tag, toast, definitionList } from '../../ui.js';
 import { PRODUCTS } from '../../../../lib/finance/product-fields.mjs';
 import { USER_WEIGHTS_NOTICE } from '../../../../lib/finance/comparison.mjs';
@@ -313,7 +313,7 @@ export function decisionStudio(ctx, rfq, { calculate, getModel = () => null, app
     add.hidden = scenarios.length >= MAX_SCENARIOS;
     const stale = scenarios.filter((scenario) => !scenario.result || scenario.computedFp !== fingerprint(scenario.weights)).length;
     recalc.hidden = !stale || stale === scenarios.length && scenarios.length === 1;
-    recalc.querySelector('.btn-label') && (recalc.querySelector('.btn-label').textContent = `Recalcular ${stale} cenário(s) sem resultado atual`);
+    recalc.querySelector('.btn-label') && (recalc.querySelector('.btn-label').textContent = `Recalcular ${plural(stale, 'cenário', 'cenários')} sem resultado atual`);
     drawComparison();
   }
   const library = sandbox ? null : scenarioLibrary(ctx, rfq, { specs, onEdit: (saved) => loadPersisted(saved),
@@ -385,7 +385,7 @@ function dossierBody(rfq, dossier, ctx) {
       `${p.name}: versão ${p.version ?? 'não informada'}`, p.currency ? `moeda ${p.currency}` : 'moeda não identificada',
       p.external ? 'fonte externa transcrita pela empresa (não é envio da instituição)' : p.submittedAt ? `enviada ${formatDateTime(p.submittedAt)}` : 'data de envio não disponível',
       p.revisionMismatch ? `respondeu à revisão ${p.respondedRevision}` : null, p.expired ? 'proposta vencida' : p.validityUnknown ? 'validade não informada' : null,
-      p.changed ? `${p.changed} condição(ões) alterada(s) em relação à versão anterior` : null].filter(Boolean).join(' · ')), 'Nenhuma proposta recebida.')),
+      p.changed ? `${plural(p.changed, 'condição alterada', 'condições alteradas')} em relação à versão anterior` : null].filter(Boolean).join(' · ')), 'Nenhuma proposta recebida.')),
     section('Comparação do motor', el('p', { text: `Condições com valores diferentes: ${dossier.differs.length ? dossier.differs.join(', ') : 'nenhuma'}.` }),
       el('p', { text: `Condições com informação pendente: ${dossier.pending.length ? dossier.pending.join(', ') : 'nenhuma'}.` }),
       dossier.notices.length ? el('div', {}, [textStrong('Ressalvas de comparabilidade:'), list(dossier.notices.map(String), '')]) : mutedText('Sem ressalvas de comparabilidade registradas pelo motor.')),

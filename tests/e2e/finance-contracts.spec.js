@@ -143,7 +143,7 @@ test('termos: valores confirmados em documentos preenchem só campos vazios, com
   await expect(facts).toContainText('3 valores confirmados');
   await expect(facts).toContainText('Taxa (% a.a.): valores diferentes (14,1 × 14,4)');
   await facts.getByRole('button', { name: 'Preencher campos vazios' }).click();
-  await expect(facts.getByRole('status')).toContainText('2 campos preenchidos com a origem indicada. 1 mantido(s) como você digitou. Revise antes de gravar.');
+  await expect(facts.getByRole('status')).toContainText('2 campos preenchidos com a origem indicada. 1 mantido como você digitou. Revise antes de gravar.');
   await expect(panel.getByLabel('Limite contratado')).toHaveValue('6000000');
   await expect(panel.getByLabel('Spread (% a.a.)')).toHaveValue('2.1');
   await expect(panel.getByText(/Do documento "Contrato assinado DEMO", pág\. 3, confirmado em/).first()).toBeVisible();

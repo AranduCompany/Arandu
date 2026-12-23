@@ -265,7 +265,7 @@ const EVENT_TITLES = Object.freeze({
   organization_updated: 'Organização atualizada', provider_onboarded: 'Instituição cadastrada', buyer_onboarded: 'Empresa cadastrada',
   comparison_viewed: 'Comparação consultada', weights_applied: 'Pesos aplicados', rfq_passport_snapshot: 'Perfil fixado na solicitação',
   opportunity_rule_versioned: 'Regra de oportunidade versionada', approval_policy_updated: 'Política de aprovação atualizada',
-  spend_recorded: 'Spend registrado', spend_reconciled: 'Spend reconciliado', implementation_opened: 'Implantação iniciada',
+  spend_recorded: 'Custo registrado', spend_reconciled: 'Custo reconciliado', implementation_opened: 'Implantação iniciada',
   implementation_milestone_changed: 'Marco de implantação atualizado', implementation_issue_changed: 'Pendência de implantação atualizada',
   extraction_fact_confirmed: 'Fato extraído confirmado', document_extraction_started: 'Extração de documento iniciada', document_extraction_completed: 'Extração de documento concluída',
   qualification_requirement_set: 'Exigência de qualificação definida', provider_qualification_opened: 'Qualificação aberta',
