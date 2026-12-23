@@ -570,7 +570,7 @@ export async function economicImpact(ctx) {
     card({ title: 'Replay de um ciclo histórico do CDI', subtitle: 'Um evento que aconteceu, aplicado à dívida registrada hoje. Observado, declarado, simulado e realizado aparecem separados.', body: replayBody }),
     card({ title: 'Comparar choques', subtitle: 'Vários choques lado a lado, com o recorte acima. Sem modelo de IA: os valores vêm do mesmo motor da leitura.', body: [compareForm, compareOut] }),
     factorsPanel.node,
-    journey.node, missions.queue, monitor, results, ...missions.nodes
+    journey.node, results, ...missions.nodes, monitor
   );
   journey.onEntity(entitySelect.value);
   shock.addEventListener('input', () => journey.onShock(shock.value));

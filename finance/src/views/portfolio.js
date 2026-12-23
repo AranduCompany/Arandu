@@ -26,6 +26,7 @@ function stat(label, value, hint) {
   return el('div', { class: 'portfolio-stat' }, [el('span', { class: 'portfolio-stat-label', text: label }), el('strong', { class: 'portfolio-stat-value', text: value }), hint ? mutedText(hint, 'span') : null]);
 }
 
+const indexerLabel = (key) => (key === 'pre' ? 'Prefixado' : key.toUpperCase());
 function shareList(rows, currency, labelOf = (row) => row.key) {
   if (!rows.length) return mutedText('Sem saldo conhecido.');
   return el('ul', { class: 'share-list', role: 'list' }, rows.map((row) => el('li', { class: 'share-row' }, [
@@ -46,13 +47,13 @@ function currencyCard(view, definitions) {
     body: [
       el('div', { class: 'portfolio-stats' }, [
         stat('Limite aprovado', amount(view.approved_limit, view.currency), definitions.approved_limit),
-        stat('Limite usado', amount(view.used_limit, view.currency), view.limit_without_usage ? `${view.limit_without_usage} facility(ies) sem uso registrado` : null),
+        stat('Limite usado', amount(view.used_limit, view.currency), view.limit_without_usage ? `${plural(view.limit_without_usage, 'operação', 'operações')} sem uso registrado` : null),
         stat('Limite disponível', amount(view.available_limit, view.currency), definitions.available_limit),
-        stat('Saldo devedor conhecido', amount(view.outstanding, view.currency), view.outstanding_unknown ? `${view.outstanding_unknown} facility(ies) sem saldo registrado` : null)
+        stat('Saldo devedor conhecido', amount(view.outstanding, view.currency), view.outstanding_unknown ? `${plural(view.outstanding_unknown, 'operação', 'operações')} sem saldo registrado` : null)
       ]),
       el('div', { class: 'portfolio-grid' }, [
         el('section', {}, [el('h3', { text: 'Vencimentos por ano' }), wall, mutedText(definitions.maturity_wall)]),
-        el('section', {}, [el('h3', { text: 'Mix de indexadores' }), shareList(view.indexer_mix, view.currency, (row) => (row.key === 'nao_informado' ? 'Não informado' : row.key.toUpperCase())),
+        el('section', {}, [el('h3', { text: 'Mix de indexadores' }), shareList(view.indexer_mix, view.currency, (row) => (row.key === 'nao_informado' ? 'Não informado' : indexerLabel(row.key))),
           mutedText(definitions.indexer_mix)]),
         el('section', {}, [el('h3', { text: 'Participação por provedor (saldo)' }), shareList(view.provider_concentration.outstanding, view.currency, (row) => row.provider),
           mutedText(definitions.provider_concentration)])
@@ -138,7 +139,7 @@ export async function portfolio(ctx) {
     const out = [];
     if (filtered) out.push(el('p', { class: 'callout callout-info compact' }, [icon('info', { size: 14 }), textSpan('Os totais por moeda consideram todo o seu escopo de acesso; a lista abaixo segue a entidade em foco.')]));
     out.push(...result.views.currencies.map((view) => currencyCard(view, result.views.definitions)));
-    if (result.debt?.currencies?.length) out.push(debtCard(result.debt, shocks, () => { root.replaceChildren(loading()); load(); }));
+    out.push(card({ title: 'Facilities', subtitle: 'Cada facility mostra a origem e a última confirmação do dado.', body: facilityTable(ctx, entities, facilities, result) }));
 
     const horizonSelect = el('select', { 'aria-label': 'Horizonte de refinanciamento' });
     for (const months of [3, 6, 12, 18, 24, 36]) horizonSelect.add(new Option(`${months} meses`, String(months)));
@@ -156,7 +157,7 @@ export async function portfolio(ctx) {
 
     if (facilities.some((row) => row.status === 'active')) out.push(scheduleCard(ctx, entities, facilities, result));
 
-    out.push(card({ title: 'Facilities', subtitle: 'Cada facility mostra a origem e a última confirmação do dado.', body: facilityTable(ctx, entities, facilities, result) }));
+    if (result.debt?.currencies?.length) out.push(debtCard(result.debt, shocks, () => { root.replaceChildren(loading()); load(); }));
     out.push(card({
       title: 'Garantias comprometidas', subtitle: result.views.definitions.committed_guarantees,
       body: [
@@ -170,7 +171,7 @@ export async function portfolio(ctx) {
       ]
     }));
     if (result.views.review_due.length) {
-      out.push(el('p', { class: 'callout callout-warning' }, [icon('alert'), textSpan(`${result.views.review_due.length} facility(ies) com dado vencido para revisão: ${result.views.review_due.map((row) => row.name).join(', ')}. Confirme ou atualize.`)]));
+      out.push(el('p', { class: 'callout callout-warning' }, [icon('alert'), textSpan(`${plural(result.views.review_due.length, 'operação', 'operações')} com dado vencido para revisão: ${result.views.review_due.map((row) => row.name).join(', ')}. Confirme ou atualize.`)]));
     }
     out.push(mutedText(result.boundary));
     return out;
@@ -189,9 +190,12 @@ function scheduleCard(ctx, entities, facilities, result) {
   const declared = (result.debt_schedule?.items || []).filter((item) => byId.has(item.facility_id));
   const payments = declared.flatMap((item) => (item.status === 'available' ? item.cashflows.map((flow) => ({ ...flow, facility: byId.get(item.facility_id), currency: item.currency, asOf: item.as_of })) : []))
     .sort((left, right) => left.due_on.localeCompare(right.due_on));
-  const row = (item) => el('li', { class: 'mini-row' }, [
-    el('div', { class: 'mini-main' }, [textStrong(item.facility.name), mutedText(`Saldo de referência em ${formatDate(item.asOf)}`)]),
-    el('span', { class: 'mini-side', text: `${formatDate(item.due_on)} · ${amount(item.principal, item.currency, 2)}` })]);
+  // Uma linha por parcela; o mês só aparece quando muda.
+  const table = (items) => el('table', { class: 'data-table compact schedule-calendar' }, [
+    el('thead', {}, el('tr', {}, [el('th', { scope: 'col', text: 'Vencimento' }), el('th', { scope: 'col', text: 'Operação' }), el('th', { scope: 'col', text: 'Saldo de referência' }), el('th', { scope: 'col', class: 'num', text: 'Principal' })])),
+    el('tbody', {}, items.map((item, index) => el('tr', { class: items[index - 1]?.due_on.slice(0, 7) === item.due_on.slice(0, 7) ? 'same-month' : '' }, [
+      el('td', { 'data-label': 'Vencimento', text: formatDate(item.due_on) }), el('td', { 'data-label': 'Operação', class: 'cell-primary' }, textStrong(item.facility.name)),
+      el('td', { 'data-label': 'Saldo de referência', class: 'muted', text: formatDate(item.asOf) }), el('td', { 'data-label': 'Principal', class: 'num', text: amount(item.principal, item.currency, 2) })])))]);
   const unavailable = declared.filter((item) => item.status !== 'available');
   const reason = (item) => (item.reasons ?? []).map((code) => SCHEDULE_COVERAGE[code]).filter(Boolean).join(' ') || 'Confira saldos e cronogramas registrados.';
   return card({
@@ -199,8 +203,8 @@ function scheduleCard(ctx, entities, facilities, result) {
     subtitle: 'Projeção a partir dos saldos e cronogramas registrados na carteira. Valores por moeda, sem juros e encargos.',
     actions: ctx.can('edit_profile') ? [button('Importar cronogramas', { size: 'sm', iconName: 'download', attrs: { 'data-intent': 'importar-cronogramas' }, onClick: () => importSchedules(ctx, entities, facilities) })] : [],
     body: [
-      payments.length ? el('ul', { class: 'mini-list' }, payments.slice(0, CALENDAR_SHOWN).map(row)) : mutedText('Nenhuma amortização futura com cobertura suficiente.'),
-      payments.length > CALENDAR_SHOWN ? el('details', { class: 'eco-details' }, [el('summary', { text: `Mais ${plural(payments.length - CALENDAR_SHOWN, 'parcela', 'parcelas')}` }), el('ul', { class: 'mini-list' }, payments.slice(CALENDAR_SHOWN).map(row))]) : null,
+      payments.length ? el('div', { class: 'table-scroll' }, table(payments.slice(0, CALENDAR_SHOWN))) : mutedText('Nenhuma amortização futura com cobertura suficiente.'),
+      payments.length > CALENDAR_SHOWN ? el('details', { class: 'eco-details' }, [el('summary', { text: `Mais ${plural(payments.length - CALENDAR_SHOWN, 'parcela', 'parcelas')}` }), el('div', { class: 'table-scroll' }, table(payments.slice(CALENDAR_SHOWN)))]) : null,
       ...declared.filter((item) => item.outstanding === 0).map((item) => mutedText(`${byId.get(item.facility_id).name}: saldo registrado de ${amount(0, item.currency, 2)}.`)),
       unavailable.length ? el('details', { class: 'eco-details', open: unavailable.length <= 3 }, [el('summary', { text: `${plural(unavailable.length, 'operação fora do calendário', 'operações fora do calendário')}` }),
         el('ul', { class: 'plain-list small' }, unavailable.map((item) => el('li', { text: `${byId.get(item.facility_id).name}: projeção indisponível. ${reason(item)}` })))]) : null
@@ -214,25 +218,26 @@ function facilityTable(ctx, entities, facilities, result) {
   const latest = new Map();
   for (const row of result.balances) if (!latest.has(row.facility_id)) latest.set(row.facility_id, row);
   const table = el('table', { class: 'data-table facility-table' });
-  table.append(el('thead', {}, el('tr', {}, ['Facility', 'Entidade', 'Limite / principal', 'Último saldo / uso', 'Vencimento', 'Origem', ''].map((label) => el('th', { scope: 'col', text: label })))));
+  table.append(el('thead', {}, el('tr', {}, ['Facility', 'Entidade', 'Limite / principal', 'Último saldo / uso', 'Vencimento', 'Origem'].map((label) => el('th', { scope: 'col', text: label })))));
   const body = el('tbody');
   const requested = location.hash.slice('#facility-'.length);
   if (location.hash.startsWith('#facility-') && facilities.some(row => row.id === requested)) queueMicrotask(() => { const target = document.getElementById(`facility-${requested}`); target?.scrollIntoView({ block: 'center' }); target?.focus({ preventScroll: true }); });
+  // Ações da operação numa linha sob o nome: a tabela fica com a altura do dado, não com a de cinco botões empilhados.
+  const tool = (text, onClick) => button(text, { size: 'sm', variant: 'ghost', onClick });
+  const tools = (facility) => el('span', { class: 'row-tools' }, [...(manage ? [
+    tool('Saldo', () => balanceForm(ctx, facility)), tool('Cronograma', () => scheduleForm(ctx, entities, facilities, facility)),
+    tool('Confirmar', async () => { try { await ctx.send('facilities/confirm', { facility_id: facility.id }); toast('Dado confirmado como atual.'); ctx.reload(); } catch (error) { toastError(error); } }),
+    tool('Editar', () => facilityForm(ctx, entities, facility))] : []),
+  tool('Relações', () => drawer({ title: facility.name, body: graphContextCard(ctx, { type: 'facility', id: facility.id }) }))]);
   for (const facility of facilities) {
     const snapshot = latest.get(facility.id);
     body.append(el('tr', { id: `facility-${facility.id}`, tabindex: '-1', dataset: { entity: 'facility', id: facility.id } }, [
-      el('td', { 'data-label': 'Facility', class: 'cell-primary' }, [textStrong(facility.name), el('span', { class: 'row-sub', text: `${FACILITY_KINDS[facility.kind]} · ${facility.provider_name}${facility.indexer ? ` · ${facility.indexer.toUpperCase()}${facility.spread_pct_year !== null && facility.spread_pct_year !== undefined ? ` + ${percent(facility.spread_pct_year)} a.a.` : ''}` : ''}` })]),
+      el('td', { 'data-label': 'Facility', class: 'cell-primary' }, [textStrong(facility.name), el('span', { class: 'row-sub', text: `${FACILITY_KINDS[facility.kind]} · ${facility.provider_name}${facility.indexer ? ` · ${indexerLabel(facility.indexer)}${facility.spread_pct_year !== null && facility.spread_pct_year !== undefined ? ` + ${percent(facility.spread_pct_year)} a.a.` : ''}` : ''}` }), tools(facility)]),
       el('td', { 'data-label': 'Entidade', text: entityName(entities, facility.legal_entity_id) }),
       el('td', { 'data-label': 'Limite / principal', text: facility.approved_limit !== null && facility.approved_limit !== undefined ? amount(facility.approved_limit, facility.currency) : amount(facility.principal_amount, facility.currency) }),
       el('td', { 'data-label': 'Último saldo / uso', text: snapshot ? `${amount(snapshot.outstanding_amount ?? snapshot.used_limit_amount, facility.currency)} em ${formatDate(snapshot.as_of)} (${SOURCES[snapshot.source] || snapshot.source})` : 'Sem fotografia registrada' }),
       el('td', { 'data-label': 'Vencimento', text: facility.maturity_on ? formatDate(facility.maturity_on) : '—' }),
       el('td', { 'data-label': 'Origem', text: `${SOURCES[facility.source] || facility.source}${facility.verified_at ? ` · confirmado ${formatDate(facility.verified_at)}` : ''}` }),
-      el('td', { 'data-label': 'Ações' }, [button('Relações', { size: 'sm', onClick: () => drawer({ title: facility.name, body: graphContextCard(ctx, { type: 'facility', id: facility.id }) }) }), manage ? el('div', { class: 'row-actions' }, [
-        button('Saldo', { size: 'sm', onClick: () => balanceForm(ctx, facility) }),
-        button('Cronograma', { size: 'sm', variant: 'ghost', onClick: () => scheduleForm(ctx, entities, facilities, facility) }),
-        button('Confirmar', { size: 'sm', variant: 'ghost', onClick: async () => { try { await ctx.send('facilities/confirm', { facility_id: facility.id }); toast('Dado confirmado como atual.'); ctx.reload(); } catch (error) { toastError(error); } } }),
-        button('Editar', { size: 'sm', variant: 'ghost', onClick: () => facilityForm(ctx, entities, facility) })
-      ]) : null])
     ]));
   }
   table.append(body);

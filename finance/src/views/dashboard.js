@@ -2,7 +2,7 @@
 // Painel: começa pelo que precisa da pessoa agora, não por números.
 
 import { greeting, el, icon, todayIso, daysUntil, relativeDays, plural, formatDate, formatDateTime, productLabel, demandHeadline, RFQ_STATUS, timeAgo, money, renewalStage, textSpan, textStrong } from '../core.js';
-import { card, pill, linkButton, emptyState, person, progress, button, toast, mutedText } from '../ui.js';
+import { card, disclosureHead, pill, linkButton, emptyState, person, progress, button, toast, mutedText } from '../ui.js';
 import { memberName } from './shared/people.js';
 import { currentStep, approvalSummaryLine, isViewerTurn } from './shared/approvals.js';
 import { eventTitle } from './shared/collaboration.js';
@@ -261,10 +261,10 @@ function actionRow(item, ctx = null) {
       el('span', { class: 'action-kind', text: item.kind }),
       el('a', { class: 'action-title stretched', href: item.href, text: item.title }),
       el('span', { class: 'action-detail', text: item.detail }),
-      el('span', { class: 'action-why small', text: `Por que aqui: ${priorityReason(item)}` }),
       item.secondary ? el('a', { class: 'action-secondary small', href: item.secondary.href, text: item.secondary.label }) : null,
       status
     ].filter(Boolean)),
+    el('span', { class: `action-why${item.due < 0 ? ' is-late' : ''}` }, [el('span', { class: 'sr-only', text: 'Por que aqui: ' }), textSpan(priorityReason(item))]),
     item.when ? el('span', { class: 'action-when', text: item.when }) : null,
     complete, assume,
     el('span', { class: 'action-cta', 'aria-hidden': 'true' }, [textSpan(item.cta), icon('chevronRight', { size: 14 })])
@@ -334,7 +334,10 @@ export async function dashboard(ctx) {
   const filtered = el('ul', { class: 'action-list', role: 'list', hidden: true });
   const chips = counts.length > 1 ? el('div', { class: 'chips attention-filter', role: 'group', 'aria-label': 'Filtrar pendências por origem' }) : null;
   const kinds = KIND_GROUPS.map(([key, label]) => ({ key, label, count: items.filter((item) => kindGroup(item) === key).length })).filter((k) => k.count);
-  const kindChips = kinds.length > 1 ? el('div', { class: 'chips attention-filter', role: 'group', 'aria-label': 'Filtrar pendências por tipo' }) : null;
+  // Tipo e origem que separam a lista do mesmo jeito são o mesmo filtro escrito duas vezes: fica só a origem.
+  const pairs = new Set(items.map((item) => `${kindGroup(item)}|${sourceOf(item)}`)).size;
+  const sameSplit = chips && pairs === counts.length && pairs === new Set(items.map(kindGroup)).size;
+  const kindChips = kinds.length > 1 && !sameSplit ? el('div', { class: 'chips attention-filter', role: 'group', 'aria-label': 'Filtrar pendências por tipo' }) : null;
   const state = { source: 'all', kind: 'all' };
   const apply = () => {
     for (const chip of chips?.children || []) chip.setAttribute('aria-pressed', String(chip.dataset.source === state.source));
@@ -367,7 +370,9 @@ export async function dashboard(ctx) {
       : signals.failed.includes('Tarifas') ? el('a', { href: ctx.href('/finance/fees.html'), text: 'Abrir Tarifas' })
         : el('a', { href: ctx.href('/finance/missions.html'), text: 'Abrir Missões' })]) : null;
   const signalsOff = signals.unavailable.length ? el('p', { class: 'muted small', 'data-signals': 'unavailable', text: `${signals.unavailable.join(' e ')}: ainda não disponível neste ambiente; não entra nesta lista.` }) : null;
-  for (const node of [signalsMissing, signalsOff, kindChips, chips]) if (node) attention.append(node);
+  // Filtros a um clique: a lista já vem priorizada, e duas fileiras de filtros acima dela empurravam o trabalho para baixo.
+  const filters = kindChips || chips ? el('details', { class: 'attention-filters' }, [el('summary', {}, el('span', { text: 'Filtrar' })), el('div', { class: 'attention-filter-rows' }, [kindChips, chips].filter(Boolean))]) : null;
+  for (const node of [signalsMissing, signalsOff, filters]) if (node) attention.append(node);
   attention.append(items.length ? el('div', {}, [list, rest, filtered].filter(Boolean)) : approvalsMissing || signalsMissing ? mutedText('Os demais itens (prazos, renovações e tarefas) não pedem ação agora.') : emptyState({ title: 'Tudo em dia', text: ctx.can('create_rfq') ? 'Nenhuma aprovação, prazo ou renovação exige ação. Que tal estruturar a próxima necessidade?' : 'Nenhuma aprovação aguarda você.', iconName: 'checkCircle',
     action: ctx.can('create_rfq') ? linkButton('Nova solicitação', ctx.href('/finance/new-rfq.html'), { iconName: 'plus' }) : null }));
 
@@ -509,8 +514,8 @@ export async function dashboard(ctx) {
     }
     if (!feed.children.length) feed.append(el('li', { class: 'muted', text: 'Sem atividade recente.' }));
   }).catch(() => feed.replaceChildren(el('li', { class: 'muted', text: 'Atividade indisponível no momento.' })));
-  const activity = el('details', { class: 'card activity-disclosure', id: 'atividade' }, [
-    el('summary', { class: 'card-title', text: 'Atividade recente da empresa' }), feed]);
+  const activity = el('details', { class: 'card card-disclosure activity-disclosure', id: 'atividade' }, [
+    disclosureHead('Atividade recente da empresa', ''), feed]);
   let feedLoaded = false;
   activity.addEventListener('toggle', () => { if (activity.open && !feedLoaded) { feedLoaded = true; loadFeed(); } });
   const activityCard = activity;
@@ -531,9 +536,9 @@ export async function dashboard(ctx) {
     // renovações e tarefas vêm antes dos indicadores de portfólio. No celular a
     // coluna lateral desce: a inteligência de valor fica depois dela, em largura
     // total, para não empurrar renovações e tarefas para o fim da página.
-    el('div', { class: 'dash-main' }, [entityCard, pipelineCard, goalsCard(ctx), activityCard].filter(Boolean)),
-    el('div', { class: 'dash-side' }, [waitingCard, contractsCard, tasksCard].filter(Boolean))
-  ]), ...[valueCard].filter(Boolean));
+    el('div', { class: 'dash-main' }, [pipelineCard, tasksCard].filter(Boolean)),
+    el('div', { class: 'dash-side' }, [waitingCard, contractsCard].filter(Boolean))
+  ]), ...[entityCard, valueCard, goalsCard(ctx), activityCard].filter(Boolean));
   // Primeiros passos até a primeira solicitação (lista ausente = mostrar; nunca esconder por suposição).
   if (!Array.isArray(ctx.data.rfqs) || !ctx.data.rfqs.length) root.prepend(firstUse(ctx));
   return root;
@@ -542,8 +547,8 @@ export async function dashboard(ctx) {
 const WORK_OPEN_KEY = 'arandu:caixa-de-trabalho:aberta';
 function lazyWorkQueue(ctx) {
   const slot = el('div', { class: 'card-body' }, el('p', { class: 'muted small', text: 'Tarefas, aprovações, demandas e contratos que pedem ação, lidos do servidor.' }));
-  const box = el('details', { class: 'card work-queue-toggle', id: 'caixa-de-trabalho-toggle' }, [
-    el('summary', { class: 'card-head' }, [el('span', { class: 'card-title', text: 'Caixa de trabalho' }), el('span', { class: 'muted small', text: ' · fila operacional por seção' })]), slot]);
+  const box = el('details', { class: 'card card-disclosure work-queue-toggle', id: 'caixa-de-trabalho-toggle' }, [
+    disclosureHead('Caixa de trabalho', 'Tarefas, aprovações e contratos, por seção'), slot]);
   let loaded = false;
   const load = () => {
     if (loaded) return;
@@ -569,8 +574,8 @@ const GOALS_OPEN_KEY = 'arandu:objetivos:aberto';
 function goalsCard(ctx) {
   if (!Array.isArray(ctx.data.rfqs) || !ctx.data.rfqs.length || !ctx.can('create_rfq')) return null;
   const slot = el('div', { class: 'card-body' }, el('p', { class: 'muted small', text: 'Registrar outro contrato, acompanhar relacionamentos ou preparar a próxima negociação, a partir do que já está registrado.' }));
-  const box = el('details', { class: 'card goals-toggle', id: 'objetivos' }, [
-    el('summary', { class: 'card-head' }, [el('span', { class: 'card-title', text: 'Objetivos' }), el('span', { class: 'muted small', text: ' · o que já está registrado e o próximo passo' })]), slot]);
+  const box = el('details', { class: 'card card-disclosure goals-toggle', id: 'objetivos' }, [
+    disclosureHead('Objetivos', 'O que já está registrado e o próximo passo'), slot]);
   let loaded = false;
   const load = () => {
     if (loaded) return;

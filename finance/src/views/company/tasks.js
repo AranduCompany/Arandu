@@ -2,7 +2,7 @@
 // Extraído de company.js (v7.0): uma capability por módulo e rota.
 
 import { el, icon, formatDate, relativeDays, daysUntil, ROLE_LABELS, todayIso, textSpan } from '../../core.js';
-import { card, button, emptyState, errorState, loading, toast, confirmDialog, field, onSubmit, toastError } from '../../ui.js';
+import { card, button, emptyState, errorState, loading, toast, confirmDialog, field, onSubmit, toastError, mutedText } from '../../ui.js';
 import { TASK_EDITORS, taskChangeError } from '../shared/tasks.js';
 import { CONTRACT_CATEGORIES } from '../../../../lib/finance/contract-terms.mjs';
 import { missionHref } from '../../../../lib/finance/economic-mission-copy.mjs';
@@ -283,16 +283,29 @@ export async function tasks(ctx) {
   }
   draw();
   const readOnly = el('p', { class: 'callout callout-info compact task-readonly' }, [icon('lock', { size: 14 }), textSpan('Seu papel acompanha as tarefas da equipe: criar, concluir e reabrir ficam com administradores, gestores financeiros e analistas.')]);
-  root.append(...[card({ body: canEdit ? form : readOnly }), el('div', { class: 'toolbar task-toolbar' }, [field({ label: 'Mostrar', control: filter }), scopeNote]), contractChip, card({ flush: true, body: box }), el('div', { class: 'task-more' }, more)].filter(Boolean));
-  // Radar de prazos: contratos, solicitações e tarefas da visão geral já carregada,
-  // sob demanda (o módulo não pesa na lista de tarefas).
-  const radarSlot = el('div', { class: 'deadline-radar-slot' });
-  root.append(radarSlot);
-  import('../deadline-radar.js').then((m) => { if (radarSlot.parentNode) { const radar = m.deadlineRadar(ctx);
-    radarSlot.replaceWith(radar);
-    // Link direto (Painel → "Radar de prazos"): leva o foco ao radar quando ele chega.
-    if (location.hash === '#deadline-radar') { radar.setAttribute('tabindex', '-1'); radar.scrollIntoView({ block: 'start' }); radar.focus({ preventScroll: true }); } } })
-    .catch(() => radarSlot.replaceWith(el('p', { class: 'callout callout-warning compact', role: 'alert', text: 'O radar de prazos não carregou. Recarregue a página para tentar de novo; a lista de tarefas acima não foi afetada.' })));
+  // Duas leituras do mesmo trabalho, uma de cada vez: a lista de tarefas e o radar, que junta a elas os prazos de contratos,
+  // covenants, respostas e aprovações. Uma embaixo da outra, cada tarefa aparecia duas vezes na página.
+  const list = el('div', { class: 'stack' }, [card({ body: canEdit ? form : readOnly }), el('div', { class: 'toolbar task-toolbar' }, [field({ label: 'Mostrar', control: filter }), scopeNote]), contractChip, card({ flush: true, body: box }), el('div', { class: 'task-more' }, more)].filter(Boolean));
+  const radarSlot = el('div', { class: 'deadline-radar-slot', hidden: true });
+  const choices = [['lista', 'Lista de tarefas'], ['radar', 'Radar de prazos']].map(([key, label]) => el('button', { type: 'button', class: 'segment', 'aria-pressed': 'false', dataset: { visao: key }, text: label, onclick: () => show(key, { byPerson: true }) }));
+  let radarAsked = false;
+  function show(key, { byPerson = false } = {}) {
+    for (const choice of choices) choice.setAttribute('aria-pressed', String(choice.dataset.visao === key));
+    list.hidden = key !== 'lista'; radarSlot.hidden = key !== 'radar';
+    if (byPerson) history.replaceState(null, '', location.pathname + location.search + (key === 'radar' ? '#deadline-radar' : ''));
+    if (key !== 'radar' || radarAsked) return;
+    radarAsked = true;
+    radarSlot.replaceChildren(mutedText('Carregando o radar de prazos…'));
+    // Só baixa quando alguém abre o radar: contratos, solicitações e tarefas vêm da visão geral já carregada.
+    import('../deadline-radar.js').then((m) => {
+      const radar = m.deadlineRadar(ctx);
+      radarSlot.replaceChildren(radar);
+      // Link direto (Painel → "Radar de prazos"): leva o foco ao radar quando ele chega.
+      if (!byPerson) { radar.setAttribute('tabindex', '-1'); radar.scrollIntoView({ block: 'start' }); radar.focus({ preventScroll: true }); }
+    }).catch(() => radarSlot.replaceChildren(el('p', { class: 'callout callout-warning compact', role: 'alert', text: 'O radar de prazos não carregou. Recarregue a página para tentar de novo; a lista de tarefas não foi afetada.' })));
+  }
+  root.append(el('div', { class: 'segmented', role: 'group', 'aria-label': 'Visão das tarefas' }, choices), list, radarSlot);
+  show(location.hash === '#deadline-radar' ? 'radar' : 'lista');
   return root;
 }
 

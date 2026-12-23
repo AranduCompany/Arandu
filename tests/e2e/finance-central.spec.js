@@ -69,6 +69,7 @@ test('Painel reúne compromisso do CRM e revisão de tarifas, filtra por origem 
   expect(calls.find((c) => c.path === 'fees/summary').query.organization_id).toBe(ORG);
 
   // Filtro por origem isola Relacionamentos.
+  await attention.getByText('Filtrar', { exact: true }).click();
   const filters = attention.getByRole('group', { name: 'Filtrar pendências por origem' });
   await filters.getByRole('button', { name: /Relacionamentos/ }).click();
   await expect(filters.getByRole('button', { name: /Relacionamentos/ })).toHaveAttribute('aria-pressed', 'true');
@@ -418,6 +419,7 @@ test('central de ações: explica a prioridade, filtra por tipo e assume tarefa 
   const taskRow = attention.locator('.action-row', { hasText: 'Coletar certidões' });
   await expect(taskRow).toContainText('Por que aqui: Prazo em 1 dia');
   await expect(attention.locator('.action-row', { hasText: 'Decidir renovação' })).toContainText('Por que aqui: Prazo em');
+  await attention.getByText('Filtrar', { exact: true }).click();
   const kinds = attention.getByRole('group', { name: 'Filtrar pendências por tipo' });
   await kinds.getByRole('button', { name: /Contratos e renovações/ }).click();
   await expect(attention.locator('.action-row:visible', { hasText: 'Coletar certidões' })).toHaveCount(0);
@@ -484,6 +486,7 @@ test('11.2 painel: aviso prévio não registrado não vira prazo presumido; lacu
   const gap = attention.locator('.action-row', { hasText: 'Completar contrato: Banco Sul' });
   await expect(gap).toContainText('sem fim de vigência, sem responsável');
   await expect(gap).toContainText('Por que aqui: Falta informação para acompanhar prazos');
+  await attention.getByText('Filtrar', { exact: true }).click();
   await attention.getByRole('group', { name: 'Filtrar pendências por tipo' }).getByRole('button', { name: /Dados incompletos/ }).click();
   await expect(attention.locator('.action-row:visible')).toHaveCount(1);
 });
@@ -575,6 +578,7 @@ test('Painel traz a missão econômica que espera a decisão de quem lê, com li
   await expect(attention.getByText(/Prioridade alta · leitura com corte em 18\/12\/2026/)).toBeVisible();
   await expect(attention.getByText(/nada é executado fora do Arandu/)).toBeVisible();
   expect(calls.find((c) => c.path === 'economic-missions').query).toMatchObject({ organization_id: ORG, queue: 'decisions' });
+  await attention.getByText('Filtrar', { exact: true }).click();
   const filters = attention.getByRole('group', { name: 'Filtrar pendências por origem' });
   await filters.getByRole('button', { name: /Missões econômicas/ }).click();
   await expect(link).toBeVisible();

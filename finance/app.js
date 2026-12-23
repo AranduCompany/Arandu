@@ -190,6 +190,11 @@ function createContext(transport) {
         error.status = 0;
         return Promise.reject(error);
       }
+      const reading = !options?.method || options.method === 'GET';
+      // Leituras de abertura já trazidas por loadOpening: cada uma serve uma vez, e qualquer escrita as descarta.
+      if (!reading) ctx.opening = null;
+      const ready = reading && ctx.opening?.get(path);
+      if (ready) { ctx.opening.delete(path); return Promise.resolve(ready); }
       return transport.request(path, options);
     },
     // Organização ativa já codificada para query string, lida na hora da chamada
@@ -266,7 +271,26 @@ function setHeader({ title = null, subtitle = null, crumbs = null, meta = null, 
 }
 
 // ---------------------------------------------------------- dados
+/**
+ * Abertura do espaço da empresa numa ida só ao servidor (finance-workspace.mjs). As respostas ficam à espera das leituras
+ * que a tela já faz (organizações, visão geral, membros, avisos, entidades) e somem no primeiro uso, na primeira escrita
+ * ou ao recarregar: não é cache. Servidor que ainda não tem a rota, ou parte que falhou: a tela lê rota por rota.
+ */
+async function loadOpening(ctx) {
+  ctx.opening = null;
+  if (audience !== 'company' || ctx.mode !== 'real') return;
+  let remembered = '';
+  try { remembered = sessionStorage.getItem('arandu-finance-org') || ''; } catch { /* sem memória */ }
+  const params = new URLSearchParams({ ...(remembered ? { organization_id: remembered } : {}), ...(view === 'rfqs' ? { without: 'overview' } : {}) });
+  let result;
+  try { result = await ctx.transport.request(`workspace?${params}`); } catch (error) { if ([0, 401, 403, 429].includes(error.status)) throw error; return; }
+  if (!Array.isArray(result?.organizations?.rows)) return;
+  ctx.opening = new Map([['organizations', result.organizations],
+    ...Object.entries(result.parts || {}).map(([part, body]) => [`${part}?organization_id=${encodeURIComponent(result.organization_id)}`, body])]);
+}
+
 async function loadSession(ctx) {
+  await loadOpening(ctx);
   const listing = await ctx.api('organizations');
   const organizations = listing.rows || [];
   // Ambiente declarado pelo servidor (ARANDU_ENV=demo): só muda o selo da barra.

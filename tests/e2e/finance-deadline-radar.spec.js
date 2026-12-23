@@ -47,7 +47,7 @@ async function setup(page, data = overview(), { approvals = [], approvalsStatus 
 
 test('radar agrupa por janela, mostra responsável e leva ao registro de origem', async ({ page }) => {
   await setup(page);
-  await page.goto('/finance/tasks.html');
+  await page.goto('/finance/tasks.html#deadline-radar');
   const radar = page.locator('#deadline-radar');
   await expect(radar).toBeVisible();
   const items = radar.locator('[data-bucket]:not([data-bucket="undated"]) .deadline-item');
@@ -80,7 +80,7 @@ test('radar agrupa por janela, mostra responsável e leva ao registro de origem'
 
 test('filtro "Atribuídos a mim" mostra só os prazos de quem lê', async ({ page }) => {
   await setup(page);
-  await page.goto('/finance/tasks.html');
+  await page.goto('/finance/tasks.html#deadline-radar');
   const radar = page.locator('#deadline-radar');
   const group = radar.getByRole('group', { name: 'De quem são os prazos' });
   await group.getByRole('button', { name: 'Atribuídos a mim' }).click();
@@ -95,7 +95,7 @@ test('filtro "Atribuídos a mim" mostra só os prazos de quem lê', async ({ pag
 test('sem prazos: explica o que fica de fora; leitura no limite anuncia o recorte', async ({ page }) => {
   const contracts = Array.from({ length: 200 }, (_, i) => ({ id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, status: 'active', title: `C${i}`, ends_on: day(400) }));
   await setup(page, overview({ contracts, rfqs: [], tasks: [] }));
-  await page.goto('/finance/tasks.html');
+  await page.goto('/finance/tasks.html#deadline-radar');
   const radar = page.locator('#deadline-radar');
   await expect(radar).toContainText('Nenhum prazo registrado nos próximos 90 dias');
   await expect(radar.getByRole('status')).toContainText('Recorte: a leitura de contratos atingiu o limite');
@@ -104,7 +104,7 @@ test('sem prazos: explica o que fica de fora; leitura no limite anuncia o recort
 test('módulo do radar que não carrega vira aviso sem afetar a lista de tarefas', async ({ page }) => {
   await setup(page);
   await page.route(/\/assets\/deadline-radar-[^/]+\.js$/, (route) => route.abort('internetdisconnected'));
-  await page.goto('/finance/tasks.html');
+  await page.goto('/finance/tasks.html#deadline-radar');
   await expect(page.getByRole('alert').filter({ hasText: 'O radar de prazos não carregou' })).toBeVisible();
   await expect(page.locator('#deadline-radar')).toHaveCount(0);
 });
@@ -127,7 +127,7 @@ test('aprovações pendentes entram na caixa: quem decide é o servidor (viewer_
     { id: A2, rfq_id: R1, status: 'pending', viewer_can_act: false, stages: [], expires_at: null },
     { id: '00000000-0000-4000-8000-0000000000ab', rfq_id: R3, status: 'approved', viewer_can_act: false, stages: [] }
   ] });
-  await page.goto('/finance/tasks.html');
+  await page.goto('/finance/tasks.html#deadline-radar');
   const radar = page.locator('#deadline-radar');
   const mine = radar.locator('[data-kind="approval"]');
   await expect(mine).toHaveCount(1);
@@ -150,7 +150,7 @@ test('aprovações indisponíveis: aviso explícito, sem dizer que não há pend
   await page.route('**/api/finance/approvals**', (route) => (status === 200
     ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, viewer_id: 'u1', rows: [{ id: A1, rfq_id: R1, status: 'pending', viewer_can_act: true, stages: [] }] }) })
     : route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Indisponível.' }) })));
-  await page.goto('/finance/tasks.html');
+  await page.goto('/finance/tasks.html#deadline-radar');
   const radar = page.locator('#deadline-radar');
   const alert = radar.getByRole('alert');
   await expect(alert).toContainText('Isso não significa que não haja nenhuma');
@@ -172,7 +172,7 @@ test('filtros por instituição e entidade usam só vínculos registrados', asyn
   // Tarefa ligada ao contrato C1 herda instituição e entidade dele.
   data.tasks[0] = { ...data.tasks[0], related_type: 'contract', related_id: C1 };
   await setup(page, data, { entities: [{ id: E1, legal_name: 'Vitta Alimentos Ltda' }, { id: E2, legal_name: 'Vitta Logística Ltda' }] });
-  await page.goto('/finance/tasks.html');
+  await page.goto('/finance/tasks.html#deadline-radar');
   const radar = page.locator('#deadline-radar');
   await radar.getByLabel('Instituição').selectOption(P1);
   // C1 (aviso + término) e a tarefa ligada a ele.

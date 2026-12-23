@@ -5,10 +5,10 @@ import { button, confirmDialog, toast, toastError } from '../../ui.js';
 
 export const renewalSourceable = (contract) => ['credit', 'acquiring'].includes(contract.product) && ['active', 'renewing'].includes(contract.status);
 
-export function renewalButton(ctx, contract, { variant = 'secondary' } = {}) {
+export function renewalButton(ctx, contract, { variant = 'secondary', short = false } = {}) {
   if (!ctx.can('create_rfq') || !renewalSourceable(contract)) return null;
   const renewing = contract.status === 'renewing';
-  return button(renewing ? 'Abrir concorrência de renovação' : 'Iniciar nova concorrência', { variant, size: 'sm', iconName: 'repeat', onClick: async (event) => {
+  return button(short ? (renewing ? 'Abrir concorrência' : 'Nova concorrência') : renewing ? 'Abrir concorrência de renovação' : 'Iniciar nova concorrência', { variant, size: 'sm', iconName: 'repeat', onClick: async (event) => {
     const target = event.currentTarget;
     if (!await confirmDialog({ title: renewing ? 'Abrir concorrência de renovação?' : 'Iniciar nova concorrência?',
       description: `Se já houver uma concorrência de renovação em andamento para este contrato com ${contract.provider_name || 'a instituição'}, ela é aberta. Senão, criamos um rascunho com a demanda do contrato atual; convites, propostas e decisões anteriores não são copiados, e o contrato passa para “Em renovação”.`,

@@ -96,7 +96,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
       const result = await ctx.api(`economic-missions?organization_id=${ctx.organization.id}&queue=decisions`);
       const rows = result.rows || [];
       const body = rows.length
-        ? rows.map((mission, index) => missionItem(mission, index === 0, true))
+        ? rows.map((mission) => missionItem(mission, rows.length === 1 && !requestedId, true))
         : [emptyState({ title: 'Nenhuma decisão pendente', iconName: 'check', compact: true,
           text: 'Quando o monitoramento do CDI detectar um evento material, ou alguém propuser uma missão, ela aparece aqui para decisão.' })];
       queueSlot.replaceChildren(card({ title: 'Decisões pendentes',
@@ -158,7 +158,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
         listSlot.replaceChildren(card({ title: 'Missões desta entidade', body: [emptyState({ title: 'Nenhuma missão registrada', iconName: 'flag', compact: true, text: 'Quando uma leitura material for proposta, ela aparece aqui com o histórico.' })] }));
         return;
       }
-      const items = rows.map((mission) => missionItem(mission, mission.id === openId || (!openId && rows[0].id === mission.id)));
+      const items = rows.map((mission) => missionItem(mission, mission.id === openId));
       // Link vindo de outra tela: só abre se a missão estiver na lista desta entidade, lida sob o acesso do usuário.
       // Fora dela, a mesma mensagem vale para "não existe" e "não é sua": nada vaza entre organizações ou entidades.
       const wanted = requestedId && requestedId === openId;
