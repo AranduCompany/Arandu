@@ -70,8 +70,10 @@ contrato, nome, formato, mapeamento e origem; colunas, mapping, limites,
 values,errors:[{column,code,suggestion}],existing_id?}`.
 
 Estados: `valid`, `invalid`, `incomplete`, `duplicate`, `conflicting`; ERP também
-pode ter `pending_review`. Conteúdo diferente com o mesmo ID de origem conflita;
-registro idêntico é duplicado. A prévia consulta observações autorizadas e não
+pode ter `pending_review`. Conteúdo diferente com o mesmo ID de origem marca todas as linhas válidas
+daquele ID como conflitantes, inclusive repetições idênticas entre si. Essa
+regra vale também na comparação com a observação já registrada. Repetições
+com o mesmo conteúdo permanecem duplicadas. A prévia consulta observações autorizadas e não
 escreve. A mesma referência de origem deve identificar o mesmo conjunto externo,
 sem usar um nome aleatório de arquivo a cada tentativa.
 
