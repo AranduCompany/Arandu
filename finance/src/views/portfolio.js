@@ -9,8 +9,8 @@ import { graphContextCard } from './graph-context.js';
 import { el, icon, formatDate, percent, enumLabel, plural, textSpan, textStrong } from '../core.js';
 import { card, button, linkButton, tag, field, drawer, toast, emptyState, errorState, loading, onSubmit, mutedText, toastError } from '../ui.js';
 import { FACILITY_KINDS, GUARANTEE_KINDS } from '../../../lib/finance/portfolio.mjs';
-import { INDEXERS, AMORTIZATION } from '../../../lib/finance/contract-terms.mjs';
-import { requestedAction } from '../../../lib/finance/intent-actions.mjs';
+import { INDEXERS, AMORTIZATION, CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
+import { requestedAction, requestedOperationAction } from '../../../lib/finance/intent-actions.mjs';
 import { SCHEDULE_COVERAGE } from '../../../lib/finance/schedule-import-fields.mjs';
 import { entityTree } from '../../../lib/finance/entities.mjs';
 import { loadEntities, entityName, entityContextSelect, inContext } from './entities.js';
@@ -105,6 +105,21 @@ function debtCard(debt, shocks, reload) {
   });
 }
 
+// Quem veio da Central para completar um dado volta a ela com um toque depois de gravar. O pedido sai do endereço ao abrir:
+// recarregar a página não reabre o formulário.
+let resolving = null;
+function openedFrom(facilityId) {
+  const url = new URL(location.href);
+  resolving = url.searchParams.get('de') === 'central' ? facilityId : null;
+  for (const key of ['acao', 'de']) url.searchParams.delete(key);
+  history.replaceState(null, '', url.pathname + url.search + url.hash);
+}
+function saved(ctx, text, facilityId = null) {
+  const back = Boolean(facilityId) && facilityId === resolving;
+  resolving = null;
+  toast(text, 'success', back ? { action: linkButton('Voltar à Central', ctx.href('/finance/economic-center.html'), { size: 'sm' }) } : undefined);
+}
+
 export async function portfolio(ctx) {
   const entities = await loadEntities(ctx);
   const manage = ctx.can('edit_profile');
@@ -118,12 +133,20 @@ export async function portfolio(ctx) {
   const shocks = { cdi: 1 };
   // O cartão do calendário só existe depois da leitura, e o app.js procura o botão de `?acao=` antes disso.
   let openAfterLoad = requestedAction(location.search) === 'importar-cronogramas';
+  let operationAction = requestedOperationAction(location.search, location.hash);
+  if (operationAction) openedFrom(operationAction.facility_id);
   const load = async () => {
     try {
       const shockQuery = Object.entries(shocks).map(([key, value]) => `&shock_${key}=${encodeURIComponent(value)}`).join('');
       const result = await ctx.api(`portfolio?organization_id=${ctx.orgId}&horizon_months=${horizon}${shockQuery}`);
       root.replaceChildren(...render(result));
       if (openAfterLoad) { openAfterLoad = false; root.querySelector('[data-intent="importar-cronogramas"]')?.click(); }
+      if (operationAction) {
+        const { action, facility_id } = operationAction;
+        operationAction = null;
+        const facility = manage ? result.facilities.find((row) => row.id === facility_id) : null;
+        if (facility) ({ 'registrar-saldo': () => balanceForm(ctx, facility), 'registrar-cronograma': () => scheduleForm(ctx, entities, result.facilities, facility), 'completar-operacao': () => facilityForm(ctx, entities, facility) })[action]();
+      }
     } catch (error) {
       root.replaceChildren(error.status === 404 ? emptyState({ title: 'Portfólio indisponível neste ambiente', iconName: 'layers', text: 'A visão de dívida e limites não está disponível aqui.' }) : errorState({ error, onRetry: load }));
     }
@@ -294,15 +317,30 @@ export function facilityForm(ctx, entities, facility = null, draft = null) {
     spread_pct_year: el('input', { name: 'spread_pct_year', type: 'number', step: 'any', value: value('spread_pct_year') }),
     rate_pct_year: el('input', { name: 'rate_pct_year', type: 'number', min: '0', step: 'any', value: value('rate_pct_year') }),
     amortization: select('amortization', [['', 'Não informado'], ...AMORTIZATION.map((item) => [item, enumLabel(item)])], value('amortization')),
+    contract_id: el('select', { name: 'contract_id' }),
     starts_on: el('input', { name: 'starts_on', type: 'date', value: value('starts_on') }),
     maturity_on: el('input', { name: 'maturity_on', type: 'date', value: value('maturity_on') }),
     source: select('source', [['declared', SOURCES.declared], ['contract', SOURCES.contract], ['import', SOURCES.import]], value('source') || 'declared'),
     source_reference: el('input', { name: 'source_reference', maxlength: '300', value: value('source_reference'), placeholder: 'Ex.: CCB 123, aditivo 2' }),
     review_after_days: el('input', { name: 'review_after_days', type: 'number', min: '7', max: '1825', value: value('review_after_days') || '90' })
   };
+  // Só contratos da mesma entidade podem ser ligados (o servidor recusa os demais); os da mesma instituição vêm primeiro.
+  const linked = value('contract_id');
+  const contractName = (row) => row.title || CONTRACT_CATEGORIES[row.product] || 'Contrato';
+  const contractOptions = () => {
+    const chosen = controls.contract_id.options.length ? controls.contract_id.value : linked;
+    const same = (row) => Number(row.provider_id === controls.provider_id.value);
+    const rows = (ctx.data.contracts || []).filter((row) => (row.legal_entity_id ?? '') === controls.legal_entity_id.value).sort((a, b) => same(b) - same(a) || contractName(a).localeCompare(contractName(b), 'pt-BR'));
+    controls.contract_id.replaceChildren(new Option('Sem contrato vinculado', ''), ...rows.map((row) => new Option(contractName(row), row.id)));
+    if (linked && controls.legal_entity_id.value === (value('legal_entity_id') || '') && !rows.some((row) => row.id === linked)) controls.contract_id.add(new Option('Contrato já vinculado', linked));
+    controls.contract_id.value = [...controls.contract_id.options].some((option) => option.value === chosen) ? chosen : '';
+  };
+  contractOptions();
+  for (const key of ['legal_entity_id', 'provider_id']) controls[key].addEventListener('change', contractOptions);
   form.append(
     field({ label: 'Nome', control: controls.name, required: true }), field({ label: 'Tipo', control: controls.kind }),
     field({ label: 'Provedor', control: controls.provider_id, required: true }), ...(entities.rows.length ? [field({ label: 'Entidade devedora', control: controls.legal_entity_id })] : []),
+    field({ label: 'Contrato', control: controls.contract_id, hint: 'Contratos da entidade escolhida.' }),
     field({ label: 'Moeda', control: controls.currency }), field({ label: 'Limite aprovado', control: controls.approved_limit, optionalLabel: true }),
     field({ label: 'Principal contratado', control: controls.principal_amount, optionalLabel: true, hint: 'Informe limite ou principal (ou os dois).' }),
     field({ label: 'Indexador', control: controls.indexer }), field({ label: 'Spread (% a.a.)', control: controls.spread_pct_year, optionalLabel: true }),
@@ -319,9 +357,9 @@ export function facilityForm(ctx, entities, facility = null, draft = null) {
     const typed = read();
     // Edição envia só o que a pessoa mudou (inclusive o que ela limpou): o servidor mantém o resto como estava.
     const body = facility ? Object.fromEntries(Object.entries(typed).filter(([key, item]) => item !== shown[key]))
-      : { ...(draft?.contract_id ? { contract_id: draft.contract_id } : {}), ...Object.fromEntries(Object.entries(typed).filter(([, item]) => item !== '')) };
+      : Object.fromEntries(Object.entries(typed).filter(([, item]) => item !== ''));
     await ctx.send('facilities', { organization_id: ctx.organization.id, ...(facility ? { facility_id: facility.id } : {}), ...body });
-    toast(facility ? 'Facility atualizada.' : 'Facility registrada.');
+    saved(ctx, facility ? 'Facility atualizada.' : 'Facility registrada.', facility?.id);
     ctx.reload();
     return true;
   } });
@@ -340,7 +378,7 @@ function balanceForm(ctx, facility) {
   return submitDrawer({ title: `Saldo de ${facility.name}`, form, label: 'Registrar fotografia', onSubmit: async () => {
     if (!outstanding.value && !used.value) { toast('Informe saldo devedor ou uso do limite.', 'error'); return false; }
     await ctx.send('facility-balances', { facility_id: facility.id, as_of: asOf.value, outstanding_amount: outstanding.value || null, used_limit_amount: used.value || null, source: source.value, source_reference: reference.value || null });
-    toast('Fotografia de saldo registrada.');
+    saved(ctx, 'Fotografia de saldo registrada.', facility.id);
     ctx.reload();
     return true;
   } });
@@ -364,7 +402,7 @@ function scheduleForm(ctx, entities, facilities, facility) {
     const items = [...rows.children].map((row) => row.read()).filter(Boolean);
     if (!items.length) { toast('Informe ao menos uma parcela com data e principal.', 'error'); return false; }
     await ctx.send('facility-schedule', { facility_id: facility.id, expected_version: facility.schedule_version || 0, items });
-    toast('Cronograma registrado.');
+    saved(ctx, 'Cronograma registrado.', facility.id);
     ctx.reload();
     return true;
   } });

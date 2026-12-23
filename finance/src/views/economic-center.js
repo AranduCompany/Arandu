@@ -1,11 +1,11 @@
 // Central econômica (ARA-31, ARA-58): centro de comando econômico da empresa.
-// Primeiro os blocos determinísticos, que funcionam sem modelo de IA: situação (o que mudou), o que pede atenção
-// nos registros, investigações em curso, decisões e missões. Depois o agente: o modelo interpreta e explica; os
-// valores vêm dos motores determinísticos e chegam como blocos renderizados a partir do servidor. Nada aqui executa
-// ação material: uma missão é apenas PREPARADA pelo agente e só nasce depois que a pessoa confirma, sob o próprio acesso.
+// Primeiro a fila de resolução, que funciona sem modelo de IA: cada item diz o que houve, quanto, quem age e o próximo
+// passo, com o contexto num painel ao lado. Depois o acompanhamento: resultados, mudanças do CDI e investigações. Por fim
+// o agente: o modelo interpreta e explica; os valores vêm dos motores determinísticos. Nada aqui executa ação material:
+// uma missão é apenas PREPARADA pelo agente e só nasce depois que a pessoa confirma, sob o próprio acesso.
 
-import { el, icon, formatDate, formatDateTime, todayIso, textSpan } from '../core.js';
-import { card, button, field, emptyState, errorState, loading, tag, confirmDialog, linkButton, toast, mutedText } from '../ui.js';
+import { el, icon, formatDate, formatDateTime, todayIso, plural, textSpan } from '../core.js';
+import { card, button, field, emptyState, errorState, tag, confirmDialog, linkButton, skeleton, tabs, toast, mutedText } from '../ui.js';
 import { economicEntitySelect, loadEntities, entityName } from './entities.js';
 import { PREMISE_SYSTEMS, premiseFromForm, mergeHolidays } from '../../../lib/finance/economic-impact-copy.mjs';
 import { nationalBankHolidaysBetween } from '../../../lib/finance/brazil-bank-holidays.mjs';
@@ -13,12 +13,15 @@ import { SCENARIO_FIELDS, MAX_SCENARIOS, buildScenarioQuestion } from '../../../
 import { buildEconomicReport, REPORT_KINDS, TOOL_LABEL } from '../../../lib/finance/economic-report.mjs';
 import { renderBlock, basisTag } from './economic-blocks.js';
 import { investigationsPanel } from './economic-investigations.js';
-import { JOURNEYS, journeyFor, journeyForFact } from '../../../lib/finance/economic-investigation-copy.mjs';
+import { JOURNEYS, journeyFor, journeyForFact, stateLabel } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { missionHref, investigationHref, missionResultSummary, missionReviewNote, missionStateTone } from '../../../lib/finance/economic-mission-copy.mjs';
 import { attemptsNote } from '../../../lib/finance/economic-event-disposition.mjs';
 import { describeLimitedAnswer } from '../../../lib/finance/economic-degraded-copy.mjs';
 import { materialEventSummary } from '../../../lib/finance/material-event-summary.mjs';
-import { operationsBody, isOperationsQueue } from './economic-operations.js';
+import { isOperationsQueue } from './economic-operations.js';
+import { resolutionQueueCard } from './resolution-queue.js';
+import { briefPlaceholder, briefRail, briefStrip, centralBrief, railPlaceholder } from './central-brief.js';
+import { buildResolutionQueue } from '../../../lib/finance/resolution-queue.mjs';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { economicFirstSteps, economicFirstStepsProgress } from '../../../lib/finance/economic-first-steps.mjs';
 
@@ -102,11 +105,14 @@ const contextNote = (result) => {
 };
 
 const PAGE_TITLE = 'Central econômica';
-const PAGE_SUBTITLE = 'O que mudou, o que pede atenção, o que está sendo investigado e o que espera decisão. Os valores vêm dos motores de cálculo; cada análise cita as fontes.';
+const PAGE_SUBTITLE = 'O que precisa de alguém, quanto está em jogo e qual é o próximo passo.';
 
 export async function economicCenter(ctx) {
+  // Relatório periódico da mesma entidade: página própria, sem ocupar mais um item do menu. O cabeçalho sai inteiro antes da
+  // primeira leitura, para o conteúdo não descer quando ela chega.
+  const reportLink = linkButton('Relatório executivo', ctx.href('/finance/executive-report.html'), { iconName: 'file' });
+  ctx.header({ title: PAGE_TITLE, subtitle: PAGE_SUBTITLE, actions: [reportLink] });
   const entities = await loadEntities(ctx);
-  ctx.header({ title: PAGE_TITLE, subtitle: PAGE_SUBTITLE });
   const root = el('div', { class: 'eco-center' });
   if (!entities.available || !entities.rows.length) {
     root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'layers', text: 'A análise precisa de uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.',
@@ -117,12 +123,9 @@ export async function economicCenter(ctx) {
   const org = ctx.organization.id;
   const entitySelect = economicEntitySelect(entities);
   const asOf = el('input', { class: 'input', type: 'date', name: 'as_of', max: todayIso(), value: todayIso() });
-  // Relatório periódico da mesma entidade: página própria, sem ocupar mais um item do menu.
-  const reportLink = linkButton('Relatório executivo', '/finance/executive-report.html', { iconName: 'file' });
   const syncReportLink = () => { reportLink.href = ctx.href(`/finance/executive-report.html?entidade=${encodeURIComponent(entitySelect.value)}`); };
   syncReportLink();
   entitySelect.addEventListener('change', syncReportLink);
-  ctx.header({ title: PAGE_TITLE, subtitle: PAGE_SUBTITLE, actions: [reportLink] });
   // Premissas declaradas valem para a sessão e o recorte; trocar entidade ou data as descarta.
   let declared = {};
   let scopeKey = null;
@@ -157,17 +160,19 @@ export async function economicCenter(ctx) {
     return ask(text);
   }
 
+  // Um ponto de partida por capacidade: com modelo, o trabalho completo vira conversa; sem modelo, as mesmas jornadas abrem
+  // como investigação salva, planejada e executada pelo catálogo determinístico. Não aparecem as duas listas ao mesmo tempo.
   function intro() {
-    return el('div', { class: 'eco-intro' }, [
+    const off = modelOff();
+    return el('div', { class: 'eco-intro' }, off ? [
+      el('h4', { class: 'impact-subhead', text: 'Investigações sem IA' }),
+      mutedText('Cada uma abre uma investigação salva, com plano e etapas do catálogo de ferramentas. A interpretação em texto é que depende do modelo.'),
+      el('div', { class: 'eco-chips' }, JOURNEYS.map((journey) => button(`Iniciar: ${journey.title}`, { size: 'sm', onClick: () => startSaved(journey) })))
+    ] : [
       el('p', { text: 'Faça uma pergunta em linguagem natural. Cada resposta mostra as ferramentas consultadas, as fontes e o que ficou sem cobertura.' }),
       el('h4', { class: 'impact-subhead', text: 'Trabalhos completos' }),
-      el('div', { class: 'eco-chips' }, JOBS.map((text) => button(text, { size: 'sm', variant: 'primary', onClick: () => job(text) }))),
-      // Sem modelo de IA: as mesmas jornadas como investigação salva, planejada e executada pelo catálogo determinístico.
-      el('h4', { class: 'impact-subhead', text: 'Investigações sem IA' }),
-      mutedText('Abrem uma investigação salva com plano determinístico. As etapas rodam pelo catálogo de ferramentas, sem modelo de IA; a interpretação em texto é que depende dele.'),
-      el('div', { class: 'eco-chips' }, JOURNEYS.map((journey) => button(`Iniciar: ${journey.title}`, { size: 'sm', onClick: () => startSaved(journey) }))),
-      el('h4', { class: 'impact-subhead', text: 'Perguntas rápidas' }),
-      el('div', { class: 'eco-chips' }, STARTERS.map((text) => button(text, { size: 'sm', onClick: () => ask(text) })))
+      el('div', { class: 'eco-chips' }, JOBS.map((text) => button(text, { size: 'sm', onClick: () => job(text) }))),
+      el('details', { class: 'eco-more' }, [el('summary', { text: 'Perguntas rápidas' }), el('div', { class: 'eco-chips' }, STARTERS.map((text) => button(text, { size: 'sm', variant: 'ghost', onClick: () => ask(text) })))])
     ]);
   }
 
@@ -217,7 +222,7 @@ export async function economicCenter(ctx) {
         // O calendário declarado também vale para a janela do CDI: sem ele, um feriado na janela deixa a linha de base incompleta.
         const calendar = parsed.premise?.holidays && parsed.premise.holidays !== 'nenhum' ? { holidays: parsed.premise.holidays } : {};
         declared = { ...(Object.keys(premises).length ? { premises } : {}), ...calendar, ...(amount ? { threshold_amount: Number(amount).toFixed(2), threshold_source: thresholdSource.value.trim() } : {}) };
-        toast(pending.length ? `Premissas aplicadas a ${pending.length} exposição(ões) em CDI.` : 'Nenhuma exposição precisa de premissa de cronograma.', 'success');
+        toast(pending.length ? `Premissas aplicadas a ${plural(pending.length, 'exposição', 'exposições')} em CDI.` : 'Nenhuma exposição precisa de premissa de cronograma.', 'success');
       } catch (error) { message.textContent = 'Não foi possível consultar as exposições. Nada foi aplicado.'; message.hidden = false; }
     });
     const details = el('details', { class: 'eco-details' }, [el('summary', { text: 'Premissas e limiar declarados' }), form]);
@@ -307,7 +312,7 @@ export async function economicCenter(ctx) {
   function trace(result) {
     const rows = result.trace || [];
     return el('details', { class: 'eco-details' }, [
-      el('summary', { text: `Como foi feito: ${rows.length} consulta(s)${result.provider ? '' : ''}` }),
+      el('summary', { text: `Como foi feito: ${plural(rows.length, 'consulta', 'consultas')}` }),
       el('ul', { class: 'impact-list', role: 'list' }, rows.map((t) => el('li', { text: `${TOOL_LABELS[t.tool] || 'Consulta'} — ${STATUS_LABELS[t.status] || t.status}` }))),
       el('p', { class: 'muted small', text: `Posição em ${result.as_of}. ${result.notice || ''}` })
     ]);
@@ -405,18 +410,11 @@ export async function economicCenter(ctx) {
     node.scrollIntoView({ block: 'nearest' });
   }
 
-  // Sem modelo, o que já é determinístico não passa pela IA: o fato abre a investigação salva correspondente e a
-  // decisão pendente abre a própria missão, que mostra origem, materialidade, premissas e alternativas registradas.
+  // Sem modelo, o que já é determinístico não passa pela IA: o fato abre a investigação salva correspondente.
   const modelOff = () => Boolean(availability && !availability.available);
   function investigateFact(f) {
     const journey = modelOff() ? journeyForFact(f.kind) : null;
     return journey ? startSaved(journey) : ask(f.investigate);
-  }
-  function explainDecision(m) {
-    const href = modelOff() ? missionHref(m) : null;
-    if (href) { location.assign(href); return; }
-    toAgent();
-    ask(`Explique a decisão pendente "${m.objective}": origem, materialidade, premissas e alternativas.`);
   }
   // Link para a missão com a entidade dela; sem identificadores válidos, só o texto.
   const missionLink = (m) => { const href = missionHref(m); return href ? el('a', { href, text: m.objective }) : el('span', { text: m.objective }); };
@@ -455,27 +453,48 @@ export async function economicCenter(ctx) {
     ].filter(Boolean));
   }
 
-  // ───────── Blocos do centro de comando (sem modelo) ─────────
-  // Tudo aqui vem do briefing determinístico e da lista de investigações: eventos, fatos e missões já registrados.
-  // Bloco sem registro diz que não há registro; leitura que falhou diz que falhou. Nada é preenchido para enfeitar.
-  const block = (key, title, subtitle, body, action = null) => card({ title, subtitle, headingLevel: 2, className: `eco-command eco-command-${key}`,
-    actions: action ? [action] : null, body });
-  const areaLink = (href, text) => el('a', { class: 'btn btn-ghost btn-sm', href: ctx.href(href) }, el('span', { class: 'btn-label', text }));
+  // ───────── Fila de resolução e acompanhamento (sem modelo) ─────────
+  // Tudo aqui vem de leituras determinísticas já existentes. Lista sem registro diz que não há registro; leitura que falhou
+  // diz que falhou. Nada é preenchido para enfeitar.
   const listOf = (items, empty) => (items.length ? el('ul', { class: 'impact-list', role: 'list' }, items) : mutedText(empty));
   const subhead = (text) => el('h3', { class: 'impact-subhead', text });
+  const areaLink = (href, text) => el('a', { class: 'btn btn-ghost btn-sm', href: ctx.href(href) }, el('span', { class: 'btn-label', text }));
+  const closePanel = () => document.querySelector('dialog.drawer-context[open]')?.close();
+  const saveMode = () => { setMode('saved'); toAgent(); };
+
+  /** Próximo passo de um item: link para a tela dona da ação ou a investigação que começa aqui mesmo. */
+  function primary(item, { size = null, variant = 'secondary' } = {}) {
+    if (!item.next) return null;
+    const attrs = { 'aria-label': `${item.next}: ${item.title}` };
+    if (item.href) return linkButton(item.next, ctx.href(item.href), { size, variant, attrs });
+    const run = {
+      'start-event': () => { saveMode(); saved.startFromEvent(item.event_id, scopeNow()); },
+      'ask-event': () => { toAgent(); askEvent(item.event.at); },
+      'investigate-fact': () => { toAgent(); investigateFact(item.fact); }
+    }[item.action];
+    return run ? button(item.next, { size, variant, attrs, onClick: () => { closePanel(); run(); } }) : null;
+  }
+  const askEvent = (at) => ask(`Investigue o evento material do CDI detectado em ${formatDateTime(at)}: o que mudou, quais exposições foram afetadas e qual a materialidade.`);
+
+  // Enquanto lê, a fila ocupa o lugar que vai ocupar: o agente e o acompanhamento não descem quando os dados chegam.
+  const placeholder = () => card({ title: 'Para resolver', headingLevel: 2, className: 'eco-queue is-loading', flush: true, body: [
+    el('p', { class: 'sr-only', role: 'status', text: 'Carregando a situação da entidade…' }), ...Array.from({ length: 6 }, () => el('div', { class: 'res-skeleton' }, skeleton(2)))] });
+  const followPlaceholder = () => el('div', { class: 'eco-follow', 'aria-hidden': 'true' });
+  const layout = (brief, main, rail, rest) => [brief, el('div', { class: 'eco-work' }, [el('div', { class: 'eco-main' }, main.filter(Boolean)), rail]), ...rest];
 
   let briefingSeq = 0;
-  async function loadBriefing() {
+  async function loadBriefing({ keep = false } = {}) {
     const seq = ++briefingSeq;
-    blocks.replaceChildren(card({ title: 'Situação', headingLevel: 2, body: [loading('Carregando a situação da entidade…')] }));
+    if (!keep) blocks.replaceChildren(...layout(briefPlaceholder(), [placeholder()], railPlaceholder(), [followPlaceholder()]));
     const scope = scopeNow();
     const query = new URLSearchParams(scope);
-    const [briefing, investigations, twin, operations, structure] = await Promise.allSettled([
+    const [briefing, investigations, twin, operations, structure, tasks] = await Promise.allSettled([
       ctx.api(`economic-agent/briefing?${query}`),
       ctx.api(`economic-investigations?${new URLSearchParams({ organization_id: scope.organization_id, legal_entity_id: scope.legal_entity_id })}`),
       ctx.api(`economic-twin/di-exposures?${query}`),
       ctx.api(`economic-missions?${new URLSearchParams({ organization_id: scope.organization_id, queue: 'operations' })}`),
-      ctx.api(`economic-twin/structure?${query}`)
+      ctx.api(`economic-twin/structure?${query}`),
+      ctx.api(`tasks?${new URLSearchParams({ organization_id: scope.organization_id, status: 'open', limit: '200' })}`)
     ]);
     if (seq !== briefingSeq) return;
     if (briefing.status === 'rejected') {
@@ -483,22 +502,30 @@ export async function economicCenter(ctx) {
       return;
     }
     const b = briefing.value;
-    paintSuggestions(b);
     const value = (result) => (result.status === 'fulfilled' ? result.value : null);
-    blocks.replaceChildren(...[
-      firstStepsBlock(scope.legal_entity_id, { twin: value(twin), investigations: value(investigations)?.investigations ?? null, briefing: b }),
-      operationsBlock(value(operations)),
-      situationBlock(b),
-      attentionBlock(b),
-      investigationsBlock(investigations, scope.legal_entity_id),
-      unknownsBlock(scope.legal_entity_id, b, value(structure), value(investigations)),
-      decisionsBlock(b, isOperationsQueue(value(operations))),
-      el('p', { class: 'muted small eco-boundary', text: b.boundary })
-    ].filter(Boolean));
+    const entity = scope.legal_entity_id;
+    const rows = value(investigations)?.investigations ?? (investigations.status === 'fulfilled' ? [] : null);
+    const queue = buildResolutionQueue({ entity, briefing: b, operations: isOperationsQueue(value(operations)) ? value(operations) : null, structure: value(structure), investigations: rows,
+      tasks: value(tasks)?.rows ?? null, viewer: ctx.viewer ?? {} });
+    const facilities = new Map((value(structure)?.structure?.operations ?? []).map((o) => [o.facility_id, o]));
+    paintSuggestions(b);
+    const brief = centralBrief({ structure: value(structure), briefing: b, investigations: rows, twin: value(twin), asOf: scope.as_of });
+    const queueCard = resolutionQueueCard(ctx, queue, { entity, facilities, entityLabel: (id) => entityName(entities, id), primary, onChanged: () => loadBriefing({ keep: true }) });
+    const follow = followBlock(b, rows, entity, queue.context);
+    const rail = briefRail(ctx, brief, { entity, showGroup: queueCard.showGroup, showFollow: follow.show });
+    const showChanges = () => { const target = rail.querySelector('[data-testid="rail-mudancas"]'); target.open = true; target.scrollIntoView({ block: 'center' }); target.querySelector('.row-open')?.focus({ preventScroll: true }); };
+    const steps = firstStepsBlock(entity, { twin: value(twin), investigations: rows, briefing: b });
+    const nearlyReady = Number(steps?.dataset.done) * 2 > Number(steps?.dataset.total);
+    const deciding = queue.items.filter((i) => i.group === 'decide');
+    blocks.replaceChildren(...layout(
+      briefStrip(ctx, brief, { entity, decide: deciding.length, decideHere: deciding.filter((i) => i.entity_id === entity).length, showGroup: queueCard.showGroup, showChanges }),
+      // Enquanto quase nada está pronto, os primeiros passos vêm antes; depois da metade, a fila é que importa.
+      nearlyReady ? [queueCard, steps] : [steps, queueCard], rail,
+      [follow.node, el('p', { class: 'muted small eco-boundary', text: `${b.boundary} Os valores vêm dos registros e dos motores de cálculo. Aprovar é uma decisão humana, feita na missão por quem tem permissão.` })]));
   }
 
-  // 0. Primeiros passos: só enquanto falta algo para a Central responder sobre a dívida desta entidade. Cada passo é
-  // comprovado pelo que o servidor devolveu agora; leitura que falhou fica "não verificado". Some quando tudo está feito.
+  // Primeiros passos: só enquanto falta algo para a Central responder sobre a dívida desta entidade. Uma linha com o próximo
+  // passo; a lista abre a pedido. "Feito" só com prova do servidor; leitura que falhou fica "não verificado".
   const STEP_STATE = { done: ['Feito', 'success'], todo: ['A fazer', 'warning'], unknown: ['Não verificado', 'neutral'] };
   function firstStepsBlock(entity, facts) {
     const steps = economicFirstSteps({ entity, ...facts });
@@ -507,7 +534,8 @@ export async function economicCenter(ctx) {
     const status = progress.unknown
       ? `${progress.done} de ${progress.total} passos comprovados; ${progress.unknown} não puderam ser verificados agora.`
       : `${progress.done} de ${progress.total} passos comprovados pelo que está registrado.`;
-    return block('first-steps', 'Primeiros passos', status, [
+    return el('details', { class: 'eco-first', 'data-done': String(progress.done), 'data-total': String(progress.total), open: progress.done === 0 && !progress.unknown }, [
+      el('summary', {}, [el('strong', { text: 'Primeiros passos' }), textSpan(status), progress.next ? mutedText(`Próximo: ${progress.next.title}.`) : null].filter(Boolean)),
       el('ol', { class: 'eco-first-steps', role: 'list' }, steps.map((step) => {
         const [label, tone] = STEP_STATE[step.state];
         return el('li', { 'data-testid': 'center-first-step', 'data-step': step.key, 'data-state': step.state }, [
@@ -518,22 +546,37 @@ export async function economicCenter(ctx) {
     ]);
   }
 
-  // 1. Situação: o que mudou na economia (eventos materiais do CDI detectados pelo monitor) para esta entidade.
-  function situationBlock(b) {
-    return block('situation', 'Situação', 'O que mudou no CDI e como o monitor tratou cada mudança', [
-      b.monitor.note ? el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan(b.monitor.note)]) : mutedText('Monitor do CDI ativo para esta entidade.'),
-      subhead('Eventos materiais do CDI'),
-      listOf(b.material_events.map((e) => el('li', { 'data-testid': 'center-material-event' }, [textSpan(formatDateTime(e.happened_at)), ' ',
-        button('Investigar', { size: 'sm', onClick: () => { toAgent(); ask(`Investigue o evento material do CDI detectado em ${formatDateTime(e.happened_at)}: o que mudou, quais exposições foram afetadas e qual a materialidade.`); } }),
-        eventImpactNote(e), eventDispositionNote(e.disposition), eventInvestigationNote(e)].filter(Boolean))), 'Nenhum evento material registrado.')
-    ], areaLink(`/finance/economic-impact.html?entidade=${encodeURIComponent(entitySelect.value)}`, 'Simular um cenário'));
-  }
-
-  // Precisa de ação: missões do grupo inteiro em que alguém precisa retomar, executar, reavaliar ou concluir a revisão.
-  function operationsBlock(queue) {
-    return block('operations', 'Precisa de ação', 'Execuções, aprovações e reavaliações em todas as entidades que você pode ler', isOperationsQueue(queue)
-      ? operationsBody(ctx, queue, { entityLabel: (id) => entityName(entities, id) })
-      : [mutedText('Não foi possível verificar execuções e reavaliações agora. Isso não indica que não existam.')], areaLink('/finance/missions.html', 'Abrir Missões'));
+  // Acompanhar: o que já foi feito e observado, o que mudou no CDI, as investigações e os custos registrados.
+  const followList = (items, empty) => (items.length ? el('ul', { class: 'follow-list', role: 'list' }, items) : mutedText(empty));
+  const pane = (children, action) => el('div', { class: 'eco-pane' }, [...children, action ? el('div', { class: 'form-actions' }, [action]) : null].filter(Boolean));
+  function followBlock(b, rows, entity, costs) {
+    const at = encodeURIComponent(entity);
+    const items = [
+      { id: 'resultados', label: 'Resultados', count: b.recent_results.length || null, render: () => pane([
+        mutedText('Tarefa, resultado observado e benefício atribuível são coisas diferentes.'),
+        followList(b.recent_results.map((m) => el('li', { 'data-testid': 'center-recent-result' }, [
+          el('div', { class: 'follow-main' }, [missionLink(m), m.investigation_title ? mutedText(`Da investigação "${m.investigation_title}".`) : null, mutedText(missionResultSummary(m))].filter(Boolean)), reviewNote(m)
+        ].filter(Boolean))), 'Nenhuma missão concluída ainda.')], areaLink(`/finance/missions.html?entidade=${at}`, 'Abrir Missões')) },
+      { id: 'cdi', label: 'Mudanças do CDI', count: b.material_events.length || null, render: () => pane([
+        b.monitor.note ? el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan(b.monitor.note)]) : mutedText('Monitor do CDI ativo para esta entidade.'),
+        listOf(b.material_events.map((e) => el('li', { 'data-testid': 'center-material-event' }, [textSpan(formatDateTime(e.happened_at)), ' ',
+          button('Investigar', { size: 'sm', onClick: () => { toAgent(); askEvent(e.happened_at); } }),
+          eventImpactNote(e), eventDispositionNote(e.disposition), eventInvestigationNote(e)].filter(Boolean))), 'Nenhum evento material registrado.')], areaLink(`/finance/economic-impact.html?entidade=${at}`, 'Simular um cenário')) },
+      { id: 'investigacoes', label: 'Investigações', count: rows?.length || null, render: () => pane([
+        rows === null ? mutedText('Não foi possível consultar as investigações desta entidade. Isso não indica que não existam.')
+          : followList(rows.slice(0, 6).map((row) => {
+            const href = investigationHref({ id: row.id, legal_entity_id: entity });
+            const [label, tone] = stateLabel(row.state);
+            return el('li', { 'data-testid': 'center-investigation' }, [
+              el('div', { class: 'follow-main' }, [href ? el('a', { href, text: row.title }) : textSpan(row.title), mutedText(`Corte em ${formatDate(row.as_of)} · atualizada em ${formatDateTime(row.updated_at)}`)]), tag(label, tone)]);
+          }), 'Nenhuma investigação registrada para esta entidade.')], areaLink(`/finance/investigations.html?entidade=${at}`, 'Ver todas')) },
+      ...(costs.length ? [{ id: 'custos', label: 'Custos registrados', count: costs.length, render: () => pane([
+        listOf(costs.map((f) => el('li', { 'data-testid': 'center-fact' }, [el('strong', { text: `${f.title}: ${f.value}` }), ' ', mutedText(`${f.basis === 'observed' ? 'Observado' : 'Declarado'}. ${f.detail}`), ' ',
+          button('Investigar', { size: 'sm', onClick: () => { toAgent(); investigateFact(f); } })])), '')], areaLink(`/finance/twin.html?entidade=${at}#custos`, 'Custos no Twin')) }] : [])
+    ];
+    const view = tabs(items, { label: 'Acompanhar' });
+    const node = el('section', { class: 'eco-follow', 'aria-labelledby': 'eco-follow-title' }, [el('h2', { class: 'card-title', id: 'eco-follow-title', text: 'Acompanhar' }), view.node]);
+    return { node, show: (id) => { view.select(id, { push: false }); node.scrollIntoView({ block: 'start' }); node.querySelector('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true }); } };
   }
 
   // O que mudou e onde pesa: taxa antes e depois e operações atingidas, como o monitor gravou.
@@ -550,86 +593,24 @@ export async function economicCenter(ctx) {
     ].filter(Boolean));
   }
 
-  // O que ainda não sabemos: lacunas que o servidor declarou. Nada é estimado para preencher.
-  function unknownsBlock(entity, b, structure, investigations) {
-    const items = [];
-    const twin = (tab, text) => el('a', { href: ctx.href(`/finance/twin.html?entidade=${encodeURIComponent(entity)}#${tab}`), text });
-    if (structure?.structure?.status === 'available') {
-      for (const c of structure.structure.coverage ?? []) if (c.missing_total) items.push([el('strong', { text: `${c.label}: ` }), textSpan(`${c.missing_total === 1 ? 'falta em 1 operação' : `falta em ${c.missing_total} operações`} de ${c.total}. `), twin('cobertura', 'Ver quais')]);
-    } else items.push([textSpan('A cobertura dos dados da dívida não pôde ser lida agora.')]);
-    const covenants = structure?.covenants;
-    if (covenants?.status === 'available' && covenants.counts?.not_measured) items.push([el('strong', { text: 'Covenants: ' }), textSpan(`${covenants.counts.not_measured} sem medição registrada. `), twin('covenants', 'Ver covenants')]);
-    if (!b.monitor.enabled) items.push([el('strong', { text: 'Mudanças do CDI: ' }), textSpan('o monitor está pausado, então mudanças recentes podem não aparecer aqui.')]);
-    if (!investigations) items.push([textSpan('A lista de investigações não pôde ser lida agora.')]);
-    return block('unknowns', 'O que ainda não sabemos', 'Dados que faltam para responder com segurança', [
-      listOf(items.map((nodes) => el('li', { 'data-testid': 'center-unknown' }, nodes)), 'Nenhuma lacuna nos dados verificados desta entidade. Caixa e entradas não são acompanhados aqui.')
-    ], areaLink(`/finance/twin.html?entidade=${encodeURIComponent(entity)}#cobertura`, 'Ver cobertura'));
-  }
-
-  // 2. Pede atenção: fatos dos registros da empresa, com a natureza de cada valor (observado ou declarado).
-  function attentionBlock(b) {
-    const facts = b.facts ?? [];
-    return block('attention', 'Pede atenção', 'Fatos dos registros, com a natureza de cada valor. Não é alerta nem recomendação', [
-      listOf(facts.map((f) => el('li', { 'data-testid': 'center-fact' }, [el('strong', { text: `${f.title}: ${f.value}` }), ' ', mutedText(`${f.basis === 'observed' ? 'Observado' : 'Declarado'}. ${f.detail}`), ' ',
-        button('Investigar', { size: 'sm', onClick: () => { toAgent(); investigateFact(f); } })])),
-      'Nenhum fato dos registros a destacar nesta data. Isso não significa que não haja exposição: significa que nada lançado atingiu os critérios destes fatos.')
-    ], areaLink(`/finance/twin.html?entidade=${encodeURIComponent(entitySelect.value)}`, 'Abrir o Twin'));
-  }
-
-  // 3. Investigações desta entidade: as mais recentes, cada uma levando à própria investigação na área Investigações.
-  function investigationsBlock(result, entity) {
-    const action = areaLink(`/finance/investigations.html?entidade=${encodeURIComponent(entity)}`, 'Ver todas');
-    if (result.status === 'rejected') return block('investigations', 'Investigações', null, [mutedText('Não foi possível consultar as investigações desta entidade. Isso não indica que não existam.')], action);
-    const rows = (result.value?.investigations || []).slice(0, 4);
-    return block('investigations', 'Investigações', 'Perguntas da equipe guardadas com etapas, fontes e lacunas', [
-      listOf(rows.map((row) => {
-        const href = investigationHref({ id: row.id, legal_entity_id: entity });
-        return el('li', { 'data-testid': 'center-investigation' }, [href ? el('a', { href, text: row.title }) : textSpan(row.title), ' ',
-          mutedText(`· corte em ${formatDate(row.as_of)} · atualizada em ${formatDateTime(row.updated_at)}`)]);
-      }), 'Nenhuma investigação registrada para esta entidade.')
-    ], action);
-  }
-
-  // 4. Decisões e missões: o que espera decisão humana, o que está em andamento e o que já foi concluído.
-  function decisionsBlock(b, hasOperations) {
-    return block('decisions', 'Decisões e missões', b.pending_decisions_total ? `${b.pending_decisions_total} aguardando no grupo; ${b.pending_decisions_entity ?? 0} desta entidade` : 'Propostas, missões em andamento e resultados', [
-      subhead('Decisões pendentes'),
-      listOf(b.pending_decisions.map((m) => el('li', { 'data-testid': 'center-pending-decision' }, [
-        missionLink(m), ' ',
-        m.entity_scope === 'other_entity' ? tag('Outra entidade', 'neutral') : m.entity_scope === 'entity' ? tag('Esta entidade', 'accent') : null, ' ',
-        m.origin_label ? tag(m.origin_label, 'neutral') : null,
-        m.investigation_title ? mutedText(` Da investigação "${m.investigation_title}".`) : null, ' ',
-        button('Explicar', { size: 'sm', onClick: () => explainDecision(m) })
-      ].filter(Boolean))), 'Nenhuma proposta aguardando decisão.'),
-      b.pending_decisions_total ? mutedText('Aprovar é uma decisão humana, feita na missão por quem tem permissão. Propor não aprova nada.') : null,
-      // Com a fila lida, o andamento já está em "Precisa de ação"; repetir aqui só duplicaria a mesma missão.
-      ...(hasOperations ? [] : [subhead('Em andamento'), listOf(b.in_flight.map((m) => el('li', { 'data-testid': 'center-in-flight' }, [missionLink(m), ' ', tag(m.state_label ?? 'Em andamento', 'accent'),
-        m.investigation_title ? mutedText(` Da investigação "${m.investigation_title}".`) : null].filter(Boolean))), 'Nenhuma missão em andamento.')]),
-      subhead('Missões concluídas'),
-      mutedText('Tarefa, resultado observado e benefício atribuível são coisas diferentes.'),
-      listOf(b.recent_results.map((m) => el('li', { 'data-testid': 'center-recent-result' }, [
-        missionLink(m), ' ', m.investigation_title ? mutedText(`Da investigação "${m.investigation_title}". `) : null, mutedText(missionResultSummary(m)),
-        reviewNote(m)
-      ].filter(Boolean))), 'Nenhuma missão concluída ainda.')
-    ].filter(Boolean), areaLink(`/finance/missions.html?entidade=${encodeURIComponent(entitySelect.value)}`, 'Abrir Missões'));
-  }
-
   // Sugestões de pergunta do briefing ficam com o agente: dependem do modelo para virar resposta.
   function paintSuggestions(b) {
-    const items = b?.suggestions ?? [];
+    const items = modelOff() ? [] : b?.suggestions ?? [];
     suggestions.replaceChildren(...(items.length ? [subhead('Para investigar'), el('div', { class: 'eco-chips' }, items.map((t) => button(t, { size: 'sm', onClick: () => ask(t) })))] : []));
   }
 
   async function loadStatus() {
     try {
       availability = await ctx.api(`economic-agent/status?organization_id=${encodeURIComponent(org)}`);
-      status.replaceChildren(availability.available
-        ? el('p', { class: 'callout callout-info compact' }, [icon('info', { size: 14 }), textSpan(availability.notice)])
-        : el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan(availability.notice)]),
-        el('p', { class: 'muted small', role: 'note', text: availability.available
+      const on = availability.available;
+      status.replaceChildren(el('div', { class: `callout ${on ? 'callout-info' : 'callout-warning'} compact` }, [icon(on ? 'info' : 'alert', { size: 14 }), el('div', {}, [el('p', { text: availability.notice }),
+        el('p', { class: 'muted small', role: 'note', text: on
           ? 'Investigações determinísticas: disponíveis. Interpretação assistida por IA: disponível.'
-          : 'Investigações determinísticas: disponíveis, sem IA (os trabalhos completos abrem como investigação salva). Interpretação assistida por IA: indisponível.' }));
-      send.disabled = !availability.available;
+          : 'Investigações determinísticas: disponíveis, sem IA (os trabalhos completos abrem como investigação salva). Interpretação assistida por IA: indisponível.' })])]));
+      // Sem modelo não há a quem perguntar: o campo e o comparador que só monta a pergunta saem da tela.
+      send.disabled = !on; form.hidden = !on; scenarios.hidden = !on; chat.classList.toggle('is-offline', !on);
+      if (modelOff()) suggestions.replaceChildren();
+      thread.querySelector('.eco-intro')?.replaceWith(intro());
     } catch { status.replaceChildren(el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan('Não foi possível verificar se a análise com IA está disponível.')])); }
   }
 
@@ -639,7 +620,8 @@ export async function economicCenter(ctx) {
   entitySelect.addEventListener('change', syncScope); asOf.addEventListener('change', syncScope);
 
   // Duas visões da mesma análise: a conversa (nada é guardado) e as investigações salvas (cada etapa é gravada no servidor).
-  const chat = el('div', { class: 'eco-chat' }, [status, premisesPanel(), scenarioPanel(), thread, reportBar, form]);
+  const scenarios = scenarioPanel();
+  const chat = el('div', { class: 'eco-chat' }, [status, el('div', { class: 'eco-declare' }, [premisesPanel(), scenarios]), thread, reportBar, form]);
   const saved = investigationsPanel({ ctx, scope: scopeNow, declared: () => declared });
   saved.node.hidden = true;
   const modeButtons = {
@@ -667,7 +649,7 @@ export async function economicCenter(ctx) {
     saved.node
   ]);
   root.append(
-    el('div', { class: 'eco-scope' }, [field({ label: 'Entidade', control: entitySelect }), field({ label: 'Data de corte', control: asOf, hint: 'A análise usa só o que se sabia nesta data.' })]),
+    el('div', { class: 'eco-scope' }, [field({ label: 'Entidade', control: entitySelect }), field({ label: 'Data de corte', control: asOf }), el('p', { class: 'muted small', text: 'A análise usa só o que se sabia nesta data.' })]),
     el('section', { class: 'eco-command-grid', 'aria-label': 'Centro de comando' }, [blocks]),
     agentSection
   );

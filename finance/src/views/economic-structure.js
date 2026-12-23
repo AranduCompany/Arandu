@@ -3,6 +3,8 @@
 
 import { el, icon, formatDate, plural, textSpan, moneyIn } from '../core.js';
 import { button, emptyState, linkButton, mutedText, tag } from '../ui.js';
+import { dataStep } from '../../../lib/finance/resolution-queue.mjs';
+import { openOperation } from './context-panel.js';
 import { unavailableText } from '../../../lib/finance/economic-twin-copy.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -10,6 +12,7 @@ const amount = (value, currency, missing = 'Não informado') => moneyIn(value, c
 const share = (bps) => (Number.isInteger(bps) ? `${(bps / 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%` : '—');
 const decimal = (value) => (value === null || value === undefined ? null : Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 4 }));
 const facilityLink = (ctx, row) => (UUID.test(String(row.facility_id ?? '')) ? el('a', { href: ctx.href(`/finance/portfolio.html#facility-${row.facility_id}`), text: row.operation }) : textSpan(row.operation));
+const completeLink = (ctx, gap, operation) => { if (!operation) return null; const step = dataStep(gap, operation); return linkButton(step.verb, ctx.href(step.href), { size: 'sm', variant: 'ghost', attrs: { 'aria-label': `${step.verb}: ${operation.operation}` } }); };
 const contractLink = (ctx, row) => (UUID.test(String(row.contract_id ?? ''))
   ? el('a', { href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${row.contract_id}`), 'aria-label': `Abrir o contrato de ${row.operation ?? row.title}`, text: row.contract_version ? `Versão ${row.contract_version}` : 'Abrir contrato' })
   : textSpan('Sem contrato'));
@@ -61,7 +64,7 @@ export function structurePanel(ctx, data) {
       ].filter(Boolean)),
       el('p', { class: 'muted small', role: 'status', text: plural(rows.length, 'operação', 'operações') }),
       table('Operações', [
-        { label: 'Operação', cell: (o) => facilityLink(ctx, o) },
+        { label: 'Operação', cell: (o) => el('button', { type: 'button', class: 'row-open', 'aria-haspopup': 'dialog', onclick: () => openOperation(ctx, o, data), text: o.operation }) },
         ...(group ? [{ label: 'Entidade', cell: (o) => o.entity }] : []),
         { label: 'Instituição', cell: (o) => o.institution },
         { label: 'Indexador', cell: (o) => o.indexer_label },
@@ -213,12 +216,12 @@ export function coveragePanel(ctx, data) {
   if (!s.operations_total) return noOperations(ctx);
   const group = s.scope === 'group';
   return stack([
-    mutedText('Quantas operações ativas têm cada dado. O nome da operação abre o registro na carteira.'),
+    mutedText('Quantas operações ativas têm cada dado. Cada linha leva ao formulário que completa o que falta.'),
     el('ul', { class: 'twin-coverage', role: 'list', 'data-testid': 'twin-coverage' }, s.coverage.map((item) => {
       const head = [el('strong', { text: item.label }), tag(item.missing_total ? `${item.covered} de ${item.total}` : `Todas as ${item.total}`, item.missing_total ? 'warning' : 'neutral')];
       return el('li', { class: 'twin-coverage-item' }, item.missing_total ? el('details', {}, [
         el('summary', {}, head),
-        el('ul', { class: 'impact-list', role: 'list' }, item.missing.map((m) => el('li', {}, [facilityLink(ctx, m), textSpan(` · ${group ? `${m.entity} · ` : ''}${m.reason}`)]))),
+        el('ul', { class: 'impact-list', role: 'list' }, item.missing.map((m) => el('li', {}, [facilityLink(ctx, m), textSpan(` · ${group ? `${m.entity} · ` : ''}${m.reason} `), completeLink(ctx, item.id, s.operations.find((o) => o.facility_id === m.facility_id))].filter(Boolean)))),
         item.missing_total > item.missing.length ? mutedText(`Mostrando ${item.missing.length} de ${item.missing_total}.`) : null
       ].filter(Boolean)) : el('div', { class: 'twin-coverage-head' }, head));
     })),

@@ -1,28 +1,13 @@
 // Tarefas operacionais: criação, atribuição, filtros e conclusão.
 // Extraído de company.js (v7.0): uma capability por módulo e rota.
 
-import { el, icon, formatDate, relativeDays, daysUntil, ROLE_LABELS, todayIso, textSpan } from '../../core.js';
+import { el, icon, formatDate, relativeDays, daysUntil, todayIso, textSpan } from '../../core.js';
 import { card, button, emptyState, errorState, loading, toast, confirmDialog, field, onSubmit, toastError, mutedText } from '../../ui.js';
-import { TASK_EDITORS, taskChangeError } from '../shared/tasks.js';
+import { TASK_EDITORS, taskChangeError, assigneeSelect, unknownOutcome } from '../shared/tasks.js';
 import { CONTRACT_CATEGORIES } from '../../../../lib/finance/contract-terms.mjs';
 import { missionHref } from '../../../../lib/finance/economic-mission-copy.mjs';
 
 const TASK_FILTERS = [['abertas', 'Abertas'], ['minhas', 'Atribuídas a mim'], ['sem-responsavel', 'Sem responsável'], ['concluidas', 'Concluídas']];
-function assigneeCandidates(ctx) {
-  return (ctx.members || []).filter((member) => member.user_id && ['admin', 'finance_manager', 'analyst'].includes(member.role))
-    .map((member) => [member.user_id, `${member.display_name || ROLE_LABELS[member.role] || 'Membro'}${member.user_id === ctx.viewer?.id ? ' (você)' : ''}`]);
-}
-function assigneeSelect(ctx, current, label) {
-  const select = el('select', { class: 'input task-assignee', ...(label ? { 'aria-label': label } : {}) });
-  select.add(new Option('Sem responsável', ''));
-  for (const [value, text] of assigneeCandidates(ctx)) select.add(new Option(text, value));
-  // Responsável que não está mais entre os membros carregados: fica visível como tal, sem inventar nome.
-  if (current && ![...select.options].some((option) => option.value === current)) select.add(new Option('Responsável indisponível', current));
-  select.value = current || '';
-  return select;
-}
-// Resultado desconhecido: rede, prazo ou erro do servidor. Recusa explícita (4xx) é definitiva.
-const unknownOutcome = (error) => !error.status || error.status >= 500 || error.code === 'task_creation_unknown';
 
 export async function tasks(ctx) {
   ctx.header({ title: 'Tarefas', subtitle: 'Pendências da equipe: quem responde, até quando e de onde cada uma vem.' });

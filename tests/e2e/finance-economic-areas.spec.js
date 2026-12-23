@@ -198,7 +198,14 @@ test('Visão do Twin: grupo → participação → operação, com saldo ausente
   await share.click();
   await expect(share).toHaveAttribute('aria-pressed', 'true');
   await expect(operations.locator('tbody tr')).toHaveCount(1);
-  await expect(operations.getByRole('link', { name: 'Capital de giro Banco Sintético', exact: true })).toHaveAttribute('href', `/finance/portfolio.html#facility-${FAC(1)}`);
+  // A operação abre ao lado, sem sair do Twin nem pedir nova leitura; a carteira fica a um toque.
+  await operations.getByRole('button', { name: 'Capital de giro Banco Sintético', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Capital de giro Banco Sintético' });
+  await expect(panel.getByRole('link', { name: 'Ver na carteira' })).toHaveAttribute('href', `/finance/portfolio.html#facility-${FAC(1)}`);
+  await expect(panel).toContainText('Banco Sintético');
+  noInternals(await panel.innerText());
+  await page.keyboard.press('Escape');
+  await expect(operations.getByRole('button', { name: 'Capital de giro Banco Sintético', exact: true })).toBeFocused();
   await expect(operations.getByRole('link', { name: 'Abrir o contrato de Capital de giro Banco Sintético' })).toHaveAttribute('href', `/finance/contracts.html?abrir=contrato#contract-${CONTRACT}`);
   await operations.getByRole('button', { name: 'Ver todas as operações' }).click();
   await expect(operations.locator('tbody tr')).toHaveCount(4);

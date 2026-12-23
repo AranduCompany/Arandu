@@ -4,7 +4,7 @@
 // não recalcula valor, não escolhe ferramenta por conta própria e não simula progresso assíncrono.
 // Investigação não autoriza operação: decisão material continua humana, no fluxo de missões.
 
-import { el, icon, formatDate, formatDateTime, textSpan } from '../core.js';
+import { el, icon, formatDate, formatDateTime, plural, textSpan } from '../core.js';
 import { card, button, field, emptyState, errorState, loading, tag, confirmDialog, promptDialog, toast, toastError, mutedText } from '../ui.js';
 import { renderBlock, basisTag } from './economic-blocks.js';
 import {
@@ -44,7 +44,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
       const rows = result.investigations || [];
       root.replaceChildren(
         newForm(result.objective_kinds || Object.keys(OBJECTIVE_LABEL)),
-        card({ title: 'Investigações desta entidade', subtitle: rows.length ? `${rows.length} registrada(s), da mais recente para a mais antiga` : null, body: [
+        card({ title: 'Investigações desta entidade', subtitle: rows.length ? `${plural(rows.length, 'registrada', 'registradas')}, da mais recente para a mais antiga` : null, body: [
           rows.length
             ? el('ul', { class: 'eco-inv-list', role: 'list' }, rows.map((row) => {
               const [label, tone] = stateLabel(row.state);
