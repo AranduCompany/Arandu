@@ -29,6 +29,9 @@ async function setup(page, { fail = false } = {}) {
 test('painel mostra valor, tarifas e oportunidades separados por moeda e tipo, com cobertura e links', async ({ page }) => {
   const calls = await setup(page);
   await page.goto('/finance/dashboard.html');
+  await expect(page.getByRole('tab', { name: 'Valor' })).toBeVisible();
+  expect(calls.filter((c) => c.path === 'executive')).toHaveLength(0);
+  await page.getByRole('tab', { name: 'Valor' }).click();
   const section = page.locator('#value-intelligence');
   await expect(section.getByRole('heading', { name: 'Inteligência de valor' })).toBeVisible();
   await expect(section.getByText(/^BRL: economia negociada R\$\s?300,00 \(2\/2 com cálculo\)/)).toBeVisible();
@@ -50,9 +53,10 @@ test('painel mostra valor, tarifas e oportunidades separados por moeda e tipo, c
 
 test('indisponibilidade da inteligência de valor não derruba o painel nem inventa número', async ({ page }) => {
   await setup(page, { fail: true });
-  await page.goto('/finance/dashboard.html');
+  await page.goto('/finance/dashboard.html#valor');
   const section = page.locator('#value-intelligence');
   await expect(section.getByRole('button', { name: 'Tentar novamente' })).toBeVisible();
   await expect(section.getByText(/ativas|com cálculo/)).toHaveCount(0);
+  await page.getByRole('tab', { name: /^Tarefas/ }).click();
   await expect(page.getByRole('heading', { name: 'Tarefas' })).toBeVisible();
 });

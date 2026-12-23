@@ -114,6 +114,6 @@ test('arquivo inválido e coluna obrigatória param antes de gravar; falha sem r
 test('quem só consulta não vê a importação', async ({ page }) => {
   await setup(page, { role: 'viewer' });
   await page.goto('/finance/portfolio.html');
-  await expect(page.getByText('Nenhuma facility registrada')).toBeVisible();
+  await expect(page.getByText('Nenhuma operação registrada')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Importar planilha' })).toHaveCount(0);
 });

@@ -48,7 +48,7 @@ function sourceChips(ids, sources) {
 const TOOL_LABELS = {
   ...TOOL_LABEL,
   compare_refinancing_alternative: 'Comparação de refinanciamento', plan_investigation: 'Plano de investigação',
-  list_authorized_entities: 'Entidades autorizadas', get_company_context: 'Contexto da empresa', get_facilities: 'Facilities', get_di_exposures: 'Exposições ao CDI',
+  list_authorized_entities: 'Entidades autorizadas', get_company_context: 'Contexto da empresa', get_facilities: 'Operações de dívida', get_di_exposures: 'Exposições ao CDI',
   get_debt_concentration: 'Concentração da dívida', get_covenants: 'Covenants', get_market_observation: 'Observação de mercado', calculate_cdi_impact: 'Impacto de um choque no CDI',
   compare_cdi_scenarios: 'Comparação de cenários', list_material_events: 'Eventos materiais', list_economic_missions: 'Missões', prepare_mission_proposal: 'Preparar missão',
   read_financial: 'Registros financeiros', contract_terms: 'Termos do contrato', contracts_expiring: 'Contratos a vencer'

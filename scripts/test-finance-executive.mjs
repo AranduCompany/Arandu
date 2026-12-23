@@ -52,7 +52,9 @@ assert.match(empty.cards[0].note, /Cobertura: 0\/0/);
 
 // Painel carrega a seção sob demanda e só fora da demo.
 const dash = readFileSync('finance/src/views/dashboard.js', 'utf8');
-assert.match(dash, /\(__ARANDU_DEMO__ && ctx\.mode === 'demo'\) \? null : await import\('\.\/executive\.js'\)/);
+assert.match(dash, /const legacy = __ARANDU_DEMO__ && ctx\.mode === 'demo';/);
+assert.match(dash, /legacy \? null : \{ id: 'valor', label: 'Valor', render: \(\) => import\('\.\/executive\.js'\)/, 'só ao abrir a aba');
+assert.equal(dash.match(/executive\.js/g).length, 1, 'nenhum outro caminho carrega a seção');
 assert.doesNotMatch(dash, /^import .*executive/m);
 
 // API: só JWT de quem chama, três resumos existentes, sem RPC de escrita; período validado.

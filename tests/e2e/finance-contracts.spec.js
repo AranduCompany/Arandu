@@ -686,6 +686,7 @@ test('painel: tarefa sem responsável não aparece como sua; a sua é marcada co
   await expect(page.locator('.action-row', { hasText: 'Minha tarefa vencida' })).toContainText('Com você · Vencida');
   await expect(page.locator('.action-row', { hasText: 'Tarefa sem dono vencida' })).toContainText('Sem responsável · Vencida');
   await expect(page.locator('.action-row', { hasText: 'Tarefa do Rui vencida' })).toHaveCount(0);
+  await page.getByRole('tab', { name: /^Tarefas/ }).click();
   await expect(page.locator('.mini-row', { hasText: 'Tarefa do Rui vencida' })).toContainText('Rui Tavares');
 });
 
@@ -745,7 +746,7 @@ test('painel: conclusão rápida só diz "concluída" depois de reler a tarefa; 
   const task = { ...OPEN_TASK, due_on: '2099-01-10', related_type: null, related_id: null };
   await mockSession(page, { tasks: [task] });
   const server = await taskServer(page, { initial: [task], ignoreStatusPatch: true });
-  await page.goto('/finance/dashboard.html');
+  await page.goto('/finance/dashboard.html#tarefas');
   const row = page.locator('.mini-row', { hasText: OPEN_TASK.title });
   await row.getByRole('checkbox', { name: `Concluir: ${OPEN_TASK.title}` }).click();
   await expect(page.getByText('Esta tarefa não está mais disponível para você. Nada mudou.')).toBeVisible();
@@ -763,7 +764,7 @@ test('painel: leitor vê as tarefas sem caixa de conclusão', async ({ page }) =
   const task = { ...OPEN_TASK, due_on: '2099-01-10', related_type: null, related_id: null };
   await mockSession(page, { tasks: [task] });
   await taskServer(page, { viewerRole: 'viewer', viewer: U.ana, initial: [task] });
-  await page.goto('/finance/dashboard.html');
+  await page.goto('/finance/dashboard.html#tarefas');
   await expect(page.locator('.mini-row', { hasText: OPEN_TASK.title })).toBeVisible();
   await expect(page.locator('.mini-row').getByRole('checkbox')).toHaveCount(0);
 });
@@ -788,6 +789,7 @@ test('painel e menu do leitor: tarefa sem responsável não vira pendência dele
   await expect(attention).toContainText('Conferir parecer da controladoria');
   await expect(attention).not.toContainText(OPEN_TASK.title);
   // A tarefa da equipe continua visível para acompanhamento, fora de "Precisa de você".
+  await page.getByRole('tab', { name: /^Tarefas/ }).click();
   await expect(page.locator('.mini-row', { hasText: OPEN_TASK.title })).toBeVisible();
   const isMobile = await page.evaluate(() => innerWidth < 760);
   if (!isMobile) await expect(page.locator('.side-nav a[href*="tasks.html"] .side-count')).toHaveText('1');

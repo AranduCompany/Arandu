@@ -176,6 +176,7 @@ test('Painel: "Aguardando instituições" mostra convites sem resposta e leva à
   const RFQ = '00000000-0000-4000-8000-0000000000e1';
   await setup(page, { overview: { ...OVERVIEW, rfqs: [{ id: RFQ, title: 'Capital de giro 2027', status: 'collecting', product: 'credit', response_deadline: day(4), invites: [{ provider_id: P_ATLAS, status: 'accepted' }, { provider_id: 'x', status: 'invited' }], proposals: [], revision: 1 }] } });
   await page.goto('/finance/dashboard.html');
+  await page.getByRole('tab', { name: 'Aguardando outros 1' }).click();
   const card = page.locator('#aguardando-terceiros');
   await expect(card.getByRole('link', { name: 'Capital de giro 2027' })).toHaveAttribute('href', new RegExp(`rfq\\.html\\?id=${RFQ}`));
   await expect(card).toContainText('Aguardando 2 de 2 instituições');
@@ -503,7 +504,7 @@ test('11.2 painel: "Aguardando outras pessoas" diz com quem está a aprovação'
   await page.route('**/api/finance/members*', (route) => route.fulfill({ json: { ok: true, rows: [{ user_id: 'u1', role: 'admin', display_name: 'Paula Nogueira' }, { user_id: 'u2', role: 'approver', display_name: 'Carlos Lima' }], viewer_id: 'u1' } }));
   await page.route('**/api/finance/approvals*', (route) => route.fulfill({ json: { ok: true, rows: [{ id: 'ap1', rfq_id: RFQ, status: 'pending', requested_by: 'u1', requested_at: new Date().toISOString(),
     steps: [{ position: 1, approver_id: 'u2', status: 'pending' }] }] } }));
-  await page.goto('/finance/dashboard.html');
+  await page.goto('/finance/dashboard.html#aguardando');
   const card = page.locator('#aguardando-terceiros');
   await expect(card).toContainText('Aguardando outras pessoas');
   await expect(card.locator('[data-waiting="approval"]')).toContainText('com Carlos Lima');

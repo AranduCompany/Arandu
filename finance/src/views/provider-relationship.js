@@ -137,15 +137,15 @@ export async function openProviderRelationship(ctx, provider, {initialDetail = n
     // Mapa por entidade × categoria.
     advanced.push(el('section', { class: 'cc-section' }, [el('h3', { text: 'Mapa do recorte inicial' }),
       detail.map.length ? el('table', { class: 'data-table compact' }, [
-        el('thead', {}, el('tr', {}, ['Entidade', 'Categoria', 'Contratos', 'Facilities', 'Limites', 'Próximo vencimento'].map((label) => el('th', { scope: 'col', text: label })))),
+        el('thead', {}, el('tr', {}, ['Entidade', 'Categoria', 'Contratos', 'Operações', 'Limites', 'Próximo vencimento'].map((label) => el('th', { scope: 'col', text: label })))),
         el('tbody', {}, detail.map.map((row) => el('tr', {}, [
           el('td', { 'data-label': 'Entidade', text: entityName(entities, row.legal_entity_id) }),
           el('td', { 'data-label': 'Categoria', text: CONTRACT_CATEGORIES[row.category] || row.category }),
-          el('td', { 'data-label': 'Contratos', text: String(row.contracts) }), el('td', { 'data-label': 'Facilities', text: String(row.facilities) }),
+          el('td', { 'data-label': 'Contratos', text: String(row.contracts) }), el('td', { 'data-label': 'Operações', text: String(row.facilities) }),
           el('td', { 'data-label': 'Limites', text: row.limits.map((limit) => `${limit.currency} ${limit.approved.toLocaleString('pt-BR')}${limit.used === null ? ' (uso não registrado)' : ` · usado ${limit.used.toLocaleString('pt-BR')}`}`).join('; ') || '—' }),
           el('td', { 'data-label': 'Próximo vencimento', text: row.next_end ? formatDate(row.next_end) : '—' })
         ])))
-      ]) : el('p', { class: 'muted', text: 'Sem contratos ou facilities com este provedor no seu escopo.' })]));
+      ]) : el('p', { class: 'muted', text: 'Sem contratos ou operações com esta instituição no seu escopo.' })]));
 
     if (!__ARANDU_DEMO__) advanced.push(el('p', {}, el('a', {href:`/finance/performance.html?provider_id=${encodeURIComponent(provider.id)}`,text:'Performance: períodos, metas e fontes'})));
     if (!__ARANDU_DEMO__) advanced.push(el('p', {}, el('a', {href:`/finance/spend.html?provider_id=${encodeURIComponent(provider.id)}`,text:'Spend do provedor: moedas e fontes'})));

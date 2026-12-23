@@ -74,13 +74,13 @@ for (const role of ['admin', 'finance_manager', 'analyst', 'approver', 'viewer']
     const allowed = ['admin', 'finance_manager', 'analyst'].includes(role);
     await page.goto('/finance/dashboard.html');
     await page.getByRole('button', { name: 'Começar' }).click();
-    const entry = page.getByRole('dialog').getByRole('link', { name: /Registrar facility ou limite/ });
+    const entry = page.getByRole('dialog').getByRole('link', { name: /Registrar operação ou limite/ });
     if (allowed) await entry.click();
     else {
       await expect(entry).toHaveCount(0);
       await page.goto('/finance/portfolio.html?acao=registrar-facility');
     }
-    const dialog = page.getByRole('dialog', { name: 'Registrar facility', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Registrar operação', exact: true });
     if (!allowed) {
       await expect(dialog).toHaveCount(0);
       await expect(page.locator('[data-intent="registrar-facility"]')).toHaveCount(0);
@@ -104,20 +104,31 @@ async function noHorizontalOverflow(page) {
 test('portfólio por moeda: limites, ausência explícita, vencimentos e fronteira declarada', async ({ page }) => {
   await mockSession(page);
   await page.goto('/finance/portfolio.html');
-  await expect(page.getByRole('heading', { name: 'Portfólio em BRL' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Portfólio em USD' })).toBeVisible();
-  await expect(page.getByText('1 operação sem saldo registrado')).toBeVisible();
-  await expect(page.getByText(/não avaliação/).first()).toBeVisible();
-  await expect(page.getByText('Janelas de refinanciamento')).toBeVisible();
+  const brl = page.getByRole('region', { name: 'Posição em BRL' });
+  await expect(brl).toContainText('R$ 6.000.000');
+  await expect(brl).toContainText('Usado R$ 6.000.000 de R$ 10.000.000');
+  // Sem saldo conhecido a posição diz isso; nunca mostra zero.
+  const usd = page.getByRole('region', { name: 'Posição em USD' });
+  await expect(usd).toContainText('Sem saldo registrado');
+  await expect(usd).toContainText('1 operação sem uso registrado');
   await expect(page.getByText(/não calcula juros/)).toBeVisible();
-  await expect(page.locator('.facility-table')).toContainText('Contrato');
+  await expect(page.locator('.facility-table')).toContainText(/30 de set( de 2026)? · Extrato/);
+  await page.getByText('Como cada número é formado').click();
+  await expect(page.getByText(/não avaliação/).first()).toBeVisible();
+  await page.getByRole('tab', { name: 'Vencimentos' }).click();
+  await expect(page.getByRole('heading', { name: 'Vencimento final por operação' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Exposição e custo' }).click();
+  await expect(page.getByRole('heading', { name: 'Composição do saldo em BRL' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Garantias' }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Garantias' })).toContainText('Cessão de duplicatas');
   await noHorizontalOverflow(page);
 });
 
 test('registrar fotografia de saldo envia data, origem e valor', async ({ page }) => {
   const calls = await mockSession(page);
   await page.goto('/finance/portfolio.html');
-  await page.locator('.facility-table').getByRole('button', { name: 'Saldo' }).click();
+  await page.getByRole('button', { name: 'Conta garantida', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Conta garantida' }).getByRole('button', { name: 'Registrar saldo' }).click();
   await page.getByLabel(/Uso do limite/).fill('6500000');
   await page.getByLabel('Origem', { exact: true }).selectOption('statement');
   await page.getByRole('button', { name: 'Registrar fotografia' }).click();
@@ -158,7 +169,7 @@ test('vincular contrato: só os da mesma entidade, os da instituição primeiro,
     { id: CONTRACT, title: 'Contrato de crédito', provider_id: PROVIDER, legal_entity_id: null, status: 'active' },
     { id: '00000000-0000-4000-8000-00000000c0c4', title: 'Contrato da controlada', provider_id: PROVIDER, legal_entity_id: '00000000-0000-4000-8000-0000000000e9', status: 'active' }] });
   await page.goto(`/finance/portfolio.html?acao=completar-operacao#facility-${FACILITY}`);
-  const dialog = page.getByRole('dialog', { name: 'Editar facility' });
+  const dialog = page.getByRole('dialog', { name: 'Editar operação' });
   const contract = dialog.getByLabel('Contrato', { exact: true });
   await expect(contract.locator('option')).toHaveText(['Sem contrato vinculado', 'Contrato de crédito', 'Aluguel de máquinas']);
   await contract.selectOption({ label: 'Contrato de crédito' });
@@ -167,10 +178,10 @@ test('vincular contrato: só os da mesma entidade, os da instituição primeiro,
   expect(calls.find((c) => c.path === 'facilities' && c.method === 'POST').body).toEqual({ organization_id: ORG, facility_id: FACILITY, contract_id: CONTRACT });
 });
 
-test('registrar facility exige provedor e envia allowlist', async ({ page }) => {
+test('registrar operação exige instituição e envia allowlist', async ({ page }) => {
   const calls = await mockSession(page);
   await page.goto('/finance/portfolio.html');
-  await page.getByRole('button', { name: 'Registrar facility' }).click();
+  await page.getByRole('button', { name: 'Registrar operação' }).click();
   await page.locator('#facility-form input[name="name"]').fill('CCB capital de giro');
   await page.locator('#facility-form input[name="principal_amount"]').fill('5000000');
   await page.locator('#facility-form select[name="indexer"]').selectOption('pre');
@@ -328,8 +339,9 @@ for (const role of ['finance_manager', 'analyst']) test(`primeiro registro sem i
 test('edição reutiliza instituição da própria facility fora do índice carregado', async ({ page }) => {
   await mockSession(page, 'analyst', { providers: [] });
   await page.goto('/finance/portfolio.html');
-  await page.locator('.facility-table').getByRole('button', { name: 'Editar', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Editar facility' }).getByLabel('Provedor')).toHaveValue(PROVIDER);
+  await page.getByRole('button', { name: 'Conta garantida', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Conta garantida' }).getByRole('button', { name: 'Editar', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Editar operação' }).getByLabel('Instituição')).toHaveValue(PROVIDER);
 });
 
 test('retorno ao relacionamento recupera instituição autorizada fora do índice carregado',async({page})=>{
@@ -345,7 +357,7 @@ test('retorno ao relacionamento recupera instituição autorizada fora do índic
 test('janela de refinanciamento abre solicitação pré-preenchida pela facility, sem vazar provedor atual', async ({ page }) => {
   const calls = await mockSession(page);
   await page.route('**/api/finance/rfq-editor**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, draft: null }) }));
-  await page.goto('/finance/portfolio.html');
+  await page.goto('/finance/portfolio.html#vencimentos');
   const prepare = page.locator('[data-intent="preparar-refinanciamento"]');
   await expect(prepare).toHaveText('Preparar refinanciamento');
   await prepare.click();
@@ -382,13 +394,112 @@ test('calendário usa pagamentos declarados e sinaliza operações sem cobertura
       { facility_id: zero.id, currency: 'BRL', status: 'unavailable', outstanding: 0, reasons: ['payment_on_balance_date_unknown'], cashflows: [] }
     ] }
   } });
-  await page.goto('/finance/portfolio.html');
-  await expect(page.getByRole('heading', { name: 'Calendário de principal declarado' })).toBeVisible();
-  const installment = page.locator('.schedule-calendar tbody tr');
-  await expect(installment).toHaveCount(1);
-  await expect(installment).toContainText('30 de jun de 2027');
-  await expect(installment).toContainText('R$ 10.000,25');
+  await page.goto('/finance/portfolio.html#vencimentos');
+  await expect(page.getByRole('heading', { name: 'Principal declarado por mês' })).toBeVisible();
+  const month = page.locator('.month-row');
+  await expect(month).toHaveCount(1);
+  await expect(month.locator('summary')).toContainText('jun de 2027');
+  await expect(month.locator('summary')).toContainText('R$ 10.000,25');
+  await month.locator('summary').click();
+  await expect(month.getByRole('listitem')).toContainText('30 de jun de 2027');
   await expect(page.getByText(/Operação sem cronograma: projeção indisponível\. Há parcela na mesma data do saldo/)).toBeVisible();
   await expect(page.getByText(/Operação quitada: projeção indisponível/)).toBeVisible();
   await expect(page.getByText('Operação quitada: saldo registrado de R$ 0,00.', { exact: true })).toBeVisible();
+});
+
+// Carteira com três operações: uma com saldo e contrato, uma sem saldo e uma com dado a confirmar.
+const THREE = (() => {
+  const [first] = PORTFOLIO.facilities;
+  const id = (n) => `00000000-0000-4000-8000-0000000000f${n}`;
+  return { ...PORTFOLIO,
+    facilities: [{ ...first, contract_id: CONTRACT }, { ...first, id: id(2), name: 'Frota nova', provider_name: 'Banco Ágil', indexer: 'pre', spread_pct_year: null, rate_pct_year: 12.5, maturity_on: '2029-01-10' }, { ...first, id: id(3), name: 'Antecipação', maturity_on: null }],
+    balances: [...PORTFOLIO.balances, { facility_id: FACILITY, as_of: '2026-08-31', outstanding_amount: 6500000, source: 'statement' }, { facility_id: id(3), as_of: '2026-09-30', outstanding_amount: 250000.5, source: 'declared' }],
+    views: { ...PORTFOLIO.views, review_due: [{ id: id(3), name: 'Antecipação', verified_at: '2026-01-01', review_after_days: 90 }] },
+    debt_schedule: { items: [{ facility_id: FACILITY, currency: 'BRL', status: 'available', as_of: '2026-09-30', cashflows: [1, 2, 3, 4].map((n) => ({ due_on: `2027-0${n}-10`, principal: 1000 * n, principal_cents: 100000 * n })) }] } };
+})();
+
+test('operações: filtro, busca e grupo ficam no endereço e sobrevivem a uma gravação', async ({ page }) => {
+  const calls = await mockSession(page, 'finance_manager', { portfolio: THREE });
+  await page.goto('/finance/portfolio.html');
+  const rows = page.locator('.facility-table tbody tr[data-entity="facility"]');
+  await expect(rows).toHaveCount(3);
+  // A posição leva ao recorte: o número clicado vira filtro da lista.
+  const chips = page.getByRole('group', { name: 'Filtrar operações' });
+  await expect(chips.getByRole('button')).toHaveText(['Todas3', 'Vencem em 12 meses1', 'Sem saldo1', 'Dado a confirmar1']);
+  await page.getByRole('region', { name: 'Posição em BRL' }).getByRole('button', { name: /^Próximo em/ }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(page).toHaveURL(/filtro=vencem/);
+  await chips.getByRole('button', { name: /Sem saldo/ }).click();
+  await expect(rows).toHaveCount(1);
+  await page.getByRole('button', { name: 'Registrar saldo de Frota nova' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Saldo de Frota nova' });
+  await dialog.getByLabel('Saldo devedor').fill('100');
+  await dialog.getByRole('button', { name: 'Registrar fotografia' }).click();
+  await expect.poll(() => calls.filter((c) => c.path === 'facility-balances').length).toBe(1);
+  await expect(dialog).toHaveCount(0);
+  await expect(chips.getByRole('button', { name: /Sem saldo/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows).toHaveCount(1);
+  // Busca sem acento; sem resultado, a saída é limpar.
+  await chips.getByRole('button', { name: /Todas/ }).click();
+  await page.getByLabel('Buscar operação').fill('agil');
+  await expect(rows).toHaveText(/Frota nova/);
+  await expect(page.locator('.operations-status')).toHaveText('1 de 3 operações');
+  await page.getByLabel('Buscar operação').fill('inexistente');
+  await page.getByRole('button', { name: 'Limpar filtros' }).click();
+  await expect(rows).toHaveCount(3);
+  await page.getByLabel('Agrupar por').selectOption('instituicao');
+  await expect(page.getByRole('rowheader', { name: /Banco Um/ })).toContainText('2 operações · saldo R$ 6.250.001');
+  await expect(page.getByRole('rowheader', { name: /Banco Ágil/ })).toContainText('1 operação · 1 sem saldo');
+  await page.reload();
+  await expect(page.getByLabel('Agrupar por')).toHaveValue('instituicao');
+  await noHorizontalOverflow(page);
+});
+
+test('painel da operação: registro, parcelas, histórico e ações do papel, com foco de volta na linha', async ({ page }) => {
+  const calls = await mockSession(page, 'finance_manager', { portfolio: THREE });
+  await page.goto('/finance/portfolio.html');
+  const open = page.getByRole('button', { name: 'Conta garantida', exact: true });
+  await open.click();
+  const panel = page.getByRole('dialog', { name: 'Conta garantida' });
+  await expect(panel).toContainText('R$ 6.000.000,00 em 30 de set de 2026');
+  await expect(panel).toContainText(/CDI.\+.1,8%.a\.a\./);
+  await expect(panel).toContainText('Mais 1 parcela até 10 de abr de 2027.');
+  await expect(panel).toContainText('R$ 6.500.000,00');
+  await expect(panel.getByRole('link', { name: 'Abrir contrato' })).toHaveAttribute('href', new RegExp(CONTRACT));
+  await expect(panel.getByRole('link', { name: 'Preparar refinanciamento' })).toHaveAttribute('href', `/finance/new-rfq.html?refinance=${FACILITY}`);
+  await page.keyboard.press('Escape');
+  await expect(open).toBeFocused();
+  // Dado vencido para revisão: confirmar vira a ação principal.
+  await page.getByRole('button', { name: 'Antecipação', exact: true }).click();
+  await page.route('**/api/finance/facilities/confirm', (route) => { calls.push({ path: 'facilities/confirm', body: route.request().postDataJSON() }); return route.fulfill({ json: { ok: true } }); });
+  await page.getByRole('dialog', { name: 'Antecipação' }).getByRole('button', { name: 'Confirmar dado' }).click();
+  await expect.poll(() => calls.find((c) => c.path === 'facilities/confirm')?.body).toMatchObject({ facility_id: '00000000-0000-4000-8000-0000000000f3' });
+});
+
+test('painel da operação: quem só lê não vê ação de registro', async ({ page }) => {
+  await mockSession(page, 'viewer', { portfolio: THREE });
+  await page.goto('/finance/portfolio.html');
+  await expect(page.getByRole('button', { name: /^Registrar/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Conta garantida', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Conta garantida' });
+  await expect(panel).toContainText('Limite aprovado');
+  await expect(panel.getByRole('button', { name: /Registrar|Confirmar|Editar|cronograma/ })).toHaveCount(0);
+  await expect(panel.getByRole('link', { name: 'Preparar refinanciamento' })).toHaveCount(0);
+});
+
+test('horizonte e variação releem só o que muda: aba e valores digitados ficam', async ({ page }) => {
+  const debt = { currencies: [{ currency: 'BRL', fixed_rate_avg: null, spread_avg: [], sensitivity: [{ indexer: 'cdi', exposed_outstanding: 6000000, per_1pp_estimate: 60000, shock_pp: 2.5, annual_impact_estimate: 150000 }], facilities_without_balance: 0, facilities_without_indexer: 0 }],
+    definitions: { sensitivity: 'Estimativa linear.', fixed_rate_avg: 'Média.', spread_avg: 'Média.' } };
+  const calls = await mockSession(page, 'finance_manager', { portfolio: { ...THREE, debt } });
+  await page.goto('/finance/portfolio.html#vencimentos');
+  await page.getByLabel('Horizonte de refinanciamento').selectOption('24');
+  await expect.poll(() => calls.filter((c) => c.path === 'portfolio').at(-1).search).toContain('horizon_months=24');
+  await expect(page.getByRole('tab', { name: 'Vencimentos' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: 'Exposição e custo' }).click();
+  const shock = page.getByLabel('Variação do CDI em pontos percentuais');
+  await shock.fill('2.5');
+  await shock.press('Tab');
+  await expect.poll(() => calls.filter((c) => c.path === 'portfolio').at(-1).search).toContain('shock_cdi=2.5');
+  await expect(page.getByRole('row', { name: /CDI/ })).toContainText('+2,5 p.p.');
+  await expect(page.getByLabel('Variação do Selic em pontos percentuais')).toBeFocused();
 });

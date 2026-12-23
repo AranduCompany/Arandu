@@ -812,12 +812,13 @@ test('painel e contratos contam os mesmos dias e nunca mostram o código da cate
   const data = overview({ contracts: [{ id: '00000000-0000-4000-8000-0000000000c1', organization_id: ORG, provider_id: 'x1', provider_name: 'Banco Garantidor', product: 'guarantee', status: 'active',
     starts_on: day(-60), ends_on: day(300), renewal_notice_days: 120, review_from: day(180), days_to_end: 299, current_version: 1, currency: 'BRL', legal_entity_id: null }] });
   await mockSession(page, { data });
-  await page.goto('/finance/dashboard.html');
+  await page.goto('/finance/dashboard.html#renovacoes');
   const card = page.locator('.mini-row', { hasText: 'Banco Garantidor' });
   await expect(card).toContainText('Garantia');
   await expect(card).toContainText('vence em 300 dias');
   await expect(page.locator('#view')).not.toContainText('guarantee');
   // Concorrência em avaliação: o prazo de resposta já passou de propósito e não é urgência.
+  await page.getByRole('tab', { name: /^Concorrências/ }).click();
   await expect(page.locator('.process-row', { hasText: 'Crédito expansão' })).toContainText('coleta encerrada');
   await expect(page.locator('.process-row .process-deadline.urgent')).toHaveCount(0);
   await page.goto('/finance/contracts.html');
@@ -892,6 +893,7 @@ test('painel sem contrato: o cartão leva a registrar o contrato existente, mesm
   await page.goto('/finance/dashboard.html');
   // Com solicitação criada, os primeiros passos somem; o caminho de primeiro valor não pode sumir junto.
   await expect(page.locator('#buyer-onboarding')).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Contratos' }).click();
   const card = page.locator('.card', { hasText: 'Nenhum contrato vigente' });
   await expect(card).not.toContainText('depois de uma decisão');
   await card.getByRole('link', { name: 'Registrar contrato existente' }).click();
@@ -901,7 +903,7 @@ test('painel sem contrato: o cartão leva a registrar o contrato existente, mesm
 
 test('leitor não recebe o atalho de registrar contrato no painel', async ({ page }) => {
   await mockSession(page, { viewerRole: 'viewer' });
-  await page.goto('/finance/dashboard.html');
+  await page.goto('/finance/dashboard.html#renovacoes');
   await expect(page.locator('.card', { hasText: 'Nenhum contrato vigente' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Registrar contrato existente' })).toHaveCount(0);
 });
@@ -1080,18 +1082,23 @@ test('contrato nascido de decisão leva ao processo e à decisão de origem; ?id
   await expect(page.locator(`#contract-${imported.id}`).getByRole('link', { name: /decisão de origem/ })).toHaveCount(0);
 });
 
-test('painel: renovações e tarefas vêm antes da inteligência de valor no celular', async ({ page }) => {
+test('painel: acompanhamento em abas, trabalho antes de indicador; valor só é lido quando a aba abre', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockSession(page);
-  await page.route('**/api/finance/executive**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, cards: [{ title: 'Valor de procurement', lines: ['Sem registros de valor no período.'], note: 'Cobertura: 0/0.', links: [] }] }) }));
+  let reads = 0;
+  await page.route('**/api/finance/executive**', (route) => { reads += 1; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, cards: [{ title: 'Valor de procurement', lines: ['Sem registros de valor no período.'], note: 'Cobertura 0/0.', links: [] }] }) }); });
   await page.goto('/finance/dashboard.html');
-  const value = page.locator('#value-intelligence');
-  await expect(value).toBeVisible();
-  const top = async (locator) => (await locator.boundingBox()).y;
-  const contracts = page.getByRole('heading', { name: 'Contratos e renovações' });
-  const tasks = page.getByRole('heading', { name: /^(Outras tarefas|Tarefas)$/ });
-  expect(await top(contracts)).toBeLessThan(await top(value));
-  expect(await top(tasks)).toBeLessThan(await top(value));
+  await expect(page.getByRole('tablist', { name: 'Acompanhamento' }).getByRole('tab')).toHaveText([/^Concorrências/, /^Contratos/, /^Tarefas/, 'Valor']);
+  await expect(page.getByRole('heading', { name: 'Concorrências em andamento' })).toBeVisible();
+  expect(reads).toBe(0);
+  await page.getByRole('tab', { name: /^Contratos/ }).click();
+  await expect(page.getByRole('heading', { name: 'Contratos e renovações' })).toBeVisible();
+  // A aba fica no endereço: recarregar ou voltar de outra página reabre onde a pessoa estava.
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Contratos e renovações' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Valor' }).click();
+  await expect(page.locator('#value-intelligence')).toContainText('Sem registros de valor no período.');
+  expect(reads).toBe(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 });
 
