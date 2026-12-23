@@ -20,7 +20,7 @@ const headings = r.sections.map((s) => s.heading);
 for (const h of ['Objetivo', 'Escopo e data de corte', 'Resumo executivo', 'Indicadores', 'Achados', 'Análise quantitativa', 'Cenários e séries', 'Premissas', 'Metodologia', 'Fontes', 'Limitações', 'Alternativas de investigação', 'Missões preparadas']) assert.ok(headings.includes(h), h);
 assert.match(r.markdown, /R\$ 18\.313,40/);
 assert.match(r.markdown, /\| Alfa \\\| Beta \| R\$ 13\.066,91 \|/, 'pipe em célula escapado');
-assert.match(r.markdown, /\| 2026-12-31 \| 100\.000,00 \| 101\.000,00 \|/);
+assert.match(r.markdown, /\| 31\/12\/2026 \| 100\.000,00 \| 101\.000,00 \|/);
 assert.match(r.markdown, /Get covenants|Covenants: sem cobertura/);
 assert.doesNotMatch(r.markdown, /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/i, 'sem UUID');
 // Nada inventado: sem conteúdo, o relatório diz que não há.
