@@ -3,6 +3,7 @@
 // (POST economic-twin/di-impact), que não grava nada. Premissas declaradas pela
 // empresa são enviadas como premissas; nada aqui é valor contratual ou ação.
 
+import { recordPage, recordAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, formatDateTime, todayIso, textSpan } from '../core.js';
 import { card, button, toast, linkButton, field, emptyState, errorState, loading, onSubmit, mutedText, tabs } from '../ui.js';
 import { economicEntitySelect, loadEntities, entityName } from './entities.js';
@@ -37,8 +38,8 @@ function table(headers, rows, label) {
   // Coluna de valores em reais alinha à direita, cabeçalho junto, para comparar grandezas de relance.
   const money = headers.map((_, column) => rows.some((cells) => /^[-+−]?\s?R\$/.test(String(cells[column]?.[0] ?? ''))));
   return el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact', 'aria-label': label }, [
-    el('thead', {}, el('tr', {}, headers.map((text, column) => el('th', { scope: 'col', class: money[column] ? 'num' : '', text })))),
-    el('tbody', {}, rows.map((cells) => el('tr', {}, cells.map(([text, attrs], column) => el('td', { ...(attrs || {}), class: money[column] ? 'num' : '', text })))))
+    el('thead', {}, el('tr', {}, headers.map((text, column) => el('th', { scope: 'col', class: money[column] ? 'num' : '' }, text)))),
+    el('tbody', {}, rows.map((cells) => el('tr', {}, cells.map(([text, attrs], column) => el('td', { ...(attrs || {}), class: money[column] ? 'num' : '' }, text)))))
   ]));
 }
 
@@ -354,12 +355,30 @@ export async function economicImpact(ctx) {
   function exposuresCard(result) {
     const e = result.exposures || { eligible: [], incomplete: [], excluded: [], counts: { eligible: 0, incomplete: 0, excluded: 0 } };
     const label = (index) => `Exposição ${index + 1}`;
+    // Only follow identities returned by the engine. Never associate exposures by position or title.
+    function trace(row, index, calculated = false) {
+      const operation = recordPage('operacao', row.facility_id);
+      const contract = recordPage('contrato', row.contract_id);
+      const effect = calculated && result.calculation?.status === 'calculated' ? row.impact : null;
+      return el('details', { class: 'eco-details' }, [
+        el('summary', { text: label(index) + ' · conferir origem' }),
+        effect ? mutedText('Variação estimada no horizonte do cenário, em relação à base. Juros: ' +
+          brl(effect.delta_interest) + ' · Principal: ' + brl(effect.delta_principal)) :
+          mutedText('Sem impacto quantificado nesta leitura.'),
+        mutedText(row.contract_version ? 'Versão do contrato no corte: ' + row.contract_version + '. Os painéis mostram o cadastro atual.' :
+          'Versão do contrato indisponível no corte. Os painéis mostram o cadastro atual.'),
+        el('div', { class: 'context-links' }, [
+          operation ? el('a', { href: ctx.href(operation), ...recordAttrs('operacao', row.facility_id), text: 'Abrir operação' }) : mutedText('Operação indisponível'),
+          contract ? el('a', { href: ctx.href(contract), ...recordAttrs('contrato', row.contract_id), text: 'Abrir contrato' }) : mutedText('Contrato indisponível')
+        ])
+      ]);
+    }
     const body = [];
     body.push(el('p', { class: 'muted small', text: `Elegíveis: ${e.counts.eligible} · incompletas: ${e.counts.incomplete} · excluídas: ${e.counts.excluded}. Ausência de dado não vira zero.` }));
 
     if (e.eligible.length) {
       body.push(table(['Exposição', 'Saldo registrado', 'Diferença nas parcelas', 'Prazo', 'Origem das premissas'], e.eligible.map((row, index) => [
-        [label(index), { 'data-label': 'Exposição' }],
+        [trace(row, index, true), { 'data-label': 'Exposição' }],
         [brl(row.outstanding), { 'data-label': 'Saldo' }],
         [brl(row.impact?.delta_installments), { 'data-label': 'Diferença' }],
         [row.impact ? `${row.impact.horizon_months} meses` : 'Não informado', { 'data-label': 'Prazo' }],
@@ -375,7 +394,7 @@ export async function economicImpact(ctx) {
     if (e.incomplete.length) {
       body.push(el('h3', { class: 'impact-subhead', text: 'Incompletas' }));
       body.push(el('ul', { class: 'impact-list', role: 'list' }, e.incomplete.map((row, index) => el('li', {}, [
-        el('strong', { text: label(e.eligible.length + index) }),
+        trace(row, e.eligible.length + index),
         textSpan(` · ${exposureReasonText(row.reason)}`)
       ]))));
       const pending = e.incomplete.map((row, index) => ({ row, name: label(e.eligible.length + index) })).filter((item) => item.row.reason === 'schedule_premises_missing');
@@ -385,7 +404,7 @@ export async function economicImpact(ctx) {
     if (e.excluded.length) {
       body.push(el('h3', { class: 'impact-subhead', text: 'Excluídas' }));
       body.push(el('ul', { class: 'impact-list', role: 'list' }, e.excluded.map((row, index) => el('li', {}, [
-        el('strong', { text: label(e.eligible.length + e.incomplete.length + index) }),
+        trace(row, e.eligible.length + e.incomplete.length + index),
         textSpan(` · ${exposureReasonText(row.reason)}`)
       ]))));
     }
