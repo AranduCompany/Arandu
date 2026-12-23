@@ -152,7 +152,7 @@ export function memberScopes(ctx, entities) {
       }
       list.append(row);
     }
-    box.replaceChildren(list, entities.canAdmin ? null : el('p', { class: 'muted small' }, [icon('lock', { size: 14 }), textSpan(' Somente administradores do grupo alteram escopos.')]));
+    box.replaceChildren(...[list, entities.canAdmin ? null : el('p', { class: 'muted small' }, [icon('lock', { size: 14 }), textSpan(' Somente administradores do grupo alteram escopos.')])].filter(Boolean));
   }).catch((error) => box.replaceChildren(errorState({ error })));
   return box;
 }

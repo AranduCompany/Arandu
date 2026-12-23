@@ -83,11 +83,11 @@ test('admin vê governança sem prazo sugerido, cria política, faz prévia, hol
   await section.getByRole('button', { name: 'Prévia: o que sairia hoje (sem apagar)' }).click();
   await expect(section.getByText(/12 registros elegíveis pela política v1/)).toBeVisible();
   await section.getByLabel('Motivo (sem dado pessoal)').fill('Auditoria externa em curso');
-  await section.getByRole('button', { name: 'Criar legal hold' }).click();
+  await section.getByRole('button', { name: 'Criar preservação legal' }).click();
   await expect.poll(() => calls.find((call) => call.path === 'governance/legal-holds')?.body?.scope_type).toBe('organization');
   const download = section.getByRole('link', { name: 'Baixar pacote (JSON)' });
   await expect(download).toHaveAttribute('href', `/api/finance/governance/export-download?export_id=${EXPORT}`);
-  await section.getByRole('button', { name: 'Pedir export dos dados' }).click();
+  await section.getByRole('button', { name: 'Exportar os dados' }).click();
   await expect(page.getByText(/montado em segundo plano/).first()).toBeVisible();
   await noHorizontalOverflow(page);
 });
@@ -96,7 +96,7 @@ test('offboarding exige confirmação explícita, janela e referência antes de 
   const calls = await mockSession(page, { offboarding: [{ id: REQUEST, status: 'export_ready', requested_at: '2026-10-03T10:00:00Z', reason: 'Encerramento do contrato' }] });
   await page.goto('/finance/settings.html#dados');
   const section = page.locator('#dados');
-  await expect(section.locator('.tag', { hasText: 'export pronto' })).toBeVisible();
+  await expect(section.locator('.tag', { hasText: 'exportação pronta' })).toBeVisible();
   await section.getByLabel('Janela de retenção pós-contrato (dias)').fill('90');
   await section.getByLabel('Referência da decisão').last().fill('CONTRATO-2026-7');
   await section.getByRole('button', { name: 'Revogar todos os acessos' }).click();
@@ -115,6 +115,11 @@ test('quem não administra o grupo não vê a seção de governança', async ({ 
   const calls = await mockSession(page, { role: 'finance_manager' });
   await page.goto('/finance/settings.html');
   await expect(page.getByRole('heading', { name: 'Configurações' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Minha conta' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Dados e retenção' })).toHaveCount(0);
+  // O endereço direto também não abre: cai no primeiro assunto.
+  await page.goto('/finance/settings.html#dados');
+  await expect(page.getByRole('heading', { name: 'Seu nome e cargo' })).toBeVisible();
   await expect(page.locator('#dados')).toHaveCount(0);
   expect(calls.some((call) => call.path.startsWith('governance'))).toBe(false);
 });

@@ -86,8 +86,9 @@ test('reivindicar domínio mostra o TXT uma vez; verificação sem TXT falha com
 
 test('quem não é admin não vê a seção de SSO', async ({ page }) => {
   await mockSession(page, { role: 'finance_manager' });
-  await page.goto('/finance/settings.html');
+  await page.goto('/finance/settings.html#sso');
   await expect(page.getByRole('heading', { name: 'Seu nome e cargo' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Integrações e acesso' })).toHaveCount(0);
   await expect(page.locator('#sso')).toHaveCount(0);
 });
 

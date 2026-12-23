@@ -91,7 +91,7 @@ export async function opsConsole(ctx) {
       ['Webhooks pendentes', webhooks.by_status?.pending ?? 0], ['Webhooks em retry', webhooks.by_status?.failed ?? 0],
       ['Dead letters', webhooks.by_status?.dead ?? 0], ['Pendente mais antigo (min)', webhooks.oldest_pending_minutes ?? '—'],
       ['Recusas de SSO em 24 h', overview.sso?.failures_24h ?? 0],
-      ['Exports na fila', overview.governance?.exports_by_status?.requested ?? 0], ['Legal holds ativos', overview.governance?.active_legal_holds ?? 0]
+      ['Exportações na fila', overview.governance?.exports_by_status?.requested ?? 0], ['Preservações legais ativas', overview.governance?.active_legal_holds ?? 0]
     ].map(([label,value]) => el('div', { class: 'summary-item' }, [el('dt', { text: label }),el('dd', { text: String(value) })]))),
     table(['ID', 'Estado', 'Tentativas', 'Erro', 'Criado'], (webhooks.recent_failures || []).map(row => [el('code', { text: String(row.id).slice(0,13) }), row.status, String(row.attempts), row.error_code || '—', formatDateTime(row.created_at)]), 'Nenhuma falha recente de webhook'),
     el('p', { class: 'field-hint', text: 'Presença de configuração não comprova disponibilidade ou recuperação da dependência.' }),

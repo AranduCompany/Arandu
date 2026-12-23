@@ -41,7 +41,7 @@ export function findNullChildren(source) {
   while ((match = call.exec(source))) {
     for (const { raw, outer } of topLevelArgs(source, match.index + match[0].length)) {
       if (/^\.\.\./.test(outer)) continue;
-      if (/\?[^:]*:\s*(null|undefined|false|S)$/.test(outer) || /&&\s*[\w.]+$/.test(outer)) {
+      if (/\?[^:]*:\s*(null|undefined|false|S)$/.test(outer) || /\?\s*(null|undefined|false)\s*:/.test(outer) || /&&\s*[\w.]+$/.test(outer)) {
         found.push({ line: source.slice(0, match.index).split('\n').length, snippet: raw.replace(/\s+/g, ' ').trim().slice(0, 100) });
       }
     }
@@ -50,9 +50,9 @@ export function findNullChildren(source) {
 }
 
 // Autoteste: o padrão real do defeito é recusado; as formas seguras passam.
-const bad = "form.append(field(a), canEdit ? el('div') : null);\nbox.replaceChildren(icon('x'), ok && button('y'));";
-const good = "form.append(...[field(a), canEdit ? el('div') : null].filter(Boolean));\nform.append(...(ok ? [x] : []));\nform.append(el('div', {}, [cond ? x : null]));";
-if (findNullChildren(bad).length !== 2 || findNullChildren(good).length !== 0) {
+const bad = "form.append(field(a), canEdit ? el('div') : null);\nbox.replaceChildren(list, canEdit ? null : el('p'));\nbox.replaceChildren(icon('x'), ok && button('y'));";
+const good = "form.append(...[field(a), canEdit ? el('div') : null].filter(Boolean));\nbox.replaceChildren(...[list, canEdit ? null : el('p')].filter(Boolean));\nform.append(...(ok ? [x] : []));\nform.append(el('div', {}, [cond ? x : null]));";
+if (findNullChildren(bad).length !== 3 || findNullChildren(good).length !== 0) {
   console.error('check-ui-null-children: autoteste falhou.');
   process.exit(1);
 }
