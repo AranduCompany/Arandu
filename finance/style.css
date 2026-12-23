@@ -553,6 +553,7 @@ a.mini-title:hover{color:var(--accent-text)}
 .exec-title{font-size:var(--fs-md);font-weight:600}
 .exec-line{overflow-wrap:anywhere}
 @media (max-width:759px){.exec-filters{grid-template-columns:1fr 1fr}.exec-filters>:nth-child(3){grid-column:1/-1}.exec-block{grid-template-columns:minmax(0,1fr)}.exec-links{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s4)}}
+@media (max-width:374px){.exec-filters{grid-template-columns:minmax(0,1fr)}}
 
 /* Entrada por objetivo (painel "O que você precisa fazer?"). */
 .intent-groups{display:grid;gap:var(--s5)}
