@@ -11,7 +11,8 @@ const LIGHT = {
   'lib/finance/tool-labels.mjs': ['economic-report.mjs', 'report-document.mjs'],
   'finance/src/views/entities.js': ['entity-forms.js', 'graph-context.js'],
   'finance/src/views/context-panel.js': ['economic-mission-copy.mjs', 'economic-evidence-index.mjs', 'entity-forms.js'],
-  'finance/src/views/shared/terms.js': ['amortization.mjs']
+  'finance/src/views/shared/terms.js': ['amortization.mjs'],
+  'finance/src/views/company/approvals.js': ['amortization.mjs', 'comparison.js', 'collaboration.js', 'policy.js']
 };
 
 function reach(file, seen = new Set()) {
