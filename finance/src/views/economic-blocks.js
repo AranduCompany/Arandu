@@ -3,6 +3,7 @@
 // de tela (displayPeriod); qualquer outro valor passa intacto.
 import { el, icon, textSpan } from '../core.js';
 import { tag, mutedText } from '../ui.js';
+import { readableText } from '../../../lib/finance/economic-report.mjs';
 import { displayPeriod } from '../../../lib/finance/display-period.mjs';
 
 export const BASIS = { observed: ['Observado', 'info'], declared: ['Declarado', 'neutral'], computed: ['Calculado', 'success'], simulated: ['Simulado', 'warning'], inferred: ['Inferido pelo modelo', 'neutral'] };
@@ -22,7 +23,7 @@ function tableBlock(block) {
     el('tbody', {}, (block.rows || []).map((row) => el('tr', {}, columns.map((c, index) => {
       const value = displayPeriod(row[c.key] ?? '—');
       const cell = index === 0 && typeof row.href === 'string' && row.href.startsWith('/finance/') ? el('a', { href: row.href, text: String(value) }) : textSpan(String(value));
-      return el('td', { class: c.align === 'end' ? 'num' : '' }, cell);
+      return el('td', { class: c.align === 'end' ? 'num' : '', 'data-label': c.label }, cell);
     }))))
   ]));
 }
@@ -64,7 +65,7 @@ function chartBlock(block) {
 }
 
 export function renderBlock(block) {
-  if (block.type === 'callout') return el('p', { class: `callout callout-${block.tone === 'attention' ? 'warning' : 'info'} compact` }, [icon('info', { size: 14 }), textSpan(block.text)]);
+  if (block.type === 'callout') return el('p', { class: `callout callout-${block.tone === 'attention' ? 'warning' : 'info'} compact` }, [icon('info', { size: 14 }), textSpan(readableText(block.text))]);
   const body = block.type === 'metrics' ? metricsBlock(block) : block.type === 'table' ? tableBlock(block) : block.type === 'chart' ? chartBlock(block) : null;
   if (!body) return null;
   return el('section', { class: 'eco-block' }, [

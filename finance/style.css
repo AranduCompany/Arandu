@@ -1068,6 +1068,9 @@ main#main.landing{max-width:1120px;margin:0 auto;padding:var(--s6) var(--s6) var
 @media print{
   .sidebar,.topbar,.mobile-tabbar,.demo-banner,.page-actions,.toast-region{display:none!important}
   .workspace{margin:0}
+  .report-scope,.report-actions{display:none!important}
+  .report-view .card{break-inside:auto;box-shadow:none}
+  .report-view .eco-block,.report-view tr{break-inside:avoid}
 }
 
 /* ------------------------------------------------- páginas públicas (base) */
@@ -1595,7 +1598,7 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 .twin-dimensions .share-list{gap:var(--s1)}
 .twin-dimensions .share-list>li.share-row{padding:var(--s2)}
 .twin-balance{display:inline-grid;justify-items:end;white-space:nowrap}
-@media (min-width:720px){.twin-view .data-table .num{text-align:right}}
+@media (min-width:720px){.twin-view .data-table .num,.eco-block .data-table .num{text-align:right}}
 .twin-share{width:100%;min-height:44px;padding:var(--s2);margin:0;border:1px solid transparent;border-radius:var(--r-md);background:none;color:var(--text);font:inherit;font-size:var(--fs-sm);text-align:left;cursor:pointer}
 .twin-share .share-value{text-align:left}
 .twin-share:hover{background:var(--surface-sunken)}
