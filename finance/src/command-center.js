@@ -34,7 +34,7 @@ export function recordHref(kind, id, href) {
 function detailOf(row) {
   const state = row.kind === 'mission' ? MISSION_STATE[row.status]?.label : row.kind === 'investigation' ? stateLabel(row.status)[0] : row.kind === 'facility' ? FACILITY_STATUS[row.status] : null;
   const base = readableDetail(row.detail);
-  return [state, base && ['mission', 'investigation'].includes(row.kind) ? `corte em ${base}` : row.kind === 'contract' && base ? `até ${base}` : base].filter(Boolean).join(' · ');
+  return [state, row.kind === 'contract' && row.provider && !row.title.includes(row.provider) ? row.provider : null, base && ['mission', 'investigation'].includes(row.kind) ? `corte em ${base}` : row.kind === 'contract' && base ? `até ${base}` : base].filter(Boolean).join(' · ');
 }
 
 // Registros que a tela já carregou: respondem na hora, antes do servidor.

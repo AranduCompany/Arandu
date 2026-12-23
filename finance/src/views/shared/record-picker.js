@@ -1,9 +1,12 @@
 // Escolha de um registro pelo nome (ARA-51), com a busca do espaço da empresa. Substitui o código interno digitado à mão:
 // quem decide o que aparece é a mesma permissão da busca, e a tela nunca mostra o identificador.
-import { el } from '../../core.js';
+import { el, formatDate } from '../../core.js';
 import { button, field, mutedText } from '../../ui.js';
 
 const LABEL = { entity: 'Qual entidade?', rfq: 'Qual solicitação?', contract: 'Qual contrato?', provider: 'Qual instituição?' };
+
+/** O que distingue registros de nome parecido: instituição e prazo do contrato; nos demais, o detalhe da busca. */
+const about = (row) => [row.provider && !row.title.includes(row.provider) ? row.provider : null, row.kind === 'contract' && row.detail ? `até ${formatDate(row.detail)}` : /^\d{4}-/.test(row.detail ?? '') ? null : row.detail].filter(Boolean).join(' · ');
 
 /** `show(kind|null)` troca o tipo procurado e limpa a escolha; `value()` é o registro escolhido; `require()` diz que falta escolher. */
 export function recordPicker(ctx) {
@@ -32,7 +35,7 @@ export function recordPicker(ctx) {
       const { rows = [], has_more: more } = await ctx.api(`search?${new URLSearchParams({ organization_id: ctx.orgId, type: kind, q: term })}`);
       if (current !== sequence) return;
       list.replaceChildren(...rows.map((row) => {
-        const option = el('button', { type: 'button', class: 'record-pick-option' }, [el('span', { text: row.title }), row.detail && !/^\d{4}-/.test(row.detail) ? mutedText(row.detail, 'span') : null].filter(Boolean));
+        const option = el('button', { type: 'button', class: 'record-pick-option' }, [el('span', { text: row.title }), about(row) ? mutedText(about(row), 'span') : null].filter(Boolean));
         option.addEventListener('click', () => pick(row));
         return option;
       }));
