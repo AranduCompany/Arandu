@@ -1,0 +1,183 @@
+import test, { beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import { handleFinance } from '../../../lib/api/domains/finance.mjs';
+import { readableText } from '../../../lib/finance/economic-report.mjs';
+import { buildExecutiveReport } from '../../../lib/finance/executive-report.mjs';
+import { applyChoices, choicesFrom, modelOf, orderedSections, REPORT_MODELS, REPORT_SECTIONS, reportCsv, reportMarkdown, reportView } from '../../../lib/finance/executive-report-copy.mjs';
+import * as h from '../../support/economic-agent-harness.mjs';
+
+// Relatório executivo (ARA-31, ARA-51): sem modelo de IA, só leitura, falta escrita em vez de zero. Dados sintéticos.
+process.env.SUPABASE_URL = 'https://supabase.example.invalid';
+process.env.SUPABASE_ANON_KEY = 'test-anon-key';
+delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+const originalFetch = globalThis.fetch;
+beforeEach(() => { h.reset(); h.installFetch(); });
+test.after(() => { globalThis.fetch = originalFetch; });
+
+async function call({ group = false, ...params } = {}, method = 'GET') {
+  const url = `/api/finance/economic-report?${new URLSearchParams({ organization_id: h.ORG, ...(group ? {} : { legal_entity_id: h.ENT }), ...params })}`;
+  const res = { setHeader() {}, end(value) { this.payload = JSON.parse(value); } };
+  await handleFinance(Object.assign(Readable.from([]), { method, url, headers: {} }), res, 'economic-report', h.deps);
+  return res.payload;
+}
+const KEYS = REPORT_SECTIONS.map((row) => row.key);
+const section = (report, key) => report.sections.find((row) => row.key === key);
+const text = (row) => [row.text, ...(row.list ?? [])].filter(Boolean).join('\n');
+const ID = '00000000-0000-4000-8000-0000000000aa';
+const money = (value) => new RegExp(value.replace(/[.$+]/g, '\\$&').replace(' ', '\\s'));
+const NONE = { decide: [], act_now: [], reevaluate: [] };
+const empty = {
+  asOf: '2026-05-30', today: '2026-05-30', group: true, structure: { operations: [], by_currency: [] }, calendar: { as_of: '2026-05-30', until: '2027-04-30', months: ['2026-05', '2026-06', '2026-11', '2026-12'], items: [], outside: [], unread: [] },
+  board: { items: [], outside: 0, late: 0 }, history: { currencies: [], window: { from: '2026-03-01', to: '2026-05-30' }, previous_window: { from: '2025-12-01', to: '2026-02-28' }, plan: null }, events: [], monitorOn: true,
+  queue: { groups: NONE, gaps: [] }, results: [], saved: [], quality: { dimensions: [], outside: [], operations_total: 0, operations_ready: 0 }
+};
+const operation = (over) => ({ facility_id: ID, operation: 'Giro Alfa', entity: 'Alfa', institution: 'Banco Um', indexer_label: 'CDI', maturity_on: '2027-10-15', currency: 'BRL', outstanding: '8000000.00', ...over });
+const structure = {
+  operations: [operation(), operation({ operation: 'Linha Beta', entity: 'Beta', indexer_label: 'IPCA', outstanding: null }), operation({ operation: 'Dólar Gama', currency: 'USD', outstanding: '500000.00' })],
+  by_currency: [
+    { currency: 'BRL', outstanding: '8000000.00', operations: 2, operations_without_balance: 1, oldest_balance_on: '2026-05-02', dimensions: { institution: [{ label: 'Banco Um S.A.', outstanding: '8000000.00', share_bps: 10000 }], indexer: [{ label: 'CDI', outstanding: '6000000.00', share_bps: 7500 }, { label: 'IPCA', outstanding: '2000000.00', share_bps: 2500 }], entity: [] } },
+    { currency: 'USD', outstanding: '500000.00', operations: 1, operations_without_balance: 0, oldest_balance_on: '2026-05-20', dimensions: { institution: [], indexer: [], entity: [] } }
+  ]
+};
+const due = (over) => ({ on: '2026-06-15', group: 'principal', kind: 'installment', title: 'Giro Alfa', entity: 'Alfa', amount: '100000.00', currency: 'BRL', overdue: false, record: { kind: 'operacao', id: ID }, ...over });
+const clause = (over) => ({ period_id: ID, title: 'Dívida líquida / EBITDA', metric: 'net_debt_ebitda', operator: 'le', threshold: '2.5', unit: 'ratio', status: 'pending', due_on: '2026-06-10', last: { value: '2.1', within_limit: true, headroom: '0.4', period_end: '2026-03-31' }, ...over });
+
+test('API: lê o recorte sem gravar e devolve todas as seções, na ordem do documento', async () => {
+  const report = await call();
+  assert.equal(report.model_used, false);
+  assert.equal(h.state.writes, 0);
+  assert.equal(report.scope, 'entity');
+  assert.deepEqual(report.sections.map((row) => row.key), KEYS);
+  assert.equal(report.period.to, h.TODAY);
+  assert.equal(report.period.months, 3);
+  assert.ok(report.headline.length >= 3);
+  assert.doesNotMatch(JSON.stringify(report.sections.map((row) => [row.text, row.list])), /undefined|NaN|\bget_|[0-9a-f]{8}-[0-9a-f]{4}-/);
+});
+
+test('API: sem entidade o relatório é do grupo; período, método e entidade fora do escopo são recusados', async () => {
+  const group = await call({ group: true });
+  assert.equal(group.scope, 'group');
+  await assert.rejects(call({ months: '5' }), (e) => e.status === 400 && e.code === 'invalid_report_period');
+  await assert.rejects(call({}, 'POST'), (e) => e.status === 405);
+  await assert.rejects(call({ legal_entity_id: '00000000-0000-4000-8000-00000000dead' }), (e) => e.status === 404);
+});
+
+test('API: uma fonte que falha não derruba as outras e aparece como não lida', async () => {
+  h.state.failTable = 'fin_events';
+  const report = await call();
+  assert.match(text(section(report, 'mudancas')), /mudanças do CDI não puderam ser lidas/);
+  assert.equal(section(report, 'mudancas').text, undefined);
+  assert.notEqual(section(report, 'divida').state, 'unread');
+});
+
+test('API: data passada só traz o que o registro prova', async () => {
+  const report = await call({ as_of: '2026-05-01' });
+  for (const key of ['vencimentos', 'covenants', 'decisoes', 'dados']) assert.equal(section(report, key).state, 'now_only', key);
+  assert.ok(report.headline.every((row) => !['vencimentos', 'covenants', 'decisoes'].includes(row.section)));
+  assert.match(report.method.list.join(' '), /conhecidos na data de corte/);
+});
+
+test('nada lido nunca parece "nenhum" nem zero', () => {
+  const report = buildExecutiveReport({ ...empty, structure: null, calendar: null, board: null, history: null, events: null, monitorOn: null, queue: null, results: null, saved: null, quality: null });
+  for (const key of ['divida', 'vencimentos', 'covenants', 'custos', 'decisoes', 'cenarios', 'dados']) assert.equal(section(report, key).state, 'unread', key);
+  assert.match(text(section(report, 'mudancas')), /missões concluídas não puderam ser lidas/);
+  assert.deepEqual(report.headline, []);
+  assert.deepEqual(report.attention, []);
+  assert.doesNotMatch(JSON.stringify(report.sections), /Nenhum/);
+});
+
+test('base vazia diz que está vazia', () => {
+  const report = buildExecutiveReport(empty);
+  assert.match(section(report, 'divida').text, /Nenhuma operação ativa/);
+  assert.match(section(report, 'mudancas').text, /Nenhuma mudança material/);
+  assert.match(section(report, 'custos').text, /Nenhum pagamento lançado/);
+  assert.equal(section(report, 'custos').metrics, undefined);
+});
+
+test('dívida: moedas separadas, operação sem saldo fora do total e fatia única em frase', () => {
+  const debt = section(buildExecutiveReport({ ...empty, structure }), 'divida');
+  assert.deepEqual(debt.metrics[0].items.map((row) => row.label), ['Saldo em BRL', 'Saldo em USD']);
+  assert.equal(debt.metrics[0].items[0].hint, '1 de 2 operações com saldo');
+  assert.deepEqual(debt.tables.map((row) => row.title), ['Saldo em BRL por indexador', 'Operações']);
+  assert.match(text(debt), /O saldo em BRL é todo com Banco Um S\.A\.(\n|$)/);
+  assert.match(text(debt), /Fora do total por falta de saldo: Linha Beta\./);
+  assert.match(text(debt), /mais antigo usado aqui é de 02\/05\/2026/);
+  // Real primeiro; dentro da moeda, do maior ao menor, com quem não tem saldo no fim.
+  assert.deepEqual(debt.tables[1].rows.map((row) => [row.operation, row.outstanding.replace(/\s/g, ' ')]), [['Giro Alfa', 'R$ 8.000.000,00'], ['Linha Beta', 'Sem saldo registrado'], ['Dólar Gama', 'US$ 500.000,00']]);
+});
+
+test('vencimentos: soma por moeda, 90 dias na dica e o que já passou fora da soma', () => {
+  const calendar = { ...empty.calendar, outside: [{ operation: 'Linha Beta', reason: 'sem saldo registrado' }], unread: ['covenants'], items: [due(), due({ on: '2026-12-15', amount: '900000.00' }), due({ on: '2026-11-10', currency: 'USD', amount: '5000.00' }), due({ on: '2026-05-10', group: 'contract', kind: 'notice', amount: null, currency: null, overdue: true })] };
+  const report = buildExecutiveReport({ ...empty, calendar });
+  const [brl, usd] = section(report, 'vencimentos').metrics[0].items;
+  assert.match(brl.value, money('R$ 1.000.000,00'));
+  assert.match(brl.hint, money('R$ 100.000,00'));
+  assert.equal(usd.hint, 'nenhum vencimento nos próximos 90 dias');
+  assert.equal(section(report, 'vencimentos').charts.length, 1);
+  assert.match(text(section(report, 'vencimentos')), /Em USD, há um único mês com vencimento/);
+  assert.match(text(section(report, 'vencimentos')), /Uma data já passou e continua em aberto/);
+  assert.match(text(section(report, 'vencimentos')), /Fora da conta: Linha Beta, sem saldo registrado\.\nNão foi possível ler agora: covenants\./);
+  assert.equal(report.attention[0].section, 'vencimentos');
+});
+
+test('covenants: fora do limite vem primeiro, exceção é dita e cláusula do grupo é contada à parte', () => {
+  const breach = clause({ title: 'Cobertura de juros', operator: 'ge', threshold: '2', status: 'waived', waiver_until: '2026-12-31', last: { value: '1.8', within_limit: false, headroom: '-0.2', period_end: '2026-03-31' } });
+  const report = buildExecutiveReport({ ...empty, group: false, board: { items: [clause(), breach, clause({ title: 'Demonstrações', metric: null, threshold: null, last: null })], outside: 1, late: 0 }, boardAbove: 2 });
+  const rows = section(report, 'covenants').tables[0].rows;
+  assert.deepEqual(rows.map((row) => [row.measured, row.limit, row.room]), [['2,1x', '≤ 2,5x', '0,4x'], ['1,8x', '≥ 2x', '0,2x fora'], ['Só entrega', 'Não se aplica', 'Não se aplica']]);
+  assert.match(text(section(report, 'covenants')), /2 cláusulas estão registradas no nível do grupo/);
+  assert.match(report.attention[0].text, /Cobertura de juros está fora do limite: 1,8x, com limite ≥ 2x\. A exceção vale até 31\/12\/2026\./);
+  assert.equal(report.headline.find((row) => row.section === 'covenants').value, '1 de 2');
+});
+
+test('mudanças e decisões: origem, efeito estimado e nenhum benefício presumido', () => {
+  const report = buildExecutiveReport({ ...empty, monitorOn: false,
+    events: [{ happened_at: '2026-05-10T12:00:00Z', metadata: { before: { annual_pct: '14.1500' }, after: { annual_pct: '15.0000' }, exposures: [{ name: 'CCB Alfa', delta_cents: '1250000', horizon_months: 12, material: true }], gaps: [{}] } }],
+    queue: { groups: { ...NONE, decide: [{ mission_id: ID, reason: 'awaiting_decision', objective: 'Rever CCB Alfa.', since: '2026-05-12', estimate: null }] }, gaps: ['open_truncated'] },
+    results: [{ id: ID, closed_at: '2026-04-02T10:00:00Z', objective: 'Conferir pagamentos', task_status: 'done', review_notes: 1, observed_status: null }] });
+  const rows = section(report, 'mudancas').tables[0].rows;
+  assert.match(rows[0].what, /de 14,15% para 15,00% ao ano; maior efeito em CCB Alfa: \+R\$\s?12\.500,00 nas parcelas em 12 meses; 1 operação ficou fora do cálculo/);
+  assert.equal(rows[1].what, 'Conferir pagamentos.');
+  assert.match(rows[1].detail, /Benefício atribuível à missão: não comprovado/);
+  assert.match(text(section(report, 'mudancas')), /está pausado/);
+  assert.deepEqual(section(report, 'decisoes').tables[0].rows.map((row) => [row.what, row.effect, row.since]), [['Rever CCB Alfa', 'Sem estimativa', '12/05/2026']]);
+  assert.ok(section(report, 'decisoes').list.length >= 2);
+  assert.equal(report.headline.find((row) => row.section === 'decisoes').value, '1');
+});
+
+test('escolhas: o endereço reabre o mesmo recorte e o que não é reconhecido cai no padrão', () => {
+  const today = '2026-12-23';
+  const base = choicesFrom(new URLSearchParams(''), today);
+  assert.deepEqual(base, { months: 3, asOf: today, sections: ['divida', 'vencimentos', 'covenants', 'decisoes'] });
+  assert.deepEqual(choicesFrom(new URLSearchParams('meses=7&data=2027-01-01&modelo=outro&secoes=nada'), today), base);
+  const own = { months: 12, asOf: '2026-11-30', sections: ['custos', 'divida'] };
+  const params = applyChoices(new URLSearchParams('entidade=grupo&modelo=conselho'), own, today);
+  assert.equal(params.toString(), 'entidade=grupo&meses=12&data=2026-11-30&secoes=divida%2Ccustos');
+  assert.deepEqual(choicesFrom(params, today), { ...own, sections: ['divida', 'custos'] });
+  for (const model of REPORT_MODELS) {
+    assert.equal(modelOf([...model.sections].reverse())?.key, model.key);
+    assert.deepEqual(orderedSections(model.sections), [...model.sections]);
+    assert.deepEqual(choicesFrom(applyChoices(new URLSearchParams(), { months: 3, asOf: today, sections: model.sections }, today), today).sections, [...model.sections]);
+  }
+});
+
+test('arquivos: saem com o recorte à vista, a nota de quem preparou e todas as colunas', () => {
+  const report = { ...buildExecutiveReport({ ...empty, structure }), scope_label: 'Grupo', as_of_label: '30/05/2026', generated_at: '30/05/2026, 10:00' };
+  const view = reportView(report, ['divida']);
+  assert.deepEqual(view.sections.map((row) => row.key), ['divida']);
+  assert.ok(view.headline.every((row) => row.section === 'divida') && view.attention.every((row) => row.section === 'divida'));
+  const markdown = reportMarkdown(report, ['divida'], 'Conferir com a tesouraria');
+  assert.match(markdown, /Nota de quem preparou: Conferir com a tesouraria/);
+  assert.match(markdown, /Dívida registrada/);
+  assert.doesNotMatch(markdown, /Covenants e obrigações|undefined|null|00000000-/);
+  const csv = reportCsv(report, ['divida']);
+  for (const column of ['Entidade', 'Instituição', 'Indexador', 'Vencimento final']) assert.match(csv, new RegExp(column));
+  assert.doesNotMatch(csv, /Nota de quem preparou|undefined|00000000-/);
+});
+
+test('nome interno de ferramenta nunca chega à tela', () => {
+  assert.equal(readableText('Garantias e covenants: use get_covenants.'), 'Garantias e covenants: use "Covenants".');
+  assert.equal(readableText('use get_unknown_thing'), 'use outra consulta');
+  assert.equal(readableText('Sem código'), 'Sem código');
+});

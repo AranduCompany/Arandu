@@ -1,6 +1,8 @@
 import {test,expect} from '@playwright/test';
 import {compareSaved,describeSaved} from '../../lib/finance/saved-scenarios.mjs';
 import {projectDebtAlternatives} from '../../lib/finance/debt-alternatives.mjs';
+import {liquidityPosition} from '../../lib/finance/liquidity-position.mjs';
+import {liquidityPlan} from '../../lib/finance/liquidity-plan.mjs';
 
 // Impacto econômico (ARA-44, Onda 1): a tela consome a API real de impacto; aqui a API é simulada.
 // Cobre leitura calculada, linha de base indisponível, sem exposição e premissa faltando.
@@ -358,7 +360,7 @@ async function factorSetup(page,{factors={cdi:1,ipca:2,usd:0,covenants:['Alavanc
     if(request.method()==='POST')calls.push({path,body:request.postDataJSON()});
     let status=200,data={};
     if(path==='economic-scenarios')data={as_of:'2026-06-30',factors};
-    if(path==='economic-scenarios/compare'||path==='economic-scenarios/combined')data=answer;
+    if(path==='economic-scenarios/compare'||path==='economic-scenarios/combined')data=typeof answer==='function'?answer(request.postDataJSON(),new URL(request.url()).searchParams):answer;
     if(path==='economic-investigations/create')data={investigation:{id:'00000000-0000-4000-8000-0000000000d1',version:1}};
     if(path==='economic-investigations/steps'){status=typeof stepStatus==='function'?stepStatus(request.postDataJSON()):stepStatus;data=status===200?{version:request.postDataJSON().version+1}:{error:'Leitura indisponível.'};}
     await route.fulfill({status,contentType:'application/json',body:JSON.stringify({ok:status===200,...data})});
@@ -500,44 +502,89 @@ test('cenário combinado: só pergunta o que a entidade tem e avisa quando guard
   await expect(page.getByTestId('scenario-result')).toContainText('A investigação foi criada com 1 de 2 cálculos');
 });
 
-const liquidityAnswer={kind:'liquidity',as_of:'2026-06-30',status:'calculated',reason:null,coverage:'declared_premises',coverage_gaps:['tarifas não são projetadas'],
-  blocks:[
-    {type:'table',title:'Saldo de caixa sob as suas premissas',basis:'simulated',columns:[{key:'scenario',label:'Cenário'},{key:'lowest',label:'Menor saldo',align:'end'},{key:'when',label:'Mês do menor saldo'},{key:'closing',label:'Saldo no fim',align:'end'},{key:'negative',label:'Primeiro mês abaixo de zero'}],
-      rows:[{scenario:'Taxas atuais',lowest:'R$ 150.000,00',when:'agosto de 2026',closing:'R$ 700.000,00',negative:'Nenhum no período'},{scenario:'CDI +2 p.p.',lowest:'-R$ 20.000,00',when:'agosto de 2026',closing:'R$ 520.000,00',negative:'agosto de 2026'}]},
-    {type:'chart',title:'Saldo de caixa por mês',kind:'line',unit:'BRL',basis:'simulated',series:[{label:'Taxas atuais',points:[{x:'2026-07',y:900000},{x:'2026-08',y:150000},{x:'2026-09',y:700000}]},{label:'CDI +2 p.p.',points:[{x:'2026-07',y:840000},{x:'2026-08',y:-20000},{x:'2026-09',y:520000}]}],note:'Caixa e entradas são valores seus; o serviço da dívida vem dos registros. Não é previsão de caixa.'},
-    {type:'table',title:'Calendário da dívida em reais',basis:'simulated',columns:[{key:'month',label:'Mês'},{key:'principal',label:'Principal',align:'end'},{key:'interest',label:'Juros',align:'end'},{key:'total',label:'Total conhecido',align:'end'},{key:'balance',label:'Saldo de caixa',align:'end'}],
-      rows:[{month:'2026-07',principal:'R$ 80.000,00',interest:'R$ 20.000,00',total:'R$ 100.000,00',balance:'R$ 900.000,00'},{month:'2026-08',principal:'R$ 1.200.000,00',interest:'R$ 50.000,00',total:'R$ 1.250.000,00',balance:'R$ 150.000,00'}]},
-    {type:'callout',tone:'info',text:'Saldo sob premissas suas. Um saldo negativo não prova necessidade de captação e limite contratado não é caixa.'}],
-  sources:[{source_id:'x',label:'Calendário de liquidez',basis:'simulated',href:'/finance/portfolio.html'}]};
+// O plano da resposta simulada sai do mesmo motor e do mesmo módulo que o servidor usa: parcela de R$ 700 mil em agosto e juros sem cálculo.
+const declaredAmount=(value)=>value===undefined?null:Number(value).toFixed(2);
+function liquidityAnswer({args},query){
+  const asOf=query.get('as_of');
+  const position=liquidityPosition({asOf,horizonMonths:args.horizon_months,active:[{id:FAC,name:'Financiamento sintético',currency:'BRL'}],cdi:{facility_ids:[],periods:[]},ipca:{facility_ids:[],periods:[]},
+    declared:[{facility_id:FAC,currency:'BRL',status:'available',cashflows:[{due_on:'2026-08-15',principal:700000,principal_cents:70000000},{due_on:'2026-10-15',principal:50000,principal_cents:5000000}]}],
+    cash:args.cash_brl===undefined?null:{amount:declaredAmount(args.cash_brl),source:args.cash_source},inflow:args.inflow_monthly_brl===undefined?null:{amount:declaredAmount(args.inflow_monthly_brl),source:args.inflow_source},
+    outflows:args.outflow_source?{source:args.outflow_source}:null,minimumCash:declaredAmount(args.minimum_cash_brl),otherInterestMonthly:declaredAmount(args.other_interest_monthly_brl),
+    events:(args.events??[]).map(event=>({month:event.month,label:event.label,inflow:declaredAmount(event.inflow_brl),outflow:declaredAmount(event.outflow_brl)}))});
+  return {kind:'liquidity',as_of:asOf,status:'calculated',reason:null,coverage:'declared_premises',coverage_gaps:['tarifas não são projetadas'],blocks:[],
+    sources:[{source_id:'x',label:'Calendário de liquidez',basis:'simulated',href:'/finance/portfolio.html'}],plan:liquidityPlan({as_of:asOf,horizon_months:args.horizon_months,...position,events:args.events??[]})};
+}
 
-test('liquidez: caixa só entra com a fonte, o calendário mostra o mês mais apertado e guardar refaz a conta',async({page},info)=>{
+test('liquidez: o calendário da dívida abre sozinho; o saldo só sai com as premissas e a fonte, e guardar refaz a conta',async({page},info)=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
   const calls=await factorSetup(page,{answer:liquidityAnswer});
-  // Chega pelo link da aba Vencimentos do Twin, já no tipo certo.
+  // Chega pelo link da aba Vencimentos do Twin ou do calendário, já na aba certa.
   await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=liquidity`);
-  const form=page.getByRole('form',{name:'Cenário: Liquidez'});
-  await form.locator('[name=cash_brl]').fill('1.000.000,00');
-  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  await expect(page.getByRole('tab',{name:'Liquidez'})).toHaveAttribute('aria-selected','true');
+  const out=page.getByTestId('liquidity-result');
+  const plan=out.getByRole('table',{name:'Plano mês a mês'});
+  // Sem premissa há o que a dívida leva, sem saldo inventado, e o que falta para ele.
+  await expect(plan.getByRole('row').filter({hasText:'ago/2026'})).toContainText('R$ 700.000,00');
+  await expect(plan.getByRole('columnheader',{name:/Saldo/})).toHaveCount(0);
+  await expect(out.getByRole('note')).toContainText('o caixa na data de corte, com a fonte');
+  await expect(out.getByRole('note')).toContainText('os juros por mês de Financiamento sintético');
+  await expect(plan.getByRole('row').filter({hasText:'ago/2026'})).toContainText('Não calculados');
+
+  // Caixa sem fonte não calcula: o erro fica no formulário e nada é enviado.
+  const form=page.getByRole('form',{name:'Premissas de liquidez'});
+  const sent=calls.length;
+  await form.locator('[name=cash_brl]').fill('1.000.000');
+  await form.getByRole('button',{name:'Calcular o saldo'}).click();
   await expect(form.getByRole('alert')).toContainText('Caixa na data de corte: informe também a fonte.');
-  expect(calls).toHaveLength(0);
-  await form.locator('[name=horizon_months]').selectOption('12');
+  expect(calls).toHaveLength(sent);
+
   await form.locator('[name=cash_source]').fill('Saldo dos bancos em 30/06');
-  await form.locator('[name=inflow_monthly_brl]').fill('500.000,00');
+  await form.locator('[name=inflow_monthly_brl]').fill('50.000,00');
   await form.locator('[name=inflow_source]').fill('Orçamento aprovado');
   await form.locator('[name=outflow_source]').fill('Tesouraria conferiu a lista');
-  await form.locator('[name=cdi_shock_pp]').fill('2');
-  await form.getByRole('button',{name:'Calcular cenário'}).click();
-  const out=page.getByTestId('scenario-result');
-  await expect(out.getByRole('table',{name:'Saldo de caixa sob as suas premissas'})).toContainText('-R$ 20.000,00');
-  await expect(out.getByRole('img',{name:'Saldo de caixa por mês'})).toBeVisible();
+  await form.locator('[name=other_interest_monthly_brl]').fill('10.000');
+  await form.locator('[name=minimum_cash_brl]').fill('300.000');
+  await form.getByText('Recebimentos e gastos de um mês').click();
+  await form.getByRole('button',{name:'Adicionar recebimento ou gasto'}).click();
+  await expect(form.getByLabel('Descrição 1')).toBeFocused();
+  await form.getByLabel('Descrição 1').fill('Imposto anual');
+  await form.getByLabel('Valor em reais 1').fill('500.000');
+  await form.getByRole('button',{name:'Calcular o saldo'}).click();
+  await expect(form.getByRole('alert')).toContainText('“Imposto anual”: escolha o mês.');
+  expect(calls).toHaveLength(sent);
+  await form.getByLabel('Mês 1').selectOption({label:'ago/2026'});
+  await form.getByRole('button',{name:'Calcular o saldo'}).click();
+
+  // Conta à mão: junho fica em 1.000.000 (os juros de 30/06 vencem na data de corte e não contam de novo);
+  // jul: + 50.000 − 10.000 = 1.040.000; ago: + 50.000 − 10.000 − 700.000 − 500.000 = −120.000, ou 420.000 abaixo do mínimo.
+  const lowest=plan.getByRole('row').filter({hasText:'Menor saldo'});
+  await expect(lowest).toContainText('ago/2026');
+  await expect(lowest).toContainText('-R$ 120.000,00');
+  await expect(lowest).toContainText('−R$ 500.000,00 Imposto anual');
+  await expect(out).toContainText('Abaixo do mínimo');
+  await expect(out).toContainText('R$ 420.000,00');
+  await expect(out.getByRole('img',{name:'Saldo de caixa no fim de cada mês'})).toBeVisible();
   await expect(out).toContainText('não prova necessidade de captação');
-  expect(calls[0].body.args).toEqual({horizon_months:12,cash_brl:1000000,cash_source:'Saldo dos bancos em 30/06',inflow_monthly_brl:500000,inflow_source:'Orçamento aprovado',outflow_source:'Tesouraria conferiu a lista',cdi_shock_pp:'2'});
+  const args={horizon_months:12,cash_brl:1000000,cash_source:'Saldo dos bancos em 30/06',inflow_monthly_brl:50000,inflow_source:'Orçamento aprovado',outflow_source:'Tesouraria conferiu a lista',other_interest_monthly_brl:10000,minimum_cash_brl:300000,events:[{month:'2026-08',label:'Imposto anual',outflow_brl:500000}]};
+  expect(calls.at(-1).body.args).toEqual(args);
+  await expect(plan.getByRole('link',{name:'ago/2026'})).toHaveAttribute('href',`/finance/calendar.html?entidade=${ENT}&mes=2026-08`);
   const text=await out.innerText();
   expect(text).not.toMatch(UUID);expect(text).not.toMatch(/\d{4}-\d{2}\b|project_liquidity|declared_premises/);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+  // O saldo cabe na tela: a tabela não esconde colunas atrás de rolagem.
+  expect(await plan.evaluate(node=>node.parentElement.scrollWidth-node.parentElement.clientWidth)).toBeLessThanOrEqual(1);
   if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/liquidez-${info.project.name}.png`});
   await out.getByRole('button',{name:'Guardar cenário'}).click();
   await expect(out).toContainText('Cenário guardado como');
-  expect(calls.at(-1).body).toMatchObject({tool:'project_liquidity_position',args:calls[0].body.args});
+  expect(calls.at(-1).body).toMatchObject({tool:'project_liquidity_position',args});
+
+  // Trocar o período recalcula com as mesmas premissas; remover o gasto muda o plano.
+  await form.getByRole('button',{name:'6 meses',exact:true}).click();
+  await expect(plan.getByRole('row')).toHaveCount(7);
+  await form.getByRole('button',{name:'Remover este item'}).click();
+  await form.getByRole('button',{name:'Calcular o saldo'}).click();
+  await expect(plan.getByRole('row').filter({hasText:'Menor saldo'})).toContainText('R$ 380.000,00');
+  expect(calls.at(-1).body.args).toEqual({...args,horizon_months:6,events:undefined});
 });
 
 // ARA-51: cenários guardados. O quadro da resposta simulada sai do mesmo módulo que o servidor usa.
@@ -550,8 +597,8 @@ const savedRows=[
   {investigation:{id:savedId(1),title:'Aperto monetário com dólar alto',state:'open',as_of:'2026-06-30'},steps:[ratesStep('Aperto','2',{delta:'183250.40'}),fxStep('Aperto','6')]},
   {investigation:{id:savedId(2),title:'Alívio de juros',state:'consolidated',as_of:'2026-06-30'},steps:[ratesStep('Alívio','-1',{delta:'-91000.00'})]},
   {investigation:{id:savedId(3),title:'Aperto visto em maio',state:'open',as_of:'2026-05-29'},steps:[ratesStep('Aperto','2',{base:'4500000.00',delta:'190000.00'})]}];
-async function savedSetup(page,{rows=savedRows,factors=allFactors}={}){
-  const calls=await factorSetup(page,{answer:combinedAnswer,factors});
+async function savedSetup(page,{rows=savedRows,factors=allFactors,answer=combinedAnswer}={}){
+  const calls=await factorSetup(page,{answer,factors});
   const reads=[];
   const current=[...rows];
   await page.route(/\/api\/finance\/economic-scenarios\/saved/,route=>{
@@ -611,6 +658,23 @@ test('cenários guardados: reabrir leva as hipóteses ao formulário e diz o que
   await panel.getByRole('button',{name:'Calcular cenário'}).click();
   await expect.poll(()=>calls.length).toBe(1);
   expect(calls[0].body.scenario).toEqual({alternatives:[{label:'Aperto',shock_pp:'2'}]});
+});
+
+test('liquidez: cenário guardado reabre na aba própria, com as premissas e o gasto do mês',async({page})=>{
+  const args={horizon_months:6,cash_brl:900000.5,cash_source:'Saldo dos bancos em 30/06',inflow_monthly_brl:50000,inflow_source:'Orçamento aprovado',outflow_source:'Tesouraria conferiu a lista',other_interest_monthly_brl:10000,events:[{month:'2026-09',label:'Venda de equipamento',inflow_brl:80000}]};
+  const investigation={id:savedId(7),title:'Caixa do segundo semestre',state:'open',as_of:'2026-06-30'};
+  const steps=[{seq:1,tool:'project_liquidity_position',status:'ok',executed_at:'2026-06-30T12:00:00Z',args,result:{data:{horizon_months:6,months:[{}],position:{status:'not_computable'}}}}];
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  await savedSetup(page,{rows:[{investigation,steps}],answer:liquidityAnswer});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&reabrir=${savedId(7)}`);
+  await expect(page.getByRole('tab',{name:'Liquidez'})).toHaveAttribute('aria-selected','true');
+  const form=page.getByRole('form',{name:'Premissas de liquidez'});
+  await expect(page.getByText('Premissas de “Caixa do segundo semestre”')).toBeVisible();
+  await expect(form.locator('[name=cash_brl]')).toHaveValue(/900\.?000,5/);
+  await expect(form.getByLabel('Descrição 1')).toHaveValue('Venda de equipamento');
+  await expect(form.getByLabel('Sentido 1')).toHaveValue('in');
+  await expect(form.getByLabel('Mês 1')).toHaveValue('2026-09');
+  await expect(page.getByTestId('liquidity-result').getByRole('row').filter({hasText:'set/2026'})).toContainText('+R$ 80.000,00 Venda de equipamento');
 });
 
 test('cenários guardados: guardar com o nome das hipóteses e achar na lista; o link da investigação reabre o formulário',async({page})=>{

@@ -1,0 +1,255 @@
+// Planejamento de liquidez na página Cenários (ARA-51): o que a dívida leva do caixa em cada mês e, com o caixa e as entradas que
+// a pessoa declarar, o saldo mês a mês. Recebimentos e gastos de um mês entram à parte. O servidor calcula tudo com o motor de
+// liquidez; a tela só desenha. Calcular não grava e um saldo negativo não prova necessidade de captação.
+import { el, icon, formatDate, plural, textSpan } from '../core.js';
+import { button, card, errorState, field, iconButton, linkButton, loading, mutedText, onSubmit, tag } from '../ui.js';
+import { basisTag, renderBlock } from './economic-blocks.js';
+import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
+import { displayPeriod } from '../../../lib/finance/display-period.mjs';
+import { pluralText } from '../../../lib/finance/display-text.mjs';
+import { eventRows, missingText, planArgs, planMonths } from '../../../lib/finance/liquidity-plan.mjs';
+import { scenarioRefusalText } from '../../../lib/finance/economic-scenario-kinds.mjs';
+import { LIQUIDITY_EVENTS_MAX } from '../../../lib/finance/liquidity-position.mjs';
+
+const HORIZONS = [['6', '6 meses'], ['12', '12 meses'], ['24', '24 meses'], ['36', '36 meses']];
+const callout = (tone, text) => el('p', { class: `callout callout-${tone} compact` }, [icon(tone === 'warning' ? 'alert' : 'info', { size: 14 }), textSpan(text)]);
+const shockText = (value) => `CDI ${Number(value) > 0 ? '+' : ''}${String(value).replace('.', ',')} p.p.`;
+const names = (list, shown = 3) => (list.length > shown ? `${list.slice(0, shown).join(', ')} e mais ${list.length - shown}` : list.join(', '));
+
+/**
+ * @param {object} ctx
+ * @param {{ scope: ()=>object, entityLabel: (id:string)=>string, canWrite: ()=>boolean, saveRow: Function, openAlternatives: ()=>void }} options
+ */
+export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow, openAlternatives }) {
+  const out = el('div', { class: 'stack liq-out', 'aria-live': 'polite', 'data-testid': 'liquidity-result' });
+  const formSlot = el('div', { class: 'liq-side' });
+  let entity = null, asOf = null, turn = 0, controls = {}, events = null, horizon = '12', noInterest = [];
+
+  const text = (name, extra = {}) => (controls[name] = el('input', { class: 'input', name, type: 'text', autocomplete: 'off', ...extra }));
+  const amount = (name) => text(name, { inputmode: 'decimal', placeholder: 'Ex.: 400.000,00' });
+  const values = () => ({ horizon_months: horizon, ...Object.fromEntries(Object.entries(controls).map(([name, control]) => [name, control.value])) });
+
+  function eventsEditor(rows = []) {
+    const list = el('ul', { class: 'liq-events', role: 'list' });
+    const items = [];
+    const add = button('Adicionar', { size: 'sm', variant: 'ghost', iconName: 'plus', attrs: { 'aria-label': 'Adicionar recebimento ou gasto' }, onClick: () => { append(); items.at(-1).label.focus(); } });
+    const monthOptions = (select) => {
+      const kept = select.value;
+      select.replaceChildren(el('option', { value: '', text: 'Mês' }), ...planMonths(asOf, Number(horizon)).map((value) => el('option', { value, text: displayPeriod(value) })));
+      select.value = kept;
+      if (select.selectedIndex < 0) select.value = '';
+    };
+    const sync = () => { add.hidden = items.length >= LIQUIDITY_EVENTS_MAX; };
+    function append(row = {}) {
+      const n = items.length + 1;
+      const item = {
+        label: el('input', { class: 'input', type: 'text', maxlength: '120', autocomplete: 'off', 'aria-label': `Descrição ${n}`, placeholder: 'Ex.: 13º salário', value: row.label ?? '' }),
+        direction: el('select', { class: 'input', 'aria-label': `Sentido ${n}` }, [el('option', { value: 'out', text: 'Sai' }), el('option', { value: 'in', text: 'Entra' })]),
+        month: el('select', { class: 'input', 'aria-label': `Mês ${n}` }),
+        amount: el('input', { class: 'input', type: 'text', inputmode: 'decimal', autocomplete: 'off', 'aria-label': `Valor em reais ${n}`, placeholder: 'Valor (R$)', value: row.amount ?? '' })
+      };
+      monthOptions(item.month);
+      item.direction.value = row.direction === 'in' ? 'in' : 'out';
+      if (row.month) item.month.value = row.month;
+      const node = el('li', { class: 'liq-event' }, [item.label, iconButton('x', 'Remover este item', { onClick: () => {
+        items.splice(items.indexOf(item), 1); node.remove(); sync(); (items.at(-1)?.label ?? add).focus();
+      } }), el('div', { class: 'liq-event-row' }, [item.direction, item.month, item.amount])]);
+      items.push(item);
+      list.append(node);
+      sync();
+    }
+    for (const row of rows) append(row);
+    return { node: el('div', { class: 'liq-events-box' }, [list, add]), read: () => items.map((item) => ({ month: item.month.value, label: item.label.value, direction: item.direction.value, amount: item.amount.value })),
+      count: () => items.length, months: () => items.forEach((item) => monthOptions(item.month)) };
+  }
+
+  function paintForm(saved = {}) {
+    controls = {};
+    if (HORIZONS.some(([value]) => value === String(saved.horizon_months ?? ''))) horizon = String(saved.horizon_months);
+    events = eventsEditor(eventRows(saved));
+    const periods = el('div', { class: 'segmented liq-periods', role: 'group', 'aria-label': 'Período' }, HORIZONS.map(([value, label]) => el('button', { type: 'button', class: 'segment', 'aria-pressed': String(value === horizon), text: label, onclick: (event) => {
+      horizon = value;
+      for (const node of periods.children) node.setAttribute('aria-pressed', String(node === event.currentTarget));
+      events.months();
+      calculate();
+    } })));
+    const message = el('ul', { class: 'field-error alt-errors', role: 'alert', hidden: true });
+    const fold = (title, open, ...nodes) => el('details', { class: 'liq-fold', ...(open ? { open: '' } : {}) }, [el('summary', { text: title }), el('div', { class: 'liq-fields' }, nodes)]);
+    const cash = [
+      field({ label: 'Caixa na data de corte (R$)', control: amount('cash_brl') }), field({ label: 'De onde vem', control: text('cash_source', { placeholder: 'Ex.: saldo consolidado dos bancos' }) }),
+      field({ label: 'Entrada líquida por mês (R$)', control: amount('inflow_monthly_brl'), hint: 'Recebimentos menos despesas, antes da dívida. Vale a partir do mês seguinte.' }), field({ label: 'De onde vem', control: text('inflow_source', { placeholder: 'Ex.: orçamento aprovado' }) }),
+      field({ label: 'Quem conferiu as saídas', control: text('outflow_source', { placeholder: 'Ex.: tesouraria conferiu a lista' }), hint: 'Confirma que não falta nenhuma outra saída no período.' })
+    ];
+    // Só aparece quando alguma operação tem cronograma sem juros: antes disso o campo não muda nada.
+    const interest = field({ label: 'Outros juros por mês (R$)', control: amount('other_interest_monthly_brl'), className: 'liq-interest' });
+    interest.append(el('span', { class: 'field-hint', dataset: { role: 'interest-names' } }));
+    const minimum = field({ label: 'Caixa mínimo (R$)', control: amount('minimum_cash_brl'), hint: 'Mostra em que mês o saldo fica abaixo dele.' });
+    const shock = field({ label: 'Mudança no CDI (p.p.)', control: text('cdi_shock_pp', { inputmode: 'decimal', placeholder: 'Ex.: 2 ou -1' }), hint: 'Mostra o saldo com essa taxa ao lado das taxas atuais.' });
+    for (const [name, control] of Object.entries(controls)) if (saved[name] !== undefined) control.value = saved[name];
+    // O mesmo rótulo para duas fontes: quem usa leitor de tela ouve de qual valor se trata.
+    controls.cash_source.setAttribute('aria-label', 'De onde vem o caixa');
+    controls.inflow_source.setAttribute('aria-label', 'De onde vem a entrada por mês');
+    const form = el('form', { class: 'card liq-form', novalidate: 'novalidate', 'aria-label': 'Premissas de liquidez' }, [
+      el('div', { class: 'liq-form-head' }, [el('h3', { text: 'Premissas' }), periods]),
+      fold('Caixa e entradas', true, ...cash, interest, minimum),
+      fold('Recebimentos e gastos de um mês', events.count() > 0, mutedText('O que não se repete: bônus, imposto anual, venda de ativo, dividendo.'), events.node),
+      fold('Comparar com outra taxa', Boolean(saved.cdi_shock_pp), shock),
+      message, el('div', { class: 'form-actions' }, [button('Calcular o saldo', { type: 'submit', variant: 'primary', iconName: 'arrowRight' })])
+    ]);
+    onSubmit(form, async (event) => {
+      event.preventDefault();
+      await calculate({ message });
+      // Em uma coluna só, o plano fica abaixo do formulário: a tela desce até ele.
+      if (message.hidden && out.getBoundingClientRect().top > window.innerHeight * 0.6) out.scrollIntoView({ block: 'start' });
+    });
+    formSlot.replaceChildren(form);
+    syncInterest();
+  }
+
+  function syncInterest() {
+    const wrap = formSlot.querySelector('.liq-interest');
+    if (!wrap) return;
+    wrap.hidden = !noInterest.length && !controls.other_interest_monthly_brl.value;
+    wrap.querySelector('[data-role="interest-names"]').textContent = noInterest.length ? `Sem cálculo de juros: ${names(noInterest)}.` : 'Das operações só com cronograma de principal.';
+  }
+
+  async function calculate({ message = formSlot.querySelector('.alt-errors') } = {}) {
+    const s = scope();
+    const built = planArgs(values(), events.read());
+    const errors = [...(s.ok ? [] : s.errors), ...(built.errors ?? [])];
+    message.replaceChildren(...errors.map((line) => el('li', { text: line })));
+    message.hidden = !errors.length;
+    if (errors.length) { if (!out.children.length) out.replaceChildren(mutedText('Corrija as premissas para ver o plano.')); return; }
+    const mine = ++turn;
+    if (!out.querySelector('.liq-card')) out.replaceChildren(loading('Lendo as parcelas e calculando o serviço da dívida…'));
+    out.setAttribute('aria-busy', 'true');
+    try {
+      const query = new URLSearchParams({ organization_id: ctx.organization.id, legal_entity_id: s.entity, as_of: s.asOf });
+      const result = await ctx.send(`economic-scenarios/compare?${query}`, { kind: 'liquidity', args: built.args, declared: s.declared });
+      if (mine !== turn) return;
+      noInterest = result.plan?.coverage?.without_interest ?? [];
+      syncInterest();
+      out.replaceChildren(...render(result, built.args, s));
+    } catch (error) {
+      if (mine === turn) out.replaceChildren(errorState({ title: 'Não foi possível calcular a liquidez', error, onRetry: () => calculate() }));
+    } finally { if (mine === turn) out.removeAttribute('aria-busy'); }
+  }
+
+  const fact = (label, value, note, tone = null) => el('div', { class: `liq-fact${tone ? ` is-${tone}` : ''}` }, [el('dt', { text: label }), el('dd', {}, [el('strong', { text: value }), note ? el('span', { text: note }) : null].filter(Boolean))]);
+  function headline(plan) {
+    const debt = fact('Dívida no período', plan.known_total === null ? 'Sem vencimento conhecido' : brl(plan.known_total), plan.peak ? `Mais pesado: ${displayPeriod(plan.peak.month)}, ${brl(plan.peak.amount)}` : null);
+    if (!plan.base) return [fact('Dívida no período', plan.known_total === null ? 'Sem vencimento conhecido' : brl(plan.known_total), `Em ${plural(plan.months.filter((row) => row.due !== null).length, 'mês com parcela', 'meses com parcela')}`),
+      ...(plan.peak ? [fact('Mês mais pesado', brl(plan.peak.amount), `em ${displayPeriod(plan.peak.month)}`)] : [])];
+    const { base, stressed } = plan;
+    const last = plan.months.at(-1).month;
+    const low = base.first_negative_month ? 'danger' : base.below_minimum ? 'warning' : null;
+    return [
+      fact('Menor saldo', brl(base.lowest.balance), `em ${displayPeriod(base.lowest.month)}${stressed ? `; com ${shockText(stressed.cdi_shock_pp)}, ${brl(stressed.lowest.balance)}` : ''}`, low),
+      plan.minimum_cash === null ? fact('Abaixo de zero', base.first_negative_month ? displayPeriod(base.first_negative_month) : 'Em nenhum mês', 'Informe um caixa mínimo para comparar com ele', base.first_negative_month ? 'danger' : null)
+        : base.below_minimum ? fact('Abaixo do mínimo', brl(base.below_minimum), `primeira vez em ${displayPeriod(base.first_month_below_minimum)}; mínimo de ${brl(plan.minimum_cash)}`, low)
+          : fact('Caixa mínimo', 'Mantido', `${brl(plan.minimum_cash)} em todo o período`),
+      fact('Saldo no fim', brl(base.closing), `em ${displayPeriod(last)}${stressed ? `; com ${shockText(stressed.cdi_shock_pp)}, ${brl(stressed.closing)}` : ''}`),
+      debt
+    ];
+  }
+
+  function chart(plan) {
+    const xs = plan.months.map((row) => row.month);
+    const line = (label, pick, extra = {}) => ({ label, points: xs.map((x, i) => ({ x, y: Number(pick(plan.months[i])) })), ...extra });
+    if (plan.base) {
+      return renderBlock({ type: 'chart', title: 'Saldo de caixa no fim de cada mês', kind: 'line', unit: 'BRL', series: [line('Taxas atuais', (row) => row.balance),
+        ...(plan.stressed ? [line(shockText(plan.stressed.cdi_shock_pp), (row) => row.stressed_balance)] : []),
+        ...(plan.minimum_cash === null ? [] : [line('Caixa mínimo', () => plan.minimum_cash, { reference: true })])] });
+    }
+    const bar = (label, key) => ({ label, points: plan.months.map((row) => ({ x: row.month, y: row[key] === null ? null : Number(row[key]) })) });
+    return renderBlock({ type: 'chart', title: 'O que a dívida leva em cada mês', kind: 'bar', stacked: true, unit: 'BRL', series: [bar('Principal', 'principal'), bar('Juros', 'interest')] });
+  }
+
+  function monthsTable(plan, s) {
+    const computed = Boolean(plan.base), stressed = Boolean(plan.stressed);
+    // Mês com juros sem cálculo soma só o que se conhece: o nome da coluna diz isso uma vez.
+    const result = computed ? 'Saldo no fim' : plan.months.some((row) => row.complete === false) ? 'Total conhecido' : 'Total';
+    const money = (value, empty = '—') => textSpan(value === null || value === undefined ? empty : brl(value));
+    // Com saldo, a dívida ocupa uma coluna só: o saldo do mês precisa caber na tela sem rolar.
+    const columns = ['Mês', ...(computed ? ['Entradas', 'Dívida'] : ['Principal', 'Juros']), result, ...(stressed ? [shockText(plan.stressed.cdi_shock_pp)] : [])];
+    const cell = (label, content, { empty = false, className = '' } = {}) => el('td', { class: `num ${className}`.trim(), 'data-label': label, ...(empty ? { 'data-empty': '' } : {}) }, content);
+    const rows = plan.months.map((row) => {
+      const lowest = computed && row.month === plan.base.lowest.month;
+      const net = [Number(row.event_in) ? `+${brl(row.event_in)}` : null, Number(row.event_out) ? `−${brl(row.event_out)}` : null].filter(Boolean).join(' ');
+      const missing = row.complete === false && row.interest === null;
+      const cells = [
+        el('td', { class: 'cell-primary liq-month', 'data-label': 'Mês' }, [el('a', { href: ctx.href(`/finance/calendar.html?entidade=${encodeURIComponent(s.entity)}&mes=${row.month}`), text: displayPeriod(row.month) }), lowest ? tag('Menor saldo', Number(row.balance) < 0 ? 'danger' : 'neutral') : null].filter(Boolean)),
+        ...(computed ? [
+          cell('Entradas', [money(row.inflow), net ? el('span', { class: 'cell-sub muted small liq-note', text: `${net} ${row.events.join(', ')}` }) : null].filter(Boolean), { empty: row.inflow === null && !net }),
+          cell('Dívida', [money(row.due), Number(row.interest) ? el('span', { class: 'cell-sub muted small', text: `juros ${brl(row.interest)}` }) : null].filter(Boolean), { empty: row.due === null })
+        ] : [cell('Principal', money(row.principal), { empty: row.principal === null }), cell('Juros', missing ? el('span', { class: 'muted', text: 'Não calculados' }) : money(row.interest), { empty: row.interest === null && !missing })]),
+        cell(result, money(computed ? row.balance : row.due), { className: `liq-balance${computed && Number(row.balance) < 0 ? ' is-negative' : ''}` }),
+        ...(stressed ? [cell(columns.at(-1), money(row.stressed_balance), { className: Number(row.stressed_balance) < 0 ? 'is-negative' : '' })] : [])
+      ];
+      return el('tr', lowest ? { class: 'is-lowest' } : {}, cells);
+    });
+    return el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact liq-table', 'aria-label': 'Plano mês a mês' }, [
+      el('thead', {}, el('tr', {}, columns.map((label, i) => el('th', { scope: 'col', class: i ? 'num' : '', text: label })))), el('tbody', {}, rows)]));
+  }
+
+  function render(result, args, s) {
+    const plan = result.plan;
+    if (result.status !== 'calculated' || !plan) return [callout('warning', scenarioRefusalText(result.reason))];
+    if (!plan.months.length) return [...result.blocks.map(renderBlock), linkButton('Abrir a carteira de dívida', ctx.href('/finance/portfolio.html'), { variant: 'secondary', size: 'sm' })];
+    const first = displayPeriod(plan.months[0].month), last = displayPeriod(plan.months.at(-1).month);
+    const { coverage } = plan;
+    // Primeiro o que a pessoa escreve aqui; o que depende do cadastro leva à tela que resolve.
+    const lines = [...new Set(plan.missing.map((reason) => missingText(reason, coverage)))].map((line) => [line, /^(cronograma|condições)/.test(line)]).sort((a, b) => a[1] - b[1]);
+    const missing = lines.length ? el('div', { class: 'liq-missing', role: 'note' }, [el('strong', { text: 'Para ver o saldo de caixa, falta:' }),
+      el('ul', {}, lines.map(([line, record]) => el('li', {}, [textSpan(line), record ? el('span', {}, [textSpan('. '), el('a', { href: ctx.href(`/finance/data-quality.html?entidade=${encodeURIComponent(s.entity)}`), text: 'Completar o registro' })]) : null].filter(Boolean))))]) : null;
+    // A pessoa pediu a comparação: se ela não saiu, o motivo fica à vista.
+    const noShock = (result.coverage_gaps ?? []).find((gap) => gap.startsWith('choque no CDI não aplicado')) ?? null;
+    const outside = [
+      ...coverage.not_covered.map((name) => `${name}: sem cronograma nem cálculo de serviço.`), ...coverage.other_currency.map((row) => `${row.operation}: parcelas em ${row.currency}, fora do saldo em reais.`),
+      ...(coverage.due_by_cutoff ? [`${plural(coverage.due_by_cutoff, 'parcela com data até o corte ficou', 'parcelas com data até o corte ficaram')} fora: confira se já saiu do caixa declarado.`] : []),
+      ...(result.coverage_gaps ?? []).filter((gap) => gap !== noShock && !plan.missing.includes(gap) && ![...coverage.not_covered, ...coverage.other_currency.map((row) => row.operation), 'juros não calculados'].some((name) => gap.startsWith(name))).map(pluralText)
+    ];
+    const details = el('details', { class: 'eco-details' }, [el('summary', { text: outside.length ? `O que ficou fora e as fontes (${outside.length + result.sources.length})` : `Fontes (${result.sources.length})` }),
+      outside.length ? el('ul', { class: 'impact-list', role: 'list' }, outside.map((line) => el('li', { text: line }))) : null,
+      el('ul', { class: 'impact-list', role: 'list' }, result.sources.map((source) => el('li', {}, [basisTag(source.basis), ' ', source.href?.startsWith('/finance/') ? el('a', { href: source.href, text: source.label }) : textSpan(source.label)])))].filter(Boolean));
+    const tight = plan.base && (plan.base.first_negative_month || plan.base.below_minimum);
+    const actions = el('div', { class: 'liq-actions' }, [
+      linkButton('Ver as parcelas no calendário', ctx.href(`/finance/calendar.html?entidade=${encodeURIComponent(s.entity)}`), { variant: 'ghost', size: 'sm', iconName: 'calendar' }),
+      button(tight ? 'Estudar prazo ou amortização' : 'Estudar alternativas de estrutura', { variant: 'ghost', size: 'sm', iconName: 'layers', onClick: openAlternatives })
+    ]);
+    return [
+      card({ className: 'liq-card', headingLevel: 3, title: plan.base ? 'Saldo de caixa por mês' : 'O que a dívida leva do caixa',
+        subtitle: `${entityLabel(s.entity)} · ${first} a ${last} · corte em ${formatDate(result.as_of)} · nada foi gravado`,
+        body: [el('dl', { class: 'liq-facts' }, headline(plan)), missing, noShock ? callout('warning', `${noShock.charAt(0).toUpperCase()}${noShock.slice(1)}.`) : null, chart(plan), plan.base ? mutedText('Saldo sob as suas premissas. Não é previsão de caixa, um saldo negativo não prova necessidade de captação e limite contratado não é caixa.') : null].filter(Boolean) }),
+      card({ className: 'liq-card', headingLevel: 3, title: 'Mês a mês', body: [monthsTable(plan, s), actions, details] }),
+      plan.base && canWrite() ? el('section', { class: 'card liq-save', 'aria-label': 'Guardar o plano' }, saveRow('liquidity', [{ tool: 'project_liquidity_position', args }], s)) : null
+    ].filter(Boolean);
+  }
+
+  /** Entidade nova começa sem premissas: caixa e entradas são de uma empresa só. Data nova mantém o que foi digitado. */
+  function refresh() {
+    const s = scope();
+    if (!s.entity || !s.asOf || s.entity === entity && s.asOf === asOf) return;
+    const other = s.entity !== entity;
+    entity = s.entity; asOf = s.asOf;
+    if (other || !controls.cash_brl) { noInterest = []; out.replaceChildren(); paintForm(); calculate(); return; }
+    events.months();
+    if (!controls.cash_brl.value) { calculate(); return; }
+    turn += 1;
+    out.replaceChildren(callout('warning', 'A data de corte mudou. Confira se o caixa informado é o dessa data e calcule de novo.'));
+  }
+
+  return {
+    refresh,
+    /** Cenário guardado de volta às premissas, recalculado com os registros de hoje. */
+    reopen(saved) {
+      const s = scope();
+      entity = s.entity; asOf = s.asOf; noInterest = [];
+      out.replaceChildren();
+      paintForm(saved.form.values);
+      formSlot.prepend(callout('info', `Premissas de “${saved.title}”, guardadas com corte em ${formatDate(saved.as_of)}. O plano usa os registros da data de corte acima.`));
+      calculate();
+    },
+    node: el('div', { class: 'stack scenario-pane' }, [mutedText('O que a dívida leva do caixa em cada mês e, com as suas premissas, quanto sobra. Cenário é hipótese, não previsão.'), el('div', { class: 'liq-layout' }, [formSlot, out])])
+  };
+}

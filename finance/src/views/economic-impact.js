@@ -12,6 +12,7 @@ import { scenarioJourneyPanel } from './economic-scenario-journey.js';
 import { scenarioFactorsPanel } from './economic-scenarios.js';
 import { savedScenariosPanel } from './economic-saved-scenarios.js';
 import { debtAlternativesPanel } from './debt-alternatives.js';
+import { liquidityPlanPanel } from './liquidity-plan.js';
 import { canPropose } from '../../../lib/finance/economic-mission-copy.mjs';
 import {
   IMPACT_BOUNDARY, CALCULATION_COPY, PREMISE_SYSTEMS, baselineReasonText, exposureReasonText, covenantReasonText,
@@ -238,11 +239,19 @@ export async function economicImpact(ctx) {
     entityLabel: (id) => entityName(entities, id), canWrite: () => canPropose(ctx.viewer?.role), scope: sharedScope, saveRow: factorsPanel.saveRow,
     declareSchedule: () => { workbench.select('juros', { focus: true }); if (!lastScope || lastScope.entity !== entitySelect.value) calculate(); }
   });
-  let alternativesOpen = false;
+  const liquidity = liquidityPlanPanel(ctx, {
+    entityLabel: (id) => entityName(entities, id), canWrite: () => canPropose(ctx.viewer?.role), scope: sharedScope, saveRow: factorsPanel.saveRow,
+    openAlternatives: () => workbench.select('alternativas', { focus: true })
+  });
+  let alternativesOpen = false, liquidityOpen = false;
+  // Cada tipo de cenário volta para a aba que sabe editá-lo.
+  const OWN_TAB = { alternatives: ['alternativas', alternatives], liquidity: ['liquidez', liquidity] };
   const reopenSaved = (item) => {
-    const own = item.form.kind === 'alternatives';
-    workbench.select(own ? 'alternativas' : 'fatores');
-    return own ? alternatives.reopen(item) : factorsPanel.reopen(item);
+    const [tab, panel] = OWN_TAB[item.form.kind] ?? ['fatores', factorsPanel];
+    // As premissas guardadas entram antes de a aba abrir: ela não calcula o plano vazio antes do guardado.
+    if (tab === 'liquidez') panel.reopen(item);
+    workbench.select(tab);
+    if (tab !== 'liquidez') panel.reopen(item);
   };
   // Cenários guardados da entidade: comparar lado a lado e levar as hipóteses de volta ao formulário.
   const saved = savedScenariosPanel(ctx, {
@@ -250,8 +259,8 @@ export async function economicImpact(ctx) {
     reopen: reopenSaved
   });
   let savedOpen = false;
-  entitySelect.addEventListener('change', () => { factorsPanel.refresh(); if (savedOpen) saved.refresh(); if (alternativesOpen) alternatives.refresh(); });
-  asOf.addEventListener('change', () => { factorsPanel.refresh(); if (alternativesOpen) alternatives.refresh(); });
+  entitySelect.addEventListener('change', () => { factorsPanel.refresh(); if (savedOpen) saved.refresh(); if (alternativesOpen) alternatives.refresh(); if (liquidityOpen) liquidity.refresh(); });
+  asOf.addEventListener('change', () => { factorsPanel.refresh(); if (alternativesOpen) alternatives.refresh(); if (liquidityOpen) liquidity.refresh(); });
 
   function comparisonTable(rows, base, withPremises) {
     const cell = (text, label) => [text, { 'data-label': label }];
@@ -614,12 +623,13 @@ export async function economicImpact(ctx) {
   const workbench = tabs([
     { id: 'juros', label: 'Juros (CDI)', render: () => pane('Efeito de um choque no CDI sobre o serviço da dívida. Calcular não grava dados; propor uma missão grava.', form, journey.node, results, missions.nodes.propose) },
     { id: 'fatores', label: 'Vários fatores', render: () => factorsPanel.node },
+    { id: 'liquidez', label: 'Liquidez', render: () => { liquidityOpen = true; liquidity.refresh(); return liquidity.node; } },
     { id: 'alternativas', label: 'Alternativas', render: () => { alternativesOpen = true; alternatives.refresh(); return alternatives.node; } },
     { id: 'choques', label: 'Comparar choques', render: () => pane('Vários choques lado a lado. Sem modelo de IA: os valores vêm do mesmo motor da leitura.', compareForm, compareOut) },
     { id: 'guardados', label: 'Guardados', render: () => { savedOpen = true; saved.refresh(); return saved.node; } },
     { id: 'historico', label: 'Ciclo histórico', render: () => { loadEpisodes(); return pane('Um evento que aconteceu, aplicado à dívida registrada hoje. Observado, declarado, simulado e realizado aparecem separados.', ...replayBody); } },
     { id: 'monitoramento', label: 'Monitoramento', render: () => { monitorOpen = true; loadMonitor(); return el('div', { class: 'stack' }, [monitor, missions.nodes.authorization]); } }
-  ], { label: 'Tipo de análise', initial: new URLSearchParams(location.search).has('reabrir') ? 'guardados' : new URLSearchParams(location.search).has('operacao') ? 'alternativas' : isScenarioKind(new URLSearchParams(location.search).get('cenario')) ? 'fatores' : 'juros' });
+  ], { label: 'Tipo de análise', initial: new URLSearchParams(location.search).has('reabrir') ? 'guardados' : new URLSearchParams(location.search).has('operacao') ? 'alternativas' : new URLSearchParams(location.search).get('cenario') === 'liquidity' ? 'liquidez' : isScenarioKind(new URLSearchParams(location.search).get('cenario')) ? 'fatores' : 'juros' });
   root.append(scopeBar, workbench.node, missions.nodes.list);
   journey.onEntity(entitySelect.value);
   shock.addEventListener('input', () => journey.onShock(shock.value));

@@ -69,3 +69,28 @@ test('valor que a pessoa não escreveu, corte passado e argumento fora do contra
   assert.equal(validate({}).success, true, 'sem premissas devolve só o calendário');
   for (const bad of [{ ...INPUT, cash_source: undefined }, { cash_brl: 1 }, { cash_brl: -1, cash_source: 'Saldo dos bancos' }, { ...INPUT, horizon_months: 37 }, { ...INPUT, cash_source: 'curta' }, { ...INPUT, outflow_source: '<b>conferido</b>' }, { ...INPUT, cdi_shock_pp: 'x' }]) assert.equal(validate(bad).success, false, JSON.stringify(bad));
 });
+
+test('recebimento e gasto de um mês: valor, descrição e mês são da pessoa', async () => {
+  onlyCdi();
+  const month = next(3).slice(0, 7), events = [{ month, label: 'Bônus anual', outflow_brl: 250000 }];
+  const base = await run(INPUT), result = await run({ ...INPUT, events });
+  assert.equal(result.error, undefined);
+  const cents = (value) => BigInt(value.replace('.', ''));
+  assert.equal(cents(base.data.position.closing) - cents(result.data.position.closing), 25000000n);
+  const listed = result.blocks.find((b) => b.title === 'Recebimentos e gastos informados');
+  assert.equal(listed.basis, 'declared');
+  assert.deepEqual(listed.rows.map((r) => [r.label, r.inflow]), [['Bônus anual', '—']]);
+  assert.ok(!base.blocks.some((b) => b.title === 'Recebimentos e gastos informados'));
+
+  const names = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  const said = (tail) => [`${JSON.stringify(INPUT)} Bônus anual de 250000 ${tail}`];
+  const [year, number] = month.split('-');
+  for (const tail of [`em ${names[Number(number) - 1]}`, `em ${number}/${year}`, `em ${month}`]) assert.equal((await run({ ...INPUT, events }, said(tail))).error, undefined, tail);
+  assert.equal((await run({ ...INPUT, events }, said(''))).error, 'assumption_not_declared', 'mês não escrito não é presumido');
+  assert.equal((await run({ ...INPUT, events: [{ ...events[0], outflow_brl: 260000 }] }, said(`em ${month}`))).error, 'assumption_not_declared');
+  assert.equal((await run({ ...INPUT, events: [{ ...events[0], label: 'Dividendo' }] }, said(`em ${month}`))).error, 'assumption_not_declared');
+  // "maior" não é maio.
+  const may = `${Number(TODAY.slice(5, 7)) < 5 ? TODAY.slice(0, 4) : Number(TODAY.slice(0, 4)) + 1}-05`;
+  assert.equal((await run({ ...INPUT, events: [{ ...events[0], month: may }] }, said('no maior mês'))).error, 'assumption_not_declared');
+  assert.equal((await run({ ...INPUT, events: [{ ...events[0], month: '2020-01' }] }, said('em janeiro'))).error, 'event_outside_horizon');
+});
