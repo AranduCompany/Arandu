@@ -184,7 +184,7 @@ test('app real: sem sessão o portal exige login e nunca cai na demonstração',
   const stored = await page.evaluate(() => Object.keys(localStorage));
   expect(stored.filter((key) => key.startsWith('arandu_demo') || key.startsWith('arandu-finance-draft'))).toEqual([]);
   expect(requests.filter((url) => /engine-|demo\//.test(url))).toEqual([]);
-  expect(requests.some((url) => url.includes('/api/finance/organizations'))).toBe(true);
+  expect(requests.some((url) => url.includes('/api/finance/workspace'))).toBe(true);
 });
 
 test('app real: /demo não existe no build publicado', async ({ page }) => {
