@@ -58,7 +58,7 @@ const STEP_LABELS = {
   list_economic_missions: 'Consultando missões e decisões', prepare_mission_proposal: 'Preparando a missão para revisão', read_financial: 'Consultando registros financeiros',
   contract_terms: 'Recuperando termos do contrato', contracts_expiring: 'Consultando vencimentos de contratos',
   get_financial_costs: 'Consultando custos financeiros observados', get_realized_payments: 'Consultando pagamentos realizados', get_financial_performance: 'Comparando o custo pago entre períodos',
-  get_payment_divergences: 'Conferindo pagamentos contra o cronograma', get_liquidity_commitments: 'Consultando compromissos futuros', compare_covenant_ebitda: 'Calculando a sensibilidade do covenant ao EBITDA',
+  get_payment_divergences: 'Conferindo pagamentos contra o cronograma', get_liquidity_commitments: 'Consultando compromissos futuros', project_liquidity_position: 'Montando o calendário de liquidez', compare_covenant_ebitda: 'Calculando a sensibilidade do covenant ao EBITDA',
   get_fx_exposures: 'Consultando exposições em dólar', compare_fx_scenarios: 'Comparando cenários cambiais', get_capital_structure: 'Analisando a estrutura de capital',
   get_projected_debt_service: 'Projetando o serviço da dívida', get_debt_service_profile: 'Consultando o principal a vencer', get_ipca_exposures: 'Consultando exposições ao IPCA',
   compare_ipca_scenarios: 'Comparando cenários de IPCA', compare_multifactor_scenarios: 'Comparando cenários de CDI e IPCA', compare_composite_scenarios: 'Organizando cenários compostos por canal'

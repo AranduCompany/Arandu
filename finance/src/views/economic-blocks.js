@@ -52,8 +52,10 @@ function chartBlock(block) {
     root.append(svg('line', { x1: pad.l, x2: W - pad.r, y1: y(v), y2: y(v), class: 'eco-grid' }));
     const label = svg('text', { x: pad.l - 6, y: y(v) + 4, 'text-anchor': 'end', class: 'eco-axis' }); label.textContent = compactBrl(v); root.append(label);
   }
+  // Série que cruza o zero (saldo de caixa) mostra onde ele está.
+  if (block.kind !== 'bar' && min < 0 && max > 0) root.append(svg('line', { x1: pad.l, x2: W - pad.r, y1: y(0), y2: y(0), class: 'eco-zero' }));
   const step = Math.max(1, Math.ceil(xs.length / 6));
-  xs.forEach((value, i) => { if (i % step === 0) { const t = svg('text', { x: x(i), y: H - 8, 'text-anchor': 'middle', class: 'eco-axis' }); t.textContent = String(displayPeriod(value)).slice(0, 10); root.append(t); } });
+  xs.forEach((value, i) => { if (i % step === 0) { const edge = block.kind !== 'bar' && i > 0 && i === xs.length - 1; const t = svg('text', { x: x(i), y: H - 8, 'text-anchor': edge ? 'end' : 'middle', class: 'eco-axis' }); t.textContent = String(displayPeriod(value)).slice(0, 10); root.append(t); } });
   if (block.kind === 'bar') {
     const bw = Math.max(6, Math.min(36, (W - pad.l - pad.r) / (xs.length * (series.length + 1))));
     series.forEach((s, si) => s.points.forEach((p, i) => root.append(svg('rect', { x: x(i) - (bw * series.length) / 2 + si * bw, y: y(Math.max(p.y, 0)), width: bw - 2, height: Math.abs(y(p.y) - y(0)), class: `eco-bar eco-s${si % 3}` }))));

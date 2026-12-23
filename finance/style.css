@@ -1672,6 +1672,8 @@ a.eco-source:hover{background:var(--surface-hover)}
 .eco-chart{margin:0;display:grid;gap:var(--s2)}
 .eco-chart-svg{width:100%;height:auto;max-height:240px}
 .eco-grid{stroke:var(--border);stroke-width:1}
+.eco-zero{stroke:var(--text-muted);stroke-width:1}
+.eco-line.eco-s1{stroke-dasharray:6 4}
 .eco-axis{font-size:10px;fill:var(--text-muted)}
 .eco-line{stroke-width:2}
 .eco-s0{stroke:var(--accent);fill:var(--accent);background:var(--accent)}

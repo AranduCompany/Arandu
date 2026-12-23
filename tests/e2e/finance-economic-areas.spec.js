@@ -238,10 +238,12 @@ test('Visão do Twin: vencimentos por prazo, covenants, custos e cobertura da en
   await expect(page.getByRole('link', { name: 'Ver missões' })).toHaveAttribute('href', `/finance/missions.html?entidade=${ENT2}`);
   await page.getByRole('tab', { name: 'Covenants' }).click();
   await expect(page.getByText('Covenants não lidos')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Simular o EBITDA' })).toHaveAttribute('href', `/finance/economic-impact.html?entidade=${ENT2}&cenario=covenant`);
   await page.getByRole('tab', { name: 'Custos pagos' }).click();
   await expect(page.getByText('Ausência de lançamento não é custo zero.')).toBeVisible();
   await page.getByRole('tab', { name: 'Vencimentos' }).click();
   await expect(page.getByTestId('twin-unallocated')).toContainText('sem vencimento final nem cronograma registrado');
+  await expect(page.getByRole('link', { name: 'Simular o saldo de caixa' })).toHaveAttribute('href', `/finance/economic-impact.html?entidade=${ENT2}&cenario=liquidity`);
 });
 
 test('Visão do Twin: estrutura que falha mostra erro com nova tentativa, sem número', async ({ page }) => {

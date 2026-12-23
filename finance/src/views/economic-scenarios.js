@@ -1,4 +1,4 @@
-// Outros fatores na página Cenários (ARA-51): IPCA, câmbio, juros com inflação, EBITDA e condições de crédito, sem modelo de
+// Outros fatores na página Cenários (ARA-51): IPCA, câmbio, juros com inflação, EBITDA, liquidez e condições de crédito, sem modelo de
 // IA. A pessoa declara as hipóteses, o servidor calcula com o motor de cada fator e a tela desenha os blocos devolvidos.
 // Calcular não grava. Guardar cria uma investigação, em que o servidor refaz a conta.
 import { el, icon, formatDate, textSpan } from '../core.js';
@@ -6,7 +6,7 @@ import { button, card, emptyState, errorState, field, linkButton, loading, muted
 import { renderBlock, basisTag } from './economic-blocks.js';
 import { paramFields } from './economic-param-form.js';
 import { combinedForm, renderCombined } from './economic-combined-scenario.js';
-import { SCENARIO_KINDS, scenarioApplicable, scenarioRefusalText } from '../../../lib/finance/economic-scenario-kinds.mjs';
+import { SCENARIO_KINDS, isScenarioKind, scenarioApplicable, scenarioRefusalText } from '../../../lib/finance/economic-scenario-kinds.mjs';
 import { investigationHref } from '../../../lib/finance/economic-mission-copy.mjs';
 
 const SOURCE_SHOWN = 8;
@@ -151,7 +151,14 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite }) {
   paintForm();
   return {
     refresh,
-    node: card({ title: 'Outros fatores', subtitle: 'Juros, inflação, câmbio, EBITDA e condições de crédito, com a entidade e a data escolhidas acima. Cenário é hipótese, não previsão.',
+    /** Link de outra tela (`?cenario=`): abre no tipo pedido, se ele existe. */
+    open(kind) {
+      if (!isScenarioKind(kind)) return;
+      kindSelect.value = kind;
+      paintForm();
+      requestAnimationFrame(() => kindSelect.scrollIntoView({ block: 'center' }));
+    },
+    node: card({ title: 'Outros fatores', subtitle: 'Juros, inflação, câmbio, EBITDA, liquidez e condições de crédito, com a entidade e a data escolhidas acima. Cenário é hipótese, não previsão.',
       body: el('div', { class: 'stack' }, [el('div', { class: 'impact-form-grid' }, [field({ label: 'Tipo de cenário', control: kindSelect })]), about, formSlot, out]) })
   };
 }

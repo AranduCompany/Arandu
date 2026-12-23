@@ -481,3 +481,43 @@ test('cenário combinado: só pergunta o que a entidade tem e avisa quando guard
   await page.getByRole('button',{name:'Guardar como investigação'}).click();
   await expect(page.getByTestId('scenario-result')).toContainText('A investigação foi criada com 1 de 2 cálculos');
 });
+
+const liquidityAnswer={kind:'liquidity',as_of:'2026-06-30',status:'calculated',reason:null,coverage:'declared_premises',coverage_gaps:['tarifas não são projetadas'],
+  blocks:[
+    {type:'table',title:'Saldo de caixa sob as suas premissas',basis:'simulated',columns:[{key:'scenario',label:'Cenário'},{key:'lowest',label:'Menor saldo',align:'end'},{key:'when',label:'Mês do menor saldo'},{key:'closing',label:'Saldo no fim',align:'end'},{key:'negative',label:'Primeiro mês abaixo de zero'}],
+      rows:[{scenario:'Taxas atuais',lowest:'R$ 150.000,00',when:'agosto de 2026',closing:'R$ 700.000,00',negative:'Nenhum no período'},{scenario:'CDI +2 p.p.',lowest:'-R$ 20.000,00',when:'agosto de 2026',closing:'R$ 520.000,00',negative:'agosto de 2026'}]},
+    {type:'chart',title:'Saldo de caixa por mês',kind:'line',unit:'BRL',basis:'simulated',series:[{label:'Taxas atuais',points:[{x:'2026-07',y:900000},{x:'2026-08',y:150000},{x:'2026-09',y:700000}]},{label:'CDI +2 p.p.',points:[{x:'2026-07',y:840000},{x:'2026-08',y:-20000},{x:'2026-09',y:520000}]}],note:'Caixa e entradas são valores seus; o serviço da dívida vem dos registros. Não é previsão de caixa.'},
+    {type:'table',title:'Calendário da dívida em reais',basis:'simulated',columns:[{key:'month',label:'Mês'},{key:'principal',label:'Principal',align:'end'},{key:'interest',label:'Juros',align:'end'},{key:'total',label:'Total conhecido',align:'end'},{key:'balance',label:'Saldo de caixa',align:'end'}],
+      rows:[{month:'2026-07',principal:'R$ 80.000,00',interest:'R$ 20.000,00',total:'R$ 100.000,00',balance:'R$ 900.000,00'},{month:'2026-08',principal:'R$ 1.200.000,00',interest:'R$ 50.000,00',total:'R$ 1.250.000,00',balance:'R$ 150.000,00'}]},
+    {type:'callout',tone:'info',text:'Saldo sob premissas suas. Um saldo negativo não prova necessidade de captação e limite contratado não é caixa.'}],
+  sources:[{source_id:'x',label:'Calendário de liquidez',basis:'simulated',href:'/finance/portfolio.html'}]};
+
+test('liquidez: caixa só entra com a fonte, o calendário mostra o mês mais apertado e guardar refaz a conta',async({page},info)=>{
+  const calls=await factorSetup(page,{answer:liquidityAnswer});
+  // Chega pelo link da aba Vencimentos do Twin, já no tipo certo.
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=liquidity`);
+  const form=page.getByRole('form',{name:'Cenário: Liquidez'});
+  await form.locator('[name=cash_brl]').fill('1.000.000,00');
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  await expect(form.getByRole('alert')).toContainText('Caixa na data de corte: informe também a fonte.');
+  expect(calls).toHaveLength(0);
+  await form.locator('[name=horizon_months]').selectOption('12');
+  await form.locator('[name=cash_source]').fill('Saldo dos bancos em 30/06');
+  await form.locator('[name=inflow_monthly_brl]').fill('500.000,00');
+  await form.locator('[name=inflow_source]').fill('Orçamento aprovado');
+  await form.locator('[name=outflow_source]').fill('Tesouraria conferiu a lista');
+  await form.locator('[name=cdi_shock_pp]').fill('2');
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  const out=page.getByTestId('scenario-result');
+  await expect(out.getByRole('table',{name:'Saldo de caixa sob as suas premissas'})).toContainText('-R$ 20.000,00');
+  await expect(out.getByRole('img',{name:'Saldo de caixa por mês'})).toBeVisible();
+  await expect(out).toContainText('não prova necessidade de captação');
+  expect(calls[0].body.args).toEqual({horizon_months:12,cash_brl:1000000,cash_source:'Saldo dos bancos em 30/06',inflow_monthly_brl:500000,inflow_source:'Orçamento aprovado',outflow_source:'Tesouraria conferiu a lista',cdi_shock_pp:'2'});
+  const text=await out.innerText();
+  expect(text).not.toMatch(UUID);expect(text).not.toMatch(/\d{4}-\d{2}\b|project_liquidity|declared_premises/);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+  if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/liquidez-${info.project.name}.png`});
+  await out.getByRole('button',{name:'Guardar como investigação'}).click();
+  await expect(out).toContainText('Investigação guardada');
+  expect(calls.at(-1).body).toMatchObject({tool:'project_liquidity_position',args:calls[0].body.args});
+});

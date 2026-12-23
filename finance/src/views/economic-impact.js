@@ -586,6 +586,7 @@ export async function economicImpact(ctx) {
   if (wantedMission && uuid.test(wantedMission) && entitySelect.value === wantedEntity) missions.openRequested(entitySelect.value, wantedMission.toLowerCase());
   else missions.onEntity(entitySelect.value);
   factorsPanel.refresh();
+  factorsPanel.open(entry.get('cenario'));
   results.replaceChildren(mutedText('Escolha o recorte e calcule para ver o impacto no serviço da dívida.'));
   return root;
 }
