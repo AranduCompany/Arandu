@@ -154,6 +154,7 @@ test('propor, aprovar a versão exibida, executar e ver o resultado verificado e
   await expect(history).toContainText('Proposta registrada');
   await expect(history).toContainText('Aprovada');
   await expect(history).toContainText('Resultado verificado e missão concluída');
+  await expect(done).toContainText('O plano exibido aqui é o mesmo que foi aprovado.');
 
   const text=await main.innerText();
   expect(text).not.toMatch(UUID);

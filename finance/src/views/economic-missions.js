@@ -8,6 +8,7 @@ import { card, button, field, emptyState, errorState, loading, mutedText, tag, o
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { outcomeRows } from '../../../lib/finance/economic-mission-outcome.mjs';
 import { reevaluationText } from '../../../lib/finance/economic-mission-reevaluation.mjs';
+import { missionTimeline, approvalComparison } from '../../../lib/finance/mission-timeline.mjs';
 import { operationsPanel } from './economic-operations.js';
 import {
   MISSION_BOUNDARY, missionStateLabel, missionStateTone, closedReasonText, proposeReasonText, eventLabel, confidenceText, alternativeLabel,
@@ -337,6 +338,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
       mission.decided_by ? ['Decidida por', `${who(ctx, mission.decided_by)} em ${formatDateTime(mission.decided_at)}`] : null,
       mission.decision_note ? ['Nota da decisão', mission.decision_note] : null,
       mission.approval_expires_at && ['approved', 'executing', 'verifying'].includes(mission.state) ? ['Aprovação vale até', formatDateTime(mission.approval_expires_at)] : null,
+      ...approvalComparison(mission),
       ['Ação autorizável', plan.action?.task_title ? `Criar a tarefa “${plan.action.task_title}”` : 'Não informada'],
       mission.evidence ? ['Resultado verificado', `Tarefa criada em ${formatDateTime(mission.evidence.task_created_at)} e conferida em ${formatDateTime(mission.evidence.verified_at)}`] : null
     ]));
@@ -397,11 +399,12 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
     slot.replaceChildren(loading('Carregando histórico…'));
     try {
       const detail = await ctx.api(`economic-missions?organization_id=${ctx.organization.id}&mission_id=${mission.id}`);
-      slot.replaceChildren(el('ol', { class: 'impact-list mission-history', 'aria-label': 'Histórico da missão' }, (detail.events || []).map((event) => el('li', {}, [
-        el('strong', { text: eventLabel(event.event_type) }),
-        textSpan(` · ${who(ctx, event.actor_id)} · ${formatDateTime(event.happened_at)}`),
-        event.metadata?.reason ? textSpan(` · ${closedReasonText(event.metadata.reason)}`) : null
-      ].filter(Boolean)))));
+      const rows = missionTimeline({ events: detail.events || [], followups: detail.followups, formatDateTime });
+      slot.replaceChildren(el('h3', { class: 'impact-subhead', text: 'Histórico da missão' }), rows.length
+        ? el('ol', { class: 'impact-list mission-history', 'aria-label': 'Histórico da missão' }, rows.map((row) => el('li', {}, [
+          el('strong', { text: row.title }), textSpan(` · ${row.automatic ? 'Sistema' : who(ctx, row.actor)} · ${formatDateTime(row.at)}`),
+          ...row.details.map((text) => mutedText(text))])))
+        : mutedText('Nenhum evento registrado para esta missão.'));
     } catch (error) { slot.replaceChildren(errorState({ title: 'Histórico indisponível', error, onRetry: () => loadHistory(mission, slot) })); }
   }
 
