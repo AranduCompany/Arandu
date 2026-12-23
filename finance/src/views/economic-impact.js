@@ -4,11 +4,12 @@
 // empresa são enviadas como premissas; nada aqui é valor contratual ou ação.
 
 import { el, icon, formatDate, formatDateTime, todayIso, textSpan } from '../core.js';
-import { card, button, linkButton, field, emptyState, errorState, loading, onSubmit, mutedText, tabs } from '../ui.js';
+import { card, button, toast, linkButton, field, emptyState, errorState, loading, onSubmit, mutedText, tabs } from '../ui.js';
 import { economicEntitySelect, loadEntities, entityName } from './entities.js';
 import { missionPanel } from './economic-missions.js';
 import { scenarioJourneyPanel } from './economic-scenario-journey.js';
 import { scenarioFactorsPanel } from './economic-scenarios.js';
+import { savedScenariosPanel } from './economic-saved-scenarios.js';
 import { canPropose } from '../../../lib/finance/economic-mission-copy.mjs';
 import {
   IMPACT_BOUNDARY, CALCULATION_COPY, PREMISE_SYSTEMS, baselineReasonText, exposureReasonText, covenantReasonText,
@@ -211,12 +212,17 @@ export async function economicImpact(ctx) {
       if (sequence !== comparison) return;
     }
     compareOut.replaceChildren(comparisonTable(rows, base, Boolean(declared.premises)));
+    // Guardar usa o motor de cenários de CDI, com os choques que calcularam (de dois a quatro).
+    const done = rows.filter((row) => row.result?.calculation?.status === 'calculated').map(({ value }) => ({ label: `CDI ${value.startsWith('-') ? '' : '+'}${value.replace('.', ',')} p.p.`, shock_pp: value }));
+    if (done.length >= 2 && canPropose(ctx.viewer?.role)) compareOut.append(factorsPanel.saveRow('combined', [{ tool: 'compare_cdi_scenarios', args: { scenarios: done } }],
+      { entity: base.entity, asOf: base.asOf, declared: { window_business_days: base.window, holidays: base.holidays, ...declared } }));
   }
   onSubmit(compareForm, (event) => { event.preventDefault(); return compare(); });
 
   // Outros fatores: mesmo recorte, janela, feriados e premissas da leitura de CDI.
   const factorsPanel = scenarioFactorsPanel(ctx, {
     entityLabel: (id) => entityName(entities, id), canWrite: () => canPropose(ctx.viewer?.role),
+    onSaved: () => saved.refresh(true), openSaved: () => workbench.select('guardados', { focus: true }),
     scope() {
       const base = readBase();
       const errors = base.ok ? [] : base.errors.filter((text) => !text.startsWith('Choque'));
@@ -226,7 +232,13 @@ export async function economicImpact(ctx) {
       return { ok: true, entity: entitySelect.value, asOf: asOf.value, declared: { window_business_days: window, holidays: declaredHolidays, ...(same ? { premises } : {}) } };
     }
   });
-  entitySelect.addEventListener('change', () => factorsPanel.refresh());
+  // Cenários guardados da entidade: comparar lado a lado e levar as hipóteses de volta ao formulário.
+  const saved = savedScenariosPanel(ctx, {
+    entity: () => entitySelect.value, start: () => workbench.select('fatores', { focus: true }),
+    reopen: (item) => { workbench.select('fatores'); factorsPanel.reopen(item); }
+  });
+  let savedOpen = false;
+  entitySelect.addEventListener('change', () => { factorsPanel.refresh(); if (savedOpen) saved.refresh(); });
   asOf.addEventListener('change', () => factorsPanel.refresh());
 
   function comparisonTable(rows, base, withPremises) {
@@ -573,9 +585,10 @@ export async function economicImpact(ctx) {
     { id: 'juros', label: 'Juros (CDI)', render: () => pane('Efeito de um choque no CDI sobre o serviço da dívida. Calcular não grava dados; propor uma missão grava.', form, journey.node, results, missions.nodes.propose) },
     { id: 'fatores', label: 'Vários fatores', render: () => factorsPanel.node },
     { id: 'choques', label: 'Comparar choques', render: () => pane('Vários choques lado a lado. Sem modelo de IA: os valores vêm do mesmo motor da leitura.', compareForm, compareOut) },
+    { id: 'guardados', label: 'Guardados', render: () => { savedOpen = true; saved.refresh(); return saved.node; } },
     { id: 'historico', label: 'Ciclo histórico', render: () => { loadEpisodes(); return pane('Um evento que aconteceu, aplicado à dívida registrada hoje. Observado, declarado, simulado e realizado aparecem separados.', ...replayBody); } },
     { id: 'monitoramento', label: 'Monitoramento', render: () => { monitorOpen = true; loadMonitor(); return el('div', { class: 'stack' }, [monitor, missions.nodes.authorization]); } }
-  ], { label: 'Tipo de análise', initial: isScenarioKind(new URLSearchParams(location.search).get('cenario')) ? 'fatores' : 'juros' });
+  ], { label: 'Tipo de análise', initial: new URLSearchParams(location.search).has('reabrir') ? 'guardados' : isScenarioKind(new URLSearchParams(location.search).get('cenario')) ? 'fatores' : 'juros' });
   root.append(scopeBar, workbench.node, missions.nodes.list);
   journey.onEntity(entitySelect.value);
   shock.addEventListener('input', () => journey.onShock(shock.value));
@@ -592,5 +605,14 @@ export async function economicImpact(ctx) {
   else missions.onEntity(entitySelect.value);
   factorsPanel.refresh();
   factorsPanel.open(entry.get('cenario'));
+  // Volta de uma investigação: as hipóteses dela já no formulário.
+  const wantedSaved = entry.get('reabrir');
+  if (wantedSaved && uuid.test(wantedSaved) && entitySelect.value === wantedEntity) {
+    saved.refresh().then((list) => {
+      const item = (list ?? []).find((row) => row.id === wantedSaved.toLowerCase());
+      if (item?.form) { workbench.select('fatores'); factorsPanel.reopen(item); }
+      else toast(item ? 'Este cenário reúne cálculos que não cabem em um formulário só. Abra a investigação para refazer cada um.' : 'O cenário do link não está entre os guardados desta entidade.', 'info');
+    });
+  }
   return root;
 }

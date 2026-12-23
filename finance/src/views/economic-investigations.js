@@ -5,7 +5,7 @@
 // Investigação não autoriza operação: decisão material continua humana, no fluxo de missões.
 
 import { el, icon, formatDate, formatDateTime, plural, textSpan } from '../core.js';
-import { card, button, field, emptyState, errorState, loading, tag, confirmDialog, promptDialog, toast, toastError, mutedText } from '../ui.js';
+import { card, button, linkButton, field, emptyState, errorState, loading, tag, confirmDialog, promptDialog, toast, toastError, mutedText } from '../ui.js';
 import { renderBlock, basisTag } from './economic-blocks.js';
 import {
   OBJECTIVE_LABEL, ACTION_LABEL, VERIFY_LABEL, toolLabel, objectiveLabel, stateLabel, statusLabel, planArgs, journeyTitle, journeyIdentity, journeyById, actionsFor, canRunNext, sufficiencyText,
@@ -15,6 +15,7 @@ import { hasParamForm } from '../../../lib/finance/economic-investigation-params
 import { paramFields } from './economic-param-form.js';
 import { buildEvidenceIndex, BASIS_ORDER, BASIS_GROUP_LABEL, methodologyLabel, stepRefs, evidenceSummaryText } from '../../../lib/finance/economic-evidence-index.mjs';
 import { eligibleToRun, runProgressText } from '../../../lib/finance/economic-investigation-run.mjs';
+import { SCENARIO_TOOLS, reopenScenarioHref } from '../../../lib/finance/saved-scenarios-copy.mjs';
 import { canPropose, thresholdFromForm, proposeReasonText, MISSION_BOUNDARY, missionHref, missionStateLabel } from '../../../lib/finance/economic-mission-copy.mjs';
 
 const RESOURCE = 'economic-investigations';
@@ -271,6 +272,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
     const actions = [
       ...actionsFor(info.state, { hasResult }).map((action) => button(ACTION_LABEL[action], { variant: action === 'cancel' ? 'ghost' : action === 'consolidate' ? 'primary' : 'secondary', onClick: () => transition(action) })),
       ...(info.state === 'open' ? [button('Usar premissas da conversa', { variant: 'ghost', onClick: adoptPremises })] : []),
+      ...(info.state !== 'cancelled' && steps.some((step) => SCENARIO_TOOLS.includes(step.tool)) ? [linkButton('Reabrir em Cenários', ctx.href(reopenScenarioHref(info)), { variant: 'secondary' })] : []),
       exportLink(),
       ...(info.state === 'consolidated' ? cfoLinks(info.id) : [])
     ];

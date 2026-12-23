@@ -180,6 +180,15 @@ export function tabs(items, { label, initial = null, onChange = null } = {}) {
   const panels = el('div', { class: 'tab-panels' });
   const buttons = [];
   const built = new Map();
+  // Em tela estreita a lista rola na horizontal: a aba ativa precisa estar à vista, também ao abrir por link.
+  const reveal = () => {
+    const active = buttons.find((tab) => tab.getAttribute('aria-selected') === 'true');
+    const scroller = list.parentElement;
+    if (!active || !scroller || scroller.scrollWidth <= scroller.clientWidth) return;
+    const box = scroller.getBoundingClientRect(), tab = active.getBoundingClientRect();
+    if (tab.left < box.left || tab.right > box.right) scroller.scrollLeft += tab.left - box.left - (box.width - tab.width) / 2;
+  };
+  if (typeof ResizeObserver === 'function') new ResizeObserver(reveal).observe(list);
   const select = (id, { focus = false, push = true } = {}) => {
     const item = items.find((entry) => entry.id === id) || items[0];
     for (const tab of buttons) {
@@ -189,6 +198,7 @@ export function tabs(items, { label, initial = null, onChange = null } = {}) {
       if (active && focus) tab.focus();
     }
     for (const panel of panels.children) panel.hidden = panel.dataset.tab !== item.id;
+    reveal();
     if (!built.has(item.id)) {
       const panel = [...panels.children].find((node) => node.dataset.tab === item.id);
       built.set(item.id, true);

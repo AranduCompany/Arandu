@@ -1,0 +1,111 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { combinedCalls } from '../../../lib/finance/economic-combined-scenario.mjs';
+import { compareSaved, describeSaved, formFrom, latestScenarioSteps, suggestedTitle } from '../../../lib/finance/saved-scenarios.mjs';
+
+const investigation = (extra = {}) => ({ id: 'a', title: 'Alta dos juros', state: 'open', as_of: '2026-12-23', updated_at: '2026-12-23T12:00:00Z', ...extra });
+const step = (tool, args, data, extra = {}) => ({ seq: 1, tool, args, status: 'ok', executed_at: '2026-12-23T12:00:00Z', result: { data }, ...extra });
+
+const rates = ({ base = '1000.00', delta = '50.00', label = 'Aperto', shock = '2' } = {}) => step('compare_multifactor_scenarios',
+  { scenarios: [{ label: 'Base', shock_pp: '0' }, { label, shock_pp: shock }] },
+  { channels: { cdi: true, ipca: false }, aggregation: null, channel_values: [
+    { label: 'Base', cdi_service: base, ipca_service: null, cdi_delta: '0.00', ipca_delta: null },
+    { label, cdi_service: String(Number(base) + Number(delta)), ipca_service: null, cdi_delta: delta, ipca_delta: null }] });
+const fx = ({ label = 'Aperto', rate = '6' } = {}) => step('compare_fx_scenarios', { scenarios: [{ label, rate }] },
+  { scenarios: [{ label: 'Base', balance_translation: { brl: '500.00', delta_vs_base_brl: '0.00' }, principal_cash_translation: null },
+    { label, balance_translation: { brl: '560.00', delta_vs_base_brl: '60.00' }, principal_cash_translation: null }] }, { seq: 2 });
+const ebitda = ({ shocks = [-10], declared = '100.00' } = {}) => step('compare_covenant_ebitda',
+  { covenant_title: 'Alavancagem', form: 'denominator_over_ebitda', ebitda_brl: 100, denominator_brl: 300, shocks_pct: shocks },
+  { covenant: { title: 'Alavancagem', operator: 'le', threshold: '3.5' }, premises: { ebitda: declared, denominator: '300.00' }, base: { ratio: '3.0000', headroom: '0.5', status: 'within_threshold' },
+    scenarios: shocks.map((s) => ({ shock_pct: String(s), ratio: '3.3333', headroom: '0.1', status: 'within_threshold' })) }, { seq: 3 });
+
+test('nome sugerido diz as hipóteses, não o tipo do formulário', () => {
+  assert.equal(suggestedTitle('combined', [rates(), fx()]), 'CDI +2 p.p., Dólar a R$ 6');
+  assert.equal(suggestedTitle('combined', [ebitda({ shocks: [-10, 5] })]), 'EBITDA −10% ou EBITDA +5%');
+  assert.equal(suggestedTitle('combined', [{ tool: 'compare_cdi_scenarios', args: { scenarios: [{ label: 'CDI -1 p.p.', shock_pp: '-1' }, { label: 'CDI +0,5 p.p.', shock_pp: '0.5' }] } }]), 'CDI -1 p.p. ou CDI +0,5 p.p.');
+  const long = Array.from({ length: 4 }, (_, i) => ({ label: `Nome ${i}`, ipca_annual_pct: `${i}.1234`, baseline: 'trailing_12m' }));
+  assert.ok(suggestedTitle('ipca', [{ tool: 'compare_ipca_scenarios', args: { scenarios: long } }]).length <= 120);
+});
+
+test('lista: hipóteses por alternativa, última execução de cada cálculo e o que ficou sem resultado', () => {
+  const old = rates({ shock: '1' });
+  const redone = { ...rates({ shock: '3' }), seq: 5 };
+  const failed = { ...fx(), seq: 6, status: 'no_coverage' };
+  const item = describeSaved(investigation(), [old, redone, failed, step('get_covenants', {}, {})]);
+  assert.deepEqual(item.columns.map((c) => [c.label, c.assumptions]), [['Aperto', ['CDI +3 p.p.', 'Dólar a R$ 6']]]);
+  assert.equal(item.kind, 'combined');
+  assert.deepEqual(item.not_calculated, ['Câmbio']);
+  assert.equal(latestScenarioSteps([redone, old])[0].seq, 5);
+});
+
+test('reabrir devolve ao formulário combinado as mesmas chamadas que foram guardadas', () => {
+  const input = { base: { ipca_annual_pct: '4,5' }, alternatives: [{ label: 'Aperto', shock_pp: '2', ipca_annual_pct: '6', rate: '6,10' }, { label: 'Alívio', cdi_pct: '9,5' }] };
+  const calls = combinedCalls(input).calls;
+  const { kind, values, note } = formFrom(latestScenarioSteps(calls.map((call, i) => ({ ...call, seq: i + 1 }))));
+  assert.equal(kind, 'combined');
+  assert.equal(note, null);
+  const again = { base: {}, alternatives: [{}, {}] };
+  for (const [name, value] of Object.entries(values)) {
+    const [group, a, b] = name.split('.');
+    if (group === 'alternatives') again.alternatives[Number(a)][b] = value; else again[group][a] = value;
+  }
+  assert.deepEqual(combinedCalls(again).calls, calls);
+});
+
+test('reabrir não inventa em qual alternativa estava o EBITDA e recusa base que o formulário não representa', () => {
+  assert.match(formFrom([rates(), ebitda()]).note, /EBITDA/);
+  assert.equal(formFrom([ebitda({ shocks: [-10, -20] })]).note, null);
+  const shifted = rates();
+  shifted.args.scenarios[0].shock_pp = '1';
+  assert.equal(formFrom([shifted]), null);
+  assert.equal(formFrom([rates(), step('project_liquidity_position', {}, {})]), null);
+  assert.deepEqual(formFrom([step('compare_refinancing_alternative', { current: { balance_brl: 100000.5, system: 'sac' }, alternative: { term_months: 24 } }, {})]).values,
+    { 'current.balance_brl': '100000,5', 'current.system': 'sac', 'alternative.term_months': '24' });
+});
+
+test('lado a lado: mesma base lê junto; cada linha copia o valor registrado', () => {
+  const board = compareSaved([
+    { investigation: investigation(), steps: [rates()] },
+    { investigation: investigation({ id: 'b', title: 'Alívio' }), steps: [rates({ label: 'Queda', shock: '-1', delta: '-25.00' }), fx({ label: 'Queda' })] }]);
+  const [service, balance] = board.rows;
+  assert.equal(service.id, 'service_cdi');
+  assert.equal(service.base_status, 'same');
+  assert.deepEqual(service.cells.map((cells) => cells.map((cell) => cell.value)), [['50.00'], ['-25.00']]);
+  assert.equal(service.bases[0].value, '1000.00');
+  // Linha que só um cenário tem: o outro fica vazio, nunca zero.
+  assert.equal(balance.base_status, 'single');
+  assert.deepEqual(balance.cells, [[null], [{ kind: 'delta', value: '60.00' }]]);
+});
+
+test('base que mudou é dita, com o motivo, e nenhuma diferença entre cenários é devolvida', () => {
+  const records = compareSaved([{ investigation: investigation(), steps: [rates()] }, { investigation: investigation({ id: 'b' }), steps: [rates({ base: '900.00' })] }]);
+  assert.equal(records.rows[0].base_status, 'different_records');
+  assert.deepEqual(records.rows[0].bases.map((base) => base.value), ['1000.00', '900.00']);
+  const cutoff = compareSaved([{ investigation: investigation(), steps: [rates()] }, { investigation: investigation({ id: 'b', as_of: '2026-11-30' }), steps: [rates()] }]);
+  assert.equal(cutoff.rows[0].base_status, 'different_cutoff');
+  assert.ok(!JSON.stringify(cutoff).includes('difference'));
+  // EBITDA declarado diferente é outra base, mesmo com o mesmo índice arredondado.
+  const covenant = compareSaved([{ investigation: investigation(), steps: [ebitda()] }, { investigation: investigation({ id: 'b' }), steps: [ebitda({ declared: '101.00' })] }]);
+  assert.equal(covenant.rows[0].base_status, 'different_records');
+});
+
+test('choques de CDI, liquidez e condições de crédito também entram no quadro; resultado omitido ou com erro fica fora', () => {
+  const cdi = step('compare_cdi_scenarios', { scenarios: [{ label: 'Um', shock_pp: '1' }, { label: 'Dois', shock_pp: '2' }] },
+    { evidence: { reference: { context: { baseline_installments: '1000.00' } }, alternatives: [{ label: 'Um', incremental_installments_brl: '10.00' }, { label: 'Dois', incremental_installments_brl: null }] } });
+  const board = compareSaved([{ investigation: investigation(), steps: [cdi] }, { investigation: investigation({ id: 'b' }), steps: [rates()] }]);
+  assert.equal(board.rows[0].base_status, 'same');
+  assert.deepEqual(board.rows[0].cells[0].map((cell) => cell.value), ['10.00', null]);
+
+  const position = (balance) => ({ lowest: { month: '2027-03', balance }, closing: '80.00' });
+  const liquidity = step('project_liquidity_position', { horizon_months: 12, cash_brl: 100, cash_source: 'Saldo dos bancos', inflow_monthly_brl: 10, inflow_source: 'Orçamento', cdi_shock_pp: '2' },
+    { horizon_months: 12, known_total: '40.00', months: [{}], position: position('60.00'), scenario: { position: position('55.00') } });
+  const blocked = step('project_liquidity_position', {}, { horizon_months: 12, known_total: '40.00', months: [{}], position: { status: 'not_computable' }, scenario: null });
+  const cash = compareSaved([{ investigation: investigation(), steps: [liquidity] }, { investigation: investigation({ id: 'b' }), steps: [blocked] }]);
+  const lowest = cash.rows.find((row) => row.id === 'liquidity_lowest');
+  assert.deepEqual(lowest.cells[0].map((cell) => [cell.value, cell.month]), [['60.00', '2027-03'], ['55.00', '2027-03']]);
+  assert.equal(lowest.cells[1][0].value, null);
+  assert.ok(cash.scenarios[1].columns[0].assumptions.includes('caixa não declarado'));
+
+  const omitted = compareSaved([{ investigation: investigation(), steps: [step('compare_fx_scenarios', { scenarios: [] }, { omitted: 'size' })] }, { investigation: investigation({ id: 'b' }), steps: [{ ...rates(), status: 'error' }] }]);
+  assert.deepEqual(omitted.rows, []);
+});

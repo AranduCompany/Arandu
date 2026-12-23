@@ -131,3 +131,57 @@ test('combinado: pedido incompleto, aberto ou fora do escopo é recusado antes d
   await assert.rejects(call('POST', 'economic-scenarios/combined', { scenario: { alternatives: [{ label: 'A', shock_pp: '1' }] }, legal_entity_id: h.ENT }), (e) => e.status === 400);
   await assert.rejects(call('POST', 'economic-scenarios/combined', { scenario: { alternatives: [{ label: 'A', shock_pp: '1' }] } }, { legal_entity_id: '00000000-0000-4000-8000-00000000dead' }), (e) => e.status === 404);
 });
+
+// ---- Cenários guardados: leitura das investigações gravadas, sob o escopo do usuário e com o hash conferido.
+const SAVED = ['00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a2', '00000000-0000-4000-8000-0000000000a3'];
+function savedStore({ hash = 'h1' } = {}) {
+  const inner = globalThis.fetch;
+  const row = (id, extra = {}) => ({ id, organization_id: h.ORG, legal_entity_id: h.ENT, title: `Cenário ${id.at(-1)}`, objective_kind: 'scenario', as_of: '2026-12-01', state: 'open', version: 2, updated_at: '2026-12-01T10:00:00Z', ...extra });
+  const investigations = [row(SAVED[0]), row(SAVED[1]), row(SAVED[2], { state: 'cancelled' })];
+  const steps = SAVED.map((id, i) => ({ investigation_id: id, seq: 1, tool: 'compare_fx_scenarios', args: { scenarios: [{ label: 'Alta', rate: `${6 + i}` }] }, status: 'ok', executed_at: `2026-12-0${i + 1}T10:00:00Z`, result_hash: 'h1',
+    result: { data: { scenarios: [{ label: 'Base', balance_translation: { brl: '500.00', delta_vs_base_brl: '0.00' } }, { label: 'Alta', balance_translation: { brl: '600.00', delta_vs_base_brl: '100.00' } }] } } }));
+  const seen = [];
+  globalThis.fetch = async (url, init) => {
+    const text = String(url), params = new URL(text).searchParams;
+    const reply = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (text.includes('/rpc/fin_economic_investigation_hash')) return reply(hash);
+    if (!text.includes('fin_economic_investigation')) return inner(url, init);
+    seen.push(text);
+    assert.equal(params.get('organization_id'), `eq.${h.ORG}`, 'toda leitura no escopo da organização');
+    assert.equal(params.get('legal_entity_id'), `eq.${h.ENT}`, 'e da entidade');
+    if (text.includes('fin_economic_investigation_steps')) {
+      const id = params.get('investigation_id')?.slice(3);
+      return reply(steps.filter((step) => !id || step.investigation_id === id).map((step) => (params.get('select').includes('result') ? step : (({ result, ...rest }) => rest)(step))));
+    }
+    return reply(investigations.filter((item) => params.get('id').includes(item.id) && item.state !== 'cancelled'));
+  };
+  return seen;
+}
+
+test('guardados: a lista traz hipóteses sem ler o resultado, na ordem do registro e sem os cancelados', async () => {
+  const seen = savedStore();
+  const out = await call('GET', 'economic-scenarios/saved');
+  assert.deepEqual(out.saved.map((item) => [item.title, item.kind, item.columns[0].assumptions]), [['Cenário 1', 'fx', ['Dólar a R$ 6']], ['Cenário 2', 'fx', ['Dólar a R$ 7']]]);
+  assert.equal(out.truncated, false);
+  assert.ok(seen.every((url) => !/select=[^&]*result/.test(url)));
+  assert.equal(h.state.writes, 0);
+});
+
+test('guardados: lado a lado relê o registro, confere o hash e recusa escolha inválida ou fora da entidade', async () => {
+  savedStore();
+  const { comparison } = await call('GET', 'economic-scenarios/saved', undefined, { ids: `${SAVED[1]},${SAVED[0]}` });
+  assert.deepEqual(comparison.scenarios.map((item) => item.title), ['Cenário 2', 'Cenário 1'], 'na ordem escolhida');
+  assert.equal(comparison.rows[0].base_status, 'same');
+  const refused = (ids, status, code) => assert.rejects(call('GET', 'economic-scenarios/saved', undefined, { ids }), (e) => e.status === status && (!code || e.code === code));
+  await refused(SAVED[0], 400, 'invalid_saved_scenarios');
+  await refused(`${SAVED[0]},${SAVED[0]}`, 400, 'invalid_saved_scenarios');
+  await refused('x,y', 400);
+  await refused(`${SAVED[0]},${SAVED[2]}`, 404, 'saved_scenario_not_found');
+  await assert.rejects(call('POST', 'economic-scenarios/saved', {}), (e) => e.status === 405);
+  await assert.rejects(call('GET', 'economic-scenarios/saved', undefined, { legal_entity_id: '00000000-0000-4000-8000-00000000dead' }), (e) => e.status === 404);
+});
+
+test('guardados: registro que não confere com o hash não vira comparação', async () => {
+  savedStore({ hash: 'outro' });
+  await assert.rejects(call('GET', 'economic-scenarios/saved', undefined, { ids: `${SAVED[0]},${SAVED[1]}` }), (e) => e.status === 409 && e.code === 'step_evidence_tampered');
+});

@@ -8,14 +8,16 @@ import { paramFields } from './economic-param-form.js';
 import { combinedForm, renderCombined } from './economic-combined-scenario.js';
 import { SCENARIO_KINDS, isScenarioKind, scenarioApplicable, scenarioRefusalText } from '../../../lib/finance/economic-scenario-kinds.mjs';
 import { investigationHref } from '../../../lib/finance/economic-mission-copy.mjs';
+import { suggestedTitle } from '../../../lib/finance/saved-scenarios.mjs';
 
 const SOURCE_SHOWN = 8;
 
 /**
  * @param {object} ctx
- * @param {{ scope: () => ({ok:true, entity:string, asOf:string, declared:object}|{ok:false, errors:string[]}), entityLabel: (id:string)=>string, canWrite: ()=>boolean }} options
+ * @param {{ scope: () => ({ok:true, entity:string, asOf:string, declared:object}|{ok:false, errors:string[]}), entityLabel: (id:string)=>string, canWrite: ()=>boolean,
+ *   onSaved?: ()=>void, openSaved?: ()=>void }} options
  */
-export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite }) {
+export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSaved = null, openSaved = null }) {
   const kindSelect = el('select', { class: 'input', name: 'scenario_kind' }, Object.entries(SCENARIO_KINDS).map(([value, k]) => el('option', { value, text: k.label })));
   const about = el('p', { class: 'muted' });
   const formSlot = el('div');
@@ -25,13 +27,28 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite }) {
   const query = (s) => new URLSearchParams({ organization_id: ctx.organization.id, legal_entity_id: s.entity, as_of: s.asOf });
   const callout = (tone, text) => el('p', { class: `callout callout-${tone} compact` }, [icon(tone === 'warning' ? 'alert' : 'info', { size: 14 }), textSpan(text)]);
 
-  let painted = null;
+  let painted = null, origin = null;
+  /** Hipóteses de um cenário guardado de volta ao formulário. O que a pessoa já mudou aqui vale mais que o guardado. */
+  function restore(controls, typed) {
+    const left = new Set(Object.keys(origin.values));
+    for (const control of controls) {
+      if (!left.delete(control.name) || typed.has(control.name)) continue;
+      control.value = origin.values[control.name];
+      if (control.tagName === 'SELECT' && control.selectedIndex < 0) { control.value = ''; left.add(control.name); }
+    }
+    for (const control of controls) if (/^alternatives\.\d+\.label$/.test(control.name) && !typed.has(control.name) && !(control.name in origin.values)) control.value = '';
+    return [callout('info', `Hipóteses de “${origin.title}”, calculadas com corte em ${formatDate(origin.asOf)}. Calcule para usar os registros da data de corte acima.`),
+      origin.note ? callout('warning', origin.note) : null,
+      left.size ? callout('warning', 'Parte das hipóteses guardadas não tem registro correspondente nesta entidade hoje e ficou fora.') : null];
+  }
+
   function paintForm() {
     turn += 1;
     const kind = kindSelect.value;
     // Redesenhar o mesmo tipo (entidade ou data nova) mantém o que a pessoa já digitou; trocar de tipo começa limpo.
     const typed = painted === kind ? new Map([...formSlot.querySelectorAll('[name]')].map((control) => [control.name, control.value])) : new Map();
     painted = kind;
+    if (origin && origin.kind !== kind) origin = null;
     const spec = SCENARIO_KINDS[kind];
     about.textContent = spec.about;
     out.replaceChildren();
@@ -46,7 +63,9 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite }) {
       const name = fields.nodes[i].querySelector(`[name="rows.${i}.label"]`);
       if (name) name.value = fields.spec.rows.min === 1 ? 'Alternativa' : i === 0 ? 'Base' : 'Alternativa';
     }
-    for (const control of fields.nodes.flatMap((node) => [...node.querySelectorAll('[name]')])) {
+    const controls = fields.nodes.flatMap((node) => [...node.querySelectorAll('[name]')]);
+    const restored = origin ? restore(controls, typed) : [];
+    for (const control of controls) {
       if (!typed.has(control.name)) continue;
       control.value = typed.get(control.name);
       if (control.tagName === 'SELECT' && control.selectedIndex < 0) control.value = '';
@@ -65,7 +84,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite }) {
       message.hidden = true;
       await calculate(kind, built.args, s);
     });
-    formSlot.replaceChildren(...[applicable === null && factors ? callout('warning', 'Não foi possível conferir os registros deste fator. O cálculo dirá se falta algo.') : null, form].filter(Boolean));
+    formSlot.replaceChildren(...[applicable === null && factors ? callout('warning', 'Não foi possível conferir os registros deste fator. O cálculo dirá se falta algo.') : null, ...restored, form].filter(Boolean));
   }
 
   async function calculate(kind, args, s) {
@@ -101,16 +120,23 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite }) {
   }
 
   // Guardar: a investigação nasce com as mesmas premissas e cada cálculo vira uma etapa, refeita e gravada pelo servidor.
+  // O nome vem das hipóteses: é por ele que a pessoa acha o cenário depois.
   function saveRow(kind, calls, s) {
-    const row = el('div', { class: 'form-actions' });
+    const name = el('input', { class: 'input', name: 'scenario_title', type: 'text', maxlength: '160', autocomplete: 'off', value: suggestedTitle(kind, calls) });
+    const slot = el('div', { class: 'saved-new' });
     const requestKey = crypto.randomUUID();
-    const save = button('Guardar como investigação', { variant: 'secondary', iconName: 'flag', onClick: async () => {
+    const save = button('Guardar cenário', { variant: 'secondary', iconName: 'flag', onClick: async () => {
+      const title = name.value.trim().replace(/[<>]/g, '');
+      if (title.length < 3) { name.setAttribute('aria-invalid', 'true'); name.focus(); return; }
+      name.removeAttribute('aria-invalid');
       save.disabled = true;
       const spec = SCENARIO_KINDS[kind];
       try {
         const { investigation } = await ctx.send('economic-investigations/create', { organization_id: ctx.organization.id, legal_entity_id: s.entity, objective_kind: spec.objective,
-          title: `Cenário: ${spec.label}, ${entityLabel(s.entity)}`.slice(0, 160), as_of: s.asOf, premises: s.declared, request_key: requestKey });
-        const open = linkButton('Abrir a investigação', investigationHref({ id: investigation.id, legal_entity_id: s.entity }), { variant: 'secondary' });
+          title, as_of: s.asOf, premises: s.declared, request_key: requestKey });
+        const open = linkButton('Abrir a investigação', investigationHref({ id: investigation.id, legal_entity_id: s.entity }), { variant: 'ghost' });
+        const compare = openSaved ? button('Ver cenários guardados', { variant: 'secondary', onClick: openSaved }) : null;
+        const done = (tone, text) => { slot.replaceChildren(callout(tone, text), el('div', { class: 'form-actions' }, [compare, open].filter(Boolean))); onSaved?.(); };
         let version = investigation.version, stored = 0;
         try {
           for (const { tool, args } of calls) {
@@ -118,17 +144,17 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite }) {
             stored += 1;
             version = step.version ?? version;
           }
-          row.replaceChildren(callout('info', 'Investigação guardada. O servidor refez o cálculo.'), open);
+          done('info', `Cenário guardado como “${title}”. O servidor refez o cálculo e abriu uma investigação com ele.`);
         } catch (error) {
           // A investigação existe, mas incompleta: dizer isso, em vez de tratar como guardada.
-          row.replaceChildren(callout('warning', stored ? `A investigação foi criada com ${stored} de ${calls.length} cálculos. Abra e execute os que faltam.`
-            : 'A investigação foi criada, mas o cálculo não foi guardado nela. Abra e execute a etapa de novo.'), open);
+          done('warning', stored ? `A investigação foi criada com ${stored} de ${calls.length} cálculos. Abra e execute os que faltam.`
+            : 'A investigação foi criada, mas o cálculo não foi guardado nela. Abra e execute a etapa de novo.');
           toastError(error);
         }
       } catch (error) { toastError(error); save.disabled = false; }
     } });
-    row.append(save);
-    return row;
+    slot.append(field({ label: 'Nome do cenário', control: name, hint: 'Guardar cria uma investigação e permite comparar com outros cenários.' }), save);
+    return slot;
   }
 
   /** Relê o que está registrado para a entidade e a data; resultado de outro recorte sai da tela. */
@@ -150,12 +176,21 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite }) {
   kindSelect.addEventListener('change', paintForm);
   paintForm();
   return {
-    refresh,
+    refresh, saveRow,
     /** Link de outra tela (`?cenario=`): abre no tipo pedido, se ele existe. */
     open(kind) {
       if (!isScenarioKind(kind)) return;
       kindSelect.value = kind;
       paintForm();
+    },
+    /** Cenário guardado de volta ao formulário, com as mesmas hipóteses. */
+    reopen(saved) {
+      if (!saved.form || !isScenarioKind(saved.form.kind)) return;
+      painted = null;
+      origin = { ...saved.form, title: saved.title, asOf: saved.as_of };
+      kindSelect.value = saved.form.kind;
+      paintForm();
+      formSlot.querySelector('button[type=submit]')?.focus();
     },
     node: el('div', { class: 'stack scenario-pane' }, [mutedText('Juros, inflação, câmbio, EBITDA, liquidez e condições de crédito, com a entidade e a data escolhidas acima. Cenário é hipótese, não previsão.'),
       field({ label: 'Tipo de cenário', control: kindSelect, className: 'scenario-kind' }), about, formSlot, out])
