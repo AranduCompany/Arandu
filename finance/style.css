@@ -1233,6 +1233,8 @@ tr.highlighted>td,.proposal-card.highlighted,.document-row.highlighted,.comment.
 /* Multi-entity: contexto de entidade, administração e consolidado. */
 .entity-context-select{max-width:260px;min-width:0}
 .table-scroll{overflow-x:auto;max-width:100%}
+/* Dentro da própria área de rolagem, o cabeçalho fixo da página desceria e cobriria a primeira linha. */
+:is(.table-scroll,.provider-scroll) table.data-table thead th{position:static}
 .entity-list{list-style:none;margin:0 0 var(--s4);padding:0;display:grid;gap:var(--s2)}
 .entity-row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3);padding:var(--s3);border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface)}
 .entity-row.depth-1{margin-left:var(--s6);border-style:dashed}
