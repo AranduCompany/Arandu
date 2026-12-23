@@ -461,7 +461,7 @@ const MISSION_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
  * Aceita ?entidade=&missao= (os mesmos parâmetros de Cenários) e ?missao= sozinha (link de aviso).
  */
 export async function economicMissionsPage(ctx) {
-  const { loadEntities, entityName } = await import('./entities.js');
+  const { economicEntitySelect, loadEntities, entityName } = await import('./entities.js');
   const entities = await loadEntities(ctx);
   ctx.header({ title: 'Missões econômicas', subtitle: 'Propostas de ação, decisão humana, execução interna autorizada e verificação do resultado. Nenhuma ação externa ou financeira é executada pelo Arandu.' });
   const root = el('div', { class: 'stack' });
@@ -469,7 +469,7 @@ export async function economicMissionsPage(ctx) {
     root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'layers', text: 'Missões pertencem a uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.' }));
     return root;
   }
-  const entitySelect = el('select', { class: 'input', name: 'legal_entity_id' }, entities.rows.map((row) => el('option', { value: row.id, text: entityName(entities, row.id) })));
+  const entitySelect = economicEntitySelect(entities);
   const panel = missionPanel(ctx, { scope: () => null, entityLabel: (id) => entityName(entities, id), canAdmin: () => Boolean(entities?.canAdmin), withOperations: true });
   root.append(
     el('div', { class: 'eco-scope' }, [field({ label: 'Entidade', control: entitySelect })]),

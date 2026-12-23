@@ -5,7 +5,7 @@
 
 import { el, icon, formatDate, formatDateTime, todayIso, textSpan } from '../core.js';
 import { card, button, linkButton, field, emptyState, errorState, loading, onSubmit, mutedText } from '../ui.js';
-import { loadEntities, entityName } from './entities.js';
+import { economicEntitySelect, loadEntities, entityName } from './entities.js';
 import { missionPanel } from './economic-missions.js';
 import { scenarioJourneyPanel } from './economic-scenario-journey.js';
 import { scenarioFactorsPanel } from './economic-scenarios.js';
@@ -67,7 +67,7 @@ export async function economicImpact(ctx) {
     return root;
   }
 
-  const entitySelect = el('select', { class: 'input', name: 'legal_entity_id' }, entities.rows.map((row) => el('option', { value: row.id, text: entityName(entities, row.id) })));
+  const entitySelect = economicEntitySelect(entities);
   const asOf = input({ type: 'date', name: 'as_of', max: todayIso(), value: todayIso(), required: true });
   const shock = input({ type: 'text', name: 'shock_pp', inputmode: 'decimal', value: DEFAULT_SHOCK, placeholder: 'Ex.: 1 ou 0,5' });
   const windowDays = input({ type: 'number', name: 'window_business_days', min: '5', max: '252', step: '1', value: String(DEFAULT_WINDOW) });

@@ -1,12 +1,15 @@
-// Busca do espaço da empresa (Ctrl/Cmd+K): diálogo, resultados locais e busca
-// no servidor. Carregada na primeira abertura; o atalho e o botão ficam no
-// shell (installCommandCenter), então nenhuma rota baixa isto ao abrir.
-import { el, icon, fold, productLabel, RFQ_STATUS, CONTRACT_STATUS, formatDate } from './core.js';
-import { SEARCH_KIND_LABELS } from '../../lib/finance/command-center.mjs';
+// Busca e ações do espaço (Ctrl/⌘+K): páginas, ações, registros e o que foi aberto há pouco. Carregada na primeira
+// abertura; o atalho e o botão ficam no shell (installCommandCenter), então nenhuma rota baixa isto ao abrir.
+import { el, icon, productLabel, RFQ_STATUS, formatDate } from './core.js';
+import { GROUPS, KIND_LABELS, RECENT_KEY, commandItemsFor, commandList, matchRank, pushRecent, readRecent } from '../../lib/finance/workspace-search.mjs';
+import { MISSION_STATE } from '../../lib/finance/economic-mission-copy.mjs';
+import { stateLabel } from '../../lib/finance/economic-investigation-copy.mjs';
 import { readableDetail } from './shell.js';
 
-const KIND_LABELS = { ...SEARCH_KIND_LABELS, action: 'Ação' };
-const KIND_ICONS = { rfq: 'file', proposal: 'inbox', provider: 'building', contract: 'briefcase', task: 'tasks', implementation: 'tasks', covenant: 'calendar', performance: 'scale', spend: 'layers', action: 'arrowRight' };
+const KIND_ICONS = { rfq: 'file', proposal: 'inbox', provider: 'building', contract: 'briefcase', task: 'tasks', implementation: 'tasks', covenant: 'calendar', performance: 'scale', spend: 'layers',
+  facility: 'layers', entity: 'building', investigation: 'file', mission: 'flag', document: 'file', page: 'arrowRight', action: 'plus' };
+const GROUP_LABEL = Object.fromEntries(GROUPS);
+const FACILITY_STATUS = { prospective: 'Prevista', matured: 'Vencida', cancelled: 'Cancelada' };
 
 // A busca do servidor devolve, para alguns tipos, só a página da lista
 // (contratos, instituições, tarefas). Cada linha traz o id do registro: com ele
@@ -26,110 +29,126 @@ export function recordHref(kind, id, href) {
   return href;
 }
 
-function localItems(ctx) {
-  const data = ctx.data || {};
-  const items = [];
-  if (ctx.can('create_rfq')) items.push({ kind: 'action', title: 'Criar solicitação', detail: 'Crédito ou adquirência', href: ctx.href('/finance/new-rfq.html') });
-  items.push(
-    { kind: 'action', title: 'Abrir aprovações', detail: 'Caixa de aprovação', href: ctx.href('/finance/approvals.html') },
-    { kind: 'action', title: 'Ver contratos e renovações', detail: 'Ciclo de vida', href: ctx.href('/finance/contracts.html') },
-    { kind: 'action', title: 'Ver notificações', detail: 'Central de avisos', href: ctx.href('/finance/notifications.html') }
-  );
+/** Situação e contexto em texto; código que a tela não conhece não aparece. */
+function detailOf(row) {
+  const state = row.kind === 'mission' ? MISSION_STATE[row.status]?.label : row.kind === 'investigation' ? stateLabel(row.status)[0] : row.kind === 'facility' ? FACILITY_STATUS[row.status] : null;
+  const base = readableDetail(row.detail);
+  return [state, base && ['mission', 'investigation'].includes(row.kind) ? `corte em ${base}` : row.kind === 'contract' && base ? `até ${base}` : base].filter(Boolean).join(' · ');
+}
+
+// Registros que a tela já carregou: respondem na hora, antes do servidor.
+function loadedRecords(ctx) {
+  const data = ctx.data || {}, rows = [];
   for (const rfq of data.rfqs || []) {
-    items.push({ kind: 'rfq', title: rfq.title, detail: `${productLabel(rfq.product, { short: true })} · ${RFQ_STATUS[rfq.status]?.label || rfq.status}`, href: ctx.href(`/finance/rfq.html?id=${encodeURIComponent(rfq.id)}`) });
-    for (const proposal of rfq.proposals || []) items.push({ kind: 'proposal', title: proposal.provider_name, detail: rfq.title, href: ctx.href(`/finance/rfq.html?id=${encodeURIComponent(rfq.id)}#propostas`) });
+    rows.push({ kind: 'rfq', id: rfq.id, title: rfq.title, detail: `${productLabel(rfq.product, { short: true })} · ${RFQ_STATUS[rfq.status]?.label || rfq.status}`, path: `/finance/rfq.html?id=${encodeURIComponent(rfq.id)}` });
+    for (const proposal of rfq.proposals || []) rows.push({ kind: 'proposal', id: proposal.id, title: proposal.provider_name, detail: rfq.title, path: `/finance/rfq.html?id=${encodeURIComponent(rfq.id)}#propostas` });
   }
-  for (const provider of data.providers || []) items.push({ kind: 'provider', title: provider.name, detail: provider.region || '', href: ctx.href(`/finance/providers.html?provider_id=${encodeURIComponent(provider.id)}`) });
-  for (const contract of data.contracts || []) items.push({ kind: 'contract', title: contract.provider_name || 'Contrato', detail: `${productLabel(contract.product, { short: true })}${contract.ends_on ? ` · vence ${formatDate(contract.ends_on)}` : ''}`, href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${contract.id}`) });
-  for (const task of data.tasks || []) items.push({ kind: 'task', title: task.title, detail: task.due_on ? `prazo ${formatDate(task.due_on)}` : '', href: ctx.href(`/finance/tasks.html#task-${task.id}`) });
-  return items;
+  for (const provider of data.providers || []) rows.push({ kind: 'provider', id: provider.id, title: provider.name, detail: provider.region || '', path: `/finance/providers.html?provider_id=${encodeURIComponent(provider.id)}` });
+  for (const contract of data.contracts || []) rows.push({ kind: 'contract', id: contract.id, title: contract.title || contract.provider_name || 'Contrato', detail: `${productLabel(contract.product, { short: true })}${contract.ends_on ? ` · até ${formatDate(contract.ends_on)}` : ''}`, path: `/finance/contracts.html?abrir=contrato#contract-${contract.id}` });
+  for (const task of data.tasks || []) rows.push({ kind: 'task', id: task.id, title: task.title, detail: task.due_on ? `prazo ${formatDate(task.due_on)}` : '', path: `/finance/tasks.html#task-${task.id}` });
+  return rows;
 }
 
 export function createCommandCenter(ctx, trigger) {
   const dialog = el('dialog', { id: 'command-center', class: 'command-dialog', 'aria-label': 'Buscar no espaço da empresa' });
   const input = el('input', { id: 'command-query', type: 'search', role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'command-results', 'aria-autocomplete': 'list',
-    autocomplete: 'off', placeholder: 'Buscar solicitações, propostas, provedores, contratos, tarefas…', 'aria-label': 'Buscar no espaço da empresa' });
-  const results = el('ul', { id: 'command-results', role: 'listbox', class: 'command-results', 'aria-label': 'Resultados' });
+    autocomplete: 'off', spellcheck: 'false', placeholder: 'Buscar operação, contrato, investigação ou digitar uma ação', 'aria-label': 'Buscar no espaço da empresa' });
+  const results = el('div', { id: 'command-results', role: 'listbox', class: 'command-results', 'aria-label': 'Resultados' });
   const status = el('p', { class: 'command-status', role: 'status', 'aria-live': 'polite' });
-  const items = localItems(ctx);
+  const items = commandItemsFor({ audience: ctx.audience, mode: ctx.mode, can: ctx.can });
+  const loaded = loadedRecords(ctx);
+  const recentRows = () => { try { return readRecent(sessionStorage.getItem(RECENT_KEY), ctx.organization?.id); } catch { return []; } };
+  const remember = (row) => { try { sessionStorage.setItem(RECENT_KEY, JSON.stringify({ org: ctx.organization?.id, rows: pushRecent(recentRows(), row) })); } catch { /* segue sem memória */ } };
   let options = [];
   let active = -1;
   let timer;
   let sequence = 0;
 
-  const setActive = (index) => {
+  const setActive = (index, { scroll = true } = {}) => {
     active = options.length ? (index + options.length) % options.length : -1;
-    options.forEach((option, position) => option.setAttribute('aria-selected', String(position === active)));
-    if (active >= 0) { input.setAttribute('aria-activedescendant', options[active].id); options[active].scrollIntoView({ block: 'nearest' }); }
+    options.forEach(({ node }, position) => node.setAttribute('aria-selected', String(position === active)));
+    if (active >= 0) { input.setAttribute('aria-activedescendant', options[active].node.id); if (scroll) options[active].node.scrollIntoView({ block: 'nearest' }); }
     else input.removeAttribute('aria-activedescendant');
   };
-  const render = (rows, note = '') => {
-    results.replaceChildren();
-    options = [];
-    let group = null;
-    rows.forEach((row, index) => {
-      if (row.kind !== group) {
-        group = row.kind;
-        results.append(el('li', { role: 'presentation', class: 'command-group', text: KIND_LABELS[row.kind] || row.kind }));
-      }
-      const option = el('li', { role: 'option', id: `command-option-${index}`, class: 'command-option', 'aria-selected': 'false', dataset: { href: row.href } }, [
-        el('span', { class: 'command-icon' }, icon(KIND_ICONS[row.kind] || 'arrowRight')),
-        el('span', { class: 'command-text' }, [el('span', { class: 'command-title', text: row.title }), row.detail ? el('span', { class: 'command-detail', text: row.detail }) : null]),
-        el('span', { class: 'command-kind', text: KIND_LABELS[row.kind] || row.kind })
-      ]);
-      option.addEventListener('click', () => go(row.href));
-      option.addEventListener('mousemove', () => setActive(options.indexOf(option)));
-      options.push(option);
-      results.append(option);
-    });
-    status.textContent = note || (rows.length ? `${rows.length} resultado${rows.length > 1 ? 's' : ''}. Use ↑ ↓ e Enter.` : 'Nenhum resultado nesta organização. Tente outro termo.');
-    setActive(0);
+  const go = (row, newTab = false) => {
+    remember(row);
+    if (newTab) { window.open(ctx.href(row.path), '_blank', 'noopener'); return; }
+    dialog.close();
+    location.assign(ctx.href(row.path));
   };
-  const go = (href) => { dialog.close(); location.assign(href); };
-  const localSearch = (term) => {
-    const terms = fold(term).split(/\s+/).filter(Boolean);
-    if (!terms.length) return items.filter((item) => item.kind === 'action').concat(items.filter((item) => item.kind === 'rfq').slice(0, 5));
-    const hits = items.filter((item) => terms.every((part) => fold(`${item.title} ${item.detail} ${KIND_LABELS[item.kind]}`).includes(part)));
-    // Com termo digitado, registros vêm antes de atalhos; títulos antes de detalhes.
-    const rank = (item) => (item.kind === 'action' ? 2 : terms.every((part) => fold(item.title).includes(part)) ? 0 : 1);
-    return hits.map((item, index) => ({ item, index })).sort((a, b) => rank(a.item) - rank(b.item) || a.index - b.index).map(({ item }) => item).slice(0, 20);
+  const render = (rows, note = '') => {
+    options = [];
+    const groups = [];
+    for (const row of rows) {
+      if (groups.at(-1)?.key !== row.group) groups.push({ key: row.group, rows: [] });
+      groups.at(-1).rows.push(row);
+    }
+    results.replaceChildren(...groups.map((group) => {
+      const headingId = `command-group-${group.key}`;
+      return el('div', { role: 'group', 'aria-labelledby': headingId }, [
+        el('div', { id: headingId, class: 'command-group', text: GROUP_LABEL[group.key] || KIND_LABELS[group.key] || 'Outros' }),
+        ...group.rows.map((row) => {
+          const node = el('div', { role: 'option', id: `command-option-${options.length}`, class: 'command-option', 'aria-selected': 'false', dataset: { href: ctx.href(row.path) } }, [
+            el('span', { class: 'command-icon', 'aria-hidden': 'true' }, icon(row.icon || KIND_ICONS[row.kind] || 'arrowRight', { size: 16 })),
+            el('span', { class: 'command-title', text: row.title }),
+            row.detail ? el('span', { class: 'command-detail', text: row.detail }) : null]);
+          node.addEventListener('click', (event) => go(row, event.ctrlKey || event.metaKey));
+          const position = options.length;
+          node.addEventListener('mousemove', () => { if (active !== position) setActive(position, { scroll: false }); });
+          options.push({ node, row });
+          return node;
+        })]);
+    }));
+    status.textContent = note || (rows.length ? (input.value.trim() ? (rows.length === 1 ? '1 resultado.' : `${rows.length} resultados.`) : '') : 'Nenhum resultado nesta organização. Tente outro termo.');
+    setActive(0);
+    results.scrollTop = 0;
   };
   const draw = () => {
     clearTimeout(timer);
     const term = input.value.trim();
     const current = ++sequence;
-    const local = localSearch(term);
+    const local = loaded.map((row) => ({ row, rank: term ? matchRank(row, term) : null })).filter(({ rank }) => rank !== null).sort((a, b) => a.rank - b.rank).slice(0, 12).map(({ row }) => row);
+    const list = (records) => commandList({ term, items, recent: recentRows(), records });
+    const first = list(local);
     // Com menos de 2 letras a busca é só no que já está carregado: não diz "nada nesta organização".
-    if (term.length < 2) { render(local, term && !local.length ? 'Digite ao menos 2 letras para buscar em toda a organização.' : ''); return; }
-    render(local, 'Buscando…');
+    if (term.length < 2) { render(first, term && !local.length ? 'Digite ao menos 2 letras para buscar em toda a organização.' : ''); return; }
+    if (ctx.audience === 'provider') { render(first); return; }
+    render(first, 'Buscando…');
     timer = setTimeout(async () => {
       try {
         const response = await ctx.api(`search?organization_id=${ctx.orgId}&q=${encodeURIComponent(term)}`);
         if (current !== sequence || !dialog.open) return;
         const seen = new Set();
-        const rows = (response.rows || []).map((row) => ({ kind: row.kind, title: row.title, detail: readableDetail(row.detail), href: ctx.href(recordHref(row.kind, row.id, row.href)) }))
-          .concat(local.filter((item) => item.kind === 'action'))
-          .filter((row) => { const key = `${row.kind}:${row.title}:${row.href}`; if (seen.has(key)) return false; seen.add(key); return true; });
-        // O servidor devolve até 20; com mais, a lista não é exaustiva e diz isso.
-        render(rows, response.has_more ? `${rows.length} resultados exibidos; há outros para este termo. Refine a busca para encontrá-los.` : '');
+        const records = (response.rows || []).map((row) => ({ kind: row.kind, title: row.title, detail: detailOf(row), path: recordHref(row.kind, row.id, row.href) }))
+          .filter((row) => { const key = `${row.kind}:${row.title}:${row.path}`; if (seen.has(key)) return false; seen.add(key); return true; });
+        const missing = (response.unavailable || []).map((kind) => GROUP_LABEL[kind]).filter(Boolean);
+        const notes = [
+          // O servidor limita a página; com mais, a lista não é exaustiva e diz isso.
+          response.has_more ? `${records.length} resultados exibidos; há outros para este termo. Refine a busca para encontrá-los.` : '',
+          missing.length ? `Não lidos agora: ${missing.join(', ')}.` : ''].filter(Boolean).join(' ');
+        // A escolha feita com as setas enquanto a resposta chegava não muda de lugar.
+        const kept = active > 0 ? options[active].row.path : null;
+        render(list(records), notes);
+        const again = kept ? options.findIndex(({ row }) => row.path === kept) : -1;
+        if (again > 0) setActive(again);
       } catch {
-        if (current === sequence) render(local, 'A busca completa está indisponível; mostrando resultados já carregados.');
+        if (current === sequence) render(first, 'A busca completa está indisponível; mostrando resultados já carregados.');
       }
-    }, 220);
+    }, 180);
   };
   input.addEventListener('input', draw);
   input.addEventListener('keydown', (event) => {
     if (event.key === 'ArrowDown') { event.preventDefault(); setActive(active + 1); }
     if (event.key === 'ArrowUp') { event.preventDefault(); setActive(active - 1); }
-    if (event.key === 'Enter' && active >= 0) { event.preventDefault(); go(options[active].dataset.href); }
+    if (event.key === 'Enter' && active >= 0) { event.preventDefault(); go(options[active].row, event.ctrlKey || event.metaKey); }
   });
   dialog.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.preventDefault(); dialog.close(); } });
   dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
   dialog.addEventListener('close', () => trigger.focus());
-  dialog.append(el('div', { class: 'command-input' }, [icon('search', { size: 18 }), input, el('kbd', { class: 'kbd', text: 'Esc' })]), results, status,
-    el('p', { class: 'command-foot' }, [el('kbd', { class: 'kbd', text: '↑↓' }), ' navegar ', el('kbd', { class: 'kbd', text: 'Enter' }), ' abrir ', el('kbd', { class: 'kbd', text: 'Esc' }), ' fechar']));
+  const hint = (key, text) => el('span', {}, [el('kbd', { class: 'kbd', text: key }), ` ${text}`]);
+  dialog.append(el('div', { class: 'command-input' }, [icon('search', { size: 18 }), input]), results, status,
+    el('p', { class: 'command-foot' }, [hint('↑↓', 'escolher'), hint('Enter', 'abrir'), hint('Ctrl Enter', 'abrir em outra aba'), hint('Esc', 'fechar')]));
   document.body.append(dialog);
   const open = () => { if (dialog.open) return; input.value = ''; draw(); dialog.showModal(); input.focus(); };
   return { open };
 }
-

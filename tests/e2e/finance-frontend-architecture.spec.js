@@ -126,3 +126,34 @@ test('375 px: páginas reorganizadas sem rolagem horizontal e com alvos de toque
     expect(small, `${path}: alvos menores que 24 px`).toEqual([]);
   }
 });
+
+test('busca: páginas, ações e registros do ciclo econômico num só lugar, com o que foi aberto há pouco', async ({ page }) => {
+  await setup(page);
+  const FAC = '00000000-0000-4000-8000-000000000777', INV = '00000000-0000-4000-8000-000000000778', ENTITY = '00000000-0000-4000-8000-000000000779';
+  await page.route('**/api/finance/search?*', (route) => route.fulfill({ json: { ok: true, has_more: false, unavailable: ['mission'], rows: [
+    { kind: 'facility', id: FAC, title: 'Capital de giro Atlas', detail: 'Atlas Bank', status: 'active', href: `/finance/portfolio.html#facility-${FAC}` },
+    { kind: 'investigation', id: INV, title: 'Giro sob juros altos', detail: '2026-12-01', status: 'open', href: `/finance/investigations.html?entidade=${ENTITY}&investigacao=${INV}` }] } }));
+  await page.goto('/finance/dashboard.html');
+  await page.waitForLoadState('networkidle');
+  await page.keyboard.press('Control+k');
+  const dialog = page.getByRole('dialog', { name: 'Buscar no espaço da empresa' });
+  // Sem termo: páginas e ações, agrupadas uma vez cada.
+  await expect(dialog.getByRole('group', { name: 'Ir para' }).getByRole('option', { name: /Visão do Twin/ })).toBeAttached();
+  await expect(dialog.getByRole('group', { name: 'Fazer' }).getByRole('option', { name: /Simular: Liquidez/ })).toBeAttached();
+  const query = dialog.getByRole('combobox');
+  await query.fill('planilha');
+  await expect(dialog.getByRole('option', { name: /Importar dívidas de uma planilha/ })).toBeVisible();
+  await query.fill('giro');
+  await expect(dialog.getByRole('group', { name: 'Operações de dívida' }).getByRole('option', { name: /Capital de giro Atlas/ })).toBeVisible();
+  await expect(dialog.getByRole('option', { name: /Giro sob juros altos/ })).toContainText('Aberta · corte em 01 de dez');
+  // Fonte que não respondeu é dita, não escondida.
+  await expect(dialog.getByRole('status')).toContainText('Não lidos agora: Missões.');
+  expect(await dialog.innerText()).not.toMatch(/2026-12-01|[0-9a-f]{8}-[0-9a-f]{4}-/);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/busca-${test.info().project.name}.png` });
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(new RegExp(`portfolio\\.html#facility-${FAC}$`));
+  await page.waitForLoadState('networkidle');
+  await page.keyboard.press('Control+k');
+  await expect(dialog.getByRole('group', { name: 'Abertos há pouco' }).getByRole('option')).toHaveCount(1);
+  await expect(dialog.getByRole('option').first()).toContainText('Capital de giro Atlas');
+});

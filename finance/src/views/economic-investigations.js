@@ -617,7 +617,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
  * Aceita ?entidade=&investigacao= (os mesmos parâmetros da Central).
  */
 export async function economicInvestigationsPage(ctx) {
-  const { loadEntities, entityName } = await import('./entities.js');
+  const { economicEntitySelect, loadEntities } = await import('./entities.js');
   const { todayIso } = await import('../core.js');
   const entities = await loadEntities(ctx);
   ctx.header({ title: 'Investigações econômicas', subtitle: 'Cada investigação guarda objetivo, premissas, etapas executadas pelo servidor, fontes, lacunas e as missões que originou. Nada é decidido por ela.' });
@@ -626,7 +626,7 @@ export async function economicInvestigationsPage(ctx) {
     root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'layers', text: 'Uma investigação precisa de uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.' }));
     return root;
   }
-  const entitySelect = el('select', { class: 'input', name: 'legal_entity_id' }, entities.rows.map((row) => el('option', { value: row.id, text: entityName(entities, row.id) })));
+  const entitySelect = economicEntitySelect(entities);
   const asOf = el('input', { class: 'input', type: 'date', name: 'as_of', max: todayIso(), value: todayIso() });
   const scope = () => ({ organization_id: ctx.organization.id, legal_entity_id: entitySelect.value, as_of: asOf.value });
   const panel = investigationsPanel({ ctx, scope, declared: () => ({}) });
