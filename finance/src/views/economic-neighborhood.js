@@ -31,7 +31,7 @@ export function dependencyPanel(ctx, structure) {
       controls.replaceChildren(operation ? field({ label: 'Vínculo', control: filter }) :
         button('Voltar à operação', { onClick: () => start(picker.value) }));
       const impact = root.kind === 'indexer';
-      view.replaceChildren(
+      view.replaceChildren(...[
         el('h3', { text: root.label }),
         mutedText('Fonte: operações ativas do Twin em ' + formatDate(structure.as_of) + '. A instituição reflete o cadastro atual.'),
         record(root),
@@ -53,7 +53,7 @@ export function dependencyPanel(ctx, structure) {
           offset ? button('Anteriores', { onClick: () => show(focus, offset - 10) }) : null,
           offset + neighbors.length < total ? button('Próximos', { onClick: () => show(focus, offset + 10) }) : null
         ])
-      );
+      ].filter(Boolean));
       if (move) view.focus();
     }
     function start(key) {
