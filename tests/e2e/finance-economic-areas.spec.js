@@ -215,6 +215,7 @@ test('Visão do Twin: vencimentos por prazo, covenants, custos e cobertura da en
   await expect(ladder.getByRole('row', { name: /Acima de 365 dias/ })).toContainText('R$ 1.500.000,00');
   await ladder.getByText('Acima de 365 dias: 1 vencimento em 1 operação').click();
   await expect(ladder.getByText('(saldo no vencimento final)')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Importar cronogramas' })).toHaveAttribute('href', '/finance/portfolio.html?acao=importar-cronogramas');
   noInternals(await page.locator('#main').innerText());
   await page.getByRole('tab', { name: 'Covenants' }).click();
   const covenants = page.getByTestId('twin-covenants');

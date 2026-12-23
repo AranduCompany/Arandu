@@ -10,6 +10,8 @@ import { el, icon, formatDate, percent, enumLabel, plural, textSpan, textStrong 
 import { card, button, linkButton, tag, field, drawer, toast, emptyState, errorState, loading, onSubmit, mutedText, toastError } from '../ui.js';
 import { FACILITY_KINDS, GUARANTEE_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { INDEXERS, AMORTIZATION } from '../../../lib/finance/contract-terms.mjs';
+import { requestedAction } from '../../../lib/finance/intent-actions.mjs';
+import { SCHEDULE_COVERAGE } from '../../../lib/finance/schedule-import-fields.mjs';
 import { entityTree } from '../../../lib/finance/entities.mjs';
 import { loadEntities, entityName, entityContextSelect, inContext } from './entities.js';
 
@@ -113,11 +115,14 @@ export async function portfolio(ctx) {
   const root = el('div', { class: 'stack portfolio' }, loading('Carregando portfólio…'));
   let horizon = 12;
   const shocks = { cdi: 1 };
+  // O cartão do calendário só existe depois da leitura, e o app.js procura o botão de `?acao=` antes disso.
+  let openAfterLoad = requestedAction(location.search) === 'importar-cronogramas';
   const load = async () => {
     try {
       const shockQuery = Object.entries(shocks).map(([key, value]) => `&shock_${key}=${encodeURIComponent(value)}`).join('');
       const result = await ctx.api(`portfolio?organization_id=${ctx.orgId}&horizon_months=${horizon}${shockQuery}`);
       root.replaceChildren(...render(result));
+      if (openAfterLoad) { openAfterLoad = false; root.querySelector('[data-intent="importar-cronogramas"]')?.click(); }
     } catch (error) {
       root.replaceChildren(error.status === 404 ? emptyState({ title: 'Portfólio indisponível neste ambiente', iconName: 'layers', text: 'A visão de dívida e limites não está disponível aqui.' }) : errorState({ error, onRetry: load }));
     }
@@ -149,29 +154,7 @@ export async function portfolio(ctx) {
       ]))) : el('p', { class: 'muted', text: 'Nenhum vencimento final no horizonte escolhido.' })
     }));
 
-    const facilitiesInContext = new Map(facilities.map(row => [row.id, row]));
-    const declared = (result.debt_schedule?.items || []).filter(item => facilitiesInContext.has(item.facility_id));
-    if (declared.length) {
-      const payments = declared.flatMap(item => item.status === 'available'
-        ? item.cashflows.map(flow => ({ ...flow, facility: facilitiesInContext.get(item.facility_id), currency: item.currency, asOf: item.as_of }))
-        : []).sort((left, right) => left.due_on.localeCompare(right.due_on));
-      const unavailable = declared.filter(item => item.status !== 'available');
-      const zeroBalances = declared.filter(item => item.outstanding === 0);
-      out.push(card({
-        title: 'Calendário de principal declarado',
-        subtitle: 'Projeção a partir dos saldos e cronogramas registrados na carteira. Valores por moeda, sem juros e encargos.',
-        body: [
-          payments.length ? el('ul', { class: 'mini-list' }, payments.map(row => el('li', { class: 'mini-row' }, [
-            el('div', { class: 'mini-main' }, [textStrong(row.facility.name), mutedText(`Saldo de referência em ${formatDate(row.asOf)}`)]),
-            el('span', { class: 'mini-side', text: `${formatDate(row.due_on)} · ${amount(row.principal, row.currency, 2)}` })
-          ]))) : mutedText('Nenhuma amortização futura com cobertura suficiente.'),
-          ...zeroBalances.map(item => mutedText(`${facilitiesInContext.get(item.facility_id).name}: saldo registrado de ${amount(0, item.currency, 2)}.`)),
-          ...unavailable.map(item => mutedText(`Cobertura insuficiente: ${facilitiesInContext.get(item.facility_id).name}. Projeção indisponível. ${item.reasons?.includes('payment_on_balance_date_unknown')
-            ? 'Há um vencimento na data do saldo registrado. Confirme se o pagamento já está refletido no saldo.'
-            : 'Confira saldos e cronogramas registrados.'}`))
-        ]
-      }));
-    }
+    if (facilities.some((row) => row.status === 'active')) out.push(scheduleCard(ctx, entities, facilities, result));
 
     out.push(card({ title: 'Facilities', subtitle: 'Cada facility mostra a origem e a última confirmação do dado.', body: facilityTable(ctx, entities, facilities, result) }));
     out.push(card({
@@ -197,6 +180,34 @@ export async function portfolio(ctx) {
   return root;
 }
 
+const importSchedules = (ctx, entities, facilities, facilityId = null) => import('./schedule-import.js').then((m) => m.openScheduleImport(ctx, entities, { facilities, facilityId }));
+const CALENDAR_SHOWN = 12;
+
+// Calendário de principal: parcelas futuras das operações com cobertura e, para as outras, o motivo da falta.
+function scheduleCard(ctx, entities, facilities, result) {
+  const byId = new Map(facilities.map((row) => [row.id, row]));
+  const declared = (result.debt_schedule?.items || []).filter((item) => byId.has(item.facility_id));
+  const payments = declared.flatMap((item) => (item.status === 'available' ? item.cashflows.map((flow) => ({ ...flow, facility: byId.get(item.facility_id), currency: item.currency, asOf: item.as_of })) : []))
+    .sort((left, right) => left.due_on.localeCompare(right.due_on));
+  const row = (item) => el('li', { class: 'mini-row' }, [
+    el('div', { class: 'mini-main' }, [textStrong(item.facility.name), mutedText(`Saldo de referência em ${formatDate(item.asOf)}`)]),
+    el('span', { class: 'mini-side', text: `${formatDate(item.due_on)} · ${amount(item.principal, item.currency, 2)}` })]);
+  const unavailable = declared.filter((item) => item.status !== 'available');
+  const reason = (item) => (item.reasons ?? []).map((code) => SCHEDULE_COVERAGE[code]).filter(Boolean).join(' ') || 'Confira saldos e cronogramas registrados.';
+  return card({
+    title: 'Calendário de principal declarado',
+    subtitle: 'Projeção a partir dos saldos e cronogramas registrados na carteira. Valores por moeda, sem juros e encargos.',
+    actions: ctx.can('edit_profile') ? [button('Importar cronogramas', { size: 'sm', iconName: 'download', attrs: { 'data-intent': 'importar-cronogramas' }, onClick: () => importSchedules(ctx, entities, facilities) })] : [],
+    body: [
+      payments.length ? el('ul', { class: 'mini-list' }, payments.slice(0, CALENDAR_SHOWN).map(row)) : mutedText('Nenhuma amortização futura com cobertura suficiente.'),
+      payments.length > CALENDAR_SHOWN ? el('details', { class: 'eco-details' }, [el('summary', { text: `Mais ${plural(payments.length - CALENDAR_SHOWN, 'parcela', 'parcelas')}` }), el('ul', { class: 'mini-list' }, payments.slice(CALENDAR_SHOWN).map(row))]) : null,
+      ...declared.filter((item) => item.outstanding === 0).map((item) => mutedText(`${byId.get(item.facility_id).name}: saldo registrado de ${amount(0, item.currency, 2)}.`)),
+      unavailable.length ? el('details', { class: 'eco-details', open: unavailable.length <= 3 }, [el('summary', { text: `${plural(unavailable.length, 'operação fora do calendário', 'operações fora do calendário')}` }),
+        el('ul', { class: 'plain-list small' }, unavailable.map((item) => el('li', { text: `${byId.get(item.facility_id).name}: projeção indisponível. ${reason(item)}` })))]) : null
+    ].filter(Boolean)
+  });
+}
+
 function facilityTable(ctx, entities, facilities, result) {
   if (!facilities.length) return el('p', { class: 'muted', text: 'Nenhuma facility nesta entidade.' });
   const manage = ctx.can('edit_profile');
@@ -218,7 +229,7 @@ function facilityTable(ctx, entities, facilities, result) {
       el('td', { 'data-label': 'Origem', text: `${SOURCES[facility.source] || facility.source}${facility.verified_at ? ` · confirmado ${formatDate(facility.verified_at)}` : ''}` }),
       el('td', { 'data-label': 'Ações' }, [button('Relações', { size: 'sm', onClick: () => drawer({ title: facility.name, body: graphContextCard(ctx, { type: 'facility', id: facility.id }) }) }), manage ? el('div', { class: 'row-actions' }, [
         button('Saldo', { size: 'sm', onClick: () => balanceForm(ctx, facility) }),
-        button('Cronograma', { size: 'sm', variant: 'ghost', onClick: () => scheduleForm(ctx, facility) }),
+        button('Cronograma', { size: 'sm', variant: 'ghost', onClick: () => scheduleForm(ctx, entities, facilities, facility) }),
         button('Confirmar', { size: 'sm', variant: 'ghost', onClick: async () => { try { await ctx.send('facilities/confirm', { facility_id: facility.id }); toast('Dado confirmado como atual.'); ctx.reload(); } catch (error) { toastError(error); } } }),
         button('Editar', { size: 'sm', variant: 'ghost', onClick: () => facilityForm(ctx, entities, facility) })
       ]) : null])
@@ -330,7 +341,7 @@ function balanceForm(ctx, facility) {
   } });
 }
 
-function scheduleForm(ctx, facility) {
+function scheduleForm(ctx, entities, facilities, facility) {
   const rows = el('div', { class: 'schedule-rows' });
   const addRow = () => {
     const due = el('input', { type: 'date', 'aria-label': 'Vencimento da parcela' });
@@ -342,8 +353,9 @@ function scheduleForm(ctx, facility) {
   addRow();
   const form = el('form', { class: 'stack', id: 'schedule-form', novalidate: true }, [
     mutedText(`Cronograma declarado de amortização (versão atual: ${facility.schedule_version || 0}). Registrar substitui como nova versão; a anterior continua no histórico.`),
-    rows, button('Adicionar parcela', { size: 'sm', iconName: 'plus', onClick: addRow })]);
-  return submitDrawer({ title: `Cronograma de ${facility.name}`, form, label: 'Registrar cronograma', onSubmit: async () => {
+    rows, el('div', { class: 'row-actions' }, [button('Adicionar parcela', { size: 'sm', iconName: 'plus', onClick: addRow }),
+      button('Importar de uma planilha', { size: 'sm', variant: 'ghost', iconName: 'download', onClick: () => { panel.close(); importSchedules(ctx, entities, facilities, facility.id); } })])]);
+  const panel = submitDrawer({ title: `Cronograma de ${facility.name}`, form, label: 'Registrar cronograma', onSubmit: async () => {
     const items = [...rows.children].map((row) => row.read()).filter(Boolean);
     if (!items.length) { toast('Informe ao menos uma parcela com data e principal.', 'error'); return false; }
     await ctx.send('facility-schedule', { facility_id: facility.id, expected_version: facility.schedule_version || 0, items });
@@ -351,6 +363,7 @@ function scheduleForm(ctx, facility) {
     ctx.reload();
     return true;
   } });
+  return panel;
 }
 
 function guaranteeForm(ctx, entities, guarantee = null, result = null) {
