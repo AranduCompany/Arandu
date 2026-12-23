@@ -1,7 +1,7 @@
 /* global __ARANDU_DEMO__ */
 // Lista operacional de solicitações e assistente de criação.
 
-import { refinancingPrefill } from './refinancing-intake.js';
+import { desiredFromQuery, refinancingPrefill } from './refinancing-intake.js';
 import { PRODUCTS, PRODUCT_IDS, checkAcquiringShares } from '../../../lib/finance/products.mjs';
 import { passportPrefill, SOURCE_LABELS } from '../../../lib/finance/passport.mjs';
 import { negotiationNextStep, ACTOR_LABEL } from '../../../lib/finance/negotiation-next-step.mjs';
@@ -264,14 +264,14 @@ function passportHint(item) {
   return `Do Financial Passport (${origin}${when}). Revise; alterar aqui não muda o Passport.`;
 }
 
-async function loadRefinancing(ctx, facilityId) {
+async function loadRefinancing(ctx, facilityId, desired) {
   try {
     const result = await ctx.api(`portfolio?organization_id=${ctx.orgId}`);
     const facility = (result.facilities || []).find((row) => row.id === facilityId && row.status === 'active');
     if (!facility) return null;
     const snapshot = (result.balances || []).filter((row) => row.facility_id === facility.id && row.outstanding_amount !== null && row.outstanding_amount !== undefined)
       .sort((a, b) => String(b.as_of).localeCompare(String(a.as_of)))[0];
-    return refinancingPrefill({ facility, outstanding: snapshot?.outstanding_amount ?? null, asOf: snapshot?.as_of ?? null });
+    return refinancingPrefill({ facility, outstanding: snapshot?.outstanding_amount ?? null, asOf: snapshot?.as_of ?? null, desired });
   } catch { return null; }
 }
 
@@ -286,7 +286,7 @@ export async function newRfq(ctx) {
   const profile = ctx.data.profile || [];
   const root = el('div', { class: 'wizard' });
   // Refinanciamento iniciado do portfólio: dados vêm da facility canônica.
-  const refinance = params.get('refinance') && !source ? await loadRefinancing(ctx, params.get('refinance')) : null;
+  const refinance = params.get('refinance') && !source ? await loadRefinancing(ctx, params.get('refinance'), desiredFromQuery(params)) : null;
   if (params.get('refinance') && !source && !refinance) root.append(el('p', { class: 'callout callout-warning', role: 'status' }, [icon('alert'), textSpan('A operação de origem não foi encontrada no portfólio desta organização. Comece uma demanda sem dados pré-preenchidos.')]));
   if (params.get('clone') && !source) root.append(el('p', { class: 'callout callout-warning' }, [icon('alert'), textSpan('A solicitação de origem não está disponível nesta organização. Comece uma nova demanda sem dados copiados.')]));
 

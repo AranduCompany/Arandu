@@ -202,6 +202,7 @@ test('Visão do Twin: grupo → participação → operação, com saldo ausente
   await operations.getByRole('button', { name: 'Capital de giro Banco Sintético', exact: true }).click();
   const panel = page.getByRole('dialog', { name: 'Capital de giro Banco Sintético' });
   await expect(panel.getByRole('link', { name: 'Ver na carteira' })).toHaveAttribute('href', `/finance/portfolio.html#facility-${FAC(1)}`);
+  await expect(panel.getByRole('link', { name: 'Comparar estruturas' })).toHaveAttribute('href', new RegExp(`^/finance/economic-impact\\.html\\?entidade=.*&operacao=${FAC(1)}$`));
   await expect(panel).toContainText('Banco Sintético');
   noInternals(await panel.innerText());
   await page.keyboard.press('Escape');

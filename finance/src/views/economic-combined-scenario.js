@@ -64,7 +64,13 @@ const OPERATOR = { lt: 'menor que', le: 'até', eq: 'igual a', ge: 'pelo menos',
 const times = (value) => `${Number(value).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}x`;
 const signed = (value) => (Number(value) === 0 ? 'Sem variação' : `${value.startsWith('-') ? '−' : '+'}${brl(value.replace('-', ''))}`);
 
-function cellNode(cell) {
+/** Limite do covenant em texto. */
+export const limitText = (row) => `Limite: ${OPERATOR[row.operator] ?? ''} ${times(row.threshold)}`;
+
+/** Valor de uma célula do quadro: base e saldo em reais, variação com sinal, índice com a situação frente ao limite. */
+export function scenarioCell(cell) {
+  if (cell.kind === 'text') return textSpan(cell.value ?? 'Não calculado');
+  if (cell.kind === 'money') return cell.value === null ? textSpan('Não calculado') : el('span', {}, [textSpan(brl(cell.value)), cell.month ? el('small', { class: 'muted', text: ` em ${displayPeriod(cell.month)}` }) : null].filter(Boolean));
   if (cell.kind === 'ratio') {
     if (cell.value === null) return textSpan('Não calculado');
     return el('span', {}, [textSpan(times(cell.value)), ' ', cell.status === 'not_comparable' ? tag('Não comparável', 'neutral') : cell.status === 'within' ? tag('Dentro do limite', 'success') : tag('Além do limite', 'warning')]);
@@ -83,9 +89,9 @@ function summaryTable({ scenarios, rows }) {
         const copy = COMBINED_ROW_COPY[row.id];
         const label = row.id === 'covenant' && row.title ? row.title : copy.label;
         const nature = row.months ? `${copy.nature} (${displayPeriod(row.months.from)} a ${displayPeriod(row.months.through)})`
-          : row.threshold ? `${copy.nature}. Limite: ${OPERATOR[row.operator] ?? ''} ${times(row.threshold)}` : copy.nature;
+          : row.threshold ? `${copy.nature}. ${limitText(row)}` : copy.nature;
         return el('tr', {}, [el('td', { class: 'cell-primary' }, [el('strong', { text: label }), el('br'), el('small', { class: 'muted', text: nature })]),
-          ...row.cells.map((cell, index) => el('td', { class: 'num', 'data-label': heads[index] }, cellNode(cell)))]);
+          ...row.cells.map((cell, index) => el('td', { class: 'num', 'data-label': heads[index] }, scenarioCell(cell)))]);
       }))
     ])),
     el('p', { class: 'muted small', text: 'Cada linha é uma natureza diferente e as linhas não se somam. A coluna Base mostra o valor de partida; as outras, a diferença. No covenant, todas mostram o índice.' })

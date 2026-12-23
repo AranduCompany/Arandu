@@ -1,4 +1,6 @@
 import {test,expect} from '@playwright/test';
+import {compareSaved,describeSaved} from '../../lib/finance/saved-scenarios.mjs';
+import {projectDebtAlternatives} from '../../lib/finance/debt-alternatives.mjs';
 
 // Impacto econômico (ARA-44, Onda 1): a tela consome a API real de impacto; aqui a API é simulada.
 // Cobre leitura calculada, linha de base indisponível, sem exposição e premissa faltando.
@@ -240,6 +242,9 @@ test('comparar choques: uma leitura do servidor por choque, mesmo recorte, e cho
   await expect(rows.nth(3)).toContainText('Linha de base indisponível');
   await expect(rows.nth(3)).not.toContainText('R$');
   await expect(table.getByText('Comparar não grava dados.')).toBeVisible();
+  // Guardar leva só os choques que calcularam.
+  await expect(page.getByLabel('Nome do cenário')).toHaveValue('CDI -1 p.p. ou CDI +0,5 p.p.');
+  await expect(page.getByRole('button',{name:'Guardar cenário'})).toBeEnabled();
   const text=await page.locator('#main').innerText();
   expect(text).not.toMatch(UUID);expect(text).not.toMatch(ISO_TIMESTAMP);
 });
@@ -381,8 +386,8 @@ test('outros fatores: IPCA calcula sem IA, mostra lacunas e fontes, e guardar re
   await expect(out).toContainText('nada foi gravado');
   await expect(out).toContainText('O que ficou fora (1)');
   expect(calls[0].body).toEqual({kind:'ipca',args:{scenarios:[{label:'Base',ipca_annual_pct:'4,5'},{label:'Alternativa',ipca_annual_pct:'7'}]},declared:{window_business_days:21,holidays:'nenhum'}});
-  await out.getByRole('button',{name:'Guardar como investigação'}).click();
-  await expect(out).toContainText('Investigação guardada');
+  await out.getByRole('button',{name:'Guardar cenário'}).click();
+  await expect(out).toContainText('Cenário guardado como');
   await expect(out.getByRole('link',{name:'Abrir a investigação'})).toHaveAttribute('href',/investigations\.html\?entidade=.*&investigacao=/);
   expect(calls.at(-1).body).toMatchObject({tool:'compare_ipca_scenarios',version:1,args:calls[0].body.args});
   const text=await out.innerText();
@@ -406,7 +411,7 @@ test('outros fatores: sem dólar registrado não há formulário; covenant é es
   await form.locator('[name=shocks_pct]').fill('-10; -20');
   await form.getByRole('button',{name:'Calcular cenário'}).click();
   await expect(page.getByTestId('scenario-result')).toContainText('não aceita esta combinação');
-  await expect(page.getByRole('button',{name:'Guardar como investigação'})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Guardar cenário'})).toHaveCount(0);
   expect(calls[0].body.args).toEqual({covenant_title:'Alavancagem máxima',form:'denominator_over_ebitda',ebitda_brl:10000000,denominator_brl:30000000,shocks_pct:[-10,-20]});
 });
 
@@ -418,10 +423,10 @@ test('outros fatores: investigação criada sem a etapa não é apresentada como
   const form=page.getByRole('form',{name:'Cenário: Inflação (IPCA)'});
   await form.locator('[name="rows.0.ipca_annual_pct"]').fill('4');await form.locator('[name="rows.1.ipca_annual_pct"]').fill('5');
   await form.getByRole('button',{name:'Calcular cenário'}).click();
-  await page.getByRole('button',{name:'Guardar como investigação'}).click();
+  await page.getByRole('button',{name:'Guardar cenário'}).click();
   const out=page.getByTestId('scenario-result');
   await expect(out).toContainText('o cálculo não foi guardado nela');
-  await expect(out).not.toContainText('Investigação guardada');
+  await expect(out).not.toContainText('Cenário guardado');
 });
 
 // ARA-51: cenário combinado. Um motor por fator no servidor; aqui, o pedido, o quadro e a gravação de cada cálculo.
@@ -474,8 +479,8 @@ test('cenário combinado: um pedido com quatro fatores, quadro por natureza e um
   await out.getByText('Juros e inflação: como foi calculado').click();
   await expect(out.getByRole('table',{name:'Efeito acumulado por horizonte'})).toContainText('R$\u00a042.000,00');
   if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/combinado-${info.project.name}.png`});
-  await out.getByRole('button',{name:'Guardar como investigação'}).click();
-  await expect(out).toContainText('Investigação guardada');
+  await out.getByRole('button',{name:'Guardar cenário'}).click();
+  await expect(out).toContainText('Cenário guardado como');
   // Só os cálculos feitos viram etapa, em ordem e com a versão que o servidor devolveu.
   expect(calls.filter(c=>c.path.endsWith('/steps')).map(c=>[c.body.tool,c.body.version])).toEqual([['compare_multifactor_scenarios',1],['compare_fx_scenarios',2]]);
   const text=await out.innerText();
@@ -491,7 +496,7 @@ test('cenário combinado: só pergunta o que a entidade tem e avisa quando guard
   await expect(form.locator('[name$="rate"],[name$="ipca_annual_pct"],[name$="ebitda_pct"]')).toHaveCount(0);
   await form.locator('[name="alternatives.0.shock_pp"]').fill('1');
   await form.getByRole('button',{name:'Calcular cenário'}).click();
-  await page.getByRole('button',{name:'Guardar como investigação'}).click();
+  await page.getByRole('button',{name:'Guardar cenário'}).click();
   await expect(page.getByTestId('scenario-result')).toContainText('A investigação foi criada com 1 de 2 cálculos');
 });
 
@@ -530,7 +535,227 @@ test('liquidez: caixa só entra com a fonte, o calendário mostra o mês mais ap
   expect(text).not.toMatch(UUID);expect(text).not.toMatch(/\d{4}-\d{2}\b|project_liquidity|declared_premises/);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
   if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/liquidez-${info.project.name}.png`});
-  await out.getByRole('button',{name:'Guardar como investigação'}).click();
-  await expect(out).toContainText('Investigação guardada');
+  await out.getByRole('button',{name:'Guardar cenário'}).click();
+  await expect(out).toContainText('Cenário guardado como');
   expect(calls.at(-1).body).toMatchObject({tool:'project_liquidity_position',args:calls[0].body.args});
+});
+
+// ARA-51: cenários guardados. O quadro da resposta simulada sai do mesmo módulo que o servidor usa.
+const savedId=(n)=>`00000000-0000-4000-8000-0000000000a${n}`;
+const ratesStep=(label,shock,{base='4200000.00',delta}={})=>({seq:1,tool:'compare_multifactor_scenarios',status:'ok',executed_at:'2026-06-30T12:00:00Z',args:{scenarios:[{label:'Base',shock_pp:'0'},{label,shock_pp:shock}]},
+  result:{data:{channels:{cdi:true,ipca:false},aggregation:null,channel_values:[{label:'Base',cdi_service:base,ipca_service:null,cdi_delta:'0.00',ipca_delta:null},{label,cdi_service:base,ipca_service:null,cdi_delta:delta,ipca_delta:null}]}}});
+const fxStep=(label,rate)=>({seq:2,tool:'compare_fx_scenarios',status:'ok',executed_at:'2026-06-30T12:00:00Z',args:{scenarios:[{label,rate}]},
+  result:{data:{scenarios:[{label:'Base',balance_translation:{brl:'5000000.00',delta_vs_base_brl:'0.00'}},{label,balance_translation:{brl:'6000000.00',delta_vs_base_brl:'1000000.00'}}]}}});
+const savedRows=[
+  {investigation:{id:savedId(1),title:'Aperto monetário com dólar alto',state:'open',as_of:'2026-06-30'},steps:[ratesStep('Aperto','2',{delta:'183250.40'}),fxStep('Aperto','6')]},
+  {investigation:{id:savedId(2),title:'Alívio de juros',state:'consolidated',as_of:'2026-06-30'},steps:[ratesStep('Alívio','-1',{delta:'-91000.00'})]},
+  {investigation:{id:savedId(3),title:'Aperto visto em maio',state:'open',as_of:'2026-05-29'},steps:[ratesStep('Aperto','2',{base:'4500000.00',delta:'190000.00'})]}];
+async function savedSetup(page,{rows=savedRows,factors=allFactors}={}){
+  const calls=await factorSetup(page,{answer:combinedAnswer,factors});
+  const reads=[];
+  const current=[...rows];
+  await page.route(/\/api\/finance\/economic-scenarios\/saved/,route=>{
+    const params=new URL(route.request().url()).searchParams;reads.push(params);
+    const ids=params.get('ids')?.split(',');
+    const body=ids?{comparison:compareSaved(ids.map(id=>rows.find(row=>row.investigation.id===id)))}:{truncated:false,saved:current.map(row=>describeSaved(row.investigation,row.steps))};
+    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,...body})});
+  });
+  return {calls,reads,current};
+}
+
+test('cenários guardados: lista as hipóteses, compara lado a lado e avisa quando as bases não são as mesmas',async({page},info)=>{
+  const {reads}=await savedSetup(page);
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}#guardados`);
+  const panel=page.getByRole('tabpanel',{name:'Guardados'});
+  await expect(panel.getByRole('listitem').filter({hasText:'Aperto monetário com dólar alto'}).first()).toContainText('CDI +2 p.p., Dólar a R$ 6');
+  const compare=panel.getByRole('button',{name:'Comparar lado a lado'});
+  await expect(compare).toBeDisabled();
+  await panel.getByLabel('Aperto monetário com dólar alto',{exact:true}).check();
+  await panel.getByLabel('Alívio de juros',{exact:true}).check();
+  await expect(panel).toContainText('2 cenários escolhidos');
+  await compare.click();
+  const board=page.getByTestId('saved-comparison');
+  const table=board.getByRole('table',{name:'Cenários lado a lado'});
+  const service=table.getByRole('row',{name:/Serviço dos contratos em CDI/});
+  await expect(service).toContainText('R$\u00a04.200.000,00');
+  await expect(service).toContainText('+R$\u00a0183.250,40');
+  await expect(service).toContainText('−R$\u00a091.000,00');
+  await expect(table.getByRole('row',{name:/Saldo em dólar convertido/})).toContainText('Não faz parte');
+  await expect(board).not.toContainText('bases diferentes');
+  expect(reads.at(-1).get('ids')).toBe(`${savedId(1)},${savedId(2)}`);
+  if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/guardados-${info.project.name}.png`});
+  // Com o cenário de outra data, a linha comum avisa e mostra as duas bases.
+  await panel.getByLabel('Aperto visto em maio',{exact:true}).check();
+  await compare.click();
+  await expect(board).toContainText('partem de bases diferentes');
+  await expect(service).toContainText('Datas de corte diferentes');
+  await expect(service).toContainText('R$\u00a04.500.000,00');
+  const text=await board.innerText();
+  expect(text).not.toMatch(UUID);expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}|service_cdi|different_/);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+  if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/guardados-bases-${info.project.name}.png`});
+});
+
+test('cenários guardados: reabrir leva as hipóteses ao formulário e diz o que não tem mais registro',async({page})=>{
+  const {calls}=await savedSetup(page,{factors:{cdi:1,ipca:0,usd:0,covenants:[]}});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}#guardados`);
+  await page.getByRole('button',{name:'Reabrir Aperto monetário com dólar alto'}).click();
+  await expect(page.getByRole('tab',{name:'Vários fatores'})).toHaveAttribute('aria-selected','true');
+  const panel=page.getByRole('tabpanel',{name:'Vários fatores'});
+  await expect(panel).toContainText('Hipóteses de “Aperto monetário com dólar alto”');
+  await expect(panel).toContainText('não tem registro correspondente nesta entidade hoje e ficou fora');
+  await expect(panel.locator('[name="alternatives.0.label"]')).toHaveValue('Aperto');
+  await expect(panel.locator('[name="alternatives.0.shock_pp"]')).toHaveValue('2');
+  await expect(panel.locator('[name="alternatives.1.label"]')).toHaveValue('');
+  expect(calls,'reabrir não calcula nem grava').toHaveLength(0);
+  await panel.getByRole('button',{name:'Calcular cenário'}).click();
+  await expect.poll(()=>calls.length).toBe(1);
+  expect(calls[0].body.scenario).toEqual({alternatives:[{label:'Aperto',shock_pp:'2'}]});
+});
+
+test('cenários guardados: guardar com o nome das hipóteses e achar na lista; o link da investigação reabre o formulário',async({page})=>{
+  const {calls,current}=await savedSetup(page,{rows:savedRows.slice(1)});
+  await openImpact(page);
+  await openTab(page,'Vários fatores');
+  const form=page.getByRole('form',{name:'Cenário: Cenário combinado'});
+  await form.locator('[name="alternatives.0.shock_pp"]').fill('1');
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  const out=page.getByTestId('scenario-result');
+  const name=out.getByLabel('Nome do cenário');
+  await expect(name).toHaveValue(/^CDI \+2 p\.p\., Dólar a R\$ 6/);
+  await name.fill('Aperto monetário com dólar alto');
+  current.unshift(savedRows[0]);
+  await out.getByRole('button',{name:'Guardar cenário'}).click();
+  await expect(out).toContainText('Cenário guardado como “Aperto monetário com dólar alto”');
+  expect(calls.find(c=>c.path.endsWith('/create')).body.title).toBe('Aperto monetário com dólar alto');
+  await out.getByRole('button',{name:'Ver cenários guardados'}).click();
+  await expect(page.getByRole('tabpanel',{name:'Guardados'}).getByLabel('Aperto monetário com dólar alto',{exact:true})).toBeVisible();
+
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&reabrir=${savedId(2)}`);
+  await expect(page.locator('#main')).toContainText('Hipóteses de “Alívio de juros”');
+  await expect(page.locator('[name="alternatives.0.shock_pp"]')).toHaveValue('-1');
+  // Link para algo que não está mais entre os guardados: fica na lista e diz por quê.
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&reabrir=${savedId(9)}`);
+  await expect(page.getByText('O cenário do link não está entre os guardados desta entidade.')).toBeVisible();
+  await expect(page.getByRole('tab',{name:'Guardados'})).toHaveAttribute('aria-selected','true');
+});
+
+// ARA-51: alternativas de estrutura. A resposta simulada sai do MESMO motor do servidor, com a operação sintética abaixo.
+const FAC2='00000000-0000-4000-8000-0000000000f2';
+const exposureOf=(id,outstanding)=>({classification:'calculable_di_252',currency:'BRL',facility_id:id,balance:{outstanding,as_of:'2026-06-30'},declared_terms:{di_convention:'di_252_effective_multiplicative',di_percentage:100,spread_pct_year:3}});
+const schedule={startDate:'2026-06-30',firstPaymentDate:'2026-07-10',termMonths:24,system:'sac',holidays:'2026-09-07,2026-10-12',feesAmount:0,graceMonths:0,source:'contrato'};
+const structureOf=(row)=>({term_months:24,system:'sac',rate:{kind:'cdi',percentage:'100',spread_pct_year:'3'},...row});
+const operationRows=[{facility_id:FAC,name:'Capital de giro CDI',maturity_on:'2028-06-10',currency:'BRL',outstanding:'2000000.00',balance_as_of:'2026-06-30',status:'available',structure:structureOf()},
+  {facility_id:FAC2,name:'Capex da planta 2',maturity_on:'2030-01-15',currency:'BRL',outstanding:'900000.00',balance_as_of:'2026-06-30',status:'schedule_missing',structure:null}];
+async function alternativesSetup(page,{operations=operationRows,other_indexers=2,saved=[]}={}){
+  const calls=await factorSetup(page,{answer:combinedAnswer});
+  await page.route(/\/api\/finance\/economic-scenarios\/(operations|alternatives|saved)/,async route=>{
+    const request=route.request();const path=new URL(request.url()).pathname.replace('/api/finance/','');
+    let body;
+    if(path.endsWith('operations'))body={as_of:'2026-06-30',operations,truncated:false,other_indexers};
+    else if(path.endsWith('saved'))body={truncated:false,saved};
+    else{
+      const {args}=request.postDataJSON();calls.push({path,body:request.postDataJSON()});
+      const out=projectDebtAlternatives({exposure:exposureOf(args.facility_id,'2000000.00'),premises:schedule,asOf:'2026-06-30',annualDiPct:args.cdi_pct??'14.15',alternatives:args.alternatives,discountPct:args.discount_rate_pct_year});
+      const {ok,...values}=out;
+      body=ok?{status:'calculated',as_of:'2026-06-30',data:{operation:{facility_id:args.facility_id,name:'Capital de giro CDI'},cdi:{annual_pct:args.cdi_pct??'14.15',basis:args.cdi_pct?'declared':'observed',window_to:'2026-06-29'},schedule_basis:'contract',...values}}
+        :{status:'not_calculated',reason:out.reason,reason_text:'O cálculo não aceita esta combinação de valores.',data:null};
+    }
+    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,...body})});
+  });
+  return calls;
+}
+const amountIn=async(row,column)=>{const text=await row.getByRole('cell').nth(column).locator('.alt-value').innerText();return Number(text.replace(/[^\d,-]/g,'').replace(',','.'));};
+
+test('alternativas: compara amortizar e alongar contra a estrutura de hoje, guarda e leva à solicitação sem a taxa',async({page},info)=>{
+  const calls=await alternativesSetup(page);
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&operacao=${FAC}`);
+  const panel=page.getByRole('tabpanel',{name:'Alternativas'});
+  await expect(panel.getByLabel('Operação')).toHaveValue(FAC);
+  await expect(panel.getByLabel('Hoje: Capital de giro CDI')).toContainText('CDI + 3% a.a.');
+  await expect(panel).toContainText('2 operações ativas usam outro indexador');
+  const first=panel.getByRole('group',{name:'Alternativa 1'});
+  await first.getByLabel('Amortizar agora (R$)').fill('500.000,00');
+  await panel.getByRole('button',{name:'Comparar com hoje'}).click();
+  await expect(panel.getByRole('alert')).toContainText('informe o custo da mudança');
+  expect(calls,'sem custo declarado nada é calculado').toHaveLength(0);
+  await first.getByLabel(/Custo da mudança/).fill('0');
+  await panel.getByRole('button',{name:'Adicionar alternativa'}).click();
+  const second=panel.getByRole('group',{name:'Alternativa 2'});
+  await expect(second.getByLabel('Amortizar agora (R$)')).toBeFocused();
+  await second.getByLabel(/Prazo a partir de hoje/).fill('48');
+  await expect(second.getByLabel('Nova taxa')).toBeHidden();
+  await second.getByLabel('Taxa',{exact:true}).selectOption('fixed');
+  await second.getByLabel('Taxa prefixada (% a.a.)').fill('16,5');
+  await second.getByLabel(/Custo da mudança/).fill('12.500');
+  await panel.getByRole('button',{name:'Comparar com hoje'}).click();
+  const out=page.getByTestId('alternatives-result');
+  const board=out.getByRole('table',{name:/hoje e alternativas/});
+  await expect(board).toBeVisible();
+  expect(calls[0].body.args).toEqual({facility_id:FAC,alternatives:[{label:'Amortizar',prepayment_brl:500000,cost_brl:0},{label:'48 meses, Prefixada',term_months:48,fixed_rate_pct_year:'16.5',cost_brl:12500}]});
+  // Os números da tela são os do motor: a diferença mostrada fecha com os dois valores.
+  const interest=board.getByRole('row',{name:/Juros e custo até o fim/});
+  const [today,shorter,longer]=[await amountIn(interest,1),await amountIn(interest,2),await amountIn(interest,3)];
+  expect(shorter).toBeLessThan(today);expect(longer).toBeGreaterThan(today);
+  await expect(interest.getByRole('cell').nth(2).locator('.alt-delta')).toHaveText(`−${(today-shorter).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}`);
+  await expect(board.getByRole('row',{name:/Caixa agora/}).getByRole('cell').nth(3)).toContainText('R$\u00a012.500,00');
+  await expect(out).toContainText('não são oferta nem recomendação');
+  await expect(out).not.toContainText(/melhor|vencedor|economia de/i);
+  // O gráfico responde ao teclado e mostra o valor de cada série.
+  const chart=out.getByRole('group',{name:/Pagamento de cada mês/});
+  await chart.focus();await page.keyboard.press('ArrowRight');
+  await expect(chart.locator('.eco-tip dt')).toHaveText(['Hoje','Amortizar','48 meses, Prefixada']);
+  if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/alternativas-${info.project.name}.png`});
+  await page.keyboard.press('Escape');await expect(chart.locator('.eco-tip')).toBeHidden();
+  // Com o ponteiro parado sobre o gráfico, Esc fecha e continua fechado: o Safari reenvia o movimento na mesma posição.
+  const at=await chart.evaluate(node=>{const box=node.getBoundingClientRect();return {clientX:Math.round(box.left+box.width*0.8),clientY:Math.round(box.top+60)};});
+  const moved=(extra={})=>chart.dispatchEvent('pointermove',{...at,...extra});
+  await moved({clientX:at.clientX-20});await moved();await expect(chart.locator('.eco-tip')).toBeVisible();
+  await page.keyboard.press('Escape');await moved();await moved();await expect(chart.locator('.eco-tip')).toBeHidden();
+  await moved({clientX:at.clientX-40});await expect(chart.locator('.eco-tip')).toBeVisible();
+  await page.keyboard.press('Escape');await expect(chart.locator('.eco-tip')).toBeHidden();
+  const request=out.getByRole('link',{name:'Solicitar: 48 meses, Prefixada'});
+  await expect(request).toHaveAttribute('href',`/finance/new-rfq.html?refinance=${FAC}&valor=2000000.00&prazo=48`);
+  await expect(out.getByLabel('Nome do cenário')).toHaveValue(/^Capital de giro CDI: amortiza R\$\s500\.000,00, sem custo ou 48 meses/);
+  await out.getByRole('button',{name:'Guardar cenário'}).click();
+  await expect(out).toContainText('Cenário guardado como');
+  expect(calls.at(-2).body.objective_kind).toBe('refinancing');
+  expect(calls.at(-1).body).toMatchObject({tool:'compare_debt_alternatives',args:calls[0].body.args});
+  const text=await out.innerText();
+  expect(text).not.toMatch(UUID);expect(text).not.toMatch(/\d{4}-\d{2}\b|compare_debt|null|undefined/);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+});
+
+test('alternativas: operação sem cronograma diz o que falta e leva à declaração; entidade sem CDI explica',async({page})=>{
+  const calls=await alternativesSetup(page);
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}#alternativas`);
+  const panel=page.getByRole('tabpanel',{name:'Alternativas'});
+  await panel.getByLabel('Operação').selectOption(FAC2);
+  await expect(panel).toContainText('não traz um cronograma mensal completo');
+  await expect(panel.getByRole('button',{name:'Comparar com hoje'})).toBeHidden();
+  await panel.getByRole('button',{name:'Declarar o cronograma'}).click();
+  await expect(page.getByRole('tab',{name:'Juros (CDI)'})).toHaveAttribute('aria-selected','true');
+  expect(calls.filter(call=>call.path.includes('alternatives'))).toHaveLength(0);
+  await page.unrouteAll({behavior:'wait'});
+  await alternativesSetup(page,{operations:[],other_indexers:1});
+  await page.goto('about:blank');await page.goto(`/finance/economic-impact.html?entidade=${ENT}#alternativas`);
+  await expect(page.getByRole('tabpanel',{name:'Alternativas'})).toContainText('A única operação ativa usa outro indexador');
+});
+
+test('alternativas: cenário guardado volta ao formulário na aba certa, sem calcular sozinho',async({page})=>{
+  const args={facility_id:FAC,cdi_pct:'12.5',discount_rate_pct_year:'13',alternatives:[{label:'Alongar',term_months:36,spread_pct_year:'1.8',cost_brl:0}]};
+  const saved=[describeSaved({id:savedId(4),title:'Alongar o giro',state:'open',as_of:'2026-05-29'},[{seq:1,tool:'compare_debt_alternatives',status:'ok',executed_at:'2026-05-29T12:00:00Z',args,result:{data:{}}}])];
+  const calls=await alternativesSetup(page,{saved});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&reabrir=${savedId(4)}`);
+  const panel=page.getByRole('tabpanel',{name:'Alternativas'});
+  await expect(panel).toContainText('Hipóteses de “Alongar o giro”, calculadas com corte em');
+  const card=panel.getByRole('group',{name:'Alternativa 1'});
+  await expect(card.getByLabel(/Prazo a partir de hoje/)).toHaveValue('36');
+  await expect(card.getByLabel('Spread sobre o CDI (% a.a.)')).toHaveValue('1,8');
+  await expect(panel.getByLabel(/CDI até o fim/)).toHaveValue('12,5');
+  expect(calls,'reabrir não calcula nem grava').toHaveLength(0);
+  await panel.getByRole('button',{name:'Comparar com hoje'}).click();
+  await expect.poll(()=>calls.length).toBe(1);
+  expect(calls[0].body.args).toEqual(args);
+  await expect(page.getByTestId('alternatives-result').getByRole('row',{name:/Valor presente/})).toContainText('Descontado a 13% a.a.');
 });

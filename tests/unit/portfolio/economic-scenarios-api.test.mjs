@@ -131,3 +131,115 @@ test('combinado: pedido incompleto, aberto ou fora do escopo é recusado antes d
   await assert.rejects(call('POST', 'economic-scenarios/combined', { scenario: { alternatives: [{ label: 'A', shock_pp: '1' }] }, legal_entity_id: h.ENT }), (e) => e.status === 400);
   await assert.rejects(call('POST', 'economic-scenarios/combined', { scenario: { alternatives: [{ label: 'A', shock_pp: '1' }] } }, { legal_entity_id: '00000000-0000-4000-8000-00000000dead' }), (e) => e.status === 404);
 });
+
+// ---- Cenários guardados: leitura das investigações gravadas, sob o escopo do usuário e com o hash conferido.
+const SAVED = ['00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a2', '00000000-0000-4000-8000-0000000000a3'];
+function savedStore({ hash = 'h1' } = {}) {
+  const inner = globalThis.fetch;
+  const row = (id, extra = {}) => ({ id, organization_id: h.ORG, legal_entity_id: h.ENT, title: `Cenário ${id.at(-1)}`, objective_kind: 'scenario', as_of: '2026-12-01', state: 'open', version: 2, updated_at: '2026-12-01T10:00:00Z', ...extra });
+  const investigations = [row(SAVED[0]), row(SAVED[1]), row(SAVED[2], { state: 'cancelled' })];
+  const steps = SAVED.map((id, i) => ({ investigation_id: id, seq: 1, tool: 'compare_fx_scenarios', args: { scenarios: [{ label: 'Alta', rate: `${6 + i}` }] }, status: 'ok', executed_at: `2026-12-0${i + 1}T10:00:00Z`, result_hash: 'h1',
+    result: { data: { scenarios: [{ label: 'Base', balance_translation: { brl: '500.00', delta_vs_base_brl: '0.00' } }, { label: 'Alta', balance_translation: { brl: '600.00', delta_vs_base_brl: '100.00' } }] } } }));
+  const seen = [];
+  globalThis.fetch = async (url, init) => {
+    const text = String(url), params = new URL(text).searchParams;
+    const reply = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (text.includes('/rpc/fin_economic_investigation_hash')) return reply(hash);
+    if (!text.includes('fin_economic_investigation')) return inner(url, init);
+    seen.push(text);
+    assert.equal(params.get('organization_id'), `eq.${h.ORG}`, 'toda leitura no escopo da organização');
+    assert.equal(params.get('legal_entity_id'), `eq.${h.ENT}`, 'e da entidade');
+    if (text.includes('fin_economic_investigation_steps')) {
+      const id = params.get('investigation_id')?.slice(3);
+      return reply(steps.filter((step) => !id || step.investigation_id === id).map((step) => (params.get('select').includes('result') ? step : (({ result, ...rest }) => rest)(step))));
+    }
+    return reply(investigations.filter((item) => params.get('id').includes(item.id) && item.state !== 'cancelled'));
+  };
+  return seen;
+}
+
+test('guardados: a lista traz hipóteses sem ler o resultado, na ordem do registro e sem os cancelados', async () => {
+  const seen = savedStore();
+  const out = await call('GET', 'economic-scenarios/saved');
+  assert.deepEqual(out.saved.map((item) => [item.title, item.kind, item.columns[0].assumptions]), [['Cenário 1', 'fx', ['Dólar a R$ 6']], ['Cenário 2', 'fx', ['Dólar a R$ 7']]]);
+  assert.equal(out.truncated, false);
+  assert.ok(seen.every((url) => !/select=[^&]*result/.test(url)));
+  assert.equal(h.state.writes, 0);
+});
+
+test('guardados: lado a lado relê o registro, confere o hash e recusa escolha inválida ou fora da entidade', async () => {
+  savedStore();
+  const { comparison } = await call('GET', 'economic-scenarios/saved', undefined, { ids: `${SAVED[1]},${SAVED[0]}` });
+  assert.deepEqual(comparison.scenarios.map((item) => item.title), ['Cenário 2', 'Cenário 1'], 'na ordem escolhida');
+  assert.equal(comparison.rows[0].base_status, 'same');
+  const refused = (ids, status, code) => assert.rejects(call('GET', 'economic-scenarios/saved', undefined, { ids }), (e) => e.status === status && (!code || e.code === code));
+  await refused(SAVED[0], 400, 'invalid_saved_scenarios');
+  await refused(`${SAVED[0]},${SAVED[0]}`, 400, 'invalid_saved_scenarios');
+  await refused('x,y', 400);
+  await refused(`${SAVED[0]},${SAVED[2]}`, 404, 'saved_scenario_not_found');
+  await assert.rejects(call('POST', 'economic-scenarios/saved', {}), (e) => e.status === 405);
+  await assert.rejects(call('GET', 'economic-scenarios/saved', undefined, { legal_entity_id: '00000000-0000-4000-8000-00000000dead' }), (e) => e.status === 404);
+});
+
+test('guardados: registro que não confere com o hash não vira comparação', async () => {
+  savedStore({ hash: 'outro' });
+  await assert.rejects(call('GET', 'economic-scenarios/saved', undefined, { ids: `${SAVED[0]},${SAVED[1]}` }), (e) => e.status === 409 && e.code === 'step_evidence_tampered');
+});
+
+// ---- Alternativas de estrutura: a operação registrada contra as mudanças da pessoa, pelo mesmo motor.
+const DECLARED = { premises: { [h.FAC_CDI]: { ...h.PREMISES, startDate: h.TODAY, termMonths: 24 } } };
+const alternatives = (args, declared = DECLARED) => call('POST', 'economic-scenarios/alternatives', { args, declared });
+
+test('operações: diz quais aceitam alternativas e o que falta nas outras, sem inventar estrutura', async () => {
+  const out = await call('GET', 'economic-scenarios/operations');
+  assert.deepEqual(out.operations.map((row) => [row.facility_id, row.status, row.structure]), [[h.FAC_CDI, 'schedule_missing', null], [h.FAC_CDI2, 'schedule_missing', null]], 'sem cronograma no contrato, ordem pelo saldo');
+  assert.equal(out.operations[0].outstanding, '2500000.00');
+  assert.equal(out.other_indexers, 1, 'a prefixada fica fora, mas é contada');
+  h.state.versions[0].terms = { ...h.TERMS, spread_pct_year: null };
+  assert.equal((await call('GET', 'economic-scenarios/operations')).operations.find((row) => row.facility_id === h.FAC_CDI).status, 'incomplete');
+});
+
+test('alternativas: saldo do registro, hipóteses da pessoa, nada gravado', async () => {
+  const out = await alternatives({ facility_id: h.FAC_CDI, cdi_pct: '12', alternatives: [{ label: 'Amortizar', prepayment_brl: 500000, cost_brl: 1000 }, { label: 'Alongar', term_months: 36, cost_brl: 0 }] });
+  assert.deepEqual([out.status, out.persistence, out.model_used, h.state.writes], ['calculated', 'not_persisted', false, 0]);
+  const { data } = out;
+  assert.equal(data.current.outstanding_brl, '2500000.00');
+  assert.deepEqual([data.cdi.annual_pct, data.cdi.basis, data.schedule_basis], ['12', 'declared', 'declared']);
+  assert.deepEqual([data.alternatives[0].balance_after_brl, data.alternatives[0].upfront_brl, data.alternatives[1].payments_count], ['2000000.00', '501000.00', 36]);
+  assert.ok(Number(data.alternatives[1].delta.interest_and_cost_brl) > 0, 'prazo maior soma mais juros');
+  assert.equal(data.monthly.length, 36);
+  assert.doesNotMatch(JSON.stringify(data), /melhor|recomend|economia/i);
+});
+
+test('alternativas: sem CDI informado usa o observado; sem observado não calcula', async () => {
+  const args = { facility_id: h.FAC_CDI, alternatives: [{ label: 'Alongar', term_months: 36, cost_brl: 0 }] };
+  const out = await alternatives(args);
+  assert.equal(out.data.cdi.basis, 'observed');
+  assert.ok(Number(out.data.cdi.annual_pct) > 0);
+  h.state.bcb = 'unavailable';
+  const down = await alternatives(args);
+  assert.deepEqual([down.status, down.reason, down.data], ['not_calculated', 'baseline_unavailable', null]);
+  assert.match(down.reason_text, /Informe o CDI/);
+});
+
+test('alternativas: recusa em texto de tela, e entrada fora do contrato antes do cálculo', async () => {
+  const one = (extra) => ({ facility_id: h.FAC_CDI, cdi_pct: '12', alternatives: [{ label: 'A', cost_brl: 0, ...extra }] });
+  const same = await alternatives(one({ term_months: 24 }));
+  assert.equal(same.reason, 'alternative_without_change');
+  assert.match(same.reason_text, /“A”: não muda nada/);
+  assert.equal((await alternatives(one({ term_months: 36 }), {})).reason, 'schedule_unavailable');
+  assert.equal((await alternatives({ ...one({ term_months: 36 }), facility_id: h.FAC_PRE })).reason, 'operation_not_calculable');
+  assert.equal((await alternatives({ ...one({ term_months: 36 }), facility_id: '00000000-0000-4000-8000-00000000dead' })).reason, 'operation_not_found');
+  await assert.rejects(alternatives({ facility_id: h.FAC_CDI, alternatives: [{ label: 'A', term_months: 36 }] }), (e) => e.status === 400, 'o custo é obrigatório, inclusive zero');
+  await assert.rejects(alternatives(one({ spread_pct_year: '-1' })), (e) => e.status === 400);
+  await assert.rejects(call('POST', 'economic-scenarios/alternatives', { args: one({ term_months: 36 }), kind: 'x' }), (e) => e.status === 400);
+});
+
+test('alternativas no agente: valor que a pessoa não escreveu não entra na conta', async () => {
+  const input = { facility_id: h.FAC_CDI, cdi_pct: '12', alternatives: [{ label: 'Alongar', term_months: 36, cost_brl: 0 }] };
+  const tool = (texts) => economicAgentTools({ token: 'user-jwt', organizationId: h.ORG, entityId: h.ENT, entityLabel: 'x', asOf: h.TODAY, declared: declaredContext(DECLARED), userTexts: texts }).compare_debt_alternatives;
+  assert.equal((await tool(['Alongue essa dívida.']).execute(input)).error, 'assumption_not_declared');
+  const out = await tool(['E se eu alongar para 36 meses com CDI a 12%, sem custo?']).execute(input);
+  assert.equal(out.coverage, 'calculated');
+  assert.ok(out.blocks.some((block) => block.type === 'table') && out.blocks.some((block) => block.type === 'chart'));
+});
