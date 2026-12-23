@@ -6,12 +6,15 @@
 
 import { attrsForHref } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, formatDateTime, plural, textSpan } from '../core.js';
-import { card, button, linkButton, field, emptyState, errorState, loading, tag, confirmDialog, promptDialog, toast, toastError, mutedText } from '../ui.js';
+import { card, button, linkButton, field, emptyState, errorState, loading, tag, confirmDialog, promptDialog, toast, toastError, mutedText, menu, tabs } from '../ui.js';
 import { renderBlock, basisTag } from './economic-blocks.js';
 import {
-  OBJECTIVE_LABEL, ACTION_LABEL, VERIFY_LABEL, toolLabel, objectiveLabel, stateLabel, statusLabel, planArgs, journeyTitle, journeyIdentity, journeyById, actionsFor, canRunNext, sufficiencyText,
-  freshnessText, uncheckedText, consolidationText, shortHash, needsReload, originLines
+  OBJECTIVE_LABEL, ACTION_LABEL, VERIFY_LABEL, toolLabel, objectiveLabel, stateLabel, statusLabel, planArgs, journeyTitle, journeyIdentity, journeyById, actionsFor, canRunNext,
+  freshnessText, uncheckedText, consolidationText, shortHash, needsReload, originLines, gapText
 } from '../../../lib/finance/economic-investigation-copy.mjs';
+import { investigationTrail } from '../../../lib/finance/resolution-trail.mjs';
+import { trailNode } from './resolution-trail.js';
+import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { hasParamForm } from '../../../lib/finance/economic-investigation-params.mjs';
 import { paramFields } from './economic-param-form.js';
 import { buildEvidenceIndex, BASIS_ORDER, BASIS_GROUP_LABEL, methodologyLabel, stepRefs, evidenceSummaryText } from '../../../lib/finance/economic-evidence-index.mjs';
@@ -25,7 +28,7 @@ const cap = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 /**
  * @param ctx contexto do portal (api/send)
  * @param scope () => ({ organization_id, legal_entity_id, as_of }) lido dos controles da Central
- * @param declared () => premissas declaradas da conversa atual (mesmo formato de `declared` do agente)
+ * @param declared () => premissas declaradas da conversa atual (mesmo formato de `declared` do agente); null fora da conversa
  */
 export function investigationsPanel({ ctx, scope, declared }) {
   const root = el('section', { class: 'eco-investigations', 'aria-label': 'Investigações salvas' });
@@ -75,7 +78,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
     const objective = el('select', { class: 'input', name: 'objective_kind' }, kinds.map((kind) => el('option', { value: kind, text: objectiveLabel(kind) })));
     const title = el('input', { class: 'input', type: 'text', name: 'title', maxlength: '160', placeholder: 'Ex.: Revisão da dívida do semestre' });
     const message = el('p', { class: 'field-error', role: 'alert', hidden: true });
-    const premises = declared();
+    const premises = declared?.() ?? {};
     const frozen = Object.keys(premises.premises || {}).length;
     const form = el('form', { class: 'eco-premises', novalidate: 'novalidate' }, [
       mutedText(`A investigação guarda a data de corte (${formatDate(scope().as_of)}) e as premissas declaradas agora na conversa${frozen ? ` (${frozen} operação(ões) com cronograma declarado)` : ' (nenhuma)'}. Mudar as premissas depois cria uma nova versão e avisa quais etapas ficaram para trás.`),
@@ -270,38 +273,114 @@ export function investigationsPanel({ ctx, scope, declared }) {
     const staleOf = new Map((freshness?.steps || []).map((s) => [s.seq, s]));
     const unchecked = uncheckedText(freshness);
 
-    const actions = [
-      ...actionsFor(info.state, { hasResult }).map((action) => button(ACTION_LABEL[action], { variant: action === 'cancel' ? 'ghost' : action === 'consolidate' ? 'primary' : 'secondary', onClick: () => transition(action) })),
-      ...(info.state === 'open' ? [button('Usar premissas da conversa', { variant: 'ghost', onClick: adoptPremises })] : []),
-      ...(info.state !== 'cancelled' && steps.some((step) => SCENARIO_TOOLS.includes(step.tool)) ? [linkButton('Reabrir em Cenários', ctx.href(reopenScenarioHref(info)), { variant: 'secondary' })] : []),
-      exportLink(),
-      ...(info.state === 'consolidated' ? cfoLinks(info.id) : [])
+    const trail = investigationTrail({ investigation: info, steps, next, missions: detail.missions, viewer: ctx.viewer, format: { money: brl, date: formatDate } });
+    if (runner) trail.headline = { ...trail.headline, tone: 'accent', title: 'Executando as análises', text: runProgressText(runner), action: 'stop' };
+    const allowed = actionsFor(info.state, { hasResult });
+    const headline = trail.headline.action;
+    const mission = steps.findLast((step) => missionEligible(step, info));
+    const primary = { variant: 'primary' };
+    const buttons = [
+      headline === 'resume' ? button(ACTION_LABEL.resume, { ...primary, onClick: () => transition('resume') })
+        : headline === 'plan' ? button(next?.planned ? 'Planejar de novo' : 'Planejar investigação', { ...primary, onClick: plan })
+        : headline === 'run' ? button('Executar análises disponíveis', { ...primary, onClick: () => runAvailable() })
+        : headline === 'stop' ? button('Parar depois desta', { onClick: (event) => { runner.stop = true; event.currentTarget.disabled = true; root.querySelector('.trail-now p').textContent = 'Parando depois da etapa em andamento…'; } })
+        : headline === 'input' ? button('Informar valores', { ...primary, onClick: () => openAnalysis(trail.headline.tool, 'form') })
+        : headline === 'data' ? linkButton('Completar dados', ctx.href(`/finance/twin.html?entidade=${encodeURIComponent(info.legal_entity_id)}#cobertura`), primary)
+        : headline === 'mission' ? linkButton('Abrir missão', ctx.href(missionHref(trail.headline.mission) ?? '/finance/missions.html'), primary) : null,
+      mission && !trail.headline.mission ? button('Propor missão', { variant: headline === 'consolidate' ? 'primary' : 'secondary', iconName: 'flag', onClick: () => openAnalysis(mission.tool, 'mission', mission.seq) }) : null,
+      !runner && allowed.includes('consolidate') ? button(ACTION_LABEL.consolidate, { variant: headline === 'consolidate' && !mission ? 'primary' : 'secondary', onClick: () => transition('consolidate') }) : null
     ];
+    const premises = info.state === 'open' && declared !== null;
+    const more = [
+      allowed.includes('pause') ? { label: ACTION_LABEL.pause, icon: 'clock', onClick: () => transition('pause') } : null,
+      premises ? { label: 'Usar premissas da conversa', icon: 'edit', onClick: adoptPremises } : null,
+      allowed.includes('cancel') ? { label: ACTION_LABEL.cancel, icon: 'x', danger: true, onClick: () => transition('cancel') } : null
+    ].filter(Boolean);
     const headCard = card({
       title: info.title,
       subtitle: `${objectiveLabel(info.objective_kind)} · ${detail.entity || 'Entidade'} · corte em ${formatDate(info.as_of)} · premissas, versão ${info.premises_version}`,
-      actions: [tag(stateText, stateTone)],
+      actions: [tag(stateText, stateTone), more.length ? menu('Mais ações da investigação', more) : null].filter(Boolean),
       body: [
+        trailNode(trail, { actions: buttons }),
         info.state === 'consolidated' && info.consolidation ? el('p', { class: 'callout callout-info compact' }, [icon('info', { size: 14 }), textSpan(`Consolidada: ${consolidationText(info.consolidation)} Resumo do registro, não recomendação.`)]) : null,
-        info.state === 'cancelled' ? el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan(`Cancelada${info.cancel_reason ? `: ${info.cancel_reason}` : '.'}`)]) : null,
         unchecked ? mutedText(unchecked) : null,
         ...originBlock(info),
-        el('div', { class: 'form-actions' }, actions)
-      ]
+        el('div', { class: 'inv-links' }, [
+          ...(info.state !== 'cancelled' && steps.some((step) => SCENARIO_TOOLS.includes(step.tool)) ? [linkButton('Reabrir em Cenários', ctx.href(reopenScenarioHref(info)), { variant: 'secondary' })] : []),
+          exportLink(), ...(info.state === 'consolidated' ? cfoLinks(info.id) : [])])
+      ].filter(Boolean)
     });
 
-    // Cartões condicionais devolvem null quando não se aplicam; replaceChildren(null) escreveria "null" na tela.
-    root.replaceChildren(...[
-      el('div', { class: 'form-actions' }, [button('Voltar à lista', { variant: 'ghost', iconName: 'chevronLeft', onClick: showList })]),
-      headCard,
-      missionsCard(detail.missions),
-      comparisonCard(info, steps),
-      nextCard(info, steps, next),
-      evidenceCard(info, steps),
-      card({ title: 'Etapas registradas', subtitle: steps.length ? `${steps.length} etapa(s), da primeira à última` : null, body: [
-        steps.length ? el('div', { class: 'eco-steps' }, steps.map((step) => stepArticle(step, staleOf.get(step.seq), info))) : emptyState({ title: 'Nenhuma etapa ainda', iconName: 'layers', compact: true, text: 'Planeje a investigação ou execute uma etapa. Cada etapa fica gravada com o que foi consultado e o que ficou sem cobertura.' })
-      ] })
-    ].filter(Boolean));
+    const evidence = buildEvidenceIndex({ investigation: info, steps });
+    const compare = comparisonCard(info, steps);
+    const items = [
+      { id: 'analises', label: 'Análises', count: steps.length, render: () => analysesCard(info, steps, next, staleOf) },
+      evidence.summary.steps ? { id: 'evidencias', label: 'Evidências', count: evidence.gaps.length || null, render: () => evidenceCard(info, steps) } : null,
+      detail.missions !== undefined ? { id: 'missoes', label: 'Missões', count: detail.missions?.length ?? null, render: () => missionsCard(detail.missions) } : null,
+      compare ? { id: 'comparar', label: 'Comparar', render: () => compare } : null
+    ].filter(Boolean);
+    // A aba e as análises abertas sobrevivem à releitura depois de cada etapa.
+    pane = tabs(items, { label: 'Partes da investigação', initial: items.some((i) => i.id === tab) ? tab : 'analises', onChange: (id) => { tab = id; } });
+    root.replaceChildren(
+      el('div', { class: 'inv-back' }, [button('Voltar à lista', { variant: 'ghost', size: 'sm', iconName: 'chevronLeft', onClick: showList })]),
+      headCard, pane.node);
+  }
+
+  let pane = null;
+  let tab = 'analises';
+  /** Análises com o resultado à vista, por número da etapa. A mais recente abre sozinha; o resto fica como a pessoa deixou. */
+  const opened = new Set();
+  let known = null;
+  let auto = null;
+  const plan = () => runTool('plan_investigation', planArgs(detail.investigation.objective_kind));
+
+  /** Leva à análise e abre o formulário pedido (valores da etapa ou proposta de missão). */
+  function openAnalysis(tool, what, seqNo = null) {
+    pane?.select('analises', { push: false });
+    const item = root.querySelector(seqNo === null ? `[data-tool="${CSS.escape(tool)}"]` : `[data-seq="${seqNo}"]`);
+    if (!item) return;
+    const details = item.matches('details') ? item : item.querySelector('details');
+    if (details) details.open = true;
+    if (what === 'form' && !item.querySelector('.eco-params')) toggleForm(item, tool);
+    if (what === 'mission') { const slot = item.querySelector('.eco-mission-slot'); if (slot && !slot.childElementCount) toggleMission(detail.steps.find((s) => s.seq === seqNo), slot); }
+    item.scrollIntoView({ block: 'center' });
+    item.querySelector('.eco-params input, .eco-params select, .eco-mission-slot input')?.focus({ preventScroll: true });
+  }
+
+  // Análises: o plano e o que já foi executado numa lista só. Cada linha diz a situação e abre o próprio resultado; o que
+  // rodou fora do plano (outro cenário, versão anterior das premissas) vem depois, com o mesmo formato.
+  function analysesCard(info, steps, next, staleOf) {
+    const open = info.state === 'open';
+    if (known !== info.id) { opened.clear(); auto = null; known = info.id; }
+    const last = steps.findLast((s) => s.status === 'ok' && s.tool !== 'plan_investigation')?.seq ?? null;
+    if (last !== auto) { opened.delete(auto); if (last !== null) opened.add(last); auto = last; }
+    const bySeq = new Map(steps.map((s) => [s.seq, s]));
+    const planned = next?.planned ? next.steps : [];
+    const inPlan = new Set(planned.map((p) => p.latest_seq).filter((n) => n !== null && n !== undefined));
+    const others = steps.filter((s) => !inPlan.has(s.seq));
+    if (!steps.length && !planned.length) return card({ title: 'Análises', body: [emptyState({ title: 'Nenhuma etapa ainda', iconName: 'layers', compact: true, text: 'O plano diz quais análises têm cobertura nos registros desta entidade e quais estão sem dado.' })] });
+    return card({ title: 'Análises', subtitle: planned.length ? 'O servidor decide a cobertura e calcula; aqui você dispara o que está pronto e abre cada resultado.' : 'Ainda não há plano para esta investigação.', body: [
+      next?.plan_stale ? el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan('O plano foi feito sob premissas anteriores. Planeje de novo para conferir a cobertura atual.')]) : null,
+      planned.length ? el('ol', { class: 'inv-list', role: 'list', 'aria-label': 'Análises do plano' }, planned.map((step) => nextItem(step, open, bySeq.get(step.latest_seq) ?? null, staleOf, info))) : null,
+      planned.length && open ? el('div', { class: 'form-actions' }, [button('Planejar de novo', { variant: 'ghost', size: 'sm', onClick: plan })]) : null,
+      others.length ? el('h3', { class: 'impact-subhead', text: planned.length ? 'Outras etapas registradas' : 'Etapas registradas' }) : null,
+      others.length ? el('ol', { class: 'inv-list', role: 'list', 'aria-label': 'Outras etapas registradas' }, others.map((step) => el('li', { class: 'inv-row', 'data-seq': String(step.seq) }, [stepDetails(step, staleOf, info, { name: toolLabel(step.tool), end: tag(...statusLabel(step.status)) })]))) : null
+    ].filter(Boolean) });
+  }
+
+  /** O primeiro número do resultado, para consultar sem abrir. Só repete o que o servidor formatou. */
+  function firstFigure(step) {
+    const item = (step.result?.blocks ?? []).find((b) => b.type === 'metrics')?.items?.[0];
+    return item?.value ? `${item.label}: ${item.value}` : null;
+  }
+  function stepDetails(step, staleOf, info, { name, why = null, end }) {
+    const figure = firstFigure(step);
+    const node = el('details', { class: 'inv-step', ...(opened.has(step.seq) ? { open: '' } : {}) }, [
+      el('summary', {}, [el('span', { class: 'inv-name' }, [el('strong', { text: name }), why || figure ? el('span', { class: figure ? 'muted inv-figure' : 'muted', text: figure ?? why }) : null].filter(Boolean)), end])]);
+    const fill = () => { if (node.childElementCount === 1) node.append(stepArticle(step, staleOf.get(step.seq), info)); };
+    if (opened.has(step.seq)) fill();
+    node.addEventListener('toggle', () => { if (node.open) { fill(); opened.add(step.seq); } else opened.delete(step.seq); });
+    return node;
   }
 
   // Explorador de evidências: índice cruzado do que as etapas gravaram (fontes, metodologias, lacunas, premissas
@@ -341,7 +420,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
           : mutedText('Nenhuma etapa declarou metodologia.')]),
       el('details', { class: 'eco-details', 'data-evidence': 'gaps', ...(index.gaps.length ? { open: '' } : {}) }, [el('summary', { text: `Lacunas (${index.gaps.length})` }),
         index.gaps.length
-          ? el('ul', { class: 'impact-list', role: 'list' }, index.gaps.map((gap) => el('li', {}, [textSpan(gap.text), mutedText(` · ${stepRefs(gap.seqs)}${gap.current_seqs.length ? '' : ' · só em etapa de premissas anteriores'}`, 'span')])))
+          ? el('ul', { class: 'impact-list', role: 'list' }, index.gaps.map((gap) => el('li', {}, [textSpan(gapText(gap.text)), mutedText(` · ${stepRefs(gap.seqs)}${gap.current_seqs.length ? '' : ' · só em etapa de premissas anteriores'}`, 'span')])))
           : mutedText('Nenhuma etapa registrou lacuna. Isso não prova que o dado está completo: veja a suficiência do plano.')])
     ];
     return card({ title: 'Explorador de evidências', subtitle: evidenceSummaryText(index), body: [...notes, ...sections] });
@@ -366,37 +445,10 @@ export function investigationsPanel({ ctx, scope, declared }) {
     return card({ title: 'Missões originadas desta investigação', body });
   }
 
-  function nextCard(info, steps, next) {
-    const open = info.state === 'open';
-    const body = [];
-    if (!next?.planned) {
-      body.push(mutedText('Ainda não há plano. O plano diz quais etapas têm cobertura nos registros desta entidade e quais estão sem dado.'));
-      if (open) body.push(el('div', { class: 'form-actions' }, [button('Planejar investigação', { variant: 'primary', onClick: () => runTool('plan_investigation', planArgs(info.objective_kind)) })]));
-    } else {
-      if (next.plan_stale) body.push(el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan('O plano foi feito sob premissas anteriores. Planeje de novo para conferir a cobertura atual.')]));
-      const sufficiency = sufficiencyText(next);
-      if (sufficiency) body.push(el('p', { class: `callout ${next.sufficiency?.complete ? 'callout-info' : 'callout-warning'} compact` }, [icon(next.sufficiency?.complete ? 'check' : 'alert', { size: 14 }), textSpan(sufficiency)]));
-      const eligible = eligibleToRun(next);
-      if (open && (eligible.length || runner)) body.push(runBar(eligible));
-      body.push(el('ol', { class: 'eco-next', role: 'list' }, next.steps.map((step) => nextItem(step, open))));
-      if (open) body.push(el('div', { class: 'form-actions' }, [button('Planejar de novo', { variant: 'ghost', onClick: () => runTool('plan_investigation', planArgs(info.objective_kind)) })]));
-    }
-    if (!open && !body.length) return null;
-    return card({ title: 'Próximas etapas', subtitle: 'O servidor decide a cobertura; aqui você só dispara o que está pronto', body });
-  }
-
   // Execução coordenada: uma etapa por vez, pela mesma API atestada; recalcula o plano depois de cada uma.
   // Não executa etapa que precisa de valores, que já tem resultado nesta versão nem que aguarda dependência.
   // Interromper mantém o que já foi gravado; a retomada parte do que falta.
   let runner = null;
-  function runBar(eligible) {
-    const status = el('p', { class: 'muted', 'aria-live': 'polite', text: runner ? runProgressText(runner) : `${eligible.length} análise${eligible.length > 1 ? 's' : ''} pronta${eligible.length > 1 ? 's' : ''} para executar sem valores seus.` });
-    const action = runner
-      ? button('Interromper', { variant: 'ghost', onClick: () => { runner.stop = true; status.textContent = 'Interrompendo depois da etapa em andamento…'; } })
-      : button('Executar análises disponíveis', { variant: 'primary', onClick: () => runAvailable() });
-    return el('div', { class: 'eco-run-bar' }, [status, el('div', { class: 'form-actions' }, [action])]);
-  }
-
   async function runAvailable() {
     if (runner) return;
     const id = detail.investigation.id;
@@ -426,7 +478,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
     }
   }
 
-  function nextItem(step, open) {
+  function nextItem(step, open, result, staleOf, info) {
     const blocked = step.status === 'blocked_by_dependency';
     const uncovered = step.ready === false || step.status === 'no_coverage';
     let tail;
@@ -445,8 +497,12 @@ export function investigationsPanel({ ctx, scope, declared }) {
     const note = uncovered ? step.note : blocked ? 'Depende de uma etapa do plano que está sem cobertura.' : waiting && !step.done ? `Depende de ${step.waiting_on.map(toolLabel).join(', ')}, ainda sem resultado nesta versão das premissas.`
       : step.outcome === 'no_coverage' ? 'A última execução não encontrou dado; consolidar não preenche esta lacuna.'
       : (step.partial_dependencies || []).length ? `Usa ${step.partial_dependencies.map(toolLabel).join(', ')}, que tem resultado parcial; esta leitura não passa de parcial.` : step.needs_input && !step.done ? (hasParamForm(step.tool) ? 'Exige valores seus. Eles entram como hipótese declarada desta etapa, com unidade, e o servidor calcula.' : 'Exige preparação na conversa; a investigação não prepara ação.') : null;
-    const item = el('li', { class: 'eco-next-item' });
-    item.append(el('div', { class: 'eco-next-main' }, [el('strong', { text: toolLabel(step.tool) }), ' ', mutedText(`${step.why || ''}${step.competence ? ` · ${step.competence}` : ''}`), note ? mutedText(note) : null]), tail ?? '');
+    const item = el('li', { class: 'inv-row', 'data-tool': step.tool, ...(result ? { 'data-seq': String(result.seq) } : {}) });
+    const why = step.why || null;
+    if (result) {
+      const state = step.outcome === 'complete' ? tag('Com resultado', 'success') : step.outcome === 'partial' ? tag('Resultado parcial', 'warning') : tag(...statusLabel(result.status));
+      item.append(stepDetails(result, staleOf, info, { name: toolLabel(step.tool), why, end: state }), ...(tail && !tail.classList.contains('tag') ? [el('div', { class: 'inv-extra' }, [tail])] : []), ...(note ? [mutedText(note)] : []));
+    } else item.append(el('div', { class: 'inv-pending' }, [el('div', { class: 'inv-name' }, [el('strong', { text: toolLabel(step.tool) }), why ? mutedText(why, 'span') : null, note ? mutedText(gapText(note), 'span') : null].filter(Boolean)), tail ?? '']));
     return item;
   }
 
@@ -527,7 +583,6 @@ export function investigationsPanel({ ctx, scope, declared }) {
 
   function stepArticle(step, signal, info) {
     const missionSlot = el('div', { class: 'eco-mission-slot' });
-    const [label, tone] = statusLabel(step.status);
     const stale = freshnessText(signal);
     const slot = el('div', { class: 'eco-verify', 'aria-live': 'polite' });
     const blocks = (step.result?.blocks || []).map(renderBlock).filter(Boolean);
@@ -542,11 +597,11 @@ export function investigationsPanel({ ctx, scope, declared }) {
       ]),
       (step.sources || []).length ? el('ul', { class: 'impact-list', role: 'list' }, step.sources.map((source) => el('li', {}, [source.basis ? basisTag(source.basis) : null, ' ', source.href && String(source.href).startsWith('/finance/') ? el('a', { href: source.href, text: source.label }) : textSpan(source.label || 'Fonte')]))) : mutedText('Sem fontes registradas nesta etapa.')
     ]);
-    return el('article', { class: 'eco-step' }, [
-      el('header', { class: 'eco-block-head' }, [el('h3', { class: 'eco-step-title', text: `${step.seq}. ${toolLabel(step.tool)}` }), tag(label, tone)]),
+    return el('article', { class: 'inv-result', 'aria-label': `Etapa ${step.seq}: ${toolLabel(step.tool)}` }, [
+      mutedText(`Etapa ${step.seq}, executada em ${formatDateTime(step.executed_at)}.`),
       step.status === 'error' ? el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan('A etapa não foi concluída e não gerou resultado. Nada foi estimado no lugar.')]) : null,
       stale ? el('p', { class: 'callout callout-warning compact' }, [icon('clock', { size: 14 }), textSpan(stale)]) : null,
-      ...(step.coverage_gaps || []).length ? [el('div', { class: 'eco-gaps' }, [el('strong', { text: 'Lacunas de cobertura' }), el('ul', { class: 'impact-list', role: 'list' }, step.coverage_gaps.map((gap) => el('li', { text: gap })))])] : [],
+      ...(step.coverage_gaps || []).length ? [el('div', { class: 'eco-gaps' }, [el('strong', { text: 'Lacunas de cobertura' }), el('ul', { class: 'impact-list', role: 'list' }, step.coverage_gaps.map((gap) => el('li', { text: gapText(gap) })))])] : [],
       ...blocks,
       evidence,
       el('div', { class: 'form-actions' }, [button('Verificar etapa', { size: 'sm', onClick: () => verify(step, slot) }),
@@ -561,7 +616,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
   const journeyKeys = new Map();
   // `origin`: escopo e premissas da análise que gerou o botão, capturados quando a pergunta foi feita, não no clique.
   // Trocar entidade, data ou premissas depois da resposta não muda o que é salvo a partir dela.
-  async function startJourney(journey, origin = { scope: scope(), premises: declared() }) {
+  async function startJourney(journey, origin = { scope: scope(), premises: declared?.() ?? {} }) {
     const s = origin.scope;
     const premises = origin.premises ?? {};
     const identity = journeyIdentity(journey, s, premises);
@@ -632,7 +687,7 @@ export async function economicInvestigationsPage(ctx) {
   const entitySelect = economicEntitySelect(entities);
   const asOf = el('input', { class: 'input', type: 'date', name: 'as_of', max: todayIso(), value: todayIso() });
   const scope = () => ({ organization_id: ctx.organization.id, legal_entity_id: entitySelect.value, as_of: asOf.value });
-  const panel = investigationsPanel({ ctx, scope, declared: () => ({}) });
+  const panel = investigationsPanel({ ctx, scope, declared: null });
   const entry = new URLSearchParams(location.search);
   const wantedEntity = entry.get('entidade');
   if (wantedEntity && [...entitySelect.options].some((o) => o.value === wantedEntity)) entitySelect.value = wantedEntity;

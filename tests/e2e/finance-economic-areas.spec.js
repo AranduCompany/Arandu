@@ -155,7 +155,7 @@ test('Missões: página própria mostra a fila de decisão e a missão pedida pe
   await expect(page.getByRole('heading', { level: 1, name: 'Missões econômicas' })).toBeVisible();
   const main = page.locator('#main');
   await expect(main.getByLabel('Entidade')).toHaveValue(ENT);
-  await expect(main.locator('details.mission-item').first().locator('summary')).toContainText('Aguardando aprovação');
+  await expect(main.locator('details.mission-item').first().locator('> summary')).toContainText('Aguardando aprovação');
   // A fila do grupo avisa a execução interrompida; a proposta em decisão fica só na fila de decisões.
   const operations = main.getByTestId('operations-queue');
   await expect(operations.getByTestId('operations-item')).toHaveCount(1);
@@ -312,7 +312,9 @@ test('Missões: aprovação vencida não oferece execução, só o encerramento'
   const mission = page.locator('details.mission-item').first();
   await expect(mission.getByRole('button', { name: 'Encerrar missão vencida' })).toBeVisible();
   await expect(mission.getByRole('button', { name: 'Executar ação aprovada' })).toHaveCount(0);
-  await expect(mission).toContainText('A aprovação venceu sem execução e nada foi feito');
+  await expect(mission.getByTestId('resolution-trail').locator('[data-step="execution"]')).toHaveAttribute('data-state', 'stopped');
+  await expect(mission.getByRole('heading', { name: 'Aprovação vencida' })).toBeVisible();
+  await expect(mission).toContainText('O prazo da aprovação passou sem execução e nada foi feito.');
 });
 
 test('Twin → investigação: o link só prepara; criar é um clique com a entidade e a data à vista', async ({ page }) => {

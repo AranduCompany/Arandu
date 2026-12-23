@@ -1,11 +1,20 @@
 // Proposta de missão em seções de painel: por que importa, o que foi considerado, o que falta e o que a aprovação autoriza.
 // Usada pela Central (item da fila) e pelo painel de registro.
-import { el, moneyIn } from '../core.js';
+import { pluralText } from '../../../lib/finance/display-text.mjs';
+import { el, formatDate, moneyIn } from '../core.js';
 import { mutedText, tag } from '../ui.js';
 import { alternativeLabel } from '../../../lib/finance/economic-mission-copy.mjs';
+import { missionTrail } from '../../../lib/finance/resolution-trail.mjs';
+import { trailNode } from './resolution-trail.js';
 
 const soft = (text) => mutedText(text, 'span');
-const bullets = (rows) => (rows.length ? el('ul', { class: 'impact-list', role: 'list' }, rows.map((text) => el('li', { text }))) : null);
+const bullets = (rows) => (rows.length ? el('ul', { class: 'impact-list', role: 'list' }, rows.map((text) => el('li', { text: pluralText(text) }))) : null);
+
+/** Onde a missão está nos oito passos. `actions` recebe a trilha e devolve os botões que a página tem para ela. */
+export function missionTrailNode(ctx, { mission, task = null, outcome = null }, { actions = () => [] } = {}) {
+  const trail = missionTrail({ mission, task, outcome, viewer: ctx.viewer, format: { money: (value) => moneyIn(value, 'BRL'), date: formatDate } });
+  return trailNode(trail, { actions: actions(trail) });
+}
 
 export function missionSections(plan, { deciding = false } = {}) {
   const m = plan.materiality;

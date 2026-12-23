@@ -6,6 +6,7 @@ import { el, icon, textSpan } from '../core.js';
 import { tag, mutedText } from '../ui.js';
 import { readableText } from '../../../lib/finance/economic-report.mjs';
 import { displayPeriod } from '../../../lib/finance/display-period.mjs';
+import { displayMoney, pluralText } from '../../../lib/finance/display-text.mjs';
 
 export const BASIS = { observed: ['Observado', 'info'], declared: ['Declarado', 'neutral'], computed: ['Calculado', 'success'], simulated: ['Simulado', 'warning'], inferred: ['Inferido pelo modelo', 'neutral'] };
 export const basisTag = (basis) => { const [label, tone] = BASIS[basis] || BASIS.inferred; return tag(label, tone); };
@@ -13,18 +14,18 @@ export const basisTag = (basis) => { const [label, tone] = BASIS[basis] || BASIS
 function metricsBlock(block) {
   return el('dl', { class: 'eco-metrics' }, (block.items || []).flatMap((item) => [
     el('dt', { text: item.label }),
-    el('dd', {}, [textSpan(item.value), item.hint ? el('small', { class: 'muted', text: ` ${item.hint}` }) : null])
+    el('dd', {}, [textSpan(displayMoney(item.value)), item.hint ? el('small', { class: 'muted', text: ` ${item.hint}` }) : null])
   ]));
 }
 
 function tableBlock(block) {
   const columns = block.columns || [];
-  return el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact', 'aria-label': block.title || 'Tabela' }, [
+  return el('div', { class: 'table-scroll' }, el('table', { class: columns.length > 3 ? 'data-table compact' : 'data-table compact keep', 'aria-label': block.title || 'Tabela' }, [
     el('thead', {}, el('tr', {}, columns.map((c) => el('th', { scope: 'col', text: c.label, class: c.align === 'end' ? 'num' : '' })))),
     el('tbody', {}, (block.rows || []).map((row) => el('tr', {}, columns.map((c, index) => {
-      const value = displayPeriod(row[c.key] ?? '—');
+      const value = displayMoney(displayPeriod(row[c.key] ?? '—'));
       const cell = index === 0 && typeof row.href === 'string' && row.href.startsWith('/finance/') ? el('a', { href: row.href, ...attrsForHref(row.href), text: String(value) }) : textSpan(String(value));
-      return el('td', { class: c.align === 'end' ? 'num' : '', 'data-label': c.label }, cell);
+      return el('td', { class: c.align === 'end' ? 'num' : index === 0 && columns.length > 3 ? 'cell-primary' : '', 'data-label': c.label }, cell);
     }))))
   ]));
 }
@@ -142,7 +143,7 @@ function chartBlock(block) {
 }
 
 export function renderBlock(block) {
-  if (block.type === 'callout') return el('p', { class: `callout callout-${block.tone === 'attention' ? 'warning' : 'info'} compact` }, [icon('info', { size: 14 }), textSpan(readableText(block.text))]);
+  if (block.type === 'callout') return el('p', { class: `callout callout-${block.tone === 'attention' ? 'warning' : 'info'} compact` }, [icon('info', { size: 14 }), textSpan(pluralText(readableText(block.text)))]);
   const body = block.type === 'metrics' ? metricsBlock(block) : block.type === 'table' ? tableBlock(block) : block.type === 'chart' ? chartBlock(block) : null;
   if (!body) return null;
   return el('section', { class: 'eco-block' }, [

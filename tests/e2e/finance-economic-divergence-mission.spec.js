@@ -82,11 +82,12 @@ test('divergência: aprovar a versão exibida, executar a tarefa interna e ler o
   await page.goto(`/finance/economic-impact.html?entidade=${ENT}&missao=${MISSION}`);
   const main=page.locator('#main');
   const item=main.locator('details.mission-item').first();
-  await expect(item.locator('summary').getByText('Aguardando aprovação')).toBeVisible();
-  if(!(await item.evaluate((el)=>el.open)))await item.locator('summary').click();
-  await expect(item.getByText('Divergência identificada')).toBeVisible();
-  await expect(item.getByText('Diferença conferida (sem estimativa de impacto)')).toBeVisible();
-  await expect(item.getByText('Revisão interna sugerida')).toBeVisible();
+  await expect(item.locator('> summary').getByText('Aguardando aprovação')).toBeVisible();
+  if(!(await item.evaluate((el)=>el.open)))await item.locator('> summary').click();
+  const trail=item.getByTestId('resolution-trail');
+  await expect(trail.locator('[data-step="impact"]')).toHaveAttribute('data-state','partial');
+  await expect(trail.locator('[data-step="impact"]')).toContainText('Diferença conferida nos registros, sem estimativa de impacto.');
+  await expect(trail.locator('[data-step="decision"]')).toHaveAttribute('aria-current','step');
   await expect(item).toContainText('Diferenças confirmadas');
   await expect(item).toContainText('Diferenças acima do limite');
   await expect(item).toContainText('A diferença não comprova cobrança indevida, fraude ou inadimplência.');
@@ -100,11 +101,11 @@ test('divergência: aprovar a versão exibida, executar a tarefa interna e ler o
   await item.getByRole('button',{name:'Aprovar esta versão'}).click();
   await page.getByRole('dialog').getByRole('button',{name:'Aprovar'}).click();
   const approved=main.locator('details.mission-item').first();
-  await expect(approved.locator('summary').getByText('Aprovada, aguardando execução')).toBeVisible();
+  await expect(approved.locator('> summary').getByText('Aprovada, aguardando execução')).toBeVisible();
   expect(calls[0].body).toMatchObject({mission_id:MISSION,version:1,plan_hash:'a'.repeat(64),decision:'approve'});
   await approved.getByRole('button',{name:'Executar ação aprovada'}).click();
   const done=main.locator('details.mission-item').first();
-  await expect(done.locator('summary').getByText('Concluída: tarefa criada e verificada')).toBeVisible();
+  await expect(done.locator('> summary').getByText('Concluída: tarefa criada e verificada')).toBeVisible();
   const outcome=done.getByRole('region',{name:'Resultado da missão'});
   await expect(outcome).toContainText('Resultado econômico não apurado.');
   await expect(outcome).toContainText('Benefício atribuível à missão');
@@ -127,7 +128,7 @@ async function completed(page,scenario){
   await page.getByRole('dialog').getByRole('button',{name:'Aprovar'}).click();
   await main.locator('details.mission-item').first().getByRole('button',{name:'Executar ação aprovada'}).click();
   const done=main.locator('details.mission-item').first();
-  await expect(done.locator('summary').getByText('Concluída: tarefa criada e verificada')).toBeVisible();
+  await expect(done.locator('> summary').getByText('Concluída: tarefa criada e verificada')).toBeVisible();
   return {main,done,section:done.getByRole('region',{name:'Acompanhamento das divergências'})};
 }
 
