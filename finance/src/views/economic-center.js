@@ -111,7 +111,9 @@ const PAGE_SUBTITLE = 'O que precisa de alguém, quanto está em jogo e qual é 
 export async function economicCenter(ctx) {
   // Relatório periódico da mesma entidade: página própria, sem ocupar mais um item do menu. O cabeçalho sai inteiro antes da
   // primeira leitura, para o conteúdo não descer quando ela chega.
-  const reportLink = linkButton('Relatório executivo', ctx.href('/finance/executive-report.html'), { iconName: 'file' });
+  // O link já nasce com a entidade do endereço: quem clica antes de as entidades carregarem não perde o recorte.
+  const askedEntity = new URLSearchParams(location.search).get('entidade');
+  const reportLink = linkButton('Relatório executivo', ctx.href(`/finance/executive-report.html${askedEntity ? `?entidade=${encodeURIComponent(askedEntity)}` : ''}`), { iconName: 'file' });
   ctx.header({ title: PAGE_TITLE, subtitle: PAGE_SUBTITLE, actions: [reportLink] });
   const entities = await loadEntities(ctx);
   const root = el('div', { class: 'eco-center' });
