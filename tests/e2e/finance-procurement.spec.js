@@ -312,7 +312,9 @@ test('índice de instituições declara recorte e distingue vencimento ausente',
   await mockSession(page, { data: overview({ providers: [{ id: 'x1', name: 'Banco Um', kind: 'bank' }], contracts: [{ id: 'c1', provider_id: 'x1', status: 'active', ends_on: null }] }) });
   await page.goto('/finance/providers.html');
   await expect(page.getByRole('note')).toContainText('Contagens e vencimentos não representam o histórico completo');
-  await expect(page.getByRole('columnheader', { name: 'Contratos vigentes carregados' })).toBeVisible();
+  // Até 200 contratos lidos: o recorte fica na nota, e a coluna conta só os vigentes entre eles.
+  await expect(page.getByRole('note')).toContainText('Até 200 instituições, 200 contratos');
+  await expect(page.getByRole('columnheader', { name: 'Contratos vigentes' })).toBeVisible();
   await expect(page.locator('#provider-x1')).toContainText('Vencimento não informado');
   await expect(page.locator('#provider-x1')).not.toContainText('Sem contrato vigente');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);

@@ -88,7 +88,7 @@ export async function providers(ctx) {
     center,
     el('section', { class: 'card', 'aria-labelledby': 'providers-title' }, [
       el('div', { class: 'card-head' }, el('div', { class: 'card-head-text' }, [el('h2', { class: 'card-title', id: 'providers-title', text: 'Todas as instituições' }),
-        el('p', { class: 'card-subtitle', role: 'note', text: 'Cadastro da empresa, não atestação. Até 200 instituições, 200 contratos e 200 solicitações recentes; as contagens não representam o histórico completo.' })])),
+        el('p', { class: 'card-subtitle', role: 'note', text: 'Cadastro da empresa, não atestação. Até 200 instituições, 200 contratos e 200 solicitações recentes. Contagens e vencimentos não representam o histórico completo.' })])),
       el('div', { class: 'toolbar provider-toolbar' }, [el('div', { class: 'toolbar-search' }, [icon('search'), search]), count]), el('div', { class: 'provider-scroll' }, table)
     ]),
     agenda

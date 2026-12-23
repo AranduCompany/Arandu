@@ -67,6 +67,7 @@ export function comparisonTab(ctx, rfq, decision = null, { approvals = [], contr
   if (rfq.product === 'credit' && scenarioProposals.length && !(__ARANDU_DEMO__ && ctx.mode === 'demo')) tools.push(exposureEffectPanel(ctx, scenarioProposals));
   // Contratação fracionada: só para crédito, com a regra da empresa e a validação do backend.
   if (rfq.product === 'credit' && proposals.length > 0) tools.push(splitAwardPanel(ctx, rfq, proposals));
+  for (const tool of tools) (tool.matches('details') ? tool : tool.querySelector('details'))?.classList.add('analysis-tool');
   if (tools.length) wrap.append(card({ className: 'analysis-tools', title: 'Análises desta comparação', subtitle: 'Abra só a que precisar. Nenhuma escolhe por você.', body: tools }));
   // Processo já decidido: a conta abre com os pesos que a empresa registrou na decisão.
   const recorded = ctx.weights[rfq.id] ? null : decision?.criteria?.weights;

@@ -233,14 +233,13 @@ function queueItem(ctx, item, onOpenProvider, entities) {
     el('div', { class: 'rel-item-main' }, [
       el('div', { class: 'rel-item-head' }, [el('h3', { class: 'rel-item-title', text: item.title }), tag(meta.label, meta.tone)]),
       el('p', { class: 'rel-item-detail', text: item.detail }),
-      el('p', { class: 'rel-item-meta' }, line),
+      el('p', { class: 'rel-item-meta' }, [...line, ...more.flatMap(([label, href]) => [textSpan(' · '), el('a', { ...linkAttrs(ctx, href), text: label })])]),
       el('details', { class: 'rel-item-more' }, [el('summary', { text: item.who ? 'Origem e quem pode agir' : 'Responsável e origem' }),
         el('ul', { role: 'list' }, [
           el('li', { text: item.who ? `Responsável pela ${item.role === 'contrato' ? 'relação contratual' : item.role}: ${item.who}` : UNOWNED[item.role] ?? 'Responsável não informado no registro' }),
           el('li', { text: canAct ? 'Você pode agir neste item.' : `${ACTORS[item.actor]}; seu papel acompanha.` }),
           el('li', { text: `Origem: ${item.source}` })
-        ]),
-        more.length ? el('div', { class: 'rel-item-links' }, more.map(([label, href]) => el('a', { class: 'btn btn-ghost btn-sm', ...linkAttrs(ctx, href), text: label }))) : null].filter(Boolean))
+        ])])
     ]),
     el('div', { class: 'rel-item-actions' }, [
       el('a', { class: 'btn btn-secondary btn-sm', ...linkAttrs(ctx, item.href) }, el('span', { class: 'btn-label', text: item.cta })),
