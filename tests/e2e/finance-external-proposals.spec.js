@@ -90,7 +90,7 @@ test('registra transcrição com revisão prévia, sem moeda inventada e sem atr
   await expect(page.getByRole('heading', { name: 'Propostas recebidas fora do portal' })).toBeVisible();
   await page.getByRole('button', { name: 'Registrar proposta recebida' }).click();
   const sheet = page.getByRole('dialog');
-  await sheet.getByLabel('Instituição').selectOption(P1);
+  await sheet.getByRole('combobox', { name: /^Instituição/ }).selectOption(P1);
   await sheet.getByLabel('Moeda declarada').selectOption('');
   await sheet.getByLabel('Referência do material').fill('E-mail do gerente, ref. DEMO-01');
   await sheet.getByLabel('Valor ofertado (na moeda do material)').fill('400000');
@@ -236,7 +236,7 @@ test('gestão grava e segue para conferir a versão gravada; analista só grava'
   const fillAndSave = async () => {
     await page.getByRole('button', { name: 'Registrar proposta recebida' }).click();
     const sheet = page.getByRole('dialog');
-    await sheet.getByLabel('Instituição').selectOption(P1);
+    await sheet.getByRole('combobox', { name: /^Instituição/ }).selectOption(P1);
     await sheet.getByLabel('Referência do material').fill('E-mail do gerente, ref. DEMO-02');
     await sheet.getByRole('button', { name: 'Revisar antes de gravar' }).click();
     await sheet.getByRole('button', { name: 'Gravar para conferência' }).click();

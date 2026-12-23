@@ -125,6 +125,17 @@ export async function tasks(ctx) {
   let loaded = [];
   let nextCursor = null;
   let generation = 0;
+  let laterOpen = null;
+  // O que vence depois de 30 dias fica recolhido quando há algo mais próximo: a lista abre no que pede ação. Aberto, continua aberto.
+  const group = (key, label, lists) => {
+    const list = lists.get(key), count = list.children.length;
+    const title = el('h2', { class: 'notice-group-title', text: `${label} · ${count}` });
+    const folds = key === 'later' && count > 5 && ['overdue', 'week', 'month'].some((sooner) => lists.get(sooner).children.length);
+    if (!folds) return el('section', { class: `notice-group task-group task-group-${key}`, 'aria-label': label }, [title, list]);
+    const node = el('details', { class: 'task-fold', open: laterOpen ?? Boolean(list.querySelector('.highlighted')) }, [el('summary', {}, [title, icon('chevronDown', { size: 16 })]), list]);
+    node.addEventListener('toggle', () => { laterOpen = node.open; });
+    return el('section', { class: 'notice-group task-group task-group-later', 'aria-label': label }, node);
+  };
   const more = button('Carregar mais tarefas', { iconName: 'chevronDown', onClick: () => loadMore() });
   more.hidden = true;
   const outcomeError = { unknown: 'Não foi possível confirmar a alteração. Recarregue a lista antes de tentar de novo.' };
@@ -201,6 +212,8 @@ export async function tasks(ctx) {
       const known = new Set(loaded.map((row) => row.id));
       loaded = [...loaded, ...(data.rows || []).filter((row) => !known.has(row.id))];
       nextCursor = data.page?.has_more ? data.page.next_cursor : null;
+      // Quem pediu mais tarefas quer vê-las: o grupo recolhido abre com elas.
+      laterOpen = true;
       render();
     } catch (error) {
       if (mine === generation) toast(error.status === 400 ? 'A lista mudou desde a última página. Recarregamos do início.' : 'Não foi possível carregar mais tarefas. As já exibidas continuam como estavam.', 'error');
@@ -213,13 +226,13 @@ export async function tasks(ctx) {
       scopeNote.textContent = `${visible.length} ${visible.length === 1 ? 'tarefa carregada' : 'tarefas carregadas'}${nextCursor ? ' · há mais neste filtro' : visible.length ? ' · todas deste filtro' : ''}`;
       more.hidden = !nextCursor;
       // Abertas agrupadas por urgência (§35.8): o que venceu, o que vence nesta
-      // semana e o resto. A ordem do servidor (prazo) é mantida dentro de cada grupo.
+      // semana, neste mês e o resto. A ordem do servidor (prazo) é mantida dentro de cada grupo.
       const grouped = !['concluidas', 'vinculada'].includes(filter.value);
-      const BUCKETS = [['overdue', 'Vencidas'], ['week', 'Próximos 7 dias'], ['later', 'Mais adiante'], ['none', 'Sem prazo']];
+      const BUCKETS = [['overdue', 'Vencidas'], ['week', 'Próximos 7 dias'], ['month', 'Próximos 30 dias'], ['later', 'Mais adiante'], ['none', 'Sem prazo']];
       const bucketOf = (task) => {
         if (task.status !== 'open' || !task.due_on) return task.due_on ? 'later' : 'none';
         const days = daysUntil(task.due_on);
-        return days < 0 ? 'overdue' : days <= 7 ? 'week' : 'later';
+        return days < 0 ? 'overdue' : days <= 7 ? 'week' : days <= 30 ? 'month' : 'later';
       };
       const lists = new Map(BUCKETS.map(([key]) => [key, el('ul', { class: 'task-group-list', role: 'list' })]));
       const single = el('ul', { class: 'task-list', role: 'list' });
@@ -240,18 +253,19 @@ export async function tasks(ctx) {
             ? el('a', { href: missionHref({ mission_id: task.related_id, legal_entity_id: task.legal_entity_id }), ...recordAttrs('missao', task.related_id), 'data-testid': 'task-mission-link', text: 'Missão econômica: revisão e resultado' })
           : task.related_type === 'contract' ? el('a', { ...linkAttrs(ctx, `/finance/contracts.html?abrir=contrato#contract-${task.related_id}`), text: contract ? `${contract.provider_name || 'Contrato'} · ${contract.title || CONTRACT_CATEGORIES[contract.product] || 'contrato'}` : 'Ver contrato' }) : null;
         // Volta ao relacionamento pela instituição registrada no próprio contrato (sem inferência).
-        const providerLink = contract?.provider_id ? el('a', { ...linkAttrs(ctx, `/finance/providers.html?provider_id=${encodeURIComponent(contract.provider_id)}`), text: `Relacionamento com ${contract.provider_name || 'a instituição'}` }) : null;
+        const providerLink = contract?.provider_id ? el('a', { ...linkAttrs(ctx, `/finance/providers.html?provider_id=${encodeURIComponent(contract.provider_id)}`), text: 'Relacionamento', 'aria-label': `Relacionamento com ${contract.provider_name || 'a instituição'}` }) : null;
         const contractDue = contract && ['active', 'renewing'].includes(contract.status) && contract.ends_on
           ? el('span', { class: 'task-contract-due', text: `Contrato vence em ${formatDate(contract.ends_on)}${contract.review_from ? ` · aviso prévio até ${formatDate(contract.review_from)}` : ''}` }) : null;
         const owner = !task.assignee_id ? 'Sem responsável' : task.assignee_id === ctx.viewer?.id ? `${task.assignee_name || 'Você'} (você)` : task.assignee_name || 'Responsável indisponível';
-        const ownerNode = canAssign && task.status === 'open'
-          ? (() => { const select = assigneeSelect(ctx, task.assignee_id, `Responsável: ${task.title}`); select.addEventListener('change', () => changeAssignee(task, select)); return select; })()
+        const assigns = canAssign && task.status === 'open';
+        const ownerNode = assigns
+          ? (() => { const select = assigneeSelect(ctx, task.assignee_id, `Responsável: ${task.title}`); select.classList.toggle('unassigned', !task.assignee_id); select.addEventListener('change', () => changeAssignee(task, select)); return select; })()
           : el('span', { class: `task-owner${task.assignee_id ? '' : ' muted'}`, text: owner });
         (grouped ? lists.get(bucketOf(task)) : single).append(el('li', { class: `task-item${task.status === 'done' ? ' done' : ''}${location.hash === `#task-${task.id}` || focusId === task.id ? ' highlighted' : ''}`, id: `task-${task.id}`, dataset: { assignee: task.assignee_id ? 'set' : 'none' } }, [
           check, el('div', { class: 'task-main' }, [state, el('span', { class: 'task-title', text: task.title }),
-            el('span', { class: 'task-meta' }, [el('span', { class: 'sr-only', text: 'Responsável: ' }), canAssign && task.status === 'open' ? null : owner, canAssign && task.status === 'open' ? null : (related ? ' · ' : null), related, providerLink ? ' · ' : null, providerLink].filter(Boolean)), contractDue]),
-          canAssign && task.status === 'open' ? el('label', { class: 'task-owner-field' }, [el('span', { class: 'sr-only', text: 'Responsável' }), ownerNode]) : null,
-          task.due_on ? el('span', { class: `task-due${task.status === 'open' && days < 0 ? ' overdue' : task.status === 'open' && days <= 2 ? ' soon' : ''}` }, [icon('calendar', { size: 12 }), textSpan(`${formatDate(task.due_on, { withYear: false })}${task.status === 'open' ? ` · ${relativeDays(task.due_on)}` : ''}`)]) : el('span', { class: 'task-due muted', text: 'sem prazo' })
+            el('span', { class: 'task-meta' }, [assigns ? null : el('span', {}, [el('span', { class: 'sr-only', text: 'Responsável: ' }), owner]), related, providerLink, contractDue].filter(Boolean))]),
+          assigns ? el('label', { class: 'task-owner-field' }, [el('span', { class: 'sr-only', text: 'Responsável' }), ownerNode]) : null,
+          task.due_on ? el('span', { class: `task-due${task.status === 'open' && days < 0 ? ' overdue' : task.status === 'open' && days <= 2 ? ' soon' : ''}` }, [icon('calendar', { size: 12 }), textSpan(`${formatDate(task.due_on, { withYear: Math.abs(days) > 60 ? 'auto' : false })}${task.status === 'open' ? ` · ${relativeDays(task.due_on)}` : ''}`)]) : el('span', { class: 'task-due muted', text: 'sem prazo' })
         ]));
       }
       const empty = { abertas: ['Nenhuma tarefa aberta', 'Tarefas de renovação são criadas automaticamente a partir dos contratos.'], minhas: ['Nenhuma tarefa aberta atribuída a você', 'Quando alguém atribuir uma tarefa a você, ela aparece aqui.'],
@@ -259,8 +273,7 @@ export async function tasks(ctx) {
       // No recorte por contrato, o vazio vale só para aquele contrato.
       if (contractScope && filter.value !== 'vinculada') empty[0] = `${empty[0]} neste contrato`;
       const list = grouped
-        ? el('div', { class: 'task-list task-groups' }, BUCKETS.filter(([key]) => lists.get(key).children.length).map(([key, label]) => el('section', { class: `notice-group task-group task-group-${key}`, 'aria-label': label }, [
-          el('h2', { class: 'notice-group-title', text: `${label} · ${lists.get(key).children.length}` }), lists.get(key)])))
+        ? el('div', { class: 'task-list task-groups' }, BUCKETS.filter(([key]) => lists.get(key).children.length).map(([key, label]) => group(key, label, lists)))
         : single;
       box.replaceChildren(visible.length ? list : emptyState({ title: empty[0], text: empty[1], iconName: 'checkCircle', compact: true }));
       const target = focusId ? document.getElementById(`task-${focusId}`) : requestedTask ? document.getElementById(`task-${requestedTask}`) : null;

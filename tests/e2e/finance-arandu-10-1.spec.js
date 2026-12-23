@@ -391,7 +391,7 @@ test('Prontidão da demanda: servidor indica pendências, atalho leva ao campo e
   const panel = page.locator('#prontidao');
   await expect(panel).toContainText('Falta completar 1 item');
   await expect(panel).toContainText('2 de 3 campos obrigatórios informados');
-  await expect(panel).toContainText('Sugestões do Passport nunca são aplicadas sem sua ação');
+  await expect(panel).toContainText('Sugestões do perfil nunca são aplicadas sem sua ação');
   await panel.getByRole('button', { name: /^Preencher/ }).click();
   await expect(page.locator('#revision-form [name="amount"]')).toBeFocused();
   await page.keyboard.press('Escape');

@@ -21,7 +21,7 @@ const COMPANY_PAGES = [
   ['/finance/rfq.html', 'Detalhe da solicitação'],
   ['/finance/approvals.html', 'Aprovações'],
   ['/finance/providers.html', 'Instituições'],
-  ['/finance/passport.html', 'Financial Passport'],
+  ['/finance/passport.html', 'Perfil financeiro'],
   ['/finance/proposals.html', 'Propostas recebidas'],
   ['/finance/contracts.html', 'Contratos e renovações'],
   ['/finance/portfolio.html', 'Dívida, limites e garantias'],
@@ -628,6 +628,7 @@ test('configurações: "Seu acesso" diz papel, organização, o que pode e o que
   await expect(access.locator('#access-scope')).toContainText('Concluir, criar ou atribuir tarefas');
   await expect(access).toContainText('Peça a um administrador');
   // Campo que o papel não altera parece desabilitado (não só para o leitor de tela).
+  await page.getByRole('navigation', { name: 'Assuntos de configuração' }).getByRole('link', { name: 'Empresa e equipe' }).click();
   const trade = page.locator('#organization-form input[name=trade_name]');
   await expect(trade).toBeDisabled();
   expect(await trade.evaluate((node) => getComputedStyle(node).backgroundColor)).not.toBe('rgb(255, 255, 255)');
@@ -681,10 +682,14 @@ test('propostas recebidas: condições principais na lista, ausência como "não
   await expect(one).toContainText(/R\$\s?500\.000/);
   await expect(one).toContainText('1,4');
   await expect(one).toContainText('24 meses');
+  // As respostas de uma solicitação ficam no mesmo quadro, com as condições em colunas e o atalho para comparar.
+  const group = page.locator('.proposal-group').first();
+  await expect(group.locator('thead th')).toHaveText(['Instituição', 'Valor ofertado', 'Taxa', 'Prazo', 'Enviada', 'Validade', 'Cobertura']);
+  await expect(group.getByRole('link', { name: /^Comparar as propostas de/ })).toHaveAttribute('href', new RegExp(`rfq\\.html\\?id=${RFQ}#comparacao`));
   const two = page.locator('tr', { hasText: 'Banco Dois' });
   await expect(two).toContainText('Retirada');
   await expect(two).toContainText('não informado');
-  await expect(two).not.toContainText(/:\s0(\D|$)/);
+  await expect(two.locator('td.num')).toHaveText([/R\$\s?450\.000/, 'não informado', 'não informado']);
   await expect(one).not.toContainText('após o prazo');
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
@@ -1020,10 +1025,10 @@ test('propostas recebidas: validade de processo encerrado é histórica (com ano
   await mockSession(page, { data });
   await page.goto('/finance/proposals.html');
   const closed = page.locator('tr', { hasText: 'Lumina Teste' });
-  await expect(closed).toContainText('Prazo de liquidação: 1 dia');
-  await expect(closed).not.toContainText('1 dias');
+  await expect(closed.locator('td[data-label="Prazo de liquidação"]')).toHaveText('1 dia');
   const validity = closed.locator('td[data-label="Validade"]');
-  await expect(validity).toContainText('06 de set de 2024 · expirou');
+  await expect(validity).toContainText('06 de set de 2024');
+  await expect(validity).toContainText('expirou');
   await expect(validity).not.toHaveClass(/urgent/);
   // Processo ainda em avaliação: a validade vencida continua sendo alerta.
   const live = page.locator('tr', { hasText: 'Banco Um' }).locator('td[data-label="Validade"]');

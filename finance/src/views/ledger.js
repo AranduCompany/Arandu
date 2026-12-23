@@ -1,5 +1,5 @@
 import { el, icon, productLabel, formatDate, formatDateTime, textSpan, textStrong, textItem } from '../core.js';
-import { card, button, field, drawer, loading, errorState, emptyState, toast, formDrawer, toastError } from '../ui.js';
+import { card, button, field, drawer, loading, errorState, emptyState, toast, formDrawer, toastError, tag } from '../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { loadEntities, entityName } from './entities.js';
 
@@ -9,7 +9,9 @@ import { loadEntities, entityName } from './entities.js';
 // regra de linguagem segura vive (e é testada) num lugar só, e cada módulo
 // novo custa uma configuração, não uma tela inteira no pacote.
 //
-// Página: { cards:[{title, lines, note, href, link, actions}], columns, rows:[{id, cells}], next, empty, options, forms }
+// Página: { cards:[{title, metrics:[{label, value, note, tone}], items:[{title, meta, tag, details}], more:{label, items}, lines, note, href, link, actions, after}],
+//   columns, numeric:[índices], rows:[{id, cells, tones:{índice: tom}, contract_id}], next, empty, options, forms }
+// O resumo vem antes da tabela; o que explica ou configura a tela (after) vem depois: a pessoa chega primeiro nos registros.
 // Detalhe: { title, lines, links:[{href, text}], sections:[{title, items}], graph:{type,id,kind,title}, actions:[form] }
 // Formulário: { label, primary, title, intro, fields:[[chave, rótulo, tipo|opções, atributos]], post, fixed }
 
@@ -34,6 +36,14 @@ export function humanizeText(ctx, text) {
     .replace(ID_RE, (id) => members.get(id.toLowerCase()) || (contracts.has(id.toLowerCase()) ? contractName(contracts.get(id.toLowerCase())) : 'registro vinculado'));
 }
 let currentCtx = null;
+/** Indicadores do cartão, em faixa: número grande, rótulo curto e o complemento embaixo. */
+const metricStrip = (metrics) => el('dl', { class: 'ledger-strip' }, metrics.map((m) => el('div', { class: `ledger-metric${m.tone ? ` is-${m.tone}` : ''}` }, [
+  el('dt', { text: m.label }), el('dd', {}, [el('span', { class: 'ledger-value', text: m.value }), m.note ? el('span', { class: 'ledger-note', text: m.note }) : null])])));
+/** Lista do cartão: nome, o que o descreve e a situação à direita. */
+const itemList = (items) => el('ul', { class: 'ledger-items', role: 'list' }, items.map((item) => el('li', {}, [
+  el('div', {}, [el('span', { class: 'ledger-item-title', text: item.title }), item.meta ? el('span', { class: 'ledger-item-meta', text: item.meta }) : null,
+    ...(item.details || []).map((text) => el('span', { class: 'ledger-item-detail', text: humanizeText(currentCtx, text) }))]),
+  item.tag ? tag(item.tag.text, item.tag.tone) : null])));
 const lines = (items = [], cls = null) => items.map((text) => el('p', { class: cls, text: currentCtx ? humanizeText(currentCtx, text) : text }));
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -69,7 +79,7 @@ export function originContext(ctx, { contractId, noun, controls, filters, entiti
   return { node: box, update: describe };
 }
 
-export async function ledgerPage(ctx, { resource, title, subtitle, filters, scope = 'Escopo', originNoun = null, detailExtra = null, extraActions = null, embedded = false }) {
+export async function ledgerPage(ctx, { resource, title, subtitle, filters, scope = 'Filtros', originNoun = null, detailExtra = null, extraActions = null, embedded = false }) {
   currentCtx = ctx;
   const entities = await loadEntities(ctx);
   const params = new URL(location.href).searchParams;
@@ -83,7 +93,7 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
     contracts: [['', 'Todos'], ...(ctx.data.contracts || []).map((x) => [x.id, contractName(x)])]
   };
   const controls = {};
-  const grid = el('div', { class: 'form-grid' }, filters.map(([key, label, kind]) => {
+  const filterField = ([key, label, kind]) => {
     const control = kind === 'date' ? el('input', { type: 'date' }) : kind === 'start' || kind === 'end' ? el('input', { type: 'date', value: `${year}-${kind === 'start' ? '01-01' : '12-31'}` })
       : el('select', {}, (sources[kind] || [['', 'Todos']]).map(([value, text]) => el('option', { value, text })));
     // Filtro vindo de link (ex.: contract_id) nunca se perde em silêncio: sem a
@@ -92,7 +102,11 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
     if (params.get(key)) control.value = params.get(key);
     controls[key] = control;
     return field({ label, control });
-  }));
+  };
+  // Os filtros do dia a dia numa linha; os de recorte fino ficam em "Mais filtros", já aberto quando o link traz um deles.
+  const main = filters.filter((entry) => entry[3] !== 'more').map(filterField);
+  const fine = filters.filter((entry) => entry[3] === 'more');
+  const more = fine.length ? el('details', { class: 'ledger-more', open: fine.some(([key]) => params.get(key)) }, [el('summary', {}, [textSpan('Mais filtros'), icon('chevronDown', { size: 14 })]), el('div', { class: 'ledger-more-fields' }, fine.map(filterField))]) : null;
   const result = el('div', { class: 'stack' }, loading());
   const origin = originContext(ctx, { contractId: params.get('contrato'), noun: originNoun, controls, filters, entities });
   let cursor = null;
@@ -107,7 +121,10 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
     return wanted ? fields.map(([key, label, kind, attrs = {}]) => (key === 'contract_id' && Array.isArray(kind) && kind.some(([v]) => v === wanted)
       ? [key, label, kind, { ...attrs, value: wanted }] : [key, label, kind, attrs])) : fields;
   };
-  const open = (form, done = reload) => formDrawer(form.title, form.intro, preselect(form.fields), async (values) => {
+  // Contrato sem título aparece na escolha pelo mesmo nome que tem no resto do produto.
+  const known = new Map((ctx.data.contracts || []).map((row) => [row.id, contractName(row)]));
+  const named = (fields) => fields.map(([key, label, kind, attrs]) => key === 'contract_id' && Array.isArray(kind) ? [key, label, kind.map(([value, text]) => [value, known.get(value) || text]), attrs] : [key, label, kind, attrs]);
+  const open = (form, done = reload) => formDrawer(form.title, form.intro, preselect(named(form.fields)), async (values) => {
     await post(ctx, form.post, { organization_id: ctx.organization.id, ...form.fixed, ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null)) });
     await done();
   }, undefined, { onUncertain: reload });
@@ -135,16 +152,32 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
         actions.replaceChildren(...[...forms].sort((x, y) => Number(Boolean(y.primary)) - Number(Boolean(x.primary))).map((form) => button(form.label, { variant: form.primary ? 'primary' : 'secondary', onClick: () => open(form) })), ...(extraActions ? extraActions() : []));
         actions.hidden = !actions.childElementCount;
       }
-      const table = data.rows.length ? el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact' }, [
-        el('thead', {}, el('tr', {}, [...data.columns, ''].map((text) => el('th', { scope: 'col', text })))),
+      const numeric = new Set(data.numeric || []);
+      const cell = (row, text, index) => {
+        const value = humanizeText(ctx, text);
+        const tone = row.tones?.[index];
+        // De qual contrato é a linha: o servidor manda o vínculo e a tela usa o nome que a pessoa conhece.
+        const contract = index === 0 && row.contract_id ? known.get(row.contract_id) : null;
+        return el('td', { class: [index === 0 && 'cell-primary', numeric.has(index) && 'num', tone === 'late' && 'urgent', String(value || '').length > 48 && 'cell-long'].filter(Boolean).join(' ') || null, 'data-label': index === 0 ? null : data.columns[index] || '' },
+          [tone && tone !== 'late' ? tag(value, tone) : textSpan(value), contract && contract !== value ? el('span', { class: 'row-sub', text: contract }) : null]);
+      };
+      const table = data.rows.length ? el('div', { class: 'table-card' }, el('div', { class: 'table-scroll' }, el('table', { class: 'data-table ledger-table' }, [
+        el('thead', {}, el('tr', {}, [...data.columns, ''].map((text, index) => el('th', { scope: 'col', class: numeric.has(index) ? 'num' : null, text })))),
         // No celular o cabeçalho some e cada célula vira "rótulo: valor"; sem
         // data-label as linhas eram valores soltos ("Aguardando dados", "Ausentes").
-        el('tbody', {}, data.rows.map((row) => el('tr', {}, [...row.cells.map((text, index) => el('td', index === 0 ? { class: 'cell-primary', text: humanizeText(ctx, text) } : { 'data-label': data.columns[index] || '', text: humanizeText(ctx, text) })),
+        el('tbody', {}, data.rows.map((row) => el('tr', {}, [...row.cells.map((text, index) => cell(row, text, index)),
           el('td', { class: 'cell-action' }, button(data.detail_label || 'Detalhe', { size: 'sm', onClick: () => detail(row.id) }))])))
-      ])) : emptyState(data.empty);
+      ]))) : emptyState(data.empty);
       origin?.update();
-      result.replaceChildren(...data.cards.map((c) => card({ title: c.title, body: [...lines(c.lines), ...lines(c.note ? [c.note] : [], 'muted small'), c.href ? el('a', { href: c.href, text: c.link }) : null, ...(manage ? c.actions || [] : []).map((form) => button(form.label, { size: 'sm', onClick: () => open(form) }))] })),
-        table, ...(data.next ? [button('Próxima página', { onClick: () => { cursor = data.next; load(); } })] : []), ...(cursor ? [button('Primeira página', { onClick: reload })] : []));
+      const view = (c) => {
+        const actions = manage ? (c.actions || []).map((form) => button(form.label, { size: 'sm', onClick: () => open(form) })) : [];
+        return card({ title: c.title, className: 'ledger-card', actions: actions.length ? actions : null, body: [
+          c.metrics?.length ? metricStrip(c.metrics) : null, c.items?.length ? itemList(c.items) : null,
+          c.more ? el('details', { class: 'ledger-rest' }, [el('summary', {}, [textSpan(c.more.label), icon('chevronDown', { size: 14 })]), itemList(c.more.items)]) : null,
+          ...lines(c.lines, c.metrics || c.items ? 'muted small' : null), ...lines(c.note ? [c.note] : [], 'muted small'), c.href ? el('a', { href: c.href, text: c.link }) : null] });
+      };
+      const pages = [data.next && button('Próxima página', { onClick: () => { cursor = data.next; load(); } }), cursor && button('Primeira página', { onClick: reload })].filter(Boolean);
+      result.replaceChildren(...data.cards.filter((c) => !c.after).map(view), table, ...(pages.length ? [el('div', { class: 'actions' }, pages)] : []), ...data.cards.filter((c) => c.after).map(view));
     } catch (error) { result.replaceChildren(errorState({ error, onRetry: load })); }
     finally { busy = false; }
     if (refetch) { refetch = false; await load(); }
@@ -161,7 +194,9 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
       dialog = drawer({ title: humanizeText(ctx, d.title), body, footer: buttons.length ? el('div', { class: 'actions' }, buttons) : null });
     } catch (e) { toastError(e); }
   }
-  const root = el('div', { class: 'stack portfolio' }, [origin?.node, card({ title: scope, body: [grid, embedded ? el('div', { class: 'ledger-actions' }, [button('Aplicar filtros', { onClick: reload }), actions]) : button('Aplicar filtros', { onClick: reload })] }), result].filter(Boolean));
+  const apply = button('Aplicar filtros', { onClick: reload });
+  const bar = el('div', { class: 'ledger-filters', role: 'group', 'aria-label': scope }, [el('div', { class: 'ledger-fields' }, [...main, apply]), more, embedded ? actions : null].filter(Boolean));
+  const root = el('div', { class: 'stack portfolio' }, [origin?.node, bar, result].filter(Boolean));
   await load();
   if (params.get('id')) await detail(params.get('id'));
   return root;

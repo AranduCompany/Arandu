@@ -223,7 +223,7 @@ function exportSection(ctx, data, render) {
     try { const result = await post(ctx, 'governance/exports', { organization_id: ctx.organization.id }); toast(result.notice || 'Exportação pedida.'); render(); } catch (error) { toastError(error); }
   } });
   return el('section', { class: 'stack-sm', 'aria-labelledby': 'gov-export' }, [el('h3', { id: 'gov-export', text: 'Exportação e portabilidade' }),
-    el('p', { class: 'small muted', text: 'Inclui organização, entidades, membros (sem e-mail), Passport, solicitações, propostas, decisões, contratos, instituições, operações de dívida, garantias, políticas, aprovações, tarefas, trilha e metadados de documentos. Não inclui hashes de token, segredos de webhook, verificação de domínio, caminhos internos de storage nem os arquivos de documentos.' }),
+    el('p', { class: 'small muted', text: 'Inclui organização, entidades, membros (sem e-mail), perfil, solicitações, propostas, decisões, contratos, instituições, operações de dívida, garantias, políticas, aprovações, tarefas, trilha e metadados de documentos. Não inclui hashes de token, segredos de webhook, verificação de domínio, caminhos internos de storage nem os arquivos de documentos.' }),
     el('div', { class: 'row-actions' }, request), list]);
 }
 

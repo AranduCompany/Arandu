@@ -38,8 +38,10 @@ test('lista: estados, vencimento e exigências da empresa; não escolhe provedor
   const calls = await setup(page);
   await page.goto('/finance/qualifications.html');
   await expect(page.getByRole('heading', { name: 'Qualificação de instituições', exact: true }).first()).toBeVisible();
-  await expect(page.getByText(/1 vencendo em 30 dias/)).toBeVisible();
-  await expect(page.getByText(/◆ Jurídico · Contrato social e poderes · Todas as categorias · validade 365 dias · v2/)).toBeVisible();
+  await expect(page.locator('.ledger-metric', { hasText: 'Vencem em 30 dias' }).locator('.ledger-value')).toHaveText('1');
+  const requirement = page.locator('.ledger-items li', { hasText: 'Contrato social e poderes' });
+  await expect(requirement).toContainText('Jurídico · Todas as categorias · validade 365 dias · v2');
+  await expect(requirement.locator('.tag')).toHaveText('Crítica');
   await expect(page.getByRole('cell', { name: 'Aguardando revisão interna' })).toBeVisible();
   await page.getByLabel('Estado').selectOption('qualified');
   await page.getByRole('button', { name: 'Aplicar filtros' }).click();

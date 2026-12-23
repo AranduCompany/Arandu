@@ -2,7 +2,7 @@
 // Estrutura do espaço de trabalho: barra lateral, barra superior, navegação
 // móvel, busca (Ctrl/Cmd+K), central de notificações e faixa da demonstração.
 
-import { el, icon, timeAgo, RFQ_STATUS, CONTRACT_STATUS, formatDate, textSpan, textStrong } from './core.js';
+import { el, icon, timeAgo, RFQ_STATUS, CONTRACT_STATUS, formatDate, textSpan, textStrong, productLabel } from './core.js';
 import { avatar, iconButton, button, toast, confirmDialog, toastError } from './ui.js';
 import { areasFor, navItems, locate, homePath, mobileTabs } from '../../lib/finance/navigation.mjs';
 
@@ -327,6 +327,23 @@ export const NOTIFICATION_META = Object.freeze({
   task_assigned: { label: 'Tarefa', icon: 'tasks', priority: 3, tone: 'neutral' }
 });
 
+const proposalRfq = (ctx, id) => (ctx.data?.rfqs || []).find((rfq) => (rfq.proposals || []).some((proposal) => proposal.id === id));
+/** Do que o aviso trata, pelo nome que a pessoa conhece. O texto gravado é genérico; o nome sai do que ela já pode ler nesta sessão. */
+export function notificationSubject(ctx, row) {
+  if (row.subject) return row.subject;
+  if (row.object_type === 'rfq') return (ctx.data?.rfqs || []).find((rfq) => rfq.id === row.object_id)?.title || null;
+  if (row.object_type === 'proposal') {
+    const rfq = proposalRfq(ctx, row.object_id);
+    return rfq ? `${rfq.proposals.find((proposal) => proposal.id === row.object_id).provider_name} · ${rfq.title}` : null;
+  }
+  if (row.object_type === 'contract') {
+    const contract = (ctx.data?.contracts || []).find((item) => item.id === row.object_id);
+    return contract ? [contract.provider_name, contract.title || productLabel(contract.product, { short: true })].filter(Boolean).join(' · ') || null : null;
+  }
+  return null;
+}
+// Com o nome à vista, "Abra o processo para ver os detalhes" não informa nada: o aviso inteiro já é o link.
+const usefulBody = (body) => String(body || '').split(/(?<=\.)\s+/).filter((sentence) => !/^(Abra |Há uma atualização no processo|Há um comentário para revisar)/.test(sentence)).join(' ');
 export function notificationHref(ctx, row) {
   if (ctx.audience === 'provider') {
     if (row.object_type === 'invite') return ctx.href('/provider/index.html#convites');
@@ -339,19 +356,28 @@ export function notificationHref(ctx, row) {
       policy_exception_requested: 'aprovacoes', policy_exception_decided: 'aprovacoes', mention: 'atividade', comment: 'atividade', proposal_received: 'propostas', proposal_revised: 'propostas' }[row.event_type];
     return ctx.href(`/finance/rfq.html?id=${id}${tab ? `#${tab}` : ''}`);
   }
+  if (row.object_type === 'proposal') {
+    const rfq = proposalRfq(ctx, row.object_id);
+    return rfq ? ctx.href(`/finance/rfq.html?id=${encodeURIComponent(rfq.id)}#${['mention', 'comment'].includes(row.event_type) ? 'atividade' : 'propostas'}`) : ctx.href('/finance/proposals.html');
+  }
   if (row.object_type === 'contract') return ctx.href(`/finance/contracts.html?abrir=contrato#contract-${id}`);
   if (row.object_type === 'task') return ctx.href(`/finance/tasks.html#task-${id}`);
   if (row.object_type === 'economic_mission') return ctx.href(`/finance/missions.html?missao=${id}`);
   return ctx.href('/finance/notifications.html');
 }
 
+function noticeBody(ctx, row) {
+  const subject = notificationSubject(ctx, row);
+  const body = subject ? usefulBody(row.body) : row.body;
+  return [subject && el('span', { class: 'notice-subject', text: subject }), body && el('span', { class: 'notice-body', text: body })].filter(Boolean);
+}
 export function notificationItem(ctx, row, { onOpen = null } = {}) {
   const meta = NOTIFICATION_META[row.event_type] || { label: 'Aviso', icon: 'bell', tone: 'neutral' };
   const link = el('a', { class: `notice${row.read_at ? '' : ' unread'}`, href: notificationHref(ctx, row), dataset: { id: row.id } }, [
     el('span', { class: `notice-icon tone-${meta.tone}` }, icon(meta.icon, { size: 16 })),
     el('span', { class: 'notice-text' }, [
       el('span', { class: 'notice-title' }, [row.read_at ? null : el('span', { class: 'sr-only', text: 'Não lida: ' }), row.title]),
-      el('span', { class: 'notice-body', text: row.body }),
+      ...noticeBody(ctx, row),
       el('span', { class: 'notice-meta', text: `${meta.label} · ${timeAgo(row.created_at)}` })
     ]),
     row.read_at ? null : el('span', { class: 'unread-dot', 'aria-hidden': 'true' })

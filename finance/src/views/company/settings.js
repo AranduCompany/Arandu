@@ -99,7 +99,7 @@ export async function settings(ctx) {
     await need('passport');
     const passportSummary = mods.passport.buildPassport({ organization: ctx.organization, rows: profile });
     return [el('p', { class: 'muted', text: `${passportSummary.coverage.filled} de ${passportSummary.coverage.relevant} campos do catálogo preenchidos${passportSummary.attention.length ? ` · ${passportSummary.attention.length} pedem revisão` : ''}.` }),
-      linkButton('Abrir o Financial Passport', ctx.href('/finance/passport.html'), { variant: 'secondary', iconName: 'shield' })];
+      linkButton('Abrir o perfil financeiro', ctx.href('/finance/passport.html'), { variant: 'secondary', iconName: 'shield' })];
   });
 
   // Entidades do grupo e escopo de acesso por entidade (multi-entity).

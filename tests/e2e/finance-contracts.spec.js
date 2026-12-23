@@ -1018,6 +1018,24 @@ test('tarefas abertas agrupadas por urgência: vencidas, próximos 7 dias, mais 
   await noHorizontalOverflow(page);
 });
 
+test('tarefas distantes: o mês tem grupo próprio e uma cauda longa começa recolhida, sem esconder a contagem', async ({ page }) => {
+  const day = (offset) => { const d = new Date(); d.setDate(d.getDate() + offset); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+  await mockSession(page);
+  await taskServer(page, { initial: [
+    { ...OPEN_TASK, id: '00000000-0000-4000-8000-0000000000e1', title: 'Deste mês', due_on: day(20) },
+    ...Array.from({ length: 7 }, (_, i) => ({ ...OPEN_TASK, id: `00000000-0000-4000-8000-0000000000d${i}`, title: `Distante ${i}`, due_on: day(50 + i) }))
+  ] });
+  await page.goto('/finance/tasks.html');
+  const groups = page.locator('.task-group');
+  await expect(groups.locator('.notice-group-title')).toHaveText(['Próximos 30 dias · 1', 'Mais adiante · 7']);
+  await expect(page.locator('.task-item').filter({ hasText: 'Deste mês' })).toBeVisible();
+  await expect(page.locator('.task-item').filter({ hasText: 'Distante 0' })).toBeHidden();
+  await page.getByText('Mais adiante · 7').click();
+  await expect(page.locator('.task-item').filter({ hasText: 'Distante' })).toHaveCount(7);
+  await expect(page.locator('.task-item').filter({ hasText: 'Distante 6' })).toBeVisible();
+  await noHorizontalOverflow(page);
+});
+
 for (const status of ['open','done','cancelled','unavailable']) test(`tarefa além da página inicial: ${status}`, async ({page}, testInfo) => {
   await mockSession(page);
   const target='00000000-0000-4000-8000-00000000f999';

@@ -21,7 +21,7 @@ const COMPANY_PAGES = [
   ['/finance/rfq.html', 'Detalhe da solicitação'],
   ['/finance/approvals.html', 'Aprovações'],
   ['/finance/providers.html', 'Instituições'],
-  ['/finance/passport.html', 'Financial Passport'],
+  ['/finance/passport.html', 'Perfil financeiro'],
   ['/finance/proposals.html', 'Propostas recebidas'],
   ['/finance/contracts.html', 'Contratos e renovações'],
   ['/finance/portfolio.html', 'Dívida, limites e garantias'],

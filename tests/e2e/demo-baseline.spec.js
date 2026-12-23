@@ -128,13 +128,13 @@ test('provedor: entra pelo login comum e cai no próprio portal, sem ver concorr
   expect(problems, problems.join('\n')).toEqual([]);
 });
 
-test('Financial Passport: cobertura, proveniência, histórico e fotografia na RFQ; provedor não alcança', async ({ page, browser }) => {
+test('Perfil financeiro: cobertura, proveniência, histórico e fotografia na RFQ; provedor não alcança', async ({ page, browser }) => {
   const problems = watch(page);
   await login(page, 'juliana');
   await page.waitForFunction(() => Boolean(window.__aranduCtx?.organization?.id));
   const org = await page.evaluate(() => window.__aranduCtx.organization.id);
   await page.goto('/finance/passport.html');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Financial Passport');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Perfil financeiro');
   await expect(page.locator('#field-receita_anual')).toContainText('R$ 182.000.000');
   await expect(page.locator('#field-receita_anual')).toContainText('Rafael Menezes');
   await expect(page.locator('#field-volume_cartoes_mensal [data-freshness]')).toHaveAttribute('data-freshness', 'stale');
@@ -147,7 +147,7 @@ test('Financial Passport: cobertura, proveniência, histórico e fotografia na R
   expect(overflow).toBeLessThanOrEqual(1);
 
   await openRfq(page, 'Capital de giro — nova linha');
-  await expect(page.locator('#passport')).toContainText('Mudanças posteriores no Passport não alteram este processo');
+  await expect(page.locator('#passport')).toContainText('Mudanças posteriores no perfil não alteram este processo');
   await expect(page.locator('#passport')).toContainText('usado sem alteração');
   expect(problems, problems.join('\n')).toEqual([]);
 

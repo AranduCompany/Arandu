@@ -76,7 +76,8 @@ export function keyTerms(product, terms, money = {}) {
 // Linha curta com as condições principais, para listas. Ausente aparece como
 // "não informado", nunca como zero; a unidade acompanha o valor.
 
-export function termsSummary(product, terms) {
+/** As três condições que resumem uma proposta do produto, na ordem de leitura: rótulo e valor informado (ou nulo). */
+export function summaryTerms(product, terms) {
   const keys = product === 'credit' ? ['offered_amount', 'interest_rate_month', 'term_months'] : ['mdr_debit', 'mdr_credit_cash', 'settlement_days'];
   const specs = Object.fromEntries((PRODUCTS[product]?.proposalFields || []).map((spec) => [spec.key, spec]));
   return keys.filter((key) => specs[key]).map((key) => {
@@ -86,8 +87,8 @@ export function termsSummary(product, terms) {
     // Singular quando o valor é 1 ("1 dia", não "1 dias").
     const one = Number(terms?.[key]) === 1;
     const suffix = { meses: one ? ' mês' : ' meses', dias: one ? ' dia' : ' dias', '% a.m.': ' a.m.', '% a.a.': ' a.a.' }[unit] || '';
-    return `${spec.label.replace(/\s*\(.*\)$/, '')}: ${raw === null ? 'não informado' : `${raw}${suffix}`}`;
-  }).join(' · ');
+    return { key, label: spec.label.replace(/\s*\(.*\)$/, ''), value: raw === null ? null : `${raw}${suffix}` };
+  });
 }
 
 // Quem o banco deixa criar e alterar tarefas (políticas fin_task_write/fin_task_edit).

@@ -60,7 +60,7 @@ export function demandReadinessPanel(ctx, rfq, { onEditField } = {}) {
         item.key && onEditField ? button('Preencher', { size: 'sm', variant: 'ghost', attrs: { 'aria-label': `Preencher ${item.text.split(':')[0]}` }, onClick: () => onEditField(item.key) }) : null
       ].filter(Boolean)))) : null,
       readiness?.coverage ? mutedText(`${readiness.coverage.required - readiness.coverage.missing} de ${readiness.coverage.required} campos obrigatórios informados.`) : null,
-      prov ? mutedText(`Origem: dados declarados pela empresa na revisão ${prov.revision ?? '—'}${prov.updated_at ? `, atualizada em ${formatDateTime(prov.updated_at)}` : ''}. Sugestões do Passport nunca são aplicadas sem sua ação; documento anexado não comprova autenticidade.`) : null,
+      prov ? mutedText(`Origem: dados declarados pela empresa na revisão ${prov.revision ?? '—'}${prov.updated_at ? `, atualizada em ${formatDateTime(prov.updated_at)}` : ''}. Sugestões do perfil nunca são aplicadas sem sua ação; documento anexado não comprova autenticidade.`) : null,
       readiness?.notice ? mutedText(readiness.notice) : null,
       button('Conferir de novo', { size: 'sm', variant: 'ghost', iconName: 'refresh', onClick: load })
     ].filter(Boolean));
