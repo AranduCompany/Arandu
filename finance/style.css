@@ -2016,6 +2016,7 @@ a.eco-source:hover{background:var(--surface-hover)}
 .eco-ref{stroke:var(--ink-700);fill:var(--ink-700);background:var(--ink-700)}
 .eco-line{fill:none;stroke-linejoin:round;stroke-linecap:round}
 .eco-bar{stroke:none}
+.eco-split{stroke:var(--border-strong);stroke-width:1;stroke-dasharray:3 4}
 .eco-dot{stroke:var(--surface);stroke-width:2}
 .eco-guide{stroke:var(--border-strong);stroke-width:1}
 .eco-plot{position:relative;border-radius:var(--r-sm)}
@@ -2187,3 +2188,60 @@ a.eco-source:hover{background:var(--surface-hover)}
 .inv-result .eco-blocks{grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:var(--s3)}
 .inv-result{display:grid;gap:var(--s3);min-width:0;margin:var(--s3) 0 var(--s2);padding-left:var(--s5)}
 @media (max-width:599px){.trail-actions{width:100%}.trail-actions .btn{flex:1 1 40%}.trail-actions .btn-primary{flex-basis:100%}.inv-result{padding-left:0}}
+
+/* Custos financeiros: variação por componente, quadro de operação por mês e o que conferir. */
+.ledger-actions,.ledger-actions>.actions{display:flex;flex-wrap:wrap;gap:var(--s2)}
+.ledger-actions{margin-top:var(--s4)}
+.eco-chart+.hist-compare{margin-top:var(--s3)}
+.hist-compare{display:grid;gap:var(--s2);padding-top:var(--s3);border-top:1px solid var(--border)}
+.hist-compare h3,.hist-split h3{font-size:var(--fs-sm);font-weight:600;color:var(--text-secondary)}
+.hist-rows,.hist-parts,.plan-legend,.plan-items{list-style:none;margin:0;padding:0}
+.hist-rows>li+li{border-top:1px solid var(--border)}
+.hist-row{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,2fr) auto;gap:2px var(--s4);align-items:baseline;padding:var(--s3) 0;font-size:var(--fs-sm)}
+.hist-row>p{grid-column:1/-1}
+.hist-values{display:flex;flex-wrap:wrap;gap:0 6px}
+.hist-values b,.hist-delta{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.hist-open>summary{cursor:pointer;list-style:none;border-radius:var(--r-sm)}
+.hist-open>summary::-webkit-details-marker{display:none}
+.hist-open>summary strong::before{content:'';display:inline-block;width:6px;height:6px;margin-right:8px;border-right:1.5px solid var(--text-muted);border-bottom:1.5px solid var(--text-muted);transform:rotate(-45deg);transition:transform .12s}
+.hist-open[open]>summary strong::before{transform:translateY(-2px) rotate(45deg)}
+.hist-parts{display:grid;gap:var(--s2);font-size:var(--fs-sm)}
+.hist-open>.hist-parts{padding:0 0 var(--s3) 14px}
+.hist-parts>li{display:flex;flex-wrap:wrap;gap:2px var(--s2);align-items:baseline}
+.hist-parts .hist-delta{margin-left:auto}
+.hist-note{grid-column:1/-1;font-size:var(--fs-xs);color:var(--text-muted)}
+.hist-split{display:grid;gap:var(--s2)}
+.share-row>a{overflow-wrap:anywhere}
+.plan-grid{width:100%;border-collapse:separate;border-spacing:4px;font-size:var(--fs-sm)}
+.plan-grid thead th{padding:0 0 var(--s1);font-size:var(--fs-xs);font-weight:500;color:var(--text-muted);text-align:center;white-space:nowrap}
+.plan-grid thead th:first-child{text-align:left}
+.plan-grid tbody th{position:sticky;left:0;z-index:1;width:34%;min-width:150px;padding:var(--s2) var(--s3) var(--s2) 0;background:var(--surface);text-align:left;font-weight:500}
+.plan-grid tbody th>span{display:block;font-size:var(--fs-xs);font-weight:400}
+.plan-cell{min-width:68px;height:44px;padding:4px 6px;border:1px solid transparent;border-radius:var(--r-md);text-align:center;vertical-align:middle;white-space:nowrap}
+.plan-cell .plan-mark,.plan-legend .plan-mark{display:inline-flex;vertical-align:-2px;margin-right:4px}
+.plan-amount{font-variant-numeric:tabular-nums}
+.plan-cell[data-state=ok],.plan-legend [data-state=ok] .plan-mark{background:var(--success-weak);color:var(--success)}
+.plan-cell:is([data-state=below],[data-state=above],[data-state=late]),.plan-legend :is([data-state=below],[data-state=above],[data-state=late]) .plan-mark{background:var(--warning-weak);border-color:var(--warning-border);color:var(--warning)}
+.plan-cell[data-state=missing],.plan-legend [data-state=missing] .plan-mark{border:1px dashed var(--border-strong);color:var(--text-secondary)}
+.plan-cell[data-state=extra],.plan-legend [data-state=extra] .plan-mark{background:var(--info-weak);color:var(--info)}
+.plan-cell[data-state=future],.plan-legend [data-state=future] .plan-mark{background:var(--surface-sunken);color:var(--text-muted)}
+.plan-legend{margin-top:var(--s2);display:flex;flex-wrap:wrap;gap:var(--s2) var(--s4);font-size:var(--fs-xs);color:var(--text-secondary)}
+.plan-legend .plan-mark{width:20px;height:20px;align-items:center;justify-content:center;border-radius:var(--r-sm);vertical-align:middle}
+.plan-items{display:grid}
+.plan-item{display:grid;gap:var(--s2);padding:var(--s4) 0;font-size:var(--fs-sm)}
+.plan-item:first-child{padding-top:0}
+.plan-item+.plan-item{border-top:1px solid var(--border)}
+.plan-item-head{display:flex;flex-wrap:wrap;gap:4px var(--s3);align-items:baseline}
+.plan-item-head>a{font-weight:600}
+.plan-item-head>.tag{margin-left:auto}
+.plan-item-values{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s6);margin:0}
+.plan-item-values dt{font-size:var(--fs-xs);color:var(--text-muted)}
+.plan-item-values dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
+@media (max-width:640px){
+  .hist-row{grid-template-columns:minmax(0,1fr) auto}
+  .hist-values{grid-column:1/-1;grid-row:2}
+  .plan-grid{border-spacing:3px}
+  .plan-grid tbody th{min-width:108px;padding-right:var(--s2);overflow-wrap:anywhere}
+  .plan-cell{min-width:52px;padding:4px 2px;font-size:var(--fs-xs)}
+  .plan-cell .plan-mark{display:flex;justify-content:center;margin:0 0 2px}
+}

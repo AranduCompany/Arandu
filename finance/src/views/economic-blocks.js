@@ -35,26 +35,35 @@ const svg = (tag_, attrs = {}) => { const node = document.createElementNS(NS, ta
 const compactBrl = (value) => new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 }).format(value);
 
 const SERIES_COLORS = 4;
+/** Topo do eixo das barras num valor redondo (1, 1,2, 1,6, 2, 3, 4, 5, 6 ou 8 × 10ⁿ): as marcas do meio também saem redondas. */
+const roundTop = (value) => { const unit = 10 ** Math.floor(Math.log10(value)); return ([1, 1.2, 1.6, 2, 3, 4, 5, 6, 8, 10].find((step) => step * unit >= value - unit * 1e-9)) * unit; };
 const brlFull = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
-const chartValue = (value, unit) => (unit === 'BRL' || unit === undefined ? brlFull.format(value) : value.toLocaleString('pt-BR', { maximumFractionDigits: 4 }));
+const chartValue = (value, unit) => (unit === 'BRL' || unit === undefined ? brlFull.format(value) : /^[A-Z]{3}$/.test(unit) ? new Intl.NumberFormat('pt-BR', { style: 'currency', currency: unit }).format(value) : value.toLocaleString('pt-BR', { maximumFractionDigits: 4 }));
 
 /**
  * Gráfico de linhas ou barras, desenhado na largura do lugar em que está: o texto do eixo tem sempre o mesmo tamanho. O
  * cursor (ou as setas, com o gráfico em foco) mostra os valores de cada ponto; a tabela do bloco diz o mesmo sem depender de
  * cor. Série `reference` é o ponto de partida: tinta neutra, tracejada.
+ * Em barras: `y: null` é período sem registro (sem barra, e o cursor diz isso), `stacked` empilha componentes da mesma soma,
+ * `slot` fixa a cor da série e `split` marca onde começa o período atual.
  */
 function chartBlock(block) {
   const series = (block.series || []).filter((s) => s.points?.length);
   if (!series.length) return mutedText('Sem pontos para o gráfico.');
   const bars = block.kind === 'bar', H = 220, pad = { l: 56, r: 14, t: 12, b: 28 };
-  const all = series.flatMap((s) => s.points.map((p) => p.y));
+  // As legendas dos dois períodos ocupam uma linha acima das barras.
+  const headroom = bars && block.split ? 1.14 : 1;
+  // Componente negativo (estorno) não se empilha: volta a uma barra por série.
+  const stacked = bars && Boolean(block.stacked) && series.every((s) => s.points.every((p) => p.y === null || p.y >= 0));
+  const all = (stacked ? series[0].points.map((_, i) => series.reduce((sum, s) => sum + (s.points[i]?.y ?? 0), 0)) : series.flatMap((s) => s.points.map((p) => p.y))).filter((v) => v !== null);
+  if (!all.length) return mutedText('Sem pontos para o gráfico.');
   const lo = Math.min(...all), hi = Math.max(...all);
   // Barras partem do zero; linhas ocupam a faixa dos dados, para que a diferença entre cenários apareça (o eixo mostra os valores).
   const span = hi - lo || Math.abs(hi) || 1;
-  const min = bars ? Math.min(0, lo) : lo >= 0 ? Math.max(0, lo - span * 0.1) : lo - span * 0.1, max = bars ? Math.max(hi, 1) : hi + span * 0.1;
+  const min = bars ? Math.min(0, lo) : lo >= 0 ? Math.max(0, lo - span * 0.1) : lo - span * 0.1, max = bars ? roundTop(Math.max(hi, 1) * headroom) : hi + span * 0.1;
   const xs = series[0].points.map((p) => p.x);
   let next = 0;
-  const color = series.map((s) => (s.reference ? 'eco-ref' : `eco-s${next++ % SERIES_COLORS}`));
+  const color = series.map((s) => (s.reference ? 'eco-ref' : `eco-s${(s.slot ?? next++) % SERIES_COLORS}`));
   const root = svg('svg', { class: 'eco-chart-svg', height: H, role: 'img', 'aria-label': block.title || 'Gráfico' });
   const tip = el('div', { class: 'eco-tip', hidden: true });
   const plot = el('div', { class: 'eco-plot', tabindex: '0', role: 'group', 'aria-label': `${block.title || 'Gráfico'}: use as setas para ler cada ponto` }, [root, tip]);
@@ -83,8 +92,23 @@ function chartBlock(block) {
     guide = svg('line', { y1: pad.t, y2: H - pad.b, class: 'eco-guide', hidden: '' });
     nodes.push(guide);
     if (bars) {
-      const bw = Math.max(6, Math.min(36, plotW / (xs.length * (series.length + 1))));
-      series.forEach((s, si) => s.points.forEach((p, i) => nodes.push(svg('rect', { x: x(i) - (bw * series.length) / 2 + si * bw, y: y(Math.max(p.y, 0)), width: bw - 2, height: Math.abs(y(p.y) - y(0)), rx: 2, class: `eco-bar ${color[si]}` }))));
+      const bw = Math.max(6, Math.min(36, plotW / (xs.length * (stacked ? 1.8 : series.length + 1))));
+      const floor = xs.map(() => 0);
+      const place = (si, i) => (stacked ? x(i) - (bw - 2) / 2 : x(i) - (bw * series.length) / 2 + si * bw);
+      series.forEach((s, si) => s.points.forEach((p, i) => {
+        if (p.y === null) return;
+        const from = stacked ? floor[i] : 0, to = from + p.y;
+        if (stacked) floor[i] = to;
+        const height = Math.abs(y(to) - y(from));
+        // Entre segmentos empilhados fica uma fresta da cor do fundo, para que a divisão não dependa só da cor.
+        nodes.push(svg('rect', { x: place(si, i), y: y(Math.max(to, from)), width: bw - 2, height: stacked && from > 0 && height > 3 ? height - 2 : height, rx: 2, class: `eco-bar ${color[si]}` }));
+      }));
+      const cut = block.split ? xs.indexOf(block.split.at) : -1;
+      if (cut > 0) {
+        const line = pad.l + (cut * plotW) / xs.length;
+        const word = (text, at_, anchor) => { const node = svg('text', { x: at_, y: pad.t + 8, 'text-anchor': anchor, class: 'eco-axis' }); node.textContent = text; return node; };
+        nodes.push(svg('line', { x1: line, x2: line, y1: pad.t, y2: H - pad.b, class: 'eco-split' }), word(block.split.before, line - 8, 'end'), word(block.split.after, line + 8, 'start'));
+      }
       dots = [];
     } else {
       // A referência fica por baixo: onde as linhas coincidem, a alternativa continua visível.
@@ -104,11 +128,11 @@ function chartBlock(block) {
     series.forEach((s, si) => {
       const p = s.points[at], dot = dots[si];
       if (!dot) return;
-      if (!p) { dot.setAttribute('hidden', ''); return; }
+      if (!p || p.y === null) { dot.setAttribute('hidden', ''); return; }
       dot.setAttribute('cx', x(at)); dot.setAttribute('cy', y(p.y)); dot.removeAttribute('hidden');
     });
     tip.replaceChildren(el('strong', { text: String(displayPeriod(xs[at])) }), el('dl', {}, series.flatMap((s, si) => (s.points[at] ? [
-      el('dt', {}, [el('span', { class: `eco-swatch ${color[si]}`, 'aria-hidden': 'true' }), textSpan(s.label)]), el('dd', { text: chartValue(s.points[at].y, block.unit) })] : []))));
+      el('dt', {}, [el('span', { class: `eco-swatch ${color[si]}`, 'aria-hidden': 'true' }), textSpan(s.label)]), el('dd', { text: s.points[at].y === null ? 'Sem registro' : chartValue(s.points[at].y, block.unit) })] : []))));
     tip.dataset.side = at > (xs.length - 1) / 2 ? 'left' : 'right';
     tip.style.setProperty('--at', `${(x(at) / W) * 100}%`);
     tip.hidden = false;
@@ -146,6 +170,8 @@ export function renderBlock(block) {
   if (block.type === 'callout') return el('p', { class: `callout callout-${block.tone === 'attention' ? 'warning' : 'info'} compact` }, [icon('info', { size: 14 }), textSpan(pluralText(readableText(block.text)))]);
   const body = block.type === 'metrics' ? metricsBlock(block) : block.type === 'table' ? tableBlock(block) : block.type === 'chart' ? chartBlock(block) : null;
   if (!body) return null;
+  // `bare`: o cartão em volta já tem o título.
+  if (block.bare) return body;
   return el('section', { class: 'eco-block' }, [
     el('header', { class: 'eco-block-head' }, [el('h4', { text: block.title || '' }), block.basis ? basisTag(block.basis) : null]),
     body

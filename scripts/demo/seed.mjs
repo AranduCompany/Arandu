@@ -1000,8 +1000,9 @@ const economicCredits = [
   { name: 'Vitta DEMO — capital de giro CDI', entity: 'parent', provider: 'atlas',
     indexer: 'cdi', amortization: 'sac', spread_pct_year: 2.1, principal: 9600000, months: 12 },
   { name: 'Vitta DEMO — equipamentos prefixados', entity: 'logistics', provider: 'atlas',
-    indexer: 'pre', amortization: 'price', rate_pct_month: 1, principal: 2400000, months: 24,
-    // Divergência sintética EXPLÍCITA (ARA-52): o primeiro pagamento vencido lança principal diferente do cronograma
+    // Seis parcelas já vencidas: a evolução dos juros compara o trimestre com o anterior.
+    indexer: 'pre', amortization: 'price', rate_pct_month: 1, principal: 2750000, months: 28, elapsed: 6,
+    // Divergência sintética EXPLÍCITA (ARA-52): o pagamento do mês anterior ao do corte lança principal diferente do cronograma
     // declarado. É a diferença aritmética entre dois registros; não representa cobrança indevida nem fraude.
     divergentPayment: { principal_delta: 1800 } },
   { name: 'Vitta DEMO — ponte IPCA', entity: 'logistics', provider: 'atlas',
@@ -1013,7 +1014,7 @@ const economicCredits = [
 ];
 
 function demoCreditSchedule(credit) {
-  const end = offset => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 2 + offset, 15))
+  const end = offset => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - (credit.elapsed ?? 2) + offset, 15))
     .toISOString().slice(0, 10);
   const principalCents = credit.principal * 100;
   const rate = credit.rate_pct_month / 100;
@@ -1088,10 +1089,9 @@ async function seedEconomicPortfolio(parent) {
     // Pagamentos sintéticos das parcelas já vencidas, coerentes com o cronograma e com o extrato de saldo.
     // Só entram componentes conhecidos (juros em CDI/IPCA ficam não informados, nunca zero). Conferidos por outra pessoa.
     if (!credit.missingBalance) {
-      let divergenceApplied = false;
+      const divergentDue = credit.divergentPayment ? items[(credit.elapsed ?? 2) - 2].due_on : null;
       for (const item of items.filter(row => row.due_on <= isoDate(0) && row.principal_amount > 0)) {
-        const divergent = credit.divergentPayment && !divergenceApplied;
-        divergenceApplied ||= Boolean(divergent);
+        const divergent = item.due_on === divergentDue;
         const paidPrincipal = divergent ? Math.round((item.principal_amount + credit.divergentPayment.principal_delta) * 100) / 100 : item.principal_amount;
         const { id: payment_id } = await post(rafael, 'facility-payments', {
           facility_id, competence: `${item.due_on.slice(0, 7)}-01`, paid_on: item.due_on, currency,

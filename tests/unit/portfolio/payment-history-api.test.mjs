@@ -1,0 +1,55 @@
+import test, { beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import { handleFinance } from '../../../lib/api/domains/finance.mjs';
+import * as h from '../../support/economic-agent-harness.mjs';
+
+// GET /api/finance/spend/history (ARA-51): escopo, fontes independentes e recorte. Rede simulada.
+process.env.SUPABASE_URL = 'https://supabase.example.invalid';
+process.env.SUPABASE_ANON_KEY = 'test-anon-key';
+delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+const originalFetch = globalThis.fetch;
+beforeEach(() => { h.reset(); h.installFetch(); });
+test.after(() => { globalThis.fetch = originalFetch; });
+
+async function call(params = {}, method = 'GET') {
+  const url = `/api/finance/spend/history?${new URLSearchParams({ organization_id: h.ORG, ...params })}`;
+  const req = Object.assign(Readable.from([]), { method, url, headers: {} });
+  const res = { headers: {}, setHeader(key, value) { this.headers[key] = value; }, end(value) { this.payload = JSON.parse(value); } };
+  await handleFinance(req, res, 'spend/history', h.deps);
+  return res.payload;
+}
+const month = h.TODAY.slice(0, 7);
+const payment = (more) => ({ id: '00000000-0000-4000-8000-0000000000f1', facility_id: h.state.facilities[0].id, legal_entity_id: h.ENT, entry_kind: 'payment', competence: `${month}-01`, paid_on: `${month}-01`, currency: 'BRL',
+  principal_amount: '100.00', interest_amount: '10.00', monetary_correction_amount: null, fees_amount: null, charges_amount: null, verification_status: 'verified', recorded_at: `${month}-01T10:00:00Z`, ...more });
+
+test('entidade: pagamentos e operações sob organização e entidade, sem escrita', async () => {
+  h.state.payments = [payment()];
+  h.state.repayments = [{ facility_id: h.state.facilities[0].id, legal_entity_id: h.ENT, schedule_version: 1, due_on: `${month}-01`, principal_amount: '100.00', recorded_at: '2026-01-01T00:00:00Z' }];
+  const out = await call({ legal_entity_id: h.ENT, months: '6' });
+  assert.deepEqual([out.scope, out.months, out.chart_months.length, out.as_of], ['entity', 6, 12, h.TODAY]);
+  assert.deepEqual([out.currencies[0].cost_total, out.currencies[0].cost_complete, out.currencies[0].principal_paid], ['10.00', false, '100.00']);
+  assert.equal(out.plan.operations[0].cells.at(-1).state, 'ok');
+  assert.equal(h.state.writes, 0);
+  for (const table of ['fin_facility_payments', 'fin_facilities', 'fin_fee_observations']) assert.ok(h.state.sent.some((e) => e.url.includes(`/${table}`) && e.url.includes(`organization_id=eq.${h.ORG}`) && e.url.includes(`legal_entity_id=eq.${h.ENT}`)), table);
+});
+
+test('cronograma e tarifas que falham voltam nulos; pagamento que falha derruba a leitura', async () => {
+  h.state.payments = [payment()];
+  h.state.failTable = 'fin_facility_repayments';
+  const noPlan = await call({ legal_entity_id: h.ENT });
+  assert.equal(noPlan.plan, null);
+  assert.equal(noPlan.currencies.length, 1);
+  h.state.failTable = 'fin_fee_observations';
+  assert.equal((await call({ legal_entity_id: h.ENT })).fees, null);
+  h.state.failTable = 'fin_facility_payments';
+  await assert.rejects(call({ legal_entity_id: h.ENT }));
+});
+
+test('recorte: período fora da lista, corte passado, método e entidade alheia são recusados', async () => {
+  await assert.rejects(call({ months: '7' }), (e) => e.status === 400 && e.code === 'invalid_months');
+  await assert.rejects(call({ as_of: '2020-01-01' }), (e) => e.status === 400 && e.code === 'invalid_as_of');
+  await assert.rejects(call({ legal_entity_id: '00000000-0000-4000-8000-00000000dead' }), (e) => e.status === 404);
+  await assert.rejects(call({}, 'POST'), (e) => e.status === 405);
+});
