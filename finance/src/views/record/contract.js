@@ -36,6 +36,8 @@ export async function readRecord(ctx, { id }, panel) {
       ])] },
       { title: 'O que falta', body: s.gaps.length ? el('ul', { class: 'impact-list', role: 'list' }, s.gaps.map((gap) => el('li', { text: gap.text }))) : null },
       { title: 'Condições vigentes', body: terms.length ? [definitionList(terms), s.version ? mutedText(`Versão ${s.version} dos termos${detail.effective.effective_from ? `, desde ${formatDate(detail.effective.effective_from)}` : ''}.`) : null] : null },
+      ...(c.legal_entity_id && entities.byId.has(c.legal_entity_id)
+        ? [{ title: 'Contexto econômico da entidade', body: entityEvidence(ctx, c.legal_entity_id) }] : []),
       lazySection('Operações deste contrato', { testid: 'record-operations', empty: 'Nenhuma operação da carteira está ligada a este contrato.',
         read: () => ctx.api(`portfolio/context?${new URLSearchParams({ organization_id: ctx.organization.id, contract_id: id, section: 'facilities' })}`),
         render: ({ rows }) => (rows.length ? recordRows(rows.slice(0, SHOWN).map((o) => { const balance = o.latest_balance?.outstanding_amount; return [recordLink(ctx, 'operacao', o.id, o.name), balance === null || balance === undefined ? 'Sem saldo' : amount(balance, o.currency),
@@ -49,4 +51,25 @@ export async function readRecord(ctx, { id }, panel) {
     ],
     actions: [linkButton('Tarefas do contrato', ctx.href(`/finance/tasks.html?contrato=${encodeURIComponent(id)}`)), renewalButton(ctx, c), button('Abrir ficha completa', { variant: 'primary', onClick: full })]
   };
+}
+
+// Entity membership is the only join. Specific mission links come from the investigation reader.
+function entityEvidence(ctx, entity) {
+  const result = el('div', { class: 'stack-sm', 'aria-live': 'polite' });
+  function load() {
+    const params = new URLSearchParams({ organization_id: ctx.organization.id, legal_entity_id: entity });
+    const section = lazySection('Investigações da entidade', {
+      read: () => ctx.api('economic-investigations?' + params),
+      empty: 'Nenhuma investigação registrada para esta entidade.',
+      render: ({ investigations }) => investigations.length ? [
+        mutedText('Até 50 investigações recentes da mesma entidade. O vínculo com a entidade não prova que o contrato foi analisado. Abra uma investigação para conferir a evidência e as missões preparadas.'),
+        recordRows(investigations.map(row => [
+          recordLink(ctx, 'investigacao', row.id, row.title), 'Corte em ' + formatDate(row.as_of)
+        ]))
+      ] : null
+    });
+    result.replaceChildren(section.node);
+  }
+  result.append(button('Consultar investigações da entidade', { size: 'sm', onClick: load }));
+  return result;
 }
