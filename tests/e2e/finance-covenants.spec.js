@@ -24,6 +24,9 @@ test('lista por cláusula: atrasados primeiro, folga e passo em texto, e o passo
  await page.getByRole('button',{name:/^Pedem ação/}).click();await expect(rows).toHaveCount(2);
  await rows.nth(0).getByRole('button',{name:'Registrar medição: Dívida líquida / EBITDA'}).click();await expect(page.locator('dialog.drawer-record')).toBeVisible();await expect(page).toHaveURL(new RegExp(`painel=covenant:${uid(13)}$`));
  expect(await page.locator('main').innerText()).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-|\d{4}-\d{2}-\d{2}|undefined|null/);expect(await page.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth)).toBeLessThanOrEqual(1);});
+test('no celular estreito os filtros rolam dentro da faixa e a página não alarga',async({page})=>{await page.setViewportSize({width:360,height:780});await setup(page,'admin',{rows:CLAUSES});await page.goto('/finance/covenants.html');await expect(page.getByTestId('covenant-row')).toHaveCount(4);
+ // No celular o innerWidth cresce junto com o conteúdo; clientWidth não, e por isso enxerga o estouro.
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);});
 test('quem só lê não recebe o verbo da ação; pedido de exceção não lido é dito; sem cláusula, o vazio explica',async({page})=>{await setup(page,'viewer',{rows:CLAUSES,waivers:null});await page.goto('/finance/covenants.html');
  await expect(page.getByRole('button',{name:'Ver período: Dívida líquida / EBITDA'})).toBeVisible();await expect(page.getByRole('button',{name:/Registrar|Revisar/})).toHaveCount(0);await expect(page.getByText('Os pedidos de exceção não puderam ser lidos agora.')).toBeVisible();
  await page.unrouteAll({behavior:'ignoreErrors'});await setup(page,'admin',{rows:[]});await page.reload();await expect(page.getByText('Nenhum período no escopo')).toBeVisible();});

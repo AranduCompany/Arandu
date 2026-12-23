@@ -2104,7 +2104,7 @@ a.eco-source:hover{background:var(--surface-hover)}
 
 /* Covenants: uma linha por cláusula. A régua compara; os números ficam em texto. */
 .cov-filters{display:grid;grid-template-columns:repeat(3,minmax(0,260px));gap:var(--s3)}
-.cov-tools{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s2)}
+.cov-tools{min-width:0;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s2)}
 .cov-summary{margin:0;font-size:var(--fs-sm);font-weight:600;color:var(--danger)}
 .cov-card .card-body{display:grid;gap:var(--s4)}
 .cov-group h2{margin:0;font-size:var(--fs-md);font-weight:600}
