@@ -234,7 +234,7 @@ test('Visão do Twin: vencimentos por prazo, covenants, custos e cobertura da en
   await page.getByLabel('Entidade', { exact: true }).selectOption(ENT2);
   await expect(page).toHaveURL(new RegExp(`entidade=${ENT2}`));
   await expect(page.getByRole('link', { name: 'Simular cenários' })).toHaveAttribute('href', `/finance/economic-impact.html?entidade=${ENT2}`);
-  await expect(page.getByRole('link', { name: 'Abrir investigações' })).toHaveAttribute('href', `/finance/investigations.html?entidade=${ENT2}`);
+  await expect(page.getByRole('link', { name: 'Investigar a posição completa' })).toHaveAttribute('href', `/finance/investigations.html?entidade=${ENT2}&corte=${DAY(0)}&iniciar=diagnosis`);
   await expect(page.getByRole('link', { name: 'Ver missões' })).toHaveAttribute('href', `/finance/missions.html?entidade=${ENT2}`);
   await page.getByRole('tab', { name: 'Covenants' }).click();
   await expect(page.getByText('Covenants não lidos')).toBeVisible();
@@ -302,4 +302,23 @@ test('Missões: aprovação vencida não oferece execução, só o encerramento'
   await expect(mission.getByRole('button', { name: 'Encerrar missão vencida' })).toBeVisible();
   await expect(mission.getByRole('button', { name: 'Executar ação aprovada' })).toHaveCount(0);
   await expect(mission).toContainText('A aprovação venceu sem execução e nada foi feito');
+});
+
+test('Twin → investigação: o link só prepara; criar é um clique com a entidade e a data à vista', async ({ page }) => {
+  await setup(page);
+  const writes = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('economic-investigations')) writes.push(r.postDataJSON()); });
+  await page.goto(`/finance/twin.html?entidade=${ENT}#covenants`);
+  await page.getByRole('link', { name: 'Investigar os covenants' }).click();
+  const start = page.getByTestId('investigation-start');
+  await expect(start).toContainText('Nova investigação: Covenants e folgas');
+  await expect(page.getByLabel('Entidade')).toHaveValue(ENT);
+  await expect(page.getByLabel('Data de corte')).toHaveValue(DAY(0));
+  expect(writes).toHaveLength(0);
+  await start.getByRole('button', { name: 'Abrir esta investigação' }).click();
+  await expect.poll(() => writes[0]).toMatchObject({ legal_entity_id: ENT, objective_kind: 'covenants', as_of: DAY(0) });
+  // Link com tema desconhecido não oferece nada.
+  await page.goto('/finance/investigations.html?iniciar=qualquer');
+  await expect(page.getByRole('heading', { level: 1, name: 'Investigações econômicas' })).toBeVisible();
+  await expect(page.getByTestId('investigation-start')).toHaveCount(0);
 });
