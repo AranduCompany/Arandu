@@ -44,7 +44,7 @@ const RELATIONSHIP = {
   neutrality: 'Fatos do histórico da sua empresa e avaliações definidas por ela. O Arandu não classifica nem recomenda instituições.'
 };
 
-async function mockSession(page, role = 'finance_manager', { providers = [{ id: PROVIDER, name: 'Banco Um', kind: 'bank', status: 'active' }], portfolio = PORTFOLIO } = {}) {
+async function mockSession(page, role = 'finance_manager', { providers = [{ id: PROVIDER, name: 'Banco Um', kind: 'bank', status: 'active' }], portfolio = PORTFOLIO, contracts = [] } = {}) {
   const calls = [];
   await page.route('**/api/finance/**', async (route) => {
     const request = route.request();
@@ -54,7 +54,7 @@ async function mockSession(page, role = 'finance_manager', { providers = [{ id: 
     calls.push({ method: request.method(), path, body, search: url.search });
     const json = (payload, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(payload) });
     if (path === 'organizations') return json({ ok: true, rows: [{ id: ORG, kind: 'BUYER', legal_name: 'Grupo Vitta' }] });
-    if (path === 'overview') return json({ ok: true, organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo Vitta' }, profile: [], tasks: [], rfqs: [], contracts: [],
+    if (path === 'overview') return json({ ok: true, organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo Vitta' }, profile: [], tasks: [], rfqs: [], contracts,
       providers });
     if (path === 'members') return json({ ok: true, rows: [{ user_id: 'u1', role, display_name: 'Paula Nogueira' }], viewer_id: 'u1' });
     if (path === 'entities') return json({ ok: true, rows: [], scope: 'group', can_admin: false, base_currency: 'BRL' });
@@ -122,6 +122,49 @@ test('registrar fotografia de saldo envia data, origem e valor', async ({ page }
   await page.getByLabel('Origem', { exact: true }).selectOption('statement');
   await page.getByRole('button', { name: 'Registrar fotografia' }).click();
   await expect.poll(() => calls.find((call) => call.path === 'facility-balances')?.body).toMatchObject({ facility_id: FACILITY, used_limit_amount: '6500000', source: 'statement' });
+});
+
+test('dado que falta: o link abre o formulário da operação, grava e oferece a volta à Central; recarregar não reabre', async ({ page }) => {
+  const calls = await mockSession(page);
+  await page.goto(`/finance/portfolio.html?acao=registrar-saldo&de=central#facility-${FACILITY}`);
+  const dialog = page.getByRole('dialog', { name: 'Saldo de Conta garantida' });
+  await expect(dialog).toBeVisible();
+  // O pedido sai do endereço; a operação em foco continua nele.
+  await expect(page).toHaveURL(`/finance/portfolio.html#facility-${FACILITY}`);
+  await dialog.getByLabel('Saldo devedor').fill('5000000');
+  await dialog.getByRole('button', { name: 'Registrar fotografia' }).click();
+  await expect.poll(() => calls.filter((c) => c.path === 'facility-balances' && c.method === 'POST').length).toBe(1);
+  expect(calls.find((c) => c.path === 'facility-balances' && c.method === 'POST').body).toMatchObject({ facility_id: FACILITY, outstanding_amount: '5000000' });
+  await expect(page.getByRole('link', { name: 'Voltar à Central' })).toHaveAttribute('href', '/finance/economic-center.html');
+  await page.reload();
+  await expect(page.locator(`#facility-${FACILITY}`)).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('dado que falta: quem só lê chega à operação sem formulário; operação fora da leitura não abre nada', async ({ page }) => {
+  const calls = await mockSession(page, 'viewer');
+  await page.goto(`/finance/portfolio.html?acao=registrar-saldo#facility-${FACILITY}`);
+  await expect(page.locator(`#facility-${FACILITY}`)).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.goto('/finance/portfolio.html?acao=completar-operacao#facility-00000000-0000-4000-8000-0000000000ff');
+  await expect(page.locator(`#facility-${FACILITY}`)).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+});
+
+test('vincular contrato: só os da mesma entidade, os da instituição primeiro, e a edição envia só o que mudou', async ({ page }) => {
+  const calls = await mockSession(page, 'finance_manager', { contracts: [
+    { id: '00000000-0000-4000-8000-00000000c0c3', title: 'Aluguel de máquinas', provider_id: 'outro', legal_entity_id: null, status: 'active' },
+    { id: CONTRACT, title: 'Contrato de crédito', provider_id: PROVIDER, legal_entity_id: null, status: 'active' },
+    { id: '00000000-0000-4000-8000-00000000c0c4', title: 'Contrato da controlada', provider_id: PROVIDER, legal_entity_id: '00000000-0000-4000-8000-0000000000e9', status: 'active' }] });
+  await page.goto(`/finance/portfolio.html?acao=completar-operacao#facility-${FACILITY}`);
+  const dialog = page.getByRole('dialog', { name: 'Editar facility' });
+  const contract = dialog.getByLabel('Contrato', { exact: true });
+  await expect(contract.locator('option')).toHaveText(['Sem contrato vinculado', 'Contrato de crédito', 'Aluguel de máquinas']);
+  await contract.selectOption({ label: 'Contrato de crédito' });
+  await dialog.getByRole('button', { name: 'Salvar' }).click();
+  await expect.poll(() => calls.filter((c) => c.path === 'facilities' && c.method === 'POST').length).toBe(1);
+  expect(calls.find((c) => c.path === 'facilities' && c.method === 'POST').body).toEqual({ organization_id: ORG, facility_id: FACILITY, contract_id: CONTRACT });
 });
 
 test('registrar facility exige provedor e envia allowlist', async ({ page }) => {

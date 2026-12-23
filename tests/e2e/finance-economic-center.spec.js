@@ -59,6 +59,9 @@ async function open(page){
   await expect(page.getByRole('heading',{level:1,name:'Central econômica'})).toBeVisible();
 }
 
+const cdiTab=(page)=>page.getByRole('tab',{name:/^Mudanças do CDI/}).click();
+const savedList=(page)=>page.locator('#main').getByRole('region',{name:'Investigações salvas'});
+
 // ARA-55: a Central mostra o que o motor fez com cada evento material do CDI. Dados SINTÉTICOS; os textos vêm do módulo
 // que o servidor usa, então a tela e a API não divergem. Sem UUID, enum, SQLSTATE nem data ISO na tela.
 test('eventos materiais do CDI mostram o que o motor fez: proposta ligada, sem autorização, falha, encerrado e não consultado',async({page})=>{
@@ -75,6 +78,7 @@ test('eventos materiais do CDI mostram o que o motor fez: proposta ligada, sem a
   ];
   await setup(page,{briefingData:{...briefing,monitor:{enabled:true,note:null},material_events}});
   await open(page);
+  await cdiTab(page);
   const rows=page.getByTestId('center-material-event');
   await expect(rows).toHaveCount(6);
   // Proposta: tag, link para a missão (com a entidade) e o estado dela; "nada foi executado" fica dito.
@@ -110,6 +114,7 @@ test('eventos materiais do CDI mostram o que o motor fez: proposta ligada, sem a
 test('evento material sem informação de processamento (resposta antiga) continua legível e investigável',async({page})=>{
   await setup(page,{briefingData:{...briefing,monitor:{enabled:true,note:null},material_events:[{id:'00000000-0000-4000-8000-0000000000f1',happened_at:'2026-12-14T11:05:00.000Z',metadata:{}}]}});
   await open(page);
+  await cdiTab(page);
   const row=page.getByTestId('center-material-event');
   await expect(row).toHaveCount(1);
   await expect(row.getByRole('button',{name:'Investigar'})).toBeVisible();
@@ -226,7 +231,8 @@ test('modelo indisponível: aviso real, sem resposta inventada',async({page})=>{
   await open(page);
   await expect(page.locator('#main').getByText(/Nenhum modelo de IA está habilitado/).first()).toBeVisible();
   await expect(page.getByRole('button',{name:'Perguntar'})).toBeDisabled();
-  await expect(page.locator('#main').getByText('Decisões pendentes')).toBeVisible();
+  // A fila não depende do modelo: a decisão pendente segue à vista.
+  await expect(page.getByTestId('center-item').filter({hasText:'Revisar a exposição ao CDI'})).toContainText('Aguardando decisão');
 });
 
 test('missão preparada só é proposta depois da confirmação da pessoa',async({page})=>{
@@ -405,6 +411,7 @@ test('evento material: sem investigação oferece abrir, ligada oferece ver, nã
   await setup(page,{briefingData:{...briefing,monitor:{enabled:true,note:null},material_events}});
   const db=await mockInvestigations(page);
   await open(page);
+  await cdiTab(page);
   const rows=page.getByTestId('center-material-event');
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0).getByText('Sem investigação',{exact:true})).toBeVisible();
@@ -548,7 +555,7 @@ test('explorador de evidências: fontes por natureza, metodologias com nome leg�
   // As premissas mudam depois: as etapas gravadas passam a ser histórico, e o explorador diz isso.
   db.premisesVersion=2;
   await main.getByRole('button',{name:'Voltar à lista'}).click();
-  await main.getByRole('button',{name:/Custos do semestre/}).first().click();
+  await savedList(page).getByRole('button',{name:/Custos do semestre/}).first().click();
   await expect(main.getByText(/Etapas 1 e 2 foram executadas sob premissas anteriores às vigentes: vale como histórico, não como o estado atual\./)).toBeVisible();
   await expect(main.locator('[data-evidence="gaps"]').getByText(/só em etapa de premissas anteriores/)).toBeVisible();
   const text=await main.innerText();
@@ -666,7 +673,7 @@ test('investigação → missão: etapa de choque no CDI prepara proposta só co
   });
   await openSaved(page);
   const main=page.locator('#main');
-  await main.getByRole('button',{name:/Custos do semestre/}).first().click();
+  await savedList(page).getByRole('button',{name:/Custos do semestre/}).first().click();
   const prepare=main.getByRole('button',{name:'Preparar proposta de missão'});
   await expect(prepare).toHaveCount(1);
   await prepare.click();
@@ -689,7 +696,10 @@ test('sem IA: as cinco jornadas abrem como investigação determinística e o es
   await expect(main.getByText('Investigações determinísticas: disponíveis, sem IA (os trabalhos completos abrem como investigação salva). Interpretação assistida por IA: indisponível.')).toBeVisible();
   for(const title of ['Diagnóstico financeiro','Custos financeiros','Compromissos dos próximos 12 meses','Exposição a juros, inflação e câmbio','Análise de refinanciamento'])
     await expect(main.getByRole('button',{name:`Iniciar: ${title}`})).toBeVisible();
-  await main.getByRole('button',{name:'Investigue a evolução dos custos financeiros.'}).click();
+  // Sem modelo não aparece a lista que depende dele: seria um segundo caminho para a mesma investigação.
+  await expect(main.getByRole('heading',{name:'Trabalhos completos'})).toHaveCount(0);
+  await expect(main.getByText('Perguntas rápidas')).toHaveCount(0);
+  await main.getByRole('button',{name:'Iniciar: Custos financeiros'}).click();
   await expect.poll(()=>db.calls.map(c=>c.sub)).toEqual(['create','steps']);
   expect(db.calls[0].body).toMatchObject({objective_kind:'costs'});
   expect(db.calls[1].body).toMatchObject({tool:'plan_investigation',args:{goal:'costs'}});
@@ -730,7 +740,7 @@ test('compara investigações com evidência e mostra o motivo quando não são 
   });
   await openSaved(page);
   const main = page.locator('#main');
-  await main.getByRole('button', { name: 'Custos do semestre' }).click();
+  await savedList(page).getByRole('button', { name: 'Custos do semestre' }).click();
   await expect(main.getByLabel('Etapa comparada').locator('option')).toHaveCount(1);
   await main.getByRole('button', { name: 'Comparar investigações' }).click();
   await expect(main.getByText('Períodos de custos diferentes.')).toBeVisible();
@@ -757,7 +767,7 @@ test('investigação consolidada: o briefing com a comparação leva só os iden
   });
   await openSaved(page);
   const main = page.locator('#main');
-  await main.getByRole('button', { name: 'Custos do semestre' }).click();
+  await savedList(page).getByRole('button', { name: 'Custos do semestre' }).click();
   await expect(main.getByLabel('Etapa comparada').locator('option')).toHaveCount(1);
   await main.getByRole('button', { name: 'Comparar investigações' }).click();
   await expect(main.getByText('Períodos de custos diferentes.')).toBeVisible();
@@ -801,30 +811,89 @@ test('Central: precisa de ação, operações atingidas pelo CDI e o que ainda n
   const structure={structure:{status:'available',operations_total:3,coverage:[{id:'contract',label:'Contrato vinculado',covered:1,total:3,missing_total:2,missing:[]},{id:'balance',label:'Saldo',covered:3,total:3,missing_total:0,missing:[]}]},covenants:{status:'available',counts:{not_measured:1}},costs:{status:'available'}};
   await setup(page,{operations,structure,briefingData:{...briefing,material_events:[event]}});
   await open(page);
-  const items=page.getByTestId('operations-item');
-  await expect(items).toHaveCount(4);
-  await expect(items.nth(0)).toContainText('Execução interrompida');
-  await expect(items.nth(0)).toContainText('não cria uma segunda tarefa');
-  await expect(items.nth(1)).toContainText('Aprovação vencida');
-  await expect(items.nth(2)).toContainText('Aprovação vence em breve');
-  await expect(items.nth(3)).toContainText('Reavaliação devida: marco de 60 dias');
-  await expect(items.nth(3).getByRole('link')).toHaveAttribute('href',new RegExp(`missions\\.html\\?entidade=${ENT}&missao=`));
-  await expect(page.getByTestId('operations-gap')).toContainText('O estado das tarefas não pôde ser lido');
-  await expect(page.getByTestId('center-in-flight')).toHaveCount(0);
+  const queue=page.getByTestId('center-item');
+  const missions=queue.filter({has:page.locator('[href*="missions.html"]')}).filter({hasText:/Revisar a dívida \d|divergências/});
+  await expect(missions).toHaveCount(4);
+  await expect(missions.nth(0)).toContainText('Execução interrompida');
+  await expect(missions.nth(0)).toContainText('não cria uma segunda tarefa');
+  await expect(missions.filter({hasText:'Aprovação vencida'})).toHaveCount(1);
+  await expect(missions.filter({hasText:'Aprovação vence em breve'})).toHaveCount(1);
+  const due=missions.filter({hasText:'Reavaliação devida: marco de 60 dias'});
+  await expect(due.getByRole('link')).toHaveAttribute('href',new RegExp(`missions\\.html\\?entidade=${ENT}&missao=`));
+  await expect(page.getByTestId('center-unread')).toContainText('O estado das tarefas não pôde ser lido');
+  // O evento está na fila com taxa e valor; o painel mostra cada operação atingida, em uma leitura só.
+  const row=queue.filter({hasText:'14,90% → 14,15%'});
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('−R$');
+  await row.locator('.res-title').click();
+  const panel=page.getByRole('dialog');
+  await expect(panel.getByRole('listitem').filter({hasText:'Capital de giro'})).toContainText('−R$');
+  await expect(panel.getByRole('listitem').filter({hasText:'Conta garantida'})).toContainText('abaixo do limite da empresa');
+  await expect(panel).toContainText('1 operação ficou fora do cálculo');
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(row.locator('.res-title')).toBeFocused();
+  // Lacuna de dado diz em quantas operações falta e leva à lista delas; nunca vira zero.
+  await page.getByRole('button',{name:/^Completar dados/}).click();
+  const gap=queue.filter({hasText:'Contrato vinculado'});
+  await expect(gap).toContainText('Falta em 2 de 3');
+  await expect(gap.getByRole('link',{name:/^Ver quais/})).toHaveAttribute('href',new RegExp('#cobertura$'));
+  await expect(queue.filter({hasText:'Covenants sem medição'})).toContainText('1 sem medição');
+  await cdiTab(page);
   const impact=page.getByTestId('center-event-impact');
   await expect(impact).toContainText('CDI anualizado: 14,90% → 14,15%');
   await expect(impact.getByRole('listitem').first()).toContainText('Capital de giro: −R$');
   await expect(impact.getByRole('listitem').nth(1)).toContainText('abaixo do limite da empresa');
   await expect(impact).toContainText('1 operação ficou fora do cálculo');
-  const unknown=page.getByTestId('center-unknown');
-  await expect(unknown.first()).toContainText('Contrato vinculado: falta em 2 operações de 3');
-  await expect(unknown.first().getByRole('link',{name:'Ver quais'})).toHaveAttribute('href',new RegExp('#cobertura$'));
-  await expect(page.locator('.eco-command-unknowns')).toContainText('1 sem medição registrada');
   expect((await page.locator('#main').innerText())).not.toMatch(/approval_|effect_|[0-9a-f]{8}-[0-9a-f]{4}/);
 });
 test('Central: fila e estrutura não lidas aparecem como não verificadas, nunca como zero',async({page})=>{
   await setup(page);
   await open(page);
-  await expect(page.locator('.eco-command-operations')).toContainText('Isso não indica que não existam');
-  await expect(page.locator('.eco-command-unknowns')).toContainText('não pôde ser lida agora');
+  const unread=page.getByTestId('center-unread');
+  await expect(unread).toContainText('cobertura dos dados da dívida não pôde ser lida agora');
+  await expect(unread).toContainText('Isso não indica que não existam');
+  await expect(page.locator('.eco-queue')).not.toContainText('Nada pendente');
+});
+
+// ARA-51: atribuir pelo painel usa a tarefa que já existe no produto, ligada ao contrato da operação; repetir não duplica.
+test('Central: dado que falta é atribuído pelo painel, uma tarefa só, e a linha passa a dizer quem está com ela',async({page})=>{
+  const FAC='00000000-0000-4000-8000-0000000000b1',CONTRACT='00000000-0000-4000-8000-0000000000b2';
+  const op={facility_id:FAC,legal_entity_id:ENT,operation:'Capital de giro Alfa',provider:'Banco Teste',currency:'BRL',indexer:'cdi',contract_id:CONTRACT,maturity_on:'2027-07-15',next_due_on:null,outstanding:null,as_of:null};
+  const missing=[{facility_id:FAC,operation:op.operation,reason:'nenhum saldo registrado até a data de corte'}];
+  const structure={structure:{status:'available',operations_total:1,operations:[op],coverage:[{id:'balance',label:'Saldo conhecido na data de corte',covered:0,total:1,missing_total:1,missing}]},covenants:{status:'available',items:[],counts:{not_measured:0}},costs:{status:'available'}};
+  await setup(page,{structure});
+  const sent=[];let tasks=[];let lose=true;
+  await page.route('**/api/finance/tasks**',async route=>{
+    const request=route.request();
+    if(request.method()!=='POST')return route.fulfill({json:{ok:true,rows:tasks}});
+    const body=request.postDataJSON();sent.push(body);
+    tasks=[{id:'00000000-0000-4000-8000-0000000000b9',title:body.title,due_on:body.due_on,status:'open',related_type:'contract',related_id:CONTRACT,legal_entity_id:ENT,assignee_id:'u1',assignee_name:'Gestora Teste'}];
+    if(lose){lose=false;return route.abort('connectionreset');}
+    return route.fulfill({status:200,json:{ok:true,row:tasks[0]}});
+  });
+  await open(page);
+  const row=page.getByTestId('center-item').filter({hasText:'Capital de giro Alfa'});
+  await expect(row).toContainText('Falta 1 dado');
+  await expect(row).toContainText('Sem responsável');
+  await expect(row.getByRole('link',{name:/^Registrar saldo/})).toHaveAttribute('href',`/finance/portfolio.html?acao=registrar-saldo&de=central#facility-${FAC}`);
+  await row.locator('.res-title').click();
+  const panel=page.getByRole('dialog');
+  await expect(panel.getByText('Sem saldo registrado até a data de corte')).toBeVisible();
+  const assign=panel.getByRole('button',{name:'Atribuir'});
+  await assign.click();
+  await expect(panel.getByText('Escolha quem responde.')).toBeVisible();
+  expect(sent).toHaveLength(0);
+  await panel.getByLabel('Responsável').selectOption('u1');
+  await assign.click();
+  // Resposta perdida: a tela não afirma nem que gravou nem que falhou; a segunda tentativa leva a mesma chave.
+  await expect.poll(()=>sent.length).toBe(1);
+  await expect(assign).toBeEnabled();
+  await assign.click();
+  await expect.poll(()=>sent.length).toBe(2);
+  expect(sent[1].idempotency_key).toBe(sent[0].idempotency_key);
+  expect(sent[1]).toMatchObject({title:'Registrar saldo: Capital de giro Alfa',related_type:'contract',related_id:CONTRACT});
+  await expect(row).toContainText('Gestora Teste');
+  const text=await page.locator('#main').innerText();
+  expect(text).not.toMatch(UUID);expect(text).not.toMatch(ISO_TIMESTAMP);
 });

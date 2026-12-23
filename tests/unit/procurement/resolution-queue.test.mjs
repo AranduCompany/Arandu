@@ -1,0 +1,145 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildResolutionQueue, RESOLUTION_GROUPS } from '../../../lib/finance/resolution-queue.mjs';
+import { eventDisposition } from '../../../lib/finance/economic-event-disposition.mjs';
+
+// Fila de resolução (ARA-51): organiza leituras que já existem. Dados sintéticos.
+const E1 = '00000000-0000-4000-8000-0000000000e1', E2 = '00000000-0000-4000-8000-0000000000e2';
+const id = (n) => `00000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`;
+const F1 = id(11), F2 = id(12), C1 = id(21), C2 = id(22), ME = id(91), OTHER = id(92);
+const briefing = (over = {}) => ({ monitor: { enabled: true, note: null }, material_events: [], pending_decisions: [], in_flight: [], recent_results: [], facts: [], ...over });
+const operations = (groups = {}, gaps = []) => ({ gaps, groups: { act_now: [], decide: [], reevaluate: [], running: [], review_open: [], scheduled: [], ...groups } });
+const structure = (over = {}) => ({ structure: { status: 'available', operations: [
+  { facility_id: F1, operation: 'Giro CDI', legal_entity_id: E1, contract_id: C1 }, { facility_id: F2, operation: 'Linha nova', legal_entity_id: E1, contract_id: C2 }], coverage: [], by_currency: [], ...over }, covenants: { status: 'available', items: [], counts: { not_measured: 0 } } });
+const build = (over = {}) => buildResolutionQueue({ entity: E1, briefing: briefing(), operations: operations(), structure: structure(), investigations: [], tasks: [], viewer: { id: ME, role: 'finance_manager' }, ...over });
+const mission = (n, over) => ({ mission_id: id(n), legal_entity_id: E1, objective: `Missão ${n}`, proposed_by: OTHER, ...over });
+
+test('sem registro pendente a fila fica vazia e nada é dado como não lido', () => {
+  const q = build();
+  assert.deepEqual(q.items, []);
+  assert.deepEqual(q.unread, []);
+  assert.deepEqual(Object.keys(q.counts), RESOLUTION_GROUPS.map((g) => g.key));
+});
+
+test('leitura que falhou é dita, nunca vira ausência de pendência', () => {
+  const q = build({ operations: null, structure: null, investigations: null, tasks: null });
+  assert.equal(q.unread.length, 4);
+  for (const text of q.unread) assert.match(text, /não p(u|ô)de/);
+  assert.match(q.unread[0], /não indica que não existam/);
+});
+
+test('proposta própria fica com outra pessoa; quem não aprova só vê; estimativa vem do plano', () => {
+  const decide = [mission(1, { proposed_by: ME, reason: 'awaiting_decision', since: '2026-12-20T10:00:00Z', estimate: { delta_installments: '-1250.50', horizon_months: 12 } }), mission(2, { reason: 'awaiting_decision', since: '2026-12-19T10:00:00Z' })];
+  const [second, first] = build({ operations: operations({ decide }) }).items;
+  assert.equal(second.next, 'Decidir');
+  assert.equal(first.next, 'Ver proposta');
+  assert.match(first.who, /a proposta é sua/);
+  assert.deepEqual([first.figures[0].amount, first.figures[0].sign, first.figures[0].horizon_months], ['1250.50', 'down', 12]);
+  assert.deepEqual(second.figures, []);
+  assert.equal(build({ operations: operations({ decide }), viewer: { id: ME, role: 'analyst' } }).items[0].next, 'Ver proposta');
+});
+
+test('evento com missão na fila vira origem dela; tratado sai; falha e prazo vencido voltam', () => {
+  const event = (n, state, over = {}) => ({ id: id(n), happened_at: '2026-12-18T10:00:00Z', metadata: { before: { annual_pct: '14.9000' }, after: { annual_pct: '14.1500' } },
+    disposition: { ...eventDisposition({ outcome: 'proposed', attempts: 1, mission_id: id(n + 30) }), mission: { mission_id: id(n + 30), legal_entity_id: E1, objective: 'X', state } }, investigation: { status: 'none' }, ...over });
+  const q = build({ operations: operations({ decide: [mission(41, { reason: 'awaiting_decision' })] }), briefing: briefing({ material_events: [event(11, 'proposed'), event(12, 'completed'), event(13, 'failed'), event(14, 'expired')] }) });
+  assert.equal(q.items.find((i) => i.kind === 'mission').event.before, '14.9000');
+  assert.deepEqual(q.settled_events, [id(12)]);
+  assert.deepEqual(q.items.filter((i) => i.kind === 'event').map((i) => i.event_id), [id(13), id(14)]);
+  // Missão ligada que a fila não trouxe: o caminho é a missão, não uma investigação nova.
+  const lost = build({ operations: null, briefing: briefing({ material_events: [event(11, 'approved')] }) }).items[0];
+  assert.equal(lost.next, 'Ver missão');
+  assert.match(lost.href, /missions\.html/);
+});
+
+test('investigação do evento não consultada não oferece ação', () => {
+  const e = { id: id(15), happened_at: '2026-12-18T10:00:00Z', metadata: {}, disposition: { ...eventDisposition(null), mission: null }, investigation: { status: 'unavailable' } };
+  assert.equal(build({ briefing: briefing({ material_events: [e] }) }).items[0].next, null);
+});
+
+test('principal a vencer: junta o mês de maior compromisso, as parcelas e a investigação aberta sobre o mesmo tema', () => {
+  const facts = [{ id: 'maturity:BRL', kind: 'maturity', title: 'Principal a vencer em 3 meses (BRL)', value: 'R$ 100,00', basis: 'declared', detail: 'Só principal.' },
+    { id: 'commitment_peak:BRL', kind: 'commitment_concentration', title: 'Mês de maior compromisso', value: 'janeiro', basis: 'declared', detail: 'x' },
+    { id: 'fees:BRL', kind: 'observed_cost', title: 'Tarifas', value: 'R$ 1,00', basis: 'observed', detail: 'x' }];
+  const ladder = { buckets: [{ key: 'd30', entries: [{ facility_id: F1, operation: 'Giro CDI', due_on: '2027-01-15', amount: '50.00' }] }, { key: 'd90', entries: [{ facility_id: F1, operation: 'Giro CDI', due_on: '2027-02-15', amount: '50.00' }] }, { key: 'd365', entries: [{ facility_id: F2, due_on: '2027-10-15', amount: '9.00' }] }] };
+  const investigations = [{ id: id(31), objective_kind: 'debt_service', title: 'Compromissos dos próximos 12 meses · corte em 01/12/2026', state: 'open', updated_at: '2026-12-10' }, { id: id(32), objective_kind: 'debt_service', title: 'Alta do CDI', state: 'open', updated_at: '2026-12-22' }];
+  const q = build({ briefing: briefing({ facts }), structure: structure({ by_currency: [{ currency: 'BRL', ladder }] }), investigations });
+  const [other, fact] = q.items;
+  assert.equal(q.items.length, 2);
+  assert.equal(fact.kind, 'fact');
+  assert.equal(fact.supporting.length, 1);
+  assert.equal(fact.when.at, '2027-01-15');
+  assert.deepEqual(fact.operations, [F1]);
+  assert.equal(fact.assign[0].due_on, '2027-01-15');
+  assert.equal(fact.investigation.id, id(31));
+  assert.equal(other.investigation.id, id(32));
+  assert.deepEqual(q.context.map((f) => f.kind), ['observed_cost']);
+});
+
+test('dados que faltam: uma linha por operação; cronograma sem saldo é consequência; contagem sem lista não some', () => {
+  const coverage = [{ id: 'balance', label: 'Saldo', total: 3, missing_total: 1, missing: [{ facility_id: F2, operation: 'Linha nova', reason: 'nenhum saldo registrado' }] },
+    { id: 'schedule', label: 'Cronograma', total: 3, missing_total: 1, missing: [{ facility_id: F2, operation: 'Linha nova', reason: 'sem saldo para conferir' }] },
+    { id: 'contract', label: 'Contrato vinculado', total: 3, missing_total: 2, missing: [] }];
+  const q = build({ structure: structure({ coverage }) });
+  assert.equal(q.counts.data, 2);
+  const row = q.items.find((i) => i.key === `data:${F2}`);
+  assert.equal(row.next, 'Registrar saldo');
+  assert.equal(row.gaps.length, 1);
+  assert.equal(row.who, 'Sem responsável');
+  assert.match(q.items.find((i) => i.key === 'coverage:contract').status.label, /Falta em 2 de 3/);
+});
+
+test('responsável: só a tarefa aberta do mesmo contrato com o mesmo título conta como atribuição', () => {
+  const coverage = [{ id: 'balance', label: 'Saldo', total: 2, missing_total: 1, missing: [{ facility_id: F2, operation: 'Linha nova', reason: 'x' }] }];
+  const title = 'Registrar saldo: Linha nova';
+  const task = (over) => ({ id: id(81), related_type: 'contract', related_id: C2, title, assignee_id: OTHER, assignee_name: 'Rafael', due_on: null, ...over });
+  const who = (t) => build({ structure: structure({ coverage }), tasks: [t] }).items[0].who;
+  assert.equal(who(task()), 'Rafael');
+  assert.equal(who(task({ assignee_id: null, assignee_name: null })), 'Tarefa aberta, sem responsável');
+  assert.equal(who(task({ related_id: C1 })), 'Sem responsável');
+  assert.equal(who(task({ title: 'Outra coisa' })), 'Sem responsável');
+});
+
+test('covenant fora do limite é fato para revisão; sem medição é dado que falta', () => {
+  const s = structure();
+  s.covenants = { status: 'available', counts: { not_measured: 1 }, items: [
+    { obligation_id: id(61), title: 'Dívida líquida / EBITDA', legal_entity_id: E1, contract_id: C1, attention: 'outside_limit', next: { due_on: '2027-03-31' } },
+    { obligation_id: id(62), title: 'Liquidez corrente', legal_entity_id: E1, contract_id: C1, attention: 'not_measured', next: { due_on: '2027-03-31' } },
+    { obligation_id: id(63), title: 'Cobertura de juros', legal_entity_id: E1, contract_id: C1, attention: 'ok', next: { due_on: '2027-03-31' } }] };
+  const q = build({ structure: s });
+  assert.deepEqual(q.items.map((i) => [i.group, i.status.label]), [['investigate', 'Fora do limite'], ['data', 'Sem medição']]);
+  assert.match(q.items[0].what, /não uma conclusão de descumprimento/);
+});
+
+test('ordem: travado, fora do limite, decisão, prazo, em andamento e dados; a entidade em foco vem antes', () => {
+  const q = build({ operations: operations({ act_now: [mission(1, { reason: 'effect_unknown', since: '2026-12-20' })], review_open: [mission(3, { reason: 'review_task_open', since: '2026-12-01' })],
+    decide: [mission(4, { legal_entity_id: E2, reason: 'awaiting_decision', since: '2026-01-01' }), mission(5, { reason: 'awaiting_decision', since: '2026-12-22' })] }),
+  investigations: [{ id: id(33), objective_kind: 'risk', title: 'Riscos', state: 'paused', updated_at: '2026-12-22' }],
+  briefing: briefing({ monitor: { enabled: false, note: null }, facts: [{ id: 'payment_divergence', kind: 'payment_divergence', title: 'Principal pago', value: '1', basis: 'observed', detail: 'x' }] }) });
+  assert.deepEqual(q.items.map((i) => i.key.split(':').slice(0, 2).join(':')), [`mission:${id(1)}`, 'fact:payment_divergence', `mission:${id(5)}`, `mission:${id(4)}`, `mission:${id(3)}`, `investigation:${id(33)}`, 'monitor']);
+  assert.equal(q.other_entities, 1);
+  for (const item of q.items) assert.ok(item.reason && item.status.label && item.what && item.title);
+});
+
+test('dado que falta: cada lacuna leva ao formulário que a completa, e só as ações conhecidas abrem pela URL', async () => {
+  const { dataStep } = await import('../../../lib/finance/resolution-queue.mjs');
+  const { requestedOperationAction, OPERATION_ACTIONS } = await import('../../../lib/finance/intent-actions.mjs');
+  const o = { facility_id: '00000000-0000-4000-8000-0000000000f1', contract_id: '00000000-0000-4000-8000-0000000000c1' };
+  for (const gap of ['balance', 'indexer', 'maturity', 'schedule', 'contract', 'chave-nova']) {
+    const url = new URL(dataStep(gap, o, 'central').href, 'https://x.example');
+    assert.deepEqual(requestedOperationAction(url.search, url.hash)?.facility_id, o.facility_id, gap);
+    assert.ok(OPERATION_ACTIONS.includes(url.searchParams.get('acao')), gap);
+  }
+  assert.match(dataStep('terms', o).href, /contracts\.html\?abrir=contrato#contract-/);
+  // Sem contrato, os termos dependem de vincular um: o passo vai para a operação, não para um contrato inexistente.
+  assert.match(dataStep('terms', { ...o, contract_id: null }).href, /acao=completar-operacao/);
+  assert.equal(requestedOperationAction('?acao=apagar-tudo', `#facility-${o.facility_id}`), null);
+  assert.equal(requestedOperationAction('?acao=registrar-saldo', '#facility-x'), null);
+});
+
+test('missões paradas seguem a ordem da fila do servidor, não a do prazo', () => {
+  const m = (n, reason, until = null) => ({ mission_id: `00000000-0000-4000-8000-0000000000d${n}`, legal_entity_id: E1, objective: `Missão ${n}`, reason, until });
+  const { items } = buildResolutionQueue({ entity: E1, briefing: { material_events: [], pending_decisions: [], recent_results: [], in_flight: [], facts: [] },
+    operations: { groups: { act_now: [m(1, 'effect_unknown'), m(2, 'approval_expiring', '2026-12-23T12:00:00Z')], decide: [], reevaluate: [], review_open: [] }, gaps: [] } });
+  assert.deepEqual(items.filter((i) => i.kind === 'mission').map((i) => i.title), ['Missão 1', 'Missão 2']);
+});
