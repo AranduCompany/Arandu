@@ -4,8 +4,8 @@
 // empresa são enviadas como premissas; nada aqui é valor contratual ou ação.
 
 import { el, icon, formatDate, formatDateTime, todayIso, textSpan } from '../core.js';
-import { card, button, linkButton, field, emptyState, errorState, loading, onSubmit, mutedText } from '../ui.js';
-import { loadEntities, entityName } from './entities.js';
+import { card, button, linkButton, field, emptyState, errorState, loading, onSubmit, mutedText, tabs } from '../ui.js';
+import { economicEntitySelect, loadEntities, entityName } from './entities.js';
 import { missionPanel } from './economic-missions.js';
 import { scenarioJourneyPanel } from './economic-scenario-journey.js';
 import { scenarioFactorsPanel } from './economic-scenarios.js';
@@ -16,6 +16,7 @@ import {
   replayLayers, replayBanner, replayShockField
 } from '../../../lib/finance/economic-impact-copy.mjs';
 import { baselineGapText } from '../../../lib/finance/economic-scenario-journey.mjs';
+import { isScenarioKind } from '../../../lib/finance/economic-scenario-kinds.mjs';
 import { nationalBankHolidaysBetween } from '../../../lib/finance/brazil-bank-holidays.mjs';
 
 const DEFAULT_SHOCK = '1';
@@ -31,9 +32,11 @@ function definitions(rows) {
 }
 
 function table(headers, rows, label) {
+  // Coluna de valores em reais alinha à direita, cabeçalho junto, para comparar grandezas de relance.
+  const money = headers.map((_, column) => rows.some((cells) => /^[-+−]?\s?R\$/.test(String(cells[column]?.[0] ?? ''))));
   return el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact', 'aria-label': label }, [
-    el('thead', {}, el('tr', {}, headers.map((text) => el('th', { scope: 'col', text })))),
-    el('tbody', {}, rows.map((cells) => el('tr', {}, cells.map(([text, attrs]) => el('td', { ...(attrs || {}), text })))))
+    el('thead', {}, el('tr', {}, headers.map((text, column) => el('th', { scope: 'col', class: money[column] ? 'num' : '', text })))),
+    el('tbody', {}, rows.map((cells) => el('tr', {}, cells.map(([text, attrs], column) => el('td', { ...(attrs || {}), class: money[column] ? 'num' : '', text })))))
   ]));
 }
 
@@ -56,7 +59,7 @@ export async function economicImpact(ctx) {
   // Recorte da última leitura calculada: a missão propõe exatamente este recorte (o servidor recalcula).
   let lastScope = null;
   const journey = scenarioJourneyPanel(ctx, { entityLabel: (id) => entityName(entities, id), canWrite: () => canPropose(ctx.viewer?.role) });
-  const missions = missionPanel(ctx, { scope: () => lastScope, entityLabel: (id) => entityName(entities, id), canAdmin: () => Boolean(entities?.canAdmin) });
+  const missions = missionPanel(ctx, { scope: () => lastScope, entityLabel: (id) => entityName(entities, id), canAdmin: () => Boolean(entities?.canAdmin), withQueue: false });
 
   if (!entities.available || !entities.rows.length) {
     root.append(emptyState({
@@ -67,7 +70,7 @@ export async function economicImpact(ctx) {
     return root;
   }
 
-  const entitySelect = el('select', { class: 'input', name: 'legal_entity_id' }, entities.rows.map((row) => el('option', { value: row.id, text: entityName(entities, row.id) })));
+  const entitySelect = economicEntitySelect(entities);
   const asOf = input({ type: 'date', name: 'as_of', max: todayIso(), value: todayIso(), required: true });
   const shock = input({ type: 'text', name: 'shock_pp', inputmode: 'decimal', value: DEFAULT_SHOCK, placeholder: 'Ex.: 1 ou 0,5' });
   const windowDays = input({ type: 'number', name: 'window_business_days', min: '5', max: '252', step: '1', value: String(DEFAULT_WINDOW) });
@@ -75,7 +78,7 @@ export async function economicImpact(ctx) {
   const message = el('p', { id: 'impact-message', class: 'field-error', role: 'alert', hidden: true });
   // Declaração explícita: preenche o campo com os feriados bancários nacionais do último ano até o corte (janela de
   // até 252 dias úteis). Nada é presumido: o texto fica visível e editável antes de calcular.
-  const nationalHolidaysButton = button('Usar feriados bancários nacionais', { variant: 'ghost', type: 'button', iconName: 'calendar' });
+  const nationalHolidaysButton = button('Usar feriados bancários nacionais', { variant: 'ghost', size: 'sm', type: 'button', iconName: 'calendar' });
   nationalHolidaysButton.addEventListener('click', () => {
     const cut = asOf.value || todayIso();
     const from = new Date(Date.parse(`${cut}T00:00:00Z`) - 400 * 86400000).toISOString().slice(0, 10);
@@ -84,17 +87,16 @@ export async function economicImpact(ctx) {
   });
   const submit = button('Calcular impacto', { variant: 'primary', type: 'submit', iconName: 'arrowRight' });
 
-  const form = el('form', { class: 'card-body impact-form', novalidate: 'novalidate' }, [
-    el('div', { class: 'impact-form-grid' }, [
-      field({ label: 'Entidade', control: entitySelect, required: true }),
-      field({ label: 'Data de corte', control: asOf, required: true, hint: 'Até hoje. A leitura usa só o que se sabia nesta data.' }),
-      field({ label: 'Choque no CDI (p.p.)', control: shock, hint: 'Somado ao CDI observado. Até 4 casas decimais.' }),
-      field({ label: 'Janela de referência (dias úteis)', control: windowDays, hint: 'De 5 a 252 dias úteis.' }),
-      field({ label: 'Feriados da janela', control: holidays, hint: 'Feriado não declarado não é presumido.', className: 'impact-wide' })
-    ]),
-    el('div', { class: 'impact-holiday-help' }, [nationalHolidaysButton]),
-    message,
-    el('div', { class: 'form-actions' }, [submit])
+  // O recorte vale para todas as análises da página: entidade, corte, janela e feriados são declarados uma vez só.
+  const scopeBar = el('section', { class: 'card scenario-scope', 'aria-label': 'Recorte da análise' }, [
+    field({ label: 'Entidade', control: entitySelect, required: true }),
+    field({ label: 'Data de corte', control: asOf, required: true, hint: 'Até hoje. Usa só o que se sabia nesta data.' }),
+    field({ label: 'Janela de referência (dias úteis)', control: windowDays, hint: 'De 5 a 252 dias úteis.' }),
+    el('div', { class: 'scenario-holidays' }, [field({ label: 'Feriados da janela', control: holidays, hint: 'Feriado não declarado não é presumido.' }), nationalHolidaysButton])
+  ]);
+  const form = el('form', { class: 'scenario-form', novalidate: 'novalidate' }, [
+    field({ label: 'Choque no CDI (p.p.)', control: shock, hint: 'Somado ao CDI observado. Até 4 casas decimais.' }),
+    el('div', { class: 'form-actions' }, [submit]), message
   ]);
 
   // Replay histórico (historical-cdi-replay-v1): um evento que aconteceu, aplicado à dívida de hoje só por ação da
@@ -105,7 +107,7 @@ export async function economicImpact(ctx) {
   const replayButton = button('Ver o evento histórico', { type: 'button', iconName: 'search' });
   const replayBody = [el('div', { class: 'impact-form-grid' }, [field({ label: 'Episódio', control: episodeSelect, hint: 'Datas escolhidas; as taxas vêm da série oficial a cada consulta.' })]),
     el('div', { class: 'form-actions' }, [replayButton]), replayOut];
-  ctx.api(`economic-twin/di-replay?${new URLSearchParams({ organization_id: ctx.organization.id })}`).then((catalog) => {
+  const loadEpisodes = () => ctx.api(`economic-twin/di-replay?${new URLSearchParams({ organization_id: ctx.organization.id })}`).then((catalog) => {
     episodeSelect.replaceChildren(...(catalog.episodes || []).map((episode) => el('option', { value: episode.key, text: episode.title })));
   }).catch(() => { episodeSelect.replaceChildren(el('option', { value: '', text: 'Episódios indisponíveis' })); replayButton.disabled = true; });
   replayButton.addEventListener('click', async () => {
@@ -119,8 +121,8 @@ export async function economicImpact(ctx) {
         shock.value = replayShockField(event);
         journey.onShock(shock.value);
         replayed = event;
+        workbench.select('juros');
         calculate();
-        results.scrollIntoView?.({ block: 'start' });
       });
       replayOut.replaceChildren(definitions(replayLayers(event)), el('div', { class: 'form-actions' }, [apply]));
     } catch (error) {
@@ -184,7 +186,7 @@ export async function economicImpact(ctx) {
   const compareShocks = input({ type: 'text', name: 'compare_shocks', value: '-1; 1; 2', placeholder: 'Ex.: -2; 1; 2' });
   const compareMessage = el('p', { class: 'field-error', role: 'alert', hidden: true });
   const compareOut = el('div', { class: 'stack', 'aria-live': 'polite' });
-  const compareForm = el('form', { class: 'card-body impact-form', novalidate: 'novalidate' }, [
+  const compareForm = el('form', { class: 'impact-form', novalidate: 'novalidate' }, [
     el('div', { class: 'impact-form-grid' }, [field({ label: 'Choques a comparar (p.p.)', control: compareShocks, hint: 'Até três, separados por ponto e vírgula. A vírgula é a casa decimal.', className: 'impact-wide' })]),
     compareMessage,
     el('div', { class: 'form-actions' }, [button('Comparar choques', { type: 'submit', iconName: 'arrowRight' })])
@@ -246,20 +248,20 @@ export async function economicImpact(ctx) {
     const first = rows.find((row) => row.result?.baseline)?.result.baseline;
     return el('div', { class: 'stack', 'data-testid': 'impact-comparison' }, [
       table(['Choque', 'CDI com o choque', 'Diferença nas parcelas', 'Diferença nos juros', 'Situação'], body, 'Comparação de choques'),
-      mutedText(`${entityName(entities, base.entity)} · corte em ${formatDate(base.asOf)} · janela de ${base.window} dias úteis${first ? ` · CDI de referência ${ratePercent(first.annual_di_pct)}` : ''}${withPremises ? ' · com as premissas declaradas neste recorte' : ''}.`),
+      mutedText(`${entityName(entities, base.entity)} · corte em ${formatDate(base.asOf)} · janela de ${base.window} dias úteis${first ? ` · CDI de referência ${ratePercent(first.annual_di_pct)}` : ''}${withPremises ? ' · com as premissas declaradas neste recorte' : ''}`),
       mutedText('Cada linha é uma leitura completa, com o mesmo recorte; diferenças contra o cenário base, em reais, no horizonte das exposições elegíveis. Nada é interpolado nem somado entre linhas. Comparar não grava dados.')
     ]);
   }
 
   function render(result) {
     const out = [];
+    // Primeiro a resposta (efeito e quando pesa), depois o que ela cobre e em que se apoia.
     out.push(statusCard(result));
-    out.push(baseCard(result));
     if (result.totals) out.push(totalsCard(result));
     if (result.maturities?.length) out.push(maturitiesCard(result));
-    out.push(exposuresCard(result));
-    out.push(coverageCard(result));
     out.push(covenantCard(result));
+    out.push(exposuresCard(result));
+    out.push(el('div', { class: 'scenario-pair' }, [baseCard(result), coverageCard(result)]));
     out.push(card({ title: 'Limites desta leitura', body: [mutedText(IMPACT_BOUNDARY)] }));
     return out;
   }
@@ -289,7 +291,7 @@ export async function economicImpact(ctx) {
     const rows = [
       ['CDI de referência (anualizado)', base ? ratePercent(base.annual_di_pct) : 'Não informado'],
       ['Janela de referência', base ? `${base.window_business_days} dias úteis, de ${formatDate(base.window_from)} a ${formatDate(base.window_to)}` : 'Não informado'],
-      ...(base?.reference_lag_business_days > 0 ? [['Defasagem da referência', `${base.reference_lag_business_days} dia(s) útil(eis) antes da data da leitura: o CDI mais recente ainda não estava publicado no corte`]] : []),
+      ...(base?.reference_lag_business_days > 0 ? [['Defasagem da referência', `${base.reference_lag_business_days} ${base.reference_lag_business_days === 1 ? 'dia útil' : 'dias úteis'} antes da data da leitura: o CDI mais recente ainda não estava publicado no corte`]] : []),
       ['Coleta do CDI usada', base?.collected_at ? formatDateTime(base.collected_at) : 'Não informado'],
       ['Fonte', base ? base.source : 'Banco Central do Brasil, série do CDI (SGS 12)'],
       ['CDI com o choque', alt ? `${ratePercent(alt.annual_di_pct)} (choque de ${ppText(alt.shock_pp)} p.p.)` : 'Não calculado']
@@ -471,8 +473,9 @@ export async function economicImpact(ctx) {
   }
 
   const monitor = el('div', { 'aria-live': 'polite' });
-  let generation = 0;
+  let generation = 0, monitorOpen = false;
   async function loadMonitor() {
+    if (!monitorOpen) return;
     const request = ++generation;
     const route = 'economic-twin/di-monitor?' + new URLSearchParams({
       organization_id: ctx.organization.id, legal_entity_id: entitySelect.value
@@ -564,14 +567,16 @@ export async function economicImpact(ctx) {
     journey.onEntity(entitySelect.value);
     loadMonitor();
   });
-  loadMonitor();
-  root.append(
-    card({ title: 'Recorte da leitura', subtitle: 'Escolha a entidade, a data de corte e o choque. Calcular não grava dados. Propor uma missão grava.', body: [form] }),
-    card({ title: 'Replay de um ciclo histórico do CDI', subtitle: 'Um evento que aconteceu, aplicado à dívida registrada hoje. Observado, declarado, simulado e realizado aparecem separados.', body: replayBody }),
-    card({ title: 'Comparar choques', subtitle: 'Vários choques lado a lado, com o recorte acima. Sem modelo de IA: os valores vêm do mesmo motor da leitura.', body: [compareForm, compareOut] }),
-    factorsPanel.node,
-    journey.node, missions.queue, monitor, results, ...missions.nodes
-  );
+  // Uma análise por vez, com o mesmo recorte: trocar de aba não perde o que já foi calculado nem digitado.
+  const pane = (about, ...nodes) => el('div', { class: 'stack scenario-pane' }, [mutedText(about), ...nodes]);
+  const workbench = tabs([
+    { id: 'juros', label: 'Juros (CDI)', render: () => pane('Efeito de um choque no CDI sobre o serviço da dívida. Calcular não grava dados; propor uma missão grava.', form, journey.node, results, missions.nodes.propose) },
+    { id: 'fatores', label: 'Vários fatores', render: () => factorsPanel.node },
+    { id: 'choques', label: 'Comparar choques', render: () => pane('Vários choques lado a lado. Sem modelo de IA: os valores vêm do mesmo motor da leitura.', compareForm, compareOut) },
+    { id: 'historico', label: 'Ciclo histórico', render: () => { loadEpisodes(); return pane('Um evento que aconteceu, aplicado à dívida registrada hoje. Observado, declarado, simulado e realizado aparecem separados.', ...replayBody); } },
+    { id: 'monitoramento', label: 'Monitoramento', render: () => { monitorOpen = true; loadMonitor(); return el('div', { class: 'stack' }, [monitor, missions.nodes.authorization]); } }
+  ], { label: 'Tipo de análise', initial: isScenarioKind(new URLSearchParams(location.search).get('cenario')) ? 'fatores' : 'juros' });
+  root.append(scopeBar, workbench.node, missions.nodes.list);
   journey.onEntity(entitySelect.value);
   shock.addEventListener('input', () => journey.onShock(shock.value));
   journey.onShock(shock.value);
@@ -587,6 +592,5 @@ export async function economicImpact(ctx) {
   else missions.onEntity(entitySelect.value);
   factorsPanel.refresh();
   factorsPanel.open(entry.get('cenario'));
-  results.replaceChildren(mutedText('Escolha o recorte e calcule para ver o impacto no serviço da dívida.'));
   return root;
 }

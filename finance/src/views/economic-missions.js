@@ -32,7 +32,7 @@ const who = (ctx, id) => {
  * @param {object} ctx contexto da aplicação
  * @param {{scope: () => ({entity:string, asOf:string, body:object}|null)}} options
  */
-export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAdmin = () => false, withOperations = false }) {
+export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAdmin = () => false, withOperations = false, withQueue = true }) {
   const authzSlot = el('div', { class: 'stack', 'aria-live': 'polite', 'data-testid': 'proposal-authorization' });
   const queueSlot = el('div', { class: 'stack', 'aria-live': 'polite', 'data-testid': 'decision-queue' });
   const proposeSlot = el('div', { class: 'stack' });
@@ -96,7 +96,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
       const result = await ctx.api(`economic-missions?organization_id=${ctx.organization.id}&queue=decisions`);
       const rows = result.rows || [];
       const body = rows.length
-        ? rows.map((mission, index) => missionItem(mission, index === 0, true))
+        ? rows.map((mission) => missionItem(mission, rows.length === 1 && !requestedId, true))
         : [emptyState({ title: 'Nenhuma decisão pendente', iconName: 'check', compact: true,
           text: 'Quando o monitoramento do CDI detectar um evento material, ou alguém propuser uma missão, ela aparece aqui para decisão.' })];
       queueSlot.replaceChildren(card({ title: 'Decisões pendentes',
@@ -146,7 +146,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
   }
 
   async function refresh(openId = null) {
-    refreshQueue();
+    if (withQueue) refreshQueue();
     operations?.refresh();
     refreshAuthorization();
     if (!entity) return;
@@ -158,7 +158,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
         listSlot.replaceChildren(card({ title: 'Missões desta entidade', body: [emptyState({ title: 'Nenhuma missão registrada', iconName: 'flag', compact: true, text: 'Quando uma leitura material for proposta, ela aparece aqui com o histórico.' })] }));
         return;
       }
-      const items = rows.map((mission) => missionItem(mission, mission.id === openId || (!openId && rows[0].id === mission.id)));
+      const items = rows.map((mission) => missionItem(mission, mission.id === openId || (withQueue && rows.length === 1 && !openId && mission.state !== 'proposed')));
       // Link vindo de outra tela: só abre se a missão estiver na lista desta entidade, lida sob o acesso do usuário.
       // Fora dela, a mesma mensagem vale para "não existe" e "não é sua": nada vaza entre organizações ou entidades.
       const wanted = requestedId && requestedId === openId;
@@ -445,7 +445,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
   return {
     queue: queueSlot,
     operations: operations?.node ?? null,
-    nodes: [authzSlot, proposeSlot, listSlot],
+    nodes: { authorization: authzSlot, propose: proposeSlot, list: listSlot },
     onReading(result) { proposeSlot.replaceChildren(proposeCard(result)); },
     async onEntity(nextEntity) { if (nextEntity !== entity) { entity = nextEntity; proposeSlot.replaceChildren(); } await refresh(); },
     /** Abre uma missão pedida por link, dentro da entidade escolhida. */
@@ -461,7 +461,7 @@ const MISSION_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
  * Aceita ?entidade=&missao= (os mesmos parâmetros de Cenários) e ?missao= sozinha (link de aviso).
  */
 export async function economicMissionsPage(ctx) {
-  const { loadEntities, entityName } = await import('./entities.js');
+  const { economicEntitySelect, loadEntities, entityName } = await import('./entities.js');
   const entities = await loadEntities(ctx);
   ctx.header({ title: 'Missões econômicas', subtitle: 'Propostas de ação, decisão humana, execução interna autorizada e verificação do resultado. Nenhuma ação externa ou financeira é executada pelo Arandu.' });
   const root = el('div', { class: 'stack' });
@@ -469,14 +469,15 @@ export async function economicMissionsPage(ctx) {
     root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'layers', text: 'Missões pertencem a uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.' }));
     return root;
   }
-  const entitySelect = el('select', { class: 'input', name: 'legal_entity_id' }, entities.rows.map((row) => el('option', { value: row.id, text: entityName(entities, row.id) })));
+  const entitySelect = economicEntitySelect(entities);
   const panel = missionPanel(ctx, { scope: () => null, entityLabel: (id) => entityName(entities, id), canAdmin: () => Boolean(entities?.canAdmin), withOperations: true });
   root.append(
     el('div', { class: 'eco-scope' }, [field({ label: 'Entidade', control: entitySelect })]),
     el('p', { class: 'muted' }, [textSpan('Uma missão nasce de uma leitura calculada: proponha a partir de '), el('a', { href: ctx.href('/finance/economic-impact.html'), text: 'Cenários' }), textSpan(' ou de uma '), el('a', { href: ctx.href('/finance/investigations.html'), text: 'investigação' }), textSpan('. Tarefas e aprovações da equipe ficam em '), el('a', { href: ctx.href('/finance/tasks.html'), text: 'Tarefas' }), textSpan(' e '), el('a', { href: ctx.href('/finance/approvals.html'), text: 'Aprovações' }), textSpan('.')]),
-    panel.operations,
     panel.queue,
-    ...panel.nodes
+    panel.operations,
+    panel.nodes.list,
+    panel.nodes.authorization
   );
   const entry = new URLSearchParams(location.search);
   const wantedEntity = entry.get('entidade');

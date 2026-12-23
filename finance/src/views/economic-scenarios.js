@@ -2,7 +2,7 @@
 // IA. A pessoa declara as hipóteses, o servidor calcula com o motor de cada fator e a tela desenha os blocos devolvidos.
 // Calcular não grava. Guardar cria uma investigação, em que o servidor refaz a conta.
 import { el, icon, formatDate, textSpan } from '../core.js';
-import { button, card, emptyState, errorState, field, linkButton, loading, mutedText, onSubmit, toastError } from '../ui.js';
+import { button, emptyState, errorState, field, linkButton, loading, mutedText, onSubmit, toastError } from '../ui.js';
 import { renderBlock, basisTag } from './economic-blocks.js';
 import { paramFields } from './economic-param-form.js';
 import { combinedForm, renderCombined } from './economic-combined-scenario.js';
@@ -156,9 +156,8 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite }) {
       if (!isScenarioKind(kind)) return;
       kindSelect.value = kind;
       paintForm();
-      requestAnimationFrame(() => kindSelect.scrollIntoView({ block: 'center' }));
     },
-    node: card({ title: 'Outros fatores', subtitle: 'Juros, inflação, câmbio, EBITDA, liquidez e condições de crédito, com a entidade e a data escolhidas acima. Cenário é hipótese, não previsão.',
-      body: el('div', { class: 'stack' }, [el('div', { class: 'impact-form-grid' }, [field({ label: 'Tipo de cenário', control: kindSelect })]), about, formSlot, out]) })
+    node: el('div', { class: 'stack scenario-pane' }, [mutedText('Juros, inflação, câmbio, EBITDA, liquidez e condições de crédito, com a entidade e a data escolhidas acima. Cenário é hipótese, não previsão.'),
+      field({ label: 'Tipo de cenário', control: kindSelect, className: 'scenario-kind' }), about, formSlot, out])
   };
 }

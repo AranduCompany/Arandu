@@ -175,10 +175,10 @@ test('carteira grande: no limite da visão geral lê todas as páginas e conta a
   await expect(page.getByRole('status').filter({ hasText: 'contratos' }).first()).toContainText('250 de 250 contratos');
   expect(calls.filter((c) => c.path === 'contracts' && c.query.paged === '1').length).toBe(3);
   await expect(page.locator('[data-coverage]')).toHaveCount(0);
-  // Renderização progressiva: 50 cartões, o resto sob demanda; contagens cobrem os 250.
-  await expect(page.locator('.contract-list > .contract-card')).toHaveCount(50);
+  // Renderização progressiva: 50 contratos em linha, o resto sob demanda; contagens cobrem os 250.
+  await expect(page.locator('.contract-list > .contract-row')).toHaveCount(50);
   await page.locator('[data-more="contracts"]').click();
-  await expect(page.locator('.contract-list > .contract-card')).toHaveCount(100);
+  await expect(page.locator('.contract-list > .contract-row')).toHaveCount(100);
   // O contrato da 3ª página entra nas pendências e aparece pelo filtro.
   await page.getByRole('group', { name: 'Pendências da carteira' }).getByRole('button', { name: /Aviso prévio vencido\s*1/ }).click();
   await expect(card(page, PAST)).toBeVisible();

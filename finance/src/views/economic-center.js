@@ -6,7 +6,7 @@
 
 import { el, icon, formatDate, formatDateTime, todayIso, textSpan } from '../core.js';
 import { card, button, field, emptyState, errorState, loading, tag, confirmDialog, linkButton, toast, mutedText } from '../ui.js';
-import { loadEntities, entityName } from './entities.js';
+import { economicEntitySelect, loadEntities, entityName } from './entities.js';
 import { PREMISE_SYSTEMS, premiseFromForm, mergeHolidays } from '../../../lib/finance/economic-impact-copy.mjs';
 import { nationalBankHolidaysBetween } from '../../../lib/finance/brazil-bank-holidays.mjs';
 import { SCENARIO_FIELDS, MAX_SCENARIOS, buildScenarioQuestion } from '../../../lib/finance/economic-scenario-question.mjs';
@@ -115,7 +115,7 @@ export async function economicCenter(ctx) {
   }
 
   const org = ctx.organization.id;
-  const entitySelect = el('select', { class: 'input', name: 'legal_entity_id' }, entities.rows.map((row) => el('option', { value: row.id, text: entityName(entities, row.id) })));
+  const entitySelect = economicEntitySelect(entities);
   const asOf = el('input', { class: 'input', type: 'date', name: 'as_of', max: todayIso(), value: todayIso() });
   // Relatório periódico da mesma entidade: página própria, sem ocupar mais um item do menu.
   const reportLink = linkButton('Relatório executivo', '/finance/executive-report.html', { iconName: 'file' });

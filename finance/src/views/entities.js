@@ -71,6 +71,30 @@ export function entityContextSelect(entities, { onChange = null, label = 'Entida
   return select;
 }
 
+/**
+ * Entidade das telas econômicas (Central, Twin, Cenários, Investigações, Missões, relatório). Mesma memória da carteira e
+ * dos contratos: quem escolhe uma entidade não escolhe de novo na tela seguinte. Ordem: endereço, última escolha da
+ * pessoa, padrão da tela. Entidade vinda de um link vale só nesta tela; só a escolha feita no seletor é lembrada.
+ */
+export function economicEntitySelect(entities, { name = 'legal_entity_id', group = null } = {}) {
+  const select = el('select', { class: 'input', name }, [
+    group && entities.rows.length > 1 ? el('option', { value: group.value, text: group.label }) : null,
+    ...entities.rows.map((row) => el('option', { value: row.id, text: entityName(entities, row.id) }))].filter(Boolean));
+  const has = (value) => Boolean(value) && [...select.options].some((option) => option.value === value);
+  const wanted = new URLSearchParams(location.search).get('entidade');
+  const start = [wanted, selectedEntity()].find(has);
+  if (start) select.value = start;
+  select.addEventListener('change', () => {
+    remember(group && select.value === group.value ? ALL : select.value);
+    // O endereço acompanha a escolha: recarregar, voltar e copiar o link abrem a mesma entidade. O item da entidade anterior sai.
+    const url = new URL(location.href);
+    url.searchParams.set('entidade', select.value);
+    for (const key of ['missao', 'investigacao', 'iniciar']) url.searchParams.delete(key);
+    history.replaceState(null, '', url.pathname + url.search + url.hash);
+  });
+  return select;
+}
+
 /** Campo de entidade para criar processo. Obrigatório para escopo restrito. */
 export function entityField(entities, { value = selectedEntity() } = {}) {
   if (!entities.rows.length) return null;

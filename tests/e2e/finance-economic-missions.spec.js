@@ -180,7 +180,7 @@ const automatic={id:AUTO,organization_id:ORG,legal_entity_id:ENT,state:'proposed
 
 test('central de decisões: proposta automática distinta, com política, prioridade e etapas',async({page})=>{
   const calls=await setup(page,[automatic]);
-  await page.goto('/finance/economic-impact.html');
+  await page.goto('/finance/missions.html');
   const main=page.locator('#main');
   const queue=main.getByTestId('decision-queue');
   await expect(queue.getByText('Decisões pendentes')).toBeVisible();

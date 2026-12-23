@@ -106,7 +106,7 @@ test('portfólio por moeda: limites, ausência explícita, vencimentos e frontei
   await page.goto('/finance/portfolio.html');
   await expect(page.getByRole('heading', { name: 'Portfólio em BRL' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Portfólio em USD' })).toBeVisible();
-  await expect(page.getByText('1 facility(ies) sem saldo registrado')).toBeVisible();
+  await expect(page.getByText('1 operação sem saldo registrado')).toBeVisible();
   await expect(page.getByText(/não avaliação/).first()).toBeVisible();
   await expect(page.getByText('Janelas de refinanciamento')).toBeVisible();
   await expect(page.getByText(/não calcula juros/)).toBeVisible();
@@ -341,7 +341,10 @@ test('calendário usa pagamentos declarados e sinaliza operações sem cobertura
   } });
   await page.goto('/finance/portfolio.html');
   await expect(page.getByRole('heading', { name: 'Calendário de principal declarado' })).toBeVisible();
-  await expect(page.getByText('30 de jun de 2027 · R$ 10.000,25', { exact: true })).toBeVisible();
+  const installment = page.locator('.schedule-calendar tbody tr');
+  await expect(installment).toHaveCount(1);
+  await expect(installment).toContainText('30 de jun de 2027');
+  await expect(installment).toContainText('R$ 10.000,25');
   await expect(page.getByText(/Operação sem cronograma: projeção indisponível\. Há parcela na mesma data do saldo/)).toBeVisible();
   await expect(page.getByText(/Operação quitada: projeção indisponível/)).toBeVisible();
   await expect(page.getByText('Operação quitada: saldo registrado de R$ 0,00.', { exact: true })).toBeVisible();

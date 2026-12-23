@@ -134,7 +134,8 @@ test('link para missão fora da entidade ou inexistente não abre nada e não di
   await page.goto(`/finance/economic-impact.html?entidade=${ENT}&missao=00000000-0000-4000-8000-0000000000ff`);
   await expect(page.getByTestId('mission-link-unavailable')).toHaveText('A missão do link não está entre as missões recentes desta entidade disponíveis para a sua conta.');
   await page.goto(`/finance/economic-impact.html?entidade=00000000-0000-4000-8000-0000000000ee&missao=${DONE}`);
-  await expect(page.locator('details[open]')).toHaveCount(1);
+  await expect(page.getByRole('heading',{name:'Missões desta entidade'})).toBeVisible();
+  await expect(page.locator('details[open]')).toHaveCount(0);
   await expect(page.getByTestId('mission-link-unavailable')).toHaveCount(0);
 });
 

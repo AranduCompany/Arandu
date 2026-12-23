@@ -1,7 +1,7 @@
 // Roteiro guiado do cenário econômico (ARA-59). Só orienta e dá um atalho de gravação explícito: os números continuam
 // vindo do motor determinístico (leitura de impacto) e da investigação atestada. Cenário é hipótese declarada, não evento.
-import { el, formatDate } from '../core.js';
-import { card, button, linkButton, mutedText, toast } from '../ui.js';
+import { el, formatDate, textSpan } from '../core.js';
+import { button, linkButton, mutedText, toast } from '../ui.js';
 import { scenarioJourney, scenarioInvestigationTitle } from '../../../lib/finance/economic-scenario-journey.mjs';
 import { reevaluationText } from '../../../lib/finance/economic-mission-reevaluation.mjs';
 import { missionHref } from '../../../lib/finance/economic-mission-copy.mjs';
@@ -12,6 +12,8 @@ const sameShock = (a, b) => Number(String(a ?? '').replace(',', '.')) === Number
 
 export function scenarioJourneyPanel(ctx, { entityLabel, canWrite }) {
   const state = { entity: null, shock: null, asOf: null, reading: null, body: null, investigation: null, mission: null, replay: null };
+  const progress = el('span', { class: 'scenario-progress' });
+  const blocked = el('p', { class: 'callout callout-warning compact', hidden: true });
   const list = el('ol', { class: 'scenario-journey', 'aria-label': 'Etapas do cenário' });
   const notice = el('p', { class: 'callout callout-info compact', role: 'note' });
   const actions = el('div', { class: 'form-actions' });
@@ -22,11 +24,15 @@ export function scenarioJourneyPanel(ctx, { entityLabel, canWrite }) {
     const journey = scenarioJourney({ entity: state.entity, shock: state.shock, reading: state.reading, investigation: state.investigation, mission: state.mission,
       replay: state.replay, reevaluation: state.mission?.reevaluation ?? null });
     notice.textContent = journey.notice;
+    const now = journey.stages.find((stage) => stage.state === 'current' || stage.state === 'blocked');
+    progress.textContent = `${journey.stages.filter((stage) => stage.state === 'done').length} de ${journey.stages.length} etapas${now ? ` · ${now.state === 'blocked' ? 'Parado em' : 'Agora'}: ${now.label}` : ''}`;
+    // O que impede o cálculo aparece sem precisar abrir o roteiro.
+    blocked.hidden = now?.state !== 'blocked';
+    blocked.textContent = blocked.hidden ? '' : now.detail;
     list.replaceChildren(...journey.stages.map((stage, index) => el('li', { class: `scenario-step scenario-step-${stage.state}`, ...(stage.state === 'current' ? { 'aria-current': 'step' } : {}) }, [
       el('span', { class: 'scenario-step-index', text: String(index + 1) }),
       el('div', { class: 'scenario-step-body' }, [
-        el('strong', { text: stage.label }),
-        el('span', { class: 'scenario-step-state', text: ` · ${STATE_TEXT[stage.state]}` }),
+        el('span', { class: 'scenario-step-head' }, [el('strong', { text: stage.label }), el('span', { class: 'scenario-step-state', text: STATE_TEXT[stage.state] })]),
         mutedText(stage.detail)
       ])
     ])));
@@ -89,7 +95,10 @@ export function scenarioJourneyPanel(ctx, { entityLabel, canWrite }) {
   }
 
   paint();
-  const node = card({ title: 'Roteiro do cenário', subtitle: 'Do corte oficial à decisão humana, em ordem. Cada etapa mostra o que já está comprovado.', body: [notice, list, actions, status] });
+  // O roteiro inteiro fica a um clique; à vista ficam a etapa atual, o aviso de natureza e a próxima ação.
+  const node = el('section', { class: 'scenario-guide', 'aria-label': 'Roteiro do cenário' }, [
+    el('details', { class: 'eco-details' }, [el('summary', {}, [textSpan('Roteiro do cenário'), progress]), mutedText('Do corte oficial à decisão humana, em ordem. Cada etapa mostra o que já está comprovado.'), list]),
+    blocked, notice, actions, status]);
   return {
     node,
     onEntity(entity) { Object.assign(state, { entity, reading: null, body: null, investigation: null, mission: null, replay: null }); facts++; paint(); },

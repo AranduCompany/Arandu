@@ -82,6 +82,11 @@ export function card({ title = null, subtitle = null, actions = null, id = null,
   return el('section', { class: `card${flush ? ' card-flush' : ''} ${className}`.trim(), id }, [head, el('div', { class: 'card-body' }, body)]);
 }
 
+/** Cabeçalho de cartão recolhível: título, contexto à direita e o sinal de abrir. Vai dentro de <details class="card card-disclosure">. */
+export function disclosureHead(title, detail = '') {
+  return el('summary', { class: 'card-disclosure-head' }, [el('span', { class: 'card-title', text: title }), detail ? el('span', { class: 'card-disclosure-detail', text: detail }) : null, icon('chevronDown', { size: 16 })]);
+}
+
 export function emptyState({ title, text = null, action = null, iconName = 'inbox', compact = false }) {
   return el('div', { class: `empty${compact ? ' empty-compact' : ''}` }, [
     el('span', { class: 'empty-icon' }, icon(iconName, { size: 20 })),

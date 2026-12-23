@@ -14,6 +14,7 @@
 // Persistência só conta depois de recarregar: toast não é prova.
 import { test, expect } from '@playwright/test';
 import { RFQ_OPEN } from '../../scripts/demo/dataset.mjs';
+import { openContract } from './helpers/contract-list.js';
 
 // Flag própria: o harness de integração (scripts/ci-demo) liga ARANDU_DEMO_ENTRY_E2E
 // com o pool dimensionado para as duas suítes de visitantes; este ensaio consome
@@ -120,13 +121,13 @@ test('roteiro de 29/10 pela entrada pública: compra, aprovação, contrato, pó
 
   // 8–11. Contrato com origem, implantação, covenants e renovação.
   await page.goto('/finance/contracts.html'); await settle(page);
-  const lumina = page.locator('.contract-card', { hasText: 'Lumina Pay' }).filter({ hasText: 'Adquirência' }).first();
+  const lumina = await openContract(page, 'Lumina Pay', 'Adquirência');
   await expect(lumina.getByRole('link', { name: /Ver processo e decisão de origem/ })).toBeVisible();
   await lumina.getByRole('link', { name: 'Implantação deste contrato' }).click();
   await page.waitForURL(/implementations\.html/); await settle(page);
   await expect(page.locator('main')).toContainText('Lumina Pay');
   await page.goto('/finance/contracts.html'); await settle(page);
-  const atlas = page.locator('.contract-card', { hasText: 'Atlas Bank' }).filter({ hasText: 'Capital de giro' }).first();
+  const atlas = await openContract(page, 'Atlas Bank', 'Capital de giro');
   await expect(atlas).toContainText('Janela de renovação aberta');
   await expect(atlas.getByRole('button', { name: 'Iniciar nova concorrência' }).or(atlas.getByRole('link', { name: 'Iniciar nova concorrência' }))).toBeVisible();
   await atlas.getByRole('link', { name: 'Covenants e obrigações deste contrato' }).click();

@@ -325,3 +325,22 @@ test('Twin → investigação: o link só prepara; criar é um clique com a enti
   await expect(page.getByRole('heading', { level: 1, name: 'Investigações econômicas' })).toBeVisible();
   await expect(page.getByTestId('investigation-start')).toHaveCount(0);
 });
+
+test('entidade escolhida segue a pessoa entre as telas, fica no endereço e não vem de link', async ({ page }) => {
+  await setup(page);
+  await page.goto('/finance/twin.html');
+  const scope = page.getByLabel('Entidade', { exact: true });
+  await expect(scope).toHaveValue('grupo');
+  const other = await scope.locator('option').last().getAttribute('value');
+  await scope.selectOption(other);
+  await expect(page).toHaveURL(new RegExp(`entidade=${other}`));
+  for (const path of ['/finance/economic-center.html', '/finance/economic-impact.html', '/finance/investigations.html', '/finance/missions.html', '/finance/executive-report.html']) {
+    await page.goto(path);
+    await expect(page.locator('select[name=legal_entity_id], select[name=entidade]').first(), path).toHaveValue(other);
+  }
+  // Um link para outra entidade vale só na tela que ele abre.
+  await page.goto('/finance/twin.html?entidade=grupo');
+  await expect(scope).toHaveValue('grupo');
+  await page.goto('/finance/missions.html');
+  await expect(page.getByLabel('Entidade', { exact: true }).first()).toHaveValue(other);
+});

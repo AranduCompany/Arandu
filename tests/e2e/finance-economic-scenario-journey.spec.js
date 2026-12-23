@@ -58,6 +58,9 @@ async function setup(page,{reading,replay=null,mission=null}){
   });
   await page.goto('/finance/economic-impact.html');
   await expect(page.getByRole('heading',{level:1,name:'Impacto econômico da dívida'})).toBeVisible();
+  // O roteiro começa recolhido: a etapa atual fica à vista e a lista, a um clique.
+  await expect(page.getByText(/de 11 etapas/)).toBeVisible();
+  await page.getByText('Roteiro do cenário',{exact:true}).click();
   return writes;
 }
 
@@ -122,6 +125,7 @@ const SCHEDULE={contract:'mission-reevaluation-v1',applicable:true,reason:null,a
 test('replay → investigação → missão concluída: o episódio vira proveniência e o acompanhamento mostra a agenda de reavaliação',async({page})=>{
   const writes=await setup(page,{reading:calculated,replay:REPLAY,mission:{state:'completed',reevaluation:SCHEDULE}});
   const main=page.locator('#main');
+  await page.getByRole('tab',{name:'Ciclo histórico'}).click();
   await main.getByLabel('Episódio histórico do CDI').selectOption('alta-2021-2022');
   await main.getByRole('button',{name:'Ver o evento histórico'}).click();
   await main.getByRole('button',{name:/Aplicar \+?11,7501 p\.p\. à dívida de hoje e calcular/}).click();

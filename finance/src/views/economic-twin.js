@@ -5,7 +5,7 @@
 
 import { el, formatDate, formatDateTime, todayIso, textSpan, moneyIn } from '../core.js';
 import { button, field, emptyState, errorState, loading, tag, mutedText, linkButton, tabs } from '../ui.js';
-import { loadEntities, entityName } from './entities.js';
+import { economicEntitySelect, loadEntities, entityName } from './entities.js';
 import { startInvestigationHref } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { structurePanel, ladderPanel, covenantsPanel, costsPanel, coveragePanel } from './economic-structure.js';
 import { classificationView, CLASSIFICATION_ORDER, exposureGaps, consolidatedView, limitationText, indexerLabel } from '../../../lib/finance/economic-twin-copy.mjs';
@@ -31,12 +31,7 @@ export async function economicTwinPage(ctx) {
   }
   const org = ctx.organization.id;
   const asOf = el('input', { class: 'input', type: 'date', name: 'as_of', max: todayIso(), value: todayIso() });
-  const scope = el('select', { class: 'input', name: 'entidade' }, [
-    entities.rows.length > 1 ? el('option', { value: GROUP, text: 'Grupo: todas as entidades que você pode ler' }) : null,
-    ...entities.rows.map((row) => el('option', { value: row.id, text: entityName(entities, row.id) }))
-  ].filter(Boolean));
-  const wanted = new URLSearchParams(location.search).get('entidade');
-  scope.value = entities.rows.some((row) => row.id === wanted) ? wanted : scope.options[0].value;
+  const scope = economicEntitySelect(entities, { name: 'entidade', group: { value: GROUP, label: 'Grupo: todas as entidades que você pode ler' } });
   const entity = () => (scope.value === GROUP ? null : scope.value);
 
   const pane = () => el('div', { class: 'twin-pane' });

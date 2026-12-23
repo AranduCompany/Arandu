@@ -2,7 +2,7 @@
 // desenha as seções recebidas e entrega os mesmos dados em arquivo ou impressão.
 import { el, formatDate, todayIso } from '../core.js';
 import { button, card, emptyState, errorState, field, loading, mutedText, onSubmit } from '../ui.js';
-import { loadEntities, entityName } from './entities.js';
+import { economicEntitySelect, loadEntities } from './entities.js';
 import { renderBlock } from './economic-blocks.js';
 import { displayPeriod } from '../../../lib/finance/display-period.mjs';
 
@@ -33,9 +33,7 @@ export async function economicReportPage(ctx) {
     root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'layers', text: 'O relatório é feito por entidade jurídica. Cadastre ou libere uma entidade para a sua conta.' }));
     return root;
   }
-  const entity = el('select', { class: 'input', name: 'entidade' }, entities.rows.map((row) => el('option', { value: row.id, text: entityName(entities, row.id) })));
-  const wanted = new URLSearchParams(location.search).get('entidade');
-  if (entities.rows.some((row) => row.id === wanted)) entity.value = wanted;
+  const entity = economicEntitySelect(entities, { name: 'entidade' });
   const asOf = el('input', { class: 'input', type: 'date', name: 'as_of', max: todayIso(), value: todayIso(), required: 'required' });
   const period = el('select', { class: 'input', name: 'period_days' }, PERIODS.map(([value, label]) => el('option', { value, text: label })));
   period.value = '90';
