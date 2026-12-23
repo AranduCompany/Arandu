@@ -1576,8 +1576,33 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 .eco-suggestions{display:grid;gap:var(--s2)}
 .eco-suggestions:empty{display:none}
 /* Visão do Digital Twin (ARA-58): grupo, entidade, exposição e evidência. */
-.twin-view,.twin-group,.twin-detail,.twin-entity{display:grid;gap:var(--s4);min-width:0}
-.twin-entity-head{display:grid;gap:var(--s1)}
+.twin-view,.twin-group,.twin-entity,.twin-section{display:grid;gap:var(--s4);min-width:0}
+.twin-section-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s2)}
+.twin-section .muted{margin:0}
+.twin-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:var(--s3) var(--s5);margin:0;padding-bottom:var(--s3);border-bottom:1px solid var(--border)}
+.twin-facts dt{font-size:var(--fs-sm);color:var(--text-muted)}
+.twin-facts dd{margin:0;font-size:var(--fs-lg);font-weight:600;text-align:left;overflow-wrap:anywhere}
+.twin-dimensions{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:var(--s5) var(--s4)}
+.twin-dimensions h3{margin:0 0 var(--s2);font-size:var(--fs-md)}
+.twin-dimensions .share-row{grid-template-columns:minmax(0,1fr)}
+.twin-dimensions .share-list{gap:var(--s1)}
+.twin-dimensions .share-list>li.share-row{padding:var(--s2)}
+.twin-balance{display:inline-grid;justify-items:end;white-space:nowrap}
+@media (min-width:720px){.twin-view .data-table .num{text-align:right}}
+.twin-share{width:100%;min-height:44px;padding:var(--s2);margin:0;border:1px solid transparent;border-radius:var(--r-md);background:none;color:var(--text);font:inherit;font-size:var(--fs-sm);text-align:left;cursor:pointer}
+.twin-share .share-value{text-align:left}
+.twin-share:hover{background:var(--surface-sunken)}
+.twin-share[aria-pressed=true]{border-color:var(--accent);background:var(--accent-weak)}
+.twin-ladder-bar{display:flex;gap:2px;height:10px;width:100%;min-width:140px}
+.twin-ladder-fill{display:block;height:100%;min-width:2px;border-radius:0 var(--r-sm) var(--r-sm) 0}
+.twin-unallocated{display:grid;gap:var(--s2);padding:var(--s3) var(--s4);border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface-sunken)}
+.twin-unallocated h3{margin:0;font-size:var(--fs-md)}
+.twin-coverage{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface)}
+.twin-coverage-item{padding:var(--s3) var(--s4);border-bottom:1px solid var(--border)}
+.twin-coverage-item:last-child{border-bottom:0}
+.twin-coverage-item summary{cursor:pointer}
+.twin-coverage-item summary .tag,.twin-coverage-head .tag{margin-left:var(--s2)}
+.twin-coverage-item .impact-list{margin-top:var(--s3)}
 .twin-consolidated{display:grid;gap:var(--s1);padding:var(--s3) var(--s4);border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface)}
 .twin-amount{font-size:var(--fs-lg);font-weight:600}
 .twin-exposures{list-style:none;margin:0;padding:0;display:grid;gap:var(--s3)}

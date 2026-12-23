@@ -243,7 +243,7 @@ test('Central: primeiros passos comprovados pelo servidor, com o próximo levand
   await expect(steps).toHaveCount(4);
   await expect(steps.nth(0)).toHaveAttribute('data-state','done');
   await expect(steps.nth(1)).toHaveAttribute('data-state','todo');
-  await expect(steps.nth(1).getByRole('link',{name:'Complete termos e saldo de uma operação em CDI'})).toHaveAttribute('href',`/finance/twin.html?entidade=${ENT}`);
+  await expect(steps.nth(1).getByRole('link',{name:'Complete termos e saldo de uma operação em CDI'})).toHaveAttribute('href',`/finance/twin.html?entidade=${ENT}#cdi`);
   await expect(steps.nth(2)).toHaveAttribute('data-state','done');
   await expect(steps.nth(3)).toHaveAttribute('data-step','investigation');
   await expect(steps.nth(3)).toHaveAttribute('data-state','todo');
