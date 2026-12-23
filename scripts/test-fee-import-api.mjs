@@ -46,6 +46,17 @@ try{
  assert.equal(calls.at(-1).u.searchParams.get('actor_id'),`eq.${actor}`);assert.equal(calls.at(-1).u.searchParams.get('metadata->>request_key'),`eq.${id(11)}`);receipts=[];
  await call(`fee-imports/history?organization_id=${org}&contract_id=${contract}&limit=1`);assert.equal(calls.at(-1).u.searchParams.get('event_type'),'eq.fee_import_completed');
  await call('erp-fees/configure',{organization_id:org,integration_id:id(5),contract_id:contract,expected_version:0,request_key:id(20),settings,status:'configured'});assert.equal(JSON.parse(calls.at(-1).options.body).p_contract,contract);
+ const localizedFile=[columns.join(';'),'entry-ptbr;Tarifa;one_off;BRL;2026-10-01;2026-10-01;1.230'].join('\n');
+ const localizedBody={...body,delimiter:';',number_format:'pt-BR',file:{...body.file,content_base64:Buffer.from(localizedFile).toString('base64')}};
+ response=await call('fee-imports/preview',localizedBody);
+ assert.equal(response.body.preview.number_format,'pt-BR');
+ assert.equal(response.body.preview.rows[0].values.observed_amount,1230);
+ const localizedConfirm={...localizedBody,confirmation:true,preview_fingerprint:response.body.preview.fingerprint,selected_lines:[2],request_key:id(14)};
+ const writes=calls.filter(c=>c.u.pathname.endsWith('/rpc/fin_import_fee_batch')).length;
+ await assert.rejects(()=>call('fee-imports/confirm',{...localizedConfirm,number_format:undefined}),e=>e.code==='invalid_fee_import');
+ assert.equal(calls.filter(c=>c.u.pathname.endsWith('/rpc/fin_import_fee_batch')).length,writes);
+ await call('fee-imports/confirm',localizedConfirm);
+ assert.equal(JSON.parse(calls.at(-1).options.body).p_rows[0].values.observed_amount,1230);
  role='viewer';
  response=await call('fee-imports/preview',body);assert.equal(response.body.preview.rows[0].state,'valid');
  for(const deniedRole of ['viewer','analyst',undefined]){
