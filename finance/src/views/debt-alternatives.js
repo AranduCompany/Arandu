@@ -1,0 +1,230 @@
+// Alternativas de estrutura na página Cenários (ARA-51): uma operação em CDI registrada, a estrutura de hoje e até três
+// mudanças informadas pela pessoa (amortizar, prazo, sistema, taxa). O servidor calcula tudo com o mesmo motor; a tela só
+// mostra lado a lado, sem ordenar, sem nota e sem indicar instituição. Calcular não grava.
+import { el, icon, formatDate, plural, textSpan } from '../core.js';
+import { button, emptyState, errorState, field, linkButton, loading, mutedText, onSubmit } from '../ui.js';
+import { basisTag, renderBlock } from './economic-blocks.js';
+import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
+import { ALTERNATIVES_BOUNDARY, STRUCTURE_SYSTEMS, alternativeName, alternativeRequestHref, alternativeRows, alternativesBlocks, alternativesFromForm, changeTexts, rateText, signedBrl,
+  systemText } from '../../../lib/finance/debt-alternatives-copy.mjs';
+
+const MAX = 3;
+const months = (n) => plural(n, 'mês', 'meses');
+const callout = (tone, text) => el('p', { class: `callout callout-${tone} compact` }, [icon('info', { size: 14 }), textSpan(text)]);
+const STATUS = {
+  schedule_missing: 'O contrato registrado não traz um cronograma mensal completo. Declare prazo, sistema e início desta operação na aba Juros (CDI) e volte aqui: a declaração vale para as duas abas.',
+  not_started: 'Esta operação ainda não começou na data de corte. Escolha uma data em que ela já esteja em andamento.',
+  incomplete: 'Faltam termos do contrato ou um saldo válido para calcular esta operação. Complete o registro para comparar estruturas.'
+};
+const RATE_FIELD = { fixed: ['Taxa prefixada (% a.a.)', 'Ex.: 14,5'], spread: ['Spread sobre o CDI (% a.a.)', 'Ex.: 1,8'], percentage: ['Percentual do CDI (%)', 'Ex.: 108'] };
+
+/**
+ * @param {object} ctx
+ * @param {{ scope: ()=>object, entityLabel: (id:string)=>string, canWrite: ()=>boolean, saveRow: Function, declareSchedule: ()=>void }} options
+ */
+export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveRow, declareSchedule }) {
+  const select = el('select', { class: 'input', name: 'alternatives_operation' });
+  const facts = el('div');
+  const formSlot = el('div');
+  const listSlot = el('div', { class: 'stack' });
+  const out = el('div', { class: 'stack', 'aria-live': 'polite', 'data-testid': 'alternatives-result' });
+  let list = null, listKey = null, reading = 0, turn = 0, wanted = null, form = null, note = null;
+
+  const query = (s) => new URLSearchParams({ organization_id: ctx.organization.id, legal_entity_id: s.entity, as_of: s.asOf });
+  const chosen = () => list?.operations.find((row) => row.facility_id === select.value) ?? null;
+  /** Cronograma declarado na aba Juros vale aqui: o servidor recebe as mesmas premissas. */
+  const ready = (row) => row.status === 'available' || row.status === 'schedule_missing' && Boolean(scope().declared?.premises?.[row.facility_id]);
+
+  function alternative(index, values = {}) {
+    const key = (name) => `alternatives.${index}.${name}`;
+    const text = (name, extra = {}) => el('input', { class: 'input', name: key(name), type: 'text', autocomplete: 'off', value: values[name] ?? '', ...extra });
+    const options = (name, items, first) => { const node = el('select', { class: 'input', name: key(name) }, [el('option', { value: '', text: first }), ...items.map(([value, label]) => el('option', { value, text: label }))]); node.value = values[name] ?? ''; return node; };
+    const controls = {
+      label: text('label', { maxlength: '40', placeholder: `Alternativa ${index + 1}` }), prepayment_brl: text('prepayment_brl', { inputmode: 'decimal' }), term_months: text('term_months', { inputmode: 'numeric' }),
+      system: options('system', STRUCTURE_SYSTEMS, 'Manter como está'), rate_kind: options('rate_kind', [['spread', 'Mudar o spread'], ['percentage', 'Mudar o percentual do CDI'], ['fixed', 'Trocar por prefixada']], 'Manter como está'),
+      rate_value: text('rate_value', { inputmode: 'decimal' }), cost_brl: text('cost_brl', { inputmode: 'decimal' })
+    };
+    const rateField = field({ label: 'Nova taxa', control: controls.rate_value });
+    const syncRate = () => {
+      const copy = RATE_FIELD[controls.rate_kind.value];
+      rateField.hidden = !copy;
+      if (!copy) { controls.rate_value.value = ''; return; }
+      rateField.querySelector('.field-label').textContent = copy[0];
+      controls.rate_value.placeholder = copy[1];
+    };
+    controls.rate_kind.addEventListener('change', () => { controls.rate_value.value = ''; syncRate(); });
+    const read = () => Object.fromEntries(Object.entries(controls).map(([name, control]) => [name, control.value]));
+    // O nome sugerido acompanha o que muda; o que a pessoa escreveu não é trocado.
+    const syncName = () => { controls.label.placeholder = alternativeName(read(), index); };
+    const node = el('fieldset', { class: 'alt-card' }, [
+      el('legend', { text: `Alternativa ${index + 1}` }),
+      field({ label: 'Amortizar agora (R$)', control: controls.prepayment_brl, hint: 'Até o saldo devedor. O saldo inteiro quita a operação.' }),
+      field({ label: 'Prazo a partir de hoje (meses)', control: controls.term_months, hint: 'Vazio mantém o prazo atual.' }),
+      field({ label: 'Sistema de amortização', control: controls.system }),
+      field({ label: 'Taxa', control: controls.rate_kind }), rateField,
+      field({ label: 'Custo da mudança (R$)', control: controls.cost_brl, required: true, hint: 'Multa, tarifa, imposto. Se não houver, escreva 0.' }),
+      field({ label: 'Nome', control: controls.label, hint: 'Opcional. Aparece no quadro e no cenário guardado.' })
+    ]);
+    node.addEventListener('input', syncName);
+    node.addEventListener('change', syncName);
+    syncRate(); syncName();
+    return { node, read, focus: () => controls.prepayment_brl.focus() };
+  }
+
+  function buildForm(values = {}) {
+    const cards = [];
+    const grid = el('div', { class: 'alt-grid' });
+    const add = button('Adicionar alternativa', { variant: 'ghost', size: 'sm', iconName: 'plus', onClick: () => { append(); cards.at(-1).focus(); } });
+    function append(row) {
+      cards.push(alternative(cards.length, row));
+      grid.append(cards.at(-1).node);
+      add.hidden = cards.length >= MAX;
+    }
+    for (const row of values.rows?.length ? values.rows.slice(0, MAX) : [{}]) append(row);
+    const cdi = el('input', { class: 'input', name: 'alternatives_cdi', type: 'text', inputmode: 'decimal', autocomplete: 'off', value: values.cdi_pct ?? '', placeholder: 'Ex.: 12,5' });
+    const discount = el('input', { class: 'input', name: 'alternatives_discount', type: 'text', inputmode: 'decimal', autocomplete: 'off', value: values.discount_rate_pct_year ?? '', placeholder: 'Ex.: 13' });
+    const message = el('ul', { class: 'field-error alt-errors', role: 'alert', hidden: true });
+    const node = el('form', { class: 'stack', novalidate: 'novalidate', 'aria-label': 'Alternativas de estrutura' }, [
+      grid, add,
+      el('details', { class: 'eco-details', ...(values.cdi_pct || values.discount_rate_pct_year ? { open: '' } : {}) }, [el('summary', { text: 'CDI e valor presente (opcional)' }), el('div', { class: 'impact-form-grid' }, [
+        field({ label: 'CDI até o fim (% a.a.)', control: cdi, hint: 'Vazio usa o CDI observado na data de corte.' }),
+        field({ label: 'Taxa de desconto (% a.a.)', control: discount, hint: 'Só para trazer os pagamentos a valor de hoje. É uma escolha sua.' })])]),
+      message, el('div', { class: 'form-actions' }, [button('Comparar com hoje', { variant: 'primary', type: 'submit', iconName: 'arrowRight' })])
+    ]);
+    onSubmit(node, async (event) => {
+      event.preventDefault();
+      const s = scope(), operation = chosen();
+      const built = alternativesFromForm({ rows: cards.map((card) => card.read()), cdi_pct: cdi.value, discount_rate_pct_year: discount.value });
+      const errors = [...(s.ok ? [] : s.errors), ...(built.errors ?? [])];
+      message.replaceChildren(...errors.map((text) => el('li', { text })));
+      message.hidden = !errors.length;
+      if (errors.length || !operation) return;
+      await calculate({ facility_id: operation.facility_id, ...built.args }, operation, s);
+    });
+    return { node, submit: () => node.querySelector('button[type=submit]') };
+  }
+
+  const fact = (label, value) => el('div', {}, [el('dt', { text: label }), el('dd', { text: value })]);
+  function paintOperation() {
+    turn += 1;
+    out.replaceChildren();
+    const row = chosen();
+    if (!row) { facts.replaceChildren(); formSlot.hidden = true; return; }
+    const { structure } = row;
+    facts.replaceChildren(el('dl', { class: 'alt-facts', 'aria-label': `Hoje: ${row.name}` }, [
+      fact('Saldo devedor', row.outstanding === null ? 'Não informado' : `${row.currency === 'BRL' ? brl(row.outstanding) : `${row.currency} ${row.outstanding}`}${row.balance_as_of ? ` em ${formatDate(row.balance_as_of)}` : ''}`),
+      ...(structure ? [fact('Prazo restante', months(structure.term_months)), fact('Sistema', systemText(structure.system).replace(/^./, (c) => c.toUpperCase())), fact('Taxa', rateText(structure.rate))] : []),
+      fact('Vencimento', row.maturity_on ? formatDate(row.maturity_on) : 'Não informado')
+    ]), ...(ready(row) ? note ? [callout('info', note)] : [] : [callout('warning', STATUS[row.status]),
+      row.status === 'schedule_missing' ? el('div', { class: 'form-actions' }, [button('Declarar o cronograma', { size: 'sm', onClick: declareSchedule })]) : null].filter(Boolean)));
+    formSlot.hidden = !ready(row);
+    if (!form) { form = buildForm(); formSlot.replaceChildren(form.node); }
+  }
+
+  async function calculate(args, operation, s) {
+    const mine = ++turn;
+    out.replaceChildren(loading('Calculando cada estrutura mês a mês…'));
+    try {
+      const result = await ctx.send(`economic-scenarios/alternatives?${query(s)}`, { args, declared: s.declared });
+      if (mine !== turn) return;
+      out.replaceChildren(...render(args, operation, s, result));
+      out.scrollIntoView({ block: 'nearest' });
+    } catch (error) {
+      if (mine === turn) out.replaceChildren(errorState({ title: 'Não foi possível comparar', error, onRetry: () => calculate(args, operation, s) }));
+    }
+  }
+
+  function render(args, operation, s, result) {
+    if (result.status !== 'calculated') return [callout('warning', result.reason_text)];
+    const { data } = result;
+    const cdi = `CDI de ${data.cdi.annual_pct.replace('.', ',')}% a.a. até o fim, ${data.cdi.basis === 'observed' ? `observado${data.cdi.window_to ? ` até ${formatDate(data.cdi.window_to)}` : ''}` : 'informado por você'}`;
+    const [, ...blocks] = alternativesBlocks(data, 'compare_debt_alternatives');
+    const chart = blocks.find((block) => block.type === 'chart');
+    const requests = canWrite() && ctx.can('create_rfq') ? data.alternatives.filter((row) => Number(row.balance_after_brl) > 0) : [];
+    return [
+      mutedText(`${entityLabel(s.entity)} · ${data.operation.name} · corte em ${formatDate(result.as_of)} · ${cdi} · nada foi gravado`),
+      board(data), chart ? renderBlock(chart) : null, callout('info', ALTERNATIVES_BOUNDARY),
+      canWrite() ? saveRow('alternatives', [{ tool: 'compare_debt_alternatives', args }], s, { prefix: data.operation.name }) : null,
+      requests.length ? el('section', { class: 'alt-next' }, [el('h4', { text: 'Pedir condições reais' }),
+        mutedText('Abre uma solicitação de crédito com o saldo e o prazo da alternativa. A taxa que você testou não vai: quem oferta não deve vê-la.'),
+        el('div', { class: 'form-actions' }, requests.map((row) => linkButton(requests.length === 1 ? 'Preparar solicitação' : `Solicitar: ${row.label}`, alternativeRequestHref(data.operation, row), { variant: 'secondary', iconName: 'file' })))]) : null
+    ].filter(Boolean);
+  }
+
+  const on = (iso) => (iso ? formatDate(iso) : null);
+  function cell(row, i) {
+    if (row.id === 'last') return row.dates[i] ? [el('span', { class: 'alt-value', text: on(row.dates[i]) }), el('small', { text: plural(row.counts[i], 'pagamento', 'pagamentos') })] : [textSpan('Sem pagamentos')];
+    const { value, delta } = row.cells[i];
+    if (value === null) return [textSpan('Sem pagamentos')];
+    const when = row.id === 'first' ? on(row.dates[i]) : null;
+    return [el('span', { class: 'alt-value', text: brl(value) }), when ? el('small', { text: `em ${when}` }) : null,
+      i && delta !== null && row.id !== 'upfront' ? el('small', { class: 'alt-delta', text: signedBrl(delta) }) : null].filter(Boolean);
+  }
+
+  function board(data) {
+    const heads = [{ label: 'Hoje', texts: [`${months(data.current.term_months)}, ${systemText(data.current.system)}`, rateText(data.current.rate)] }, ...data.alternatives.map((row) => ({ label: row.label, texts: changeTexts(row) }))];
+    return el('section', { class: 'eco-block' }, [
+      el('header', { class: 'eco-block-head' }, [el('h3', { text: 'Hoje e alternativas' }), basisTag('simulated')]),
+      el('div', { class: 'table-scroll', tabindex: '0', role: 'region', 'aria-label': 'Quadro de alternativas' }, el('table', { class: 'data-table compact alt-table', 'aria-label': `${data.operation.name}: hoje e alternativas` }, [
+        el('thead', {}, el('tr', {}, [el('th', { scope: 'col', text: 'Efeito' }), ...heads.map((head) => el('th', { scope: 'col', class: 'num' }, [textSpan(head.label), ...head.texts.map((text) => el('small', { text }))]))])),
+        el('tbody', {}, alternativeRows(data).map((row) => el('tr', {}, [
+          el('td', { class: 'cell-primary' }, [el('strong', { text: row.label }), el('small', { class: 'muted', text: row.nature })]),
+          ...heads.map((head, i) => el('td', { class: 'num', 'data-label': head.label }, el('div', { class: 'alt-cell' }, cell(row, i))))
+        ])))
+      ])),
+      mutedText('Diferenças contra a estrutura de hoje. As linhas se sobrepõem e não se somam.')
+    ]);
+  }
+
+  /** Relê as operações da entidade na data de corte. */
+  async function refresh() {
+    const s = scope();
+    if (!s.entity || !s.asOf) return;
+    const key = `${s.entity}|${s.asOf}`;
+    if (key === listKey) { paintIfNeeded(); return; }
+    listKey = key;
+    const mine = ++reading;
+    turn += 1; list = null; out.replaceChildren();
+    listSlot.replaceChildren(loading('Lendo as operações da entidade…'));
+    try {
+      const answer = await ctx.api(`economic-scenarios/operations?${query(s)}`);
+      if (mine !== reading) return;
+      list = answer;
+      if (!answer.operations.length) {
+        listSlot.replaceChildren(emptyState({ title: 'Nenhuma operação em CDI nesta entidade', iconName: 'layers', compact: true,
+          text: answer.other_indexers ? `${answer.other_indexers === 1 ? 'A única operação ativa usa' : `As ${answer.other_indexers} operações ativas usam`} outro indexador. Para comparar condições que você informar, use “Condições de crédito” em Vários fatores.`
+            : 'Quando houver uma operação ativa em CDI registrada, ela aparece aqui.' }));
+        return;
+      }
+      const keep = wanted ?? select.value;
+      select.replaceChildren(...answer.operations.map((row) => el('option', { value: row.facility_id, text: `${row.name}${row.outstanding && row.currency === 'BRL' ? `, ${brl(row.outstanding)}` : ''}` })));
+      if (answer.operations.some((row) => row.facility_id === keep)) select.value = keep;
+      wanted = null;
+      listSlot.replaceChildren(...[field({ label: 'Operação', control: select, className: 'alt-operation' }),
+        answer.other_indexers ? mutedText(`${plural(answer.other_indexers, 'operação ativa usa', 'operações ativas usam')} outro indexador e não ${answer.other_indexers === 1 ? 'entra' : 'entram'} aqui.`) : null, facts, formSlot].filter(Boolean));
+      paintOperation();
+    } catch (error) {
+      if (mine === reading) { listKey = null; listSlot.replaceChildren(errorState({ title: 'Não foi possível ler as operações', error, onRetry: refresh })); }
+    }
+  }
+  // Premissa declarada em outra aba muda o que dá para calcular aqui.
+  function paintIfNeeded() { if (list && chosen() && formSlot.hidden === ready(chosen())) paintOperation(); }
+
+  select.addEventListener('change', () => { note = null; paintOperation(); });
+  return {
+    refresh,
+    /** Link de outra tela: já abre na operação pedida, se ela for da entidade. */
+    open(facilityId) { wanted = facilityId; listKey = null; return refresh(); },
+    /** Cenário guardado de volta ao formulário, com as mesmas hipóteses. */
+    async reopen(saved) {
+      const values = saved.form.values;
+      form = buildForm(values); formSlot.replaceChildren(form.node);
+      note = `Hipóteses de “${saved.title}”, calculadas com corte em ${formatDate(saved.as_of)}. Compare para usar os registros da data de corte acima.`;
+      wanted = values.facility_id; listKey = null;
+      await refresh();
+      if (list && select.value !== values.facility_id) facts.prepend(callout('warning', 'A operação deste cenário não está mais entre as operações em CDI ativas. As hipóteses ficaram no formulário.'));
+      form.submit()?.focus();
+    },
+    node: el('div', { class: 'stack scenario-pane' }, [mutedText('Amortizar, mudar o prazo, o sistema ou a taxa de uma operação em CDI, contra a estrutura de hoje. O saldo e o cronograma vêm do registro; as condições são suas.'), listSlot, out])
+  };
+}

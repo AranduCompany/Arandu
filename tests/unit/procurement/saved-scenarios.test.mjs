@@ -109,3 +109,21 @@ test('choques de CDI, liquidez e condições de crédito também entram no quadr
   const omitted = compareSaved([{ investigation: investigation(), steps: [step('compare_fx_scenarios', { scenarios: [] }, { omitted: 'size' })] }, { investigation: investigation({ id: 'b' }), steps: [{ ...rates(), status: 'error' }] }]);
   assert.deepEqual(omitted.rows, []);
 });
+
+test('alternativas de estrutura: hipóteses na lista, volta ao formulário e linhas por operação', () => {
+  const args = { facility_id: 'f1', cdi_pct: '12', alternatives: [{ label: 'Alongar', term_months: 36, cost_brl: 0 }, { label: 'Prefixar', fixed_rate_pct_year: '14.5', cost_brl: 2500 }] };
+  const figures = (n) => ({ next_12_months_brl: `${n}.00`, interest_and_cost_brl: `${n + 1}.00`, outlay_brl: `${n + 2}.00`, present_value_brl: null });
+  const structure = (name = 'Giro', id = 'f1') => step('compare_debt_alternatives', args, { operation: { facility_id: id, name }, annual_di_pct: '12', discount_pct_year: null,
+    current: { outstanding_brl: '1000.00', term_months: 24, system: 'price', ...figures(100) }, alternatives: [{ label: 'Alongar', ...figures(200) }, { label: 'Prefixar', ...figures(300) }] });
+  const item = describeSaved(investigation({ title: 'Giro: 36 meses' }), [structure()]);
+  assert.equal(item.kind_label, 'Alternativas de estrutura');
+  assert.deepEqual(item.columns.map((column) => [column.label, column.assumptions.map((text) => text.replace(/\u00a0/g, ' '))]), [['Alongar', ['36 meses', 'sem custo']], ['Prefixar', ['14,5% a.a. prefixada', 'custo de R$ 2.500,00']]]);
+  assert.deepEqual(item.base_assumptions, ['CDI a 12% a.a.']);
+  assert.deepEqual([item.form.kind, item.form.values.facility_id, item.form.values.rows[1].rate_kind, item.form.values.rows[1].rate_value], ['alternatives', 'f1', 'fixed', '14,5']);
+  const same = compareSaved([{ investigation: investigation(), steps: [structure()] }, { investigation: investigation({ id: 'b' }), steps: [structure()] }]);
+  assert.deepEqual(same.rows.map((row) => [row.id, row.label, row.base_status, row.cells.flat().map((cell) => cell.value)]), [
+    ['structure_next_12', 'Caixa em 12 meses', 'same', ['200.00', '300.00', '200.00', '300.00']], ['structure_interest', 'Juros e custo até o fim', 'same', ['201.00', '301.00', '201.00', '301.00']],
+    ['structure_outlay', 'Total a pagar até o fim', 'same', ['202.00', '302.00', '202.00', '302.00']]], 'sem taxa de desconto não há linha de valor presente');
+  const apart = compareSaved([{ investigation: investigation(), steps: [structure()] }, { investigation: investigation({ id: 'b' }), steps: [structure('Capex', 'f2')] }]);
+  assert.deepEqual(apart.rows.filter((row) => row.id === 'structure_next_12').map((row) => [row.nature, row.base_status]), [['Giro. Pagamentos e o caixa de agora', 'single'], ['Capex. Pagamentos e o caixa de agora', 'single']]);
+});

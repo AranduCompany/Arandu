@@ -1,5 +1,6 @@
 import {test,expect} from '@playwright/test';
 import {compareSaved,describeSaved} from '../../lib/finance/saved-scenarios.mjs';
+import {projectDebtAlternatives} from '../../lib/finance/debt-alternatives.mjs';
 
 // Impacto econômico (ARA-44, Onda 1): a tela consome a API real de impacto; aqui a API é simulada.
 // Cobre leitura calculada, linha de base indisponível, sem exposição e premissa faltando.
@@ -637,4 +638,117 @@ test('cenários guardados: guardar com o nome das hipóteses e achar na lista; o
   await page.goto(`/finance/economic-impact.html?entidade=${ENT}&reabrir=${savedId(9)}`);
   await expect(page.getByText('O cenário do link não está entre os guardados desta entidade.')).toBeVisible();
   await expect(page.getByRole('tab',{name:'Guardados'})).toHaveAttribute('aria-selected','true');
+});
+
+// ARA-51: alternativas de estrutura. A resposta simulada sai do MESMO motor do servidor, com a operação sintética abaixo.
+const FAC2='00000000-0000-4000-8000-0000000000f2';
+const exposureOf=(id,outstanding)=>({classification:'calculable_di_252',currency:'BRL',facility_id:id,balance:{outstanding,as_of:'2026-06-30'},declared_terms:{di_convention:'di_252_effective_multiplicative',di_percentage:100,spread_pct_year:3}});
+const schedule={startDate:'2026-06-30',firstPaymentDate:'2026-07-10',termMonths:24,system:'sac',holidays:'2026-09-07,2026-10-12',feesAmount:0,graceMonths:0,source:'contrato'};
+const structureOf=(row)=>({term_months:24,system:'sac',rate:{kind:'cdi',percentage:'100',spread_pct_year:'3'},...row});
+const operationRows=[{facility_id:FAC,name:'Capital de giro CDI',maturity_on:'2028-06-10',currency:'BRL',outstanding:'2000000.00',balance_as_of:'2026-06-30',status:'available',structure:structureOf()},
+  {facility_id:FAC2,name:'Capex da planta 2',maturity_on:'2030-01-15',currency:'BRL',outstanding:'900000.00',balance_as_of:'2026-06-30',status:'schedule_missing',structure:null}];
+async function alternativesSetup(page,{operations=operationRows,other_indexers=2,saved=[]}={}){
+  const calls=await factorSetup(page,{answer:combinedAnswer});
+  await page.route(/\/api\/finance\/economic-scenarios\/(operations|alternatives|saved)/,async route=>{
+    const request=route.request();const path=new URL(request.url()).pathname.replace('/api/finance/','');
+    let body;
+    if(path.endsWith('operations'))body={as_of:'2026-06-30',operations,truncated:false,other_indexers};
+    else if(path.endsWith('saved'))body={truncated:false,saved};
+    else{
+      const {args}=request.postDataJSON();calls.push({path,body:request.postDataJSON()});
+      const out=projectDebtAlternatives({exposure:exposureOf(args.facility_id,'2000000.00'),premises:schedule,asOf:'2026-06-30',annualDiPct:args.cdi_pct??'14.15',alternatives:args.alternatives,discountPct:args.discount_rate_pct_year});
+      const {ok,...values}=out;
+      body=ok?{status:'calculated',as_of:'2026-06-30',data:{operation:{facility_id:args.facility_id,name:'Capital de giro CDI'},cdi:{annual_pct:args.cdi_pct??'14.15',basis:args.cdi_pct?'declared':'observed',window_to:'2026-06-29'},schedule_basis:'contract',...values}}
+        :{status:'not_calculated',reason:out.reason,reason_text:'O cálculo não aceita esta combinação de valores.',data:null};
+    }
+    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,...body})});
+  });
+  return calls;
+}
+const amountIn=async(row,column)=>{const text=await row.getByRole('cell').nth(column).locator('.alt-value').innerText();return Number(text.replace(/[^\d,-]/g,'').replace(',','.'));};
+
+test('alternativas: compara amortizar e alongar contra a estrutura de hoje, guarda e leva à solicitação sem a taxa',async({page},info)=>{
+  const calls=await alternativesSetup(page);
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&operacao=${FAC}`);
+  const panel=page.getByRole('tabpanel',{name:'Alternativas'});
+  await expect(panel.getByLabel('Operação')).toHaveValue(FAC);
+  await expect(panel.getByLabel('Hoje: Capital de giro CDI')).toContainText('CDI + 3% a.a.');
+  await expect(panel).toContainText('2 operações ativas usam outro indexador');
+  const first=panel.getByRole('group',{name:'Alternativa 1'});
+  await first.getByLabel('Amortizar agora (R$)').fill('500.000,00');
+  await panel.getByRole('button',{name:'Comparar com hoje'}).click();
+  await expect(panel.getByRole('alert')).toContainText('informe o custo da mudança');
+  expect(calls,'sem custo declarado nada é calculado').toHaveLength(0);
+  await first.getByLabel(/Custo da mudança/).fill('0');
+  await panel.getByRole('button',{name:'Adicionar alternativa'}).click();
+  const second=panel.getByRole('group',{name:'Alternativa 2'});
+  await expect(second.getByLabel('Amortizar agora (R$)')).toBeFocused();
+  await second.getByLabel(/Prazo a partir de hoje/).fill('48');
+  await expect(second.getByLabel('Nova taxa')).toBeHidden();
+  await second.getByLabel('Taxa',{exact:true}).selectOption('fixed');
+  await second.getByLabel('Taxa prefixada (% a.a.)').fill('16,5');
+  await second.getByLabel(/Custo da mudança/).fill('12.500');
+  await panel.getByRole('button',{name:'Comparar com hoje'}).click();
+  const out=page.getByTestId('alternatives-result');
+  const board=out.getByRole('table',{name:/hoje e alternativas/});
+  await expect(board).toBeVisible();
+  expect(calls[0].body.args).toEqual({facility_id:FAC,alternatives:[{label:'Amortizar',prepayment_brl:500000,cost_brl:0},{label:'48 meses, Prefixada',term_months:48,fixed_rate_pct_year:'16.5',cost_brl:12500}]});
+  // Os números da tela são os do motor: a diferença mostrada fecha com os dois valores.
+  const interest=board.getByRole('row',{name:/Juros e custo até o fim/});
+  const [today,shorter,longer]=[await amountIn(interest,1),await amountIn(interest,2),await amountIn(interest,3)];
+  expect(shorter).toBeLessThan(today);expect(longer).toBeGreaterThan(today);
+  await expect(interest.getByRole('cell').nth(2).locator('.alt-delta')).toHaveText(`−${(today-shorter).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}`);
+  await expect(board.getByRole('row',{name:/Caixa agora/}).getByRole('cell').nth(3)).toContainText('R$\u00a012.500,00');
+  await expect(out).toContainText('não são oferta nem recomendação');
+  await expect(out).not.toContainText(/melhor|vencedor|economia de/i);
+  // O gráfico responde ao teclado e mostra o valor de cada série.
+  const chart=out.getByRole('group',{name:/Pagamento de cada mês/});
+  await chart.focus();await page.keyboard.press('ArrowRight');
+  await expect(chart.locator('.eco-tip dt')).toHaveText(['Hoje','Amortizar','48 meses, Prefixada']);
+  if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/alternativas-${info.project.name}.png`});
+  await page.keyboard.press('Escape');await expect(chart.locator('.eco-tip')).toBeHidden();
+  const request=out.getByRole('link',{name:'Solicitar: 48 meses, Prefixada'});
+  await expect(request).toHaveAttribute('href',`/finance/new-rfq.html?refinance=${FAC}&valor=2000000.00&prazo=48`);
+  await expect(out.getByLabel('Nome do cenário')).toHaveValue(/^Capital de giro CDI: amortiza R\$\s500\.000,00, sem custo ou 48 meses/);
+  await out.getByRole('button',{name:'Guardar cenário'}).click();
+  await expect(out).toContainText('Cenário guardado como');
+  expect(calls.at(-2).body.objective_kind).toBe('refinancing');
+  expect(calls.at(-1).body).toMatchObject({tool:'compare_debt_alternatives',args:calls[0].body.args});
+  const text=await out.innerText();
+  expect(text).not.toMatch(UUID);expect(text).not.toMatch(/\d{4}-\d{2}\b|compare_debt|null|undefined/);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+});
+
+test('alternativas: operação sem cronograma diz o que falta e leva à declaração; entidade sem CDI explica',async({page})=>{
+  const calls=await alternativesSetup(page);
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}#alternativas`);
+  const panel=page.getByRole('tabpanel',{name:'Alternativas'});
+  await panel.getByLabel('Operação').selectOption(FAC2);
+  await expect(panel).toContainText('não traz um cronograma mensal completo');
+  await expect(panel.getByRole('button',{name:'Comparar com hoje'})).toBeHidden();
+  await panel.getByRole('button',{name:'Declarar o cronograma'}).click();
+  await expect(page.getByRole('tab',{name:'Juros (CDI)'})).toHaveAttribute('aria-selected','true');
+  expect(calls.filter(call=>call.path.includes('alternatives'))).toHaveLength(0);
+  await page.unrouteAll({behavior:'wait'});
+  await alternativesSetup(page,{operations:[],other_indexers:1});
+  await page.goto('about:blank');await page.goto(`/finance/economic-impact.html?entidade=${ENT}#alternativas`);
+  await expect(page.getByRole('tabpanel',{name:'Alternativas'})).toContainText('A única operação ativa usa outro indexador');
+});
+
+test('alternativas: cenário guardado volta ao formulário na aba certa, sem calcular sozinho',async({page})=>{
+  const args={facility_id:FAC,cdi_pct:'12.5',discount_rate_pct_year:'13',alternatives:[{label:'Alongar',term_months:36,spread_pct_year:'1.8',cost_brl:0}]};
+  const saved=[describeSaved({id:savedId(4),title:'Alongar o giro',state:'open',as_of:'2026-05-29'},[{seq:1,tool:'compare_debt_alternatives',status:'ok',executed_at:'2026-05-29T12:00:00Z',args,result:{data:{}}}])];
+  const calls=await alternativesSetup(page,{saved});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&reabrir=${savedId(4)}`);
+  const panel=page.getByRole('tabpanel',{name:'Alternativas'});
+  await expect(panel).toContainText('Hipóteses de “Alongar o giro”, calculadas com corte em');
+  const card=panel.getByRole('group',{name:'Alternativa 1'});
+  await expect(card.getByLabel(/Prazo a partir de hoje/)).toHaveValue('36');
+  await expect(card.getByLabel('Spread sobre o CDI (% a.a.)')).toHaveValue('1,8');
+  await expect(panel.getByLabel(/CDI até o fim/)).toHaveValue('12,5');
+  expect(calls,'reabrir não calcula nem grava').toHaveLength(0);
+  await panel.getByRole('button',{name:'Comparar com hoje'}).click();
+  await expect.poll(()=>calls.length).toBe(1);
+  expect(calls[0].body.args).toEqual(args);
+  await expect(page.getByTestId('alternatives-result').getByRole('row',{name:/Valor presente/})).toContainText('Descontado a 13% a.a.');
 });

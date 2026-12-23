@@ -121,8 +121,8 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
 
   // Guardar: a investigação nasce com as mesmas premissas e cada cálculo vira uma etapa, refeita e gravada pelo servidor.
   // O nome vem das hipóteses: é por ele que a pessoa acha o cenário depois.
-  function saveRow(kind, calls, s) {
-    const name = el('input', { class: 'input', name: 'scenario_title', type: 'text', maxlength: '160', autocomplete: 'off', value: suggestedTitle(kind, calls) });
+  function saveRow(kind, calls, s, { prefix = '' } = {}) {
+    const name = el('input', { class: 'input', name: 'scenario_title', type: 'text', maxlength: '160', autocomplete: 'off', value: `${prefix ? `${prefix}: ` : ''}${suggestedTitle(kind, calls)}`.slice(0, 160) });
     const slot = el('div', { class: 'saved-new' });
     const requestKey = crypto.randomUUID();
     const save = button('Guardar cenário', { variant: 'secondary', iconName: 'flag', onClick: async () => {
@@ -130,9 +130,9 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
       if (title.length < 3) { name.setAttribute('aria-invalid', 'true'); name.focus(); return; }
       name.removeAttribute('aria-invalid');
       save.disabled = true;
-      const spec = SCENARIO_KINDS[kind];
+      const objective = SCENARIO_KINDS[kind]?.objective ?? 'refinancing';
       try {
-        const { investigation } = await ctx.send('economic-investigations/create', { organization_id: ctx.organization.id, legal_entity_id: s.entity, objective_kind: spec.objective,
+        const { investigation } = await ctx.send('economic-investigations/create', { organization_id: ctx.organization.id, legal_entity_id: s.entity, objective_kind: objective,
           title, as_of: s.asOf, premises: s.declared, request_key: requestKey });
         const open = linkButton('Abrir a investigação', investigationHref({ id: investigation.id, legal_entity_id: s.entity }), { variant: 'ghost' });
         const compare = openSaved ? button('Ver cenários guardados', { variant: 'secondary', onClick: openSaved }) : null;

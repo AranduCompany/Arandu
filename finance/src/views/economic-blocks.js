@@ -32,38 +32,106 @@ const NS = 'http://www.w3.org/2000/svg';
 const svg = (tag_, attrs = {}) => { const node = document.createElementNS(NS, tag_); for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v)); return node; };
 const compactBrl = (value) => new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 }).format(value);
 
+const SERIES_COLORS = 4;
+const brlFull = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const chartValue = (value, unit) => (unit === 'BRL' || unit === undefined ? brlFull.format(value) : value.toLocaleString('pt-BR', { maximumFractionDigits: 4 }));
+
+/**
+ * Gráfico de linhas ou barras, desenhado na largura do lugar em que está: o texto do eixo tem sempre o mesmo tamanho. O
+ * cursor (ou as setas, com o gráfico em foco) mostra os valores de cada ponto; a tabela do bloco diz o mesmo sem depender de
+ * cor. Série `reference` é o ponto de partida: tinta neutra, tracejada.
+ */
 function chartBlock(block) {
   const series = (block.series || []).filter((s) => s.points?.length);
   if (!series.length) return mutedText('Sem pontos para o gráfico.');
-  const W = 560, H = 200, pad = { l: 52, r: 12, t: 12, b: 28 };
+  const bars = block.kind === 'bar', H = 220, pad = { l: 56, r: 14, t: 12, b: 28 };
   const all = series.flatMap((s) => s.points.map((p) => p.y));
   const lo = Math.min(...all), hi = Math.max(...all);
   // Barras partem do zero; linhas ocupam a faixa dos dados, para que a diferença entre cenários apareça (o eixo mostra os valores).
   const span = hi - lo || Math.abs(hi) || 1;
-  const min = block.kind === 'bar' ? Math.min(0, lo) : lo - span * 0.1, max = block.kind === 'bar' ? Math.max(hi, 1) : hi + span * 0.1;
+  const min = bars ? Math.min(0, lo) : lo >= 0 ? Math.max(0, lo - span * 0.1) : lo - span * 0.1, max = bars ? Math.max(hi, 1) : hi + span * 0.1;
   const xs = series[0].points.map((p) => p.x);
-  // Barras ocupam faixas dentro da área do gráfico; linhas vão de borda a borda. Nenhuma marca invade o eixo.
-  const plotW = W - pad.l - pad.r;
-  const x = (i) => pad.l + (block.kind === 'bar' || xs.length === 1 ? ((i + 0.5) * plotW) / xs.length : (i * plotW) / (xs.length - 1));
+  let next = 0;
+  const color = series.map((s) => (s.reference ? 'eco-ref' : `eco-s${next++ % SERIES_COLORS}`));
+  const root = svg('svg', { class: 'eco-chart-svg', height: H, role: 'img', 'aria-label': block.title || 'Gráfico' });
+  const tip = el('div', { class: 'eco-tip', hidden: true });
+  const plot = el('div', { class: 'eco-plot', tabindex: '0', role: 'group', 'aria-label': `${block.title || 'Gráfico'}: use as setas para ler cada ponto` }, [root, tip]);
+  let W = 0, x = null, guide = null, dots = [], at = -1;
   const y = (v) => pad.t + (1 - (v - min) / (max - min || 1)) * (H - pad.t - pad.b);
-  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'eco-chart-svg', role: 'img', 'aria-label': block.title || 'Gráfico' });
-  for (const t of [0, 0.5, 1]) {
-    const v = min + (max - min) * t;
-    root.append(svg('line', { x1: pad.l, x2: W - pad.r, y1: y(v), y2: y(v), class: 'eco-grid' }));
-    const label = svg('text', { x: pad.l - 6, y: y(v) + 4, 'text-anchor': 'end', class: 'eco-axis' }); label.textContent = compactBrl(v); root.append(label);
+
+  function draw(width) {
+    W = width;
+    // Barras ocupam faixas dentro da área do gráfico; linhas vão de borda a borda. Nenhuma marca invade o eixo.
+    const plotW = W - pad.l - pad.r;
+    x = (i) => pad.l + (bars || xs.length === 1 ? ((i + 0.5) * plotW) / xs.length : (i * plotW) / (xs.length - 1));
+    const nodes = [];
+    for (const t of [0, 0.5, 1]) {
+      const v = min + (max - min) * t;
+      const label = svg('text', { x: pad.l - 8, y: y(v) + 4, 'text-anchor': 'end', class: 'eco-axis' }); label.textContent = compactBrl(v);
+      nodes.push(svg('line', { x1: pad.l, x2: W - pad.r, y1: y(v), y2: y(v), class: 'eco-grid' }), label);
+    }
+    // Série que cruza o zero (saldo de caixa) mostra onde ele está.
+    if (!bars && min < 0 && max > 0) nodes.push(svg('line', { x1: pad.l, x2: W - pad.r, y1: y(0), y2: y(0), class: 'eco-zero' }));
+    const step = Math.max(1, Math.ceil(xs.length / Math.max(2, Math.floor(plotW / 84))));
+    xs.forEach((value, i) => {
+      if (i % step) return;
+      const edge = !bars && i > 0 && i === xs.length - 1;
+      const t = svg('text', { x: x(i), y: H - 8, 'text-anchor': edge ? 'end' : 'middle', class: 'eco-axis' }); t.textContent = displayPeriod(value); nodes.push(t);
+    });
+    guide = svg('line', { y1: pad.t, y2: H - pad.b, class: 'eco-guide', hidden: '' });
+    nodes.push(guide);
+    if (bars) {
+      const bw = Math.max(6, Math.min(36, plotW / (xs.length * (series.length + 1))));
+      series.forEach((s, si) => s.points.forEach((p, i) => nodes.push(svg('rect', { x: x(i) - (bw * series.length) / 2 + si * bw, y: y(Math.max(p.y, 0)), width: bw - 2, height: Math.abs(y(p.y) - y(0)), rx: 2, class: `eco-bar ${color[si]}` }))));
+      dots = [];
+    } else {
+      // A referência fica por baixo: onde as linhas coincidem, a alternativa continua visível.
+      series.map((s, si) => [s, si]).sort((a, b) => Number(Boolean(b[0].reference)) - Number(Boolean(a[0].reference)))
+        .forEach(([s, si]) => nodes.push(svg('polyline', { points: s.points.map((p, i) => `${x(i)},${y(p.y)}`).join(' '), class: `eco-line ${color[si]}`, fill: 'none' })));
+      dots = series.map((s, si) => svg('circle', { r: 4, class: `eco-dot ${color[si]}`, hidden: '' }));
+      nodes.push(...dots);
+    }
+    root.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    root.replaceChildren(...nodes);
+    if (!tip.hidden) show(at);
   }
-  // Série que cruza o zero (saldo de caixa) mostra onde ele está.
-  if (block.kind !== 'bar' && min < 0 && max > 0) root.append(svg('line', { x1: pad.l, x2: W - pad.r, y1: y(0), y2: y(0), class: 'eco-zero' }));
-  const step = Math.max(1, Math.ceil(xs.length / 6));
-  xs.forEach((value, i) => { if (i % step === 0) { const edge = block.kind !== 'bar' && i > 0 && i === xs.length - 1; const t = svg('text', { x: x(i), y: H - 8, 'text-anchor': edge ? 'end' : 'middle', class: 'eco-axis' }); t.textContent = String(displayPeriod(value)).slice(0, 10); root.append(t); } });
-  if (block.kind === 'bar') {
-    const bw = Math.max(6, Math.min(36, (W - pad.l - pad.r) / (xs.length * (series.length + 1))));
-    series.forEach((s, si) => s.points.forEach((p, i) => root.append(svg('rect', { x: x(i) - (bw * series.length) / 2 + si * bw, y: y(Math.max(p.y, 0)), width: bw - 2, height: Math.abs(y(p.y) - y(0)), class: `eco-bar eco-s${si % 3}` }))));
-  } else {
-    series.forEach((s, si) => root.append(svg('polyline', { points: s.points.map((p, i) => `${x(i)},${y(p.y)}`).join(' '), class: `eco-line eco-s${si % 3}`, fill: 'none' })));
+
+  function show(i) {
+    at = Math.max(0, Math.min(xs.length - 1, i));
+    guide.setAttribute('x1', x(at)); guide.setAttribute('x2', x(at)); guide.removeAttribute('hidden');
+    series.forEach((s, si) => {
+      const p = s.points[at], dot = dots[si];
+      if (!dot) return;
+      if (!p) { dot.setAttribute('hidden', ''); return; }
+      dot.setAttribute('cx', x(at)); dot.setAttribute('cy', y(p.y)); dot.removeAttribute('hidden');
+    });
+    tip.replaceChildren(el('strong', { text: String(displayPeriod(xs[at])) }), el('dl', {}, series.flatMap((s, si) => (s.points[at] ? [
+      el('dt', {}, [el('span', { class: `eco-swatch ${color[si]}`, 'aria-hidden': 'true' }), textSpan(s.label)]), el('dd', { text: chartValue(s.points[at].y, block.unit) })] : []))));
+    tip.dataset.side = at > (xs.length - 1) / 2 ? 'left' : 'right';
+    tip.style.setProperty('--at', `${(x(at) / W) * 100}%`);
+    tip.hidden = false;
   }
-  const legend = el('ul', { class: 'eco-legend', role: 'list' }, series.map((s, si) => el('li', {}, [el('span', { class: `eco-swatch eco-s${si % 3}`, 'aria-hidden': 'true' }), textSpan(s.label)])));
-  return el('figure', { class: 'eco-chart' }, [root, legend, block.note ? el('figcaption', { class: 'muted small', text: block.note }) : null]);
+  const hide = () => { tip.hidden = true; guide.setAttribute('hidden', ''); for (const dot of dots) dot.setAttribute('hidden', ''); };
+  const near = (event) => {
+    const box = root.getBoundingClientRect();
+    const share = (((event.clientX - box.left) / (box.width || 1)) * W - pad.l) / (W - pad.l - pad.r);
+    show(bars || xs.length === 1 ? Math.floor(share * xs.length) : Math.round(share * (xs.length - 1)));
+  };
+  plot.addEventListener('pointermove', near);
+  plot.addEventListener('pointerdown', near);
+  plot.addEventListener('pointerleave', () => { if (document.activeElement !== plot) hide(); });
+  plot.addEventListener('blur', hide);
+  plot.addEventListener('keydown', (event) => {
+    const to = { ArrowRight: tip.hidden ? 0 : at + 1, ArrowLeft: tip.hidden ? xs.length - 1 : at - 1, Home: 0, End: xs.length - 1 }[event.key];
+    if (event.key === 'Escape') hide();
+    if (to === undefined) return;
+    event.preventDefault(); show(to);
+  });
+  draw(560);
+  // A altura é fixa: redesenhar na largura real não desloca o que vem depois.
+  if (typeof ResizeObserver === 'function') new ResizeObserver(([entry]) => { const width = Math.round(entry.contentRect.width); if (width > 0 && width !== W) draw(Math.max(260, width)); }).observe(plot);
+  const legend = series.length > 1 ? el('ul', { class: 'eco-legend', role: 'list' }, series.map((s, si) => el('li', {}, [el('span', { class: `eco-swatch ${color[si]}`, 'aria-hidden': 'true' }), textSpan(s.label)]))) : null;
+  return el('figure', { class: 'eco-chart' }, [plot, legend, block.note ? el('figcaption', { class: 'muted small', text: block.note }) : null]);
 }
 
 export function renderBlock(block) {
