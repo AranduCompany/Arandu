@@ -1,0 +1,110 @@
+// Propostas recebidas dentro do plano de liquidez (ARA-51): escolha no formulário e leitura do resultado. As contas vêm do servidor,
+// com o mesmo motor do plano sem proposta. A ordem é a das solicitações; a tela não destaca nem sugere proposta.
+import { el, formatDate, plural, textSpan } from '../core.js';
+import { card, errorState, field, loading, mutedText } from '../ui.js';
+import { basisTag } from './economic-blocks.js';
+import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
+import { displayPeriod } from '../../../lib/finance/display-period.mjs';
+
+const MAX = 3;
+const soft = (text) => mutedText(text, 'span');
+/** Um mês depois do corte, no mesmo dia: valor inicial do campo, visível e editável. */
+const monthLater = (asOf) => { const [y, m, d] = asOf.split('-').map(Number); return new Date(Date.UTC(y, m, Math.min(d, 28))).toISOString().slice(0, 10); };
+
+/**
+ * @param {{ load: ()=>Promise<object>, asOf: ()=>string, lastDay: ()=>string, study?: {ids:string[],received_on:string,facility_id:string,amount:string}|null }} options
+ */
+export function fundingStudy(ctx, { load, asOf, lastDay, study = null }) {
+  const chosen = new Set(study?.ids ?? []);
+  const list = el('div', { class: 'liq-offers' });
+  const on = el('input', { class: 'input', type: 'date', name: 'received_on', value: study?.received_on || monthLater(asOf()) });
+  const settles = el('select', { class: 'input', name: 'settles' }, el('option', { value: '', text: 'Nenhuma: é dívida nova' }));
+  const amount = el('input', { class: 'input', name: 'settlement', type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: 'Ex.: 400.000,00', value: study?.amount ?? '' });
+  const amountField = field({ label: 'Valor para quitar (R$)', control: amount });
+  const balance = el('span', { class: 'field-hint' });
+  amountField.append(balance);
+  const settlesField = field({ label: 'Quita uma operação atual?', control: settles });
+  const terms = el('div', { class: 'liq-offer-terms', hidden: true }, [field({ label: 'Crédito entra em', control: on, hint: 'As parcelas vencem neste dia de cada mês (1 a 28).' }), settlesField, amountField]);
+  let operations = [], read = false, wanted = study?.facility_id ?? '';
+
+  const sync = () => {
+    terms.hidden = !chosen.size;
+    on.min = asOf();
+    on.max = lastDay();
+    const full = chosen.size >= MAX;
+    for (const box of list.querySelectorAll('input[type=checkbox]')) box.disabled = box.dataset.blocked === 'true' || full && !box.checked;
+    const operation = operations.find((row) => row.facility_id === settles.value);
+    amountField.hidden = !settles.value;
+    balance.textContent = operation ? `${operation.outstanding === null ? 'Sem saldo registrado.' : `Saldo registrado em ${formatDate(operation.balance_as_of)}: ${brl(operation.outstanding)}.`} O valor de quitação vem do banco, com juros até a data e multa.` : '';
+  };
+  settles.addEventListener('change', sync);
+
+  function offer(row) {
+    const blocked = Boolean(row.problem);
+    const box = el('input', { type: 'checkbox', name: 'proposta', value: row.id, checked: chosen.has(row.id) && !blocked, dataset: { blocked: String(blocked) } });
+    if (blocked) chosen.delete(row.id);
+    box.addEventListener('change', () => { if (box.checked) chosen.add(row.id); else chosen.delete(row.id); sync(); });
+    return el('label', { class: `liq-offer${blocked ? ' is-blocked' : ''}` }, [box, el('span', { class: 'liq-offer-text' }, [
+      el('span', { class: 'liq-offer-name' }, [el('strong', { text: row.provider }), row.amount ? el('span', { class: 'num', text: brl(row.amount) }) : null].filter(Boolean)),
+      row.terms_text ? soft(row.terms_text) : null, blocked ? soft(row.problem) : null, row.recorded_by_company ? soft('Registrada pela empresa') : null].filter(Boolean))]);
+  }
+
+  async function open() {
+    if (read) return;
+    read = true;
+    list.replaceChildren(loading('Lendo as propostas recebidas…'));
+    try {
+      const answer = await load();
+      operations = answer.operations;
+      if (!answer.proposals.length) { list.replaceChildren(mutedText('Nenhuma proposta de crédito em solicitação aberta desta empresa.'), el('a', { href: ctx.href('/finance/rfqs.html'), text: 'Ver as solicitações' })); chosen.clear(); sync(); return; }
+      const groups = Map.groupBy ? Map.groupBy(answer.proposals, (row) => row.rfq_id) : answer.proposals.reduce((map, row) => map.set(row.rfq_id, [...(map.get(row.rfq_id) ?? []), row]), new Map());
+      const known = new Set(answer.proposals.map((row) => row.id));
+      for (const id of chosen) if (!known.has(id)) chosen.delete(id);
+      list.replaceChildren(...[...groups.values()].map((rows) => el('fieldset', { class: 'liq-offer-group' }, [el('legend', { text: rows[0].rfq_title }), ...rows.map(offer)])),
+        ...(answer.truncated ? [mutedText('Só as solicitações mais recentes aparecem aqui.')] : []));
+      settles.append(...operations.map((row) => el('option', { value: row.facility_id, text: row.name })));
+      if (operations.some((row) => row.facility_id === wanted)) settles.value = wanted;
+      settlesField.hidden = !operations.length;
+      sync();
+    } catch (error) { read = false; list.replaceChildren(errorState({ title: 'Não foi possível ler as propostas', error, onRetry: open })); }
+  }
+  sync();
+  return {
+    node: el('div', { class: 'liq-study' }, [mutedText(`Escolha até ${MAX} para ver o caixa com cada uma, ao lado do plano sem proposta.`), list, terms]),
+    open, count: () => chosen.size, sync,
+    read: () => (chosen.size ? { ids: [...chosen], received_on: on.value, facility_id: settles.value || (read ? '' : wanted), amount: amount.value } : null)
+  };
+}
+
+/** O caixa com cada proposta, lado a lado com o plano sem proposta. */
+export function fundingCard(ctx, plan) {
+  const { funding } = plan;
+  if (!funding) return null;
+  const computed = Boolean(plan.base);
+  const cell = (label, main, note = null, tone = '') => el('td', { class: `num ${tone}`.trim(), 'data-label': label }, [textSpan(main), note ? el('span', { class: 'cell-sub muted small', text: note }) : null].filter(Boolean));
+  const low = (outcome) => (outcome ? [brl(outcome.lowest.balance), `em ${displayPeriod(outcome.lowest.month)}`, outcome.first_negative_month ? 'is-negative' : outcome.below_minimum ? 'is-short' : ''] : ['—']);
+  const columns = ['Plano', 'Crédito', 'Parcelas da proposta', ...(computed ? ['Menor saldo', 'Saldo no fim'] : ['Dívida no período'])];
+  const outcomeCells = (outcome, total) => (computed ? [cell('Menor saldo', ...low(outcome)), cell('Saldo no fim', brl(outcome.closing), null, Number(outcome.closing) < 0 ? 'is-negative' : '')] : [cell('Dívida no período', total === null ? '—' : brl(total))]);
+  const rows = [
+    el('tr', {}, [el('td', { class: 'cell-primary', 'data-label': 'Plano', text: 'Sem proposta' }), cell('Crédito', '—'), cell('Parcelas da proposta', '—'), ...outcomeCells(plan.base, plan.known_total)]),
+    ...funding.proposals.map((row) => el('tr', {}, [
+      el('td', { class: 'cell-primary', 'data-label': 'Plano' }, [el('a', { href: ctx.href(`/finance/rfq.html?id=${encodeURIComponent(row.rfq_id)}#comparacao`), text: row.label }), el('span', { class: 'cell-sub muted small', text: row.terms_text })]),
+      cell('Crédito', brl(row.gross), row.fees === null ? 'tarifas não informadas' : Number(row.fees) ? `menos ${brl(row.fees)} de tarifas` : null),
+      cell('Parcelas da proposta', brl(row.payments_in_period), Number(row.payments_after_period) ? `mais ${brl(row.payments_after_period)} depois de ${displayPeriod(plan.months.at(-1).month)}` : `até ${formatDate(row.last_payment_on)}`),
+      ...outcomeCells(row.outcome, row.known_total)]))
+  ];
+  const assumptions = [...new Set(funding.proposals.flatMap((row) => row.assumptions))];
+  const notes = [
+    funding.settles ? `Em ${formatDate(funding.received_on)}, ${brl(funding.settles.amount)} quitam ${funding.settles.operation}; as parcelas dela depois dessa data saem do plano.` : null,
+    assumptions.length ? `Hipóteses: ${assumptions.join('; ')}.` : null,
+    'Efeito no caixa, não uma indicação: garantias, custo total e condições estão na comparação de cada solicitação.'
+  ].filter(Boolean);
+  return card({ className: 'liq-card', headingLevel: 3, title: funding.proposals.length === 1 ? 'O caixa com a proposta' : 'O caixa com cada proposta',
+    subtitle: `Crédito em ${formatDate(funding.received_on)} · cada linha supõe contratar só aquela proposta`, actions: basisTag('simulated'),
+    body: [
+      funding.proposals.length ? el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact liq-table liq-offers-table', 'aria-label': 'Caixa com cada proposta' }, [
+        el('thead', {}, el('tr', {}, columns.map((label, i) => el('th', { scope: 'col', class: i ? 'num' : '', text: label })))), el('tbody', {}, rows)])) : null,
+      funding.refused.length ? el('div', { class: 'liq-missing', role: 'note' }, [el('strong', { text: `${plural(funding.refused.length, 'proposta ficou', 'propostas ficaram')} sem cálculo:` }), el('ul', {}, funding.refused.map((row) => el('li', { text: `${row.label}: ${row.reason_text}` })))]) : null,
+      ...notes.map((note) => mutedText(note))
+    ].filter(Boolean) });
+}

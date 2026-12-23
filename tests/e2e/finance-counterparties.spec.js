@@ -107,3 +107,16 @@ test('comparação: cada proposta mostra a dívida hoje e depois; quitar uma ope
   expect(await panel.innerText()).not.toMatch(RAW);
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 });
+
+test('comparação: o plano de caixa abre com as propostas da solicitação já marcadas', async ({ page }) => {
+  await setup(page);
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  await page.getByRole('tab', { name: 'Comparação' }).click();
+  const link = page.locator('.analysis-tools').getByRole('link', { name: 'Ver no plano de caixa' });
+  await expect(link).toBeVisible();
+  const target = new URL(await link.getAttribute('href'), page.url());
+  expect(target.pathname).toBe('/finance/economic-impact.html');
+  const ids = target.searchParams.get('propostas').split(',');
+  expect(ids).toHaveLength(2);
+  expect(new Set(ids).size).toBe(2);
+});

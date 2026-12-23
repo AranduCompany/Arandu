@@ -241,7 +241,7 @@ export async function economicImpact(ctx) {
   const liquidity = lazyPanel(() => import('./liquidity-plan.js').then((m) => m.liquidityPlanPanel(ctx, {
     entityLabel: (id) => entityName(entities, id), canWrite: () => canPropose(ctx.viewer?.role), scope: sharedScope, saveRow: factorsPanel.saveRow,
     openAlternatives: () => workbench.select('alternativas', { focus: true })
-  })), ['refresh', 'reopen']);
+  })), ['refresh', 'reopen', 'study']);
   let alternativesOpen = false, liquidityOpen = false;
   // Cada tipo de cenário volta para a aba que sabe editá-lo.
   const OWN_TAB = { alternatives: ['alternativas', alternatives], liquidity: ['liquidez', liquidity] };
@@ -631,7 +631,7 @@ export async function economicImpact(ctx) {
     { id: 'guardados', label: 'Guardados', render: () => { savedOpen = true; saved.refresh(); return saved.node; } },
     { id: 'historico', label: 'Ciclo histórico', render: () => { loadEpisodes(); return pane('Um evento que aconteceu, aplicado à dívida registrada hoje. Observado, declarado, simulado e realizado aparecem separados.', ...replayBody); } },
     { id: 'monitoramento', label: 'Monitoramento', render: () => { monitorOpen = true; loadMonitor(); return el('div', { class: 'stack' }, [monitor, missions.nodes.authorization]); } }
-  ], { label: 'Tipo de análise', initial: new URLSearchParams(location.search).has('reabrir') ? 'guardados' : new URLSearchParams(location.search).has('operacao') ? 'alternativas' : new URLSearchParams(location.search).get('cenario') === 'liquidity' ? 'liquidez' : isScenarioKind(new URLSearchParams(location.search).get('cenario')) ? 'fatores' : 'juros' });
+  ], { label: 'Tipo de análise', initial: new URLSearchParams(location.search).has('reabrir') ? 'guardados' : new URLSearchParams(location.search).has('operacao') ? 'alternativas' : new URLSearchParams(location.search).get('cenario') === 'liquidity' || new URLSearchParams(location.search).has('propostas') ? 'liquidez' : isScenarioKind(new URLSearchParams(location.search).get('cenario')) ? 'fatores' : 'juros' });
   root.append(scopeBar, workbench.node, missions.nodes.list);
   journey.onEntity(entitySelect.value);
   shock.addEventListener('input', () => journey.onShock(shock.value));
@@ -651,6 +651,9 @@ export async function economicImpact(ctx) {
   // Uma operação vista em outra tela, pronta para comparar estruturas.
   const wantedOperation = entry.get('operacao');
   if (wantedOperation && uuid.test(wantedOperation) && entitySelect.value === wantedEntity) alternatives.open(wantedOperation.toLowerCase());
+  // Propostas da comparação, para ver o caixa com cada uma.
+  const wantedProposals = (entry.get('propostas') ?? '').split(',').filter((id) => uuid.test(id)).slice(0, 3).map((id) => id.toLowerCase());
+  if (wantedProposals.length && entitySelect.value) liquidity.study(wantedProposals);
   // Volta de uma investigação: as hipóteses dela já no formulário.
   const wantedSaved = entry.get('reabrir');
   if (wantedSaved && uuid.test(wantedSaved) && entitySelect.value === wantedEntity) {
