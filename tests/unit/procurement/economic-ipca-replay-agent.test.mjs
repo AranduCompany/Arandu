@@ -120,3 +120,19 @@ test('relatório executivo declara o intervalo de coleta e a divulgação não c
     sources: [{ source_id: 'series:sgs-433', label: 'IPCA', basis: 'observed', first_known_at: '2026-03-10T12:00:00.000Z', last_known_at: '2026-04-10T12:00:00.000Z', publication_history: 'unknown' }] } }] });
   assert.match(report.markdown, /coletadas entre 2026-03-10 e 2026-04-10; a data de divulgação pelo emissor não é comprovada/);
 });
+
+test('acumulado preciso é exposto com metodologia e exclui revisão posterior ao corte', async () => {
+  setup();
+  const monthly = Array.from({ length: 12 }, (_, index) => [
+    `2025-${String(index + 1).padStart(2, '0')}`, index === 0 ? '0.05' : index === 1 ? '-0.10' : '0'
+  ]);
+  store(
+    capture('2026-01-12T12:00:00.000Z', monthly),
+    capture('2026-02-02T12:00:00.000Z', [['2025-02', '0.90']])
+  );
+  const reading = await exposures('2026-01-15');
+  assert.deepEqual(reading.data.trailing_12m, {
+    value: '-0.0501', from: '2025-01', through: '2025-12', methodology: 'ipca-trailing-12m-exact-v2'
+  });
+  assert.ok(!h.state.sent.some(url => String(url).includes('sgs.433')));
+});
