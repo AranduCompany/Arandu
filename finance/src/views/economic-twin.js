@@ -12,8 +12,8 @@ import { classificationView, CLASSIFICATION_ORDER, exposureGaps, consolidatedVie
 
 // Cada aba leva à investigação do seu tema; a página de destino só prepara, criar continua sendo um clique da pessoa.
 const TAB_TOPIC = Object.freeze({
-  estrutura: { journey: 'concentration', label: 'a concentração' }, vencimentos: { journey: 'commitments', label: 'os compromissos' },
-  covenants: { journey: 'covenants', label: 'os covenants' }, custos: { journey: 'costs', label: 'os custos' },
+  estrutura: { journey: 'concentration', label: 'a concentração' }, vencimentos: { journey: 'commitments', label: 'os compromissos', simulate: ['Simular o saldo de caixa', 'liquidity'] },
+  covenants: { journey: 'covenants', label: 'os covenants', simulate: ['Simular o EBITDA', 'covenant'] }, custos: { journey: 'costs', label: 'os custos' },
   cobertura: { journey: 'diagnosis', label: 'a posição completa' }, cdi: { journey: 'exposure', label: 'a exposição' }
 });
 const GROUP_LIMIT = 12;
@@ -161,8 +161,11 @@ export async function economicTwinPage(ctx) {
   function renderActions() {
     const topic = TAB_TOPIC[tabId] ?? TAB_TOPIC.estrutura;
     const suffix = entity() ? `?${new URLSearchParams({ entidade: entity() })}` : '';
+    // Cada aba leva ao cenário que responde à pergunta dela.
+    const [simulateLabel, kind] = topic.simulate ?? ['Simular cenários', null];
+    const simulate = new URLSearchParams({ ...(entity() ? { entidade: entity() } : {}), ...(kind ? { cenario: kind } : {}) });
     actions.replaceChildren(
-      linkButton('Simular cenários', ctx.href(`/finance/economic-impact.html${suffix}`), { variant: 'primary', size: 'sm' }),
+      linkButton(simulateLabel, ctx.href(`/finance/economic-impact.html${simulate.size ? `?${simulate}` : ''}`), { variant: 'primary', size: 'sm' }),
       linkButton(`Investigar ${topic.label}`, ctx.href(startInvestigationHref({ journey: topic.journey, entity: entity() || null, asOf: asOf.value })), { size: 'sm' }),
       linkButton('Ver missões', ctx.href(`/finance/missions.html${suffix}`), { size: 'sm' })
     );

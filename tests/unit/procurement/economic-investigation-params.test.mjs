@@ -20,6 +20,7 @@ test('argumentos montados passam no esquema real da ferramenta', () => {
     compare_fx_scenarios: { rows: [{ label: 'Dólar a 6', rate: '6,00' }] },
     compare_multifactor_scenarios: { rows: [{ label: 'A', shock_pp: '1', ipca_annual_pct: '5' }, { label: 'B', shock_pp: '2', ipca_annual_pct: '6' }] },
     compare_covenant_ebitda: { covenant_title: 'Dívida líquida / EBITDA', form: 'denominator_over_ebitda', ebitda_brl: '1.000.000,00', denominator_brl: '2500000', shocks_pct: '-10; -20' },
+    project_liquidity_position: { horizon_months: '12', cash_brl: '1.000.000,00', cash_source: 'Saldo dos bancos', inflow_monthly_brl: '400.000', inflow_source: 'Orçamento aprovado', outflow_source: 'Tesouraria conferiu', cdi_shock_pp: '2' },
     compare_refinancing_alternative: { 'current.balance_brl': '100.000', 'current.monthly_rate_pct': '2', 'current.remaining_months': '12', 'current.system': 'price',
       'alternative.monthly_rate_pct': '1,5', 'alternative.term_months': '12', 'alternative.system': 'price', 'alternative.upfront_costs_brl': '1000' }
   };
@@ -37,6 +38,9 @@ test('obrigatórios ausentes e números inválidos são apontados; ausência nã
   const refi = buildArgs('compare_refinancing_alternative', { 'current.balance_brl': '100', 'current.monthly_rate_pct': '2', 'current.remaining_months': '12', 'current.system': 'price', 'alternative.monthly_rate_pct': '1', 'alternative.term_months': '12', 'alternative.system': 'sac' });
   assert.equal(refi.args.alternative.upfront_costs_brl, undefined);
   assert.equal(refi.args.settlement_fee_brl, undefined);
+  assert.deepEqual(buildArgs('project_liquidity_position', { cash_brl: '100' }).errors, ['Caixa na data de corte: informe também a fonte.']);
+  assert.match(buildArgs('project_liquidity_position', { cash_brl: '100', cash_source: 'banco' }).errors[0], /ao menos 10 letras/);
+  assert.deepEqual(buildArgs('project_liquidity_position', {}).args, {});
   assert.ok(Number.isNaN(parseDecimal('abc')));
   assert.equal(parseDecimal('1.234,56'), 1234.56);
 });

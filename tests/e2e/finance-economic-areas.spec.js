@@ -215,6 +215,7 @@ test('Visão do Twin: vencimentos por prazo, covenants, custos e cobertura da en
   await expect(ladder.getByRole('row', { name: /Acima de 365 dias/ })).toContainText('R$ 1.500.000,00');
   await ladder.getByText('Acima de 365 dias: 1 vencimento em 1 operação').click();
   await expect(ladder.getByText('(saldo no vencimento final)')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Importar cronogramas' })).toHaveAttribute('href', '/finance/portfolio.html?acao=importar-cronogramas');
   noInternals(await page.locator('#main').innerText());
   await page.getByRole('tab', { name: 'Covenants' }).click();
   const covenants = page.getByTestId('twin-covenants');
@@ -238,10 +239,12 @@ test('Visão do Twin: vencimentos por prazo, covenants, custos e cobertura da en
   await expect(page.getByRole('link', { name: 'Ver missões' })).toHaveAttribute('href', `/finance/missions.html?entidade=${ENT2}`);
   await page.getByRole('tab', { name: 'Covenants' }).click();
   await expect(page.getByText('Covenants não lidos')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Simular o EBITDA' })).toHaveAttribute('href', `/finance/economic-impact.html?entidade=${ENT2}&cenario=covenant`);
   await page.getByRole('tab', { name: 'Custos pagos' }).click();
   await expect(page.getByText('Ausência de lançamento não é custo zero.')).toBeVisible();
   await page.getByRole('tab', { name: 'Vencimentos' }).click();
   await expect(page.getByTestId('twin-unallocated')).toContainText('sem vencimento final nem cronograma registrado');
+  await expect(page.getByRole('link', { name: 'Simular o saldo de caixa' })).toHaveAttribute('href', `/finance/economic-impact.html?entidade=${ENT2}&cenario=liquidity`);
 });
 
 test('Visão do Twin: estrutura que falha mostra erro com nova tentativa, sem número', async ({ page }) => {

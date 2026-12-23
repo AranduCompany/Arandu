@@ -1455,6 +1455,9 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 .import-mapping{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:var(--s3)}
 .import-stats{display:flex;flex-wrap:wrap;gap:var(--s2);list-style:none;margin:0;padding:0}
 .import-preview td{vertical-align:top}
+.import-preview .stack-sm{justify-items:start}
+@media (min-width:760px){.import-schedule{table-layout:fixed}.import-schedule th{white-space:normal}.import-schedule th:first-child{width:104px}.import-schedule td{overflow-wrap:anywhere}.import-schedule .cell-primary{min-width:0}}
+@media (max-width:759px){.import-preview td.cell-block{display:block;text-align:left}.import-preview td.cell-block::before{display:block;margin-bottom:4px}}
 .erp-row{display:flex;justify-content:space-between;gap:var(--s3);align-items:flex-start}
 /* Condições especializadas e simulador de fiança */
 .product-terms-fields fieldset,.scenario-row{border:1px solid var(--border);border-radius:var(--r-md);padding:var(--s3);margin:0}
@@ -1642,7 +1645,7 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 .eco-next-main{display:grid;gap:var(--s1);min-width:0;flex:1 1 220px}
 .eco-verify{display:grid;gap:var(--s2);min-width:0}
 .eco-params{flex:1 1 100%;display:grid;gap:var(--s3);min-width:0}
-.eco-param-row{border:0;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:var(--s3);min-width:0}
+.eco-param-row{border:0;padding:0;margin:0;display:grid;align-content:start;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:var(--s3);min-width:0}
 .eco-param-row legend{font-weight:600;margin-bottom:var(--s2)}
 .eco-run-bar{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);flex-wrap:wrap}
 .eco-step .eco-details .eco-metrics{margin-bottom:var(--s3)}
@@ -1672,6 +1675,8 @@ a.eco-source:hover{background:var(--surface-hover)}
 .eco-chart{margin:0;display:grid;gap:var(--s2)}
 .eco-chart-svg{width:100%;height:auto;max-height:240px}
 .eco-grid{stroke:var(--border);stroke-width:1}
+.eco-zero{stroke:var(--text-muted);stroke-width:1}
+.eco-line.eco-s1{stroke-dasharray:6 4}
 .eco-axis{font-size:10px;fill:var(--text-muted)}
 .eco-line{stroke-width:2}
 .eco-s0{stroke:var(--accent);fill:var(--accent);background:var(--accent)}

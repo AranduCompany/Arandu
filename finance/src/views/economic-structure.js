@@ -2,7 +2,7 @@
 // valores, participações e folgas chegam calculados do servidor. Seção não lida mostra o motivo, nunca zero.
 
 import { el, icon, formatDate, plural, textSpan, moneyIn } from '../core.js';
-import { button, emptyState, mutedText, tag } from '../ui.js';
+import { button, emptyState, linkButton, mutedText, tag } from '../ui.js';
 import { unavailableText } from '../../../lib/finance/economic-twin-copy.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -146,7 +146,9 @@ export function ladderPanel(ctx, data) {
       c.operations_without_balance ? mutedText(`${plural(c.operations_without_balance, 'operação sem saldo utilizável não entra', 'operações sem saldo utilizável não entram')} na escada.`) : null
     ].filter(Boolean));
   });
-  return stack([mutedText('Só principal, sem juros nem correção. Onde não há cronograma declarado, o saldo inteiro aparece na data do vencimento final.'), ...sections]);
+  const guessed = s.by_currency.some(({ ladder }) => ladder && (ladder.unallocated.length || ladder.buckets.some((b) => Number(b.final_maturity_balance) > 0)));
+  return stack([mutedText('Só principal, sem juros nem correção. Onde não há cronograma declarado, o saldo inteiro aparece na data do vencimento final.'), ...sections,
+    guessed && ctx.can?.('edit_profile') ? el('div', { class: 'form-actions' }, [linkButton('Importar cronogramas', ctx.href('/finance/portfolio.html?acao=importar-cronogramas'), { size: 'sm' })]) : null]);
 }
 
 // ───────── Covenants ─────────

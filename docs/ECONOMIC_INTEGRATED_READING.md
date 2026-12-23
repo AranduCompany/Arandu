@@ -179,5 +179,11 @@ declara que a agenda fornecida cobre o mês. Qualquer obrigação presente ainda
 precisa de principal, juros e correção explícitos. O saldo
 `liquidity-declared-cash-v2` devolve fontes por mês e permanece indisponível
 quando há lacunas, entradas conflitantes ou registros inválidos. Trata-se de
-saldo sob premissas declaradas. A ferramenta do agente segue restrita à leitura
+saldo sob premissas declaradas. `get_liquidity_commitments` segue restrita à leitura
 dos compromissos registrados e não recebe premissas de saldo.
+
+`project_liquidity_position` (`lib/finance/liquidity-position.mjs`, `liquidity-position-v1`) monta essa agenda
+para a pessoa: principal e juros dos motores de CDI e IPCA, principal do cronograma nas demais operações e o
+valor mensal de juros que ela declarar para estas. A entrada mensal vale a partir do mês seguinte ao corte,
+porque o caixa declarado já contém o que entrou até a data. Operação em reais sem cronograma nem cálculo
+impede o saldo; operação em outra moeda fica fora e é nomeada.

@@ -345,9 +345,9 @@ async function factorSetup(page,{factors={cdi:1,ipca:2,usd:0,covenants:['Alavanc
     if(request.method()==='POST')calls.push({path,body:request.postDataJSON()});
     let status=200,data={};
     if(path==='economic-scenarios')data={as_of:'2026-06-30',factors};
-    if(path==='economic-scenarios/compare')data=answer;
+    if(path==='economic-scenarios/compare'||path==='economic-scenarios/combined')data=answer;
     if(path==='economic-investigations/create')data={investigation:{id:'00000000-0000-4000-8000-0000000000d1',version:1}};
-    if(path==='economic-investigations/steps'){status=stepStatus;if(status!==200)data={error:'Leitura indisponível.'};}
+    if(path==='economic-investigations/steps'){status=typeof stepStatus==='function'?stepStatus(request.postDataJSON()):stepStatus;data=status===200?{version:request.postDataJSON().version+1}:{error:'Leitura indisponível.'};}
     await route.fulfill({status,contentType:'application/json',body:JSON.stringify({ok:status===200,...data})});
   });
   return calls;
@@ -359,6 +359,7 @@ const ipcaAnswer={kind:'ipca',as_of:'2026-06-30',status:'calculated',reason:null
 test('outros fatores: IPCA calcula sem IA, mostra lacunas e fontes, e guardar refaz a conta na investigação',async({page})=>{
   const calls=await factorSetup(page,{answer:ipcaAnswer});
   await openImpact(page);
+  await page.getByLabel('Tipo de cenário').selectOption({label:'Inflação (IPCA)'});
   const form=page.getByRole('form',{name:'Cenário: Inflação (IPCA)'});
   await form.getByRole('button',{name:'Calcular cenário'}).click();
   await expect(form.getByRole('alert')).toContainText('Cenário 1: informe IPCA anual ou IPCA mensal');
@@ -402,6 +403,7 @@ test('outros fatores: sem dólar registrado não há formulário; covenant é es
 test('outros fatores: investigação criada sem a etapa não é apresentada como guardada',async({page})=>{
   await factorSetup(page,{answer:ipcaAnswer,stepStatus:503});
   await openImpact(page);
+  await page.getByLabel('Tipo de cenário').selectOption({label:'Inflação (IPCA)'});
   const form=page.getByRole('form',{name:'Cenário: Inflação (IPCA)'});
   await form.locator('[name="rows.0.ipca_annual_pct"]').fill('4');await form.locator('[name="rows.1.ipca_annual_pct"]').fill('5');
   await form.getByRole('button',{name:'Calcular cenário'}).click();
@@ -409,4 +411,113 @@ test('outros fatores: investigação criada sem a etapa não é apresentada como
   const out=page.getByTestId('scenario-result');
   await expect(out).toContainText('o cálculo não foi guardado nela');
   await expect(out).not.toContainText('Investigação guardada');
+});
+
+// ARA-51: cenário combinado. Um motor por fator no servidor; aqui, o pedido, o quadro e a gravação de cada cálculo.
+const cell=(kind,value,extra={})=>({kind,value,...extra});
+const combinedAnswer={kind:'combined',as_of:'2026-06-30',status:'calculated',
+  summary:{scenarios:['Base','Estresse','Só dólar'],rows:[
+    {id:'service_cdi',unit:'brl',cells:[cell('base','4200000.00'),cell('delta','183250.40'),cell('delta','0.00')]},
+    {id:'service_ipca',unit:'brl',cells:[cell('base','2100000.00'),cell('delta','61000.00'),cell('delta','0.00')]},
+    {id:'service_sum',unit:'brl',months:{from:'2026-07',through:'2027-06'},cells:[cell('base',null),cell('delta','201400.10'),cell('delta','0.00')]},
+    {id:'fx_balance',unit:'brl',cells:[cell('base','5000000.00'),cell('delta','1000000.00'),cell('delta','-250000.00')]},
+    {id:'covenant',unit:'ratio',title:'Alavancagem máxima',operator:'le',threshold:'3.0000',cells:[cell('ratio','2.5000',{status:'within'}),cell('ratio','3.1250',{status:'beyond'}),cell('ratio','2.5000',{status:'within'})]}]},
+  steps:[
+    {step:'rates',tool:'compare_multifactor_scenarios',args:{scenarios:[{label:'Base',shock_pp:'0'},{label:'Estresse',shock_pp:'2'}]},status:'calculated',reason:null,coverage:'partial',coverage_gaps:['Debênture B: falta a defasagem do índice'],
+      blocks:[{type:'table',title:'Efeito acumulado por horizonte',basis:'simulated',columns:[{key:'horizon',label:'Horizonte'},{key:'s1',label:'Estresse',align:'end'}],rows:[{horizon:'3 meses',s1:'R$\u00a042.000,00'}]}],
+      sources:[{source_id:'x',label:'Termos contratuais e saldos',basis:'declared',href:'/finance/portfolio.html'}]},
+    {step:'fx',tool:'compare_fx_scenarios',args:{scenarios:[{label:'Estresse',rate:'6'}]},status:'calculated',reason:null,coverage:'calculated',coverage_gaps:[],blocks:[],sources:[]},
+    {step:'ebitda',tool:'compare_covenant_ebitda',args:{covenant_title:'Alavancagem máxima'},status:'not_calculated',reason:'covenant_not_found',coverage:'none',coverage_gaps:[],blocks:[],sources:[]}]};
+const allFactors={cdi:1,ipca:2,usd:1,covenants:['Alavancagem máxima']};
+
+test('cenário combinado: um pedido com quatro fatores, quadro por natureza e uma etapa guardada por motor',async({page},info)=>{
+  const calls=await factorSetup(page,{answer:combinedAnswer,factors:allFactors});
+  await openImpact(page);
+  const form=page.getByRole('form',{name:'Cenário: Cenário combinado'});
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  await expect(form.getByRole('alert')).toContainText('Informe ao menos uma alternativa');
+  const fill=(name,value)=>form.locator(`[name="${name}"]`).fill(value);
+  await fill('alternatives.0.label','Estresse');await fill('alternatives.0.shock_pp','2');await fill('alternatives.0.rate','6');await fill('alternatives.0.ipca_annual_pct','7');
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  await expect(form.getByRole('alert')).toContainText('Informe o IPCA da base');
+  await fill('base.ipca_annual_pct','4,5');await fill('alternatives.0.ebitda_pct','-20');
+  await fill('alternatives.1.label','Só dólar');await fill('alternatives.1.shock_pct','-5');
+  await form.getByLabel('Covenant').selectOption('Alavancagem máxima');
+  await form.getByLabel('Fórmula').selectOption('denominator_over_ebitda');
+  await fill('covenant.ebitda_brl','10.000.000,00');await fill('covenant.denominator_brl','25.000.000,00');
+  expect(calls).toHaveLength(0);
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  const out=page.getByTestId('scenario-result');
+  const table=out.getByRole('table',{name:'O que muda em cada cenário'});
+  await expect(table.getByRole('row',{name:/Serviço dos contratos em CDI/})).toContainText('+R$\u00a0183.250,40');
+  await expect(table.getByRole('row',{name:/Serviço dos contratos em CDI/})).toContainText('Sem variação');
+  await expect(table.getByRole('row',{name:/Juros e inflação somados/})).toContainText('jul/2026 a jun/2027');
+  await expect(table.getByRole('row',{name:/Saldo em dólar convertido/})).toContainText('−R$\u00a0250.000,00');
+  await expect(table.getByRole('row',{name:/Alavancagem máxima/})).toContainText('3,125x Além do limite');
+  await expect(out).toContainText('as linhas não se somam');
+  await expect(out).toContainText('EBITDA e covenant: O covenant escolhido não está registrado');
+  expect(calls[0].body).toEqual({declared:{window_business_days:21,holidays:'nenhum'},scenario:{base:{ipca_annual_pct:'4,5'},
+    alternatives:[{label:'Estresse',shock_pp:'2',ipca_annual_pct:'7',rate:'6',ebitda_pct:'-20'},{label:'Só dólar',shock_pct:'-5'}],
+    covenant:{covenant_title:'Alavancagem máxima',form:'denominator_over_ebitda',ebitda_brl:'10.000.000,00',denominator_brl:'25.000.000,00'}}});
+  await out.getByText('Juros e inflação: como foi calculado').click();
+  await expect(out.getByRole('table',{name:'Efeito acumulado por horizonte'})).toContainText('R$\u00a042.000,00');
+  if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/combinado-${info.project.name}.png`});
+  await out.getByRole('button',{name:'Guardar como investigação'}).click();
+  await expect(out).toContainText('Investigação guardada');
+  // Só os cálculos feitos viram etapa, em ordem e com a versão que o servidor devolveu.
+  expect(calls.filter(c=>c.path.endsWith('/steps')).map(c=>[c.body.tool,c.body.version])).toEqual([['compare_multifactor_scenarios',1],['compare_fx_scenarios',2]]);
+  const text=await out.innerText();
+  expect(text).not.toMatch(UUID);expect(text).not.toMatch(/compare_|partial|not_persisted|\d{4}-\d{2}/);
+});
+
+test('cenário combinado: só pergunta o que a entidade tem e avisa quando guarda só parte',async({page})=>{
+  await factorSetup(page,{answer:combinedAnswer,factors:{cdi:1,ipca:0,usd:0,covenants:[]},stepStatus:body=>body.tool==='compare_fx_scenarios'?503:200});
+  await openImpact(page);
+  const form=page.getByRole('form',{name:'Cenário: Cenário combinado'});
+  await expect(form).toContainText('inflação (nenhuma operação em IPCA); câmbio (nenhuma operação em dólar); EBITDA (nenhum covenant financeiro ativo)');
+  await expect(form.locator('[name$="rate"],[name$="ipca_annual_pct"],[name$="ebitda_pct"]')).toHaveCount(0);
+  await form.locator('[name="alternatives.0.shock_pp"]').fill('1');
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  await page.getByRole('button',{name:'Guardar como investigação'}).click();
+  await expect(page.getByTestId('scenario-result')).toContainText('A investigação foi criada com 1 de 2 cálculos');
+});
+
+const liquidityAnswer={kind:'liquidity',as_of:'2026-06-30',status:'calculated',reason:null,coverage:'declared_premises',coverage_gaps:['tarifas não são projetadas'],
+  blocks:[
+    {type:'table',title:'Saldo de caixa sob as suas premissas',basis:'simulated',columns:[{key:'scenario',label:'Cenário'},{key:'lowest',label:'Menor saldo',align:'end'},{key:'when',label:'Mês do menor saldo'},{key:'closing',label:'Saldo no fim',align:'end'},{key:'negative',label:'Primeiro mês abaixo de zero'}],
+      rows:[{scenario:'Taxas atuais',lowest:'R$ 150.000,00',when:'agosto de 2026',closing:'R$ 700.000,00',negative:'Nenhum no período'},{scenario:'CDI +2 p.p.',lowest:'-R$ 20.000,00',when:'agosto de 2026',closing:'R$ 520.000,00',negative:'agosto de 2026'}]},
+    {type:'chart',title:'Saldo de caixa por mês',kind:'line',unit:'BRL',basis:'simulated',series:[{label:'Taxas atuais',points:[{x:'2026-07',y:900000},{x:'2026-08',y:150000},{x:'2026-09',y:700000}]},{label:'CDI +2 p.p.',points:[{x:'2026-07',y:840000},{x:'2026-08',y:-20000},{x:'2026-09',y:520000}]}],note:'Caixa e entradas são valores seus; o serviço da dívida vem dos registros. Não é previsão de caixa.'},
+    {type:'table',title:'Calendário da dívida em reais',basis:'simulated',columns:[{key:'month',label:'Mês'},{key:'principal',label:'Principal',align:'end'},{key:'interest',label:'Juros',align:'end'},{key:'total',label:'Total conhecido',align:'end'},{key:'balance',label:'Saldo de caixa',align:'end'}],
+      rows:[{month:'2026-07',principal:'R$ 80.000,00',interest:'R$ 20.000,00',total:'R$ 100.000,00',balance:'R$ 900.000,00'},{month:'2026-08',principal:'R$ 1.200.000,00',interest:'R$ 50.000,00',total:'R$ 1.250.000,00',balance:'R$ 150.000,00'}]},
+    {type:'callout',tone:'info',text:'Saldo sob premissas suas. Um saldo negativo não prova necessidade de captação e limite contratado não é caixa.'}],
+  sources:[{source_id:'x',label:'Calendário de liquidez',basis:'simulated',href:'/finance/portfolio.html'}]};
+
+test('liquidez: caixa só entra com a fonte, o calendário mostra o mês mais apertado e guardar refaz a conta',async({page},info)=>{
+  const calls=await factorSetup(page,{answer:liquidityAnswer});
+  // Chega pelo link da aba Vencimentos do Twin, já no tipo certo.
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=liquidity`);
+  const form=page.getByRole('form',{name:'Cenário: Liquidez'});
+  await form.locator('[name=cash_brl]').fill('1.000.000,00');
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  await expect(form.getByRole('alert')).toContainText('Caixa na data de corte: informe também a fonte.');
+  expect(calls).toHaveLength(0);
+  await form.locator('[name=horizon_months]').selectOption('12');
+  await form.locator('[name=cash_source]').fill('Saldo dos bancos em 30/06');
+  await form.locator('[name=inflow_monthly_brl]').fill('500.000,00');
+  await form.locator('[name=inflow_source]').fill('Orçamento aprovado');
+  await form.locator('[name=outflow_source]').fill('Tesouraria conferiu a lista');
+  await form.locator('[name=cdi_shock_pp]').fill('2');
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  const out=page.getByTestId('scenario-result');
+  await expect(out.getByRole('table',{name:'Saldo de caixa sob as suas premissas'})).toContainText('-R$ 20.000,00');
+  await expect(out.getByRole('img',{name:'Saldo de caixa por mês'})).toBeVisible();
+  await expect(out).toContainText('não prova necessidade de captação');
+  expect(calls[0].body.args).toEqual({horizon_months:12,cash_brl:1000000,cash_source:'Saldo dos bancos em 30/06',inflow_monthly_brl:500000,inflow_source:'Orçamento aprovado',outflow_source:'Tesouraria conferiu a lista',cdi_shock_pp:'2'});
+  const text=await out.innerText();
+  expect(text).not.toMatch(UUID);expect(text).not.toMatch(/\d{4}-\d{2}\b|project_liquidity|declared_premises/);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+  if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/liquidez-${info.project.name}.png`});
+  await out.getByRole('button',{name:'Guardar como investigação'}).click();
+  await expect(out).toContainText('Investigação guardada');
+  expect(calls.at(-1).body).toMatchObject({tool:'project_liquidity_position',args:calls[0].body.args});
 });

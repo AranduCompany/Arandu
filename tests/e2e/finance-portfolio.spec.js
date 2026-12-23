@@ -342,7 +342,7 @@ test('calendário usa pagamentos declarados e sinaliza operações sem cobertura
   await page.goto('/finance/portfolio.html');
   await expect(page.getByRole('heading', { name: 'Calendário de principal declarado' })).toBeVisible();
   await expect(page.getByText('30 de jun de 2027 · R$ 10.000,25', { exact: true })).toBeVisible();
-  await expect(page.getByText(/Operação sem cronograma.*Projeção indisponível.*vencimento na data do saldo/)).toBeVisible();
-  await expect(page.getByText(/Operação quitada.*Projeção indisponível/)).toBeVisible();
+  await expect(page.getByText(/Operação sem cronograma: projeção indisponível\. Há parcela na mesma data do saldo/)).toBeVisible();
+  await expect(page.getByText(/Operação quitada: projeção indisponível/)).toBeVisible();
   await expect(page.getByText('Operação quitada: saldo registrado de R$ 0,00.', { exact: true })).toBeVisible();
 });

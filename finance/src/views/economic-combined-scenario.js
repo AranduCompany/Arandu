@@ -1,0 +1,109 @@
+// Cenário combinado (ARA-51): juros, inflação, câmbio e EBITDA no mesmo pedido. A pessoa declara as hipóteses, o servidor
+// roda um motor por fator e devolve um quadro; esta tela só desenha. Fator sem registro na entidade não aparece no formulário.
+import { el, icon, textSpan } from '../core.js';
+import { field, tag } from '../ui.js';
+import { renderBlock, basisTag } from './economic-blocks.js';
+import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
+import { displayPeriod } from '../../../lib/finance/display-period.mjs';
+import { scenarioRefusalText } from '../../../lib/finance/economic-scenario-kinds.mjs';
+import { COMBINED_MAX_ALTERNATIVES, COMBINED_ROW_COPY, COMBINED_STEPS, combinedCalls } from '../../../lib/finance/economic-combined-scenario.mjs';
+
+const input = (name) => el('input', { class: 'input', name, type: 'text', autocomplete: 'off' });
+const select = (name, options) => el('select', { class: 'input', name }, [el('option', { value: '', text: 'Escolha' }), ...options.map(([value, text]) => el('option', { value, text }))]);
+const ABSENT = { cdi: 'juros (nenhuma operação em CDI)', ipca: 'inflação (nenhuma operação em IPCA)', usd: 'câmbio (nenhuma operação em dólar)', covenants: 'EBITDA (nenhum covenant financeiro ativo)' };
+
+/** @param {object|null} factors o que está registrado; null = ainda não consultado (mostra todos os fatores). */
+export function combinedForm(factors) {
+  const has = (key) => { const value = factors?.[key]; return value === null || value === undefined ? true : Array.isArray(value) ? value.length > 0 : value > 0; };
+  const controls = {};
+  const add = (name, label, control, extra = {}) => { controls[name] = control; return field({ label, control, optionalLabel: false, ...extra }); };
+  const alternatives = Array.from({ length: COMBINED_MAX_ALTERNATIVES }, (_, i) => {
+    const key = (name) => `alternatives.${i}.${name}`;
+    const nodes = [
+      add(key('label'), 'Nome do cenário', input(key('label'))),
+      has('cdi') && add(key('shock_pp'), 'Choque no CDI (p.p.)', input(key('shock_pp'))),
+      has('cdi') && add(key('cdi_pct'), 'ou nível do CDI (% a.a.)', input(key('cdi_pct'))),
+      has('ipca') && add(key('ipca_annual_pct'), 'IPCA anual (%)', input(key('ipca_annual_pct'))),
+      has('usd') && add(key('rate'), 'Dólar (R$ por US$)', input(key('rate'))),
+      has('usd') && add(key('shock_pct'), 'ou variação do dólar (%)', input(key('shock_pct'))),
+      has('covenants') && add(key('ebitda_pct'), 'Variação do EBITDA (%)', input(key('ebitda_pct')))
+    ].filter(Boolean);
+    controls[key('label')].value = `Alternativa ${i + 1}`;
+    return el('fieldset', { class: 'eco-param-row' }, [el('legend', { text: `Alternativa ${i + 1}${i ? ' (opcional)' : ''}` }), ...nodes]);
+  });
+  const base = el('fieldset', { class: 'eco-param-row' }, [el('legend', { text: 'Base' }),
+    el('p', { class: 'muted', text: 'Usa o CDI e o dólar publicados pelo Banco Central até a data de corte. Preencha só o que você quer variar.' }),
+    has('ipca') && add('base.ipca_annual_pct', 'IPCA anual da base (%)', input('base.ipca_annual_pct'), { hint: 'Necessário só se alguma alternativa mudar o IPCA.' })].filter(Boolean));
+  const covenants = factors?.covenants;
+  const covenant = has('covenants') ? el('fieldset', { class: 'eco-param-row impact-wide' }, [el('legend', { text: 'Covenant (só para variar o EBITDA)' }),
+    add('covenant.covenant_title', 'Covenant', Array.isArray(covenants) ? select('covenant.covenant_title', covenants.map((title) => [title, title])) : input('covenant.covenant_title')),
+    add('covenant.form', 'Fórmula', select('covenant.form', [['denominator_over_ebitda', 'Denominador ÷ EBITDA'], ['ebitda_over_denominator', 'EBITDA ÷ denominador']])),
+    add('covenant.ebitda_brl', 'EBITDA declarado (R$)', input('covenant.ebitda_brl')),
+    add('covenant.denominator_brl', 'Denominador declarado (R$)', input('covenant.denominator_brl'))]) : null;
+  const left = Object.keys(ABSENT).filter((key) => !has(key));
+  return {
+    nodes: [base, ...alternatives, covenant, left.length ? el('p', { class: 'muted impact-wide', text: `Fora deste cenário, por falta de registro: ${left.map((key) => ABSENT[key]).join('; ')}.` }) : null].filter(Boolean),
+    /** { args } para a rota combinada ou { errors } em texto. */
+    read() {
+      const scenario = { alternatives: Array.from({ length: COMBINED_MAX_ALTERNATIVES }, () => ({})) };
+      for (const [name, control] of Object.entries(controls)) {
+        const value = control.value.trim();
+        if (!value) continue;
+        const [group, a, b] = name.split('.');
+        if (group === 'alternatives') scenario.alternatives[Number(a)][b] = value;
+        else (scenario[group] ??= {})[a] = value;
+      }
+      scenario.alternatives = scenario.alternatives.filter((row) => Object.keys(row).some((key) => key !== 'label'));
+      const plan = combinedCalls(scenario);
+      return plan.errors ? { errors: plan.errors } : { args: scenario };
+    }
+  };
+}
+
+const OPERATOR = { lt: 'menor que', le: 'até', eq: 'igual a', ge: 'pelo menos', gt: 'maior que' };
+const times = (value) => `${Number(value).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}x`;
+const signed = (value) => (Number(value) === 0 ? 'Sem variação' : `${value.startsWith('-') ? '−' : '+'}${brl(value.replace('-', ''))}`);
+
+function cellNode(cell) {
+  if (cell.kind === 'ratio') {
+    if (cell.value === null) return textSpan('Não calculado');
+    return el('span', {}, [textSpan(times(cell.value)), ' ', cell.status === 'not_comparable' ? tag('Não comparável', 'neutral') : cell.status === 'within' ? tag('Dentro do limite', 'success') : tag('Além do limite', 'warning')]);
+  }
+  if (cell.value === null || cell.value === undefined) return textSpan(cell.kind === 'base' ? 'Referência' : 'Não calculado');
+  return textSpan(cell.kind === 'base' ? brl(cell.value) : signed(cell.value));
+}
+
+function summaryTable({ scenarios, rows }) {
+  const heads = scenarios.map((label, index) => (index === 0 ? `${label} (valor)` : `${label} (variação)`));
+  return el('section', { class: 'eco-block' }, [
+    el('header', { class: 'eco-block-head' }, [el('h4', { text: 'O que muda em cada cenário' }), basisTag('simulated')]),
+    el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact', 'aria-label': 'O que muda em cada cenário' }, [
+      el('thead', {}, el('tr', {}, [el('th', { scope: 'col', text: 'Efeito' }), ...heads.map((text) => el('th', { scope: 'col', class: 'num', text }))])),
+      el('tbody', {}, rows.map((row) => {
+        const copy = COMBINED_ROW_COPY[row.id];
+        const label = row.id === 'covenant' && row.title ? row.title : copy.label;
+        const nature = row.months ? `${copy.nature} (${displayPeriod(row.months.from)} a ${displayPeriod(row.months.through)})`
+          : row.threshold ? `${copy.nature}. Limite: ${OPERATOR[row.operator] ?? ''} ${times(row.threshold)}` : copy.nature;
+        return el('tr', {}, [el('td', { class: 'cell-primary' }, [el('strong', { text: label }), el('br'), el('small', { class: 'muted', text: nature })]),
+          ...row.cells.map((cell, index) => el('td', { class: 'num', 'data-label': heads[index] }, cellNode(cell)))]);
+      }))
+    ])),
+    el('p', { class: 'muted small', text: 'Cada linha é uma natureza diferente e as linhas não se somam. A coluna Base mostra o valor de partida; as outras, a diferença. No covenant, todas mostram o índice.' })
+  ]);
+}
+
+/** Quadro e detalhe por fator. */
+export function renderCombined(result) {
+  const failed = result.steps.filter((step) => step.status !== 'calculated');
+  const done = result.steps.filter((step) => step.status === 'calculated');
+  const name = (step) => COMBINED_STEPS[step.step]?.label ?? 'Fator';
+  return [
+    ...failed.map((step) => el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan(`${name(step)}: ${scenarioRefusalText(step.reason)}`)])),
+    result.summary.rows.length ? summaryTable(result.summary) : null,
+    ...done.map((step) => el('details', { class: 'eco-details' }, [
+      el('summary', { text: `${name(step)}: como foi calculado` }), ...step.blocks.map(renderBlock),
+      step.coverage_gaps.length ? el('ul', { class: 'impact-list', role: 'list', 'aria-label': 'O que ficou fora' }, step.coverage_gaps.map((text) => el('li', { text }))) : null,
+      step.sources.length ? el('ul', { class: 'impact-list', role: 'list', 'aria-label': 'Fontes' }, step.sources.slice(0, 8).map((x) => el('li', {}, [basisTag(x.basis), ' ', x.href?.startsWith('/finance/') ? el('a', { href: x.href, text: x.label }) : textSpan(x.label)]))) : null
+    ].filter(Boolean)))
+  ].filter(Boolean);
+}
