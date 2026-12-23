@@ -230,7 +230,9 @@ test('modelo indisponível: aviso real, sem resposta inventada',async({page})=>{
   await setup(page,{available:false,askStatus:503});
   await open(page);
   await expect(page.locator('#main').getByText(/Nenhum modelo de IA está habilitado/).first()).toBeVisible();
-  await expect(page.getByRole('button',{name:'Perguntar'})).toBeDisabled();
+  // Sem modelo não há a quem perguntar: o campo sai da tela em vez de ficar ali desabilitado.
+  await expect(page.getByRole('button',{name:'Perguntar'})).toBeHidden();
+  await expect(page.getByRole('textbox',{name:'Pergunta'})).toBeHidden();
   // A fila não depende do modelo: a decisão pendente segue à vista.
   await expect(page.getByTestId('center-item').filter({hasText:'Revisar a exposição ao CDI'})).toContainText('Aguardando decisão');
 });
@@ -896,4 +898,59 @@ test('Central: dado que falta é atribuído pelo painel, uma tarefa só, e a lin
   await expect(row).toContainText('Gestora Teste');
   const text=await page.locator('#main').innerText();
   expect(text).not.toMatch(UUID);expect(text).not.toMatch(ISO_TIMESTAMP);
+});
+
+// ARA-51: situação e contexto ao lado da fila. Dados SINTÉTICOS no formato de economic-twin/structure.
+const OPERATION='00000000-0000-4000-8000-0000000000f7';
+const debtStructure=(over={})=>({structure:{status:'available',ladder_status:'available',operations_total:3,
+  operations:[{facility_id:OPERATION,operation:'Capital de giro Alfa',legal_entity_id:ENT,entity:'Entidade Teste 1',institution:'Banco Alfa',contract_id:null,currency:'BRL',indexer:'cdi',indexer_label:'CDI',outstanding:'9000000.00',balance_state:'known',balance_as_of:'2026-12-14',maturity_on:'2027-10-15',schedule_state:'declared',next_due_on:'2027-01-15'},
+    {facility_id:'00000000-0000-4000-8000-0000000000f8',operation:'Linha sem saldo',legal_entity_id:ENT,entity:'Entidade Teste 1',currency:'BRL',outstanding:null,balance_state:'missing',maturity_on:null,schedule_state:'no_balance',next_due_on:null}],
+  coverage:[{id:'balance',label:'Saldo conhecido na data de corte',covered:2,total:3,missing_total:0,missing:[]}],
+  by_currency:[{currency:'BRL',operations:2,operations_without_balance:1,outstanding:'9000000.00',dimensions:{indexer:[{key:'cdi',label:'CDI',share_bps:7000},{key:'pre',label:'Prefixado',share_bps:3000}],institution:[{key:'a',label:'Banco Alfa',share_bps:7000},{key:'b',label:'Banco Beta',share_bps:3000}]},
+    ladder:{buckets:[{key:'d30',amount:'800000.00',entries_total:0,entries:[]},{key:'d90',amount:'800000.10',entries_total:1,entries:[{facility_id:OPERATION,operation:'Capital de giro Alfa',due_on:'2027-01-15',amount:'1600000.10',basis:'schedule'}]}]}},
+    {currency:'USD',operations:1,operations_without_balance:0,outstanding:'500000.00',dimensions:{indexer:[],institution:[]},ladder:{buckets:[]}}],...over},
+  covenants:{status:'available',counts:{not_measured:0},items:[{title:'Dívida líquida sobre EBITDA',contract_id:null,next:{due_on:'2027-01-31',state:'Aguardando dados'},attention:'ok',last_measurement:null}]},
+  costs:{status:'available',window:null,by_currency:[]}});
+
+test('Central: situação no topo leva à evidência e filtra a fila; compromissos abrem a operação ao lado, sem sair da tela',async({page})=>{
+  await setup(page,{structure:debtStructure(),briefingData:{...briefing,pending_decisions:[{...briefing.pending_decisions[0],legal_entity_id:ENT,entity_scope:'entity',proposed_at:new Date().toISOString()}]}});
+  await open(page);
+  const debt=page.getByTestId('brief-debt');
+  // Moedas aparecem lado a lado, nunca somadas; operação sem saldo é dita.
+  await expect(debt).toContainText('R$ 9.000.000,00');await expect(debt).toContainText('US$ 500.000,00');await expect(debt).toContainText('Saldo em 2 de 3 operações');
+  await expect(debt).toHaveAttribute('href',new RegExp(`twin\\.html\\?entidade=${ENT}#estrutura$`));
+  await expect(page.getByTestId('brief-principal')).toContainText('R$ 1.600.000,10');
+  await expect(page.getByTestId('brief-principal')).toContainText('1 operação fora da conta');
+  const decisions=page.getByTestId('brief-decisions');
+  await expect(decisions).toContainText('Todas nesta entidade');
+  await decisions.click();
+  await expect(page.getByRole('button',{name:/^Decidir/}).and(page.locator('.chip'))).toHaveAttribute('aria-pressed','true');
+  for(const item of await page.getByTestId('center-item').all())await expect(item).toHaveAttribute('data-group','decide');
+  const agenda=page.getByTestId('rail-agenda');
+  await expect(agenda.getByRole('listitem')).toHaveCount(2);
+  await expect(agenda.getByRole('listitem').nth(1)).toContainText('Covenant');
+  await expect(agenda).toContainText('Juros não entram');
+  await agenda.getByRole('button',{name:'Capital de giro Alfa'}).click();
+  const panel=page.getByRole('dialog');
+  await expect(panel).toContainText('Banco Alfa');
+  await page.keyboard.press('Escape');
+  await expect(agenda.getByRole('button',{name:'Capital de giro Alfa'})).toBeFocused();
+  await page.getByTestId('brief-changes').click();
+  const changes=page.getByTestId('rail-mudancas');
+  await expect(changes).toContainText('1 proposta nova espera decisão');
+  await expect(changes).toContainText('O monitor do CDI está pausado: mudança de taxa não aparece aqui.');
+  const text=await page.locator('#main').innerText();
+  expect(text).not.toMatch(UUID);expect(text).not.toMatch(ISO_TIMESTAMP);expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+});
+
+test('Central: estrutura não lida diz que não foi lida, sem zero; e a tela abre sem deslocar o conteúdo',async({page})=>{
+  await page.addInitScript(()=>{window.__cls=0;new PerformanceObserver((l)=>{for(const e of l.getEntries())if(!e.hadRecentInput)window.__cls+=e.value;}).observe({type:'layout-shift',buffered:true});});
+  await setup(page);
+  await open(page);
+  await expect(page.getByTestId('brief-debt')).toContainText('Não lida');
+  await expect(page.getByTestId('brief-principal')).toContainText('Não calculado');
+  await expect(page.getByTestId('rail-agenda')).toContainText('Isso não indica que não existam');
+  await expect(page.locator('.brief')).not.toContainText('R$ 0,00');
+  await page.waitForLoadState('networkidle');
+  expect(await page.evaluate(()=>window.__cls)).toBeLessThanOrEqual(0.1);
 });

@@ -20,6 +20,7 @@ import { describeLimitedAnswer } from '../../../lib/finance/economic-degraded-co
 import { materialEventSummary } from '../../../lib/finance/material-event-summary.mjs';
 import { isOperationsQueue } from './economic-operations.js';
 import { resolutionQueueCard } from './resolution-queue.js';
+import { briefPlaceholder, briefRail, briefStrip, centralBrief, railPlaceholder } from './central-brief.js';
 import { buildResolutionQueue } from '../../../lib/finance/resolution-queue.mjs';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { economicFirstSteps, economicFirstStepsProgress } from '../../../lib/finance/economic-first-steps.mjs';
@@ -104,11 +105,14 @@ const contextNote = (result) => {
 };
 
 const PAGE_TITLE = 'Central econômica';
-const PAGE_SUBTITLE = 'O que precisa de alguém, quanto está em jogo e qual é o próximo passo. Os valores vêm dos registros e dos motores de cálculo.';
+const PAGE_SUBTITLE = 'O que precisa de alguém, quanto está em jogo e qual é o próximo passo.';
 
 export async function economicCenter(ctx) {
+  // Relatório periódico da mesma entidade: página própria, sem ocupar mais um item do menu. O cabeçalho sai inteiro antes da
+  // primeira leitura, para o conteúdo não descer quando ela chega.
+  const reportLink = linkButton('Relatório executivo', ctx.href('/finance/executive-report.html'), { iconName: 'file' });
+  ctx.header({ title: PAGE_TITLE, subtitle: PAGE_SUBTITLE, actions: [reportLink] });
   const entities = await loadEntities(ctx);
-  ctx.header({ title: PAGE_TITLE, subtitle: PAGE_SUBTITLE });
   const root = el('div', { class: 'eco-center' });
   if (!entities.available || !entities.rows.length) {
     root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'layers', text: 'A análise precisa de uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.',
@@ -119,12 +123,9 @@ export async function economicCenter(ctx) {
   const org = ctx.organization.id;
   const entitySelect = economicEntitySelect(entities);
   const asOf = el('input', { class: 'input', type: 'date', name: 'as_of', max: todayIso(), value: todayIso() });
-  // Relatório periódico da mesma entidade: página própria, sem ocupar mais um item do menu.
-  const reportLink = linkButton('Relatório executivo', '/finance/executive-report.html', { iconName: 'file' });
   const syncReportLink = () => { reportLink.href = ctx.href(`/finance/executive-report.html?entidade=${encodeURIComponent(entitySelect.value)}`); };
   syncReportLink();
   entitySelect.addEventListener('change', syncReportLink);
-  ctx.header({ title: PAGE_TITLE, subtitle: PAGE_SUBTITLE, actions: [reportLink] });
   // Premissas declaradas valem para a sessão e o recorte; trocar entidade ou data as descarta.
   let declared = {};
   let scopeKey = null;
@@ -479,11 +480,12 @@ export async function economicCenter(ctx) {
   const placeholder = () => card({ title: 'Para resolver', headingLevel: 2, className: 'eco-queue is-loading', flush: true, body: [
     el('p', { class: 'sr-only', role: 'status', text: 'Carregando a situação da entidade…' }), ...Array.from({ length: 6 }, () => el('div', { class: 'res-skeleton' }, skeleton(2)))] });
   const followPlaceholder = () => el('div', { class: 'eco-follow', 'aria-hidden': 'true' });
+  const layout = (brief, main, rail, rest) => [brief, el('div', { class: 'eco-work' }, [el('div', { class: 'eco-main' }, main.filter(Boolean)), rail]), ...rest];
 
   let briefingSeq = 0;
   async function loadBriefing({ keep = false } = {}) {
     const seq = ++briefingSeq;
-    if (!keep) blocks.replaceChildren(placeholder(), followPlaceholder());
+    if (!keep) blocks.replaceChildren(...layout(briefPlaceholder(), [placeholder()], railPlaceholder(), [followPlaceholder()]));
     const scope = scopeNow();
     const query = new URLSearchParams(scope);
     const [briefing, investigations, twin, operations, structure, tasks] = await Promise.allSettled([
@@ -507,12 +509,19 @@ export async function economicCenter(ctx) {
       tasks: value(tasks)?.rows ?? null, viewer: ctx.viewer ?? {} });
     const facilities = new Map((value(structure)?.structure?.operations ?? []).map((o) => [o.facility_id, o]));
     paintSuggestions(b);
-    blocks.replaceChildren(...[
-      firstStepsBlock(entity, { twin: value(twin), investigations: rows, briefing: b }),
-      resolutionQueueCard(ctx, queue, { entity, facilities, entityLabel: (id) => entityName(entities, id), primary, onChanged: () => loadBriefing({ keep: true }) }),
-      followBlock(b, rows, entity, queue.context),
-      el('p', { class: 'muted small eco-boundary', text: `${b.boundary} Aprovar é uma decisão humana, feita na missão por quem tem permissão.` })
-    ].filter(Boolean));
+    const brief = centralBrief({ structure: value(structure), briefing: b, investigations: rows, twin: value(twin), asOf: scope.as_of });
+    const queueCard = resolutionQueueCard(ctx, queue, { entity, facilities, entityLabel: (id) => entityName(entities, id), primary, onChanged: () => loadBriefing({ keep: true }) });
+    const follow = followBlock(b, rows, entity, queue.context);
+    const rail = briefRail(ctx, brief, { entity, showGroup: queueCard.showGroup, showFollow: follow.show });
+    const showChanges = () => { const target = rail.querySelector('[data-testid="rail-mudancas"]'); target.open = true; target.scrollIntoView({ block: 'center' }); target.querySelector('.row-open')?.focus({ preventScroll: true }); };
+    const steps = firstStepsBlock(entity, { twin: value(twin), investigations: rows, briefing: b });
+    const nearlyReady = Number(steps?.dataset.done) * 2 > Number(steps?.dataset.total);
+    const deciding = queue.items.filter((i) => i.group === 'decide');
+    blocks.replaceChildren(...layout(
+      briefStrip(ctx, brief, { entity, decide: deciding.length, decideHere: deciding.filter((i) => i.entity_id === entity).length, showGroup: queueCard.showGroup, showChanges }),
+      // Enquanto quase nada está pronto, os primeiros passos vêm antes; depois da metade, a fila é que importa.
+      nearlyReady ? [queueCard, steps] : [steps, queueCard], rail,
+      [follow.node, el('p', { class: 'muted small eco-boundary', text: `${b.boundary} Os valores vêm dos registros e dos motores de cálculo. Aprovar é uma decisão humana, feita na missão por quem tem permissão.` })]));
   }
 
   // Primeiros passos: só enquanto falta algo para a Central responder sobre a dívida desta entidade. Uma linha com o próximo
@@ -525,7 +534,7 @@ export async function economicCenter(ctx) {
     const status = progress.unknown
       ? `${progress.done} de ${progress.total} passos comprovados; ${progress.unknown} não puderam ser verificados agora.`
       : `${progress.done} de ${progress.total} passos comprovados pelo que está registrado.`;
-    return el('details', { class: 'eco-first', open: progress.done === 0 && !progress.unknown }, [
+    return el('details', { class: 'eco-first', 'data-done': String(progress.done), 'data-total': String(progress.total), open: progress.done === 0 && !progress.unknown }, [
       el('summary', {}, [el('strong', { text: 'Primeiros passos' }), textSpan(status), progress.next ? mutedText(`Próximo: ${progress.next.title}.`) : null].filter(Boolean)),
       el('ol', { class: 'eco-first-steps', role: 'list' }, steps.map((step) => {
         const [label, tone] = STEP_STATE[step.state];
@@ -538,14 +547,15 @@ export async function economicCenter(ctx) {
   }
 
   // Acompanhar: o que já foi feito e observado, o que mudou no CDI, as investigações e os custos registrados.
+  const followList = (items, empty) => (items.length ? el('ul', { class: 'follow-list', role: 'list' }, items) : mutedText(empty));
   const pane = (children, action) => el('div', { class: 'eco-pane' }, [...children, action ? el('div', { class: 'form-actions' }, [action]) : null].filter(Boolean));
   function followBlock(b, rows, entity, costs) {
     const at = encodeURIComponent(entity);
     const items = [
       { id: 'resultados', label: 'Resultados', count: b.recent_results.length || null, render: () => pane([
         mutedText('Tarefa, resultado observado e benefício atribuível são coisas diferentes.'),
-        listOf(b.recent_results.map((m) => el('li', { 'data-testid': 'center-recent-result' }, [
-          missionLink(m), ' ', m.investigation_title ? mutedText(`Da investigação "${m.investigation_title}". `) : null, mutedText(missionResultSummary(m)), reviewNote(m)
+        followList(b.recent_results.map((m) => el('li', { 'data-testid': 'center-recent-result' }, [
+          el('div', { class: 'follow-main' }, [missionLink(m), m.investigation_title ? mutedText(`Da investigação "${m.investigation_title}".`) : null, mutedText(missionResultSummary(m))].filter(Boolean)), reviewNote(m)
         ].filter(Boolean))), 'Nenhuma missão concluída ainda.')], areaLink(`/finance/missions.html?entidade=${at}`, 'Abrir Missões')) },
       { id: 'cdi', label: 'Mudanças do CDI', count: b.material_events.length || null, render: () => pane([
         b.monitor.note ? el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan(b.monitor.note)]) : mutedText('Monitor do CDI ativo para esta entidade.'),
@@ -554,18 +564,19 @@ export async function economicCenter(ctx) {
           eventImpactNote(e), eventDispositionNote(e.disposition), eventInvestigationNote(e)].filter(Boolean))), 'Nenhum evento material registrado.')], areaLink(`/finance/economic-impact.html?entidade=${at}`, 'Simular um cenário')) },
       { id: 'investigacoes', label: 'Investigações', count: rows?.length || null, render: () => pane([
         rows === null ? mutedText('Não foi possível consultar as investigações desta entidade. Isso não indica que não existam.')
-          : listOf(rows.slice(0, 6).map((row) => {
+          : followList(rows.slice(0, 6).map((row) => {
             const href = investigationHref({ id: row.id, legal_entity_id: entity });
             const [label, tone] = stateLabel(row.state);
-            return el('li', { 'data-testid': 'center-investigation' }, [href ? el('a', { href, text: row.title }) : textSpan(row.title), ' ', tag(label, tone), ' ',
-              mutedText(`corte em ${formatDate(row.as_of)} · atualizada em ${formatDateTime(row.updated_at)}`)]);
+            return el('li', { 'data-testid': 'center-investigation' }, [
+              el('div', { class: 'follow-main' }, [href ? el('a', { href, text: row.title }) : textSpan(row.title), mutedText(`Corte em ${formatDate(row.as_of)} · atualizada em ${formatDateTime(row.updated_at)}`)]), tag(label, tone)]);
           }), 'Nenhuma investigação registrada para esta entidade.')], areaLink(`/finance/investigations.html?entidade=${at}`, 'Ver todas')) },
       ...(costs.length ? [{ id: 'custos', label: 'Custos registrados', count: costs.length, render: () => pane([
         listOf(costs.map((f) => el('li', { 'data-testid': 'center-fact' }, [el('strong', { text: `${f.title}: ${f.value}` }), ' ', mutedText(`${f.basis === 'observed' ? 'Observado' : 'Declarado'}. ${f.detail}`), ' ',
           button('Investigar', { size: 'sm', onClick: () => { toAgent(); investigateFact(f); } })])), '')], areaLink(`/finance/twin.html?entidade=${at}#custos`, 'Custos no Twin')) }] : [])
     ];
-    return el('section', { class: 'eco-follow', 'aria-labelledby': 'eco-follow-title' }, [el('h2', { class: 'card-title', id: 'eco-follow-title', text: 'Acompanhar' }),
-      tabs(items, { label: 'Acompanhar' }).node]);
+    const view = tabs(items, { label: 'Acompanhar' });
+    const node = el('section', { class: 'eco-follow', 'aria-labelledby': 'eco-follow-title' }, [el('h2', { class: 'card-title', id: 'eco-follow-title', text: 'Acompanhar' }), view.node]);
+    return { node, show: (id) => { view.select(id, { push: false }); node.scrollIntoView({ block: 'start' }); node.querySelector('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true }); } };
   }
 
   // O que mudou e onde pesa: taxa antes e depois e operações atingidas, como o monitor gravou.
@@ -591,13 +602,13 @@ export async function economicCenter(ctx) {
   async function loadStatus() {
     try {
       availability = await ctx.api(`economic-agent/status?organization_id=${encodeURIComponent(org)}`);
-      status.replaceChildren(availability.available
-        ? el('p', { class: 'callout callout-info compact' }, [icon('info', { size: 14 }), textSpan(availability.notice)])
-        : el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan(availability.notice)]),
-        el('p', { class: 'muted small', role: 'note', text: availability.available
+      const on = availability.available;
+      status.replaceChildren(el('div', { class: `callout ${on ? 'callout-info' : 'callout-warning'} compact` }, [icon(on ? 'info' : 'alert', { size: 14 }), el('div', {}, [el('p', { text: availability.notice }),
+        el('p', { class: 'muted small', role: 'note', text: on
           ? 'Investigações determinísticas: disponíveis. Interpretação assistida por IA: disponível.'
-          : 'Investigações determinísticas: disponíveis, sem IA (os trabalhos completos abrem como investigação salva). Interpretação assistida por IA: indisponível.' }));
-      send.disabled = !availability.available;
+          : 'Investigações determinísticas: disponíveis, sem IA (os trabalhos completos abrem como investigação salva). Interpretação assistida por IA: indisponível.' })])]));
+      // Sem modelo não há a quem perguntar: o campo e o comparador que só monta a pergunta saem da tela.
+      send.disabled = !on; form.hidden = !on; scenarios.hidden = !on; chat.classList.toggle('is-offline', !on);
       if (modelOff()) suggestions.replaceChildren();
       thread.querySelector('.eco-intro')?.replaceWith(intro());
     } catch { status.replaceChildren(el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan('Não foi possível verificar se a análise com IA está disponível.')])); }
@@ -609,7 +620,8 @@ export async function economicCenter(ctx) {
   entitySelect.addEventListener('change', syncScope); asOf.addEventListener('change', syncScope);
 
   // Duas visões da mesma análise: a conversa (nada é guardado) e as investigações salvas (cada etapa é gravada no servidor).
-  const chat = el('div', { class: 'eco-chat' }, [status, premisesPanel(), scenarioPanel(), thread, reportBar, form]);
+  const scenarios = scenarioPanel();
+  const chat = el('div', { class: 'eco-chat' }, [status, el('div', { class: 'eco-declare' }, [premisesPanel(), scenarios]), thread, reportBar, form]);
   const saved = investigationsPanel({ ctx, scope: scopeNow, declared: () => declared });
   saved.node.hidden = true;
   const modeButtons = {
@@ -637,7 +649,7 @@ export async function economicCenter(ctx) {
     saved.node
   ]);
   root.append(
-    el('div', { class: 'eco-scope' }, [field({ label: 'Entidade', control: entitySelect }), field({ label: 'Data de corte', control: asOf, hint: 'A análise usa só o que se sabia nesta data.' })]),
+    el('div', { class: 'eco-scope' }, [field({ label: 'Entidade', control: entitySelect }), field({ label: 'Data de corte', control: asOf }), el('p', { class: 'muted small', text: 'A análise usa só o que se sabia nesta data.' })]),
     el('section', { class: 'eco-command-grid', 'aria-label': 'Centro de comando' }, [blocks]),
     agentSection
   );

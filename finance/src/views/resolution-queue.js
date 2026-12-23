@@ -144,10 +144,21 @@ export function resolutionQueueCard(ctx, queue, { entity, facilities, entityLabe
   const next = queue.scheduled ? `Próxima reavaliação prevista para ${formatDate(queue.scheduled.on)} em ${entityLabel(queue.scheduled.legal_entity_id).replace(/\.$/, '')}.` : null;
   const running = queue.running ? `${plural(queue.running, 'missão está sendo executada', 'missões estão sendo executadas')} agora.` : null;
   const subtitle = queue.items.length ? `${plural(queue.items.length, 'item', 'itens')} nos registros${queue.other_entities ? `, ${queue.other_entities} de outras entidades` : ''}. O que está parado ou vencendo vem primeiro.` : null;
-  return card({ title: 'Para resolver', subtitle, headingLevel: 2, className: 'eco-queue', flush: true, body: [
+  const node = card({ title: 'Para resolver', subtitle, headingLevel: 2, className: 'eco-queue', flush: true, body: [
     queue.items.length > 1 ? el('div', { class: 'res-filters' }, [el('div', { class: 'chips', role: 'group', 'aria-label': 'Filtrar por tipo de ação' }, chips.map((c) => c.node)), scopeToggle].filter(Boolean)) : null,
     list, empty, el('div', { class: 'res-foot' }, [more]),
     next || running ? el('p', { class: 'res-note muted small', text: [running, next].filter(Boolean).join(' ') }) : null,
     queue.unread.length ? el('div', { class: 'callout callout-warning compact', 'data-testid': 'center-unread' }, [icon('alert', { size: 14 }), el('div', {}, queue.unread.map((text) => el('p', { text })))]) : null
   ].filter(Boolean) });
+  // A situação no topo leva à mesma fila, já filtrada; o foco vai junto para quem usa teclado.
+  node.showGroup = (key) => {
+    const chip = chips.find((c) => c.key === key && c.node.isConnected);
+    onlyEntity = false;
+    const box = scopeToggle?.querySelector('input');
+    if (box) box.checked = false;
+    filter = chip ? key : null; shown = PAGE; draw();
+    node.scrollIntoView({ block: 'start' });
+    (chip?.node ?? list.querySelector('.res-title'))?.focus({ preventScroll: true });
+  };
+  return node;
 }
