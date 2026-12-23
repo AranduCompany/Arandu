@@ -53,10 +53,19 @@ Origem até 100 caracteres, letras/números e ` ._:/-`; não incluir segredos.
 
 CSV aceita campos entre aspas, escape de aspas e quebras dentro do campo;
 `line` é o número ordinal do registro, não a linha física em CSV multiline.
-Valores decimais sem separador de milhar; vírgula ou ponto decimal, sem coerção
-de texto desconhecido para zero. Moeda é código, período deve estar encerrado.
-Colunas extras não mapeadas não são importadas. Linhas totalmente vazias são
-ignoradas. Não reconhecer automaticamente datas seriais do Excel.
+Por padrão, valores decimais usam ponto ou vírgula decimal, sem agrupamento de
+milhares. Em prévia e confirmação de CSV, `"number_format":"pt-BR"` habilita
+agrupamento por ponto em blocos de três e usa vírgula decimal. Por exemplo,
+`1.234,56` representa `1234.56` e `1.234` representa `1234` quando o
+formato foi declarado. Se o delimitador do CSV for vírgula, coloque entre
+aspas os valores que contêm vírgula. Linhas com valores além das colunas do
+cabeçalho são inválidas. O formato é explícito, retornado na prévia e vinculado
+ao fingerprint; a confirmação precisa repeti-lo. Valores cuja precisão seria
+perdida são recusados linha a linha, sem coerção para zero.
+
+Moeda é código, período deve estar encerrado. Colunas extras do cabeçalho
+sem mapeamento não são importadas. Linhas totalmente vazias são ignoradas.
+Não reconhecer automaticamente datas seriais do Excel.
 
 XLSX reutiliza o leitor ZIP/XML existente, com colunas esparsas preservadas,
 limites de expansão e recusa de fórmulas/caches de fórmula. Primeira planilha na
