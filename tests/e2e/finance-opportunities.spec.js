@@ -61,17 +61,18 @@ test('detalhe com regra e histórico; revisão com revisor; RFQ só com confirma
   const calls = await setup(page);
   await page.goto(`/finance/opportunities.html?id=${O1}`);
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByText(/Por que disparou: Aviso prévio em 16\/03\/2026/)).toBeVisible();
-  await expect(dialog.getByText(/Regra v2: Antecedência \(dias\) 30/)).toBeVisible();
+  await expect(dialog.getByText(/^Aviso prévio em 16\/03\/2026/).first()).toBeVisible();
+  await expect(dialog.getByText(/Antecedência \(dias\): 30.*Versão 2\./)).toBeVisible();
   await expect(dialog.getByText(/sugestão de trabalho, sem execução automática/)).toBeVisible();
-  await expect(dialog.getByRole('link', { name: 'Abrir contrato' })).toHaveAttribute('href', '/finance/contracts.html');
+  await expect(dialog.getByRole('link', { name: 'Abrir contrato' })).toHaveAttribute('href', /^\/finance\/contracts\.html\?abrir=contrato#contract-/);
+  expect(await dialog.innerText()).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-|\d{4}-\d{2}-\d{2}|undefined|null|_/);
   await dialog.getByRole('button', { name: 'Iniciar revisão' }).click();
   const form = page.getByRole('dialog').last();
   await form.getByLabel(/^Revisor/).selectOption(U2);
   await form.getByRole('button', { name: 'Registrar', exact: true }).click();
   await expect.poll(() => calls.find((c) => c.path === 'opportunities/transition')?.body).toMatchObject({ opportunity_id: O1, expected_status: 'open', to_status: 'under_review', reviewer_id: U2 });
   await page.goto(`/finance/opportunities.html?id=${O1}`);
-  await page.getByRole('dialog').getByRole('button', { name: 'Criar rascunho de RFQ' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Criar rascunho de solicitação' }).click();
   const rfq = page.getByRole('dialog').last();
   await rfq.getByRole('button', { name: 'Registrar', exact: true }).click();
   expect(calls.some((c) => c.path === 'opportunities/rfq')).toBe(false);
@@ -83,7 +84,7 @@ test('detalhe com regra e histórico; revisão com revisor; RFQ só com confirma
 test('viewer lê sem ações materiais nem configuração de regra', async ({ page }) => {
   await setup(page, { role: 'viewer' });
   await page.goto(`/finance/opportunities.html?id=${O1}`);
-  await expect(page.getByRole('dialog').getByText(/Por que disparou/)).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Por que este sinal existe' })).toBeVisible();
   await expect(page.getByRole('dialog').getByRole('button')).toHaveCount(1);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Configurar regra' })).toHaveCount(0);

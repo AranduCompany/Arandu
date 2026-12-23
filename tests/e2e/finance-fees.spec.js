@@ -64,9 +64,10 @@ test('tarifas por moeda, comparação segura, filtros no servidor e detalhe rast
   expect(calls.filter((c) => c.path === 'fees').at(-1).query.category).toBe('transfers');
   await page.getByRole('button', { name: 'Detalhe' }).first().click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByText(/Referência: tarifa v1 \(contrato v1\)/)).toBeVisible();
-  await expect(dialog.getByText(/Fórmula v1: observed_amount - contracted_reference/)).toBeVisible();
-  await expect(dialog.getByText(/Fonte: Extrato bancário · STATEMENT-03/)).toBeVisible();
+  await expect(dialog.getByText(/^Tarifa v1, contrato v1/)).toBeVisible();
+  await expect(dialog.getByText(/^Observado menos contratado, em centavos/)).toBeVisible();
+  await expect(dialog.getByText(/^Extrato bancário: STATEMENT-03/)).toBeVisible();
+  expect(await dialog.innerText()).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-|\d{4}-\d{2}-\d{2}|undefined|null|_|\{/);
   await expect(dialog.getByText(/Revisão iniciada pela tesouraria/)).toBeVisible();
   for (const banned of [/cobrança indevida/i, /erro do banco/i, /fraude/i]) await expect(page.getByText(banned)).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);

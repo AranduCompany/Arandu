@@ -42,7 +42,7 @@ const RADAR_STATUSES = ['open', 'acknowledged', 'under_review'];
  * fila. Não recalcula nada: título, motivo, prazo, ação e estado vêm prontos.
  */
 export function radarWorkItems(rows = [], { providerId = null, providerName = null, providers = [] } = {}) {
-  return rows.map(({ id, cells = [], status, context = null }) => {
+  return rows.map(({ id, note = null, cells = [], status, context = null }) => {
     const [type, why, deadline, action, state] = cells;
     const pid = context?.provider_id || providerId;
     const overdue = context ? context.overdue : String(deadline || '').includes('(vencido)');
@@ -51,7 +51,7 @@ export function radarWorkItems(rows = [], { providerId = null, providerName = nu
       providerId: pid, providerIds: pid ? [pid] : null, providerName: (pid && providers.find((row) => row.id === pid)?.name) || (pid === providerId ? providerName : null),
       // Com `context` a entidade é a da fonte (null = grupo); sem ele, desconhecida.
       entityId: context ? context.legal_entity_id : null, entityUnknown: !context, signalNoProvider: Boolean(context) && !pid, category: null, title: type || 'Sinal registrado',
-      detail: `${why || 'Fato registrado pela regra.'}${deadline && deadline !== '—' ? ` Prazo: ${deadline}.` : ' Sem prazo registrado.'}`,
+      detail: `${note ? `${note}. ` : ''}${why || 'Fato registrado pela regra.'}${deadline && deadline !== '—' ? ` Prazo: ${deadline}.` : ' Sem prazo registrado.'}`,
       due: context?.deadline || null, who: null, role: 'sinal', actor: 'manage', href: `/finance/opportunities.html?id=${encodeURIComponent(id)}`, cta: action ? `Ver sinal: ${action.toLowerCase()}` : 'Ver sinal',
       sourceHref: internalPath(context?.source_href), linkedRfqHref: context?.linked_rfq_id ? `/finance/rfq.html?id=${encodeURIComponent(context.linked_rfq_id)}` : null,
       source: `Regra de oportunidade configurada pela sua empresa · estado: ${state || 'não informado'}. Ação possível é sugestão para uma pessoa avaliar, não decisão.` };
