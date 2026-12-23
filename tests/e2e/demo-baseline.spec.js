@@ -4,6 +4,7 @@
 // que devolve o responsável original e cancela a tarefa que cria.
 import { test, expect } from '@playwright/test';
 import { watchBrowserProblems } from './helpers/browser-problems.mjs';
+import { openContract } from './helpers/contract-list.js';
 
 const PASSWORD = process.env.ARANDU_DEMO_PASSWORD;
 const PEOPLE = {
@@ -178,7 +179,7 @@ test('pós-contrato: implantação → covenants → performance → spend → q
   // Do contrato à implantação: a página diz de qual contrato a pessoa veio, que o
   // recorte é o próprio contrato (contract_id, #211) e a devolve ao cartão.
   await open('/finance/contracts.html', 'Contratos e renovações');
-  await page.locator('.contract-card', { hasText: 'Lumina Pay' }).getByRole('link', { name: 'Implantação deste contrato' }).click();
+  await (await openContract(page, 'Lumina Pay')).getByRole('link', { name: 'Implantação deste contrato' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Implantação pós-award');
   const origin = page.getByRole('complementary', { name: 'Contrato de origem' });
   await expect(origin).toContainText('com Lumina Pay');
