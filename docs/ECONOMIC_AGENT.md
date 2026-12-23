@@ -66,7 +66,7 @@ Sem cobertura (retorna "sem cobertura", não é anunciado como disponível): cov
 | Câmbio (USD/BRL) | Parcial: `compare_fx_scenarios` traduz saldo e principal futuro em USD sob taxa declarada (`fx-translation-v1`); sem juros em dólar, hedge nem serviço total em USD |
 | Serviço futuro da dívida | Parcial: `get_projected_debt_service` compõe os motores de CDI e IPCA e o principal declarado, por mês, trimestre e ano-calendário (período marcado como parcial quando começa antes do corte ou o horizonte o corta), com o maior mês. Correção capitalizada informativa, nunca somada; só BRL; tarifas não projetadas; corte passado indisponível |
 | Compromissos e liquidez | Parcial: `get_liquidity_commitments` mostra compromissos registrados por mês; posição de caixa só com caixa, entradas e obrigações declarados; limite de linha não é disponibilidade |
-| Cenários compostos | Parcial: `compare_composite_scenarios` organiza CDI, IPCA, câmbio e EBITDA por natureza, sem total entre canais |
+| Cenários compostos | Parcial: `compare_composite_scenarios` organiza CDI, IPCA, câmbio e EBITDA por natureza, sem total entre canais; a página Cenários usa as mesmas três ferramentas em `POST economic-scenarios/combined` |
 | Focus, estrutura a termo, indicadores de crédito | Indisponível: dependem de captura do Codex; PTAX e dólar só como observação |
 | Persistência de análises e auditoria | Parcial: investigações salvas (`docs/supabase-financial-economic-investigations.sql`, ARA-31) gravam cada etapa executada e atestada pelo servidor, com premissas versionadas, cobertura, fontes, metodologias e hash. A migration está no código e no CI; **não foi aplicada em ambiente hospedado** |
 
@@ -129,7 +129,13 @@ Quando a soma é válida, `data.aggregation` retorna
 e, por cenário, as diferenças `cdi_delta`, `ipca_delta` e `total_delta` como valores
 decimais em texto. As diferenças usam o primeiro cenário como base. Se a
 interação não puder ser agregada, `data.aggregation` é nulo e as limitações
-constam da cobertura.
+constam da cobertura. `data.channel_values` traz o serviço e a diferença de cada
+canal no prazo inteiro.
+
+O bloco "Efeito acumulado por horizonte" acumula essas mesmas diferenças mensais em
+3, 6, 12, 24 e 36 meses e no período inteiro conhecido (`lib/finance/multifactor-window.mjs`).
+Usa a soma quando ela é válida; senão, cada canal separado. Um horizonte que passa do
+último vencimento conhecido não aparece.
 
 ### Escala: o que foi medido e o que fica declarado
 
