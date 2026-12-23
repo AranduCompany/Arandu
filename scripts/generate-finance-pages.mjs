@@ -36,7 +36,7 @@ export const PAGES = [
   // sandboxExcluded: a leitura chama a API real de impacto; o sandbox legado /demo não a espelha.
   // sandboxExcluded: depende da API do agente e dos motores reais; o sandbox legado /demo não a espelha.
   { path: 'finance/economic-center.html', view: 'economicCenter', audience: 'company', title: 'Central econômica', h1: 'Central econômica', description: 'O que mudou na economia e na empresa, o que pede decisão e o que já foi feito, com fontes e cobertura de cada análise.', sandboxExcluded: true },
-  { path: 'finance/economic-impact.html', view: 'economicImpact', audience: 'company', title: 'Impacto econômico', h1: 'Impacto econômico da dívida', description: 'Quanto um choque no CDI mudaria o serviço da dívida DI, com premissas declaradas e a data de coleta de cada dado. Estimativa, não valor contratual.', sandboxExcluded: true },
+  { path: 'finance/economic-impact.html', view: 'economicImpact', audience: 'company', title: 'Impacto econômico', h1: 'Impacto econômico da dívida', description: 'Quanto juros, inflação, câmbio, EBITDA e condições de crédito mudariam a dívida, com premissas declaradas e a data de coleta de cada dado. Estimativa, não valor contratual.', sandboxExcluded: true },
   // sandboxExcluded: as duas áreas leem as APIs reais de investigações e missões; o sandbox legado /demo não as espelha.
   // sandboxExcluded: lê o snapshot real do Twin (economic-twin/di-exposures); o sandbox legado /demo não o espelha.
   { path: 'finance/twin.html', view: 'economicTwin', audience: 'company', title: 'Visão do Twin', h1: 'Visão do Digital Twin', description: 'O que a empresa tem registrado, por entidade e operação, com a origem de cada dado e o que falta para calcular.', sandboxExcluded: true },

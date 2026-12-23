@@ -8,6 +8,7 @@ import { card, button, linkButton, field, emptyState, errorState, loading, onSub
 import { loadEntities, entityName } from './entities.js';
 import { missionPanel } from './economic-missions.js';
 import { scenarioJourneyPanel } from './economic-scenario-journey.js';
+import { scenarioFactorsPanel } from './economic-scenarios.js';
 import { canPropose } from '../../../lib/finance/economic-mission-copy.mjs';
 import {
   IMPACT_BOUNDARY, CALCULATION_COPY, PREMISE_SYSTEMS, baselineReasonText, exposureReasonText, covenantReasonText,
@@ -44,7 +45,7 @@ export async function economicImpact(ctx) {
   const entities = await loadEntities(ctx);
   ctx.header({
     title: 'Impacto econômico da dívida',
-    subtitle: 'Quanto um choque no CDI mudaria o serviço da dívida DI. Estimativa sob premissas declaradas, com a data de coleta de cada dado.',
+    subtitle: 'Quanto juros, inflação, câmbio e outras hipóteses mudariam a dívida. Estimativa sob premissas declaradas, com a data de coleta de cada dado.',
     actions: [linkButton('Aprofundar com IA', `/finance/economic-center.html?pergunta=${encodeURIComponent('Compare cenários de CDI para os próximos 12 meses e identifique os contratos mais sensíveis.')}`, { iconName: 'sparkles' })]
   });
   const root = el('div', { class: 'stack economic-impact' });
@@ -210,6 +211,21 @@ export async function economicImpact(ctx) {
     compareOut.replaceChildren(comparisonTable(rows, base, Boolean(declared.premises)));
   }
   onSubmit(compareForm, (event) => { event.preventDefault(); return compare(); });
+
+  // Outros fatores: mesmo recorte, janela, feriados e premissas da leitura de CDI.
+  const factorsPanel = scenarioFactorsPanel(ctx, {
+    entityLabel: (id) => entityName(entities, id), canWrite: () => canPropose(ctx.viewer?.role),
+    scope() {
+      const base = readBase();
+      const errors = base.ok ? [] : base.errors.filter((text) => !text.startsWith('Choque'));
+      if (errors.length) return { ok: false, errors, entity: entitySelect.value, asOf: asOf.value };
+      const window = windowFromForm(windowDays.value).value, declaredHolidays = holidaysText(holidays.value).value;
+      const same = `${entitySelect.value}|${asOf.value}` === premisesKey && Object.keys(premises).length;
+      return { ok: true, entity: entitySelect.value, asOf: asOf.value, declared: { window_business_days: window, holidays: declaredHolidays, ...(same ? { premises } : {}) } };
+    }
+  });
+  entitySelect.addEventListener('change', () => factorsPanel.refresh());
+  asOf.addEventListener('change', () => factorsPanel.refresh());
 
   function comparisonTable(rows, base, withPremises) {
     const cell = (text, label) => [text, { 'data-label': label }];
@@ -553,6 +569,7 @@ export async function economicImpact(ctx) {
     card({ title: 'Recorte da leitura', subtitle: 'Escolha a entidade, a data de corte e o choque. Calcular não grava dados. Propor uma missão grava.', body: [form] }),
     card({ title: 'Replay de um ciclo histórico do CDI', subtitle: 'Um evento que aconteceu, aplicado à dívida registrada hoje. Observado, declarado, simulado e realizado aparecem separados.', body: replayBody }),
     card({ title: 'Comparar choques', subtitle: 'Vários choques lado a lado, com o recorte acima. Sem modelo de IA: os valores vêm do mesmo motor da leitura.', body: [compareForm, compareOut] }),
+    factorsPanel.node,
     journey.node, missions.queue, monitor, results, ...missions.nodes
   );
   journey.onEntity(entitySelect.value);
@@ -568,6 +585,7 @@ export async function economicImpact(ctx) {
   if (wantedEntity && [...entitySelect.options].some((o) => o.value === wantedEntity)) entitySelect.value = wantedEntity;
   if (wantedMission && uuid.test(wantedMission) && entitySelect.value === wantedEntity) missions.openRequested(entitySelect.value, wantedMission.toLowerCase());
   else missions.onEntity(entitySelect.value);
+  factorsPanel.refresh();
   results.replaceChildren(mutedText('Escolha o recorte e calcule para ver o impacto no serviço da dívida.'));
   return root;
 }

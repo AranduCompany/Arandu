@@ -335,3 +335,78 @@ test('replay histórico: fonte oficial indisponível não vira choque nem cálcu
   await expect(main.locator('input[name="shock_pp"]')).not.toHaveValue(/11/);
   expect(posts).toHaveLength(0);
 });
+
+// ARA-51: outros fatores sem IA. A forma dos blocos é a do servidor; valores SINTÉTICOS.
+async function factorSetup(page,{factors={cdi:1,ipca:2,usd:0,covenants:['Alavancagem máxima']},answer,stepStatus=200}={}){
+  await setup(page,{responder:()=>calculated});
+  const calls=[];
+  await page.route(/\/api\/finance\/economic-(scenarios|investigations)/,async route=>{
+    const request=route.request();const path=new URL(request.url()).pathname.replace('/api/finance/','');
+    if(request.method()==='POST')calls.push({path,body:request.postDataJSON()});
+    let status=200,data={};
+    if(path==='economic-scenarios')data={as_of:'2026-06-30',factors};
+    if(path==='economic-scenarios/compare')data=answer;
+    if(path==='economic-investigations/create')data={investigation:{id:'00000000-0000-4000-8000-0000000000d1',version:1}};
+    if(path==='economic-investigations/steps'){status=stepStatus;if(status!==200)data={error:'Leitura indisponível.'};}
+    await route.fulfill({status,contentType:'application/json',body:JSON.stringify({ok:status===200,...data})});
+  });
+  return calls;
+}
+const ipcaAnswer={kind:'ipca',as_of:'2026-06-30',status:'calculated',reason:null,coverage:'partial',coverage_gaps:['Debênture B: falta a defasagem do índice'],
+  blocks:[{type:'table',title:'Comparação de cenários de IPCA',basis:'simulated',columns:[{key:'scenario',label:'Cenário'},{key:'service',label:'Serviço total',align:'end'},{key:'delta',label:'Variação do serviço vs. base',align:'end'}],rows:[{scenario:'Base',service:'R$ 100.000,00',delta:'Base'},{scenario:'Alternativa',service:'R$ 104.000,00',delta:'R$ 4.000,00'}]}],
+  sources:[{source_id:'x',label:'Termos contratuais e saldos',basis:'declared',href:'/finance/portfolio.html'}]};
+
+test('outros fatores: IPCA calcula sem IA, mostra lacunas e fontes, e guardar refaz a conta na investigação',async({page})=>{
+  const calls=await factorSetup(page,{answer:ipcaAnswer});
+  await openImpact(page);
+  const form=page.getByRole('form',{name:'Cenário: Inflação (IPCA)'});
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  await expect(form.getByRole('alert')).toContainText('Cenário 1: informe IPCA anual ou IPCA mensal');
+  expect(calls).toHaveLength(0);
+  await form.locator('[name="rows.0.ipca_annual_pct"]').fill('4,5');
+  await form.locator('[name="rows.1.ipca_annual_pct"]').fill('7');
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  const out=page.getByTestId('scenario-result');
+  await expect(out.getByRole('table',{name:'Comparação de cenários de IPCA'})).toContainText('R$ 4.000,00');
+  await expect(out).toContainText('nada foi gravado');
+  await expect(out).toContainText('O que ficou fora (1)');
+  expect(calls[0].body).toEqual({kind:'ipca',args:{scenarios:[{label:'Base',ipca_annual_pct:'4,5'},{label:'Alternativa',ipca_annual_pct:'7'}]},declared:{window_business_days:21,holidays:'nenhum'}});
+  await out.getByRole('button',{name:'Guardar como investigação'}).click();
+  await expect(out).toContainText('Investigação guardada');
+  await expect(out.getByRole('link',{name:'Abrir a investigação'})).toHaveAttribute('href',/investigations\.html\?entidade=.*&investigacao=/);
+  expect(calls.at(-1).body).toMatchObject({tool:'compare_ipca_scenarios',version:1,args:calls[0].body.args});
+  const text=await out.innerText();
+  expect(text).not.toMatch(UUID);expect(text).not.toMatch(/compare_|partial|not_persisted/);
+});
+
+test('outros fatores: sem dólar registrado não há formulário; covenant é escolhido entre os registrados; recusa não traz número',async({page})=>{
+  const calls=await factorSetup(page,{answer:{kind:'covenant',as_of:'2026-06-30',status:'not_calculated',reason:'engine_rejected',coverage:'none',coverage_gaps:[],blocks:[],sources:[]}});
+  await openImpact(page);
+  const kind=page.getByLabel('Tipo de cenário');
+  await kind.selectOption({label:'Câmbio (dólar)'});
+  await expect(page.locator('#main')).toContainText('Nenhuma operação em dólar registrada');
+  await expect(page.getByRole('button',{name:'Calcular cenário'})).toHaveCount(0);
+  await kind.selectOption({label:'EBITDA e covenants'});
+  const form=page.getByRole('form',{name:'Cenário: EBITDA e covenants'});
+  await form.getByLabel('Covenant').selectOption('Alavancagem máxima');
+  await form.getByLabel('Fórmula').selectOption({index:2});
+  await form.locator('[name=ebitda_brl]').fill('10.000.000,00');
+  await form.locator('[name=denominator_brl]').fill('30.000.000,00');
+  await form.locator('[name=shocks_pct]').fill('-10; -20');
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  await expect(page.getByTestId('scenario-result')).toContainText('não aceita esta combinação');
+  await expect(page.getByRole('button',{name:'Guardar como investigação'})).toHaveCount(0);
+  expect(calls[0].body.args).toEqual({covenant_title:'Alavancagem máxima',form:'denominator_over_ebitda',ebitda_brl:10000000,denominator_brl:30000000,shocks_pct:[-10,-20]});
+});
+
+test('outros fatores: investigação criada sem a etapa não é apresentada como guardada',async({page})=>{
+  await factorSetup(page,{answer:ipcaAnswer,stepStatus:503});
+  await openImpact(page);
+  const form=page.getByRole('form',{name:'Cenário: Inflação (IPCA)'});
+  await form.locator('[name="rows.0.ipca_annual_pct"]').fill('4');await form.locator('[name="rows.1.ipca_annual_pct"]').fill('5');
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  await page.getByRole('button',{name:'Guardar como investigação'}).click();
+  const out=page.getByTestId('scenario-result');
+  await expect(out).toContainText('o cálculo não foi guardado nela');
+  await expect(out).not.toContainText('Investigação guardada');
+});
