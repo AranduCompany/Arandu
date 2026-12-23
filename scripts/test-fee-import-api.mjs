@@ -39,6 +39,28 @@ try{
  response=await call('fee-imports/confirm',confirm);assert.equal(response.body.imported,1);const sent=JSON.parse(calls.at(-1).options.body);assert.equal(sent.p_rows[0].values.observed_amount,10.5);assert.equal(sent.p_org,org);assert.equal(sent.p_confirmation,true);
  existing=[{id:id(12),...preview.rows[0].values}];response=await call('fee-imports/preview',body);assert.equal(response.body.preview.rows[0].state,'duplicate');
  existing[0].observed_amount=12;response=await call('fee-imports/preview',body);assert.equal(response.body.preview.rows[0].state,'conflicting');await assert.rejects(()=>call('fee-imports/confirm',confirm),e=>e.status===400);existing=[];
+ // Every row for a conflicting source is excluded from confirmation, even
+ // when an earlier row looked like a duplicate before the final row was read.
+ const entry=csv.split('\n')[1];
+ const withDuplicates=rows=>({...body,file:{...body.file,content_base64:Buffer.from([columns.join(','),...rows].join('\n')).toString('base64')}});
+ const assertSelectionBlocked=async (importBody,expected)=>{
+  const result=(await call('fee-imports/preview',importBody)).body.preview;
+  assert.deepEqual(result.rows.map(row=>row.state),expected);
+  const callCount=calls.filter(c=>c.u.pathname.endsWith('/rpc/fin_import_fee_batch')).length;
+  for(const row of result.rows)await assert.rejects(()=>call('fee-imports/confirm',{
+   ...importBody,confirmation:true,preview_fingerprint:result.fingerprint,selected_lines:[row.line],request_key:id(13)
+  }),e=>e.status===400&&e.code==='invalid_fee_import');
+  assert.equal(calls.filter(c=>c.u.pathname.endsWith('/rpc/fin_import_fee_batch')).length,callCount);
+ };
+ await assertSelectionBlocked(withDuplicates([entry,entry,entry.replace('10.50','11.50')]),['conflicting','conflicting','conflicting']);
+ existing=[{id:id(12),...preview.rows[0].values,observed_amount:12}];
+ const duplicates=withDuplicates([entry,entry]);
+ await assertSelectionBlocked(duplicates,['conflicting','conflicting']);
+ existing[0].observed_amount=10.5;
+ const matching=(await call('fee-imports/preview',duplicates)).body.preview;
+ assert.deepEqual(matching.rows.map(row=>row.state),['duplicate','duplicate']);
+ assert(matching.rows.every(row=>row.existing_id===id(12)));
+ existing=[];
  hidden=true;calls=[];await assert.rejects(()=>call('fee-imports/preview',body),e=>e.status===404);assert(!calls.some(c=>c.u.pathname.endsWith('/fin_fee_observations')));hidden=false;
  await assert.rejects(()=>call(`fee-imports/receipt?organization_id=${org}&contract_id=${contract}&request_key=${id(11)}`),e=>e.status===404&&e.code==='fee_import_receipt_not_found');
  receipts=[{id:id(21),metadata:{request_key:id(11),result:{imported:1}}}];
