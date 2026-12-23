@@ -37,6 +37,13 @@ const compactBrl = (value) => new Intl.NumberFormat('pt-BR', { notation: 'compac
 const SERIES_COLORS = 4;
 /** Topo do eixo das barras num valor redondo (1, 1,2, 1,6, 2, 3, 4, 5, 6 ou 8 × 10ⁿ): as marcas do meio também saem redondas. */
 const roundTop = (value) => { const unit = 10 ** Math.floor(Math.log10(value)); return ([1, 1.2, 1.6, 2, 3, 4, 5, 6, 8, 10].find((step) => step * unit >= value - unit * 1e-9)) * unit; };
+/** Marcas redondas para uma linha: de 3 a 6 valores que cobrem a faixa dos dados, com o zero sempre em cima de uma marca. */
+function lineScale(lo, hi) {
+  const raw = (hi - lo || Math.abs(hi) || 1) / 3, unit = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].find((n) => n * unit >= raw - unit * 1e-9) * unit;
+  const from = Math.floor(lo / step + 1e-9), to = Math.max(from + 1, Math.ceil(hi / step - 1e-9));
+  return { min: from * step, max: to * step, ticks: Array.from({ length: to - from + 1 }, (_, i) => (from + i) * step), digits: Math.max(0, -Math.floor(Math.log10(step) + 1e-9)) };
+}
 const brlFull = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const chartValue = (value, unit) => (unit === 'BRL' || unit === undefined ? brlFull.format(value) : /^[A-Z]{3}$/.test(unit) ? new Intl.NumberFormat('pt-BR', { style: 'currency', currency: unit }).format(value) : value.toLocaleString('pt-BR', { maximumFractionDigits: 4 }));
 
@@ -59,8 +66,10 @@ function chartBlock(block) {
   if (!all.length) return mutedText('Sem pontos para o gráfico.');
   const lo = Math.min(...all), hi = Math.max(...all);
   // Barras partem do zero; linhas ocupam a faixa dos dados, para que a diferença entre cenários apareça (o eixo mostra os valores).
-  const span = hi - lo || Math.abs(hi) || 1;
-  const min = bars ? Math.min(0, lo) : lo >= 0 ? Math.max(0, lo - span * 0.1) : lo - span * 0.1, max = bars ? roundTop(Math.max(hi, 1) * headroom) : hi + span * 0.1;
+  const scale = bars ? null : lineScale(lo, hi);
+  const min = bars ? Math.min(0, lo) : scale.min, max = bars ? roundTop(Math.max(hi, 1) * headroom) : scale.max;
+  const ticks = scale?.ticks ?? [0, 0.5, 1].map((t) => min + (max - min) * t);
+  const axisText = (v) => (scale && Math.abs(v) < 1000 && scale.digits > 1 ? v.toLocaleString('pt-BR', { minimumFractionDigits: scale.digits, maximumFractionDigits: scale.digits }) : compactBrl(v));
   const xs = series[0].points.map((p) => p.x);
   let next = 0;
   const color = series.map((s) => (s.reference ? 'eco-ref' : `eco-s${(s.slot ?? next++) % SERIES_COLORS}`));
@@ -76,9 +85,8 @@ function chartBlock(block) {
     const plotW = W - pad.l - pad.r;
     x = (i) => pad.l + (bars || xs.length === 1 ? ((i + 0.5) * plotW) / xs.length : (i * plotW) / (xs.length - 1));
     const nodes = [];
-    for (const t of [0, 0.5, 1]) {
-      const v = min + (max - min) * t;
-      const label = svg('text', { x: pad.l - 8, y: y(v) + 4, 'text-anchor': 'end', class: 'eco-axis' }); label.textContent = compactBrl(v);
+    for (const v of ticks) {
+      const label = svg('text', { x: pad.l - 8, y: y(v) + 4, 'text-anchor': 'end', class: 'eco-axis' }); label.textContent = axisText(v);
       nodes.push(svg('line', { x1: pad.l, x2: W - pad.r, y1: y(v), y2: y(v), class: 'eco-grid' }), label);
     }
     // Série que cruza o zero (saldo de caixa) mostra onde ele está.

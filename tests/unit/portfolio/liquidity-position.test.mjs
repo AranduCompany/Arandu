@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { liquidityPosition, LIQUIDITY_POSITION_METHODOLOGY } from '../../../lib/finance/liquidity-position.mjs';
+import { liquidityPosition, validLiquidityEvents, LIQUIDITY_POSITION_METHODOLOGY } from '../../../lib/finance/liquidity-position.mjs';
 import { composeProjectedDebtService } from '../../../lib/finance/projected-debt-service.mjs';
 
 const channels = {
@@ -64,4 +64,27 @@ test('saldo negativo aponta o primeiro mês; parcela até o corte é contada; op
   assert.equal(due.coverage.due_by_cutoff, 1);
   assert.equal(due.months[0].known_total, null);
   assert.deepEqual(liquidityPosition({ ...channels, ipca: { ...channels.ipca, facility_ids: ['a'] } }), { ok: false, reason: 'channel_overlap' });
+});
+
+test('recebimento e gasto de um mês mexem só daquele mês em diante e não viram compromisso da dívida', () => {
+  const plain = liquidityPosition({ ...channels, ...premises, minimumCash: '300.00' });
+  const events = [{ month: '2027-02', inflow: null, outflow: '400.00', label: 'Bônus' }, { month: '2027-03', inflow: '150.50', outflow: null, label: 'Venda de equipamento' }, { month: '2026-12', inflow: '10.00', outflow: null, label: 'Reembolso' }];
+  const r = liquidityPosition({ ...channels, ...premises, minimumCash: '300.00', events });
+  // dez: 1950 + 10 = 1960 · jan: 450 + 10 = 460 · fev: 300 + 10 − 400 = −90 · mar: 1150 + 10 − 400 + 150,50 = 910,50
+  assert.deepEqual(r.months.map((m) => m.balance), ['1960.00', '460.00', '-90.00', '910.50']);
+  assert.deepEqual(r.position.lowest, { month: '2027-02', balance: '-90.00' });
+  assert.equal(r.position.first_negative_month, '2027-02');
+  assert.deepEqual(r.months.map((m) => m.known_total), plain.months.map((m) => m.known_total), 'o serviço da dívida não muda');
+  assert.deepEqual(r.months.map((m) => [m.event_in, m.event_out]), [['10.00', '0.00'], ['0.00', '0.00'], ['0.00', '400.00'], ['150.50', '0.00']]);
+  assert.ok(!('event_in' in plain.months[0]) && !('events' in plain), 'sem evento a resposta é a de antes');
+});
+
+test('evento fora do período é recusado, não ignorado', () => {
+  for (const month of ['2026-11', '2027-04']) assert.deepEqual(liquidityPosition({ ...channels, ...premises, events: [{ month, inflow: '1.00', outflow: null, label: 'Fora' }] }), { ok: false, reason: 'event_outside_horizon' });
+});
+
+test('formato do evento: um sentido só, valor maior que zero, descrição e mês reais', () => {
+  const ok = { month: '2027-02', label: 'Bônus', outflow_brl: 400 };
+  assert.equal(validLiquidityEvents([ok]), true);
+  for (const bad of [[], [{ ...ok, inflow_brl: 1 }], [{ month: '2027-02', label: 'Bônus' }], [{ ...ok, outflow_brl: 0 }], [{ ...ok, outflow_brl: '400' }], [{ ...ok, month: '2027-13' }], [{ ...ok, label: 'ab' }], [{ ...ok, label: '<b>oi</b>' }], [{ ...ok, extra: 1 }], [null], Array(13).fill(ok)]) assert.equal(validLiquidityEvents(bad), false, JSON.stringify(bad));
 });

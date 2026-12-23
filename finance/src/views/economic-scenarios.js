@@ -1,4 +1,4 @@
-// Outros fatores na página Cenários (ARA-51): IPCA, câmbio, juros com inflação, EBITDA, liquidez e condições de crédito, sem modelo de
+// Outros fatores na página Cenários (ARA-51): IPCA, câmbio, juros com inflação, EBITDA e condições de crédito, sem modelo de
 // IA. A pessoa declara as hipóteses, o servidor calcula com o motor de cada fator e a tela desenha os blocos devolvidos.
 // Calcular não grava. Guardar cria uma investigação, em que o servidor refaz a conta.
 import { el, icon, formatDate, textSpan } from '../core.js';
@@ -18,7 +18,8 @@ const SOURCE_SHOWN = 8;
  *   onSaved?: ()=>void, openSaved?: ()=>void }} options
  */
 export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSaved = null, openSaved = null }) {
-  const kindSelect = el('select', { class: 'input', name: 'scenario_kind' }, Object.entries(SCENARIO_KINDS).map(([value, k]) => el('option', { value, text: k.label })));
+  // Liquidez tem aba própria, com o plano mês a mês.
+  const kindSelect = el('select', { class: 'input', name: 'scenario_kind' }, Object.entries(SCENARIO_KINDS).filter(([value]) => value !== 'liquidity').map(([value, k]) => el('option', { value, text: k.label })));
   const about = el('p', { class: 'muted' });
   const formSlot = el('div');
   const out = el('div', { class: 'stack', 'aria-live': 'polite', 'data-testid': 'scenario-result' });
@@ -179,7 +180,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
     refresh, saveRow,
     /** Link de outra tela (`?cenario=`): abre no tipo pedido, se ele existe. */
     open(kind) {
-      if (!isScenarioKind(kind)) return;
+      if (!isScenarioKind(kind) || kind === 'liquidity') return;
       kindSelect.value = kind;
       paintForm();
     },
@@ -192,7 +193,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
       paintForm();
       formSlot.querySelector('button[type=submit]')?.focus();
     },
-    node: el('div', { class: 'stack scenario-pane' }, [mutedText('Juros, inflação, câmbio, EBITDA, liquidez e condições de crédito, com a entidade e a data escolhidas acima. Cenário é hipótese, não previsão.'),
+    node: el('div', { class: 'stack scenario-pane' }, [mutedText('Juros, inflação, câmbio, EBITDA e condições de crédito, com a entidade e a data escolhidas acima. Cenário é hipótese, não previsão.'),
       field({ label: 'Tipo de cenário', control: kindSelect, className: 'scenario-kind' }), about, formSlot, out])
   };
 }

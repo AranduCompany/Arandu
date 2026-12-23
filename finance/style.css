@@ -2398,3 +2398,73 @@ details[open]>summary .dq-name::before{transform:translateY(-2px) rotate(45deg)}
   .dq-pending>li{grid-template-columns:auto minmax(0,1fr);align-items:start}
   .dq-pending>li>:is(.btn){grid-column:2;justify-self:start}
 }
+
+/* Liquidez: premissas ao lado do plano. O saldo é a linha; a tabela diz de onde ele vem. */
+.liq-layout{display:grid;grid-template-columns:minmax(300px,348px) minmax(0,1fr);gap:var(--s4);align-items:start}
+.liq-side{display:grid;gap:var(--s3);min-width:0}
+.liq-out{min-width:0;scroll-margin-top:72px}
+.liq-out[aria-busy=true]>*{opacity:.6}
+.liq-form{display:grid;padding:var(--s4)}
+.liq-form-head{display:grid;gap:var(--s3);padding-bottom:var(--s3)}
+.liq-form-head h3{margin:0;font-size:var(--fs-md);font-weight:600}
+.liq-periods{display:grid;grid-template-columns:repeat(4,1fr)}
+.liq-periods .segment{justify-content:center;padding:0 4px;white-space:nowrap}
+.liq-fold{border-top:1px solid var(--border)}
+.liq-fold>summary{display:flex;align-items:center;justify-content:space-between;min-height:44px;font-size:var(--fs-sm);font-weight:600;cursor:pointer;list-style:none}
+.liq-fold>summary::-webkit-details-marker{display:none}
+.liq-fold>summary::after{content:"";flex:none;width:7px;height:7px;margin-right:4px;border:solid var(--text-muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.liq-fold[open]>summary::after{transform:rotate(-135deg)}
+.liq-fold>summary:focus-visible{outline:none;box-shadow:var(--focus-ring);border-radius:var(--r-sm)}
+.liq-fields{display:grid;gap:var(--s3);padding-bottom:var(--s4)}
+.liq-fields>.muted{margin:0;font-size:var(--fs-sm)}
+.liq-events-box{display:grid;gap:var(--s2);justify-items:start}
+.liq-events{display:grid;gap:var(--s3);width:100%;margin:0;padding:0;list-style:none}
+.liq-events:empty{display:none}
+.liq-event{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s2);align-items:center;padding-bottom:var(--s3);border-bottom:1px solid var(--border)}
+.liq-event-row{grid-column:1/-1;display:grid;grid-template-columns:84px 104px minmax(0,1fr);gap:var(--s2)}
+.liq-form .form-actions{padding-top:var(--s4);border-top:1px solid var(--border)}
+.liq-form .form-actions .btn{width:100%}
+.liq-card .card-body{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4)}
+.liq-card .card-body>.muted{margin:0;font-size:var(--fs-sm)}
+.liq-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:var(--s4);margin:0}
+.liq-fact{min-width:0}
+.liq-fact dt{font-size:var(--fs-xs);color:var(--text-muted)}
+.liq-fact dd{display:grid;gap:2px;margin:2px 0 0}
+.liq-fact strong{font-size:var(--fs-lg);font-weight:600;font-variant-numeric:tabular-nums}
+.liq-fact dd>span{font-size:var(--fs-xs);color:var(--text-secondary)}
+.liq-fact.is-danger strong,.liq-table .is-negative{color:var(--danger)}
+.liq-fact.is-warning strong{color:var(--warning)}
+.liq-missing{padding:var(--s3) var(--s4);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:var(--r-md);font-size:var(--fs-sm)}
+.liq-missing ul{margin:var(--s1) 0 0;padding-left:var(--s5)}
+.liq-month{white-space:nowrap}
+.liq-month>.tag{margin-left:var(--s2)}
+.liq-table .liq-balance{font-weight:600}
+.data-table.liq-table :is(th,td){padding-inline:var(--s3)}
+.liq-table td.num{white-space:nowrap}
+.liq-table .liq-note{white-space:normal}
+.liq-save{padding:var(--s4) var(--s5)}
+.liq-table .is-lowest{background:var(--surface-sunken)}
+.liq-actions{display:flex;flex-wrap:wrap;gap:var(--s1);margin-left:-10px}
+/* Sem largura para o plano ao lado, as premissas ficam em cima, com o valor e a fonte na mesma linha. */
+@media (max-width:1399px){.liq-layout{grid-template-columns:minmax(0,1fr)}}
+@media (min-width:600px) and (max-width:1399px){
+  .liq-fields{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+  .liq-fields>.muted,.liq-events-box{grid-column:1/-1}
+  .liq-event{grid-template-columns:minmax(0,1fr) minmax(0,360px) auto}
+  .liq-event-row{grid-column:2;grid-row:1}
+  .liq-periods{max-width:420px}
+  .liq-form .form-actions .btn{width:auto}
+}
+/* No celular o mês e o saldo ficam na mesma linha; o resto vem embaixo, em letra menor. */
+@media (max-width:599px){
+  .liq-table tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px var(--s3);padding:var(--s3) 0}
+  .data-table.liq-table tbody tr td{display:flex;align-items:baseline;justify-content:space-between;gap:var(--s2);grid-column:1/-1;order:3;min-height:0;padding:0;border:0;font-size:var(--fs-sm);color:var(--text-secondary)}
+  .data-table.liq-table tbody tr td.liq-month{display:block;grid-column:1;order:1;font-size:var(--fs-md)}
+  .data-table.liq-table tbody tr td.liq-balance{grid-column:2;order:2;font-size:var(--fs-md);color:var(--text)}
+  .data-table.liq-table tbody tr td:is(.liq-balance,.liq-month)::before{content:none}
+  .data-table.liq-table tbody tr td.is-negative{color:var(--danger)}
+  .data-table.liq-table tbody tr td[data-empty]{display:none}
+  .data-table.liq-table tbody tr td>:first-child:not(.cell-sub){flex:none}
+  .data-table.liq-table tbody tr .cell-sub{margin-left:auto;text-align:right}
+  .liq-table .is-lowest{background:none}
+}
