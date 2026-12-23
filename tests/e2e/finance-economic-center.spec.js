@@ -719,7 +719,9 @@ test('investigação → missão: etapa de choque no CDI prepara proposta só co
   const main=page.locator('#main');
   await savedList(page).getByRole('button',{name:/Custos do semestre/}).first().click();
   // Só a etapa de choque tem proposta: a trilha leva até ela com o formulário aberto, e a de custos não oferece.
-  for (const row of await main.locator('.inv-step:not([open]) > summary').all()) await row.click();
+  const rows=main.locator('details.inv-step');
+  await expect(rows).toHaveCount(2);
+  for (const row of await rows.all()) if (!(await row.evaluate(node=>node.open))) await row.locator('summary').first().click();
   await expect(main.getByRole('button',{name:'Preparar proposta de missão'})).toHaveCount(1);
   await main.getByTestId('resolution-trail').getByRole('button',{name:'Propor missão'}).click();
   const form=main.getByRole('form',{name:'Preparar proposta de missão'});
