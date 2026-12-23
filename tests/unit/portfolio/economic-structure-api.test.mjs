@@ -1,0 +1,81 @@
+import test, { beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import { handleFinance } from '../../../lib/api/domains/finance.mjs';
+import * as h from '../../support/economic-agent-harness.mjs';
+
+// GET /api/finance/economic-twin/structure (ARA-58): escopo, grupo, seções independentes e corte passado. Rede simulada.
+process.env.SUPABASE_URL = 'https://supabase.example.invalid';
+process.env.SUPABASE_ANON_KEY = 'test-anon-key';
+delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+const originalFetch = globalThis.fetch;
+beforeEach(() => { h.reset(); h.installFetch(); });
+test.after(() => { globalThis.fetch = originalFetch; });
+
+async function call(params = {}, method = 'GET') {
+  const url = `/api/finance/economic-twin/structure?${new URLSearchParams({ organization_id: h.ORG, ...params })}`;
+  const req = Object.assign(Readable.from([]), { method, url, headers: {} });
+  const res = { headers: {}, setHeader(key, value) { this.headers[key] = value; }, end(value) { this.payload = JSON.parse(value); } };
+  await handleFinance(req, res, 'economic-twin/structure', h.deps);
+  return res.payload;
+}
+
+test('entidade: composição, escada, covenants e custos sob organização e entidade, sem escrita', async () => {
+  h.state.payments = [{ id: 'p1', facility_id: h.FAC_CDI, entry_kind: 'payment', competence: `${h.TODAY.slice(0, 7)}-01`, paid_on: h.TODAY, currency: 'BRL', principal_amount: '1000.00', interest_amount: '250.00', monetary_correction_amount: null, fees_amount: null, charges_amount: null, verification_status: 'unverified' }];
+  h.state.periods = [{ obligation_id: 'o1', title: 'Alavancagem', legal_entity_id: h.ENT, contract_id: h.CONTRACT, period_end: '2026-09-30', due_on: '2026-10-31', facts: { status: 'awaiting_data', operator: 'le', threshold: '3.5' } }];
+  const out = await call({ legal_entity_id: h.ENT });
+  assert.equal(out.scope, 'entity');
+  assert.equal(out.structure.status, 'available');
+  assert.equal(out.structure.by_currency[0].outstanding, '4000000.00');
+  assert.deepEqual(out.structure.by_currency[0].dimensions.institution.map((i) => [i.label, i.outstanding]), [['Banco Sintético Alfa', '3000000.00'], ['Banco Sintético Beta', '1000000.00']]);
+  assert.equal(out.structure.by_currency[0].dimensions.entity, undefined);
+  assert.equal(out.structure.operations.find((o) => o.facility_id === h.FAC_CDI).contract_version, 1);
+  assert.equal(out.covenants.counts.awaiting_data, 1);
+  const [brl] = out.costs.by_currency;
+  assert.equal(brl.components.interest.total, '250.00');
+  assert.equal(brl.components.monetary_correction.total, null, 'componente não informado não é zero');
+  assert.equal(brl.cost_complete, false);
+  assert.equal(h.state.writes, 0);
+  assert.ok(h.state.sent.every((e) => e.url.includes(`organization_id=eq.${h.ORG}`) || e.url.includes('fin_organizations')));
+});
+
+test('grupo: soma as entidades visíveis e a operação sem entidade aparece no nível de grupo', async () => {
+  h.state.facilities[1].legal_entity_id = h.OTHER_ENT;
+  h.state.facilities[2].legal_entity_id = null;
+  const out = await call();
+  assert.equal(out.scope, 'group');
+  const [brl] = out.structure.by_currency;
+  assert.equal(brl.outstanding, '4000000.00');
+  assert.deepEqual(brl.dimensions.entity.map((e) => [e.label, e.outstanding]), [['Empresa Sintética', '2500000.00'], ['Outra Entidade Sintética', '1000000.00'], ['Nível de grupo', '500000.00']]);
+  assert.ok(out.structure.limitations.some((l) => /Não é consolidação contábil/.test(l)));
+});
+
+test('falha de uma seção não apaga as outras nem vira vazio', async () => {
+  h.state.failTable = 'fin_obligation_monitor';
+  const out = await call({ legal_entity_id: h.ENT });
+  assert.deepEqual(out.covenants, { status: 'unavailable', reason: 'source_unavailable' });
+  assert.equal(out.structure.status, 'available');
+  h.reset(); h.installFetch(); h.state.failTable = 'fin_facility_repayments';
+  const noSchedule = await call({ legal_entity_id: h.ENT });
+  assert.equal(noSchedule.structure.ladder_status, 'source_unavailable');
+  assert.equal(noSchedule.structure.by_currency[0].ladder, null);
+  h.reset(); h.installFetch(); h.state.failTable = 'fin_facility_payments';
+  assert.equal((await call({ legal_entity_id: h.ENT })).costs.status, 'unavailable');
+});
+
+test('corte passado: composição no corte; escada e covenants não são prováveis', async () => {
+  const out = await call({ legal_entity_id: h.ENT, as_of: '2026-10-31' });
+  assert.equal(out.structure.by_currency[0].outstanding, '4000000.00');
+  assert.equal(out.structure.ladder_status, 'historical_cutoff_not_provable');
+  assert.equal(out.covenants.reason, 'historical_cutoff_not_provable');
+  assert.equal(h.state.sent.some((e) => e.url.includes('fin_facility_repayments') || e.url.includes('fin_obligation_monitor')), false);
+});
+
+test('escopo inválido é recusado antes de qualquer leitura de carteira', async () => {
+  await assert.rejects(call({ legal_entity_id: '00000000-0000-4000-8000-00000000dead' }), (e) => e.status === 404);
+  await assert.rejects(call({ legal_entity_id: 'x' }), (e) => e.status === 400);
+  await assert.rejects(call({ as_of: '2999-01-01' }), (e) => e.status === 400);
+  await assert.rejects(call({}, 'POST'), (e) => e.status === 405);
+  assert.equal(h.state.sent.some((e) => e.url.includes('fin_facilities')), false);
+});

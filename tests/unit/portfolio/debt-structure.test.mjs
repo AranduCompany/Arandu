@@ -1,0 +1,119 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildDebtStructure } from '../../../lib/finance/debt-structure.mjs';
+import { analyzeDebtConcentration } from '../../../lib/finance/debt-concentration.mjs';
+import { declaredDebtSchedule } from '../../../lib/finance/debt-intelligence.mjs';
+import { covenantPanel, covenantHeadroom } from '../../../lib/finance/covenant-panel.mjs';
+
+const AS_OF = '2026-12-23';
+const exposure = (id, extra = {}) => ({ facility_id: id, name: `Operação ${id}`, legal_entity_id: 'e1', contract_id: null, currency: 'BRL', indexer: 'cdi', status: 'active',
+  balance: { as_of: '2026-12-20', outstanding: '100.00', conflict: false }, ...extra });
+const names = new Map([['e1', 'Matriz'], ['e2', 'Filial']]);
+const cents = (v) => Math.round(Number(v) * 100);
+const structure = (exposures, { registry = {}, repayments = [], ...rest } = {}) => {
+  const facilities = exposures.filter((e) => e.status === 'active').map((e) => ({ id: e.facility_id, currency: e.currency, status: 'active', schedule_version: registry[e.facility_id]?.schedule_version ?? 0 }));
+  const balances = exposures.filter((e) => e.balance?.outstanding).map((e) => ({ facility_id: e.facility_id, as_of: e.balance.as_of, recorded_at: `${e.balance.as_of}T10:00:00Z`, outstanding_amount: e.balance.outstanding }));
+  return buildDebtStructure({ asOf: AS_OF, exposures, registry: new Map(Object.entries(registry)), entityNames: names, scheduleItems: declaredDebtSchedule({ facilities, balances, repayments, today: AS_OF }).items, ...rest });
+};
+
+test('escada separa cronograma e vencimento final, respeita os limites dos dias e fecha com o saldo conhecido', () => {
+  const s = structure([
+    exposure('a', { balance: { as_of: '2026-12-20', outstanding: '1000.10', conflict: false } }),
+    exposure('b', { balance: { as_of: '2026-12-20', outstanding: '500.00', conflict: false } }),
+    exposure('c'), exposure('d')
+  ], {
+    registry: { a: { schedule_version: 1 }, b: { maturity_on: '2027-06-21' }, c: { maturity_on: '2026-01-01' }, d: {} },
+    // 30 dias = 2027-01-22; 31 dias = 2027-01-23.
+    repayments: [['2027-01-22', '300.10'], ['2027-01-23', '200.00'], ['2027-12-24', '400.00']].map(([due_on, principal_amount]) => ({ facility_id: 'a', schedule_version: 1, due_on, principal_amount }))
+  });
+  const [brl] = s.by_currency;
+  const amounts = Object.fromEntries(brl.ladder.buckets.map((b) => [b.key, b.amount]));
+  assert.deepEqual(amounts, { d30: '300.10', d90: '200.00', d180: '500.00', d365: '0.00', beyond: '400.00' });
+  const d180 = brl.ladder.buckets.find((b) => b.key === 'd180');
+  assert.equal(d180.final_maturity_balance, '500.00');
+  assert.equal(d180.scheduled_principal, '0.00');
+  assert.equal(d180.entries[0].basis, 'final_maturity');
+  // a: 100,00 sem parcela; c: vencida; d: sem data. Nada some.
+  assert.equal(brl.ladder.unallocated_total, '300.00');
+  assert.deepEqual(brl.ladder.unallocated.map((u) => u.reason.split(':')[0]), ['saldo sem parcela declarada', 'vencimento final anterior à data de corte', 'sem vencimento final nem cronograma registrado']);
+  const placed = brl.ladder.buckets.reduce((n, b) => n + cents(b.amount), 0) + cents(brl.ladder.unallocated_total);
+  assert.equal(placed, cents(brl.outstanding));
+});
+
+test('cronograma inconsistente não vira estimativa pelo vencimento final', () => {
+  const s = structure([exposure('a')], { registry: { a: { schedule_version: 1, maturity_on: '2027-02-01' } },
+    repayments: [{ facility_id: 'a', schedule_version: 1, due_on: '2026-12-21', principal_amount: '10.00' }, { facility_id: 'a', schedule_version: 1, due_on: '2027-02-01', principal_amount: '100.00' }] });
+  const { ladder } = s.by_currency[0];
+  assert.ok(ladder.buckets.every((b) => b.amount === '0.00'));
+  assert.equal(ladder.unallocated[0].amount, '100.00');
+  assert.match(ladder.unallocated[0].reason, /parcelas vencidas depois do último saldo/);
+  assert.equal(s.operations[0].schedule_state, 'inconsistent');
+});
+
+test('saldo ausente ou em conflito sai da participação e aparece na cobertura; moedas não se somam', () => {
+  const s = structure([
+    exposure('a', { contract_id: 'k1' }), exposure('b', { balance: null }), exposure('c', { balance: { as_of: '2026-12-20', outstanding: null, conflict: true } }),
+    exposure('u', { currency: 'USD', indexer: 'sofr' }), exposure('m', { status: 'matured' })
+  ], { contractVersions: new Map([['k1', 3]]) });
+  assert.equal(s.operations_total, 4);
+  assert.deepEqual(s.by_currency.map((c) => [c.currency, c.outstanding, c.operations_without_balance, c.contract_share_bps]), [['BRL', '100.00', 2, 10000], ['USD', '100.00', 0, 0]]);
+  const balance = s.coverage.find((c) => c.id === 'balance');
+  assert.deepEqual([balance.covered, balance.total], [2, 4]);
+  assert.deepEqual(balance.missing.map((m) => m.reason).sort(), ['nenhum saldo registrado até a data de corte', 'saldos em conflito no mesmo instante']);
+  assert.equal(s.coverage.find((c) => c.id === 'terms').covered, 1);
+  assert.equal(s.operations.find((o) => o.facility_id === 'b').outstanding, null);
+});
+
+test('só operações sem saldo: total ausente, nunca zero, e sem escada', () => {
+  const [brl] = structure([exposure('a', { balance: null })]).by_currency;
+  assert.equal(brl.outstanding, null);
+  assert.equal(brl.ladder, null);
+  assert.deepEqual(brl.dimensions.institution, []);
+});
+
+test('participações batem com o motor de concentração existente e o excedente vira Demais', () => {
+  const many = Array.from({ length: 11 }, (_, i) => exposure(`f${i}`, { balance: { as_of: '2026-12-20', outstanding: `${1000 - i}.37`, conflict: false }, legal_entity_id: i % 2 ? 'e1' : 'e2', indexer: i % 3 ? 'cdi' : 'ipca' }));
+  const registry = Object.fromEntries(many.map((e, i) => [e.facility_id, { provider_id: `p${i}`, provider: `Banco ${i}` }]));
+  const s = structure(many, { registry, group: true }).by_currency[0];
+  const engine = analyzeDebtConcentration({ exposures: many, registry, asOf: AS_OF }).by_currency[0];
+  assert.equal(s.outstanding, engine.outstanding);
+  assert.deepEqual(s.dimensions.institution.slice(0, 8).map((i) => [i.label, i.outstanding, i.share_bps]), engine.by_institution.map((i) => [i.label, i.outstanding, i.share_bps]));
+  assert.deepEqual(s.dimensions.indexer.map((i) => i.share_bps), engine.by_indexer.map((i) => i.share_bps));
+  const others = s.dimensions.institution.at(-1);
+  assert.equal(others.label, 'Demais (3)');
+  for (const dimension of Object.values(s.dimensions)) assert.equal(dimension.reduce((n, i) => n + cents(i.outstanding), 0), cents(s.outstanding));
+  assert.deepEqual(s.dimensions.entity.map((e) => e.label).sort(), ['Filial', 'Matriz']);
+});
+
+test('sem cronograma provável não há escada nem cobertura de cronograma', () => {
+  const s = buildDebtStructure({ asOf: '2026-01-31', exposures: [exposure('a')], ladderReason: 'historical_cutoff_not_provable' });
+  assert.equal(s.ladder_status, 'historical_cutoff_not_provable');
+  assert.equal(s.by_currency[0].ladder, null);
+  assert.equal(s.coverage.some((c) => c.id === 'schedule'), false);
+});
+
+const period = (obligation_id, due_on, facts, extra = {}) => ({ obligation_id, title: `Covenant ${obligation_id}`, legal_entity_id: 'e1', contract_id: 'k1', period_end: due_on, due_on, cancellation_reason: null,
+  facts: { status: 'not_due', metric: 'Dívida líquida / EBITDA', operator: 'le', threshold: '3.5', unit: 'x', has_data: false, measured_value: null, factual_result: null, ...facts }, ...extra });
+
+test('painel de covenants: última medição, folga exata e próximo prazo; falta de medição não é conformidade', () => {
+  const p = covenantPanel({ today: AS_OF, entityNames: names, rows: [
+    period('ok', '2026-09-30', { status: 'compliant', has_data: true, measured_value: '3.1', factual_result: true }), period('ok', '2026-12-31', { status: 'due_soon' }),
+    period('fora', '2026-09-30', { status: 'under_review', has_data: true, measured_value: '3.75', factual_result: false }),
+    period('nunca', '2027-03-31', {}), period('atraso', '2026-10-31', { status: 'awaiting_data' }),
+    period('cancelado', '2026-10-31', { status: 'not_applicable' }), period('cancelado2', '2026-10-31', {}, { cancellation_reason: 'x' })
+  ] });
+  assert.deepEqual(p.items.map((i) => [i.obligation_id, i.attention]), [['fora', 'outside_limit'], ['atraso', 'awaiting_data'], ['nunca', 'not_measured'], ['ok', 'due_soon']]);
+  const ok = p.items.at(-1);
+  assert.equal(ok.last_measurement.headroom, '0.4');
+  assert.equal(ok.next.due_on, '2026-12-31');
+  assert.equal(p.items[0].last_measurement.headroom, '-0.25');
+  assert.equal(p.items[2].last_measurement, null);
+  assert.deepEqual(p.counts, { total: 4, outside_limit: 1, awaiting_data: 1, not_measured: 2 });
+});
+
+test('folga por operador', () => {
+  assert.equal(covenantHeadroom('1.35', 'ge', '1.2'), '0.15');
+  assert.equal(covenantHeadroom('-1', 'ge', '1'), '-2');
+  assert.equal(covenantHeadroom('2', 'eq', '2'), null);
+  assert.equal(covenantHeadroom(null, 'ge', '2'), null);
+});

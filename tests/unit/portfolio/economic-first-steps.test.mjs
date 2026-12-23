@@ -23,7 +23,7 @@ test('leitura que falhou vira "não verificado", nunca feito nem a fazer', () =>
 test('operação em CDI sem termos: o passo de termos aponta para o Twin da entidade', () => {
   const steps = economicFirstSteps({ entity: ENT, twin: twin([{ classification: 'candidate_incomplete' }], 0, 1), investigations: [], briefing: { monitor: { enabled: true } } });
   assert.deepEqual(steps.map((s) => [s.key, s.state]), [['facility', 'done'], ['calculable', 'todo'], ['monitor', 'done'], ['investigation', 'todo']]);
-  assert.equal(steps[1].path, `/finance/twin.html?entidade=${ENT}`);
+  assert.equal(steps[1].path, `/finance/twin.html?entidade=${ENT}#cdi`);
 });
 
 test('operação fora do recorte não conta como registrada', () => {

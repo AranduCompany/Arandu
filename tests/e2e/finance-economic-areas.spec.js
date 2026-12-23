@@ -1,4 +1,8 @@
 import { test, expect } from '@playwright/test';
+import { buildDebtStructure } from '../../lib/finance/debt-structure.mjs';
+import { declaredDebtSchedule } from '../../lib/finance/debt-intelligence.mjs';
+import { covenantPanel } from '../../lib/finance/covenant-panel.mjs';
+import { realizedPaymentsAnalysis } from '../../lib/finance/realized-payments.mjs';
 
 // Arquitetura de informação da convergência B+ (docs/ARANDU_PRODUCT_CONVERGENCE.md §3):
 // seis áreas do ciclo econômico, procurement numa área secundária recolhida, deep links
@@ -46,9 +50,43 @@ async function setup(page) {
       if (url.searchParams.get('legal_entity_id') === ENT2) return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'Fonte indisponível.' }) });
       data = TWIN;
     }
+    if (path === 'economic-twin/structure') data = structureOf(url.searchParams.get('legal_entity_id'));
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, ...data }) });
   });
   return seen;
+}
+
+// Estrutura sintética montada pelos MESMOS módulos do servidor: o mock não reimplementa a forma nem os cálculos.
+const FAC = (n) => `00000000-0000-4000-8000-0000000000b${n}`;
+const DAY = (offset) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+function structureOf(entity) {
+  const asOf = DAY(0);
+  const debt = [
+    { id: FAC(1), name: 'Capital de giro Banco Sintético', ent: ENT, contract_id: CONTRACT, indexer: 'cdi', outstanding: '2000000.00', provider: 'Banco Sintético', maturity_on: DAY(300), schedule_version: 1 },
+    { id: FAC(2), name: 'Nota de crédito Banco Exemplo', ent: ENT, contract_id: null, indexer: 'cdi', outstanding: null, provider: 'Banco Exemplo', maturity_on: DAY(120) },
+    { id: FAC(3), name: 'Debênture IPCA', ent: ENT, contract_id: null, indexer: 'ipca', outstanding: '1500000.00', provider: 'Agente Exemplo', maturity_on: DAY(900) },
+    { id: FAC(4), name: 'Conta garantida', ent: ENT2, contract_id: null, indexer: 'pre', outstanding: '500000.00', provider: 'Banco Exemplo', maturity_on: null }
+  ].filter((f) => !entity || f.ent === entity);
+  const balances = debt.filter((f) => f.outstanding).map((f) => ({ facility_id: f.id, as_of: DAY(-5), recorded_at: `${DAY(-5)}T10:00:00Z`, outstanding_amount: f.outstanding }));
+  const repayments = [[20, '500000.00'], [80, '500000.00'], [300, '1000000.00']].map(([d, principal_amount]) => ({ facility_id: FAC(1), schedule_version: 1, due_on: DAY(d), principal_amount }));
+  const names = new Map([[ENT, 'Entidade Teste 1'], [ENT2, 'Entidade Teste 2']]);
+  const structure = { status: 'available', ...buildDebtStructure({
+    asOf, group: !entity, entityNames: names, contractVersions: new Map([[CONTRACT, 2]]),
+    exposures: debt.map((f) => ({ facility_id: f.id, name: f.name, legal_entity_id: f.ent, contract_id: f.contract_id, currency: 'BRL', indexer: f.indexer, status: 'active', balance: f.outstanding ? { as_of: DAY(-5), outstanding: f.outstanding, conflict: false } : null })),
+    registry: new Map(debt.map((f) => [f.id, { provider_id: `p:${f.provider}`, provider: f.provider, maturity_on: f.maturity_on }])),
+    scheduleItems: declaredDebtSchedule({ today: asOf, balances, repayments, facilities: debt.map((f) => ({ id: f.id, currency: 'BRL', status: 'active', schedule_version: f.schedule_version ?? 0 })) }).items
+  }) };
+  const facts = { metric: 'Dívida líquida / EBITDA', operator: 'le', threshold: '3.5', unit: 'x' };
+  const period = (obligation_id, title, due, more) => ({ obligation_id, title, contract_id: CONTRACT, legal_entity_id: ENT, period_end: DAY(due), due_on: DAY(due), cancellation_reason: null, facts: { ...facts, has_data: false, ...more } });
+  const covenants = entity === ENT2 ? { status: 'unavailable', reason: 'source_unavailable' } : { status: 'available', ...covenantPanel({ today: asOf, entityNames: names, rows: [
+    period('o1', 'Alavancagem máxima', -60, { status: 'under_review', has_data: true, measured_value: '3.75', factual_result: false }), period('o1', 'Alavancagem máxima', 30, { status: 'due_soon' }),
+    period('o2', 'Cobertura de juros', 60, { status: 'not_due', operator: 'ge', threshold: '1.5', metric: 'EBITDA / juros' })
+  ] }) };
+  const paid = realizedPaymentsAnalysis({ from: DAY(-300), to: asOf, asOf, facilities: [{ id: FAC(1), name: 'Capital de giro Banco Sintético', currency: 'BRL', indexer: 'cdi' }],
+    payments: [{ id: 'p1', facility_id: FAC(1), entry_kind: 'payment', competence: DAY(-40), paid_on: DAY(-40), currency: 'BRL', principal_amount: '100000.00', interest_amount: '21500.00', monetary_correction_amount: null, fees_amount: '300.00', charges_amount: null, verification_status: 'unverified' }] });
+  const costs = { status: 'available', months: 12, window: paid.window, by_currency: entity === ENT2 ? [] : paid.by_currency.map((c) => ({ currency: c.currency, unverified_entries: c.unverified_entries, components: c.components, cost_complete: c.cost_complete, operations_total: 1,
+    by_operation: c.by_operation.map((o) => ({ facility_id: o.facility_id, operation: o.operation, principal: o.components.principal.total, cost_informed_total: o.cost_informed_total, cost_complete: o.cost_complete })) })) };
+  return { scope: entity ? 'entity' : 'group', structure, covenants, costs };
 }
 
 // Snapshot sintético do Twin (forma de economic-twin.mjs): uma operação calculável, uma em CDI sem dado e uma em IPCA.
@@ -130,16 +168,98 @@ test('celular: barra inferior leva às áreas econômicas', async ({ page, isMob
   await expect(bar.getByRole('link', { name: 'Missões' })).toHaveAttribute('aria-current', 'page');
 });
 
-test('Visão do Twin: grupo → entidade → operação → evidência, sem total parcial e sem esconder leitura que falhou', async ({ page }) => {
+const noInternals = (text) => {
+  expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+  expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+  expect(text).not.toMatch(/candidate_incomplete|calculable_di_252|balance_known_at_cutoff|final_maturity|schedule_remainder|outside_limit|floating|undefined|null|NaN/);
+};
+
+test('Visão do Twin: grupo → participação → operação, com saldo ausente fora do total', async ({ page }) => {
   const seen = await setup(page);
   await page.goto('/finance/twin.html');
   await expect(page.getByRole('heading', { level: 1, name: 'Visão do Digital Twin' })).toBeVisible();
+  // O grupo abre primeiro e é uma leitura só, sem pedir o CDI de cada entidade.
+  await expect(page.getByLabel('Entidade', { exact: true })).toHaveValue('grupo');
+  const brl = page.getByTestId('twin-currency');
+  await expect(brl).toContainText('R$ 4.000.000,00');
+  await expect(brl).toContainText('4, 1 sem saldo');
+  const operations = page.getByTestId('twin-operations');
+  await expect(operations.locator('tbody tr')).toHaveCount(4);
+  await expect(operations.getByRole('row', { name: /Nota de crédito Banco Exemplo/ })).toContainText('Sem saldo');
+  // Drill-down: a participação leva às operações que a formam e de lá à operação e ao contrato.
+  const share = brl.getByRole('button', { name: /Banco Sintético/ });
+  await expect(share).toContainText('50,0%');
+  await share.click();
+  await expect(share).toHaveAttribute('aria-pressed', 'true');
+  await expect(operations.locator('tbody tr')).toHaveCount(1);
+  await expect(operations.getByRole('link', { name: 'Capital de giro Banco Sintético', exact: true })).toHaveAttribute('href', `/finance/portfolio.html#facility-${FAC(1)}`);
+  await expect(operations.getByRole('link', { name: 'Abrir o contrato de Capital de giro Banco Sintético' })).toHaveAttribute('href', `/finance/contracts.html?abrir=contrato#contract-${CONTRACT}`);
+  await operations.getByRole('button', { name: 'Ver todas as operações' }).click();
+  await expect(operations.locator('tbody tr')).toHaveCount(4);
+  expect(seen.filter((q) => q.startsWith('economic-twin/structure?'))).toHaveLength(1);
+  expect(seen.some((q) => q.startsWith('economic-twin/di-exposures?'))).toBe(false);
+  noInternals(await page.locator('#main').innerText());
+});
+
+test('Visão do Twin: vencimentos por prazo, covenants, custos e cobertura da entidade', async ({ page }) => {
+  await setup(page);
+  await page.goto(`/finance/twin.html?entidade=${ENT}#vencimentos`);
+  const ladder = page.getByTestId('twin-ladder');
+  await expect(ladder.getByRole('row', { name: /Até 30 dias/ })).toContainText('R$ 500.000,00');
+  await expect(ladder.getByRole('row', { name: /Acima de 365 dias/ })).toContainText('R$ 1.500.000,00');
+  await ladder.getByText('Acima de 365 dias: 1 vencimento em 1 operação').click();
+  await expect(ladder.getByText('(saldo no vencimento final)')).toBeVisible();
+  noInternals(await page.locator('#main').innerText());
+  await page.getByRole('tab', { name: 'Covenants' }).click();
+  const covenants = page.getByTestId('twin-covenants');
+  await expect(covenants.locator('tbody tr')).toHaveCount(2);
+  await expect(covenants.locator('tbody tr').nth(0)).toContainText('Medição fora do limite');
+  await expect(covenants.locator('tbody tr').nth(0)).toContainText('-0,25 x');
+  await expect(covenants.locator('tbody tr').nth(1)).toContainText('Sem medição');
+  await page.getByRole('tab', { name: 'Custos pagos' }).click();
+  await expect(page.getByTestId('twin-costs').getByRole('row', { name: /^Correção monetária/ })).toContainText('Não informado');
+  await expect(page.getByTestId('twin-costs').getByRole('row', { name: /^Juros/ })).toContainText('R$ 21.500,00');
+  await page.getByRole('tab', { name: 'Cobertura dos dados' }).click();
+  const coverage = page.getByTestId('twin-coverage');
+  await coverage.getByText('Saldo conhecido na data de corte').click();
+  await expect(coverage.getByRole('link', { name: 'Nota de crédito Banco Exemplo' }).first()).toHaveAttribute('href', `/finance/portfolio.html#facility-${FAC(2)}`);
+  noInternals(await page.locator('#main').innerText());
+  // Trocar a entidade troca o recorte, o endereço e as continuações; seção que falhou diz isso.
+  await page.getByLabel('Entidade', { exact: true }).selectOption(ENT2);
+  await expect(page).toHaveURL(new RegExp(`entidade=${ENT2}`));
+  await expect(page.getByRole('link', { name: 'Simular cenários' })).toHaveAttribute('href', `/finance/economic-impact.html?entidade=${ENT2}`);
+  await expect(page.getByRole('link', { name: 'Abrir investigações' })).toHaveAttribute('href', `/finance/investigations.html?entidade=${ENT2}`);
+  await expect(page.getByRole('link', { name: 'Ver missões' })).toHaveAttribute('href', `/finance/missions.html?entidade=${ENT2}`);
+  await page.getByRole('tab', { name: 'Covenants' }).click();
+  await expect(page.getByText('Covenants não lidos')).toBeVisible();
+  await page.getByRole('tab', { name: 'Custos pagos' }).click();
+  await expect(page.getByText('Ausência de lançamento não é custo zero.')).toBeVisible();
+  await page.getByRole('tab', { name: 'Vencimentos' }).click();
+  await expect(page.getByTestId('twin-unallocated')).toContainText('sem vencimento final nem cronograma registrado');
+});
+
+test('Visão do Twin: estrutura que falha mostra erro com nova tentativa, sem número', async ({ page }) => {
+  await setup(page);
+  let fail = true;
+  await page.route('**/api/finance/economic-twin/structure?*', (route) => (fail ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'Fonte indisponível.' }) }) : route.fallback()));
+  await page.goto(`/finance/twin.html?entidade=${ENT}`);
+  await expect(page.getByText('Não foi possível ler a estrutura')).toBeVisible();
+  await expect(page.locator('#main')).not.toContainText('R$');
+  fail = false;
+  await page.getByRole('button', { name: 'Tentar novamente' }).click();
+  await expect(page.getByTestId('twin-currency')).toBeVisible();
+});
+
+test('Exposição ao CDI no Twin: entidade → operação → evidência, sem total parcial e sem esconder leitura que falhou', async ({ page }) => {
+  const seen = await setup(page);
+  await page.goto('/finance/twin.html#cdi');
   const rows = page.getByTestId('twin-entity-row');
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText('Entidade Teste 1');
   await expect(rows.nth(0)).toContainText('Total não consolidado');
   // A segunda entidade falhou na leitura: diz isso, sem zero.
   await expect(rows.nth(1)).toContainText('Leitura indisponível. Nada é presumido.');
+  await rows.nth(0).getByRole('button', { name: /Ver operações de Entidade Teste 1/ }).click();
   // Entidade → operações: as com pendência primeiro, cada uma com o que falta e a evidência usada.
   await expect(page.getByTestId('twin-consolidated')).toHaveAttribute('data-status', 'partial');
   await expect(page.getByTestId('twin-consolidated')).not.toContainText('R$');
@@ -153,17 +273,11 @@ test('Visão do Twin: grupo → entidade → operação → evidência, sem tota
   await expect(exposures.nth(1)).toContainText('Contrato, versão 2');
   await expect(exposures.nth(1).getByRole('link', { name: 'Abrir o contrato' })).toHaveAttribute('href', `/finance/contracts.html?abrir=contrato#contract-${CONTRACT}`);
   await expect(exposures.nth(2)).toContainText('Outro índice');
-  await expect(page.getByRole('link', { name: 'Simular um choque no CDI' })).toHaveAttribute('href', `/finance/economic-impact.html?entidade=${ENT}`);
-  await expect(page.getByRole('link', { name: 'Abrir investigações da entidade' })).toHaveAttribute('href', `/finance/investigations.html?entidade=${ENT}`);
-  await expect(page.getByRole('link', { name: 'Ver missões da entidade' })).toHaveAttribute('href', `/finance/missions.html?entidade=${ENT}`);
   // Leitura por data de corte, sob a organização; a tela não pede nada além do snapshot.
   expect(seen.filter((q) => q.startsWith('economic-twin/di-exposures?')).every((q) => q.includes(`organization_id=${ORG}`) && /as_of=\d{4}-\d{2}-\d{2}/.test(q))).toBe(true);
   // Escolher a entidade que falhou mostra o erro dela, não a anterior.
-  await rows.nth(1).getByRole('button', { name: 'Ver operações de Entidade Teste 2 Ltda' }).click();
+  await page.getByLabel('Entidade', { exact: true }).selectOption(ENT2);
   await expect(page.getByText('Não foi possível ler o Twin de Entidade Teste 2')).toBeVisible();
   await expect(page.getByTestId('twin-exposure')).toHaveCount(0);
-  const text = await page.locator('#main').innerText();
-  expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
-  expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
-  expect(text).not.toMatch(/candidate_incomplete|calculable_di_252|balance_known_at_cutoff/);
+  noInternals(await page.locator('#main').innerText());
 });

@@ -43,7 +43,7 @@ export function reset() {
     ],
     history: [], stored: [],
     providers: [{ id: PROVIDER_A, name: 'Banco Sintético Alfa' }, { id: PROVIDER_B, name: 'Banco Sintético Beta' }],
-    missions: [], events: [], obligations: [], covenants: [], contracts: [],
+    missions: [], events: [], periods: [], obligations: [], covenants: [], contracts: [],
     entities: [{ id: ENT, legal_name: 'Empresa Sintética S.A.', short_name: 'Empresa Sintética', kind: 'legal_entity' }, { id: OTHER_ENT, legal_name: 'Outra Entidade Sintética', short_name: null, kind: 'legal_entity' }],
     serverMaxRows: null
   });
@@ -117,7 +117,8 @@ export function installFetch() {
       body = state.missions.filter((m) => (!id || m.id === id) && (!entry.url.includes('state=eq.proposed') || m.state === 'proposed') && (!entry.url.includes('legal_entity_id=eq.') || entry.url.includes(`legal_entity_id=eq.${m.legal_entity_id}`)));
     } else if (entry.url.includes('fin_events?')) {
       body = state.events.filter((e) => entry.url.includes(`event_type=eq.${e.event_type}`) || (entry.url.includes('entity_type=eq.economic_mission') && e.entity_type === 'economic_mission'));
-    } else if (entry.url.includes('fin_obligations?select=')) body = state.obligations;
+    } else if (entry.url.includes('fin_obligation_monitor?select=')) body = state.periods.filter((row) => !equal('legal_entity_id') || row.legal_entity_id === equal('legal_entity_id'));
+    else if (entry.url.includes('fin_obligations?select=')) body = state.obligations;
     else if (entry.url.includes('fin_covenants?select=')) body = state.covenants;
     else if (entry.url.includes('fin_contracts?')) body = state.contracts;
     if (entry.url.includes('fin_facilities?select=id,name,provider_id,currency,indexer')) {
