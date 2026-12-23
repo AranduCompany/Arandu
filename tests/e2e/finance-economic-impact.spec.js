@@ -736,6 +736,9 @@ test('liquidez com propostas: a lista só é lida ao abrir, diz o que falta em c
   await expect(offers.getByRole('link',{name:'Banco Sintético Alfa'})).toHaveAttribute('href',new RegExp(`rfq\\.html\\?id=${OFFER_RFQ}#comparacao$`));
   await expect(out).toContainText('CDI de hoje mantido até o fim do contrato');
   await expect(out).toContainText('Efeito no caixa, não uma indicação');
+  // No celular os meses com cada proposta ficam recolhidos; no computador a tabela já está aberta.
+  const months=out.getByText(/^Ver os \d+ meses com cada proposta$/);
+  if(info.project.name==='mobile-chrome'){await expect(out.getByRole('table',{name:'Plano mês a mês'})).toBeHidden();await months.click();}else await expect(months).toHaveCount(0);
   await expect(out.getByRole('table',{name:'Plano mês a mês'}).getByRole('columnheader')).toHaveText(['Mês','Entradas','Dívida','Saldo no fim','Com Banco Sintético Alfa','Com Banco Sintético Beta']);
   const text=await out.innerText();
   expect(text).not.toMatch(UUID);expect(text).not.toMatch(/melhor|recomend|\d{4}-\d{2}/i);
@@ -767,6 +770,25 @@ test('liquidez com propostas: chegar pela comparação já traz as propostas mar
   await form.getByRole('button',{name:'Calcular o saldo'}).click();
   await expect.poll(()=>calls.length).toBe(sent+1);
   expect(calls.at(-1).body.args.funding.settles).toEqual({facility_id:FAC,amount_brl:410000});
+});
+
+test('liquidez com propostas: trocar de empresa leva as propostas dela, zera o caixa e diz quando uma sai do estudo',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  const OTHER='00000000-0000-4000-8000-0000000000ee';
+  const calls=await factorSetup(page,{answer:liquidityAnswer});
+  await page.route('**/api/finance/entities?**',route=>route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,rows:[{id:ENT,name:'Entidade Teste 1',legal_name:'Entidade Teste 1 Ltda',status:'active'},{id:OTHER,name:'Entidade Teste 2',legal_name:'Entidade Teste 2 Ltda',status:'active'}],scope:'group',can_admin:true,base_currency:'BRL'})}));
+  await page.route('**/api/finance/economic-scenarios/proposals?**',route=>route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,proposals:new URL(route.request().url()).searchParams.get('legal_entity_id')===OTHER?OFFERS.slice(0,1):OFFERS,operations:[],truncated:false})}));
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&propostas=${OFFERS[0].id},${OFFERS[1].id}`);
+  const form=page.getByRole('form',{name:'Premissas de liquidez'});
+  await expect(form.getByRole('checkbox',{name:/Alfa/})).toBeChecked();
+  await form.locator('[name=cash_brl]').fill('500.000,00');
+  const sent=calls.length;
+  await page.getByLabel('Entidade').first().selectOption(OTHER);
+  await expect(form).toContainText('1 proposta marcada saiu do estudo: a solicitação não está aberta para esta empresa.');
+  await expect(form.getByRole('checkbox',{name:/Alfa/})).toBeChecked();
+  await expect(form.locator('[name=cash_brl]')).toHaveValue('');
+  await expect.poll(()=>calls.length).toBe(sent+1);
+  expect(calls.at(-1).body.args.funding.proposal_ids).toEqual([OFFERS[0].id]);
 });
 
 test('cenários guardados: guardar com o nome das hipóteses e achar na lista; o link da investigação reabre o formulário',async({page})=>{

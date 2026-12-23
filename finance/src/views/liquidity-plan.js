@@ -225,6 +225,8 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
     const details = el('details', { class: 'eco-details' }, [el('summary', { text: outside.length ? `O que ficou fora e as fontes (${outside.length + result.sources.length})` : `Fontes (${result.sources.length})` }),
       outside.length ? el('ul', { class: 'impact-list', role: 'list' }, outside.map((line) => el('li', { text: line }))) : null,
       el('ul', { class: 'impact-list', role: 'list' }, result.sources.map((source) => el('li', {}, [basisTag(source.basis), ' ', source.href?.startsWith('/finance/') ? el('a', { href: source.href, text: source.label }) : textSpan(source.label)])))].filter(Boolean));
+    // No celular cada mês vira um bloco com uma linha por proposta: fica recolhido, porque o gráfico e o resumo já respondem.
+    const months = monthsTable(plan, s), narrow = Boolean(plan.funding?.proposals.length) && matchMedia('(max-width: 759px)').matches;
     const tight = plan.base && (plan.base.first_negative_month || plan.base.below_minimum);
     const actions = el('div', { class: 'liq-actions' }, [
       linkButton('Ver as parcelas no calendário', ctx.href(`/finance/calendar.html?entidade=${encodeURIComponent(s.entity)}`), { variant: 'ghost', size: 'sm', iconName: 'calendar' }),
@@ -235,18 +237,27 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
         subtitle: `${entityLabel(s.entity)} · ${first} a ${last} · corte em ${formatDate(result.as_of)} · nada foi gravado`,
         body: [el('dl', { class: 'liq-facts' }, headline(plan)), missing, noShock ? callout('warning', `${noShock.charAt(0).toUpperCase()}${noShock.slice(1)}.`) : null, chart(plan), plan.base ? mutedText('Saldo sob as suas premissas. Não é previsão de caixa, um saldo negativo não prova necessidade de captação e limite contratado não é caixa.') : null].filter(Boolean) }),
       fundingCard(ctx, plan),
-      card({ className: 'liq-card', headingLevel: 3, title: 'Mês a mês', body: [monthsTable(plan, s), actions, details] }),
+      card({ className: 'liq-card', headingLevel: 3, title: 'Mês a mês', body: [narrow ? el('details', { class: 'eco-details liq-months' }, [el('summary', { text: `Ver os ${plan.months.length} meses com cada proposta` }), months]) : months, actions, details] }),
       plan.base && canWrite() ? el('section', { class: 'card liq-save', 'aria-label': 'Guardar o plano' }, saveRow('liquidity', [{ tool: 'project_liquidity_position', args }], s)) : null
     ].filter(Boolean);
   }
 
-  /** Entidade nova começa sem premissas: caixa e entradas são de uma empresa só. Data nova mantém o que foi digitado. */
+  /** Entidade nova começa sem premissas de caixa: elas são de uma empresa só. Data nova mantém o que foi digitado. */
   function refresh() {
     const s = scope();
     if (!s.entity || !s.asOf || s.entity === entity && s.asOf === asOf) return;
     const other = s.entity !== entity;
+    // As propostas em estudo são da solicitação e seguem para a nova empresa; a operação a quitar é da anterior e não segue.
+    const kept = other && study ? study.read() : null;
     entity = s.entity; asOf = s.asOf;
-    if (other || !controls.cash_brl) { noInterest = []; out.replaceChildren(); paintForm(); calculate(); return; }
+    if (other || !controls.cash_brl) {
+      noInterest = [];
+      out.replaceChildren();
+      paintForm({}, kept && { ...kept, facility_id: '', amount: '' });
+      // Com propostas marcadas, a conta espera a lista desta empresa: proposta de solicitação alheia sai antes de calcular.
+      if (kept) { const mine = study; study.open().then(() => { if (mine === study) calculate(); }); } else calculate();
+      return;
+    }
     events.months();
     study.sync();
     if (!controls.cash_brl.value) { calculate(); return; }

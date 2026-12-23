@@ -49,8 +49,10 @@ export function fundingStudy(ctx, { load, asOf, lastDay, study = null }) {
       row.terms_text ? soft(row.terms_text) : null, blocked ? soft(row.problem) : null, row.recorded_by_company ? soft('Registrada pela empresa') : null].filter(Boolean))]);
   }
 
-  async function open() {
-    if (read) return;
+  let opening = null;
+  /** Uma leitura só; quem precisa da lista pronta espera a mesma. */
+  const open = () => (opening ??= readOffers());
+  async function readOffers() {
     read = true;
     list.replaceChildren(loading('Lendo as propostas recebidas…'));
     try {
@@ -59,14 +61,16 @@ export function fundingStudy(ctx, { load, asOf, lastDay, study = null }) {
       if (!answer.proposals.length) { list.replaceChildren(mutedText('Nenhuma proposta de crédito em solicitação aberta desta empresa.'), el('a', { href: ctx.href('/finance/rfqs.html'), text: 'Ver as solicitações' })); chosen.clear(); sync(); return; }
       const groups = Map.groupBy ? Map.groupBy(answer.proposals, (row) => row.rfq_id) : answer.proposals.reduce((map, row) => map.set(row.rfq_id, [...(map.get(row.rfq_id) ?? []), row]), new Map());
       const known = new Set(answer.proposals.map((row) => row.id));
-      for (const id of chosen) if (!known.has(id)) chosen.delete(id);
+      const gone = [...chosen].filter((id) => !known.has(id));
+      for (const id of gone) chosen.delete(id);
       list.replaceChildren(...[...groups.values()].map((rows) => el('fieldset', { class: 'liq-offer-group' }, [el('legend', { text: rows[0].rfq_title }), ...rows.map(offer)])),
+        ...(gone.length ? [mutedText(`${plural(gone.length, 'proposta marcada saiu', 'propostas marcadas saíram')} do estudo: a solicitação não está aberta para esta empresa.`)] : []),
         ...(answer.truncated ? [mutedText('Só as solicitações mais recentes aparecem aqui.')] : []));
       settles.append(...operations.map((row) => el('option', { value: row.facility_id, text: row.name })));
       if (operations.some((row) => row.facility_id === wanted)) settles.value = wanted;
       settlesField.hidden = !operations.length;
       sync();
-    } catch (error) { read = false; list.replaceChildren(errorState({ title: 'Não foi possível ler as propostas', error, onRetry: open })); }
+    } catch (error) { read = false; opening = null; list.replaceChildren(errorState({ title: 'Não foi possível ler as propostas', error, onRetry: open })); }
   }
   sync();
   return {
