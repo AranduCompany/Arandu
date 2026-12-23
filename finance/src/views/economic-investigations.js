@@ -11,7 +11,8 @@ import {
   OBJECTIVE_LABEL, ACTION_LABEL, VERIFY_LABEL, toolLabel, objectiveLabel, stateLabel, statusLabel, planArgs, journeyTitle, journeyIdentity, actionsFor, canRunNext, sufficiencyText,
   freshnessText, uncheckedText, consolidationText, shortHash, needsReload, originLines
 } from '../../../lib/finance/economic-investigation-copy.mjs';
-import { PARAM_FORMS, hasParamForm, buildArgs } from '../../../lib/finance/economic-investigation-params.mjs';
+import { hasParamForm } from '../../../lib/finance/economic-investigation-params.mjs';
+import { paramFields } from './economic-param-form.js';
 import { buildEvidenceIndex, BASIS_ORDER, BASIS_GROUP_LABEL, methodologyLabel, stepRefs, evidenceSummaryText } from '../../../lib/finance/economic-evidence-index.mjs';
 import { eligibleToRun, runProgressText } from '../../../lib/finance/economic-investigation-run.mjs';
 import { canPropose, thresholdFromForm, proposeReasonText, MISSION_BOUNDARY, missionHref, missionStateLabel } from '../../../lib/finance/economic-mission-copy.mjs';
@@ -450,20 +451,8 @@ export function investigationsPanel({ ctx, scope, declared }) {
   function toggleForm(item, tool) {
     const existing = item.querySelector('.eco-params');
     if (existing) { existing.remove(); return; }
-    const spec = PARAM_FORMS[tool];
+    const { nodes: grid, spec, read } = paramFields(tool);
     const message = el('p', { class: 'callout callout-warning compact', role: 'alert', hidden: true });
-    const controls = [];
-    const input = (key, f) => {
-      const control = f.type === 'select'
-        ? el('select', { class: 'input', name: key }, [el('option', { value: '', text: 'Escolha' }), ...f.options.map(([value, text]) => el('option', { value, text }))])
-        : el('input', { class: 'input', name: key, type: 'text', inputmode: f.number || f.integer ? 'decimal' : 'text', autocomplete: 'off' });
-      controls.push([key, control]);
-      return field({ label: `${f.label}${f.unit ? ` (${f.unit})` : ''}`, control, hint: f.hint ?? null, required: Boolean(f.required), optionalLabel: !f.required });
-    };
-    const grid = spec.rows
-      ? Array.from({ length: spec.rows.max }, (_, i) => el('fieldset', { class: 'eco-param-row' }, [el('legend', { text: `Cenário ${i + 1}${i < spec.rows.min ? '' : ' (opcional)'}` }),
-        ...spec.rows.columns.map((c) => input(`rows.${i}.${c.key}`, { ...c, required: i < spec.rows.min && c.required }))]))
-      : spec.fields.map((f) => input(f.key, f));
     const form = el('form', { class: 'eco-params eco-premises', novalidate: 'novalidate' }, [
       mutedText(`${spec.title}. Valores declarados por você para esta etapa: são hipóteses, não observações, e ficam registrados com o resultado.`),
       el('div', { class: 'impact-form-grid' }, grid), message,
@@ -471,12 +460,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
     ]);
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
-      const values = { rows: [] };
-      for (const [key, control] of controls) {
-        const m = key.match(/^rows\.(\d+)\.(.+)$/);
-        if (m) (values.rows[Number(m[1])] ??= {})[m[2]] = control.value; else values[key] = control.value;
-      }
-      const built = buildArgs(tool, values);
+      const built = read();
       if (built.errors) { message.textContent = built.errors.join(' '); message.hidden = false; return; }
       message.hidden = true;
       if (tool === 'compare_cdi_scenarios') {

@@ -1,3 +1,4 @@
+import { buildOperationsQueue } from '../../lib/finance/economic-operations-queue.mjs';
 import {test,expect} from '@playwright/test';
 import {eventDisposition} from '../../lib/finance/economic-event-disposition.mjs';
 
@@ -28,7 +29,7 @@ const answer={
 const withMission={...answer,prepared_actions:[{type:'propose_economic_mission',method:'POST',confirmation_required:true,endpoint:`/api/finance/economic-missions/propose?organization_id=${ORG}&legal_entity_id=${ENT}&as_of=2026-12-14`,body:{shock_pp:'1'},summary:'Revisar a exposição ao CDI após a variação material.',notice:'Ao confirmar, o servidor recalcula a leitura.'}]};
 const briefing={ok:true,model_used:false,entity:'Entidade Teste 1',as_of:'2026-12-14',monitor:{enabled:false,note:'O monitor do CDI está pausado para esta entidade.'},material_events:[],pending_decisions:[{mission_id:MISSION,objective:'Revisar a exposição ao CDI',priority:'high',origin:'automatic'}],pending_decisions_total:1,in_flight:[],recent_results:[],suggestions:[],boundary:'Resumo determinístico dos eventos e missões já registrados.'};
 
-async function setup(page,{available=true,reply=answer,askStatus=200,interrupted=false,briefingData=briefing}={}){
+async function setup(page,{available=true,reply=answer,askStatus=200,interrupted=false,briefingData=briefing,operations=null,structure=null}={}){
   const calls={asks:[],proposals:[]};
   await page.route('**/api/finance/**',async route=>{
     const request=route.request();
@@ -40,6 +41,8 @@ async function setup(page,{available=true,reply=answer,askStatus=200,interrupted
     if(path==='entities')data={rows:[{id:ENT,name:'Entidade Teste 1',legal_name:'Entidade Teste 1 Ltda',status:'active'}],scope:'group',can_admin:true,base_currency:'BRL'};
     if(path==='economic-agent/status')data={available,notice:available?'Modelo habilitado.':'Nenhum modelo de IA está habilitado neste ambiente. As análises determinísticas e o briefing continuam disponíveis.'};
     if(path==='economic-agent/briefing')data=briefingData;
+    if(path==='economic-missions'&&operations&&new URL(request.url()).searchParams.get('queue')==='operations')data=operations;
+    if(path==='economic-twin/structure'&&structure)data=structure;
     if(path==='economic-agent/ask'){calls.asks.push(request.postDataJSON());status=askStatus;data=askStatus===200?reply:{error:'Nenhum modelo de IA está habilitado neste ambiente. Nenhuma análise foi inventada.',code:'agent_not_configured'};}
     if(path.startsWith('economic-missions/propose')){calls.proposals.push(request.postDataJSON());data={mission:{id:MISSION}};}
     if(path==='economic-agent/ask'&&status===200){
@@ -784,4 +787,44 @@ test('premissas: feriados bancários nacionais entram por botão e seguem como c
   await expect(main.getByText('Um choque de 1 ponto percentual')).toBeVisible();
   expect(calls.asks[0].declared.holidays).toMatch(/\d{4}-11-20/);
   expect(calls.asks[0].declared.holidays).not.toMatch(/\s/);
+});
+
+// ARA-43/ARA-58: fila de operações montada pelo MESMO módulo do servidor, impacto gravado no evento e lacunas declaradas.
+test('Central: precisa de ação, operações atingidas pelo CDI e o que ainda não sabemos',async({page})=>{
+  const now=Date.now();const at=(min)=>new Date(now+min*60000).toISOString();
+  const m=(n,over)=>({id:`00000000-0000-4000-8000-0000000000d${n}`,legal_entity_id:ENT,kind:'debt_service_review',objective:`Revisar a dívida ${n}`,created_at:at(-900),...over});
+  const openMissions=[m(1,{state:'approved',decided_at:at(-200),approval_expires_at:at(30)}),m(2,{state:'executing',lease_expires_at:at(-20)}),m(3,{state:'approved',decided_at:at(-400),approval_expires_at:at(-5)})];
+  const completed=[m(4,{kind:'payment_divergence_review',state:'completed',task_id:'00000000-0000-4000-8000-0000000000c9',evidence:{task_id:'00000000-0000-4000-8000-0000000000c9'},closed_at:at(-65*1440),objective:'Revisar divergências de principal'})];
+  const operations=buildOperationsQueue({open:openMissions,completed,tasks:null,observations:new Map(),now});
+  const event={id:'00000000-0000-4000-8000-0000000000f1',happened_at:at(-2000),disposition:null,metadata:{before:{annual_pct:'14.9000'},after:{annual_pct:'14.1500',date:'2026-12-18'},gaps:[{facility_id:'x',reason:'y'}],
+    exposures:[{facility_id:'a',name:'Conta garantida',delta_cents:'-90000',horizon_months:12,material:false},{facility_id:'b',name:'Capital de giro',delta_cents:'-1234567',horizon_months:24,material:true}]}};
+  const structure={structure:{status:'available',operations_total:3,coverage:[{id:'contract',label:'Contrato vinculado',covered:1,total:3,missing_total:2,missing:[]},{id:'balance',label:'Saldo',covered:3,total:3,missing_total:0,missing:[]}]},covenants:{status:'available',counts:{not_measured:1}},costs:{status:'available'}};
+  await setup(page,{operations,structure,briefingData:{...briefing,material_events:[event]}});
+  await open(page);
+  const items=page.getByTestId('operations-item');
+  await expect(items).toHaveCount(4);
+  await expect(items.nth(0)).toContainText('Execução interrompida');
+  await expect(items.nth(0)).toContainText('não cria uma segunda tarefa');
+  await expect(items.nth(1)).toContainText('Aprovação vencida');
+  await expect(items.nth(2)).toContainText('Aprovação vence em breve');
+  await expect(items.nth(3)).toContainText('Reavaliação devida: marco de 60 dias');
+  await expect(items.nth(3).getByRole('link')).toHaveAttribute('href',new RegExp(`missions\\.html\\?entidade=${ENT}&missao=`));
+  await expect(page.getByTestId('operations-gap')).toContainText('O estado das tarefas não pôde ser lido');
+  await expect(page.getByTestId('center-in-flight')).toHaveCount(0);
+  const impact=page.getByTestId('center-event-impact');
+  await expect(impact).toContainText('CDI anualizado: 14,90% → 14,15%');
+  await expect(impact.getByRole('listitem').first()).toContainText('Capital de giro: −R$');
+  await expect(impact.getByRole('listitem').nth(1)).toContainText('abaixo do limite da empresa');
+  await expect(impact).toContainText('1 operação ficou fora do cálculo');
+  const unknown=page.getByTestId('center-unknown');
+  await expect(unknown.first()).toContainText('Contrato vinculado: falta em 2 operações de 3');
+  await expect(unknown.first().getByRole('link',{name:'Ver quais'})).toHaveAttribute('href',new RegExp('#cobertura$'));
+  await expect(page.locator('.eco-command-unknowns')).toContainText('1 sem medição registrada');
+  expect((await page.locator('#main').innerText())).not.toMatch(/approval_|effect_|[0-9a-f]{8}-[0-9a-f]{4}/);
+});
+test('Central: fila e estrutura não lidas aparecem como não verificadas, nunca como zero',async({page})=>{
+  await setup(page);
+  await open(page);
+  await expect(page.locator('.eco-command-operations')).toContainText('Isso não indica que não existam');
+  await expect(page.locator('.eco-command-unknowns')).toContainText('não pôde ser lida agora');
 });

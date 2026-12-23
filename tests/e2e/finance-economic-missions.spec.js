@@ -84,7 +84,7 @@ async function setup(page,extra=[]){
     }
     if(path==='economic-missions/decide'){
       calls.push({path,body});
-      mission={...mission,state:'approved',version:2,decided_by:ME,decided_at:at(1),approval_expires_at:'2026-06-30T23:00:00Z',approved_plan_hash:mission.plan_hash};
+      mission={...mission,state:'approved',version:2,decided_by:ME,decided_at:at(1),approval_expires_at:new Date(Date.now()+4*3600000).toISOString(),approved_plan_hash:mission.plan_hash};
       push('mission_approved',ME);data={mission};
     }
     if(path==='economic-missions/execute'){
@@ -154,6 +154,7 @@ test('propor, aprovar a versão exibida, executar e ver o resultado verificado e
   await expect(history).toContainText('Proposta registrada');
   await expect(history).toContainText('Aprovada');
   await expect(history).toContainText('Resultado verificado e missão concluída');
+  await expect(done).toContainText('O plano exibido aqui é o mesmo que foi aprovado.');
 
   const text=await main.innerText();
   expect(text).not.toMatch(UUID);
