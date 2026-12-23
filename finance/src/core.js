@@ -82,9 +82,9 @@ export function moneyIn(value, currency) {
   }
   return `${number.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} (moeda não declarada)`;
 }
-export function percent(value) {
+export function percent(value, digits = 2) {
   const number = Number(value);
-  return Number.isFinite(number) ? `${number.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%` : '—';
+  return Number.isFinite(number) ? `${number.toLocaleString('pt-BR', { maximumFractionDigits: digits })}%` : '—';
 }
 
 const ENUM_LABELS = {

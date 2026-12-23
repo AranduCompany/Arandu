@@ -293,6 +293,19 @@ await call('POST', 'facilities', { body: { ...facility, verified_at: '2020-01-01
   assert.equal(body.p_facility, null);
   assert.ok(!('p_verified_at' in body), 'verified_at nunca vem do cliente');
 }
+// Edição: o que a tela não envia volta como estava (contrato, taxa com quatro casas, notas); vazio limpa.
+const stored = { legal_entity_id: null, provider_id: PROVIDER, contract_id: ENTITY, kind: 'term_loan', name: 'Giro', currency: 'USD', approved_limit: null, principal_amount: 500, indexer: 'pre', spread_pct_year: null,
+  rate_pct_year: 12.3456, amortization: 'sac', starts_on: '2026-01-01', maturity_on: '2027-01-01', status: 'matured', source: 'contract', source_reference: 'CCB 9', review_after_days: 120, notes: 'Aval' };
+reset((entry) => buyer(entry) ?? (entry.url.includes('fin_facilities?') ? [stored] : FACILITY));
+await call('POST', 'facilities', { body: { organization_id: ORG, facility_id: FACILITY, name: 'Giro novo', source_reference: '' } });
+{
+  const body = sent.find((entry) => entry.url.includes('rpc/fin_save_facility')).body;
+  assert.deepEqual([body.p_name, body.p_contract, body.p_rate, body.p_notes, body.p_currency, body.p_status, body.p_source, body.p_review_days, body.p_source_reference],
+    ['Giro novo', ENTITY, 12.3456, 'Aval', 'USD', 'matured', 'contract', 120, null]);
+}
+reset((entry) => buyer(entry) ?? []);
+await rejects('POST', 'facilities', { body: { organization_id: ORG, facility_id: FACILITY, name: 'Giro' } }, 404, 'facility_not_found');
+assert.ok(!sent.some((entry) => entry.url.includes('rpc/fin_save_facility')), 'operação invisível não é regravada');
 reset(buyer);
 await rejects('POST', 'facilities', { body: { ...facility, approved_limit: '' } }, 400, 'invalid_facility');
 await rejects('POST', 'facilities', { body: { ...facility, kind: 'swap' } }, 400, 'invalid_facility');

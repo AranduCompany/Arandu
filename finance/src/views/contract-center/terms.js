@@ -14,7 +14,7 @@ export function termValue(spec, value, currency) {
   if (value === null || value === undefined || value === '') return null;
   if (spec.type === 'fees') return value.map((fee) => `${fee.service}: ${fee.unit.startsWith('percent') ? percent(fee.amount) : money(fee.amount)} ${FEE_UNIT_LABELS[fee.unit] || fee.unit}`).join(' · ');
   if (spec.type === 'money') return currency && currency !== 'BRL' ? `${currency} ${Number(value).toLocaleString('pt-BR')}` : money(value);
-  if (spec.type === 'percent') return percent(value);
+  if (spec.type === 'percent') return percent(value, 4); // taxa contratual tem até quatro casas
   if (spec.type === 'enum') return enumLabel(value);
   return String(value);
 }
