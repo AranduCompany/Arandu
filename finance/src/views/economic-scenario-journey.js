@@ -4,7 +4,7 @@ import { el, formatDate, textSpan } from '../core.js';
 import { button, linkButton, mutedText, toast } from '../ui.js';
 import { scenarioJourney, scenarioInvestigationTitle } from '../../../lib/finance/economic-scenario-journey.mjs';
 import { reevaluationText } from '../../../lib/finance/economic-mission-reevaluation.mjs';
-import { missionHref } from '../../../lib/finance/economic-mission-copy.mjs';
+import { missionHref } from '../../../lib/finance/mission-state.mjs';
 
 const STATE_TEXT = { done: 'Concluído', current: 'Agora', blocked: 'Bloqueado', pending: 'Pendente' };
 const INVESTIGATIONS = 'economic-investigations';

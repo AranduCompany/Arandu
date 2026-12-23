@@ -4,7 +4,7 @@
 // portal) e a lista canônica de propostas externas; não grava nada.
 import { el, icon, todayIso, textSpan, textStrong } from '../core.js';
 import { card, pill, tag, loading, mutedText } from '../ui.js';
-import { PRODUCTS } from '../../../lib/finance/products.mjs';
+import { PRODUCTS } from '../../../lib/finance/product-fields.mjs';
 import { negotiationBoard } from '../../../lib/finance/negotiation-board.mjs';
 
 const BALL_TONE = { institution: ['info', 'send'], company: ['warning', 'clock'], none: ['neutral', 'check'] };

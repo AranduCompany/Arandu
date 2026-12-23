@@ -8,7 +8,8 @@ import { disclosureHead, pill, tag, button, emptyState, toast, confirmDialog, mu
 import { memberName } from '../shared/people.js';
 import { lazyDocuments } from '../shared/documents.js';
 import { CONTRACT_CATEGORIES } from '../../../../lib/finance/contract-terms.mjs';
-import { loadEntities, entityContextSelect, inContext, contractEntityControl, entityName } from '../entities.js';
+import { loadEntities, entityContextSelect, inContext, entityName } from '../entities.js';
+import { contractEntityControl } from '../entity-forms.js';
 import { mods, need } from './capabilities.js';
 import { renewalButton } from '../contract-center/renewal.js';
 import { contractExceptions, CONTRACT_EXCEPTIONS, readPortfolioFilters, writePortfolioFilters, PORTFOLIO_FILTERS, filterContracts, exceptionCounts, institutionSummary } from '../../../../lib/finance/contract-portfolio.mjs';

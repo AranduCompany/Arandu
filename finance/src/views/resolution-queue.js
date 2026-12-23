@@ -6,7 +6,7 @@ import { button, card, linkButton, loading, mutedText, tag } from '../ui.js';
 import { RESOLUTION_GROUPS } from '../../../lib/finance/resolution-queue.mjs';
 import { recordAttrs } from '../../../lib/finance/record-links.mjs';
 import { attemptsNote } from '../../../lib/finance/economic-event-disposition.mjs';
-import { missionStateTone, missionHref } from '../../../lib/finance/economic-mission-copy.mjs';
+import { missionStateTone, missionHref } from '../../../lib/finance/mission-state.mjs';
 import { assignForm, contextBody, contextPanel, operationFacts, operationLinks, taskLine } from './context-panel.js';
 
 const PAGE = 8;

@@ -13,10 +13,8 @@ import { missionTimeline, approvalComparison } from '../../../lib/finance/missio
 import { pluralText } from '../../../lib/finance/display-text.mjs';
 import { missionTrailNode } from './mission-context.js';
 import { operationsPanel } from './economic-operations.js';
-import {
-  MISSION_BOUNDARY, missionStateLabel, missionStateTone, closedReasonText, proposeReasonText, eventLabel, confidenceText, alternativeLabel,
-  missionActions, canPropose, isDivergenceMission, divergenceMissionRows, divergenceFollowUpView, followUpHistoryView, FOLLOWUP_TEMPORARY_NOTE, FOLLOWUP_DEDUP_NOTE, DIVERGENCE_OUTCOME_NOTE, thresholdFromForm, missionOrigin, investigationProvenance, missionPriority, proposalAuthorizationText, investigationHref
-} from '../../../lib/finance/economic-mission-copy.mjs';
+import { MISSION_BOUNDARY, closedReasonText, proposeReasonText, eventLabel, confidenceText, isDivergenceMission, divergenceMissionRows, divergenceFollowUpView, followUpHistoryView, FOLLOWUP_TEMPORARY_NOTE, FOLLOWUP_DEDUP_NOTE, DIVERGENCE_OUTCOME_NOTE, thresholdFromForm, missionOrigin, investigationProvenance, proposalAuthorizationText } from '../../../lib/finance/economic-mission-copy.mjs';
+import { missionStateLabel, missionStateTone, alternativeLabel, missionActions, canPropose, missionPriority, investigationHref } from '../../../lib/finance/mission-state.mjs';
 
 function defs(rows) {
   return el('dl', { class: 'impact-defs' }, rows.filter(Boolean).flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { text: pluralText(value) })]));

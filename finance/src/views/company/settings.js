@@ -4,7 +4,8 @@
 import { el, icon, money, percent, formatDateTime, CONTRACT_STATUS, PROPOSAL_STATUS, ROLE_LABELS, textSpan, textStrong } from '../../core.js';
 import { card, tag, button, linkButton, emptyState, errorState, loading, toast, field, person, avatar, onSubmit, mutedText, toastError } from '../../ui.js';
 import { memberName } from '../shared/people.js';
-import { loadEntities, entitySettings, memberScopes } from '../entities.js';
+import { loadEntities } from '../entities.js';
+import { entitySettings, memberScopes } from '../entity-forms.js';
 import { mods, need } from './capabilities.js';
 
 /* global __ARANDU_DEMO__ */

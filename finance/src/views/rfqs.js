@@ -2,7 +2,7 @@
 // Lista operacional de solicitações e assistente de criação.
 
 import { desiredFromQuery, refinancingPrefill } from './refinancing-intake.js';
-import { PRODUCTS, PRODUCT_IDS, checkAcquiringShares } from '../../../lib/finance/products.mjs';
+import { PRODUCTS, PRODUCT_IDS, checkAcquiringShares } from '../../../lib/finance/product-fields.mjs';
 import { passportPrefill, SOURCE_LABELS } from '../../../lib/finance/passport.mjs';
 import { negotiationNextStep, ACTOR_LABEL } from '../../../lib/finance/negotiation-next-step.mjs';
 import { el, icon, fold, daysUntil, relativeDays, formatDate, formatDateTime, productLabel, demandHeadline, RFQ_STATUS, fieldValue, todayIso, textSpan, textStrong, textItem, plural } from '../core.js';

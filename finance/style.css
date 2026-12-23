@@ -201,6 +201,7 @@ main#main{flex:1;width:100%;max-width:1440px;margin:0 auto;padding:var(--s6) var
 .meta-item.urgent,.meta-item.urgent .icon{color:var(--danger);font-weight:600}
 .page-actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2)}
 .page-actions:empty{display:none}
+.page-strip,.page-strip>.actions{display:contents}
 .app-footer{padding:var(--s4) var(--s8) var(--s6);color:var(--text-muted);font-size:var(--fs-sm);max-width:1440px;margin:0 auto;width:100%}
 .app-footer a{color:var(--text-secondary)}
 .mobile-tabbar{display:none}
@@ -1021,6 +1022,16 @@ main#main.landing{max-width:1120px;margin:0 auto;padding:var(--s6) var(--s6) var
   .page-head{margin-bottom:var(--s4)}
   .page-head h1{font-size:var(--fs-xl)}
   .page-actions{width:100%}
+  /* Uma faixa só: o que não cabe continua à direita, até a borda da tela. Com menu aberto ela não pode cortar, então quebra. */
+  .page-strip{display:flex;gap:var(--s2);width:calc(100% + 2*var(--s4));margin:-4px calc(-1*var(--s4));padding:4px var(--s4);overflow-x:auto;scrollbar-width:none;scroll-padding-inline:var(--s4)}
+  .page-strip::-webkit-scrollbar{display:none}
+  .page-strip:has(.menu){flex-wrap:wrap;overflow:visible}
+  .page-strip .btn{flex:none}
+  .page-strip:has(>.actions){min-height:52px}
+  .page-strip:has(>.actions[hidden]){display:none}
+  /* A casca já guarda a altura dos botões que a tela vai trazer. */
+  .page-head[data-reserve]>.page-actions:empty{display:block;min-height:44px}
+  .page-head[data-reserve=recorte]>.page-actions:empty{min-height:92px}
   .wizard-layout{grid-template-columns:minmax(0,1fr)}
   .wizard-layout>.wizard-summary{display:none}
   .wizard-main{padding:var(--s4)}
@@ -1557,6 +1568,7 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 .cpx-empty{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s3)}
 @media (max-width:640px){.cpx-card>.card-head{display:grid}.cpx-card .card-actions{margin:0}.cpx-card .card-actions select{width:100%;max-width:none}.rel-filters select,.crm-org-body .toolbar select{flex:1 1 calc(50% - var(--s2));width:auto}}
 @media (max-width:980px){.cpx-row{grid-template-columns:repeat(2,minmax(0,1fr))}.cpx-name,.cpx-share{grid-column:1/-1}}
+.comparison-slot:has(>.loading-state){min-height:70vh}
 .analysis-tools>.card-body{padding-top:var(--s2);padding-bottom:var(--s2)}
 .analysis-tools details.analysis-tool{max-width:none;margin:0;font-size:var(--fs-md);color:var(--text)}
 .analysis-tools .card-body>*+*,.analysis-tools .card-body>.stack>*+*{border-top:1px solid var(--border)}

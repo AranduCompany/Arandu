@@ -3,7 +3,7 @@
 import { linkAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, formatDate, formatDateTime, textSpan } from '../core.js';
 import { card, errorState, loading, mutedText, tag } from '../ui.js';
-import { missionHref } from '../../../lib/finance/economic-mission-copy.mjs';
+import { missionHref } from '../../../lib/finance/mission-state.mjs';
 import { operationReason, operationGapText } from '../../../lib/finance/economic-operations-queue.mjs';
 
 const SECTIONS = [

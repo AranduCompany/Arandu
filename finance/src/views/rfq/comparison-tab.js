@@ -6,16 +6,16 @@ import { el, icon } from '../../core.js';
 import { button, card, errorState, loading, mutedText } from '../../ui.js';
 import { comparisonMatrix, weightsPanel } from '../shared/comparison.js';
 import { exportProcess } from './export.js';
-import { commonScenarioPanel } from './common-scenario.js';
-import { splitAwardPanel } from './split-award-panel.js';
+import { lazyDetails } from '../shared/lazy.js';
 import { exposureEffectPanel } from './exposure-effect.js';
 import { scenarioProposalsFor } from '../../../../lib/finance/credit-scenario.mjs';
 import { buildComparison, applyUserWeights } from '../../../../lib/finance/comparison.mjs';
 
-export function comparisonTab(ctx, rfq, decision = null, { approvals = [], contract = null } = {}) {
+export function comparisonTab(ctx, rfq, decision = null, { approvals = [], contract = null, boards = null } = {}) {
   const proposals = rfq.proposals || [];
   const wrap = el('div', { class: 'stack comparison-tab' });
-  const matrix = el('div', {}, loading('Carregando comparação…'));
+  // Enquanto a matriz não chega, o lugar dela fica guardado: as análises logo abaixo não saltam para fora da tela.
+  const matrix = el('div', { class: 'comparison-slot' }, loading('Carregando comparação…'));
   const weightsSlot = el('div');
   const studioSlot = el('div');
   let model = null;
@@ -52,21 +52,21 @@ export function comparisonTab(ctx, rfq, decision = null, { approvals = [], contr
     wrap.append(el('p', { class: 'callout callout-info compact', id: 'comparison-partial', role: 'note' }, [icon('info', { size: 14 }), el('span', { text:
       `Coleta em andamento: ${answered} de ${invited.size} ${invited.size === 1 ? 'instituição convidada enviou' : 'instituições convidadas enviaram'} proposta. Respostas ainda podem chegar ou ganhar nova versão até o encerramento da coleta${answered === 1 ? '; com uma só proposta não há comparação lado a lado' : ''}.` })]));
   }
-  if (!__ARANDU_DEMO__ && !(__ARANDU_DEMO__ && ctx.mode === 'demo')) {
-    const ready = el('div');
-    wrap.append(ready);
-    import('../negotiation-board.js').then((m) => { if (ready.parentNode) ready.replaceWith(m.readinessSection(ctx, rfq)); }).catch(() => ready.remove());
-  }
+  if (boards) wrap.append(boards.readinessSection(ctx, rfq));
   wrap.append(matrix);
   // Crédito com duas ou mais propostas: as condições sob o mesmo valor e prazo.
   // Propostas do portal e externas decidíveis, com origin e currency preservados.
   const scenarioProposals = scenarioProposalsFor(rfq);
   const tools = [];
-  if (rfq.product === 'credit' && scenarioProposals.length > 1) tools.push(commonScenarioPanel(rfq, scenarioProposals, ctx));
+  if (rfq.product === 'credit' && scenarioProposals.length > 1) tools.push(lazyDetails({ id: 'common-credit-scenario', className: 'comparison-evidence common-scenario', summary: 'Cenário comum de crédito (mesmo valor e prazo para todas)',
+    load: () => import('./common-scenario.js').then((m) => m.commonScenarioPanel(rfq, scenarioProposals)) }),
+    lazyDetails({ id: 'structured-credit-simulator', className: 'comparison-evidence', summary: 'Estruturar crédito: carência capitalizada, amortizações e custos',
+    load: () => import('./structured-simulator.js').then((m) => m.structuredSimulator(ctx)) }));
   // Quanto cada proposta mudaria na dívida com cada instituição: fato da carteira, lido só ao abrir.
   if (rfq.product === 'credit' && scenarioProposals.length && !(__ARANDU_DEMO__ && ctx.mode === 'demo')) tools.push(exposureEffectPanel(ctx, scenarioProposals));
   // Contratação fracionada: só para crédito, com a regra da empresa e a validação do backend.
-  if (rfq.product === 'credit' && proposals.length > 0) tools.push(splitAwardPanel(ctx, rfq, proposals));
+  if (rfq.product === 'credit' && proposals.length > 0) tools.push(lazyDetails({ id: 'split-award-panel', className: 'comparison-evidence split-award split-award-panel', summary: 'Contratação fracionada: distribuir a demanda entre instituições',
+    load: () => import('./split-award-panel.js').then((m) => m.splitAwardPanel(ctx, rfq, proposals)) }));
   for (const tool of tools) (tool.matches('details') ? tool : tool.querySelector('details'))?.classList.add('analysis-tool');
   if (tools.length) wrap.append(card({ className: 'analysis-tools', title: 'Análises desta comparação', subtitle: 'Abra só a que precisar. Nenhuma escolhe por você.', body: tools }));
   // Processo já decidido: a conta abre com os pesos que a empresa registrou na decisão.

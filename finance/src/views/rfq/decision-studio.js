@@ -15,7 +15,7 @@
 
 import { el, icon, formatDate, formatDateTime, productLabel, RFQ_STATUS, APPROVAL_STATUS, textSpan, textStrong } from '../../core.js';
 import { button, card, drawer, mutedText, tag, toast, definitionList } from '../../ui.js';
-import { PRODUCTS } from '../../../../lib/finance/products.mjs';
+import { PRODUCTS } from '../../../../lib/finance/product-fields.mjs';
 import { USER_WEIGHTS_NOTICE } from '../../../../lib/finance/comparison.mjs';
 import { scenarioLibrary, sameWeights } from './scenario-library.js';
 import { operationalError } from '../shared/operational.js';

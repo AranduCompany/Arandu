@@ -2,7 +2,7 @@
 // Aba Decisão: registro da decisão humana e do contrato. Carregada ao abrir a aba.
 // Extraído de views/rfq.js (v7.0).
 
-import { PRODUCTS } from '../../../../lib/finance/products.mjs';
+import { PRODUCTS } from '../../../../lib/finance/product-fields.mjs';
 import { el, icon, fieldValue, formatDate, formatDateTime, textSpan, textStrong, textItem } from '../../core.js';
 import { card, button, linkButton, emptyState, errorState, loading, toast, confirmDialog, field, onSubmit, mutedText, toastError } from '../../ui.js';
 import { approvalSummaryLine, validApproval } from '../shared/approvals.js';

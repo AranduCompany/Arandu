@@ -1,7 +1,7 @@
 // Termos de proposta: definições, cobertura, resumo e diferenças entre revisões.
 // Extraído de views/shared.js (v7.0): dependências específicas, sem barrel.
 
-import { PRODUCTS } from '../../../../lib/finance/products.mjs';
+import { PRODUCTS } from '../../../../lib/finance/product-fields.mjs';
 import { el, icon, money, fieldValue, formatDate } from '../../core.js';
 import { field } from '../../ui.js';
 

@@ -11,11 +11,13 @@ import { economicEntitySelect, loadEntities, entityName } from './entities.js';
 import { PREMISE_SYSTEMS, premiseFromForm, mergeHolidays } from '../../../lib/finance/economic-impact-copy.mjs';
 import { nationalBankHolidaysBetween } from '../../../lib/finance/brazil-bank-holidays.mjs';
 import { SCENARIO_FIELDS, MAX_SCENARIOS, buildScenarioQuestion } from '../../../lib/finance/economic-scenario-question.mjs';
-import { buildEconomicReport, REPORT_KINDS, TOOL_LABEL } from '../../../lib/finance/economic-report.mjs';
+import { buildEconomicReport, REPORT_KINDS } from '../../../lib/finance/economic-report.mjs';
+import { TOOL_LABEL } from '../../../lib/finance/tool-labels.mjs';
 import { renderBlock, basisTag } from './economic-blocks.js';
-import { investigationsPanel } from './economic-investigations.js';
+import { lazyPanel } from './shared/lazy.js';
 import { JOURNEYS, journeyFor, journeyForFact, stateLabel } from '../../../lib/finance/economic-investigation-copy.mjs';
-import { missionHref, investigationHref, missionResultSummary, missionReviewNote, missionStateTone } from '../../../lib/finance/economic-mission-copy.mjs';
+import { missionResultSummary, missionReviewNote } from '../../../lib/finance/economic-mission-copy.mjs';
+import { missionHref, investigationHref, missionStateTone } from '../../../lib/finance/mission-state.mjs';
 import { attemptsNote } from '../../../lib/finance/economic-event-disposition.mjs';
 import { describeLimitedAnswer } from '../../../lib/finance/economic-degraded-copy.mjs';
 import { materialEventSummary } from '../../../lib/finance/material-event-summary.mjs';
@@ -625,7 +627,8 @@ export async function economicCenter(ctx) {
   // Duas visões da mesma análise: a conversa (nada é guardado) e as investigações salvas (cada etapa é gravada no servidor).
   const scenarios = scenarioPanel();
   const chat = el('div', { class: 'eco-chat' }, [status, el('div', { class: 'eco-declare' }, [premisesPanel(), scenarios]), thread, reportBar, form]);
-  const saved = investigationsPanel({ ctx, scope: scopeNow, declared: () => declared });
+  const saved = lazyPanel(() => import('./economic-investigations.js').then((m) => m.investigationsPanel({ ctx, scope: scopeNow, declared: () => declared })),
+    ['refresh', 'startJourney', 'openLinked', 'startFromEvent']);
   saved.node.hidden = true;
   const modeButtons = {
     chat: button('Conversa', { variant: 'secondary', size: 'sm', attrs: { 'aria-pressed': 'true' }, onClick: () => setMode('chat') }),

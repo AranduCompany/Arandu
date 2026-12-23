@@ -195,3 +195,25 @@ test('cenário da organização é retomado após recarregar o Financial Lab', a
   await expect(principal()).toHaveValue('100.01');
   await expect(panel.getByText(/Dívida inicial R\$\s100,01/)).toBeVisible();
 });
+
+test('análise recolhida baixa o próprio código ao abrir; sem rede, avisa e recarregar recupera', async ({ page }) => {
+  await mockSession(page);
+  let block = true, asked = 0;
+  await page.route(/\/assets\/structured-simulator-[^/]+\.js$/, (route) => { asked += 1; return block ? route.abort('internetdisconnected') : route.continue(); });
+  await page.goto(`/finance/rfq.html?id=${RFQ}#comparacao`);
+  const panel = page.locator('#structured-credit-simulator');
+  const summary = panel.locator(':scope > summary');
+  await expect(summary).toHaveText('Estruturar crédito: carência capitalizada, amortizações e custos');
+  expect(asked).toBe(0);
+  await summary.click();
+  await expect(panel.getByRole('alert')).toContainText('Uma parte da página não carregou');
+  block = false;
+  await panel.getByRole('button', { name: 'Recarregar a página' }).click();
+  // Aberta pelo teclado: o conteúdo entra no lugar, a análise continua aberta e o foco continua no resumo.
+  await summary.focus();
+  await page.keyboard.press('Enter');
+  await expect(panel.getByRole('form', { name: 'Premissas da estrutura financeira', exact: true })).toBeVisible();
+  await expect(summary).toBeFocused();
+  await summary.click();
+  await expect(panel.getByRole('form', { name: 'Premissas da estrutura financeira', exact: true })).toBeHidden();
+});

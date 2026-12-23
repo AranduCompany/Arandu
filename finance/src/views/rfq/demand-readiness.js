@@ -6,7 +6,7 @@
 
 import { el, icon, formatDateTime, textSpan, textStrong } from '../../core.js';
 import { button, mutedText } from '../../ui.js';
-import { PRODUCTS } from '../../../../lib/finance/products.mjs';
+import { PRODUCTS } from '../../../../lib/finance/product-fields.mjs';
 import { sequence, sectionError, queryString } from '../shared/operational.js';
 
 /** Resumo factual da prontidão. Exportada para teste. */

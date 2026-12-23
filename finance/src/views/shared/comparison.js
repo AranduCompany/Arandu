@@ -1,7 +1,7 @@
 // Matriz de comparação e pesos definidos pelo comprador (motor canônico em lib/finance/comparison.mjs).
 // Extraído de views/shared.js (v7.0): dependências específicas, sem barrel.
 
-import { PRODUCTS } from '../../../../lib/finance/products.mjs';
+import { PRODUCTS } from '../../../../lib/finance/product-fields.mjs';
 import { buildComparison, applyUserWeights, USER_WEIGHTS_NOTICE } from '../../../../lib/finance/comparison.mjs';
 import { el, icon, money, fieldValue, formatDateTime, textSpan, textStrong } from '../../core.js';
 import { button, emptyState, errorState, field, mutedText } from '../../ui.js';

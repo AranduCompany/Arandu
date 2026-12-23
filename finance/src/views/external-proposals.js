@@ -6,7 +6,7 @@
 // é uma ação separada e não significa aceite ou assinatura da instituição.
 
 import { externalComparisonProposal } from '../../../lib/finance/external-proposals.mjs';
-import { PRODUCTS } from '../../../lib/finance/products.mjs';
+import { PRODUCTS } from '../../../lib/finance/product-fields.mjs';
 import { el, icon, formatDateTime, formatDate, plural, textSpan, textStrong } from '../core.js';
 import { card, pill, tag, button, linkButton, emptyState, errorState, loading, drawer, field, catalogControl, toast, onSubmit, definitionList, mutedText } from '../ui.js';
 import { keyTerms, coverage } from './shared/terms.js';

@@ -8,7 +8,8 @@ import { memberName } from './shared/people.js';
 import { currentStep, approvalSummaryLine, isViewerTurn } from './shared/approvals.js';
 import { eventTitle } from './shared/collaboration.js';
 import { TASK_EDITORS, taskChangeError } from './shared/tasks.js';
-import { loadEntities, entitySummaryCard } from './entities.js';
+import { loadEntities } from './entities.js';
+import { entitySummaryCard } from './entity-forms.js';
 import { startButton } from './intake.js';
 // Sinais entre módulos (CRM, tarifas, espera por instituições): carregados sob
 // demanda e fora do build de demonstração, que não tem API nem empacota o módulo.

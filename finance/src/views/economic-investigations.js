@@ -20,7 +20,8 @@ import { paramFields } from './economic-param-form.js';
 import { buildEvidenceIndex, BASIS_ORDER, BASIS_GROUP_LABEL, methodologyLabel, stepRefs, evidenceSummaryText } from '../../../lib/finance/economic-evidence-index.mjs';
 import { eligibleToRun, runProgressText } from '../../../lib/finance/economic-investigation-run.mjs';
 import { SCENARIO_TOOLS, reopenScenarioHref } from '../../../lib/finance/saved-scenarios-copy.mjs';
-import { canPropose, thresholdFromForm, proposeReasonText, MISSION_BOUNDARY, missionHref, missionStateLabel } from '../../../lib/finance/economic-mission-copy.mjs';
+import { thresholdFromForm, proposeReasonText, MISSION_BOUNDARY } from '../../../lib/finance/economic-mission-copy.mjs';
+import { canPropose, missionHref, missionStateLabel } from '../../../lib/finance/mission-state.mjs';
 
 const RESOURCE = 'economic-investigations';
 const cap = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;

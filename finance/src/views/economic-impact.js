@@ -10,10 +10,8 @@ import { economicEntitySelect, loadEntities, entityName } from './entities.js';
 import { missionPanel } from './economic-missions.js';
 import { scenarioJourneyPanel } from './economic-scenario-journey.js';
 import { scenarioFactorsPanel } from './economic-scenarios.js';
-import { savedScenariosPanel } from './economic-saved-scenarios.js';
-import { debtAlternativesPanel } from './debt-alternatives.js';
-import { liquidityPlanPanel } from './liquidity-plan.js';
-import { canPropose } from '../../../lib/finance/economic-mission-copy.mjs';
+import { lazyPanel } from './shared/lazy.js';
+import { canPropose } from '../../../lib/finance/mission-state.mjs';
 import {
   IMPACT_BOUNDARY, CALCULATION_COPY, PREMISE_SYSTEMS, baselineReasonText, exposureReasonText, covenantReasonText,
   premiseFromForm, shockFromForm, shockListFromForm, windowFromForm, holidaysText, brl, ratePercent, coveragePercent, ppText, mergeHolidays,
@@ -233,16 +231,17 @@ export async function economicImpact(ctx) {
   }
   const factorsPanel = scenarioFactorsPanel(ctx, {
     entityLabel: (id) => entityName(entities, id), canWrite: () => canPropose(ctx.viewer?.role),
-    onSaved: () => saved.refresh(true), openSaved: () => workbench.select('guardados', { focus: true }), scope: sharedScope
+    onSaved: () => { if (savedOpen) saved.refresh(true); }, openSaved: () => workbench.select('guardados', { focus: true }), scope: sharedScope
   });
-  const alternatives = debtAlternativesPanel(ctx, {
+  // Estas três abas baixam o próprio código quando abertas; o resto da tela não espera por elas.
+  const alternatives = lazyPanel(() => import('./debt-alternatives.js').then((m) => m.debtAlternativesPanel(ctx, {
     entityLabel: (id) => entityName(entities, id), canWrite: () => canPropose(ctx.viewer?.role), scope: sharedScope, saveRow: factorsPanel.saveRow,
     declareSchedule: () => { workbench.select('juros', { focus: true }); if (!lastScope || lastScope.entity !== entitySelect.value) calculate(); }
-  });
-  const liquidity = liquidityPlanPanel(ctx, {
+  })), ['refresh', 'open', 'reopen']);
+  const liquidity = lazyPanel(() => import('./liquidity-plan.js').then((m) => m.liquidityPlanPanel(ctx, {
     entityLabel: (id) => entityName(entities, id), canWrite: () => canPropose(ctx.viewer?.role), scope: sharedScope, saveRow: factorsPanel.saveRow,
     openAlternatives: () => workbench.select('alternativas', { focus: true })
-  });
+  })), ['refresh', 'reopen']);
   let alternativesOpen = false, liquidityOpen = false;
   // Cada tipo de cenário volta para a aba que sabe editá-lo.
   const OWN_TAB = { alternatives: ['alternativas', alternatives], liquidity: ['liquidez', liquidity] };
@@ -254,10 +253,10 @@ export async function economicImpact(ctx) {
     if (tab !== 'liquidez') panel.reopen(item);
   };
   // Cenários guardados da entidade: comparar lado a lado e levar as hipóteses de volta ao formulário.
-  const saved = savedScenariosPanel(ctx, {
+  const saved = lazyPanel(() => import('./economic-saved-scenarios.js').then((m) => m.savedScenariosPanel(ctx, {
     entity: () => entitySelect.value, start: () => workbench.select('fatores', { focus: true }),
     reopen: reopenSaved
-  });
+  })), ['refresh']);
   let savedOpen = false;
   entitySelect.addEventListener('change', () => { factorsPanel.refresh(); if (savedOpen) saved.refresh(); if (alternativesOpen) alternatives.refresh(); if (liquidityOpen) liquidity.refresh(); });
   asOf.addEventListener('change', () => { factorsPanel.refresh(); if (alternativesOpen) alternatives.refresh(); if (liquidityOpen) liquidity.refresh(); });

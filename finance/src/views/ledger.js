@@ -2,7 +2,6 @@ import { el, icon, productLabel, formatDate, formatDateTime, textSpan, textStron
 import { card, button, field, drawer, loading, errorState, emptyState, toast, formDrawer, toastError } from '../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { loadEntities, entityName } from './entities.js';
-import { graphContextCard } from './graph-context.js';
 
 // Renderer genérico de registros factuais compostos no servidor (server
 // aggregation): o servidor escreve rótulos, linhas e formulários com a
@@ -132,7 +131,9 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
           if (params.get(k)) { controls[k].value = params.get(k); refetch = true; }
         }
         forms = manage ? data.forms || [] : [];
-        actions.replaceChildren(...(extraActions ? extraActions() : []), ...forms.map((form) => button(form.label, { variant: form.primary ? 'primary' : 'secondary', onClick: () => open(form) })));
+        // A ação principal vem primeiro: no celular os botões seguem numa faixa e só os primeiros ficam à vista.
+        actions.replaceChildren(...[...forms].sort((x, y) => Number(Boolean(y.primary)) - Number(Boolean(x.primary))).map((form) => button(form.label, { variant: form.primary ? 'primary' : 'secondary', onClick: () => open(form) })), ...(extraActions ? extraActions() : []));
+        actions.hidden = !actions.childElementCount;
       }
       const table = data.rows.length ? el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact' }, [
         el('thead', {}, el('tr', {}, [...data.columns, ''].map((text) => el('th', { scope: 'col', text })))),
@@ -152,7 +153,7 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
     try {
       const d = await ctx.api(`${resource}/detail?${new URLSearchParams({ id, organization_id: ctx.organization.id })}`);
       const body = el('div', { class: 'stack' }, [...lines(d.lines), ...(d.links || []).map((l) => el('p', {}, el('a', { href: l.href, text: l.text }))), ...(d.sections || []).map((s) => card({ title: s.title, body: s.items.length ? el('ol', { class: 'plain-list small' }, s.items.map((text) => textItem(humanizeText(ctx, text)))) : el('p', { class: 'muted', text: s.empty }) }))]);
-      if (d.graph) body.append(await graphContextCard(ctx, d.graph));
+      if (d.graph) body.append(await import('./graph-context.js').then((m) => m.graphContextCard(ctx, d.graph)));
       let dialog;
       if (detailExtra) body.append(await detailExtra(ctx, id, { manage, onDone: () => reload() }));
       const done = () => { dialog.close(); return reload(); };

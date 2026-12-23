@@ -6,7 +6,7 @@ import { el, icon, formatDate, relativeDays, daysUntil, todayIso, textSpan } fro
 import { card, button, emptyState, errorState, loading, toast, confirmDialog, field, onSubmit, toastError, mutedText } from '../../ui.js';
 import { TASK_EDITORS, taskChangeError, assigneeSelect, unknownOutcome } from '../shared/tasks.js';
 import { CONTRACT_CATEGORIES } from '../../../../lib/finance/contract-terms.mjs';
-import { missionHref } from '../../../../lib/finance/economic-mission-copy.mjs';
+import { missionHref } from '../../../../lib/finance/mission-state.mjs';
 
 const TASK_FILTERS = [['abertas', 'Abertas'], ['minhas', 'Atribuídas a mim'], ['sem-responsavel', 'Sem responsável'], ['concluidas', 'Concluídas']];
 

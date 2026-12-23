@@ -1,7 +1,7 @@
 // Caixa de aprovações: pedidos que dependem do usuário e os que ele acompanha.
 // Extraído de company.js (v7.0): uma capability por módulo e rota.
 
-import { PRODUCTS } from '../../../../lib/finance/products.mjs';
+import { PRODUCTS } from '../../../../lib/finance/product-fields.mjs';
 import { el, icon, formatDate, productLabel, demandHeadline, timeAgo, textSpan } from '../../core.js';
 import { pill, button, linkButton, toastError, emptyState, errorState, tabs, definitionList, drawer, mutedText } from '../../ui.js';
 import { memberName } from '../shared/people.js';

@@ -3,7 +3,7 @@
 import { el, formatDate, moneyIn, plural } from '../../core.js';
 import { linkButton, mutedText, tag } from '../../ui.js';
 import { consolidationText, freshnessText, objectiveLabel, originLines, stateLabel, statusLabel, toolLabel, gapText, uncheckedText } from '../../../../lib/finance/economic-investigation-copy.mjs';
-import { investigationHref, missionStateLabel, missionStateTone } from '../../../../lib/finance/economic-mission-copy.mjs';
+import { investigationHref, missionStateLabel, missionStateTone } from '../../../../lib/finance/mission-state.mjs';
 import { investigationTrail } from '../../../../lib/finance/resolution-trail.mjs';
 import { trailNode } from '../resolution-trail.js';
 import { memberName } from '../shared/people.js';

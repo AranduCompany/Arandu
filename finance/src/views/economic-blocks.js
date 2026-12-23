@@ -4,7 +4,7 @@
 import { attrsForHref } from '../../../lib/finance/record-links.mjs';
 import { el, icon, textSpan } from '../core.js';
 import { tag, mutedText } from '../ui.js';
-import { readableText } from '../../../lib/finance/economic-report.mjs';
+import { readableText } from '../../../lib/finance/tool-labels.mjs';
 import { displayPeriod } from '../../../lib/finance/display-period.mjs';
 import { displayMoney, pluralText } from '../../../lib/finance/display-text.mjs';
 

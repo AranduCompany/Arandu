@@ -3,10 +3,11 @@ import { graphContextCard } from './graph-context.js';
 import { negotiationOrigin } from './negotiation-origin.js';
 // Detalhe da solicitação: contexto no topo, operação separada em abas.
 
-import { PRODUCTS } from '../../../lib/finance/products.mjs';
+import { PRODUCTS } from '../../../lib/finance/product-fields.mjs';
 import { el, icon, fieldValue, formatDate, relativeDays, daysUntil, plural, productLabel, RFQ_STATUS, PROPOSAL_STATUS, PROVIDER_KINDS, todayIso, timeAgo, textSpan, textStrong } from '../core.js';
 import { card, pill, tag, button, linkButton, emptyState, errorState, loading, tabs, definitionList, toast, confirmDialog, drawer, field, catalogControl, person, menu, progress, onSubmit, mutedText, toastError } from '../ui.js';
-import { loadEntities, rfqEntityControl } from './entities.js';
+import { loadEntities } from './entities.js';
+import { rfqEntityControl } from './entity-forms.js';
 import { revisionTimeline, collaboration, activityLog } from './shared/collaboration.js';
 import { currentStep, isViewerTurn, approvalNextAction } from './shared/approvals.js';
 import { memberName } from './shared/people.js';
@@ -42,6 +43,9 @@ const INVITE_CLOSED = Object.freeze({
 
 export async function rfqDetail(ctx) {
   const id = new URLSearchParams(location.search).get('id');
+  // Os módulos que a aba aberta vai precisar são pedidos já, junto com os dados: o conteúdo entra inteiro, sem empurrar o resto.
+  const boardModule = !__ARANDU_DEMO__ ? import('./negotiation-board.js').catch(() => null) : null;
+  if (location.hash.startsWith('#comparacao')) import('./rfq/comparison-tab.js').catch(() => {});
   let rfq = (ctx.data.rfqs || []).find((item) => item.id === id);
   if (!rfq && id && !(__ARANDU_DEMO__ && ctx.mode === 'demo')) {
     try {
@@ -164,20 +168,16 @@ export async function rfqDetail(ctx) {
   // ação que o estado permite e quem pode agir — a máquina de estados não muda.
   root.append(nextStepCard(ctx, rfq, { pending, approvals, decision, contract, policy, governanceGap, manage }));
   root.append(negotiationOrigin(ctx, rfq, { decision, contract, pending }));
-  // Processos e atividades de relacionamento vinculados a esta negociação (CRM).
   if (!(__ARANDU_DEMO__ && ctx.mode === 'demo')) {
     // Copilot da negociação: pergunta sobre esta solicitação, não sobre a organização inteira.
     import('./copilot.js').then((m) => m.setCopilotContext({ type: 'rfq', id: rfq.id, label: rfq.title })).catch(() => {});
-    const crmSlot = el('div');
-    root.append(crmSlot);
-    import('./crm/linked-panel.js').then((m) => { if (crmSlot.parentNode) crmSlot.replaceWith(m.crmLinkedPanel(ctx, { relatedId: rfq.id, noun: 'esta negociação' })); }).catch(() => crmSlot.remove());
   }
   if (governanceGap) root.append(governanceGapNotice(ctx, governanceGap));
 
   const tabset = tabs([
-    { id: 'visao-geral', label: 'Visão geral', render: () => overviewTab(ctx, rfq, { manage, pending, approvals, decision, contract, policy, governanceGap }) },
+    { id: 'visao-geral', label: 'Visão geral', render: async () => overviewTab(ctx, rfq, { manage, pending, approvals, decision, contract, policy, governanceGap, boards: await boardModule }) },
     { id: 'propostas', label: 'Propostas', count: proposals.length+(rfq.external_proposal_count||0), render: () => proposalsTab(ctx, rfq) },
-    { id: 'comparacao', label: 'Comparação', render: () => import('./rfq/comparison-tab.js').then((m) => m.comparisonTab(ctx, rfq, decision, { approvals, contract })) },
+    { id: 'comparacao', label: 'Comparação', render: () => import('./rfq/comparison-tab.js').then((m) => boardModule?.then((boards) => m.comparisonTab(ctx, rfq, decision, { approvals, contract, boards })) ?? m.comparisonTab(ctx, rfq, decision, { approvals, contract })) },
     // Mesa de negociação de crédito (ARA-38): rodadas, comparação econômica e contrapropostas.
     ...(rfq.product === 'credit' ? [{ id: 'mesa', label: 'Mesa de negociação', render: () => import('./negotiation-rounds.js').then((m) => m.roundsTab(ctx, rfq)) }] : []),
     { id: 'aprovacoes', label: 'Aprovações', count: pending ? 1 : null, render: () => governanceGap ? governanceGapTab() : import('./rfq/approvals-tab.js').then((m) => m.approvalsTab(ctx, rfq, approvals, { manage })) },
@@ -224,7 +224,7 @@ function governanceGapNotice(ctx, gaps) {
 const governanceGapTab = () => emptyState({ title: 'Indisponível até recarregar', text: 'O aviso no topo da página diz o que não carregou. Nada foi alterado.', iconName: 'alert', compact: true });
 
 // ------------------------------------------------------------ visão geral
-function overviewTab(ctx, rfq, { manage, pending, approvals, decision, contract, policy, governanceGap }) {
+function overviewTab(ctx, rfq, { manage, pending, approvals, decision, contract, policy, governanceGap, boards = null }) {
   const grid = el('div', { class: 'split' });
   const spec = PRODUCTS[rfq.product];
   const demand = card({ title: 'Demanda', subtitle: 'O que a empresa pediu, como as instituições convidadas veem.', id: 'demanda', body: [
@@ -265,12 +265,12 @@ function overviewTab(ctx, rfq, { manage, pending, approvals, decision, contract,
     entityType: 'rfq', entityId: rfq.id, canUpload: manage || ctx.can('upload_document'), shareLabel: 'Visível aos provedores convidados' })));
   // Quadro de respostas (portal + propostas externas, de quem é a vez): fora do
   // build de demonstração, que não tem API nem empacota o módulo.
-  let board = null;
-  if (!__ARANDU_DEMO__ && !(__ARANDU_DEMO__ && ctx.mode === 'demo')) {
-    board = el('div');
-    import('./negotiation-board.js').then((m) => { if (board.parentNode) board.replaceWith(m.responseBoardCard(ctx, rfq)); }).catch(() => board.remove());
-  }
-  grid.append(el('div', { class: 'split-main' }, [board, readinessSlot, demand, passportSnapshotCard(ctx, rfq), revisions, graphContextCard(ctx, { type: 'rfq', id: rfq.id })].filter(Boolean)), el('div', { class: 'split-side' }, [inviteCard, documents, reuse]));
+  const board = boards?.responseBoardCard(ctx, rfq) ?? null;
+  // Processos e atividades de relacionamento vinculados a esta negociação (CRM), no fim da coluna lateral: contexto, não o
+  // assunto da tela.
+  const crm = !(__ARANDU_DEMO__ && ctx.mode === 'demo') ? el('div') : null;
+  if (crm) import('./crm/linked-panel.js').then((m) => crm.replaceWith(m.crmLinkedPanel(ctx, { relatedId: rfq.id, noun: 'esta negociação' }))).catch(() => crm.remove());
+  grid.append(el('div', { class: 'split-main' }, [board, readinessSlot, demand, passportSnapshotCard(ctx, rfq), revisions, graphContextCard(ctx, { type: 'rfq', id: rfq.id })].filter(Boolean)), el('div', { class: 'split-side' }, [inviteCard, documents, reuse, crm].filter(Boolean)));
   return grid;
 }
 

@@ -11,6 +11,10 @@ import { areasFor } from '../lib/finance/navigation.mjs';
 // Menu: fonte única em lib/finance/navigation.mjs (também lida pelo shell em runtime).
 const BRAND_MARK = '<svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect class="brand-mark-bg" width="32" height="32" rx="7"/><path class="brand-mark-a" d="M9.5 23 16 9.5 22.5 23"/><path class="brand-mark-bar" d="M12.2 18.4h7.6"/></svg>';
 
+// Telas que trazem botões no cabeçalho (e seletor de recorte): a casca guarda a altura deles no celular e o conteúdo não desce
+// quando chegam. A tela tira a reserva ao montar o próprio cabeçalho.
+const RESERVE = { dashboard: 'acoes', contracts: 'recorte', portfolio: 'recorte', providers: 'acoes', covenants: 'acoes', spend: 'acoes', fees: 'acoes', value: 'acoes', extractions: 'acoes', qualifications: 'acoes', implementations: 'acoes', performance: 'acoes', economicImpact: 'acoes', rfqs: 'acoes' };
+
 export const PAGES = [
   { path: 'finance/spend.html', view: 'spend', audience: 'company', title: 'Custos financeiros', h1: 'Custos financeiros', description: 'O que foi pago por componente, contra o cronograma e contra o período anterior.', subtitle: 'O que foi pago por componente, contra o cronograma e contra o período anterior.', sandboxExcluded: true },
   { path: 'finance/performance.html', view: 'performance', audience: 'company', title: 'Performance do provedor', h1: 'Performance do provedor', description: 'Metas da empresa, fontes, cobertura e revisão independente.', subtitle: 'Metas da empresa, fontes, cobertura e revisão independente.', sandboxExcluded: true },
@@ -31,7 +35,7 @@ export const PAGES = [
   { path: 'finance/qualifications.html', view: 'qualifications', audience: 'company', title: 'Qualificação de provedores', h1: 'Qualificação de provedores', description: 'Exigências da empresa, evidências com origem e validade, exceções e a decisão humana sobre cada provedor.', subtitle: 'Exigências da sua empresa, evidências com origem e validade, exceções e decisão humana. Qualificar não é escolher.', sandboxExcluded: true },
   { path: 'finance/opportunities.html', view: 'opportunities', audience: 'company', title: 'Sinais da empresa', h1: 'Sinais da empresa', description: 'Fatos que pedem atenção, com a regra da empresa que disparou, a fonte e uma ação possível para uma pessoa avaliar.', subtitle: 'Fatos que pedem atenção, a regra da sua empresa que disparou, a fonte e uma ação possível para uma pessoa avaliar. Sem ranking e sem decisão automática.' },
   { path: 'finance/fees.html', view: 'fees', audience: 'company', title: 'Tarifas bancárias', h1: 'Tarifas bancárias', description: 'Tarifa contratada versus cobrança observada, com fonte, comparabilidade e revisão humana.', subtitle: 'Tarifa contratada × cobrança observada, com fonte, comparabilidade e revisão humana. Diferença não é acusação nem economia.' },
-  { path: 'finance/value.html', view: 'value', audience: 'company', title: 'Valor de procurement', h1: 'Valor de procurement', description: 'Economia negociada, realizada e custo evitado com baseline, metodologia e evidência.' },
+  { path: 'finance/value.html', view: 'value', audience: 'company', title: 'Valor de procurement', h1: 'Valor de procurement', description: 'Economia negociada, realizada e custo evitado com baseline, metodologia e evidência.', subtitle: 'Custos declarados com evidência, por tipo e moeda. Decisão humana.' },
   { path: 'finance/portfolio.html', view: 'portfolio', audience: 'company', title: 'Portfólio financeiro', h1: 'Dívida, limites e garantias', description: 'Facilities, limites aprovados e usados, vencimentos, indexadores, concentração por provedor e garantias, por moeda e com a origem de cada dado.', subtitle: 'Quanto a empresa deve, a quem e até quando, por moeda.' },
   // sandboxExcluded: a leitura chama a API real de impacto; o sandbox legado /demo não a espelha.
   // sandboxExcluded: depende da API do agente e dos motores reais; o sandbox legado /demo não a espelha.
@@ -156,7 +160,7 @@ ${banner}<div class="app-shell">
   <div class="workspace">
     <header class="topbar"></header>
     <main id="main" tabindex="-1">
-      <header class="page-head">
+      <header class="page-head"${RESERVE[page.view] && !demo ? ` data-reserve="${RESERVE[page.view]}"` : ''}>
         <div class="page-head-main"><h1>${escape(page.h1)}</h1><p class="lede"${lede ? '' : ' hidden'}>${escape(lede)}</p><div class="page-meta"></div></div>
         <div class="page-actions">${page.action && !demo ? `<a class="btn btn-secondary" href="${page.action.href}"><span class="btn-label">${escape(page.action.label)}</span></a>` : ''}</div>
       </header>
