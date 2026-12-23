@@ -1,3 +1,4 @@
+import { buildOperationsQueue } from '../../lib/finance/economic-operations-queue.mjs';
 import { test, expect } from '@playwright/test';
 import { buildDebtStructure } from '../../lib/finance/debt-structure.mjs';
 import { declaredDebtSchedule } from '../../lib/finance/debt-intelligence.mjs';
@@ -44,6 +45,7 @@ async function setup(page) {
     if (path === 'economic-missions') {
       const forEntity = url.searchParams.get('legal_entity_id');
       data = url.searchParams.get('queue') === 'decisions' ? { rows: [PROPOSED] } : { rows: forEntity && forEntity !== ENT ? [] : [PROPOSED] };
+      if (url.searchParams.get('queue') === 'operations') data = buildOperationsQueue({ open: [PROPOSED, { ...PROPOSED, id: FAC(9), state: 'verifying', task_id: FAC(8), lease_expires_at: '2026-01-01T00:00:00Z' }], completed: [], tasks: new Map(), observations: new Map(), now: Date.now() });
       if (url.searchParams.has('mission_id')) data = { mission: PROPOSED, events: [], task: null, outcome: null };
     }
     if (path === 'economic-twin/di-exposures') {
@@ -154,6 +156,10 @@ test('Missões: página própria mostra a fila de decisão e a missão pedida pe
   const main = page.locator('#main');
   await expect(main.getByLabel('Entidade')).toHaveValue(ENT);
   await expect(main.locator('details.mission-item').first().locator('summary')).toContainText('Aguardando aprovação');
+  // A fila do grupo avisa a execução interrompida; a proposta em decisão fica só na fila de decisões.
+  const operations = main.getByTestId('operations-queue');
+  await expect(operations.getByTestId('operations-item')).toHaveCount(1);
+  await expect(operations).toContainText('Falta conferir o efeito');
   // Propor exige leitura calculada: a página encaminha para Cenários, sem formulário próprio.
   await expect(main.getByRole('form', { name: 'Propor missão econômica' })).toHaveCount(0);
   await expect(main.getByRole('link', { name: 'Cenários' })).toHaveAttribute('href', '/finance/economic-impact.html');
@@ -280,4 +286,20 @@ test('Exposição ao CDI no Twin: entidade → operação → evidência, sem to
   await expect(page.getByText('Não foi possível ler o Twin de Entidade Teste 2')).toBeVisible();
   await expect(page.getByTestId('twin-exposure')).toHaveCount(0);
   noInternals(await page.locator('#main').innerText());
+});
+
+test('Missões: aprovação vencida não oferece execução, só o encerramento', async ({ page }) => {
+  await setup(page);
+  const expired = { ...PROPOSED, state: 'approved', version: 2, decided_by: ANALYST, decided_at: '2026-06-30T10:00:00Z', approval_expires_at: '2026-06-30T14:00:00Z' };
+  await page.route('**/api/finance/economic-missions?**', async (route) => {
+    const queue = new URL(route.request().url()).searchParams.get('queue');
+    const data = queue === 'operations' ? buildOperationsQueue({ open: [expired], completed: [], tasks: new Map(), observations: new Map(), now: Date.now() }) : { rows: queue ? [] : [expired] };
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, ...data }) });
+  });
+  await page.goto(`/finance/missions.html?entidade=${ENT}`);
+  await expect(page.getByTestId('operations-item')).toContainText('Aprovação vencida');
+  const mission = page.locator('details.mission-item').first();
+  await expect(mission.getByRole('button', { name: 'Encerrar missão vencida' })).toBeVisible();
+  await expect(mission.getByRole('button', { name: 'Executar ação aprovada' })).toHaveCount(0);
+  await expect(mission).toContainText('A aprovação venceu sem execução e nada foi feito');
 });

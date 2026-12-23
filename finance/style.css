@@ -1571,6 +1571,13 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 .eco-first-steps p{margin:0}
 .eco-first-step-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2)}
 .eco-command .impact-list{margin:0}
+.eco-command-operations,.eco-command-decisions{grid-column:1/-1}
+[data-operations].stack{gap:var(--s2)}
+[data-operations] .impact-subhead,[data-operations]>p{margin:0}
+.eco-event-impact{display:grid;gap:var(--s1);margin:var(--s2) 0}
+.ops-item{display:grid;gap:var(--s1)}
+.ops-item p{margin:0}
+.ops-item-head{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center}
 .eco-agent{display:grid;gap:var(--s4);min-width:0;padding-top:var(--s5);border-top:1px solid var(--border)}
 .eco-agent-head{display:grid;gap:var(--s1)}
 .eco-suggestions{display:grid;gap:var(--s2)}

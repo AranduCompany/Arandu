@@ -62,7 +62,7 @@ async function setup(page,scenario='same'){
         reevaluation:reevaluationSchedule({mission,today:'2026-12-15',observations:[...observations].reverse(),taskStatus:mission.task_id?'open':null})}
         :url.searchParams.get('queue')==='decisions'?{rows:mission.state==='proposed'?[mission]:[]}:{rows:[mission]};
     }
-    if(path==='economic-missions/decide'){calls.push({path,body});mission={...mission,state:'approved',version:2,decided_by:ME,decided_at:at(1),approval_expires_at:'2026-06-30T23:00:00Z',approved_plan_hash:mission.plan_hash};push('mission_approved',ME);data={mission};}
+    if(path==='economic-missions/decide'){calls.push({path,body});mission={...mission,state:'approved',version:2,decided_by:ME,decided_at:at(1),approval_expires_at:new Date(Date.now()+4*3600000).toISOString(),approved_plan_hash:mission.plan_hash};push('mission_approved',ME);data={mission};}
     if(path==='economic-missions/execute'){calls.push({path,body});push('mission_execution_claimed',ME);push('mission_effect_recorded',ME);push('mission_completed',ME);
       mission={...mission,state:'completed',version:5,task_id:TASK,closed_reason:'effect_verified',closed_at:at(2),evidence:{task_id:TASK,task_created_at:at(2),verified_at:at(2)}};data={reconciled:false,task:{id:TASK},mission};}
     if(path==='economic-missions/record-followup'){calls.push({path,body});

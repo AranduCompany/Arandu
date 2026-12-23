@@ -17,6 +17,9 @@ import { JOURNEYS, journeyFor, journeyForFact } from '../../../lib/finance/econo
 import { missionHref, investigationHref, missionResultSummary, missionReviewNote, missionStateTone } from '../../../lib/finance/economic-mission-copy.mjs';
 import { attemptsNote } from '../../../lib/finance/economic-event-disposition.mjs';
 import { describeLimitedAnswer } from '../../../lib/finance/economic-degraded-copy.mjs';
+import { materialEventSummary } from '../../../lib/finance/material-event-summary.mjs';
+import { operationsBody, isOperationsQueue } from './economic-operations.js';
+import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { economicFirstSteps, economicFirstStepsProgress } from '../../../lib/finance/economic-first-steps.mjs';
 
 // Trabalhos completos: o agente planeja (plan_investigation), executa as etapas com cobertura e declara as lacunas.
@@ -458,10 +461,12 @@ export async function economicCenter(ctx) {
     blocks.replaceChildren(card({ title: 'Situação', headingLevel: 2, body: [loading('Carregando a situação da entidade…')] }));
     const scope = scopeNow();
     const query = new URLSearchParams(scope);
-    const [briefing, investigations, twin] = await Promise.allSettled([
+    const [briefing, investigations, twin, operations, structure] = await Promise.allSettled([
       ctx.api(`economic-agent/briefing?${query}`),
       ctx.api(`economic-investigations?${new URLSearchParams({ organization_id: scope.organization_id, legal_entity_id: scope.legal_entity_id })}`),
-      ctx.api(`economic-twin/di-exposures?${query}`)
+      ctx.api(`economic-twin/di-exposures?${query}`),
+      ctx.api(`economic-missions?${new URLSearchParams({ organization_id: scope.organization_id, queue: 'operations' })}`),
+      ctx.api(`economic-twin/structure?${query}`)
     ]);
     if (seq !== briefingSeq) return;
     if (briefing.status === 'rejected') {
@@ -473,10 +478,12 @@ export async function economicCenter(ctx) {
     const value = (result) => (result.status === 'fulfilled' ? result.value : null);
     blocks.replaceChildren(...[
       firstStepsBlock(scope.legal_entity_id, { twin: value(twin), investigations: value(investigations)?.investigations ?? null, briefing: b }),
+      operationsBlock(value(operations)),
       situationBlock(b),
       attentionBlock(b),
       investigationsBlock(investigations, scope.legal_entity_id),
-      decisionsBlock(b),
+      unknownsBlock(scope.legal_entity_id, b, value(structure), value(investigations)),
+      decisionsBlock(b, isOperationsQueue(value(operations))),
       el('p', { class: 'muted small eco-boundary', text: b.boundary })
     ].filter(Boolean));
   }
@@ -509,8 +516,45 @@ export async function economicCenter(ctx) {
       subhead('Eventos materiais do CDI'),
       listOf(b.material_events.map((e) => el('li', { 'data-testid': 'center-material-event' }, [textSpan(formatDateTime(e.happened_at)), ' ',
         button('Investigar', { size: 'sm', onClick: () => { toAgent(); ask(`Investigue o evento material do CDI detectado em ${formatDateTime(e.happened_at)}: o que mudou, quais exposições foram afetadas e qual a materialidade.`); } }),
-        eventDispositionNote(e.disposition), eventInvestigationNote(e)].filter(Boolean))), 'Nenhum evento material registrado.')
+        eventImpactNote(e), eventDispositionNote(e.disposition), eventInvestigationNote(e)].filter(Boolean))), 'Nenhum evento material registrado.')
     ], areaLink(`/finance/economic-impact.html?entidade=${encodeURIComponent(entitySelect.value)}`, 'Simular um cenário'));
+  }
+
+  // Precisa de ação: missões do grupo inteiro em que alguém precisa retomar, executar, reavaliar ou concluir a revisão.
+  function operationsBlock(queue) {
+    return block('operations', 'Precisa de ação', 'Execuções, aprovações e reavaliações em todas as entidades que você pode ler', isOperationsQueue(queue)
+      ? operationsBody(ctx, queue, { entityLabel: (id) => entityName(entities, id) })
+      : [mutedText('Não foi possível verificar execuções e reavaliações agora. Isso não indica que não existam.')], areaLink('/finance/missions.html', 'Abrir Missões'));
+  }
+
+  // O que mudou e onde pesa: taxa antes e depois e operações atingidas, como o monitor gravou.
+  function eventImpactNote(e) {
+    const s = materialEventSummary(e.metadata);
+    if (!s) return null;
+    const pct = (v) => `${v.replace(/(\.\d{2})\d*$/, '$1').replace('.', ',')}%`;
+    const line = (x) => el('li', {}, [textSpan(`${x.name}: `), el('strong', { text: `${x.delta.startsWith('-') ? '−' : '+'}${brl(x.delta.replace('-', ''))}` }), mutedText(` nas parcelas${x.horizon_months ? ` em ${x.horizon_months} meses` : ''}${x.material ? '' : ', abaixo do limite da empresa'}`)]);
+    return el('div', { class: 'eco-event-impact', 'data-testid': 'center-event-impact' }, [
+      s.rate ? el('p', { class: 'small', text: `CDI anualizado: ${pct(s.rate.before)} → ${pct(s.rate.after)}.` }) : null,
+      s.exposures.length ? el('ul', { class: 'impact-list', role: 'list', 'aria-label': 'Operações atingidas' }, s.exposures.slice(0, 3).map(line)) : null,
+      s.exposures.length > 3 ? mutedText(`Mais ${s.exposures.length - 3} no cálculo deste evento.`) : null,
+      s.not_calculated ? mutedText(s.not_calculated === 1 ? '1 operação ficou fora do cálculo por falta de dado.' : `${s.not_calculated} operações ficaram fora do cálculo por falta de dado.`) : null
+    ].filter(Boolean));
+  }
+
+  // O que ainda não sabemos: lacunas que o servidor declarou. Nada é estimado para preencher.
+  function unknownsBlock(entity, b, structure, investigations) {
+    const items = [];
+    const twin = (tab, text) => el('a', { href: ctx.href(`/finance/twin.html?entidade=${encodeURIComponent(entity)}#${tab}`), text });
+    if (structure?.structure?.status === 'available') {
+      for (const c of structure.structure.coverage ?? []) if (c.missing_total) items.push([el('strong', { text: `${c.label}: ` }), textSpan(`${c.missing_total === 1 ? 'falta em 1 operação' : `falta em ${c.missing_total} operações`} de ${c.total}. `), twin('cobertura', 'Ver quais')]);
+    } else items.push([textSpan('A cobertura dos dados da dívida não pôde ser lida agora.')]);
+    const covenants = structure?.covenants;
+    if (covenants?.status === 'available' && covenants.counts?.not_measured) items.push([el('strong', { text: 'Covenants: ' }), textSpan(`${covenants.counts.not_measured} sem medição registrada. `), twin('covenants', 'Ver covenants')]);
+    if (!b.monitor.enabled) items.push([el('strong', { text: 'Mudanças do CDI: ' }), textSpan('o monitor está pausado, então mudanças recentes podem não aparecer aqui.')]);
+    if (!investigations) items.push([textSpan('A lista de investigações não pôde ser lida agora.')]);
+    return block('unknowns', 'O que ainda não sabemos', 'Dados que faltam para responder com segurança', [
+      listOf(items.map((nodes) => el('li', { 'data-testid': 'center-unknown' }, nodes)), 'Nenhuma lacuna nos dados verificados desta entidade. Caixa e entradas não são acompanhados aqui.')
+    ], areaLink(`/finance/twin.html?entidade=${encodeURIComponent(entity)}#cobertura`, 'Ver cobertura'));
   }
 
   // 2. Pede atenção: fatos dos registros da empresa, com a natureza de cada valor (observado ou declarado).
@@ -538,7 +582,7 @@ export async function economicCenter(ctx) {
   }
 
   // 4. Decisões e missões: o que espera decisão humana, o que está em andamento e o que já foi concluído.
-  function decisionsBlock(b) {
+  function decisionsBlock(b, hasOperations) {
     return block('decisions', 'Decisões e missões', b.pending_decisions_total ? `${b.pending_decisions_total} aguardando no grupo; ${b.pending_decisions_entity ?? 0} desta entidade` : 'Propostas, missões em andamento e resultados', [
       subhead('Decisões pendentes'),
       listOf(b.pending_decisions.map((m) => el('li', { 'data-testid': 'center-pending-decision' }, [
@@ -549,9 +593,9 @@ export async function economicCenter(ctx) {
         button('Explicar', { size: 'sm', onClick: () => explainDecision(m) })
       ].filter(Boolean))), 'Nenhuma proposta aguardando decisão.'),
       b.pending_decisions_total ? mutedText('Aprovar é uma decisão humana, feita na missão por quem tem permissão. Propor não aprova nada.') : null,
-      subhead('Em andamento'),
-      listOf(b.in_flight.map((m) => el('li', { 'data-testid': 'center-in-flight' }, [missionLink(m), ' ', tag(m.state_label ?? 'Em andamento', 'accent'),
-        m.investigation_title ? mutedText(` Da investigação "${m.investigation_title}".`) : null].filter(Boolean))), 'Nenhuma missão em andamento.'),
+      // Com a fila lida, o andamento já está em "Precisa de ação"; repetir aqui só duplicaria a mesma missão.
+      ...(hasOperations ? [] : [subhead('Em andamento'), listOf(b.in_flight.map((m) => el('li', { 'data-testid': 'center-in-flight' }, [missionLink(m), ' ', tag(m.state_label ?? 'Em andamento', 'accent'),
+        m.investigation_title ? mutedText(` Da investigação "${m.investigation_title}".`) : null].filter(Boolean))), 'Nenhuma missão em andamento.')]),
       subhead('Missões concluídas'),
       mutedText('Tarefa, resultado observado e benefício atribuível são coisas diferentes.'),
       listOf(b.recent_results.map((m) => el('li', { 'data-testid': 'center-recent-result' }, [

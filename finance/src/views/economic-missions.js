@@ -8,6 +8,7 @@ import { card, button, field, emptyState, errorState, loading, mutedText, tag, o
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { outcomeRows } from '../../../lib/finance/economic-mission-outcome.mjs';
 import { reevaluationText } from '../../../lib/finance/economic-mission-reevaluation.mjs';
+import { operationsPanel } from './economic-operations.js';
 import {
   MISSION_BOUNDARY, missionStateLabel, missionStateTone, closedReasonText, proposeReasonText, eventLabel, confidenceText, alternativeLabel,
   missionActions, canPropose, isDivergenceMission, divergenceMissionRows, divergenceFollowUpView, followUpHistoryView, FOLLOWUP_TEMPORARY_NOTE, FOLLOWUP_DEDUP_NOTE, DIVERGENCE_OUTCOME_NOTE, thresholdFromForm, missionOrigin, investigationProvenance, missionPriority, missionStages, proposalAuthorizationText, investigationHref
@@ -30,11 +31,12 @@ const who = (ctx, id) => {
  * @param {object} ctx contexto da aplicação
  * @param {{scope: () => ({entity:string, asOf:string, body:object}|null)}} options
  */
-export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAdmin = () => false }) {
+export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAdmin = () => false, withOperations = false }) {
   const authzSlot = el('div', { class: 'stack', 'aria-live': 'polite', 'data-testid': 'proposal-authorization' });
   const queueSlot = el('div', { class: 'stack', 'aria-live': 'polite', 'data-testid': 'decision-queue' });
   const proposeSlot = el('div', { class: 'stack' });
   const listSlot = el('div', { class: 'stack', 'aria-live': 'polite' });
+  const operations = withOperations ? operationsPanel(ctx, { entityLabel }) : null;
   let entity = null;
   let requestedId = null;
 
@@ -144,6 +146,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
 
   async function refresh(openId = null) {
     refreshQueue();
+    operations?.refresh();
     refreshAuthorization();
     if (!entity) return;
     listSlot.replaceChildren(loading('Carregando missões desta entidade…'));
@@ -421,15 +424,16 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
       if (note !== null && note !== undefined) await act('decide', { version: mission.version, plan_hash: mission.plan_hash, decision: 'reject', note }, 'Missão rejeitada.');
     } }));
     if (can.execute) buttons.push(button(mission.state === 'approved' ? 'Executar ação aprovada' : 'Retomar e verificar', { variant: 'primary', iconName: 'arrowRight', onClick: () => act('execute', {}, 'Tarefa criada e verificada. Missão concluída.') }));
-    if (can.revoke) buttons.push(button('Revogar aprovação', { iconName: 'x', onClick: async () => {
-      const ok = await confirmDialog({ title: 'Revogar a aprovação?', description: 'A missão é encerrada sem executar nada.', confirmLabel: 'Revogar', tone: 'danger' });
-      if (ok) await act('cancel', { version: mission.version }, 'Aprovação revogada.');
+    if (can.revoke) buttons.push(button(can.expired ? 'Encerrar missão vencida' : 'Revogar aprovação', { iconName: 'x', onClick: async () => {
+      const ok = await confirmDialog({ title: can.expired ? 'Encerrar a missão vencida?' : 'Revogar a aprovação?', description: 'A missão é encerrada sem executar nada.', confirmLabel: can.expired ? 'Encerrar' : 'Revogar', tone: 'danger' });
+      if (ok) await act('cancel', { version: mission.version }, can.expired ? 'Missão encerrada.' : 'Aprovação revogada.');
     } }));
     if (can.cancel) buttons.push(button('Cancelar proposta', { iconName: 'x', onClick: async () => {
       const ok = await confirmDialog({ title: 'Cancelar a proposta?', confirmLabel: 'Cancelar proposta', tone: 'danger' });
       if (ok) await act('cancel', { version: mission.version }, 'Proposta cancelada.');
     } }));
     const notes = [];
+    if (can.expired) notes.push(mutedText('A aprovação venceu sem execução e nada foi feito. Encerre esta missão e proponha de novo com a leitura atual.'));
     if (can.segregationNote) notes.push(mutedText('Você propôs esta missão: outra pessoa com papel de aprovação precisa decidir.'));
     if (!buttons.length && !notes.length) return mutedText(['proposed', 'approved'].includes(mission.state) ? 'Sua função acompanha a missão; decisão e execução cabem a gestores de finanças.' : 'Nenhuma ação pendente.');
     return el('div', { class: 'stack' }, [el('div', { class: 'form-actions' }, buttons), ...notes]);
@@ -437,6 +441,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
 
   return {
     queue: queueSlot,
+    operations: operations?.node ?? null,
     nodes: [authzSlot, proposeSlot, listSlot],
     onReading(result) { proposeSlot.replaceChildren(proposeCard(result)); },
     async onEntity(nextEntity) { if (nextEntity !== entity) { entity = nextEntity; proposeSlot.replaceChildren(); } await refresh(); },
@@ -462,10 +467,11 @@ export async function economicMissionsPage(ctx) {
     return root;
   }
   const entitySelect = el('select', { class: 'input', name: 'legal_entity_id' }, entities.rows.map((row) => el('option', { value: row.id, text: entityName(entities, row.id) })));
-  const panel = missionPanel(ctx, { scope: () => null, entityLabel: (id) => entityName(entities, id), canAdmin: () => Boolean(entities?.canAdmin) });
+  const panel = missionPanel(ctx, { scope: () => null, entityLabel: (id) => entityName(entities, id), canAdmin: () => Boolean(entities?.canAdmin), withOperations: true });
   root.append(
     el('div', { class: 'eco-scope' }, [field({ label: 'Entidade', control: entitySelect })]),
     el('p', { class: 'muted' }, [textSpan('Uma missão nasce de uma leitura calculada: proponha a partir de '), el('a', { href: ctx.href('/finance/economic-impact.html'), text: 'Cenários' }), textSpan(' ou de uma '), el('a', { href: ctx.href('/finance/investigations.html'), text: 'investigação' }), textSpan('. Tarefas e aprovações da equipe ficam em '), el('a', { href: ctx.href('/finance/tasks.html'), text: 'Tarefas' }), textSpan(' e '), el('a', { href: ctx.href('/finance/approvals.html'), text: 'Aprovações' }), textSpan('.')]),
+    panel.operations,
     panel.queue,
     ...panel.nodes
   );
