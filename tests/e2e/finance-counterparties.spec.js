@@ -156,7 +156,7 @@ test('aprovação: efeito no caixa da proposta em aprovação e comparação abe
   const outcome = (lowest, month, closing) => ({ lowest: { month, balance: lowest }, closing, first_negative_month: null, first_month_below_minimum: null, below_minimum: null });
   const plan = (n, title, proposals) => ({ id: id(n), title, as_of: '2026-12-20', saved_at: '2026-12-20T12:00:00Z', legal_entity_id: MATRIZ, entity_name: 'Matriz', horizon_months: 12, received_on: '2027-01-15', settles: null, minimum_cash: null, base: outcome('280000.00', '2027-02', '590000.00'), proposals });
   const cedro = { proposal_id: 'p0', label: 'Cedro Crédito', version: 1, outcome: outcome('900000.00', '2026-12', '1080759.00') };
-  const atlas = { proposal_id: 'p1', label: 'Atlas Bank', version: 1, outcome: outcome('726945.32', '2027-11', '726945.32') };
+  const atlas = { proposal_id: 'p1', label: 'Atlas Bank', version: 1, outcome: outcome('726945.32', '2027-11', '726945.32'), fees_known: false, checks: [{ code: 'expired_before_credit', text: 'A proposta vale até 10/01/2027, antes do crédito em 15/01/2027. Confirme com a instituição se as condições continuam.' }] };
   let plans = [plan(70, 'Caixa do segundo semestre', [cedro, atlas]), plan(71, 'Só com o Cedro', [cedro])];
   await page.route('**/api/finance/economic-scenarios/cash-plans?**', (route) => route.fulfill({ json: { ok: true, plans, truncated: false } }));
   await page.route('**/api/finance/approvals?*', (route) => route.fulfill({ json: { ok: true, viewer_id: 'u1', rows: [{ id: 'ap1', rfq_id: RFQ, proposal_id: 'p1', proposal_version: 1, status: 'pending', stale: false, freshness: 'current', context_coverage: 'complete', viewer_can_act: true,
@@ -168,6 +168,10 @@ test('aprovação: efeito no caixa da proposta em aprovação e comparação abe
   const table = cash.getByRole('table', { name: 'Plano Caixa do segundo semestre' });
   await expect(table.getByRole('row')).toHaveCount(4);
   await expect(table.getByRole('row', { name: /Com Atlas Bank \(em aprovação\)/ })).toContainText('R$ 726.945,32');
+  // Quem aprova vê que o saldo está sem as tarifas e que a proposta vence antes do crédito do plano.
+  await expect(table.getByRole('row', { name: /Com Atlas Bank/ }).getByText(/sem as tarifas/)).toHaveCount(2);
+  await expect(table.getByRole('row', { name: /Com Cedro Crédito/ })).not.toContainText('sem as tarifas');
+  await expect(cash).toContainText('Atlas Bank: A proposta vale até 10/01/2027, antes do crédito em 15/01/2027.');
   // O plano que não estudou a proposta em aprovação não responde à pergunta: é contado, não mostrado.
   await expect(cash.getByRole('table')).toHaveCount(1);
   await expect(cash).toContainText('1 plano guardado estudou só outras propostas desta solicitação.');

@@ -2663,6 +2663,7 @@ details[open]>summary .dq-name::before{transform:translateY(-2px) rotate(45deg)}
 .liq-fact.is-warning strong{color:var(--warning)}
 .liq-missing{padding:var(--s3) var(--s4);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:var(--r-md);font-size:var(--fs-sm)}
 .liq-missing ul{margin:var(--s1) 0 0;padding-left:var(--s5)}
+.liq-checks ul{margin:0;padding:0;list-style:none;display:grid;gap:var(--s1)}
 .liq-month{white-space:nowrap}
 .liq-month>.tag{margin-left:var(--s2)}
 .liq-table .liq-balance{font-weight:600}

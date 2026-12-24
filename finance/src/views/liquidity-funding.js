@@ -1,13 +1,15 @@
 // Propostas recebidas dentro do plano de liquidez (ARA-51): escolha no formulário e leitura do resultado. As contas vêm do servidor,
 // com o mesmo motor do plano sem proposta. A ordem é a das solicitações; a tela não destaca nem sugere proposta.
-import { el, formatDate, plural, textSpan } from '../core.js';
+import { el, formatDate, icon, plural, textSpan } from '../core.js';
 import { button, card, errorState, field, loading, mutedText } from '../ui.js';
 import { basisTag } from './economic-blocks.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { displayPeriod } from '../../../lib/finance/display-period.mjs';
+import { plansNotAlike, proposalDateChecks } from '../../../lib/finance/proposal-plan-checks.mjs';
 
 const MAX = 3;
 const soft = (text) => mutedText(text, 'span');
+const warning = (lines) => el('div', { class: 'callout callout-warning compact liq-checks', role: 'note' }, [icon('alert', { size: 14 }), el('ul', {}, lines.map((text) => el('li', { text })))]);
 /** Um mês depois do corte, no mesmo dia: valor inicial do campo, visível e editável. */
 const monthLater = (asOf) => { const [y, m, d] = asOf.split('-').map(Number); return new Date(Date.UTC(y, m, Math.min(d, 28))).toISOString().slice(0, 10); };
 /** Último dia aceito antes do vencimento: quitar no vencimento ou depois dele pagaria a dívida duas vezes. */
@@ -32,9 +34,11 @@ export function fundingStudy(ctx, { load, asOf, lastDay, study = null }) {
   } });
   amountField.append(balance, useBalance);
   const late = el('p', { class: 'callout callout-warning compact', role: 'status', hidden: true });
+  // Validade e prazo de contratação declarados pela instituição, conferidos enquanto a pessoa escolhe a data.
+  const dates = el('div', { role: 'status', hidden: true });
   const settlesField = field({ label: 'Quita uma operação atual?', control: settles });
-  const terms = el('div', { class: 'liq-offer-terms', hidden: true }, [field({ label: 'Crédito entra em', control: on, hint: 'As parcelas vencem neste dia de cada mês (1 a 28).' }), settlesField, late, amountField]);
-  let operations = [], read = false, wanted = study?.facility_id ?? '', dated = Boolean(study?.received_on);
+  const terms = el('div', { class: 'liq-offer-terms', hidden: true }, [field({ label: 'Crédito entra em', control: on, hint: 'As parcelas vencem neste dia de cada mês (1 a 28).' }), dates, settlesField, late, amountField]);
+  let operations = [], offers = [], read = false, wanted = study?.facility_id ?? '', dated = Boolean(study?.received_on);
 
   const settled = () => operations.find((row) => row.facility_id === settles.value) ?? null;
   const sync = () => {
@@ -43,6 +47,9 @@ export function fundingStudy(ctx, { load, asOf, lastDay, study = null }) {
     on.max = lastDay();
     const full = chosen.size >= MAX;
     for (const box of list.querySelectorAll('input[type=checkbox]')) box.disabled = box.dataset.blocked === 'true' || full && !box.checked;
+    const conflicts = offers.filter((row) => chosen.has(row.id)).flatMap((row) => proposalDateChecks({ validUntil: row.valid_until, contractingDays: row.contracting_days }, { receivedOn: on.value, asOf: asOf() }).map((check) => `${row.provider}: ${check.text}`));
+    dates.hidden = !conflicts.length;
+    dates.replaceChildren(...(conflicts.length ? [warning(conflicts)] : []));
     const operation = settled();
     amountField.hidden = !settles.value;
     useBalance.hidden = !operation || operation.outstanding === null || Boolean(amount.value.trim());
@@ -80,6 +87,7 @@ export function fundingStudy(ctx, { load, asOf, lastDay, study = null }) {
     try {
       const answer = await load();
       operations = answer.operations;
+      offers = answer.proposals;
       if (!answer.proposals.length) { list.replaceChildren(mutedText('Nenhuma proposta de crédito em solicitação aberta desta empresa.'), el('a', { href: ctx.href('/finance/rfqs.html'), text: 'Ver as solicitações' })); chosen.clear(); sync(); return; }
       const groups = Map.groupBy ? Map.groupBy(answer.proposals, (row) => row.rfq_id) : answer.proposals.reduce((map, row) => map.set(row.rfq_id, [...(map.get(row.rfq_id) ?? []), row]), new Map());
       const known = new Set(answer.proposals.map((row) => row.id));
@@ -108,21 +116,25 @@ export function fundingCard(ctx, plan) {
   const { funding } = plan;
   if (!funding) return null;
   const computed = Boolean(plan.base);
+  const partial = (row) => (row.fees === null ? 'sem as tarifas' : null);
   const cell = (label, main, note = null, tone = '') => el('td', { class: `num ${tone}`.trim(), 'data-label': label }, [textSpan(main), note ? el('span', { class: 'cell-sub muted small', text: note }) : null].filter(Boolean));
-  const low = (outcome) => (outcome ? [brl(outcome.lowest.balance), `em ${displayPeriod(outcome.lowest.month)}`, outcome.first_negative_month ? 'is-negative' : outcome.below_minimum ? 'is-short' : ''] : ['—']);
+  const low = (outcome, note = null) => (outcome ? [brl(outcome.lowest.balance), [`em ${displayPeriod(outcome.lowest.month)}`, note].filter(Boolean).join(', '), outcome.first_negative_month ? 'is-negative' : outcome.below_minimum ? 'is-short' : ''] : ['—']);
   const columns = ['Plano', 'Crédito', 'Parcelas da proposta', ...(computed ? ['Menor saldo', 'Saldo no fim'] : ['Dívida no período'])];
-  const outcomeCells = (outcome, total) => (computed ? [cell('Menor saldo', ...low(outcome)), cell('Saldo no fim', brl(outcome.closing), null, Number(outcome.closing) < 0 ? 'is-negative' : '')] : [cell('Dívida no período', total === null ? '—' : brl(total))]);
+  const outcomeCells = (outcome, total, note = null) => (computed ? [cell('Menor saldo', ...low(outcome, note)), cell('Saldo no fim', brl(outcome.closing), note, Number(outcome.closing) < 0 ? 'is-negative' : '')] : [cell('Dívida no período', total === null ? '—' : brl(total))]);
   const rows = [
     el('tr', {}, [el('td', { class: 'cell-primary', 'data-label': 'Plano', text: 'Sem proposta' }), cell('Crédito', '—'), cell('Parcelas da proposta', '—'), ...outcomeCells(plan.base, plan.known_total)]),
     ...funding.proposals.map((row) => el('tr', {}, [
       el('td', { class: 'cell-primary', 'data-label': 'Plano' }, [el('a', { href: ctx.href(`/finance/rfq.html?id=${encodeURIComponent(row.rfq_id)}#comparacao`), text: row.label }), el('span', { class: 'cell-sub muted small', text: row.terms_text })]),
       cell('Crédito', brl(row.gross), row.fees === null ? 'tarifas não informadas' : Number(row.fees) ? `menos ${brl(row.fees)} de tarifas` : null),
       cell('Parcelas da proposta', brl(row.payments_in_period), Number(row.payments_after_period) ? `mais ${brl(row.payments_after_period)} depois de ${displayPeriod(plan.months.at(-1).month)}` : `até ${formatDate(row.last_payment_on)}`),
-      ...outcomeCells(row.outcome, row.known_total)]))
+      ...outcomeCells(row.outcome, row.known_total, partial(row))]))
   ];
+  const checks = [...funding.proposals.flatMap((row) => (row.checks ?? []).map((check) => `${row.label}: ${check.text}`)), ...(funding.settles?.reading?.covers === false ? [`${funding.settles.operation}: ${funding.settles.reading.text}`] : [])];
   const assumptions = [...new Set(funding.proposals.flatMap((row) => row.assumptions))];
   const notes = [
     funding.settles ? `Em ${formatDate(funding.received_on)}, ${brl(funding.settles.amount)} quitam ${funding.settles.operation}; as parcelas dela depois dessa data saem do plano.` : null,
+    funding.settles?.reading?.covers ? funding.settles.reading.text : null,
+    funding.proposals.length > 1 && plansNotAlike(funding.proposals) ? 'As propostas têm valores ou prazos diferentes: saldo maior no fim do período não quer dizer custo menor.' : null,
     assumptions.length ? `Hipóteses: ${assumptions.join('; ')}.` : null,
     'Efeito no caixa, não uma indicação: garantias, custo total e condições estão na comparação de cada solicitação.'
   ].filter(Boolean);
@@ -132,6 +144,7 @@ export function fundingCard(ctx, plan) {
       funding.proposals.length ? el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact liq-table liq-offers-table', 'aria-label': 'Caixa com cada proposta' }, [
         el('thead', {}, el('tr', {}, columns.map((label, i) => el('th', { scope: 'col', class: i ? 'num' : '', text: label })))), el('tbody', {}, rows)])) : null,
       funding.refused.length ? el('div', { class: 'liq-missing', role: 'note' }, [el('strong', { text: `${plural(funding.refused.length, 'proposta ficou', 'propostas ficaram')} sem cálculo:` }), el('ul', {}, funding.refused.map((row) => el('li', { text: `${row.label}: ${row.reason_text}` })))]) : null,
+      checks.length ? warning(checks) : null,
       ...notes.map((note) => mutedText(note))
     ].filter(Boolean) });
 }
