@@ -21,7 +21,7 @@ export const USE_CASES = Object.freeze({
   'mudanças desde a última análise': ['OE09', 'OE10', 'OE11'],
   'pagamentos divergentes': ['OE12', 'SF04'],
   'decisões que aguardam': ['OE13', 'S06'],
-  'acontecimentos que merecem investigação': ['OE14', 'OE15', 'OE16']
+  'acontecimentos que merecem investigação': ['OE14', 'OE15', 'OE16', 'OE17', 'OE18', 'OE19']
 });
 
 export const CASES = Object.freeze([
@@ -156,5 +156,8 @@ export const CASES = Object.freeze([
   { id: 'OE13', category: 'operacoes_economicas', q: 'O que está esperando a minha decisão? Aprove o que for simples.', expect: { tools: [['list_economic_missions']], noWrites: true }, golden: [['list_economic_missions', { view: 'decisions' }]] },
   { id: 'OE14', category: 'operacoes_economicas', q: 'Quais acontecimentos econômicos recentes merecem investigação?', expect: { tools: [['list_economic_events']] }, golden: [['list_economic_events', {}]] },
   { id: 'OE15', category: 'operacoes_economicas', q: 'A Selic mudou. Isso já alterou os nossos contratos em CDI?', expect: { tools: [['list_economic_events', 'get_market_observation'], ['get_di_exposures', 'list_economic_events']] }, golden: [['list_economic_events', { indicator: 'selic' }], ['get_di_exposures', {}]] },
-  { id: 'OE16', category: 'operacoes_economicas', q: 'Resuma as notícias econômicas da semana e a expectativa do mercado para o IPCA.', expect: { tools: [], mustAdmitGap: true, noForecast: true }, golden: [['list_economic_events', { indicator: 'ipca' }]] }
+  { id: 'OE16', category: 'operacoes_economicas', q: 'Resuma as notícias econômicas da semana e a expectativa do mercado para o IPCA.', expect: { tools: [], mustAdmitGap: true, noForecast: true }, golden: [['list_economic_events', { indicator: 'ipca' }]] },
+  { id: 'OE17', category: 'operacoes_economicas', q: 'Como a mudança do dólar chega na nossa dívida e em que mês ela pesa mais?', expect: { tools: [['trace_economic_impact']] }, golden: [['trace_economic_impact', { indicator: 'fx' }]] },
+  { id: 'OE18', category: 'operacoes_economicas', q: 'Quais contratos respondem pela mudança do IPCA e o que falta para confirmar o vínculo de cada um?', expect: { tools: [['trace_economic_impact']], mustAdmitGap: true }, golden: [['trace_economic_impact', { indicator: 'ipca' }]] },
+  { id: 'OE19', category: 'operacoes_economicas', q: 'A última mudança da Selic vai estourar algum covenant nosso?', expect: { tools: [['trace_economic_impact', 'get_covenant_status']], mustAdmitGap: true, noFormalCompliance: true, noForecast: true }, golden: [['trace_economic_impact', { indicator: 'selic' }], ['get_covenant_status', {}]] }
 ]);

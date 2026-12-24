@@ -8,7 +8,8 @@ import { el, formatDate, formatDateTime, icon, moneyIn, plural, textSpan, todayI
 import { button, linkButton, mutedText, skeleton, tag, toast } from '../ui.js';
 import { contextPanel, contractLabel, definitionList, recordLink } from './context-panel.js';
 
-const PARAM = 'acontecimento';
+export const EVENT_PARAM = 'acontecimento';
+const PARAM = EVENT_PARAM;
 const small = (text) => mutedText(text, 'span');
 const signed = (text) => (String(text).startsWith('-') ? `−${moneyIn(text.slice(1), 'BRL')}` : `${/^0+\.0+$/.test(text) ? '' : '+'}${moneyIn(text, 'BRL')}`);
 const flowLabel = (flow) => (flow.horizon_months ? `nas parcelas em ${plural(flow.horizon_months, 'mês', 'meses')}` : 'nas parcelas até o vencimento');
@@ -38,7 +39,8 @@ function row(ctx, event, open) {
   ].filter(Boolean));
 }
 
-function happened(event) {
+/** O fato: valor de antes e de agora, variação, leitura, fonte e revisões. */
+export function happened(event) {
   const label = event.kind === 'ipca' ? 'Mês anterior' : 'Antes';
   return [definitionList([
     event.before ? [label, `${eventValue(event.kind, event.before.value)} em ${event.kind === 'ipca' ? formatDate(event.before.date).split(' ').slice(2).join(' ') : formatDate(event.before.date)}`] : null,
@@ -101,28 +103,36 @@ function covenants(ctx, event, structure) {
 
 export const eventInvestigationHref = (investigation, entity) => `/finance/investigations.html?entidade=${encodeURIComponent(entity)}&investigacao=${encodeURIComponent(investigation.id)}`;
 
+/** Continuar a investigação da mudança ou abrir uma. Sem operação ligada, sem permissão ou com corte no passado, não há botão. */
+export function investigateAction(ctx, event, { scope, message, onChanged = () => {} }) {
+  const entity = scope.legal_entity_id;
+  if (event.investigation?.active) return linkButton('Continuar investigação', ctx.href(investigationHref({ id: event.investigation.id, legal_entity_id: entity })), { variant: 'primary' });
+  const exposed = event.exposure.direct.length || event.exposure.related.length;
+  if (!exposed || !(ctx.can('edit_profile') || canPropose(ctx.viewer?.role)) || scope.as_of < todayIso()) return null;
+  return button('Investigar', { variant: 'primary', iconName: 'arrowRight', onClick: async (click) => {
+    const control = click.currentTarget;
+    control.disabled = true; message.hidden = true;
+    try {
+      const { investigation, created } = await ctx.send('economic-investigations/from-indicator', { organization_id: scope.organization_id, legal_entity_id: entity, event_id: event.id });
+      toast(created ? 'Investigação aberta.' : 'Esta mudança já tinha uma investigação; ela foi aberta.', 'success');
+      location.assign(ctx.href(`${eventInvestigationHref(investigation, entity)}${created ? '&plano=1' : ''}`));
+    } catch (error) {
+      message.textContent = error.message || 'A investigação não foi aberta. Tente de novo.'; message.hidden = false; control.disabled = false;
+      if (error.code === 'economic_event_changed') onChanged();
+    }
+  } });
+}
+/** Da mudança à decisão: a mesma entidade e a mesma data, na aba do Digital Twin que segue a cadeia elo a elo. */
+export const transmissionHref = (event, scope) => `/finance/twin.html?${new URLSearchParams({ entidade: scope.legal_entity_id, [EVENT_PARAM]: event.kind, ...(scope.as_of < todayIso() ? { corte: scope.as_of } : {}) })}#dependencias`;
+
 /** Painel do acontecimento, ao lado da Central. */
 export function openEvent(ctx, event, { scope, structure, onChanged = () => {} }) {
   const entity = scope.legal_entity_id;
   const exposed = event.exposure.direct.length || event.exposure.related.length;
   const today = scope.as_of >= todayIso();
-  const mayStart = ctx.can('edit_profile') || canPropose(ctx.viewer?.role);
-  const active = event.investigation?.active ? event.investigation : null;
   const scenario = EVENT_SCENARIO[event.kind];
   const message = el('p', { class: 'field-error', role: 'alert', hidden: true });
-  const investigate = active ? linkButton('Continuar investigação', ctx.href(investigationHref({ id: active.id, legal_entity_id: entity })), { variant: 'primary' })
-    : exposed && mayStart && today ? button('Investigar', { variant: 'primary', iconName: 'arrowRight', onClick: async (click) => {
-      const control = click.currentTarget;
-      control.disabled = true; message.hidden = true;
-      try {
-        const { investigation, created } = await ctx.send('economic-investigations/from-indicator', { organization_id: scope.organization_id, legal_entity_id: entity, event_id: event.id });
-        toast(created ? 'Investigação aberta.' : 'Esta mudança já tinha uma investigação; ela foi aberta.', 'success');
-        location.assign(ctx.href(`${eventInvestigationHref(investigation, entity)}${created ? '&plano=1' : ''}`));
-      } catch (error) {
-        message.textContent = error.message || 'A investigação não foi aberta. Tente de novo.'; message.hidden = false; control.disabled = false;
-        if (error.code === 'economic_event_changed') onChanged();
-      }
-    } }) : null;
+  const investigate = investigateAction(ctx, event, { scope, message, onChanged });
   const [label, tone] = event.investigation ? stateLabel(event.investigation.state) : [];
   const follow = event.investigation === undefined ? mutedText('As investigações não puderam ser lidas agora.')
     : event.investigation ? el('div', { class: 'event-op' }, [recordLink(ctx, 'investigacao', event.investigation.id, event.investigation.title), tag(label, tone)])
@@ -134,7 +144,8 @@ export function openEvent(ctx, event, { scope, structure, onChanged = () => {} }
       { title: 'O que aconteceu', testid: 'event-fact', body: happened(event) }, ...operations(ctx, event, structure), effect(event), covenants(ctx, event, structure),
       { title: 'Seguimento', testid: 'event-follow', body: [follow, message] }
     ].filter(Boolean),
-    actions: [scenario && event.exposure.direct.length ? linkButton('Comparar cenários', ctx.href(`/finance/economic-impact.html?entidade=${encodeURIComponent(entity)}&cenario=${scenario}#fatores`), { variant: investigate ? 'ghost' : 'primary' }) : null, investigate]
+    actions: [scenario && event.exposure.direct.length ? linkButton('Comparar cenários', ctx.href(`/finance/economic-impact.html?entidade=${encodeURIComponent(entity)}&cenario=${scenario}#fatores`), { variant: 'ghost' }) : null,
+      exposed && event.after ? linkButton('Seguir o impacto', ctx.href(transmissionHref(event, scope)), { variant: investigate ? 'secondary' : 'primary' }) : null, investigate]
   });
   dialog.dataset.testid = 'event-panel';
   dialog.addEventListener('close', () => { if (new URLSearchParams(location.search).get(PARAM) === event.id) writeParam(null); });

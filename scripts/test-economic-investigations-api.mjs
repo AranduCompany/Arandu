@@ -942,6 +942,16 @@ await step('acontecimentos econômicos: leitura das capturas, exposição regist
   assert.equal(new Set(parallel.map((r) => r.body.investigation.id)).size, 1); assert.equal(count(), 1);
   const opened = parallel[0].body.investigation;
   assert.equal(opened.as_of, today); assert.equal(opened.objective_kind, 'scenario'); assert.match(opened.title, /^Meta Selic de 14,00% para 13,75% ao ano/);
+  // A cadeia do acontecimento já nasce como primeira evidência, uma vez só, atestada e reproduzível. Selic não ganha valor de CDI.
+  const evidence = () => psql(`select seq||'|'||tool||'|'||status||'|'||coalesce(coverage,'') from public.fin_economic_investigation_steps where investigation_id='${opened.id}'`);
+  assert.equal(evidence(), '1|trace_economic_impact|ok|partial');
+  const detail = await call(ANALYST, 'GET', `economic-investigations?organization_id=${ORG}&investigation_id=${opened.id}`);
+  const trace = detail.body.steps[0].result.data;
+  assert.equal(trace.event_id, selic.id); assert.equal(trace.effect.status, 'not_calculated');
+  assert.ok(trace.operations.length > 0 && trace.operations.every((o) => o.link.startsWith('indireto') && o.installments_delta_brl === null && o.balance_delta_brl === null), JSON.stringify(trace.operations));
+  const verified = await call(ANALYST, 'POST', 'economic-investigations/verify', { organization_id: ORG, investigation_id: opened.id, seq: 1 });
+  assert.equal(verified.body.outcome, 'reproduced', JSON.stringify(verified.body));
+  opened.version = detail.body.investigation.version;
   const linked = (await events(VIEWER)).body.events.find((e) => e.kind === 'selic').investigation;
   assert.deepEqual([linked.id, linked.active], [opened.id, true]);
   // Encerrada, a mudança pode voltar a ser investigada: nasce outra, e a anterior continua registrada.

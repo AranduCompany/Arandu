@@ -2,7 +2,7 @@
 // tudo o que está ligado a ele. O desenho só liga registros já lidos; saldo e participação vêm prontos do servidor.
 
 import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
-import { dependencyMap, mapPositions, mapReach, GROUP_LEVEL, MAP_KINDS, MAP_SIDES } from '../../../lib/finance/economic-dependency-map.mjs';
+import { dependencyMap, mapPath, mapPositions, mapReach, GROUP_LEVEL, MAP_KINDS, MAP_SIDES } from '../../../lib/finance/economic-dependency-map.mjs';
 import { el, moneyIn, plural, textSpan } from '../core.js';
 import { button, linkButton, mutedText, tag } from '../ui.js';
 import { openOperation } from './context-panel.js';
@@ -16,7 +16,9 @@ const balance = (row) => (row.balance_state === 'conflict' ? 'Saldos em conflito
 
 export function dependencyMapPanel(ctx, data, { situation, onEntity }) {
   const map = dependencyMap(data);
-  let picked = null;
+  // `path` são as operações de um acontecimento escolhido acima do mapa; escolher um item aqui passa na frente dele.
+  let picked = null, path = null;
+  const lit = () => (picked ? mapReach(map, picked) : path && mapPath(map, path));
   const buttons = new Map(), paths = [];
   const lines = document.createElementNS(SVG, 'svg');
   lines.setAttribute('class', 'map-lines'); lines.setAttribute('aria-hidden', 'true');
@@ -69,7 +71,7 @@ export function dependencyMapPanel(ctx, data, { situation, onEntity }) {
     light();
   }
   function light() {
-    const reach = picked ? mapReach(map, picked) : null;
+    const reach = lit();
     for (const row of paths) row.path.classList.toggle('is-on', Boolean(reach) && reach.keys.has(row.operation) && reach.keys.has(row.key));
     // O traço aceso fica por cima dos outros.
     lines.append(...paths.filter((row) => row.path.classList.contains('is-on')).map((row) => row.path));
@@ -99,7 +101,7 @@ export function dependencyMapPanel(ctx, data, { situation, onEntity }) {
   }
   function pick(key, { quiet = false } = {}) {
     picked = key;
-    const reach = key ? mapReach(map, key) : null;
+    const reach = lit();
     const rows = shown(reach);
     if (map.operations.length > LIMIT || !center.childElementCount) {
       const held = document.activeElement;
@@ -110,7 +112,7 @@ export function dependencyMapPanel(ctx, data, { situation, onEntity }) {
     }
     board.classList.toggle('is-picked', Boolean(reach));
     for (const [id, control] of buttons) { control.setAttribute('aria-pressed', String(id === key)); control.classList.toggle('is-on', Boolean(reach?.keys.has(id))); }
-    if (!reach) summary.replaceChildren(el('p', { class: 'map-hint', text: 'Escolha um item para ver o que depende dele.' }));
+    if (!key) summary.replaceChildren(el('p', { class: 'map-hint', text: reach ? `Aceso: o caminho do acontecimento, com ${plural(reach.operations.length, 'operação', 'operações')}. Escolha um item para ver só o que depende dele.` : 'Escolha um item para ver o que depende dele.' }));
     else {
       const { focus } = reach;
       const [state, tone] = focus.kind === 'covenant' ? situation(focus.row) : [];
@@ -129,5 +131,5 @@ export function dependencyMapPanel(ctx, data, { situation, onEntity }) {
   }
   pick(null, { quiet: true });
   if (typeof ResizeObserver === 'function') new ResizeObserver(draw).observe(board);
-  return el('section', { class: 'card twin-map', 'aria-label': 'Mapa de dependências', 'data-testid': 'twin-map' }, [summary, board]);
+  return { node: el('section', { class: 'card twin-map', 'aria-label': 'Mapa de dependências', 'data-testid': 'twin-map' }, [summary, board]), showPath(ids) { path = ids?.length ? ids : null; pick(null, { quiet: true }); } };
 }
