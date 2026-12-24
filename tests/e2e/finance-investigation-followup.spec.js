@@ -129,7 +129,7 @@ test('quem só consulta vê o que falta, sem formulário; recarregar mantém a i
   await expect(panel.getByRole('button', { name: /Registrar/ })).toHaveCount(0);
   await expect(panel).toContainText('Sua conta consulta estes registros, sem alterar.');
   await page.getByRole('button', { name: 'Voltar à lista' }).click();
-  await page.getByRole('button', { name: 'Compromissos do ano' }).click();
+  await page.getByRole('button', { name: 'Compromissos do ano', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`investigacao=${INV}`));
   await page.reload();
   await expect(trail).toBeVisible();

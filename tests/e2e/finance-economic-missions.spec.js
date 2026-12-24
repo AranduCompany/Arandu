@@ -73,7 +73,7 @@ async function setup(page,extra=[]){
     if(path==='economic-missions'&&request.method()==='GET'){
       const queue=[...(url.searchParams.get('queue')==='decisions'?extra:[]),...(mission?[mission]:[])];
       data=url.searchParams.has('mission_id')?{mission,events,task:mission?.task_id?{id:TASK,title:plan.action.task_title,status:'open'}:null,outcome:missionOutcome({mission,task:mission?.task_id?{status:'open'}:null,notes:1,payments:null,today:'2026-12-15'})}
-        :url.searchParams.get('queue')==='decisions'?{rows:queue.filter(row=>row.state==='proposed')}:{rows:mission?[mission]:[]};
+        :url.searchParams.get('queue')==='decisions'?{rows:queue.filter(row=>row.state==='proposed')}:{rows:[...extra,...(mission?[mission]:[])].filter(row=>row.legal_entity_id===url.searchParams.get('legal_entity_id'))};
     }
     if(path==='economic-missions/propose'){
       calls.push({path,body,query:Object.fromEntries(url.searchParams)});
