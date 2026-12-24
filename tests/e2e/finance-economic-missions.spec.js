@@ -186,6 +186,10 @@ test('central de decisões: proposta automática distinta, com política, priori
   const queue=main.getByTestId('decision-queue');
   await expect(queue.getByText('Decisões pendentes')).toBeVisible();
   const item=queue.locator('details.mission-item[data-mission-origin="automatic"]');
+  // A missão que espera decisão aparece uma vez: a lista da entidade aponta para cima em vez de repetir.
+  await expect(main.locator('details.mission-item')).toHaveCount(1);
+  await expect(main).toContainText('A única missão desta entidade está acima, em Decisões pendentes.');
+  await expect(item.locator('> summary')).toContainText('Você pode decidir');
   await expect(item.locator('> summary').getByText('Proposta automática')).toBeVisible();
   await expect(item.locator('> summary').getByText('Prioridade alta')).toBeVisible();
   await expect(item.locator('> summary')).toContainText('Entidade Teste 1');

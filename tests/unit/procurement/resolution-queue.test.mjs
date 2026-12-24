@@ -121,6 +121,20 @@ test('ordem: travado, fora do limite, decisão, prazo, em andamento e dados; a e
   for (const item of q.items) assert.ok(item.reason && item.status.label && item.what && item.title);
 });
 
+test('investigação que virou missão não ocupa a fila de novo; a que falta trabalho diz o passo', () => {
+  const inv = (n, progress) => ({ id: id(n), objective_kind: 'risk', title: `Risco ${n}`, state: 'open', updated_at: '2026-12-22', progress });
+  const inMission = inv(41, { group: 'mission', title: 'Missão: aguardando aprovação', text: 'x', tone: 'accent', mission: { id: id(4), legal_entity_id: E1, state: 'proposed' } });
+  const working = inv(42, { group: 'act', title: 'Há registro novo para usar', text: 'Refaça a análise.', tone: 'warning', mission: null });
+  const decide = operations({ decide: [mission(4, { reason: 'awaiting_decision', since: '2026-12-22' })] });
+  const q = build({ operations: decide, investigations: [inMission, working, inv(43, null)] });
+  assert.deepEqual(q.items.map((i) => i.key.split(':').slice(0, 2).join(':')), [`mission:${id(4)}`, `investigation:${id(42)}`, `investigation:${id(43)}`]);
+  assert.deepEqual(q.items[1].status, { label: 'Há registro novo para usar', tone: 'warning' });
+  assert.match(q.items[1].what, /Refaça a análise\.$/);
+  assert.equal(q.items[2].status.label, 'Em andamento');
+  // A fila de missões não foi lida e ninguém mais mostra a missão: a investigação continua à vista.
+  assert.ok(build({ operations: null, investigations: [inMission] }).items.some((i) => i.key === `investigation:${id(41)}`));
+});
+
 test('dado que falta: cada lacuna leva ao formulário que a completa, e só as ações conhecidas abrem pela URL', async () => {
   const { dataStep } = await import('../../../lib/finance/resolution-queue.mjs');
   const { requestedOperationAction, OPERATION_ACTIONS } = await import('../../../lib/finance/intent-actions.mjs');

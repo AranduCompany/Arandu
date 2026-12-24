@@ -24,6 +24,8 @@ import { SCENARIO_TOOLS, reopenScenarioHref } from '../../../lib/finance/saved-s
 import { thresholdFromForm, proposeReasonText, MISSION_BOUNDARY } from '../../../lib/finance/economic-mission-copy.mjs';
 import { canPropose, missionHref, missionStateLabel } from '../../../lib/finance/mission-state.mjs';
 
+import { INVESTIGATION_GROUPS } from '../../../lib/finance/investigation-list.mjs';
+
 const RESOURCE = 'economic-investigations';
 const cap = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
@@ -48,26 +50,11 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
     root.replaceChildren(card({ title: 'Investigações salvas', body: [loading('Carregando as investigações…')] }));
     try {
       const s = scope();
-      const result = await ctx.api(`${RESOURCE}?${params({ legal_entity_id: s.legal_entity_id })}`);
+      const result = await ctx.api(`${RESOURCE}?${params({ legal_entity_id: s.legal_entity_id, include: 'progress' })}`);
       if (mine !== seq) return;
       const rows = result.investigations || [];
-      root.replaceChildren(
-        newForm(result.objective_kinds || Object.keys(OBJECTIVE_LABEL)),
-        card({ title: 'Investigações desta entidade', subtitle: rows.length ? `${plural(rows.length, 'registrada', 'registradas')}, da mais recente para a mais antiga` : null, body: [
-          rows.length
-            ? el('ul', { class: 'eco-inv-list', role: 'list' }, rows.map((row) => {
-              const [label, tone] = stateLabel(row.state);
-              return el('li', { class: 'eco-inv-item' }, [
-                el('div', { class: 'eco-inv-main' }, [
-                  button(row.title, { variant: 'ghost', onClick: () => openInvestigation(row.id) }),
-                  mutedText(`${objectiveLabel(row.objective_kind)}${row.origin_event_id ? ' · originada de evento do monitor' : ''} · corte em ${formatDate(row.as_of)} · atualizada em ${formatDateTime(row.updated_at)}`)
-                ]),
-                tag(label, tone)
-              ]);
-            }))
-            : emptyState({ title: 'Nenhuma investigação salva', iconName: 'layers', compact: true, text: 'Abra uma para guardar a análise etapa por etapa, com premissas, lacunas e fontes. Nada é decidido por ela.' })
-        ] })
-      );
+      root.replaceChildren(newForm(result.objective_kinds || Object.keys(OBJECTIVE_LABEL)), rows.length ? listCard(rows)
+        : card({ title: 'Investigações desta entidade', body: [emptyState({ title: 'Nenhuma investigação salva', iconName: 'layers', compact: true, text: 'Abra uma para guardar a análise etapa por etapa, com premissas, lacunas e fontes. Nada é decidido por ela.' })] }));
     } catch (error) {
       if (mine !== seq) return;
       root.replaceChildren(error?.status === 404
@@ -76,22 +63,54 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
     }
   }
 
+  // O que pede alguém vem primeiro; o que já terminou fica recolhido. O passo é o mesmo da trilha da investigação aberta.
+  function listCard(rows) {
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const continued = new Map(rows.filter((row) => byId.has(row.supersedes_id)).map((row) => [row.supersedes_id, row]));
+    const groupOf = (row) => row.progress?.group ?? (['consolidated', 'cancelled'].includes(row.state) ? 'closed' : 'act');
+    const listOf = (items, label) => el('ul', { class: 'eco-inv-list', role: 'list', 'aria-label': label }, items.map((row) => listRow(row, continued.get(row.id))));
+    const groups = INVESTIGATION_GROUPS.map((group) => ({ ...group, items: rows.filter((row) => groupOf(row) === group.key) })).filter((group) => group.items.length);
+    const node = card({ title: 'Investigações desta entidade', subtitle: groups.map((group) => `${group.title.toLowerCase()}: ${group.items.length}`).join(' · ').replace(/^./, (c) => c.toUpperCase()), body: groups.map((group) => (group.key === 'closed' && groups.length > 1
+      ? el('details', { class: 'inv-group' }, [el('summary', { text: `${group.title} (${group.items.length})` }), listOf(group.items, group.title)])
+      : el('section', { class: 'inv-group' }, [groups.length > 1 ? el('h3', { class: 'impact-subhead', text: group.title }) : null, listOf(group.items, group.title)].filter(Boolean)))) });
+    node.dataset.testid = 'investigation-list';
+    return node;
+  }
+
+  function listRow(row, next) {
+    const p = row.progress;
+    const mission = p?.mission && p.group !== 'act' ? missionHref(p.mission) : null;
+    const results = p?.planned ? `${p.results} de ${plural(p.planned, 'análise', 'análises')} com resultado` : null;
+    return el('li', { class: 'eco-inv-item', 'data-state': row.state }, [
+      el('div', { class: 'eco-inv-main' }, [
+        button(row.title, { variant: 'ghost', onClick: () => openInvestigation(row.id) }),
+        mutedText([objectiveLabel(row.objective_kind), results, row.origin_event_id ? 'originada de evento do monitor' : null, `corte em ${formatDate(row.as_of)}`, `atualizada em ${formatDateTime(row.updated_at)}`].filter(Boolean).join(' · '), 'span'),
+        next ? mutedText(`Continuada em ${next.title}, corte em ${formatDate(next.as_of)}.`, 'span') : null
+      ].filter(Boolean)),
+      el('div', { class: 'eco-inv-now' }, p ? [el('strong', { 'data-tone': p.tone, text: p.title }), mutedText(p.text, 'span')]
+        : [tag(...stateLabel(row.state)), p === null ? mutedText('O passo atual não pôde ser lido agora.', 'span') : null].filter(Boolean)),
+      mission ? linkButton('Abrir missão', ctx.href(mission), { size: 'sm', attrs: { ...attrsForHref(ctx.href(mission)), 'aria-label': `Abrir a missão de ${row.title}` } })
+        : button(p?.group === 'act' ? 'Continuar' : 'Abrir', { size: 'sm', attrs: { 'aria-label': `${p?.group === 'act' ? 'Continuar' : 'Abrir'} ${row.title}` }, onClick: () => openInvestigation(row.id) })
+    ]);
+  }
+
   function newForm(kinds) {
     // Uma chave por abertura do formulário: reenviar o mesmo envio não duplica a investigação.
     let requestKey = crypto.randomUUID();
     const objective = el('select', { class: 'input', name: 'objective_kind' }, kinds.map((kind) => el('option', { value: kind, text: objectiveLabel(kind) })));
-    const title = el('input', { class: 'input', type: 'text', name: 'title', maxlength: '160', placeholder: 'Ex.: Revisão da dívida do semestre' });
+    const title = el('input', { class: 'input', type: 'text', name: 'title', maxlength: '160', placeholder: 'Se vazio, usa o objetivo e a data' });
     const message = el('p', { class: 'field-error', role: 'alert', hidden: true });
     const premises = declared?.() ?? {};
     const frozen = Object.keys(premises.premises || {}).length;
     const form = el('form', { class: 'inv-new', novalidate: 'novalidate' }, [
-      field({ label: 'Objetivo', control: objective }), field({ label: 'Título', control: title }),
+      field({ label: 'Objetivo', control: objective }), field({ label: 'Título', control: title, optionalLabel: true }),
       button('Abrir investigação', { variant: 'primary', type: 'submit' }),
       message
     ]);
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
-      const name = title.value.trim();
+      const typed = title.value.trim();
+      const name = typed || journeyTitle({ title: objectiveLabel(objective.value) }, scope().as_of);
       if (name.length < 3 || /[<>]/.test(name)) { message.textContent = 'Título: de 3 a 160 caracteres, sem < ou >.'; message.hidden = false; return; }
       message.hidden = true;
       try {
@@ -100,6 +119,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
         requestKey = crypto.randomUUID();
         toast(result.reused ? 'Esta investigação já estava aberta; ela foi reaproveitada.' : 'Investigação aberta.', 'success');
         await openInvestigation(result.investigation.id);
+        await planIfNew(objective.value);
       } catch (error) { message.textContent = error.message; message.hidden = false; }
     });
     return card({ title: 'Nova investigação', body: [form, mutedText(`A investigação guarda a data de corte (${formatDate(scope().as_of)})${frozen ? ` e as premissas declaradas na conversa (${plural(frozen, 'operação', 'operações')} com cronograma)` : ''}. Mudar as premissas depois cria uma versão nova e avisa quais etapas ficaram para trás.`)] });
@@ -167,6 +187,12 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
       if (!ok) return;
     }
     await write('transition', { version: info.version, action }, action === 'consolidate' ? 'Investigação consolidada.' : action === 'pause' ? 'Investigação interrompida.' : 'Investigação retomada.');
+  }
+
+  /** Abrir pede só o plano, uma vez por versão das premissas. Nenhuma análise nem hipótese roda sem a pessoa. */
+  async function planIfNew(goal) {
+    const open = detail?.investigation.state === 'open' && !detail.steps.some((step) => step.tool === 'plan_investigation' && step.premises_version === detail.investigation.premises_version);
+    if (open) await runTool('plan_investigation', planArgs(goal));
   }
 
   const canStart = () => ctx.can('edit_profile') || canPropose(ctx.viewer?.role);
@@ -697,9 +723,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
       }
       await openInvestigation(result.investigation.id);
       // Investigação reaproveitada já consolidada ou cancelada: é recuperada como registro, sem etapa nova.
-      if (detail?.investigation.state === 'open' && !detail.steps.some((step) => step.tool === 'plan_investigation' && step.premises_version === detail.investigation.premises_version)) {
-        await runTool('plan_investigation', planArgs(journey.kind));
-      }
+      await planIfNew(journey.kind);
     } catch (error) { root.replaceChildren(errorState({ title: 'Não foi possível abrir a investigação', error, onRetry: () => startJourney(journey, origin) })); }
   }
 
@@ -720,10 +744,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
       }
       toast(result.created ? 'Investigação do evento aberta.' : 'Este evento já tinha uma investigação; ela foi aberta.', 'success');
       await openInvestigation(result.investigation.id);
-      if (detail?.investigation.id === result.investigation.id && detail.investigation.state === 'open'
-          && !detail.steps.some((step) => step.tool === 'plan_investigation' && step.premises_version === detail.investigation.premises_version)) {
-        await runTool('plan_investigation', planArgs('event'));
-      }
+      if (detail?.investigation.id === result.investigation.id) await planIfNew('event');
     } catch (error) { root.replaceChildren(errorState({ title: 'Não foi possível abrir a investigação do evento', error, onRetry: () => startFromEvent(eventId, s) })); }
   }
 
@@ -741,7 +762,7 @@ export async function economicInvestigationsPage(ctx) {
   const { economicEntitySelect, loadEntities } = await import('./entities.js');
   const { cutoffHint, cutoffToday } = await import('../core.js');
   const entities = await loadEntities(ctx);
-  ctx.header({ title: 'Investigações econômicas', subtitle: 'Cada investigação guarda objetivo, premissas, etapas executadas pelo servidor, fontes, lacunas e as missões que originou. Nada é decidido por ela.' });
+  ctx.header({ title: 'Investigações econômicas', subtitle: 'Cada uma guarda premissas, análises, fontes e lacunas. Nada é decidido por ela.' });
   const root = el('div', { class: 'stack' });
   if (!entities.available || !entities.rows.length) {
     root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'layers', text: 'Uma investigação precisa de uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.' }));

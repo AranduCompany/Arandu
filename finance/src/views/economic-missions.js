@@ -12,7 +12,7 @@ import { reevaluationText } from '../../../lib/finance/economic-mission-reevalua
 import { missionTimeline, approvalComparison } from '../../../lib/finance/mission-timeline.mjs';
 import { pluralText } from '../../../lib/finance/display-text.mjs';
 import { missionTrailNode } from './mission-context.js';
-import { operationsPanel } from './economic-operations.js';
+import { operationsPanel, quietLine } from './economic-operations.js';
 import { MISSION_BOUNDARY, closedReasonText, proposeReasonText, eventLabel, confidenceText, isDivergenceMission, divergenceMissionRows, divergenceFollowUpView, followUpHistoryView, FOLLOWUP_TEMPORARY_NOTE, FOLLOWUP_DEDUP_NOTE, DIVERGENCE_OUTCOME_NOTE, thresholdFromForm, missionOrigin, investigationProvenance, proposalAuthorizationText } from '../../../lib/finance/economic-mission-copy.mjs';
 import { missionStateLabel, missionStateTone, alternativeLabel, missionActions, canPropose, missionPriority, investigationHref } from '../../../lib/finance/mission-state.mjs';
 
@@ -33,7 +33,7 @@ const who = (ctx, id) => {
  * @param {object} ctx contexto da aplicação
  * @param {{scope: () => ({entity:string, asOf:string, body:object}|null)}} options
  */
-export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAdmin = () => false, withOperations = false, withQueue = true }) {
+export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAdmin = () => false, withOperations = false, withQueue = true, listAbove = false }) {
   const authzSlot = el('div', { class: 'stack', 'aria-live': 'polite', 'data-testid': 'proposal-authorization' });
   const queueSlot = el('div', { class: 'stack', 'aria-live': 'polite', 'data-testid': 'decision-queue' });
   const proposeSlot = el('div', { class: 'stack' });
@@ -91,19 +91,20 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
   }
 
   // Central de decisões: propostas aguardando decisão humana em todas as entidades visíveis.
-  async function refreshQueue() {
+  async function refreshQueue(after = null) {
     queueSlot.replaceChildren(loading('Carregando decisões pendentes…'));
     try {
       const result = await ctx.api(`economic-missions?organization_id=${ctx.organization.id}&queue=decisions`);
-      const rows = result.rows || [];
-      const body = rows.length
-        ? rows.map((mission) => missionItem(mission, rows.length === 1 && !requestedId, true))
-        : [emptyState({ title: 'Nenhuma decisão pendente', iconName: 'check', compact: true,
-          text: 'Quando o monitoramento do CDI detectar um evento material, ou alguém propuser uma missão, ela aparece aqui para decisão.' })];
-      queueSlot.replaceChildren(card({ title: 'Decisões pendentes',
-        subtitle: 'Missões propostas aguardando decisão humana, da prioridade mais alta para a mais baixa. Nada é executado sem aprovação.', body }));
+      const all = result.rows || [];
+      const above = await after;
+      const rows = above?.size ? all.filter((mission) => !above.has(mission.id)) : all;
+      if (!rows.length) queueSlot.replaceChildren(all.length ? el('span', { hidden: true }) : quietLine('Nenhuma decisão pendente. Uma missão proposta pela equipe ou pelo monitoramento do CDI aparece aqui.'));
+      else queueSlot.replaceChildren(card({ title: rows.length < all.length ? 'Outras decisões pendentes' : 'Decisões pendentes',
+        subtitle: 'Da prioridade mais alta para a mais baixa. Nada é executado sem aprovação.', body: rows.map((mission) => missionItem(mission, rows.length === 1 && !after, true)) }));
+      return new Set(rows.map((mission) => mission.id));
     } catch (error) {
-      queueSlot.replaceChildren(errorState({ title: 'Não foi possível carregar as decisões pendentes', error, onRetry: refreshQueue }));
+      queueSlot.replaceChildren(errorState({ title: 'Não foi possível carregar as decisões pendentes', error, onRetry: () => refreshQueue() }));
+      return new Set();
     }
   }
 
@@ -150,46 +151,61 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
   let started = null;
   const first = new Promise((resolve) => { started = resolve; });
   async function refresh(openId = null) {
-    const queue = withQueue ? refreshQueue() : null;
-    const parts = { queue, operations: operations?.refresh() ?? null, authorization: refreshAuthorization(), list: entity ? refreshList(openId) : null };
+    // Vinda de um link, a lista da entidade fica em cima; sem link, a fila de decisões.
+    const listFirst = withQueue && listAbove;
+    const queueFirst = withQueue && !listFirst ? refreshQueue() : null;
+    const list = entity ? refreshList(openId, queueFirst) : null;
+    const queue = listFirst ? refreshQueue(list) : queueFirst;
+    const parts = { queue, operations: operations?.refresh() ?? null, authorization: refreshAuthorization(), list };
     started?.(parts);
     started = null;
     await parts.list;
   }
 
-  async function refreshList(openId) {
+  async function refreshList(openId, after = null) {
     listSlot.replaceChildren(loading('Carregando missões desta entidade…'));
     try {
       const result = await ctx.api(`economic-missions?organization_id=${ctx.organization.id}&legal_entity_id=${entity}`);
-      const rows = result.rows || [];
+      const all = result.rows || [];
+      const above = await after;
+      const rows = above?.size ? all.filter((m) => !above.has(m.id) || m.id === openId) : all;
+      if (all.length && !rows.length) {
+        listSlot.replaceChildren(quietLine(`${all.length === 1 ? 'A única missão desta entidade está' : 'As missões desta entidade estão'} acima, em Decisões pendentes.`));
+        return new Set();
+      }
       if (!rows.length) {
         listSlot.replaceChildren(card({ title: 'Missões desta entidade', body: [emptyState({ title: 'Nenhuma missão registrada', iconName: 'flag', compact: true, text: 'Quando uma leitura material for proposta, ela aparece aqui com o histórico.' })] }));
-        return;
+        return new Set();
       }
-      const items = rows.map((mission) => missionItem(mission, mission.id === openId || (withQueue && rows.length === 1 && !openId && mission.state !== 'proposed')));
+      const items = rows.map((mission) => missionItem(mission, mission.id === openId || (withQueue && all.length === 1 && !openId && mission.state !== 'proposed')));
       // Link vindo de outra tela: só abre se a missão estiver na lista desta entidade, lida sob o acesso do usuário.
       // Fora dela, a mesma mensagem vale para "não existe" e "não é sua": nada vaza entre organizações ou entidades.
       const wanted = requestedId && requestedId === openId;
       const found = wanted && rows.some((m) => m.id === openId);
       const notice = wanted && !found ? el('p', { class: 'callout callout-attention compact', role: 'status', 'data-testid': 'mission-link-unavailable' }, [icon('info', { size: 14 }), textSpan('A missão do link não está entre as missões recentes desta entidade disponíveis para a sua conta.')]) : null;
       const first = found ? items.splice(rows.findIndex((m) => m.id === openId), 1) : [];
-      listSlot.replaceChildren(card({ title: 'Missões desta entidade', subtitle: found ? 'A missão aberta primeiro; as demais, da mais recente para a mais antiga.' : 'Da mais recente para a mais antiga.', body: [notice, ...first, ...items].filter(Boolean) }));
+      listSlot.replaceChildren(card({ title: 'Missões desta entidade', subtitle: `${found ? 'A missão aberta primeiro; as demais, da mais recente para a mais antiga.' : 'Da mais recente para a mais antiga.'}${rows.length < all.length ? ` ${plural(all.length - rows.length, 'que espera decisão está', 'que esperam decisão estão')} acima.` : ''}`, body: [notice, ...first, ...items].filter(Boolean) }));
       if (found && listSlot.getBoundingClientRect().top > window.innerHeight / 2) first[0].scrollIntoView({ block: 'start' });
       requestedId = null;
+      return new Set(rows.map((m) => m.id));
     } catch (error) {
       listSlot.replaceChildren(errorState({ title: 'Não foi possível carregar as missões', error, onRetry: () => refresh(openId) }));
+      return new Set();
     }
   }
 
   function missionItem(mission, open, inQueue = false) {
     const origin = missionOrigin(mission);
     const priority = missionPriority(mission);
+    const can = mission.state === 'proposed' ? missionActions(mission, ctx.viewer) : null;
+    const turn = can && (can.approve ? 'Você pode decidir' : can.segregationNote ? 'Você propôs: outra pessoa decide' : 'Espera um administrador ou gestor financeiro');
     const details = el('details', { class: 'mission-item', 'data-mission-state': mission.state, 'data-mission-origin': origin.automatic ? 'automatic' : origin.investigation ? 'investigation' : 'manual', ...(open ? { open: 'open' } : {}) });
     const summary = el('summary', { class: 'mission-summary' }, [
       el('strong', { text: mission.plan?.objective || mission.objective }),
       tag(missionStateLabel(mission.state), missionStateTone(mission.state)),
       tag(origin.label, origin.automatic || origin.investigation ? 'accent' : 'neutral'),
       priority ? tag(priority.label, priority.tone) : null,
+      turn ? el('strong', { class: 'mission-turn small', text: turn }) : null,
       el('span', { class: 'muted small', text: `${inQueue ? `${entityLabel(mission.legal_entity_id)} · ` : ''}Proposta em ${formatDateTime(mission.proposed_at)} · corte ${formatDate(mission.as_of)}${mission.plan?.estimates?.delta_installments ? ` · impacto estimado ${brl(mission.plan.estimates.delta_installments)}` : ''}` })
     ].filter(Boolean));
     const body = el('div', { class: 'stack mission-body' });
@@ -469,14 +485,14 @@ const MISSION_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 export async function economicMissionsPage(ctx) {
   const { economicEntitySelect, loadEntities, entityName } = await import('./entities.js');
   const entities = await loadEntities(ctx);
-  ctx.header({ title: 'Missões econômicas', subtitle: 'Propostas de ação, decisão humana, execução interna autorizada e verificação do resultado. Nenhuma ação externa ou financeira é executada pelo Arandu.' });
+  ctx.header({ title: 'Missões econômicas', subtitle: 'Propostas de ação com decisão humana e resultado verificado. O Arandu não executa ação externa nem financeira.' });
   const root = el('div', { class: 'stack' });
   if (!entities.available || !entities.rows.length) {
     root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'layers', text: 'Missões pertencem a uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.' }));
     return root;
   }
   const entitySelect = economicEntitySelect(entities);
-  const panel = missionPanel(ctx, { scope: () => null, entityLabel: (id) => entityName(entities, id), canAdmin: () => Boolean(entities?.canAdmin), withOperations: true });
+  const panel = missionPanel(ctx, { scope: () => null, entityLabel: (id) => entityName(entities, id), canAdmin: () => Boolean(entities?.canAdmin), withOperations: true, listAbove: new URLSearchParams(location.search).has('missao') });
   // Vindo de um link, a missão pedida abre no topo; as filas da empresa vêm depois.
   const queues = [['queue', panel.queue], ['operations', panel.operations]];
   const mine = ['list', panel.nodes.list];

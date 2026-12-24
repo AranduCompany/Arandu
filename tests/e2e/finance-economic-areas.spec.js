@@ -142,7 +142,7 @@ test('Investigações: página própria lista as investigações da entidade esc
   await page.goto('/finance/investigations.html');
   await expect(page.getByRole('heading', { level: 1, name: 'Investigações econômicas' })).toBeVisible();
   const main = page.locator('#main');
-  await expect(main.getByRole('button', { name: 'Serviço da dívida sob alta de 2 p.p. no CDI' })).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Serviço da dívida sob alta de 2 p.p. no CDI', exact: true })).toBeVisible();
   expect(seen.some((entry) => entry.startsWith('economic-investigations?') && entry.includes(`legal_entity_id=${ENT}`))).toBe(true);
   await main.getByLabel('Entidade').selectOption(ENT2);
   await expect(main.getByText('Nenhuma investigação salva')).toBeVisible();

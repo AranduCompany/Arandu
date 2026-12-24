@@ -1,7 +1,7 @@
 // Fila de operações (ARA-43) na Central e em Missões: o que precisa de ação, em qual entidade e por quê.
 // Só lê e leva à missão. Aprovar, executar, retomar e registrar continuam na missão, onde o servidor confere de novo.
 import { linkAttrs } from '../../../lib/finance/record-links.mjs';
-import { el, formatDate, formatDateTime, textSpan } from '../core.js';
+import { el, formatDate, formatDateTime, icon, textSpan } from '../core.js';
 import { card, errorState, loading, mutedText, tag } from '../ui.js';
 import { missionHref } from '../../../lib/finance/mission-state.mjs';
 import { operationReason, operationGapText } from '../../../lib/finance/economic-operations-queue.mjs';
@@ -53,6 +53,9 @@ export function operationsBody(ctx, queue, { entityLabel }) {
 
 export const isOperationsQueue = (value) => Boolean(value?.groups && Array.isArray(value.groups.act_now) && Array.isArray(value.gaps));
 
+/** Fila lida e vazia: uma linha. Cartão fica para quando há o que fazer. */
+export const quietLine = (text) => el('p', { class: 'quiet-line' }, [icon('check', { size: 14 }), textSpan(text)]);
+
 /** Cartão da fila do grupo na página Missões, com releitura própria. */
 export function operationsPanel(ctx, { entityLabel }) {
   const slot = el('div', { class: 'stack', 'aria-live': 'polite', 'data-testid': 'operations-queue' });
@@ -64,7 +67,9 @@ export function operationsPanel(ctx, { entityLabel }) {
       const queue = await ctx.api(`economic-missions?organization_id=${ctx.organization.id}&queue=operations`);
       if (turn !== seq) return;
       if (!isOperationsQueue(queue)) throw new Error('A resposta veio em formato inesperado.');
-      slot.replaceChildren(card({ title: 'Precisa de ação', subtitle: 'Em todas as entidades que você pode ler. Nada aqui é executado sozinho.', body: operationsBody(ctx, queue, { entityLabel }) }));
+      const quiet = !queue.gaps.length && !queue.groups.running?.length && SECTIONS.every(([key]) => !queue.groups[key]?.length);
+      if (quiet) slot.replaceChildren(quietLine(operationsBody(ctx, queue, { entityLabel }).map((node) => node.textContent).join(' ')));
+      else slot.replaceChildren(card({ title: 'Precisa de ação', subtitle: 'Em todas as entidades que você pode ler. Nada aqui é executado sozinho.', body: operationsBody(ctx, queue, { entityLabel }) }));
     } catch (error) {
       if (turn === seq) slot.replaceChildren(errorState({ title: 'Não foi possível verificar execuções e reavaliações', error, onRetry: refresh }));
     }
