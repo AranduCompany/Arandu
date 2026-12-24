@@ -903,7 +903,96 @@ await step('evento material → investigação: identidade no servidor, vínculo
   assert.equal(recovered.body.investigation.id, first.id); assert.equal(recovered.body.investigation.state, 'consolidated');
 });
 
+await step('acontecimentos econômicos: leitura das capturas, exposição registrada, uma investigação por mudança e papéis', async () => {
+  const { prepareSgsCapture } = await import('../lib/finance/sgs-capture.mjs');
+  const day = (back) => new Date(Date.parse(`${today}T00:00:00Z`) - back * 86400000).toISOString().slice(0, 10);
+  const store = (seriesId, span, valueOf) => {
+    const rows = Array.from({ length: span }, (_, i) => day(span - 1 - i)).filter((d) => seriesId === 432 || new Date(`${d}T00:00:00Z`).getUTCDay() % 6).map((d) => ({ data: d.split('-').reverse().join('/'), valor: valueOf(d) }));
+    const c = prepareSgsCapture({ seriesId, from: day(span - 1), through: today, rows, collectedAt: new Date(Date.now() - 60000).toISOString(), originUrl: `https://api.bcb.gov.br/dados/serie/bcdata.sgs.${seriesId}/dados?formato=json` });
+    psql(`insert into public.fin_di_captures(series_id,requested_from,requested_through,collected_at,origin_url,rows,content_hash) values (${c.series_id},'${c.requested_from}','${c.requested_through}','${c.collected_at}','${c.origin_url}','${JSON.stringify(c.rows)}','${c.content_hash}')`);
+  };
+  store(432, 60, (d) => (d < day(10) ? '14.00' : '13.75'));
+  store(1, 60, (d) => (d < day(10) ? '5.0000' : '5.5000'));
+  const events = async (user) => call(user, 'GET', `economic-twin/events?organization_id=${ORG}&legal_entity_id=${ENT}`);
+  const read = await events(VIEWER);
+  assert.equal(read.status, 200, JSON.stringify(read.body));
+  const by = new Map(read.body.events.map((e) => [e.kind, e]));
+  const selic = by.get('selic');
+  assert.equal(selic.id, `selic:${day(10)}`); assert.equal(selic.state, 'changed');
+  // A operação é em CDI: relação indireta, sem número. O dólar mudou, mas não toca operação desta entidade.
+  assert.equal(selic.exposure.direct.length, 0); assert.ok(selic.exposure.related.length >= 1);
+  assert.deepEqual([selic.impact.reason, selic.impact.stock, selic.impact.flow], ['selic_not_cdi', null, null]);
+  assert.equal(by.get('fx').state, 'changed'); assert.equal(by.get('fx').impact.reason, 'no_exposure');
+  assert.equal(by.get('ipca').state, 'unavailable', 'série nunca lida é dita como não lida');
+  assert.ok((await events(OUTSIDER)).status >= 400);
+  // Corte antes da coleta: nada do que foi lido depois aparece.
+  const past = await call(ANALYST, 'GET', `economic-twin/events?organization_id=${ORG}&legal_entity_id=${ENT}&as_of=${day(1)}`);
+  assert.equal(past.body.events.find((e) => e.kind === 'selic').state, 'unavailable');
 
+  const open = (user, extra = {}) => call(user, 'POST', 'economic-investigations/from-indicator', { organization_id: ORG, legal_entity_id: ENT, event_id: selic.id, ...extra });
+  const count = () => Number(psql(`select count(*) from public.fin_economic_investigations where title like 'Meta Selic%'`));
+  assert.equal((await open(VIEWER)).status, 403); assert.ok((await open(OUTSIDER)).status >= 400);
+  assert.equal((await open(ANALYST, { title: 'outro' })).status, 400);
+  assert.equal((await open(ANALYST, { event_id: 'selic:2020-01-01' })).body.code, 'economic_event_changed');
+  assert.equal((await open(ANALYST, { event_id: by.get('fx').id })).body.code, 'economic_event_without_exposure');
+  assert.equal(count(), 0, 'recusa não deixa investigação para trás');
+  // Duas abas da mesma pessoa ao mesmo tempo, depois outras pessoas: uma investigação só.
+  const parallel = [...await Promise.all([open(ANALYST), open(ANALYST), open(ANALYST)]), await open(MANAGER), await open(ADMIN)];
+  for (const r of parallel) assert.ok([200, 201].includes(r.status), JSON.stringify(r.body));
+  assert.equal(new Set(parallel.map((r) => r.body.investigation.id)).size, 1); assert.equal(count(), 1);
+  const opened = parallel[0].body.investigation;
+  assert.equal(opened.as_of, today); assert.equal(opened.objective_kind, 'scenario'); assert.match(opened.title, /^Meta Selic de 14,00% para 13,75% ao ano/);
+  const linked = (await events(VIEWER)).body.events.find((e) => e.kind === 'selic').investigation;
+  assert.deepEqual([linked.id, linked.active], [opened.id, true]);
+  // Encerrada, a mudança pode voltar a ser investigada: nasce outra, e a anterior continua registrada.
+  const closed = await call(ANALYST, 'POST', 'economic-investigations/transition', { organization_id: ORG, investigation_id: opened.id, version: opened.version, action: 'cancel', reason: 'Aberta por engano no teste' });
+  assert.equal(closed.status, 200, JSON.stringify(closed.body));
+  const next = await open(MANAGER);
+  assert.equal(next.status, 201, JSON.stringify(next.body)); assert.notEqual(next.body.investigation.id, opened.id); assert.equal(count(), 2);
+  assert.equal((await open(ANALYST)).body.investigation.id, next.body.investigation.id);
+});
+
+
+await step('o que mudou: compara com a última análise, com a investigação e com a missão, sob o acesso de quem pede', async () => {
+  const changes = (user, extra = '') => call(user, 'GET', `economic-twin/changes?organization_id=${ORG}&legal_entity_id=${ENT}${extra}`);
+  const active = [FACILITY, 'CCB CDI', 'BRL'];
+  const last = psql(`select investigation_id||'|'||to_char(executed_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') from public.fin_economic_investigation_steps where organization_id='${ORG}' and legal_entity_id='${ENT}' and status='ok' order by executed_at desc limit 1`).split('|');
+  const quiet = await changes(VIEWER);
+  assert.equal(quiet.status, 200, JSON.stringify(quiet.body));
+  assert.deepEqual([quiet.body.reference.kind, quiet.body.reference.investigation.id, quiet.body.reference.at], ['last_analysis', last[0], last[1]]);
+  assert.deepEqual(quiet.body.comparison.operations, [], 'nada foi registrado depois da última etapa');
+  const held = quiet.body.comparison.debt.find((d) => d.currency === active[2]);
+  assert.equal(held.before, held.after); assert.equal(held.delta, '0.00');
+
+  // Um saldo novo depois da análise: a diferença aparece inteira, em centavos, e só nesta operação.
+  psql(`insert into public.fin_facility_balances(organization_id,facility_id,as_of,source,recorded_by,outstanding_amount,recorded_at) select '${ORG}','${active[0]}','${today}','statement','${ADMIN}',b.outstanding_amount-1234.56,now() from public.fin_facility_balances b where b.facility_id='${active[0]}' order by b.recorded_at desc limit 1`);
+  const moved = (await changes(VIEWER)).body.comparison;
+  assert.deepEqual(moved.operations.map((o) => o.operation), [active[1]]);
+  const debt = moved.debt.find((d) => d.currency === active[2]);
+  assert.equal(debt.delta, '-1234.56'); assert.equal(debt.changed, '-1234.56'); assert.equal(debt.entered, '0.00');
+
+  // A partir de uma investigação e de uma missão da entidade; registro inexistente ou de outra pessoa não revela nada.
+  const one = await changes(VIEWER, `&since=investigacao:${last[0]}`);
+  assert.equal(one.body.reference.kind, 'investigation'); assert.equal(one.body.comparison.debt.find((d) => d.currency === active[2]).delta, '-1234.56');
+  const [mission, home] = psql(`select id||'|'||legal_entity_id from public.fin_economic_missions where organization_id='${ORG}' and decided_at is not null order by created_at desc limit 1`).split('|');
+  const fromMission = await call(VIEWER, 'GET', `economic-twin/changes?organization_id=${ORG}&legal_entity_id=${home}&since=missao:${mission}`);
+  assert.equal(fromMission.status, 200, JSON.stringify(fromMission.body));
+  assert.deepEqual([fromMission.body.reference.kind, fromMission.body.reference.decided, fromMission.body.reference.mission.id], ['mission', true, mission]);
+  assert.equal((await changes(VIEWER, `&since=missao:${mission}`)).body.code, 'mission_not_found', 'missão de outra entidade não serve de ponto de partida');
+  assert.equal((await changes(VIEWER, `&since=missao:${ID(9999)}`)).body.code, 'mission_not_found');
+  assert.equal((await changes(VIEWER, `&since=${today}`)).body.code, 'invalid_since');
+  assert.equal((await changes(VIEWER, '&since=ontem')).body.code, 'invalid_since');
+  assert.ok((await changes(OUTSIDER)).status >= 400);
+
+  // O agente lê o mesmo registro pela etapa da investigação.
+  const inv = await call(ANALYST, 'POST', 'economic-investigations/create', { organization_id: ORG, legal_entity_id: ENT, objective_kind: 'full_review', title: 'Mudanças do período', as_of: today, premises: {}, request_key: ID(9901) });
+  assert.equal(inv.status, 201, JSON.stringify(inv.body));
+  const ran = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: inv.body.investigation.id, version: inv.body.investigation.version, tool: 'get_twin_changes', args: {} });
+  assert.equal(ran.body.step?.status, 'ok', JSON.stringify(ran.body));
+  assert.match(JSON.stringify(ran.body.step.result), /1\.234,56/);
+  // Depois dessa etapa, ela passa a ser a última análise: nada mudou desde então.
+  assert.deepEqual((await changes(VIEWER)).body.comparison.operations, []);
+});
 
 proxy.close();
 console.log(JSON.stringify({ suite: 'economic-investigations-api', status: 'PASS', steps: results }, null, 2));

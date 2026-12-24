@@ -3,6 +3,7 @@
 import { el, icon, textSpan } from '../core.js';
 import { field, tag } from '../ui.js';
 import { renderBlock, basisTag } from './economic-blocks.js';
+import { gapText } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { displayPeriod } from '../../../lib/finance/display-period.mjs';
 import { scenarioRefusalText } from '../../../lib/finance/economic-scenario-kinds.mjs';
@@ -108,7 +109,7 @@ export function renderCombined(result) {
     result.summary.rows.length ? summaryTable(result.summary) : null,
     ...done.map((step) => el('details', { class: 'eco-details' }, [
       el('summary', { text: `${name(step)}: como foi calculado` }), ...step.blocks.map(renderBlock),
-      step.coverage_gaps.length ? el('ul', { class: 'impact-list', role: 'list', 'aria-label': 'O que ficou fora' }, step.coverage_gaps.map((text) => el('li', { text }))) : null,
+      step.coverage_gaps.length ? el('ul', { class: 'impact-list', role: 'list', 'aria-label': 'O que ficou fora' }, step.coverage_gaps.map((gap) => el('li', { text: gapText(gap) }))) : null,
       step.sources.length ? el('ul', { class: 'impact-list', role: 'list', 'aria-label': 'Fontes' }, step.sources.slice(0, 8).map((x) => el('li', {}, [basisTag(x.basis), ' ', x.href?.startsWith('/finance/') ? el('a', { href: x.href, text: x.label }) : textSpan(x.label)]))) : null
     ].filter(Boolean)))
   ].filter(Boolean);

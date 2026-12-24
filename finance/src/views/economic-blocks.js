@@ -6,15 +6,17 @@ import { el, icon, textSpan } from '../core.js';
 import { tag, mutedText } from '../ui.js';
 import { readableText } from '../../../lib/finance/tool-labels.mjs';
 import { displayPeriod } from '../../../lib/finance/display-period.mjs';
-import { displayMoney, pluralText } from '../../../lib/finance/display-text.mjs';
+import { displayMoney, pluralText, readableDates } from '../../../lib/finance/display-text.mjs';
 
 export const BASIS = { observed: ['Observado', 'info'], declared: ['Declarado', 'neutral'], computed: ['Calculado', 'success'], simulated: ['Simulado', 'warning'], inferred: ['Inferido pelo modelo', 'neutral'] };
 export const basisTag = (basis) => { const [label, tone] = BASIS[basis] || BASIS.inferred; return tag(label, tone); };
 
+const sentence = (text) => readableDates(pluralText(readableText(text)));
+
 function metricsBlock(block) {
   return el('dl', { class: 'eco-metrics' }, (block.items || []).flatMap((item) => [
     el('dt', { text: item.label }),
-    el('dd', {}, [textSpan(displayMoney(item.value)), item.hint ? el('small', { class: 'muted', text: ` ${item.hint}` }) : null])
+    el('dd', {}, [textSpan(displayMoney(item.value)), item.hint ? el('small', { class: 'muted', text: ` ${sentence(item.hint)}` }) : null])
   ]));
 }
 
@@ -175,7 +177,7 @@ function chartBlock(block) {
 }
 
 export function renderBlock(block) {
-  if (block.type === 'callout') return el('p', { class: `callout callout-${block.tone === 'attention' ? 'warning' : 'info'} compact` }, [icon('info', { size: 14 }), textSpan(pluralText(readableText(block.text)))]);
+  if (block.type === 'callout') return el('p', { class: `callout callout-${block.tone === 'attention' ? 'warning' : 'info'} compact` }, [icon('info', { size: 14 }), textSpan(sentence(block.text))]);
   const body = block.type === 'metrics' ? metricsBlock(block) : block.type === 'table' ? tableBlock(block) : block.type === 'chart' ? chartBlock(block) : null;
   if (!body) return null;
   // `bare`: o cartão em volta já tem o título.

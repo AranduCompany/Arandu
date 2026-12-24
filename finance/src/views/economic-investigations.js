@@ -144,13 +144,13 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
 
   // Link de outra tela (missão → investigação de origem): só abre investigação da entidade selecionada, lida sob a
   // permissão de quem acessa. Fora disso, mostra a lista da entidade com um aviso neutro (não diz se ela existe).
-  async function openLinked(id, entity) {
+  async function openLinked(id, entity, { plan = false } = {}) {
     const mine = ++seq;
     root.replaceChildren(card({ title: 'Investigação', body: [loading('Carregando a investigação…')] }));
     let result = null;
     try { result = await ctx.api(`${RESOURCE}?${params({ investigation_id: id })}`); } catch { result = null; }
     if (mine !== seq) return;
-    if (result?.investigation?.legal_entity_id === entity) { detail = result; renderDetail(); onShow(result.investigation); return; }
+    if (result?.investigation?.legal_entity_id === entity) { detail = result; renderDetail(); onShow(result.investigation); if (plan && canStart()) await planIfNew(result.investigation.objective_kind); return; }
     await showList();
     root.prepend(el('p', { class: 'callout callout-warning compact', 'data-testid': 'investigation-link-unavailable' }, [icon('alert', { size: 14 }),
       textSpan('A investigação do link não está disponível para esta entidade na sua conta.')]));
@@ -380,6 +380,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
         ...chainBlock(),
         el('div', { class: 'inv-links' }, [
           ...(info.state !== 'cancelled' && steps.some((step) => SCENARIO_TOOLS.includes(step.tool)) ? [linkButton('Reabrir em Cenários', ctx.href(reopenScenarioHref(info)), { variant: 'secondary' })] : []),
+          ...(hasResult && info.state !== 'cancelled' ? [linkButton('Ver o que mudou desde então', ctx.href(`/finance/twin.html?${new URLSearchParams({ entidade: info.legal_entity_id, desde: `investigacao:${info.id}` })}#mudancas`), { variant: 'secondary' })] : []),
           exportLink(), ...(info.state === 'consolidated' ? cfoLinks(info.id) : [])])
       ].filter(Boolean)
     });
@@ -801,7 +802,10 @@ export async function economicInvestigationsPage(ctx) {
     panel.node
   );
   const wanted = String(entry.get('investigacao') ?? '').toLowerCase();
-  if (wanted && UUID.test(wanted) && entitySelect.value === wantedEntity) panel.openLinked(wanted, wantedEntity);
+  // `plano=1`: a investigação acabou de ser criada em outra tela; o plano dela é montado aqui, uma vez, como nas demais entradas.
+  const plan = entry.get('plano') === '1';
+  if (plan) { const url = new URL(location.href); url.searchParams.delete('plano'); history.replaceState(null, '', url.pathname + url.search + url.hash); }
+  if (wanted && UUID.test(wanted) && entitySelect.value === wantedEntity) panel.openLinked(wanted, wantedEntity, { plan });
   else panel.refresh();
   return root;
 }

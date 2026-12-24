@@ -1025,7 +1025,7 @@ test('Central: situação no topo leva à evidência e filtra a fila; compromiss
   await page.getByTestId('brief-changes').click();
   const changes=page.getByTestId('rail-mudancas');
   await expect(changes).toContainText('1 proposta nova espera decisão');
-  await expect(changes).toContainText('O monitor do CDI está pausado: mudança de taxa não aparece aqui.');
+  await expect(changes).toContainText('O monitor do CDI está pausado: a mudança da taxa não gera alerta.');
   const text=await page.locator('#main').innerText();
   expect(text).not.toMatch(UUID);expect(text).not.toMatch(ISO_TIMESTAMP);expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}/);
 });

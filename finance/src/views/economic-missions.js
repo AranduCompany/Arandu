@@ -289,6 +289,9 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
     const closed = closedReasonText(mission.closed_reason);
     const priority = missionPriority(mission);
     const out = [trailOf(mission)];
+    // Antes de decidir ou executar, e depois de concluir: o que foi registrado na dívida desde a decisão (ou desde a proposta).
+    out.push(el('p', { class: 'small' }, linkButton(`Ver o que mudou na dívida desde a ${mission.decided_at ? 'decisão' : 'proposta'}`,
+      ctx.href(`/finance/twin.html?${new URLSearchParams({ entidade: mission.legal_entity_id, desde: `missao:${mission.id}` })}#mudancas`), { variant: 'ghost', size: 'sm' })));
     // O encerramento sem efeito já está na trilha; o motivo da conclusão fica à vista aqui.
     if (closed && mission.state === 'completed') out.push(el('p', { class: 'callout callout-info compact' }, [icon('info', { size: 14 }), textSpan(closed)]));
 

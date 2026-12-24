@@ -15,7 +15,7 @@ import { buildEconomicReport, REPORT_KINDS } from '../../../lib/finance/economic
 import { TOOL_LABEL } from '../../../lib/finance/tool-labels.mjs';
 import { renderBlock, basisTag } from './economic-blocks.js';
 import { lazyPanel } from './shared/lazy.js';
-import { JOURNEYS, journeyFor, journeyForFact, stateLabel } from '../../../lib/finance/economic-investigation-copy.mjs';
+import { gapText, JOURNEYS, journeyFor, journeyForFact, stateLabel } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { missionResultSummary, missionReviewNote } from '../../../lib/finance/economic-mission-copy.mjs';
 import { missionHref, investigationHref, missionStateTone } from '../../../lib/finance/mission-state.mjs';
 import { attemptsNote } from '../../../lib/finance/economic-event-disposition.mjs';
@@ -23,6 +23,7 @@ import { describeLimitedAnswer } from '../../../lib/finance/economic-degraded-co
 import { materialEventSummary } from '../../../lib/finance/material-event-summary.mjs';
 import { isOperationsQueue } from './economic-operations.js';
 import { resolutionQueueCard } from './resolution-queue.js';
+import { eventsBlock } from './economic-events.js';
 import { briefPlaceholder, briefRail, briefStrip, centralBrief, railPlaceholder } from './central-brief.js';
 import { buildResolutionQueue } from '../../../lib/finance/resolution-queue.mjs';
 import { resolutionWork } from '../../../lib/finance/resolution-work.mjs';
@@ -64,6 +65,7 @@ const STEP_LABELS = {
   get_di_exposures: 'Consultando exposições ao CDI', get_debt_concentration: 'Analisando a concentração da dívida', get_covenants: 'Consultando covenants',
   get_market_observation: 'Consultando o Banco Central', calculate_cdi_impact: 'Calculando o cenário econômico', compare_cdi_scenarios: 'Comparando cenários',
   compare_refinancing_alternative: 'Comparando as condições informadas', compare_debt_alternatives: 'Comparando estruturas da operação', plan_investigation: 'Montando o plano de investigação', list_material_events: 'Consultando eventos materiais',
+  list_economic_events: 'Lendo os acontecimentos econômicos', get_data_quality: 'Conferindo a qualidade dos dados', get_twin_changes: 'Comparando os registros nos dois momentos', get_covenant_status: 'Conferindo a situação dos covenants', list_credit_proposals: 'Lendo as propostas recebidas',
   list_economic_missions: 'Consultando missões e decisões', prepare_mission_proposal: 'Preparando a missão para revisão', read_financial: 'Consultando registros financeiros',
   contract_terms: 'Recuperando termos do contrato', contracts_expiring: 'Consultando vencimentos de contratos',
   get_financial_costs: 'Consultando custos financeiros observados', get_realized_payments: 'Consultando pagamentos realizados', get_financial_performance: 'Comparando o custo pago entre períodos',
@@ -293,7 +295,7 @@ export async function economicCenter(ctx) {
         el('div', { class: 'eco-meta' }, [...(f.bases || []).map(basisTag), ...sourceChips(f.source_ids || [], result.sources)])
       ]))));
       const list = (title, items) => (items?.length ? el('div', {}, [el('h4', { class: 'impact-subhead', text: title }), el('ul', { class: 'impact-list', role: 'list' }, items.map((t) => el('li', { text: t })))]) : null);
-      nodes.push(list('Premissas desta resposta', result.answer.assumptions), list('Lacunas de cobertura', result.answer.coverage_gaps));
+      nodes.push(list('Premissas desta resposta', result.answer.assumptions), list('Lacunas de cobertura', result.answer.coverage_gaps?.map(gapText)));
     }
     nodes.push(...result.blocks.map(renderBlock));
     for (const action of result.prepared_actions || []) nodes.push(actionCard(action));
@@ -532,7 +534,7 @@ export async function economicCenter(ctx) {
     const brief = centralBrief({ structure: value(structure), briefing: b, investigations: rows, twin: value(twin), asOf: scope.as_of });
     const queueCard = resolutionQueueCard(ctx, queue, { entity, facilities, entityLabel: (id) => entityName(entities, id), primary, openApproval, onChanged: () => loadBriefing({ keep: true }) });
     const follow = followBlock(b, rows, entity, queue.context);
-    const rail = briefRail(ctx, brief, { entity, showGroup: queueCard.showGroup, showFollow: follow.show });
+    const rail = briefRail(ctx, brief, { entity, events: eventsBlock(ctx, { scope, structure: value(structure) }), showGroup: queueCard.showGroup, showFollow: follow.show });
     const showChanges = () => { const target = rail.querySelector('[data-testid="rail-mudancas"]'); target.open = true; target.scrollIntoView({ block: 'center' }); target.querySelector('.row-open')?.focus({ preventScroll: true }); };
     const steps = firstStepsBlock(entity, { twin: value(twin), investigations: rows, briefing: b });
     const nearlyReady = Number(steps?.dataset.done) * 2 > Number(steps?.dataset.total);

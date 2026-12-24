@@ -7,6 +7,7 @@ import { renderBlock, basisTag } from './economic-blocks.js';
 import { paramFields } from './economic-param-form.js';
 import { combinedForm, renderCombined } from './economic-combined-scenario.js';
 import { SCENARIO_KINDS, isScenarioKind, scenarioApplicable, scenarioRefusalText } from '../../../lib/finance/economic-scenario-kinds.mjs';
+import { gapText } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { investigationHref } from '../../../lib/finance/mission-state.mjs';
 import { suggestedTitle } from '../../../lib/finance/saved-scenarios.mjs';
 
@@ -109,7 +110,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
       return [head, ...renderCombined(result), calls.length && canWrite() ? saveRow(kind, calls, s) : null].filter(Boolean);
     }
     const gaps = result.coverage_gaps?.length ? el('details', { class: 'eco-details' }, [el('summary', { text: `O que ficou fora (${result.coverage_gaps.length})` }),
-      el('ul', { class: 'impact-list', role: 'list' }, result.coverage_gaps.map((text) => el('li', { text })))]) : null;
+      el('ul', { class: 'impact-list', role: 'list' }, result.coverage_gaps.map((gap) => el('li', { text: gapText(gap) })))]) : null;
     if (result.status !== 'calculated') return [callout('warning', scenarioRefusalText(result.reason)), head, gaps].filter(Boolean);
     const sources = (result.sources ?? []).slice(0, SOURCE_SHOWN);
     return [

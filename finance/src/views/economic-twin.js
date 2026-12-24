@@ -1,5 +1,5 @@
 // Visão do Digital Twin (ARA-44, ARA-58): grupo → entidade → operação → contrato → evidência.
-// Abas: estrutura da dívida, dependências, vencimentos, covenants, custos pagos, cobertura dos dados e exposição ao CDI.
+// Abas: estrutura da dívida, o que mudou, dependências, vencimentos, covenants, custos pagos, cobertura dos dados e exposição ao CDI.
 // Os números vêm prontos do servidor (economic-twin/structure e economic-twin/di-exposures), sob o acesso do usuário.
 // Nada é calculado, somado entre moedas ou completado aqui: o que falta aparece como falta.
 
@@ -13,7 +13,7 @@ import { classificationView, CLASSIFICATION_ORDER, exposureGaps, consolidatedVie
 
 // Cada aba leva à investigação do seu tema; a página de destino só prepara, criar continua sendo um clique da pessoa.
 const TAB_TOPIC = Object.freeze({
-  estrutura: { journey: 'concentration', label: 'a concentração' }, dependencias: { journey: 'concentration', label: 'a concentração' }, vencimentos: { journey: 'commitments', label: 'os compromissos', simulate: ['Simular o saldo de caixa', 'liquidity'] },
+  estrutura: { journey: 'concentration', label: 'a concentração' }, mudancas: { journey: 'diagnosis', label: 'a posição atual' }, dependencias: { journey: 'concentration', label: 'a concentração' }, vencimentos: { journey: 'commitments', label: 'os compromissos', simulate: ['Simular o saldo de caixa', 'liquidity'] },
   covenants: { journey: 'covenants', label: 'os covenants', simulate: ['Simular o EBITDA', 'covenant'] }, custos: { journey: 'costs', label: 'os custos' },
   cobertura: { journey: 'diagnosis', label: 'a posição completa' }, cdi: { journey: 'exposure', label: 'a exposição' }
 });
@@ -41,7 +41,7 @@ export async function economicTwinPage(ctx) {
   if (!asOf.value) asOf.value = cutoffToday();
 
   const pane = () => el('div', { class: 'twin-pane' });
-  const panes = { estrutura: pane(), dependencias: pane(), vencimentos: pane(), covenants: pane(), custos: pane(), cobertura: pane(), cdi: pane() };
+  const panes = { estrutura: pane(), mudancas: pane(), dependencias: pane(), vencimentos: pane(), covenants: pane(), custos: pane(), cobertura: pane(), cdi: pane() };
   let seq = 0;
   let tabId = 'estrutura';
 
@@ -81,6 +81,21 @@ export async function economicTwinPage(ctx) {
     } catch (error) {
       if (mine !== seq) return;
       for (const id of targets) panes[id].replaceChildren(errorState({ title: 'Não foi possível ler a estrutura', error, onRetry: loadStructure }));
+    }
+  }
+
+  // ───────── O que mudou: lida só quando a aba abre, e de novo quando a entidade ou a data muda ─────────
+  let changesKey = null;
+  async function loadChanges() {
+    const key = `${scope.value}|${asOf.value}`;
+    if (tabId !== 'mudancas' || key === changesKey) return;
+    changesKey = key;
+    panes.mudancas.replaceChildren(loading('Comparando os dois momentos…'));
+    try {
+      const { changesPanel } = await import('./twin-changes.js');
+      if (key === changesKey) panes.mudancas.replaceChildren(changesPanel(ctx, { org, entity: entity(), asOf: asOf.value }));
+    } catch (error) {
+      if (key === changesKey) { changesKey = null; panes.mudancas.replaceChildren(errorState({ error, onRetry: loadChanges })); }
     }
   }
 
@@ -195,6 +210,7 @@ export async function economicTwinPage(ctx) {
     history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
     renderActions();
     loadStructure();
+    loadChanges();
     loadCdi();
   }
 
@@ -202,13 +218,14 @@ export async function economicTwinPage(ctx) {
   asOf.addEventListener('change', reload);
   const set = tabs([
     { id: 'estrutura', label: 'Estrutura da dívida', render: () => panes.estrutura },
+    { id: 'mudancas', label: 'O que mudou', render: () => panes.mudancas },
     { id: 'dependencias', label: 'Dependências', render: () => panes.dependencias },
     { id: 'vencimentos', label: 'Vencimentos', render: () => panes.vencimentos },
     { id: 'covenants', label: 'Covenants', render: () => panes.covenants },
     { id: 'custos', label: 'Custos pagos', render: () => panes.custos },
     { id: 'cobertura', label: 'Cobertura dos dados', render: () => panes.cobertura },
     { id: 'cdi', label: 'Exposição ao CDI', render: () => panes.cdi }
-  ], { label: 'Leituras do Digital Twin', onChange: (id) => { tabId = id; reveal(id); if (asOf.value) renderActions(); if (id === 'cdi' && asOf.value) loadCdi(); } });
+  ], { label: 'Leituras do Digital Twin', onChange: (id) => { tabId = id; reveal(id); if (asOf.value) renderActions(); if (!asOf.value) return; if (id === 'cdi') loadCdi(); if (id === 'mudancas') loadChanges(); } });
   root.append(
     el('div', { class: 'eco-scope' }, [
       field({ label: 'Entidade', control: scope }),

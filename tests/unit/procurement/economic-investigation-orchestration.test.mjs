@@ -73,6 +73,12 @@ test('identidade da análise: parâmetros diferentes são análises independente
   assert.equal(again.steps[0].outcome, 'no_coverage', 'mesma análise repetida: vale a última');
 });
 
+test('etapa que espera hipótese da pessoa tem cobertura: falta o valor, não o dado', () => {
+  const step = (tool, status, ready) => ({ n: 1, tool, competence: 'S', why: 'w', ready, status, depends_on: [] });
+  const r = nextSteps(inv, [plan(1, 1, [step('compare_fx_scenarios', 'needs_input', true), step('compare_ipca_scenarios', 'no_coverage', false), step('compare_covenant_ebitda', 'blocked_by_dependency', true)])]);
+  assert.deepEqual(r.steps.map((s) => [s.ready, s.needs_input]), [[true, true], [false, true], [false, true]]);
+});
+
 test('leitura independente continua executável mesmo com dependência pendente', () => {
   const r = nextSteps(inv, [plan(1, 1, planned)]);
   assert.equal(r.steps[1].ready, true);
