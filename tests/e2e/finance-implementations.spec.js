@@ -45,7 +45,7 @@ test('detalhe composto no servidor não mostra identificador nem instante ISO: c
   if(path==='entities')return json({rows:[],scope:'group',can_admin:true});
   if(path==='implementations')return json(presentImplementationPage({...ctx,rows:[real],contracts:[{id:ID,title:'Adquirência Lumina'}],next:null}));
   // Resposta com texto técnico (formato anterior à #211 ou presenter futuro sem tratamento): a interface protege a tela.
-  if(path==='implementations/detail')return json({title:real.title,lines:[`Responsável: ${GHOST}`,`Origem: contrato ${ID} · decisão ${DEC} · Contrato testado · template credit:v1`,`Versão 4 · atualizado ${real.updated_at} · data de referência 2026-10-05`],sections:[{title:'Marcos e dependências',items:[`1. Go-live · Concluído · responsável ${GHOST}`],empty:'Nenhum marco.'}],actions:[]});
+  if(path==='implementations/detail')return json({title:real.title,lines:[`Responsável: ${GHOST}`,`Origem: contrato ${ID} · decisão ${DEC} · Contrato testado · template credit:v1`,`Versão 4 · atualizado ${real.updated_at} · data de referência 2026-10-05`],sections:[{title:'Marcos e dependências',items:[`1. Entrada em produção · Concluído · responsável ${GHOST}`],empty:'Nenhum marco.'}],actions:[]});
   return json({rows:[]});
  });
  await page.goto(`/finance/implementations.html?id=${ID}`);
@@ -118,16 +118,18 @@ test('cada marco traz a própria ação e diz o que espera; o próximo passo sai
  const milestones=kinds.map((kind,i)=>({id:`00000000-0000-4000-8000-0000000000a${i}`,plan_id:ID,position:i+1,kind,status:i?'planned':'completed',due_on:i===1?'2026-10-01':'2026-11-06',completed_at:i?null:'2026-10-02T12:00:00Z',evidence_reference:i?null:'Protocolo 12',owner_id:'u1',version:i+1}));
  const dependencies=[1,2].map(i=>({milestone_id:milestones[i].id,depends_on_id:milestones[i-1].id}));
  await page.route('**/api/finance/implementations/detail**',route=>{calls.push({path:'implementations/detail'});return route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,...presentImplementationDetail({...ctx,plan:{...plan,status:'in_progress'},milestones,dependencies})})});});
- await page.goto(`/finance/implementations.html?id=${ID}`);
+ // Vindo da tarefa, o plano abre com o marco dela marcado.
+ await page.goto(`/finance/implementations.html?id=${ID}&item=${milestones[1].id}`);
  const dialog=page.getByRole('dialog');
  await expect(dialog.locator('.ledger-metric',{hasText:'Marcos concluídos'})).toContainText('1 de 3');
+ await expect(dialog.locator('li.highlighted')).toContainText('2. Integração');
  await expect(dialog.getByText('Próximo passo: concluir Integração, com a evidência.')).toBeVisible();
  const row=text=>dialog.locator('.ledger-items li',{hasText:text});
  await expect(row('1. Credenciais').locator('.tag')).toHaveText('Concluído com evidência');
  await expect(row('1. Credenciais').getByRole('button')).toHaveCount(0);
  await expect(row('2. Integração').locator('.tag')).toHaveText('Atrasado');
  await expect(row('2. Integração')).not.toContainText('Espera a conclusão');
- await expect(row('3. Go-live')).toContainText('Espera a conclusão de Integração');
+ await expect(row('3. Entrada em produção')).toContainText('Espera a conclusão de Integração');
  // O rodapé fica só com o que é do plano inteiro.
  await expect(dialog.locator('.drawer-foot button')).toHaveText(['Registrar impedimento','Cancelar plano']);
  await row('2. Integração').getByRole('button',{name:'Atualizar: Integração'}).click();

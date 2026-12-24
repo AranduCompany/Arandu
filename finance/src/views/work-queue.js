@@ -10,6 +10,7 @@
 import { el, formatDate, relativeDays, productLabel, timeAgo, textSpan, textStrong, plural, todayIso } from '../core.js';
 import { button, mutedText, tag, toast } from '../ui.js';
 import { memberName } from './shared/people.js';
+import { taskSource } from '../../../lib/finance/task-source.mjs';
 import { sequence, operationalError, pagerFooter, sectionError, queryString } from './shared/operational.js';
 
 export const WORK_SECTIONS = [
@@ -53,8 +54,8 @@ export function workReason(section, row, today = todayIso()) {
 
 /** Rota de destino do item, preservando o identificador canônico. Exportada para teste. */
 export function workHref(section, row) {
-  if (section === 'tasks') return row.related_type === 'contract' && row.related_id ? `/finance/contracts.html?abrir=contrato#contract-${row.related_id}`
-    : row.related_type === 'rfq' && row.related_id ? `/finance/rfq.html?id=${row.related_id}` : `/finance/tasks.html#task-${row.id}`;
+  if (section === 'tasks') return taskSource(row)?.href || (row.related_type === 'contract' && row.related_id ? `/finance/contracts.html?abrir=contrato#contract-${row.related_id}`
+    : row.related_type === 'rfq' && row.related_id ? `/finance/rfq.html?id=${row.related_id}` : `/finance/tasks.html#task-${row.id}`);
   if (section === 'approvals') return `/finance/approvals.html#request-${row.id}`;
   if (section === 'demands') return `/finance/rfq.html?id=${row.id}#prontidao`;
   if (section === 'contracts') return `/finance/contracts.html?abrir=contrato#contract-${row.id}`;
@@ -126,7 +127,7 @@ export function workQueue(ctx) {
     return el('li', { class: 'work-row', dataset: { id: row.id, section: key } }, [
       el('div', { class: 'work-main' }, [el('a', { class: 'work-title', href, text: title }), el('span', { class: 'row-sub', text: sub }),
         el('span', { class: 'work-reason small' }, [textStrong('Por quê: '), textSpan(workReason(key, row))])]),
-      el('div', { class: 'work-side' }, [...tags, ...actions, el('a', { class: 'btn btn-ghost btn-sm', href, text: key === 'approvals' ? 'Abrir pedido' : 'Abrir' })])
+      el('div', { class: 'work-side' }, [...tags, ...actions, el('a', { class: 'btn btn-ghost btn-sm', href, text: key === 'approvals' ? 'Abrir pedido' : (key === 'tasks' && taskSource(row)?.label) || 'Abrir' })])
     ]);
   }
 

@@ -1,6 +1,7 @@
 // Encerrar um contrato. A transição já existia na API e no banco; aqui ela ganha tela, com o que continua aberto à vista:
 // operação ainda ativa e tarefas que seguiriam cobrando a renovação. Quem encerra decide; nada é encerrado por prazo.
 import { el, formatDate, textSpan, todayIso } from '../../core.js';
+import { taskSource } from '../../../../lib/finance/task-source.mjs';
 import { button, drawer, mutedText, onSubmit, toast } from '../../ui.js';
 
 const LIVE = ['active', 'renewing'];
@@ -12,7 +13,9 @@ export async function closeContract(ctx, contract, { onClosed = () => ctx.reload
     ctx.api(`tasks?organization_id=${ctx.orgId}&contract_id=${encodeURIComponent(contract.id)}&limit=25&status=open`).then((page) => page.rows ?? []),
     ctx.api(`contract-operations?contract_id=${encodeURIComponent(contract.id)}`).then((data) => (data.operations ?? []).filter((row) => row.status === 'active'))
   ]);
-  const picks = tasks.map((task) => ({ task, control: el('input', { type: 'checkbox', checked: true }) }));
+  // Marco, medição e revisão não se concluem por aqui: o registro de cada um diz como terminou.
+  const elsewhere = tasks.map((task) => ({ task, source: taskSource(task) })).filter(({ source }) => source);
+  const picks = tasks.filter((task) => !taskSource(task)).map((task) => ({ task, control: el('input', { type: 'checkbox', checked: true }) }));
   const problem = el('p', { class: 'callout callout-error compact', role: 'alert', hidden: true });
   const form = el('form', { class: 'stack', id: 'close-contract-form' }, [
     el('p', { text: ended ? `A vigência terminou em ${formatDate(contract.ends_on)}.` : contract.ends_on ? `A vigência registrada vai até ${formatDate(contract.ends_on)}. O contrato fica como encerrado antes do fim.` : 'O contrato não tem fim registrado e fica como encerrado antes do fim.' }),
@@ -20,6 +23,8 @@ export async function closeContract(ctx, contract, { onClosed = () => ctx.reload
     operations.length ? el('p', { class: 'callout callout-warning compact', role: 'note', text: `Ainda há operação ativa neste contrato: ${operations.map((row) => row.name).join(', ')}. Encerrar o contrato não encerra a dívida na carteira.` }) : null,
     picks.length ? el('fieldset', { class: 'stack' }, [el('legend', { class: 'field-label', text: 'Concluir também as tarefas abertas dele' }),
       ...picks.map(({ task, control }) => el('label', { class: 'check-row' }, [control, textSpan(`${task.title}${task.due_on ? ` · prazo ${formatDate(task.due_on)}` : ''}`)]))]) : null,
+    elsewhere.length ? el('div', { class: 'stack' }, [mutedText(elsewhere.length === 1 ? 'Uma tarefa se resolve no próprio registro e continua aberta até lá:' : 'Estas tarefas se resolvem no próprio registro e continuam abertas até lá:'),
+      el('ul', { class: 'plain-list' }, elsewhere.map(({ task, source }) => el('li', {}, [textSpan(`${task.title} · `), el('a', { href: ctx.href(source.href), text: source.label, 'aria-label': `${source.label}: ${task.title}` })])))]) : null,
     problem
   ].filter(Boolean));
   const save = button('Encerrar contrato', { variant: 'primary', type: 'submit', attrs: { form: 'close-contract-form' } });

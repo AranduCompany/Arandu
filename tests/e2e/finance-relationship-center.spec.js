@@ -128,6 +128,28 @@ test('workspace da instituição separa término, marco de aviso prévio e taref
   await expect(attention.getByRole('link', { name: 'Abrir tarefa' })).toHaveAttribute('href', /\/finance\/tasks\.html#task-[\w-]+$/);
 });
 
+test('marcos em aberto do mesmo plano são uma pendência só, na fila e na instituição, e levam ao plano', async ({ page }) => {
+  await setup(page);
+  const PLAN = '00000000-0000-4000-8000-0000000000d0';
+  const step = (n, title) => ({ id: `00000000-0000-4000-8000-0000000000d${n}`, title: `Implantação: ${title}`, due_on: day(20), status: 'open', related_type: 'contract', related_id: OVERVIEW.contracts.find((row) => row.provider_id === P_ATLAS).id, assignee_id: null,
+    source: { kind: 'implementation', id: PLAN, item: `00000000-0000-4000-8000-0000000000e${n}`, position: n } });
+  const tasks = [step(6, 'Ativação de preços'), step(4, 'Estabelecimentos'), step(5, 'Homologação')];
+  await page.route('**/api/finance/overview**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...OVERVIEW, tasks }) }));
+  await page.route('**/api/finance/provider-relationship**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+    ok: true, provider: { id: P_ATLAS, name: 'Atlas Bank' }, neutrality: 'Fatos.', contracts: [], tasks, facilities: [], rfqs: [], invites: [], proposals: [], balances: [], contacts: [], issues: [], relationships: [], map: [], timeline: [], reviews: [], templates: [],
+    metrics: { invited: 0, responded: 0, response_rate: null, median_response_days: null, active_contracts: 0, open_issues: 0, median_resolution_days: null, definitions: {} } }) }));
+  await page.goto('/finance/providers.html');
+  const item = page.locator('#relationship-center [data-situation="task"]');
+  await expect(item).toHaveCount(1);
+  await expect(item).toContainText('Implantação: 3 marcos em aberto');
+  await expect(item).toContainText('O próximo é Estabelecimentos.');
+  await expect(item.getByRole('link', { name: 'Abrir o plano' })).toHaveAttribute('href', `/finance/implementations.html?id=${PLAN}`);
+  await page.goto(`/finance/providers.html?provider_id=${P_ATLAS}`);
+  const attention = page.getByRole('dialog', { name: 'Atlas Bank' }).locator('.rel-attention');
+  await expect(attention.locator('.milestone-row', { hasText: 'Implantação' })).toHaveCount(1);
+  await expect(attention.getByRole('link', { name: 'Abrir o plano' })).toHaveAttribute('href', `/finance/implementations.html?id=${PLAN}`);
+});
+
 const atlasRelationship = () => (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
   ok: true, provider: { id: P_ATLAS, name: 'Atlas Bank' }, neutrality: 'Fatos do histórico da empresa.', contracts: OVERVIEW.contracts.filter((row) => row.provider_id === P_ATLAS),
   tasks: [], facilities: [], rfqs: [], invites: [], proposals: [], balances: [], contacts: [], issues: [], relationships: [], map: [], timeline: [], reviews: [], templates: [],

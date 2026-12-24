@@ -2,6 +2,7 @@
 // Painel: começa pelo que precisa da pessoa agora, não por números.
 
 import { linkAttrs, attrsForHref } from '../../../lib/finance/record-links.mjs';
+import { taskSource } from '../../../lib/finance/task-source.mjs';
 import { greeting, el, icon, todayIso, daysUntil, relativeDays, plural, formatDate, formatDateTime, productLabel, demandHeadline, RFQ_STATUS, timeAgo, money, renewalStage, textSpan, textStrong } from '../core.js';
 import { card, disclosureHead, pill, linkButton, emptyState, person, progress, button, tabs, toast, mutedText } from '../ui.js';
 import { memberName } from './shared/people.js';
@@ -134,8 +135,9 @@ export function actionItems(ctx, approvals) {
     const about = contract ? `${contract.provider_name || 'Contrato'} · ${productLabel(contract.product, { short: true })} · ` : '';
     // Tarefa sem responsável aparece para a equipe, mas não como se fosse de quem lê.
     const owner = task.assignee_id === viewer ? 'Com você · ' : 'Sem responsável · ';
-    if (days !== null && days <= 2) items.push({ rank: days < 0 ? 1 : 3, due: days, taskId: task.id, canComplete: worksTasks, unassigned: !task.assignee_id, tone: days < 0 ? 'danger' : 'neutral', icon: 'tasks', kind: 'Tarefa', title: task.title,
-      detail: `${owner}${about}${days < 0 ? `Vencida ${relativeDays(task.due_on)}` : `Prazo ${relativeDays(task.due_on)}`}`, cta: 'Ver', href: ctx.href(`/finance/tasks.html#task-${task.id}`) });
+    const source = taskSource(task);
+    if (days !== null && days <= 2) items.push({ rank: days < 0 ? 1 : 3, due: days, taskId: task.id, canComplete: worksTasks, resolvesElsewhere: Boolean(source), unassigned: !task.assignee_id, tone: days < 0 ? 'danger' : 'neutral', icon: 'tasks', kind: 'Tarefa', title: task.title,
+      detail: `${owner}${about}${days < 0 ? `Vencida ${relativeDays(task.due_on)}` : `Prazo ${relativeDays(task.due_on)}`}`, cta: source?.label || 'Ver', href: ctx.href(source?.href || `/finance/tasks.html#task-${task.id}`) });
   }
   // Tarefas abertas sem responsável (qualquer prazo, inclusive sem prazo): um
   // item de triagem que leva ao filtro existente da Caixa de Trabalho. A visão
@@ -224,7 +226,7 @@ function actionRow(item, ctx = null) {
   const status = el('span', { class: 'action-status small', role: 'status', 'aria-live': 'polite' });
   // Ação no próprio item (tarefa urgente): mesma rota da Caixa de Trabalho
   // (PATCH tasks) e só aparece como concluída depois de a leitura do servidor confirmar.
-  const complete = ctx && item.taskId && item.canComplete ? button('Concluir', { size: 'sm', variant: 'secondary', attrs: { 'aria-label': `Concluir tarefa: ${item.title}` }, onClick: async () => {
+  const complete = ctx && item.taskId && item.canComplete && !item.resolvesElsewhere ? button('Concluir', { size: 'sm', variant: 'secondary', attrs: { 'aria-label': `Concluir tarefa: ${item.title}` }, onClick: async () => {
     complete.disabled = true;
     status.textContent = 'Conferindo no servidor…';
     try {
@@ -453,7 +455,8 @@ export async function dashboard(ctx) {
   const canEdit = TASK_EDITORS.includes(ctx.viewer?.role);
   for (const task of tasks) {
     const days = daysUntil(task.due_on);
-    const check = canEdit ? el('input', { type: 'checkbox', 'aria-label': `Concluir: ${task.title}` }) : null;
+    const source = taskSource(task);
+    const check = canEdit && !source ? el('input', { type: 'checkbox', 'aria-label': `Concluir: ${task.title}` }) : null;
     check?.addEventListener('change', async () => {
       check.disabled = true;
       row.setAttribute('aria-busy', 'true');
@@ -468,8 +471,8 @@ export async function dashboard(ctx) {
       } finally { row.removeAttribute('aria-busy'); }
     });
     const row = el('li', { class: 'mini-row task-row' }, [check || el('span', { class: 'mini-icon tone-neutral' }, icon('tasks', { size: 14 })), el('div', { class: 'mini-main' }, [
-      el('span', { class: 'mini-title', text: task.title }),
-      el('span', { class: 'mini-meta', text: [task.assignee_id ? task.assignee_name || 'Responsável indisponível' : 'Sem responsável', task.due_on ? `prazo ${formatDate(task.due_on, { withYear: false })}` : 'sem prazo'].filter(Boolean).join(' · ') })
+      source ? el('a', { class: 'mini-title stretched', href: ctx.href(source.href), text: task.title }) : el('span', { class: 'mini-title', text: task.title }),
+      el('span', { class: 'mini-meta', text: [source?.label, task.assignee_id ? task.assignee_name || 'Responsável indisponível' : 'Sem responsável', task.due_on ? `prazo ${formatDate(task.due_on, { withYear: false })}` : 'sem prazo'].filter(Boolean).join(' · ') })
     ]), el('span', { class: `mini-side${days !== null && days < 0 ? ' danger' : ''}`, text: days === null ? '' : relativeDays(task.due_on) })]);
     taskList.append(row);
   }

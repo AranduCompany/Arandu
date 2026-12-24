@@ -43,7 +43,7 @@ const metricStrip = (metrics) => el('dl', { class: 'ledger-strip' }, metrics.map
 /** Lista do cartão: nome, o que o descreve e a situação à direita. */
 const itemList = (items, actionsOf = () => []) => el('ul', { class: 'ledger-items', role: 'list' }, items.map((item) => {
   const actions = actionsOf(item);
-  return el('li', {}, [
+  return el('li', { dataset: item.id ? { item: item.id } : {} }, [
     el('div', {}, [el('span', { class: 'ledger-item-title', text: humanizeText(currentCtx, item.title) }), item.value ? el('span', { class: 'ledger-item-value', text: item.value }) : null,
       item.meta ? el('span', { class: 'ledger-item-meta', text: humanizeText(currentCtx, item.meta) }) : null,
       ...(item.details || []).filter(Boolean).map((text) => el('span', { class: 'ledger-item-detail', text: humanizeText(currentCtx, text) })),
@@ -246,6 +246,11 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
   const bar = el('div', { class: 'ledger-filters', role: 'group', 'aria-label': scope }, [el('div', { class: 'ledger-fields' }, [...main, apply]), more, embedded ? actions : null].filter(Boolean));
   const root = el('div', { class: 'stack portfolio' }, [origin?.node, bar, result].filter(Boolean));
   await load();
-  if (params.get('id')) await detail(params.get('id'));
+  if (params.get('id')) {
+    await detail(params.get('id'));
+    // Vindo de uma tarefa: o item de que ela trata aparece marcado, sem procurar na lista.
+    const item = params.get('item') && [...document.querySelectorAll('dialog[open] .ledger-items>li[data-item]')].find((row) => row.dataset.item.split(':').at(-1) === params.get('item'));
+    if (item) { item.classList.add('highlighted'); item.closest('details')?.setAttribute('open', ''); item.scrollIntoView({ block: 'center' }); }
+  }
   return root;
 }
