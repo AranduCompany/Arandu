@@ -12,7 +12,8 @@ import { loadEntities, entityName } from './entities.js';
 // Página: { cards:[{title, metrics:[{label, value, note, tone}], items:[{title, meta, tag, details}], more:{label, items}, lines, note, href, link, actions, after}],
 //   columns, numeric:[índices], rows:[{id, cells, tones:{índice: tom}, contract_id}], next, empty, options, forms }
 // O resumo vem antes da tabela; o que explica ou configura a tela (after) vem depois: a pessoa chega primeiro nos registros.
-// Detalhe: { title, lines, links:[{href, text}], sections:[{title, items}], graph:{type,id,kind,title}, actions:[form] }
+// Detalhe: { title, facts, lines, links:[{href, text}], sections:[{title, items, lead, fold}], graph:{type,id,kind,title}, actions:[form] }
+// Item de seção é texto ou { id, title, value, meta, tag, details }. A ação com `item` igual ao id aparece no próprio item; as outras, no rodapé.
 // Formulário: { label, primary, title, intro, fields:[[chave, rótulo, tipo|opções, atributos]], post, fixed }
 
 const post = (ctx, path, body) => ctx.send(path, body);
@@ -40,15 +41,29 @@ let currentCtx = null;
 const metricStrip = (metrics) => el('dl', { class: 'ledger-strip' }, metrics.map((m) => el('div', { class: `ledger-metric${m.tone ? ` is-${m.tone}` : ''}` }, [
   el('dt', { text: m.label }), el('dd', {}, [el('span', { class: 'ledger-value', text: m.value }), m.note ? el('span', { class: 'ledger-note', text: m.note }) : null])])));
 /** Lista do cartão: nome, o que o descreve e a situação à direita. */
-const itemList = (items) => el('ul', { class: 'ledger-items', role: 'list' }, items.map((item) => el('li', {}, [
-  el('div', {}, [el('span', { class: 'ledger-item-title', text: item.title }), item.meta ? el('span', { class: 'ledger-item-meta', text: item.meta }) : null,
-    ...(item.details || []).map((text) => el('span', { class: 'ledger-item-detail', text: humanizeText(currentCtx, text) }))]),
-  item.tag ? tag(item.tag.text, item.tag.tone) : null])));
+const itemList = (items, actionsOf = () => []) => el('ul', { class: 'ledger-items', role: 'list' }, items.map((item) => {
+  const actions = actionsOf(item);
+  return el('li', {}, [
+    el('div', {}, [el('span', { class: 'ledger-item-title', text: humanizeText(currentCtx, item.title) }), item.value ? el('span', { class: 'ledger-item-value', text: item.value }) : null,
+      item.meta ? el('span', { class: 'ledger-item-meta', text: humanizeText(currentCtx, item.meta) }) : null,
+      ...(item.details || []).filter(Boolean).map((text) => el('span', { class: 'ledger-item-detail', text: humanizeText(currentCtx, text) })),
+      actions.length > 1 ? el('div', { class: 'ledger-item-actions' }, actions) : null]),
+    // Uma ação só cabe ao lado da situação e não estica a lista.
+    actions.length === 1 ? el('div', { class: 'ledger-item-side' }, [item.tag ? tag(item.tag.text, item.tag.tone) : null, actions[0]]) : item.tag ? tag(item.tag.text, item.tag.tone) : null]);
+}));
 /** Detalhe: tabela de critérios e pares rótulo–valor, com o mesmo cuidado de nunca mostrar identificador. */
 const detailTable = (ctx, { title, columns, rows }) => el('section', { class: 'ledger-block' }, [el('h3', { text: title }), el('table', { class: 'data-table compact ledger-criteria', 'aria-label': title }, [
   el('thead', {}, el('tr', {}, columns.map((text) => el('th', { scope: 'col', text })))),
   el('tbody', {}, rows.map((row) => el('tr', {}, row.map((text, index) => el('td', { class: index ? null : 'cell-primary', 'data-label': index ? columns[index] : null, text: humanizeText(ctx, text) })))))])]);
 const detailFields = (ctx, { title, items }) => el('section', { class: 'ledger-block' }, [el('h3', { text: title }), el('dl', { class: 'ledger-pairs' }, items.map(([label, text]) => el('div', {}, [el('dt', { text: label }), el('dd', { text: humanizeText(ctx, text).replace('registro vinculado', / por$/.test(label) ? 'Pessoa não identificada' : 'registro vinculado') })])))]);
+/** Seção do detalhe: itens com situação e ação próprias, ou linhas de texto. `fold` deixa o histórico à mão sem empurrar o resto. */
+const detailSection = (ctx, s, actionsOf) => {
+  const body = !s.items.length ? el('p', { class: 'muted', text: s.empty })
+    : typeof s.items[0] === 'object' ? itemList(s.items, actionsOf) : el('ol', { class: 'plain-list small' }, s.items.map((text) => textItem(humanizeText(ctx, text))));
+  if (!s.fold || !s.items.length) return card({ title: s.title, className: 'ledger-card', body });
+  return el('details', { class: 'ledger-rest' }, [el('summary', {}, [textSpan(`${s.title} (${s.items.length})`), icon('chevronDown', { size: 14 })]), body]);
+};
+const detailLinks = (links) => links.length ? el('p', { class: 'ledger-links' }, links.map((l) => el('a', { href: l.href, text: l.text }))) : null;
 const lines = (items = [], cls = null) => items.map((text) => el('p', { class: cls, text: currentCtx ? humanizeText(currentCtx, text) : text }));
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -130,10 +145,13 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
   // Contrato sem título aparece na escolha pelo mesmo nome que tem no resto do produto.
   const known = new Map((ctx.data.contracts || []).map((row) => [row.id, contractName(row)]));
   const named = (fields) => fields.map(([key, label, kind, attrs]) => key === 'contract_id' && Array.isArray(kind) ? [key, label, kind.map(([value, text]) => [value, known.get(value) || text]), attrs] : [key, label, kind, attrs]);
-  const open = (form, done = reload) => formDrawer(form.title, form.intro, preselect(named(form.fields)), async (values) => {
-    await post(ctx, form.post, { organization_id: ctx.organization.id, ...form.fixed, ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null)) });
-    await done();
-  }, undefined, { onUncertain: reload });
+  const open = async (form, done = reload) => {
+    const targets = form.targets ? (await import('./performance-targets.js')).targetFields(form.targets) : null;
+    return formDrawer(form.title, form.intro, [...preselect(named(form.fields)), targets?.node].filter(Boolean), async (values) => {
+      await post(ctx, form.post, { organization_id: ctx.organization.id, ...form.fixed, ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null)), ...(targets ? { dimensions: targets.read() } : {}) });
+      await done();
+    }, undefined, { onUncertain: reload });
+  };
   let forms = [];
   const actions = el('div', { class: 'actions' });
   // Dentro de outra tela o cabeçalho é dela; as ações acompanham os filtros.
@@ -156,7 +174,7 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
         }
         forms = manage ? data.forms || [] : [];
         // A ação principal vem primeiro: no celular os botões seguem numa faixa e só os primeiros ficam à vista.
-        actions.replaceChildren(...[...forms].sort((x, y) => Number(Boolean(y.primary)) - Number(Boolean(x.primary))).map((form) => button(form.label, { variant: form.primary ? 'primary' : 'secondary', onClick: () => open(form) })), ...(extraActions ? extraActions() : []));
+        actions.replaceChildren(...[...forms].sort((x, y) => Number(Boolean(y.primary)) - Number(Boolean(x.primary))).map((form) => button(form.label, { variant: form.primary ? 'primary' : 'secondary', onClick: () => { open(form).catch(toastError); } })), ...(extraActions ? extraActions() : []));
         actions.hidden = !actions.childElementCount;
       }
       const numeric = new Set(data.numeric || []);
@@ -178,7 +196,7 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
       ]))) : emptyState(data.empty);
       origin?.update();
       const view = (c) => {
-        const actions = manage ? (c.actions || []).map((form) => button(form.label, { size: 'sm', onClick: () => open(form) })) : [];
+        const actions = manage ? (c.actions || []).map((form) => button(form.label, { size: 'sm', onClick: () => { open(form).catch(toastError); } })) : [];
         return card({ title: c.title, className: 'ledger-card', actions: actions.length ? actions : null, body: [
           c.metrics?.length ? metricStrip(c.metrics) : null, c.items?.length ? itemList(c.items) : null,
           c.more ? el('details', { class: 'ledger-rest' }, [el('summary', {}, [textSpan(c.more.label), icon('chevronDown', { size: 14 })]), itemList(c.more.items)]) : null,
@@ -191,15 +209,36 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
     if (refetch || again) { refetch = false; again = false; await load(); }
   }
   async function detail(id) {
-    try {
+    const body = el('div', { class: 'stack' }), foot = el('div', { class: 'actions' });
+    let dialog = null;
+    const fill = async () => {
       const d = await ctx.api(`${resource}/detail?${new URLSearchParams({ id, organization_id: ctx.organization.id })}`);
-      const body = el('div', { class: 'stack' }, [d.facts?.length ? el('div', { class: 'ledger-facts' }, metricStrip(d.facts)) : null, ...lines(d.lines), ...(d.tables || []).map((t) => detailTable(ctx, t)), ...(d.fields || []).map((f) => detailFields(ctx, f)), ...(d.links || []).map((l) => el('p', {}, el('a', { href: l.href, text: l.text }))), ...(d.sections || []).map((s) => card({ title: s.title, body: s.items.length ? el('ol', { class: 'plain-list small' }, s.items.map((text) => textItem(humanizeText(ctx, text)))) : el('p', { class: 'muted', text: s.empty }) }))]);
-      if (d.graph) body.append(await import('./graph-context.js').then((m) => m.graphContextCard(ctx, d.graph)));
-      let dialog;
-      if (detailExtra) body.append(await detailExtra(ctx, id, { manage, onDone: () => reload() }));
-      const done = () => { dialog.close(); return reload(); };
-      const buttons = manage ? (d.actions || []).map((form) => button(form.label, { size: 'sm', onClick: () => open(form, done) })) : [];
-      dialog = drawer({ title: humanizeText(ctx, d.title), body, footer: buttons.length ? el('div', { class: 'actions' }, buttons) : null });
+      const all = manage ? d.actions || [] : [];
+      const press = (form, text = form.label) => button(text, { size: 'sm', variant: form.primary ? 'primary' : 'secondary', attrs: text === form.label ? {} : { 'aria-label': form.label }, onClick: () => { open(form, done).catch(toastError); } });
+      const actionsOf = (item) => item.id ? all.filter((form) => form.item === item.id).map((form) => press(form, form.short || form.label)) : [];
+      const own = new Set((d.sections || []).flatMap((s) => s.items).map((item) => item?.id).filter(Boolean));
+      // Histórico vazio não ocupa a tela; seção vazia que a pessoa procura (exceções, aceite) continua dizendo que está vazia.
+      const sections = (d.sections || []).filter((s) => !s.fold || s.items.length);
+      const parts = [d.facts?.length ? el('div', { class: 'ledger-facts' }, metricStrip(d.facts)) : null, ...lines(d.lines), ...(d.tables || []).map((t) => detailTable(ctx, t)),
+        ...sections.filter((s) => s.lead).map((s) => detailSection(ctx, s, actionsOf)), ...(d.fields || []).map((f) => detailFields(ctx, f)), detailLinks(d.links || []),
+        ...sections.filter((s) => !s.lead).map((s) => detailSection(ctx, s, actionsOf))];
+      if (d.graph) parts.push(await import('./graph-context.js').then((m) => m.graphContextCard(ctx, d.graph)));
+      if (detailExtra) parts.push(await detailExtra(ctx, id, { manage, onDone: () => reload() }));
+      body.replaceChildren(...parts.filter(Boolean));
+      foot.replaceChildren(...all.filter((form) => !form.item || !own.has(form.item)).map((form) => press(form)));
+      if (dialog) dialog.querySelector('.drawer-foot').hidden = !foot.childElementCount;
+      return d;
+    };
+    // Gravado: a lista e este painel são relidos no lugar, com o resultado à vista para o próximo passo.
+    const done = async () => {
+      await Promise.all([reload(), fill().catch((error) => { dialog.close(); toastError(error); })]);
+      // O formulário fecha logo depois desta função; o botão que o abriu foi trocado na releitura.
+      setTimeout(() => { const heading = dialog.querySelector('.drawer-title'); heading.tabIndex = -1; heading.focus({ preventScroll: true }); }, 0);
+    };
+    try {
+      const d = await fill();
+      dialog = drawer({ title: humanizeText(ctx, d.title), body, footer: foot });
+      dialog.querySelector('.drawer-foot').hidden = !foot.childElementCount;
     } catch (e) { toastError(e); }
   }
   // Leitura, não gravação: não devolve a promessa para o botão continuar ouvindo enquanto a lista carrega.

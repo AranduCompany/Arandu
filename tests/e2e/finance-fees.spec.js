@@ -83,7 +83,10 @@ test('revisão humana com estado esperado e cobrança observada com origem expl�
   await form.getByLabel('Notas').fill('Conferir anexo do contrato');
   await form.getByRole('button', { name: 'Registrar', exact: true }).click();
   await expect.poll(() => calls.find((c) => c.path === 'fees/review')?.body).toMatchObject({ variance_id: V1, expected_status: 'new', to_status: 'under_review', reason_code: 'review_started', notes: 'Conferir anexo do contrato' });
-  await page.keyboard.press('Escape');
+  // Gravou: o formulário fecha e o detalhe continua aberto, relido, com o resultado à vista.
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await page.getByRole('dialog').getByRole('button', { name: 'Fechar painel' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: 'Registrar cobrança observada' }).click();
   const obs = page.getByRole('dialog').last();
   await obs.getByRole('combobox', { name: 'Contrato', exact: true }).selectOption(C1);

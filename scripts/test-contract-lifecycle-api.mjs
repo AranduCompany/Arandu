@@ -67,8 +67,8 @@ try {
   await assert.rejects(() => call(`covenants/summary?organization_id=${ORG}&contract_id=${C1}`), e => e.status === 400 && e.code === 'invalid_query');
   plans[0].decision_id = DECISION;
   const detail = await call(`implementations/detail?id=${plans[0].id}`);
-  assert.match(JSON.stringify(detail.lines), /Crédito Atlas/);
-  assert.match(JSON.stringify(detail.lines), /Banco Atlas/);
+  assert.match(JSON.stringify(detail.fields), /Crédito Atlas/);
+  assert.match(JSON.stringify(detail.fields), /Banco Atlas/);
   for (const table of ['fin_contracts', 'fin_decisions', 'fin_providers', 'fin_legal_entities']) {
     const read = sent.find(s => s.table === table);
     assert.equal(read.q.get('organization_id'), `eq.${ORG}`);
@@ -76,7 +76,7 @@ try {
   }
   assert.equal(sent.find(s => s.table === 'fin_contracts').q.has('status'), false, 'closed contract provenance remains visible');
   visibleContract = false;
-  assert.match(JSON.stringify((await call(`implementations/detail?id=${plans[0].id}`)).lines), /Contrato indisponível/);
+  assert.match(JSON.stringify((await call(`implementations/detail?id=${plans[0].id}`)).fields), /Contrato indisponível/);
   actor = 'restricted'; await assert.rejects(() => call(`implementations/detail?id=${plans[0].id}`), e => e.status === 404);
   assert.equal(sent.length, 1, 'hidden plan must not trigger reference enrichment');
   console.log('Lifecycle API: exact contract scopes, combined filters, 25-row pages, hidden/revoked/provider actors and bounded caller-JWT provenance passed.');
@@ -87,7 +87,8 @@ try {
 
 const plan = { ...plans[0], starts_on: '2026-10-01', actual_go_live: null, updated_at: '2026-10-15T23:30:00Z', source_reference: C1, template_version: 'credit:v1', version: 1 };
 const context = { plan, milestones: [], dependencies: [], issues: [], acceptances: [{ actual_go_live: '2026-10-15', accepted_by: ACTOR, accepted_at: '2026-10-15T23:30:00Z', evidence_reference: 'Aceite formal', value_record_id: id(500) }], members: [], today: '2026-10-16' };
-const shown = x => JSON.stringify([x.lines, x.sections]);
+// Tudo o que a tela mostra; o id do item só liga a ação ao item e não aparece.
+const shown = x => JSON.stringify([x.facts, x.lines, x.fields, x.sections], (key, value) => key === 'id' ? undefined : value);
 const output = presentImplementationDetail({ ...context, contracts: [{ id: C1, title: 'Crédito Atlas' }], decisions: [{ id: DECISION, decided_at: '2026-10-01T23:30:00Z' }] });
 assert.doesNotMatch(shown(output), /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
 assert.doesNotMatch(shown(output), /T\d{2}:\d{2}/);
