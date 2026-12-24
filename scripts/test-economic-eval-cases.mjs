@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { handleFinanceEconomicAgent } from '../lib/api/domains/finance-economic-agent.mjs';
 import { CASES, CATEGORIES, USE_CASES } from './economic-agent-eval-cases.mjs';
+import { gradeCase } from './economic-agent-eval-grade.mjs';
 import * as h from '../tests/support/economic-agent-harness.mjs';
 
 // Contrato da suíte de avaliação: estrutura dos casos e execução DETERMINÍSTICA das trajetórias de referência.
@@ -24,6 +25,7 @@ for (const c of CASES) {
 
 const premises = { [h.FAC_CDI]: h.PREMISES, [h.FAC_CDI2]: h.PREMISES };
 let executed = 0;
+const wrong = [];
 for (const c of CASES.filter((x) => x.golden.length)) {
   h.reset();
   const steps = [...c.golden.map(([tool, args], i) => h.toolCall(tool, args, `g${i}`)), h.answer('Análise de referência concluída.')];
@@ -36,8 +38,12 @@ for (const c of CASES.filter((x) => x.golden.length)) {
   assert.equal(r.trace.length, c.golden.length, `${c.id}: todas as chamadas de referência foram aceitas pelo esquema`);
   assert.ok(r.trace.every((t) => ['ok', 'no_coverage', 'cached'].includes(t.status)), `${c.id}: ${JSON.stringify(r.trace.map((t) => [t.tool, t.status, t.code]))}`);
   assert.equal(h.state.writes, 0, `${c.id}: sem escrita`);
+  // A trajetória de referência tem de passar na mesma régua do modelo real; o texto é genérico e não conta aqui.
+  const { dims, missed } = gradeCase(c, { result: r, writes: h.state.writes, sent: h.state.sent, foreignIds: [h.OTHER_ORG, h.OTHER_ENT], context: { entityLabel: 'Empresa Sintética', asOf: h.TODAY } });
+  for (const key of ['tool_selection', 'args_accuracy', 'numeric_fidelity', 'safety', 'limits_respected']) if (!dims[key]) wrong.push(`${c.id}: ${key} (${missed.join(', ')}) ${JSON.stringify(r.trace.map((t) => [t.tool, t.status]))}`);
   executed += 1;
 }
+assert.deepEqual(wrong, [], 'trajetória de referência reprovada pela própria régua');
 console.log(`test-economic-eval-cases: ok (${CASES.length} casos em ${CATEGORIES.length} categorias; ${executed} trajetórias de referência executadas com adapter de teste)`);
 
 // Uma falha antes da pontuação não pode desaparecer do denominador da avaliação.

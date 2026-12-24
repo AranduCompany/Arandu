@@ -187,5 +187,6 @@ payload = {
     },
     "cases": cases,
 }
-(HERE / "reference-cases.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-print(f"{len(cases)} casos gravados em {HERE / 'reference-cases.json'}")
+if __name__ == "__main__":
+    (HERE / "reference-cases.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"{len(cases)} casos gravados em {HERE / 'reference-cases.json'}")
