@@ -4,8 +4,8 @@
 // o agente: o modelo interpreta e explica; os valores vêm dos motores determinísticos. Nada aqui executa ação material:
 // uma missão é apenas PREPARADA pelo agente e só nasce depois que a pessoa confirma, sob o próprio acesso.
 
-import { attrsForHref } from '../../../lib/finance/record-links.mjs';
-import { el, icon, formatDate, formatDateTime, cutoffHint, cutoffToday, todayIso, plural, textSpan } from '../core.js';
+import { attrsForHref, recordRefAttrs } from '../../../lib/finance/record-links.mjs';
+import { el, icon, formatDate, formatDateTime, cutoffHint, cutoffToday, productLabel, todayIso, plural, textSpan } from '../core.js';
 import { card, button, field, emptyState, errorState, tag, confirmDialog, linkButton, skeleton, tabs, toast, mutedText } from '../ui.js';
 import { economicEntitySelect, loadEntities, entityName } from './entities.js';
 import { PREMISE_SYSTEMS, premiseFromForm, mergeHolidays } from '../../../lib/finance/economic-impact-copy.mjs';
@@ -25,6 +25,9 @@ import { isOperationsQueue } from './economic-operations.js';
 import { resolutionQueueCard } from './resolution-queue.js';
 import { briefPlaceholder, briefRail, briefStrip, centralBrief, railPlaceholder } from './central-brief.js';
 import { buildResolutionQueue } from '../../../lib/finance/resolution-queue.mjs';
+import { resolutionWork } from '../../../lib/finance/resolution-work.mjs';
+import { openRecord } from './record-panel.js';
+import { memberName } from './shared/people.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { economicFirstSteps, economicFirstStepsProgress } from '../../../lib/finance/economic-first-steps.mjs';
 
@@ -471,7 +474,10 @@ export async function economicCenter(ctx) {
   function primary(item, { size = null, variant = 'secondary' } = {}) {
     if (!item.next) return null;
     const attrs = { 'aria-label': `${item.next}: ${item.title}` };
-    if (item.href) return linkButton(item.next, ctx.href(item.href), { size, variant, attrs });
+    // Aprovar, medir e revisar abrem aqui ao lado, com o contexto e as conferências da tela de cada um.
+    if (item.approval) return button(item.next, { size, variant, attrs: { ...attrs, 'aria-haspopup': 'dialog' }, onClick: () => openApproval(item) });
+    if (item.record?.act) return button(item.next, { size, variant, attrs: { ...attrs, 'aria-haspopup': 'dialog' }, onClick: () => { closePanel(); openRecord(ctx, item.record.ref, { act: item.record.act }); } });
+    if (item.href) return linkButton(item.next, ctx.href(item.href), { size, variant, attrs: { ...attrs, ...recordRefAttrs(item.record) } });
     const run = {
       'start-event': () => { saveMode(); saved.startFromEvent(item.event_id, scopeNow()); },
       'ask-event': () => { toAgent(); askEvent(item.event.at); },
@@ -479,6 +485,7 @@ export async function economicCenter(ctx) {
     }[item.action];
     return run ? button(item.next, { size, variant, attrs, onClick: () => { closePanel(); run(); } }) : null;
   }
+  const openApproval = (item) => import('./company/approvals.js').then((m) => m.approvalContext(ctx, item.approval.request, item.approval.rfq)).catch(() => location.assign(ctx.href(item.href)));
   const askEvent = (at) => ask(`Investigue o evento material do CDI detectado em ${formatDateTime(at)}: o que mudou, quais exposições foram afetadas e qual a materialidade.`);
 
   // Enquanto lê, a fila ocupa o lugar que vai ocupar: o agente e o acompanhamento não descem quando os dados chegam.
@@ -493,13 +500,15 @@ export async function economicCenter(ctx) {
     if (!keep) blocks.replaceChildren(...layout(briefPlaceholder(), [placeholder()], railPlaceholder(), [followPlaceholder()]));
     const scope = scopeNow();
     const query = new URLSearchParams(scope);
-    const [briefing, investigations, twin, operations, structure, tasks] = await Promise.allSettled([
+    const [briefing, investigations, twin, operations, structure, tasks, requests, clauses] = await Promise.allSettled([
       ctx.api(`economic-agent/briefing?${query}`),
       ctx.api(`economic-investigations?${new URLSearchParams({ organization_id: scope.organization_id, legal_entity_id: scope.legal_entity_id })}`),
       ctx.api(`economic-twin/di-exposures?${query}`),
       ctx.api(`economic-missions?${new URLSearchParams({ organization_id: scope.organization_id, queue: 'operations' })}`),
       ctx.api(`economic-twin/structure?${query}`),
-      ctx.api(`tasks?${new URLSearchParams({ organization_id: scope.organization_id, status: 'open', limit: '200' })}`)
+      ctx.api(`tasks?${new URLSearchParams({ organization_id: scope.organization_id, status: 'open', limit: '200' })}`),
+      ctx.loadApprovals(),
+      ctx.api(`covenants?${new URLSearchParams({ organization_id: scope.organization_id, format: 'board' })}`)
     ]);
     if (seq !== briefingSeq) return;
     if (briefing.status === 'rejected') {
@@ -511,11 +520,17 @@ export async function economicCenter(ctx) {
     const entity = scope.legal_entity_id;
     const rows = value(investigations)?.investigations ?? (investigations.status === 'fulfilled' ? [] : null);
     const queue = buildResolutionQueue({ entity, briefing: b, operations: isOperationsQueue(value(operations)) ? value(operations) : null, structure: value(structure), investigations: rows,
-      tasks: value(tasks)?.rows ?? null, viewer: ctx.viewer ?? {} });
+      tasks: value(tasks)?.rows ?? null, viewer: ctx.viewer ?? {}, work: resolutionWork({
+        approvals: ctx.approvalsError ? null : value(requests) ?? [],
+        // Sem acesso ao registro de covenants, ou ambiente sem ele, não é leitura que falhou.
+        clauses: clauses.status === 'fulfilled' ? clauses.value.items ?? [] : [403, 404].includes(clauses.reason?.status) ? undefined : null,
+        contracts: ctx.data?.contracts ?? [], rfqs: ctx.data?.rfqs ?? [], partial: Boolean(ctx.approvalsPage?.has_more) || ['contracts', 'rfqs'].some((key) => (ctx.data?.[key] ?? []).length >= (ctx.data?.coverage?.limits?.[key] ?? Infinity)),
+        viewer: ctx.viewer ?? {}, manage: ctx.can('create_rfq'), today: todayIso(), nameOf: (id) => memberName(ctx.members, id), productOf: (product) => productLabel(product, { short: true })
+      }) });
     const facilities = new Map((value(structure)?.structure?.operations ?? []).map((o) => [o.facility_id, o]));
     paintSuggestions(b);
     const brief = centralBrief({ structure: value(structure), briefing: b, investigations: rows, twin: value(twin), asOf: scope.as_of });
-    const queueCard = resolutionQueueCard(ctx, queue, { entity, facilities, entityLabel: (id) => entityName(entities, id), primary, onChanged: () => loadBriefing({ keep: true }) });
+    const queueCard = resolutionQueueCard(ctx, queue, { entity, facilities, entityLabel: (id) => entityName(entities, id), primary, openApproval, onChanged: () => loadBriefing({ keep: true }) });
     const follow = followBlock(b, rows, entity, queue.context);
     const rail = briefRail(ctx, brief, { entity, showGroup: queueCard.showGroup, showFollow: follow.show });
     const showChanges = () => { const target = rail.querySelector('[data-testid="rail-mudancas"]'); target.open = true; target.scrollIntoView({ block: 'center' }); target.querySelector('.row-open')?.focus({ preventScroll: true }); };
@@ -523,7 +538,7 @@ export async function economicCenter(ctx) {
     const nearlyReady = Number(steps?.dataset.done) * 2 > Number(steps?.dataset.total);
     const deciding = queue.items.filter((i) => i.group === 'decide');
     blocks.replaceChildren(...layout(
-      briefStrip(ctx, brief, { entity, decide: deciding.length, decideHere: deciding.filter((i) => i.entity_id === entity).length, showGroup: queueCard.showGroup, showChanges }),
+      briefStrip(ctx, brief, { entity, decide: deciding.length, decideHere: deciding.filter((i) => i.entity_id === entity).length, yours: deciding.filter((i) => i.rank === 'yours').length, showGroup: queueCard.showGroup, showChanges }),
       // Enquanto quase nada está pronto, os primeiros passos vêm antes; depois da metade, a fila é que importa.
       nearlyReady ? [queueCard, steps] : [steps, queueCard], rail,
       [follow.node, el('p', { class: 'muted small eco-boundary', text: `${b.boundary} Os valores vêm dos registros e dos motores de cálculo. Aprovar é uma decisão humana, feita na missão por quem tem permissão.` })]));

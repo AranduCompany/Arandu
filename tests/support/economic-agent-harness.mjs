@@ -43,7 +43,7 @@ export function reset() {
     ],
     history: [], stored: [],
     providers: [{ id: PROVIDER_A, name: 'Banco Sintético Alfa' }, { id: PROVIDER_B, name: 'Banco Sintético Beta' }],
-    missions: [], events: [], periods: [], obligations: [], covenants: [], contracts: [], rfqs: [], proposals: [], proposalVersions: [], externalProposals: [],
+    missions: [], events: [], periods: [], obligations: [], covenants: [], contracts: [], rfqs: [], proposals: [], proposalVersions: [], externalProposals: [], approvals: [], approvalSteps: [],
     entities: [{ id: ENT, legal_name: 'Empresa Sintética S.A.', short_name: 'Empresa Sintética', kind: 'legal_entity' }, { id: OTHER_ENT, legal_name: 'Outra Entidade Sintética', short_name: null, kind: 'legal_entity' }],
     serverMaxRows: null
   });
@@ -123,6 +123,8 @@ export function installFetch() {
     else if (entry.url.includes('fin_contracts?')) body = state.contracts;
     else if (entry.url.includes('fin_rfqs?select=')) body = state.rfqs;
     else if (entry.url.includes('fin_proposals?select=')) body = state.proposals;
+    else if (entry.url.includes('fin_approval_requests?select=')) body = state.approvals;
+    else if (entry.url.includes('fin_approval_steps?select=')) body = state.approvalSteps;
     else if (entry.url.includes('fin_proposal_versions?select=')) body = state.proposalVersions;
     else if (entry.url.includes('fin_external_proposal_current?select=')) body = state.externalProposals;
     if (entry.url.includes('fin_facilities?select=id,name,provider_id,currency,indexer')) {

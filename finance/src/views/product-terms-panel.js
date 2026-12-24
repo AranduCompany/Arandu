@@ -9,7 +9,7 @@
 // - O simulador só envia contrato+versão e cenários declarados; o cálculo,
 //   componentes e incomparabilidade vêm do servidor. Sem ranking nem "economia".
 
-import { el, icon, formatDate, textSpan, textStrong, textItem } from '../core.js';
+import { el, icon, formatDate, moneyIn, textSpan, textStrong, textItem } from '../core.js';
 import { button, drawer, field, toast, sessionLink, loading, mutedText } from '../ui.js';
 import { PRODUCT_TERM_SCHEMAS, PRODUCT_TERMS_VERSION, productTermMetadata } from '../../../lib/finance/product-terms.mjs';
 
@@ -23,7 +23,7 @@ const REASON = {
   numeric_precision_limit: 'Valores fora da precisão suportada.', invalid_scenario: 'Cenário inválido.'
 };
 const fmtNumber = (v, places = 2) => typeof v === 'number' ? v.toLocaleString('pt-BR', { minimumFractionDigits: places, maximumFractionDigits: places }) : '—';
-const money = (v, cur) => typeof v === 'number' ? `${cur || ''} ${fmtNumber(v, 2)}`.trim() : '—';
+const money = (v, cur) => (typeof v === 'number' ? moneyIn(v, cur) : '—');
 
 /** Modalidades especializadas aceitas pela categoria canônica do contrato. */
 export function modalitiesFor(category) { return Object.entries(PRODUCT_TERM_SCHEMAS).filter(([, s]) => s.category === category).map(([k]) => k); }

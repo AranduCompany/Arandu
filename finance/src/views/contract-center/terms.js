@@ -1,7 +1,7 @@
 // Termos contratuais por categoria: valor, lista e editor (semântica do catálogo canônico).
 // Extraído de views/contract-center.js (v7.0).
 
-import { el, money, percent, enumLabel } from '../../core.js';
+import { el, money, moneyIn, percent, enumLabel } from '../../core.js';
 import { button, field, catalogControl } from '../../ui.js';
 import { FEE_UNITS, contractTermFields } from '../../../../lib/finance/contract-terms.mjs';
 
@@ -13,7 +13,7 @@ const FEE_UNIT_LABELS = {
 export function termValue(spec, value, currency) {
   if (value === null || value === undefined || value === '') return null;
   if (spec.type === 'fees') return value.map((fee) => `${fee.service}: ${fee.unit.startsWith('percent') ? percent(fee.amount) : money(fee.amount)} ${FEE_UNIT_LABELS[fee.unit] || fee.unit}`).join(' · ');
-  if (spec.type === 'money') return currency && currency !== 'BRL' ? `${currency} ${Number(value).toLocaleString('pt-BR')}` : money(value);
+  if (spec.type === 'money') return currency && currency !== 'BRL' ? moneyIn(value, currency) : money(value);
   if (spec.type === 'percent') return percent(value, 4); // taxa contratual tem até quatro casas
   if (spec.type === 'enum') return enumLabel(value);
   return String(value);

@@ -38,7 +38,7 @@ const briefing={ok:true,model_used:false,entity:'Entidade Alfa',as_of:'2026-12-1
     {mission_id:'00000000-0000-4000-8000-0000000000a4',legal_entity_id:ENT,objective:'Revisar covenants',origin_label:'Proposta manual',investigation_title:null,closed_at:'2026-11-01T14:00:00Z',task_id:null,task_status:null,review_notes:null,observed_status:null,attribution_status:null}],
   suggestions:[],boundary:'Resumo determinístico dos eventos e missões já registrados. Não é recomendação nem previsão.'};
 
-async function setup(page,calls=[]){
+async function setup(page,calls=[],answer=()=>null){
   await page.route('**/api/finance/**',async route=>{
     calls.push({path:new URL(route.request().url()).pathname.replace('/api/finance/',''),method:route.request().method(),body:route.request().postData()});
     const request=route.request();
@@ -69,6 +69,7 @@ async function setup(page,calls=[]){
         ?{mission,events:[],task:{id:TASK,title:'Revisar dívida DI',status:'done'},outcome:missionOutcome({mission,task:{status:'done'},notes:1,payments:null,today:'2026-12-15'})}
         :url.searchParams.get('queue')==='decisions'?{rows:[]}:{rows:entity===ENT?[mission]:[]};
     }
+    data=answer(path,url,request)??data;
     await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,...data})});
   });
 }
@@ -84,7 +85,7 @@ test('Central: decisões desta e de outra entidade, origem na investigação e m
   const pending=decisions(page);
   await expect(pending).toHaveCount(2);
   await expect(aside.getByRole('button',{name:'Decidir 2'})).toBeVisible();
-  await expect(aside.getByText(/1 de outras entidades/)).toBeVisible();
+  await expect(aside.getByText(/1 fora desta entidade/)).toBeVisible();
   const mine=pending.filter({hasText:'Revisar a exposição ao CDI'}),other=pending.filter({hasText:'Revisar a dívida da controlada'});
   await expect(mine).toContainText('Entidade Alfa');
   await expect(mine.getByText('Da investigação "Serviço da dívida sob alta do CDI".')).toBeVisible();
@@ -111,6 +112,83 @@ test('Central: decisões desta e de outra entidade, origem na investigação e m
   await expect(done.nth(1).getByTestId('center-result-review')).toContainText('não indica que nada precise ser reavaliado');
   const text=await page.locator('#main').innerText();
   expect(text).not.toMatch(UUID);expect(text).not.toMatch(ISO_TIMESTAMP);
+});
+
+// ARA-51: a primeira tela mostra o que espera por quem entrou, venha de missão, aprovação, covenant ou renovação.
+const RFQ='00000000-0000-4000-8000-0000000000d1',PROPOSAL='00000000-0000-4000-8000-0000000000d2',REQUEST='00000000-0000-4000-8000-0000000000d3';
+const CONTRACT='00000000-0000-4000-8000-0000000000d4',PERIOD='00000000-0000-4000-8000-0000000000d5',CLAUSE='00000000-0000-4000-8000-0000000000d6',ANA='00000000-0000-4000-8000-0000000000c2';
+const day=(n)=>new Date(Date.now()+n*86400000).toISOString().slice(0,10);
+function processes(state={decided:false}){
+  const terms={offered_amount:12000000,interest_rate_month:1.24,cet_year:20.1,term_months:36,grace_months:6,institution:'Banco Alfa'};
+  const rfq={id:RFQ,organization_id:ORG,product:'credit',title:'Capital de giro de 36 meses',status:'comparing',owner_id:ANA,legal_entity_id:null,revision:1,response_deadline:day(-3),demand:{amount:12000000},decision_id:null,
+    proposals:[{id:PROPOSAL,provider_name:'Banco Alfa',version:2,terms}],invites:[],next_states:[]};
+  const request=()=>({id:REQUEST,rfq_id:RFQ,proposal_id:PROPOSAL,proposal_version:2,status:state.decided?'approved':'pending',stale:false,viewer_can_act:!state.decided,requested_by:ANA,requested_at:new Date(Date.now()-86400000).toISOString(),rationale:'Valor integral e carência de 6 meses.',
+    context_coverage:'complete',freshness:'current',snapshot:{rfq_title:rfq.title,terms},steps:[{position:1,approver_id:ME,status:state.decided?'approved':'pending'}]});
+  const contract={id:CONTRACT,organization_id:ORG,title:'Ponte em IPCA',provider_name:'Banco Beta',product:'credit',status:'active',starts_on:day(-300),ends_on:day(20),renewal_notice_days:60,auto_renew:false,owner_id:ME,legal_entity_id:ENT2};
+  const clause={obligation_id:CLAUSE,period_id:PERIOD,title:'Dívida líquida sobre EBITDA',kind:'financial_covenant',contract_id:CONTRACT,legal_entity_id:null,owner_id:ANA,status:'awaiting_data',period_start:day(-110),period_end:day(-20),due_on:day(-10),late:true,step:'measure',group:'act'};
+  return (path,url)=>path==='overview'?{organization:{id:ORG,kind:'BUYER',legal_name:'Empresa Teste Ltda'},providers:[],contracts:[contract],rfqs:[rfq],tasks:[]}
+    :path==='members'?{rows:[{user_id:ME,role:'finance_manager',display_name:'Gestora Teste'},{user_id:ANA,role:'analyst',display_name:'Ana Prado'}],viewer_id:ME}
+    :path==='approvals'?{rows:[request()]}:path==='approvals/act'?(state.decided=true,{status:'approved'})
+    :path==='covenants'&&url.searchParams.get('format')==='board'?{items:[clause],counts:{act:1}}:null;
+}
+
+test('Central: a aprovação que só espera por quem entrou vem primeiro, abre com o contexto e é decidida sem sair da tela',async({page})=>{
+  const calls=[];
+  await setup(page,calls,processes());
+  await page.goto('/finance/economic-center.html');
+  const items=page.getByTestId('center-item');
+  await expect(items.first()).toContainText('Capital de giro de 36 meses');
+  await expect(items.first()).toContainText('Sua vez de decidir');
+  await expect(items.first()).toContainText('Proposta de Banco Alfa, pedida por Ana Prado. Etapa 1 de 1.');
+  await expect(items.first()).toContainText(/R\$\s12\.000\.000,00/);
+  // O valor da proposta não é variação: sai sem sinal.
+  await expect(items.first()).not.toContainText('+R$');
+  const cell=page.getByTestId('brief-decisions');
+  await expect(cell).toContainText('4');await expect(cell).toContainText('1 espera por você');
+  // Depois dela, o que saiu do esperado e os prazos vencidos; só então o que espera decisão de qualquer aprovador.
+  await expect(items.nth(1)).toContainText('Principal pago × cronograma declarado');
+  await expect(items.nth(2)).toContainText('Prazo vencido');
+  await expect(items.nth(3)).toContainText('Aviso prévio vencido');
+  await expect(items.nth(3)).toContainText('Contrato com Banco Beta');
+  await expect(items.nth(4)).toContainText('Aguardando decisão');
+  await page.getByRole('button',{name:'Decidir: Capital de giro de 36 meses'}).click();
+  const panel=page.getByRole('dialog',{name:/Capital de giro de 36 meses/});
+  await expect(panel).toContainText('Termos da proposta em aprovação');
+  await expect(panel).toContainText('Valor integral e carência de 6 meses.');
+  expect(calls.some((c)=>c.path==='approvals/act')).toBe(false);
+  await panel.getByRole('button',{name:'Aprovar'}).click();
+  await page.getByRole('dialog',{name:'Aprovar esta proposta?'}).getByRole('button',{name:'Aprovar'}).click();
+  await expect(page.getByText('Aprovação registrada.')).toBeVisible();
+  expect(JSON.parse(calls.find((c)=>c.path==='approvals/act').body)).toMatchObject({request_id:REQUEST,action:'approved'});
+  // Continua na Central, e a mesma solicitação passa a pedir o passo seguinte.
+  await expect(page).toHaveURL(/economic-center\.html/);
+  const next=items.filter({hasText:'Capital de giro de 36 meses'});
+  await expect(next).toContainText('Falta registrar a escolha para seguir ao contrato.');
+  await expect(next.getByRole('link',{name:'Registrar decisão: Capital de giro de 36 meses'})).toHaveAttribute('href',`/finance/rfq.html?id=${RFQ}#decisao`);
+  await expect(cell).not.toContainText('por você');
+  const text=await page.locator('#main').innerText();
+  expect(text).not.toMatch(UUID);expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+});
+
+test('Central: covenant e renovação vencidos abrem o registro ao lado; aprovação e covenants não lidos são ditos',async({page})=>{
+  await setup(page,[],processes());
+  await page.goto('/finance/economic-center.html');
+  const clause=page.getByTestId('center-item').filter({hasText:'Dívida líquida sobre EBITDA'});
+  await expect(clause).toContainText('Ana Prado');
+  await expect(clause.getByRole('button',{name:'Registrar medição: Dívida líquida sobre EBITDA'})).toBeVisible();
+  await expect(clause.getByRole('link',{name:'Dívida líquida sobre EBITDA',exact:true})).toHaveAttribute('data-record',`covenant:${PERIOD}`);
+  const renewal=page.getByTestId('center-item').filter({hasText:'Ponte em IPCA'});
+  await expect(renewal.getByRole('link',{name:'Decidir renovação: Ponte em IPCA'})).toHaveAttribute('data-record',`contrato:${CONTRACT}`);
+  await renewal.getByRole('link',{name:'Ponte em IPCA',exact:true}).click();
+  await expect(page).toHaveURL(new RegExp(`painel=contrato:${CONTRACT}`));
+  await page.keyboard.press('Escape');
+  // Leitura que falhou não vira "nada espera decisão".
+  await page.route(/\/api\/finance\/(approvals|covenants)\?/,(route)=>route.fulfill({status:500,contentType:'application/json',body:JSON.stringify({ok:false,error:'Falha.'})}));
+  await page.goto('/finance/economic-center.html');
+  const unread=page.getByTestId('center-unread');
+  await expect(unread).toContainText('Os pedidos de aprovação não puderam ser lidos agora');
+  await expect(unread).toContainText('Os prazos de covenants e obrigações não puderam ser lidos agora');
+  await expect(page.getByTestId('center-item').filter({hasText:'Ponte em IPCA'})).toBeVisible();
 });
 
 test('link da Central abre a missão certa, com tarefa, revisão, resultado e volta à investigação de origem',async({page})=>{

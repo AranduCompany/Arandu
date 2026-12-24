@@ -81,7 +81,7 @@ export function deadlineItems({ contracts = [], rfqs = [], tasks = [] } = {}, { 
     if (task.source?.kind === 'covenant' && measured.has(task.source.id)) { measured.set(task.source.id, task.assignee_id || null); continue; }
     // Tarefa de contrato herda instituição e entidade do contrato carregado; sem ele, nada é inferido.
     const contract = task.related_type === 'contract' ? contractsById.get(task.related_id) : null;
-    push({ kind: 'task', date: task.due_on || null, title: task.title || 'Tarefa', detail: contract ? `Tarefa do contrato ${contract.title || 'sem título'}` : 'Tarefa da equipe',
+    push({ kind: 'task', date: task.due_on || null, title: task.title || 'Tarefa', detail: contract ? contract.title ? `Tarefa do contrato ${contract.title}` : contract.provider_name ? `Tarefa do contrato com ${contract.provider_name}` : 'Tarefa de contrato' : 'Tarefa da equipe',
       owner: task.assignee_id || null, provider: contract?.provider_name || null, providerIds: contract?.provider_id ? [contract.provider_id] : [], entityId: contract?.legal_entity_id || null,
       href: taskSource(task)?.href || `/finance/tasks.html#task-${task.id}`, sourceId: task.id });
   }

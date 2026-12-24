@@ -6,7 +6,7 @@
 // critérios e pesos dele, e o resultado é rotulado assim.
 
 import { linkAttrs } from '../../../lib/finance/record-links.mjs';
-import { el, icon, formatDate, percent, textSpan, textStrong, renewalStage, plural } from '../core.js';
+import { el, icon, formatDate, moneyIn, percent, textSpan, textStrong, renewalStage, plural } from '../core.js';
 import { button, tag, field, drawer, toast, loading, errorState, onSubmit, mutedText, toastError } from '../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { relationshipContext, relationshipSummary, relationshipCoverageSection } from './relationship-context.js';
@@ -143,7 +143,7 @@ export async function openProviderRelationship(ctx, provider, {initialDetail = n
           el('td', { 'data-label': 'Entidade', text: entityName(entities, row.legal_entity_id) }),
           el('td', { 'data-label': 'Categoria', text: CONTRACT_CATEGORIES[row.category] || row.category }),
           el('td', { 'data-label': 'Contratos', text: String(row.contracts) }), el('td', { 'data-label': 'Operações', text: String(row.facilities) }),
-          el('td', { 'data-label': 'Limites', text: row.limits.map((limit) => `${limit.currency} ${limit.approved.toLocaleString('pt-BR')}${limit.used === null ? ' (uso não registrado)' : ` · usado ${limit.used.toLocaleString('pt-BR')}`}`).join('; ') || '—' }),
+          el('td', { 'data-label': 'Limites', text: row.limits.map((limit) => `${moneyIn(limit.approved, limit.currency)}${limit.used === null ? ' (uso não registrado)' : ` · usado ${moneyIn(limit.used, limit.currency)}`}`).join('; ') || '—' }),
           el('td', { 'data-label': 'Próximo vencimento', text: row.next_end ? formatDate(row.next_end) : '—' })
         ])))
       ]) : el('p', { class: 'muted', text: 'Sem contratos ou operações com esta instituição no seu escopo.' })]));

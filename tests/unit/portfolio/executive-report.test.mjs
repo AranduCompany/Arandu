@@ -30,7 +30,7 @@ const NONE = { decide: [], act_now: [], reevaluate: [] };
 const empty = {
   asOf: '2026-05-30', today: '2026-05-30', group: true, structure: { operations: [], by_currency: [] }, calendar: { as_of: '2026-05-30', until: '2027-04-30', months: ['2026-05', '2026-06', '2026-11', '2026-12'], items: [], outside: [], unread: [] },
   board: { items: [], outside: 0, late: 0 }, history: { currencies: [], window: { from: '2026-03-01', to: '2026-05-30' }, previous_window: { from: '2025-12-01', to: '2026-02-28' }, plan: null }, events: [], monitorOn: true,
-  queue: { groups: NONE, gaps: [] }, results: [], saved: [], quality: { dimensions: [], outside: [], operations_total: 0, operations_ready: 0 }
+  queue: { groups: NONE, gaps: [] }, approvals: { items: [], above: [] }, results: [], saved: [], quality: { dimensions: [], outside: [], operations_total: 0, operations_ready: 0 }
 };
 const operation = (over) => ({ facility_id: ID, operation: 'Giro Alfa', entity: 'Alfa', institution: 'Banco Um', indexer_label: 'CDI', maturity_on: '2027-10-15', currency: 'BRL', outstanding: '8000000.00', ...over });
 const structure = {
@@ -53,6 +53,27 @@ test('API: lê o recorte sem gravar e devolve todas as seções, na ordem do doc
   assert.equal(report.period.months, 3);
   assert.ok(report.headline.length >= 3);
   assert.doesNotMatch(JSON.stringify(report.sections.map((row) => [row.text, row.list])), /undefined|NaN|\bget_|[0-9a-f]{8}-[0-9a-f]{4}-/);
+});
+
+test('API: propostas em aprovação entram pelo recorte da solicitação, com o contexto conferido', async () => {
+  const at = '2026-05-20T10:00:00Z';
+  const [A, B, PA, PB] = ['a1', 'b1', 'a2', 'b2'].map((tail) => `00000000-0000-4000-8000-0000000000${tail}`);
+  const row = (id, rfq, proposal, version = 1) => ({ id, rfq_id: rfq, proposal_id: proposal, proposal_version: version, rfq_updated_at: at, requested_at: at, status: 'pending', expires_at: null, snapshot: { terms: { institution: 'Banco Alfa', offered_amount: 12000000 } } });
+  h.state.rfqs = [{ id: A, title: 'Linha da entidade', status: 'comparing', updated_at: at, legal_entity_id: h.ENT }, { id: B, title: 'Linha do grupo', status: 'comparing', updated_at: at, legal_entity_id: null }];
+  h.state.proposals = [{ id: PA, rfq_id: A, status: 'submitted', current_version: 1 }, { id: PB, rfq_id: B, status: 'submitted', current_version: 2 }];
+  h.state.approvals = [row(A, A, PA), row(B, B, PB)];
+  h.state.approvalSteps = [{ request_id: A, position: 1, status: 'approved' }, { request_id: A, position: 2, status: 'pending' }, { request_id: B, position: 1, status: 'pending' }];
+  const own = section(await call(), 'decisoes');
+  assert.deepEqual(own.tables.find((table) => table.title === 'Propostas em aprovação').rows.map((r) => [r.what, r.state]), [['Linha da entidade', 'Etapa 2 de 2']]);
+  assert.match(text(own), /1 pedido de aprovação está no nível do grupo/);
+  // Proposta registrada de fora: vale a moeda declarada na versão enviada.
+  h.state.externalProposals = [{ id: PA, rfq_id: A, state: 'reviewed', current_version: 1, currency: 'USD', rfq_revision_matches: true, document_id: null }];
+  h.state.approvals = [{ ...row(A, A, null), external_proposal_id: PA }, row(B, B, PB)];
+  assert.match(section(await call(), 'decisoes').tables.find((table) => table.title === 'Propostas em aprovação').rows[0].amount, /^US\$\s?12\.000\.000,00$/);
+  // A proposta do grupo ganhou outra versão depois do pedido: ninguém decide sobre ela até um pedido novo.
+  const all = section(await call({ group: true }), 'decisoes');
+  assert.deepEqual(all.tables.find((table) => table.title === 'Propostas em aprovação').rows.map((r) => [r.what, r.state]), [['Linha da entidade', 'Etapa 2 de 2'], ['Linha do grupo', 'Precisa de novo pedido']]);
+  assert.equal(h.state.writes, 0);
 });
 
 test('API: sem entidade o relatório é do grupo; período, método e entidade fora do escopo são recusados', async () => {
@@ -79,7 +100,7 @@ test('API: data passada só traz o que o registro prova', async () => {
 });
 
 test('nada lido nunca parece "nenhum" nem zero', () => {
-  const report = buildExecutiveReport({ ...empty, structure: null, calendar: null, board: null, history: null, events: null, monitorOn: null, queue: null, results: null, saved: null, quality: null });
+  const report = buildExecutiveReport({ ...empty, structure: null, calendar: null, board: null, history: null, events: null, monitorOn: null, queue: null, approvals: null, results: null, saved: null, quality: null });
   for (const key of ['divida', 'vencimentos', 'covenants', 'custos', 'decisoes', 'cenarios', 'dados']) assert.equal(section(report, key).state, 'unread', key);
   assert.match(text(section(report, 'mudancas')), /missões concluídas não puderam ser lidas/);
   assert.deepEqual(report.headline, []);
@@ -144,6 +165,38 @@ test('mudanças e decisões: origem, efeito estimado e nenhum benefício presumi
   assert.deepEqual(section(report, 'decisoes').tables[0].rows.map((row) => [row.what, row.effect, row.since]), [['Rever CCB Alfa', 'Sem estimativa', '12/05/2026']]);
   assert.ok(section(report, 'decisoes').list.length >= 2);
   assert.equal(report.headline.find((row) => row.section === 'decisoes').value, '1');
+});
+
+const pending = (over) => ({ id: ID, title: 'Capital de giro', legal_entity_id: null, provider: 'Banco Alfa', offered: { amount: '12000000', currency: 'BRL' }, since: '2026-05-20T10:00:00Z', open: true, progress: 'Etapa 2 de 2', ...over });
+
+test('decisões: a proposta em aprovação conta, com o valor enviado; pedido a refazer não conta como decisão', () => {
+  const report = buildExecutiveReport({ ...empty, approvals: { items: [pending(), pending({ title: 'Linha antiga', open: false, offered: null, provider: null })], above: [] },
+    queue: { groups: { ...NONE, decide: [{ mission_id: ID, reason: 'awaiting_decision', objective: 'Rever CCB Alfa.', since: '2026-05-12', estimate: null }] }, gaps: [] } });
+  const [approvals, missions] = section(report, 'decisoes').tables;
+  assert.deepEqual(approvals.rows.map((row) => [row.what, row.provider, row.state, row.since]), [['Capital de giro', 'Banco Alfa', 'Etapa 2 de 2', '20/05/2026'], ['Linha antiga', 'Não informada', 'Precisa de novo pedido', '20/05/2026']]);
+  assert.match(approvals.rows[0].amount, money('R$ 12.000.000,00'));
+  assert.equal(approvals.rows[1].amount, 'Sem valor');
+  assert.equal(missions.rows.length, 1);
+  assert.equal(report.headline.find((row) => row.section === 'decisoes').value, '2');
+  const notes = report.attention.filter((row) => row.section === 'decisoes').map((row) => row.text);
+  assert.match(notes[0], /^Espera aprovação: Capital de giro, com Banco Alfa \(R\$\s12\.000\.000,00\)\.$/);
+  assert.match(notes[1], /1 pedido de aprovação precisa ser refeito/);
+  // Proposta registrada de fora sem moeda no material: o número aparece, nunca como real.
+  const external = buildExecutiveReport({ ...empty, approvals: { items: [pending({ offered: { amount: '500000', currency: null } })], above: [] } });
+  assert.equal(section(external, 'decisoes').tables[0].rows[0].amount, '500.000,00, moeda não declarada');
+});
+
+test('decisões: o que fica no nível do grupo é dito no relatório da entidade; fila não lida não vira "nenhuma"', () => {
+  const above = buildExecutiveReport({ ...empty, group: false, approvals: { items: [], above: [pending()] } });
+  assert.match(text(section(above, 'decisoes')), /1 pedido de aprovação está no nível do grupo e não entra no recorte desta entidade: Capital de giro, com Banco Alfa/);
+  assert.deepEqual((({ value, hint }) => [value, hint])(above.headline.find((row) => row.section === 'decisoes')), ['0', 'mais 1 no nível do grupo']);
+  for (const over of [{ approvals: null }, { queue: null }]) {
+    const report = buildExecutiveReport({ ...empty, ...over });
+    assert.match(text(section(report, 'decisoes')), /não (puderam|foi)/);
+    assert.doesNotMatch(text(section(report, 'decisoes')), /Nenhuma/);
+    assert.match(report.headline.find((row) => row.section === 'decisoes').hint, /não lidas/);
+  }
+  assert.match(section(buildExecutiveReport(empty), 'decisoes').text, /Nenhuma aprovação ou missão/);
 });
 
 test('escolhas: o endereço reabre o mesmo recorte e o que não é reconhecido cai no padrão', () => {
