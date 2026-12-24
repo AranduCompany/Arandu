@@ -10,15 +10,15 @@ const FILE = [HEADER,
   'CCB 10/2026;Capital de giro;Banco Sintético;CCB;9.600.000,00;CDI;2,35%;15/06/2028;8.000.000,50;30/11/2026',
   'FN-77;Financiamento de máquinas;Banco Novo;Financiamento;3.000.000,00;Prefixado;;31/02/2029;;'].join('\n');
 
-async function setup(page, { role = 'finance_manager', confirm = null } = {}) {
+async function setup(page, { role = 'finance_manager', confirm = null, facilities = [], balances = [] } = {}) {
   const calls = [];
-  const db = { providers: [{ id: BANK, name: 'Banco Sintético', kind: 'bank', status: 'active' }], facilities: [], balances: [] };
+  const db = { providers: [{ id: BANK, name: 'Banco Sintético', kind: 'bank', status: 'active' }], facilities: [...facilities], balances: [...balances] };
   const entity = { id: ENT, kind: 'legal_entity', parent_id: null, legal_name: 'Vitta Teste S.A.', short_name: 'Vitta', status: 'active', currency: 'BRL' };
   const preview = (body) => {
     const parsed = readFacilityRows({ ...body, format: body.file.format, bytes: Buffer.from(body.file.content_base64, 'base64') });
-    const { rows, unresolved_providers } = classifyFacilityRows(parsed.rows, { ...db, entities: [entity], provider_map: body.provider_map, default_entity: body.defaults.legal_entity_id ?? null });
+    const { rows, unresolved_providers, absent } = classifyFacilityRows(parsed.rows, { ...db, entities: [entity], provider_map: body.provider_map, facility_map: body.facility_map, default_entity: body.defaults.legal_entity_id ?? null });
     const stats = {}; for (const row of rows) stats[row.state] = (stats[row.state] || 0) + 1;
-    return { rows, unresolved_providers, stats, totals: facilityImportTotals(rows), fingerprint: `fp-${db.facilities.length}-${JSON.stringify(body.provider_map)}` };
+    return { rows, unresolved_providers, absent, stats, totals: facilityImportTotals(rows), fingerprint: `fp-${db.facilities.length}-${JSON.stringify(body.provider_map)}` };
   };
   await page.route('**/api/finance/**', async (route) => {
     const request = route.request();
@@ -36,6 +36,12 @@ async function setup(page, { role = 'finance_manager', confirm = null } = {}) {
     if (path === 'facility-imports/preview') return json({ ok: true, preview: preview(body) });
     if (path === 'facility-imports/confirm') {
       const forced = confirm?.(); if (forced) return json(forced.body, forced.status);
+      if (body.updates) {
+        const rows = [...body.selected_lines, ...Object.keys(body.updates).map(Number)].map((number) => preview(body).rows.find((row) => row.line === number))
+          .map((row) => ({ line: row.line, name: row.values.name, facility_id: row.facility_id, state: body.updates[row.line] === 'update' ? 'updated' : 'balance_recorded' }));
+        const count = (state) => rows.filter((row) => row.state === state).length;
+        return json({ ok: true, rows, imported: 0, updated: count('updated'), balances: count('balance_recorded'), failed: 0, unknown: 0, without_balance: 0 });
+      }
       const rows = preview(body).rows.filter((row) => body.selected_lines.includes(row.line)).map((row) => {
         const facility = { id: id(100 + row.line), ...row.values, source_reference: facilityReference(row.values.contract_number) };
         db.facilities.push(facility); db.balances.push({ facility_id: facility.id, as_of: row.values.balance_as_of, outstanding_amount: row.values.outstanding_amount });
@@ -116,4 +122,89 @@ test('quem só consulta não vê a importação', async ({ page }) => {
   await page.goto('/finance/portfolio.html');
   await expect(page.getByText('Nenhuma operação registrada')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Importar planilha' })).toHaveCount(0);
+});
+
+// A carteira já existe e a planilha do mês volta: com menos colunas, com uma condição diferente e sem uma das operações.
+const known = (n, contract, name, over = {}) => ({ id: id(n), provider_id: BANK, name, kind: 'working_capital', legal_entity_id: ENT, currency: 'BRL', status: 'active', contract_id: null, approved_limit: null, principal_amount: '9600000.00',
+  indexer: 'cdi', spread_pct_year: '2.35', rate_pct_year: null, amortization: null, starts_on: null, maturity_on: '2028-06-15', source_reference: facilityReference(contract), ...over });
+const MONTH = ['Contrato;Operação;Banco;Spread;Vencimento;Saldo devedor;Data do saldo',
+  'CCB 10/2026;Capital de giro;Banco Sintético;;;7.500.000,00;15/12/2026',
+  'FN-77;Financiamento de máquinas;Banco Sintético;3,10%;15/06/2029;2.900.000,00;15/12/2026',
+  'CCB 55;Conta garantida;Banco Sintético;2,35%;15/06/2028;;'].join('\n');
+const PORTFOLIO = {
+  facilities: [known(201, 'CCB 10/2026', 'Capital de giro'), known(202, 'FN-77', 'Financiamento de máquinas', { principal_amount: '3000000.00' }), known(203, 'CCB 55', 'Conta garantida', { contract_id: id(70), spread_pct_year: '2.00' }), known(204, 'NCE 3', 'Nota de crédito')],
+  balances: [{ facility_id: id(201), as_of: '2026-11-30', outstanding_amount: '8000000.50', used_limit_amount: null }]
+};
+
+test('planilha do mês seguinte: saldo com a variação, registro contra planilha e escolha por linha', async ({ page }) => {
+  const calls = await setup(page, PORTFOLIO);
+  await page.goto('/finance/portfolio.html?acao=importar-dividas');
+  const dialog = page.getByRole('dialog', { name: 'Importar dívidas de uma planilha' });
+  await upload(dialog, MONTH, 'dezembro.csv');
+  await dialog.getByRole('button', { name: 'Ler planilha' }).click();
+  await dialog.getByRole('button', { name: 'Gerar prévia' }).click();
+
+  const giro = dialog.locator('tr[data-line="2"]');
+  await expect(giro).toContainText('Já registrada, saldo novo');
+  await expect(giro).toContainText(/Último registrado: R\$\s8\.000\.000,50 em 30 de nov de 2026\. Redução de R\$\s500\.000,50\./);
+  await expect(giro).toContainText('CDI + 2,35% a.a.'); // a condição é a do registro, não "não informada"
+
+  const machines = dialog.locator('tr[data-line="3"]');
+  await expect(machines).toHaveAttribute('data-state', 'conflicting');
+  await expect(machines.getByRole('list', { name: 'Diferenças do registro' })).toContainText('Spread (% a.a.): 2,35% a.a. no registro, 3,1% a.a. na planilha');
+  await expect(machines).toContainText('15 de jun de 2028 no registro, 15 de jun de 2029 na planilha');
+  await expect(machines).toContainText('Primeiro saldo desta operação.');
+
+  // Condição que vem do contrato vinculado não é corrigida por planilha, e não há saldo a registrar: nenhuma escolha.
+  const linked = dialog.locator('tr[data-line="4"]');
+  await expect(linked).toContainText('As condições vêm do contrato vinculado');
+  await expect(linked.getByRole('combobox')).toHaveCount(0);
+
+  await dialog.getByText('1 operação registrada não veio nesta planilha').click();
+  await expect(dialog.getByText('Nota de crédito · Banco Sintético · Vitta')).toBeVisible();
+
+  await expect(dialog.getByRole('status').filter({ hasText: '1 linha selecionada' })).toBeVisible();
+  await machines.getByRole('combobox', { name: 'O que fazer com a linha 3' }).selectOption({ label: 'Atualizar o registro com a planilha' });
+  await expect(dialog.getByRole('status').filter({ hasText: '2 linhas selecionadas' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Registrar operações' }).click();
+  const confirmation = page.getByRole('dialog', { name: /Registrar 2 linhas/ });
+  await expect(confirmation).toContainText('1 operação já registrada será atualizada com o que a planilha informa; o valor anterior continua no histórico.');
+  await confirmation.getByRole('button', { name: 'Registrar', exact: true }).click();
+  await expect(dialog.getByRole('status').filter({ hasText: '1 operação atualizada, 1 saldo novo registrado' })).toBeVisible();
+  expect(calls.find((c) => c.path.endsWith('/confirm')).body).toMatchObject({ selected_lines: [2], updates: { 3: 'update' } });
+});
+
+test('planilha só com saldo e operação registrada à mão: a única saída é dizer que é a mesma', async ({ page }) => {
+  await setup(page, { facilities: [known(201, 'x', 'Capital de giro', { source_reference: 'Cédula do gerente' })] });
+  await page.goto('/finance/portfolio.html?acao=importar-dividas');
+  const dialog = page.getByRole('dialog', { name: 'Importar dívidas de uma planilha' });
+  await upload(dialog, 'Contrato;Operação;Banco;Saldo devedor;Data do saldo\nCCB 10/2026;Capital de giro;Banco Sintético;7.500.000,00;15/12/2026');
+  await dialog.getByRole('button', { name: 'Ler planilha' }).click();
+  await dialog.getByRole('button', { name: 'Gerar prévia' }).click();
+  const row = dialog.locator('tr[data-line="2"]');
+  await expect(row).toContainText('Se for outra, inclua na planilha o tipo, a moeda e o principal ou limite.');
+  await expect(dialog.getByLabel('Registrar linha 2')).toBeDisabled();
+  await row.getByRole('button', { name: 'É a mesma operação' }).click();
+  await expect(row).toContainText('Primeiro saldo desta operação.');
+  await expect(dialog.getByLabel('Registrar linha 2')).toBeChecked();
+});
+
+test('sem escolha, a linha diferente fica como está; operação registrada à mão é ligada ao contrato', async ({ page }) => {
+  const calls = await setup(page, { facilities: [known(201, 'CCB 10/2026', 'Capital de giro', { source_reference: null })] });
+  await page.goto('/finance/portfolio.html?acao=importar-dividas');
+  const dialog = page.getByRole('dialog', { name: 'Importar dívidas de uma planilha' });
+  await upload(dialog, FILE.split('\n').slice(0, 2).join('\n').replace('2,35%', '3%'));
+  await dialog.getByRole('button', { name: 'Ler planilha' }).click();
+  await dialog.getByRole('button', { name: 'Gerar prévia' }).click();
+  const row = dialog.locator('tr[data-line="2"]');
+  await expect(row).toContainText('Parece a operação "Capital de giro"');
+  await expect(dialog.getByRole('button', { name: 'Registrar operações' })).toBeDisabled();
+  await row.getByRole('button', { name: 'É a mesma operação' }).click();
+  await expect(row).toHaveAttribute('data-state', 'conflicting');
+  expect(calls.filter((c) => c.path.endsWith('/preview')).at(-1).body.facility_map).toEqual({ 'banco sintetico|ccb 10/2026': id(201) });
+  await expect(dialog.getByRole('button', { name: 'Registrar operações' })).toBeDisabled();
+  await row.getByRole('combobox').selectOption({ label: 'Só registrar o saldo novo' });
+  await expect(dialog.getByRole('button', { name: 'Registrar operações' })).toBeEnabled();
+  await row.getByRole('combobox').selectOption({ label: 'Manter o registro como está' });
+  await expect(dialog.getByRole('button', { name: 'Registrar operações' })).toBeDisabled();
 });

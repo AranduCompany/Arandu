@@ -7,7 +7,7 @@ import { button, drawer, field, confirmDialog, mutedText } from '../ui.js';
 import { alertBox, busy, importShell, picker, showError } from './import-common.js';
 import { entityName } from './entities.js';
 import { FACILITY_KINDS } from '../../../lib/finance/portfolio.mjs';
-import { FACILITY_IMPORT_FIELDS, REQUIRED_FACILITY_FIELDS, ROW_PROBLEMS } from '../../../lib/finance/facility-import-fields.mjs';
+import { FACILITY_IMPORT_CHOICES, FACILITY_IMPORT_FIELDS, FACILITY_IMPORT_LOCKS, REQUIRED_FACILITY_FIELDS, ROW_PROBLEMS } from '../../../lib/finance/facility-import-fields.mjs';
 
 const STATE = {
   new: ['Nova operação', 'success'], balance: ['Já registrada, saldo novo', 'accent'], review: ['Parecida com outra já registrada', 'warning'], duplicate: ['Já registrada', 'neutral'],
@@ -15,7 +15,7 @@ const STATE = {
 };
 const WRITABLE = ['new', 'balance', 'review'];
 const RESULT = {
-  imported: 'registrada', balance_recorded: 'saldo novo registrado', imported_without_balance: 'registrada, mas o saldo não foi confirmado; registre-o pela operação',
+  imported: 'registrada', updated: 'registro atualizado', balance_recorded: 'saldo novo registrado', updated_without_balance: 'registro atualizado, mas o saldo não foi confirmado; registre-o pela operação', imported_without_balance: 'registrada, mas o saldo não foi confirmado; registre-o pela operação',
   failed: 'não registrada', unknown: 'sem confirmação do servidor; gere a prévia de novo para conferir'
 };
 const PROVIDER_KINDS = [['bank', 'banco'], ['fintech', 'fintech'], ['credit_provider', 'provedor de crédito'], ['other', 'outra instituição']];
@@ -37,10 +37,10 @@ export function openFacilityImport(ctx, entities) {
   const shell = importShell({
     ctx, route: 'facility-imports', forbidden: 'Seu papel não permite registrar operações nesta empresa.',
     intro: 'CSV (UTF-8) ou XLSX sem fórmulas, com cabeçalho na primeira linha e até 100 operações. Use a planilha que você já tem ou o modelo. Nada é gravado antes da sua confirmação.',
-    template: { fields: FACILITY_IMPORT_FIELDS, name: 'modelo-operacoes-de-divida.csv' }, onRead: () => { state.providerMap = {}; stepTwo(); }
+    template: { fields: FACILITY_IMPORT_FIELDS, name: 'modelo-operacoes-de-divida.csv' }, onRead: () => { Object.assign(state, { providerMap: {}, facilityMap: {} }); stepTwo(); }
   });
   const { state, area, setStep, failure, numbers } = shell;
-  Object.assign(state, { providerMap: {}, selected: new Set() });
+  Object.assign(state, { providerMap: {}, facilityMap: {}, selected: new Set(), updates: new Map() });
 
   // ------------------------------------------------------------ 2. colunas
   const defaultKind = picker([['', 'Informar por linha'], ...Object.entries(FACILITY_KINDS)]);
@@ -70,12 +70,13 @@ export function openFacilityImport(ctx, entities) {
       error, el('div', { class: 'form-actions' }, [button('Voltar', { variant: 'ghost', onClick: shell.start }), go]));
   }
   const request = () => ({
-    ...shell.payload(), mapping: state.mapping, number_format: numbers.value, rate_format: rates.value, provider_map: state.providerMap,
+    ...shell.payload(), mapping: state.mapping, number_format: numbers.value, rate_format: rates.value, provider_map: state.providerMap, facility_map: state.facilityMap,
     defaults: Object.fromEntries([['kind', defaultKind.value], ['currency', defaultCurrency.value], ['legal_entity_id', entities.rows.length ? defaultEntity.value : '']].filter(([, value]) => value))
   });
   async function runPreview() {
     state.preview = (await ctx.send('facility-imports/preview', request())).preview;
     state.selected = new Set(state.preview.rows.filter((row) => ['new', 'balance'].includes(row.state)).map((row) => row.line));
+    state.updates = new Map();
     stepThree();
   }
 
@@ -112,45 +113,78 @@ export function openFacilityImport(ctx, entities) {
       el('div', { class: 'import-mapping' }, controls.map(({ row, control }) => field({ label: row.name, control, hint: `Usada em ${plural(row.lines.length, 'linha', 'linhas')}.` }))),
       el('div', { class: 'form-actions' }, [apply])]);
   }
-  function problems(row) {
-    if (row.errors.length) {
-      return el('ul', { class: 'plain-list small' }, row.errors.map((error) => textItem(`${error.column || LABEL[error.field] || 'Linha'}: ${ROW_PROBLEMS[error.code] || 'Confira o valor'}${error.line ? ` (linha ${error.line})` : ''}.`)));
+  function problems(row, error) {
+    if (row.errors.length && row.state !== 'review') {
+      return el('ul', { class: 'plain-list small' }, row.errors.map((item) => textItem(`${item.column || LABEL[item.field] || 'Linha'}: ${ROW_PROBLEMS[item.code] || 'Confira o valor'}${item.line ? ` (linha ${item.line})` : ''}.`)));
     }
-    if (row.state === 'conflicting') return el('span', { class: 'small', text: `Mesmo contrato, com diferença em: ${row.differences.map((key) => LABEL[key] || key).join(', ')}. O registro atual não é alterado.` });
-    if (row.state === 'review') return el('span', { class: 'small', text: `Confira se não é a operação "${row.similar}". Marque a linha só se for outra.` });
+    if (row.state === 'conflicting') return difference(row);
+    if (row.state === 'balance') return el('span', { class: 'small', text: balanceText(row) });
+    if (row.state === 'review') {
+      const same = button('É a mesma operação', { size: 'sm', onClick: () => busy(same, async () => {
+        state.facilityMap[row.key] = row.similar_id;
+        try { await runPreview(); } catch (cause) { delete state.facilityMap[row.key]; showError(error, failure(cause)); }
+      }) });
+      return [el('span', { class: 'small', text: `Parece a operação "${row.similar}". Se for a mesma, use o registro que já existe. Se for outra, ${row.incomplete ? 'inclua na planilha o tipo, a moeda e o principal ou limite' : 'marque a linha'}.` }), el('div', { class: 'form-actions' }, [same])];
+    }
     return null;
   }
+  const shown = (field, value, currency) => (value === null || value === undefined ? 'não informado' : field === 'legal_entity_id' ? entityName(entities, value) : field === 'kind' ? FACILITY_KINDS[value] ?? 'outro tipo'
+    : field === 'indexer' ? conditionText({ indexer: value }) : field === 'amortization' ? enumLabel(value) : field.endsWith('_pct_year') ? rateText(value) : ['approved_limit', 'principal_amount'].includes(field) ? moneyIn(value, currency) : ['starts_on', 'maturity_on'].includes(field) ? formatDate(value) : String(value));
+  /** O saldo da planilha contra o último registrado. A variação vem pronta do servidor. */
+  function balanceText({ balance, values }) {
+    if (!balance?.previous) return 'Primeiro saldo desta operação.';
+    const last = balance.previous.outstanding_amount ?? balance.previous.used_limit_amount;
+    const before = `${last === null ? 'sem valor' : moneyIn(last, values.currency)} em ${formatDate(balance.previous.as_of)}`;
+    const move = balance.delta === null ? '' : balance.delta === 0 ? ' Sem variação.' : ` ${balance.delta > 0 ? 'Aumento' : 'Redução'} de ${moneyIn(Math.abs(balance.delta), values.currency)}.`;
+    return { newer: `Último registrado: ${before}.${move}`, corrects: `Corrige o saldo do mesmo dia: era ${before}. O anterior continua no histórico.`,
+      older: `Mais antigo que o último registrado, de ${formatDate(balance.previous.as_of)}. Entra no histórico e não muda o saldo atual.` }[balance.kind];
+  }
+  /** Campo a campo: o que está registrado e o que a planilha traz. A pessoa decide o que entra; sem escolha, nada muda. */
+  function difference(row) {
+    const choice = picker([['', 'Manter o registro como está'], ...row.options.map((key) => [key, FACILITY_IMPORT_CHOICES[key]])], { 'aria-label': `O que fazer com a linha ${row.line}` });
+    choice.value = state.updates.get(row.line) ?? '';
+    choice.addEventListener('change', () => { if (choice.value) state.updates.set(row.line, choice.value); else state.updates.delete(row.line); sync(); });
+    return [
+      el('ul', { class: 'plain-list small', 'aria-label': 'Diferenças do registro' }, row.changes.map(({ field, current, incoming }) => textItem(incoming === null ? `${LABEL[field]}: ${shown(field, current)} sai do registro, porque o indexador mudou` : `${LABEL[field] || 'Campo'}: ${shown(field, current, row.current.currency)} no registro, ${shown(field, incoming, row.values.currency)} na planilha`))),
+      row.balance ? el('span', { class: 'small', text: balanceText(row) }) : null, row.locked ? el('span', { class: 'small', text: FACILITY_IMPORT_LOCKS[row.locked] }) : null,
+      row.options.length ? choice : null];
+  }
+  let sync = () => {};
   function stepThree() {
     setStep(3);
     const { preview } = state;
     const error = alertBox();
     const count = el('p', { class: 'small', role: 'status' });
     const confirm = button('Registrar operações', { variant: 'primary', iconName: 'check' });
-    const sync = () => { count.textContent = `${plural(state.selected.size, 'linha selecionada', 'linhas selecionadas')} para gravar.`; confirm.disabled = !state.selected.size; };
+    const chosen = () => state.selected.size + state.updates.size;
+    sync = () => { count.textContent = `${plural(chosen(), 'linha selecionada', 'linhas selecionadas')} para gravar.`; confirm.disabled = !chosen(); };
     const row = (item) => {
-      const [label, tone] = STATE[item.state] || ['Situação desconhecida', 'neutral'];
-      const v = item.values;
-      const box = el('input', { type: 'checkbox', 'aria-label': `Registrar linha ${item.line}`, disabled: !WRITABLE.includes(item.state) });
+      const [label, tone] = item.completes ? ['Completa o registro', 'accent'] : STATE[item.state] || ['Situação desconhecida', 'neutral'];
+      // Operação já registrada: as condições da linha são as do registro; as da planilha aparecem como diferença.
+      const v = item.values, terms = item.current ? Object.fromEntries(Object.entries(item.current).map(([key, value]) => [key, value ?? undefined])) : v;
+      const box = el('input', { type: 'checkbox', 'aria-label': `Registrar linha ${item.line}`, disabled: !WRITABLE.includes(item.state) || item.incomplete });
       box.checked = state.selected.has(item.line);
       box.addEventListener('change', () => { if (box.checked) state.selected.add(item.line); else state.selected.delete(item.line); sync(); });
-      const contracted = v.principal_amount ?? v.approved_limit;
+      const contracted = terms.principal_amount ?? terms.approved_limit;
       const balance = v.outstanding_amount ?? v.used_limit_amount;
       return el('tr', { dataset: { line: String(item.line), state: item.state } }, [
         el('td', { 'data-label': 'Registrar' }, box),
         el('td', { 'data-label': 'Operação', class: 'cell-primary' }, [el('strong', { text: v.name || 'Sem nome' }), el('span', { class: 'row-sub', text: [item.provider_name, v.contract_number && `contrato ${v.contract_number}`, v.legal_entity_id && entityName(entities, v.legal_entity_id), `linha ${item.line}`].filter(Boolean).join(' · ') })]),
-        el('td', { 'data-label': 'Situação' }, el('div', { class: 'stack-sm' }, [el('span', { class: `tag tag-${tone}`, text: label }), problems(item)].filter(Boolean))),
-        el('td', { 'data-label': 'Condição', text: `${conditionText(v)}${v.amortization ? ` · ${enumLabel(v.amortization)}` : ''}` }),
-        el('td', { 'data-label': 'Principal ou limite', class: 'num', text: moneyIn(contracted, v.currency) || 'Não informado' }),
+        el('td', { 'data-label': 'Situação' }, el('div', { class: 'stack-sm' }, [el('span', { class: `tag tag-${tone}`, text: label }), problems(item, error)].flat().filter(Boolean))),
+        el('td', { 'data-label': 'Condição', text: `${conditionText(terms)}${terms.amortization ? ` · ${enumLabel(terms.amortization)}` : ''}` }),
+        el('td', { 'data-label': 'Principal ou limite', class: 'num', text: moneyIn(contracted, terms.currency) || 'Não informado' }),
         el('td', { 'data-label': 'Saldo ou uso', class: 'num', text: balance === undefined ? 'Não informado' : `${moneyIn(balance, v.currency)}${v.balance_as_of ? ` em ${formatDate(v.balance_as_of)}` : ''}` }),
-        el('td', { 'data-label': 'Vencimento', text: v.maturity_on ? formatDate(v.maturity_on) : 'Não informado' })
+        el('td', { 'data-label': 'Vencimento', text: terms.maturity_on ? formatDate(terms.maturity_on) : 'Não informado' })
       ]);
     };
     confirm.addEventListener('click', async () => {
-      const ok = await confirmDialog({ title: `Registrar ${plural(state.selected.size, 'linha', 'linhas')}?`, description: 'O servidor relê a planilha. Se algo mudou desde a prévia, nada é gravado. Operações já registradas não são alteradas.', confirmLabel: 'Registrar' });
+      const changing = [...state.updates.values()].filter((action) => action === 'update').length;
+      const ok = await confirmDialog({ title: `Registrar ${plural(chosen(), 'linha', 'linhas')}?`, description: `O servidor relê a planilha. Se algo mudou desde a prévia, nada é gravado. ${changing ? `${plural(changing, 'operação já registrada será atualizada', 'operações já registradas serão atualizadas')} com o que a planilha informa; o valor anterior continua no histórico.` : 'Condições de operações já registradas não são alteradas.'}`, confirmLabel: 'Registrar' });
       if (!ok) return;
       await busy(confirm, async () => {
         try {
-          stepFour(await ctx.send('facility-imports/confirm', { ...request(), confirmation: true, preview_fingerprint: preview.fingerprint, selected_lines: [...state.selected].sort((a, b) => a - b) }));
+          stepFour(await ctx.send('facility-imports/confirm', { ...request(), confirmation: true, preview_fingerprint: preview.fingerprint, selected_lines: [...state.selected].sort((a, b) => a - b),
+            ...(state.updates.size ? { updates: Object.fromEntries(state.updates) } : {}) }));
         } catch (cause) { showError(error, failure(cause)); }
       });
     });
@@ -163,19 +197,29 @@ export function openFacilityImport(ctx, entities) {
       el('div', { class: 'table-card' }, el('table', { class: 'data-table compact import-preview' }, [
         el('thead', {}, el('tr', {}, ['Registrar', 'Operação', 'Situação', 'Condição', 'Principal ou limite', 'Saldo ou uso', 'Vencimento'].map((text) => el('th', { scope: 'col', text })))),
         el('tbody', {}, preview.rows.map(row))])),
+      absentPanel(preview.absent ?? []),
       count, error, el('div', { class: 'form-actions' }, [button('Voltar às colunas', { variant: 'ghost', onClick: stepTwo }), confirm])
     ].filter(Boolean));
     sync();
+  }
+
+  /** O que já está registrado e não veio desta vez: a planilha pode estar incompleta, ou a dívida pode ter sido quitada. */
+  function absentPanel(rows) {
+    if (!rows.length) return null;
+    return el('details', { class: 'import-absent' }, [
+      el('summary', { class: 'small', text: `${plural(rows.length, 'operação registrada não veio', 'operações registradas não vieram')} nesta planilha` }),
+      el('ul', { class: 'plain-list small' }, rows.map((row) => textItem([row.name, row.provider_name, row.legal_entity_id && entityName(entities, row.legal_entity_id)].filter(Boolean).join(' · ')))),
+      mutedText('Continuam ativas, com o último saldo. Se alguma foi quitada, encerre-a no registro dela.')]);
   }
 
   // ---------------------------------------------------------- 4. resultado
   function stepFour(out) {
     setStep(4);
     const clean = !out.failed && !out.unknown && !out.without_balance;
-    const parts = [out.imported && plural(out.imported, 'operação registrada', 'operações registradas'), out.balances && plural(out.balances, 'saldo novo registrado', 'saldos novos registrados'),
+    const parts = [out.imported && plural(out.imported, 'operação registrada', 'operações registradas'), out.updated && plural(out.updated, 'operação atualizada', 'operações atualizadas'), out.balances && plural(out.balances, 'saldo novo registrado', 'saldos novos registrados'),
       out.failed && plural(out.failed, 'linha não registrada', 'linhas não registradas'), out.unknown && plural(out.unknown, 'linha sem confirmação', 'linhas sem confirmação')].filter(Boolean);
     const entity = [...new Set(state.preview.rows.filter((row) => out.rows.some((done) => done.line === row.line && done.facility_id)).map((row) => row.values.legal_entity_id).filter(Boolean))];
-    const pending = clean ? [] : out.rows.filter((row) => !['imported', 'balance_recorded'].includes(row.state));
+    const pending = clean ? [] : out.rows.filter((row) => !['imported', 'updated', 'balance_recorded'].includes(row.state));
     area.replaceChildren(
       el('div', { class: `callout callout-${clean ? 'success' : 'warning'}`, role: 'status' }, [icon(clean ? 'checkCircle' : 'alert', { size: 16 }), textSpan(`${parts.join(', ')}.`)]),
       ...(pending.length ? [el('ul', { class: 'plain-list small' }, pending.map((row) => textItem(`Linha ${row.line}, ${row.name}: ${RESULT[row.state] || 'confira'}${row.reason ? `. ${row.reason}` : ''}`)))] : []),

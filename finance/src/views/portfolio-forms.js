@@ -14,6 +14,7 @@ function saved(ctx, text, facilityId = null) {
   resolving = null;
   toast(text, 'success', back ? { action: linkButton('Voltar à Central', ctx.href('/finance/economic-center.html'), { size: 'sm' }) } : undefined);
 }
+export const importPayments = (ctx, entities, facilities, options = {}) => import('./payment-import.js').then((m) => m.openPaymentImport(ctx, entities, { facilities, ...options }));
 export const importSchedules = (ctx, entities, facilities, facilityId = null) => import('./schedule-import.js').then((m) => m.openScheduleImport(ctx, entities, { facilities, facilityId }));
 
 function select(name, options, value = '') {
