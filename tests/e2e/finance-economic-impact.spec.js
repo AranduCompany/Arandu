@@ -772,6 +772,23 @@ test('liquidez com propostas: chegar pela comparação já traz as propostas mar
   expect(calls.at(-1).body.args.funding.settles).toEqual({facility_id:FAC,amount_brl:410000});
 });
 
+test('liquidez com propostas: chegar de um refinanciamento já escolhe a operação a quitar e espera o valor',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  const calls=await factorSetup(page,{answer:liquidityAnswer});
+  await offersRoute(page);
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&propostas=${OFFERS[0].id}&quita=${FAC}`);
+  const form=page.getByRole('form',{name:'Premissas de liquidez'});
+  await expect(form.getByLabel('Quita uma operação atual?')).toHaveValue(FAC);
+  await expect(page.getByTestId('liquidity-result')).toContainText('Falta o valor para quitar Giro sintético CDI.');
+  await expect(form.getByLabel('Valor para quitar (R$)')).toBeFocused();
+  // Sem o valor não há conta: a dívida entraria duas vezes.
+  expect(calls.filter(c=>c.body?.args?.funding)).toHaveLength(0);
+  await form.getByRole('button',{name:'Usar o saldo registrado'}).click();
+  await expect(form.getByLabel('Valor para quitar (R$)')).toHaveValue('400.000,00');
+  await expect.poll(()=>calls.at(-1)?.body?.args?.funding?.settles).toEqual({facility_id:FAC,amount_brl:400000});
+  await expect(form.getByRole('button',{name:'Usar o saldo registrado'})).toBeHidden();
+});
+
 test('liquidez com propostas: trocar de empresa leva as propostas dela, zera o caixa e diz quando uma sai do estudo',async({page})=>{
   await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
   const OTHER='00000000-0000-4000-8000-0000000000ee';

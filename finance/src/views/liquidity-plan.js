@@ -268,13 +268,22 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
   return {
     refresh,
     /** Propostas vindas da comparação, já marcadas no formulário. */
-    study(ids) {
+    study(ids, settles = '') {
       const s = scope();
       if (!s.entity || !s.asOf) return;
       entity = s.entity; asOf = s.asOf; noInterest = [];
       out.replaceChildren();
-      paintForm({}, { ids, received_on: '', facility_id: '', amount: '' });
-      calculate();
+      paintForm({}, { ids, received_on: '', facility_id: settles, amount: '' });
+      if (!settles) { calculate(); return; }
+      // O valor de quitação é do banco: a tela pede, e só usa o saldo registrado se a pessoa mandar.
+      const mine = study;
+      study.open().then(() => {
+        if (mine !== study) return;
+        const operation = study.settled();
+        if (!operation) { calculate(); return; }
+        out.replaceChildren(callout('info', `Falta o valor para quitar ${operation.name}. Informe o que o banco cobra em “Valor para quitar” ou use o saldo registrado como hipótese.`));
+        study.focusAmount();
+      });
     },
     /** Cenário guardado de volta às premissas, recalculado com os registros de hoje. */
     reopen(saved) {

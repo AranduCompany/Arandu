@@ -2742,3 +2742,8 @@ details[open]>summary .dq-name::before{transform:translateY(-2px) rotate(45deg)}
 .cov-handoff,.cov-room{display:grid;gap:var(--s2);font-size:var(--fs-sm)}.cov-handoff:not(:first-child){margin-top:var(--s3)}.cov-handoff p,.cov-room p{margin:0}.cov-room>.btn{justify-self:start}
 .cov-room-form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:var(--s2);align-items:end;margin:var(--s2) 0}
 @media (max-width:599px){.cov-room-form{grid-template-columns:minmax(0,1fr)}.cov-room-form .btn{justify-self:start}}
+.current-operation-row{display:grid;gap:var(--s2)}.current-operation-row+.current-operation-row{border-top:1px solid var(--border);padding-top:var(--s3)}.current-operation-row h4{margin:0;font-size:var(--fs-md)}
+.current-operation .context-facts{grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-flow:column;grid-template-rows:auto auto;gap:2px var(--s4)}.current-operation-value{display:grid}.current-operation-value strong{font-size:var(--fs-md)}
+.current-operation .context-links{margin-left:0;gap:var(--s2)}
+@media (max-width:767px){.current-operation .context-facts{grid-auto-flow:row;grid-template-rows:none;grid-template-columns:minmax(110px,max-content) minmax(0,1fr);gap:4px var(--s4)}}
+.liq-study .field>.btn{justify-self:start;margin-top:var(--s1)}

@@ -1,0 +1,114 @@
+import { test, expect } from '@playwright/test';
+import { buildComparison } from '../../lib/finance/comparison.mjs';
+import { PRODUCTS } from '../../lib/finance/products.mjs';
+
+// Da operação que vence à comparação das propostas, sem perder de vista o que a empresa tem hoje. API simulada: guarda o que
+// a tela envia e devolve a solicitação ligada ao contrato, como o servidor faz (lib/api/domains/finance-refinancing.mjs).
+const uid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const [ORG, ENTITY, OTHER, BANK, NEW_BANK, CONTRACT, FACILITY, RFQ, OFFER_A, OFFER_B] = Array.from({ length: 10 }, (_, i) => uid(i + 1));
+const full = (terms) => ({ ...Object.fromEntries(PRODUCTS.credit.proposalFields.filter((f) => f.comparable).map((f) => [f.key, f.options ? f.options[0]?.[0] ?? f.options[0] : 1])), valid_until: '2027-02-28', ...terms });
+const proposal = (id, provider, name, terms) => ({ id, provider_id: provider, provider_name: name, provider_kind: 'bank', status: 'submitted', version: 1, versions_count: 1, rfq_revision: 1, submitted_at: '2026-12-20T12:00:00Z', terms: full(terms) });
+const linked = { id: RFQ, organization_id: ORG, legal_entity_id: ENTITY, title: 'Refinanciamento — empréstimo a prazo', product: 'credit', status: 'comparing', revision: 1, owner_id: 'u1', response_deadline: '2026-12-20', demand: { amount: 6200000, purpose: 'refinanciamento', term_months: 36 }, invites: [],
+  proposals: [proposal(OFFER_A, BANK, 'Banco Atual', { offered_amount: 6200000 }), proposal(OFFER_B, NEW_BANK, 'Banco Novo', { offered_amount: 6000000 })] };
+const contract = { id: CONTRACT, provider_id: BANK, provider_name: 'Banco Atual', product: 'credit', title: 'CCB capital de giro', status: 'active', legal_entity_id: ENTITY, starts_on: '2024-03-01', ends_on: '2027-03-01', current_version: 1 };
+const facility = { id: FACILITY, provider_id: BANK, provider_name: 'Banco Atual', contract_id: CONTRACT, legal_entity_id: ENTITY, name: 'Capital de giro 2024', kind: 'term_loan', currency: 'BRL', indexer: 'cdi', spread_pct_year: 2.9, maturity_on: '2027-03-01', status: 'active', source: 'contract', verified_at: '2026-12-01T00:00:00Z', schedule_version: 1 };
+
+async function setup(page, { contracts = [contract], facilities = [facility], processes = [], created = {}, rfqs = [], origin = true, portfolioStatus = 200 } = {}) {
+  await page.clock.setFixedTime(new Date('2026-12-24T15:00:00Z'));
+  const calls = [];
+  await page.route('**/api/finance/**', async (route) => {
+    const request = route.request(), url = new URL(request.url()), path = url.pathname.replace('/api/finance/', '');
+    const body = request.postData() ? JSON.parse(request.postData()) : null;
+    calls.push({ path, method: request.method(), body });
+    const json = (value, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ ok: status < 400, ...value }) });
+    if (path === 'organizations') return json({ rows: [{ id: ORG, kind: 'BUYER', legal_name: 'Grupo Teste' }] });
+    if (path === 'members') return json({ rows: [{ user_id: 'u1', role: 'admin', display_name: 'Ana Tesouraria' }], viewer_id: 'u1' });
+    if (path === 'entities') return json({ rows: [{ id: ENTITY, legal_name: 'Alimentos Teste Ltda', status: 'active' }, { id: OTHER, legal_name: 'Logística Teste Ltda', status: 'active' }], scope: 'group', can_admin: true, base_currency: 'BRL' });
+    if (path === 'overview') return json({ organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo Teste' }, providers: [{ id: BANK, name: 'Banco Atual', status: 'active' }, { id: NEW_BANK, name: 'Banco Novo', status: 'active' }], contracts, rfqs, tasks: [], profile: [] });
+    if (path === 'portfolio') return portfolioStatus === 200 ? json({ facilities, guarantees: [], balances: [{ facility_id: FACILITY, as_of: '2026-12-15', outstanding_amount: 6150000 }],
+      debt_schedule: { items: [{ facility_id: FACILITY, status: 'available', cashflows: [{ due_on: '2027-01-15', principal: 350000 }, { due_on: '2027-02-15', principal: 350000 }] }] },
+      views: { currencies: [], guarantees: [], refinancing_windows: [], review_due: [], definitions: {} } }) : json({ error: 'falha' }, portfolioStatus);
+    if (path === 'rfq-editor') return json({ draft: null, revision: 1 });
+    if (path === 'contract-negotiations') return json({ contract, processes });
+    if (path === 'rfqs' && request.method() === 'POST') return json({ id: RFQ, replayed: false, in_progress: false, warnings: [], ...created }, 201);
+    if (path === 'events') return json({ rows: origin ? [{ id: uid(90), event_type: 'rfq_created_from_contract', metadata: { contract_id: CONTRACT } }] : [] });
+    if (path === 'comparison') return json({ comparison: buildComparison('credit', linked.proposals, linked.demand, { revision: 1 }) });
+    if (path === 'approval-policy') return json({ required_for_decision: false });
+    return json({ rows: [] });
+  });
+  return calls;
+}
+const noOverflow = async (page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+async function fill(page) {
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  for (const field of await page.locator('fieldset.wizard-step:not([hidden]) :is(input,select):required').all()) if (!await field.inputValue()) await (await field.evaluate((node) => node.tagName) === 'SELECT' ? field.selectOption({ index: 1 }) : field.fill('24'));
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await page.getByRole('button', { name: 'Continuar' }).click();
+}
+
+test('refinanciar uma operação com contrato: a solicitação nasce ligada a ele, na empresa dele', async ({ page }) => {
+  const calls = await setup(page);
+  await page.goto(`/finance/new-rfq.html?refinance=${FACILITY}`);
+  const note = page.locator(`[data-refinance-facility="${FACILITY}"]`);
+  await expect(note).toContainText('A solicitação fica ligada ao contrato desta operação, que aparece ao lado das propostas na comparação.');
+  await expect(note).toContainText('O valor é o último saldo registrado');
+  const entity = page.locator('select[name=legal_entity_id]');
+  await expect(entity).toHaveValue(ENTITY);
+  await expect(entity).toBeDisabled();
+  await fill(page);
+  await page.getByRole('button', { name: 'Criar solicitação' }).click();
+  await expect(page).toHaveURL(new RegExp(`rfq\\.html\\?id=${RFQ}`));
+  const sent = calls.find((call) => call.path === 'rfqs' && call.method === 'POST').body;
+  expect(sent).toMatchObject({ product: 'credit', origin_facility_id: FACILITY, legal_entity_id: ENTITY, demand: { amount: '6150000', purpose: 'refinanciamento' } });
+});
+
+test('contrato já em renegociação: a tela leva à solicitação em curso e, se outra pessoa abriu no meio, nada é sobrescrito', async ({ page }) => {
+  await setup(page, { contracts: [{ ...contract, status: 'renewing' }], processes: [{ rfq: { id: RFQ, title: 'Renovação: CCB capital de giro', status: 'collecting', revision: 2 } }], created: { in_progress: true } });
+  await page.goto(`/finance/new-rfq.html?refinance=${FACILITY}`);
+  await expect(page.getByText('O contrato desta operação já tem uma solicitação em andamento: Renovação: CCB capital de giro.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Abrir a solicitação' })).toHaveAttribute('href', `/finance/rfq.html?id=${RFQ}`);
+  await fill(page);
+  await page.getByRole('button', { name: 'Criar solicitação' }).click();
+  await expect(page.getByText('O contrato desta operação já tem uma solicitação em andamento, e ela não foi alterada.')).toBeVisible();
+  await expect(page).toHaveURL(/new-rfq/);
+});
+
+test('operação sem contrato: a solicitação segue, e a tela diz que ela não guarda a ligação', async ({ page }) => {
+  const calls = await setup(page, { facilities: [{ ...facility, contract_id: null }], origin: false });
+  await page.goto(`/finance/new-rfq.html?refinance=${FACILITY}`);
+  await expect(page.locator('[data-refinance-facility]')).toContainText('Sem contrato de crédito vigente registrado, a solicitação não guarda a ligação com a operação.');
+  await expect(page.locator('select[name=legal_entity_id]')).toBeEnabled();
+  await fill(page);
+  await page.getByRole('button', { name: 'Criar solicitação' }).click();
+  await expect.poll(() => calls.some((call) => call.path === 'rfqs' && call.method === 'POST')).toBe(true);
+  expect(calls.find((call) => call.path === 'rfqs' && call.method === 'POST').body.origin_facility_id).toBeUndefined();
+});
+
+test('comparação do refinanciamento: a operação em vigor fica acima da matriz e leva ao caixa já com ela para quitar', async ({ page }, info) => {
+  await setup(page, { rfqs: [linked] });
+  await page.goto(`/finance/rfq.html?id=${RFQ}#comparacao`);
+  const now = page.locator('.current-operation');
+  await expect(now).toContainText('Capital de giro 2024 · Banco Atual');
+  await expect(now).toContainText(/R\$\s6\.150\.000,00\s*em 15 de dez de 2026/);
+  await expect(now).toContainText(/CDI\s\+\s2,9%/);
+  await expect(now).toContainText(/R\$\s350\.000,00\s*de principal em 15 de jan de 2027/);
+  await expect(now).toContainText('Não entra na matriz nem nos pesos.');
+  await expect(now.getByRole('link', { name: 'Ver o caixa quitando esta operação' })).toHaveAttribute('href', `/finance/economic-impact.html?entidade=${ENTITY}&propostas=${encodeURIComponent(`${OFFER_A},${OFFER_B}`)}&quita=${FACILITY}`);
+  const matrix = page.locator('.comparison-slot');
+  await expect(matrix.getByText('Banco Novo').first()).toBeVisible();
+  expect((await now.boundingBox()).y).toBeLessThan((await matrix.boundingBox()).y);
+  await expect(now).not.toContainText(/melhor|vantaj|economia|recomend/i);
+  await noOverflow(page);
+  if (process.env.SHOTS) await now.screenshot({ path: `${process.env.SHOTS}/refi-atual-${info.project.name}.png` });
+});
+
+test('operação em vigor ausente ou não lida é dita, sem esconder a comparação', async ({ page }) => {
+  await setup(page, { rfqs: [linked], facilities: [] });
+  await page.goto(`/finance/rfq.html?id=${RFQ}#comparacao`);
+  await expect(page.locator('.current-operation')).toContainText('O contrato de origem não tem operação ativa na carteira.');
+  await page.unrouteAll();
+  await setup(page, { rfqs: [linked], portfolioStatus: 500 });
+  await page.reload();
+  await expect(page.getByText('Não foi possível ler a operação em vigor. A comparação das propostas segue abaixo.')).toBeVisible();
+  await expect(page.locator('.comparison-slot').getByText('Banco Novo').first()).toBeVisible();
+});

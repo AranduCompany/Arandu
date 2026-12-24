@@ -6,6 +6,7 @@ import { linkAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, plural, productLabel, CONTRACT_STATUS, RFQ_STATUS, textStrong } from '../core.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { mutedText, button, toastError } from '../ui.js';
+import { readOrigin } from './shared/current-operation.js';
 import { incumbentInvite, INCUMBENT_TEXT } from '../../../lib/finance/incumbent-onboarding.mjs';
 
 const INCUMBENT_TAG = { none: 'Não convidada', invited: 'Convite enviado', accepted: 'No portal', closed: 'Convite encerrado' };
@@ -37,12 +38,6 @@ export function incumbentOnboarding(ctx, rfq, origin) {
   return box;
 }
 
-/** Contrato de origem a partir dos eventos da solicitação (mais recente vence). */
-export function originContractId(events = []) {
-  const row = events.find((event) => event.event_type === 'rfq_created_from_contract' && event.metadata?.contract_id);
-  return row ? row.metadata.contract_id : null;
-}
-
 /**
  * Etapas da jornada com o estado comprovado por registro. `state`:
  * done (há registro), current (onde o processo está), todo (ainda não), missing (sem registro).
@@ -69,8 +64,7 @@ const STATE_TEXT = { done: 'registrado', current: 'etapa atual', todo: 'ainda n�
 /** Cartão de origem: contrato, condições registradas, jornada e retorno. Assíncrono; nada se não houver origem. */
 export function negotiationOrigin(ctx, rfq, { decision = null, contract = null, pending = null } = {}) {
   const slot = el('section', { class: 'card negotiation-origin', id: 'negotiation-origin', 'aria-labelledby': 'negotiation-origin-title', hidden: true });
-  ctx.api(`events?organization_id=${ctx.orgId}&entity_type=rfq&entity_id=${encodeURIComponent(rfq.id)}`).then(async ({ rows = [] }) => {
-    const originId = originContractId(rows);
+  readOrigin(ctx, rfq).then(async (originId) => {
     if (!originId) return;
     // Leitura canônica da continuidade (versão de origem, propostas por autoria,
     // decisões e contratos resultantes). Falha não esconde o cartão: declara.

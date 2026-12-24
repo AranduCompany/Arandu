@@ -1,7 +1,7 @@
 // Propostas recebidas dentro do plano de liquidez (ARA-51): escolha no formulário e leitura do resultado. As contas vêm do servidor,
 // com o mesmo motor do plano sem proposta. A ordem é a das solicitações; a tela não destaca nem sugere proposta.
 import { el, formatDate, plural, textSpan } from '../core.js';
-import { card, errorState, field, loading, mutedText } from '../ui.js';
+import { button, card, errorState, field, loading, mutedText } from '../ui.js';
 import { basisTag } from './economic-blocks.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { displayPeriod } from '../../../lib/finance/display-period.mjs';
@@ -22,22 +22,31 @@ export function fundingStudy(ctx, { load, asOf, lastDay, study = null }) {
   const amount = el('input', { class: 'input', name: 'settlement', type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: 'Ex.: 400.000,00', value: study?.amount ?? '' });
   const amountField = field({ label: 'Valor para quitar (R$)', control: amount });
   const balance = el('span', { class: 'field-hint' });
-  amountField.append(balance);
+  // Uma hipótese explícita, em um clique; o saldo nunca entra no campo sozinho.
+  const useBalance = button('Usar o saldo registrado', { size: 'sm', onClick: () => {
+    amount.value = Number(settled().outstanding).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    sync();
+    amount.form?.requestSubmit();
+  } });
+  amountField.append(balance, useBalance);
   const settlesField = field({ label: 'Quita uma operação atual?', control: settles });
   const terms = el('div', { class: 'liq-offer-terms', hidden: true }, [field({ label: 'Crédito entra em', control: on, hint: 'As parcelas vencem neste dia de cada mês (1 a 28).' }), settlesField, amountField]);
   let operations = [], read = false, wanted = study?.facility_id ?? '';
 
+  const settled = () => operations.find((row) => row.facility_id === settles.value) ?? null;
   const sync = () => {
     terms.hidden = !chosen.size;
     on.min = asOf();
     on.max = lastDay();
     const full = chosen.size >= MAX;
     for (const box of list.querySelectorAll('input[type=checkbox]')) box.disabled = box.dataset.blocked === 'true' || full && !box.checked;
-    const operation = operations.find((row) => row.facility_id === settles.value);
+    const operation = settled();
     amountField.hidden = !settles.value;
+    useBalance.hidden = !operation || operation.outstanding === null || Boolean(amount.value.trim());
     balance.textContent = operation ? `${operation.outstanding === null ? 'Sem saldo registrado.' : `Saldo registrado em ${formatDate(operation.balance_as_of)}: ${brl(operation.outstanding)}.`} O valor de quitação vem do banco, com juros até a data e multa.` : '';
   };
   settles.addEventListener('change', sync);
+  amount.addEventListener('input', sync);
 
   function offer(row) {
     const blocked = Boolean(row.problem);
@@ -75,7 +84,7 @@ export function fundingStudy(ctx, { load, asOf, lastDay, study = null }) {
   sync();
   return {
     node: el('div', { class: 'liq-study' }, [mutedText(`Escolha até ${MAX} para ver o caixa com cada uma, ao lado do plano sem proposta.`), list, terms]),
-    open, count: () => chosen.size, sync,
+    open, count: () => chosen.size, sync, settled, focusAmount: () => amount.focus(),
     read: () => (chosen.size ? { ids: [...chosen], received_on: on.value, facility_id: settles.value || (read ? '' : wanted), amount: amount.value } : null)
   };
 }
