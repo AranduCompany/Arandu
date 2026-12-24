@@ -166,8 +166,12 @@ export async function rfqDetail(ctx) {
   root.append(lifecycle(rfq, Boolean(pending)));
   // Próximo passo acima das abas: visível em qualquer aba e no celular, com a
   // ação que o estado permite e quem pode agir — a máquina de estados não muda.
-  root.append(nextStepCard(ctx, rfq, { pending, approvals, decision, contract, policy, governanceGap, manage }));
-  root.append(negotiationOrigin(ctx, rfq, { decision, contract, pending }));
+  const next = nextStepCard(ctx, rfq, { pending, approvals, decision, contract, policy, governanceGap, manage });
+  // Contratado não é fechado: enquanto a carteira não troca a operação antiga pela nova, esse é o próximo passo.
+  root.append(next, negotiationOrigin(ctx, rfq, { decision, contract, pending, onCloseout: ({ title, text }) => {
+    next.querySelector('.next-step-title').textContent = title;
+    next.querySelector('.next-step-text').textContent = text;
+  } }));
   if (!(__ARANDU_DEMO__ && ctx.mode === 'demo')) {
     // Copilot da negociação: pergunta sobre esta solicitação, não sobre a organização inteira.
     import('./copilot.js').then((m) => m.setCopilotContext({ type: 'rfq', id: rfq.id, label: rfq.title })).catch(() => {});
@@ -181,7 +185,7 @@ export async function rfqDetail(ctx) {
     // Mesa de negociação de crédito (ARA-38): rodadas, comparação econômica e contrapropostas.
     ...(rfq.product === 'credit' ? [{ id: 'mesa', label: 'Mesa de negociação', render: () => import('./negotiation-rounds.js').then((m) => m.roundsTab(ctx, rfq)) }] : []),
     { id: 'aprovacoes', label: 'Aprovações', count: pending ? 1 : null, render: () => governanceGap ? governanceGapTab() : import('./rfq/approvals-tab.js').then((m) => m.approvalsTab(ctx, rfq, approvals, { manage })) },
-    { id: 'decisao', label: 'Decisão', render: () => governanceGap ? governanceGapTab() : import('./rfq/decision-tab.js').then((m) => m.decisionTab(ctx, rfq, { decision, contract, policy, approvals, manage, externalUi })) },
+    { id: 'decisao', label: 'Decisão', render: () => governanceGap ? governanceGapTab() : import('./rfq/decision-tab.js').then((m) => m.decisionTab(ctx, rfq, { decision, contract, policy, approvals, manage, externalUi, entities })) },
     { id: 'atividade', label: 'Atividade', render: () => activityTab(ctx, rfq) }
   ], { label: 'Seções da solicitação', initial: PROPOSAL_HASH.test(location.hash) ? 'propostas' : null });
   // Link de uma proposta (#proposal-<id>, vindo da comparação, de busca ou de
@@ -310,6 +314,11 @@ function passportSnapshotCard(ctx, rfq) {
 function nextStepCard(ctx, rfq, { pending, approvals = [], decision, contract, policy, governanceGap = null, manage = false } = {}) {
   // O cartão acompanha o estado real do processo, não só o status da RFQ.
   const latest = [...approvals].sort((a, b) => String(b.requested_at).localeCompare(String(a.requested_at)))[0];
+  // Refinanciamento e cotação por e-mail: sem convite, mas com propostas já conferidas, o passo é comparar, não esperar.
+  const recorded = rfq.external_decision_alternatives?.length ?? 0;
+  const onlyRecorded = ['open', 'collecting'].includes(rfq.status) && recorded > 0 && !rfq.proposals?.length && !rfq.invites?.length;
+  const deciding = rfq.status === 'comparing' || onlyRecorded;
+  const approved = latest?.status === 'approved' && !latest.stale;
   const situational = (() => {
     if (governanceGap && ['collecting', 'comparing', 'decided'].includes(rfq.status)) return ['Recarregue antes de seguir', 'Parte do contexto de aprovação e decisão não carregou. Nada foi alterado.'];
     if (pending) {
@@ -325,12 +334,14 @@ function nextStepCard(ctx, rfq, { pending, approvals = [], decision, contract, p
         ? ['Sua aprovação é necessária', `Etapa ${step.position} de ${total}. Veja o contexto na aba Aprovações e decida.`]
         : [`Aguardando ${step ? memberName(ctx.members, step.approver_id) : 'aprovação'}`, `Etapa ${step?.position || '—'} de ${total}. Você será avisado quando a etapa for concluída.`];
     }
-    if (rfq.status === 'comparing' && latest?.status === 'changes_requested') return ['Alterações pedidas na aprovação', 'Revise a justificativa ou a escolha e solicite aprovação de novo.'];
-    if (rfq.status === 'comparing' && latest?.status === 'rejected') return ['Aprovação rejeitada', 'Veja o motivo na aba Aprovações antes de decidir o próximo passo.'];
-    if (rfq.status === 'comparing' && !decision && policy?.required_for_decision && approvalNextAction(approvals, { required: true }).kind === 'decide') return ['Aprovação concluída: registre a decisão', 'A aprovação cobre a proposta escolhida. Registre a decisão para seguir ao contrato.'];
-    if (rfq.status === 'comparing' && !decision && latest?.status === 'approved' && latest.stale) return ['Aprovação desatualizada', 'A proposta mudou depois da aprovação. Solicite nova aprovação antes de decidir.'];
-    if (rfq.status === 'comparing' && policy?.required_for_decision) return ['Compare e peça aprovação', 'A política da empresa exige aprovação antes da decisão. A comparação é factual; a decisão é sempre da empresa.'];
+    if (deciding && latest?.status === 'changes_requested') return ['Alterações pedidas na aprovação', 'Revise a justificativa ou a escolha e solicite aprovação de novo.'];
+    if (deciding && latest?.status === 'rejected') return ['Aprovação rejeitada', 'Veja o motivo na aba Aprovações antes de decidir o próximo passo.'];
+    if (deciding && !decision && policy?.required_for_decision && approvalNextAction(approvals, { required: true }).kind === 'decide') return ['Aprovação concluída: registre a decisão', 'A aprovação cobre a proposta escolhida. Registre a decisão para seguir ao contrato.'];
+    if (deciding && !decision && latest?.status === 'approved' && latest.stale) return ['Aprovação desatualizada', 'A proposta mudou depois da aprovação. Solicite nova aprovação antes de decidir.'];
+    if (deciding && policy?.required_for_decision) return ['Compare e peça aprovação', 'A política da empresa exige aprovação antes da decisão. A comparação é factual; a decisão é sempre da empresa.'];
     if (rfq.status === 'decided' && contract) return ['Contrato registrado', 'Os marcos de renovação aparecem em Contratos.'];
+    if (onlyRecorded && approved && !decision) return ['Aprovação concluída: registre a decisão', 'A aprovação cobre a proposta escolhida. Registre a decisão para seguir ao contrato.'];
+    if (onlyRecorded) return [`Compare ${recorded === 1 ? 'a proposta registrada' : `as ${recorded} propostas registradas`}`, 'Elas chegaram fora do portal e já podem ir para aprovação ou decisão. Convidar outras instituições continua possível.'];
     return null;
   })();
   // Rascunho e coleta: mesma regra da lista de solicitações (prazo, quem respondeu,
@@ -350,7 +361,7 @@ function nextStepCard(ctx, rfq, { pending, approvals = [], decision, contract, p
   }[rfq.status] || ['—', ''];
   // Onde agir: aba do processo correspondente. Só um atalho de navegação; as
   // ações continuam nos lugares de sempre e o servidor decide quem pode.
-  const where = governanceGap ? null : pending ? ['#aprovacoes', 'Ver aprovação'] : {
+  const where = governanceGap ? null : pending ? ['#aprovacoes', 'Ver aprovação'] : onlyRecorded && !(approved && !decision) ? ['#comparacao', 'Ver comparação'] : onlyRecorded ? ['#decisao', 'Registrar decisão'] : {
     draft: ['#convites', 'Ver convites'], open: ['#convites', 'Ver convites'], collecting: ['#propostas', 'Ver propostas'],
     comparing: !decision && policy?.required_for_decision && approvalNextAction(approvals, { required: true }).kind === 'decide' ? ['#decisao', 'Registrar decisão']
       : rfq.proposals?.length ? ['#comparacao', 'Ver comparação'] : ['#propostas', 'Ver propostas'], decided: ['#decisao', 'Ver decisão']

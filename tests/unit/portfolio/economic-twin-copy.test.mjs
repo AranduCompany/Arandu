@@ -19,7 +19,7 @@ test('código desconhecido vira texto genérico, nunca o código cru', () => {
   assert.equal(classificationView('nova_situacao').label, 'Situação não reconhecida');
   assert.equal(missingText('campo_novo'), 'dado necessário ausente');
   const gaps = exposureGaps({ conflicts: ['x_y'], missing_terms: ['di_percentage', 'z_w'], reasons: ['status_matured'] });
-  assert.deepEqual(gaps, ['registros em conflito', 'percentual do CDI ausente', 'dado necessário ausente', 'operação vencida']);
+  assert.deepEqual(gaps, ['registros em conflito', 'percentual do CDI ausente', 'dado necessário ausente', 'operação encerrada']);
   for (const text of gaps) assert.doesNotMatch(text, /_/);
   assert.equal(indexerLabel(null), 'Não informado');
   assert.equal(indexerLabel('xyz'), 'Outro');

@@ -394,7 +394,7 @@ export async function newRfq(ctx) {
     if (passportUsed.size) {
       const stale = [...passportUsed.values()].filter((item) => item.freshness === 'stale').length;
       needStep.append(el('p', { class: `callout ${stale ? 'callout-warning' : 'callout-info'} passport-callout`, role: 'status' }, [icon(stale ? 'alert' : 'shield'), el('span', {}, [
-        `${passportUsed.size} ${passportUsed.size === 1 ? 'campo veio' : 'campos vieram'} do perfil financeiro. Revise antes de continuar: alterar aqui não muda o perfil, e a solicitação guarda uma fotografia do que foi usado.`,
+        `${passportUsed.size} ${passportUsed.size === 1 ? 'campo veio' : 'campos vieram'} do perfil financeiro. Revise antes de continuar: alterar aqui não muda o perfil, ${refinance?.contract ? 'e na solicitação ligada a um contrato os valores entram como informados, sem guardar de onde vieram' : 'e a solicitação guarda uma fotografia do que foi usado'}.`,
         stale ? ` ${stale} ${stale === 1 ? 'está desatualizado' : 'estão desatualizados'} no perfil.` : '',
         ' ', el('a', { href: ctx.href('/finance/passport.html'), text: 'Abrir o perfil' })
       ])]));
@@ -494,7 +494,7 @@ export async function newRfq(ctx) {
           const kept = String(data.demand[key]) === String(item.value);
           return textItem(`${spec.demandFields.find((entry) => entry.key === key)?.label || key}: ${kept ? 'mantido como no perfil' : 'alterado nesta solicitação'} (${SOURCE_LABELS[item.source] || item.source}${item.updated_at ? `, ${formatDate(item.updated_at)}` : ''}${item.freshness === 'stale' ? ', desatualizado' : ''}).`);
         })),
-        el('p', { class: 'small muted', text: 'A solicitação guarda esta fotografia. Mudanças futuras no perfil não alteram este processo.' })
+        el('p', { class: 'small muted', text: refinance?.contract ? 'Os valores ficam na solicitação como informados. Ligada a um contrato, ela não guarda a origem de cada campo; mudanças futuras no perfil não alteram este processo.' : 'A solicitação guarda esta fotografia. Mudanças futuras no perfil não alteram este processo.' })
       ]));
     }
     let blocked = false;

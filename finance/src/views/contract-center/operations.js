@@ -12,7 +12,7 @@ const STATE = {
   only_operation: ['Falta no contrato', 'neutral'], not_comparable: ['Contrato com várias operações', 'neutral']
 };
 const DIVERGENCE = { confirmed_difference: ['Diferença confirmada', 'warning'], explainable_difference: ['Diferença explicável', 'neutral'], insufficient_data: ['Dado insuficiente', 'neutral'] };
-const STATUS = { prospective: 'Em prospecção', matured: 'Vencida', cancelled: 'Cancelada' };
+const STATUS = { prospective: 'Em prospecção', matured: 'Encerrada', cancelled: 'Cancelada' };
 // Taxas são guardadas com quatro casas; arredondar a duas esconderia a diferença que a linha aponta.
 const rate = (value) => percent(value, 4);
 // Contratos que não são dívida: a seção só aparece quando há operação ligada ou diferença com documento.

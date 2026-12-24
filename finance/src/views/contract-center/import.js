@@ -6,13 +6,20 @@ import { button, field, drawer, toast, loading, confirmDialog, onSubmit, mutedTe
 import { CONTRACT_CATEGORIES } from '../../../../lib/finance/contract-terms.mjs';
 import { entityTree } from '../../../../lib/finance/entities.mjs';
 import { selectedEntity } from '../entities.js';
+import { contractTermsFromProposal } from '../../../../lib/finance/decided-contract-terms.mjs';
+import { addMonths } from '../contract-registration.js';
 import { termsEditor } from './terms.js';
 
 const NEW_PROVIDER = '__nova__';
 
 const addDays = (day, days) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 
-export function openImportContract(ctx, entities, { providerId: presetProvider = null } = {}) {
+/**
+ * `decided`: contratação já decidida fora do portal ({ provider_id, provider_name, product, legal_entity_id, version, terms, conditions, onSaved }).
+ * Instituição, categoria e entidade vêm da decisão e não mudam aqui; vigência, aviso prévio e termos continuam sendo os do
+ * contrato assinado, digitados por quem registra.
+ */
+export function openImportContract(ctx, entities, { providerId: presetProvider = null, decided = null } = {}) {
   const form = el('form', { class: 'stack', id: 'contract-import-form', novalidate: true });
   const category = el('select', { name: 'product' });
   for (const [value, text] of Object.entries(CONTRACT_CATEGORIES)) category.add(new Option(text, value));
@@ -24,7 +31,9 @@ export function openImportContract(ctx, entities, { providerId: presetProvider =
       ...providers.map((row) => new Option(row.name, row.id)), new Option('+ Cadastrar nova instituição', NEW_PROVIDER));
     provider.value = selected;
   };
-  fillProviders(presetProvider && providers.some((row) => row.id === presetProvider) ? presetProvider : providers.length === 1 ? providers[0].id : '');
+  const wanted = decided?.provider_id ?? presetProvider;
+  fillProviders(wanted && providers.some((row) => row.id === wanted) ? wanted : !decided && providers.length === 1 ? providers[0].id : '');
+  if (decided) category.value = decided.product;
   const providerName = el('input', { name: 'provider_name', maxlength: '200', autocomplete: 'organization' });
   const providerKind = el('select', { name: 'provider_kind' });
   for (const [value, text] of Object.entries(PROVIDER_KINDS)) providerKind.add(new Option(text, value));
@@ -43,6 +52,10 @@ export function openImportContract(ctx, entities, { providerId: presetProvider =
   // A entidade em foco na tela vira o padrão do registro (a pessoa ainda pode trocar).
   const focused = selectedEntity();
   if (focused && [...entity.options].some((option) => option.value === focused)) entity.value = focused;
+  if (decided) {
+    entity.value = decided.legal_entity_id ?? '';
+    for (const control of [category, provider, entity]) control.disabled = true;
+  }
   // Contrato principal: só do mesmo provedor (o banco recusa o resto).
   const parent = el('select', { name: 'parent_contract_id' });
   const parentField = field({ label: 'Contrato principal', control: parent, optionalLabel: true, hint: 'Para aditivo comercial ou pacote vinculado a um contrato já registrado com a mesma instituição.' });
@@ -63,10 +76,11 @@ export function openImportContract(ctx, entities, { providerId: presetProvider =
   owner.add(new Option('Eu, quem está registrando', ''));
   for (const member of candidates) if (member.user_id !== ctx.viewer?.id) owner.add(new Option(member.display_name || 'Membro da equipe', member.user_id));
   const ownerField = candidates.length ? field({ label: 'Responsável pelo contrato', control: owner, optionalLabel: true, hint: 'Quem responde pelo relacionamento deste contrato. A tarefa de renovação tem responsável próprio, escolhido depois; aprovações seguem a regra da empresa.' }) : null;
+  const term = decided?.product === 'credit' && Number.isInteger(decided.terms?.term_months) ? decided.terms.term_months : null;
   const providerField = field({ label: 'Instituição financeira', control: provider, required: true });
   const titleField = field({ label: 'Título', control: title, required: true, hint: 'Como a equipe reconhece o contrato.' });
   const startsField = field({ label: 'Início', control: starts, required: true });
-  const endsField = field({ label: 'Fim', control: ends, required: true });
+  const endsField = field({ label: 'Fim', control: ends, required: true, hint: term ? `Sugerido pelo prazo da proposta escolhida (${term} meses). Confira no contrato assinado.` : null });
   const noticeField = field({ label: 'Aviso prévio (dias)', control: notice, required: true, hint: 'Copie do contrato. Se ele não define, informe o marco interno que a empresa adota; o Arandu não presume um valor.' });
   // Próxima ação calculada com a mesma regra do banco: fim − aviso prévio.
   const preview = el('p', { class: 'callout compact', id: 'contract-import-preview', role: 'status', 'aria-live': 'polite', hidden: true });
@@ -88,6 +102,18 @@ export function openImportContract(ctx, entities, { providerId: presetProvider =
     preview.className = `callout compact ${ends.value >= today && review <= today ? 'callout-warning' : 'callout-info'}`;
     preview.hidden = false;
   };
+  // O vínculo com a decisão confere a vigência contra o prazo aprovado; a pessoa sabe disso antes de gravar.
+  const termNote = el('p', { class: 'callout compact callout-warning', role: 'status', hidden: true });
+  const checkTerm = () => {
+    const due = term && starts.value ? addMonths(starts.value, term) : null;
+    termNote.hidden = !due || !ends.value || [due, addDays(due, -1)].includes(ends.value);
+    if (!termNote.hidden) termNote.textContent = `A proposta escolhida tem prazo de ${term} meses, que nesse início terminaria em ${formatDate(due)}. Com outro fim, o contrato pode ser registrado, mas não vinculado à decisão. Confira as datas no contrato assinado.`;
+  };
+  if (term) {
+    let typed = false;
+    ends.addEventListener('input', () => { typed = true; checkTerm(); });
+    starts.addEventListener('input', () => { if (!typed && starts.value) ends.value = addMonths(starts.value, term); checkTerm(); });
+  }
   for (const control of [starts, ends, notice]) control.addEventListener('input', updatePreview);
   const review = el('section', { class: 'stack import-review', id: 'contract-import-review', 'aria-labelledby': 'contract-import-review-title', tabindex: '-1', hidden: true });
   const outcome = el('div', { class: 'stack', role: 'status', 'aria-live': 'polite' });
@@ -100,13 +126,28 @@ export function openImportContract(ctx, entities, { providerId: presetProvider =
     fillParents();
     if (!newProvider.hidden) providerName.focus();
   });
+  const termsBlock = el('details', { class: 'terms-details' }, [el('summary', { text: 'Termos estruturados (opcional agora, versão 1)' }), editorSlot]);
+  // As condições da proposta escolhida ficam à vista. Levá-las para os termos é um clique da pessoa, que confere no documento.
+  const decidedConditions = () => {
+    const known = contractTermsFromProposal(decided.product, decided.terms), filledNote = mutedText('');
+    filledNote.setAttribute('role', 'status');
+    const fill = known.length ? button('Preencher os termos com estas condições', { size: 'sm', iconName: 'check', onClick: () => {
+      const results = known.map(({ key, value }) => editor.fillIfEmpty(key, value, 'Da proposta escolhida. Confira no contrato assinado.'));
+      termsBlock.open = true;
+      const kept = results.filter((result) => result === 'kept').length;
+      filledNote.textContent = `Termos preenchidos com a proposta escolhida.${kept ? ` ${kept === 1 ? '1 campo que você já tinha digitado ficou como estava.' : `${kept} campos que você já tinha digitado ficaram como estavam.`}` : ''} Corrija abaixo o que o contrato assinado tiver de diferente.`;
+    } }) : null;
+    return el('section', { class: 'decided-terms', 'aria-label': 'Condições da proposta escolhida' }, [
+      el('p', { class: 'field-label', text: `Proposta escolhida: ${decided.provider_name}, versão ${decided.version}` }), decided.conditions, fill, filledNote].filter(Boolean));
+  };
   form.append(
-    field({ label: 'Categoria', control: category }),
+    ...(decided ? [decidedConditions()] : []),
+    field({ label: 'Categoria', control: category, hint: decided ? 'Da decisão registrada, como a instituição e a entidade.' : null }),
     providerField, newProvider, titleField,
     ...(entities.rows.length ? [field({ label: 'Entidade', control: entity, hint: 'Empresa do grupo que assinou o contrato.' })] : []),
     el('div', { class: 'field-grid' }, [startsField, endsField, noticeField, el('label', { class: 'check-row' }, [autoRenew, textSpan('Renovação automática')])]),
-    preview, parentField, ownerField,
-    el('details', { class: 'terms-details' }, [el('summary', { text: 'Termos estruturados (opcional agora, versão 1)' }), editorSlot]),
+    termNote, preview, parentField, ownerField,
+    termsBlock,
     el('p', { class: 'callout callout-info compact' }, [icon('info', { size: 14 }), textSpan('Registre o que está no contrato assinado. O Arandu não calcula nem infere termos; correções futuras viram nova versão com justificativa.')])
 ,
     review, outcome
@@ -132,7 +173,8 @@ export function openImportContract(ctx, entities, { providerId: presetProvider =
   form.addEventListener('input', () => { dirty = true; });
   form.addEventListener('change', () => { dirty = true; });
   const confirmClose = () => !dirty || confirmDialog({ title: 'Descartar o registro do contrato?', description: 'O que você preencheu ainda não foi gravado e será perdido.', confirmLabel: 'Descartar', tone: 'danger' });
-  const dialog = drawer({ title: 'Registrar contrato existente', subtitle: 'Carteira atual da empresa, fora de uma concorrência no Arandu.', body: form, confirmClose,
+  const dialog = drawer({ title: decided ? 'Registrar o contrato assinado' : 'Registrar contrato existente',
+    subtitle: decided ? 'O contrato que resultou desta decisão, com os dados do documento assinado.' : 'Carteira atual da empresa, fora de uma concorrência no Arandu.', body: form, confirmClose,
     footer: [button('Cancelar', { variant: 'ghost', onClick: () => dialog.dismiss() }), back, save] });
 
   const validate = () => {
@@ -163,7 +205,7 @@ export function openImportContract(ctx, entities, { providerId: presetProvider =
       ['Vigência', `${formatDate(starts.value)} → ${formatDate(ends.value)}`], ['Aviso prévio', `${days} dias${autoRenew.checked ? ' · renovação automática' : ''}`],
       ['Próximo prazo', deadline], parent.value ? ['Contrato principal', parent.selectedOptions[0]?.text] : null,
       ['Termos estruturados', filled ? `${filled} ${filled === 1 ? 'campo preenchido' : 'campos preenchidos'} (versão 1)` : 'Nenhum agora; podem ser estruturados depois'],
-      ['Origem', 'Carteira existente, declarada pela empresa. Sem concorrência, proposta ou aprovação no Arandu.'],
+      ['Origem', decided ? 'Contrato assinado fora do portal, declarado pela empresa. O vínculo com a decisão é confirmado em seguida.' : 'Carteira existente, declarada pela empresa. Sem concorrência, proposta ou aprovação no Arandu.'],
       ['Responsável pelo contrato', owner.value ? owner.selectedOptions[0]?.text : 'Você, quem está registrando'],
       ['Tarefa de renovação', 'Criada sem responsável automático: atribua na próxima ação do contrato.']
     ].filter(Boolean);
@@ -180,6 +222,7 @@ export function openImportContract(ctx, entities, { providerId: presetProvider =
   const notice_ = (tone, text) => el('p', { class: `callout callout-${tone} compact`, text });
   const openSaved = (id) => {
     dirty = false; dialog.close();
+    if (decided?.onSaved) { decided.onSaved(id); return; }
     const target = ctx.href(`/finance/contracts.html?abrir=contrato#contract-${id}`);
     if (location.pathname.endsWith('/contracts.html')) { history.replaceState(null, '', target); ctx.reload(); } else location.assign(target);
   };

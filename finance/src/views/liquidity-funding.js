@@ -10,6 +10,8 @@ const MAX = 3;
 const soft = (text) => mutedText(text, 'span');
 /** Um mês depois do corte, no mesmo dia: valor inicial do campo, visível e editável. */
 const monthLater = (asOf) => { const [y, m, d] = asOf.split('-').map(Number); return new Date(Date.UTC(y, m, Math.min(d, 28))).toISOString().slice(0, 10); };
+/** Último dia aceito antes do vencimento: quitar no vencimento ou depois dele pagaria a dívida duas vezes. */
+const beforeMaturity = (matures) => { const d = new Date(`${matures}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); if (d.getUTCDate() > 28) d.setUTCDate(28); return d.toISOString().slice(0, 10); };
 
 /**
  * @param {{ load: ()=>Promise<object>, asOf: ()=>string, lastDay: ()=>string, study?: {ids:string[],received_on:string,facility_id:string,amount:string}|null }} options
@@ -29,9 +31,10 @@ export function fundingStudy(ctx, { load, asOf, lastDay, study = null }) {
     amount.form?.requestSubmit();
   } });
   amountField.append(balance, useBalance);
+  const late = el('p', { class: 'callout callout-warning compact', role: 'status', hidden: true });
   const settlesField = field({ label: 'Quita uma operação atual?', control: settles });
-  const terms = el('div', { class: 'liq-offer-terms', hidden: true }, [field({ label: 'Crédito entra em', control: on, hint: 'As parcelas vencem neste dia de cada mês (1 a 28).' }), settlesField, amountField]);
-  let operations = [], read = false, wanted = study?.facility_id ?? '';
+  const terms = el('div', { class: 'liq-offer-terms', hidden: true }, [field({ label: 'Crédito entra em', control: on, hint: 'As parcelas vencem neste dia de cada mês (1 a 28).' }), settlesField, late, amountField]);
+  let operations = [], read = false, wanted = study?.facility_id ?? '', dated = Boolean(study?.received_on);
 
   const settled = () => operations.find((row) => row.facility_id === settles.value) ?? null;
   const sync = () => {
@@ -44,8 +47,18 @@ export function fundingStudy(ctx, { load, asOf, lastDay, study = null }) {
     amountField.hidden = !settles.value;
     useBalance.hidden = !operation || operation.outstanding === null || Boolean(amount.value.trim());
     balance.textContent = operation ? `${operation.outstanding === null ? 'Sem saldo registrado.' : `Saldo registrado em ${formatDate(operation.balance_as_of)}: ${brl(operation.outstanding)}.`} O valor de quitação vem do banco, com juros até a data e multa.` : '';
+    late.hidden = !operation?.maturity_on || !on.value || on.value < operation.maturity_on;
+    if (!late.hidden) late.textContent = `${operation.name} vence em ${formatDate(operation.maturity_on)}. Para quitar com o crédito novo, ele precisa entrar antes: no vencimento ou depois, a mesma dívida seria paga duas vezes.`;
   };
-  settles.addEventListener('change', sync);
+  /** Data que a pessoa ainda não escolheu acompanha a operação a quitar: antes do vencimento dela. */
+  const suggestDate = () => {
+    const matures = settled()?.maturity_on;
+    if (dated) return;
+    const first = monthLater(asOf()), before = matures ? beforeMaturity(matures) : first;
+    on.value = before < first && before > asOf() ? before : first;
+  };
+  settles.addEventListener('change', () => { suggestDate(); sync(); });
+  on.addEventListener('input', () => { dated = true; sync(); });
   amount.addEventListener('input', sync);
 
   function offer(row) {
@@ -78,6 +91,7 @@ export function fundingStudy(ctx, { load, asOf, lastDay, study = null }) {
       settles.append(...operations.map((row) => el('option', { value: row.facility_id, text: row.name })));
       if (operations.some((row) => row.facility_id === wanted)) settles.value = wanted;
       settlesField.hidden = !operations.length;
+      suggestDate();
       sync();
     } catch (error) { read = false; opening = null; list.replaceChildren(errorState({ title: 'Não foi possível ler as propostas', error, onRetry: open })); }
   }

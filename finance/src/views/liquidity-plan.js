@@ -2,7 +2,7 @@
 // a pessoa declarar, o saldo mês a mês. Recebimentos e gastos de um mês entram à parte. O servidor calcula tudo com o motor de
 // liquidez; a tela só desenha. Calcular não grava e um saldo negativo não prova necessidade de captação.
 import { el, icon, formatDate, plural, textSpan } from '../core.js';
-import { button, card, errorState, field, iconButton, linkButton, loading, mutedText, onSubmit, tag } from '../ui.js';
+import { button, card, errorState, field, iconButton, linkButton, loading, mutedText, tag } from '../ui.js';
 import { basisTag, renderBlock } from './economic-blocks.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { displayPeriod } from '../../../lib/finance/display-period.mjs';
@@ -106,7 +106,8 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
       offers, fold('Comparar com outra taxa', Boolean(saved.cdi_shock_pp), shock),
       message, el('div', { class: 'form-actions' }, [button('Calcular o saldo', { type: 'submit', variant: 'primary', iconName: 'arrowRight' })])
     ]);
-    onSubmit(form, async (event) => {
+    // Calcular não grava: mudar uma premissa e calcular de novo vale na hora, sem esperar a conta anterior (`turn` descarta a velha).
+    form.addEventListener('submit', async (event) => {
       event.preventDefault();
       await calculate({ message });
       // Em uma coluna só, o plano fica abaixo do formulário: a tela desce até ele.

@@ -16,7 +16,7 @@ const forms = () => import('./portfolio-forms.js');
 const HORIZONS = [3, 6, 12, 18, 24, 36];
 const MONTHS_SHOWN = 12;
 const NEAR_DAYS = 90;
-const STATUS = { prospective: 'Em prospecção', matured: 'Vencida', cancelled: 'Cancelada' };
+const STATUS = { prospective: 'Em prospecção', matured: 'Encerrada', cancelled: 'Cancelada' };
 const INDEX_LABEL = { cdi: 'CDI', selic: 'Selic', ipca: 'IPCA', sofr: 'SOFR', tr: 'TR', tjlp: 'TJLP', usd: 'Variação cambial (USD)' };
 const pct = (value) => (value === null || value === undefined ? 'não informado' : `${new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format(value)}% a.a.`);
 const monthName = (month) => new Date(`${month}-15T12:00:00`).toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' }).replace('.', '');

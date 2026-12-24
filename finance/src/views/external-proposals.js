@@ -8,7 +8,7 @@
 import { externalComparisonProposal } from '../../../lib/finance/external-proposals.mjs';
 import { PRODUCTS } from '../../../lib/finance/product-fields.mjs';
 import { el, icon, formatDateTime, formatDate, plural, textSpan, textStrong } from '../core.js';
-import { card, pill, tag, button, linkButton, emptyState, errorState, loading, drawer, field, catalogControl, toast, onSubmit, definitionList, mutedText } from '../ui.js';
+import { card, pill, tag, button, linkButton, emptyState, errorState, loading, drawer, field, catalogControl, toast, readableError, onSubmit, definitionList, mutedText } from '../ui.js';
 import { keyTerms, coverage } from './shared/terms.js';
 import { memberName } from './shared/people.js';
 
@@ -133,7 +133,7 @@ function externalCard(ctx, rfq, row, { canWrite, canReview, reload }) {
 }
 
 /** Reuses registered contracts; selecting an offer never creates a signed instrument. */
-export function externalContractContinuation(ctx, rfq, decision) {
+export function externalContractContinuation(ctx, rfq, decision, entities = { rows: [], scope: 'group' }) {
   const body=el('div',{class:'stack'},loading('Consultando registros contratuais…'));
   const wrap=card({title:'Continuidade da decisão externa',body});
   const source=decision.selected_proposal?.provenance;
@@ -143,10 +143,17 @@ export function externalContractContinuation(ctx, rfq, decision) {
   const records=new Map();
   const confirmed=el('input',{type:'checkbox',required:true});
   const status=el('p',{class:'muted small',role:'status'});
+  // O contrato assinado é registrado aqui mesmo, com o que a decisão já define; depois de gravado, volta escolhido para o vínculo.
+  const chosen=decision.selected_proposal;
+  const register=ctx.can('create_rfq')?button('Registrar o contrato assinado',{iconName:'plus',onClick:()=>import('./contract-center/import.js').then(({openImportContract})=>openImportContract(ctx,entities,{decided:{
+    provider_id:source.provider_id,provider_name:source.provider_name,product:rfq.product,legal_entity_id:rfq.legal_entity_id??null,
+    version:chosen.version,terms:chosen.terms,conditions:keyTerms(rfq.product,chosen.terms,{currency:chosen.currency??null}),
+    onSaved:async(id)=>{records.clear();select.length=1;await load();if(records.has(id)){select.value=id;confirmed.focus();status.textContent='Contrato registrado e escolhido. Falta confirmar o vínculo com esta decisão.';}else status.textContent='Contrato registrado na carteira, mas fora da lista de elegíveis: confira moeda, instituição e entidade.';}
+  }})).catch((error)=>toast(readableError(error),'error'))}):null;
   const submit=button('Confirmar vínculo ao registro contratual',{variant:'primary',type:'submit',attrs:{id:'external-link-contract'}});
   const form=el('form',{class:'stack'},[
     el('p',{class:'callout callout-info',text:'A decisão é interna. Vincule somente um contrato existente legítimo da mesma instituição, entidade e produto. A assinatura e a aceitação da instituição não são verificadas pelo Arandu.'}),
-    linkButton('Registrar contrato existente na carteira',ctx.href('/finance/contracts.html'),{iconName:'arrowRight'}),
+    register,
     field({label:'Contrato registrado',control:select,required:true}),
     el('label',{class:'check-row'},[confirmed,el('span',{text:'Conferi o registro e confirmo que corresponde à contratação desta decisão. Isso não declara uma assinatura verificada pelo Arandu.'})]),status,submit
   ]);
@@ -154,7 +161,7 @@ export function externalContractContinuation(ctx, rfq, decision) {
     try {
       const result=await ctx.api(`external-proposals/contracts?organization_id=${ctx.orgId}&id=${encodeURIComponent(decision.external_proposal_id)}&limit=50${after?`&after=${encodeURIComponent(after)}`:''}`);
       for(const row of result.rows||[]) {records.set(row.id,row);select.add(new Option(`${row.title||'Contrato registrado'} · ${formatDate(row.starts_on)} a ${formatDate(row.ends_on)} · ${row.currency} · versão ${row.current_version}`,row.id));}
-      status.textContent=records.size?'Confira o documento, as condições e a vigência antes de confirmar.':'Nenhum registro elegível encontrado. Registre o contrato na carteira e volte a esta solicitação.';
+      status.textContent=records.size?'Confira o documento, as condições e a vigência antes de confirmar.':'Nenhum registro elegível encontrado. Registre o contrato assinado para vincular.';
       if(result.page?.has_more) {const more=button('Carregar mais contratos',{size:'sm',onClick:()=>{more.remove();load(result.page.next_after);}});form.append(more);}
       body.replaceChildren(form);
     } catch(error){body.replaceChildren(errorState({error,onRetry:()=>load(after)}));}

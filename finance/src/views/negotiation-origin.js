@@ -6,7 +6,7 @@ import { linkAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, plural, productLabel, CONTRACT_STATUS, RFQ_STATUS, textStrong } from '../core.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { mutedText, button, toastError } from '../ui.js';
-import { readOrigin } from './shared/current-operation.js';
+import { readOrigin, refinancingCloseout } from './shared/current-operation.js';
 import { incumbentInvite, INCUMBENT_TEXT } from '../../../lib/finance/incumbent-onboarding.mjs';
 
 const INCUMBENT_TAG = { none: 'Não convidada', invited: 'Convite enviado', accepted: 'No portal', closed: 'Convite encerrado' };
@@ -18,7 +18,8 @@ const INCUMBENT_TAG = { none: 'Não convidada', invited: 'Convite enviado', acce
  */
 export function incumbentOnboarding(ctx, rfq, origin) {
   const state = incumbentInvite(rfq, origin?.provider_id, { canManage: ctx.can('create_rfq') });
-  if (state.kind === 'unavailable') return null;
+  // Depois da decisão, quem não foi convidado já não muda nada: a linha sai da tela.
+  if (state.kind === 'unavailable' || (['none', 'closed'].includes(state.kind) && ['decided', 'contracted', 'cancelled'].includes(rfq.status))) return null;
   const name = origin.provider_name || 'a instituição';
   const box = el('div', { class: 'incumbent-onboarding', dataset: { state: state.kind } }, [
     el('p', {}, [textStrong(`Instituição do contrato: ${origin.provider_name || 'não informada'}`), el('span', { class: `tag tag-${state.kind === 'accepted' ? 'success' : state.kind === 'none' ? 'warning' : 'neutral'}`, text: INCUMBENT_TAG[state.kind] })]),
@@ -62,7 +63,7 @@ export function negotiationJourney(rfq, { origin, decision = null, contract = nu
 const STATE_TEXT = { done: 'registrado', current: 'etapa atual', todo: 'ainda não', missing: 'sem registro' };
 
 /** Cartão de origem: contrato, condições registradas, jornada e retorno. Assíncrono; nada se não houver origem. */
-export function negotiationOrigin(ctx, rfq, { decision = null, contract = null, pending = null } = {}) {
+export function negotiationOrigin(ctx, rfq, { decision = null, contract = null, pending = null, onCloseout = null } = {}) {
   const slot = el('section', { class: 'card negotiation-origin', id: 'negotiation-origin', 'aria-labelledby': 'negotiation-origin-title', hidden: true });
   readOrigin(ctx, rfq).then(async (originId) => {
     if (!originId) return;
@@ -81,37 +82,46 @@ export function negotiationOrigin(ctx, rfq, { decision = null, contract = null, 
       ['Estado do contrato', CONTRACT_STATUS[origin.status]?.label || 'Não informado'], ['Vigência', `${formatDate(origin.starts_on)} → ${origin.ends_on ? formatDate(origin.ends_on) : 'término não informado'}`],
       ['Aviso prévio registrado', origin.renewal_notice_days === null || origin.renewal_notice_days === undefined ? 'Não informado' : `${origin.renewal_notice_days} dias (confira no documento)`],
       ['Termos atuais', origin.current_version ? `Versão ${origin.current_version} registrada` : 'Termos não estruturados'],
-      ['Versão de referência da renegociação', process?.origin ? (process.origin.version_recorded ? `Versão ${process.origin.contract_version} (vigente quando a renegociação começou)` : 'Não registrada (renegociação anterior ao registro de versão)') : 'Não informado'],
+      ['Versão de referência da renegociação', process?.origin ? (process.origin.version_recorded ? `Versão ${process.origin.contract_version} (vigente quando a renegociação começou)` : (origin.current_version ? 'Não registrada (renegociação anterior ao registro de versão)' : 'Sem versão: os termos do contrato não estão estruturados')) : 'Não informado'],
       ['Custo registrado', origin.cost_summary || 'Não informado'], ['Condições registradas', origin.main_conditions || 'Não informado']
     ] : [];
     const journey = negotiationJourney(rfq, { origin: Boolean(originId), decision, contract, pending });
     const names = new Map([...(ctx.data.providers || []).map((row) => [row.id, row.name]), ...(rfq.invites || []).map((row) => [row.provider_id, row.provider_name])]);
     const authenticated = (process?.proposals || []).filter((row) => row.status !== 'withdrawn' && (row.versions || []).length).map((row) => ({ ...row, provider_name: names.get(row.provider_id) || null }));
-    const economics = el('div');
+    let economics = null;
     if ((origin?.product || process?.rfq?.product || rfq.product) === 'acquiring' && process) {
+      economics = el('div');
       import('./acquiring-economics.js').then((module) => economics.replaceChildren(module.acquiringEconomicsPanel(ctx, { contract: { id: originId }, proposals: authenticated, externalCount: (process.external_proposals || []).length })))
         .catch(() => economics.replaceChildren(el('p', { class: 'muted small', role: 'status', text: 'O módulo de análise econômica não carregou. Recarregue a página para tentar de novo.' })));
     }
+    const absent = facts.filter(([, value]) => value === 'Não informado').length;
+    // Uma linha diz de onde a solicitação veio. Condições e etapas ficam a um clique, para as abas do processo não descerem.
     slot.replaceChildren(
-      el('div', { class: 'card-head' }, el('div', { class: 'card-head-text' }, [
+      el('div', { class: 'card-head' }, [el('div', { class: 'card-head-text' }, [
         el('h2', { class: 'card-title', id: 'negotiation-origin-title', text: 'Renegociação de contrato existente' }),
-        el('p', { class: 'card-subtitle', text: 'De onde esta solicitação veio, as condições que estão em vigor e onde o processo está. Etapas sem registro aparecem como ausentes.' })])),
-      el('div', { class: 'card-body stack' }, [
-        origin ? el('dl', { class: 'deflist deflist-3' }, facts.map(([label, value]) => el('div', { class: 'deflist-row' }, [el('dt', { text: label }), el('dd', { class: value === 'Não informado' ? 'missing' : '', text: value })])))
-          : el('p', { class: 'callout callout-info compact', role: 'note', text: 'O contrato de origem está registrado, mas fora dos contratos carregados nesta tela. Abra o contrato para ver condições e versões.' }),
-        origin ? incumbentOnboarding(ctx, rfq, origin) : null,
-        el('ol', { class: 'negotiation-journey', 'aria-label': 'Jornada da renegociação' }, journey.map((step) => el('li', { class: `nj-step nj-${step.state}`, dataset: { step: step.key, state: step.state } }, [
-          el('span', { class: 'nj-mark', 'aria-hidden': 'true' }, step.state === 'done' ? icon('check', { size: 12 }) : null),
-          el('div', {}, [el('p', { class: 'nj-label' }, [textStrong(step.label), mutedText(` · ${STATE_TEXT[step.state]}`, 'span')]), mutedText(step.text)])
-        ]))),
-        continuityError ? el('p', { class: 'muted small', role: 'status', text: 'O histórico completo da renegociação (versão de origem e propostas por autoria) não pôde ser consultado agora; o restante segue disponível.' }) : null,
-        economics,
+        el('p', { class: 'card-subtitle', text: origin ? [origin.title, origin.provider_name, CONTRACT_STATUS[origin.status]?.label, origin.ends_on ? `vigência até ${formatDate(origin.ends_on)}` : 'término não informado'].filter(Boolean).join(' · ')
+          : 'O contrato de origem está registrado, mas fora dos contratos carregados nesta tela. Abra o contrato para ver condições e versões.' })]),
         el('nav', { class: 'row-actions', 'aria-label': 'Contexto da renegociação' }, [
           el('a', { class: 'btn btn-secondary btn-sm', href: contractHref }, [icon('briefcase', { size: 14 }), el('span', { class: 'btn-label', text: 'Contrato de origem' })]),
           origin?.provider_id ? el('a', { class: 'btn btn-ghost btn-sm', ...linkAttrs(ctx, `/finance/providers.html?provider_id=${encodeURIComponent(origin.provider_id)}`) }, [el('span', { class: 'btn-label', text: `Relacionamento com ${origin.provider_name || 'a instituição'}` })]) : null,
           contract ? el('a', { class: 'btn btn-ghost btn-sm', ...linkAttrs(ctx, `/finance/contracts.html?abrir=contrato#contract-${contract.id}`) }, [el('span', { class: 'btn-label', text: 'Contrato resultante' })]) : null,
           back ? el('a', { class: 'btn btn-ghost btn-sm', href: ctx.href('/finance/providers.html#relationship-center') }, [icon('arrowRight', { size: 14 }), el('span', { class: 'btn-label', text: 'Voltar à Central de Relacionamentos' })]) : null
-        ].filter(Boolean))
+        ].filter(Boolean))]),
+      el('div', { class: 'card-body stack' }, [
+        origin ? incumbentOnboarding(ctx, rfq, origin) : null,
+        contract && (origin?.product ?? rfq.product) === 'credit' ? refinancingCloseout(ctx, rfq, contract, onCloseout) : null,
+        continuityError ? el('p', { class: 'muted small', role: 'status', text: 'O histórico completo da renegociação (versão de origem e propostas por autoria) não pôde ser consultado agora; o restante segue disponível.' }) : null,
+        economics,
+        el('details', { class: 'negotiation-terms' }, [
+          el('summary', { text: ['Condições em vigor e etapas', absent ? plural(absent, 'condição sem registro', 'condições sem registro') : null].filter(Boolean).join(' · ') }),
+          el('div', { class: 'stack' }, [
+            origin ? el('dl', { class: 'deflist deflist-3' }, facts.map(([label, value]) => el('div', { class: 'deflist-row' }, [el('dt', { text: label }), el('dd', { class: value === 'Não informado' ? 'missing' : '', text: value })]))) : null,
+            el('ol', { class: 'negotiation-journey', 'aria-label': 'Jornada da renegociação' }, journey.map((step) => el('li', { class: `nj-step nj-${step.state}`, dataset: { step: step.key, state: step.state } }, [
+              el('span', { class: 'nj-mark', 'aria-hidden': 'true' }, step.state === 'done' ? icon('check', { size: 12 }) : null),
+              el('div', {}, [el('p', { class: 'nj-label' }, [textStrong(step.label), mutedText(` · ${STATE_TEXT[step.state]}`, 'span')]), mutedText(step.text)])
+            ])))
+          ].filter(Boolean))
+        ])
       ].filter(Boolean)));
     slot.hidden = false;
   }).catch(() => {

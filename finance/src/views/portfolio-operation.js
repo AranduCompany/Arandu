@@ -1,6 +1,6 @@
 // Painel da operação na Carteira: tudo o que está registrado sobre ela e o que dá para fazer, sem sair da lista.
 import { el, formatDate, plural, textSpan, enumLabel, relativeDays, daysUntil } from '../core.js';
-import { button, drawer, linkButton, mutedText, tag, toast, toastError } from '../ui.js';
+import { button, confirmDialog, drawer, linkButton, mutedText, tag, toast, toastError } from '../ui.js';
 import { FACILITY_KINDS, GUARANTEE_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { SCHEDULE_COVERAGE } from '../../../lib/finance/schedule-import-fields.mjs';
 import { alternativesHref } from '../../../lib/finance/debt-links.mjs';
@@ -43,6 +43,10 @@ function operationView(ctx, { row, entities, result, manage, run, close, onSaved
   const confirm = async () => {
     try { await ctx.send('facilities/confirm', { facility_id: facility.id }); close(); toast('Dado confirmado como atual.'); ctx.reload(); } catch (error) { toastError(error); }
   };
+  const reopen = async () => {
+    if (!await confirmDialog({ title: 'Reabrir a operação?', description: 'Ela volta às ativas com o último saldo registrado. Registre um saldo novo em seguida se ele mudou.', confirmLabel: 'Reabrir' })) return;
+    try { await ctx.send('facilities', { organization_id: ctx.organization.id, facility_id: facility.id, status: 'active' }); close(); toast('Operação reaberta.'); ctx.reload(); } catch (error) { toastError(error); }
+  };
   const canRefinance = ctx.can('create_rfq') && row.active;
   const balance = manage ? button('Registrar saldo', { variant: row.no_balance ? 'primary' : 'secondary', onClick: form((m) => m.balanceForm(ctx, facility)) }) : null;
   const verify = manage ? button('Confirmar dado', { variant: row.review && !row.no_balance ? 'primary' : 'secondary', onClick: confirm }) : null;
@@ -81,7 +85,9 @@ function operationView(ctx, { row, entities, result, manage, run, close, onSaved
       canRefinance ? { title: 'Avaliar mudança', body: [el('div', { class: 'context-links' }, [
         linkButton('Preparar refinanciamento', ctx.href(`/finance/new-rfq.html?refinance=${encodeURIComponent(facility.id)}`), { size: 'sm', variant: 'ghost' }),
         facility.indexer === 'cdi' && facility.currency === 'BRL' && facility.legal_entity_id ? linkButton('Comparar estruturas', ctx.href(alternativesHref({ facility_id: facility.id, legal_entity_id: facility.legal_entity_id })), { size: 'sm', variant: 'ghost' }) : null
-      ].filter(Boolean))] } : null
+      ].filter(Boolean))] } : null,
+      manage && ['matured', 'cancelled'].includes(facility.status) ? { title: 'Encerrada por engano?', body: [el('div', { class: 'context-links' }, [button('Reabrir operação', { size: 'sm', variant: 'ghost', onClick: reopen })])] } : null,
+      manage && row.active ? { title: 'Quitada ou terminada?', body: [el('div', { class: 'context-links' }, [button('Encerrar operação', { size: 'sm', variant: 'ghost', onClick: form((m) => m.settleForm(ctx, row)) })])] } : null
     ],
     actions: [row.review && !row.no_balance ? verify : balance, row.review && !row.no_balance ? balance : verify, edit]
   };

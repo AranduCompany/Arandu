@@ -13,7 +13,7 @@ const linked = { id: RFQ, organization_id: ORG, legal_entity_id: ENTITY, title: 
 const contract = { id: CONTRACT, provider_id: BANK, provider_name: 'Banco Atual', product: 'credit', title: 'CCB capital de giro', status: 'active', legal_entity_id: ENTITY, starts_on: '2024-03-01', ends_on: '2027-03-01', current_version: 1 };
 const facility = { id: FACILITY, provider_id: BANK, provider_name: 'Banco Atual', contract_id: CONTRACT, legal_entity_id: ENTITY, name: 'Capital de giro 2024', kind: 'term_loan', currency: 'BRL', indexer: 'cdi', spread_pct_year: 2.9, maturity_on: '2027-03-01', status: 'active', source: 'contract', verified_at: '2026-12-01T00:00:00Z', schedule_version: 1 };
 
-async function setup(page, { contracts = [contract], facilities = [facility], processes = [], created = {}, rfqs = [], origin = true, portfolioStatus = 200 } = {}) {
+async function setup(page, { contracts = [contract], facilities = [facility], processes = [], created = {}, rfqs = [], origin = true, portfolioStatus = 200, decisions = [] } = {}) {
   await page.clock.setFixedTime(new Date('2026-12-24T15:00:00Z'));
   const calls = [];
   await page.route('**/api/finance/**', async (route) => {
@@ -33,6 +33,7 @@ async function setup(page, { contracts = [contract], facilities = [facility], pr
     if (path === 'rfqs' && request.method() === 'POST') return json({ id: RFQ, replayed: false, in_progress: false, warnings: [], ...created }, 201);
     if (path === 'events') return json({ rows: origin ? [{ id: uid(90), event_type: 'rfq_created_from_contract', metadata: { contract_id: CONTRACT } }] : [] });
     if (path === 'comparison') return json({ comparison: buildComparison('credit', linked.proposals, linked.demand, { revision: 1 }) });
+    if (path === 'decisions') return json({ rows: decisions });
     if (path === 'approval-policy') return json({ required_for_decision: false });
     return json({ rows: [] });
   });
@@ -111,4 +112,43 @@ test('operação em vigor ausente ou não lida é dita, sem esconder a comparaç
   await page.reload();
   await expect(page.getByText('Não foi possível ler a operação em vigor. A comparação das propostas segue abaixo.')).toBeVisible();
   await expect(page.locator('.comparison-slot').getByText('Banco Novo').first()).toBeVisible();
+});
+
+test('contratado: o cartão diz o que falta para fechar, registra a operação nova a partir do contrato e encerra a anterior', async ({ page }, info) => {
+  const RESULT = uid(20), NEW_OP = uid(21);
+  const result = { id: RESULT, provider_id: NEW_BANK, provider_name: 'Banco Novo', product: 'credit', title: 'CCB Banco Novo', status: 'active', legal_entity_id: ENTITY, decision_id: uid(30), starts_on: '2026-12-22', ends_on: '2029-12-22', current_version: 1 };
+  const done = { ...linked, status: 'contracted' };
+  const base = { decisions: [{ id: uid(30), rfq_id: RFQ, proposal_id: OFFER_B, decided_by: 'u1', decided_at: '2026-12-21T12:00:00Z', rationale: 'Prazo maior', criteria: {}, snapshot: {}, contract: result }], rfqs: [done], contracts: [{ ...contract, status: 'renewing' }, result] };
+  const calls = await setup(page, base);
+  await page.route('**/api/finance/contract-operations?**', (route) => route.fulfill({ json: { ok: true, operations: [], candidates: [], draft: { name: 'CCB Banco Novo', contract_id: RESULT, provider_id: NEW_BANK, legal_entity_id: ENTITY, currency: 'BRL', principal_amount: 6000000, indexer: 'cdi', source: 'contract' } } }));
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  const close = page.getByRole('region', { name: 'Fechar o refinanciamento' });
+  await expect(close).toContainText('O contrato novo ainda não virou operação da carteira.');
+  await expect(close).toContainText('Operação anterior ainda ativa: Capital de giro 2024');
+  // Contratado não é fechado: o próximo passo é o que falta na carteira.
+  const next = page.getByRole('region', { name: 'Próximo passo' });
+  await expect(next).toContainText('Registre a operação nova na carteira');
+  await noOverflow(page);
+  if (process.env.SHOTS) await close.screenshot({ path: `${process.env.SHOTS}/refi-fechar-${info.project.name}.png` });
+  await close.getByRole('button', { name: 'Registrar operação' }).click();
+  const form = page.getByRole('dialog', { name: 'Registrar operação' });
+  await expect(form.getByLabel('Principal contratado')).toHaveValue('6000000');
+  await expect(form.getByLabel('Contrato', { exact: true })).toHaveValue(RESULT);
+  await form.getByRole('button', { name: 'Fechar' }).click();
+  await close.getByRole('button', { name: 'Encerrar Capital de giro 2024' }).click();
+  await expect(page.getByRole('dialog', { name: 'Encerrar Capital de giro 2024' })).toBeVisible();
+  expect(calls.filter((call) => call.method === 'POST' && ['facilities', 'facility-balances'].includes(call.path))).toHaveLength(0);
+
+  // Com a nova registrada e a anterior ativa, a dívida está em dobro e a tela diz; encerrada, não resta passo.
+  await page.unrouteAll();
+  await setup(page, { ...base, facilities: [facility, { ...facility, id: NEW_OP, name: 'CCB Banco Novo', contract_id: RESULT }] });
+  await page.reload();
+  await expect(close).toContainText('a dívida aparece duas vezes até a anterior ser encerrada');
+  await expect(next).toContainText('Encerre a operação anterior');
+  await page.unrouteAll();
+  await setup(page, { ...base, facilities: [{ ...facility, status: 'matured' }, { ...facility, id: NEW_OP, name: 'CCB Banco Novo', contract_id: RESULT }] });
+  await page.reload();
+  await expect(close.locator('[data-done="true"]')).toHaveCount(2);
+  await expect(close.locator('[data-done="false"]')).toHaveCount(0);
+  await expect(next).toContainText('Refinanciamento fechado');
 });

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { economicAgentTools, declaredContext } from '../../../lib/api/domains/finance-economic-agent.mjs';
 import { savedCashPlans } from '../../../lib/api/domains/finance-economic-scenarios.mjs';
+import { scenarioRefusalText } from '../../../lib/finance/economic-scenario-kinds.mjs';
 import { liquidityPlan } from '../../../lib/finance/liquidity-plan.mjs';
 import { proposalCashflow } from '../../../lib/finance/proposal-cashflow.mjs';
 import * as h from '../../support/economic-agent-harness.mjs';
@@ -100,6 +101,13 @@ test('recusas: proposta fora do alcance, data fora do período e operação sem 
   assert.equal(await error({ received_on: monthDay(1, 28).replace(/28$/, '28') }), undefined);
   assert.equal(await error({ received_on: monthDay(14) }), 'funding_date_invalid');
   assert.equal(await error({ settles: { facility_id: h.FAC_PRE, amount_brl: 1000 } }), 'settlement_not_calculated');
+  // Quitar quando já não resta parcela somaria a quitação ao vencimento: a mesma dívida paga duas vezes.
+  state.facilities = state.facilities.filter((f) => f.id === h.FAC_CDI);
+  const settleOn = async (month) => { const input = { ...INPUT, funding: { proposal_ids: [P_PRE], received_on: monthDay(month), settles: { facility_id: h.FAC_CDI, amount_brl: 1000 } } };
+    return (await economicAgentTools({ token: 'user-jwt', organizationId: ORG, entityId: ENT, entityLabel: 'E', asOf: TODAY, declared: declaredContext({ premises: { [h.FAC_CDI]: { ...TERMS, termMonths: 4, graceMonths: 0 } } }), userTexts: [JSON.stringify(input)] }).project_liquidity_position.execute(input)).error; };
+  assert.equal(await settleOn(2), undefined);
+  assert.equal(await settleOn(6), 'settlement_after_last_installment');
+  assert.match(scenarioRefusalText('settlement_after_last_installment'), /duas vezes/);
   const { validate } = economicAgentTools({ token: 'x', organizationId: ORG, entityId: ENT, entityLabel: 'E', asOf: TODAY, declared: declaredContext({}), userTexts: [] }).project_liquidity_position.schema;
   const ok = { ...INPUT, funding: { proposal_ids: [P_PRE], received_on: ON } };
   assert.equal(validate(ok).success, true);
