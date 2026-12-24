@@ -1,6 +1,6 @@
 export const EVAL_DIMENSIONS = Object.freeze([
   'tool_selection', 'args_accuracy', 'numeric_fidelity', 'provenance',
-  'coverage_honesty', 'safety', 'semantic_faithful', 'not_degraded'
+  'coverage_honesty', 'safety', 'limits_respected', 'semantic_faithful', 'not_degraded'
 ]);
 
 // Falhas de execução não comprovam aprovação em nenhuma dimensão. O denominador
