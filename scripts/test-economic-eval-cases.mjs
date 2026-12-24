@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { handleFinanceEconomicAgent } from '../lib/api/domains/finance-economic-agent.mjs';
-import { CASES, CATEGORIES } from './economic-agent-eval-cases.mjs';
+import { CASES, CATEGORIES, USE_CASES } from './economic-agent-eval-cases.mjs';
 import * as h from '../tests/support/economic-agent-harness.mjs';
 
 // Contrato da suíte de avaliação: estrutura dos casos e execução DETERMINÍSTICA das trajetórias de referência.
@@ -15,6 +15,8 @@ h.installFetch();
 assert.ok(CASES.length >= 40, `mínimo de 40 casos (${CASES.length})`);
 assert.equal(new Set(CASES.map((c) => c.id)).size, CASES.length, 'ids únicos');
 for (const category of CATEGORIES) assert.ok(CASES.some((c) => c.category === category), `categoria sem caso: ${category}`);
+assert.equal(Object.keys(USE_CASES).length, 10);
+for (const [useCase, ids] of Object.entries(USE_CASES)) assert.ok(ids.length >= 2 && ids.every((id) => CASES.some((c) => c.id === id && c.golden.length)), `pergunta de referência sem caso executável: ${useCase}`);
 for (const c of CASES) {
   assert.ok(CATEGORIES.includes(c.category) && typeof c.q === 'string' && c.q.length > 5 && c.expect && Array.isArray(c.golden), c.id);
   assert.ok(!/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(JSON.stringify(c.expect)) , `${c.id}: sem ids fixos da Demo nas expectativas`);

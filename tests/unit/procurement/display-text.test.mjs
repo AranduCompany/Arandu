@@ -28,3 +28,10 @@ test('termo do modelo de dados e área do plano saem em português só na aprese
   assert.equal(readableText('Use get_debt_service_profile.'), 'Use "Principal declarado a vencer".');
   for (const text of ['Capital de giro', 'Análise financeira', null, 7]) assert.equal(readableText(text), text);
 });
+
+test('data ISO dentro de frase vira data de leitura; identificador e mês passam intactos', async () => {
+  const { readableDates } = await import('../../../lib/finance/display-text.mjs');
+  assert.equal(readableDates('SGS 12, janela 2026-11-24 a 2026-12-22; fim'), 'SGS 12, janela 24/11/2026 a 22/12/2026; fim');
+  assert.equal(readableDates('fx-2026-12-22 e 2026-12'), 'fx-2026-12-22 e 2026-12');
+  assert.equal(readableDates(null), null);
+});

@@ -43,7 +43,7 @@ export function reset() {
     ],
     history: [], stored: [],
     providers: [{ id: PROVIDER_A, name: 'Banco Sintético Alfa' }, { id: PROVIDER_B, name: 'Banco Sintético Beta' }],
-    missions: [], events: [], periods: [], obligations: [], covenants: [], contracts: [], rfqs: [], proposals: [], proposalVersions: [], externalProposals: [], approvals: [], approvalSteps: [],
+    missions: [], events: [], periods: [], obligations: [], covenants: [], contracts: [], rfqs: [], proposals: [], proposalVersions: [], externalProposals: [], approvals: [], approvalSteps: [], steps: [], investigations: [], measurements: [], reviews: [],
     entities: [{ id: ENT, legal_name: 'Empresa Sintética S.A.', short_name: 'Empresa Sintética', kind: 'legal_entity' }, { id: OTHER_ENT, legal_name: 'Outra Entidade Sintética', short_name: null, kind: 'legal_entity' }],
     serverMaxRows: null
   });
@@ -110,7 +110,11 @@ export function installFetch() {
     else if (entry.url.includes('fin_fee_observations?select=')) body = state.fees;
     else if (entry.url.includes('fin_facility_repayments?select=')) body = state.repayments;
     else if (entry.url.includes('fin_facility_payments?select=')) body = state.payments;
-    else if (entry.url.includes('fin_di_captures?')) body = state.stored;
+    else if (entry.url.includes('fin_di_captures?')) body = state.stored.filter((row) => row.series_id === undefined || !equal('series_id') || String(row.series_id) === equal('series_id'));
+    else if (entry.url.includes('fin_economic_investigation_steps?')) body = state.steps;
+    else if (entry.url.includes('fin_economic_investigations?')) body = state.investigations;
+    else if (entry.url.includes('fin_covenant_measurements?')) body = state.measurements;
+    else if (entry.url.includes('fin_obligation_reviews?')) body = state.reviews;
     else if (entry.url.includes('fin_facility_history?select=')) body = state.history;
     else if (entry.url.includes('fin_economic_missions?')) {
       const id = /id=eq\.([0-9a-f-]{36})/i.exec(entry.url)?.[1];

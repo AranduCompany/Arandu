@@ -953,6 +953,46 @@ await step('acontecimentos econômicos: leitura das capturas, exposição regist
 });
 
 
+await step('o que mudou: compara com a última análise, com a investigação e com a missão, sob o acesso de quem pede', async () => {
+  const changes = (user, extra = '') => call(user, 'GET', `economic-twin/changes?organization_id=${ORG}&legal_entity_id=${ENT}${extra}`);
+  const active = [FACILITY, 'CCB CDI', 'BRL'];
+  const last = psql(`select investigation_id||'|'||to_char(executed_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') from public.fin_economic_investigation_steps where organization_id='${ORG}' and legal_entity_id='${ENT}' and status='ok' order by executed_at desc limit 1`).split('|');
+  const quiet = await changes(VIEWER);
+  assert.equal(quiet.status, 200, JSON.stringify(quiet.body));
+  assert.deepEqual([quiet.body.reference.kind, quiet.body.reference.investigation.id, quiet.body.reference.at], ['last_analysis', last[0], last[1]]);
+  assert.deepEqual(quiet.body.comparison.operations, [], 'nada foi registrado depois da última etapa');
+  const held = quiet.body.comparison.debt.find((d) => d.currency === active[2]);
+  assert.equal(held.before, held.after); assert.equal(held.delta, '0.00');
+
+  // Um saldo novo depois da análise: a diferença aparece inteira, em centavos, e só nesta operação.
+  psql(`insert into public.fin_facility_balances(organization_id,facility_id,as_of,source,recorded_by,outstanding_amount,recorded_at) select '${ORG}','${active[0]}','${today}','statement','${ADMIN}',b.outstanding_amount-1234.56,now() from public.fin_facility_balances b where b.facility_id='${active[0]}' order by b.recorded_at desc limit 1`);
+  const moved = (await changes(VIEWER)).body.comparison;
+  assert.deepEqual(moved.operations.map((o) => o.operation), [active[1]]);
+  const debt = moved.debt.find((d) => d.currency === active[2]);
+  assert.equal(debt.delta, '-1234.56'); assert.equal(debt.changed, '-1234.56'); assert.equal(debt.entered, '0.00');
+
+  // A partir de uma investigação e de uma missão da entidade; registro inexistente ou de outra pessoa não revela nada.
+  const one = await changes(VIEWER, `&since=investigacao:${last[0]}`);
+  assert.equal(one.body.reference.kind, 'investigation'); assert.equal(one.body.comparison.debt.find((d) => d.currency === active[2]).delta, '-1234.56');
+  const [mission, home] = psql(`select id||'|'||legal_entity_id from public.fin_economic_missions where organization_id='${ORG}' and decided_at is not null order by created_at desc limit 1`).split('|');
+  const fromMission = await call(VIEWER, 'GET', `economic-twin/changes?organization_id=${ORG}&legal_entity_id=${home}&since=missao:${mission}`);
+  assert.equal(fromMission.status, 200, JSON.stringify(fromMission.body));
+  assert.deepEqual([fromMission.body.reference.kind, fromMission.body.reference.decided, fromMission.body.reference.mission.id], ['mission', true, mission]);
+  assert.equal((await changes(VIEWER, `&since=missao:${mission}`)).body.code, 'mission_not_found', 'missão de outra entidade não serve de ponto de partida');
+  assert.equal((await changes(VIEWER, `&since=missao:${ID(9999)}`)).body.code, 'mission_not_found');
+  assert.equal((await changes(VIEWER, `&since=${today}`)).body.code, 'invalid_since');
+  assert.equal((await changes(VIEWER, '&since=ontem')).body.code, 'invalid_since');
+  assert.ok((await changes(OUTSIDER)).status >= 400);
+
+  // O agente lê o mesmo registro pela etapa da investigação.
+  const inv = await call(ANALYST, 'POST', 'economic-investigations/create', { organization_id: ORG, legal_entity_id: ENT, objective_kind: 'full_review', title: 'Mudanças do período', as_of: today, premises: {}, request_key: ID(9901) });
+  assert.equal(inv.status, 201, JSON.stringify(inv.body));
+  const ran = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: inv.body.investigation.id, version: inv.body.investigation.version, tool: 'get_twin_changes', args: {} });
+  assert.equal(ran.body.step?.status, 'ok', JSON.stringify(ran.body));
+  assert.match(JSON.stringify(ran.body.step.result), /1\.234,56/);
+  // Depois dessa etapa, ela passa a ser a última análise: nada mudou desde então.
+  assert.deepEqual((await changes(VIEWER)).body.comparison.operations, []);
+});
 
 proxy.close();
 console.log(JSON.stringify({ suite: 'economic-investigations-api', status: 'PASS', steps: results }, null, 2));

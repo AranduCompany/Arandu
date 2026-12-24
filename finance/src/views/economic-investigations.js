@@ -380,6 +380,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
         ...chainBlock(),
         el('div', { class: 'inv-links' }, [
           ...(info.state !== 'cancelled' && steps.some((step) => SCENARIO_TOOLS.includes(step.tool)) ? [linkButton('Reabrir em Cenários', ctx.href(reopenScenarioHref(info)), { variant: 'secondary' })] : []),
+          ...(hasResult && info.state !== 'cancelled' ? [linkButton('Ver o que mudou desde então', ctx.href(`/finance/twin.html?${new URLSearchParams({ entidade: info.legal_entity_id, desde: `investigacao:${info.id}` })}#mudancas`), { variant: 'secondary' })] : []),
           exportLink(), ...(info.state === 'consolidated' ? cfoLinks(info.id) : [])])
       ].filter(Boolean)
     });

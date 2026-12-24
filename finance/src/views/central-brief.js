@@ -91,7 +91,8 @@ function changesBlock(ctx, brief, entity, { showGroup, showFollow }) {
   return fold('O que mudou', 'mudancas', [
     changes.groups.length ? el('ul', { class: 'changes', role: 'list' }, changes.groups.map(row)) : mutedText(`Nada registrado nos últimos ${CHANGE_DAYS} dias.`),
     changes.monitor_on === false ? mutedText('O monitor do CDI está pausado: a mudança da taxa não gera alerta.') : null,
-    changes.unread.length ? mutedText(`Não foi possível ler: ${changes.unread.join(' e ')}.`) : null
+    changes.unread.length ? mutedText(`Não foi possível ler: ${changes.unread.join(' e ')}.`) : null,
+    linkButton('Comparar com a última análise', ctx.href(`/finance/twin.html?entidade=${at}#mudancas`), { size: 'sm', variant: 'ghost' })
   ]);
 }
 

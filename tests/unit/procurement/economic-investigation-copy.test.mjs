@@ -89,3 +89,19 @@ test('identidade da jornada inclui escopo e premissas; ordem das chaves não imp
   assert.notEqual(a, journeyIdentity(j, { ...s, legal_entity_id: 'f' }, { premises: { x: { termMonths: 12, system: 'price' } } }));
   assert.notEqual(journeyIdentity(j, s, {}), journeyIdentity(JOURNEYS[2], s, {}));
 });
+
+test('lacuna gravada como código vira frase; código desconhecido não aparece cru; texto passa intacto', async () => {
+  const { gapText } = await import('../../../lib/finance/economic-investigation-copy.mjs');
+  const { readFileSync } = await import('node:fs');
+  // Todos os limites que a leitura de impacto e a posição do Digital Twin gravam têm texto próprio.
+  const read = readFileSync(new URL('../../../lib/finance/economic-impact-read.mjs', import.meta.url), 'utf8');
+  const codes = [...read.slice(read.indexOf('const limitations = new Set(['), read.indexOf('...(snapshot.limitations')).matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+  assert.ok(codes.length >= 7, codes.join());
+  const { DI_TWIN_LIMITATIONS } = await import('../../../lib/finance/economic-twin.mjs');
+  for (const code of [...codes, ...DI_TWIN_LIMITATIONS, 'baseline_reference_precedes_as_of', 'remaining_schedule_excludes_pre_cutoff_accrual']) {
+    assert.doesNotMatch(gapText(code), /_/, code);
+    assert.notEqual(gapText(code), gapText('codigo_novo_sem_texto'), `${code}: sem texto próprio`);
+  }
+  assert.doesNotMatch(gapText('codigo_novo_sem_texto'), /_/);
+  assert.equal(gapText('Linha CDI: O registro do contrato não tem todos os termos necessários.'), 'Linha CDI: O registro do contrato não tem todos os termos necessários.');
+});
