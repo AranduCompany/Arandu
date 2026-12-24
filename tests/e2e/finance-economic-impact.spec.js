@@ -738,7 +738,7 @@ test('liquidez com propostas: a lista só é lida ao abrir, diz o que falta em c
   await expect(out).toContainText('Efeito no caixa, não uma indicação');
   // No celular os meses com cada proposta ficam recolhidos; no computador a tabela já está aberta.
   const months=out.getByText(/^Ver os \d+ meses com cada proposta$/);
-  if(info.project.name==='mobile-chrome'){await expect(out.getByRole('table',{name:'Plano mês a mês'})).toBeHidden();await months.click();}else await expect(months).toHaveCount(0);
+  if(info.project.name.startsWith('mobile')){await expect(out.getByRole('table',{name:'Plano mês a mês'})).toBeHidden();await months.click();}else await expect(months).toHaveCount(0);
   await expect(out.getByRole('table',{name:'Plano mês a mês'}).getByRole('columnheader')).toHaveText(['Mês','Entradas','Dívida','Saldo no fim','Com Banco Sintético Alfa','Com Banco Sintético Beta']);
   const text=await out.innerText();
   expect(text).not.toMatch(UUID);expect(text).not.toMatch(/melhor|recomend|\d{4}-\d{2}/i);
