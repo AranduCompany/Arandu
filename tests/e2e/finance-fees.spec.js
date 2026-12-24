@@ -55,11 +55,12 @@ test('tarifas por moeda, comparação segura, filtros no servidor e detalhe rast
   expect(order.at(-1)).toBe('Tarifas contratadas');
   await expect(page.getByText(/Cobertura: 1\/2 tarifas contratadas/)).toBeVisible();
   await expect(page.getByRole('cell', { name: /Não comparável: Moeda diferente da contratada/ })).toBeVisible();
-  await expect(page.getByText(/v2 desde 01\/07\/2025 \(contrato v2\)/)).toBeVisible();
+  await expect(page.getByText(/v2 desde 01 de jul de 2025 \(contrato v2\)/)).toBeVisible();
   expect(calls.find((c) => c.path === 'fees').query.provider_id).toBe(P1);
   await page.getByLabel('Estado da revisão').selectOption('new');
   await page.getByLabel('Serviço/categoria').selectOption('transfers');
-  await page.getByRole('button', { name: 'Aplicar filtros' }).click();
+  // O recorte vale ao escolher e fica no endereço.
+  await expect(page).toHaveURL(/review_status=new&category=transfers/);
   await expect.poll(() => calls.filter((c) => c.path === 'fees').at(-1)?.query.review_status).toBe('new');
   expect(calls.filter((c) => c.path === 'fees').at(-1).query.category).toBe('transfers');
   await page.getByRole('button', { name: 'Detalhe' }).first().click();

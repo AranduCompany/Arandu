@@ -822,10 +822,18 @@ test('liquidez: premissa mudada durante o cálculo recalcula na hora e a respost
   await form.getByRole('button',{name:'Calcular o saldo'}).click();
   await expect.poll(()=>sent).toEqual(['2026-08-10','2026-09-10']);
   await expect(page.getByTestId('liquidity-result')).not.toHaveAttribute('aria-busy','true');
-  const shown=await page.getByTestId('liquidity-result').innerHTML();
+  // Marca o resultado novo: a resposta velha trocaria o cartão. O HTML não serve: o gráfico se redesenha na largura real e abre o
+  // balão se ficar debaixo do ponteiro, sem que a resposta velha tenha chegado.
+  const result=page.getByTestId('liquidity-result'),card=result.locator('.liq-card').first();
+  const settledText=()=>result.evaluate(node=>{const copy=node.cloneNode(true);for(const tip of copy.querySelectorAll('.eco-tip'))tip.remove();return copy.textContent;});
+  await card.evaluate(node=>{node.dataset.shown='second';});
+  const shown=await settledText();
+  const late=page.waitForResponse(response=>response.url().includes('/economic-scenarios/compare')&&response.request().postDataJSON().args.funding.received_on==='2026-08-10');
   release();
+  await late;
   await page.waitForTimeout(300);
-  expect(await page.getByTestId('liquidity-result').innerHTML()).toBe(shown);
+  await expect(card).toHaveAttribute('data-shown','second');
+  expect(await settledText()).toBe(shown);
 });
 
 test('liquidez com propostas: trocar de empresa leva as propostas dela, zera o caixa e diz quando uma sai do estudo',async({page})=>{

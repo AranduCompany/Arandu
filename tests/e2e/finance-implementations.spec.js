@@ -103,13 +103,15 @@ test('lista de implantação: no celular, cada valor aparece com o seu rótulo',
  await setup(page);await page.goto('/finance/implementations.html');
  const row=page.locator('table tbody tr').first();
  // Sem cabeçalho visível no celular, o rótulo vem de data-label em cada célula de valor.
- await expect(row.locator('td[data-label="Entrada em operação prevista"]')).toHaveCount(1);
+ await expect(row.locator('td[data-label="Entrada em operação"]')).toHaveCount(1);
  await expect(row.locator('td[data-label="Estado"]')).toHaveCount(1);
  await expect(row.getByRole('button',{name:'Detalhe'})).toBeVisible();
  if(page.viewportSize().width<760){
   const label=await row.locator('td[data-label="Estado"]').evaluate(n=>getComputedStyle(n,'::before').content);
   expect(label).toContain('Estado');
  }
+ // A lista já diz o que falta fazer, com a mesma regra do detalhe.
+ await expect(row.locator('td[data-label="Próximo passo"]')).toHaveText(/^(Concluir|Destravar|Resolver|Registrar) /);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 test('cada marco traz a própria ação e diz o que espera; o próximo passo sai dos fatos do plano',async({page})=>{

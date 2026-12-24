@@ -31,7 +31,6 @@ test('valor separado por tipo e moeda, filtros no servidor, detalhe com baseline
   await expect(page.getByText('Sem cálculo defensável')).toBeVisible();
   await page.getByLabel('Período inicial').fill('2025-01-01');await page.getByLabel('Período final').fill('2025-12-31');
   await page.getByLabel('Categoria',{exact:true}).selectOption('credit');
-  await page.getByRole('button',{name:'Aplicar filtros'}).click();
   await expect.poll(()=>calls.filter(c=>c.path==='value').at(-1)?.query.product).toBe('credit');
   expect(calls.filter(c=>c.path==='value').at(-1)?.query).toMatchObject({start:'2025-01-01',end:'2025-12-31'});
   await page.getByRole('button',{name:'Ver evidência'}).click();
@@ -80,7 +79,7 @@ test('queda de rede: leitura em português; escrita avisa que o resultado é des
   await page.goto('/finance/value.html');
   await expect(page.getByRole('term').filter({ hasText: 'Economia negociada · BRL' })).toBeVisible();
   offline = true;
-  await page.getByRole('button', { name: 'Aplicar filtros' }).click();
+  await page.getByLabel('Categoria', { exact: true }).selectOption('credit');
   await expect(page.getByText('Sem conexão com o servidor. Verifique a conexão e tente novamente.')).toBeVisible();
   await expect(page.getByText(/Failed to fetch|NetworkError|Load failed/)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Tentar novamente' })).toBeVisible();
@@ -109,10 +108,8 @@ test('filtro aplicado durante outra carga não se perde: a lista termina com o q
   await expect(page.getByRole('term').filter({hasText:'Economia negociada · BRL'})).toBeVisible();
   let release;const held=new Promise((resolve)=>{release=resolve;});
   await page.route('**/api/finance/value?**',async(route)=>{if(!new URL(route.request().url()).searchParams.get('product'))await held;await route.fallback();});
-  const apply=page.getByRole('button',{name:'Aplicar filtros'});
-  await apply.click();
+  await page.getByLabel('Tipo de valor').selectOption({index:1});
   await page.getByLabel('Categoria',{exact:true}).selectOption('credit');
-  await apply.click();
   release();
   await expect.poll(()=>calls.filter(c=>c.path==='value').at(-1)?.query.product).toBe('credit');
   await expect(page.getByRole('term').filter({hasText:'Economia negociada · BRL'})).toBeVisible();

@@ -2685,6 +2685,8 @@ details[open]>summary .dq-name::before{transform:translateY(-2px) rotate(45deg)}
 /* Telas de registro (tarifas, valor, qualificação, documentos, sinais, implantação, desempenho): filtros numa linha,
    indicadores em faixa, tabela em cartão e, depois dela, o que explica ou configura a tela. */
 .ledger-filters{display:grid;gap:var(--s3)}
+/* A lista anterior espera à vista enquanto a nova chega. */
+.ledger-filters~[aria-busy=true]{opacity:.6}
 .ledger-fields,.ledger-more-fields{display:flex;flex-wrap:wrap;align-items:flex-end;gap:var(--s3)}
 :is(.ledger-fields,.ledger-more-fields)>.field{flex:1 1 150px;min-width:0;max-width:260px}
 .ledger-fields>.btn{flex:none;min-height:38px}

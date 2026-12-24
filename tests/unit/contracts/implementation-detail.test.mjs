@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { presentImplementationDetail } from '../../../lib/finance/implementation-presenter.mjs';
+import { presentImplementationDetail, presentImplementationPage } from '../../../lib/finance/implementation-presenter.mjs';
 
 const plan = { id: 'p', contract_id: 'c', title: 'Implantação', status: 'in_progress', starts_on: '2026-10-01', target_go_live: '2026-12-01', owner_id: 'u', version: 1 };
 const kinds = ['credentials', 'integration', 'go_live'];
@@ -37,4 +37,16 @@ test('impedimento aberto vem antes dos marcos e marco vencido aparece como atras
   assert.deepEqual(detail({ issues: [issue] }).sections.map((s) => s.title), ['Impedimentos', 'Marcos', 'Aceite']);
   const late = section(detail({ today: '2026-11-25' }), 'Marcos').items.map((row) => row.tag.text);
   assert.deepEqual(late, ['Concluído com evidência', 'Atrasado', 'Atrasado']);
+});
+
+test('a lista diz o próximo passo com a mesma regra do detalhe, e marca o que passou do prazo', () => {
+  const row = (extra = {}) => presentImplementationPage({ rows: [{ ...plan, ...extra.plan }], milestones: milestones('completed', 'planned', 'planned').map((m) => ({ ...m, plan_id: 'p' })), dependencies, issues: [], contracts: [], members: [], next: null, today: '2026-11-15', ...extra.data }).rows[0];
+  assert.deepEqual(row().cells, ['Implantação', 'Em andamento', 'Concluir Integração, com a evidência', '01/12/2026', '1 de 3']);
+  assert.equal(row().owner_id, 'u');
+  // Impedimento e marcos de outro plano não contaminam a linha.
+  assert.match(row({ data: { issues: [{ ...issue, plan_id: 'outro' }] } }).cells[2], /^Concluir/);
+  assert.equal(row({ data: { issues: [{ ...issue, plan_id: 'p' }] } }).cells[2], 'Resolver o impedimento “Remessa atrasada”');
+  assert.equal(row({ data: { today: '2026-12-02' } }).tones[3], 'late');
+  const done = row({ plan: { status: 'accepted', actual_go_live: '2026-11-28' }, data: { today: '2026-12-02' } });
+  assert.equal(done.cells[2], '—'); assert.equal(done.cells[3], '28/11/2026'); assert.equal(done.tones[3], undefined);
 });
