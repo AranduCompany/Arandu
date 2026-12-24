@@ -42,7 +42,7 @@ assert.ok(f.links[0].href.includes('review_status=new') && f.links[0].href.inclu
 assert.ok(o.links[1].href.includes('due_before=2026-04-01'));
 for (const card of out.cards) for (const link of card.links) assert.match(link.href, /^\/finance\/[a-z]+\.html\?/);
 // Linguagem segura e sem recomendação.
-assert.doesNotMatch(all, /recomend|melhor (banco|proposta|provedor)|cobran[çc]a indevida|erro do banco|fraude|ranking de/i);
+assert.doesNotMatch(all, /recomend|melhor (banco|proposta|provedor|instituição)|cobran[çc]a indevida|erro do banco|fraude|ranking de/i);
 // Sem dados: sem números inventados.
 const empty = presentExecutive({ filters, today: '2026-03-02' });
 assert.deepEqual(empty.cards[0].lines, ['Sem registros de valor no período.']);
@@ -109,7 +109,7 @@ const spendCard = presentSpendSummary({ observed_at: '2026-10-11T11:46:40Z', row
 for (const text of [...spendCard.lines, spendCard.note]) assert.doesNotMatch(text, TECH, text);
 assert.match(spendCard.lines[0], /^BRL · Contratado · Adquirência · Lumina Pay: R\$\s?6\.860,00 · cobertura 1\/1$/);
 // Provedor fora do RLS de quem chama nunca vira UUID; valor ausente nunca vira zero.
-assert.match(spendCard.lines[1], /Provedor indisponível: indisponível/);
+assert.match(spendCard.lines[1], /Instituição indisponível: indisponível/);
 assert.doesNotMatch(spendCard.lines[1], /0,00/);
 assert.match(presentCovenantSummary({ observed_at: '2026-10-11T11:46:40Z', rows: [] }).note, /11\/10\/2026/);
 console.log('Value intelligence executive: per-currency and per-kind separation, coverage, safe language, scoped action links, lazy dashboard section and JWT-only read API passed.');

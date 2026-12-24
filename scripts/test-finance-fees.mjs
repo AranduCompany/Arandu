@@ -5,7 +5,7 @@ import { validateFeeSchedule, validateFeeVersion, validateFeeObservation, valida
 import { handleFinance } from '../lib/api/domains/finance.mjs';
 import { graphHref } from '../lib/finance/graph.mjs';
 import { DATA_REGISTRY } from '../lib/finance/data-governance.mjs';
-import { presentFeePage, presentFeeDetail, parseTiers, providerLines } from '../lib/finance/fee-presenter.mjs';
+import { presentFeePage, presentFeeDetail, referenceMath, parseTiers, providerLines } from '../lib/finance/fee-presenter.mjs';
 
 const ORG = '00000000-0000-4000-8000-0000000000a1';
 const ID = '00000000-0000-4000-8000-0000000000b1';
@@ -112,6 +112,15 @@ assert.equal(page.cards[1].actions.length, 0, 'no version form without schedules
 const det = presentFeeDetail({ variance: { id: ID, contract_id: ID, service: 'TED', currency: 'BRL', comparison_status: 'comparable', direction: 'above', reasons: [], contracted_amount: 500, observed_amount: 520, variance_amount: 20, review_status: 'new', methodology: { version: 1, formula: 'observed_amount - contracted_reference' }, reference_snapshot: null, period_start: '2025-03-01', period_end: '2025-03-31' }, observation: { id: ID, verification_status: 'unverified', source_type: 'bank_statement' } });
 assert.deepEqual(det.actions.map((a) => a.fixed.to_status || 'verify'), ['under_review', 'dismissed', 'verify']);
 assert.match(det.lines[0], /Acima da referência contratada · Revisão necessária/);
+// A conta da referência sai em palavras, com as entradas gravadas; fórmula desconhecida não vira outra.
+const refMath = (reference_formula, inputs = {}, ref = { rate: 49, currency: 'BRL' }) => referenceMath({ reference_formula, inputs }, ref, 'BRL')?.replace(/\s/g, ' ') ?? null;
+assert.equal(refMath('rate * volume', { volume: 140 }), 'R$ 49,00 × 140');
+assert.equal(refMath('rate * calendar_months', { calendar_months: 1 }), 'R$ 49,00 × 1 mês');
+assert.equal(refMath('rate_percent / 100 * base_amount, floored at monthly minimum, capped at monthly maximum', { base_amount: 1000 }, { rate: 0.5 }), '0,5% de R$ 1.000,00, respeitado o mínimo mensal, limitado ao máximo mensal');
+assert.equal(refMath('sum(units_in_tier * tier_rate), graduated tiers', { volume: 120 }, { tiers: [] }), 'Soma das faixas: cada unidade paga a tarifa da sua faixa, em 120 unidades');
+assert.equal(refMath('rate ^ 2'), 'rate ^ 2');
+assert.equal(refMath(null), null);
+assert.doesNotMatch(JSON.stringify([det.facts, det.fields]), /observed_amount|inputs|undefined|null/);
 const notComparable = presentFeeDetail({ variance: { ...det, id: ID, contract_id: ID, service: 'TED', currency: 'BRL', comparison_status: 'not_comparable', reasons: ['missing_volume'], review_status: 'under_review', methodology: {} }, observation: {} });
 assert.ok(!notComparable.actions.some((a) => a.fixed.to_status === 'confirmed'), 'not comparable cannot be confirmed');
 assert.deepEqual(parseTiers('100:2; :1'), [{ up_to: 100, rate: 2 }, { up_to: null, rate: 1 }]);

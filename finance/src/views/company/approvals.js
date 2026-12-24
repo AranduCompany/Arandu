@@ -1,21 +1,19 @@
 // Caixa de aprovações: pedidos que dependem do usuário e os que ele acompanha.
 // Extraído de company.js (v7.0): uma capability por módulo e rota.
 
-import { PRODUCTS } from '../../../../lib/finance/products.mjs';
+import { PRODUCTS } from '../../../../lib/finance/product-fields.mjs';
 import { el, icon, formatDate, productLabel, demandHeadline, timeAgo, textSpan } from '../../core.js';
-import { pill, button, linkButton, toastError, emptyState, errorState, tabs, definitionList, drawer, mutedText } from '../../ui.js';
+import { pill, button, linkButton, toastError, emptyState, errorState, loading, tabs, definitionList, drawer, mutedText } from '../../ui.js';
 import { memberName } from '../shared/people.js';
 import { currentStep, approvalSummaryLine, approvalActions, approvalSteps, isViewerTurn, contextBlocked } from '../shared/approvals.js';
 import { approvalBrief, staleReasons } from '../shared/approval-brief.js';
 import { coverageText } from '../shared/operational.js';
-import { comparisonMatrix } from '../shared/comparison.js';
-import { revisionTimeline } from '../shared/collaboration.js';
 import { keyTerms } from '../shared/terms.js';
 import { mods, need } from './capabilities.js';
 
 export async function approvalsInbox(ctx) {
   ctx.header({ title: 'Aprovações', subtitle: 'Decisões que dependem de você e pedidos que você acompanha.' });
-  const [approvals] = await Promise.all([ctx.loadApprovals(), need('policy')]);
+  const approvals = await ctx.loadApprovals();
   // Leitura que falhou não é caixa vazia: "Nada aguardando você" seria falso.
   if (ctx.approvalsError) return errorState({ title: 'Não foi possível carregar as aprovações', error: ctx.approvalsError, onRetry: () => ctx.reload() });
   const rfqs = new Map((ctx.data.rfqs || []).map((rfq) => [rfq.id, rfq]));
@@ -99,17 +97,23 @@ export async function approvalsInbox(ctx) {
 function approvalContext(ctx, request, rfq) {
   const proposal = (rfq.proposals || []).find((item) => item.id === request.proposal_id);
   const step = currentStep(request);
+  // A comparação, o histórico e o fluxo só são baixados quando alguém abre um pedido; a lista não usa nenhum deles.
+  const evidence = el('section', { class: 'drawer-section' }, loading('Carregando comparação e etapas…'));
+  const section = (title, ...content) => el('section', { class: 'drawer-section' }, [el('h3', { text: title }), ...content]);
+  Promise.all([import('../shared/comparison.js'), import('../shared/collaboration.js'), request.policy_snapshot ? need('policy') : null]).then(([{ comparisonMatrix }, { revisionTimeline }]) => evidence.replaceWith(
+    section('Comparação com as demais propostas', mutedText(`A proposta de ${proposal?.provider_name || '—'} está na primeira coluna.`),
+      comparisonMatrix(rfq, [proposal, ...(rfq.proposals || []).filter((item) => item.id !== request.proposal_id)].filter(Boolean))),
+    section('Mudanças na solicitação', revisionTimeline(ctx, rfq)),
+    section(request.policy_snapshot ? 'Fluxo pela política' : 'Etapas de aprovação',
+      request.policy_snapshot ? mods.policy.policyTimeline(ctx, request, { onChange: () => ctx.reload() }) : approvalSteps(request, ctx.members))
+  )).catch((error) => evidence.replaceChildren(errorState({ title: 'Não foi possível abrir a comparação e as etapas', error })));
   const body = [
     approvalBrief(ctx, request, rfq),
     proposal ? el('section', { class: 'drawer-section' }, [el('h3', { text: 'Termos da proposta em aprovação' }), keyTerms(rfq.product, proposal.terms)]) : null,
     el('section', { class: 'drawer-section' }, [el('h3', { text: 'Demanda' }), mutedText(`${productLabel(rfq.product)} · revisão ${rfq.revision || 1} · prazo de resposta ${formatDate(rfq.response_deadline)}`),
       rfq.description ? el('p', { class: 'prose', text: rfq.description }) : null, definitionList(PRODUCTS[rfq.product].demandFields, rfq.demand)]),
     el('section', { class: 'drawer-section' }, [el('h3', { text: 'Por que esta proposta' }), el('blockquote', { class: 'rationale' }, [el('span', { class: 'rationale-label', text: memberName(ctx.members, request.requested_by) }), el('p', { text: request.rationale || 'Sem justificativa.' })])]),
-    el('section', { class: 'drawer-section' }, [el('h3', { text: 'Comparação com as demais propostas' }), mutedText(`A proposta de ${proposal?.provider_name || '—'} está na primeira coluna.`),
-      comparisonMatrix(rfq, [proposal, ...(rfq.proposals || []).filter((item) => item.id !== request.proposal_id)].filter(Boolean))]),
-    el('section', { class: 'drawer-section' }, [el('h3', { text: 'Mudanças na solicitação' }), revisionTimeline(ctx, rfq)]),
-    el('section', { class: 'drawer-section' }, [el('h3', { text: request.policy_snapshot ? 'Fluxo pela policy' : 'Etapas de aprovação' }),
-      request.policy_snapshot ? mods.policy.policyTimeline(ctx, request, { onChange: () => ctx.reload() }) : approvalSteps(request, ctx.members)])
+    evidence
   ].filter(Boolean);
   const footer = (request.viewer_can_act ?? step?.approver_id === ctx.viewer?.id) && !request.stale && !contextBlocked(request)
     ? [approvalActions(ctx, request, { onDone: () => { dialog.close(); ctx.reload(); } })]

@@ -84,7 +84,7 @@ data = await call('GET', `qualifications/detail?id=${Q}`);
 assert.match(data.lines.join(' '), /Qualificar indisponível até atender as pendências/);
 assert.ok(data.actions.find((a) => a.post === 'qualifications/transition').fields[0][2].every(([to]) => !['qualified', 'qualified_with_conditions'].includes(to)), 'decisão de qualificar escondida sem prontidão');
 data = await call('GET', `qualifications/status?organization_id=${ORG}&provider_id=${P}&category=acquiring`);
-assert.equal(data.status, 'conditional'); assert.match(data.notice, /não escolhe provedor/);
+assert.equal(data.status, 'conditional'); assert.match(data.notice, /não escolhe instituição/);
 sent = [];
 await assert.rejects(() => call('POST', 'qualifications/transition', { qualification_id: Q, expected_status: 'not_started', to_status: 'qualified', reason: 'pular etapas' }), (e) => e.status === 400);
 await assert.rejects(() => call('POST', 'qualifications/evidence', { qualification_id: Q, requirement_id: R, source: 'arandu_verified', evidence_reference: 'X-1' }), (e) => e.status === 400);
@@ -102,12 +102,12 @@ for (const s of sent) assert.equal(s.headers.Authorization, 'Bearer caller-jwt',
 
 // 5. Linguagem: sem alegação de verificação própria nem recomendação.
 const page = presentQualificationPage({ rows: [], providers: [], entities: [], members: [], requirements: [], next: null, today: T });
-assert.match(page.cards[0].lines.join(" "), /Não escolhe provedor nem substitui verificação especializada/);
+assert.match(page.cards[0].lines.join(" "), /Não escolhe instituição nem substitui verificação especializada/);
 const detail = presentQualificationDetail({ qualification: { id: Q, provider_id: P, category: 'acquiring', status: 'qualified', valid_until: '2026-10-01', decided_at: '2026-01-01T00:00:00Z', decision_reason: 'Atendeu tudo' }, provider: { name: 'Banco' }, requirements: reqs, evidence: [], exceptions: [], events: [], today: T });
 assert.match(detail.lines[0], /^Vencida \(registrada como Qualificado/);
 for (const file of ['lib/finance/qualification.mjs', 'lib/finance/qualification-presenter.mjs', 'lib/api/domains/finance-qualifications.mjs', 'finance/src/views/qualifications.js']) {
   const source = readFileSync(file, 'utf8').replace(/^\s*\/\/.*$/gm, '');
-  assert.doesNotMatch(source, /verificado pelo Arandu|aprovado pelo Arandu|melhor provedor|recomendamos|recommended provider|KYC aprovado/i, file);
+  assert.doesNotMatch(source, /verificado pelo Arandu|aprovado pelo Arandu|melhor provedor|melhor instituição|recomendamos|recommended provider|KYC aprovado/i, file);
 }
 assert.match(readFileSync('finance/app.js', 'utf8'), /qualifications: lazy\(/);
 console.log('Provider qualification: validações, paridade SQL/JS da máquina de estados, prontidão factual, SoD, API só com JWT, consulta informativa e linguagem sem alegação de KYC aprovados.');

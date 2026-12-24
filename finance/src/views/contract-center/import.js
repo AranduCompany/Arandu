@@ -30,7 +30,7 @@ export function openImportContract(ctx, entities, { providerId: presetProvider =
   for (const [value, text] of Object.entries(PROVIDER_KINDS)) providerKind.add(new Option(text, value));
   const providerNameField = field({ label: 'Nome da instituição', control: providerName, required: true });
   const newProvider = el('fieldset', { class: 'stack inline-create', hidden: true }, [el('legend', { class: 'small', text: 'Nova instituição' }), providerNameField,
-    field({ label: 'Tipo', control: providerKind }), mutedText('Cadastrada junto com o contrato. Contato, site e evidências ficam em Provedores.')]);
+    field({ label: 'Tipo', control: providerKind }), mutedText('Cadastrada junto com o contrato. Contato, site e evidências ficam em Contrapartes.')]);
   const title = el('input', { name: 'title', maxlength: '200', required: true, placeholder: 'Ex.: Capital de giro 2026' });
   const starts = el('input', { name: 'starts_on', type: 'date', required: true });
   const ends = el('input', { name: 'ends_on', type: 'date', required: true });

@@ -188,7 +188,7 @@ export async function spend(ctx) {
   const nothing = () => card({ body: [emptyState({ title: 'Nenhum pagamento lançado no período', iconName: 'layers', compact: true, text: `${canRecord && data.operations.length ? 'Registre o que saiu para ver a evolução.' : 'Os custos aparecem quando a equipe lança os pagamentos das operações.'} Ausência de registro não é custo zero.`, action: linkButton('Abrir a carteira', ctx.href('/finance/portfolio.html')) })] });
   const pane = (build) => () => el('div', { class: 'stack' }, build());
   // Os registros têm leitura e filtros próprios: abrem sem esperar o histórico e continuam úteis se ele falhar.
-  const records = () => { const slot = el('div', {}, loading('Lendo os registros…')); ledgerPage(ctx, { embedded: true, resource: 'spend', scope: 'Filtros', filters: [['start', 'Início', 'date'], ['end', 'Fim', 'date'], ['provider_id', 'Provedor', 'providers'], ['legal_entity_id', 'Entidade', 'entities']] })
+  const records = () => { const slot = el('div', {}, loading('Lendo os registros…')); ledgerPage(ctx, { embedded: true, resource: 'spend', filters: [['start', 'Início', 'date'], ['end', 'Fim', 'date'], ['provider_id', 'Instituição', 'providers'], ['legal_entity_id', 'Entidade', 'entities']] })
     .then((node) => slot.replaceChildren(node)).catch((error) => slot.replaceChildren(errorState({ error }))); return slot; };
 
   function draw(failure = null) {

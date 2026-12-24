@@ -2,7 +2,7 @@
 // Portal da instituição: ver oportunidades, entender a demanda, responder e
 // acompanhar. Mais simples que o portal da empresa, de propósito.
 
-import { PRODUCTS, PRODUCT_IDS } from '../../../lib/finance/products.mjs';
+import { PRODUCTS, PRODUCT_IDS } from '../../../lib/finance/product-fields.mjs';
 import { greeting, el, icon, formatDate, formatDateTime, relativeDays, daysUntil, productLabel, demandHeadline, fieldValue, PROPOSAL_STATUS, timeAgo, textSpan, textStrong } from '../core.js';
 import { card, pill, tag, button, linkButton, emptyState, errorState, loading, definitionList, toast, confirmDialog, field, catalogControl, saveIndicator, onSubmit, mutedText } from '../ui.js';
 import { collaboration } from './shared/collaboration.js';
@@ -476,7 +476,7 @@ export async function providerProposal(ctx) {
     : card({ title: assignment.version ? `Condições enviadas (versão ${assignment.version})` : 'Nenhuma proposta enviada', subtitle: assignment.version ? 'Registro somente leitura. A coleta desta solicitação está encerrada.' : null,
       body: assignment.version ? definitionList(spec.proposalFields, assignment.terms, { showMissing: true }) : emptyState({ title: 'A coleta encerrou sem proposta da sua instituição', compact: true }) });
   const proposalDocs = card({ title: 'Documentos da proposta', headingLevel: 3, subtitle: 'Anexe term sheet, minuta ou planilha de condições para a empresa compradora.', body: el('div', {}, loading()) });
-  const buyerDocs = card({ title: 'Documentos da empresa', headingLevel: 3, subtitle: 'Arquivos que a empresa compartilhou com os provedores convidados.', body: el('div', {}, loading()) });
+  const buyerDocs = card({ title: 'Documentos da empresa', headingLevel: 3, subtitle: 'Arquivos que a empresa compartilhou com as instituições convidadas.', body: el('div', {}, loading()) });
   import('./documents.js').then(({ documentsPanel }) => {
     proposalDocs.querySelector('.card-body').replaceChildren(documentsPanel(ctx, { entityType: 'proposal', entityId: assignment.proposal_id, canUpload: open,
       shareLabel: 'Compartilhado com a empresa compradora', ownerLabel: 'Somente sua instituição' }));
@@ -488,7 +488,7 @@ export async function providerProposal(ctx) {
     card({ title: 'O que a empresa quer', subtitle: `${assignment.buyer_name || 'Empresa compradora'} · revisão ${assignment.rfq_revision || 1}`, body: [
       assignment.description ? el('p', { class: 'prose', text: assignment.description }) : null,
       definitionList(PRODUCTS[assignment.product].demandFields, assignment.demand, { columns: 1 }),
-      el('p', { class: 'callout callout-info compact' }, [icon('lock', { size: 14 }), textSpan('Você não vê propostas de outros provedores, notas internas nem a comparação da empresa.')])
+      el('p', { class: 'callout callout-info compact' }, [icon('lock', { size: 14 }), textSpan('Você não vê propostas de outras instituições, notas internas nem a comparação da empresa.')])
     ] }),
     buyerDocs,
     history,

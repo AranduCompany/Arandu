@@ -21,7 +21,7 @@ for (const key of ['proposal_count_below', 'provider_concentration', 'facility_u
 assert.deepEqual(Object.keys(OPPORTUNITY_TYPES).sort(), Object.keys(RULES).sort());
 
 // "Por que disparou" existe para todo tipo e nunca recomenda nem decide.
-const banned = /recomend|melhor (banco|proposta|provedor)|deve contratar|escolha |aprovad[oa] automaticamente|cobran[çc]a indevida|erro do banco|fraude|ranking/i;
+const banned = /recomend|melhor (banco|proposta|provedor|instituição)|deve contratar|escolha |aprovad[oa] automaticamente|cobran[çc]a indevida|erro do banco|fraude|ranking/i;
 for (const key of Object.keys(RULES)) {
   const text = whyText(key, { notice_date: '2026-03-16', ends_on: '2026-04-15', days_to_notice: 15, share_pct: 80, currency: 'BRL', proposals: 1, exceptions: 4, variance_amount: 20 }, { lead_days: 30, max_share_pct: 60, min_proposals: 3, window_days: 30, min_count: 3, lookback_months: 24, grace_days: 30 });
   assert.ok(text.length > 20 && text !== 'Fato registrado pela regra.', key);

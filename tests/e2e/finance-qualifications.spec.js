@@ -37,14 +37,16 @@ async function setup(page, { role = 'admin', ready = false } = {}) {
 test('lista: estados, vencimento e exigências da empresa; não escolhe provedor', async ({ page }) => {
   const calls = await setup(page);
   await page.goto('/finance/qualifications.html');
-  await expect(page.getByRole('heading', { name: 'Qualificação de provedores', exact: true }).first()).toBeVisible();
-  await expect(page.getByText(/1 vencendo em 30 dias/)).toBeVisible();
-  await expect(page.getByText(/◆ Jurídico · Contrato social e poderes · Todas as categorias · validade 365 dias · v2/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Qualificação de instituições', exact: true }).first()).toBeVisible();
+  await expect(page.locator('.ledger-metric', { hasText: 'Vencem em 30 dias' }).locator('.ledger-value')).toHaveText('1');
+  const requirement = page.locator('.ledger-items li', { hasText: 'Contrato social e poderes' });
+  await expect(requirement).toContainText('Jurídico · Todas as categorias · validade 365 dias · v2');
+  await expect(requirement.locator('.tag')).toHaveText('Crítica');
   await expect(page.getByRole('cell', { name: 'Aguardando revisão interna' })).toBeVisible();
   await page.getByLabel('Estado').selectOption('qualified');
   await page.getByRole('button', { name: 'Aplicar filtros' }).click();
   await expect.poll(() => calls.filter((c) => c.path === 'qualifications').at(-1)?.query.status).toBe('qualified');
-  for (const banned of [/recomend/i, /melhor provedor/i, /verificado pelo Arandu/i]) await expect(page.getByText(banned)).toHaveCount(0);
+  for (const banned of [/recomend/i, /melhor (provedor|instituição)/i, /verificado pelo Arandu/i]) await expect(page.getByText(banned)).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
@@ -52,7 +54,7 @@ test('detalhe sem prontidão: pendências visíveis e decisão de qualificar ind
   await setup(page);
   await page.goto(`/finance/qualifications.html?id=${Q}`);
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByText(/Prontidão: 0 atendida\(s\) · 0 com exceção · 2 pendente\(s\)/)).toBeVisible();
+  await expect(dialog.getByText(/Prontidão: 0 atendidas · 0 com exceção · 2 pendentes/)).toBeVisible();
   await expect(dialog.getByText(/Serviço especializado externo \(KYC\/KYB\/sanções, etc\.\) \(Serviço KYB contratado\) · KYB-2026-10 · Enviada/)).toBeVisible();
   await dialog.getByRole('button', { name: 'Mudar estado / decidir' }).click();
   const form = page.getByRole('dialog').last();

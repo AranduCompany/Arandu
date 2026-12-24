@@ -1,4 +1,4 @@
-import { el, money } from '../../core.js';
+import { el, money, plural } from '../../core.js';
 import { button, field } from '../../ui.js';
 import { projectStructuredFunding } from '../../../../lib/finance/structured-funding-plan.mjs';
 import { compareStructuredRefinancing } from '../../../../lib/finance/structured-refinancing.mjs';
@@ -186,7 +186,7 @@ export function structuredSimulator(ctx) {
       scenarioName.value = doc.name;
       restoreVersion(doc.versions.at(-1));
       refreshVersions();
-      return `Cenário aberto. ${versions.length} versão(ões).`;
+      return `Cenário aberto. ${plural(versions.length, 'versão', 'versões')}.`;
     };
     const write = operation => request(async () => {
       const existing = operation === 'revise' || operation === 'archive';

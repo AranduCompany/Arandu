@@ -2,7 +2,7 @@
 // Aba Aprovações: pedidos, etapas, ações e formulário de pedido. Carregada ao abrir a aba.
 // Extraído de views/rfq.js (v7.0).
 
-import { el, icon, money, percent, APPROVAL_STATUS, timeAgo, textSpan, textStrong } from '../../core.js';
+import { el, icon, money, percent, APPROVAL_STATUS, timeAgo, textSpan, textStrong, plural } from '../../core.js';
 import { pill, button, emptyState, errorState, loading, toast, confirmDialog, promptDialog, field, person, onSubmit, sessionLink, mutedText, toastError } from '../../ui.js';
 import { approvalSteps, approvalActions, currentStep, approvalSummaryLine } from '../shared/approvals.js';
 import { memberName, memberTitle } from '../shared/people.js';
@@ -43,7 +43,7 @@ export function approvalCard(ctx, request, rfq, { onChange, compact = false } = 
   if (mine && !request.stale) node.append(el('div', { class: 'approval-cta' }, [el('p', { class: 'approval-your-turn' }, [icon('clock', { size: 14 }), textSpan(request.policy_snapshot ? 'Você é aprovador(a) de uma etapa ativa.' : 'Sua decisão é a próxima etapa.')]), approvalActions(ctx, request, { onDone: onChange })]));
   if (request.status === 'pending' && request.policy_snapshot && ctx.can?.('create_rfq')) {
     node.append(el('div', { class: 'row-actions' }, button('Substituir este pedido', { variant: 'ghost', size: 'sm', iconName: 'edit', onClick: async () => {
-      const reason = await promptDialog({ title: 'Substituir o pedido?', description: 'O pedido atual é encerrado como substituído (por exemplo, para reavaliar sob a versão nova da policy). Nada muda sozinho: depois você pede uma nova aprovação.', label: 'Motivo', minLength: 3, confirmLabel: 'Substituir', tone: 'danger' });
+      const reason = await promptDialog({ title: 'Substituir o pedido?', description: 'O pedido atual é encerrado como substituído (por exemplo, para reavaliar sob a versão nova da política). Nada muda sozinho: depois você pede uma nova aprovação.', label: 'Motivo', minLength: 3, confirmLabel: 'Substituir', tone: 'danger' });
       if (reason === null) return;
       try { await ctx.send('approvals/supersede', { request_id: request.id, reason }); toast('Pedido substituído. Solicite uma nova aprovação.'); onChange?.(); }
       catch (error) { toastError(error); }
@@ -76,7 +76,7 @@ export function approvalRequestForm(ctx, rfq, latest) {
   const proposals = [...(rfq.proposals || []),...(rfq.external_decision_alternatives || [])];
   const eligible = (ctx.members || []).filter((member) => member.user_id !== ctx.viewer?.id && member.role !== 'provider_user');
   const form = el('form', { class: 'card approval-form', id: 'approval-request', novalidate: true });
-  const subtitle = el('p', { class: 'card-subtitle', text: 'Escolha a proposta e explique o porquê. A policy da empresa, quando existir, define quem aprova e em que ordem.' });
+  const subtitle = el('p', { class: 'card-subtitle', text: 'Escolha a proposta e explique o porquê. A política da empresa, quando existir, define quem aprova e em que ordem.' });
   form.append(el('div', { class: 'card-head' }, el('div', { class: 'card-head-text' }, [
     el('h3', { class: 'card-title', text: latest && latest.status !== 'pending' ? 'Solicitar nova aprovação' : 'Solicitar aprovação' }), subtitle
   ])));
@@ -112,8 +112,8 @@ export function approvalRequestForm(ctx, rfq, latest) {
   approverGroup.append(orderNote);
 
   // Modo policy: prévia do plano, indicação por etapa, fatos declarados.
-  const modeBox = el('div', { class: 'stack' }, single ? loading('Conferindo a policy da empresa…')
-    : el('p', { class: 'muted small', id: 'approval-choose-first', text: 'Escolha a proposta para ver quem aprova: a policy da empresa, quando existe, depende da operação escolhida.' }));
+  const modeBox = el('div', { class: 'stack' }, single ? loading('Conferindo a política da empresa…')
+    : el('p', { class: 'muted small', id: 'approval-choose-first', text: 'Escolha a proposta para ver quem aprova: a política da empresa, quando existe, depende da operação escolhida.' }));
   const proposalError = el('p', { class: 'field-error', role: 'alert', hidden: true });
   const declared = {};
   let evaluation = null;
@@ -122,12 +122,12 @@ export function approvalRequestForm(ctx, rfq, latest) {
   let flags = [];
   let assignments = {};
   const justification = el('textarea', { name: 'justification', rows: '3', maxlength: '2000', placeholder: 'Ex.: única instituição com linha disponível no prazo da operação.' });
-  const justificationField = field({ label: 'Justificativa exigida pela policy', control: justification, hint: 'Ao menos 10 caracteres. Fica gravada no pedido.' });
+  const justificationField = field({ label: 'Justificativa exigida pela política', control: justification, hint: 'Ao menos 10 caracteres. Fica gravada no pedido.' });
   const declaredBox = () => {
     const needsCovenant = (evaluation.unknown_facts || []).includes('covenant_present') || declared.covenant_present !== undefined;
     const parts = [];
     if (needsCovenant) {
-      const covenant = el('select', {}, [el('option', { value: '', text: 'Não informado (a policy assume o caso mais exigente)' }), el('option', { value: 'true', text: 'Sim' }), el('option', { value: 'false', text: 'Não' })]);
+      const covenant = el('select', {}, [el('option', { value: '', text: 'Não informado (a política assume o caso mais exigente)' }), el('option', { value: 'true', text: 'Sim' }), el('option', { value: 'false', text: 'Não' })]);
       covenant.value = declared.covenant_present === undefined ? '' : String(declared.covenant_present);
       covenant.addEventListener('change', () => { if (covenant.value === '') delete declared.covenant_present; else declared.covenant_present = covenant.value === 'true'; refresh(); });
       parts.push(field({ label: policyFacts.covenant_present.label, control: covenant }));
@@ -156,7 +156,7 @@ export function approvalRequestForm(ctx, rfq, latest) {
       evaluation = null;
       previewFailed = failure.status !== 404;
       if (previewFailed) {
-        modeBox.replaceChildren(errorState({ title: 'Não conseguimos conferir a policy de aprovação desta proposta', error: failure, onRetry: refresh }));
+        modeBox.replaceChildren(errorState({ title: 'Não conseguimos conferir a política de aprovação desta proposta', error: failure, onRetry: refresh }));
         return;
       }
     }
@@ -179,7 +179,7 @@ export function approvalRequestForm(ctx, rfq, latest) {
     const keep = assignments;
     assignments = {};
     for (const stage of evaluation.stages || []) assignments[stage.key] = (keep[stage.key] || []).slice();
-    subtitle.textContent = 'A policy da empresa define as etapas abaixo. Indique quem aprova cada uma; o banco confere papel, escopo e segregação de funções.';
+    subtitle.textContent = 'A política da empresa define as etapas abaixo. Indique quem aprova cada uma; o banco confere papel, escopo e segregação de funções.';
     modeBox.replaceChildren(planSummary(ctx, evaluation), declaredBox() || el('span'), stageAssignments(ctx, evaluation.stages || [], assignments),
       evaluation.requirements?.justification ? justificationField : el('span'));
   };
@@ -202,11 +202,11 @@ export function approvalRequestForm(ctx, rfq, latest) {
     }
     if (!rationale.value.trim()) { rationaleField.setError('Explique o contexto para quem vai aprovar.'); rationale.focus(); return; }
     const proposalId = new FormData(form).get('proposal_id');
-    if (previewFailed) { error.textContent = 'A policy desta proposta ainda não foi conferida. Use "Tentar novamente" acima; nada foi enviado.'; error.hidden = false; return; }
+    if (previewFailed) { error.textContent = 'A política desta proposta ainda não foi conferida. Use "Tentar novamente" acima; nada foi enviado.'; error.hidden = false; return; }
     if (evaluation) {
       const missing = (evaluation.stages || []).find((stage) => (assignments[stage.key] || []).length < stage.min_approvals);
-      if (missing) { error.textContent = `Indique ${missing.min_approvals} aprovador(es) para "${missing.label}".`; error.hidden = false; return; }
-      if (evaluation.requirements?.justification && justification.value.trim().length < 10) { justificationField.setError('A policy exige justificativa com ao menos 10 caracteres.'); justification.focus(); return; }
+      if (missing) { error.textContent = `Indique ${plural(missing.min_approvals, 'aprovador', 'aprovadores')} para "${missing.label}".`; error.hidden = false; return; }
+      if (evaluation.requirements?.justification && justification.value.trim().length < 10) { justificationField.setError('A política exige justificativa com ao menos 10 caracteres.'); justification.focus(); return; }
     } else if (!order.length) { error.textContent = 'Escolha pelo menos um aprovador.'; error.hidden = false; return; }
     submit.disabled = true;
     try {
@@ -215,7 +215,7 @@ export function approvalRequestForm(ctx, rfq, latest) {
         : { rfq_id: rfq.id, proposal_id: proposalId, approver_ids: order, rationale: rationale.value };
       const external=proposals.find(row=>row.id===proposalId&&row.origin==='buyer_recorded_external');
       await ctx.send(external?'external-proposals/approval':'approvals/request', external?{...payload,id:external.id,expected_version:external.version,rfq_revision:rfq.revision,request_key:externalRequestKey}:payload);
-      toast(evaluation ? 'Aprovação solicitada pela policy. Os aprovadores da primeira etapa foram avisados.' : `Aprovação solicitada. ${memberName(ctx.members, order[0])} foi avisado(a).`);
+      toast(evaluation ? 'Aprovação solicitada pela política. Os aprovadores da primeira etapa foram avisados.' : `Aprovação solicitada. ${memberName(ctx.members, order[0])} foi avisado(a).`);
       ctx.reload();
     } catch (failure) {
       error.replaceChildren(failure.message, ...(sessionLink(failure) ? [' ', sessionLink(failure)] : []));

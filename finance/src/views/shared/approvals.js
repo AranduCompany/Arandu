@@ -41,7 +41,7 @@ export function isViewerTurn(request, viewerId) {
 
 /** Botões de decisão do aprovador, com motivo obrigatório para recusar. */
 
-const REASON_LABELS = { insufficient_competition: 'Competição insuficiente', terms_outside_policy: 'Condições fora da policy', missing_documentation: 'Documentação faltando',
+const REASON_LABELS = { insufficient_competition: 'Competição insuficiente', terms_outside_policy: 'Condições fora da política', missing_documentation: 'Documentação faltando',
   pricing_review: 'Revisar preço', risk_review: 'Revisar risco', compliance_review: 'Revisar compliance', budget: 'Orçamento', other: 'Outro' };
 
 export function approvalActions(ctx, request, { onDone }) {

@@ -299,7 +299,7 @@ export function renewalOperations(ctx, { entities = null, contracts = [], fallba
         el('a', { class: 'renewal-title', href: contractHref, ...attrsForHref(contractHref), text: `${contract.provider_name || 'Instituição'} · ${item.title || productLabel(item.product, { short: true })}` }),
         el('span', { class: 'row-sub', text: [
           item.notice_on ? `Aviso prévio ${formatDate(item.notice_on)} (${relativeDays(item.notice_on)})` : 'Aviso prévio não cadastrado',
-          item.ends_on ? `fim ${formatDate(item.ends_on)}${Number.isFinite(item.days_to_end) ? ` · ${item.days_to_end >= 0 ? `${item.days_to_end} dia(s) restantes` : `encerrado há ${-item.days_to_end} dia(s)`}` : ''}` : 'fim não cadastrado'
+          item.ends_on ? `fim ${formatDate(item.ends_on)}${Number.isFinite(item.days_to_end) ? ` · ${item.days_to_end >= 0 ? plural(item.days_to_end, 'dia restante', 'dias restantes') : `encerrado há ${plural(-item.days_to_end, 'dia', 'dias')}`}` : ''}` : 'fim não cadastrado'
         ].join(' · ') }),
         el('span', { class: 'renewal-meta' }, [
           tag(label, tone),

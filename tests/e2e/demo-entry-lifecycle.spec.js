@@ -127,7 +127,8 @@ test('roteiro de 29/10 pela entrada pública: compra, aprovação, contrato, pó
   await page.waitForURL(/implementations\.html/); await settle(page);
   await expect(page.locator('main')).toContainText('Lumina Pay');
   await page.goto('/finance/contracts.html'); await settle(page);
-  const atlas = await openContract(page, 'Atlas Bank', 'Capital de giro');
+  // O Atlas tem mais de um contrato de capital de giro: o da renovação é a linha contratada pelo processo de origem.
+  const atlas = await openContract(page, 'Atlas Bank, crédito empresarial');
   await expect(atlas).toContainText('Janela de renovação aberta');
   await expect(atlas.getByRole('button', { name: 'Iniciar nova concorrência' }).or(atlas.getByRole('link', { name: 'Iniciar nova concorrência' }))).toBeVisible();
   await atlas.getByRole('link', { name: 'Covenants e obrigações deste contrato' }).click();

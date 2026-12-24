@@ -83,11 +83,11 @@ async function noOverflow(page, label) {
   expect(overflow, `overflow horizontal em ${label}`).toBeLessThanOrEqual(1);
 }
 
-test('Passport mostra cobertura, proveniência e frescor sem virar nota', async ({ page }) => {
+test('Perfil mostra cobertura, proveniência e frescor sem virar nota', async ({ page }) => {
   await mockPassport(page);
   await page.goto('/finance/passport.html');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Financial Passport');
-  const coverage = page.getByRole('list', { name: 'Cobertura do Passport por contexto' });
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Perfil financeiro');
+  const coverage = page.getByRole('list', { name: 'Cobertura do perfil por contexto' });
   // Empresa: razão social, CNPJ, setor, faixa de faturamento e faturamento anual.
   await expect(coverage.getByRole('link', { name: /^Empresa:/ })).toContainText('5/10');
   await expect(coverage.getByRole('link', { name: /^Documentação:/ })).toContainText('1/4');
@@ -110,10 +110,32 @@ test('Passport mostra cobertura, proveniência e frescor sem virar nota', async 
   await expect(page.locator('#passport-outros')).toContainText('612 colaboradores');
   const body = (await page.locator('main').innerText()).toLowerCase();
   expect(body).not.toMatch(/score|rating|melhor (banco|proposta)|recomendad/);
-  await noOverflow(page, 'Passport');
+  await noOverflow(page, 'Perfil');
 });
 
-test('Passport edita, salva, recarrega e confirma com origem declarada', async ({ page }) => {
+test('Perfil: situação e busca recortam os campos juntas e o cartão vazio sai da tela', async ({ page }) => {
+  await mockPassport(page);
+  await page.goto('/finance/passport.html');
+  const show = page.getByRole('group', { name: 'Mostrar campos' });
+  const visible = page.locator('.passport-field:visible');
+  await expect(page.locator('#field-receita_anual')).toBeVisible();
+  const total = await visible.count();
+  await show.getByRole('button', { name: /^Pedem revisão · / }).click();
+  await expect(show.getByRole('button', { name: /^Pedem revisão/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#field-volume_cartoes_mensal')).toBeVisible();
+  await expect(page.locator('#field-receita_anual')).toBeHidden();
+  await expect(page.locator('#passport-documentacao')).toBeHidden();
+  await show.getByRole('button', { name: /^Não informados · / }).click();
+  for (const text of await visible.locator('.passport-value').allInnerTexts()) expect(text).toBe('Não informado');
+  await page.getByRole('searchbox', { name: 'Buscar campos no perfil' }).fill('nada com este nome');
+  await expect(page.getByText('Nenhum campo com esse filtro.')).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Buscar campos no perfil' }).fill('');
+  await show.getByRole('button', { name: /^Todos · / }).click();
+  await expect(visible).toHaveCount(total);
+  await noOverflow(page, 'Perfil com filtros');
+});
+
+test('Perfil edita, salva, recarrega e confirma com origem declarada', async ({ page }) => {
   const state = await mockPassport(page);
   await page.goto('/finance/passport.html');
   await page.getByRole('button', { name: 'Editar Faturamento anual (R$)' }).click();
@@ -138,10 +160,10 @@ test('Passport edita, salva, recarrega e confirma com origem declarada', async (
   await page.getByRole('button', { name: 'Histórico de Faturamento anual (R$)' }).click();
   await expect(page.getByRole('dialog')).toContainText('Alterado');
   await expect(page.getByRole('dialog')).toContainText('R$ 170.000.000 → R$ 182.000.000');
-  await expect(page.getByRole('dialog')).toContainText('append-only');
+  await expect(page.getByRole('dialog')).toContainText('Cada alteração vira uma linha nova; nenhuma é editada ou apagada.');
 });
 
-test('documento do Passport só aparece por referência privada, sem URL guardada', async ({ page }) => {
+test('documento do perfil só aparece por referência privada, sem URL guardada', async ({ page }) => {
   await mockPassport(page);
   await page.goto('/finance/passport.html');
   const doc = page.locator('#field-doc_contrato_social');
@@ -154,16 +176,16 @@ test('documento do Passport só aparece por referência privada, sem URL guardad
   await expect(page.getByRole('dialog').getByLabel('Arquivo vinculado')).toHaveAttribute('required', '');
 });
 
-test('Passport preenche a RFQ de forma visível, sinaliza desatualizado e envia o snapshot', async ({ page }) => {
+test('Perfil preenche a RFQ de forma visível, sinaliza desatualizado e envia o snapshot', async ({ page }) => {
   const state = await mockPassport(page);
   await page.goto('/finance/new-rfq.html');
   const form = page.locator('#rfq-form');
   await form.getByLabel('Título da solicitação').fill('Capital de giro com Passport');
   await page.getByRole('button', { name: 'Continuar' }).click();
-  await expect(page.locator('.passport-callout')).toContainText('vieram do Financial Passport');
+  await expect(page.locator('.passport-callout')).toContainText('vieram do perfil financeiro');
   await expect(form.getByLabel('Faturamento anual (R$)')).toHaveValue('182000000');
   await expect(form.getByLabel('Setor')).toHaveValue('Alimentos');
-  await expect(form.locator('.field-passport').filter({ hasText: 'Faturamento anual' })).toContainText('Do Financial Passport (Documento interno');
+  await expect(form.locator('.field-passport').filter({ hasText: 'Faturamento anual' })).toContainText('Do perfil financeiro (Documento interno');
   await form.getByLabel('Valor desejado (R$)').fill('500000');
   await form.getByLabel('Finalidade').selectOption('capital_de_giro');
   await form.getByLabel('Prazo desejado (meses)').fill('24');
@@ -172,7 +194,7 @@ test('Passport preenche a RFQ de forma visível, sinaliza desatualizado e envia 
   await expect(form.getByLabel('Garantias disponíveis')).toHaveValue('Recebíveis de cartão e duplicatas');
   await form.getByLabel('Garantias disponíveis').fill('Somente recebíveis de cartão');
   await page.getByRole('button', { name: 'Continuar' }).click();
-  await expect(page.locator('.passport-review')).toContainText('Faturamento anual (R$): mantido como no Passport');
+  await expect(page.locator('.passport-review')).toContainText('Faturamento anual (R$): mantido como no perfil');
   await expect(page.locator('.passport-review')).toContainText('Garantias disponíveis: alterado nesta solicitação');
   await page.getByRole('button', { name: 'Criar solicitação' }).click();
   await expect.poll(() => state.creates.length).toBe(1);
@@ -184,32 +206,32 @@ test('Passport preenche a RFQ de forma visível, sinaliza desatualizado e envia 
   expect(state.creates[0].demand.collateral).toBe('Somente recebíveis de cartão');
 });
 
-test('adquirência sinaliza campo desatualizado vindo do Passport', async ({ page }) => {
+test('adquirência sinaliza campo desatualizado vindo do perfil', async ({ page }) => {
   await mockPassport(page);
   await page.goto('/finance/new-rfq.html');
   const form = page.locator('#rfq-form');
   await form.getByText('Adquirência e meios de pagamento').click();
   await form.getByLabel('Título da solicitação').fill('Adquirência com Passport');
   await page.getByRole('button', { name: 'Continuar' }).click();
-  await expect(page.locator('.passport-callout')).toContainText('desatualizado no Passport');
+  await expect(page.locator('.passport-callout')).toContainText('desatualizado no perfil');
   await expect(form.locator('.field-passport[data-freshness="stale"]')).toContainText('confirme o valor antes de enviar');
   await noOverflow(page, 'assistente com Passport');
 });
 
-test('RFQ mostra a fotografia do Passport usada na criação', async ({ page }) => {
+test('RFQ mostra a fotografia do perfil usada na criação', async ({ page }) => {
   await mockPassport(page, { snapshot: [
     { field_key: 'receita_anual', demand_key: 'annual_revenue', field_value: '182000000', source: 'documento_interno', profile_updated_at: daysAgo(20), freshness: 'current', used_as_is: true, captured_at: daysAgo(3) },
     { field_key: 'garantias_disponiveis', demand_key: 'collateral', field_value: 'Recebíveis de cartão', source: 'declarado_pela_empresa', profile_updated_at: daysAgo(300), freshness: 'stale', used_as_is: false, captured_at: daysAgo(3) }
   ] });
   await page.goto(`/finance/rfq.html?id=${RFQ}`);
   const card = page.locator('#passport');
-  await expect(card).toContainText('Mudanças posteriores no Passport não alteram este processo');
+  await expect(card).toContainText('Mudanças posteriores no perfil não alteram este processo');
   await expect(card).toContainText('R$ 182.000.000');
   await expect(card).toContainText('usado sem alteração');
   await expect(card).toContainText('desatualizado na criação · alterado na solicitação');
 });
 
-test('viewer lê o Passport, mas não edita', async ({ page }) => {
+test('viewer lê o perfil, mas não edita', async ({ page }) => {
   await mockPassport(page, { role: 'viewer' });
   await page.goto('/finance/passport.html');
   await expect(page.locator('#field-receita_anual')).toContainText('R$ 182.000.000');
@@ -217,16 +239,16 @@ test('viewer lê o Passport, mas não edita', async ({ page }) => {
   await expect(page.getByRole('button', { name: /^Histórico de/ }).first()).toBeVisible();
 });
 
-test('organização de provedor não recebe o Passport', async ({ page }) => {
+test('organização de provedor não recebe o perfil', async ({ page }) => {
   const state = await mockPassport(page, { kind: 'PROVIDER' });
   await page.goto('/provider/index.html');
-  await expect(page.getByRole('navigation', { name: 'Navegacao do portal' }).getByRole('link', { name: 'Passport' })).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Navegacao do portal' }).getByRole('link', { name: 'Perfil' })).toHaveCount(0);
   await page.goto('/finance/passport.html');
   await expect(page.locator('#view')).not.toContainText('Faturamento anual');
   expect(state.writes).toEqual([]);
 });
 
-test('Passport por teclado: cobertura leva ao contexto e edição abre e fecha com foco de volta', async ({ page }) => {
+test('Perfil por teclado: cobertura leva ao contexto e edição abre e fecha com foco de volta', async ({ page }) => {
   await mockPassport(page);
   await page.goto('/finance/passport.html');
   const edit = page.getByRole('button', { name: 'Editar Faturamento anual (R$)' });
@@ -243,7 +265,7 @@ test('Passport por teclado: cobertura leva ao contexto e edição abre e fecha c
 });
 
 for (const width of [320, 360, 375, 390, 768, 1024, 1440]) {
-  test(`Passport cabe em ${width}px sem overflow horizontal`, async ({ page }, testInfo) => {
+  test(`Perfil cabe em ${width}px sem overflow horizontal`, async ({ page }, testInfo) => {
     // Larguras de celular nos projetos móveis; as demais no desktop.
     const mobileProject = /mobile/.test(testInfo.project.name);
     test.skip(mobileProject !== (width < 600), 'largura coberta pelo outro tipo de projeto');
@@ -251,30 +273,30 @@ for (const width of [320, 360, 375, 390, 768, 1024, 1440]) {
     await mockPassport(page);
     await page.goto('/finance/passport.html');
     await expect(page.locator('#field-receita_anual')).toBeVisible();
-    await noOverflow(page, `Passport ${width}px`);
+    await noOverflow(page, `Perfil ${width}px`);
     await page.getByRole('button', { name: 'Editar Faturamento anual (R$)' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
-    await noOverflow(page, `edição do Passport ${width}px`);
+    await noOverflow(page, `edição do perfil ${width}px`);
   });
 }
 
-test('Passport mantém identidade e saldos no escopo da entidade selecionada', async ({page}) => {
+test('Perfil mantém identidade e saldos no escopo da entidade selecionada', async ({page}) => {
  const A='00000000-0000-4000-8000-000000000e01',B='00000000-0000-4000-8000-000000000e02';
  const state=await mockPassport(page,{entities:[{id:A,legal_name:'Entity A',kind:'legal_entity',status:'active'},{id:B,legal_name:'Entity B',kind:'legal_entity',status:'active'}]});
  state.rows.push({field_key:'receita_anual',field_value:'100',legal_entity_id:A,source:'extrato',updated_at:daysAgo(1)},{field_key:'receita_anual',field_value:'200',legal_entity_id:B,source:'extrato',updated_at:daysAgo(1)});
  await page.goto(`/finance/passport.html?legal_entity_id=${A}`);
- await expect(page.getByRole('combobox',{name:'Escopo do Passport'})).toHaveValue(A);
+ await expect(page.getByRole('combobox',{name:'Escopo do perfil'})).toHaveValue(A);
  await expect(page.locator('#field-legal_name')).toContainText('Entity A');
  await expect(page.locator('#field-receita_anual .passport-value')).toContainText('100');
  await expect(page.locator('#field-receita_anual')).toContainText('Entidade legal');
- await page.getByRole('combobox',{name:'Escopo do Passport'}).selectOption(B);
+ await page.getByRole('combobox',{name:'Escopo do perfil'}).selectOption(B);
  await expect(page.locator('#field-legal_name')).toContainText('Entity B');
  await expect(page.locator('#field-receita_anual .passport-value')).toContainText('200');
- await noOverflow(page,'Passport entity scope');
+ await noOverflow(page,'Perfil entity scope');
 });
 
 
-test('Passport consulta snapshots autorizados no Graph com paginação e filtro', async ({ page }) => {
+test('Perfil consulta snapshots autorizados no Graph com paginação e filtro', async ({ page }) => {
   const queries=[];
   await mockPassport(page,{graph:url=>{
     queries.push(Object.fromEntries(url.searchParams));
@@ -317,7 +339,7 @@ async function fillCreditNeed(page) {
 
 test('intake: prontidão separa obrigatórios, origem a confirmar, divergência e opcionais, sem virar nota', async ({ page }) => {
   const state = await mockPassport(page);
-  state.rows[0].updated_at = daysAgo(400); // faturamento: revisão do Passport vencida
+  state.rows[0].updated_at = daysAgo(400); // faturamento: revisão do perfil vencida
   await page.goto('/finance/new-rfq.html?product=credit');
   const form = page.locator('#rfq-form');
   await form.getByLabel('Título da solicitação').fill('Capital de giro planejado');
@@ -330,15 +352,15 @@ test('intake: prontidão separa obrigatórios, origem a confirmar, divergência 
   await expect(ready).toHaveAttribute('data-readiness', 'confirm');
   await expect(ready).toContainText('Pronta para revisão, com dados a confirmar');
   await expect(ready).toContainText(/Obrigatórios preenchidos: (\d+) de \1\./);
-  await expect(ready).toContainText('Confirmar origem: Faturamento anual (R$) (desatualizado no Passport)');
-  await expect(ready).toContainText('Divergente do Passport — Garantias disponíveis: você informou Somente recebíveis de cartão; o Passport tem Recebíveis de cartão e duplicatas. Vale o que você informou.');
+  await expect(ready).toContainText('Confirmar origem: Faturamento anual (R$) (desatualizado no perfil)');
+  await expect(ready).toContainText('Divergente do perfil — Garantias disponíveis: você informou Somente recebíveis de cartão; o perfil tem Recebíveis de cartão e duplicatas. Vale o que você informou.');
   await expect(ready).toContainText('Não é aprovação, conformidade nem análise de crédito');
   await expect(ready).not.toContainText(/%|nota|score/i);
   await page.getByRole('button', { name: 'Criar solicitação' }).click();
   await expect.poll(() => state.creates.length).toBe(1);
 });
 
-test('intake: sugestão recusada do Passport não volta ao redesenhar e pode ser aceita de novo', async ({ page }) => {
+test('intake: sugestão recusada do perfil não volta ao redesenhar e pode ser aceita de novo', async ({ page }) => {
   const state = await mockPassport(page);
   await page.goto('/finance/new-rfq.html?product=credit');
   const form = page.locator('#rfq-form');
@@ -360,7 +382,7 @@ test('intake: sugestão recusada do Passport não volta ao redesenhar e pode ser
   await expect(form.getByLabel('Setor')).toHaveValue('');
   await expect(form.locator('[data-passport-accept="sector"]')).toBeVisible();
   await page.getByRole('button', { name: 'Continuar' }).click();
-  await expect(page.locator('#rfq-readiness')).toContainText('Sugestões do Passport não usadas: Setor.');
+  await expect(page.locator('#rfq-readiness')).toContainText('Sugestões do perfil não usadas: Setor.');
   await page.getByRole('button', { name: 'Criar solicitação' }).click();
   await expect.poll(() => state.creates.length).toBe(1);
   expect(state.creates[0].demand.sector).toBeUndefined();
@@ -379,12 +401,12 @@ test('intake: aceitar de novo a sugestão recusada volta o valor e a origem', as
   await expect(form.getByLabel('Faturamento anual (R$)')).toHaveValue('');
   await form.locator('[data-passport-accept="annual_revenue"]').click();
   await expect(form.getByLabel('Faturamento anual (R$)')).toHaveValue('182000000');
-  await expect(form.locator('.field-passport').filter({ hasText: 'Faturamento anual' })).toContainText('Do Financial Passport');
+  await expect(form.locator('.field-passport').filter({ hasText: 'Faturamento anual' })).toContainText('Do perfil financeiro');
 });
 
 // Arandu 10 — Intake: pendências ao vivo no resumo levam ao campo; Passport
 // aparece como sugestão mantida/alterada. API SIMULADA.
-test('intake: resumo lista obrigatórios em branco, leva ao campo e conta sugestões do Passport', async ({ page }) => {
+test('intake: resumo lista obrigatórios em branco, leva ao campo e conta sugestões do perfil', async ({ page }) => {
   await mockPassport(page);
   await page.goto('/finance/new-rfq.html?product=credit');
   const pending = page.locator('.wizard-summary .summary-pending');
@@ -399,6 +421,6 @@ test('intake: resumo lista obrigatórios em branco, leva ao campo e conta sugest
   await expect(page.locator('#rfq-form').getByLabel('Título da solicitação')).toBeFocused();
   await page.locator('#rfq-form').getByLabel('Título da solicitação').fill('Capital de giro com pendências');
   await expect(pending).toHaveAttribute('data-pending', '0');
-  await expect(pending).toContainText(/Passport: \d+ sugest/);
+  await expect(pending).toContainText(/Perfil: \d+ sugest/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });

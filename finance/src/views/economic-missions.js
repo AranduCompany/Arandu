@@ -4,7 +4,7 @@
 // Aprovar, revogar e executar passam pelas regras do servidor; os botões são só atalhos.
 
 import { attrsForHref } from '../../../lib/finance/record-links.mjs';
-import { el, icon, formatDate, formatDateTime, textSpan, uid } from '../core.js';
+import { el, icon, formatDate, formatDateTime, textSpan, uid, plural } from '../core.js';
 import { card, button, linkButton, field, emptyState, errorState, loading, mutedText, tag, onSubmit, toast, toastError, confirmDialog, promptDialog } from '../ui.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { outcomeRows } from '../../../lib/finance/economic-mission-outcome.mjs';
@@ -13,10 +13,8 @@ import { missionTimeline, approvalComparison } from '../../../lib/finance/missio
 import { pluralText } from '../../../lib/finance/display-text.mjs';
 import { missionTrailNode } from './mission-context.js';
 import { operationsPanel } from './economic-operations.js';
-import {
-  MISSION_BOUNDARY, missionStateLabel, missionStateTone, closedReasonText, proposeReasonText, eventLabel, confidenceText, alternativeLabel,
-  missionActions, canPropose, isDivergenceMission, divergenceMissionRows, divergenceFollowUpView, followUpHistoryView, FOLLOWUP_TEMPORARY_NOTE, FOLLOWUP_DEDUP_NOTE, DIVERGENCE_OUTCOME_NOTE, thresholdFromForm, missionOrigin, investigationProvenance, missionPriority, proposalAuthorizationText, investigationHref
-} from '../../../lib/finance/economic-mission-copy.mjs';
+import { MISSION_BOUNDARY, closedReasonText, proposeReasonText, eventLabel, confidenceText, isDivergenceMission, divergenceMissionRows, divergenceFollowUpView, followUpHistoryView, FOLLOWUP_TEMPORARY_NOTE, FOLLOWUP_DEDUP_NOTE, DIVERGENCE_OUTCOME_NOTE, thresholdFromForm, missionOrigin, investigationProvenance, proposalAuthorizationText } from '../../../lib/finance/economic-mission-copy.mjs';
+import { missionStateLabel, missionStateTone, alternativeLabel, missionActions, canPropose, missionPriority, investigationHref } from '../../../lib/finance/mission-state.mjs';
 
 function defs(rows) {
   return el('dl', { class: 'impact-defs' }, rows.filter(Boolean).flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { text: pluralText(value) })]));
@@ -136,7 +134,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
           toggle.disabled = true;
           try {
             const response = await ctx.send('economic-missions/autopropose', { organization_id: ctx.organization.id, legal_entity_id: current, enabled: enabling, expected: authorization.id });
-            toast(enabling ? 'Propostas automáticas autorizadas.' : `Propostas automáticas revogadas${response.closed_missions ? `; ${response.closed_missions} proposta(s) aberta(s) bloqueada(s)` : ''}.`);
+            toast(enabling ? 'Propostas automáticas autorizadas.' : `Propostas automáticas revogadas${response.closed_missions ? `; ${plural(response.closed_missions, 'proposta aberta bloqueada', 'propostas abertas bloqueadas')}` : ''}.`);
             await refresh();
           } catch (error) { toastError(error); toggle.disabled = false; }
         });

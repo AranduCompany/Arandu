@@ -1,18 +1,18 @@
 // Termos de proposta: definições, cobertura, resumo e diferenças entre revisões.
 // Extraído de views/shared.js (v7.0): dependências específicas, sem barrel.
 
-import { PRODUCTS } from '../../../../lib/finance/products.mjs';
+import { PRODUCTS } from '../../../../lib/finance/product-fields.mjs';
 import { el, icon, money, fieldValue, formatDate } from '../../core.js';
 import { field } from '../../ui.js';
 
 export const DEFINITIONS = Object.freeze({
-  interest_rate_month: 'Taxa nominal mensal informada pelo provedor. Não inclui tarifas nem tributos.',
-  cet_year: 'Custo Efetivo Total anual declarado pelo provedor: juros, tarifas, tributos e seguros. O Arandu não calcula CET.',
+  interest_rate_month: 'Taxa nominal mensal informada pela instituição. Não inclui tarifas nem tributos.',
+  cet_year: 'Custo Efetivo Total anual declarado pela instituição: juros, tarifas, tributos e seguros. O Arandu não calcula CET.',
   index_spread: 'Acréscimo anual sobre o indexador (CDI, IPCA…). O custo final depende da variação futura do índice.',
   grace_months: 'Meses iniciais sem pagamento de principal. O tratamento dos juros na carência varia por contrato.',
   amortization: 'PRICE: parcelas iguais. SAC: amortização constante, parcelas decrescentes. Bullet: principal no fim.',
   fees_amount: 'Tarifas pontuais informadas (cadastro, estruturação, registro).',
-  declared_total_cost: 'Custo total informado pelo próprio provedor para a operação.',
+  declared_total_cost: 'Custo total informado pela própria instituição para a operação.',
   mdr_debit: 'Merchant Discount Rate: percentual retido pelo adquirente em cada venda no débito.',
   mdr_credit_cash: 'Percentual retido em vendas no crédito à vista.',
   mdr_credit_installment: 'Percentual retido em vendas parceladas.',
@@ -20,8 +20,8 @@ export const DEFINITIONS = Object.freeze({
   anticipation_rate: 'Taxa mensal para receber antes do prazo de liquidação.',
   settlement_days: 'Dias entre a venda e o crédito na conta (D+N).',
   early_exit_penalty: 'Multa por encerrar o contrato antes do prazo.',
-  contracting_days: 'Tempo estimado pelo provedor entre a escolha e a operação disponível.',
-  valid_until: 'Data até a qual o provedor mantém as condições propostas.'
+  contracting_days: 'Tempo estimado pela instituição entre a escolha e a operação disponível.',
+  valid_until: 'Data até a qual a instituição mantém as condições propostas.'
 });
 
 export function fieldsByKey(product) { return Object.fromEntries(PRODUCTS[product].proposalFields.map((field) => [field.key, field])); }
@@ -76,7 +76,8 @@ export function keyTerms(product, terms, money = {}) {
 // Linha curta com as condições principais, para listas. Ausente aparece como
 // "não informado", nunca como zero; a unidade acompanha o valor.
 
-export function termsSummary(product, terms) {
+/** As três condições que resumem uma proposta do produto, na ordem de leitura: rótulo e valor informado (ou nulo). */
+export function summaryTerms(product, terms) {
   const keys = product === 'credit' ? ['offered_amount', 'interest_rate_month', 'term_months'] : ['mdr_debit', 'mdr_credit_cash', 'settlement_days'];
   const specs = Object.fromEntries((PRODUCTS[product]?.proposalFields || []).map((spec) => [spec.key, spec]));
   return keys.filter((key) => specs[key]).map((key) => {
@@ -86,8 +87,8 @@ export function termsSummary(product, terms) {
     // Singular quando o valor é 1 ("1 dia", não "1 dias").
     const one = Number(terms?.[key]) === 1;
     const suffix = { meses: one ? ' mês' : ' meses', dias: one ? ' dia' : ' dias', '% a.m.': ' a.m.', '% a.a.': ' a.a.' }[unit] || '';
-    return `${spec.label.replace(/\s*\(.*\)$/, '')}: ${raw === null ? 'não informado' : `${raw}${suffix}`}`;
-  }).join(' · ');
+    return { key, label: spec.label.replace(/\s*\(.*\)$/, ''), value: raw === null ? null : `${raw}${suffix}` };
+  });
 }
 
 // Quem o banco deixa criar e alterar tarefas (políticas fin_task_write/fin_task_edit).

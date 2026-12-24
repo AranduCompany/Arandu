@@ -2,7 +2,7 @@
 // Lista operacional de solicitações e assistente de criação.
 
 import { desiredFromQuery, refinancingPrefill } from './refinancing-intake.js';
-import { PRODUCTS, PRODUCT_IDS, checkAcquiringShares } from '../../../lib/finance/products.mjs';
+import { PRODUCTS, PRODUCT_IDS, checkAcquiringShares } from '../../../lib/finance/product-fields.mjs';
 import { passportPrefill, SOURCE_LABELS } from '../../../lib/finance/passport.mjs';
 import { negotiationNextStep, ACTOR_LABEL } from '../../../lib/finance/negotiation-next-step.mjs';
 import { el, icon, fold, daysUntil, relativeDays, formatDate, formatDateTime, productLabel, demandHeadline, RFQ_STATUS, fieldValue, todayIso, textSpan, textStrong, textItem, plural } from '../core.js';
@@ -177,11 +177,11 @@ export async function rfqList(ctx) {
           ? el('span', { class: 'date-cell' }, [textSpan(formatDate(rfq.response_deadline, { withYear: false })), live ? el('span', { class: 'date-rel', text: relativeDays(rfq.response_deadline) }) : null])
           : el('span', { class: 'muted', text: 'sem prazo' })),
         el('td', { 'data-label': 'Respostas' }, !rfq.contextLoaded ? el('span', { class: 'muted', text: 'Abra para ver convites e respostas' })
-          : invited || responses(rfq) ? progress(responses(rfq), Math.max(invited, responses(rfq)), { label: `${responses(rfq)} de ${invited} provedores responderam` }) : el('span', { class: 'muted', text: 'sem convites' })),
-        el('td', { 'data-label': 'Próxima ação', class: 'next-action' }, step ? [
+          : invited || responses(rfq) ? progress(responses(rfq), Math.max(invited, responses(rfq)), { label: `${responses(rfq)} de ${invited} instituições responderam` }) : el('span', { class: 'muted', text: 'sem convites' })),
+        el('td', { 'data-label': 'Próxima ação', class: 'next-action' }, el('div', { class: 'next-action-line' }, step ? [
           el('span', { class: 'next-action-text' }, [textSpan(step.text), step.detail ? el('span', { class: 'row-sub', text: step.detail }) : null]),
           step.actor !== 'none' ? tag(ACTOR_LABEL[step.actor], ACTOR_TONE[step.actor]) : null, icon('chevronRight', { size: 14 })]
-          : [el('span', { class: 'next-action-text' }, textSpan('Abra a solicitação para ver o próximo passo')), icon('chevronRight', { size: 14 })])
+          : [el('span', { class: 'next-action-text' }, textSpan('Abra a solicitação para ver o próximo passo')), icon('chevronRight', { size: 14 })]))
       ]);
       rowCache.set(rfq, tr);
       rows.push(tr);
@@ -246,12 +246,12 @@ const NEED_KEYS = {
 };
 const HINTS = {
   amount: 'Valor total da operação que a empresa quer contratar.',
-  purpose: 'Ajuda o provedor a escolher o produto certo.',
+  purpose: 'Ajuda a instituição a escolher o produto certo.',
   term_months: 'Prazo total, incluindo a carência.',
   grace_months: 'Meses iniciais sem pagar principal. Deixe em branco se não precisar.',
   monthly_volume: 'Soma mensal das vendas em cartão, em reais.',
   share_debit: 'As quatro fatias (débito, crédito à vista, parcelado e PIX) devem somar 100%.',
-  current_acquirer: 'Não é enviado como avaliação — só contexto para o provedor.',
+  current_acquirer: 'Não é enviado como avaliação — só contexto para a instituição.',
   collateral: 'Garantias que a empresa pode oferecer. Evite dados pessoais.'
 };
 const STEPS = ['Produto', 'Necessidade', 'Condições', 'Revisão'];
@@ -259,9 +259,9 @@ const STEPS = ['Produto', 'Necessidade', 'Condições', 'Revisão'];
 function passportHint(item) {
   const origin = SOURCE_LABELS[item.source] || item.source;
   const when = item.updated_at ? `, atualizado em ${formatDate(item.updated_at)}` : '';
-  if (item.freshness === 'stale') return `Do Financial Passport (${origin}${when}). Desatualizado desde ${formatDate(item.due_on)}: confirme o valor antes de enviar.`;
-  if (item.freshness === 'review_due') return `Do Financial Passport (${origin}${when}). Revisão vence em ${formatDate(item.due_on)}.`;
-  return `Do Financial Passport (${origin}${when}). Revise; alterar aqui não muda o Passport.`;
+  if (item.freshness === 'stale') return `Do perfil financeiro (${origin}${when}). Desatualizado desde ${formatDate(item.due_on)}: confirme o valor antes de enviar.`;
+  if (item.freshness === 'review_due') return `Do perfil financeiro (${origin}${when}). Revisão vence em ${formatDate(item.due_on)}.`;
+  return `Do perfil financeiro (${origin}${when}). Revise; alterar aqui não muda o perfil.`;
 }
 
 async function loadRefinancing(ctx, facilityId, desired) {
@@ -324,8 +324,8 @@ export async function newRfq(ctx) {
   // Intake por objetivo: "Contratar crédito"/"Avaliar adquirência" chegam com o produto escolhido.
   if (PRODUCT_IDS.includes(params.get('product'))) productSelect.value = params.get('product');
   const title = el('input', { name: 'title', type: 'text', maxlength: '200', autocomplete: 'off', placeholder: 'Ex.: Capital de giro — R$ 3 milhões' });
-  const titleField = field({ label: 'Título da solicitação', control: title, required: true, hint: 'Os provedores veem este título. Seja específico e evite dados sigilosos.' });
-  const description = el('textarea', { name: 'description', rows: '3', maxlength: '4000', placeholder: 'Contexto que ajuda o provedor a ofertar melhor.' });
+  const titleField = field({ label: 'Título da solicitação', control: title, required: true, hint: 'As instituições veem este título. Seja específico e evite dados sigilosos.' });
+  const description = el('textarea', { name: 'description', rows: '3', maxlength: '4000', placeholder: 'Contexto que ajuda a instituição a ofertar melhor.' });
   const descriptionField = field({ label: 'Contexto da necessidade', control: description, optionalLabel: true });
   // Entidade do grupo em que o processo nasce (quem o enxerga depende dela).
   const entities = await loadEntities(ctx);
@@ -341,7 +341,7 @@ export async function newRfq(ctx) {
     renderFields();
   });
   const deadline = el('input', { name: 'response_deadline', type: 'date', min: todayIso() });
-  const deadlineField = field({ label: 'Prazo de resposta dos provedores', control: deadline, hint: 'Depois desta data a solicitação deixa de aparecer como aberta para resposta.' });
+  const deadlineField = field({ label: 'Prazo de resposta das instituições', control: deadline, hint: 'Depois desta data a solicitação deixa de aparecer como aberta para resposta.' });
   wraps.set('response_deadline', deadlineField);
 
   function renderFields() {
@@ -349,7 +349,7 @@ export async function newRfq(ctx) {
     const previous = Object.fromEntries(new FormData(form));
     const suggestions = new Map(passportPrefill(productSelect.value, { organization: ctx.organization, rows: profile, legalEntityId: form.elements.namedItem('legal_entity_id')?.value || null }).map((item) => [item.demand_key, item]));
     passportUsed.clear();
-    needStep.replaceChildren(el('legend', { class: 'step-legend', text: 'Necessidade' }), el('p', { class: 'step-intro', text: productSelect.value === 'credit' ? 'O essencial para qualquer provedor cotar crédito.' : 'O perfil de recebimentos define quanto cada taxa pesa no custo.' }));
+    needStep.replaceChildren(el('legend', { class: 'step-legend', text: 'Necessidade' }), el('p', { class: 'step-intro', text: productSelect.value === 'credit' ? 'O essencial para qualquer instituição cotar crédito.' : 'O perfil de recebimentos define quanto cada taxa pesa no custo.' }));
     conditionStep.replaceChildren(el('legend', { class: 'step-legend', text: 'Condições' }), el('p', { class: 'step-intro', text: 'Detalhes que refinam a proposta. Tudo aqui é opcional, exceto o que estiver marcado.' }));
     const needKeys = new Set(NEED_KEYS[productSelect.value]);
     const needGrid = el('div', { class: 'field-grid' });
@@ -371,13 +371,13 @@ export async function newRfq(ctx) {
         control.addEventListener('input', () => { if (control.value === '') declined.add(spec2.key); });
         const toggle = fromPassport
           ? button('Não usar este dado', { variant: 'ghost', size: 'sm', attrs: { 'data-passport-decline': spec2.key }, onClick: () => { declined.add(spec2.key); control.value = ''; renderFields(); } })
-          : declined.has(spec2.key) ? button(`Usar sugestão do Passport (${fieldValue(spec2, suggestion.value) ?? suggestion.value})`, { variant: 'ghost', size: 'sm', attrs: { 'data-passport-accept': spec2.key }, onClick: () => { declined.delete(spec2.key); control.value = String(suggestion.value); renderFields(); } }) : null;
+          : declined.has(spec2.key) ? button(`Usar sugestão do perfil (${fieldValue(spec2, suggestion.value) ?? suggestion.value})`, { variant: 'ghost', size: 'sm', attrs: { 'data-passport-accept': spec2.key }, onClick: () => { declined.delete(spec2.key); control.value = String(suggestion.value); renderFields(); } }) : null;
         if (toggle) wrap.append(toggle);
       }
       if (fromPassport) {
         wrap.classList.add('field-passport');
         wrap.dataset.freshness = suggestion.freshness;
-        wrap.querySelector('.field-label')?.append(el('span', { class: `tag tag-${suggestion.freshness === 'stale' ? 'danger' : suggestion.freshness === 'review_due' ? 'warning' : 'neutral'} passport-badge`, text: 'Passport' }));
+        wrap.querySelector('.field-label')?.append(el('span', { class: `tag tag-${suggestion.freshness === 'stale' ? 'danger' : suggestion.freshness === 'review_due' ? 'warning' : 'neutral'} passport-badge`, text: 'Perfil' }));
       }
       wraps.set(spec2.key, wrap);
       (needKeys.has(spec2.key) ? needGrid : conditionGrid).append(wrap);
@@ -386,9 +386,9 @@ export async function newRfq(ctx) {
     if (passportUsed.size) {
       const stale = [...passportUsed.values()].filter((item) => item.freshness === 'stale').length;
       needStep.append(el('p', { class: `callout ${stale ? 'callout-warning' : 'callout-info'} passport-callout`, role: 'status' }, [icon(stale ? 'alert' : 'shield'), el('span', {}, [
-        `${passportUsed.size} ${passportUsed.size === 1 ? 'campo veio' : 'campos vieram'} do Financial Passport. Revise antes de continuar: alterar aqui não muda o Passport, e a solicitação guarda uma fotografia do que foi usado.`,
-        stale ? ` ${stale} ${stale === 1 ? 'está desatualizado' : 'estão desatualizados'} no Passport.` : '',
-        ' ', el('a', { href: ctx.href('/finance/passport.html'), text: 'Abrir o Passport' })
+        `${passportUsed.size} ${passportUsed.size === 1 ? 'campo veio' : 'campos vieram'} do perfil financeiro. Revise antes de continuar: alterar aqui não muda o perfil, e a solicitação guarda uma fotografia do que foi usado.`,
+        stale ? ` ${stale} ${stale === 1 ? 'está desatualizado' : 'estão desatualizados'} no perfil.` : '',
+        ' ', el('a', { href: ctx.href('/finance/passport.html'), text: 'Abrir o perfil' })
       ])]));
     }
     needStep.append(needGrid);
@@ -409,7 +409,7 @@ export async function newRfq(ctx) {
 
   // Revisão.
   const review = el('div', { id: 'rfq-review', role: 'status', 'aria-live': 'polite' });
-  reviewStep.append(el('p', { class: 'step-intro', text: 'Confira antes de criar. Nada é enviado a provedores até você convidar e abrir a solicitação.' }), review);
+  reviewStep.append(el('p', { class: 'step-intro', text: 'Confira antes de criar. Nada é enviado a instituições até você convidar e abrir a solicitação.' }), review);
   function payload() {
     const entries = Object.fromEntries(new FormData(form));
     const product = entries.product;
@@ -434,8 +434,8 @@ export async function newRfq(ctx) {
     const confirm = [], conflicts = [];
     for (const { demand_key: key } of data.passport_fields) {
       const item = passportUsed.get(key);
-      if (String(data.demand[key]) !== String(item.value)) conflicts.push(`${label(key)}: você informou ${fieldValue(spec.demandFields.find((entry) => entry.key === key), data.demand[key])}; o Passport tem ${fieldValue(spec.demandFields.find((entry) => entry.key === key), item.value)}. Vale o que você informou.`);
-      else if (['stale', 'review_due'].includes(item.freshness)) confirm.push(`${label(key)} (${item.freshness === 'stale' ? 'desatualizado no Passport' : 'revisão do Passport vencendo'})`);
+      if (String(data.demand[key]) !== String(item.value)) conflicts.push(`${label(key)}: você informou ${fieldValue(spec.demandFields.find((entry) => entry.key === key), data.demand[key])}; o perfil tem ${fieldValue(spec.demandFields.find((entry) => entry.key === key), item.value)}. Vale o que você informou.`);
+      else if (['stale', 'review_due'].includes(item.freshness)) confirm.push(`${label(key)} (${item.freshness === 'stale' ? 'desatualizado no perfil' : 'revisão do perfil vencendo'})`);
     }
     const declinedLabels = [...declined].filter((key) => spec.demandFields.some((entry) => entry.key === key) && !filled({ key })).map(label);
     const state = invalid.length || requiredMissing.length ? 'missing' : confirm.length ? 'confirm' : 'complete';
@@ -447,9 +447,9 @@ export async function newRfq(ctx) {
       textItem(`Obrigatórios preenchidos: ${ready.requiredDone} de ${ready.requiredTotal}${ready.requiredMissing.length ? ` · faltam ${ready.requiredMissing.join(', ')}` : ''}.`),
       ready.invalid.length ? textItem(`Corrigir antes de criar: ${ready.invalid.join(', ')}.`) : null,
       ...ready.confirm.map((text) => textItem(`Confirmar origem: ${text}.`)),
-      ...ready.conflicts.map((text) => textItem(`Divergente do Passport — ${text}`)),
-      ready.declined.length ? textItem(`Sugestões do Passport não usadas: ${ready.declined.join(', ')}.`) : null,
-      ready.optionalOpen.length ? textItem(`Opcionais ainda em branco (ajudam o provedor a ofertar): ${ready.optionalOpen.join(', ')}.`) : null
+      ...ready.conflicts.map((text) => textItem(`Divergente do perfil — ${text}`)),
+      ready.declined.length ? textItem(`Sugestões do perfil não usadas: ${ready.declined.join(', ')}.`) : null,
+      ready.optionalOpen.length ? textItem(`Opcionais ainda em branco (ajudam a instituição a ofertar): ${ready.optionalOpen.join(', ')}.`) : null
     ].filter(Boolean);
     return el('section', { class: `review-block readiness callout ${head[0]}`, id: 'rfq-readiness', 'data-readiness': ready.state }, [
       el('div', { class: 'review-head' }, [el('h3', {}, [icon(head[1], { size: 16 }), textSpan(` Prontidão da demanda: ${head[2]}`)])]),
@@ -480,13 +480,13 @@ export async function newRfq(ctx) {
     }
     if (data.passport_fields.length) {
       review.append(el('section', { class: 'review-block passport-review' }, [
-        el('div', { class: 'review-head' }, [el('h3', { text: 'Dados do Financial Passport' })]),
+        el('div', { class: 'review-head' }, [el('h3', { text: 'Dados do perfil financeiro' })]),
         el('ul', { class: 'plain-list' }, data.passport_fields.map(({ demand_key: key }) => {
           const item = passportUsed.get(key);
           const kept = String(data.demand[key]) === String(item.value);
-          return textItem(`${spec.demandFields.find((entry) => entry.key === key)?.label || key}: ${kept ? 'mantido como no Passport' : 'alterado nesta solicitação'} (${SOURCE_LABELS[item.source] || item.source}${item.updated_at ? `, ${formatDate(item.updated_at)}` : ''}${item.freshness === 'stale' ? ', desatualizado' : ''}).`);
+          return textItem(`${spec.demandFields.find((entry) => entry.key === key)?.label || key}: ${kept ? 'mantido como no perfil' : 'alterado nesta solicitação'} (${SOURCE_LABELS[item.source] || item.source}${item.updated_at ? `, ${formatDate(item.updated_at)}` : ''}${item.freshness === 'stale' ? ', desatualizado' : ''}).`);
         })),
-        el('p', { class: 'small muted', text: 'A solicitação guarda esta fotografia. Mudanças futuras no Passport não alteram este processo.' })
+        el('p', { class: 'small muted', text: 'A solicitação guarda esta fotografia. Mudanças futuras no perfil não alteram este processo.' })
       ]));
     }
     let blocked = false;
@@ -567,7 +567,7 @@ export async function newRfq(ctx) {
   const summary = el('aside', { class: 'wizard-summary', 'aria-label': 'Resumo da solicitação' }, [
     el('div', { class: 'summary-head' }, [el('h2', { class: 'summary-title', text: 'Resumo' }), indicator.node]),
     summaryBody, retry,
-    el('p', { class: 'summary-foot' }, [icon('lock', { size: 12 }), textSpan('Só a sua empresa vê o rascunho. Provedores recebem a solicitação apenas quando convidados.')])
+    el('p', { class: 'summary-foot' }, [icon('lock', { size: 12 }), textSpan('Só a sua empresa vê o rascunho. Instituições recebem a solicitação apenas quando convidadas.')])
   ]);
   function updateSummary() {
     const data = payload();
@@ -603,7 +603,7 @@ export async function newRfq(ctx) {
     return el('div', { class: 'summary-pending', 'data-pending': String(missing.length) }, [
       missing.length ? el('p', { class: 'small', text: `Impede a criação: ${plural(missing.length, 'campo obrigatório', 'campos obrigatórios')} em branco.` }) : el('p', { class: 'small', text: 'Obrigatórios preenchidos. A revisão confere o restante.' }),
       missing.length ? el('ul', { class: 'plain-list small', 'aria-label': 'Campos obrigatórios em branco' }, missing.map(([key, label]) => el('li', {}, el('button', { type: 'button', class: 'link-btn', 'data-goto': key, text: label, onclick: () => goToField(key) })))) : null,
-      data.passport_fields.length ? el('p', { class: 'small muted', text: `Passport: ${plural(kept, 'sugestão mantida', 'sugestões mantidas')}${changed ? ` · ${plural(changed, 'alterada', 'alteradas')} por você` : ''}. Confira na revisão.` }) : null
+      data.passport_fields.length ? el('p', { class: 'small muted', text: `Perfil: ${plural(kept, 'sugestão mantida', 'sugestões mantidas')}${changed ? ` · ${plural(changed, 'alterada', 'alteradas')} por você` : ''}. Confira na revisão.` }) : null
     ].filter(Boolean));
   }
 
@@ -701,7 +701,7 @@ export async function newRfq(ctx) {
       const input = form.elements.namedItem(key);
       if (input) { input.value = String(value); input.dispatchEvent(new Event('field:sync')); }
     }
-    root.append(el('p', { class: 'callout callout-info', dataset: { refinanceFacility: refinance.internal.facility_id } }, [icon('info'), textSpan(`Pré-preenchido a partir da operação “${refinance.internal.name}” do portfólio. Os provedores convidados não veem o nome da operação nem o provedor atual. ${refinance.internal.amount_source ? 'O valor é o último saldo registrado; ' : 'Informe o valor desejado; '}prazo, carência e garantias ficam para você definir.`)]));
+    root.append(el('p', { class: 'callout callout-info', dataset: { refinanceFacility: refinance.internal.facility_id } }, [icon('info'), textSpan(`Pré-preenchido a partir da operação “${refinance.internal.name}” do portfólio. As instituições convidadas não veem o nome da operação nem a instituição atual. ${refinance.internal.amount_source ? 'O valor é o último saldo registrado; ' : 'Informe o valor desejado; '}prazo, carência e garantias ficam para você definir.`)]));
   }
   ctx.api(`rfq-editor?organization_id=${ctx.orgId}`).then(({ draft }) => {
     editorRevision = draft?.revision ?? 0;

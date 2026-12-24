@@ -16,8 +16,8 @@ export async function deliverInvite(ctx, result, name) {
     : result.outcome === 'retargeted' ? 'O convite em aberto passou a valer só para o e-mail de contato atual, que recebe o aviso quando o envio estiver ligado. '
     : '';
   const description = lead + (result.recipient_mode === 'organization_open'
-    ? 'Este provedor não tem e-mail de contato cadastrado: qualquer conta provedora que receber este link poderá aceitá-lo. Entregue por um canal seguro — ou cadastre o contato e convide de novo para restringir ao e-mail dele:'
-    : 'Só a conta com o e-mail de contato cadastrado para este provedor pode aceitar. O convite é enviado a esse e-mail quando o envio estiver ligado; você também pode entregar este link de uso único por um canal seguro:');
+    ? 'Esta instituição não tem e-mail de contato cadastrado: qualquer conta provedora que receber este link poderá aceitá-lo. Entregue por um canal seguro — ou cadastre o contato e convide de novo para restringir ao e-mail dele:'
+    : 'Só a conta com o e-mail de contato cadastrado para esta instituição pode aceitar. O convite é enviado a esse e-mail quando o envio estiver ligado; você também pode entregar este link de uso único por um canal seguro:');
   await confirmDialog({ title: result.outcome === 'replayed' ? 'Convite já enviado' : result.outcome === 'retargeted' ? 'Convite atualizado' : 'Convite criado', confirmLabel: 'Pronto', description,
     body: el('input', { class: 'input mono', readonly: true, value: `${location.origin}/provider/invite.html#token=${result.invitationToken}`, 'aria-label': 'Link de convite' }) });
 }

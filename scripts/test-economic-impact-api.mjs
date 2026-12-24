@@ -128,6 +128,9 @@ reset();
   assert.equal(p.methodology, 'economic-impact-read-v1');
   assert.equal(p.calculation.status, 'calculated');
   assert.equal(p.source_status, 'consulted');
+  // O nome da operação acompanha a resposta pela identidade, fora da leitura (e do hash dela).
+  assert.equal(p.operation_names[FAC_CDI], 'CDI');
+  assert.equal(p.exposures.eligible[0].name, undefined);
   // CDI de 0,05% ao dia útil em 252 dias = 13,4246% a.a. (1,0005^252 - 1), independente da janela.
   assert.equal(p.baseline.annual_di_pct, '13.4246');
   assert.equal(p.baseline.series_id, 12);

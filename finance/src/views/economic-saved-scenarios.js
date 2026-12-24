@@ -6,7 +6,7 @@ import { button, emptyState, errorState, linkButton, loading, mutedText, tag } f
 import { basisTag } from './economic-blocks.js';
 import { limitText, scenarioCell } from './economic-combined-scenario.js';
 import { displayPeriod } from '../../../lib/finance/display-period.mjs';
-import { investigationHref } from '../../../lib/finance/economic-mission-copy.mjs';
+import { investigationHref } from '../../../lib/finance/mission-state.mjs';
 import { SAVED_COMPARE_MAX, SAVED_COMPARE_MIN } from '../../../lib/finance/saved-scenarios-copy.mjs';
 
 const BASE_STATUS = {

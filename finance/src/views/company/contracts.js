@@ -8,7 +8,8 @@ import { disclosureHead, pill, tag, button, emptyState, toast, confirmDialog, mu
 import { memberName } from '../shared/people.js';
 import { lazyDocuments } from '../shared/documents.js';
 import { CONTRACT_CATEGORIES } from '../../../../lib/finance/contract-terms.mjs';
-import { loadEntities, entityContextSelect, inContext, contractEntityControl, entityName } from '../entities.js';
+import { loadEntities, entityContextSelect, inContext, entityName } from '../entities.js';
+import { contractEntityControl } from '../entity-forms.js';
 import { mods, need } from './capabilities.js';
 import { renewalButton } from '../contract-center/renewal.js';
 import { contractExceptions, CONTRACT_EXCEPTIONS, readPortfolioFilters, writePortfolioFilters, PORTFOLIO_FILTERS, filterContracts, exceptionCounts, institutionSummary } from '../../../../lib/finance/contract-portfolio.mjs';
@@ -58,7 +59,7 @@ function contractNextAction(contract) {
   if (contract.ends_on && !stage.noticeKnown && stage.stage !== 'expired') return { tone: 'warning', icon: 'alert', short: 'Completar o aviso prévio', text: `Aviso prévio não registrado: a data-limite para avisar a não renovação é desconhecida. Confira o documento e registre um aditivo. Vencimento em ${formatDate(contract.ends_on)}.`, cta: stage.stage === 'window' };
   if (contract.status === 'renewing' && stage.stage !== 'past_notice') return { tone: 'info', icon: 'repeat', short: `Comparar propostas até ${formatDate(stage.deadline)}`, text: `Nova concorrência em andamento. Compare as propostas antes do aviso prévio (${formatDate(stage.deadline)}).` };
   if (stage.stage === 'window') return { tone: 'warning', icon: 'alert', short: `Decidir até ${formatDate(stage.deadline)}`, text: `Janela de renovação aberta. Decida até ${formatDate(stage.deadline)} (${relativeDays(stage.deadline)}, prazo do aviso prévio) se renova, renegocia ou troca.`, cta: true };
-  if (stage.stage === 'past_notice') return { tone: 'danger', icon: 'alert', short: `Aviso prévio passou em ${formatDate(stage.deadline)}`, text: `O prazo do aviso prévio passou em ${formatDate(stage.deadline)}. Negocie com o provedor ou prepare a substituição antes do vencimento (${formatDate(contract.ends_on)}).`, cta: true };
+  if (stage.stage === 'past_notice') return { tone: 'danger', icon: 'alert', short: `Aviso prévio passou em ${formatDate(stage.deadline)}`, text: `O prazo do aviso prévio passou em ${formatDate(stage.deadline)}. Negocie com a instituição ou prepare a substituição antes do vencimento (${formatDate(contract.ends_on)}).`, cta: true };
   if (stage.stage === 'expired') return { tone: 'neutral', icon: 'clock', short: 'Atualizar a situação', text: 'Vigência encerrada. Atualize o status do contrato.' };
   return { tone: 'success', icon: 'checkCircle', short: `Decisão abre em ${formatDate(stage.opensAt)}`, text: `Nada a fazer agora. A janela de decisão abre ${relativeDays(stage.opensAt)} (${formatDate(stage.opensAt)}).` };
 }
@@ -128,8 +129,8 @@ export async function contracts(ctx) {
     const missing = contractExceptions(contract, todayIso()).filter((key) => !['window', 'past_notice'].includes(key));
     const node = el('article', { class: 'contract-row', id: `contract-${contract.id}`, tabindex: '-1', dataset: { entity: 'contract', id: contract.id } }, [
       el('div', { class: 'contract-row-main' }, [
-        el('h2', { class: 'contract-row-title' }, el('button', { type: 'button', class: 'contract-row-open', 'aria-expanded': 'false', onclick: () => swap(node, card(contract)) }, [icon('chevronRight', { size: 14 }), textSpan(contract.title || `${contract.provider_name || 'Provedor'}, ${kind.toLocaleLowerCase('pt-BR')}`)])),
-        el('p', { class: 'contract-row-meta', text: [contract.title ? contract.provider_name || 'Provedor' : null, kind, entities.rows.length ? entityName(entities, contract.legal_entity_id) : null].filter(Boolean).join(' · ') })]),
+        el('h2', { class: 'contract-row-title' }, el('button', { type: 'button', class: 'contract-row-open', 'aria-expanded': 'false', onclick: () => swap(node, card(contract)) }, [icon('chevronRight', { size: 14 }), textSpan(contract.title || `${contract.provider_name || 'Instituição'}, ${kind.toLocaleLowerCase('pt-BR')}`)])),
+        el('p', { class: 'contract-row-meta', text: [contract.title ? contract.provider_name || 'Instituição' : null, kind, entities.rows.length ? entityName(entities, contract.legal_entity_id) : null].filter(Boolean).join(' · ') })]),
       el('p', { class: 'contract-row-when' }, [el('span', { class: 'contract-row-date', text: contract.ends_on ? formatDate(contract.ends_on) : 'Sem vencimento' }), contractDays(contract)]),
       el('p', { class: `contract-row-next tone-${next.tone}` }, [icon(next.icon, { size: 14 }), el('span', { class: 'contract-row-text' }, [textSpan(next.short), missing.length ? el('span', { class: 'muted small', text: missing.length === 1 ? CONTRACT_EXCEPTIONS[missing[0]].label : `${missing.length} pendências no registro` }) : null])]),
       el('div', { class: 'contract-row-actions' }, [pill(CONTRACT_STATUS[contract.status]), ['warning', 'danger', 'info'].includes(next.tone) ? renewalButton(ctx, contract, { short: true }) : null])
@@ -148,7 +149,7 @@ export async function contracts(ctx) {
       el('header', { class: 'contract-head' }, [
         el('div', {}, [
           el('p', { class: 'contract-kicker', text: `${CONTRACT_CATEGORIES[contract.product] || productLabel(contract.product)}${source ? ` · ${source.title}` : contract.title ? ` · ${contract.title}` : ''}` }),
-          el('h2', { class: 'contract-title', text: contract.provider_name || 'Provedor' }),
+          el('h2', { class: 'contract-title', text: contract.provider_name || 'Instituição' }),
           entities.rows.length ? el('p', { class: 'contract-entity', 'aria-label': `Entidade: ${entityName(entities, contract.legal_entity_id)}` }, contractEntityControl(ctx, entities, contract)) : null
         ]),
         el('div', { class: 'contract-status' }, [pill(CONTRACT_STATUS[contract.status]), contractDays(contract),

@@ -97,7 +97,7 @@ test('sem chave de cifragem no ambiente, a tela avisa em vez de falhar em silên
 
 test('quem não é admin não vê a seção de integrações', async ({ page }) => {
   await mockSession(page, { role: 'finance_manager' });
-  await page.goto('/finance/settings.html');
+  await page.goto('/finance/settings.html#integracoes');
   await expect(page.getByRole('heading', { name: 'Seu nome e cargo' })).toBeVisible();
   await expect(page.locator('#integracoes')).toHaveCount(0);
 });
@@ -111,4 +111,23 @@ test('ERP hub: conectores aparecem como suporte planejado, sem pedir credencial 
   await expect(hub.locator('.erp-row').filter({ hasText: 'SAP S/4HANA' })).toContainText('Suporte planejado · sem conector');
   await expect(hub.locator('input, textarea, select')).toHaveCount(0);
   for (const banned of [/conectado/i, /sincronizad/i]) await expect(hub.getByText(banned)).toHaveCount(0);
+});
+
+test('configurações por assunto: o endereço da seção abre o assunto dela e o que foi digitado fica', async ({ page }) => {
+  await mockSession(page);
+  await page.goto('/finance/settings.html');
+  const nav = page.getByRole('navigation', { name: 'Assuntos de configuração' });
+  await expect(nav.getByRole('link', { name: 'Minha conta' })).toHaveAttribute('aria-current', 'true');
+  await expect(page.locator('#integracoes')).toHaveCount(0);
+  await page.locator('#member-profile-form input[name=title]').fill('Diretora');
+  await nav.getByRole('link', { name: 'Integrações e acesso' }).click();
+  await expect(page.locator('#integracoes')).toBeVisible();
+  await expect(page.locator('#voce')).toBeHidden();
+  await page.goBack();
+  await expect(page.locator('#voce')).toBeVisible();
+  await expect(page.locator('#member-profile-form input[name=title]')).toHaveValue('Diretora');
+  await page.goto('/finance/settings.html#equipe');
+  await expect(page.locator('#equipe')).toBeInViewport();
+  await expect(nav.getByRole('link', { name: 'Empresa e equipe' })).toHaveAttribute('aria-current', 'true');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });

@@ -275,7 +275,7 @@ test('linha de base sem um dia útil: nomeia o dia, não diz que falta exposiç�
   await main.getByRole('button',{name:/^Declarar .+ como feriado e recalcular$/}).click();
   await expect(main.getByText('Cálculo feito')).toBeVisible();
   expect(posts.at(-1).body.holidays).toBe('2026-11-20');
-  await expect(page.locator('input[name="holidays"]').first()).toHaveValue('2026-11-20');
+  await expect(page.locator('input[name="holidays"]').first()).toHaveValue('20/11/2026');
   await expect(main.getByText('(choque de 1 p.p.)',{exact:false})).toBeVisible();
   expect(await main.innerText()).not.toMatch(/1\.0000/);
 });
@@ -287,9 +287,9 @@ test('feriados bancários nacionais entram no campo só pelo botão, visíveis e
   await expect(field).toHaveValue('nenhum');
   await page.locator('input[name="as_of"]').fill('2026-12-21');
   await page.getByRole('button',{name:'Usar feriados bancários nacionais'}).click();
-  await expect(field).toHaveValue(/2026-11-20/);
-  await expect(field).toHaveValue(/2026-02-16, 2026-02-17/);
-  await expect(field).not.toHaveValue(/2026-12-25/);
+  await expect(field).toHaveValue(/20\/11\/2026/);
+  await expect(field).toHaveValue(/16\/02\/2026, 17\/02\/2026/);
+  await expect(field).not.toHaveValue(/25\/12\/2026/);
   await page.getByRole('button',{name:'Calcular impacto'}).click();
   await expect(page.locator('#main').getByText('Cálculo feito')).toBeVisible();
   expect(posts.at(-1).body.holidays.split(',')).toContain('2026-11-20');
@@ -825,10 +825,11 @@ test('alternativas: cenário guardado volta ao formulário na aba certa, sem cal
 });
 
 test('rastreia o impacto do CDI até operação, versão e contrato sem nova simulação', async ({ page }) => {
-  const posts = await setup(page, { responder: () => calculated });
+  const posts = await setup(page, { responder: () => ({ ...calculated, operation_names: { [FAC]: 'Capital de giro Banco Atlas' } }) });
   await openImpact(page);
   await page.getByRole('button', { name: 'Calcular impacto' }).click();
   const trace = page.getByRole('table', { name: 'Exposições elegíveis' }).locator('details');
+  await expect(trace.locator('summary')).toHaveText('Capital de giro Banco Atlas · conferir origem');
   await trace.locator('summary').click();
   await expect(trace).toContainText('Versão do contrato no corte: 2');
   await expect(trace).toContainText(/Juros: R\$\s*9\.000,00 · Principal: R\$\s*1\.000,00/);

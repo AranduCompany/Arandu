@@ -10,10 +10,8 @@ import { economicEntitySelect, loadEntities, entityName } from './entities.js';
 import { missionPanel } from './economic-missions.js';
 import { scenarioJourneyPanel } from './economic-scenario-journey.js';
 import { scenarioFactorsPanel } from './economic-scenarios.js';
-import { savedScenariosPanel } from './economic-saved-scenarios.js';
-import { debtAlternativesPanel } from './debt-alternatives.js';
-import { liquidityPlanPanel } from './liquidity-plan.js';
-import { canPropose } from '../../../lib/finance/economic-mission-copy.mjs';
+import { lazyPanel } from './shared/lazy.js';
+import { canPropose } from '../../../lib/finance/mission-state.mjs';
 import {
   IMPACT_BOUNDARY, CALCULATION_COPY, PREMISE_SYSTEMS, baselineReasonText, exposureReasonText, covenantReasonText,
   premiseFromForm, shockFromForm, shockListFromForm, windowFromForm, holidaysText, brl, ratePercent, coveragePercent, ppText, mergeHolidays,
@@ -78,7 +76,7 @@ export async function economicImpact(ctx) {
   const asOf = input({ type: 'date', name: 'as_of', max: todayIso(), value: todayIso(), required: true });
   const shock = input({ type: 'text', name: 'shock_pp', inputmode: 'decimal', value: DEFAULT_SHOCK, placeholder: 'Ex.: 1 ou 0,5' });
   const windowDays = input({ type: 'number', name: 'window_business_days', min: '5', max: '252', step: '1', value: String(DEFAULT_WINDOW) });
-  const holidays = input({ type: 'text', name: 'holidays', value: 'nenhum', placeholder: 'nenhum, ou AAAA-MM-DD separadas por vírgula' });
+  const holidays = input({ type: 'text', name: 'holidays', value: 'nenhum', placeholder: 'nenhum, ou DD/MM/AAAA separadas por vírgula' });
   const message = el('p', { id: 'impact-message', class: 'field-error', role: 'alert', hidden: true });
   // Declaração explícita: preenche o campo com os feriados bancários nacionais do último ano até o corte (janela de
   // até 252 dias úteis). Nada é presumido: o texto fica visível e editável antes de calcular.
@@ -233,16 +231,17 @@ export async function economicImpact(ctx) {
   }
   const factorsPanel = scenarioFactorsPanel(ctx, {
     entityLabel: (id) => entityName(entities, id), canWrite: () => canPropose(ctx.viewer?.role),
-    onSaved: () => saved.refresh(true), openSaved: () => workbench.select('guardados', { focus: true }), scope: sharedScope
+    onSaved: () => { if (savedOpen) saved.refresh(true); }, openSaved: () => workbench.select('guardados', { focus: true }), scope: sharedScope
   });
-  const alternatives = debtAlternativesPanel(ctx, {
+  // Estas três abas baixam o próprio código quando abertas; o resto da tela não espera por elas.
+  const alternatives = lazyPanel(() => import('./debt-alternatives.js').then((m) => m.debtAlternativesPanel(ctx, {
     entityLabel: (id) => entityName(entities, id), canWrite: () => canPropose(ctx.viewer?.role), scope: sharedScope, saveRow: factorsPanel.saveRow,
     declareSchedule: () => { workbench.select('juros', { focus: true }); if (!lastScope || lastScope.entity !== entitySelect.value) calculate(); }
-  });
-  const liquidity = liquidityPlanPanel(ctx, {
+  })), ['refresh', 'open', 'reopen']);
+  const liquidity = lazyPanel(() => import('./liquidity-plan.js').then((m) => m.liquidityPlanPanel(ctx, {
     entityLabel: (id) => entityName(entities, id), canWrite: () => canPropose(ctx.viewer?.role), scope: sharedScope, saveRow: factorsPanel.saveRow,
     openAlternatives: () => workbench.select('alternativas', { focus: true })
-  });
+  })), ['refresh', 'reopen']);
   let alternativesOpen = false, liquidityOpen = false;
   // Cada tipo de cenário volta para a aba que sabe editá-lo.
   const OWN_TAB = { alternatives: ['alternativas', alternatives], liquidity: ['liquidez', liquidity] };
@@ -254,10 +253,10 @@ export async function economicImpact(ctx) {
     if (tab !== 'liquidez') panel.reopen(item);
   };
   // Cenários guardados da entidade: comparar lado a lado e levar as hipóteses de volta ao formulário.
-  const saved = savedScenariosPanel(ctx, {
+  const saved = lazyPanel(() => import('./economic-saved-scenarios.js').then((m) => m.savedScenariosPanel(ctx, {
     entity: () => entitySelect.value, start: () => workbench.select('fatores', { focus: true }),
     reopen: reopenSaved
-  });
+  })), ['refresh']);
   let savedOpen = false;
   entitySelect.addEventListener('change', () => { factorsPanel.refresh(); if (savedOpen) saved.refresh(); if (alternativesOpen) alternatives.refresh(); if (liquidityOpen) liquidity.refresh(); });
   asOf.addEventListener('change', () => { factorsPanel.refresh(); if (alternativesOpen) alternatives.refresh(); if (liquidityOpen) liquidity.refresh(); });
@@ -363,14 +362,15 @@ export async function economicImpact(ctx) {
 
   function exposuresCard(result) {
     const e = result.exposures || { eligible: [], incomplete: [], excluded: [], counts: { eligible: 0, incomplete: 0, excluded: 0 } };
-    const label = (index) => `Exposição ${index + 1}`;
+    // O nome vem do servidor pela identidade da operação. Sem nome cadastrado, a posição na lista.
+    const label = (row, index) => result.operation_names?.[row.facility_id] || `Exposição ${index + 1}`;
     // Only follow identities returned by the engine. Never associate exposures by position or title.
     function trace(row, index, calculated = false) {
       const operation = recordPage('operacao', row.facility_id);
       const contract = recordPage('contrato', row.contract_id);
       const effect = calculated && result.calculation?.status === 'calculated' ? row.impact : null;
       return el('details', { class: 'eco-details' }, [
-        el('summary', { text: label(index) + ' · conferir origem' }),
+        el('summary', { text: label(row, index) + ' · conferir origem' }),
         effect ? mutedText('Variação estimada no horizonte do cenário, em relação à base. Juros: ' +
           brl(effect.delta_interest) + ' · Principal: ' + brl(effect.delta_principal)) :
           mutedText('Sem impacto quantificado nesta leitura.'),
@@ -386,8 +386,8 @@ export async function economicImpact(ctx) {
     body.push(el('p', { class: 'muted small', text: `Elegíveis: ${e.counts.eligible} · incompletas: ${e.counts.incomplete} · excluídas: ${e.counts.excluded}. Ausência de dado não vira zero.` }));
 
     if (e.eligible.length) {
-      body.push(table(['Exposição', 'Saldo registrado', 'Diferença nas parcelas', 'Prazo', 'Origem das premissas'], e.eligible.map((row, index) => [
-        [trace(row, index, true), { 'data-label': 'Exposição' }],
+      body.push(table(['Operação', 'Saldo registrado', 'Diferença nas parcelas', 'Prazo', 'Origem das premissas'], e.eligible.map((row, index) => [
+        [trace(row, index, true), { 'data-label': 'Operação' }],
         [brl(row.outstanding), { 'data-label': 'Saldo' }],
         [brl(row.impact?.delta_installments), { 'data-label': 'Diferença' }],
         [row.impact ? `${row.impact.horizon_months} meses` : 'Não informado', { 'data-label': 'Prazo' }],
@@ -406,7 +406,7 @@ export async function economicImpact(ctx) {
         trace(row, e.eligible.length + index),
         textSpan(` · ${exposureReasonText(row.reason)}`)
       ]))));
-      const pending = e.incomplete.map((row, index) => ({ row, name: label(e.eligible.length + index) })).filter((item) => item.row.reason === 'schedule_premises_missing');
+      const pending = e.incomplete.map((row, index) => ({ row, name: label(row, e.eligible.length + index) })).filter((item) => item.row.reason === 'schedule_premises_missing');
       if (pending.length) body.push(premiseForm(pending));
     }
 
@@ -440,7 +440,7 @@ export async function economicImpact(ctx) {
           field({ label: 'Início do cronograma', control: start }),
           field({ label: 'Prazo (meses)', control: term }),
           field({ label: 'Sistema', control: system }),
-          field({ label: 'Feriados', control: holidaysField, hint: 'nenhum, ou datas AAAA-MM-DD' }),
+          field({ label: 'Feriados', control: holidaysField, hint: 'nenhum, ou datas DD/MM/AAAA separadas por vírgula' }),
           field({ label: 'Fonte da premissa', control: source, className: 'impact-wide' })
         ])
       ]);
@@ -555,7 +555,7 @@ export async function economicImpact(ctx) {
       } else if (settings?.enabled) body.push(mutedText('Aguardando coleta após a autorização.'));
       if (entities.canAdmin) {
         const amount = input({ name: 'di_limit', inputmode: 'decimal', value: settings?.enabled ? (settings.cents / 100).toFixed(2).replace('.', ',') : '' });
-        const calendar = input({ name: 'di_calendar', value: settings?.calendar ?? '', placeholder: 'AAAA-MM-DD, … ou nenhum' });
+        const calendar = input({ name: 'di_calendar', value: settings?.calendar ? mergeHolidays(settings.calendar) : '', placeholder: 'DD/MM/AAAA, … ou nenhum' });
         const notice = el('p', { role: 'alert', class: 'field-error' });
         const save = button('Autorizar monitoramento', { type: 'submit', variant: 'primary' });
         const pause = button('Pausar monitoramento', { type: 'button' });
@@ -572,10 +572,12 @@ export async function economicImpact(ctx) {
             notice.textContent = 'Informe um limite positivo com até dois decimais e os feriados ou “nenhum”.';
             return;
           }
+          const declared = holidaysText(calendar.value);
+          if (enabled && !declared.ok) { notice.textContent = declared.error; return; }
           save.disabled = pause.disabled = true;
           try {
             await ctx.send(route, { enabled, version: policy?.id ?? null,
-              ...(enabled ? { threshold_cents: cents, calendar: calendar.value.trim() } : {}) });
+              ...(enabled ? { threshold_cents: cents, calendar: declared.value } : {}) });
             if (request === generation) await loadMonitor();
           } catch {
             notice.textContent = 'Não foi possível atualizar. Confira as permissões e recarregue a página.';

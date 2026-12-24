@@ -3,7 +3,7 @@
 import { pluralText } from '../../../lib/finance/display-text.mjs';
 import { el, formatDate, moneyIn } from '../core.js';
 import { mutedText, tag } from '../ui.js';
-import { alternativeLabel } from '../../../lib/finance/economic-mission-copy.mjs';
+import { alternativeLabel } from '../../../lib/finance/mission-state.mjs';
 import { missionTrail } from '../../../lib/finance/resolution-trail.mjs';
 import { trailNode } from './resolution-trail.js';
 

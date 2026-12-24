@@ -1,5 +1,5 @@
 // Manual sources have no connected state. All writes stay in the original importers.
-import { el, formatDateTime } from '../core.js';
+import { el, formatDateTime, textStrong } from '../core.js';
 import { button, field, linkButton, loading, mutedText, errorState } from '../ui.js';
 import { openFeeImport } from './fee-import.js';
 
@@ -53,12 +53,14 @@ export function fileSources(ctx) {
       slot.replaceChildren(errorState({ title: 'Contratos indisponíveis', error, onRetry: () => contracts(after) }));
     }
   }
-  slot.append(button('Consultar contratos e recibos', { onClick: () => contracts() }));
   return el('section', { class: 'stack-sm', 'aria-label': 'Fontes por arquivo' }, [
     el('h3', { text: 'Importações manuais · CSV e XLSX' }),
     mutedText('Sem sincronização automática. Confira o mapeamento e os erros na prévia antes de confirmar.'),
-    ...sources.map(([label, action, hint]) => el('div', { class: 'stack-xs' }, [
-      linkButton(label, ctx.href('/finance/portfolio.html?acao=' + action)), mutedText(hint)])),
-    el('h4', { text: 'Tarifas por contrato' }), slot
+    el('ul', { class: 'source-rows', role: 'list' }, [
+      ...sources.map(([label, action, hint]) => el('li', {}, [
+        el('div', {}, [textStrong(label), mutedText(hint)]), linkButton('Importar', ctx.href('/finance/portfolio.html?acao=' + action), { size: 'sm', attrs: { 'aria-label': `Importar ${label.toLowerCase()}` } })])),
+      el('li', {}, [el('div', {}, [textStrong('Tarifas por contrato'), mutedText('Escolher o contrato, importar as cobranças e consultar os recibos já gravados.')]),
+        button('Consultar contratos e recibos', { size: 'sm', onClick: () => contracts() })])
+    ]), slot
   ]);
 }

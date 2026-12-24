@@ -254,7 +254,13 @@ function setHeader({ title = null, subtitle = null, crumbs = null, meta = null, 
   const lede = head.querySelector('.lede');
   if (lede) { lede.textContent = subtitle || ''; lede.hidden = !subtitle; }
   head.querySelector('.page-meta')?.replaceChildren(...(meta || []).filter(Boolean));
-  head.querySelector('.page-actions')?.replaceChildren(...(actions || []).filter(Boolean));
+  // Seletor de recorte à parte dos botões: no celular ele ocupa a linha e os botões seguem numa faixa única, com a ação
+  // principal na frente. No computador a faixa não existe como caixa e tudo fica lado a lado.
+  const parts = (actions || []).filter(Boolean);
+  const scope = parts.filter((node) => node.matches?.('select')), rest = parts.filter((node) => !scope.includes(node));
+  if (matchMedia('(max-width:759px)').matches) rest.sort((a, b) => Number(b.matches?.('.btn-primary') ?? false) - Number(a.matches?.('.btn-primary') ?? false));
+  head.querySelector('.page-actions')?.replaceChildren(...scope, ...(rest.length ? [el('div', { class: 'page-strip' }, rest)] : []));
+  head.removeAttribute('data-reserve');
   const crumbsNode = document.querySelector('#breadcrumbs');
   if (crumbsNode) {
     crumbsNode.replaceChildren();

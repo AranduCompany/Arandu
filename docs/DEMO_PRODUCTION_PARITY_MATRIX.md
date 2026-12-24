@@ -18,13 +18,13 @@ A Demo canônica (`ARANDU_ENV=demo`) é o mesmo build da `main` ligado a um Supa
 | WRK-APPROVALS | Aprovações sequenciais | `/finance/approvals.html` | `approvals`, `approvals/request` | “Aprovação pendente na etapa da CFO”; “Aprovações concluídas” | `PARITY_VERIFIED` | — |
 | WRK-NOTIFY | Notificações | `/finance/notifications.html` | `notifications` | “CFO com aprovação pendente nos avisos”; “Tesouraria com avisos não lidos” | `PARITY_VERIFIED` | — |
 | SRC-RFQS | Solicitações (lista e estados) | `/finance/rfqs.html` | `rfqs` | “RFQ ” | `PARITY_VERIFIED` | — |
-| SRC-NEW | Nova solicitação por objetivo, com Passport | `/finance/new-rfq.html` | `rfqs`, `rfq-passport` | “RFQ de crédito com fotografia do Passport” | `PARITY_VERIFIED` | — |
+| SRC-NEW | Nova solicitação por objetivo, com perfil financeiro | `/finance/new-rfq.html` | `rfqs`, `rfq-passport` | “RFQ de crédito com fotografia do Passport” | `PARITY_VERIFIED` | — |
 | SRC-RFQ | Detalhe da solicitação: convites, propostas, comentários | `/finance/rfq.html` | `rfqs`, `invites/send`, `comments` | “RFQ ”; “Comentários na negociação de crédito” | `PARITY_VERIFIED` | — |
 | SRC-COMPARE | Comparação financeira com pesos do comprador | `/finance/rfq.html` | `comparison` | “Comparação ponderada da adquirência”; “Comparação de crédito com CET ausente, premissas distintas e estimativa recusada” | `PARITY_VERIFIED` | — |
 | SRC-DECISION | Decisão registrada com justificativa | `/finance/rfq.html` | `decisions` | “Decisões com justificativa” | `PARITY_VERIFIED` | — |
 | SRC-PROPOSALS | Propostas recebidas e versões | `/finance/proposals.html` | `proposals` | “RFQ ”; “Portal do provedor (Lumina Pay) com histórico” | `PARITY_VERIFIED` | — |
 | SRC-EXTRACT | Documentos e fatos extraídos com proveniência | `/finance/extractions.html` | `extractions/start`, `extractions/review` | “Documento lido com fatos e proveniência” | `PARITY_VERIFIED` | — |
-| SRC-IMPL | Implantação pós-award | `/finance/implementations.html` | `implementations/open`, `implementations/milestone` | “Implantação pós-award em andamento com bloqueio” | `PARITY_VERIFIED` | — |
+| SRC-IMPL | Implantação dos contratos | `/finance/implementations.html` | `implementations/open`, `implementations/milestone` | “Implantação pós-award em andamento com bloqueio” | `PARITY_VERIFIED` | — |
 | PRT-CONTRACTS | Contratos e renovações | `/finance/contracts.html` | `contracts`, `contract-terms`, `contract-fact-suggestions`, `contract-operations` | “Contrato de adquirência vigente”; “Contrato de crédito em janela de renovação”; “Marco de renovação D-90 registrado pelo cron” | `PARITY_VERIFIED` | — |
 | PRT-DEBT | Dívida, limites, garantias e saldos | `/finance/portfolio.html` | `facilities`, `facility-balances`, `facility-imports`, `facility-payments`, `portfolio`, `schedule-imports` | “Portfolio com limite, uso e saldo documentados” | `PARITY_VERIFIED` | — |
 | PRT-COVENANTS | Covenants e obrigações | `/finance/covenants.html` | `covenants/open` | “Covenants: conforme, aguardando dados e waiver” | `PARITY_VERIFIED` | — |
@@ -43,9 +43,9 @@ A Demo canônica (`ARANDU_ENV=demo`) é o mesmo build da `main` ligado a um Supa
 | PRT-VALUE | Valor e savings com metodologia | `/finance/value.html` | `value` | “Valor de procurement com metodologia e registro sem cálculo” | `PARITY_VERIFIED` | — |
 | PRT-OPPS | Oportunidades por regra da empresa | `/finance/opportunities.html` | `opportunities/rules`, `signals` | “Oportunidades detectadas pelas regras da empresa” | `PARITY_VERIFIED` | — |
 | REL-INSTITUTIONS | Instituições e relacionamento contextual (#161, #164) | `/finance/providers.html` | `providers`, `provider-relationship` | “Relacionamento do Atlas com contrato, facility e saldo”; “Instituição sem contrato com histórico de convites” | `PARITY_VERIFIED` | — |
-| REL-QUALIFY | Qualificação de provedores | `/finance/qualifications.html` | `qualifications/open`, `qualifications/requirement`, `qualifications/transition` | “Qualificação do Atlas aguardando decisão humana” | `PARITY_VERIFIED` | — |
-| REL-PERF | Performance do provedor | `/finance/performance.html` | `performance/open`, `performance/dimension` | “Performance do provedor com período aberto” | `PARITY_VERIFIED` | — |
-| GOV-PASSPORT | Financial Passport | `/finance/passport.html` | `profile`, `profile/confirm` | “Passport com cobertura e campo a revisar” | `PARITY_VERIFIED` | — |
+| REL-QUALIFY | Qualificação de instituições | `/finance/qualifications.html` | `qualifications/open`, `qualifications/requirement`, `qualifications/transition` | “Qualificação do Atlas aguardando decisão humana” | `PARITY_VERIFIED` | — |
+| REL-PERF | Performance da instituição | `/finance/performance.html` | `performance/open`, `performance/dimension` | “Performance do provedor com período aberto” | `PARITY_VERIFIED` | — |
+| GOV-PASSPORT | Perfil financeiro (Financial Passport) | `/finance/passport.html` | `profile`, `profile/confirm` | “Passport com cobertura e campo a revisar” | `PARITY_VERIFIED` | — |
 | GOV-OPS | Console operacional | `/finance/ops.html` | `ops` | Mostra a saúde real de jobs e outbox do próprio ambiente; não há dado de negócio a semear | `PARITY_VERIFIED` | — |
 | GOV-BOUNDS | Limites do produto | `/finance/boundaries.html` | — | Página estática e idêntica nos dois ambientes | `PARITY_VERIFIED` | — |
 | PRV-HOME | Portal do provedor: início e oportunidades | `/provider/index.html`<br>`/provider/rfqs.html` | `assignments` | “Portal do provedor (Lumina Pay) com histórico”; “Provedor não vê concorrentes” | `PARITY_VERIFIED` | — |

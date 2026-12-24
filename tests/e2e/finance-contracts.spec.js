@@ -143,7 +143,7 @@ test('termos: valores confirmados em documentos preenchem só campos vazios, com
   await expect(facts).toContainText('3 valores confirmados');
   await expect(facts).toContainText('Taxa (% a.a.): valores diferentes (14,1 × 14,4)');
   await facts.getByRole('button', { name: 'Preencher campos vazios' }).click();
-  await expect(facts.getByRole('status')).toContainText('2 campos preenchidos com a origem indicada. 1 mantido(s) como você digitou. Revise antes de gravar.');
+  await expect(facts.getByRole('status')).toContainText('2 campos preenchidos com a origem indicada. 1 mantido como você digitou. Revise antes de gravar.');
   await expect(panel.getByLabel('Limite contratado')).toHaveValue('6000000');
   await expect(panel.getByLabel('Spread (% a.a.)')).toHaveValue('2.1');
   await expect(panel.getByText(/Do documento "Contrato assinado DEMO", pág\. 3, confirmado em/).first()).toBeVisible();
@@ -1015,6 +1015,24 @@ test('tarefas abertas agrupadas por urgência: vencidas, próximos 7 dias, mais 
   await expect(page.getByRole('region', { name: 'Sem prazo' }).locator('.task-item')).toHaveText([/Sem data/]);
   // A contagem do filtro continua sendo a do que foi carregado, não a dos grupos.
   await expect(page.locator('.task-toolbar [role=status]')).toHaveText('4 tarefas carregadas · todas deste filtro');
+  await noHorizontalOverflow(page);
+});
+
+test('tarefas distantes: o mês tem grupo próprio e uma cauda longa começa recolhida, sem esconder a contagem', async ({ page }) => {
+  const day = (offset) => { const d = new Date(); d.setDate(d.getDate() + offset); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+  await mockSession(page);
+  await taskServer(page, { initial: [
+    { ...OPEN_TASK, id: '00000000-0000-4000-8000-0000000000e1', title: 'Deste mês', due_on: day(20) },
+    ...Array.from({ length: 7 }, (_, i) => ({ ...OPEN_TASK, id: `00000000-0000-4000-8000-0000000000d${i}`, title: `Distante ${i}`, due_on: day(50 + i) }))
+  ] });
+  await page.goto('/finance/tasks.html');
+  const groups = page.locator('.task-group');
+  await expect(groups.locator('.notice-group-title')).toHaveText(['Próximos 30 dias · 1', 'Mais adiante · 7']);
+  await expect(page.locator('.task-item').filter({ hasText: 'Deste mês' })).toBeVisible();
+  await expect(page.locator('.task-item').filter({ hasText: 'Distante 0' })).toBeHidden();
+  await page.getByText('Mais adiante · 7').click();
+  await expect(page.locator('.task-item').filter({ hasText: 'Distante' })).toHaveCount(7);
+  await expect(page.locator('.task-item').filter({ hasText: 'Distante 6' })).toBeVisible();
   await noHorizontalOverflow(page);
 });
 

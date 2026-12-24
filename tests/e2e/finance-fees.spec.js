@@ -46,7 +46,13 @@ test('tarifas por moeda, comparação segura, filtros no servidor e detalhe rast
   await expect(page.getByRole('heading', { name: 'Tarifas bancárias', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Tarifas · BRL' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Tarifas · USD' })).toBeVisible();
-  await expect(page.getByText('1 acima da referência contratada', { exact: false })).toBeVisible();
+  const brl = page.locator('.ledger-card', { has: page.getByRole('heading', { name: 'Tarifas · BRL' }) });
+  await expect(brl.locator('.ledger-metric', { hasText: 'Acima da referência' })).toContainText(/R\$\s?20,00.*1 cobrança/);
+  await expect(brl.getByText('Fora da comparação: 1 cobrança sem referência contratada.')).toBeVisible();
+  // Resumo antes, registros no meio e as versões contratadas depois da tabela.
+  await expect(page.getByRole('row', { name: /TED/ }).first()).toContainText('Contrato tarifas');
+  const order = await page.evaluate(() => [...document.querySelectorAll('.ledger-card .card-title, .ledger-table')].map((node) => node.textContent.slice(0, 20)));
+  expect(order.at(-1)).toBe('Tarifas contratadas');
   await expect(page.getByText(/Cobertura: 1\/2 tarifas contratadas/)).toBeVisible();
   await expect(page.getByRole('cell', { name: /Não comparável: Moeda diferente da contratada/ })).toBeVisible();
   await expect(page.getByText(/v2 desde 01\/07\/2025 \(contrato v2\)/)).toBeVisible();
@@ -58,9 +64,10 @@ test('tarifas por moeda, comparação segura, filtros no servidor e detalhe rast
   expect(calls.filter((c) => c.path === 'fees').at(-1).query.category).toBe('transfers');
   await page.getByRole('button', { name: 'Detalhe' }).first().click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByText(/Referência: tarifa v1 \(contrato v1\)/)).toBeVisible();
-  await expect(dialog.getByText(/Fórmula v1: observed_amount - contracted_reference/)).toBeVisible();
-  await expect(dialog.getByText(/Fonte: Extrato bancário · STATEMENT-03/)).toBeVisible();
+  await expect(dialog.getByText(/^Tarifa v1, contrato v1/)).toBeVisible();
+  await expect(dialog.getByText(/^Observado menos contratado, em centavos/)).toBeVisible();
+  await expect(dialog.getByText(/^Extrato bancário: STATEMENT-03/)).toBeVisible();
+  expect(await dialog.innerText()).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-|\d{4}-\d{2}-\d{2}|undefined|null|_|\{/);
   await expect(dialog.getByText(/Revisão iniciada pela tesouraria/)).toBeVisible();
   for (const banned of [/cobrança indevida/i, /erro do banco/i, /fraude/i]) await expect(page.getByText(banned)).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);

@@ -51,6 +51,20 @@ test('servidor: operação, empresa, investigação, missão e contrato pelo tí
   for (const call of seen) assert.doesNotMatch(call.params.get('select') ?? '', /amount|rate|spread|limit|plan|premises|materiality|note/);
 });
 
+test('servidor: contrato é achado pelo título e pela instituição, com filtro ou sem, e diz os dois', async () => {
+  const rows = [{ id: id(30), title: 'CCB giro 10', ends_on: '2027-05-01', provider: { name: 'Atlas Bank' } }, { id: id(31), title: '', ends_on: null, provider: { name: 'Atlas Bank' } }];
+  const { seen, search } = server({ tables: { fin_providers: [{ id: id(80) }], fin_contracts: rows } });
+  const out = await search('q=atlas&type=contract');
+  assert.deepEqual(out.rows.map((r) => [r.kind, r.title, r.provider, r.detail]), [['contract', 'CCB giro 10', 'Atlas Bank', '2027-05-01'], ['contract', 'Contrato com Atlas Bank', 'Atlas Bank', '']]);
+  assert.deepEqual(seen.map((c) => c.name), ['fin_providers', 'fin_contracts'], 'a função do banco, que só conhece a instituição, não é usada');
+  assert.equal(seen[1].params.get('or'), `(title.ilike."*atlas*",provider_id.in.(${id(80)}))`);
+  for (const call of seen) assert.equal(call.params.get('organization_id'), `eq.${ORG}`);
+  assert.deepEqual((await search('q=atlas')).rows.map((r) => r.title), ['CCB giro 10', 'Contrato com Atlas Bank']);
+  const none = server();
+  await none.search('q=giro&type=contract&offset=20');
+  assert.deepEqual([none.seen[1].params.get('or'), none.seen[1].params.get('offset')], ['(title.ilike."*giro*")', '20'], 'sem instituição com o nome, só o título');
+});
+
 test('servidor: arquivo guardado no Arandu aparece em Documentos, aponta para onde está ligado e vem antes da referência externa', async () => {
   const stored = [{ id: id(70), title: 'CCB assinada', entity_type: 'contract', entity_id: id(30), rfq_id: null }, { id: id(71), title: 'CCB proposta', entity_type: 'proposal', entity_id: id(31), rfq_id: id(32) },
     { id: id(72), title: 'CCB pedido', entity_type: 'rfq', entity_id: id(32), rfq_id: id(32) }, { id: id(73), title: 'CCB cadastro', entity_type: 'profile', entity_id: ORG, rfq_id: null }];

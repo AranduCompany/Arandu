@@ -1,7 +1,7 @@
 // Matriz de comparação e pesos definidos pelo comprador (motor canônico em lib/finance/comparison.mjs).
 // Extraído de views/shared.js (v7.0): dependências específicas, sem barrel.
 
-import { PRODUCTS } from '../../../../lib/finance/products.mjs';
+import { PRODUCTS } from '../../../../lib/finance/product-fields.mjs';
 import { buildComparison, applyUserWeights, USER_WEIGHTS_NOTICE } from '../../../../lib/finance/comparison.mjs';
 import { el, icon, money, fieldValue, formatDateTime, textSpan, textStrong } from '../../core.js';
 import { button, emptyState, errorState, field, mutedText } from '../../ui.js';
@@ -28,7 +28,7 @@ export function comparisonMatrix(rfq, proposals, { currentRevision = rfq.revisio
   const data = model || buildComparison(rfq.product, proposals, rfq.demand, { revision: currentRevision });
   const wrap = el('div', { class: 'comparison' });
   if (!data.columns.length) {
-    wrap.append(emptyState({ title: 'Ainda não há propostas para comparar', text: 'Assim que os provedores convidados enviarem condições, elas aparecem lado a lado aqui.', iconName: 'scale' }));
+    wrap.append(emptyState({ title: 'Ainda não há propostas para comparar', text: 'Assim que as instituições convidadas enviarem condições, elas aparecem lado a lado aqui.', iconName: 'scale' }));
     return wrap;
   }
   const byKey = fieldsByKey(rfq.product);
@@ -51,7 +51,7 @@ export function comparisonMatrix(rfq, proposals, { currentRevision = rfq.revisio
   if (data.context_notices.length) wrap.append(el('details', { class: 'callout callout-warning comparison-context', open: true }, [el('summary', { text: 'Condições que exigem revisão de comparabilidade' }), el('ul', {}, data.context_notices.map(text => el('li', { text }))) ]));
   // Limites técnicos do recorte ficam a um clique, não na primeira leitura.
   wrap.append(el('details', { class: 'comparison-about' }, [el('summary', { text: 'Como ler esta comparação' }),
-    mutedText('Valores são os declarados por cada provedor, na versão indicada no cabeçalho. Campo não informado aparece como "não informado" e conta na cobertura; não é tratado como pior nem como zero. Ausência de evidência não significa verificação. Valores de versões anteriores são consulta histórica; os pesos usam a versão atual. Recorte: até 500 propostas enviadas e não retiradas; histórico de até 2.000 versões.')]));
+    mutedText('Valores são os declarados por cada instituição, na versão indicada no cabeçalho. Campo não informado aparece como "não informado" e conta na cobertura; não é tratado como pior nem como zero. Ausência de evidência não significa verificação. Valores de versões anteriores são consulta histórica; os pesos usam a versão atual. Recorte: até 500 propostas enviadas e não retiradas; histórico de até 2.000 versões.')]));
   const filter = el('select', { 'aria-label': 'Foco da comparação' }, [
     el('option', { value: 'all', text: 'Todas as condições' }), el('option', { value: 'differences', text: 'Somente diferenças' }),
     el('option', { value: 'missing', text: 'Informações pendentes' }), el('option', { value: 'changed', text: 'Alterações de versão' })
@@ -130,7 +130,7 @@ export function comparisonMatrix(rfq, proposals, { currentRevision = rfq.revisio
     return el('details', { class: 'comparison-evidence' }, [el('summary', { text: 'Origem e contexto' }),
       el('p', { text: version?.source === 'buyer_recorded_external'
         ? `Origem: transcrição registrada pela empresa a partir de material externo (não é envio da instituição). Versão: ${version.version ?? 'não informada'}. Registro: ${version.recorded_at ? formatDateTime(version.recorded_at) : 'não informado'}. Recebimento: ${version.received_at ? formatDateTime(version.received_at) : 'não informado'}. Conferência: correspondência da transcrição${version.reviewed_at ? ` em ${formatDateTime(version.reviewed_at)}` : ''}; não é validação nem aceite da instituição. Documento: ${version.document ? (version.document.availability === 'metadata_available' ? 'documento interno vinculado' : 'documento vinculado indisponível') : 'nenhum'}.`
-        : `Origem: ${version?.submitted_at ? 'proposta enviada pelo provedor' : 'não disponível'}. Versão: ${version?.version ?? 'não informada'}. Envio: ${version?.submitted_at ? new Date(version.submitted_at).toLocaleString('pt-BR', { dateStyle: 'medium', timeStyle: 'short' }) : 'não informado'}. Autor: não disponível. Verificação: não verificado. Documento: sem vínculo de evidência por campo.` }),
+        : `Origem: ${version?.submitted_at ? 'proposta enviada pela instituição' : 'não disponível'}. Versão: ${version?.version ?? 'não informada'}. Envio: ${version?.submitted_at ? new Date(version.submitted_at).toLocaleString('pt-BR', { dateStyle: 'medium', timeStyle: 'short' }) : 'não informado'}. Autor: não disponível. Verificação: não verificado. Documento: sem vínculo de evidência por campo.` }),
       el('p', { text: `Metodologia: condição declarada; sem cálculo pelo Arandu. ${DEFINITIONS[row.key] || ''}` }),
       ...row.context_reasons.map(text => el('p', { text })),
       !historical.has(index) && column.changed_keys.includes(row.key) ? el('p', { text: `Versão anterior: ${comparisonValue(byKey[row.key], row.previous_values[index], column.currency) ?? 'não informado'}.` }) : null

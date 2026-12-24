@@ -92,14 +92,14 @@ export function contractContextSection(ctx, contract) {
   loadScopedSignals(ctx, { contractId: contract.id }).then((result) => {
     const renewal = renewalSignal(contract);
     const items = [...(renewal ? [renewal] : []), ...result.items].sort((a, b) => a.rank - b.rank || (a.due ?? 9999) - (b.due ?? 9999));
-    box.replaceChildren(
+    box.replaceChildren(...[
       el('section', { class: 'cc-section', 'aria-labelledby': `next-${contract.id}` }, [
         el('h3', { id: `next-${contract.id}`, text: 'Próximas ações deste contrato' }), ...sourceNotes(result),
         items.length ? el('ul', { class: 'milestone-list', role: 'list' }, items.map((item) => signalRow(ctx, item)))
           : mutedText(result.failed.length ? 'As demais fontes não indicam ação agora.' : `Nenhuma renovação, compromisso comercial nos próximos ${HORIZON} dias ou revisão de tarifa pendente.`)
       ]),
       result.failed.includes('Tarifas') || result.unavailable.includes('Tarifas') ? null : reconciliationBlock(ctx, result, { contractId: contract.id })
-    );
+    ].filter(Boolean));
   });
   return box;
 }
@@ -118,10 +118,10 @@ export function providerContextSection(ctx, provider) {
     const obligations = el('div');
     import('./contract-center/obligations.js').then((m) => { if (obligations.isConnected) obligations.replaceWith(m.providerObligationsSection(ctx, provider)); }).catch(() => obligations.remove());
     box.after(obligations);
-    box.replaceChildren(el('h3', { id: 'rel-signals-title', text: 'Agenda comercial e tarifas desta instituição' }), copilot, ...sourceNotes(result),
+    box.replaceChildren(...[el('h3', { id: 'rel-signals-title', text: 'Agenda comercial e tarifas desta instituição' }), copilot, ...sourceNotes(result),
       result.items.length ? el('ul', { class: 'milestone-list', role: 'list' }, result.items.map((item) => signalRow(ctx, item, { local: true })))
         : mutedText(`Nenhum compromisso ou processo comercial nos próximos ${HORIZON} dias e nenhuma revisão de tarifa pendente.`),
-      result.failed.includes('Tarifas') || result.unavailable.includes('Tarifas') ? null : reconciliationBlock(ctx, result, { providerId: provider.id }));
+      result.failed.includes('Tarifas') || result.unavailable.includes('Tarifas') ? null : reconciliationBlock(ctx, result, { providerId: provider.id })].filter(Boolean));
   });
   return box;
 }

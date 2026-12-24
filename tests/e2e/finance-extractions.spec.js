@@ -40,9 +40,10 @@ test('fila de documentos: estado, revisão pendente e origem; extrair não é de
   const calls = await setup(page);
   await page.goto('/finance/extractions.html');
   await expect(page.getByRole('heading', { name: 'Documentos e fatos extraídos', exact: true }).first()).toBeVisible();
-  await expect(page.getByText(/2 fato\(s\) com revisão necessária · 1 extraído\(s\) sem confirmação · 4 confirmado\(s\) por pessoa/)).toBeVisible();
+  await expect(page.locator('.ledger-metric .ledger-value')).toHaveText(['2', '1', '4']);
+  await expect(page.locator('.ledger-metric dt')).toHaveText(['Revisão necessária', 'Sem confirmação', 'Confirmados']);
   await expect(page.getByRole('cell', { name: 'Proposta Banco Fictício · v2' })).toBeVisible();
-  await expect(page.getByRole('cell', { name: '2 pendente(s)' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '2 pendentes' })).toBeVisible();
   await page.getByLabel('Tipo de documento').selectOption('credit_proposal');
   await page.getByRole('button', { name: 'Aplicar filtros' }).click();
   await expect.poll(() => calls.filter((c) => c.path === 'extractions').at(-1)?.query.schema_key).toBe('credit_proposal');

@@ -102,11 +102,11 @@ async function noHorizontalOverflow(page) {
   expect(overflow).toBeLessThanOrEqual(1);
 }
 
-test('governança: policy do grupo com versão, regras e histórico; editor valida antes de salvar', async ({ page }) => {
+test('governança: política do grupo com versão, regras e histórico; editor valida antes de salvar', async ({ page }) => {
   const calls = await mockSession(page);
   await page.goto('/finance/settings.html#governanca');
   const section = page.locator('#governanca');
-  await expect(section.getByRole('heading', { name: 'Governança: policies de aprovação' })).toBeVisible();
+  await expect(section.getByRole('heading', { name: 'Governança: políticas de aprovação' })).toBeVisible();
   const card = section.locator('.policy-card', { hasText: 'Alçadas do grupo' });
   await expect(card.getByText(/versão 2 ativa desde/)).toBeVisible();
   await expect(card.getByText('Acima de R$ 1 milhão exige tesouraria do grupo')).toBeVisible();
@@ -115,7 +115,7 @@ test('governança: policy do grupo com versão, regras e histórico; editor vali
   await card.getByText('Histórico de versões (2)').click();
   await expect(card.getByText(/substituída/)).toBeVisible();
   // Entidade sem policy: admin vê o convite para criar.
-  await expect(section.locator('.policy-card', { hasText: 'Alimentos' }).getByRole('button', { name: 'Criar policy' })).toBeVisible();
+  await expect(section.locator('.policy-card', { hasText: 'Alimentos' }).getByRole('button', { name: 'Criar política' })).toBeVisible();
   await noHorizontalOverflow(page);
 
   await card.getByRole('button', { name: 'Nova versão' }).click();
@@ -136,11 +136,11 @@ test('governança: policy do grupo com versão, regras e histórico; editor vali
   expect(JSON.stringify(saved.document)).not.toMatch(/_keyEdited|_idEdited/);
 });
 
-test('pedido de aprovação: prévia mostra policy, regras, plano local → tesouraria e bloqueio; envia indicações por etapa', async ({ page }) => {
+test('pedido de aprovação: prévia mostra política, regras, plano local → tesouraria e bloqueio; envia indicações por etapa', async ({ page }) => {
   const calls = await mockSession(page);
   await page.goto(`/finance/rfq.html?id=${RFQ}#aprovacoes`);
   const form = page.locator('#approval-request');
-  await expect(form.getByText(/Policy aplicável: Alçadas do grupo v2 \(grupo\) \+ Alçada local A v1 \(entidade\)/)).toBeVisible();
+  await expect(form.getByText(/Política aplicável: Alçadas do grupo v2 \(grupo\) \+ Alçada local A v1 \(entidade\)/)).toBeVisible();
   await expect(form.getByText('Acima de R$ 1 milhão exige tesouraria do grupo')).toBeVisible();
   await expect(form.getByText(/A regra exige ao menos 2 propostas; há 1/)).toBeVisible();
   // Etapa local só lista quem tem concessão de entidade; tesouraria só escopo de grupo.
@@ -160,22 +160,22 @@ test('pedido de aprovação: prévia mostra policy, regras, plano local → teso
   expect(calls.find((call) => call.path === 'approvals/request').body.approver_ids).toBeUndefined();
 });
 
-test('sem policy (ou transporte sem o engine), o pedido continua com aprovadores em ordem', async ({ page }) => {
+test('sem política (ou transporte sem o engine), o pedido continua com aprovadores em ordem', async ({ page }) => {
   const calls = await mockSession(page, { preview: null });
   await page.goto(`/finance/rfq.html?id=${RFQ}#aprovacoes`);
   const form = page.locator('#approval-request');
   await expect(form.getByText('Aprovadores, na ordem em que devem decidir')).toBeVisible();
   await form.getByLabel(/Ana Lima/).check();
-  await form.locator('textarea[name="rationale"]').fill('Sem policy configurada.');
+  await form.locator('textarea[name="rationale"]').fill('Sem política configurada.');
   await form.getByRole('button', { name: 'Solicitar aprovação' }).click();
   await expect.poll(() => calls.find((call) => call.path === 'approvals/request')?.body?.approver_ids).toEqual([U.ana]);
 });
 
-test('pedido gravado: linha do tempo da policy, prazo, exceção e motivo estruturado ao devolver', async ({ page }) => {
+test('pedido gravado: linha do tempo da política, prazo, exceção e motivo estruturado ao devolver', async ({ page }) => {
   const calls = await mockSession(page, { approvals: [policyRequest({ viewerCanAct: true })] });
   await page.goto(`/finance/rfq.html?id=${RFQ}#aprovacoes`);
   const card = page.locator(`#request-${REQUEST}`);
-  await expect(card.getByText(/Policy: Alçadas do grupo v2 \+ Alçada local A v1/)).toBeVisible();
+  await expect(card.getByText(/Política: Alçadas do grupo v2 \+ Alçada local A v1/)).toBeVisible();
   await expect(card.getByText('1. Aprovação local')).toBeVisible();
   await expect(card.getByText(/2\. Tesouraria do grupo/)).toBeVisible();
   await expect(card.getByText(/Aguardando · prazo/)).toBeVisible();
@@ -232,7 +232,7 @@ test('ação em andamento: clicar de novo não manda a mesma gravação duas vez
   await run.click();
   await run.press('Enter');
   release();
-  await expect(page.getByText('2 pendência(s) de prazo tratada(s): escaladas ou expiradas.')).toBeVisible();
+  await expect(page.getByText('2 pendências de prazo tratadas: escaladas ou expiradas.')).toBeVisible();
   await expect(run).not.toHaveAttribute('aria-busy', 'true');
   expect(calls.filter((call) => call.path === 'approval-policies/process-deadlines')).toHaveLength(1);
   // Terminada a primeira, a ação volta a funcionar.
@@ -275,7 +275,7 @@ test('pedido desatualizado não vira "Aprovar" no início nem "Decidir aprovaç�
   await expect(page.getByRole('link', { name: 'Decidir aprovação' })).toHaveCount(0);
 });
 
-test('prévia da policy que falha não vira "sem policy": o pedido não sai com aprovadores livres', async ({ page }) => {
+test('prévia da política que falha não vira "sem política": o pedido não sai com aprovadores livres', async ({ page }) => {
   const calls = await mockSession(page);
   // A página carrega normalmente; só a prévia da proposta escolhida falha (5xx).
   let failing = true;
@@ -288,16 +288,16 @@ test('prévia da policy que falha não vira "sem policy": o pedido não sai com 
   await page.goto(`/finance/rfq.html?id=${RFQ}#aprovacoes`);
   const form = page.locator('#approval-request');
   await form.getByRole('radio').first().check();
-  await expect(form.getByRole('alert').filter({ hasText: 'Não conseguimos conferir a policy de aprovação desta proposta' })).toBeVisible();
+  await expect(form.getByRole('alert').filter({ hasText: 'Não conseguimos conferir a política de aprovação desta proposta' })).toBeVisible();
   await expect(form.getByText('Aprovadores, na ordem em que devem decidir')).toHaveCount(0);
   await form.locator('textarea[name="rationale"]').fill('Contexto para aprovação.');
   await form.getByRole('button', { name: 'Solicitar aprovação' }).click();
-  await expect(form.getByText('A policy desta proposta ainda não foi conferida')).toBeVisible();
+  await expect(form.getByText('A política desta proposta ainda não foi conferida')).toBeVisible();
   expect(calls.filter((call) => call.path === 'approvals/request')).toHaveLength(0);
   // Quando a prévia volta, o fluxo da policy reaparece pelo "Tentar novamente".
   failing = false;
   await form.getByRole('button', { name: 'Tentar novamente' }).click();
-  await expect(form.getByText('Não conseguimos conferir a policy')).toHaveCount(0);
+  await expect(form.getByText('Não conseguimos conferir a política')).toHaveCount(0);
 });
 
 test('aprovador que perdeu o acesso: voto recusado não reabre os botões nem parece registrado', async ({ page }) => {

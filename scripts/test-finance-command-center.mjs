@@ -16,7 +16,7 @@ const items = commandItems(data);
 assert.equal(searchCommandItems(items, '')[0].title, 'Criar solicitação');
 assert.equal(searchCommandItems(items, 'credito expansao')[0].href, '/finance/rfq.html?id=a%3Fb');
 assert.equal(searchCommandItems(items, 'arvore')[0].kind, 'Proposta');
-assert.equal(searchCommandItems(items, 'litoral')[0].kind, 'Provedor');
+assert.equal(searchCommandItems(items, 'litoral')[0].kind, 'Instituição');
 assert.equal(searchCommandItems(items, '2027-02')[0].kind, 'Contrato');
 assert.equal(searchCommandItems(items, 'garantias')[0].kind, 'Tarefa');
 assert.deepEqual(searchCommandItems(commandItems({ rfqs: [] }), 'crédito'), []);
@@ -33,12 +33,17 @@ for (const kind of SEARCH_KINDS) assert.ok(SEARCH_KIND_LABELS[kind], `rótulo au
   const ORG = '00000000-0000-4000-8000-0000000000c1';
   const { handleFinance } = await import('../lib/api/domains/finance.mjs');
   process.env.SUPABASE_URL = 'https://fixture.example.invalid'; process.env.SUPABASE_ANON_KEY = 'fixture-public'; delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const rpcs = [];
-  globalThis.fetch = async (url, options = {}) => { const u = new URL(url); if (u.pathname.includes('/rpc/')) rpcs.push(JSON.parse(options.body)); return new Response(u.pathname.endsWith('/fin_organizations') ? JSON.stringify([{ id: ORG, kind: 'BUYER' }]) : '[]'); };
+  const rpcs = [], reads = [];
+  globalThis.fetch = async (url, options = {}) => { const u = new URL(url); if (u.pathname.includes('/rpc/')) rpcs.push(JSON.parse(options.body)); else reads.push(u); return new Response(u.pathname.endsWith('/fin_organizations') ? JSON.stringify([{ id: ORG, kind: 'BUYER' }]) : '[]'); };
   const deps = { requireUser: async () => ({ user: { id: ORG }, accessToken: 'caller-jwt', headers: {} }), enforceRateLimit: async () => {} };
   const call = async (path) => { const req = Object.assign(Readable.from([]), { method: 'GET', url: `/api/finance/${path}`, headers: {} }); const res = { setHeader() {}, end(raw) { this.payload = JSON.parse(raw); } }; await handleFinance(req, res, path.split('?')[0], deps); return res.payload; };
   for (const kind of SEARCH_KINDS) assert.equal((await call(`search?organization_id=${ORG}&q=giro&type=${kind}`)).ok, true, `tipo recusado: ${kind}`);
-  assert.deepEqual(rpcs.map((body) => body.p_kind), SEARCH_KINDS);
+  // Contrato sai da própria tabela, sob a mesma permissão: a função do banco só olha o nome da instituição, e o título não era achado.
+  assert.deepEqual(rpcs.map((body) => body.p_kind), SEARCH_KINDS.filter((kind) => kind !== 'contract'));
+  const contracts = reads.filter((u) => u.pathname.endsWith('/fin_contracts'));
+  assert.equal(contracts.length, 1);
+  assert.equal(contracts[0].searchParams.get('organization_id'), `eq.${ORG}`, 'busca de contrato fora da organização');
+  assert.match(contracts[0].searchParams.get('or'), /title\.ilike\..*giro/);
   await assert.rejects(() => call(`search?organization_id=${ORG}&q=giro&type=artwork`), (e) => e.status === 400);
 }
 

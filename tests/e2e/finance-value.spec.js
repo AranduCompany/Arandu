@@ -24,10 +24,10 @@ async function setup(page,{role='admin',fail=false}={}) {
 }
 test('valor separado por tipo e moeda, filtros no servidor, detalhe com baseline e metodologia',async({page})=>{
   const calls=await setup(page);await page.goto('/finance/value.html');
-  await expect(page.getByRole('heading',{name:'Valor de procurement',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Valor e savings',exact:true})).toBeVisible();
   await expect.poll(async () => page.locator('svg.icon:visible use').first().evaluate((use) => use.ownerSVGElement.getBBox().width)).toBeGreaterThan(0);
-  await expect(page.getByRole('heading',{name:'Economia negociada · BRL'})).toBeVisible();
-  await expect(page.getByRole('heading',{name:'Custo evitado · USD'})).toBeVisible();
+  await expect(page.getByRole('term').filter({hasText:'Economia negociada · BRL'})).toBeVisible();
+  await expect(page.getByRole('term').filter({hasText:'Custo evitado · USD'})).toBeVisible();
   await expect(page.getByText('Sem cálculo defensável')).toBeVisible();
   await page.getByLabel('Período inicial').fill('2025-01-01');await page.getByLabel('Período final').fill('2025-12-31');
   await page.getByLabel('Categoria',{exact:true}).selectOption('credit');
@@ -36,8 +36,11 @@ test('valor separado por tipo e moeda, filtros no servidor, detalhe com baseline
   expect(calls.filter(c=>c.path==='value').at(-1)?.query.product).toBe('credit');
   await page.getByRole('button',{name:'Ver evidência'}).click();
   const dialog=page.getByRole('dialog');await expect(dialog.getByText(/BASELINE-TEST/)).toBeVisible();
-  await expect(dialog.getByText(/Metodologia v1/)).toBeVisible();
-  await expect(dialog.getByRole('heading',{name:'Contrato de destino · versão 2'})).toBeVisible();
+  await expect(dialog.getByText(/Custo total na linha de base menos o custo total no contrato/)).toBeVisible();
+  await expect(dialog.getByText(/^Versão 2/)).toBeVisible();
+  await expect(dialog.getByRole('heading',{name:'Critérios iguais nos dois custos'})).toBeVisible();
+  expect(await dialog.innerText()).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-|\d{4}-\d{2}-\d{2}|undefined|null|_/);
+  await expect(dialog.getByRole('link',{name:'Abrir o contrato'})).toHaveAttribute('href',new RegExp(`#contract-${ID}$`));
   await expect(dialog.getByText(/EVIDENCE-TEST/)).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
@@ -53,10 +56,10 @@ test('estimativa incompleta não vira realização automática',async({page})=>{
   await page.getByRole('button',{name:'Registrar estimativa'}).click();
   const dialog=page.getByRole('dialog');
   await dialog.getByLabel(/^Título/).fill('Economia declarada teste');
-  await dialog.getByLabel('Contrato de destino').selectOption(ID);
+  await dialog.getByLabel(/^Contrato/).selectOption(ID);
   await dialog.getByLabel('Início do período').fill('2025-01-01');await dialog.getByLabel('Fim do período').fill('2025-12-31');
-  await dialog.getByLabel('Referência do baseline').fill('BASELINE-TEST');await dialog.getByLabel('Data do baseline').fill('2024-12-01');
-  await dialog.getByLabel('Custo do baseline').fill('1000');await dialog.getByLabel('Custo de destino').fill('800');
+  await dialog.getByLabel('Referência da linha de base').fill('BASELINE-TEST');await dialog.getByLabel('Data da linha de base').fill('2024-12-01');
+  await dialog.getByLabel('Custo na linha de base').fill('1000');await dialog.getByLabel('Custo no contrato').fill('800');
   await dialog.getByLabel('Referência da evidência').fill('EVIDENCE-TEST');await dialog.getByLabel('Justificativa e ajustes').fill('Comparação incompleta teste');
   await dialog.getByRole('button',{name:'Registrar',exact:true}).click();
   await expect.poll(()=>calls.find(c=>c.path==='value'&&c.method==='POST')?.body.comparability).toBe('incomplete');
@@ -66,7 +69,7 @@ test('estimativa incompleta não vira realização automática',async({page})=>{
 test('indisponibilidade não exibe savings zero e oferece recuperação',async({page})=>{
   await setup(page,{fail:true});await page.goto('/finance/value.html');
   await expect(page.getByRole('button',{name:'Tentar novamente'})).toBeVisible();
-  await expect(page.getByRole('heading',{name:'Economia negociada · BRL'})).toHaveCount(0);
+  await expect(page.getByRole('term').filter({hasText:'Economia negociada · BRL'})).toHaveCount(0);
 });
 
 test('queda de rede: leitura em português; escrita avisa que o resultado é desconhecido', async ({ page }) => {
@@ -75,7 +78,7 @@ test('queda de rede: leitura em português; escrita avisa que o resultado é des
   // Rotas mais recentes têm precedência: simula a conexão caindo só quando ligado.
   await page.route('**/api/finance/value**', (route) => (offline ? route.abort('internetdisconnected') : route.fallback()));
   await page.goto('/finance/value.html');
-  await expect(page.getByRole('heading', { name: 'Economia negociada · BRL' })).toBeVisible();
+  await expect(page.getByRole('term').filter({ hasText: 'Economia negociada · BRL' })).toBeVisible();
   offline = true;
   await page.getByRole('button', { name: 'Aplicar filtros' }).click();
   await expect(page.getByText('Sem conexão com o servidor. Verifique a conexão e tente novamente.')).toBeVisible();
@@ -83,15 +86,15 @@ test('queda de rede: leitura em português; escrita avisa que o resultado é des
   await expect(page.getByRole('button', { name: 'Tentar novamente' })).toBeVisible();
   offline = false;
   await page.getByRole('button', { name: 'Tentar novamente' }).click();
-  await expect(page.getByRole('heading', { name: 'Economia negociada · BRL' })).toBeVisible();
+  await expect(page.getByRole('term').filter({ hasText: 'Economia negociada · BRL' })).toBeVisible();
   // Escrita sem resposta: a pessoa sabe que precisa conferir antes de repetir.
   await page.getByRole('button', { name: 'Registrar estimativa' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel(/^Título/).fill('Economia declarada teste');
-  await dialog.getByLabel('Contrato de destino').selectOption(ID);
+  await dialog.getByLabel(/^Contrato/).selectOption(ID);
   await dialog.getByLabel('Início do período').fill('2025-01-01'); await dialog.getByLabel('Fim do período').fill('2025-12-31');
-  await dialog.getByLabel('Referência do baseline').fill('BASELINE-TEST'); await dialog.getByLabel('Data do baseline').fill('2024-12-01');
-  await dialog.getByLabel('Custo do baseline').fill('1000'); await dialog.getByLabel('Custo de destino').fill('800');
+  await dialog.getByLabel('Referência da linha de base').fill('BASELINE-TEST'); await dialog.getByLabel('Data da linha de base').fill('2024-12-01');
+  await dialog.getByLabel('Custo na linha de base').fill('1000'); await dialog.getByLabel('Custo no contrato').fill('800');
   await dialog.getByLabel('Referência da evidência').fill('EVIDENCE-TEST'); await dialog.getByLabel('Justificativa e ajustes').fill('Teste de queda de rede');
   offline = true;
   await dialog.getByRole('button', { name: 'Registrar', exact: true }).click();

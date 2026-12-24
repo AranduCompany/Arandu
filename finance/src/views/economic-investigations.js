@@ -20,7 +20,8 @@ import { paramFields } from './economic-param-form.js';
 import { buildEvidenceIndex, BASIS_ORDER, BASIS_GROUP_LABEL, methodologyLabel, stepRefs, evidenceSummaryText } from '../../../lib/finance/economic-evidence-index.mjs';
 import { eligibleToRun, runProgressText } from '../../../lib/finance/economic-investigation-run.mjs';
 import { SCENARIO_TOOLS, reopenScenarioHref } from '../../../lib/finance/saved-scenarios-copy.mjs';
-import { canPropose, thresholdFromForm, proposeReasonText, MISSION_BOUNDARY, missionHref, missionStateLabel } from '../../../lib/finance/economic-mission-copy.mjs';
+import { thresholdFromForm, proposeReasonText, MISSION_BOUNDARY } from '../../../lib/finance/economic-mission-copy.mjs';
+import { canPropose, missionHref, missionStateLabel } from '../../../lib/finance/mission-state.mjs';
 
 const RESOURCE = 'economic-investigations';
 const cap = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
@@ -80,11 +81,10 @@ export function investigationsPanel({ ctx, scope, declared }) {
     const message = el('p', { class: 'field-error', role: 'alert', hidden: true });
     const premises = declared?.() ?? {};
     const frozen = Object.keys(premises.premises || {}).length;
-    const form = el('form', { class: 'eco-premises', novalidate: 'novalidate' }, [
-      mutedText(`A investigação guarda a data de corte (${formatDate(scope().as_of)}) e as premissas declaradas agora na conversa${frozen ? ` (${frozen} operação(ões) com cronograma declarado)` : ' (nenhuma)'}. Mudar as premissas depois cria uma nova versão e avisa quais etapas ficaram para trás.`),
-      el('div', { class: 'impact-form-grid' }, [field({ label: 'Objetivo', control: objective }), field({ label: 'Título', control: title })]),
-      message,
-      el('div', { class: 'form-actions' }, [button('Abrir investigação', { variant: 'primary', type: 'submit' })])
+    const form = el('form', { class: 'inv-new', novalidate: 'novalidate' }, [
+      field({ label: 'Objetivo', control: objective }), field({ label: 'Título', control: title }),
+      button('Abrir investigação', { variant: 'primary', type: 'submit' }),
+      message
     ]);
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -99,7 +99,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
         await openInvestigation(result.investigation.id);
       } catch (error) { message.textContent = error.message; message.hidden = false; }
     });
-    return el('details', { class: 'eco-details', open: 'open' }, [el('summary', { text: 'Nova investigação' }), form]);
+    return card({ title: 'Nova investigação', body: [form, mutedText(`A investigação guarda a data de corte (${formatDate(scope().as_of)})${frozen ? ` e as premissas declaradas na conversa (${plural(frozen, 'operação', 'operações')} com cronograma)` : ''}. Mudar as premissas depois cria uma versão nova e avisa quais etapas ficaram para trás.`)] });
   }
 
   // ───────── Detalhe ─────────

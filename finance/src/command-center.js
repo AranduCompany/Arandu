@@ -2,7 +2,7 @@
 // abertura; o atalho e o botão ficam no shell (installCommandCenter), então nenhuma rota baixa isto ao abrir.
 import { el, icon, productLabel, RFQ_STATUS, formatDate } from './core.js';
 import { GROUPS, KIND_LABELS, RECENT_KEY, commandItemsFor, commandList, matchRank, pushRecent, readRecent } from '../../lib/finance/workspace-search.mjs';
-import { MISSION_STATE } from '../../lib/finance/economic-mission-copy.mjs';
+import { MISSION_STATE } from '../../lib/finance/mission-state.mjs';
 import { stateLabel } from '../../lib/finance/economic-investigation-copy.mjs';
 import { SEARCH_RECORDS, recordRef, refFromHref } from '../../lib/finance/record-links.mjs';
 import { openRecordPanel, readableDetail } from './shell.js';
@@ -34,7 +34,7 @@ export function recordHref(kind, id, href) {
 function detailOf(row) {
   const state = row.kind === 'mission' ? MISSION_STATE[row.status]?.label : row.kind === 'investigation' ? stateLabel(row.status)[0] : row.kind === 'facility' ? FACILITY_STATUS[row.status] : null;
   const base = readableDetail(row.detail);
-  return [state, base && ['mission', 'investigation'].includes(row.kind) ? `corte em ${base}` : row.kind === 'contract' && base ? `até ${base}` : base].filter(Boolean).join(' · ');
+  return [state, row.kind === 'contract' && row.provider && !row.title.includes(row.provider) ? row.provider : null, base && ['mission', 'investigation'].includes(row.kind) ? `corte em ${base}` : row.kind === 'contract' && base ? `até ${base}` : base].filter(Boolean).join(' · ');
 }
 
 // Registros que a tela já carregou: respondem na hora, antes do servidor.

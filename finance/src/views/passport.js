@@ -6,7 +6,7 @@ import { graphContextCard } from './graph-context.js';
 // não calcula nada sobre a empresa: só organiza o que a própria empresa
 // declarou ou anexou.
 
-import { el, icon, money, formatDate, formatDateTime, timeAgo, textSpan, textStrong } from '../core.js';
+import { el, icon, money, formatDate, formatDateTime, timeAgo, textSpan, textStrong, plural } from '../core.js';
 import { card, tag, button, linkButton, emptyState, errorState, toast, drawer, field, progress, onSubmit, mutedText, toastError } from '../ui.js';
 import { buildPassport, SOURCE_LABELS, WRITABLE_SOURCES, FRESHNESS, MIN_REVIEW_DAYS, MAX_REVIEW_DAYS, catalogField, fieldLabel } from '../../../lib/finance/passport.mjs';
 import { loadEntities } from './entities.js';
@@ -37,7 +37,7 @@ export function freshnessTag(state, dueOn = null) {
 }
 
 export async function passport(ctx) {
-  ctx.header({ title: 'Financial Passport', subtitle: 'O perfil financeiro reutilizável da empresa: cada dado com origem, responsável, data e revisão. São informações declaradas ou anexadas pela própria empresa; nenhuma instituição ou terceiro as valida aqui.' });
+  ctx.header({ title: 'Perfil financeiro', subtitle: 'Cada dado com origem, responsável, data e revisão, pronto para reaproveitar nas solicitações. São informações declaradas ou anexadas pela empresa; nenhuma instituição as valida aqui.' });
   if (ctx.audience !== 'company') return emptyState({ title: 'Disponível só para a empresa compradora', iconName: 'lock' });
   const org = ctx.organization.id;
   const entities = await loadEntities(ctx);
@@ -56,7 +56,7 @@ export async function passport(ctx) {
   const documents = payload.documents || [];
   const canEdit = ctx.can('edit_profile') && (Boolean(entityId) || entities.scope === 'group');
   const root = el('div', { class: 'stack passport' });
-  const scopeSelect = el('select', { 'aria-label': 'Escopo do Passport' });
+  const scopeSelect = el('select', { 'aria-label': 'Escopo do perfil' });
   scopeSelect.add(new Option('Grupo', ''));
   for (const row of entities.rows.filter(row => row.kind === 'legal_entity')) scopeSelect.add(new Option(row.legal_name, row.id));
   scopeSelect.value = entityId || '';
@@ -65,16 +65,29 @@ export async function passport(ctx) {
     if (scopeSelect.value) url.searchParams.set('legal_entity_id', scopeSelect.value); else url.searchParams.delete('legal_entity_id');
     location.assign(url.href);
   });
-  root.append(field({ label: 'Escopo do Passport', control: scopeSelect, hint: 'A entidade substitui apenas defaults descritivos permitidos do grupo. Identidade, saldos, garantias e documentos nunca são herdados.' }));
+  root.append(field({ label: 'Escopo do perfil', control: scopeSelect, hint: 'A entidade herda do grupo só o que é descritivo. Identidade, saldos, garantias e documentos nunca são herdados.' }));
 
-  const search = el('input', { type: 'search', 'aria-label': 'Buscar campos no Passport', placeholder: 'Buscar campo ou valor neste escopo' });
-  search.addEventListener('input', () => {
+  const search = el('input', { type: 'search', 'aria-label': 'Buscar campos no perfil', placeholder: 'Buscar campo ou valor neste escopo' });
+  // Situação e busca valem juntas; o cartão sem nenhum campo à vista sai da tela.
+  let showing = 'todos';
+  const nothing = el('p', { class: 'muted', role: 'status', hidden: true, text: 'Nenhum campo com esse filtro.' });
+  const apply = () => {
     const text = search.value.trim().toLocaleLowerCase('pt-BR');
-    for (const row of root.querySelectorAll('.passport-field')) row.hidden = !row.textContent.toLocaleLowerCase('pt-BR').includes(text);
-  });
-  root.append(field({ label: 'Buscar neste escopo', control: search }));
+    let visible = 0;
+    for (const row of root.querySelectorAll('.passport-field')) {
+      row.hidden = !row.textContent.toLocaleLowerCase('pt-BR').includes(text) || (showing !== 'todos' && row.dataset.situation !== showing);
+      if (!row.hidden) visible += 1;
+    }
+    for (const box of root.querySelectorAll('.passport-domain')) box.hidden = !box.querySelector('.passport-field:not([hidden])');
+    nothing.hidden = visible > 0;
+  };
+  search.addEventListener('input', apply);
+  const catalog = view.domains.flatMap((domain) => domain.fields);
+  const situations = [['todos', 'Todos', catalog.length], ['revisar', 'Pedem revisão', catalog.filter((item) => situation(item) === 'revisar').length], ['faltando', 'Não informados', catalog.filter((item) => situation(item) === 'faltando').length]];
+  const pick = (key) => { showing = key; for (const choice of choices) choice.setAttribute('aria-pressed', String(choice.dataset.situation === key)); apply(); };
+  const choices = situations.map(([key, label, count]) => el('button', { type: 'button', class: 'segment', 'aria-pressed': String(key === 'todos'), dataset: { situation: key }, text: `${label} · ${count}`, onclick: () => pick(key) }));
   // Cobertura factual por contexto.
-  const summary = el('ul', { class: 'passport-coverage', role: 'list', 'aria-label': 'Cobertura do Passport por contexto' }, view.domains.map((domain) => {
+  const summary = el('ul', { class: 'passport-coverage', role: 'list', 'aria-label': 'Cobertura do perfil por contexto' }, view.domains.map((domain) => {
     const status = domain.stale ? `${domain.stale} desatualizado${domain.stale > 1 ? 's' : ''}` : domain.review_due ? `${domain.review_due} a revisar` : 'Nada vencido';
     return el('li', {}, el('a', {
       class: 'passport-coverage-item', href: `#passport-${domain.id}`,
@@ -93,12 +106,11 @@ export async function passport(ctx) {
 
   if (view.attention.length) {
     root.append(el('div', { class: 'callout callout-warning', role: 'status' }, [icon('alert'), el('div', {}, [
-      el('p', { class: 'callout-title', text: `${view.attention.length} campo${view.attention.length > 1 ? 's' : ''} pede${view.attention.length > 1 ? 'm' : ''} revisão antes do próximo uso` }),
-      el('ul', { class: 'passport-attention' }, view.attention.map((item) => el('li', {}, [
-        el('a', { href: `#field-${item.key}`, text: item.label }), textSpan(' · '), freshnessTag(item.freshness, item.due_on)
-      ])))
+      el('p', { class: 'callout-title', text: `${plural(view.attention.length, 'campo pede', 'campos pedem')} revisão antes do próximo uso` }),
+      el('p', { class: 'passport-attention' }, view.attention.flatMap((item, index) => [index ? textSpan(' · ') : null, el('a', { href: `#field-${item.key}`, text: item.label })]))
     ])]));
   }
+  root.append(el('div', { class: 'passport-tools' }, [el('div', { class: 'segmented', role: 'group', 'aria-label': 'Mostrar campos' }, choices), search]), nothing);
 
   for (const domain of view.domains) {
     const list = el('ul', { class: 'passport-fields', role: 'list' }, domain.fields.map((item) => fieldRow(ctx, item, { canEdit, documents })));
@@ -107,7 +119,7 @@ export async function passport(ctx) {
       body.push(mutedText('Os arquivos ficam no armazenamento privado da empresa e são baixados por link temporário. Um campo só conta como preenchido com arquivo disponível vinculado.'));
       body.push(lazyDocuments(ctx, 'profile', entityId || org, `Arquivos do perfil (${documents.length})`, { canUpload: ctx.can('upload_document') && canEdit }));
     }
-    root.append(card({ id: `passport-${domain.id}`, title: domain.label, subtitle: domain.summary, body,
+    root.append(card({ id: `passport-${domain.id}`, className: 'passport-domain', title: domain.label, subtitle: domain.summary, body,
       actions: [el('span', { class: 'passport-domain-count', text: `${domain.coverage.filled}/${domain.coverage.relevant}` })] }));
   }
 
@@ -118,13 +130,17 @@ export async function passport(ctx) {
   if (canEdit) {
     root.append(card({ title: 'Novo campo livre', subtitle: 'Use apenas quando nenhum campo do catálogo servir. Campos livres não preenchem solicitações.', body: customForm(ctx) }));
   }
-  root.append(graphContextCard(ctx, { type: 'organization', id: ctx.organization.id, entity: entityId, kind: 'passport_snapshot', title: 'Processos que usaram o Passport' }));
+  root.append(graphContextCard(ctx, { type: 'organization', id: ctx.organization.id, entity: entityId, kind: 'passport_snapshot', title: 'Processos que usaram o perfil' }));
   return root;
 }
 
+// O que a pessoa procura na lista: o que venceu ou vence logo, e o que ninguém preencheu.
+const situation = (item) => !item.filled ? 'faltando' : ['review_due', 'stale'].includes(item.freshness) ? 'revisar' : 'ok';
+
 function fieldRow(ctx, item, { canEdit, documents }) {
   const shown = passportValue(item);
-  const meta = [textSpan(item.scope === 'entity' ? 'Entidade legal' : item.inherited ? 'Default do grupo (herdado)' : 'Grupo')];
+  // De quem é o dado só importa quando a tela mistura entidade e grupo; na visão do grupo, tudo é do grupo.
+  const meta = ctx.passportEntityId ? [textSpan(item.scope === 'entity' ? 'Entidade legal' : item.inherited ? 'Herdado do grupo' : 'Grupo')] : [];
   if (item.origin === 'organization') {
     meta.push(textSpan(item.filled ? SOURCE_LABELS.cadastro_organizacao : 'Não informado no cadastro'));
   } else if (item.filled || item.value) {
@@ -148,7 +164,7 @@ function fieldRow(ctx, item, { canEdit, documents }) {
   const valueNode = shown === null
     ? el('span', { class: 'passport-value missing', text: 'Não informado' })
     : el('span', { class: 'passport-value', text: shown });
-  return el('li', { class: `passport-field${item.filled ? '' : ' passport-field-empty'}`, id: `field-${item.key}`, 'data-field': item.key }, [
+  return el('li', { class: `passport-field${item.filled ? '' : ' passport-field-empty'}`, id: `field-${item.key}`, 'data-field': item.key, dataset: { situation: situation(item) } }, [
     el('div', { class: 'passport-field-main' }, [
       el('span', { class: 'passport-label', text: item.label }),
       valueNode,
@@ -224,7 +240,7 @@ function editField(ctx, item, documents) {
         document_id: documentSelect?.value || null, valid_until: validUntil.value || null, review_after_days: Number(review.value)
       });
       panel.close();
-      toast(`${item.label} salvo no Passport.`);
+      toast(`${item.label} salvo no perfil.`);
       ctx.reload();
     } catch (problem) {
       error.textContent = problem.message;
@@ -249,7 +265,7 @@ async function confirmField(ctx, item, trigger) {
 const CHANGE_LABELS = { created: 'Criado', updated: 'Alterado', confirmed: 'Confirmado como atual' };
 async function showHistory(ctx, item) {
   const body = el('div', { class: 'stack' }, el('p', { class: 'muted', text: 'Carregando histórico…' }));
-  drawer({ title: `Histórico — ${item.label}`, subtitle: 'Registro append-only: nenhuma linha é editada ou apagada.', body });
+  drawer({ title: `Histórico — ${item.label}`, subtitle: 'Cada alteração vira uma linha nova; nenhuma é editada ou apagada.', body });
   try {
     const { rows } = await ctx.api(`profile/history?organization_id=${ctx.orgId}&field_key=${encodeURIComponent(item.key)}${item.legal_entity_id ? `&legal_entity_id=${encodeURIComponent(item.legal_entity_id)}` : ''}`);
     body.replaceChildren(rows?.length ? el('ol', { class: 'passport-history' }, rows.map((row) => el('li', { class: 'passport-history-item' }, [
@@ -257,7 +273,7 @@ async function showHistory(ctx, item) {
       row.change_type === 'updated' ? el('p', { class: 'small', text: `${passportValue({ ...item, value: row.previous_value, typed: undefined }) ?? '—'} → ${passportValue({ ...item, value: row.new_value, typed: undefined }) ?? '—'}` })
         : el('p', { class: 'small', text: passportValue({ ...item, value: row.new_value, typed: undefined }) ?? '—' }),
       el('p', { class: 'small muted', text: `Origem: ${SOURCE_LABELS[row.new_source] || row.new_source || '—'}${row.previous_source && row.previous_source !== row.new_source ? ` (antes: ${SOURCE_LABELS[row.previous_source] || row.previous_source})` : ''}` })
-    ]))) : emptyState({ title: 'Sem histórico registrado', text: 'Campos gravados antes do Passport v2 começam o histórico na próxima alteração.', compact: true }));
+    ]))) : emptyState({ title: 'Sem histórico registrado', text: 'O histórico deste campo começa na próxima alteração.', compact: true }));
   } catch (error) {
     body.replaceChildren(errorState({ error }));
   }

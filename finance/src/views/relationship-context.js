@@ -1,7 +1,7 @@
 /* global __ARANDU_DEMO__ */
 // Fatos dos registros existentes. Sem estado paralelo nem cálculo financeiro.
 import { linkAttrs } from '../../../lib/finance/record-links.mjs';
-import { el, formatDate, productLabel, renewalStage, CONTRACT_STATUS, RFQ_STATUS } from '../core.js';
+import { el, formatDate, productLabel, renewalStage, CONTRACT_STATUS, RFQ_STATUS, plural } from '../core.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { FACILITY_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { graphContextCard } from './graph-context.js';
@@ -18,7 +18,7 @@ export function relationshipContext(ctx, detail) {
   const balances = new Map();
   for (const row of detail.balances || []) if (!balances.has(row.facility_id)) balances.set(row.facility_id, row);
   const href = path => ctx.href(path);
-  const quickLinks = [['fees', 'Tarifas e cobranças'], ['covenants', 'Obrigações e covenants'], ['opportunities', 'Renovações e oportunidades'], ['qualifications', 'Qualificação'], ['performance', 'Performance'], ['spend', 'Spend']];
+  const quickLinks = [['fees', 'Tarifas e cobranças'], ['covenants', 'Obrigações e covenants'], ['opportunities', 'Renovações e oportunidades'], ['qualifications', 'Qualificação'], ['performance', 'Desempenho'], ['spend', 'Custos']];
   return el('div', { class: 'stack relationship-context' }, [
     mutedText(`Recorte autorizado: contratos carregados por página; até 200 operações e 500 convites, propostas e solicitações; 2.000 fotografias de saldo. Os indicadores e o mapa descrevem o recorte inicial, não o histórico completo. As listas de contratos e tarefas permitem carregar mais. Cadastro ${provider.verification_state === 'EVIDENCIA_REGISTRADA' ? 'com evidência registrada; não é atestação de regularidade' : 'sem verificação registrada'}.`),
     section('Contratos e condições', contracts, contract => el('li', {}, [el('a', { ...linkAttrs(ctx, `/finance/contracts.html?abrir=contrato#contract-${contract.id}`), text: contract.title || [CONTRACT_CATEGORIES[contract.product] || (contract.product ? productLabel(contract.product) : ''), contract.ends_on ? `vence ${date(contract.ends_on)}` : ''].filter(Boolean).join(' · ') || 'Contrato sem título' }), el('p', { class: 'small muted', text: `${CONTRACT_STATUS[contract.status]?.label || 'Estado não informado'} · início ${date(contract.starts_on)} · término ${date(contract.ends_on)}. Abra o contrato para condições, versões, obrigações e renovação.` })]), 'Nenhum contrato disponível neste recorte.'),
@@ -31,7 +31,7 @@ export function relationshipContext(ctx, detail) {
       const invites = (detail.invites || []).filter(row => row.rfq_id === rfq.id);
       const proposals = (detail.proposals || []).filter(row => row.rfq_id === rfq.id);
       return el('li', {}, [el('a', { href: href(`/finance/rfq.html?id=${rfq.id}`), text: rfq.title || 'Solicitação' }),
-        ['comparing', 'decided', 'contracted'].includes(rfq.status) ? el('a', { class: 'small', href: href(`/finance/rfq.html?id=${rfq.id}#comparacao`), text: ' · comparação e cenários' }) : null, el('p', { class: 'small muted', text: `${RFQ_STATUS[rfq.status]?.label || 'Estado não informado'} · prazo ${date(rfq.response_deadline)} · ${invites.length} convite(s) carregado(s) · ${proposals.filter(row => row.current_version > 0 && row.status !== 'withdrawn').length} proposta(s) submetida(s) não retirada(s). Abra o processo para revisão, decisão e contratação.` })]);
+        ['comparing', 'decided', 'contracted'].includes(rfq.status) ? el('a', { class: 'small', href: href(`/finance/rfq.html?id=${rfq.id}#comparacao`), text: ' · comparação e cenários' }) : null, el('p', { class: 'small muted', text: `${RFQ_STATUS[rfq.status]?.label || 'Estado não informado'} · prazo ${date(rfq.response_deadline)} · ${plural(invites.length, 'convite carregado', 'convites carregados')} · ${plural(proposals.filter(row => row.current_version > 0 && row.status !== 'withdrawn').length, 'proposta submetida', 'propostas submetidas')} não retirada(s). Abra o processo para revisão, decisão e contratação.` })]);
     }, 'Nenhuma solicitação disponível neste recorte.'),
     (__ARANDU_DEMO__ && ctx.mode === 'demo') ? null : el('nav', { class: 'row-actions', 'aria-label': 'Jornadas desta instituição' }, quickLinks.map(([page, text]) => el('a', { href: href(`/finance/${page}.html?provider_id=${encodeURIComponent(provider.id)}`), text }))),
     graphContextCard(ctx, { type: 'provider', id: provider.id, title: 'Garantias, documentos e relações financeiras' })
@@ -136,7 +136,7 @@ export function relationshipCoverageSection(detail) {
   if (!rows.length) return null;
   return el('details', { class: 'cc-section rel-more rel-coverage', id: 'rel-cobertura' }, [
     el('summary', { text: `Cobertura e origem dos dados${rows.some((row) => row.state === 'partial') ? ' · leitura parcial' : ''}` }),
-    el('ul', { class: 'plain-list small', role: 'list' }, rows.map((row) => el('li', { dataset: { coverage: row.state } }, `${row.label}: ${row.count} carregado(s) · ${row.nature} · ${COVERAGE_TEXT[row.state]}.`))),
+    el('ul', { class: 'plain-list small', role: 'list' }, rows.map((row) => el('li', { dataset: { coverage: row.state } }, `${row.label}: ${plural(row.count, 'carregado', 'carregados')} · ${row.nature} · ${COVERAGE_TEXT[row.state]}.`))),
     mutedText('Projeções não entram nesta visão. Abra cada registro para versões, documentos e autoria.')
   ]);
 }

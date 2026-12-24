@@ -1213,6 +1213,8 @@ async function seedDivergenceMission(entities) {
 
 // ------------------------------------------------------------ sanidade
 async function sanity() {
+  // Os nomes das checagens entram no hash de ops/ci/acceleration-v7/seed-sanity-contract.json:
+  // renomear uma delas reprova demo-integration no CI, mesmo com as 49 em ordem.
   const checks = [];
   const check = (name, ok, detail) => checks.push({ name, ok: Boolean(ok), detail });
   const juliana = people.juliana;

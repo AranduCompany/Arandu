@@ -5,7 +5,7 @@
 // resposta da criação; a tela não guarda nenhum dos dois. Docs:
 // docs/FINANCIAL_PUBLIC_API.md.
 
-import { el, icon, formatDateTime, textSpan, textStrong } from '../core.js';
+import { el, icon, formatDateTime, textSpan, textStrong, plural } from '../core.js';
 import { button, tag, field, emptyState, errorState, loading, toast, confirmDialog, onSubmit, mutedText, toastError } from '../ui.js';
 import { SCOPE_LABELS, API_SCOPES, WEBHOOK_EVENTS } from '../../../lib/finance/api-catalog.mjs';
 
@@ -80,7 +80,7 @@ function accountsSection(ctx, result, entityOptions, render, reveal) {
     return el('li', { class: 'card' }, el('div', { class: 'card-body stack-sm' }, [
       el('div', { class: 'policy-head' }, [textStrong(account.name), tag(active ? 'ativa' : account.status === 'revoked' ? 'revogada' : 'desativada', active ? 'success' : 'neutral')]),
       el('span', { class: 'small', text: `Escopos: ${account.scopes.map((scope) => SCOPE_LABELS[scope] || scope).join(', ')}` }),
-      el('span', { class: 'small muted', text: account.entity_scope === 'group' ? 'Alcance: todas as entidades do grupo' : `Alcance: ${account.entity_ids.length} entidade(s)` }),
+      el('span', { class: 'small muted', text: account.entity_scope === 'group' ? 'Alcance: todas as entidades do grupo' : `Alcance: ${plural(account.entity_ids.length, 'entidade', 'entidades')}` }),
       el('span', { class: 'small muted', text: `Último uso: ${account.last_used_at ? formatDateTime(account.last_used_at) : 'nunca'}` }),
       credentials.length ? el('ul', { class: 'plain-list' }, credentials) : null,
       active ? el('div', { class: 'row-actions' }, [
@@ -126,7 +126,7 @@ function webhooksSection(ctx, result, entityOptions, render, reveal) {
   const list = (result.rows || []).length ? el('ul', { class: 'plain-list' }, result.rows.map((hook) => el('li', { class: 'card' }, el('div', { class: 'card-body stack-sm' }, [
     el('div', { class: 'policy-head' }, [el('code', { class: 'mono', text: hook.url }), tag(hook.status === 'active' ? 'ativo' : hook.status === 'disabled_failing' ? 'desativado por falhas' : 'desativado', hook.status === 'active' ? 'success' : 'warning')]),
     el('span', { class: 'small', text: hook.events.map((event) => EVENT_LABELS[event] || event).join(' · ') }),
-    hook.consecutive_failures ? el('span', { class: 'small muted', text: `${hook.consecutive_failures} falha(s) seguida(s)` }) : null,
+    hook.consecutive_failures ? el('span', { class: 'small muted', text: `${plural(hook.consecutive_failures, 'falha seguida', 'falhas seguidas')}` }) : null,
     (hook.deliveries || []).length ? el('details', {}, [el('summary', { text: `Entregas recentes (${hook.deliveries.length})` }), el('ul', { class: 'plain-list small' }, hook.deliveries.map((delivery) => el('li', {}, [
       tag(DELIVERY_LABEL[delivery.status] || delivery.status, DELIVERY_TONE[delivery.status] || 'neutral'),
       el('span', { class: 'muted', text: ` ${formatDateTime(delivery.created_at)} · tentativas ${delivery.attempts}${delivery.last_status_code ? ` · HTTP ${delivery.last_status_code}` : ''}${delivery.last_error_code ? ` · ${delivery.last_error_code}` : ''}${delivery.replay_of ? ' · reenvio' : ''}` }),
@@ -153,7 +153,7 @@ function webhooksSection(ctx, result, entityOptions, render, reveal) {
     } catch (error) { toastError(error); }
   });
   const dispatch = button('Enviar pendentes agora', { size: 'sm', iconName: 'send', onClick: async () => {
-    try { const out = await ctx.send('webhooks/dispatch', { organization_id: ctx.organization.id }); toast(`${out.succeeded} entregue(s), ${out.failed + out.dead} com falha.`); render(); }
+    try { const out = await ctx.send('webhooks/dispatch', { organization_id: ctx.organization.id }); toast(`${plural(out.succeeded, 'entregue', 'entregues')}, ${out.failed + out.dead} com falha.`); render(); }
     catch (error) { toastError(error); }
   } });
   return el('section', { class: 'stack-sm', 'aria-label': 'Webhooks' }, [el('h3', { text: 'Webhooks' }), unconfigured, reveal, list, el('div', { class: 'row-actions' }, dispatch),

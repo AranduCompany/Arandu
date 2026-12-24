@@ -2,7 +2,8 @@
 // missão, com as premissas inteiras à vista; aqui o painel só leva até lá.
 import { el, formatDate, formatDateTime, moneyIn } from '../../core.js';
 import { linkButton, tag } from '../../ui.js';
-import { investigationHref, missionActions, missionHref, missionOrigin, missionStateLabel, missionStateTone } from '../../../../lib/finance/economic-mission-copy.mjs';
+import { missionOrigin } from '../../../../lib/finance/economic-mission-copy.mjs';
+import { investigationHref, missionActions, missionHref, missionStateLabel, missionStateTone } from '../../../../lib/finance/mission-state.mjs';
 import { memberName } from '../shared/people.js';
 import { definitionList, recordLink } from '../context-panel.js';
 import { missionSections, missionTrailNode } from '../mission-context.js';
