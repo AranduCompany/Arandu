@@ -117,6 +117,21 @@ test('registros que não concordam: uma linha por contrato, com a conferência a
   assert.match(build({ agreement: null }).unread.join(' '), /documento, contrato e cadastro não pôde/);
 });
 
+test('saldo que não fecha: vira linha própria, ou entra na divergência de pagamento que já conta a mesma história', () => {
+  const move = (reading, residual) => ({ from: { as_of: '2026-10-31', outstanding: '1000.00' }, to: { as_of: '2026-11-30', outstanding: '950.00' }, state: 'open', change: '-50.00', residual, reading, paid: { principal: '100.00', entries: 1, unverified: 0, without_principal: 0 }, scheduled: null, months: [], assumed_day: null });
+  const row = (over, reading, residual = '50.00') => ({ facility_id: F1, operation: 'Giro CDI', contract_id: C1, legal_entity_id: E1, currency: 'BRL', open: 1, state: 'open', movements: [move(reading, residual)], ...over });
+  const divergence = { id: 'payment_divergence', kind: 'payment_divergence', title: 'Principal pago diferente do cronograma', value: 'R$ 50,00', basis: 'observed', detail: 'Uma parcela.' };
+  const q = build({ briefing: briefing({ facts: [divergence] }), balances: { operations: [row({}, 'schedule'), row({ facility_id: F2, operation: 'Linha nova', contract_id: null, legal_entity_id: null }, 'no_payment'), row({ facility_id: id(13), movements: [{ ...move('x', '0.00'), state: 'closed' }] })] } });
+  const fact = q.items.find((i) => i.kind === 'fact'), own = q.items.filter((i) => i.key.startsWith('balance:'));
+  assert.match(fact.origin[0], /^Giro CDI: Diferença de R\$ 50,00\. O saldo acompanha o cronograma, não os pagamentos lançados$/);
+  assert.deepEqual(own.map((i) => [i.title, i.entity_id, i.status.label, i.assign.length, i.href]), [['Linha nova', null, 'Saldo não fecha', 0, '/finance/data-quality.html#saldos']]);
+  // Sem a divergência na fila, ou quando ela é de outra entidade, o saldo aparece por si.
+  assert.deepEqual(build({ balances: { operations: [row({}, 'schedule')] } }).items.map((i) => [i.key, i.assign[0].title]), [[`balance:${F1}`, 'Conferir saldo de 30/11/2026: Giro CDI']]);
+  assert.equal(build({ briefing: briefing({ facts: [divergence] }), balances: { operations: [row({ legal_entity_id: E2 }, 'schedule')] } }).items.filter((i) => i.key.startsWith('balance:')).length, 1);
+  assert.match(build({ balances: null }).unread.join(' '), /saldos e pagamentos não pôde/);
+  assert.deepEqual(build().unread, []);
+});
+
 test('covenant fora do limite é fato para revisão; sem medição é dado que falta', () => {
   const s = structure();
   s.covenants = { status: 'available', counts: { not_measured: 1 }, items: [

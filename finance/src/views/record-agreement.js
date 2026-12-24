@@ -1,10 +1,11 @@
 // Documento, contrato e cadastro lado a lado (ARA-34): onde a mesma condição está escrita de formas diferentes, quanto isso pesa e
 // onde se resolve. A comparação vem pronta de lib/finance/record-agreement.mjs; aqui nada é calculado nem escolhido.
 import { el, icon, plural, textSpan } from '../core.js';
-import { button, card, errorState, linkButton, loading, mutedText, tag } from '../ui.js';
+import { button, linkButton, mutedText, tag } from '../ui.js';
 import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
 import { AGREEMENT_BOUNDARY, AGREEMENT_STATE, BLOCKED, SOURCE_NAME, TO_CONFIRM, agreementHeadline, agreementTaskTitle, agreementValue, differenceText, notComparedText, sourceNote } from '../../../lib/finance/record-agreement-copy.mjs';
-import { assignForm, recordLink, taskLine } from './context-panel.js';
+import { recordLink } from './context-panel.js';
+import { askCheck, scopedCard } from './record-check.js';
 
 const SMALL = { size: 'sm', variant: 'ghost' };
 const documentHref = (id) => `/finance/extractions.html?id=${encodeURIComponent(id)}`;
@@ -19,17 +20,8 @@ function actions(ctx, item, { manage, resolve, onTask }) {
   const fix = manage && resolve && registry && item.state === 'conflict' ? button('Corrigir cadastro', { ...SMALL, attrs: { 'aria-label': `Corrigir cadastro: ${item.contract}, ${item.label.toLowerCase()}` },
     onClick: () => resolve({ facility_id: item.facility_id }, { action: 'complete', field: registry.field }, fix) }) : null;
   const read = documents.map((id) => linkButton('Conferir no documento', ctx.href(documentHref(id)), item.state === 'to_confirm' ? { size: 'sm' } : SMALL));
-  const slot = el('div', {});
-  const option = { title: agreementTaskTitle(item), contract_id: item.contract_id, due_on: null, task: null };
-  const form = item.task ? null : assignForm(ctx, [option], { onDone: onTask });
-  const ask = form ? button('Pedir conferência', { ...SMALL, attrs: { 'aria-expanded': 'false', 'aria-label': `Pedir conferência: ${item.contract}, ${item.label.toLowerCase()}` }, onClick: () => {
-    const open = !slot.childElementCount;
-    slot.replaceChildren(...(open ? [form] : []));
-    ask.setAttribute('aria-expanded', String(open));
-    if (open) form.querySelector('select,input')?.focus();
-  } }) : null;
-  const person = item.task && { ...item.task, assignee_name: (ctx.members ?? []).find((m) => m.user_id === item.task.assignee_id)?.display_name ?? null };
-  return [person ? taskLine(ctx, person) : null, el('div', { class: 'agr-actions' }, [...read, fix, ask].filter(Boolean)), slot].filter(Boolean);
+  const { line, ask, slot } = askCheck(ctx, { task: item.task, title: agreementTaskTitle(item), contract_id: item.contract_id, what: `${item.contract}, ${item.label.toLowerCase()}` }, onTask);
+  return [line, el('div', { class: 'agr-actions' }, [...read, fix, ask].filter(Boolean)), slot].filter(Boolean);
 }
 
 export function agreementRow(ctx, item, options = {}) {
@@ -60,24 +52,11 @@ function outside(ctx, data) {
   return el('details', { class: 'agr-more' }, [el('summary', { text: `O que ficou fora da comparação em ${plural(n, 'contrato', 'contratos')}` }), ...groups.map(([title, body]) => el('section', {}, [el('h3', { text: title }), body]))]);
 }
 
-/** Cartão da tela de Qualidade. `load(query)` relê sob o escopo; o nó é o mesmo, para a tela poder reposicioná-lo. */
-export function agreementCard(ctx, { manage, resolve }) {
-  const node = el('div', { class: 'agr-slot', id: 'divergencias', 'data-testid': 'record-agreement' });
-  let seq = 0, last = null;
-  function draw(data) {
-    const options = { manage, resolve, onTask: () => load(last) };
-    node.replaceChildren(card({ headingLevel: 2, title: 'Documento, contrato e cadastro', subtitle: agreementHeadline(data), body: [
-      data.documents_read ? null : el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan('Os documentos não puderam ser lidos agora. A comparação abaixo é só entre contrato e cadastro.')]),
-      data.items.length ? el('ul', { class: 'agr-rows', role: 'list' }, data.items.map((item) => agreementRow(ctx, item, options))) : null,
-      data.items.length ? mutedText(AGREEMENT_BOUNDARY) : null, outside(ctx, data)
-    ].filter(Boolean) }));
-  }
-  async function load(query) {
-    const mine = ++seq;
-    last = query;
-    if (!node.childElementCount) node.replaceChildren(loading('Comparando os registros…'));
-    try { const data = await ctx.api(`record-agreement?${query}`); if (mine === seq) draw(data); }
-    catch (error) { if (mine === seq) node.replaceChildren(card({ headingLevel: 2, title: 'Documento, contrato e cadastro', body: errorState({ title: 'Não foi possível comparar os registros', error, onRetry: () => load(last) }) })); }
-  }
-  return { node, load };
-}
+export const agreementCard = (ctx, { manage, resolve }) => scopedCard(ctx, {
+  id: 'divergencias', testid: 'record-agreement', title: 'Documento, contrato e cadastro', path: 'record-agreement', waiting: 'Comparando os registros…', failure: 'Não foi possível comparar os registros',
+  body: (data, reload) => ({ subtitle: agreementHeadline(data), body: [
+    data.documents_read ? null : el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan('Os documentos não puderam ser lidos agora. A comparação abaixo é só entre contrato e cadastro.')]),
+    data.items.length ? el('ul', { class: 'agr-rows', role: 'list' }, data.items.map((item) => agreementRow(ctx, item, { manage, resolve, onTask: reload }))) : null,
+    data.items.length ? mutedText(AGREEMENT_BOUNDARY) : null, outside(ctx, data)
+  ].filter(Boolean) })
+});

@@ -9,6 +9,7 @@ import { contextPanel, definitionList, lazySection, recordButton, recordLink, re
 import { currentPeriods, obligationState } from './record/covenant-shared.js';
 import { graphContextCard } from './graph-context.js';
 import { paymentsSection } from './portfolio-payments.js';
+import { operationReconciliation } from './balance-reconciliation.js';
 import { entityName, loadEntities } from './entities.js';
 import { SOURCES, amount, rateText } from './portfolio-shared.js';
 
@@ -79,6 +80,8 @@ function operationView(ctx, { row, entities, result, manage, run, close, onSaved
       facility.contract_id ? lazySection('Covenants do contrato', { testid: 'record-obligations', empty: 'Nenhum covenant ou obrigação registrado no contrato desta operação.',
         read: () => ctx.api(`contract-detail?id=${encodeURIComponent(facility.contract_id)}&section=obligations`),
         render: ({ rows }) => (rows.length ? recordRows(currentPeriods(rows).map((p) => [recordLink(ctx, 'covenant', p.id, p.title), tag(...obligationState(p.facts?.status)), `Prazo ${formatDate(p.due_on)}`])) : null) }) : null,
+      row.active && snapshots.length > 1 ? lazySection('Do saldo anterior ao novo', { testid: 'record-reconciliation', empty: 'Esta operação ainda não tem dois saldos que possam ser conferidos com os pagamentos.',
+        read: () => ctx.api(`balance-reconciliation?${new URLSearchParams({ organization_id: ctx.orgId ?? ctx.organization.id, facility_id: facility.id })}`), render: operationReconciliation }) : null,
       snapshots.length > 1 ? { title: 'Histórico de saldo', body: [list(snapshots.slice(0, SNAPSHOTS_SHOWN).map((item) => [formatDate(item.as_of), item.outstanding_amount === null || item.outstanding_amount === undefined ? `${money(item.used_limit_amount)} de uso` : money(item.outstanding_amount), SOURCES[item.source]])),
         snapshots.length > SNAPSHOTS_SHOWN ? mutedText(`Mais ${plural(snapshots.length - SNAPSHOTS_SHOWN, 'fotografia anterior', 'fotografias anteriores')}.`) : null] } : null,
       guarantees.length ? { title: 'Garantias desta operação', body: [list(guarantees.map((item) => [item.description, item.committed_amount === null || item.committed_amount === undefined ? 'Sem valor' : amount(item.committed_amount, item.currency), GUARANTEE_KINDS[item.kind]]))] } : null,

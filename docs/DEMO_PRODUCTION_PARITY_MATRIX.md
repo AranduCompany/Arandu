@@ -6,7 +6,7 @@ A Demo canônica (`ARANDU_ENV=demo`) é o mesmo build da `main` ligado a um Supa
 
 **Estado hospedado da Demo canônica:** `ASSIGNED_PENDING_EVIDENCE` — atribuição ativa registrada; falta evidência hospedada (deploy, seed, doctor, canary).
 
-**Denominador:** 46 capacidades. Verificadas localmente: 31. Parciais: 15. Limitadas pelo ambiente: 0. Não representadas: 0. Bloqueadas: 0.
+**Denominador:** 47 capacidades. Verificadas localmente: 31. Parciais: 16. Limitadas pelo ambiente: 0. Não representadas: 0. Bloqueadas: 0.
 
 | ID | Capacidade | Rotas (Oficial = Demo) | Recursos da API | Cobertura do dataset | Estado local | Lacuna / limitação |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -32,6 +32,7 @@ A Demo canônica (`ARANDU_ENV=demo`) é o mesmo build da `main` ligado a um Supa
 | PRT-ECO-CALENDAR | Calendário financeiro: principal, vencimentos, covenants, contratos, garantias e prazos da equipe por mês | `/finance/calendar.html` | `economic-twin` | — | `PARITY_PARTIAL` | A tela lê os registros criados pelo seed (economic-twin/calendar); nenhuma sessão na Demo hospedada observou esta tela |
 | PRT-DATA-QUALITY | Qualidade dos dados: o que falta por operação, o efeito e o formulário que resolve | `/finance/data-quality.html` | `data-quality` | — | `PARITY_PARTIAL` | A tela lê os registros criados pelo seed (data-quality); nenhuma sessão na Demo hospedada observou esta tela |
 | PRT-RECORD-AGREEMENT | Documento, contrato e cadastro lado a lado: o que não concorda, quanto a diferença de juros representa e onde conferir | `/finance/data-quality.html`<br>`/finance/economic-center.html`<br>`/finance/contracts.html` | `record-agreement` | “Documento lido com fatos e proveniência” | `PARITY_PARTIAL` | O seed já traz a diferença de spread entre a cédula lida e o cadastro da linha vigente; nenhuma sessão na Demo hospedada observou esta tela |
+| PRT-BALANCE-RECONCILIATION | Saldos e pagamentos: do saldo anterior ao novo, contra o principal lançado e o cronograma, com o período e o mês em que a conta não fecha | `/finance/data-quality.html`<br>`/finance/economic-center.html`<br>`/finance/portfolio.html` | `balance-reconciliation` | — | `PARITY_PARTIAL` | O seed já traz a operação de equipamentos em que o saldo acompanha o cronograma e não os lançamentos; nenhuma sessão na Demo hospedada observou esta tela |
 | PRT-ECO-REPORT | Relatório executivo configurável, da entidade ou do grupo, sem modelo de IA | `/finance/executive-report.html` | `economic-report` | — | `PARITY_PARTIAL` | A tela lê os registros criados pelo seed; nenhuma sessão na Demo hospedada observou esta tela |
 | PRT-ECO-MONITOR | Eventos materiais do CDI por entidade | `/finance/economic-impact.html` | `economic-twin` | — | `PARITY_PARTIAL` | O seed verifica a política pausada. O replay material sintético requer duas capturas e exposição elegível. |
 | PRT-ECO-EVENTS | Acontecimentos econômicos (IPCA, dólar, Meta Selic e CDI) ligados às operações registradas, com o efeito estimado e a investigação | `/finance/economic-center.html` | `economic-twin`, `economic-investigations` | — | `PARITY_PARTIAL` | As operações em dólar, IPCA e CDI vêm do seed; as leituras vêm das capturas diárias do Banco Central feitas pelo cron, não do seed. Nenhuma sessão na Demo hospedada observou esta tela |
