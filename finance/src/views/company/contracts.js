@@ -61,7 +61,7 @@ function contractNextAction(contract) {
   if (contract.status === 'renewing' && stage.stage !== 'past_notice') return { tone: 'info', icon: 'repeat', short: `Comparar propostas até ${formatDate(stage.deadline)}`, text: `Nova concorrência em andamento. Compare as propostas antes do aviso prévio (${formatDate(stage.deadline)}).` };
   if (stage.stage === 'window') return { tone: 'warning', icon: 'alert', short: `Decidir até ${formatDate(stage.deadline)}`, text: `Janela de renovação aberta. Decida até ${formatDate(stage.deadline)} (${relativeDays(stage.deadline)}, prazo do aviso prévio) se renova, renegocia ou troca.`, cta: true };
   if (stage.stage === 'past_notice') return { tone: 'danger', icon: 'alert', short: `Aviso prévio passou em ${formatDate(stage.deadline)}`, text: `O prazo do aviso prévio passou em ${formatDate(stage.deadline)}. Negocie com a instituição ou prepare a substituição antes do vencimento (${formatDate(contract.ends_on)}).`, cta: true };
-  if (stage.stage === 'expired') return { tone: 'neutral', icon: 'clock', short: 'Atualizar a situação', text: 'Vigência encerrada. Atualize o status do contrato.' };
+  if (stage.stage === 'expired') return { tone: 'neutral', icon: 'clock', short: 'Atualizar a situação', text: 'A vigência terminou. Abra o contrato para encerrá-lo ou registrar o aditivo que o prorrogou.' };
   return { tone: 'success', icon: 'checkCircle', short: `Decisão abre em ${formatDate(stage.opensAt)}`, text: `Nada a fazer agora. A janela de decisão abre ${relativeDays(stage.opensAt)} (${formatDate(stage.opensAt)}).` };
 }
 

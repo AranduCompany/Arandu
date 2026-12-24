@@ -53,7 +53,7 @@ export function contractSummary(detail, { members = [] } = {}) {
   };
 }
 
-export function contractSummaryCard(ctx, detail, { onStructureTerms = null, onAmendment = null, entityLabel = null } = {}) {
+export function contractSummaryCard(ctx, detail, { onStructureTerms = null, onAmendment = null, onClose = null, entityLabel = null } = {}) {
   const c = detail.contract;
   const s = contractSummary(detail, { members: ctx.members || [] });
   const row = (label, value) => el('div', { class: 'deflist-row' }, [el('dt', { text: label }), el('dd', {}, value)]);
@@ -93,6 +93,7 @@ export function contractSummaryCard(ctx, detail, { onStructureTerms = null, onAm
     el('h4', { class: 'small', text: 'O que falta para decidir' }), gaps,
     s.serverSignals ? mutedText(`Sinais calculados pelo servidor sobre o que está registrado${s.observedOn ? ` (${formatDate(s.observedOn)})` : ''}; não avaliam qualidade de crédito nem conformidade.`) : null,
     lazyDocuments(ctx, 'contract', c.id, 'Documentos e evidências do contrato', { canUpload: ctx.can('upload_document') }),
-    el('div', { class: 'row-actions' }, [renewalButton(ctx, { ...c, provider_name: c.provider_name })]),
+    el('div', { class: 'row-actions' }, [renewalButton(ctx, { ...c, provider_name: c.provider_name }),
+      onClose && manage && ['active', 'renewing'].includes(c.status) ? button('Encerrar contrato', { size: 'sm', variant: s.endPassed ? 'secondary' : 'ghost', onClick: onClose }) : null].filter(Boolean)),
   ]);
 }

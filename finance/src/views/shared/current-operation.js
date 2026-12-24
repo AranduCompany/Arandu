@@ -67,6 +67,10 @@ export function refinancingCloseout(ctx, rfq, resulting, onState = null) {
     const previous = contractId ? ofContract(rows, contractId) : [];
     if (!previous.length) { slot.remove(); return; }
     const next = ofContract(rows, resulting.id), open = previous.filter((row) => row.active), manage = ctx.can('edit_profile');
+    // O contrato antigo segue pedindo renovação até alguém encerrá-lo.
+    const old = contractId === resulting.id ? null : (ctx.data.contracts || []).find((row) => row.id === contractId) ?? null;
+    const oldLive = ['active', 'renewing'].includes(old?.status);
+    const closeOld = () => import('../contract-center/close-contract.js').then((m) => m.closeContract(ctx, old)).catch(toastError);
     const form = (run) => () => import('../portfolio-forms.js').then(run).catch(toastError);
     const register = form(async (forms) => {
       const [{ draft }, entities] = await Promise.all([ctx.api(`contract-operations?contract_id=${encodeURIComponent(resulting.id)}`), loadEntities(ctx)]);
@@ -74,6 +78,7 @@ export function refinancingCloseout(ctx, rfq, resulting, onState = null) {
     });
     onState?.(!next.length ? { title: 'Registre a operação nova na carteira', text: open.length ? 'Depois, encerre a anterior. Até lá, a carteira e o plano de caixa seguem com a dívida antiga.' : 'A anterior já foi encerrada; falta a operação do contrato novo.' }
       : open.length ? { title: 'Encerre a operação anterior', text: 'A operação nova já está na carteira. Enquanto a anterior seguir ativa, a dívida aparece duas vezes.' }
+        : oldLive ? { title: 'Encerre o contrato anterior', text: 'A dívida já foi trocada na carteira. O contrato antigo ainda está entre os vigentes e segue pedindo renovação.' }
         : { title: 'Refinanciamento fechado', text: 'A operação nova está na carteira e a anterior foi encerrada. Os marcos de renovação aparecem em Contratos.' });
     const step = (done, text, action) => el('li', { class: 'refi-step', dataset: { done: String(done) } }, [tag(done ? 'Feito' : 'Falta', done ? 'success' : 'warning'), el('span', { class: 'refi-step-text', text }), action].filter(Boolean));
     slot.replaceChildren(el('section', { class: 'refi-closeout', 'aria-label': 'Fechar o refinanciamento' }, [
@@ -83,8 +88,9 @@ export function refinancingCloseout(ctx, rfq, resulting, onState = null) {
         next.length ? step(true, `Operação nova na carteira: ${next.map((row) => row.facility.name).join(', ')}`, recordButton(ctx, 'operacao', next[0].id, 'Abrir'))
           : step(false, 'O contrato novo ainda não virou operação da carteira.', manage ? button('Registrar operação', { size: 'sm', onClick: register }) : null),
         ...previous.map((row) => (row.active ? step(false, `Operação anterior ainda ativa: ${row.facility.name}`, manage ? button('Encerrar operação', { size: 'sm', attrs: { 'aria-label': `Encerrar ${row.facility.name}` }, onClick: form((forms) => forms.settleForm(ctx, row)) }) : null)
-          : step(true, `Operação anterior encerrada: ${row.facility.name}`, recordButton(ctx, 'operacao', row.id, 'Abrir'))))
-      ])
+          : step(true, `Operação anterior encerrada: ${row.facility.name}`, recordButton(ctx, 'operacao', row.id, 'Abrir')))),
+        old ? step(!oldLive, `Contrato anterior ${oldLive ? 'ainda vigente' : 'encerrado'}: ${old.title || old.provider_name || 'contrato de origem'}`, oldLive ? (ctx.can('create_rfq') ? button('Encerrar contrato', { size: 'sm', onClick: closeOld }) : null) : recordButton(ctx, 'contrato', old.id, 'Abrir')) : null
+      ].filter(Boolean))
     ].filter(Boolean)));
   }).catch(() => slot.replaceChildren(mutedText('Não foi possível conferir agora se a operação nova está na carteira e se a anterior foi encerrada.')));
   return slot;

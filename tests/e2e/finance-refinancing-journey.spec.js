@@ -149,6 +149,14 @@ test('contratado: o cartão diz o que falta para fechar, registra a operação n
   await setup(page, { ...base, facilities: [{ ...facility, status: 'matured' }, { ...facility, id: NEW_OP, name: 'CCB Banco Novo', contract_id: RESULT }] });
   await page.reload();
   await expect(close.locator('[data-done="true"]')).toHaveCount(2);
+  // A dívida já foi trocada; o contrato antigo segue pedindo renovação até ser encerrado.
+  await expect(next).toContainText('Encerre o contrato anterior');
+  await expect(close.locator('[data-done="false"]')).toContainText('Contrato anterior ainda vigente: CCB capital de giro');
+  await expect(close.getByRole('button', { name: 'Encerrar contrato' })).toBeVisible();
+  await page.unrouteAll();
+  await setup(page, { ...base, contracts: [{ ...contract, status: 'terminated' }, result], facilities: [{ ...facility, status: 'matured' }, { ...facility, id: NEW_OP, name: 'CCB Banco Novo', contract_id: RESULT }] });
+  await page.reload();
+  await expect(close.locator('[data-done="true"]')).toHaveCount(3);
   await expect(close.locator('[data-done="false"]')).toHaveCount(0);
   await expect(next).toContainText('Refinanciamento fechado');
 });

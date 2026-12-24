@@ -1690,6 +1690,31 @@ test('resumo do contrato: origem em negociação leva à decisão; prazo de avis
   await expect(expired.getByRole('note')).toHaveCount(1);
 });
 
+test('encerrar contrato: mostra o que continua aberto, conclui as tarefas escolhidas e relê o contrato', async ({ page }) => {
+  const task = (id, title) => ({ id, title, status: 'open', due_on: '2027-01-10', related_type: 'contract', related_id: CONTRACT, assignee_id: null });
+  const calls = await mockSession(page, { tasks: [task('00000000-0000-4000-8000-0000000000e1', 'Revisar renovação do contrato'), task('00000000-0000-4000-8000-0000000000e2', 'Arquivar o comprovante')] });
+  await page.route('**/api/finance/contract-operations?**', (route) => route.fulfill({ json: { ok: true, operations: [{ id: 'f1', name: 'CCB capital de giro', status: 'active' }], candidates: [], draft: null } }));
+  let status = 200;
+  await page.route('**/api/finance/transition', (route) => { calls.push({ path: 'transition', body: route.request().postDataJSON() }); return route.fulfill({ status, json: status === 200 ? { ok: true } : { ok: false, error: 'Falha.' } }); });
+  await page.route('**/api/finance/tasks', (route) => (route.request().method() === 'PATCH' ? (calls.push({ path: 'tasks/patch', body: route.request().postDataJSON() }), route.fulfill({ json: { ok: true } })) : route.fallback()));
+  await page.goto(`/finance/contracts.html?abrir=contrato#contract-${CONTRACT}`);
+  await page.getByRole('dialog').locator('.contract-summary').getByRole('button', { name: 'Encerrar contrato' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Encerrar contrato' });
+  await expect(sheet.getByRole('note')).toContainText('Ainda há operação ativa neste contrato: CCB capital de giro');
+  await expect(sheet).toContainText('Um contrato encerrado não volta a vigente.');
+  await sheet.getByRole('checkbox', { name: /Arquivar o comprovante/ }).uncheck();
+  // Resposta perdida: nenhuma tarefa é concluída e a pessoa sabe que precisa conferir.
+  status = 503;
+  await sheet.getByRole('button', { name: 'Encerrar contrato' }).click();
+  await expect(sheet.getByRole('alert')).toContainText('A mudança não foi confirmada.');
+  expect(calls.filter((call) => call.path === 'tasks/patch')).toHaveLength(0);
+  status = 200;
+  await sheet.getByRole('button', { name: 'Encerrar contrato' }).click();
+  await expect(sheet).toBeHidden();
+  expect(calls.filter((call) => call.path === 'transition').at(-1).body).toMatchObject({ kind: 'contract', id: CONTRACT, from: 'active' });
+  expect(calls.filter((call) => call.path === 'tasks/patch').map((call) => call.body)).toEqual([expect.objectContaining({ task_id: '00000000-0000-4000-8000-0000000000e1', status: 'done' })]);
+});
+
 test('documentos do contrato: o módulo que não carrega vira aviso com recarga, sem painel vazio', async ({ page }) => {
   await mockSession(page);
   const profile = JSON.parse(readFileSync(new URL('../../reports/bundle-profile.json', import.meta.url), 'utf8'));
