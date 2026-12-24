@@ -30,10 +30,14 @@ function writeParam(value) {
 let current = null;
 const onTop = (dialog) => [...document.querySelectorAll('dialog[open]')].at(-1) === dialog;
 
-/** Abre o registro (`contrato:<id>`). Com um painel de registro já aberto na frente, o novo entra nele, com volta. */
-export function openRecord(ctx, value) {
-  const target = parseRecordRef(value);
-  if (!target) throw new Error('Registro inválido.');
+/**
+ * Abre o registro (`contrato:<id>`). Com um painel de registro já aberto na frente, o novo entra nele, com volta.
+ * `act` abre direto uma ação do registro (`view.acts[act]`), quando a pessoa clicou no verbo e não no nome.
+ */
+export function openRecord(ctx, value, { act = null } = {}) {
+  const ref = parseRecordRef(value);
+  if (!ref) throw new Error('Registro inválido.');
+  const target = act ? { ...ref, act } : ref;
   if (current && onTop(current.dialog)) return current.push(target);
 
   const before = readParam() === target.ref ? null : readParam();
@@ -75,7 +79,7 @@ export function openRecord(ctx, value) {
       // Na própria página do registro, o link para ela não leva a nada novo.
       const own = view.page === undefined ? recordPage(entry.kind, entry.id) : view.page;
       const page = own && new URL(own, location.href).pathname !== location.pathname ? own : null;
-      Object.assign(entry, { title: view.title, subtitle: view.subtitle ?? null, node: contextBody(view), pending: false,
+      Object.assign(entry, { title: view.title, subtitle: view.subtitle ?? null, acts: view.acts ?? null, node: contextBody(view), pending: false,
         actions: [page ? linkButton(view.pageLabel ?? 'Abrir página', ctx.href(page), { variant: 'ghost', attrs: { class: 'btn btn-ghost record-page' } }) : null, ...(view.actions ?? [])].filter(Boolean) });
     } catch (error) {
       if (mine !== run) return;
@@ -83,7 +87,12 @@ export function openRecord(ctx, value) {
       Object.assign(entry, { title: missing ? 'Registro não encontrado' : 'Não foi possível abrir', subtitle: null, pending: false, actions: [],
         node: missing ? emptyState({ title: 'Nada para mostrar aqui', iconName: 'search', compact: true, text: 'O registro não existe mais ou está fora do acesso da sua conta.' }) : errorState({ error, onRetry: () => read(entry) }) });
     }
-    if (stack.at(-1) === entry) show(entry, { focus });
+    if (stack.at(-1) !== entry) return;
+    show(entry, { focus });
+    // Uma vez só: voltar ao registro ou relê-lo depois de gravar não reabre o formulário.
+    const wanted = entry.act;
+    entry.act = null;
+    if (wanted) entry.acts?.[wanted]?.();
   }
   function push(next) {
     const top = stack.at(-1);
