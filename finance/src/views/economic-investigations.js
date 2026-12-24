@@ -611,10 +611,10 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
     form.querySelector('input, select')?.focus();
   }
 
-  // Missão a partir da etapa (ARA-43/ARA-52): leitura de choque no CDI ou divergências de pagamento, com resultado e premissas vigentes, numa investigação
+  // Missão a partir da etapa (ARA-43/ARA-52): choque no CDI, cadeia de um acontecimento que chegou a um valor ou divergências de pagamento, com premissas vigentes, numa investigação
   // aberta ou consolidada. O servidor confere tudo de novo e reproduz a etapa; aqui só se decide se o botão aparece.
   function missionEligible(step, info) {
-    return ['calculate_cdi_impact', 'get_payment_divergences'].includes(step.tool) && step.status === 'ok' && step.premises_version === info.premises_version
+    return (['calculate_cdi_impact', 'get_payment_divergences'].includes(step.tool) || (step.tool === 'trace_economic_impact' && step.result?.data?.effect?.status === 'calculated')) && step.status === 'ok' && step.premises_version === info.premises_version
       && ['open', 'consolidated'].includes(info.state) && canPropose(ctx.viewer?.role);
   }
 
@@ -627,7 +627,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
     const form = el('form', { class: 'eco-params eco-premises', novalidate: 'novalidate', 'aria-label': 'Preparar proposta de missão' }, [
       mutedText(`A proposta usa esta etapa (${step.seq}) como origem: o servidor confere a investigação, reproduz o resultado com as mesmas premissas e recalcula a leitura. ${MISSION_BOUNDARY}`),
       el('div', { class: 'impact-form-grid' }, [
-        field({ label: 'Limite de materialidade (R$)', control: amount, required: true, hint: 'Diferença nas parcelas a partir da qual a empresa quer revisão.' }),
+        field({ label: 'Limite de materialidade (R$)', control: amount, required: true, hint: step.tool === 'trace_economic_impact' ? 'Diferença estimada a partir da qual a empresa quer revisão. Vale nas parcelas; sem parcela no período, no saldo em reais.' : 'Diferença nas parcelas a partir da qual a empresa quer revisão.' }),
         field({ label: 'Fonte do limite', control: source, required: true, hint: 'De onde vem o limite: política, ata ou decisão.' })
       ]),
       message,

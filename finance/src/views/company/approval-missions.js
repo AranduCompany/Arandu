@@ -2,7 +2,7 @@
 // de quem pode decidir são as da página Missões; a decisão continua lá, com as premissas à vista e o servidor conferindo.
 import { el, icon, formatDate, moneyIn, plural, textSpan, timeAgo } from '../../core.js';
 import { button, errorState, linkButton, pill } from '../../ui.js';
-import { missionActions, missionHref } from '../../../../lib/finance/mission-state.mjs';
+import { missionActions, missionEstimate, missionHref } from '../../../../lib/finance/mission-state.mjs';
 import { linkAttrs, recordRef } from '../../../../lib/finance/record-links.mjs';
 import { openRecord } from '../record-panel.js';
 import { entityName, loadEntities } from '../entities.js';
@@ -22,10 +22,11 @@ export const missionSearchText = (ctx, mission) => `${mission.objective} ${missi
 
 const signed = (value) => `${Number(value) > 0 ? '+' : ''}${moneyIn(value, 'BRL')}`;
 function facts(mission) {
-  const { estimates, facts: read, materiality } = mission.plan ?? {};
+  const { facts: read, materiality } = mission.plan ?? {}, estimate = missionEstimate(mission);
   return [
-    estimates?.delta_installments ? ['Diferença nas parcelas', signed(estimates.delta_installments)] : null,
-    estimates?.horizon_months ? ['Horizonte', plural(estimates.horizon_months, 'mês', 'meses')] : null,
+    read?.headline ? ['Acontecimento', read.headline] : null,
+    estimate ? [estimate.label, signed(estimate.value)] : null,
+    estimate?.horizon_months ? ['Horizonte', plural(estimate.horizon_months, 'mês', 'meses')] : null,
     read?.material_count ? ['Divergências acima do limite', String(read.material_count)] : null,
     materiality?.threshold_amount ? ['Limite da empresa', moneyIn(materiality.threshold_amount, materiality.currency ?? 'BRL')] : null,
     mission.as_of ? ['Data de corte', formatDate(mission.as_of)] : null

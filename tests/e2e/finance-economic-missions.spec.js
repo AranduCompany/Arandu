@@ -211,3 +211,42 @@ test('central de decisões: proposta automática distinta, com política, priori
   expect(text).not.toMatch(ISO_TIMESTAMP);
   expect(text).not.toMatch(/\bpolicy\b|\balta\b_|mission-priority/);
 });
+
+// Missão nascida de um acontecimento (dólar): o plano é o que o servidor monta em lib/finance/indicator-mission-plan.mjs.
+const DOLLAR='00000000-0000-4000-8000-0000000000ab';
+const HEADLINE='O dólar subiu de R$ 5,0000 para R$ 5,5000';
+const dollarPlan={...plan,
+  objective:'Revisar a dívida em dólar diante de aumento material estimado do saldo em reais.',
+  problem:{statement:`${HEADLINE}. A diferença estimada é de R$ 50.000,00 no saldo convertido a reais.`,direction:'increase'},
+  facts:{as_of:'2026-12-14',indicator:'fx',event_id:'fx:2026-12-11',headline:HEADLINE,before:{value:'5.0000',date:'2026-11-11'},after:{value:'5.5000',date:'2026-12-11'},source:'Banco Central do Brasil, série 1, capturas conhecidas até o corte',
+    operations:[{facility_id:FAC,name:'Financiamento de importação',installments_delta:null,balance_delta:'50000.00'}],exposures:{eligible:1,incomplete:1,excluded:0}},
+  assumptions:['A cotação de hoje vale para todas as parcelas.'],
+  inference:'A diferença estimada no saldo convertido a reais, em valor absoluto (R$ 50.000,00), alcança o limite de materialidade de R$ 10.000,00 declarado (Política de tesouraria).',
+  estimates:{delta_installments:null,delta_balance:'50000.00',delta_interest:null,horizon_months:null,measured_in:'balance',labels:{realized:null,premise_dependent_estimate:true}},
+  materiality:{threshold_amount:'10000.00',threshold_source:'Política de tesouraria',estimated_magnitude:'50000.00',measured_in:'balance',material:true},
+  confidence:'low',action:{type:'create_internal_review_task',task_title:'Revisar dívida em dólar: diferença estimada de R$ 50.000,00 (corte 14/12/2026)'}};
+const dollar={id:DOLLAR,organization_id:ORG,legal_entity_id:ENT,state:'proposed',kind:'debt_service_review',version:1,objective:dollarPlan.objective,plan:dollarPlan,plan_hash:'d'.repeat(64),as_of:'2026-12-14',proposed_by:ANALYST,
+  proposed_at:'2026-12-14T12:00:00Z',task_id:null,evidence:null,closed_reason:null,origin:{kind:'person',event:'indicator_change',indicator:'fx',event_id:'fx:2026-12-11'}};
+
+test('missão do dólar: mostra o acontecimento e o valor medido no saldo, sem falar de CDI nem inventar parcela',async({page})=>{
+  await setup(page,[dollar]);
+  await page.goto('/finance/missions.html');
+  const main=page.locator('#main');
+  const item=main.getByTestId('decision-queue').locator('details.mission-item');
+  await expect(item).toHaveCount(1);
+  await expect(item.locator('> summary')).toContainText('impacto estimado R$ 50.000,00 no saldo em reais');
+  await expect(item).toContainText(HEADLINE);
+  await expect(item).toContainText('Diferença estimada nas parcelas');
+  await expect(item).toContainText('Não calculada');
+  await item.getByText('Fatos, premissas e inferência').click();
+  await expect(item).toContainText('Financiamento de importação');
+  await expect(item).toContainText('1 no cálculo, 1 fora do cálculo');
+  await expect(item.getByRole('button',{name:'Aprovar esta versão'})).toBeVisible();
+  // Só o cartão: o painel de monitoramento do CDI, abaixo, é da página.
+  const text=await item.innerText();
+  expect(text).not.toMatch(/CDI|R\$\s0,00/);
+  expect(text).not.toMatch(UUID); expect(text).not.toMatch(ISO_TIMESTAMP); expect(text).not.toMatch(/\bfx\b|indicator_change/);
+  await page.goto('/finance/approvals.html');
+  const card=page.locator('#main').getByText(HEADLINE).first();
+  await expect(card).toBeVisible();
+});
