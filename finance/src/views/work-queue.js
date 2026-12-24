@@ -10,7 +10,7 @@
 import { el, formatDate, relativeDays, productLabel, timeAgo, textSpan, textStrong, plural, todayIso } from '../core.js';
 import { button, mutedText, tag, toast } from '../ui.js';
 import { memberName } from './shared/people.js';
-import { taskSource } from '../../../lib/finance/task-source.mjs';
+import { taskOwnerId, taskSource } from '../../../lib/finance/task-source.mjs';
 import { sequence, operationalError, pagerFooter, sectionError, queryString } from './shared/operational.js';
 
 export const WORK_SECTIONS = [
@@ -105,7 +105,7 @@ export function workQueue(ctx) {
     let title, sub, tags = [], actions = [];
     if (key === 'tasks') {
       title = row.title || 'Tarefa';
-      sub = `${row.assignee_id ? `Responsável: ${memberName(ctx.members, row.assignee_id)}` : 'Sem responsável'}${row.due_on ? ` · prazo ${formatDate(row.due_on)} (${relativeDays(row.due_on)})` : ''}`;
+      sub = `${taskOwnerId(row) ? `Responsável: ${memberName(ctx.members, taskOwnerId(row))}` : 'Sem responsável'}${row.due_on ? ` · prazo ${formatDate(row.due_on)} (${relativeDays(row.due_on)})` : ''}`;
       if (row.overdue) tags.push(tag('Atrasada', 'danger'));
       if (row.unassigned && row.actions?.can_edit && ctx.viewer?.id) actions.push(button('Assumir', { size: 'sm', variant: 'ghost', attrs: { 'aria-label': `Assumir ${title}` }, onClick: (event) => assign(row, event.currentTarget) }));
     } else if (key === 'approvals') {

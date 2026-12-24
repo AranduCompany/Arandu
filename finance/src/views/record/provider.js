@@ -14,7 +14,7 @@ const rest = (rows, what) => (rows.length > SHOWN ? mutedText(`Mais ${rows.lengt
 export async function readRecord(ctx, { id }, panel) {
   const detail = await ctx.api(`provider-relationship?organization_id=${ctx.orgId}&provider_id=${encodeURIComponent(id)}`);
   const provider = detail.provider;
-  const s = relationshipSummary(detail);
+  const s = relationshipSummary(detail, { members: ctx.members ?? [] });
   const latest = new Map();
   for (const row of detail.balances ?? []) if (!latest.has(row.facility_id)) latest.set(row.facility_id, row);
   const facilities = [...(detail.facilities ?? [])].sort((a, b) => Number(b.status === 'active') - Number(a.status === 'active') || String(a.maturity_on ?? '9').localeCompare(String(b.maturity_on ?? '9')));

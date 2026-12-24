@@ -646,7 +646,13 @@ await assert.rejects(call('PATCH', 'tasks', { body: { organization_id: BUYER, ta
     return [];
   });
   await call('GET', 'tasks', { url: `/api/finance/tasks?organization_id=${BUYER}&status=done&unassigned=true&limit=25` });
-  const filtered = new URL(sent.find((entry) => entry.url.includes('fin_tasks?')).url).searchParams;
+  // Antes da lista vem a busca de quem responde pelo registro de origem: sempre na organização, com limite.
+  const taskReads = () => sent.filter((entry) => entry.url.includes('fin_tasks?')).map((entry) => new URL(entry.url).searchParams);
+  const taskList = () => taskReads().find((params) => params.get('select').includes('title'));
+  const ownerReads = taskReads().filter((params) => !params.get('select').includes('title'));
+  assert.equal(ownerReads.length, 4);
+  for (const params of ownerReads) assert.deepEqual([params.get('organization_id'), params.get('assignee_id'), params.get('limit')], [`eq.${BUYER}`, 'is.null', '100']);
+  const filtered = taskList();
   assert.equal(filtered.get('status'), 'eq.done');
   assert.equal(filtered.get('assignee_id'), 'is.null');
   assert.equal(filtered.get('limit'), '26', 'busca uma linha extra para calcular has_more sem count global');
@@ -657,7 +663,7 @@ await assert.rejects(call('PATCH', 'tasks', { body: { organization_id: BUYER, ta
   await rejects('GET', 'tasks', { url: `/api/finance/tasks?organization_id=${BUYER}&cursor=not-a-cursor` }, 400);
   reset((entry) => entry.url.includes('fin_organizations') ? orgRow(BUYER, 'BUYER') : []);
   await call('GET', 'tasks', { url: `/api/finance/tasks?organization_id=${BUYER}&assignee_id=${ASSIGNEE}` });
-  assert.equal(new URL(sent.find((entry) => entry.url.includes('fin_tasks?')).url).searchParams.get('assignee_id'), `eq.${ASSIGNEE}`);
+  assert.equal(taskList().get('assignee_id'), `eq.${ASSIGNEE}`);
 
   const pageRows = [
     { id: '00000000-0000-4000-8000-0000000000b1', title: 'Página 1', due_on: '2026-10-20', created_at: '2026-10-01T00:00:00.000Z', status: 'open' },

@@ -11,7 +11,7 @@
 // é dita, nunca tratada como "nada pendente".
 
 import { linkAttrs, recordAttrs } from '../../../lib/finance/record-links.mjs';
-import { taskSource } from '../../../lib/finance/task-source.mjs';
+import { taskOwnerId, taskSource } from '../../../lib/finance/task-source.mjs';
 import { el, icon, formatDate, daysUntil, renewalStage, plural, textSpan } from '../core.js';
 import { tag, mutedText, button } from '../ui.js';
 import { loadEntities, entityName } from './entities.js';
@@ -75,14 +75,17 @@ export function deadlineItems({ contracts = [], rfqs = [], tasks = [] } = {}, { 
       owner: rfq.owner_id || null, provider: null, providerIds: invites.map((row) => row.provider_id).filter(Boolean), entityId: rfq.legal_entity_id || null, href: `/finance/rfq.html?id=${rfq.id}`, sourceId: rfq.id });
   }
   // A rotina de covenants abre uma tarefa por período: o prazo é um só e aparece no próprio período, com quem responde pela tarefa.
+  // Pelo mesmo motivo, a tarefa de renovação não repete o aviso prévio que já está na lista: se alguém a assumiu, o prazo é com essa pessoa.
+  const noticed = new Map(items.filter((item) => item.kind === 'notice').map((item) => [item.sourceId, item]));
   const measured = new Map(obligations.filter((row) => row?.id && !CLOSED_OBLIGATION.has(row.status)).map((row) => [row.id, null]));
   for (const task of tasks) {
     if (task?.status !== 'open') continue;
-    if (task.source?.kind === 'covenant' && measured.has(task.source.id)) { measured.set(task.source.id, task.assignee_id || null); continue; }
+    if (task.source?.kind === 'covenant' && measured.has(task.source.id)) { measured.set(task.source.id, taskOwnerId(task)); continue; }
+    if (task.source?.kind === 'renewal' && noticed.has(task.source.id)) { if (task.assignee_id) noticed.get(task.source.id).owner = task.assignee_id; continue; }
     // Tarefa de contrato herda instituição e entidade do contrato carregado; sem ele, nada é inferido.
     const contract = task.related_type === 'contract' ? contractsById.get(task.related_id) : null;
     push({ kind: 'task', date: task.due_on || null, title: task.title || 'Tarefa', detail: contract ? contract.title ? `Tarefa do contrato ${contract.title}` : contract.provider_name ? `Tarefa do contrato com ${contract.provider_name}` : 'Tarefa de contrato' : 'Tarefa da equipe',
-      owner: task.assignee_id || null, provider: contract?.provider_name || null, providerIds: contract?.provider_id ? [contract.provider_id] : [], entityId: contract?.legal_entity_id || null,
+      owner: taskOwnerId(task), provider: contract?.provider_name || null, providerIds: contract?.provider_id ? [contract.provider_id] : [], entityId: contract?.legal_entity_id || null,
       href: taskSource(task)?.href || `/finance/tasks.html#task-${task.id}`, sourceId: task.id });
   }
   for (const row of approvals) {

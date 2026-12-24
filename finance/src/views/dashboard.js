@@ -2,13 +2,13 @@
 // Painel: começa pelo que precisa da pessoa agora, não por números.
 
 import { linkAttrs, attrsForHref } from '../../../lib/finance/record-links.mjs';
-import { taskSource } from '../../../lib/finance/task-source.mjs';
+import { resolvesElsewhere, taskOwnerId, taskSource } from '../../../lib/finance/task-source.mjs';
 import { greeting, el, icon, todayIso, daysUntil, relativeDays, plural, formatDate, formatDateTime, productLabel, demandHeadline, RFQ_STATUS, timeAgo, money, renewalStage, textSpan, textStrong } from '../core.js';
 import { card, disclosureHead, pill, linkButton, emptyState, person, progress, button, tabs, toast, mutedText } from '../ui.js';
 import { memberName } from './shared/people.js';
 import { currentStep, approvalSummaryLine, isViewerTurn } from './shared/approvals.js';
 import { eventTitle } from './shared/collaboration.js';
-import { TASK_EDITORS, taskChangeError } from './shared/tasks.js';
+import { TASK_EDITORS, taskChangeError, taskOwnerText } from './shared/tasks.js';
 import { loadEntities } from './entities.js';
 import { entitySummaryCard } from './entity-forms.js';
 import { startButton } from './intake.js';
@@ -93,7 +93,7 @@ export function actionItems(ctx, approvals) {
       if (gaps.includes('notice') && ['window', 'past_notice'].includes(stage.stage)) {
         items.push({ rank: stage.daysToEnd <= 30 ? 1 : 2, due: stage.daysToEnd, tone: 'warning', icon: 'alert', kind: 'Renovação', title: `Confirmar aviso prévio: ${contract.provider_name}`,
           detail: `${productLabel(contract.product, { short: true })} · vence ${relativeDays(contract.ends_on)} (${formatDate(contract.ends_on)}) · aviso prévio não registrado, a data-limite para avisar a não renovação é desconhecida`,
-          cta: 'Conferir', href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${contract.id}`), secondary: { label: 'Plano de renovações', href: ctx.href('/finance/contracts.html?plano=renovacoes') } });
+          cta: 'Conferir', renews: contract.id, href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${contract.id}`), secondary: { label: 'Plano de renovações', href: ctx.href('/finance/contracts.html?plano=renovacoes') } });
         gaps.splice(gaps.indexOf('notice'), 1);
         if (gaps.length) incomplete.push({ contract, gaps });
         continue;
@@ -102,13 +102,13 @@ export function actionItems(ctx, approvals) {
       if (gaps.includes('notice')) continue;
       if (stage.stage === 'window' && contract.status === 'active') {
         items.push({ rank: stage.daysToDeadline <= 7 ? 1 : 2, due: stage.daysToDeadline, tone: 'warning', icon: 'repeat', kind: 'Renovação', title: `Decidir renovação: ${contract.provider_name}`,
-          detail: `${productLabel(contract.product, { short: true })} · aviso prévio ${relativeDays(stage.deadline)} (${formatDate(stage.deadline)}) · vence ${formatDate(contract.ends_on)}`, cta: 'Decidir', href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${contract.id}`), secondary: { label: 'Plano de renovações', href: ctx.href('/finance/contracts.html?plano=renovacoes') } });
+          detail: `${productLabel(contract.product, { short: true })} · aviso prévio ${relativeDays(stage.deadline)} (${formatDate(stage.deadline)}) · vence ${formatDate(contract.ends_on)}`, cta: 'Decidir', renews: contract.id, href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${contract.id}`), secondary: { label: 'Plano de renovações', href: ctx.href('/finance/contracts.html?plano=renovacoes') } });
       } else if (stage.stage === 'past_notice') {
         items.push({ rank: 1, due: stage.daysToDeadline, tone: 'danger', icon: 'alert', kind: 'Renovação', title: `Aviso prévio vencido: ${contract.provider_name}`,
-          detail: `Vence ${relativeDays(contract.ends_on)} (${formatDate(contract.ends_on)}). Negocie ou prepare a substituição.`, cta: 'Ver', href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${contract.id}`), secondary: { label: 'Plano de renovações', href: ctx.href('/finance/contracts.html?plano=renovacoes') } });
+          detail: `Vence ${relativeDays(contract.ends_on)} (${formatDate(contract.ends_on)}). Negocie ou prepare a substituição.`, cta: 'Ver', renews: contract.id, href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${contract.id}`), secondary: { label: 'Plano de renovações', href: ctx.href('/finance/contracts.html?plano=renovacoes') } });
       } else if (stage.stage === 'window' && contract.status === 'renewing') {
         items.push({ rank: 3, tone: 'accent', icon: 'repeat', kind: 'Renovação', title: `Renovação em andamento: ${contract.provider_name}`,
-          detail: `Compare as propostas antes de ${formatDate(stage.deadline)}.`, cta: 'Acompanhar', href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${contract.id}`) });
+          detail: `Compare as propostas antes de ${formatDate(stage.deadline)}.`, cta: 'Acompanhar', renews: contract.id, href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${contract.id}`) });
       }
     }
     // Dados que impedem acompanhar o contrato: cada um leva ao Contract 360,
@@ -125,18 +125,23 @@ export function actionItems(ctx, approvals) {
   // Leitor não conclui nem assume tarefa (fin_task_edit): tarefa sem responsável não é
   // "precisa de você" para ele. Só a que foi atribuída a ele aparece aqui.
   const worksTasks = TASK_EDITORS.includes(ctx.viewer?.role);
+  const renewing = new Map(items.filter((item) => item.renews).map((item) => [item.renews, item]));
   for (const task of data.tasks || []) {
+    // O contrato já pede a decisão acima, com o prazo do aviso: a tarefa de renovação dele não entra outra vez. Com outra
+    // pessoa, ela segue em "Outras tarefas", que diz quem é.
+    const same = task.source?.kind === 'renewal' && [viewer, null, undefined].includes(task.assignee_id) ? renewing.get(task.source.id) : null;
+    if (same) { same.covers = [...(same.covers ?? []), task.id]; continue; }
     const days = daysUntil(task.due_on);
-    if (task.assignee_id && task.assignee_id !== viewer) continue;
-    if (!task.assignee_id && !worksTasks) continue;
+    const holder = taskOwnerId(task);
+    if (holder ? holder !== viewer : !worksTasks) continue;
     // Tarefa de contrato diz de qual contrato é: "Obrigação: Dívida líquida"
     // sozinha não dizia com qual instituição.
     const contract = task.related_type === 'contract' ? contractsById.get(task.related_id) : null;
     const about = contract ? `${contract.provider_name || 'Contrato'} · ${productLabel(contract.product, { short: true })} · ` : '';
     // Tarefa sem responsável aparece para a equipe, mas não como se fosse de quem lê.
-    const owner = task.assignee_id === viewer ? 'Com você · ' : 'Sem responsável · ';
+    const owner = holder ? 'Com você · ' : 'Sem responsável · ';
     const source = taskSource(task);
-    if (days !== null && days <= 2) items.push({ rank: days < 0 ? 1 : 3, due: days, taskId: task.id, canComplete: worksTasks, resolvesElsewhere: Boolean(source), unassigned: !task.assignee_id, tone: days < 0 ? 'danger' : 'neutral', icon: 'tasks', kind: 'Tarefa', title: task.title,
+    if (days !== null && days <= 2) items.push({ rank: days < 0 ? 1 : 3, due: days, taskId: task.id, canComplete: worksTasks, resolvesElsewhere: resolvesElsewhere(task), unassigned: !holder, tone: days < 0 ? 'danger' : 'neutral', icon: 'tasks', kind: 'Tarefa', title: task.title,
       detail: `${owner}${about}${days < 0 ? `Vencida ${relativeDays(task.due_on)}` : `Prazo ${relativeDays(task.due_on)}`}`, cta: source?.label || 'Ver', href: ctx.href(source?.href || `/finance/tasks.html#task-${task.id}`) });
   }
   // Tarefas abertas sem responsável (qualquer prazo, inclusive sem prazo): um
@@ -145,7 +150,7 @@ export function actionItems(ctx, approvals) {
   if (worksTasks) {
     const open = data.tasks || [];
     // As que vencem em até 2 dias já aparecem uma a uma acima: não conta duas vezes.
-    const unassigned = open.filter((task) => !task.assignee_id && !(daysUntil(task.due_on) !== null && daysUntil(task.due_on) <= 2)).length;
+    const unassigned = open.filter((task) => !taskOwnerId(task) && !(daysUntil(task.due_on) !== null && daysUntil(task.due_on) <= 2)).length;
     if (unassigned) items.push({ rank: 2, tone: 'warning', icon: 'tasks', kind: 'Atribuição', source: 'task',
       title: `${plural(unassigned, 'tarefa aberta sem responsável', 'tarefas abertas sem responsável')}${open.length >= 100 ? ' (entre as 100 mais próximas)' : ''}`,
       detail: 'Sem responsável, ninguém responde pelo prazo. Atribua na Caixa de Trabalho.', cta: 'Atribuir', href: ctx.href('/finance/tasks.html?filtro=sem-responsavel') });
@@ -175,7 +180,8 @@ export function contractGaps(contract) {
  * prazo já usados na ordenação. Não é pontuação nem recomendação.
  */
 export function priorityReason(item) {
-  if (item.rank === 0) return 'Sua vez de decidir';
+  // Missão pode ser decidida por qualquer pessoa com o papel; na aprovação, a etapa é dela.
+  if (item.rank === 0) return item.source === 'economic' ? 'Você pode decidir' : 'Sua vez de decidir';
   if (Number.isFinite(item.due)) {
     if (item.due < 0) return `Prazo vencido há ${plural(-item.due, 'dia', 'dias')}`;
     if (item.due === 0) return 'Prazo hoje';
@@ -447,7 +453,7 @@ export async function dashboard(ctx) {
       action: ctx.can('create_rfq') ? linkButton('Registrar contrato existente', ctx.href('/finance/contracts.html?acao=registrar-contrato'), { size: 'sm', iconName: 'plus' }) : null }) });
 
   // Tarefas com conclusão rápida. O que já está em "Precisa de você" não se repete aqui.
-  const listed = new Set(items.map((item) => item.taskId).filter(Boolean));
+  const listed = new Set(items.flatMap((item) => [item.taskId, ...(item.covers ?? [])]).filter(Boolean));
   const openTasks = (data.tasks || []).filter((task) => !listed.has(task.id));
   const tasks = openTasks.slice(0, PANE_ROWS);
   const taskList = el('ul', { class: 'mini-list', role: 'list' });
@@ -456,7 +462,7 @@ export async function dashboard(ctx) {
   for (const task of tasks) {
     const days = daysUntil(task.due_on);
     const source = taskSource(task);
-    const check = canEdit && !source ? el('input', { type: 'checkbox', 'aria-label': `Concluir: ${task.title}` }) : null;
+    const check = canEdit && !resolvesElsewhere(task) ? el('input', { type: 'checkbox', 'aria-label': `Concluir: ${task.title}` }) : null;
     check?.addEventListener('change', async () => {
       check.disabled = true;
       row.setAttribute('aria-busy', 'true');
@@ -472,7 +478,7 @@ export async function dashboard(ctx) {
     });
     const row = el('li', { class: 'mini-row task-row' }, [check || el('span', { class: 'mini-icon tone-neutral' }, icon('tasks', { size: 14 })), el('div', { class: 'mini-main' }, [
       source ? el('a', { class: 'mini-title stretched', href: ctx.href(source.href), text: task.title }) : el('span', { class: 'mini-title', text: task.title }),
-      el('span', { class: 'mini-meta', text: [source?.label, task.assignee_id ? task.assignee_name || 'Responsável indisponível' : 'Sem responsável', task.due_on ? `prazo ${formatDate(task.due_on, { withYear: false })}` : 'sem prazo'].filter(Boolean).join(' · ') })
+      el('span', { class: 'mini-meta', text: [source?.label, taskOwnerText(ctx, task), task.due_on ? `prazo ${formatDate(task.due_on, { withYear: false })}` : 'sem prazo'].filter(Boolean).join(' · ') })
     ]), el('span', { class: `mini-side${days !== null && days < 0 ? ' danger' : ''}`, text: days === null ? '' : relativeDays(task.due_on) })]);
     taskList.append(row);
   }
@@ -538,7 +544,7 @@ export async function dashboard(ctx) {
   const follow = tabs([
     { id: 'concorrencias', label: 'Concorrências', count: inFlight.length || null, render: pipelineCard },
     { id: 'renovacoes', label: 'Contratos', count: contracts.length || null, render: contractsCard },
-    { id: 'tarefas', label: 'Tarefas', count: openTasks.length || null, render: tasksCard },
+    { id: 'tarefas', label: listed.size ? 'Outras tarefas' : 'Tarefas', count: openTasks.length || null, render: tasksCard },
     waiting.length ? { id: 'aguardando', label: 'Aguardando outros', count: waiting.length, render: waitingCard } : null,
     entities.rows.length ? { id: 'entidades', label: 'Por entidade', render: () => entitySummaryCard(ctx) } : null,
     legacy ? null : { id: 'valor', label: 'Valor', render: () => import('./executive.js').then((m) => m.executiveSection(ctx, entities)) }

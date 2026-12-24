@@ -631,7 +631,7 @@ test('tarefas: a que nasceu de um registro leva a ele, não se conclui à mão e
   await mockSession(page);
   const PLAN = '00000000-0000-4000-8000-0000000000f0';
   const mark = (n, title) => ({ ...OPEN_TASK, id: `00000000-0000-4000-8000-0000000000f${n}`, title, source: { kind: 'implementation', id: PLAN, item: `00000000-0000-4000-8000-00000000001${n}`, position: n } });
-  const measure = { ...OPEN_TASK, id: '00000000-0000-4000-8000-0000000000fa', title: 'Obrigação: Dívida líquida', due_on: '2027-01-08', source: { kind: 'covenant', id: '00000000-0000-4000-8000-0000000000fb' } };
+  const measure = { ...OPEN_TASK, id: '00000000-0000-4000-8000-0000000000fa', title: 'Obrigação: Dívida líquida', due_on: '2027-01-08', assignee_id: null, record_owner_id: U.rui, source: { kind: 'covenant', id: '00000000-0000-4000-8000-0000000000fb' } };
   const server = await taskServer(page, { initial: [{ ...mark(5, 'Implantação: Homologação'), id: '00000000-0000-4000-8000-0000000000e0' }, mark(4, 'Implantação: Estabelecimentos'), measure, OPEN_TASK] });
   await page.goto('/finance/tasks.html');
   const row = (title) => page.locator('.task-item', { hasText: title });
@@ -641,10 +641,34 @@ test('tarefas: a que nasceu de um registro leva a ele, não se conclui à mão e
   // Mesmo prazo: Estabelecimentos (4) antes de Homologação (5), embora o servidor devolva na ordem de gravação.
   await expect(page.locator('.task-item .task-title').filter({ hasText: 'Implantação' })).toHaveText(['Implantação: Estabelecimentos', 'Implantação: Homologação']);
   await expect(row('Implantação: Homologação').getByRole('link', { name: /^Registrar o marco/ })).toHaveAttribute('href', `/finance/implementations.html?id=${PLAN}&item=00000000-0000-4000-8000-000000000015`);
+  // Ninguém assumiu a medição: ela segue com quem responde pelo covenant, e isso é dito. Assumir continua sendo uma escolha.
+  await expect(row('Obrigação: Dívida líquida').getByRole('combobox')).toHaveValue('');
+  await expect(row('Obrigação: Dívida líquida').getByRole('combobox').locator('option').first()).toHaveText('Rui Tavares (pelo registro)');
   // Responsável continua se definindo aqui; a tarefa sem registro mantém a caixa.
   await expect(row('Implantação: Homologação').getByRole('combobox')).toBeVisible();
   await expect(row(OPEN_TASK.title).getByRole('checkbox')).toBeVisible();
   expect(server.patches).toHaveLength(0);
+});
+
+test('tarefas: renovação e revisão de fatos levam ao registro e continuam sendo concluídas pela pessoa', async ({ page }) => {
+  await mockSession(page);
+  const READING = '00000000-0000-4000-8000-0000000000fc';
+  const renewal = { ...OPEN_TASK, id: '00000000-0000-4000-8000-0000000000e1', title: 'Revisar renovação do contrato antes do aviso prévio', related_type: 'contract', related_id: CONTRACT, assignee_id: null, record_owner_id: U.rui, source: { kind: 'renewal', id: CONTRACT } };
+  const facts = { ...OPEN_TASK, id: '00000000-0000-4000-8000-0000000000e2', title: 'Revisar fatos extraídos: Cédula', assignee_id: null, source: { kind: 'extraction', id: READING } };
+  const server = await taskServer(page, { initial: [renewal, facts] });
+  await page.goto('/finance/tasks.html');
+  const row = (title) => page.locator('.task-item', { hasText: title });
+  await expect(row('Revisar fatos extraídos').getByRole('link', { name: /^Revisar os fatos/ })).toHaveAttribute('href', `/finance/extractions.html?id=${READING}`);
+  await expect(row('Revisar fatos extraídos').getByRole('combobox')).toContainText('Sem responsável');
+  await expect(row('Revisar renovação').getByRole('combobox').locator('option').first()).toHaveText('Rui Tavares (pelo registro)');
+  // O contrato abre ao lado, sem sair da lista.
+  await row('Revisar renovação').getByRole('link', { name: /^Decidir a renovação/ }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page).toHaveURL(/tasks\.html/);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await row('Revisar fatos extraídos').getByRole('checkbox').check();
+  await expect.poll(() => server.patches.at(-1)).toMatchObject({ task_id: facts.id, status: 'done' });
 });
 
 test('tarefas: recusa do servidor ao reatribuir mantém o responsável persistido e explica', async ({ page }) => {
@@ -704,14 +728,41 @@ test('painel: tarefa sem responsável não aparece como sua; a sua é marcada co
   await mockSession(page, { tasks: [
     { id: 't-mine', title: 'Minha tarefa vencida', due_on: day(-1), status: 'open', assignee_id: 'u1', assignee_name: 'Paula Nogueira' },
     { id: 't-none', title: 'Tarefa sem dono vencida', due_on: day(-2), status: 'open', assignee_id: null, assignee_name: null },
-    { id: 't-other', title: 'Tarefa do Rui vencida', due_on: day(-1), status: 'open', assignee_id: U.rui, assignee_name: 'Rui Tavares' }
+    { id: 't-other', title: 'Tarefa do Rui vencida', due_on: day(-1), status: 'open', assignee_id: U.rui, assignee_name: 'Rui Tavares' },
+    { id: 't-record-mine', title: 'Medição do meu covenant', due_on: day(-3), status: 'open', assignee_id: null, record_owner_id: 'u1' },
+    { id: 't-record-other', title: 'Medição do covenant do Rui', due_on: day(-3), status: 'open', assignee_id: null, record_owner_id: U.rui }
   ] });
+  await page.route('**/api/finance/members**', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, viewer_id: 'u1', rows: [{ user_id: 'u1', role: 'finance_manager', display_name: 'Paula Nogueira' }, { user_id: U.rui, role: 'analyst', display_name: 'Rui Tavares' }] }) }));
   await page.goto('/finance/dashboard.html');
   await expect(page.locator('.action-row', { hasText: 'Minha tarefa vencida' })).toContainText('Com você · Vencida');
   await expect(page.locator('.action-row', { hasText: 'Tarefa sem dono vencida' })).toContainText('Sem responsável · Vencida');
   await expect(page.locator('.action-row', { hasText: 'Tarefa do Rui vencida' })).toHaveCount(0);
-  await page.getByRole('tab', { name: /^Tarefas/ }).click();
+  // Sem ninguém atribuído, vale quem responde pelo registro de origem.
+  await expect(page.locator('.action-row', { hasText: 'Medição do meu covenant' })).toContainText('Com você · Vencida');
+  await expect(page.locator('.action-row', { hasText: 'Medição do covenant do Rui' })).toHaveCount(0);
+  // As três que pedem ação já estão acima: a aba diz que mostra as outras.
+  await page.getByRole('tab', { name: 'Outras tarefas 2' }).click();
+  await expect(page.locator('.mini-row', { hasText: 'Medição do covenant do Rui' })).toContainText('Rui Tavares');
   await expect(page.locator('.mini-row', { hasText: 'Tarefa do Rui vencida' })).toContainText('Rui Tavares');
+});
+
+test('painel: a renovação que o contrato já pede não volta como tarefa; a de outro contrato continua, com link e conclusão', async ({ page }) => {
+  const day = (offset) => { const d = new Date(); d.setDate(d.getDate() + offset); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const FAR = '00000000-0000-4000-8000-0000000000d2', title = 'Revisar renovação do contrato antes do aviso prévio';
+  const task = (id, contract) => ({ id, title, due_on: day(0), status: 'open', related_type: 'contract', related_id: contract, assignee_id: null, record_owner_id: 'u1', source: { kind: 'renewal', id: contract } });
+  await mockSession(page, { contracts: [{ ...CONTRACT_ROW, ends_on: day(100), renewal_notice_days: 90 }, { ...CONTRACT_ROW, id: FAR, title: 'Linha longa', ends_on: day(900) }], tasks: [task('t-near', CONTRACT), task('t-far', FAR), { ...task('t-other', CONTRACT), assignee_id: U.rui }] });
+  await page.goto('/finance/dashboard.html');
+  const actions = page.locator('.action-row');
+  await expect(actions.filter({ hasText: 'Decidir renovação: Banco Carteira' })).toHaveCount(1);
+  const renewal = actions.filter({ hasText: title });
+  await expect(renewal).toHaveCount(1);
+  await expect(renewal).toContainText('Com você');
+  await expect(renewal.getByRole('link', { name: title })).toHaveAttribute('href', new RegExp(`#contract-${FAR}$`));
+  await expect(renewal.getByRole('button', { name: /^Concluir/ })).toBeVisible();
+  // A que está com outra pessoa segue em "Outras tarefas", com o nome dela.
+  await page.getByRole('tab', { name: 'Outras tarefas 1' }).click();
+  await expect(page.locator('.mini-row', { hasText: title })).toHaveCount(1);
+  await expect(page.locator('.mini-row', { hasText: title })).toContainText('Responsável indisponível');
 });
 
 // ------------------------------------------- integridade das ações de tarefa (16/10)
@@ -813,7 +864,7 @@ test('painel e menu do leitor: tarefa sem responsável não vira pendência dele
   await expect(attention).toContainText('Conferir parecer da controladoria');
   await expect(attention).not.toContainText(OPEN_TASK.title);
   // A tarefa da equipe continua visível para acompanhamento, fora de "Precisa de você".
-  await page.getByRole('tab', { name: /^Tarefas/ }).click();
+  await page.getByRole('tab', { name: /^Outras tarefas/ }).click();
   await expect(page.locator('.mini-row', { hasText: OPEN_TASK.title })).toBeVisible();
   const isMobile = await page.evaluate(() => innerWidth < 760);
   if (!isMobile) await expect(page.locator('.side-nav a[href*="tasks.html"] .side-count')).toHaveText('1');
@@ -1116,6 +1167,23 @@ async function contractWorkServer(page,{viewer=false,unknown=false,source=false}
   });
   return {records,posts,patches};
 }
+
+test('trabalho no contrato: renovação e revisão de fatos continuam concluídas pela pessoa; a medição, pelo registro', async ({ page }) => {
+  const { records } = await contractWorkServer(page);
+  const task = (n, title, kind, id) => ({ id: `00000000-0000-4000-8000-00000000f11${n}`, title, status: 'open', due_on: '2026-11-10', created_at: '2026-10-23T12:00:00Z', related_type: 'contract', related_id: CONTRACT, assignee_id: null, source: { kind, id } });
+  const READING = '00000000-0000-4000-8000-0000000000fc';
+  records.push(task(1, 'Revisar renovação', 'renewal', CONTRACT), task(2, 'Revisar fatos extraídos: Cédula', 'extraction', READING), task(3, 'Obrigação: Dívida líquida', 'covenant', READING));
+  await page.goto(`/finance/contracts.html?abrir=contrato#contract-${CONTRACT}`);
+  const row = (text) => page.getByRole('region', { name: 'Trabalho deste contrato' }).locator('.milestone-row', { hasText: text });
+  // A renovação se decide neste contrato: não há link que volte para a mesma tela.
+  await expect(row('Revisar renovação').getByRole('link')).toHaveText(['Abrir tarefa']);
+  await expect(row('Revisar renovação').getByRole('button', { name: /^Concluir tarefa/ })).toBeVisible();
+  await expect(row('Revisar fatos').getByRole('link', { name: /^Revisar os fatos/ })).toHaveAttribute('href', `/finance/extractions.html?id=${READING}`);
+  await expect(row('Revisar fatos').getByRole('button', { name: /^Concluir tarefa/ })).toBeVisible();
+  await expect(row('Obrigação').getByRole('link', { name: /^Registrar a medição/ })).toBeVisible();
+  await expect(row('Obrigação').getByRole('button')).toHaveCount(0);
+  await noHorizontalOverflow(page);
+});
 
 test('trabalho no contrato conserva vínculo e mostra conclusão no histórico', async ({page},testInfo) => {
   const server=await contractWorkServer(page);

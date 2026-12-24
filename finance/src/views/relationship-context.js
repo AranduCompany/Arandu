@@ -1,7 +1,7 @@
 /* global __ARANDU_DEMO__ */
 // Fatos dos registros existentes. Sem estado paralelo nem cálculo financeiro.
 import { linkAttrs } from '../../../lib/finance/record-links.mjs';
-import { groupPlanTasks, taskSource } from '../../../lib/finance/task-source.mjs';
+import { groupPlanTasks, taskOwnerId, taskSource } from '../../../lib/finance/task-source.mjs';
 import { el, formatDate, productLabel, renewalStage, CONTRACT_STATUS, RFQ_STATUS, plural } from '../core.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { FACILITY_KINDS } from '../../../lib/finance/portfolio.mjs';
@@ -52,7 +52,7 @@ const RENEWAL_HORIZON = 90;
  * `kind` separa o que está vencido, o que vence em breve, o que está incompleto
  * e o que não foi informado — a tela nunca trata ausência como "em dia".
  */
-export function relationshipAttention(detail, { today = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()) } = {}) {
+export function relationshipAttention(detail, { today = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()), members = [] } = {}) {
   const items = [];
   for (const contract of detail.contracts || []) {
     if (!['active', 'renewing'].includes(contract.status)) continue;
@@ -86,11 +86,15 @@ export function relationshipAttention(detail, { today = Date.UTC(new Date().getU
     items.push({ kind: 'open', rank: 2, due: rfq.status === 'comparing' ? null : days, title: `Negociação em andamento: ${rfq.title || 'Solicitação'}`,
       detail: `${RFQ_STATUS[rfq.status]?.label || 'Em andamento'}${!rfq.response_deadline ? '' : rfq.status === 'comparing' ? ` · coleta encerrada (prazo era ${formatDate(rfq.response_deadline)})` : ` · prazo de resposta ${formatDate(rfq.response_deadline)}`}.`, target: { type: 'rfq', id: rfq.id } });
   }
+  // O contrato já aparece acima com o prazo do aviso ou do término: a tarefa de renovação dele só entra se alguém a assumiu.
+  const renewing = new Set(items.filter((item) => ['overdue', 'soon'].includes(item.kind)).map((item) => item.target.id));
+  const holder = (task) => task.assignee_name || members.find((row) => row.user_id === taskOwnerId(task))?.display_name || null;
   for (const { task, plan } of groupPlanTasks((detail.tasks || []).filter(row => row.status === 'open'))) {
-    const due = plan ? plan.due_on : task.due_on, source = plan || taskSource(task);
+    if (task.source?.kind === 'renewal' && renewing.has(task.source.id) && !task.assignee_id) continue;
+    const due = plan ? plan.due_on : task.due_on, source = plan || taskSource(task), who = holder(task);
     const days = daysTo(due, today);
     items.push({ kind: days !== null && days < 0 ? 'overdue' : 'open', rank: days !== null && days < 0 ? 0 : 3, due: days, title: plan ? plan.title : `Tarefa: ${task.title}`,
-      detail: `${plan ? `O próximo é ${plan.next}. ` : ''}${due ? `Prazo operacional ${formatDate(due)}` : 'Sem prazo definido'}${task.assignee_name ? ` · responsável ${task.assignee_name}` : ' · responsável não definido'}.`, target: { type: 'task', id: task.id, ...(source ? { href: source.href, label: source.label } : {}) } });
+      detail: `${plan ? `O próximo é ${plan.next}. ` : ''}${due ? `Prazo operacional ${formatDate(due)}` : 'Sem prazo definido'}${who ? ` · responsável ${who}` : taskOwnerId(task) ? ' · responsável fora da sua leitura' : ' · responsável não definido'}.`, target: { type: 'task', id: task.id, ...(source ? { href: source.href, label: source.label } : {}) } });
   }
   if (!(detail.contacts || []).length) items.push({ kind: 'missing', rank: 4, title: 'Nenhum contato registrado', detail: 'Registre quem atende a empresa nesta instituição.', target: { type: 'contact' } });
   const due = (item) => (Number.isFinite(item.due) ? item.due : 9999);

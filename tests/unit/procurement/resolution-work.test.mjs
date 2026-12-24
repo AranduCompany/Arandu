@@ -19,7 +19,7 @@ const request = (over = {}) => ({ id: id(51), rfq_id: RFQ, proposal_id: PROP, st
 
 test('a aprovação da vez da pessoa vem marcada como dela, com o valor enviado para aprovação', () => {
   const item = only({ approvals: [request()], rfqs: [rfq()] });
-  assert.deepEqual([item.rank, item.group, item.next, item.status.label], ['yours', 'decide', 'Decidir', 'Sua vez de decidir']);
+  assert.deepEqual([item.rank, item.group, item.next, item.status.label, item.mine], ['yours', 'decide', 'Decidir', 'Sua vez de decidir', true]);
   // Vale o termo congelado no pedido, não o da proposta que possa ter mudado depois.
   assert.deepEqual(item.figures, [{ amount: '12000000', currency: 'BRL', label: 'na proposta', plain: true }]);
   assert.equal(item.what, 'Proposta de Banco Alfa, pedida por Ana Prado. Etapa 2 de 2.');

@@ -538,7 +538,7 @@ export async function economicCenter(ctx) {
     const nearlyReady = Number(steps?.dataset.done) * 2 > Number(steps?.dataset.total);
     const deciding = queue.items.filter((i) => i.group === 'decide');
     blocks.replaceChildren(...layout(
-      briefStrip(ctx, brief, { entity, decide: deciding.length, decideHere: deciding.filter((i) => i.entity_id === entity).length, yours: deciding.filter((i) => i.rank === 'yours').length, showGroup: queueCard.showGroup, showChanges }),
+      briefStrip(ctx, brief, { entity, decide: deciding.length, decideHere: deciding.filter((i) => i.entity_id === entity).length, mine: deciding.filter((i) => i.mine).length, showGroup: queueCard.showGroup, showChanges }),
       // Enquanto quase nada está pronto, os primeiros passos vêm antes; depois da metade, a fila é que importa.
       nearlyReady ? [queueCard, steps] : [steps, queueCard], rail,
       [follow.node, el('p', { class: 'muted small eco-boundary', text: `${b.boundary} Os valores vêm dos registros e dos motores de cálculo. Aprovar é uma decisão humana, feita na missão por quem tem permissão.` })]));

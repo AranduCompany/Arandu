@@ -33,7 +33,7 @@ const CHANGE_TEXT = {
   balance: (g) => plural(g.count, 'saldo registrado', 'saldos registrados')
 };
 
-export function briefStrip(ctx, brief, { entity, decide, decideHere, yours = 0, showGroup, showChanges }) {
+export function briefStrip(ctx, brief, { entity, decide, decideHere, mine = 0, showGroup, showChanges }) {
   const twin = (tab) => ctx.href(`/finance/twin.html?entidade=${encodeURIComponent(entity)}#${tab}`);
   const { debt, commitments: c, changes } = brief;
   const totals = c.totals.filter((t) => t.any);
@@ -48,7 +48,7 @@ export function briefStrip(ctx, brief, { entity, decide, decideHere, yours = 0, 
       values: c.status === 'available' ? (totals.length ? totals.map((t) => moneyIn(t.amount, t.currency)) : ['Nenhum declarado']) : ['Não calculado'],
       note: c.status === 'available' ? [first ? `Próximo em ${formatDate(first.on)}` : null, outside].filter(Boolean).join(' · ') || 'Só principal, sem juros' : 'O cronograma não pôde ser lido nesta data' }),
     cell({ label: 'Esperam decisão', testid: 'brief-decisions', onClick: () => showGroup('decide'), tone: decide ? 'warning' : null,
-      values: [decide ? String(decide) : 'Nenhuma'], note: decide ? [yours ? `${yours} ${yours === 1 ? 'espera' : 'esperam'} por você` : null, decideHere === decide ? 'Todas nesta entidade' : `${decideHere} nesta entidade`].filter(Boolean).join(' · ') : 'Nada parado por aprovação' }),
+      values: [decide ? String(decide) : 'Nenhuma'], note: decide ? [mine ? `Você pode decidir ${mine}` : null, decideHere === decide ? 'Todas nesta entidade' : `${decideHere} nesta entidade`].filter(Boolean).join(' · ') : 'Nada parado por aprovação' }),
     cell({ label: `Mudou em ${CHANGE_DAYS} dias`, testid: 'brief-changes', onClick: showChanges,
       values: [changes.total ? plural(changes.total, 'registro', 'registros') : 'Nada registrado'], note: latest ? CHANGE_TEXT[latest.kind](latest) : changes.unread.length ? `Sem leitura de ${changes.unread.join(' e ')}` : 'Só conta o que foi registrado' })
   ]);

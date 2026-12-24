@@ -101,6 +101,15 @@ test('sem prazos: explica o que fica de fora; leitura no limite anuncia o recort
   await expect(radar.getByRole('status')).toContainText('Recorte: a leitura de contratos atingiu o limite');
 });
 
+test('renovação: o prazo do contrato aparece uma vez, com quem assumiu a tarefa', async ({ page }) => {
+  const renewal = { id: T1, status: 'open', title: 'Revisar renovação do contrato antes do aviso prévio', due_on: day(8), related_type: 'contract', related_id: C1, source: { kind: 'renewal', id: C1 } };
+  await setup(page, overview({ rfqs: [], tasks: [{ ...renewal, assignee_id: 'u2' }] }));
+  await page.goto('/finance/tasks.html#deadline-radar');
+  const radar = page.locator('#deadline-radar'), notice = radar.locator('.deadline-item', { hasText: 'Decidir renovação: Capital de giro' });
+  await expect(notice).toContainText('Responsável: Paula Nogueira');
+  await expect(radar).not.toContainText('Revisar renovação do contrato');
+});
+
 test('módulo do radar que não carrega vira aviso sem afetar a lista de tarefas', async ({ page }) => {
   await setup(page);
   await page.route(/\/assets\/deadline-radar-[^/]+\.js$/, (route) => route.abort('internetdisconnected'));

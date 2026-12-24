@@ -375,7 +375,13 @@ export function drawer({ title, subtitle = null, body, footer = null, onClose = 
   if (footer) dialog.append(el('div', { class: 'drawer-foot' }, footer));
   if (confirmClose) dialog.addEventListener('cancel', (event) => { event.preventDefault(); dismiss(); });
   dialog.addEventListener('click', (event) => { if (event.target === dialog) dismiss(); });
-  dialog.addEventListener('close', () => { onClose?.(); opener?.focus?.(); setTimeout(() => dialog.remove(), 0); });
+  dialog.addEventListener('close', () => {
+    onClose?.();
+    // O aviso de fechamento chega numa tarefa à parte: se o passo seguinte já levou o foco a outro ponto, ele fica lá.
+    const active = document.activeElement;
+    if (!active || active === document.body || dialog.contains(active)) opener?.focus?.();
+    setTimeout(() => dialog.remove(), 0);
+  });
   document.body.append(dialog);
   dialog.showModal();
   return dialog;

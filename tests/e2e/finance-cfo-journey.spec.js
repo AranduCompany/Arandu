@@ -84,7 +84,7 @@ test('Central: decisões desta e de outra entidade, origem na investigação e m
   const aside=page.locator('#main');
   const pending=decisions(page);
   await expect(pending).toHaveCount(2);
-  await expect(aside.getByRole('button',{name:'Decidir 2'})).toBeVisible();
+  await expect(aside.getByRole('button',{name:'Decidir 2',exact:true})).toBeVisible();
   await expect(aside.getByText(/1 fora desta entidade/)).toBeVisible();
   const mine=pending.filter({hasText:'Revisar a exposição ao CDI'}),other=pending.filter({hasText:'Revisar a dívida da controlada'});
   await expect(mine).toContainText('Entidade Alfa');
@@ -96,7 +96,7 @@ test('Central: decisões desta e de outra entidade, origem na investigação e m
   // "Só esta entidade" recorta a lista e as contagens, e volta.
   await aside.getByLabel('Só esta entidade').check();
   await expect(pending).toHaveCount(1);
-  await expect(aside.getByRole('button',{name:'Decidir 1'})).toBeVisible();
+  await expect(aside.getByRole('button',{name:'Decidir 1',exact:true})).toBeVisible();
   await aside.getByLabel('Só esta entidade').uncheck();
   await expect(pending).toHaveCount(2);
   await follow(page,/^Resultados/);
@@ -144,7 +144,7 @@ test('Central: a aprovação que só espera por quem entrou vem primeiro, abre c
   // O valor da proposta não é variação: sai sem sinal.
   await expect(items.first()).not.toContainText('+R$');
   const cell=page.getByTestId('brief-decisions');
-  await expect(cell).toContainText('4');await expect(cell).toContainText('1 espera por você');
+  await expect(cell).toContainText('4');await expect(cell).toContainText('Você pode decidir 3');
   // Depois dela, o que saiu do esperado e os prazos vencidos; só então o que espera decisão de qualquer aprovador.
   await expect(items.nth(1)).toContainText('Principal pago × cronograma declarado');
   await expect(items.nth(2)).toContainText('Prazo vencido');
@@ -165,7 +165,7 @@ test('Central: a aprovação que só espera por quem entrou vem primeiro, abre c
   const next=items.filter({hasText:'Capital de giro de 36 meses'});
   await expect(next).toContainText('Falta registrar a escolha para seguir ao contrato.');
   await expect(next.getByRole('link',{name:'Registrar decisão: Capital de giro de 36 meses'})).toHaveAttribute('href',`/finance/rfq.html?id=${RFQ}#decisao`);
-  await expect(cell).not.toContainText('por você');
+  await expect(cell).toContainText('Você pode decidir 2');
   const text=await page.locator('#main').innerText();
   expect(text).not.toMatch(UUID);expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}/);
 });

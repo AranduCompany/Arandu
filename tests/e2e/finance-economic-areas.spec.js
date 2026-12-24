@@ -336,6 +336,16 @@ test('Twin → investigação: o link só prepara; criar é um clique com a enti
   await expect(page.getByTestId('investigation-start')).toHaveCount(0);
 });
 
+test('Investigações: o formulário da própria página cria a investigação na entidade e na data à vista', async ({ page }) => {
+  await setup(page);
+  const writes = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('economic-investigations')) writes.push(r.postDataJSON()); });
+  await page.goto(`/finance/investigations.html?entidade=${ENT}`);
+  await page.getByLabel('Título').fill('Dívida do semestre');
+  await page.getByRole('button', { name: 'Abrir investigação' }).click();
+  await expect.poll(() => writes[0]).toMatchObject({ legal_entity_id: ENT, objective_kind: 'debt_service', title: 'Dívida do semestre', as_of: DAY(0), premises: {} });
+});
+
 test('entidade escolhida segue a pessoa entre as telas, fica no endereço e não vem de link', async ({ page }) => {
   await setup(page);
   await page.goto('/finance/twin.html');

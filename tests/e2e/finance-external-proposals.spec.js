@@ -76,6 +76,10 @@ test('fonte externa: decisão interna, confirmação persistida e vínculo contr
 });
 
 test('decisão externa: o contrato assinado é registrado sem sair da decisão e volta escolhido para o vínculo',async({page})=>{
+  // O navegador avisa que o painel fechou numa tarefa à parte, que com a máquina ocupada chega depois do passo seguinte.
+  await page.addInitScript(()=>{const close=HTMLDialogElement.prototype.close;HTMLDialogElement.prototype.close=function(...args){
+    const late=(event)=>{if(event.detail==='tarde')return;event.stopImmediatePropagation();setTimeout(()=>this.dispatchEvent(new CustomEvent('close',{detail:'tarde'})),400);};
+    this.addEventListener('close',late,{capture:true,once:true});return close.apply(this,args);};});
   const calls=await setup(page,{flow:true,signed:true,rows:[record({terms:{offered_amount:400000,interest_rate_month:1.6,term_months:24},state:'reviewed',decision_allowed:true,currency:'BRL',reviewed_by:'u1'})]});
   await page.goto(`/finance/rfq.html?id=${RFQ}#decisao`);
   await expect(page.getByText(/Registre o contrato assinado para vincular/)).toBeVisible();
@@ -109,7 +113,7 @@ test('decisão externa: o contrato assinado é registrado sem sair da decisão e
   // Registrar não vincula: a confirmação continua sendo da pessoa.
   expect(calls.some(c=>c.path==='external-proposals/contract')).toBe(false);
   const confirmed=page.getByRole('checkbox',{name:/Conferi o registro/});
-  await expect(confirmed).toBeFocused();await expect(confirmed).not.toBeChecked();
+  await expect(confirmed).toBeFocused();await page.waitForTimeout(600);await expect(confirmed).toBeFocused();await expect(confirmed).not.toBeChecked();
   await confirmed.check();await page.getByRole('button',{name:'Confirmar vínculo ao registro contratual'}).click();
   await expect.poll(()=>calls.find(c=>c.path==='external-proposals/contract')?.body).toMatchObject({contract_id:'00000000-0000-4000-8000-000000000903',confirmed_contract_record:true});
 });

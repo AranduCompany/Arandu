@@ -96,7 +96,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
       message.hidden = true;
       try {
         const s = scope();
-        const result = await ctx.send(`${RESOURCE}/create`, { organization_id: s.organization_id, legal_entity_id: s.legal_entity_id, objective_kind: objective.value, title: name, as_of: s.as_of, premises: declared(), request_key: requestKey });
+        const result = await ctx.send(`${RESOURCE}/create`, { organization_id: s.organization_id, legal_entity_id: s.legal_entity_id, objective_kind: objective.value, title: name, as_of: s.as_of, premises: declared?.() ?? {}, request_key: requestKey });
         requestKey = crypto.randomUUID();
         toast(result.reused ? 'Esta investigação já estava aberta; ela foi reaproveitada.' : 'Investigação aberta.', 'success');
         await openInvestigation(result.investigation.id);
