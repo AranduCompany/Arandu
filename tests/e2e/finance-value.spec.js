@@ -32,8 +32,8 @@ test('valor separado por tipo e moeda, filtros no servidor, detalhe com baseline
   await page.getByLabel('Período inicial').fill('2025-01-01');await page.getByLabel('Período final').fill('2025-12-31');
   await page.getByLabel('Categoria',{exact:true}).selectOption('credit');
   await page.getByRole('button',{name:'Aplicar filtros'}).click();
-  await expect.poll(()=>calls.filter(c=>c.path==='value').at(-1)?.query.start).toBe('2025-01-01');
-  expect(calls.filter(c=>c.path==='value').at(-1)?.query.product).toBe('credit');
+  await expect.poll(()=>calls.filter(c=>c.path==='value').at(-1)?.query.product).toBe('credit');
+  expect(calls.filter(c=>c.path==='value').at(-1)?.query).toMatchObject({start:'2025-01-01',end:'2025-12-31'});
   await page.getByRole('button',{name:'Ver evidência'}).click();
   const dialog=page.getByRole('dialog');await expect(dialog.getByText(/BASELINE-TEST/)).toBeVisible();
   await expect(dialog.getByText(/Custo total na linha de base menos o custo total no contrato/)).toBeVisible();
@@ -102,4 +102,18 @@ test('queda de rede: leitura em português; escrita avisa que o resultado é des
   // Sem chave idempotente: repetir às cegas duplicaria. O botão trava e os dados ficam.
   await expect(dialog.getByRole('button', { name: 'Confira antes de repetir' })).toBeDisabled();
   await expect(dialog.getByLabel('Referência da evidência')).toHaveValue('EVIDENCE-TEST');
+});
+
+test('filtro aplicado durante outra carga não se perde: a lista termina com o que está na tela',async({page})=>{
+  const calls=await setup(page);await page.goto('/finance/value.html');
+  await expect(page.getByRole('term').filter({hasText:'Economia negociada · BRL'})).toBeVisible();
+  let release;const held=new Promise((resolve)=>{release=resolve;});
+  await page.route('**/api/finance/value?**',async(route)=>{if(!new URL(route.request().url()).searchParams.get('product'))await held;await route.fallback();});
+  const apply=page.getByRole('button',{name:'Aplicar filtros'});
+  await apply.click();
+  await page.getByLabel('Categoria',{exact:true}).selectOption('credit');
+  await apply.click();
+  release();
+  await expect.poll(()=>calls.filter(c=>c.path==='value').at(-1)?.query.product).toBe('credit');
+  await expect(page.getByRole('term').filter({hasText:'Economia negociada · BRL'})).toBeVisible();
 });

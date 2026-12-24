@@ -122,6 +122,9 @@ test('configurações: admin cadastra entidade e restringe escopo de membro', as
   await page.locator('#entity-form input[name="legal_name"]').fill('Centro de distribuição Sul');
   await page.locator('#entity-form button[type="submit"]').click();
   await expect.poll(() => calls.find((call) => call.method === 'POST' && call.path === 'entities')?.body).toMatchObject({ organization_id: ORG, kind: 'business_unit', parent_id: ENTITY_B, legal_name: 'Centro de distribuição Sul', currency: 'BRL', country: 'BR' });
+  // Gravar relê a página: o editor de escopo só é aberto depois que ela volta.
+  await expect(page.getByText('Entidade cadastrada.')).toBeVisible();
+  await expect(page.locator('#entity-form input[name="legal_name"]')).toHaveValue('');
 
   const rui = page.locator('.scope-row', { hasText: 'Rui Tavares' });
   await expect(rui.getByText('Escopo restrito')).toBeVisible();
