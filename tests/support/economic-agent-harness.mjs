@@ -25,7 +25,7 @@ export const PREMISES = { startDate: '2026-12-01', termMonths: 12, system: 'pric
 export const state = {};
 export function reset() {
   Object.assign(state, {
-    kind: 'BUYER', bcb: 'ok', writes: 0, sent: [], failTable: null,
+    kind: 'BUYER', bcb: 'ok', focus: 'ok', writes: 0, sent: [], failTable: null,
     facilities: [
       { id: FAC_CDI, organization_id: ORG, legal_entity_id: ENT, contract_id: CONTRACT, provider_id: PROVIDER_A, kind: 'term_loan', currency: 'BRL', indexer: 'cdi', spread_pct_year: '2.0000', approved_limit: '3000000.00', maturity_on: '2027-06-30', status: 'active', name: 'Capital de giro Alfa', created_at: '2026-01-01T00:00:00Z' },
       { id: FAC_CDI2, organization_id: ORG, legal_entity_id: ENT, contract_id: CONTRACT2, provider_id: PROVIDER_B, kind: 'term_loan', currency: 'BRL', indexer: 'cdi', spread_pct_year: '3.0000', approved_limit: '1500000.00', maturity_on: '2027-03-31', status: 'active', name: 'Capital de giro Beta', created_at: '2026-01-01T00:00:00Z' },
@@ -75,6 +75,19 @@ function sgsRows(url) {
   return rows;
 }
 
+// Focus sintético (API Olinda): uma pesquisa por dia pedido, com as mesmas colunas e filtros da fonte.
+const FOCUS = { mensal: { 'Câmbio': [5.6, 5.1, 6.2], IPCA: [0.3, 0.1, 0.5] }, doze: [5.5, 3.5, 6.5], selic: [13.5, 13, 14] };
+function focusRows(url) {
+  const { searchParams, pathname } = new URL(url), filter = searchParams.get('$filter'), top = Number(searchParams.get('$top'));
+  const value = (name) => new RegExp(`${name} (?:eq|le) '([^']+)'`).exec(filter)?.[1];
+  const Indicador = value('Indicador'), Data = value('Data'), year = Number(Data.slice(0, 4)), month = Number(Data.slice(5, 7));
+  const row = ([Mediana, Minimo, Maximo], extra) => ({ Indicador, Data, ...extra, Media: Mediana, Mediana, DesvioPadrao: 0.1, Minimo, Maximo, numeroRespondentes: 120, baseCalculo: 0 });
+  if (pathname.endsWith('ExpectativasMercadoInflacao12Meses')) return [row(FOCUS.doze, { Suavizada: 'S' })];
+  if (pathname.endsWith('ExpectativasMercadoSelic')) return Array.from({ length: 16 }, (_, i) => row(FOCUS.selic, { Reuniao: `R${(i % 8) + 1}/${year + 1 + Math.floor(i / 8)}` })).slice(0, top);
+  if (value('DataReferencia')) return [row(FOCUS.mensal[Indicador], { DataReferencia: value('DataReferencia') })];
+  return Array.from({ length: 24 }, (_, i) => { const at = month - 1 + i; return row(FOCUS.mensal[Indicador], { DataReferencia: `${String((at % 12) + 1).padStart(2, '0')}/${year + Math.floor(at / 12)}` }); }).slice(0, top);
+}
+
 function respond(rows, init) {
   const prefer = String(init?.headers?.Prefer ?? init?.headers?.prefer ?? '');
   const served = state.serverMaxRows === null ? rows : rows.slice(0, state.serverMaxRows);
@@ -93,6 +106,11 @@ export function installFetch() {
       if (state.bcb === 'unavailable') return new Response('erro', { status: 500 });
       if (state.bcb === 'ipca_unavailable' && entry.url.includes('sgs.433')) return new Response('erro', { status: 500 });
       return new Response(JSON.stringify(entry.url.includes('sgs.433') ? ipcaRows(entry.url) : sgsRows(entry.url)), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (entry.url.startsWith('https://olinda.bcb.gov.br/')) {
+      if (state.focus === 'unavailable') return new Response('erro', { status: 500 });
+      const value = typeof state.focus === 'function' ? state.focus(entry.url) : focusRows(entry.url);
+      return new Response(JSON.stringify({ value }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
     if (state.failTable && entry.url.includes(state.failTable)) return new Response('erro interno', { status: 500 });
     const params = new URL(entry.url).searchParams;

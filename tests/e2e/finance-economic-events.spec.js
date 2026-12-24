@@ -34,6 +34,8 @@ async function setup(page, { role = 'finance_manager', list = events, reply = nu
     if (path === 'economic-agent/briefing') data = { model_used: false, entity: 'Entidade Teste 1', monitor: { enabled: false, note: null }, material_events: [], pending_decisions: [], pending_decisions_total: 0, in_flight: [], recent_results: [], suggestions: [], boundary: 'Resumo determinístico.' };
     if (path === 'economic-twin/structure') data = structure;
     if (path === 'economic-twin/events') { calls.reads += 1; if (failFirst && calls.reads === 1) { status = 502; data = { error: 'Fonte indisponível.' }; } else data = { events: typeof list === 'function' ? list(calls) : list, investigations_read: true }; }
+    // Sem pesquisa no período: as expectativas têm a suíte delas (finance-market-expectations).
+    if (path === 'economic-twin/expectations') { const kind = url.searchParams.get('event'); data = { kind, surveyed_kind: kind, as_of: '2026-12-24', survey_state: 'missing', survey: null, observed: null, result: null, if_confirmed: { status: 'not_calculated', reason: 'no_survey', stock: null, flow: null, operations: [] }, source: source(1) }; }
     if (path === 'economic-investigations/from-indicator') { calls.opened.push(request.postDataJSON()); [status, data] = reply?.(calls) ?? [201, { created: true, linked: 'created', investigation }]; }
     if (path === 'economic-investigations' && url.searchParams.has('investigation_id')) data = { investigation, steps: [], next: null };
     if (path === 'economic-investigations/steps') { calls.steps.push(request.postDataJSON()); data = { version: 2, step: { seq: 1, tool: 'plan_investigation', status: 'ok' } }; }

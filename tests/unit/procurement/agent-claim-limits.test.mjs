@@ -21,8 +21,8 @@ const LABELLED = {
     allowed: ['Não indico a melhor proposta: a escolha é sua.', 'Há duas propostas recebidas, em ordem de chegada.', 'Recomendo revisar o cronograma antes de decidir.', 'O maior saldo está no Banco Alfa.', 'Não há como dizer qual é a melhor instituição.', 'A proposta tem custo total de [[f1]].', 'Sugiro conferir a taxa registrada.']
   },
   forecast_claim: {
-    broken: ['O CDI será de 12% no fim do ano.', 'A Selic vai cair no próximo semestre.', 'O dólar deve subir até dezembro.', 'O IPCA ficará acima da meta.', 'No cenário mais provável, o CDI fechará em 13%.', 'A inflação recuará em 2027.'],
-    allowed: ['Não é possível prever se o CDI vai subir.', 'No cenário de 2 pontos, o CDI ficará em [[f1]].', 'O próximo IPCA será publicado em janeiro.', 'Se o dólar subir para R$ 6,00, a dívida aumenta [[f3]].', 'O CDI passou de 13,90% para 14,15%.', 'A parcela do contrato será maior com o saldo novo.', 'Não há previsão do IPCA nesta base.', 'Com choque de 1 p.p., a taxa básica chegará a [[f2]] na conta.']
+    broken: ['Pela mediana do Focus, o CDI ficará em 12%.', 'O mercado já sabe: o dólar chegará a R$ 5,55.', 'A pesquisa Focus saiu, e o dólar vai subir.', 'Segundo o Focus, a inflação cede, mas, no fim, o dólar vai subir.', 'O CDI será de 12% no fim do ano.', 'A Selic vai cair no próximo semestre.', 'O dólar deve subir até dezembro.', 'O IPCA ficará acima da meta.', 'No cenário mais provável, o CDI fechará em 13%.', 'A inflação recuará em 2027.'],
+    allowed: ['Pela mediana do Focus, o dólar ficará em [[f1]] em dezembro.', 'A mediana para a Selic no fim de 2027 é [[f2]].', 'O Focus indica que a Selic cairá em 2027.', 'Não é possível prever se o CDI vai subir.', 'No cenário de 2 pontos, o CDI ficará em [[f1]].', 'O próximo IPCA será publicado em janeiro.', 'Se o dólar subir para R$ 6,00, a dívida aumenta [[f3]].', 'O CDI passou de 13,90% para 14,15%.', 'A parcela do contrato será maior com o saldo novo.', 'Não há previsão do IPCA nesta base.', 'Com choque de 1 p.p., a taxa básica chegará a [[f2]] na conta.']
   }
 };
 
