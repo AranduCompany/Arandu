@@ -336,6 +336,9 @@ test('desempenho: sem ouvintes acumulando entre re-renders; medições dentro do
 
 test('desempenho: 20 navegações preservam p95 e painel de depuração escondido', async ({ page }, testInfo) => {
   test.skip(isMobile(testInfo), 'medição de desktop');
+  // O limite que vale é o p95 de cada navegação, conferido no fim. O tempo total do roteiro soma as 20 navegações e varia com a
+  // máquina (13 a 25 s no WebKit da main): com os 30 s padrão, uma máquina lenta parava o roteiro antes de medir o p95.
+  testInfo.setTimeout(90_000);
   await ready(page, `/demo/finance/rfq.html?id=${CAPITAL}`);
   const route = await page.evaluate(() => globalThis.__aranduWorkOS.perfSummary().find((row) => row.name === 'route'));
   // A route mark is navigation-start → first render, not a re-render sample.

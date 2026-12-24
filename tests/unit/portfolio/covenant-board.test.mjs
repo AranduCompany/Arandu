@@ -18,7 +18,7 @@ test('uma linha por cláusula: o período aberto mais antigo pede a ação e a �
 });
 
 test('próximo passo por estado: medir, entregar, revisar, decidir exceção, tratar; dentro do limite sem revisão não é conclusão', () => {
-  const rows = [period('medir', '2026-12-30', { status: 'due_soon' }), period('entregar', '2026-12-30', { status: 'due_soon', metric: null }), period('revisar', '2026-12-30', measured('2.0', true, { status: 'under_review', review_id: null })),
+  const rows = [period('medir', '2026-12-30', { status: 'due_soon' }, { period_end: '2026-11-30' }), period('entregar', '2026-12-30', { status: 'due_soon', metric: null }), period('revisar', '2026-12-30', measured('2.0', true, { status: 'under_review', review_id: null })),
     period('tratar', '2026-11-30', measured('2.9', false, { status: 'non_compliant' })), period('exceção', '2026-11-30', measured('2.9', false, { status: 'under_review', review_id: null })), period('vigente', '2026-10-24', measured('2.9', false, { status: 'waived', waiver_until: '2027-01-17' })),
     period('futuro', '2027-06-30'), period('feito', '2026-11-30', measured('1.0', true)), period('cancelado', '2026-12-30', { status: 'due_soon' }, { cancellation_reason: 'x' })];
   const { items, outside } = covenantBoard({ today: TODAY, rows, waivers: [{ period_id: rows[4].id, status: 'requested' }] });
@@ -26,6 +26,11 @@ test('próximo passo por estado: medir, entregar, revisar, decidir exceção, tr
   assert.deepEqual(items.map((i) => [i.title, i.step, i.group]), [['exceção', 'decide', 'act'], ['tratar', 'treat', 'act'], ['entregar', 'deliver', 'act'], ['medir', 'measure', 'act'], ['revisar', 'review', 'act'],
     ['vigente', null, 'watch'], ['futuro', null, 'watch'], ['feito', null, 'done']]);
   assert.equal(outside, 3);
+});
+
+test('período que ainda não terminou não pede medição: o banco só aceita apuração do fim do período em diante', () => {
+  const { items } = covenantBoard({ today: TODAY, rows: [period('A', '2027-01-05', { status: 'due_soon' }, { period_end: '2026-12-31' })] });
+  assert.deepEqual([items[0].step, items[0].group], [null, 'watch']);
 });
 
 test('nunca medido não vira zero; pedidos de exceção não lidos são ditos; histórico guarda os oito últimos', () => {

@@ -432,6 +432,7 @@ export function formDrawer(title, intro, specs, submit, done = 'Registro preserv
     const [key, label, kind = 'text', { wide = false, ...attrs } = {}] = spec;
     const control = Array.isArray(kind) ? el('select', { name: attrs.name ?? null }, kind.map(([value, text]) => el('option', { value, text, selected: attrs.value !== undefined && value === attrs.value })))
       : el(kind === 'textarea' ? 'textarea' : 'input', { type: kind === 'textarea' ? null : kind, maxlength: kind === 'text' ? 200 : kind === 'textarea' ? 1000 : null, ...(kind === 'number' ? { min: 0, step: '.01' } : {}), ...attrs });
+    if (kind === 'textarea' && attrs.value) control.value = attrs.value;
     read.push(() => { values[key] = kind === 'checkbox' ? control.checked : control.value === '' ? null : kind === 'number' ? Number(control.value) : control.value; });
     const node = field({ label, control, required: Boolean(attrs.required) });
     if (wide) node.classList.add('span-2');

@@ -2738,3 +2738,7 @@ details[open]>summary .dq-name::before{transform:translateY(-2px) rotate(45deg)}
 .record-pick-option:hover{background:var(--surface-hover)}
 .record-pick-chosen:not([hidden]){display:grid;gap:var(--s1)}
 .record-pick-box{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);min-height:38px;padding:0 4px 0 var(--s3);border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface-sunken);font-size:var(--fs-sm)}
+.cov-preview{margin:0;font-size:var(--fs-sm);font-weight:600;color:var(--text-secondary)}.cov-preview.is-outside{color:var(--danger)}
+.cov-handoff,.cov-room{display:grid;gap:var(--s2);font-size:var(--fs-sm)}.cov-handoff:not(:first-child){margin-top:var(--s3)}.cov-handoff p,.cov-room p{margin:0}.cov-room>.btn{justify-self:start}
+.cov-room-form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:var(--s2);align-items:end;margin:var(--s2) 0}
+@media (max-width:599px){.cov-room-form{grid-template-columns:minmax(0,1fr)}.cov-room-form .btn{justify-self:start}}

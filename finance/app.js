@@ -13,6 +13,7 @@
 
 import { el, icon, ROLE_LABELS, needsRenewalAttention } from './src/core.js';
 import { emptyState, linkButton, errorState, loading, toast, SESSION_EXPIRED_WRITE } from './src/ui.js';
+import { keepTyping } from './src/refresh.js';
 import { renderSidebar, renderTopbar, renderMobileNav, renderDemoBanner, installCommandCenter, installNotificationCenter, installRecordPanels, installConnectivityNotice } from './src/shell.js';
 import { locate, homePath } from '../lib/finance/navigation.mjs';
 import { requestedAction } from '../lib/finance/intent-actions.mjs';
@@ -411,8 +412,12 @@ function createOrganizationView(ctx) {
 // ---------------------------------------------------------- render
 let shellReady = false;
 let bellApi = null;
+let turn = 0;
+let typing = null;
 async function render({ refresh = false, rebuildShell = false } = {}) {
   const ctx = window.__aranduCtx;
+  const mine = ++turn;
+  if (refresh) typing ??= keepTyping(root);
   if (refresh) { ctx.approvalsPromise = null; }
   if (!refresh && view !== 'boundaries') root.replaceChildren(loading());
   let session = null;
@@ -448,10 +453,15 @@ async function render({ refresh = false, rebuildShell = false } = {}) {
   } catch (error) {
     node = errorState({ title: 'Esta tela não pôde ser exibida', error, onRetry: () => render({ refresh: true }) });
   }
+  // Uma releitura mais nova já começou: ela é quem troca a tela, com os dados mais recentes.
+  if (mine !== turn) return;
   if (node) {
+    typing?.before();
     root.replaceChildren(node);
     if (ctx.data.coverage?.possibly_incomplete) root.prepend(el('p', { class: 'muted', role: 'note', text: 'Este resumo tem cobertura limitada. Contagens e indicadores consideram apenas os registros carregados. Consulte as listas e os detalhes para conferir o contexto completo.' }));
   }
+  typing?.after();
+  typing = null;
   root.setAttribute('aria-busy', 'false');
   workspace?.afterRender(ctx, { failure });
   focusDeepLink();

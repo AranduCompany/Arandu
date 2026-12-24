@@ -9,6 +9,7 @@ import { covenantValue, obligationState } from './record/covenant-shared.js';
 import { memberName } from './shared/people.js';
 import { OBLIGATION_KINDS, OPERATORS } from '../../../lib/finance/covenants.mjs';
 import { BOARD_GROUPS, BOARD_STEPS, gaugeScale } from '../../../lib/finance/covenant-board.mjs';
+import { canTakeStep, STEP_FORM } from '../../../lib/finance/covenant-actions.mjs';
 
 const svg = (name, attrs, children = []) => { const node = document.createElementNS('http://www.w3.org/2000/svg', name); for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value); node.append(...children); return node; };
 const soft = (text) => mutedText(text, 'span');
@@ -53,10 +54,12 @@ function when(item) {
   return [`Prazo ${formatDate(item.due_on)}`, item.late ? ['Vencido', grace ? (item.grace_until < todayIso() ? `a tolerância acabou em ${grace}` : `com tolerância até ${grace}`) : null].filter(Boolean).join(', ') : null];
 }
 
-function boardRow(ctx, item, { entities, manage }) {
+function boardRow(ctx, item, { entities }) {
   const step = item.step ? BOARD_STEPS[item.step] : null;
+  const able = canTakeStep(ctx.viewer?.role, item.step);
   const [due, late] = when(item);
-  const open = () => openRecord(ctx, `covenant:${item.period_id}`);
+  // O verbo abre o formulário dele; tratar um descumprimento começa por ler o registro.
+  const open = () => openRecord(ctx, `covenant:${item.period_id}`, able && item.step !== 'treat' ? { act: STEP_FORM[item.step] } : {});
   const bank = (ctx.data.contracts || []).find((row) => row.id === item.contract_id)?.provider_name ?? (ctx.data.providers || []).find((row) => row.id === item.provider_id)?.name ?? null;
   return el('li', { class: 'cov-row', 'data-testid': 'covenant-row', 'data-group': item.group, 'data-step': item.step ?? '' }, [
     el('div', { class: 'cov-main' }, [
@@ -65,7 +68,7 @@ function boardRow(ctx, item, { entities, manage }) {
     ]),
     measure(item),
     el('div', { class: 'cov-next' }, [el('strong', { text: due }), late ? el('span', { class: 'cov-late', text: late }) : null, soft(item.owner_id ? memberName(ctx.members, item.owner_id) : 'Sem responsável')].filter(Boolean)),
-    el('div', { class: 'cov-action' }, [step ? button(manage ? step.label : 'Ver período', { size: 'sm', onClick: open, attrs: { title: step.text, 'aria-label': `${manage ? step.label : 'Ver período'}: ${item.title}` } }) : null].filter(Boolean))
+    el('div', { class: 'cov-action' }, [step ? button(able ? step.label : 'Ver período', { size: 'sm', onClick: open, attrs: { title: step.text, 'aria-label': `${able ? step.label : 'Ver período'}: ${item.title}` } }) : null].filter(Boolean))
   ]);
 }
 
@@ -110,7 +113,7 @@ export async function covenants(ctx) {
     const list = el('div', { class: 'stack' });
     const paint = () => list.replaceChildren(...BOARD_GROUPS.filter((g) => board.counts[g.key] && (!group || g.key === group)).map((g) => el('section', { class: 'cov-group', 'aria-label': g.label }, [
       el('div', { class: 'cal-group-head' }, [el('h2', { text: g.label }), soft(plural(board.counts[g.key], 'cláusula', 'cláusulas'))]),
-      el('ul', { class: 'cov-list', role: 'list' }, items.filter((i) => i.group === g.key).map((i) => boardRow(ctx, i, { entities, manage })))])));
+      el('ul', { class: 'cov-list', role: 'list' }, items.filter((i) => i.group === g.key).map((i) => boardRow(ctx, i, { entities })))])));
     const chips = [{ key: null, label: 'Todas', count: items.length }, ...BOARD_GROUPS.map((g) => ({ ...g, count: board.counts[g.key] })).filter((g) => g.count)]
       .map((g) => el('button', { type: 'button', class: 'chip', 'aria-pressed': String(group === g.key), onclick: (event) => { group = g.key; for (const chip of event.currentTarget.parentElement.children) chip.setAttribute('aria-pressed', String(chip === event.currentTarget)); paint(); } }, [textSpan(g.label), ' ', el('span', { class: 'chip-count', text: String(g.count) })]));
     paint();

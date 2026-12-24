@@ -125,7 +125,7 @@ test('busca abre o documento guardado sem sair da tela; Ctrl+Enter leva à pági
 test('gravar no painel relê o registro na hora e a tela de baixo ao fechar', async ({ page }) => {
   const { calls } = await setup(page);
   await page.goto(`/finance/tasks.html?painel=covenant:${COV}`);
-  await expect(panel(page)).toContainText('A medição espera a revisão de quem não a registrou.');
+  await expect(panel(page)).toContainText('Os dados esperam a revisão de quem não os registrou.');
   await panel(page).getByRole('button', { name: 'Revisar período' }).click();
   const form = page.getByRole('dialog', { name: 'Revisar período' });
   await form.getByLabel('Motivo').fill('Fontes conferidas.');
