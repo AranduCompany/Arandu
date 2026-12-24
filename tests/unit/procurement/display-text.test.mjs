@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { displayMoney, pluralText } from '../../../lib/finance/display-text.mjs';
+import { readableText } from '../../../lib/finance/tool-labels.mjs';
 
 test('contagem ganha a forma certa, com o verbo junto; o resto do texto não muda', () => {
   assert.equal(pluralText('1 exposição(ões) incompleta(s) fora do cálculo'), '1 exposição incompleta fora do cálculo');
@@ -18,4 +19,12 @@ test('moeda: só valor exato com código e centavos', () => {
   assert.equal(displayMoney('USD 500000.00'), 'USD 500.000,00');
   assert.equal(displayMoney('EUR -1234567.89'), 'EUR -1.234.567,89');
   for (const value of ['R$ 8.000.000,00', 'USD 1.5', '500000.00', 'USD 500.000,00', null]) assert.equal(displayMoney(value), value);
+});
+
+test('termo do modelo de dados e área do plano saem em português só na apresentação', () => {
+  assert.equal(readableText('Nenhuma facility ativa registrada para esta entidade.'), 'Nenhuma operação ativa registrada para esta entidade.');
+  assert.equal(readableText('Sem facilities ativas cadastradas.'), 'Sem operações ativas cadastradas.');
+  assert.equal(readableText('Scenario & Stress Testing'), 'Cenários e estresse');
+  assert.equal(readableText('Use get_debt_service_profile.'), 'Use "Principal declarado a vencer".');
+  for (const text of ['Capital de giro', 'Análise financeira', null, 7]) assert.equal(readableText(text), text);
 });
