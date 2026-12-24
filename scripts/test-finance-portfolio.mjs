@@ -160,12 +160,18 @@ reset((entry) => buyer(entry)
     : entry.url.includes('fin_rfq_invites') ? [{ id: 'i1', rfq_id: 'r1', created_at: '2026-09-01T00:00:00Z' }]
       : entry.url.includes('fin_proposals') ? [{ id: '00000000-0000-4000-8000-0000000000e1', invite_id: 'i1', current_version: 1 }]
         : entry.url.includes('fin_proposal_versions') ? [{ proposal_id: '00000000-0000-4000-8000-0000000000e1', submitted_at: '2026-09-03T00:00:00Z' }]
+          : /fin_contracts\?/.test(entry.url) ? [{ id: FACILITY, title: null, product: 'acquiring', starts_on: '2026-09-05', status: 'active', created_at: '2026-09-05T00:00:00Z' }]
+          : /fin_provider_issues\?/.test(entry.url) ? [{ id: FACILITY, title: 'Tarifa divergente', status: 'open', created_at: '2026-09-06T00:00:00Z' }]
           : entry.url.includes('fin_events?') ? [{ event_type: 'provider_contact_added', happened_at: '2026-09-04T00:00:00Z' }] : []));
 {
   const res = await call('GET', 'provider-relationship', { url: `/api/finance/provider-relationship?organization_id=${ORG}&provider_id=${PROVIDER}` });
   assert.equal(res.payload.metrics.response_rate, 100);
   assert.ok(res.payload.timeline.some(row => row.text === 'Contato adicionado'));
   assert.ok(res.payload.timeline.every(row => !row.text.includes('provider_contact_added')));
+  // A linha do tempo fala o nome do produto, nunca a chave gravada; pendência também é dita em português.
+  assert.ok(res.payload.timeline.some(row => row.text === 'Contrato de adquirência e meios de pagamento iniciado'));
+  assert.ok(res.payload.timeline.some(row => row.text === 'Pendência aberta: Tarifa divergente'));
+  assert.ok(res.payload.timeline.every(row => !/acquiring|issue/i.test(row.text)));
   assert.equal(res.payload.coverage.partial, true);
   assert.equal(res.payload.coverage.limits.contracts, 200);
   assert.equal(res.payload.invites.length, 1);

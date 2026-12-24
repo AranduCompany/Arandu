@@ -363,24 +363,49 @@ export async function openProviderRelationship(ctx, provider, {initialDetail = n
   return dialog;
 }
 
+/** Critérios em linhas: o que se avalia, quanto pesa e até quanto vai a nota. A soma dos pesos fica à vista; quem define é a empresa. */
+function criteriaEditor(initial) {
+  const list = el('div', { class: 'criteria-list' });
+  const total = el('p', { class: 'muted small', role: 'status' });
+  const rows = [];
+  const sum = () => { total.textContent = `Pesos somam ${rows.reduce((value, row) => value + (Number(row.weight.value) || 0), 0).toLocaleString('pt-BR')}. O resultado é proporcional ao peso dos critérios respondidos, então não precisa dar 100.`; };
+  const add = ({ label = '', weight = '', scale_max: scale = 5 } = {}, focus = false) => {
+    const row = {
+      label: el('input', { type: 'text', required: true, minlength: '2', maxlength: '120', value: label }),
+      weight: el('input', { type: 'number', required: true, min: '0.01', max: '100', step: 'any', inputmode: 'decimal', value: String(weight) }),
+      scale: el('select', {}, [5, 10, 100].map((value) => el('option', { value: String(value), text: `0 a ${value}`, selected: value === Number(scale) })))
+    };
+    row.weight.addEventListener('input', sum);
+    row.node = el('div', { class: 'criteria-row', role: 'group', 'aria-label': label || 'Critério novo' }, [field({ label: 'Critério', control: row.label }), field({ label: 'Peso', control: row.weight }), field({ label: 'Nota', control: row.scale }),
+      button('Remover', { size: 'sm', variant: 'ghost', onClick: () => { if (rows.length === 1) { toast('O modelo precisa de pelo menos um critério.', 'error'); return; } rows.splice(rows.indexOf(row), 1); row.node.remove(); sum(); rows.at(-1).label.focus(); } })]);
+    row.label.addEventListener('input', () => row.node.setAttribute('aria-label', row.label.value || 'Critério novo'));
+    rows.push(row); list.append(row.node); sum();
+    if (focus) row.label.focus();
+  };
+  (initial?.length ? initial : [{ label: 'Atendimento', weight: 40 }, { label: 'Prazo de resposta', weight: 30 }, { label: 'Qualidade da implantação', weight: 30 }]).forEach((row) => add(row));
+  const more = button('Adicionar critério', { size: 'sm', iconName: 'plus', onClick: () => { if (rows.length >= 20) { toast('Um modelo aceita até 20 critérios.', 'error'); return; } add({}, true); } });
+  return { node: el('div', { class: 'stack' }, [list, el('div', { class: 'row-actions' }, [more]), total]), read: () => rows.map((row) => ({ label: row.label.value.trim(), weight: Number(row.weight.value), scale_max: Number(row.scale.value) })) };
+}
+
 /** Configurações → Modelos de avaliação: critérios e pesos da empresa, versionados. */
 export function scorecardSettings(ctx) {
-  const box = el('div', {}, loading());
+  const box = el('div', { class: 'stack' }, loading());
   const load = () => ctx.api(`scorecard-templates?organization_id=${ctx.orgId}`).then((result) => {
     const active = result.rows.filter((row) => row.status === 'active');
     const list = active.length ? el('ul', { class: 'plain-list' }, active.map((row) => el('li', {}, [textStrong(`${row.name} (v${row.version})`),
       textSpan(` · ${row.criteria.map((item) => `${item.label} ${item.weight}`).join(' · ')}`)]))) : el('p', { class: 'muted', text: 'Nenhum modelo criado.' });
     const parts = [mutedText(result.notice), list];
     if (ctx.can('create_rfq')) {
-      const name = el('input', { maxlength: '120', value: 'Relacionamento bancário' });
-      const criteria = el('textarea', { rows: '4', placeholder: 'Um critério por linha: rótulo; peso; escala (5, 10 ou 100)', value: '' });
-      criteria.value = 'Atendimento; 40; 5\nPrazo de resposta; 30; 5\nQualidade da implantação; 30; 5';
-      const form = el('form', { class: 'stack', novalidate: true }, [field({ label: 'Nome do modelo', control: name }), field({ label: 'Critérios', control: criteria, hint: 'Salvar com o mesmo nome cria uma nova versão; avaliações antigas mantêm a versão delas.' }),
+      const name = el('input', { minlength: '2', maxlength: '120', value: active[0]?.name || 'Relacionamento bancário' });
+      const criteria = criteriaEditor(active[0]?.criteria);
+      const form = el('form', { class: 'stack' }, [field({ label: 'Nome do modelo', control: name, required: true, hint: 'Salvar com o mesmo nome cria uma nova versão; avaliações antigas mantêm a versão delas.' }), criteria.node,
         el('div', { class: 'form-actions' }, button('Salvar modelo', { type: 'submit', iconName: 'check' }))]);
       onSubmit(form, async (event) => {
         event.preventDefault();
         const slug = (text) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^([0-9])/, 'c_$1').slice(0, 40);
-        const items = criteria.value.split('\n').map((line) => line.split(';').map((part) => part.trim())).filter((parts) => parts[0]).map(([label, weight, scale]) => ({ key: slug(label), label, weight: Number(weight), scale_max: Number(scale || 5) }));
+        const items = criteria.read().map((row) => ({ key: slug(row.label), ...row }));
+        const repeated = items.find((row, index) => items.findIndex((other) => other.key === row.key) !== index);
+        if (repeated) { toast(`O critério "${repeated.label}" aparece mais de uma vez.`, 'error'); return; }
         try {
           await ctx.send('scorecard-templates', { organization_id: ctx.organization.id, template_key: slug(name.value) || 'scorecard', name: name.value.trim(), criteria: items });
           toast('Modelo salvo.');
@@ -388,7 +413,7 @@ export function scorecardSettings(ctx) {
           load();
         } catch (error) { toastError(error); }
       });
-      parts.push(el('details', {}, [el('summary', { text: 'Criar um modelo ou uma nova versão' }), form]));
+      parts.push(el('details', { class: 'criteria-form' }, [el('summary', { text: active.length ? 'Nova versão ou outro modelo' : 'Criar um modelo' }), form]));
     }
     box.replaceChildren(...parts);
   }).catch((error) => box.replaceChildren(errorState({ error })));
