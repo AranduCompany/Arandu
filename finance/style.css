@@ -1501,13 +1501,13 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 /* Atalhos contextuais: separação legível sem novos cartões. */
 .relationship-context .row-actions{gap:var(--s3) var(--s4)}
 .task-toolbar{align-items:center;gap:var(--s4)}.task-toolbar .field{display:flex;align-items:center;gap:var(--s3)}
-.task-owner-field{flex:0 0 200px;min-width:0}
+.task-owner-field{flex:0 0 240px;min-width:0}
 .task-owner-field select{width:100%}.task-owner-field select.unassigned{color:var(--text-muted)}
 @media (min-width:760px) and (hover:hover){.task-item .task-due{flex:0 0 214px;justify-content:flex-end}.task-owner-field select:not(:hover,:focus){border-color:transparent;background-color:transparent}}
 .task-new-note{flex-basis:100%}
-/* No celular: título na largura toda; embaixo, responsável à esquerda e prazo à direita. */
+/* No celular: título na largura toda; embaixo, responsável à esquerda e prazo à direita, que desce de linha quando os dois não cabem. */
 @media (max-width:759px){.task-item{flex-wrap:wrap;align-items:flex-start;gap:var(--s2) var(--s3);padding:12px var(--s4)}.task-item>input[type=checkbox]{margin-top:3px}.task-main{flex:1 1 calc(100% - 44px)}
-  .task-owner-field{flex:1 1 0;order:3;margin-left:24px}.task-owner-field select{width:100%;padding-inline:0 4px;border-color:transparent;background-color:transparent}.task-meta{column-gap:12px}.task-meta>*+:not(.task-contract-due)::before{content:none}.task-item .task-due{order:4;min-height:44px}
+  .task-owner-field{flex:0 1 auto;order:3;margin-left:24px}.task-owner-field select{field-sizing:content;max-width:100%;width:auto;padding-inline:0 4px;border-color:transparent;background-color:transparent}.task-meta{column-gap:12px}.task-meta>*+:not(.task-contract-due)::before{content:none}.task-item .task-due{order:4;align-self:center;margin-left:auto}
   .task-new{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.task-new>:is(.field:first-child,.btn,.callout,.task-new-note){grid-column:1/-1}}
 /* Tarefas: estado em texto para quem só acompanha; linha ocupada até o servidor confirmar. */
 .task-auto{display:inline-flex;color:var(--text-muted)}.task-source{font-weight:600}

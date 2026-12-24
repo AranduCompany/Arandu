@@ -631,7 +631,7 @@ test('tarefas: a que nasceu de um registro leva a ele, não se conclui à mão e
   await mockSession(page);
   const PLAN = '00000000-0000-4000-8000-0000000000f0';
   const mark = (n, title) => ({ ...OPEN_TASK, id: `00000000-0000-4000-8000-0000000000f${n}`, title, source: { kind: 'implementation', id: PLAN, item: `00000000-0000-4000-8000-00000000001${n}`, position: n } });
-  const measure = { ...OPEN_TASK, id: '00000000-0000-4000-8000-0000000000fa', title: 'Obrigação: Dívida líquida', due_on: '2027-01-08', source: { kind: 'covenant', id: '00000000-0000-4000-8000-0000000000fb' } };
+  const measure = { ...OPEN_TASK, id: '00000000-0000-4000-8000-0000000000fa', title: 'Obrigação: Dívida líquida', due_on: '2027-01-08', assignee_id: null, record_owner_id: U.rui, source: { kind: 'covenant', id: '00000000-0000-4000-8000-0000000000fb' } };
   const server = await taskServer(page, { initial: [{ ...mark(5, 'Implantação: Homologação'), id: '00000000-0000-4000-8000-0000000000e0' }, mark(4, 'Implantação: Estabelecimentos'), measure, OPEN_TASK] });
   await page.goto('/finance/tasks.html');
   const row = (title) => page.locator('.task-item', { hasText: title });
@@ -641,6 +641,9 @@ test('tarefas: a que nasceu de um registro leva a ele, não se conclui à mão e
   // Mesmo prazo: Estabelecimentos (4) antes de Homologação (5), embora o servidor devolva na ordem de gravação.
   await expect(page.locator('.task-item .task-title').filter({ hasText: 'Implantação' })).toHaveText(['Implantação: Estabelecimentos', 'Implantação: Homologação']);
   await expect(row('Implantação: Homologação').getByRole('link', { name: /^Registrar o marco/ })).toHaveAttribute('href', `/finance/implementations.html?id=${PLAN}&item=00000000-0000-4000-8000-000000000015`);
+  // Ninguém assumiu a medição: ela segue com quem responde pelo covenant, e isso é dito. Assumir continua sendo uma escolha.
+  await expect(row('Obrigação: Dívida líquida').getByRole('combobox')).toHaveValue('');
+  await expect(row('Obrigação: Dívida líquida').getByRole('combobox').locator('option').first()).toHaveText('Rui Tavares (pelo registro)');
   // Responsável continua se definindo aqui; a tarefa sem registro mantém a caixa.
   await expect(row('Implantação: Homologação').getByRole('combobox')).toBeVisible();
   await expect(row(OPEN_TASK.title).getByRole('checkbox')).toBeVisible();
@@ -704,13 +707,21 @@ test('painel: tarefa sem responsável não aparece como sua; a sua é marcada co
   await mockSession(page, { tasks: [
     { id: 't-mine', title: 'Minha tarefa vencida', due_on: day(-1), status: 'open', assignee_id: 'u1', assignee_name: 'Paula Nogueira' },
     { id: 't-none', title: 'Tarefa sem dono vencida', due_on: day(-2), status: 'open', assignee_id: null, assignee_name: null },
-    { id: 't-other', title: 'Tarefa do Rui vencida', due_on: day(-1), status: 'open', assignee_id: U.rui, assignee_name: 'Rui Tavares' }
+    { id: 't-other', title: 'Tarefa do Rui vencida', due_on: day(-1), status: 'open', assignee_id: U.rui, assignee_name: 'Rui Tavares' },
+    { id: 't-record-mine', title: 'Medição do meu covenant', due_on: day(-3), status: 'open', assignee_id: null, record_owner_id: 'u1' },
+    { id: 't-record-other', title: 'Medição do covenant do Rui', due_on: day(-3), status: 'open', assignee_id: null, record_owner_id: U.rui }
   ] });
+  await page.route('**/api/finance/members**', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, viewer_id: 'u1', rows: [{ user_id: 'u1', role: 'finance_manager', display_name: 'Paula Nogueira' }, { user_id: U.rui, role: 'analyst', display_name: 'Rui Tavares' }] }) }));
   await page.goto('/finance/dashboard.html');
   await expect(page.locator('.action-row', { hasText: 'Minha tarefa vencida' })).toContainText('Com você · Vencida');
   await expect(page.locator('.action-row', { hasText: 'Tarefa sem dono vencida' })).toContainText('Sem responsável · Vencida');
   await expect(page.locator('.action-row', { hasText: 'Tarefa do Rui vencida' })).toHaveCount(0);
-  await page.getByRole('tab', { name: /^Tarefas/ }).click();
+  // Sem ninguém atribuído, vale quem responde pelo registro de origem.
+  await expect(page.locator('.action-row', { hasText: 'Medição do meu covenant' })).toContainText('Com você · Vencida');
+  await expect(page.locator('.action-row', { hasText: 'Medição do covenant do Rui' })).toHaveCount(0);
+  // As três que pedem ação já estão acima: a aba diz que mostra as outras.
+  await page.getByRole('tab', { name: 'Outras tarefas 2' }).click();
+  await expect(page.locator('.mini-row', { hasText: 'Medição do covenant do Rui' })).toContainText('Rui Tavares');
   await expect(page.locator('.mini-row', { hasText: 'Tarefa do Rui vencida' })).toContainText('Rui Tavares');
 });
 
@@ -813,7 +824,7 @@ test('painel e menu do leitor: tarefa sem responsável não vira pendência dele
   await expect(attention).toContainText('Conferir parecer da controladoria');
   await expect(attention).not.toContainText(OPEN_TASK.title);
   // A tarefa da equipe continua visível para acompanhamento, fora de "Precisa de você".
-  await page.getByRole('tab', { name: /^Tarefas/ }).click();
+  await page.getByRole('tab', { name: /^Outras tarefas/ }).click();
   await expect(page.locator('.mini-row', { hasText: OPEN_TASK.title })).toBeVisible();
   const isMobile = await page.evaluate(() => innerWidth < 760);
   if (!isMobile) await expect(page.locator('.side-nav a[href*="tasks.html"] .side-count')).toHaveText('1');

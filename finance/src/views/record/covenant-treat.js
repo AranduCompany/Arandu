@@ -8,6 +8,7 @@ import { OPERATORS } from '../../../../lib/finance/covenants.mjs';
 import { memberName } from '../shared/people.js';
 import { taskChangeError } from '../shared/tasks.js';
 import { covenantValue } from './covenant-shared.js';
+import { taskOwnerId } from '../../../../lib/finance/task-source.mjs';
 
 const REVIEWERS = ['admin', 'finance_manager'];
 
@@ -17,7 +18,7 @@ export function reviewHandoff(ctx, { period, recordedBy }) {
   const candidates = (ctx.members ?? []).filter((m) => m.user_id && REVIEWERS.includes(m.role) && m.user_id !== recordedBy);
   const link = () => el('a', { href: ctx.href(`/finance/tasks.html#task-${period.task_id}`), text: 'Abrir a tarefa' });
   function paint(task) {
-    const holder = task.assignee_id ?? null;
+    const holder = taskOwnerId(task);
     const ready = holder && candidates.some((m) => m.user_id === holder);
     const line = el('p', { role: 'status' }, [textSpan(ready ? `A revisão está com ${memberName(ctx.members, holder)}. ` : holder ? `A tarefa do período está com ${memberName(ctx.members, holder)}, que não pode concluir esta revisão. ` : 'Ninguém foi avisado da revisão. '), link()]);
     if (!ctx.can('create_rfq')) { slot.replaceChildren(line, ready ? '' : mutedText('Quem administra a equipe define quem revisa.')); return; }

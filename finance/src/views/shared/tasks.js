@@ -1,6 +1,7 @@
 // Papéis que editam tarefas/comentários e mensagens de erro de tarefa.
 // Extraído de views/shared.js (v7.0): dependências específicas, sem barrel.
 import { el, ROLE_LABELS } from '../../core.js';
+import { memberName } from './people.js';
 
 
 export const TASK_EDITORS = ['admin', 'finance_manager', 'analyst'];
@@ -17,14 +18,24 @@ export function taskChangeError(error) {
   return 'Não foi possível salvar a alteração agora. Nada foi confirmado.';
 }
 
+/** Responsável em texto: quem assumiu ou, sem ninguém, quem responde pelo registro de origem. */
+export function taskOwnerText(ctx, task) {
+  if (task.assignee_id) return task.assignee_name || 'Responsável indisponível';
+  return task.record_owner_id ? recordOwnerName(ctx, task.record_owner_id) : 'Sem responsável';
+}
+const recordOwnerName = (ctx, id) => ((ctx.members || []).some((member) => member.user_id === id) ? memberName(ctx.members, id) : 'Responsável indisponível');
+
 function assigneeCandidates(ctx) {
   return (ctx.members || []).filter((member) => member.user_id && ['admin', 'finance_manager', 'analyst'].includes(member.role))
     .map((member) => [member.user_id, `${member.display_name || ROLE_LABELS[member.role] || 'Membro'}${member.user_id === ctx.viewer?.id ? ' (você)' : ''}`]);
 }
-/** Quem pode responder por uma tarefa: editores ativos da empresa, com "Sem responsável" como escolha explícita. */
-export function assigneeSelect(ctx, current, label) {
+/**
+ * Quem pode responder por uma tarefa: editores ativos da empresa, com "Sem responsável" como escolha explícita.
+ * `recordOwner`: ninguém assumiu, e a tarefa segue com quem responde pelo registro de origem.
+ */
+export function assigneeSelect(ctx, current, label, recordOwner = null) {
   const select = el('select', { class: 'input task-assignee', ...(label ? { 'aria-label': label } : {}) });
-  select.add(new Option('Sem responsável', ''));
+  select.add(new Option(recordOwner ? `${recordOwnerName(ctx, recordOwner)} (pelo registro)` : 'Sem responsável', ''));
   for (const [value, text] of assigneeCandidates(ctx)) select.add(new Option(text, value));
   // Responsável que não está mais entre os membros carregados: fica visível como tal, sem inventar nome.
   if (current && ![...select.options].some((option) => option.value === current)) select.add(new Option('Responsável indisponível', current));

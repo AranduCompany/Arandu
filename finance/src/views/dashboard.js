@@ -2,13 +2,13 @@
 // Painel: começa pelo que precisa da pessoa agora, não por números.
 
 import { linkAttrs, attrsForHref } from '../../../lib/finance/record-links.mjs';
-import { taskSource } from '../../../lib/finance/task-source.mjs';
+import { taskOwnerId, taskSource } from '../../../lib/finance/task-source.mjs';
 import { greeting, el, icon, todayIso, daysUntil, relativeDays, plural, formatDate, formatDateTime, productLabel, demandHeadline, RFQ_STATUS, timeAgo, money, renewalStage, textSpan, textStrong } from '../core.js';
 import { card, disclosureHead, pill, linkButton, emptyState, person, progress, button, tabs, toast, mutedText } from '../ui.js';
 import { memberName } from './shared/people.js';
 import { currentStep, approvalSummaryLine, isViewerTurn } from './shared/approvals.js';
 import { eventTitle } from './shared/collaboration.js';
-import { TASK_EDITORS, taskChangeError } from './shared/tasks.js';
+import { TASK_EDITORS, taskChangeError, taskOwnerText } from './shared/tasks.js';
 import { loadEntities } from './entities.js';
 import { entitySummaryCard } from './entity-forms.js';
 import { startButton } from './intake.js';
@@ -127,16 +127,16 @@ export function actionItems(ctx, approvals) {
   const worksTasks = TASK_EDITORS.includes(ctx.viewer?.role);
   for (const task of data.tasks || []) {
     const days = daysUntil(task.due_on);
-    if (task.assignee_id && task.assignee_id !== viewer) continue;
-    if (!task.assignee_id && !worksTasks) continue;
+    const holder = taskOwnerId(task);
+    if (holder ? holder !== viewer : !worksTasks) continue;
     // Tarefa de contrato diz de qual contrato é: "Obrigação: Dívida líquida"
     // sozinha não dizia com qual instituição.
     const contract = task.related_type === 'contract' ? contractsById.get(task.related_id) : null;
     const about = contract ? `${contract.provider_name || 'Contrato'} · ${productLabel(contract.product, { short: true })} · ` : '';
     // Tarefa sem responsável aparece para a equipe, mas não como se fosse de quem lê.
-    const owner = task.assignee_id === viewer ? 'Com você · ' : 'Sem responsável · ';
+    const owner = holder ? 'Com você · ' : 'Sem responsável · ';
     const source = taskSource(task);
-    if (days !== null && days <= 2) items.push({ rank: days < 0 ? 1 : 3, due: days, taskId: task.id, canComplete: worksTasks, resolvesElsewhere: Boolean(source), unassigned: !task.assignee_id, tone: days < 0 ? 'danger' : 'neutral', icon: 'tasks', kind: 'Tarefa', title: task.title,
+    if (days !== null && days <= 2) items.push({ rank: days < 0 ? 1 : 3, due: days, taskId: task.id, canComplete: worksTasks, resolvesElsewhere: Boolean(source), unassigned: !holder, tone: days < 0 ? 'danger' : 'neutral', icon: 'tasks', kind: 'Tarefa', title: task.title,
       detail: `${owner}${about}${days < 0 ? `Vencida ${relativeDays(task.due_on)}` : `Prazo ${relativeDays(task.due_on)}`}`, cta: source?.label || 'Ver', href: ctx.href(source?.href || `/finance/tasks.html#task-${task.id}`) });
   }
   // Tarefas abertas sem responsável (qualquer prazo, inclusive sem prazo): um
@@ -145,7 +145,7 @@ export function actionItems(ctx, approvals) {
   if (worksTasks) {
     const open = data.tasks || [];
     // As que vencem em até 2 dias já aparecem uma a uma acima: não conta duas vezes.
-    const unassigned = open.filter((task) => !task.assignee_id && !(daysUntil(task.due_on) !== null && daysUntil(task.due_on) <= 2)).length;
+    const unassigned = open.filter((task) => !taskOwnerId(task) && !(daysUntil(task.due_on) !== null && daysUntil(task.due_on) <= 2)).length;
     if (unassigned) items.push({ rank: 2, tone: 'warning', icon: 'tasks', kind: 'Atribuição', source: 'task',
       title: `${plural(unassigned, 'tarefa aberta sem responsável', 'tarefas abertas sem responsável')}${open.length >= 100 ? ' (entre as 100 mais próximas)' : ''}`,
       detail: 'Sem responsável, ninguém responde pelo prazo. Atribua na Caixa de Trabalho.', cta: 'Atribuir', href: ctx.href('/finance/tasks.html?filtro=sem-responsavel') });
@@ -175,7 +175,8 @@ export function contractGaps(contract) {
  * prazo já usados na ordenação. Não é pontuação nem recomendação.
  */
 export function priorityReason(item) {
-  if (item.rank === 0) return 'Sua vez de decidir';
+  // Missão pode ser decidida por qualquer pessoa com o papel; na aprovação, a etapa é dela.
+  if (item.rank === 0) return item.source === 'economic' ? 'Você pode decidir' : 'Sua vez de decidir';
   if (Number.isFinite(item.due)) {
     if (item.due < 0) return `Prazo vencido há ${plural(-item.due, 'dia', 'dias')}`;
     if (item.due === 0) return 'Prazo hoje';
@@ -472,7 +473,7 @@ export async function dashboard(ctx) {
     });
     const row = el('li', { class: 'mini-row task-row' }, [check || el('span', { class: 'mini-icon tone-neutral' }, icon('tasks', { size: 14 })), el('div', { class: 'mini-main' }, [
       source ? el('a', { class: 'mini-title stretched', href: ctx.href(source.href), text: task.title }) : el('span', { class: 'mini-title', text: task.title }),
-      el('span', { class: 'mini-meta', text: [source?.label, task.assignee_id ? task.assignee_name || 'Responsável indisponível' : 'Sem responsável', task.due_on ? `prazo ${formatDate(task.due_on, { withYear: false })}` : 'sem prazo'].filter(Boolean).join(' · ') })
+      el('span', { class: 'mini-meta', text: [source?.label, taskOwnerText(ctx, task), task.due_on ? `prazo ${formatDate(task.due_on, { withYear: false })}` : 'sem prazo'].filter(Boolean).join(' · ') })
     ]), el('span', { class: `mini-side${days !== null && days < 0 ? ' danger' : ''}`, text: days === null ? '' : relativeDays(task.due_on) })]);
     taskList.append(row);
   }
@@ -538,7 +539,7 @@ export async function dashboard(ctx) {
   const follow = tabs([
     { id: 'concorrencias', label: 'Concorrências', count: inFlight.length || null, render: pipelineCard },
     { id: 'renovacoes', label: 'Contratos', count: contracts.length || null, render: contractsCard },
-    { id: 'tarefas', label: 'Tarefas', count: openTasks.length || null, render: tasksCard },
+    { id: 'tarefas', label: listed.size ? 'Outras tarefas' : 'Tarefas', count: openTasks.length || null, render: tasksCard },
     waiting.length ? { id: 'aguardando', label: 'Aguardando outros', count: waiting.length, render: waitingCard } : null,
     entities.rows.length ? { id: 'entidades', label: 'Por entidade', render: () => entitySummaryCard(ctx) } : null,
     legacy ? null : { id: 'valor', label: 'Valor', render: () => import('./executive.js').then((m) => m.executiveSection(ctx, entities)) }

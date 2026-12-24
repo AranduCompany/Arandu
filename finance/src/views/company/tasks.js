@@ -4,12 +4,12 @@
 import { linkAttrs, recordAttrs } from '../../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, relativeDays, daysUntil, todayIso, textSpan } from '../../core.js';
 import { card, button, emptyState, errorState, loading, toast, confirmDialog, field, onSubmit, toastError, mutedText } from '../../ui.js';
-import { TASK_EDITORS, taskChangeError, assigneeSelect, unknownOutcome } from '../shared/tasks.js';
+import { TASK_EDITORS, taskChangeError, assigneeSelect, taskOwnerText, unknownOutcome } from '../shared/tasks.js';
 import { CONTRACT_CATEGORIES } from '../../../../lib/finance/contract-terms.mjs';
 import { missionHref } from '../../../../lib/finance/mission-state.mjs';
-import { taskSource, inPlanOrder, TASK_SOURCE_NOTE } from '../../../../lib/finance/task-source.mjs';
+import { taskOwnerId, taskSource, inPlanOrder, TASK_SOURCE_NOTE } from '../../../../lib/finance/task-source.mjs';
 
-const TASK_FILTERS = [['abertas', 'Abertas'], ['minhas', 'Atribuídas a mim'], ['sem-responsavel', 'Sem responsável'], ['concluidas', 'Concluídas']];
+const TASK_FILTERS = [['abertas', 'Abertas'], ['minhas', 'Comigo'], ['sem-responsavel', 'Sem responsável'], ['concluidas', 'Concluídas']];
 
 export async function tasks(ctx) {
   ctx.header({ title: 'Tarefas', subtitle: 'Pendências da equipe: quem responde, até quando e de onde cada uma vem.' });
@@ -260,19 +260,19 @@ export async function tasks(ctx) {
         const providerLink = contract?.provider_id ? el('a', { ...linkAttrs(ctx, `/finance/providers.html?provider_id=${encodeURIComponent(contract.provider_id)}`), text: 'Relacionamento', 'aria-label': `Relacionamento com ${contract.provider_name || 'a instituição'}` }) : null;
         const contractDue = contract && ['active', 'renewing'].includes(contract.status) && contract.ends_on
           ? el('span', { class: 'task-contract-due', text: `Contrato vence em ${formatDate(contract.ends_on)}${contract.review_from ? ` · aviso prévio até ${formatDate(contract.review_from)}` : ''}` }) : null;
-        const owner = !task.assignee_id ? 'Sem responsável' : task.assignee_id === ctx.viewer?.id ? `${task.assignee_name || 'Você'} (você)` : task.assignee_name || 'Responsável indisponível';
+        const owner = `${taskOwnerText(ctx, task)}${taskOwnerId(task) && taskOwnerId(task) === ctx.viewer?.id ? ' (você)' : ''}`;
         const assigns = canAssign && task.status === 'open';
         const ownerNode = assigns
-          ? (() => { const select = assigneeSelect(ctx, task.assignee_id, `Responsável: ${task.title}`); select.classList.toggle('unassigned', !task.assignee_id); select.addEventListener('change', () => changeAssignee(task, select)); return select; })()
-          : el('span', { class: `task-owner${task.assignee_id ? '' : ' muted'}`, text: owner });
-        (grouped ? lists.get(bucketOf(task)) : single).append(el('li', { class: `task-item${task.status === 'done' ? ' done' : ''}${location.hash === `#task-${task.id}` || focusId === task.id ? ' highlighted' : ''}`, id: `task-${task.id}`, dataset: { assignee: task.assignee_id ? 'set' : 'none' } }, [
+          ? (() => { const select = assigneeSelect(ctx, task.assignee_id, `Responsável: ${task.title}`, task.record_owner_id); select.classList.toggle('unassigned', !taskOwnerId(task)); select.addEventListener('change', () => changeAssignee(task, select)); return select; })()
+          : el('span', { class: `task-owner${taskOwnerId(task) ? '' : ' muted'}`, text: owner });
+        (grouped ? lists.get(bucketOf(task)) : single).append(el('li', { class: `task-item${task.status === 'done' ? ' done' : ''}${location.hash === `#task-${task.id}` || focusId === task.id ? ' highlighted' : ''}`, id: `task-${task.id}`, dataset: { assignee: taskOwnerId(task) ? 'set' : 'none' } }, [
           check || auto, el('div', { class: 'task-main' }, [state, el('span', { class: 'task-title', text: task.title }),
             el('span', { class: 'task-meta' }, [assigns ? null : el('span', {}, [el('span', { class: 'sr-only', text: 'Responsável: ' }), owner]), source ? el('a', { class: 'task-source', href: ctx.href(source.href), text: source.label, 'aria-label': `${source.label}: ${task.title}` }) : null, related, providerLink, contractDue].filter(Boolean))]),
           assigns ? el('label', { class: 'task-owner-field' }, [el('span', { class: 'sr-only', text: 'Responsável' }), ownerNode]) : null,
           task.due_on ? el('span', { class: `task-due${task.status === 'open' && days < 0 ? ' overdue' : task.status === 'open' && days <= 2 ? ' soon' : ''}` }, [icon('calendar', { size: 12 }), textSpan(`${formatDate(task.due_on, { withYear: Math.abs(days) > 60 ? 'auto' : false })}${task.status === 'open' ? ` · ${relativeDays(task.due_on)}` : ''}`)]) : el('span', { class: 'task-due muted', text: 'sem prazo' })
         ]));
       }
-      const empty = { abertas: ['Nenhuma tarefa aberta', 'Tarefas de renovação são criadas automaticamente a partir dos contratos.'], minhas: ['Nenhuma tarefa aberta atribuída a você', 'Quando alguém atribuir uma tarefa a você, ela aparece aqui.'],
+      const empty = { abertas: ['Nenhuma tarefa aberta', 'Tarefas de renovação são criadas automaticamente a partir dos contratos.'], minhas: ['Nenhuma tarefa aberta com você', 'Aqui ficam as tarefas atribuídas a você e as que nascem de registros pelos quais você responde.'],
         vinculada: ['Tarefa não disponível neste escopo', 'Atualize a lista ou confira o acesso à entidade desta tarefa.'], 'sem-responsavel': ['Toda tarefa aberta tem responsável', null], concluidas: ['Nenhuma tarefa concluída', null] }[filter.value].slice();
       // No recorte por contrato, o vazio vale só para aquele contrato.
       if (contractScope && filter.value !== 'vinculada') empty[0] = `${empty[0]} neste contrato`;

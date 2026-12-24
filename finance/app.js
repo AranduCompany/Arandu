@@ -18,6 +18,7 @@ import { renderSidebar, renderTopbar, renderMobileNav, renderDemoBanner, install
 import { locate, homePath } from '../lib/finance/navigation.mjs';
 import { requestedAction } from '../lib/finance/intent-actions.mjs';
 import { canRole } from '../lib/finance/permissions.mjs';
+import { taskOwnerId } from '../lib/finance/task-source.mjs';
 /* global __ARANDU_DEMO__ */
 const DEMO_BUILD = typeof __ARANDU_DEMO__ !== 'undefined' && __ARANDU_DEMO__ === true;
 
@@ -356,9 +357,9 @@ function counts(ctx) {
   const rfqs = ctx.data.rfqs || [];
   const contractsInWindow = (ctx.data.contracts || []).filter((row) => row.status === 'active' && needsRenewalAttention(row)).length;
   return { rfqs: rfqs.filter((rfq) => ['open', 'collecting', 'comparing'].includes(rfq.status)).length || null, contracts: contractsInWindow || null,
-    // Fila de quem lê: atribuídas a ela e, para quem pode concluir (mesma regra de
+    // Fila de quem lê: as dela (atribuídas ou de um registro pelo qual responde) e, para quem pode concluir (mesma regra de
     // TASK_EDITORS/fin_task_edit), as sem responsável. Leitor não recebe pendência que não executa.
-    tasks: (ctx.data.tasks || []).filter((task) => task.assignee_id === ctx.viewer?.id || (!task.assignee_id && ['admin', 'finance_manager', 'analyst'].includes(ctx.viewer?.role))).length || null };
+    tasks: (ctx.data.tasks || []).filter((task) => taskOwnerId(task) === ctx.viewer?.id || (!taskOwnerId(task) && ['admin', 'finance_manager', 'analyst'].includes(ctx.viewer?.role))).length || null };
 }
 
 // ------------------------------------------------------------ estados

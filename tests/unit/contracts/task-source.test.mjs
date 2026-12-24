@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { taskSource, inPlanOrder, groupPlanTasks } from '../../../lib/finance/task-source.mjs';
+import { taskOwnerId, taskSource, inPlanOrder, groupPlanTasks } from '../../../lib/finance/task-source.mjs';
 import { MILESTONE_LABELS } from '../../../lib/finance/implementation.mjs';
 
 process.env.SUPABASE_URL = 'https://supabase.example.invalid';
 process.env.SUPABASE_ANON_KEY = 'test-anon-key';
-const { withTaskSources } = await import('../../../lib/api/domains/finance-tasks.mjs');
+const { withTaskSources, filterTasksByOwner } = await import('../../../lib/api/domains/finance-tasks.mjs');
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ORG = id(1);
@@ -35,30 +35,69 @@ test('marcos em aberto do mesmo plano viram uma pendência, com o próximo e o p
   assert.equal(groupPlanTasks([mark(8, 'Entrada em produção', null)])[0].plan, null);
 });
 
-test('origem é lida na organização, com o acesso de quem pede, e só para tarefa de contrato', async () => {
-  const sent = [];
-  const original = globalThis.fetch;
+/** Responde às leituras por tabela e guarda o que foi pedido. */
+async function reading(answer, run) {
+  const sent = [], original = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
-    sent.push({ url: decodeURIComponent(String(url)), authorization: new Headers(init.headers).get('authorization') });
-    const body = String(url).includes('fin_implementation_milestones') ? [{ id: id(3), plan_id: id(2), position: 4, task_id: id(10) }]
-      : String(url).includes('fin_obligation_periods') ? [{ id: id(4), task_id: id(11) }] : [];
-    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    const text = decodeURIComponent(String(url));
+    sent.push({ url: text, authorization: new Headers(init.headers).get('authorization') });
+    return new Response(JSON.stringify(answer(text)), { status: 200, headers: { 'content-type': 'application/json' } });
   };
-  try {
-    const rows = [{ id: id(10), related_type: 'contract' }, { id: id(11), related_type: 'contract' }, { id: id(12), related_type: 'contract' }, { id: id(13), related_type: 'rfq' }];
-    const out = await withTaskSources('jwt-da-pessoa', ORG, rows);
-    assert.deepEqual(out.map((row) => row.source ?? null), [{ kind: 'implementation', id: id(2), item: id(3), position: 4 }, { kind: 'covenant', id: id(4) }, null, null]);
-    assert.equal(sent.length, 3);
-    for (const request of sent) {
-      assert.ok(request.url.includes(`organization_id=eq.${ORG}`));
-      assert.equal(request.authorization, 'Bearer jwt-da-pessoa');
-      assert.ok(!request.url.includes(id(13)));
-    }
-    sent.length = 0;
-    assert.deepEqual(await withTaskSources('jwt-da-pessoa', ORG, [rows[3]]), [rows[3]]);
-    assert.equal(sent.length, 0);
-  } finally { globalThis.fetch = original; }
-});
+  try { await run(sent); } finally { globalThis.fetch = original; }
+}
+const [ANA, RUI] = [id(70), id(71)];
+
+test('origem é lida na organização, com o acesso de quem pede, e só para tarefa de contrato', () => reading((url) => (
+  url.includes('/fin_implementation_milestones') ? [{ id: id(3), plan_id: id(2), position: 4, task_id: id(10) }] : url.includes('/fin_obligation_periods') ? [{ id: id(4), task_id: id(11) }] : []
+), async (sent) => {
+  const rows = [{ id: id(10), related_type: 'contract' }, { id: id(11), related_type: 'contract' }, { id: id(12), related_type: 'contract' }, { id: id(13), related_type: 'rfq' }];
+  const out = await withTaskSources('jwt-da-pessoa', ORG, rows);
+  assert.deepEqual(out.map((row) => row.source ?? null), [{ kind: 'implementation', id: id(2), item: id(3), position: 4 }, { kind: 'covenant', id: id(4) }, null, null]);
+  assert.equal(sent.length, 4);
+  for (const request of sent) {
+    assert.ok(request.url.includes(`organization_id=eq.${ORG}`));
+    assert.equal(request.authorization, 'Bearer jwt-da-pessoa');
+    assert.ok(!request.url.includes(id(13)));
+  }
+  sent.length = 0;
+  assert.deepEqual(await withTaskSources('jwt-da-pessoa', ORG, [rows[3]]), [rows[3]]);
+  assert.equal(sent.length, 0);
+}));
+
+test('sem ninguém atribuído, responde quem responde pelo registro; a escolha de uma pessoa prevalece', () => reading((url) => (
+  url.includes('/fin_implementation_milestones') ? [{ id: id(3), plan_id: id(2), position: 4, owner_id: RUI, task_id: id(10) }, { id: id(5), plan_id: id(2), position: 5, owner_id: RUI, task_id: id(14) }]
+    : url.includes('/fin_obligation_periods') ? [{ id: id(4), task_id: id(11), obligation: { owner_id: ANA } }, { id: id(6), task_id: id(15), obligation: null }]
+      : url.includes('/fin_provider_performance_periods') ? [{ id: id(7), owner_id: ANA, task_id: id(16) }]
+        : url.includes('assignee_source=eq.manual') ? [{ id: id(16) }] : []
+), async (sent) => {
+  const task = (n, assignee_id = null) => ({ id: id(n), related_type: 'contract', assignee_id });
+  const out = await withTaskSources('jwt', ORG, [task(10), task(11), task(12), task(14, ANA), task(15), task(16)]);
+  // 12 não tem registro; 14 foi assumida por outra pessoa; 15 tem registro sem dono legível; 16 foi deixada sem responsável por escolha.
+  assert.deepEqual(out.map((row) => [row.record_owner_id ?? null, taskOwnerId(row)]), [[RUI, RUI], [ANA, ANA], [null, null], [null, ANA], [null, null], [null, null]]);
+  const released = sent.find((request) => request.url.includes('assignee_source=eq.manual')).url;
+  assert.ok(released.includes(id(10)) && !released.includes(id(14)), 'só confere a escolha manual do que está sem ninguém');
+}));
+
+test('filtrar por responsável devolve o mesmo conjunto que a lista mostra com cada pessoa', () => reading((url) => (
+  url.includes('fin_implementation_milestones!inner') ? [{ id: id(10), due_on: null }, { id: id(17), due_on: '2027-01-05' }] : url.includes('fin_obligation_periods!inner') ? [{ id: id(11), due_on: '2027-01-02' }, { id: 'x' }] : []
+), async (sent) => {
+  const apply = async (owner, status) => { const filters = new URLSearchParams(); await filterTasksByOwner('jwt', ORG, filters, owner, status); return Object.fromEntries(filters); };
+  const ids = [id(11), id(17), id(10)].join(',');
+  assert.deepEqual(await apply(ANA), { and: `(or(assignee_id.eq.${ANA},id.in.(${ids})))` });
+  assert.equal(sent.length, 3);
+  for (const { url } of sent) {
+    assert.ok(url.includes(`owner_id=eq.${ANA}`) && url.includes('assignee_id=is.null') && url.includes('assignee_source=is.null') && url.includes('status=eq.open') && url.includes(`organization_id=eq.${ORG}`));
+  }
+  sent.length = 0;
+  assert.deepEqual(await apply('none', null), { assignee_id: 'is.null', id: `not.in.(${ids})` });
+  for (const { url } of sent) assert.ok(url.includes('owner_id=not.is.null') && !url.includes('status='));
+}));
+
+test('sem registro com responsável, o filtro continua o de sempre', () => reading(() => [], async () => {
+  const apply = async (owner) => { const filters = new URLSearchParams(); await filterTasksByOwner('jwt', ORG, filters, owner); return Object.fromEntries(filters); };
+  assert.deepEqual(await apply(ANA), { assignee_id: `eq.${ANA}` });
+  assert.deepEqual(await apply('none'), { assignee_id: 'is.null' });
+}));
 
 test('o marco tem o mesmo nome no plano e na tarefa que o banco cria para ele', () => {
   const sql = readFileSync(new URL('../../../docs/supabase-financial-implementation-task-labels.sql', import.meta.url), 'utf8');

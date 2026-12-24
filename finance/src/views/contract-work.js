@@ -1,6 +1,6 @@
 import {el, formatDate, formatDateTime, RFQ_STATUS} from '../core.js';
 import {button, field, loading, errorState, toast, onSubmit} from '../ui.js';
-import { TASK_EDITORS, taskChangeError } from './shared/tasks.js';
+import { TASK_EDITORS, taskChangeError, taskOwnerText } from './shared/tasks.js';
 import { taskSource } from '../../../lib/finance/task-source.mjs';
 
 // A composition of existing tasks, not another obligation or audit store.
@@ -27,7 +27,7 @@ export function contractWork(ctx, contract) {
     list.replaceChildren(rows.length ? el('ul',{class:'milestone-list'},rows.map(task=>{const source=task.status==='cancelled'?null:taskSource(task);return el('li',{class:'milestone-row'},[
       el('div',{class:'milestone-main'},[
         el('strong',{text:task.title}),
-        el('span',{class:'muted small',text:`${task.due_on ? `Prazo ${formatDate(task.due_on)}` : 'Sem prazo'} · ${task.assignee_name || (task.assignee_id ? 'Responsável indisponível' : 'Sem responsável')}${task.created_at ? ` · criada ${formatDateTime(task.created_at)}` : ''}`}),
+        el('span',{class:'muted small',text:`${task.due_on ? `Prazo ${formatDate(task.due_on)}` : 'Sem prazo'} · ${taskOwnerText(ctx, task)}${task.created_at ? ` · criada ${formatDateTime(task.created_at)}` : ''}`}),
         el('span',{class:'small',text:{open:'Pendente',done:'Concluída',cancelled:'Cancelada'}[task.status] || 'Situação indisponível'})
       ]),
       el('a',{class:'btn btn-sm btn-secondary',href:ctx.href(`/finance/tasks.html#task-${task.id}`),text:'Abrir tarefa'}),

@@ -11,7 +11,7 @@
 // é dita, nunca tratada como "nada pendente".
 
 import { linkAttrs, recordAttrs } from '../../../lib/finance/record-links.mjs';
-import { taskSource } from '../../../lib/finance/task-source.mjs';
+import { taskOwnerId, taskSource } from '../../../lib/finance/task-source.mjs';
 import { el, icon, formatDate, daysUntil, renewalStage, plural, textSpan } from '../core.js';
 import { tag, mutedText, button } from '../ui.js';
 import { loadEntities, entityName } from './entities.js';
@@ -78,11 +78,11 @@ export function deadlineItems({ contracts = [], rfqs = [], tasks = [] } = {}, { 
   const measured = new Map(obligations.filter((row) => row?.id && !CLOSED_OBLIGATION.has(row.status)).map((row) => [row.id, null]));
   for (const task of tasks) {
     if (task?.status !== 'open') continue;
-    if (task.source?.kind === 'covenant' && measured.has(task.source.id)) { measured.set(task.source.id, task.assignee_id || null); continue; }
+    if (task.source?.kind === 'covenant' && measured.has(task.source.id)) { measured.set(task.source.id, taskOwnerId(task)); continue; }
     // Tarefa de contrato herda instituição e entidade do contrato carregado; sem ele, nada é inferido.
     const contract = task.related_type === 'contract' ? contractsById.get(task.related_id) : null;
     push({ kind: 'task', date: task.due_on || null, title: task.title || 'Tarefa', detail: contract ? contract.title ? `Tarefa do contrato ${contract.title}` : contract.provider_name ? `Tarefa do contrato com ${contract.provider_name}` : 'Tarefa de contrato' : 'Tarefa da equipe',
-      owner: task.assignee_id || null, provider: contract?.provider_name || null, providerIds: contract?.provider_id ? [contract.provider_id] : [], entityId: contract?.legal_entity_id || null,
+      owner: taskOwnerId(task), provider: contract?.provider_name || null, providerIds: contract?.provider_id ? [contract.provider_id] : [], entityId: contract?.legal_entity_id || null,
       href: taskSource(task)?.href || `/finance/tasks.html#task-${task.id}`, sourceId: task.id });
   }
   for (const row of approvals) {
