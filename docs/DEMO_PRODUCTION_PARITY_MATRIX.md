@@ -24,7 +24,7 @@ A Demo canônica (`ARANDU_ENV=demo`) é o mesmo build da `main` ligado a um Supa
 | SRC-DECISION | Decisão registrada com justificativa | `/finance/rfq.html` | `decisions` | “Decisões com justificativa” | `PARITY_VERIFIED` | — |
 | SRC-PROPOSALS | Propostas recebidas e versões | `/finance/proposals.html` | `proposals` | “RFQ ”; “Portal do provedor (Lumina Pay) com histórico” | `PARITY_VERIFIED` | — |
 | SRC-EXTRACT | Documentos e fatos extraídos com proveniência | `/finance/extractions.html` | `extractions/start`, `extractions/review` | “Documento lido com fatos e proveniência” | `PARITY_VERIFIED` | — |
-| SRC-IMPL | Implantação dos contratos | `/finance/implementations.html` | `implementations/open`, `implementations/milestone` | “Implantação dos contratos em andamento com bloqueio” | `PARITY_VERIFIED` | — |
+| SRC-IMPL | Implantação dos contratos | `/finance/implementations.html` | `implementations/open`, `implementations/milestone` | “Implantação pós-award em andamento com bloqueio” | `PARITY_VERIFIED` | — |
 | PRT-CONTRACTS | Contratos e renovações | `/finance/contracts.html` | `contracts`, `contract-terms`, `contract-fact-suggestions`, `contract-operations` | “Contrato de adquirência vigente”; “Contrato de crédito em janela de renovação”; “Marco de renovação D-90 registrado pelo cron” | `PARITY_VERIFIED` | — |
 | PRT-DEBT | Dívida, limites, garantias e saldos | `/finance/portfolio.html` | `facilities`, `facility-balances`, `facility-imports`, `facility-payments`, `portfolio`, `schedule-imports` | “Portfolio com limite, uso e saldo documentados” | `PARITY_VERIFIED` | — |
 | PRT-COVENANTS | Covenants e obrigações | `/finance/covenants.html` | `covenants/open` | “Covenants: conforme, aguardando dados e waiver” | `PARITY_VERIFIED` | — |
@@ -44,7 +44,7 @@ A Demo canônica (`ARANDU_ENV=demo`) é o mesmo build da `main` ligado a um Supa
 | PRT-OPPS | Oportunidades por regra da empresa | `/finance/opportunities.html` | `opportunities/rules`, `signals` | “Oportunidades detectadas pelas regras da empresa” | `PARITY_VERIFIED` | — |
 | REL-INSTITUTIONS | Instituições e relacionamento contextual (#161, #164) | `/finance/providers.html` | `providers`, `provider-relationship` | “Relacionamento do Atlas com contrato, facility e saldo”; “Instituição sem contrato com histórico de convites” | `PARITY_VERIFIED` | — |
 | REL-QUALIFY | Qualificação de instituições | `/finance/qualifications.html` | `qualifications/open`, `qualifications/requirement`, `qualifications/transition` | “Qualificação do Atlas aguardando decisão humana” | `PARITY_VERIFIED` | — |
-| REL-PERF | Performance da instituição | `/finance/performance.html` | `performance/open`, `performance/dimension` | “Performance da instituição com período aberto” | `PARITY_VERIFIED` | — |
+| REL-PERF | Performance da instituição | `/finance/performance.html` | `performance/open`, `performance/dimension` | “Performance do provedor com período aberto” | `PARITY_VERIFIED` | — |
 | GOV-PASSPORT | Perfil financeiro (Financial Passport) | `/finance/passport.html` | `profile`, `profile/confirm` | “Passport com cobertura e campo a revisar” | `PARITY_VERIFIED` | — |
 | GOV-OPS | Console operacional | `/finance/ops.html` | `ops` | Mostra a saúde real de jobs e outbox do próprio ambiente; não há dado de negócio a semear | `PARITY_VERIFIED` | — |
 | GOV-BOUNDS | Limites do produto | `/finance/boundaries.html` | — | Página estática e idêntica nos dois ambientes | `PARITY_VERIFIED` | — |
