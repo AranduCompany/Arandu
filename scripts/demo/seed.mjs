@@ -21,6 +21,7 @@ import { seedQuotaReport } from '../ci/seed-quota-report.mjs';
 // Variáveis: ARANDU_ENV=demo, ARANDU_DEMO_CONFIRM, SUPABASE_URL, SUPABASE_ANON_KEY,
 // SUPABASE_SERVICE_ROLE_KEY, ARANDU_DEMO_APP_URL, ARANDU_DEMO_PASSWORD e,
 // opcional, CRON_SECRET (marcos de renovação pelo cron real).
+import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,6 +29,7 @@ import { seedProfiler } from './profile.mjs';
 import { seedCoordination } from '../ci-demo/seed-coordination.mjs';
 import { retryDelayMs } from './backpressure.mjs';
 import { nationalBankHolidays } from '../../lib/finance/brazil-bank-holidays.mjs';
+import { appendOnlyPurgeSql, resetBlockedMessage, LOCAL_DB_CONTAINER } from '../../lib/demo/reset-blockers.mjs';
 import { scopedStoragePaths, deleteStorageObjects, STORAGE_BUCKET } from '../../lib/demo/storage-cleanup.mjs';
 import {
   assertDemoTarget, assertDemoDatabase, assertDemoApplication, DemoGuardError,
@@ -215,6 +217,7 @@ async function demoScope() {
     rfqs: await ids('fin_rfqs', `organization_id=${inList(orgs)}`),
     proposals: await ids('fin_proposals', `buyer_organization_id=${inList(orgs)}`),
     requests: await ids('fin_approval_requests', `organization_id=${inList(orgs)}`),
+    awardRequests: await ids('fin_award_approval_requests', `organization_id=${inList(orgs)}`),
     serviceAccounts: await ids('fin_service_accounts', `organization_id=${inList(orgs)}`),
     documents: await ids('fin_private_documents', `organization_id=${inList(orgs)}`)
   };
@@ -278,6 +281,8 @@ function scopedTables(scope) {
     ['fin_economic_investigations', null, org, []],
     // Registro de admissão do motor referencia a missão: sai antes dela.
     ['fin_economic_mission_intake', null, org, []],
+    // Acompanhamento referencia a missão e o acompanhamento anterior (a mesma instrução leva a cadeia inteira).
+    ['fin_economic_mission_followups', null, org, []],
     // Missão econômica referencia a tarefa interna que criou: sai antes de fin_tasks.
     ['fin_economic_missions', null, org, []],
     // Atestações de leitura: a missão as referencia; saem depois dela.
@@ -298,11 +303,16 @@ function scopedTables(scope) {
     ['fin_approval_stages', ['id'], org, ['opened_at', 'due_at', 'escalated_at', 'completed_at']],
     ['fin_approval_requests', ['id'], org, ['requested_at', 'resolved_at', 'rfq_updated_at']],
     ['fin_approval_delegations', ['id'], org, ['created_at']],
+    // Aprovação do contrato por grupos: etapas antes do pedido, os dois antes da solicitação.
+    ['fin_award_approval_steps', null, `request_id=${list(scope.awardRequests || [])}`, []],
+    ['fin_award_approval_requests', null, org, []],
     // Versões de policy são imutáveis depois de ativadas: sem remapeamento de data.
     ['fin_policy_versions', ['id'], org, []],
     ['fin_policies', ['id'], org, ['created_at']],
     ['fin_policy_flags', null, org, []],
     ['fin_document_versions', ['document_id', 'version'], `document_id=${list(scope.documents)}`, ['created_at', 'completed_at']],
+    // O Passport cita o documento que comprova o campo: sai antes dele.
+    ['fin_company_profiles', ['id'], org, ['created_at', 'updated_at']],
     ['fin_private_documents', ['id'], org, ['created_at', 'removed_at']],
     ['fin_documents', ['id'], org, ['created_at']],
     // Filhos antes dos pais; sem colunas aqui para o remapeamento não duplicar datas.
@@ -325,7 +335,6 @@ function scopedTables(scope) {
     ['fin_rfqs', ['id'], org, ['created_at', 'updated_at']],
     ['fin_providers', ['id'], org, ['created_at', 'updated_at']],
     ['fin_company_profile_history', ['id'], org, []],
-    ['fin_company_profiles', ['id'], org, ['created_at', 'updated_at']],
     ['fin_terms_acceptances', ['id'], org, ['accepted_at']],
     ['fin_approval_policies', ['organization_id'], org, ['updated_at']],
     ['fin_member_invitations', ['id'], org, ['created_at', 'accepted_at']],
@@ -343,10 +352,27 @@ function scopedTables(scope) {
   ];
 }
 
+/**
+ * Propostas externas e contratos por grupos são só acréscimo também para o service role, até na Demo. Com eles, a exclusão
+ * parava no meio (409 em fin_rfqs) e deixava a história pela metade. Agora o reset confere ANTES de apagar qualquer coisa:
+ * na máquina local, tira só o que é destas organizações pelo próprio contêiner; em banco hospedado, para sem escrever.
+ */
+async function clearAppendOnly(scope) {
+  const org = `organization_id=${inList(scope.orgs)}`;
+  const found = { externalProposals: await count('fin_events', `${org}&event_type=eq.external_proposal_recorded`), awardGroups: await count('fin_award_groups', org) };
+  const blocked = resetBlockedMessage(found);
+  if (!blocked) return;
+  must(config.target.kind === 'local', blocked);
+  const purge = spawnSync('docker', ['exec', '-i', LOCAL_DB_CONTAINER, 'psql', '-U', 'postgres', '-X', '-q', '-1', '-v', 'ON_ERROR_STOP=1'], { input: appendOnlyPurgeSql(scope.orgs), encoding: 'utf8' });
+  must(purge.status === 0, `${blocked} A limpeza pelo contêiner local falhou: ${(purge.stderr || purge.error?.message || '').trim()}`);
+  log(`  propostas externas e contratos por grupos destas organizações removidos no contêiner local.`);
+}
+
 async function resetDemo() {
   const scope = await demoScope();
   log(`Reset: ${scope.orgs.length} organização(ões) e ${scope.users.length} conta(s) fictícias encontradas.`);
   if (scope.orgs.length) {
+    await clearAppendOnly(scope);
     // Objetos do Storage dos documentos fictícios.
     // Antes das tabelas: se o Storage falhar, o reset para aqui e as referências
     // (fin_document_versions) ficam para a próxima tentativa (Arandu 12.1 / P1-B).
@@ -1586,6 +1612,7 @@ main().then(()=>{stopHeartbeat();writeTiming(true);}).catch(async (error) => {
     process.exit(2);
   }
   console.error(`\nFalha no seed da demonstração: ${error.message}${error.cause ? ` (${error.cause.code || error.cause.message})` : ""}`);
-  console.error('Rode npm run demo:reset para recomeçar do zero (as travas são as mesmas).');
+  // Parado antes de apagar: repetir o comando daria no mesmo.
+  if (!error.message.startsWith('Reset não iniciado')) console.error('Rode npm run demo:reset para recomeçar do zero (as travas são as mesmas).');
   process.exit(1);
 });

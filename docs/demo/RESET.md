@@ -80,6 +80,13 @@ nenhum script de build/deploy chama o seed
 (`scripts/test-deploy-release-separation.mjs`). Testes das travas:
 `node scripts/test-demo-guard.mjs` (parte de `npm run check:all`).
 
+## Propostas externas e contratos por grupos
+
+Esses dois registros são só de acréscimo também para o service role, até na Demo. O reset e a limpeza de workspace
+conferem isso **antes** de apagar qualquer coisa. Na máquina local, tiram só o que é daquelas organizações, pelo próprio
+contêiner, e seguem. Num banco hospedado, param sem escrever e dizem o que encontraram: remover ali exige migration, com
+autorização do proprietário (ARA-15).
+
 ## Se algo falhar no meio
 
 Rode `npm run demo:reset` de novo: o reset apaga o que o seed parcial criou e
