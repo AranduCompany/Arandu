@@ -896,6 +896,34 @@ test('decisão e pedido de aprovação: com mais de uma proposta nada vem marcad
   await expect.poll(() => requested).toBe(1);
 });
 
+test('texto digitado enquanto a tela relê depois de gravar passa para a tela nova, com o cursor no lugar', async ({ page }) => {
+  await mockSession(page);
+  let hold = null, release = () => {}, reads = 0;
+  await page.route('**/api/finance/decisions**', async (route) => {
+    if (route.request().method() === 'POST') { hold = new Promise((resolve) => { release = resolve; }); return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ok: true, id: 'd1' }) }); }
+    if (hold) { reads += 1; await hold; }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, rows: [] }) });
+  });
+  await page.goto(`/finance/rfq.html?id=${RFQ}#decisao`);
+  await page.getByRole('tab', { name: 'Decisão' }).click();
+  await page.getByRole('radio', { name: /Banco Dois/ }).check();
+  await page.getByRole('button', { name: 'Registrar decisão' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Registrar decisão' }).click();
+  await expect.poll(() => reads).toBeGreaterThan(0);
+  // A releitura ainda não voltou e a pessoa já está em outra aba, escrevendo.
+  await page.getByRole('tab', { name: /Aprovações/ }).click();
+  const form = page.locator('#approval-request');
+  await form.getByRole('radio', { name: /Banco Dois/ }).check();
+  await form.locator('textarea[name="rationale"]').fill('Contexto para quem aprova.');
+  await form.evaluate((node) => { node.dataset.old = 'sim'; });
+  release();
+  await expect(page.locator('#approval-request[data-old]')).toHaveCount(0);
+  await expect(form.locator('textarea[name="rationale"]')).toHaveValue('Contexto para quem aprova.');
+  await expect(form.locator('textarea[name="rationale"]')).toBeFocused();
+  await expect(form.getByRole('radio', { name: /Banco Dois/ })).toBeChecked();
+  await expect(form.getByText('Aprovadores, na ordem em que devem decidir')).toBeVisible();
+});
+
 test('painel sem contrato: o cartão leva a registrar o contrato existente, mesmo depois da primeira solicitação', async ({ page }) => {
   await mockSession(page);
   await page.goto('/finance/dashboard.html');
