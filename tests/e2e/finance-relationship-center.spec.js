@@ -702,8 +702,8 @@ test('histórico da instituição mostra origem, filtra por tipo e leva ao regis
   const RFQ = '00000000-0000-4000-8000-0000000000d1';
   const timeline = [
     { at: '2026-10-02T14:00:00Z', kind: 'invite', text: 'Convidado para uma solicitação', ref: RFQ },
-    { at: '2026-09-15T10:00:00Z', kind: 'issue', text: 'Issue aberta: Tarifa divergente', ref: '00000000-0000-4000-8000-0000000000e9' },
-    { at: '2026-09-20T10:00:00Z', kind: 'issue_closed', text: 'Issue resolvida: Tarifa divergente', ref: '00000000-0000-4000-8000-0000000000e9' },
+    { at: '2026-09-15T10:00:00Z', kind: 'issue', text: 'Pendência aberta: Tarifa divergente', ref: '00000000-0000-4000-8000-0000000000e9' },
+    { at: '2026-09-20T10:00:00Z', kind: 'issue_closed', text: 'Pendência resolvida: Tarifa divergente', ref: '00000000-0000-4000-8000-0000000000e9' },
     { at: '2025-01-10', kind: 'contract', text: 'Contrato Capital de giro 2025 iniciado', ref: C1 },
     { at: '2026-08-01T10:00:00Z', kind: 'unknown_kind', text: 'Não deve aparecer', ref: null }
   ];

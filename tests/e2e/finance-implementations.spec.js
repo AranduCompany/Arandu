@@ -112,3 +112,31 @@ test('lista de implantação: no celular, cada valor aparece com o seu rótulo',
  }
  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
+test('cada marco traz a própria ação e diz o que espera; o próximo passo sai dos fatos do plano',async({page})=>{
+ const calls=await setup(page);
+ const kinds=['credentials','integration','go_live'];
+ const milestones=kinds.map((kind,i)=>({id:`00000000-0000-4000-8000-0000000000a${i}`,plan_id:ID,position:i+1,kind,status:i?'planned':'completed',due_on:i===1?'2026-10-01':'2026-11-06',completed_at:i?null:'2026-10-02T12:00:00Z',evidence_reference:i?null:'Protocolo 12',owner_id:'u1',version:i+1}));
+ const dependencies=[1,2].map(i=>({milestone_id:milestones[i].id,depends_on_id:milestones[i-1].id}));
+ await page.route('**/api/finance/implementations/detail**',route=>{calls.push({path:'implementations/detail'});return route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,...presentImplementationDetail({...ctx,plan:{...plan,status:'in_progress'},milestones,dependencies})})});});
+ await page.goto(`/finance/implementations.html?id=${ID}`);
+ const dialog=page.getByRole('dialog');
+ await expect(dialog.locator('.ledger-metric',{hasText:'Marcos concluídos'})).toContainText('1 de 3');
+ await expect(dialog.getByText('Próximo passo: concluir Integração, com a evidência.')).toBeVisible();
+ const row=text=>dialog.locator('.ledger-items li',{hasText:text});
+ await expect(row('1. Credenciais').locator('.tag')).toHaveText('Concluído com evidência');
+ await expect(row('1. Credenciais').getByRole('button')).toHaveCount(0);
+ await expect(row('2. Integração').locator('.tag')).toHaveText('Atrasado');
+ await expect(row('2. Integração')).not.toContainText('Espera a conclusão');
+ await expect(row('3. Go-live')).toContainText('Espera a conclusão de Integração');
+ // O rodapé fica só com o que é do plano inteiro.
+ await expect(dialog.locator('.drawer-foot button')).toHaveText(['Registrar impedimento','Cancelar plano']);
+ await row('2. Integração').getByRole('button',{name:'Atualizar: Integração'}).click();
+ const form=page.getByRole('dialog').last();
+ await form.getByLabel('Estado do marco').selectOption('in_progress');
+ await form.getByRole('button',{name:'Registrar'}).click();
+ await expect.poll(()=>calls.find(c=>c.path==='implementations/milestone')?.body).toMatchObject({milestone_id:milestones[1].id,expected_version:2,status:'in_progress'});
+ // Gravou: o plano continua aberto, relido, para o próximo marco.
+ await expect.poll(()=>calls.filter(c=>c.path==='implementations/detail').length).toBe(2);
+ await expect(row('2. Integração')).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});

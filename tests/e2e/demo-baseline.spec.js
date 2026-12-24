@@ -195,7 +195,7 @@ test('pós-contrato: implantação → covenants → performance → spend → q
   await expect(page.locator('#view')).toContainText('Bloqueada');
   await page.getByRole('button', { name: 'Detalhe' }).first().click();
   await expect(page.getByRole('dialog')).toContainText('Remessa de 60 terminais');
-  await expect(page.getByRole('dialog')).toContainText('Nenhum aceite. Serviço ativo não é inferido.');
+  await expect(page.getByRole('dialog')).toContainText('Nenhum aceite registrado. O Arandu não presume que o serviço está ativo.');
   await page.keyboard.press('Escape');
 
   await open('/finance/covenants.html', 'Covenants e obrigações');

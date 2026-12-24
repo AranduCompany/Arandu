@@ -97,6 +97,9 @@ async function mockSession(page, { approvals = [], preview = EVALUATION, deadlin
   return calls;
 }
 
+const TEMPLATE = { id: 't1', template_key: 'relacionamento_bancario', version: 2, name: 'Relacionamento bancário', status: 'active',
+  criteria: [{ key: 'atendimento', label: 'Atendimento', weight: 60, scale_max: 5 }, { key: 'prazo_de_resposta', label: 'Prazo de resposta', weight: 40, scale_max: 10 }] };
+
 async function noHorizontalOverflow(page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
@@ -374,4 +377,47 @@ test('RFQ: o módulo de políticas só carrega ao abrir aprovação; falha do ch
   await expect(page.getByText(/dynamically|assets\//)).toHaveCount(0);
   expect(chunks.length).toBeGreaterThan(0);
   await noHorizontalOverflow(page);
+});
+
+test('modelo de avaliação: critérios em linhas, a partir da versão vigente, sem formato para decorar', async ({ page }) => {
+  await mockSession(page);
+  let saved = null;
+  await page.route('**/api/finance/scorecard-templates**', (route) => {
+    if (route.request().method() === 'POST') { saved = JSON.parse(route.request().postData()); return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ok: true, id: 't2' }) }); }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, rows: [TEMPLATE], notice: 'Critérios e pesos são da sua empresa.' }) });
+  });
+  await page.goto('/finance/settings.html#scorecards');
+  const box = page.locator('#scorecards');
+  await expect(box.getByText('Relacionamento bancário (v2)')).toBeVisible();
+  await box.getByText('Nova versão ou outro modelo').click();
+  // A versão vigente é o ponto de partida: nada para copiar ou redigitar.
+  const rows = box.locator('.criteria-row');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1).getByLabel('Critério')).toHaveValue('Prazo de resposta');
+  await expect(rows.nth(1).getByLabel('Nota')).toHaveValue('10');
+  await expect(box.getByRole('status')).toContainText('Pesos somam 100.');
+
+  await box.getByRole('button', { name: 'Adicionar critério' }).click();
+  await expect(rows.nth(2).getByLabel('Critério')).toBeFocused();
+  // Critério sem peso não sai da tela; o campo que falta recebe o foco.
+  await rows.nth(2).getByLabel('Critério').fill('Atendimento');
+  await box.getByRole('button', { name: 'Salvar modelo' }).click();
+  await expect(rows.nth(2).getByLabel('Peso')).toBeFocused();
+  await rows.nth(2).getByLabel('Peso').fill('12.5');
+  await expect(box.getByRole('status')).toContainText('Pesos somam 112,5.');
+  await box.getByRole('button', { name: 'Salvar modelo' }).click();
+  await expect(page.getByText('O critério "Atendimento" aparece mais de uma vez.')).toBeVisible();
+  expect(saved).toBeNull();
+
+  await rows.nth(2).getByLabel('Critério').fill('Qualidade da implantação');
+  await rows.nth(0).getByRole('button', { name: 'Remover' }).click();
+  await expect(rows).toHaveCount(2);
+  await noHorizontalOverflow(page);
+  await box.getByRole('button', { name: 'Salvar modelo' }).click();
+  await expect(page.getByText('Modelo salvo.')).toBeVisible();
+  expect(saved.template_key).toBe('relacionamento_bancario');
+  expect(saved.criteria).toEqual([
+    { key: 'prazo_de_resposta', label: 'Prazo de resposta', weight: 40, scale_max: 10 },
+    { key: 'qualidade_da_implantacao', label: 'Qualidade da implantação', weight: 12.5, scale_max: 5 }
+  ]);
 });

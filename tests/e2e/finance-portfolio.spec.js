@@ -40,7 +40,7 @@ const RELATIONSHIP = {
   rfqs: [{ id: '00000000-0000-4000-8000-000000000009', title: 'Renegociação de crédito', status: 'comparing' }], invites: [], proposals: [], balances: [],
   metrics: { invited: 3, responded: 2, response_rate: 66.67, median_response_days: 3, proposals: 2, active_contracts: 1, active_facilities: 1, open_issues: 1, median_resolution_days: null,
     definitions: { response_rate: 'Respondidos ÷ convidados. Fato do histórico, não nota.', responded: 'Convites com proposta.', median_response_days: 'Mediana.', active_contracts: 'Ativos.', open_issues: 'Abertas.', median_resolution_days: 'Mediana.', review: 'Avaliação conforme critérios e pesos definidos pela sua empresa. O Arandu não atribui nota própria a instituições.' } },
-  timeline: [{ at: '2026-09-20T10:00:00Z', kind: 'issue', text: 'Issue aberta: Tarifa em duplicidade' }],
+  timeline: [{ at: '2026-09-20T10:00:00Z', kind: 'issue', text: 'Pendência aberta: Tarifa em duplicidade' }],
   neutrality: 'Fatos do histórico da sua empresa e avaliações definidas por ela. O Arandu não classifica nem recomenda instituições.'
 };
 

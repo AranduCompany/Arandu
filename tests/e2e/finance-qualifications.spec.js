@@ -54,13 +54,38 @@ test('detalhe sem prontidão: pendências visíveis e decisão de qualificar ind
   await setup(page);
   await page.goto(`/finance/qualifications.html?id=${Q}`);
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByText(/Prontidão: 0 atendidas · 0 com exceção · 2 pendentes/)).toBeVisible();
-  await expect(dialog.getByText(/Serviço especializado externo \(KYC\/KYB\/sanções, etc\.\) \(Serviço KYB contratado\) · KYB-2026-10 · Enviada/)).toBeVisible();
+  await expect(dialog.locator('.ledger-metric', { hasText: 'Exigências cobertas' })).toContainText('0 de 2');
+  await expect(dialog.getByText('Qualificar indisponível até atender as pendências: Contrato social e poderes; Relatório SOC 2.')).toBeVisible();
+  const evidence = dialog.locator('.ledger-items li', { hasText: 'KYB-2026-10' });
+  await expect(evidence).toContainText('Serviço especializado externo: Serviço KYB contratado');
+  await expect(evidence.locator('.tag')).toHaveText('Enviada');
+  await expect(evidence.getByRole('button', { name: 'Revisar evidência: KYB-2026-10' })).toBeVisible();
+  // O histórico fala português: nenhum nome interno de evento.
+  await dialog.getByText('Histórico (1)').click();
+  await expect(dialog.getByText('Qualificação aberta')).toBeVisible();
+  expect(await dialog.innerText()).not.toMatch(/opened|transition|evidence_/);
   await dialog.getByRole('button', { name: 'Mudar estado / decidir' }).click();
   const form = page.getByRole('dialog').last();
   const options = await form.getByLabel('Novo estado').locator('option').allTextContents();
   expect(options).not.toContain('Qualificado');
   expect(options).not.toContain('Qualificado com condições');
+});
+
+test('evidência registrada na própria exigência: o formulário já sabe qual é, e o painel mostra o resultado', async ({ page }) => {
+  const calls = await setup(page);
+  await page.goto(`/finance/qualifications.html?id=${Q}`);
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Registrar evidência: Relatório SOC 2' }).click();
+  const form = page.getByRole('dialog', { name: 'Evidência de Relatório SOC 2' });
+  await expect(form.getByRole('combobox')).toHaveCount(1);
+  await form.getByLabel('Referência da evidência').fill('SOC2-2027');
+  const before = calls.filter((c) => c.path === 'qualifications/detail').length;
+  await form.getByRole('button', { name: 'Registrar' }).click();
+  await expect(form).toBeHidden();
+  expect(calls.find((c) => c.path === 'qualifications/evidence').body).toMatchObject({ qualification_id: Q, requirement_id: R2, evidence_reference: 'SOC2-2027' });
+  // O painel continua aberto e foi relido, com o foco no título.
+  expect(calls.filter((c) => c.path === 'qualifications/detail').length).toBeGreaterThan(before);
+  await expect(dialog.getByRole('heading', { name: /Banco Fictício Alfa/ })).toBeFocused();
 });
 
 test('com prontidão: decisão humana com justificativa enviada com estado esperado', async ({ page }) => {
@@ -77,7 +102,7 @@ test('com prontidão: decisão humana com justificativa enviada com estado esper
 test('viewer lê a qualificação sem ações', async ({ page }) => {
   await setup(page, { role: 'viewer' });
   await page.goto(`/finance/qualifications.html?id=${Q}`);
-  await expect(page.getByRole('dialog').getByText(/Prontidão:/)).toBeVisible();
+  await expect(page.getByRole('dialog').getByText('Exigências cobertas')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Mudar estado / decidir' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Abrir qualificação' })).toHaveCount(0);
 });
