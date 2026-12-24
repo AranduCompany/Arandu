@@ -1,6 +1,6 @@
 // Pagamentos de uma operação: lançar o que saiu, conferir o que outra pessoa lançou e estornar o que entrou errado. O servidor
 // guarda cada lançamento sem alteração: corrigir é estornar e lançar de novo.
-import { el, formatDate, icon, moneyIn, plural, textSpan } from '../core.js';
+import { el, formatDate, icon, moneyIn, plural, textSpan, todayIso } from '../core.js';
 import { button, formDrawer, loading, mutedText, tag } from '../ui.js';
 import { memberName } from './shared/people.js';
 import { definitionList } from './context-panel.js';
@@ -9,7 +9,7 @@ import { informedTotal, PAYMENT_FIELDS, PAYMENT_SOURCES } from '../../../lib/fin
 const SHOWN = 4;
 const STATE = { verified: ['Conferido', 'success'], unverified: ['Sem conferência', 'warning'], rejected: ['Recusado', 'neutral'], reversed: ['Estornado', 'neutral'] };
 const LIST = new Intl.ListFormat('pt-BR', { type: 'conjunction' });
-const today = () => new Date().toISOString().slice(0, 10);
+const today = todayIso;
 const monthName = (month, size = 'long') => new Date(`${month}-01T12:00:00Z`).toLocaleDateString('pt-BR', { month: size, year: 'numeric', timeZone: 'UTC' });
 const months = () => { const now = new Date(); return Array.from({ length: 24 }, (_, i) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1)).toISOString().slice(0, 7)); };
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);

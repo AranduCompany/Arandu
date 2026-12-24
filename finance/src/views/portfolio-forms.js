@@ -1,5 +1,5 @@
 // Cadastro da Carteira: operação, saldo, cronograma e garantia. Carregado só quando a pessoa vai gravar algo.
-import { el, enumLabel } from '../core.js';
+import { el, enumLabel, todayIso } from '../core.js';
 import { button, linkButton, field, drawer, toast, emptyState, mutedText, toastError } from '../ui.js';
 import { FACILITY_KINDS, GUARANTEE_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { INDEXERS, AMORTIZATION, CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
@@ -115,7 +115,7 @@ export function facilityForm(ctx, entities, facility = null, draft = null) {
 }
 
 export function balanceForm(ctx, facility) {
-  const asOf = el('input', { type: 'date', name: 'as_of', required: true, value: new Date().toISOString().slice(0, 10) });
+  const asOf = el('input', { type: 'date', name: 'as_of', required: true, value: todayIso() });
   const outstanding = el('input', { type: 'number', min: '0', step: 'any', name: 'outstanding_amount' });
   const used = el('input', { type: 'number', min: '0', step: 'any', name: 'used_limit_amount' });
   const source = select('source', [['declared', SOURCES.declared], ['statement', SOURCES.statement], ['import', SOURCES.import]], 'declared');

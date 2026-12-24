@@ -5,7 +5,7 @@
 // uma missão é apenas PREPARADA pelo agente e só nasce depois que a pessoa confirma, sob o próprio acesso.
 
 import { attrsForHref } from '../../../lib/finance/record-links.mjs';
-import { el, icon, formatDate, formatDateTime, todayIso, plural, textSpan } from '../core.js';
+import { el, icon, formatDate, formatDateTime, cutoffHint, cutoffToday, todayIso, plural, textSpan } from '../core.js';
 import { card, button, field, emptyState, errorState, tag, confirmDialog, linkButton, skeleton, tabs, toast, mutedText } from '../ui.js';
 import { economicEntitySelect, loadEntities, entityName } from './entities.js';
 import { PREMISE_SYSTEMS, premiseFromForm, mergeHolidays } from '../../../lib/finance/economic-impact-copy.mjs';
@@ -127,7 +127,7 @@ export async function economicCenter(ctx) {
 
   const org = ctx.organization.id;
   const entitySelect = economicEntitySelect(entities);
-  const asOf = el('input', { class: 'input', type: 'date', name: 'as_of', max: todayIso(), value: todayIso() });
+  const asOf = el('input', { class: 'input', type: 'date', name: 'as_of', max: cutoffToday(), value: cutoffToday() });
   const syncReportLink = () => { reportLink.href = ctx.href(`/finance/executive-report.html?entidade=${encodeURIComponent(entitySelect.value)}`); };
   syncReportLink();
   entitySelect.addEventListener('change', syncReportLink);
@@ -202,7 +202,7 @@ export async function economicCenter(ctx) {
       ]),
       el('div', { class: 'impact-holiday-help' }, [button('Usar feriados bancários nacionais', { variant: 'ghost', iconName: 'calendar', onClick: () => {
         // Declaração explícita, visível e editável: feriados bancários nacionais do último ano até o corte.
-        const cut = scopeNow().as_of || todayIso();
+        const cut = scopeNow().as_of || cutoffToday();
         holidays.value = mergeHolidays(holidays.value, nationalBankHolidaysBetween(new Date(Date.parse(`${cut}T00:00:00Z`) - 400 * 86400000).toISOString().slice(0, 10), cut));
         holidays.focus();
       } })]),
@@ -655,7 +655,7 @@ export async function economicCenter(ctx) {
     saved.node
   ]);
   root.append(
-    el('div', { class: 'eco-scope' }, [field({ label: 'Entidade', control: entitySelect }), field({ label: 'Data de corte', control: asOf }), el('p', { class: 'muted small', text: 'A análise usa só o que se sabia nesta data.' })]),
+    el('div', { class: 'eco-scope' }, [field({ label: 'Entidade', control: entitySelect }), field({ label: 'Data de corte', control: asOf }), el('p', { class: 'muted small', text: cutoffHint('A análise usa só o que se sabia nesta data.') })]),
     el('section', { class: 'eco-command-grid', 'aria-label': 'Centro de comando' }, [blocks]),
     agentSection
   );

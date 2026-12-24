@@ -5,7 +5,7 @@
 // Investigação não autoriza operação: decisão material continua humana, no fluxo de missões.
 
 import { attrsForHref } from '../../../lib/finance/record-links.mjs';
-import { el, icon, formatDate, formatDateTime, plural, textSpan, todayIso } from '../core.js';
+import { el, icon, formatDate, formatDateTime, plural, textSpan, cutoffToday } from '../core.js';
 import { card, button, linkButton, field, emptyState, errorState, loading, tag, confirmDialog, promptDialog, toast, toastError, mutedText, menu, tabs } from '../ui.js';
 import { renderBlock, basisTag } from './economic-blocks.js';
 import {
@@ -338,7 +338,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
     const premises = info.state === 'open' && declared !== null;
     const more = [
       allowed.includes('pause') ? { label: ACTION_LABEL.pause, icon: 'clock', onClick: () => transition('pause') } : null,
-      info.as_of < todayIso() && hasResult && ['open', 'paused', 'consolidated'].includes(info.state) && !detail.continued_by && canStart() ? { label: 'Continuar com corte de hoje', icon: 'arrowRight', onClick: continueToday } : null,
+      info.as_of < cutoffToday() && hasResult && ['open', 'paused', 'consolidated'].includes(info.state) && !detail.continued_by && canStart() ? { label: 'Continuar com corte de hoje', icon: 'arrowRight', onClick: continueToday } : null,
       premises ? { label: 'Usar premissas da conversa', icon: 'edit', onClick: adoptPremises } : null,
       allowed.includes('cancel') ? { label: ACTION_LABEL.cancel, icon: 'x', danger: true, onClick: () => transition('cancel') } : null
     ].filter(Boolean);
@@ -739,7 +739,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
  */
 export async function economicInvestigationsPage(ctx) {
   const { economicEntitySelect, loadEntities } = await import('./entities.js');
-  const { todayIso } = await import('../core.js');
+  const { cutoffHint, cutoffToday } = await import('../core.js');
   const entities = await loadEntities(ctx);
   ctx.header({ title: 'Investigações econômicas', subtitle: 'Cada investigação guarda objetivo, premissas, etapas executadas pelo servidor, fontes, lacunas e as missões que originou. Nada é decidido por ela.' });
   const root = el('div', { class: 'stack' });
@@ -748,9 +748,9 @@ export async function economicInvestigationsPage(ctx) {
     return root;
   }
   const entitySelect = economicEntitySelect(entities);
-  const asOf = el('input', { class: 'input', type: 'date', name: 'as_of', max: todayIso(), value: todayIso() });
+  const asOf = el('input', { class: 'input', type: 'date', name: 'as_of', max: cutoffToday(), value: cutoffToday() });
   const scope = () => ({ organization_id: ctx.organization.id, legal_entity_id: entitySelect.value, as_of: asOf.value });
-  const filters = el('div', { class: 'eco-scope' }, [field({ label: 'Entidade', control: entitySelect }), field({ label: 'Data de corte', control: asOf, hint: 'Novas investigações usam só o que se sabia nesta data.' })]);
+  const filters = el('div', { class: 'eco-scope' }, [field({ label: 'Entidade', control: entitySelect }), field({ label: 'Data de corte', control: asOf, hint: cutoffHint('Novas investigações usam só o que se sabia nesta data.') })]);
   const hint = el('p', { class: 'muted' }, [textSpan('Para perguntar em linguagem natural, use a '), el('a', { href: ctx.href('/finance/economic-center.html'), text: 'Central econômica' }), textSpan('. Para simular choques, use '), el('a', { href: ctx.href('/finance/economic-impact.html'), text: 'Cenários' }), textSpan('.')]);
   // O endereço acompanha a investigação aberta: recarregar, voltar de outra tela ou enviar o link leva ao mesmo lugar.
   const onShow = (info) => {
@@ -765,7 +765,7 @@ export async function economicInvestigationsPage(ctx) {
   const wantedEntity = entry.get('entidade');
   if (wantedEntity && [...entitySelect.options].some((o) => o.value === wantedEntity)) entitySelect.value = wantedEntity;
   const wantedDay = entry.get('corte');
-  if (/^\d{4}-\d{2}-\d{2}$/.test(wantedDay ?? '') && wantedDay <= todayIso()) asOf.value = wantedDay;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(wantedDay ?? '') && wantedDay <= cutoffToday()) asOf.value = wantedDay;
   // Partida vinda do Twin, de um cenário ou de um sinal: só prepara. Criar é um clique, com entidade e data à vista.
   const journey = journeyById(entry.get('iniciar'));
   const start = journey ? card({ title: `Nova investigação: ${journey.title}`, subtitle: 'Confira a entidade e a data acima. O servidor monta o plano; as etapas ficam guardadas.', body: [

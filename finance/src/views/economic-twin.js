@@ -4,7 +4,7 @@
 // Nada é calculado, somado entre moedas ou completado aqui: o que falta aparece como falta.
 
 import { recordAttrs } from '../../../lib/finance/record-links.mjs';
-import { el, formatDate, formatDateTime, todayIso, textSpan, moneyIn } from '../core.js';
+import { el, formatDate, formatDateTime, cutoffHint, cutoffToday, textSpan, moneyIn } from '../core.js';
 import { button, field, emptyState, errorState, loading, tag, mutedText, linkButton, tabs } from '../ui.js';
 import { economicEntitySelect, loadEntities, entityName } from './entities.js';
 import { startInvestigationHref } from '../../../lib/finance/economic-investigation-copy.mjs';
@@ -31,7 +31,7 @@ export async function economicTwinPage(ctx) {
     return root;
   }
   const org = ctx.organization.id;
-  const asOf = el('input', { class: 'input', type: 'date', name: 'as_of', max: todayIso(), value: todayIso() });
+  const asOf = el('input', { class: 'input', type: 'date', name: 'as_of', max: cutoffToday(), value: cutoffToday() });
   const scope = economicEntitySelect(entities, { name: 'entidade', group: { value: GROUP, label: 'Grupo: todas as entidades que você pode ler' } });
   const entity = () => (scope.value === GROUP ? null : scope.value);
 
@@ -201,7 +201,7 @@ export async function economicTwinPage(ctx) {
   root.append(
     el('div', { class: 'eco-scope' }, [
       field({ label: 'Entidade', control: scope }),
-      field({ label: 'Data de corte', control: asOf, hint: 'Só entra o que estava registrado até esta data.' })
+      field({ label: 'Data de corte', control: asOf, hint: cutoffHint('Só entra o que estava registrado até esta data.') })
     ]),
     actions,
     set.node

@@ -134,3 +134,23 @@ test('quem só consulta vê o que falta, sem formulário; recarregar mantém a i
   await page.reload();
   await expect(trail).toBeVisible();
 });
+
+// O corte de "agora" é o dia do registro (UTC). À noite no Brasil ele já é o dia seguinte: com o dia local, o que foi
+// gravado naquela noite ficaria fora e o servidor trataria a leitura de hoje como histórica.
+test.describe('corte de agora à noite em Brasília', () => {
+  test.use({ timezoneId: 'America/Sao_Paulo' });
+  const pages = ['investigations', 'economic-center', 'economic-impact', 'twin', 'executive-report'];
+  for (const [when, now, cut, told] of [['22h30', '2026-12-24T01:30:00Z', '2026-12-24', true], ['15h', '2026-12-23T18:00:00Z', '2026-12-23', false]]) {
+    test(`às ${when} as telas econômicas abrem no dia do registro${told ? ' e dizem por quê' : ''}`, async ({ page }) => {
+      await page.clock.setFixedTime(new Date(now));
+      await setup(page);
+      for (const name of pages) {
+        await page.goto(`/finance/${name}.html?entidade=${ENT}`);
+        const field = page.getByLabel('Data de corte').first();
+        await expect(field, name).toHaveValue(cut);
+        await expect(field, name).toHaveAttribute('max', cut);
+        await expect(page.getByText('A esta hora o dia de registro é 24 de dez de 2026 (horário universal).'), name).toHaveCount(told ? 1 : 0);
+      }
+    });
+  }
+});

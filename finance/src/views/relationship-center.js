@@ -4,7 +4,7 @@
 // situação, quem pode agir, de onde vem a informação e para onde seguir.
 
 import { linkAttrs } from '../../../lib/finance/record-links.mjs';
-import { el, icon, formatDate, relativeDays, plural, productLabel, renewalStage, RFQ_STATUS, textSpan } from '../core.js';
+import { el, icon, formatDate, relativeDays, plural, productLabel, renewalStage, RFQ_STATUS, textSpan, todayIso } from '../core.js';
 import { button, emptyState, mutedText, tag } from '../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { TASK_EDITORS } from './shared/tasks.js';
@@ -121,7 +121,7 @@ export function relationshipWorkItems({ contracts = [], rfqs = [], tasks = [], m
     const contract = contractsById.get(task.related_id);
     // Tarefa de contrato fora do recorte carregado: aparece (sem inventar instituição) em vez de sumir.
     if (contract && !contract.provider_id) continue;
-    const overdue = task.due_on && task.due_on < new Date().toISOString().slice(0, 10);
+    const overdue = task.due_on && task.due_on < todayIso();
     items.push({ id: `t-${task.id}`, situation: overdue ? 'task_overdue' : 'task', providerId: contract?.provider_id || null, providerName: contract?.provider_name || null, entityId: contract?.legal_entity_id ?? null, entityUnknown: !contract,
       category: contract?.product || null, title: task.title, detail: task.due_on ? `Prazo ${formatDate(task.due_on)} (${relativeDays(task.due_on)}).` : 'Sem prazo definido (não é atraso).',
       due: task.due_on || null, who: owner(task.assignee_id), role: 'tarefa', actor: 'task', href: `/finance/tasks.html#task-${task.id}`, cta: 'Abrir tarefa',

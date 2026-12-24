@@ -7,7 +7,7 @@
 // carteira. Ações levam ao comando canônico; a presença na fila não autoriza
 // nada — o servidor reconfere tudo, e aprovação só é votada no detalhe.
 
-import { el, formatDate, relativeDays, productLabel, timeAgo, textSpan, textStrong, plural } from '../core.js';
+import { el, formatDate, relativeDays, productLabel, timeAgo, textSpan, textStrong, plural, todayIso } from '../core.js';
 import { button, mutedText, tag, toast } from '../ui.js';
 import { memberName } from './shared/people.js';
 import { sequence, operationalError, pagerFooter, sectionError, queryString } from './shared/operational.js';
@@ -22,7 +22,7 @@ const URGENCY = { expired: ['Vencido', 'danger'], notice_due: ['Aviso prévio no
 const OWNER_FILTERS = new Set(['tasks', 'demands', 'contracts']);
 
 /** Por que o item merece atenção, só com fatos da linha. Exportada para teste. */
-export function workReason(section, row, today = new Date().toISOString().slice(0, 10)) {
+export function workReason(section, row, today = todayIso()) {
   if (section === 'tasks') {
     if (row.overdue) return `Prazo vencido em ${formatDate(row.due_on)}`;
     if (row.unassigned) return 'Sem responsável';
