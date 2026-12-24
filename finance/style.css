@@ -1897,6 +1897,9 @@ details.rail-block{gap:0}
 .changes{gap:var(--s3)}
 .changes li{display:grid;font-size:var(--fs-sm)}
 .changes .row-open{display:inline-flex;align-items:center;justify-self:start;text-decoration:none}
+.event-ops{list-style:none;margin:0;padding:0;display:grid;gap:var(--s3);font-size:var(--fs-sm)}
+.event-op{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px var(--s3)}
+.event-op-note{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);margin-top:2px}
 .exposure{display:grid;gap:var(--s2);font-size:var(--fs-sm)}
 .exposure+.exposure{padding-top:var(--s3);border-top:1px solid var(--border)}
 .exposure-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 var(--s2)}

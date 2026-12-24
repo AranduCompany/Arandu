@@ -903,6 +903,55 @@ await step('evento material → investigação: identidade no servidor, vínculo
   assert.equal(recovered.body.investigation.id, first.id); assert.equal(recovered.body.investigation.state, 'consolidated');
 });
 
+await step('acontecimentos econômicos: leitura das capturas, exposição registrada, uma investigação por mudança e papéis', async () => {
+  const { prepareSgsCapture } = await import('../lib/finance/sgs-capture.mjs');
+  const day = (back) => new Date(Date.parse(`${today}T00:00:00Z`) - back * 86400000).toISOString().slice(0, 10);
+  const store = (seriesId, span, valueOf) => {
+    const rows = Array.from({ length: span }, (_, i) => day(span - 1 - i)).filter((d) => seriesId === 432 || new Date(`${d}T00:00:00Z`).getUTCDay() % 6).map((d) => ({ data: d.split('-').reverse().join('/'), valor: valueOf(d) }));
+    const c = prepareSgsCapture({ seriesId, from: day(span - 1), through: today, rows, collectedAt: new Date(Date.now() - 60000).toISOString(), originUrl: `https://api.bcb.gov.br/dados/serie/bcdata.sgs.${seriesId}/dados?formato=json` });
+    psql(`insert into public.fin_di_captures(series_id,requested_from,requested_through,collected_at,origin_url,rows,content_hash) values (${c.series_id},'${c.requested_from}','${c.requested_through}','${c.collected_at}','${c.origin_url}','${JSON.stringify(c.rows)}','${c.content_hash}')`);
+  };
+  store(432, 60, (d) => (d < day(10) ? '14.00' : '13.75'));
+  store(1, 60, (d) => (d < day(10) ? '5.0000' : '5.5000'));
+  const events = async (user) => call(user, 'GET', `economic-twin/events?organization_id=${ORG}&legal_entity_id=${ENT}`);
+  const read = await events(VIEWER);
+  assert.equal(read.status, 200, JSON.stringify(read.body));
+  const by = new Map(read.body.events.map((e) => [e.kind, e]));
+  const selic = by.get('selic');
+  assert.equal(selic.id, `selic:${day(10)}`); assert.equal(selic.state, 'changed');
+  // A operação é em CDI: relação indireta, sem número. O dólar mudou, mas não toca operação desta entidade.
+  assert.equal(selic.exposure.direct.length, 0); assert.ok(selic.exposure.related.length >= 1);
+  assert.deepEqual([selic.impact.reason, selic.impact.stock, selic.impact.flow], ['selic_not_cdi', null, null]);
+  assert.equal(by.get('fx').state, 'changed'); assert.equal(by.get('fx').impact.reason, 'no_exposure');
+  assert.equal(by.get('ipca').state, 'unavailable', 'série nunca lida é dita como não lida');
+  assert.ok((await events(OUTSIDER)).status >= 400);
+  // Corte antes da coleta: nada do que foi lido depois aparece.
+  const past = await call(ANALYST, 'GET', `economic-twin/events?organization_id=${ORG}&legal_entity_id=${ENT}&as_of=${day(1)}`);
+  assert.equal(past.body.events.find((e) => e.kind === 'selic').state, 'unavailable');
+
+  const open = (user, extra = {}) => call(user, 'POST', 'economic-investigations/from-indicator', { organization_id: ORG, legal_entity_id: ENT, event_id: selic.id, ...extra });
+  const count = () => Number(psql(`select count(*) from public.fin_economic_investigations where title like 'Meta Selic%'`));
+  assert.equal((await open(VIEWER)).status, 403); assert.ok((await open(OUTSIDER)).status >= 400);
+  assert.equal((await open(ANALYST, { title: 'outro' })).status, 400);
+  assert.equal((await open(ANALYST, { event_id: 'selic:2020-01-01' })).body.code, 'economic_event_changed');
+  assert.equal((await open(ANALYST, { event_id: by.get('fx').id })).body.code, 'economic_event_without_exposure');
+  assert.equal(count(), 0, 'recusa não deixa investigação para trás');
+  // Duas abas da mesma pessoa ao mesmo tempo, depois outras pessoas: uma investigação só.
+  const parallel = [...await Promise.all([open(ANALYST), open(ANALYST), open(ANALYST)]), await open(MANAGER), await open(ADMIN)];
+  for (const r of parallel) assert.ok([200, 201].includes(r.status), JSON.stringify(r.body));
+  assert.equal(new Set(parallel.map((r) => r.body.investigation.id)).size, 1); assert.equal(count(), 1);
+  const opened = parallel[0].body.investigation;
+  assert.equal(opened.as_of, today); assert.equal(opened.objective_kind, 'scenario'); assert.match(opened.title, /^Meta Selic de 14,00% para 13,75% ao ano/);
+  const linked = (await events(VIEWER)).body.events.find((e) => e.kind === 'selic').investigation;
+  assert.deepEqual([linked.id, linked.active], [opened.id, true]);
+  // Encerrada, a mudança pode voltar a ser investigada: nasce outra, e a anterior continua registrada.
+  const closed = await call(ANALYST, 'POST', 'economic-investigations/transition', { organization_id: ORG, investigation_id: opened.id, version: opened.version, action: 'cancel', reason: 'Aberta por engano no teste' });
+  assert.equal(closed.status, 200, JSON.stringify(closed.body));
+  const next = await open(MANAGER);
+  assert.equal(next.status, 201, JSON.stringify(next.body)); assert.notEqual(next.body.investigation.id, opened.id); assert.equal(count(), 2);
+  assert.equal((await open(ANALYST)).body.investigation.id, next.body.investigation.id);
+});
+
 
 
 proxy.close();

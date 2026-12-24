@@ -90,7 +90,7 @@ function changesBlock(ctx, brief, entity, { showGroup, showFollow }) {
   ]);
   return fold('O que mudou', 'mudancas', [
     changes.groups.length ? el('ul', { class: 'changes', role: 'list' }, changes.groups.map(row)) : mutedText(`Nada registrado nos últimos ${CHANGE_DAYS} dias.`),
-    changes.monitor_on === false ? mutedText('O monitor do CDI está pausado: mudança de taxa não aparece aqui.') : null,
+    changes.monitor_on === false ? mutedText('O monitor do CDI está pausado: a mudança da taxa não gera alerta.') : null,
     changes.unread.length ? mutedText(`Não foi possível ler: ${changes.unread.join(' e ')}.`) : null
   ]);
 }
@@ -120,7 +120,7 @@ const fold = (title, key, children) => el('details', { class: 'rail-block', 'dat
 
 /** Coluna ao lado da fila: um painel só, separado por linhas. */
 export const briefRail = (ctx, brief, options) => el('aside', { class: 'eco-rail', 'aria-label': 'Contexto da entidade' }, [
-  commitmentsBlock(ctx, brief, options.entity), changesBlock(ctx, brief, options.entity, options), exposureBlock(ctx, brief, options.entity)]);
+  commitmentsBlock(ctx, brief, options.entity), options.events, changesBlock(ctx, brief, options.entity, options), exposureBlock(ctx, brief, options.entity)]);
 
 /** Mesmo lugar e quase a mesma altura do conteúdo: a fila não anda quando os dados chegam. */
 export const briefPlaceholder = () => el('div', { class: 'brief is-loading', 'aria-hidden': 'true' }, Array.from({ length: 4 }, () => el('div', { class: 'brief-cell' }, skeleton(2))));

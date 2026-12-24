@@ -23,6 +23,7 @@ import { describeLimitedAnswer } from '../../../lib/finance/economic-degraded-co
 import { materialEventSummary } from '../../../lib/finance/material-event-summary.mjs';
 import { isOperationsQueue } from './economic-operations.js';
 import { resolutionQueueCard } from './resolution-queue.js';
+import { eventsBlock } from './economic-events.js';
 import { briefPlaceholder, briefRail, briefStrip, centralBrief, railPlaceholder } from './central-brief.js';
 import { buildResolutionQueue } from '../../../lib/finance/resolution-queue.mjs';
 import { resolutionWork } from '../../../lib/finance/resolution-work.mjs';
@@ -532,7 +533,7 @@ export async function economicCenter(ctx) {
     const brief = centralBrief({ structure: value(structure), briefing: b, investigations: rows, twin: value(twin), asOf: scope.as_of });
     const queueCard = resolutionQueueCard(ctx, queue, { entity, facilities, entityLabel: (id) => entityName(entities, id), primary, openApproval, onChanged: () => loadBriefing({ keep: true }) });
     const follow = followBlock(b, rows, entity, queue.context);
-    const rail = briefRail(ctx, brief, { entity, showGroup: queueCard.showGroup, showFollow: follow.show });
+    const rail = briefRail(ctx, brief, { entity, events: eventsBlock(ctx, { scope, structure: value(structure) }), showGroup: queueCard.showGroup, showFollow: follow.show });
     const showChanges = () => { const target = rail.querySelector('[data-testid="rail-mudancas"]'); target.open = true; target.scrollIntoView({ block: 'center' }); target.querySelector('.row-open')?.focus({ preventScroll: true }); };
     const steps = firstStepsBlock(entity, { twin: value(twin), investigations: rows, briefing: b });
     const nearlyReady = Number(steps?.dataset.done) * 2 > Number(steps?.dataset.total);
