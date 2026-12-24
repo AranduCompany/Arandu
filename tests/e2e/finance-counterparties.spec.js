@@ -149,3 +149,42 @@ test('comparação: planos de caixa guardados aparecem como foram gravados e a v
   expect(await overflow(page)).toBeLessThanOrEqual(0);
   if (process.env.SHOTS) await panel.screenshot({ path: `${process.env.SHOTS}/planos-${info.project.name}.png` });
 });
+
+// Aprovação: quem decide vê o efeito no caixa que alguém calculou e a comparação enxuta, sem sair do pedido.
+test('aprovação: efeito no caixa da proposta em aprovação e comparação aberta no que difere', async ({ page }, info) => {
+  await setup(page);
+  const outcome = (lowest, month, closing) => ({ lowest: { month, balance: lowest }, closing, first_negative_month: null, first_month_below_minimum: null, below_minimum: null });
+  const plan = (n, title, proposals) => ({ id: id(n), title, as_of: '2026-12-20', saved_at: '2026-12-20T12:00:00Z', legal_entity_id: MATRIZ, entity_name: 'Matriz', horizon_months: 12, received_on: '2027-01-15', settles: null, minimum_cash: null, base: outcome('280000.00', '2027-02', '590000.00'), proposals });
+  const cedro = { proposal_id: 'p0', label: 'Cedro Crédito', version: 1, outcome: outcome('900000.00', '2026-12', '1080759.00') };
+  const atlas = { proposal_id: 'p1', label: 'Atlas Bank', version: 1, outcome: outcome('726945.32', '2027-11', '726945.32') };
+  let plans = [plan(70, 'Caixa do segundo semestre', [cedro, atlas]), plan(71, 'Só com o Cedro', [cedro])];
+  await page.route('**/api/finance/economic-scenarios/cash-plans?**', (route) => route.fulfill({ json: { ok: true, plans, truncated: false } }));
+  await page.route('**/api/finance/approvals?*', (route) => route.fulfill({ json: { ok: true, viewer_id: 'u1', rows: [{ id: 'ap1', rfq_id: RFQ, proposal_id: 'p1', proposal_version: 1, status: 'pending', stale: false, freshness: 'current', context_coverage: 'complete', viewer_can_act: true,
+    requested_at: '2026-12-21T10:00:00Z', requested_by: 'u2', rationale: 'Prazo e valor atendem à demanda.', steps: [{ id: 's1', position: 1, approver_id: 'u1', status: 'pending' }] }] } }));
+  await page.goto('/finance/approvals.html');
+  const open = async () => { await page.locator('#request-ap1').getByRole('button', { name: 'Ver contexto' }).click(); return page.getByRole('dialog'); };
+  let dialog = await open();
+  const cash = dialog.getByTestId('approval-cash');
+  const table = cash.getByRole('table', { name: 'Plano Caixa do segundo semestre' });
+  await expect(table.getByRole('row')).toHaveCount(4);
+  await expect(table.getByRole('row', { name: /Com Atlas Bank \(em aprovação\)/ })).toContainText('R$ 726.945,32');
+  // O plano que não estudou a proposta em aprovação não responde à pergunta: é contado, não mostrado.
+  await expect(cash.getByRole('table')).toHaveCount(1);
+  await expect(cash).toContainText('1 plano guardado estudou só outras propostas desta solicitação.');
+  // Comparação enxuta: só diferenças, coluna em aprovação nomeada, origem por condição na solicitação.
+  await expect(dialog.getByLabel('Foco da comparação')).toHaveValue('differences');
+  await expect(dialog.getByText('Origem e contexto')).toHaveCount(0);
+  await expect(dialog.getByRole('link', { name: 'Ver a comparação completa, com a origem de cada condição' })).toHaveAttribute('href', new RegExp(`rfq\\.html\\?id=${RFQ}#comparacao`));
+  if (info.project.name === 'chromium-desktop') await expect(dialog.getByRole('columnheader', { name: /Atlas Bank/ })).toContainText('Em aprovação');
+  await expect(dialog.getByRole('button', { name: 'Aprovar' })).toBeVisible();
+  for (const banned of [/melhor/i, /recomend/i]) await expect(cash.getByText(banned)).toHaveCount(0);
+  expect(await cash.innerText()).not.toMatch(RAW);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  if (process.env.SHOTS) await dialog.screenshot({ path: `${process.env.SHOTS}/aprovacao-${info.project.name}.png` });
+  // Sem plano com esta proposta: diz que não foi estudado e leva ao cálculo já com ela marcada.
+  await page.keyboard.press('Escape');
+  plans = [];
+  dialog = await open();
+  await expect(dialog.getByTestId('approval-cash')).toContainText('o efeito no caixa ainda não foi estudado');
+  await expect(dialog.getByTestId('approval-cash').getByRole('link', { name: 'Ver no plano de caixa' })).toHaveAttribute('href', /economic-impact\.html\?propostas=p1/);
+});

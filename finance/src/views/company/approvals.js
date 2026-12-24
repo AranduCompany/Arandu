@@ -100,9 +100,14 @@ function approvalContext(ctx, request, rfq) {
   // A comparação, o histórico e o fluxo só são baixados quando alguém abre um pedido; a lista não usa nenhum deles.
   const evidence = el('section', { class: 'drawer-section' }, loading('Carregando comparação e etapas…'));
   const section = (title, ...content) => el('section', { class: 'drawer-section' }, [el('h3', { text: title }), ...content]);
+  // Crédito: o que a proposta faz com o caixa, segundo os planos que alguém calculou e guardou.
+  const cash = rfq.product === 'credit' && proposal && !(__ARANDU_DEMO__ && ctx.mode === 'demo') ? el('section', { class: 'drawer-section', 'data-testid': 'approval-cash' }, [el('h3', { text: 'Efeito no caixa' }), loading('Lendo os planos guardados…')]) : null;
+  if (cash) import('../rfq/cash-plans.js').then(({ approvalCashEffect }) => cash.lastElementChild.replaceWith(approvalCashEffect(ctx, rfq, proposal)))
+    .catch((error) => cash.lastElementChild.replaceWith(errorState({ title: 'Não foi possível abrir o efeito no caixa', error })));
   Promise.all([import('../shared/comparison.js'), import('../shared/collaboration.js'), request.policy_snapshot ? need('policy') : null]).then(([{ comparisonMatrix }, { revisionTimeline }]) => evidence.replaceWith(
-    section('Comparação com as demais propostas', mutedText(`A proposta de ${proposal?.provider_name || '—'} está na primeira coluna.`),
-      comparisonMatrix(rfq, [proposal, ...(rfq.proposals || []).filter((item) => item.id !== request.proposal_id)].filter(Boolean))),
+    section('Comparação com as demais propostas', comparisonMatrix(rfq, [proposal, ...(rfq.proposals || []).filter((item) => item.id !== request.proposal_id)].filter(Boolean),
+      { brief: true, marks: { [request.proposal_id]: 'Em aprovação' } }),
+    el('p', {}, el('a', { href: ctx.href(`/finance/rfq.html?id=${rfq.id}#comparacao`), text: 'Ver a comparação completa, com a origem de cada condição' }))),
     section('Mudanças na solicitação', revisionTimeline(ctx, rfq)),
     section(request.policy_snapshot ? 'Fluxo pela política' : 'Etapas de aprovação',
       request.policy_snapshot ? mods.policy.policyTimeline(ctx, request, { onChange: () => ctx.reload() }) : approvalSteps(request, ctx.members))
@@ -110,9 +115,10 @@ function approvalContext(ctx, request, rfq) {
   const body = [
     approvalBrief(ctx, request, rfq),
     proposal ? el('section', { class: 'drawer-section' }, [el('h3', { text: 'Termos da proposta em aprovação' }), keyTerms(rfq.product, proposal.terms)]) : null,
+    el('section', { class: 'drawer-section' }, [el('h3', { text: 'Por que esta proposta' }), el('blockquote', { class: 'rationale' }, [el('span', { class: 'rationale-label', text: memberName(ctx.members, request.requested_by) }), el('p', { text: request.rationale || 'Sem justificativa.' })])]),
+    cash,
     el('section', { class: 'drawer-section' }, [el('h3', { text: 'Demanda' }), mutedText(`${productLabel(rfq.product)} · revisão ${rfq.revision || 1} · prazo de resposta ${formatDate(rfq.response_deadline)}`),
       rfq.description ? el('p', { class: 'prose', text: rfq.description }) : null, definitionList(PRODUCTS[rfq.product].demandFields, rfq.demand)]),
-    el('section', { class: 'drawer-section' }, [el('h3', { text: 'Por que esta proposta' }), el('blockquote', { class: 'rationale' }, [el('span', { class: 'rationale-label', text: memberName(ctx.members, request.requested_by) }), el('p', { text: request.rationale || 'Sem justificativa.' })])]),
     evidence
   ].filter(Boolean);
   const footer = (request.viewer_can_act ?? step?.approver_id === ctx.viewer?.id) && !request.stale && !contextBlocked(request)

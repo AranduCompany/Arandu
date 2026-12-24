@@ -12,7 +12,7 @@ import { loadEntities, entityContextSelect, inContext, entityName } from '../ent
 import { contractEntityControl } from '../entity-forms.js';
 import { mods, need } from './capabilities.js';
 import { renewalButton } from '../contract-center/renewal.js';
-import { contractExceptions, CONTRACT_EXCEPTIONS, readPortfolioFilters, writePortfolioFilters, PORTFOLIO_FILTERS, filterContracts, exceptionCounts, institutionSummary } from '../../../../lib/finance/contract-portfolio.mjs';
+import { contractExceptions, sharedExceptions, CONTRACT_EXCEPTIONS, readPortfolioFilters, writePortfolioFilters, PORTFOLIO_FILTERS, filterContracts, exceptionCounts, institutionSummary } from '../../../../lib/finance/contract-portfolio.mjs';
 
 function lifecycleBar(contract) {
   const start = Date.parse(`${contract.starts_on}T00:00:00Z`);
@@ -122,11 +122,12 @@ export async function contracts(ctx) {
   // Carteira com vários contratos abre como lista de uma linha por contrato: nome próprio, prazo e próxima ação lado a
   // lado. O cartão completo aparece no lugar da linha. Até ALWAYS_OPEN contratos, tudo já fica aberto.
   const listed = ctx.mode !== 'demo' && ordered.length > ALWAYS_OPEN;
+  const shared = listed ? sharedExceptions(ordered, todayIso()) : [];
   const swap = (from, to) => { from.replaceWith(to); to.querySelector('[aria-expanded]')?.focus({ preventScroll: true }); };
   const row = (contract) => {
     const next = contractNextAction(contract);
     const kind = CONTRACT_CATEGORIES[contract.product] || productLabel(contract.product);
-    const missing = contractExceptions(contract, todayIso()).filter((key) => !['window', 'past_notice'].includes(key));
+    const missing = contractExceptions(contract, todayIso()).filter((key) => !['window', 'past_notice', ...shared].includes(key));
     const node = el('article', { class: 'contract-row', id: `contract-${contract.id}`, tabindex: '-1', dataset: { entity: 'contract', id: contract.id } }, [
       el('div', { class: 'contract-row-main' }, [
         el('h2', { class: 'contract-row-title' }, el('button', { type: 'button', class: 'contract-row-open', 'aria-expanded': 'false', onclick: () => swap(node, card(contract)) }, [icon('chevronRight', { size: 14 }), textSpan(contract.title || `${contract.provider_name || 'Instituição'}, ${kind.toLocaleLowerCase('pt-BR')}`)])),
@@ -179,7 +180,7 @@ export async function contracts(ctx) {
     if (focusId) queueMicrotask(() => { const target = document.getElementById(`contract-${focusId}`); target?.scrollIntoView({ block: 'start' }); target?.focus({ preventScroll: true }); });
     return root;
   }
-  return portfolioControlTower(ctx, ordered, { card: (contract) => (listed && contract.id !== focusId ? row(contract) : card(contract)), focusId, entities, coverage });
+  return portfolioControlTower(ctx, ordered, { card: (contract) => (listed && contract.id !== focusId ? row(contract) : card(contract)), focusId, entities, coverage, shared });
 }
 
 // ------------------------------------------------- carteira (control tower)
@@ -217,7 +218,7 @@ function coverageNote(coverage) {
   return null;
 }
 
-function portfolioControlTower(ctx, ordered, { card, focusId, entities = null, coverage = { state: 'complete' } }) {
+function portfolioControlTower(ctx, ordered, { card, focusId, entities = null, coverage = { state: 'complete' }, shared = [] }) {
   const today = todayIso();
   const exceptions = new Map(ordered.map((c) => [c.id, contractExceptions(c, today)]));
   const providers = [...new Map(ordered.filter((c) => c.provider_id).map((c) => [c.provider_id, { id: c.provider_id, name: c.provider_name || 'Instituição' }])).values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
@@ -311,7 +312,9 @@ function portfolioControlTower(ctx, ordered, { card, focusId, entities = null, c
   if (location.hash === '#plano-renovacoes' || new URLSearchParams(location.search).get('plano') === 'renovacoes' || /[?&]plano_(dono|urgencia|entidade|de|ate|busca)=/.test(location.search)) { plan.open = true; loadPlan(); }
   const root = el('div', { class: 'stack contracts-tower' }, [coverageNote(coverage), plan,
     el('div', { class: 'toolbar' }, [el('div', { class: 'toolbar-search' }, [icon('search'), search]), ...Object.values(controls), count]),
-    el('div', { class: 'toolbar-chips' }, chips), list, summary].filter(Boolean));
+    el('div', { class: 'toolbar-chips' }, chips),
+    shared.length ? mutedText(`Vale para todos os contratos vigentes desta lista: ${shared.map((key) => CONTRACT_EXCEPTIONS[key].label.toLocaleLowerCase('pt-BR')).join(', ')}.`) : null,
+    list, summary].filter(Boolean));
   draw();
   if (focusId) queueMicrotask(() => { const target = document.getElementById(`contract-${focusId}`); target?.scrollIntoView({ block: 'start' }); target?.focus({ preventScroll: true }); });
   return root;

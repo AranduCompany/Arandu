@@ -656,6 +656,7 @@ a.mini-title:hover{color:var(--accent-text)}
 .matrix-provider{min-width:170px;text-align:right}
 .matrix-name{display:block;font-weight:700;color:var(--text)}
 .matrix-meta{display:block;font-size:var(--fs-xs);color:var(--text-muted);font-weight:500}
+.matrix-meta.matrix-mark{color:var(--accent-text);font-weight:600}
 .matrix-flag{display:flex;justify-content:flex-end;align-items:center;gap:4px;margin-top:4px;font-size:11px;color:var(--warning);font-weight:600}
 .matrix-coverage{display:flex;align-items:center;justify-content:flex-end;gap:6px;font-size:11px;color:var(--text-muted);font-weight:500;margin-top:6px}
 .matrix-group th{position:sticky;left:0;text-align:left;background:var(--surface-sunken);font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--text-muted);padding:8px 14px}
@@ -2266,6 +2267,12 @@ a.eco-source:hover{background:var(--surface-hover)}
 /* Investigação: uma linha por análise, que abre o próprio resultado. */
 .inv-back{display:flex}
 .inv-links{display:flex;flex-wrap:wrap;gap:var(--s2)}
+.inv-chain{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1);margin-top:var(--s3);color:var(--text-secondary)}
+.inv-redone{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:0;border:1px solid var(--border);border-radius:var(--r-sm)}
+.inv-redone>div{padding:var(--s3)}
+.inv-redone>div+div{border-left:1px solid var(--border)}
+.inv-redone dt{font-size:var(--fs-sm);color:var(--text-secondary)}
+.inv-redone dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
 .inv-list{display:grid;margin:0;padding:0;list-style:none}
 .inv-row{display:grid;gap:var(--s2);min-width:0;padding:var(--s3) 0;border-bottom:1px solid var(--border)}
 .inv-row:last-child{border-bottom:0}
@@ -2371,7 +2378,7 @@ a.eco-source:hover{background:var(--surface-hover)}
 .dq-share{display:block;height:6px;margin:4px 0;border-radius:var(--r-pill);background:var(--surface-sunken);overflow:hidden}
 .dq-share>span{display:block;height:100%;background:var(--accent);border-radius:inherit}
 /* Os dados são as colunas da matriz; em tela estreita viram só o filtro, e a linha diz por escrito o que falta. */
-.dq-card{--dq-cols:minmax(0,1fr) repeat(7,88px) 104px}
+.dq-card,[data-testid="investigation-gaps"]{--dq-cols:minmax(0,1fr) repeat(7,88px) 104px}
 .dq-dims,.dq-head{display:grid;grid-template-columns:var(--dq-cols);gap:var(--s2);align-items:center}
 .dq-dims-name{align-self:end;padding-bottom:var(--s2);font-size:var(--fs-xs);color:var(--text-muted)}
 .dq-dim{display:grid;gap:3px;min-width:0;padding:6px 6px 8px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);font:inherit;font-size:var(--fs-xs);text-align:left;color:var(--text);cursor:pointer}
@@ -2484,6 +2491,8 @@ details[open]>summary .dq-name::before{transform:translateY(-2px) rotate(45deg)}
 .cash-plan-head>div{display:grid;gap:2px;min-width:0}
 .comparison-evidence .liq-offers-table :is(td,th).num{text-align:right}
 .cash-plan-stale{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);margin:0;font-size:var(--fs-sm)}
+.approval-brief>.deflist+*{margin-top:var(--s3)}
+.cash-effect-empty{display:grid;gap:var(--s2);justify-items:start}
 .liq-form .form-actions{padding-top:var(--s4);border-top:1px solid var(--border)}
 .liq-form .form-actions .btn{width:100%}
 .liq-card .card-body{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4)}
