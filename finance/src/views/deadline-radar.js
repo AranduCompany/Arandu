@@ -11,6 +11,7 @@
 // é dita, nunca tratada como "nada pendente".
 
 import { linkAttrs, recordAttrs } from '../../../lib/finance/record-links.mjs';
+import { taskSource } from '../../../lib/finance/task-source.mjs';
 import { el, icon, formatDate, daysUntil, renewalStage, plural, textSpan } from '../core.js';
 import { tag, mutedText, button } from '../ui.js';
 import { loadEntities, entityName } from './entities.js';
@@ -73,13 +74,16 @@ export function deadlineItems({ contracts = [], rfqs = [], tasks = [] } = {}, { 
     push({ kind: 'rfq_deadline', date: rfq.response_deadline, title: `Respostas: ${rfq.title || 'Solicitação'}`, detail: invites.length ? plural(invites.length, 'instituição convidada', 'instituições convidadas') : 'Nenhuma instituição convidada',
       owner: rfq.owner_id || null, provider: null, providerIds: invites.map((row) => row.provider_id).filter(Boolean), entityId: rfq.legal_entity_id || null, href: `/finance/rfq.html?id=${rfq.id}`, sourceId: rfq.id });
   }
+  // A rotina de covenants abre uma tarefa por período: o prazo é um só e aparece no próprio período, com quem responde pela tarefa.
+  const measured = new Map(obligations.filter((row) => row?.id && !CLOSED_OBLIGATION.has(row.status)).map((row) => [row.id, null]));
   for (const task of tasks) {
     if (task?.status !== 'open') continue;
+    if (task.source?.kind === 'covenant' && measured.has(task.source.id)) { measured.set(task.source.id, task.assignee_id || null); continue; }
     // Tarefa de contrato herda instituição e entidade do contrato carregado; sem ele, nada é inferido.
     const contract = task.related_type === 'contract' ? contractsById.get(task.related_id) : null;
     push({ kind: 'task', date: task.due_on || null, title: task.title || 'Tarefa', detail: contract ? `Tarefa do contrato ${contract.title || 'sem título'}` : 'Tarefa da equipe',
       owner: task.assignee_id || null, provider: contract?.provider_name || null, providerIds: contract?.provider_id ? [contract.provider_id] : [], entityId: contract?.legal_entity_id || null,
-      href: `/finance/tasks.html#task-${task.id}`, sourceId: task.id });
+      href: taskSource(task)?.href || `/finance/tasks.html#task-${task.id}`, sourceId: task.id });
   }
   for (const row of approvals) {
     if (row?.status !== 'pending') continue;
@@ -100,7 +104,7 @@ export function deadlineItems({ contracts = [], rfqs = [], tasks = [] } = {}, { 
     const providerId = row.provider_id || contract?.provider_id || null;
     push({ kind: 'obligation', date: row.due_on || null, title: `${row.kind_label || 'Obrigação'}: ${row.title || 'sem título'}`,
       detail: [row.status_label, row.has_data ? 'dados registrados' : 'dados ausentes', contract ? `contrato ${contract.title || contract.provider_name || ''}`.trim() : null].filter(Boolean).join(' · '),
-      owner: row.owner_id || null, provider: contract?.provider_name || null, providerIds: providerId ? [providerId] : [], entityId: row.legal_entity_id || contract?.legal_entity_id || null, record: ['covenant', row.id],
+      owner: row.owner_id || measured.get(row.id) || null, provider: contract?.provider_name || null, providerIds: providerId ? [providerId] : [], entityId: row.legal_entity_id || contract?.legal_entity_id || null, record: ['covenant', row.id],
       href: `/finance/covenants.html?${new URLSearchParams(row.contract_id ? { contract_id: row.contract_id, contrato: row.contract_id } : {})}`, sourceId: row.id });
   }
   return items.sort((a, b) => (a.days ?? Infinity) - (b.days ?? Infinity) || String(a.title).localeCompare(String(b.title), 'pt-BR'));

@@ -18,14 +18,14 @@ const CONTRACTS = [OK, PAST, NOOWNER];
 const covenant = (n, over = {}) => ({ id: id(900 + n), title: `Covenant ${n}`, kind_label: 'Covenant financeiro', status: 'awaiting_data', status_label: 'Aguardando dados', has_data: false,
   due_on: day(10), contract_id: OK.id, provider_id: PA, legal_entity_id: null, owner_id: 'u1', cells: ['x', 'y', 'z', 'w', 'v'], ...over });
 
-async function setup(page, { detailExtra = {}, contracts = CONTRACTS, pagedContracts = null, endlessCovenants = false, covenants = 'ok', covenantRows = [covenant(1), covenant(2, { status: 'compliant', status_label: 'Conforme após revisão', has_data: true, title: 'Covenant já conforme' })] } = {}) {
+async function setup(page, { detailExtra = {}, tasks = [], contracts = CONTRACTS, pagedContracts = null, endlessCovenants = false, covenants = 'ok', covenantRows = [covenant(1), covenant(2, { status: 'compliant', status_label: 'Conforme após revisão', has_data: true, title: 'Covenant já conforme' })] } = {}) {
   const calls = [];
   await page.route('**/api/finance/**', async (route) => {
     const req = route.request(); const u = new URL(req.url()); const path = u.pathname.replace('/api/finance/', '');
     calls.push({ path, query: Object.fromEntries(u.searchParams) });
     const json = (v, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(v) });
     if (path === 'organizations') return json({ ok: true, rows: [{ id: ORG, kind: 'BUYER', legal_name: 'Grupo Vitta' }] });
-    if (path === 'overview') return json({ ok: true, organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo Vitta', sector: 'industry' }, providers: [{ id: PA, name: 'Atlas Bank', status: 'active' }, { id: PB, name: 'Boreal Banco', status: 'active' }], contracts, rfqs: [], tasks: [] });
+    if (path === 'overview') return json({ ok: true, organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo Vitta', sector: 'industry' }, providers: [{ id: PA, name: 'Atlas Bank', status: 'active' }, { id: PB, name: 'Boreal Banco', status: 'active' }], contracts, rfqs: [], tasks });
     if (path === 'members') return json({ ok: true, rows: [{ user_id: 'u1', role: 'admin', display_name: 'Paula Nogueira' }], viewer_id: 'u1' });
     if (path === 'entities') return json({ ok: true, rows: [], scope: 'group', can_admin: true });
     if (path === 'contracts' && u.searchParams.get('paged') === '1') {
@@ -128,6 +128,17 @@ test('Caixa de Trabalho: prazo de covenant em aberto entra e leva ao registro do
   await expect(item).toContainText('Aguardando dados');
   await expect(item.getByRole('link')).toHaveAttribute('href', new RegExp(`covenants\\.html\\?contract_id=${OK.id}`));
   await expect(radar).not.toContainText('Covenant já conforme');
+});
+
+test('Caixa de Trabalho: covenant e a tarefa que a rotina abriu para ele são um prazo só, com quem responde pela tarefa', async ({ page }) => {
+  const task = (n, title, source) => ({ id: id(950 + n), title, due_on: day(10), status: 'open', related_type: 'contract', related_id: OK.id, assignee_id: 'u1', source });
+  await setup(page, { covenantRows: [covenant(1, { owner_id: null })], tasks: [task(1, 'Obrigação: Covenant 1', { kind: 'covenant', id: id(901) }), task(2, 'Implantação: Integração', { kind: 'implementation', id: id(960), item: id(961), position: 3 })] });
+  await page.goto('/finance/tasks.html#deadline-radar');
+  const radar = page.locator('#deadline-radar');
+  await expect(radar.locator('[data-kind="obligation"]')).toHaveCount(1);
+  await expect(radar.locator('[data-kind="obligation"]')).toContainText('Paula Nogueira');
+  await expect(radar.locator('[data-kind="task"]')).toHaveCount(1);
+  await expect(radar.locator('[data-kind="task"]').getByRole('link')).toHaveAttribute('href', `/finance/implementations.html?id=${id(960)}&item=${id(961)}`);
 });
 
 test('Caixa de Trabalho: falha das obrigações é avisada, nunca "nada pendente"', async ({ page }) => {

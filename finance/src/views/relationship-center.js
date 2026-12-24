@@ -4,6 +4,7 @@
 // situação, quem pode agir, de onde vem a informação e para onde seguir.
 
 import { linkAttrs } from '../../../lib/finance/record-links.mjs';
+import { groupPlanTasks, taskSource } from '../../../lib/finance/task-source.mjs';
 import { el, icon, formatDate, relativeDays, plural, productLabel, renewalStage, RFQ_STATUS, textSpan, todayIso } from '../core.js';
 import { button, emptyState, mutedText, tag } from '../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
@@ -116,15 +117,16 @@ export function relationshipWorkItems({ contracts = [], rfqs = [], tasks = [], m
       due: collecting ? rfq.response_deadline || null : null, who: rfq.owner_id ? owner(rfq.owner_id) : rfq.owner_name || null, role: 'negociação', actor: 'manage', href: waiting ? `/finance/rfq.html?id=${rfq.id}#comparacao` : `/finance/rfq.html?id=${rfq.id}`, cta: waiting ? `Comparar ${submitted} ${submitted === 1 ? 'proposta' : 'propostas'}` : 'Abrir negociação',
       source: `Solicitação revisão ${rfq.revision || 1}${invited.length ? ` · ${invited.length} ${invited.length === 1 ? 'instituição convidada' : 'instituições convidadas'}, ${accepted} com convite aceito` : ''}` });
   }
-  for (const task of tasks) {
+  for (const { task, plan } of groupPlanTasks(tasks)) {
     if (task.related_type !== 'contract') continue;
     const contract = contractsById.get(task.related_id);
     // Tarefa de contrato fora do recorte carregado: aparece (sem inventar instituição) em vez de sumir.
     if (contract && !contract.provider_id) continue;
-    const overdue = task.due_on && task.due_on < todayIso();
+    const due = plan ? plan.due_on : task.due_on, record = plan || taskSource(task);
+    const overdue = due && due < todayIso();
     items.push({ id: `t-${task.id}`, situation: overdue ? 'task_overdue' : 'task', providerId: contract?.provider_id || null, providerName: contract?.provider_name || null, entityId: contract?.legal_entity_id ?? null, entityUnknown: !contract,
-      category: contract?.product || null, title: task.title, detail: task.due_on ? `Prazo ${formatDate(task.due_on)} (${relativeDays(task.due_on)}).` : 'Sem prazo definido (não é atraso).',
-      due: task.due_on || null, who: owner(task.assignee_id), role: 'tarefa', actor: 'task', href: `/finance/tasks.html#task-${task.id}`, cta: 'Abrir tarefa',
+      category: contract?.product || null, title: plan ? plan.title : task.title, detail: `${plan ? `O próximo é ${plan.next}. ` : ''}${due ? `Prazo ${formatDate(due)} (${relativeDays(due)}).` : 'Sem prazo definido (não é atraso).'}`,
+      due: due || null, who: owner(task.assignee_id), role: 'tarefa', actor: 'task', href: record?.href || `/finance/tasks.html#task-${task.id}`, cta: record?.label || 'Abrir tarefa',
       contractHref: `/finance/contracts.html?abrir=contrato#contract-${task.related_id}`,
       source: contract ? `Tarefa ligada ao contrato ${contract.title || categoryLabel(contract.product)}` : 'Tarefa ligada a um contrato fora dos contratos carregados nesta tela' });
   }

@@ -1,6 +1,7 @@
 /* global __ARANDU_DEMO__ */
 // Fatos dos registros existentes. Sem estado paralelo nem cálculo financeiro.
 import { linkAttrs } from '../../../lib/finance/record-links.mjs';
+import { groupPlanTasks, taskSource } from '../../../lib/finance/task-source.mjs';
 import { el, formatDate, productLabel, renewalStage, CONTRACT_STATUS, RFQ_STATUS, plural } from '../core.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { FACILITY_KINDS } from '../../../lib/finance/portfolio.mjs';
@@ -85,10 +86,11 @@ export function relationshipAttention(detail, { today = Date.UTC(new Date().getU
     items.push({ kind: 'open', rank: 2, due: rfq.status === 'comparing' ? null : days, title: `Negociação em andamento: ${rfq.title || 'Solicitação'}`,
       detail: `${RFQ_STATUS[rfq.status]?.label || 'Em andamento'}${!rfq.response_deadline ? '' : rfq.status === 'comparing' ? ` · coleta encerrada (prazo era ${formatDate(rfq.response_deadline)})` : ` · prazo de resposta ${formatDate(rfq.response_deadline)}`}.`, target: { type: 'rfq', id: rfq.id } });
   }
-  for (const task of (detail.tasks || []).filter(row => row.status === 'open')) {
-    const days = daysTo(task.due_on, today);
-    items.push({ kind: days !== null && days < 0 ? 'overdue' : 'open', rank: days !== null && days < 0 ? 0 : 3, due: days, title: `Tarefa: ${task.title}`,
-      detail: `${task.due_on ? `Prazo operacional ${formatDate(task.due_on)}` : 'Sem prazo definido'}${task.assignee_name ? ` · responsável ${task.assignee_name}` : ' · responsável não definido'}.`, target: { type: 'task', id: task.id } });
+  for (const { task, plan } of groupPlanTasks((detail.tasks || []).filter(row => row.status === 'open'))) {
+    const due = plan ? plan.due_on : task.due_on, source = plan || taskSource(task);
+    const days = daysTo(due, today);
+    items.push({ kind: days !== null && days < 0 ? 'overdue' : 'open', rank: days !== null && days < 0 ? 0 : 3, due: days, title: plan ? plan.title : `Tarefa: ${task.title}`,
+      detail: `${plan ? `O próximo é ${plan.next}. ` : ''}${due ? `Prazo operacional ${formatDate(due)}` : 'Sem prazo definido'}${task.assignee_name ? ` · responsável ${task.assignee_name}` : ' · responsável não definido'}.`, target: { type: 'task', id: task.id, ...(source ? { href: source.href, label: source.label } : {}) } });
   }
   if (!(detail.contacts || []).length) items.push({ kind: 'missing', rank: 4, title: 'Nenhum contato registrado', detail: 'Registre quem atende a empresa nesta instituição.', target: { type: 'contact' } });
   const due = (item) => (Number.isFinite(item.due) ? item.due : 9999);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { taskSource, inPlanOrder } from '../../../lib/finance/task-source.mjs';
+import { taskSource, inPlanOrder, groupPlanTasks } from '../../../lib/finance/task-source.mjs';
 import { MILESTONE_LABELS } from '../../../lib/finance/implementation.mjs';
 
 process.env.SUPABASE_URL = 'https://supabase.example.invalid';
@@ -22,6 +22,17 @@ test('marcos do mesmo plano e prazo seguem a ordem do plano sem deslocar as outr
   const mark = (n, position, plan = id(2), due_on = '2027-01-13') => ({ id: n, due_on, source: { kind: 'implementation', id: plan, position } });
   const rows = [mark('m7', 7), { id: 'a', due_on: '2027-01-13' }, mark('m4', 4), mark('outro', 1, id(9)), mark('m5', 5), mark('m1', 1, id(2), '2027-02-01')];
   assert.deepEqual(inPlanOrder(rows).map((row) => row.id), ['m4', 'a', 'm5', 'outro', 'm7', 'm1']);
+});
+
+test('marcos em aberto do mesmo plano viram uma pendência, com o próximo e o prazo mais próximo', () => {
+  const mark = (position, title, due_on) => ({ id: id(20 + position), title: `Implantação: ${title}`, status: 'open', due_on, source: { kind: 'implementation', id: id(2), item: id(30 + position), position } });
+  const measure = { id: id(40), title: 'Obrigação: DL/EBITDA', status: 'open', due_on: '2027-01-02', source: { kind: 'covenant', id: id(4) } };
+  const loose = { id: id(41), title: 'Arquivar', status: 'open' };
+  const out = groupPlanTasks([measure, mark(7, 'Validação', '2027-01-10'), loose, mark(4, 'Estabelecimentos', '2027-01-13')]);
+  assert.deepEqual(out.map((row) => [row.task.id, row.plan?.title ?? null]), [[measure.id, null], [id(24), 'Implantação: 2 marcos em aberto'], [loose.id, null]]);
+  assert.deepEqual({ ...out[1].plan, title: undefined }, { title: undefined, next: 'Estabelecimentos', due_on: '2027-01-10', label: 'Abrir o plano', href: `/finance/implementations.html?id=${id(2)}` });
+  // Um marco só continua sendo a tarefa dele, com o caminho direto ao marco.
+  assert.equal(groupPlanTasks([mark(8, 'Entrada em produção', null)])[0].plan, null);
 });
 
 test('origem é lida na organização, com o acesso de quem pede, e só para tarefa de contrato', async () => {

@@ -367,7 +367,7 @@ test('responsável do contrato e tarefa de contrato com contexto: qual contrato 
   const day = (offset) => { const d = new Date(); d.setDate(d.getDate() + offset); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   const contract = { ...CONTRACT_ROW, owner_id: 'u1', ends_on: day(80), review_from: day(-10), renewal_notice_days: 90 };
   const tasks = [
-    { id: 't1', title: 'Obrigação: Dívida líquida / EBITDA', due_on: day(-3), status: 'open', related_type: 'contract', related_id: CONTRACT },
+    { id: 't1', title: 'Obrigação: Dívida líquida / EBITDA', due_on: day(-3), status: 'open', related_type: 'contract', related_id: CONTRACT, source: { kind: 'covenant', id: '00000000-0000-4000-8000-0000000000fb' } },
     { id: 't2', title: 'Revisar renovação do contrato antes do aviso prévio', due_on: day(-10), status: 'done', related_type: 'contract', related_id: CONTRACT }
   ];
   await mockSession(page, { contracts: [contract], tasks });
@@ -387,6 +387,10 @@ test('responsável do contrato e tarefa de contrato com contexto: qual contrato 
   await page.goto('/finance/dashboard.html');
   const item = page.locator('.action-row', { hasText: 'Obrigação: Dívida líquida / EBITDA' });
   await expect(item).toContainText('Banco Carteira · Crédito · Vencida');
+  // Medição se registra no covenant: o painel leva até ela e não oferece concluir à mão.
+  await expect(item).toContainText('Registrar a medição');
+  await expect(item.getByRole('link', { name: /Obrigação: Dívida líquida/ })).toHaveAttribute('href', '/finance/covenants.html?id=00000000-0000-4000-8000-0000000000fb');
+  await expect(item.getByRole('button', { name: /^Concluir/ })).toHaveCount(0);
   await noHorizontalOverflow(page);
 });
 
