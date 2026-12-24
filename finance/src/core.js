@@ -146,6 +146,15 @@ export function todayIso() {
   const now = new Date();
   return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 }
+/**
+ * Dia de corte de "agora" nas leituras econômicas: o dia do registro, em UTC, como o servidor e o banco contam.
+ * Das 21h à meia-noite de Brasília ele já é o dia seguinte. Mandar o dia local nessa janela deixava de fora o que
+ * acabou de ser gravado e transformava a leitura de hoje em histórica (sem cronograma nem série atual).
+ * Prazo, atraso e data declarada continuam no dia da pessoa: todayIso().
+ */
+export const cutoffToday = () => new Date().toISOString().slice(0, 10);
+/** Diz a diferença quando ela existe, para a data do campo não parecer erro. */
+export const cutoffHint = (hint = '') => [hint, cutoffToday() === todayIso() ? '' : `A esta hora o dia de registro é ${formatDate(cutoffToday())} (horário universal).`].filter(Boolean).join(' ');
 /** Dias inteiros entre hoje e a data (negativo = passado). */
 export function daysUntil(value) {
   const date = parseDay(value);

@@ -4,7 +4,7 @@
 // empresa são enviadas como premissas; nada aqui é valor contratual ou ação.
 
 import { recordPage, recordAttrs } from '../../../lib/finance/record-links.mjs';
-import { el, icon, formatDate, formatDateTime, todayIso, textSpan } from '../core.js';
+import { el, icon, formatDate, formatDateTime, cutoffHint, cutoffToday, todayIso, textSpan } from '../core.js';
 import { card, button, toast, linkButton, field, emptyState, errorState, loading, onSubmit, mutedText, tabs } from '../ui.js';
 import { economicEntitySelect, loadEntities, entityName } from './entities.js';
 import { missionPanel } from './economic-missions.js';
@@ -73,7 +73,7 @@ export async function economicImpact(ctx) {
   }
 
   const entitySelect = economicEntitySelect(entities);
-  const asOf = input({ type: 'date', name: 'as_of', max: todayIso(), value: todayIso(), required: true });
+  const asOf = input({ type: 'date', name: 'as_of', max: cutoffToday(), value: cutoffToday(), required: true });
   const shock = input({ type: 'text', name: 'shock_pp', inputmode: 'decimal', value: DEFAULT_SHOCK, placeholder: 'Ex.: 1 ou 0,5' });
   const windowDays = input({ type: 'number', name: 'window_business_days', min: '5', max: '252', step: '1', value: String(DEFAULT_WINDOW) });
   const holidays = input({ type: 'text', name: 'holidays', value: 'nenhum', placeholder: 'nenhum, ou DD/MM/AAAA separadas por vírgula' });
@@ -82,7 +82,7 @@ export async function economicImpact(ctx) {
   // até 252 dias úteis). Nada é presumido: o texto fica visível e editável antes de calcular.
   const nationalHolidaysButton = button('Usar feriados bancários nacionais', { variant: 'ghost', size: 'sm', type: 'button', iconName: 'calendar' });
   nationalHolidaysButton.addEventListener('click', () => {
-    const cut = asOf.value || todayIso();
+    const cut = asOf.value || cutoffToday();
     const from = new Date(Date.parse(`${cut}T00:00:00Z`) - 400 * 86400000).toISOString().slice(0, 10);
     holidays.value = mergeHolidays(holidays.value, nationalBankHolidaysBetween(from, cut));
     holidays.focus();
@@ -92,7 +92,7 @@ export async function economicImpact(ctx) {
   // O recorte vale para todas as análises da página: entidade, corte, janela e feriados são declarados uma vez só.
   const scopeBar = el('section', { class: 'card scenario-scope', 'aria-label': 'Recorte da análise' }, [
     field({ label: 'Entidade', control: entitySelect, required: true }),
-    field({ label: 'Data de corte', control: asOf, required: true, hint: 'Até hoje. Usa só o que se sabia nesta data.' }),
+    field({ label: 'Data de corte', control: asOf, required: true, hint: cutoffHint('Até hoje. Usa só o que se sabia nesta data.') }),
     field({ label: 'Janela de referência (dias úteis)', control: windowDays, hint: 'De 5 a 252 dias úteis.' }),
     el('div', { class: 'scenario-holidays' }, [field({ label: 'Feriados da janela', control: holidays, hint: 'Feriado não declarado não é presumido.' }), nationalHolidaysButton])
   ]);

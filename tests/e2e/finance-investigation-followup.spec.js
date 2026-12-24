@@ -1,0 +1,156 @@
+import { test, expect } from '@playwright/test';
+import { buildDataQuality } from '../../lib/finance/data-quality.mjs';
+import { nextSteps } from '../../lib/api/domains/finance-economic-investigations.mjs';
+
+// Da lacuna à reavaliação: completar o dado na investigação, refazer só o que ele afeta e continuar com corte novo.
+// API simulada com estado; o plano (`nextSteps`) e a qualidade dos dados são os do servidor. Dados sintéticos.
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const ORG = id(1), ENT = id(2), LINHA = id(11), OK = id(12), INV = id(70), NEW = id(71);
+const RAW = /[0-9a-f]{8}-[0-9a-f]{4}-|\d{4}-\d{2}-\d{2}|undefined|null|NaN|balance_recorded|debt_service|get_[a-z]+/;
+const TODAY = new Date().toISOString().slice(0, 10);
+
+async function setup(page, { role = 'finance_manager', asOf = TODAY, failPlan = false } = {}) {
+  const calls = [];
+  const state = { balance: false, at: null, day: asOf, clock: 0, rows: new Map() };
+  const tick = () => new Date(Date.parse(`${state.day}T12:00:00Z`) + (state.clock += 1) * 60000).toISOString();
+  const open = (key, more = {}) => state.rows.set(key, { info: { id: key, organization_id: ORG, legal_entity_id: ENT, objective_kind: 'debt_service', title: 'Compromissos do ano', as_of: asOf, state: 'open', version: 1, premises: {}, premises_version: 1, created_at: tick(), updated_at: tick(), supersedes_id: null, ...more }, steps: [] });
+  const run = (row, tool, args = {}) => {
+    const full = state.balance;
+    const plan = tool === 'plan_investigation';
+    row.steps.push({ id: id(200 + row.steps.length), seq: row.steps.length + 1, tool, args, as_of: row.info.as_of, premises_version: 1, status: 'ok', coverage: plan || full ? 'complete' : 'partial', coverage_gaps: plan || full ? [] : ['1 operação sem saldo conhecido'],
+      methodologies: [], sources: [], executed_at: tick(), result_hash: 'a'.repeat(64),
+      result: { blocks: [{ type: 'metrics', title: plan ? 'Plano' : 'Serviço da dívida', items: [{ label: 'Principal pago', value: plan ? '1' : full ? 'R$ 9.000.000,00' : 'R$ 8.000.000,00' }] }],
+        data: plan ? { steps: [{ n: 1, tool: 'get_debt_service', competence: 'Serviço', why: 'Parcelas previstas', ready: true, status: 'available' }] } : {} } });
+    row.info.version += 1;
+  };
+  open(INV); run(state.rows.get(INV), 'plan_investigation', { goal: 'debt_service' }); run(state.rows.get(INV), 'get_debt_service');
+  const detail = ({ info, steps }) => ({ entity: 'Matriz', investigation: info, steps, events: [], missions: [], next: nextSteps(info, steps), tools: {},
+    continues: info.supersedes_id ? state.rows.get(info.supersedes_id).info : null, continued_by: [...state.rows.values()].find((r) => r.info.supersedes_id === info.id)?.info ?? null,
+    freshness: { unchecked: [], after_cutoff: state.at && state.at > `${info.as_of}T23:59:59.999Z` ? ['balance_recorded'] : [], steps: steps.map((s) => { const after = state.at && state.at > s.executed_at ? ['balance_recorded'] : []; return { seq: s.seq, premises_changed: false, records_after_step: after, possibly_stale: after.length > 0 }; }) } });
+  const facilities = [LINHA, OK].map((fid) => ({ id: fid, name: fid === OK ? 'Equipamentos' : 'Linha sem saldo', provider_id: 'p1', provider_name: 'Banco Carteira', kind: 'term_loan', currency: 'BRL', indexer: 'cdi', spread_pct_year: 2.1, status: 'active', source: 'declared', legal_entity_id: ENT, contract_id: id(30), maturity_on: '2028-03-18', verified_at: `${TODAY}T01:00:00Z`, review_after_days: 90 }));
+  const quality = () => buildDataQuality({ today: TODAY, facilities, payments: [], history: null, covenants: [], contracts: [], guarantees: [], sources: [],
+    structure: { ladder_status: 'available', operations: facilities.map((f) => { const known = f.id === OK || state.balance; return { facility_id: f.id, operation: f.name, legal_entity_id: ENT, entity: 'Matriz', institution: 'Banco Carteira', contract_id: id(30), contract_version: 1, currency: 'BRL', indexer: 'cdi', indexer_label: 'CDI', outstanding: known ? '1000.00' : null, balance_state: known ? 'known' : 'missing', balance_as_of: known ? `${TODAY}T01:00:00Z` : null, maturity_on: f.maturity_on, schedule_state: known ? 'declared' : 'no_balance' }; }) } });
+  await page.route('**/api/finance/**', async (route) => {
+    const request = route.request(), url = new URL(request.url()), path = url.pathname.replace('/api/finance/', ''), body = request.postData() ? JSON.parse(request.postData()) : null;
+    if (request.method() !== 'GET') calls.push({ path, body });
+    const json = (payload, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ ok: status < 400, ...payload }) });
+    if (path === 'organizations') return json({ rows: [{ id: ORG, kind: 'BUYER', legal_name: 'Grupo Vitta' }] });
+    if (path === 'overview') return json({ organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo Vitta' }, profile: [], tasks: [], rfqs: [], providers: [], contracts: [], page: { limit: 100, has_more: {} } });
+    if (path === 'members') return json({ rows: [{ user_id: 'u1', role, display_name: 'Paula Nogueira' }], viewer_id: 'u1' });
+    if (path === 'entities') return json({ rows: [{ id: ENT, legal_name: 'Matriz', status: 'active' }], scope: 'group', can_admin: false });
+    if (path === 'data-quality') return json(quality());
+    if (path === 'portfolio') return json({ facilities, balances: [], guarantees: [], views: {} });
+    if (path === 'facility-balances') { state.balance = true; state.day = TODAY; state.at = tick(); return json({ id: id(99) }, 201); }
+    const sub = path.replace(/^economic-investigations\/?/, '');
+    if (!path.startsWith('economic-investigations')) return json({ rows: [] });
+    if (request.method() === 'GET') { const wanted = url.searchParams.get('investigation_id'); return json(wanted ? detail(state.rows.get(wanted)) : { investigations: [...state.rows.values()].map((r) => r.info), objective_kinds: ['debt_service'] }); }
+    const row = state.rows.get(body.investigation_id);
+    if (sub === 'steps') { if (failPlan && row.steps.length >= 2) return json({ error: 'Fonte indisponível. Tente novamente.', code: 'upstream_unavailable' }, 502); run(row, body.tool, body.args); return json({ version: row.info.version, step: { tool: body.tool, status: 'ok' } }, 201); }
+    if (sub === 'transition') { row.info.state = 'consolidated'; row.info.version += 1; row.info.consolidation = { ok: 2, steps: 2 }; return json({ investigation: row.info }); }
+    if (sub === 'create') { open(NEW, { as_of: TODAY, supersedes_id: body.supersedes_id }); return json({ created: true, investigation: state.rows.get(NEW).info }, 201); }
+    return json({ error: 'x' }, 404);
+  });
+  await page.goto(`/finance/investigations.html?entidade=${ENT}&investigacao=${INV}`);
+  return { calls, state, trail: page.getByTestId('resolution-trail'), panel: page.getByTestId('investigation-gaps') };
+}
+async function registerBalance(page, panel) {
+  await panel.getByRole('button', { name: 'Registrar saldo: Linha sem saldo, saldo' }).click();
+  const dialog = page.locator('dialog.drawer');
+  await dialog.getByLabel('Saldo devedor').fill('1000');
+  await dialog.getByRole('button', { name: 'Registrar fotografia' }).click();
+}
+const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+test('completar o dado na investigação, refazer só a análise afetada e ver antes e depois', async ({ page }) => {
+  const { calls, trail, panel } = await setup(page);
+  await expect(trail.getByRole('heading')).toHaveText('Análises feitas, com lacunas');
+  await trail.getByRole('button', { name: 'Completar dados' }).click();
+  await expect(panel).toContainText('1 operação desta entidade tem dado que falta');
+  await expect(panel).toContainText('Fica fora da dívida total, da concentração e dos cenários.');
+  await expect(panel).not.toContainText('Equipamentos');
+  expect(await overflow(page)).toBeLessThanOrEqual(1);
+  expect(await panel.innerText()).not.toMatch(RAW);
+  await registerBalance(page, panel);
+  // Gravar relê a investigação no lugar: nada volta à lista, e a próxima ação passa a ser refazer.
+  await expect(trail.getByRole('heading')).toHaveText('Há registro novo para usar');
+  await expect(trail).toContainText('1 análise foi feita antes de registros novos (saldo).');
+  calls.length = 0;
+  await trail.getByRole('button', { name: 'Refazer a análise' }).click();
+  const redone = page.getByTestId('step-redone');
+  await expect(redone).toContainText('Antes, na etapa 2');
+  await expect(redone).toContainText('Principal pago: R$ 8.000.000,00 · 1 lacuna');
+  await expect(redone).toContainText('Principal pago: R$ 9.000.000,00 · sem lacuna');
+  expect(calls.map((c) => [c.body.tool, c.body.args])).toEqual([['plan_investigation', { goal: 'debt_service' }], ['get_debt_service', {}]]);
+  await expect(trail.getByRole('heading')).toHaveText('Pronta para concluir');
+  await expect(panel).toHaveCount(0);
+  expect(await page.locator('#main').innerText()).not.toMatch(RAW);
+});
+
+test('registro depois do corte: consolida, abre a continuação com corte de hoje e liga as duas', async ({ page }) => {
+  const past = new Date(Date.now() - 8 * 86400000).toISOString().slice(0, 10);
+  const { calls, trail, panel } = await setup(page, { asOf: past });
+  await trail.getByRole('button', { name: 'Completar dados' }).click();
+  await registerBalance(page, panel);
+  await expect(trail.getByRole('heading')).toHaveText('Os registros novos ficam fora deste corte');
+  await expect(trail.getByRole('button', { name: /Refazer/ })).toHaveCount(0);
+  calls.length = 0;
+  await trail.getByRole('button', { name: 'Continuar com corte de hoje' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Continuar com corte de hoje' });
+  await expect(dialog).toContainText('deixa de aceitar etapas');
+  await dialog.getByRole('button', { name: 'Consolidar e continuar' }).click();
+  await expect(page.locator('.inv-chain')).toContainText('Continua');
+  await expect(trail.getByRole('heading')).toHaveText('Pronta para concluir');
+  expect(calls.map((c) => c.path.split('/')[1])).toEqual(['transition', 'create', 'steps', 'steps']);
+  expect(calls[1].body).toMatchObject({ supersedes_id: INV, objective_kind: 'debt_service', title: 'Compromissos do ano' });
+  expect(calls[1].body.as_of, 'o corte é o dia do servidor').toBeUndefined();
+  await expect(page).toHaveURL(new RegExp(`investigacao=${NEW}`));
+  // A anterior continua consolidada, com o caminho para a continuação.
+  await page.locator('.inv-chain').getByRole('button').click();
+  await expect(page.locator('.inv-chain')).toContainText('Continuada em');
+  await expect(trail.getByRole('heading')).toHaveText('Consolidada');
+});
+
+test('falha ao refazer para na primeira e conserva o que já estava gravado', async ({ page }) => {
+  const { calls, trail, panel } = await setup(page, { failPlan: true });
+  await trail.getByRole('button', { name: 'Completar dados' }).click();
+  await registerBalance(page, panel);
+  calls.length = 0;
+  await trail.getByRole('button', { name: 'Refazer a análise' }).click();
+  await expect(page.getByText(/Execução parada na primeira falha/)).toBeVisible();
+  expect(calls).toHaveLength(1);
+  await expect(trail.getByRole('heading')).toHaveText('Há registro novo para usar');
+  await expect(page.locator('.inv-result')).toContainText('R$ 8.000.000,00');
+});
+
+test('quem só consulta vê o que falta, sem formulário; recarregar mantém a investigação aberta', async ({ page }) => {
+  const { trail, panel } = await setup(page, { role: 'viewer' });
+  await trail.getByRole('button', { name: 'Completar dados' }).click();
+  await expect(panel).toContainText('Nenhum saldo registrado.');
+  await expect(panel.getByRole('button', { name: /Registrar/ })).toHaveCount(0);
+  await expect(panel).toContainText('Sua conta consulta estes registros, sem alterar.');
+  await page.getByRole('button', { name: 'Voltar à lista' }).click();
+  await page.getByRole('button', { name: 'Compromissos do ano' }).click();
+  await expect(page).toHaveURL(new RegExp(`investigacao=${INV}`));
+  await page.reload();
+  await expect(trail).toBeVisible();
+});
+
+// O corte de "agora" é o dia do registro (UTC). À noite no Brasil ele já é o dia seguinte: com o dia local, o que foi
+// gravado naquela noite ficaria fora e o servidor trataria a leitura de hoje como histórica.
+test.describe('corte de agora à noite em Brasília', () => {
+  test.use({ timezoneId: 'America/Sao_Paulo' });
+  const pages = ['investigations', 'economic-center', 'economic-impact', 'twin', 'executive-report'];
+  for (const [when, now, cut, told] of [['22h30', '2026-12-24T01:30:00Z', '2026-12-24', true], ['15h', '2026-12-23T18:00:00Z', '2026-12-23', false]]) {
+    test(`às ${when} as telas econômicas abrem no dia do registro${told ? ' e dizem por quê' : ''}`, async ({ page }) => {
+      await page.clock.setFixedTime(new Date(now));
+      await setup(page);
+      for (const name of pages) {
+        await page.goto(`/finance/${name}.html?entidade=${ENT}`);
+        const field = page.getByLabel('Data de corte').first();
+        await expect(field, name).toHaveValue(cut);
+        await expect(field, name).toHaveAttribute('max', cut);
+        await expect(page.getByText('A esta hora o dia de registro é 24 de dez de 2026 (horário universal).'), name).toHaveCount(told ? 1 : 0);
+      }
+    });
+  }
+});

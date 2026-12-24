@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openFilters } from './helpers/list-filters.js';
 import { pagedRfqs } from './helpers/rfq-pages.js';
 import { EXTERNAL_PROPOSAL_NOTICE } from '../../lib/finance/external-proposals.mjs';
 import { buildComparison } from '../../lib/finance/comparison.mjs';
@@ -126,6 +127,7 @@ test('lista de solicitações: próximo passo canônico, de quem é a vez e filt
   await expect(row(RFQ)).toContainText('Instituições');
   await expect(row(LATE)).toContainText('Prazo encerrado: encerrar a coleta e avaliar');
   await expect(row(LATE)).toContainText('Empresa');
+  await openFilters(page);
   const filter = page.getByLabel('Filtrar por de quem é a vez');
   await filter.selectOption('company');
   await expect(row(RFQ)).toBeHidden();

@@ -5,7 +5,7 @@
 // Investigação não autoriza operação: decisão material continua humana, no fluxo de missões.
 
 import { attrsForHref } from '../../../lib/finance/record-links.mjs';
-import { el, icon, formatDate, formatDateTime, plural, textSpan } from '../core.js';
+import { el, icon, formatDate, formatDateTime, plural, textSpan, cutoffToday } from '../core.js';
 import { card, button, linkButton, field, emptyState, errorState, loading, tag, confirmDialog, promptDialog, toast, toastError, mutedText, menu, tabs } from '../ui.js';
 import { renderBlock, basisTag } from './economic-blocks.js';
 import {
@@ -14,6 +14,7 @@ import {
 } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { investigationTrail } from '../../../lib/finance/resolution-trail.mjs';
 import { trailNode } from './resolution-trail.js';
+import { investigationFollowUp, previousExecution } from '../../../lib/finance/investigation-followup.mjs';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { hasParamForm } from '../../../lib/finance/economic-investigation-params.mjs';
 import { paramFields } from './economic-param-form.js';
@@ -29,9 +30,10 @@ const cap = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 /**
  * @param ctx contexto do portal (api/send)
  * @param scope () => ({ organization_id, legal_entity_id, as_of }) lido dos controles da Central
+ * @param onShow (investigação aberta | null) => página própria: guarda no endereço o que está à vista
  * @param declared () => premissas declaradas da conversa atual (mesmo formato de `declared` do agente); null fora da conversa
  */
-export function investigationsPanel({ ctx, scope, declared }) {
+export function investigationsPanel({ ctx, scope, declared, onShow = () => {} }) {
   const root = el('section', { class: 'eco-investigations', 'aria-label': 'Investigações salvas' });
   let detail = null;
   let seq = 0;
@@ -41,6 +43,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
   // ───────── Lista ─────────
   async function showList() {
     detail = null;
+    onShow(null);
     const mine = ++seq;
     root.replaceChildren(card({ title: 'Investigações salvas', body: [loading('Carregando as investigações…')] }));
     try {
@@ -105,12 +108,14 @@ export function investigationsPanel({ ctx, scope, declared }) {
   // ───────── Detalhe ─────────
   async function openInvestigation(id) {
     const mine = ++seq;
-    root.replaceChildren(card({ title: 'Investigação', body: [loading('Carregando a investigação…')] }));
+    // Releitura da mesma investigação (etapa gravada, dado completado): o que está à vista fica até a resposta chegar.
+    if (detail?.investigation.id !== id) root.replaceChildren(card({ title: 'Investigação', body: [loading('Carregando a investigação…')] }));
     try {
       const result = await ctx.api(`${RESOURCE}?${params({ investigation_id: id })}`);
       if (mine !== seq) return;
       detail = result;
       renderDetail();
+      onShow(result.investigation);
     } catch (error) {
       if (mine !== seq) return;
       root.replaceChildren(errorState({ title: 'Não foi possível carregar a investigação', error, onRetry: () => openInvestigation(id) }));
@@ -125,7 +130,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
     let result = null;
     try { result = await ctx.api(`${RESOURCE}?${params({ investigation_id: id })}`); } catch { result = null; }
     if (mine !== seq) return;
-    if (result?.investigation?.legal_entity_id === entity) { detail = result; renderDetail(); return; }
+    if (result?.investigation?.legal_entity_id === entity) { detail = result; renderDetail(); onShow(result.investigation); return; }
     await showList();
     root.prepend(el('p', { class: 'callout callout-warning compact', 'data-testid': 'investigation-link-unavailable' }, [icon('alert', { size: 14 }),
       textSpan('A investigação do link não está disponível para esta entidade na sua conta.')]));
@@ -162,6 +167,25 @@ export function investigationsPanel({ ctx, scope, declared }) {
       if (!ok) return;
     }
     await write('transition', { version: info.version, action }, action === 'consolidate' ? 'Investigação consolidada.' : action === 'pause' ? 'Investigação interrompida.' : 'Investigação retomada.');
+  }
+
+  const canStart = () => ctx.can('edit_profile') || canPropose(ctx.viewer?.role);
+  let continueKey = null;
+  /** O banco só liga a continuação a uma investigação consolidada; por isso esta é fechada antes, com aviso. */
+  async function continueToday() {
+    const info = detail.investigation;
+    const closing = info.state !== 'consolidated';
+    const ok = await confirmDialog({ title: 'Continuar com corte de hoje', description: `${closing ? `Esta investigação é consolidada com o corte de ${formatDate(info.as_of)} e deixa de aceitar etapas. ` : ''}A continuação abre com o mesmo objetivo e as mesmas premissas, e lê o que está registrado hoje.`, confirmLabel: closing ? 'Consolidar e continuar' : 'Abrir continuação' });
+    if (!ok) return;
+    if (closing && !(await write('transition', { version: info.version, action: 'consolidate' }))) return;
+    if (continueKey?.from !== info.id) continueKey = { from: info.id, key: crypto.randomUUID() };
+    try {
+      // Sem data: o corte é o dia do servidor, o mesmo que decide quais registros entram.
+      const created = await ctx.send(`${RESOURCE}/create`, { organization_id: scope().organization_id, legal_entity_id: info.legal_entity_id, objective_kind: info.objective_kind,
+        title: info.title, premises: info.premises ?? {}, supersedes_id: info.id, request_key: continueKey.key });
+      await openInvestigation(created.investigation.id);
+      if (detail?.investigation.id === created.investigation.id && !detail.steps.length && await runTool('plan_investigation', planArgs(info.objective_kind))) await runAvailable();
+    } catch (error) { toastError(error); }
   }
 
   async function adoptPremises() {
@@ -213,6 +237,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
         const rows = (list.investigations || []).filter((r) => r.id !== info.id && r.state !== 'cancelled');
         investigation.replaceChildren(...rows.map((r) => el('option', { value: r.id, text: `${r.title} · ${formatDate(r.as_of)}` })));
         if (!rows.length) { result.replaceChildren(mutedText('Não há outra investigação disponível nesta entidade.')); return; }
+        if (detail?.continues && rows.some((r) => r.id === detail.continues.id)) investigation.value = detail.continues.id;
         await loadTarget();
       } catch (error) { result.replaceChildren(errorState({ title: 'Não foi possível carregar a comparação', error })); }
     };
@@ -266,6 +291,23 @@ export function investigationsPanel({ ctx, scope, declared }) {
       el('div', {}, lines.map((line) => el('p', { class: 'small', text: line })))])] : [];
   }
 
+  // Continuação: a investigação anterior fica consolidada, com o corte dela; esta relê tudo com o corte novo.
+  function chainBlock() {
+    const line = (text, row) => el('p', { class: 'small inv-chain' }, [icon('layers', { size: 14 }), textSpan(text), button(`${row.title}, corte em ${formatDate(row.as_of)}`, { variant: 'ghost', size: 'sm', onClick: () => openInvestigation(row.id) })]);
+    return [detail.continues ? line('Continua ', detail.continues) : null, detail.continued_by ? line('Continuada em ', detail.continued_by) : null].filter(Boolean);
+  }
+
+  /** Aberto pela pessoa e mantido enquanto ela registra; guarda a investigação para não reabrir em outra. */
+  let filling = null;
+  let gapsModule = null;
+  function gapsSlot(info, steps) {
+    const slot = el('div', {}, loading('Conferindo os registros…'));
+    const gaps = [...new Set(steps.flatMap((step) => step.coverage_gaps ?? []))];
+    (gapsModule ??= import('./investigation-gaps.js')).then(({ investigationGaps }) => { slot.replaceWith(investigationGaps(ctx, { info, gaps, onSaved: () => reload(), onClose: () => { filling = null; renderDetail(); } })); })
+      .catch((error) => { gapsModule = null; slot.replaceChildren(errorState({ title: 'Não foi possível abrir os dados que faltam', error })); });
+    return slot;
+  }
+
   function renderDetail() {
     const { investigation: info, steps, freshness, next } = detail;
     const [stateText, stateTone] = stateLabel(info.state);
@@ -273,7 +315,8 @@ export function investigationsPanel({ ctx, scope, declared }) {
     const staleOf = new Map((freshness?.steps || []).map((s) => [s.seq, s]));
     const unchecked = uncheckedText(freshness);
 
-    const trail = investigationTrail({ investigation: info, steps, next, missions: detail.missions, viewer: ctx.viewer, format: { money: brl, date: formatDate } });
+    const followUp = investigationFollowUp({ investigation: info, steps, next, freshness });
+    const trail = investigationTrail({ investigation: info, steps, next, missions: detail.missions, viewer: ctx.viewer, followUp, format: { money: brl, date: formatDate } });
     if (runner) trail.headline = { ...trail.headline, tone: 'accent', title: 'Executando as análises', text: runProgressText(runner), action: 'stop' };
     const allowed = actionsFor(info.state, { hasResult });
     const headline = trail.headline.action;
@@ -285,7 +328,9 @@ export function investigationsPanel({ ctx, scope, declared }) {
         : headline === 'run' ? button('Executar análises disponíveis', { ...primary, onClick: () => runAvailable() })
         : headline === 'stop' ? button('Parar depois desta', { onClick: (event) => { runner.stop = true; event.currentTarget.disabled = true; root.querySelector('.trail-now p').textContent = 'Parando depois da etapa em andamento…'; } })
         : headline === 'input' ? button('Informar valores', { ...primary, onClick: () => openAnalysis(trail.headline.tool, 'form') })
-        : headline === 'data' ? linkButton('Completar dados', ctx.href(`/finance/twin.html?entidade=${encodeURIComponent(info.legal_entity_id)}#cobertura`), primary)
+        : headline === 'redo' ? button(followUp.analyses.length === 1 ? 'Refazer a análise' : `Refazer ${followUp.analyses.length} análises`, { ...primary, iconName: 'refresh', onClick: () => runAvailable(followUp) })
+        : headline === 'continue' ? button('Continuar com corte de hoje', { ...primary, iconName: 'arrowRight', onClick: continueToday })
+        : headline === 'data' ? button('Completar dados', { ...primary, attrs: { 'aria-expanded': String(filling === info.id) }, onClick: () => { filling = filling === info.id ? null : info.id; renderDetail(); root.querySelector('[data-testid="investigation-gaps"]')?.focus(); } })
         : headline === 'mission' ? linkButton('Abrir missão', ctx.href(missionHref(trail.headline.mission) ?? '/finance/missions.html'), primary) : null,
       mission && !trail.headline.mission ? button('Propor missão', { variant: headline === 'consolidate' ? 'primary' : 'secondary', iconName: 'flag', onClick: () => openAnalysis(mission.tool, 'mission', mission.seq) }) : null,
       !runner && allowed.includes('consolidate') ? button(ACTION_LABEL.consolidate, { variant: headline === 'consolidate' && !mission ? 'primary' : 'secondary', onClick: () => transition('consolidate') }) : null
@@ -293,6 +338,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
     const premises = info.state === 'open' && declared !== null;
     const more = [
       allowed.includes('pause') ? { label: ACTION_LABEL.pause, icon: 'clock', onClick: () => transition('pause') } : null,
+      info.as_of < cutoffToday() && hasResult && ['open', 'paused', 'consolidated'].includes(info.state) && !detail.continued_by && canStart() ? { label: 'Continuar com corte de hoje', icon: 'arrowRight', onClick: continueToday } : null,
       premises ? { label: 'Usar premissas da conversa', icon: 'edit', onClick: adoptPremises } : null,
       allowed.includes('cancel') ? { label: ACTION_LABEL.cancel, icon: 'x', danger: true, onClick: () => transition('cancel') } : null
     ].filter(Boolean);
@@ -305,6 +351,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
         info.state === 'consolidated' && info.consolidation ? el('p', { class: 'callout callout-info compact' }, [icon('info', { size: 14 }), textSpan(`Consolidada: ${consolidationText(info.consolidation)} Resumo do registro, não recomendação.`)]) : null,
         unchecked ? mutedText(unchecked) : null,
         ...originBlock(info),
+        ...chainBlock(),
         el('div', { class: 'inv-links' }, [
           ...(info.state !== 'cancelled' && steps.some((step) => SCENARIO_TOOLS.includes(step.tool)) ? [linkButton('Reabrir em Cenários', ctx.href(reopenScenarioHref(info)), { variant: 'secondary' })] : []),
           exportLink(), ...(info.state === 'consolidated' ? cfoLinks(info.id) : [])])
@@ -323,7 +370,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
     pane = tabs(items, { label: 'Partes da investigação', initial: items.some((i) => i.id === tab) ? tab : 'analises', onChange: (id) => { tab = id; } });
     root.replaceChildren(
       el('div', { class: 'inv-back' }, [button('Voltar à lista', { variant: 'ghost', size: 'sm', iconName: 'chevronLeft', onClick: showList })]),
-      headCard, pane.node);
+      headCard, ...(filling === info.id && info.state === 'open' ? [gapsSlot(info, steps)] : []), pane.node);
   }
 
   let pane = null;
@@ -449,19 +496,23 @@ export function investigationsPanel({ ctx, scope, declared }) {
   // Não executa etapa que precisa de valores, que já tem resultado nesta versão nem que aguarda dependência.
   // Interromper mantém o que já foi gravado; a retomada parte do que falta.
   let runner = null;
-  async function runAvailable() {
+  // `followUp`: refaz primeiro o plano e as análises feitas antes de registros novos, com os parâmetros que cada uma já
+  // tinha; depois segue para o que o plano novo liberou. O resultado anterior continua gravado.
+  async function runAvailable(followUp = null) {
     if (runner) return;
     const id = detail.investigation.id;
+    const redo = followUp ? [{ tool: 'plan_investigation', args: followUp.plan }, ...followUp.analyses] : [];
     runner = { stop: false, done: 0, failed: 0, attempted: new Set(), currentLabel: null };
-    const limit = 12;
+    const limit = 12 + redo.length;
+    filling = null;
     try {
-      while (!runner.stop && runner.attempted.size < limit && detail?.investigation.id === id && detail.investigation.state === 'open') {
-        const step = eligibleToRun(detail.next).find((s) => !runner.attempted.has(s.tool));
+      while (!runner.stop && runner.done < limit && detail?.investigation.id === id && detail.investigation.state === 'open') {
+        const step = redo.shift() ?? eligibleToRun(detail.next).find((s) => !runner.attempted.has(s.tool));
         if (!step) break;
         runner.attempted.add(step.tool);
         runner.currentLabel = toolLabel(step.tool);
         renderDetail();
-        const result = await write('steps', { version: detail.investigation.version, tool: step.tool, args: {} });
+        const result = await write('steps', { version: detail.investigation.version, tool: step.tool, args: followUp ? step.args ?? {} : {} });
         if (result) { runner.done += 1; continue; }
         // Falha intermediária (sessão, limite de uso, rede, conflito): a gravação pode ter ocorrido antes da resposta
         // se perder. Reconcilia pelo servidor e para; repetir fica para a pessoa, depois de ver o estado real.
@@ -581,11 +632,22 @@ export function investigationsPanel({ ctx, scope, declared }) {
     slot.replaceChildren(form);
   }
 
+  /** Antes e depois de refazer: repete o primeiro número e as lacunas que cada execução gravou, sem calcular diferença. */
+  function redoneNote(before, step) {
+    const [was, is] = [firstFigure(before), firstFigure(step)];
+    const gaps = (s) => ((s.coverage_gaps ?? []).length ? plural(s.coverage_gaps.length, 'lacuna', 'lacunas') : 'sem lacuna');
+    return el('dl', { class: 'inv-redone', 'data-testid': 'step-redone' }, [
+      el('div', {}, [el('dt', { text: `Antes, na etapa ${before.seq}` }), el('dd', { text: [was, gaps(before)].filter(Boolean).join(' · ') })]),
+      el('div', {}, [el('dt', { text: 'Agora' }), el('dd', { text: [is, gaps(step)].filter(Boolean).join(' · ') })])
+    ]);
+  }
+
   function stepArticle(step, signal, info) {
     const missionSlot = el('div', { class: 'eco-mission-slot' });
     const stale = freshnessText(signal);
     const slot = el('div', { class: 'eco-verify', 'aria-live': 'polite' });
     const blocks = (step.result?.blocks || []).map(renderBlock).filter(Boolean);
+    const before = step.status === 'ok' && step.tool !== 'plan_investigation' ? previousExecution(detail.steps, step) : null;
     const evidence = el('details', { class: 'eco-details' }, [
       el('summary', { text: 'Evidência desta etapa' }),
       el('dl', { class: 'eco-metrics' }, [
@@ -601,6 +663,7 @@ export function investigationsPanel({ ctx, scope, declared }) {
       mutedText(`Etapa ${step.seq}, executada em ${formatDateTime(step.executed_at)}.`),
       step.status === 'error' ? el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan('A etapa não foi concluída e não gerou resultado. Nada foi estimado no lugar.')]) : null,
       stale ? el('p', { class: 'callout callout-warning compact' }, [icon('clock', { size: 14 }), textSpan(stale)]) : null,
+      before ? redoneNote(before, step) : null,
       ...(step.coverage_gaps || []).length ? [el('div', { class: 'eco-gaps' }, [el('strong', { text: 'Lacunas de cobertura' }), el('ul', { class: 'impact-list', role: 'list' }, step.coverage_gaps.map((gap) => el('li', { text: gapText(gap) })))])] : [],
       ...blocks,
       evidence,
@@ -676,7 +739,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
  */
 export async function economicInvestigationsPage(ctx) {
   const { economicEntitySelect, loadEntities } = await import('./entities.js');
-  const { todayIso } = await import('../core.js');
+  const { cutoffHint, cutoffToday } = await import('../core.js');
   const entities = await loadEntities(ctx);
   ctx.header({ title: 'Investigações econômicas', subtitle: 'Cada investigação guarda objetivo, premissas, etapas executadas pelo servidor, fontes, lacunas e as missões que originou. Nada é decidido por ela.' });
   const root = el('div', { class: 'stack' });
@@ -685,14 +748,24 @@ export async function economicInvestigationsPage(ctx) {
     return root;
   }
   const entitySelect = economicEntitySelect(entities);
-  const asOf = el('input', { class: 'input', type: 'date', name: 'as_of', max: todayIso(), value: todayIso() });
+  const asOf = el('input', { class: 'input', type: 'date', name: 'as_of', max: cutoffToday(), value: cutoffToday() });
   const scope = () => ({ organization_id: ctx.organization.id, legal_entity_id: entitySelect.value, as_of: asOf.value });
-  const panel = investigationsPanel({ ctx, scope, declared: null });
+  const filters = el('div', { class: 'eco-scope' }, [field({ label: 'Entidade', control: entitySelect }), field({ label: 'Data de corte', control: asOf, hint: cutoffHint('Novas investigações usam só o que se sabia nesta data.') })]);
+  const hint = el('p', { class: 'muted' }, [textSpan('Para perguntar em linguagem natural, use a '), el('a', { href: ctx.href('/finance/economic-center.html'), text: 'Central econômica' }), textSpan('. Para simular choques, use '), el('a', { href: ctx.href('/finance/economic-impact.html'), text: 'Cenários' }), textSpan('.')]);
+  // O endereço acompanha a investigação aberta: recarregar, voltar de outra tela ou enviar o link leva ao mesmo lugar.
+  const onShow = (info) => {
+    // Entidade e data são de quem começa uma investigação; a aberta tem as dela, no próprio cartão.
+    for (const node of [filters, hint]) node.hidden = Boolean(info);
+    const url = new URL(location.href);
+    if (info) { url.searchParams.set('entidade', info.legal_entity_id); url.searchParams.set('investigacao', info.id); } else url.searchParams.delete('investigacao');
+    if (url.href !== location.href) history.replaceState(null, '', url.pathname + url.search + url.hash);
+  };
+  const panel = investigationsPanel({ ctx, scope, declared: null, onShow });
   const entry = new URLSearchParams(location.search);
   const wantedEntity = entry.get('entidade');
   if (wantedEntity && [...entitySelect.options].some((o) => o.value === wantedEntity)) entitySelect.value = wantedEntity;
   const wantedDay = entry.get('corte');
-  if (/^\d{4}-\d{2}-\d{2}$/.test(wantedDay ?? '') && wantedDay <= todayIso()) asOf.value = wantedDay;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(wantedDay ?? '') && wantedDay <= cutoffToday()) asOf.value = wantedDay;
   // Partida vinda do Twin, de um cenário ou de um sinal: só prepara. Criar é um clique, com entidade e data à vista.
   const journey = journeyById(entry.get('iniciar'));
   const start = journey ? card({ title: `Nova investigação: ${journey.title}`, subtitle: 'Confira a entidade e a data acima. O servidor monta o plano; as etapas ficam guardadas.', body: [
@@ -702,9 +775,7 @@ export async function economicInvestigationsPage(ctx) {
   if (start) start.dataset.testid = 'investigation-start';
   entitySelect.addEventListener('change', () => panel.refresh());
   asOf.addEventListener('change', () => { if (!panel.showing()) panel.refresh(); });
-  root.append(
-    el('div', { class: 'eco-scope' }, [field({ label: 'Entidade', control: entitySelect }), field({ label: 'Data de corte', control: asOf, hint: 'Novas investigações usam só o que se sabia nesta data.' })]),
-    el('p', { class: 'muted' }, [textSpan('Para perguntar em linguagem natural, use a '), el('a', { href: ctx.href('/finance/economic-center.html'), text: 'Central econômica' }), textSpan('. Para simular choques, use '), el('a', { href: ctx.href('/finance/economic-impact.html'), text: 'Cenários' }), textSpan('.')]),
+  root.append(filters, hint,
     ...(start ? [start] : []),
     panel.node
   );

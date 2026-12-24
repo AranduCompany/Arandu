@@ -1,7 +1,7 @@
 // Assistente de registro de contrato existente. Carregado só ao acionar o registro.
 // Extraído de views/contract-center.js (v7.0).
 
-import { el, icon, formatDate, PROVIDER_KINDS, textSpan } from '../../core.js';
+import { el, icon, formatDate, PROVIDER_KINDS, textSpan, todayIso } from '../../core.js';
 import { button, field, drawer, toast, loading, confirmDialog, onSubmit, mutedText, toastError } from '../../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../../lib/finance/contract-terms.mjs';
 import { entityTree } from '../../../../lib/finance/entities.mjs';
@@ -70,7 +70,7 @@ export function openImportContract(ctx, entities, { providerId: presetProvider =
   const noticeField = field({ label: 'Aviso prévio (dias)', control: notice, required: true, hint: 'Copie do contrato. Se ele não define, informe o marco interno que a empresa adota; o Arandu não presume um valor.' });
   // Próxima ação calculada com a mesma regra do banco: fim − aviso prévio.
   const preview = el('p', { class: 'callout compact', id: 'contract-import-preview', role: 'status', 'aria-live': 'polite', hidden: true });
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIso();
   const updatePreview = () => {
     const days = notice.value === '' ? NaN : Number(notice.value);
     if (!starts.value || !ends.value || ends.value < starts.value) { preview.hidden = true; return; }

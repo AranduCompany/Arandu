@@ -15,7 +15,7 @@ function row(label, outcome, version = null) {
   ]);
 }
 
-function planNode(ctx, plan, current) {
+function planNode(ctx, plan, current, focus) {
   const versionNote = (item) => {
     const now = current.get(item.proposal_id);
     return !now ? 'Não está mais entre as propostas desta comparação' : now !== item.version ? `Calculado com a versão ${item.version}; a atual é a ${now}` : null;
@@ -30,22 +30,40 @@ function planNode(ctx, plan, current) {
     plan.base || plan.proposals.some((item) => item.outcome)
       ? el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact liq-table liq-offers-table', 'aria-label': `Plano ${plan.title}` }, [
         el('thead', {}, el('tr', {}, ['Plano', 'Menor saldo', 'Saldo no fim'].map((label, i) => el('th', { scope: 'col', class: i ? 'num' : '', text: label })))),
-        el('tbody', {}, [row('Sem proposta', plan.base), ...plan.proposals.map((item) => row(`Com ${item.label}`, item.outcome, versionNote(item)))])]))
+        el('tbody', {}, [row('Sem proposta', plan.base), ...plan.proposals.map((item) => row(`Com ${item.label}${item.proposal_id === focus ? ' (em aprovação)' : ''}`, item.outcome, versionNote(item)))])]))
       : mutedText('Guardado sem caixa e entradas declarados: mostra as parcelas, mas não o saldo.')
   ].filter(Boolean));
 }
 
-export async function cashPlansPanel(ctx, rfq, proposals) {
+// `focus` é a proposta em aprovação: só os planos que a estudaram respondem à pergunta de quem decide; os outros são contados.
+function plansBody(ctx, rfq, proposals, { focus = null, empty }) {
   const current = new Map(proposals.map((proposal) => [proposal.id, proposal.version ?? null]));
   const body = el('div', { class: 'stack' }, loading('Lendo os planos guardados…'));
   const load = async () => {
     try {
       const { plans, truncated } = await ctx.api(`economic-scenarios/cash-plans?${new URLSearchParams({ organization_id: ctx.organization.id, rfq_id: rfq.id })}`);
-      body.replaceChildren(...(plans.length
-        ? [el('ul', { class: 'cash-plans', role: 'list' }, plans.map((plan) => planNode(ctx, plan, current))), mutedText(`Resultados como foram guardados, sob as premissas de cada plano. Efeito no caixa, não uma indicação.${truncated ? ' Só os mais recentes aparecem aqui.' : ''}`)]
-        : [emptyState({ title: 'Nenhum plano guardado com estas propostas', text: 'Use “Ver no plano de caixa”, calcule com as suas premissas e guarde: o resultado passa a aparecer aqui.', compact: true })]));
+      const shown = focus ? plans.filter((plan) => plan.proposals.some((item) => item.proposal_id === focus)) : plans;
+      const others = plans.length - shown.length;
+      body.replaceChildren(...[
+        shown.length ? el('ul', { class: 'cash-plans', role: 'list' }, shown.map((plan) => planNode(ctx, plan, current, focus))) : empty(),
+        shown.length ? mutedText(`Resultados como foram guardados, sob as premissas de cada plano. Efeito no caixa, não uma indicação.${truncated ? ' Só os mais recentes aparecem aqui.' : ''}`) : null,
+        others ? mutedText(`${plural(others, 'plano guardado estudou', 'planos guardados estudaram')} só outras propostas desta solicitação.`) : null
+      ].filter(Boolean));
     } catch (error) { body.replaceChildren(errorState({ title: 'Não foi possível ler os planos guardados', error, onRetry: load })); }
   };
   load();
-  return el('details', { id: 'cash-plans-panel' }, [el('summary', { text: 'Planos de caixa guardados com estas propostas' }), body]);
+  return body;
+}
+
+export async function cashPlansPanel(ctx, rfq, proposals) {
+  return el('details', { id: 'cash-plans-panel' }, [el('summary', { text: 'Planos de caixa guardados com estas propostas' }), plansBody(ctx, rfq, proposals, {
+    empty: () => emptyState({ title: 'Nenhum plano guardado com estas propostas', text: 'Use “Ver no plano de caixa”, calcule com as suas premissas e guarde: o resultado passa a aparecer aqui.', compact: true }) })]);
+}
+
+/** Efeito no caixa da proposta em aprovação, dentro do próprio pedido. */
+export function approvalCashEffect(ctx, rfq, proposal) {
+  const href = ctx.href(`/finance/economic-impact.html?${new URLSearchParams({ ...(rfq.legal_entity_id ? { entidade: rfq.legal_entity_id } : {}), propostas: proposal.id })}`);
+  return plansBody(ctx, rfq, rfq.proposals || [], { focus: proposal.id, empty: () => el('div', { class: 'cash-effect-empty' }, [
+    mutedText('Ninguém guardou um plano de caixa com esta proposta. A decisão não depende dele, mas o efeito no caixa ainda não foi estudado.'),
+    linkButton('Ver no plano de caixa', href, { variant: 'secondary', size: 'sm', iconName: 'calendar' })]) });
 }

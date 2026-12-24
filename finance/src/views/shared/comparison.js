@@ -24,7 +24,10 @@ function valueCell(field, value, best, currency = 'BRL') {
   return cell;
 }
 
-export function comparisonMatrix(rfq, proposals, { currentRevision = rfq.revision, model = null, persist = false } = {}) {
+// `brief` é a leitura de quem já está dentro de outra decisão (aprovação): abre no que difere, sem repetir a origem em
+// cada célula nem oferecer versões anteriores. A comparação completa, com tudo isso, continua na solicitação.
+// `marks` nomeia uma coluna pelo papel dela no contexto ("Em aprovação"); não muda ordem nem destaque.
+export function comparisonMatrix(rfq, proposals, { currentRevision = rfq.revision, model = null, persist = false, brief = false, marks = {} } = {}) {
   const data = model || buildComparison(rfq.product, proposals, rfq.demand, { revision: currentRevision });
   const wrap = el('div', { class: 'comparison' });
   if (!data.columns.length) {
@@ -60,6 +63,7 @@ export function comparisonMatrix(rfq, proposals, { currentRevision = rfq.revisio
   const controls = el('div', { class: 'comparison-controls' }, [
     el('label', { class: 'comparison-control' }, [textSpan('Mostrar'), filter]),
     el('label', { class: 'comparison-control' }, [textSpan('Detalhe'), detail])]);
+  if (brief) { detail.value = 'summary'; if (data.columns.length > 1) filter.value = 'differences'; }
   wrap.append(controls);
   const versions = el('div', { class: 'comparison-versions' });
   data.columns.forEach((column, index) => {
@@ -68,7 +72,7 @@ export function comparisonMatrix(rfq, proposals, { currentRevision = rfq.revisio
     select.addEventListener('change', () => { select.value === 'previous' ? historical.add(index) : historical.delete(index); draw(); });
     versions.append(el('label', { class: 'comparison-version' }, [textSpan(column.provider_name), select]));
   });
-  wrap.append(versions);
+  if (!brief) wrap.append(versions);
   const wide = el('div', { class: 'matrix-scroll comparison-wide', tabindex: '0', role: 'region', 'aria-label': 'Tabela de comparação de propostas' });
   const mobile = el('div', { class: 'compare-mobile' });
   const pickA = el('select', { 'aria-label': 'Primeira proposta' });
@@ -141,6 +145,7 @@ export function comparisonMatrix(rfq, proposals, { currentRevision = rfq.revisio
     const head = el('tr', {}, el('th', { scope: 'col', class: 'matrix-corner', text: 'Condição' }));
     data.columns.forEach((column, index) => {
       head.append(el('th', { scope: 'col', class: 'matrix-provider' }, [el('span', { class: 'matrix-name', text: column.provider_name }),
+        marks[column.id] ? el('span', { class: 'matrix-meta matrix-mark', text: marks[column.id] }) : null,
         el('span', { class: 'matrix-meta', text: `${historical.has(index) ? 'Consulta da versão anterior' : `v${column.version ?? '?'}`} · ${column.currency ?? 'moeda não identificada'}${column.currency_source === 'schema_brl_v1' ? ' (unidade do cadastro)' : ''}` }),
         el('span', { class: 'matrix-meta', text: coverageText(index) }),
         // Na solicitação, a coluna leva à proposta completa (condições, nota e documentos).
@@ -177,16 +182,16 @@ export function comparisonMatrix(rfq, proposals, { currentRevision = rfq.revisio
           if (state(row, index) === 'invalid') cell.querySelector('.missing-text').textContent = 'dado inválido; requer revisão';
           const changed = changedMark(row, index);
           if (changed) { cell.classList.add('changed'); cell.append(changed); }
-          cell.append(evidence(row, index));
+          if (!brief) cell.append(evidence(row, index));
           tr.append(cell);
         });
         body.append(tr);
-        section.append(el('div', { class: 'pair-row', 'data-condition': row.key }, [el('span', { class: 'pair-label', text: field.type === 'money' ? row.label.replace('(R$)', '(moeda da coluna)') : row.label }), ...chosen.map(index => el('div', { class: `pair-value${!historical.size && row.highlights.includes(data.columns[index].id) ? ' best' : ''}` }, [textSpan(state(row, index) === 'invalid' ? 'dado inválido; requer revisão' : comparisonValue(field, value(row, index), data.columns[index].currency) ?? 'não informado'), changedMark(row, index), evidence(row, index)].filter(Boolean)))]));
+        section.append(el('div', { class: 'pair-row', 'data-condition': row.key }, [el('span', { class: 'pair-label', text: field.type === 'money' ? row.label.replace('(R$)', '(moeda da coluna)') : row.label }), ...chosen.map(index => el('div', { class: `pair-value${!historical.size && row.highlights.includes(data.columns[index].id) ? ' best' : ''}` }, [textSpan(state(row, index) === 'invalid' ? 'dado inválido; requer revisão' : comparisonValue(field, value(row, index), data.columns[index].currency) ?? 'não informado'), changedMark(row, index), brief ? null : evidence(row, index)].filter(Boolean)))]));
       }
       pairBody.append(section);
     }
     if (!count) { body.append(el('tr', {}, el('td', { colspan: String(data.columns.length + 1), text: 'Nenhuma condição neste filtro.' }))); pairBody.append(el('p', { text: 'Nenhuma condição neste filtro.' })); }
-    if (filter.value === 'all' && !historical.size) {
+    if ((brief || filter.value === 'all') && !historical.size) {
       body.append(el('tr', { class: 'matrix-group' }, el('th', { scope: 'rowgroup', colspan: String(data.columns.length + 1), text: 'Estimativa do Arandu (não é CET)' })));
       const tr = el('tr', {}, el('th', { scope: 'row', text: rfq.product === 'credit' ? 'Custo total estimado' : 'Custo mensal estimado' }));
       data.columns.forEach(column => {

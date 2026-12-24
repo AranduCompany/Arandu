@@ -23,7 +23,7 @@ function tableBlock(block) {
   return el('div', { class: 'table-scroll' }, el('table', { class: columns.length > 3 ? 'data-table compact' : 'data-table compact keep', 'aria-label': block.title || 'Tabela' }, [
     el('thead', {}, el('tr', {}, columns.map((c) => el('th', { scope: 'col', text: c.label, class: c.align === 'end' ? 'num' : '' })))),
     el('tbody', {}, (block.rows || []).map((row) => el('tr', {}, columns.map((c, index) => {
-      const value = displayMoney(displayPeriod(row[c.key] ?? '—'));
+      const value = readableText(displayMoney(displayPeriod(row[c.key] ?? '—')));
       const cell = index === 0 && typeof row.href === 'string' && row.href.startsWith('/finance/') ? el('a', { href: row.href, ...attrsForHref(row.href), text: String(value) }) : textSpan(String(value));
       return el('td', { class: c.align === 'end' ? 'num' : index === 0 && columns.length > 3 ? 'cell-primary' : '', 'data-label': c.label }, cell);
     }))))

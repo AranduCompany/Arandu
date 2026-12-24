@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openFilters } from './helpers/list-filters.js';
 import { pagedRfqs } from './helpers/rfq-pages.js';
 
 // Multi-entity na interface publicada: contexto de entidade, criação de
@@ -75,6 +76,7 @@ test.beforeEach(async ({ page }) => {
 test('lista de solicitações filtra pela entidade e a unidade conta na entidade-mãe', async ({ page }) => {
   await mockSession(page);
   await page.goto('/finance/rfqs.html');
+  await openFilters(page);
   const filter = page.getByLabel('Filtrar por entidade');
   await expect(filter).toBeVisible();
   await expect(page.locator('.rfq-table tbody tr')).toHaveCount(4);
@@ -197,6 +199,7 @@ test('limpar filtros zera entidade, produto e ordem e recomeça a leitura sem cu
   const seen = [];
   page.on('request', (r) => { const u = new URL(r.url()); if (u.pathname === '/api/finance/rfqs' && r.method() === 'GET') seen.push(u.searchParams); });
   await page.goto('/finance/rfqs.html?sort=recent');
+  await openFilters(page);
   await page.getByLabel('Filtrar por entidade').selectOption(ENTITY_A);
   await page.getByLabel('Filtrar por produto').selectOption('acquiring');
   await page.getByLabel('Filtrar por produto').selectOption('credit');

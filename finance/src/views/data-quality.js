@@ -16,7 +16,7 @@ const LIST = new Intl.ListFormat('pt-BR', { type: 'conjunction' });
 const opened = new Set();
 
 /** Abre, sobre esta tela, o formulário que resolve a pendência. A carteira só é lida quando alguém vai gravar. */
-function resolver(ctx, entities) {
+export function resolver(ctx, entities) {
   let book = null;
   const facilities = () => (book ??= ctx.api(`portfolio?organization_id=${ctx.organization.id}&horizon_months=12`).then((data) => data.facilities).catch((error) => { book = null; throw error; }));
   return async (o, cell, trigger) => {
@@ -48,7 +48,7 @@ function actionFor(ctx, o, cell, { manage, resolve, what }) {
 
 const mark = (state) => el('span', { class: 'dq-mark', 'data-state': state, 'aria-hidden': 'true' }, STATE[state][0] ? icon(STATE[state][0], { size: 14 }) : null);
 
-function operationRow(ctx, o, dimensions, { picked = null, ...options }) {
+export function operationRow(ctx, o, dimensions, { picked = null, ...options }) {
   const every = dimensions.filter((d) => PENDING.includes(o.cells[d.key].state));
   const pending = picked ? every.filter((d) => d.key === picked) : every;
   const names = every.map((d) => d.label.toLowerCase());

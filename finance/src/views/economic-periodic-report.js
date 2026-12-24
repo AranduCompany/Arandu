@@ -1,6 +1,6 @@
 // Relatório executivo (ARA-31, ARA-51): um documento só, com o recorte ao lado. O servidor monta tudo a partir dos registros,
 // sem modelo de IA; aqui a pessoa escolhe o que entra, e o que está à vista é o que sai na impressão e nos arquivos.
-import { el, icon, textSpan, todayIso } from '../core.js';
+import { el, icon, textSpan, cutoffHint, cutoffToday } from '../core.js';
 import { button, emptyState, errorState, field, loading, menu, mutedText, tag, toast } from '../ui.js';
 import { economicEntitySelect, loadEntities } from './entities.js';
 import { renderBlock } from './economic-blocks.js';
@@ -97,7 +97,7 @@ export async function economicReportPage(ctx) {
     root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'layers', text: 'O relatório lê as entidades jurídicas que a sua conta enxerga. Cadastre ou libere uma entidade.' }));
     return root;
   }
-  const today = todayIso();
+  const today = cutoffToday();
   const choice = { ...choicesFrom(new URLSearchParams(location.search), today), note: '' };
   let report = null, turn = 0;
 
@@ -186,7 +186,7 @@ export async function economicReportPage(ctx) {
       el('fieldset', {}, [el('legend', { text: 'Modelo' }), models, modelText]),
       el('fieldset', {}, [el('legend', { text: 'Seções' }), el('div', { class: 'rep-options' }, boxes.map((item) => item.node))]),
       field({ label: 'Nota de abertura', control: note, hint: 'Opcional. Sai no documento e nos arquivos; não fica guardada no Arandu.' }),
-      field({ label: 'Data de corte', control: asOf, hint: 'Numa data passada ficam só saldos, pagamentos, eventos e cenários.' })
+      field({ label: 'Data de corte', control: asOf, hint: cutoffHint('Numa data passada ficam só saldos, pagamentos, eventos e cenários.') })
     ])
   ]);
   root.append(el('div', { class: 'rep-side' }, [actions, settings, status]), out);

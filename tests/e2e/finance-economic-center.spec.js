@@ -357,7 +357,7 @@ const nextAll=[
   {n:2,tool:'get_payment_divergences',competence:'Cost Intelligence',why:'Divergências entre principal pago e cronograma',ready:false,note:'Nenhum pagamento realizado lançado para a entidade.',done:false,needs_input:false},
   {n:3,tool:'compare_cdi_scenarios',competence:'Scenario & Stress Testing',why:'Choques de CDI declarados',ready:true,note:null,done:false,needs_input:true}
 ];
-async function mockInvestigations(page,{conflictOnce=false,createConflictOnce=false,loseResponseOnce=false}={}){
+async function mockInvestigations(page,{conflictOnce=false,createConflictOnce=false,loseResponseOnce=false,newRecord=true}={}){
   const db={rows:[],steps:[],state:'open',version:1,premisesVersion:1,calls:[],verifyOutcome:'diverged'};
   const info=()=>({id:INV,organization_id:ORG,legal_entity_id:ENT,objective_kind:db.origin?'event':'costs',title:db.origin?'Evento material do CDI de 13/12/2026':'Custos do semestre',as_of:db.origin?'2026-12-13':'2026-12-14',origin_event_id:db.origin?.event_id??null,origin:db.origin??null,state:db.state,version:db.version,premises:{},premises_version:db.premisesVersion,consolidation:db.state==='consolidated'?{steps:db.steps.length,ok:db.steps.filter(s=>s.status==='ok').length,no_coverage:0,error:0,stale_premises:0,results_digest:HASH}:null,cancel_reason:null,created_at:'2026-12-14T11:00:00Z',updated_at:'2026-12-14T12:05:00Z'});
   let conflict=conflictOnce;
@@ -372,7 +372,7 @@ async function mockInvestigations(page,{conflictOnce=false,createConflictOnce=fa
     if(request.method()==='GET'){
       const planned=db.steps.some(s=>s.tool==='plan_investigation');
       const next=planned?{planned:true,plan_seq:1,plan_stale:false,steps:nextAll.map(n=>{const ran=db.steps.some(s=>s.tool===n.tool);return {...n,done:ran,outcome:ran?'partial':'pending',waiting_on:[]};}),sufficiency:{executable:2,with_result:db.steps.filter(s=>s.tool!=='plan_investigation').length,partial:db.steps.filter(s=>s.tool!=='plan_investigation').length,no_coverage:0,error:0,pending:db.steps.some(s=>s.tool==='get_financial_costs')?1:2,uncovered_in_plan:1,complete:false}}:{planned:false,steps:[]};
-      const freshness={unchecked:['fee_recorded'],steps:db.steps.map(s=>({seq:s.seq,premises_changed:false,records_after_step:s.seq===2?['payment_recorded']:[],possibly_stale:s.seq===2}))};
+      const freshness={unchecked:['fee_recorded'],steps:db.steps.map(s=>({seq:s.seq,premises_changed:false,records_after_step:newRecord&&s.seq===2?['payment_recorded']:[],possibly_stale:newRecord&&s.seq===2}))};
       return json(200,{ok:true,entity:'Entidade Teste 1',investigation:info(),steps:db.steps,events:[],freshness,next,tools:{}});
     }
     const body=request.postDataJSON();
@@ -489,7 +489,9 @@ test('investigações salvas: abrir, planejar, executar, ler lacunas e defasagem
   await expect(main.locator('.inv-result .eco-gaps').getByText('Pagamentos realizados lançados só para 2 de 3 operações.')).toBeVisible();
   await expect(main.getByText('Resultado parcial',{exact:true})).toBeVisible();
   await expect(trail.locator('[data-step="evidence"]')).toContainText('1 de 2 análises com resultado, 1 parcial; 1 sem dado.');
-  await expect(trail.getByRole('heading')).toHaveText('Faltam valores seus');
+  // O pagamento lançado depois da etapa pede para refazer antes de qualquer hipótese nova.
+  await expect(trail.getByRole('heading')).toHaveText('Há registro novo para usar');
+  await expect(trail.getByRole('button',{name:'Refazer a análise'})).toBeVisible();
   await expect(main.getByText(/Houve registro novo depois dela \(pagamento lançado\)/)).toBeVisible();
   await expect(main.getByText(/Não foi possível conferir registros novos de: tarifa lançada/)).toBeVisible();
 
@@ -541,7 +543,7 @@ test('trabalho completo continua como investigação salva: refaz o plano no ser
 
 test('investigação interrompida: a trilha diz onde parou e retoma do mesmo ponto, sem repetir etapa',async({page})=>{
   await setup(page);
-  const db=await mockInvestigations(page);
+  const db=await mockInvestigations(page,{newRecord:false});
   await openSaved(page);
   const main=page.locator('#main');
   await main.getByLabel('Título').fill('Custos do semestre');

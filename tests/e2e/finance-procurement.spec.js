@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { pagedRfqs } from './helpers/rfq-pages.js';
+import { openFilters } from './helpers/list-filters.js';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { buildComparison, applyUserWeights } from '../../lib/finance/comparison.mjs';
@@ -1418,6 +1419,7 @@ test('solicitações paginadas: mudar o filtro descarta o cursor, vai ao servido
   const seen = await rfqRequests(page);
   await page.goto('/finance/rfqs.html');
   await expect(page.locator('.rfq-table tbody tr')).toHaveCount(25);
+  await openFilters(page);
   await page.getByLabel('Filtrar por produto').selectOption('acquiring');
   await expect(page.locator('.result-count')).toHaveText('10 de 10 carregadas · todas deste filtro');
   const last = seen.at(-1);
@@ -1547,6 +1549,7 @@ test('busca e ordem por respostas avisam que valem só para as carregadas quando
   await expect(page.getByText('Busca: aplicado só às 25 carregadas, não a todas as solicitações.')).toBeVisible();
   await page.getByPlaceholder('Buscar por título…').fill('');
   await expect(page.getByText(/aplicado só às/)).toBeHidden();
+  await openFilters(page);
   await page.getByLabel('Ordenar solicitações').selectOption('responses');
   await expect(page.getByText('Ordem por respostas: aplicado só às 25 carregadas, não a todas as solicitações.')).toBeVisible();
   await page.getByRole('button', { name: 'Carregar mais solicitações' }).click();
@@ -1633,6 +1636,7 @@ test('escala: trocar o produto enquanto a página anterior carrega não mistura 
   await page.goto('/finance/rfqs.html?status=comparing');
   await expect(page.locator('.rfq-table tbody tr')).toHaveCount(25);
   await page.getByRole('button', { name: 'Carregar mais solicitações' }).click();
+  await openFilters(page);
   await page.getByLabel('Filtrar por produto').selectOption('acquiring');
   await expect(page.locator('.result-count')).toHaveText('25 de 25 carregadas · há mais neste filtro');
   release();
