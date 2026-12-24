@@ -1723,7 +1723,7 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 .import-preview td{vertical-align:top}
 .import-preview .stack-sm{justify-items:start}
 .import-values{min-width:15ch}
-@media (min-width:760px){.import-preview .stack-sm{min-width:24ch}}
+@media (min-width:760px){.import-preview:not(.import-schedule) .stack-sm{min-width:24ch}}
 .import-values li{white-space:nowrap}
 .import-absent>summary{cursor:pointer;color:var(--accent-text)}
 @media (min-width:760px){.import-schedule{table-layout:fixed}.import-schedule th{white-space:normal}.import-schedule th:first-child{width:104px}.import-schedule td{overflow-wrap:anywhere}.import-schedule .cell-primary{min-width:0}}
