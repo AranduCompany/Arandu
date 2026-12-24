@@ -71,6 +71,37 @@ test('quitar uma operação tira as parcelas dela depois da data e põe o valor 
   assert.equal(cents(settle.proposals[0].position.closing) - cents(keep.position.closing), gone - BigInt(amount) * 100n);
 });
 
+test('avisos: validade antes do crédito, contratação mais longa, quitação abaixo do principal que resta e crédito menor que ela', async () => {
+  setup();
+  const base = await run({ ...INPUT, funding: { proposal_ids: [P_PRE], received_on: ON } });
+  assert.equal(base.data.funding.proposals[0].checks, undefined, 'sem conflito, nada é acrescentado');
+  assert.ok(!base.coverage_gaps.some((gap) => /tarifas não informadas/.test(gap)));
+  const before = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) - n * 86400000).toISOString().slice(0, 10);
+  state.proposalVersions = state.proposalVersions.map((v) => (v.proposal_id === P_PRE && v.version === 2 ? { ...v, terms: { ...PRE, valid_until: before(ON, 1), contracting_days: 400 } } : v));
+  const settle = async (amount_brl) => run({ ...INPUT, funding: { proposal_ids: [P_PRE, P_CDI], received_on: ON, settles: { facility_id: h.FAC_CDI, amount_brl } } });
+  const low = await settle(1000);
+  const [pre, cdi] = low.data.funding.proposals, { reading } = low.data.funding.settles;
+  assert.deepEqual(pre.checks.map((row) => row.code), ['expired_before_credit', 'credit_too_soon']);
+  assert.equal(cdi.checks, undefined);
+  assert.equal(reading.covers, false);
+  // Parcialmente amortizada: o que resta é o saldo registrado menos o principal da parcela que ainda vence antes do crédito.
+  const all = state.facilities;
+  state.facilities = all.filter((f) => f.id === h.FAC_CDI);
+  const alone = await economicAgentTools({ token: 'user-jwt', organizationId: ORG, entityId: ENT, entityLabel: 'E', asOf: TODAY, declared: declaredContext({ premises: { [h.FAC_CDI]: TERMS } }), userTexts: [JSON.stringify(INPUT)] }).project_liquidity_position.execute(INPUT);
+  state.facilities = all;
+  const paid = alone.data.months.filter((m) => m.month > TODAY.slice(0, 7) && m.month <= ON.slice(0, 7)).reduce((sum, m) => sum + cents(m.principal), 0n);
+  assert.ok(paid > 0n);
+  assert.equal(cents(reading.principal), 250000000n - paid);
+  assert.ok(low.coverage_gaps.some((gap) => /^Quitação de .*parte da dívida continua/.test(gap)));
+  assert.ok(low.coverage_gaps.some((gap) => /: tarifas não informadas, fora do saldo$/.test(gap)), 'resultado parcial é nomeado');
+  assert.ok(low.coverage_gaps.some((gap) => /vale até .*antes do crédito/.test(gap)));
+  const exact = await settle(Number(reading.principal));
+  assert.equal(exact.data.funding.settles.reading.covers, true);
+  assert.deepEqual(exact.data.funding.proposals[0].checks.map((row) => row.code), ['expired_before_credit', 'credit_too_soon', 'credit_below_settlement']);
+  // A conta não muda por causa do aviso: a pessoa pode ter negociado o prazo ou o desconto.
+  assert.equal(cents(low.data.funding.proposals[1].position.closing) - cents(exact.data.funding.proposals[1].position.closing), cents(reading.principal) - 100000n);
+});
+
 test('proposta incompleta aparece com o que falta, sem número, ao lado das que calculam', async () => {
   setup();
   const result = await run({ ...INPUT, funding: { proposal_ids: [P_GAP, P_CDI], received_on: ON } });

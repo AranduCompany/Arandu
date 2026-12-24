@@ -4,6 +4,7 @@ import {projectDebtAlternatives} from '../../lib/finance/debt-alternatives.mjs';
 import {liquidityPosition} from '../../lib/finance/liquidity-position.mjs';
 import {liquidityPlan} from '../../lib/finance/liquidity-plan.mjs';
 import {proposalPlans} from '../../lib/api/domains/finance-proposal-cash.mjs';
+import {settlementReading} from '../../lib/finance/proposal-plan-checks.mjs';
 import {proposalCashflowProblem,proposalCashflowText,proposalTermsText} from '../../lib/finance/proposal-cashflow.mjs';
 
 // Impacto econômico (ARA-44, Onda 1): a tela consome a API real de impacto; aqui a API é simulada.
@@ -514,13 +515,15 @@ function liquidityAnswer({args},query){
     outflows:args.outflow_source?{source:args.outflow_source}:null,minimumCash:declaredAmount(args.minimum_cash_brl),otherInterestMonthly:declaredAmount(args.other_interest_monthly_brl),
     events:(args.events??[]).map(event=>({month:event.month,label:event.label,inflow:declaredAmount(event.inflow_brl),outflow:declaredAmount(event.outflow_brl)})).concat(study?.events??[]),hypothesis:study?.hypothesis??null});
   const position=project();
-  const funding=args.funding?proposalPlans({chosen:args.funding.proposal_ids.map(id=>OFFERS.find(row=>row.id===id)),receivedOn:args.funding.received_on,settles:null,annualDiPct:'14.9000',project}):null;
+  const funding=args.funding?proposalPlans({chosen:args.funding.proposal_ids.map(id=>OFFERS.find(row=>row.id===id)),asOf,receivedOn:args.funding.received_on,settles:null,annualDiPct:'14.9000',project}):null;
+  // Quitação: o texto sai do módulo do servidor; a operação sintética ainda deve R$ 395.000,00 de principal na data.
+  const quit=args.funding?.settles;if(quit)funding.settles={operation:'Giro sintético CDI',amount:declaredAmount(quit.amount_brl),reading:settlementReading({amount:declaredAmount(quit.amount_brl),principal:39500000n,on:args.funding.received_on})};
   return {kind:'liquidity',as_of:asOf,status:'calculated',reason:null,coverage:'declared_premises',coverage_gaps:['tarifas não são projetadas'],blocks:[],
     sources:[{source_id:'x',label:'Calendário de liquidez',basis:'simulated',href:'/finance/portfolio.html'}],plan:liquidityPlan({as_of:asOf,horizon_months:args.horizon_months,...position,events:args.events??[],...(funding?{funding}:{})})};
 }
 // Propostas como a rota as entrega; o plano de cada uma sai do módulo do servidor.
 const OFFER_RFQ='00000000-0000-4000-8000-000000000a01';
-const offer=(n,provider,terms)=>{const problem=proposalCashflowProblem(terms);return {id:`00000000-0000-4000-8000-000000000b0${n}`,rfq_id:OFFER_RFQ,rfq_title:'Capital de giro 2027',provider,version:1,recorded_by_company:false,currency:'BRL',terms,terms_text:proposalTermsText(terms),problem:problem?proposalCashflowText(problem):null,amount:Number(terms.offered_amount).toFixed(2)};};
+const offer=(n,provider,terms)=>{const problem=proposalCashflowProblem(terms);return {id:`00000000-0000-4000-8000-000000000b0${n}`,rfq_id:OFFER_RFQ,rfq_title:'Capital de giro 2027',provider,version:1,recorded_by_company:false,currency:'BRL',terms,terms_text:proposalTermsText(terms),problem:problem?proposalCashflowText(problem):null,valid_until:terms.valid_until??null,contracting_days:terms.contracting_days??null,amount:Number(terms.offered_amount).toFixed(2)};};
 const OFFERS=[
   offer(1,'Banco Sintético Alfa',{offered_amount:1000000,index:'pre',interest_rate_month:1.5,term_months:24,grace_months:0,amortization:'price',fees_amount:10000}),
   offer(2,'Banco Sintético Beta',{offered_amount:1200000,index:'cdi',index_spread:3.1,term_months:12,grace_months:3,amortization:'sac'}),
@@ -736,6 +739,10 @@ test('liquidez com propostas: a lista só é lida ao abrir, diz o que falta em c
   await expect(offers.getByRole('link',{name:'Banco Sintético Alfa'})).toHaveAttribute('href',new RegExp(`rfq\\.html\\?id=${OFFER_RFQ}#comparacao$`));
   await expect(out).toContainText('CDI de hoje mantido até o fim do contrato');
   await expect(out).toContainText('Efeito no caixa, não uma indicação');
+  // Resultado sem uma parte conhecida é dito na própria célula, e saldo final maior não vira custo menor.
+  await expect(offers.getByRole('row').nth(3).getByText(/sem as tarifas/)).toHaveCount(2);
+  await expect(offers.getByRole('row').nth(2)).not.toContainText('sem as tarifas');
+  await expect(out).toContainText('As propostas têm valores ou prazos diferentes: saldo maior no fim do período não quer dizer custo menor.');
   // No celular os meses com cada proposta ficam recolhidos; no computador a tabela já está aberta.
   const months=out.getByText(/^Ver os \d+ meses com cada proposta$/);
   if(info.project.name.startsWith('mobile')){await expect(out.getByRole('table',{name:'Plano mês a mês'})).toBeHidden();await months.click();}else await expect(months).toHaveCount(0);
@@ -770,6 +777,37 @@ test('liquidez com propostas: chegar pela comparação já traz as propostas mar
   await form.getByRole('button',{name:'Calcular o saldo'}).click();
   await expect.poll(()=>calls.length).toBe(sent+1);
   expect(calls.at(-1).body.args.funding.settles).toEqual({facility_id:FAC,amount_brl:410000});
+});
+
+test('liquidez com propostas: validade, prazo de contratação e quitação que não fecham são ditos antes e depois da conta',async({page},info)=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  await factorSetup(page,{answer:liquidityAnswer});
+  const limited={...OFFERS[0],valid_until:'2026-07-10',contracting_days:20,terms:{...OFFERS[0].terms,valid_until:'2026-07-10',contracting_days:20}};
+  const original=OFFERS[0];OFFERS[0]=limited;
+  try{
+    await offersRoute(page);
+    await page.goto(`/finance/economic-impact.html?entidade=${ENT}&propostas=${limited.id}&quita=${FAC}`);
+    const form=page.getByRole('form',{name:'Premissas de liquidez'}),out=page.getByTestId('liquidity-result'),on=form.getByLabel(/^Crédito entra em/);
+    await on.fill('2026-07-15');
+    await expect(form).toContainText('Banco Sintético Alfa: A proposta vale até 10/07/2026, antes do crédito em 15/07/2026. Confirme com a instituição se as condições continuam.');
+    await expect(form).toContainText('A instituição estima 20 dias para contratar: o crédito sairia a partir de 20/07/2026.');
+    // Data que respeita a validade ainda esbarra no prazo de contratação: um aviso sai, o outro fica.
+    await on.fill('2026-07-08');
+    await expect(form.getByText(/vale até/)).toHaveCount(0);
+    await expect(form.getByText(/estima 20 dias/)).toBeVisible();
+    await on.fill('2026-07-15');
+    await form.getByLabel('Valor para quitar (R$)').fill('390.000,00');
+    await form.getByRole('button',{name:'Calcular o saldo'}).click();
+    // Só o cartão das propostas: a conta sai, com o que a pessoa precisa confirmar.
+    await expect(out).toContainText('Giro sintético CDI: O valor para quitar é R$ 5.000,00 menor que o principal que ainda restaria em 15/07/2026 (R$ 395.000,00). Sem um desconto aceito pelo banco, parte da dívida continua.');
+    await expect(out).toContainText('Banco Sintético Alfa: A proposta vale até 10/07/2026');
+    await form.getByLabel('Valor para quitar (R$)').fill('400.000,00');
+    await form.getByRole('button',{name:'Calcular o saldo'}).click();
+    await expect(out).toContainText('Principal que ainda restaria em 15/07/2026: R$ 395.000,00. Quitar custa R$ 5.000,00 além dele.');
+    await expect(out).not.toContainText('parte da dívida continua');
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/liquidez-avisos-${info.project.name}.png`});
+  }finally{OFFERS[0]=original;}
 });
 
 test('liquidez com propostas: chegar de um refinanciamento já escolhe a operação a quitar e espera o valor',async({page})=>{

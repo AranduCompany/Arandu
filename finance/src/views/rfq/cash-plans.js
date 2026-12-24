@@ -1,17 +1,17 @@
 // Planos de caixa guardados que estudaram propostas desta solicitação (ARA-51): o que foi gravado, sem refazer a conta.
 // A ordem é a de gravação; nada compara instituições nem destaca linha. Versão nova da proposta é dita, porque muda o plano.
-import { el, formatDate, plural, textSpan } from '../../core.js';
+import { el, formatDate, icon, plural, textSpan } from '../../core.js';
 import { linkButton, mutedText, tag, emptyState, errorState, loading } from '../../ui.js';
 import { brl } from '../../../../lib/finance/economic-impact-copy.mjs';
 import { displayPeriod } from '../../../../lib/finance/display-period.mjs';
 
 const cell = (label, main, note = null, tone = '') => el('td', { class: `num ${tone}`.trim(), 'data-label': label }, [textSpan(main), note ? el('span', { class: 'cell-sub muted small', text: note }) : null].filter(Boolean));
 
-function row(label, outcome, version = null) {
+function row(label, outcome, version = null, partial = false) {
   return el('tr', {}, [
     el('td', { class: 'cell-primary', 'data-label': 'Plano' }, [textSpan(label), version ? el('span', { class: 'cell-sub muted small', text: version }) : null].filter(Boolean)),
-    outcome ? cell('Menor saldo', brl(outcome.lowest.balance), `em ${displayPeriod(outcome.lowest.month)}`, outcome.first_negative_month ? 'is-negative' : outcome.below_minimum ? 'is-short' : '') : cell('Menor saldo', 'Não calculado'),
-    outcome ? cell('Saldo no fim', brl(outcome.closing), null, Number(outcome.closing) < 0 ? 'is-negative' : '') : cell('Saldo no fim', 'Não calculado')
+    outcome ? cell('Menor saldo', brl(outcome.lowest.balance), `em ${displayPeriod(outcome.lowest.month)}${partial ? ', sem as tarifas' : ''}`, outcome.first_negative_month ? 'is-negative' : outcome.below_minimum ? 'is-short' : '') : cell('Menor saldo', 'Não calculado'),
+    outcome ? cell('Saldo no fim', brl(outcome.closing), partial ? 'sem as tarifas' : null, Number(outcome.closing) < 0 ? 'is-negative' : '') : cell('Saldo no fim', 'Não calculado')
   ]);
 }
 
@@ -21,6 +21,7 @@ function planNode(ctx, plan, current, focus) {
     return !now ? 'Não está mais entre as propostas desta comparação' : now !== item.version ? `Calculado com a versão ${item.version}; a atual é a ${now}` : null;
   };
   const stale = plan.proposals.some((item) => versionNote(item));
+  const checks = [...plan.proposals.flatMap((item) => (item.checks ?? []).map((check) => `${item.label}: ${check.text}`)), ...(plan.settles?.reading?.covers === false ? [`${plan.settles.operation}: ${plan.settles.reading.text}`] : [])];
   const facts = [plan.entity_name, `corte em ${formatDate(plan.as_of)}`, plural(plan.horizon_months, 'mês', 'meses'), `crédito em ${formatDate(plan.received_on)}`,
     plan.settles ? `quita ${plan.settles.operation}` : null, plan.minimum_cash ? `caixa mínimo de ${brl(plan.minimum_cash)}` : null].filter(Boolean).join(' · ');
   return el('li', { class: 'cash-plan' }, [
@@ -30,8 +31,9 @@ function planNode(ctx, plan, current, focus) {
     plan.base || plan.proposals.some((item) => item.outcome)
       ? el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact liq-table liq-offers-table', 'aria-label': `Plano ${plan.title}` }, [
         el('thead', {}, el('tr', {}, ['Plano', 'Menor saldo', 'Saldo no fim'].map((label, i) => el('th', { scope: 'col', class: i ? 'num' : '', text: label })))),
-        el('tbody', {}, [row('Sem proposta', plan.base), ...plan.proposals.map((item) => row(`Com ${item.label}${item.proposal_id === focus ? ' (em aprovação)' : ''}`, item.outcome, versionNote(item)))])]))
-      : mutedText('Guardado sem caixa e entradas declarados: mostra as parcelas, mas não o saldo.')
+        el('tbody', {}, [row('Sem proposta', plan.base), ...plan.proposals.map((item) => row(`Com ${item.label}${item.proposal_id === focus ? ' (em aprovação)' : ''}`, item.outcome, versionNote(item), item.fees_known === false))])]))
+      : mutedText('Guardado sem caixa e entradas declarados: mostra as parcelas, mas não o saldo.'),
+    checks.length ? el('div', { class: 'callout callout-warning compact liq-checks', role: 'note' }, [icon('alert', { size: 14 }), el('ul', {}, checks.map((text) => el('li', { text })))]) : null
   ].filter(Boolean));
 }
 

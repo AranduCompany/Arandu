@@ -57,6 +57,32 @@ test('o que a instituição não declarou impede a conta e é nomeado; nada é p
   assert.equal(proposalCashflowText({ reason: 'codigo_novo' }), 'O cálculo não aceita os termos desta proposta.');
 });
 
+test('casos de borda: centavos fecham com o valor ofertado, taxa zero, uma parcela só, ano bissexto e carência até o último mês', () => {
+  const run = (patch, on = '2027-01-15') => proposalCashflow({ terms: { ...(patch.index === 'cdi' ? CDI : PRE), ...patch }, receivedOn: on, annualDiPct: '14.9' });
+  const principal = (flow) => flow.payments.reduce((sum, p) => sum + p.principal, 0n);
+  for (const patch of [{ offered_amount: 1000000.01 }, { offered_amount: 333333.33, term_months: 7 }, { offered_amount: 1e12 }, { index: 'cdi', offered_amount: 333333.33, term_months: 7, grace_months: 2 }, { amortization: 'sac', term_months: 11, offered_amount: 100000.07 }]) {
+    const flow = run(patch);
+    assert.equal(principal(flow), cents(patch.offered_amount), JSON.stringify(patch));
+    assert.ok(flow.payments.every((p) => p.principal >= 0n && p.interest >= 0n));
+  }
+  const free = run({ interest_rate_month: 0, term_months: 3, offered_amount: 100 });
+  assert.deepEqual(free.payments.map((p) => [p.principal, p.interest]), [[3333n, 0n], [3333n, 0n], [3334n, 0n]], 'o arredondamento fica na última parcela');
+  assert.deepEqual(run({ term_months: 1 }).payments.map((p) => p.due_on), ['2027-02-15']);
+  assert.deepEqual(run({ term_months: 13 }, '2027-02-28').payments.map((p) => p.due_on).at(-1), '2028-03-28');
+  const grace = run({ index: 'cdi', term_months: 6, grace_months: 5 });
+  assert.deepEqual(grace.payments.map((p) => p.principal > 0n), [false, false, false, false, false, true]);
+  // Valor que nem dá um centavo por parcela não vira cronograma.
+  assert.equal(run({ offered_amount: 0.03, term_months: 12 }).ok, false);
+});
+
+test('pagamento único diz que os juros se acumulam até o vencimento; com uma parcela não há o que supor', () => {
+  const bullet = (term_months) => proposalCashflow({ terms: { ...PRE, amortization: 'bullet', term_months }, receivedOn: '2027-01-15' });
+  assert.equal(bullet(12).payments.length, 1);
+  assert.ok(bullet(12).assumptions.includes('juros_so_no_vencimento'));
+  assert.ok(!bullet(1).assumptions.includes('juros_so_no_vencimento'));
+  assert.ok(!proposalCashflow({ terms: PRE, receivedOn: '2027-01-15' }).assumptions.includes('juros_so_no_vencimento'));
+});
+
 test('condições em uma linha, só com o que foi declarado', () => {
   assert.equal(proposalTermsText(CDI), 'CDI + 3,1% a.a., 36 meses, 6 meses de carência, SAC');
   assert.equal(proposalTermsText(PRE), '1,38% a.m., 24 meses, Price');
