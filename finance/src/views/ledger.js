@@ -118,6 +118,7 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
   let busy = false;
   let filled = false;
   let refetch = false;
+  let again = false;
   const reload = () => { cursor = null; return load(); };
   // Aberto a partir de um contrato (?contrato= / filtro): o formulário já vem
   // com esse contrato selecionado, se ele estiver entre as opções permitidas.
@@ -138,7 +139,8 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
   // Dentro de outra tela o cabeçalho é dela; as ações acompanham os filtros.
   if (!embedded) ctx.header({ title, subtitle, actions: [actions] });
   async function load() {
-    if (busy) return;
+    // Pedido feito durante outra carga não se perde: ao terminar, a lista é relida com os filtros que estão na tela.
+    if (busy) { again = true; return; }
     busy = true;
     result.replaceChildren(loading());
     try {
@@ -186,7 +188,7 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
       result.replaceChildren(...data.cards.filter((c) => !c.after).map(view), table, ...(pages.length ? [el('div', { class: 'actions' }, pages)] : []), ...data.cards.filter((c) => c.after).map(view));
     } catch (error) { result.replaceChildren(errorState({ error, onRetry: load })); }
     finally { busy = false; }
-    if (refetch) { refetch = false; await load(); }
+    if (refetch || again) { refetch = false; again = false; await load(); }
   }
   async function detail(id) {
     try {
@@ -200,7 +202,8 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
       dialog = drawer({ title: humanizeText(ctx, d.title), body, footer: buttons.length ? el('div', { class: 'actions' }, buttons) : null });
     } catch (e) { toastError(e); }
   }
-  const apply = button('Aplicar filtros', { onClick: reload });
+  // Leitura, não gravação: não devolve a promessa para o botão continuar ouvindo enquanto a lista carrega.
+  const apply = button('Aplicar filtros', { onClick: () => { reload(); } });
   const bar = el('div', { class: 'ledger-filters', role: 'group', 'aria-label': scope }, [el('div', { class: 'ledger-fields' }, [...main, apply]), more, embedded ? actions : null].filter(Boolean));
   const root = el('div', { class: 'stack portfolio' }, [origin?.node, bar, result].filter(Boolean));
   await load();

@@ -107,3 +107,45 @@ test('comparação: cada proposta mostra a dívida hoje e depois; quitar uma ope
   expect(await panel.innerText()).not.toMatch(RAW);
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 });
+
+test('comparação: o plano de caixa abre com as propostas da solicitação já marcadas', async ({ page }) => {
+  await setup(page);
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  await page.getByRole('tab', { name: 'Comparação' }).click();
+  const link = page.locator('.analysis-tools').getByRole('link', { name: 'Ver no plano de caixa' });
+  await expect(link).toBeVisible();
+  const target = new URL(await link.getAttribute('href'), page.url());
+  expect(target.pathname).toBe('/finance/economic-impact.html');
+  const ids = target.searchParams.get('propostas').split(',');
+  expect(ids).toHaveLength(2);
+  expect(new Set(ids).size).toBe(2);
+});
+
+test('comparação: planos de caixa guardados aparecem como foram gravados e a versão que mudou é dita', async ({ page }, info) => {
+  await setup(page);
+  const outcome = (lowest, month, closing) => ({ lowest: { month, balance: lowest }, closing, first_negative_month: null, first_month_below_minimum: null, below_minimum: null });
+  const plan = { id: id(70), title: 'Caixa do segundo semestre', as_of: '2026-12-20', saved_at: '2026-12-20T12:00:00Z', legal_entity_id: MATRIZ, entity_name: 'Matriz', horizon_months: 12, received_on: '2027-01-15', settles: null, minimum_cash: '100000.00',
+    base: outcome('280000.00', '2027-02', '590000.00'), proposals: [{ proposal_id: 'p0', label: 'Cedro Crédito', version: 1, outcome: outcome('900000.00', '2026-12', '1080759.00') }, { proposal_id: 'p1', label: 'Atlas Bank', version: 3, outcome: outcome('726945.32', '2027-11', '726945.32') }] };
+  const reads = [];
+  await page.route('**/api/finance/economic-scenarios/cash-plans?**', async (route) => {
+    reads.push(new URL(route.request().url()).searchParams.get('rfq_id'));
+    await route.fulfill(reads.length === 1 ? { status: 502, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'Fonte indisponível' }) } : { contentType: 'application/json', body: JSON.stringify({ ok: true, plans: [plan], truncated: false }) });
+  });
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  await page.getByRole('tab', { name: 'Comparação' }).click();
+  const panel = page.locator('#cash-plans-panel');
+  await expect(panel).toBeVisible();
+  expect(reads).toEqual([]);
+  await panel.locator('summary').click();
+  await panel.getByRole('button', { name: 'Tentar novamente' }).click();
+  const table = panel.getByRole('table', { name: 'Plano Caixa do segundo semestre' });
+  await expect(table.getByRole('row')).toHaveCount(4);
+  await expect(table.getByRole('row').nth(1)).toContainText('Sem proposta');
+  await expect(table.getByRole('row').nth(3)).toContainText('Calculado com a versão 3; a atual é a 1');
+  await expect(panel).toContainText('Condições mudaram');
+  await expect(panel.getByRole('link', { name: 'Reabrir premissas' })).toHaveAttribute('href', new RegExp(`entidade=${MATRIZ}&reabrir=${id(70)}`));
+  expect(await panel.innerText()).not.toMatch(RAW);
+  for (const banned of [/melhor/i, /recomend/i]) await expect(panel.getByText(banned)).toHaveCount(0);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  if (process.env.SHOTS) await panel.screenshot({ path: `${process.env.SHOTS}/planos-${info.project.name}.png` });
+});
