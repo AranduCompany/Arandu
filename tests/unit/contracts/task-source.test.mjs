@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { taskOwnerId, taskSource, inPlanOrder, groupPlanTasks } from '../../../lib/finance/task-source.mjs';
+import { RENEWAL_TASK_TITLES, extractionTaskTitle, resolvesElsewhere, taskOwnerId, taskSource, inPlanOrder, groupPlanTasks } from '../../../lib/finance/task-source.mjs';
 import { MILESTONE_LABELS } from '../../../lib/finance/implementation.mjs';
 
 process.env.SUPABASE_URL = 'https://supabase.example.invalid';
@@ -84,13 +84,47 @@ test('filtrar por responsável devolve o mesmo conjunto que a lista mostra com c
   const apply = async (owner, status) => { const filters = new URLSearchParams(); await filterTasksByOwner('jwt', ORG, filters, owner, status); return Object.fromEntries(filters); };
   const ids = [id(11), id(17), id(10)].join(',');
   assert.deepEqual(await apply(ANA), { and: `(or(assignee_id.eq.${ANA},id.in.(${ids})))` });
-  assert.equal(sent.length, 3);
+  assert.equal(sent.length, 4);
   for (const { url } of sent) {
-    assert.ok(url.includes(`owner_id=eq.${ANA}`) && url.includes('assignee_id=is.null') && url.includes('assignee_source=is.null') && url.includes('status=eq.open') && url.includes(`organization_id=eq.${ORG}`));
+    assert.ok((url.includes(`owner_id=eq.${ANA}`) || url.includes('title=in.')) && url.includes('assignee_id=is.null') && url.includes('assignee_source=is.null') && url.includes('status=eq.open') && url.includes(`organization_id=eq.${ORG}`));
   }
   sent.length = 0;
   assert.deepEqual(await apply('none', null), { assignee_id: 'is.null', id: `not.in.(${ids})` });
-  for (const { url } of sent) assert.ok(url.includes('owner_id=not.is.null') && !url.includes('status='));
+  for (const { url } of sent) assert.ok((url.includes('owner_id=not.is.null') || url.includes('title=in.')) && !url.includes('status='));
+}));
+
+test('renovação leva ao contrato, com quem responde por ele; revisão de fatos leva à leitura mais recente do documento', () => reading((url) => (
+  url.includes('/fin_contracts?') ? [{ id: id(50), owner_id: ANA }, { id: id(51), owner_id: null }]
+    : url.includes('/fin_document_extractions?') ? [{ id: id(61), document: { title: 'Cédula', entity_id: id(50) } }, { id: id(60), document: { title: 'Cédula', entity_id: id(50) } }, { id: id(62), document: { title: 'Outra', entity_id: id(52) } }] : []
+), async (sent) => {
+  const task = (n, title, related_id, related_type = 'contract') => ({ id: id(n), title, related_type, related_id, status: 'open', assignee_id: null });
+  const out = await withTaskSources('jwt', ORG, [task(10, RENEWAL_TASK_TITLES[0], id(50)), task(11, RENEWAL_TASK_TITLES[2], id(51)), task(12, RENEWAL_TASK_TITLES[1], id(59)),
+    task(13, extractionTaskTitle('Cédula'), id(50)), task(14, extractionTaskTitle('Cédula'), id(52), 'rfq'), task(15, 'Revisar a minuta', id(50))]);
+  assert.deepEqual(out.map((row) => [taskSource(row)?.label ?? null, taskOwnerId(row)]),
+    [['Decidir a renovação', ANA], ['Decidir a renovação', null], [null, null], ['Revisar os fatos', null], [null, null], [null, null]]);
+  assert.equal(taskSource(out[0]).href, `/finance/contracts.html?abrir=contrato#contract-${id(50)}`);
+  assert.equal(taskSource(out[3]).href, `/finance/extractions.html?id=${id(61)}`);
+  // É a pessoa quem diz que decidiu ou revisou: a tarefa mantém a caixa. Marco, medição e período se concluem pelo registro.
+  assert.deepEqual([out[0], out[3], out[5]].map(resolvesElsewhere), [false, false, false]);
+  assert.equal(resolvesElsewhere({ status: 'open', source: { kind: 'covenant', id: id(4) } }), true);
+  for (const { url } of sent) assert.ok(url.includes(`organization_id=eq.${ORG}`));
+}));
+
+test('os títulos reconhecidos são os que o banco grava e usa para reencontrar a tarefa', () => {
+  const sql = (name) => readFileSync(new URL(`../../../docs/${name}`, import.meta.url), 'utf8');
+  const known = [...sql('supabase-financial-renewal-cycles.sql').matchAll(/t\.title in \(([^)]+)\)/g)].map((match) => match[1].split(', ').map((title) => title.replace(/^'|'$/g, '')));
+  assert.deepEqual(known, [[...RENEWAL_TASK_TITLES]]);
+  assert.ok(sql('supabase-financial-document-intelligence.sql').includes(`left('${extractionTaskTitle('')}' || d.title, 200)`));
+});
+
+test('filtrar por pessoa inclui a renovação dos contratos dela', () => reading((url) => (
+  url.includes('/fin_contracts?') ? [{ id: id(50) }] : url.includes('title=in.') ? [{ id: id(10), due_on: '2027-01-05', related_id: id(50) }, { id: id(11), due_on: '2027-01-01', related_id: id(51) }] : []
+), async (sent) => {
+  const filters = new URLSearchParams();
+  await filterTasksByOwner('jwt', ORG, filters, ANA);
+  assert.equal(filters.get('and'), `(or(assignee_id.eq.${ANA},id.in.(${id(10)})))`);
+  const contracts = sent.find(({ url }) => url.includes('/fin_contracts?')).url;
+  assert.ok(contracts.includes(`owner_id=eq.${ANA}`) && contracts.includes(`organization_id=eq.${ORG}`) && contracts.includes(id(51)));
 }));
 
 test('sem registro com responsável, o filtro continua o de sempre', () => reading(() => [], async () => {

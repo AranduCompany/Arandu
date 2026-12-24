@@ -650,7 +650,7 @@ await assert.rejects(call('PATCH', 'tasks', { body: { organization_id: BUYER, ta
   const taskReads = () => sent.filter((entry) => entry.url.includes('fin_tasks?')).map((entry) => new URL(entry.url).searchParams);
   const taskList = () => taskReads().find((params) => params.get('select').includes('title'));
   const ownerReads = taskReads().filter((params) => !params.get('select').includes('title'));
-  assert.equal(ownerReads.length, 3);
+  assert.equal(ownerReads.length, 4);
   for (const params of ownerReads) assert.deepEqual([params.get('organization_id'), params.get('assignee_id'), params.get('limit')], [`eq.${BUYER}`, 'is.null', '100']);
   const filtered = taskList();
   assert.equal(filtered.get('status'), 'eq.done');

@@ -36,6 +36,8 @@ export const SITUATIONS = Object.freeze({
 // Link vindo da API só vira âncora se for caminho interno do produto
 // (nunca javascript:, data: ou outro domínio).
 export const internalPath = (value) => (typeof value === 'string' && /^\/(finance|provider)\/[\w./?=&%#-]*$/.test(value) && !value.includes('//') ? value : null);
+/** Situações em que o contrato já está na fila por causa da renovação. */
+const RENEWING = ['window', 'past_notice', 'renewing', 'expired'];
 const RADAR_STATUSES = ['open', 'acknowledged', 'under_review'];
 
 /**
@@ -48,7 +50,7 @@ export function radarWorkItems(rows = [], { providerId = null, providerName = nu
     const pid = context?.provider_id || providerId;
     const overdue = context ? context.overdue : String(deadline || '').includes('(vencido)');
     const reviewing = (context?.status || status) === 'under_review';
-    return { id: `o-${id}`, situation: overdue ? 'signal_overdue' : reviewing ? 'signal_review' : 'signal',
+    return { id: `o-${id}`, type: context?.opportunity_type ?? null, situation: overdue ? 'signal_overdue' : reviewing ? 'signal_review' : 'signal',
       providerId: pid, providerIds: pid ? [pid] : null, providerName: (pid && providers.find((row) => row.id === pid)?.name) || (pid === providerId ? providerName : null),
       // Com `context` a entidade é a da fonte (null = grupo); sem ele, desconhecida.
       entityId: context ? context.legal_entity_id : null, entityUnknown: !context, signalNoProvider: Boolean(context) && !pid, category: null, title: type || 'Sinal registrado',
@@ -59,6 +61,23 @@ export function radarWorkItems(rows = [], { providerId = null, providerName = nu
   });
 }
 const categoryLabel = (key) => CONTRACT_CATEGORIES[key] || (key ? productLabel(key) : 'Categoria não informada');
+
+/**
+ * O sinal que cita o mesmo registro que uma tarefa já leva a resolver (o mesmo período, a mesma implantação), ou a renovação
+ * de um contrato que já está na fila por ela, vira um caminho dentro do item: ele diz com quem está e até quando. Os outros
+ * sinais seguem como itens próprios.
+ */
+export function withSignals(items, signals) {
+  const tasks = new Map(items.filter((item) => item.role === 'tarefa').map((item) => [item.href.split('&')[0], item]));
+  const renewing = new Map(items.filter((item) => item.contractId && RENEWING.includes(item.situation)).map((item) => [item.href, item]));
+  const merged = new Map();
+  const rest = signals.filter((signal) => {
+    const same = signal.type === 'contract_renewal' ? renewing.get(signal.sourceHref) : tasks.get(signal.sourceHref);
+    if (same && !merged.has(same.id)) merged.set(same.id, signal.href);
+    return !same;
+  });
+  return [...items.map((item) => (merged.has(item.id) ? { ...item, signalHref: merged.get(item.id) } : item)), ...rest];
+}
 
 /** Itens de trabalho, do mais urgente ao menos; ausência nunca vira "em dia". */
 export function relationshipWorkItems({ contracts = [], rfqs = [], tasks = [], members = [], viewerId = null }) {
@@ -117,9 +136,12 @@ export function relationshipWorkItems({ contracts = [], rfqs = [], tasks = [], m
       due: collecting ? rfq.response_deadline || null : null, who: rfq.owner_id ? owner(rfq.owner_id) : rfq.owner_name || null, role: 'negociação', actor: 'manage', href: waiting ? `/finance/rfq.html?id=${rfq.id}#comparacao` : `/finance/rfq.html?id=${rfq.id}`, cta: waiting ? `Comparar ${submitted} ${submitted === 1 ? 'proposta' : 'propostas'}` : 'Abrir negociação',
       source: `Solicitação revisão ${rfq.revision || 1}${invited.length ? ` · ${invited.length} ${invited.length === 1 ? 'instituição convidada' : 'instituições convidadas'}, ${accepted} com convite aceito` : ''}` });
   }
+  const renewing = new Set(items.filter((item) => RENEWING.includes(item.situation)).map((item) => item.contractId));
   for (const { task, plan } of groupPlanTasks(tasks)) {
     if (task.related_type !== 'contract') continue;
     const contract = contractsById.get(task.related_id);
+    // O contrato já está na fila pela renovação: a tarefa dele só entra se estiver com outra pessoa.
+    if (task.source?.kind === 'renewal' && renewing.has(task.source.id) && (!task.assignee_id || task.assignee_id === contract?.owner_id)) continue;
     // Tarefa de contrato fora do recorte carregado: aparece (sem inventar instituição) em vez de sumir.
     if (contract && !contract.provider_id) continue;
     const due = plan ? plan.due_on : task.due_on, record = plan || taskSource(task);
@@ -154,7 +176,7 @@ export function relationshipWorkQueue(ctx, { entities, onOpenProvider = null, im
       if (seq !== radarSeq) return;
       const rows = pages.flatMap(({ status, page }) => (page.rows || []).map((row) => ({ ...row, status })));
       const more = pages.some(({ page }) => page.next);
-      items = [...base, ...radarWorkItems(rows, { providerId, providerName, providers: ctx.data.providers || [] })].sort(order);
+      items = withSignals(base, radarWorkItems(rows, { providerId, providerName, providers: ctx.data.providers || [] })).sort(order);
       radarNote.textContent = rows.length
         ? `${plural(rows.length, 'sinal ativo', 'sinais ativos')} das regras da empresa${providerName ? ` ligados a ${providerName}` : ''}${more ? ' (há mais em Oportunidades)' : ''}.`
         : `Nenhum sinal ativo das regras da empresa${providerName ? ` ligado a ${providerName}` : ''}. Sem regra ativa nada dispara.`;
@@ -230,7 +252,7 @@ function queueItem(ctx, item, onOpenProvider, entities) {
   const name = item.providerName || provider?.name || (item.signalNoProvider ? 'Sem instituição vinculada na fonte' : item.role === 'sinal' ? 'Instituição no detalhe do sinal' : item.entityUnknown ? 'Instituição do contrato não carregada' : 'Sem instituição convidada');
   const line = [provider && onOpenProvider ? el('button', { type: 'button', class: 'row-open rel-item-provider', 'aria-label': `Relacionamento com ${provider.name}`, 'aria-haspopup': 'dialog', text: provider.name, onclick: () => onOpenProvider(provider) }) : el('span', { text: name }),
     entityText ? el('span', { text: ` · ${entityText}` }) : null, item.who ? el('span', { text: ` · ${item.who}` }) : null].filter(Boolean);
-  const more = [item.contractHref ? ['Contrato', item.contractHref] : null, item.sourceHref ? ['Origem do sinal', item.sourceHref] : null, item.linkedRfqHref ? ['Negociação ligada', item.linkedRfqHref] : null].filter(Boolean);
+  const more = [item.contractHref ? ['Contrato', item.contractHref] : null, item.sourceHref ? ['Origem do sinal', item.sourceHref] : null, item.signalHref ? ['Sinal da regra da empresa', item.signalHref] : null, item.linkedRfqHref ? ['Negociação ligada', item.linkedRfqHref] : null].filter(Boolean);
   return el('li', { class: `rel-item tone-${meta.tone}`, dataset: { situation: item.situation, key: item.id } }, [
     el('div', { class: 'rel-item-main' }, [
       el('div', { class: 'rel-item-head' }, [el('h3', { class: 'rel-item-title', text: item.title }), tag(meta.label, meta.tone)]),
@@ -253,7 +275,7 @@ function queueItem(ctx, item, onOpenProvider, entities) {
 // Negotiation Studio: iniciar ou retomar a renegociação sem sair da fila
 // (caminho único em shared/renegotiation.js).
 function renegotiateButton(ctx, item) {
-  if (item.role !== 'contrato' || !['window', 'past_notice', 'renewing', 'expired'].includes(item.situation)
+  if (item.role !== 'contrato' || !RENEWING.includes(item.situation)
     || !canRenegotiate(ctx, { contractId: item.contractId, category: item.category, contractStatus: item.contractStatus === 'renewing' ? 'renewing' : 'active' })) return null;
   return renegotiationButton(ctx, { contractId: item.contractId, contractStatus: item.contractStatus, providerName: item.providerName, title: item.title, from: 'relacionamentos' });
 }

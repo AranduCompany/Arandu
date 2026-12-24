@@ -432,6 +432,35 @@ test('radar traz sinais das regras da empresa para a fila, por instituição, co
   for (const banned of [/melhor/i, /recomendad/i, /score/i]) await expect(center.getByText(banned)).toHaveCount(0);
 });
 
+test('o mesmo prazo aparece uma vez: tarefa de renovação no contrato, sinal dentro do item que o resolve', async ({ page }) => {
+  const [C1, PERIOD] = [OVERVIEW.contracts[0].id, '00000000-0000-4000-8000-0000000000ab'];
+  const task = (n, title, source, extra) => ({ id: `00000000-0000-4000-8000-0000000000f${n}`, title, due_on: day(-2), status: 'open', related_type: 'contract', related_id: C1, assignee_id: null, record_owner_id: 'u1', source, ...extra });
+  await setup(page, { overview: { ...OVERVIEW, tasks: [task(1, 'Revisar renovação do contrato antes do aviso prévio', { kind: 'renewal', id: C1 }), task(2, 'Obrigação: Dívida líquida / EBITDA', { kind: 'covenant', id: PERIOD }),
+    task(3, 'Revisar renovação do contrato antes do aviso prévio', { kind: 'renewal', id: OVERVIEW.contracts[3].id }, { related_id: OVERVIEW.contracts[3].id, due_on: day(640) })] } });
+  const signal = (n, type, label, source_href) => ({ id: `00000000-0000-4000-8000-0000000000d${n}`, cells: [label, 'Fato da regra', '', 'Avaliar', 'Aberta'],
+    context: { status: 'open', opportunity_type: type, deadline: null, overdue: false, provider_id: P_ATLAS, legal_entity_id: null, source_href } });
+  await page.route('**/api/finance/opportunities?*', (route) => route.fulfill({ json: { ok: true, next: null, summary: [], rows: new URL(route.request().url()).searchParams.get('status') !== 'open' ? [] : [
+    signal(1, 'covenant_awaiting_data', 'Covenant aguardando dados', `/finance/covenants.html?id=${PERIOD}`),
+    signal(2, 'contract_renewal', 'Renovação de contrato se aproxima', `/finance/contracts.html?abrir=contrato#contract-${C1}`),
+    signal(3, 'contract_without_sourcing', 'Contrato sem cotação', `/finance/contracts.html?abrir=contrato#contract-${C1}`)] } }));
+  await page.goto('/finance/providers.html');
+  const center = page.locator('#relationship-center');
+  await expect(center.locator('#rel-radar-note')).toContainText('3 sinais ativos');
+  const all = center.getByRole('button', { name: 'Mostrar todos' }); if (await all.isVisible()) await all.click();
+  // A renovação que o contrato já pede não volta como tarefa; a do contrato longe do prazo continua, com quem responde por ele.
+  const renewals = center.locator('.rel-item', { hasText: 'Revisar renovação do contrato' });
+  await expect(renewals).toHaveCount(1);
+  await expect(renewals).toContainText('Paula Nogueira (você)');
+  await expect(renewals.getByRole('link', { name: 'Decidir a renovação' })).toHaveAttribute('href', new RegExp(`#contract-${OVERVIEW.contracts[3].id}$`));
+  // Sinal do mesmo período e da mesma renovação vira um caminho no item. O que trata de outro assunto segue à parte.
+  const links = (item) => item.getByRole('link', { name: 'Sinal da regra da empresa' });
+  await expect(links(center.locator('.rel-item', { hasText: 'Dívida líquida / EBITDA' }))).toHaveAttribute('href', /opportunities\.html\?id=.*d1$/);
+  await expect(links(center.locator('[data-situation="window"]'))).toHaveAttribute('href', /opportunities\.html\?id=.*d2$/);
+  await expect(center.locator('[data-situation="signal"]')).toHaveCount(1);
+  await expect(center.locator('[data-situation="signal"]')).toContainText('Contrato sem cotação');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+});
+
 test('radar indisponível não esconde a fila e diz o que aconteceu', async ({ page }) => {
   await setup(page);
   await page.route('**/api/finance/opportunities?*', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'falha' }) }));

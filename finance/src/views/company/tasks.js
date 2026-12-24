@@ -7,7 +7,7 @@ import { card, button, emptyState, errorState, loading, toast, confirmDialog, fi
 import { TASK_EDITORS, taskChangeError, assigneeSelect, taskOwnerText, unknownOutcome } from '../shared/tasks.js';
 import { CONTRACT_CATEGORIES } from '../../../../lib/finance/contract-terms.mjs';
 import { missionHref } from '../../../../lib/finance/mission-state.mjs';
-import { taskOwnerId, taskSource, inPlanOrder, TASK_SOURCE_NOTE } from '../../../../lib/finance/task-source.mjs';
+import { taskOwnerId, taskSource, resolvesElsewhere, inPlanOrder, TASK_SOURCE_NOTE } from '../../../../lib/finance/task-source.mjs';
 
 const TASK_FILTERS = [['abertas', 'Abertas'], ['minhas', 'Comigo'], ['sem-responsavel', 'Sem responsável'], ['concluidas', 'Concluídas']];
 
@@ -242,10 +242,11 @@ export async function tasks(ctx) {
       for (const task of inPlanOrder(visible)) {
         const days = daysUntil(task.due_on);
         // Leitor vê o estado como texto; quem pode alterar recebe a caixa.
-        // Tarefa que nasceu de um registro se resolve lá: a caixa dá lugar ao caminho.
+        // Tarefa que o registro conclui sozinho se resolve lá: a caixa dá lugar ao caminho.
         const source = task.status !== 'cancelled' ? taskSource(task) : null;
-        const auto = source && canEdit ? el('span', { class: 'task-auto', title: TASK_SOURCE_NOTE }, [icon(task.status === 'done' ? 'checkCircle' : 'arrowRight', { size: 16 }), el('span', { class: 'sr-only', text: task.status === 'done' ? 'Concluída pelo registro' : TASK_SOURCE_NOTE })]) : null;
-        const check = canEdit && !source && task.status !== 'cancelled' ? el('input', { type: 'checkbox', checked: task.status === 'done', 'aria-label': `${task.status === 'done' ? 'Reabrir' : 'Concluir'}: ${task.title}` }) : null;
+        const elsewhere = resolvesElsewhere(task);
+        const auto = source && elsewhere && canEdit ? el('span', { class: 'task-auto', title: TASK_SOURCE_NOTE }, [icon(task.status === 'done' ? 'checkCircle' : 'arrowRight', { size: 16 }), el('span', { class: 'sr-only', text: task.status === 'done' ? 'Concluída pelo registro' : TASK_SOURCE_NOTE })]) : null;
+        const check = canEdit && !elsewhere && task.status !== 'cancelled' ? el('input', { type: 'checkbox', checked: task.status === 'done', 'aria-label': `${task.status === 'done' ? 'Reabrir' : 'Concluir'}: ${task.title}` }) : null;
         check?.addEventListener('change', () => changeStatus(task, check));
         const state = check || auto ? null : el('span', { class: 'task-state', text: task.status === 'cancelled' ? 'Cancelada' : task.status === 'done' ? 'Concluída' : 'Aberta' });
         // Tarefa de contrato diz qual contrato e quando ele vence de fato:
@@ -267,7 +268,7 @@ export async function tasks(ctx) {
           : el('span', { class: `task-owner${taskOwnerId(task) ? '' : ' muted'}`, text: owner });
         (grouped ? lists.get(bucketOf(task)) : single).append(el('li', { class: `task-item${task.status === 'done' ? ' done' : ''}${location.hash === `#task-${task.id}` || focusId === task.id ? ' highlighted' : ''}`, id: `task-${task.id}`, dataset: { assignee: taskOwnerId(task) ? 'set' : 'none' } }, [
           check || auto, el('div', { class: 'task-main' }, [state, el('span', { class: 'task-title', text: task.title }),
-            el('span', { class: 'task-meta' }, [assigns ? null : el('span', {}, [el('span', { class: 'sr-only', text: 'Responsável: ' }), owner]), source ? el('a', { class: 'task-source', href: ctx.href(source.href), text: source.label, 'aria-label': `${source.label}: ${task.title}` }) : null, related, providerLink, contractDue].filter(Boolean))]),
+            el('span', { class: 'task-meta' }, [assigns ? null : el('span', {}, [el('span', { class: 'sr-only', text: 'Responsável: ' }), owner]), source ? el('a', { class: 'task-source', href: ctx.href(source.href), ...(task.source.kind === 'renewal' ? recordAttrs('contrato', task.source.id) : {}), text: source.label, 'aria-label': `${source.label}: ${task.title}` }) : null, related, providerLink, contractDue].filter(Boolean))]),
           assigns ? el('label', { class: 'task-owner-field' }, [el('span', { class: 'sr-only', text: 'Responsável' }), ownerNode]) : null,
           task.due_on ? el('span', { class: `task-due${task.status === 'open' && days < 0 ? ' overdue' : task.status === 'open' && days <= 2 ? ' soon' : ''}` }, [icon('calendar', { size: 12 }), textSpan(`${formatDate(task.due_on, { withYear: Math.abs(days) > 60 ? 'auto' : false })}${task.status === 'open' ? ` · ${relativeDays(task.due_on)}` : ''}`)]) : el('span', { class: 'task-due muted', text: 'sem prazo' })
         ]));

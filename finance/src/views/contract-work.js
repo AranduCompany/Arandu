@@ -1,7 +1,7 @@
 import {el, formatDate, formatDateTime, RFQ_STATUS} from '../core.js';
 import {button, field, loading, errorState, toast, onSubmit} from '../ui.js';
 import { TASK_EDITORS, taskChangeError, taskOwnerText } from './shared/tasks.js';
-import { taskSource } from '../../../lib/finance/task-source.mjs';
+import { resolvesElsewhere, taskSource } from '../../../lib/finance/task-source.mjs';
 
 // A composition of existing tasks, not another obligation or audit store.
 export function contractWork(ctx, contract) {
@@ -16,7 +16,7 @@ export function contractWork(ctx, contract) {
   const more=button('Mais tarefas deste contrato',{size:'sm',onClick:()=>load(true)});
   const refresh=button('Atualizar tarefas do contrato',{size:'sm',iconName:'refresh',onClick:()=>load()});
   root.append(el('div',{class:'cc-head'},[el('h3',{text:'Trabalho deste contrato'}),refresh]),
-    el('p',{class:'muted small',text:'Tarefa de marco, covenant ou revisão se conclui sozinha quando o registro é feito. Concluir as demais registra o trabalho da equipe e não altera o contrato.'}),
+    el('p',{class:'muted small',text:'Tarefa de marco, covenant ou revisão de período se conclui sozinha quando o registro é feito. Concluir as demais registra o trabalho da equipe e não altera o contrato.'}),
     el('div',{class:'toolbar'},[
       el('a',{class:'btn btn-sm btn-secondary',href:ctx.href(`/finance/providers.html?provider_id=${encodeURIComponent(contract.provider_id)}`),text:`Relacionamento com ${contract.provider_name || 'a instituição'}`}),
       contract.source_rfq ? el('a',{class:'btn btn-sm btn-secondary',href:ctx.href(`/finance/rfq.html?id=${encodeURIComponent(contract.source_rfq.id)}`),text:`Solicitação de origem: ${contract.source_rfq.title}`}) : null,
@@ -24,15 +24,17 @@ export function contractWork(ctx, contract) {
     ]),renegotiations(ctx, contract),field({label:'Situação das tarefas do contrato',control:filter}),notice,list,more);
   filter.addEventListener('change',()=>load());
   function render() {
-    list.replaceChildren(rows.length ? el('ul',{class:'milestone-list'},rows.map(task=>{const source=task.status==='cancelled'?null:taskSource(task);return el('li',{class:'milestone-row'},[
+    list.replaceChildren(rows.length ? el('ul',{class:'milestone-list'},rows.map(task=>{
+      // A renovação se decide neste mesmo contrato: um link para cá não levaria a lugar nenhum.
+      const source=task.status==='cancelled'||task.source?.id===contract.id?null:taskSource(task);return el('li',{class:'milestone-row'},[
       el('div',{class:'milestone-main'},[
         el('strong',{text:task.title}),
         el('span',{class:'muted small',text:`${task.due_on ? `Prazo ${formatDate(task.due_on)}` : 'Sem prazo'} · ${taskOwnerText(ctx, task)}${task.created_at ? ` · criada ${formatDateTime(task.created_at)}` : ''}`}),
         el('span',{class:'small',text:{open:'Pendente',done:'Concluída',cancelled:'Cancelada'}[task.status] || 'Situação indisponível'})
       ]),
       el('a',{class:'btn btn-sm btn-secondary',href:ctx.href(`/finance/tasks.html#task-${task.id}`),text:'Abrir tarefa'}),
-      source ? el('a',{class:'btn btn-sm btn-secondary',href:ctx.href(source.href),text:source.label,'aria-label':`${source.label}: ${task.title}`}) :
-        edit && task.status !== 'cancelled' ? button(task.status==='open'?'Concluir tarefa':'Reabrir tarefa',{size:'sm',attrs:{'aria-label':`${task.status==='open'?'Concluir tarefa':'Reabrir tarefa'}: ${task.title}`},onClick:event=>change(task,event.currentTarget)}) : null
+      source ? el('a',{class:'btn btn-sm btn-secondary',href:ctx.href(source.href),text:source.label,'aria-label':`${source.label}: ${task.title}`}) : null,
+      !resolvesElsewhere(task) && edit && task.status !== 'cancelled' ? button(task.status==='open'?'Concluir tarefa':'Reabrir tarefa',{size:'sm',attrs:{'aria-label':`${task.status==='open'?'Concluir tarefa':'Reabrir tarefa'}: ${task.title}`},onClick:event=>change(task,event.currentTarget)}) : null
     ]);})) : el('p',{class:'muted',text:'Nenhuma tarefa nesta situação para este contrato.'}));
     more.hidden=!cursor;
   }

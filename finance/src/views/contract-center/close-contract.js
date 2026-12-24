@@ -1,7 +1,7 @@
 // Encerrar um contrato. A transição já existia na API e no banco; aqui ela ganha tela, com o que continua aberto à vista:
 // operação ainda ativa e tarefas que seguiriam cobrando a renovação. Quem encerra decide; nada é encerrado por prazo.
 import { el, formatDate, textSpan, todayIso } from '../../core.js';
-import { taskSource } from '../../../../lib/finance/task-source.mjs';
+import { resolvesElsewhere, taskSource } from '../../../../lib/finance/task-source.mjs';
 import { button, drawer, mutedText, onSubmit, toast } from '../../ui.js';
 
 const LIVE = ['active', 'renewing'];
@@ -14,8 +14,8 @@ export async function closeContract(ctx, contract, { onClosed = () => ctx.reload
     ctx.api(`contract-operations?contract_id=${encodeURIComponent(contract.id)}`).then((data) => (data.operations ?? []).filter((row) => row.status === 'active'))
   ]);
   // Marco, medição e revisão não se concluem por aqui: o registro de cada um diz como terminou.
-  const elsewhere = tasks.map((task) => ({ task, source: taskSource(task) })).filter(({ source }) => source);
-  const picks = tasks.filter((task) => !taskSource(task)).map((task) => ({ task, control: el('input', { type: 'checkbox', checked: true }) }));
+  const elsewhere = tasks.map((task) => ({ task, source: taskSource(task) })).filter(({ task }) => resolvesElsewhere(task));
+  const picks = tasks.filter((task) => !resolvesElsewhere(task)).map((task) => ({ task, control: el('input', { type: 'checkbox', checked: true }) }));
   const problem = el('p', { class: 'callout callout-error compact', role: 'alert', hidden: true });
   const form = el('form', { class: 'stack', id: 'close-contract-form' }, [
     el('p', { text: ended ? `A vigência terminou em ${formatDate(contract.ends_on)}.` : contract.ends_on ? `A vigência registrada vai até ${formatDate(contract.ends_on)}. O contrato fica como encerrado antes do fim.` : 'O contrato não tem fim registrado e fica como encerrado antes do fim.' }),

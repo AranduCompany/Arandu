@@ -54,6 +54,20 @@ test('tarefa que a rotina abriu para um covenant aparece uma vez, no covenant; a
   assert.equal(build({ covenants: null, tasks }, { structure: null }).items.length, 3, 'sem ler covenants, nenhuma tarefa some');
 });
 
+test('tarefa de renovação não repete o aviso prévio que o contrato já traz', () => {
+  const contracts = [{ id: id(30), title: 'Capital de giro', status: 'active', ends_on: '2027-04-30', renewal_notice_days: 60 }, { id: id(31), title: 'Sem aviso', status: 'active', ends_on: '2027-04-30', renewal_notice_days: null }];
+  const task = (n, contract, title = 'Revisar renovação do contrato antes do aviso prévio') => ({ id: id(n), title, due_on: '2027-03-01', related_id: id(contract) });
+  const tasks = [task(50, 30), task(51, 31), task(52, 30, 'Pedir a minuta')];
+  assert.deepEqual(build({ contracts, tasks }, { structure: null }).items.filter((i) => i.kind !== 'contract_end').map((i) => [i.kind, i.title]).sort(),
+    [['notice', 'Capital de giro'], ['task', 'Pedir a minuta'], ['task', 'Revisar renovação do contrato antes do aviso prévio']]);
+  assert.equal(build({ contracts: null, tasks }, { structure: null }).items.length, 3, 'sem ler contratos, nenhuma tarefa some');
+  // Quem assumiu a tarefa responde pelo aviso; o término continua com o dono do contrato.
+  const owned = build({ contracts: [{ ...contracts[0], owner_id: 'dona' }], tasks: [{ ...tasks[0], assignee_id: 'rafael' }] }, { structure: null });
+  assert.deepEqual(owned.items.map((i) => [i.kind, i.owner_id]), [['notice', 'rafael'], ['contract_end', 'dona']]);
+  // Aviso depois do período do calendário não aparece: a tarefa, que cabe nele, continua.
+  assert.deepEqual(build({ contracts: [{ ...contracts[0], ends_on: '2029-04-30' }], tasks: [tasks[0]] }, { structure: null }).items.map((i) => i.kind), ['task']);
+});
+
 test('contratos: aviso prévio e término são marcos distintos; sem término conta como sem data', () => {
   const contract = (n, more) => ({ id: id(n), title: `K${n}`, status: 'active', ends_on: '2027-04-30', renewal_notice_days: 60, ...more });
   const calendar = build({ contracts: [contract(30, { auto_renew: true }), contract(31, { renewal_notice_days: 0 }), contract(32, { renewal_notice_days: null }), contract(33, { ends_on: null }), contract(34, { status: 'ended' }), contract(35, { ends_on: '2027-01-10' })] }, { structure: null });
