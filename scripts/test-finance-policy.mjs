@@ -51,10 +51,10 @@ assert.equal(validateCondition({ fact: 'flag', op: 'present', value: 'sanctions_
 assert.equal(validateCondition({ fact: 'provider_new', op: 'eq', value: 'sim' }) !== null, true);
 
 // ------------------------------------------------------------ leitura humana
-assert.equal(describeCondition({ fact: 'amount', op: 'gte', value: 1000000, currency: 'BRL' }), 'Valor da operação maior ou igual a BRL 1.000.000');
+assert.equal(describeCondition({ fact: 'amount', op: 'gte', value: 1000000, currency: 'BRL' }), 'Valor da operação maior ou igual a R$ 1.000.000');
 assert.equal(describeCondition({ fact: 'legal_entity', op: 'in', value: ['e1'] }, { entities: [{ id: 'e1', legal_name: 'Vitta Alimentos Ltda', short_name: 'Vitta' }] }), 'Entidade legal é uma de Vitta');
 const described = describeRule(groupDocument.rules[0]);
-assert.equal(described.when, 'Valor da operação maior ou igual a BRL 1.000.000');
+assert.equal(described.when, 'Valor da operação maior ou igual a R$ 1.000.000');
 assert.match(described.requires[0], /Tesouraria do grupo: 1 aprovação de Administração ou Gestão financeira/);
 assert.equal(describeRule({ ...groupDocument.rules[1] }).requires[0], 'Ao menos 2 propostas (ou exceção aprovada)');
 assert.match(describeStage(stage({ due_hours: null })), /Tesouraria do grupo \(escopo de grupo\)$/);

@@ -113,7 +113,7 @@ test('governança: política do grupo com versão, regras e histórico; editor v
   const card = section.locator('.policy-card', { hasText: 'Alçadas do grupo' });
   await expect(card.getByText(/versão 2 ativa desde/)).toBeVisible();
   await expect(card.getByText('Acima de R$ 1 milhão exige tesouraria do grupo')).toBeVisible();
-  await expect(card.getByText(/Quando: Valor da operação maior ou igual a BRL 1\.000\.000/)).toBeVisible();
+  await expect(card.getByText(/Quando: Valor da operação maior ou igual a R\$ 1\.000\.000/)).toBeVisible();
   await expect(card.getByText(/Quem pede a aprovação não registra a decisão/)).toBeVisible();
   await card.getByText('Histórico de versões (2)').click();
   await expect(card.getByText(/substituída/)).toBeVisible();

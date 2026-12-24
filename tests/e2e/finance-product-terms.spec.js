@@ -43,7 +43,7 @@ test('fiança: condições exibidas, simulação com componentes, incomparabilid
   const section = dialog.locator('#termos-especializados');
   await expect(section).toContainText('Fiança bancária');
   await expect(section).toContainText('Receita Federal');
-  await expect(section).toContainText('BRL 1.000.000,00');
+  await expect(section).toContainText(/R\$\s1\.000\.000,00/);
   await expect(section).toContainText('2% a.a.');
   await expect(section).toContainText('Não habilita solicitação (RFQ)');
   await section.getByRole('button', { name: 'Simular custo da fiança' }).click();
@@ -53,8 +53,8 @@ test('fiança: condições exibidas, simulação com componentes, incomparabilid
   await sim.getByLabel(/^Fim/).fill('2027-01-01');
   await sim.getByLabel(/^Valor garantido no cenário/).fill('1000000');
   await sim.getByRole('button', { name: 'Calcular' }).click();
-  await expect(sim.locator('td[data-comparable="true"]')).toContainText('BRL 20.150,00');
-  await expect(sim.locator('td[data-comparable="true"]')).toContainText('Comissão: BRL 20.000,00 (365 dias / base 365');
+  await expect(sim.locator('td[data-comparable="true"]')).toContainText(/R\$\s20\.150,00/);
+  await expect(sim.locator('td[data-comparable="true"]')).toContainText(/Comissão: R\$\s20\.000,00 \(365 dias \/ base 365/);
   await expect(sim.locator('td[data-comparable="false"]')).toContainText('Período do cenário fora da vigência declarada');
   const req = calls.find((c) => c.path === 'guarantee-economics').body;
   expect(req.sources).toEqual([{ contract_id: G1, version: 1 }, { contract_id: G2, version: 3 }]);

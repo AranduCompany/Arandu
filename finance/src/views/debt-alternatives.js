@@ -1,7 +1,7 @@
 // Alternativas de estrutura na página Cenários (ARA-51): uma operação em CDI registrada, a estrutura de hoje e até três
 // mudanças informadas pela pessoa (amortizar, prazo, sistema, taxa). O servidor calcula tudo com o mesmo motor; a tela só
 // mostra lado a lado, sem ordenar, sem nota e sem indicar instituição. Calcular não grava.
-import { el, icon, formatDate, plural, textSpan } from '../core.js';
+import { el, icon, formatDate, moneyIn, plural, textSpan } from '../core.js';
 import { button, emptyState, errorState, field, linkButton, loading, mutedText, onSubmit } from '../ui.js';
 import { basisTag, renderBlock } from './economic-blocks.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
@@ -112,7 +112,7 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
     if (!row) { facts.replaceChildren(); formSlot.hidden = true; return; }
     const { structure } = row;
     facts.replaceChildren(el('dl', { class: 'alt-facts', 'aria-label': `Hoje: ${row.name}` }, [
-      fact('Saldo devedor', row.outstanding === null ? 'Não informado' : `${row.currency === 'BRL' ? brl(row.outstanding) : `${row.currency} ${row.outstanding}`}${row.balance_as_of ? ` em ${formatDate(row.balance_as_of)}` : ''}`),
+      fact('Saldo devedor', row.outstanding === null ? 'Não informado' : `${moneyIn(row.outstanding, row.currency)}${row.balance_as_of ? ` em ${formatDate(row.balance_as_of)}` : ''}`),
       ...(structure ? [fact('Prazo restante', months(structure.term_months)), fact('Sistema', systemText(structure.system).replace(/^./, (c) => c.toUpperCase())), fact('Taxa', rateText(structure.rate))] : []),
       fact('Vencimento', row.maturity_on ? formatDate(row.maturity_on) : 'Não informado')
     ]), ...(ready(row) ? note ? [callout('info', note)] : [] : [callout('warning', STATUS[row.status]),
