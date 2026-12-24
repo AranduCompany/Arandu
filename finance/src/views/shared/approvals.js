@@ -23,22 +23,6 @@ export function approvalSteps(request, members) {
   return list;
 }
 
-export function currentStep(request) {
-  if (request.status !== 'pending') return null;
-  return (request.steps || []).filter((step) => step.status === 'pending').sort((a, b) => a.position - b.position)[0] || null;
-}
-
-// Vez de quem vê a tela: com policy, o servidor informa (etapa ativa própria
-// ou delegada); sem policy, o próximo aprovador em ordem. Pedido
-// desatualizado não aceita decisão de ninguém. Fonte única para caixa,
-// início e detalhe da solicitação.
-
-export function isViewerTurn(request, viewerId) {
-  if (!request || request.status !== 'pending' || request.stale) return false;
-  if (contextBlocked(request)) return false;
-  return request.viewer_can_act ?? (Boolean(viewerId) && currentStep(request)?.approver_id === viewerId);
-}
-
 /** Botões de decisão do aprovador, com motivo obrigatório para recusar. */
 
 const REASON_LABELS = { insufficient_competition: 'Competição insuficiente', terms_outside_policy: 'Condições fora da política', missing_documentation: 'Documentação faltando',
@@ -92,31 +76,11 @@ export function approvalActions(ctx, request, { onDone }) {
   return actions;
 }
 
-/**
- * Bloqueio pelo contexto (Arandu 10): cobertura incompleta/histórica,
- * frescor desconhecido ou condição de ação negativa nunca habilitam voto,
- * mesmo que viewer_can_act venha true. A autoridade final segue no servidor.
- */
-export function contextBlocked(request) {
-  if (!request) return true;
-  if (request.context_coverage && request.context_coverage !== 'complete') return true;
-  if (request.freshness === 'unknown' || request.freshness === 'historical') return true;
-  const c = request.action_conditions;
-  if (c && (c.context_current === false || c.pending === false || c.unexpired === false)) return true;
-  return false;
-}
-
 // Resumo "Antes de decidir", motivos de desatualização e evidência do contexto
 // ficam em ./approval-brief.js: só a caixa e o detalhe precisam deles, e o
 // Painel (que importa este módulo) não paga esse JavaScript na abertura.
-
-export function approvalSummaryLine(request) {
-  const done = (request.steps || []).filter((step) => step.status === 'approved').length;
-  const total = (request.steps || []).length;
-  const current = currentStep(request);
-  return current ? `Etapa ${current.position} de ${total}` : `${done} de ${total} aprovaram`;
-}
 export { APPROVAL_STATUS, pill, field };
+export { currentStep, contextBlocked, isViewerTurn, approvalSummaryLine } from '../../../../lib/finance/approval-turn.mjs';
 
 // Documentos sob demanda: o painel (e seu módulo) só carrega quando a seção abre.
 

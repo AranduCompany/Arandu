@@ -4,7 +4,7 @@
 import { el, icon, formatDate, formatDateTime, plural, textSpan, moneyIn } from '../core.js';
 import { button, card, linkButton, loading, mutedText, tag } from '../ui.js';
 import { RESOLUTION_GROUPS } from '../../../lib/finance/resolution-queue.mjs';
-import { recordAttrs } from '../../../lib/finance/record-links.mjs';
+import { recordAttrs, recordRefAttrs } from '../../../lib/finance/record-links.mjs';
 import { attemptsNote } from '../../../lib/finance/economic-event-disposition.mjs';
 import { missionStateTone, missionHref } from '../../../lib/finance/mission-state.mjs';
 import { assignForm, contextBody, contextPanel, operationFacts, operationLinks, taskLine } from './context-panel.js';
@@ -12,7 +12,8 @@ import { assignForm, contextBody, contextPanel, operationFacts, operationLinks, 
 const PAGE = 8;
 const moment = (value) => (String(value).length === 10 ? formatDate(value) : formatDateTime(value));
 const pct = (v) => `${String(v).replace(/(\.\d{2})\d*$/, '$1').replace('.', ',')}%`;
-const signed = (f) => `${f.sign === 'down' ? '−' : '+'}${moneyIn(f.amount, f.currency)}`;
+// Variação leva sinal; valor de uma proposta (`plain`) não.
+const signed = (f) => `${f.plain ? '' : f.sign === 'down' ? '−' : '+'}${moneyIn(f.amount, f.currency)}`;
 const rateText = (event) => (event?.before ? `CDI anualizado: ${pct(event.before)} → ${pct(event.after)}` : null);
 
 /** Uma frase por linha: a mudança de taxa, o dado que falta ou, numa proposta, de onde ela veio. O resto fica no painel. */
@@ -89,12 +90,19 @@ export function openResolutionItem(ctx, item, { facilities, entityLabel, primary
   });
 }
 
+/** O nome abre o contexto ao lado: o registro, o pedido de aprovação ou o que a fila já leu. */
+function titleNode(ctx, item, options) {
+  if (item.record && !item.covenant) return el('a', { class: 'res-title', href: ctx.href(item.href), ...recordRefAttrs(item.record), text: item.title });
+  if (item.kind === 'approval' && !item.approval) return el('a', { class: 'res-title', href: ctx.href(item.href), text: item.title });
+  return el('button', { type: 'button', class: 'res-title', text: item.title, 'aria-haspopup': 'dialog', onclick: () => (item.approval ? options.openApproval(item) : openResolutionItem(ctx, item, options)) });
+}
+
 function row(ctx, item, options) {
   const { entityLabel, primary, showEntity } = options;
   const meta = [showEntity ? entityLabel(item.entity_id) : null, item.when ? `${item.when.label} ${moment(item.when.at)}` : null, item.who].filter(Boolean).join(' · ');
   return el('li', { class: `res-item tone-${item.status.tone}`, 'data-testid': 'center-item', 'data-group': item.group, 'data-kind': item.kind, 'data-key': item.key }, [
     el('div', { class: 'res-main' }, [
-      el('div', { class: 'res-head' }, [el('button', { type: 'button', class: 'res-title', text: item.title, 'aria-haspopup': 'dialog', onclick: () => openResolutionItem(ctx, item, options) }), tag(item.status.label, item.status.tone)]),
+      el('div', { class: 'res-head' }, [titleNode(ctx, item, options), tag(item.status.label, item.status.tone)]),
       el('p', { class: 'res-what', text: summary(item) }),
       meta ? el('p', { class: 'res-meta', text: meta }) : null
     ].filter(Boolean)),
@@ -104,7 +112,7 @@ function row(ctx, item, options) {
 }
 
 /** Cartão da fila. `primary(item, opts)` devolve o controle do próximo passo (link ou botão) ou null. */
-export function resolutionQueueCard(ctx, queue, { entity, facilities, entityLabel, primary, onChanged }) {
+export function resolutionQueueCard(ctx, queue, { entity, facilities, entityLabel, primary, openApproval, onChanged }) {
   let filter = null;
   let onlyEntity = false;
   let shown = PAGE;
@@ -115,7 +123,7 @@ export function resolutionQueueCard(ctx, queue, { entity, facilities, entityLabe
   const chips = [[null, 'Tudo'], ...RESOLUTION_GROUPS.filter((g) => queue.counts[g.key]).map((g) => [g.key, g.label])]
     .map(([key, label]) => { const count = el('span', { class: 'chip-count' }); return { key, count, node: el('button', { type: 'button', class: 'chip', onclick: () => { filter = key; shown = PAGE; draw(); } }, [textSpan(label), ' ', count]) }; });
   const scopeToggle = queue.other_entities ? el('label', { class: 'res-scope' }, [el('input', { type: 'checkbox', onchange: (event) => { onlyEntity = event.target.checked; shown = PAGE; draw(); } }), textSpan('Só esta entidade')]) : null;
-  const options = { facilities, entityLabel, primary, onChanged, showEntity: Boolean(queue.other_entities) };
+  const options = { facilities, entityLabel, primary, openApproval, onChanged, showEntity: Boolean(queue.other_entities) };
   function draw() {
     const scoped = inScope();
     for (const chip of chips) {
@@ -134,7 +142,7 @@ export function resolutionQueueCard(ctx, queue, { entity, facilities, entityLabe
   draw();
   const next = queue.scheduled ? `Próxima reavaliação prevista para ${formatDate(queue.scheduled.on)} em ${entityLabel(queue.scheduled.legal_entity_id).replace(/\.$/, '')}.` : null;
   const running = queue.running ? `${plural(queue.running, 'missão está sendo executada', 'missões estão sendo executadas')} agora.` : null;
-  const subtitle = queue.items.length ? `${plural(queue.items.length, 'item', 'itens')} nos registros${queue.other_entities ? `, ${queue.other_entities} de outras entidades` : ''}. O que está parado ou vencendo vem primeiro.` : null;
+  const subtitle = queue.items.length ? `${plural(queue.items.length, 'item', 'itens')} nos registros${queue.other_entities ? `, ${queue.other_entities} fora desta entidade` : ''}. O que está parado ou vencendo vem primeiro.` : null;
   const node = card({ title: 'Para resolver', subtitle, headingLevel: 2, className: 'eco-queue', flush: true, body: [
     queue.items.length > 1 ? el('div', { class: 'res-filters' }, [el('div', { class: 'chips', role: 'group', 'aria-label': 'Filtrar por tipo de ação' }, chips.map((c) => c.node)), scopeToggle].filter(Boolean)) : null,
     list, empty, el('div', { class: 'res-foot' }, [more]),

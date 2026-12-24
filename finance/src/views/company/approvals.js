@@ -93,8 +93,8 @@ export async function approvalsInbox(ctx) {
   return el('div', { class: 'stack' }, [el('div', { class: 'toolbar' }, [el('div', { class: 'toolbar-search' }, [icon('search'), search])]), assignments, more, set.node].filter(Boolean));
 }
 
-/** Contexto completo para o aprovador decidir sem sair da caixa. */
-function approvalContext(ctx, request, rfq) {
+/** Contexto completo para o aprovador decidir sem sair da caixa ou da Central. */
+export function approvalContext(ctx, request, rfq) {
   const proposal = (rfq.proposals || []).find((item) => item.id === request.proposal_id);
   const step = currentStep(request);
   // A comparação, o histórico e o fluxo só são baixados quando alguém abre um pedido; a lista não usa nenhum deles.
