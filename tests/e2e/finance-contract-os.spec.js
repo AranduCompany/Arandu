@@ -267,7 +267,7 @@ test('contrato: histórico detalhado que falha é declarado e mantém a lista re
 });
 
 test('filtros da lista: à vista no computador; no celular, atrás de um botão que diz quantos estão ativos', async ({ page }, info) => {
-  await setup(page, { contracts: many(6) });
+  await setup(page, { contracts: [...many(6), PAST, NOOWNER] });
   await page.goto('/finance/contracts.html');
   const situation = page.getByLabel('Situação', { exact: true });
   const toggle = page.locator('.toolbar-fold');
@@ -284,4 +284,9 @@ test('filtros da lista: à vista no computador; no celular, atrás de um botão 
   await page.reload();
   await expect(page.getByRole('button', { name: 'Filtros, 1 ativo' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  // Pendências numa faixa só; a que veio no link aparece sem precisar rolar a faixa.
+  await page.goto('/finance/contracts.html?excecao=no_document');
+  const chips = page.getByRole('group', { name: 'Pendências da carteira' });
+  expect((await chips.boundingBox()).height).toBeLessThan(60);
+  await expect(chips.locator('[aria-pressed="true"]')).toBeInViewport({ ratio: 1 });
 });

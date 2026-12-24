@@ -630,7 +630,7 @@ a.mini-title:hover{color:var(--accent-text)}
 .proposal-head{display:flex;justify-content:space-between;gap:var(--s3);flex-wrap:wrap}
 .proposal-name{font-size:var(--fs-lg)}
 .proposal-badges{display:flex;gap:6px;flex-wrap:wrap;align-items:flex-start}
-.key-terms{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:var(--s2);margin:0}
+.key-terms{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:var(--s2);margin:0}
 .key-term{padding:10px 12px;border-radius:var(--r-md);background:var(--surface-sunken)}
 .key-term dt{font-size:11px;color:var(--text-muted)}
 .key-term dd{margin:2px 0 0;font-weight:650;font-variant-numeric:tabular-nums;font-size:15px}
@@ -1082,6 +1082,10 @@ main#main.landing{max-width:1120px;margin:0 auto;padding:var(--s6) var(--s6) var
   /* No celular cada filtro ocupa a linha: rótulo inteiro, sem "Qualquer responsáv…". */
   .toolbar select,.toolbar select.input{flex-basis:100%}
   .toolbar-fold{display:inline-flex}.toolbar-folds:not(.open) select{display:none}
+  .toolbar-folds{align-items:stretch}.toolbar-folds .toolbar-search .input{height:auto;min-height:44px}.toolbar-folds .toolbar-search{flex:1 1 180px;align-items:stretch}.toolbar-folds .toolbar-search .icon{align-self:center}
+  .contracts-tower>.toolbar,.contracts-tower>.toolbar-chips{margin-bottom:0}
+  /* Opções de recorte numa faixa só, até a borda da tela: a lista começa na primeira tela. */
+  .toolbar-chips{min-width:0}.toolbar-chips>.chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:-4px calc(var(--s4)*-1);padding:4px var(--s4)}.toolbar-chips:has(>.chips){overflow:visible}.toolbar-chips>.chips>.chip{flex:none}
   .result-count{width:100%;margin-left:0}
   /* Tabela vira lista de cartões, mantendo a semântica de tabela. `keep`: poucas colunas curtas, cabe como tabela. */
   .data-table:where(:not(.keep)) thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}

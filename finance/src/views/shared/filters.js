@@ -23,3 +23,9 @@ export function filterToolbar({ search, controls, count = null }) {
   sync();
   return { node, sync };
 }
+
+/** No celular os recortes viram uma faixa: o que está ativo precisa aparecer ao abrir por um link. */
+export const revealActiveChip = (chips) => requestAnimationFrame(() => {
+  const active = chips.querySelector('[aria-pressed="true"]');
+  if (active) chips.scrollLeft += active.getBoundingClientRect().left - chips.getBoundingClientRect().left - 16;
+});

@@ -6,7 +6,7 @@ import { linkAttrs } from '../../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, relativeDays, daysUntil, plural, productLabel, CONTRACT_STATUS, todayIso, renewalStage, textSpan } from '../../core.js';
 import { disclosureHead, pill, tag, button, emptyState, toast, confirmDialog, mutedText, toastError, errorState } from '../../ui.js';
 import { memberName } from '../shared/people.js';
-import { filterToolbar } from '../shared/filters.js';
+import { filterToolbar, revealActiveChip } from '../shared/filters.js';
 import { lazyDocuments } from '../shared/documents.js';
 import { CONTRACT_CATEGORIES } from '../../../../lib/finance/contract-terms.mjs';
 import { loadEntities, entityContextSelect, inContext, entityName } from '../entities.js';
@@ -319,6 +319,7 @@ function portfolioControlTower(ctx, ordered, { card, focusId, entities = null, c
     shared.length ? mutedText(`Vale para todos os contratos vigentes desta lista: ${shared.map((key) => CONTRACT_EXCEPTIONS[key].label.toLocaleLowerCase('pt-BR')).join(', ')}.`) : null,
     list, summary].filter(Boolean));
   draw();
+  revealActiveChip(chips);
   if (focusId) queueMicrotask(() => { const target = document.getElementById(`contract-${focusId}`); target?.scrollIntoView({ block: 'start' }); target?.focus({ preventScroll: true }); });
   return root;
 }

@@ -8,7 +8,7 @@ import { negotiationNextStep, ACTOR_LABEL } from '../../../lib/finance/negotiati
 import { el, icon, fold, daysUntil, relativeDays, formatDate, formatDateTime, productLabel, demandHeadline, RFQ_STATUS, fieldValue, todayIso, textSpan, textStrong, textItem, plural } from '../core.js';
 import { pill, linkButton, button, emptyState, errorState, person, progress, field, catalogControl, saveIndicator, toast, confirmDialog, tag, onSubmit, toastError } from '../ui.js';
 import { loadEntities, entityContextSelect, inContext, entityName, entityField } from './entities.js';
-import { filterToolbar } from './shared/filters.js';
+import { filterToolbar, revealActiveChip } from './shared/filters.js';
 
 // Próximo passo e de quem é a vez: regra única (lib/finance/negotiation-board.mjs),
 // a mesma do cartão "Próximo passo" da solicitação.
@@ -237,6 +237,7 @@ export async function rfqList(ctx) {
     el('div', { class: 'task-more' }, more)
   );
   await load({ append: false });
+  revealActiveChip(status);
   return root;
 }
 
