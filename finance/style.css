@@ -313,6 +313,7 @@ legend{padding:0}
 .toolbar-search{position:relative;flex:1 1 260px;display:flex;align-items:center}
 .toolbar-search .icon{position:absolute;left:10px;color:var(--text-muted);pointer-events:none}
 .toolbar-search input:not([type=checkbox]):not([type=radio]):not([type=range]),.toolbar-search .input{padding-left:32px}
+.toolbar-fold{display:none}
 .toolbar-chips{margin-bottom:var(--s3);overflow-x:auto}
 /* Data curta não quebra ("15 de / out") e o responsável não é cortado com espaço sobrando no título. */
 .date-cell>span:first-child{white-space:nowrap}
@@ -1080,6 +1081,7 @@ main#main.landing{max-width:1120px;margin:0 auto;padding:var(--s6) var(--s6) var
   .toolbar .input,.toolbar select{flex:1 1 140px;min-width:0}
   /* No celular cada filtro ocupa a linha: rótulo inteiro, sem "Qualquer responsáv…". */
   .toolbar select,.toolbar select.input{flex-basis:100%}
+  .toolbar-fold{display:inline-flex}.toolbar-folds:not(.open) select{display:none}
   .result-count{width:100%;margin-left:0}
   /* Tabela vira lista de cartões, mantendo a semântica de tabela. `keep`: poucas colunas curtas, cabe como tabela. */
   .data-table:where(:not(.keep)) thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}

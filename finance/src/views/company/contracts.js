@@ -6,6 +6,7 @@ import { linkAttrs } from '../../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, relativeDays, daysUntil, plural, productLabel, CONTRACT_STATUS, todayIso, renewalStage, textSpan } from '../../core.js';
 import { disclosureHead, pill, tag, button, emptyState, toast, confirmDialog, mutedText, toastError, errorState } from '../../ui.js';
 import { memberName } from '../shared/people.js';
+import { filterToolbar } from '../shared/filters.js';
 import { lazyDocuments } from '../shared/documents.js';
 import { CONTRACT_CATEGORIES } from '../../../../lib/finance/contract-terms.mjs';
 import { loadEntities, entityContextSelect, inContext, entityName } from '../entities.js';
@@ -243,6 +244,7 @@ function portfolioControlTower(ctx, ordered, { card, focusId, entities = null, c
   const chips = el('div', { class: 'chips', role: 'group', 'aria-label': 'Pendências da carteira' });
   const summary = el('section', { class: 'card portfolio-institutions', 'aria-labelledby': 'carteira-inst' });
   const count = el('p', { class: 'result-count', role: 'status', 'aria-live': 'polite' });
+  const toolbar = filterToolbar({ search, controls: Object.values(controls), count });
   const list = el('div', { class: 'stack contract-list' });
   const clear = button('Limpar filtros', { size: 'sm', variant: 'ghost', onClick: () => { for (const k of Object.keys(filters)) filters[k] = ''; search.value = ''; for (const [k, c] of Object.entries(controls)) c.value = filters[k]; draw(); } });
   const cards = new Map();
@@ -252,6 +254,7 @@ function portfolioControlTower(ctx, ordered, { card, focusId, entities = null, c
   const cardFor = (c) => { const live = document.getElementById(`contract-${c.id}`); if (live) cards.set(c.id, live); else if (!cards.has(c.id)) cards.set(c.id, card(c)); return cards.get(c.id); };
 
   function draw() {
+    toolbar.sync();
     const scoped = filterContracts(ordered, { ...filters, excecao: '' }, exceptions);
     const counts = exceptionCounts(scoped, exceptions);
     chips.replaceChildren(...[['', 'Todos', scoped.length, 'Todos os contratos do recorte'], ['any', 'Com pendência', counts.any, 'Contratos vigentes com ao menos uma pendência'],
@@ -311,7 +314,7 @@ function portfolioControlTower(ctx, ordered, { card, focusId, entities = null, c
   plan.addEventListener('toggle', () => { if (plan.open) loadPlan(); });
   if (location.hash === '#plano-renovacoes' || new URLSearchParams(location.search).get('plano') === 'renovacoes' || /[?&]plano_(dono|urgencia|entidade|de|ate|busca)=/.test(location.search)) { plan.open = true; loadPlan(); }
   const root = el('div', { class: 'stack contracts-tower' }, [coverageNote(coverage), plan,
-    el('div', { class: 'toolbar' }, [el('div', { class: 'toolbar-search' }, [icon('search'), search]), ...Object.values(controls), count]),
+    toolbar.node,
     el('div', { class: 'toolbar-chips' }, chips),
     shared.length ? mutedText(`Vale para todos os contratos vigentes desta lista: ${shared.map((key) => CONTRACT_EXCEPTIONS[key].label.toLocaleLowerCase('pt-BR')).join(', ')}.`) : null,
     list, summary].filter(Boolean));

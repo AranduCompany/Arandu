@@ -265,3 +265,23 @@ test('contrato: histórico detalhado que falha é declarado e mantém a lista re
   await expect(history).toContainText('pode estar incompleta');
   await expect(history.locator('[data-version="1"]')).toBeVisible();
 });
+
+test('filtros da lista: à vista no computador; no celular, atrás de um botão que diz quantos estão ativos', async ({ page }, info) => {
+  await setup(page, { contracts: many(6) });
+  await page.goto('/finance/contracts.html');
+  const situation = page.getByLabel('Situação', { exact: true });
+  const toggle = page.locator('.toolbar-fold');
+  if (info.project.name === 'chromium-desktop') { await expect(situation).toBeVisible(); await expect(toggle).toBeHidden(); return; }
+  await expect(situation).toBeHidden();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await situation.selectOption('live');
+  await expect(page).toHaveURL(/status=live/);
+  await expect(page.getByRole('button', { name: 'Filtros, 1 ativo' })).toBeVisible();
+  await toggle.click();
+  await expect(situation).toBeHidden();
+  // Recarregar com filtro no endereço: a barra continua recolhida e o botão conta o que está ativo.
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Filtros, 1 ativo' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
