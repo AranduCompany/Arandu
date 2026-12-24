@@ -142,7 +142,7 @@ Reincidiu em 23/12/2026 às 22:35 UTC, depois de 30 min sem acesso: um 503 com
 schema, simultânea, na mesma tabela e com a mesma chave, passou; logo, não é
 credencial, grant nem isolamento. O log não guarda o corpo da recusa: o código
 `PGRST303` é o do registro de 30/11. O servidor passou a repetir só essa recusa
-(401 `PGRST303`, token emitido no futuro), por no máximo 3,5 s
+(401 `PGRST303`, token emitido no futuro), até três vezes e dentro de 6 s
 (`lib/supabase-clock-skew.mjs`), e registra `supabase.clock_skew` no log, o que
 confirma ou descarta a hipótese na próxima ocorrência. Toda outra recusa continua
 valendo na primeira resposta. Há relatos públicos do mesmo erro com chave

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CLOCK_SKEW_DELAYS_MS, fetchPastClockSkew } from '../../../lib/supabase-clock-skew.mjs';
+import { CLOCK_SKEW_BUDGET_MS, CLOCK_SKEW_DELAYS_MS, fetchPastClockSkew } from '../../../lib/supabase-clock-skew.mjs';
 import { evaluateReadiness, resetReadinessCache } from '../../../lib/readiness.mjs';
 import { EXPECTED_SCHEMA_VERSION, REQUIRED_RPCS } from '../../../lib/finance/pilot-doctor.mjs';
 import { DOCUMENT_MAX_BYTES, DOCUMENT_MIME_TYPES } from '../../../lib/finance/document-storage.mjs';
@@ -35,6 +35,19 @@ test('recusa que não passa continua sendo recusa, com corpo legível, e o limit
   assert.equal(calls, 1 + CLOCK_SKEW_DELAYS_MS.length);
   assert.deepEqual(waits, [...CLOCK_SKEW_DELAYS_MS]);
   assert.equal(JSON.parse(logs.at(-1)).outcome, 'gave_up');
+});
+
+test('recusas lentas não somam: passado o teto de tempo, a recusa volta sem outra tentativa', async (t) => {
+  const { waits, logs } = clock(t);
+  let now = 0, calls = 0;
+  t.mock.method(performance, 'now', () => now);
+  // Cada recusa leva 2,5 s: a primeira espera cabe no teto; a segunda, não.
+  const response = await fetchPastClockSkew(async () => { calls += 1; now += 2500 + (waits.at(-1) ?? 0); return refusal(); });
+  assert.equal(response.status, 401);
+  assert.equal(calls, 2);
+  assert.deepEqual(waits, [500]);
+  assert.equal(JSON.parse(logs.at(-1)).outcome, 'gave_up');
+  assert.ok(CLOCK_SKEW_BUDGET_MS > CLOCK_SKEW_DELAYS_MS.reduce((sum, ms) => sum + ms, 0), 'recusas rápidas usam as três tentativas');
 });
 
 test('nenhuma outra recusa é repetida: token expirado, credencial errada, permissão, erro e resposta sem JSON', async (t) => {
