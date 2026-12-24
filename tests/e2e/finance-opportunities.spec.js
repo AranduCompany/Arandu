@@ -22,10 +22,10 @@ async function setup(page, { role = 'admin', fail = false } = {}) {
     const json = (v, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(v) });
     if (path === 'organizations') return json({ ok: true, rows: [{ id: ORG, kind: 'BUYER', legal_name: 'Opportunity test group' }] });
     if (path === 'overview') return json({ ok: true, organization: { id: ORG, kind: 'BUYER', legal_name: 'Opportunity test group' }, providers: [{ id: P1, name: 'Banco fixture' }], contracts: [{ id: C1, title: 'Contrato fixture', status: 'active' }], rfqs: [], tasks: [] });
-    if (path === 'members') return json({ ok: true, rows: [{ user_id: 'u1', role, display_name: 'Test actor' }], viewer_id: 'u1' });
+    if (path === 'members') return json({ ok: true, rows: [{ user_id: 'u1', role, display_name: 'Test actor' }, { user_id: U2, role: 'finance_manager', display_name: 'Revisora fixture' }], viewer_id: 'u1' });
     if (path === 'entities') return json({ ok: true, rows: [], scope: 'group', can_admin: role === 'admin' });
     if (path === 'opportunities' && req.method() === 'GET') return fail ? json({ ok: false, error: 'Falha controlada no teste' }, 503)
-      : json({ ok: true, ...presentOpportunityPage({ rows: [renewal, concentration], summary: [{ status: 'open', opportunities: 2, due_30: 1, overdue: 0 }], next: null, rules, today: '2026-03-02' }) });
+      : json({ ok: true, ...presentOpportunityPage({ rows: [renewal, concentration], summary: [{ status: 'open', opportunities: 2, due_30: 1, overdue: 0 }], next: null, rules, today: '2026-03-02', names: { contracts: { [C1]: 'Contrato fixture' }, providers: { [P1]: 'Banco fixture' }, owners: { [C1]: U2 } } }) });
     if (path === 'opportunities/detail') return json({ ok: true, ...presentOpportunityDetail({ opportunity: renewal, events: [{ created_at: '2026-03-01T09:00:00Z', event_type: 'opened', to_status: 'open', actor_id: null }], reviewers: [{ user_id: U2, display_name: 'Revisora fixture', role: 'finance_manager' }], entity: 'Entidade A' }) });
     if (path.startsWith('opportunities/')) return json({ ok: true, id: O1, status: 'acknowledged' }, 201);
     if (path.startsWith('graph')) return json({ ok: true, rows: [], next_offset: null });
@@ -39,7 +39,7 @@ test('worklist explica fato, regra, fonte, prazo e ação possível; filtros no 
   await page.goto('/finance/opportunities.html');
   await expect(page.getByRole('heading', { name: 'Sinais da empresa', exact: true }).first()).toBeVisible();
   await expect(page.locator('.ledger-metric', { hasText: 'Ativos' }).locator('.ledger-value')).toHaveText('2');
-  await expect(page.getByRole('cell', { name: /Aviso prévio em 16\/03\/2026/ })).toBeVisible();
+  await expect(page.getByRole('cell', { name: /Aviso prévio em 16 de mar de 2026/ })).toBeVisible();
   await expect(page.getByRole('cell', { name: /80% dos limites aprovados em BRL.*máximo da sua política: 60%/ })).toBeVisible();
   // As regras vêm depois dos sinais; as que a empresa não configurou ficam recolhidas.
   const active = page.locator('.ledger-items li', { hasText: 'Concentração acima da política da sua empresa' });
@@ -50,18 +50,55 @@ test('worklist explica fato, regra, fonte, prazo e ação possível; filtros no 
   await expect(missing).toContainText('O limite é definido pela sua empresa');
   await page.getByLabel('Estado').selectOption('open');
   await page.getByLabel('Prazo até').fill('2026-04-01');
-  await page.getByRole('button', { name: 'Aplicar filtros' }).click();
-  await expect.poll(() => calls.filter((c) => c.path === 'opportunities').at(-1)?.query.status).toBe('open');
-  expect(calls.filter((c) => c.path === 'opportunities').at(-1).query.due_before).toBe('2026-04-01');
+  await expect.poll(() => calls.filter((c) => c.path === 'opportunities').at(-1)?.query).toMatchObject({ status: 'open', due_before: '2026-04-01' });
   for (const banned of [/recomend/i, /melhor banco/i, /cobrança indevida/i]) await expect(page.getByText(banned)).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test('o sinal leva à ação e diz com quem está; o nome abre o detalhe', async ({ page }) => {
+  await setup(page);
+  await page.goto('/finance/opportunities.html');
+  const row = page.locator('.ledger-table tbody tr').first();
+  await expect(row).toContainText('Com Revisora fixture');
+  const act = row.getByRole('link', { name: /^Decidir a renovação/ });
+  await expect(act).toHaveAttribute('href', new RegExp(`#contract-${C1}$`));
+  // O que a regra sugere continua no detalhe; na lista, o botão já diz o que fazer.
+  await expect(page.getByRole('columnheader', { name: 'Ação possível' })).toHaveCount(0);
+  await row.getByRole('button', { name: /^Renovação de contrato se aproxima/ }).click();
+  await expect(page.getByRole('dialog').getByText(/sugestão de trabalho, sem execução automática/)).toBeVisible();
+});
+
+test('quem só acompanha vê o detalhe no lugar da ação', async ({ page }) => {
+  await setup(page, { role: 'viewer' });
+  await page.goto('/finance/opportunities.html');
+  const row = page.locator('.ledger-table tbody tr').first();
+  await expect(row.getByRole('button', { name: /^Detalhe/ })).toBeVisible();
+  await expect(row.getByRole('link', { name: /^Decidir a renovação/ })).toHaveCount(0);
+});
+
+test('o recorte fica no endereço, sobrevive ao recarregar e se desfaz de uma vez', async ({ page }) => {
+  const calls = await setup(page); const last = () => calls.filter((c) => c.path === 'opportunities').at(-1)?.query;
+  await page.goto('/finance/opportunities.html');
+  await expect(page.locator('.ledger-table tbody tr')).toHaveCount(2);
+  const clear = page.getByRole('button', { name: 'Limpar filtros' });
+  await expect(clear).toBeHidden();
+  await page.getByLabel('Estado').selectOption('open');
+  await expect(page).toHaveURL(/[?&]status=open/);
+  await page.reload();
+  await expect(page.getByLabel('Estado')).toHaveValue('open');
+  await expect.poll(last).toMatchObject({ status: 'open' });
+  await clear.click();
+  await expect(page.getByLabel('Estado')).toHaveValue('');
+  await expect(page).not.toHaveURL(/status=/);
+  await expect.poll(() => last()?.status).toBeUndefined();
+  await expect(clear).toBeHidden();
 });
 
 test('detalhe com regra e histórico; revisão com revisor; RFQ só com confirmação', async ({ page }) => {
   const calls = await setup(page);
   await page.goto(`/finance/opportunities.html?id=${O1}`);
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByText(/^Aviso prévio em 16\/03\/2026/).first()).toBeVisible();
+  await expect(dialog.getByText(/^Aviso prévio em 16 de mar de 2026/).first()).toBeVisible();
   await expect(dialog.getByText(/Antecedência \(dias\): 30.*Versão 2\./)).toBeVisible();
   await expect(dialog.getByText(/sugestão de trabalho, sem execução automática/)).toBeVisible();
   await expect(dialog.getByRole('link', { name: 'Abrir contrato' })).toHaveAttribute('href', /^\/finance\/contracts\.html\?abrir=contrato#contract-/);

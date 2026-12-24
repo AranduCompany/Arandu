@@ -1,6 +1,7 @@
-import { el, icon, productLabel, formatDate, formatDateTime, textSpan, textStrong, textItem } from '../core.js';
+import { el, icon, plural, productLabel, formatDate, formatDateTime, textSpan, textStrong, textItem } from '../core.js';
 import { card, button, field, drawer, loading, errorState, emptyState, toast, formDrawer, toastError, tag } from '../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
+import { attrsForHref } from '../../../lib/finance/record-links.mjs';
 import { loadEntities, entityName } from './entities.js';
 
 // Renderer genérico de registros factuais compostos no servidor (server
@@ -10,7 +11,8 @@ import { loadEntities, entityName } from './entities.js';
 // novo custa uma configuração, não uma tela inteira no pacote.
 //
 // Página: { cards:[{title, metrics:[{label, value, note, tone}], items:[{title, meta, tag, details}], more:{label, items}, lines, note, href, link, actions, after}],
-//   columns, numeric:[índices], rows:[{id, cells, tones:{índice: tom}, contract_id}], next, empty, options, forms }
+//   columns, numeric:[índices], quiet:[índices fora da lista], rows:[{id, cells, tones:{índice: tom}, contract_id, owner_id, action:{label, href}}], next, empty, options, forms }
+// O nome da linha abre o detalhe; `action` leva ao registro onde aquilo se resolve.
 // O resumo vem antes da tabela; o que explica ou configura a tela (after) vem depois: a pessoa chega primeiro nos registros.
 // Detalhe: { title, facts, lines, links:[{href, text}], sections:[{title, items, lead, fold}], graph:{type,id,kind,title}, actions:[form] }
 // Item de seção é texto ou { id, title, value, meta, tag, details }. A ação com `item` igual ao id aparece no próprio item; as outras, no rodapé.
@@ -23,23 +25,33 @@ const post = (ctx, path, body) => ctx.send(path, body);
 // membro pelo nome, data legível — ou um rótulo neutro. O contrato da API não muda.
 const ID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const ISO_RE = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?\b/g;
+// O servidor escreve datas como dd/mm/aaaa e instantes em UTC; na tela valem o formato e o fuso do resto do produto.
+const DAY = String.raw`(\d{2})\/(\d{2})\/(\d{4})`;
+const RANGE_RE = new RegExp(`\\b${DAY} (a|–) ${DAY}\\b`, 'g');
+const DAY_RE = new RegExp(`\\b${DAY}(?: (\\d{2}:\\d{2}) UTC)?\\b`, 'g');
+// Texto digitado com uma data que não existe fica como a pessoa escreveu.
+const real = (d, m, y) => { const date = new Date(Date.UTC(+y, m - 1, +d)); return date.getUTCMonth() === m - 1 && date.getUTCDate() === +d; };
+export const spokenDates = (text) => text
+  .replace(RANGE_RE, (all, d1, m1, y1, to, d2, m2, y2) => (real(d1, m1, y1) && real(d2, m2, y2)
+    ? `${formatDate(`${y1}-${m1}-${d1}`, { withYear: y1 !== y2 })} ${to} ${formatDate(`${y2}-${m2}-${d2}`)}` : all))
+  .replace(DAY_RE, (all, d, m, y, time) => (!real(d, m, y) ? all : time ? formatDateTime(`${y}-${m}-${d}T${time}:00Z`) : formatDate(`${y}-${m}-${d}`)));
 export function humanizeText(ctx, text) {
   if (typeof text !== 'string') return text;
   const contracts = new Map((ctx.data?.contracts || []).map((row) => [row.id, row]));
   const members = new Map((ctx.members || []).map((row) => [row.user_id, row.display_name]));
-  return text
+  return spokenDates(text
     .replace(ISO_RE, (iso) => formatDateTime(iso))
     .replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (_, y, m, d) => `${d}/${m}/${y}`)
     .replace(/template ([a-z_]+):v(\d+)/gi, 'modelo de plano v$2')
     .replace(new RegExp(`decisão (${ID_RE.source})`, 'gi'), 'decisão registrada')
     .replace(new RegExp(`contrato (${ID_RE.source})`, 'gi'), (_, id) => contracts.has(id.toLowerCase()) ? `contrato ${contractName(contracts.get(id.toLowerCase()))}` : 'contrato vinculado')
     .replace(new RegExp(`(responsável:?|confirmado por) (${ID_RE.source})`, 'gi'), (_, label, id) => `${label} ${members.get(id.toLowerCase()) || 'pessoa não identificada'}`)
-    .replace(ID_RE, (id) => members.get(id.toLowerCase()) || (contracts.has(id.toLowerCase()) ? contractName(contracts.get(id.toLowerCase())) : 'registro vinculado'));
+    .replace(ID_RE, (id) => members.get(id.toLowerCase()) || (contracts.has(id.toLowerCase()) ? contractName(contracts.get(id.toLowerCase()))  : 'registro vinculado')));
 }
 let currentCtx = null;
 /** Indicadores do cartão, em faixa: número grande, rótulo curto e o complemento embaixo. */
 const metricStrip = (metrics) => el('dl', { class: 'ledger-strip' }, metrics.map((m) => el('div', { class: `ledger-metric${m.tone ? ` is-${m.tone}` : ''}` }, [
-  el('dt', { text: m.label }), el('dd', {}, [el('span', { class: 'ledger-value', text: m.value }), m.note ? el('span', { class: 'ledger-note', text: m.note }) : null])])));
+  el('dt', { text: m.label }), el('dd', {}, [el('span', { class: 'ledger-value', text: spokenDates(String(m.value)) }), m.note ? el('span', { class: 'ledger-note', text: spokenDates(m.note) }) : null])])));
 /** Lista do cartão: nome, o que o descreve e a situação à direita. */
 const itemList = (items, actionsOf = () => []) => el('ul', { class: 'ledger-items', role: 'list' }, items.map((item) => {
   const actions = actionsOf(item);
@@ -112,14 +124,21 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
     // produto, vencimento), nunca pelo identificador interno.
     contracts: [['', 'Todos'], ...(ctx.data.contracts || []).map((x) => [x.id, contractName(x)])]
   };
-  const controls = {};
+  const controls = {}, initial = {};
   const filterField = ([key, label, kind]) => {
     const control = kind === 'date' ? el('input', { type: 'date' }) : /^(start|end)\b/.test(kind) ? el('input', { type: 'date', value: `${year + Number(kind.split(':')[1] ?? 0)}-${kind.startsWith('start') ? '01-01' : '12-31'}` })
       : el('select', {}, (sources[kind] || [['', 'Todos']]).map(([value, text]) => el('option', { value, text })));
+    initial[key] = control.value;
     // Filtro vindo de link (ex.: contract_id) nunca se perde em silêncio: sem a
     // opção na lista carregada, entra uma opção neutra com o mesmo valor.
-    if (params.get(key) && control.tagName === 'SELECT' && ![...control.options].some((o) => o.value === params.get(key))) control.add(new Option(key === 'contract_id' ? 'Contrato do link' : 'Selecionado pelo link', params.get(key)));
+    if (params.get(key) && control.tagName === 'SELECT' && ![...control.options].some((o) => o.value === params.get(key))) {
+      const stand = new Option(key === 'contract_id' ? 'Contrato do link' : 'Selecionado pelo link', params.get(key)); stand.dataset.stand = ''; control.add(stand);
+    }
     if (params.get(key)) control.value = params.get(key);
+    control.addEventListener('change', () => {
+      // Enquanto a pessoa digita o ano, o campo de data já avisa com 0002, 0020…: só vale o ano inteiro.
+      if (control.type !== 'date' || !control.value || /^(19|20|21)/.test(control.value)) apply();
+    });
     controls[key] = control;
     return field({ label, control });
   };
@@ -128,13 +147,27 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
   const fine = filters.filter((entry) => entry[3] === 'more');
   const more = fine.length ? el('details', { class: 'ledger-more', open: fine.some(([key]) => params.get(key)) }, [el('summary', {}, [textSpan('Mais filtros'), icon('chevronDown', { size: 14 })]), el('div', { class: 'ledger-more-fields' }, fine.map(filterField))]) : null;
   const result = el('div', { class: 'stack' }, loading());
+  // Sem botão de aplicar, quem usa leitor de tela precisa ouvir que a lista mudou.
+  const found = el('p', { class: 'sr-only', role: 'status' });
   const origin = originContext(ctx, { contractId: params.get('contrato'), noun: originNoun, controls, filters, entities });
   let cursor = null;
   let busy = false;
   let filled = false;
-  let refetch = false;
   let again = false;
   const reload = () => { cursor = null; return load(); };
+  // Vale ao escolher, como nas outras telas, e fica no endereço: recarregar ou mandar o link mantém o recorte.
+  const clear = button('Limpar filtros', { size: 'sm', variant: 'ghost', onClick: () => { for (const [key, control] of Object.entries(controls)) control.value = initial[key]; apply(); } });
+  const changed = () => Object.keys(controls).filter((key) => controls[key].value !== initial[key]);
+  function apply() {
+    clear.hidden = !changed().length;
+    if (!embedded) {
+      const url = new URL(location.href);
+      for (const [key, control] of Object.entries(controls)) if (control.value && control.value !== initial[key]) url.searchParams.set(key, control.value); else url.searchParams.delete(key);
+      for (const key of ['id', 'item']) url.searchParams.delete(key);
+      history.replaceState(null, '', url.pathname + url.search + url.hash);
+    }
+    reload();
+  }
   // Aberto a partir de um contrato (?contrato= / filtro): o formulário já vem
   // com esse contrato selecionado, se ele estiver entre as opções permitidas.
   const preselect = (fields) => {
@@ -152,6 +185,7 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
       await done();
     }, undefined, { onUncertain: reload });
   };
+  const whose = (id) => { const member = (ctx.members || []).find((row) => row.user_id === id); return member ? `Com ${member.display_name || 'membro da equipe'}${id === ctx.viewer?.id ? ' (você)' : ''}` : 'Responsável indisponível'; };
   let forms = [];
   const actions = el('div', { class: 'actions' });
   // Dentro de outra tela o cabeçalho é dela; as ações acompanham os filtros.
@@ -160,7 +194,9 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
     // Pedido feito durante outra carga não se perde: ao terminar, a lista é relida com os filtros que estão na tela.
     if (busy) { again = true; return; }
     busy = true;
-    result.replaceChildren(loading());
+    const first = !filled;
+    // A lista anterior fica à vista enquanto a nova chega: a tela não pula a cada escolha.
+    if (first) result.replaceChildren(loading()); else result.setAttribute('aria-busy', 'true');
     try {
       const q = new URLSearchParams({ organization_id: ctx.organization.id });
       for (const [k, control] of Object.entries(controls)) if (control.value) q.set(k, control.value);
@@ -169,30 +205,38 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
       if (!filled) {
         filled = true;
         for (const [k, list] of Object.entries(data.options || {})) if (controls[k]) {
+          const wanted = controls[k].value;
+          controls[k].querySelector('[data-stand]')?.remove();
           for (const [v, t] of list) controls[k].add(new Option(t, v));
-          if (params.get(k)) { controls[k].value = params.get(k); refetch = true; }
+          // Valor do link que o servidor não reconhece continua à vista como escolha, sem virar "Todos" em silêncio.
+          if (wanted && ![...controls[k].options].some((o) => o.value === wanted)) controls[k].add(new Option('Selecionado pelo link', wanted));
+          controls[k].value = wanted;
         }
         forms = manage ? data.forms || [] : [];
         // A ação principal vem primeiro: no celular os botões seguem numa faixa e só os primeiros ficam à vista.
         actions.replaceChildren(...[...forms].sort((x, y) => Number(Boolean(y.primary)) - Number(Boolean(x.primary))).map((form) => button(form.label, { variant: form.primary ? 'primary' : 'secondary', onClick: () => { open(form).catch(toastError); } })), ...(extraActions ? extraActions() : []));
         actions.hidden = !actions.childElementCount;
       }
-      const numeric = new Set(data.numeric || []);
+      const numeric = new Set(data.numeric || []), quiet = new Set(data.quiet || []);
       const cell = (row, text, index) => {
-        const value = humanizeText(ctx, text);
+        // Dia, mês e ano ficam juntos na linha: a coluna quebra entre as datas, não dentro delas.
+        const value = String(humanizeText(ctx, text) ?? '').replace(/\d{2} de \p{L}{3}(?: de \d{4})?/gu, (date) => date.replaceAll(' ', '\u00a0'));
         const tone = row.tones?.[index];
         // De qual contrato é a linha: o servidor manda o vínculo e a tela usa o nome que a pessoa conhece.
         const contract = index === 0 && row.contract_id ? known.get(row.contract_id) : null;
         const sub = index === 0 ? [row.note, contract && contract !== value ? contract : null].filter(Boolean).join(' · ') : '';
         return el('td', { class: [index === 0 && 'cell-primary', numeric.has(index) && 'num', tone === 'late' && 'urgent', String(value || '').length > 48 && 'cell-long'].filter(Boolean).join(' ') || null, 'data-label': index === 0 ? null : data.columns[index] || '' },
-          [tone && tone !== 'late' ? tag(value, tone) : textSpan(value), sub ? el('span', { class: 'row-sub', text: sub }) : null]);
+          [index === 0 ? el('button', { type: 'button', class: 'row-open', 'aria-haspopup': 'dialog', text: value, onclick: () => detail(row.id) }) : tone && tone !== 'late' ? tag(value, tone) : textSpan(value),
+            sub ? el('span', { class: 'row-sub', text: spokenDates(sub) }) : null, index === 0 && row.owner_id ? el('span', { class: 'row-sub', text: whose(row.owner_id) }) : null].filter(Boolean));
       };
+      if (!first) found.textContent = data.rows.length ? `${plural(data.rows.length, 'registro', 'registros')}${data.next || cursor ? ' nesta página' : ' neste filtro'}.` : 'Nenhum registro neste filtro.';
       const table = data.rows.length ? el('div', { class: 'table-card' }, el('div', { class: 'table-scroll' }, el('table', { class: 'data-table ledger-table' }, [
-        el('thead', {}, el('tr', {}, [...data.columns, ''].map((text, index) => el('th', { scope: 'col', class: numeric.has(index) ? 'num' : null, text })))),
+        el('thead', {}, el('tr', {}, [...data.columns, ''].map((text, index) => quiet.has(index) ? null : el('th', { scope: 'col', class: numeric.has(index) ? 'num' : null, text })))),
         // No celular o cabeçalho some e cada célula vira "rótulo: valor"; sem
         // data-label as linhas eram valores soltos ("Aguardando dados", "Ausentes").
-        el('tbody', {}, data.rows.map((row) => el('tr', {}, [...row.cells.map((text, index) => cell(row, text, index)),
-          el('td', { class: 'cell-action' }, button(data.detail_label || 'Detalhe', { size: 'sm', onClick: () => detail(row.id) }))])))
+        el('tbody', {}, data.rows.map((row) => el('tr', {}, [...row.cells.map((text, index) => quiet.has(index) ? null : cell(row, text, index)),
+          el('td', { class: 'cell-action' }, row.action && manage ? el('a', { class: 'btn btn-secondary btn-sm', href: ctx.href(row.action.href), ...attrsForHref(row.action.href), 'aria-label': `${row.action.label}: ${[row.cells[0], row.note].filter(Boolean).join(', ')}`, text: row.action.label })
+            : button(data.detail_label || 'Detalhe', { size: 'sm', onClick: () => detail(row.id) }))])))
       ]))) : emptyState(data.empty);
       origin?.update();
       const view = (c) => {
@@ -205,8 +249,8 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
       const pages = [data.next && button('Próxima página', { onClick: () => { cursor = data.next; load(); } }), cursor && button('Primeira página', { onClick: reload })].filter(Boolean);
       result.replaceChildren(...data.cards.filter((c) => !c.after).map(view), table, ...(pages.length ? [el('div', { class: 'actions' }, pages)] : []), ...data.cards.filter((c) => c.after).map(view));
     } catch (error) { result.replaceChildren(errorState({ error, onRetry: load })); }
-    finally { busy = false; }
-    if (refetch || again) { refetch = false; again = false; await load(); }
+    finally { busy = false; result.removeAttribute('aria-busy'); }
+    if (again) { again = false; await load(); }
   }
   async function detail(id) {
     const body = el('div', { class: 'stack' }), foot = el('div', { class: 'actions' });
@@ -241,9 +285,8 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
       dialog.querySelector('.drawer-foot').hidden = !foot.childElementCount;
     } catch (e) { toastError(e); }
   }
-  // Leitura, não gravação: não devolve a promessa para o botão continuar ouvindo enquanto a lista carrega.
-  const apply = button('Aplicar filtros', { onClick: () => { reload(); } });
-  const bar = el('div', { class: 'ledger-filters', role: 'group', 'aria-label': scope }, [el('div', { class: 'ledger-fields' }, [...main, apply]), more, embedded ? actions : null].filter(Boolean));
+  clear.hidden = !changed().length;
+  const bar = el('div', { class: 'ledger-filters', role: 'group', 'aria-label': scope }, [el('div', { class: 'ledger-fields' }, [...main, clear]), more, found, embedded ? actions : null].filter(Boolean));
   const root = el('div', { class: 'stack portfolio' }, [origin?.node, bar, result].filter(Boolean));
   await load();
   if (params.get('id')) {

@@ -44,7 +44,6 @@ test('lista: estados, vencimento e exigências da empresa; não escolhe provedor
   await expect(requirement.locator('.tag')).toHaveText('Crítica');
   await expect(page.getByRole('cell', { name: 'Aguardando revisão interna' })).toBeVisible();
   await page.getByLabel('Estado').selectOption('qualified');
-  await page.getByRole('button', { name: 'Aplicar filtros' }).click();
   await expect.poll(() => calls.filter((c) => c.path === 'qualifications').at(-1)?.query.status).toBe('qualified');
   for (const banned of [/recomend/i, /melhor (provedor|instituição)/i, /verificado pelo Arandu/i]) await expect(page.getByText(banned)).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
