@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { dependencyMap, mapPositions, mapReach } from '../../../lib/finance/economic-dependency-map.mjs';
+
+const operation = (id, more = {}) => ({ facility_id: id, operation: `Operação ${id}`, legal_entity_id: 'e1', entity: 'Indústria', institution_id: 'b1', institution: 'Banco A', indexer: 'cdi', indexer_label: 'CDI', contract_id: `c${id}`, currency: 'BRL', outstanding: '100.00', balance_state: 'known', ...more });
+const clause = (id, contract) => ({ obligation_id: id, title: `Cláusula ${id}`, contract_id: contract, attention: 'ok' });
+const data = (operations, items = [], more = {}) => ({ structure: { operations, by_currency: [], ...more }, covenants: { status: 'available', items } });
+const labels = (rows) => rows.map((row) => row.label);
+
+test('escolher um indexador alcança as operações dele e, pelo contrato, os covenants que as prendem', () => {
+  const map = dependencyMap(data([operation('1'), operation('2', { indexer: 'ipca', indexer_label: 'IPCA', institution_id: 'b2', institution: 'Banco B' }), operation('3', { legal_entity_id: 'e2', entity: 'Logística' })], [clause('x', 'c1'), clause('y', 'c2')]));
+  const reach = mapReach(map, 'indexer:cdi');
+  assert.deepEqual(labels(reach.operations), ['Operação 1', 'Operação 3']);
+  assert.deepEqual(labels(reach.entities), ['Indústria', 'Logística']);
+  assert.deepEqual(labels(reach.institutions), ['Banco A']);
+  assert.deepEqual(labels(reach.covenants), ['Cláusula x']);
+  assert.equal(reach.keys.has('covenant:y'), false);
+  // O item escolhido não se conta entre os alcançados.
+  assert.deepEqual(reach.indexers, []);
+  assert.equal(mapReach(map, 'indexer:selic'), null);
+});
+
+test('homônimos não se juntam, operação repetida entra uma vez e covenant sem contrato vinculado não liga nada', () => {
+  const map = dependencyMap(data([operation('1', { operation: 'Giro' }), operation('2', { operation: 'Giro', institution_id: 'b9' }), operation('1', { operation: 'Giro' }), operation('3', { contract_id: null })], [clause('solta', null), clause('x', 'c1')]));
+  assert.equal(map.operations.length, 3);
+  // Dois bancos com o mesmo nome continuam dois.
+  assert.equal(map.groups.institution.length, 2);
+  assert.deepEqual(labels(map.groups.covenant), ['Cláusula x']);
+  assert.deepEqual(mapReach(map, 'operation:3').covenants, []);
+});
+
+test('covenant não lido é dito como não lido; indexador ausente aparece como não informado', () => {
+  const map = dependencyMap({ structure: { operations: [operation('1', { indexer: null, indexer_label: null })] }, covenants: { status: 'unavailable' } });
+  assert.equal(map.covenants_read, false);
+  assert.deepEqual(labels(map.groups.indexer), ['Não informado']);
+  assert.equal(dependencyMap(data([])).covenants_read, true);
+  assert.deepEqual(dependencyMap(undefined).operations, []);
+});
+
+test('valor e participação são os do servidor, por moeda; sem número próprio, nada é somado', () => {
+  const by_currency = [{ currency: 'BRL', dimensions: { indexer: [{ key: 'cdi', outstanding: '100.00', share_bps: 5000 }, { key: 'others', outstanding: '9.00', share_bps: 1 }] } }, { currency: 'USD', dimensions: { indexer: [{ key: 'cdi', outstanding: null, share_bps: null }] } }];
+  const full = data([operation('1')], [clause('x', 'c1')], { by_currency });
+  assert.deepEqual(mapPositions(full, { kind: 'indexer', id: 'cdi' }), [{ currency: 'BRL', outstanding: '100.00', share_bps: 5000 }]);
+  assert.deepEqual(mapPositions(full, { kind: 'indexer', id: 'ipca' }), []);
+  assert.deepEqual(mapPositions(full, { kind: 'covenant', id: 'x' }), []);
+});

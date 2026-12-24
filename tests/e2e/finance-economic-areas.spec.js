@@ -188,7 +188,7 @@ test('Visão do Twin: grupo → participação → operação, com saldo ausente
   await expect(page.getByLabel('Entidade', { exact: true })).toHaveValue('grupo');
   const brl = page.getByTestId('twin-currency');
   await expect(brl).toContainText('R$ 4.000.000,00');
-  await expect(brl).toContainText('4, 1 sem saldo');
+  await expect(brl).toContainText('4 operações ativas');
   const operations = page.getByTestId('twin-operations');
   await expect(operations.locator('tbody tr')).toHaveCount(4);
   await expect(operations.getByRole('row', { name: /Nota de crédito Banco Exemplo/ })).toContainText('Sem saldo');
@@ -210,9 +210,58 @@ test('Visão do Twin: grupo → participação → operação, com saldo ausente
   await expect(operations.getByRole('link', { name: 'Abrir o contrato de Capital de giro Banco Sintético' })).toHaveAttribute('href', `/finance/contracts.html?abrir=contrato#contract-${CONTRACT}`);
   await operations.getByRole('button', { name: 'Ver todas as operações' }).click();
   await expect(operations.locator('tbody tr')).toHaveCount(4);
+  // O que ficou fora das participações também se abre: qual operação está sem saldo.
+  await brl.getByRole('button', { name: '1 operação sem saldo, fora das participações' }).click();
+  await expect(operations.locator('tbody tr')).toHaveCount(1);
+  await expect(operations.locator('tbody tr')).toContainText('Nota de crédito Banco Exemplo');
   expect(seen.filter((q) => q.startsWith('economic-twin/structure?'))).toHaveLength(1);
   expect(seen.some((q) => q.startsWith('economic-twin/di-exposures?'))).toBe(false);
   noInternals(await page.locator('#main').innerText());
+});
+
+test('Dependências no Twin: escolher um item acende o que depende dele, com o número do servidor e o caminho para agir', async ({ page }) => {
+  const seen = await setup(page);
+  await page.goto('/finance/twin.html#dependencias');
+  const map = page.getByTestId('twin-map'), summary = page.getByTestId('map-summary');
+  await expect(summary).toHaveText('Escolha um item para ver o que depende dele.');
+  const node = (name) => map.locator('.map-node').filter({ has: page.getByText(name, { exact: true }) });
+  await node('Banco Sintético').click();
+  await expect(node('Banco Sintético')).toHaveAttribute('aria-pressed', 'true');
+  await expect(node('Capital de giro Banco Sintético')).toHaveClass(/is-on/);
+  await expect(node('Nota de crédito Banco Exemplo')).not.toHaveClass(/is-on/);
+  await expect(summary).toContainText(/R\$\s2\.000\.000,00 50,0% do saldo em BRL/);
+  await expect(summary).toContainText('1 operação ligada, em 1 entidade');
+  // Da operação à leitura dela ao lado, sem sair do mapa nem reler o Twin.
+  await node('Capital de giro Banco Sintético').click();
+  await expect(summary).toContainText('Entidade Teste 1 deve a Banco Sintético, com indexador CDI. 2 covenants no contrato: Alavancagem máxima e Cobertura de juros.');
+  await expect(summary.getByRole('link', { name: 'Abrir contrato' })).toHaveAttribute('href', new RegExp(`#contract-${CONTRACT}$`));
+  await summary.getByRole('button', { name: 'Abrir operação' }).click();
+  await expect(page.getByRole('dialog', { name: 'Capital de giro Banco Sintético' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await summary.getByRole('button', { name: 'Limpar seleção' }).click();
+  await expect(node('Capital de giro Banco Sintético')).toBeFocused();
+  await expect(map.locator('.map-node.is-on')).toHaveCount(0);
+  if (page.viewportSize().width >= 760) await expect.poll(() => map.locator('.map-lines path').count()).toBeGreaterThan(3);
+  expect(seen.filter((q) => q.startsWith('economic-twin/structure?'))).toHaveLength(1);
+  noInternals(await page.locator('#main').innerText());
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test('Twin guarda a data de corte no endereço; data futura ou inválida vale hoje', async ({ page }) => {
+  const seen = await setup(page);
+  const last = () => new URLSearchParams(seen.filter((q) => q.startsWith('economic-twin/structure?')).at(-1)?.split('?')[1]).get('as_of');
+  await page.goto('/finance/twin.html');
+  await expect.poll(last).toBe(DAY(0));
+  await expect(page).not.toHaveURL(/corte=/);
+  await page.getByLabel('Data de corte').fill('2026-03-31');
+  await expect(page).toHaveURL(/[?&]corte=2026-03-31/);
+  await page.reload();
+  await expect(page.getByLabel('Data de corte')).toHaveValue('2026-03-31');
+  await expect.poll(last).toBe('2026-03-31');
+  for (const bad of ['2099-01-01', 'ontem', '2026-02-31']) {
+    await page.goto(`/finance/twin.html?corte=${bad}`);
+    await expect(page.getByLabel('Data de corte'), bad).toHaveValue(DAY(0));
+  }
 });
 
 test('Visão do Twin: vencimentos por prazo, covenants, custos e cobertura da entidade', async ({ page }) => {
@@ -229,7 +278,7 @@ test('Visão do Twin: vencimentos por prazo, covenants, custos e cobertura da en
   const covenants = page.getByTestId('twin-covenants');
   await expect(covenants.locator('tbody tr')).toHaveCount(2);
   await expect(covenants.locator('tbody tr').nth(0)).toContainText('Medição fora do limite');
-  await expect(covenants.locator('tbody tr').nth(0)).toContainText('-0,25 x');
+  await expect(covenants.locator('tbody tr').nth(0)).toContainText('-0,25x');
   await expect(covenants.locator('tbody tr').nth(1)).toContainText('Sem medição');
   await page.getByRole('tab', { name: 'Custos pagos' }).click();
   await expect(page.getByTestId('twin-costs').getByRole('row', { name: /^Correção monetária/ })).toContainText('Não informado');

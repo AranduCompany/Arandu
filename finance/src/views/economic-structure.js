@@ -1,4 +1,3 @@
-import { dependencyPanel } from './economic-neighborhood.js';
 // Painéis da estrutura econômica no Digital Twin (ARA-58). Só desenham a resposta de economic-twin/structure:
 // valores, participações e folgas chegam calculados do servidor. Seção não lida mostra o motivo, nunca zero.
 
@@ -21,6 +20,7 @@ const contractLink = (ctx, row) => (UUID.test(String(row.contract_id ?? ''))
 
 const notice = (text, tone = 'info') => el('p', { class: `callout callout-${tone} compact` }, [icon(tone === 'info' ? 'info' : 'alert', { size: 14 }), textSpan(text)]);
 const unavailable = (title, section) => emptyState({ title, text: unavailableText(section?.reason), iconName: 'info', compact: true });
+const panel = (children, props = {}) => el('section', { class: 'card twin-card', ...props }, children.filter(Boolean));
 const stack = (children, props = {}) => el('div', { class: 'twin-section', ...props }, children.filter(Boolean));
 
 /** Tabela única dos painéis: cabeçalho, rótulo por célula (celular) e alinhamento numérico. */
@@ -52,69 +52,86 @@ export function structurePanel(ctx, data) {
   if (s?.status !== 'available') return unavailable('Estrutura da dívida não lida', s);
   if (!s.operations_total) return noOperations(ctx);
   let filter = null;
-  const operations = el('div', { class: 'twin-section', 'data-testid': 'twin-operations' });
+  const operations = el('section', { class: 'card twin-card', 'aria-label': 'Operações', 'data-testid': 'twin-operations' });
   const choices = [];
+  const matches = (o) => o.currency === filter.currency && (filter.missing ? o.outstanding === null : (o[filter.field] ?? 'unknown') === filter.key && o.outstanding !== null);
 
+  function choose(next) {
+    filter = filter?.id === next?.id ? null : next;
+    renderOperations();
+    // A lista fica abaixo dos blocos: quem escolheu precisa ver o resultado.
+    if (filter && operations.getBoundingClientRect().top > innerHeight - 160) operations.scrollIntoView({ block: 'nearest' });
+  }
+  function choice(id, node, next) {
+    node.setAttribute('aria-pressed', 'false');
+    node.addEventListener('click', () => choose({ id, ...next }));
+    choices.push({ id, node });
+    return node;
+  }
   function renderOperations() {
-    const rows = filter ? s.operations.filter((o) => o.currency === filter.currency && (o[filter.field] ?? 'unknown') === filter.key && o.outstanding !== null) : s.operations;
-    for (const choice of choices) choice.node.setAttribute('aria-pressed', String(Boolean(filter) && choice.id === filter.id));
+    const rows = filter ? s.operations.filter(matches) : s.operations;
+    for (const { id, node } of choices) node.setAttribute('aria-pressed', String(Boolean(filter) && id === filter.id));
     const group = s.scope === 'group';
     operations.replaceChildren(
       el('div', { class: 'twin-section-head' }, [
         el('h2', { class: 'card-title', text: filter ? `Operações · ${filter.label}` : 'Operações' }),
-        filter ? button('Ver todas as operações', { size: 'sm', variant: 'ghost', onClick: () => { filter = null; renderOperations(); } }) : null
+        el('p', { class: 'muted small', role: 'status', text: plural(rows.length, 'operação', 'operações') }),
+        filter ? button('Ver todas as operações', { size: 'sm', variant: 'ghost', onClick: () => choose(null) }) : null
       ].filter(Boolean)),
-      el('p', { class: 'muted small', role: 'status', text: plural(rows.length, 'operação', 'operações') }),
       table('Operações', [
-        { label: 'Operação', cell: (o) => el('button', { type: 'button', class: 'row-open', 'aria-haspopup': 'dialog', onclick: () => openOperation(ctx, o, data), text: o.operation }) },
+        { label: 'Operação', cell: (o) => el('div', {}, [el('button', { type: 'button', class: 'row-open', 'aria-haspopup': 'dialog', onclick: () => openOperation(ctx, o, data), text: o.operation }), el('span', { class: 'row-sub', text: `${o.institution} · ${o.indexer_label}` })]) },
         ...(group ? [{ label: 'Entidade', cell: (o) => o.entity }] : []),
-        { label: 'Instituição', cell: (o) => o.institution },
-        { label: 'Indexador', cell: (o) => o.indexer_label },
         { label: 'Saldo registrado', num: true, cell: (o) => (o.balance_state === 'conflict' ? 'Saldos em conflito' : o.outstanding === null ? 'Sem saldo'
-          : el('span', { class: 'twin-balance' }, [textSpan(amount(o.outstanding, o.currency)), el('span', { class: 'muted small', text: `em ${formatDate(o.balance_as_of)}` })])) },
+          : el('span', { class: 'twin-balance' }, [el('strong', { text: amount(o.outstanding, o.currency) }), el('span', { class: 'row-sub', text: `em ${formatDate(o.balance_as_of)}` })])) },
         { label: 'Próximo vencimento', cell: (o) => (o.next_due_on ? formatDate(o.next_due_on) : 'Não disponível') },
         { label: 'Contrato', cell: (o) => contractLink(ctx, o) }
       ], rows)
     );
   }
 
+  const cell = (label, value, note = null) => el('div', { class: 'position-cell' }, [el('dt', { text: label }), el('dd', {}, [el('strong', { class: 'num', text: value }), note].filter(Boolean))]);
   const currencies = s.by_currency.map((c) => {
     const dims = DIMENSIONS.filter((d) => c.dimensions[d.id]?.length);
-    return el('section', { class: 'twin-section', 'data-testid': 'twin-currency', 'aria-label': `Estrutura em ${c.currency}` }, [
-      el('dl', { class: 'twin-facts' }, [
-        ['Saldo registrado', amount(c.outstanding, c.currency, 'Sem saldo conhecido')],
-        ['Operações ativas', c.operations_without_balance ? `${c.operations}, ${c.operations_without_balance} sem saldo` : String(c.operations)],
-        ['Saldo com contrato vinculado', share(c.contract_share_bps)],
-        ['Saldo mais antigo', c.oldest_balance_on ? formatDate(c.oldest_balance_on) : '—']
-      ].map(([term, value]) => el('div', {}, [el('dt', { text: term }), el('dd', { class: 'num', text: value })]))),
-      c.operations_without_balance ? notice(`${plural(c.operations_without_balance, 'operação fica', 'operações ficam')} fora das participações em ${c.currency}: sem saldo utilizável na data de corte.`, 'warning') : null,
-      dims.length ? el('div', { class: 'twin-dimensions' }, dims.map((d) => el('section', {}, [
+    const blind = c.operations_without_balance;
+    // Uma fatia só não é distribuição: basta dizer com quem está o saldo inteiro.
+    const single = dims.length > 0 && dims.every((d) => c.dimensions[d.id].length === 1);
+    return el('section', { class: 'card twin-currency', 'data-testid': 'twin-currency', 'aria-label': `Estrutura em ${c.currency}` }, [
+      el('div', { class: 'position-row' }, [
+        el('div', { class: 'position-head' }, [el('h2', { text: c.currency }), mutedText(plural(c.operations, 'operação ativa', 'operações ativas'), 'span')]),
+        el('dl', { class: 'position-cells' }, [
+          cell('Saldo registrado', amount(c.outstanding, c.currency, 'Sem saldo conhecido'), blind ? choice(`${c.currency}|missing`, el('button', { type: 'button', class: 'link-button', text: `${plural(blind, 'operação', 'operações')} sem saldo, fora das participações` }), { currency: c.currency, missing: true, label: `sem saldo (${c.currency})` }) : null),
+          cell('Saldo com contrato vinculado', share(c.contract_share_bps)),
+          cell('Saldo mais antigo', c.oldest_balance_on ? formatDate(c.oldest_balance_on) : '—')
+        ])
+      ]),
+      dims.length ? el('div', { class: `twin-dimensions${single ? ' is-single' : ''}` }, dims.map((d) => el('section', {}, [
         el('h3', { text: d.title }),
         el('ul', { class: 'share-list', role: 'list' }, c.dimensions[d.id].map((item) => {
-          const id = `${c.currency}|${d.id}|${item.key}`;
-          const content = [
-            el('span', { class: 'share-label', text: item.label }),
+          const content = single ? [el('span', { class: 'share-label', text: item.label })] : [
+            el('span', { class: 'share-label', text: item.label }), el('strong', { class: 'num', text: share(item.share_bps) }),
             el('span', { class: 'share-bar', 'aria-hidden': 'true' }, el('span', { class: 'share-fill', style: `width:${Math.max(1, (item.share_bps ?? 0) / 100)}%` })),
-            el('span', { class: 'share-value num', text: `${share(item.share_bps)} · ${amount(item.outstanding, c.currency)}` })
+            el('span', { class: 'share-value num', text: amount(item.outstanding, c.currency) })
           ];
-          if (item.key === 'others') return el('li', { class: 'share-row' }, content);
-          const node = el('button', { type: 'button', class: 'share-row twin-share', 'aria-pressed': 'false' }, content);
-          node.addEventListener('click', () => {
-            filter = filter?.id === id ? null : { id, currency: c.currency, field: d.field, key: item.key, label: `${item.label} (${c.currency})` };
-            renderOperations();
-          });
-          choices.push({ id, node });
-          return el('li', {}, node);
+          if (item.key === 'others' || single) return el('li', { class: 'share-row twin-share is-still' }, content);
+          return el('li', {}, choice(`${c.currency}|${d.id}|${item.key}`, el('button', { type: 'button', class: 'share-row twin-share' }, content), { currency: c.currency, field: d.field, key: item.key, label: `${item.label} (${c.currency})` }));
         }))
       ]))) : null
     ].filter(Boolean));
   });
   renderOperations();
-  return stack([
-    mutedText('Escolha uma linha para ver as operações que a formam. Participações sobre o saldo registrado de cada moeda.'),
-    dependencyPanel(ctx, s), ...currencies, operations,
-    el('details', { class: 'eco-details' }, [el('summary', { text: 'Limites desta leitura' }), el('ul', { class: 'impact-list', role: 'list' }, s.limitations.map((text) => el('li', { text })))])
+  return stack([...currencies, operations,
+    el('details', { class: 'eco-details' }, [el('summary', { text: 'Limites desta leitura' }), el('ul', { class: 'impact-list', role: 'list' }, ['Participações sobre o saldo registrado de cada moeda.', ...s.limitations].map((text) => el('li', { text })))])
   ]);
+}
+
+// ───────── Dependências: quem está ligado a quem ─────────
+export async function dependenciesPanel(ctx, data, { onEntity }) {
+  const s = data?.structure;
+  if (s?.status !== 'available') return unavailable('Dependências não lidas', s);
+  if (!s.operations_total) return noOperations(ctx);
+  const { dependencyMapPanel } = await import('./economic-map.js');
+  return stack([dependencyMapPanel(ctx, data, { situation, onEntity }),
+    mutedText(`Operações ativas em ${formatDate(s.as_of)}. A instituição reflete o cadastro atual. Moedas diferentes não são somadas.`)]);
 }
 
 // ───────── Escada de vencimentos ─────────
@@ -126,11 +143,11 @@ export function ladderPanel(ctx, data) {
   const group = s.scope === 'group';
   const line = (e, currency, note) => el('li', {}, [facilityLink(ctx, e), textSpan(` · ${group ? `${e.entity} · ` : ''}${amount(e.amount, currency)} · ${note}`)]);
   const sections = s.by_currency.map((c) => {
-    if (!c.ladder) return el('section', { class: 'twin-section' }, [el('h2', { class: 'card-title', text: `Principal a vencer em ${c.currency}` }), notice('Nenhuma operação desta moeda tem saldo conhecido. Não há escada a mostrar.', 'warning')]);
+    if (!c.ladder) return panel([el('h2', { class: 'card-title', text: `Principal a vencer em ${c.currency}` }), notice('Nenhuma operação desta moeda tem saldo conhecido. Não há escada a mostrar.', 'warning')]);
     const filled = c.ladder.buckets.filter((b) => b.entries_total);
     const widest = Math.max(1, ...c.ladder.buckets.map((b) => b.share_bps ?? 0));
     const segment = (bucket, value, cls) => (Number(value) > 0 ? el('span', { class: `twin-ladder-fill ${cls}`, style: `width:${(((bucket.share_bps ?? 0) * Number(value)) / Number(bucket.amount) / widest) * 100}%` }) : null);
-    return el('section', { class: 'twin-section', 'data-testid': 'twin-ladder', 'aria-label': `Escada de vencimentos em ${c.currency}` }, [
+    return panel([
       el('h2', { class: 'card-title', text: `Principal a vencer em ${c.currency}` }),
       table(`Principal a vencer em ${c.currency}`, [
         { label: 'Prazo', cell: (b) => b.label },
@@ -139,17 +156,17 @@ export function ladderPanel(ctx, data) {
         { label: 'Parte do saldo', num: true, cell: (b) => share(b.share_bps) },
         { label: 'Distribuição', cell: (b) => el('span', { class: 'twin-ladder-bar', 'aria-hidden': 'true' }, [segment(b, b.scheduled_principal, 'eco-s0'), segment(b, b.final_maturity_balance, 'eco-s1')].filter(Boolean)) }
       ], c.ladder.buckets),
-      ...filled.map((b) => el('details', { class: 'eco-details' }, [
+      filled.length ? el('div', { class: 'twin-folds' }, filled.map((b) => el('details', {}, [
         el('summary', { text: `${b.label}: ${plural(b.entries_total, 'vencimento', 'vencimentos')} em ${plural(b.operations, 'operação', 'operações')}` }),
         el('ul', { class: 'impact-list', role: 'list' }, b.entries.map((e) => line(e, c.currency, `${formatDate(e.due_on)}${e.basis === 'final_maturity' ? ' (saldo no vencimento final)' : ''}`))),
         b.entries_total > b.entries.length ? mutedText(`Mostrando os ${b.entries.length} primeiros. O total da faixa inclui todos.`) : null
-      ].filter(Boolean))),
+      ].filter(Boolean)))) : null,
       c.ladder.unallocated.length ? el('div', { class: 'twin-unallocated', 'data-testid': 'twin-unallocated' }, [
         el('h3', { text: `Fora da escada: ${amount(c.ladder.unallocated_total, c.currency)}` }),
         el('ul', { class: 'impact-list', role: 'list' }, c.ladder.unallocated.map((u) => line(u, c.currency, u.reason)))
       ]) : null,
       c.operations_without_balance ? mutedText(`${plural(c.operations_without_balance, 'operação sem saldo utilizável não entra', 'operações sem saldo utilizável não entram')} na escada.`) : null
-    ].filter(Boolean));
+    ], { 'data-testid': 'twin-ladder', 'aria-label': `Escada de vencimentos em ${c.currency}` });
   });
   const guessed = s.by_currency.some(({ ladder }) => ladder && (ladder.unallocated.length || ladder.buckets.some((b) => Number(b.final_maturity_balance) > 0)));
   return stack([mutedText('Só principal, sem juros nem correção. Onde não há cronograma declarado, o saldo inteiro aparece na data do vencimento final.'), ...sections,
@@ -158,22 +175,23 @@ export function ladderPanel(ctx, data) {
 
 // ───────── Covenants ─────────
 const ATTENTION = { outside_limit: ['Medição fora do limite', 'danger'], awaiting_data: ['Medição em atraso', 'warning'], not_measured: ['Sem medição', 'neutral'], due_soon: ['Prazo próximo', 'warning'], ok: ['Medição dentro do limite', 'neutral'] };
+const situation = (i) => { const [text, tone] = ATTENTION[i.attention] ?? ['Situação não reconhecida', 'neutral']; return [i.last_measurement?.waived_until ? `${text}, com exceção vigente` : text, tone]; };
 export function covenantsPanel(ctx, data) {
   const c = data?.covenants;
   if (c?.status !== 'available') return unavailable('Covenants não lidos', c);
   const open = el('a', { class: 'btn btn-secondary btn-sm', href: ctx.href('/finance/covenants.html'), text: 'Abrir covenants' });
   if (!c.items.length) return emptyState({ title: 'Nenhum covenant financeiro ativo neste recorte', text: 'Registre o covenant a partir da cláusula do contrato para acompanhar limite e medições.', compact: true, action: open });
   const group = data.scope === 'group';
-  const unit = (i, value) => (value === null ? null : i.currency ? moneyIn(value, i.currency) : `${decimal(value)}${i.unit ? ` ${i.unit}` : ''}`);
-  return stack([
+  const unit = (i, value) => (value === null ? null : i.currency ? moneyIn(value, i.currency) : `${decimal(value)}${{ ratio: 'x', percent: '%', x: 'x' }[i.unit] ?? (i.unit ? ` ${i.unit}` : '')}`);
+  return panel([
     table('Covenants financeiros', [
       { label: 'Covenant', cell: (i) => (UUID.test(String(i.contract_id ?? '')) ? el('a', { href: ctx.href(`/finance/covenants.html?${new URLSearchParams({ contract_id: i.contract_id, contrato: i.contract_id })}`), ...recordAttrs('obrigacao', i.obligation_id), text: i.title }) : i.title) },
       ...(group ? [{ label: 'Entidade', cell: (i) => i.entity }] : []),
-      { label: 'Limite', cell: (i) => (i.threshold === null ? 'Não informado' : `${i.metric ? `${i.metric} ` : ''}${i.operator ?? ''} ${unit(i, i.threshold)}`) },
-      { label: 'Última medição', num: true, cell: (i) => (i.last_measurement ? `${unit(i, i.last_measurement.value)} em ${formatDate(i.last_measurement.period_end)}` : 'Sem medição') },
+      { label: 'Limite', cell: (i) => (i.threshold === null ? 'Não informado' : el('div', {}, [textSpan(`${i.operator ?? ''} ${unit(i, i.threshold)}`.trim()), i.metric && !i.title.includes(i.metric) ? el('span', { class: 'row-sub', text: i.metric }) : null])) },
+      { label: 'Última medição', num: true, cell: (i) => (i.last_measurement ? el('div', {}, [textSpan(unit(i, i.last_measurement.value)), el('span', { class: 'row-sub', text: `em ${formatDate(i.last_measurement.period_end)}` })]) : 'Sem medição') },
       { label: 'Folga até o limite', num: true, cell: (i) => unit(i, i.last_measurement?.headroom ?? null) ?? '—' },
-      { label: 'Próximo prazo', cell: (i) => `${formatDate(i.next.due_on)} · ${i.next.state}` },
-      { label: 'Situação', cell: (i) => { const [text, tone] = ATTENTION[i.attention] ?? ['Situação não reconhecida', 'neutral']; return tag(i.last_measurement?.waived_until ? `${text}, com exceção vigente` : text, tone); } }
+      { label: 'Próximo prazo', cell: (i) => el('div', {}, [textSpan(formatDate(i.next.due_on)), el('span', { class: 'row-sub', text: i.next.state })]) },
+      { label: 'Situação', cell: (i) => tag(...situation(i)) }
     ], c.items, { testid: 'twin-covenants' }),
     mutedText('A comparação com o limite é factual. Concluir conformidade exige revisão humana, e falta de medição não é conformidade.'),
     el('div', { class: 'form-actions' }, open)
@@ -190,7 +208,7 @@ export function costsPanel(ctx, data) {
     action: el('a', { class: 'btn btn-secondary btn-sm', href: ctx.href('/finance/portfolio.html'), text: 'Registrar pagamentos na carteira' }) });
   return stack([
     mutedText(`Pagamentos lançados de ${period}, por competência. Principal, juros, correção e tarifas ficam separados.`),
-    ...c.by_currency.map((cur) => el('section', { class: 'twin-section', 'data-testid': 'twin-costs', 'aria-label': `Pagamentos em ${cur.currency}` }, [
+    ...c.by_currency.map((cur) => panel([
       el('h2', { class: 'card-title', text: `Pago em ${cur.currency}` }),
       table(`Componentes pagos em ${cur.currency}`, [
         { label: 'Componente', cell: ([, label]) => label },
@@ -207,7 +225,7 @@ export function costsPanel(ctx, data) {
         { label: 'Componentes', cell: (o) => (o.cost_complete ? 'Completos' : 'Parciais') }
       ], cur.by_operation),
       cur.operations_total > cur.by_operation.length ? mutedText(`Mostrando ${cur.by_operation.length} de ${cur.operations_total} operações. Os totais incluem todas.`) : null
-    ].filter(Boolean)))
+    ], { 'data-testid': 'twin-costs', 'aria-label': `Pagamentos em ${cur.currency}` }))
   ]);
 }
 
