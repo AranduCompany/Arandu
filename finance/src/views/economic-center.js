@@ -502,7 +502,7 @@ export async function economicCenter(ctx) {
     const query = new URLSearchParams(scope);
     const [briefing, investigations, twin, operations, structure, tasks, requests, clauses] = await Promise.allSettled([
       ctx.api(`economic-agent/briefing?${query}`),
-      ctx.api(`economic-investigations?${new URLSearchParams({ organization_id: scope.organization_id, legal_entity_id: scope.legal_entity_id })}`),
+      ctx.api(`economic-investigations?${new URLSearchParams({ organization_id: scope.organization_id, legal_entity_id: scope.legal_entity_id, include: 'progress' })}`),
       ctx.api(`economic-twin/di-exposures?${query}`),
       ctx.api(`economic-missions?${new URLSearchParams({ organization_id: scope.organization_id, queue: 'operations' })}`),
       ctx.api(`economic-twin/structure?${query}`),
@@ -588,7 +588,7 @@ export async function economicCenter(ctx) {
             const href = investigationHref({ id: row.id, legal_entity_id: entity });
             const [label, tone] = stateLabel(row.state);
             return el('li', { 'data-testid': 'center-investigation' }, [
-              el('div', { class: 'follow-main' }, [href ? el('a', { href, ...attrsForHref(href), text: row.title }) : textSpan(row.title), mutedText(`Corte em ${formatDate(row.as_of)} · atualizada em ${formatDateTime(row.updated_at)}`)]), tag(label, tone)]);
+              el('div', { class: 'follow-main' }, [href ? el('a', { href, ...attrsForHref(href), text: row.title }) : textSpan(row.title), mutedText(`${row.progress?.title ?? `Corte em ${formatDate(row.as_of)}`} · atualizada em ${formatDateTime(row.updated_at)}`)]), tag(label, tone)]);
           }), 'Nenhuma investigação registrada para esta entidade.')], areaLink(`/finance/investigations.html?entidade=${at}`, 'Ver todas')) },
       ...(costs.length ? [{ id: 'custos', label: 'Custos registrados', count: costs.length, render: () => pane([
         listOf(costs.map((f) => el('li', { 'data-testid': 'center-fact' }, [el('strong', { text: `${f.title}: ${f.value}` }), ' ', mutedText(`${f.basis === 'observed' ? 'Observado' : 'Declarado'}. ${f.detail}`), ' ',

@@ -1,0 +1,48 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { investigationProgress, INVESTIGATION_GROUPS } from '../../../lib/finance/investigation-list.mjs';
+import { investigationTrail } from '../../../lib/finance/resolution-trail.mjs';
+import { nextSteps } from '../../../lib/api/domains/finance-economic-investigations.mjs';
+
+const format = { money: String, date: (d) => d.split('-').reverse().join('/') };
+const base = { id: 'i1', title: 'Custos', objective_kind: 'costs', state: 'open', as_of: '2026-12-24', premises_version: 1 };
+const plan = (tools) => ({ seq: 1, tool: 'plan_investigation', status: 'ok', premises_version: 1, args: { goal: 'costs' }, executed_at: '2026-12-24T10:00:00Z', result: { data: { steps: tools.map((tool, n) => ({ n: n + 1, tool, ready: true, status: 'available' })) } } });
+const ran = (seq, tool, more = {}) => ({ seq, tool, args: {}, status: 'ok', premises_version: 1, coverage: 'complete', coverage_gaps: [], executed_at: '2026-12-24T10:05:00Z', ...more });
+const of = (investigation, steps, more = {}) => investigationProgress({ investigation, steps, missions: [], next: steps && nextSteps(investigation, steps), format, ...more });
+
+test('a lista diz o mesmo passo que a investigação aberta, com o que falta', () => {
+  const steps = [plan(['get_financial_costs', 'get_realized_payments']), ran(2, 'get_financial_costs')];
+  const row = of(base, steps);
+  const open = investigationTrail({ investigation: base, steps, next: nextSteps(base, steps), missions: [], format });
+  assert.deepEqual([row.title, row.text, row.tone, row.steps_done], [open.headline.title, open.headline.text, open.headline.tone, open.done]);
+  assert.equal(row.group, 'act');
+  assert.deepEqual([row.results, row.planned], [1, 2]);
+  assert.equal(of(base, []).title, 'Falta o plano');
+});
+
+test('registro novo depois da análise pede para refazer também na lista', () => {
+  const steps = [plan(['get_financial_costs']), ran(2, 'get_financial_costs')];
+  const freshness = { after_cutoff: [], steps: [{ seq: 2, records_after_step: ['payment_recorded'] }] };
+  assert.equal(of(base, steps, { freshness }).title, 'Há registro novo para usar');
+  const late = of(base, steps, { freshness: { ...freshness, after_cutoff: ['payment_recorded'] } });
+  assert.match(late.text, /depois de 24\/12\/2026/);
+});
+
+test('missão viva tira a investigação da fila; missão encerrada sem efeito devolve; consolidada fica entre as encerradas', () => {
+  const steps = [plan(['calculate_cdi_impact']), ran(2, 'calculate_cdi_impact')];
+  const mission = (state, more = {}) => ({ id: 'm1', legal_entity_id: 'e1', state, proposed_at: '2026-12-24T11:00:00Z', ...more });
+  const live = of(base, steps, { missions: [mission('proposed')] });
+  assert.deepEqual([live.group, live.mission], ['mission', { id: 'm1', legal_entity_id: 'e1', state: 'proposed' }]);
+  assert.equal(of(base, steps, { missions: [mission('rejected')] }).group, 'act');
+  assert.equal(of({ ...base, state: 'consolidated' }, steps).group, 'closed');
+  assert.equal(of({ ...base, state: 'cancelled', cancel_reason: 'Aberta por engano' }, steps).text, 'Aberta por engano');
+  assert.deepEqual(INVESTIGATION_GROUPS.map((g) => g.key), ['act', 'mission', 'closed']);
+});
+
+test('etapas não lidas não viram investigação sem plano; missões não lidas não viram "sem missão"', () => {
+  assert.equal(of(base, null), null);
+  const steps = [plan(['get_financial_costs']), ran(2, 'get_financial_costs')];
+  const unread = of(base, steps, { missions: null });
+  assert.equal(unread.mission, null);
+  assert.equal(unread.group, 'act');
+});

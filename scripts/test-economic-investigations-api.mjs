@@ -309,6 +309,16 @@ await step('isolamento: outra organização não lê a investigação nem a list
   assert.equal((await call(OUTSIDER, 'GET', `economic-investigations?organization_id=${OTHER_ORG}&investigation_id=${inv.id}`)).status, 404);
   const list = await call(ANALYST, 'GET', `economic-investigations?organization_id=${ORG}&legal_entity_id=${ENT}`);
   assert.equal(list.body.investigations.length, 2);
+  // O passo da lista sai das mesmas etapas e missões do detalhe, sob a leitura de quem pede.
+  const withProgress = await call(ANALYST, 'GET', `economic-investigations?organization_id=${ORG}&legal_entity_id=${ENT}&include=progress`);
+  assert.deepEqual(withProgress.body.investigations.map((row) => row.id), list.body.investigations.map((row) => row.id));
+  for (const row of withProgress.body.investigations) {
+    assert.ok(row.progress?.title, JSON.stringify(row));
+    const detail = (await call(ANALYST, 'GET', `economic-investigations?organization_id=${ORG}&investigation_id=${row.id}`)).body;
+    const results = detail.next.planned && !detail.next.plan_stale ? detail.next.sufficiency : null;
+    assert.deepEqual([row.progress.results, row.progress.planned], [results?.with_result ?? null, results?.executable ?? null]);
+  }
+  assert.ok((await call(OUTSIDER, 'GET', `economic-investigations?organization_id=${ORG}&legal_entity_id=${ENT}&include=progress`)).status >= 400);
 });
 
 await step('compromissos exigem o perfil de principal do horizonte do plano', async () => {

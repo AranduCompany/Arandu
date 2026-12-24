@@ -458,6 +458,7 @@ test('investigações salvas: abrir, planejar, executar, ler lacunas e defasagem
   await openSaved(page);
   const main=page.locator('#main');
   await expect(main.getByText('Nenhuma investigação salva')).toBeVisible();
+  await main.getByLabel('Título').fill('ab');
   await main.getByRole('button',{name:'Abrir investigação'}).click();
   await expect(main.getByRole('alert').filter({hasText:'Título'})).toBeVisible();
   expect(db.calls.length).toBe(0);
@@ -469,9 +470,9 @@ test('investigações salvas: abrir, planejar, executar, ler lacunas e defasagem
   expect(db.calls[0].body).toMatchObject({organization_id:ORG,legal_entity_id:ENT,objective_kind:'costs',title:'Custos do semestre',premises:{}});
   expect(db.calls[0].body.request_key).toMatch(UUID);
   await expect(main.getByText('Aberta',{exact:true})).toBeVisible();
-  await expect(main.getByText('Nenhuma etapa ainda')).toBeVisible();
-
-  await main.getByRole('button',{name:'Planejar investigação'}).click();
+  // Abrir já pede o plano ao servidor; nenhuma análise roda sem a pessoa.
+  await expect(analyses(main).getByRole('listitem').first()).toBeVisible();
+  expect(db.calls).toHaveLength(2);
   expect(db.calls[1]).toMatchObject({sub:'steps',body:{tool:'plan_investigation',args:{goal:'costs'},version:1}});
   await expect(analyses(main).getByRole('listitem').first()).toBeVisible();
   await expect(main.getByText('Sem cobertura',{exact:true}).first()).toBeVisible();
@@ -548,7 +549,6 @@ test('investigação interrompida: a trilha diz onde parou e retoma do mesmo pon
   const main=page.locator('#main');
   await main.getByLabel('Título').fill('Custos do semestre');
   await main.getByRole('button',{name:'Abrir investigação'}).click();
-  await main.getByRole('button',{name:'Planejar investigação'}).click();
   await main.getByRole('button',{name:'Executar',exact:true}).click();
   await expect(main.locator('.inv-result')).toHaveCount(1);
   await main.getByRole('button',{name:'Mais ações da investigação'}).click();
@@ -572,10 +572,10 @@ test('investigação interrompida: a trilha diz onde parou e retoma do mesmo pon
 test('explorador de evidências: fontes por natureza, metodologias com nome legível, lacunas e etapas sob premissas anteriores',async({page})=>{
   await setup(page);
   const db=await mockInvestigations(page);
+  db.rows=[{id:INV,objective_kind:'costs',title:'Custos do semestre',as_of:'2026-12-14',state:'open',version:1,premises_version:1,created_at:'2026-12-14T11:00:00Z',updated_at:'2026-12-14T12:05:00Z'}];
   await openSaved(page);
   const main=page.locator('#main');
-  await main.getByLabel('Título').fill('Custos do semestre');
-  await main.getByRole('button',{name:'Abrir investigação'}).click();
+  await savedList(page).getByRole('button',{name:'Custos do semestre',exact:true}).click();
   await expect(main.getByText('Nenhuma etapa ainda')).toBeVisible();
   await expect(main.getByText('Explorador de evidências')).toHaveCount(0);
   expect(await main.innerText()).not.toMatch(/\bnull\b|\bundefined\b/);
@@ -618,13 +618,53 @@ test('investigações salvas: conflito de versão recarrega em vez de sobrescrev
   const main=page.locator('#main');
   await main.getByLabel('Título').fill('Custos do semestre');
   await main.getByRole('button',{name:'Abrir investigação'}).click();
-  await main.getByRole('button',{name:'Planejar investigação'}).click();
   await expect(page.getByRole('alert').filter({hasText:'A investigação mudou desde que você a abriu'})).toBeVisible();
   expect(db.steps.length).toBe(0);
   await main.getByRole('button',{name:'Planejar investigação'}).click();
   // O clique volta antes de o pedido chegar à API simulada: espera o pedido novo, que precisa levar a versão recarregada.
   await expect.poll(()=>db.calls.at(-1).body.version).toBe(2);
   await expect(analyses(main).getByRole('listitem').first()).toBeVisible();
+});
+
+test('lista de investigações: cada uma diz onde está e o que falta; a que virou missão leva a ela; leitura que falhou é dita',async({page})=>{
+  await setup(page);
+  const db=await mockInvestigations(page);
+  const MISSION='00000000-0000-4000-8000-0000000000c9';
+  const row=(n,title,state,progress,more={})=>({id:`00000000-0000-4000-8000-0000000001a${n}`,objective_kind:'costs',title,as_of:'2026-12-14',state,version:1,premises_version:1,created_at:'2026-12-14T11:00:00Z',updated_at:'2026-12-14T12:05:00Z',...more,progress});
+  const at=(group,title,text,tone,more={})=>({group,title,text,tone,steps_done:3,steps_total:8,results:2,planned:5,mission:null,...more});
+  db.rows=[
+    row(1,'Custos do trimestre','open',at('act','3 análises prontas para executar','Usam só os registros da empresa.','accent')),
+    row(2,'Dívida sob alta do CDI','open',at('mission','Missão: aguardando aprovação','A resolução segue na missão que saiu desta investigação.','accent',{mission:{id:MISSION,legal_entity_id:ENT,state:'proposed'}})),
+    row(3,'Leitura sem passo','open',null),
+    row(4,'Custos de setembro','consolidated',at('closed','Consolidada','O registro foi fechado sem missão proposta.','neutral'))
+  ];
+  await openSaved(page);
+  const list=page.getByTestId('investigation-list');
+  await expect(list).toContainText('Precisam de alguém: 2 · seguem numa missão: 1 · encerradas: 1');
+  const act=list.getByRole('list',{name:'Precisam de alguém'});
+  await expect(act.getByRole('listitem')).toHaveCount(2);
+  await expect(act.getByRole('listitem').first()).toContainText('3 análises prontas para executar');
+  await expect(act.getByRole('listitem').first()).toContainText('2 de 5 análises com resultado');
+  await expect(act.getByRole('listitem').last()).toContainText('O passo atual não pôde ser lido agora.');
+  await expect(list.getByRole('link',{name:'Abrir a missão de Dívida sob alta do CDI'})).toHaveAttribute('href',`/finance/missions.html?entidade=${ENT}&missao=${MISSION}`);
+  await expect(list.getByText('Custos de setembro',{exact:true})).toBeHidden();
+  await list.getByText('Encerradas (1)').click();
+  await expect(list.getByText('Custos de setembro',{exact:true})).toBeVisible();
+  expect(await list.innerText()).not.toMatch(UUID);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test('nova investigação sem título usa o objetivo e a data; um clique abre com o plano',async({page})=>{
+  await setup(page);
+  const db=await mockInvestigations(page);
+  await openSaved(page);
+  const main=page.locator('#main');
+  await main.getByLabel('Objetivo').selectOption({label:'Custos'});
+  await main.getByRole('button',{name:'Abrir investigação'}).click();
+  await expect(analyses(main).getByRole('listitem').first()).toBeVisible();
+  expect(db.calls[0].body.title).toMatch(/^Custos · corte em \d{2}\/\d{2}\/\d{4}$/);
+  expect(db.calls.map(c=>c.sub)).toEqual(['create','steps']);
+  expect(db.calls[1].body).toMatchObject({tool:'plan_investigation',args:{goal:'costs'}});
 });
 
 test('mobile 390px: investigação salva aberta não gera rolagem horizontal da página',async({page})=>{
@@ -635,7 +675,6 @@ test('mobile 390px: investigação salva aberta não gera rolagem horizontal da 
   const main=page.locator('#main');
   await main.getByLabel('Título').fill('Custos do semestre');
   await main.getByRole('button',{name:'Abrir investigação'}).click();
-  await main.getByRole('button',{name:'Planejar investigação'}).click();
   await main.getByRole('button',{name:'Executar',exact:true}).click();
   await expect(main.locator('.inv-result').getByText('R$ 120.000,00')).toBeVisible();
   const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
@@ -681,7 +720,6 @@ test('investigação: parâmetros declarados na própria etapa e execução coor
   await main.getByLabel('Objetivo').selectOption({label:'Custos'});
   await main.getByLabel('Título').fill('Custos do semestre');
   await main.getByRole('button',{name:'Abrir investigação'}).click();
-  await main.getByRole('button',{name:'Planejar investigação'}).click();
   await expect(main.getByRole('heading',{name:'1 análise pronta para executar'})).toBeVisible();
   await expect(main.getByText('faça-as na conversa por enquanto')).toHaveCount(0);
 
@@ -765,7 +803,6 @@ test('execução coordenada: resposta perdida depois da gravação para, recarre
   await main.getByLabel('Objetivo').selectOption({label:'Custos'});
   await main.getByLabel('Título').fill('Custos do semestre');
   await main.getByRole('button',{name:'Abrir investigação'}).click();
-  await main.getByRole('button',{name:'Planejar investigação'}).click();
   await main.getByRole('button',{name:'Executar análises disponíveis'}).click();
   await expect(page.getByText(/Execução parada na primeira falha \(.+\): 0 etapas registradas; 1 não concluída\. O estado foi recarregado do servidor/)).toBeVisible();
   await expect(main.locator('.inv-result').getByText('R$ 120.000,00')).toBeVisible();
@@ -790,7 +827,7 @@ test('compara investigações com evidência e mostra o motivo quando não são 
   });
   await openSaved(page);
   const main = page.locator('#main');
-  await savedList(page).getByRole('button', { name: 'Custos do semestre' }).click();
+  await savedList(page).getByRole('button', { name: 'Custos do semestre', exact: true }).click();
   await main.getByRole('tab', { name: 'Comparar' }).click();
   await expect(main.getByLabel('Etapa comparada').locator('option')).toHaveCount(1);
   await main.getByRole('button', { name: 'Comparar investigações' }).click();
@@ -818,7 +855,7 @@ test('investigação consolidada: o briefing com a comparação leva só os iden
   });
   await openSaved(page);
   const main = page.locator('#main');
-  await savedList(page).getByRole('button', { name: 'Custos do semestre' }).click();
+  await savedList(page).getByRole('button', { name: 'Custos do semestre', exact: true }).click();
   await main.getByRole('tab', { name: 'Comparar' }).click();
   await expect(main.getByLabel('Etapa comparada').locator('option')).toHaveCount(1);
   await main.getByRole('button', { name: 'Comparar investigações' }).click();

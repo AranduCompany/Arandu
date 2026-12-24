@@ -601,3 +601,42 @@ test('Painel avisa quando a fila de missões não carrega, em vez de dizer que n
   await expect(warning).toContainText('Missões econômicas');
   await expect(warning.getByRole('link', { name: 'Abrir Missões' })).toHaveAttribute('href', '/finance/missions.html');
 });
+
+// Aprovações reúne tudo que espera decisão: solicitações e missões, com a mesma regra de quem decide. A decisão continua na missão.
+const PLAN = { estimates: { delta_installments: '75264.92', horizon_months: 12 }, materiality: { threshold_amount: '10000.00', currency: 'BRL' } };
+
+test('Aprovações mostra a missão que espera a pessoa, com o impacto e o caminho para decidir', async ({ page }) => {
+  const { calls } = await setup(page, { role: 'finance_manager', missions: [{ ...MISSION, plan: PLAN, proposed_at: `${day(-1)}T10:00:00Z` }, { ...MISSION, id: MISSION.id.replace(/f1$/, 'f2'), proposed_by: 'u1', objective: 'Missão que eu propus' }] });
+  await page.goto('/finance/approvals.html');
+  await expect(page.getByRole('tab', { name: /Aguardando você 1/ })).toHaveAttribute('aria-selected', 'true');
+  // A aba que não está aberta continua montada, escondida.
+  const row = page.getByTestId('mission-decision').filter({ visible: true });
+  await expect(row).toHaveCount(1);
+  await expect(row.getByRole('heading', { name: MISSION.objective })).toBeVisible();
+  await expect(row).toContainText(/\+R\$\s75\.264,92/);
+  await expect(row).toContainText('Aprovar autoriza só a tarefa interna do plano.');
+  await expect(row).toContainText('Aguardando você');
+  await expect(row.getByRole('link', { name: 'Revisar e decidir' })).toHaveAttribute('href', `/finance/missions.html?entidade=${M_ENT}&missao=${MISSION.id}`);
+  // Aprovar uma missão exige ver as premissas: a lista não tem esse botão.
+  await expect(row.getByRole('button', { name: 'Aprovar' })).toHaveCount(0);
+  expect(calls.find((c) => c.path === 'economic-missions').query).toMatchObject({ organization_id: ORG, queue: 'decisions' });
+  // O que a própria pessoa propôs fica com ela, à espera de outra.
+  await page.getByRole('tab', { name: /Solicitadas por você 1/ }).click();
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('Missão que eu propus');
+  await expect(row).toContainText('Outra pessoa decide');
+  await expect(row.getByRole('link', { name: 'Revisar e decidir' })).toHaveCount(0);
+  await page.getByRole('searchbox', { name: /Buscar/ }).fill('nada com este nome');
+  await expect(row).toHaveCount(0);
+});
+
+test('Aprovações avisa quando as missões não puderam ser lidas; sem acesso a missões, não acusa falha', async ({ page }) => {
+  await setup(page, { missionsStatus: 500 });
+  await page.goto('/finance/approvals.html');
+  await expect(page.getByText('As missões que esperam decisão não puderam ser lidas')).toBeVisible();
+  await page.unroute('**/api/finance/**');
+  await setup(page, { missionsStatus: 403 });
+  await page.reload();
+  await expect(page.getByText('Nenhuma decisão esperando por você')).toBeVisible();
+  await expect(page.getByText('As missões que esperam decisão não puderam ser lidas')).toHaveCount(0);
+});

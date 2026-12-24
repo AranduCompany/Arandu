@@ -19,7 +19,7 @@ const notice={id:'00000000-0000-4000-8000-0000000000d1',event_type:'economic_mis
   title:'Missão econômica para decidir',body:'Uma missão econômica aguarda decisão. Abra a missão para ver a leitura e o plano. Aprovar autoriza só a tarefa interna do plano.',
   created_at:new Date(Date.now()-3600_000).toISOString(),read_at:null};
 
-async function setup(page,{detailStatus=200}={}){
+async function setup(page,{detailStatus=200,notices=[notice]}={}){
   const seen=[];
   await page.route('**/api/finance/**',async route=>{
     const request=route.request();
@@ -31,7 +31,7 @@ async function setup(page,{detailStatus=200}={}){
     if(path==='overview')data={organization:{id:ORG,kind:'BUYER',legal_name:'Empresa Teste Ltda'},providers:[],contracts:[],rfqs:[],tasks:[]};
     if(path==='members')data={rows:[{user_id:ME,role:'finance_manager'}],viewer_id:ME};
     if(path==='entities')data={rows:[{id:ENT_A,name:'Controladora',legal_name:'Controladora Ltda',status:'active'},{id:ENT_B,name:'Logística',legal_name:'Logística Ltda',status:'active'}],scope:'group',can_admin:false,base_currency:'BRL'};
-    if(path==='notifications'&&request.method()==='GET')data={rows:[notice]};
+    if(path==='notifications'&&request.method()==='GET')data={rows:notices};
     if(path==='economic-missions'&&url.searchParams.get('mission_id')){
       if(detailStatus!==200)return route.fulfill({status:detailStatus,contentType:'application/json',body:JSON.stringify({ok:false,error:'mission_not_found'})});
       data={mission,events:[],task:null,outcome:null};
@@ -69,4 +69,28 @@ test('preferências listam os três avisos econômicos',async({page})=>{
   await page.goto('/finance/settings.html');
   for(const label of ['Missão econômica para decidir','Missão econômica que propus foi decidida','Missão econômica encerrada'])
     await expect(page.getByRole('checkbox',{name:`${label} no aplicativo`})).toBeAttached();
+});
+
+test('aviso já resolvido diz como terminou, desce na lista e tem filtro por tipo',async({page})=>{
+  const other=(n)=>notice.id.replace(/d1$/,n);
+  const today=new Date().toISOString();
+  await setup(page,{notices:[
+    {...notice,id:other('d2'),created_at:today,subject:'Missão já decidida',settled:'Concluída: tarefa criada e verificada'},
+    {...notice,created_at:today,subject:'Missão que ainda espera'},
+    {...notice,id:other('d3'),created_at:today,event_type:'task_assigned',object_type:'contract',object_id:ENT_A,title:'Tarefa atribuída a você',body:null}
+  ]});
+  await page.goto('/finance/notifications.html');
+  const items=page.locator('#main a.notice');
+  await expect(items).toHaveCount(3);
+  await expect(items.first()).toContainText('Missão que ainda espera');
+  await expect(items.first()).toContainText('aguarda decisão');
+  await expect(items.last()).toContainText('Não espera mais decisão. Concluída: tarefa criada e verificada.');
+  await expect(items.last()).not.toContainText('aguarda decisão');
+  const filter=page.getByRole('combobox',{name:'Filtrar por tipo'});
+  await filter.selectOption({label:'Missões econômicas'});
+  await expect(items).toHaveCount(2);
+  await filter.selectOption({label:'Tarefas'});
+  await expect(items).toHaveCount(1);
+  await filter.selectOption({label:'Renovações'});
+  await expect(page.getByText('Nenhum aviso deste tipo')).toBeVisible();
 });
