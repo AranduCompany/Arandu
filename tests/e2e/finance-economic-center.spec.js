@@ -776,6 +776,78 @@ test('investigação → missão: etapa de choque no CDI prepara proposta só co
   expect(sent).toEqual([{organization_id:ORG,investigation_id:INV,investigation_version:1,seq:1,threshold_amount:'10000.00',threshold_source:'Política de tesouraria, item 3',confirm:true}]);
 });
 
+test('investigação → missão: a cadeia do dólar com valor calculado propõe missão; a cadeia que parou não',async({page})=>{
+  await setup(page);
+  const db=await mockInvestigations(page);
+  db.rows=[{id:INV,objective_kind:'full_review',title:'Efeito da mudança do dólar',as_of:'2026-12-14',state:'open',version:1,premises_version:1,created_at:'2026-12-14T11:00:00Z',updated_at:'2026-12-14T12:05:00Z'}];
+  const chain=(seq,indicator,effect,label)=>({...costStep,seq,tool:'trace_economic_impact',args:{indicator},coverage:'complete',coverage_gaps:[],
+    result:{data:{indicator,effect},blocks:[{type:'metrics',title:'Efeito estimado na dívida',basis:'simulated',items:[{label,value:effect.status==='calculated'?'R$ 50.000,00':'Sem valor'}]}]}});
+  db.steps.push(chain(1,'fx',{status:'calculated',installments_brl:'50000.00',balance_brl:'50000.00'},'Parcelas'),chain(2,'selic',{status:'not_calculated',reason:'indirect_link'},'Efeito'));
+  const sent=[];
+  await page.route('**/api/finance/economic-investigations/propose-mission',async route=>{
+    sent.push(route.request().postDataJSON());
+    const small=sent.length===1;
+    await route.fulfill({status:small?200:201,contentType:'application/json',body:JSON.stringify(small?{ok:false,reason:'below_materiality'}:{ok:true,created:true,reused:false,investigation_linked:true,mission:{id:'m1',state:'proposed'}})});
+  });
+  await openSaved(page);
+  const main=page.locator('#main');
+  await savedList(page).getByRole('button',{name:/Efeito da mudança do dólar/}).first().click();
+  const rows=main.locator('details.inv-step');
+  await expect(rows).toHaveCount(2);
+  for (const row of await rows.all()) if (!(await row.evaluate(node=>node.open))) await row.locator('summary').first().click();
+  await expect(main.getByRole('button',{name:'Preparar proposta de missão'})).toHaveCount(1);
+  await main.getByTestId('resolution-trail').getByRole('button',{name:'Propor missão'}).click();
+  const form=main.getByRole('form',{name:'Preparar proposta de missão'});
+  await expect(form).toContainText('Vale nas parcelas; sem parcela no período, no saldo em reais.');
+  await form.getByLabel('Limite de materialidade (R$)').fill('60.000,00');
+  await form.getByLabel('Fonte do limite').fill('Política de tesouraria, item 3');
+  await form.getByRole('button',{name:'Confirmar e preparar proposta'}).click();
+  await expect(form).toContainText('abaixo do limite');
+  await form.getByLabel('Limite de materialidade (R$)').fill('10.000,00');
+  await form.getByRole('button',{name:'Confirmar e preparar proposta'}).click();
+  await expect(form.getByRole('status')).toContainText('aguarda aprovação de outra pessoa');
+  expect(sent.map(b=>[b.seq,b.threshold_amount])).toEqual([[1,'60000.00'],[1,'10000.00']]);
+  // O valor da cadeia nunca sai da tela: o servidor recalcula.
+  expect(JSON.stringify(sent)).not.toContain('50000');
+});
+
+test('investigação aberta sem ligação com a economia: a pessoa segue um indicador até a dívida e pode propor missão',async({page})=>{
+  await setup(page);
+  const db=await mockInvestigations(page);
+  db.rows=[{id:INV,objective_kind:'full_review',title:'Custos do semestre',as_of:'2026-12-14',state:'open',version:1,premises_version:1,created_at:'2026-12-14T11:00:00Z',updated_at:'2026-12-14T12:05:00Z'}];
+  db.steps.push({...costStep,seq:1});
+  const sent=[];
+  await page.route('**/api/finance/economic-investigations/steps',async route=>{
+    sent.push(route.request().postDataJSON());
+    db.steps.push({...costStep,seq:2,tool:'trace_economic_impact',args:{indicator:'fx'},coverage:'complete',coverage_gaps:[],
+      result:{data:{indicator:'fx',effect:{status:'calculated',installments_brl:'50000.00'}},blocks:[{type:'metrics',title:'Efeito estimado na dívida',basis:'simulated',items:[{label:'Parcelas',value:'R$ 50.000,00'}]}]}});
+    db.version+=1;
+    await route.fulfill({status:201,contentType:'application/json',body:JSON.stringify({ok:true,version:db.version,step:{seq:2,tool:'trace_economic_impact',status:'ok'}})});
+  });
+  await openSaved(page);
+  const main=page.locator('#main');
+  await savedList(page).getByRole('button',{name:/Custos do semestre/}).first().click();
+  await expect(main.getByRole('button',{name:'Propor missão'})).toHaveCount(0);
+  await main.getByRole('button',{name:'Seguir um acontecimento até a dívida'}).click();
+  await expect(main.getByText('O servidor lê a última publicação do Banco Central')).toBeVisible();
+  await main.getByRole('button',{name:'Registrar caminho'}).click();
+  await expect(main.getByRole('alert').filter({hasText:'Falta: Indicador.'})).toBeVisible();
+  await main.getByLabel('Indicador').selectOption({label:'Dólar'});
+  await main.getByRole('button',{name:'Registrar caminho'}).click();
+  await expect(main.locator('details.inv-step',{hasText:'R$ 50.000,00'}).first()).toBeVisible();
+  await expect(main.getByTestId('resolution-trail').getByRole('button',{name:'Propor missão'})).toBeVisible();
+  expect(sent).toEqual([{organization_id:ORG,investigation_id:INV,version:1,tool:'trace_economic_impact',args:{indicator:'fx'}}]);
+  // Outra missão de dívida em andamento: a recusa leva até ela.
+  await page.route('**/api/finance/economic-investigations/propose-mission',route=>route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({ok:false,code:'mission_other_indicator_open',error:'Esta entidade já tem uma missão do CDI em andamento.'})}));
+  await main.getByTestId('resolution-trail').getByRole('button',{name:'Propor missão'}).click();
+  const form=main.getByRole('form',{name:'Preparar proposta de missão'});
+  await form.getByLabel('Limite de materialidade (R$)').fill('10.000,00');
+  await form.getByLabel('Fonte do limite').fill('Política de tesouraria, item 3');
+  await form.getByRole('button',{name:'Confirmar e preparar proposta'}).click();
+  await expect(form.getByRole('alert')).toContainText('já tem uma missão do CDI em andamento');
+  await expect(form.getByRole('link',{name:'Ver as missões em andamento'})).toHaveAttribute('href',/\/finance\/missions\.html/);
+});
+
 test('sem IA: as cinco jornadas abrem como investigação determinística e o estado de cada capacidade é explícito',async({page})=>{
   const calls=await setup(page,{available:false,askStatus:503});
   const db=await mockInvestigations(page);

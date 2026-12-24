@@ -436,7 +436,10 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
     return card({ title: 'Análises', subtitle: planned.length ? 'O servidor decide a cobertura e calcula; aqui você dispara o que está pronto e abre cada resultado.' : 'Ainda não há plano para esta investigação.', body: [
       next?.plan_stale ? el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan('O plano foi feito sob premissas anteriores. Planeje de novo para conferir a cobertura atual.')]) : null,
       planned.length ? el('ol', { class: 'inv-list', role: 'list', 'aria-label': 'Análises do plano' }, planned.map((step) => nextItem(step, open, bySeq.get(step.latest_seq) ?? null, staleOf, info))) : null,
-      planned.length && open ? el('div', { class: 'form-actions' }, [button('Planejar de novo', { variant: 'ghost', size: 'sm', onClick: plan })]) : null,
+      // O caminho de um acontecimento não faz parte do plano: entra quando a pessoa quer ligar a investigação à economia, e dele pode nascer missão.
+      open ? el('div', { class: 'inv-extra' }, [el('div', { class: 'form-actions' }, [
+        button('Seguir um acontecimento até a dívida', { variant: 'secondary', size: 'sm', iconName: 'arrowRight', onClick: (event) => toggleForm(event.currentTarget.closest('.inv-extra'), 'trace_economic_impact') }),
+        planned.length ? button('Planejar de novo', { variant: 'ghost', size: 'sm', onClick: plan }) : null].filter(Boolean))]) : null,
       others.length ? el('h3', { class: 'impact-subhead', text: planned.length ? 'Outras etapas registradas' : 'Etapas registradas' }) : null,
       others.length ? el('ol', { class: 'inv-list', role: 'list', 'aria-label': 'Outras etapas registradas' }, others.map((step) => el('li', { class: 'inv-row', 'data-seq': String(step.seq) }, [stepDetails(step, staleOf, info, { name: toolLabel(step.tool), end: tag(...statusLabel(step.status)) })]))) : null
     ].filter(Boolean) });
@@ -591,9 +594,9 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
     const { nodes: grid, spec, read } = paramFields(tool);
     const message = el('p', { class: 'callout callout-warning compact', role: 'alert', hidden: true });
     const form = el('form', { class: 'eco-params eco-premises', novalidate: 'novalidate' }, [
-      mutedText(`${spec.title}. Valores declarados por você para esta etapa: são hipóteses, não observações, e ficam registrados com o resultado.`),
+      mutedText(`${spec.title}. ${spec.intro ?? 'Valores declarados por você para esta etapa: são hipóteses, não observações, e ficam registrados com o resultado.'}`),
       el('div', { class: 'impact-form-grid' }, grid), message,
-      el('div', { class: 'form-actions' }, [button('Executar com estes valores', { variant: 'primary', type: 'submit' }), button('Cancelar', { variant: 'ghost', onClick: () => form.remove() })])
+      el('div', { class: 'form-actions' }, [button(spec.submit ?? 'Executar com estes valores', { variant: 'primary', type: 'submit' }), button('Cancelar', { variant: 'ghost', onClick: () => form.remove() })])
     ]);
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -611,10 +614,10 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
     form.querySelector('input, select')?.focus();
   }
 
-  // Missão a partir da etapa (ARA-43/ARA-52): leitura de choque no CDI ou divergências de pagamento, com resultado e premissas vigentes, numa investigação
+  // Missão a partir da etapa (ARA-43/ARA-52): choque no CDI, cadeia de um acontecimento que chegou a um valor ou divergências de pagamento, com premissas vigentes, numa investigação
   // aberta ou consolidada. O servidor confere tudo de novo e reproduz a etapa; aqui só se decide se o botão aparece.
   function missionEligible(step, info) {
-    return ['calculate_cdi_impact', 'get_payment_divergences'].includes(step.tool) && step.status === 'ok' && step.premises_version === info.premises_version
+    return (['calculate_cdi_impact', 'get_payment_divergences'].includes(step.tool) || (step.tool === 'trace_economic_impact' && step.result?.data?.effect?.status === 'calculated')) && step.status === 'ok' && step.premises_version === info.premises_version
       && ['open', 'consolidated'].includes(info.state) && canPropose(ctx.viewer?.role);
   }
 
@@ -627,7 +630,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
     const form = el('form', { class: 'eco-params eco-premises', novalidate: 'novalidate', 'aria-label': 'Preparar proposta de missão' }, [
       mutedText(`A proposta usa esta etapa (${step.seq}) como origem: o servidor confere a investigação, reproduz o resultado com as mesmas premissas e recalcula a leitura. ${MISSION_BOUNDARY}`),
       el('div', { class: 'impact-form-grid' }, [
-        field({ label: 'Limite de materialidade (R$)', control: amount, required: true, hint: 'Diferença nas parcelas a partir da qual a empresa quer revisão.' }),
+        field({ label: 'Limite de materialidade (R$)', control: amount, required: true, hint: step.tool === 'trace_economic_impact' ? 'Diferença estimada a partir da qual a empresa quer revisão. Vale nas parcelas; sem parcela no período, no saldo em reais.' : 'Diferença nas parcelas a partir da qual a empresa quer revisão.' }),
         field({ label: 'Fonte do limite', control: source, required: true, hint: 'De onde vem o limite: política, ata ou decisão.' })
       ]),
       message,
@@ -653,7 +656,8 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
         outcome.replaceChildren(el('p', { class: 'callout callout-info compact', role: 'status' }, [icon('check', { size: 14 }), textSpan(text)]));
       } catch (error) {
         if (error?.code === 'investigation_version_conflict') { toast('A investigação mudou. Recarregando.'); await openInvestigation(detail.investigation.id); return; }
-        message.textContent = error?.message || 'Não foi possível preparar a proposta.'; message.hidden = false;
+        message.replaceChildren(textSpan(error?.message || 'Não foi possível preparar a proposta.'),
+          ...(error?.code === 'mission_other_indicator_open' ? [' ', el('a', { href: ctx.href('/finance/missions.html'), text: 'Ver as missões em andamento' })] : [])); message.hidden = false;
       }
     });
     slot.replaceChildren(form);

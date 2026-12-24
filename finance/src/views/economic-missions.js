@@ -12,9 +12,10 @@ import { reevaluationText } from '../../../lib/finance/economic-mission-reevalua
 import { missionTimeline, approvalComparison } from '../../../lib/finance/mission-timeline.mjs';
 import { pluralText } from '../../../lib/finance/display-text.mjs';
 import { missionTrailNode } from './mission-context.js';
+import { missionEstimateSection } from './mission-estimate.js';
 import { operationsPanel, quietLine } from './economic-operations.js';
-import { MISSION_BOUNDARY, closedReasonText, proposeReasonText, eventLabel, confidenceText, isDivergenceMission, divergenceMissionRows, divergenceFollowUpView, followUpHistoryView, FOLLOWUP_TEMPORARY_NOTE, FOLLOWUP_DEDUP_NOTE, DIVERGENCE_OUTCOME_NOTE, thresholdFromForm, missionOrigin, investigationProvenance, proposalAuthorizationText } from '../../../lib/finance/economic-mission-copy.mjs';
-import { missionStateLabel, missionStateTone, alternativeLabel, missionActions, canPropose, missionPriority, investigationHref } from '../../../lib/finance/mission-state.mjs';
+import { MISSION_BOUNDARY, closedReasonText, proposeReasonText, eventLabel, confidenceText, indicatorFactRows, isDivergenceMission, divergenceMissionRows, divergenceFollowUpView, followUpHistoryView, FOLLOWUP_TEMPORARY_NOTE, FOLLOWUP_DEDUP_NOTE, outcomeNote, thresholdFromForm, missionOrigin, investigationProvenance, proposalAuthorizationText } from '../../../lib/finance/economic-mission-copy.mjs';
+import { missionStateLabel, missionStateTone, alternativeLabel, missionActions, missionEstimate, canPropose, missionPriority, investigationHref } from '../../../lib/finance/mission-state.mjs';
 
 function defs(rows) {
   return el('dl', { class: 'impact-defs' }, rows.filter(Boolean).flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { text: pluralText(value) })]));
@@ -206,12 +207,15 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
       tag(origin.label, origin.automatic || origin.investigation ? 'accent' : 'neutral'),
       priority ? tag(priority.label, priority.tone) : null,
       turn ? el('strong', { class: 'mission-turn small', text: turn }) : null,
-      el('span', { class: 'muted small', text: `${inQueue ? `${entityLabel(mission.legal_entity_id)} · ` : ''}Proposta em ${formatDateTime(mission.proposed_at)} · corte ${formatDate(mission.as_of)}${mission.plan?.estimates?.delta_installments ? ` · impacto estimado ${brl(mission.plan.estimates.delta_installments)}` : ''}` })
+      el('span', { class: 'muted small', text: `${inQueue ? `${entityLabel(mission.legal_entity_id)} · ` : ''}Proposta em ${formatDateTime(mission.proposed_at)} · corte ${formatDate(mission.as_of)}${missionEstimate(mission) ? ` · impacto estimado ${brl(missionEstimate(mission).value)} ${missionEstimate(mission).where}` : ''}` })
     ].filter(Boolean));
     const body = el('div', { class: 'stack mission-body' });
     details.append(summary, body);
+    // Abrir de novo redesenha o cartão; a comparação com o publicado é lida uma vez só.
+    let estimate = null;
+    const estimateSection = () => (estimate ??= missionEstimateSection(ctx, mission));
     const fill = () => {
-      body.replaceChildren(...missionBody(mission));
+      body.replaceChildren(...missionBody(mission, estimateSection));
       if (mission.task_id) {
         const status = el('p', { class: 'muted small', text: 'Consultando estado da tarefa…' });
         body.append(status);
@@ -226,7 +230,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
           const rows = [...outcomeRows(detail.outcome), ...(agenda && detail.outcome ? [['Agenda de reavaliação', agenda]] : [])];
           if (rows.length) status.after(el('section', { class: 'mission-outcome', 'aria-label': 'Resultado da missão' }, [
             el('h3', { class: 'impact-subhead', text: 'Resultado da missão' }), defs(rows),
-            mutedText(isDivergenceMission(mission) ? DIVERGENCE_OUTCOME_NOTE : 'Tarefa concluída e registros da equipe não comprovam resultado econômico. A comparação usa juros pagos registrados nas operações CDI da entidade, em períodos iguais antes e depois da aprovação.')]));
+            mutedText(outcomeNote(mission))]));
           const followup = isDivergenceMission(mission) ? divergenceFollowUpView(detail.outcome?.followup, { money: (v, c) => (c === 'BRL' ? brl(v) : `${c} ${v}`), formatDate }) : null;
           if (followup) status.after(divergenceFollowUpSection(followup, mission, detail.followups));
         }).catch(() => { status.textContent = 'Não foi possível consultar o estado atual da tarefa nem o resultado.'; });
@@ -282,10 +286,11 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
   const subhead = (text) => el('h3', { class: 'impact-subhead', text });
   const fold = (title, nodes, attrs = {}) => el('details', { class: 'eco-details mission-fold', ...attrs }, [el('summary', { text: title }), el('div', { class: 'stack' }, nodes.filter(Boolean))]);
 
-  function missionBody(mission) {
+  function missionBody(mission, estimateSection) {
     const plan = mission.plan || {};
     const origin = missionOrigin(mission);
     const divergence = isDivergenceMission(mission);
+    const indicatorRows = indicatorFactRows(mission, { formatDate, money: brl });
     const closed = closedReasonText(mission.closed_reason);
     const priority = missionPriority(mission);
     const out = [trailOf(mission)];
@@ -305,11 +310,12 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
       out.push(subhead('Por que esta missão existe'), el('p', { text: plan.problem?.statement || 'Problema não informado.' }),
         defs([
           ['Limite de materialidade', `${brl(plan.materiality?.threshold_amount)} (${plan.materiality?.threshold_source || 'fonte não informada'})`],
-          ['Diferença estimada nas parcelas', brl(plan.estimates?.delta_installments)],
-          ['Diferença estimada nos juros', brl(plan.estimates?.delta_interest)],
-          ['Horizonte', plan.estimates?.horizon_months ? `${plan.estimates.horizon_months} meses` : 'Não informado'],
-          ['Confiança', confidenceText(plan.confidence)]
+          ['Diferença estimada nas parcelas', plan.estimates?.delta_installments == null ? 'Não calculada' : brl(plan.estimates.delta_installments)],
+          indicatorRows ? (plan.estimates?.delta_balance == null ? null : ['Diferença no saldo em reais', `${brl(plan.estimates.delta_balance)}, sem somar às parcelas`]) : ['Diferença estimada nos juros', brl(plan.estimates?.delta_interest)],
+          ['Horizonte', plan.estimates?.horizon_months ? `${plan.estimates.horizon_months} meses` : indicatorRows ? 'Até o fim de cada operação' : 'Não informado'],
+          ['Confiança', confidenceText(plan.confidence, indicatorRows ? 'indicator' : null)]
         ]),
+        estimateSection(),
         subhead('Alternativas consideradas'), el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact', 'aria-label': 'Alternativas consideradas' }, [
           el('thead', {}, el('tr', {}, ['Alternativa', 'Benefícios', 'Custos', 'Riscos', 'Executável aqui'].map((text) => el('th', { scope: 'col', text })))),
           el('tbody', {}, (plan.alternatives || []).map((alt) => el('tr', {}, [
@@ -351,7 +357,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
       priority ? mutedText('A prioridade ordena a fila; não é nota de risco nem recomendação de instituição.') : null
     ]));
     if (!divergence) out.push(fold('Fatos, premissas e inferência', [
-      defs([
+      defs(indicatorRows ?? [
         ['Data de corte', formatDate(plan.facts?.as_of)],
         ['CDI de referência (anualizado)', plan.facts?.baseline_annual_di_pct ? `${plan.facts.baseline_annual_di_pct.replace('.', ',')}%` : 'Não informado'],
         ['Fonte', plan.facts?.source || 'Não informada'],

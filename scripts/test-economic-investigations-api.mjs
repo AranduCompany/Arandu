@@ -1013,6 +1013,104 @@ await step('o que mudou: compara com a última análise, com a investigação e 
   assert.deepEqual((await changes(VIEWER)).body.comparison.operations, []);
 });
 
+await step('dólar → missão: da etapa reproduzida à tarefa verificada, sem encerrar missão de outro indicador nem agir sobre leitura mudada', async () => {
+  const usd = ID(12800), due = new Date(Date.parse(`${today}T00:00:00Z`) + 90 * 86400000).toISOString().slice(0, 10);
+  psql(`insert into public.fin_facilities(id,organization_id,legal_entity_id,provider_id,kind,name,currency,status,created_by,principal_amount,schedule_version)
+    values ('${usd}','${ORG}','${ENT}','${PROVIDER}','term_loan','Empréstimo sintético em dólar','USD','active','${ADMIN}',100000,1);
+    insert into public.fin_facility_balances(organization_id,facility_id,as_of,source,recorded_by,outstanding_amount,recorded_at) values ('${ORG}','${usd}','${today}','statement','${ADMIN}',100000,now());
+    insert into public.fin_facility_repayments(organization_id,facility_id,schedule_version,due_on,principal_amount,recorded_by) values ('${ORG}','${usd}',1,'${due}',100000,'${ADMIN}');`);
+  const found = (await call(ANALYST, 'GET', `economic-twin/events?organization_id=${ORG}&legal_entity_id=${ENT}`)).body.events.find((e) => e.kind === 'fx');
+  const opened = await call(ANALYST, 'POST', 'economic-investigations/from-indicator', { organization_id: ORG, legal_entity_id: ENT, event_id: found.id });
+  assert.equal(opened.status, 201, JSON.stringify(opened.body));
+  const read = async () => (await call(ANALYST, 'GET', `economic-investigations?organization_id=${ORG}&investigation_id=${opened.body.investigation.id}`)).body;
+  let detail = await read();
+  // US$ 100.000,00 de 5,00 para 5,50: R$ 50.000,00, nas parcelas e no saldo, sem somar.
+  const effect = detail.steps[0].result.data.effect;
+  assert.deepEqual([effect.status, effect.installments_brl, effect.balance_brl], ['calculated', '50000.00', '50000.00'], JSON.stringify(effect));
+  const body = (over = {}) => ({ organization_id: ORG, investigation_id: detail.investigation.id, investigation_version: detail.investigation.version, seq: detail.steps.at(-1).seq, threshold_amount: '10000.00', threshold_source: 'Política sintética', confirm: true, ...over });
+  const proposeFrom = (user, over) => call(user, 'POST', 'economic-investigations/propose-mission', body(over));
+  const openMissions = () => psql(`select count(*) from public.fin_economic_missions where legal_entity_id='${ENT}' and kind='debt_service_review' and state in ('proposed','approved','executing','verifying')`);
+  const tasks = (id) => psql(`select count(*) from public.fin_tasks where related_type='economic_mission' and related_id='${id}'`);
+  assert.equal(openMissions(), '0');
+  assert.equal((await proposeFrom(VIEWER)).status, 403); assert.ok((await proposeFrom(OUTSIDER)).status >= 400);
+  const small = await proposeFrom(ANALYST, { threshold_amount: '50000.01' });
+  assert.deepEqual([small.status, small.body.ok, small.body.reason, small.body.detail.measured_in], [200, false, 'below_materiality', 'installments']);
+  assert.equal(openMissions(), '0', 'recusa não deixa missão');
+
+  // Missão de CDI em andamento: a de dólar não a encerra. Encerrada pela pessoa, a de dólar pode ser proposta.
+  const cdi = () => call(ANALYST, 'POST', `economic-missions/propose?organization_id=${ORG}&legal_entity_id=${ENT}&as_of=${today}`, { shock_pp: '1.0000', threshold_amount: '1.00', threshold_source: 'Política sintética',
+    premises: { [FACILITY]: { startDate: today, termMonths: 12, system: 'price', holidays: 'nenhum', source: 'premissa sintética de teste' } } });
+  const rate = await cdi();
+  assert.equal(rate.status, 201, JSON.stringify(rate.body));
+  const blocked = await proposeFrom(ANALYST);
+  assert.deepEqual([blocked.status, blocked.body.code], [409, 'mission_other_indicator_open']); assert.match(blocked.body.message, /missão do CDI em andamento/);
+  assert.equal(psql(`select state from public.fin_economic_missions where id='${rate.body.mission.id}'`), 'proposed');
+  assert.equal((await call(ANALYST, 'POST', 'economic-missions/cancel', { organization_id: ORG, mission_id: rate.body.mission.id, version: rate.body.mission.version })).status, 200);
+
+  const pair = await Promise.all([proposeFrom(ANALYST), proposeFrom(ANALYST)]);
+  assert.deepEqual(pair.map((r) => r.status).sort(), [200, 201], JSON.stringify(pair.map((r) => r.body)));
+  const first = pair[0].body.mission;
+  assert.equal(pair[1].body.mission.id, first.id); assert.equal(openMissions(), '1');
+  assert.deepEqual([first.origin.event, first.origin.indicator, first.origin.event_id, first.origin.investigation.id, first.origin.investigation.step_seq], ['indicator_change', 'fx', found.id, detail.investigation.id, 1]);
+  assert.deepEqual([first.plan.estimates.delta_installments, first.plan.estimates.delta_balance, first.plan.estimates.measured_in, first.plan.action.type], ['50000.00', '50000.00', 'installments', 'create_internal_review_task']);
+  assert.equal(first.plan.confidence, 'low', 'operação sem contrato vinculado não ganha confiança');
+  const other = await cdi();
+  assert.deepEqual([other.status, other.body.code], [409, 'mission_other_indicator_open']); assert.match(other.body.message, /missão do dólar em andamento/);
+  // Na cadeia do acontecimento, a decisão agora é a missão.
+  const chain = (await call(MANAGER, 'GET', `economic-twin/transmission?organization_id=${ORG}&legal_entity_id=${ENT}&event=fx`)).body;
+  assert.deepEqual([chain.next.kind, chain.next.mission_id], ['mission', first.id]);
+
+  // Aprovar é de outra pessoa; depois da aprovação, um saldo novo muda a leitura e nada é executado.
+  const decide = (user, m, decision = 'approve') => call(user, 'POST', 'economic-missions/decide', { organization_id: ORG, mission_id: m.id, version: m.version, plan_hash: m.plan_hash, decision });
+  const execute = (user, m) => call(user, 'POST', 'economic-missions/execute', { organization_id: ORG, mission_id: m.id });
+  assert.equal((await decide(ANALYST, first)).status, 403);
+  assert.equal((await decide(MANAGER, first)).status, 200);
+  psql(`insert into public.fin_facility_balances(organization_id,facility_id,as_of,source,recorded_by,outstanding_amount,recorded_at) values ('${ORG}','${usd}','${today}','statement','${ADMIN}',90000,now());`);
+  const moved = await execute(MANAGER, first);
+  assert.deepEqual([moved.status, moved.body.reason, moved.body.mission.state], [409, 'economic_context_changed', 'blocked'], JSON.stringify(moved.body)); assert.equal(tasks(first.id), '0');
+  // A etapa antiga não se reproduz mais: é preciso ler de novo antes de propor.
+  assert.equal((await proposeFrom(ANALYST)).body.code, 'step_not_reproduced');
+  const again = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: detail.investigation.id, version: detail.investigation.version, tool: 'trace_economic_impact', args: { indicator: 'fx' } });
+  assert.equal(again.body.step?.status, 'ok', JSON.stringify(again.body));
+  detail = await read();
+  const next = await proposeFrom(ANALYST);
+  assert.equal(next.status, 201, JSON.stringify(next.body));
+  const mission = next.body.mission;
+  assert.equal(mission.plan.estimates.delta_balance, '45000.00');
+  assert.equal((await decide(MANAGER, mission)).status, 200);
+  const runs = await Promise.all([execute(MANAGER, mission), execute(ADMIN, mission)]);
+  assert.ok(runs.some((r) => r.status === 200 && r.body.mission.state === 'completed'), JSON.stringify(runs.map((r) => r.body)));
+  assert.equal(tasks(mission.id), '1', 'duas execuções ao mesmo tempo criam uma tarefa só');
+  const done = (await call(VIEWER, 'GET', `economic-missions?organization_id=${ORG}&mission_id=${mission.id}`)).body;
+  assert.equal(done.outcome.observed.status, 'not_measured'); assert.equal(done.outcome.attribution.status, 'not_established');
+  // Selic não chega a valor: a etapa não origina missão.
+  assert.equal((await proposeFrom(ANALYST, { investigation_id: ID(9999) })).status, 404);
+});
+
+await step('estimado e observado: hipótese da missão contra a leitura publicada depois, com a dívida do corte e sem gravar nada', async () => {
+  const mission = psql(`select id from public.fin_economic_missions where legal_entity_id='${ENT}' and state='completed' and origin->>'indicator'='fx' order by created_at desc limit 1`);
+  const estimate = (user, id = mission) => call(user, 'GET', `economic-missions/estimate-check?organization_id=${ORG}&mission_id=${id}`);
+  const waiting = (await estimate(VIEWER)).body.check;
+  assert.deepEqual([waiting.status, waiting.observed.readings], ['waiting', 0], JSON.stringify(waiting));
+  assert.ok((await estimate(OUTSIDER)).status >= 400); assert.equal((await estimate(VIEWER, ID(9999))).status, 404);
+
+  // A mesma missão, decidida doze dias atrás com a hipótese de 5,25: desde então a cotação publicada foi a 5,50.
+  const day = (back) => new Date(Date.parse(`${today}T00:00:00Z`) - back * 86400000).toISOString().slice(0, 10), usd = ID(12801), past = ID(12802);
+  psql(`insert into public.fin_facilities(id,organization_id,legal_entity_id,provider_id,kind,name,currency,status,created_by,principal_amount,schedule_version,created_at)
+    values ('${usd}','${ORG}','${ENT}','${PROVIDER}','term_loan','Empréstimo antigo em dólar','USD','active','${ADMIN}',100000,1,'${day(40)}T09:00:00Z');
+    insert into public.fin_facility_balances(organization_id,facility_id,as_of,source,recorded_by,outstanding_amount,recorded_at) values ('${ORG}','${usd}','${day(40)}','statement','${ADMIN}',100000,'${day(40)}T09:00:00Z'),('${ORG}','${usd}','${day(5)}','statement','${ADMIN}',80000,'${day(5)}T09:00:00Z');
+    insert into public.fin_economic_missions select (jsonb_populate_record(m, jsonb_build_object('id','${past}','effect_key', gen_random_uuid(),'as_of','${day(12)}','proposed_at','${day(12)}T12:00:00Z','plan', m.plan || jsonb_build_object(
+      'facts', (m.plan->'facts') || jsonb_build_object('as_of','${day(12)}','before',jsonb_build_object('date','${day(43)}','value','5.0000'),'after',jsonb_build_object('date','${day(13)}','value','5.2500')),
+      'estimates', (m.plan->'estimates') || jsonb_build_object('measured_in','balance','delta_balance','25000.00','delta_installments',null))))).* from public.fin_economic_missions m where m.id='${mission}';`);
+  const counts = () => psql(`select (select count(*) from public.fin_events)||'/'||(select count(*) from public.fin_economic_missions)||'/'||(select count(*) from public.fin_tasks)`);
+  const held = counts(), out = (await estimate(VIEWER, past)).body.check;
+  assert.deepEqual([out.status, out.verdict, out.observed.value], ['compared', 'beyond', '5.5000'], JSON.stringify(out)); assert.ok(out.observed.readings >= 5);
+  // US$ 100.000,00 no corte: R$ 25.000,00 supostos, R$ 50.000,00 com a cotação publicada. O saldo de hoje aparece à parte.
+  assert.deepEqual([out.estimate.approved, out.estimate.published, out.estimate.difference], ['25000.00', '50000.00', '25000.00'], JSON.stringify(out));
+  const row = out.debt.items.find((r) => r.facility_id === usd); assert.deepEqual([row.before, row.after, row.state], ['100000.00', '80000.00', 'changed']);
+  assert.equal(out.never_a_saving, true); assert.equal(counts(), held, 'verificar não grava');
+});
+
 proxy.close();
 console.log(JSON.stringify({ suite: 'economic-investigations-api', status: 'PASS', steps: results }, null, 2));
 process.exit(0);

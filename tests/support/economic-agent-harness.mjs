@@ -97,6 +97,8 @@ export function installFetch() {
     if (state.failTable && entry.url.includes(state.failTable)) return new Response('erro interno', { status: 500 });
     const params = new URL(entry.url).searchParams;
     const equal = (key) => params.get(key)?.startsWith('eq.') ? params.get(key).slice(3) : undefined;
+    // Corte por data como o PostgREST faz: sem ele, um registro posterior ao corte entraria na leitura simulada e não na real.
+    const until = (rows, ...keys) => rows.filter((row) => keys.every((key) => !params.get(key)?.startsWith('lte.') || row[key] === undefined || Date.parse(row[key]) <= Date.parse(params.get(key).slice(4))));
     let body = [];
     if (entry.url.includes('fin_organizations?select=id')) body = entry.url.includes(OTHER_ORG) ? [] : [{ id: ORG, legal_name: 'Grupo Sintético', kind: state.kind }];
     else if (entry.url.includes('fin_legal_entities?select=id,legal_name')) body = state.entities.filter((e) => entry.url.includes(`id=eq.${e.id}`) || !entry.url.includes('&id=eq.'));
@@ -106,11 +108,11 @@ export function installFetch() {
     else if (entry.url.includes('fin_providers?select=')) body = state.providers;
     else if (entry.url.includes('fin_contract_versions?select=terms') || entry.url.includes('fin_contract_versions?select=version')) body = state.versions.filter((v) => entry.url.includes(`contract_id=eq.${v.contract_id}`));
     else if (entry.url.includes('fin_contract_versions?select=')) body = state.versions;
-    else if (entry.url.includes('fin_facility_balances?select=')) body = state.balances;
+    else if (entry.url.includes('fin_facility_balances?select=')) body = until(state.balances, 'as_of', 'recorded_at');
     else if (entry.url.includes('fin_fee_observations?select=')) body = state.fees;
     else if (entry.url.includes('fin_facility_repayments?select=')) body = state.repayments;
     else if (entry.url.includes('fin_facility_payments?select=')) body = state.payments;
-    else if (entry.url.includes('fin_di_captures?')) body = state.stored.filter((row) => row.series_id === undefined || !equal('series_id') || String(row.series_id) === equal('series_id'));
+    else if (entry.url.includes('fin_di_captures?')) body = until(state.stored, 'collected_at').filter((row) => row.series_id === undefined || !equal('series_id') || String(row.series_id) === equal('series_id'));
     else if (entry.url.includes('fin_economic_investigation_steps?')) body = state.steps;
     else if (entry.url.includes('fin_economic_investigations?')) body = state.investigations;
     else if (entry.url.includes('fin_covenant_measurements?')) body = state.measurements;
