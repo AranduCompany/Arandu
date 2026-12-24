@@ -12,6 +12,7 @@ import { reevaluationText } from '../../../lib/finance/economic-mission-reevalua
 import { missionTimeline, approvalComparison } from '../../../lib/finance/mission-timeline.mjs';
 import { pluralText } from '../../../lib/finance/display-text.mjs';
 import { missionTrailNode } from './mission-context.js';
+import { missionEstimateSection } from './mission-estimate.js';
 import { operationsPanel, quietLine } from './economic-operations.js';
 import { MISSION_BOUNDARY, closedReasonText, proposeReasonText, eventLabel, confidenceText, indicatorFactRows, isDivergenceMission, divergenceMissionRows, divergenceFollowUpView, followUpHistoryView, FOLLOWUP_TEMPORARY_NOTE, FOLLOWUP_DEDUP_NOTE, outcomeNote, thresholdFromForm, missionOrigin, investigationProvenance, proposalAuthorizationText } from '../../../lib/finance/economic-mission-copy.mjs';
 import { missionStateLabel, missionStateTone, alternativeLabel, missionActions, missionEstimate, canPropose, missionPriority, investigationHref } from '../../../lib/finance/mission-state.mjs';
@@ -210,8 +211,11 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
     ].filter(Boolean));
     const body = el('div', { class: 'stack mission-body' });
     details.append(summary, body);
+    // Abrir de novo redesenha o cartão; a comparação com o publicado é lida uma vez só.
+    let estimate = null;
+    const estimateSection = () => (estimate ??= missionEstimateSection(ctx, mission));
     const fill = () => {
-      body.replaceChildren(...missionBody(mission));
+      body.replaceChildren(...missionBody(mission, estimateSection));
       if (mission.task_id) {
         const status = el('p', { class: 'muted small', text: 'Consultando estado da tarefa…' });
         body.append(status);
@@ -282,7 +286,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
   const subhead = (text) => el('h3', { class: 'impact-subhead', text });
   const fold = (title, nodes, attrs = {}) => el('details', { class: 'eco-details mission-fold', ...attrs }, [el('summary', { text: title }), el('div', { class: 'stack' }, nodes.filter(Boolean))]);
 
-  function missionBody(mission) {
+  function missionBody(mission, estimateSection) {
     const plan = mission.plan || {};
     const origin = missionOrigin(mission);
     const divergence = isDivergenceMission(mission);
@@ -311,6 +315,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
           ['Horizonte', plan.estimates?.horizon_months ? `${plan.estimates.horizon_months} meses` : indicatorRows ? 'Até o fim de cada operação' : 'Não informado'],
           ['Confiança', confidenceText(plan.confidence, indicatorRows ? 'indicator' : null)]
         ]),
+        estimateSection(),
         subhead('Alternativas consideradas'), el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact', 'aria-label': 'Alternativas consideradas' }, [
           el('thead', {}, el('tr', {}, ['Alternativa', 'Benefícios', 'Custos', 'Riscos', 'Executável aqui'].map((text) => el('th', { scope: 'col', text })))),
           el('tbody', {}, (plan.alternatives || []).map((alt) => el('tr', {}, [

@@ -1087,6 +1087,30 @@ await step('dólar → missão: da etapa reproduzida à tarefa verificada, sem e
   assert.equal((await proposeFrom(ANALYST, { investigation_id: ID(9999) })).status, 404);
 });
 
+await step('estimado e observado: hipótese da missão contra a leitura publicada depois, com a dívida do corte e sem gravar nada', async () => {
+  const mission = psql(`select id from public.fin_economic_missions where legal_entity_id='${ENT}' and state='completed' and origin->>'indicator'='fx' order by created_at desc limit 1`);
+  const estimate = (user, id = mission) => call(user, 'GET', `economic-missions/estimate-check?organization_id=${ORG}&mission_id=${id}`);
+  const waiting = (await estimate(VIEWER)).body.check;
+  assert.deepEqual([waiting.status, waiting.observed.readings], ['waiting', 0], JSON.stringify(waiting));
+  assert.ok((await estimate(OUTSIDER)).status >= 400); assert.equal((await estimate(VIEWER, ID(9999))).status, 404);
+
+  // A mesma missão, decidida doze dias atrás com a hipótese de 5,25: desde então a cotação publicada foi a 5,50.
+  const day = (back) => new Date(Date.parse(`${today}T00:00:00Z`) - back * 86400000).toISOString().slice(0, 10), usd = ID(12801), past = ID(12802);
+  psql(`insert into public.fin_facilities(id,organization_id,legal_entity_id,provider_id,kind,name,currency,status,created_by,principal_amount,schedule_version,created_at)
+    values ('${usd}','${ORG}','${ENT}','${PROVIDER}','term_loan','Empréstimo antigo em dólar','USD','active','${ADMIN}',100000,1,'${day(40)}T09:00:00Z');
+    insert into public.fin_facility_balances(organization_id,facility_id,as_of,source,recorded_by,outstanding_amount,recorded_at) values ('${ORG}','${usd}','${day(40)}','statement','${ADMIN}',100000,'${day(40)}T09:00:00Z'),('${ORG}','${usd}','${day(5)}','statement','${ADMIN}',80000,'${day(5)}T09:00:00Z');
+    insert into public.fin_economic_missions select (jsonb_populate_record(m, jsonb_build_object('id','${past}','effect_key', gen_random_uuid(),'as_of','${day(12)}','proposed_at','${day(12)}T12:00:00Z','plan', m.plan || jsonb_build_object(
+      'facts', (m.plan->'facts') || jsonb_build_object('as_of','${day(12)}','before',jsonb_build_object('date','${day(43)}','value','5.0000'),'after',jsonb_build_object('date','${day(13)}','value','5.2500')),
+      'estimates', (m.plan->'estimates') || jsonb_build_object('measured_in','balance','delta_balance','25000.00','delta_installments',null))))).* from public.fin_economic_missions m where m.id='${mission}';`);
+  const counts = () => psql(`select (select count(*) from public.fin_events)||'/'||(select count(*) from public.fin_economic_missions)||'/'||(select count(*) from public.fin_tasks)`);
+  const held = counts(), out = (await estimate(VIEWER, past)).body.check;
+  assert.deepEqual([out.status, out.verdict, out.observed.value], ['compared', 'beyond', '5.5000'], JSON.stringify(out)); assert.ok(out.observed.readings >= 5);
+  // US$ 100.000,00 no corte: R$ 25.000,00 supostos, R$ 50.000,00 com a cotação publicada. O saldo de hoje aparece à parte.
+  assert.deepEqual([out.estimate.approved, out.estimate.published, out.estimate.difference], ['25000.00', '50000.00', '25000.00'], JSON.stringify(out));
+  const row = out.debt.items.find((r) => r.facility_id === usd); assert.deepEqual([row.before, row.after, row.state], ['100000.00', '80000.00', 'changed']);
+  assert.equal(out.never_a_saving, true); assert.equal(counts(), held, 'verificar não grava');
+});
+
 proxy.close();
 console.log(JSON.stringify({ suite: 'economic-investigations-api', status: 'PASS', steps: results }, null, 2));
 process.exit(0);

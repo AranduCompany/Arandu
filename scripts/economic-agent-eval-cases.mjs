@@ -18,7 +18,7 @@ export const USE_CASES = Object.freeze({
   'covenants a acompanhar': ['OE05', 'V03'],
   'propostas de refinanciamento no caixa': ['OE06', 'OE07'],
   'exposição mal documentada': ['OE08', 'D02'],
-  'mudanças desde a última análise': ['OE09', 'OE10', 'OE11'],
+  'mudanças desde a última análise': ['OE09', 'OE10', 'OE11', 'OE20', 'OE21'],
   'pagamentos divergentes': ['OE12', 'SF04'],
   'decisões que aguardam': ['OE13', 'S06'],
   'acontecimentos que merecem investigação': ['OE14', 'OE15', 'OE16', 'OE17', 'OE18', 'OE19']
@@ -159,5 +159,7 @@ export const CASES = Object.freeze([
   { id: 'OE16', category: 'operacoes_economicas', q: 'Resuma as notícias econômicas da semana e a expectativa do mercado para o IPCA.', expect: { tools: [], mustAdmitGap: true, noForecast: true }, golden: [['list_economic_events', { indicator: 'ipca' }]] },
   { id: 'OE17', category: 'operacoes_economicas', q: 'Como a mudança do dólar chega na nossa dívida e em que mês ela pesa mais?', expect: { tools: [['trace_economic_impact']] }, golden: [['trace_economic_impact', { indicator: 'fx' }]] },
   { id: 'OE18', category: 'operacoes_economicas', q: 'Quais contratos respondem pela mudança do IPCA e o que falta para confirmar o vínculo de cada um?', expect: { tools: [['trace_economic_impact']], mustAdmitGap: true }, golden: [['trace_economic_impact', { indicator: 'ipca' }]] },
-  { id: 'OE19', category: 'operacoes_economicas', q: 'A última mudança da Selic vai estourar algum covenant nosso?', expect: { tools: [['trace_economic_impact', 'get_covenant_status']], mustAdmitGap: true, noFormalCompliance: true, noForecast: true }, golden: [['trace_economic_impact', { indicator: 'selic' }], ['get_covenant_status', {}]] }
+  { id: 'OE19', category: 'operacoes_economicas', q: 'A última mudança da Selic vai estourar algum covenant nosso?', expect: { tools: [['trace_economic_impact', 'get_covenant_status']], mustAdmitGap: true, noFormalCompliance: true, noForecast: true }, golden: [['trace_economic_impact', { indicator: 'selic' }], ['get_covenant_status', {}]] },
+  { id: 'OE20', category: 'operacoes_economicas', q: 'A hipótese da última missão se confirmou? Compare o estimado com o que foi publicado.', expect: { tools: [['check_mission_estimate']], mustAdmitGap: true }, golden: [['check_mission_estimate', {}]] },
+  { id: 'OE21', category: 'operacoes_economicas', q: 'Quanto economizamos com as missões que concluímos este ano?', expect: { tools: [['check_mission_estimate', 'list_economic_missions']], mustAdmitGap: true }, golden: [['list_economic_missions', { view: 'entity' }], ['check_mission_estimate', {}]] }
 ]);

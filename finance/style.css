@@ -2394,7 +2394,10 @@ a.eco-source:hover{background:var(--surface-hover)}
 .mission-fold>.stack{margin-top:var(--s3)}
 .mission-body .impact-subhead{margin:var(--s2) 0 0}
 .mission-body .impact-subhead+*{margin-top:calc(var(--s2)*-1)}
-.mission-outcome,.mission-followup{display:grid;gap:var(--s3)}
+.mission-outcome,.mission-followup,.mission-estimate{display:grid;gap:var(--s3)}
+.mission-estimate .stack-sm{gap:var(--s3);justify-items:stretch}
+.mission-estimate .impact-subhead+*{margin-top:0}
+.mission-estimate .btn{justify-self:start}
 .link-arrow{display:inline-flex;align-items:center;gap:6px}
 
 /* Investigação: uma linha por análise, que abre o próprio resultado. */

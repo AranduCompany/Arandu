@@ -1,5 +1,6 @@
 import {test,expect} from '@playwright/test';
 import {missionOutcome} from '../../lib/finance/economic-mission-outcome.mjs';
+import {missionEstimateCheck} from '../../lib/finance/mission-estimate-check.mjs';
 
 // Missão econômica supervisionada (ARA-43) pela interface: leitura calculada → proposta com
 // limite de materialidade → aprovação da versão exibida → execução → resultado verificado e
@@ -48,7 +49,7 @@ const plan={
   invalidated_if:['a leitura recalculada no servidor muda']
 };
 
-async function setup(page,extra=[]){
+async function setup(page,extra=[],estimate=null){
   const calls=[];
   let mission=null;const events=[], comments=[];
   const at=(n)=>`2026-06-30T1${n}:00:00Z`;
@@ -64,6 +65,7 @@ async function setup(page,extra=[]){
     if(path==='members')data={rows:[{user_id:ME,role:'finance_manager',display_name:'Gestora Teste'},{user_id:ANALYST,role:'analyst',display_name:'Analista Teste'}],viewer_id:ME};
     if(path==='entities')data={rows:[{id:ENT,name:'Entidade Teste 1',legal_name:'Entidade Teste 1 Ltda',status:'active'}],scope:'group',can_admin:true,base_currency:'BRL'};
     if(path.startsWith('economic-twin/di-impact'))data=reading;
+    if(path==='economic-missions/estimate-check'){const m=[...extra,mission].find(r=>r?.id===url.searchParams.get('mission_id'));({status=200,...data}=estimate?estimate(m):{check:missionEstimateCheck({mission:m,today:'2026-12-15',reading:{state:'steady',value:'14.1500',date:'2026-06-30',readings:0}})});}
     if(path==='comments'&&request.method()==='GET')data={rows:comments};
     if(path==='comments'&&request.method()==='POST'){
       calls.push({path,body});
@@ -72,7 +74,8 @@ async function setup(page,extra=[]){
     }
     if(path==='economic-missions'&&request.method()==='GET'){
       const queue=[...(url.searchParams.get('queue')==='decisions'?extra:[]),...(mission?[mission]:[])];
-      data=url.searchParams.has('mission_id')?{mission,events,task:mission?.task_id?{id:TASK,title:plan.action.task_title,status:'open'}:null,outcome:missionOutcome({mission,task:mission?.task_id?{status:'open'}:null,notes:1,payments:null,today:'2026-12-15'})}
+      const other=extra.find(m=>m.id===url.searchParams.get('mission_id'));
+      data=other?{mission:other,events,task:null,outcome:null}:url.searchParams.has('mission_id')?{mission,events,task:mission?.task_id?{id:TASK,title:plan.action.task_title,status:'open'}:null,outcome:missionOutcome({mission,task:mission?.task_id?{status:'open'}:null,notes:1,payments:null,today:'2026-12-15'})}
         :url.searchParams.get('queue')==='decisions'?{rows:queue.filter(row=>row.state==='proposed')}:{rows:[...extra,...(mission?[mission]:[])].filter(row=>row.legal_entity_id===url.searchParams.get('legal_entity_id'))};
     }
     if(path==='economic-missions/propose'){
@@ -249,4 +252,29 @@ test('missão do dólar: mostra o acontecimento e o valor medido no saldo, sem f
   await page.goto('/finance/approvals.html');
   const card=page.locator('#main').getByText(HEADLINE).first();
   await expect(card).toBeVisible();
+});
+
+test('estimado e observado: compara a hipótese com o publicado, mostra parcela vencida e nunca fala em economia obtida',async({page})=>{
+  const done={...dollar,state:'completed',as_of:'2026-07-01',proposed_at:'2026-07-01T11:00:00Z',decided_at:'2026-07-01T12:00:00Z',plan:{...dollar.plan,facts:{...dollar.plan.facts,as_of:'2026-07-01',before:{value:'5.0000',date:'2026-05-29'},after:{value:'5.5000',date:'2026-06-30'}},estimates:{...dollar.plan.estimates,measured_in:'installments',delta_installments:'50000.00',horizon_months:12}}};
+  let failures=1;
+  const run=(installments,due)=>({installments,balance:installments,operations:[{facility_id:FAC,name:'Financiamento de importação'}],dues:[{facility_id:FAC,name:'Financiamento de importação',due_on:'2026-08-15',installment:due}]});
+  await setup(page,[done],m=>failures-->0?{status:503,error:'indisponível'}:{check:missionEstimateCheck({mission:m,today:'2026-12-15',reading:{state:'steady',value:'5.2500',date:'2026-12-14',readings:96},
+    runs:{approved:run('50000.00','165000.00'),published:run('25000.00','157500.00')},payments:[],
+    before:new Map([[FAC,{status:'active',outstanding:'100000.00',currency:'USD'}]]),after:new Map([[FAC,{status:'active',outstanding:'70000.00',currency:'USD'}]])})});
+  await page.goto('/finance/missions.html');
+  const item=page.locator('#main').locator('details.mission-item').first();
+  if(!await item.evaluate(node=>node.open))await item.locator('> summary').click();
+  const section=item.getByRole('region',{name:'Estimado e observado'});
+  await section.getByRole('button',{name:'Tentar novamente'}).click();
+  await expect(section).toContainText('Aconteceu em parte');
+  await expect(section).toContainText('Dólar de R$ 5,0000 para R$ 5,5000, mudança publicada');
+  await expect(section).toContainText('R$ 5,2500 em 14 de dez de 2026, 96 leituras novas');
+  await expect(section).toContainText('dá R$ 25.000,00 nas parcelas em 12 meses; a aprovada foi R$ 50.000,00');
+  await expect(section.getByRole('row',{name:/Financiamento de importação/})).toContainText('Sem pagamento registrado');
+  await expect(section).toContainText('Saldo ou situação diferente do corte');
+  await expect(section.getByRole('link',{name:'Ver o que mudou na dívida'})).toHaveAttribute('href',/twin\.html\?.*desde=missao/);
+  await expect(section).toContainText('não é resultado da missão nem economia');
+  const text=await section.innerText();
+  expect(text).not.toMatch(UUID);expect(text).not.toMatch(ISO_TIMESTAMP);expect(text).not.toMatch(/economizou|benefício|savings|undefined|null/);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
