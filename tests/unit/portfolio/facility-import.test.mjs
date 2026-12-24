@@ -27,6 +27,11 @@ beforeEach(() => {
       const error = fail(name, body);
       if (error) return Response.json({ code: 'P0001', message: error }, { status: 400 });
       rpcs.push([name, body]);
+      if (name === 'fin_save_facility' && body.p_facility) {
+        const row = db.fin_facilities.find((item) => item.id === body.p_facility);
+        Object.assign(row, { name: body.p_name, kind: body.p_kind, approved_limit: body.p_approved_limit, principal_amount: body.p_principal, indexer: body.p_indexer, spread_pct_year: body.p_spread, rate_pct_year: body.p_rate, maturity_on: body.p_maturity, source_reference: body.p_source_reference, notes: body.p_notes });
+        return Response.json(row.id);
+      }
       if (name === 'fin_save_facility') {
         const row = { id: id(100 + db.fin_facilities.length), provider_id: body.p_provider, name: body.p_name, kind: body.p_kind, legal_entity_id: body.p_entity, currency: body.p_currency, approved_limit: body.p_approved_limit, principal_amount: body.p_principal, indexer: body.p_indexer, spread_pct_year: body.p_spread, rate_pct_year: body.p_rate, amortization: body.p_amortization, starts_on: body.p_starts, maturity_on: body.p_maturity, source_reference: body.p_source_reference };
         db.fin_facilities.push(row);
@@ -35,7 +40,8 @@ beforeEach(() => {
       db.fin_facility_balances.push({ facility_id: body.p_facility, as_of: body.p_as_of, outstanding_amount: body.p_outstanding, used_limit_amount: body.p_used_limit });
       return Response.json(id(900));
     }
-    const rows = db[name] ?? [];
+    const only = /^eq\.(.*)$/.exec(new URL(url).searchParams.get('id') ?? '')?.[1];
+    const rows = (db[name] ?? []).filter((row) => !only || row.id === only);
     return Response.json(rows, { headers: { 'content-range': rows.length ? `0-${rows.length - 1}/${rows.length}` : '*/0' } });
   };
 });
@@ -52,7 +58,7 @@ const fileOf = (text, name = 'dividas.csv') => ({ name, format: 'csv', content_b
 const mappingOf = (text) => inspectFacilityFile({ bytes: Buffer.from(text), format: 'csv', delimiter: ';' }).mapping;
 const request = (...lines) => { const text = [HEADER, ...lines].join('\n'); return { file: fileOf(text), mapping: mappingOf(text) }; };
 const preview = async (body) => (await call('preview', body)).preview;
-const confirm = (body, shown, lines) => call('confirm', { ...body, confirmation: true, preview_fingerprint: shown.fingerprint, selected_lines: lines });
+const confirm = (body, shown, lines, updates) => call('confirm', { ...body, confirmation: true, preview_fingerprint: shown.fingerprint, selected_lines: lines, ...(updates ? { updates } : {}) });
 
 test('números, taxas e datas: lê o formato declarado e recusa o ambíguo', () => {
   assert.deepEqual(parseAmount('R$ 1.234.567,89'), { value: 1234567.89 });
@@ -180,5 +186,117 @@ test('contrato da rota: campos extras, seleção inválida e arquivo ilegível s
   await assert.rejects(call('inspect', { file: fileOf('a;a\n1;2') }), (e) => e.status === 400 && e.code === 'ambiguous_columns' && /cabeçalho/.test(e.message));
   await assert.rejects(call('inspect', { file: { ...fileOf('x'), format: 'xlsx' } }), (e) => e.status === 400 && !/zip|undefined/i.test(e.message));
   await assert.rejects(call('apply', body), (e) => e.status === 405);
+  assert.equal(rpcs.length, 0);
+});
+
+// ---- planilha do mês seguinte: a mesma carteira volta com menos colunas ou com condições diferentes
+const registered = async (...lines) => { const body = { ...request(...lines), defaults: { currency: 'BRL' } }; await confirm(body, await preview(body), lines.map((_, index) => index + 2)); rpcs = []; };
+const sheet = (header, ...lines) => { const text = [header, ...lines].join('\n'); return { file: fileOf(text, 'dezembro.csv'), mapping: mappingOf(text) }; };
+const MONTHLY = 'Contrato;Operação;Banco;Saldo devedor;Data do saldo';
+
+test('planilha do mês só com saldo: colunas ausentes não são diferença nem falta, e a variação vem do último saldo', async () => {
+  await registered(LINE);
+  const body = sheet(MONTHLY, 'ccb 10/2026;CAPITAL DE GIRO;Banco Sintético;7.500.000,00;15/12/2026');
+  const shown = await preview(body);
+  const [row] = shown.rows;
+  assert.deepEqual([row.state, row.errors, row.values.currency, row.values.kind], ['balance', [], 'BRL', 'term_loan'], 'moeda e tipo vêm do registro');
+  assert.deepEqual(row.balance, { kind: 'newer', previous: { as_of: '2026-11-30', outstanding_amount: 8000000.5, used_limit_amount: null }, delta: -500000.5 });
+  assert.equal((await confirm(body, shown, [2])).balances, 1);
+  assert.deepEqual(rpcs.map(([name]) => name), ['fin_record_facility_balance'], 'o cadastro não é regravado');
+  // A mesma planilha enxuta não cria operação nova: faltam os dados do cadastro.
+  const other = await preview(sheet(MONTHLY, 'CCB 99;Outra;Banco Sintético;1.000,00;15/12/2026'));
+  assert.equal(other.rows[0].state, 'invalid');
+  assert.ok(other.rows[0].errors.some((error) => error.code === 'limit_or_principal'));
+});
+
+test('saldo mais antigo que o último é dito como histórico; do mesmo dia, como correção', async () => {
+  await registered(LINE);
+  const kinds = async (date, amount) => (await preview(sheet(MONTHLY, `CCB 10/2026;Capital de giro;Banco Sintético;${amount};${date}`))).rows[0].balance.kind;
+  assert.equal(await kinds('31/10/2026', '9.000.000,00'), 'older');
+  assert.equal(await kinds('30/11/2026', '8.100.000,00'), 'corrects');
+});
+
+test('condição diferente: mostra registro e planilha, e só muda pela escolha da pessoa', async () => {
+  await registered(LINE);
+  Object.assign(db.fin_facilities[0], { status: 'active', owner_id: ACTOR, review_after_days: 30, notes: 'Acordo com o gerente em outubro' });
+  const body = { ...request(LINE.replace('2,35%', '3%').replace('8.000.000,50;30/11/2026', '7.000.000,00;15/12/2026')), defaults: { currency: 'BRL' } };
+  const shown = await preview(body);
+  const [row] = shown.rows;
+  assert.deepEqual([row.state, row.changes, row.options, row.locked, row.completes], ['conflicting', [{ field: 'spread_pct_year', current: 2.35, incoming: 3 }], ['balance', 'update'], null, false]);
+  await assert.rejects(confirm(body, shown, [2]), (e) => e.status === 400, 'marcar a linha não basta: a escolha é explícita');
+  assert.equal(rpcs.length, 0);
+  const only = await confirm(body, shown, [], { 2: 'balance' });
+  assert.deepEqual([only.balances, only.updated, rpcs.map(([name]) => name)], [1, 0, ['fin_record_facility_balance']]);
+  rpcs = [];
+  const later = await preview(body);
+  assert.deepEqual([later.rows[0].state, later.rows[0].options], ['conflicting', ['update']], 'o saldo já entrou; resta a condição');
+  const out = await confirm(body, later, [], { 2: 'update' });
+  assert.deepEqual([out.updated, out.rows[0].state, rpcs.length], [1, 'updated', 1]);
+  const [, saved] = rpcs[0];
+  assert.deepEqual([saved.p_spread, saved.p_owner, saved.p_review_days, saved.p_notes, saved.p_principal, saved.p_maturity], [3, ACTOR, 30, 'Acordo com o gerente em outubro', 9600000, '2028-06-15'], 'o que a planilha não muda volta como estava');
+  assert.equal((await preview(body)).rows[0].state, 'duplicate');
+});
+
+test('o que não pode ser atualizado por planilha diz por quê', async () => {
+  await registered(LINE);
+  const read = async (patch, line, defaults = { currency: 'BRL' }) => { Object.assign(db.fin_facilities[0], { status: 'active', contract_id: null }, patch); return (await preview({ ...request(line), defaults })).rows[0]; };
+  const changed = LINE.replace('2,35%', '3%').replace('30/11/2026', '15/12/2026');
+  assert.deepEqual([(await read({ contract_id: id(70) }, changed)).locked, (await read({ contract_id: id(70) }, changed)).options], ['contract', ['balance']]);
+  assert.equal((await read({ status: 'closed' }, changed)).locked, 'inactive');
+  const foreign = await read({}, changed, { currency: 'USD' });
+  assert.deepEqual([foreign.locked, foreign.options], ['currency', []], 'outra moeda: nem o saldo entra');
+  // Índice novo sem a taxa nova juntaria o índice de um contrato com a taxa do outro.
+  assert.equal((await read({}, LINE.replace(';CDI;2,35%;', ';IPCA;;'))).locked, 'indexer');
+  const fixed = await preview(sheet('Contrato;Operação;Banco;Indexador;Taxa fixa', 'CCB 10/2026;Capital de giro;Banco Sintético;Prefixado;14%'));
+  assert.deepEqual(fixed.rows[0].changes, [{ field: 'indexer', current: 'cdi', incoming: 'pre' }, { field: 'rate_pct_year', current: null, incoming: 14 }, { field: 'spread_pct_year', current: 2.35, incoming: null }]);
+});
+
+test('operação registrada à mão é ligada ao contrato pela pessoa, uma vez só', async () => {
+  await registered(LINE);
+  Object.assign(db.fin_facilities[0], { source_reference: null, status: 'active' });
+  const body = { ...request(LINE.replace('2,35%', '3%')), defaults: { currency: 'BRL' } };
+  const shown = await preview(body);
+  assert.deepEqual([shown.rows[0].state, shown.rows[0].similar_id], ['review', db.fin_facilities[0].id]);
+  const mapped = { ...body, facility_map: { [shown.rows[0].key]: shown.rows[0].similar_id } };
+  const same = await preview(mapped);
+  assert.deepEqual([same.rows[0].state, same.rows[0].differences], ['conflicting', ['spread_pct_year']]);
+  await confirm(mapped, same, [], { 2: 'update' });
+  assert.equal(db.fin_facilities.length, 1, 'não duplica a operação');
+  assert.equal(db.fin_facilities[0].source_reference, 'Contrato CCB 10/2026');
+  assert.equal((await preview(body)).rows[0].state, 'duplicate', 'o próximo arquivo reconhece sozinho');
+});
+
+test('planilha enxuta e operação registrada à mão: a pessoa pode dizer que é a mesma, mas ela não entra como nova', async () => {
+  await registered(LINE);
+  Object.assign(db.fin_facilities[0], { source_reference: 'Cédula do gerente', status: 'active' });
+  const body = sheet(MONTHLY, 'CCB 10/2026;Capital de giro;Banco Sintético;7.500.000,00;15/12/2026');
+  const shown = await preview(body);
+  assert.deepEqual([shown.rows[0].state, shown.rows[0].incomplete], ['review', true]);
+  await assert.rejects(confirm(body, shown, [2]), (e) => e.status === 400);
+  const mapped = { ...body, facility_map: { [shown.rows[0].key]: shown.rows[0].similar_id } };
+  const same = await preview(mapped);
+  assert.equal(same.rows[0].state, 'balance');
+  assert.equal((await confirm(mapped, same, [2])).balances, 1);
+  assert.equal(db.fin_facilities.length, 1);
+});
+
+test('operação registrada que não veio na planilha é listada, não encerrada', async () => {
+  await registered(LINE, LINE.replace('CCB 10/2026;Capital de giro', 'B2;Segunda').replace('2028', '2029'));
+  const body = { ...request(LINE.replace('30/11/2026', '15/12/2026')), defaults: { currency: 'BRL' } };
+  const shown = await preview(body);
+  assert.deepEqual(shown.absent.map((row) => row.name), ['Segunda']);
+  await confirm(body, shown, [2]);
+  assert.ok(rpcs.every(([name]) => name === 'fin_record_facility_balance'));
+});
+
+test('escolha fora das opções da linha é recusada sem gravar', async () => {
+  await registered(LINE);
+  const body = { ...request(LINE.replace('2,35%', '3%')), defaults: { currency: 'BRL' } };
+  const shown = await preview(body);
+  assert.deepEqual(shown.rows[0].options, ['update']);
+  await assert.rejects(confirm(body, shown, [], { 2: 'balance' }), (e) => e.status === 400);
+  await assert.rejects(confirm(body, shown, [], { 2: 'delete' }), (e) => e.status === 400);
+  await assert.rejects(confirm(body, shown, [], { 9: 'update' }), (e) => e.status === 400);
+  await assert.rejects(confirm(body, shown, []), (e) => e.status === 400);
   assert.equal(rpcs.length, 0);
 });

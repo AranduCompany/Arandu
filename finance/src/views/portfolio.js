@@ -64,10 +64,12 @@ export async function portfolio(ctx) {
   const register = act((m) => m.facilityForm(ctx, entities));
   const importSheet = () => import('./facility-import.js').then((m) => m.openFacilityImport(ctx, entities)).catch(toastError);
   const importSchedules = act((m) => { set?.select('vencimentos'); m.importSchedules(ctx, entities, scoped(result.facilities)); });
+  const importPayments = act((m) => m.importPayments(ctx, entities, scoped(result.facilities)));
   const guarantee = (row = null) => act((m) => m.guaranteeForm(ctx, entities, row, result))();
   const more = menu('Mais ações da carteira', [
     ...(manage ? [{ label: 'Importar planilha', icon: 'download', onClick: importSheet, attrs: { 'data-intent': 'importar-dividas' } },
       { label: 'Importar cronogramas', icon: 'download', onClick: importSchedules, attrs: { 'data-intent': 'importar-cronogramas' } },
+      { label: 'Importar pagamentos', icon: 'download', onClick: importPayments, attrs: { 'data-intent': 'importar-pagamentos' } },
       { label: 'Registrar garantia', icon: 'shield', onClick: () => guarantee() }] : []),
     { label: 'Analisar com IA', icon: 'sparkles', href: ctx.href(`/finance/economic-center.html?pergunta=${encodeURIComponent('Faça uma análise da composição do endividamento, da concentração e dos vencimentos desta carteira.')}`) }
   ], { visibleLabel: 'Mais' });

@@ -5,7 +5,8 @@ import { openFeeImport } from './fee-import.js';
 
 export const sources = [
   ['Dívidas e saldos', 'importar-dividas', 'Conferir instituições, entidades e operações repetidas antes de registrar saldos.'],
-  ['Cronogramas', 'importar-cronogramas', 'Vincular vencimentos e principal às operações da carteira.']
+  ['Cronogramas', 'importar-cronogramas', 'Vincular vencimentos e principal às operações da carteira.'],
+  ['Pagamentos', 'importar-pagamentos', 'Lançar o que foi pago por componente e comparar com o cronograma. Outra pessoa confere.']
 ];
 
 export function fileSources(ctx) {

@@ -1722,6 +1722,10 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 .import-stats{display:flex;flex-wrap:wrap;gap:var(--s2);list-style:none;margin:0;padding:0}
 .import-preview td{vertical-align:top}
 .import-preview .stack-sm{justify-items:start}
+.import-values{min-width:15ch}
+@media (min-width:760px){.import-preview:not(.import-schedule) .stack-sm{min-width:24ch}}
+.import-values li{white-space:nowrap}
+.import-absent>summary{cursor:pointer;color:var(--accent-text)}
 @media (min-width:760px){.import-schedule{table-layout:fixed}.import-schedule th{white-space:normal}.import-schedule th:first-child{width:104px}.import-schedule td{overflow-wrap:anywhere}.import-schedule .cell-primary{min-width:0}}
 @media (max-width:759px){.import-preview td.cell-block{display:block;text-align:left}.import-preview td.cell-block::before{display:block;margin-bottom:4px}}
 .erp-row{display:flex;justify-content:space-between;gap:var(--s3);align-items:flex-start}

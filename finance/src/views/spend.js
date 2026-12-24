@@ -37,7 +37,7 @@ export async function spend(ctx) {
   if (PERIODS.some(([months]) => String(months) === params.get('meses'))) period.value = params.get('meses');
   const newPayment = canRecordPayments(ctx) ? button('Registrar pagamento', { variant: 'primary', iconName: 'plus', onClick: () => register(data.operations) }) : null;
   if (newPayment) newPayment.disabled = true;
-  ctx.header({ title: 'Custos financeiros', subtitle: 'O que foi pago por componente, contra o cronograma e contra o período anterior.', actions: [newPayment].filter(Boolean) });
+  ctx.header({ title: 'Custos financeiros', subtitle: 'O que foi pago por componente, contra o cronograma e contra o período anterior.', actions: [newPayment && linkButton('Importar pagamentos', ctx.href('/finance/portfolio.html?acao=importar-pagamentos'), { iconName: 'download' }), newPayment].filter(Boolean) });
   const body = el('div', { class: 'stack' }, loading('Lendo os pagamentos…'));
   let data = null;
   let seq = 0;
