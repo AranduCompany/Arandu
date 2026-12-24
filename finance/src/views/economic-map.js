@@ -127,9 +127,9 @@ export function dependencyMapPanel(ctx, data, { situation, onEntity }) {
     }
     // Com o meio redesenhado, os traços mudam de lugar; senão basta acender.
     if (map.operations.length > LIMIT) draw(); else light();
-    if (!quiet && key && summary.getBoundingClientRect().top < 0) summary.scrollIntoView({ block: 'nearest' });
+    if (!quiet && key) summary.scrollIntoView({ block: 'nearest' });
   }
   pick(null, { quiet: true });
   if (typeof ResizeObserver === 'function') new ResizeObserver(draw).observe(board);
-  return { node: el('section', { class: 'card twin-map', 'aria-label': 'Mapa de dependências', 'data-testid': 'twin-map' }, [summary, board]), showPath(ids) { path = ids?.length ? ids : null; pick(null, { quiet: true }); } };
+  return { node: el('section', { class: 'card twin-map', 'aria-label': 'Mapa de dependências', 'data-testid': 'twin-map' }, [board, summary]), showPath(ids) { path = ids?.length ? ids : null; pick(null, { quiet: true }); } };
 }

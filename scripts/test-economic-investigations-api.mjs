@@ -110,8 +110,10 @@ if (!pgrstReady) {
 // Fixture rotulada: CDI diário sintético constante (0,05% a.d.) para a janela pedida.
 const realFetch = globalThis.fetch;
 let syntheticCdiRequests = 0;
+let refuseAttest = false; // gancho de teste: o registro de etapa fica indisponível
 let beforeRecordRpc = null; // gancho de teste: roda antes de a rota gravar a observação (simula concorrência determinística)
 globalThis.fetch = async (url, init) => {
+  if (refuseAttest && String(url).includes('rpc/fin_economic_investigation_attest_step')) return Response.json({ message: 'indisponível' }, { status: 503 });
   if (beforeRecordRpc && String(url).includes('rpc/fin_economic_mission_record_followup')) await beforeRecordRpc();
   if (String(url).startsWith('https://api.bcb.gov.br/')) {
     syntheticCdiRequests += 1;
@@ -957,8 +959,15 @@ await step('acontecimentos econômicos: leitura das capturas, exposição regist
   // Encerrada, a mudança pode voltar a ser investigada: nasce outra, e a anterior continua registrada.
   const closed = await call(ANALYST, 'POST', 'economic-investigations/transition', { organization_id: ORG, investigation_id: opened.id, version: opened.version, action: 'cancel', reason: 'Aberta por engano no teste' });
   assert.equal(closed.status, 200, JSON.stringify(closed.body));
-  const next = await open(MANAGER);
+  // Se o registro da evidência falhar, a investigação abre assim mesmo e diz que veio sem ela; a etapa pode ser executada depois.
+  refuseAttest = true;
+  const next = await open(MANAGER).finally(() => { refuseAttest = false; });
   assert.equal(next.status, 201, JSON.stringify(next.body)); assert.notEqual(next.body.investigation.id, opened.id); assert.equal(count(), 2);
+  assert.equal(next.body.evidence, null);
+  const steps = () => Number(psql(`select count(*) from public.fin_economic_investigation_steps where investigation_id='${next.body.investigation.id}'`));
+  assert.equal(steps(), 0);
+  const later = await call(MANAGER, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: next.body.investigation.id, version: next.body.investigation.version, tool: 'trace_economic_impact', args: { indicator: 'selic' } });
+  assert.equal(later.body.step?.status, 'ok', JSON.stringify(later.body)); assert.equal(steps(), 1);
   assert.equal((await open(ANALYST)).body.investigation.id, next.body.investigation.id);
 });
 
