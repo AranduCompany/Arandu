@@ -623,6 +623,26 @@ test('tarefas: reatribuir, deixar sem responsável e omitir o campo não mexe no
   await expect.poll(() => server.tasks[0].status).toBe('open');
 });
 
+test('tarefas: a que nasceu de um registro leva a ele, não se conclui à mão e segue a ordem do plano', async ({ page }) => {
+  await mockSession(page);
+  const PLAN = '00000000-0000-4000-8000-0000000000f0';
+  const mark = (n, title) => ({ ...OPEN_TASK, id: `00000000-0000-4000-8000-0000000000f${n}`, title, source: { kind: 'implementation', id: PLAN, item: `00000000-0000-4000-8000-00000000001${n}`, position: n } });
+  const measure = { ...OPEN_TASK, id: '00000000-0000-4000-8000-0000000000fa', title: 'Obrigação: Dívida líquida', due_on: '2027-01-08', source: { kind: 'covenant', id: '00000000-0000-4000-8000-0000000000fb' } };
+  const server = await taskServer(page, { initial: [{ ...mark(5, 'Implantação: Homologação'), id: '00000000-0000-4000-8000-0000000000e0' }, mark(4, 'Implantação: Estabelecimentos'), measure, OPEN_TASK] });
+  await page.goto('/finance/tasks.html');
+  const row = (title) => page.locator('.task-item', { hasText: title });
+  await expect(row('Obrigação: Dívida líquida').getByRole('checkbox')).toHaveCount(0);
+  await expect(row('Obrigação: Dívida líquida')).toContainText('Conclui sozinha quando o registro é feito.');
+  await expect(row('Obrigação: Dívida líquida').getByRole('link', { name: 'Registrar a medição: Obrigação: Dívida líquida' })).toHaveAttribute('href', '/finance/covenants.html?id=00000000-0000-4000-8000-0000000000fb');
+  // Mesmo prazo: Estabelecimentos (4) antes de Homologação (5), embora o servidor devolva na ordem de gravação.
+  await expect(page.locator('.task-item .task-title').filter({ hasText: 'Implantação' })).toHaveText(['Implantação: Estabelecimentos', 'Implantação: Homologação']);
+  await expect(row('Implantação: Homologação').getByRole('link', { name: /^Registrar o marco/ })).toHaveAttribute('href', `/finance/implementations.html?id=${PLAN}&item=00000000-0000-4000-8000-000000000015`);
+  // Responsável continua se definindo aqui; a tarefa sem registro mantém a caixa.
+  await expect(row('Implantação: Homologação').getByRole('combobox')).toBeVisible();
+  await expect(row(OPEN_TASK.title).getByRole('checkbox')).toBeVisible();
+  expect(server.patches).toHaveLength(0);
+});
+
 test('tarefas: recusa do servidor ao reatribuir mantém o responsável persistido e explica', async ({ page }) => {
   await mockSession(page);
   // A interface acha que pode (papel desatualizado), o servidor decide e recusa.
@@ -1692,7 +1712,8 @@ test('resumo do contrato: origem em negociação leva à decisão; prazo de avis
 
 test('encerrar contrato: mostra o que continua aberto, conclui as tarefas escolhidas e relê o contrato', async ({ page }) => {
   const task = (id, title) => ({ id, title, status: 'open', due_on: '2027-01-10', related_type: 'contract', related_id: CONTRACT, assignee_id: null });
-  const calls = await mockSession(page, { tasks: [task('00000000-0000-4000-8000-0000000000e1', 'Revisar renovação do contrato'), task('00000000-0000-4000-8000-0000000000e2', 'Arquivar o comprovante')] });
+  const calls = await mockSession(page, { tasks: [task('00000000-0000-4000-8000-0000000000e1', 'Revisar renovação do contrato'), task('00000000-0000-4000-8000-0000000000e2', 'Arquivar o comprovante'),
+    { ...task('00000000-0000-4000-8000-0000000000e3', 'Implantação: Integração'), source: { kind: 'implementation', id: '00000000-0000-4000-8000-0000000000f0', item: '00000000-0000-4000-8000-000000000013', position: 3 } }] });
   await page.route('**/api/finance/contract-operations?**', (route) => route.fulfill({ json: { ok: true, operations: [{ id: 'f1', name: 'CCB capital de giro', status: 'active' }], candidates: [], draft: null } }));
   let status = 200;
   await page.route('**/api/finance/transition', (route) => { calls.push({ path: 'transition', body: route.request().postDataJSON() }); return route.fulfill({ status, json: status === 200 ? { ok: true } : { ok: false, error: 'Falha.' } }); });
@@ -1701,6 +1722,9 @@ test('encerrar contrato: mostra o que continua aberto, conclui as tarefas escolh
   await page.getByRole('dialog').locator('.contract-summary').getByRole('button', { name: 'Encerrar contrato' }).click();
   const sheet = page.getByRole('dialog', { name: 'Encerrar contrato' });
   await expect(sheet.getByRole('note')).toContainText('Ainda há operação ativa neste contrato: CCB capital de giro');
+  // Marco de implantação não se conclui aqui: a pessoa vê que ele continua aberto e por onde resolver.
+  await expect(sheet.getByRole('checkbox')).toHaveCount(2);
+  await expect(sheet.getByRole('link', { name: 'Registrar o marco: Implantação: Integração' })).toHaveAttribute('href', /implementations\.html\?id=00000000-0000-4000-8000-0000000000f0&item=/);
   await expect(sheet).toContainText('Um contrato encerrado não volta a vigente.');
   await sheet.getByRole('checkbox', { name: /Arquivar o comprovante/ }).uncheck();
   // Resposta perdida: nenhuma tarefa é concluída e a pessoa sabe que precisa conferir.
