@@ -15,6 +15,7 @@ test('argumentos montados passam no esquema real da ferramenta', () => {
   const cases = {
     calculate_cdi_impact: { shock_pp: '1' },
     get_market_observation: { series_id: '432' },
+    trace_economic_impact: { indicator: 'fx' },
     compare_cdi_scenarios: { rows: [{ label: 'Base', shock_pp: '0' }, { label: 'Alta', cdi_pct: '15' }] },
     compare_ipca_scenarios: { rows: [{ label: 'Base', ipca_annual_pct: '4,5' }, { label: 'Alta', ipca_annual_pct: '7' }] },
     compare_fx_scenarios: { rows: [{ label: 'Dólar a 6', rate: '6,00' }] },
