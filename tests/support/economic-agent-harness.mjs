@@ -117,8 +117,8 @@ export function installFetch() {
     else if (entry.url.includes('fin_obligation_reviews?')) body = state.reviews;
     else if (entry.url.includes('fin_facility_history?select=')) body = state.history;
     else if (entry.url.includes('fin_economic_missions?')) {
-      const id = /id=eq\.([0-9a-f-]{36})/i.exec(entry.url)?.[1];
-      body = state.missions.filter((m) => (!id || m.id === id) && (!entry.url.includes('state=eq.proposed') || m.state === 'proposed') && (!entry.url.includes('legal_entity_id=eq.') || entry.url.includes(`legal_entity_id=eq.${m.legal_entity_id}`)));
+      const id = equal('id'), linked = equal('origin->investigation->>id');
+      body = state.missions.filter((m) => (!id || m.id === id) && (!linked || m.origin?.investigation?.id === linked) && (!entry.url.includes('state=eq.proposed') || m.state === 'proposed') && (!entry.url.includes('legal_entity_id=eq.') || entry.url.includes(`legal_entity_id=eq.${m.legal_entity_id}`)));
     } else if (entry.url.includes('fin_events?')) {
       body = state.events.filter((e) => entry.url.includes(`event_type=eq.${e.event_type}`) || (entry.url.includes('entity_type=eq.economic_mission') && e.entity_type === 'economic_mission'));
     } else if (entry.url.includes('fin_obligation_monitor?select=')) body = state.periods.filter((row) => !equal('legal_entity_id') || row.legal_entity_id === equal('legal_entity_id'));

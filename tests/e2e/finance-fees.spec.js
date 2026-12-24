@@ -61,8 +61,8 @@ test('tarifas por moeda, comparação segura, filtros no servidor e detalhe rast
   await page.getByLabel('Serviço/categoria').selectOption('transfers');
   // O recorte vale ao escolher e fica no endereço.
   await expect(page).toHaveURL(/review_status=new&category=transfers/);
-  await expect.poll(() => calls.filter((c) => c.path === 'fees').at(-1)?.query.review_status).toBe('new');
-  expect(calls.filter((c) => c.path === 'fees').at(-1).query.category).toBe('transfers');
+  // Cada filtro faz a sua consulta: espera a última, com os dois, e não a primeira que já traz um deles.
+  await expect.poll(() => calls.filter((c) => c.path === 'fees').at(-1)?.query).toMatchObject({ review_status: 'new', category: 'transfers' });
   await page.getByRole('button', { name: 'Detalhe' }).first().click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText(/^Tarifa v1, contrato v1/)).toBeVisible();

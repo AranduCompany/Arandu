@@ -125,12 +125,13 @@ export function structurePanel(ctx, data) {
 }
 
 // ───────── Dependências: quem está ligado a quem ─────────
-export async function dependenciesPanel(ctx, data, { onEntity }) {
+export async function dependenciesPanel(ctx, data, { onEntity, scope, entities }) {
   const s = data?.structure;
   if (s?.status !== 'available') return unavailable('Dependências não lidas', s);
   if (!s.operations_total) return noOperations(ctx);
-  const { dependencyMapPanel } = await import('./economic-map.js');
-  return stack([dependencyMapPanel(ctx, data, { situation, onEntity }),
+  const [{ dependencyMapPanel }, { transmissionPanel }] = await Promise.all([import('./economic-map.js'), import('./economic-transmission.js')]);
+  const map = dependencyMapPanel(ctx, data, { situation, onEntity });
+  return stack([transmissionPanel(ctx, { scope, data, entities, onEntity, onPath: map.showPath }), map.node,
     mutedText(`Operações ativas em ${formatDate(s.as_of)}. A instituição reflete o cadastro atual. Moedas diferentes não são somadas.`)]);
 }
 

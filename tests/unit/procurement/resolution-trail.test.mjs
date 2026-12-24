@@ -71,6 +71,14 @@ test('investigação: a próxima ação sai do estado gravado', () => {
   assert.deepEqual([blind.headline.action, blind.headline.text, states(blind).evidence], ['data', 'Sem operação em IPCA.', 'stopped']);
 });
 
+test('a cadeia do acontecimento conta como impacto só quando chegou a um valor', () => {
+  const chain = (status) => states(look({ steps: [step('trace_economic_impact', { result: { data: { effect: { status } } } })] })).impact;
+  assert.deepEqual([chain('calculated'), chain('not_calculated')], ['done', 'todo']);
+  // Na lista a etapa vem sem o resultado inteiro, só com a situação do efeito.
+  assert.equal(states(look({ steps: [step('trace_economic_impact', { effect: 'calculated', coverage_gaps: ['x'] })] })).impact, 'partial');
+  assert.equal(states(look({ steps: [step('trace_economic_impact')] })).impact, 'todo');
+});
+
 test('investigação interrompida retoma de onde parou; resultado de premissa antiga não conta; missão lida em falha é dita', () => {
   const paused = look({ investigation: { ...info, state: 'paused' }, steps: [step('get_facilities')], next: planned([]) });
   assert.deepEqual([paused.headline.action, states(paused).evidence], ['resume', 'stopped']);

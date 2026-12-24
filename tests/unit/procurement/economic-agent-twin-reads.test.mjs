@@ -14,7 +14,7 @@ process.env.SUPABASE_ANON_KEY = 'test-anon-key';
 delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 h.installFetch();
 const { ORG, ENT, TODAY, state } = h;
-const NEW_TOOLS = ['list_economic_events', 'get_data_quality', 'get_twin_changes', 'get_covenant_status', 'list_credit_proposals'];
+const NEW_TOOLS = ['list_economic_events', 'trace_economic_impact', 'get_data_quality', 'get_twin_changes', 'get_covenant_status', 'list_credit_proposals'];
 
 const shift = (day, days) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 const tools = (asOf = TODAY) => economicAgentTools({ token: 'user-jwt', organizationId: ORG, entityId: ENT, entityLabel: 'Empresa Sintética', asOf, declared: declaredContext(), userTexts: [] });
@@ -26,7 +26,7 @@ function dollar(rows) {
 }
 const usd = (extra = {}) => ({ ...state.facilities[2], id: '00000000-0000-4000-8000-0000000000f7', name: 'Financiamento em dólar', currency: 'USD', indexer: 'fx', contract_id: null, ...extra });
 
-test('as cinco consultas estão no catálogo da investigação, com nome legível, e são só leitura', () => {
+test('as seis consultas estão no catálogo da investigação, com nome legível, e são só leitura', () => {
   for (const name of NEW_TOOLS) {
     assert.ok(Object.hasOwn(tools(), name), name);
     assert.ok(INVESTIGATION_TOOLS.reads.includes(name), `${name}: fora das leituras da investigação`);
@@ -62,6 +62,39 @@ test('acontecimentos: indicador sem operação ligada diz que não há exposiç�
   assert.equal(data.events[0].effect.status, 'not_calculated');
   assert.match(data.events[0].effect.reason, /operaç/i);
   assert.equal(tools().list_economic_events.schema.validate({ indicator: 'focus' }).success, false, 'expectativa de mercado não é acontecimento');
+});
+
+test('rastreio do impacto: elos com o que foi achado, meses e covenant do mesmo contrato, e o que falta com nome', async () => {
+  h.reset();
+  state.facilities.push(usd({ contract_id: h.CONTRACT, schedule_version: 1 }), usd({ id: '00000000-0000-4000-8000-0000000000fa', name: 'Dólar sem contrato' }));
+  state.versions[0].terms = { currency: 'USD' };
+  state.balances.push({ facility_id: usd().id, organization_id: ORG, as_of: TODAY, recorded_at: `${TODAY}T00:00:01Z`, outstanding_amount: '100000.00' });
+  state.repayments = [[40, '30000.00'], [70, '70000.00']].map(([days, principal_amount]) => ({ facility_id: usd().id, organization_id: ORG, schedule_version: 1, due_on: shift(TODAY, days), principal_amount, recorded_at: `${TODAY}T00:00:01Z` }));
+  state.stored = [dollar([[shift(TODAY, -31), '5.0000'], [shift(TODAY, -30), '5.0000'], [shift(TODAY, -1), '5.5000']])];
+  const result = await tools().trace_economic_impact.execute({ indicator: 'fx' });
+  const { data } = result;
+  assert.deepEqual(data.chain.map((c) => c.step), ['Acontecimento', 'Exposição', 'Contrato', 'Operação', 'Parcelas e saldo']);
+  assert.deepEqual([data.effect.installments_brl, data.effect.balance_brl, data.effect.never_add_stock_and_flow], ['50000.00', '50000.00', true]);
+  assert.deepEqual(data.effect.months.map((m) => m.delta), ['15000.00', '35000.00']);
+  assert.equal(data.operations.find((o) => o.operation === 'Dólar sem contrato').installments_delta_brl, null, 'sem dado é nulo, nunca zero');
+  assert.ok(data.missing.some((g) => g === 'Dólar sem contrato: saldo não informado.') && data.missing.some((g) => /Dólar sem contrato: sem contrato vinculado/.test(g)), JSON.stringify(data.missing));
+  assert.equal(result.coverage, 'partial');
+  assert.match(cells(result), /R\$\s35\.000,00/);
+  assert.doesNotMatch(cells(result), /[0-9a-f]{8}-[0-9a-f]{4}|undefined|null|_/);
+  assert.equal(JSON.stringify(data).includes('investigation'), false, 'o que a empresa decidiu depois não entra na evidência');
+  assert.equal(state.writes, 0);
+  const again = await tools().trace_economic_impact.execute({ indicator: 'fx' });
+  assert.deepEqual(again.data, data, 'mesma leitura, mesmo resultado');
+});
+
+test('rastreio: Selic com dívida em CDI para na hipótese; indicador fora do catálogo ou ausente é recusado', async () => {
+  h.reset();
+  const { schema } = tools().trace_economic_impact;
+  for (const bad of [{}, { indicator: 'focus' }, { indicator: 'fx', entity: 'outra' }]) assert.equal(schema.validate(bad).success, false, JSON.stringify(bad));
+  const none = await tools().trace_economic_impact.execute({ indicator: 'selic' });
+  assert.equal(none.coverage, 'unavailable', 'série nunca lida é dita como não lida');
+  assert.ok(none.data.operations.every((o) => o.link === 'indireto, hipótese sem valor' && o.installments_delta_brl === null));
+  assert.equal(none.data.effect.status, 'not_calculated');
 });
 
 test('qualidade: diz o que falta em cada operação e o que isso impede; corte passado não é provável', async () => {
