@@ -1,6 +1,10 @@
 import { test, expect } from '@playwright/test';
 import { buildDataQuality } from '../../lib/finance/data-quality.mjs';
 import { buildPaymentHistory } from '../../lib/finance/payment-history.mjs';
+import { buildRecordAgreement } from '../../lib/finance/record-agreement.mjs';
+import { agreementTaskTitle } from '../../lib/finance/record-agreement-copy.mjs';
+import { reconcileBalances } from '../../lib/finance/balance-reconciliation.mjs';
+import { pendingMovement, reconciliationTaskTitle } from '../../lib/finance/balance-reconciliation-copy.mjs';
 
 // Qualidade dos dados. API simulada com a mesma composição do servidor; escopo e fontes estão em tests/unit/portfolio/data-quality-api.test.mjs.
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -10,8 +14,30 @@ const facility = (fid, name, more = {}) => ({ id: fid, name, provider_id: 'p1', 
   legal_entity_id: MATRIZ, contract_id: CONTRACT, maturity_on: '2028-03-18', verified_at: '2026-12-01T12:00:00Z', review_after_days: 90, schedule_version: 1, ...more });
 const BASE = [facility(GIRO, 'Capital de giro', { maturity_on: null }), facility(LINHA, 'Linha sem saldo'), facility(OK, 'Equipamentos')];
 
-async function setup(page, { role = 'finance_manager', more = {}, empty = false } = {}) {
-  const calls = [], state = { balance: false, maturity: null, fail: false };
+// Documento, contrato e cadastro: spread do cadastro (2,10%) diferente do contrato (1,90%); vencimento lido do documento, sem confirmação.
+const agreement = (state, more = {}) => {
+  const data = buildRecordAgreement({ today: '2026-12-23', operations: [{ facility_id: GIRO, operation: 'Capital de giro', legal_entity_id: MATRIZ, currency: 'BRL', outstanding: '500000.00' }],
+    facilities: [{ ...BASE[0], maturity_on: '2028-01-01' }], contracts: [{ id: CONTRACT, title: 'Cédula', currency: 'BRL', starts_on: '2026-01-01', ends_on: '2028-01-01', renewal_notice_days: null }],
+    versions: [{ contract_id: CONTRACT, version: 2, effective_from: '2026-01-01', terms: { indexer: 'cdi', spread_pct_year: state.aligned ? 2.1 : 1.9 } }],
+    documents: [{ id: id(51), title: 'Aditivo assinado', entity_id: CONTRACT }], extractions: [{ id: DOC, document_id: id(51), document_version: 1, schema_key: 'contract_terms', created_at: '2026-12-01T10:00:00Z' }],
+    facts: [{ extraction_id: DOC, document_id: id(51), field_key: 'end_date', status: 'needs_review', value_state: 'present', normalized_value: '2027-12-31', unit: null, currency: null, page: 4 }], ...more });
+  return { ...data, items: data.items.map((item) => ({ ...item, task: state.task?.title === agreementTaskTitle(item) ? state.task : null })) };
+};
+
+// Saldo e pagamentos: uma operação em que o saldo acompanha o cronograma, outra em que o saldo caiu sem pagamento, uma que fecha.
+const settled = (state, { schedule = true, paymentsRead = true } = {}) => {
+  const names = { [GIRO]: 'Capital de giro', [LINHA]: 'Linha sem saldo', [OK]: 'Equipamentos' }, days = ['2026-10-15', '2026-11-15'];
+  const balance = (facility_id, as_of, outstanding_amount) => ({ facility_id, as_of, outstanding_amount, recorded_at: `${as_of}T12:00:00Z`, source: 'import', source_reference: `Planilha carteira ${as_of}.xlsx, linha 3` });
+  const payment = (facility_id, paid_on, principal_amount) => ({ id: `${facility_id}${paid_on}`, facility_id, entry_kind: 'payment', paid_on, principal_amount, currency: 'BRL', schedule_due_on: paid_on, verification_status: 'verified' });
+  const data = reconcileBalances({ today: '2026-12-23', facilities: BASE.map((row) => ({ ...row, name: names[row.id], contract_id: row.id === LINHA ? null : row.contract_id })),
+    balances: [balance(GIRO, '2026-09-30', '1000.00'), balance(GIRO, '2026-11-30', '800.00'), balance(LINHA, '2026-09-30', '500.00'), balance(LINHA, '2026-11-30', '450.00'), balance(OK, '2026-09-30', '300.00'), balance(OK, '2026-11-30', '200.00')],
+    payments: paymentsRead ? [payment(GIRO, days[0], '100.00'), payment(GIRO, days[1], '118.00'), payment(OK, days[1], '100.00'), ...(state.paid ? [payment(LINHA, days[1], '50.00')] : [])] : null,
+    repayments: schedule ? days.map((due_on) => ({ facility_id: GIRO, schedule_version: 1, due_on, principal_amount: '100.00' })) : null });
+  return { ...data, operations: data.operations.map((row) => ({ ...row, movements: pendingMovement(row) ? [pendingMovement(row)] : [], task: pendingMovement(row) && state.task?.title === reconciliationTaskTitle(row) ? state.task : null })) };
+};
+
+async function setup(page, { role = 'finance_manager', more = {}, empty = false, records = {}, settle = {} } = {}) {
+  const calls = [], state = { balance: false, maturity: null, fail: false, failRecords: false, failBalances: false, paid: false, aligned: false, task: null };
   const quality = (entity) => {
     const facilities = empty ? [] : BASE.map((row) => (row.id === GIRO && state.maturity ? { ...row, maturity_on: state.maturity } : row));
     const payments = facilities.filter((row) => row.id === OK).map((row) => ({ id: id(90), facility_id: row.id, entry_kind: 'payment', competence: '2026-11-01', paid_on: '2026-11-15', currency: 'BRL', verification_status: 'verified', principal_amount: '100.00', interest_amount: '10.00', monetary_correction_amount: null, fees_amount: null, charges_amount: null }));
@@ -32,6 +58,10 @@ async function setup(page, { role = 'finance_manager', more = {}, empty = false 
     if (path === 'members') return json({ rows: [{ user_id: 'u1', role, display_name: 'Paula Nogueira' }], viewer_id: 'u1' });
     if (path === 'entities') return json({ rows: [{ id: MATRIZ, legal_name: 'Matriz', status: 'active' }, { id: FILIAL, legal_name: 'Filial', status: 'active' }], scope: 'group', can_admin: false });
     if (path === 'data-quality') return state.fail ? json({ error: 'Fonte indisponível' }, 502) : json(quality(url.searchParams.get('legal_entity_id')));
+    if (path === 'record-agreement') return state.failRecords ? json({ error: 'Fonte indisponível' }, 502) : json(agreement(state, records));
+    if (path === 'balance-reconciliation') return state.failBalances ? json({ error: 'Fonte indisponível' }, 502) : json(settled(state, settle));
+    if (path === 'facility-payments' && request.method() === 'POST') { state.paid = true; return json({ id: id(98) }, 201); }
+    if (path === 'tasks' && request.method() === 'POST') { state.task = { id: id(80), title: body.title, due_on: body.due_on, assignee_id: body.assignee_id ?? null }; return json({ row: state.task }, 201); }
     if (path === 'portfolio') return json({ facilities: BASE, balances: [], guarantees: [], views: {} });
     if (path === 'facility-balances') { state.balance = true; return json({ id: id(99) }, 201); }
     if (path === 'facilities') { state.maturity = body.maturity_on; return json({ id: GIRO }); }
@@ -126,4 +156,120 @@ test('sem operação ativa: a tela diz por onde começar', async ({ page }) => {
   await page.goto('/finance/data-quality.html');
   await expect(page.getByText('Nenhuma operação ativa')).toBeVisible();
   await expect(page.getByTestId('quality-summary')).toHaveCount(0);
+});
+
+const records = (page) => page.getByTestId('record-agreement');
+const condition = (page, name) => records(page).getByTestId('agreement-item').filter({ hasText: name });
+
+test('documento, contrato e cadastro lado a lado: diferença medida, limite dito e nada escolhido', async ({ page }) => {
+  await setup(page);
+  await page.goto('/finance/data-quality.html#divergencias');
+  await expect(records(page)).toContainText('4 condições comparadas: 1 não concorda e 1 depende de conferir a leitura do documento.');
+  const spread = condition(page, 'Spread');
+  await expect(spread.locator('[data-source=registry]')).toContainText('2,10% a.a.');
+  await expect(spread.locator('[data-source=contract]')).toContainText('1,90% a.a.');
+  await expect(spread.locator('[data-source=contract]')).toContainText('Versão 2 dos termos');
+  await expect(spread.locator('[data-source=document]')).toContainText('Não informado');
+  await expect(spread).toContainText('Sobre o saldo de R$ 500.000,00, são R$ 1.000,00 de juros em 12 meses, em conta linear. Não é valor pago a mais.');
+  await expect(spread).toContainText('os cenários de juros não calculam esta operação');
+  const end = condition(page, 'Vencimento');
+  await expect(end).toHaveAttribute('data-state', 'to_confirm');
+  await expect(end.locator('[data-source=document]')).toContainText('Página 4, sem confirmação');
+  await expect(end.getByRole('link', { name: 'Conferir no documento' })).toHaveAttribute('href', new RegExp(`extractions.html\\?id=${DOC}`));
+  // Leitura sem confirmação não oferece mudar o cadastro.
+  await expect(end.getByRole('button', { name: /^Corrigir cadastro/ })).toHaveCount(0);
+  await expect(records(page)).toContainText('não qual valor está certo');
+  expect(await records(page).innerText()).not.toMatch(RAW);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+});
+
+test('pedir conferência cria a tarefa do contrato e a tela passa a mostrá-la; corrigir abre no campo certo', async ({ page }) => {
+  const { calls, state } = await setup(page);
+  await page.goto('/finance/data-quality.html');
+  const spread = condition(page, 'Spread');
+  await spread.getByRole('button', { name: 'Pedir conferência: Cédula, spread' }).click();
+  await spread.getByLabel('Responsável').selectOption('u1');
+  await spread.getByRole('button', { name: 'Atribuir' }).click();
+  await expect(condition(page, 'Spread')).toContainText('Tarefa aberta');
+  await expect(condition(page, 'Spread')).toContainText('Paula Nogueira');
+  await expect(condition(page, 'Spread').getByRole('button', { name: /^Pedir conferência/ })).toHaveCount(0);
+  expect(calls.find((c) => c.path === 'tasks' && c.method === 'POST').body).toMatchObject({ title: 'Conferir spread no documento: Cédula', related_type: 'contract', related_id: CONTRACT, assignee_id: 'u1' });
+  state.aligned = true;
+  await condition(page, 'Spread').getByRole('button', { name: 'Corrigir cadastro: Cédula, spread' }).click();
+  await expect(page.locator('dialog.drawer [name=spread_pct_year]')).toBeFocused();
+});
+
+test('quem só lê vê a diferença sem ações de escrita; documento não lido e falha são ditos', async ({ page }) => {
+  const { state } = await setup(page, { role: 'viewer', records: { documents: null, extractions: null, facts: null } });
+  state.failRecords = true;
+  await page.goto('/finance/data-quality.html');
+  await expect(records(page)).toContainText('Não foi possível comparar os registros');
+  // A conferência por operação não depende desta leitura.
+  await expect(page.getByTestId('quality-summary')).toBeVisible();
+  state.failRecords = false;
+  await records(page).getByRole('button', { name: 'Tentar novamente' }).click();
+  await expect(records(page)).toContainText('Os documentos não puderam ser lidos agora.');
+  await expect(condition(page, 'Spread')).toBeVisible();
+  await expect(records(page).getByRole('button', { name: /^(Corrigir|Pedir)/ })).toHaveCount(0);
+  await expect(records(page)).not.toContainText('Sem documento lido');
+});
+
+const balances = (page) => page.getByTestId('balance-reconciliation');
+const settlement = (page, name) => balances(page).getByTestId('reconciliation-item').filter({ hasText: name });
+
+test('saldo e pagamentos: a conta à vista, o mês em que nasce a diferença e nenhuma causa afirmada', async ({ page }) => {
+  await setup(page);
+  await page.goto('/finance/data-quality.html#saldos');
+  await expect(balances(page)).toContainText('3 operações conferidas: 2 não fecham.');
+  const giro = settlement(page, 'Capital de giro');
+  for (const [label, value] of [['Saldo em 30 de set de 2026', 'R$ 1.000,00'], ['Principal lançado', 'R$ 218,00'], ['Principal no cronograma', 'R$ 200,00'], ['Saldo esperado', 'R$ 782,00'], ['Saldo em 30 de nov de 2026', 'R$ 800,00']])
+    await expect(giro.locator('dl > div').filter({ hasText: label })).toContainText(value);
+  await expect(giro).toContainText('Diferença de R$ 18,00. O saldo acompanha o cronograma, não os pagamentos lançados.');
+  await expect(giro).toContainText('Em novembro de 2026, o lançamento foi de R$ 118,00 e a parcela, de R$ 100,00.');
+  await giro.getByText('De onde vieram os saldos').click();
+  await expect(giro).toContainText('30/11/2026: Planilha carteira 30/11/2026.xlsx, linha 3');
+  // O lançamento é que precisa ser conferido: a ação leva aos pagamentos da operação.
+  await expect(giro.getByRole('link', { name: 'Ver pagamentos: Capital de giro' })).toHaveAttribute('data-record', `operacao:${GIRO}`);
+  await expect(balances(page)).toContainText('O Arandu mostra a conta, não a causa.');
+  const text = await balances(page).innerText();
+  expect(text).not.toMatch(RAW);
+  expect(text).not.toMatch(/indevid|recuperar|erro do banco/i);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+});
+
+test('pagamento que faltava fecha o saldo; a conferência pedida vira tarefa do contrato', async ({ page }) => {
+  const { calls } = await setup(page);
+  await page.goto('/finance/data-quality.html');
+  const giro = settlement(page, 'Capital de giro');
+  await giro.getByRole('button', { name: 'Pedir conferência: saldo de Capital de giro' }).click();
+  await giro.getByLabel('Responsável').selectOption('u1');
+  await giro.getByRole('button', { name: 'Atribuir' }).click();
+  await expect(settlement(page, 'Capital de giro')).toContainText('Tarefa aberta');
+  expect(calls.find((c) => c.path === 'tasks' && c.method === 'POST').body).toMatchObject({ title: 'Conferir saldo de 30/11/2026: Capital de giro', related_type: 'contract', related_id: CONTRACT });
+  // Operação sem contrato não tem a quem ligar a tarefa: só o registro.
+  const linha = settlement(page, 'Linha sem saldo');
+  await expect(linha).toContainText('O saldo caiu e não há pagamento lançado no período.');
+  await expect(linha.getByRole('button', { name: /^Pedir/ })).toHaveCount(0);
+  await linha.getByRole('button', { name: 'Registrar pagamento: Linha sem saldo' }).click();
+  const dialog = page.locator('dialog.drawer');
+  await dialog.getByLabel('Principal').fill('50');
+  await dialog.getByLabel('Data do pagamento').fill('2026-11-15');
+  await dialog.getByLabel('Referência da fonte').fill('Extrato de novembro');
+  await dialog.getByLabel('Comprovante').fill('Comprovante 12');
+  await dialog.getByRole('button', { name: /^Registrar|^Salvar|^Gravar/ }).click();
+  await expect(balances(page)).toContainText('3 operações conferidas: 1 não fecha.');
+  await expect(settlement(page, 'Linha sem saldo')).toHaveCount(0);
+});
+
+test('fonte não lida é dita: sem cronograma a conta segue, sem pagamentos nada é conferido, e a falha não leva a tela', async ({ page }) => {
+  const { state } = await setup(page, { role: 'viewer', settle: { schedule: false } });
+  state.failBalances = true;
+  await page.goto('/finance/data-quality.html');
+  await expect(balances(page)).toContainText('Não foi possível conferir os saldos');
+  await expect(page.getByTestId('quality-summary')).toBeVisible();
+  state.failBalances = false;
+  await balances(page).getByRole('button', { name: 'Tentar novamente' }).click();
+  await expect(balances(page)).toContainText('O cronograma não pôde ser lido agora.');
+  await expect(settlement(page, 'Capital de giro')).toContainText('O saldo caiu menos do que o principal lançado.');
+  await expect(balances(page).getByRole('button', { name: /^(Registrar|Pedir)/ })).toHaveCount(0);
 });

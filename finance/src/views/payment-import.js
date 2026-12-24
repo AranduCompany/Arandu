@@ -158,6 +158,7 @@ export function openPaymentImport(ctx, entities, { facilities, facilityId = null
       ...(done.size ? [mutedText('Falta outra pessoa conferir com o comprovante, em cada operação:'), el('ul', { class: 'plain-list small' }, [...done].map(([id, name]) => el('li', {}, recordPage('operacao', id)
         ? el('a', { href: ctx.href(recordPage('operacao', id)), ...recordAttrs('operacao', id), text: name }) : textSpan(name))))] : []),
       el('div', { class: 'form-actions' }, [button('Importar outra planilha', { variant: 'ghost', onClick: shell.restart }),
+        el('a', { class: 'btn btn-secondary', href: ctx.href('/finance/data-quality.html#saldos') }, el('span', { class: 'btn-label', text: 'Conferir saldos e pagamentos' })),
         el('a', { class: 'btn btn-primary', href: ctx.href('/finance/spend.html#cronograma') }, el('span', { class: 'btn-label', text: 'Ver pago e previsto' }))]));
   }
 

@@ -227,6 +227,8 @@ export function openFacilityImport(ctx, entities) {
       el('div', { class: 'form-actions' }, [
         button('Importar outra planilha', { variant: 'ghost', onClick: shell.restart }),
         el('a', { class: 'btn btn-secondary', href: ctx.href('/finance/portfolio.html?acao=importar-cronogramas') }, el('span', { class: 'btn-label', text: 'Importar cronogramas' })),
+        // Saldo novo só diz alguma coisa contra o anterior e o que foi pago entre os dois.
+        ...(out.balances || out.updated ? [el('a', { class: 'btn btn-secondary', href: ctx.href('/finance/data-quality.html#saldos') }, el('span', { class: 'btn-label', text: 'Conferir saldos e pagamentos' }))] : []),
         ...(entity.length ? [el('a', { class: 'btn btn-primary', href: ctx.href(`/finance/twin.html?entidade=${encodeURIComponent(entity[0])}`) }, el('span', { class: 'btn-label', text: 'Ver posição econômica' }))] : [])]));
     state.wrote = true;
   }

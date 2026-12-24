@@ -14,7 +14,7 @@ process.env.SUPABASE_ANON_KEY = 'test-anon-key';
 delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 h.installFetch();
 const { ORG, ENT, TODAY, state } = h;
-const NEW_TOOLS = ['list_economic_events', 'trace_economic_impact', 'get_data_quality', 'get_twin_changes', 'get_covenant_status', 'list_credit_proposals'];
+const NEW_TOOLS = ['list_economic_events', 'trace_economic_impact', 'get_data_quality', 'compare_debt_records', 'reconcile_debt_balances', 'get_twin_changes', 'get_covenant_status', 'list_credit_proposals'];
 
 const shift = (day, days) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 const tools = (asOf = TODAY) => economicAgentTools({ token: 'user-jwt', organizationId: ORG, entityId: ENT, entityLabel: 'Empresa Sintética', asOf, declared: declaredContext(), userTexts: [] });
@@ -26,7 +26,7 @@ function dollar(rows) {
 }
 const usd = (extra = {}) => ({ ...state.facilities[2], id: '00000000-0000-4000-8000-0000000000f7', name: 'Financiamento em dólar', currency: 'USD', indexer: 'fx', contract_id: null, ...extra });
 
-test('as seis consultas estão no catálogo da investigação, com nome legível, e são só leitura', () => {
+test('as consultas estão no catálogo da investigação, com nome legível, e são só leitura', () => {
   for (const name of NEW_TOOLS) {
     assert.ok(Object.hasOwn(tools(), name), name);
     assert.ok(INVESTIGATION_TOOLS.reads.includes(name), `${name}: fora das leituras da investigação`);
@@ -136,6 +136,51 @@ test('qualidade: diz o que falta em cada operação e o que isso impede; corte p
   assert.ok(result.data.operations.flatMap((o) => o.pending).every((p) => p.consequence && p.situation));
   assert.ok(result.coverage_gaps.some((g) => g.startsWith(`${cdi2}: `)));
   assert.equal((await tools(shift(TODAY, -1)).get_data_quality.execute({})).coverage, 'unavailable');
+});
+
+test('registros da dívida: o que cada um diz, a diferença de juros e nenhuma escolha entre eles', async () => {
+  h.reset();
+  const [doc, reading] = ['00000000-0000-4000-8000-0000000000d1', '00000000-0000-4000-8000-0000000000d2'];
+  state.contracts = [{ id: h.CONTRACT, title: 'Cédula Alfa', currency: 'BRL', starts_on: '2026-01-01', ends_on: '2027-06-30', renewal_notice_days: null }];
+  state.facilities[0].spread_pct_year = '2.5000';
+  state.documents = [{ id: doc, title: 'Cédula assinada', entity_id: h.CONTRACT }];
+  state.extractions = [{ id: reading, document_id: doc, document_version: 1, schema_key: 'contract_terms', created_at: '2026-10-01T10:00:00Z' }];
+  state.facts = [{ extraction_id: reading, document_id: doc, field_key: 'end_date', status: 'needs_review', value_state: 'present', normalized_value: '2027-06-29', unit: null, currency: null, page: 3 }];
+  const result = await tools().compare_debt_records.execute({});
+  const [spread] = result.data.conflicts, [end] = result.data.readings_to_confirm;
+  assert.deepEqual([spread.item, spread.values, spread.annual_interest_difference, spread.stops_rate_scenarios], ['Spread', 'cadastro: 2,50% a.a.; contrato: 2,00% a.a.', '12500.00', true]);
+  assert.deepEqual([end.item, end.stops_rate_scenarios], ['Vencimento', false]);
+  assert.match(end.values, /documento \(sem confirmação\): 29\/06\/2027/);
+  assert.match(result.data.which_is_right, /não apurado/);
+  assert.doesNotMatch(JSON.stringify(result.blocks), /[0-9a-f]{8}-[0-9a-f]{4}-|indevid|recuperar/i);
+  assert.deepEqual([result.coverage, result.sources[0].basis], ['calculated', 'computed']);
+  state.failTable = 'fin_private_documents';
+  const unread = await tools().compare_debt_records.execute({});
+  assert.deepEqual([unread.coverage, unread.coverage_gaps[0], unread.data.readings_to_confirm.length], ['partial', 'documentos: não lidos agora', 0]);
+  h.reset();
+  assert.equal((await tools(shift(TODAY, -1)).compare_debt_records.execute({})).coverage, 'unavailable');
+});
+
+test('saldo e pagamentos: a conta do período, o mês em que o lançamento não é a parcela, e nenhuma causa', async () => {
+  h.reset();
+  const paid = (paid_on, principal_amount) => ({ id: paid_on, facility_id: h.FAC_CDI, organization_id: ORG, entry_kind: 'payment', paid_on, principal_amount, currency: 'BRL', schedule_due_on: paid_on, verification_status: 'verified' });
+  state.balances.push({ facility_id: h.FAC_CDI, organization_id: ORG, as_of: '2026-11-30', recorded_at: '2026-12-01T09:00:00Z', outstanding_amount: '2300000.00' });
+  state.payments = [paid('2026-10-15', '100000.00'), paid('2026-11-15', '101800.00')];
+  state.repayments = ['2026-10-15', '2026-11-15'].map((due_on) => ({ facility_id: h.FAC_CDI, schedule_version: 1, due_on, principal_amount: '100000.00' }));
+  const result = await tools().reconcile_debt_balances.execute({});
+  const [open] = result.data.open;
+  assert.deepEqual([result.data.compared, result.data.open.length, open.difference, open.principal_paid, open.principal_scheduled], [1, 1, '1800.00', '201800.00', '200000.00']);
+  assert.match(open.reading, /De 30\/09\/2026 a 30\/11\/2026, o saldo caiu R\$ 200\.000,00\. Os pagamentos lançados somam R\$ 201\.800,00 de principal\. Diferença de R\$ 1\.800,00\. O saldo acompanha o cronograma/);
+  assert.match(open.reading, /Em novembro de 2026, o lançamento foi de R\$ 101\.800,00 e a parcela, de R\$ 100\.000,00\./);
+  assert.match(result.data.cause, /não apurada/);
+  assert.doesNotMatch(JSON.stringify(result.blocks), /[0-9a-f]{8}-[0-9a-f]{4}-|indevid|recuperar|erro do banco/i);
+  assert.equal(result.coverage, 'partial', 'as operações com um saldo só ficam ditas');
+  state.failTable = 'fin_facility_payments';
+  const unread = await tools().reconcile_debt_balances.execute({});
+  assert.deepEqual([unread.data.compared, unread.coverage], [0, 'none']);
+  assert.match(unread.blocks[0].text, /não puderam ser lidos agora/);
+  h.reset();
+  assert.equal((await tools(shift(TODAY, -1)).reconcile_debt_balances.execute({})).coverage, 'unavailable');
 });
 
 test('o que mudou: parcelas fecham a diferença, saldo novo não vira dívida nova e a causa não é afirmada', async () => {

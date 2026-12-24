@@ -100,6 +100,38 @@ test('responsável: só a tarefa aberta do mesmo contrato com o mesmo título co
   assert.equal(who(task({ title: 'Outra coisa' })), 'Sem responsável');
 });
 
+test('registros que não concordam: uma linha por contrato, com a conferência atribuível; leitura sem confirmação fica à parte', () => {
+  const item = (over) => ({ contract_id: C1, contract: 'Cédula Alfa', facility_id: F1, legal_entity_id: E1, field: 'spread', label: 'Spread', type: 'rate', state: 'conflict', blocks_scenarios: true, currency: 'BRL',
+    sources: [{ source: 'registry', value: '3.4000', confirmed: true }, { source: 'contract', value: '3.2000', confirmed: true, version: 1 }], difference: { points: '0.2000', annual_effect: '12000.00', outstanding: '6000000.00', currency: 'BRL' }, ...over });
+  const waiting = item({ contract_id: C2, contract: 'Linha nova', facility_id: F2, legal_entity_id: null, state: 'to_confirm', blocks_scenarios: false });
+  const q = build({ agreement: { items: [item(), item({ field: 'end', label: 'Vencimento', type: 'date', blocks_scenarios: false, sources: [{ source: 'registry', value: '2027-03-19', confirmed: true }, { source: 'document', value: '2027-03-18', confirmed: true, page: 1 }], difference: { days: 1 } }), waiting] },
+    tasks: [{ id: id(81), related_type: 'contract', related_id: C1, title: 'Conferir vencimento no documento: Cédula Alfa', assignee_id: OTHER, assignee_name: 'Rafael', due_on: null }] });
+  const [first, second] = q.items;
+  assert.deepEqual([q.items.length, first.title, first.status.label, second.status.label], [2, 'Cédula Alfa', 'Registros não concordam', 'Conferir a leitura']);
+  assert.match(first.what, /cenários de juros não calculam/);
+  assert.match(first.gaps[0], /^Spread: cadastro: 3,40% a\.a\.; contrato: 3,20% a\.a\. Diferença de 0,20/);
+  assert.deepEqual([first.who, first.assign.length, second.who], ['Rafael', 2, 'Sem responsável']);
+  assert.match(first.href, /data-quality\.html\?entidade=.*#divergencias$/);
+  // Contrato de nível de grupo continua na fila e abre a visão do grupo.
+  assert.deepEqual([second.entity_id, second.href], [null, '/finance/data-quality.html#divergencias']);
+  assert.match(build({ agreement: null }).unread.join(' '), /documento, contrato e cadastro não pôde/);
+});
+
+test('saldo que não fecha: vira linha própria, ou entra na divergência de pagamento que já conta a mesma história', () => {
+  const move = (reading, residual) => ({ from: { as_of: '2026-10-31', outstanding: '1000.00' }, to: { as_of: '2026-11-30', outstanding: '950.00' }, state: 'open', change: '-50.00', residual, reading, paid: { principal: '100.00', entries: 1, unverified: 0, without_principal: 0 }, scheduled: null, months: [], assumed_day: null });
+  const row = (over, reading, residual = '50.00') => ({ facility_id: F1, operation: 'Giro CDI', contract_id: C1, legal_entity_id: E1, currency: 'BRL', open: 1, state: 'open', movements: [move(reading, residual)], ...over });
+  const divergence = { id: 'payment_divergence', kind: 'payment_divergence', title: 'Principal pago diferente do cronograma', value: 'R$ 50,00', basis: 'observed', detail: 'Uma parcela.' };
+  const q = build({ briefing: briefing({ facts: [divergence] }), balances: { operations: [row({}, 'schedule'), row({ facility_id: F2, operation: 'Linha nova', contract_id: null, legal_entity_id: null }, 'no_payment'), row({ facility_id: id(13), movements: [{ ...move('x', '0.00'), state: 'closed' }] })] } });
+  const fact = q.items.find((i) => i.kind === 'fact'), own = q.items.filter((i) => i.key.startsWith('balance:'));
+  assert.match(fact.origin[0], /^Giro CDI: Diferença de R\$ 50,00\. O saldo acompanha o cronograma, não os pagamentos lançados$/);
+  assert.deepEqual(own.map((i) => [i.title, i.entity_id, i.status.label, i.assign.length, i.href]), [['Linha nova', null, 'Saldo não fecha', 0, '/finance/data-quality.html#saldos']]);
+  // Sem a divergência na fila, ou quando ela é de outra entidade, o saldo aparece por si.
+  assert.deepEqual(build({ balances: { operations: [row({}, 'schedule')] } }).items.map((i) => [i.key, i.assign[0].title]), [[`balance:${F1}`, 'Conferir saldo de 30/11/2026: Giro CDI']]);
+  assert.equal(build({ briefing: briefing({ facts: [divergence] }), balances: { operations: [row({ legal_entity_id: E2 }, 'schedule')] } }).items.filter((i) => i.key.startsWith('balance:')).length, 1);
+  assert.match(build({ balances: null }).unread.join(' '), /saldos e pagamentos não pôde/);
+  assert.deepEqual(build().unread, []);
+});
+
 test('covenant fora do limite é fato para revisão; sem medição é dado que falta', () => {
   const s = structure();
   s.covenants = { status: 'available', counts: { not_measured: 1 }, items: [

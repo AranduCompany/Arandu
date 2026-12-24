@@ -137,6 +137,13 @@ recusa se existir extração, fato ou revisão (forward-fix).
   exigem digitação.
 - Leitura determinística depende de rótulos reconhecíveis; layouts sem
   "rótulo: valor" geram `not_provided` e o aviso `no_known_labels`.
+- Documento × contrato × cadastro (24/12/2026): `GET /api/finance/record-agreement`
+  compara a mesma condição nos três registros (`lib/finance/record-agreement.mjs`).
+  De cada documento de contrato vale a leitura mais nova da versão mais nova.
+  Leitura sem confirmação nunca é divergência: aparece como "conferir a leitura",
+  só quando mudaria algo. Unidade e moeda não são convertidas, e o Arandu não
+  diz qual valor está certo. Aparece em Qualidade dos dados, na Central e no
+  painel do contrato.
 - Fatos confirmados → termos do contrato (13/10/2026): ao estruturar ou
   corrigir termos, o formulário mostra os valores **confirmados** em documentos
   do contrato e da proposta que o originou (`GET /api/finance/contract-fact-suggestions`,
