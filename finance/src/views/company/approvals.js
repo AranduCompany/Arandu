@@ -7,12 +7,15 @@ import { pill, button, linkButton, toastError, emptyState, errorState, loading, 
 import { memberName } from '../shared/people.js';
 import { currentStep, approvalSummaryLine, approvalActions, approvalSteps, isViewerTurn, contextBlocked } from '../shared/approvals.js';
 import { approvalBrief, staleReasons } from '../shared/approval-brief.js';
+import { APPROVAL_OUTCOME } from '../../../../lib/finance/approval-turn.mjs';
 import { coverageText } from '../shared/operational.js';
 import { keyTerms } from '../shared/terms.js';
 import { mods, need } from './capabilities.js';
 
 export async function approvalsInbox(ctx) {
   ctx.header({ title: 'Aprovações', subtitle: 'Decisões que dependem de você e pedidos que você acompanha.' });
+  // Missões que esperam decisão entram na mesma caixa. O sandbox legado não tem missões.
+  const economic = __ARANDU_DEMO__ && ctx.mode === 'demo' ? null : import('./approval-missions.js').then(async (view) => ({ view, ...await view.loadMissionDecisions(ctx) }));
   const approvals = await ctx.loadApprovals();
   // Leitura que falhou não é caixa vazia: "Nada aguardando você" seria falso.
   if (ctx.approvalsError) return errorState({ title: 'Não foi possível carregar as aprovações', error: ctx.approvalsError, onRetry: () => ctx.reload() });
@@ -24,6 +27,9 @@ export async function approvalsInbox(ctx) {
   const mine = approvals.filter(isTurn);
   const requested = approvals.filter((row) => row.requested_by === viewer && row.status === 'pending');
   const done = approvals.filter((row) => row.status !== 'pending');
+  const missions = await economic;
+  const decide = (missions?.rows ?? []).filter((mission) => missions.view.canDecideMission(ctx, mission));
+  const proposed = (missions?.rows ?? []).filter((mission) => mission.proposed_by === viewer);
 
   const row = (request) => {
     const rfq = rfqs.get(request.rfq_id);
@@ -49,7 +55,7 @@ export async function approvalsInbox(ctx) {
         el('p', { class: 'inbox-progress' }, [dots, textSpan(request.status === 'pending' ? `${approvalSummaryLine(request)} · ${(request.steps || []).filter((item) => item.status === 'approved').length} de ${total} aprovadores` : `${(request.steps || []).filter((item) => item.status === 'approved').length} de ${total} aprovaram`)])
       ]),
       el('div', { class: 'inbox-side' }, [
-        pill(request.stale && request.status === 'pending' ? { label: 'Desatualizada', tone: 'danger', icon: 'alert' } : isMine ? { label: 'Aguardando você', tone: 'warning', icon: 'clock' } : { pending: { label: 'Em andamento', tone: 'info', icon: 'clock' } }[request.status] || { label: { approved: 'Aprovada', rejected: 'Rejeitada', changes_requested: 'Alterações pedidas', cancelled: 'Cancelada', expired: 'Expirada', superseded: 'Substituída' }[request.status], tone: request.status === 'approved' ? 'success' : request.status === 'rejected' ? 'danger' : 'neutral' }),
+        pill(request.stale && request.status === 'pending' ? { label: 'Desatualizada', tone: 'danger', icon: 'alert' } : isMine ? { label: 'Aguardando você', tone: 'warning', icon: 'clock' } : { pending: { label: 'Em andamento', tone: 'info', icon: 'clock' } }[request.status] || { label: APPROVAL_OUTCOME[request.status], tone: request.status === 'approved' ? 'success' : request.status === 'rejected' ? 'danger' : 'neutral' }),
         el('div', { class: 'inbox-actions' }, [
           button('Ver contexto', { size: 'sm', iconName: 'eye', onClick: open }),
           ...(isMine && !request.stale ? [...approvalActions(ctx, request, { onDone: () => ctx.reload() }).children].map((node) => { if (node.tagName === 'BUTTON') node.classList.add('btn-sm'); return node; }) : [])
@@ -65,22 +71,23 @@ export async function approvalsInbox(ctx) {
     const proposal = (rfq?.proposals || []).find((item) => item.id === request.proposal_id);
     return `${rfq?.title || ''} ${proposal?.provider_name || ''} ${memberName(ctx.members, request.requested_by)}`.toLocaleLowerCase('pt-BR').includes(query);
   };
-  const list = (rows, empty) => {
+  const found = (mission) => !query || missions.view.missionSearchText(ctx, mission).toLocaleLowerCase('pt-BR').includes(query);
+  const list = (rows, empty, economicRows = []) => {
     const box = el('div', { class: 'inbox' });
     const draw = () => {
-      const built = rows.filter(matches).map(row).filter(Boolean);
-      box.replaceChildren(...(built.length ? built : [query && rows.length ? emptyState({ title: 'Nenhum pedido corresponde à busca', iconName: 'search', compact: true }) : emptyState(empty)]));
+      const built = [...rows.filter(matches).map(row).filter(Boolean), ...economicRows.filter(found).map((mission) => missions.view.missionDecisionRow(ctx, mission, missions.entities))];
+      box.replaceChildren(...(built.length ? built : [query && (rows.length || economicRows.length) ? emptyState({ title: 'Nenhum pedido corresponde à busca', iconName: 'search', compact: true }) : emptyState(empty)]));
     };
     box.addEventListener('approvals:filter', draw);
     draw();
     return box;
   };
   const set = tabs([
-    { id: 'aguardando', label: 'Aguardando você', count: mine.length, render: () => list(mine, { title: 'Nenhuma decisão esperando por você', text: 'Quando alguém pedir sua aprovação, ela aparece aqui e você recebe uma notificação.', iconName: 'checkCircle' }) },
-    { id: 'solicitadas', label: 'Solicitadas por você', count: requested.length, render: () => list(requested, { title: 'Nenhum pedido em andamento', text: 'Peça aprovação na aba Aprovações de uma solicitação com propostas.', iconName: 'send' }) },
+    { id: 'aguardando', label: 'Aguardando você', count: mine.length + decide.length, render: () => list(mine, { title: 'Nenhuma decisão esperando por você', text: 'Quando alguém pedir sua aprovação, ela aparece aqui e você recebe uma notificação.', iconName: 'checkCircle' }, decide) },
+    { id: 'solicitadas', label: 'Solicitadas por você', count: requested.length + proposed.length, render: () => list(requested, { title: 'Nenhum pedido em andamento', text: 'Peça aprovação na aba Aprovações de uma solicitação com propostas.', iconName: 'send' }, proposed) },
     { id: 'concluidas', label: 'Concluídas', count: done.length, render: () => list(done, { title: 'Nenhuma aprovação concluída ainda', iconName: 'clock' }) }
-  ], { label: 'Filtrar aprovações', initial: mine.length ? 'aguardando' : requested.length ? 'solicitadas' : 'aguardando' });
-  const search = el('input', { class: 'input', type: 'search', placeholder: 'Solicitação, instituição ou quem pediu', 'aria-label': 'Buscar aprovações' });
+  ], { label: 'Filtrar aprovações', initial: mine.length + decide.length ? 'aguardando' : requested.length + proposed.length ? 'solicitadas' : 'aguardando' });
+  const search = el('input', { class: 'input', type: 'search', placeholder: 'Solicitação, missão, instituição ou quem pediu', 'aria-label': 'Buscar aprovações' });
   search.addEventListener('input', () => { query = search.value.trim().toLocaleLowerCase('pt-BR'); for (const box of set.node.querySelectorAll('.inbox')) box.dispatchEvent(new Event('approvals:filter')); });
   const wanted = location.hash.startsWith('#request-') ? approvals.find((item) => `#request-${item.id}` === location.hash) : null;
   if (wanted && rfqs.get(wanted.rfq_id)) queueMicrotask(() => approvalContext(ctx, wanted, rfqs.get(wanted.rfq_id)));
@@ -90,7 +97,8 @@ export async function approvalsInbox(ctx) {
     textSpan(`${coverageText({ shown: approvals.length, page })} As contagens das abas referem-se só aos pedidos carregados. `),
     button('Carregar mais pedidos', { size: 'sm', iconName: 'chevronDown', onClick: async (event) => { event.currentTarget.disabled = true; await loadMoreApprovals(ctx); ctx.rerender(); } })]) : null;
   const assignments = ctx.approvalsCoverage?.assignments === 'incomplete' ? el('p', { class: 'callout callout-warning compact', role: 'note' }, [icon('alert', { size: 14 }), textSpan('Parte das etapas não pôde ser lida por completo; nesses pedidos a decisão fica bloqueada até a releitura.')]) : null;
-  return el('div', { class: 'stack' }, [el('div', { class: 'toolbar' }, [el('div', { class: 'toolbar-search' }, [icon('search'), search])]), assignments, more, set.node].filter(Boolean));
+  const unread = missions?.error ? missions.view.missionReadError(ctx, missions.error) : null;
+  return el('div', { class: 'stack' }, [el('div', { class: 'toolbar' }, [el('div', { class: 'toolbar-search' }, [icon('search'), search])]), assignments, more, unread, set.node].filter(Boolean));
 }
 
 /** Contexto completo para o aprovador decidir sem sair da caixa ou da Central. */

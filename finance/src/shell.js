@@ -327,6 +327,8 @@ export const NOTIFICATION_META = Object.freeze({
   task_assigned: { label: 'Tarefa', icon: 'tasks', priority: 3, tone: 'neutral' }
 });
 
+// Decisão que já terminou não disputa o topo com as que ainda esperam.
+export const noticePriority = (row) => (row.settled ? 8 : NOTIFICATION_META[row.event_type]?.priority ?? 9);
 const proposalRfq = (ctx, id) => (ctx.data?.rfqs || []).find((rfq) => (rfq.proposals || []).some((proposal) => proposal.id === id));
 /** Do que o aviso trata, pelo nome que a pessoa conhece. O texto gravado é genérico; o nome sai do que ela já pode ler nesta sessão. */
 export function notificationSubject(ctx, row) {
@@ -368,11 +370,13 @@ export function notificationHref(ctx, row) {
 
 function noticeBody(ctx, row) {
   const subject = notificationSubject(ctx, row);
-  const body = subject ? usefulBody(row.body) : row.body;
+  // O texto gravado pedia uma decisão que já não espera ninguém: o aviso diz como ela terminou.
+  const body = row.settled ? `Não espera mais decisão. ${row.settled}.` : subject ? usefulBody(row.body) : row.body;
   return [subject && el('span', { class: 'notice-subject', text: subject }), body && el('span', { class: 'notice-body', text: body })].filter(Boolean);
 }
 export function notificationItem(ctx, row, { onOpen = null } = {}) {
-  const meta = NOTIFICATION_META[row.event_type] || { label: 'Aviso', icon: 'bell', tone: 'neutral' };
+  const known = NOTIFICATION_META[row.event_type] || { label: 'Aviso', icon: 'bell', tone: 'neutral' };
+  const meta = row.settled ? { ...known, icon: 'checkCircle', tone: 'neutral' } : known;
   const link = el('a', { class: `notice${row.read_at ? '' : ' unread'}`, href: notificationHref(ctx, row), dataset: { id: row.id } }, [
     el('span', { class: `notice-icon tone-${meta.tone}` }, icon(meta.icon, { size: 16 })),
     el('span', { class: 'notice-text' }, [
@@ -408,7 +412,7 @@ export function installNotificationCenter(ctx, bell) {
     list.replaceChildren();
     const visible = rows.filter((row) => !onlyUnread || !row.read_at)
       .sort((a, b) => (a.read_at ? 1 : 0) - (b.read_at ? 1 : 0)
-        || (NOTIFICATION_META[a.event_type]?.priority ?? 9) - (NOTIFICATION_META[b.event_type]?.priority ?? 9)
+        || noticePriority(a) - noticePriority(b)
         || String(b.created_at).localeCompare(String(a.created_at)));
     for (const row of visible.slice(0, 12)) list.append(notificationItem(ctx, row));
     if (!visible.length) list.append(el('div', { class: 'notification-empty' }, [icon('checkCircle', { size: 20 }), el('p', { text: onlyUnread ? 'Nada novo. Você está em dia.' : 'Nenhuma notificação por enquanto.' })]));

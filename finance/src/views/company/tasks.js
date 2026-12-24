@@ -249,8 +249,8 @@ export async function tasks(ctx) {
         const check = canEdit && !elsewhere && task.status !== 'cancelled' ? el('input', { type: 'checkbox', checked: task.status === 'done', 'aria-label': `${task.status === 'done' ? 'Reabrir' : 'Concluir'}: ${task.title}` }) : null;
         check?.addEventListener('change', () => changeStatus(task, check));
         const state = check || auto ? null : el('span', { class: 'task-state', text: task.status === 'cancelled' ? 'Cancelada' : task.status === 'done' ? 'Concluída' : 'Aberta' });
-        // Tarefa de contrato diz qual contrato e quando ele vence de fato:
-        // concluir a tarefa não muda o vencimento nem o aviso prévio.
+        // Tarefa de contrato diz qual contrato. A de renovação, e a criada à mão, dizem também quando ele vence de fato: concluir
+        // a tarefa não muda o vencimento nem o aviso prévio. No marco, na medição e nos fatos, o prazo que importa é o da tarefa.
         const contract = task.related_type === 'contract' ? contractsById.get(task.related_id) : null;
         const related = task.related_type === 'rfq' && rfqs.get(task.related_id) ? el('a', { href: ctx.href(`/finance/rfq.html?id=${task.related_id}`), text: rfqs.get(task.related_id).title })
           // Tarefa criada por missão econômica: volta à missão (com a revisão e o resultado), na entidade da própria tarefa.
@@ -259,7 +259,7 @@ export async function tasks(ctx) {
           : task.related_type === 'contract' ? el('a', { ...linkAttrs(ctx, `/finance/contracts.html?abrir=contrato#contract-${task.related_id}`), text: contract ? `${contract.provider_name || 'Contrato'} · ${contract.title || CONTRACT_CATEGORIES[contract.product] || 'contrato'}` : 'Ver contrato' }) : null;
         // Volta ao relacionamento pela instituição registrada no próprio contrato (sem inferência).
         const providerLink = contract?.provider_id ? el('a', { ...linkAttrs(ctx, `/finance/providers.html?provider_id=${encodeURIComponent(contract.provider_id)}`), text: 'Relacionamento', 'aria-label': `Relacionamento com ${contract.provider_name || 'a instituição'}` }) : null;
-        const contractDue = contract && ['active', 'renewing'].includes(contract.status) && contract.ends_on
+        const contractDue = contract && (!source || task.source.kind === 'renewal') && ['active', 'renewing'].includes(contract.status) && contract.ends_on
           ? el('span', { class: 'task-contract-due', text: `Contrato vence em ${formatDate(contract.ends_on)}${contract.review_from ? ` · aviso prévio até ${formatDate(contract.review_from)}` : ''}` }) : null;
         const owner = `${taskOwnerText(ctx, task)}${taskOwnerId(task) && taskOwnerId(task) === ctx.viewer?.id ? ' (você)' : ''}`;
         const assigns = canAssign && task.status === 'open';

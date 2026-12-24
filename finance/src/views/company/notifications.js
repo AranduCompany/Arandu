@@ -3,7 +3,12 @@
 
 import { el, daysUntil } from '../../core.js';
 import { button, linkButton, emptyState, errorState, loading, toast, toastError } from '../../ui.js';
-import { notificationItem } from '../../shell.js';
+import { noticePriority, notificationItem } from '../../shell.js';
+
+// Todo aviso que a página mostra tem um tipo para filtrar.
+const TYPES = [['approval', 'Aprovações'], ['economic_mission', 'Missões econômicas'], ['policy_exception', 'Exceções à política'], ['proposal', 'Propostas'], ['mention', 'Menções e comentários'],
+  ['renewal_due', 'Renovações'], ['deadline', 'Prazos'], ['task', 'Tarefas']];
+const ofType = (row, type) => !type || row.event_type.startsWith(type) || (type === 'mention' && row.event_type === 'comment');
 
 export async function notifications(ctx) {
   ctx.header({ title: 'Notificações', subtitle: 'Aprovações, propostas, menções, prazos e renovações — o que é prioritário vem primeiro.',
@@ -12,10 +17,10 @@ export async function notifications(ctx) {
   const markAll = button('Marcar todas como lidas', { size: 'sm', iconName: 'check' });
   const filter = el('select', { class: 'input', 'aria-label': 'Filtrar por tipo' });
   filter.add(new Option('Todos os tipos', ''));
-  for (const [value, label] of [['approval', 'Aprovações'], ['proposal', 'Propostas'], ['mention', 'Menções e comentários'], ['renewal_due', 'Renovações'], ['deadline', 'Prazos']]) filter.add(new Option(label, value));
+  for (const [value, label] of TYPES) filter.add(new Option(label, value));
   let rows = [];
   const draw = () => {
-    const visible = rows.filter((row) => !filter.value || row.event_type.startsWith(filter.value) || (filter.value === 'mention' && row.event_type === 'comment'));
+    const visible = rows.filter((row) => ofType(row, filter.value));
     const groups = new Map();
     for (const row of visible) {
       const key = daysUntil(row.created_at) === 0 ? 'Hoje' : daysUntil(row.created_at) === -1 ? 'Ontem' : daysUntil(row.created_at) >= -7 ? 'Nesta semana' : 'Anteriores';
@@ -23,8 +28,8 @@ export async function notifications(ctx) {
       groups.get(key).push(row);
     }
     box.replaceChildren();
-    for (const [label, items] of groups) box.append(el('section', { class: 'notice-group' }, [el('h2', { class: 'notice-group-title', text: label }), el('div', { class: 'notification-list' }, items.map((row) => notificationItem(ctx, row)))]));
-    if (!visible.length) box.append(emptyState({ title: 'Nenhuma notificação', text: 'Você será avisado sobre aprovações, propostas, menções, prazos e renovações.', iconName: 'bell' }));
+    for (const [label, items] of groups) box.append(el('section', { class: 'notice-group' }, [el('h2', { class: 'notice-group-title', text: label }), el('div', { class: 'notification-list' }, [...items].sort((a, b) => noticePriority(a) - noticePriority(b)).map((row) => notificationItem(ctx, row)))]));
+    if (!visible.length) box.append(filter.value && rows.length ? emptyState({ title: 'Nenhum aviso deste tipo', text: 'Escolha outro tipo para ver os demais.', iconName: 'bell' }) : emptyState({ title: 'Nenhuma notificação', text: 'Você será avisado sobre aprovações, propostas, menções, prazos e renovações.', iconName: 'bell' }));
     markAll.disabled = !rows.some((row) => !row.read_at);
   };
   const load = async () => {

@@ -33,17 +33,20 @@ test('aviso de proposta abre a solicitação dela, e o comentário abre a conver
   assert.equal(href('comment', id(99)), '/finance/proposals.html');
 });
 
-async function notifications(missions) {
+let ASKED = [];
+async function notifications(missions, requests = () => Response.json([])) {
   process.env.SUPABASE_URL = 'https://supabase.example.invalid';
   process.env.SUPABASE_ANON_KEY = 'test-anon-key';
   const original = globalThis.fetch, reads = [];
   globalThis.fetch = async (url, options = {}) => {
     const { pathname, searchParams } = new URL(url), table = pathname.split('/').at(-1);
     if (table === 'fin_notifications') return Response.json([
-      { id: id(50), object_type: 'economic_mission', object_id: id(60), title: 'Missão econômica para decidir' },
-      { id: id(51), object_type: 'economic_mission', object_id: id(61), title: 'Missão econômica para decidir' },
-      { id: id(52), object_type: 'rfq', object_id: id(1), title: 'Proposta recebida' }]);
+      { id: id(50), object_type: 'economic_mission', object_id: id(60), title: 'Missão econômica para decidir', event_type: 'economic_mission_proposed' },
+      { id: id(51), object_type: 'economic_mission', object_id: id(61), title: 'Missão econômica para decidir', event_type: 'economic_mission_proposed' },
+      { id: id(52), object_type: 'rfq', object_id: id(1), title: 'Proposta recebida', event_type: 'proposal_received' },
+      ...ASKED]);
     if (table === 'fin_economic_missions') { reads.push({ filter: searchParams.get('id'), auth: options.headers?.authorization ?? options.headers?.Authorization }); return missions(); }
+    if (table === 'fin_approval_requests') { reads.push({ filter: searchParams.get('rfq_id'), auth: options.headers?.authorization ?? options.headers?.Authorization }); return requests(); }
     if (table === 'fin_organizations') return Response.json([{ id: id(7), kind: 'BUYER', legal_name: 'Compradora' }]);
     if (table === 'fin_members') return Response.json([{ user_id: id(9), role: 'admin', entity_scope: 'group', display_name: 'Ana' }]);
     return Response.json([]);
@@ -67,4 +70,20 @@ test('aviso de missão traz o objetivo lido com a permissão da pessoa; sem perm
   assert.equal(failed.status, 200);
   assert.equal(failed.rows.length, 3);
   assert.ok(failed.rows.every((row) => row.subject === undefined));
+});
+
+test('aviso que pede decisão diz quando ela já terminou; enquanto alguém espera, ou sem leitura, não diz nada', async () => {
+  ASKED = [70, 71, 72].map((n) => ({ id: id(n + 100), object_type: 'rfq', object_id: id(n), title: 'Aprovação solicitada', event_type: 'approval_requested' }));
+  try {
+    const missions = () => Response.json([{ id: id(60), objective: 'Revisar.', state: 'completed' }, { id: id(61), objective: 'Revisar.', state: 'proposed' }]);
+    const requests = () => Response.json([{ rfq_id: id(70), status: 'approved' }, { rfq_id: id(70), status: 'superseded' }, { rfq_id: id(71), status: 'pending' }, { rfq_id: id(71), status: 'rejected' }]);
+    const { rows, reads } = await notifications(missions, requests);
+    assert.deepEqual(rows.map((row) => row.settled), ['Concluída: tarefa criada e verificada', undefined, undefined, 'Aprovada', undefined, undefined]);
+    assert.deepEqual(reads.map((read) => read.auth), ['Bearer jwt-da-pessoa', 'Bearer jwt-da-pessoa']);
+    assert.equal(reads[1].filter, `in.(${id(70)},${id(71)},${id(72)})`);
+    const unread = await notifications(() => Response.json({ message: 'x' }, { status: 500 }), () => Response.json({ message: 'x' }, { status: 500 }));
+    assert.ok(unread.rows.every((row) => row.settled === undefined));
+    const cut = await notifications(missions, () => Response.json(Array.from({ length: 200 }, () => ({ rfq_id: id(70), status: 'approved' }))));
+    assert.equal(cut.rows[3].settled, undefined);
+  } finally { ASKED = []; }
 });

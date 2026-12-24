@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
 import { readFileSync } from 'node:fs';
 import { RENEWAL_TASK_TITLES, extractionTaskTitle, resolvesElsewhere, taskOwnerId, taskSource, inPlanOrder, groupPlanTasks } from '../../../lib/finance/task-source.mjs';
 import { MILESTONE_LABELS } from '../../../lib/finance/implementation.mjs';
 
 process.env.SUPABASE_URL = 'https://supabase.example.invalid';
 process.env.SUPABASE_ANON_KEY = 'test-anon-key';
-const { withTaskSources, filterTasksByOwner } = await import('../../../lib/api/domains/finance-tasks.mjs');
+const { withTaskSources, filterTasksByOwner, handleFinanceTasks } = await import('../../../lib/api/domains/finance-tasks.mjs');
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ORG = id(1);
@@ -46,6 +47,17 @@ async function reading(answer, run) {
   try { await run(sent); } finally { globalThis.fetch = original; }
 }
 const [ANA, RUI] = [id(70), id(71)];
+
+test('entrega de documento não vira medição: o verbo segue o tipo da obrigação', () => reading((url) => (
+  url.includes('/fin_obligation_periods') ? [{ id: id(4), task_id: id(11), obligation: { kind: 'reporting_covenant' } }, { id: id(5), task_id: id(12), obligation: { kind: 'financial_covenant' } }] : []
+), async (sent) => {
+  const [delivery, measure] = await withTaskSources('jwt-da-pessoa', ORG, [{ id: id(11), related_type: 'contract', status: 'open' }, { id: id(12), related_type: 'contract', status: 'open' }]);
+  assert.deepEqual([taskSource(delivery).label, taskSource({ ...delivery, status: 'done' }).label], ['Registrar a entrega', 'Ver a entrega']);
+  assert.equal(taskSource(measure).label, 'Registrar a medição');
+  // O radar reconhece a mesma origem nos dois casos.
+  assert.deepEqual([delivery.source.kind, measure.source.kind], ['covenant', 'covenant']);
+  assert.ok(sent.some((request) => request.url.includes('obligation:fin_obligations(owner_id,kind)')));
+}));
 
 test('origem é lida na organização, com o acesso de quem pede, e só para tarefa de contrato', () => reading((url) => (
   url.includes('/fin_implementation_milestones') ? [{ id: id(3), plan_id: id(2), position: 4, task_id: id(10) }] : url.includes('/fin_obligation_periods') ? [{ id: id(4), task_id: id(11) }] : []
@@ -138,4 +150,52 @@ test('o marco tem o mesmo nome no plano e na tarefa que o banco cria para ele', 
   const stored = Object.fromEntries([...sql.matchAll(/when '([a-z_]+)' then '([^']+)'/g)].map((match) => [match[1], match[2]]));
   // "collateral" e "guarantees" têm o mesmo rótulo no banco; o plano os distingue porque podem aparecer juntos.
   assert.deepEqual({ ...MILESTONE_LABELS, collateral: 'Garantias' }, stored);
+});
+
+// A trava vale na API, não só na tela: concluir pela lista diria que a medição, a evidência ou a revisão existe.
+async function patchTask(status, tables, extra = {}) {
+  const written = [];
+  let outcome;
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const parsed = new URL(String(url)), table = parsed.pathname.split('/').at(-1);
+    const reply = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (table === 'fin_organizations') return reply([{ id: ORG, kind: 'BUYER' }]);
+    if (table === 'fin_members') return reply([{ role: 'analyst' }]);
+    if (table === 'fin_tasks' && init.method === 'PATCH') { written.push(JSON.parse(init.body)); return reply([{ id: id(10) }]); }
+    if (table === 'fin_obligation_facts') { assert.deepEqual(JSON.parse(init.body), { p_period: id(4) }); return reply({ status: tables.facts }); }
+    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer jwt-da-pessoa');
+    assert.equal(parsed.searchParams.get('organization_id'), `eq.${ORG}`);
+    return reply(tables[table] ?? []);
+  };
+  const req = Object.assign(Readable.from([JSON.stringify({ organization_id: ORG, task_id: id(10), ...(status ? { status } : {}), ...extra })]), { method: 'PATCH', headers: { 'content-type': 'application/json' }, url: '/api/finance/tasks' });
+  const res = { statusCode: 200, setHeader() {}, end(text) { outcome = JSON.parse(text); } };
+  try { await handleFinanceTasks(req, res, { resource: 'tasks', token: 'jwt-da-pessoa', headers: {}, session: { user: { id: ANA } } }); }
+  catch (error) { outcome = { code: error.code, status: error.status }; }
+  finally { globalThis.fetch = original; }
+  return { outcome, written };
+}
+
+test('tarefa de covenant, marco ou performance só muda para o estado que o registro sustenta', async () => {
+  const milestone = (status, plan = 'in_progress') => ({ fin_implementation_milestones: [{ status, plan: { status: plan } }] });
+  const obligation = (facts) => ({ fin_obligation_periods: [{ id: id(4) }], facts });
+  const refused = [['done', milestone('planned')], ['cancelled', milestone('blocked')], ['open', milestone('completed')], ['done', obligation('awaiting_data')], ['done', obligation('under_review')],
+    ['done', obligation('non_compliant')], ['open', obligation('compliant')], ['cancelled', obligation('due_soon')], ['done', { fin_provider_performance_periods: [{ status: 'open' }] }]];
+  for (const [status, tables] of refused) {
+    const { outcome, written } = await patchTask(status, tables);
+    assert.deepEqual(outcome, { code: 'task_resolved_at_source', status: 409 }, `${status} ${JSON.stringify(tables)}`);
+    assert.deepEqual(written, []);
+  }
+  // Acerto de uma tarefa que ficou para trás do registro.
+  for (const [status, tables] of [['done', milestone('completed')], ['cancelled', milestone('planned', 'cancelled')], ['done', obligation('waived')], ['cancelled', obligation('not_applicable')], ['open', obligation('awaiting_data')], ['done', { fin_provider_performance_periods: [{ status: 'closed' }] }]]) {
+    const { outcome, written } = await patchTask(status, tables);
+    assert.equal(outcome.ok, true, `${status} ${JSON.stringify(tables)}`);
+    assert.deepEqual(written, [{ status }]);
+  }
+});
+
+test('tarefa sem registro de origem segue livre para concluir', async () => {
+  const { outcome, written } = await patchTask('done', {});
+  assert.equal(outcome.ok, true);
+  assert.deepEqual(written, [{ status: 'done' }]);
 });
