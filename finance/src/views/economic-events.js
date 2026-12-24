@@ -7,6 +7,7 @@ import { canPropose, investigationHref } from '../../../lib/finance/mission-stat
 import { el, formatDate, formatDateTime, icon, moneyIn, plural, textSpan, todayIso } from '../core.js';
 import { button, linkButton, mutedText, skeleton, tag, toast } from '../ui.js';
 import { contextPanel, contractLabel, definitionList, recordLink } from './context-panel.js';
+import { expectationBlock } from './market-expectations.js';
 
 export const EVENT_PARAM = 'acontecimento';
 const PARAM = EVENT_PARAM;
@@ -141,7 +142,7 @@ export function openEvent(ctx, event, { scope, structure, onChanged = () => {} }
   const dialog = contextPanel({
     title: eventHeadline(event), subtitle: [EVENT_STATE[event.state], event.kind === 'ipca' ? null : eventPeriod(event)].filter(Boolean).join(' · ') || null,
     sections: [
-      { title: 'O que aconteceu', testid: 'event-fact', body: happened(event) }, ...operations(ctx, event, structure), effect(event), covenants(ctx, event, structure),
+      { title: 'O que aconteceu', testid: 'event-fact', body: happened(event) }, event.after ? { title: 'O que o mercado espera', testid: 'event-expectation', body: expectationBlock(ctx, { scope, kind: event.kind }) } : null, ...operations(ctx, event, structure), effect(event), covenants(ctx, event, structure),
       { title: 'Seguimento', testid: 'event-follow', body: [follow, message] }
     ].filter(Boolean),
     actions: [scenario && event.exposure.direct.length ? linkButton('Comparar cenários', ctx.href(`/finance/economic-impact.html?entidade=${encodeURIComponent(entity)}&cenario=${scenario}#fatores`), { variant: 'ghost' }) : null,

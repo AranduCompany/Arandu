@@ -6,10 +6,12 @@ import { button, emptyState, errorState, field, linkButton, loading, mutedText, 
 import { renderBlock, basisTag } from './economic-blocks.js';
 import { paramFields } from './economic-param-form.js';
 import { combinedForm, renderCombined } from './economic-combined-scenario.js';
+import { readExpectations } from './market-expectations.js';
 import { SCENARIO_KINDS, isScenarioKind, scenarioApplicable, scenarioRefusalText } from '../../../lib/finance/economic-scenario-kinds.mjs';
 import { gapText } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { investigationHref } from '../../../lib/finance/mission-state.mjs';
 import { suggestedTitle } from '../../../lib/finance/saved-scenarios.mjs';
+import { expectationReason, expectationScenarios, surveyState } from '../../../lib/finance/market-expectation-copy.mjs';
 
 const SOURCE_SHOWN = 8;
 
@@ -29,7 +31,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
   const query = (s) => new URLSearchParams({ organization_id: ctx.organization.id, legal_entity_id: s.entity, as_of: s.asOf });
   const callout = (tone, text) => el('p', { class: `callout callout-${tone} compact` }, [icon(tone === 'warning' ? 'alert' : 'info', { size: 14 }), textSpan(text)]);
 
-  let painted = null, origin = null;
+  let painted = null, origin = null, wantsSurvey = false;
   /** Hipóteses de um cenário guardado de volta ao formulário. O que a pessoa já mudou aqui vale mais que o guardado. */
   function restore(controls, typed) {
     const left = new Set(Object.keys(origin.values));
@@ -73,6 +75,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
       if (control.tagName === 'SELECT' && control.selectedIndex < 0) control.value = '';
     }
     const message = el('p', { class: 'field-error', role: 'alert', hidden: true });
+    const survey = ['fx', 'ipca'].includes(kind) ? surveyFill(kind, controls) : null;
     const form = el('form', { class: 'impact-form', novalidate: 'novalidate', 'aria-label': `Cenário: ${spec.label}` }, [
       el('div', { class: 'impact-form-grid' }, fields.nodes), message,
       el('div', { class: 'form-actions' }, [button('Calcular cenário', { type: 'submit', iconName: 'arrowRight' })])
@@ -86,7 +89,28 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
       message.hidden = true;
       await calculate(kind, built.args, s);
     });
-    formSlot.replaceChildren(...[applicable === null && factors ? callout('warning', 'Não foi possível conferir os registros deste fator. O cálculo dirá se falta algo.') : null, ...restored, form].filter(Boolean));
+    formSlot.replaceChildren(...[applicable === null && factors ? callout('warning', 'Não foi possível conferir os registros deste fator. O cálculo dirá se falta algo.') : null, ...restored, survey ? el('div', { class: 'stack' }, [survey, form]) : form].filter(Boolean));
+  }
+
+  /** Preenche as hipóteses com a pesquisa Focus. Só a pedido, e a pessoa ainda calcula: até lá nada foi usado. */
+  function surveyFill(kind, controls) {
+    const note = el('div', { 'aria-live': 'polite', 'data-testid': 'survey-note' });
+    const fill = button('Usar expectativas do mercado', { variant: 'secondary', size: 'sm', iconName: 'layers', onClick: async () => {
+      const s = scope();
+      if (!s.entity || !s.asOf) { note.replaceChildren(callout('warning', 'Escolha a entidade e a data de corte acima.')); return; }
+      fill.disabled = true;
+      note.replaceChildren(loading('Lendo a pesquisa Focus…'));
+      try {
+        const read = await readExpectations(ctx, { organization_id: ctx.organization.id, legal_entity_id: s.entity, as_of: s.asOf }, kind);
+        const ready = expectationScenarios(read);
+        if (!ready) { note.replaceChildren(callout('warning', surveyState(read.survey_state) ?? expectationReason('trailing_missing'))); return; }
+        const values = new Map(ready.rows.flatMap((row, i) => Object.entries(row).map(([key, value]) => [`rows.${i}.${key}`, value])));
+        for (const control of controls) control.value = values.get(control.name) ?? '';
+        note.replaceChildren(callout('info', ready.about));
+      } catch (error) { note.replaceChildren(errorState({ title: 'As expectativas de mercado não puderam ser lidas', error, onRetry: () => fill.click() })); } finally { fill.disabled = false; }
+    } });
+    if (wantsSurvey) { wantsSurvey = false; queueMicrotask(() => fill.click()); }
+    return el('div', { class: 'stack' }, [el('div', { class: 'form-actions' }, fill), note]);
   }
 
   async function calculate(kind, args, s) {
@@ -179,9 +203,10 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
   paintForm();
   return {
     refresh, saveRow,
-    /** Link de outra tela (`?cenario=`): abre no tipo pedido, se ele existe. */
-    open(kind) {
+    /** Link de outra tela (`?cenario=`): abre no tipo pedido, se ele existe. Com `survey`, já traz as expectativas do mercado. */
+    open(kind, { survey = false } = {}) {
       if (!isScenarioKind(kind) || kind === 'liquidity') return;
+      wantsSurvey = survey;
       kindSelect.value = kind;
       paintForm();
     },

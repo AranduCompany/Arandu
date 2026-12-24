@@ -43,6 +43,8 @@ async function setup(page, { role = 'finance_manager', events = [fx(), ipca, sel
       if (broken.length) { broken.pop(); status = 502; data = { error: 'Fonte indisponível.' }; }
       else data = { ...impactTransmission({ event: events.find((event) => event.kind === kind), structure: structure().structure, covenants, plan: null, saved: [], renegotiations: [], missions: [], ...links }), superseded: false };
     }
+    // Sem pesquisa no período: as expectativas têm a suíte delas (finance-market-expectations).
+    if (path === 'economic-twin/expectations') { const kind = url.searchParams.get('event'); data = { kind, surveyed_kind: kind, as_of: '2026-12-24', survey_state: 'missing', survey: null, observed: null, result: null, if_confirmed: { status: 'not_calculated', reason: 'no_survey', stock: null, flow: null, operations: [] }, source }; }
     if (path === 'economic-investigations/from-indicator') { calls.opened.push(request.postDataJSON()); [status, data] = [409, { error: 'O indicador mudou. Recarregue.', code: 'economic_event_changed' }]; }
     await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(status < 300 ? { ok: true, ...data } : data) });
   });

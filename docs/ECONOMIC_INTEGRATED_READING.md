@@ -34,6 +34,19 @@ Em `GET /api/finance/economic-twin/market-series`, o parâmetro opcional `as_of`
 o histórico das séries 1, 11 e 432 sem consulta externa. Sem ele, consulta também a fonte
 atual. A idade da observação determina se está defasada.
 
+## Expectativas de mercado (Focus, ARA-50)
+
+`GET /api/finance/economic-twin/expectations?organization_id=&legal_entity_id=&event=fx|ipca|selic|cdi[&as_of=]`
+
+Fonte: API Olinda de Expectativas de Mercado do Banco Central (licença ODbL), lida sob pedido e sem gravação.
+- Dólar: média mensal, até 24 meses à frente. IPCA: 12 meses à frente, série suavizada, e a competência já publicada. Selic: por reunião.
+- `baseCalculo` 0, a do relatório Focus (projeções informadas nos 30 dias anteriores).
+- A pesquisa sai no primeiro dia útil da semana, com dados até a sexta anterior. No corte, só entra a que já tinha sido divulgada.
+- `result` compara o publicado com a última pesquisa anterior a ele. `if_confirmed` é hipótese (`expectation-impact-v1`): no dólar, cada
+  parcela dos próximos 12 meses à mediana do mês dela; no IPCA, a mediana de 12 meses no lugar do acumulado publicado.
+- O Focus não pesquisa o CDI: a rota mostra a Selic esperada como referência, sem converter e sem efeito.
+- Fonte fora do ar, resposta fora do pedido ou pesquisa com mais de 21 dias: `unread`, `missing` ou `stale`, sem valor.
+
 ## Entrada e definição
 
 - Organização (BUYER), entidade jurídica e data de corte (`as_of`, até hoje).

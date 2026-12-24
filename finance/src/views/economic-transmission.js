@@ -13,6 +13,7 @@ import { el, formatDate, icon, moneyIn, plural, textSpan } from '../core.js';
 import { button, errorState, linkButton, mutedText, skeleton, tag } from '../ui.js';
 import { definitionList, openOperation, recordLink } from './context-panel.js';
 import { EVENT_PARAM, happened, investigateAction } from './economic-events.js';
+import { expectationBlock } from './market-expectations.js';
 
 const STEP_PARAM = 'elo';
 const MARK = { done: 'check', partial: 'alert', missing: 'alert', hypothesis: 'info', unread: 'alert' };
@@ -146,8 +147,12 @@ export function transmissionPanel(ctx, { scope, data: twin, onPath, onEntity, en
   const small = (text) => mutedText(text, 'span');
   const num = (text) => el('strong', { class: 'num', text });
 
+  // Uma leitura por indicador: ir e voltar entre os elos não consulta a fonte de novo.
+  const surveys = new Map();
+  const expected = (kind) => { if (!surveys.has(kind)) surveys.set(kind, expectationBlock(ctx, { scope, kind })); return surveys.get(kind); };
+
   const CONTENT = {
-    event: (data) => (data.event.after ? happened(data.event) : [mutedText('Sem leitura da série, não há fato a mostrar.')]),
+    event: (data) => (data.event.after ? [...happened(data.event), el('h4', { text: 'O que o mercado espera' }), expected(data.event.kind)] : [mutedText('Sem leitura da série, não há fato a mostrar.')]),
     exposure: (data, direct, indirect) => [
       rowsOf(direct, (row) => ({ value: tag(...EVIDENCE[row.contract_basis] ?? ['Só no cadastro', 'warning']), below: [row.institution ? small(row.institution) : null] })),
       indirect.length ? mutedText('Relação indireta: estas operações seguem o CDI, que é outra série. Nenhum valor é atribuído a elas.') : null, rowsOf(indirect, (row) => ({ below: [row.institution ? small(row.institution) : null] })),

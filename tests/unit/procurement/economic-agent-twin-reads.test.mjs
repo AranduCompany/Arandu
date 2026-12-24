@@ -97,6 +97,33 @@ test('rastreio: Selic com dívida em CDI para na hipótese; indicador fora do ca
   assert.equal(none.data.effect.status, 'not_calculated');
 });
 
+test('expectativas: mediana do Focus com data e respondentes, efeito como hipótese; lida na hora, fora das investigações', async () => {
+  h.reset();
+  state.facilities.push(usd({ schedule_version: 1 }), usd({ id: '00000000-0000-4000-8000-0000000000fa', name: 'Dólar sem cronograma', schedule_version: null }));
+  state.balances.push({ facility_id: usd().id, organization_id: ORG, as_of: TODAY, recorded_at: `${TODAY}T00:00:01Z`, outstanding_amount: '100000.00' });
+  state.repayments = [{ facility_id: usd().id, organization_id: ORG, schedule_version: 1, due_on: shift(TODAY, 40), principal_amount: '30000.00', recorded_at: `${TODAY}T00:00:01Z` }];
+  state.stored = [dollar([[shift(TODAY, -31), '5.0000'], [shift(TODAY, -30), '5.0000'], [shift(TODAY, -1), '5.5000']])];
+  const { get_market_expectations: tool } = tools();
+  assert.equal(INVESTIGATION_TOOLS.reads.includes('get_market_expectations'), false, 'a etapa guardada é refeita e comparada: fonte viva não entra');
+  assert.ok(TOOL_LABEL.get_market_expectations);
+  const result = await tool.execute({ indicator: 'fx' });
+  assert.deepEqual([result.data.if_median_is_confirmed.installments_brl, result.data.if_median_is_confirmed.operations], ['3000.00', [{ operation: 'Financiamento em dólar', installments_brl: '3000.00' }]], '30.000,00 × (5,60 − 5,50)');
+  assert.equal(result.coverage, 'partial');
+  assert.ok(result.coverage_gaps.some((g) => /^Dólar sem cronograma: /.test(g)), JSON.stringify(result.coverage_gaps));
+  assert.deepEqual(result.sources.map((s) => s.basis), ['declared', 'simulated'], 'projeção de terceiros é declarada; o efeito é simulado; nada é observado');
+  assert.match(cells(result), /R\$\s5,60/);
+  assert.doesNotMatch(cells(result), /[0-9a-f]{8}-[0-9a-f]{4}|undefined|null|_/);
+  const cdi = await tool.execute({ indicator: 'cdi' });
+  assert.deepEqual([cdi.data.asked, cdi.data.indicator, cdi.data.if_median_is_confirmed.status], ['CDI', 'Meta Selic', 'not_calculated']);
+  assert.match(cells(cdi), /O Focus não pesquisa o CDI/);
+  state.focus = 'unavailable';
+  const unread = await tool.execute({ indicator: 'fx' });
+  assert.deepEqual([unread.coverage, unread.data.expected, unread.data.surveyed_on], ['unavailable', [], null]);
+  assert.ok(!cells(unread).includes('R$'), 'sem pesquisa, nenhum valor');
+  assert.equal(tool.schema.validate({ indicator: 'pib' }).success, false);
+  assert.equal(state.writes, 0);
+});
+
 test('qualidade: diz o que falta em cada operação e o que isso impede; corte passado não é provável', async () => {
   h.reset();
   state.facilities[2].rate_pct_year = null;
