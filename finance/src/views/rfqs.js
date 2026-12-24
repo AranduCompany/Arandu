@@ -1,7 +1,7 @@
 /* global __ARANDU_DEMO__ */
 // Lista operacional de solicitações e assistente de criação.
 
-import { desiredFromQuery, refinancingPrefill } from './refinancing-intake.js';
+import { desiredFromQuery, negotiationInCourse, refinancingContract, refinancingPrefill } from './refinancing-intake.js';
 import { PRODUCTS, PRODUCT_IDS, checkAcquiringShares } from '../../../lib/finance/product-fields.mjs';
 import { passportPrefill, SOURCE_LABELS } from '../../../lib/finance/passport.mjs';
 import { negotiationNextStep, ACTOR_LABEL } from '../../../lib/finance/negotiation-next-step.mjs';
@@ -273,9 +273,15 @@ async function loadRefinancing(ctx, facilityId, desired) {
     if (!facility) return null;
     const snapshot = (result.balances || []).filter((row) => row.facility_id === facility.id && row.outstanding_amount !== null && row.outstanding_amount !== undefined)
       .sort((a, b) => String(b.as_of).localeCompare(String(a.as_of)))[0];
-    return refinancingPrefill({ facility, outstanding: snapshot?.outstanding_amount ?? null, asOf: snapshot?.as_of ?? null, desired });
+    const contract = refinancingContract(facility, ctx.data.contracts);
+    // Só contrato já em renegociação pode ter processo aberto. Sem leitura, o servidor confere de novo ao criar.
+    const inCourse = contract?.status === 'renewing' ? await ctx.api(`contract-negotiations?contract_id=${encodeURIComponent(contract.id)}`).then((out) => negotiationInCourse(out.processes), () => null) : null;
+    return { ...refinancingPrefill({ facility, outstanding: snapshot?.outstanding_amount ?? null, asOf: snapshot?.as_of ?? null, desired }), contract, inCourse };
   } catch { return null; }
 }
+
+const inCourseNote = (ctx, { id, title = null }) => el('p', { class: 'callout callout-warning', role: 'status' }, [icon('alert'), el('span', {}, [
+  `O contrato desta operação já tem uma solicitação em andamento${title ? `: ${title}` : ', e ela não foi alterada'}. Continue por ela em vez de criar outra. `, el('a', { href: ctx.href(`/finance/rfq.html?id=${encodeURIComponent(id)}`), text: 'Abrir a solicitação' })])]);
 
 export async function newRfq(ctx) {
   ctx.header({ title: 'Nova solicitação', subtitle: 'Quatro etapas. O rascunho é salvo automaticamente enquanto você preenche.',
@@ -388,7 +394,7 @@ export async function newRfq(ctx) {
     if (passportUsed.size) {
       const stale = [...passportUsed.values()].filter((item) => item.freshness === 'stale').length;
       needStep.append(el('p', { class: `callout ${stale ? 'callout-warning' : 'callout-info'} passport-callout`, role: 'status' }, [icon(stale ? 'alert' : 'shield'), el('span', {}, [
-        `${passportUsed.size} ${passportUsed.size === 1 ? 'campo veio' : 'campos vieram'} do perfil financeiro. Revise antes de continuar: alterar aqui não muda o perfil, e a solicitação guarda uma fotografia do que foi usado.`,
+        `${passportUsed.size} ${passportUsed.size === 1 ? 'campo veio' : 'campos vieram'} do perfil financeiro. Revise antes de continuar: alterar aqui não muda o perfil, ${refinance?.contract ? 'e na solicitação ligada a um contrato os valores entram como informados, sem guardar de onde vieram' : 'e a solicitação guarda uma fotografia do que foi usado'}.`,
         stale ? ` ${stale} ${stale === 1 ? 'está desatualizado' : 'estão desatualizados'} no perfil.` : '',
         ' ', el('a', { href: ctx.href('/finance/passport.html'), text: 'Abrir o perfil' })
       ])]));
@@ -488,7 +494,7 @@ export async function newRfq(ctx) {
           const kept = String(data.demand[key]) === String(item.value);
           return textItem(`${spec.demandFields.find((entry) => entry.key === key)?.label || key}: ${kept ? 'mantido como no perfil' : 'alterado nesta solicitação'} (${SOURCE_LABELS[item.source] || item.source}${item.updated_at ? `, ${formatDate(item.updated_at)}` : ''}${item.freshness === 'stale' ? ', desatualizado' : ''}).`);
         })),
-        el('p', { class: 'small muted', text: 'A solicitação guarda esta fotografia. Mudanças futuras no perfil não alteram este processo.' })
+        el('p', { class: 'small muted', text: refinance?.contract ? 'Os valores ficam na solicitação como informados. Ligada a um contrato, ela não guarda a origem de cada campo; mudanças futuras no perfil não alteram este processo.' : 'A solicitação guarda esta fotografia. Mudanças futuras no perfil não alteram este processo.' })
       ]));
     }
     let blocked = false;
@@ -703,7 +709,14 @@ export async function newRfq(ctx) {
       const input = form.elements.namedItem(key);
       if (input) { input.value = String(value); input.dispatchEvent(new Event('field:sync')); }
     }
-    root.append(el('p', { class: 'callout callout-info', dataset: { refinanceFacility: refinance.internal.facility_id } }, [icon('info'), textSpan(`Pré-preenchido a partir da operação “${refinance.internal.name}” do portfólio. As instituições convidadas não veem o nome da operação nem a instituição atual. ${refinance.internal.amount_source ? 'O valor é o último saldo registrado; ' : 'Informe o valor desejado; '}prazo, carência e garantias ficam para você definir.`)]));
+    const { contract, inCourse, internal } = refinance;
+    const amount = { desired: 'O valor é o da simulação; ', outstanding_snapshot: 'O valor é o último saldo registrado; ' }[internal.amount_source] ?? 'Informe o valor desejado; ';
+    root.append(el('p', { class: 'callout callout-info', dataset: { refinanceFacility: internal.facility_id } }, [icon('info'), textSpan(`Pré-preenchido a partir da operação “${internal.name}” do portfólio. As instituições convidadas não veem o nome da operação nem a instituição atual. ${amount}prazo, carência e garantias ficam para você definir. ${contract
+      ? 'A solicitação fica ligada ao contrato desta operação, que aparece ao lado das propostas na comparação.' : 'Sem contrato de crédito vigente registrado, a solicitação não guarda a ligação com a operação.'}`)]));
+    if (inCourse) root.append(inCourseNote(ctx, inCourse));
+    // Quem enxerga o processo é a empresa do contrato de origem.
+    const entity = contract && entityWrap?.querySelector('select');
+    if (entity && [...entity.options].some((option) => option.value === (contract.legal_entity_id ?? ''))) { entity.value = contract.legal_entity_id ?? ''; entity.disabled = true; }
   }
   ctx.api(`rfq-editor?organization_id=${ctx.orgId}`).then(({ draft }) => {
     editorRevision = draft?.revision ?? 0;
@@ -766,10 +779,18 @@ export async function newRfq(ctx) {
       clearTimeout(timer);
       if (pending) await pending.catch(() => {});
       const entityId = entityWrap?.querySelector('select')?.value || null;
-      const body = { organization_id: ctx.organization.id, ...payload(), ...(entityId ? { legal_entity_id: entityId } : {}) };
+      const body = { organization_id: ctx.organization.id, ...payload(), ...(entityId ? { legal_entity_id: entityId } : {}), ...(refinance?.contract ? { origin_facility_id: refinance.internal.facility_id } : {}) };
       const key = requestKey(JSON.stringify(body));
       const result = await ctx.send('rfqs', { ...body, ...(key ? { request_key: key } : {}) });
       forgetRequestKey();
+      if (result.in_progress) {
+        // Outra pessoa abriu a renegociação enquanto esta preenchia: nada foi sobrescrito, e o texto fica na tela e no rascunho.
+        const note = inCourseNote(ctx, { id: result.id });
+        errorSummary.after(note);
+        note.scrollIntoView({ block: 'center' });
+        submit.querySelector('.btn-label').textContent = 'Criar solicitação';
+        return;
+      }
       if (editorRevision) await ctx.send('rfq-editor', { organization_id: ctx.organization.id, expected_revision: editorRevision }, 'DELETE').catch(() => {});
       dirty = false;
       toast(result.replayed

@@ -2,7 +2,7 @@
 // a pessoa declarar, o saldo mês a mês. Recebimentos e gastos de um mês entram à parte. O servidor calcula tudo com o motor de
 // liquidez; a tela só desenha. Calcular não grava e um saldo negativo não prova necessidade de captação.
 import { el, icon, formatDate, plural, textSpan } from '../core.js';
-import { button, card, errorState, field, iconButton, linkButton, loading, mutedText, onSubmit, tag } from '../ui.js';
+import { button, card, errorState, field, iconButton, linkButton, loading, mutedText, tag } from '../ui.js';
 import { basisTag, renderBlock } from './economic-blocks.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { displayPeriod } from '../../../lib/finance/display-period.mjs';
@@ -106,7 +106,8 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
       offers, fold('Comparar com outra taxa', Boolean(saved.cdi_shock_pp), shock),
       message, el('div', { class: 'form-actions' }, [button('Calcular o saldo', { type: 'submit', variant: 'primary', iconName: 'arrowRight' })])
     ]);
-    onSubmit(form, async (event) => {
+    // Calcular não grava: mudar uma premissa e calcular de novo vale na hora, sem esperar a conta anterior (`turn` descarta a velha).
+    form.addEventListener('submit', async (event) => {
       event.preventDefault();
       await calculate({ message });
       // Em uma coluna só, o plano fica abaixo do formulário: a tela desce até ele.
@@ -268,13 +269,22 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
   return {
     refresh,
     /** Propostas vindas da comparação, já marcadas no formulário. */
-    study(ids) {
+    study(ids, settles = '') {
       const s = scope();
       if (!s.entity || !s.asOf) return;
       entity = s.entity; asOf = s.asOf; noInterest = [];
       out.replaceChildren();
-      paintForm({}, { ids, received_on: '', facility_id: '', amount: '' });
-      calculate();
+      paintForm({}, { ids, received_on: '', facility_id: settles, amount: '' });
+      if (!settles) { calculate(); return; }
+      // O valor de quitação é do banco: a tela pede, e só usa o saldo registrado se a pessoa mandar.
+      const mine = study;
+      study.open().then(() => {
+        if (mine !== study) return;
+        const operation = study.settled();
+        if (!operation) { calculate(); return; }
+        out.replaceChildren(callout('info', `Falta o valor para quitar ${operation.name}. Informe o que o banco cobra em “Valor para quitar” ou use o saldo registrado como hipótese.`));
+        study.focusAmount();
+      });
     },
     /** Cenário guardado de volta às premissas, recalculado com os registros de hoje. */
     reopen(saved) {

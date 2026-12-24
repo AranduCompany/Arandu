@@ -8,6 +8,7 @@ import { comparisonMatrix, weightsPanel } from '../shared/comparison.js';
 import { exportProcess } from './export.js';
 import { lazyDetails } from '../shared/lazy.js';
 import { exposureEffectPanel } from './exposure-effect.js';
+import { currentOperationCard } from '../shared/current-operation.js';
 import { scenarioProposalsFor } from '../../../../lib/finance/credit-scenario.mjs';
 import { buildComparison, applyUserWeights } from '../../../../lib/finance/comparison.mjs';
 
@@ -53,6 +54,8 @@ export function comparisonTab(ctx, rfq, decision = null, { approvals = [], contr
       `Coleta em andamento: ${answered} de ${invited.size} ${invited.size === 1 ? 'instituição convidada enviou' : 'instituições convidadas enviaram'} proposta. Respostas ainda podem chegar ou ganhar nova versão até o encerramento da coleta${answered === 1 ? '; com uma só proposta não há comparação lado a lado' : ''}.` })]));
   }
   if (boards) wrap.append(boards.readinessSection(ctx, rfq));
+  // Refinanciamento: o que a empresa tem hoje fica logo acima do que recebeu.
+  if (rfq.product === 'credit' && !(__ARANDU_DEMO__ && ctx.mode === 'demo')) wrap.append(currentOperationCard(ctx, rfq, scenarioProposalsFor(rfq)));
   wrap.append(matrix);
   // Crédito com duas ou mais propostas: as condições sob o mesmo valor e prazo.
   // Propostas do portal e externas decidíveis, com origin e currency preservados.

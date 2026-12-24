@@ -1,5 +1,5 @@
 // Cadastro da Carteira: operação, saldo, cronograma e garantia. Carregado só quando a pessoa vai gravar algo.
-import { el, enumLabel, todayIso } from '../core.js';
+import { el, enumLabel, formatDate, todayIso } from '../core.js';
 import { button, linkButton, field, drawer, toast, emptyState, mutedText, toastError } from '../ui.js';
 import { FACILITY_KINDS, GUARANTEE_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { INDEXERS, AMORTIZATION, CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
@@ -128,6 +128,37 @@ export function balanceForm(ctx, facility) {
     if (!outstanding.value && !used.value) { toast('Informe saldo devedor ou uso do limite.', 'error'); return false; }
     await ctx.send('facility-balances', { facility_id: facility.id, as_of: asOf.value, outstanding_amount: outstanding.value || null, used_limit_amount: used.value || null, source: source.value, source_reference: reference.value || null });
     saved(ctx, 'Fotografia de saldo registrada.', facility.id);
+    ctx.reload();
+    return true;
+  } });
+}
+
+/**
+ * Quitação ou fim de uma operação: a última fotografia com saldo zero, na data informada, e a operação sai das ativas. O que já
+ * foi registrado fica no histórico. Nada é pago por aqui.
+ */
+export function settleForm(ctx, { facility, last = null }) {
+  const on = el('input', { type: 'date', name: 'settled_on', required: true, max: todayIso(), value: todayIso() });
+  if (last?.as_of) on.min = last.as_of;
+  const source = select('source', [['statement', SOURCES.statement], ['declared', SOURCES.declared]], 'statement');
+  const reference = el('input', { name: 'source_reference', maxlength: '300', required: true, placeholder: 'Ex.: termo de quitação, comprovante' });
+  const form = el('form', { class: 'field-grid', id: 'settle-form', novalidate: true }, [
+    field({ label: 'Data da quitação', control: on, required: true, hint: last?.as_of ? `A partir do último saldo registrado, em ${formatDate(last.as_of)}.` : null }), field({ label: 'Origem', control: source }),
+    field({ label: 'Referência', control: reference, required: true }),
+    el('p', { class: 'muted small span-2', text: 'Registra saldo zero nesta data e tira a operação das ativas: ela sai do saldo, do calendário e dos cenários. O histórico fica. O pagamento da quitação é registrado à parte, em Pagamentos da operação.' })]);
+  let zeroed = null;
+  return submitDrawer({ title: `Encerrar ${facility.name}`, form, label: 'Encerrar operação', onSubmit: async () => {
+    if (!on.value || on.value > todayIso() || (on.min && on.value < on.min)) { toast('Informe a data da quitação, até hoje e não antes do último saldo.', 'error'); return false; }
+    if (reference.value.trim().length < 3) { toast('Informe a referência da quitação.', 'error'); return false; }
+    // São dois registros. Se o segundo falhar, tentar de novo não repete a fotografia.
+    if (zeroed !== on.value) {
+      await ctx.send('facility-balances', { facility_id: facility.id, as_of: on.value, outstanding_amount: 0, used_limit_amount: facility.approved_limit === null || facility.approved_limit === undefined ? null : 0, source: source.value, source_reference: reference.value.trim() });
+      zeroed = on.value;
+    }
+    try { await ctx.send('facilities', { organization_id: ctx.organization.id, facility_id: facility.id, status: 'matured' }); } catch (error) {
+      throw Object.assign(new Error(`O saldo zero foi registrado, mas a operação continua ativa. ${error.message || 'Tente de novo.'}`), { status: error.status });
+    }
+    saved(ctx, 'Operação encerrada.', facility.id);
     ctx.reload();
     return true;
   } });

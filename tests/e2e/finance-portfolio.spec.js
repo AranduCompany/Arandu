@@ -476,6 +476,49 @@ test('painel da operação: registro, parcelas, histórico e ações do papel, c
   await expect.poll(() => calls.find((c) => c.path === 'facilities/confirm')?.body).toMatchObject({ facility_id: '00000000-0000-4000-8000-0000000000f3' });
 });
 
+test('encerrar operação: saldo zero com data e referência, depois sai das ativas; falha no meio não repete a fotografia', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-10-05T15:00:00Z'));
+  const calls = await mockSession(page, 'analyst', { portfolio: THREE });
+  let fail = true;
+  await page.route('**/api/finance/facilities', async (route) => {
+    calls.push({ path: 'facilities', method: 'POST', body: route.request().postDataJSON() });
+    await route.fulfill(fail ? { status: 503, json: { ok: false, error: 'Serviço indisponível.' } } : { json: { ok: true, id: FACILITY } });
+    fail = false;
+  });
+  await page.goto('/finance/portfolio.html');
+  await page.getByRole('button', { name: 'Conta garantida', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Conta garantida' }).getByRole('button', { name: 'Encerrar operação' }).click();
+  const form = page.getByRole('dialog', { name: 'Encerrar Conta garantida' });
+  await expect(form).toContainText('O histórico fica.');
+  await expect(form.getByLabel(/^Data da quitação/)).toHaveAttribute('min', '2026-09-30');
+  await expect(form.getByLabel(/^Data da quitação/)).toHaveAttribute('max', '2026-10-05');
+  await form.getByRole('button', { name: 'Encerrar operação' }).click();
+  await expect(page.getByText('Informe a referência da quitação.')).toBeVisible();
+  await form.getByLabel(/^Referência/).fill('Termo de quitação 77');
+  await form.getByRole('button', { name: 'Encerrar operação' }).click();
+  await expect(page.getByText(/O saldo zero foi registrado, mas a operação continua ativa/)).toBeVisible();
+  await form.getByRole('button', { name: 'Encerrar operação' }).click();
+  await expect(form).toBeHidden();
+  const sent = calls.filter((call) => call.method === 'POST' && ['facility-balances', 'facilities'].includes(call.path));
+  expect(sent.map((call) => call.path)).toEqual(['facility-balances', 'facilities', 'facilities']);
+  expect(sent[0].body).toEqual({ facility_id: FACILITY, as_of: '2026-10-05', outstanding_amount: 0, used_limit_amount: 0, source: 'statement', source_reference: 'Termo de quitação 77' });
+  expect(sent[2].body).toEqual({ organization_id: ORG, facility_id: FACILITY, status: 'matured' });
+});
+
+test('operação encerrada: o painel diz e deixa reabrir com confirmação', async ({ page }) => {
+  const closed = { ...THREE, facilities: THREE.facilities.map((row) => (row.id === FACILITY ? { ...row, status: 'matured' } : row)) };
+  const calls = await mockSession(page, 'finance_manager', { portfolio: closed });
+  await page.goto(`/finance/portfolio.html#facility-${FACILITY}`);
+  await page.getByRole('button', { name: 'Conta garantida', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Conta garantida' });
+  await expect(panel).toContainText('Encerrada por engano?');
+  await expect(panel.getByRole('button', { name: 'Encerrar operação' })).toHaveCount(0);
+  await expect(panel.getByRole('link', { name: 'Preparar refinanciamento' })).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Reabrir operação' }).click();
+  await page.getByRole('button', { name: 'Reabrir', exact: true }).click();
+  await expect.poll(() => calls.find((call) => call.path === 'facilities' && call.method === 'POST')?.body).toEqual({ organization_id: ORG, facility_id: FACILITY, status: 'active' });
+});
+
 test('painel da operação: quem só lê não vê ação de registro', async ({ page }) => {
   await mockSession(page, 'viewer', { portfolio: THREE });
   await page.goto('/finance/portfolio.html');
@@ -485,6 +528,7 @@ test('painel da operação: quem só lê não vê ação de registro', async ({ 
   await expect(panel).toContainText('Limite aprovado');
   await expect(panel.getByRole('button', { name: /Registrar|Confirmar|Editar|cronograma/ })).toHaveCount(0);
   await expect(panel.getByRole('link', { name: 'Preparar refinanciamento' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Encerrar operação' })).toHaveCount(0);
 });
 
 test('horizonte e variação releem só o que muda: aba e valores digitados ficam', async ({ page }) => {

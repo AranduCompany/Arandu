@@ -97,7 +97,9 @@ export function openContract(ctx, contract, { initialDetail = null } = {}) {
     const effective = detail.effective;
     const sections = [contractSummaryCard(ctx, detail, {
       onStructureTerms: () => termsForm(current, effective?.terms || {}),
-      onAmendment: () => amendmentForm(current, effective?.terms || {}) })];
+      onAmendment: () => amendmentForm(current, effective?.terms || {}),
+      // O sandbox legado não tem a transição de contrato.
+      onClose: __ARANDU_DEMO__ && ctx.mode === 'demo' ? null : () => import('./contract-center/close-contract.js').then((m) => m.closeContract(ctx, current, { onClosed: () => { load(); ctx.reload?.(); } })).catch(toastError) })];
     // The legacy browser sandbox does not implement contextual task writes.
     if (!(__ARANDU_DEMO__ && ctx.mode === 'demo')) {
       const label = current.title || current.provider_name || 'Contrato';

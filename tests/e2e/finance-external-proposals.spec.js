@@ -13,9 +13,10 @@ const record = (over = {}) => ({ id: X1, organization_id: ORG, rfq_id: RFQ, prov
   rfq_revision: 1, rfq_revision_matches: true, recorded_by: 'u1', recorded_at: '2026-10-20T12:00:00Z', document_id: null, document_version: null, document_state: 'not_presented', document_available: false,
   origin: 'buyer_recorded_external', decision_allowed: false, ...over });
 
-async function setup(page, { role = 'admin', list = 'ok', rows = [record()], conflict = false, flow = false, uncertain = false } = {}) {
+async function setup(page, { role = 'admin', list = 'ok', rows = [record()], conflict = false, flow = false, uncertain = false, signed = false, status = rfq.status } = {}) {
   const calls = [];
-  let decided=false,linked=false;
+  let decided=signed,linked=false,imported=null;
+  const signedId='00000000-0000-4000-8000-000000000903';
   const decisionId='00000000-0000-4000-8000-000000000901',contractId='00000000-0000-4000-8000-000000000902';
   await page.route('**/api/finance/**', async (route) => {
     const req = route.request(); const u = new URL(req.url()); const path = u.pathname.replace('/api/finance/', '');
@@ -25,10 +26,12 @@ async function setup(page, { role = 'admin', list = 'ok', rows = [record()], con
     if(flow && path==='approval-policies/preview') return json({ok:true,evaluation:{engine:'legacy',approval_required:false,stages:[],requirements:{},blockers:[]}});
     if(flow && path==='external-proposals/decision') {decided=true;return uncertain?json({ok:false,error:'Resultado desconhecido.',code:'upstream_unavailable'},503):json({ok:true,id:decisionId,replayed:false},201);}
     if(flow && path==='external-proposals/result') return json({ok:true,state:decided?'confirmed':'unconfirmed',id:decided?decisionId:null});
+    if(flow && path==='contract-import') {imported=calls.at(-1).body;return json({ok:true,id:signedId,replayed:false},201);}
+    if(signed && path==='external-proposals/contracts') return json({ok:true,rows:imported?[{id:signedId,title:imported.title,current_version:1,starts_on:imported.starts_on,ends_on:imported.ends_on,currency:'BRL'}]:[],page:{has_more:false}});
     if(flow && path==='external-proposals/contracts') return json({ok:true,rows:[{id:contractId,title:'Contrato registrado DEMO',current_version:1,starts_on:'2026-01-01',ends_on:'2028-01-01',currency:'BRL'}],page:{has_more:false}});
     if(flow && path==='external-proposals/contract') {linked=true;return json({ok:true,id:contractId,replayed:false},201);}
     if (path === 'organizations') return json({ ok: true, rows: [{ id: ORG, kind: 'BUYER', legal_name: 'Grupo teste' }] });
-    if (path === 'overview') return json({ ok: true, organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo teste' }, providers: [{ id: P1, name: 'Banco Exemplo', status: 'active' }], contracts: [], rfqs: [rfq], tasks: [] });
+    if (path === 'overview') return json({ ok: true, organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo teste' }, providers: [{ id: P1, name: 'Banco Exemplo', status: 'active' }], contracts: [], rfqs: [{ ...rfq, status }], tasks: [] });
     if (path === 'members') return json({ ok: true, rows: [{ user_id: 'u1', role, display_name: 'Ana Tesouraria' }], viewer_id: 'u1' });
     if (path === 'entities') return json({ ok: true, rows: [], scope: 'group', can_admin: role === 'admin' });
     if (path === 'external-proposals' && req.method() === 'GET') {
@@ -70,6 +73,54 @@ test('fonte externa: decisão interna, confirmação persistida e vínculo contr
   await expect(page.getByRole('link',{name:'Abrir ciclo de vida do contrato'})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
   await page.screenshot({path:`reports/external-decision-${testInfo.project.name}.png`,fullPage:true});
+});
+
+test('decisão externa: o contrato assinado é registrado sem sair da decisão e volta escolhido para o vínculo',async({page})=>{
+  const calls=await setup(page,{flow:true,signed:true,rows:[record({terms:{offered_amount:400000,interest_rate_month:1.6,term_months:24},state:'reviewed',decision_allowed:true,currency:'BRL',reviewed_by:'u1'})]});
+  await page.goto(`/finance/rfq.html?id=${RFQ}#decisao`);
+  await expect(page.getByText(/Registre o contrato assinado para vincular/)).toBeVisible();
+  await page.getByRole('button',{name:'Registrar o contrato assinado'}).click();
+  const sheet=page.getByRole('dialog',{name:'Registrar o contrato assinado'});
+  // O que a decisão já define não é escolhido de novo.
+  await expect(sheet.getByLabel(/^Instituição financeira/)).toHaveValue(P1);
+  await expect(sheet.getByLabel(/^Instituição financeira/)).toBeDisabled();
+  await expect(sheet.getByLabel(/^Categoria/)).toHaveValue('credit');
+  await sheet.getByLabel(/^Título/).fill('Capital de giro assinado');
+  // As condições escolhidas entram nos termos com um clique; o que a pessoa já digitou fica.
+  await expect(sheet.getByRole('region',{name:'Condições da proposta escolhida'})).toContainText('Banco Exemplo, versão 1');
+  await sheet.getByText('Termos estruturados (opcional agora, versão 1)').click();
+  await sheet.getByLabel(/^Taxa \(% a\.m\.\)/).fill('1.55');
+  await sheet.getByRole('button',{name:'Preencher os termos com estas condições'}).click();
+  await expect(sheet.getByLabel(/^Valor principal contratado/)).toHaveValue('400000');
+  await expect(sheet.getByLabel(/^Taxa \(% a\.m\.\)/)).toHaveValue('1.55');
+  await expect(sheet.getByText(/1 campo que você já tinha digitado ficou como estava/)).toBeVisible();
+  await sheet.getByLabel(/^Início/).fill('2027-01-31');
+  await expect(sheet.getByLabel(/^Fim/)).toHaveValue('2029-01-31');
+  // Fim diferente do prazo aprovado: a pessoa sabe antes de gravar que o vínculo não vai passar.
+  await sheet.getByLabel(/^Fim/).fill('2028-01-31');
+  await expect(sheet.getByText(/prazo de 24 meses, que nesse início terminaria em 31 de jan de 2029/)).toBeVisible();
+  await sheet.getByLabel(/^Fim/).fill('2029-01-30');
+  await expect(sheet.getByText(/prazo de 24 meses, que nesse início/)).toBeHidden();
+  await sheet.getByLabel(/^Aviso prévio/).fill('60');
+  await sheet.getByRole('button',{name:'Revisar registro'}).click();
+  await sheet.getByRole('button',{name:'Confirmar registro'}).click();
+  await expect(page.getByRole('combobox',{name:/Contrato registrado/})).toHaveValue('00000000-0000-4000-8000-000000000903');
+  expect(calls.find(c=>c.path==='contract-import').body).toMatchObject({product:'credit',provider_id:P1,starts_on:'2027-01-31',ends_on:'2029-01-30',renewal_notice_days:60,terms:{principal_amount:400000,rate_pct_month:1.55}});
+  // Registrar não vincula: a confirmação continua sendo da pessoa.
+  expect(calls.some(c=>c.path==='external-proposals/contract')).toBe(false);
+  const confirmed=page.getByRole('checkbox',{name:/Conferi o registro/});
+  await expect(confirmed).toBeFocused();await expect(confirmed).not.toBeChecked();
+  await confirmed.check();await page.getByRole('button',{name:'Confirmar vínculo ao registro contratual'}).click();
+  await expect.poll(()=>calls.find(c=>c.path==='external-proposals/contract')?.body).toMatchObject({contract_id:'00000000-0000-4000-8000-000000000903',confirmed_contract_record:true});
+});
+
+test('sem convite e com proposta externa conferida, o próximo passo é comparar, não esperar resposta',async({page})=>{
+  await setup(page,{status:'open',rows:[record({state:'reviewed',decision_allowed:true,currency:'BRL',reviewed_by:'u1'})]});
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  const next=page.getByRole('region',{name:'Próximo passo'});
+  await expect(next).toContainText('Compare a proposta registrada');
+  await expect(next).not.toContainText('Você será avisado quando uma proposta chegar');
+  await expect(next.getByRole('link',{name:'Ver comparação'})).toHaveAttribute('href','#comparacao');
 });
 
 test('resposta perdida: consulta a decisão sem um segundo comando cego',async({page})=>{

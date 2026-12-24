@@ -653,7 +653,9 @@ export async function economicImpact(ctx) {
   if (wantedOperation && uuid.test(wantedOperation) && entitySelect.value === wantedEntity) alternatives.open(wantedOperation.toLowerCase());
   // Propostas da comparação, para ver o caixa com cada uma.
   const wantedProposals = (entry.get('propostas') ?? '').split(',').filter((id) => uuid.test(id)).slice(0, 3).map((id) => id.toLowerCase());
-  if (wantedProposals.length && entitySelect.value) liquidity.study(wantedProposals);
+  // `quita`: a operação que o refinanciamento substitui, já escolhida no estudo.
+  const settled = entry.get('quita');
+  if (wantedProposals.length && entitySelect.value) liquidity.study(wantedProposals, settled && uuid.test(settled) && entitySelect.value === wantedEntity ? settled.toLowerCase() : '');
   // Volta de uma investigação: as hipóteses dela já no formulário.
   const wantedSaved = entry.get('reabrir');
   if (wantedSaved && uuid.test(wantedSaved) && entitySelect.value === wantedEntity) {

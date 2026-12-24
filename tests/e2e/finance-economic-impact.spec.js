@@ -772,6 +772,62 @@ test('liquidez com propostas: chegar pela comparação já traz as propostas mar
   expect(calls.at(-1).body.args.funding.settles).toEqual({facility_id:FAC,amount_brl:410000});
 });
 
+test('liquidez com propostas: chegar de um refinanciamento já escolhe a operação a quitar e espera o valor',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  const calls=await factorSetup(page,{answer:liquidityAnswer});
+  await offersRoute(page);
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&propostas=${OFFERS[0].id}&quita=${FAC}`);
+  const form=page.getByRole('form',{name:'Premissas de liquidez'});
+  await expect(form.getByLabel('Quita uma operação atual?')).toHaveValue(FAC);
+  await expect(page.getByTestId('liquidity-result')).toContainText('Falta o valor para quitar Giro sintético CDI.');
+  await expect(form.getByLabel('Valor para quitar (R$)')).toBeFocused();
+  // Sem o valor não há conta: a dívida entraria duas vezes.
+  expect(calls.filter(c=>c.body?.args?.funding)).toHaveLength(0);
+  await form.getByRole('button',{name:'Usar o saldo registrado'}).click();
+  await expect(form.getByLabel('Valor para quitar (R$)')).toHaveValue('400.000,00');
+  await expect.poll(()=>calls.at(-1)?.body?.args?.funding?.settles).toEqual({facility_id:FAC,amount_brl:400000});
+  await expect(form.getByRole('button',{name:'Usar o saldo registrado'})).toBeHidden();
+});
+
+test('liquidez com propostas: a data sugerida fica antes do vencimento da operação a quitar, e data tarde demais é explicada',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  await factorSetup(page,{answer:liquidityAnswer});
+  await page.route('**/api/finance/economic-scenarios/proposals?**',route=>route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,proposals:OFFERS,truncated:false,
+    operations:[{facility_id:FAC,name:'Ponte sintética',outstanding:'400000.00',balance_as_of:'2026-06-30',maturity_on:'2026-07-20'}]})}));
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&propostas=${OFFERS[0].id}&quita=${FAC}`);
+  const form=page.getByRole('form',{name:'Premissas de liquidez'}), on=form.getByLabel(/^Crédito entra em/);
+  await expect(on).toHaveValue('2026-07-19');
+  await expect(form.getByText(/seria paga duas vezes/)).toBeHidden();
+  await on.fill('2026-07-20');
+  await expect(form.getByText(/Ponte sintética vence em 20 de jul de 2026.*seria paga duas vezes/)).toBeVisible();
+  // Data escolhida pela pessoa não muda sozinha quando ela troca a operação.
+  await form.getByLabel('Quita uma operação atual?').selectOption('');
+  await expect(form.getByText(/seria paga duas vezes/)).toBeHidden();
+  await expect(on).toHaveValue('2026-07-20');
+});
+
+test('liquidez: premissa mudada durante o cálculo recalcula na hora e a resposta velha não volta para a tela',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  await factorSetup(page,{answer:liquidityAnswer});
+  await offersRoute(page);
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&propostas=${OFFERS[0].id}`);
+  const form=page.getByRole('form',{name:'Premissas de liquidez'}), sent=[]; let release;
+  await expect(page.getByTestId('liquidity-result').locator('.liq-card').first()).toBeVisible();
+  const held=new Promise(resolve=>{release=resolve;});
+  await page.route('**/api/finance/economic-scenarios/compare?**',async route=>{const body=route.request().postDataJSON();sent.push(body.args.funding.received_on);if(sent.length===1)await held;await route.fallback();});
+  await form.getByLabel(/^Crédito entra em/).fill('2026-08-10');
+  await form.getByRole('button',{name:'Calcular o saldo'}).click();
+  await expect.poll(()=>sent.length).toBe(1);
+  await form.getByLabel(/^Crédito entra em/).fill('2026-09-10');
+  await form.getByRole('button',{name:'Calcular o saldo'}).click();
+  await expect.poll(()=>sent).toEqual(['2026-08-10','2026-09-10']);
+  await expect(page.getByTestId('liquidity-result')).not.toHaveAttribute('aria-busy','true');
+  const shown=await page.getByTestId('liquidity-result').innerHTML();
+  release();
+  await page.waitForTimeout(300);
+  expect(await page.getByTestId('liquidity-result').innerHTML()).toBe(shown);
+});
+
 test('liquidez com propostas: trocar de empresa leva as propostas dela, zera o caixa e diz quando uma sai do estudo',async({page})=>{
   await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
   const OTHER='00000000-0000-4000-8000-0000000000ee';

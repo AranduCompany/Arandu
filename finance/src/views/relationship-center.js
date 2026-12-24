@@ -82,7 +82,7 @@ export function relationshipWorkItems({ contracts = [], rfqs = [], tasks = [], m
     if (!renewalStage(contract).noticeKnown) {
       const ended = renewalStage(contract).stage === 'expired';
       items.push({ ...base, id: `c-${contract.id}`, situation: ended ? 'expired' : 'no_notice', title: name, due: ended ? contract.ends_on : null,
-        detail: ended ? `Término em ${formatDate(contract.ends_on)}; ainda registrado como vigente. Atualize o status ou registre a renovação.`
+        detail: ended ? `Término em ${formatDate(contract.ends_on)}; ainda registrado como vigente. Abra o contrato para encerrá-lo ou registrar a renovação.`
           : `Término em ${formatDate(contract.ends_on)}. Aviso prévio não registrado: a data-limite para avisar a não renovação é desconhecida. Confira no documento e registre um aditivo.` });
       continue;
     }
@@ -91,7 +91,7 @@ export function relationshipWorkItems({ contracts = [], rfqs = [], tasks = [], m
     const situation = stage.stage === 'expired' ? 'expired' : stage.stage === 'past_notice' ? 'past_notice' : contract.status === 'renewing' ? 'renewing' : stage.stage === 'window' ? 'window' : null;
     if (!situation) continue;
     const detail = {
-      expired: `Término em ${formatDate(contract.ends_on)}; ainda registrado como vigente. Atualize o status ou registre a renovação.`,
+      expired: `Término em ${formatDate(contract.ends_on)}; ainda registrado como vigente. Abra o contrato para encerrá-lo ou registrar a renovação.`,
       past_notice: `Marco de aviso em ${formatDate(stage.deadline)} (${notice}). Término em ${formatDate(contract.ends_on)}.`,
       renewing: `Contrato em renovação; término em ${formatDate(contract.ends_on)}. Compare as propostas antes do marco de aviso (${formatDate(stage.deadline)}).`,
       window: `Decidir até ${formatDate(stage.deadline)} (${relativeDays(stage.deadline)}), ${notice}. Término em ${formatDate(contract.ends_on)}.`

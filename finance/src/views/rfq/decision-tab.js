@@ -10,7 +10,7 @@ import { memberName } from '../shared/people.js';
 import { keyTerms } from '../shared/terms.js';
 import { proposalChanges } from '../../../../lib/finance/comparison-context.mjs';
 
-export function decisionTab(ctx, rfq, { decision, contract, policy, approvals, manage, externalUi }) {
+export function decisionTab(ctx, rfq, { decision, contract, policy, approvals, manage, externalUi, entities }) {
   const wrap = el('div', { class: 'stack' });
   const externalRequestKey=`external-decision-${crypto.randomUUID()}`;
   const proposals = [...(rfq.proposals || []),...(rfq.external_decision_alternatives || [])];
@@ -33,10 +33,10 @@ export function decisionTab(ctx, rfq, { decision, contract, policy, approvals, m
       selected ? el('p', {class:'muted small',text:`Condições preservadas no momento da decisão · proposta v${selected.version}.`}) : null,
       chosen ? keyTerms(rfq.product, chosen.terms, decision.external_proposal_id?{currency:chosen.currency??null}:{}) : null
     ] }));
-    if (contract) wrap.append(card({ title: 'Contrato', body: [el('p', { text: `Vigência de ${formatDate(contract.starts_on)} a ${formatDate(contract.ends_on)} · aviso prévio de ${contract.renewal_notice_days} dias.` }),
-      linkButton('Abrir ciclo de vida do contrato', ctx.href(`/finance/contracts.html?abrir=contrato#contract-${contract.id}`), { iconName: 'arrowRight', variant: 'primary' })] }));
+    if (contract) wrap.append(card({ title: 'Contrato', body: el('div', { class: 'stack' }, [el('p', { text: `Vigência de ${formatDate(contract.starts_on)} a ${formatDate(contract.ends_on)} · aviso prévio de ${contract.renewal_notice_days} dias.` }),
+      linkButton('Abrir ciclo de vida do contrato', ctx.href(`/finance/contracts.html?abrir=contrato#contract-${contract.id}`), { iconName: 'arrowRight', variant: 'primary' })]) }));
     else if (frozenMissing) wrap.append(emptyState({title:'Condições da decisão indisponíveis',text:'Não foi possível recuperar a proposta preservada na decisão. Recarregue e confira o histórico antes de registrar o contrato.',iconName:'alert'}));
-    else if (manage && decision.external_proposal_id) wrap.append(externalUi ? externalUi.externalContractContinuation(ctx,rfq,decision) : errorState({error:new Error('Continuidade externa indisponível.'),onRetry:()=>ctx.reload()}));
+    else if (manage && decision.external_proposal_id) wrap.append(externalUi ? externalUi.externalContractContinuation(ctx,rfq,decision,entities) : errorState({error:new Error('Continuidade externa indisponível.'),onRetry:()=>ctx.reload()}));
     else if (manage) wrap.append(contractForm(ctx, rfq, decision, chosen));
     else wrap.append(emptyState({ title: 'Contrato ainda não registrado', text: 'Quem gerencia a solicitação registra o contrato com vigência e aviso prévio.', iconName: 'briefcase', compact: true }));
     return wrap;

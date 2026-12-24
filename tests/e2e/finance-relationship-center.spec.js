@@ -443,7 +443,11 @@ test('renegociação: fila inicia pelo contrato e a solicitação mostra origem,
   await page.waitForURL(new RegExp(`rfq\\.html\\?id=${RENEWAL}&de=relacionamentos`));
   const origin = page.locator('#negotiation-origin');
   await expect(origin.getByRole('heading', { name: 'Renegociação de contrato existente' })).toBeVisible();
-  await expect(origin).toContainText('Atlas Bank');
+  // A origem cabe em uma linha; condições e etapas abrem a pedido e a falta de registro é contada no próprio título.
+  await expect(origin.locator('.card-subtitle')).toContainText('Atlas Bank');
+  await expect(origin.locator('[data-step="origin"]')).toBeHidden();
+  await origin.getByText('Condições em vigor e etapas · 2 condições sem registro').click();
+  await expect(origin.locator('[data-step="origin"]')).toBeVisible();
   await expect(origin).toContainText('CDI + 1,9% a.a.');
   await expect(origin).toContainText('60 dias (confira no documento)');
   // Custo e versão de referência (sem leitura de continuidade no mock) ficam ausentes, nunca inventados.

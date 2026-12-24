@@ -207,7 +207,7 @@ export const CONTRACT_STATUS = Object.freeze({
   active: { label: 'Vigente', tone: 'success', icon: 'checkCircle' },
   renewing: { label: 'Em renovação', tone: 'warning', icon: 'repeat' },
   expired: { label: 'Encerrado', tone: 'neutral', icon: 'clock' },
-  terminated: { label: 'Rescindido', tone: 'neutral', icon: 'x' }
+  terminated: { label: 'Encerrado antes do fim', tone: 'neutral', icon: 'x' }
 });
 export const PROPOSAL_STATUS = Object.freeze({
   draft: { label: 'Em preparação', tone: 'neutral', icon: 'edit' },

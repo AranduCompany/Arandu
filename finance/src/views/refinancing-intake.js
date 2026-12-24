@@ -12,6 +12,15 @@ export const REFINANCING_KIND_LABELS = Object.freeze({
   receivables_line: 'linha de recebíveis', other: 'operação de crédito'
 });
 
+/** Contrato de crédito vigente da operação: com ele a solicitação nasce ligada à origem e a operação acompanha as propostas. */
+export function refinancingContract(facility, contracts = []) {
+  return contracts.find((row) => row.id === facility?.contract_id && row.product === 'credit' && ['active', 'renewing'].includes(row.status)) ?? null;
+}
+
+const OPEN_STATES = ['open', 'collecting', 'comparing', 'decided'];
+/** Renegociação já em curso do mesmo contrato. Rascunho que ninguém editou é só a cópia automática do contrato: pode ser preenchido. */
+export const negotiationInCourse = (processes = []) => processes.map((row) => row.rfq).find((rfq) => rfq && (OPEN_STATES.includes(rfq.status) || rfq.status === 'draft' && Number(rfq.revision ?? 1) > 1)) ?? null;
+
 /** Valor e prazo de uma alternativa simulada, vindos do link. Fora do formato da demanda, ficam de fora. */
 export function desiredFromQuery(params) {
   const amount = Number(params.get('valor')), term = Number(params.get('prazo'));

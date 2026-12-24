@@ -10,7 +10,7 @@ import { openRecordPanel, readableDetail } from './shell.js';
 const KIND_ICONS = { rfq: 'file', proposal: 'inbox', provider: 'building', contract: 'briefcase', task: 'tasks', implementation: 'tasks', covenant: 'calendar', performance: 'scale', spend: 'layers',
   facility: 'layers', entity: 'building', investigation: 'file', mission: 'flag', document: 'file', page: 'arrowRight', action: 'plus' };
 const GROUP_LABEL = Object.fromEntries(GROUPS);
-const FACILITY_STATUS = { prospective: 'Prevista', matured: 'Vencida', cancelled: 'Cancelada' };
+const FACILITY_STATUS = { prospective: 'Prevista', matured: 'Encerrada', cancelled: 'Cancelada' };
 
 // A busca do servidor devolve, para alguns tipos, só a página da lista
 // (contratos, instituições, tarefas). Cada linha traz o id do registro: com ele
