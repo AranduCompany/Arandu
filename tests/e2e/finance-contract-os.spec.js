@@ -271,7 +271,7 @@ test('filtros da lista: à vista no computador; no celular, atrás de um botão 
   await page.goto('/finance/contracts.html');
   const situation = page.getByLabel('Situação', { exact: true });
   const toggle = page.locator('.toolbar-fold');
-  if (info.project.name === 'chromium-desktop') { await expect(situation).toBeVisible(); await expect(toggle).toBeHidden(); return; }
+  if (!info.project.name.startsWith('mobile')) { await expect(situation).toBeVisible(); await expect(toggle).toBeHidden(); return; }
   await expect(situation).toBeHidden();
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');

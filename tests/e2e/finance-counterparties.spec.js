@@ -175,7 +175,7 @@ test('aprovação: efeito no caixa da proposta em aprovação e comparação abe
   await expect(dialog.getByLabel('Foco da comparação')).toHaveValue('differences');
   await expect(dialog.getByText('Origem e contexto')).toHaveCount(0);
   await expect(dialog.getByRole('link', { name: 'Ver a comparação completa, com a origem de cada condição' })).toHaveAttribute('href', new RegExp(`rfq\\.html\\?id=${RFQ}#comparacao`));
-  if (info.project.name === 'chromium-desktop') await expect(dialog.getByRole('columnheader', { name: /Atlas Bank/ })).toContainText('Em aprovação');
+  if (!info.project.name.startsWith('mobile')) await expect(dialog.getByRole('columnheader', { name: /Atlas Bank/ })).toContainText('Em aprovação');
   await expect(dialog.getByRole('button', { name: 'Aprovar' })).toBeVisible();
   for (const banned of [/melhor/i, /recomend/i]) await expect(cash.getByText(banned)).toHaveCount(0);
   expect(await cash.innerText()).not.toMatch(RAW);
