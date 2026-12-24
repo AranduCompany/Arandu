@@ -14,7 +14,7 @@ process.env.SUPABASE_ANON_KEY = 'test-anon-key';
 delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 h.installFetch();
 const { ORG, ENT, TODAY, state } = h;
-const NEW_TOOLS = ['list_economic_events', 'trace_economic_impact', 'get_data_quality', 'get_twin_changes', 'get_covenant_status', 'list_credit_proposals'];
+const NEW_TOOLS = ['list_economic_events', 'trace_economic_impact', 'get_data_quality', 'compare_debt_records', 'get_twin_changes', 'get_covenant_status', 'list_credit_proposals'];
 
 const shift = (day, days) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 const tools = (asOf = TODAY) => economicAgentTools({ token: 'user-jwt', organizationId: ORG, entityId: ENT, entityLabel: 'Empresa Sintética', asOf, declared: declaredContext(), userTexts: [] });
@@ -26,7 +26,7 @@ function dollar(rows) {
 }
 const usd = (extra = {}) => ({ ...state.facilities[2], id: '00000000-0000-4000-8000-0000000000f7', name: 'Financiamento em dólar', currency: 'USD', indexer: 'fx', contract_id: null, ...extra });
 
-test('as seis consultas estão no catálogo da investigação, com nome legível, e são só leitura', () => {
+test('as consultas estão no catálogo da investigação, com nome legível, e são só leitura', () => {
   for (const name of NEW_TOOLS) {
     assert.ok(Object.hasOwn(tools(), name), name);
     assert.ok(INVESTIGATION_TOOLS.reads.includes(name), `${name}: fora das leituras da investigação`);
@@ -136,6 +136,29 @@ test('qualidade: diz o que falta em cada operação e o que isso impede; corte p
   assert.ok(result.data.operations.flatMap((o) => o.pending).every((p) => p.consequence && p.situation));
   assert.ok(result.coverage_gaps.some((g) => g.startsWith(`${cdi2}: `)));
   assert.equal((await tools(shift(TODAY, -1)).get_data_quality.execute({})).coverage, 'unavailable');
+});
+
+test('registros da dívida: o que cada um diz, a diferença de juros e nenhuma escolha entre eles', async () => {
+  h.reset();
+  const [doc, reading] = ['00000000-0000-4000-8000-0000000000d1', '00000000-0000-4000-8000-0000000000d2'];
+  state.contracts = [{ id: h.CONTRACT, title: 'Cédula Alfa', currency: 'BRL', starts_on: '2026-01-01', ends_on: '2027-06-30', renewal_notice_days: null }];
+  state.facilities[0].spread_pct_year = '2.5000';
+  state.documents = [{ id: doc, title: 'Cédula assinada', entity_id: h.CONTRACT }];
+  state.extractions = [{ id: reading, document_id: doc, document_version: 1, schema_key: 'contract_terms', created_at: '2026-10-01T10:00:00Z' }];
+  state.facts = [{ extraction_id: reading, document_id: doc, field_key: 'end_date', status: 'needs_review', value_state: 'present', normalized_value: '2027-06-29', unit: null, currency: null, page: 3 }];
+  const result = await tools().compare_debt_records.execute({});
+  const [spread] = result.data.conflicts, [end] = result.data.readings_to_confirm;
+  assert.deepEqual([spread.item, spread.values, spread.annual_interest_difference, spread.stops_rate_scenarios], ['Spread', 'cadastro: 2,50% a.a.; contrato: 2,00% a.a.', '12500.00', true]);
+  assert.deepEqual([end.item, end.stops_rate_scenarios], ['Vencimento', false]);
+  assert.match(end.values, /documento \(sem confirmação\): 29\/06\/2027/);
+  assert.match(result.data.which_is_right, /não apurado/);
+  assert.doesNotMatch(JSON.stringify(result.blocks), /[0-9a-f]{8}-[0-9a-f]{4}-|indevid|recuperar/i);
+  assert.deepEqual([result.coverage, result.sources[0].basis], ['calculated', 'computed']);
+  state.failTable = 'fin_private_documents';
+  const unread = await tools().compare_debt_records.execute({});
+  assert.deepEqual([unread.coverage, unread.coverage_gaps[0], unread.data.readings_to_confirm.length], ['partial', 'documentos: não lidos agora', 0]);
+  h.reset();
+  assert.equal((await tools(shift(TODAY, -1)).compare_debt_records.execute({})).coverage, 'unavailable');
 });
 
 test('o que mudou: parcelas fecham a diferença, saldo novo não vira dívida nova e a causa não é afirmada', async () => {

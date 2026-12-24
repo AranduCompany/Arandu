@@ -2580,6 +2580,26 @@ details[open]>summary .dq-name::before{transform:translateY(-2px) rotate(45deg)}
   .dq-pending>li>:is(.btn){grid-column:2;justify-self:start}
 }
 
+/* Documento, contrato e cadastro: a mesma condição em três colunas iguais, sem destacar qual vale. */
+.agr-slot{scroll-margin-top:72px}
+.agr-rows,.agr-names{list-style:none;margin:0;padding:0}
+.agr-row{display:grid;gap:var(--s2);padding:var(--s4) 0;border-top:1px solid var(--border);font-size:var(--fs-sm)}
+.agr-row:last-child{border-bottom:1px solid var(--border);margin-bottom:var(--s3)}
+.agr-row p{margin:0;max-width:78ch}
+.agr-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3)}
+.agr-head>strong{font-size:var(--fs-md);font-weight:600}
+.agr-values{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--s2);margin:0}
+.agr-values>div{padding:var(--s2) var(--s3);border-radius:var(--r-md);background:var(--surface-sunken)}
+.agr-values dt{font-size:var(--fs-xs);color:var(--text-secondary)}
+.agr-values dd{display:grid;gap:1px;margin:0;font-size:var(--fs-xs)}
+.agr-values dd+dd{margin-top:var(--s1)}
+.agr-values strong{font-size:var(--fs-md);font-weight:600;font-variant-numeric:tabular-nums}
+.agr-actions{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s2)}
+.agr-more{font-size:var(--fs-sm)}
+.agr-more>summary{min-height:32px;cursor:pointer;color:var(--text-secondary)}
+.agr-more h3{margin:var(--s2) 0 var(--s1);font-size:var(--fs-sm);font-weight:600}
+.agr-names{display:grid;gap:2px}
+
 /* Liquidez: premissas ao lado do plano. O saldo é a linha; a tabela diz de onde ele vem. */
 .liq-layout{display:grid;grid-template-columns:minmax(300px,348px) minmax(0,1fr);gap:var(--s4);align-items:start}
 .liq-side{display:grid;gap:var(--s3);min-width:0}

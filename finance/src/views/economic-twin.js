@@ -20,6 +20,8 @@ const TAB_TOPIC = Object.freeze({
 const GROUP_LIMIT = 12;
 const GROUP = 'grupo';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Contrato e cadastro dizem coisas diferentes: a comparação lado a lado está em Qualidade dos dados.
+const MISMATCH = new Set(['indexer_mismatch', 'spread_mismatch']);
 
 export async function economicTwinPage(ctx) {
   const actions = el('div', { class: 'actions' });
@@ -185,7 +187,8 @@ export async function economicTwinPage(ctx) {
       el('p', { class: 'num', text: balance }),
       mutedText(view.text),
       gaps.length ? el('ul', { class: 'impact-list', role: 'list', 'aria-label': 'O que falta ou conflita' }, gaps.map((text) => el('li', { text }))) : null,
-      el('p', { class: 'muted small twin-evidence' }, [textSpan(`Evidência: ${evidence}. `), contract ? el('a', { href: contract, ...recordAttrs('contrato', row.contract_id), text: 'Abrir o contrato' }) : null].filter(Boolean))
+      el('p', { class: 'muted small twin-evidence' }, [textSpan(`Evidência: ${evidence}. `), contract ? el('a', { href: contract, ...recordAttrs('contrato', row.contract_id), text: 'Abrir o contrato' }) : null,
+        (row.conflicts ?? []).some((code) => MISMATCH.has(code)) ? el('span', {}, [textSpan(' · '), el('a', { href: ctx.href(`/finance/data-quality.html${entity() ? `?entidade=${encodeURIComponent(entity())}` : ''}#divergencias`), text: 'Comparar os registros' })]) : null].filter(Boolean))
     ].filter(Boolean));
   }
 

@@ -4,6 +4,7 @@ import { el, formatDate, icon, moneyIn, plural, textSpan } from '../core.js';
 import { button, card, emptyState, errorState, field, linkButton, loading, mutedText, tag, toast, toastError } from '../ui.js';
 import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
 import { economicEntitySelect, loadEntities } from './entities.js';
+import { agreementCard } from './record-agreement.js';
 
 const GROUP = 'grupo';
 const STATE = { ok: ['check', 'Em dia'], none: ['', 'Nada a registrar'], gap: ['x', 'Falta'], check: ['alert', 'Conferir'], waits: ['clock', 'Depende de outro dado'], unread: ['refresh', 'Não lido'] };
@@ -104,6 +105,7 @@ export async function dataQuality(ctx) {
   const scope = economicEntitySelect(entities, { name: 'entidade', group: { value: GROUP, label: 'Grupo: todas as entidades que você pode ler' } });
   const manage = ctx.can('edit_profile');
   const resolve = resolver(ctx, entities);
+  const agreement = agreementCard(ctx, { manage, resolve });
   const body = el('div', { class: 'stack' }, loading('Conferindo os registros…'));
   let focus = params.get('dado');
   let data = null;
@@ -138,6 +140,7 @@ export async function dataQuality(ctx) {
           rows.length ? el('ul', { class: 'dq-rows', role: 'list' }, rows.map((o) => operationRow(ctx, o, data.dimensions, { manage, resolve, picked: focus, expand: Boolean(picked) }))) : el('p', { class: 'muted', text: 'Todas as operações têm este dado em dia.' }),
           rows.length ? el('ul', { class: 'dq-legend', role: 'list', 'aria-label': 'Significado das marcas' }, Object.keys(STATE).filter((state) => rows.some((o) => Object.values(o.cells).some((cell) => cell.state === state))).map((state) => el('li', {}, [mark(state), textSpan(STATE[state][1])]))) : null].filter(Boolean) })
         : emptyState({ title: 'Nenhuma operação ativa', iconName: 'layers', text: 'A qualidade é conferida por operação de dívida. Registre a primeira na carteira.', action: linkButton('Abrir a carteira', ctx.href('/finance/portfolio.html'), { variant: 'primary' }) }),
+      agreement.node,
       outside.length || clean.length ? card({ headingLevel: 2, title: 'Outros registros', subtitle: scope.value === GROUP ? 'Covenants, contratos, garantias e documentos.' : 'Covenants, contratos e garantias desta entidade. Documentos aparecem na visão do grupo.', body: [
         ...outside.map((group) => el('section', { class: 'dq-group', 'data-group': group.key }, [el('div', { class: 'dq-group-head' }, [el('h3', { text: group.label }), group.read ? tag(`${group.items.length} de ${group.total}`, 'warning') : tag('Não lido', 'neutral')]),
           mutedText(group.read ? group.effect : 'Não foi possível ler estes registros agora. Isso não quer dizer que estejam em dia.'),
@@ -154,9 +157,10 @@ export async function dataQuality(ctx) {
     if (!data) body.replaceChildren(loading('Conferindo os registros…'));
     const query = new URLSearchParams({ organization_id: ctx.organization.id });
     if (scope.value !== GROUP) query.set('legal_entity_id', scope.value);
+    agreement.load(query);
     try {
       const next = await ctx.api(`data-quality?${query}`);
-      if (mine === seq) { data = next; draw(); }
+      if (mine === seq) { data = next; draw(); if (location.hash === '#divergencias') agreement.node.scrollIntoView({ block: 'start' }); }
     } catch (error) { if (mine === seq) { data = null; body.replaceChildren(errorState({ title: 'Não foi possível conferir os dados', error, onRetry: load })); } }
   }
   scope.addEventListener('change', load);

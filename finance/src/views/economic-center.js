@@ -65,7 +65,7 @@ const STEP_LABELS = {
   get_di_exposures: 'Consultando exposições ao CDI', get_debt_concentration: 'Analisando a concentração da dívida', get_covenants: 'Consultando covenants',
   get_market_observation: 'Consultando o Banco Central', calculate_cdi_impact: 'Calculando o cenário econômico', compare_cdi_scenarios: 'Comparando cenários',
   compare_refinancing_alternative: 'Comparando as condições informadas', compare_debt_alternatives: 'Comparando estruturas da operação', plan_investigation: 'Montando o plano de investigação', list_material_events: 'Consultando eventos materiais',
-  list_economic_events: 'Lendo os acontecimentos econômicos', trace_economic_impact: 'Seguindo o acontecimento até a dívida', get_market_expectations: 'Lendo as expectativas de mercado', get_data_quality: 'Conferindo a qualidade dos dados', get_twin_changes: 'Comparando os registros nos dois momentos', check_mission_estimate: 'Conferindo a hipótese das missões', get_covenant_status: 'Conferindo a situação dos covenants', list_credit_proposals: 'Lendo as propostas recebidas',
+  list_economic_events: 'Lendo os acontecimentos econômicos', compare_debt_records: 'Comparando documento, contrato e cadastro', trace_economic_impact: 'Seguindo o acontecimento até a dívida', get_market_expectations: 'Lendo as expectativas de mercado', get_data_quality: 'Conferindo a qualidade dos dados', get_twin_changes: 'Comparando os registros nos dois momentos', check_mission_estimate: 'Conferindo a hipótese das missões', get_covenant_status: 'Conferindo a situação dos covenants', list_credit_proposals: 'Lendo as propostas recebidas',
   list_economic_missions: 'Consultando missões e decisões', prepare_mission_proposal: 'Preparando a missão para revisão', read_financial: 'Consultando registros financeiros',
   contract_terms: 'Recuperando termos do contrato', contracts_expiring: 'Consultando vencimentos de contratos',
   get_financial_costs: 'Consultando custos financeiros observados', get_realized_payments: 'Consultando pagamentos realizados', get_financial_performance: 'Comparando o custo pago entre períodos',
@@ -502,7 +502,7 @@ export async function economicCenter(ctx) {
     if (!keep) blocks.replaceChildren(...layout(briefPlaceholder(), [placeholder()], railPlaceholder(), [followPlaceholder()]));
     const scope = scopeNow();
     const query = new URLSearchParams(scope);
-    const [briefing, investigations, twin, operations, structure, tasks, requests, clauses] = await Promise.allSettled([
+    const [briefing, investigations, twin, operations, structure, tasks, requests, clauses, agreement] = await Promise.allSettled([
       ctx.api(`economic-agent/briefing?${query}`),
       ctx.api(`economic-investigations?${new URLSearchParams({ organization_id: scope.organization_id, legal_entity_id: scope.legal_entity_id, include: 'progress' })}`),
       ctx.api(`economic-twin/di-exposures?${query}`),
@@ -510,7 +510,9 @@ export async function economicCenter(ctx) {
       ctx.api(`economic-twin/structure?${query}`),
       ctx.api(`tasks?${new URLSearchParams({ organization_id: scope.organization_id, status: 'open', limit: '200' })}`),
       ctx.loadApprovals(),
-      ctx.api(`covenants?${new URLSearchParams({ organization_id: scope.organization_id, format: 'board' })}`)
+      ctx.api(`covenants?${new URLSearchParams({ organization_id: scope.organization_id, format: 'board' })}`),
+      // Do grupo todo: contrato de nível de grupo não aparece no recorte de uma entidade.
+      ctx.api(`record-agreement?${new URLSearchParams({ organization_id: scope.organization_id })}`)
     ]);
     if (seq !== briefingSeq) return;
     if (briefing.status === 'rejected') {
@@ -521,7 +523,7 @@ export async function economicCenter(ctx) {
     const value = (result) => (result.status === 'fulfilled' ? result.value : null);
     const entity = scope.legal_entity_id;
     const rows = value(investigations)?.investigations ?? (investigations.status === 'fulfilled' ? [] : null);
-    const queue = buildResolutionQueue({ entity, briefing: b, operations: isOperationsQueue(value(operations)) ? value(operations) : null, structure: value(structure), investigations: rows,
+    const queue = buildResolutionQueue({ entity, briefing: b, operations: isOperationsQueue(value(operations)) ? value(operations) : null, structure: value(structure), investigations: rows, agreement: value(agreement),
       tasks: value(tasks)?.rows ?? null, viewer: ctx.viewer ?? {}, work: resolutionWork({
         approvals: ctx.approvalsError ? null : value(requests) ?? [],
         // Sem acesso ao registro de covenants, ou ambiente sem ele, não é leitura que falhou.
