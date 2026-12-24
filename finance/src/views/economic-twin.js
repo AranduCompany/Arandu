@@ -1,5 +1,5 @@
 // Visão do Digital Twin (ARA-44, ARA-58): grupo → entidade → operação → contrato → evidência.
-// Abas: estrutura da dívida, vencimentos, covenants, custos pagos, cobertura dos dados e exposição ao CDI.
+// Abas: estrutura da dívida, dependências, vencimentos, covenants, custos pagos, cobertura dos dados e exposição ao CDI.
 // Os números vêm prontos do servidor (economic-twin/structure e economic-twin/di-exposures), sob o acesso do usuário.
 // Nada é calculado, somado entre moedas ou completado aqui: o que falta aparece como falta.
 
@@ -8,12 +8,12 @@ import { el, formatDate, formatDateTime, cutoffHint, cutoffToday, textSpan, mone
 import { button, field, emptyState, errorState, loading, tag, mutedText, linkButton, tabs } from '../ui.js';
 import { economicEntitySelect, loadEntities, entityName } from './entities.js';
 import { startInvestigationHref } from '../../../lib/finance/economic-investigation-copy.mjs';
-import { structurePanel, ladderPanel, covenantsPanel, costsPanel, coveragePanel } from './economic-structure.js';
+import { structurePanel, dependenciesPanel, ladderPanel, covenantsPanel, costsPanel, coveragePanel } from './economic-structure.js';
 import { classificationView, CLASSIFICATION_ORDER, exposureGaps, consolidatedView, limitationText, indexerLabel } from '../../../lib/finance/economic-twin-copy.mjs';
 
 // Cada aba leva à investigação do seu tema; a página de destino só prepara, criar continua sendo um clique da pessoa.
 const TAB_TOPIC = Object.freeze({
-  estrutura: { journey: 'concentration', label: 'a concentração' }, vencimentos: { journey: 'commitments', label: 'os compromissos', simulate: ['Simular o saldo de caixa', 'liquidity'] },
+  estrutura: { journey: 'concentration', label: 'a concentração' }, dependencias: { journey: 'concentration', label: 'a concentração' }, vencimentos: { journey: 'commitments', label: 'os compromissos', simulate: ['Simular o saldo de caixa', 'liquidity'] },
   covenants: { journey: 'covenants', label: 'os covenants', simulate: ['Simular o EBITDA', 'covenant'] }, custos: { journey: 'costs', label: 'os custos' },
   cobertura: { journey: 'diagnosis', label: 'a posição completa' }, cdi: { journey: 'exposure', label: 'a exposição' }
 });
@@ -22,7 +22,8 @@ const GROUP = 'grupo';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function economicTwinPage(ctx) {
-  ctx.header({ title: 'Visão do Digital Twin', subtitle: 'Dívida, vencimentos, covenants e custos registrados pela empresa, com a origem de cada dado e o que falta.' });
+  const actions = el('div', { class: 'actions' });
+  ctx.header({ title: 'Visão do Digital Twin', subtitle: 'A dívida registrada, o que depende dela e o que falta.', actions: [actions] });
   const entities = await loadEntities(ctx);
   const root = el('div', { class: 'twin-view' });
   if (!entities.available || !entities.rows.length) {
@@ -34,10 +35,13 @@ export async function economicTwinPage(ctx) {
   const asOf = el('input', { class: 'input', type: 'date', name: 'as_of', max: cutoffToday(), value: cutoffToday() });
   const scope = economicEntitySelect(entities, { name: 'entidade', group: { value: GROUP, label: 'Grupo: todas as entidades que você pode ler' } });
   const entity = () => (scope.value === GROUP ? null : scope.value);
+  // A data de corte também faz parte do link: quem abre vê a mesma posição. Data inválida ou futura vale hoje.
+  const wantedDay = new URLSearchParams(location.search).get('corte') ?? '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(wantedDay) && wantedDay <= cutoffToday()) asOf.value = wantedDay;
+  if (!asOf.value) asOf.value = cutoffToday();
 
   const pane = () => el('div', { class: 'twin-pane' });
-  const panes = { estrutura: pane(), vencimentos: pane(), covenants: pane(), custos: pane(), cobertura: pane(), cdi: pane() };
-  const actions = el('div', { class: 'form-actions' });
+  const panes = { estrutura: pane(), dependencias: pane(), vencimentos: pane(), covenants: pane(), custos: pane(), cobertura: pane(), cdi: pane() };
   let seq = 0;
   let tabId = 'estrutura';
 
@@ -50,13 +54,17 @@ export async function economicTwinPage(ctx) {
     const render = pending.get(id);
     if (!render) return;
     pending.delete(id);
-    try { panes[id].replaceChildren(render()); }
-    catch (error) { panes[id].replaceChildren(errorState({ error, onRetry: loadStructure })); }
+    const mine = seq, failed = (error) => { if (mine === seq) panes[id].replaceChildren(errorState({ error, onRetry: loadStructure })); };
+    try {
+      const node = render();
+      if (node instanceof Promise) node.then((ready) => { if (mine === seq) panes[id].replaceChildren(ready); }).catch(failed);
+      else panes[id].replaceChildren(node);
+    } catch (error) { failed(error); }
   }
   async function loadStructure() {
     pending.clear();
     const mine = ++seq;
-    const targets = ['estrutura', 'vencimentos', 'covenants', 'custos', 'cobertura'];
+    const targets = ['estrutura', 'dependencias', 'vencimentos', 'covenants', 'custos', 'cobertura'];
     for (const id of targets) panes[id].replaceChildren(loading('Lendo os registros…'));
     const params = new URLSearchParams({ organization_id: org, as_of: asOf.value });
     if (entity()) params.set('legal_entity_id', entity());
@@ -64,6 +72,7 @@ export async function economicTwinPage(ctx) {
       const data = await ctx.api(`economic-twin/structure?${params}`);
       if (mine !== seq) return;
       pending.set('estrutura', () => structurePanel(ctx, data));
+      pending.set('dependencias', () => dependenciesPanel(ctx, data, { onEntity: (id) => { scope.value = id; reload(); scope.focus(); } }));
       pending.set('vencimentos', () => ladderPanel(ctx, data));
       pending.set('covenants', () => covenantsPanel(ctx, data));
       pending.set('custos', () => costsPanel(ctx, data));
@@ -94,10 +103,10 @@ export async function economicTwinPage(ctx) {
     if (key !== cdiKey) return;
     panes.cdi.replaceChildren(el('div', { class: 'twin-group' }, [
       mutedText(`Exposições ao CDI por entidade, com o que se sabia em ${formatDate(asOf.value)}.`),
-      el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact', 'aria-label': 'Exposição ao CDI por entidade' }, [
+      el('div', { class: 'table-card' }, el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact', 'aria-label': 'Exposição ao CDI por entidade' }, [
         el('thead', {}, el('tr', {}, CDI_COLUMNS.map((text, index) => el('th', { scope: 'col', class: index > 0 && index < 4 ? 'num' : '', text })))),
         el('tbody', {}, rows.map((row, index) => groupRow(row.id, results[index])))
-      ])),
+      ]))),
       entities.rows.length > GROUP_LIMIT ? mutedText(`Mostrando ${GROUP_LIMIT} de ${entities.rows.length} entidades. Escolha outra no campo Entidade.`) : null,
       mutedText('Entidades fora do seu acesso não aparecem e não entram em nenhum total. Moedas diferentes não são somadas.')
     ].filter(Boolean)));
@@ -182,6 +191,7 @@ export async function economicTwinPage(ctx) {
     if (!asOf.value) return;
     const url = new URL(location.href);
     if (entity()) url.searchParams.set('entidade', entity()); else url.searchParams.delete('entidade');
+    if (asOf.value !== cutoffToday()) url.searchParams.set('corte', asOf.value); else url.searchParams.delete('corte');
     history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
     renderActions();
     loadStructure();
@@ -192,6 +202,7 @@ export async function economicTwinPage(ctx) {
   asOf.addEventListener('change', reload);
   const set = tabs([
     { id: 'estrutura', label: 'Estrutura da dívida', render: () => panes.estrutura },
+    { id: 'dependencias', label: 'Dependências', render: () => panes.dependencias },
     { id: 'vencimentos', label: 'Vencimentos', render: () => panes.vencimentos },
     { id: 'covenants', label: 'Covenants', render: () => panes.covenants },
     { id: 'custos', label: 'Custos pagos', render: () => panes.custos },
@@ -203,7 +214,6 @@ export async function economicTwinPage(ctx) {
       field({ label: 'Entidade', control: scope }),
       field({ label: 'Data de corte', control: asOf, hint: cutoffHint('Só entra o que estava registrado até esta data.') })
     ]),
-    actions,
     set.node
   );
   reload();
