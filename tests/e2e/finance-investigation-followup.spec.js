@@ -104,8 +104,13 @@ test('registro depois do corte: consolida, abre a continuação com corte de hoj
   expect(calls[1].body).toMatchObject({ supersedes_id: INV, objective_kind: 'debt_service', title: 'Compromissos do ano' });
   expect(calls[1].body.as_of, 'o corte é o dia do servidor').toBeUndefined();
   await expect(page).toHaveURL(new RegExp(`investigacao=${NEW}`));
+  // Título longo quebra a linha: no celular, a página não passa da largura da tela (o clique cairia fora do botão).
+  const chain = page.locator('.inv-chain').getByRole('button');
+  await chain.locator('.btn-label').evaluate((node) => { node.dataset.was = node.textContent; node.textContent = 'Compromissos do segundo semestre da matriz e das controladas, corte em 17/12/2026'; });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await chain.locator('.btn-label').evaluate((node) => { node.textContent = node.dataset.was; });
   // A anterior continua consolidada, com o caminho para a continuação.
-  await page.locator('.inv-chain').getByRole('button').click();
+  await chain.click();
   await expect(page.locator('.inv-chain')).toContainText('Continuada em');
   await expect(trail.getByRole('heading')).toHaveText('Consolidada');
 });
