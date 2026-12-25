@@ -117,7 +117,9 @@ test('recusas: nome e mês precisam ser da pessoa, existir nesta empresa e caber
   const { schema } = economicAgentTools({ token: 't', organizationId: ORG, entityId: ENT, entityLabel: 'E', asOf: TODAY, declared: declaredContext({}), userTexts: [] }).project_liquidity_position;
   const valid = async (value) => { const checked = await schema.validate(value); return checked.success; };
   assert.equal(await valid(input), true);
-  assert.equal(await valid({ ...input, funding: { proposal_ids: [h.FAC_CDI], received_on: `${monthAt(2)}-15` } }), false, 'um estudo de cada vez');
+  const funding = { proposal_ids: [h.FAC_CDI], received_on: `${monthAt(2)}-15` };
+  assert.equal(await valid({ ...input, funding }), true, 'uma instituição e as propostas no lugar dela');
+  assert.equal(await valid({ ...INPUT, ...loss(3, ALFA, BETA), funding }), false, 'com propostas, uma instituição por vez');
 });
 
 test('limite não usado: só o conhecido, e ausência não vira zero', () => {
@@ -146,7 +148,7 @@ test('tela: frase por instituição, ida e volta do guardado e quadro lado a lad
   setup();
   const { args } = planArgs({ horizon_months: '12', cash_brl: '1.500.000', cash_source: INPUT.cash_source, inflow_monthly_brl: '400.000', inflow_source: INPUT.inflow_source, outflow_source: INPUT.outflow_source, minimum_cash_brl: '100.000' }, [], null, { institutions: [ALFA, BETA], month: monthAt(2) });
   assert.deepEqual(args.line_loss, { month: monthAt(2), institutions: [ALFA, BETA] });
-  assert.match(planArgs({ horizon_months: '12' }, [], { ids: ['x'], received_on: '2027-02-10' }, { institutions: [ALFA], month: '2027-02' }).errors[0], /uma coisa de cada vez/);
+  assert.match(planArgs({ horizon_months: '12' }, [], { ids: ['x'], received_on: '2027-02-10' }, { institutions: [ALFA, BETA], month: '2027-02' }).errors[0], /uma instituição por vez/);
   const { data } = await run(args), plan = liquidityPlan(data);
   assert.equal(plan.months[0].without.length, 2);
   const [alfa, beta] = lossReading(plan);

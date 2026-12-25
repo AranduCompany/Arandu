@@ -187,6 +187,14 @@ test('planos guardados: só os que estudaram propostas da solicitação, com has
     assert.deepEqual(plans.map((row) => [row.title, row.entity_name, row.received_on]), [['Plano 1', 'Sintética', ON]]);
     assert.deepEqual(plans[0].proposals.map((row) => [row.proposal_id, row.version, row.outcome.closing]), [[P_PRE, 2, data.funding.proposals[0].position.closing]], 'a que não calculou fica fora');
     assert.equal(plans[0].base.closing, data.position.closing);
+    assert.equal('loss' in plans[0], false);
+    // Plano que também estudou a perda de uma instituição: a mesma proposta no lugar dela, como foi gravada.
+    const month = monthDay(2).slice(0, 7);
+    const both = (await run({ ...INPUT, line_loss: { month, institutions: ['Banco Sintético Beta'] }, funding: { proposal_ids: [P_PRE], received_on: ON } })).data;
+    steps.splice(0, steps.length, step(PLAN[0], 1, both));
+    const [{ loss }] = (await savedCashPlans('user-jwt', ORG, RFQ)).plans;
+    assert.deepEqual([loss.institution, loss.called, loss.outcome.closing], ['Banco Sintético Beta', both.line_loss.institutions[0].called, both.line_loss.institutions[0].position.closing]);
+    assert.deepEqual(loss.proposals.map((row) => [row.proposal_id, row.outcome.closing, row.fees_known]), [[P_PRE, both.funding.proposals[0].with_loss.position.closing, true]]);
     assert.ok(seen.every((params) => params.get('organization_id') === `eq.${ORG}`));
     assert.deepEqual((await savedCashPlans('user-jwt', ORG, '00000000-0000-4000-8000-000000000a99')).plans, []);
     hash = 'outro';

@@ -206,3 +206,9 @@ pessoa escolhe até três, pelo nome registrado, e o mês. No fim dele a institu
 todas as operações em reais com ela, sem crédito novo no lugar; as parcelas seguintes saem do plano. Cada instituição é
 um estudo separado, as perdas não se somam. Juros desde a última parcela, multa e encargos ficam fora e são ditos;
 limite contratado e não usado é informação, nunca caixa. O estudo não afirma que a instituição pode cobrar antes do prazo.
+
+Com propostas marcadas em `funding` e uma instituição só em `line_loss`, o plano também mostra cada proposta no lugar dela
+(`line-loss-with-proposal-v1`): a cobrança, o crédito, as tarifas informadas e as parcelas da proposta no mesmo caixa. A
+proposta da própria instituição perdida não é calculada no lugar dela. Operação quitada pelo crédito até a data da cobrança
+sai do que é cobrado; se o crédito entra depois, a conta é recusada, porque a dívida seria paga duas vezes. As propostas
+aparecem na ordem escolhida, sem indicação, e só com as taxas atuais: não há choque de CDI nas linhas com proposta.
