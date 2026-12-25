@@ -15,6 +15,7 @@ import { missionTrailNode } from './mission-context.js';
 import { missionEstimateSection } from './mission-estimate.js';
 import { operationsPanel, quietLine } from './economic-operations.js';
 import { MISSION_BOUNDARY, closedReasonText, proposeReasonText, eventLabel, confidenceText, indicatorFactRows, isDivergenceMission, divergenceMissionRows, divergenceFollowUpView, followUpHistoryView, FOLLOWUP_TEMPORARY_NOTE, FOLLOWUP_DEDUP_NOTE, outcomeNote, thresholdFromForm, missionOrigin, investigationProvenance, proposalAuthorizationText } from '../../../lib/finance/economic-mission-copy.mjs';
+import { MISSION_ORIGINS } from '../../../lib/finance/mission-origins.mjs';
 import { missionStateLabel, missionStateTone, alternativeLabel, missionActions, missionEstimate, canPropose, missionPriority, investigationHref } from '../../../lib/finance/mission-state.mjs';
 
 function defs(rows) {
@@ -163,6 +164,16 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
     await parts.list;
   }
 
+  // Sem missão: na área Missões, quais leituras viram proposta, o que cada uma exige e onde começar. Em Cenários, a leitura está na própria tela.
+  function emptyMissions() {
+    const guide = withOperations && canPropose(ctx.viewer?.role);
+    return [emptyState({ title: 'Nenhuma missão registrada', iconName: 'flag', compact: true,
+      text: guide ? 'Uma missão começa por uma destas leituras. Você propõe, e outra pessoa com papel de aprovação decide.'
+        : canPropose(ctx.viewer?.role) ? 'Calcule um choque no CDI para propor a primeira. Ela aparece aqui com o histórico.' : 'Quando alguém da equipe propuser uma, ela aparece aqui com o histórico.' }),
+    guide ? el('ul', { class: 'impact-list', role: 'list', 'aria-label': 'Leituras que originam missão' }, MISSION_ORIGINS.map((origin) => el('li', {}, [
+      el('strong', { text: origin.title }), textSpan(`. ${origin.needs} `), el('a', { href: ctx.href(origin.path(entity)), text: origin.action })]))) : null].filter(Boolean);
+  }
+
   async function refreshList(openId, after = null) {
     listSlot.replaceChildren(loading('Carregando missões desta entidade…'));
     try {
@@ -175,7 +186,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
         return new Set();
       }
       if (!rows.length) {
-        listSlot.replaceChildren(card({ title: 'Missões desta entidade', body: [emptyState({ title: 'Nenhuma missão registrada', iconName: 'flag', compact: true, text: 'Quando uma leitura material for proposta, ela aparece aqui com o histórico.' })] }));
+        listSlot.replaceChildren(card({ title: 'Missões desta entidade', body: emptyMissions() }));
         return new Set();
       }
       const items = rows.map((mission) => missionItem(mission, mission.id === openId || (withQueue && all.length === 1 && !openId && mission.state !== 'proposed')));
