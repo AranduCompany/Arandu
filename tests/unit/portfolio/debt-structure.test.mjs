@@ -133,3 +133,8 @@ test('saldo que só tem vencimento final é marcado, salvo quando a operação p
   assert.deepEqual(maturityOnly(s, '2027-12-31').map((o) => o.facility_id), ['price']);
   assert.deepEqual(maturityOnly(null), []);
 });
+
+test('taxa no contrato: só quando percentual e spread do CDI estão declarados, inclusive spread zero', () => {
+  const terms = (declared_terms) => structure([exposure('a', { contract_id: 'c', declared_terms })]).operations[0].rate_in_contract;
+  assert.deepEqual([terms({ di_percentage: 112.5, spread_pct_year: 0 }), terms({ di_percentage: 112.5, spread_pct_year: null }), terms({ di_percentage: null, spread_pct_year: 2 }), terms(null)], [true, false, false, false]);
+});
