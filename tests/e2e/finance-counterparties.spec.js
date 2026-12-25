@@ -14,7 +14,7 @@ const PROVIDERS = [[ATLAS, 'Atlas Bank'], [BOREAL, 'Banco Boreal'], [NOVO, 'Cedr
 
 function board({ entity = null, read = true } = {}) {
   const exposure = (facility_id, name, outstanding, legal_entity_id, more = {}) => ({ facility_id, name, legal_entity_id, status: 'active', currency: 'BRL', indexer: 'cdi', contract_id: null, balance: outstanding && { outstanding, as_of: TODAY }, ...more });
-  const exposures = [exposure(GIRO, 'Capital de giro', '7000000.00', MATRIZ), exposure(PONTE, 'Ponte IPCA', '3000000.00', FILIAL), exposure(LINHA, 'Linha sem extrato', null, MATRIZ)].filter((row) => !entity || row.legal_entity_id === entity);
+  const exposures = [exposure(GIRO, 'Capital de giro', '7000000.00', MATRIZ, { contract_id: id(40) }), exposure(PONTE, 'Ponte IPCA', '3000000.00', FILIAL), exposure(LINHA, 'Linha sem extrato', null, MATRIZ)].filter((row) => !entity || row.legal_entity_id === entity);
   const registry = new Map([[GIRO, { provider_id: ATLAS, provider: 'Atlas Bank', maturity_on: '2029-01-10' }], [PONTE, { provider_id: BOREAL, provider: 'Banco Boreal', maturity_on: '2027-01-15' }], [LINHA, { provider_id: ATLAS, provider: 'Atlas Bank', maturity_on: null }]]);
   const structure = buildDebtStructure({ asOf: TODAY, exposures, registry, group: !entity, entryLimit: 5000, institutionLimit: 5000,
     scheduleItems: [{ facility_id: GIRO, status: 'available', cashflows: [{ due_on: '2027-02-10', principal: 2000000 }, { due_on: '2029-01-10', principal: 5000000 }] }] });
@@ -22,11 +22,11 @@ function board({ entity = null, read = true } = {}) {
     guarantees: [{ id: id(41), facility_id: GIRO, currency: 'BRL', committed_amount: '2400000.00' }], covenants: [] });
 }
 
-async function setup(page, { read = true, fail = false } = {}) {
+async function setup(page, { read = true, fail = false, usd = false } = {}) {
   const calls = [], state = { fail };
   const terms = (offered_amount, more = {}) => ({ index: 'pre', offered_amount, interest_rate_month: 1.4, term_months: 24, ...more });
   const rfq = { id: RFQ, title: 'Nova linha', product: 'credit', status: 'comparing', revision: 1, demand: { amount: 5000000, purpose: 'capital_de_giro', term_months: 24 }, owner_id: 'u1', created_at: '2026-12-01T10:00:00Z', invites: [],
-    proposals: [[NOVO, 'Cedro Crédito', 5000000], [ATLAS, 'Atlas Bank', 5000000]].map(([provider_id, provider_name, amount], i) => ({ id: `p${i}`, provider_id, provider_name, status: 'submitted', currency: 'BRL', version: 1, rfq_revision: 1, submitted_at: '2026-12-10T10:00:00Z', terms: terms(amount) })) };
+    proposals: [[NOVO, 'Cedro Crédito', 5000000], [ATLAS, 'Atlas Bank', 5000000]].map(([provider_id, provider_name, amount], i) => ({ id: `p${i}`, provider_id, provider_name, status: 'submitted', currency: usd && i ? 'USD' : 'BRL', version: 1, rfq_revision: 1, submitted_at: '2026-12-10T10:00:00Z', terms: terms(amount) })) };
   const overview = { organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo Vitta' }, profile: [], tasks: [], contracts: [], providers: PROVIDERS, rfqs: [rfq] };
   await page.route('**/api/finance/**', async (route) => {
     const request = route.request(), url = new URL(request.url()), path = url.pathname.replace('/api/finance/', '');
@@ -170,6 +170,7 @@ test('aprovação: efeito no caixa da proposta em aprovação e comparação abe
   await page.route('**/api/finance/economic-scenarios/cash-plans?**', (route) => route.fulfill({ json: { ok: true, plans, truncated: false } }));
   await page.route('**/api/finance/approvals?*', (route) => route.fulfill({ json: { ok: true, viewer_id: 'u1', rows: [{ id: 'ap1', rfq_id: RFQ, proposal_id: 'p1', proposal_version: 1, status: 'pending', stale: false, freshness: 'current', context_coverage: 'complete', viewer_can_act: true,
     requested_at: '2026-12-21T10:00:00Z', requested_by: 'u2', rationale: 'Prazo e valor atendem à demanda.', steps: [{ id: 's1', position: 1, approver_id: 'u1', status: 'pending' }] }] } }));
+  await page.route('**/api/finance/covenants?**', (route) => route.fulfill({ json: { ok: true, ...covenantBoard({ rows: [NET], waivers: [], today: TODAY }) } }));
   await page.goto('/finance/approvals.html');
   const open = async () => { await page.locator('#request-ap1').getByRole('button', { name: 'Ver contexto' }).click(); return page.getByRole('dialog'); };
   let dialog = await open();
@@ -194,6 +195,24 @@ test('aprovação: efeito no caixa da proposta em aprovação e comparação abe
   await cash.getByText('Registros mudaram').click();
   await expect(cash.getByRole('link', { name: 'Giro CDI' })).toBeVisible();
   await expect(cash).toContainText('Cronograma de principal revisado.');
+  // Efeito na dívida: concentração da proposta em aprovação e, sob pedido, o limite do covenant com a mesma quitação.
+  const debt = dialog.getByTestId('approval-debt');
+  await expect(debt.getByTestId('exposure-effect-row')).toHaveCount(1);
+  for (const text of ['Atlas Bank', '70%', '80%']) await expect(debt.getByTestId('exposure-effect-row')).toContainText(text);
+  await debt.getByText('Covenants: esta proposta contra o limite de dívida').click();
+  await expect(debt.getByLabel('Esta contratação quita alguma operação atual?')).toHaveCount(1);
+  await debt.getByLabel('EBITDA (R$)', { exact: true }).fill('20000000');
+  await debt.getByLabel('Dívida líquida hoje (R$)').fill('48000000');
+  await debt.getByRole('button', { name: 'Calcular' }).click();
+  await expect(debt.getByTestId('covenant-effect-row')).toContainText('Acima do limite');
+  // Mudar a quitação na concentração limpa a conta, que já não vale; a nova usa a mesma escolha.
+  await debt.getByLabel('Esta contratação quita alguma operação atual?').selectOption(GIRO);
+  await expect(debt.getByTestId('covenant-effect-row')).toHaveCount(0);
+  await debt.getByRole('button', { name: 'Calcular' }).click();
+  await expect(debt.getByTestId('covenant-effect-row')).toContainText('Dentro do limite');
+  await expect(debt).toContainText('Considera quitar Capital de giro (R$ 7.000.000,00).');
+  for (const banned of [/melhor/i, /recomend/i]) await expect(debt.getByText(banned)).toHaveCount(0);
+  expect(await debt.innerText()).not.toMatch(RAW);
   // Comparação enxuta: só diferenças, coluna em aprovação nomeada, origem por condição na solicitação.
   await expect(dialog.getByLabel('Foco da comparação')).toHaveValue('differences');
   await expect(dialog.getByText('Origem e contexto')).toHaveCount(0);
@@ -273,6 +292,7 @@ test('comparação: cada proposta contra o limite de dívida, com o EBITDA infor
 test('comparação: na dívida bruta, quitar uma operação tira o saldo dela; na líquida, não', async ({ page }) => {
   await setup(page);
   const { panel, rows, calc } = await covenants(page, [[NET, GROSS]]);
+  await expect(panel.getByLabel('Esta contratação quita alguma operação atual?')).toHaveValue('');
   await panel.getByLabel('Cláusula').selectOption({ label: 'Dívida líquida / EBITDA, ≤ 2,5x' });
   await panel.getByLabel('EBITDA (R$)', { exact: true }).fill('20000000');
   await panel.getByLabel('Dívida líquida hoje (R$)').fill('40000000');
@@ -285,7 +305,50 @@ test('comparação: na dívida bruta, quitar uma operação tira o saldo dela; n
   await expect(panel.getByLabel('Dívida bruta hoje (R$)')).toHaveValue('40000000');
   await calc.click();
   await expect(rows.first()).toContainText('R$ 38.000.000,00');
+  await expect(panel).toContainText('Considera quitar Capital de giro (R$ 7.000.000,00).');
   await expect(panel).toContainText('o saldo da operação quitada sai');
+});
+
+test('comparação: solicitação nascida de um contrato já traz marcada a operação dele, e a pessoa pode trocar', async ({ page }) => {
+  await setup(page);
+  let origin = 'fail';
+  await page.route('**/api/finance/events?**', (route) => (origin === 'fail' ? route.fulfill({ status: 502, json: { ok: false, error: 'Fonte indisponível' } })
+    : route.fulfill({ json: { ok: true, rows: [{ id: id(90), event_type: 'rfq_created_from_contract', metadata: { contract_id: origin } }] } })));
+  const open = async () => {
+    await page.goto(`/finance/rfq.html?id=${RFQ}`);
+    await page.getByRole('tab', { name: 'Comparação' }).click();
+    const panel = page.locator('#exposure-effect-panel');
+    await panel.locator('summary').click();
+    return { panel, payoff: panel.getByLabel('Esta contratação quita alguma operação atual?'), rows: panel.getByTestId('exposure-effect-row') };
+  };
+  // Sem a origem lida, nada é marcado e a tela diz que não conferiu.
+  let view = await open();
+  await expect(view.payoff).toHaveValue('');
+  await expect(view.panel).toContainText('Não foi possível conferir agora se a solicitação nasceu de um contrato');
+  origin = id(40);
+  view = await open();
+  await expect(view.payoff).toHaveValue(GIRO);
+  await expect(view.panel).toContainText('Já marcada: a solicitação nasceu do contrato desta operação.');
+  await expect(view.rows.first()).toContainText('62,5%');
+  await view.payoff.selectOption('');
+  await expect(view.rows.first()).toContainText('33,3%');
+  // Contrato sem operação na carteira não marca nenhuma outra.
+  origin = id(41);
+  view = await open();
+  await expect(view.payoff).toHaveValue('');
+});
+
+test('comparação: proposta em outra moeda não soma com a dívida em reais', async ({ page }) => {
+  await setup(page, { usd: true });
+  const { panel, rows, calc } = await covenants(page, [[NET]]);
+  await panel.getByLabel('EBITDA (R$)', { exact: true }).fill('20000000');
+  await panel.getByLabel('Dívida líquida hoje (R$)').fill('40000000');
+  await calc.click();
+  await expect(rows.last()).toContainText('Proposta em outra moeda: sem conta em reais.');
+  const debt = page.locator('#exposure-effect-panel');
+  await debt.locator('summary').click();
+  await expect(debt.getByTestId('exposure-effect-row').first()).toContainText('33,3%');
+  await expect(debt.getByTestId('exposure-effect-row').last()).toContainText('Proposta em outra moeda: fora desta conta.');
 });
 
 test('comparação: falha na leitura dos covenants permite nova tentativa; sem limite de dívida, a tela diz e aponta o registro', async ({ page }) => {

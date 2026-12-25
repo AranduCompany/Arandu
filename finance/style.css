@@ -1635,7 +1635,8 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 .cpe-bar .share-bar{grid-column:auto;grid-row:auto}
 .cpe-bar strong{text-align:right;font-variant-numeric:tabular-nums}
 .cpe-bar.before .share-fill{background:var(--border-strong)}
-.cvp-today{display:grid;gap:4px}.cvp-body p{margin:0}
+.drawer-section .cpe-row,.drawer-section .cvp-row{grid-template-columns:repeat(2,minmax(0,1fr))}.drawer-section :is(.cpe-name,.cpe-shares){grid-column:1/-1}.drawer-section .field-grid.cvp-form{align-items:start}
+.cvp-clause{display:grid;gap:4px;justify-items:start;font-size:var(--fs-sm)}.cvp-today{display:grid;gap:4px}.cvp-body p{margin:0}
 .cvp-row{grid-template-columns:minmax(0,1.2fr) repeat(auto-fit,minmax(150px,1fr))}
 .cvp-row .pill{justify-self:start}
 @media (max-width:980px){.cpe-row,.cvp-row{grid-template-columns:repeat(2,minmax(0,1fr))}.cpe-name,.cpe-shares{grid-column:1/-1}}

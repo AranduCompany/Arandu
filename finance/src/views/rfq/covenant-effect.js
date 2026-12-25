@@ -2,12 +2,15 @@
 // é a de lib/finance/covenant-proposals.mjs. Mostra fatos na ordem das propostas, sem destacar nem sugerir nenhuma. Nada é gravado.
 import { el, formatDate, moneyIn, plural, textSpan } from '../../core.js';
 import { button, emptyState, errorState, field, linkButton, loading, mutedText, onSubmit, pill } from '../../ui.js';
+import { payoffChoice } from './payoff-choice.js';
 import { proposalCurrency } from '../../../../lib/finance/comparison-context.mjs';
 import { moneyInput } from '../../../../lib/finance/money-input.mjs';
 import { covenantWithProposals, debtLimit, validEbitdaDrop } from '../../../../lib/finance/covenant-proposals.mjs';
 import { OPERATORS } from '../../../../lib/finance/covenants.mjs';
 import { covenantValue } from '../record/covenant-shared.js';
+import { recordLink } from '../context-panel.js';
 
+const UNREAD = 'As operações atuais não puderam ser lidas agora: a conta trata a contratação como dívida nova.';
 const NO_AMOUNT = { amount_missing: 'Sem o valor da proposta não há conta.', other_currency: 'Proposta em outra moeda: sem conta em reais.', currency_missing: 'Proposta sem moeda informada: sem conta.' };
 const facts = (item) => ({ metric: item.metric, operator: item.operator, threshold: item.threshold, unit: item.unit, currency: item.currency });
 const limitText = (item) => `${OPERATORS[item.operator]} ${covenantValue(item.threshold, item)}`;
@@ -37,7 +40,7 @@ function todayText(reading, base, study) {
   return Number(reading.room) === 0 ? `${index}Está exatamente no limite.` : `${index}O limite permite mais ${brl(reading.room)} de ${lower(study.debt.name)}.`;
 }
 
-function results(study) {
+function results(study, settled) {
   const debt = lower(study.debt.name);
   const row = (item) => el('li', { class: 'cpe-row cvp-row', 'data-testid': 'covenant-effect-row' }, [el('strong', { class: 'cpe-name', text: item.name }),
     ...(item.amount === null ? [el('div', { class: 'cpe-shares' }, mutedText(NO_AMOUNT[item.reason], 'span'))]
@@ -49,10 +52,14 @@ function results(study) {
     : `O valor da proposta entra inteiro na ${debt}${study.declared.payoff ? ', e o saldo da operação quitada sai' : ''}.`;
   return [el('div', { class: 'cvp-today' }, study.today.map((reading, index) => el('p', { text: todayText(reading, study.bases[index], study) }))),
     el('ul', { class: 'cpe-rows', role: 'list' }, study.rows.map(row)),
-    mutedText(`${how} Cada linha supõe contratar apenas aquela proposta. Conta sobre os valores que você informou: nada foi gravado, e a conformidade depende da medição e da revisão do período.`)];
+    mutedText(`${settled ? `Considera quitar ${settled.operation} (${brl(settled.outstanding)}). ` : ''}${how}${study.rows.length > 1 ? ' Cada linha supõe contratar apenas aquela proposta.' : ''} Conta sobre os valores que você informou: nada foi gravado, e a conformidade depende da medição e da revisão do período.`)];
 }
 
-export function covenantEffectPanel(ctx, rfq, proposals) {
+/**
+ * `id` e `summary` mudam quando a mesma conta aparece em outro lugar. Com `link`, a operação quitada é a escolhida lá (`link.payoff`),
+ * e mudar a escolha limpa o resultado, que já não vale.
+ */
+export function covenantEffectPanel(ctx, rfq, proposals, { id = 'covenant-effect-panel', summary = 'Covenants: cada proposta contra o limite de dívida', link = null } = {}) {
   const box = el('div', { class: 'stack cpe-body cvp-body' });
   const org = encodeURIComponent(ctx.organization.id);
   const list = proposals.map((p) => ({ id: p.id, provider_name: p.provider_name || 'Instituição', amount: p.terms?.offered_amount, currency: proposalCurrency(p) }));
@@ -60,7 +67,7 @@ export function covenantEffectPanel(ctx, rfq, proposals) {
     box.replaceChildren(loading('Lendo os covenants…'));
     try {
       // Sem a carteira a conta continua valendo: só a escolha da operação a quitar deixa de aparecer, e a tela diz isso.
-      const [board, debts] = await Promise.all([ctx.api(`covenants?organization_id=${org}&format=board`), ctx.api(`counterparties?organization_id=${org}`).catch(() => null)]);
+      const [board, debts] = await Promise.all([ctx.api(`covenants?organization_id=${org}&format=board`), link ? null : ctx.api(`counterparties?organization_id=${org}`).catch(() => null)]);
       const own = board.items.filter((item) => !rfq.legal_entity_id || !item.legal_entity_id || item.legal_entity_id === rfq.legal_entity_id);
       const clauses = own.filter((item) => debtLimit(facts(item), item.title));
       const others = own.filter((item) => item.metric && !clauses.includes(item)), elsewhere = board.items.length - own.length;
@@ -71,15 +78,16 @@ export function covenantEffectPanel(ctx, rfq, proposals) {
       const input = (name, placeholder) => el('input', { class: 'input', name, type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder });
       const clause = el('select', { name: 'clausula' }, clauses.map((item, index) => el('option', { value: String(index), text: `${item.title}, ${limitText(item)}` })));
       const ebitda = input('ebitda', 'Ex.: 19.700.000,00'), debt = input('divida', 'Ex.: 41.300.000,00'), drop = input('queda', 'Ex.: 15');
-      const options = (debts?.operations ?? []).filter((o) => o.currency === 'BRL' && o.outstanding !== null);
-      const payoff = el('select', { name: 'quita' }, [el('option', { value: '', text: 'Nenhuma: é dívida nova' }), ...options.map((o) => el('option', { value: o.facility_id, text: `${o.operation} (${o.institution}, ${moneyIn(o.outstanding, 'BRL')})` }))]);
-      const debtField = el('div'), about = el('p', { class: 'cpx-note muted' }), out = el('div', { class: 'stack', 'aria-live': 'polite' }), error = el('p', { class: 'field-error', role: 'alert', hidden: true });
+      const choice = link ? null : await payoffChoice(ctx, rfq, (debts?.operations ?? []).filter((o) => o.currency === 'BRL'));
+      const settled = () => (link ? link.payoff : choice)?.chosen() ?? null;
+      const debtField = el('div'), about = el('div', { class: 'cvp-clause' }), out = el('div', { class: 'stack', 'aria-live': 'polite' }), error = el('p', { class: 'field-error', role: 'alert', hidden: true });
       const chosen = () => clauses[Number(clause.value)];
       const describe = () => {
         const item = chosen(), name = debtLimit(facts(item), item.title).name;
         debtField.replaceChildren(field({ label: `${name} hoje (R$)`, control: debt }));
-        about.replaceChildren(textSpan([item.source_clause ? `${item.source_clause}.` : `Limite: ${limitText(item)}.`,
-          item.last ? `Última medição: ${covenantValue(item.last.value, item)}, período até ${formatDate(item.last.period_end)}.` : 'Ainda sem medição registrada.'].join(' ')));
+        about.replaceChildren(el('p', { class: 'cpx-note muted' }, textSpan([item.source_clause ? `${item.source_clause}.` : `Limite: ${limitText(item)}.`,
+          item.last ? `Última medição: ${covenantValue(item.last.value, item)}, período até ${formatDate(item.last.period_end)}.` : 'Ainda sem medição registrada.'].join(' '))),
+          item.last ? recordLink(ctx, 'covenant', item.last.period_id, 'Ver a medição e a origem dos valores') : recordLink(ctx, 'covenant', item.period_id, 'Abrir a cláusula'));
         out.replaceChildren();
       };
       clause.addEventListener('change', describe);
@@ -87,7 +95,7 @@ export function covenantEffectPanel(ctx, rfq, proposals) {
         clauses.length > 1 ? el('div', { class: 'span-2' }, field({ label: 'Cláusula', control: clause, hint: 'Confira cada uma: a definição de EBITDA e de dívida pode mudar entre contratos.' })) : null,
         field({ label: 'EBITDA (R$)', control: ebitda }), debtField,
         field({ label: 'Queda do EBITDA (%)', control: drop, optionalLabel: true }),
-        options.length ? field({ label: 'Esta contratação quita alguma operação atual?', control: payoff }) : null,
+        choice?.node,
         el('div', { class: 'span-2' }, [error, button('Calcular', { type: 'submit' })])].filter(Boolean));
       const refuse = (text, control) => { out.replaceChildren(); error.textContent = text; error.hidden = false; control.focus(); };
       onSubmit(form, (event) => {
@@ -99,15 +107,16 @@ export function covenantEffectPanel(ctx, rfq, proposals) {
         if (!(values[1] >= 0 && values[1] < 1e13)) return refuse(`Informe a ${name} em reais. Use zero se não houver.`, debt);
         if (fall !== null && !validEbitdaDrop(fall)) return refuse('A queda do EBITDA vai de 0,01% a 99,99%.', drop);
         const study = covenantWithProposals({ facts: facts(item), title: item.title, ebitda: values[0].toFixed(2), debt: values[1].toFixed(2), ebitdaDropPct: fall, proposals: list,
-          payoff: options.find((o) => o.facility_id === payoff.value)?.outstanding ?? null });
+          payoff: settled()?.outstanding ?? null });
         if (!study.ok) return refuse('Não foi possível fazer a conta com estes valores.', ebitda);
-        out.replaceChildren(...results(study));
+        out.replaceChildren(...results(study, settled()), ...(link && !link.payoff ? [mutedText(UNREAD)] : []));
       });
       describe();
+      if (link) link.changed = () => out.replaceChildren();
       box.replaceChildren(...[about, mutedText('Informe os dois valores do mesmo período, com a definição do contrato.'), form, out,
-        debts ? null : mutedText('As operações atuais não puderam ser lidas agora: a conta trata a contratação como dívida nova.'), scope ? mutedText(scope) : null].filter(Boolean));
+        debts || link ? null : mutedText(UNREAD), scope ? mutedText(scope) : null].filter(Boolean));
     } catch (error) { box.replaceChildren(errorState({ title: 'Não foi possível ler os covenants', error, onRetry: load })); }
   };
   load();
-  return el('details', { id: 'covenant-effect-panel' }, [el('summary', { text: 'Covenants: cada proposta contra o limite de dívida' }), box]);
+  return el('details', { id }, [el('summary', { text: summary }), box]);
 }

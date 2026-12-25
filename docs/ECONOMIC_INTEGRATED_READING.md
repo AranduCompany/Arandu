@@ -238,7 +238,13 @@ definição contábil é a do contrato, e a última medição aparece ao lado. A
 - **Dívida líquida:** a conta mostra o extremo em que todo o valor novo sai do caixa. Dinheiro mantido em caixa não a altera, e pagar
   dívida com caixa também não a reduz.
 - A comparação com o limite é feita em centavos, antes de arredondar o índice.
+- Proposta em outra moeda, ou sem moeda informada, fica sem conta, aqui e na concentração por instituição.
+- A operação quitada vem marcada quando a solicitação nasceu de um contrato e a carteira tem uma única operação dele com saldo. A
+  pessoa pode trocar, e a tela diz de onde veio a marcação.
 - Cobertura de juros e outras cláusulas são citadas como fora da conta. Nada é gravado e nada conclui conformidade.
+
+Quem aprova vê o mesmo na seção "Efeito na dívida" do pedido: a dívida com a instituição antes e depois da proposta e, sob demanda, a
+conta do covenant. As duas usam uma resposta só sobre a operação quitada.
 
 ## Cenário guardado e os registros de hoje
 

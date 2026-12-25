@@ -12,7 +12,7 @@ test('uma linha por cláusula: o período aberto mais antigo pede a ação e a �
   const { items, counts, late } = covenantBoard({ today: TODAY, rows: [period('A', '2026-09-03', measured('2.1', true)), period('A', '2026-12-03', { status: 'awaiting_data' }), period('A', '2027-03-03')] });
   assert.equal(items.length, 1);
   assert.deepEqual([items[0].due_on, items[0].step, items[0].late, items[0].group, items[0].periods], ['2026-12-03', 'measure', true, 'act', 3]);
-  assert.deepEqual(items[0].last, { value: '2.1', period_end: '2026-09-03', within_limit: true, status: 'compliant', headroom: '0.4' });
+  assert.deepEqual(items[0].last, { period_id: 'p1', value: '2.1', period_end: '2026-09-03', within_limit: true, status: 'compliant', headroom: '0.4' });
   assert.deepEqual(counts, { act: 1, watch: 0, done: 0 });
   assert.equal(late, 1);
 });

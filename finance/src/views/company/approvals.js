@@ -112,6 +112,10 @@ export function approvalContext(ctx, request, rfq) {
   const cash = rfq.product === 'credit' && proposal && !(__ARANDU_DEMO__ && ctx.mode === 'demo') ? el('section', { class: 'drawer-section', 'data-testid': 'approval-cash' }, [el('h3', { text: 'Efeito no caixa' }), loading('Lendo os planos guardados…')]) : null;
   if (cash) import('../rfq/cash-plans.js').then(({ approvalCashEffect }) => cash.lastElementChild.replaceWith(approvalCashEffect(ctx, rfq, proposal)))
     .catch((error) => cash.lastElementChild.replaceWith(errorState({ title: 'Não foi possível abrir o efeito no caixa', error })));
+  // E o que ela faz com a dívida: concentração por instituição e limite de covenant.
+  const debt = cash ? el('section', { class: 'drawer-section', 'data-testid': 'approval-debt' }, [el('h3', { text: 'Efeito na dívida' }), loading('Lendo a dívida por instituição…')]) : null;
+  if (debt) import('../rfq/exposure-effect.js').then(({ approvalDebtEffect }) => debt.lastElementChild.replaceWith(approvalDebtEffect(ctx, rfq, proposal)))
+    .catch((error) => debt.lastElementChild.replaceWith(errorState({ title: 'Não foi possível abrir o efeito na dívida', error })));
   Promise.all([import('../shared/comparison.js'), import('../shared/collaboration.js'), request.policy_snapshot ? need('policy') : null]).then(([{ comparisonMatrix }, { revisionTimeline }]) => evidence.replaceWith(
     section('Comparação com as demais propostas', comparisonMatrix(rfq, [proposal, ...(rfq.proposals || []).filter((item) => item.id !== request.proposal_id)].filter(Boolean),
       { brief: true, marks: { [request.proposal_id]: 'Em aprovação' } }),
@@ -125,6 +129,7 @@ export function approvalContext(ctx, request, rfq) {
     proposal ? el('section', { class: 'drawer-section' }, [el('h3', { text: 'Termos da proposta em aprovação' }), keyTerms(rfq.product, proposal.terms)]) : null,
     el('section', { class: 'drawer-section' }, [el('h3', { text: 'Por que esta proposta' }), el('blockquote', { class: 'rationale' }, [el('span', { class: 'rationale-label', text: memberName(ctx.members, request.requested_by) }), el('p', { text: request.rationale || 'Sem justificativa.' })])]),
     cash,
+    debt,
     el('section', { class: 'drawer-section' }, [el('h3', { text: 'Demanda' }), mutedText(`${productLabel(rfq.product)} · revisão ${rfq.revision || 1} · prazo de resposta ${formatDate(rfq.response_deadline)}`),
       rfq.description ? el('p', { class: 'prose', text: rfq.description }) : null, definitionList(PRODUCTS[rfq.product].demandFields, rfq.demand)]),
     evidence
