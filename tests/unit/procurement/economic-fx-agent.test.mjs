@@ -72,3 +72,22 @@ test('sem operação em USD: lacuna declarada, nada convertido; argumentos abusi
     assert.ok(!r.trace.some((t) => t.status === 'ok'), JSON.stringify(bad));
   }
 });
+
+test('taxa oficial não lida: a taxa escrita pela pessoa converte sem base; variação percentual continua recusada', async () => {
+  h.reset(); addUsd(); state.bcb = 'unavailable';
+  let result;
+  const r = await ask(h.scriptedProvider([h.toolCall('compare_fx_scenarios', { scenarios: [{ label: 'Dólar 6,00', rate: '6.00' }] }), (o) => { result = h.lastToolResult(o); return h.answer('Convertido à taxa informada.'); }]));
+  assert.equal(result.coverage, 'partial');
+  assert.equal(result.data.baseline, null);
+  assert.equal(result.data.scenarios[1].balance_translation.brl, '6000000.00');
+  assert.ok(!r.sources.some((s) => s.source_id === 'series:sgs-1'), 'a fonte que não respondeu não é citada');
+  const table = r.blocks.find((b) => b.type === 'table');
+  assert.deepEqual([table.rows[0].rate, table.rows[0].balance], ['Não lida', 'Não calculável']);
+  assert.deepEqual([table.rows[1].balance_delta, table.rows[1].cash_delta], ['Sem base', 'Sem base']);
+  const text = r.blocks.find((b) => b.type === 'callout').text;
+  assert.match(text, /^A taxa oficial do dólar não foi lida para esta data de corte\. Os valores usam só a taxa que você informou/);
+  assert.equal(text.match(/não (foi )?lida/g).length, 1, 'a falta é dita uma vez');
+  await ask(h.scriptedProvider([h.toolCall('compare_fx_scenarios', { scenarios: [{ label: 'Alta 10%', shock_pct: '10' }] }), (o) => { result = h.lastToolResult(o); return h.answer('Sem base.'); }]), 'E se o dólar subir 10%?');
+  assert.equal(result.error, 'fx_rate_unavailable');
+  assert.equal(state.writes, 0);
+});

@@ -1,5 +1,6 @@
 import {test,expect} from '@playwright/test';
 import {compareSaved,describeSaved} from '../../lib/finance/saved-scenarios.mjs';
+import {combinedSummary} from '../../lib/finance/economic-combined-scenario.mjs';
 import {projectDebtAlternatives} from '../../lib/finance/debt-alternatives.mjs';
 import {liquidityPosition} from '../../lib/finance/liquidity-position.mjs';
 import { droppedInflow } from '../../lib/finance/liquidity-stress.mjs';
@@ -676,6 +677,29 @@ async function savedSetup(page,{rows=savedRows,factors=allFactors,answer=combine
   });
   return {calls,reads,current};
 }
+
+test('câmbio sem a taxa oficial: mostra o valor à taxa informada, nunca como variação, e avisa no quadro de guardados',async({page})=>{
+  const unread={...fxStep('Dólar 6','6'),result:{data:{operations:[{operation:'Pré-pagamento',outstanding_usd:'1000000.00',horizon_principal_usd:null}],
+    scenarios:[{label:'Base',kind:'baseline_unavailable',balance_translation:null,principal_cash_translation:null},{label:'Dólar 6',kind:'absolute_rate',balance_translation:{brl:'6000000.00',delta_vs_base_brl:null},principal_cash_translation:null}]}}};
+  const summary=combinedSummary({labels:['Base','Dólar 6'],ebitda_shocks:null},{fx:unread.result.data});
+  await savedSetup(page,{answer:{...combinedAnswer,summary,steps:[{step:'fx',tool:'compare_fx_scenarios',args:unread.args,status:'calculated',reason:null,coverage:'partial',coverage_gaps:[],blocks:[],sources:[]}]},
+    rows:[{investigation:{id:savedId(1),title:'Dólar sem taxa oficial',state:'open',as_of:'2026-06-30'},steps:[unread]},{investigation:{id:savedId(2),title:'Dólar com taxa oficial',state:'open',as_of:'2026-06-30'},steps:[fxStep('Aperto','6')]}]});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=combined`);
+  const form=page.getByRole('form',{name:/^Cenário: /});
+  await form.locator('[name="alternatives.0.label"]').fill('Dólar 6');await form.locator('[name="alternatives.0.rate"]').fill('6');
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  const row=page.getByRole('table',{name:'O que muda em cada cenário'}).getByRole('row').filter({hasText:'Saldo em dólar convertido'});
+  await expect(row).toContainText('Taxa oficial não lida');
+  await expect(row).toContainText('valor, sem variação');
+  await expect(row).not.toContainText('+R$');
+
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}#guardados`);
+  const panel=page.getByRole('tabpanel',{name:'Guardados'});
+  for(const title of ['Dólar sem taxa oficial','Dólar com taxa oficial'])await panel.locator('.saved-item').filter({hasText:title}).getByRole('checkbox').check();
+  await panel.getByRole('button',{name:/^Comparar/}).click();
+  await expect(page.getByTestId('saved-comparison')).toContainText('Um dos cálculos não leu a taxa oficial');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+});
 
 test('cenários guardados: diz o que mudou nos registros desde cada cálculo, sem dizer que o resultado mudou',async({page},info)=>{
   const same=(id,over={})=>({id,since:'2026-06-30T12:00:00.000Z',unread:[],operations:[],covenants:[],...over});

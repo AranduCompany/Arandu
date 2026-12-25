@@ -12,7 +12,8 @@ import { SAVED_COMPARE_MAX, SAVED_COMPARE_MIN } from '../../../lib/finance/saved
 
 const BASE_STATUS = {
   different_cutoff: 'Datas de corte diferentes',
-  different_records: 'Os registros mudaram entre os cálculos'
+  different_records: 'Os registros mudaram entre os cálculos',
+  rate_unread: 'Um dos cálculos não leu a taxa oficial'
 };
 
 /**
@@ -137,7 +138,7 @@ export function comparisonBoard({ scenarios, rows }) {
   const heads = scenarios.flatMap((scenario) => scenario.columns.map((column) => ({ scenario, column })));
   const changed = rows.filter((row) => BASE_STATUS[row.base_status]);
   const baseCell = (row) => {
-    const known = row.bases.map((base, i) => ({ base, scenario: scenarios[i] })).filter(({ base }) => base && base.value !== null && base.value !== undefined);
+    const known = row.bases.map((base, i) => ({ base, scenario: scenarios[i] })).filter(({ base }) => base && (base.kind === 'unread' || base.value !== null && base.value !== undefined));
     if (!known.length) return textSpan('Sem base única');
     if (!BASE_STATUS[row.base_status]) return scenarioCell(known[0].base);
     return el('ul', { class: 'saved-bases', role: 'list' }, known.map(({ base, scenario }) => el('li', {}, [el('small', { class: 'muted', text: `${scenario.title}: ` }), scenarioCell(base)])));
