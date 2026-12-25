@@ -16,7 +16,7 @@ const ERRORS_SHOWN = 5;
 export function openScheduleImport(ctx, entities, { facilities, facilityId = null }) {
   const shell = importShell({
     ctx, route: 'schedule-imports', forbidden: 'Seu papel não permite registrar cronogramas nesta empresa.',
-    intro: `CSV (UTF-8) ou XLSX sem fórmulas, uma linha por parcela, até ${SCHEDULE_IMPORT_ROWS} parcelas. Pode ter várias operações, identificadas pelo contrato. Nada é gravado antes da sua confirmação.`,
+    intro: `CSV ou XLSX, sem fórmulas nas colunas usadas, uma linha por parcela, até ${SCHEDULE_IMPORT_ROWS} parcelas. Pode ter várias operações, identificadas pelo contrato. Nada é gravado antes da sua confirmação.`,
     template: { fields: SCHEDULE_IMPORT_FIELDS, name: 'modelo-cronograma-de-amortizacao.csv' }, onRead: () => { state.facilityMap = {}; stepTwo(); }
   });
   const { state, area, setStep, failure, numbers } = shell;
@@ -38,6 +38,7 @@ export function openScheduleImport(ctx, entities, { facilities, facilityId = nul
     }) });
     area.replaceChildren(
       el('p', { class: 'small', text: `${state.file.name}: ${plural(state.inspection.row_count, 'parcela', 'parcelas')} e ${plural(state.inspection.columns.length, 'coluna', 'colunas')}. As colunas de nome conhecido já vieram relacionadas; confira cada uma.` }),
+      ...shell.reading(),
       el('div', { class: 'import-mapping' }, columns.nodes),
       field({ label: 'Operação das linhas sem contrato', control: single }),
       error, el('div', { class: 'form-actions' }, [button('Voltar', { variant: 'ghost', onClick: shell.start }), go]));

@@ -2,6 +2,7 @@
 // Nada aqui lê célula: o arquivo vai inteiro para o servidor, que devolve colunas e prévia.
 import { el, textSpan } from '../core.js';
 import { button, field, mutedText, sessionLink } from '../ui.js';
+import { readingNotes } from '../../../lib/finance/facility-import-fields.mjs';
 import { toBase64 } from './fee-import.js';
 
 const MAX_BYTES = 65536;
@@ -23,7 +24,7 @@ export function importError(error, forbidden) {
  *   extra: nós a mais na etapa do arquivo; onRead: chamado depois que o servidor devolveu as colunas (em `state.inspection`).
  */
 export function importShell({ ctx, route, intro, forbidden, template, extra = [], onRead }) {
-  const state = { file: null, bytes: null, format: null, inspection: null, mapping: {}, preview: null };
+  const state = { file: null, bytes: null, format: null, inspection: null, mapping: {}, notes: [], preview: null };
   const steps = el('ol', { class: 'import-steps', 'aria-label': 'Etapas da importação' }, ['Arquivo', 'Colunas', 'Prévia', 'Resultado'].map((label, i) => el('li', { dataset: { step: String(i + 1) }, text: label })));
   const area = el('div', { class: 'stack import-area', 'aria-live': 'polite' });
   const setStep = (n) => { for (const li of steps.children) { const s = Number(li.dataset.step); li.setAttribute('aria-current', s === n ? 'step' : 'false'); li.dataset.done = String(s < n); } if (n > 1) steps.scrollIntoView({ block: 'nearest' }); };
@@ -54,9 +55,14 @@ export function importShell({ ctx, route, intro, forbidden, template, extra = []
     if (!f.size || f.size > MAX_BYTES) return showError(error, f.size ? 'O arquivo passa de 64 KiB. Divida a planilha.' : 'Arquivo vazio.');
     Object.assign(state, { file: f, format, bytes: new Uint8Array(await f.arrayBuffer()), preview: null });
     try { state.inspection = (await ctx.send(`${route}/inspect`, payload())).inspection; } catch (cause) { return showError(error, failure(cause)); }
+    state.notes = readingNotes(state.inspection.reading, format === 'csv' ? delimiter.value : null);
+    // O separador que leu o cabeçalho é o que vale daqui em diante, na prévia e na confirmação.
+    if (state.inspection.reading?.delimiter) delimiter.value = state.inspection.reading.delimiter;
     state.mapping = { ...state.inspection.mapping };
     return onRead();
   }
+  /** Como o arquivo foi lido: o que ficou de fora ou foi ajustado na forma, nunca no valor. */
+  const reading = () => (state.notes.length ? [el('ul', { class: 'plain-list small', 'data-testid': 'import-reading', 'aria-label': 'Como o arquivo foi lido' }, state.notes.map((text) => el('li', { text })))] : []);
   /** Um seletor de coluna por campo; `read` devolve o mapeamento ou o texto do que falta. */
   function columnControls(fields, requiredKeys) {
     const controls = new Map();
@@ -75,5 +81,5 @@ export function importShell({ ctx, route, intro, forbidden, template, extra = []
       return missing.length ? `Escolha a coluna de: ${missing.join(', ')}.` : repeated ? `A coluna "${repeated}" foi usada em mais de um campo.` : null;
     } };
   }
-  return { state, steps, area, setStep, failure, payload, numbers, columnControls, start: stepOne, restart() { fileInput.value = ''; stepOne(); } };
+  return { state, steps, area, setStep, failure, payload, numbers, reading, columnControls, start: stepOne, restart() { fileInput.value = ''; stepOne(); } };
 }

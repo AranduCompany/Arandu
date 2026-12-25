@@ -87,11 +87,25 @@ test('modelo: todo rótulo é reconhecido e só os três campos de identificaç�
 });
 
 test('célula vazia fica ausente e cada problema tem coluna e texto', () => {
-  const text = `${HEADER}\nA1;Linha;Banco Sintético;;;;CDI + 2%;;;1.000,00;`;
+  const text = `${HEADER}\nA1;Linha;Banco Sintético;;;;CDI + 2% a.m.;;;1.000,00;`;
   const { rows: [row] } = readFacilityRows({ bytes: Buffer.from(text), format: 'csv', delimiter: ';', mapping: mappingOf(text) });
   assert.ok(!('principal_amount' in row.values) && !('spread_pct_year' in row.values), 'vazio nunca vira zero');
   assert.deepEqual(row.errors.map((e) => e.code).sort(), ['balance_date_required', 'limit_or_principal', 'required', 'required', 'unknown_indexer']);
   for (const error of row.errors) assert.ok(ROW_PROBLEMS[error.code]);
+});
+
+test('indexador com a taxa anual na mesma célula: cada parte vai para o seu campo, sem converter nem escolher', () => {
+  const read = (indexer, spread = '') => { const text = `${HEADER}\nA1;Linha;Banco Sintético;;CCB;1.000,00;${indexer};${spread};;;`; const { rows: [row] } = readFacilityRows({ bytes: Buffer.from(text), format: 'csv', delimiter: ';', mapping: mappingOf(text), defaults: { currency: 'BRL' } }); return row.errors.length ? row.errors.map((e) => e.code) : [row.values.indexer, row.values.spread_pct_year, row.values.rate_pct_year]; };
+  for (const cell of ['CDI + 2,35% a.a.', 'cdi+2,35%', 'DI + 2,35 % ao ano']) assert.deepEqual(read(cell), ['cdi', 2.35, undefined], cell);
+  assert.deepEqual(read('IPCA + 6,5% a.a.'), ['ipca', 6.5, undefined]);
+  assert.deepEqual(read('Pré 14,5% a.a.'), ['pre', undefined, 14.5]);
+  assert.deepEqual(read('CDI + 2,35% a.a.', '2,35'), ['cdi', 2.35, undefined], 'mesma taxa nas duas colunas não é problema');
+  assert.deepEqual(read('CDI + 2,35% a.a.', '2,40'), ['indexer_rate_differs']);
+  assert.deepEqual(read('CDI + 0,2% a.m.'), ['unknown_indexer'], 'taxa mensal não é convertida');
+  assert.deepEqual(read('CDI + 2,35'), ['unknown_indexer'], 'sem unidade, a leitura não prova que é percentual ao ano');
+  assert.deepEqual(read('CDI 2,35%'), ['unknown_indexer']);
+  for (const cell of ['110% CDI', '110% do CDI', '110,5 % DI + 1% a.a.']) assert.deepEqual(read(cell), ['indexer_percentage'], cell);
+  for (const code of ['indexer_percentage', 'indexer_rate_differs', 'dash_value']) assert.ok(ROW_PROBLEMS[code]);
 });
 
 test('linha de CSV com colunas sobrando é recusada: os valores estariam deslocados', () => {

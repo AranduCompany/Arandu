@@ -37,7 +37,7 @@ export function conditionText(values) {
 export function openFacilityImport(ctx, entities, { entity: focused = '' } = {}) {
   const shell = importShell({
     ctx, route: 'facility-imports', forbidden: 'Seu papel não permite registrar operações nesta empresa.',
-    intro: 'CSV (UTF-8) ou XLSX sem fórmulas, com cabeçalho na primeira linha e até 100 operações. Use a planilha que você já tem ou o modelo. Nada é gravado antes da sua confirmação.',
+    intro: 'CSV ou XLSX, com até 100 operações. Título acima do cabeçalho não atrapalha; célula com fórmula precisa virar valor. Use a planilha que você já tem ou o modelo. Nada é gravado antes da sua confirmação.',
     template: { fields: FACILITY_IMPORT_FIELDS, name: 'modelo-operacoes-de-divida.csv' }, onRead: () => { Object.assign(state, { providerMap: {}, facilityMap: {} }); stepTwo(); }
   });
   const { state, area, setStep, failure, numbers } = shell;
@@ -65,6 +65,7 @@ export function openFacilityImport(ctx, entities, { entity: focused = '' } = {})
     }) });
     area.replaceChildren(
       el('p', { class: 'small', text: `${state.file.name}: ${plural(state.inspection.row_count, 'linha', 'linhas')} e ${plural(state.inspection.columns.length, 'coluna', 'colunas')}. As colunas de nome conhecido já vieram relacionadas; confira cada uma.` }),
+      ...shell.reading(),
       el('div', { class: 'import-mapping' }, columns.nodes),
       el('h3', { class: 'small', text: 'Quando a planilha não informa' }),
       el('div', { class: 'import-mapping' }, [
