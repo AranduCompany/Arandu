@@ -130,3 +130,18 @@ test('a mesma cláusula lida pelo Twin e pelo acompanhamento aparece uma vez, co
   // Sem o acompanhamento, o Twin sozinho ainda diz que o prazo passou.
   assert.equal(queue({ structure }).items[0].rank, 'late');
 });
+
+test('cláusula fora do limite com exceção em vigor mantém o responsável e abre no próprio período; sem leitura, não afirma que falta responsável', () => {
+  const twin = { obligation_id: id(81), title: 'Cobertura de juros', legal_entity_id: null, contract_id: C1, attention: 'outside_limit', next: null, last_measurement: { waived_until: '2027-01-19' } };
+  const structure = { structure: { status: 'available', operations: [], coverage: [], by_currency: [] }, covenants: { status: 'available', items: [twin], counts: { not_measured: 0 } } };
+  const waived = (over = {}) => board(period(over, { status: 'waived', has_data: true, factual_result: false, measured_value: '1.8', waiver_until: '2027-01-19' }));
+  assert.deepEqual(work({ clauses: waived() }).items, [], 'exceção em vigor não tem passo pendente');
+  const [item] = queue({ structure, work: work({ clauses: waived() }) }).items;
+  assert.deepEqual([item.who, item.status.label, item.next, item.record.ref, item.record.act], ['Ana Prado', 'Fora do limite, com exceção', 'Ver covenant', `covenant:${id(71)}`, null]);
+  assert.match(item.href, /covenants\.html/);
+  assert.equal(queue({ structure, work: work({ clauses: waived({ owner_id: null }) }) }).items[0].who, 'Sem responsável');
+  assert.equal(queue({ structure, work: work({ clauses: null }) }).items[0].who, 'Responsável não lido');
+  // Tarefa interna aberta diz quem está com o item, mesmo sem ler as cláusulas.
+  const tasks = [{ id: id(99), title: 'Revisar covenant: Cobertura de juros', status: 'open', related_type: 'contract', related_id: C1, assignee_id: ANA, assignee_name: 'Ana Prado' }];
+  assert.equal(queue({ structure, tasks, work: work({ clauses: null }) }).items[0].who, 'Ana Prado');
+});
