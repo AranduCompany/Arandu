@@ -44,7 +44,7 @@ const RELATIONSHIP = {
   neutrality: 'Fatos do histórico da sua empresa e avaliações definidas por ela. O Arandu não classifica nem recomenda instituições.'
 };
 
-async function mockSession(page, role = 'finance_manager', { providers = [{ id: PROVIDER, name: 'Banco Um', kind: 'bank', status: 'active' }], portfolio = PORTFOLIO, contracts = [], linkFails = false } = {}) {
+async function mockSession(page, role = 'finance_manager', { providers = [{ id: PROVIDER, name: 'Banco Um', kind: 'bank', status: 'active' }], portfolio = PORTFOLIO, contracts = [], linkFails = false, schedule = null } = {}) {
   const calls = [];
   await page.route('**/api/finance/**', async (route) => {
     const request = route.request();
@@ -60,6 +60,7 @@ async function mockSession(page, role = 'finance_manager', { providers = [{ id: 
     if (path === 'entities') return json({ ok: true, rows: [], scope: 'group', can_admin: false, base_currency: 'BRL' });
     if (path === 'portfolio') return json(portfolio);
     if (path === 'provider-relationship') return json(RELATIONSHIP);
+    if (path === 'facility-schedule' && request.method() === 'GET') return schedule === 'falha' ? json({ ok: false, error: 'Leitura indisponível.' }, 503) : json({ ok: true, ...(schedule ?? { version: 0, items: [], balance: { as_of: '2026-09-30', recorded_at: '2026-10-01T09:00:00Z', outstanding_amount: '6000000.00' } }) });
     if (path === 'contract-import') return json({ ok: true, id: CONTRACT.replace(/-0000-4000-/, '-0000-4001-') }, 201);
     if (path === 'facilities' && linkFails) return json({ ok: false, error: 'Não foi possível gravar agora.' }, 503);
     if (['facilities', 'facility-balances', 'facility-schedule', 'guarantees', 'provider-reviews', 'provider-issues', 'provider-contacts'].includes(path)) return json({ ok: true, id: 'x' }, 201);
@@ -211,6 +212,87 @@ for (const linkFails of [false, true]) {
     expect(calls.filter((c) => c.path === 'facilities' && c.method === 'POST').map((c) => c.body)[0]).toEqual({ organization_id: ORG, facility_id: FACILITY, contract_id: CONTRACT.replace(/-0000-4000-/, '-0000-4001-') });
   });
 }
+
+test('cronograma: as condições do contrato viram parcelas à vista, conferidas com o saldo, e só o que está na lista é gravado', async ({ page }) => {
+  const calls = await mockSession(page);
+  await page.goto(`/finance/portfolio.html?acao=registrar-cronograma#facility-${FACILITY}`);
+  const dialog = page.getByRole('dialog', { name: 'Cronograma de Conta garantida' });
+  const system = dialog.getByLabel('Como o principal é pago');
+  // Operação em CDI: a prestação fixa não é oferecida, e a tela diz por quê.
+  await expect(system.locator('option')).toHaveText(['Escolha, como está no contrato', 'Principal igual em todas as parcelas (SAC)', 'Tudo em uma parcela, no vencimento']);
+  await expect(dialog.getByText(/o principal da prestação fixa \(Price\) muda com o índice/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Preencher parcelas' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Escolha como o principal é pago, como está no contrato.');
+  await system.selectOption('sac');
+  await dialog.getByLabel('Primeira parcela').fill('2027-01-31');
+  await dialog.getByLabel('Primeira parcela').blur();
+  await expect(dialog.getByLabel('Número de parcelas')).toHaveValue('6');
+  await dialog.getByRole('button', { name: 'Preencher parcelas' }).click();
+  await expect(dialog.getByLabel('Vencimento da parcela')).toHaveCount(6);
+  await expect(dialog.getByLabel('Vencimento da parcela').nth(1)).toHaveValue('2027-02-28');
+  await expect(dialog.getByRole('status')).toContainText(/6 parcelas, R\$\s6\.000\.000,00 de principal\. As parcelas futuras fecham com o saldo/);
+  expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+  // Cada parcela continua editável; a diferença para o saldo aparece antes de gravar.
+  await dialog.getByLabel('Principal da parcela').first().fill('900000');
+  await expect(dialog.getByRole('status')).toContainText(/Faltam R\$\s100\.000,00 para o saldo/);
+  await dialog.getByLabel('Principal da parcela').first().fill('1100000');
+  await expect(dialog.getByRole('status')).toContainText('somam mais que o saldo registrado');
+  await dialog.getByLabel('Principal da parcela').first().fill('1000000');
+  await dialog.getByRole('button', { name: 'Registrar cronograma' }).click();
+  await expect.poll(() => calls.find((c) => c.path === 'facility-schedule' && c.method === 'POST')?.body).toEqual({ facility_id: FACILITY, expected_version: 0,
+    items: ['2027-01-31', '2027-02-28', '2027-03-31', '2027-04-30', '2027-05-31', '2027-06-30'].map((due_on) => ({ due_on, principal_amount: 1000000 })) });
+});
+
+test('cronograma prefixado: a prestação fixa pede a taxa mensal, que não é gravada; trocar para parcela única usa o vencimento', async ({ page }) => {
+  const calls = await mockSession(page, 'finance_manager', { portfolio: { ...PORTFOLIO, facilities: [{ ...PORTFOLIO.facilities[0], indexer: 'pre', amortization: 'price' }] },
+    schedule: { version: 0, items: [], balance: { as_of: '2026-09-30', recorded_at: '2026-10-01T09:00:00Z', outstanding_amount: '1000.00' } } });
+  await page.goto(`/finance/portfolio.html?acao=registrar-cronograma#facility-${FACILITY}`);
+  const dialog = page.getByRole('dialog', { name: 'Cronograma de Conta garantida' });
+  const system = dialog.getByLabel('Como o principal é pago'), rate = dialog.getByLabel('Taxa mensal (%)');
+  await expect(system).toHaveValue('price');
+  await expect(dialog.getByLabel('Periodicidade')).toBeHidden();
+  await dialog.getByLabel('Primeira parcela').fill('2027-01-15');
+  await dialog.getByLabel('Número de parcelas').fill('2');
+  await dialog.getByRole('button', { name: 'Preencher parcelas' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('informe a taxa mensal do contrato');
+  await rate.fill('1');
+  await dialog.getByRole('button', { name: 'Preencher parcelas' }).click();
+  await expect(dialog.getByLabel('Principal da parcela').first()).toHaveValue('497.51');
+  await dialog.getByRole('button', { name: 'Registrar cronograma' }).click();
+  await expect.poll(() => calls.find((c) => c.path === 'facility-schedule' && c.method === 'POST')?.body).toEqual({ facility_id: FACILITY, expected_version: 0,
+    items: [{ due_on: '2027-01-15', principal_amount: 497.51 }, { due_on: '2027-02-15', principal_amount: 502.49 }] });
+  await page.goto(`/finance/portfolio.html?acao=registrar-cronograma#facility-${FACILITY}`);
+  await page.reload();
+  await system.selectOption('bullet');
+  await expect(rate).toBeHidden();
+  await expect(dialog.getByLabel('Vencimento', { exact: true })).toHaveValue('2027-06-30');
+});
+
+test('cronograma já registrado: abre com as parcelas gravadas e corrige uma sem redigitar o resto; leitura que falha não abre lista vazia', async ({ page }) => {
+  const items = [{ due_on: '2026-08-31', principal_amount: '500000.00' }, { due_on: '2027-01-31', principal_amount: '3000000.00' }, { due_on: '2027-06-30', principal_amount: '3000000.00' }];
+  const calls = await mockSession(page, 'finance_manager', { schedule: { version: 2, items, balance: null } });
+  await page.goto(`/finance/portfolio.html?acao=registrar-cronograma#facility-${FACILITY}`);
+  const dialog = page.getByRole('dialog', { name: 'Cronograma de Conta garantida' });
+  await expect(dialog.getByText('Versão 2, com 3 parcelas.')).toBeVisible();
+  await expect(dialog.getByLabel('Como o principal é pago')).toBeHidden();
+  await dialog.getByLabel('Vencimento da parcela').nth(1).fill('2027-02-28');
+  await dialog.getByRole('button', { name: 'Adicionar parcela' }).click();
+  await dialog.getByLabel('Principal da parcela').nth(3).fill('10');
+  await dialog.getByRole('button', { name: 'Registrar cronograma' }).click();
+  await expect(page.getByText('Há parcela sem data ou sem valor. Complete ou remova.')).toBeVisible();
+  expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+  await dialog.getByRole('button', { name: 'Remover' }).nth(3).click();
+  await dialog.getByRole('button', { name: 'Registrar cronograma' }).click();
+  await expect.poll(() => calls.find((c) => c.path === 'facility-schedule' && c.method === 'POST')?.body).toEqual({ facility_id: FACILITY, expected_version: 2,
+    items: [{ due_on: '2026-08-31', principal_amount: 500000 }, { due_on: '2027-02-28', principal_amount: 3000000 }, { due_on: '2027-06-30', principal_amount: 3000000 }] });
+  await page.unrouteAll();
+  const again = await mockSession(page, 'finance_manager', { schedule: 'falha' });
+  await page.goto(`/finance/portfolio.html?acao=registrar-cronograma#facility-${FACILITY}`);
+  await page.reload();
+  await expect(dialog.getByText('Não foi possível carregar')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Registrar cronograma' }).click();
+  expect(again.filter((c) => c.method === 'POST')).toHaveLength(0);
+});
 
 test('registrar operação exige instituição e envia allowlist', async ({ page }) => {
   const calls = await mockSession(page);

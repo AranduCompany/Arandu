@@ -325,6 +325,17 @@ reset(() => null);
 await rejects('POST', 'facility-balances', { body: { facility_id: FACILITY, as_of: '2026-09-30' } }, 400, 'invalid_balance');
 await rejects('POST', 'facility-schedule', { body: { facility_id: FACILITY, expected_version: 0, items: [] } }, 400, 'invalid_schedule');
 await rejects('POST', 'facility-schedule', { body: { facility_id: FACILITY, items: [{ due_on: '2027-01-01', principal_amount: 1 }] } }, 400, 'invalid_version');
+// Abrir o cronograma: só a versão vigente, com o último saldo, e nada de operação que a pessoa não lê.
+reset((entry) => entry.url.includes('fin_facilities?') ? [{ id: FACILITY, schedule_version: 3 }] : entry.url.includes('fin_facility_repayments?') ? [{ due_on: '2027-01-15', principal_amount: '10.00' }]
+  : entry.url.includes('fin_facility_balances?') ? [{ as_of: '2026-11-30', recorded_at: '2026-12-01T10:00:00Z', outstanding_amount: '10.00' }] : null);
+{
+  const read = await call('GET', 'facility-schedule', { url: `/api/finance/facility-schedule?facility_id=${FACILITY}` });
+  assert.deepEqual([read.payload.ok, read.payload.version, read.payload.items.length, read.payload.balance.as_of], [true, 3, 1, '2026-11-30']);
+  assert.ok(sent.some((entry) => entry.url.includes('schedule_version=eq.3') && entry.url.includes(`facility_id=eq.${FACILITY}`)), 'só a versão vigente');
+}
+reset(() => []);
+await rejects('GET', 'facility-schedule', { url: `/api/finance/facility-schedule?facility_id=${FACILITY}` }, 404, 'facility_not_found');
+await rejects('GET', 'facility-schedule', { url: '/api/finance/facility-schedule?facility_id=x' }, 400);
 reset(() => new Error('schedule version conflict'));
 await rejects('POST', 'facility-schedule', { body: { facility_id: FACILITY, expected_version: 0, items: [{ due_on: '2027-01-01', principal_amount: 1 }] } }, 409, 'schedule_version_conflict');
 
