@@ -215,6 +215,7 @@ test('expõe a origem contratual e o limite do primeiro período remanescente',a
 });
 
 test('monitor exibe revisão, impacto e limite autorizado, permite pausar e recusa limite zero',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-12-28T15:00:00Z'));
   const writes=[];
   let policy=null;
   const metadata={
@@ -238,7 +239,7 @@ test('monitor exibe revisão, impacto e limite autorizado, permite pausar e recu
   await page.getByText(/acima ou no limite/).click();
   await expect(page.getByText('Giro industrial')).toBeVisible();
   await expect(page.getByText('Variação projetada',{exact:true})).toBeVisible();
-  await page.getByText('Configurar monitoramento').click();
+  // Pausado, o formulário já está à vista.
   await page.locator('[name=di_limit]').fill('0');
   await page.locator('[name=di_calendar]').fill('nenhum');
   await page.getByRole('button',{name:'Autorizar monitoramento'}).click();
@@ -247,10 +248,19 @@ test('monitor exibe revisão, impacto e limite autorizado, permite pausar e recu
   await page.locator('[name=di_limit]').fill('500,25');
   await page.getByRole('button',{name:'Autorizar monitoramento'}).click();
   await expect(page.getByText(/Limite autorizado por exposição/)).toBeVisible();
+  // Sem os feriados, a janela não fecha: a tela diz quais faltam e deixa o formulário aberto para corrigir.
+  await expect(page.getByText(/O calendário do monitor não tem/)).toBeVisible();
+  await page.getByRole('button',{name:'Usar feriados bancários nacionais'}).last().click();
+  await expect(page.locator('[name=di_calendar]')).toHaveValue(/\d{2}\/\d{2}\/\d{4}, /);
+  await page.locator('[name=di_limit]').fill('10.000,00');
+  await page.getByRole('button',{name:'Autorizar monitoramento'}).click();
+  await expect(page.getByText('Configurar monitoramento')).toBeVisible();
+  await expect(page.getByText(/O calendário do monitor não tem/)).toHaveCount(0);
   await page.getByText('Configurar monitoramento').click();
   await page.getByRole('button',{name:'Pausar monitoramento'}).click();
   await expect(page.getByText(/Monitoramento pausado/)).toBeVisible();
-  expect(writes).toEqual([{enabled:true,threshold_cents:50025,calendar:'nenhum',version:null},{enabled:false,version:FAC}]);
+  expect(writes).toEqual([{enabled:true,threshold_cents:50025,calendar:'nenhum',version:null},
+    {enabled:true,threshold_cents:1000000,calendar:expect.stringMatching(/^\d{4}-\d{2}-\d{2}(,\d{4}-\d{2}-\d{2})+$/),version:FAC},{enabled:false,version:FAC}]);
 });
 
 test('comparar choques: uma leitura do servidor por choque, mesmo recorte, e choque sem cálculo não vira número',async({page})=>{
