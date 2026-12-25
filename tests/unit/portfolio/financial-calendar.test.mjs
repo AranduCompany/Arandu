@@ -99,3 +99,15 @@ test('arquivo de agenda: dia inteiro, texto escapado, linhas até 75 octetos e s
 });
 
 test('recorte inválido é recusado', () => { assert.throws(() => build({}, { months: 7 })); assert.throws(() => build({}, { asOf: 'hoje' })); });
+
+test('operação sem cronograma que vence depois do período é nomeada, e a que vence dentro dele diz que o saldo é inteiro', () => {
+  const whole = { facility_id: id(11), operation: 'CCB', currency: 'BRL', outstanding: '300.20', maturity_on: '2027-01-20', maturity_only: true };
+  const fleet = { facility_id: id(15), operation: 'Frota', currency: 'BRL', outstanding: '980000.00', maturity_on: '2029-09-15', maturity_only: true };
+  const calendar = build({}, { structure: { ...structure, operations: [...structure.operations, whole, fleet] } });
+  assert.deepEqual(calendar.unscheduled.map((o) => [o.operation, o.amount, o.maturity_on]), [['Frota', '980000.00', '2029-09-15']]);
+  assert.match(calendar.items.find((i) => i.title === 'CCB').note, /Sem cronograma/);
+  assert.equal(calendar.items.find((i) => i.title === 'Giro').note ?? null, null);
+  assert.deepEqual(principalTotals(calendar.items), principalTotals(build().items), 'o aviso não muda nenhum total');
+  assert.deepEqual(build().unscheduled, []);
+  assert.deepEqual(build({}, { structure: null }).unscheduled, []);
+});

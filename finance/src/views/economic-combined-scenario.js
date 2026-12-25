@@ -7,7 +7,8 @@ import { gapText } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { displayPeriod } from '../../../lib/finance/display-period.mjs';
 import { scenarioRefusalText } from '../../../lib/finance/economic-scenario-kinds.mjs';
-import { COMBINED_MAX_ALTERNATIVES, COMBINED_ROW_COPY, COMBINED_STEPS, combinedCalls } from '../../../lib/finance/economic-combined-scenario.mjs';
+import { COVERAGE_PERIODS } from '../../../lib/finance/coverage-proposals.mjs';
+import { COMBINED_MAX_ALTERNATIVES, COMBINED_NOTE_COPY, COMBINED_ROW_COPY, COMBINED_STEPS, combinedCalls, combinedTitle, covenantAllNature } from '../../../lib/finance/economic-combined-scenario.mjs';
 
 const input = (name) => el('input', { class: 'input', name, type: 'text', autocomplete: 'off' });
 const select = (name, options) => el('select', { class: 'input', name }, [el('option', { value: '', text: 'Escolha' }), ...options.map(([value, text]) => el('option', { value, text }))]);
@@ -36,11 +37,13 @@ export function combinedForm(factors) {
     el('p', { class: 'muted', text: 'Usa o CDI e o dólar publicados pelo Banco Central até a data de corte. Preencha só o que você quer variar.' }),
     has('ipca') && add('base.ipca_annual_pct', 'IPCA anual da base (%)', input('base.ipca_annual_pct'), { hint: 'Necessário só se alguma alternativa mudar o IPCA.' })].filter(Boolean));
   const covenants = factors?.covenants;
-  const covenant = has('covenants') ? el('fieldset', { class: 'eco-param-row impact-wide' }, [el('legend', { text: 'Covenant (só para variar o EBITDA)' }),
+  const covenant = has('covenants') ? el('fieldset', { class: 'eco-param-row impact-wide' }, [el('legend', { text: 'Covenant (opcional)' }),
+    el('p', { class: 'muted impact-wide', text: 'Mostra o índice com o EBITDA do cenário. O dólar também muda o índice de dívida, e o CDI, o índice de juros.' }),
     add('covenant.covenant_title', 'Covenant', Array.isArray(covenants) ? select('covenant.covenant_title', covenants.map((title) => [title, title])) : input('covenant.covenant_title')),
     add('covenant.form', 'Fórmula', select('covenant.form', [['denominator_over_ebitda', 'Denominador ÷ EBITDA'], ['ebitda_over_denominator', 'EBITDA ÷ denominador']])),
     add('covenant.ebitda_brl', 'EBITDA declarado (R$)', input('covenant.ebitda_brl')),
-    add('covenant.denominator_brl', 'Denominador declarado (R$)', input('covenant.denominator_brl'))]) : null;
+    add('covenant.denominator_brl', 'Denominador declarado (R$)', input('covenant.denominator_brl')),
+    add('covenant.denominator_months', 'Período da despesa', select('covenant.denominator_months', Object.entries(COVERAGE_PERIODS)), { hint: 'Só para covenant de juros. Leva o CDI do cenário ao índice.' })]) : null;
   const left = Object.keys(ABSENT).filter((key) => !has(key));
   return {
     nodes: [base, ...alternatives, covenant, left.length ? el('p', { class: 'muted impact-wide', text: `Fora deste cenário, por falta de registro: ${left.map((key) => ABSENT[key]).join('; ')}.` }) : null].filter(Boolean),
@@ -65,6 +68,8 @@ const OPERATOR = { lt: 'menor que', le: 'até', eq: 'igual a', ge: 'pelo menos',
 const times = (value) => `${Number(value).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}x`;
 const signed = (value) => (Number(value) === 0 ? 'Sem variação' : `${value.startsWith('-') ? '−' : '+'}${brl(value.replace('-', ''))}`);
 
+const RATIO_STATUS = { within: ['Dentro do limite', 'success'], beyond: ['Além do limite', 'warning'], partial: ['Conta parcial', 'neutral'], not_comparable: ['Não comparável', 'neutral'] };
+
 /** Limite do covenant em texto. */
 export const limitText = (row) => `Limite: ${OPERATOR[row.operator] ?? ''} ${times(row.threshold)}`;
 
@@ -76,13 +81,14 @@ export function scenarioCell(cell) {
   if (cell.kind === 'money') return cell.value === null ? textSpan('Não calculado') : el('span', {}, [textSpan(brl(cell.value)), cell.month ? el('small', { class: 'muted', text: ` em ${displayPeriod(cell.month)}` }) : null].filter(Boolean));
   if (cell.kind === 'ratio') {
     if (cell.value === null) return textSpan('Não calculado');
-    return el('span', {}, [textSpan(times(cell.value)), ' ', cell.status === 'not_comparable' ? tag('Não comparável', 'neutral') : cell.status === 'within' ? tag('Dentro do limite', 'success') : tag('Além do limite', 'warning')]);
+    return el('span', {}, [textSpan(times(cell.value)), ' ', tag(...(RATIO_STATUS[cell.status] ?? RATIO_STATUS.not_comparable)),
+      ...(cell.denominator ? [el('br'), el('small', { class: 'muted', text: `${cell.denominator_kind === 'debt' ? 'dívida' : 'despesa'} de ${brl(cell.denominator)}` })] : [])]);
   }
   if (cell.value === null || cell.value === undefined) return textSpan(cell.kind === 'base' ? 'Referência' : 'Não calculado');
   return textSpan(cell.kind === 'base' ? brl(cell.value) : signed(cell.value));
 }
 
-function summaryTable({ scenarios, rows }) {
+function summaryTable({ scenarios, rows, notes = [] }) {
   const heads = scenarios.map((label, index) => (index === 0 ? `${label} (valor)` : `${label} (variação)`));
   return el('section', { class: 'eco-block' }, [
     el('header', { class: 'eco-block-head' }, [el('h4', { text: 'O que muda em cada cenário' }), basisTag('simulated')]),
@@ -90,13 +96,14 @@ function summaryTable({ scenarios, rows }) {
       el('thead', {}, el('tr', {}, [el('th', { scope: 'col', text: 'Efeito' }), ...heads.map((text) => el('th', { scope: 'col', class: 'num', text }))])),
       el('tbody', {}, rows.map((row) => {
         const copy = COMBINED_ROW_COPY[row.id];
-        const label = row.id === 'covenant' && row.title ? row.title : copy.label;
-        const nature = row.months ? `${copy.nature} (${displayPeriod(row.months.from)} a ${displayPeriod(row.months.through)})`
+        const label = row.title ? combinedTitle(row.id, row.title) : copy.label;
+        const nature = row.id === 'covenant_all' ? `${covenantAllNature(row)}. ${limitText(row)}` : row.months ? `${copy.nature} (${displayPeriod(row.months.from)} a ${displayPeriod(row.months.through)})`
           : row.threshold ? `${copy.nature}. ${limitText(row)}` : copy.nature;
         return el('tr', {}, [el('td', { class: 'cell-primary' }, [el('strong', { text: label }), el('br'), el('small', { class: 'muted', text: nature })]),
           ...row.cells.map((cell, index) => el('td', { class: 'num', 'data-label': heads[index] }, scenarioCell(cell)))]);
       }))
     ])),
+    ...notes.map((note) => el('p', { class: 'callout callout-info compact' }, [icon('info', { size: 14 }), textSpan(COMBINED_NOTE_COPY[note] ?? COMBINED_NOTE_COPY.denominator_not_read)])),
     el('p', { class: 'muted small', text: 'Cada linha é uma natureza diferente e as linhas não se somam. A coluna Base mostra o valor de partida; as outras, a diferença. No covenant, todas mostram o índice.' })
   ]);
 }

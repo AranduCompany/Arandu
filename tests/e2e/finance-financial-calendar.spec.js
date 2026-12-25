@@ -17,19 +17,19 @@ const sources = {
   tasks: Array.from({ length: 4 }, (_, i) => ({ id: id(60 + i), title: `Conferir extrato ${i + 1}`, due_on: `2027-01-1${i}`, legal_entity_id: FILIAL }))
 };
 
-async function setup(page, { fail = false, missing = null } = {}) {
+async function setup(page, { fail = false, missing = null, operations = [], role = 'finance_manager' } = {}) {
   const calls = [], state = { fail };
   await page.route('**/api/finance/**', async (route) => {
     const url = new URL(route.request().url()), path = url.pathname.replace('/api/finance/', ''), q = url.searchParams;
     const json = (payload, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ ok: status < 400, ...payload }) });
     if (path === 'organizations') return json({ rows: [{ id: ORG, kind: 'BUYER', legal_name: 'Grupo Vitta' }] });
     if (path === 'overview') return json({ organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo Vitta' }, profile: [], tasks: [], rfqs: [], providers: [], contracts: [] });
-    if (path === 'members') return json({ rows: [{ user_id: 'u1', role: 'finance_manager', display_name: 'Paula Nogueira' }], viewer_id: 'u1' });
+    if (path === 'members') return json({ rows: [{ user_id: 'u1', role, display_name: 'Paula Nogueira' }], viewer_id: 'u1' });
     if (path === 'entities') return json({ rows: [...names].map(([key, legal_name]) => ({ id: key, legal_name })), scope: 'group', can_admin: false, base_currency: 'BRL' });
     if (path === 'economic-twin/calendar') {
       calls.push(q.toString());
       if (state.fail) return json({ error: 'Fonte indisponível' }, 502);
-      return json({ scope: 'group', ...buildFinancialCalendar({ asOf: '2026-12-23', months: Number(q.get('months')), structure, entityNames: names, sources: missing ? { ...sources, [missing]: null } : sources }) });
+      return json({ scope: 'group', ...buildFinancialCalendar({ asOf: '2026-12-23', months: Number(q.get('months')), structure: { ...structure, operations: [...structure.operations, ...operations] }, entityNames: names, sources: missing ? { ...sources, [missing]: null } : sources }) });
     }
     return json({ rows: [] });
   });
@@ -111,4 +111,29 @@ test('arquivo de agenda leva só o recorte da tela, com os mesmos textos', async
   expect(text.match(/BEGIN:VEVENT/g)).toHaveLength(1);
   expect(text).toContain('SUMMARY:Vencimento final: Linha vigente');
   expect(text).toMatch(/DESCRIPTION:R\$\s6\.000\.000\\,00 de principal\\, sem juros\\nMatriz/);
+});
+
+test('operação sem cronograma que vence depois do período: o total sai como parcial e a tela leva ao cadastro', async ({ page }) => {
+  const fleet = { facility_id: id(15), operation: 'Financiamento de frota', currency: 'BRL', outstanding: '980000.00', maturity_on: '2029-09-15', maturity_only: true };
+  await setup(page, { operations: [fleet] });
+  await page.goto('/finance/calendar.html');
+  await expect(page.getByText('Total parcial: 1 operação sem cronograma.')).toBeVisible();
+  const block = page.locator('.rail-block', { has: page.getByRole('heading', { name: 'Sem cronograma' }) });
+  await expect(block).toContainText('Parcela que vença antes dele não está no calendário.');
+  await expect(block).toContainText(/Financiamento de frota\s*R\$\s980\.000,00, vence em 15 de set de 2029/);
+  await expect(block.getByRole('link', { name: 'Registrar cronograma: Financiamento de frota' })).toHaveAttribute('href', `/finance/portfolio.html?acao=registrar-cronograma#facility-${id(15)}`);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test('quem só lê vê o aviso sem a ação; sem operação nessa situação o aviso não existe', async ({ page }) => {
+  await setup(page, { role: 'viewer', operations: [{ facility_id: id(15), operation: 'Financiamento de frota', currency: 'BRL', outstanding: '980000.00', maturity_on: '2029-09-15', maturity_only: true }] });
+  await page.goto('/finance/calendar.html');
+  await expect(page.getByRole('heading', { name: 'Sem cronograma' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Registrar cronograma/ })).toHaveCount(0);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await setup(page);
+  await page.goto('/finance/calendar.html?periodo=6');
+  await expect(groupOf(page, 'janeiro de 2027')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sem cronograma' })).toHaveCount(0);
+  await expect(page.getByText('Total parcial')).toHaveCount(0);
 });

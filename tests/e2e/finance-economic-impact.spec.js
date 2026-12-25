@@ -536,6 +536,38 @@ test('cenário combinado: um pedido com quatro fatores, quadro por natureza e um
   expect(text).not.toMatch(UUID);expect(text).not.toMatch(/compare_|partial|not_persisted|\d{4}-\d{2}/);
 });
 
+test('cenário combinado: covenant de juros recebe o CDI do cenário, pede o período e diz o que ficou fora',async({page},info)=>{
+  const covenant={title:'Cobertura de juros',operator:'ge',threshold:'2.0000'};
+  const all={id:'covenant_all',unit:'ratio',...covenant,denominator_kind:'interest',window:{months:12,through:'2027-06-30'},partial:1,group:false,left_out:['fx'],methodology:'covenant-scenario-factors-v1',
+    cells:[cell('ratio','2.5000',{denominator:'4000000.00',denominator_kind:'interest',added:'0.00',status:'within'}),cell('ratio','2.2727',{denominator:'4400000.00',denominator_kind:'interest',added:'400000.00',status:'partial'})]};
+  const answer=body=>({...combinedAnswer,steps:[],summary:body.scenario.covenant.denominator_months
+    ?{scenarios:['Base','Alta'],rows:[all]}
+    :{scenarios:['Base','Alta'],notes:['period_missing'],rows:[{id:'covenant',unit:'ratio',...covenant,cells:[cell('ratio','2.5000',{status:'within'}),cell('ratio','2.5000',{status:'within'})]}]}});
+  const calls=await factorSetup(page,{answer,factors:{...allFactors,covenants:['Cobertura de juros']}});
+  await openImpact(page);
+  await openTab(page,'Vários fatores');
+  const form=page.getByRole('form',{name:'Cenário: Cenário combinado'});
+  const fill=(name,value)=>form.locator(`[name="${name}"]`).fill(value);
+  await fill('alternatives.0.label','Alta');await fill('alternatives.0.shock_pp','2');
+  await form.getByLabel('Covenant').selectOption('Cobertura de juros');
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  await expect(form.getByRole('alert')).toContainText('Para levar o cenário ao covenant');
+  await form.getByLabel('Fórmula').selectOption('ebitda_over_denominator');
+  await fill('covenant.ebitda_brl','10.000.000,00');await fill('covenant.denominator_brl','4.000.000,00');
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  const out=page.getByTestId('scenario-result');
+  await expect(out).toContainText('escolha o período da despesa declarada');
+  await form.getByLabel('Período da despesa').selectOption('12');
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  const row=out.getByRole('row',{name:/Cobertura de juros, com todos os fatores/});
+  await expect(row).toContainText('juros em CDI dos próximos 12 meses; parcial: 1 operação ficou fora; não entra na conta: câmbio. Limite: pelo menos 2,00x');
+  await expect(row).toContainText(/2,2727x Conta parcial\s*despesa de R\$\s4\.400\.000,00/);
+  await expect(out).not.toContainText('escolha o período');
+  expect(calls.at(-1).body.scenario).toEqual({alternatives:[{label:'Alta',shock_pp:'2'}],covenant:{covenant_title:'Cobertura de juros',form:'ebitda_over_denominator',ebitda_brl:'10.000.000,00',denominator_brl:'4.000.000,00',denominator_months:'12'}});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
+  if(process.env.SHOTS)await out.screenshot({path:`${process.env.SHOTS}/covenant-fatores-${info.project.name}.png`});
+});
+
 test('cenário combinado: só pergunta o que a entidade tem e avisa quando guarda só parte',async({page})=>{
   await factorSetup(page,{answer:combinedAnswer,factors:{cdi:1,ipca:0,usd:0,covenants:[]},stepStatus:body=>body.tool==='compare_fx_scenarios'?503:200});
   await openImpact(page);
@@ -1305,11 +1337,13 @@ test('alternativas: compara amortizar e alongar contra a estrutura de hoje, guar
   if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/alternativas-${info.project.name}.png`});
   await page.keyboard.press('Escape');await expect(chart.locator('.eco-tip')).toBeHidden();
   // Com o ponteiro parado sobre o gráfico, Esc fecha e continua fechado: o Safari reenvia o movimento na mesma posição.
+  // O ponteiro do navegador fica no mesmo lugar do movimento reenviado; em posições diferentes, o reenvio do próprio Safari reabriria o gráfico.
+  await chart.scrollIntoViewIfNeeded();
   const at=await chart.evaluate(node=>{const box=node.getBoundingClientRect();return {clientX:Math.round(box.left+box.width*0.8),clientY:Math.round(box.top+60)};});
-  const moved=(extra={})=>chart.dispatchEvent('pointermove',{...at,...extra});
-  await moved({clientX:at.clientX-20});await moved();await expect(chart.locator('.eco-tip')).toBeVisible();
-  await page.keyboard.press('Escape');await moved();await moved();await expect(chart.locator('.eco-tip')).toBeHidden();
-  await moved({clientX:at.clientX-40});await expect(chart.locator('.eco-tip')).toBeVisible();
+  const moveTo=dx=>page.mouse.move(at.clientX+dx,at.clientY),resent=()=>chart.dispatchEvent('pointermove',at);
+  await moveTo(-20);await moveTo(0);await expect(chart.locator('.eco-tip')).toBeVisible();
+  await page.keyboard.press('Escape');await resent();await resent();await expect(chart.locator('.eco-tip')).toBeHidden();
+  await moveTo(-40);await expect(chart.locator('.eco-tip')).toBeVisible();
   await page.keyboard.press('Escape');await expect(chart.locator('.eco-tip')).toBeHidden();
   const request=out.getByRole('link',{name:'Solicitar: 48 meses, Prefixada'});
   await expect(request).toHaveAttribute('href',`/finance/new-rfq.html?refinance=${FAC}&valor=2000000.00&prazo=48`);

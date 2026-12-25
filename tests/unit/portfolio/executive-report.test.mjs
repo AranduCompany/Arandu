@@ -234,3 +234,12 @@ test('nome interno de ferramenta nunca chega à tela', () => {
   assert.equal(readableText('use get_unknown_thing'), 'use outra consulta');
   assert.equal(readableText('Sem código'), 'Sem código');
 });
+
+test('vencimentos: total com operação sem cronograma sai como parcial, com o nome e o vencimento final', () => {
+  const calendar = { ...empty.calendar, items: [due()], unscheduled: [{ operation: 'Frota', amount: '980000.00', currency: 'BRL', maturity_on: '2029-09-15' }] };
+  const report = buildExecutiveReport({ ...empty, calendar });
+  assert.match(text(section(report, 'vencimentos')).replace(/\s/g, ' '), /Total parcial: Frota não tem cronograma\. O saldo de R\$ 980\.000,00 vence por inteiro em 15\/09\/2029/);
+  assert.match(report.headline.find((row) => row.section === 'vencimentos').hint, /parcial: 1 operação sem cronograma/);
+  const full = buildExecutiveReport({ ...empty, calendar: { ...calendar, unscheduled: [] } });
+  assert.doesNotMatch(text(full), /parcial/i);
+});

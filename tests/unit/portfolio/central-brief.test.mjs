@@ -92,3 +92,14 @@ test('mudanças: fonte não lida é dita, não some', () => {
   assert.equal(r.total, 0);
   assert.equal(r.monitor_on, false);
 });
+
+test('operação sem cronograma que vence depois da janela é contada: a parcela dela não está no total', () => {
+  const base = structure();
+  assert.equal(upcomingCommitments(base, '2026-12-23').unscheduled, 0);
+  base.structure.operations.push({ facility_id: 'f4', schedule_state: 'missing', outstanding: '980000.00', maturity_on: '2029-09-15', maturity_only: true },
+    { facility_id: 'f5', schedule_state: 'missing', outstanding: '10.00', maturity_on: '2027-02-15', maturity_only: true });
+  const c = upcomingCommitments(base, '2026-12-23');
+  assert.equal(c.unscheduled, 1);
+  assert.equal(c.outside, 1, 'quem só tem vencimento final continua dentro da conta');
+  assert.equal(upcomingCommitments(null, '2026-12-23').unscheduled, 0);
+});

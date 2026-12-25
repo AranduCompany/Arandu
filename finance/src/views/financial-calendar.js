@@ -90,9 +90,19 @@ function sidePanel(ctx, calendar, entity) {
   return el('aside', { class: 'eco-rail cal-side', 'aria-label': 'Resumo do período' }, [
     block('Principal no período', [
       ...totals.map((t) => { const p = peak(t.currency); return el('p', { class: 'cal-total' }, [el('strong', { text: moneyIn(t.amount, t.currency) }), p ? soft(p.share_bps === 10000 ? `Tudo em ${monthName(p.month)}` : `Maior mês: ${monthName(p.month)}, ${percent(p.share_bps)}`) : null].filter(Boolean)); }),
+      calendar.unscheduled?.length ? mutedText(`Total parcial: ${plural(calendar.unscheduled.length, 'operação', 'operações')} sem cronograma.`) : null,
       totals.length ? mutedText('Só principal registrado. Juros dependem de cenário.') : mutedText(calendar.unread.includes('dívida') ? 'A dívida não pôde ser lida agora.' : 'Nenhum principal registrado no período.'),
       entity ? linkButton('Simular o saldo de caixa', ctx.href(`/finance/economic-impact.html?entidade=${encodeURIComponent(entity)}&cenario=liquidity`), { size: 'sm', variant: 'secondary' }) : null
     ]),
+    calendar.unscheduled?.length ? block('Sem cronograma', [
+      mutedText('Só o vencimento final é conhecido. Parcela que vença antes dele não está no calendário.'),
+      el('ul', { class: 'cal-outside', role: 'list' }, calendar.unscheduled.slice(0, 6).map((o) => el('li', {}, [
+        el('a', { href: ctx.href(`/finance/portfolio.html#facility-${o.facility_id}`), 'data-record': o.record, 'aria-haspopup': 'dialog', text: o.operation }),
+        soft(`${moneyIn(o.amount, o.currency)}, vence em ${formatDate(o.maturity_on)}`),
+        ctx.can('edit_profile') ? linkButton('Registrar cronograma', ctx.href(`/finance/portfolio.html?acao=registrar-cronograma#facility-${o.facility_id}`), { size: 'sm', variant: 'secondary', attrs: { 'aria-label': `Registrar cronograma: ${o.operation}` } }) : null
+      ].filter(Boolean)))),
+      calendar.unscheduled.length > 6 ? mutedText(`E mais ${plural(calendar.unscheduled.length - 6, 'operação', 'operações')}.`) : null
+    ]) : null,
     calendar.outside.length || undated.length ? block('Fora do calendário', [
       calendar.outside.length ? el('ul', { class: 'cal-outside', role: 'list' }, calendar.outside.slice(0, 6).map((o) => el('li', {}, [
         o.record ? el('a', { href: ctx.href(`/finance/portfolio.html#facility-${o.record.split(':')[1]}`), 'data-record': o.record, 'aria-haspopup': 'dialog', text: o.operation }) : textSpan(o.operation),

@@ -667,6 +667,34 @@ test('nova investigação sem título usa o objetivo e a data; um clique abre co
   expect(db.calls[1].body).toMatchObject({tool:'plan_investigation',args:{goal:'costs'}});
 });
 
+test('investigação igual já em curso é oferecida antes de abrir outra; títulos iguais se separam na lista',async({page})=>{
+  await setup(page);
+  const db=await mockInvestigations(page);
+  await openSaved(page);
+  const main=page.locator('#main');
+  const same=page.getByTestId('investigation-same');
+  await expect(main.getByRole('button',{name:'Abrir investigação'})).toBeVisible();
+  await expect(same).toBeHidden();
+  const day=await page.evaluate(()=>new Date().toISOString().slice(0,10));
+  const title=`Custos · corte em ${day.split('-').reverse().join('/')}`;
+  const row=(n,more={})=>({id:`00000000-0000-4000-8000-0000000001b${n}`,objective_kind:'costs',title,as_of:day,state:'open',version:1,premises_version:1,created_at:`2026-12-14T1${n}:00:00Z`,updated_at:`2026-12-14T1${n}:30:00Z`,...more});
+  db.rows=[row(1),row(2),row(3,{state:'consolidated'})];
+  await page.reload();
+  await openSaved(page);
+  await main.getByLabel('Objetivo').selectOption({label:'Serviço da dívida'});
+  await expect(same).toBeHidden();
+  await main.getByLabel('Objetivo').selectOption({label:'Custos'});
+  await expect(same).toContainText('Já há 2 investigações em curso com este objetivo e este corte. A última foi atualizada em');
+  const first=savedList(page).getByRole('listitem').first();
+  await expect(first).toContainText('aberta em 14 de dez');
+  // O título já traz objetivo e corte: a linha de baixo não repete.
+  expect((await first.innerText()).match(/corte em/g)).toHaveLength(1);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  // Abrir outra continua possível, com um título que não se confunde.
+  await main.getByRole('button',{name:'Abrir investigação'}).click();
+  await expect.poll(()=>db.calls.find(c=>c.sub==='create')?.body.title).toBe(`${title} (2)`);
+});
+
 test('mobile 390px: investigação salva aberta não gera rolagem horizontal da página',async({page})=>{
   await page.setViewportSize({width:390,height:844});
   await setup(page);
@@ -1112,4 +1140,13 @@ test('Central: estrutura não lida diz que não foi lida, sem zero; e a tela abr
   await expect(page.locator('.brief')).not.toContainText('R$ 0,00');
   await page.waitForLoadState('networkidle');
   expect(await page.evaluate(()=>window.__cls)).toBeLessThanOrEqual(0.1);
+});
+
+test('Central: principal em 90 dias diz quando uma operação sem cronograma vence só depois da janela',async({page})=>{
+  const base=debtStructure();
+  base.structure.operations.push({facility_id:'00000000-0000-4000-8000-0000000000f9',operation:'Financiamento de frota',legal_entity_id:ENT,entity:'Entidade Teste 1',currency:'BRL',outstanding:'980000.00',balance_state:'fresh',maturity_on:'2039-09-15',schedule_state:'missing',maturity_only:true,next_due_on:'2039-09-15'});
+  await setup(page,{structure:base});
+  await open(page);
+  await expect(page.getByTestId('brief-principal')).toContainText('1 operação sem cronograma');
+  await expect(page.getByText('1 operação está sem cronograma e só vence depois dessa data. Parcela antes disso não aparece aqui.')).toBeVisible();
 });
