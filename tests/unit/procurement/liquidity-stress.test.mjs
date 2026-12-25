@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { economicAgentTools, declaredContext } from '../../../lib/api/domains/finance-economic-agent.mjs';
 import { droppedInflow, inflowMargin, marginText, stressText, validInflowDrop } from '../../../lib/finance/liquidity-stress.mjs';
 import { liquidityPlan, lossReading, planArgs } from '../../../lib/finance/liquidity-plan.mjs';
-import { formFrom, compareSaved } from '../../../lib/finance/saved-scenarios.mjs';
+import { compareSaved, formFrom, suggestedTitle } from '../../../lib/finance/saved-scenarios.mjs';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import * as h from '../../support/economic-agent-harness.mjs';
 
@@ -121,6 +121,9 @@ test('textos: um nome para o estresse em toda parte, folga sem promessa e ida e 
   const step = { seq: 1, tool: 'project_liquidity_position', status: 'ok', args, executed_at: '2026-12-25T12:00:00Z', result: { data: result.data } };
   assert.deepEqual(planArgs(formFrom([step]).values).args, args);
   assert.deepEqual(compareSaved([{ investigation: { id: '1', title: 'P', as_of: TODAY, state: 'open' }, steps: [step] }]).scenarios[0].columns.map((c) => c.label), ['Taxas atuais', 'CDI +2 p.p. e entradas −20%']);
+  // O nome sugerido separa o plano estressado do plano sem estresse, mesmo quando o resto é igual.
+  assert.match(suggestedTitle('liquidity', [step]), /^12 meses, CDI \+2 p\.p\. e entradas −20%, caixa de /);
+  assert.match(suggestedTitle('liquidity', [{ ...step, args: { ...args, cdi_shock_pp: undefined, inflow_drop_pct: undefined } }]), /^12 meses, caixa de /);
   // O que só acontece sob estresse entra na mesma frase; o que já acontece sem ele não se repete.
   const outcome = (lowest, extra = {}) => ({ lowest: { month: '2027-03', balance: lowest }, closing: lowest, first_negative_month: null, first_month_below_minimum: null, below_minimum: null, ...extra });
   const reading = (seen, moved) => lossReading({ base: outcome('900.00'), stressed: { label: 'entradas −20%' }, loss: { institutions: [{ institution: ALFA, outcome: seen, stressed: moved }] } })[0];
