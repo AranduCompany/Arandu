@@ -228,6 +228,18 @@ Operação que impede o saldo aparece com o motivo dela (`coverage.not_covered_d
 cronograma que não confere com o saldo, saldo sem data ou parcela vencida sem baixa pedem correção, com o mesmo texto da
 escada de vencimentos (`scheduleGapText`).
 
+## Propostas contra o limite de dívida de um covenant
+
+Na comparação de uma solicitação de crédito, `covenant-proposals-v1` (`lib/finance/covenant-proposals.mjs`) põe cada proposta contra
+uma cláusula registrada de dívida sobre EBITDA. O limite vem do registro; EBITDA e dívida atual são os que a pessoa informa, porque a
+definição contábil é a do contrato, e a última medição aparece ao lado. A queda do EBITDA é opcional e vale também para o índice de hoje.
+
+- **Dívida bruta:** sobe com o valor da proposta e desce com o saldo da operação que ela quita.
+- **Dívida líquida:** a conta mostra o extremo em que todo o valor novo sai do caixa. Dinheiro mantido em caixa não a altera, e pagar
+  dívida com caixa também não a reduz.
+- A comparação com o limite é feita em centavos, antes de arredondar o índice.
+- Cobertura de juros e outras cláusulas são citadas como fora da conta. Nada é gravado e nada conclui conformidade.
+
 ## Cenário guardado e os registros de hoje
 
 `GET /api/finance/economic-scenarios/saved-changes?organization_id&legal_entity_id` diz, para cada cenário guardado da

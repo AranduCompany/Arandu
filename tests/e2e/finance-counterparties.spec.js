@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { buildComparison } from '../../lib/finance/comparison.mjs';
 import { counterpartyBoard } from '../../lib/finance/counterparty-board.mjs';
+import { covenantBoard } from '../../lib/finance/covenant-board.mjs';
 import { buildDebtStructure } from '../../lib/finance/debt-structure.mjs';
 
 // Contrapartes: dívida por instituição e efeito de cada proposta na concentração. API simulada com a composição do servidor;
@@ -209,4 +210,95 @@ test('aprovação: efeito no caixa da proposta em aprovação e comparação abe
   dialog = await open();
   await expect(dialog.getByTestId('approval-cash')).toContainText('o efeito no caixa ainda não foi estudado');
   await expect(dialog.getByTestId('approval-cash').getByRole('link', { name: 'Ver no plano de caixa' })).toHaveAttribute('href', /economic-impact\.html\?propostas=p1/);
+});
+
+const clause = (n, title, facts, more = {}) => ({ id: id(n), obligation_id: id(n), title, kind: 'financial_covenant', contract_id: id(40), provider_id: ATLAS, legal_entity_id: null, owner_id: 'u1', source_clause: null, cancellation_reason: null,
+  period_start: '2026-07-01', period_end: '2026-09-30', due_on: '2026-10-10', facts: { status: 'compliant', has_data: true, unit: 'ratio', operator: 'le', currency: null, measured_value: null, ...facts }, ...more });
+const NET = clause(50, 'Dívida líquida / EBITDA', { metric: 'Dívida líquida / EBITDA', threshold: 2.5, measured_value: 2.1, factual_result: true }, { source_clause: 'Contrato Atlas — cláusula 11.2' });
+const COVERAGE = clause(51, 'Cobertura de juros', { metric: 'EBITDA / despesa financeira', operator: 'ge', threshold: 2 });
+const GROSS = clause(52, 'Dívida bruta / EBITDA', { metric: 'Dívida bruta / EBITDA', threshold: 3 });
+async function covenants(page, answers) {
+  const reads = [];
+  await page.route('**/api/finance/covenants?**', async (route) => {
+    const rows = answers[Math.min(reads.length, answers.length - 1)];
+    reads.push(new URL(route.request().url()).searchParams.get('format'));
+    await route.fulfill(rows ? { contentType: 'application/json', body: JSON.stringify({ ok: true, ...covenantBoard({ rows, waivers: [], today: TODAY }) }) }
+      : { status: 502, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'Fonte indisponível' }) });
+  });
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  await page.getByRole('tab', { name: 'Comparação' }).click();
+  const panel = page.locator('#covenant-effect-panel');
+  await expect(panel).toBeVisible();
+  expect(reads).toEqual([]);
+  await panel.locator('summary').click();
+  return { panel, reads, rows: panel.getByTestId('covenant-effect-row'), calc: panel.getByRole('button', { name: 'Calcular' }) };
+}
+
+test('comparação: cada proposta contra o limite de dívida, com o EBITDA informado e com a queda declarada', async ({ page }) => {
+  const { calls } = await setup(page);
+  const { panel, rows, calc } = await covenants(page, [[NET, COVERAGE]]);
+  for (const text of ['Contrato Atlas — cláusula 11.2', 'Última medição: 2,1x', 'Fora desta conta, por não limitarem dívida sobre EBITDA: Cobertura de juros.']) await expect(panel).toContainText(text);
+  // Sem os dois valores não há número: o erro diz o que falta e o foco vai para o campo.
+  await calc.click();
+  await expect(panel.getByRole('alert')).toHaveText('Informe o EBITDA em reais, maior que zero.');
+  await expect(panel.getByLabel('EBITDA (R$)', { exact: true })).toBeFocused();
+  await panel.getByLabel('EBITDA (R$)', { exact: true }).fill('20.000.000,00');
+  await calc.click();
+  await expect(panel.getByRole('alert')).toContainText('Informe a dívida líquida em reais');
+  await expect(rows).toHaveCount(0);
+  await panel.getByLabel('Dívida líquida hoje (R$)').fill('45.000.000,00');
+  await calc.click();
+  await expect(panel).toContainText('Hoje: 2,25x. O limite permite mais R$ 5.000.000,00 de dívida líquida.');
+  // Chegar exatamente ao limite ainda o atende.
+  await expect(rows.first()).toContainText('Cedro Crédito');
+  for (const text of ['R$ 50.000.000,00', '2,5x', 'Dentro do limite', 'Folga de R$ 0,00']) await expect(rows.first()).toContainText(text);
+  await panel.getByLabel('Queda do EBITDA (%)').fill('10');
+  await calc.click();
+  await expect(panel).toContainText('Com o EBITDA 10% menor (R$ 18.000.000,00), sem contratar nada: 2,5x. Está exatamente no limite.');
+  for (const text of ['Índice com EBITDA 10% menor', '2,78x', 'Acima do limite', 'R$ 5.000.000,00 além do limite']) await expect(rows.last()).toContainText(text);
+  // Um centavo a mais não pode aparecer como "2,5x" dentro do limite.
+  await panel.getByLabel('Dívida líquida hoje (R$)').fill('45.000.000,01');
+  await calc.click();
+  await expect(rows.first().locator('.cpx-cell').nth(2)).toContainText('Acima do limite');
+  await panel.getByLabel('Queda do EBITDA (%)').fill('100');
+  await calc.click();
+  await expect(panel.getByRole('alert')).toContainText('A queda do EBITDA vai de');
+  await expect(rows).toHaveCount(0);
+  for (const banned of [/melhor/i, /recomend/i, /vencedor/i]) await expect(panel.getByText(banned)).toHaveCount(0);
+  expect(await panel.innerText()).not.toMatch(RAW);
+  expect(calls.every((c) => !c.path.startsWith('covenants/'))).toBe(true);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+});
+
+test('comparação: na dívida bruta, quitar uma operação tira o saldo dela; na líquida, não', async ({ page }) => {
+  await setup(page);
+  const { panel, rows, calc } = await covenants(page, [[NET, GROSS]]);
+  await panel.getByLabel('Cláusula').selectOption({ label: 'Dívida líquida / EBITDA, ≤ 2,5x' });
+  await panel.getByLabel('EBITDA (R$)', { exact: true }).fill('20000000');
+  await panel.getByLabel('Dívida líquida hoje (R$)').fill('40000000');
+  await panel.getByLabel('Esta contratação quita alguma operação atual?').selectOption(GIRO);
+  await calc.click();
+  // A proposta (R$ 5 mi) é menor que o saldo quitado (R$ 7 mi): a diferença sai do caixa e a dívida líquida fica igual.
+  await expect(rows.first()).toContainText('R$ 40.000.000,00');
+  await panel.getByLabel('Cláusula').selectOption({ label: 'Dívida bruta / EBITDA, ≤ 3x' });
+  await expect(rows).toHaveCount(0);
+  await expect(panel.getByLabel('Dívida bruta hoje (R$)')).toHaveValue('40000000');
+  await calc.click();
+  await expect(rows.first()).toContainText('R$ 38.000.000,00');
+  await expect(panel).toContainText('o saldo da operação quitada sai');
+});
+
+test('comparação: falha na leitura dos covenants permite nova tentativa; sem limite de dívida, a tela diz e aponta o registro', async ({ page }) => {
+  const { state } = await setup(page);
+  state.fail = true;
+  const { panel, calc } = await covenants(page, [null, [NET]]);
+  await panel.getByRole('button', { name: 'Tentar novamente' }).click();
+  // A carteira não pôde ser lida: a conta continua, sem a escolha da operação a quitar.
+  await expect(calc).toBeVisible();
+  await expect(panel).toContainText('As operações atuais não puderam ser lidas agora');
+  await expect(panel.getByLabel('Esta contratação quita alguma operação atual?')).toHaveCount(0);
+  await page.unroute('**/api/finance/covenants?**');
+  const empty = await covenants(page, [[COVERAGE]]);
+  await expect(empty.panel).toContainText('Nenhum limite de dívida sobre EBITDA registrado');
+  await expect(empty.panel.getByRole('link', { name: 'Ver covenants' })).toHaveAttribute('href', /\/finance\/covenants\.html/);
 });
