@@ -335,6 +335,8 @@ test('Exposição ao CDI no Twin: entidade → operação → evidência, sem to
   await expect(exposures.nth(0)).toContainText('nenhum saldo registrado até a data de corte');
   await expect(exposures.nth(0)).toContainText('operação sem contrato vinculado');
   await expect(exposures.nth(0)).toContainText('Saldo não registrado');
+  await expect(exposures.nth(0).getByRole('link')).toHaveText(['Vincular contrato', 'Registrar saldo']);
+  await expect(exposures.nth(0).getByRole('link', { name: /^Vincular contrato/ })).toHaveAttribute('href', /portfolio\.html\?acao=vincular-contrato#facility-/);
   await expect(exposures.nth(1)).toContainText('Capital de giro Banco Sintético');
   await expect(exposures.nth(1)).toContainText('Contrato, versão 2');
   await expect(exposures.nth(1).getByRole('link', { name: 'Abrir o contrato' })).toHaveAttribute('href', `/finance/contracts.html?abrir=contrato#contract-${CONTRACT}`);

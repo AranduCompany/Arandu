@@ -1,9 +1,11 @@
 // Termos contratuais por categoria: valor, lista e editor (semântica do catálogo canônico).
 // Extraído de views/contract-center.js (v7.0).
 
-import { el, money, moneyIn, percent, enumLabel } from '../../core.js';
+import { el, formatDate, plural, money, moneyIn, percent, enumLabel } from '../../core.js';
 import { button, field, catalogControl } from '../../ui.js';
 import { FEE_UNITS, contractTermFields } from '../../../../lib/finance/contract-terms.mjs';
+import { nationalBankHolidaysBetween } from '../../../../lib/finance/brazil-bank-holidays.mjs';
+import { holidaysText, mergeHolidays } from '../../../../lib/finance/holidays-text.mjs';
 
 const FEE_UNIT_LABELS = {
   per_month: 'por mês', per_transaction: 'por transação', per_item: 'por item', percent_of_volume: '% do volume',
@@ -15,7 +17,11 @@ export function termValue(spec, value, currency) {
   if (spec.type === 'fees') return value.map((fee) => `${fee.service}: ${fee.unit.startsWith('percent') ? percent(fee.amount) : money(fee.amount)} ${FEE_UNIT_LABELS[fee.unit] || fee.unit}`).join(' · ');
   if (spec.type === 'money') return currency && currency !== 'BRL' ? moneyIn(value, currency) : money(value);
   if (spec.type === 'percent') return percent(value, 4); // taxa contratual tem até quatro casas
-  if (spec.type === 'enum') return enumLabel(value);
+  if (spec.type === 'enum') return spec.labels?.[value] ?? enumLabel(value);
+  if (spec.key === 'di_calendar') {
+    const days = value === 'nenhum' ? [] : String(value).split(',').map((day) => day.trim()).sort();
+    return days.length ? `${plural(days.length, 'data', 'datas')}, de ${formatDate(days[0])} a ${formatDate(days.at(-1))}` : 'Nenhum feriado declarado';
+  }
   return String(value);
 }
 
@@ -25,16 +31,42 @@ export function termsList(category, terms, currency) {
   return el('dl', { class: 'deflist deflist-2' }, rows.map(([spec, value]) => el('div', { class: 'deflist-row' }, [el('dt', { text: spec.label }), el('dd', { text: value })])));
 }
 
-/** Editor de termos do catálogo (com tarifas como linhas). */
+// Como ler no contrato o que o cálculo do CDI exige. É orientação de leitura: nenhum campo recebe valor por causa dela.
+const TERM_HINTS = {
+  spread_pct_year: 'Em "110% do CDI", sem acréscimo, informe 0.',
+  di_calendar: 'Datas DD/MM/AAAA separadas por vírgula, ou "nenhum".',
+  di_percentage: 'Em "CDI + 2,9% a.a.", informe 100 aqui e 2,9 no spread. Em "110% do CDI", informe 110.'
+};
+// O contrato guarda as datas em AAAA-MM-DD; na tela, elas aparecem e são digitadas em DD/MM/AAAA.
+const CALENDAR_LIMIT = 2000;
+const shownTerm = (key, value) => (key === 'di_calendar' && holidaysText(value).ok ? mergeHolidays(value) : value);
+const storedTerm = (key, value) => (key === 'di_calendar' && holidaysText(value).ok ? holidaysText(value).value : value);
 
-export function termsEditor(category, initial = {}) {
+/**
+ * Editor de termos do catálogo (com tarifas como linhas). `period` devolve a vigência do contrato ({ from, to }), usada só pelo botão que
+ * escreve os feriados bancários nacionais no calendário do CDI. O texto fica à vista e pode ser editado antes de gravar.
+ */
+export function termsEditor(category, initial = {}, { period = null } = {}) {
   const wrap = el('div', { class: 'field-grid terms-editor' });
   const controls = new Map();
   for (const spec of contractTermFields(category)) {
     if (spec.type === 'fees') continue;
-    const control = spec.type === 'currency' ? el('input', { name: spec.key, maxlength: '3', class: 'input-short', value: initial[spec.key] || '' }) : catalogControl(spec, initial[spec.key] ?? null);
+    const control = spec.type === 'currency' ? el('input', { name: spec.key, maxlength: '3', class: 'input-short', value: initial[spec.key] || '' }) : catalogControl(spec, initial[spec.key] === undefined || initial[spec.key] === null ? null : shownTerm(spec.key, initial[spec.key]));
     controls.set(spec.key, { spec, control });
-    wrap.append(field({ label: spec.label, control, optionalLabel: true, className: spec.type === 'text' && (spec.max ?? 0) > 400 ? 'span-2' : '' }));
+    const row = field({ label: spec.label, control, optionalLabel: true, hint: TERM_HINTS[spec.key] ?? null, className: spec.type === 'text' && (spec.max ?? 0) > 400 ? 'span-2' : '' });
+    if (spec.key === 'di_calendar') { control.removeAttribute('maxlength'); if (period) row.append(el('div', {}, holidaysButton(control, row))); }
+    wrap.append(row);
+  }
+  function holidaysButton(control, row) {
+    return button('Usar feriados bancários nacionais da vigência', { size: 'sm', variant: 'ghost', iconName: 'calendar', onClick: () => {
+      const { from, to } = period();
+      const days = from && to ? nationalBankHolidaysBetween(from, to) : [], long = days.join(',').length > CALENDAR_LIMIT;
+      row.setError(!from || !to ? 'Informe o início e o fim do contrato antes.' : long ? 'A vigência é longa demais para este campo. Informe os feriados que o contrato lista.' : !days.length ? 'Nenhum feriado bancário nacional nessa vigência.' : '');
+      if (!days.length || long) return;
+      control.value = mergeHolidays('nenhum', days);
+      control.dispatchEvent(new Event('input', { bubbles: true }));
+      control.focus();
+    } });
   }
   const fees = el('div', { class: 'fee-rows span-2' });
   const addFee = (fee = {}) => {
@@ -53,7 +85,7 @@ export function termsEditor(category, initial = {}) {
   wrap.read = () => {
     const terms = {};
     for (const [key, { spec, control }] of controls) {
-      const value = String(control.value || '').trim();
+      const value = storedTerm(key, String(control.value || '').trim());
       if (!value) continue;
       terms[key] = ['money', 'percent', 'int', 'number'].includes(spec.type) ? Number(value) : spec.type === 'currency' ? value.toUpperCase() : value;
     }
@@ -65,6 +97,7 @@ export function termsEditor(category, initial = {}) {
   wrap.fillIfEmpty = (key, value, hint) => {
     const entry = controls.get(key);
     if (!entry) return 'kept';
+    value = shownTerm(key, value);
     const current = String(entry.control.value || '').trim();
     if (current && current.toLowerCase() !== String(value).toLowerCase() && Number(current) !== Number(value)) return 'kept';
     if (current) return 'same';

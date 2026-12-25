@@ -9,8 +9,9 @@ import { button, field, emptyState, errorState, loading, tag, mutedText, linkBut
 import { economicEntitySelect, loadEntities, entityName } from './entities.js';
 import { startInvestigationHref } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
+import { dataStep } from '../../../lib/finance/resolution-queue.mjs';
 import { structurePanel, dependenciesPanel, ladderPanel, covenantsPanel, costsPanel, coveragePanel } from './economic-structure.js';
-import { classificationView, CLASSIFICATION_ORDER, exposureGaps, consolidatedView, limitationText, indexerLabel } from '../../../lib/finance/economic-twin-copy.mjs';
+import { classificationView, CLASSIFICATION_ORDER, exposureGaps, exposureSteps, consolidatedView, limitationText, indexerLabel } from '../../../lib/finance/economic-twin-copy.mjs';
 
 // Cada aba leva à investigação do seu tema; a página de destino só prepara, criar continua sendo um clique da pessoa.
 const TAB_TOPIC = Object.freeze({
@@ -166,6 +167,10 @@ export async function economicTwinPage(ctx) {
     ]);
   }
 
+  function stepsFor(row) {
+    const steps = exposureSteps(row).map((gap) => dataStep(gap, row));
+    return steps.length ? el('div', { class: 'form-actions' }, steps.map((step) => linkButton(step.verb, ctx.href(step.href), { size: 'sm', attrs: { 'aria-label': `${step.verb}: ${row.name || 'operação'}` } }))) : null;
+  }
   function exposureItem(row) {
     const view = classificationView(row.classification);
     const gaps = exposureGaps(row);
@@ -188,6 +193,8 @@ export async function economicTwinPage(ctx) {
       el('p', { class: 'num', text: balance }),
       mutedText(view.text),
       gaps.length ? el('ul', { class: 'impact-list', role: 'list', 'aria-label': 'O que falta ou conflita' }, gaps.map((text) => el('li', { text }))) : null,
+      // Numa data passada, o que faltava pode já ter sido registrado: o passo só aparece na leitura de hoje.
+      asOf.value === cutoffToday() && ctx.can?.('edit_profile') ? stepsFor(row) : null,
       el('p', { class: 'muted small twin-evidence' }, [textSpan(`Evidência: ${evidence}. `), contract ? el('a', { href: contract, ...recordAttrs('contrato', row.contract_id), text: 'Abrir o contrato' }) : null,
         (row.conflicts ?? []).some((code) => MISMATCH.has(code)) ? el('span', {}, [textSpan(' · '), el('a', { href: ctx.href(`/finance/data-quality.html${entity() ? `?entidade=${encodeURIComponent(entity())}` : ''}#divergencias`), text: 'Comparar os registros' })]) : null].filter(Boolean))
     ].filter(Boolean));

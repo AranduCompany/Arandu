@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { PROPOSAL_TERM_PAIRS, contractTermsFromProposal } from '../../../lib/finance/decided-contract-terms.mjs';
+import { PROPOSAL_TERM_PAIRS, contractTermsFromOperation, contractTermsFromProposal } from '../../../lib/finance/decided-contract-terms.mjs';
 
 test('os pares são os que o banco confere no vínculo, na mesma ordem', async () => {
   const sql = await readFile(new URL('../../../docs/supabase-financial-external-decision.sql', import.meta.url), 'utf8');
@@ -17,4 +17,12 @@ test('só o que a proposta informa, sem converter taxa nem inventar campo', () =
   assert.deepEqual(contractTermsFromProposal('credit', { mdr_debit: 1.1 }), [], 'termo de adquirência não entra em contrato de crédito');
   assert.deepEqual(contractTermsFromProposal('acquiring', { mdr_debit: 1.1, settlement_days: 2 }), [{ key: 'mdr_debit_pct', value: 1.1 }, { key: 'settlement_days', value: 2 }]);
   assert.deepEqual(contractTermsFromProposal('credit', null), []);
+});
+
+test('operação da carteira: leva só o que ela informa, e o número do contrato só da referência da importação', () => {
+  const facility = { name: 'Giro', currency: 'BRL', principal_amount: '3000000.00', approved_limit: null, indexer: 'cdi', spread_pct_year: 2.9, rate_pct_year: null, amortization: null, source_reference: 'Contrato DIST-001' };
+  assert.deepEqual(contractTermsFromOperation('credit', facility), [{ key: 'contract_number', value: 'DIST-001' }, { key: 'currency', value: 'BRL' }, { key: 'principal_amount', value: '3000000.00' }, { key: 'indexer', value: 'cdi' }, { key: 'spread_pct_year', value: 2.9 }]);
+  assert.equal(contractTermsFromOperation('credit', { source_reference: 'Extrato de novembro' }).length, 0);
+  // Percentual do CDI, convenção e calendário não estão na carteira: continuam por conta de quem lê o contrato.
+  assert.ok(!contractTermsFromOperation('credit', facility).some(({ key }) => key.startsWith('di_')));
 });
