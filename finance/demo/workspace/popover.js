@@ -27,12 +27,11 @@ export function popover({ trigger, panel, role = 'menu', onOpen = null, onClose 
       onOpen?.();
       panel.hidden = false;
       trigger.setAttribute('aria-expanded', 'true');
-      requestAnimationFrame(() => {
-        const list = items();
-        const checked = list.find((node) => node.getAttribute('aria-checked') === 'true');
-        const target = focus === 'last' ? list[list.length - 1] : focus === 'auto' ? checked || list[0] : list[0];
-        (target || panel.querySelector('button, a, input, [tabindex]'))?.focus();
-      });
+      // Na hora, não no próximo quadro: o Safari não dá foco ao botão clicado, e a tecla seguinte se perderia.
+      const list = items();
+      const checked = list.find((node) => node.getAttribute('aria-checked') === 'true');
+      const target = focus === 'last' ? list[list.length - 1] : focus === 'auto' ? checked || list[0] : list[0];
+      (target || panel.querySelector('button, a, input, [tabindex]'))?.focus();
     },
     hide({ restore = true } = {}) {
       if (panel.hidden) return;
