@@ -26,6 +26,18 @@ test('oito passos sempre na mesma ordem; proposta não é aprovação, aprovaç�
   assert.match(done.headline.text, /isso não é resultado zero/);
 });
 
+test('reavaliação devida abre a missão concluída, com a revisão da equipe dita à parte e sem mudar o que foi feito', () => {
+  const done = { ...approved, state: 'completed', task_id: 't', closed_reason: 'effect_verified' };
+  const outcome = { observed: { status: 'not_measured' } };
+  const due = { applicable: true, anchor_kind: 'closed_at', due: { trigger: 'records_changed', since: '2026-12-22', first: true } };
+  const open = mission(done, { task: { status: 'open' }, outcome, reevaluation: due });
+  assert.deepEqual([open.headline.title, open.headline.reread], ['Reavaliação devida', true]);
+  assert.match(open.headline.text, /^Registros destas competências mudaram em 22\/12\/2026.* A revisão da equipe continua aberta\.$/);
+  assert.doesNotMatch(mission(done, { task: { status: 'done' }, outcome, reevaluation: due }).headline.text, /continua aberta/);
+  assert.deepEqual(states(open), states(mission(done, { task: { status: 'open' }, outcome })), 'os passos registrados não mudam');
+  assert.equal(mission(done, { task: { status: 'open' }, outcome, reevaluation: { applicable: true, due: null } }).headline.title, 'Revisão em aberto');
+});
+
 test('o título diz de quem é a vez e nunca pede decisão a quem propôs ou só lê', () => {
   assert.equal(mission(base).headline.title, 'Falta a sua decisão');
   assert.match(mission(base, { viewer: { id: 'ana', role: 'admin' } }).headline.text, /Você propôs esta missão/);

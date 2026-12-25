@@ -36,8 +36,11 @@ const scenarios={
   same:()=>compareDivergenceFollowUp({original,current:reread(original.items),originalCoverage:COVERAGE,currentCoverage:COVERAGE}),
   enlarged:()=>compareDivergenceFollowUp({original,current:reread([{...original.items[0],difference:'1800.00'}],'f'),originalCoverage:COVERAGE,currentCoverage:COVERAGE}),
   gone:()=>compareDivergenceFollowUp({original,current:reread([],'f'),originalCoverage:COVERAGE,currentCoverage:COVERAGE}),
+  // Correção lançada em 10/12, depois do corte de 30/06: a releitura usa os registros de hoje e conta à parte o pagamento posterior.
+  corrected:()=>compareDivergenceFollowUp({original,current:reread([],'f'),originalCoverage:COVERAGE,currentCoverage:COVERAGE,knowledge:'observation_date',paidAfterCutoff:1}),
   impossible:()=>compareDivergenceFollowUp({original,current:{...reread(original.items),truncated:true},originalCoverage:COVERAGE,currentCoverage:COVERAGE})
 };
+const RECORDS_CHANGED={corrected:'2026-12-10T09:00:00Z'};
 async function setup(page,scenario='same'){
   const calls=[];const events=[];const observations=[];
   calls.setScenario=(next)=>{scenario=next;};
@@ -59,7 +62,7 @@ async function setup(page,scenario='same'){
     if(path==='economic-missions'&&request.method()==='GET'){
       data=url.searchParams.has('mission_id')?{mission,events,task:mission.task_id?{id:TASK,title:plan.action.task_title,status:'open'}:null,
         outcome:missionOutcome({mission,task:mission.task_id?{status:'open'}:null,notes:0,payments:null,today:'2026-12-15',...(mission.task_id?{followUp:scenarios[scenario]()}:{})}),followups:[...observations].reverse(),
-        reevaluation:reevaluationSchedule({mission,today:'2026-12-15',observations:[...observations].reverse(),taskStatus:mission.task_id?'open':null})}
+        reevaluation:reevaluationSchedule({mission,today:'2026-12-15',observations:[...observations].reverse(),recordsChangedAt:RECORDS_CHANGED[scenario]??null,taskStatus:mission.task_id?'open':null})}
         :url.searchParams.get('queue')==='decisions'?{rows:mission.state==='proposed'?[mission]:[]}:{rows:[mission]};
     }
     if(path==='economic-missions/decide'){calls.push({path,body});mission={...mission,state:'approved',version:2,decided_by:ME,decided_at:at(1),approval_expires_at:new Date(Date.now()+4*3600000).toISOString(),approved_plan_hash:mission.plan_hash};push('mission_approved',ME);data={mission};}
@@ -211,4 +214,31 @@ test('agenda: marco vencido sem observação aparece como reavaliação devida, 
   await expect(outcome).toContainText('Agenda de reavaliação');
   await expect(outcome).toContainText('Reavaliação devida: marco de 90 dias da conclusão da revisão em 28/09/2026, sem observação registrada desde então. Registrar a observação não muda as anteriores.');
   expect(calls.filter(c=>c.path==='economic-missions/record-followup')).toHaveLength(0);
+});
+
+// Evidência nova: a correção feita depois do corte torna a reavaliação devida, abre o andamento da missão e leva à releitura.
+// Registrar encerra o aviso; o limite entre "não mais observada" e "resolvida" continua dito.
+test('evidência nova: correção posterior ao corte abre a missão, leva à releitura e some depois do registro',async({page})=>{
+  const calls=await setup(page,'corrected');
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&missao=${MISSION}`);
+  const item=()=>page.locator('#main details.mission-item').first();
+  await item().getByRole('button',{name:'Aprovar esta versão'}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Aprovar'}).click();
+  await item().getByRole('button',{name:'Executar ação aprovada'}).click();
+  const trail=item().getByTestId('resolution-trail').getByRole('status');
+  await expect(trail).toContainText('Reavaliação devida');
+  await expect(trail).toContainText('Registros destas competências mudaram em 10/12/2026');
+  await expect(trail).toContainText('A revisão da equipe continua aberta.');
+  await trail.getByRole('button',{name:'Conferir a releitura'}).click();
+  const followup=item().getByRole('region',{name:'Acompanhamento das divergências'});
+  await expect(followup).toBeFocused();
+  await expect(followup).toBeInViewport();
+  await expect(followup).toContainText('mesmo os lançados ou corrigidos depois da investigação');
+  await expect(followup).toContainText('Pagamentos feitos depois do corte');
+  await expect(followup).toContainText('não prova que a causa foi resolvida');
+  expect(calls.filter(c=>c.path==='economic-missions/record-followup')).toHaveLength(0);
+  await followup.getByTestId('followup-record').click();
+  await expect(item().getByTestId('followup-history')).toContainText('Primeira observação');
+  await expect(item().getByTestId('followup-history')).not.toContainText('só com registros feitos até o corte');
+  expect(calls.filter(c=>c.path==='economic-missions/record-followup')).toHaveLength(1);
 });
