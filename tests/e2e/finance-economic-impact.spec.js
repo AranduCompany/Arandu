@@ -536,6 +536,40 @@ test('cenário combinado: um pedido com quatro fatores, quadro por natureza e um
   expect(text).not.toMatch(UUID);expect(text).not.toMatch(/compare_|partial|not_persisted|\d{4}-\d{2}/);
 });
 
+test('cenário combinado: cada ponto do resultado leva à tela que trata dele, e o choque segue para o caixa',async({page},info)=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  const clause='/finance/covenants.html?obligation_id=00000000-0000-4000-8000-0000000000c9';
+  const combined={...combinedAnswer,summary:{...combinedAnswer.summary,rows:[...combinedAnswer.summary.rows,
+    {id:'fx_principal',unit:'brl',cells:[cell('base','2750000.00'),cell('delta','550000.00'),cell('delta','-137500.00')]}]},
+  steps:[...combinedAnswer.steps.slice(0,2),{...combinedAnswer.steps[2],status:'calculated',reason:null,sources:[{source_id:'c',label:'Alavancagem máxima (sensibilidade a EBITDA)',basis:'simulated',href:clause}]}]};
+  const calls=await factorSetup(page,{answer:(body,params)=>body.scenario?.alternatives?combined:liquidityAnswer(body,params),factors:allFactors});
+  await openImpact(page);
+  await openTab(page,'Vários fatores');
+  const form=page.getByRole('form',{name:'Cenário: Cenário combinado'});
+  await form.locator('[name="alternatives.0.label"]').fill('Estresse');await form.locator('[name="alternatives.0.shock_pp"]').fill('1,5');
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  const next=page.getByTestId('scenario-result').getByRole('region',{name:'A partir deste cenário'});
+  await expect(next.getByRole('listitem')).toHaveText([/Alavancagem máxima passa do limite em “Estresse”\./,/contratos em CDI somam R\$\s183\.250,40 a mais em “Estresse”, até o vencimento/,
+    /principal em dólar dos próximos 12 meses custa R\$\s550\.000,00 a mais em “Estresse”/,/contratos em IPCA somam R\$\s61\.000,00 a mais/]);
+  await expect(next.getByRole('link',{name:'Abrir a cláusula'})).toHaveAttribute('href',clause);
+  await expect(next.getByRole('link',{name:'Ver quando vence'}).first()).toHaveAttribute('href',`/finance/calendar.html?entidade=${ENT}`);
+  await expect(next).toContainText('O Arandu não indica operação nem instituição');
+  expect(await next.innerText()).not.toMatch(UUID);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
+  if(process.env.SHOTS)await next.screenshot({path:`${process.env.SHOTS}/passos-${info.project.name}.png`});
+  // Caixa: a aba abre com o choque já preenchido, e o primeiro plano pedido já o leva.
+  const sent=calls.length;
+  await next.getByRole('button',{name:'Ver mês a mês no caixa'}).click();
+  await expect(page.getByRole('tab',{name:'Liquidez'})).toHaveAttribute('aria-selected','true');
+  await expect(page.getByRole('form',{name:'Premissas de liquidez'}).getByLabel('Mudança no CDI (p.p.)')).toHaveValue('1,5');
+  await expect(page.getByTestId('liquidity-result').getByRole('table',{name:'Plano mês a mês'})).toBeVisible();
+  expect(calls.slice(sent)).toHaveLength(1);expect(JSON.stringify(calls[sent].body)).toContain('"cdi_shock_pp":"1,5"');
+  // Voltar mantém o resultado, e o estudo de estrutura abre na aba própria.
+  await openTab(page,'Vários fatores');
+  await next.getByRole('button',{name:'Estudar amortização, prazo ou taxa'}).click();
+  await expect(page.getByRole('tab',{name:/Alternativas/})).toHaveAttribute('aria-selected','true');
+});
+
 test('cenário combinado: covenant do grupo soma as outras empresas, mesmo a partir de uma sem dólar',async({page},info)=>{
   const other='0000000e-0000-4000-8000-000000000002';
   const all={id:'covenant_all',unit:'ratio',title:'Dívida líquida / EBITDA',operator:'le',threshold:'2.5000',denominator_kind:'debt',window:null,partial:2,group:false,left_out:[],methodology:'covenant-scenario-factors-v1',unassigned:1,

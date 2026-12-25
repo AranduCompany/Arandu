@@ -332,6 +332,15 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
         if (!found) formSlot.prepend(callout('info', 'A instituição do link não tem dívida em reais nesta empresa. Escolha outra em “Perda de uma instituição”.'));
       });
     },
+    /** Choque no CDI vindo do cenário combinado. O caixa e as entradas que já estão no formulário ficam. */
+    stress(shock) {
+      const s = scope();
+      if (!s.entity || !s.asOf) return;
+      if (entity !== s.entity || asOf !== s.asOf || !controls.cdi_shock_pp) { entity = s.entity; asOf = s.asOf; noInterest = []; fixedRate = null; out.replaceChildren(); paintForm(); }
+      controls.cdi_shock_pp.value = shock.replace('.', ',');
+      controls.cdi_shock_pp.closest('details').open = true;
+      calculate();
+    },
     /** Cenário guardado de volta às premissas, recalculado com os registros de hoje. */
     reopen(saved) {
       const s = scope();

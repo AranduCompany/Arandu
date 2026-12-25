@@ -11,6 +11,7 @@ import { SCENARIO_KINDS, isScenarioKind, scenarioApplicable, scenarioRefusalText
 import { gapText } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { investigationHref } from '../../../lib/finance/mission-state.mjs';
 import { suggestedTitle } from '../../../lib/finance/saved-scenarios.mjs';
+import { scenarioNextSteps } from '../../../lib/finance/scenario-next-steps.mjs';
 import { expectationReason, expectationScenarios, surveyState } from '../../../lib/finance/market-expectation-copy.mjs';
 
 const SOURCE_SHOWN = 8;
@@ -18,9 +19,9 @@ const SOURCE_SHOWN = 8;
 /**
  * @param {object} ctx
  * @param {{ scope: () => ({ok:true, entity:string, asOf:string, declared:object}|{ok:false, errors:string[]}), entityLabel: (id:string)=>string, canWrite: ()=>boolean,
- *   onSaved?: ()=>void, openSaved?: ()=>void }} options
+ *   onSaved?: ()=>void, openSaved?: ()=>void, go?: (tab:string, values:object)=>void }} options
  */
-export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSaved = null, openSaved = null }) {
+export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSaved = null, openSaved = null, go = null }) {
   // Liquidez tem aba própria, com o plano mês a mês.
   const kindSelect = el('select', { class: 'input', name: 'scenario_kind' }, Object.entries(SCENARIO_KINDS).filter(([value]) => value !== 'liquidity').map(([value, k]) => el('option', { value, text: k.label })));
   const about = el('p', { class: 'muted' });
@@ -131,7 +132,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
     const head = mutedText(`${entityLabel(s.entity)} · corte em ${formatDate(result.as_of)} · hipóteses suas, sem modelo de IA · nada foi gravado`);
     if (kind === 'combined') {
       const calls = result.steps.filter((step) => step.status === 'calculated').map(({ tool, args: stepArgs }) => ({ tool, args: stepArgs }));
-      return [head, ...renderCombined(result), calls.length && canWrite() ? saveRow(kind, calls, s) : null].filter(Boolean);
+      return [head, ...renderCombined(result), nextSteps(result, args, s), calls.length && canWrite() ? saveRow(kind, calls, s) : null].filter(Boolean);
     }
     const gaps = result.coverage_gaps?.length ? el('details', { class: 'eco-details' }, [el('summary', { text: `O que ficou fora (${result.coverage_gaps.length})` }),
       el('ul', { class: 'impact-list', role: 'list' }, result.coverage_gaps.map((gap) => el('li', { text: gapText(gap) })))]) : null;
@@ -143,6 +144,17 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
         el('ul', { class: 'impact-list', role: 'list' }, sources.map((x) => el('li', {}, [basisTag(x.basis), ' ', x.href?.startsWith('/finance/') ? el('a', { href: x.href, text: x.label }) : textSpan(x.label)])))]) : null,
       canWrite() ? saveRow(kind, [{ tool: SCENARIO_KINDS[kind].tool, args }], s) : null
     ].filter(Boolean);
+  }
+
+  /** O que o quadro mostrou e as telas que tratam disso. Sem ordem de preferência. */
+  function nextSteps(result, args, s) {
+    const clause = result.steps.find((step) => step.step === 'ebitda')?.sources.map((source) => source.href).find((href) => href?.startsWith('/finance/covenants.html?obligation_id=')) ?? null;
+    const steps = scenarioNextSteps({ summary: result.summary, alternatives: args.alternatives, entity: s.entity, clauseHref: clause });
+    if (!steps.length) return null;
+    const control = ({ label, href, tab, ...values }) => (href ? linkButton(label, ctx.href(href), { variant: 'ghost', size: 'sm' }) : go ? button(label, { variant: 'ghost', size: 'sm', onClick: () => go(tab, values) }) : null);
+    return el('section', { class: 'eco-block', 'aria-labelledby': 'scenario-next' }, [el('header', { class: 'eco-block-head' }, el('h4', { id: 'scenario-next', text: 'A partir deste cenário' })),
+      el('ul', { class: 'impact-list', role: 'list' }, steps.map((step) => el('li', {}, [el('p', { text: step.text }), el('div', { class: 'liq-actions' }, step.actions.map(control).filter(Boolean))]))),
+      mutedText('São as telas que tratam cada ponto. O Arandu não indica operação nem instituição, e nada muda sem a sua decisão.')]);
   }
 
   // Guardar: a investigação nasce com as mesmas premissas e cada cálculo vira uma etapa, refeita e gravada pelo servidor.
