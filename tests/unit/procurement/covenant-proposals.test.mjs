@@ -4,7 +4,7 @@ import { covenantWithProposals, debtLimit, validEbitdaDrop } from '../../../lib/
 
 const net = { metric: 'Dívida líquida / EBITDA', operator: 'le', threshold: 2.5, unit: 'ratio' };
 const gross = { ...net, metric: 'Dívida bruta / EBITDA' };
-const offer = (id, amount, extra = {}) => ({ id, provider_name: id, amount, ...extra });
+const offer = (id, amount, extra = {}) => ({ id, provider_name: id, amount, currency: 'BRL', ...extra });
 const run = (input) => covenantWithProposals({ facts: net, ebitda: '20000000.00', debt: '40000000.00', proposals: [offer('a', '10000000.00'), offer('b', 12000000)], ...input });
 
 test('só limite máximo de dívida sobre EBITDA entra; cobertura, piso e fórmula composta ficam fora', () => {
@@ -42,8 +42,8 @@ test('quitação: reduz a dívida bruta; a líquida nunca cai por pagar dívida 
 });
 
 test('sem valor, em outra moeda ou sem dívida: a linha diz isso e nenhum número é inventado', () => {
-  const out = run({ proposals: [offer('a', null), offer('b', '0'), offer('c', '5000000.00', { currency: 'USD' })] });
-  assert.deepEqual(out.rows.map((row) => [row.amount, row.reason, row.cases]), [[null, 'amount_missing', undefined], [null, 'amount_missing', undefined], [null, 'other_currency', undefined]]);
+  const out = run({ proposals: [offer('a', null), offer('b', '0'), offer('c', '5000000.00', { currency: 'USD' }), offer('d', '5000000.00', { currency: null })] });
+  assert.deepEqual(out.rows.map((row) => [row.amount, row.reason, row.cases]), [[null, 'amount_missing', undefined], [null, 'amount_missing', undefined], [null, 'other_currency', undefined], [null, 'currency_missing', undefined]]);
   assert.deepEqual(run({ debt: '0' }).today, [{ key: 'declared', ratio: null, within: true, room: null }]);
 });
 

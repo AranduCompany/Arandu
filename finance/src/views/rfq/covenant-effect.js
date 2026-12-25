@@ -2,11 +2,13 @@
 // é a de lib/finance/covenant-proposals.mjs. Mostra fatos na ordem das propostas, sem destacar nem sugerir nenhuma. Nada é gravado.
 import { el, formatDate, moneyIn, plural, textSpan } from '../../core.js';
 import { button, emptyState, errorState, field, linkButton, loading, mutedText, onSubmit, pill } from '../../ui.js';
+import { proposalCurrency } from '../../../../lib/finance/comparison-context.mjs';
 import { moneyInput } from '../../../../lib/finance/money-input.mjs';
 import { covenantWithProposals, debtLimit, validEbitdaDrop } from '../../../../lib/finance/covenant-proposals.mjs';
 import { OPERATORS } from '../../../../lib/finance/covenants.mjs';
 import { covenantValue } from '../record/covenant-shared.js';
 
+const NO_AMOUNT = { amount_missing: 'Sem o valor da proposta não há conta.', other_currency: 'Proposta em outra moeda: sem conta em reais.', currency_missing: 'Proposta sem moeda informada: sem conta.' };
 const facts = (item) => ({ metric: item.metric, operator: item.operator, threshold: item.threshold, unit: item.unit, currency: item.currency });
 const limitText = (item) => `${OPERATORS[item.operator]} ${covenantValue(item.threshold, item)}`;
 const lower = (text) => text.charAt(0).toLocaleLowerCase('pt-BR') + text.slice(1);
@@ -38,7 +40,7 @@ function todayText(reading, base, study) {
 function results(study) {
   const debt = lower(study.debt.name);
   const row = (item) => el('li', { class: 'cpe-row cvp-row', 'data-testid': 'covenant-effect-row' }, [el('strong', { class: 'cpe-name', text: item.name }),
-    ...(item.amount === null ? [el('div', { class: 'cpe-shares' }, mutedText(item.reason === 'other_currency' ? 'Proposta em outra moeda: sem conta em reais.' : 'Sem o valor da proposta não há conta.', 'span'))]
+    ...(item.amount === null ? [el('div', { class: 'cpe-shares' }, mutedText(NO_AMOUNT[item.reason], 'span'))]
       : [el('div', { class: 'cpx-cell' }, [el('span', { class: 'cpx-label', text: 'Valor da proposta' }), el('span', { class: 'cpx-value', text: brl(item.amount) })]),
         el('div', { class: 'cpx-cell' }, [el('span', { class: 'cpx-label', text: `${study.debt.name} depois` }), el('span', { class: 'cpx-value', text: brl(item.debt_after) })]),
         ...item.cases.map((reading, index) => caseCell(reading, study.bases[index], study.threshold))])]);
@@ -53,7 +55,7 @@ function results(study) {
 export function covenantEffectPanel(ctx, rfq, proposals) {
   const box = el('div', { class: 'stack cpe-body cvp-body' });
   const org = encodeURIComponent(ctx.organization.id);
-  const list = proposals.map((p) => ({ id: p.id, provider_name: p.provider_name || 'Instituição', amount: p.terms?.offered_amount, currency: p.currency || 'BRL' }));
+  const list = proposals.map((p) => ({ id: p.id, provider_name: p.provider_name || 'Instituição', amount: p.terms?.offered_amount, currency: proposalCurrency(p) }));
   const load = async () => {
     box.replaceChildren(loading('Lendo os covenants…'));
     try {
