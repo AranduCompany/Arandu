@@ -10,7 +10,7 @@ const day = (months) => { const now = new Date(); return new Date(Date.UTC(now.g
 const br = (iso) => iso.split('-').reverse().join('/');
 const FILE = ['Contrato;Vencimento;Amortização', `CCB 10;${br(day(1))};2.000.000,00`, `CCB 10;${br(day(2))};1.000.000,00`, `FROTA-9;${br(day(1))};50.000,00`, 'FROTA-9;31/02/2030;50.000,00'].join('\n');
 
-async function setup(page, { role = 'finance_manager' } = {}) {
+async function setup(page, { role = 'finance_manager', semLeitura = false } = {}) {
   const calls = [];
   const entity = { id: ENT, kind: 'legal_entity', parent_id: null, legal_name: 'Vitta Teste S.A.', short_name: 'Vitta', status: 'active', currency: 'BRL' };
   const facility = (key, name, extra = {}) => ({ id: key, name, kind: 'term_loan', provider_id: BANK, provider_name: 'Banco Sintético', legal_entity_id: ENT, currency: 'BRL', status: 'active', schedule_version: 0, source: 'import', principal_amount: 3000000, approved_limit: null, ...extra });
@@ -36,6 +36,11 @@ async function setup(page, { role = 'finance_manager' } = {}) {
     if (path === 'members') return json({ ok: true, rows: [{ user_id: 'u1', role, display_name: 'Paula Nogueira' }], viewer_id: 'u1' });
     if (path === 'entities') return json({ ok: true, rows: [entity], scope: 'group', can_admin: false, base_currency: 'BRL' });
     if (path === 'portfolio') return json({ ok: true, facilities: db.facilities, balances: db.balances, guarantees: [], views: { currencies: [], guarantees: [], refinancing_windows: [], review_due: [], definitions: {} }, debt: { currencies: [], definitions: {} }, debt_schedule: declaredDebtSchedule(db), boundary: 'Valores registrados.' });
+    if (path === 'facility-schedule' && semLeitura) return json({ ok: true, rows: [] });
+    if (path === 'facility-schedule') {
+      const target = db.facilities.find((item) => item.id === new URL(request.url()).searchParams.get('facility_id'));
+      return json({ ok: true, version: target.schedule_version, items: db.repayments.filter((item) => item.facility_id === target.id && item.schedule_version === target.schedule_version), balance: db.balances.find((item) => item.facility_id === target.id) ?? null });
+    }
     if (path === 'schedule-imports/inspect') return json({ ok: true, inspection: inspectScheduleFile({ format: body.file.format, delimiter: body.delimiter, bytes: Buffer.from(body.file.content_base64, 'base64') }) });
     if (path === 'schedule-imports/preview') return json({ ok: true, preview: preview(body) });
     if (path === 'schedule-imports/confirm') {
@@ -114,6 +119,19 @@ test('a partir da operação: planilha sem contrato e substituição só entra s
   await confirm.getByRole('button', { name: 'Registrar', exact: true }).click();
   await expect(dialog).toContainText('ainda fora do calendário');
   expect(calls.find((c) => c.path.endsWith('/confirm')).body.facility_id).toBe(FROTA);
+});
+
+test('cronograma atual ilegível: a tela diz, não abre lista que o substituiria e mantém o caminho da planilha', async ({ page }) => {
+  const calls = await setup(page, { semLeitura: true });
+  await page.goto('/finance/portfolio.html');
+  await page.getByRole('button', { name: 'Renovação de frota', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Renovação de frota' }).getByRole('button', { name: 'Registrar cronograma' }).click();
+  const form = page.getByRole('dialog', { name: 'Cronograma de Renovação de frota' });
+  await expect(form.getByText('Não foi possível carregar')).toBeVisible();
+  await expect(form.getByLabel('Vencimento da parcela')).toHaveCount(0);
+  await form.getByRole('button', { name: 'Importar de uma planilha' }).click();
+  await expect(page.getByRole('dialog', { name: 'Importar cronogramas de amortização' })).toBeVisible();
+  expect(calls.filter((c) => c.path === 'facility-schedule' && c.method === 'POST')).toHaveLength(0);
 });
 
 test('sem permissão de registro não há importação', async ({ page }) => {

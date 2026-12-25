@@ -192,30 +192,9 @@ export function settleForm(ctx, { facility, last = null }) {
 export const registerPayment = (ctx, facility) => import('./portfolio-payments.js').then((m) => m.paymentForm(ctx, { operations: [{ facility_id: facility.id, operation: facility.name, currency: facility.currency }],
   onSaved: () => { resolving = null; ctx.reload(); } }));
 
-export function scheduleForm(ctx, entities, facilities, facility) {
-  const rows = el('div', { class: 'schedule-rows' });
-  const addRow = () => {
-    const due = el('input', { type: 'date', 'aria-label': 'Vencimento da parcela' });
-    const principal = el('input', { type: 'number', min: '0', step: 'any', 'aria-label': 'Principal da parcela' });
-    const row = el('div', { class: 'fee-row' }, [due, principal, button('Remover', { size: 'sm', variant: 'ghost', onClick: () => row.remove() })]);
-    row.read = () => (due.value && principal.value !== '' ? { due_on: due.value, principal_amount: Number(principal.value) } : null);
-    rows.append(row);
-  };
-  addRow();
-  const form = el('form', { class: 'stack', id: 'schedule-form', novalidate: true }, [
-    mutedText(`Cronograma declarado de amortização (versão atual: ${facility.schedule_version || 0}). Registrar substitui como nova versão; a anterior continua no histórico.`),
-    rows, el('div', { class: 'row-actions' }, [button('Adicionar parcela', { size: 'sm', iconName: 'plus', onClick: addRow }),
-      button('Importar de uma planilha', { size: 'sm', variant: 'ghost', iconName: 'download', onClick: () => { panel.close(); importSchedules(ctx, entities, facilities, facility.id); } })])]);
-  const panel = submitDrawer({ title: `Cronograma de ${facility.name}`, form, label: 'Registrar cronograma', onSubmit: async () => {
-    const items = [...rows.children].map((row) => row.read()).filter(Boolean);
-    if (!items.length) { toast('Informe ao menos uma parcela com data e principal.', 'error'); return false; }
-    await ctx.send('facility-schedule', { facility_id: facility.id, expected_version: facility.schedule_version || 0, items });
-    saved(ctx, 'Cronograma registrado.', facility.id);
-    ctx.reload();
-    return true;
-  } });
-  return panel;
-}
+/** Cronograma de uma operação: parte da versão gravada e pode ser preenchido pelas condições do contrato. */
+export const scheduleForm = (ctx, entities, facilities, facility) => import('./schedule-form.js').then((m) => m.openScheduleForm(ctx, facility, { drawerFor: submitDrawer,
+  onSheet: () => importSchedules(ctx, entities, facilities, facility.id), onSaved: () => { saved(ctx, 'Cronograma registrado.', facility.id); ctx.reload(); } })).catch(toastError);
 
 export function guaranteeForm(ctx, entities, guarantee = null, result = null, { entity = '' } = {}) {
   const value = (key) => guarantee?.[key] ?? '';

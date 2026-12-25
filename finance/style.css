@@ -1443,8 +1443,11 @@ tr.highlighted>td,.proposal-card.highlighted,.document-row.highlighted,.comment.
 .maturity-table th,.maturity-table td{padding-inline:var(--s2)}
 .row-actions{display:flex;flex-wrap:wrap;gap:var(--s1)}
 .guarantee-list li{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center;padding:var(--s2) 0;border-bottom:1px solid var(--border)}
-.schedule-rows{display:grid;gap:var(--s2)}
-.schedule-rows .fee-row{grid-template-columns:1fr 1fr auto}
+.schedule-rows{display:grid;gap:var(--s2);margin:0;padding:0;list-style:none}
+.schedule-list{display:grid;gap:var(--s2)}
+.schedule-list .fee-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 5.5rem}
+.schedule-head{color:var(--text-secondary);font-size:var(--fs-sm)}
+.schedule-check{display:grid;gap:var(--s2)}
 .portfolio-grid>*{min-width:0}
 
 .graph-context select{max-width:100%;margin-bottom:12px}.graph-list{display:grid;gap:12px;padding-left:20px}.graph-list li{overflow-wrap:anywhere}.graph-list li>a,.graph-list li>strong{display:block}
