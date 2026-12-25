@@ -244,7 +244,7 @@ export function openContract(ctx, contract, { initialDetail = null } = {}) {
   }
 
   function termsForm(current, terms) {
-    const editor = termsEditor(current.product, terms);
+    const editor = termsEditor(current.product, terms, { period: () => ({ from: current.starts_on, to: current.ends_on }) });
     const reason = el('textarea', { rows: '2', maxlength: '1000' });
     const form = el('form', { class: 'stack', novalidate: true }, [confirmedFactsPanel(ctx, current.id, editor), editor, current.current_version ? field({ label: 'Justificativa da correção', control: reason, required: true, hint: 'A versão anterior continua no histórico.' }) : null,
       el('div', { class: 'form-actions' }, button(current.current_version ? 'Gravar nova versão' : 'Gravar versão 1', { variant: 'primary', type: 'submit', iconName: 'check' }))]);
@@ -267,7 +267,7 @@ export function openContract(ctx, contract, { initialDetail = null } = {}) {
     const newEnds = el('input', { type: 'date' });
     const newNotice = el('input', { type: 'number', min: '0', max: '3650' });
     const changeTerms = el('input', { type: 'checkbox' });
-    const editor = termsEditor(current.product, terms);
+    const editor = termsEditor(current.product, terms, { period: () => ({ from: current.starts_on, to: current.ends_on }) });
     editor.hidden = true;
     changeTerms.addEventListener('change', () => { editor.hidden = !changeTerms.checked; });
     const form = el('form', { class: 'stack', novalidate: true }, [

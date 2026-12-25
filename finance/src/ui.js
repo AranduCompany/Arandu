@@ -472,7 +472,7 @@ export function catalogControl(spec, value = null) {
   if (spec.type === 'enum') {
     control = el('select', { name: spec.key });
     control.add(new Option('Selecione…', ''));
-    for (const option of spec.options) control.add(new Option(enumLabel(option), option));
+    for (const option of spec.options) control.add(new Option(spec.labels?.[option] ?? enumLabel(option), option));
   } else if (spec.type === 'bool') {
     control = el('select', { name: spec.key });
     for (const [optionValue, text] of [['', 'Selecione…'], ['true', 'Sim'], ['false', 'Não']]) control.add(new Option(text, optionValue));

@@ -197,7 +197,8 @@ test('dado que falta: cada lacuna leva ao formulário que a completa, e só as a
   }
   assert.match(dataStep('terms', o).href, /contracts\.html\?abrir=contrato#contract-/);
   // Sem contrato, os termos dependem de vincular um: o passo vai para a operação, não para um contrato inexistente.
-  assert.match(dataStep('terms', { ...o, contract_id: null }).href, /acao=completar-operacao/);
+  assert.match(dataStep('terms', { ...o, contract_id: null }).href, /acao=vincular-contrato/);
+  assert.equal(dataStep('terms', { ...o, contract_id: null }).verb, 'Vincular contrato');
   assert.equal(requestedOperationAction('?acao=apagar-tudo', `#facility-${o.facility_id}`), null);
   assert.equal(requestedOperationAction('?acao=registrar-saldo', '#facility-x'), null);
 });

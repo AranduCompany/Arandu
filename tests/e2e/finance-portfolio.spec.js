@@ -44,7 +44,7 @@ const RELATIONSHIP = {
   neutrality: 'Fatos do histórico da sua empresa e avaliações definidas por ela. O Arandu não classifica nem recomenda instituições.'
 };
 
-async function mockSession(page, role = 'finance_manager', { providers = [{ id: PROVIDER, name: 'Banco Um', kind: 'bank', status: 'active' }], portfolio = PORTFOLIO, contracts = [] } = {}) {
+async function mockSession(page, role = 'finance_manager', { providers = [{ id: PROVIDER, name: 'Banco Um', kind: 'bank', status: 'active' }], portfolio = PORTFOLIO, contracts = [], linkFails = false } = {}) {
   const calls = [];
   await page.route('**/api/finance/**', async (route) => {
     const request = route.request();
@@ -60,6 +60,8 @@ async function mockSession(page, role = 'finance_manager', { providers = [{ id: 
     if (path === 'entities') return json({ ok: true, rows: [], scope: 'group', can_admin: false, base_currency: 'BRL' });
     if (path === 'portfolio') return json(portfolio);
     if (path === 'provider-relationship') return json(RELATIONSHIP);
+    if (path === 'contract-import') return json({ ok: true, id: CONTRACT.replace(/-0000-4000-/, '-0000-4001-') }, 201);
+    if (path === 'facilities' && linkFails) return json({ ok: false, error: 'Não foi possível gravar agora.' }, 503);
     if (['facilities', 'facility-balances', 'facility-schedule', 'guarantees', 'provider-reviews', 'provider-issues', 'provider-contacts'].includes(path)) return json({ ok: true, id: 'x' }, 201);
     if (['approvals', 'notifications', 'events', 'tasks'].includes(path)) return json({ ok: true, rows: [] });
     if (path === 'signals') return json({ ok: true });
@@ -177,6 +179,38 @@ test('vincular contrato: só os da mesma entidade, os da instituição primeiro,
   await expect.poll(() => calls.filter((c) => c.path === 'facilities' && c.method === 'POST').length).toBe(1);
   expect(calls.find((c) => c.path === 'facilities' && c.method === 'POST').body).toEqual({ organization_id: ORG, facility_id: FACILITY, contract_id: CONTRACT });
 });
+
+for (const linkFails of [false, true]) {
+  test(`contrato a partir da operação: vem preenchido, guarda o calendário e ${linkFails ? 'diz quando só o vínculo falhou' : 'vincula no fim'}`, async ({ page }) => {
+    const facility = { ...PORTFOLIO.facilities[0], name: 'Capital de giro', kind: 'term_loan', approved_limit: null, principal_amount: 3000000, spread_pct_year: 2.9, starts_on: '2026-11-01', maturity_on: '2027-01-31', source_reference: 'Contrato DIST-001' };
+    const calls = await mockSession(page, 'finance_manager', { linkFails, portfolio: { ...PORTFOLIO, facilities: [facility] } });
+    await page.goto(`/finance/portfolio.html?acao=vincular-contrato#facility-${FACILITY}`);
+    const edit = page.getByRole('dialog', { name: 'Editar operação' });
+    await expect(edit.getByLabel('Contrato', { exact: true })).toBeFocused();
+    await edit.getByRole('button', { name: 'Registrar o contrato desta operação' }).click();
+    const form = page.locator('#contract-import-form'), value = (name) => form.locator(`[name="${name}"]`);
+    await expect(value('provider_id')).toHaveValue(PROVIDER);
+    await expect(value('title')).toHaveValue('Capital de giro');
+    await expect(value('ends_on')).toHaveValue('2027-01-31');
+    await value('renewal_notice_days').fill('30');
+    await form.getByRole('button', { name: 'Preencher os termos com estas condições' }).click();
+    await expect(value('spread_pct_year')).toHaveValue('2.9');
+    await expect(value('contract_number')).toHaveValue('DIST-001');
+    // O que a carteira não sabe fica para quem lê o contrato, com opções por extenso e datas como se escreve.
+    await expect(value('di_percentage')).toHaveValue('');
+    await value('di_percentage').fill('100');
+    await value('di_convention').selectOption({ label: 'Dias úteis (base 252), juros compostos' });
+    await form.getByRole('button', { name: 'Usar feriados bancários nacionais da vigência' }).click();
+    await expect(value('di_calendar')).toHaveValue('02/11/2026, 15/11/2026, 20/11/2026, 25/12/2026, 01/01/2027');
+    await page.getByRole('button', { name: 'Revisar registro' }).click();
+    expect(calls.filter((c) => c.path === 'contract-import')).toHaveLength(0);
+    await page.getByRole('button', { name: 'Confirmar registro' }).click();
+    await expect(page.getByText(linkFails ? /O contrato foi registrado, mas não foi vinculado à operação/ : 'Contrato registrado e vinculado à operação.')).toBeVisible();
+    expect(calls.find((c) => c.path === 'contract-import').body).toMatchObject({ product: 'credit', provider_id: PROVIDER, legal_entity_id: null, starts_on: '2026-11-01', ends_on: '2027-01-31',
+      terms: { contract_number: 'DIST-001', currency: 'BRL', principal_amount: 3000000, indexer: 'cdi', spread_pct_year: 2.9, di_percentage: 100, di_convention: 'di_252_effective_multiplicative', di_calendar: '2026-11-02,2026-11-15,2026-11-20,2026-12-25,2027-01-01' } });
+    expect(calls.filter((c) => c.path === 'facilities' && c.method === 'POST').map((c) => c.body)[0]).toEqual({ organization_id: ORG, facility_id: FACILITY, contract_id: CONTRACT.replace(/-0000-4000-/, '-0000-4001-') });
+  });
+}
 
 test('registrar operação exige instituição e envia allowlist', async ({ page }) => {
   const calls = await mockSession(page);

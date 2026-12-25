@@ -1,6 +1,6 @@
 // Cadastro da Carteira: operação, saldo, cronograma e garantia. Carregado só quando a pessoa vai gravar algo.
 import { el, enumLabel, formatDate, todayIso } from '../core.js';
-import { button, linkButton, field, drawer, toast, emptyState, mutedText, toastError } from '../ui.js';
+import { button, linkButton, field, drawer, toast, emptyState, mutedText, readableError, toastError } from '../ui.js';
 import { FACILITY_KINDS, GUARANTEE_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { INDEXERS, AMORTIZATION, CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { entityTree } from '../../../lib/finance/entities.mjs';
@@ -87,10 +87,18 @@ export function facilityForm(ctx, entities, facility = null, draft = null, { ent
   };
   contractOptions();
   for (const key of ['legal_entity_id', 'provider_id']) controls[key].addEventListener('change', contractOptions);
+  const contractField = field({ label: 'Contrato', control: controls.contract_id, hint: 'Contratos da entidade escolhida.' });
+  // Operação que veio de planilha costuma não ter contrato no Arandu: registrar parte dela, sem redigitar, e o vínculo é feito no fim.
+  if (facility && !linked && ctx.can('create_rfq')) contractField.append(button('Registrar o contrato desta operação', { size: 'sm', iconName: 'plus', onClick: () => {
+    const typed = read();
+    if (Object.keys(typed).some((key) => typed[key] !== shown[key])) { toast('Grave ou descarte as alterações desta operação antes de registrar o contrato.', 'error'); return; }
+    dialog.close();
+    registerContractFor(ctx, entities, facility).catch(toastError);
+  } }));
   form.append(
     field({ label: 'Nome', control: controls.name, required: true }), field({ label: 'Tipo', control: controls.kind }),
     field({ label: 'Instituição', control: controls.provider_id, required: true }), ...(entities.rows.length ? [field({ label: 'Entidade devedora', control: controls.legal_entity_id })] : []),
-    field({ label: 'Contrato', control: controls.contract_id, hint: 'Contratos da entidade escolhida.' }),
+    contractField,
     field({ label: 'Moeda', control: controls.currency }), field({ label: 'Limite aprovado', control: controls.approved_limit, optionalLabel: true }),
     field({ label: 'Principal contratado', control: controls.principal_amount, optionalLabel: true, hint: 'Informe limite ou principal (ou os dois).' }),
     field({ label: 'Indexador', control: controls.indexer }), field({ label: 'Spread (% a.a.)', control: controls.spread_pct_year, optionalLabel: true }),
@@ -101,7 +109,7 @@ export function facilityForm(ctx, entities, facility = null, draft = null, { ent
   );
   const read = () => Object.fromEntries(Object.entries(controls).map(([key, control]) => [key, control.value.trim()]));
   const shown = read();
-  return submitDrawer({ title: facility ? 'Editar operação' : 'Registrar operação', subtitle: draft?.contract_id ? `Ligada ao contrato ${draft.name ?? ''}`.trim() + '. Confira cada valor antes de gravar.' : 'Alterações ficam no histórico da operação.', form, label: facility ? 'Salvar' : 'Registrar', onSubmit: async () => {
+  const dialog = submitDrawer({ title: facility ? 'Editar operação' : 'Registrar operação', subtitle: draft?.contract_id ? `Ligada ao contrato ${draft.name ?? ''}`.trim() + '. Confira cada valor antes de gravar.' : 'Alterações ficam no histórico da operação.', form, label: facility ? 'Salvar' : 'Registrar', onSubmit: async () => {
     if (controls.name.value.trim().length < 2 || !controls.provider_id.value) { toast('Informe nome e instituição.', 'error'); return false; }
     if (!controls.kind.value) { toast('Escolha o tipo da operação.', 'error'); return false; }
     const typed = read();
@@ -113,6 +121,21 @@ export function facilityForm(ctx, entities, facility = null, draft = null, { ent
     ctx.reload();
     return true;
   } });
+  return dialog;
+}
+
+/** Contrato novo a partir de uma operação sem contrato: registra e vincula. O vínculo é outra gravação, e pode falhar sozinha. */
+async function registerContractFor(ctx, entities, facility) {
+  const { openImportContract } = await import('./contract-center/import.js');
+  openImportContract(ctx, entities, { operation: { ...facility, onSaved: async (contractId) => {
+    try {
+      await ctx.send('facilities', { organization_id: ctx.organization.id, facility_id: facility.id, contract_id: contractId });
+      saved(ctx, 'Contrato registrado e vinculado à operação.', facility.id);
+    } catch (error) {
+      toast(`O contrato foi registrado, mas não foi vinculado à operação. Abra a operação e escolha o contrato. ${readableError(error)}`, 'error');
+    }
+    ctx.reload();
+  } } });
 }
 
 export function balanceForm(ctx, facility) {
