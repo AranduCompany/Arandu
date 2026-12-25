@@ -182,7 +182,8 @@ export function covenantsPanel(ctx, data) {
   if (c?.status !== 'available') return unavailable('Covenants não lidos', c);
   const open = el('a', { class: 'btn btn-secondary btn-sm', href: ctx.href('/finance/covenants.html'), text: 'Abrir covenants' });
   if (!c.items.length) return emptyState({ title: 'Nenhum covenant financeiro ativo neste recorte', text: 'Registre o covenant a partir da cláusula do contrato para acompanhar limite e medições.', compact: true, action: open });
-  const group = data.scope === 'group';
+  // Covenant do nível do grupo vale para a empresa em foco, e a coluna diz de onde ele é.
+  const group = data.scope === 'group' || c.items.some((i) => !i.legal_entity_id);
   const unit = (i, value) => (value === null ? null : i.currency ? moneyIn(value, i.currency) : `${decimal(value)}${{ ratio: 'x', percent: '%', x: 'x' }[i.unit] ?? (i.unit ? ` ${i.unit}` : '')}`);
   return panel([
     table('Covenants financeiros', [

@@ -1174,6 +1174,32 @@ await step('estimado e observado: hipótese da missão contra a leitura publicad
   assert.equal(out.never_a_saving, true); assert.equal(counts(), held, 'verificar não grava');
 });
 
+await step('plano de investigação: todas as leituras existem no banco, e o covenant do nível do grupo conta para a empresa', async () => {
+  const inv = await call(ANALYST, 'POST', 'economic-investigations/create', { organization_id: ORG, legal_entity_id: ENT, objective_kind: 'covenants', title: 'Covenants do grupo', as_of: today, premises: {}, request_key: ID(9931) });
+  assert.equal(inv.status, 201, JSON.stringify(inv.body));
+  let version = inv.body.investigation.version;
+  const send = async (tool, args) => {
+    const out = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: inv.body.investigation.id, version, tool, args });
+    assert.equal(out.status, 201, JSON.stringify(out.body)); version = out.body.version; return out.body.step;
+  };
+  const planned = async (goal) => (await send('plan_investigation', { goal })).result.data.steps;
+  // Consulta recusada pelo banco (coluna que não existe, por exemplo) aparece como "não lidos", nunca como "não há".
+  const read = (steps) => assert.deepEqual(steps.filter((s) => /não lid[oa]s agora/.test(s.note ?? '')), []);
+  const before = await planned('covenants'); read(before);
+  assert.equal(before.find((s) => s.tool === 'get_covenants').note, 'Nenhum covenant registrado para a entidade.');
+  const clause = ID(12901);
+  psql(`insert into public.fin_obligations(id,organization_id,contract_id,source_contract_version,legal_entity_id,provider_id,title,kind,source_clause,source_reference,owner_id,frequency,first_period_start,first_period_end,first_due_on,grace_days,due_soon_days,status,version,created_by)
+    values ('${clause}','${ORG}','${CONTRACT}',1,null,'${PROVIDER}','Dívida líquida / EBITDA do grupo','financial_covenant','Cláusula 8','Contrato sintético','${ADMIN}','quarterly','2026-07-01','2026-09-30','2026-11-15',0,30,'active',1,'${ADMIN}');
+    insert into public.fin_covenants(obligation_id,organization_id,metric,operator,threshold,unit) values ('${clause}','${ORG}','Dívida líquida / EBITDA','le',2.5,'ratio')`);
+  const after = await planned('covenants'); read(after); read(await planned('full_review')); read(await planned('costs'));
+  assert.equal(after.find((s) => s.tool === 'get_covenants').status, 'available');
+  const registered = await send('get_covenants', {});
+  assert.deepEqual(registered.result.data.covenants.map((c) => [c.title, c.registered_at]), [['Dívida líquida / EBITDA do grupo', 'nível do grupo']]);
+  // A leitura das propostas e do quadro de contrapartes também passa pelo banco; sem proposta, não há conta.
+  assert.equal((await send('compare_proposal_debt_effect', {})).status, 'no_coverage');
+  assert.deepEqual((await call(VIEWER, 'GET', `economic-scenarios?organization_id=${ORG}&legal_entity_id=${ENT}&as_of=${today}`)).body.factors.covenants, ['Dívida líquida / EBITDA do grupo']);
+});
+
 proxy.close();
 console.log(JSON.stringify({ suite: 'economic-investigations-api', status: 'PASS', steps: results }, null, 2));
 process.exit(0);

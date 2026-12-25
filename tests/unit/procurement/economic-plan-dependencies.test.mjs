@@ -21,7 +21,7 @@ test('plano composto separa disponível, aguarda declaração e sem cobertura', 
 test('etapa pronta fica bloqueada quando a etapa de que depende não tem cobertura', async () => {
   setup();
   h.state.facilities = [];
-  h.state.covenants = [{ id: h.ENT }];
+  h.state.obligations = [{ id: h.ENT }];
   const steps = await planOf('composite');
   const composite = steps.find((s) => s.tool === 'compare_composite_scenarios');
   assert.equal(composite.status, 'blocked_by_dependency');
