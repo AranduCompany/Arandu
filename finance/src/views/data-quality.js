@@ -11,7 +11,7 @@ import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 const GROUP = 'grupo';
 const STATE = { ok: ['check', 'Em dia'], none: ['', 'Nada a registrar'], gap: ['x', 'Falta'], check: ['alert', 'Conferir'], waits: ['clock', 'Depende de outro dado'], unread: ['refresh', 'Não lido'] };
 const PENDING = ['gap', 'check', 'waits', 'unread'];
-const VERB = { balance: 'Registrar saldo', complete: 'Completar cadastro', schedule: 'Registrar cronograma', terms: 'Registrar termos', payment: 'Registrar pagamento', verify: 'Ver pagamentos', payments: 'Ver pagamentos', confirm: 'Confirmar cadastro' };
+const VERB = { balance: 'Registrar saldo', complete: 'Completar cadastro', correct: 'Conferir cadastro', schedule: 'Registrar cronograma', terms: 'Registrar termos', payment: 'Registrar pagamento', verify: 'Ver pagamentos', payments: 'Ver pagamentos', confirm: 'Confirmar cadastro' };
 // O dado existe e não confere com outro: o verbo é corrigir, não registrar.
 const FIX = { balance: 'Atualizar saldo', schedule: 'Corrigir cronograma' };
 const verb = (cell) => (cell.mismatch && FIX[cell.action]) || VERB[cell.action];
@@ -74,7 +74,7 @@ export function operationRow(ctx, o, dimensions, { picked = null, ...options }) 
       const cell = o.cells[d.key];
       const text = cell.months?.length ? `${cell.text.slice(0, -1)}: ${LIST.format(cell.months.map((m) => monthName(m.month)))}.` : cell.text;
       return el('li', {}, [mark(cell.state), el('div', {}, [el('p', {}, [el('strong', { text: `${d.label}. ` }), textSpan(`${text}${cell.on ? ` Data: ${formatDate(cell.on)}.` : ''}`)]),
-        ['gap', 'check'].includes(cell.state) ? soft(d.effect) : null].filter(Boolean)), actionFor(ctx, o, cell, { ...options, what: d.label.toLowerCase() })].filter(Boolean));
+        ['gap', 'check'].includes(cell.state) ? soft(cell.effect ?? d.effect) : null].filter(Boolean)), actionFor(ctx, o, cell, { ...options, what: d.label.toLowerCase() })].filter(Boolean));
     }))
   ]);
   return el('li', { class: 'dq-row' }, box);

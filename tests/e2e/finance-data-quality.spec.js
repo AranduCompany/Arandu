@@ -36,10 +36,10 @@ const settled = (state, { schedule = true, paymentsRead = true } = {}) => {
   return { ...data, operations: data.operations.map((row) => ({ ...row, movements: pendingMovement(row) ? [pendingMovement(row)] : [], task: pendingMovement(row) && state.task?.title === reconciliationTaskTitle(row) ? state.task : null })) };
 };
 
-async function setup(page, { role = 'finance_manager', more = {}, empty = false, records = {}, settle = {}, mismatch = {} } = {}) {
-  const calls = [], state = { balance: false, maturity: null, fail: false, failRecords: false, failBalances: false, paid: false, aligned: false, task: null };
+async function setup(page, { role = 'finance_manager', more = {}, empty = false, records = {}, settle = {}, mismatch = {}, values = {} } = {}) {
+  const calls = [], state = { balance: false, maturity: null, fail: false, failRecords: false, failBalances: false, paid: false, aligned: false, task: null, saved: {} };
   const quality = (entity) => {
-    const facilities = empty ? [] : BASE.map((row) => (row.id === GIRO && state.maturity ? { ...row, maturity_on: state.maturity } : row));
+    const facilities = empty ? [] : BASE.map((row) => ({ ...row, ...values[row.id], ...state.saved[row.id], ...(row.id === GIRO && state.maturity ? { maturity_on: state.maturity } : {}) }));
     const payments = facilities.filter((row) => row.id === OK).map((row) => ({ id: id(90), facility_id: row.id, entry_kind: 'payment', competence: '2026-11-01', paid_on: '2026-11-15', currency: 'BRL', verification_status: 'verified', principal_amount: '100.00', interest_amount: '10.00', monetary_correction_amount: null, fees_amount: null, charges_amount: null }));
     return buildDataQuality({ today: '2026-12-23', facilities, payments, history: buildPaymentHistory({ asOf: '2026-12-23', months: 3, payments, facilities, fees: [],
       repayments: [OK, GIRO].map((fid) => ({ facility_id: fid, schedule_version: 1, due_on: '2026-11-15', principal_amount: '100.00' })) }),
@@ -62,9 +62,9 @@ async function setup(page, { role = 'finance_manager', more = {}, empty = false,
     if (path === 'balance-reconciliation') return state.failBalances ? json({ error: 'Fonte indisponível' }, 502) : json(settled(state, settle));
     if (path === 'facility-payments' && request.method() === 'POST') { state.paid = true; return json({ id: id(98) }, 201); }
     if (path === 'tasks' && request.method() === 'POST') { state.task = { id: id(80), title: body.title, due_on: body.due_on, assignee_id: body.assignee_id ?? null }; return json({ row: state.task }, 201); }
-    if (path === 'portfolio') return json({ facilities: BASE, balances: [], guarantees: [], views: {} });
+    if (path === 'portfolio') return json({ facilities: BASE.map((row) => ({ ...row, ...values[row.id] })), balances: [], guarantees: [], views: {} });
     if (path === 'facility-balances') { state.balance = true; return json({ id: id(99) }, 201); }
-    if (path === 'facilities') { state.maturity = body.maturity_on; return json({ id: GIRO }); }
+    if (path === 'facilities') { if (values[body.facility_id]) state.saved[body.facility_id] = { principal_amount: body.principal_amount }; else state.maturity = body.maturity_on; return json({ id: GIRO }); }
     return json({ rows: [] });
   });
   return { calls, state };
@@ -89,6 +89,24 @@ test('cronograma que existe e não confere: o motivo aparece e o botão abre o r
   await stale.getByRole('button', { name: /^Atualizar saldo/ }).click();
   await expect(page.getByRole('dialog', { name: 'Saldo de Capital de giro' })).toBeVisible();
   expect(await overflow(page)).toBeLessThanOrEqual(0);
+});
+
+test('principal gravado sem os milhares: a tela mostra os dois valores e a correção abre no campo', async ({ page }) => {
+  const { calls } = await setup(page, { values: { [OK]: { principal_amount: '1.50' } } });
+  await page.goto('/finance/data-quality.html');
+  await expect(page.getByTestId('quality-summary')).toContainText('0 de 3');
+  const line = row(page, 'Equipamentos');
+  await line.locator('summary').click();
+  await expect(line).toContainText(/O principal contratado, R\$\s1,50, é muito menor que o saldo, R\$\s1\.000,00\./);
+  await expect(line).toContainText('A carteira e as comparações usam este valor como está.');
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  await line.getByRole('button', { name: /^Conferir cadastro/ }).click();
+  const field = page.locator('dialog.drawer').getByLabel('Principal contratado');
+  await expect(field).toBeFocused();
+  await field.fill('1.500,00');
+  await page.locator('dialog.drawer').getByRole('button', { name: /^Salvar|^Registrar|^Gravar/ }).click();
+  await expect(page.getByTestId('quality-summary')).toContainText('1 de 3');
+  expect(calls.find((c) => c.path === 'facilities').body).toMatchObject({ facility_id: OK, principal_amount: '1500' });
 });
 
 test('resolver sem sair da tela: o saldo registrado relê a conferência e destrava o cronograma', async ({ page }) => {
