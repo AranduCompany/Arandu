@@ -628,11 +628,13 @@ const savedRows=[
   {investigation:{id:savedId(1),title:'Aperto monetário com dólar alto',state:'open',as_of:'2026-06-30'},steps:[ratesStep('Aperto','2',{delta:'183250.40'}),fxStep('Aperto','6')]},
   {investigation:{id:savedId(2),title:'Alívio de juros',state:'consolidated',as_of:'2026-06-30'},steps:[ratesStep('Alívio','-1',{delta:'-91000.00'})]},
   {investigation:{id:savedId(3),title:'Aperto visto em maio',state:'open',as_of:'2026-05-29'},steps:[ratesStep('Aperto','2',{base:'4500000.00',delta:'190000.00'})]}];
-async function savedSetup(page,{rows=savedRows,factors=allFactors,answer=combinedAnswer}={}){
+async function savedSetup(page,{rows=savedRows,factors=allFactors,answer=combinedAnswer,changes=null}={}){
   const calls=await factorSetup(page,{answer,factors});
   const reads=[];
   const current=[...rows];
-  await page.route(/\/api\/finance\/economic-scenarios\/saved/,route=>{
+  await page.route(/\/api\/finance\/economic-scenarios\/saved-changes/,route=>changes==='fail'?route.fulfill({status:502,contentType:'application/json',body:JSON.stringify({ok:false,error:'Fonte indisponível. Tente novamente.'})})
+    :route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,until:'2026-06-30T15:00:00Z',changes:changes??current.map(({investigation})=>({id:investigation.id,since:'2026-06-30T12:00:00.000Z',unread:[],operations:[],covenants:[]}))})}));
+  await page.route(/\/api\/finance\/economic-scenarios\/saved\?/,route=>{
     const params=new URL(route.request().url()).searchParams;reads.push(params);
     const ids=params.get('ids')?.split(',');
     const body=ids?{comparison:compareSaved(ids.map(id=>rows.find(row=>row.investigation.id===id)))}:{truncated:false,saved:current.map(row=>describeSaved(row.investigation,row.steps))};
@@ -640,6 +642,38 @@ async function savedSetup(page,{rows=savedRows,factors=allFactors,answer=combine
   });
   return {calls,reads,current};
 }
+
+test('cenários guardados: diz o que mudou nos registros desde cada cálculo, sem dizer que o resultado mudou',async({page},info)=>{
+  const same=(id,over={})=>({id,since:'2026-06-30T12:00:00.000Z',unread:[],operations:[],covenants:[],...over});
+  await savedSetup(page,{changes:[same(savedId(1)),
+    same(savedId(2),{operations:[{facility_id:savedId(8),name:'Giro CDI',lines:['Saldo de R$\u00a05.000.000,00 para R$\u00a04.200.000,00 (−R$\u00a0800.000,00).','1 pagamento lançado.']}],covenants:[{period_id:savedId(6),name:'Alavancagem',lines:['Medição de 3,1x.']}]}),
+    same(savedId(3),{unread:['payments']})]});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}#guardados`);
+  const panel=page.getByRole('tabpanel',{name:'Guardados'}),item=(title)=>panel.locator('.saved-item').filter({hasText:title});
+  await expect(item('Aperto monetário com dólar alto')).toContainText('Registros iguais aos do cálculo.');
+  const moved=item('Alívio de juros');
+  await expect(moved.locator('summary')).toHaveText('Registros mudaram 1 operação e 1 covenant desde o cálculo');
+  await expect(moved.getByRole('link',{name:'Giro CDI'})).toBeHidden();
+  await moved.locator('summary').click();
+  await expect(moved.getByRole('link',{name:'Giro CDI'})).toHaveAttribute('href',new RegExp(`portfolio\\.html#facility-${savedId(8)}`));
+  await expect(moved).toContainText('1 pagamento lançado.');
+  await expect(moved).toContainText('O resultado pode ou não mudar.');
+  // Fonte não lida não vira "sem mudança".
+  await expect(item('Aperto visto em maio')).toContainText('Parte dos registros não pôde ser conferida agora.');
+  await expect(item('Aperto visto em maio')).not.toContainText('Registros iguais');
+  expect(await panel.innerText()).not.toMatch(/\d{4}-\d{2}-\d{2}|payments|undefined/);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+  if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/guardados-mudou-${info.project.name}.png`});
+});
+
+test('cenários guardados: sem a conferência a lista continua útil e diz que não conferiu',async({page})=>{
+  await savedSetup(page,{changes:'fail'});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}#guardados`);
+  const panel=page.getByRole('tabpanel',{name:'Guardados'});
+  await expect(panel.getByText('Não foi possível conferir se os registros mudaram desde o cálculo.')).toHaveCount(3);
+  await expect(panel).not.toContainText('Registros iguais');
+  await expect(panel.getByRole('button',{name:'Reabrir Alívio de juros'})).toBeEnabled();
+});
 
 test('cenários guardados: lista as hipóteses, compara lado a lado e avisa quando as bases não são as mesmas',async({page},info)=>{
   const {reads}=await savedSetup(page);
@@ -1082,6 +1116,7 @@ async function alternativesSetup(page,{operations=operationRows,other_indexers=2
     let body;
     if(path.endsWith('operations'))body={as_of:'2026-06-30',operations,truncated:false,other_indexers};
     else if(path.endsWith('saved'))body={truncated:false,saved};
+    else if(path.endsWith('saved-changes'))body={until:'2026-06-30T15:00:00Z',changes:saved.map(({id})=>({id,since:'2026-05-29T12:00:00.000Z',unread:[],operations:[],covenants:[]}))};
     else{
       const {args}=request.postDataJSON();calls.push({path,body:request.postDataJSON()});
       const out=projectDebtAlternatives({exposure:exposureOf(args.facility_id,'2000000.00'),premises:schedule,asOf:'2026-06-30',annualDiPct:args.cdi_pct??'14.15',alternatives:args.alternatives,discountPct:args.discount_rate_pct_year});

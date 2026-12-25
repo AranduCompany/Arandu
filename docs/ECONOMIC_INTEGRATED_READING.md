@@ -223,3 +223,13 @@ A folga das entradas (`inflow-margin-v1`) é o estresse lido ao contrário: quan
 os meses, antes de o caixa ficar abaixo do mínimo declarado, ou de zero sem mínimo. Sai do saldo já calculado, sem hipótese
 nova. O mês que limita é o de menor (saldo − mínimo) ÷ entradas recebidas até ele, que pode não ser o do menor saldo. A folga
 arredonda para baixo; quando falta entrada, o valor que falta arredonda para cima. Não é previsão de receita.
+
+## Cenário guardado e os registros de hoje
+
+`GET /api/finance/economic-scenarios/saved-changes?organization_id&legal_entity_id` diz, para cada cenário guardado da
+entidade, quais operações, contratos, pagamentos e covenants mudaram desde os registros que o cálculo usou. O momento de
+partida é o da gravação, ou o fim da data de corte quando ela é anterior (`lib/finance/saved-scenario-changes.mjs`). A
+comparação é a mesma do Digital Twin (`twin-changes-v1`), com uma leitura só das fontes para todos os cenários.
+
+Nada é recalculado, e a tela não afirma que o resultado mudou: isso só se sabe reabrindo. Taxas de mercado e propostas
+recebidas não entram na conferência, e a tela diz isso. Fonte não lida aparece como não conferida, nunca como "sem mudança".

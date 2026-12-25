@@ -22,15 +22,23 @@ export function savedScenariosPanel(ctx, { entity, reopen, start }) {
   const list = el('div', { class: 'stack' });
   const out = el('div', { class: 'stack', 'aria-live': 'polite', 'data-testid': 'saved-comparison' });
   const chosen = new Set();
+  const since = new Map();
   let turn = 0, comparing = 0, shown = null, rows = [], reading = null;
 
   const query = (extra = {}) => new URLSearchParams({ organization_id: ctx.organization.id, legal_entity_id: entity(), ...extra });
 
-  const hypotheses = (item) => el('ul', { class: 'saved-hypotheses', role: 'list' }, item.columns.map((column) => el('li', {}, [
-    column.assumptions.length ? el('strong', { text: `${column.label}: ` }) : null, textSpan(column.assumptions.length ? column.assumptions.join(', ') : column.label)].filter(Boolean))));
+  // Colunas com as mesmas hipóteses (um plano de caixa visto de vários modos) viram uma linha só, com o nome de cada uma.
+  const hypotheses = (item) => {
+    const groups = new Map();
+    for (const column of item.columns) { const text = column.assumptions.join(', '); groups.set(text || column.label, [...(groups.get(text || column.label) ?? []), text ? column.label : null]); }
+    return el('ul', { class: 'saved-hypotheses', role: 'list' }, [...groups].map(([text, labels]) => el('li', {}, [
+      labels[0] ? el('strong', { text: `${labels.join(' · ')}: ` }) : null, textSpan(text)].filter(Boolean))));
+  };
 
   function paint({ saved, truncated }) {
     rows = saved;
+    since.clear();
+    for (const item of saved) since.set(item.id, el('div', { class: 'saved-since', 'aria-live': 'polite' }));
     for (const id of [...chosen]) if (!saved.some((item) => item.id === id)) chosen.delete(id);
     if (!saved.length) {
       list.replaceChildren(emptyState({ title: 'Nenhum cenário guardado nesta entidade', iconName: 'layers', compact: true,
@@ -58,8 +66,9 @@ export function savedScenariosPanel(ctx, { entity, reopen, start }) {
           el('label', { class: 'saved-title', for: `saved-${item.id}`, text: item.title }),
           el('p', { class: 'muted small', text: [item.kind_label, `corte em ${formatDate(item.as_of)}`, item.saved_at ? `calculado em ${formatDate(item.saved_at)}` : null].filter(Boolean).join(' · ') }),
           hypotheses(item),
-          item.not_calculated.length ? el('p', { class: 'muted small', text: `Sem resultado: ${item.not_calculated.join(', ')}.` }) : null
-        ]),
+          item.not_calculated.length ? el('p', { class: 'muted small', text: `Sem resultado: ${item.not_calculated.join(', ')}.` }) : null,
+          since.get(item.id)
+        ].filter(Boolean)),
         el('div', { class: 'saved-actions' }, [
           item.form ? button('Reabrir', { size: 'sm', variant: 'secondary', attrs: { 'aria-label': `Reabrir ${item.title}` }, onClick: () => reopen(item) }) : null,
           linkButton('Investigação', investigationHref({ id: item.id, legal_entity_id: entity() }), { size: 'sm', variant: 'ghost', attrs: { ...recordAttrs('investigacao', item.id), 'aria-label': `Abrir a investigação ${item.title}` } })])
@@ -68,6 +77,19 @@ export function savedScenariosPanel(ctx, { entity, reopen, start }) {
     list.replaceChildren(el('div', { class: 'saved-bar' }, [go, note]), el('ul', { class: 'saved-list', role: 'list' }, items),
       ...(truncated ? [mutedText('A lista mostra os mais recentes. Os anteriores estão em Investigações.')] : []));
     sync();
+  }
+
+  /** Os registros mudaram desde cada cálculo? Chega depois da lista, para não atrasá-la; sem resposta, a tela diz que não conferiu. */
+  async function check(mine) {
+    if (!rows.length) return;
+    try {
+      const { changes } = await ctx.api(`economic-scenarios/saved-changes?${query()}`);
+      if (mine !== turn) return;
+      const byId = new Map(changes.map((row) => [row.id, row]));
+      for (const [id, slot] of since) slot.replaceChildren(...sinceNodes(ctx, byId.get(id) ?? null));
+    } catch {
+      if (mine === turn) for (const slot of since.values()) slot.replaceChildren(...sinceNodes(ctx, null));
+    }
   }
 
   async function compare() {
@@ -99,14 +121,31 @@ export function savedScenariosPanel(ctx, { entity, reopen, start }) {
     shown = id;
     try {
       const answer = await ctx.api(`economic-scenarios/saved?${query()}`);
-      if (mine === turn) paint(answer);
+      if (mine === turn) { paint(answer); check(mine); }
     } catch (error) {
       if (mine === turn) { rows = []; list.replaceChildren(errorState({ title: 'Não foi possível ler os cenários guardados', error, onRetry: () => refresh(true) })); }
     }
     return rows;
   }
 
-  return { node: el('div', { class: 'stack scenario-pane' }, [mutedText('Cenários desta entidade com as hipóteses e os valores do dia em que foram calculados. Reabrir leva as hipóteses ao formulário para calcular com os registros de hoje.'), list, out]), refresh };
+  return { node: el('div', { class: 'stack scenario-pane' }, [mutedText('Cenários desta entidade com as hipóteses e os valores do dia em que foram calculados. Reabrir leva as hipóteses ao formulário para calcular com os registros de hoje. Cada um diz se operações, contratos, pagamentos ou covenants mudaram desde o cálculo. Taxas de mercado e propostas não entram nessa conferência.'), list, out]), refresh };
+}
+
+/** O que mudou nos registros desde o cálculo. Não diz que o resultado muda: isso só se sabe calculando de novo. */
+function sinceNodes(ctx, change) {
+  if (!change) return [mutedText('Não foi possível conferir se os registros mudaram desde o cálculo.')];
+  const named = [...change.operations.map((row) => ({ ...row, href: `/finance/portfolio.html#facility-${row.facility_id}`, attrs: recordAttrs('operacao', row.facility_id) })),
+    ...change.covenants.map((row) => ({ ...row, href: row.period_id ? `/finance/covenants.html#period-${row.period_id}` : null, attrs: row.period_id ? recordAttrs('covenant', row.period_id) : {} }))];
+  const unread = change.unread.length ? mutedText('Parte dos registros não pôde ser conferida agora.') : null;
+  if (!named.length) return [unread ?? mutedText('Registros iguais aos do cálculo.')];
+  const count = [change.operations.length ? plural(change.operations.length, 'operação', 'operações') : null, change.covenants.length ? plural(change.covenants.length, 'covenant', 'covenants') : null].filter(Boolean).join(' e ');
+  return [el('details', { class: 'saved-changes' }, [
+    el('summary', {}, [tag('Registros mudaram', 'warning'), textSpan(` ${count} desde o cálculo`)]),
+    el('ul', { class: 'twin-changes-list', role: 'list' }, named.map((row) => el('li', {}, [
+      row.href ? el('a', { class: 'row-open', href: ctx.href(row.href), ...row.attrs, text: row.name }) : textSpan(row.name),
+      el('ul', { class: 'twin-changes-lines', role: 'list' }, row.lines.map((text) => el('li', { text })))]))),
+    mutedText('O resultado pode ou não mudar. Reabra para calcular com os registros de hoje.')
+  ]), unread].filter(Boolean);
 }
 
 /** Quadro lado a lado: efeitos nas linhas, alternativas de cada cenário guardado nas colunas. */
