@@ -26,15 +26,24 @@ for (const c of CASES) {
 const premises = { [h.FAC_CDI]: h.PREMISES, [h.FAC_CDI2]: h.PREMISES };
 let executed = 0;
 const wrong = [];
-for (const c of CASES.filter((x) => x.golden.length)) {
+async function play(c, declared) {
   h.reset();
   const steps = [...c.golden.map(([tool, args], i) => h.toolCall(tool, args, `g${i}`)), h.answer('Análise de referência concluída.')];
   const messages = [...(c.history ?? []).map(([role, content]) => ({ role, content })), { role: 'user', content: c.q }];
-  const text = JSON.stringify({ organization_id: h.ORG, legal_entity_id: h.ENT, as_of: h.TODAY, messages, declared: { premises, threshold_amount: '50000.00', threshold_source: 'política sintética de teste' } });
+  const text = JSON.stringify({ organization_id: h.ORG, legal_entity_id: h.ENT, as_of: h.TODAY, messages, declared });
   const req = Object.assign(Readable.from([text]), { method: 'POST', url: '/api/finance/economic-agent/ask', headers: { 'content-length': String(Buffer.byteLength(text)) } });
   const res = { headers: {}, writableEnded: false, setHeader() {}, end(v) { this.payload = JSON.parse(v); } };
   await handleFinanceEconomicAgent(req, res, { resource: 'economic-agent', sub: 'ask', token: 'user-jwt', session: { user: { id: h.ACTOR } }, headers: {}, env: {}, provider: h.scriptedProvider(steps) });
+  // Texto de tela é texto: um objeto no lugar dele vira "[object Object]" para a pessoa.
   const r = res.payload;
+  assert.equal(JSON.stringify(r).includes('[object '), false, `${c.id}: objeto no lugar de texto`);
+  assert.ok((r.blocks ?? []).every((block) => block.type !== 'callout' || typeof block.text === 'string'), `${c.id}: aviso sem texto`);
+  return r;
+}
+for (const c of CASES.filter((x) => x.golden.length)) {
+  // Sem premissa nenhuma, o motivo de não calcular também precisa sair por escrito.
+  await play(c, {});
+  const r = await play(c, { premises, threshold_amount: '50000.00', threshold_source: 'política sintética de teste' });
   assert.equal(r.trace.length, c.golden.length, `${c.id}: todas as chamadas de referência foram aceitas pelo esquema`);
   assert.ok(r.trace.every((t) => ['ok', 'no_coverage', 'cached'].includes(t.status)), `${c.id}: ${JSON.stringify(r.trace.map((t) => [t.tool, t.status, t.code]))}`);
   assert.equal(h.state.writes, 0, `${c.id}: sem escrita`);

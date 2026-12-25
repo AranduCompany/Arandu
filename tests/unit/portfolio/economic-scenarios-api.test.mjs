@@ -138,12 +138,106 @@ test('combinado: CDI do cenário chega ao covenant de juros pela mesma janela da
   assert.deepEqual([asked.summary.notes, asked.summary.rows.map((r) => r.id)], [['period_missing'], ['service_cdi', 'covenant']]);
 });
 
+const OTHER = '00000000-0000-4000-8000-0000000000e2', THIRD = '00000000-0000-4000-8000-0000000000e3';
+const usd = (id, entity, balance) => {
+  h.state.facilities.push({ id, organization_id: h.ORG, legal_entity_id: entity, contract_id: null, provider_id: h.PROVIDER_A, kind: 'term_loan', currency: 'USD', indexer: 'pre', approved_limit: '9000000.00', maturity_on: '2030-06-30', status: 'active', name: `Dólar ${id.slice(-2)}`, schedule_version: 1 });
+  if (balance) h.state.balances.push({ facility_id: id, organization_id: h.ORG, as_of: h.TODAY, recorded_at: `${h.TODAY}T00:00:00Z`, outstanding_amount: balance });
+};
+const inGroup = () => {
+  seedCombined();
+  h.state.obligations.at(-1).legal_entity_id = null;
+  h.state.entities.push({ id: OTHER, legal_name: 'Delta Logística S.A.', short_name: 'Delta', kind: 'legal_entity', organization_id: h.ORG }, { id: THIRD, legal_name: 'Gama S.A.', short_name: 'Gama', kind: 'legal_entity', organization_id: h.ORG });
+};
+const dollar = { covenant: COVENANT, alternatives: [{ label: 'Dólar', rate: '6,00' }] };
+
+test('combinado: covenant do grupo soma o dólar de todas as empresas, e a situação deixa de ser parcial', async () => {
+  inGroup(); usd('00000000-0000-4000-8000-0000000000b1', OTHER, '7000000.00');
+  const out = await combined(dollar);
+  const all = out.summary.rows.find((r) => r.id === 'covenant_all');
+  // US$ 1 milhão aqui e US$ 7 milhões na Delta, R$ 1,00 a mais por dólar: 25 + 8 = 33 sobre 10.
+  assert.deepEqual(all.cells.map((c) => [c.value, c.denominator, c.status]), [['2.5000', '25000000.00', 'within'], ['3.3000', '33000000.00', 'beyond']]);
+  assert.deepEqual([all.group, all.partial, all.unassigned, all.companies.map((c) => [c.name, c.added[1], c.partial])], [false, 0, 0, [['Empresa Sintética', '1000000.00', 0], ['Delta', '7000000.00', 0]]]);
+  assert.deepEqual([out.summary.notes, h.state.writes], [['group_not_saved'], 0]);
+  // O que a investigação grava é só desta empresa: nem o nome nem o valor da outra aparecem nas etapas.
+  assert.equal(/Delta|7000000|7\.000\.000/.test(JSON.stringify(out.steps)), false);
+});
+
+test('combinado: empresa sem dólar também enxerga o efeito no covenant do grupo', async () => {
+  inGroup(); h.state.facilities.find((f) => f.id === FAC_USD).legal_entity_id = OTHER;
+  const out = await combined(dollar);
+  assert.equal(out.steps.find((s) => s.step === 'fx').status, 'not_calculated');
+  assert.deepEqual(out.summary.rows.map((r) => [r.id, r.cells[1].value, r.cells[1].status]), [['covenant_all', '2.6000', 'within']]);
+  // O formulário sabe que o dólar das outras empresas interessa a esta.
+  const { factors } = await call('GET', 'economic-scenarios');
+  assert.deepEqual([factors.usd, factors.group], [0, { cdi: 0, usd: 1 }]);
+  h.state.obligations.at(-1).legal_entity_id = h.ENT;
+  assert.equal((await call('GET', 'economic-scenarios')).factors.group, null, 'covenant só desta empresa não olha as outras');
+});
+
+test('combinado: no grupo, operação sem saldo ou sem empresa fica fora e a conta continua parcial', async () => {
+  inGroup(); usd('00000000-0000-4000-8000-0000000000b1', OTHER, null); usd('00000000-0000-4000-8000-0000000000b2', null, '500000.00');
+  const out = await combined(dollar);
+  const all = out.summary.rows.find((r) => r.id === 'covenant_all');
+  assert.deepEqual([all.partial, all.unassigned, all.cells[1].value, all.cells[1].status], [2, 1, '2.6000', 'partial']);
+  assert.deepEqual(all.companies.map((c) => [c.name, c.added === null, c.partial]), [['Empresa Sintética', false, 0], ['Delta', true, 1]]);
+});
+
+test('combinado: covenant de uma empresa só não lê as outras', async () => {
+  inGroup(); h.state.obligations.at(-1).legal_entity_id = h.ENT; usd('00000000-0000-4000-8000-0000000000b1', OTHER, '6000000.00');
+  const all = (await combined(dollar)).summary.rows.find((r) => r.id === 'covenant_all');
+  assert.deepEqual([all.companies, all.cells[1].value], [undefined, '2.6000']);
+});
+
+test('combinado: juros em CDI de duas empresas dão o mesmo índice que as mesmas operações numa só', async () => {
+  const cover = () => {
+    h.state.entities.push({ id: OTHER, legal_name: 'Delta Logística S.A.', short_name: 'Delta', kind: 'legal_entity', organization_id: h.ORG });
+    h.state.obligations.push({ id: OBLIGATION, title: 'Cobertura de juros', kind: 'financial_covenant', status: 'active', legal_entity_id: null });
+    h.state.covenants.push({ obligation_id: OBLIGATION, metric: 'EBITDA / Despesa financeira', operator: 'ge', threshold: '2.0000', unit: 'ratio', currency: null });
+    // Cronograma no contrato: a premissa declarada é da empresa da tela e não vale para operação de outra.
+    for (const row of h.state.versions) row.terms = { ...row.terms, amortization: 'sac', payment_schedule: 'Mensal; Sem carência; Pagamento: fim do período', fees: [{ unit: 'one_off', amount: 0 }] };
+    for (const row of h.state.facilities.filter((f) => f.indexer === 'cdi')) Object.assign(row, { starts_on: '2026-01-10', maturity_on: `${Number(h.TODAY.slice(0, 4)) + 2}-01-10` });
+    for (const row of h.state.balances) row.as_of = h.TODAY;
+  };
+  // O IPCA do cenário não muda juros em CDI: a outra empresa roda só o fator que a cláusula lê.
+  const scenario = { base: { ipca_annual_pct: '4,5' }, covenant: { covenant_title: 'Cobertura de juros', form: 'ebitda_over_denominator', ebitda_brl: '10.000.000,00', denominator_brl: '4.000.000,00', denominator_months: '12' }, alternatives: [{ label: 'Alta', shock_pp: '2', ipca_annual_pct: '6' }] };
+  const all = async () => (await combined(scenario)).summary.rows.find((r) => r.id === 'covenant_all');
+  cover();
+  const together = await all();
+  h.reset(); cover();
+  h.state.facilities.find((f) => f.id === h.FAC_CDI2).legal_entity_id = OTHER;
+  const split = await all();
+  assert.deepEqual(split.cells, together.cells);
+  assert.equal(split.cells[1].status, 'within');
+  assert.deepEqual([split.companies.map((c) => c.name), split.left_out], [['Empresa Sintética', 'Delta'], ['ipca']]);
+  assert.ok(split.companies.every((c) => Number(c.added[1]) > 0 && c.partial === 0));
+  // Premissa declarada para a empresa da tela não derruba a leitura da outra.
+  const declared = (await combined(scenario, { premises: { [h.FAC_CDI]: h.PREMISES } })).summary.rows.find((r) => r.id === 'covenant_all');
+  assert.equal(declared.companies[1].added[1], split.companies[1].added[1]);
+});
+
 test('combinado: fator sem dado sai com motivo e não derruba os outros', async () => {
   const out = await combined({ alternatives: [{ label: 'Alta', shock_pp: '1', shock_pct: '10' }] }, PREMISES);
   assert.equal(out.status, 'calculated');
   assert.deepEqual(out.steps.map((s) => [s.step, s.status, s.reason]), [['rates', 'calculated', null], ['fx', 'not_calculated', 'no_fx_exposure']]);
   assert.ok(out.summary.rows.every((r) => !r.id.startsWith('fx')));
   assert.equal(scenarioRefusalText('no_fx_exposure'), 'Nenhuma operação em dólar registrada nesta entidade.');
+});
+
+test('sem CDI para calcular, o motivo chega por escrito ao cenário e ao Copilot', async () => {
+  const tools = () => economicAgentTools({ token: 'user-jwt', organizationId: h.ORG, entityId: h.ENT, entityLabel: 'x', asOf: h.TODAY, declared: declaredContext({}), userTexts: ['choque de 2'] });
+  const read = async () => {
+    const [step] = (await combined({ alternatives: [{ label: 'Alta', shock_pp: '2' }] })).steps;
+    const impact = await tools().calculate_cdi_impact.execute({ shock_pp: '2' });
+    const side = await tools().compare_cdi_scenarios.execute({ scenarios: [{ label: 'A', shock_pp: '1' }, { label: 'B', shock_pp: '2' }] });
+    return [step.reason, step.coverage_gaps, impact.blocks[0].text, [...new Set(side.data.scenarios.map((row) => row.status))]];
+  };
+  // Há CDI, mas falta premissa: não é zero.
+  const missing = 'Sem total a apresentar. Nenhuma exposição elegível tem premissas completas. Isto não é zero: falta dado para calcular.';
+  assert.deepEqual(await read(), ['no_calculable_channel', [`CDI: ${missing}`], missing, ['Sem total a apresentar']]);
+  // Nenhuma operação em CDI: não falta premissa.
+  h.state.facilities = h.state.facilities.filter((row) => row.indexer !== 'cdi');
+  const none = 'Nenhuma operação em CDI nesta entidade. A operação registrada não depende do CDI em reais. Câmbio, inflação e caixa têm leitura própria.';
+  assert.deepEqual(await read(), ['no_calculable_channel', [`CDI: ${none}`], none, ['Nenhuma operação em CDI nesta entidade']]);
 });
 
 test('combinado: pedido incompleto, aberto ou fora do escopo é recusado antes do cálculo', async () => {
