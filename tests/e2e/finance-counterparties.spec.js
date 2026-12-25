@@ -37,7 +37,7 @@ async function setup(page, { read = true, fail = false, usd = false } = {}) {
     if (path === 'members') return json({ rows: [{ user_id: 'u1', role: 'finance_manager', display_name: 'Paula Nogueira' }], viewer_id: 'u1' });
     if (path === 'entities') return json({ rows: [{ id: MATRIZ, legal_name: 'Matriz', status: 'active' }, { id: FILIAL, legal_name: 'Filial', status: 'active' }], scope: 'group', can_admin: false });
     if (path === 'rfqs') return json({ rows: [rfq], next: null });
-    if (path === 'comparison') return json(buildComparison(rfq.product, rfq.proposals, rfq.demand, { revision: 1 }));
+    if (path === 'comparison') return json({ comparison: buildComparison(rfq.product, rfq.proposals, rfq.demand, { revision: 1 }) });
     if (path === 'counterparties') return state.fail ? json({ error: 'Fonte indisponível' }, 502) : json(board({ entity: url.searchParams.get('legal_entity_id'), read }));
     return json({ rows: [] });
   });
@@ -328,7 +328,7 @@ test('comparação: solicitação nascida de um contrato já traz marcada a oper
   origin = id(40);
   view = await open();
   await expect(view.payoff).toHaveValue(GIRO);
-  await expect(view.panel).toContainText('Já marcada: a solicitação nasceu do contrato desta operação.');
+  await expect(view.panel).toContainText('A solicitação nasceu do contrato da operação Capital de giro.');
   await expect(view.rows.first()).toContainText('62,5%');
   await view.payoff.selectOption('');
   await expect(view.rows.first()).toContainText('33,3%');
@@ -364,4 +364,39 @@ test('comparação: falha na leitura dos covenants permite nova tentativa; sem l
   const empty = await covenants(page, [[COVERAGE]]);
   await expect(empty.panel).toContainText('Nenhum limite de dívida sobre EBITDA registrado');
   await expect(empty.panel.getByRole('link', { name: 'Ver covenants' })).toHaveAttribute('href', /\/finance\/covenants\.html/);
+});
+
+test('dossiê da análise: leva caixa, dívida e covenant com as premissas, também no arquivo baixado', async ({ page }) => {
+  await setup(page);
+  let plans = null;
+  await page.route('**/api/finance/economic-scenarios/cash-plans?**', (route) => route.fulfill(plans ? { json: { ok: true, plans, truncated: false } } : { status: 502, json: { ok: false, error: 'Fonte indisponível' } }));
+  const { panel, calc } = await covenants(page, [[NET]]);
+  const studio = page.locator('#estudio-decisao'), dossier = page.locator('#dossie');
+  const open = async () => { await studio.getByRole('button', { name: 'Abrir dossiê da análise' }).click(); await expect(dossier.getByRole('heading', { name: 'Efeito no caixa' })).toBeVisible(); };
+  // Antes de qualquer conta: a leitura que falhou e o que não foi estudado são ditos, sem número.
+  await open();
+  await expect(dossier).toContainText('Não foi possível ler os planos de caixa guardados agora. Esta seção está incompleta');
+  await expect(dossier).toContainText('Cedro Crédito: de nenhuma dívida registrada para R$ 5.000.000,00 (33,3%).');
+  await expect(dossier).toContainText('Considera a contratação como dívida nova.');
+  await expect(dossier).toContainText('Nenhuma conta de covenant feita nesta sessão.');
+  await page.keyboard.press('Escape');
+  await panel.getByLabel('EBITDA (R$)', { exact: true }).fill('20000000');
+  await panel.getByLabel('Dívida líquida hoje (R$)').fill('45000000');
+  await panel.getByLabel('Esta contratação quita alguma operação atual?').selectOption(PONTE);
+  await calc.click();
+  const outcome = (lowest, month, closing) => ({ lowest: { month, balance: lowest }, closing, first_negative_month: null, first_month_below_minimum: null, below_minimum: null });
+  plans = [{ id: id(70), title: 'Caixa do semestre', as_of: '2026-12-20', saved_at: '2026-12-20T12:00:00Z', legal_entity_id: MATRIZ, entity_name: 'Matriz', horizon_months: 12, received_on: '2027-01-15', settles: null, minimum_cash: null, base: outcome('280000.00', '2027-02', '590000.00'),
+    proposals: [{ proposal_id: 'p0', label: 'Cedro Crédito', version: 1, outcome: outcome('900000.00', '2026-12', '1080759.00') }] }];
+  await open();
+  await expect(dossier).toContainText('Com Cedro Crédito: menor saldo R$ 900.000,00 em dez/2026, saldo no fim R$ 1.080.759,00.');
+  // A quitação escolhida na conta do covenant vale para a dívida também, e é dita nas duas seções.
+  await expect(dossier).toContainText('Considera quitar Ponte IPCA (R$ 3.000.000,00).');
+  await expect(dossier).toContainText('Valores informados nesta sessão: EBITDA de R$ 20.000.000,00, dívida líquida de R$ 45.000.000,00, quitação de Ponte IPCA.');
+  await expect(dossier).toContainText('Com Cedro Crédito: 2,35x, dentro do limite, com folga de R$ 3.000.000,00.');
+  for (const banned of [/melhor/i, /vencedor/i]) await expect(dossier.getByText(banned)).toHaveCount(0);
+  expect(await dossier.innerText()).not.toMatch(RAW);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Baixar dossiê (HTML)' }).click()]);
+  const html = await (await import('node:fs/promises')).readFile(await file.path(), 'utf8');
+  for (const text of ['Efeito no caixa', 'Efeito na dívida por instituição', 'Limite de dívida em covenant', 'Caixa do semestre', '2,35x']) expect(html).toContain(text);
 });

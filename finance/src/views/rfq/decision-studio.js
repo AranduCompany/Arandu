@@ -14,8 +14,9 @@
 // servidor: lá o rascunho continua sendo a única forma, e a tela diz isso.
 
 import { el, icon, formatDate, formatDateTime, productLabel, RFQ_STATUS, APPROVAL_STATUS, textSpan, textStrong, plural } from '../../core.js';
-import { button, card, drawer, mutedText, tag, toast, definitionList } from '../../ui.js';
+import { button, card, drawer, errorState, loading, mutedText, tag, toast, definitionList } from '../../ui.js';
 import { PRODUCTS } from '../../../../lib/finance/product-fields.mjs';
+import { scenarioProposalsFor } from '../../../../lib/finance/credit-scenario.mjs';
 import { USER_WEIGHTS_NOTICE } from '../../../../lib/finance/comparison.mjs';
 import { scenarioLibrary, sameWeights } from './scenario-library.js';
 import { operationalError } from '../shared/operational.js';
@@ -378,7 +379,7 @@ function dossierBody(rfq, dossier, ctx) {
   const list = (items, empty) => items.length ? el('ul', {}, items.map((text) => el('li', { text }))) : mutedText(empty);
   const fields = PRODUCTS[rfq.product]?.demandFields || [];
   return [
-    el('p', { class: 'callout callout-info compact', role: 'note' }, [icon('info', { size: 14 }), textSpan(`Dossiê factual gerado em ${formatDateTime(dossier.generatedAt)} a partir dos dados disponíveis nesta tela. Não é recomendação do Arandu, auditoria independente nem decisão registrada.`)]),
+    el('p', { class: 'callout callout-info compact', role: 'note' }, [icon('info', { size: 14 }), textSpan(`Dossiê factual gerado em ${formatDateTime(dossier.generatedAt)} a partir dos registros que você pode ler e da análise desta sessão. Não é recomendação do Arandu, auditoria independente nem decisão registrada.`)]),
     section('Solicitação', el('p', { text: `${dossier.rfq.title} · ${dossier.rfq.product} · ${dossier.rfq.status} · revisão ${dossier.rfq.revision}${dossier.rfq.deadline ? ` · prazo ${formatDate(dossier.rfq.deadline)}` : ''}` }),
       fields.length ? definitionList(fields, dossier.demand, { showMissing: true }) : null),
     section('Propostas e versões consideradas', list(dossier.proposals.map((p) => [
@@ -402,6 +403,8 @@ function dossierBody(rfq, dossier, ctx) {
   ];
 }
 
+// Nota, solicitação, propostas e comparação vêm antes.
+const DOSSIER_EFFECTS_AT = 3;
 function openDossier(ctx, rfq, input) {
   const dossier = buildDossier(rfq, input);
   const body = el('div', { class: 'stack dossier', id: 'dossie' }, dossierBody(rfq, dossier, ctx));
@@ -412,6 +415,16 @@ function openDossier(ctx, rfq, input) {
     document.body.append(link); link.click(); link.remove(); URL.revokeObjectURL(url);
     toast('Dossiê gerado neste navegador. Nada foi enviado ao servidor.');
   } });
+  // Crédito: caixa, dívida e covenant entram depois da comparação. O arquivo só pode ser baixado com as três seções prontas.
+  const proposals = scenarioProposalsFor(rfq);
+  if (rfq.product === 'credit' && proposals.length && !(__ARANDU_DEMO__ && ctx.mode === 'demo')) {
+    const slot = el('div', { class: 'stack' }, loading('Lendo caixa, dívida e covenant…'));
+    body.children[DOSSIER_EFFECTS_AT].after(slot);
+    download.disabled = true;
+    import('./dossier-effects.js').then((m) => m.dossierEffects(ctx, rfq, proposals)).then((sections) => slot.replaceWith(...sections))
+      .catch((error) => slot.replaceChildren(errorState({ title: 'Não foi possível montar os efeitos no caixa e na dívida', error })))
+      .finally(() => { download.disabled = false; });
+  }
   drawer({ title: 'Dossiê da análise', subtitle: rfq.title, body, footer: el('div', { class: 'form-actions' }, [download]), className: 'drawer-wide' });
 }
 

@@ -5,7 +5,7 @@ import { button, emptyState, errorState, field, linkButton, loading, mutedText, 
 import { payoffChoice } from './payoff-choice.js';
 import { proposalCurrency } from '../../../../lib/finance/comparison-context.mjs';
 import { moneyInput } from '../../../../lib/finance/money-input.mjs';
-import { covenantWithProposals, debtLimit, validEbitdaDrop } from '../../../../lib/finance/covenant-proposals.mjs';
+import { covenantWithProposals, debtLimit, ratioText, validEbitdaDrop } from '../../../../lib/finance/covenant-proposals.mjs';
 import { OPERATORS } from '../../../../lib/finance/covenants.mjs';
 import { covenantValue } from '../record/covenant-shared.js';
 import { recordLink } from '../context-panel.js';
@@ -17,16 +17,11 @@ const limitText = (item) => `${OPERATORS[item.operator]} ${covenantValue(item.th
 const lower = (text) => text.charAt(0).toLocaleLowerCase('pt-BR') + text.slice(1);
 const pct = (value) => `${value.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
 const brl = (value) => moneyIn(String(value).replace('-', ''), 'BRL');
-/** Duas casas bastam para ler, menos quando o arredondamento faria um índice acima do limite parecer igual a ele. */
-export function indexText(ratio, threshold) {
-  const short = Math.round(Number(ratio) * 100) / 100;
-  return covenantValue(short === Number(threshold) ? ratio : short, { unit: 'ratio' });
-}
 
 function caseCell(reading, base, threshold) {
   const label = base.key === 'stress' ? `Índice com EBITDA ${pct(base.drop_pct)} menor` : 'Índice depois';
   return el('div', { class: 'cpx-cell' }, [el('span', { class: 'cpx-label', text: label }),
-    el('span', { class: 'cpx-value', text: reading.ratio === null ? 'Sem dívida' : indexText(reading.ratio, threshold) }),
+    el('span', { class: 'cpx-value', text: reading.ratio === null ? 'Sem dívida' : ratioText(reading.ratio, threshold) }),
     pill({ label: reading.within ? 'Dentro do limite' : 'Acima do limite', tone: reading.within ? 'neutral' : 'warning' }, { size: 'sm' }),
     reading.within && reading.room !== null ? mutedText(`Folga de ${brl(reading.room)}`, 'span') : null,
     !reading.within ? mutedText(`${brl(reading.room)} além do limite`, 'span') : null].filter(Boolean));
@@ -35,7 +30,7 @@ function caseCell(reading, base, threshold) {
 function todayText(reading, base, study) {
   const lead = base.key === 'stress' ? `Com o EBITDA ${pct(base.drop_pct)} menor (${brl(base.ebitda)}), sem contratar nada: ` : 'Hoje: ';
   if (reading.ratio === null) return `${lead}sem dívida, sem índice a comparar.`;
-  const index = `${lead}${indexText(reading.ratio, study.threshold)}. `;
+  const index = `${lead}${ratioText(reading.ratio, study.threshold)}. `;
   if (!reading.within) return `${index}Já passa do limite em ${brl(reading.room)} de ${lower(study.debt.name)}.`;
   return Number(reading.room) === 0 ? `${index}Está exatamente no limite.` : `${index}O limite permite mais ${brl(reading.room)} de ${lower(study.debt.name)}.`;
 }
@@ -109,6 +104,8 @@ export function covenantEffectPanel(ctx, rfq, proposals, { id = 'covenant-effect
         const study = covenantWithProposals({ facts: facts(item), title: item.title, ebitda: values[0].toFixed(2), debt: values[1].toFixed(2), ebitdaDropPct: fall, proposals: list,
           payoff: settled()?.outstanding ?? null });
         if (!study.ok) return refuse('Não foi possível fazer a conta com estes valores.', ebitda);
+        // O dossiê da análise cita a última conta desta sessão, com as premissas dela.
+        (ctx.covenantStudies ??= {})[rfq.id] = { study, title: item.title, limit: limitText(item), settled: settled()?.operation ?? null };
         out.replaceChildren(...results(study, settled()), ...(link && !link.payoff ? [mutedText(UNREAD)] : []));
       });
       describe();
