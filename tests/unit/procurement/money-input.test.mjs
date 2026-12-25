@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { moneyCanonical, moneyInput, moneyProblem, moneyShown, rateInput } from '../../../lib/finance/money-input.mjs';
+import { moneyCanonical, moneyInput, moneyProblem, moneyShown, moneyTyped, rateInput } from '../../../lib/finance/money-input.mjs';
 import { buildArgs } from '../../../lib/finance/economic-investigation-params.mjs';
 import { validateCommonScenario } from '../../../lib/finance/credit-scenario.mjs';
 import { buildScenarioQuestion } from '../../../lib/finance/economic-scenario-question.mjs';
@@ -54,4 +54,10 @@ test('taxa: vírgula e ponto são decimal, e o que mistura os dois é recusado',
   for (const text of ['', '1.250,5', '1,2,3', 'dois', '1e2']) assert.ok(Number.isNaN(rateInput(text)), text);
   assert.equal(moneyCanonical('1,45', rateInput), '1.45');
   assert.match(moneyProblem('1.250,5', { read: rateInput, example: '1,45' }), /como 1,45/);
+});
+
+test('valor lido volta ao campo como se escreve, e relido dá o mesmo número', () => {
+  for (const [value, text] of [[42000000, '42.000.000,00'], ['2000000.00', '2.000.000,00'], [400.125, '400,13'], [0, '0,00'], [-1500.5, '-1.500,50']]) assert.equal(moneyTyped(value), text);
+  for (const value of [42000000, 1250, 100000.5]) assert.equal(moneyInput(moneyTyped(value)), value);
+  assert.deepEqual(['1.500.000,00', '', undefined].map(moneyTyped), ['1.500.000,00', '', '']);
 });
