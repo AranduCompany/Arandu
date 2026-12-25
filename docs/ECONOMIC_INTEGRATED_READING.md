@@ -211,4 +211,15 @@ Com propostas marcadas em `funding` e uma instituição só em `line_loss`, o pl
 (`line-loss-with-proposal-v1`): a cobrança, o crédito, as tarifas informadas e as parcelas da proposta no mesmo caixa. A
 proposta da própria instituição perdida não é calculada no lugar dela. Operação quitada pelo crédito até a data da cobrança
 sai do que é cobrado; se o crédito entra depois, a conta é recusada, porque a dívida seria paga duas vezes. As propostas
-aparecem na ordem escolhida, sem indicação, e só com as taxas atuais: não há choque de CDI nas linhas com proposta.
+aparecem na ordem escolhida, sem indicação.
+
+O estresse (`lib/finance/liquidity-stress.mjs`) junta `cdi_shock_pp` e `inflow_drop_pct`, a queda da entrada mensal que a
+pessoa escreve, igual em todos os meses. Os dois valem ao mesmo tempo no plano, na perda de instituição, em cada proposta e
+na proposta no lugar da instituição; proposta em CDI também sente o choque. Se o choque não pode ser aplicado, a queda das
+entradas também fica fora, para o resultado não levar o nome dos dois. Recebimento ou gasto de um mês e valor de quitação
+não mudam.
+
+A folga das entradas (`inflow-margin-v1`) é o estresse lido ao contrário: quanto a entrada mensal pode cair, igual em todos
+os meses, antes de o caixa ficar abaixo do mínimo declarado, ou de zero sem mínimo. Sai do saldo já calculado, sem hipótese
+nova. O mês que limita é o de menor (saldo − mínimo) ÷ entradas recebidas até ele, que pode não ser o do menor saldo. A folga
+arredonda para baixo; quando falta entrada, o valor que falta arredonda para cima. Não é previsão de receita.

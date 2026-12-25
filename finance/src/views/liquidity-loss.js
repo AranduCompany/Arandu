@@ -8,6 +8,7 @@ import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { displayPeriod } from '../../../lib/finance/display-period.mjs';
 import { LINE_LOSS_MAX, institutionKey, lossDate } from '../../../lib/finance/line-loss.mjs';
 import { lossReading, planMonths } from '../../../lib/finance/liquidity-plan.mjs';
+import { marginText } from '../../../lib/finance/liquidity-stress.mjs';
 
 const soft = (text) => mutedText(text, 'span');
 const percent = (bps) => `${(bps / 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
@@ -80,14 +81,16 @@ export function lossCard(ctx, plan) {
   if (!loss) return null;
   const computed = Boolean(plan.base), when = displayPeriod(loss.month), swaps = loss.proposals ?? [], refused = loss.proposals_refused ?? [];
   const cell = (label, main, note = null, tone = '') => el('td', { class: `num ${tone}`.trim(), 'data-label': label }, [textSpan(main), note ? el('span', { class: 'cell-sub muted small', text: note }) : null].filter(Boolean));
-  const shock = plan.stressed ? `CDI ${Number(plan.stressed.cdi_shock_pp) > 0 ? '+' : ''}${String(plan.stressed.cdi_shock_pp).replace('.', ',')} p.p.` : null;
+  const shock = plan.stressed?.label ?? null;
+  const margin = (outcome) => { const text = marginText(outcome.margin, plan.minimum_cash); return cell('Folga das entradas', text.main, text.note, ['short', 'before_inflow'].includes(outcome.margin.state) ? 'is-negative' : ''); };
   const cells = (outcome, stressed, total, note = null) => (computed ? [
     cell('Menor saldo', brl(outcome.lowest.balance), [`em ${displayPeriod(outcome.lowest.month)}`, stressed ? `com ${shock}, ${brl(stressed.lowest.balance)}` : null].filter(Boolean).join('; '), outcome.first_negative_month ? 'is-negative' : outcome.below_minimum ? 'is-short' : ''),
-    cell('Saldo no fim', brl(outcome.closing), stressed ? `com ${shock}, ${brl(stressed.closing)}` : note, Number(outcome.closing) < 0 ? 'is-negative' : '')
+    cell('Saldo no fim', brl(outcome.closing), [stressed ? `com ${shock}, ${brl(stressed.closing)}` : null, note].filter(Boolean).join('; ') || null, Number(outcome.closing) < 0 ? 'is-negative' : ''),
+    ...(outcome.margin ? [margin(outcome)] : [])
   ] : [cell('Dívida no período', total === null ? '—' : brl(total))]);
   // Operação já quitada na data não deve nada; as demais fora da conta diminuem o valor cobrado e precisam aparecer ao lado dele.
   const left = (row) => row.skipped.filter((item) => item.reason !== 'nothing_left').length;
-  const columns = ['Cenário', 'Cobrado de uma vez', ...(computed ? ['Menor saldo', 'Saldo no fim'] : ['Dívida no período'])];
+  const columns = ['Cenário', 'Cobrado de uma vez', ...(computed ? ['Menor saldo', 'Saldo no fim', ...(plan.base.margin ? ['Folga das entradas'] : [])] : ['Dívida no período'])];
   const rows = [
     el('tr', {}, [el('td', { class: 'cell-primary', 'data-label': 'Cenário', text: 'Dívida mantida' }), cell('Cobrado de uma vez', '—'), ...cells(plan.base, plan.stressed, plan.known_total)]),
     ...loss.institutions.map((row) => el('tr', {}, [
@@ -98,7 +101,7 @@ export function lossCard(ctx, plan) {
       // Operação que o próprio crédito quita antes não é cobrada de novo.
       cell('Cobrado de uma vez', brl(row.called), row.called === loss.institutions[0].called ? null : 'o resto foi quitado antes'),
       // O fim do período não é o fim da proposta: o que ainda vence dela fica ao lado do saldo.
-      ...cells(row.outcome, null, row.known_total, Number(row.payments_after_period) ? `depois vencem ${brl(row.payments_after_period)} da proposta` : null)]))
+      ...cells(row.outcome, row.stressed, row.known_total, Number(row.payments_after_period) ? `depois vencem ${brl(row.payments_after_period)} da proposta` : null)]))
   ];
   const refinance = (item) => (ctx.can('create_rfq') ? el('a', { href: ctx.href(`/finance/new-rfq.html?refinance=${encodeURIComponent(item.facility_id)}`), 'aria-label': `Preparar refinanciamento de ${item.operation}`, text: 'Preparar refinanciamento' }) : null);
   const operations = loss.institutions.map((row) => el('section', { class: 'liq-loss-group' }, [
@@ -120,7 +123,7 @@ export function lossCard(ctx, plan) {
       loss.refused.length ? el('div', { class: 'liq-missing', role: 'note' }, el('ul', {}, loss.refused.map((row) => el('li', { text: `${row.institution}: ${row.reason_text}` })))) : null,
       operations.length ? el('details', { class: 'eco-details' }, [el('summary', { text: `Operações cobradas em ${when}` }), ...operations]) : null,
       ...limits.map((text) => mutedText(text)),
-      loss.institutions.length ? mutedText(`Hipótese: a instituição cobra o principal que falta e não há crédito novo no lugar${swaps.length ? ', a não ser nas linhas com proposta' : ''}. Juros desde a última parcela, multa e encargos ficam fora. Se ela pode cobrar antes do prazo depende do contrato.${swaps.length ? `${loss.received_on > loss.on ? ' O crédito entra depois da cobrança: até lá, o caixa paga sozinho.' : ''}${plan.stressed ? ` As linhas com proposta usam as taxas atuais, sem o ${shock}.` : ''} Mostra o efeito no caixa, não uma indicação de proposta.` : ''}`) : null,
+      loss.institutions.length ? mutedText(`Hipótese: a instituição cobra o principal que falta e não há crédito novo no lugar${swaps.length ? ', a não ser nas linhas com proposta' : ''}. Juros desde a última parcela, multa e encargos ficam fora. Se ela pode cobrar antes do prazo depende do contrato.${swaps.length ? `${loss.received_on > loss.on ? ' O crédito entra depois da cobrança: até lá, o caixa paga sozinho.' : ''}${plan.stressed && swaps.some((row) => !row.stressed) ? ` Há proposta sem conta com ${shock}.` : ''} Mostra o efeito no caixa, não uma indicação de proposta.` : ''}`) : null,
       loss.institutions.length + loss.refused.length === 1 && loss.institutions.length && !plan.funding && computed ? mutedText('Para ver se uma proposta recebida cobre a cobrança, marque-a em “Propostas recebidas” e calcule de novo.') : null,
       loss.institutions.length && plan.coverage.interest_declared ? mutedText('Os outros juros por mês que você declarou continuam os mesmos.') : null
     ].filter(Boolean) });
