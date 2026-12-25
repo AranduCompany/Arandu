@@ -13,6 +13,7 @@ import { eventRows, lossFrom, missingTasks, planArgs, planMonths, studyFrom } fr
 import { scenarioRefusalText } from '../../../lib/finance/economic-scenario-kinds.mjs';
 import { LIQUIDITY_EVENTS_MAX } from '../../../lib/finance/liquidity-position.mjs';
 import { marginText } from '../../../lib/finance/liquidity-stress.mjs';
+import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 
 const HORIZONS = [['6', '6 meses'], ['12', '12 meses'], ['24', '24 meses'], ['36', '36 meses']];
 const callout = (tone, text) => el('p', { class: `callout callout-${tone} compact` }, [icon(tone === 'warning' ? 'alert' : 'info', { size: 14 }), textSpan(text)]);
@@ -225,7 +226,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
   function render(result, args, s) {
     const plan = result.plan;
     if (result.status !== 'calculated' || !plan) return [callout('warning', scenarioRefusalText(result.reason))];
-    if (!plan.months.length) return [...result.blocks.map(renderBlock), linkButton('Abrir a carteira de dívida', ctx.href('/finance/portfolio.html'), { variant: 'secondary', size: 'sm' })];
+    if (!plan.months.length) return [...result.blocks.map(renderBlock), linkButton('Abrir a carteira de dívida', ctx.href(portfolioHref(entity)), { variant: 'secondary', size: 'sm' })];
     const first = displayPeriod(plan.months[0].month), last = displayPeriod(plan.months.at(-1).month);
     const { coverage } = plan;
     // Primeiro o que a pessoa escreve aqui; o que depende do cadastro leva à tela que resolve.

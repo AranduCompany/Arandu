@@ -65,6 +65,7 @@ const STEP_LABELS = {
   get_di_exposures: 'Consultando exposições ao CDI', get_debt_concentration: 'Analisando a concentração da dívida', get_covenants: 'Consultando covenants',
   get_market_observation: 'Consultando o Banco Central', calculate_cdi_impact: 'Calculando o cenário econômico', compare_cdi_scenarios: 'Comparando cenários',
   compare_refinancing_alternative: 'Comparando as condições informadas', compare_debt_alternatives: 'Comparando estruturas da operação', plan_investigation: 'Montando o plano de investigação', list_material_events: 'Consultando eventos materiais',
+  compare_proposal_debt_effect: 'Calculando a dívida com cada proposta',
   list_economic_events: 'Lendo os acontecimentos econômicos', compare_debt_records: 'Comparando documento, contrato e cadastro', reconcile_debt_balances: 'Conferindo saldos e pagamentos', trace_economic_impact: 'Seguindo o acontecimento até a dívida', get_market_expectations: 'Lendo as expectativas de mercado', get_data_quality: 'Conferindo a qualidade dos dados', get_twin_changes: 'Comparando os registros nos dois momentos', check_mission_estimate: 'Conferindo a hipótese das missões', get_covenant_status: 'Conferindo a situação dos covenants', list_credit_proposals: 'Lendo as propostas recebidas',
   list_economic_missions: 'Consultando missões e decisões', prepare_mission_proposal: 'Preparando a missão para revisão', read_financial: 'Consultando registros financeiros',
   contract_terms: 'Recuperando termos do contrato', contracts_expiring: 'Consultando vencimentos de contratos',

@@ -7,9 +7,10 @@ import { nextSteps } from '../../lib/api/domains/finance-economic-investigations
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ORG = id(1), ENT = id(2), LINHA = id(11), OK = id(12), INV = id(70), NEW = id(71);
 const RAW = /[0-9a-f]{8}-[0-9a-f]{4}-|\d{4}-\d{2}-\d{2}|undefined|null|NaN|balance_recorded|debt_service|get_[a-z]+/;
+const OFFERS = 'compare_proposal_debt_effect';
 const TODAY = new Date().toISOString().slice(0, 10);
 
-async function setup(page, { role = 'finance_manager', asOf = TODAY, failPlan = false } = {}) {
+async function setup(page, { role = 'finance_manager', asOf = TODAY, failPlan = false, offers = false } = {}) {
   const calls = [];
   const state = { balance: false, at: null, day: asOf, clock: 0, rows: new Map() };
   const tick = () => new Date(Date.parse(`${state.day}T12:00:00Z`) + (state.clock += 1) * 60000).toISOString();
@@ -20,7 +21,8 @@ async function setup(page, { role = 'finance_manager', asOf = TODAY, failPlan = 
     row.steps.push({ id: id(200 + row.steps.length), seq: row.steps.length + 1, tool, args, as_of: row.info.as_of, premises_version: 1, status: 'ok', coverage: plan || full ? 'complete' : 'partial', coverage_gaps: plan || full ? [] : ['1 operação sem saldo conhecido'],
       methodologies: [], sources: [], executed_at: tick(), result_hash: 'a'.repeat(64),
       result: { blocks: [{ type: 'metrics', title: plan ? 'Plano' : 'Serviço da dívida', items: [{ label: 'Principal pago', value: plan ? '1' : full ? 'R$ 9.000.000,00' : 'R$ 8.000.000,00' }] }],
-        data: plan ? { steps: [{ n: 1, tool: 'get_debt_service', competence: 'Serviço', why: 'Parcelas previstas', ready: true, status: 'available' }] } : {} } });
+        data: plan ? { steps: [{ n: 1, tool: 'get_debt_service', competence: 'Serviço', why: 'Parcelas previstas', ready: true, status: 'available' }, ...(offers ? [{ n: 2, tool: OFFERS, competence: 'Capital Structure', why: 'Dívida com cada proposta', ready: true, status: 'needs_input' }] : [])] } : {} } });
+    if (tool === OFFERS && args.covenant_title === 'Nome errado') Object.assign(row.steps.at(-1), { status: 'error', error_code: 'covenant_not_found', coverage: 'none', coverage_gaps: ['Não há limite de dívida sobre EBITDA ativo com esse título.'], result: { blocks: [], data: {} } });
     row.info.version += 1;
   };
   open(INV); run(state.rows.get(INV), 'plan_investigation', { goal: 'debt_service' }); run(state.rows.get(INV), 'get_debt_service');
@@ -158,4 +160,27 @@ test.describe('corte de agora à noite em Brasília', () => {
       }
     });
   }
+});
+
+test('etapa com valores que não conclui diz o motivo na linha e aceita outros valores', async ({ page }) => {
+  const { calls } = await setup(page, { offers: true });
+  const step = page.locator(`[data-tool="${OFFERS}"]`), form = step.locator('.eco-params');
+  await step.getByRole('button', { name: 'Informar parâmetros' }).click();
+  await form.getByLabel('Covenant').fill('Nome errado');
+  await form.getByRole('button', { name: 'Registrar comparação' }).click();
+  await expect(form).toContainText('Covenant: informe também EBITDA declarado.');
+  await form.getByLabel('EBITDA declarado').fill('19.700.000,00');
+  await form.getByLabel('Dívida declarada').fill('41.300.000,00');
+  await form.getByRole('button', { name: 'Registrar comparação' }).click();
+  await expect(step.locator('summary').first()).toContainText('Não há limite de dívida sobre EBITDA ativo com esse título.');
+  await expect(step.locator('summary').first()).toContainText('Não concluída');
+  await step.getByRole('button', { name: 'Informar outros valores' }).click();
+  await form.getByLabel('Covenant').fill('Dívida líquida / EBITDA');
+  await form.getByLabel('EBITDA declarado').fill('19.700.000,00');
+  await form.getByLabel('Dívida declarada').fill('41.300.000,00');
+  await form.getByRole('button', { name: 'Registrar comparação' }).click();
+  await expect(step).not.toContainText('Não concluída');
+  expect(calls.at(-1).body).toMatchObject({ tool: OFFERS, args: { covenant_title: 'Dívida líquida / EBITDA', ebitda_brl: 19700000, debt_brl: 41300000 } });
+  expect(await page.locator('#main').innerText()).not.toMatch(RAW);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });

@@ -34,6 +34,13 @@ function remember(value) {
   try { if (value) sessionStorage.setItem(CONTEXT_KEY, value); else sessionStorage.removeItem(CONTEXT_KEY); } catch { /* segue sem memória */ }
 }
 
+/** Entidade que o endereço pede (`?entidade=`), se a pessoa a enxerga. Vale só nesta tela: não troca a última escolha lembrada. */
+export function linkedEntity(entities) {
+  const wanted = new URLSearchParams(location.search).get('entidade');
+  const row = wanted ? entities.byId.get(wanted) : null;
+  return row && row.status !== 'archived' ? row.id : null;
+}
+
 /** Uma linha (RFQ/contrato) pertence ao contexto escolhido? Unidade conta na entidade-mãe. */
 export function inContext(entities, row, context = selectedEntity()) {
   if (!context) return true;
@@ -54,7 +61,7 @@ export function entityTag(entities, id) {
 }
 
 /** Seletor do contexto de entidade (barra lateral e listas). */
-export function entityContextSelect(entities, { onChange = null, label = 'Entidade em foco' } = {}) {
+export function entityContextSelect(entities, { onChange = null, label = 'Entidade em foco', linked = null } = {}) {
   if (!entities.rows.length) return null;
   const select = el('select', { class: 'input entity-context-select', 'aria-label': label });
   select.add(new Option(entities.scope === 'group' ? 'Todas as entidades do grupo' : 'Todas as minhas entidades', ALL));
@@ -66,7 +73,14 @@ export function entityContextSelect(entities, { onChange = null, label = 'Entida
   const current = selectedEntity();
   select.value = [...select.options].some((option) => option.value === current) ? current : ALL;
   if (select.value !== current) remember(select.value);
-  select.addEventListener('change', () => { remember(select.value); onChange?.(select.value); });
+  if (linked) select.value = linked;
+  select.addEventListener('change', () => {
+    remember(select.value);
+    // Depois da escolha, o pedido do endereço deixa de valer: sem isto, recarregar voltaria à entidade do link.
+    const url = new URL(location.href);
+    if (url.searchParams.has('entidade')) { url.searchParams.delete('entidade'); history.replaceState(null, '', url.pathname + url.search + url.hash); }
+    onChange?.(select.value);
+  });
   return select;
 }
 

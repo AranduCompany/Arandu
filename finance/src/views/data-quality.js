@@ -6,6 +6,7 @@ import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
 import { economicEntitySelect, loadEntities } from './entities.js';
 import { agreementCard } from './record-agreement.js';
 import { reconciliationCard } from './balance-reconciliation.js';
+import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 
 const GROUP = 'grupo';
 const STATE = { ok: ['check', 'Em dia'], none: ['', 'Nada a registrar'], gap: ['x', 'Falta'], check: ['alert', 'Conferir'], waits: ['clock', 'Depende de outro dado'], unread: ['refresh', 'Não lido'] };
@@ -145,7 +146,7 @@ export async function dataQuality(ctx) {
         actions: picked ? button('Ver todas', { size: 'sm', variant: 'ghost', onClick: () => { focus = null; remember(); draw('[data-dim]'); } }) : null, body: [pick,
           rows.length ? el('ul', { class: 'dq-rows', role: 'list' }, rows.map((o) => operationRow(ctx, o, data.dimensions, { manage, resolve, picked: focus, expand: Boolean(picked) }))) : el('p', { class: 'muted', text: 'Todas as operações têm este dado em dia.' }),
           rows.length ? el('ul', { class: 'dq-legend', role: 'list', 'aria-label': 'Significado das marcas' }, Object.keys(STATE).filter((state) => rows.some((o) => Object.values(o.cells).some((cell) => cell.state === state))).map((state) => el('li', {}, [mark(state), textSpan(state === 'gap' && rows.some((o) => o.mismatches) ? 'Falta ou não confere' : STATE[state][1])]))) : null].filter(Boolean) })
-        : emptyState({ title: 'Nenhuma operação ativa', iconName: 'layers', text: 'A qualidade é conferida por operação de dívida. Registre a primeira na carteira.', action: linkButton('Abrir a carteira', ctx.href('/finance/portfolio.html'), { variant: 'primary' }) }),
+        : emptyState({ title: 'Nenhuma operação ativa', iconName: 'layers', text: 'A qualidade é conferida por operação de dívida. Registre a primeira na carteira.', action: linkButton('Abrir a carteira', ctx.href(portfolioHref(scope.value === GROUP ? null : scope.value)), { variant: 'primary' }) }),
       balances.node, agreement.node,
       outside.length || clean.length ? card({ headingLevel: 2, title: 'Outros registros', subtitle: scope.value === GROUP ? 'Covenants, contratos, garantias e documentos.' : 'Covenants, contratos e garantias desta entidade. Documentos aparecem na visão do grupo.', body: [
         ...outside.map((group) => el('section', { class: 'dq-group', 'data-group': group.key }, [el('div', { class: 'dq-group-head' }, [el('h3', { text: group.label }), group.read ? tag(`${group.items.length} de ${group.total}`, 'warning') : tag('Não lido', 'neutral')]),

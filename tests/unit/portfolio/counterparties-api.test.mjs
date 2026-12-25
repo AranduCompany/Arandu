@@ -28,7 +28,7 @@ test('grupo e entidade: escopo em toda leitura e nenhuma escrita', async () => {
   assert.equal((await call({ legal_entity_id: h.ENT })).scope, 'entity');
   for (const table of ['fin_contracts', 'fin_guarantees', 'fin_obligation_monitor']) {
     const urls = h.state.sent.map((e) => decodeURIComponent(e.url)).filter((url) => url.includes(`/${table}?`));
-    assert.ok(urls.length && urls.every((url) => url.includes(`organization_id=eq.${h.ORG}`)) && urls.some((url) => url.includes(`legal_entity_id=eq.${h.ENT}`)), table);
+    assert.ok(urls.length && urls.every((url) => url.includes(`organization_id=eq.${h.ORG}`)) && urls.some((url) => url.includes(table === 'fin_obligation_monitor' ? `or=(legal_entity_id.eq.${h.ENT},legal_entity_id.is.null)` : `legal_entity_id=eq.${h.ENT}`)), table);
   }
   assert.equal(h.state.writes, 0);
 });

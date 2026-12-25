@@ -63,6 +63,6 @@ export function approvalDebtEffect(ctx, rfq, proposal) {
   const link = { payoff: null, changed: null };
   const { body, load } = exposureEffect(ctx, rfq, [proposal], link);
   load();
-  const view = { id: 'approval-covenant-panel', summary: 'Covenants: esta proposta contra o limite de dívida', link };
+  const view = { id: 'approval-covenant-panel', summary: 'Covenants: esta proposta contra o limite', link };
   return el('div', { class: 'stack' }, [body, el('div', { class: 'analysis-tools' }, lazyDetails({ id: view.id, summary: view.summary, className: 'comparison-evidence split-award-panel analysis-tool', load: () => import('./covenant-effect.js').then((m) => m.covenantEffectPanel(ctx, rfq, [proposal], view)) }))]);
 }

@@ -451,6 +451,9 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
     return item?.value ? `${item.label}: ${item.value}` : null;
   }
   function stepDetails(step, staleOf, info, { name, why = null, end }) {
+    // Sem resultado, o motivo gravado diz mais do que o objetivo da etapa.
+    const gap = step.status === 'ok' ? null : step.coverage_gaps?.[0];
+    if (gap) why = gapText(gap).replace(/^./, (c) => c.toLocaleUpperCase('pt-BR'));
     const figure = firstFigure(step);
     const node = el('details', { class: 'inv-step', ...(opened.has(step.seq) ? { open: '' } : {}) }, [
       el('summary', {}, [el('span', { class: 'inv-name' }, [el('strong', { text: name }), why || figure ? el('span', { class: figure ? 'muted inv-figure' : 'muted', text: figure ?? why }) : null].filter(Boolean)), end])]);
@@ -569,6 +572,8 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
     else if (step.outcome === 'partial') tail = another ?? tag('Resultado parcial', 'warning');
     else if (uncovered) tail = tag('Sem cobertura', 'warning');
     else if (open && !detail.next?.plan_stale && step.args?.scenarios && !waiting && !blocked) tail = button('Executar cenário do plano', { size: 'sm', variant: 'secondary', onClick: () => runTool(step.tool, step.args) });
+    // Valor que não serviu pede outro valor: repetir a etapa vazia não ajudaria.
+    else if ((step.outcome === 'no_coverage' || step.outcome === 'error') && open && step.needs_input && hasParamForm(step.tool)) tail = button('Informar outros valores', { size: 'sm', variant: 'secondary', onClick: () => toggleForm(item, step.tool) });
     else if (step.outcome === 'no_coverage' || step.outcome === 'error') tail = open && canRunNext(step, detail.investigation.state) ? button('Executar de novo', { size: 'sm', variant: 'ghost', onClick: () => runTool(step.tool, {}) }) : tag(step.outcome === 'error' ? 'Não concluída' : 'Sem resultado', 'warning');
     else if (blocked) tail = tag('Aguarda outra etapa', 'warning');
     else if (step.needs_input && open && hasParamForm(step.tool)) tail = button('Informar parâmetros', { size: 'sm', variant: 'secondary', onClick: () => toggleForm(item, step.tool) });

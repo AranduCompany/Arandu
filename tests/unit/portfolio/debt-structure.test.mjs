@@ -108,6 +108,9 @@ test('painel de covenants: última medição, folga exata e próximo prazo; falt
   assert.equal(ok.next.due_on, '2026-12-31');
   assert.equal(p.items[0].last_measurement.headroom, '-0.25');
   assert.equal(p.items[2].last_measurement, null);
+  // Período medido com prazo passado não vira próximo prazo; o atrasado, sem medição, continua sendo o prazo a cumprir.
+  assert.equal(p.items[0].next, null);
+  assert.equal(p.items[1].next.due_on, '2026-10-31');
   assert.deepEqual(p.counts, { total: 4, outside_limit: 1, awaiting_data: 1, not_measured: 2 });
 });
 

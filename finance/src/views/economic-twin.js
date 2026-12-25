@@ -8,6 +8,7 @@ import { el, formatDate, formatDateTime, cutoffHint, cutoffToday, textSpan, mone
 import { button, field, emptyState, errorState, loading, tag, mutedText, linkButton, tabs } from '../ui.js';
 import { economicEntitySelect, loadEntities, entityName } from './entities.js';
 import { startInvestigationHref } from '../../../lib/finance/economic-investigation-copy.mjs';
+import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 import { structurePanel, dependenciesPanel, ladderPanel, covenantsPanel, costsPanel, coveragePanel } from './economic-structure.js';
 import { classificationView, CLASSIFICATION_ORDER, exposureGaps, consolidatedView, limitationText, indexerLabel } from '../../../lib/finance/economic-twin-copy.mjs';
 
@@ -73,13 +74,13 @@ export async function economicTwinPage(ctx) {
     try {
       const data = await ctx.api(`economic-twin/structure?${params}`);
       if (mine !== seq) return;
-      pending.set('estrutura', () => structurePanel(ctx, data));
+      pending.set('estrutura', () => structurePanel(ctx, data, entity()));
       pending.set('dependencias', () => dependenciesPanel(ctx, data, { onEntity: (id) => { scope.value = id; reload(); scope.focus(); }, scope: { organization_id: org, ...(entity() ? { legal_entity_id: entity() } : {}), as_of: asOf.value },
         entities: entities.rows.slice(0, GROUP_LIMIT).map((row) => ({ id: row.id, name: entityName(entities, row.id) })) }));
-      pending.set('vencimentos', () => ladderPanel(ctx, data));
+      pending.set('vencimentos', () => ladderPanel(ctx, data, entity()));
       pending.set('covenants', () => covenantsPanel(ctx, data));
-      pending.set('custos', () => costsPanel(ctx, data));
-      pending.set('cobertura', () => coveragePanel(ctx, data));
+      pending.set('custos', () => costsPanel(ctx, data, entity()));
+      pending.set('cobertura', () => coveragePanel(ctx, data, entity()));
       reveal(tabId);
     } catch (error) {
       if (mine !== seq) return;
@@ -159,7 +160,7 @@ export async function economicTwinPage(ctx) {
       rows.length
         ? el('ul', { class: 'twin-exposures', role: 'list' }, rows.map((row) => exposureItem(row)))
         : emptyState({ title: 'Nenhuma operação registrada nesta entidade', text: 'Sem operação registrada não há exposição a mostrar. Isso não é exposição zero.', compact: true,
-          action: el('a', { class: 'btn btn-secondary btn-sm', href: ctx.href('/finance/portfolio.html'), text: 'Registrar na carteira' }) }),
+          action: el('a', { class: 'btn btn-secondary btn-sm', href: ctx.href(portfolioHref(id)), text: 'Registrar na carteira' }) }),
       el('details', { class: 'eco-details' }, [el('summary', { text: 'Limites desta visão' }),
         el('ul', { class: 'impact-list', role: 'list' }, (snap.limitations ?? []).map((code) => el('li', { text: limitationText(code) })))])
     ]);

@@ -34,7 +34,7 @@ test('entidade: junta as fontes sob organização e entidade, sem escrita', asyn
   assert.equal(h.state.writes, 0);
   assert.ok(h.state.sent.every((e) => e.url.includes(`organization_id=eq.${h.ORG}`) || e.url.includes('fin_organizations')));
   // Operações vêm da composição do Twin, que lê a organização e projeta a entidade; o resto já é pedido com a entidade.
-  for (const table of ['fin_obligation_monitor', 'fin_guarantees', 'fin_contracts?', 'fin_rfqs', 'fin_tasks']) assert.ok(h.state.sent.some((e) => e.url.includes(`/${table}`) && e.url.includes(`legal_entity_id=eq.${h.ENT}`)), table);
+  for (const table of ['fin_obligation_monitor', 'fin_guarantees', 'fin_contracts?', 'fin_rfqs', 'fin_tasks']) assert.ok(h.state.sent.some((e) => e.url.includes(`/${table}`) && decodeURIComponent(e.url).includes(table === 'fin_obligation_monitor' ? `or=(legal_entity_id.eq.${h.ENT},legal_entity_id.is.null)` : `legal_entity_id=eq.${h.ENT}`)), table);
 });
 
 test('fonte que falhou é nomeada e não apaga as outras; waiver depende do período lido', async () => {
@@ -52,4 +52,10 @@ test('recorte: período fora da lista, corte passado, método e entidade alheia 
   await assert.rejects(call({ as_of: '2020-01-01' }), (e) => e.status === 400 && e.code === 'invalid_as_of');
   await assert.rejects(call({ legal_entity_id: '00000000-0000-4000-8000-00000000dead' }), (e) => e.status === 404);
   await assert.rejects(call({}, 'POST'), (e) => e.status === 405);
+});
+
+test('prazo de covenant do nível do grupo entra no calendário da empresa e a linha diz de onde ele é', async () => {
+  h.state.periods = [period({ legal_entity_id: null, title: 'Alavancagem do grupo' })];
+  const out = await call({ legal_entity_id: h.ENT });
+  assert.deepEqual(out.items.filter((i) => i.kind === 'covenant').map((i) => [i.title, i.entity]), [['Alavancagem do grupo', 'Nível de grupo']]);
 });

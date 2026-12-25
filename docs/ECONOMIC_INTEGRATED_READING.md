@@ -228,7 +228,7 @@ Operação que impede o saldo aparece com o motivo dela (`coverage.not_covered_d
 cronograma que não confere com o saldo, saldo sem data ou parcela vencida sem baixa pedem correção, com o mesmo texto da
 escada de vencimentos (`scheduleGapText`).
 
-## Propostas contra o limite de dívida de um covenant
+## Propostas contra o limite de um covenant
 
 Na comparação de uma solicitação de crédito, `covenant-proposals-v1` (`lib/finance/covenant-proposals.mjs`) põe cada proposta contra
 uma cláusula registrada de dívida sobre EBITDA. O limite vem do registro; EBITDA e dívida atual são os que a pessoa informa, porque a
@@ -241,7 +241,16 @@ definição contábil é a do contrato, e a última medição aparece ao lado. A
 - Proposta em outra moeda, ou sem moeda informada, fica sem conta, aqui e na concentração por instituição.
 - A operação quitada vem marcada quando a solicitação nasceu de um contrato e a carteira tem uma única operação dele com saldo. A
   pessoa pode trocar, e a tela diz de onde veio a marcação.
-- Cobertura de juros e outras cláusulas são citadas como fora da conta. Nada é gravado e nada conclui conformidade.
+- Cláusula que não é dívida sobre EBITDA nem cobertura de juros é citada como fora da conta. Nada é gravado e nada conclui conformidade.
+
+Para cobertura de juros (EBITDA sobre despesa financeira), a conta é a de `coverage-proposals-v1` (`lib/finance/coverage-proposals.mjs`):
+
+- a pessoa informa EBITDA, despesa financeira e o período dos dois (trimestre, semestre ou 12 meses). O período não é presumido;
+- cada proposta soma os juros dos seus primeiros meses, na mesma quantidade, pelas parcelas de `proposal-cashflow-v1`. No pagamento
+  único entram os juros que correram, mesmo sem pagamento no período;
+- proposta em CDI usa um CDI anual constante. O campo vem com o último lido do Banco Central, quando há, e pode ser trocado; sem CDI,
+  só essas propostas ficam sem conta;
+- os juros da operação quitada saem da despesa quando a pessoa os informa. Tarifas, tributos e rendimento do caixa ficam fora.
 
 Quem aprova vê o mesmo na seção "Efeito na dívida" do pedido: a dívida com a instituição antes e depois da proposta e, sob demanda, a
 conta do covenant. As duas usam uma resposta só sobre a operação quitada.

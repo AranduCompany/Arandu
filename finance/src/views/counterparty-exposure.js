@@ -4,6 +4,7 @@ import { el, formatDate, moneyIn, plural, textSpan } from '../core.js';
 import { card, errorState, linkButton, loading, mutedText } from '../ui.js';
 import { economicEntitySelect } from './entities.js';
 import { recordLink } from './context-panel.js';
+import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 
 const GROUP = 'all';
 const percent = (bps) => `${(bps / 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
@@ -11,12 +12,14 @@ const soft = (text) => mutedText(text, 'span');
 const cell = (label, value, note = null) => el('span', { class: 'cpx-cell' }, [el('span', { class: 'cpx-label', text: label }), el('span', { class: 'cpx-value', text: value }), note ? soft(note) : null]);
 
 /** O que mais existe com a instituição, em uma linha. Fonte não lida é dita; zero só aparece quando foi lido. */
-export function relationText(relation, read) {
+export function relationText(relation, read, entity = null) {
   if (!relation) return '';
   const parts = [];
   if (relation.contracts?.live) parts.push(plural(relation.contracts.live, 'contrato vigente', 'contratos vigentes'));
   for (const g of relation.guarantees ?? []) parts.push(g.committed === null ? plural(g.count, 'garantia sem valor', 'garantias sem valor') : `${moneyIn(g.committed, g.currency)} em ${g.count === 1 ? 'garantia' : 'garantias'}`);
-  if (relation.covenants?.total) parts.push(relation.covenants.act ? `${plural(relation.covenants.act, 'covenant pede', 'covenants pedem')} ação` : plural(relation.covenants.total, 'covenant acompanhado', 'covenants acompanhados'));
+  // Covenant do nível do grupo vale para a empresa em foco, e a linha diz de onde ele é.
+  const shared = entity ? relation.covenants?.group_level ?? 0 : 0, from = shared ? ` (${shared === relation.covenants.total ? '' : `${shared} `}do nível do grupo)` : '';
+  if (relation.covenants?.total) parts.push((relation.covenants.act ? `${plural(relation.covenants.act, 'covenant pede', 'covenants pedem')} ação` : plural(relation.covenants.total, 'covenant acompanhado', 'covenants acompanhados')) + from);
   const missing = [['contracts', 'contratos'], ['guarantees', 'garantias'], ['covenants', 'covenants']].filter(([key]) => !read[key]).map(([, label]) => label);
   if (missing.length) parts.push(`${missing.join(' e ')} não puderam ser lidos agora`);
   return parts.join(' · ');
@@ -24,7 +27,7 @@ export function relationText(relation, read) {
 
 function institutionRow(ctx, row, currency, relation, read, entity) {
   const share = row.share_bps ?? 0;
-  const meta = [plural(row.operations, 'operação', 'operações'), row.without_balance ? `${row.without_balance} sem saldo` : null, relationText(relation, read)].filter(Boolean).join(' · ');
+  const meta = [plural(row.operations, 'operação', 'operações'), row.without_balance ? `${row.without_balance} sem saldo` : null, relationText(relation, read, entity)].filter(Boolean).join(' · ');
   return el('li', { class: 'cpx-row', 'data-testid': 'counterparty' }, [
     el('div', { class: 'cpx-name' }, [row.provider_id ? recordLink(ctx, 'instituicao', row.provider_id, row.name) : el('strong', { text: row.name }), soft(meta),
       // O plano de caixa é de uma empresa e em reais: sem os dois, não há para onde levar.
@@ -68,7 +71,7 @@ export async function counterpartyExposureCard(ctx, entities) {
       body.replaceChildren(...(data.by_currency.length ? [...data.by_currency.map((view) => currencyBlock(ctx, view, data, relations, entity)),
         el('p', { class: 'cpx-note muted' }, [textSpan(data.ladder_status === 'available' ? 'Principal pelas parcelas declaradas ou, sem elas, pelo saldo no vencimento final. ' : 'As parcelas não puderam ser lidas agora. '),
           el('a', { href: ctx.href(`/finance/twin.html${entity ? `?entidade=${encodeURIComponent(entity)}` : ''}#vencimentos`), text: 'Ver vencimentos no Twin' }), textSpan(entity ? '.' : '. Escolha uma entidade para ver o caixa sem uma instituição.')])]
-        : [el('div', { class: 'cpx-empty' }, [mutedText(entity ? 'Esta entidade não tem operação de dívida ativa.' : 'Nenhuma operação de dívida ativa registrada.'), linkButton('Abrir a carteira', ctx.href('/finance/portfolio.html'), { size: 'sm' })])]));
+        : [el('div', { class: 'cpx-empty' }, [mutedText(entity ? 'Esta entidade não tem operação de dívida ativa.' : 'Nenhuma operação de dívida ativa registrada.'), linkButton('Abrir a carteira', ctx.href(portfolioHref(entity)), { size: 'sm' })])]));
     } catch (error) {
       if (mine === seq) body.replaceChildren(errorState({ title: 'Não foi possível ler a dívida por instituição', error, onRetry: load }));
     } finally { if (mine === seq) body.removeAttribute('aria-busy'); }

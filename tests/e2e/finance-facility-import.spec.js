@@ -10,7 +10,7 @@ const FILE = [HEADER,
   'CCB 10/2026;Capital de giro;Banco Sintético;CCB;9.600.000,00;CDI;2,35%;15/06/2028;8.000.000,50;30/11/2026',
   'FN-77;Financiamento de máquinas;Banco Novo;Financiamento;3.000.000,00;Prefixado;;31/02/2029;;'].join('\n');
 
-async function setup(page, { role = 'finance_manager', confirm = null, facilities = [], balances = [] } = {}) {
+async function setup(page, { role = 'finance_manager', confirm = null, facilities = [], balances = [], others = [] } = {}) {
   const calls = [];
   const db = { providers: [{ id: BANK, name: 'Banco Sintético', kind: 'bank', status: 'active' }], facilities: [...facilities], balances: [...balances] };
   const entity = { id: ENT, kind: 'legal_entity', parent_id: null, legal_name: 'Vitta Teste S.A.', short_name: 'Vitta', status: 'active', currency: 'BRL' };
@@ -29,8 +29,8 @@ async function setup(page, { role = 'finance_manager', confirm = null, facilitie
     if (path === 'organizations') return json({ ok: true, rows: [{ id: ORG, kind: 'BUYER', legal_name: 'Grupo Vitta' }] });
     if (path === 'overview') return json({ ok: true, organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo Vitta' }, profile: [], tasks: [], rfqs: [], contracts: [], providers: db.providers });
     if (path === 'members') return json({ ok: true, rows: [{ user_id: 'u1', role, display_name: 'Paula Nogueira' }], viewer_id: 'u1' });
-    if (path === 'entities') return json({ ok: true, rows: [entity], scope: 'group', can_admin: false, base_currency: 'BRL' });
-    if (path === 'portfolio') return json({ ok: true, facilities: [], balances: [], repayments: [], guarantees: [], views: { currencies: [], guarantees: [], refinancing_windows: [], review_due: [], definitions: {} }, debt: { currencies: [] } });
+    if (path === 'entities') return json({ ok: true, rows: [entity, ...others], scope: 'group', can_admin: false, base_currency: 'BRL' });
+    if (path === 'portfolio') return json({ ok: true, facilities: others.length ? db.facilities : [], balances: [], repayments: [], guarantees: [], views: { currencies: [], guarantees: [], refinancing_windows: [], review_due: [], definitions: {} }, debt: { currencies: [] } });
     if (path === 'providers' && body) { const row = { id: id(50 + db.providers.length), name: body.name, kind: body.kind, status: 'active' }; db.providers.push(row); return json({ ok: true, id: row.id, row }, 201); }
     if (path === 'facility-imports/inspect') return json({ ok: true, inspection: inspectFacilityFile({ format: body.file.format, delimiter: body.delimiter, bytes: Buffer.from(body.file.content_base64, 'base64') }) });
     if (path === 'facility-imports/preview') return json({ ok: true, preview: preview(body) });
@@ -54,6 +54,33 @@ async function setup(page, { role = 'finance_manager', confirm = null, facilitie
   return calls;
 }
 const upload = (dialog, text = FILE, name = 'dividas.csv') => dialog.getByLabel(/^Arquivo/).setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(text) });
+
+test('empresa nova do grupo: o link abre a carteira nela, e a importação e o formulário já vêm com ela', async ({ page }) => {
+  const NEW = id(9);
+  await setup(page, { others: [{ id: NEW, kind: 'legal_entity', parent_id: null, legal_name: 'Vitta Distribuição Ltda.', short_name: null, status: 'active', currency: 'BRL' }],
+    facilities: [{ id: id(20), name: 'Capital de giro', provider_id: BANK, provider_name: 'Banco Sintético', legal_entity_id: ENT, kind: 'term_loan', currency: 'BRL', status: 'active' }] });
+  await page.goto(`/finance/portfolio.html?acao=importar-dividas&entidade=${NEW}`);
+  const dialog = page.getByRole('dialog', { name: 'Importar dívidas de uma planilha' });
+  await upload(dialog);
+  await dialog.getByRole('button', { name: 'Ler planilha' }).click();
+  await expect(dialog.getByLabel(/^Empresa das linhas sem empresa/)).toHaveValue(NEW);
+  await page.keyboard.press('Escape');
+  // Fechar o painel pede confirmação só quando há trabalho em andamento; a carteira segue na empresa do link.
+  const leave = page.getByRole('button', { name: /^(Descartar|Sair|Fechar sem)/ });
+  if (await leave.count()) await leave.first().click();
+  const focus = page.getByLabel('Entidade em foco');
+  await expect(focus).toHaveValue(NEW);
+  await expect(page.getByText('Nenhuma operação nesta entidade')).toBeVisible();
+  await page.locator('.operations-card').getByRole('button', { name: 'Registrar operação' }).click();
+  await expect(page.locator('#facility-form [name="legal_entity_id"]')).toHaveValue(NEW);
+  await page.keyboard.press('Escape');
+  // A escolha feita no seletor vale mais que o link, inclusive ao recarregar.
+  await focus.selectOption(ENT);
+  await expect(page).not.toHaveURL(/entidade=/);
+  await expect(page.locator('.operations-card').getByText('Capital de giro').first()).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('Entidade em foco')).toHaveValue(ENT);
+});
 
 test('primeira carteira: da planilha à posição econômica, com prévia e instituição nova', async ({ page }) => {
   const calls = await setup(page);

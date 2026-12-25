@@ -7,6 +7,7 @@ import { button, drawer, field, confirmDialog, mutedText } from '../ui.js';
 import { alertBox, busy, importShell, picker, showError } from './import-common.js';
 import { entityName } from './entities.js';
 import { FACILITY_KINDS } from '../../../lib/finance/portfolio.mjs';
+import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 import { FACILITY_IMPORT_CHOICES, FACILITY_IMPORT_FIELDS, FACILITY_IMPORT_LOCKS, REQUIRED_FACILITY_FIELDS, ROW_PROBLEMS } from '../../../lib/finance/facility-import-fields.mjs';
 
 const STATE = {
@@ -33,7 +34,7 @@ export function conditionText(values) {
   return parts.length ? parts.join(' ') : 'Não informada';
 }
 
-export function openFacilityImport(ctx, entities) {
+export function openFacilityImport(ctx, entities, { entity: focused = '' } = {}) {
   const shell = importShell({
     ctx, route: 'facility-imports', forbidden: 'Seu papel não permite registrar operações nesta empresa.',
     intro: 'CSV (UTF-8) ou XLSX sem fórmulas, com cabeçalho na primeira linha e até 100 operações. Use a planilha que você já tem ou o modelo. Nada é gravado antes da sua confirmação.',
@@ -47,7 +48,9 @@ export function openFacilityImport(ctx, entities) {
   const defaultCurrency = picker([['BRL', 'Real (BRL)'], ['USD', 'Dólar (USD)'], ['EUR', 'Euro (EUR)'], ['', 'Informar por linha']]);
   const active = entities.rows.filter((row) => row.status === 'active');
   const defaultEntity = picker([...(entities.scope === 'group' ? [['', 'Nível de grupo']] : []), ...active.map((row) => [row.id, entityName(entities, row.id)])]);
-  if (active.length === 1) defaultEntity.value = active[0].id;
+  // A empresa em foco na carteira já vem escolhida; a pessoa confere e pode trocar antes da prévia.
+  if (active.some((row) => row.id === focused)) defaultEntity.value = focused;
+  else if (active.length === 1) defaultEntity.value = active[0].id;
   const rates = picker([['percent', '2,5 significa 2,5% ao ano'], ['fraction', '0,025 significa 2,5% ao ano']]);
   function stepTwo() {
     setStep(2);
@@ -226,7 +229,7 @@ export function openFacilityImport(ctx, entities) {
       mutedText('A posição econômica já lê estas operações. Percentual do CDI, convenção de juros e cronograma de amortização não vêm da planilha: a posição mostra o que falta em cada uma.'),
       el('div', { class: 'form-actions' }, [
         button('Importar outra planilha', { variant: 'ghost', onClick: shell.restart }),
-        el('a', { class: 'btn btn-secondary', href: ctx.href('/finance/portfolio.html?acao=importar-cronogramas') }, el('span', { class: 'btn-label', text: 'Importar cronogramas' })),
+        el('a', { class: 'btn btn-secondary', href: ctx.href(portfolioHref(entity.length === 1 ? entity[0] : null, 'importar-cronogramas')) }, el('span', { class: 'btn-label', text: 'Importar cronogramas' })),
         // Saldo novo só diz alguma coisa contra o anterior e o que foi pago entre os dois.
         ...(out.balances || out.updated ? [el('a', { class: 'btn btn-secondary', href: ctx.href('/finance/data-quality.html#saldos') }, el('span', { class: 'btn-label', text: 'Conferir saldos e pagamentos' }))] : []),
         ...(entity.length ? [el('a', { class: 'btn btn-primary', href: ctx.href(`/finance/twin.html?entidade=${encodeURIComponent(entity[0])}`) }, el('span', { class: 'btn-label', text: 'Ver posição econômica' }))] : [])]));
