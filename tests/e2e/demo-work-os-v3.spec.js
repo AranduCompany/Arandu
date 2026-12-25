@@ -139,8 +139,8 @@ test('política versionada: rascunho, prévia, publicar v4; processos em andamen
   const first = page.locator('.rule').first();
   await first.getByRole('textbox', { name: 'Nome da regra 1' }).fill('Crédito acima de R$ 4 milhões');
   await first.getByRole('textbox', { name: 'Nome da regra 1' }).blur();
-  await page.locator('.rule').first().getByRole('textbox', { name: 'Valor da condição' }).fill('4000000');
-  await page.locator('.rule').first().getByRole('textbox', { name: 'Valor da condição' }).blur();
+  await page.locator('.rule').first().getByRole('spinbutton', { name: 'Valor da condição' }).fill('4000000');
+  await page.locator('.rule').first().getByRole('spinbutton', { name: 'Valor da condição' }).blur();
   await page.locator('#policy-preview-rfq').selectOption({ label: 'Financiamento da expansão da fábrica 2' });
   await expect(page.locator('#policy-preview')).toContainText('CEO');
   await page.locator('#policy-publish').click();
@@ -155,7 +155,7 @@ test('política versionada: rascunho, prévia, publicar v4; processos em andamen
 test('intake: necessidade → formulário determinístico → política → rascunho no editor do produto', async ({ page }) => {
   await ready(page, '/demo/finance/intake.html');
   await page.locator('.intake-card[data-template=capital]').click();
-  await page.getByRole('textbox', { name: /Quanto você precisa/ }).fill('6000000');
+  await page.getByRole('spinbutton', { name: /Quanto você precisa/ }).fill('6000000');
   const summary = page.locator('.intake-summary');
   await expect(summary).toContainText(/Capital de giro — R\$\s6\.000\.000/);
   await expect(summary).toContainText('CEO');
