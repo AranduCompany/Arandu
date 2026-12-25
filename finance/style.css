@@ -2141,6 +2141,7 @@ a.eco-source:hover{background:var(--surface-hover)}
 .saved-pick{padding-top:2px}
 .saved-main{display:grid;gap:2px;min-width:0}
 .saved-main p{margin:0}
+.saved-since:empty{display:none}.saved-since{margin-top:var(--s1);font-size:var(--fs-sm)}.saved-changes>summary{cursor:pointer}.saved-changes>.twin-changes-list{margin:var(--s2) 0}
 .saved-title{font-weight:600;overflow-wrap:anywhere;cursor:pointer}
 .saved-hypotheses{display:grid;gap:2px;font-size:var(--fs-sm);color:var(--text-secondary);overflow-wrap:anywhere}
 .saved-hypotheses strong{font-weight:500;color:var(--text)}

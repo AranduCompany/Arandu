@@ -167,6 +167,25 @@ test('guardados: a lista traz hipóteses sem ler o resultado, na ordem do regist
   assert.equal(h.state.writes, 0);
 });
 
+test('guardados: diz o que mudou nos registros desde cada cálculo, com uma leitura só das fontes', async () => {
+  savedStore();
+  const quiet = await call('GET', 'economic-scenarios/saved-changes');
+  assert.deepEqual(quiet.changes.map((row) => [row.id, row.since]), [[SAVED[0], '2026-12-01T10:00:00.000Z'], [SAVED[1], '2026-12-01T23:59:59.999Z']], 'gravado depois do corte: valem os registros até o corte');
+  const facility = h.state.facilities.find((row) => row.legal_entity_id === h.ENT);
+  h.state.history = [{ facility_id: facility.id, organization_id: h.ORG, changed_at: '2026-12-01T15:00:00Z', previous: { spread_pct_year: '9.9000' }, current: { spread_pct_year: facility.spread_pct_year } }];
+  const inner = globalThis.fetch, reads = [];
+  globalThis.fetch = async (url, init) => { reads.push(String(url)); return inner(url, init); };
+  const { changes } = await call('GET', 'economic-scenarios/saved-changes');
+  const of = (i) => changes[i].operations.find((row) => row.facility_id === facility.id)?.lines.join(' ') ?? '';
+  assert.match(of(0), /Spread de 9,9%/, 'mudou depois do primeiro cálculo');
+  assert.doesNotMatch(of(1), /Spread/, 'o segundo já usou o valor novo');
+  assert.equal(reads.filter((url) => url.includes('/fin_facility_history?')).length, 1);
+  assert.ok(reads.every((url) => !/select=[^&]*result/.test(url)), 'nenhum resultado é lido nem recalculado');
+  assert.equal(h.state.writes, 0);
+  await assert.rejects(call('POST', 'economic-scenarios/saved-changes', {}), (e) => e.status === 405);
+  await assert.rejects(call('GET', 'economic-scenarios/saved-changes', undefined, { legal_entity_id: '00000000-0000-4000-8000-00000000dead' }), (e) => e.status === 404);
+});
+
 test('guardados: lado a lado relê o registro, confere o hash e recusa escolha inválida ou fora da entidade', async () => {
   savedStore();
   const { comparison } = await call('GET', 'economic-scenarios/saved', undefined, { ids: `${SAVED[1]},${SAVED[0]}` });

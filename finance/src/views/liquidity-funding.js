@@ -6,6 +6,7 @@ import { basisTag } from './economic-blocks.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { displayPeriod } from '../../../lib/finance/display-period.mjs';
 import { plansNotAlike, proposalDateChecks } from '../../../lib/finance/proposal-plan-checks.mjs';
+import { marginText } from '../../../lib/finance/liquidity-stress.mjs';
 
 const MAX = 3;
 const soft = (text) => mutedText(text, 'span');
@@ -118,16 +119,18 @@ export function fundingCard(ctx, plan) {
   const computed = Boolean(plan.base);
   const partial = (row) => (row.fees === null ? 'sem as tarifas' : null);
   const cell = (label, main, note = null, tone = '') => el('td', { class: `num ${tone}`.trim(), 'data-label': label }, [textSpan(main), note ? el('span', { class: 'cell-sub muted small', text: note }) : null].filter(Boolean));
-  const low = (outcome, note = null) => (outcome ? [brl(outcome.lowest.balance), [`em ${displayPeriod(outcome.lowest.month)}`, note].filter(Boolean).join(', '), outcome.first_negative_month ? 'is-negative' : outcome.below_minimum ? 'is-short' : ''] : ['—']);
-  const columns = ['Plano', 'Crédito', 'Parcelas da proposta', ...(computed ? ['Menor saldo', 'Saldo no fim'] : ['Dívida no período'])];
-  const outcomeCells = (outcome, total, note = null) => (computed ? [cell('Menor saldo', ...low(outcome, note)), cell('Saldo no fim', brl(outcome.closing), note, Number(outcome.closing) < 0 ? 'is-negative' : '')] : [cell('Dívida no período', total === null ? '—' : brl(total))]);
+  const worse = (stressed, pick) => (stressed ? `com ${plan.stressed.label}, ${brl(pick(stressed))}` : null);
+  const low = (outcome, note = null, stressed = null) => (outcome ? [brl(outcome.lowest.balance), [[`em ${displayPeriod(outcome.lowest.month)}`, note].filter(Boolean).join(', '), worse(stressed, (view) => view.lowest.balance)].filter(Boolean).join('; '), outcome.first_negative_month ? 'is-negative' : outcome.below_minimum ? 'is-short' : ''] : ['—']);
+  const columns = ['Plano', 'Crédito', 'Parcelas da proposta', ...(computed ? ['Menor saldo', 'Saldo no fim', ...(plan.base.margin ? ['Folga das entradas'] : [])] : ['Dívida no período'])];
+  const margin = (outcome) => { const text = marginText(outcome.margin, plan.minimum_cash); return cell('Folga das entradas', text.main, text.note, ['short', 'before_inflow'].includes(outcome.margin.state) ? 'is-negative' : ''); };
+  const outcomeCells = (outcome, total, note = null, stressed = null) => (computed ? [cell('Menor saldo', ...low(outcome, note, stressed)), cell('Saldo no fim', brl(outcome.closing), [note, worse(stressed, (view) => view.closing)].filter(Boolean).join('; ') || null, Number(outcome.closing) < 0 ? 'is-negative' : ''), ...(outcome.margin ? [margin(outcome)] : [])] : [cell('Dívida no período', total === null ? '—' : brl(total))]);
   const rows = [
-    el('tr', {}, [el('td', { class: 'cell-primary', 'data-label': 'Plano', text: 'Sem proposta' }), cell('Crédito', '—'), cell('Parcelas da proposta', '—'), ...outcomeCells(plan.base, plan.known_total)]),
+    el('tr', {}, [el('td', { class: 'cell-primary', 'data-label': 'Plano', text: 'Sem proposta' }), cell('Crédito', '—'), cell('Parcelas da proposta', '—'), ...outcomeCells(plan.base, plan.known_total, null, plan.stressed)]),
     ...funding.proposals.map((row) => el('tr', {}, [
       el('td', { class: 'cell-primary', 'data-label': 'Plano' }, [el('a', { href: ctx.href(`/finance/rfq.html?id=${encodeURIComponent(row.rfq_id)}#comparacao`), text: row.label }), el('span', { class: 'cell-sub muted small', text: row.terms_text })]),
       cell('Crédito', brl(row.gross), row.fees === null ? 'tarifas não informadas' : Number(row.fees) ? `menos ${brl(row.fees)} de tarifas` : null),
       cell('Parcelas da proposta', brl(row.payments_in_period), Number(row.payments_after_period) ? `mais ${brl(row.payments_after_period)} depois de ${displayPeriod(plan.months.at(-1).month)}` : `até ${formatDate(row.last_payment_on)}`),
-      ...outcomeCells(row.outcome, row.known_total, partial(row))]))
+      ...outcomeCells(row.outcome, row.known_total, partial(row), row.stressed)]))
   ];
   const checks = [...funding.proposals.flatMap((row) => (row.checks ?? []).map((check) => `${row.label}: ${check.text}`)), ...(funding.settles?.reading?.covers === false ? [`${funding.settles.operation}: ${funding.settles.reading.text}`] : [])];
   const assumptions = [...new Set(funding.proposals.flatMap((row) => row.assumptions))];

@@ -51,6 +51,7 @@ test('operação sem cronograma nem motor bloqueia o saldo; outra moeda fica for
   const blocked = liquidityPosition({ ...channels, ...premises, active: [...channels.active, { id: 'd', name: 'Op sem cronograma', currency: 'BRL' }] });
   assert.equal(blocked.position.status, 'not_computable');
   assert.deepEqual(blocked.coverage.not_covered, ['Op sem cronograma']);
+  assert.deepEqual(blocked.coverage.not_covered_detail, [{ facility_id: 'd', operation: 'Op sem cronograma', reason_text: null }], 'sem cronograma: falta registrar');
   const usd = liquidityPosition({ ...channels, ...premises, active: [...channels.active, { id: 'e', name: 'Op em dólar', currency: 'USD' }] });
   assert.equal(usd.position.status, 'computed_from_declared_premises');
   assert.deepEqual(usd.coverage.other_currency, [{ operation: 'Op em dólar', currency: 'USD' }]);

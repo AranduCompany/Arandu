@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { eventRows, liquidityPlan, missingText, planArgs, planMonths } from '../../../lib/finance/liquidity-plan.mjs';
+import { eventRows, liquidityPlan, missingTasks, planArgs, planMonths } from '../../../lib/finance/liquidity-plan.mjs';
 import { liquidityPosition } from '../../../lib/finance/liquidity-position.mjs';
 import { formFrom, latestScenarioSteps } from '../../../lib/finance/saved-scenarios.mjs';
 
@@ -19,7 +19,7 @@ test('sem premissas o plano é o calendário da dívida, com o que falta dito co
   assert.deepEqual(plan.peak, { month: '2027-01', amount: '700.00' });
   assert.deepEqual(plan.months.map((m) => m.balance), [null, null, null], 'saldo ausente não vira zero');
   assert.equal(plan.months[0].inflow, null);
-  const text = plan.missing.map((reason) => missingText(reason, plan.coverage));
+  const text = plan.missing.flatMap((reason) => missingTasks(reason, plan.coverage));
   assert.ok(text.includes('o caixa na data de corte, com a fonte'), text.join(' | '));
   assert.ok(text.includes('os juros por mês de Op prefixada'), text.join(' | '));
 });
