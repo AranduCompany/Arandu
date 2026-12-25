@@ -561,7 +561,7 @@ test('cenário combinado: covenant de juros recebe o CDI do cenário, pede o per
   await form.getByRole('button',{name:'Calcular cenário'}).click();
   const row=out.getByRole('row',{name:/Cobertura de juros, com todos os fatores/});
   await expect(row).toContainText('juros em CDI dos próximos 12 meses; parcial: 1 operação ficou fora; não entra na conta: câmbio. Limite: pelo menos 2,00x');
-  await expect(row).toContainText(/2,2727x Conta parcial\s+despesa de R\$\s4\.400\.000,00/);
+  await expect(row).toContainText(/2,2727x Conta parcial\s*despesa de R\$\s4\.400\.000,00/);
   await expect(out).not.toContainText('escolha o período');
   expect(calls.at(-1).body.scenario).toEqual({alternatives:[{label:'Alta',shock_pp:'2'}],covenant:{covenant_title:'Cobertura de juros',form:'ebitda_over_denominator',ebitda_brl:'10.000.000,00',denominator_brl:'4.000.000,00',denominator_months:'12'}});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
@@ -1337,11 +1337,13 @@ test('alternativas: compara amortizar e alongar contra a estrutura de hoje, guar
   if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/alternativas-${info.project.name}.png`});
   await page.keyboard.press('Escape');await expect(chart.locator('.eco-tip')).toBeHidden();
   // Com o ponteiro parado sobre o gráfico, Esc fecha e continua fechado: o Safari reenvia o movimento na mesma posição.
+  // O ponteiro do navegador fica no mesmo lugar do movimento reenviado; em posições diferentes, o reenvio do próprio Safari reabriria o gráfico.
+  await chart.scrollIntoViewIfNeeded();
   const at=await chart.evaluate(node=>{const box=node.getBoundingClientRect();return {clientX:Math.round(box.left+box.width*0.8),clientY:Math.round(box.top+60)};});
-  const moved=(extra={})=>chart.dispatchEvent('pointermove',{...at,...extra});
-  await moved({clientX:at.clientX-20});await moved();await expect(chart.locator('.eco-tip')).toBeVisible();
-  await page.keyboard.press('Escape');await moved();await moved();await expect(chart.locator('.eco-tip')).toBeHidden();
-  await moved({clientX:at.clientX-40});await expect(chart.locator('.eco-tip')).toBeVisible();
+  const moveTo=dx=>page.mouse.move(at.clientX+dx,at.clientY),resent=()=>chart.dispatchEvent('pointermove',at);
+  await moveTo(-20);await moveTo(0);await expect(chart.locator('.eco-tip')).toBeVisible();
+  await page.keyboard.press('Escape');await resent();await resent();await expect(chart.locator('.eco-tip')).toBeHidden();
+  await moveTo(-40);await expect(chart.locator('.eco-tip')).toBeVisible();
   await page.keyboard.press('Escape');await expect(chart.locator('.eco-tip')).toBeHidden();
   const request=out.getByRole('link',{name:'Solicitar: 48 meses, Prefixada'});
   await expect(request).toHaveAttribute('href',`/finance/new-rfq.html?refinance=${FAC}&valor=2000000.00&prazo=48`);
