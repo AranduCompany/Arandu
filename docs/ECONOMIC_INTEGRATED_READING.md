@@ -201,6 +201,14 @@ valor mensal de juros que ela declarar para estas. A entrada mensal vale a parti
 porque o caixa declarado já contém o que entrou até a data. Operação em reais sem cronograma nem cálculo
 impede o saldo; operação em outra moeda fica fora e é nomeada.
 
+Operação prefixada em reais, com taxa ao ano no cadastro e cronograma que fecha com o saldo, tem os juros calculados
+(`lib/finance/fixed-rate-interest.mjs`, `fixed-rate-interest-v1`) quando a pessoa diz como o contrato conta os dias
+(`fixed_rate_basis`): meses de 30 dias (30/360), dias úteis (252, com os feriados bancários nacionais) ou dias corridos (360 ou
+365). O contrato não tem campo para essa convenção, e ela não se presume: sem a escolha, a operação é nomeada em
+`coverage.fixed_rate` e o mês fica incompleto. A taxa do cadastro é lida como efetiva ao ano. Os juros correm da data de corte,
+como no motor de CDI, sobre o saldo que falta, e são pagos com cada parcela de principal. Com isso a prefixada também entra na
+perda de instituição, no estresse (sem sentir o choque no CDI) e na quitação por uma proposta.
+
 `line_loss` (`lib/finance/line-loss.mjs`, `line-loss-v1`) estuda a perda de uma instituição sobre o mesmo plano: a
 pessoa escolhe até três, pelo nome registrado, e o mês. No fim dele a instituição cobra o principal que ainda falta em
 todas as operações em reais com ela, sem crédito novo no lugar; as parcelas seguintes saem do plano. Cada instituição é

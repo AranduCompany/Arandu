@@ -5,6 +5,7 @@ import { el, icon, formatDate, plural, textSpan } from '../core.js';
 import { button, card, errorState, field, iconButton, linkButton, loading, mutedText, tag } from '../ui.js';
 import { basisTag, renderBlock } from './economic-blocks.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
+import { FIXED_BASIS_OPTIONS, fixedOperationsText } from '../../../lib/finance/fixed-rate-interest.mjs';
 import { displayPeriod } from '../../../lib/finance/display-period.mjs';
 import { pluralText } from '../../../lib/finance/display-text.mjs';
 import { fundingCard, fundingStudy } from './liquidity-funding.js';
@@ -26,7 +27,7 @@ const names = (list, shown = 3) => (list.length > shown ? `${list.slice(0, shown
 export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow, openAlternatives }) {
   const out = el('div', { class: 'stack liq-out', 'aria-live': 'polite', 'data-testid': 'liquidity-result' });
   const formSlot = el('div', { class: 'liq-side' });
-  let entity = null, asOf = null, turn = 0, controls = {}, events = null, study = null, loss = null, horizon = '12', noInterest = [];
+  let entity = null, asOf = null, turn = 0, controls = {}, events = null, study = null, loss = null, horizon = '12', noInterest = [], fixedRate = null;
 
   const query = (s) => new URLSearchParams({ organization_id: ctx.organization.id, legal_entity_id: s.entity, as_of: s.asOf });
   const text = (name, extra = {}) => (controls[name] = el('input', { class: 'input', name, type: 'text', autocomplete: 'off', ...extra }));
@@ -90,6 +91,10 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
       field({ label: 'Entrada líquida por mês (R$)', control: amount('inflow_monthly_brl'), hint: 'Recebimentos menos despesas, antes da dívida. Vale a partir do mês seguinte.' }), field({ label: 'De onde vem', control: text('inflow_source', { placeholder: 'Ex.: orçamento aprovado' }) }),
       field({ label: 'Quem conferiu as saídas', control: text('outflow_source', { placeholder: 'Ex.: tesouraria conferiu a lista' }), hint: 'Confirma que não falta nenhuma outra saída no período.' })
     ];
+    // Prefixada com taxa, saldo e cronograma no cadastro: falta só saber como o contrato conta os dias, e isso ninguém presume.
+    controls.fixed_rate_basis = el('select', { class: 'input', name: 'fixed_rate_basis' }, [['', 'Escolha como o contrato conta'], ...FIXED_BASIS_OPTIONS].map(([value, label]) => el('option', { value, text: label })));
+    const fixed = field({ label: 'Juros das prefixadas', control: controls.fixed_rate_basis, className: 'liq-fixed' });
+    fixed.append(el('span', { class: 'field-hint', dataset: { role: 'fixed-names' } }));
     // Só aparece quando alguma operação tem cronograma sem juros: antes disso o campo não muda nada.
     const interest = field({ label: 'Outros juros por mês (R$)', control: amount('other_interest_monthly_brl'), className: 'liq-interest' });
     interest.append(el('span', { class: 'field-hint', dataset: { role: 'interest-names' } }));
@@ -109,7 +114,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
     if (losses.open) loss.open();
     const form = el('form', { class: 'card liq-form', novalidate: 'novalidate', 'aria-label': 'Premissas de liquidez' }, [
       el('div', { class: 'liq-form-head' }, [el('h3', { text: 'Premissas' }), periods]),
-      fold('Caixa e entradas', true, ...cash, interest, minimum),
+      fold('Caixa e entradas', true, ...cash, fixed, interest, minimum),
       fold('Recebimentos e gastos de um mês', events.count() > 0, mutedText('O que não se repete: bônus, imposto anual, venda de ativo, dividendo.'), events.node),
       offers, losses, fold('Estresse: CDI e entradas', Boolean(saved.cdi_shock_pp || saved.inflow_drop_pct), mutedText('Valem ao mesmo tempo, também nas propostas e na instituição em estudo.'), shock, drop),
       message, el('div', { class: 'form-actions' }, [button('Calcular o saldo', { type: 'submit', variant: 'primary', iconName: 'arrowRight' })])
@@ -128,8 +133,13 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
   function syncInterest() {
     const wrap = formSlot.querySelector('.liq-interest');
     if (!wrap) return;
-    wrap.hidden = !noInterest.length && !controls.other_interest_monthly_brl.value;
-    wrap.querySelector('[data-role="interest-names"]').textContent = noInterest.length ? `Sem cálculo de juros: ${names(noInterest)}.` : 'Das operações só com cronograma de principal.';
+    // A prefixada que a escolha resolve não pede também um valor digitado.
+    const basis = controls.fixed_rate_basis.value, waiting = basis ? [] : (fixedRate?.operations ?? []).map((row) => row.operation), rest = noInterest.filter((name) => !waiting.includes(name));
+    wrap.hidden = !rest.length && !controls.other_interest_monthly_brl.value;
+    wrap.querySelector('[data-role="interest-names"]').textContent = rest.length ? `Sem cálculo de juros: ${names(rest)}.` : 'Das operações só com cronograma de principal.';
+    const fixed = formSlot.querySelector('.liq-fixed');
+    fixed.hidden = !fixedRate && !basis;
+    fixed.querySelector('[data-role="fixed-names"]').textContent = `${fixedRate ? `Pela taxa do cadastro: ${fixedOperationsText(fixedRate.operations)}. ` : ''}Contam da data de corte e são pagos com cada parcela de principal.`;
   }
 
   async function calculate({ message = formSlot.querySelector('.alt-errors') } = {}) {
@@ -146,6 +156,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
       const result = await ctx.send(`economic-scenarios/compare?${query(s)}`, { kind: 'liquidity', args: built.args, declared: s.declared });
       if (mine !== turn) return;
       noInterest = result.plan?.coverage?.without_interest ?? [];
+      fixedRate = result.plan?.coverage?.fixed_rate ?? null;
       syncInterest();
       out.replaceChildren(...render(result, built.args, s));
     } catch (error) {
@@ -271,7 +282,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
     const kept = other && study ? study.read() : null;
     entity = s.entity; asOf = s.asOf;
     if (other || !controls.cash_brl) {
-      noInterest = [];
+      noInterest = []; fixedRate = null;
       out.replaceChildren();
       paintForm({}, kept && { ...kept, facility_id: '', amount: '' });
       // Com propostas marcadas, a conta espera a lista desta empresa: proposta de solicitação alheia sai antes de calcular.
@@ -292,7 +303,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
     study(ids, settles = '') {
       const s = scope();
       if (!s.entity || !s.asOf) return;
-      entity = s.entity; asOf = s.asOf; noInterest = [];
+      entity = s.entity; asOf = s.asOf; noInterest = []; fixedRate = null;
       out.replaceChildren();
       paintForm({}, { ids, received_on: '', facility_id: settles, amount: '' });
       if (!settles) { calculate(); return; }
@@ -310,7 +321,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
     without(providerId) {
       const s = scope();
       if (!s.entity || !s.asOf) return;
-      entity = s.entity; asOf = s.asOf; noInterest = [];
+      entity = s.entity; asOf = s.asOf; noInterest = []; fixedRate = null;
       out.replaceChildren();
       paintForm();
       loss.node.closest('details').open = true;
@@ -324,7 +335,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
     /** Cenário guardado de volta às premissas, recalculado com os registros de hoje. */
     reopen(saved) {
       const s = scope();
-      entity = s.entity; asOf = s.asOf; noInterest = [];
+      entity = s.entity; asOf = s.asOf; noInterest = []; fixedRate = null;
       out.replaceChildren();
       paintForm(saved.form.values);
       formSlot.prepend(callout('info', `Premissas de “${saved.title}”, guardadas com corte em ${formatDate(saved.as_of)}. O plano usa os registros da data de corte acima.`));
