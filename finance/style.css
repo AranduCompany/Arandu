@@ -1608,6 +1608,7 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 .cpx-rows>li:last-child{border-bottom:0;padding-bottom:0}
 .cpx-name,.cpx-cell,.cpx-share{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
 .cpx-name>a,.cpx-name>strong{font-weight:600}
+.cpx-name>.cpx-next{justify-self:start;font-size:var(--fs-sm);font-weight:400}
 .cpx-share .share-bar{grid-row:auto;margin-top:4px}
 .cpx-label{font-size:var(--fs-xs);color:var(--text-muted)}
 .cpx-note{margin:0;font-size:var(--fs-sm)}
@@ -2639,6 +2640,13 @@ details[open]>summary .dq-name::before{transform:translateY(-2px) rotate(45deg)}
 .liq-offer-name .num{font-variant-numeric:tabular-nums}
 .liq-offer-terms{display:grid;gap:var(--s3)}
 .liq-offers-table .is-short{color:var(--warning)}
+.liq-loss-group{display:grid;gap:var(--s1);margin-top:var(--s2)}
+.liq-loss-group h4{margin:0;font-size:var(--fs-sm);font-weight:600}
+.liq-loss-ops{display:grid;margin:0;padding:0;list-style:none;font-size:var(--fs-sm)}
+.liq-loss-ops li{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s4);align-items:baseline;padding:var(--s2) 0;border-top:1px solid var(--border)}
+.liq-loss-ops li:first-child{border-top:0}
+.liq-loss-ops li>:first-child{flex:1 1 200px;min-width:0}
+.liq-loss-ops .num{font-variant-numeric:tabular-nums}
 .liq-table thead th{white-space:normal}
 .liq-offers-table td.num .cell-sub{white-space:normal}
 .cash-plans{list-style:none;margin:0;padding:0;display:grid;gap:var(--s5)}

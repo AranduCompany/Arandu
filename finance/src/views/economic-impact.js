@@ -241,7 +241,7 @@ export async function economicImpact(ctx) {
   const liquidity = lazyPanel(() => import('./liquidity-plan.js').then((m) => m.liquidityPlanPanel(ctx, {
     entityLabel: (id) => entityName(entities, id), canWrite: () => canPropose(ctx.viewer?.role), scope: sharedScope, saveRow: factorsPanel.saveRow,
     openAlternatives: () => workbench.select('alternativas', { focus: true })
-  })), ['refresh', 'reopen', 'study']);
+  })), ['refresh', 'reopen', 'study', 'without']);
   let alternativesOpen = false, liquidityOpen = false;
   // Cada tipo de cenário volta para a aba que sabe editá-lo.
   const OWN_TAB = { alternatives: ['alternativas', alternatives], liquidity: ['liquidez', liquidity] };
@@ -656,6 +656,9 @@ export async function economicImpact(ctx) {
   // `quita`: a operação que o refinanciamento substitui, já escolhida no estudo.
   const settled = entry.get('quita');
   if (wantedProposals.length && entitySelect.value) liquidity.study(wantedProposals, settled && uuid.test(settled) && entitySelect.value === wantedEntity ? settled.toLowerCase() : '');
+  // A instituição vista na dívida por instituição, para ver o caixa sem ela.
+  const lostInstitution = entry.get('perda');
+  if (lostInstitution && uuid.test(lostInstitution) && !wantedProposals.length && entitySelect.value === wantedEntity) liquidity.without(lostInstitution.toLowerCase());
   // Volta de uma investigação: as hipóteses dela já no formulário.
   const wantedSaved = entry.get('reabrir');
   if (wantedSaved && uuid.test(wantedSaved) && entitySelect.value === wantedEntity) {

@@ -200,3 +200,9 @@ para a pessoa: principal e juros dos motores de CDI e IPCA, principal do cronogr
 valor mensal de juros que ela declarar para estas. A entrada mensal vale a partir do mês seguinte ao corte,
 porque o caixa declarado já contém o que entrou até a data. Operação em reais sem cronograma nem cálculo
 impede o saldo; operação em outra moeda fica fora e é nomeada.
+
+`line_loss` (`lib/finance/line-loss.mjs`, `line-loss-v1`) estuda a perda de uma instituição sobre o mesmo plano: a
+pessoa escolhe até três, pelo nome registrado, e o mês. No fim dele a instituição cobra o principal que ainda falta em
+todas as operações em reais com ela, sem crédito novo no lugar; as parcelas seguintes saem do plano. Cada instituição é
+um estudo separado, as perdas não se somam. Juros desde a última parcela, multa e encargos ficam fora e são ditos;
+limite contratado e não usado é informação, nunca caixa. O estudo não afirma que a instituição pode cobrar antes do prazo.
