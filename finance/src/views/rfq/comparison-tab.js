@@ -66,7 +66,7 @@ export function comparisonTab(ctx, rfq, decision = null, { approvals = [], contr
     lazyDetails({ id: 'structured-credit-simulator', className: 'comparison-evidence', summary: 'Estruturar crédito: carência capitalizada, amortizações e custos',
     load: () => import('./structured-simulator.js').then((m) => m.structuredSimulator(ctx)) }));
   // Quanto cada proposta mudaria na dívida com cada instituição: fato da carteira, lido só ao abrir.
-  if (rfq.product === 'credit' && scenarioProposals.length && !(__ARANDU_DEMO__ && ctx.mode === 'demo')) tools.push(exposureEffectPanel(ctx, scenarioProposals));
+  if (rfq.product === 'credit' && scenarioProposals.length && !(__ARANDU_DEMO__ && ctx.mode === 'demo')) tools.push(exposureEffectPanel(ctx, rfq, scenarioProposals));
   // A dívida de cada proposta contra o limite registrado em contrato, com EBITDA e dívida informados pela pessoa.
   if (rfq.product === 'credit' && scenarioProposals.length && !(__ARANDU_DEMO__ && ctx.mode === 'demo')) tools.push(lazyDetails({ id: 'covenant-effect-panel', className: 'comparison-evidence split-award-panel', summary: 'Covenants: cada proposta contra o limite de dívida',
     load: () => import('./covenant-effect.js').then((m) => m.covenantEffectPanel(ctx, rfq, scenarioProposals)) }));

@@ -57,7 +57,7 @@ test('contratos, garantias e covenants chegam à instituição direto, pela oper
 
 test('efeito da contratação: soma a proposta, tira só o que a pessoa disse que quita e não reordena', () => {
   const board = run([exposure('a', '300.00'), exposure('b', '700.00'), exposure('c', null)], REG, []);
-  const proposals = [{ id: '1', provider_id: 'p3', provider_name: 'Cedro', amount: '1000' }, { id: '2', provider_id: 'p1', provider_name: 'Atlas', amount: 1000 }, { id: '3', provider_id: 'p2', provider_name: 'Boreal', amount: null }];
+  const proposals = [{ id: '1', provider_id: 'p3', provider_name: 'Cedro', amount: '1000' }, { id: '2', provider_id: 'p1', provider_name: 'Atlas', amount: 1000 }, { id: '3', provider_id: 'p2', provider_name: 'Boreal', amount: null }].map((row) => ({ ...row, currency: 'BRL' }));
   const plain = counterpartyEffect({ board, proposals });
   assert.deepEqual(plain.rows.map((r) => [r.name, r.before, r.before_bps, r.after, r.after_bps]), [['Cedro', null, null, '1000.00', 5000], ['Atlas', '300.00', 3000, '1300.00', 6500], ['Boreal', '700.00', 7000, null, null]]);
   assert.deepEqual([plain.total_before, plain.without_balance, plain.rows[0].largest], ['1000.00', 1, { name: 'Cedro', share_bps: 5000 }]);
@@ -65,7 +65,14 @@ test('efeito da contratação: soma a proposta, tira só o que a pessoa disse qu
   assert.deepEqual(swap.rows.slice(0, 2).map((r) => [r.after, r.total_after, r.after_bps]), [['1000.00', '1300.00', 7692], ['1300.00', '1300.00', 10000]]);
   // Operação sem saldo não pode ser quitada na conta: não há quanto tirar.
   assert.equal(counterpartyEffect({ board, proposals, payoffId: 'c' }).payoff, null);
-  const small = counterpartyEffect({ board, proposals: [{ id: '1', provider_id: 'p1', provider_name: 'Atlas', amount: '10.10' }] });
+  const small = counterpartyEffect({ board, proposals: [{ id: '1', provider_id: 'p1', provider_name: 'Atlas', amount: '10.10', currency: 'BRL' }] });
   assert.deepEqual(small.rows[0].largest, { name: 'Boreal', share_bps: 6930 });
-  assert.equal(counterpartyEffect({ board, currency: 'EUR', proposals: [{ id: '1', provider_id: 'p1', provider_name: 'Atlas', amount: '10.00' }] }).total_before, null);
+  assert.equal(counterpartyEffect({ board, currency: 'EUR', proposals: [{ id: '1', provider_id: 'p1', provider_name: 'Atlas', amount: '10.00', currency: 'EUR' }] }).total_before, null);
+});
+
+test('efeito da contratação: valor em outra moeda ou sem moeda não soma com a dívida', () => {
+  const board = run([exposure('a', '300.00')], REG, []);
+  const { rows } = counterpartyEffect({ board, proposals: ['USD', null, 'BRL'].map((currency, i) => ({ id: String(i), provider_id: 'p1', provider_name: 'Atlas', amount: '100.00', currency })) });
+  assert.deepEqual(rows.map((r) => [r.amount, r.after, r.reason]), [[null, null, 'other_currency'], [null, null, 'currency_missing'], ['100.00', '400.00', undefined]]);
+  assert.deepEqual(board.operations.map((o) => o.contract_id), [null]);
 });

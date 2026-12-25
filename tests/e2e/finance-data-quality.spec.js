@@ -36,7 +36,7 @@ const settled = (state, { schedule = true, paymentsRead = true } = {}) => {
   return { ...data, operations: data.operations.map((row) => ({ ...row, movements: pendingMovement(row) ? [pendingMovement(row)] : [], task: pendingMovement(row) && state.task?.title === reconciliationTaskTitle(row) ? state.task : null })) };
 };
 
-async function setup(page, { role = 'finance_manager', more = {}, empty = false, records = {}, settle = {} } = {}) {
+async function setup(page, { role = 'finance_manager', more = {}, empty = false, records = {}, settle = {}, mismatch = {} } = {}) {
   const calls = [], state = { balance: false, maturity: null, fail: false, failRecords: false, failBalances: false, paid: false, aligned: false, task: null };
   const quality = (entity) => {
     const facilities = empty ? [] : BASE.map((row) => (row.id === GIRO && state.maturity ? { ...row, maturity_on: state.maturity } : row));
@@ -44,7 +44,7 @@ async function setup(page, { role = 'finance_manager', more = {}, empty = false,
     return buildDataQuality({ today: '2026-12-23', facilities, payments, history: buildPaymentHistory({ asOf: '2026-12-23', months: 3, payments, facilities, fees: [],
       repayments: [OK, GIRO].map((fid) => ({ facility_id: fid, schedule_version: 1, due_on: '2026-11-15', principal_amount: '100.00' })) }),
     structure: { ladder_status: 'available', operations: facilities.map((row) => { const known = row.id !== LINHA || state.balance; return { facility_id: row.id, operation: row.name, legal_entity_id: MATRIZ, entity: 'Matriz', institution: 'Banco Carteira', contract_id: row.contract_id, contract_version: 1, currency: 'BRL', indexer: 'cdi', indexer_label: 'CDI',
-      outstanding: known ? '1000.00' : null, balance_state: known ? 'known' : 'missing', balance_as_of: known ? '2026-12-20T10:00:00Z' : null, maturity_on: row.maturity_on, schedule_state: known ? 'declared' : 'no_balance' }; }) },
+      outstanding: known ? '1000.00' : null, balance_state: known ? 'known' : 'missing', balance_as_of: known ? '2026-12-20T10:00:00Z' : null, maturity_on: row.maturity_on, schedule_state: mismatch[row.id] ? 'inconsistent' : known ? 'declared' : 'no_balance', schedule_reasons: mismatch[row.id] ?? [] }; }) },
     covenants: [{ id: COV, obligation_id: id(41), title: 'Dívida líquida / EBITDA', due_on: '2026-12-03', period_start: '2026-09-01', period_end: '2026-11-30', facts: { status: 'awaiting_data', metric: 'x', has_data: false } }],
     contracts: [{ id: CONTRACT, title: 'Cédula', ends_on: '2028-01-01' }], guarantees: [], facts: entity ? undefined : [{ extraction_id: DOC, title: 'Aditivo assinado', status: 'needs_review' }],
     sources: [{ name: 'CDI diário', publisher: 'Banco Central', through: '2026-12-22', collected_at: '2026-12-23T10:00:00Z' }], ...more });
@@ -71,6 +71,25 @@ async function setup(page, { role = 'finance_manager', more = {}, empty = false,
 }
 const row = (page, name) => page.locator('.dq-row').filter({ hasText: name });
 const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+test('cronograma que existe e não confere: o motivo aparece e o botão abre o registro que resolve', async ({ page }) => {
+  await setup(page, { mismatch: { [OK]: ['principal_exceeds_balance'], [GIRO]: ['payments_since_balance_unknown'] } });
+  await page.goto('/finance/data-quality.html');
+  const [exceeds, stale] = [OK, GIRO].map((key) => row(page, BASE.find((item) => item.id === key).name));
+  // Nada falta nesta operação: o que existe não confere.
+  await expect(exceeds.locator('.dq-status')).toHaveText('1 dado não confere');
+  await expect(page.locator('.dq-legend')).toContainText('Falta ou não confere');
+  await exceeds.locator('summary').click();
+  await expect(exceeds).toContainText('as parcelas declaradas somam mais que o saldo');
+  await expect(exceeds.getByRole('button', { name: /^Corrigir cronograma/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Registrar cronograma/ })).toHaveCount(0);
+  // Parcela vencida depois do último saldo: o que se atualiza é o saldo.
+  await stale.locator('summary').click();
+  await expect(stale).toContainText('atualize o saldo');
+  await stale.getByRole('button', { name: /^Atualizar saldo/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Saldo de Capital de giro' })).toBeVisible();
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+});
 
 test('resolver sem sair da tela: o saldo registrado relê a conferência e destrava o cronograma', async ({ page }) => {
   const { calls } = await setup(page);
