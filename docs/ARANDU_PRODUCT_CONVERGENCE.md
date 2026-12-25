@@ -181,8 +181,10 @@ produziu. Usa os limites de `mission-outcome-v2` (PR 534) e a comparação de di
 
 - Âncora: aprovação (serviço da dívida, a mesma de `comparisonWindows`) ou conclusão da revisão (divergência).
 - Marcos: 30, 60, 90 e 180 dias. O primeiro é o mínimo da comparação e o último, o máximo.
-- Serviço da dívida: a leitura é refeita a cada abertura e nada é gravado; a agenda só diz o marco atingido e o
-  próximo.
+- Serviço da dívida: a leitura é refeita a cada abertura e nada é gravado; a agenda diz o marco atingido e o
+  próximo. Como não há observação que encerre um marco, ele não fica "devido": durante 14 dias a missão volta à fila
+  como "Já dá para comparar" (Missões, Central e agente) e depois o aviso some. Ele diz o que a missão compara em cada
+  indicador e que a diferença não prova efeito.
 - Divergência: um marco vencido sem observação registrada desde a data dele fica "devido", com chave de
   idempotência estável (missão, contrato e marco).
 - Evidência nova: pagamento, estorno, conferência ou cronograma das mesmas competências, gravado depois da leitura de

@@ -9,6 +9,7 @@ import { operationReason, operationGapText } from '../../../lib/finance/economic
 const SECTIONS = [
   ['act_now', 'Execução e aprovação', 'Precisa de alguém com papel de aprovação.'],
   ['reevaluate', 'Reavaliações devidas', 'Registrar uma nova observação não muda as anteriores.'],
+  ['comparable', 'Comparações já possíveis', 'A leitura é refeita quando você abre a missão. O aviso some 14 dias depois do marco.'],
   ['review_open', 'Revisões em aberto', 'A tarefa interna existe e ainda não foi concluída.']
 ];
 const SHOWN = 5;

@@ -250,6 +250,12 @@ await step('resultado da missão: cinco conceitos distintos; observado só com p
   assert.equal(partial.observed.before.interest, '21000.00'); assert.equal(partial.observed.after.interest, '19500.00'); assert.equal(partial.observed.delta, '-1500.00');
   assert.equal(partial.observed.unverified, 2, 'pagamentos sem verificação são declarados, não escondidos');
   assert.equal(partial.attribution.status, 'not_established', 'redução observada não é atribuída à missão');
+  // Com o prazo completo, a missão volta à fila como comparação possível: nada fica devido e nada é gravado nela.
+  const queue = (await call(VIEWER, 'GET', `economic-missions?organization_id=${ORG}&queue=operations`)).body;
+  const ready = queue.groups.comparable.filter((item) => item.mission_id === mission.id);
+  assert.deepEqual([ready.length, ready[0]?.reason, ready[0]?.since], [1, 'comparison_ready', day(0)], JSON.stringify(queue.groups.comparable));
+  assert.ok(queue.groups.reevaluate.every((item) => item.mission_id !== mission.id));
+  assert.ok(((await call(OUTSIDER, 'GET', `economic-missions?organization_id=${OTHER_ORG}&queue=operations`)).body.groups?.comparable ?? []).every((item) => item.mission_id !== mission.id));
   // Servidor corta a resposta abaixo do limite pedido: a linha extra nunca chega, mas o total do Content-Range denuncia o corte.
   capPayments = true;
   const capped = (await call(VIEWER, 'GET', `economic-missions?organization_id=${ORG}&mission_id=${mission.id}`)).body.outcome;
