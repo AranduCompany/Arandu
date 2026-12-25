@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { twinChanges } from '../../lib/finance/twin-changes.mjs';
+import { compositionChanges } from '../../lib/finance/twin-composition-changes.mjs';
 
 // "O que mudou" na Visão do Digital Twin (ARA-44): dos registros em dois momentos até a operação que mudou. A API é simulada com
 // dados SINTÉTICOS passados pelo motor real; a leitura sob RLS é provada na suíte de investigações contra o banco.
@@ -14,10 +15,13 @@ const facts = { metric: 'net_debt_ebitda', operator: 'le', threshold: '2.5', uni
 function comparisonOf(changed) {
   const since = `${back(20)}T12:00:00.000Z`, until = `${TODAY}T12:00:00.000Z`, at = `${back(2)}T10:00:00Z`;
   const before = [row(CDI, 'Capital de giro', '8000000.00'), row(DOLLAR, 'Empréstimo em dólar', '500000.00', { currency: 'USD', indexer: 'fx' })];
-  return twinChanges({ since, until, before, after: !changed ? before : [row(CDI, 'Capital de giro', '7650000.00'), before[1], row(BRIDGE, 'Ponte de curto prazo', '1200000.50')],
+  const after = !changed ? before : [row(CDI, 'Capital de giro', '7650000.00'), before[1], row(BRIDGE, 'Ponte de curto prazo', '1200000.50', { indexer: 'ipca' })];
+  const registry = (over) => new Map([[CDI, { provider_id: 'p1', maturity_on: back(-900), schedule_version: 0 }], [DOLLAR, { provider_id: 'p1', maturity_on: back(-900), schedule_version: 1 }], [BRIDGE, { provider_id: 'p2', maturity_on: back(-90), schedule_version: 0 }]].map(([key, value]) => [key, { ...value, ...over?.[key] }]));
+  const composition = compositionChanges({ since, until, before, after, statesBefore: registry(), statesAfter: registry(changed ? { [CDI]: { schedule_version: 1 } } : null), providers: new Map([['p1', 'Banco Alfa'], ['p2', 'Banco Beta']]) });
+  return { composition, ...twinChanges({ since, until, before, after,
     created: new Map([[BRIDGE, at]]), history: changed ? [{ facility_id: CDI, changed_at: at, previous: { maturity_on: '2027-06-30' }, current: { maturity_on: '2027-12-31' } }] : [], versions: [], products: new Map(),
     payments: changed ? [{ facility_id: CDI, entry_kind: 'payment', recorded_at: at }] : [],
-    periods: changed ? [{ id: id('b2'), obligation_id: id('b1'), title: 'Dívida líquida / EBITDA', period_end: back(5), facts }] : [], measurements: changed ? [{ period_id: id('b2'), measured_value: '2.7', recorded_at: at }] : [], reviews: [] });
+    periods: changed ? [{ id: id('b2'), obligation_id: id('b1'), title: 'Dívida líquida / EBITDA', period_end: back(5), facts }] : [], measurements: changed ? [{ period_id: id('b2'), measured_value: '2.7', recorded_at: at }] : [], reviews: [] }) };
 }
 const LAST = { kind: 'last_analysis', at: `${back(20)}T12:00:00.000Z`, investigation: { id: INV, title: 'Serviço da dívida em alta de CDI', legal_entity_id: ENT } };
 
@@ -59,6 +63,17 @@ test('desde a última análise: total anterior, total atual, parcelas da diferen
   await expect(cdi).toContainText('1 pagamento lançado');
   await expect(cdi.getByRole('link', { name: 'Capital de giro' })).toHaveAttribute('href', new RegExp(`portfolio\\.html#facility-${CDI}`));
   await expect(page.getByTestId('changes-covenants')).toContainText('Primeira medição: 2,7x. Limite: até 2,5x.');
+  // Composição e cobertura: só as divisões que mudaram, com a diferença que se lê nos dois percentuais.
+  const composition = page.getByTestId('changes-composition');
+  await expect(composition.getByRole('table', { name: 'Indexador em BRL, antes e agora' }).getByRole('row', { name: /CDI/ })).toContainText(/100,00% · R\$\s8\.000\.000,00.*86,44% · R\$\s7\.650\.000,00.*−13,56\sp\.p\./);
+  await expect(composition.getByRole('table', { name: 'Instituição em BRL, antes e agora' }).getByRole('row', { name: /Banco Beta/ })).toContainText(/Nenhuma operação.*13,56% · R\$\s1\.200\.000,50/);
+  await expect(composition.getByRole('table', { name: 'Prazo final em BRL, antes e agora' })).toContainText('Vence em até 12 meses');
+  await expect(composition.locator('[data-currency="USD"]')).toContainText('Mesma divisão por indexador, instituição e prazo final.');
+  const coverage = page.getByTestId('changes-coverage');
+  await expect(coverage.locator('[data-item="schedule"]')).toContainText('1 de 2 antes, 2 de 3 agora');
+  await expect(coverage.locator('[data-item="schedule"]')).toContainText('Passou a ter: Capital de giro.');
+  await expect(coverage.locator('[data-item="schedule"]')).toContainText('Entrou sem o dado: Ponte de curto prazo.');
+  await expect(page.getByRole('link', { name: 'Resolver o que falta' })).toHaveAttribute('href', new RegExp(`data-quality\\.html\\?entidade=${ENT}`));
   await expect(page.locator('main')).toContainText('Ela não explica a causa.');
   expect(await page.locator('main').innerText()).not.toMatch(UUID);
   expect(asked).toEqual([null]);
@@ -74,6 +89,8 @@ test('outra data: compara com o dia escolhido, guarda no endereço e diz quando 
   await expect(page.getByTestId('changes-lead')).toContainText('Nada mudou nas operações nem nos covenants.');
   await expect(page).toHaveURL(new RegExp(`desde=${back(9)}`));
   await expect(page.getByTestId('changes-operations')).toHaveCount(0);
+  await expect(page.getByTestId('changes-coverage')).toHaveCount(0);
+  await expect(page.getByTestId('changes-composition').locator('[data-currency="BRL"]')).toContainText('Mesma divisão por indexador, instituição e prazo final.');
   expect(asked).toEqual([null, back(9)]);
   await page.reload();
   await expect(page.getByLabel('Data anterior')).toHaveValue(back(9));

@@ -263,6 +263,20 @@ Para cobertura de juros (EBITDA sobre despesa financeira), a conta é a de `cove
 Quem aprova vê o mesmo na seção "Efeito na dívida" do pedido: a dívida com a instituição antes e depois da proposta e, sob demanda, a
 conta do covenant. As duas usam uma resposta só sobre a operação quitada.
 
+## Composição e cobertura em dois momentos
+
+A aba "O que mudou" do Digital Twin e a consulta `get_twin_changes` do agente mostram também a participação por indexador,
+instituição, prazo final e, no grupo, entidade, antes e agora (`twin-composition-changes-v1`). Os dois lados passam pelo motor
+da aba Estrutura, com o cadastro como estava em cada momento: `fin_facility_history` guarda instituição, vencimento e versão
+do cronograma.
+
+- A participação é sobre o saldo conhecido de cada momento, por moeda. Grupo com saldo desconhecido em um dos lados fica
+  "não comparável".
+- O prazo final é contado de cada data, então muda também com a passagem do tempo.
+- A cobertura diz quais operações passaram a ter cada dado, quais deixaram de ter e quais entraram sem ele. Operação encerrada
+  não conta como lacuna resolvida.
+- A escada de parcelas não entra na comparação: ela só é provável hoje.
+
 ## Cenário guardado e os registros de hoje
 
 `GET /api/finance/economic-scenarios/saved-changes?organization_id&legal_entity_id` diz, para cada cenário guardado da

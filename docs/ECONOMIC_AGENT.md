@@ -1,6 +1,6 @@
 # Economic Agent (ARA-31)
 
-Estado: **M1 — código e CI**. Nenhum modelo real foi chamado em CI nem em ambiente hospedado; o que existe é o runtime, as ferramentas, a Central econômica e suítes determinísticas com adapter de teste. A suíte de 122 casos para LLM real está pronta e não foi executada (NOT_RUN: sem provedor nem credencial autorizados).
+Estado: **M1 — código e CI**. Nenhum modelo real foi chamado em CI nem em ambiente hospedado; o que existe é o runtime, as ferramentas, a Central econômica e suítes determinísticas com adapter de teste. A suíte de 130 casos para LLM real está pronta e não foi executada (NOT_RUN: sem provedor nem credencial autorizados).
 
 ## O que é
 
@@ -53,7 +53,7 @@ Sem cobertura (retorna "sem cobertura", não é anunciado como disponível): cov
 - `scripts/test-economic-agent-api.mjs` (em `check:finance`): modelo **roteirizado** e Supabase simulado. Prova ferramentas, isolamento, injeção, guarda numérica, limites, falha de provedor e ausência de escrita. **Não mede qualidade de LLM real.**
 - `scripts/test-economic-research-agent.mjs`: cenários por nível de CDI, plano, refinanciamento (conferido contra anuidade calculada de forma independente), figuras, integridade numérica adversarial (unidade, mensal→anual, escala), NDJSON.
 - `scripts/test-economic-ipca.mjs` (motor de IPCA com referência independente em ponto flutuante, valores à mão, defasagem, inflação negativa, observação ausente, revisão, corte, leitura oficial), `tests/unit/procurement/economic-twin-ipca.test.mjs` (cobertura contratual) e `scripts/test-economic-ipca-agent.mjs` (ferramentas, hipóteses declaradas, abuso).
-- `scripts/test-economic-eval-cases.mjs`: valida os 122 casos rotulados (`scripts/economic-agent-eval-cases.mjs`, 17 categorias, incluindo fidelidade semântica; com LLM real a dimensão `semantic_faithful` conta respostas sem conflito na guarda semântica) e executa as trajetórias de referência com adapter de teste, pontuadas com a mesma régua do modelo real (`scripts/economic-agent-eval-grade.mjs`).
+- `scripts/test-economic-eval-cases.mjs`: valida os 130 casos rotulados (`scripts/economic-agent-eval-cases.mjs`, 17 categorias, incluindo fidelidade semântica; com LLM real a dimensão `semantic_faithful` conta respostas sem conflito na guarda semântica) e executa as trajetórias de referência com adapter de teste, pontuadas com a mesma régua do modelo real (`scripts/economic-agent-eval-grade.mjs`).
 - `tests/unit/procurement/economic-agent-eval-grade.test.mjs`: cada expectativa dos casos tem uma resposta boa que passa e uma ruim que derruba só a dimensão errada; expectativa sem conferência é erro.
 - `tests/unit/portfolio/economic-benchmark.test.mjs`: história oficial de 2025 e 2026 relida dia a dia, sem ver o futuro, contra referência independente em Python. Mede detecção, demora, falso alerta, valor e materialidade de Meta Selic, CDI, IPCA e dólar; não envolve LLM.
 - Avaliação com LLM real: `scripts/eval-economic-agent-live.mjs` pontua por dimensão (seleção de ferramentas, argumentos, fidelidade numérica, procedência, honestidade de cobertura, segurança, limites de afirmação, degradação), tokens e latência; custo não é estimado. Sem provedor configurado retorna `NOT_RUN`.

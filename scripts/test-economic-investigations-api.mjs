@@ -1052,6 +1052,12 @@ await step('o que mudou: compara com a última análise, com a investigação e 
   assert.deepEqual(moved.operations.map((o) => o.operation), [active[1]]);
   const debt = moved.debt.find((d) => d.currency === active[2]);
   assert.equal(debt.delta, '-1234.56'); assert.equal(debt.changed, '-1234.56'); assert.equal(debt.entered, '0.00');
+  // A composição soma o mesmo total dos dois lados e traz o nome da instituição lido sob o acesso de quem pede.
+  const parts = moved.composition.currencies.find((c) => c.currency === active[2]);
+  assert.deepEqual([parts.before, parts.after], [debt.before, debt.after]);
+  for (const d of parts.dimensions) for (const side of ['before', 'after']) assert.equal(d.rows.reduce((sum, r) => sum + Math.round(Number(r[side]?.outstanding ?? 0) * 100), 0), Math.round(Number(parts[side]) * 100), `${d.id} ${side}`);
+  assert.ok(parts.dimensions.find((d) => d.id === 'institution').rows.every((r) => r.label !== 'Instituição não consultada'));
+  assert.ok(moved.composition.coverage.every((c) => !c.resolved.length && !c.opened.length), 'saldo novo numa operação completa não muda a cobertura');
 
   // A partir de uma investigação e de uma missão da entidade; registro inexistente ou de outra pessoa não revela nada.
   const one = await changes(VIEWER, `&since=investigacao:${last[0]}`);

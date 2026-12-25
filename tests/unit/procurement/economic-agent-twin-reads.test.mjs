@@ -202,6 +202,10 @@ test('o que mudou: parcelas fecham a diferença, saldo novo não vira dívida no
   assert.ok(!result.data.parts.some((p) => /entraram/.test(p.part)), 'saldo que passou a ser conhecido não é operação que entrou');
   assert.equal(result.data.cause, 'não apurada');
   assert.match(result.coverage_gaps.join(' '), /sem saldo conhecido/);
+  // Participação e cobertura saem do mesmo motor da tela; o saldo que faltava aparece como dado que passou a existir.
+  assert.ok(result.data.composition.changed.every((part) => part.rows.every((r) => /p\.p\.|Igual|Não comparável/.test(r.change))), JSON.stringify(result.data.composition));
+  assert.deepEqual(result.data.data_coverage.find((row) => row.data === 'Saldo conhecido na data de corte')?.changes.length, 1);
+  assert.match(result.coverage_gaps.join(' '), /fora das participações/);
   assert.deepEqual((await tools().get_twin_changes.execute({ since: TODAY })).error, 'invalid_since');
 });
 

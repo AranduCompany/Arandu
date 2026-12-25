@@ -2,8 +2,9 @@
 // chegam prontas do servidor (economic-twin/changes); aqui se escolhe o momento anterior e se leva a pessoa até cada registro.
 import { parseRecordRef, recordAttrs } from '../../../lib/finance/record-links.mjs';
 import { investigationHref, missionHref } from '../../../lib/finance/mission-state.mjs';
-import { changesHeadline, CHANGE_KIND, covenantLines, debtGap, debtParts, debtSide, operationLines, signedAmount, UNREAD } from '../../../lib/finance/twin-changes-copy.mjs';
+import { changesHeadline, CHANGE_KIND, COMPOSITION_NOTE, compositionGap, compositionRows, compositionStill, covenantLines, coverageChanges, debtGap, debtParts, debtSide, operationLines, signedAmount, UNREAD } from '../../../lib/finance/twin-changes-copy.mjs';
 import { el, formatDate, formatDateTime, plural, textSpan } from '../core.js';
+import { table } from './economic-structure.js';
 import { card, emptyState, errorState, field, linkButton, loading, mutedText, tag } from '../ui.js';
 
 const DAY = 86400000;
@@ -26,6 +27,34 @@ function debtCard(comparison) {
   })) });
 }
 
+/** Participações nos dois momentos, por moeda: só as divisões que mudaram viram tabela. */
+function compositionCard({ composition }) {
+  if (!composition?.currencies.length) return null;
+  const many = composition.currencies.length > 1;
+  return card({ title: 'Composição da dívida', subtitle: COMPOSITION_NOTE, body: el('div', { class: 'twin-changes-list', 'data-testid': 'changes-composition' }, composition.currencies.map((row) => {
+    const still = compositionStill(row.dimensions), gap = compositionGap(row);
+    return el('section', { 'aria-label': `Composição em ${row.currency}`, 'data-currency': row.currency }, [
+      many ? el('h3', { text: row.currency }) : null,
+      ...row.dimensions.filter((d) => d.changed).flatMap((d) => [el(many ? 'h4' : 'h3', { text: `Por ${d.label.toLowerCase()}` }), table(`${d.label} em ${row.currency}, antes e agora`, [
+        { label: 'Divisão', cell: (r) => el('strong', { text: r.group }) }, { label: 'Antes', num: true, cell: (r) => r.before }, { label: 'Agora', num: true, cell: (r) => r.after }, { label: 'Diferença', num: true, cell: (r) => r.change }
+      ], compositionRows(d, row.currency))]),
+      still ? mutedText(still) : null, gap ? mutedText(gap) : null
+    ].filter(Boolean));
+  })) });
+}
+
+/** Lacunas resolvidas e novas entre os dois momentos, com o caminho para o que ainda falta. */
+function coverageCard(ctx, { composition }, scope) {
+  const rows = coverageChanges(composition?.coverage ?? []);
+  if (!rows.length) return null;
+  return card({ title: 'Cobertura dos dados', subtitle: 'Operações ativas com cada dado, nos dois momentos.', body: el('div', { class: 'stack' }, [
+    el('ul', { class: 'twin-changes-list', role: 'list', 'data-testid': 'changes-coverage' }, rows.map((row) => el('li', { 'data-item': row.id }, [
+      el('div', { class: 'twin-changes-head' }, [el('strong', { text: row.label }), tag(row.counts, row.complete ? 'success' : 'neutral')]),
+      el('ul', { class: 'twin-changes-lines', role: 'list' }, row.lines.map((text) => el('li', { text })))]))),
+    rows.every((row) => row.complete) ? null : linkButton('Resolver o que falta', ctx.href(`/finance/data-quality.html?entidade=${encodeURIComponent(scope ?? 'grupo')}`), { size: 'sm', variant: 'ghost' })
+  ].filter(Boolean)) });
+}
+
 function operationRow(ctx, o, group) {
   const [label, tone] = CHANGE_KIND[o.kind];
   return el('li', { 'data-kind': o.kind }, [
@@ -45,7 +74,7 @@ function referenceText(ctx, r) {
   return [textSpan(link ? lead : lead.replace(/,? $/, '')), link, textSpan(`, em ${formatDateTime(r.at)}.`)].filter(Boolean);
 }
 
-function draw(ctx, data) {
+function draw(ctx, data, entity) {
   const c = data.comparison, group = data.scope === 'group';
   if (!c) {
     return emptyState({ title: data.reference.unread ? 'A análise não pôde ser lida' : data.reference.kind === 'investigation' ? 'Esta investigação ainda não tem etapa concluída' : 'Nenhuma análise guardada neste recorte', iconName: 'clock', compact: true,
@@ -56,11 +85,13 @@ function draw(ctx, data) {
     el('div', { class: 'twin-changes-lead', 'data-testid': 'changes-lead' }, [el('h2', { class: 'card-title', text: changesHeadline(c) }), el('p', { class: 'muted' }, referenceText(ctx, data.reference))]),
     c.unread.length ? el('p', { class: 'callout callout-warning compact', text: `${c.unread.map((key, i) => (i ? UNREAD[key].toLowerCase() : UNREAD[key])).join(' e ')} não puderam ser lidos agora. A comparação não diz se mudaram.` }) : null,
     debtCard(c),
+    compositionCard(c),
     c.operations.length ? card({ title: 'Operações que mudaram', subtitle: c.unchanged ? `${plural(c.unchanged, 'operação ativa continua', 'operações ativas continuam')} como ${c.unchanged === 1 ? 'estava' : 'estavam'}.` : null,
       body: el('ul', { class: 'twin-changes-list', role: 'list', 'data-testid': 'changes-operations' }, c.operations.map((o) => operationRow(ctx, o, group))) }) : null,
     c.covenants.length ? card({ title: 'Covenants medidos ou revisados', body: el('ul', { class: 'twin-changes-list', role: 'list', 'data-testid': 'changes-covenants' }, c.covenants.map((row) => el('li', {}, [
       el('div', { class: 'twin-changes-head' }, row.period_id ? el('a', { class: 'row-open', href: ctx.href(`/finance/covenants.html#period-${row.period_id}`), ...recordAttrs('covenant', row.period_id), text: row.title }) : textSpan(row.title)),
       el('ul', { class: 'twin-changes-lines', role: 'list' }, covenantLines(row).map((text) => el('li', { text })))]))) }) : null,
+    coverageCard(ctx, c, entity),
     nothing ? null : el('p', { class: 'muted', text: 'A comparação diz o que foi registrado e quando. Ela não explica a causa.' })
   ].filter(Boolean));
 }
@@ -93,7 +124,7 @@ export function changesPanel(ctx, { org, entity, asOf }) {
       if (mine !== seq) return;
       // Sem análise guardada o servidor compara com 30 dias antes: o campo mostra a data usada.
       if (!chosen() && data.reference.kind === 'day') { if (data.reference.day === month) pick.value = month; else { pick.value = 'outra'; other.value = data.reference.day; otherField.hidden = false; } }
-      body.replaceChildren(draw(ctx, data));
+      body.replaceChildren(draw(ctx, data, entity));
     } catch (error) {
       if (mine === seq) body.replaceChildren(errorState({ title: 'Não foi possível comparar', error, onRetry: load }));
     }

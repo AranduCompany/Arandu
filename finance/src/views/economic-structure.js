@@ -25,7 +25,7 @@ const panel = (children, props = {}) => el('section', { class: 'card twin-card',
 const stack = (children, props = {}) => el('div', { class: 'twin-section', ...props }, children.filter(Boolean));
 
 /** Tabela única dos painéis: cabeçalho, rótulo por célula (celular) e alinhamento numérico. */
-function table(label, columns, rows, { testid = null } = {}) {
+export function table(label, columns, rows, { testid = null } = {}) {
   return el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact', 'aria-label': label, ...(testid ? { 'data-testid': testid } : {}) }, [
     el('thead', {}, el('tr', {}, columns.map((c) => el('th', { scope: 'col', class: c.num ? 'num' : '' }, [c.swatch ? el('span', { class: `eco-swatch ${c.swatch}`, 'aria-hidden': 'true' }) : null, textSpan(c.label)].filter(Boolean))))),
     el('tbody', {}, rows.map((row) => el('tr', {}, columns.map((c, index) => {
