@@ -31,7 +31,8 @@ function planNode(ctx, plan, current, focus) {
     plan.base || plan.proposals.some((item) => item.outcome)
       ? el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact liq-table liq-offers-table', 'aria-label': `Plano ${plan.title}` }, [
         el('thead', {}, el('tr', {}, ['Plano', 'Menor saldo', 'Saldo no fim'].map((label, i) => el('th', { scope: 'col', class: i ? 'num' : '', text: label })))),
-        el('tbody', {}, [row('Sem proposta', plan.base), ...plan.proposals.map((item) => row(`Com ${item.label}${item.proposal_id === focus ? ' (em aprovação)' : ''}`, item.outcome, versionNote(item), item.fees_known === false))])]))
+        el('tbody', {}, [row('Sem proposta', plan.base), ...plan.proposals.map((item) => row(`Com ${item.label}${item.proposal_id === focus ? ' (em aprovação)' : ''}`, item.outcome, versionNote(item), item.fees_known === false)),
+          ...(plan.loss ? [row(`Sem ${plan.loss.institution}`, plan.loss.outcome, `cobra ${brl(plan.loss.called)} em ${formatDate(plan.loss.on)}`), ...plan.loss.proposals.map((item) => row(`Sem ${plan.loss.institution}, com ${item.label}`, item.outcome, null, item.fees_known === false))] : [])])]))
       : mutedText('Guardado sem caixa e entradas declarados: mostra as parcelas, mas não o saldo.'),
     checks.length ? el('div', { class: 'callout callout-warning compact liq-checks', role: 'note' }, [icon('alert', { size: 14 }), el('ul', {}, checks.map((text) => el('li', { text })))]) : null
   ].filter(Boolean));
