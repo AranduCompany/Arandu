@@ -6,7 +6,7 @@
 import { attrsForHref } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, formatDateTime, textSpan, uid, plural } from '../core.js';
 import { card, button, linkButton, field, emptyState, errorState, loading, mutedText, tag, onSubmit, toast, toastError, confirmDialog, promptDialog } from '../ui.js';
-import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
+import { brl, nothingInCdi } from '../../../lib/finance/economic-impact-copy.mjs';
 import { outcomeRows } from '../../../lib/finance/economic-mission-outcome.mjs';
 import { reevaluationText } from '../../../lib/finance/economic-mission-reevaluation.mjs';
 import { missionTimeline, approvalComparison } from '../../../lib/finance/mission-timeline.mjs';
@@ -48,7 +48,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
       return card({ title: 'Missão econômica', body: [mutedText('Sua função pode acompanhar missões, mas não propor. Peça a alguém de finanças.')] });
     }
     if (result?.calculation?.status !== 'calculated' || !result?.totals) {
-      return card({ title: 'Missão econômica', body: [mutedText('Uma missão só é proposta a partir de uma leitura calculada. Complete as premissas e recalcule.')] });
+      return card({ title: 'Missão econômica', body: [mutedText(nothingInCdi(result) ? 'Esta missão parte de um impacto calculado em operações de CDI, e não há nenhuma nesta leitura.' : 'Uma missão só é proposta a partir de uma leitura calculada. Complete as premissas e recalcule.')] });
     }
     const amount = el('input', { class: 'input', name: 'threshold_amount', inputmode: 'decimal', placeholder: 'Ex.: 50000,00', required: true });
     const source = el('input', { class: 'input', name: 'threshold_source', placeholder: 'Ex.: Política de tesouraria, item 3', required: true, maxlength: '300' });

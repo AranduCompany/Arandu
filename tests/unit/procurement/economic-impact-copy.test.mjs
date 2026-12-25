@@ -23,7 +23,7 @@ test('motivos de exposição conhecidos viram frase em português, sem código c
     assert.ok(!/_/.test(text), `${reason} vazou código: ${text}`);
     assert.notEqual(text, 'Motivo não detalhado pela leitura.', reason);
   }
-  assert.match(exposureReasonText('status_inactive'), /sem status ativo/);
+  assert.match(exposureReasonText('status_inactive'), /não estava ativa/);
   assert.equal(exposureReasonText('motivo_novo_desconhecido'), 'Motivo não detalhado pela leitura.');
 });
 

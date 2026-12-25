@@ -124,6 +124,36 @@ test('sem exposição elegível diz que não é zero e pede o cronograma da expo
   await expect(main.getByText(/premissas declaradas por você/)).toBeVisible();
 });
 
+test('entidade sem operação e entidade sem CDI: a tela diz qual é o caso e leva a quem resolve',async({page})=>{
+  const none={...baselineUnavailable,coverage:{...baselineUnavailable.coverage,di_registered_outstanding_brl:'0.00',di_exposures:0}};
+  const other={...none,exposures:{counts:{eligible:0,incomplete:0,excluded:1},eligible:[],incomplete:[],excluded:[{facility_id:FAC,contract_id:FAC,contract_version:2,reason:'indexer_not_di'}]}};
+  await setup(page,{responder:(n)=>(n===1?none:other)});
+  await openImpact(page);
+  const main=page.locator('#main'),submit=page.getByRole('button',{name:'Calcular impacto'});
+  await submit.click();
+  await expect(main.getByText('Nenhuma operação ativa registrada até a data de corte',{exact:true})).toBeVisible();
+  await expect(main.getByText('Linha de base indisponível')).toHaveCount(0);
+  await expect(main.getByRole('link',{name:'Registrar na carteira'})).toHaveAttribute('href',/portfolio/);
+  await submit.click();
+  await expect(main.getByText('Nenhuma operação em CDI nesta entidade',{exact:true})).toBeVisible();
+  await main.getByRole('button',{name:'Ver outros fatores'}).click();
+  await expect(page.getByRole('tab',{name:'Vários fatores'})).toHaveAttribute('aria-selected','true');
+});
+
+test('CDI não lido: a operação pronta aparece esperando o cálculo, não como ausência de operação',async({page})=>{
+  await setup(page,{responder:()=>({...baselineUnavailable,source_status:'unavailable',baseline_gap:{window_from:'2026-06-01',window_to:'2026-06-30',missing_count:21,missing_days:['2026-06-01','2026-06-02']},awaiting_baseline:{count:1,facility_ids:[FAC]},operation_names:{[FAC]:'Giro industrial'}})});
+  await openImpact(page);
+  await page.getByRole('button',{name:'Calcular impacto'}).click();
+  const main=page.locator('#main');
+  await expect(main.getByText('Linha de base indisponível')).toBeVisible();
+  await expect(main.getByRole('heading',{name:'Prontas, esperando o CDI'})).toBeVisible();
+  await expect(main.getByRole('link',{name:'Giro industrial'})).toBeVisible();
+  await expect(main.getByText('Sem CDI publicado')).toHaveCount(0);
+  await expect(main.getByText('Nenhuma coleta do CDI foi guardada até a data de corte').filter({visible:true}).first()).toBeVisible();
+  await expect(main.getByRole('button',{name:/como feriado e recalcular/})).toHaveCount(0);
+  await expect(main.getByText('Não há operação em CDI registrada')).toHaveCount(0);
+});
+
 test('premissa faltando: erro em linha sem enviar, e envio correto recalcula com a premissa',async({page})=>{
   const posts=await setup(page,{responder:(n)=>(n===1?noExposure:calculated)});
   await openImpact(page);
@@ -778,7 +808,7 @@ test('liquidez: juros sem cálculo dizem se o índice não foi lido ou se o cont
     reply.plan.coverage.interest_gaps=[{operation:'Giro A',indicator:'CDI',reason:'not_read'},{operation:'Linha B',indicator:'IPCA',reason:'incomplete'}];return reply;}});
   await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=liquidity`);
   const note=page.getByTestId('liquidity-result').getByRole('note');
-  await expect(note).toContainText('os juros por mês de Giro A: o CDI do Banco Central não pôde ser lido agora');
+  await expect(note).toContainText('os juros por mês de Giro A: sem leitura completa do CDI do Banco Central nesta data de corte');
   await expect(note).toContainText('os juros por mês de Leasing C');
   await expect(note.getByRole('listitem').filter({hasText:'completar o contrato de Linha B'}).getByRole('link',{name:'Completar o registro'})).toHaveAttribute('href',new RegExp(`data-quality.html\\?entidade=${ENT}`));
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);

@@ -205,7 +205,7 @@ test('juros que faltam em CDI ou IPCA: índice não lido e contrato incompleto s
   state.bcb = 'unavailable';
   const unread = (await run(INPUT)).data;
   assert.deepEqual(unread.coverage.interest_gaps.map((row) => row.reason), ['not_read', 'not_read']);
-  assert.deepEqual(tasks(unread), [`os juros por mês de ${unread.coverage.without_interest.join(', ')}: o CDI do Banco Central não pôde ser lido agora`]);
+  assert.deepEqual(tasks(unread), [`os juros por mês de ${unread.coverage.without_interest.join(', ')}: sem leitura completa do CDI do Banco Central nesta data de corte`]);
   setup();
   state.bcb = 'unavailable';
   assert.equal((await run({ ...INPUT, other_interest_monthly_brl: 8000 })).data.position.status, 'computed_from_declared_premises', 'o valor da pessoa continua resolvendo');
