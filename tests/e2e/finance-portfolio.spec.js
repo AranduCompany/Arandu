@@ -200,7 +200,7 @@ for (const linkFails of [false, true]) {
     await expect(value('ends_on')).toHaveValue('2027-01-31');
     await value('renewal_notice_days').fill('30');
     await form.getByRole('button', { name: 'Preencher os termos com estas condições' }).click();
-    await expect(value('spread_pct_year')).toHaveValue('2.9');
+    await expect(value('spread_pct_year')).toHaveValue('2,9');
     await expect(value('contract_number')).toHaveValue('DIST-001');
     // O que a carteira não sabe fica para quem lê o contrato, com opções por extenso e datas como se escreve.
     await expect(value('di_percentage')).toHaveValue('');
@@ -262,7 +262,7 @@ test('cronograma prefixado: a prestação fixa pede a taxa mensal, que não é g
   await expect(dialog.getByRole('alert')).toContainText('informe a taxa mensal do contrato');
   await rate.fill('1');
   await dialog.getByRole('button', { name: 'Preencher parcelas' }).click();
-  await expect(dialog.getByLabel('Principal da parcela').first()).toHaveValue('497.51');
+  await expect(dialog.getByLabel('Principal da parcela').first()).toHaveValue('497,51');
   await dialog.getByRole('button', { name: 'Registrar cronograma' }).click();
   await expect.poll(() => calls.find((c) => c.path === 'facility-schedule' && c.method === 'POST')?.body).toEqual({ facility_id: FACILITY, expected_version: 0,
     items: [{ due_on: '2027-01-15', principal_amount: 497.51 }, { due_on: '2027-02-15', principal_amount: 502.49 }] });
@@ -306,6 +306,36 @@ test('registrar operação exige instituição e envia allowlist', async ({ page
   await page.locator('#facility-form select[name="indexer"]').selectOption('pre');
   await page.getByRole('button', { name: 'Registrar', exact: true }).click();
   await expect.poll(() => calls.find((call) => call.path === 'facilities')?.body).toMatchObject({ organization_id: ORG, name: 'CCB capital de giro', provider_id: PROVIDER, principal_amount: '5000000', indexer: 'pre', currency: 'BRL' });
+});
+
+test('valor digitado como se escreve: "1.500.000,00" chega como um milhão e meio; o que não dá para ler não é enviado', async ({ page }) => {
+  await mockSession(page);
+  await page.goto('/finance/portfolio.html');
+  await page.getByRole('button', { name: 'Registrar operação' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.locator('[name=name]').fill('Capital de giro 2026');
+  await dialog.locator('[name=kind]').selectOption({ index: 1 });
+  await dialog.locator('[name=provider_id]').selectOption(PROVIDER);
+  // Tecla por tecla: no campo numérico do navegador isto virava 1,5 e 400, sem aviso.
+  const principal = dialog.locator('[name=principal_amount]'), limit = dialog.locator('[name=approved_limit]');
+  await principal.pressSequentially('1.500.000,00');
+  await limit.pressSequentially('400.000');
+  // No navegador em inglês dos testes, o campo numérico transformava esta taxa em 145.
+  await dialog.locator('[name=rate_pct_year]').pressSequentially('1,45');
+  await expect(dialog.getByText('= 1.500.000,00')).toBeVisible();
+  await expect(dialog.getByText('= 400.000,00')).toBeVisible();
+  let sent = 0;
+  page.on('request', (r) => { if (r.url().includes('/facilities') && r.method() === 'POST') sent += 1; });
+  await principal.fill('1.50.000');
+  await dialog.getByRole('button', { name: 'Registrar', exact: true }).click();
+  await expect(dialog.getByText('Escreva o valor em números, como 1.500.000,00.')).toBeVisible();
+  await expect(principal).toBeFocused();
+  expect(sent).toBe(0);
+  await principal.fill('1.500.000,00');
+  await expect(dialog.getByText('Escreva o valor em números, como 1.500.000,00.')).toBeHidden();
+  const request = page.waitForRequest((r) => r.url().includes('/facilities') && r.method() === 'POST');
+  await dialog.getByRole('button', { name: 'Registrar', exact: true }).click();
+  expect((await request).postDataJSON()).toMatchObject({ principal_amount: '1500000', approved_limit: '400000', rate_pct_year: '1.45' });
 });
 
 test('relacionamento com provedor: fatos, neutralidade e avaliação do cliente', async ({ page }) => {

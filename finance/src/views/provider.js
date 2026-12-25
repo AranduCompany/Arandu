@@ -4,7 +4,7 @@
 
 import { PRODUCTS, PRODUCT_IDS } from '../../../lib/finance/product-fields.mjs';
 import { greeting, el, icon, formatDate, formatDateTime, relativeDays, daysUntil, productLabel, demandHeadline, fieldValue, PROPOSAL_STATUS, timeAgo, textSpan, textStrong } from '../core.js';
-import { card, pill, tag, button, linkButton, emptyState, errorState, loading, definitionList, toast, confirmDialog, field, catalogControl, saveIndicator, onSubmit, mutedText } from '../ui.js';
+import { card, pill, tag, button, linkButton, emptyState, errorState, loading, definitionList, toast, confirmDialog, field, catalogControl, formValues, saveIndicator, onSubmit, mutedText } from '../ui.js';
 import { collaboration } from './shared/collaboration.js';
 import { revisionDiff } from './shared/terms.js';
 import { institutionRoundsPanel } from './negotiation-rounds.js';
@@ -335,7 +335,7 @@ export async function providerProposal(ctx) {
 
   const required = spec.proposalFields.filter((item) => item.required);
   const values = () => {
-    const entries = Object.fromEntries(new FormData(form));
+    const entries = formValues(form);
     delete entries.__note;
     for (const [key, value] of Object.entries(entries)) if (value === '') delete entries[key];
     return entries;
@@ -420,7 +420,7 @@ export async function providerProposal(ctx) {
     for (const item of required) {
       if (terms[item.key] === undefined) { wraps.get(item.key)?.setError('Obrigatório para enviar.'); firstInvalid ||= form.elements.namedItem(item.key); }
     }
-    for (const control of form.querySelectorAll('input[type=number]')) if (control.value !== '' && !control.checkValidity()) { wraps.get(control.name)?.setError(control.validationMessage); firstInvalid ||= control; }
+    for (const control of form.querySelectorAll('input[type=number], [data-typed]')) if (control.value !== '' && !control.checkValidity()) { wraps.get(control.name)?.setError(control.validationMessage); firstInvalid ||= control; }
     if (firstInvalid) { firstInvalid.closest('details')?.setAttribute('open', ''); firstInvalid.focus(); toast('Preencha os campos obrigatórios antes de enviar.', 'error'); return; }
     clearTimeout(timer);
     if (dirty) await save();

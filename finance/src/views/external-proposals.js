@@ -240,8 +240,8 @@ function editor(ctx, rfq, { record = null, onSaved }) {
   }).catch(() => { documentHint.textContent = 'Não foi possível listar documentos. Você pode registrar sem anexo.'; });
   const termControls = specs.map((spec) => {
     const control = catalogControl(spec, record?.terms?.[spec.key] ?? null);
-    // Sem leitura "= R$ …": o valor está na moeda declarada, que pode não ser real.
-    delete control.dataset.readout;
+    // Leitura só com o número, sem "R$": o valor está na moeda declarada, que pode não ser real.
+    if (control.dataset.readout) control.dataset.readout = 'amount';
     return { spec, control, node: field({ label: spec.label.replace('(R$)', '(na moeda do material)'), control, optionalLabel: true }) };
   });
   const reason = el('textarea', { name: 'correction_reason', rows: '2', maxlength: '1000', minlength: '10' });

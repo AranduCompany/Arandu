@@ -1,5 +1,6 @@
 import { el, money, plural } from '../../core.js';
-import { button, field } from '../../ui.js';
+import { button, field, moneyControl } from '../../ui.js';
+import { moneyInput, moneyShown } from '../../../../lib/finance/money-input.mjs';
 import { projectStructuredFunding } from '../../../../lib/finance/structured-funding-plan.mjs';
 import { compareStructuredRefinancing } from '../../../../lib/finance/structured-refinancing.mjs';
 import { compareStructuredScenarioVersions, createStructuredScenario, reviseStructuredScenario, readStructuredScenario } from '../../../../lib/finance/structured-scenario.mjs';
@@ -14,7 +15,7 @@ export function structuredSimulator(ctx) {
   const notes = el('textarea', { class: 'input', rows: '2' });
   const portableResult = el('p', { class: 'small muted', 'aria-live': 'polite' });
   const input = (key, label, value = '') => {
-    const control = el('input', { class: 'input', value, inputmode: 'decimal' }); controls[key] = control;
+    const control = label.includes('(R$)') ? moneyControl({ class: 'input', value, readout: 'money' }) : el('input', { class: 'input', value, inputmode: 'decimal' }); controls[key] = control;
     return field({ label, control });
   };
   const system = el('select', { class: 'input' }, [['price', 'PRICE'], ['sac', 'SAC'], ['custom', 'Personalizada']].map(([value, text]) => el('option', { value, text })));
@@ -26,7 +27,7 @@ export function structuredSimulator(ctx) {
   const number = value => value.trim() ? Number(value.replace(',', '.')) : NaN;
   const parse = node => node.value.trim() ? node.value.trim().split(/\r?\n/).map(line => {
     const parts = line.split('='); if (parts.length !== 2) throw Error('Use uma linha por evento: período=valor.');
-    return { period: number(parts[0]), amount: number(parts[1]) };
+    return { period: number(parts[0]), amount: moneyInput(parts[1]) };
   }) : [];
   const run = (restored) => {
     refiResult.replaceChildren();
@@ -72,7 +73,7 @@ export function structuredSimulator(ctx) {
       controls.term.value = String(value.termMonths); controls.grace.value = String(value.graceMonths || 0); system.value = value.system;
       const costs = value.costs || [];
       for (const payment of ['upfront', 'financed']) controls[payment].value = String(costs.filter(c => c.payment === payment).reduce((sum, c) => sum + Math.round(c.amount * 100), 0) / 100);
-      const lines = entries => entries.map(e => `${e.period}=${e.amount}`).join('\n');
+      const lines = entries => entries.map(e => `${e.period}=${moneyShown(e.amount)}`).join('\n');
       controls.costs.value = lines(costs.filter(c => c.payment === 'periodic'));
       controls.amortizations.value = lines(value.amortizations || []); controls.extras.value = lines(value.extras || []);
     notes.value = version.assumptions;
@@ -222,7 +223,7 @@ export function structuredSimulator(ctx) {
     imported.addEventListener('change', () => { selection = null; savedVersions = []; savedDocument = null; });
   }
   const refi = {}, refiResult = el('div', { class: 'stack', 'aria-live': 'polite' });
-  const refiField = (key, label, value = '') => { const control = el('input', { class: 'input', value, inputmode: 'decimal' }); refi[key] = control; control.addEventListener('input', () => refiResult.replaceChildren()); return field({ label, control }); };
+  const refiField = (key, label, value = '') => { const control = label.includes('(R$)') ? moneyControl({ class: 'input', value, readout: 'money' }) : el('input', { class: 'input', value, inputmode: 'decimal' }); refi[key] = control; control.addEventListener('input', () => refiResult.replaceChildren()); return field({ label, control }); };
   const refiSystem = el('select', { class: 'input' }, ['price', 'sac'].map(value => el('option', { value, text: value.toUpperCase() })));
   refiSystem.addEventListener('change', () => refiResult.replaceChildren());
   const compareRefinancing = () => {

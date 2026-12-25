@@ -192,7 +192,7 @@ test('cenário da organização é retomado após recarregar o Financial Lab', a
   panel = await openLab();
   await expect(panel.getByLabel('Cenário salvo', { exact: true })).toHaveValue(scenario.id);
   await panel.getByRole('button', { name: 'Abrir cenário salvo' }).click();
-  await expect(principal()).toHaveValue('100.01');
+  await expect(principal()).toHaveValue('100,01');
   await expect(panel.getByText(/Dívida inicial R\$\s100,01/)).toBeVisible();
 });
 

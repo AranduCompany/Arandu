@@ -43,7 +43,7 @@ test('parcela vencida sem lançamento: o formulário já vem com ela, e o que a 
   await expect(section(page)).toContainText('Novembro de 2026: parcela de R$ 80.000,00 vencida, sem pagamento lançado.');
   await section(page).getByRole('button', { name: 'Registrar pagamento de novembro de 2026' }).click();
   await expect(form(page).getByLabel('Data do pagamento')).toHaveValue('2026-11-15');
-  await expect(form(page).getByLabel('Principal')).toHaveValue('80000.00');
+  await expect(form(page).getByLabel('Principal')).toHaveValue('80000,00');
   await form(page).getByLabel('Juros').fill('8750.25');
   await expect(form(page).getByText('Valores pagos em BRL')).toBeVisible();
   await expect(form(page).locator('.pay-total')).toContainText('R$ 88.750,25');

@@ -58,7 +58,7 @@ test('arquivo misto: colunas, mapeamento, prévia por linha, seleção, confirma
   await expect(dialog.locator('[data-field="observed_amount"]')).toHaveValue('Valor');
   await dialog.getByRole('button', { name: 'Gerar prévia' }).click();
   const preview = calls.find((c) => c.path === 'fee-imports/preview').body;
-  expect(preview).toMatchObject({ organization_id: ORG, contract_id: C1, delimiter: ';', source_reference: 'Extrato Atlas setembro 2026', file: { name: 'tarifas.csv', format: 'csv' },
+  expect(preview).toMatchObject({ organization_id: ORG, contract_id: C1, delimiter: ';', number_format: 'pt-BR', source_reference: 'Extrato Atlas setembro 2026', file: { name: 'tarifas.csv', format: 'csv' },
     mapping: { source_object_id: 'ID', service: 'Serviço', charging_unit: 'Unidade', currency: 'Moeda', period_start: 'Início', period_end: 'Fim', observed_amount: 'Valor' } });
   expect(Buffer.from(preview.file.content_base64, 'base64').toString()).toBe(CSV);
   expect(preview.mapping).not.toHaveProperty('volume');

@@ -24,6 +24,10 @@ assert.throws(()=>xlsxRows(zip('xl/worksheets/sheet1.xml','<row r="1"><c r="A1">
 const inspectionSheet=zip('xl/worksheets/sheet1.xml','<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>ID</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>private-value</t></is></c></row></sheetData></worksheet>');
 assert.deepEqual(inspectFeeImport({bytes:inspectionSheet,format:'xlsx'}).columns,['ID']);
 assert(!JSON.stringify(inspectFeeImport({bytes:inspectionSheet,format:'xlsx'})).includes('private-value'));
+// Planilha: "1.500" pode ser mil e quinhentos em texto; a linha fica inválida em vez de entrar como 1,5.
+const cells=values=>values.map((value,i)=>`<c r="${String.fromCharCode(65+i)}ROW" t="inlineStr"><is><t>${value}</t></is></c>`).join('');
+const amountSheet=amount=>zip('xl/worksheets/sheet1.xml',`<worksheet><sheetData>${[columns,['id-1','TED','per_transaction','BRL','2026-09-01','2026-09-30',amount]].map((row,i)=>`<row r="${i+1}">${cells(row).replaceAll('ROW',String(i+1))}</row>`).join('')}</sheetData></worksheet>`);
+for(const [amount,state] of [['1.500','invalid'],['1500.5','valid'],['1.5','valid'],['0.125','invalid']]){const read=feeImportPreview({...input,bytes:amountSheet(amount),format:'xlsx',mapping:Object.fromEntries(columns.map(key=>[key,key]))}).rows[0];assert.equal(read.state,state,amount);if(amount==='1.500')assert.deepEqual([read.values.observed_amount,read.errors[0].code],['1.500','invalid_number']);}
 for(const bytes of ['a,a\n1,2','a,\n1,2','a\n"unterminated'])assert.throws(()=>inspectFeeImport({bytes:Buffer.from(bytes),format:'csv'}));
 assert.throws(()=>inspectFeeImport({bytes:zip('xl/worksheets/sheet1.xml','<row r="1"><c r="A1"><f>1+1</f><v>2</v></c></row>'),format:'xlsx'}));
 const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;

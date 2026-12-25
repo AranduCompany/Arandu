@@ -72,7 +72,11 @@ import { passportEvidence } from '../lib/api/passport-evidence.mjs';
   assert.deepEqual(validatePassportValue('receita_anual', '182000000'), { ok: true, value: '182000000' });
   assert.deepEqual(validatePassportValue('antecipacao_atual', '1,45'), { ok: true, value: '1.45' });
   assert.equal(validatePassportValue('receita_anual', 'R$ 182 milhões').ok, false, 'texto livre em campo monetário');
-  assert.equal(validatePassportValue('receita_anual', '182.000.000').ok, false, 'separador de milhar ambíguo');
+  // Lido como se escreve: "400.000" era gravado como 400 e "12.000" colaboradores como 12.
+  for (const [text, value] of [['182.000.000', '182000000'], ['400.000', '400000'], ['1.500.000,50', '1500000.5'], ['400000,50', '400000.5']]) assert.deepEqual(validatePassportValue('receita_anual', text), { ok: true, value });
+  for (const text of ['1.82.000', '400,125', '-1.000', 'um milhão']) assert.equal(validatePassportValue('receita_anual', text).ok, false, text);
+  assert.deepEqual(validatePassportValue('colaboradores', '12.000'), { ok: true, value: '12000' });
+  assert.equal(validatePassportValue('colaboradores', '12,5').ok, false, 'pessoa não se divide');
   assert.equal(validatePassportValue('receita_anual', '-1').ok, false);
   assert.equal(validatePassportValue('colaboradores', '10.5').ok, false, 'inteiro');
   assert.equal(validatePassportValue('porte', 'gigante').ok, false, 'enum');

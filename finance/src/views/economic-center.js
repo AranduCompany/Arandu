@@ -31,6 +31,7 @@ import { openRecord } from './record-panel.js';
 import { memberName } from './shared/people.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { economicFirstSteps, economicFirstStepsProgress } from '../../../lib/finance/economic-first-steps.mjs';
+import { moneyInput } from '../../../lib/finance/money-input.mjs';
 
 // Trabalhos completos: o agente planeja (plan_investigation), executa as etapas com cobertura e declara as lacunas.
 const JOBS = JOURNEYS.map((j) => j.text);
@@ -194,7 +195,7 @@ export async function economicCenter(ctx) {
     const system = el('select', { class: 'input', name: 'system' }, PREMISE_SYSTEMS.map(({ value, label }) => el('option', { value, text: label })));
     const src = el('input', { class: 'input', type: 'text', name: 'source', maxlength: '200', placeholder: 'De onde vem esta premissa' });
     const holidays = el('input', { class: 'input', type: 'text', name: 'holidays', value: 'nenhum' });
-    const threshold = el('input', { class: 'input', type: 'text', name: 'threshold', inputmode: 'decimal', placeholder: 'Ex.: 50000,00' });
+    const threshold = el('input', { class: 'input', type: 'text', name: 'threshold', inputmode: 'decimal', placeholder: 'Ex.: 50.000,00' });
     const thresholdSource = el('input', { class: 'input', type: 'text', name: 'threshold_source', maxlength: '200', placeholder: 'Política que define o limiar' });
     const message = el('p', { class: 'field-error', role: 'alert', hidden: true });
     const form = el('form', { class: 'eco-premises', novalidate: 'novalidate' }, [
@@ -219,9 +220,9 @@ export async function economicCenter(ctx) {
       event.preventDefault();
       const parsed = premiseFromForm({ startDate: start.value, termMonths: term.value, system: system.value, source: src.value, holidays: holidays.value });
       const errors = parsed.ok ? [] : [...parsed.errors];
-      const amount = threshold.value.trim().replace(/\./g, '').replace(',', '.');
-      if (amount && (!/^\d{1,15}(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0)) errors.push('Limiar: valor positivo em reais.');
-      if (amount && thresholdSource.value.trim().length < 3) errors.push('Fonte do limiar: descreva a política que o define.');
+      const amount = threshold.value.trim() ? moneyInput(threshold.value) : null;
+      if (amount !== null && !(amount > 0 && amount < 1e15)) errors.push('Limiar: valor positivo em reais, como 50.000,00.');
+      if (amount !== null && thresholdSource.value.trim().length < 3) errors.push('Fonte do limiar: descreva a política que o define.');
       if (errors.length) { message.textContent = errors.join(' '); message.hidden = false; return; }
       message.hidden = true;
       try {
@@ -232,7 +233,7 @@ export async function economicCenter(ctx) {
         const premises = Object.fromEntries(pending.map((id) => [id, parsed.premise]));
         // O calendário declarado também vale para a janela do CDI: sem ele, um feriado na janela deixa a linha de base incompleta.
         const calendar = parsed.premise?.holidays && parsed.premise.holidays !== 'nenhum' ? { holidays: parsed.premise.holidays } : {};
-        declared = { ...(Object.keys(premises).length ? { premises } : {}), ...calendar, ...(amount ? { threshold_amount: Number(amount).toFixed(2), threshold_source: thresholdSource.value.trim() } : {}) };
+        declared = { ...(Object.keys(premises).length ? { premises } : {}), ...calendar, ...(amount !== null ? { threshold_amount: amount.toFixed(2), threshold_source: thresholdSource.value.trim() } : {}) };
         toast(pending.length ? `Premissas aplicadas a ${plural(pending.length, 'exposição', 'exposições')} em CDI.` : 'Nenhuma exposição precisa de premissa de cronograma.', 'success');
       } catch (error) { message.textContent = 'Não foi possível consultar as exposições. Nada foi aplicado.'; message.hidden = false; }
     });

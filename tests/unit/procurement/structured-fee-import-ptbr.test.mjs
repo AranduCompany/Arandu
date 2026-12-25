@@ -26,6 +26,8 @@ for (const value of ['12.34', '1,234.56', '1 234,56', 'R$ 10,00', '0,000001', '-
     const parsed = preview(value, { number_format: 'pt-BR' });
     assert.equal(parsed.rows[0].state, 'invalid');
     assert.equal(parsed.rows[0].values.observed_amount, value);
+    assert.deepEqual(parsed.rows[0].errors.map(error => [error.column, error.code]), [['observed_amount', 'invalid_number']]);
+    assert.match(parsed.rows[0].errors[0].suggestion, /1\.234,56/);
   });
 }
 
