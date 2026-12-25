@@ -17,17 +17,20 @@ const ABSENT = { cdi: 'juros (nenhuma operação em CDI)', ipca: 'inflação (ne
 /** @param {object|null} factors o que está registrado; null = ainda não consultado (mostra todos os fatores). */
 export function combinedForm(factors) {
   const has = (key) => { const value = factors?.[key]; return value === null || value === undefined ? true : Array.isArray(value) ? value.length > 0 : value > 0; };
+  // Fator que só as outras empresas têm: entra no formulário por causa do covenant do grupo.
+  const elsewhere = (key) => !has(key) && factors?.group?.[key] > 0;
+  const asked = (key) => has(key) || elsewhere(key);
   const controls = {};
   const add = (name, label, control, extra = {}) => { controls[name] = control; return field({ label, control, optionalLabel: false, ...extra }); };
   const alternatives = Array.from({ length: COMBINED_MAX_ALTERNATIVES }, (_, i) => {
     const key = (name) => `alternatives.${i}.${name}`;
     const nodes = [
       add(key('label'), 'Nome do cenário', input(key('label'))),
-      has('cdi') && add(key('shock_pp'), 'Choque no CDI (p.p.)', input(key('shock_pp'))),
-      has('cdi') && add(key('cdi_pct'), 'ou nível do CDI (% a.a.)', input(key('cdi_pct'))),
+      asked('cdi') && add(key('shock_pp'), 'Choque no CDI (p.p.)', input(key('shock_pp'))),
+      asked('cdi') && add(key('cdi_pct'), 'ou nível do CDI (% a.a.)', input(key('cdi_pct'))),
       has('ipca') && add(key('ipca_annual_pct'), 'IPCA anual (%)', input(key('ipca_annual_pct'))),
-      has('usd') && add(key('rate'), 'Dólar (R$ por US$)', input(key('rate'))),
-      has('usd') && add(key('shock_pct'), 'ou variação do dólar (%)', input(key('shock_pct'))),
+      asked('usd') && add(key('rate'), 'Dólar (R$ por US$)', input(key('rate'))),
+      asked('usd') && add(key('shock_pct'), 'ou variação do dólar (%)', input(key('shock_pct'))),
       has('covenants') && add(key('ebitda_pct'), 'Variação do EBITDA (%)', input(key('ebitda_pct')))
     ].filter(Boolean);
     controls[key('label')].value = `Alternativa ${i + 1}`;
@@ -44,9 +47,10 @@ export function combinedForm(factors) {
     add('covenant.ebitda_brl', 'EBITDA declarado (R$)', input('covenant.ebitda_brl')),
     add('covenant.denominator_brl', 'Denominador declarado (R$)', input('covenant.denominator_brl')),
     add('covenant.denominator_months', 'Período da despesa', select('covenant.denominator_months', Object.entries(COVERAGE_PERIODS)), { hint: 'Só para covenant de juros. Leva o CDI do cenário ao índice.' })]) : null;
-  const left = Object.keys(ABSENT).filter((key) => !has(key));
+  const left = Object.keys(ABSENT).filter((key) => !asked(key));
+  const borrowed = ['cdi', 'usd'].filter(elsewhere).map((key) => ({ cdi: 'em CDI', usd: 'em dólar' })[key]).join(' nem ');
   return {
-    nodes: [base, ...alternatives, covenant, left.length ? el('p', { class: 'muted impact-wide', text: `Fora deste cenário, por falta de registro: ${left.map((key) => ABSENT[key]).join('; ')}.` }) : null].filter(Boolean),
+    nodes: [base, borrowed ? el('p', { class: 'muted impact-wide', text: `Esta empresa não tem operação ${borrowed}. O campo entra só no covenant do grupo, que soma as outras empresas.` }) : null, ...alternatives, covenant, left.length ? el('p', { class: 'muted impact-wide', text: `Fora deste cenário, por falta de registro: ${left.map((key) => ABSENT[key]).join('; ')}.` }) : null].filter(Boolean),
     /** { args } para a rota combinada ou { errors } em texto. */
     read() {
       const scenario = { alternatives: Array.from({ length: COMBINED_MAX_ALTERNATIVES }, () => ({})) };
@@ -88,6 +92,23 @@ export function scenarioCell(cell) {
   return textSpan(cell.kind === 'base' ? brl(cell.value) : signed(cell.value));
 }
 
+const outside = (count) => `${count} ${count === 1 ? 'operação ficou' : 'operações ficaram'} fora`;
+
+/** De onde vem a variação somada no covenant do grupo, empresa por empresa. */
+function companyTable(row, scenarios) {
+  const heads = scenarios.slice(1).map((label) => `${label} (variação)`);
+  const title = row.denominator_kind === 'debt' ? 'Variação da dívida por empresa' : 'Variação da despesa por empresa';
+  return el('details', { class: 'eco-details' }, [el('summary', { text: `${row.title}: ${title.toLowerCase()}` }),
+    el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact', 'aria-label': title }, [
+      el('thead', {}, el('tr', {}, [el('th', { scope: 'col', text: 'Empresa' }), ...heads.map((text) => el('th', { scope: 'col', class: 'num', text }))])),
+      el('tbody', {}, row.companies.map((company) => el('tr', {}, [
+        el('td', { class: 'cell-primary' }, [company.id ? el('a', { href: `/finance/economic-impact.html?entidade=${encodeURIComponent(company.id)}`, text: company.name }) : textSpan(company.name), ...(company.partial ? [el('br'), el('small', { class: 'muted', text: outside(company.partial) })] : [])]),
+        ...heads.map((head, index) => el('td', { class: 'num', 'data-label': head, text: company.added ? signed(company.added[index + 1]) : 'Não calculado' }))])))
+    ])),
+    row.unassigned ? el('p', { class: 'muted small', text: `${outside(row.unassigned)}: sem empresa definida no cadastro, ou de empresa que não foi lida.` }) : null
+  ].filter(Boolean));
+}
+
 function summaryTable({ scenarios, rows, notes = [] }) {
   const heads = scenarios.map((label, index) => (index === 0 ? `${label} (valor)` : `${label} (variação)`));
   return el('section', { class: 'eco-block' }, [
@@ -112,10 +133,13 @@ function summaryTable({ scenarios, rows, notes = [] }) {
 export function renderCombined(result) {
   const failed = result.steps.filter((step) => step.status !== 'calculated');
   const done = result.steps.filter((step) => step.status === 'calculated');
+  // Quando nenhum canal pôde ser calculado, o motor diz o motivo de cada um.
+  const why = (step) => (step.reason === 'no_calculable_channel' && step.coverage_gaps.length ? (step.coverage_gaps.length === 1 ? step.coverage_gaps[0].replace(/^(?:CDI|IPCA): /, '') : step.coverage_gaps.map(gapText).join(' ')) : scenarioRefusalText(step.reason));
   const name = (step) => COMBINED_STEPS[step.step]?.label ?? 'Fator';
   return [
-    ...failed.map((step) => el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan(`${name(step)}: ${scenarioRefusalText(step.reason)}`)])),
+    ...failed.map((step) => el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan(`${name(step)}: ${why(step)}`)])),
     result.summary.rows.length ? summaryTable(result.summary) : null,
+    ...result.summary.rows.filter((row) => row.companies).map((row) => companyTable(row, result.summary.scenarios)),
     ...done.map((step) => el('details', { class: 'eco-details' }, [
       el('summary', { text: `${name(step)}: como foi calculado` }), ...step.blocks.map(renderBlock),
       step.coverage_gaps.length ? el('ul', { class: 'impact-list', role: 'list', 'aria-label': 'O que ficou fora' }, step.coverage_gaps.map((gap) => el('li', { text: gapText(gap) }))) : null,

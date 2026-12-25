@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { channelByHorizon, commonWindow, effectByHorizon, serviceByMonth } from '../../../lib/finance/multifactor-window.mjs';
-import { covenantFactors, interestWindows } from '../../../lib/finance/covenant-scenario-factors.mjs';
+import { covenantFactors, groupCovenantFactors, interestWindows } from '../../../lib/finance/covenant-scenario-factors.mjs';
 import { combinedCalls, combinedShapeValid, combinedSummary, COMBINED_NOTE_COPY, COMBINED_ROW_COPY, covenantAllNature } from '../../../lib/finance/economic-combined-scenario.mjs';
 
 const months = (values, from = '2027-01') => serviceByMonth(values.map((cents, i) => {
@@ -148,4 +148,18 @@ test('janelas de juros: soma o que vence em cada período, contra a base, e cont
   assert.equal(out.incomplete, 2);
   assert.deepEqual(out.windows.map((w) => [w.months, w.through, w.at_maturity, w.deltas]), [[3, '2027-03-25', 1, ['0.00', '2.50']], [6, '2027-06-25', 1, ['0.00', '5.00']], [12, '2027-12-25', 1, ['0.00', '7.50']]]);
   assert.equal(interestWindows({ asOf: '2026-12-25', readings: [reading('10.00'), { maturities: null }] }), null);
+});
+
+test('covenant do grupo: soma as empresas, conta o que faltou e só conclui quando a falta não muda a situação', () => {
+  const varied = { fx: true, cdi: false, ipca: false }, shocks = [0, 0];
+  const group = (parts, missing = 0, threshold = '3') => groupCovenantFactors({ shocks, varied, missing, parts, ebitda: { ...DEBT, covenant: { ...DEBT.covenant, threshold, group_level: true } } });
+  const [a, b] = [{ name: 'A', operations: 1, fx: D(['0.00', '1000000.00']) }, { name: 'B', operations: 2, fx: D(['0.00', '2000000.00']) }];
+  const both = group([a, b]), alone = covenantFactors({ shocks, ebitda: DEBT, fx: D(['0.00', '3000000.00']) });
+  assert.deepEqual(both.cells, alone.cells, 'duas empresas dão o mesmo que uma só com a soma');
+  assert.deepEqual([both.partial, both.group, both.companies.map((row) => row.added[1])], [0, false, ['1000000.00', '2000000.00']]);
+  // Falta operação: dentro do limite não se afirma; além do limite, a parte que falta só pioraria.
+  const short = [a, { name: 'B', operations: 2, fx: null }];
+  assert.deepEqual([group(short, 1, '9').partial, group(short, 1, '9').cells.map((cell) => cell.status)], [3, ['within', 'partial']]);
+  assert.equal(group(short, 1, '0.5').cells[1].status, 'beyond');
+  assert.equal(group([{ name: 'B', operations: 2, fx: null }]), null, 'sem nenhuma empresa calculada não há conta do grupo');
 });

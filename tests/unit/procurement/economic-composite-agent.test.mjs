@@ -105,7 +105,7 @@ test('covenant do grupo: a conta vem parcial, e a lacuna diz por quê', async ()
   h.reset(); addUsd(); clause(DEBT, null, 'le', '4', true);
   const { result } = await compose(debtInput(), DEBT_TEXT);
   assert.deepEqual(result.data.covenant_all_factors.cells.map((c) => c.status), ['within', 'partial']);
-  assert.ok(result.coverage_gaps.some((g) => /covenant do grupo: só entram as operações desta empresa/.test(g)));
+  assert.ok(result.coverage_gaps.some((g) => /covenant do grupo: só entram as operações desta empresa\. O cenário combinado da página Cenários soma as outras empresas/.test(g)));
   assert.equal(result.coverage, 'partial');
 });
 
