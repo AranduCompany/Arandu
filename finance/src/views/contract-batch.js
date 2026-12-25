@@ -1,10 +1,11 @@
 // Contratos das operações em CDI, de uma vez: preencher, conferir e gravar. As regras do que entra estão em contract-batch.mjs; a
 // gravação usa as mesmas funções do registro de um contrato (registro e, depois, vínculo com a operação).
 import { el, formatDate, plural, percent, textSpan } from '../core.js';
-import { button, confirmDialog, drawer, emptyState, field, loading, mutedText, onSubmit, rateControl, sessionLink } from '../ui.js';
+import { button, emptyState, field, mutedText, onSubmit, rateControl } from '../ui.js';
 import { CALENDARS, contractFromOperation, operationsWithoutContract } from '../../../lib/finance/contract-batch.mjs';
 import { DI_CONVENTIONS, contractTermFields } from '../../../lib/finance/contract-terms.mjs';
 import { operationActionHref } from '../../../lib/finance/intent-actions.mjs';
+import { batchDrawer, batchItem, batchRunner, clearOnInput, definite, notSent, openItems, stopsBatch } from './batch-common.js';
 import { entityName } from './entities.js';
 import { alertBox, picker, showError } from './import-common.js';
 
@@ -20,8 +21,8 @@ const interest = ({ di_percentage: share, spread_pct_year: spread }) => (share =
 export function openContractBatch(ctx, entities, { facilities }) {
   const items = operationsWithoutContract(facilities, ctx.data.contracts || []).map(({ facility, existing }) => ({ facility, existing, state: null, key: null, material: null, contractId: null, sent: false, reason: null }));
   const area = el('div', { class: 'stack import-area', 'aria-live': 'polite' });
-  let dirty = false, wrote = false, saving = false;
-  const open = () => items.filter((item) => item.state === null || item.state === 'refused');
+  const flags = { dirty: false, wrote: false, saving: false };
+  const open = () => openItems(items);
 
   // Uma vez para todos: é o que costuma ser igual no mesmo grupo de contratos. Nada vem escolhido.
   const convention = picker([['', 'Escolha a convenção'], ...DI_CONVENTIONS.map((key) => [key, CONVENTION_LABELS[key] ?? key])]);
@@ -31,6 +32,8 @@ export function openContractBatch(ctx, entities, { facilities }) {
     convention: field({ label: 'Convenção de cálculo do DI', control: convention, required: true }), calendar: field({ label: 'Feriados do calendário DI', control: calendar, required: true }),
     notice: field({ label: 'Aviso prévio de todos (dias)', control: notice, optionalLabel: true, hint: 'Vale para o contrato que ficar sem valor próprio.' })
   };
+
+  clearOnInput(shared);
 
   function card(item) {
     const { facility, existing } = item;
@@ -43,18 +46,9 @@ export function openContractBatch(ctx, entities, { facilities }) {
     item.fields = Object.fromEntries(Object.entries(controls).map(([key, control]) => [key, field({ label: labels[key], control, required: key !== 'notice', optionalLabel: key === 'notice' })]));
     item.controls = controls;
     // Contrato que já existe e ninguém usa pode ser o desta operação: a escolha de registrar outro é da pessoa.
-    item.include = el('input', { type: 'checkbox', checked: !existing });
-    const body = el('div', { class: 'batch-fields' }, Object.values(item.fields));
-    const sync = () => { body.hidden = !item.include.checked; };
-    item.include.addEventListener('change', sync); sync();
-    return el('fieldset', { class: 'batch-item', dataset: { facility: facility.id } }, [
-      el('legend', { class: 'sr-only', text: facility.name }),
-      el('label', { class: 'check-row' }, [item.include, el('span', {}, [el('strong', { text: facility.name }),
-        el('span', { class: 'row-sub', text: [facility.provider_name, facility.source_reference, entities.rows.length ? entityName(entities, facility.legal_entity_id) : null].filter(Boolean).join(' · ') })])]),
-      existing ? el('p', { class: 'small' }, [textSpan(`${plural(existing, 'contrato desta instituição e empresa ainda não está ligado', 'contratos desta instituição e empresa ainda não estão ligados')} a nenhuma operação. Se um deles for o desta, `),
-        el('a', { href: ctx.href(operationActionHref('vincular-contrato', facility.id)), text: 'vincule em vez de registrar outro' }), textSpan('.')]) : null,
-      item.state === 'refused' ? el('p', { class: 'callout callout-warning compact', text: `Não registrado. ${item.reason ?? ''}`.trim() }) : null,
-      body].filter(Boolean));
+    return batchItem(item, { checked: !existing, sub: [facility.provider_name, facility.source_reference, entities.rows.length ? entityName(entities, facility.legal_entity_id) : null], body: el('div', { class: 'batch-fields' }, Object.values(item.fields)),
+      note: existing ? el('p', { class: 'small' }, [textSpan(`${plural(existing, 'contrato desta instituição e empresa ainda não está ligado', 'contratos desta instituição e empresa ainda não estão ligados')} a nenhuma operação. Se um deles for o desta, `),
+        el('a', { href: ctx.href(operationActionHref('vincular-contrato', facility.id)), text: 'vincule em vez de registrar outro' }), textSpan('.')]) : null });
   }
 
   // ------------------------------------------------------------ preencher
@@ -127,61 +121,32 @@ export function openContractBatch(ctx, entities, { facilities }) {
         item.sent = true;
         const out = await ctx.send('contract-import', { organization_id: org, ...item.material, request_key: item.key });
         if (!UUID.test(out?.id || '')) { item.state = 'unknown'; return null; }
-        item.contractId = out.id; wrote = true;
+        item.contractId = out.id; flags.wrote = true;
       }
       item.state = 'unlinked';
       await ctx.send('facilities', { organization_id: org, facility_id: item.facility.id, contract_id: item.contractId });
       Object.assign(item, { state: 'done', reason: null });
       return null;
     } catch (cause) {
-      const definite = cause.status >= 400 && cause.status < 500;
-      if (item.contractId) item.reason = definite ? cause.message : null;
+      if (item.contractId) item.reason = definite(cause) ? cause.message : null;
       // O recibo não pôde ser lido: a tentativa anterior continua sem resposta, com a mesma chave.
       else if (checking) item.state = 'unknown';
-      else if (cause.status === 401 || (cause.status === 0 && !cause.code)) Object.assign(item, { state: 'waiting', sent: false });
-      else if (definite) Object.assign(item, { state: 'refused', sent: false, key: null, material: null, reason: cause.message });
+      else if (notSent(cause)) Object.assign(item, { state: 'waiting', sent: false });
+      else if (definite(cause)) Object.assign(item, { state: 'refused', sent: false, key: null, material: null, reason: cause.message });
       else item.state = 'unknown';
-      // Sessão vencida ou sem conexão: insistir nas seguintes só repetiria a falha.
-      return cause.status === 401 || !cause.status ? cause : null;
+      return stopsBatch(cause);
     }
   }
-  async function run(chosen, first = true) {
-    if (saving) return;
-    if (first) for (const item of chosen) item.state = 'waiting';
-    const queue = chosen.filter((item) => !['done', 'refused'].includes(item.state));
-    let stop = null;
-    saving = true;
-    for (const [at, item] of queue.entries()) {
-      area.replaceChildren(loading(`Registrando ${at + 1} de ${queue.length}: ${item.facility.name}`));
-      stop = await saveOne(item);
-      if (stop) break;
-    }
-    saving = false; dirty = false;
-    stepResult(chosen, stop);
-  }
-  function stepResult(chosen, stop) {
-    const left = chosen.filter((item) => item.state !== 'done'), retry = left.filter((item) => item.state !== 'refused'), done = chosen.length - left.length;
-    const entity = [...new Set(chosen.map((item) => item.facility.legal_entity_id).filter(Boolean))];
-    const again = button('Continuar o que faltou', { variant: 'primary', iconName: 'refresh', onClick: () => run(chosen, false) });
-    area.replaceChildren(...[
-      el('div', { class: `callout callout-${left.length ? 'warning' : 'success'}`, role: 'status', text: `${done ? `${plural(done, 'contrato registrado e vinculado', 'contratos registrados e vinculados')}.` : 'Nenhum contrato vinculado ainda.'}${left.length ? ` ${plural(left.length, 'ficou pendente', 'ficaram pendentes')}.` : ''}` }),
-      stop && sessionLink(stop) ? el('p', { class: 'small' }, [textSpan('Sua sessão expirou. '), sessionLink(stop)]) : null,
-      left.length ? el('ul', { class: 'plain-list small' }, left.map((item) => el('li', { text: `${item.facility.name}: ${RESULT[item.state]}.${item.reason ? ` ${item.reason}` : ''}` }))) : null,
-      retry.some((item) => item.state === 'unknown') ? mutedText('Continuar confere primeiro o que o servidor já gravou. Nada é duplicado.') : null,
-      !left.length ? mutedText('A posição econômica já lê estes termos. Se ainda faltar algo, como o saldo na data, ela diz em cada operação.') : null,
-      el('div', { class: 'form-actions' }, [
-        left.some((item) => item.state === 'refused') ? button('Corrigir os recusados', { variant: 'ghost', onClick: () => { for (const item of left) if (item.state === 'refused') item.node = null; stepFill(); } }) : null,
-        retry.length ? again : null,
-        done && !retry.length && entity.length ? el('a', { class: 'btn btn-primary', href: ctx.href(`/finance/twin.html?entidade=${encodeURIComponent(entity[0])}#cdi`) }, el('span', { class: 'btn-label', text: 'Ver posição econômica' })) : null].filter(Boolean))
-    ].filter(Boolean));
-  }
+  const run = batchRunner({ area, flags, saveOne, onFix: () => stepFill(),
+    words: { done: (n) => `${plural(n, 'contrato registrado e vinculado', 'contratos registrados e vinculados')}.`, none: 'Nenhum contrato vinculado ainda.', state: RESULT,
+      complete: 'A posição econômica já lê estes termos. Se ainda faltar algo, como o saldo na data, ela diz em cada operação.' },
+    next: (chosen) => {
+      const entity = chosen.map((item) => item.facility.legal_entity_id).find(Boolean);
+      return entity ? el('a', { class: 'btn btn-primary', href: ctx.href(`/finance/twin.html?entidade=${encodeURIComponent(entity)}#cdi`) }, el('span', { class: 'btn-label', text: 'Ver posição econômica' })) : null;
+    } });
 
   if (items.length) stepFill();
   else area.replaceChildren(emptyState({ compact: true, title: 'Nenhuma operação em CDI sem contrato', text: 'Toda operação ativa em CDI deste recorte já está ligada a um contrato.' }));
-  form.addEventListener('input', () => { dirty = true; });
-  return drawer({
-    title: 'Registrar contratos das operações em CDI', subtitle: 'Os termos que o cálculo do CDI usa, contrato a contrato.', className: 'drawer-wide import-drawer', body: area,
-    confirmClose: () => (saving ? false : !dirty || confirmDialog({ title: 'Descartar o que foi preenchido?', description: 'Os contratos ainda não foram gravados.', confirmLabel: 'Descartar', tone: 'danger' })),
-    onClose: () => { if (wrote) ctx.reload(); }
-  });
+  form.addEventListener('input', () => { flags.dirty = true; error.hidden = true; });
+  return batchDrawer({ ctx, area, flags, title: 'Registrar contratos das operações em CDI', subtitle: 'Os termos que o cálculo do CDI usa, contrato a contrato.', unsaved: 'Os contratos ainda não foram gravados.' });
 }

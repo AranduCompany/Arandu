@@ -233,7 +233,7 @@ export function openFacilityImport(ctx, entities, { entity: focused = '' } = {})
       el('div', { class: 'form-actions' }, [
         button('Importar outra planilha', { variant: 'ghost', onClick: shell.restart }),
         ...(contracts ? [el('a', { class: 'btn btn-secondary', href: ctx.href(portfolioHref(entity.length === 1 ? entity[0] : null, 'registrar-contratos')) }, el('span', { class: 'btn-label', text: 'Registrar contratos do CDI' }))] : []),
-        el('a', { class: 'btn btn-secondary', href: ctx.href(portfolioHref(entity.length === 1 ? entity[0] : null, 'importar-cronogramas')) }, el('span', { class: 'btn-label', text: 'Importar cronogramas' })),
+        el('a', { class: 'btn btn-secondary', href: ctx.href(portfolioHref(entity.length === 1 ? entity[0] : null, 'registrar-cronogramas')) }, el('span', { class: 'btn-label', text: 'Registrar cronogramas' })),
         // Saldo novo só diz alguma coisa contra o anterior e o que foi pago entre os dois.
         ...(out.balances || out.updated ? [el('a', { class: 'btn btn-secondary', href: ctx.href('/finance/data-quality.html#saldos') }, el('span', { class: 'btn-label', text: 'Conferir saldos e pagamentos' }))] : []),
         ...(entity.length ? [el('a', { class: 'btn btn-primary', href: ctx.href(`/finance/twin.html?entidade=${encodeURIComponent(entity[0])}`) }, el('span', { class: 'btn-label', text: 'Ver posição econômica' }))] : [])]));

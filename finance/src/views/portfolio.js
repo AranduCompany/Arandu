@@ -8,6 +8,7 @@ import { button, card, linkButton, tag, tabs, menu, emptyState, errorState, load
 import { FACILITY_KINDS, GUARANTEE_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { filterCount, groupOperations, monthlyPrincipal, operationRows, visibleOperations, OPERATION_FILTERS, OPERATION_GROUPS } from '../../../lib/finance/portfolio-view.mjs';
 import { operationsWithoutContract } from '../../../lib/finance/contract-batch.mjs';
+import { operationsWithoutSchedule } from '../../../lib/finance/schedule-batch.mjs';
 import { requestedOperationAction } from '../../../lib/finance/intent-actions.mjs';
 import { SCHEDULE_COVERAGE } from '../../../lib/finance/schedule-import-fields.mjs';
 import { loadEntities, entityName, entityContextSelect, inContext, linkedEntity, selectedEntity } from './entities.js';
@@ -71,10 +72,12 @@ export async function portfolio(ctx) {
   // Contrato é registro de quem contrata; ligar a operação a ele é da carteira. O passo pede os dois.
   const contracts = manage && ctx.can('create_rfq');
   const registerContracts = () => ready.then(() => import('./contract-batch.js')).then((m) => m.openContractBatch(ctx, entities, { facilities: scoped(result.facilities) })).catch(toastError);
+  const registerSchedules = () => ready.then(() => import('./schedule-batch.js')).then((m) => m.openScheduleBatch(ctx, entities, { facilities: scoped(result.facilities), declared: result.debt_schedule?.items ?? [] })).catch(toastError);
   const guarantee = (row = null) => act((m) => m.guaranteeForm(ctx, entities, row, result, { entity: focus }))();
   const more = menu('Mais ações da carteira', [
     ...(manage ? [{ label: 'Importar planilha', icon: 'download', onClick: importSheet, attrs: { 'data-intent': 'importar-dividas' } },
       { label: 'Importar cronogramas', icon: 'download', onClick: importSchedules, attrs: { 'data-intent': 'importar-cronogramas' } },
+      { label: 'Registrar cronogramas', icon: 'calendar', onClick: registerSchedules, attrs: { 'data-intent': 'registrar-cronogramas' } },
       { label: 'Importar pagamentos', icon: 'download', onClick: importPayments, attrs: { 'data-intent': 'importar-pagamentos' } },
       ...(contracts ? [{ label: 'Registrar contratos do CDI', icon: 'briefcase', onClick: registerContracts, attrs: { 'data-intent': 'registrar-contratos' } }] : []),
       { label: 'Registrar garantia', icon: 'shield', onClick: () => guarantee() }] : []),
@@ -232,7 +235,8 @@ export async function portfolio(ctx) {
     const unavailable = declared.filter((item) => item.status !== 'available');
     const reason = (item) => (item.reasons ?? []).map((code) => SCHEDULE_COVERAGE[code]).filter(Boolean).join(' ') || 'Confira saldos e cronogramas registrados.';
     const settled = declared.filter((item) => item.outstanding === 0);
-    return paneCard('Principal declarado por mês', 'Saldos e cronogramas registrados, sem juros e encargos.', manage ? [button('Importar cronogramas', { size: 'sm', iconName: 'download', onClick: importSchedules })] : [], [
+    const loose = operationsWithoutSchedule([...byId.values()], declared).ready.length;
+    return paneCard('Principal declarado por mês', 'Saldos e cronogramas registrados, sem juros e encargos.', manage ? [loose ? button('Registrar cronogramas', { size: 'sm', iconName: 'calendar', onClick: registerSchedules }) : null, button('Importar cronogramas', { size: 'sm', iconName: 'download', onClick: importSchedules })].filter(Boolean) : [], [
       ...(months.length ? months.map((view) => el('section', { class: 'month-list', 'aria-label': `Principal por mês em ${view.currency}` }, [
         months.length > 1 ? el('h3', { text: view.currency }) : null, ...view.months.slice(0, MONTHS_SHOWN).map(monthRow(view.currency)),
         view.months.length > MONTHS_SHOWN ? el('details', { class: 'month-more' }, [el('summary', { text: `Mais ${plural(view.months.length - MONTHS_SHOWN, 'mês', 'meses')}, até ${monthName(view.months.at(-1).month)}` }), ...view.months.slice(MONTHS_SHOWN).map(monthRow(view.currency))]) : null].filter(Boolean)))
