@@ -97,6 +97,9 @@ test('combinado: juros, câmbio e EBITDA no mesmo quadro, com os mesmos números
   assert.equal(row('fx_balance').cells[1].value, '1000000.00');
   assert.equal(row('fx_principal').cells[1].value, '250000.00');
   assert.deepEqual([row('covenant').cells[0].value, row('covenant').cells[1].value, row('covenant').cells[1].status], ['2.5000', '3.1250', 'beyond']);
+  // US$ 1 milhão a R$ 6,00 acrescenta R$ 1 milhão à dívida declarada: 26 ÷ 8.
+  assert.deepEqual(row('covenant_all').cells.map((c) => [c.value, c.denominator, c.status]), [['2.5000', '25000000.00', 'within'], ['3.2500', '26000000.00', 'beyond']]);
+  assert.deepEqual([row('covenant_all').left_out, row('covenant_all').partial, row('covenant_all').group], [['cdi'], 0, false]);
   assert.ok(Number(row('service_cdi').cells[1].value) > 0);
   assert.equal(row('service_ipca'), undefined, 'inflação não pedida não vira linha');
   // Cada etapa devolve os argumentos que a investigação grava: refazer pela rota de um fator dá os mesmos blocos.
@@ -114,6 +117,25 @@ test('combinado: juros, câmbio e EBITDA no mesmo quadro, com os mesmos números
     assert.equal(cents(base.value) + cents(scenario.value), cents(agent(channel, nature, 'scenario')), id);
   }
   assert.equal(row('covenant').cells[1].value, agent('ebitda', 'covenant', 'scenario'));
+});
+
+test('combinado: CDI do cenário chega ao covenant de juros pela mesma janela da despesa, mesmo sem mudar o EBITDA', async () => {
+  h.state.obligations.push({ id: OBLIGATION, title: 'Cobertura de juros', kind: 'financial_covenant', status: 'active' });
+  h.state.covenants.push({ obligation_id: OBLIGATION, metric: 'EBITDA / Despesa financeira', operator: 'ge', threshold: '2.0000', unit: 'ratio', currency: null });
+  const covenant = { covenant_title: 'Cobertura de juros', form: 'ebitda_over_denominator', ebitda_brl: '10.000.000,00', denominator_brl: '4.000.000,00' };
+  const alternatives = [{ label: 'Alta', shock_pp: '2' }];
+  const out = await combined({ covenant: { ...covenant, denominator_months: '12' }, alternatives }, PREMISES);
+  const all = out.summary.rows.find((r) => r.id === 'covenant_all');
+  assert.deepEqual([out.summary.notes, out.summary.rows.some((r) => r.id === 'covenant'), all.window.months], [undefined, false, 12]);
+  const [base, high] = all.cells;
+  assert.deepEqual([base.value, base.denominator], ['2.5000', '4000000.00']);
+  // O acréscimo é o que o motor de CDI calculou para os juros dos contratos nos 12 meses, sem o principal.
+  const added = Number(high.denominator) - 4000000;
+  assert.ok(added > 0 && Number(high.value) < 2.5);
+  assert.equal(high.added, added.toFixed(2));
+  assert.equal(high.value, (10000000 / Number(high.denominator)).toFixed(4));
+  const asked = await combined({ covenant, alternatives }, PREMISES);
+  assert.deepEqual([asked.summary.notes, asked.summary.rows.map((r) => r.id)], [['period_missing'], ['service_cdi', 'covenant']]);
 });
 
 test('combinado: fator sem dado sai com motivo e não derruba os outros', async () => {

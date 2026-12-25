@@ -138,3 +138,27 @@ test('câmbio guardado sem a taxa oficial: mesma dívida em dólar é a mesma ba
   assert.equal(status(unread('Seis', '600.00'), fx()).base_status, 'rate_unread');
   assert.equal(status(unread('Seis', '600.00'), unread('Sete', '1400.00', '200.00')).base_status, 'different_records');
 });
+
+test('covenant com todos os fatores: guardado leva o EBITDA para a coluna do seu cenário, volta ao formulário e entra na comparação', () => {
+  const input = { alternatives: [{ label: 'Aperto', rate: '6', ebitda_pct: '-10' }, { label: 'Só dólar', shock_pct: '20' }],
+    covenant: { covenant_title: 'Dívida líquida / EBITDA', form: 'denominator_over_ebitda', ebitda_brl: '100', denominator_brl: '300', denominator_months: '12' } };
+  const [fxCall, ebitdaCall] = combinedCalls(input).calls;
+  const move = (delta) => ({ balance_translation: { brl: '500.00', delta_vs_base_brl: delta, operations: 1, operations_without_value: 0 }, principal_cash_translation: null });
+  const steps = (declared = '300.00') => [step(fxCall.tool, fxCall.args, { scenarios: [move('0.00'), move('60.00'), move('100.00')] }),
+    step(ebitdaCall.tool, ebitdaCall.args, { covenant: { title: 'Dívida líquida / EBITDA', metric: null, operator: 'le', threshold: '3.5', group_level: false }, form: { name: 'denominator_over_ebitda' }, premises: { ebitda: '100.00', denominator: declared },
+      base: { ratio: '3.0000', headroom: '-0.5', status: 'within_threshold' }, scenarios: [{ shock_pct: '-10', ratio: '3.3333', headroom: '-0.1', status: 'within_threshold' }] }, { seq: 2 })];
+  const item = describeSaved(investigation(), steps());
+  assert.deepEqual(item.columns.map((c) => [c.label, c.assumptions]), [['Aperto', ['Dólar a R$ 6', 'EBITDA −10%']], ['Só dólar', ['Dólar +20%']]]);
+  assert.equal(item.form.note, null, 'o registro diz em qual alternativa está o EBITDA');
+  const again = { alternatives: [{}, {}] };
+  for (const [name, value] of Object.entries(item.form.values)) { const [group, a, b] = name.split('.'); if (group === 'alternatives') again.alternatives[Number(a)][b] = value; else (again[group] ??= {})[a] = value; }
+  assert.deepEqual(combinedCalls(again).calls.map((call) => call.args), [fxCall.args, ebitdaCall.args]);
+  const board = compareSaved([{ investigation: investigation(), steps: steps() }, { investigation: investigation({ id: 'b' }), steps: steps('301.00') }]);
+  const all = board.rows.find((row) => row.id === 'covenant_all');
+  assert.deepEqual([all.label, all.base_status, all.cells[0].map((cell) => [cell.value, cell.status])], ['Dívida líquida / EBITDA, com todos os fatores', 'different_records', [['4.0000', 'beyond'], ['4.0000', 'beyond']]]);
+  // Só o covenant guardado: volta ao formulário próprio, que não tem cenário nem período.
+  assert.deepEqual(Object.keys(formFrom([steps()[1]]).values).sort(), ['covenant_title', 'denominator_brl', 'ebitda_brl', 'form', 'shocks_pct']);
+  // Cenários com outros nomes não se misturam.
+  const other = steps(); other[0] = { ...other[0], args: { scenarios: [{ label: 'Outro', rate: '6' }, { label: 'Só dólar', shock_pct: '20' }] } };
+  assert.ok(!compareSaved([{ investigation: investigation(), steps: other }]).rows.some((row) => row.id === 'covenant_all'));
+});

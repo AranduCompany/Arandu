@@ -2112,6 +2112,7 @@ button.twin-share:hover{background:var(--surface-sunken)}
 .eco-verify{display:grid;gap:var(--s2);min-width:0}
 .eco-params{flex:1 1 100%;display:grid;gap:var(--s3);min-width:0}
 .eco-param-row{border:0;padding:0;margin:0;display:grid;align-content:start;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:var(--s3);min-width:0}
+.eco-param-row>.impact-wide{grid-column:1/-1}
 .eco-param-row legend{font-weight:600;margin-bottom:var(--s2)}
 .inv-result .eco-details .eco-metrics{margin-bottom:var(--s3)}
 .eco-scope{display:grid;grid-template-columns:minmax(0,300px) minmax(0,180px) minmax(0,1fr);gap:var(--s2) var(--s4);align-items:start}
