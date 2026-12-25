@@ -82,6 +82,7 @@ test('nome que não existe devolve os registrados; cláusula que não é limite 
   setup();
   const covenant = await run({ ...CASE, covenant_title: 'Cobertura de juros' });
   assert.deepEqual([covenant.error, covenant.data.registered_debt_limits], ['covenant_not_found', [LIMIT]]);
+  assert.deepEqual(covenant.coverage_gaps, [`Não há limite de dívida sobre EBITDA ativo com esse título. Registrado: ${LIMIT}.`]);
   const operation = await run({ settles_operation: 'Linha inexistente' });
   assert.deepEqual([operation.error, operation.data.registered_operations.length], ['operation_not_found', 3]);
   assert.equal((await run({ proposal_ids: ['00000000-0000-4000-8000-000000000bff'] })).error, 'proposal_unavailable');

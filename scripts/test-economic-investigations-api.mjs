@@ -1197,6 +1197,9 @@ await step('plano de investigação: todas as leituras existem no banco, e o cov
   assert.deepEqual(registered.result.data.covenants.map((c) => [c.title, c.registered_at]), [['Dívida líquida / EBITDA do grupo', 'nível do grupo']]);
   // A leitura das propostas e do quadro de contrapartes também passa pelo banco; sem proposta, não há conta.
   assert.equal((await send('compare_proposal_debt_effect', {})).status, 'no_coverage');
+  // A cláusula de dívida não serve à cobertura de juros: a conta recusa e diz por quê, sem gravar resultado.
+  const coverage = await send('compare_proposal_interest_coverage', { covenant_title: 'Dívida líquida / EBITDA do grupo', ebitda_brl: 500000, interest_expense_brl: 200000, period_months: 3 });
+  assert.deepEqual([coverage.status, coverage.error_code, coverage.coverage_gaps], ['error', 'covenant_not_found', ['Não há covenant de cobertura de juros ativo com esse título.']]);
   assert.deepEqual((await call(VIEWER, 'GET', `economic-scenarios?organization_id=${ORG}&legal_entity_id=${ENT}&as_of=${today}`)).body.factors.covenants, ['Dívida líquida / EBITDA do grupo']);
 });
 

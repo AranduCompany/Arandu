@@ -7,7 +7,7 @@ import { nextSteps } from '../../lib/api/domains/finance-economic-investigations
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ORG = id(1), ENT = id(2), LINHA = id(11), OK = id(12), INV = id(70), NEW = id(71);
 const RAW = /[0-9a-f]{8}-[0-9a-f]{4}-|\d{4}-\d{2}-\d{2}|undefined|null|NaN|balance_recorded|debt_service|get_[a-z]+/;
-const OFFERS = 'compare_proposal_debt_effect';
+const OFFERS = 'compare_proposal_debt_effect', COVERAGE = 'compare_proposal_interest_coverage';
 const TODAY = new Date().toISOString().slice(0, 10);
 
 async function setup(page, { role = 'finance_manager', asOf = TODAY, failPlan = false, offers = false } = {}) {
@@ -21,7 +21,7 @@ async function setup(page, { role = 'finance_manager', asOf = TODAY, failPlan = 
     row.steps.push({ id: id(200 + row.steps.length), seq: row.steps.length + 1, tool, args, as_of: row.info.as_of, premises_version: 1, status: 'ok', coverage: plan || full ? 'complete' : 'partial', coverage_gaps: plan || full ? [] : ['1 operação sem saldo conhecido'],
       methodologies: [], sources: [], executed_at: tick(), result_hash: 'a'.repeat(64),
       result: { blocks: [{ type: 'metrics', title: plan ? 'Plano' : 'Serviço da dívida', items: [{ label: 'Principal pago', value: plan ? '1' : full ? 'R$ 9.000.000,00' : 'R$ 8.000.000,00' }] }],
-        data: plan ? { steps: [{ n: 1, tool: 'get_debt_service', competence: 'Serviço', why: 'Parcelas previstas', ready: true, status: 'available' }, ...(offers ? [{ n: 2, tool: OFFERS, competence: 'Capital Structure', why: 'Dívida com cada proposta', ready: true, status: 'needs_input' }] : [])] } : {} } });
+        data: plan ? { steps: [{ n: 1, tool: 'get_debt_service', competence: 'Serviço', why: 'Parcelas previstas', ready: true, status: 'available' }, ...(offers ? [{ n: 2, tool: OFFERS, competence: 'Capital Structure', why: 'Dívida com cada proposta', ready: true, status: 'needs_input' }, { n: 3, tool: COVERAGE, competence: 'Capital Structure', why: 'Cobertura de juros com cada proposta', ready: true, status: 'needs_input' }] : [])] } : {} } });
     if (tool === OFFERS && args.covenant_title === 'Nome errado') Object.assign(row.steps.at(-1), { status: 'error', error_code: 'covenant_not_found', coverage: 'none', coverage_gaps: ['Não há limite de dívida sobre EBITDA ativo com esse título.'], result: { blocks: [], data: {} } });
     row.info.version += 1;
   };
@@ -183,4 +183,27 @@ test('etapa com valores que não conclui diz o motivo na linha e aceita outros v
   expect(calls.at(-1).body).toMatchObject({ tool: OFFERS, args: { covenant_title: 'Dívida líquida / EBITDA', ebitda_brl: 19700000, debt_brl: 41300000 } });
   expect(await page.locator('#main').innerText()).not.toMatch(RAW);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test('cobertura de juros com as propostas: pede os valores do período e registra a etapa', async ({ page }) => {
+  const { calls } = await setup(page, { offers: true });
+  const step = page.locator(`[data-tool="${COVERAGE}"]`), form = step.locator('.eco-params');
+  await step.getByRole('button', { name: 'Informar parâmetros' }).click();
+  await expect(form).toContainText('Use valores do mesmo período, com a definição do contrato.');
+  await form.getByLabel('Covenant').fill('Cobertura de juros');
+  await form.getByLabel('EBITDA do período').fill('4.600.000,00');
+  await form.getByRole('button', { name: 'Registrar comparação' }).click();
+  await expect(form).toContainText('Falta: Despesa financeira do período.');
+  await expect(form).toContainText('Falta: Período dos dois valores.');
+  await form.getByLabel('Despesa financeira do período').fill('2.000.000,00');
+  await form.getByLabel('Período dos dois valores').selectOption('3');
+  await form.getByLabel('CDI', { exact: false }).first().fill('14,9');
+  await form.getByLabel('Juros da operação quitada no período').fill('100.000,00');
+  await form.getByRole('button', { name: 'Registrar comparação' }).click();
+  await expect(form).toContainText('informe também Operação quitada.');
+  await form.getByLabel('Juros da operação quitada no período').fill('');
+  await form.getByRole('button', { name: 'Registrar comparação' }).click();
+  await expect.poll(() => calls.at(-1)?.body).toMatchObject({ tool: COVERAGE, args: { covenant_title: 'Cobertura de juros', ebitda_brl: 4600000, interest_expense_brl: 2000000, period_months: 3, cdi_pct: 14.9 } });
+  expect(await page.locator('#main').innerText()).not.toMatch(RAW);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
 });
