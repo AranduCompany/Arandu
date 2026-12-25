@@ -162,7 +162,10 @@ test('aprovação: efeito no caixa da proposta em aprovação e comparação abe
   const atlas = { proposal_id: 'p1', label: 'Atlas Bank', version: 1, outcome: outcome('726945.32', '2027-11', '726945.32'), fees_known: false, checks: [{ code: 'expired_before_credit', text: 'A proposta vale até 10/01/2027, antes do crédito em 15/01/2027. Confirme com a instituição se as condições continuam.' }] };
   // O plano também estudou perder o Cedro: só a proposta de outra instituição entra no lugar.
   const loss = { institution: 'Cedro Crédito', on: '2027-03-31', called: '350000.00', outcome: outcome('-70000.00', '2027-03', '240000.00'), proposals: [{ proposal_id: 'p1', label: 'Atlas Bank', outcome: outcome('376945.32', '2027-11', '376945.32'), fees_known: false }] };
-  let plans = [{ ...plan(70, 'Caixa do segundo semestre', [cedro, atlas]), loss }, plan(71, 'Só com o Cedro', [cedro])];
+  const studied = plan(70, 'Caixa do segundo semestre', [cedro, atlas]);
+  studied.base = { ...studied.base, margin: { state: 'room', monthly: '50000.00', pct: 12.5, month: '2027-02' } };
+  const changes = { id: id(70), since: '2026-12-20T12:00:00.000Z', unread: [], covenants: [], operations: [{ facility_id: id(80), name: 'Giro CDI', lines: ['Cronograma de principal revisado.'] }] };
+  let plans = [{ ...studied, stressed: { label: 'entradas −20%', ...outcome('90000.00', '2027-02', '190000.00') }, changes, loss }, plan(71, 'Só com o Cedro', [cedro])];
   await page.route('**/api/finance/economic-scenarios/cash-plans?**', (route) => route.fulfill({ json: { ok: true, plans, truncated: false } }));
   await page.route('**/api/finance/approvals?*', (route) => route.fulfill({ json: { ok: true, viewer_id: 'u1', rows: [{ id: 'ap1', rfq_id: RFQ, proposal_id: 'p1', proposal_version: 1, status: 'pending', stale: false, freshness: 'current', context_coverage: 'complete', viewer_can_act: true,
     requested_at: '2026-12-21T10:00:00Z', requested_by: 'u2', rationale: 'Prazo e valor atendem à demanda.', steps: [{ id: 's1', position: 1, approver_id: 'u1', status: 'pending' }] }] } }));
@@ -182,6 +185,14 @@ test('aprovação: efeito no caixa da proposta em aprovação e comparação abe
   // O plano que não estudou a proposta em aprovação não responde à pergunta: é contado, não mostrado.
   await expect(cash.getByRole('table')).toHaveCount(1);
   await expect(cash).toContainText('1 plano guardado estudou só outras propostas desta solicitação.');
+  // Estresse e folga gravados com o plano, e o aviso de que os registros já são outros.
+  await expect(table.getByRole('columnheader').last()).toHaveText('Folga das entradas');
+  await expect(table.getByRole('row').nth(1)).toContainText('com entradas −20%, R$ 190.000,00');
+  await expect(table.getByRole('row').nth(1)).toContainText('12,5%');
+  await expect(table.getByRole('row').nth(4)).toContainText('Não calculada');
+  await cash.getByText('Registros mudaram').click();
+  await expect(cash.getByRole('link', { name: 'Giro CDI' })).toBeVisible();
+  await expect(cash).toContainText('Cronograma de principal revisado.');
   // Comparação enxuta: só diferenças, coluna em aprovação nomeada, origem por condição na solicitação.
   await expect(dialog.getByLabel('Foco da comparação')).toHaveValue('differences');
   await expect(dialog.getByText('Origem e contexto')).toHaveCount(0);

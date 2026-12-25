@@ -233,3 +233,6 @@ comparação é a mesma do Digital Twin (`twin-changes-v1`), com uma leitura só
 
 Nada é recalculado, e a tela não afirma que o resultado mudou: isso só se sabe reabrindo. Taxas de mercado e propostas
 recebidas não entram na conferência, e a tela diz isso. Fonte não lida aparece como não conferida, nunca como "sem mudança".
+
+O mesmo aviso acompanha os planos de caixa guardados na solicitação e no pedido de aprovação (`economic-scenarios/cash-plans`),
+com o estresse e a folga das entradas gravados no plano. Se a conferência falha, o plano continua legível e a tela diz isso.

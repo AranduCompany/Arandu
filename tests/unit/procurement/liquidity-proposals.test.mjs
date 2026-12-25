@@ -195,6 +195,20 @@ test('planos guardados: só os que estudaram propostas da solicitação, com has
     const [{ loss }] = (await savedCashPlans('user-jwt', ORG, RFQ)).plans;
     assert.deepEqual([loss.institution, loss.called, loss.outcome.closing], ['Banco Sintético Beta', both.line_loss.institutions[0].called, both.line_loss.institutions[0].position.closing]);
     assert.deepEqual(loss.proposals.map((row) => [row.proposal_id, row.outcome.closing, row.fees_known]), [[P_PRE, both.funding.proposals[0].with_loss.position.closing, true]]);
+    // Estresse, folga e registros: quem decide vê os mesmos números de Cenários e se os registros já são outros.
+    const worse = (await run({ ...INPUT, inflow_drop_pct: 10, funding: { proposal_ids: [P_PRE], received_on: ON } })).data;
+    steps.splice(0, steps.length, { ...step(PLAN[0], 1, worse), executed_at: `${monthDay(-1)}T10:00:00Z` });
+    const [quiet] = (await savedCashPlans('user-jwt', ORG, RFQ)).plans;
+    assert.deepEqual([quiet.stressed.label, quiet.stressed.closing, quiet.base.margin], ['entradas −10%', worse.scenario.position.closing, worse.position.inflow_margin]);
+    assert.equal(quiet.proposals[0].stressed.closing, worse.funding.proposals[0].stressed.position.closing);
+    assert.deepEqual([quiet.changes.operations, quiet.changes.unread], [[], []]);
+    state.history = [{ facility_id: h.FAC_CDI, organization_id: ORG, changed_at: `${monthDay(-1, 20)}T10:00:00Z`, previous: { maturity_on: '2026-12-31' }, current: { maturity_on: '2027-06-30' } }];
+    assert.match((await savedCashPlans('user-jwt', ORG, RFQ)).plans[0].changes.operations[0].lines[0], /Vencimento final de/);
+    // Conferência que falha não esconde o plano nem vira "sem mudança".
+    state.failTable = 'fin_facility_history';
+    const [unread] = (await savedCashPlans('user-jwt', ORG, RFQ)).plans;
+    assert.deepEqual([unread.changes, unread.base.closing], [null, worse.position.closing]);
+    state.failTable = null;
     assert.ok(seen.every((params) => params.get('organization_id') === `eq.${ORG}`));
     assert.deepEqual((await savedCashPlans('user-jwt', ORG, '00000000-0000-4000-8000-000000000a99')).plans, []);
     hash = 'outro';
