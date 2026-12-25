@@ -39,7 +39,7 @@ export const PAGES = [
   { path: 'finance/portfolio.html', view: 'portfolio', audience: 'company', title: 'Portfólio financeiro', h1: 'Dívida, limites e garantias', description: 'Facilities, limites aprovados e usados, vencimentos, indexadores, concentração por provedor e garantias, por moeda e com a origem de cada dado.', subtitle: 'Quanto a empresa deve, a quem e até quando, por moeda.' },
   // sandboxExcluded: a leitura chama a API real de impacto; o sandbox legado /demo não a espelha.
   // sandboxExcluded: depende da API do agente e dos motores reais; o sandbox legado /demo não a espelha.
-  { path: 'finance/economic-center.html', view: 'economicCenter', audience: 'company', title: 'Central econômica', h1: 'Central econômica', description: 'O que mudou na economia e na empresa, o que pede decisão e o que já foi feito, com fontes e cobertura de cada análise.', subtitle: 'O que precisa de alguém, quanto está em jogo e qual é o próximo passo.', action: { href: '/finance/executive-report.html', label: 'Relatório executivo' }, sandboxExcluded: true },
+  { path: 'finance/economic-center.html', view: 'economicCenter', audience: 'company', title: 'Central econômica', h1: 'Central econômica', description: 'O que mudou na economia e na empresa, o que pede decisão e o que já foi feito, com fontes e cobertura de cada análise.', subtitle: 'O que precisa de alguém, quanto está em jogo e qual é o próximo passo.', action: 'Relatório executivo', sandboxExcluded: true },
   { path: 'finance/economic-impact.html', view: 'economicImpact', audience: 'company', title: 'Impacto econômico', h1: 'Impacto econômico da dívida', description: 'Quanto juros, inflação, câmbio, EBITDA e condições de crédito mudariam a dívida, com premissas declaradas e a data de coleta de cada dado. Estimativa, não valor contratual.', subtitle: 'Quanto juros, inflação, câmbio e outras hipóteses mudariam a dívida. Estimativa sob premissas declaradas, com a data de coleta de cada dado.', sandboxExcluded: true },
   // sandboxExcluded: as duas áreas leem as APIs reais de investigações e missões; o sandbox legado /demo não as espelha.
   // sandboxExcluded: lê o snapshot real do Twin (economic-twin/di-exposures); o sandbox legado /demo não o espelha.
@@ -163,7 +163,7 @@ ${banner}<div class="app-shell">
     <main id="main" tabindex="-1">
       <header class="page-head"${RESERVE[page.view] && !demo ? ` data-reserve="${RESERVE[page.view]}"` : ''}>
         <div class="page-head-main"><h1>${escape(page.h1)}</h1><p class="lede"${lede ? '' : ' hidden'}>${escape(lede)}</p><div class="page-meta"></div></div>
-        <div class="page-actions">${page.action && !demo ? `<a class="btn btn-secondary" href="${page.action.href}"><span class="btn-label">${escape(page.action.label)}</span></a>` : ''}</div>
+        <div class="page-actions">${page.action && !demo ? `<a class="btn btn-secondary"><span class="btn-label">${escape(page.action)}</span></a>` : ''}</div>
       </header>
       <p id="message" class="sr-only" role="status" aria-live="polite"></p>
       <div id="view">${body}</div>
