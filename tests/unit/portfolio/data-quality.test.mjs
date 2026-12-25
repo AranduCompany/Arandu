@@ -52,6 +52,31 @@ test('prazo de revisão é o declarado na operação, para o saldo e para o cada
   assert.equal(cells(build([op('a')], { facilities: [facility('a', { verified_at: null })] })).review.action, 'confirm');
 });
 
+test('valores da mesma operação que não cabem juntos pedem conferência, com os dois valores e sem escolher um', () => {
+  const run = (o, f) => { const c = cells(build([op('a', o)], { facilities: [facility('a', f)] })); return { balance: c.balance, review: c.review }; };
+  // "400.000" gravado como 400: a dívida já amortizada para 350 mil continua muito acima do principal.
+  const principal = run({ outstanding: '350000.00' }, { principal_amount: '400.00', approved_limit: null });
+  assert.deepEqual([principal.review.state, principal.review.action, principal.review.field, principal.balance.state], ['check', 'correct', 'principal_amount', 'ok']);
+  assert.equal(principal.review.text, 'O principal contratado, R$ 400,00, é muito menor que o saldo, R$ 350.000,00. Confira no documento se algum foi gravado sem os milhares.');
+  assert.equal(run({ outstanding: '1.50' }, { principal_amount: '1.50', approved_limit: '1500000.00' }).review.field, 'principal_amount');
+  assert.equal(run({ outstanding: '350000.00' }, { principal_amount: null, approved_limit: '500.00' }).review.field, 'approved_limit');
+  assert.equal(run({ outstanding: '1000.00' }, { principal_amount: '400000.00', approved_limit: '400.00' }).review.field, 'approved_limit');
+  // Saldo muito baixo pode ser fim de contrato: o cronograma que confere com ele encerra a dúvida; sem cronograma, alguém confere.
+  const low = { outstanding: '350.00' }, contracted = { principal_amount: '400000.00', approved_limit: '400000.00' };
+  assert.equal(run(low, contracted).balance.state, 'ok');
+  const alone = run({ ...low, schedule_state: 'missing' }, contracted).balance;
+  assert.deepEqual([alone.state, alone.action, alone.on], ['check', 'balance', '2026-12-01']);
+  assert.match(alone.effect, /como está/);
+});
+
+test('diferença comum entre principal, limite e saldo não vira pendência', () => {
+  const run = (o, f) => { const c = cells(build([op('a', { schedule_state: 'missing', ...o })], { facilities: [facility('a', f)] })); return [c.balance.state, c.review.state]; };
+  for (const [outstanding, principal_amount, approved_limit] of [['4600000.00', '4200000.00', null], ['12000.00', '400000.00', '400000.00'], ['0.00', '400000.00', null], ['5000.00', null, '10000000.00'], [null, null, null]]) {
+    const o = outstanding === null ? { outstanding, balance_state: 'missing', schedule_state: 'no_balance' } : { outstanding };
+    assert.deepEqual(run(o, { principal_amount, approved_limit }), [outstanding === null ? 'gap' : 'ok', 'ok'], `${outstanding} ${principal_amount} ${approved_limit}`);
+  }
+});
+
 test('pagamentos: parcela sem lançamento, sem conferência, sem juros e nada a registrar são situações diferentes', () => {
   const months = ['2026-10', '2026-11'];
   const run = (payments, repayments = months.map((month) => due('a', month))) => cells(build([op('a')], { payments, repayments })).payments;
