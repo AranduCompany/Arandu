@@ -772,6 +772,18 @@ test('liquidez: prefixada com taxa no cadastro pede só a contagem dos dias, e o
   if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/liquidez-prefixada-${info.project.name}.png`});
 });
 
+test('liquidez: juros sem cálculo dizem se o índice não foi lido ou se o contrato está incompleto',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  await factorSetup(page,{answer:(body,query)=>{const reply=liquidityAnswer(body,query);reply.plan.coverage.without_interest=['Giro A','Linha B','Leasing C'];
+    reply.plan.coverage.interest_gaps=[{operation:'Giro A',indicator:'CDI',reason:'not_read'},{operation:'Linha B',indicator:'IPCA',reason:'incomplete'}];return reply;}});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=liquidity`);
+  const note=page.getByTestId('liquidity-result').getByRole('note');
+  await expect(note).toContainText('os juros por mês de Giro A: o CDI do Banco Central não pôde ser lido agora');
+  await expect(note).toContainText('os juros por mês de Leasing C');
+  await expect(note.getByRole('listitem').filter({hasText:'completar o contrato de Linha B'}).getByRole('link',{name:'Completar o registro'})).toHaveAttribute('href',new RegExp(`data-quality.html\\?entidade=${ENT}`));
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+});
+
 test('liquidez: plano guardado com juros prefixados reabre com a mesma contagem e diz qual foi',async({page})=>{
   const args={horizon_months:6,cash_brl:900000,cash_source:'Saldo dos bancos em 30/06',inflow_monthly_brl:50000,inflow_source:'Orçamento aprovado',outflow_source:'Tesouraria conferiu a lista',fixed_rate_basis:'business_252'};
   const investigation={id:savedId(8),title:'Caixa com o prefixado',state:'open',as_of:'2026-06-30'};

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { economicAgentTools, declaredContext } from '../../../lib/api/domains/finance-economic-agent.mjs';
+import { liquidityPlan, missingTasks } from '../../../lib/finance/liquidity-plan.mjs';
 import * as h from '../../support/economic-agent-harness.mjs';
 
 process.env.SUPABASE_URL = 'https://supabase.example.invalid';
@@ -185,4 +186,27 @@ test('prefixada quitada por uma proposta: pede a contagem antes; depois tira do 
   // Antes da quitação a operação continua no plano.
   const before = next(2).slice(0, 7);
   assert.equal(offer.months.find((m) => m.month === before).known_total, done.data.months.find((m) => m.month === before).known_total);
+});
+
+test('juros que faltam em CDI ou IPCA: índice não lido e contrato incompleto são tarefas diferentes', async () => {
+  const setup = () => {
+    onlyCdi();
+    state.facilities.forEach((f) => { f.schedule_version = 1; });
+    for (const facility of [h.FAC_CDI, h.FAC_CDI2]) { const balance = state.balances.filter((b) => b.facility_id === facility).at(-1); state.repayments.push({ facility_id: facility, schedule_version: 1, due_on: next(4), principal_amount: balance.outstanding_amount }); }
+  };
+  const tasks = (data) => data.position.reasons.flatMap((reason) => missingTasks(reason, liquidityPlan(data).coverage));
+  setup();
+  assert.deepEqual((await run(INPUT)).data.coverage.interest_gaps, [], 'com o motor calculado não há lacuna');
+  // Sem as premissas do cronograma, o motor de CDI não calcula nenhuma das duas.
+  const incomplete = (await economicAgentTools({ token: 'user-jwt', organizationId: ORG, entityId: ENT, entityLabel: 'Empresa Sintética', asOf: TODAY, declared: declaredContext(), userTexts: [JSON.stringify(INPUT)] }).project_liquidity_position.execute(INPUT)).data;
+  assert.deepEqual(incomplete.coverage.interest_gaps.map((row) => [row.indicator, row.reason]), [['CDI', 'incomplete'], ['CDI', 'incomplete']]);
+  assert.deepEqual(tasks(incomplete), [`completar o contrato de ${incomplete.coverage.without_interest.join(', ')}, ou informar os juros por mês`]);
+  setup();
+  state.bcb = 'unavailable';
+  const unread = (await run(INPUT)).data;
+  assert.deepEqual(unread.coverage.interest_gaps.map((row) => row.reason), ['not_read', 'not_read']);
+  assert.deepEqual(tasks(unread), [`os juros por mês de ${unread.coverage.without_interest.join(', ')}: o CDI do Banco Central não pôde ser lido agora`]);
+  setup();
+  state.bcb = 'unavailable';
+  assert.equal((await run({ ...INPUT, other_interest_monthly_brl: 8000 })).data.position.status, 'computed_from_declared_premises', 'o valor da pessoa continua resolvendo');
 });
