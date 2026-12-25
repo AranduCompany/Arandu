@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { projectDiExposureSnapshot } from '../../../lib/finance/economic-twin.mjs';
+import { nothingInCdi } from '../../../lib/finance/economic-impact-copy.mjs';
 import {
   projectEconomicImpactReading, expectedBusinessWindow, observedBaseline, baselineGap, exposuresAwaitingBaseline, BASELINE_METHOD
 } from '../../../lib/finance/economic-impact-read.mjs';
@@ -188,6 +189,7 @@ test('lacuna da linha de base: nomeia o dia útil sem CDI e some quando a pessoa
   assert.equal(reading.calculation.status, 'baseline_unavailable');
   assert.equal(reading.calculation.reason, 'baseline_capture_incomplete');
   assert.equal(reading.exposures.counts.eligible, 0, 'sem linha de base não há elegível calculado');
+  assert.equal(nothingInCdi(reading), null, 'operação esperando a linha de base não é falta de operação');
   const gap = baselineGap({ captures: missing, cutoff: CUTOFF, asOf: AS_OF, windowBusinessDays: 21 });
   assert.deepEqual(gap.missing_days, ['2026-10-20']);
   assert.equal(gap.missing_count, 1);
@@ -202,4 +204,19 @@ test('operações que esperam a linha de base seguem a triagem da leitura: premi
   assert.deepEqual(exposuresAwaitingBaseline({ snapshot: twoFacilities(), premisesByFacility: { [F1]: PREMISES } }), [F1]);
   assert.deepEqual(exposuresAwaitingBaseline({ snapshot: twoFacilities() }), [], 'sem cronograma declarado nem contratual, nada é calculável');
   assert.deepEqual(exposuresAwaitingBaseline({ snapshot: null }), []);
+});
+
+test('sem operação, só fora do CDI e falta de dado são três respostas diferentes', () => {
+  const read = (snap, extra = {}) => projectEconomicImpactReading({ snapshot: snap, asOf: AS_OF, captures: captures(), shockPp: '1.0000', ...extra });
+  assert.equal(nothingInCdi(read(snapshot({ facilities: [], versions: [], balances: [] }))).kind, 'no_operation');
+  assert.equal(nothingInCdi(read(snapshot({ facilities: [], versions: [], balances: [] }), { captures: [] })).kind, 'no_operation', 'sem CDI lido também');
+  const outside = read(snapshot({ facilities: [facility(F1, C1, { indexer: 'ipca' }), facility(F2, C2, { indexer: 'pre' })], versions: [version(C1, { ...TERMS, indexer: 'ipca' }), version(C2, { ...TERMS, indexer: 'pre' })], balances: [balance(F1, '1000.00'), balance(F2, '2000.00')] }));
+  assert.equal(outside.exposures.counts.excluded, 2);
+  assert.equal(nothingInCdi(outside).kind, 'no_cdi');
+  assert.match(nothingInCdi(outside).text, /^As 2 operações registradas não dependem/);
+  const conflict = read(snapshot({ facilities: [facility(F1, C1)], versions: [version(C1, { ...TERMS, indexer: 'ipca' })], balances: [balance(F1, '1000.00')] }));
+  assert.equal(nothingInCdi(conflict), null, 'registro e contrato em conflito não é falta de CDI: a tela mostra o conflito');
+  assert.equal(nothingInCdi(read(twoFacilities())), null, 'cronograma não declarado continua sendo falta de dado');
+  assert.equal(nothingInCdi(read(twoFacilities(), { premisesByFacility: { [F1]: PREMISES } })), null);
+  assert.equal(nothingInCdi(null), null);
 });

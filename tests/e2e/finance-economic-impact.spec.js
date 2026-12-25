@@ -3,6 +3,7 @@ import {compareSaved,describeSaved} from '../../lib/finance/saved-scenarios.mjs'
 import {projectDebtAlternatives} from '../../lib/finance/debt-alternatives.mjs';
 import {liquidityPosition} from '../../lib/finance/liquidity-position.mjs';
 import { droppedInflow } from '../../lib/finance/liquidity-stress.mjs';
+import {fixedRateChannel} from '../../lib/finance/fixed-rate-interest.mjs';
 import {liquidityPlan} from '../../lib/finance/liquidity-plan.mjs';
 import {lineLossPlans} from '../../lib/finance/line-loss.mjs';
 import {proposalPlans} from '../../lib/api/domains/finance-proposal-cash.mjs';
@@ -121,6 +122,36 @@ test('sem exposição elegível diz que não é zero e pede o cronograma da expo
   await expect(main.getByText('Falta declarar o cronograma: prazo, sistema e início.')).toBeVisible();
   await expect(main.getByRole('button',{name:'Usar premissas e recalcular'})).toBeVisible();
   await expect(main.getByText(/premissas declaradas por você/)).toBeVisible();
+});
+
+test('entidade sem operação e entidade sem CDI: a tela diz qual é o caso e leva a quem resolve',async({page})=>{
+  const none={...baselineUnavailable,coverage:{...baselineUnavailable.coverage,di_registered_outstanding_brl:'0.00',di_exposures:0}};
+  const other={...none,exposures:{counts:{eligible:0,incomplete:0,excluded:1},eligible:[],incomplete:[],excluded:[{facility_id:FAC,contract_id:FAC,contract_version:2,reason:'indexer_not_di'}]}};
+  await setup(page,{responder:(n)=>(n===1?none:other)});
+  await openImpact(page);
+  const main=page.locator('#main'),submit=page.getByRole('button',{name:'Calcular impacto'});
+  await submit.click();
+  await expect(main.getByText('Nenhuma operação ativa registrada até a data de corte',{exact:true})).toBeVisible();
+  await expect(main.getByText('Linha de base indisponível')).toHaveCount(0);
+  await expect(main.getByRole('link',{name:'Registrar na carteira'})).toHaveAttribute('href',/portfolio/);
+  await submit.click();
+  await expect(main.getByText('Nenhuma operação em CDI nesta entidade',{exact:true})).toBeVisible();
+  await main.getByRole('button',{name:'Ver outros fatores'}).click();
+  await expect(page.getByRole('tab',{name:'Vários fatores'})).toHaveAttribute('aria-selected','true');
+});
+
+test('CDI não lido: a operação pronta aparece esperando o cálculo, não como ausência de operação',async({page})=>{
+  await setup(page,{responder:()=>({...baselineUnavailable,source_status:'unavailable',baseline_gap:{window_from:'2026-06-01',window_to:'2026-06-30',missing_count:21,missing_days:['2026-06-01','2026-06-02']},awaiting_baseline:{count:1,facility_ids:[FAC]},operation_names:{[FAC]:'Giro industrial'}})});
+  await openImpact(page);
+  await page.getByRole('button',{name:'Calcular impacto'}).click();
+  const main=page.locator('#main');
+  await expect(main.getByText('Linha de base indisponível')).toBeVisible();
+  await expect(main.getByRole('heading',{name:'Prontas, esperando o CDI'})).toBeVisible();
+  await expect(main.getByRole('link',{name:'Giro industrial'})).toBeVisible();
+  await expect(main.getByText('Sem CDI publicado')).toHaveCount(0);
+  await expect(main.getByText('Nenhuma coleta do CDI foi guardada até a data de corte').filter({visible:true}).first()).toBeVisible();
+  await expect(main.getByRole('button',{name:/como feriado e recalcular/})).toHaveCount(0);
+  await expect(main.getByText('Não há operação em CDI registrada')).toHaveCount(0);
 });
 
 test('premissa faltando: erro em linha sem enviar, e envio correto recalcula com a premissa',async({page})=>{
@@ -509,9 +540,12 @@ test('cenário combinado: só pergunta o que a entidade tem e avisa quando guard
 
 // O plano da resposta simulada sai do mesmo motor e do mesmo módulo que o servidor usa: parcela de R$ 700 mil em agosto e juros sem cálculo.
 const declaredAmount=(value)=>value===undefined?null:Number(value).toFixed(2);
-function liquidityAnswer({args},query){
+function liquidityAnswer({args},query,{fixedRate=null}={}){
   const asOf=query.get('as_of');
-  const project=(study=null,worse=false)=>liquidityPosition({asOf,horizonMonths:args.horizon_months,active:[{id:FAC,name:'Financiamento sintético',currency:'BRL'}],cdi:{facility_ids:[],periods:[]},ipca:{facility_ids:[],periods:[]},
+  // Com `fixedRate`, o financiamento é prefixado e a taxa está no cadastro.
+  const booked=[{facility_id:FAC,currency:'BRL',status:'available',outstanding:750000,cashflows:[{due_on:'2026-08-15',principal_cents:70000000},{due_on:'2026-10-15',principal_cents:5000000}]}];
+  const fixed=fixedRate?fixedRateChannel({asOf,basis:args.fixed_rate_basis??null,active:[{id:FAC,name:'Financiamento sintético',currency:'BRL',indexer:'pre',rate_pct_year:fixedRate}],declared:booked}):null;
+  const project=(study=null,worse=false)=>liquidityPosition({asOf,horizonMonths:args.horizon_months,active:[{id:FAC,name:'Financiamento sintético',currency:'BRL'}],cdi:{facility_ids:[],periods:[]},ipca:{facility_ids:[],periods:[]},fixed,
     declared:[{facility_id:FAC,currency:'BRL',status:'available',cashflows:[{due_on:'2026-08-15',principal:700000,principal_cents:70000000},{due_on:'2026-10-15',principal:50000,principal_cents:5000000}]}],
     cash:args.cash_brl===undefined?null:{amount:declaredAmount(args.cash_brl),source:args.cash_source},inflow:args.inflow_monthly_brl===undefined?null:{amount:worse?droppedInflow(declaredAmount(args.inflow_monthly_brl),args.inflow_drop_pct):declaredAmount(args.inflow_monthly_brl),source:args.inflow_source},
     outflows:args.outflow_source?{source:args.outflow_source}:null,minimumCash:declaredAmount(args.minimum_cash_brl),otherInterestMonthly:declaredAmount(args.other_interest_monthly_brl),
@@ -740,6 +774,57 @@ test('liquidez: cenário guardado reabre na aba própria, com as premissas e o g
   await expect(form.getByLabel('Sentido 1')).toHaveValue('in');
   await expect(form.getByLabel('Mês 1')).toHaveValue('2026-09');
   await expect(page.getByTestId('liquidity-result').getByRole('row').filter({hasText:'set/2026'})).toContainText('+R$ 80.000,00 Venda de equipamento');
+});
+
+test('liquidez: prefixada com taxa no cadastro pede só a contagem dos dias, e os juros entram mês a mês',async({page},info)=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  const calls=await factorSetup(page,{answer:(body,query)=>liquidityAnswer(body,query,{fixedRate:'18.5'})});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=liquidity`);
+  const form=page.getByRole('form',{name:'Premissas de liquidez'}),out=page.getByTestId('liquidity-result'),plan=out.getByRole('table',{name:'Plano mês a mês'});
+  const basis=form.getByLabel('Juros das prefixadas');
+  await expect(out.getByRole('note')).toContainText('como contar os juros de Financiamento sintético');
+  await expect(form).toContainText('Pela taxa do cadastro: Financiamento sintético (18,5% ao ano).');
+  // A escolha resolve a operação: a tela não pede também um valor digitado, nem escolhe pela pessoa.
+  await expect(basis).toHaveValue('');
+  await expect(form.locator('[name=other_interest_monthly_brl]')).toBeHidden();
+  for(const [name,value] of [['cash_brl','1.000.000'],['cash_source','Saldo dos bancos em 30/06'],['inflow_monthly_brl','50.000,00'],['inflow_source','Orçamento aprovado'],['outflow_source','Tesouraria conferiu a lista']])await form.locator(`[name=${name}]`).fill(value);
+  await basis.selectOption({label:'Dias corridos, base 365'});
+  await form.getByRole('button',{name:'Calcular o saldo'}).click();
+  expect(calls.at(-1).body.args.fixed_rate_basis).toBe('calendar_365');
+  // Conta à mão: 750.000 × (1,185^(46/365) − 1) = 16.217,02 em agosto; 50.000 × (1,185^(61/365) − 1) = 1.438,71 em outubro.
+  const interest=[750000*(1.185**(46/365)-1),50000*(1.185**(61/365)-1)].map(value=>value.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}));
+  await expect(plan.getByRole('row').filter({hasText:'ago/2026'})).toContainText(`juros R$\u00a0${interest[0]}`);
+  await expect(plan.getByRole('row').filter({hasText:'out/2026'})).toContainText(`juros R$\u00a0${interest[1]}`);
+  await expect(out).toContainText('Menor saldo');
+  await expect(basis).toBeVisible();
+  expect(await page.locator('#main').innerText()).not.toMatch(/calendar_|business_|fixed_|undefined|NaN/);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+  if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/liquidez-prefixada-${info.project.name}.png`});
+});
+
+test('liquidez: juros sem cálculo dizem se o índice não foi lido ou se o contrato está incompleto',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  await factorSetup(page,{answer:(body,query)=>{const reply=liquidityAnswer(body,query);reply.plan.coverage.without_interest=['Giro A','Linha B','Leasing C'];
+    reply.plan.coverage.interest_gaps=[{operation:'Giro A',indicator:'CDI',reason:'not_read'},{operation:'Linha B',indicator:'IPCA',reason:'incomplete'}];return reply;}});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=liquidity`);
+  const note=page.getByTestId('liquidity-result').getByRole('note');
+  await expect(note).toContainText('os juros por mês de Giro A: sem leitura completa do CDI do Banco Central nesta data de corte');
+  await expect(note).toContainText('os juros por mês de Leasing C');
+  await expect(note.getByRole('listitem').filter({hasText:'completar o contrato de Linha B'}).getByRole('link',{name:'Completar o registro'})).toHaveAttribute('href',new RegExp(`data-quality.html\\?entidade=${ENT}`));
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+});
+
+test('liquidez: plano guardado com juros prefixados reabre com a mesma contagem e diz qual foi',async({page})=>{
+  const args={horizon_months:6,cash_brl:900000,cash_source:'Saldo dos bancos em 30/06',inflow_monthly_brl:50000,inflow_source:'Orçamento aprovado',outflow_source:'Tesouraria conferiu a lista',fixed_rate_basis:'business_252'};
+  const investigation={id:savedId(8),title:'Caixa com o prefixado',state:'open',as_of:'2026-06-30'};
+  const steps=[{seq:1,tool:'project_liquidity_position',status:'ok',executed_at:'2026-06-30T12:00:00Z',args,result:{data:{horizon_months:6,months:[{}],position:{status:'not_computable'}}}}];
+  expect(JSON.stringify(describeSaved(investigation,steps))).toContain('juros prefixados em dias úteis, base 252');
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  await savedSetup(page,{rows:[{investigation,steps}],answer:(body,query)=>liquidityAnswer(body,query,{fixedRate:'18.5'})});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&reabrir=${savedId(8)}`);
+  const basis=page.getByRole('form',{name:'Premissas de liquidez'}).getByLabel('Juros das prefixadas');
+  await expect(basis).toHaveValue('business_252');
+  await expect(page.getByTestId('liquidity-result').getByRole('row').filter({hasText:'ago/2026'})).toContainText('juros');
 });
 
 test('liquidez com propostas: a lista só é lida ao abrir, diz o que falta em cada uma e o caixa sai lado a lado',async({page},info)=>{

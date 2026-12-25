@@ -104,6 +104,26 @@ seed();
   assert.ok(!r2.blocks.some((b) => b.title === 'Comparação de cenários de IPCA')); ok();
 }
 
+// 4b. IPCA não lido: a hipótese alcança meses que já podem ter índice publicado, e o resultado diz quais em vez de citar o índice.
+{
+  // Defasagem de dois meses: o próximo vencimento usa um mês que já passou.
+  const contract = state.versions.find((v) => v.contract_id === C_IPCA);
+  contract.terms = { ...IPCA_TERMS, ipca_lag_months: 2 };
+  const scenarios = [{ label: 'Base 4%', ipca_annual_pct: '4' }, { label: 'Alta 8%', ipca_annual_pct: '8' }];
+  const compare = async () => { const r = await ask({ ...base, messages: msg('Simule IPCA de 4% ao ano contra 8% ao ano nas dívidas indexadas.') }, h.scriptedProvider([h.toolCall('compare_ipca_scenarios', { scenarios }), h.answer('Comparação pronta.')])); return r.blocks.find((b) => b.type === 'callout' && /Convenção/.test(b.text)); };
+  const unread = await compare();
+  assert.equal(unread.tone, 'warning');
+  assert.match(unread.text, /^O IPCA publicado não foi lido para esta data de corte\. A hipótese também foi aplicada a \d{2}\/\d{4}/);
+  assert.doesNotMatch(unread.text, /usam o índice publicado/);
+  const multi = await ask({ ...base, messages: msg('Combine IPCA de 4% ao ano contra 8% ao ano nas dívidas.') }, h.scriptedProvider([h.toolCall('compare_multifactor_scenarios', { scenarios }), h.answer('Comparação pronta.')]));
+  assert.match(multi.blocks.filter((b) => b.type === 'callout').at(-1).text, /^O IPCA publicado não foi lido para esta data de corte/, 'o cenário combinado diz o mesmo');
+  state.bcb = 'ok';
+  assert.match((await compare()).text, /^O efeito vem só dos meses ainda sem IPCA observado; os demais usam o índice publicado\./);
+  contract.terms = IPCA_TERMS;
+  state.bcb = 'ipca_unavailable';
+  assert.doesNotMatch((await compare()).text, /não foi lido/, 'só meses futuros: não há índice publicado a citar'); ok();
+}
+
 // 5. Corte histórico: não há prova do que estava publicado; só hipótese declarada, rotulada.
 seed({ second: false });
 {

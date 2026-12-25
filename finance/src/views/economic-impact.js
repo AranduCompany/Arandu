@@ -13,11 +13,12 @@ import { scenarioFactorsPanel } from './economic-scenarios.js';
 import { lazyPanel } from './shared/lazy.js';
 import { canPropose } from '../../../lib/finance/mission-state.mjs';
 import {
-  IMPACT_BOUNDARY, CALCULATION_COPY, PREMISE_SYSTEMS, baselineReasonText, exposureReasonText, covenantReasonText,
+  IMPACT_BOUNDARY, CALCULATION_COPY, PREMISE_SYSTEMS, baselineReasonText, exposureReasonText, covenantReasonText, nothingInCdi,
   premiseFromForm, shockFromForm, shockListFromForm, windowFromForm, holidaysText, brl, ratePercent, coveragePercent, ppText, mergeHolidays,
   replayLayers, replayBanner, replayShockField
 } from '../../../lib/finance/economic-impact-copy.mjs';
-import { baselineGapText } from '../../../lib/finance/economic-scenario-journey.mjs';
+import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
+import { baselineGapText, cdiSource } from '../../../lib/finance/economic-scenario-journey.mjs';
 import { isScenarioKind } from '../../../lib/finance/economic-scenario-kinds.mjs';
 import { nationalBankHolidaysBetween } from '../../../lib/finance/brazil-bank-holidays.mjs';
 
@@ -286,6 +287,11 @@ export async function economicImpact(ctx) {
   }
 
   function render(result) {
+    // Sem operação, ou sem operação em CDI, não há o que calcular: a tela diz isso e leva a quem resolve.
+    const none = nothingInCdi(result);
+    if (none) return [emptyState({ title: none.title, text: none.text, iconName: 'layers',
+      action: none.kind === 'no_cdi' ? button('Ver outros fatores', { type: 'button', onClick: () => workbench.select('fatores', { focus: true }) })
+        : canPropose(ctx.viewer?.role) ? linkButton('Registrar na carteira', ctx.href(portfolioHref(entitySelect.value)), { iconName: 'layers' }) : null })];
     const out = [];
     // Primeiro a resposta (efeito e quando pesa), depois o que ela cobre e em que se apoia.
     out.push(statusCard(result));
@@ -303,17 +309,17 @@ export async function economicImpact(ctx) {
     const copy = CALCULATION_COPY[status] || { tone: 'attention', title: 'Leitura indisponível', text: 'O resultado não pôde ser interpretado. Tente novamente.' };
     const lines = [callout(copy.tone === 'info' ? 'info' : 'attention', `${copy.title}. ${copy.text}`)];
     if (status === 'baseline_unavailable') {
-      const gapText = baselineGapText(result.baseline_gap);
+      const source = cdiSource(result), gapText = baselineGapText(result.baseline_gap, source);
       lines.push(mutedText(gapText || baselineReasonText(result.calculation.reason)));
       const days = result.baseline_gap?.missing_days ?? [];
       // Poucos dias faltando costumam ser feriado não declarado; a pessoa decide e o servidor recalcula.
-      if (days.length && result.baseline_gap.missing_count <= 3) {
+      if (['read', 'stored'].includes(source) && days.length && result.baseline_gap.missing_count <= 3) {
         const declare = button(`Declarar ${days.map((day) => formatDate(day)).join(', ')} como feriado e recalcular`, { variant: 'secondary', type: 'button', iconName: 'calendar' });
         declare.addEventListener('click', () => { holidays.value = mergeHolidays(holidays.value, days); return calculate(); });
         lines.push(el('div', { class: 'form-actions' }, [declare]));
       }
     }
-    if (result.source_status === 'unavailable') lines.push(callout('attention', 'Não foi possível consultar a série oficial do CDI agora. Isto não é zero: a leitura fica sem linha de base.'));
+    if (status !== 'baseline_unavailable' && cdiSource(result) === 'failed') lines.push(callout('attention', 'O Banco Central não pôde ser consultado agora. A leitura usa as coletas guardadas.'));
     return card({ title: 'Estado do cálculo', body: lines });
   }
 
@@ -418,9 +424,16 @@ export async function economicImpact(ctx) {
       ]))));
     }
 
-    if (!e.eligible.length && !e.incomplete.length && !e.excluded.length) {
-      body.push(emptyState({ title: 'Nenhuma exposição ao DI nesta data', iconName: 'layers', text: 'Não há operação em CDI registrada até a data de corte. Isto não é um zero de impacto: é ausência de exposição registrada.' }));
+    const waiting = result.awaiting_baseline?.facility_ids ?? [];
+    if (waiting.length) {
+      body.push(el('h3', { class: 'impact-subhead', text: 'Prontas, esperando o CDI' }));
+      body.push(el('ul', { class: 'impact-list', role: 'list' }, waiting.map((id) => {
+        const name = result.operation_names?.[id] || 'Operação sem nome', target = recordPage('operacao', id);
+        return el('li', {}, target ? el('a', { href: ctx.href(target), ...recordAttrs('operacao', id), text: name }) : textSpan(name));
+      })));
+      body.push(mutedText('Os termos, o saldo e as premissas destas operações estão completos. Falta só a referência do CDI.'));
     }
+
     return card({ title: 'Exposições ao CDI', body });
   }
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scenarioJourney, baselineGapText, SCENARIO_NOTICE, SCENARIO_STAGES } from '../../../lib/finance/economic-scenario-journey.mjs';
+import { scenarioJourney, baselineGapText, cdiSource, SCENARIO_NOTICE, SCENARIO_STAGES } from '../../../lib/finance/economic-scenario-journey.mjs';
 
 const reading = (over = {}) => ({ calculation: { status: 'calculated' }, baseline: { annual_di_pct: '10.5', collected_at: '2026-12-16T10:00:00Z' }, exposures: { counts: { eligible: 2, incomplete: 1, excluded: 0 } }, ...over });
 const states = (j) => Object.fromEntries(j.stages.map((s) => [s.id, s.state]));
@@ -117,4 +117,24 @@ test('acompanhamento: missão concluída mostra a agenda do contrato de reavalia
   assert.equal(bare.stages.find((s) => s.id === 'follow_up').detail, 'Executada e verificada; o resultado econômico só existe com metodologia.');
   const open = scenarioJourney({ entity: 'e1', shock: '1', reading: reading(), investigation: { id: 'i' }, mission: { id: 'm', state: 'approved' }, reevaluation: agenda });
   assert.doesNotMatch(open.stages.find((s) => s.id === 'follow_up').detail, /20\/01\/2027/, 'agenda só depois da conclusão');
+});
+
+test('CDI ausente: fonte fora do ar, coleta guardada incompleta e corte sem coleta são textos diferentes', () => {
+  const gap = { window_from: '2026-11-27', window_to: '2026-12-25', missing_count: 21, missing_days: ['2026-11-27', '2026-11-30'] }, today = '2026-12-25';
+  assert.equal(cdiSource({ source_status: 'consulted', as_of: today }, today), 'read');
+  assert.equal(cdiSource({ source_status: 'unavailable', as_of: today }, today), 'failed');
+  assert.equal(cdiSource({ source_status: 'stored', as_of: today }, today), 'failed', 'corte de hoje sem consulta: a consulta falhou');
+  assert.equal(cdiSource({ source_status: 'stored', as_of: '2026-11-30' }, today), 'stored');
+  assert.equal(cdiSource({ source_status: 'unavailable', as_of: '2026-11-30' }, today), 'none', 'num corte passado a fonte não é consultada');
+  assert.match(baselineGapText(gap, 'failed'), /^O Banco Central não pôde ser consultado agora\. Faltam 21 dias úteis de CDI na janela de 27\/11\/2026 a 25\/12\/2026\./);
+  assert.match(baselineGapText(gap, 'none'), /^Nenhuma coleta do CDI foi guardada até a data de corte/);
+  assert.match(baselineGapText(gap, 'stored'), /^Sem CDI coletado até a data de corte em 27\/11\/2026/);
+  for (const source of ['failed', 'none']) assert.doesNotMatch(baselineGapText(gap, source), /feriado|publicado/, 'sem ler a fonte, a tela não sugere feriado');
+});
+
+test('entidade sem operação em CDI: o roteiro não pede premissas', () => {
+  const none = { calculation: { status: 'no_eligible_exposure' }, coverage: { di_exposures: 0 }, exposures: { counts: { eligible: 0, incomplete: 0, excluded: 1 }, excluded: [{ reason: 'indexer_not_di' }] } };
+  const detail = scenarioJourney({ entity: 'e1', shock: '1', reading: none }).stages.find((s) => s.id === 'exposure').detail;
+  assert.match(detail, /^Nenhuma operação em CDI nesta entidade/);
+  assert.doesNotMatch(detail, /premissas/);
 });
