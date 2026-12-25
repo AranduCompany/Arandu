@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { economicAgentTools, declaredContext } from '../../../lib/api/domains/finance-economic-agent.mjs';
 import { droppedInflow, inflowMargin, marginText, stressText, validInflowDrop } from '../../../lib/finance/liquidity-stress.mjs';
-import { liquidityPlan, lossReading, planArgs } from '../../../lib/finance/liquidity-plan.mjs';
+import { liquidityPlan, lossReading, missingTasks, planArgs } from '../../../lib/finance/liquidity-plan.mjs';
 import { compareSaved, formFrom, suggestedTitle } from '../../../lib/finance/saved-scenarios.mjs';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import * as h from '../../support/economic-agent-harness.mjs';
@@ -135,4 +135,24 @@ test('textos: um nome para o estresse em toda parte, folga sem promessa e ida e 
   // Guardado antes desta leitura não tem folga: a tela não inventa.
   const { inflow_margin: _m, ...older } = result.data.position;
   assert.equal(liquidityPlan({ ...result.data, position: older }).base.margin, null);
+});
+
+test('plano bloqueado: cronograma que não fecha com o saldo pede correção, não cadastro', async () => {
+  setup();
+  const only = { ...INPUT, minimum_cash_brl: 100000 }, PRE = 'Operação prefixada';
+  h.reset();
+  state.facilities = [{ ...state.facilities.find((f) => f.id === h.FAC_PRE), name: PRE, schedule_version: 1 }];
+  state.repayments = [{ facility_id: h.FAC_PRE, schedule_version: 1, due_on: `${monthAt(2)}-15`, principal_amount: '900000.00' }];
+  const { data, coverage_gaps: gaps } = await run(only), plan = liquidityPlan(data);
+  assert.equal(plan.base, null, 'o saldo continua sem conta');
+  assert.deepEqual(data.coverage.not_covered_detail, [{ facility_id: h.FAC_PRE, operation: PRE, reason_text: 'as parcelas declaradas somam mais que o saldo' }]);
+  assert.ok(gaps.includes(`${PRE}: as parcelas declaradas somam mais que o saldo`));
+  const missing = plan.missing.flatMap((reason) => missingTasks(reason, plan.coverage));
+  assert.ok(missing.includes(`corrigir o registro de ${PRE}: as parcelas declaradas somam mais que o saldo`), missing.join(' | '));
+  // Sem cronograma nenhum, ou num plano guardado antes do motivo por operação, a tarefa é registrar.
+  state.repayments = [];
+  const absent = liquidityPlan((await run(only)).data);
+  assert.ok(absent.missing.flatMap((reason) => missingTasks(reason, absent.coverage)).includes(`cronograma ou condições de ${PRE}`));
+  const { not_covered_detail: _d, ...older } = data.coverage, stored = liquidityPlan({ ...data, coverage: older });
+  assert.ok(stored.missing.flatMap((reason) => missingTasks(reason, stored.coverage)).includes(`cronograma ou condições de ${PRE}`));
 });

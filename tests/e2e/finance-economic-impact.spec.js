@@ -874,6 +874,21 @@ test('liquidez sem uma instituição: o que ela cobra, quanto falta no caixa, a 
   if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/liquidez-perda-proposta-${info.project.name}.png`});
 });
 
+test('liquidez bloqueada: registro que não confere pede correção e o que não existe pede cadastro, cada um com o caminho',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  const blocked=(body,query)=>{
+    const answer=liquidityAnswer(body,query),position=liquidityPosition({asOf:'2026-06-30',horizonMonths:12,active:[{id:FAC,name:'Financiamento sintético',currency:'BRL'},{id:savedId(8),name:'Linha sem parcelas',currency:'BRL'}],cdi:{facility_ids:[],periods:[]},ipca:{facility_ids:[],periods:[]},
+      declared:[{facility_id:FAC,currency:'BRL',status:'unavailable',reasons:['principal_exceeds_balance'],cashflows:[]}]});
+    return {...answer,plan:{...answer.plan,base:null,missing:position.position.reasons,coverage:{...answer.plan.coverage,...liquidityPlan({as_of:'2026-06-30',horizon_months:12,...position,events:[]}).coverage}}};
+  };
+  await factorSetup(page,{answer:blocked});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=liquidity`);
+  const note=page.getByTestId('liquidity-result').getByRole('note').filter({hasText:'Para ver o saldo de caixa, falta:'});
+  const task=(text)=>note.getByRole('listitem').filter({hasText:text});
+  await expect(task('cronograma ou condições de Linha sem parcelas').getByRole('link',{name:'Completar o registro'})).toBeVisible();
+  await expect(task('corrigir o registro de Financiamento sintético: as parcelas declaradas somam mais que o saldo').getByRole('link',{name:'Conferir os dados'})).toHaveAttribute('href',new RegExp(`data-quality\\.html\\?entidade=${ENT}`));
+});
+
 test('liquidez sob estresse: folga das entradas no plano, na perda e na proposta, e a queda declarada ao lado',async({page},info)=>{
   await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
   const calls=await factorSetup(page,{answer:liquidityAnswer});

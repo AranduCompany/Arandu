@@ -224,6 +224,10 @@ os meses, antes de o caixa ficar abaixo do mínimo declarado, ou de zero sem mí
 nova. O mês que limita é o de menor (saldo − mínimo) ÷ entradas recebidas até ele, que pode não ser o do menor saldo. A folga
 arredonda para baixo; quando falta entrada, o valor que falta arredonda para cima. Não é previsão de receita.
 
+Operação que impede o saldo aparece com o motivo dela (`coverage.not_covered_detail`). Sem cronograma, a tarefa é registrar;
+cronograma que não confere com o saldo, saldo sem data ou parcela vencida sem baixa pedem correção, com o mesmo texto da
+escada de vencimentos (`scheduleGapText`).
+
 ## Cenário guardado e os registros de hoje
 
 `GET /api/finance/economic-scenarios/saved-changes?organization_id&legal_entity_id` diz, para cada cenário guardado da

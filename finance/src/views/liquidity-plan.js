@@ -9,7 +9,7 @@ import { displayPeriod } from '../../../lib/finance/display-period.mjs';
 import { pluralText } from '../../../lib/finance/display-text.mjs';
 import { fundingCard, fundingStudy } from './liquidity-funding.js';
 import { lossCard, lossStudy } from './liquidity-loss.js';
-import { eventRows, lossFrom, missingText, planArgs, planMonths, studyFrom } from '../../../lib/finance/liquidity-plan.mjs';
+import { eventRows, lossFrom, missingTasks, planArgs, planMonths, studyFrom } from '../../../lib/finance/liquidity-plan.mjs';
 import { scenarioRefusalText } from '../../../lib/finance/economic-scenario-kinds.mjs';
 import { LIQUIDITY_EVENTS_MAX } from '../../../lib/finance/liquidity-position.mjs';
 import { marginText } from '../../../lib/finance/liquidity-stress.mjs';
@@ -229,13 +229,13 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
     const first = displayPeriod(plan.months[0].month), last = displayPeriod(plan.months.at(-1).month);
     const { coverage } = plan;
     // Primeiro o que a pessoa escreve aqui; o que depende do cadastro leva à tela que resolve.
-    const lines = [...new Set(plan.missing.map((reason) => missingText(reason, coverage)))].map((line) => [line, /^(cronograma|condições)/.test(line)]).sort((a, b) => a[1] - b[1]);
+    const lines = [...new Set(plan.missing.flatMap((reason) => missingTasks(reason, coverage)))].map((line) => [line, /^(cronograma|condições|corrigir o registro)/.test(line)]).sort((a, b) => a[1] - b[1]);
     const missing = lines.length ? el('div', { class: 'liq-missing', role: 'note' }, [el('strong', { text: 'Para ver o saldo de caixa, falta:' }),
-      el('ul', {}, lines.map(([line, record]) => el('li', {}, [textSpan(line), record ? el('span', {}, [textSpan('. '), el('a', { href: ctx.href(`/finance/data-quality.html?entidade=${encodeURIComponent(s.entity)}`), text: 'Completar o registro' })]) : null].filter(Boolean))))]) : null;
+      el('ul', {}, lines.map(([line, record]) => el('li', {}, [textSpan(line), record ? el('span', {}, [textSpan('. '), el('a', { href: ctx.href(`/finance/data-quality.html?entidade=${encodeURIComponent(s.entity)}`), text: line.startsWith('corrigir') ? 'Conferir os dados' : 'Completar o registro' })]) : null].filter(Boolean))))]) : null;
     // A pessoa pediu a comparação: se ela não saiu, o motivo fica à vista.
     const noShock = (result.coverage_gaps ?? []).find((gap) => gap.startsWith('choque no CDI não aplicado')) ?? null;
     const outside = [
-      ...coverage.not_covered.map((name) => `${name}: sem cronograma nem cálculo de serviço.`), ...coverage.other_currency.map((row) => `${row.operation}: parcelas em ${row.currency}, fora do saldo em reais.`),
+      ...coverage.not_covered_detail.map((row) => `${row.operation}: ${row.reason_text ?? 'sem cronograma nem cálculo de serviço'}.`), ...coverage.other_currency.map((row) => `${row.operation}: parcelas em ${row.currency}, fora do saldo em reais.`),
       ...(coverage.due_by_cutoff ? [`${plural(coverage.due_by_cutoff, 'parcela com data até o corte ficou', 'parcelas com data até o corte ficaram')} fora: confira se já saiu do caixa declarado.`] : []),
       ...(result.coverage_gaps ?? []).filter((gap) => gap !== noShock && !plan.missing.includes(gap) && ![...coverage.not_covered, ...coverage.other_currency.map((row) => row.operation), 'juros não calculados'].some((name) => gap.startsWith(name))).map(pluralText)
     ];
