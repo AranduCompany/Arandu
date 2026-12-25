@@ -25,7 +25,7 @@ import { thresholdFromForm, proposeReasonText, MISSION_BOUNDARY } from '../../..
 import { missionHref, missionStateLabel } from '../../../lib/finance/mission-state.mjs';
 import { missionGapText, stepOriginatesMission } from '../../../lib/finance/mission-origins.mjs';
 
-import { INVESTIGATION_GROUPS } from '../../../lib/finance/investigation-list.mjs';
+import { freshTitle, INVESTIGATION_GROUPS, sameInvestigation } from '../../../lib/finance/investigation-list.mjs';
 
 const RESOURCE = 'economic-investigations';
 const cap = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
@@ -54,7 +54,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
       const result = await ctx.api(`${RESOURCE}?${params({ legal_entity_id: s.legal_entity_id, include: 'progress' })}`);
       if (mine !== seq) return;
       const rows = result.investigations || [];
-      root.replaceChildren(newForm(result.objective_kinds || Object.keys(OBJECTIVE_LABEL)), rows.length ? listCard(rows)
+      root.replaceChildren(newForm(result.objective_kinds || Object.keys(OBJECTIVE_LABEL), rows), rows.length ? listCard(rows)
         : card({ title: 'Investigações desta entidade', body: [emptyState({ title: 'Nenhuma investigação salva', iconName: 'layers', compact: true, text: 'Abra uma para guardar a análise etapa por etapa, com premissas, lacunas e fontes. Nada é decidido por ela.' })] }));
     } catch (error) {
       if (mine !== seq) return;
@@ -68,8 +68,10 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
   function listCard(rows) {
     const byId = new Map(rows.map((row) => [row.id, row]));
     const continued = new Map(rows.filter((row) => byId.has(row.supersedes_id)).map((row) => [row.supersedes_id, row]));
+    const titles = new Map();
+    for (const row of rows) titles.set(row.title, (titles.get(row.title) ?? 0) + 1);
     const groupOf = (row) => row.progress?.group ?? (['consolidated', 'cancelled'].includes(row.state) ? 'closed' : 'act');
-    const listOf = (items, label) => el('ul', { class: 'eco-inv-list', role: 'list', 'aria-label': label }, items.map((row) => listRow(row, continued.get(row.id))));
+    const listOf = (items, label) => el('ul', { class: 'eco-inv-list', role: 'list', 'aria-label': label }, items.map((row) => listRow(row, continued.get(row.id), titles.get(row.title) > 1)));
     const groups = INVESTIGATION_GROUPS.map((group) => ({ ...group, items: rows.filter((row) => groupOf(row) === group.key) })).filter((group) => group.items.length);
     const node = card({ title: 'Investigações desta entidade', subtitle: groups.map((group) => `${group.title.toLowerCase()}: ${group.items.length}`).join(' · ').replace(/^./, (c) => c.toUpperCase()), body: groups.map((group) => (group.key === 'closed' && groups.length > 1
       ? el('details', { class: 'inv-group' }, [el('summary', { text: `${group.title} (${group.items.length})` }), listOf(group.items, group.title)])
@@ -78,14 +80,17 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
     return node;
   }
 
-  function listRow(row, next) {
+  function listRow(row, next, repeated) {
     const p = row.progress;
+    // O título padrão já diz o objetivo e o corte. Títulos iguais se separam por quando cada uma foi aberta.
+    const said = (text) => row.title.includes(text);
     const mission = p?.mission && p.group !== 'act' ? missionHref(p.mission) : null;
     const results = p?.planned ? `${p.results} de ${plural(p.planned, 'análise', 'análises')} com resultado` : null;
     return el('li', { class: 'eco-inv-item', 'data-state': row.state }, [
       el('div', { class: 'eco-inv-main' }, [
         button(row.title, { variant: 'ghost', onClick: () => openInvestigation(row.id) }),
-        mutedText([objectiveLabel(row.objective_kind), results, row.origin_event_id ? 'originada de evento do monitor' : null, `corte em ${formatDate(row.as_of)}`, `atualizada em ${formatDateTime(row.updated_at)}`].filter(Boolean).join(' · '), 'span'),
+        mutedText([said(objectiveLabel(row.objective_kind)) ? null : objectiveLabel(row.objective_kind), results, row.origin_event_id ? 'originada de evento do monitor' : null,
+          said(String(row.as_of).split('-').reverse().join('/')) ? null : `corte em ${formatDate(row.as_of)}`, repeated && row.created_at ? `aberta em ${formatDateTime(row.created_at)}` : null, `atualizada em ${formatDateTime(row.updated_at)}`].filter(Boolean).join(' · '), 'span'),
         next ? mutedText(`Continuada em ${next.title}, corte em ${formatDate(next.as_of)}.`, 'span') : null
       ].filter(Boolean)),
       el('div', { class: 'eco-inv-now' }, p ? [el('strong', { 'data-tone': p.tone, text: p.title }), mutedText(p.text, 'span')]
@@ -95,23 +100,33 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
     ]);
   }
 
-  function newForm(kinds) {
+  function newForm(kinds, rows = []) {
     // Uma chave por abertura do formulário: reenviar o mesmo envio não duplica a investigação.
     let requestKey = crypto.randomUUID();
     const objective = el('select', { class: 'input', name: 'objective_kind' }, kinds.map((kind) => el('option', { value: kind, text: objectiveLabel(kind) })));
     const title = el('input', { class: 'input', type: 'text', name: 'title', maxlength: '160', placeholder: 'Se vazio, usa o objetivo e a data' });
     const message = el('p', { class: 'field-error', role: 'alert', hidden: true });
+    // Abrir outra igual espalha a mesma análise em dois registros: a que já está em curso é oferecida antes.
+    const same = el('div', { class: 'inv-same', role: 'status', 'data-testid': 'investigation-same' });
+    const offerSame = () => {
+      const found = sameInvestigation(rows, { kind: objective.value, asOf: scope().as_of });
+      same.hidden = !found.length;
+      same.replaceChildren(...(found.length ? [mutedText(`${found.length === 1 ? 'Já há uma investigação em curso' : `Já há ${found.length} investigações em curso`} com este objetivo e este corte. ${found.length === 1 ? 'Ela foi atualizada' : 'A última foi atualizada'} em ${formatDateTime(found[0].updated_at)}.`, 'span'),
+        button(found.length === 1 ? 'Continuar essa' : 'Continuar a última', { size: 'sm', attrs: { 'aria-label': `Continuar ${found[0].title}` }, onClick: () => openInvestigation(found[0].id) })] : []));
+    };
+    objective.addEventListener('change', offerSame);
+    offerSame();
     const premises = declared?.() ?? {};
     const frozen = Object.keys(premises.premises || {}).length;
     const form = el('form', { class: 'inv-new', novalidate: 'novalidate' }, [
       field({ label: 'Objetivo', control: objective }), field({ label: 'Título', control: title, optionalLabel: true }),
       button('Abrir investigação', { variant: 'primary', type: 'submit' }),
-      message
+      same, message
     ]);
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       const typed = title.value.trim();
-      const name = typed || journeyTitle({ title: objectiveLabel(objective.value) }, scope().as_of);
+      const name = typed || freshTitle(journeyTitle({ title: objectiveLabel(objective.value) }, scope().as_of), rows);
       if (name.length < 3 || /[<>]/.test(name)) { message.textContent = 'Título: de 3 a 160 caracteres, sem < ou >.'; message.hidden = false; return; }
       message.hidden = true;
       try {

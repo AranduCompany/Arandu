@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { investigationProgress, INVESTIGATION_GROUPS } from '../../../lib/finance/investigation-list.mjs';
+import { freshTitle, investigationProgress, INVESTIGATION_GROUPS, sameInvestigation } from '../../../lib/finance/investigation-list.mjs';
 import { investigationTrail } from '../../../lib/finance/resolution-trail.mjs';
 import { nextSteps } from '../../../lib/api/domains/finance-economic-investigations.mjs';
 
@@ -45,4 +45,17 @@ test('etapas não lidas não viram investigação sem plano; missões não lidas
   const unread = of(base, steps, { missions: null });
   assert.equal(unread.mission, null);
   assert.equal(unread.group, 'act');
+});
+
+test('investigação igual em curso é encontrada pelo objetivo e pelo corte; encerrada não conta', () => {
+  const row = (id, more = {}) => ({ id, objective_kind: 'costs', as_of: '2026-12-24', state: 'open', updated_at: '2026-12-24T10:00:00Z', ...more });
+  const rows = [row('a'), row('b', { state: 'paused', updated_at: '2026-12-24T12:00:00Z' }), row('c', { state: 'consolidated' }), row('d', { state: 'cancelled' }), row('e', { as_of: '2026-12-23' }), row('f', { objective_kind: 'covenants' })];
+  assert.deepEqual(sameInvestigation(rows, { kind: 'costs', asOf: '2026-12-24' }).map((r) => r.id), ['b', 'a']);
+  assert.deepEqual(sameInvestigation(null, { kind: 'costs', asOf: '2026-12-24' }), []);
+});
+
+test('título padrão repetido ganha número e não reaproveita o de outra', () => {
+  assert.equal(freshTitle('Custos', []), 'Custos');
+  assert.equal(freshTitle('Custos', [{ title: 'Custos' }]), 'Custos (2)');
+  assert.equal(freshTitle('Custos', [{ title: 'Custos' }, { title: 'Custos (2)' }, { title: 'Riscos' }]), 'Custos (3)');
 });
