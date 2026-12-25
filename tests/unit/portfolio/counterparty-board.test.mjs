@@ -76,3 +76,11 @@ test('efeito da contratação: valor em outra moeda ou sem moeda não soma com a
   assert.deepEqual(rows.map((r) => [r.amount, r.after, r.reason]), [[null, null, 'other_currency'], [null, null, 'currency_missing'], ['100.00', '400.00', undefined]]);
   assert.deepEqual(board.operations.map((o) => o.contract_id), [null]);
 });
+
+test('sem cronograma e com vencimento depois de 12 meses, a instituição não fica com zero calado', () => {
+  const out = run([exposure('a', '300.00'), exposure('b', '700.00')], REG, []);
+  const [brl] = out.by_currency;
+  assert.equal(brl.unscheduled, 1);
+  assert.deepEqual(brl.institutions.map((r) => [r.name, r.due_12m, r.unscheduled]), [['Boreal', '0.00', 1], ['Atlas', '300.00', 0]]);
+  assert.equal(run([exposure('b', '700.00')], { b: { ...REG.b, amortization: 'bullet' } }, []).by_currency[0].unscheduled, 0, 'pagamento único no vencimento: zero em 12 meses é a leitura certa');
+});

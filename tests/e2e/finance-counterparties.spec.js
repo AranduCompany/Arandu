@@ -12,17 +12,17 @@ const RAW = /[0-9a-f]{8}-[0-9a-f]{4}-|\d{4}-\d{2}-\d{2}|undefined|null|NaN/;
 const TODAY = '2026-12-23';
 const PROVIDERS = [[ATLAS, 'Atlas Bank'], [BOREAL, 'Banco Boreal'], [NOVO, 'Cedro Crédito']].map(([key, name]) => ({ id: key, name, kind: 'bank', status: 'active' }));
 
-function board({ entity = null, read = true } = {}) {
+function board({ entity = null, read = true, pontal = '2027-01-15' } = {}) {
   const exposure = (facility_id, name, outstanding, legal_entity_id, more = {}) => ({ facility_id, name, legal_entity_id, status: 'active', currency: 'BRL', indexer: 'cdi', contract_id: null, balance: outstanding && { outstanding, as_of: TODAY }, ...more });
   const exposures = [exposure(GIRO, 'Capital de giro', '7000000.00', MATRIZ, { contract_id: id(40) }), exposure(PONTE, 'Ponte IPCA', '3000000.00', FILIAL), exposure(LINHA, 'Linha sem extrato', null, MATRIZ)].filter((row) => !entity || row.legal_entity_id === entity);
-  const registry = new Map([[GIRO, { provider_id: ATLAS, provider: 'Atlas Bank', maturity_on: '2029-01-10' }], [PONTE, { provider_id: BOREAL, provider: 'Banco Boreal', maturity_on: '2027-01-15' }], [LINHA, { provider_id: ATLAS, provider: 'Atlas Bank', maturity_on: null }]]);
+  const registry = new Map([[GIRO, { provider_id: ATLAS, provider: 'Atlas Bank', maturity_on: '2029-01-10' }], [PONTE, { provider_id: BOREAL, provider: 'Banco Boreal', maturity_on: pontal }], [LINHA, { provider_id: ATLAS, provider: 'Atlas Bank', maturity_on: null }]]);
   const structure = buildDebtStructure({ asOf: TODAY, exposures, registry, group: !entity, entryLimit: 5000, institutionLimit: 5000,
     scheduleItems: [{ facility_id: GIRO, status: 'available', cashflows: [{ due_on: '2027-02-10', principal: 2000000 }, { due_on: '2029-01-10', principal: 5000000 }] }] });
   return counterpartyBoard({ today: TODAY, structure, contracts: read ? [{ id: id(40), provider_id: ATLAS, status: 'active', ends_on: '2029-01-10' }] : null,
     guarantees: [{ id: id(41), facility_id: GIRO, currency: 'BRL', committed_amount: '2400000.00' }], covenants: [] });
 }
 
-async function setup(page, { read = true, fail = false, usd = false, own = [], entity = null } = {}) {
+async function setup(page, { read = true, fail = false, usd = false, own = [], entity = null, pontal } = {}) {
   const calls = [], state = { fail };
   const terms = (offered_amount, more = {}) => ({ index: 'pre', offered_amount, interest_rate_month: 1.4, term_months: 24, ...more });
   const rfq = { id: RFQ, title: 'Nova linha', product: 'credit', status: 'comparing', revision: 1, demand: { amount: 5000000, purpose: 'capital_de_giro', term_months: 24 }, owner_id: 'u1', created_at: '2026-12-01T10:00:00Z', invites: [], ...(entity ? { legal_entity_id: entity } : {}),
@@ -38,7 +38,7 @@ async function setup(page, { read = true, fail = false, usd = false, own = [], e
     if (path === 'entities') return json({ rows: [{ id: MATRIZ, legal_name: 'Matriz', status: 'active' }, { id: FILIAL, legal_name: 'Filial', status: 'active' }], scope: 'group', can_admin: false });
     if (path === 'rfqs') return json({ rows: [rfq], next: null });
     if (path === 'comparison') return json({ comparison: buildComparison(rfq.product, rfq.proposals, rfq.demand, { revision: 1 }) });
-    if (path === 'counterparties') return state.fail ? json({ error: 'Fonte indisponível' }, 502) : json(board({ entity: url.searchParams.get('legal_entity_id'), read }));
+    if (path === 'counterparties') return state.fail ? json({ error: 'Fonte indisponível' }, 502) : json(board({ entity: url.searchParams.get('legal_entity_id'), read, pontal }));
     return json({ rows: [] });
   });
   return { calls, state };
@@ -465,4 +465,18 @@ test('dossiê da análise: leva caixa, dívida e covenant com as premissas, tamb
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Baixar dossiê (HTML)' }).click()]);
   const html = await (await import('node:fs/promises')).readFile(await file.path(), 'utf8');
   for (const text of ['Efeito no caixa', 'Efeito na dívida por instituição', 'Limites de covenant', 'Caixa do semestre', '2,35x']) expect(html).toContain(text);
+});
+
+test('operação sem cronograma e com vencimento distante não aparece como zero a vencer', async ({ page }) => {
+  await setup(page, { pontal: '2029-09-15' });
+  await page.goto('/finance/providers.html');
+  const card = page.locator('#counterparty-exposure');
+  await expect(card).toContainText('R$ 2.000.000,00 vencem em 12 meses, parcial: 1 operação sem cronograma');
+  const boreal = card.getByTestId('counterparty').last();
+  await expect(boreal).toContainText('Não informado');
+  await expect(boreal).toContainText('1 operação sem cronograma');
+  await expect(boreal).toContainText('15 de set de 2029');
+  await expect(boreal).toContainText('vencimento final');
+  await expect(boreal).not.toContainText('R$ 0,00');
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
 });

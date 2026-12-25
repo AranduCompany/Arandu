@@ -1113,3 +1113,12 @@ test('Central: estrutura não lida diz que não foi lida, sem zero; e a tela abr
   await page.waitForLoadState('networkidle');
   expect(await page.evaluate(()=>window.__cls)).toBeLessThanOrEqual(0.1);
 });
+
+test('Central: principal em 90 dias diz quando uma operação sem cronograma vence só depois da janela',async({page})=>{
+  const base=debtStructure();
+  base.structure.operations.push({facility_id:'00000000-0000-4000-8000-0000000000f9',operation:'Financiamento de frota',legal_entity_id:ENT,entity:'Entidade Teste 1',currency:'BRL',outstanding:'980000.00',balance_state:'fresh',maturity_on:'2039-09-15',schedule_state:'missing',maturity_only:true,next_due_on:'2039-09-15'});
+  await setup(page,{structure:base});
+  await open(page);
+  await expect(page.getByTestId('brief-principal')).toContainText('1 operação sem cronograma');
+  await expect(page.getByText('1 operação está sem cronograma e só vence depois dessa data. Parcela antes disso não aparece aqui.')).toBeVisible();
+});

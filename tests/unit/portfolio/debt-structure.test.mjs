@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildDebtStructure } from '../../../lib/finance/debt-structure.mjs';
+import { maturityOnly } from '../../../lib/finance/maturity-only.mjs';
 import { analyzeDebtConcentration } from '../../../lib/finance/debt-concentration.mjs';
 import { declaredDebtSchedule } from '../../../lib/finance/debt-intelligence.mjs';
 import { covenantPanel, covenantHeadroom } from '../../../lib/finance/covenant-panel.mjs';
@@ -119,4 +120,16 @@ test('folga por operador', () => {
   assert.equal(covenantHeadroom('-1', 'ge', '1'), '-2');
   assert.equal(covenantHeadroom('2', 'eq', '2'), null);
   assert.equal(covenantHeadroom(null, 'ge', '2'), null);
+});
+
+test('saldo que só tem vencimento final é marcado, salvo quando a operação paga tudo no vencimento', () => {
+  const s = structure(['price', 'bullet', 'vazio', 'declarado', 'semdata', 'semsaldo'].map((id) => exposure(id, id === 'semsaldo' ? { balance: null } : {})), {
+    registry: { price: { maturity_on: '2029-09-15', amortization: 'price' }, bullet: { maturity_on: '2029-09-15', amortization: 'bullet' }, vazio: { maturity_on: '2027-03-01' },
+      declarado: { schedule_version: 1, maturity_on: '2029-09-15' }, semdata: {}, semsaldo: { maturity_on: '2029-09-15' } },
+    repayments: [{ facility_id: 'declarado', schedule_version: 1, due_on: '2027-01-22', principal_amount: '100.00' }]
+  });
+  assert.deepEqual(s.operations.filter((o) => o.maturity_only).map((o) => o.facility_id).sort(), ['price', 'vazio']);
+  // Vencimento final dentro do período: o total do período está completo e a operação não entra no aviso.
+  assert.deepEqual(maturityOnly(s, '2027-12-31').map((o) => o.facility_id), ['price']);
+  assert.deepEqual(maturityOnly(null), []);
 });

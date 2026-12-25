@@ -97,3 +97,14 @@ test('foco não amplia escopo nem aceita filtro arbitrário', async () => {
     [{ focus, offset: '-1' }, 400], [{ focus, offset: '10001' }, 400]
   ]) await assert.rejects(call(params), e => e.status === status);
 });
+
+test('forma de amortizar vem do cadastro ou, sem ela, dos termos do contrato; o cadastro prevalece', async () => {
+  const operation = async () => (await call({ legal_entity_id: h.ENT })).structure.operations.find((o) => o.facility_id === h.FAC_CDI);
+  const facility = h.state.facilities.find((f) => f.id === h.FAC_CDI), version = h.state.versions.find((v) => v.contract_id === h.CONTRACT);
+  const unknown = await operation();
+  assert.deepEqual([unknown.schedule_state, unknown.maturity_only], ['missing', true], 'sem forma declarada não se presume pagamento único');
+  version.terms = { ...h.TERMS, amortization: 'bullet' };
+  assert.equal((await operation()).maturity_only, false);
+  facility.amortization = 'price';
+  assert.equal((await operation()).maturity_only, true);
+});
