@@ -35,6 +35,15 @@ test('cada dado que falta diz o motivo e o campo que o resolve', () => {
   assert.equal(result.operations[0].facility_id, 'b', 'quem tem mais lacunas vem primeiro');
 });
 
+test('cronograma que existe e não confere: diz o motivo e abre o registro que resolve', () => {
+  const run = (schedule_reasons, schedule_state = 'inconsistent') => { const [o] = build([op('a', { schedule_state, schedule_reasons })], { facilities: [facility('a')] }).operations; return [o.cells.schedule.text, o.cells.schedule.action, o.mismatches, o.gaps]; };
+  assert.deepEqual(run(['principal_exceeds_balance']), ['O cronograma registrado não confere: as parcelas declaradas somam mais que o saldo.', 'schedule', 1, 1]);
+  // Parcela venceu depois do último saldo: quem está velho é o saldo, não o cronograma.
+  assert.deepEqual(run(['payments_since_balance_unknown']), ['O cronograma registrado não confere: há parcelas vencidas depois do último saldo: atualize o saldo.', 'balance', 1, 1]);
+  assert.deepEqual(run([]), ['O cronograma registrado não confere: saldo e cronograma não conferem.', 'schedule', 1, 1]);
+  assert.deepEqual(run([], 'missing'), ['Nenhum cronograma de principal registrado.', 'schedule', 0, 1]);
+});
+
 test('prazo de revisão é o declarado na operação, para o saldo e para o cadastro', () => {
   const old = { balance_as_of: '2026-10-01T10:00:00Z' };
   const run = (days) => cells(build([op('a', old)], { facilities: [facility('a', { review_after_days: days, verified_at: '2026-10-01T10:00:00Z' })] }));

@@ -11,6 +11,11 @@ const GROUP = 'grupo';
 const STATE = { ok: ['check', 'Em dia'], none: ['', 'Nada a registrar'], gap: ['x', 'Falta'], check: ['alert', 'Conferir'], waits: ['clock', 'Depende de outro dado'], unread: ['refresh', 'Não lido'] };
 const PENDING = ['gap', 'check', 'waits', 'unread'];
 const VERB = { balance: 'Registrar saldo', complete: 'Completar cadastro', schedule: 'Registrar cronograma', terms: 'Registrar termos', payment: 'Registrar pagamento', verify: 'Ver pagamentos', payments: 'Ver pagamentos', confirm: 'Confirmar cadastro' };
+// O dado existe e não confere com outro: o verbo é corrigir, não registrar.
+const FIX = { balance: 'Atualizar saldo', schedule: 'Corrigir cronograma' };
+const verb = (cell) => (cell.mismatch && FIX[cell.action]) || VERB[cell.action];
+const stateLabel = (cell) => (cell.mismatch ? 'Não confere' : STATE[cell.state][1]);
+const gapLabel = (o) => (!o.mismatches ? plural(o.gaps, 'dado falta', 'dados faltam') : o.mismatches === o.gaps ? plural(o.gaps, 'dado não confere', 'dados não conferem') : plural(o.gaps, 'dado a acertar', 'dados a acertar'));
 const soft = (text) => mutedText(text, 'span');
 const monthName = (month) => new Date(`${month}-01T12:00:00Z`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const LIST = new Intl.ListFormat('pt-BR', { type: 'conjunction' });
@@ -44,7 +49,7 @@ function actionFor(ctx, o, cell, { manage, resolve, what }) {
   if (cell.action === 'terms') return linkButton(manage ? VERB.terms : 'Ver contrato', ctx.href(recordPage('contrato', o.contract_id)), { size: 'sm', attrs: recordAttrs('contrato', o.contract_id) });
   if (['verify', 'payments'].includes(cell.action)) return linkButton(VERB[cell.action], ctx.href(recordPage('operacao', o.facility_id)), { size: 'sm', attrs: recordAttrs('operacao', o.facility_id) });
   if (!manage || !cell.action) return null;
-  const node = button(VERB[cell.action], { size: 'sm', attrs: { 'aria-label': `${VERB[cell.action]}: ${o.operation}, ${what}` }, onClick: () => resolve(o, cell, node) });
+  const node = button(verb(cell), { size: 'sm', attrs: { 'aria-label': `${verb(cell)}: ${o.operation}, ${what}` }, onClick: () => resolve(o, cell, node) });
   return node;
 }
 
@@ -54,11 +59,11 @@ export function operationRow(ctx, o, dimensions, { picked = null, ...options }) 
   const every = dimensions.filter((d) => PENDING.includes(o.cells[d.key].state));
   const pending = picked ? every.filter((d) => d.key === picked) : every;
   const names = every.map((d) => d.label.toLowerCase());
-  const status = !every.length ? tag('Em dia', 'success') : o.gaps ? tag(plural(o.gaps, 'dado falta', 'dados faltam'), 'warning') : o.checks ? tag('Conferir', 'info') : tag('Não lido', 'neutral');
+  const status = !every.length ? tag('Em dia', 'success') : o.gaps ? tag(gapLabel(o), 'warning') : o.checks ? tag('Conferir', 'info') : tag('Não lido', 'neutral');
   const head = [
     el('div', { class: 'dq-name' }, [el('strong', { text: o.operation }), soft([o.institution, o.entity].filter(Boolean).join(' · ')),
       names.length ? el('span', { class: 'dq-missing', text: `Pendente: ${LIST.format(names)}.` }) : null].filter(Boolean)),
-    ...dimensions.map((d) => el('span', { class: 'dq-cell', 'data-state': o.cells[d.key].state, 'data-picked': picked === d.key ? 'true' : null, 'aria-hidden': 'true', title: `${d.label}: ${STATE[o.cells[d.key].state][1].toLowerCase()}` }, STATE[o.cells[d.key].state][0] ? icon(STATE[o.cells[d.key].state][0], { size: 14 }) : null)),
+    ...dimensions.map((d) => el('span', { class: 'dq-cell', 'data-state': o.cells[d.key].state, 'data-picked': picked === d.key ? 'true' : null, 'aria-hidden': 'true', title: `${d.label}: ${stateLabel(o.cells[d.key]).toLowerCase()}` }, STATE[o.cells[d.key].state][0] ? icon(STATE[o.cells[d.key].state][0], { size: 14 }) : null)),
     el('span', { class: 'dq-status' }, status)
   ];
   if (!pending.length) return el('li', { class: 'dq-row' }, el('div', { class: 'dq-head' }, head));
@@ -139,7 +144,7 @@ export async function dataQuality(ctx) {
       data.operations_total ? card({ className: 'dq-card', headingLevel: 2, title: 'Por operação', subtitle: picked ? `${picked.label}: ${rows.length ? plural(rows.length, 'operação com pendência', 'operações com pendência') : 'nenhuma pendência'}. ${rows.length ? `Sem este dado: ${picked.effect.charAt(0).toLowerCase()}${picked.effect.slice(1)}` : ''}` : 'Escolha um dado para ver só as operações em que ele falta, ou abra uma operação.',
         actions: picked ? button('Ver todas', { size: 'sm', variant: 'ghost', onClick: () => { focus = null; remember(); draw('[data-dim]'); } }) : null, body: [pick,
           rows.length ? el('ul', { class: 'dq-rows', role: 'list' }, rows.map((o) => operationRow(ctx, o, data.dimensions, { manage, resolve, picked: focus, expand: Boolean(picked) }))) : el('p', { class: 'muted', text: 'Todas as operações têm este dado em dia.' }),
-          rows.length ? el('ul', { class: 'dq-legend', role: 'list', 'aria-label': 'Significado das marcas' }, Object.keys(STATE).filter((state) => rows.some((o) => Object.values(o.cells).some((cell) => cell.state === state))).map((state) => el('li', {}, [mark(state), textSpan(STATE[state][1])]))) : null].filter(Boolean) })
+          rows.length ? el('ul', { class: 'dq-legend', role: 'list', 'aria-label': 'Significado das marcas' }, Object.keys(STATE).filter((state) => rows.some((o) => Object.values(o.cells).some((cell) => cell.state === state))).map((state) => el('li', {}, [mark(state), textSpan(state === 'gap' && rows.some((o) => o.mismatches) ? 'Falta ou não confere' : STATE[state][1])]))) : null].filter(Boolean) })
         : emptyState({ title: 'Nenhuma operação ativa', iconName: 'layers', text: 'A qualidade é conferida por operação de dívida. Registre a primeira na carteira.', action: linkButton('Abrir a carteira', ctx.href('/finance/portfolio.html'), { variant: 'primary' }) }),
       balances.node, agreement.node,
       outside.length || clean.length ? card({ headingLevel: 2, title: 'Outros registros', subtitle: scope.value === GROUP ? 'Covenants, contratos, garantias e documentos.' : 'Covenants, contratos e garantias desta entidade. Documentos aparecem na visão do grupo.', body: [
