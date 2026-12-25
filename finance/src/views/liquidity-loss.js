@@ -85,12 +85,14 @@ export function lossCard(ctx, plan) {
     cell('Menor saldo', brl(outcome.lowest.balance), [`em ${displayPeriod(outcome.lowest.month)}`, stressed ? `com ${shock}, ${brl(stressed.lowest.balance)}` : null].filter(Boolean).join('; '), outcome.first_negative_month ? 'is-negative' : outcome.below_minimum ? 'is-short' : ''),
     cell('Saldo no fim', brl(outcome.closing), stressed ? `com ${shock}, ${brl(stressed.closing)}` : null, Number(outcome.closing) < 0 ? 'is-negative' : '')
   ] : [cell('Dívida no período', total === null ? '—' : brl(total))]);
+  // Operação já quitada na data não deve nada; as demais fora da conta diminuem o valor cobrado e precisam aparecer ao lado dele.
+  const left = (row) => row.skipped.filter((item) => item.reason !== 'nothing_left').length;
   const columns = ['Cenário', 'Cobrado de uma vez', ...(computed ? ['Menor saldo', 'Saldo no fim'] : ['Dívida no período'])];
   const rows = [
     el('tr', {}, [el('td', { class: 'cell-primary', 'data-label': 'Cenário', text: 'Dívida mantida' }), cell('Cobrado de uma vez', '—'), ...cells(plan.base, plan.stressed, plan.known_total)]),
     ...loss.institutions.map((row) => el('tr', {}, [
       el('td', { class: 'cell-primary', 'data-label': 'Cenário' }, [textSpan('Sem '), recordLink(ctx, 'instituicao', row.provider_id, row.institution)]),
-      cell('Cobrado de uma vez', brl(row.called), plural(row.operations.length, 'operação', 'operações')), ...cells(row.outcome, row.stressed, row.known_total)]))
+      cell('Cobrado de uma vez', brl(row.called), `${plural(row.operations.length, 'operação', 'operações')}${left(row) ? `; ${left(row)} fora da conta` : ''}`), ...cells(row.outcome, row.stressed, row.known_total)]))
   ];
   const refinance = (item) => (ctx.can('create_rfq') ? el('a', { href: ctx.href(`/finance/new-rfq.html?refinance=${encodeURIComponent(item.facility_id)}`), 'aria-label': `Preparar refinanciamento de ${item.operation}`, text: 'Preparar refinanciamento' }) : null);
   const operations = loss.institutions.map((row) => el('section', { class: 'liq-loss-group' }, [

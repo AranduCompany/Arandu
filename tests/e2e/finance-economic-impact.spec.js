@@ -519,7 +519,7 @@ function liquidityAnswer({args},query){
   const funding=args.funding?proposalPlans({chosen:args.funding.proposal_ids.map(id=>OFFERS.find(row=>row.id===id)),asOf,receivedOn:args.funding.received_on,settles:null,annualDiPct:'14.9000',project}):null;
   // Perda de instituição: o financiamento sintético é da Alfa; a Beta só tem operação em dólar.
   const flows=[{due_on:'2026-08-15',principal:70000000n,interest:0n},{due_on:'2026-10-15',principal:5000000n,interest:0n}];
-  const operationsOf={'Banco Sintético Alfa':[{facility_id:FAC,operation:'Financiamento sintético',channel:'declared',flows}],'Banco Sintético Beta':[{facility_id:'00000000-0000-4000-8000-0000000000f7',operation:'Loan sintético',skipped:'other_currency'}]};
+  const operationsOf={'Banco Sintético Alfa':[{facility_id:FAC,operation:'Financiamento sintético',channel:'declared',flows},{facility_id:'00000000-0000-4000-8000-0000000000f8',operation:'Linha sintética',skipped:'not_covered'}],'Banco Sintético Beta':[{facility_id:'00000000-0000-4000-8000-0000000000f7',operation:'Loan sintético',skipped:'other_currency'}]};
   const line_loss=args.line_loss?lineLossPlans({month:args.line_loss.month,project,losses:args.line_loss.institutions.map(institution=>({institution,provider_id:BOARD.by_currency[0].institutions.find(row=>row.name===institution).provider_id,unused_limit:institution.endsWith('Alfa')?{amount:'300000.00',lines:1,unknown:0}:null,operations:operationsOf[institution]}))}):null;
   // Quitação: o texto sai do módulo do servidor; a operação sintética ainda deve R$ 395.000,00 de principal na data.
   const quit=args.funding?.settles;if(quit)funding.settles={operation:'Giro sintético CDI',amount:declaredAmount(quit.amount_brl),reading:settlementReading({amount:declaredAmount(quit.amount_brl),principal:39500000n,on:args.funding.received_on})};
@@ -794,6 +794,7 @@ test('liquidez sem uma instituição: o que ela cobra, quanto falta no caixa, a 
   // 750 mil de principal: 700 mil é a parcela de agosto, que sai do mesmo jeito; os 50 mil de outubro são cobrados no fim do mês.
   await expect(board.getByRole('row').nth(2)).toContainText('Sem Banco Sintético Alfa');
   await expect(board.getByRole('row').nth(2)).toContainText('R$ 50.000,00');
+  await expect(board.getByRole('row').nth(2)).toContainText('1 operação; 1 fora da conta');
   await expect(out).toContainText('Sem Banco Sintético Alfa, o caixa paga a cobrança, mas fica R$ 50.000,00 abaixo do mínimo em ago/2026. Com a dívida mantida, isso já aconteceria em out/2026.');
   // Quem só tem dívida em dólar aparece com o motivo, sem número.
   await expect(out).toContainText('Banco Sintético Beta: Nenhuma operação em reais com principal conhecido a vencer depois dessa data.');
