@@ -21,6 +21,9 @@ import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 import { baselineGapText, cdiSource } from '../../../lib/finance/economic-scenario-journey.mjs';
 import { isScenarioKind } from '../../../lib/finance/economic-scenario-kinds.mjs';
 import { nationalBankHolidaysBetween } from '../../../lib/finance/brazil-bank-holidays.mjs';
+import { monitorCalendarGap, monitorCalendarText, monitorHolidays } from '../../../lib/finance/di-monitor-calendar.mjs';
+import { moneyInput } from '../../../lib/finance/money-input.mjs';
+import { operationalError } from './shared/operational.js';
 
 const DEFAULT_SHOCK = '1';
 const DEFAULT_WINDOW = 21;
@@ -551,7 +554,9 @@ export async function economicImpact(ctx) {
       const settings = policy?.metadata;
       const body = [mutedText(settings?.enabled
         ? `Limite autorizado por exposição: ${brl(settings.cents / 100)}. Janela de 21 dias úteis.`
-        : 'Monitoramento pausado. Apenas administradores podem autorizar um limite por entidade.')];
+        : `Monitoramento pausado. Autorizado, ele compara cada CDI publicado com o anterior e registra um evento quando a diferença nas parcelas de uma operação passa do limite da empresa. ${entities.canAdmin ? 'Nada é aprovado nem executado por ele.' : 'Apenas administradores podem autorizar um limite por entidade.'}`)];
+      const missing = settings?.enabled && settings.calendar ? monitorCalendarText(monitorCalendarGap({ calendar: settings.calendar, today: todayIso() })) : null;
+      if (missing) body.push(callout('attention', missing));
       const assessment = latest?.metadata;
       if (assessment && assessment.policy === policy?.id) {
         const statuses = {
@@ -573,16 +578,20 @@ export async function economicImpact(ctx) {
         const save = button('Autorizar monitoramento', { type: 'submit', variant: 'primary' });
         const pause = button('Pausar monitoramento', { type: 'button' });
         const controls = el('form', { class: 'stack' }, [
-          field({ label: 'Variação mínima por operação (R$)', control: amount }),
-          field({ label: 'Feriados da referência do CDI', control: calendar }),
+          field({ label: 'Variação mínima por operação (R$)', control: amount, hint: 'Diferença nas parcelas a partir da qual a empresa quer ser avisada. Ex.: 10.000,00.' }),
+          field({ label: 'Feriados da referência do CDI', control: calendar, hint: 'Um feriado bancário que falte aqui deixa o monitor sem avaliar por cerca de um mês.' }),
+          el('div', { class: 'form-actions' }, button('Usar feriados bancários nacionais', { variant: 'ghost', size: 'sm', type: 'button', iconName: 'calendar', onClick: () => {
+            // Declaração explícita: o texto fica à vista e pode ser editado antes de autorizar.
+            calendar.value = mergeHolidays(calendar.value, monitorHolidays(todayIso()));
+            calendar.focus();
+          } })),
           el('div', { class: 'form-actions' }, settings?.enabled ? [save, pause] : [save]), notice
         ]);
         async function persist(enabled) {
           if (request !== generation || save.disabled) return;
-          const value = amount.value.trim().replace(',', '.');
-          const cents = Math.round(Number(value) * 100);
-          if (enabled && (!/^\d{1,12}(?:\.\d{1,2})?$/.test(value) || !cents || !calendar.value.trim())) {
-            notice.textContent = 'Informe um limite positivo com até dois decimais e os feriados ou “nenhum”.';
+          const cents = Math.round(moneyInput(amount.value) * 100);
+          if (enabled && (!(cents > 0) || !Number.isSafeInteger(cents) || !calendar.value.trim())) {
+            notice.textContent = 'Informe um limite positivo em reais, como 10.000,00, e os feriados ou “nenhum”.';
             return;
           }
           const declared = holidaysText(calendar.value);
@@ -592,14 +601,15 @@ export async function economicImpact(ctx) {
             await ctx.send(route, { enabled, version: policy?.id ?? null,
               ...(enabled ? { threshold_cents: cents, calendar: declared.value } : {}) });
             if (request === generation) await loadMonitor();
-          } catch {
-            notice.textContent = 'Não foi possível atualizar. Confira as permissões e recarregue a página.';
+          } catch (error) {
+            notice.textContent = `O monitoramento não foi atualizado. ${operationalError(error)}`;
             save.disabled = pause.disabled = false;
           }
         }
         onSubmit(controls, event => { event.preventDefault(); return persist(true); });
         pause.addEventListener('click', () => persist(false));
-        body.push(el('details', {}, [el('summary', { text: 'Configurar monitoramento' }), controls]));
+        // Pausado, autorizar é o próximo passo: o formulário fica aberto. Ativo, ele é ajuste e fica recolhido.
+        body.push(settings?.enabled && !missing ? el('details', {}, [el('summary', { text: 'Configurar monitoramento' }), controls]) : controls);
       }
       if (!material.length) body.push(mutedText('Nenhum evento material registrado para esta entidade.'));
       for (const event of material) {

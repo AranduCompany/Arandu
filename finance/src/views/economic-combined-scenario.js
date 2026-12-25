@@ -71,6 +71,8 @@ export const limitText = (row) => `Limite: ${OPERATOR[row.operator] ?? ''} ${tim
 /** Valor de uma célula do quadro: base e saldo em reais, variação com sinal, índice com a situação frente ao limite. */
 export function scenarioCell(cell) {
   if (cell.kind === 'text') return textSpan(cell.value ?? 'Não calculado');
+  if (cell.kind === 'unread') return textSpan('Taxa oficial não lida');
+  if (cell.kind === 'total' && cell.value !== null) return el('span', {}, [textSpan(brl(cell.value)), el('small', { class: 'muted', text: ' valor, sem variação' })]);
   if (cell.kind === 'money') return cell.value === null ? textSpan('Não calculado') : el('span', {}, [textSpan(brl(cell.value)), cell.month ? el('small', { class: 'muted', text: ` em ${displayPeriod(cell.month)}` }) : null].filter(Boolean));
   if (cell.kind === 'ratio') {
     if (cell.value === null) return textSpan('Não calculado');

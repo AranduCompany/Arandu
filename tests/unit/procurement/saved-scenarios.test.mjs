@@ -127,3 +127,14 @@ test('alternativas de estrutura: hipóteses na lista, volta ao formulário e lin
   const apart = compareSaved([{ investigation: investigation(), steps: [structure()] }, { investigation: investigation({ id: 'b' }), steps: [structure('Capex', 'f2')] }]);
   assert.deepEqual(apart.rows.filter((row) => row.id === 'structure_next_12').map((row) => [row.nature, row.base_status]), [['Giro. Pagamentos e o caixa de agora', 'single'], ['Capex. Pagamentos e o caixa de agora', 'single']]);
 });
+
+test('câmbio guardado sem a taxa oficial: mesma dívida em dólar é a mesma base; ao lado de um que leu a taxa, a linha avisa', () => {
+  const unread = (label, brl, usd = '100.00') => step('compare_fx_scenarios', { scenarios: [{ label, rate: '6' }] }, { operations: [{ operation: 'Pré-pagamento', outstanding_usd: usd, horizon_principal_usd: null }],
+    scenarios: [{ label: 'Base', kind: 'baseline_unavailable', balance_translation: null, principal_cash_translation: null }, { label, kind: 'absolute_rate', balance_translation: { brl, delta_vs_base_brl: null }, principal_cash_translation: null }] });
+  const status = (a, b) => compareSaved([{ investigation: investigation(), steps: [a] }, { investigation: investigation({ id: 'b' }), steps: [b] }]).rows[0];
+  const same = status(unread('Seis', '600.00'), unread('Sete', '700.00'));
+  assert.equal(same.base_status, 'same');
+  assert.deepEqual(same.cells.flat(), [{ kind: 'total', value: '600.00' }, { kind: 'total', value: '700.00' }]);
+  assert.equal(status(unread('Seis', '600.00'), fx()).base_status, 'rate_unread');
+  assert.equal(status(unread('Seis', '600.00'), unread('Sete', '1400.00', '200.00')).base_status, 'different_records');
+});

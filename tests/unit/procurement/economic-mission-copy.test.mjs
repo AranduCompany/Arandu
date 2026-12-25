@@ -32,6 +32,8 @@ test('limite de materialidade em formato brasileiro', () => {
   assert.deepEqual(thresholdFromForm('50.000,00'), { ok: true, value: '50000.00' });
   assert.deepEqual(thresholdFromForm('R$ 1.234,5'), { ok: true, value: '1234.50' });
   assert.deepEqual(thresholdFromForm('1000'), { ok: true, value: '1000.00' });
+  assert.deepEqual(thresholdFromForm('50000.00'), { ok: true, value: '50000.00' }, 'ponto decimal não multiplica por cem');
+  assert.deepEqual(thresholdFromForm('50.000'), { ok: true, value: '50000.00' });
   for (const bad of ['', '0', '0,00', '-5', 'abc', '1,234']) assert.equal(thresholdFromForm(bad).ok, false, bad);
 });
 

@@ -22,7 +22,8 @@ import { buildEvidenceIndex, BASIS_ORDER, BASIS_GROUP_LABEL, methodologyLabel, s
 import { eligibleToRun, runProgressText } from '../../../lib/finance/economic-investigation-run.mjs';
 import { SCENARIO_TOOLS, reopenScenarioHref } from '../../../lib/finance/saved-scenarios-copy.mjs';
 import { thresholdFromForm, proposeReasonText, MISSION_BOUNDARY } from '../../../lib/finance/economic-mission-copy.mjs';
-import { canPropose, missionHref, missionStateLabel } from '../../../lib/finance/mission-state.mjs';
+import { missionHref, missionStateLabel } from '../../../lib/finance/mission-state.mjs';
+import { missionGapText, stepOriginatesMission } from '../../../lib/finance/mission-origins.mjs';
 
 import { INVESTIGATION_GROUPS } from '../../../lib/finance/investigation-list.mjs';
 
@@ -521,7 +522,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
             Number.isInteger(Number(m.step_seq)) && m.step_seq !== null ? mutedText(` A partir da etapa ${m.step_seq}.`) : null
           ].filter(Boolean));
         })), mutedText('Propor não aprova nada. A aprovação é humana, na missão; a execução só cria a tarefa interna de revisão.')]
-        : [mutedText('Nenhuma missão foi proposta a partir desta investigação.')];
+        : [mutedText('Nenhuma missão foi proposta a partir desta investigação.'), mutedText(missionGapText({ steps: detail.steps, investigation: detail.investigation, role: ctx.viewer?.role }))];
     return card({ title: 'Missões originadas desta investigação', body });
   }
 
@@ -619,12 +620,9 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
     form.querySelector('input, select')?.focus();
   }
 
-  // Missão a partir da etapa (ARA-43/ARA-52): choque no CDI, cadeia de um acontecimento que chegou a um valor ou divergências de pagamento, com premissas vigentes, numa investigação
-  // aberta ou consolidada. O servidor confere tudo de novo e reproduz a etapa; aqui só se decide se o botão aparece.
-  function missionEligible(step, info) {
-    return (['calculate_cdi_impact', 'get_payment_divergences'].includes(step.tool) || (step.tool === 'trace_economic_impact' && step.result?.data?.effect?.status === 'calculated')) && step.status === 'ok' && step.premises_version === info.premises_version
-      && ['open', 'consolidated'].includes(info.state) && canPropose(ctx.viewer?.role);
-  }
+  // Missão a partir da etapa (ARA-43/ARA-52): a regra é a de mission-origins.mjs. O servidor confere tudo de novo e reproduz a etapa;
+  // aqui só se decide se o botão aparece.
+  const missionEligible = (step, info) => stepOriginatesMission(step, info, ctx.viewer?.role);
 
   function toggleMission(step, slot) {
     if (slot.firstChild) { slot.replaceChildren(); return; }

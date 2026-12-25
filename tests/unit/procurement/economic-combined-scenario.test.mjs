@@ -71,3 +71,9 @@ test('quadro copia os motores: linha só existe com cálculo e naturezas não se
   assert.ok(board.rows.every((r) => COMBINED_ROW_COPY[r.id]));
   assert.deepEqual(combinedSummary(plan, {}).rows, []);
 });
+
+test('quadro sem a taxa oficial do dólar: valor à taxa informada, nunca apresentado como variação', () => {
+  const fx = { scenarios: [{ kind: 'baseline_unavailable', balance_translation: null, principal_cash_translation: null }, { kind: 'absolute_rate', balance_translation: { brl: '600.00', delta_vs_base_brl: null }, principal_cash_translation: null }] };
+  const { rows } = combinedSummary({ labels: ['Base', 'Alta'], ebitda_shocks: null }, { fx });
+  assert.deepEqual(rows, [{ id: 'fx_balance', unit: 'brl', cells: [{ kind: 'unread', value: null }, { kind: 'total', value: '600.00' }] }]);
+});

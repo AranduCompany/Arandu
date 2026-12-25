@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { translateFx, parseRate, parseShockPct, FX_METHODOLOGY } from '../../../lib/finance/fx-translation.mjs';
+import { translateFx, parseRate, parseShockPct, FX_METHODOLOGY, FX_NO_BASELINE_GAP } from '../../../lib/finance/fx-translation.mjs';
 
 const base = { rate: '5.000000', date: '2026-12-10' };
 const usd = (o = {}) => ({ facility_id: 'f-usd', name: 'Trade finance USD', institution: 'Banco Um', currency: 'USD', outstanding: '1000000.00', status: 'available', reasons: [],
@@ -83,4 +83,22 @@ test('determinístico e sem efeito colateral nas entradas', () => {
   const before = JSON.stringify(exposures);
   assert.deepEqual(run({ exposures }), run({ exposures }));
   assert.equal(JSON.stringify(exposures), before);
+});
+
+test('sem taxa oficial: nível absoluto converte sem variação; choque percentual e lista vazia são recusados', () => {
+  const r = run({ baseline: null, scenarios: [{ label: 'Dólar 6,00', rate: '6.00' }, { label: 'Dólar 7,00', rate: '7' }] });
+  assert.equal(r.ok, true);
+  assert.equal(r.baseline, null);
+  assert.deepEqual(r.scenarios.map((s) => [s.label, s.kind, s.rate_brl_per_usd]), [['Base', 'baseline_unavailable', null], ['Dólar 6,00', 'absolute_rate', '6.000000'], ['Dólar 7,00', 'absolute_rate', '7.000000']]);
+  assert.equal(r.scenarios[0].balance_translation, null, 'a base sem taxa não vira zero nem herda a primeira hipótese');
+  const read = run({ scenarios: [{ label: 'Dólar 6,00', rate: '6.00' }] }).scenarios[1];
+  for (const key of ['balance_translation', 'principal_cash_translation']) {
+    assert.equal(r.scenarios[1][key].brl, read[key].brl, 'mesma conversão com ou sem a taxa oficial');
+    assert.equal(r.scenarios[1][key].delta_vs_base_brl, null);
+    assert.equal(r.scenarios[1].by_operation[0][key].delta_vs_base_brl, null);
+  }
+  assert.ok(r.gaps.includes(FX_NO_BASELINE_GAP));
+  assert.ok(!run().gaps.includes(FX_NO_BASELINE_GAP));
+  for (const scenarios of [[], [{ label: 'x', shock_pct: '10' }], [{ label: 'x', rate: '6' }, { label: 'y', shock_pct: '10' }]]) assert.equal(run({ baseline: null, scenarios }).reason, 'baseline_unavailable');
+  assert.equal(run({ baseline: null, scenarios: [{ label: 'x', rate: '25' }] }).reason, 'invalid_scenario_rate');
 });

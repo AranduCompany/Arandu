@@ -278,3 +278,16 @@ test('estimado e observado: compara a hipótese com o publicado, mostra parcela 
   expect(text).not.toMatch(UUID);expect(text).not.toMatch(ISO_TIMESTAMP);expect(text).not.toMatch(/economizou|benefício|savings|undefined|null/);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
+
+test('empresa sem missão: a área diz quais leituras viram proposta, o que cada uma exige e onde começar',async({page})=>{
+  await setup(page);
+  await page.goto('/finance/missions.html');
+  const card=page.locator('#main').locator('.card').filter({has:page.getByRole('heading',{name:'Missões desta entidade'})});
+  await expect(card).toContainText('Uma missão começa por uma destas leituras.');
+  const origins=card.getByRole('list',{name:'Leituras que originam missão'});
+  await expect(origins.getByRole('listitem')).toHaveCount(3);
+  await expect(origins.getByRole('link',{name:'Calcular um choque'})).toHaveAttribute('href',/^\/finance\/economic-impact\.html\?entidade=/);
+  await expect(origins.getByRole('link',{name:'Seguir um acontecimento'})).toHaveAttribute('href',/^\/finance\/twin\.html\?entidade=[0-9a-f-]+#dependencias$/);
+  await expect(origins.getByRole('link',{name:'Investigar os custos'})).toHaveAttribute('href',/^\/finance\/investigations\.html\?entidade=[0-9a-f-]+&iniciar=costs$/);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+});

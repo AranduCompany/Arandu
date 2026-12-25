@@ -100,6 +100,11 @@ for (const role of ['admin', 'finance_manager', 'analyst', 'approver', 'viewer']
   });
 }
 
+// A tela tira a ação do endereço depois de abrir o formulário: recarregar em seguida dependia de chegar antes disso.
+async function openAgain(page) {
+  await page.goto('about:blank');
+  await page.goto(`/finance/portfolio.html?acao=registrar-cronograma#facility-${FACILITY}`);
+}
 async function noHorizontalOverflow(page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 }
@@ -261,8 +266,7 @@ test('cronograma prefixado: a prestação fixa pede a taxa mensal, que não é g
   await dialog.getByRole('button', { name: 'Registrar cronograma' }).click();
   await expect.poll(() => calls.find((c) => c.path === 'facility-schedule' && c.method === 'POST')?.body).toEqual({ facility_id: FACILITY, expected_version: 0,
     items: [{ due_on: '2027-01-15', principal_amount: 497.51 }, { due_on: '2027-02-15', principal_amount: 502.49 }] });
-  await page.goto(`/finance/portfolio.html?acao=registrar-cronograma#facility-${FACILITY}`);
-  await page.reload();
+  await openAgain(page);
   await system.selectOption('bullet');
   await expect(rate).toBeHidden();
   await expect(dialog.getByLabel('Vencimento', { exact: true })).toHaveValue('2027-06-30');
@@ -287,8 +291,7 @@ test('cronograma já registrado: abre com as parcelas gravadas e corrige uma sem
     items: [{ due_on: '2026-08-31', principal_amount: 500000 }, { due_on: '2027-02-28', principal_amount: 3000000 }, { due_on: '2027-06-30', principal_amount: 3000000 }] });
   await page.unrouteAll();
   const again = await mockSession(page, 'finance_manager', { schedule: 'falha' });
-  await page.goto(`/finance/portfolio.html?acao=registrar-cronograma#facility-${FACILITY}`);
-  await page.reload();
+  await openAgain(page);
   await expect(dialog.getByText('Não foi possível carregar')).toBeVisible();
   await dialog.getByRole('button', { name: 'Registrar cronograma' }).click();
   expect(again.filter((c) => c.method === 'POST')).toHaveLength(0);
