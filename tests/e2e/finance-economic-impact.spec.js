@@ -3,6 +3,7 @@ import {compareSaved,describeSaved} from '../../lib/finance/saved-scenarios.mjs'
 import {projectDebtAlternatives} from '../../lib/finance/debt-alternatives.mjs';
 import {liquidityPosition} from '../../lib/finance/liquidity-position.mjs';
 import {liquidityPlan} from '../../lib/finance/liquidity-plan.mjs';
+import {lineLossPlans} from '../../lib/finance/line-loss.mjs';
 import {proposalPlans} from '../../lib/api/domains/finance-proposal-cash.mjs';
 import {settlementReading} from '../../lib/finance/proposal-plan-checks.mjs';
 import {proposalCashflowProblem,proposalCashflowText,proposalTermsText} from '../../lib/finance/proposal-cashflow.mjs';
@@ -516,11 +517,19 @@ function liquidityAnswer({args},query){
     events:(args.events??[]).map(event=>({month:event.month,label:event.label,inflow:declaredAmount(event.inflow_brl),outflow:declaredAmount(event.outflow_brl)})).concat(study?.events??[]),hypothesis:study?.hypothesis??null});
   const position=project();
   const funding=args.funding?proposalPlans({chosen:args.funding.proposal_ids.map(id=>OFFERS.find(row=>row.id===id)),asOf,receivedOn:args.funding.received_on,settles:null,annualDiPct:'14.9000',project}):null;
+  // Perda de instituição: o financiamento sintético é da Alfa; a Beta só tem operação em dólar.
+  const flows=[{due_on:'2026-08-15',principal:70000000n,interest:0n},{due_on:'2026-10-15',principal:5000000n,interest:0n}];
+  const operationsOf={'Banco Sintético Alfa':[{facility_id:FAC,operation:'Financiamento sintético',channel:'declared',flows}],'Banco Sintético Beta':[{facility_id:'00000000-0000-4000-8000-0000000000f7',operation:'Loan sintético',skipped:'other_currency'}]};
+  const line_loss=args.line_loss?lineLossPlans({month:args.line_loss.month,project,losses:args.line_loss.institutions.map(institution=>({institution,provider_id:BOARD.by_currency[0].institutions.find(row=>row.name===institution).provider_id,unused_limit:institution.endsWith('Alfa')?{amount:'300000.00',lines:1,unknown:0}:null,operations:operationsOf[institution]}))}):null;
   // Quitação: o texto sai do módulo do servidor; a operação sintética ainda deve R$ 395.000,00 de principal na data.
   const quit=args.funding?.settles;if(quit)funding.settles={operation:'Giro sintético CDI',amount:declaredAmount(quit.amount_brl),reading:settlementReading({amount:declaredAmount(quit.amount_brl),principal:39500000n,on:args.funding.received_on})};
   return {kind:'liquidity',as_of:asOf,status:'calculated',reason:null,coverage:'declared_premises',coverage_gaps:['tarifas não são projetadas'],blocks:[],
-    sources:[{source_id:'x',label:'Calendário de liquidez',basis:'simulated',href:'/finance/portfolio.html'}],plan:liquidityPlan({as_of:asOf,horizon_months:args.horizon_months,...position,events:args.events??[],...(funding?{funding}:{})})};
+    sources:[{source_id:'x',label:'Calendário de liquidez',basis:'simulated',href:'/finance/portfolio.html'}],plan:liquidityPlan({as_of:asOf,horizon_months:args.horizon_months,...position,events:args.events??[],...(funding?{funding}:{}),...(line_loss?{line_loss}:{})})};
 }
+// Dívida por instituição como a rota a entrega, na ordem do saldo.
+const holder=(n,name,outstanding,share_bps)=>({provider_id:`00000000-0000-4000-8000-000000000c0${n}`,name,operations:1,without_balance:outstanding===null?1:0,outstanding,share_bps,due_12m:null,undated:null,next_due_on:null});
+const BOARD={by_currency:[{currency:'BRL',institutions:[holder(1,'Banco Sintético Alfa','750000.00',10000),holder(2,'Banco Sintético Beta',null,null)]},{currency:'USD',institutions:[holder(3,'Global Sintético','900000.00',10000)]}],relations:[]};
+const boardRoute=async(page)=>{const reads=[];await page.route(/\/api\/finance\/counterparties/,async route=>{reads.push(new URL(route.request().url()).searchParams.get('legal_entity_id'));await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,...BOARD})});});return reads;};
 // Propostas como a rota as entrega; o plano de cada uma sai do módulo do servidor.
 const OFFER_RFQ='00000000-0000-4000-8000-000000000a01';
 const offer=(n,provider,terms)=>{const problem=proposalCashflowProblem(terms);return {id:`00000000-0000-4000-8000-000000000b0${n}`,rfq_id:OFFER_RFQ,rfq_title:'Capital de giro 2027',provider,version:1,recorded_by_company:false,currency:'BRL',terms,terms_text:proposalTermsText(terms),problem:problem?proposalCashflowText(problem):null,valid_until:terms.valid_until??null,contracting_days:terms.contracting_days??null,amount:Number(terms.offered_amount).toFixed(2)};};
@@ -753,6 +762,79 @@ test('liquidez com propostas: a lista só é lida ao abrir, diz o que falta em c
   // Nenhum valor sai da linha da tabela no celular.
   expect(await out.locator('.liq-table td,.liq-offers-table td').evaluateAll(cells=>cells.filter(cell=>cell.scrollWidth>cell.clientWidth+1).map(cell=>cell.innerText))).toEqual([]);
   if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/liquidez-propostas-${info.project.name}.png`});
+});
+
+test('liquidez sem uma instituição: o que ela cobra, quanto falta no caixa, a hipótese dita e o caminho para o refinanciamento',async({page},info)=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  const calls=await factorSetup(page,{answer:liquidityAnswer});
+  const reads=await boardRoute(page);
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=liquidity`);
+  const form=page.getByRole('form',{name:'Premissas de liquidez'}),out=page.getByTestId('liquidity-result');
+  await expect(out.getByRole('table',{name:'Plano mês a mês'})).toBeVisible();
+  expect(reads).toHaveLength(0);
+  await form.getByText('Perda de uma instituição').click();
+  // Só quem tem dívida em reais, com o peso na dívida; saldo ausente não aparece como zero.
+  await expect(form.getByRole('checkbox')).toHaveCount(2);
+  expect(reads).toEqual([ENT]);
+  await expect(form.locator('.liq-offer').first()).toContainText('100% da dívida em reais');
+  await expect(form.locator('.liq-offer').nth(1)).toContainText('1 sem saldo');
+  await expect(form.locator('.liq-offer').nth(1)).not.toContainText('R$');
+  await expect(form.getByLabel('Quando')).toBeHidden();
+  await form.getByRole('checkbox',{name:/Alfa/}).check();
+  // O mês do corte já terminou: a cobrança começa no seguinte.
+  await expect(form.getByLabel('Quando').locator('option').first()).toHaveText('jul/2026');
+  await form.getByLabel('Quando').selectOption('2026-08');
+  for(const [name,value] of [['cash_brl','900.000,00'],['cash_source','Saldo dos bancos em 30/06'],['inflow_monthly_brl','10.000,00'],['inflow_source','Orçamento aprovado'],['outflow_source','Tesouraria conferiu a lista'],['other_interest_monthly_brl','10.000,00'],['minimum_cash_brl','200.000,00']])await form.locator(`[name=${name}]`).fill(value);
+  await form.getByRole('checkbox',{name:/Beta/}).check();
+  await form.getByRole('button',{name:'Calcular o saldo'}).click();
+  const board=out.getByRole('table',{name:'Caixa sem cada instituição'});
+  await expect(board.getByRole('row')).toHaveCount(3);
+  expect(calls.at(-1).body.args.line_loss).toEqual({month:'2026-08',institutions:['Banco Sintético Alfa','Banco Sintético Beta']});
+  await expect(board.getByRole('row').nth(1)).toContainText('Dívida mantida');
+  // 750 mil de principal: 700 mil é a parcela de agosto, que sai do mesmo jeito; os 50 mil de outubro são cobrados no fim do mês.
+  await expect(board.getByRole('row').nth(2)).toContainText('Sem Banco Sintético Alfa');
+  await expect(board.getByRole('row').nth(2)).toContainText('R$ 50.000,00');
+  await expect(out).toContainText('Sem Banco Sintético Alfa, o caixa paga a cobrança, mas fica R$ 50.000,00 abaixo do mínimo em ago/2026. Com a dívida mantida, isso já aconteceria em out/2026.');
+  // Quem só tem dívida em dólar aparece com o motivo, sem número.
+  await expect(out).toContainText('Banco Sintético Beta: Nenhuma operação em reais com principal conhecido a vencer depois dessa data.');
+  await expect(out).toContainText('também se perdem R$ 300.000,00 de limite contratado e não usado. Limite não é caixa.');
+  await expect(out).toContainText('Juros desde a última parcela, multa e encargos ficam fora.');
+  await out.getByText('Operações cobradas em ago/2026').click();
+  await expect(out.getByRole('link',{name:'Preparar refinanciamento de Financiamento sintético'})).toHaveAttribute('href',new RegExp(`new-rfq\\.html\\?refinance=${FAC}$`));
+  const months=out.getByText(/^Ver os \d+ meses sem cada instituição$/);
+  if(info.project.name.startsWith('mobile'))await months.click();
+  await expect(out.getByRole('table',{name:'Plano mês a mês'}).getByRole('columnheader')).toHaveText(['Mês','Entradas','Dívida','Saldo no fim','Sem Banco Sintético Alfa']);
+  const text=await out.innerText();
+  expect(text).not.toMatch(UUID);expect(text).not.toMatch(/melhor|recomend|\d{4}-\d{2}/i);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await out.locator('.liq-table td').evaluateAll(cells=>cells.filter(cell=>cell.scrollWidth>cell.clientWidth+1).map(cell=>cell.innerText))).toEqual([]);
+  if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/liquidez-perda-${info.project.name}.png`});
+  // Propostas e perda são dois estudos: juntos, a tela pede para escolher e nada é enviado.
+  const sent=calls.length;
+  await offersRoute(page);
+  await form.getByText('Propostas recebidas').click();
+  await form.locator('[name=proposta]').first().check();
+  await form.getByRole('button',{name:'Calcular o saldo'}).click();
+  await expect(form.getByRole('alert').filter({hasText:'uma coisa de cada vez'})).toBeVisible();
+  expect(calls).toHaveLength(sent);
+});
+
+test('liquidez sem uma instituição: chegar pela dívida por instituição já traz ela marcada; link de outra empresa é explicado',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  const calls=await factorSetup(page,{answer:liquidityAnswer});
+  await boardRoute(page);
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=liquidity&perda=${BOARD.by_currency[0].institutions[0].provider_id}`);
+  const form=page.getByRole('form',{name:'Premissas de liquidez'}),out=page.getByTestId('liquidity-result');
+  await expect(form.getByRole('checkbox',{name:/Alfa/})).toBeChecked();
+  // Sem caixa declarado sabe-se o que seria cobrado; o saldo continua faltando.
+  const board=out.getByRole('table',{name:'Caixa sem cada instituição'});
+  await expect(board.getByRole('row').nth(2)).toContainText('R$ 50.000,00');
+  await expect(board.getByRole('columnheader',{name:/[Ss]aldo/})).toHaveCount(0);
+  expect(calls.at(-1).body.args.line_loss).toEqual({month:'2026-08',institutions:['Banco Sintético Alfa']});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=liquidity&perda=${FAC}`);
+  await expect(page.getByText('A instituição do link não tem dívida em reais nesta empresa.')).toBeVisible();
+  await expect(out.getByRole('table',{name:'Plano mês a mês'})).toBeVisible();
+  await expect(board).toHaveCount(0);
 });
 
 test('liquidez com propostas: chegar pela comparação já traz as propostas marcadas; quitar pede o valor do banco',async({page})=>{

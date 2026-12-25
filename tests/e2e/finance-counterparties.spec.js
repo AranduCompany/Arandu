@@ -57,6 +57,7 @@ test('dívida por instituição: participação, vencimento em 12 meses e víncu
   await expect(rows.last()).toContainText('30%');
   await expect(rows.first().getByRole('link', { name: 'Atlas Bank' })).toHaveAttribute('data-record', `instituicao:${ATLAS}`);
   await expect(card.getByRole('link', { name: 'Ver vencimentos no Twin' })).toHaveAttribute('href', /twin\.html#vencimentos/);
+  await expect(card.getByRole('link', { name: /Ver o caixa sem/ })).toHaveCount(0);
   expect(await card.innerText()).not.toMatch(RAW);
   for (const banned of [/melhor/i, /recomendad/i, /\bnota\b/i]) await expect(card.getByText(banned)).toHaveCount(0);
   expect(await overflow(page)).toBeLessThanOrEqual(0);
@@ -70,6 +71,8 @@ test('entidade: a leitura leva o recorte e a participação é refeita dentro de
   await expect(card.getByTestId('counterparty')).toHaveCount(1);
   await expect(card.getByTestId('counterparty')).toContainText('100%');
   await expect(card.getByRole('link', { name: 'Ver vencimentos no Twin' })).toHaveAttribute('href', new RegExp(`entidade=${FILIAL}#vencimentos`));
+  // O plano de caixa é de uma empresa: o caminho para ele aparece com a entidade escolhida.
+  await expect(card.getByRole('link', { name: 'Ver o caixa sem Banco Boreal' })).toHaveAttribute('href', new RegExp(`economic-impact\\.html\\?entidade=${FILIAL}&cenario=liquidity&perda=${BOREAL}$`));
   expect(calls.filter((c) => c.path === 'counterparties').map((c) => c.entity)).toEqual([null, FILIAL]);
 });
 

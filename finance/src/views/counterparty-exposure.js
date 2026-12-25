@@ -22,11 +22,13 @@ export function relationText(relation, read) {
   return parts.join(' · ');
 }
 
-function institutionRow(ctx, row, currency, relation, read) {
+function institutionRow(ctx, row, currency, relation, read, entity) {
   const share = row.share_bps ?? 0;
   const meta = [plural(row.operations, 'operação', 'operações'), row.without_balance ? `${row.without_balance} sem saldo` : null, relationText(relation, read)].filter(Boolean).join(' · ');
   return el('li', { class: 'cpx-row', 'data-testid': 'counterparty' }, [
-    el('div', { class: 'cpx-name' }, [row.provider_id ? recordLink(ctx, 'instituicao', row.provider_id, row.name) : el('strong', { text: row.name }), soft(meta)]),
+    el('div', { class: 'cpx-name' }, [row.provider_id ? recordLink(ctx, 'instituicao', row.provider_id, row.name) : el('strong', { text: row.name }), soft(meta),
+      // O plano de caixa é de uma empresa e em reais: sem os dois, não há para onde levar.
+      row.provider_id && entity && currency === 'BRL' ? el('a', { class: 'cpx-next', href: ctx.href(`/finance/economic-impact.html?entidade=${encodeURIComponent(entity)}&cenario=liquidity&perda=${encodeURIComponent(row.provider_id)}`), 'aria-label': `Ver o caixa sem ${row.name}`, text: 'Ver o caixa sem ela' }) : null].filter(Boolean)),
     el('div', { class: 'cpx-share' }, row.share_bps === null ? [soft('Sem saldo registrado')] : [el('strong', { text: percent(share) }), el('span', { class: 'share-bar', 'aria-hidden': 'true' }, el('span', { class: 'share-fill', style: `width:${Math.max(1, share / 100)}%` }))]),
     cell('Saldo', row.outstanding === null ? '—' : moneyIn(row.outstanding, currency)),
     cell('Vence em 12 meses', row.due_12m === null ? '—' : moneyIn(row.due_12m, currency), row.undated ? `${moneyIn(row.undated, currency)} sem data` : null),
@@ -35,7 +37,7 @@ function institutionRow(ctx, row, currency, relation, read) {
 }
 
 // Contratos, garantias e covenants são da instituição, não da moeda: aparecem uma vez, na primeira moeda em que ela está.
-function currencyBlock(ctx, view, data, relations) {
+function currencyBlock(ctx, view, data, relations, entity) {
   const facts = [plural(view.institutions.length, 'instituição', 'instituições'), view.due_12m === null ? null : `${moneyIn(view.due_12m, view.currency)} vencem em 12 meses`,
     view.without_balance ? `${plural(view.without_balance, 'operação sem saldo fica', 'operações sem saldo ficam')} fora da conta` : null].filter(Boolean);
   return el('section', { class: 'cpx-currency', 'data-currency': view.currency }, [
@@ -43,7 +45,7 @@ function currencyBlock(ctx, view, data, relations) {
     el('ul', { class: 'cpx-rows', role: 'list' }, view.institutions.map((row) => {
       const relation = relations.get(row.provider_id);
       relations.delete(row.provider_id);
-      return institutionRow(ctx, row, view.currency, relation, data.read);
+      return institutionRow(ctx, row, view.currency, relation, data.read, entity);
     }))
   ]);
 }
@@ -63,9 +65,9 @@ export async function counterpartyExposureCard(ctx, entities) {
       const data = await ctx.api(`counterparties?${new URLSearchParams({ organization_id: ctx.organization.id, ...(entity ? { legal_entity_id: entity } : {}) })}`);
       if (mine !== seq) return;
       const relations = new Map(data.relations.map((row) => [row.provider_id, row]));
-      body.replaceChildren(...(data.by_currency.length ? [...data.by_currency.map((view) => currencyBlock(ctx, view, data, relations)),
+      body.replaceChildren(...(data.by_currency.length ? [...data.by_currency.map((view) => currencyBlock(ctx, view, data, relations, entity)),
         el('p', { class: 'cpx-note muted' }, [textSpan(data.ladder_status === 'available' ? 'Principal pelas parcelas declaradas ou, sem elas, pelo saldo no vencimento final. ' : 'As parcelas não puderam ser lidas agora. '),
-          el('a', { href: ctx.href(`/finance/twin.html${entity ? `?entidade=${encodeURIComponent(entity)}` : ''}#vencimentos`), text: 'Ver vencimentos no Twin' }), textSpan('.')])]
+          el('a', { href: ctx.href(`/finance/twin.html${entity ? `?entidade=${encodeURIComponent(entity)}` : ''}#vencimentos`), text: 'Ver vencimentos no Twin' }), textSpan(entity ? '.' : '. Escolha uma entidade para ver o caixa sem uma instituição.')])]
         : [el('div', { class: 'cpx-empty' }, [mutedText(entity ? 'Esta entidade não tem operação de dívida ativa.' : 'Nenhuma operação de dívida ativa registrada.'), linkButton('Abrir a carteira', ctx.href('/finance/portfolio.html'), { size: 'sm' })])]));
     } catch (error) {
       if (mine === seq) body.replaceChildren(errorState({ title: 'Não foi possível ler a dívida por instituição', error, onRetry: load }));
