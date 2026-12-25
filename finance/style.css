@@ -2410,6 +2410,7 @@ a.eco-source:hover{background:var(--surface-hover)}
 .inv-back{display:flex}
 .inv-links{display:flex;flex-wrap:wrap;gap:var(--s2)}
 .inv-chain{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1);margin-top:var(--s3);color:var(--text-secondary)}
+.inv-chain .btn{max-width:100%;min-width:0;height:auto;padding-block:6px;line-height:1.35;white-space:normal;text-align:left;overflow-wrap:anywhere}
 .inv-redone{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:0;border:1px solid var(--border);border-radius:var(--r-sm)}
 .inv-redone>div{padding:var(--s3)}
 .inv-redone>div+div{border-left:1px solid var(--border)}
