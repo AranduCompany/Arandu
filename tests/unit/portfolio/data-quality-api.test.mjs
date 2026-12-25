@@ -34,7 +34,7 @@ test('entidade: toda leitura leva organização e entidade; documentos ficam for
   assert.equal(out.scope, 'entity');
   assert.equal(out.outside.some((group) => group.key === 'documents'), false);
   assert.equal(urls('fin_extraction_facts').length, 0);
-  for (const table of ['fin_guarantees', 'fin_obligation_monitor', 'fin_facility_payments']) assert.ok(urls(table).length && urls(table).every((url) => url.includes(`organization_id=eq.${h.ORG}`) && url.includes(`legal_entity_id=eq.${h.ENT}`)), table);
+  for (const table of ['fin_guarantees', 'fin_obligation_monitor', 'fin_facility_payments']) assert.ok(urls(table).length && urls(table).every((url) => url.includes(`organization_id=eq.${h.ORG}`) && url.includes(table === 'fin_obligation_monitor' ? `or=(legal_entity_id.eq.${h.ENT},legal_entity_id.is.null)` : `legal_entity_id=eq.${h.ENT}`)), table);
 });
 
 test('fonte que falha volta como não lida, sem derrubar as outras; a base que falha derruba', async () => {
@@ -51,4 +51,12 @@ test('corte passado, método e entidade alheia são recusados', async () => {
   await assert.rejects(call({ as_of: '2026-01-01' }), (e) => e.status === 400);
   await assert.rejects(call({}, 'POST'), (e) => e.status === 405);
   await assert.rejects(call({ legal_entity_id: '00000000-0000-4000-8000-0000000000aa' }), (e) => e.status === 404);
+});
+
+test('covenant do nível do grupo conta na empresa escolhida, com a origem no título; na visão do grupo o título fica como está', async () => {
+  h.state.periods = [{ id: '00000000-0000-4000-8000-0000000000c1', obligation_id: '00000000-0000-4000-8000-0000000000c2', title: 'Alavancagem', kind: 'financial_covenant', legal_entity_id: null,
+    due_on: h.TODAY, period_start: '2026-01-01', period_end: '2026-03-31', cancellation_reason: null, facts: { status: 'awaiting_data', has_data: false } }];
+  const titles = (out) => out.outside.find((group) => group.key === 'covenants').items.map((item) => item.title);
+  assert.deepEqual(titles(await call({ legal_entity_id: h.ENT })), ['Alavancagem (nível do grupo)']);
+  assert.deepEqual(titles(await call()), ['Alavancagem']);
 });

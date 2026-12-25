@@ -48,7 +48,7 @@ test('contratos, garantias e covenants chegam à instituição direto, pela oper
   const p1 = out.relations.find((r) => r.provider_id === 'p1');
   assert.deepEqual(p1.contracts, { live: 2, next_end_on: '2028-01-01', without_end: 1 });
   assert.deepEqual(p1.guarantees, [{ currency: 'BRL', count: 2, committed: '5.50', without_amount: 1 }]);
-  assert.deepEqual([p1.covenants.total, p1.covenants.act], [2, 1]);
+  assert.deepEqual([p1.covenants.total, p1.covenants.act, p1.covenants.group_level], [2, 1, 2]);
   assert.equal(out.relations.some((r) => r.provider_id === 'p3'), false, 'contrato encerrado não cria vínculo');
   assert.deepEqual(out.relations.find((r) => r.provider_id === 'p2').guarantees[0].currency, 'USD');
   const unread = run([exposure('a', '10.00')], REG, [], { contracts: null, guarantees: null, covenants: null });
