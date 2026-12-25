@@ -34,8 +34,10 @@ cd "$root"
 image="${PILOT_DRILL_DB_IMAGE:-${PILOT_LOCAL_DB_IMAGE:-}}"
 auth_image="${PILOT_LOCAL_AUTH_IMAGE:-public.ecr.aws/supabase/gotrue:v2.181.0}"
 storage_image="${PILOT_LOCAL_STORAGE_IMAGE:-public.ecr.aws/supabase/storage-api:v1.25.3}"
-storage_port="${PILOT_DRILL_STORAGE_PORT:-54330}"
-port="${PILOT_DRILL_PORT:-54329}"
+# Fora da faixa que o Linux sorteia para conexões de saída (32768–60999): uma conexão qualquer podia estar com a porta
+# no instante em que o Storage tentava ouvir nela, e ele saía com EADDRINUSE.
+storage_port="${PILOT_DRILL_STORAGE_PORT:-24330}"
+port="${PILOT_DRILL_PORT:-24329}"
 container="arandu-restore-drill-$$"
 report="$root/reports/pilot-restore-drill.json"
 mkdir -p "$root/reports"
@@ -218,7 +220,18 @@ for _ in $(seq 1 60); do
   [ "$(q "$target" "select count(*) from information_schema.columns where table_schema='storage' and table_name='buckets' and column_name='allowed_mime_types'" 2>/dev/null)" = "1" ] && break
   sleep 2
 done
-sleep 3
+# A coluna aparece no meio das migrations. O Storage só passa a atender depois de todas; se ele saiu, o ensaio para aqui
+# e diz o código do erro, em vez de seguir até falhar no envio do primeiro arquivo. Só o código: o log pode citar credencial.
+storage_up=0
+for _ in $(seq 1 60); do
+  curl -fsS -o /dev/null --max-time 5 "http://127.0.0.1:${storage_port}/status" 2>/dev/null && { storage_up=1; break; }
+  [ "$(docker inspect -f '{{.State.Running}}' "$container-storage" 2>/dev/null)" = "true" ] || break
+  sleep 1
+done
+if [ "$storage_up" != "1" ]; then
+  echo "Storage de destino não atende na porta ${storage_port} ($(docker logs "$container-storage" 2>&1 | grep -oE '\bE[A-Z]{5,}\b' | sort -u | head -n 1 | grep . || echo 'sem código'))." >&2
+  exit 1
+fi
 # Sem binários, o Storage só serviu para migrar o schema. Com binários, fica de
 # pé para receber os arquivos pela API oficial depois do restore do banco.
 [ "$storage_binaries" = "1" ] || docker rm -f "$container-storage" >/dev/null
