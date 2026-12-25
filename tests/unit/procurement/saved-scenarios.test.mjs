@@ -60,7 +60,7 @@ test('reabrir não inventa em qual alternativa estava o EBITDA e recusa base que
   assert.equal(formFrom([shifted]), null);
   assert.equal(formFrom([rates(), step('project_liquidity_position', {}, {})]), null);
   assert.deepEqual(formFrom([step('compare_refinancing_alternative', { current: { balance_brl: 100000.5, system: 'sac' }, alternative: { term_months: 24 } }, {})]).values,
-    { 'current.balance_brl': '100000,5', 'current.system': 'sac', 'alternative.term_months': '24' });
+    { 'current.balance_brl': '100.000,50', 'current.system': 'sac', 'alternative.term_months': '24' });
 });
 
 test('lado a lado: mesma base lê junto; cada linha copia o valor registrado', () => {
@@ -156,6 +156,7 @@ test('covenant com todos os fatores: guardado leva o EBITDA para a coluna do seu
   const board = compareSaved([{ investigation: investigation(), steps: steps() }, { investigation: investigation({ id: 'b' }), steps: steps('301.00') }]);
   const all = board.rows.find((row) => row.id === 'covenant_all');
   assert.deepEqual([all.label, all.base_status, all.cells[0].map((cell) => [cell.value, cell.status])], ['Dívida líquida / EBITDA, com todos os fatores', 'different_records', [['4.0000', 'beyond'], ['4.0000', 'beyond']]]);
+  assert.deepEqual([item.form.values['covenant.ebitda_brl'], item.form.values['covenant.denominator_brl']], ['100,00', '300,00'], 'valor em reais volta como se escreve');
   // Só o covenant guardado: volta ao formulário próprio, que não tem cenário nem período.
   assert.deepEqual(Object.keys(formFrom([steps()[1]]).values).sort(), ['covenant_title', 'denominator_brl', 'ebitda_brl', 'form', 'shocks_pct']);
   // Cenários com outros nomes não se misturam.
