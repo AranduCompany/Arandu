@@ -316,6 +316,22 @@ test('Visão do Twin: estrutura que falha mostra erro com nova tentativa, sem n�
   await expect(page.getByTestId('twin-currency')).toBeVisible();
 });
 
+test('Exposição ao CDI no Twin: várias operações sem contrato levam ao registro em conjunto; uma só, não', async ({ page }) => {
+  await setup(page);
+  let copies = 2;
+  await page.route('**/api/finance/economic-twin/di-exposures?*', (route) => {
+    const loose = TWIN.exposures.find((row) => row.missing_terms.includes('contract'));
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, ...TWIN, exposures: Array.from({ length: copies }, (_, i) => ({ ...loose, facility_id: `00000000-0000-4000-8000-0000000009${10 + i}`, name: `Giro ${i + 1}` })) }) });
+  });
+  await page.goto(`/finance/twin.html?entidade=${ENT}#cdi`);
+  await expect(page.getByTestId('twin-register-contracts')).toContainText('2 operações esperam os termos do contrato.');
+  await expect(page.getByTestId('twin-register-contracts').getByRole('link', { name: 'Registrar os contratos' })).toHaveAttribute('href', `/finance/portfolio.html?acao=registrar-contratos&entidade=${ENT}`);
+  copies = 1;
+  await page.reload();
+  await expect(page.getByTestId('twin-exposure')).toHaveCount(1);
+  await expect(page.getByTestId('twin-register-contracts')).toHaveCount(0);
+});
+
 test('Exposição ao CDI no Twin: entidade → operação → evidência, sem total parcial e sem esconder leitura que falhou', async ({ page }) => {
   const seen = await setup(page);
   await page.goto('/finance/twin.html#cdi');
