@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { moneyCanonical, moneyInput, moneyProblem, moneyShown } from '../../../lib/finance/money-input.mjs';
+import { moneyCanonical, moneyInput, moneyProblem, moneyShown, rateInput } from '../../../lib/finance/money-input.mjs';
 import { buildArgs } from '../../../lib/finance/economic-investigation-params.mjs';
 import { validateCommonScenario } from '../../../lib/finance/credit-scenario.mjs';
 import { buildScenarioQuestion } from '../../../lib/finance/economic-scenario-question.mjs';
@@ -47,4 +47,11 @@ test('tarifa contratada sem valor é recusada, nunca gravada como zero', () => {
   for (const amount of [null, '', undefined]) assert.match(fees(amount).errors[0], /Tarifa 1: informe o valor/);
   assert.equal(fees(0).values.fees[0].amount, 0);
   assert.equal(fees(8.5).values.fees[0].amount, 8.5);
+});
+
+test('taxa: vírgula e ponto são decimal, e o que mistura os dois é recusado', () => {
+  for (const [text, value] of [['1,45', 1.45], ['1.45', 1.45], ['12,5%', 12.5], ['-0,5', -0.5], ['1.250', 1.25], ['100', 100]]) assert.equal(rateInput(text), value, text);
+  for (const text of ['', '1.250,5', '1,2,3', 'dois', '1e2']) assert.ok(Number.isNaN(rateInput(text)), text);
+  assert.equal(moneyCanonical('1,45', rateInput), '1.45');
+  assert.match(moneyProblem('1.250,5', { read: rateInput, example: '1,45' }), /como 1,45/);
 });

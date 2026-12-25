@@ -1,6 +1,6 @@
 // Cadastro da Carteira: operação, saldo, cronograma e garantia. Carregado só quando a pessoa vai gravar algo.
 import { el, enumLabel, formatDate, todayIso } from '../core.js';
-import { button, linkButton, field, drawer, toast, emptyState, moneyBlocked, moneyControl, mutedText, readableError, toastError } from '../ui.js';
+import { button, linkButton, field, drawer, toast, emptyState, moneyBlocked, moneyControl, mutedText, rateControl, readableError, toastError } from '../ui.js';
 import { FACILITY_KINDS, GUARANTEE_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { INDEXERS, AMORTIZATION, CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { entityTree } from '../../../lib/finance/entities.mjs';
@@ -65,8 +65,8 @@ export function facilityForm(ctx, entities, facility = null, draft = null, { ent
     approved_limit: moneyControl({ name: 'approved_limit', value: value('approved_limit') }),
     principal_amount: moneyControl({ name: 'principal_amount', value: value('principal_amount') }),
     indexer: select('indexer', [['', 'Não informado'], ...INDEXERS.map((item) => [item, item.toUpperCase()])], value('indexer')),
-    spread_pct_year: el('input', { name: 'spread_pct_year', type: 'number', step: 'any', value: value('spread_pct_year') }),
-    rate_pct_year: el('input', { name: 'rate_pct_year', type: 'number', min: '0', step: 'any', value: value('rate_pct_year') }),
+    spread_pct_year: rateControl({ name: 'spread_pct_year', min: null, value: value('spread_pct_year') }),
+    rate_pct_year: rateControl({ name: 'rate_pct_year', value: value('rate_pct_year') }),
     amortization: select('amortization', [['', 'Não informado'], ...AMORTIZATION.map((item) => [item, enumLabel(item)])], value('amortization')),
     contract_id: el('select', { name: 'contract_id' }),
     starts_on: el('input', { name: 'starts_on', type: 'date', value: value('starts_on') }),

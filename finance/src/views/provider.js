@@ -420,7 +420,7 @@ export async function providerProposal(ctx) {
     for (const item of required) {
       if (terms[item.key] === undefined) { wraps.get(item.key)?.setError('Obrigatório para enviar.'); firstInvalid ||= form.elements.namedItem(item.key); }
     }
-    for (const control of form.querySelectorAll('input[type=number], [data-money]')) if (control.value !== '' && !control.checkValidity()) { wraps.get(control.name)?.setError(control.validationMessage); firstInvalid ||= control; }
+    for (const control of form.querySelectorAll('input[type=number], [data-typed]')) if (control.value !== '' && !control.checkValidity()) { wraps.get(control.name)?.setError(control.validationMessage); firstInvalid ||= control; }
     if (firstInvalid) { firstInvalid.closest('details')?.setAttribute('open', ''); firstInvalid.focus(); toast('Preencha os campos obrigatórios antes de enviar.', 'error'); return; }
     clearTimeout(timer);
     if (dirty) await save();

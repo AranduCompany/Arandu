@@ -4,7 +4,7 @@
 // pura lib/finance/negotiation-round-view.mjs. Não decide estado nem autorização: o banco é a
 // autoridade. Não exibe ids, enums nem ISO; nomes vêm dos convites já carregados.
 import { el, icon, money, percent, formatDate, formatDateTime, textSpan, textStrong } from '../core.js';
-import { card, button, linkButton, emptyState, errorState, loading, moneyControl, mutedText, field, toast, toastError, confirmDialog } from '../ui.js';
+import { card, button, linkButton, emptyState, errorState, loading, moneyControl, rateControl, mutedText, field, toast, toastError, confirmDialog } from '../ui.js';
 import { RFQ_STATUSES_FOR_ROUNDS } from '../../../lib/finance/negotiation-rounds.mjs';
 import {
   stateText, comparisonRows, companyActions, decisionRows, institutionAction, ballFor, historyRows, AMORTIZATION_LABEL
@@ -57,7 +57,7 @@ function termsForm(initial = {}) {
     el('option', { value, text, selected: initial.amortization === value })));
   const nodes = [
     cash(ids.amount, 'Valor (R$)', initial.offered_amount),
-    num(ids.rate, 'Taxa mensal (%)', initial.interest_rate_month, '0.0001', '0'),
+    field({ label: 'Taxa mensal (%)', control: rateControl({ id: ids.rate, value: initial.interest_rate_month, decimals: 4, required: true }) }),
     cash(ids.fees, 'Tarifas (R$)', initial.fees_amount),
     num(ids.term, 'Prazo (meses)', initial.term_months, '1', '1'),
     field({ label: 'Amortização', control: amort })

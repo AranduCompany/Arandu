@@ -1,7 +1,7 @@
 // Cronograma declarado de uma operação. As parcelas gravadas vêm na abertura; sem elas, a pessoa informa as condições do
 // contrato e confere cada parcela antes de gravar. O servidor cria uma versão nova e a anterior fica no histórico.
 import { el, formatDate, plural, textSpan, todayIso } from '../core.js';
-import { button, errorState, field, loading, moneyControl, mutedText, toast } from '../ui.js';
+import { button, errorState, field, loading, moneyControl, mutedText, rateControl, toast } from '../ui.js';
 import { FILL_PERIODS, FILL_SYSTEMS, fillSchedule, fillSystemsFor, installmentsUntil, scheduleCheck } from '../../../lib/finance/schedule-fill.mjs';
 import { SCHEDULE_COVERAGE } from '../../../lib/finance/schedule-import-fields.mjs';
 import { amount } from './portfolio-shared.js';
@@ -46,7 +46,7 @@ export function openScheduleForm(ctx, facility, { drawerFor, onSheet, onSaved })
     const c = {
       system: select('fill_system', [['', 'Escolha, como está no contrato'], ...systems.map((key) => [key, FILL_SYSTEMS[key]])]),
       total: moneyControl({ name: 'fill_total', value: current.balance?.outstanding_amount }), first: el('input', { name: 'fill_first', type: 'date' }),
-      every: select('fill_every', FILL_PERIODS), count: input('fill_count', { min: '1', step: '1' }), rate: input('fill_rate')
+      every: select('fill_every', FILL_PERIODS), count: input('fill_count', { min: '1', step: '1' }), rate: rateControl({ name: 'fill_rate' })
     };
     c.system.value = known;
     const first = field({ label: 'Primeira parcela', control: c.first }), every = field({ label: 'Periodicidade', control: c.every }), count = field({ label: 'Número de parcelas', control: c.count });

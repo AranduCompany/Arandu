@@ -1,7 +1,7 @@
 // Metas de um período de performance: a pessoa marca as dimensões da empresa e diz a meta de cada uma, com a cláusula de origem.
 // Meta é opcional: sem ela a dimensão é medida e revisada, mas não comparada.
 import { el, textSpan } from '../core.js';
-import { field } from '../ui.js';
+import { field, rateControl } from '../ui.js';
 
 const UNITS = { percent: '%', days: 'dias', count: 'registros' };
 const GOALS = [['', 'Sem meta, só medir'], ['ge', 'No mínimo'], ['le', 'No máximo'], ['eq', 'Igual a']];
@@ -11,7 +11,7 @@ export function targetFields(dimensions) {
     const unit = UNITS[dimension.unit] || '';
     const pick = el('input', { type: 'checkbox', checked: dimensions.length === 1 });
     const operator = el('select', {}, GOALS.map(([value, text]) => el('option', { value, text })));
-    const threshold = el('input', { type: 'number', min: 0, max: dimension.unit === 'percent' ? 100 : null, step: 'any', inputmode: 'decimal' });
+    const threshold = rateControl({ max: dimension.unit === 'percent' ? 100 : null });
     const source = el('input', { type: 'text', minlength: 3, maxlength: 200, placeholder: 'Cláusula 10 do contrato' });
     const amount = field({ label: `Meta${unit ? ` (${unit})` : ''}`, control: threshold, required: true });
     const goal = el('div', { class: 'target-goal' }, [field({ label: 'Comparação', control: operator }), amount, field({ label: 'Onde está no contrato', control: source, required: true })]);

@@ -10,7 +10,7 @@
 //   componentes e incomparabilidade vêm do servidor. Sem ranking nem "economia".
 
 import { el, icon, formatDate, moneyIn, textSpan, textStrong, textItem } from '../core.js';
-import { button, drawer, field, toast, sessionLink, loading, moneyBlocked, moneyControl, mutedText } from '../ui.js';
+import { button, drawer, field, toast, sessionLink, loading, moneyBlocked, moneyControl, mutedText, rateControl } from '../ui.js';
 import { PRODUCT_TERM_SCHEMAS, PRODUCT_TERMS_VERSION, productTermMetadata } from '../../../lib/finance/product-terms.mjs';
 
 export const MODALITY_LABEL = Object.freeze({ bank_guarantee: 'Fiança bancária', fx_spot: 'Câmbio à vista (spot)', fx_forward: 'Câmbio a termo (forward)', ndf: 'NDF (termo sem entrega física)', swap: 'Swap' });
@@ -77,9 +77,10 @@ function termsForm(ctx, { contract, effective, modalities, onSaved }) {
     controls = schema.fields.map((f) => {
       const c = f.type === 'enum' ? el('select', { class: 'input' }, [new Option('Selecione', ''), ...f.options.map((o) => new Option(f.key === 'side' ? SIDE[o] || o : o, o, false, values[f.key] === o))])
         : f.unit === 'currency_amount' ? moneyControl({ class: 'input', min: f.min ?? null, max: f.max ?? null, decimals: 2 })
-        : el('input', { class: 'input', type: f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : 'text', ...(f.type === 'number' ? { step: f.decimal_places === 2 ? '0.01' : 'any', min: String(f.min ?? '') } : {}), ...(f.type === 'currency' ? { maxlength: '3', placeholder: 'BRL' } : {}), ...(f.type === 'text' ? { maxlength: String(f.maxLength || 200) } : {}) });
+        : f.type === 'number' ? rateControl({ class: 'input', min: f.min ?? null, max: f.max ?? null, decimals: f.decimal_places ?? null })
+        : el('input', { class: 'input', type: f.type === 'date' ? 'date' : 'text', ...(f.type === 'currency' ? { maxlength: '3', placeholder: 'BRL' } : {}), ...(f.type === 'text' ? { maxlength: String(f.maxLength || 200) } : {}) });
       if (values[f.key] !== undefined && f.type !== 'enum') c.value = String(values[f.key]);
-      const hint = f.unit === 'percent_per_year' ? 'Percentual ao ano, ex.: 2,5 → 2.5' : f.unit === 'currency_amount' ? 'Valor com até duas casas decimais.' : f.key === 'source_reference' ? 'Cláusula, documento ou página de onde vem o dado.' : null;
+      const hint = f.unit === 'percent_per_year' ? 'Percentual ao ano, ex.: 2,5.' : f.unit === 'currency_amount' ? 'Valor com até duas casas decimais.' : f.key === 'source_reference' ? 'Cláusula, documento ou página de onde vem o dado.' : null;
       return { f, c, wrap: field({ label: f.label, control: c, required: f.required, hint }) };
     });
     const groups = [['Identificação', (f) => ['source_reference', 'beneficiary', 'fixing_source'].includes(f.key)], ['Valores e moedas', (f) => f.type === 'currency' || f.unit === 'currency_amount' || f.key === 'agreed_rate'], ['Datas', (f) => f.type === 'date'], ['Taxas e convenções', () => true]];
@@ -106,7 +107,7 @@ function termsForm(ctx, { contract, effective, modalities, onSaved }) {
       const raw = c.value.trim();
       let msg = '';
       if (!raw) msg = f.required ? `Informe ${f.label.toLowerCase()}.` : '';
-      else if (f.type === 'number') { const n = Number(raw.replace(',', '.')); if (!Number.isFinite(n)) msg = 'Número inválido.'; else if (f.unit === 'currency_amount' && !c.validity.valid) msg = c.validationMessage; else values[f.key] = n; }
+      else if (f.type === 'number') { const n = Number(raw.replace(',', '.')); if (!Number.isFinite(n)) msg = 'Número inválido.'; else if (!c.validity.valid) msg = c.validationMessage; else values[f.key] = n; }
       else if (f.type === 'currency') { if (!/^[A-Z]{3}$/.test(raw.toUpperCase())) msg = 'Código de três letras, ex.: BRL.'; else values[f.key] = raw.toUpperCase(); }
       else values[f.key] = raw;
       wrap.setError(msg);

@@ -145,7 +145,7 @@ test('termos: valores confirmados em documentos preenchem só campos vazios, com
   await facts.getByRole('button', { name: 'Preencher campos vazios' }).click();
   await expect(facts.getByRole('status')).toContainText('2 campos preenchidos com a origem indicada. 1 mantido como você digitou. Revise antes de gravar.');
   await expect(panel.getByLabel('Limite contratado')).toHaveValue('6000000');
-  await expect(panel.getByLabel('Spread (% a.a.)')).toHaveValue('2.1');
+  await expect(panel.getByLabel('Spread (% a.a.)')).toHaveValue('2,1');
   await expect(panel.getByText(/Do documento "Contrato assinado DEMO", pág\. 3, confirmado em/).first()).toBeVisible();
   expect(calls.some((call) => call.path === 'contract-terms')).toBe(false);
   await panel.getByLabel(/Justificativa da correção/).fill('Termos do contrato assinado');
@@ -171,7 +171,7 @@ test('termos: valor confirmado em outra unidade é declarado, não convertido ne
   await expect(facts).toContainText('Limite contratado: o valor confirmado não cabe neste campo');
   await expect(facts.getByRole('button', { name: 'Preencher campos vazios' })).toHaveCount(0);
   await expect(facts).not.toContainText('percent_per_month');
-  await expect(panel.getByLabel('Spread (% a.a.)')).toHaveValue('2.1');
+  await expect(panel.getByLabel('Spread (% a.a.)')).toHaveValue('2,1');
   expect(calls.some((call) => call.path === 'contract-terms')).toBe(false);
   await noHorizontalOverflow(page);
 });

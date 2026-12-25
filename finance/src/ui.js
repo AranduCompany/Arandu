@@ -4,7 +4,7 @@
 // pronto; nenhum injeta HTML a partir de dado.
 
 import { el, icon, initials, fieldValue, enumLabel, textSpan } from './core.js';
-import { moneyCanonical, moneyProblem, moneyShown } from '../../lib/finance/money-input.mjs';
+import { moneyCanonical, moneyInput, moneyProblem, moneyShown, rateInput } from '../../lib/finance/money-input.mjs';
 
 export function button(label, { variant = 'secondary', iconName = null, type = 'button', size = null, onClick = null, attrs = {} } = {}) {
   const node = el('button', { type, class: `btn btn-${variant}${size ? ` btn-${size}` : ''}`, ...attrs },
@@ -395,25 +395,28 @@ export function drawer({ title, subtitle = null, body, footer = null, onClose = 
  * nenhuma tela relê o texto por conta própria. Valor posto pelo código também é canônico.
  * `readout`: 'money' mostra em reais; 'amount' mostra só o número, para moeda que a tela não conhece.
  */
-export function moneyControl({ value = null, min = 0, max = null, decimals = null, readout = 'amount', ...attrs } = {}) {
-  const control = el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', ...attrs, dataset: { money: '', readout } });
+export const moneyControl = ({ readout = 'amount', ...options } = {}) => typedControl({ ...options, readout, read: moneyInput, example: '1.500.000,00' });
+/** Taxa ou percentual: em navegador em inglês, o campo numérico joga fora a vírgula e "1,45" vira 145. */
+export const rateControl = (options = {}) => typedControl({ ...options, read: rateInput, example: '1,45' });
+function typedControl({ value = null, min = 0, max = null, decimals = null, readout = null, read, example, ...attrs }) {
+  const control = el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', ...attrs, dataset: { typed: '', ...(readout ? { readout } : {}) } });
   const native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
   const typed = () => native.get.call(control);
-  const check = () => control.setCustomValidity(moneyProblem(typed(), { min, max, decimals }) ?? '');
-  Object.defineProperty(control, 'value', { configurable: true, get: () => moneyCanonical(typed()), set: (next) => { native.set.call(control, moneyShown(next)); check(); } });
+  const check = () => control.setCustomValidity(moneyProblem(typed(), { min, max, decimals, read, example }) ?? '');
+  Object.defineProperty(control, 'value', { configurable: true, get: () => moneyCanonical(typed(), read), set: (next) => { native.set.call(control, moneyShown(next)); check(); } });
   control.addEventListener('input', check);
   if (value !== null && value !== undefined) control.value = value;
   return control;
 }
-/** Campos de um formulário, com o dinheiro já lido. Valor ilegível fica de fora, como no campo numérico do navegador. */
+/** Campos de um formulário, com valores e taxas já lidos. Valor ilegível fica de fora, como no campo numérico do navegador. */
 export function formValues(form) {
   const values = Object.fromEntries(new FormData(form));
-  for (const control of form.querySelectorAll('[data-money][name]')) if (Object.hasOwn(values, control.name)) values[control.name] = Number.isFinite(Number(control.value)) ? control.value : '';
+  for (const control of form.querySelectorAll('[data-typed][name]')) if (Object.hasOwn(values, control.name)) values[control.name] = Number.isFinite(Number(control.value)) ? control.value : '';
   return values;
 }
-/** Marca os campos de dinheiro que não servem e leva ao primeiro. Devolve true quando há algum. */
+/** Marca os valores e taxas que não servem e leva ao primeiro. Devolve true quando há algum. */
 export function moneyBlocked(form) {
-  const bad = [...form.querySelectorAll('[data-money]')].filter((control) => control.value !== '' && !control.checkValidity());
+  const bad = [...form.querySelectorAll('[data-typed]')].filter((control) => control.value !== '' && !control.checkValidity());
   for (const control of bad) control.closest('.field')?.setError?.(control.validationMessage);
   bad[0]?.focus();
   return bad.length > 0;
@@ -447,8 +450,8 @@ export function field({ label, control, hint = null, required = false, optionalL
       optionalLabel ? el('span', { class: 'optional', text: ' (opcional)' }) : null]),
     control, readout, hintNode, error
   ]);
-  // Dinheiro que não dá para ler é dito ao sair do campo, e o aviso some quando o valor passa a servir.
-  if (control.dataset?.money !== undefined) {
+  // Valor que não dá para ler é dito ao sair do campo, e o aviso some quando o valor passa a servir.
+  if (control.dataset?.typed !== undefined) {
     control.addEventListener('change', () => wrap.setError(control.value === '' ? '' : control.validationMessage));
     control.addEventListener('input', () => { if (control.validity.valid && !error.hidden) wrap.setError(''); });
   }
@@ -516,11 +519,13 @@ export function catalogControl(spec, value = null) {
     control = el('textarea', { name: spec.key, rows: '3', maxlength: String(spec.max) });
   } else if (spec.type === 'money') {
     control = moneyControl({ name: spec.key, min: spec.min ?? null, max: spec.max ?? null, readout: 'money' });
+  } else if (['percent', 'number'].includes(spec.type)) {
+    control = rateControl({ name: spec.key, min: spec.min ?? null, max: spec.max ?? null });
   } else {
-    const numeric = ['percent', 'number', 'int'].includes(spec.type);
+    const numeric = spec.type === 'int';
     control = el('input', {
       name: spec.key, type: numeric ? 'number' : spec.type === 'date' ? 'date' : 'text',
-      inputmode: numeric ? 'decimal' : null, step: spec.type === 'int' ? '1' : numeric ? 'any' : null,
+      inputmode: numeric ? 'numeric' : null, step: numeric ? '1' : null,
       min: numeric && spec.min !== undefined ? String(spec.min) : null, max: numeric && spec.max !== undefined && spec.max < 1e9 ? String(spec.max) : null,
       maxlength: spec.type === 'text' ? String(spec.max ?? 200) : null
     });

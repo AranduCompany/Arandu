@@ -526,7 +526,7 @@ export async function newRfq(ctx) {
       let message = '';
       if (control.required && !String(control.value).trim()) message = 'Campo obrigatório.';
       else if (control.name === 'title' && control.value.trim().length < 3) message = 'Use pelo menos 3 caracteres.';
-      else if ((control.type === 'number' || control.dataset.money !== undefined) && control.value !== '' && !control.checkValidity()) message = control.validationMessage || 'Valor fora do permitido.';
+      else if ((control.type === 'number' || control.dataset.typed !== undefined) && control.value !== '' && !control.checkValidity()) message = control.validationMessage || 'Valor fora do permitido.';
       else if (control.name === 'response_deadline' && control.value && control.value < todayIso()) message = 'O prazo não pode estar no passado.';
       if (mark) wrap?.setError?.(message);
       if (message) problems.push({ control, label: wrap?.querySelector('.field-label')?.firstChild?.textContent || control.name, message });

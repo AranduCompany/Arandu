@@ -7,7 +7,7 @@
 
 import { linkAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, moneyIn, percent, textSpan, textStrong, renewalStage, plural } from '../core.js';
-import { button, tag, field, drawer, toast, loading, errorState, onSubmit, mutedText, toastError } from '../ui.js';
+import { button, tag, field, drawer, toast, loading, errorState, moneyBlocked, onSubmit, mutedText, rateControl, toastError } from '../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { relationshipContext, relationshipSummary, relationshipCoverageSection } from './relationship-context.js';
 import { entityTree } from '../../../lib/finance/entities.mjs';
@@ -334,7 +334,7 @@ export async function openProviderRelationship(ctx, provider, {initialDetail = n
     const drawScores = () => {
       const current = detail.templates.find((row) => row.id === template.value);
       scores.replaceChildren(...current.criteria.map((criterion) => field({ label: `${criterion.label} (peso ${criterion.weight}, 0 a ${criterion.scale_max})`,
-        control: el('input', { type: 'number', min: '0', max: String(criterion.scale_max), step: 'any', name: criterion.key }), optionalLabel: true })));
+        control: rateControl({ max: criterion.scale_max, name: criterion.key }), optionalLabel: true })));
     };
     template.addEventListener('change', drawScores);
     drawScores();
@@ -348,6 +348,7 @@ export async function openProviderRelationship(ctx, provider, {initialDetail = n
       el('div', { class: 'form-actions' }, button('Registrar avaliação', { variant: 'primary', type: 'submit', iconName: 'check' }))]);
     onSubmit(form, async (event) => {
       event.preventDefault();
+      if (moneyBlocked(form)) return;
       const values = Object.fromEntries([...scores.querySelectorAll('input')].filter((input) => input.value !== '').map((input) => [input.name, Number(input.value)]));
       if (!Object.keys(values).length || !start.value || !end.value) { toast('Informe o período e ao menos uma nota.', 'error'); return; }
       try {
@@ -372,7 +373,7 @@ function criteriaEditor(initial) {
   const add = ({ label = '', weight = '', scale_max: scale = 5 } = {}, focus = false) => {
     const row = {
       label: el('input', { type: 'text', required: true, minlength: '2', maxlength: '120', value: label }),
-      weight: el('input', { type: 'number', required: true, min: '0.01', max: '100', step: 'any', inputmode: 'decimal', value: String(weight) }),
+      weight: rateControl({ required: true, min: 0.01, max: 100, value: weight }),
       scale: el('select', {}, [5, 10, 100].map((value) => el('option', { value: String(value), text: `0 a ${value}`, selected: value === Number(scale) })))
     };
     row.weight.addEventListener('input', sum);

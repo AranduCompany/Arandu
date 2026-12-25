@@ -200,7 +200,7 @@ for (const linkFails of [false, true]) {
     await expect(value('ends_on')).toHaveValue('2027-01-31');
     await value('renewal_notice_days').fill('30');
     await form.getByRole('button', { name: 'Preencher os termos com estas condições' }).click();
-    await expect(value('spread_pct_year')).toHaveValue('2.9');
+    await expect(value('spread_pct_year')).toHaveValue('2,9');
     await expect(value('contract_number')).toHaveValue('DIST-001');
     // O que a carteira não sabe fica para quem lê o contrato, com opções por extenso e datas como se escreve.
     await expect(value('di_percentage')).toHaveValue('');
@@ -320,6 +320,8 @@ test('valor digitado como se escreve: "1.500.000,00" chega como um milhão e mei
   const principal = dialog.locator('[name=principal_amount]'), limit = dialog.locator('[name=approved_limit]');
   await principal.pressSequentially('1.500.000,00');
   await limit.pressSequentially('400.000');
+  // No navegador em inglês dos testes, o campo numérico transformava esta taxa em 145.
+  await dialog.locator('[name=rate_pct_year]').pressSequentially('1,45');
   await expect(dialog.getByText('= 1.500.000,00')).toBeVisible();
   await expect(dialog.getByText('= 400.000,00')).toBeVisible();
   let sent = 0;
@@ -333,7 +335,7 @@ test('valor digitado como se escreve: "1.500.000,00" chega como um milhão e mei
   await expect(dialog.getByText('Escreva o valor em números, como 1.500.000,00.')).toBeHidden();
   const request = page.waitForRequest((r) => r.url().includes('/facilities') && r.method() === 'POST');
   await dialog.getByRole('button', { name: 'Registrar', exact: true }).click();
-  expect((await request).postDataJSON()).toMatchObject({ principal_amount: '1500000', approved_limit: '400000' });
+  expect((await request).postDataJSON()).toMatchObject({ principal_amount: '1500000', approved_limit: '400000', rate_pct_year: '1.45' });
 });
 
 test('relacionamento com provedor: fatos, neutralidade e avaliação do cliente', async ({ page }) => {
