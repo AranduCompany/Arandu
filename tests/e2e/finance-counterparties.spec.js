@@ -22,11 +22,11 @@ function board({ entity = null, read = true } = {}) {
     guarantees: [{ id: id(41), facility_id: GIRO, currency: 'BRL', committed_amount: '2400000.00' }], covenants: [] });
 }
 
-async function setup(page, { read = true, fail = false, usd = false } = {}) {
+async function setup(page, { read = true, fail = false, usd = false, own = [], entity = null } = {}) {
   const calls = [], state = { fail };
   const terms = (offered_amount, more = {}) => ({ index: 'pre', offered_amount, interest_rate_month: 1.4, term_months: 24, ...more });
-  const rfq = { id: RFQ, title: 'Nova linha', product: 'credit', status: 'comparing', revision: 1, demand: { amount: 5000000, purpose: 'capital_de_giro', term_months: 24 }, owner_id: 'u1', created_at: '2026-12-01T10:00:00Z', invites: [],
-    proposals: [[NOVO, 'Cedro Crédito', 5000000], [ATLAS, 'Atlas Bank', 5000000]].map(([provider_id, provider_name, amount], i) => ({ id: `p${i}`, provider_id, provider_name, status: 'submitted', currency: usd && i ? 'USD' : 'BRL', version: 1, rfq_revision: 1, submitted_at: '2026-12-10T10:00:00Z', terms: terms(amount) })) };
+  const rfq = { id: RFQ, title: 'Nova linha', product: 'credit', status: 'comparing', revision: 1, demand: { amount: 5000000, purpose: 'capital_de_giro', term_months: 24 }, owner_id: 'u1', created_at: '2026-12-01T10:00:00Z', invites: [], ...(entity ? { legal_entity_id: entity } : {}),
+    proposals: [[NOVO, 'Cedro Crédito', 5000000], [ATLAS, 'Atlas Bank', 5000000]].map(([provider_id, provider_name, amount], i) => ({ id: `p${i}`, provider_id, provider_name, status: 'submitted', currency: usd && i ? 'USD' : 'BRL', version: 1, rfq_revision: 1, submitted_at: '2026-12-10T10:00:00Z', terms: terms(amount, own[i]) })) };
   const overview = { organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo Vitta' }, profile: [], tasks: [], contracts: [], providers: PROVIDERS, rfqs: [rfq] };
   await page.route('**/api/finance/**', async (route) => {
     const request = route.request(), url = new URL(request.url()), path = url.pathname.replace('/api/finance/', '');
@@ -199,7 +199,7 @@ test('aprovação: efeito no caixa da proposta em aprovação e comparação abe
   const debt = dialog.getByTestId('approval-debt');
   await expect(debt.getByTestId('exposure-effect-row')).toHaveCount(1);
   for (const text of ['Atlas Bank', '70%', '80%']) await expect(debt.getByTestId('exposure-effect-row')).toContainText(text);
-  await debt.getByText('Covenants: esta proposta contra o limite de dívida').click();
+  await debt.getByText('Covenants: esta proposta contra o limite').click();
   await expect(debt.getByLabel('Esta contratação quita alguma operação atual?')).toHaveCount(1);
   await debt.getByLabel('EBITDA (R$)', { exact: true }).fill('20000000');
   await debt.getByLabel('Dívida líquida hoje (R$)').fill('48000000');
@@ -236,6 +236,7 @@ const clause = (n, title, facts, more = {}) => ({ id: id(n), obligation_id: id(n
 const NET = clause(50, 'Dívida líquida / EBITDA', { metric: 'Dívida líquida / EBITDA', threshold: 2.5, measured_value: 2.1, factual_result: true }, { source_clause: 'Contrato Atlas — cláusula 11.2' });
 const COVERAGE = clause(51, 'Cobertura de juros', { metric: 'EBITDA / despesa financeira', operator: 'ge', threshold: 2 });
 const GROSS = clause(52, 'Dívida bruta / EBITDA', { metric: 'Dívida bruta / EBITDA', threshold: 3 });
+const LIQUIDITY = clause(53, 'Liquidez corrente', { metric: 'Liquidez corrente', operator: 'ge', threshold: 1.2 });
 async function covenants(page, answers) {
   const reads = [];
   await page.route('**/api/finance/covenants?**', async (route) => {
@@ -255,8 +256,8 @@ async function covenants(page, answers) {
 
 test('comparação: cada proposta contra o limite de dívida, com o EBITDA informado e com a queda declarada', async ({ page }) => {
   const { calls } = await setup(page);
-  const { panel, rows, calc } = await covenants(page, [[NET, COVERAGE]]);
-  for (const text of ['Contrato Atlas — cláusula 11.2', 'Última medição: 2,1x', 'Fora desta conta, por não limitarem dívida sobre EBITDA: Cobertura de juros.']) await expect(panel).toContainText(text);
+  const { panel, rows, calc } = await covenants(page, [[NET, LIQUIDITY]]);
+  for (const text of ['Contrato Atlas — cláusula 11.2', 'Última medição: 2,1x', 'Fora desta conta, por não serem limite de dívida sobre EBITDA nem cobertura de juros: Liquidez corrente.']) await expect(panel).toContainText(text);
   // Sem os dois valores não há número: o erro diz o que falta e o foco vai para o campo.
   await calc.click();
   await expect(panel.getByRole('alert')).toHaveText('Informe o EBITDA em reais, maior que zero.');
@@ -351,6 +352,71 @@ test('comparação: proposta em outra moeda não soma com a dívida em reais', a
   await expect(debt.getByTestId('exposure-effect-row').last()).toContainText('Proposta em outra moeda: fora desta conta.');
 });
 
+test('comparação: cobertura de juros soma os juros de cada proposta no período informado; sem CDI, só a proposta em CDI fica sem conta', async ({ page }) => {
+  // 5 milhões com carência a 1% ao mês: 50 mil por mês. A outra é em CDI.
+  await setup(page, { entity: MATRIZ, own: [{ interest_rate_month: 1, amortization: 'price', grace_months: 6 }, { index: 'cdi', index_spread: 3, amortization: 'sac', grace_months: 6 }] });
+  let observed = null;
+  await page.route('**/api/finance/economic-twin/events?**', (route) => route.fulfill(observed ? { json: { ok: true, events: [{ kind: 'cdi', state: 'steady', after: { value: observed, date: '2026-12-22' } }] } } : { status: 502, json: { ok: false, error: 'Fonte indisponível' } }));
+  let { panel, rows, calc } = await covenants(page, [[NET, COVERAGE]]);
+  await panel.getByLabel('Cláusula').selectOption({ label: 'Cobertura de juros, ≥ 2x' });
+  await expect(panel.getByLabel('Dívida líquida hoje (R$)')).toHaveCount(0);
+  const fill = async () => {
+    await panel.getByLabel('EBITDA do período (R$)').fill('4.600.000,00');
+    await panel.getByLabel('Despesa financeira do período (R$)').fill('2.150.000,00');
+  };
+  await fill();
+  await calc.click();
+  // O período não é presumido: a cláusula pode ser apurada por trimestre ou em 12 meses.
+  await expect(panel.getByRole('alert')).toHaveText('Escolha o período dos valores informados.');
+  await panel.getByLabel('Período dos dois valores').selectOption('3');
+  await calc.click();
+  await expect(panel).toContainText('Hoje: 2,14x. O limite permite mais R$ 150.000,00 de despesa financeira no período.');
+  for (const text of ['R$ 150.000,00', 'R$ 2.300.000,00', '2x', 'Dentro do limite', 'Folga de R$ 0,00']) await expect(rows.first()).toContainText(text);
+  await expect(rows.last()).toContainText('Proposta em CDI: informe o CDI para ter a conta.');
+  await panel.getByLabel('CDI (% ao ano)').fill('14,90');
+  await panel.getByLabel('Queda do EBITDA (%)').fill('10');
+  await calc.click();
+  // Cobertura tem piso: o índice que não atende está abaixo dele.
+  await expect(rows.last()).toContainText('Abaixo do mínimo');
+  await expect(panel).not.toContainText('Acima do limite');
+  await expect(rows.first()).toContainText('Índice com EBITDA 10% menor');
+  await expect(panel).toContainText('CDI de 14,9% ao ano, constante. Tarifas, tributos e rendimento do dinheiro em caixa ficam fora.');
+  // Juros de uma operação só saem com a operação escolhida.
+  await panel.getByLabel('Juros da operação quitada no período (R$)').fill('100.000,00');
+  await calc.click();
+  await expect(panel.getByRole('alert')).toContainText('Escolha a operação que a contratação quita');
+  await expect(rows).toHaveCount(0);
+  await panel.getByLabel('Esta contratação quita alguma operação atual?').selectOption(PONTE);
+  await calc.click();
+  await expect(rows.first()).toContainText('R$ 2.200.000,00');
+  await expect(panel).toContainText('Considera quitar Ponte IPCA, com R$ 100.000,00 de juros a menos.');
+  for (const banned of [/melhor/i, /recomend/i, /vencedor/i]) await expect(panel.getByText(banned)).toHaveCount(0);
+  expect(await panel.innerText()).not.toMatch(RAW);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  if (process.env.SHOTS) await panel.screenshot({ path: `${process.env.SHOTS}/cobertura-${test.info().project.name}.png` });
+  // Outra cláusula não herda o EBITDA de outro período; o dossiê leva as duas contas.
+  await panel.getByLabel('Cláusula').selectOption({ label: 'Dívida líquida / EBITDA, ≤ 2,5x' });
+  await expect(panel.getByLabel('EBITDA (R$)', { exact: true })).toHaveValue('');
+  await panel.getByLabel('EBITDA (R$)', { exact: true }).fill('20000000');
+  await panel.getByLabel('Dívida líquida hoje (R$)').fill('45000000');
+  await panel.getByLabel('Queda do EBITDA (%)').fill('');
+  await calc.click();
+  await page.locator('#estudio-decisao').getByRole('button', { name: 'Abrir dossiê da análise' }).click();
+  const dossier = page.locator('#dossie');
+  await expect(dossier).toContainText('Valores informados nesta sessão: valores de um trimestre, EBITDA de R$ 4.600.000,00, despesa financeira de R$ 2.150.000,00, CDI de 14,9% ao ano');
+  await expect(dossier).toContainText('dívida líquida de R$ 45.000.000,00');
+  // Com o CDI lido, o campo já vem preenchido e diz de quando é.
+  observed = '14.9000';
+  await page.unroute('**/api/finance/covenants?**');
+  ({ panel, rows, calc } = await covenants(page, [[COVERAGE]]));
+  await expect(panel.getByLabel('CDI (% ao ano)')).toHaveValue('14,9');
+  await expect(panel).toContainText('Último CDI lido do Banco Central, de 22 de dez de 2026.');
+  await fill();
+  await panel.getByLabel('Período dos dois valores').selectOption('12');
+  await calc.click();
+  await expect(rows.last()).toContainText('Juros da proposta no período');
+});
+
 test('comparação: falha na leitura dos covenants permite nova tentativa; sem limite de dívida, a tela diz e aponta o registro', async ({ page }) => {
   const { state } = await setup(page);
   state.fail = true;
@@ -361,8 +427,8 @@ test('comparação: falha na leitura dos covenants permite nova tentativa; sem l
   await expect(panel).toContainText('As operações atuais não puderam ser lidas agora');
   await expect(panel.getByLabel('Esta contratação quita alguma operação atual?')).toHaveCount(0);
   await page.unroute('**/api/finance/covenants?**');
-  const empty = await covenants(page, [[COVERAGE]]);
-  await expect(empty.panel).toContainText('Nenhum limite de dívida sobre EBITDA registrado');
+  const empty = await covenants(page, [[LIQUIDITY]]);
+  await expect(empty.panel).toContainText('Nenhum limite de dívida ou de cobertura de juros registrado');
   await expect(empty.panel.getByRole('link', { name: 'Ver covenants' })).toHaveAttribute('href', /\/finance\/covenants\.html/);
 });
 
@@ -398,5 +464,5 @@ test('dossiê da análise: leva caixa, dívida e covenant com as premissas, tamb
   expect(await overflow(page)).toBeLessThanOrEqual(0);
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Baixar dossiê (HTML)' }).click()]);
   const html = await (await import('node:fs/promises')).readFile(await file.path(), 'utf8');
-  for (const text of ['Efeito no caixa', 'Efeito na dívida por instituição', 'Limite de dívida em covenant', 'Caixa do semestre', '2,35x']) expect(html).toContain(text);
+  for (const text of ['Efeito no caixa', 'Efeito na dívida por instituição', 'Limites de covenant', 'Caixa do semestre', '2,35x']) expect(html).toContain(text);
 });

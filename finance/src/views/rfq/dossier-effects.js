@@ -29,15 +29,15 @@ async function debt(ctx, rfq, proposals) {
 }
 
 function covenant(ctx, rfq) {
-  const made = ctx.covenantStudies?.[rfq.id];
-  if (!made) return [mutedText('Nenhuma conta de covenant feita nesta sessão. Ela depende do EBITDA e da dívida que a empresa informar, em Análises desta comparação.')];
-  const text = covenantStudyText(made);
-  return [el('strong', { text: text.title }), mutedText(text.premises), list(text.lines), mutedText([text.note, 'A conformidade depende da medição e da revisão do período.'].filter(Boolean).join(' '))];
+  const made = Object.values(ctx.covenantStudies?.[rfq.id] ?? {});
+  if (!made.length) return [mutedText('Nenhuma conta de covenant feita nesta sessão. Ela depende dos valores que a empresa informar, em Análises desta comparação.')];
+  return [...made.map(covenantStudyText).map((text) => el('div', { class: 'dossier-scenario' }, [el('strong', { text: text.title }), mutedText(text.premises), list(text.lines), text.note ? mutedText(text.note) : null].filter(Boolean))),
+    mutedText('A conformidade depende da medição e da revisão do período.')];
 }
 
 /** As três seções, já lidas. Cada leitura que falha vira uma frase na sua seção. */
 export async function dossierEffects(ctx, rfq, proposals) {
   const attempt = (work, what) => work.catch(() => [mutedText(`Não foi possível ler ${what} agora. Esta seção está incompleta; abra o dossiê de novo antes de usá-lo.`)]);
   const [cashNodes, debtNodes] = await Promise.all([attempt(cash(ctx, rfq, proposals), 'os planos de caixa guardados'), attempt(debt(ctx, rfq, proposals), 'a dívida por instituição')]);
-  return [section('Efeito no caixa', cashNodes), section('Efeito na dívida por instituição', debtNodes), section('Limite de dívida em covenant', covenant(ctx, rfq))];
+  return [section('Efeito no caixa', cashNodes), section('Efeito na dívida por instituição', debtNodes), section('Limites de covenant', covenant(ctx, rfq))];
 }
