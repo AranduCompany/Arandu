@@ -11,7 +11,7 @@ import { missionSections, missionTrailNode } from '../mission-context.js';
 const TASK = { open: 'Aberta', done: 'Concluída', cancelled: 'Cancelada' };
 
 export async function readRecord(ctx, { id }) {
-  const { mission: m, task, outcome } = await ctx.api(`economic-missions?${new URLSearchParams({ organization_id: ctx.organization.id, mission_id: id })}`);
+  const { mission: m, task, outcome, reevaluation } = await ctx.api(`economic-missions?${new URLSearchParams({ organization_id: ctx.organization.id, mission_id: id })}`);
   const can = missionActions(m, ctx.viewer);
   const from = m.origin?.investigation;
   const decides = can.approve || can.reject;
@@ -20,7 +20,7 @@ export async function readRecord(ctx, { id }) {
     title: m.objective, subtitle: 'Missão econômica', page: null,
     status: el('div', { class: 'context-status' }, [tag(missionStateLabel(m.state), missionStateTone(m.state))]),
     sections: [
-      { node: missionTrailNode(ctx, { mission: m, task, outcome }) },
+      { node: missionTrailNode(ctx, { mission: m, task, outcome, reevaluation }) },
       ...missionSections(m.plan ?? {}, { deciding: m.state === 'proposed' }),
       outcome ? { title: 'Resultado', testid: 'record-outcome', body: definitionList([
         task ? ['Tarefa interna', el('a', { href: ctx.href(`/finance/tasks.html#task-${task.id}`), text: `${task.title} (${(TASK[task.status] ?? 'situação não informada').toLowerCase()})` })] : null,

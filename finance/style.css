@@ -2396,6 +2396,7 @@ a.eco-source:hover{background:var(--surface-hover)}
 .mission-body .impact-subhead{margin:var(--s2) 0 0}
 .mission-body .impact-subhead+*{margin-top:calc(var(--s2)*-1)}
 .mission-outcome,.mission-followup,.mission-estimate{display:grid;gap:var(--s3)}
+.mission-followup{outline:none;scroll-margin-top:calc(var(--topbar-h) + var(--banner-h,0px) + 16px)}
 .mission-estimate .stack-sm{gap:var(--s3);justify-items:stretch}
 .mission-estimate .impact-subhead+*{margin-top:0}
 .mission-estimate .btn{justify-self:start}

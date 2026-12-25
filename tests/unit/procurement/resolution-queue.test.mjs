@@ -21,6 +21,13 @@ test('sem registro pendente a fila fica vazia e nada é dado como não lido', ()
   assert.deepEqual(Object.keys(q.counts), RESOLUTION_GROUPS.map((g) => g.key));
 });
 
+test('missão com reavaliação devida e revisão aberta é um item só', () => {
+  const q = build({ operations: operations({ reevaluate: [mission(1, { reason: 'reevaluation_due', since: '2026-12-22', note: 'Reavaliação devida: registros mudaram.' })],
+    review_open: [mission(1, { reason: 'review_task_open', since: '2026-12-20' }), mission(2, { reason: 'review_task_open', since: '2026-12-20' })] }) });
+  assert.deepEqual(q.items.map((i) => [i.mission_id, i.status.label]).sort(), [[id(1), 'Reavaliação devida'], [id(2), 'Revisão em aberto']]);
+  assert.equal(q.items.find((i) => i.mission_id === id(1)).what, 'Reavaliação devida: registros mudaram. A revisão da equipe continua aberta.');
+});
+
 test('leitura que falhou é dita, nunca vira ausência de pendência', () => {
   const q = build({ operations: null, structure: null, investigations: null, tasks: null });
   assert.equal(q.unread.length, 4);

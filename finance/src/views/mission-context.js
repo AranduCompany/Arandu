@@ -11,8 +11,8 @@ const soft = (text) => mutedText(text, 'span');
 const bullets = (rows) => (rows.length ? el('ul', { class: 'impact-list', role: 'list' }, rows.map((text) => el('li', { text: pluralText(text) }))) : null);
 
 /** Onde a missão está nos oito passos. `actions` recebe a trilha e devolve os botões que a página tem para ela. */
-export function missionTrailNode(ctx, { mission, task = null, outcome = null }, { actions = () => [] } = {}) {
-  const trail = missionTrail({ mission, task, outcome, viewer: ctx.viewer, format: { money: (value) => moneyIn(value, 'BRL'), date: formatDate } });
+export function missionTrailNode(ctx, { mission, task = null, outcome = null, reevaluation = null }, { actions = () => [] } = {}) {
+  const trail = missionTrail({ mission, task, outcome, reevaluation, viewer: ctx.viewer, format: { money: (value) => moneyIn(value, 'BRL'), date: formatDate } });
   return trailNode(trail, { actions: actions(trail) });
 }
 

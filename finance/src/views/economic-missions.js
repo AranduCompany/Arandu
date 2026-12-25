@@ -244,13 +244,13 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
   // Acompanhamento das divergências: releitura no mesmo corte, sem inferir causa nem benefício. A nova investigação é sugerida, nunca aberta sozinha.
   function divergenceFollowUpSection(view, mission, followups) {
     const memory = followUpMemory(mission, followups);
-    if (view.impossible) return el('section', { class: 'mission-followup', 'aria-label': 'Acompanhamento das divergências', 'data-followup': 'impossible' }, [
+    if (view.impossible) return el('section', { class: 'mission-followup', tabindex: '-1', 'aria-label': 'Acompanhamento das divergências', 'data-followup': 'impossible' }, [
       el('h3', { class: 'impact-subhead', text: 'Acompanhamento das divergências' }), mutedText(view.text), ...memory]);
     const originHref = investigationHref({ id: mission.origin?.investigation?.id, legal_entity_id: mission.legal_entity_id });
     const link = originHref
-      ? el('p', {}, [el('a', { href: originHref, ...attrsForHref(originHref), 'data-testid': 'followup-investigation-link' },
-        [icon('arrowRight', { size: 14 }), textSpan(view.newInvestigation ? ' Abrir a investigação para uma nova leitura' : ' Abrir a investigação de origem')])]) : null;
-    return el('section', { class: 'mission-followup', 'aria-label': 'Acompanhamento das divergências', 'data-followup': view.newInvestigation ? 'new-investigation' : 'ok' }, [
+      ? el('p', {}, [el('a', { class: 'link-arrow', href: originHref, ...attrsForHref(originHref), 'data-testid': 'followup-investigation-link' },
+        [textSpan(view.newInvestigation ? 'Abrir a investigação para uma nova leitura' : 'Abrir a investigação de origem'), icon('arrowRight', { size: 14 })])]) : null;
+    return el('section', { class: 'mission-followup', tabindex: '-1', 'aria-label': 'Acompanhamento das divergências', 'data-followup': view.newInvestigation ? 'new-investigation' : 'ok' }, [
       el('h3', { class: 'impact-subhead', text: 'Acompanhamento das divergências' }), defs(view.summary),
       view.items.length ? el('ul', { class: 'impact-list', role: 'list', 'aria-label': 'Divergências acompanhadas' }, view.items.map((item) => el('li', {}, [el('strong', { text: item.label }), textSpan(` — ${item.detail}`)]))) : mutedText('A investigação original não tinha diferença confirmada para acompanhar.'),
       mutedText(view.boundary), link, ...memory]);
@@ -277,7 +277,12 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
     return nodes;
   }
 
-  const trailOf = (mission, detail = {}) => missionTrailNode(ctx, { ...detail, mission }, { actions: (trail) => [...missionButtons(mission), trail.headline.restart ? restartLink(mission) : null] });
+  const trailOf = (mission, detail = {}) => missionTrailNode(ctx, { ...detail, mission }, { actions: (trail) => [...missionButtons(mission), trail.headline.restart ? restartLink(mission) : null, trail.headline.reread ? button('Conferir a releitura', { variant: 'primary', onClick: (event) => showFollowUp(event) }) : null] });
+  /** Leva à releitura, onde está o registro da observação. Nada é gravado por chegar lá. */
+  function showFollowUp(event) {
+    const section = event.currentTarget.closest('.mission-item')?.querySelector('.mission-followup');
+    section?.scrollIntoView({ block: 'start' }); section?.focus({ preventScroll: true });
+  }
   /** Encerrada sem efeito: a retomada é uma leitura nova, na investigação de origem ou em Cenários. */
   function restartLink(mission) {
     const origin = investigationHref({ id: mission.origin?.investigation?.id, legal_entity_id: mission.legal_entity_id });

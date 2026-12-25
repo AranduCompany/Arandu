@@ -742,6 +742,69 @@ await step('divergência concluída: acompanhamento com a evidência atestada, r
   assert.equal((await call(OUTSIDER, 'GET', `economic-missions?organization_id=${OTHER_ORG}&mission_id=${mission.id}`)).status, 404);
 });
 
+await step('divergência corrigida em dia posterior ao corte: a releitura vê a correção, a fila avisa e a evidência original não muda', async () => {
+  const facility = ID(11840), entity = ID(11841);
+  const day = (back) => new Date(Date.now() - back * 86400000).toISOString().slice(0, 10);
+  const asOf = day(1), late = new Date(Date.UTC(new Date(`${asOf}T00:00:00Z`).getUTCFullYear(), new Date(`${asOf}T00:00:00Z`).getUTCMonth() - 1, 1)).toISOString().slice(0, 10);
+  // `at`: instante do lançamento e da conferência; o da correção é o de agora.
+  const payment = (amount, key, at) => `insert into public.fin_facility_payments(organization_id,legal_entity_id,facility_id,competence,paid_on,currency,principal_amount,source_type,source_reference,evidence_reference,recorded_by,verification_status,verified_by,verified_at,verification_reason,dedupe_key,recorded_at)
+    values ('${ORG}','${entity}','${facility}','${late}','${late}','BRL',${amount},'manual','teste sintético','extrato sintético','${ANALYST}','verified','${MANAGER}',${at},'revisão de teste','${key}',${at});`;
+  psql(`insert into public.fin_legal_entities(id,organization_id,legal_name,created_by) values ('${entity}','${ORG}','Entidade correção posterior','${ADMIN}');
+    insert into public.fin_facilities(id,organization_id,legal_entity_id,provider_id,kind,name,currency,status,created_by,principal_amount,schedule_version,created_at)
+    values ('${facility}','${ORG}','${entity}','${PROVIDER}','term_loan','Correção posterior sintética','BRL','active','${ADMIN}',10000,1,now() - interval '40 days');
+    insert into public.fin_facility_repayments(organization_id,facility_id,schedule_version,due_on,principal_amount,recorded_by,recorded_at) values ('${ORG}','${facility}',1,'${late}',1000,'${ADMIN}',now() - interval '40 days');
+    ${payment(1500, 'late-fix-wrong', "now() - interval '3 days'")}`);
+  const made = await create(ANALYST, { title: 'Correção posterior', legal_entity_id: entity, as_of: asOf, request_key: ID(11842) });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const origin = made.body.investigation;
+  const reading = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: origin.id, version: origin.version, tool: 'get_payment_divergences', args: { months: 6 } });
+  assert.equal(reading.body.step.result.data.counts.confirmed_difference, 1, JSON.stringify(reading.body));
+  const proposed = await call(ANALYST, 'POST', 'economic-investigations/propose-mission', { organization_id: ORG, investigation_id: origin.id, investigation_version: reading.body.version, seq: reading.body.step.seq,
+    threshold_amount: '100.00', threshold_source: 'Política sintética', confirm: true });
+  assert.equal(proposed.status, 201, JSON.stringify(proposed.body));
+  const mission = proposed.body.mission;
+  assert.equal((await call(MANAGER, 'POST', 'economic-missions/decide', { organization_id: ORG, mission_id: mission.id, version: mission.version, plan_hash: mission.plan_hash, decision: 'approve' })).status, 200);
+  assert.equal((await call(MANAGER, 'POST', 'economic-missions/execute', { organization_id: ORG, mission_id: mission.id })).status, 200);
+  const read = async (user = VIEWER) => (await call(user, 'GET', `economic-missions?organization_id=${ORG}&mission_id=${mission.id}`)).body;
+  const queued = async (user = VIEWER) => (await call(user, 'GET', `economic-missions?organization_id=${ORG}&queue=operations&legal_entity_id=${entity}`)).body;
+  const due = (body) => body.groups.reevaluate.filter((item) => item.mission_id === mission.id);
+
+  const before = await read();
+  assert.deepEqual([before.outcome.followup.records, before.outcome.followup.knowledge, before.outcome.followup.paid_after_cutoff], ['unchanged', 'observation_date', 0], JSON.stringify(before.outcome.followup));
+  assert.equal(before.reevaluation.due, null);
+  const idle = await queued();
+  assert.deepEqual([due(idle).length, idle.gaps], [0, []], JSON.stringify(idle));
+
+  // Hoje, depois do corte: estorno pelo caminho do produto (datado de hoje) e o lançamento certo.
+  const wrong = psql(`select id from public.fin_facility_payments where dedupe_key='late-fix-wrong'`);
+  assert.equal((await asUser(MANAGER, 'fin_reverse_facility_payment', { p_payment: wrong, p_reason: 'Valor lançado errado' })).status, 200);
+  psql(payment(1000, 'late-fix-right', 'now()'));
+  const after = await read();
+  const followup = after.outcome.followup;
+  assert.deepEqual([followup.records, followup.rows_comparable, followup.items.map((item) => item.status)], ['changed', true, ['no_longer_observed']], JSON.stringify(followup));
+  assert.equal(after.outcome.review.status, 'review_candidate');
+  assert.equal(after.outcome.attribution.status, 'not_established');
+  assert.deepEqual([after.reevaluation.due.trigger, after.reevaluation.due.first], ['records_changed', true]);
+  assert.deepEqual(due(await queued()).map((item) => [item.trigger, item.reason]), [['records_changed', 'reevaluation_due']]);
+  assert.equal(due((await call(VIEWER, 'GET', `economic-missions?organization_id=${ORG}&queue=operations`)).body).length, 1, 'a visão do grupo também avisa');
+
+  // Registrar a observação encerra o aviso até chegar outro registro.
+  const recorded = await call(ANALYST, 'POST', 'economic-missions/record-followup', { organization_id: ORG, mission_id: mission.id });
+  assert.deepEqual([recorded.status, recorded.body.seq, recorded.body.followups[0].knowledge], [200, 1, 'observation_date'], JSON.stringify(recorded.body));
+  assert.equal(due(await queued()).length, 0);
+  psql(`insert into public.fin_facility_repayments(organization_id,facility_id,schedule_version,due_on,principal_amount,recorded_by) values ('${ORG}','${facility}',2,'${late}',1000,'${ADMIN}')`);
+  assert.equal(due(await queued()).length, 1, 'cronograma novo da mesma competência volta a pedir');
+
+  // A leitura de corte continua sendo a do corte: refeita na investigação, a etapa devolve o que se sabia então.
+  const again = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: origin.id, version: (await call(ANALYST, 'GET', `economic-investigations?organization_id=${ORG}&investigation_id=${origin.id}`)).body.investigation.version, tool: 'get_payment_divergences', args: { months: 6 } });
+  assert.equal(again.body.step.result.data.evidence_hash, reading.body.step.result.data.evidence_hash, JSON.stringify(again.body));
+  // Pagamento feito depois do corte é contado, não comparado.
+  psql(`insert into public.fin_facility_payments(organization_id,legal_entity_id,facility_id,competence,paid_on,currency,principal_amount,source_type,source_reference,evidence_reference,recorded_by,dedupe_key)
+    values ('${ORG}','${entity}','${facility}','${late}',current_date,'BRL',70,'manual','teste sintético','extrato sintético','${ANALYST}','late-fix-after')`);
+  assert.equal((await read()).outcome.followup.paid_after_cutoff, 1);
+  assert.ok(((await call(OUTSIDER, 'GET', `economic-missions?organization_id=${OTHER_ORG}&queue=operations`)).body.groups?.reevaluate ?? []).every((item) => item.mission_id !== mission.id));
+});
+
 await step('divergência em corte passado: operações de hoje são declaradas, não tratadas como a carteira da época', async () => {
   const entity = ID(11811);
   const yesterday = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);

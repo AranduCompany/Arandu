@@ -59,6 +59,17 @@ test('tarefa aberta aparece como revisão em aberto; tarefa cancelada não pede 
   for (const rows of Object.values(out.groups)) for (const row of rows) assert.ok(operationReason(row.reason).label);
 });
 
+test('evidência nova: devida antes do marco; leitura que falhou vira aviso, nunca ausência', () => {
+  const completed = [closed(20, 5)];
+  const due = queue({ completed, evidence: new Map([[id(20), { changed_at: '2026-12-22T09:00:00Z' }]]) });
+  assert.deepEqual(due.groups.reevaluate.map((i) => [i.mission_id, i.trigger, i.since]), [[id(20), 'records_changed', '2026-12-22']]);
+  assert.deepEqual([due.groups.scheduled.length, due.gaps], [0, []]);
+  assert.deepEqual(queue({ completed, evidence: new Map([[id(20), { changed_at: null }]]) }).groups.reevaluate, []);
+  const blind = queue({ completed, evidence: null });
+  assert.deepEqual([blind.groups.reevaluate, blind.gaps], [[], ['evidence_not_read']]);
+  assert.match(operationGapText('evidence_not_read'), /^Não foi possível conferir/);
+});
+
 test('API: lê em lote sob a organização, filtra por entidade, não escreve e declara falha parcial', async (t) => {
   const original = globalThis.fetch; t.after(() => { globalThis.fetch = original; });
   let sent = []; let failFollowups = false; let failMissions = false;
@@ -93,4 +104,39 @@ test('API: lê em lote sob a organização, filtra por entidade, não escreve e 
   failMissions = true;
   await assert.rejects(call());
   await assert.rejects(call('&legal_entity_id=x'), (e) => e.status === 400);
+});
+
+test('API: registro novo das mesmas competências chega à fila; fonte que falha ou vem cortada é declarada', async (t) => {
+  const original = globalThis.fetch; t.after(() => { globalThis.fetch = original; });
+  const INV = id(70);
+  const done = { ...closed(20, 5), as_of: '2026-11-30', origin: { investigation: { id: INV, step_seq: 2 } } };
+  const pay = (fields) => ({ id: id(80), legal_entity_id: ENT, entry_kind: 'payment', reverses_payment_id: null, competence: '2026-10-01', paid_on: '2026-10-15', recorded_at: '2026-12-22T09:00:00Z', verified_at: null, ...fields });
+  let payments = [pay()]; let fail = false; let sent = [];
+  globalThis.fetch = async (url, init) => {
+    const u = decodeURIComponent(String(url)); sent.push({ u, method: init?.method || 'GET' });
+    if (u.includes('fin_organizations?select=id')) return Response.json([{ id: ORG, legal_name: 'Grupo', kind: 'BUYER' }]);
+    if (u.includes('fin_economic_missions?')) return Response.json(u.includes('state=eq.completed') ? [done] : []);
+    if (u.includes('fin_economic_investigation_steps?')) return Response.json([{ investigation_id: INV, seq: 2, args: { months: 6 }, executed_at: '2026-12-01T10:00:00+00:00' }]);
+    if (u.includes('fin_facility_payments?')) return fail ? Response.json({ message: 'x' }, { status: 500 }) : Response.json(payments);
+    return Response.json([]);
+  };
+  const call = async () => {
+    const req = Object.assign(Readable.from([]), { method: 'GET', url: `/api/finance/economic-missions?organization_id=${ORG}&queue=operations`, headers: {} });
+    const res = { setHeader() {}, end(value) { this.payload = JSON.parse(value); } };
+    await handleFinance(req, res, 'economic-missions', { requireUser: async () => ({ user: { id: id(9) }, accessToken: 'user-jwt', headers: {} }), enforceRateLimit: async () => {} });
+    return res.payload;
+  };
+  const due = await call();
+  assert.deepEqual(due.groups.reevaluate.map((i) => [i.mission_id, i.trigger, i.since]), [[id(20), 'records_changed', '2026-12-22']]);
+  assert.ok(sent.every((e) => e.method === 'GET' && (e.u.includes(`organization_id=eq.${ORG}`) || e.u.includes('fin_organizations'))));
+  const read = sent.find((e) => e.u.includes('fin_facility_payments?')).u;
+  assert.match(read, /recorded_at\.gt\.2026-12-01T00:00:00\.000Z/, 'só o que é posterior ao que a investigação conhecia');
+  assert.ok(Number(read.match(/limit=(\d+)/)[1]) < 1000, 'corte percebido antes do teto do PostgREST');
+  // Pagamento de outra entidade ou feito depois do corte não pede reavaliação.
+  payments = [pay({ legal_entity_id: id(3) }), pay({ id: id(81), paid_on: '2026-12-10' })];
+  assert.deepEqual([(await call()).counts.reevaluate, (await call()).gaps], [0, []]);
+  payments = Array.from({ length: 901 }, () => pay());
+  assert.deepEqual([(await call()).counts.reevaluate, (await call()).gaps], [0, ['evidence_not_read']]);
+  fail = true;
+  assert.deepEqual((await call()).gaps, ['evidence_not_read']);
 });

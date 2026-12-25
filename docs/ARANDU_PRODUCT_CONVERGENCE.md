@@ -184,11 +184,20 @@ produziu. Usa os limites de `mission-outcome-v2` (PR 534) e a comparação de di
 - Serviço da dívida: a leitura é refeita a cada abertura e nada é gravado; a agenda só diz o marco atingido e o
   próximo.
 - Divergência: um marco vencido sem observação registrada desde a data dele fica "devido", com chave de
-  idempotência estável (missão, contrato e marco). Registro alterado depois da última observação também torna a
-  reavaliação devida, se quem chama provar a data.
+  idempotência estável (missão, contrato e marco).
+- Evidência nova: pagamento, estorno, conferência ou cronograma das mesmas competências, gravado depois da leitura de
+  origem (ou da última observação), torna a reavaliação devida sem esperar o marco. `lib/finance/divergence-evidence.mjs`
+  decide o que conta. Pagamento feito depois do corte e registro de outra competência não contam. A fila e o detalhe da
+  missão leem esses registros; se a leitura falhar ou vier truncada, a fila diz que não pôde verificar.
+- A releitura do acompanhamento usa o corte e a janela da investigação, com os registros que existem hoje: a correção
+  lançada depois do corte aparece, e o estorno segue o pagamento que desfaz. Pagamento feito depois do corte é contado à
+  parte, nunca comparado. A etapa original da investigação continua lendo só o que se sabia no corte.
+- Observação gravada antes desta regra só considerava registros feitos até o corte. Ela não é reescrita: o histórico
+  diz isso ao lado dela, e a comparação com a seguinte mostra a troca de alcance.
 - O contrato não grava, não agenda job, não muda estado, não carrega valor econômico e não muda a atribuição
   ("benefício não comprovado"). Observações anteriores nunca são reescritas; a nova é acrescentada por uma pessoa.
-- A resposta do detalhe da missão traz `reevaluation`, e a tela mostra a linha "Agenda de reavaliação".
+- A resposta do detalhe da missão traz `reevaluation`. A tela mostra a linha "Agenda de reavaliação" e, quando há
+  reavaliação devida, ela abre o andamento da missão com o caminho para a releitura.
 
 ### Replay histórico do CDI (`historical-cdi-replay-v1`)
 

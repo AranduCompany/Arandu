@@ -56,10 +56,26 @@ test('divergência: registro alterado depois da última observação torna a rea
   const s = reevaluationSchedule({ mission: divergence(), today: '2026-12-21', observations: [{ observed_at: '2026-12-05T10:00:00Z' }], recordsChangedAt: '2026-12-15T08:00:00Z' });
   assert.deepEqual(s.due, { trigger: 'records_changed', days: null, since: '2026-12-15', key: `${ID}:${REEVALUATION_CONTRACT}:r2026-12-15` });
   assert.match(reevaluationText(s), /^Reavaliação devida: registros alterados em 15\/12\/2026, depois da última observação\./);
-  // Alteração anterior ao primeiro marco, anterior à última observação ou no futuro não dispara.
+  // Alteração anterior à última observação ou no futuro não dispara.
   for (const recordsChangedAt of ['2026-10-20', '2026-12-01', '2027-01-01']) {
     assert.equal(reevaluationSchedule({ mission: divergence(), today: '2026-12-21', observations: [{ observed_at: '2026-12-05T10:00:00Z' }], recordsChangedAt }).due, null, recordsChangedAt);
   }
+});
+
+test('divergência: evidência nova não espera o primeiro marco, e aparece junto do marco vencido', () => {
+  // Quatro dias depois da conclusão, sem observação: há o que reler.
+  const early = reevaluationSchedule({ mission: divergence(), today: '2026-10-12', observations: [], recordsChangedAt: '2026-10-09T08:00:00Z' });
+  assert.deepEqual(early.due, { trigger: 'records_changed', days: null, since: '2026-10-09', first: true, key: `${ID}:${REEVALUATION_CONTRACT}:r2026-10-09` });
+  assert.match(reevaluationText(early), /registros destas competências mudaram em 09\/10\/2026, depois da leitura que originou a missão/);
+  // No mesmo dia da observação, vale a hora.
+  const at = (hour) => reevaluationSchedule({ mission: divergence(), today: '2026-10-12', observations: [{ observed_at: '2026-10-09T10:00:00Z' }], recordsChangedAt: `2026-10-09T${hour}:00:00Z` }).due;
+  assert.equal(at('08'), null);
+  assert.equal(at('12').trigger, 'records_changed');
+  const both = reevaluationSchedule({ mission: divergence(), today: '2026-12-21', observations: [], recordsChangedAt: '2026-12-15T08:00:00Z' });
+  assert.equal(both.due.key, `${ID}:${REEVALUATION_CONTRACT}:d60`, 'o marco vencido mantém a chave');
+  assert.match(reevaluationText(both), /marco de 60 dias .* Registros destas competências mudaram em 15\/12\/2026\./);
+  // Serviço da dívida é relido a cada abertura: evidência nova não vira observação a gravar.
+  assert.equal(reevaluationSchedule({ mission: debt(), today: '2026-12-21', recordsChangedAt: '2026-12-15T08:00:00Z' }).due, null);
 });
 
 test('sem efeito executado, tarefa cancelada, sem âncora ou histórico ilegível: sem agenda, nunca "em dia"', () => {
