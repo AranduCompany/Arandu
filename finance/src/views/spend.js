@@ -10,6 +10,7 @@ import { indexerLabel } from './portfolio-shared.js';
 import { pluralText } from '../../../lib/finance/display-text.mjs';
 import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
 import { startInvestigationHref } from '../../../lib/finance/economic-investigation-copy.mjs';
+import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 
 const GROUP = 'grupo';
 const PERIODS = [[3, '3 meses'], [6, '6 meses'], [12, '12 meses']];
@@ -185,7 +186,7 @@ export async function spend(ctx) {
     ] }));
   }
 
-  const nothing = () => card({ body: [emptyState({ title: 'Nenhum pagamento lançado no período', iconName: 'layers', compact: true, text: `${canRecord && data.operations.length ? 'Registre o que saiu para ver a evolução.' : 'Os custos aparecem quando a equipe lança os pagamentos das operações.'} Ausência de registro não é custo zero.`, action: linkButton('Abrir a carteira', ctx.href('/finance/portfolio.html')) })] });
+  const nothing = () => card({ body: [emptyState({ title: 'Nenhum pagamento lançado no período', iconName: 'layers', compact: true, text: `${canRecord && data.operations.length ? 'Registre o que saiu para ver a evolução.' : 'Os custos aparecem quando a equipe lança os pagamentos das operações.'} Ausência de registro não é custo zero.`, action: linkButton('Abrir a carteira', ctx.href(portfolioHref(scope.value && scope.value !== GROUP ? scope.value : null))) })] });
   const pane = (build) => () => el('div', { class: 'stack' }, build());
   // Os registros têm leitura e filtros próprios: abrem sem esperar o histórico e continuam úteis se ele falhar.
   const records = () => { const slot = el('div', {}, loading('Lendo os registros…')); ledgerPage(ctx, { embedded: true, resource: 'spend', filters: [['start', 'Início', 'date'], ['end', 'Fim', 'date'], ['provider_id', 'Instituição', 'providers'], ['legal_entity_id', 'Entidade', 'entities']] })

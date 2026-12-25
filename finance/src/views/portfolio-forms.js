@@ -41,8 +41,8 @@ function submitDrawer({ title, subtitle, form, onSubmit, label }) {
   return dialog;
 }
 
-/** `draft` abre o cadastro com valores de outro registro (um contrato, por exemplo); a pessoa confere e grava. */
-export function facilityForm(ctx, entities, facility = null, draft = null) {
+/** `draft` abre o cadastro com valores de outro registro (um contrato, por exemplo); a pessoa confere e grava. `entity`: a entidade em foco na tela. */
+export function facilityForm(ctx, entities, facility = null, draft = null, { entity = '' } = {}) {
   const providers = [...(ctx.data.providers || [])];
   if (facility?.provider_id && !providers.some(row => row.id === facility.provider_id)) providers.push({ id: facility.provider_id, name: facility.provider_name || 'Instituição desta operação' });
   if (!facility && !providers.length) {
@@ -59,7 +59,7 @@ export function facilityForm(ctx, entities, facility = null, draft = null) {
     name: el('input', { name: 'name', maxlength: '200', value: value('name') }),
     kind: select('kind', draft ? [['', 'Escolha o tipo'], ...Object.entries(FACILITY_KINDS)] : Object.entries(FACILITY_KINDS), value('kind') || (draft ? '' : 'term_loan')),
     provider_id: select('provider_id', providers.map((row) => [row.id, row.name]), value('provider_id')),
-    legal_entity_id: entitySelect(entities, value('legal_entity_id')),
+    legal_entity_id: entitySelect(entities, facility || draft ? value('legal_entity_id') : entity),
     currency: el('input', { name: 'currency', maxlength: '3', class: 'input-short', value: value('currency') || 'BRL' }),
     approved_limit: el('input', { name: 'approved_limit', type: 'number', min: '0', step: 'any', value: value('approved_limit') }),
     principal_amount: el('input', { name: 'principal_amount', type: 'number', min: '0', step: 'any', value: value('principal_amount') }),
@@ -194,12 +194,12 @@ export function scheduleForm(ctx, entities, facilities, facility) {
   return panel;
 }
 
-export function guaranteeForm(ctx, entities, guarantee = null, result = null) {
+export function guaranteeForm(ctx, entities, guarantee = null, result = null, { entity = '' } = {}) {
   const value = (key) => guarantee?.[key] ?? '';
   const controls = {
     kind: select('kind', Object.entries(GUARANTEE_KINDS), value('kind') || 'receivables'),
     description: el('input', { name: 'description', maxlength: '500', value: value('description') }),
-    legal_entity_id: entitySelect(entities, value('legal_entity_id')),
+    legal_entity_id: entitySelect(entities, guarantee ? value('legal_entity_id') : entity),
     currency: el('input', { name: 'currency', maxlength: '3', class: 'input-short', value: value('currency') || 'BRL' }),
     committed_amount: el('input', { name: 'committed_amount', type: 'number', min: '0', step: 'any', value: value('committed_amount') }),
     facility_id: select('facility_id', [['', 'Nenhuma'], ...((result?.facilities || []).map((row) => [row.id, row.name]))], value('facility_id')),

@@ -9,7 +9,7 @@ import { FACILITY_KINDS, GUARANTEE_KINDS } from '../../../lib/finance/portfolio.
 import { filterCount, groupOperations, monthlyPrincipal, operationRows, visibleOperations, OPERATION_FILTERS, OPERATION_GROUPS } from '../../../lib/finance/portfolio-view.mjs';
 import { requestedOperationAction } from '../../../lib/finance/intent-actions.mjs';
 import { SCHEDULE_COVERAGE } from '../../../lib/finance/schedule-import-fields.mjs';
-import { loadEntities, entityName, entityContextSelect, inContext, selectedEntity } from './entities.js';
+import { loadEntities, entityName, entityContextSelect, inContext, linkedEntity, selectedEntity } from './entities.js';
 import { SOURCES, amount, indexerLabel, rateText } from './portfolio-shared.js';
 
 const forms = () => import('./portfolio-forms.js');
@@ -48,6 +48,8 @@ function takeOperationAction() {
 
 export async function portfolio(ctx) {
   const entities = await loadEntities(ctx);
+  // Quem chega de uma tela econômica continua na mesma empresa: a lista, os totais e o registro novo seguem o link.
+  const linked = linkedEntity(entities), focus = linked ?? selectedEntity();
   const manage = ctx.can('edit_profile');
   const root = el('div', { class: 'stack portfolio' }, loading('Carregando a carteira…'));
   const state = readState();
@@ -61,11 +63,11 @@ export async function portfolio(ctx) {
 
   // ---------------------------------------------------------------- ações
   const act = (run) => () => Promise.all([forms(), ready]).then(([module]) => run(module)).catch(toastError);
-  const register = act((m) => m.facilityForm(ctx, entities));
-  const importSheet = () => import('./facility-import.js').then((m) => m.openFacilityImport(ctx, entities)).catch(toastError);
+  const register = act((m) => m.facilityForm(ctx, entities, null, null, { entity: focus }));
+  const importSheet = () => import('./facility-import.js').then((m) => m.openFacilityImport(ctx, entities, { entity: focus })).catch(toastError);
   const importSchedules = act((m) => { set?.select('vencimentos'); m.importSchedules(ctx, entities, scoped(result.facilities)); });
   const importPayments = act((m) => m.importPayments(ctx, entities, scoped(result.facilities)));
-  const guarantee = (row = null) => act((m) => m.guaranteeForm(ctx, entities, row, result))();
+  const guarantee = (row = null) => act((m) => m.guaranteeForm(ctx, entities, row, result, { entity: focus }))();
   const more = menu('Mais ações da carteira', [
     ...(manage ? [{ label: 'Importar planilha', icon: 'download', onClick: importSheet, attrs: { 'data-intent': 'importar-dividas' } },
       { label: 'Importar cronogramas', icon: 'download', onClick: importSchedules, attrs: { 'data-intent': 'importar-cronogramas' } },
@@ -74,13 +76,12 @@ export async function portfolio(ctx) {
     { label: 'Analisar com IA', icon: 'sparkles', href: ctx.href(`/finance/economic-center.html?pergunta=${encodeURIComponent('Faça uma análise da composição do endividamento, da concentração e dos vencimentos desta carteira.')}`) }
   ], { visibleLabel: 'Mais' });
   ctx.header({ title: 'Dívida, limites e garantias', subtitle: 'Quanto a empresa deve, a quem e até quando, por moeda.', actions: [
-    entityContextSelect(entities, { onChange: () => ctx.rerender() }), more,
+    entityContextSelect(entities, { linked, onChange: () => ctx.rerender() }), more,
     manage ? button('Registrar operação', { variant: 'primary', iconName: 'plus', attrs: { 'data-intent': 'registrar-facility' }, onClick: register }) : null].filter(Boolean) });
 
   // --------------------------------------------------------------- leitura
-  const scoped = (rows) => rows.filter((row) => inContext(entities, row));
+  const scoped = (rows) => rows.filter((row) => inContext(entities, row, focus));
   const read = () => {
-    const focus = selectedEntity();
     const query = Object.entries(shocks).map(([key, value]) => `&shock_${key}=${encodeURIComponent(value)}`).join('');
     return ctx.api(`portfolio?organization_id=${ctx.orgId}&horizon_months=${horizon}${focus ? `&legal_entity_id=${encodeURIComponent(focus)}` : ''}${query}`);
   };
@@ -182,7 +183,8 @@ export async function portfolio(ctx) {
       const shown = visibleOperations(rows, { ...state, extra });
       const clear = () => { Object.assign(state, { filter: 'todas', q: '' }); search.value = ''; draw(); };
       status.textContent = shown.length === rows.length ? '' : `${shown.length} de ${plural(rows.length, 'operação', 'operações')}`;
-      if (!rows.length) list.replaceChildren(emptyState({ compact: true, title: 'Nenhuma operação nesta entidade', text: 'Troque a entidade em foco para ver as outras.' }));
+      if (!rows.length) list.replaceChildren(emptyState({ compact: true, title: 'Nenhuma operação nesta entidade', text: manage ? 'Registre a primeira ou troque a entidade em foco para ver as outras.' : 'Troque a entidade em foco para ver as outras.',
+        action: manage ? [button('Importar planilha', { size: 'sm', iconName: 'download', onClick: importSheet }), button('Registrar operação', { size: 'sm', variant: 'primary', iconName: 'plus', onClick: register })] : null }));
       else if (!shown.length) list.replaceChildren(emptyState({ compact: true, title: 'Nenhuma operação neste recorte', action: button('Limpar filtros', { size: 'sm', onClick: clear }) }));
       else list.replaceChildren(operationsTable(shown, state.group));
     };
@@ -311,7 +313,6 @@ export async function portfolio(ctx) {
     const position = slot({ class: 'card position' }, () => result.views.currencies.map((view) => positionRow(view, showFilter)));
     const operationsSlot = slot({}, () => { operations = operationsPane(); return [operations.node]; });
     later.push(position, operationsSlot);
-    const focus = selectedEntity();
     const partial = focus && result.focus !== focus;
     set = tabs([
       { id: 'operacoes', label: 'Operações', count: scoped(result.facilities).filter((row) => row.status === 'active').length, render: () => operationsSlot.node },

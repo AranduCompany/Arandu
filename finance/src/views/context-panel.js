@@ -85,7 +85,7 @@ export function openOperation(ctx, o, data) {
       ? paid.map((x) => definitionList([['Custo informado', moneyIn(x.cost_informed_total, x.currency) ?? 'Não informado'], ['Principal', moneyIn(x.principal, x.currency) ?? 'Não informado'], ['Componentes', x.cost_complete ? 'Completos' : 'Parciais: o que falta não conta como zero']]))
       : mutedText('Nenhum pagamento lançado no período. Isso não é custo zero.') },
     o.contract_id ? { title: 'Covenants do contrato', body: covenants === null ? mutedText('Os covenants não puderam ser lidos agora.') : covenants.length
-      ? definitionList(covenants.map((c) => [c.title, [c.last_measurement ? `Última medição em ${formatDate(c.last_measurement.period_end)}` : 'Sem medição', `próximo prazo ${formatDate(c.next.due_on)}`].join('; ')]))
+      ? definitionList(covenants.map((c) => [c.title, [c.last_measurement ? `Última medição em ${formatDate(c.last_measurement.period_end)}` : 'Sem medição', c.next ? `próximo prazo ${formatDate(c.next.due_on)}` : 'nenhum período aberto'].join('; ')]))
       : mutedText('Nenhum covenant financeiro ativo neste contrato.') } : null
   ].filter(Boolean) });
 }

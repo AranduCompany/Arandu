@@ -7,6 +7,7 @@ import { button, emptyState, linkButton, mutedText, tag } from '../ui.js';
 import { dataStep } from '../../../lib/finance/resolution-queue.mjs';
 import { openOperation } from './context-panel.js';
 import { unavailableText } from '../../../lib/finance/economic-twin-copy.mjs';
+import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const amount = (value, currency, missing = 'Não informado') => moneyIn(value, currency) ?? missing;
@@ -34,9 +35,9 @@ function table(label, columns, rows, { testid = null } = {}) {
   ]));
 }
 
-function noOperations(ctx) {
+function noOperations(ctx, entity) {
   return emptyState({ title: 'Nenhuma operação ativa registrada neste recorte', text: 'Sem registro não há estrutura a mostrar. Isso não é dívida zero.', compact: true,
-    action: el('a', { class: 'btn btn-secondary btn-sm', href: ctx.href('/finance/portfolio.html'), text: 'Registrar na carteira' }) });
+    action: el('a', { class: 'btn btn-secondary btn-sm', href: ctx.href(portfolioHref(entity)), text: 'Registrar na carteira' }) });
 }
 
 const DIMENSIONS = [
@@ -47,10 +48,10 @@ const DIMENSIONS = [
 ];
 
 // ───────── Estrutura: participações e, ao escolher uma, as operações que a formam ─────────
-export function structurePanel(ctx, data) {
+export function structurePanel(ctx, data, entity = null) {
   const s = data?.structure;
   if (s?.status !== 'available') return unavailable('Estrutura da dívida não lida', s);
-  if (!s.operations_total) return noOperations(ctx);
+  if (!s.operations_total) return noOperations(ctx, entity);
   let filter = null;
   const operations = el('section', { class: 'card twin-card', 'aria-label': 'Operações', 'data-testid': 'twin-operations' });
   const choices = [];
@@ -126,9 +127,10 @@ export function structurePanel(ctx, data) {
 
 // ───────── Dependências: quem está ligado a quem ─────────
 export async function dependenciesPanel(ctx, data, { onEntity, scope, entities }) {
+  const entity = scope.legal_entity_id ?? null;
   const s = data?.structure;
   if (s?.status !== 'available') return unavailable('Dependências não lidas', s);
-  if (!s.operations_total) return noOperations(ctx);
+  if (!s.operations_total) return noOperations(ctx, entity);
   const [{ dependencyMapPanel }, { transmissionPanel }] = await Promise.all([import('./economic-map.js'), import('./economic-transmission.js')]);
   const map = dependencyMapPanel(ctx, data, { situation, onEntity });
   return stack([transmissionPanel(ctx, { scope, data, entities, onEntity, onPath: map.showPath }), map.node,
@@ -136,10 +138,10 @@ export async function dependenciesPanel(ctx, data, { onEntity, scope, entities }
 }
 
 // ───────── Escada de vencimentos ─────────
-export function ladderPanel(ctx, data) {
+export function ladderPanel(ctx, data, entity = null) {
   const s = data?.structure;
   if (s?.status !== 'available') return unavailable('Vencimentos não lidos', s);
-  if (!s.operations_total) return noOperations(ctx);
+  if (!s.operations_total) return noOperations(ctx, entity);
   if (s.ladder_status !== 'available') return unavailable('Escada de vencimentos indisponível', { reason: s.ladder_status });
   const group = s.scope === 'group';
   const line = (e, currency, note) => el('li', {}, [facilityLink(ctx, e), textSpan(` · ${group ? `${e.entity} · ` : ''}${amount(e.amount, currency)} · ${note}`)]);
@@ -171,7 +173,7 @@ export function ladderPanel(ctx, data) {
   });
   const guessed = s.by_currency.some(({ ladder }) => ladder && (ladder.unallocated.length || ladder.buckets.some((b) => Number(b.final_maturity_balance) > 0)));
   return stack([mutedText('Só principal, sem juros nem correção. Onde não há cronograma declarado, o saldo inteiro aparece na data do vencimento final.'), ...sections,
-    guessed && ctx.can?.('edit_profile') ? el('div', { class: 'form-actions' }, [linkButton('Importar cronogramas', ctx.href('/finance/portfolio.html?acao=importar-cronogramas'), { size: 'sm' })]) : null]);
+    guessed && ctx.can?.('edit_profile') ? el('div', { class: 'form-actions' }, [linkButton('Importar cronogramas', ctx.href(portfolioHref(entity, 'importar-cronogramas')), { size: 'sm' })]) : null]);
 }
 
 // ───────── Covenants ─────────
@@ -192,7 +194,7 @@ export function covenantsPanel(ctx, data) {
       { label: 'Limite', cell: (i) => (i.threshold === null ? 'Não informado' : el('div', {}, [textSpan(`${i.operator ?? ''} ${unit(i, i.threshold)}`.trim()), i.metric && !i.title.includes(i.metric) ? el('span', { class: 'row-sub', text: i.metric }) : null])) },
       { label: 'Última medição', num: true, cell: (i) => (i.last_measurement ? el('div', {}, [textSpan(unit(i, i.last_measurement.value)), el('span', { class: 'row-sub', text: `em ${formatDate(i.last_measurement.period_end)}` })]) : 'Sem medição') },
       { label: 'Folga até o limite', num: true, cell: (i) => unit(i, i.last_measurement?.headroom ?? null) ?? '—' },
-      { label: 'Próximo prazo', cell: (i) => el('div', {}, [textSpan(formatDate(i.next.due_on)), el('span', { class: 'row-sub', text: i.next.state })]) },
+      { label: 'Próximo prazo', cell: (i) => (i.next ? el('div', {}, [textSpan(formatDate(i.next.due_on)), el('span', { class: 'row-sub', text: i.next.state })]) : 'Nenhum período aberto') },
       { label: 'Situação', cell: (i) => tag(...situation(i)) }
     ], c.items, { testid: 'twin-covenants' }),
     mutedText('A comparação com o limite é factual. Concluir conformidade exige revisão humana, e falta de medição não é conformidade.'),
@@ -202,12 +204,12 @@ export function covenantsPanel(ctx, data) {
 
 // ───────── Custos pagos ─────────
 const COMPONENTS = [['interest', 'Juros'], ['monetary_correction', 'Correção monetária'], ['fees', 'Tarifas'], ['charges', 'Outros encargos'], ['principal', 'Principal (amortização, não é custo)']];
-export function costsPanel(ctx, data) {
+export function costsPanel(ctx, data, entity = null) {
   const c = data?.costs;
   if (c?.status !== 'available') return unavailable('Pagamentos não lidos', c);
   const period = `${formatDate(c.window.from)} a ${formatDate(c.window.to)}`;
   if (!c.by_currency.length) return emptyState({ title: 'Nenhum pagamento lançado no período', text: `De ${period}. Ausência de lançamento não é custo zero.`, compact: true,
-    action: el('a', { class: 'btn btn-secondary btn-sm', href: ctx.href('/finance/portfolio.html'), text: 'Registrar pagamentos na carteira' }) });
+    action: el('a', { class: 'btn btn-secondary btn-sm', href: ctx.href(portfolioHref(entity)), text: 'Registrar pagamentos na carteira' }) });
   return stack([
     mutedText(`Pagamentos lançados de ${period}, por competência. Principal, juros, correção e tarifas ficam separados.`),
     ...c.by_currency.map((cur) => panel([
@@ -232,10 +234,10 @@ export function costsPanel(ctx, data) {
 }
 
 // ───────── Cobertura: o que falta, em qual operação e onde completar ─────────
-export function coveragePanel(ctx, data) {
+export function coveragePanel(ctx, data, entity = null) {
   const s = data?.structure;
   if (s?.status !== 'available') return unavailable('Cobertura não lida', s);
-  if (!s.operations_total) return noOperations(ctx);
+  if (!s.operations_total) return noOperations(ctx, entity);
   const group = s.scope === 'group';
   return stack([
     el('p', { class: 'muted' }, [textSpan('Quantas operações ativas têm cada dado. '), el('a', { href: ctx.href('/finance/data-quality.html'), text: 'Conferir e resolver em Qualidade dos dados' }), textSpan('.')]),

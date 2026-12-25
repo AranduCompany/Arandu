@@ -10,6 +10,8 @@ test('empresa sem nada registrado: operação e investigação a fazer; passos d
   assert.deepEqual(steps.map((s) => [s.key, s.state]), [['facility', 'todo'], ['investigation', 'todo']]);
   const progress = economicFirstStepsProgress(steps);
   assert.equal(progress.next.key, 'facility');
+  // O registro começa na empresa que a pessoa está lendo.
+  assert.equal(progress.next.path, `/finance/portfolio.html?acao=importar-dividas&entidade=${ENT}`);
   assert.equal(progress.complete, false);
 });
 

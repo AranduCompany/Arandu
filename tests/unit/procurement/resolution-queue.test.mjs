@@ -150,6 +150,18 @@ test('covenant fora do limite é fato para revisão; sem medição é dado que f
   assert.match(q.items[0].what, /não uma conclusão de descumprimento/);
 });
 
+test('covenant do grupo não é atribuído à empresa em foco, e a exceção em vigor é tratamento já dado', () => {
+  const s = structure();
+  s.covenants = { status: 'available', counts: { not_measured: 0 }, items: [
+    { obligation_id: id(64), title: 'Cobertura de juros', legal_entity_id: null, contract_id: C1, attention: 'outside_limit', next: null, last_measurement: { waived_until: '2027-01-19' } },
+    { obligation_id: id(65), title: 'Dívida líquida / EBITDA', legal_entity_id: null, contract_id: C1, attention: 'outside_limit', next: null, last_measurement: { waived_until: null } }] };
+  const [untreated, waived] = build({ structure: s }).items;
+  assert.deepEqual([untreated.entity_id, untreated.status.label, untreated.when, untreated.rank], [null, 'Fora do limite', null, 'limit']);
+  assert.deepEqual([waived.entity_id, waived.status.label, waived.when], [null, 'Fora do limite, com exceção', { at: '2027-01-19', label: 'Exceção até' }]);
+  assert.match(waived.what, /o limite volta a valer/);
+  assert.doesNotMatch(waived.reason, /sem tratamento/);
+});
+
 test('ordem: travado, fora do limite, decisão, prazo, em andamento e dados; a entidade em foco vem antes', () => {
   const q = build({ operations: operations({ act_now: [mission(1, { reason: 'effect_unknown', since: '2026-12-20' })], review_open: [mission(3, { reason: 'review_task_open', since: '2026-12-01' })],
     decide: [mission(4, { legal_entity_id: E2, reason: 'awaiting_decision', since: '2026-01-01' }), mission(5, { reason: 'awaiting_decision', since: '2026-12-22' })] }),
