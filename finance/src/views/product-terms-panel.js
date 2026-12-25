@@ -10,7 +10,7 @@
 //   componentes e incomparabilidade vêm do servidor. Sem ranking nem "economia".
 
 import { el, icon, formatDate, moneyIn, textSpan, textStrong, textItem } from '../core.js';
-import { button, drawer, field, toast, sessionLink, loading, mutedText } from '../ui.js';
+import { button, drawer, field, toast, sessionLink, loading, moneyBlocked, moneyControl, mutedText } from '../ui.js';
 import { PRODUCT_TERM_SCHEMAS, PRODUCT_TERMS_VERSION, productTermMetadata } from '../../../lib/finance/product-terms.mjs';
 
 export const MODALITY_LABEL = Object.freeze({ bank_guarantee: 'Fiança bancária', fx_spot: 'Câmbio à vista (spot)', fx_forward: 'Câmbio a termo (forward)', ndf: 'NDF (termo sem entrega física)', swap: 'Swap' });
@@ -76,6 +76,7 @@ function termsForm(ctx, { contract, effective, modalities, onSaved }) {
     const values = current?.modality === modality.value ? current.values : {};
     controls = schema.fields.map((f) => {
       const c = f.type === 'enum' ? el('select', { class: 'input' }, [new Option('Selecione', ''), ...f.options.map((o) => new Option(f.key === 'side' ? SIDE[o] || o : o, o, false, values[f.key] === o))])
+        : f.unit === 'currency_amount' ? moneyControl({ class: 'input', min: f.min ?? null, max: f.max ?? null, decimals: 2 })
         : el('input', { class: 'input', type: f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : 'text', ...(f.type === 'number' ? { step: f.decimal_places === 2 ? '0.01' : 'any', min: String(f.min ?? '') } : {}), ...(f.type === 'currency' ? { maxlength: '3', placeholder: 'BRL' } : {}), ...(f.type === 'text' ? { maxlength: String(f.maxLength || 200) } : {}) });
       if (values[f.key] !== undefined && f.type !== 'enum') c.value = String(values[f.key]);
       const hint = f.unit === 'percent_per_year' ? 'Percentual ao ano, ex.: 2,5 → 2.5' : f.unit === 'currency_amount' ? 'Valor com até duas casas decimais.' : f.key === 'source_reference' ? 'Cláusula, documento ou página de onde vem o dado.' : null;
@@ -105,7 +106,7 @@ function termsForm(ctx, { contract, effective, modalities, onSaved }) {
       const raw = c.value.trim();
       let msg = '';
       if (!raw) msg = f.required ? `Informe ${f.label.toLowerCase()}.` : '';
-      else if (f.type === 'number') { const n = Number(raw.replace(',', '.')); if (!Number.isFinite(n)) msg = 'Número inválido.'; else values[f.key] = n; }
+      else if (f.type === 'number') { const n = Number(raw.replace(',', '.')); if (!Number.isFinite(n)) msg = 'Número inválido.'; else if (f.unit === 'currency_amount' && !c.validity.valid) msg = c.validationMessage; else values[f.key] = n; }
       else if (f.type === 'currency') { if (!/^[A-Z]{3}$/.test(raw.toUpperCase())) msg = 'Código de três letras, ex.: BRL.'; else values[f.key] = raw.toUpperCase(); }
       else values[f.key] = raw;
       wrap.setError(msg);
@@ -139,7 +140,7 @@ export function openGuaranteeSimulator(ctx, { contract, contracts = [] }) {
     const inputs = {
       label: el('input', { class: 'input', maxlength: '80', value: seed.label || (n === 1 ? 'Base' : `Cenário ${n}`) }),
       period_start: el('input', { class: 'input', type: 'date', value: seed.period_start || '' }), period_end: el('input', { class: 'input', type: 'date', value: seed.period_end || '' }),
-      currency: el('input', { class: 'input', maxlength: '3', value: seed.currency || 'BRL' }), guaranteed_amount: el('input', { class: 'input', type: 'number', step: '0.01', min: '0.01', value: seed.guaranteed_amount ?? '' }),
+      currency: el('input', { class: 'input', maxlength: '3', value: seed.currency || 'BRL' }), guaranteed_amount: moneyControl({ class: 'input', min: 0.01, decimals: 2, value: seed.guaranteed_amount }),
       source_reference: el('input', { class: 'input', maxlength: '500', value: seed.source_reference || 'Cenário informado pela equipe' })
     };
     row.inputs = inputs;
@@ -154,7 +155,7 @@ export function openGuaranteeSimulator(ctx, { contract, contracts = [] }) {
   run.addEventListener('click', async () => {
     const sources = picks.filter((p) => p.box.checked).map((p) => ({ contract_id: p.c.id, version: p.c.current_version }));
     const list = [...scenarios.children].map((row) => { const i = row.inputs; return { label: i.label.value.trim() || 'Cenário', period_start: i.period_start.value, period_end: i.period_end.value, currency: i.currency.value.trim().toUpperCase(), guaranteed_amount: Number(i.guaranteed_amount.value), source_reference: i.source_reference.value.trim() }; });
-    const bad = !sources.length ? 'Selecione ao menos um contrato.' : list.find((s) => !s.period_start || !s.period_end || s.period_end <= s.period_start) ? 'Cada cenário precisa de início antes do fim.' : list.find((s) => !(s.guaranteed_amount > 0)) ? 'Informe o valor garantido de cada cenário.' : list.find((s) => !/^[A-Z]{3}$/.test(s.currency)) ? 'Moeda em código de três letras.' : list.find((s) => s.source_reference.length < 3) ? 'Descreva a premissa de cada cenário.' : null;
+    const bad = !sources.length ? 'Selecione ao menos um contrato.' : list.find((s) => !s.period_start || !s.period_end || s.period_end <= s.period_start) ? 'Cada cenário precisa de início antes do fim.' : list.find((s) => !(s.guaranteed_amount > 0)) || moneyBlocked(scenarios) ? 'Informe o valor garantido de cada cenário.' : list.find((s) => !/^[A-Z]{3}$/.test(s.currency)) ? 'Moeda em código de três letras.' : list.find((s) => s.source_reference.length < 3) ? 'Descreva a premissa de cada cenário.' : null;
     if (bad) { result.replaceChildren(el('p', { class: 'callout callout-error compact', role: 'alert', text: bad })); return; }
     run.disabled = true; result.replaceChildren(loading('Calculando…'));
     try {

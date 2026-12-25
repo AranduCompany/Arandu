@@ -11,6 +11,7 @@ import { card, tag, button, linkButton, emptyState, errorState, toast, drawer, f
 import { buildPassport, SOURCE_LABELS, WRITABLE_SOURCES, FRESHNESS, MIN_REVIEW_DAYS, MAX_REVIEW_DAYS, catalogField, fieldLabel } from '../../../lib/finance/passport.mjs';
 import { loadEntities } from './entities.js';
 import { lazyDocuments } from './shared/documents.js';
+import { moneyShown } from '../../../lib/finance/money-input.mjs';
 
 const REVENUE_BANDS = { ate_360k: 'Até R$ 360 mil', '360k_4_8m': 'R$ 360 mil a R$ 4,8 mi', '4_8m_30m': 'R$ 4,8 mi a R$ 30 mi', '30m_300m': 'R$ 30 mi a R$ 300 mi', acima_300m: 'Acima de R$ 300 mi' };
 
@@ -190,7 +191,7 @@ function valueControl(spec, value) {
   }
   if (spec && ['money', 'number', 'int', 'percent'].includes(spec.type)) {
     return el('input', { name: 'field_value', type: 'text', inputmode: 'decimal', autocomplete: 'off', required: true, maxlength: '20',
-      value: value ?? '', pattern: spec.type === 'int' ? '[0-9]+' : '-?[0-9]+([.,][0-9]+)?' });
+      value: moneyShown(value), pattern: spec.type === 'int' ? '[0-9]{1,3}([.][0-9]{3})+|[0-9]+' : spec.type === 'money' ? '[0-9][0-9.]*(,[0-9]{1,2})?' : '-?[0-9]+([.,][0-9]+)?' });
   }
   const area = el('textarea', { name: 'field_value', rows: '3', maxlength: '500', required: true });
   area.value = value || '';
@@ -201,7 +202,7 @@ function editField(ctx, item, documents) {
   const spec = catalogField(item.key);
   const form = el('form', { class: 'stack', novalidate: true });
   const value = valueControl(spec, item.typed === false ? '' : item.value);
-  const hint = spec?.type === 'money' ? 'Em reais, só números (ex.: 182000000).' : spec?.type === 'percent' ? 'Percentual ao mês (ex.: 1,45).' : spec?.hint || null;
+  const hint = spec?.type === 'money' ? 'Em reais (ex.: 182.000.000,00).' : spec?.type === 'percent' ? 'Percentual ao mês (ex.: 1,45).' : spec?.hint || null;
   const source = el('select', { name: 'source', required: true });
   for (const key of WRITABLE_SOURCES) source.add(new Option(SOURCE_LABELS[key], key));
   source.value = WRITABLE_SOURCES.includes(item.source) ? item.source : 'declarado_pela_empresa';

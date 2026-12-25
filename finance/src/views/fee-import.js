@@ -16,13 +16,13 @@ export const IMPORT_FIELDS = Object.freeze([
   ['source_object_id', 'Identificador do lançamento na origem', true, 'Código estável do extrato/ERP; evita duplicar ao reenviar.'],
   ['service', 'Serviço cobrado', true, null], ['charging_unit', 'Unidade de cobrança', true, `Valores aceitos: ${Object.keys(CHARGING_UNITS).join(', ')}.`],
   ['currency', 'Moeda', true, 'Código de três letras, ex.: BRL.'], ['period_start', 'Início do período', true, 'AAAA-MM-DD.'], ['period_end', 'Fim do período', true, 'Período já encerrado.'],
-  ['observed_amount', 'Valor cobrado', true, 'Decimal sem separador de milhar.'], ['volume', 'Quantidade', false, null], ['base_amount', 'Valor-base', false, 'Para cobranças percentuais.']
+  ['observed_amount', 'Valor cobrado', true, null], ['volume', 'Quantidade', false, null], ['base_amount', 'Valor-base', false, 'Para cobranças percentuais.']
 ]);
 const STATE = {
   valid: ['Válida para importar', 'success'], duplicate: ['Já registrada (idêntica)', 'neutral'], conflicting: ['Conflita com registro existente', 'danger'],
   invalid: ['Inválida', 'danger'], incomplete: ['Incompleta', 'warning'], pending_review: ['Requer revisão', 'warning']
 };
-const CODE_TEXT = { required: 'Valor obrigatório ausente', invalid_source_id: 'Identificador inválido', invalid_fee_observation: 'Cobrança inconsistente' };
+const CODE_TEXT = { required: 'Valor obrigatório ausente', invalid_source_id: 'Identificador inválido', invalid_number: 'Valor não reconhecido', invalid_fee_observation: 'Cobrança inconsistente' };
 const enc = encodeURIComponent;
 
 /** Nomes de coluna do cabeçalho de um CSV (primeiro registro), respeitando aspas. */
@@ -76,20 +76,23 @@ export function openFeeImport(ctx, { contracts = [], contractId = null } = {}) {
   const contract = el('select', { class: 'input', id: 'import-contract' }, [new Option('Selecione o contrato', ''), ...live.map((c) => new Option(`${c.title || 'Contrato'} · ${c.provider_name || 'instituição não informada'}`, c.id, false, c.id === contractId))]);
   const fileInput = el('input', { type: 'file', class: 'input', accept: '.csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   const delimiter = el('select', { class: 'input' }, [new Option('Ponto e vírgula (;)', ';'), new Option('Vírgula (,)', ',')]);
+  // Declarado, nunca adivinhado: sem isto, "1.500" de um extrato brasileiro entrava como 1,5.
+  const numbers = el('select', { class: 'input' }, [new Option('Brasil: 1.234,56', 'pt-BR'), new Option('Ponto decimal, sem milhar: 1234.56', '')]);
   const source = el('input', { class: 'input', maxlength: '100', placeholder: 'Ex.: Extrato Atlas outubro 2026' });
   const fileErr = el('div', { class: 'callout callout-error compact', role: 'alert', hidden: true });
   const delimiterField = field({ label: 'Separador do CSV', control: delimiter });
+  const numbersField = field({ label: 'Como os valores estão escritos', control: numbers, hint: 'Valor fora deste formato fica inválido na prévia; nada é convertido por suposição.' });
   const stepOne = () => {
     setStep(1);
     const next = button('Ler colunas', { variant: 'primary', iconName: 'arrowRight', onClick: readFile });
     area.replaceChildren(
       mutedText(`Formatos: CSV (UTF-8) ou XLSX sem fórmulas. Até ${IMPORT_LIMITS.bytes / 1024} KiB, ${IMPORT_LIMITS.rows} registros e ${IMPORT_LIMITS.columns} colunas; primeira linha é o cabeçalho. Nada é gravado antes da sua confirmação.`),
       field({ label: 'Contrato das tarifas', control: contract, required: true, hint: 'A cobrança observada é comparada às tarifas contratadas deste contrato.' }),
-      field({ label: 'Arquivo', control: fileInput, required: true }), delimiterField,
+      field({ label: 'Arquivo', control: fileInput, required: true }), delimiterField, numbersField,
       field({ label: 'Origem do arquivo', control: source, required: true, hint: 'Use sempre o mesmo nome para o mesmo conjunto externo: é parte da chave contra duplicidade.' }),
       fileErr, el('div', { class: 'form-actions' }, [next]));
   };
-  fileInput.addEventListener('change', () => { delimiterField.hidden = /\.xlsx$/i.test(fileInput.files?.[0]?.name || ''); });
+  fileInput.addEventListener('change', () => { delimiterField.hidden = numbersField.hidden = /\.xlsx$/i.test(fileInput.files?.[0]?.name || ''); });
   async function readFile() {
     const f = fileInput.files?.[0];
     const problems = [];
@@ -144,7 +147,7 @@ export function openFeeImport(ctx, { contracts = [], contractId = null } = {}) {
       el('p', { class: 'small', text: state.columns.length ? `Arquivo ${state.file.name}: ${plural(state.columns.length, 'coluna lida', 'colunas lidas')}. Relacione cada campo financeiro a uma coluna; colunas não mapeadas não são importadas.` : `Planilha ${state.file.name}: informe o nome exato de cada coluna do cabeçalho (a primeira planilha é lida pelo servidor na prévia).` }),
       el('div', { class: 'import-mapping' }, rows), err, el('div', { class: 'form-actions' }, [back, go]));
   }
-  const body = () => ({ organization_id: ctx.organization.id, contract_id: contract.value, file: { name: state.file.name, format: state.format, content_base64: toBase64(state.bytes) }, mapping: state.mapping, source_reference: source.value.trim(), ...(state.format === 'csv' ? { delimiter: delimiter.value } : {}) });
+  const body = () => ({ organization_id: ctx.organization.id, contract_id: contract.value, file: { name: state.file.name, format: state.format, content_base64: toBase64(state.bytes) }, mapping: state.mapping, source_reference: source.value.trim(), ...(state.format === 'csv' ? { delimiter: delimiter.value, ...(numbers.value ? { number_format: numbers.value } : {}) } : {}) });
   async function runPreview() {
     const out = await ctx.send('fee-imports/preview', body());
     state.preview = out.preview;

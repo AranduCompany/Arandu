@@ -5,7 +5,7 @@ import { negotiationOrigin } from './negotiation-origin.js';
 
 import { PRODUCTS } from '../../../lib/finance/product-fields.mjs';
 import { el, icon, fieldValue, formatDate, relativeDays, daysUntil, plural, productLabel, RFQ_STATUS, PROPOSAL_STATUS, PROVIDER_KINDS, todayIso, timeAgo, textSpan, textStrong } from '../core.js';
-import { card, pill, tag, button, linkButton, emptyState, errorState, loading, tabs, definitionList, toast, confirmDialog, drawer, field, catalogControl, person, menu, progress, onSubmit, mutedText, toastError } from '../ui.js';
+import { card, pill, tag, button, linkButton, emptyState, errorState, loading, tabs, definitionList, toast, confirmDialog, drawer, field, catalogControl, formValues, moneyBlocked, person, menu, progress, onSubmit, mutedText, toastError } from '../ui.js';
 import { loadEntities } from './entities.js';
 import { rfqEntityControl } from './entity-forms.js';
 import { revisionTimeline, collaboration, activityLog } from './shared/collaboration.js';
@@ -414,7 +414,8 @@ function editDrawer(ctx, rfq, { focusKey = null } = {}) {
   if (focusKey) queueMicrotask(() => { const target = form.querySelector(`[name="${CSS.escape(focusKey)}"]`); target?.scrollIntoView?.({ block: 'center' }); target?.focus(); });
   onSubmit(form, async (event) => {
     event.preventDefault();
-    const entries = Object.fromEntries(new FormData(form));
+    if (moneyBlocked(form)) return;
+    const entries = formValues(form);
     if ((entries.title || '').trim().length < 3) { form.querySelector('[name=title]').closest('.field').setError('Use pelo menos 3 caracteres.'); return; }
     const demand = {};
     for (const item of spec.demandFields) if (entries[item.key] !== undefined && entries[item.key] !== '') demand[item.key] = entries[item.key];

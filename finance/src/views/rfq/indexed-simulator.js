@@ -1,7 +1,7 @@
 // Simulação local; nenhuma alteração em proposta, negociação ou decisão.
 import { fetchSgsDi, normalizeSgsDi } from '../../../../lib/finance/bcb-sgs-di.mjs';
 import { el, money } from '../../core.js';
-import { button, field } from '../../ui.js';
+import { button, field, moneyControl } from '../../ui.js';
 import { simulateIndexedCredit } from '../../../../lib/finance/indexed-credit.mjs';
 import { buildAmortizationSchedule } from '../../../../lib/finance/amortization.mjs';
 
@@ -9,7 +9,8 @@ export function indexedSimulator() {
   const section = el('details', { class: 'comparison-evidence', id: 'indexed-credit-simulator' });
   section.append(el('summary', { text: 'Simular crédito CDI e comparar com prefixado' }));
   const input = (value = '', type = 'text') => el('input', { class: 'input', type, value });
-  const principal = input(), term = input(), start = input('', 'date'), annual = input(), percentage = input('100'), spread = input('0'), fees = input('0'), fixed = input(), source = input(), holidays = input();
+  const cash = (value) => moneyControl({ class: 'input', value, readout: 'money' });
+  const principal = cash(), term = input(), start = input('', 'date'), annual = input(), percentage = input('100'), spread = input('0'), fees = cash('0'), fixed = input(), source = input(), holidays = input();
   const mode = el('select', { class: 'input' }, [el('option', { value: 'projection', text: 'Projeção anual constante' }), el('option', { value: 'observed', text: 'Série histórica informada' })]);
   const stressAnnual = input(), stressSpread = input();
   const asOf = input('', 'date');

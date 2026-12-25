@@ -2,7 +2,7 @@
 // Extraído de views/contract-center.js (v7.0).
 
 import { el, formatDate, plural, money, moneyIn, percent, enumLabel } from '../../core.js';
-import { button, field, catalogControl } from '../../ui.js';
+import { button, field, catalogControl, moneyControl } from '../../ui.js';
 import { FEE_UNITS, contractTermFields } from '../../../../lib/finance/contract-terms.mjs';
 import { nationalBankHolidaysBetween } from '../../../../lib/finance/brazil-bank-holidays.mjs';
 import { holidaysText, mergeHolidays } from '../../../../lib/finance/holidays-text.mjs';
@@ -68,15 +68,16 @@ export function termsEditor(category, initial = {}, { period = null } = {}) {
       control.focus();
     } });
   }
+  const sent = (value) => (value === '' || !Number.isFinite(Number(value)) ? value : Number(value));
   const fees = el('div', { class: 'fee-rows span-2' });
   const addFee = (fee = {}) => {
     const service = el('input', { maxlength: '120', placeholder: 'Serviço (ex.: TED, PIX enviado)', value: fee.service || '', 'aria-label': 'Serviço da tarifa' });
     const unit = el('select', { 'aria-label': 'Unidade de cobrança' });
     for (const value of FEE_UNITS) unit.add(new Option(FEE_UNIT_LABELS[value], value));
     unit.value = fee.unit || 'per_transaction';
-    const amount = el('input', { type: 'number', step: 'any', min: '0', value: fee.amount ?? '', 'aria-label': 'Valor contratado' });
+    const amount = moneyControl({ value: fee.amount, 'aria-label': 'Valor contratado' });
     const row = el('div', { class: 'fee-row' }, [service, unit, amount, button('Remover', { size: 'sm', variant: 'ghost', onClick: () => row.remove() })]);
-    row.read = () => (service.value.trim() ? { service: service.value.trim(), unit: unit.value, amount: Number(amount.value) } : null);
+    row.read = () => (service.value.trim() ? { service: service.value.trim(), unit: unit.value, amount: sent(amount.value) } : null);
     fees.append(row);
   };
   for (const fee of initial.fees || []) addFee(fee);
@@ -84,10 +85,11 @@ export function termsEditor(category, initial = {}, { period = null } = {}) {
     button('Adicionar tarifa', { size: 'sm', iconName: 'plus', onClick: () => addFee() })]));
   wrap.read = () => {
     const terms = {};
+    // O que falta ou não dá para ler segue como está: o servidor recusa e diz o campo. Number('') gravaria zero.
     for (const [key, { spec, control }] of controls) {
       const value = storedTerm(key, String(control.value || '').trim());
       if (!value) continue;
-      terms[key] = ['money', 'percent', 'int', 'number'].includes(spec.type) ? Number(value) : spec.type === 'currency' ? value.toUpperCase() : value;
+      terms[key] = ['money', 'percent', 'int', 'number'].includes(spec.type) ? sent(value) : spec.type === 'currency' ? value.toUpperCase() : value;
     }
     const feeRows = [...fees.children].map((row) => row.read()).filter(Boolean);
     if (feeRows.length) terms.fees = feeRows;

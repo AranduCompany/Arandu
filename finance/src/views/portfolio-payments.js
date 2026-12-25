@@ -30,7 +30,7 @@ export function paymentForm(ctx, { operations, installment = null, onSaved, onUn
       ['competence', 'Competência', [...(list.includes(month) ? [] : [month]), ...list].map((m) => [m, capital(monthName(m, 'short'))]), { required: true, value: month }],
       ['paid_on', 'Data do pagamento', 'date', { required: true, max: today(), value: installment?.due_on ?? today() }],
       el('div', { class: 'pay-amounts span-2' }, [heading, mutedText('Deixe vazio o que a fonte não informa. Vazio fica como não informado, não como zero.')]),
-      ...PAYMENT_FIELDS.map(([key, label]) => [key, label, 'number', { name: key, inputmode: 'decimal', max: '999999999999', ...(key === 'principal_amount' && installment ? { value: installment.principal } : {}) }]),
+      ...PAYMENT_FIELDS.map(([key, label]) => [key, label, 'money', { name: key, max: 999999999999, decimals: 2, ...(key === 'principal_amount' && installment ? { value: installment.principal } : {}) }]),
       total,
       ['source_type', 'De onde veio o dado', Object.entries(PAYMENT_SOURCES).map(([key, label]) => [key, label]), { value: 'bank_statement', wide: true }],
       ['source_reference', 'Referência da fonte', 'text', { required: true, minlength: 3, wide: true, placeholder: 'Extrato de novembro, linha 14' }],

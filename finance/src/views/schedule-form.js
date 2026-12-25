@@ -1,7 +1,7 @@
 // Cronograma declarado de uma operação. As parcelas gravadas vêm na abertura; sem elas, a pessoa informa as condições do
 // contrato e confere cada parcela antes de gravar. O servidor cria uma versão nova e a anterior fica no histórico.
 import { el, formatDate, plural, textSpan, todayIso } from '../core.js';
-import { button, errorState, field, loading, mutedText, toast } from '../ui.js';
+import { button, errorState, field, loading, moneyControl, mutedText, toast } from '../ui.js';
 import { FILL_PERIODS, FILL_SYSTEMS, fillSchedule, fillSystemsFor, installmentsUntil, scheduleCheck } from '../../../lib/finance/schedule-fill.mjs';
 import { SCHEDULE_COVERAGE } from '../../../lib/finance/schedule-import-fields.mjs';
 import { amount } from './portfolio-shared.js';
@@ -18,10 +18,10 @@ export function openScheduleForm(ctx, facility, { drawerFor, onSheet, onSaved })
 
   function addRow(item = null) {
     const due = el('input', { type: 'date', 'aria-label': 'Vencimento da parcela', value: item?.due_on ?? '' });
-    const principal = el('input', { type: 'number', min: '0', step: 'any', 'aria-label': 'Principal da parcela', value: item ? String(item.principal_amount) : '' });
+    const principal = moneyControl({ 'aria-label': 'Principal da parcela', value: item?.principal_amount });
     const row = el('li', { class: 'fee-row' }, [due, principal, button('Remover', { size: 'sm', variant: 'ghost', onClick: () => { row.remove(); check(); } })]);
-    row.read = () => (due.value && principal.value !== '' ? { due_on: due.value, principal_amount: Number(principal.value) } : null);
-    row.partial = () => Boolean(due.value) !== (principal.value !== '');
+    row.read = () => (due.value && principal.value !== '' && principal.validity.valid ? { due_on: due.value, principal_amount: Number(principal.value) } : null);
+    row.partial = () => Boolean(due.value) !== (principal.value !== '') || !principal.validity.valid;
     rows.append(row);
     return row;
   }
@@ -45,7 +45,7 @@ export function openScheduleForm(ctx, facility, { drawerFor, onSheet, onSaved })
     const known = systems.includes(facility.amortization) ? facility.amortization : '';
     const c = {
       system: select('fill_system', [['', 'Escolha, como está no contrato'], ...systems.map((key) => [key, FILL_SYSTEMS[key]])]),
-      total: input('fill_total', { value: current.balance?.outstanding_amount ?? '' }), first: el('input', { name: 'fill_first', type: 'date' }),
+      total: moneyControl({ name: 'fill_total', value: current.balance?.outstanding_amount }), first: el('input', { name: 'fill_first', type: 'date' }),
       every: select('fill_every', FILL_PERIODS), count: input('fill_count', { min: '1', step: '1' }), rate: input('fill_rate')
     };
     c.system.value = known;

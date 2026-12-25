@@ -1,6 +1,6 @@
 // Cadastro da Carteira: operação, saldo, cronograma e garantia. Carregado só quando a pessoa vai gravar algo.
 import { el, enumLabel, formatDate, todayIso } from '../core.js';
-import { button, linkButton, field, drawer, toast, emptyState, mutedText, readableError, toastError } from '../ui.js';
+import { button, linkButton, field, drawer, toast, emptyState, moneyBlocked, moneyControl, mutedText, readableError, toastError } from '../ui.js';
 import { FACILITY_KINDS, GUARANTEE_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { INDEXERS, AMORTIZATION, CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { entityTree } from '../../../lib/finance/entities.mjs';
@@ -35,6 +35,7 @@ function submitDrawer({ title, subtitle, form, onSubmit, label }) {
   const dialog = drawer({ title, subtitle, body: form, footer: [button('Cancelar', { variant: 'ghost', onClick: () => dialog.close() }), save] });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (moneyBlocked(form)) return;
     save.disabled = true;
     try { if (await onSubmit()) dialog.close(); } catch (error) { toastError(error); } finally { save.disabled = false; }
   });
@@ -61,8 +62,8 @@ export function facilityForm(ctx, entities, facility = null, draft = null, { ent
     provider_id: select('provider_id', providers.map((row) => [row.id, row.name]), value('provider_id')),
     legal_entity_id: entitySelect(entities, facility || draft ? value('legal_entity_id') : entity),
     currency: el('input', { name: 'currency', maxlength: '3', class: 'input-short', value: value('currency') || 'BRL' }),
-    approved_limit: el('input', { name: 'approved_limit', type: 'number', min: '0', step: 'any', value: value('approved_limit') }),
-    principal_amount: el('input', { name: 'principal_amount', type: 'number', min: '0', step: 'any', value: value('principal_amount') }),
+    approved_limit: moneyControl({ name: 'approved_limit', value: value('approved_limit') }),
+    principal_amount: moneyControl({ name: 'principal_amount', value: value('principal_amount') }),
     indexer: select('indexer', [['', 'Não informado'], ...INDEXERS.map((item) => [item, item.toUpperCase()])], value('indexer')),
     spread_pct_year: el('input', { name: 'spread_pct_year', type: 'number', step: 'any', value: value('spread_pct_year') }),
     rate_pct_year: el('input', { name: 'rate_pct_year', type: 'number', min: '0', step: 'any', value: value('rate_pct_year') }),
@@ -140,8 +141,8 @@ async function registerContractFor(ctx, entities, facility) {
 
 export function balanceForm(ctx, facility) {
   const asOf = el('input', { type: 'date', name: 'as_of', required: true, value: todayIso() });
-  const outstanding = el('input', { type: 'number', min: '0', step: 'any', name: 'outstanding_amount' });
-  const used = el('input', { type: 'number', min: '0', step: 'any', name: 'used_limit_amount' });
+  const outstanding = moneyControl({ name: 'outstanding_amount' });
+  const used = moneyControl({ name: 'used_limit_amount' });
   const source = select('source', [['declared', SOURCES.declared], ['statement', SOURCES.statement], ['import', SOURCES.import]], 'declared');
   const reference = el('input', { name: 'source_reference', maxlength: '300' });
   const form = el('form', { class: 'field-grid', id: 'balance-form', novalidate: true }, [
@@ -203,7 +204,7 @@ export function guaranteeForm(ctx, entities, guarantee = null, result = null, { 
     description: el('input', { name: 'description', maxlength: '500', value: value('description') }),
     legal_entity_id: entitySelect(entities, guarantee ? value('legal_entity_id') : entity),
     currency: el('input', { name: 'currency', maxlength: '3', class: 'input-short', value: value('currency') || 'BRL' }),
-    committed_amount: el('input', { name: 'committed_amount', type: 'number', min: '0', step: 'any', value: value('committed_amount') }),
+    committed_amount: moneyControl({ name: 'committed_amount', value: value('committed_amount') }),
     facility_id: select('facility_id', [['', 'Nenhuma'], ...((result?.facilities || []).map((row) => [row.id, row.name]))], value('facility_id')),
     starts_on: el('input', { name: 'starts_on', type: 'date', value: value('starts_on') }),
     ends_on: el('input', { name: 'ends_on', type: 'date', value: value('ends_on') }),

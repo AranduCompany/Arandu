@@ -4,7 +4,7 @@
 // destaque de "melhor" nem ordenação: só a diferença factual entre as estimativas.
 
 import { el, money } from '../../core.js';
-import { button, field, mutedText } from '../../ui.js';
+import { button, field, moneyControl, mutedText } from '../../ui.js';
 import { commonCreditScenarios, validateCommonScenario, MAX_COMMON_SCENARIOS, COMMON_SCENARIO_NOTICE } from '../../../../lib/finance/credit-scenario.mjs';
 import { buildAmortizationSchedule, presentValueSchedule } from '../../../../lib/finance/amortization.mjs';
 import { estimateEarlySettlement } from '../../../../lib/finance/early-settlement.mjs';
@@ -49,10 +49,10 @@ function scheduleDetails(row) {
       el('td', { class: 'num', dataset: { label: 'Saldo final' }, text: money(line.closing_balance) })
     ]));
     const referencePeriod = el('input', { class: 'input', type: 'number', min: '0', max: String(inputs.term_months), step: '1' });
-    const settlementFee = el('input', { class: 'input', type: 'text', inputmode: 'decimal' });
+    const settlementFee = moneyControl({ class: 'input', readout: 'money' });
     const settlementResult = el('div', { 'aria-live': 'polite' });
     const calculateSettlement = () => {
-      const feeText = settlementFee.value.trim().replace(',', '.');
+      const feeText = settlementFee.value.trim();
       const periodText = referencePeriod.value.trim();
       const value = estimateEarlySettlement({ system: inputs.amortization, principal: inputs.offered_amount, monthlyRatePct: inputs.interest_rate_month, termMonths: inputs.term_months, feesAmount: inputs.fees_amount, ...(inputs.grace ? { grace: inputs.grace } : {}) }, { afterPeriod: periodText === '' ? NaN : Number(periodText), settlementFee: feeText === '' ? NaN : Number(feeText) });
       if (!value.ok) { settlementResult.replaceChildren(el('p', { role: 'alert', class: 'callout callout-error compact', text: value.reason })); return; }

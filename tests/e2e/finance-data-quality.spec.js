@@ -137,7 +137,7 @@ test('parcela sem lançamento abre o pagamento já preenchido; covenant e docume
   await row(page, 'Capital de giro').locator('summary').click();
   await expect(row(page, 'Capital de giro')).toContainText('1 parcela vencida sem pagamento lançado: novembro de 2026.');
   await row(page, 'Capital de giro').getByRole('button', { name: /^Registrar pagamento/ }).click();
-  await expect(page.locator('dialog.drawer').getByLabel('Principal')).toHaveValue('100.00');
+  await expect(page.locator('dialog.drawer').getByLabel('Principal')).toHaveValue('100,00');
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-group=covenants]').getByRole('link', { name: 'Registrar medição' })).toHaveAttribute('data-record', `covenant:${COV}`);
   await expect(page.locator('[data-group=documents]').getByRole('link', { name: 'Conferir dados' })).toHaveAttribute('href', new RegExp(`extractions.html\\?id=${DOC}`));

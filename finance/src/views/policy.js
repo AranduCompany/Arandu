@@ -8,7 +8,7 @@
 // tudo cai no fluxo de aprovação manual de antes.
 
 import { el, icon, formatDateTime, timeAgo, ROLE_LABELS, textSpan, textStrong, plural } from '../core.js';
-import { button, tag, pill, field, emptyState, errorState, loading, toast, confirmDialog, promptDialog, drawer, onSubmit, mutedText, toastError } from '../ui.js';
+import { button, tag, pill, field, emptyState, errorState, loading, toast, confirmDialog, promptDialog, drawer, onSubmit, moneyControl, mutedText, toastError } from '../ui.js';
 import { memberName, memberTitle } from './shared/people.js';
 import {
   POLICY_FACTS, POLICY_ROLES, STAGE_SCOPES, PRODUCTS, PROVIDER_STATUS, STEP_REASON_CODES, EXCEPTION_REASON_CODES, FLAG_KINDS,
@@ -196,7 +196,8 @@ function conditionEditor(condition, { options, onRemove, onChange }) {
   };
   switch (spec.type) {
     case 'money': {
-      const amount = numberInput(condition.value, { min: 0, max: 1e15, onInput: (next) => { condition.value = next; } });
+      const amount = moneyControl({ value: condition.value, max: 1e15 });
+      amount.addEventListener('input', () => { condition.value = amount.value === '' || !amount.validity.valid ? null : Number(amount.value); });
       const currency = el('input', { maxlength: '3', value: condition.currency || 'BRL', 'aria-label': 'Moeda', class: 'input-currency' });
       currency.addEventListener('input', () => { condition.currency = currency.value.toUpperCase(); });
       value = el('div', { class: 'policy-inline' }, [currency, amount]);
@@ -374,7 +375,7 @@ function governanceEditor(document) {
 function simulationForm(ctx, options, onRun) {
   const product = el('select', {}, Object.entries(PRODUCTS).map(([value, text]) => el('option', { value, text })));
   const currency = el('input', { maxlength: '3', value: ctx.organization?.base_currency || 'BRL', class: 'input-currency' });
-  const amount = el('input', { type: 'number', min: '0', value: '1000000' });
+  const amount = moneyControl({ value: 1000000 });
   const proposals = el('input', { type: 'number', min: '0', max: '50', value: '2' });
   const entity = el('select', {}, [el('option', { value: '', text: 'Nível de grupo' }), ...options.entities.map((row) => el('option', { value: row.id, text: row.short_name || row.legal_name }))]);
   const providerNew = el('input', { type: 'checkbox' });

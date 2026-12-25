@@ -4,6 +4,7 @@
 // pronto; nenhum injeta HTML a partir de dado.
 
 import { el, icon, initials, fieldValue, enumLabel, textSpan } from './core.js';
+import { moneyCanonical, moneyProblem, moneyShown } from '../../lib/finance/money-input.mjs';
 
 export function button(label, { variant = 'secondary', iconName = null, type = 'button', size = null, onClick = null, attrs = {} } = {}) {
   const node = el('button', { type, class: `btn btn-${variant}${size ? ` btn-${size}` : ''}`, ...attrs },
@@ -388,6 +389,35 @@ export function drawer({ title, subtitle = null, body, footer = null, onClose = 
 }
 
 // ------------------------------------------------------------ formulários
+/**
+ * Campo de dinheiro. No campo numérico do navegador, "400.000" vira 400 e "1.500.000" vira 1,5, sem erro. Aqui a pessoa
+ * escreve como quiser ("400.000", "400.000,00", "400000,50") e `control.value` devolve sempre o valor já lido ("400000.5"):
+ * nenhuma tela relê o texto por conta própria. Valor posto pelo código também é canônico.
+ * `readout`: 'money' mostra em reais; 'amount' mostra só o número, para moeda que a tela não conhece.
+ */
+export function moneyControl({ value = null, min = 0, max = null, decimals = null, readout = 'amount', ...attrs } = {}) {
+  const control = el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', ...attrs, dataset: { money: '', readout } });
+  const native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  const typed = () => native.get.call(control);
+  const check = () => control.setCustomValidity(moneyProblem(typed(), { min, max, decimals }) ?? '');
+  Object.defineProperty(control, 'value', { configurable: true, get: () => moneyCanonical(typed()), set: (next) => { native.set.call(control, moneyShown(next)); check(); } });
+  control.addEventListener('input', check);
+  if (value !== null && value !== undefined) control.value = value;
+  return control;
+}
+/** Campos de um formulário, com o dinheiro já lido. Valor ilegível fica de fora, como no campo numérico do navegador. */
+export function formValues(form) {
+  const values = Object.fromEntries(new FormData(form));
+  for (const control of form.querySelectorAll('[data-money][name]')) if (Object.hasOwn(values, control.name)) values[control.name] = Number.isFinite(Number(control.value)) ? control.value : '';
+  return values;
+}
+/** Marca os campos de dinheiro que não servem e leva ao primeiro. Devolve true quando há algum. */
+export function moneyBlocked(form) {
+  const bad = [...form.querySelectorAll('[data-money]')].filter((control) => control.value !== '' && !control.checkValidity());
+  for (const control of bad) control.closest('.field')?.setError?.(control.validationMessage);
+  bad[0]?.focus();
+  return bad.length > 0;
+}
 let fieldSeq = 0;
 /**
  * Campo rotulado com dica e erro associados por `aria-describedby`.
@@ -400,9 +430,10 @@ export function field({ label, control, hint = null, required = false, optionalL
   const error = el('span', { class: 'field-error', id: `${id}-error`, hidden: true });
   // Valor monetário digitado sem separador ("5000000") é lido por extenso logo abaixo:
   // erro de casa decimal aparece antes de salvar ou enviar.
-  const readout = control.dataset?.readout === 'money' ? el('span', { class: 'field-readout', id: `${id}-readout` }) : null;
+  const readout = control.dataset?.readout ? el('span', { class: 'field-readout', id: `${id}-readout` }) : null;
   if (readout) {
-    const update = () => { const text = control.value !== '' && control.checkValidity() ? fieldValue({ type: 'money' }, control.value) : null; readout.textContent = text ? `= ${text}` : ''; };
+    const read = () => (control.dataset.readout === 'money' ? fieldValue({ type: 'money' }, control.value) : Number(control.value).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 6 }));
+    const update = () => { const text = control.value !== '' && control.validity.valid ? read() : null; readout.textContent = text ? `= ${text}` : ''; };
     control.addEventListener('input', update);
     control.addEventListener('change', update);
     // Valor restaurado por código (rascunho recuperado) avisa com este evento, que não marca o formulário como alterado.
@@ -416,6 +447,11 @@ export function field({ label, control, hint = null, required = false, optionalL
       optionalLabel ? el('span', { class: 'optional', text: ' (opcional)' }) : null]),
     control, readout, hintNode, error
   ]);
+  // Dinheiro que não dá para ler é dito ao sair do campo, e o aviso some quando o valor passa a servir.
+  if (control.dataset?.money !== undefined) {
+    control.addEventListener('change', () => wrap.setError(control.value === '' ? '' : control.validationMessage));
+    control.addEventListener('input', () => { if (control.validity.valid && !error.hidden) wrap.setError(''); });
+  }
   wrap.setError = (text) => {
     error.textContent = text || '';
     error.hidden = !text;
@@ -436,10 +472,10 @@ export function formDrawer(title, intro, specs, submit, done = 'Registro preserv
   const form = el('form', { class: grid ? `field-grid ${grid}` : 'stack' }, [intro ? el('p', { class: 'muted small span-2', text: intro }) : null, ...specs.map((spec) => {
     if (spec instanceof Node) return spec;
     const [key, label, kind = 'text', { wide = false, ...attrs } = {}] = spec;
-    const control = Array.isArray(kind) ? el('select', { name: attrs.name ?? null }, kind.map(([value, text]) => el('option', { value, text, selected: attrs.value !== undefined && value === attrs.value })))
+    const control = kind === 'money' ? moneyControl(attrs) : Array.isArray(kind) ? el('select', { name: attrs.name ?? null }, kind.map(([value, text]) => el('option', { value, text, selected: attrs.value !== undefined && value === attrs.value })))
       : el(kind === 'textarea' ? 'textarea' : 'input', { type: kind === 'textarea' ? null : kind, maxlength: kind === 'text' ? 200 : kind === 'textarea' ? 1000 : null, ...(kind === 'number' ? { min: 0, step: '.01' } : {}), ...attrs });
     if (kind === 'textarea' && attrs.value) control.value = attrs.value;
-    read.push(() => { values[key] = kind === 'checkbox' ? control.checked : control.value === '' ? null : kind === 'number' ? Number(control.value) : control.value; });
+    read.push(() => { values[key] = kind === 'checkbox' ? control.checked : control.value === '' ? null : kind === 'number' || kind === 'money' ? Number(control.value) : control.value; });
     const node = field({ label, control, required: Boolean(attrs.required) });
     if (wide) node.classList.add('span-2');
     return node;
@@ -478,8 +514,10 @@ export function catalogControl(spec, value = null) {
     for (const [optionValue, text] of [['', 'Selecione…'], ['true', 'Sim'], ['false', 'Não']]) control.add(new Option(text, optionValue));
   } else if (spec.type === 'text' && (spec.max ?? 0) > 400) {
     control = el('textarea', { name: spec.key, rows: '3', maxlength: String(spec.max) });
+  } else if (spec.type === 'money') {
+    control = moneyControl({ name: spec.key, min: spec.min ?? null, max: spec.max ?? null, readout: 'money' });
   } else {
-    const numeric = ['money', 'percent', 'number', 'int'].includes(spec.type);
+    const numeric = ['percent', 'number', 'int'].includes(spec.type);
     control = el('input', {
       name: spec.key, type: numeric ? 'number' : spec.type === 'date' ? 'date' : 'text',
       inputmode: numeric ? 'decimal' : null, step: spec.type === 'int' ? '1' : numeric ? 'any' : null,
@@ -487,7 +525,6 @@ export function catalogControl(spec, value = null) {
       maxlength: spec.type === 'text' ? String(spec.max ?? 200) : null
     });
   }
-  if (spec.type === 'money') control.dataset.readout = 'money';
   if (value !== null && value !== undefined) control.value = String(value);
   return control;
 }

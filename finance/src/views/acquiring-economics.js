@@ -3,7 +3,7 @@
 // acquiring-processing-cost-v2). O navegador só valida o que o usuário digitou
 // e apresenta o resultado: não calcula, não normaliza mix, não persiste.
 import { el, icon, moneyIn, formatDate, formatDateTime, textSpan, textItem } from '../core.js';
-import { button, field, toast, mutedText } from '../ui.js';
+import { button, field, moneyControl, toast, mutedText } from '../ui.js';
 
 const SLICES = [['share_debit', 'Débito'], ['share_credit_cash', 'Crédito à vista'], ['share_credit_installment', 'Crédito parcelado'], ['share_pix', 'PIX']];
 export const COMPONENT_LABELS = Object.freeze({ debit: 'Débito (MDR)', credit_cash: 'Crédito à vista (MDR)', credit_installment: 'Crédito parcelado (MDR)', pix: 'PIX', fixed_fees: 'Tarifas fixas mensais' });
@@ -67,7 +67,7 @@ export function acquiringEconomicsPanel(ctx, { contract, proposals = [], externa
     return root;
   }
   const values = {};
-  const input = (name, attrs) => { const node = el('input', { name, ...attrs }); node.addEventListener('input', () => { values[name] = node.value; }); return node; };
+  const input = (name, attrs, make = (a) => el('input', a)) => { const node = make({ name, ...attrs }); node.addEventListener('input', () => { values[name] = node.value; }); return node; };
   const proposal = el('select', { name: 'proposal' }, choices.map((c, i) => el('option', { value: String(i), text: c.label })));
   const currency = el('select', { name: 'currency' }, [el('option', { value: '', text: 'Escolha a moeda do volume' }), el('option', { value: 'BRL', text: 'Real (BRL)' })]);
   currency.addEventListener('change', () => { values.currency = currency.value; });
@@ -75,7 +75,7 @@ export function acquiringEconomicsPanel(ctx, { contract, proposals = [], externa
     field({ label: 'Proposta e versão analisada', control: proposal }),
     field({ label: 'Mês analisado', control: input('month', { type: 'month', required: true }), hint: 'Um mês-calendário completo. Os termos do contrato vigentes no início do mês são a referência.' }),
     field({ label: 'Moeda do volume', control: currency, hint: 'Somente reais nesta versão; outras moedas não são convertidas.' }),
-    field({ label: 'Volume financeiro mensal (cartões e PIX)', control: input('monthly_volume', { type: 'number', min: '0', step: '0.01', inputmode: 'decimal', required: true }) }),
+    field({ label: 'Volume financeiro mensal (cartões e PIX)', control: input('monthly_volume', { decimals: 2, readout: 'money', required: true }, moneyControl) }),
     ...SLICES.map(([key, label]) => field({ label: `${label} (% do volume)`, control: input(key, { type: 'number', min: '0', max: '100', step: '0.01', inputmode: 'decimal', required: true }) })),
     field({ label: 'Quantidade de terminais', control: input('terminals', { type: 'number', min: '0', step: '1', inputmode: 'numeric', required: true }) }),
     field({ label: 'Fonte dos volumes', control: input('source_reference', { type: 'text', maxlength: '500', required: true, placeholder: 'Ex.: extrato da adquirente, março/2026' }), hint: 'Declaração da empresa; o Arandu não confere o conteúdo do relatório.' })

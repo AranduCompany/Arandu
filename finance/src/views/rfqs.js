@@ -6,7 +6,7 @@ import { PRODUCTS, PRODUCT_IDS, checkAcquiringShares } from '../../../lib/financ
 import { passportPrefill, SOURCE_LABELS } from '../../../lib/finance/passport.mjs';
 import { negotiationNextStep, ACTOR_LABEL } from '../../../lib/finance/negotiation-next-step.mjs';
 import { el, icon, fold, daysUntil, relativeDays, formatDate, formatDateTime, productLabel, demandHeadline, RFQ_STATUS, fieldValue, todayIso, textSpan, textStrong, textItem, plural } from '../core.js';
-import { pill, linkButton, button, emptyState, errorState, person, progress, field, catalogControl, saveIndicator, toast, confirmDialog, tag, onSubmit, toastError } from '../ui.js';
+import { pill, linkButton, button, emptyState, errorState, person, progress, field, catalogControl, formValues, saveIndicator, toast, confirmDialog, tag, onSubmit, toastError } from '../ui.js';
 import { loadEntities, entityContextSelect, inContext, entityName, entityField } from './entities.js';
 import { filterToolbar, revealActiveChip } from './shared/filters.js';
 
@@ -354,7 +354,7 @@ export async function newRfq(ctx) {
 
   function renderFields() {
     const spec = PRODUCTS[productSelect.value];
-    const previous = Object.fromEntries(new FormData(form));
+    const previous = formValues(form);
     const suggestions = new Map(passportPrefill(productSelect.value, { organization: ctx.organization, rows: profile, legalEntityId: form.elements.namedItem('legal_entity_id')?.value || null }).map((item) => [item.demand_key, item]));
     passportUsed.clear();
     needStep.replaceChildren(el('legend', { class: 'step-legend', text: 'Necessidade' }), el('p', { class: 'step-intro', text: productSelect.value === 'credit' ? 'O essencial para qualquer instituição cotar crédito.' : 'O perfil de recebimentos define quanto cada taxa pesa no custo.' }));
@@ -419,7 +419,7 @@ export async function newRfq(ctx) {
   const review = el('div', { id: 'rfq-review', role: 'status', 'aria-live': 'polite' });
   reviewStep.append(el('p', { class: 'step-intro', text: 'Confira antes de criar. Nada é enviado a instituições até você convidar e abrir a solicitação.' }), review);
   function payload() {
-    const entries = Object.fromEntries(new FormData(form));
+    const entries = formValues(form);
     const product = entries.product;
     const demand = {};
     for (const spec of PRODUCTS[product].demandFields) if (entries[spec.key] !== undefined && entries[spec.key] !== '') demand[spec.key] = entries[spec.key];
@@ -526,7 +526,7 @@ export async function newRfq(ctx) {
       let message = '';
       if (control.required && !String(control.value).trim()) message = 'Campo obrigatório.';
       else if (control.name === 'title' && control.value.trim().length < 3) message = 'Use pelo menos 3 caracteres.';
-      else if (control.type === 'number' && control.value !== '' && !control.checkValidity()) message = control.validationMessage || 'Valor fora do permitido.';
+      else if ((control.type === 'number' || control.dataset.money !== undefined) && control.value !== '' && !control.checkValidity()) message = control.validationMessage || 'Valor fora do permitido.';
       else if (control.name === 'response_deadline' && control.value && control.value < todayIso()) message = 'O prazo não pode estar no passado.';
       if (mark) wrap?.setError?.(message);
       if (message) problems.push({ control, label: wrap?.querySelector('.field-label')?.firstChild?.textContent || control.name, message });

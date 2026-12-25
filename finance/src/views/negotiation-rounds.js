@@ -4,7 +4,7 @@
 // pura lib/finance/negotiation-round-view.mjs. Não decide estado nem autorização: o banco é a
 // autoridade. Não exibe ids, enums nem ISO; nomes vêm dos convites já carregados.
 import { el, icon, money, percent, formatDate, formatDateTime, textSpan, textStrong } from '../core.js';
-import { card, button, linkButton, emptyState, errorState, loading, mutedText, field, toast, toastError, confirmDialog } from '../ui.js';
+import { card, button, linkButton, emptyState, errorState, loading, moneyControl, mutedText, field, toast, toastError, confirmDialog } from '../ui.js';
 import { RFQ_STATUSES_FOR_ROUNDS } from '../../../lib/finance/negotiation-rounds.mjs';
 import {
   stateText, comparisonRows, companyActions, decisionRows, institutionAction, ballFor, historyRows, AMORTIZATION_LABEL
@@ -52,12 +52,13 @@ async function send(ctx, key, body, okText) {
 function termsForm(initial = {}) {
   const ids = { amount: 'neg-amount', rate: 'neg-rate', fees: 'neg-fees', term: 'neg-term', amort: 'neg-amort' };
   const num = (id, label, value, step, min) => field({ label, control: el('input', { id, type: 'number', inputmode: 'decimal', step, min, value: value ?? '', required: true }) });
+  const cash = (id, label, value) => field({ label, control: moneyControl({ id, value, decimals: 2, readout: 'money', required: true }) });
   const amort = el('select', { id: ids.amort, required: true }, Object.entries(AMORTIZATION_LABEL).map(([value, text]) =>
     el('option', { value, text, selected: initial.amortization === value })));
   const nodes = [
-    num(ids.amount, 'Valor (R$)', initial.offered_amount, '0.01', '0'),
+    cash(ids.amount, 'Valor (R$)', initial.offered_amount),
     num(ids.rate, 'Taxa mensal (%)', initial.interest_rate_month, '0.0001', '0'),
-    num(ids.fees, 'Tarifas (R$)', initial.fees_amount, '0.01', '0'),
+    cash(ids.fees, 'Tarifas (R$)', initial.fees_amount),
     num(ids.term, 'Prazo (meses)', initial.term_months, '1', '1'),
     field({ label: 'Amortização', control: amort })
   ];
