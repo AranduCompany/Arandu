@@ -795,6 +795,14 @@ await step('divergência corrigida em dia posterior ao corte: a releitura vê a 
   psql(`insert into public.fin_facility_repayments(organization_id,facility_id,schedule_version,due_on,principal_amount,recorded_by) values ('${ORG}','${facility}',2,'${late}',1000,'${ADMIN}')`);
   assert.equal(due(await queued()).length, 1, 'cronograma novo da mesma competência volta a pedir');
 
+  // O agente lê a mesma fila: diz qual missão pode ser reavaliada e por quê, sem gravar nada nela.
+  const opened = await create(ANALYST, { title: 'O que reavaliar', legal_entity_id: entity, as_of: new Date().toISOString().slice(0, 10), request_key: ID(11843) });
+  assert.equal(opened.status, 201, JSON.stringify(opened.body));
+  const asked = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: opened.body.investigation.id, version: opened.body.investigation.version, tool: 'list_economic_missions', args: { view: 'follow_up' } });
+  const listed = asked.body.step?.result?.data?.missions?.find((item) => item.mission_id === mission.id);
+  assert.deepEqual([listed?.situation, listed?.why_now], ['Reavaliação devida', 'registros novos depois da última leitura'], JSON.stringify(asked.body));
+  assert.deepEqual([(await read()).mission.version, due(await queued()).length], [before.mission.version, 1], 'perguntar não muda a missão nem encerra o aviso');
+
   // A leitura de corte continua sendo a do corte: refeita na investigação, a etapa devolve o que se sabia então.
   const again = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: origin.id, version: (await call(ANALYST, 'GET', `economic-investigations?organization_id=${ORG}&investigation_id=${origin.id}`)).body.investigation.version, tool: 'get_payment_divergences', args: { months: 6 } });
   assert.equal(again.body.step.result.data.evidence_hash, reading.body.step.result.data.evidence_hash, JSON.stringify(again.body));
@@ -1052,6 +1060,12 @@ await step('o que mudou: compara com a última análise, com a investigação e 
   assert.deepEqual(moved.operations.map((o) => o.operation), [active[1]]);
   const debt = moved.debt.find((d) => d.currency === active[2]);
   assert.equal(debt.delta, '-1234.56'); assert.equal(debt.changed, '-1234.56'); assert.equal(debt.entered, '0.00');
+  // A composição soma o mesmo total dos dois lados e traz o nome da instituição lido sob o acesso de quem pede.
+  const parts = moved.composition.currencies.find((c) => c.currency === active[2]);
+  assert.deepEqual([parts.before, parts.after], [debt.before, debt.after]);
+  for (const d of parts.dimensions) for (const side of ['before', 'after']) assert.equal(d.rows.reduce((sum, r) => sum + Math.round(Number(r[side]?.outstanding ?? 0) * 100), 0), Math.round(Number(parts[side]) * 100), `${d.id} ${side}`);
+  assert.ok(parts.dimensions.find((d) => d.id === 'institution').rows.every((r) => r.label !== 'Instituição não consultada'));
+  assert.ok(moved.composition.coverage.every((c) => !c.resolved.length && !c.opened.length), 'saldo novo numa operação completa não muda a cobertura');
 
   // A partir de uma investigação e de uma missão da entidade; registro inexistente ou de outra pessoa não revela nada.
   const one = await changes(VIEWER, `&since=investigacao:${last[0]}`);

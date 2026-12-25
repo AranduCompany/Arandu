@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { buildOperationsQueue, operationReason, operationGapText } from '../../../lib/finance/economic-operations-queue.mjs';
+import { missionFollowUp } from '../../../lib/finance/mission-follow-up.mjs';
 import { handleFinance } from '../../../lib/api/domains/finance.mjs';
 
 // Fila de operações (ARA-43): derivada das missões gravadas, sem escrita. Dados sintéticos.
@@ -139,4 +140,28 @@ test('API: registro novo das mesmas competências chega à fila; fonte que falha
   assert.deepEqual([(await call()).counts.reevaluate, (await call()).gaps], [0, ['evidence_not_read']]);
   fail = true;
   assert.deepEqual((await call()).gaps, ['evidence_not_read']);
+});
+
+test('acompanhamento para o agente: o que pede ação primeiro, cada missão uma vez, com o motivo e a data legíveis', () => {
+  const out = missionFollowUp(queue({
+    open: [mission(10, { state: 'proposed', proposed_at: '2026-12-21T12:00:00Z' }), mission(13, { state: 'approved', approval_expires_at: '2026-12-23T11:59:00Z' })],
+    completed: [closed(20, 65), closed(21, 35, { closed_at: '2026-11-18T12:00:00Z' }), closed(24, 5)],
+    tasks: new Map([[id(64), 'open']]), observations: new Map([[id(21), [{ observed_at: '2026-12-19T00:00:00Z' }]]]), evidence: new Map([[id(21), { changed_at: '2026-12-22T09:00:00Z' }]])
+  }));
+  assert.deepEqual(out.rows.map((r) => [r.mission_id, r.situation, r.when]), [
+    [id(13), 'Aprovação vencida', '23/12/2026 às 08:59'], [id(20), 'Reavaliação devida', '18/12/2026'], [id(21), 'Reavaliação devida', '22/12/2026'], [id(10), 'Aguardando decisão', '21/12/2026 às 09:00'], [id(24), 'Revisão em aberto', '18/12/2026 às 09:00']]);
+  assert.deepEqual(out.data.missions.map((m) => m.why_now ?? null), [null, 'marco de acompanhamento vencido', 'registros novos depois da última leitura', null, null]);
+  assert.deepEqual(out.data.counts, { 'precisam de ação': 1, 'podem ser reavaliadas': 2, 'aguardam decisão': 1, 'com revisão em aberto': 1, 'em execução': 0, 'com próximo marco marcado': 0 });
+  assert.match(out.data.boundary, /não mudam/);
+  assert.equal(out.data.note, null);
+  for (const { mission_id, ...row } of out.rows) assert.doesNotMatch(Object.values(row).join(' '), /\dT\d|_/, mission_id);
+});
+
+test('acompanhamento sem missão e com leitura falha não diz que está tudo em dia', () => {
+  assert.equal(missionFollowUp(queue({})).data.note, 'Nenhuma missão pede acompanhamento nesta entidade.');
+  const blind = missionFollowUp(queue({ evidence: null, tasks: null }));
+  assert.equal(blind.data.note, 'Nenhuma missão encontrada no que foi possível ler.');
+  assert.equal(blind.gaps.length, 2);
+  const many = missionFollowUp(queue({ open: Array.from({ length: 25 }, (_, i) => mission(30 + i, { state: 'proposed', proposed_at: NOW })) }));
+  assert.deepEqual([many.rows.length, many.gaps.at(-1)], [20, 'Mostrando 20 de 25 missões.']);
 });

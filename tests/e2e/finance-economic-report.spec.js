@@ -56,6 +56,20 @@ async function openSettings(page) {
   if (!(await settings.evaluate((node) => node.open))) await settings.locator('summary').click();
 }
 
+test('relatório: o link da Central só tem destino quando a empresa é conhecida', async ({ page }) => {
+  await setup(page);
+  // O HTML inicial reserva o lugar do botão, sem destino: antes, um clique cedo abria o relatório do grupo inteiro.
+  expect(await (await page.request.get('/finance/economic-center.html')).text()).not.toContain('executive-report.html');
+  let release; const held = new Promise((done) => { release = done; });
+  await page.route('**/api/finance/entities?**', async (route) => { await held; await route.fallback(); });
+  await page.goto('/finance/economic-center.html');
+  const action = page.locator('.page-actions a', { hasText: 'Relatório executivo' });
+  await expect(action).toBeVisible();
+  await expect(action).not.toHaveAttribute('href');
+  release();
+  await expect(action).toHaveAttribute('href', new RegExp(`entidade=${ENT}`));
+});
+
 test('relatório: abre pronto a partir da Central, no recorte da entidade, legível e dentro da tela', async ({ page }) => {
   const calls = await setup(page);
   await page.goto(`/finance/economic-center.html?entidade=${ENT2}`);

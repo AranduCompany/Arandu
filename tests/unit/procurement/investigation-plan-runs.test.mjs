@@ -81,4 +81,12 @@ test('missões: sem escolher o recorte, a leitura é a da empresa', async () => 
   const { schema, execute } = tools().list_economic_missions;
   assert.ok(schema.validate({}).success && schema.validate({ view: 'decisions' }).success && !schema.validate({ view: 'todas' }).success);
   assert.equal((await execute({})).data.view, 'entity');
+  // Acompanhamento: a fila da tela de Missões, só na data de hoje e só da empresa escolhida.
+  const now = Date.now(), mission = (n, over) => ({ id: `00000000-0000-4000-8000-0000000000${n}`, organization_id: h.ORG, legal_entity_id: h.ENT, kind: 'debt_service_review', objective: `Missão ${n}`, state: 'proposed', proposed_at: new Date(now - 86400000).toISOString(), created_at: new Date(now - 86400000).toISOString(), ...over });
+  h.state.missions = [mission('a1'), mission('a2', { state: 'approved', approval_expires_at: new Date(now - 3600000).toISOString() }), mission('a3', { legal_entity_id: '00000000-0000-4000-8000-0000000000ff' })];
+  const follow = await execute({ view: 'follow_up' });
+  assert.deepEqual(follow.data.missions.map((m) => [m.objective, m.situation]), [['Missão a2', 'Aprovação vencida'], ['Missão a1', 'Aguardando decisão']]);
+  assert.deepEqual(follow.blocks[0].rows.map((r) => r.href.includes(r.objective.slice(-2))), [true, true]);
+  assert.equal(h.state.writes, 0);
+  h.reset();
 });

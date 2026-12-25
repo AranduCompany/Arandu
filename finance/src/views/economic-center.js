@@ -120,13 +120,14 @@ const PAGE_SUBTITLE = 'O que precisa de alguém, quanto está em jogo e qual é 
 export async function economicCenter(ctx) {
   // Relatório periódico da mesma entidade: página própria, sem ocupar mais um item do menu. O cabeçalho sai inteiro antes da
   // primeira leitura, para o conteúdo não descer quando ela chega.
-  // O link já nasce com a entidade do endereço: quem clica antes de as entidades carregarem não perde o recorte.
+  // O link só ganha destino quando a entidade é conhecida (endereço ou seletor): um clique antes disso abriria o relatório do grupo.
   const askedEntity = new URLSearchParams(location.search).get('entidade');
-  const reportLink = linkButton('Relatório executivo', ctx.href(`/finance/executive-report.html${askedEntity ? `?entidade=${encodeURIComponent(askedEntity)}` : ''}`), { iconName: 'file' });
+  const reportLink = linkButton('Relatório executivo', askedEntity ? ctx.href(`/finance/executive-report.html?entidade=${encodeURIComponent(askedEntity)}`) : null, { iconName: 'file' });
   ctx.header({ title: PAGE_TITLE, subtitle: PAGE_SUBTITLE, actions: [reportLink] });
   const entities = await loadEntities(ctx);
   const root = el('div', { class: 'eco-center' });
   if (!entities.available || !entities.rows.length) {
+    reportLink.remove();
     root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'layers', text: 'A análise precisa de uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.',
       action: el('a', { class: 'btn btn-secondary btn-sm', href: ctx.href('/finance/dashboard.html'), text: 'Ir para o Painel' }) }));
     return root;
