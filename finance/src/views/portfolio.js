@@ -7,7 +7,7 @@ import { el, icon, formatDate, percent, plural, relativeDays, daysUntil, textSpa
 import { button, card, linkButton, tag, tabs, menu, emptyState, errorState, loading, mutedText, toastError } from '../ui.js';
 import { FACILITY_KINDS, GUARANTEE_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { filterCount, groupOperations, monthlyPrincipal, operationRows, visibleOperations, OPERATION_FILTERS, OPERATION_GROUPS } from '../../../lib/finance/portfolio-view.mjs';
-import { operationsWithoutContract } from '../../../lib/finance/contract-batch.mjs';
+import { batchIndexers, indexersText, operationsWithoutContract } from '../../../lib/finance/contract-batch.mjs';
 import { operationsWithoutSchedule } from '../../../lib/finance/schedule-batch.mjs';
 import { requestedOperationAction } from '../../../lib/finance/intent-actions.mjs';
 import { SCHEDULE_COVERAGE } from '../../../lib/finance/schedule-import-fields.mjs';
@@ -79,7 +79,7 @@ export async function portfolio(ctx) {
       { label: 'Importar cronogramas', icon: 'download', onClick: importSchedules, attrs: { 'data-intent': 'importar-cronogramas' } },
       { label: 'Registrar cronogramas', icon: 'calendar', onClick: registerSchedules, attrs: { 'data-intent': 'registrar-cronogramas' } },
       { label: 'Importar pagamentos', icon: 'download', onClick: importPayments, attrs: { 'data-intent': 'importar-pagamentos' } },
-      ...(contracts ? [{ label: 'Registrar contratos do CDI', icon: 'briefcase', onClick: registerContracts, attrs: { 'data-intent': 'registrar-contratos' } }] : []),
+      ...(contracts ? [{ label: 'Registrar contratos de CDI e IPCA', icon: 'briefcase', onClick: registerContracts, attrs: { 'data-intent': 'registrar-contratos' } }] : []),
       { label: 'Registrar garantia', icon: 'shield', onClick: () => guarantee() }] : []),
     { label: 'Analisar com IA', icon: 'sparkles', href: ctx.href(`/finance/economic-center.html?pergunta=${encodeURIComponent('Faça uma análise da composição do endividamento, da concentração e dos vencimentos desta carteira.')}`) }
   ], { visibleLabel: 'Mais' });
@@ -199,9 +199,9 @@ export async function portfolio(ctx) {
     search.addEventListener('input', () => { state.q = search.value.trim(); draw(); });
     group.addEventListener('change', () => { state.group = group.value; draw(); });
     draw();
-    const loose = contracts ? operationsWithoutContract(scoped(result.facilities)).length : 0;
+    const waiting = contracts ? operationsWithoutContract(scoped(result.facilities)).map((row) => row.facility) : [], loose = waiting.length, indexes = indexersText(batchIndexers(waiting));
     const node = el('section', { class: 'card operations-card', 'aria-label': 'Operações' }, [
-      loose ? el('p', { class: 'small operations-note', 'data-testid': 'cdi-without-contract' }, [textSpan(`${plural(loose, 'operação em CDI sem contrato registrado', 'operações em CDI sem contrato registrado')}. O efeito do CDI só é calculado com os termos do contrato. `),
+      loose ? el('p', { class: 'small operations-note', 'data-testid': 'index-without-contract' }, [textSpan(`${plural(loose, `operação em ${indexes} sem contrato registrado`, `operações em ${indexes} sem contrato registrado`)}. O efeito do índice só é calculado com os termos do contrato. `),
         el('button', { type: 'button', class: 'link-button', text: loose === 1 ? 'Registrar o contrato' : 'Registrar os contratos', onclick: registerContracts })]) : null,
       el('div', { class: 'operations-toolbar' }, [el('div', { class: 'toolbar-search' }, [icon('search'), search]), group, chips]), status, list]);
     return { node, show: (filter) => { Object.assign(state, { filter, q: '' }); search.value = ''; draw(); } };

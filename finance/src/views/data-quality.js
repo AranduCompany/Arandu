@@ -27,7 +27,7 @@ const opened = new Set();
 function batchLink(ctx, rows, key, entity) {
   const loose = rows.map((o) => o.cells[key].batch).filter(Boolean);
   if (loose.length < 2 || !ctx.can('edit_profile') || (key === 'contract' && !ctx.can('create_rfq'))) return null;
-  return linkButton(key === 'contract' ? `Registrar ${loose.length} contratos do CDI` : `Registrar ${loose.length} cronogramas`, ctx.href(portfolioHref(entity, loose[0])), { size: 'sm' });
+  return linkButton(key === 'contract' ? `Registrar ${loose.length} contratos` : `Registrar ${loose.length} cronogramas`, ctx.href(portfolioHref(entity, loose[0])), { size: 'sm' });
 }
 
 /** Abre, sobre esta tela, o formulário que resolve a pendência. A carteira só é lida quando alguém vai gravar. */

@@ -96,10 +96,10 @@ test('a mesma lacuna em várias operações leva ao registro em conjunto; em uma
   await setup(page, { values: { [GIRO]: loose, [LINHA]: loose } });
   await page.goto(`/finance/data-quality.html?entidade=${MATRIZ}&dado=contract`);
   await expect(page.locator('.dq-row')).toHaveCount(2);
-  await expect(page.getByRole('link', { name: 'Registrar 2 contratos do CDI' })).toHaveAttribute('href', `/finance/portfolio.html?acao=registrar-contratos&entidade=${MATRIZ}`);
+  await expect(page.getByRole('link', { name: 'Registrar 2 contratos' })).toHaveAttribute('href', `/finance/portfolio.html?acao=registrar-contratos&entidade=${MATRIZ}`);
   expect(await overflow(page)).toBeLessThanOrEqual(0);
   await page.getByRole('button', { name: 'Ver todas' }).click();
-  await expect(page.getByRole('link', { name: 'Registrar 2 contratos do CDI' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Registrar 2 contratos' })).toHaveCount(0);
 });
 
 test('principal gravado sem os milhares: a tela mostra os dois valores e a correção abre no campo', async ({ page }) => {
