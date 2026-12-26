@@ -7,6 +7,7 @@ import { assigneeSelect, unknownOutcome, TASK_EDITORS } from './shared/tasks.js'
 import { dataStep } from '../../../lib/finance/resolution-queue.mjs';
 import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
 import { alternativesHref, hasAlternatives } from '../../../lib/finance/debt-links.mjs';
+import { guaranteeFor, guaranteeNote, guaranteeSituation } from '../../../lib/finance/debt-guarantees.mjs';
 
 /** Seções vazias não aparecem (`node` é conteúdo próprio, já com título). */
 export const contextBody = ({ status = null, sections = [] }) => el('div', { class: 'context-panel' }, [status, ...sections.filter((s) => s && (s.node || [s.body].flat().filter(Boolean).length))
@@ -69,7 +70,7 @@ export const operationLinks = (ctx, o) => el('div', { class: 'context-links' }, 
 
 /**
  * Operação de dívida ao lado da tela em que a pessoa está. `data` é a resposta de economic-twin/structure já lida: o painel
- * junta o que ela traz sobre esta operação (pago no período, covenants do contrato, dado que falta) sem pedir nada de novo.
+ * junta o que ela traz sobre esta operação (pago no período, covenants do contrato, garantias, dado que falta) sem pedir nada de novo.
  * Seção não lida diz que não foi lida.
  */
 export function openOperation(ctx, o, data) {
@@ -78,6 +79,7 @@ export function openOperation(ctx, o, data) {
   const gaps = (data?.structure?.coverage ?? []).flatMap((c) => (c.missing ?? []).filter((m) => m.facility_id === o.facility_id).map((m) => ({ id: c.id, label: c.label, reason: m.reason })))
     .filter((g, _, all) => g.id !== 'schedule' || !all.some((x) => x.id === 'balance'));
   const window = data?.costs?.window;
+  const guarantees = data?.guarantees?.status === 'available' ? data.guarantees.items.filter((g) => g.facility_ids.includes(o.facility_id)).map((g) => guaranteeFor(g, o.facility_id)) : null;
   return contextPanel({ title: o.operation, subtitle: o.entity, sections: [
     { title: 'Registro', body: [operationFacts(o), operationLinks(ctx, o)] },
     { title: 'O que falta', body: gaps.map((g) => { const step = dataStep(g.id, o); return el('div', { class: 'context-gap' }, [textSpan(`${g.label}: ${g.reason}.`), linkButton(step.verb, ctx.href(step.href), { size: 'sm' })]); }) },
@@ -86,7 +88,11 @@ export function openOperation(ctx, o, data) {
       : mutedText('Nenhum pagamento lançado no período. Isso não é custo zero.') },
     o.contract_id ? { title: 'Covenants do contrato', body: covenants === null ? mutedText('Os covenants não puderam ser lidos agora.') : covenants.length
       ? definitionList(covenants.map((c) => [c.title, [c.last_measurement ? `Última medição em ${formatDate(c.last_measurement.period_end)}` : 'Sem medição', c.next ? `próximo prazo ${formatDate(c.next.due_on)}` : 'nenhum período aberto'].join('; ')]))
-      : mutedText('Nenhum covenant financeiro ativo neste contrato.') } : null
+      : mutedText('Nenhum covenant financeiro ativo neste contrato.') } : null,
+    { title: 'Garantias', testid: 'operation-guarantees', body: guarantees === null ? mutedText(data?.guarantees?.reason === 'historical_cutoff_not_provable' ? 'O cadastro de garantias só diz como elas estão hoje. Use a data de hoje para vê-las.' : 'As garantias não puderam ser lidas agora.')
+      : guarantees.length ? recordRows(guarantees.map((g) => [g.title, moneyIn(g.amount, g.currency) ?? 'Valor não informado', [`${g.kind_label}. ${guaranteeSituation(g, formatDate)[0]}.`,
+        guaranteeNote(g, { date: formatDate, own: o.maturity_on })].filter(Boolean).join(' ')]))
+        : mutedText('Nenhuma garantia registrada para esta operação.') }
   ].filter(Boolean) });
 }
 

@@ -112,6 +112,15 @@ test('fonte não lida nunca conta como em dia', () => {
   assert.equal(result.sources, null);
 });
 
+test('garantia vencida e ainda ativa pede renovação ou baixa, e diz junto o que mais falta', () => {
+  const row = (id, more) => ({ id, description: id, committed_amount: '10.00', facility_id: 'a', ends_on: '2030-01-01', ...more });
+  const { outside } = build([op('a')], { guarantees: [row('em dia', {}), row('vencida', { ends_on: '2020-01-31' }), row('vencida sem valor', { ends_on: '2020-01-31', committed_amount: null })] });
+  const items = outside.find((group) => group.key === 'guarantees').items;
+  assert.deepEqual(items.map((item) => [item.id, item.action, item.late, item.on]), [['vencida', 'Atualizar garantia', true, '2020-01-31'], ['vencida sem valor', 'Atualizar garantia', true, '2020-01-31']]);
+  assert.match(items[0].text, /^A data de término já passou e ela continua ativa\. Informe a renovação/);
+  assert.match(items[1].text, /Falta informar: valor\./);
+});
+
 test('fora das operações: covenant por fazer, contrato sem término, garantia incompleta e documento por conferir', () => {
   const period = (id, obligation_id, facts) => ({ id, obligation_id, title: obligation_id, due_on: '2026-12-03', period_start: '2026-09-01', period_end: '2026-11-30', facts });
   const result = build([op('a')], {
