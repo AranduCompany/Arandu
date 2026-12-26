@@ -151,10 +151,11 @@ test('fatores: cada cláusula diz a fórmula do texto dela; texto que não diz f
   add('00000000-0000-4000-8000-0000000000c7', 'Cobertura de juros', 'EBITDA / Despesa financeira', 'ge');
   add('00000000-0000-4000-8000-0000000000c8', 'Alavancagem', 'Dívida líquida / EBITDA', 'le');
   add('00000000-0000-4000-8000-0000000000c9', 'Liquidez corrente', 'Ativo circulante / Passivo circulante', 'ge');
-  assert.deepEqual(await clauses(), [{ title: 'Cobertura de juros', form: 'ebitda_over_denominator', factor: 'cdi' }, { title: 'Alavancagem', form: 'denominator_over_ebitda', factor: 'fx' }, { title: 'Liquidez corrente', form: null, factor: null }]);
+  assert.deepEqual(await clauses(), [{ title: 'Cobertura de juros', ids: ['00000000-0000-4000-8000-0000000000c7'], form: 'ebitda_over_denominator', factor: 'cdi' },
+    { title: 'Alavancagem', ids: ['00000000-0000-4000-8000-0000000000c8'], form: 'denominator_over_ebitda', factor: 'fx' }, { title: 'Liquidez corrente', ids: ['00000000-0000-4000-8000-0000000000c9'], form: null, factor: null }]);
   // O mesmo nome em duas cláusulas diferentes: não se escolhe uma.
   add('00000000-0000-4000-8000-0000000000ca', 'Alavancagem', 'EBITDA / Despesa financeira', 'ge');
-  assert.deepEqual((await clauses())[1], { title: 'Alavancagem', form: null, factor: null });
+  assert.deepEqual((await clauses())[1], { title: 'Alavancagem', ids: ['00000000-0000-4000-8000-0000000000c8', '00000000-0000-4000-8000-0000000000ca'], form: null, factor: null });
 });
 
 const OTHER = '00000000-0000-4000-8000-0000000000e2', THIRD = '00000000-0000-4000-8000-0000000000e3';

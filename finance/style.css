@@ -2330,9 +2330,9 @@ a.eco-source:hover{background:var(--surface-hover)}
 .cov-trend-line{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round}
 .cov-trend-dot{fill:var(--accent)}
 .cov-trend-out{fill:var(--danger)}
-.cov-action{display:flex;justify-content:flex-end}
-@media (max-width:1099px){.cov-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.cov-action{justify-content:flex-start}}
-@media (max-width:599px){.cov-filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.cov-row{grid-template-columns:minmax(0,1fr);gap:var(--s3)}.cov-action .btn{width:100%}.cov-tools .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:calc(var(--s4)*-1);padding-inline:var(--s4)}.cov-tools .chip{flex:none;white-space:nowrap}}
+.cov-action{display:flex;flex-direction:column;align-items:flex-end;gap:var(--s2)}
+@media (max-width:1099px){.cov-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.cov-action{flex-direction:row;align-items:center}}
+@media (max-width:599px){.cov-filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.cov-row{grid-template-columns:minmax(0,1fr);gap:var(--s3)}.cov-action{flex-direction:column}.cov-action .btn{width:100%}.cov-tools .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:calc(var(--s4)*-1);padding-inline:var(--s4)}.cov-tools .chip{flex:none;white-space:nowrap}}
 
 /* Trilha da resolução: o que falta agora, com a ação, e os oito passos. Em coluna estreita os passos viram lista. */
 .trail{container-type:inline-size;display:grid;gap:var(--s4);min-width:0}

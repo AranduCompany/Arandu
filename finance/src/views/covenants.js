@@ -1,7 +1,7 @@
 // Covenants e obrigações (ARA-51): uma linha por cláusula, com o medido contra o limite, o prazo do período e o próximo passo.
 // A linha abre o painel do período, onde ficam os formulários do servidor. Aqui nada conclui conformidade.
 import { el, formatDate, icon, plural, textSpan, todayIso } from '../core.js';
-import { button, card, emptyState, errorState, field, formDrawer, loading, mutedText, tag } from '../ui.js';
+import { button, card, emptyState, errorState, field, formDrawer, linkButton, loading, mutedText, tag } from '../ui.js';
 import { loadEntities, entityName } from './entities.js';
 import { contractName, originContext } from './ledger.js';
 import { openRecord } from './record-panel.js';
@@ -10,6 +10,7 @@ import { memberName } from './shared/people.js';
 import { OBLIGATION_KINDS, OPERATORS } from '../../../lib/finance/covenants.mjs';
 import { BOARD_GROUPS, BOARD_STEPS, gaugeScale } from '../../../lib/finance/covenant-board.mjs';
 import { canTakeStep, STEP_FORM } from '../../../lib/finance/covenant-actions.mjs';
+import { canSimulateClause, clauseScenarioHref } from '../../../lib/finance/covenant-scenario-link.mjs';
 
 const svg = (name, attrs, children = []) => { const node = document.createElementNS('http://www.w3.org/2000/svg', name); for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value); node.append(...children); return node; };
 const soft = (text) => mutedText(text, 'span');
@@ -68,7 +69,8 @@ function boardRow(ctx, item, { entities }) {
     ]),
     measure(item),
     el('div', { class: 'cov-next' }, [el('strong', { text: due }), late ? el('span', { class: 'cov-late', text: late }) : null, soft(item.owner_id ? memberName(ctx.members, item.owner_id) : 'Sem responsável')].filter(Boolean)),
-    el('div', { class: 'cov-action' }, [step ? button(able ? step.label : 'Ver período', { size: 'sm', onClick: open, attrs: { title: step.text, 'aria-label': `${able ? step.label : 'Ver período'}: ${item.title}` } }) : null].filter(Boolean))
+    el('div', { class: 'cov-action' }, [step ? button(able ? step.label : 'Ver período', { size: 'sm', onClick: open, attrs: { title: step.text, 'aria-label': `${able ? step.label : 'Ver período'}: ${item.title}` } }) : null,
+      canSimulateClause(item) ? linkButton('Simular', ctx.href(clauseScenarioHref(item)), { size: 'sm', variant: 'ghost', attrs: { 'aria-label': `Simular: ${item.title}` } }) : null].filter(Boolean))
   ]);
 }
 

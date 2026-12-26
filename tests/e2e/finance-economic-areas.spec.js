@@ -311,6 +311,20 @@ test('Dependências no Twin: escolher um item acende o que depende dele, com o n
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
+test('Covenant no mapa do Twin: abre a cláusula e a leva ao cenário; a que o cenário não sabe ler só abre', async ({ page }) => {
+  await setup(page);
+  await page.route('**/economic-twin/structure?**', (route) => { const data = structureOf(null); data.covenants.items[0].unit = 'ratio'; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, ...data }) }); });
+  await page.goto('/finance/twin.html#dependencias');
+  const map = page.getByTestId('twin-map'), summary = page.getByTestId('map-summary');
+  const node = (name) => map.locator('.map-node').filter({ has: page.getByText(name, { exact: true }) });
+  await node('Alavancagem máxima').click();
+  await expect(summary.getByRole('link', { name: 'Abrir covenant' })).toBeVisible();
+  await expect(summary.getByRole('link', { name: 'Simular' })).toHaveAttribute('href', `/finance/economic-impact.html?entidade=${ENT}&cenario=combined&clausula=o1`);
+  await node('Cobertura de juros').click();
+  await expect(summary.getByRole('link', { name: 'Abrir covenant' })).toBeVisible();
+  await expect(summary.getByRole('link', { name: 'Simular' })).toHaveCount(0);
+});
+
 test('Garantias no Twin: o mapa liga cada uma à dívida que ela cobre e avisa quando termina antes', async ({ page }) => {
   await setup(page);
   await page.goto('/finance/twin.html#dependencias');

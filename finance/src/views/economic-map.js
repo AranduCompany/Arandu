@@ -2,6 +2,7 @@
 // tudo o que está ligado a ele. O desenho só liga registros já lidos; saldo e participação vêm prontos do servidor.
 
 import { factorHref } from '../../../lib/finance/debt-links.mjs';
+import { canSimulateClause, clauseScenarioHref } from '../../../lib/finance/covenant-scenario-link.mjs';
 import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
 import { dependencyMap, mapPath, mapPositions, mapReach, GROUP_LEVEL, MAP_KINDS, MAP_SIDES } from '../../../lib/finance/economic-dependency-map.mjs';
 import { guaranteeNote, guaranteeSituation } from '../../../lib/finance/debt-guarantees.mjs';
@@ -152,7 +153,8 @@ export function dependencyMapPanel(ctx, data, { situation, onEntity, scope }) {
       focus.row.contract_id ? linkButton('Abrir contrato', ctx.href(recordPage('contrato', focus.row.contract_id)), { size: 'sm', attrs: recordAttrs('contrato', focus.row.contract_id) }) : null];
     if (focus.kind === 'entity') return [data.structure.scope === 'group' && entityOnly(focus.id) ? button('Ver só esta entidade', { size: 'sm', onClick: () => onEntity(focus.id) }) : null];
     if (focus.kind === 'institution') { const page = recordPage('instituicao', focus.id); return [page ? linkButton('Abrir instituição', ctx.href(page), { size: 'sm', attrs: recordAttrs('instituicao', focus.id) }) : null]; }
-    if (focus.kind === 'covenant') return [linkButton('Abrir covenant', ctx.href(`/finance/covenants.html?${new URLSearchParams({ contract_id: focus.row.contract_id, contrato: focus.row.contract_id })}`), { size: 'sm', attrs: recordAttrs('obrigacao', focus.id) })];
+    if (focus.kind === 'covenant') return [linkButton('Abrir covenant', ctx.href(`/finance/covenants.html?${new URLSearchParams({ contract_id: focus.row.contract_id, contrato: focus.row.contract_id })}`), { size: 'sm', attrs: recordAttrs('obrigacao', focus.id) }),
+      canSimulateClause({ ...focus.row, obligation_id: focus.id, kind: 'financial_covenant' }) ? linkButton('Simular', ctx.href(clauseScenarioHref({ obligation_id: focus.id, legal_entity_id: focus.row.legal_entity_id })), { size: 'sm' }) : null];
     if (focus.kind === 'guarantee') return [linkButton('Ver garantias', ctx.href('/finance/portfolio.html#garantias'), { size: 'sm' })];
     if (focus.kind === 'currency') return [unsupportedCurrency(focus.id) ? null : simulate('fx', reach)];
     if (unsupportedIndexer(focus.id)) return [LINEAR_INDEXERS.includes(focus.id) ? linkButton('Ver conta linear na Carteira', ctx.href('/finance/portfolio.html#exposicao'), { size: 'sm' }) : null];

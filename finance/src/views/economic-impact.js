@@ -700,7 +700,7 @@ export async function economicImpact(ctx) {
   if (wantedMission && uuid.test(wantedMission) && entitySelect.value === wantedEntity) missions.openRequested(entitySelect.value, wantedMission.toLowerCase());
   else missions.onEntity(entitySelect.value);
   factorsPanel.refresh();
-  factorsPanel.open(entry.get('cenario'), { survey: entry.get('expectativa') === '1' });
+  factorsPanel.open(entry.get('cenario'), { survey: entry.get('expectativa') === '1', clause: uuid.test(entry.get('clausula') ?? '') ? entry.get('clausula').toLowerCase() : null });
   // Uma operação vista em outra tela, pronta para comparar estruturas.
   const wantedOperation = entry.get('operacao');
   if (wantedOperation && uuid.test(wantedOperation) && entitySelect.value === wantedEntity) alternatives.open(wantedOperation.toLowerCase());

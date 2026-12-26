@@ -137,6 +137,25 @@ test('gestor que mediu passa a tarefa do período a quem pode revisar; a revisor
   await noOverflow(other);
 });
 
+test('da cláusula ao cenário: a lista e o painel levam empresa e cláusula; o que foi digitado vai pela aba, nunca pelo endereço', async ({ page }) => {
+  await setup(page, ANA, server());
+  await page.goto('/finance/covenants.html');
+  const address = `/finance/economic-impact.html?cenario=combined&clausula=${CLAUSE}`;
+  await expect(page.getByRole('link', { name: 'Simular: Dívida líquida / EBITDA' })).toHaveAttribute('href', address);
+  await page.getByTestId('covenant-row').getByRole('link', { name: 'Dívida líquida / EBITDA', exact: true }).click();
+  const room = panel(page).getByTestId('record-room');
+  await room.getByLabel('EBITDA (R$)').fill('19.700.000');
+  await room.getByLabel('Dívida líquida (R$)').fill('53.190.000,00');
+  const go = room.getByRole('link', { name: 'Testar em um cenário' });
+  await expect(go).toHaveAttribute('href', address);
+  // O painel não alarga por causa do caminho novo.
+  expect(await room.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+  await go.evaluate((node) => node.addEventListener('click', (event) => event.preventDefault()));
+  await go.click();
+  expect(JSON.parse(await page.evaluate(() => sessionStorage.getItem('arandu-clausula')))).toEqual({ obligation: CLAUSE, values: { ebitda_brl: '19.700.000', denominator_brl: '53.190.000,00' } });
+  await noOverflow(page);
+});
+
 test('período que ainda não terminou diz a partir de quando a medição entra, sem oferecer o formulário que o banco recusa', async ({ page }) => {
   await setup(page, BRUNO, server({ periodEnd: '2026-12-31' }));
   await page.goto(`/finance/covenants.html?id=${PERIOD}`);
