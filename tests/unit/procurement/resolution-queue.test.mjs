@@ -249,3 +249,22 @@ test('cenário guardado só pede alguém quando os registros mudaram depois do c
   assert.deepEqual([failed.items.length, failed.unread.length], [0, 1]);
   assert.match(failed.unread[0], /cenários guardados/);
 });
+
+test('garantia vencida ou perto de terminar com a dívida em aberto entra na fila; as outras ficam no mapa', () => {
+  const g = (n, over) => ({ id: id(n), title: `Garantia ${n}`, facility_ids: [F1], ends_before: [], ends_on: null, attention: 'no_end', ...over });
+  const base = structure();
+  base.as_of = '2026-12-26';
+  base.structure.operations[0].maturity_on = '2027-12-20';
+  base.guarantees = { status: 'available', unlinked: 0, items: [
+    g(51, { attention: 'expired', ends_on: '2026-11-30' }), g(52, { attention: 'ends_before_debt', ends_on: '2027-03-26', ends_before: [F1] }),
+    g(53, { attention: 'ends_before_debt', ends_on: '2027-03-27', ends_before: [F1] }), g(54, { attention: 'dated', ends_on: '2027-01-10' }), g(55)] };
+  const q = build({ structure: base });
+  assert.deepEqual(q.items.map((i) => [i.title, i.group, i.status.label, i.when.label, i.when.at]), [['Garantia 51', 'act', 'Garantia vencida', 'Venceu em', '2026-11-30'], ['Garantia 52', 'act', 'Termina antes da dívida', 'Vale até', '2027-03-26']]);
+  assert.match(q.items[1].what, /Termina em 26\/03\/2027, antes de Giro CDI \(20\/12\/2027\)/);
+  assert.deepEqual(q.items[1].assign.map((o) => [o.contract_id, o.title, o.due_on]), [[C1, 'Conferir garantia: Garantia 52', '2027-03-26']]);
+  assert.deepEqual(q.items[1].operations, [F1]);
+  assert.doesNotMatch(JSON.stringify(q.items.map((i) => i.what)), /suficien|descobert/);
+  // Falha de leitura é dita; corte passado não é falha.
+  assert.deepEqual(build({ structure: { ...base, guarantees: { status: 'unavailable', reason: 'source_unavailable' } } }).unread, ['As garantias não puderam ser lidas agora.']);
+  assert.deepEqual(build({ structure: { ...base, guarantees: { status: 'unavailable', reason: 'historical_cutoff_not_provable' } } }).unread, []);
+});
