@@ -98,7 +98,7 @@ export function lossCard(ctx, plan) {
   ];
   const refinance = (item) => (ctx.can('create_rfq') ? el('a', { href: ctx.href(`/finance/new-rfq.html?refinance=${encodeURIComponent(item.facility_id)}`), 'aria-label': `Preparar refinanciamento de ${item.operation}`, text: 'Preparar refinanciamento' }) : null);
   const operations = loss.institutions.map((row) => el('section', { class: 'liq-loss-group' }, [
-    loss.institutions.length > 1 ? el('h4', { text: row.institution }) : null,
+    loss.institutions.length > 1 ? el('h3', { text: row.institution }) : null,
     el('ul', { class: 'liq-loss-ops', role: 'list' }, [
       ...row.operations.map((item) => el('li', {}, [recordLink(ctx, 'operacao', item.facility_id, item.operation), el('span', { class: 'num', text: brl(item.amount) }), refinance(item)].filter(Boolean))),
       ...row.skipped.map((item) => el('li', {}, [recordLink(ctx, 'operacao', item.facility_id, item.operation), soft(`Fora da conta: ${item.reason_text}`)]))])
@@ -106,7 +106,7 @@ export function lossCard(ctx, plan) {
   const limits = loss.institutions.filter((row) => row.unused_limit?.amount && Number(row.unused_limit.amount) > 0)
     .map((row) => `Com ${row.institution} também se perdem ${brl(row.unused_limit.amount)} de limite contratado e não usado${row.unused_limit.unknown ? ' (há linha sem limite ou uso registrado)' : ''}. Limite não é caixa.`);
   const reading = lossReading(plan);
-  return card({ className: 'liq-card', headingLevel: 3, title: loss.institutions.length === 1 ? `O caixa sem ${loss.institutions[0].institution}` : 'O caixa sem cada instituição',
+  return card({ className: 'liq-card', headingLevel: 2, title: loss.institutions.length === 1 ? `O caixa sem ${loss.institutions[0].institution}` : 'O caixa sem cada instituição',
     subtitle: `Cobrança em ${formatDate(loss.on)}${loss.institutions.length > 1 ? ' · cada linha supõe perder só aquela' : ''}${swaps.length ? ` · crédito em ${formatDate(loss.received_on)}, uma proposta por linha` : ''}`, actions: basisTag('simulated'),
     body: [
       reading.length ? el('div', { class: 'liq-missing', role: 'note' }, reading.length === 1 ? textSpan(reading[0]) : el('ul', {}, reading.map((text) => el('li', { text })))) : null,

@@ -331,6 +331,10 @@ A fila "Para resolver" sai por urgência, prazo ou valor (`lib/finance/resolutio
 uma natureza, uma moeda e um horizonte: efeito calculado nas parcelas, valor pedido para aprovação, fatos da carteira e saldo das operações
 envolvidas. Blocos não se comparam e não há nota geral. Item sem valor ou sem prazo fica num bloco próprio, dito como falta.
 
+Registro no nível do grupo é o que não tem uma empresa específica. Cláusulas e prazos do grupo entram na leitura de cada empresa, marcados
+(`entityOrGroup`). Dívida e contratos do grupo não entram na conta de nenhuma: Central, Twin, Carteira, Contratos e relatório executivo dizem
+quantos ficaram fora (`lib/finance/group-level-debt.mjs`), com o saldo por moeda e o caminho para a visão do grupo.
+
 - A participação é sobre o saldo conhecido de cada momento, por moeda. Grupo com saldo desconhecido em um dos lados fica
   "não comparável".
 - O prazo final é contado de cada data, então muda também com a passagem do tempo.

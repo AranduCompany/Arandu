@@ -1339,6 +1339,9 @@ test('liquidez: premissa mudada durante o cálculo recalcula na hora e a respost
   await page.goto(`/finance/economic-impact.html?entidade=${ENT}&propostas=${OFFERS[0].id}`);
   const form=page.getByRole('form',{name:'Premissas de liquidez'}), sent=[]; let release;
   await expect(page.getByTestId('liquidity-result').locator('.liq-card').first()).toBeVisible();
+  // Leitor de tela navega por títulos: nenhum nível é pulado, do formulário ao gráfico.
+  const levels=await page.locator('main :is(h1,h2,h3,h4)').evaluateAll(nodes=>nodes.filter(node=>node.offsetParent).map(node=>Number(node.tagName[1])));
+  expect(levels.length).toBeGreaterThan(3);levels.forEach((level,i)=>expect(level).toBeLessThanOrEqual((levels[i-1]??0)+1));
   const held=new Promise(resolve=>{release=resolve;});
   await page.route('**/api/finance/economic-scenarios/compare?**',async route=>{const body=route.request().postDataJSON();sent.push(body.args.funding.received_on);if(sent.length===1)await held;await route.fallback();});
   await form.getByLabel(/^Crédito entra em/).fill('2026-08-10');

@@ -11,7 +11,7 @@ import { batchIndexers, indexersText, operationsWithoutContract } from '../../..
 import { operationsWithoutSchedule } from '../../../lib/finance/schedule-batch.mjs';
 import { requestedOperationAction } from '../../../lib/finance/intent-actions.mjs';
 import { SCHEDULE_COVERAGE } from '../../../lib/finance/schedule-import-fields.mjs';
-import { loadEntities, entityName, entityContextSelect, inContext, linkedEntity, selectedEntity } from './entities.js';
+import { loadEntities, entityName, entityContextSelect, inContext, linkedEntity, outsideFocus, selectedEntity } from './entities.js';
 import { SOURCES, amount, indexerLabel, rateText } from './portfolio-shared.js';
 
 const forms = () => import('./portfolio-forms.js');
@@ -342,6 +342,7 @@ export async function portfolio(ctx) {
     const definitions = result.views.definitions;
     return [
       partial ? el('p', { class: 'callout callout-info compact' }, [icon('info', { size: 14 }), textSpan('Os totais por moeda consideram todo o seu escopo de acesso; a lista abaixo segue a entidade em foco.')]) : null,
+      outsideFocus(ctx, entities, result.facilities.filter((row) => row.status === 'active'), { one: 'operação ativa', many: 'operações ativas', context: focus }),
       result.views.currencies.length ? position.node : null, set.node,
       el('details', { class: 'eco-details portfolio-method' }, [el('summary', { text: 'Como cada número é formado' }), el('ul', { class: 'plain-list small' }, [definitions.outstanding, definitions.approved_limit, definitions.used_limit, definitions.available_limit, definitions.maturity_wall, definitions.indexer_mix, definitions.provider_concentration, definitions.committed_guarantees, definitions.review_due].filter(Boolean).map((text) => el('li', { text })))]),
       mutedText(result.boundary)

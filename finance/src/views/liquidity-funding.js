@@ -142,7 +142,7 @@ export function fundingCard(ctx, plan) {
     assumptions.length ? `Hipóteses: ${assumptions.join('; ')}.` : null,
     'Efeito no caixa, não uma indicação: garantias, custo total e condições estão na comparação de cada solicitação.'
   ].filter(Boolean);
-  return card({ className: 'liq-card', headingLevel: 3, title: funding.proposals.length === 1 ? 'O caixa com a proposta' : 'O caixa com cada proposta',
+  return card({ className: 'liq-card', headingLevel: 2, title: funding.proposals.length === 1 ? 'O caixa com a proposta' : 'O caixa com cada proposta',
     subtitle: `Crédito em ${formatDate(funding.received_on)} · cada linha supõe contratar só aquela proposta`, actions: basisTag('simulated'),
     body: [
       funding.proposals.length ? el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact liq-table liq-offers-table', 'aria-label': 'Caixa com cada proposta' }, [

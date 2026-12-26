@@ -117,7 +117,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
     losses.addEventListener('toggle', () => { if (losses.open) loss.open(); });
     if (losses.open) loss.open();
     const form = el('form', { class: 'card liq-form', novalidate: 'novalidate', 'aria-label': 'Premissas de liquidez' }, [
-      el('div', { class: 'liq-form-head' }, [el('h3', { text: 'Premissas' }), periods]),
+      el('div', { class: 'liq-form-head' }, [el('h2', { text: 'Premissas' }), periods]),
       fold('Caixa e entradas', true, ...cash, fixed, interest, minimum),
       fold('Recebimentos e gastos de um mês', events.count() > 0, mutedText('O que não se repete: bônus, imposto anual, venda de ativo, dividendo.'), events.node),
       fold('Outra forma de pagar uma operação', shape.count() > 0, shape.node), offers, losses, fold('Estresse: CDI e entradas', Boolean(saved.cdi_shock_pp || saved.inflow_drop_pct), mutedText('Valem ao mesmo tempo, também em tudo o que está em estudo.'), shock, drop),
@@ -203,10 +203,10 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
         ...shapes.map((item, index) => line(`Com ${item.label}`, (row) => row.restructured[index].balance)),
         // Com propostas, perdas ou estruturas no gráfico, a outra taxa fica nos números acima e na tabela: linhas demais escondem a leitura.
         ...(plan.stressed && !offers.length && !losses.length && !shapes.length ? [line(plan.stressed.label, (row) => row.stressed_balance)] : []),
-        ...(plan.minimum_cash === null ? [] : [line('Caixa mínimo', () => plan.minimum_cash, { reference: true })])] });
+        ...(plan.minimum_cash === null ? [] : [line('Caixa mínimo', () => plan.minimum_cash, { reference: true })])] }, { under: 2 });
     }
     const bar = (label, key) => ({ label, points: plan.months.map((row) => ({ x: row.month, y: row[key] === null ? null : Number(row[key]) })) });
-    return renderBlock({ type: 'chart', title: 'O que a dívida leva em cada mês', kind: 'bar', stacked: true, unit: 'BRL', series: [bar('Principal', 'principal'), bar('Juros', 'interest')] });
+    return renderBlock({ type: 'chart', title: 'O que a dívida leva em cada mês', kind: 'bar', stacked: true, unit: 'BRL', series: [bar('Principal', 'principal'), bar('Juros', 'interest')] }, { under: 2 });
   }
 
   function monthsTable(plan, s) {
@@ -252,16 +252,16 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
       const name = `${displayPeriod(tight.month)}: ${tightMonthLabel(tight)}`, { operations, others, other_share: otherShare } = dueRows(tight);
       // Gasto pontual do mês não é dívida, mas pesa no mesmo saldo: sem ele, a leitura culparia só as operações.
       const spent = plan.months.find((item) => item.month === tight.month)?.event_out, also = Number(spent) ? mutedText(`Além da dívida, saem ${brl(spent)} em gastos que você informou para este mês.`) : null;
-      if (!operations.length && !tight.other_interest) return el('div', { class: 'stack' }, [el('h4', { text: name }), mutedText('Nenhuma parcela de dívida vence neste mês.'), also].filter(Boolean));
+      if (!operations.length && !tight.other_interest) return el('div', { class: 'stack' }, [el('h3', { text: name }), mutedText('Nenhuma parcela de dívida vence neste mês.'), also].filter(Boolean));
       const rows = [
         ...operations.map((item) => row([el('a', { href: ctx.href(`/finance/portfolio.html#facility-${encodeURIComponent(item.facility_id)}`), text: item.operation }), study(tight, item)].filter(Boolean), brl(item.principal), item.interest !== null ? brl(item.interest) : tight.other_interest ? 'Na última linha' : 'Não calculados', brl(item.total), item.share)),
         ...(others ? [row(textSpan(`Mais ${plural(others.count, 'operação', 'operações')}`), '—', '—', brl(others.total))] : []),
         ...(tight.other_interest ? [row(textSpan('Juros informados por você'), '—', brl(tight.other_interest), brl(tight.other_interest), otherShare)] : [])
       ];
-      return el('div', { class: 'stack' }, [el('h4', { text: name }), el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact', 'aria-label': `O que vence em ${displayPeriod(tight.month)}` }, [
+      return el('div', { class: 'stack' }, [el('h3', { text: name }), el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact', 'aria-label': `O que vence em ${displayPeriod(tight.month)}` }, [
         el('thead', {}, el('tr', {}, ['Operação', 'Principal', 'Juros', 'Total conhecido'].map((label, i) => el('th', { scope: 'col', class: i ? 'num' : '', text: label })))), el('tbody', {}, rows)])), also].filter(Boolean));
     });
-    return blocks.length ? card({ className: 'liq-card', headingLevel: 3, title: blocks.length > 1 ? 'O que vence nos meses que mais pesam' : 'O que vence no mês que mais pesa', actions: basisTag('simulated'),
+    return blocks.length ? card({ className: 'liq-card', headingLevel: 2, title: blocks.length > 1 ? 'O que vence nos meses que mais pesam' : 'O que vence no mês que mais pesa', actions: basisTag('simulated'),
       body: [...blocks, plan.base ? mutedText('Vencer no mês do menor saldo não prova que a operação causou o aperto: o saldo soma tudo o que entrou e saiu até ali.') : null].filter(Boolean) }) : null;
   }
 
@@ -293,14 +293,14 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
       button(tight ? 'Estudar prazo ou amortização' : 'Estudar alternativas de estrutura', { variant: 'ghost', size: 'sm', iconName: 'layers', onClick: () => openAlternatives() })
     ]);
     return [
-      card({ className: 'liq-card', headingLevel: 3, title: plan.base ? 'Saldo de caixa por mês' : 'O que a dívida leva do caixa',
+      card({ className: 'liq-card', headingLevel: 2, title: plan.base ? 'Saldo de caixa por mês' : 'O que a dívida leva do caixa',
         subtitle: `${entityLabel(s.entity)} · ${first} a ${last} · corte em ${formatDate(result.as_of)} · nada foi gravado`,
         body: [el('dl', { class: 'liq-facts' }, headline(plan)), missing, noShock ? callout('warning', `${noShock.charAt(0).toUpperCase()}${noShock.slice(1)}.`) : null, chart(plan), plan.base ? mutedText('Saldo sob as suas premissas. Não é previsão de caixa, um saldo negativo não prova necessidade de captação e limite contratado não é caixa.') : null,
           plan.base?.margin ? mutedText(`Folga das entradas: quanto a entrada por mês pode cair, igual em todos os meses, antes de o caixa ficar abaixo ${plan.minimum_cash === null ? 'de zero' : 'do mínimo'}. O resto do plano não muda.`) : null].filter(Boolean) }),
       structureCard(ctx, plan), tightCard(plan),
       // Juntas, a perda vem primeiro: é ela que as propostas respondem.
       ...(plan.loss?.institutions.length ? [lossCard(ctx, plan), fundingCard(ctx, plan)] : [fundingCard(ctx, plan), lossCard(ctx, plan)]),
-      card({ className: 'liq-card', headingLevel: 3, title: 'Mês a mês', body: [narrow ? el('details', { class: 'eco-details liq-months' }, [el('summary', { text: `Ver os ${plan.months.length} meses ${studied}` }), months]) : months, actions, details] }),
+      card({ className: 'liq-card', headingLevel: 2, title: 'Mês a mês', body: [narrow ? el('details', { class: 'eco-details liq-months' }, [el('summary', { text: `Ver os ${plan.months.length} meses ${studied}` }), months]) : months, actions, details] }),
       plan.base && canWrite() ? el('section', { class: 'card liq-save', 'aria-label': 'Guardar o plano' }, saveRow('liquidity', [{ tool: 'project_liquidity_position', args }], s)) : null
     ].filter(Boolean);
   }
