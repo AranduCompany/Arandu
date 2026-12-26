@@ -18,16 +18,16 @@ const PREVIEW = { api_version: 'financial-fee-import-v1', fingerprint: 'fp-1', f
     { line: 4, state: 'conflicting', existing_id: 'o4', values: { service: 'TED', currency: 'BRL', period_start: '2026-09-01', period_end: '2026-09-30', observed_amount: '13.00' }, errors: [] }
   ] };
 
-async function setup(page, { role = 'admin', confirm = () => ({ status: 200, body: { ok: true, rows: [{ line: 1, id: 'n1', state: 'imported' }, { line: 2, id: 'o2', state: 'ignored' }], imported: 1, ignored: 1, replayed: false } }), integrations = [], erpPreview = null } = {}) {
+async function setup(page, { role = 'admin', entities = [], contracts = [CONTRACT], confirm = () => ({ status: 200, body: { ok: true, rows: [{ line: 1, id: 'n1', state: 'imported' }, { line: 2, id: 'o2', state: 'ignored' }], imported: 1, ignored: 1, replayed: false } }), integrations = [], erpPreview = null } = {}) {
   const calls = [];
   await page.route('**/api/finance/**', async (route) => {
     const req = route.request(); const u = new URL(req.url()); const path = u.pathname.replace('/api/finance/', '');
     const json = (v, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(v) });
     if (req.method() !== 'GET') calls.push({ path, body: JSON.parse(req.postData() || '{}') });
     if (path === 'organizations') return json({ ok: true, rows: [{ id: ORG, kind: 'BUYER', legal_name: 'Grupo Vitta' }] });
-    if (path === 'overview') return json({ ok: true, organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo Vitta' }, profile: [], providers: [], contracts: [CONTRACT], rfqs: [], tasks: [] });
+    if (path === 'overview') return json({ ok: true, organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo Vitta' }, profile: [], providers: [], contracts, rfqs: [], tasks: [] });
     if (path === 'members') return json({ ok: true, rows: [{ user_id: 'u1', role, display_name: 'Paula' }], viewer_id: 'u1' });
-    if (path === 'entities') return json({ ok: true, rows: [], scope: 'group', can_admin: role === 'admin' });
+    if (path === 'entities') return json({ ok: true, rows: entities, scope: 'group', can_admin: role === 'admin' });
     if (path === 'fees') return json({ ok: true, rows: [], columns: [], forms: [], filters: {} });
     if (path === 'fee-imports/preview') return json({ ok: true, preview: PREVIEW });
     if (path === 'fee-imports/confirm') { const o = confirm(calls.at(-1).body); return json(o.body, o.status); }
@@ -193,4 +193,16 @@ test('ERP Hub: prévia real (simulada) separa revisão de importação e confirm
   await expect(prev).toContainText('1 lançamento importado');
   await expect(prev.getByRole('link', { name: 'Abrir contrato' })).toHaveAttribute('href', new RegExp(`contract-${C1}`));
   expect(calls.find((c) => c.path === 'erp-fees/confirm').body).toMatchObject({ integration_id: INT, selected_lines: [1], preview_fingerprint: 'erp-fp', confirmation: true });
+});
+
+test('importar tarifas: contratos de mesmo nome aparecem separados pela empresa de cada um', async ({ page }) => {
+  const entity = (id, legal_name) => ({ id, kind: 'legal_entity', parent_id: null, legal_name, short_name: null, status: 'active' });
+  const [FOODS, LOG, C2] = ['e1', 'e2', 'c2'].map((tail) => `00000000-0000-4000-8000-0000000000${tail}`);
+  await setup(page, { entities: [entity(FOODS, 'Vitta Foods'), entity(LOG, 'Vitta Logística')], contracts: [{ ...CONTRACT, legal_entity_id: FOODS }, { ...CONTRACT, id: C2, legal_entity_id: LOG }] });
+  await page.goto('/finance/fees.html');
+  await page.locator('#fee-import-trigger').click();
+  const select = page.getByRole('dialog', { name: 'Importar tarifas cobradas' }).getByLabel(/^Contrato das tarifas/);
+  await expect(select.locator('optgroup')).toHaveCount(2);
+  expect(await select.locator('optgroup').evaluateAll((groups) => groups.map((group) => [group.label, [...group.children].map((option) => option.value)]))).toEqual([['Vitta Foods', [C1]], ['Vitta Logística', [C2]]]);
+  await expect(select).toHaveValue('');
 });
