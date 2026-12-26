@@ -328,9 +328,11 @@ const alternatives = (args, declared = DECLARED) => call('POST', 'economic-scena
 
 test('operações: diz quais aceitam alternativas e o que falta nas outras, sem inventar estrutura', async () => {
   const out = await call('GET', 'economic-scenarios/operations');
-  assert.deepEqual(out.operations.map((row) => [row.facility_id, row.status, row.structure]), [[h.FAC_CDI, 'schedule_missing', null], [h.FAC_CDI2, 'schedule_missing', null]], 'sem cronograma no contrato, ordem pelo saldo');
+  assert.deepEqual(out.operations.map((row) => [row.facility_id, row.status, row.structure]), [[h.FAC_CDI, 'schedule_missing', null], [h.FAC_CDI2, 'schedule_missing', null], [h.FAC_PRE, 'rate_missing', null]], 'sem cronograma no contrato, ordem pelo saldo; a prefixada está sem taxa');
   assert.equal(out.operations[0].outstanding, '2500000.00');
-  assert.equal(out.other_indexers, 1, 'a prefixada fica fora, mas é contada');
+  assert.equal(out.other_indexers, 0);
+  h.state.facilities.find((row) => row.id === h.FAC_PRE).currency = 'USD';
+  assert.equal((await call('GET', 'economic-scenarios/operations')).other_indexers, 1, 'em outra moeda fica fora, mas é contada');
   h.state.versions[0].terms = { ...h.TERMS, spread_pct_year: null };
   assert.equal((await call('GET', 'economic-scenarios/operations')).operations.find((row) => row.facility_id === h.FAC_CDI).status, 'incomplete');
 });
@@ -364,7 +366,7 @@ test('alternativas: recusa em texto de tela, e entrada fora do contrato antes do
   assert.equal(same.reason, 'alternative_without_change');
   assert.match(same.reason_text, /“A”: não muda nada/);
   assert.equal((await alternatives(one({ term_months: 36 }), {})).reason, 'schedule_unavailable');
-  assert.equal((await alternatives({ ...one({ term_months: 36 }), facility_id: h.FAC_PRE })).reason, 'operation_not_calculable');
+  assert.equal((await alternatives({ ...one({ term_months: 36 }), facility_id: h.FAC_PRE })).reason, 'index_mismatch', 'CDI não entra em prefixada');
   assert.equal((await alternatives({ ...one({ term_months: 36 }), facility_id: '00000000-0000-4000-8000-00000000dead' })).reason, 'operation_not_found');
   await assert.rejects(alternatives({ facility_id: h.FAC_CDI, alternatives: [{ label: 'A', term_months: 36 }] }), (e) => e.status === 400, 'o custo é obrigatório, inclusive zero');
   await assert.rejects(alternatives(one({ spread_pct_year: '-1' })), (e) => e.status === 400);
@@ -397,7 +399,7 @@ test('operações em IPCA: entram na lista com a estrutura do contrato, ou dizem
   const { row, other } = await listed();
   assert.deepEqual([row.indexer, row.status, row.outstanding, row.structure.system, row.structure.rate], ['ipca', 'available', '1200000.00', 'sac', { kind: 'ipca', spread_pct_year: '6' }]);
   assert.ok(row.structure.term_months >= 22 && row.structure.term_months <= 23);
-  assert.equal(other, 1, 'só a prefixada fica fora');
+  assert.equal(other, 0);
   h.state.versions.at(-1).terms.ipca_lag_months = null;
   assert.deepEqual([(await listed()).row.status, (await listed()).row.structure], ['incomplete', null]);
 });
@@ -441,4 +443,53 @@ test('alternativas em IPCA no agente: IPCA e juros que a pessoa não escreveu n�
   assert.equal(out.coverage, 'calculated');
   assert.ok(out.blocks.some((block) => block.type === 'table' && block.rows.some((row) => row.effect === 'Juros, correção e custo até o fim')));
   assert.doesNotMatch(JSON.stringify(out.blocks), /CDI|melhor|recomenda-se/);
+});
+
+// Prefixada: taxa e parcelas do cadastro, contagem de dias da pessoa.
+function fixedStore({ months = 10, principal = '50000.00' } = {}) {
+  Object.assign(h.state.facilities.find((row) => row.id === h.FAC_PRE), { rate_pct_year: '15.0000', amortization: 'sac', starts_on: '2025-01-15', schedule_version: 1 });
+  const at = (offset) => { const d = new Date(`${h.TODAY.slice(0, 7)}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + offset); return `${d.toISOString().slice(0, 7)}-15`; };
+  h.state.repayments = Array.from({ length: months }, (_, i) => ({ facility_id: h.FAC_PRE, organization_id: h.ORG, schedule_version: 1, due_on: at(i + 1), principal_amount: principal, recorded_at: '2026-10-01T09:00:00Z' }));
+  h.state.balances.push({ facility_id: h.FAC_PRE, organization_id: h.ORG, as_of: h.TODAY, recorded_at: `${h.TODAY}T00:00:01Z`, outstanding_amount: '500000.00' });
+}
+
+test('operação prefixada: entra com a taxa e as parcelas do registro; parcelas que não cobrem o saldo dizem isso', async () => {
+  fixedStore();
+  const listed = async () => (await call('GET', 'economic-scenarios/operations')).operations.find((row) => row.facility_id === h.FAC_PRE);
+  const row = await listed();
+  assert.deepEqual([row.indexer, row.status, row.outstanding, row.structure.system, row.structure.rate], ['pre', 'available', '500000.00', 'sac', { kind: 'fixed', annual_pct: '15' }]);
+  assert.equal(row.structure.term_months, 10);
+  h.state.repayments.pop();
+  assert.deepEqual([(await listed()).status, (await listed()).structure], ['schedule_short', null]);
+});
+
+test('alternativas em prefixada: exige a contagem de dias, não aceita índice e nada é gravado', async () => {
+  fixedStore();
+  const args = { facility_id: h.FAC_PRE, fixed_rate_basis: 'business_252', alternatives: [{ label: 'Taxa menor', fixed_rate_pct_year: '13.5', cost_brl: 2000 }, { label: 'Alongar', term_months: 24, cost_brl: 0 }] };
+  const out = await alternatives(args, {});
+  assert.deepEqual([out.status, out.persistence, out.model_used, h.state.writes], ['calculated', 'not_persisted', false, 0], out.reason_text);
+  const { data } = out;
+  assert.deepEqual([data.fixed_basis, data.schedule_basis, data.cdi, data.ipca, data.current.payments_count, data.alternatives[1].payments_count], ['business_252', 'registered', undefined, undefined, 10, 24]);
+  assert.ok(Number(data.alternatives[0].interest_brl) < Number(data.current.interest_brl) && Number(data.alternatives[1].interest_brl) > Number(data.current.interest_brl));
+  const { fixed_rate_basis: _basis, ...without } = args;
+  const asked = await alternatives(without, {});
+  assert.deepEqual([asked.reason, asked.data], ['basis_required', null]);
+  assert.match(asked.reason_text, /como o contrato conta os juros/);
+  assert.equal((await alternatives({ ...args, ipca_pct: '5' }, {})).reason, 'index_mismatch');
+  assert.equal((await alternatives({ facility_id: h.FAC_CDI, cdi_pct: '12', fixed_rate_basis: 'business_252', alternatives: [{ label: 'A', term_months: 36, cost_brl: 0 }] })).reason, 'basis_not_applicable');
+  assert.equal((await alternatives({ ...args, alternatives: [{ label: 'CDI', spread_pct_year: '2', cost_brl: 0 }] }, {})).reason, 'rate_invalid', 'trocar prefixada por CDI não é calculado');
+  h.state.repayments.pop();
+  assert.match((await alternatives(args, {})).reason_text, /não cobrem o saldo/);
+});
+
+test('alternativas em prefixada no agente: a contagem de dias precisa ter sido dita pela pessoa', async () => {
+  fixedStore();
+  const input = { facility_id: h.FAC_PRE, fixed_rate_basis: 'business_252', alternatives: [{ label: 'Taxa menor', fixed_rate_pct_year: '13.5', cost_brl: 0 }] };
+  const tool = (texts) => economicAgentTools({ token: 'user-jwt', organizationId: h.ORG, entityId: h.ENT, entityLabel: 'x', asOf: h.TODAY, declared: declaredContext({}), userTexts: texts }).compare_debt_alternatives;
+  const guessed = await tool(['E se o financiamento cair para 13,5% ao ano, sem custo?']).execute(input);
+  assert.equal(guessed.error, 'assumption_not_declared');
+  assert.match(guessed.coverage_gaps[0], /contagem de dias/);
+  const out = await tool(['E se o financiamento cair para 13,5% ao ano, sem custo? O contrato usa base 252.']).execute(input);
+  assert.equal(out.coverage, 'calculated');
+  assert.doesNotMatch(JSON.stringify(out.blocks), /CDI|IPCA|melhor/);
 });

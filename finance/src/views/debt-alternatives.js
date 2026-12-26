@@ -1,4 +1,4 @@
-// Alternativas de estrutura na página Cenários (ARA-51): uma operação em CDI ou em IPCA registrada, a estrutura de hoje e até três
+// Alternativas de estrutura na página Cenários (ARA-51): uma operação em reais registrada (CDI, IPCA ou prefixada), a estrutura de hoje e até três
 // mudanças informadas pela pessoa (amortizar, prazo, sistema, taxa). O servidor calcula tudo com o mesmo motor; a tela só
 // mostra lado a lado, sem ordenar, sem nota e sem indicar instituição. Calcular não grava.
 import { el, icon, formatDate, moneyIn, plural, textSpan } from '../core.js';
@@ -7,12 +7,16 @@ import { basisTag, renderBlock } from './economic-blocks.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { STRUCTURE_SYSTEMS, alternativeName, alternativeRequestHref, alternativeRows, alternativesBlocks, alternativesBoundary, alternativesFromForm, changeTexts, indexText, rateText, signedBrl,
   systemText } from '../../../lib/finance/debt-alternatives-copy.mjs';
+import { FIXED_BASIS_OPTIONS } from '../../../lib/finance/fixed-rate-interest.mjs';
+import { operationActionHref } from '../../../lib/finance/intent-actions.mjs';
 
 const MAX = 3;
 const months = (n) => plural(n, 'mês', 'meses');
 const callout = (tone, text) => el('p', { class: `callout callout-${tone} compact` }, [icon('info', { size: 14 }), textSpan(text)]);
 const STATUS = {
   schedule_missing: 'O contrato registrado não traz um cronograma mensal completo. Declare prazo, sistema e início desta operação na aba Juros (CDI) e volte aqui: a declaração vale para as duas abas.',
+  schedule_short: 'As parcelas registradas não cobrem o saldo desta operação na data de corte. Registre ou confira o cronograma para comparar estruturas.',
+  rate_missing: 'A taxa desta operação prefixada não está registrada. Complete a operação para comparar estruturas.',
   not_started: 'Esta operação ainda não começou na data de corte. Escolha uma data em que ela já esteja em andamento.',
   incomplete: 'Faltam termos do contrato ou um saldo válido para calcular esta operação. Complete o registro para comparar estruturas.'
 };
@@ -20,8 +24,12 @@ const RATE_FIELD = { fixed: ['Taxa prefixada (% a.a.)', 'Ex.: 14,5'], spread: ['
 // O que muda no formulário com o índice da operação. Trocar de índice não é calculado, então não é oferecido.
 const INDEX = {
   cdi: { rates: [['spread', 'Mudar o spread'], ['percentage', 'Mudar o percentual do CDI'], ['fixed', 'Trocar por prefixada']], level: 'cdi_pct', summary: 'CDI e valor presente (opcional)', label: 'CDI até o fim (% a.a.)', example: 'Ex.: 12,5', hint: 'Vazio usa o CDI observado na data de corte.' },
-  ipca: { rates: [['real', 'Mudar o spread'], ['fixed', 'Trocar por prefixada']], level: 'ipca_pct', summary: 'IPCA e valor presente (opcional)', label: 'IPCA até o fim (% em 12 meses)', example: 'Ex.: 4,5', hint: 'Vazio usa o acumulado dos últimos 12 meses publicados.' }
+  ipca: { rates: [['real', 'Mudar o spread'], ['fixed', 'Trocar por prefixada']], level: 'ipca_pct', summary: 'IPCA e valor presente (opcional)', label: 'IPCA até o fim (% em 12 meses)', example: 'Ex.: 4,5', hint: 'Vazio usa o acumulado dos últimos 12 meses publicados.' },
+  // Sem índice; a contagem de dias não tem campo no contrato e é declarada aqui.
+  pre: { rates: [['fixed', 'Mudar a taxa']], level: null, summary: 'Valor presente (opcional)' }
 };
+// O que falta no registro e onde se resolve.
+const FIX = { schedule_short: ['Registrar cronograma', 'registrar-cronograma'], rate_missing: ['Completar a operação', 'completar-operacao'] };
 
 /**
  * @param {object} ctx
@@ -86,27 +94,30 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
       add.hidden = cards.length >= MAX;
     }
     for (const row of values.rows?.length ? values.rows.slice(0, MAX) : [{}]) append(row);
-    const level = el('input', { class: 'input', name: `alternatives_${index}`, type: 'text', inputmode: 'decimal', autocomplete: 'off', value: values[own.level] ?? '', placeholder: own.example });
+    const basis = own.level ? null : el('select', { class: 'input', name: 'alternatives_basis' }, [['', 'Escolha como o contrato conta'], ...FIXED_BASIS_OPTIONS].map(([value, label]) => el('option', { value, text: label })));
+    if (basis) basis.value = values.fixed_rate_basis ?? '';
+    const level = own.level && el('input', { class: 'input', name: `alternatives_${index}`, type: 'text', inputmode: 'decimal', autocomplete: 'off', value: values[own.level] ?? '', placeholder: own.example });
     const discount = el('input', { class: 'input', name: 'alternatives_discount', type: 'text', inputmode: 'decimal', autocomplete: 'off', value: values.discount_rate_pct_year ?? '', placeholder: 'Ex.: 13' });
     const message = el('ul', { class: 'field-error alt-errors', role: 'alert', hidden: true });
     const node = el('form', { class: 'stack', novalidate: 'novalidate', 'aria-label': 'Alternativas de estrutura' }, [
+      basis ? field({ label: 'Como o contrato conta os juros', control: basis, required: true, className: 'alt-operation', hint: 'A taxa e as parcelas vêm do cadastro; a contagem de dias está no contrato.' }) : null,
       grid, add,
       el('details', { class: 'eco-details', ...(values[own.level] || values.discount_rate_pct_year ? { open: '' } : {}) }, [el('summary', { text: own.summary }), el('div', { class: 'impact-form-grid' }, [
-        field({ label: own.label, control: level, hint: own.hint }),
-        field({ label: 'Taxa de desconto (% a.a.)', control: discount, hint: 'Só para trazer os pagamentos a valor de hoje. É uma escolha sua.' })])]),
+        level ? field({ label: own.label, control: level, hint: own.hint }) : null,
+        field({ label: 'Taxa de desconto (% a.a.)', control: discount, hint: 'Só para trazer os pagamentos a valor de hoje. É uma escolha sua.' })].filter(Boolean))]),
       message, el('div', { class: 'form-actions' }, [button('Comparar com hoje', { variant: 'primary', type: 'submit', iconName: 'arrowRight' })])
-    ]);
+    ].filter(Boolean));
     onSubmit(node, async (event) => {
       event.preventDefault();
       const s = scope(), operation = chosen();
-      const built = alternativesFromForm({ rows: cards.map((card) => card.read()), [own.level]: level.value, discount_rate_pct_year: discount.value });
+      const built = alternativesFromForm({ rows: cards.map((card) => card.read()), ...(level ? { [own.level]: level.value } : { fixed_rate_basis: basis.value }), discount_rate_pct_year: discount.value });
       const errors = [...(s.ok ? [] : s.errors), ...(built.errors ?? [])];
       message.replaceChildren(...errors.map((text) => el('li', { text })));
       message.hidden = !errors.length;
       if (errors.length || !operation) return;
       await calculate({ facility_id: operation.facility_id, ...built.args }, operation, s);
     });
-    return { node, submit: () => node.querySelector('button[type=submit]'), read: () => ({ rows: cards.map((card) => card.read()), discount_rate_pct_year: discount.value }) };
+    return { node, submit: () => node.querySelector('button[type=submit]'), read: () => ({ rows: cards.map((card) => card.read()), discount_rate_pct_year: discount.value, ...(basis ? { fixed_rate_basis: basis.value } : {}) }) };
   }
   /** O formulário do índice da operação. Ao trocar de índice, o que vale nos dois continua; a taxa do outro índice sai. */
   function setForm(index, values = null) {
@@ -130,6 +141,7 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
       fact('Vencimento', row.maturity_on ? formatDate(row.maturity_on) : 'Não informado')
     ]), ...(ready(row) ? note ? [callout('info', note)] : [] : [callout('warning', STATUS[row.status]),
       row.status === 'schedule_missing' ? el('div', { class: 'form-actions' }, [button('Declarar o cronograma', { size: 'sm', onClick: declareSchedule })]) : null,
+      FIX[row.status] && ctx.can('edit_profile') ? el('div', { class: 'form-actions' }, [linkButton(FIX[row.status][0], ctx.href(operationActionHref(FIX[row.status][1], row.facility_id)), { size: 'sm' })]) : null,
       row.status === 'incomplete' ? el('div', { class: 'form-actions' }, [linkButton('Abrir a operação', ctx.href(`/finance/portfolio.html#facility-${row.facility_id}`), { size: 'sm' })]) : null].filter(Boolean)));
     formSlot.hidden = !ready(row);
     setForm(row.indexer);
@@ -211,9 +223,9 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
       if (mine !== reading) return;
       list = answer;
       if (!answer.operations.length) {
-        listSlot.replaceChildren(emptyState({ title: 'Nenhuma operação em CDI ou IPCA nesta entidade', iconName: 'layers', compact: true,
-          text: answer.other_indexers ? `${answer.other_indexers === 1 ? 'A única operação ativa usa' : `As ${answer.other_indexers} operações ativas usam`} outro indexador. Para comparar condições que você informar, use “Condições de crédito” em Vários fatores.`
-            : 'Quando houver uma operação ativa em CDI ou IPCA registrada, ela aparece aqui.' }));
+        listSlot.replaceChildren(emptyState({ title: 'Nenhuma operação em CDI, IPCA ou prefixada nesta entidade', iconName: 'layers', compact: true,
+          text: answer.other_indexers ? `${answer.other_indexers === 1 ? 'A única operação ativa usa' : `As ${answer.other_indexers} operações ativas usam`} outro indexador ou outra moeda. Para comparar condições que você informar, use “Condições de crédito” em Vários fatores.`
+            : 'Quando houver uma operação ativa em reais registrada, em CDI, IPCA ou prefixada, ela aparece aqui.' }));
         return;
       }
       const keep = wanted ?? select.value;
@@ -221,7 +233,7 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
       if (answer.operations.some((row) => row.facility_id === keep)) select.value = keep;
       wanted = null; pickPreferred();
       listSlot.replaceChildren(...[field({ label: 'Operação', control: select, className: 'alt-operation' }),
-        answer.other_indexers ? mutedText(`${plural(answer.other_indexers, 'operação ativa usa', 'operações ativas usam')} outro indexador e não ${answer.other_indexers === 1 ? 'entra' : 'entram'} aqui.`) : null, facts, formSlot].filter(Boolean));
+        answer.other_indexers ? mutedText(`${plural(answer.other_indexers, 'operação ativa usa', 'operações ativas usam')} outro indexador ou outra moeda e não ${answer.other_indexers === 1 ? 'entra' : 'entram'} aqui.`) : null, facts, formSlot].filter(Boolean));
       paintOperation();
     } catch (error) {
       if (mine === reading) { listKey = null; listSlot.replaceChildren(errorState({ title: 'Não foi possível ler as operações', error, onRetry: refresh })); }
@@ -241,13 +253,13 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
     async reopen(saved) {
       const values = saved.form.values;
       // Só a operação diz o índice; antes de lê-la, valem os campos que o cenário guardado usa.
-      setForm(values.ipca_pct || values.rows?.some((row) => row.rate_kind === 'real') ? 'ipca' : 'cdi', values);
+      setForm(values.fixed_rate_basis ? 'pre' : values.ipca_pct || values.rows?.some((row) => row.rate_kind === 'real') ? 'ipca' : 'cdi', values);
       note = `Hipóteses de “${saved.title}”, calculadas com corte em ${formatDate(saved.as_of)}. Compare para usar os registros da data de corte acima.`;
       wanted = values.facility_id; listKey = null;
       await refresh();
-      if (list && select.value !== values.facility_id) facts.prepend(callout('warning', 'A operação deste cenário não está mais entre as operações ativas em CDI ou IPCA. As hipóteses ficaram no formulário.'));
+      if (list && select.value !== values.facility_id) facts.prepend(callout('warning', 'A operação deste cenário não está mais entre as operações que dá para comparar. As hipóteses ficaram no formulário.'));
       form.submit()?.focus();
     },
-    node: el('div', { class: 'stack scenario-pane' }, [mutedText('Amortizar, mudar o prazo, o sistema ou a taxa de uma operação em CDI ou IPCA, contra a estrutura de hoje. O saldo e o cronograma vêm do registro; as condições são suas.'), listSlot, out])
+    node: el('div', { class: 'stack scenario-pane' }, [mutedText('Amortizar, mudar o prazo, o sistema ou a taxa de uma operação em reais, contra a estrutura de hoje. O saldo e o cronograma vêm do registro; as condições são suas.'), listSlot, out])
   };
 }

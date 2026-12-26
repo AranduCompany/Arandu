@@ -2,6 +2,7 @@ import {test,expect} from '@playwright/test';
 import {compareSaved,describeSaved} from '../../lib/finance/saved-scenarios.mjs';
 import {combinedSummary} from '../../lib/finance/economic-combined-scenario.mjs';
 import { projectDebtAlternatives, projectIpcaAlternatives } from '../../lib/finance/debt-alternatives.mjs';
+import { projectFixedAlternatives } from '../../lib/finance/debt-alternatives-fixed.mjs';
 import {liquidityPosition} from '../../lib/finance/liquidity-position.mjs';
 import { droppedInflow } from '../../lib/finance/liquidity-stress.mjs';
 import {fixedRateChannel} from '../../lib/finance/fixed-rate-interest.mjs';
@@ -1417,6 +1418,9 @@ const ipcaExposure={classification:'calculable_ipca',facility_id:FAC_IPCA,balanc
   contract:{balance:'1500000.00',firstPaymentCompetence:'2026-07',termMonths:30,system:'sac',spreadPctYear:'6',lagMonths:2,negativeAllowed:false}};
 const ipcaPublished=[{competence:'2026-05',value:'0.42',basis:'observed'}];
 const ipcaRow={facility_id:FAC_IPCA,indexer:'ipca',name:'Debênture IPCA',maturity_on:'2028-12-15',currency:'BRL',outstanding:'1500000.00',balance_as_of:'2026-06-30',status:'available',structure:{term_months:30,system:'sac',rate:{kind:'ipca',spread_pct_year:'6'}}};
+const FAC_FIXED='00000000-0000-4000-8000-0000000000f8';
+const fixedFlows=Array.from({length:18},(_,i)=>({due_on:new Date(Date.UTC(2026,6+i,20)).toISOString().slice(0,10),principal_cents:4000000}));
+const fixedRow={facility_id:FAC_FIXED,indexer:'pre',name:'Financiamento da frota',maturity_on:'2027-12-20',currency:'BRL',outstanding:'720000.00',balance_as_of:'2026-06-30',status:'available',structure:{term_months:18,system:'sac',rate:{kind:'fixed',annual_pct:'16.5'}}};
 async function alternativesSetup(page,{operations=operationRows,other_indexers=2,saved=[]}={}){
   const calls=await factorSetup(page,{answer:combinedAnswer});
   await page.route(/\/api\/finance\/economic-scenarios\/(operations|alternatives|saved)/,async route=>{
@@ -1427,6 +1431,12 @@ async function alternativesSetup(page,{operations=operationRows,other_indexers=2
     else if(path.endsWith('saved-changes'))body={until:'2026-06-30T15:00:00Z',changes:saved.map(({id})=>({id,since:'2026-05-29T12:00:00.000Z',unread:[],operations:[],covenants:[]}))};
     else{
       const {args}=request.postDataJSON();calls.push({path,body:request.postDataJSON()});
+      if(args.facility_id===FAC_FIXED){
+        const {ok:_ok,...values}=projectFixedAlternatives({facility:{currency:'BRL',rate_pct_year:'16.5000',amortization:'sac',starts_on:'2025-01-20'},item:{status:'available',outstanding:720000,as_of:'2026-06-30',cashflows:fixedFlows},
+          asOf:'2026-06-30',basis:args.fixed_rate_basis,alternatives:args.alternatives,discountPct:args.discount_rate_pct_year});
+        await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,status:'calculated',as_of:'2026-06-30',data:{operation:{facility_id:FAC_FIXED,name:'Financiamento da frota'},schedule_basis:'registered',...values}})});
+        return;
+      }
       if(args.facility_id===FAC_IPCA){
         const {ok:_ok,published_through,...values}=projectIpcaAlternatives({exposure:ipcaExposure,asOf:'2026-06-30',observations:ipcaPublished,annualIpcaPct:args.ipca_pct??'4.9',alternatives:args.alternatives,discountPct:args.discount_rate_pct_year});
         await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,status:'calculated',as_of:'2026-06-30',data:{operation:{facility_id:FAC_IPCA,name:'Debênture IPCA'},
@@ -1450,7 +1460,7 @@ test('alternativas: compara amortizar e alongar contra a estrutura de hoje, guar
   const panel=page.getByRole('tabpanel',{name:'Alternativas'});
   await expect(panel.getByLabel('Operação')).toHaveValue(FAC);
   await expect(panel.getByLabel('Hoje: Capital de giro CDI')).toContainText('CDI + 3% a.a.');
-  await expect(panel).toContainText('2 operações ativas usam outro indexador');
+  await expect(panel).toContainText('2 operações ativas usam outro indexador ou outra moeda');
   const first=panel.getByRole('group',{name:'Alternativa 1'});
   await first.getByLabel('Amortizar agora (R$)').fill('500.000,00');
   await panel.getByRole('button',{name:'Comparar com hoje'}).click();
@@ -1565,6 +1575,44 @@ test('alternativas em IPCA: cenário guardado volta com o IPCA e o spread; opera
   await expect(panel.getByRole('button',{name:'Comparar com hoje'})).toBeHidden();
 });
 
+test('alternativas em prefixada: a contagem de dias é da pessoa, não há índice, e o que falta no registro leva à operação',async({page},info)=>{
+  const calls=await alternativesSetup(page,{operations:[fixedRow,{...fixedRow,facility_id:FAC2,name:'Máquinas',status:'schedule_short',structure:null}],other_indexers:1});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&operacao=${FAC_FIXED}`);
+  const panel=page.getByRole('tabpanel',{name:'Alternativas'});
+  await expect(panel.getByLabel('Hoje: Financiamento da frota')).toContainText('16,5% a.a. prefixada');
+  await expect(panel).toContainText('1 operação ativa usa outro indexador ou outra moeda e não entra aqui.');
+  const first=panel.getByRole('group',{name:'Alternativa 1'});
+  await expect(first.getByLabel('Taxa',{exact:true}).locator('option')).toHaveText(['Manter como está','Mudar a taxa']);
+  await first.getByLabel(/Prazo a partir de hoje/).fill('36');
+  await first.getByLabel(/Custo da mudança/).fill('0');
+  await panel.getByRole('button',{name:'Comparar com hoje'}).click();
+  await expect(panel.getByRole('alert')).toContainText('Escolha como o contrato conta os juros');
+  expect(calls,'sem a contagem de dias nada é calculado').toHaveLength(0);
+  await panel.getByLabel('Como o contrato conta os juros').selectOption({label:'Dias úteis, base 252'});
+  await panel.getByRole('button',{name:'Adicionar alternativa'}).click();
+  const second=panel.getByRole('group',{name:'Alternativa 2'});
+  await second.getByLabel('Taxa',{exact:true}).selectOption('fixed');
+  await second.getByLabel('Taxa prefixada (% a.a.)').fill('14');
+  await second.getByLabel(/Custo da mudança/).fill('4.000');
+  await panel.getByRole('button',{name:'Comparar com hoje'}).click();
+  const out=page.getByTestId('alternatives-result');
+  await expect(out).toContainText('juros em dias úteis, base 252, contagem informada por você');
+  expect(calls.at(-1).body.args).toEqual({facility_id:FAC_FIXED,fixed_rate_basis:'business_252',alternatives:[{label:'36 meses',term_months:36,cost_brl:0},{label:'Prefixada',fixed_rate_pct_year:'14',cost_brl:4000}]});
+  await expect(out).toContainText('Os juros são pagos junto com cada parcela de principal. Novo prazo ou sistema refaz as parcelas uma vez por mês');
+  if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/alternativas-pre-${info.project.name}.png`});
+  const text=await out.innerText();
+  expect(text).not.toMatch(/CDI|IPCA|melhor|vencedor|null|undefined|business_252|registered/);expect(text).not.toMatch(UUID);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+  // Trocar de operação e voltar mantém o que a pessoa escreveu, inclusive a contagem de dias.
+  await panel.getByLabel('Operação').selectOption(FAC2);
+  await expect(panel).toContainText('As parcelas registradas não cobrem o saldo desta operação');
+  await expect(panel.getByRole('button',{name:'Comparar com hoje'})).toBeHidden();
+  await expect(panel.getByRole('link',{name:'Registrar cronograma'})).toHaveAttribute('href',`/finance/portfolio.html?acao=registrar-cronograma#facility-${FAC2}`);
+  await panel.getByLabel('Operação').selectOption(FAC_FIXED);
+  await expect(panel.getByLabel('Como o contrato conta os juros')).toHaveValue('business_252');
+  await expect(first.getByLabel(/Prazo a partir de hoje/)).toHaveValue('36');
+});
+
 test('alternativas: operação sem cronograma diz o que falta e leva à declaração; entidade sem CDI explica',async({page})=>{
   const calls=await alternativesSetup(page);
   await page.goto(`/finance/economic-impact.html?entidade=${ENT}#alternativas`);
@@ -1578,7 +1626,7 @@ test('alternativas: operação sem cronograma diz o que falta e leva à declara�
   await page.unrouteAll({behavior:'wait'});
   await alternativesSetup(page,{operations:[],other_indexers:1});
   await page.goto('about:blank');await page.goto(`/finance/economic-impact.html?entidade=${ENT}#alternativas`);
-  await expect(page.getByRole('tabpanel',{name:'Alternativas'})).toContainText('A única operação ativa usa outro indexador');
+  await expect(page.getByRole('tabpanel',{name:'Alternativas'})).toContainText('A única operação ativa usa outro indexador ou outra moeda');
 });
 
 test('alternativas: cenário guardado volta ao formulário na aba certa, sem calcular sozinho',async({page})=>{
