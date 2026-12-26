@@ -1,15 +1,18 @@
 // Fila de resolução na Central (ARA-51): uma lista do que precisa de alguém, com o próximo passo na linha e o contexto
 // inteiro num painel ao lado. A montagem e a ordem vêm de lib/finance/resolution-queue.mjs; aqui só se desenha. Decidir,
 // executar e registrar continuam nas telas de cada coisa, onde o servidor confere papel, segregação e estado.
-import { el, icon, formatDate, formatDateTime, plural, textSpan, moneyIn } from '../core.js';
+import { cutoffToday, el, icon, formatDate, formatDateTime, plural, textSpan, moneyIn } from '../core.js';
 import { button, card, linkButton, loading, mutedText, tag } from '../ui.js';
 import { RESOLUTION_GROUPS } from '../../../lib/finance/resolution-queue.mjs';
+import { ORDER_NOTE, orderQueue, QUEUE_ORDERS } from '../../../lib/finance/resolution-order.mjs';
 import { recordAttrs, recordRefAttrs } from '../../../lib/finance/record-links.mjs';
 import { attemptsNote } from '../../../lib/finance/economic-event-disposition.mjs';
 import { missionStateTone, missionHref } from '../../../lib/finance/mission-state.mjs';
 import { assignForm, contextBody, contextPanel, operationFacts, operationLinks, taskLine } from './context-panel.js';
 
 const PAGE = 8;
+// Vale enquanto a página está aberta: a fila é refeita a cada ação, e a ordem escolhida não pode se perder com ela.
+let order = 'urgency';
 const moment = (value) => (String(value).length === 10 ? formatDate(value) : formatDateTime(value));
 const pct = (v) => `${String(v).replace(/(\.\d{2})\d*$/, '$1').replace('.', ',')}%`;
 // Variação leva sinal; valor de uma proposta (`plain`) não.
@@ -24,8 +27,8 @@ function summary(item) {
   return item.gaps.length ? item.gaps.join(' ') : item.what;
 }
 
-function figureNode(item) {
-  const f = item.figures[0];
+function figureNode(item, own = null) {
+  const f = item.figures[0] ?? (item.value ? null : own);
   if (f) return el('div', { class: 'res-figure' }, [el('strong', { text: signed(f) }), soft(`${f.label}${f.horizon_months ? ` em ${f.horizon_months} meses` : ''}`)]);
   if (item.value) return el('div', { class: 'res-figure' }, [el('strong', { text: item.value }), soft(item.basis)]);
   return null;
@@ -97,7 +100,7 @@ function titleNode(ctx, item, options) {
   return el('button', { type: 'button', class: 'res-title', text: item.title, 'aria-haspopup': 'dialog', onclick: () => (item.approval ? options.openApproval(item) : openResolutionItem(ctx, item, options)) });
 }
 
-function row(ctx, item, options) {
+function row(ctx, item, options, own = null) {
   const { entityLabel, primary, showEntity } = options;
   const meta = [showEntity ? entityLabel(item.entity_id) : null, item.when ? `${item.when.label} ${moment(item.when.at)}` : null, item.who].filter(Boolean).join(' · ');
   return el('li', { class: `res-item tone-${item.status.tone}`, 'data-testid': 'center-item', 'data-group': item.group, 'data-kind': item.kind, 'data-key': item.key }, [
@@ -106,7 +109,7 @@ function row(ctx, item, options) {
       el('p', { class: 'res-what', text: summary(item) }),
       meta ? el('p', { class: 'res-meta', text: meta }) : null
     ].filter(Boolean)),
-    figureNode(item),
+    figureNode(item, own),
     el('div', { class: 'res-action' }, [primary(item, { size: 'sm' })].filter(Boolean))
   ].filter(Boolean));
 }
@@ -124,6 +127,11 @@ export function resolutionQueueCard(ctx, queue, { entity, facilities, entityLabe
     .map(([key, label]) => { const count = el('span', { class: 'chip-count' }); return { key, count, node: el('button', { type: 'button', class: 'chip', onclick: () => { filter = key; shown = PAGE; draw(); } }, [textSpan(label), ' ', count]) }; });
   const scopeToggle = queue.other_entities ? el('label', { class: 'res-scope' }, [el('input', { type: 'checkbox', onchange: (event) => { onlyEntity = event.target.checked; shown = PAGE; draw(); } }), textSpan('Só esta entidade')]) : null;
   const options = { facilities, entityLabel, primary, openApproval, onChanged, showEntity: Boolean(queue.other_entities) };
+  const count = `${plural(queue.items.length, 'item', 'itens')} nos registros${queue.other_entities ? `, ${queue.other_entities} fora desta entidade` : ''}.`;
+  let head = null;
+  const subtitle = () => (queue.items.length ? `${count} ${ORDER_NOTE[order]}` : null);
+  const sorter = el('label', { class: 'res-order' }, [textSpan('Ordenar por'), el('select', { class: 'input', name: 'ordem_da_fila', onchange: (event) => { order = event.target.value; shown = PAGE; draw(); } },
+    QUEUE_ORDERS.map(({ key, label }) => el('option', { value: key, selected: key === order, text: label })))]);
   function draw() {
     const scoped = inScope();
     for (const chip of chips) {
@@ -131,7 +139,13 @@ export function resolutionQueueCard(ctx, queue, { entity, facilities, entityLabe
       chip.count.textContent = String(scoped.filter((i) => !chip.key || i.group === chip.key).length);
     }
     const rows = scoped.filter((i) => !filter || i.group === filter);
-    list.replaceChildren(...rows.slice(0, shown).map((item) => row(ctx, item, options)));
+    let left = shown;
+    list.replaceChildren(...orderQueue(rows, order, { facilities, today: cutoffToday() }).flatMap((block) => {
+      const visible = block.rows.slice(0, Math.max(0, left));
+      left -= visible.length;
+      return visible.length ? [block.label ? el('li', { class: 'res-block', 'data-block': block.key }, [el('h3', { text: block.label }), block.note ? soft(block.note) : null].filter(Boolean)) : null, ...visible.map(({ item, figure }) => row(ctx, item, options, figure))].filter(Boolean) : [];
+    }));
+    if (head) head.textContent = subtitle();
     const rest = rows.length - shown;
     more.hidden = rest <= 0;
     if (rest > 0) more.querySelector('.btn-label').textContent = `Ver mais ${rest}`;
@@ -142,13 +156,13 @@ export function resolutionQueueCard(ctx, queue, { entity, facilities, entityLabe
   draw();
   const next = queue.scheduled ? `Próxima reavaliação prevista para ${formatDate(queue.scheduled.on)} em ${entityLabel(queue.scheduled.legal_entity_id).replace(/\.$/, '')}.` : null;
   const running = queue.running ? `${plural(queue.running, 'missão está sendo executada', 'missões estão sendo executadas')} agora.` : null;
-  const subtitle = queue.items.length ? `${plural(queue.items.length, 'item', 'itens')} nos registros${queue.other_entities ? `, ${queue.other_entities} fora desta entidade` : ''}. O que está parado ou vencendo vem primeiro.` : null;
-  const node = card({ title: 'Para resolver', subtitle, headingLevel: 2, className: 'eco-queue', flush: true, body: [
-    queue.items.length > 1 ? el('div', { class: 'res-filters' }, [el('div', { class: 'chips', role: 'group', 'aria-label': 'Filtrar por tipo de ação' }, chips.map((c) => c.node)), scopeToggle].filter(Boolean)) : null,
+  const node = card({ title: 'Para resolver', subtitle: subtitle(), headingLevel: 2, className: 'eco-queue', flush: true, body: [
+    queue.items.length > 1 ? el('div', { class: 'res-filters' }, [el('div', { class: 'chips', role: 'group', 'aria-label': 'Filtrar por tipo de ação' }, chips.map((c) => c.node)), el('div', { class: 'res-view' }, [scopeToggle, sorter].filter(Boolean))]) : null,
     list, empty, el('div', { class: 'res-foot' }, [more]),
     next || running ? el('p', { class: 'res-note muted small', text: [running, next].filter(Boolean).join(' ') }) : null,
     queue.unread.length ? el('div', { class: 'callout callout-warning compact', 'data-testid': 'center-unread' }, [icon('alert', { size: 14 }), el('div', {}, queue.unread.map((text) => el('p', { text })))]) : null
   ].filter(Boolean) });
+  head = node.querySelector('.card-subtitle');
   // A situação no topo leva à mesma fila, já filtrada; o foco vai junto para quem usa teclado.
   node.showGroup = (key) => {
     const chip = chips.find((c) => c.key === key && c.node.isConnected);

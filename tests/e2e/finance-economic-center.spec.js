@@ -1174,6 +1174,34 @@ test('Central: o que mudou separa dívida nova de dado novo e abre a comparaçã
   expect(await rail.innerText()).not.toMatch(/\d{4}-\d{2}-\d{2}/);
 });
 
+// ARA-58: a pessoa escolhe a ordem. Valor só se compara dentro de um bloco de mesma natureza e moeda.
+test('Central: fila por valor e por prazo separa o que não se compara e diz o que falta',async({page})=>{
+  const base=debtStructure(),gap=(facility_id,operation)=>({facility_id,operation,reason:'nenhum contrato vinculado'}),FROTA='00000000-0000-4000-8000-0000000000f9',DOLAR='00000000-0000-4000-8000-0000000000fa';
+  const like=(facility_id,operation,currency,outstanding)=>({...base.structure.operations[0],facility_id,operation,currency,outstanding});
+  base.structure.operations.push(like(FROTA,'Financiamento de frota','BRL','980000.00'),like(DOLAR,'Linha em dólar','USD','500000.00'));
+  base.structure.coverage=[{id:'contract',label:'Contrato vinculado',covered:0,total:4,missing_total:3,missing:[gap(FROTA,'Financiamento de frota'),gap(DOLAR,'Linha em dólar'),gap(OPERATION,'Capital de giro Alfa')]}];
+  await setup(page,{structure:base,briefingData:{...briefing,pending_decisions:[{...briefing.pending_decisions[0],legal_entity_id:ENT,entity_scope:'entity',proposed_at:new Date().toISOString()}]}});
+  await open(page);
+  const queue=page.locator('.eco-queue'),order=queue.getByLabel('Ordenar por'),blocks=queue.locator('.res-block h3');
+  await expect(blocks).toHaveCount(0);
+  await order.selectOption('amount');
+  await expect(blocks).toHaveText([/Saldo das operações envolvidas \(R\$\)/,/Saldo das operações envolvidas \(US\$\)/,'Sem valor para comparar']);
+  await expect(queue.locator('.card-subtitle')).toContainText('Blocos medem coisas diferentes e não se comparam.');
+  const items=page.getByTestId('center-item');
+  await expect(items.nth(0)).toContainText('Capital de giro Alfa');await expect(items.nth(0)).toContainText(/R\$\s9\.000\.000,00/);await expect(items.nth(0)).toContainText('saldo da operação');
+  await expect(items.nth(1)).toContainText('Financiamento de frota');
+  await expect(items.nth(2)).toContainText(/US\$\s500\.000,00/);
+  await order.selectOption('deadline');
+  await expect(blocks.last()).toHaveText('Sem prazo registrado');
+  await expect(queue).toContainText('Não ter prazo registrado não quer dizer que possa esperar.');
+  // O filtro continua valendo dentro da ordem escolhida.
+  await queue.getByRole('button',{name:/^Decidir/}).click();
+  for(const item of await items.all())await expect(item).toHaveAttribute('data-group','decide');
+  await order.selectOption('urgency');
+  await expect(blocks).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
 test('Central: sem a comparação da dívida, diz que não leu em vez de dizer que nada mudou',async({page})=>{
   await setup(page,{structure:debtStructure()});
   await open(page);
