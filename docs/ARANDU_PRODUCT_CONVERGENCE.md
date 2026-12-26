@@ -82,7 +82,7 @@ Nada aqui é prontidão de produção ou validação com cliente.
 | Opportunity Engine (sinais por regra) | ENABLER | Investigações | Origem de investigações | Código+CI | Página com o mesmo nome do menu, "Sinais da empresa" (fatia 9); sinal de covenant, vencimento, repricing, concentração e tarifa prepara a investigação do tema | `finance-opportunities.spec.js`, `scripts/test-finance-opportunities.mjs` |
 | Document Intelligence (documentos e fatos) | ENABLER | Dados e governança | Fatos verificáveis para o twin | Código+CI | Fato confirmado que difere dos termos aparece no contrato, ao lado da exposição (`GET contract-operations`) | `finance-extractions.spec.js`, `finance-contract-operations.spec.js` |
 | Primeiros passos econômicos | ENABLER | Central | Leva uma empresa nova até a primeira leitura com dado suficiente | Código+CI (fatia 7) | Passos comprovados pelo servidor (operação, termos em CDI, monitor, investigação); o painel por objetivo do Painel continua com os objetivos de contratação | `tests/unit/portfolio/economic-first-steps.test.mjs`, `finance-cfo-journey.spec.js` |
-| Importação de dívidas por planilha | ENABLER | Digital Twin (Carteira) | Primeira carteira e saldos do mês sem digitar operação por operação | Código+CI | CSV/XLSX com prévia por linha; grava pelas funções do registro manual e não altera operação existente. Contrato e instituição são a chave contra duplicidade | `tests/unit/portfolio/facility-import.test.mjs`, `finance-facility-import.spec.js` |
+| Importação de dívidas por planilha | ENABLER | Digital Twin (Carteira) | Primeira carteira e saldos do mês sem digitar operação por operação | Código+CI | CSV/XLSX com prévia por linha; grava pelas funções do registro manual e não altera operação existente. Contrato e instituição são a chave contra duplicidade. Lê o arquivo como sai do Excel, do banco ou do ERP (codificação antiga, título acima do cabeçalho, coluna vazia, outro separador, "CDI + 2,5% a.a." na mesma célula) e diz o que ajustou; traço e célula com fórmula são recusados na linha, nunca lidos como zero. Cronogramas e pagamentos usam o mesmo leitor (`lib/finance/sheet-reading.mjs`) | `tests/unit/portfolio/facility-import.test.mjs`, `sheet-reading.test.mjs`, `finance-facility-import.spec.js` |
 | Financial Passport | ENABLER | Dados e governança | Perfil e cobertura de dados | Código+CI; Demo hospedada | Cobertura no onboarding (fatia 7) | `finance-passport.spec.js`, `scripts/test-finance-passport.mjs` |
 | Aprovações | GOVERNANCE | Missões | Autorizar | Código+CI; Demo hospedada (escrita) | Distinguir aprovação de missão e de contratação na fila | `demo-journeys.spec.js`, `scripts/test-approval-next-action.mjs` |
 | Tarefas | EXECUTION | Missões | Executar etapa interna | Código+CI; Demo hospedada (escrita) | Mostrar missão de origem | `demo-entry-journeys.spec.js` |
@@ -181,8 +181,10 @@ produziu. Usa os limites de `mission-outcome-v2` (PR 534) e a comparação de di
 
 - Âncora: aprovação (serviço da dívida, a mesma de `comparisonWindows`) ou conclusão da revisão (divergência).
 - Marcos: 30, 60, 90 e 180 dias. O primeiro é o mínimo da comparação e o último, o máximo.
-- Serviço da dívida: a leitura é refeita a cada abertura e nada é gravado; a agenda só diz o marco atingido e o
-  próximo.
+- Serviço da dívida: a leitura é refeita a cada abertura e nada é gravado; a agenda diz o marco atingido e o
+  próximo. Como não há observação que encerre um marco, ele não fica "devido": durante 14 dias a missão volta à fila
+  como "Já dá para comparar" (Missões, Central e agente) e depois o aviso some. Ele diz o que a missão compara em cada
+  indicador e que a diferença não prova efeito.
 - Divergência: um marco vencido sem observação registrada desde a data dele fica "devido", com chave de
   idempotência estável (missão, contrato e marco).
 - Evidência nova: pagamento, estorno, conferência ou cronograma das mesmas competências, gravado depois da leitura de

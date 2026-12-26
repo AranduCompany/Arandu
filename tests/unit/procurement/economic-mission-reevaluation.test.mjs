@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reevaluationSchedule, reevaluationText, REEVALUATION_CONTRACT, CHECKPOINT_DAYS } from '../../../lib/finance/economic-mission-reevaluation.mjs';
+import { reachedText, reevaluationSchedule, reevaluationText, REEVALUATION_CONTRACT, CHECKPOINT_DAYS } from '../../../lib/finance/economic-mission-reevaluation.mjs';
 import { MIN_DAYS, MAX_DAYS, OUTCOME_METHODOLOGY } from '../../../lib/finance/economic-mission-outcome.mjs';
 import { DIVERGENCE_FOLLOWUP_METHODOLOGY } from '../../../lib/finance/economic-divergence-followup.mjs';
 
@@ -28,6 +28,15 @@ test('serviço da dívida: âncora na aprovação, leitura refeita a cada abertu
   assert.equal(reevaluationText(mid), 'Marco de 60 dias da aprovação atingido em 30/11/2026; a leitura acima é refeita a cada abertura. Próximo marco em 30/12/2026.');
   const end = reevaluationSchedule({ mission: debt(), today: '2027-06-01' });
   assert.equal(end.closed, true);
+  // O marco recém-atingido vira aviso por 14 dias; depois some sozinho, porque não há observação a gravar que o encerre.
+  const reached = (today, over) => reevaluationSchedule({ mission: debt(over), today }).reached;
+  assert.deepEqual([reached('2026-10-30'), reached('2026-10-31')?.days, reached('2026-11-13')?.days, reached('2026-11-14'), reached('2026-11-30')?.days], [null, 30, 30, null, 60]);
+  assert.equal(reevaluationSchedule({ mission: divergence(), today: '2026-10-31' }).reached, null, 'divergência tem marco devido, não aviso');
+  const ready = reevaluationSchedule({ mission: debt(), today: '2026-11-02' });
+  assert.match(reachedText(ready, 'cdi'), /^30 dias da aprovação completados em 31\/10\/2026\. .*juros pagos antes e depois.*não prova efeito/);
+  assert.match(reachedText(ready, 'fx'), /cotação suposta com a publicada/);
+  assert.doesNotMatch(reachedText(ready, 'fx'), /juros/);
+  assert.equal(reachedText(before, 'cdi'), null);
   assert.match(reevaluationText(end), /^Acompanhamento automático encerrado: 180 dias da aprovação\./);
 });
 

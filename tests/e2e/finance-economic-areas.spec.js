@@ -368,6 +368,28 @@ test('Missões: aprovação vencida não oferece execução, só o encerramento'
   await expect(mission).toContainText('O prazo da aprovação passou sem execução e nada foi feito.');
 });
 
+test('Missões: quando o prazo de comparação se completa, a missão de juros volta à fila sem ser dada como devida', async ({ page }) => {
+  await setup(page);
+  const ago = (days) => new Date(Date.now() - days * 86400000).toISOString();
+  const done = { ...PROPOSED, kind: 'debt_service_review', state: 'completed', version: 4, decided_by: ANALYST, decided_at: ago(32), closed_at: ago(32), task_id: FAC(8), evidence: { task_id: FAC(8) } };
+  await page.route('**/api/finance/economic-missions?**', async (route) => {
+    const queue = new URL(route.request().url()).searchParams.get('queue');
+    const data = queue === 'operations' ? buildOperationsQueue({ open: [], completed: [done], tasks: new Map([[FAC(8), 'done']]), observations: new Map(), now: Date.now() }) : { rows: queue ? [] : [done] };
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, ...data }) });
+  });
+  await page.goto(`/finance/missions.html?entidade=${ENT}`);
+  const group = page.locator('[data-operations="comparable"]');
+  await expect(group.getByRole('heading', { name: 'Comparações já possíveis (1)' })).toBeVisible();
+  const item = group.getByTestId('operations-item');
+  await expect(item).toContainText('Já dá para comparar');
+  await expect(item).toContainText('30 dias da aprovação completados em');
+  await expect(item).toContainText('A diferença não prova efeito da missão.');
+  await expect(item.getByRole('link')).toHaveAttribute('href', new RegExp(`missao=${done.id}`));
+  await expect(page.getByText('Reavaliação devida')).toHaveCount(0);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/comparavel-${test.info().project.name}.png`, fullPage: true });
+  noInternals(await page.locator('#main').innerText());
+});
+
 test('Twin → investigação: o link só prepara; criar é um clique com a entidade e a data à vista', async ({ page }) => {
   await setup(page);
   const writes = [];

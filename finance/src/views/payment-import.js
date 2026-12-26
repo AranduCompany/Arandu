@@ -35,7 +35,7 @@ function scheduleText(row, currency) {
 export function openPaymentImport(ctx, entities, { facilities, facilityId = null, onSaved = ctx.reload }) {
   const shell = importShell({
     ctx, route: 'payment-imports', forbidden: 'Seu papel não permite registrar pagamentos nesta empresa.',
-    intro: `CSV (UTF-8) ou XLSX sem fórmulas, uma linha por pagamento, até ${PAYMENT_IMPORT_ROWS} linhas. Pode ter várias operações, identificadas pelo contrato. Nada é gravado antes da sua confirmação.`,
+    intro: `CSV ou XLSX, sem fórmulas nas colunas usadas, uma linha por pagamento, até ${PAYMENT_IMPORT_ROWS} linhas. Pode ter várias operações, identificadas pelo contrato. Nada é gravado antes da sua confirmação.`,
     template: { fields: PAYMENT_IMPORT_FIELDS, name: 'modelo-pagamentos.csv' }, onRead: () => { state.facilityMap = {}; stepTwo(); }
   });
   const { state, area, setStep, failure, numbers } = shell;
@@ -61,6 +61,7 @@ export function openPaymentImport(ctx, entities, { facilities, facilityId = null
     }) });
     area.replaceChildren(
       el('p', { class: 'small', text: `${state.file.name}: ${plural(state.inspection.row_count, 'linha', 'linhas')} e ${plural(state.inspection.columns.length, 'coluna', 'colunas')}. As colunas de nome conhecido já vieram relacionadas; confira.` }),
+      ...shell.reading(),
       el('div', { class: 'import-mapping' }, columns.nodes),
       el('h3', { class: 'small', text: 'Quando a planilha não informa' }),
       el('div', { class: 'import-mapping' }, [field({ label: 'De onde veio a planilha', control: source }), field({ label: 'Competência das linhas sem competência', control: competence }), field({ label: 'Operação das linhas sem contrato', control: single })]),

@@ -46,6 +46,16 @@ test('reavaliação: devida sem observação, coberta por observação posterior
   assert.equal(out.groups.reevaluate[0].key, queue({ completed, observations }).groups.reevaluate[0].key);
 });
 
+test('missão de juros que completa o prazo de comparação volta à fila uma vez, sem virar reavaliação devida', () => {
+  const debt = (n, decided, fields = {}) => closed(n, 5, { kind: 'debt_service_review', decided_at: decided, ...fields });
+  const out = queue({ completed: [debt(25, '2026-11-20T00:00:00Z'), debt(26, '2026-10-01T00:00:00Z'), debt(27, '2026-12-01T00:00:00Z'), debt(28, '2026-10-20T00:00:00Z', { task_id: id(68) })], tasks: new Map([[id(68), 'cancelled']]) });
+  assert.deepEqual(out.groups.comparable.map((i) => [i.mission_id, i.reason, i.since]), [[id(25), 'comparison_ready', '2026-12-20']]);
+  assert.match(out.groups.comparable[0].key, /:c30$/);
+  assert.deepEqual([out.counts.reevaluate, out.counts.comparable], [0, 1]);
+  assert.equal(operationReason('comparison_ready').label, 'Já dá para comparar');
+  assert.deepEqual(missionFollowUp(out).rows.map((r) => [r.mission_id, r.situation]).slice(0, 1), [[id(25), 'Já dá para comparar']]);
+});
+
 test('histórico ou tarefas não lidos viram lacuna, nunca reavaliação devida', () => {
   const out = queue({ completed: [closed(20, 65)], observations: null, tasks: null, truncated: { completed: true } });
   assert.equal(out.counts.reevaluate, 0);
@@ -151,7 +161,7 @@ test('acompanhamento para o agente: o que pede ação primeiro, cada missão uma
   assert.deepEqual(out.rows.map((r) => [r.mission_id, r.situation, r.when]), [
     [id(13), 'Aprovação vencida', '23/12/2026 às 08:59'], [id(20), 'Reavaliação devida', '18/12/2026'], [id(21), 'Reavaliação devida', '22/12/2026'], [id(10), 'Aguardando decisão', '21/12/2026 às 09:00'], [id(24), 'Revisão em aberto', '18/12/2026 às 09:00']]);
   assert.deepEqual(out.data.missions.map((m) => m.why_now ?? null), [null, 'marco de acompanhamento vencido', 'registros novos depois da última leitura', null, null]);
-  assert.deepEqual(out.data.counts, { 'precisam de ação': 1, 'podem ser reavaliadas': 2, 'aguardam decisão': 1, 'com revisão em aberto': 1, 'em execução': 0, 'com próximo marco marcado': 0 });
+  assert.deepEqual(out.data.counts, { 'precisam de ação': 1, 'podem ser reavaliadas': 2, 'já podem ser comparadas': 0, 'aguardam decisão': 1, 'com revisão em aberto': 1, 'em execução': 0, 'com próximo marco marcado': 0 });
   assert.match(out.data.boundary, /não mudam/);
   assert.equal(out.data.note, null);
   for (const { mission_id, ...row } of out.rows) assert.doesNotMatch(Object.values(row).join(' '), /\dT\d|_/, mission_id);

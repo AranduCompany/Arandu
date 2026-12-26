@@ -55,6 +55,33 @@ async function setup(page, { role = 'finance_manager', confirm = null, facilitie
 }
 const upload = (dialog, text = FILE, name = 'dividas.csv') => dialog.getByLabel(/^Arquivo/).setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(text) });
 
+test('arquivo como o Excel e o banco exportam: título, acentos antigos, vírgula e "CDI + 2,35% a.a." entram, e a tela diz o que ajustou', async ({ page }) => {
+  const calls = await setup(page);
+  await page.goto('/finance/portfolio.html');
+  await page.getByRole('button', { name: 'Importar planilha' }).first().click();
+  const dialog = page.getByRole('dialog');
+  const text = ['Posição de contratos', 'Contrato,Operação,Banco,Tipo,Principal,Indexador,Vencimento,Saldo devedor,Data do saldo',
+    'CCB 10/2026,Capital de giro São Paulo,Banco Sintético,CCB,"9.600.000,00","CDI + 2,35% a.a.",15/06/2028,"8.000.000,50",30/11/2026',
+    'CCB 11/2026,Giro 2,Banco Sintético,CCB,"1.000.000,00",110% do CDI,15/06/2028,-,'].join('\r\n');
+  await dialog.getByLabel(/^Arquivo/).setInputFiles({ name: 'posicao.csv', mimeType: 'text/csv', buffer: Buffer.from(text, 'latin1') });
+  await dialog.getByRole('button', { name: 'Ler planilha' }).click();
+  const notes = dialog.getByTestId('import-reading');
+  await expect(notes).toContainText('O cabeçalho está na linha 2. A linha com texto acima dele ficou de fora.');
+  await expect(notes).toContainText('O separador deste arquivo é a vírgula.');
+  await expect(notes).toContainText('Confira os acentos na prévia.');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/import-notas-${test.info().project.name}.png` });
+  await dialog.getByRole('button', { name: 'Gerar prévia' }).click();
+  const first = dialog.locator('tr[data-line="3"]');
+  await expect(first).toContainText('Capital de giro São Paulo');
+  await expect(first).toContainText('CDI + 2,35% a.a.');
+  await expect(first).toHaveAttribute('data-state', 'new');
+  const second = dialog.locator('tr[data-line="4"]');
+  await expect(second).toContainText('O percentual do índice fica nos termos do contrato');
+  await expect(second).toContainText('Um traço pode ser zero ou falta de dado');
+  await expect(second.getByRole('checkbox')).toBeDisabled();
+  expect(calls.find((call) => call.path === 'facility-imports/preview').body.delimiter).toBe(',');
+});
+
 test('empresa nova do grupo: o link abre a carteira nela, e a importação e o formulário já vêm com ela', async ({ page }) => {
   const NEW = id(9);
   await setup(page, { others: [{ id: NEW, kind: 'legal_entity', parent_id: null, legal_name: 'Vitta Distribuição Ltda.', short_name: null, status: 'active', currency: 'BRL' }],

@@ -28,6 +28,14 @@ test('missão com reavaliação devida e revisão aberta é um item só', () => 
   assert.equal(q.items.find((i) => i.mission_id === id(1)).what, 'Reavaliação devida: registros mudaram. A revisão da equipe continua aberta.');
 });
 
+test('comparação possível entra uma vez, junto da revisão ainda aberta, com o passo de comparar', () => {
+  const q = build({ operations: operations({ comparable: [mission(1, { reason: 'comparison_ready', since: '2026-12-20', note: '30 dias da aprovação completados em 20/12/2026.' })], review_open: [mission(1, { reason: 'review_task_open', since: '2026-12-10' })] }) });
+  const items = q.items.filter((item) => item.kind === 'mission');
+  assert.equal(items.length, 1);
+  assert.deepEqual([items[0].next, items[0].when.label, items[0].status.label], ['Comparar', 'Possível desde', 'Já dá para comparar']);
+  assert.match(items[0].what, /revisão da equipe continua aberta/);
+});
+
 test('leitura que falhou é dita, nunca vira ausência de pendência', () => {
   const q = build({ operations: null, structure: null, investigations: null, tasks: null });
   assert.equal(q.unread.length, 4);
