@@ -241,7 +241,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
     const first = displayPeriod(plan.months[0].month), last = displayPeriod(plan.months.at(-1).month);
     const { coverage } = plan;
     // Primeiro o que a pessoa escreve aqui; o que depende do cadastro leva à tela que resolve.
-    const lines = [...new Set(plan.missing.flatMap((reason) => missingTasks(reason, coverage)))].map((line) => [line, /^(cronograma|condições|corrigir o registro|completar o contrato)/.test(line)]).sort((a, b) => a[1] - b[1]);
+    const lines = [...new Set(plan.missing.flatMap((reason) => missingTasks(reason, coverage)))].map((line) => [line, /^(cronograma|condições|corrigir o registro|completar o c|registrar a taxa)/.test(line)]).sort((a, b) => a[1] - b[1]);
     const missing = lines.length ? el('div', { class: 'liq-missing', role: 'note' }, [el('strong', { text: 'Para ver o saldo de caixa, falta:' }),
       el('ul', {}, lines.map(([line, record]) => el('li', {}, [textSpan(line), record ? el('span', {}, [textSpan('. '), el('a', { href: ctx.href(`/finance/data-quality.html?entidade=${encodeURIComponent(s.entity)}`), text: line.startsWith('corrigir') ? 'Conferir os dados' : 'Completar o registro' })]) : null].filter(Boolean))))]) : null;
     // A pessoa pediu a comparação: se ela não saiu, o motivo fica à vista.

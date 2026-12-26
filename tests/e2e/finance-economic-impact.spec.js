@@ -938,12 +938,13 @@ test('liquidez: prefixada com taxa no cadastro pede só a contagem dos dias, e o
 
 test('liquidez: juros sem cálculo dizem se o índice não foi lido ou se o contrato está incompleto',async({page})=>{
   await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
-  await factorSetup(page,{answer:(body,query)=>{const reply=liquidityAnswer(body,query);reply.plan.coverage.without_interest=['Giro A','Linha B','Leasing C'];
-    reply.plan.coverage.interest_gaps=[{operation:'Giro A',indicator:'CDI',reason:'not_read'},{operation:'Linha B',indicator:'IPCA',reason:'incomplete'}];return reply;}});
+  await factorSetup(page,{answer:(body,query)=>{const reply=liquidityAnswer(body,query);reply.plan.coverage.without_interest=['Giro A','Linha B','Leasing C','Frota D'];
+    reply.plan.coverage.interest_gaps=[{operation:'Giro A',indicator:'CDI',reason:'not_read'},{operation:'Linha B',indicator:'IPCA',reason:'incomplete'},{operation:'Frota D',indicator:null,reason:'rate_missing'}];return reply;}});
   await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=liquidity`);
   const note=page.getByTestId('liquidity-result').getByRole('note');
   await expect(note).toContainText('os juros por mês de Giro A: sem leitura completa do CDI do Banco Central nesta data de corte');
   await expect(note).toContainText('os juros por mês de Leasing C');
+  await expect(note.getByRole('listitem').filter({hasText:'registrar a taxa de Frota D, ou informar os juros por mês'}).getByRole('link',{name:'Completar o registro'})).toBeVisible();
   await expect(note.getByRole('listitem').filter({hasText:'completar o contrato de Linha B'}).getByRole('link',{name:'Completar o registro'})).toHaveAttribute('href',new RegExp(`data-quality.html\\?entidade=${ENT}`));
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
 });
