@@ -155,7 +155,8 @@ export function installFetch() {
     } else if (entry.url.includes('fin_obligation_monitor?select=')) body = state.periods.filter((row) => !equal('legal_entity_id') || row.legal_entity_id === equal('legal_entity_id'));
     else if (entry.url.includes('fin_obligations?select=')) body = state.obligations;
     else if (entry.url.includes('fin_covenants?select=')) body = state.covenants;
-    else if (entry.url.includes('fin_guarantees?select=')) body = state.guarantees.filter((row) => !equal('status') || row.status === equal('status'));
+    else if (entry.url.includes('fin_guarantees?select=')) body = state.guarantees.filter((row) => !equal('status') || row.status === equal('status'))
+      .map((row) => (entry.url.includes('facility:') ? { ...row, facility: state.facilities.find((f) => f.id === row.facility_id) ?? null, contract: state.contracts.find((c) => c.id === row.contract_id) ?? null } : row));
     else if (entry.url.includes('fin_contracts?')) body = state.contracts;
     else if (entry.url.includes('fin_private_documents?')) body = state.documents;
     else if (entry.url.includes('fin_document_extractions?')) body = state.extractions;

@@ -389,12 +389,15 @@ reset((entry) => buyer(entry)
   const [A, UNIT, B] = ['00000000-0000-4000-8000-0000000000a7', '00000000-0000-4000-8000-0000000000a8', '00000000-0000-4000-8000-0000000000a9'];
   const line = (n, entity, limit) => ({ id: `00000000-0000-4000-8000-0000000001f${n}`, provider_id: PROVIDER, legal_entity_id: entity, currency: 'BRL', status: 'active', approved_limit: limit, schedule_version: 0 });
   const pledge = (entity, value) => ({ id: `g-${value}`, kind: 'receivables', legal_entity_id: entity, currency: 'BRL', status: 'active', committed_amount: value });
-  const rows = (entry) => buyer(entry) ?? (entry.url.includes('fin_facilities') ? [line(1, A, 100), line(2, UNIT, 20), line(3, B, 3), line(4, null, 7)]
-    : entry.url.includes('fin_guarantees') ? [pledge(A, 5), pledge(B, 9)] : entry.url.includes('fin_legal_entities') ? [{ id: UNIT }] : []);
+  const moved = { ...pledge(B, 11), facility: { legal_entity_id: A } };
+  const rows = (entry) => buyer(entry) ?? (entry.url.includes('/fin_facilities?') ? [line(1, A, 100), line(2, UNIT, 20), line(3, B, 3), line(4, null, 7)]
+    : entry.url.includes('/fin_guarantees?') ? [pledge(A, 5), pledge(B, 9), moved] : entry.url.includes('fin_legal_entities') ? [{ id: UNIT }] : []);
   const read = async (focus) => { reset(rows); return (await call('GET', 'portfolio', { url: `/api/finance/portfolio?organization_id=${ORG}${focus ? `&legal_entity_id=${focus}` : ''}` })).payload; };
   const focused = await read(A);
   assert.ok(sent.some((entry) => entry.url.includes(`parent_id=eq.${A}`) && entry.url.includes(`organization_id=eq.${ORG}`)), 'unidades lidas na própria organização');
-  assert.deepEqual([focused.focus, focused.facilities.length, focused.views.currencies[0].approved_limit, focused.views.guarantees[0].committed], [A, 4, 120, 5]);
+  assert.deepEqual([focused.focus, focused.facilities.length, focused.views.currencies[0].approved_limit, focused.views.guarantees[0].committed], [A, 4, 120, 16], 'a garantia registrada em B que cobre dívida de A soma em A');
+  assert.deepEqual(focused.guarantees.map((row) => [row.legal_entity_id, row.owner_entity_id, 'facility' in row]), [[A, A, false], [B, B, false], [B, A, false]]);
+  assert.equal((await read(B)).views.guarantees[0].committed, 9);
   assert.equal((await read('group')).views.currencies[0].approved_limit, 7);
   const all = await read(null);
   assert.deepEqual([all.focus, all.views.currencies[0].approved_limit], [null, 130]);

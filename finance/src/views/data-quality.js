@@ -34,7 +34,7 @@ function batchLink(ctx, rows, key, entity) {
 /** Abre, sobre esta tela, o formulário que resolve a pendência. A carteira só é lida quando alguém vai gravar. */
 export function resolver(ctx, entities) {
   let book = null;
-  const facilities = () => (book ??= ctx.api(`portfolio?organization_id=${ctx.organization.id}&horizon_months=12`).then((data) => data.facilities).catch((error) => { book = null; throw error; }));
+  const portfolio = () => (book ??= ctx.api(`portfolio?organization_id=${ctx.organization.id}&horizon_months=12`).catch((error) => { book = null; throw error; }));
   return async (o, cell, trigger) => {
     trigger.disabled = true;
     try {
@@ -44,12 +44,12 @@ export function resolver(ctx, entities) {
         paymentForm(ctx, { operations: [{ facility_id: o.facility_id, operation: o.operation, currency: o.currency }], installment: cell.months[0]?.principal ? cell.months[0] : null, onSaved: () => ctx.reload() });
         return;
       }
-      const [rows, forms] = await Promise.all([facilities(), import('./portfolio-forms.js')]);
+      const [{ facilities: rows, guarantees }, forms] = await Promise.all([portfolio(), import('./portfolio-forms.js')]);
       const facility = rows.find((row) => row.id === o.facility_id);
       if (!facility) throw new Error('Esta operação não está mais disponível para a sua conta.');
       if (cell.action === 'balance') forms.balanceForm(ctx, facility);
       else if (cell.action === 'schedule') forms.scheduleForm(ctx, entities, rows, facility);
-      else forms.facilityForm(ctx, entities, facility).querySelector(`[name="${cell.field}"]`)?.focus();
+      else forms.facilityForm(ctx, entities, facility, null, { guarantees }).querySelector(`[name="${cell.field}"]`)?.focus();
     } catch (error) { toastError(error); } finally { trigger.disabled = false; }
   };
 }

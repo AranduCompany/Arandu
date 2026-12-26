@@ -34,7 +34,7 @@ test('entidade: junta as fontes sob organização e entidade, sem escrita', asyn
   assert.equal(h.state.writes, 0);
   assert.ok(h.state.sent.every((e) => e.url.includes(`organization_id=eq.${h.ORG}`) || e.url.includes('fin_organizations')));
   // Operações vêm da composição do Twin, que lê a organização e projeta a entidade; o resto já é pedido com a entidade.
-  for (const table of ['fin_obligation_monitor', 'fin_guarantees', 'fin_contracts?', 'fin_rfqs', 'fin_tasks']) assert.ok(h.state.sent.some((e) => e.url.includes(`/${table}`) && decodeURIComponent(e.url).includes(['fin_obligation_monitor', 'fin_guarantees', 'fin_contracts?'].includes(table) ? `or=(legal_entity_id.eq.${h.ENT},legal_entity_id.is.null)` : `legal_entity_id=eq.${h.ENT}`)), table);
+  for (const table of ['fin_obligation_monitor', 'fin_contracts?', 'fin_rfqs', 'fin_tasks']) assert.ok(h.state.sent.some((e) => e.url.includes(`/${table}`) && decodeURIComponent(e.url).includes(['fin_obligation_monitor', 'fin_contracts?'].includes(table) ? `or=(legal_entity_id.eq.${h.ENT},legal_entity_id.is.null)` : `legal_entity_id=eq.${h.ENT}`)), table);
 });
 
 test('fonte que falhou é nomeada e não apaga as outras; waiver depende do período lido', async () => {
@@ -74,4 +74,13 @@ test('garantia e contrato sem empresa entram no calendário da empresa; a dívid
   assert.ok(!out.items.some((i) => i.title === 'Debênture da controladora'));
   // No grupo a operação já está nas parcelas: não há aviso.
   assert.equal((await call()).group_level, null);
+});
+
+test('fim de garantia aparece na empresa da dívida coberta, e não em quem ficou só com o registro', async () => {
+  const mine = h.state.facilities.find((row) => row.legal_entity_id === h.ENT), away = '00000000-0000-4000-8000-0000000000f9';
+  h.state.facilities.push({ ...mine, id: away, legal_entity_id: '00000000-0000-4000-8000-0000000000e9' });
+  const row = (n, more) => ({ id: `00000000-0000-4000-8000-0000000000b${n}`, status: 'active', ends_on: soon(40), contract_id: null, ...more });
+  h.state.guarantees = [row(1, { description: 'Cessão de duplicatas', legal_entity_id: null, facility_id: mine.id }), row(2, { description: 'Aval da outra', legal_entity_id: h.ENT, facility_id: away }), row(3, { description: 'Fiança do grupo', legal_entity_id: null, facility_id: null })];
+  const out = await call({ legal_entity_id: h.ENT });
+  assert.deepEqual(out.items.filter((i) => i.kind === 'guarantee').map((i) => [i.title, i.entity === 'Nível de grupo']).sort(), [['Cessão de duplicatas', false], ['Fiança do grupo', true]]);
 });

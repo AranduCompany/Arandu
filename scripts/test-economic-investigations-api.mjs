@@ -572,6 +572,30 @@ await step('pagamento segue a operação: lançado no nível do grupo, aparece n
   assert.equal(reading.body.step.result.data.counts.missing_data ?? 0, 0, JSON.stringify(reading.body.step.result.data.counts));
 });
 
+await step('garantia segue a dívida que cobre: a operação ganha empresa, e o fim da garantia aparece nela', async () => {
+  const facility = ID(11860), guarantee = ID(11861), entity = ID(11862);
+  const ends = new Date(Date.now() + 40 * 86_400_000).toISOString().slice(0, 10);
+  psql(`insert into public.fin_legal_entities(id,organization_id,legal_name,created_by) values ('${entity}','${ORG}','Entidade garantia sintética','${ADMIN}');
+    insert into public.fin_facilities(id,organization_id,legal_entity_id,provider_id,kind,name,currency,status,created_by,principal_amount)
+    values ('${facility}','${ORG}',null,'${PROVIDER}','term_loan','Linha com garantia','BRL','active','${ADMIN}',10000);
+    insert into public.fin_guarantees(id,organization_id,legal_entity_id,facility_id,kind,description,currency,committed_amount,ends_on,created_by)
+    values ('${guarantee}','${ORG}',null,'${facility}','receivables','Recebíveis sintéticos','BRL',5000,'${ends}','${ADMIN}');`);
+  const read = async (path) => { const out = await call(VIEWER, 'GET', `${path}?organization_id=${ORG}&legal_entity_id=${entity}`); assert.equal(out.status, 200, JSON.stringify(out.body)); return out.body; };
+  const due = async () => (await read('economic-twin/calendar')).items.filter((item) => item.kind === 'guarantee' && item.title === 'Recebíveis sintéticos').map((item) => item.entity);
+  const pending = async () => (await read('data-quality')).outside.find((group) => group.key === 'guarantees').items.map((item) => [item.id, item.action]);
+  assert.deepEqual([await due(), await pending()], [['Nível de grupo'], []], 'antes, a dívida e a garantia são do grupo');
+  psql(`update public.fin_facilities set legal_entity_id='${entity}' where id='${facility}'`);
+  assert.deepEqual([await due(), await pending()], [['Entidade garantia sintética'], [[guarantee, 'Corrigir a empresa']]]);
+  const listed = (await call(MANAGER, 'GET', `portfolio?organization_id=${ORG}&legal_entity_id=${entity}&horizon_months=12`)).body;
+  const [row] = listed.guarantees.filter((item) => item.id === guarantee);
+  assert.deepEqual([row.legal_entity_id, row.owner_entity_id, listed.views.guarantees[0].count, 'facility' in row], [null, entity, 1, false]);
+  // Gravar com a empresa antiga e a operação da nova é recusado; com a mesma empresa, a pendência acaba.
+  const body = { organization_id: ORG, guarantee_id: guarantee, kind: 'receivables', description: 'Recebíveis sintéticos', currency: 'BRL', committed_amount: 5000, facility_id: facility, ends_on: ends };
+  assert.notEqual((await call(MANAGER, 'POST', 'guarantees', body)).status, 200);
+  assert.equal((await call(MANAGER, 'POST', 'guarantees', { ...body, legal_entity_id: entity })).status, 200);
+  assert.deepEqual([await due(), await pending()], [['Entidade garantia sintética'], []]);
+});
+
 await step('divergência concluída: acompanhamento com a evidência atestada, registros alterados, correção, adulteração e isolamento', async () => {
   const facility = ID(11810), entity = ID(11811);
   const monthStart = (back) => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - back, 1)).toISOString().slice(0, 10);

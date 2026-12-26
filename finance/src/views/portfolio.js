@@ -89,6 +89,8 @@ export async function portfolio(ctx) {
 
   // --------------------------------------------------------------- leitura
   const scoped = (rows) => rows.filter((row) => inContext(entities, row, focus));
+  // A garantia é da empresa da dívida que ela cobre, mesmo registrada antes de a operação mudar de empresa.
+  const coveredHere = () => result.guarantees.filter((row) => inContext(entities, { legal_entity_id: row.owner_entity_id ?? null }, focus));
   const read = () => {
     const query = Object.entries(shocks).map(([key, value]) => `&shock_${key}=${encodeURIComponent(value)}`).join('');
     return ctx.api(`portfolio?organization_id=${ctx.orgId}&horizon_months=${horizon}${focus ? `&legal_entity_id=${encodeURIComponent(focus)}` : ''}${query}`);
@@ -118,7 +120,7 @@ export async function portfolio(ctx) {
     if (!facility) return;
     act((m) => {
       if (fromCentral) m.resolvingFromCentral(id);
-      ({ 'registrar-saldo': () => m.balanceForm(ctx, facility), 'registrar-cronograma': () => m.scheduleForm(ctx, entities, result.facilities, facility), 'completar-operacao': () => m.facilityForm(ctx, entities, facility), 'vincular-contrato': () => m.facilityForm(ctx, entities, facility).querySelector('[name="contract_id"]')?.focus(),
+      ({ 'registrar-saldo': () => m.balanceForm(ctx, facility), 'registrar-cronograma': () => m.scheduleForm(ctx, entities, result.facilities, facility), 'completar-operacao': () => m.facilityForm(ctx, entities, facility, null, { guarantees: result.guarantees }), 'vincular-contrato': () => m.facilityForm(ctx, entities, facility, null, { guarantees: result.guarantees }).querySelector('[name="contract_id"]')?.focus(),
         'registrar-pagamento': () => m.registerPayment(ctx, facility) })[action]();
     })();
   }
@@ -297,13 +299,13 @@ export async function portfolio(ctx) {
 
   // -------------------------------------------------------------- garantias
   function guaranteesPane() {
-    const rows = scoped(result.guarantees);
+    const rows = coveredHere();
     const names = new Map(result.facilities.map((row) => [row.id, row.name]));
     return paneCard('Garantias comprometidas', null, manage ? [button('Registrar garantia', { size: 'sm', iconName: 'shield', onClick: () => guarantee() })] : [], [
       ...result.views.guarantees.map((view) => el('p', { class: 'guarantee-summary' }, [textStrong(`${view.currency}: ${amount(view.committed, view.currency)} em ${plural(view.count, 'garantia ativa', 'garantias ativas')}`),
         view.unknown_amount ? soft(` · ${view.unknown_amount} sem valor registrado`) : null].filter(Boolean))),
       rows.length ? el('ul', { class: 'mini-list guarantee-list', role: 'list' }, rows.map((row) => el('li', { class: 'mini-row guarantee-row' }, [
-        el('div', { class: 'mini-main' }, [textStrong(row.description), el('span', { class: 'mini-meta', text: [GUARANTEE_KINDS[row.kind] || 'Outra garantia', names.get(row.facility_id), entities.rows.length ? entityName(entities, row.legal_entity_id) : null, row.ends_on ? `até ${formatDate(row.ends_on)}` : null].filter(Boolean).join(' · ') })]),
+        el('div', { class: 'mini-main' }, [textStrong(row.description), el('span', { class: 'mini-meta', text: [GUARANTEE_KINDS[row.kind] || 'Outra garantia', names.get(row.facility_id), entities.rows.length ? entityName(entities, row.owner_entity_id) : null, (row.owner_entity_id ?? null) === (row.legal_entity_id ?? null) ? null : row.legal_entity_id ? `registrada em ${entityName(entities, row.legal_entity_id)}` : 'registrada no nível do grupo', row.ends_on ? `até ${formatDate(row.ends_on)}` : null].filter(Boolean).join(' · ') })]),
         row.status !== 'active' ? tag(row.status === 'released' ? 'Liberada' : 'Expirada') : null,
         el('span', { class: 'mini-side', text: row.committed_amount === null || row.committed_amount === undefined ? 'Sem valor' : amount(row.committed_amount, row.currency) }),
         manage ? button('Editar', { size: 'sm', variant: 'ghost', attrs: { 'aria-label': `Editar garantia ${row.description}` }, onClick: () => guarantee(row) }) : null].filter(Boolean)))) : mutedText('Nenhuma garantia registrada.')
@@ -330,7 +332,7 @@ export async function portfolio(ctx) {
       { id: 'operacoes', label: 'Operações', count: scoped(result.facilities).filter((row) => row.status === 'active').length, render: () => operationsSlot.node },
       { id: 'vencimentos', label: 'Vencimentos', render: () => { const years = yearsPane(); return el('div', { class: 'due-layout' }, [calendarPane(), el('div', { class: 'stack' }, [windowsPane(), years].filter(Boolean))]); } },
       { id: 'exposicao', label: 'Exposição e custo', render: () => el('div', { class: 'stack' }, [...result.views.currencies.map(mixPane), sensitivityPane()].filter(Boolean)) },
-      { id: 'garantias', label: 'Garantias', count: scoped(result.guarantees).filter((row) => row.status === 'active').length, render: guaranteesPane }
+      { id: 'garantias', label: 'Garantias', count: coveredHere().filter((row) => row.status === 'active').length, render: guaranteesPane }
     ], { label: 'Carteira', initial: 'operacoes' });
     // Link direto a uma operação: a linha aparece mesmo que um filtro guardado a escondesse.
     const requested = /^#facility-(.+)$/.exec(location.hash)?.[1];
