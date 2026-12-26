@@ -373,7 +373,9 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
         : headline === 'redo' ? button(followUp.analyses.length === 1 ? 'Refazer a análise' : `Refazer ${followUp.analyses.length} análises`, { ...primary, iconName: 'refresh', onClick: () => runAvailable(followUp) })
         : headline === 'continue' ? button('Continuar com corte de hoje', { ...primary, iconName: 'arrowRight', onClick: continueToday })
         : headline === 'data' ? button('Completar dados', { ...primary, attrs: { 'aria-expanded': String(filling === info.id) }, onClick: () => { filling = filling === info.id ? null : info.id; renderDetail(); root.querySelector('[data-testid="investigation-gaps"]')?.focus(); } })
+        : headline === 'reopen' ? linkButton('Reabrir em Cenários', ctx.href(reopenScenarioHref(info)), { ...primary, iconName: 'arrowRight' })
         : headline === 'mission' ? linkButton('Abrir missão', ctx.href(missionHref(trail.headline.mission) ?? '/finance/missions.html'), primary) : null,
+      headline === 'reopen' && info.state === 'open' ? button('Planejar investigação', { variant: 'secondary', onClick: plan }) : null,
       mission && !trail.headline.mission ? button('Propor missão', { variant: headline === 'consolidate' ? 'primary' : 'secondary', iconName: 'flag', onClick: () => openAnalysis(mission.tool, 'mission', mission.seq) }) : null,
       !runner && allowed.includes('consolidate') ? button(ACTION_LABEL.consolidate, { variant: headline === 'consolidate' && !mission ? 'primary' : 'secondary', onClick: () => transition('consolidate') }) : null
     ];
@@ -395,7 +397,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
         ...originBlock(info),
         ...chainBlock(),
         el('div', { class: 'inv-links' }, [
-          ...(info.state !== 'cancelled' && steps.some((step) => SCENARIO_TOOLS.includes(step.tool)) ? [linkButton('Reabrir em Cenários', ctx.href(reopenScenarioHref(info)), { variant: 'secondary' })] : []),
+          ...(info.state !== 'cancelled' && headline !== 'reopen' && steps.some((step) => SCENARIO_TOOLS.includes(step.tool)) ? [linkButton('Reabrir em Cenários', ctx.href(reopenScenarioHref(info)), { variant: 'secondary' })] : []),
           ...(hasResult && info.state !== 'cancelled' ? [linkButton('Ver o que mudou desde então', ctx.href(`/finance/twin.html?${new URLSearchParams({ entidade: info.legal_entity_id, desde: `investigacao:${info.id}` })}#mudancas`), { variant: 'secondary' })] : []),
           exportLink(), ...(info.state === 'consolidated' ? cfoLinks(info.id) : [])])
       ].filter(Boolean)

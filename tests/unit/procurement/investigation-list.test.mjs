@@ -36,7 +36,7 @@ test('missão viva tira a investigação da fila; missão encerrada sem efeito d
   assert.equal(of(base, steps, { missions: [mission('rejected')] }).group, 'act');
   assert.equal(of({ ...base, state: 'consolidated' }, steps).group, 'closed');
   assert.equal(of({ ...base, state: 'cancelled', cancel_reason: 'Aberta por engano' }, steps).text, 'Aberta por engano');
-  assert.deepEqual(INVESTIGATION_GROUPS.map((g) => g.key), ['act', 'mission', 'closed']);
+  assert.deepEqual(INVESTIGATION_GROUPS.map((g) => g.key), ['act', 'mission', 'saved', 'closed']);
 });
 
 test('etapas não lidas não viram investigação sem plano; missões não lidas não viram "sem missão"', () => {
@@ -58,4 +58,21 @@ test('título padrão repetido ganha número e não reaproveita o de outra', () 
   assert.equal(freshTitle('Custos', []), 'Custos');
   assert.equal(freshTitle('Custos', [{ title: 'Custos' }]), 'Custos (2)');
   assert.equal(freshTitle('Custos', [{ title: 'Custos' }, { title: 'Custos (2)' }, { title: 'Riscos' }]), 'Custos (3)');
+});
+
+test('cenário guardado não pede plano: tem situação própria, fora dos que precisam de alguém', () => {
+  const saved = of(base, [ran(1, 'project_liquidity_position')]);
+  assert.deepEqual([saved.group, saved.title, saved.tone], ['saved', 'Cenário guardado', 'neutral']);
+  assert.match(saved.text, /corte em 24\/12\/2026/);
+  // Cálculo sem resultado é dito; análise que não é cenário e plano registrado seguem o caminho de sempre.
+  assert.deepEqual([of(base, [ran(1, 'project_liquidity_position', { status: 'no_coverage' })]).title, of(base, [ran(1, 'project_liquidity_position', { status: 'no_coverage' })]).group], ['Cenário sem resultado', 'act']);
+  assert.equal(of(base, [ran(1, 'compare_fx_scenarios'), ran(2, 'get_financial_costs')]).title, 'Falta o plano');
+  assert.equal(of(base, [plan(['compare_cdi_scenarios']), ran(2, 'compare_cdi_scenarios')]).group, 'act');
+  // Interrompida, consolidada ou com missão viva: vale a situação da investigação.
+  assert.equal(of({ ...base, state: 'paused' }, [ran(1, 'compare_fx_scenarios')]).group, 'act');
+  assert.equal(of({ ...base, state: 'consolidated' }, [ran(1, 'compare_fx_scenarios')]).group, 'closed');
+  assert.equal(of(base, [ran(1, 'compare_cdi_scenarios')], { missions: [{ id: 'm1', legal_entity_id: 'e1', state: 'proposed', proposed_at: '2026-12-24T11:00:00Z' }] }).group, 'mission');
+  // Abrir investigação com o mesmo objetivo e corte não oferece continuar um cenário.
+  const row = { id: 'a', objective_kind: 'costs', as_of: '2026-12-24', state: 'open', updated_at: '2026-12-24T10:00:00Z' };
+  assert.deepEqual(sameInvestigation([{ ...row, progress: saved }, { ...row, id: 'b', progress: { group: 'act' } }], { kind: 'costs', asOf: '2026-12-24' }).map((r) => r.id), ['b']);
 });

@@ -2162,7 +2162,7 @@ a.eco-source:hover{background:var(--surface-hover)}
 .saved-hypotheses strong{font-weight:500;color:var(--text)}
 .saved-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--s2)}
 .saved-new{display:grid;grid-template-columns:minmax(0,420px) auto;align-items:end;justify-content:start;gap:var(--s3)}
-.saved-new>.callout,.saved-new>.form-actions{grid-column:1/-1;margin:0}
+.saved-new>.callout,.saved-new>.form-actions,.saved-new>.check{grid-column:1/-1;margin:0}
 .saved-table th{white-space:normal;text-transform:none;letter-spacing:0;vertical-align:bottom}
 .saved-table th small{display:block;font-weight:400}
 .saved-table td.cell-primary{min-width:180px}

@@ -1381,6 +1381,30 @@ test('liquidez com propostas: trocar de empresa leva as propostas dela, zera o c
   expect(calls.at(-1).body.args.funding.proposal_ids).toEqual([OFFERS[0].id]);
 });
 
+test('cenário refeito: guardar pode continuar do anterior, que é consolidado antes; sem marcar, o anterior fica como está',async({page},info)=>{
+  const {calls}=await savedSetup(page,{rows:savedRows.map((row,i)=>i?row:{...row,investigation:{...row.investigation,version:4}})});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&reabrir=${savedId(1)}`);
+  const form=page.getByRole('form',{name:'Cenário: Cenário combinado'}),out=page.getByTestId('scenario-result');
+  const written=()=>calls.filter(c=>/economic-investigations\/(create|transition)$/.test(c.path)).map(c=>[c.path.split('/').at(-1),c.body.supersedes_id??c.body.investigation_id??null]);
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  const follow=out.getByRole('checkbox',{name:'Continua “Aperto monetário com dólar alto”, que é consolidado e deixa de pedir revisão.'});
+  await expect(follow).not.toBeChecked();
+  await out.getByRole('button',{name:'Guardar cenário'}).click();
+  await expect(out).toContainText('Cenário guardado como');
+  expect(written()).toEqual([['create',null]]);
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  await follow.check();
+  if(process.env.SHOTS)await out.screenshot({path:`${process.env.SHOTS}/cenario-continua-${info.project.name}.png`});
+  await out.getByRole('button',{name:'Guardar cenário'}).click();
+  await expect(out).toContainText('“Aperto monetário com dólar alto” foi consolidado e continua na lista.');
+  expect(written()).toEqual([['create',null],['transition',savedId(1)],['create',savedId(1)]]);
+  expect(calls.findLast(c=>c.path.endsWith('/transition')).body).toMatchObject({version:4,action:'consolidate'});
+  // Continuado uma vez, deixa de ser oferecido.
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  await expect(out.getByRole('button',{name:'Guardar cenário'})).toBeVisible();
+  await expect(follow).toHaveCount(0);
+});
+
 test('cenários guardados: guardar com o nome das hipóteses e achar na lista; o link da investigação reabre o formulário',async({page})=>{
   const {calls,current}=await savedSetup(page,{rows:savedRows.slice(1)});
   await openImpact(page);

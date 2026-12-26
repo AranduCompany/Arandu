@@ -227,3 +227,25 @@ test('missões paradas seguem a ordem da fila do servidor, não a do prazo', () 
     operations: { groups: { act_now: [m(1, 'effect_unknown'), m(2, 'approval_expiring', '2026-12-23T12:00:00Z')], decide: [], reevaluate: [], review_open: [] }, gaps: [] } });
   assert.deepEqual(items.filter((i) => i.kind === 'mission').map((i) => i.title), ['Missão 1', 'Missão 2']);
 });
+
+test('cenário guardado só pede alguém quando os registros mudaram depois do cálculo', () => {
+  const saved = (n) => ({ id: id(n), title: `Plano ${n}`, objective_kind: 'debt_service', state: 'open', as_of: '2026-12-20', updated_at: '2026-12-20T10:00:00Z', progress: { group: 'saved', title: 'Cenário guardado', text: '', tone: 'neutral' } });
+  const change = (n, over = {}) => ({ id: id(n), since: '2026-12-20T10:00:00.000Z', reopens: true, unread: [], operations: [], covenants: [], ...over });
+  const investigations = [saved(51), saved(52)];
+  assert.deepEqual(build({ investigations, savedChanges: [change(51), change(52)] }).items, [], 'registros iguais: nada a fazer');
+  const q = build({ investigations, savedChanges: [change(51), change(52, { operations: [{ facility_id: F1, name: 'Giro CDI', lines: ['Saldo de R$ 10,00 para R$ 8,00.'] }], covenants: [{ period_id: null, name: 'Alavancagem', lines: ['Nova medição.'] }] })] });
+  assert.equal(q.items.length, 1);
+  const [item] = q.items;
+  assert.deepEqual([item.kind, item.group, item.status.label, item.next, item.reason], ['scenario', 'investigate', 'Registros mudaram', 'Calcular de novo', 'Trabalho já começado']);
+  assert.equal(item.what, '1 operação e 1 covenant mudaram desde este cenário. O resultado pode ou não mudar.');
+  assert.deepEqual(item.origin, ['Giro CDI: Saldo de R$ 10,00 para R$ 8,00', 'Alavancagem: Nova medição']);
+  assert.equal(item.href, `/finance/economic-impact.html?entidade=${E1}&reabrir=${id(52)}`);
+  assert.deepEqual(item.operations, [F1]);
+  // Cálculos que não cabem num formulário só: o caminho é a investigação.
+  const mixed = build({ investigations: [saved(51)], savedChanges: [change(51, { reopens: false, operations: [{ facility_id: F1, name: 'Giro CDI', lines: ['Spread de 1% para 2%.'] }] })] }).items[0];
+  assert.deepEqual([mixed.next, mixed.links], ['Abrir investigação', []]);
+  // Conferência que falhou é dita, sem inventar pendência.
+  const failed = build({ investigations, savedChanges: null });
+  assert.deepEqual([failed.items.length, failed.unread.length], [0, 1]);
+  assert.match(failed.unread[0], /cenários guardados/);
+});

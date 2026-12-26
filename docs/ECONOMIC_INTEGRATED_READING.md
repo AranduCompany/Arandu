@@ -322,5 +322,10 @@ comparação é a mesma do Digital Twin (`twin-changes-v1`), com uma leitura só
 Nada é recalculado, e a tela não afirma que o resultado mudou: isso só se sabe reabrindo. Taxas de mercado e propostas
 recebidas não entram na conferência, e a tela diz isso. Fonte não lida aparece como não conferida, nunca como "sem mudança".
 
+Uma investigação só com cálculos de cenário, sem plano, é um **cenário guardado**: tem situação própria na trilha e na lista, e
+não aparece como falta de plano. Na Central ela só entra na fila quando a conferência acha registro mudado, com a ida para
+calcular de novo. Conferência que falhou é dita, sem criar pendência. Ao guardar o cenário refeito, a pessoa pode marcar que ele
+continua do anterior: o anterior é consolidado antes (o banco só liga a um registro consolidado) e o novo leva `supersedes_id`.
+
 O mesmo aviso acompanha os planos de caixa guardados na solicitação e no pedido de aprovação (`economic-scenarios/cash-plans`),
 com o estresse e a folga das entradas gravados no plano. Se a conferência falha, o plano continua legível e a tela diz isso.

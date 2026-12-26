@@ -506,9 +506,13 @@ export async function economicCenter(ctx) {
     if (!keep) blocks.replaceChildren(...layout(briefPlaceholder(), [placeholder()], railPlaceholder(), [followPlaceholder()]));
     const scope = scopeNow();
     const query = new URLSearchParams(scope);
-    const [briefing, investigations, twin, operations, structure, tasks, requests, clauses, agreement, balances] = await Promise.allSettled([
+    const own = new URLSearchParams({ organization_id: scope.organization_id, legal_entity_id: scope.legal_entity_id });
+    const listing = ctx.api(`economic-investigations?${own}&include=progress`);
+    // O que mudou desde cada cenário guardado: só se pergunta quando há algum em aberto.
+    const sinceSaved = listing.then((found) => (found.investigations?.some((row) => row.progress?.group === 'saved') ? ctx.api(`economic-scenarios/saved-changes?${own}`).then((r) => r.changes, () => null) : []), () => []);
+    const [briefing, investigations, savedChanges, twin, operations, structure, tasks, requests, clauses, agreement, balances] = await Promise.allSettled([
       ctx.api(`economic-agent/briefing?${query}`),
-      ctx.api(`economic-investigations?${new URLSearchParams({ organization_id: scope.organization_id, legal_entity_id: scope.legal_entity_id, include: 'progress' })}`),
+      listing, sinceSaved,
       ctx.api(`economic-twin/di-exposures?${query}`),
       ctx.api(`economic-missions?${new URLSearchParams({ organization_id: scope.organization_id, queue: 'operations' })}`),
       ctx.api(`economic-twin/structure?${query}`),
@@ -528,7 +532,7 @@ export async function economicCenter(ctx) {
     const value = (result) => (result.status === 'fulfilled' ? result.value : null);
     const entity = scope.legal_entity_id;
     const rows = value(investigations)?.investigations ?? (investigations.status === 'fulfilled' ? [] : null);
-    const queue = buildResolutionQueue({ entity, briefing: b, operations: isOperationsQueue(value(operations)) ? value(operations) : null, structure: value(structure), investigations: rows, agreement: value(agreement), balances: value(balances), diRows: cdiRows(value(twin)),
+    const queue = buildResolutionQueue({ entity, briefing: b, operations: isOperationsQueue(value(operations)) ? value(operations) : null, structure: value(structure), investigations: rows, agreement: value(agreement), balances: value(balances), savedChanges: value(savedChanges), diRows: cdiRows(value(twin)),
       tasks: value(tasks)?.rows ?? null, viewer: ctx.viewer ?? {}, work: resolutionWork({
         approvals: ctx.approvalsError ? null : value(requests) ?? [],
         // Sem acesso ao registro de covenants, ou ambiente sem ele, não é leitura que falhou.
