@@ -77,6 +77,25 @@ test('entidade: a leitura leva o recorte e a participação é refeita dentro de
   expect(calls.filter((c) => c.path === 'counterparties').map((c) => c.entity)).toEqual([null, FILIAL]);
 });
 
+test('covenants da instituição dizem quantos são do nível do grupo e das unidades da empresa escolhida', async ({ page }) => {
+  await setup(page);
+  let covenants = { total: 3, act: 0, outside: 0, group_level: 1, unit_level: 1 };
+  await page.route('**/api/finance/counterparties**', (route) => {
+    const data = board({ entity: new URL(route.request().url()).searchParams.get('legal_entity_id') });
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, ...data, relations: data.relations.map((row) => (row.provider_id === ATLAS ? { ...row, covenants } : row)) }) });
+  });
+  await page.goto('/finance/providers.html');
+  const card = page.locator('#counterparty-exposure'), atlas = card.getByTestId('counterparty').filter({ hasText: 'Atlas Bank' });
+  await expect(atlas).toContainText('3 covenants acompanhados');
+  await expect(atlas).not.toContainText('das unidades');
+  await card.getByLabel('Entidade da dívida').selectOption(MATRIZ);
+  await expect(atlas).toContainText('3 covenants acompanhados (1 do nível do grupo, 1 das unidades)');
+  covenants = { total: 1, act: 1, outside: 0, group_level: 0, unit_level: 1 };
+  await page.reload();
+  await card.getByLabel('Entidade da dívida').selectOption(MATRIZ);
+  await expect(atlas).toContainText('1 covenant pede ação (das unidades)');
+});
+
 test('entidade: dívida no nível do grupo é dita, inclusive quando a empresa não tem operação', async ({ page }) => {
   await setup(page);
   await page.route('**/api/finance/counterparties**', (route) => {

@@ -80,7 +80,7 @@ export async function economicTwinPage(ctx) {
       pending.set('dependencias', () => dependenciesPanel(ctx, data, { onEntity: (id) => { scope.value = id; reload(); scope.focus(); }, scope: { organization_id: org, ...(entity() ? { legal_entity_id: entity() } : {}), as_of: asOf.value },
         entities: entities.rows.slice(0, GROUP_LIMIT).map((row) => ({ id: row.id, name: entityName(entities, row.id) })) }));
       pending.set('vencimentos', () => ladderPanel(ctx, data, entity()));
-      pending.set('covenants', () => covenantsPanel(ctx, data));
+      pending.set('covenants', () => covenantsPanel(ctx, data, entity()));
       pending.set('custos', () => costsPanel(ctx, data, entity()));
       pending.set('cobertura', () => coveragePanel(ctx, data, entity()));
       reveal(tabId);
