@@ -29,7 +29,7 @@ const answer={
 const withMission={...answer,prepared_actions:[{type:'propose_economic_mission',method:'POST',confirmation_required:true,endpoint:`/api/finance/economic-missions/propose?organization_id=${ORG}&legal_entity_id=${ENT}&as_of=2026-12-14`,body:{shock_pp:'1'},summary:'Revisar a exposição ao CDI após a variação material.',notice:'Ao confirmar, o servidor recalcula a leitura.'}]};
 const briefing={ok:true,model_used:false,entity:'Entidade Teste 1',as_of:'2026-12-14',monitor:{enabled:false,note:'O monitor do CDI está pausado para esta entidade.'},material_events:[],pending_decisions:[{mission_id:MISSION,objective:'Revisar a exposição ao CDI',priority:'high',origin:'automatic'}],pending_decisions_total:1,in_flight:[],recent_results:[],suggestions:[],boundary:'Resumo determinístico dos eventos e missões já registrados.'};
 
-async function setup(page,{available=true,reply=answer,askStatus=200,interrupted=false,briefingData=briefing,operations=null,structure=null}={}){
+async function setup(page,{available=true,reply=answer,askStatus=200,interrupted=false,briefingData=briefing,operations=null,structure=null,twin=null}={}){
   const calls={asks:[],proposals:[]};
   await page.route('**/api/finance/**',async route=>{
     const request=route.request();
@@ -43,6 +43,7 @@ async function setup(page,{available=true,reply=answer,askStatus=200,interrupted
     if(path==='economic-agent/briefing')data=briefingData;
     if(path==='economic-missions'&&operations&&new URL(request.url()).searchParams.get('queue')==='operations')data=operations;
     if(path==='economic-twin/structure'&&structure)data=structure;
+    if(path==='economic-twin/di-exposures'&&twin)data=twin;
     if(path==='economic-agent/ask'){calls.asks.push(request.postDataJSON());status=askStatus;data=askStatus===200?reply:{error:'Nenhum modelo de IA está habilitado neste ambiente. Nenhuma análise foi inventada.',code:'agent_not_configured'};}
     if(path.startsWith('economic-missions/propose')){calls.proposals.push(request.postDataJSON());data={mission:{id:MISSION}};}
     if(path==='economic-agent/ask'&&status===200){
@@ -213,13 +214,15 @@ test('gráfico de barras: barras dentro da área do gráfico e meses e datas sem
   const main=page.locator('#main');
   const chart=main.locator('figure.eco-chart').filter({has:page.locator('rect.eco-bar')});
   await expect(chart).toBeVisible();
-  // Nenhuma barra começa antes da área do gráfico (rótulos do eixo à esquerda) nem passa da borda direita.
-  const extents=await chart.locator('rect.eco-bar').evaluateAll((rects)=>rects.map((r)=>[Number(r.getAttribute('x')),Number(r.getAttribute('x'))+Number(r.getAttribute('width'))]));
+  // O desenho usa a largura real do lugar (sem escala). Ele nasce numa largura padrão e é refeito na real: a leitura espera
+  // esse ajuste e pega a área e as barras do mesmo desenho.
+  const read=()=>chart.locator('svg').evaluate((node)=>({box:node.viewBox.baseVal.width,real:node.getBoundingClientRect().width,
+    extents:[...node.querySelectorAll('rect.eco-bar')].map((r)=>[Number(r.getAttribute('x')),Number(r.getAttribute('x'))+Number(r.getAttribute('width'))])}));
+  await expect.poll(async()=>{const now=await read();return Math.abs(now.box-now.real);}).toBeLessThanOrEqual(1);
+  const {box,extents}=await read();
   expect(extents.length).toBe(2);
-  // O desenho usa a largura real do lugar (sem escala): a área do gráfico vai de 56 px até 14 px antes da borda.
-  const drawn=await chart.locator('svg').evaluate((node)=>({box:node.viewBox.baseVal.width,real:node.getBoundingClientRect().width}));
-  expect(Math.abs(drawn.box-drawn.real)).toBeLessThanOrEqual(1);
-  for(const [x0,x1] of extents){ expect(x0).toBeGreaterThanOrEqual(56); expect(x1).toBeLessThanOrEqual(drawn.box-14); }
+  // Nenhuma barra começa antes da área do gráfico (56 px, rótulos do eixo à esquerda) nem passa de 14 px antes da borda direita.
+  for(const [x0,x1] of extents){ expect(x0).toBeGreaterThanOrEqual(56); expect(x1).toBeLessThanOrEqual(box-14); }
   const axis=await main.locator('text.eco-axis').allTextContents();
   expect(axis).toEqual(expect.arrayContaining(['nov/2026','dez/2026','31/12/2026']));
   await expect(main.getByRole('cell',{name:'nov/2026'})).toBeVisible();
@@ -1149,4 +1152,21 @@ test('Central: principal em 90 dias diz quando uma operação sem cronograma ven
   await open(page);
   await expect(page.getByTestId('brief-principal')).toContainText('1 operação sem cronograma');
   await expect(page.getByText('1 operação está sem cronograma e só vence depois dessa data. Parcela antes disso não aparece aqui.')).toBeVisible();
+});
+
+// ARA-58: empresa sem dívida em CDI. O passo é o do índice que ela tem, e o monitor do CDI não vira aviso.
+test('Central: empresa só com IPCA recebe o passo do IPCA e nenhum aviso de CDI',async({page})=>{
+  const twin={exposures:[{facility_id:OPERATION,name:'Debênture IPCA',indexer:'ipca',classification:'outside_di',balance:null}],summary:{di_rows:0,counts:{outside_di:1}},ipca:{coverage:{status:'partial',calculable:0,total:1},exposures:[]}};
+  await setup(page,{structure:debtStructure(),twin});
+  await open(page);
+  const steps=page.getByTestId('center-first-step');
+  await expect(steps).toHaveCount(3);
+  if(!await steps.first().isVisible())await page.getByText('Primeiros passos',{exact:true}).click();
+  await expect(steps.nth(1)).toContainText('Complete termos e saldo de uma operação em IPCA');
+  await expect(steps.nth(1).getByRole('link')).toHaveAttribute('href',`/finance/twin.html?entidade=${ENT}#cdi`);
+  await page.getByTestId('brief-changes').click();
+  await expect(page.getByTestId('rail-mudancas')).toContainText('Comparar com a última análise');
+  await expect(page.locator('#main')).not.toContainText('monitor do CDI está pausado');
+  await page.getByRole('tab',{name:/^Mudanças do CDI/}).click();
+  await expect(page.locator('#main')).toContainText('Nenhuma operação em CDI registrada nesta entidade');
 });

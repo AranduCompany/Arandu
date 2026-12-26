@@ -1,14 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DI_TWIN_CLASSIFICATIONS, DI_TWIN_LIMITATIONS } from '../../../lib/finance/economic-twin.mjs';
-import { classificationView, CLASSIFICATION_ORDER, exposureGaps, exposureSteps, consolidatedView, limitationText, indexerLabel, missingText } from '../../../lib/finance/economic-twin-copy.mjs';
+import { DI_TWIN_CLASSIFICATIONS, DI_TWIN_LIMITATIONS, projectDiExposureSnapshot } from '../../../lib/finance/economic-twin.mjs';
+import { IPCA_CLASSIFICATIONS, ipcaCoverage } from '../../../lib/finance/economic-twin-ipca.mjs';
+import { classificationView, CLASSIFICATION_ORDER, exposureGaps, exposureSteps, consolidatedView, ipcaView, limitationText, indexerLabel, missingText, withIpca } from '../../../lib/finance/economic-twin-copy.mjs';
 
 test('toda classificação do snapshot tem rótulo próprio e entra na ordem de leitura', () => {
   for (const code of DI_TWIN_CLASSIFICATIONS) {
     assert.notEqual(classificationView(code).label, 'Situação não reconhecida', code);
     assert.ok(CLASSIFICATION_ORDER.includes(code), code);
   }
-  assert.equal(CLASSIFICATION_ORDER.length, DI_TWIN_CLASSIFICATIONS.length);
+  // As duas situações próprias do IPCA entram na mesma ordem; o conflito é o mesmo.
+  const ipca = IPCA_CLASSIFICATIONS.map((classification) => withIpca({ exposures: [{ facility_id: 'a' }], ipca: { exposures: [{ facility_id: 'a', classification }] } })[0].classification);
+  for (const code of ipca) assert.ok(CLASSIFICATION_ORDER.includes(code) && classificationView(code).label !== 'Situação não reconhecida', code);
+  assert.equal(CLASSIFICATION_ORDER.length, new Set([...DI_TWIN_CLASSIFICATIONS, ...ipca]).size);
 });
 
 test('toda limitação declarada pelo snapshot tem texto próprio', () => {
@@ -43,4 +47,25 @@ test('passo seguinte de cada operação em CDI: contrato antes dos termos, saldo
   assert.deepEqual(exposureSteps(row('unknown_indexer')), ['indexer']);
   for (const done of ['evidence_conflict', 'calculable_di_252', 'outside_di', 'out_of_scope']) assert.deepEqual(exposureSteps(row(done, ['contract'])), [], done);
   assert.deepEqual(exposureSteps(null), []);
+});
+
+test('operação em IPCA diz se dá para calcular e o que falta; o resto da lista não muda', () => {
+  const terms = { indexer: 'ipca', spread_pct_year: 6, ipca_convention: 'ipca_monthly_lag_real_12m_v1', ipca_lag_months: 1, ipca_negative_policy: 'allowed', amortization: 'bullet', currency: 'BRL', payment_schedule: 'Mensal; sem carência; pagamento: no fim do período' };
+  const facility = (id, over) => ({ id, organization_id: 'o', legal_entity_id: 'e', status: 'active', currency: 'BRL', name: id, contract_id: null, indexer: 'ipca', spread_pct_year: '6.0000', starts_on: '2026-03-15', maturity_on: '2027-03-15', amortization: 'bullet', created_at: '2026-01-01T00:00:00Z', ...over });
+  const version = (contract_id, over = {}) => ({ contract_id, organization_id: 'o', version: 1, effective_from: '2026-01-01', recorded_at: '2026-01-02T10:00:00Z', terms: { ...terms, ...over } });
+  const snapshot = projectDiExposureSnapshot({ organizationId: 'o', entityId: 'e', asOf: '2026-10-31', facilityHistory: [], versions: [version('c1'), version('c2', { ipca_lag_months: undefined })],
+    facilities: [facility('pronta', { contract_id: 'c1' }), facility('sem termo', { contract_id: 'c2' }), facility('sem contrato', { starts_on: null }), facility('prefixada', { indexer: 'pre' })],
+    balances: ['pronta', 'sem termo', 'prefixada'].map((facility_id) => ({ facility_id, organization_id: 'o', as_of: '2026-10-20', recorded_at: '2026-10-20T09:00:00Z', outstanding_amount: '500000.00' })) });
+  const full = { ...snapshot, ipca: ipcaCoverage(snapshot) };
+  const rows = Object.fromEntries(withIpca(full).map((row) => [row.name, row]));
+  assert.deepEqual(Object.values(rows).map((row) => [row.name, row.classification, row.contract_version]).sort(), [['prefixada', 'outside_di', null], ['pronta', 'calculable_ipca', 1], ['sem contrato', 'incomplete_ipca', null], ['sem termo', 'incomplete_ipca', 1]]);
+  assert.deepEqual(['pronta', 'sem termo', 'sem contrato', 'prefixada'].map((name) => exposureSteps(rows[name])), [[], ['terms'], ['contract', 'dates', 'balance'], []]);
+  assert.deepEqual(exposureGaps(rows['sem termo']), ['defasagem do IPCA ausente']);
+  assert.deepEqual(exposureGaps(rows.prefixada), [], 'ter outro índice não é lacuna');
+  for (const row of Object.values(rows)) for (const text of exposureGaps(row)) assert.notEqual(text, 'dado necessário ausente');
+  // A agenda montada e os termos usados ficam no servidor.
+  assert.equal(JSON.stringify(full.ipca).includes('firstPaymentCompetence'), false);
+  assert.deepEqual([ipcaView(full).status, ipcaView(full).amount, ipcaView(full).text], ['partial', null, '1 de 3 operações têm termos, datas e saldo para calcular.']);
+  assert.equal(ipcaView({ ...full, ipca: undefined }), null);
+  assert.deepEqual(withIpca({ exposures: snapshot.exposures }), snapshot.exposures);
 });

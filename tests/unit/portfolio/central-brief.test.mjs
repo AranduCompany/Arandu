@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { debtSnapshot, recentChanges, upcomingCommitments } from '../../../lib/finance/central-brief.mjs';
+import { cdiRows, debtSnapshot, recentChanges, upcomingCommitments } from '../../../lib/finance/central-brief.mjs';
 
 const ENTRY = (due_on, amount, operation = 'Capital de giro', basis = 'schedule') => ({ facility_id: 'f1', operation, entity: 'Empresa', due_on, amount, basis });
 const bucket = (key, amount, entries, entries_total = entries.length) => ({ key, amount, entries, entries_total });
@@ -91,6 +91,13 @@ test('mudanças: fonte não lida é dita, não some', () => {
   assert.deepEqual(r.unread, ['investigações', 'saldos']);
   assert.equal(r.total, 0);
   assert.equal(r.monitor_on, false);
+});
+
+test('monitor do CDI: sem operação em CDI ele não entra; indexador não confirmado e leitura que falhou, sim', () => {
+  const twin = (di_rows, unknown_indexer = 0) => ({ summary: { di_rows, counts: { unknown_indexer } } });
+  assert.deepEqual([twin(0), twin(2), twin(0, 1), null, {}].map(cdiRows), [0, 2, 1, null, null]);
+  const on = (diRows, enabled = false) => recentChanges({ asOf: '2026-12-23', briefing: { monitor: { enabled } }, investigations: [], exposures: [], diRows }).monitor_on;
+  assert.deepEqual([on(0), on(2), on(null), on(2, true)], [null, false, false, true]);
 });
 
 test('operação sem cronograma que vence depois da janela é contada: a parcela dela não está no total', () => {

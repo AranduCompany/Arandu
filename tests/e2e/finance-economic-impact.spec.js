@@ -418,6 +418,27 @@ const ipcaAnswer={kind:'ipca',as_of:'2026-06-30',status:'calculated',reason:null
   blocks:[{type:'table',title:'Comparação de cenários de IPCA',basis:'simulated',columns:[{key:'scenario',label:'Cenário'},{key:'service',label:'Serviço total',align:'end'},{key:'delta',label:'Variação do serviço vs. base',align:'end'}],rows:[{scenario:'Base',service:'R$ 100.000,00',delta:'Base'},{scenario:'Alternativa',service:'R$ 104.000,00',delta:'R$ 4.000,00'}]}],
   sources:[{source_id:'x',label:'Termos contratuais e saldos',basis:'declared',href:'/finance/portfolio.html'}]};
 
+test('entidade sem CDI: as abas de choque avisam antes do cálculo e levam ao cenário do índice registrado',async({page})=>{
+  await factorSetup(page,{factors:{cdi:0,unconfirmed:0,ipca:2,usd:0,covenants:[]}});
+  await page.goto('/finance/economic-impact.html');
+  const notice=page.getByTestId('impact-no-cdi').filter({visible:true});
+  await expect(notice).toContainText('Nenhuma operação em CDI está registrada nesta entidade');
+  await expect(notice).toContainText('Há 2 operações em IPCA.');
+  await page.getByRole('tab',{name:'Comparar choques'}).click();
+  await notice.getByRole('button',{name:'Simular a inflação'}).click();
+  await expect(page.getByRole('tab',{name:'Vários fatores'})).toHaveAttribute('aria-selected','true');
+  await expect(page.getByLabel('Tipo de cenário')).toHaveValue('ipca');
+});
+
+test('entidade com CDI: nenhuma aba de choque mostra o aviso',async({page})=>{
+  await factorSetup(page);
+  const read=page.waitForResponse((response)=>response.url().includes('/economic-scenarios?'));
+  await page.goto('/finance/economic-impact.html');
+  await read;
+  await expect(page.getByRole('button',{name:'Calcular impacto'})).toBeVisible();
+  await expect(page.getByText('Nenhuma operação em CDI está registrada')).toHaveCount(0);
+});
+
 test('outros fatores: IPCA calcula sem IA, mostra lacunas e fontes, e guardar refaz a conta na investigação',async({page})=>{
   const calls=await factorSetup(page,{answer:ipcaAnswer});
   await openImpact(page);

@@ -11,7 +11,7 @@ import { startInvestigationHref } from '../../../lib/finance/economic-investigat
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 import { dataStep } from '../../../lib/finance/resolution-queue.mjs';
 import { structurePanel, dependenciesPanel, ladderPanel, covenantsPanel, costsPanel, coveragePanel } from './economic-structure.js';
-import { classificationView, CLASSIFICATION_ORDER, exposureGaps, exposureSteps, consolidatedView, limitationText, indexerLabel } from '../../../lib/finance/economic-twin-copy.mjs';
+import { classificationView, CLASSIFICATION_ORDER, exposureGaps, exposureSteps, consolidatedView, ipcaView, limitationText, indexerLabel, withIpca } from '../../../lib/finance/economic-twin-copy.mjs';
 
 // Cada aba leva à investigação do seu tema; a página de destino só prepara, criar continua sendo um clique da pessoa.
 const TAB_TOPIC = Object.freeze({
@@ -23,7 +23,7 @@ const GROUP_LIMIT = 12;
 const GROUP = 'grupo';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Contrato e cadastro dizem coisas diferentes: a comparação lado a lado está em Qualidade dos dados.
-const MISMATCH = new Set(['indexer_mismatch', 'spread_mismatch']);
+const MISMATCH = new Set(['indexer_mismatch', 'spread_mismatch', 'amortization_mismatch']);
 
 export async function economicTwinPage(ctx) {
   const actions = el('div', { class: 'actions' });
@@ -110,7 +110,7 @@ export async function economicTwinPage(ctx) {
     const key = `${scope.value}|${asOf.value}`;
     if (tabId !== 'cdi' || (key === cdiKey && !force)) return;
     cdiKey = key;
-    panes.cdi.replaceChildren(loading('Lendo as exposições ao CDI…'));
+    panes.cdi.replaceChildren(loading('Lendo as exposições ao CDI e ao IPCA…'));
     const id = entity();
     if (id) {
       let node;
@@ -122,9 +122,9 @@ export async function economicTwinPage(ctx) {
     const results = await Promise.allSettled(rows.map((row) => read(row.id)));
     if (key !== cdiKey) return;
     panes.cdi.replaceChildren(el('div', { class: 'twin-group' }, [
-      mutedText(`Exposições ao CDI por entidade, com o que se sabia em ${formatDate(asOf.value)}.`),
-      el('div', { class: 'table-card' }, el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact', 'aria-label': 'Exposição ao CDI por entidade' }, [
-        el('thead', {}, el('tr', {}, CDI_COLUMNS.map((text, index) => el('th', { scope: 'col', class: index > 0 && index < 4 ? 'num' : '', text })))),
+      mutedText(`Exposições ao CDI e ao IPCA por entidade, com o que se sabia em ${formatDate(asOf.value)}.`),
+      el('div', { class: 'table-card' }, el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact', 'aria-label': 'Exposição ao CDI e ao IPCA por entidade' }, [
+        el('thead', {}, el('tr', {}, CDI_COLUMNS.map((text, index) => el('th', { scope: 'col', class: index > 0 && index !== 4 ? 'num' : '', text })))),
         el('tbody', {}, rows.map((row, index) => groupRow(row.id, results[index])))
       ]))),
       entities.rows.length > GROUP_LIMIT ? mutedText(`Mostrando ${GROUP_LIMIT} de ${entities.rows.length} entidades. Escolha outra no campo Entidade.`) : null,
@@ -132,27 +132,29 @@ export async function economicTwinPage(ctx) {
     ].filter(Boolean)));
   }
 
-  const CDI_COLUMNS = ['Entidade', 'Operações em CDI', 'Calculáveis', 'Com pendência', 'Exposição consolidada'];
+  const CDI_COLUMNS = ['Entidade', 'Operações em CDI', 'Calculáveis', 'Com pendência', 'Exposição ao CDI', 'IPCA calculáveis'];
   function groupRow(id, result) {
     const name = entityName(entities, id);
     const open = el('td', { class: 'cell-primary' }, button(name, { variant: 'ghost', size: 'sm', attrs: { 'aria-label': `Ver operações de ${name}`, class: 'btn btn-ghost btn-sm twin-entity-link' }, onClick: () => { scope.value = id; reload(); scope.focus(); } }));
-    if (result.status === 'rejected') return el('tr', { 'data-testid': 'twin-entity-row' }, [open, el('td', { colspan: '4', text: 'Leitura indisponível. Nada é presumido.' })]);
+    if (result.status === 'rejected') return el('tr', { 'data-testid': 'twin-entity-row' }, [open, el('td', { colspan: '5', text: 'Leitura indisponível. Nada é presumido.' })]);
     const s = result.value.summary;
     const pending = (s.counts.candidate_incomplete ?? 0) + (s.counts.evidence_conflict ?? 0) + (s.counts.unknown_indexer ?? 0);
-    const consolidated = consolidatedView(s);
+    const consolidated = consolidatedView(s), ipca = result.value.ipca?.coverage?.total ? result.value.ipca.coverage : null;
     const total = consolidated.amounts.length ? consolidated.amounts.map((a) => moneyIn(a.amount, a.currency)).join(' · ') : consolidated.title;
     return el('tr', { 'data-testid': 'twin-entity-row' }, [open,
       ...[s.di_rows, s.counts.calculable_di_252 ?? 0, pending].map((value, index) => el('td', { class: 'num', 'data-label': CDI_COLUMNS[index + 1], text: String(value) })),
-      el('td', { 'data-label': CDI_COLUMNS[4], text: total })
+      el('td', { 'data-label': CDI_COLUMNS[4], text: total }),
+      // Sem operação em IPCA não é zero calculável: não há o que calcular.
+      el('td', { class: 'num', 'data-label': CDI_COLUMNS[5], text: ipca ? `${ipca.calculable} de ${ipca.total}` : 'Nenhuma em IPCA' })
     ]);
   }
 
   function cdiEntity(id, snap) {
     const name = entityName(entities, id);
-    const consolidated = consolidatedView(snap.summary);
-    const rows = [...snap.exposures].sort((a, b) => CLASSIFICATION_ORDER.indexOf(a.classification) - CLASSIFICATION_ORDER.indexOf(b.classification));
+    const consolidated = consolidatedView(snap.summary), ipca = ipcaView(snap);
+    const rows = withIpca(snap).sort((a, b) => CLASSIFICATION_ORDER.indexOf(a.classification) - CLASSIFICATION_ORDER.indexOf(b.classification));
     // Várias operações paradas pelo mesmo motivo: o registro em conjunto evita um formulário por contrato.
-    const loose = ctx.can('create_rfq') && ctx.can('edit_profile') ? rows.filter((row) => row.missing_terms?.includes('contract')).length : 0;
+    const loose = ctx.can('create_rfq') && ctx.can('edit_profile') ? rows.filter((row) => row.indexer === 'cdi' && row.missing_terms?.includes('contract')).length : 0;
     return el('section', { class: 'twin-entity', 'aria-label': `Operações de ${name}` }, [
       mutedText(`Posição em ${formatDate(snap.as_of)}. Saldos e termos considerados só se registrados até esta data.`),
       el('div', { class: 'twin-consolidated', 'data-testid': 'twin-consolidated', 'data-status': consolidated.status }, [
@@ -160,6 +162,9 @@ export async function economicTwinPage(ctx) {
         ...consolidated.amounts.map((a) => el('span', { class: 'num twin-amount', text: moneyIn(a.amount, a.currency) })),
         mutedText(consolidated.text)
       ]),
+      ipca ? el('div', { class: 'twin-consolidated', 'data-testid': 'twin-ipca', 'data-status': ipca.status }, [
+        el('strong', { text: ipca.title }), ipca.amount ? el('span', { class: 'num twin-amount', text: moneyIn(ipca.amount, 'BRL') }) : null, mutedText(ipca.text),
+        el('div', { class: 'form-actions' }, [linkButton('Simular a inflação', ctx.href(`/finance/economic-impact.html?${new URLSearchParams({ entidade: id, cenario: 'ipca' })}`), { size: 'sm' })])].filter(Boolean)) : null,
       loose > 1 ? el('div', { class: 'form-actions', 'data-testid': 'twin-register-contracts' }, [mutedText(`${loose} operações esperam os termos do contrato.`), linkButton('Registrar os contratos', ctx.href(portfolioHref(id, 'registrar-contratos')), { size: 'sm' })]) : null,
       rows.length
         ? el('ul', { class: 'twin-exposures', role: 'list' }, rows.map((row) => exposureItem(row)))
@@ -183,7 +188,8 @@ export async function economicTwinPage(ctx) {
     // Evidência: a versão do contrato e o saldo usados, com o instante do registro. Link só com identificador válido.
     const contract = UUID.test(String(row.contract_id ?? '')) ? ctx.href(`/finance/contracts.html?abrir=contrato#contract-${row.contract_id}`) : null;
     const evidence = [
-      row.contract_version ? `Contrato, versão ${row.contract_version}` : row.contract_id ? 'Contrato sem versão conhecida na data' : 'Sem contrato vinculado',
+      // Fora do CDI e do IPCA o contrato não é consultado: a tela não afirma nada sobre a versão dele.
+      row.contract_version ? `Contrato, versão ${row.contract_version}` : !row.contract_id ? 'Sem contrato vinculado' : row.classification === 'outside_di' ? 'Contrato vinculado' : 'Contrato sem versão conhecida na data',
       row.balance?.recorded_at ? `saldo registrado em ${formatDateTime(row.balance.recorded_at)}` : null,
       row.attributes_changed_after_cutoff ? 'a operação mudou depois da data de corte; vale o estado da data' : null
     ].filter(Boolean).join(' · ');
@@ -239,7 +245,7 @@ export async function economicTwinPage(ctx) {
     { id: 'covenants', label: 'Covenants', render: () => panes.covenants },
     { id: 'custos', label: 'Custos pagos', render: () => panes.custos },
     { id: 'cobertura', label: 'Cobertura dos dados', render: () => panes.cobertura },
-    { id: 'cdi', label: 'Exposição ao CDI', render: () => panes.cdi }
+    { id: 'cdi', label: 'CDI e IPCA', render: () => panes.cdi }
   ], { label: 'Leituras do Digital Twin', onChange: (id) => { tabId = id; reveal(id); if (asOf.value) renderActions(); if (!asOf.value) return; if (id === 'cdi') loadCdi(); if (id === 'mudancas') loadChanges(); } });
   root.append(
     el('div', { class: 'eco-scope' }, [
