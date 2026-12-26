@@ -1598,7 +1598,7 @@ test('alternativas em prefixada: a contagem de dias é da pessoa, não há índi
   const out=page.getByTestId('alternatives-result');
   await expect(out).toContainText('juros em dias úteis, base 252, contagem informada por você');
   expect(calls.at(-1).body.args).toEqual({facility_id:FAC_FIXED,fixed_rate_basis:'business_252',alternatives:[{label:'36 meses',term_months:36,cost_brl:0},{label:'Nova taxa',fixed_rate_pct_year:'14',cost_brl:4000}]});
-  await expect(out).toContainText('Os juros são pagos junto com cada parcela de principal. Novo prazo ou sistema refaz as parcelas uma vez por mês');
+  await expect(out).toContainText('Os juros correm da data de corte e são pagos junto com cada parcela de principal. Novo prazo ou sistema refaz as parcelas uma vez por mês');
   if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/alternativas-pre-${info.project.name}.png`});
   const text=await out.innerText();
   expect(text).not.toMatch(/CDI|IPCA|melhor|vencedor|null|undefined|business_252|registered/);expect(text).not.toMatch(UUID);

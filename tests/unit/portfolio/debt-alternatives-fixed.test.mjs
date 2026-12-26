@@ -30,11 +30,23 @@ test('descontar pela própria taxa devolve o saldo em qualquer prazo, sistema e 
   }
 });
 
-test('Price: a mesma parcela em todas as datas, e o residual de centavos só na última', () => {
+test('Price: a mesma parcela de meses cheios; a primeira só tem os juros desde a data de corte', () => {
   const out = one({ term_months: 24, system: 'price' }, { basis: 'business_252' });
   const paid = out.monthly.map((row) => n(row.alternatives[0]));
-  assert.equal(new Set(paid.slice(0, -1)).size, 1);
-  assert.ok(Math.abs(paid.at(-1) - paid[0]) < 0.24);
+  assert.equal(new Set(paid.slice(1, -1)).size, 1);
+  assert.ok(Math.abs(paid.at(-1) - paid[1]) < 0.24 && paid[0] < paid[1]);
+});
+
+test('Price registrado: refazer com a mesma taxa dá as mesmas parcelas, e taxa menor nunca aumenta o próximo pagamento', () => {
+  // Parcelas do contrato em 30/360, com meses cheios: PMT de 1,2 milhão em 12 vezes.
+  const month = 1.12 ** (1 / 12) - 1, installment = 1200000 * month / (1 - (1 + month) ** -12);
+  let left = 120000000;
+  const flows = cashflows.map(({ due_on: on }, i) => { const principal = i === 11 ? left : Math.round(installment * 100 - left * month); left -= principal; return { due_on: on, principal_cents: principal }; });
+  const priced = { facility: { ...facility, amortization: 'price' }, item: { ...item, cashflows: flows } };
+  const longer = one({ term_months: 13 }, priced), cheaper = one({ fixed_rate_pct_year: '11.9999' }, priced);
+  assert.ok(n(longer.alternatives[0].first_payment_brl) < n(longer.current.first_payment_brl));
+  assert.ok(n(cheaper.alternatives[0].delta.first_payment_brl) <= 0 && n(cheaper.alternatives[0].delta.first_payment_brl) > -5, cheaper.alternatives[0].delta.first_payment_brl);
+  assert.ok(n(one({ fixed_rate_pct_year: '10' }, priced).alternatives[0].delta.first_payment_brl) < 0);
 });
 
 test('amortizar reduz as parcelas na mesma proporção e mantém as datas; quitar zera o que vem depois', () => {
@@ -51,7 +63,7 @@ test('nova taxa mantém as parcelas de principal; em Price mensal, refaz a parce
   assert.ok(n(sac.alternatives[0].interest_brl) < n(sac.current.interest_brl));
   assert.deepEqual(sac.alternatives[0].changes, { rate: { kind: 'fixed', annual_pct: '10' } });
   const price = one({ fixed_rate_pct_year: '10' }, { facility: { ...facility, amortization: 'price' } });
-  assert.equal(new Set(price.monthly.slice(0, -1).map((row) => row.alternatives[0])).size, 1);
+  assert.equal(new Set(price.monthly.slice(1, -1).map((row) => row.alternatives[0])).size, 1);
   const free = one({ fixed_rate_pct_year: '0' }, { facility: { ...facility, amortization: 'price' } }).alternatives[0];
   assert.deepEqual([free.interest_brl, free.payments_brl], ['0.00', '1200000.00']);
   assert.equal(project([{ label: 'A', fixed_rate_pct_year: '12.00', cost_brl: 0 }]).reason, 'alternative_without_change');
@@ -97,7 +109,7 @@ test('texto e formulário: contagem de dias na leitura, sem índice, e a escolha
   const { ok: _ok, ...values } = project([{ label: 'Alongar', term_months: 24, cost_brl: 0 }]);
   const data = { operation: { facility_id: 'f', name: 'Frota' }, ...values };
   assert.equal(indexText(data), 'juros em meses de 30 dias, base 360, contagem informada por você');
-  assert.match(alternativesBoundary(data), /pagos junto com cada parcela de principal\. Novo prazo ou sistema refaz as parcelas uma vez por mês/);
+  assert.match(alternativesBoundary(data), /correm da data de corte e são pagos junto com cada parcela de principal\. Novo prazo ou sistema refaz as parcelas uma vez por mês/);
   assert.doesNotMatch(JSON.stringify(alternativesBlocks(data, 't')), /CDI|IPCA/);
   const rows = [{ term_months: '24', cost_brl: '0' }];
   assert.deepEqual(alternativesFromForm({ rows, fixed_rate_basis: '' }).errors, ['Escolha como o contrato conta os juros desta operação prefixada.']);
