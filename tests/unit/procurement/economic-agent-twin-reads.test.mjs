@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import { declaredContext, economicAgentTools, handleFinanceEconomicAgent } from '../../../lib/api/domains/finance-economic-agent.mjs';
 import { INVESTIGATION_TOOLS } from '../../../lib/api/domains/finance-economic-investigations.mjs';
 import { prepareSgsCapture } from '../../../lib/finance/sgs-capture.mjs';
+import { ownGaps } from '../../../lib/finance/group-level-debt.mjs';
 import { TOOL_LABEL } from '../../../lib/finance/tool-labels.mjs';
 import * as h from '../../support/economic-agent-harness.mjs';
 
@@ -73,6 +74,19 @@ test('dívida no nível do grupo: toda leitura da dívida da empresa diz que fic
   for (const name of names.filter((name) => name !== 'get_company_context')) {
     assert.ok((await tools()[name].execute({})).coverage_gaps.some((gap) => gap.startsWith('1 operação no nível do grupo')), `${name}: sem operação própria`);
   }
+});
+
+test('custos: tarifa lançada no nível do grupo é dita ao lado e não entra no total da empresa', async () => {
+  h.reset();
+  const month = shift(TODAY, -40).slice(0, 7);
+  const fee = (legal_entity_id, observed_amount) => ({ id: '00000000-0000-4000-8000-0000000000f9', legal_entity_id, provider_id: null, service: 'Terminais', currency: 'BRL', period_start: `${month}-01`, period_end: `${month}-28`, observed_amount, verification_status: 'verified' });
+  state.fees = [fee(null, '7140.00')];
+  const { data, coverage, coverage_gaps } = await tools().get_financial_costs.execute({});
+  assert.deepEqual(ownGaps(coverage_gaps), ['juros pagos não registrados', 'correção monetária paga não registrados', 'nenhuma tarifa lançada no período']);
+  assert.match(coverage_gaps.at(-1), /^No nível do grupo, sem uma empresa específica, há R\$ 7\.140,00 em tarifas observadas no período\./);
+  assert.deepEqual([data.by_currency, coverage], [[], 'observed_fees_only']);
+  state.fees = [];
+  assert.ok(!(await tools().get_financial_costs.execute({})).coverage_gaps.some((gap) => gap.includes('nível do grupo')));
 });
 
 test('acontecimentos: dólar com operação ligada traz evidência e efeito separado; sem leitura não há fato', async () => {

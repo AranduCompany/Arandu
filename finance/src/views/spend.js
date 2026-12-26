@@ -63,7 +63,7 @@ export async function spend(ctx) {
     // Sem total comparável, a operação que tem o componente nas duas janelas ainda diz algo.
     const partial = first ? null : view.components.map((row) => ({ row, own: row.by_operation[0] })).find((x) => x.own);
     return el('section', { class: 'position-row', 'aria-label': `Pagamentos em ${view.currency}`, 'data-testid': `history-${view.currency}` }, [
-      el('div', { class: 'position-head' }, [el('h2', { text: view.currency }), soft(plural(view.entries, 'lançamento', 'lançamentos')), view.unverified_entries ? soft(`${view.unverified_entries} sem conferência`) : null].filter(Boolean)),
+      el('div', { class: 'position-head' }, [el('h2', { text: view.currency }), soft([plural(view.entries, 'lançamento', 'lançamentos'), view.unverified_entries ? `${view.unverified_entries} sem conferência` : null].filter(Boolean).join(' · '))]),
       el('dl', { class: 'position-cells' }, [
         cellOf('Custo pago informado', value(view.cost_total, view.currency), [soft(view.cost_complete ? 'Todos os componentes foram informados.' : missing.length ? `${LIST.format(missing).replace(/^./, (c) => c.toUpperCase())}: sem lançamento, o que não é zero.` : 'Há lançamentos sem algum componente.')]),
         cellOf('Contra o período anterior', first ? `${signed(first.delta, view.currency)}${percentText(first.delta_pct)}` : 'Não comparável',

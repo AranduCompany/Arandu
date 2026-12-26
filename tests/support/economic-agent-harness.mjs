@@ -129,7 +129,11 @@ export function installFetch() {
     else if (entry.url.includes('fin_contract_versions?select=terms') || entry.url.includes('fin_contract_versions?select=version')) body = state.versions.filter((v) => entry.url.includes(`contract_id=eq.${v.contract_id}`));
     else if (entry.url.includes('fin_contract_versions?select=')) body = state.versions;
     else if (entry.url.includes('fin_facility_balances?select=')) body = until(state.balances, 'as_of', 'recorded_at');
-    else if (entry.url.includes('fin_fee_observations?select=')) body = entry.url.includes('&legal_entity_id=is.null') ? state.fees.filter((f) => !f.legal_entity_id) : state.fees;
+    else if (entry.url.includes('fin_fee_observations?select=')) {
+      // Tarifa sem o campo no cenário de teste é da empresa consultada; `null` é a lançada no nível do grupo.
+      const asked = params.get('legal_entity_id');
+      body = !asked ? state.fees : state.fees.filter((f) => (asked === 'is.null' ? f.legal_entity_id === null : f.legal_entity_id === undefined || f.legal_entity_id === asked.slice(3)));
+    }
     else if (entry.url.includes('fin_facility_repayments?select=')) body = state.repayments;
     else if (entry.url.includes('fin_facility_payments?select=')) {
       // O recorte por empresa é o da operação (junção interna), como no PostgREST.

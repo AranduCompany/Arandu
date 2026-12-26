@@ -124,6 +124,19 @@ test('dívida de uma empresa: a que está no nível do grupo é dita, com ou sem
   assert.doesNotMatch(JSON.stringify(section(buildExecutiveReport({ ...empty, structure }), 'divida')), /nível do grupo/);
 });
 
+test('custos de uma empresa: o que foi pago ou cobrado no nível do grupo é dito, e leitura que falhou também', () => {
+  const costs = (group_level) => section(buildExecutiveReport({ ...empty, group: false, history: { ...empty.history, group_level } }), 'custos').text;
+  assert.match(costs({ status: 'available', payments: [], fees: [{ currency: 'BRL', total: '7140.00' }] }), /há R\$ 7\.140,00 em tarifas observadas no período\. Nada disso entra nesta leitura\./);
+  assert.match(costs({ status: 'unavailable' }), /Não foi possível verificar agora/);
+  assert.doesNotMatch(costs(null), /nível do grupo/);
+});
+
+test('API: o relatório da empresa traz a tarifa do grupo na seção de custos', async () => {
+  const month = h.TODAY.slice(0, 7);
+  h.state.fees = [{ legal_entity_id: null, provider_id: null, service: 'Terminais', currency: 'BRL', period_start: `${month}-01`, period_end: `${month}-01`, observed_amount: '7140.00', verification_status: 'verified' }];
+  assert.match(text(section(await call(), 'custos')), /No nível do grupo, sem uma empresa específica, há R\$ 7\.140,00/);
+});
+
 test('dívida: moedas separadas, operação sem saldo fora do total e fatia única em frase', () => {
   const debt = section(buildExecutiveReport({ ...empty, structure }), 'divida');
   assert.deepEqual(debt.metrics[0].items.map((row) => row.label), ['Saldo em BRL', 'Saldo em USD']);
