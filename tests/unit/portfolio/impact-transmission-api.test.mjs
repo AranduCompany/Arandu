@@ -66,6 +66,17 @@ test('missões da investigação desta mudança chegam ao elo da decisão, com o
   assert.equal('origin' in out.decision.missions[0], false, 'a origem crua da missão não sai na resposta');
 });
 
+test('estudo de alternativas responde ao indicador da operação estudada, não ao nome da ferramenta', async () => {
+  const IPCA = '00000000-0000-4000-8000-0000000000f5', ids = ['b1', 'b2', 'b3'].map((n) => `00000000-0000-4000-8000-0000000000${n}`);
+  h.state.facilities.push({ ...h.state.facilities[0], id: IPCA, indexer: 'ipca', name: 'Debênture', contract_id: null });
+  h.state.investigations = ids.map((id, i) => ({ id, title: ['Giro em 36 meses', 'Debênture em 48 meses', 'Frota em 24 meses'][i], state: 'open', legal_entity_id: h.ENT, as_of: day(0) }));
+  h.state.steps = [h.FAC_CDI, IPCA, h.FAC_PRE].map((facility_id, i) => ({ investigation_id: ids[i], seq: 1, tool: 'compare_debt_alternatives', status: 'ok', executed_at: `${day(0)}T00:00:05Z`, args: { facility_id, alternatives: [{ label: 'Outro prazo', term_months: 36, cost_brl: 0 }] } }));
+  const titles = async (event) => (await call({ event })).alternatives.saved.map((row) => row.title);
+  assert.deepEqual(await titles('cdi'), ['Giro em 36 meses']);
+  assert.deepEqual(await titles('ipca'), ['Debênture em 48 meses']);
+  assert.deepEqual(await titles('fx'), []);
+});
+
 test('uma leitura que falha vira "não lido" no elo dela e não derruba a cadeia', async () => {
   h.state.failTable = 'fin_economic_investigations';
   const out = await call();

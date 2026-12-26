@@ -4,11 +4,11 @@ import { el, formatDate, plural, textSpan } from '../core.js';
 import { card, errorState, field, loading, mutedText } from '../ui.js';
 import { basisTag } from './economic-blocks.js';
 import { recordLink } from './context-panel.js';
+import { outcomeCell, outcomeCells, outcomeColumns } from './liquidity-outcome.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { displayPeriod } from '../../../lib/finance/display-period.mjs';
 import { LINE_LOSS_MAX, institutionKey, lossDate } from '../../../lib/finance/line-loss.mjs';
 import { lossReading, planMonths } from '../../../lib/finance/liquidity-plan.mjs';
-import { marginText } from '../../../lib/finance/liquidity-stress.mjs';
 
 const soft = (text) => mutedText(text, 'span');
 const percent = (bps) => `${(bps / 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
@@ -80,17 +80,10 @@ export function lossCard(ctx, plan) {
   const { loss } = plan;
   if (!loss) return null;
   const computed = Boolean(plan.base), when = displayPeriod(loss.month), swaps = loss.proposals ?? [], refused = loss.proposals_refused ?? [];
-  const cell = (label, main, note = null, tone = '') => el('td', { class: `num ${tone}`.trim(), 'data-label': label }, [textSpan(main), note ? el('span', { class: 'cell-sub muted small', text: note }) : null].filter(Boolean));
-  const shock = plan.stressed?.label ?? null;
-  const margin = (outcome) => { const text = marginText(outcome.margin, plan.minimum_cash); return cell('Folga das entradas', text.main, text.note, ['short', 'before_inflow'].includes(outcome.margin.state) ? 'is-negative' : ''); };
-  const cells = (outcome, stressed, total, note = null) => (computed ? [
-    cell('Menor saldo', brl(outcome.lowest.balance), [`em ${displayPeriod(outcome.lowest.month)}`, stressed ? `com ${shock}, ${brl(stressed.lowest.balance)}` : null].filter(Boolean).join('; '), outcome.first_negative_month ? 'is-negative' : outcome.below_minimum ? 'is-short' : ''),
-    cell('Saldo no fim', brl(outcome.closing), [stressed ? `com ${shock}, ${brl(stressed.closing)}` : null, note].filter(Boolean).join('; ') || null, Number(outcome.closing) < 0 ? 'is-negative' : ''),
-    ...(outcome.margin ? [margin(outcome)] : [])
-  ] : [cell('Dívida no período', total === null ? '—' : brl(total))]);
+  const cell = outcomeCell, cells = (outcome, stressed, total, note = null) => outcomeCells(plan, { outcome, stressed, total, note });
   // Operação já quitada na data não deve nada; as demais fora da conta diminuem o valor cobrado e precisam aparecer ao lado dele.
   const left = (row) => row.skipped.filter((item) => item.reason !== 'nothing_left').length;
-  const columns = ['Cenário', 'Cobrado de uma vez', ...(computed ? ['Menor saldo', 'Saldo no fim', ...(plan.base.margin ? ['Folga das entradas'] : [])] : ['Dívida no período'])];
+  const columns = ['Cenário', 'Cobrado de uma vez', ...outcomeColumns(plan)];
   const rows = [
     el('tr', {}, [el('td', { class: 'cell-primary', 'data-label': 'Cenário', text: 'Dívida mantida' }), cell('Cobrado de uma vez', '—'), ...cells(plan.base, plan.stressed, plan.known_total)]),
     ...loss.institutions.map((row) => el('tr', {}, [

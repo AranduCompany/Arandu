@@ -2,7 +2,7 @@
 // chegam prontas do servidor (economic-twin/changes); aqui se escolhe o momento anterior e se leva a pessoa até cada registro.
 import { parseRecordRef, recordAttrs } from '../../../lib/finance/record-links.mjs';
 import { investigationHref, missionHref } from '../../../lib/finance/mission-state.mjs';
-import { changesHeadline, CHANGE_KIND, COMPOSITION_NOTE, compositionGap, compositionRows, compositionStill, covenantLines, coverageChanges, debtGap, debtParts, debtSide, operationLines, signedAmount, UNREAD } from '../../../lib/finance/twin-changes-copy.mjs';
+import { changesHeadline, CHANGE_KIND, COMPOSITION_NOTE, compositionGap, compositionRows, compositionStill, covenantLines, coverageChanges, debtGap, debtParts, debtSide, INSTALLMENT_NOTE, installmentLines, installmentNotes, installmentRows, operationLines, signedAmount, unreadText } from '../../../lib/finance/twin-changes-copy.mjs';
 import { el, formatDate, formatDateTime, plural, textSpan } from '../core.js';
 import { table } from './economic-structure.js';
 import { card, emptyState, errorState, field, linkButton, loading, mutedText, tag } from '../ui.js';
@@ -39,6 +39,23 @@ function compositionCard({ composition }) {
         { label: 'Divisão', cell: (r) => el('strong', { text: r.group }) }, { label: 'Antes', num: true, cell: (r) => r.before }, { label: 'Agora', num: true, cell: (r) => r.after }, { label: 'Diferença', num: true, cell: (r) => r.change }
       ], compositionRows(d, row.currency))]),
       still ? mutedText(still) : null, gap ? mutedText(gap) : null
+    ].filter(Boolean));
+  })) });
+}
+
+/** Parcelas de principal a vencer: o que cada momento previa, nos mesmos prazos, e de qual operação vem a diferença. */
+function installmentsCard(ctx, { installments }) {
+  if (!installments?.currencies.length) return null;
+  const many = installments.currencies.length > 1;
+  return card({ title: 'Parcelas a vencer', subtitle: INSTALLMENT_NOTE, body: el('div', { class: 'twin-changes-list', 'data-testid': 'changes-installments' }, installments.currencies.map((row) => {
+    const { lines, more } = installmentLines(row);
+    return el('section', { 'aria-label': `Parcelas a vencer em ${row.currency}`, 'data-currency': row.currency }, [
+      many ? el('h3', { text: row.currency }) : null,
+      row.changed ? table(`Parcelas a vencer em ${row.currency}, antes e agora`, [
+        { label: 'Prazo', cell: (r) => el('strong', { text: r.period }) }, { label: 'Antes', num: true, cell: (r) => r.before }, { label: 'Agora', num: true, cell: (r) => r.after }, { label: 'Diferença', num: true, cell: (r) => r.change }
+      ], installmentRows(row)) : null,
+      row.changed && lines.length ? el('ul', { class: 'twin-changes-lines', role: 'list' }, lines.map((line) => el('li', {}, [el('a', { class: 'row-open', href: ctx.href(`/finance/portfolio.html#facility-${line.facility_id}`), ...recordAttrs('operacao', line.facility_id), text: line.operation }), textSpan(`: ${line.text}`)]))) : null,
+      more ? mutedText(more) : null, ...installmentNotes(row).map((text) => mutedText(text))
     ].filter(Boolean));
   })) });
 }
@@ -83,9 +100,10 @@ function draw(ctx, data, entity) {
   const nothing = !c.operations.length && !c.covenants.length;
   return el('div', { class: 'twin-section' }, [
     el('div', { class: 'twin-changes-lead', 'data-testid': 'changes-lead' }, [el('h2', { class: 'card-title', text: changesHeadline(c) }), el('p', { class: 'muted' }, referenceText(ctx, data.reference))]),
-    c.unread.length ? el('p', { class: 'callout callout-warning compact', text: `${c.unread.map((key, i) => (i ? UNREAD[key].toLowerCase() : UNREAD[key])).join(' e ')} não puderam ser lidos agora. A comparação não diz se mudaram.` }) : null,
+    c.unread.length ? el('p', { class: 'callout callout-warning compact', text: unreadText(c.unread) }) : null,
     debtCard(c),
     compositionCard(c),
+    installmentsCard(ctx, c),
     c.operations.length ? card({ title: 'Operações que mudaram', subtitle: c.unchanged ? `${plural(c.unchanged, 'operação ativa continua', 'operações ativas continuam')} como ${c.unchanged === 1 ? 'estava' : 'estavam'}.` : null,
       body: el('ul', { class: 'twin-changes-list', role: 'list', 'data-testid': 'changes-operations' }, c.operations.map((o) => operationRow(ctx, o, group))) }) : null,
     c.covenants.length ? card({ title: 'Covenants medidos ou revisados', body: el('ul', { class: 'twin-changes-list', role: 'list', 'data-testid': 'changes-covenants' }, c.covenants.map((row) => el('li', {}, [

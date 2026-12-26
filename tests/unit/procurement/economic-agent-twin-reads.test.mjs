@@ -209,6 +209,29 @@ test('o que mudou: parcelas fecham a diferença, saldo novo não vira dívida no
   assert.deepEqual((await tools().get_twin_changes.execute({ since: TODAY })).error, 'invalid_since');
 });
 
+test('o que mudou nas parcelas a vencer: a versão de antes vem do histórico, e leitura que falha é dita', async () => {
+  h.reset();
+  for (const f of state.facilities) f.created_at = '2026-01-02T10:00:00Z';
+  Object.assign(state.facilities.find((f) => f.id === h.FAC_CDI), { schedule_version: 2 });
+  state.history = [{ facility_id: h.FAC_CDI, organization_id: ORG, changed_at: `${shift(TODAY, -2)}T10:00:00Z`, previous: { schedule_version: 1 }, current: { schedule_version: 2 } }];
+  const flow = (schedule_version, days, principal_amount) => ({ facility_id: h.FAC_CDI, organization_id: ORG, schedule_version, due_on: shift(TODAY, days), principal_amount, recorded_at: `${shift(TODAY, -2)}T10:00:00Z` });
+  state.repayments = [flow(1, 60, '2500000.00'), flow(2, 60, '500000.00'), flow(2, 800, '2000000.00')];
+  const since = shift(TODAY, -5), result = await tools().get_twin_changes.execute({ since });
+  const [brl] = result.data.installments.currencies;
+  assert.deepEqual(brl.rows.map((r) => [r.period, r.before, r.after, r.change].map((text) => text.replace(/\u00a0/g, ' '))), [['Até 90 dias', 'R$ 2.500.000,00', 'R$ 500.000,00', '−R$ 2.000.000,00'], ['De 2 a 3 anos', 'R$ 0,00', 'R$ 2.000.000,00', '+R$ 2.000.000,00'], ['Total a vencer', 'R$ 2.500.000,00', 'R$ 2.500.000,00', 'Igual']]);
+  assert.match(brl.operations[0].text, /^cronograma revisado\./);
+  assert.ok(result.blocks.some((block) => block.title === 'Parcelas a vencer em BRL, antes e agora'));
+  const sent = decodeURIComponent(state.sent.findLast((entry) => entry.url.includes('fin_facility_repayments?')).url);
+  assert.match(sent, new RegExp(`due_on=gte\\.${since}`));
+  assert.match(sent, /recorded_at=lte\./);
+  assert.match(sent, new RegExp(`organization_id=eq\\.${ORG}`));
+  state.failTable = 'fin_facility_repayments';
+  const unread = await tools().get_twin_changes.execute({ since });
+  assert.equal(unread.data.installments, undefined);
+  assert.equal(unread.coverage, 'partial');
+  assert.match(unread.coverage_gaps.join(' '), /não foi possível ler as parcelas a vencer do período/);
+});
+
 test('o que mudou, sem data: parte da última análise guardada e diz qual foi', async () => {
   h.reset();
   state.steps = [{ investigation_id: h.MISSION, executed_at: `${shift(TODAY, -3)}T12:00:00Z` }];

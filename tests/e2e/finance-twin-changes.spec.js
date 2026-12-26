@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { twinChanges } from '../../lib/finance/twin-changes.mjs';
 import { compositionChanges } from '../../lib/finance/twin-composition-changes.mjs';
+import { installmentChanges } from '../../lib/finance/twin-installment-changes.mjs';
 
 // "O que mudou" na Visão do Digital Twin (ARA-44): dos registros em dois momentos até a operação que mudou. A API é simulada com
 // dados SINTÉTICOS passados pelo motor real; a leitura sob RLS é provada na suíte de investigações contra o banco.
@@ -18,7 +19,12 @@ function comparisonOf(changed) {
   const after = !changed ? before : [row(CDI, 'Capital de giro', '7650000.00'), before[1], row(BRIDGE, 'Ponte de curto prazo', '1200000.50', { indexer: 'ipca' })];
   const registry = (over) => new Map([[CDI, { provider_id: 'p1', maturity_on: back(-900), schedule_version: 0 }], [DOLLAR, { provider_id: 'p1', maturity_on: back(-900), schedule_version: 1 }], [BRIDGE, { provider_id: 'p2', maturity_on: back(-90), schedule_version: 0 }]].map(([key, value]) => [key, { ...value, ...over?.[key] }]));
   const composition = compositionChanges({ since, until, before, after, statesBefore: registry(), statesAfter: registry(changed ? { [CDI]: { schedule_version: 1 } } : null), providers: new Map([['p1', 'Banco Alfa'], ['p2', 'Banco Beta']]) });
-  return { composition, ...twinChanges({ since, until, before, after,
+  // Só o capital de giro muda de cronograma: a parcela de 60 dias vai para daqui a dois anos. A ponte entra sem cronograma.
+  const versions = (cdi) => new Map([[CDI, { schedule_version: cdi }], [DOLLAR, { schedule_version: 1 }], [BRIDGE, { schedule_version: 0 }]]);
+  const flow = (facility_id, schedule_version, days, principal_amount) => ({ facility_id, schedule_version, due_on: back(-days), principal_amount });
+  const installments = installmentChanges({ since, until, before, after, statesBefore: versions(1), statesAfter: versions(changed ? 2 : 1), repayments: [
+    flow(CDI, 1, 5 - 10, '350000.00'), flow(CDI, 1, 60, '3000000.00'), flow(CDI, 1, 700, '4650000.00'), flow(CDI, 2, 60, '1000000.00'), flow(CDI, 2, 700, '6650000.00'), flow(DOLLAR, 1, 30, '500000.00')] });
+  return { composition, installments, ...twinChanges({ since, until, before, after,
     created: new Map([[BRIDGE, at]]), history: changed ? [{ facility_id: CDI, changed_at: at, previous: { maturity_on: '2027-06-30' }, current: { maturity_on: '2027-12-31' } }] : [], versions: [], products: new Map(),
     payments: changed ? [{ facility_id: CDI, entry_kind: 'payment', recorded_at: at }] : [],
     periods: changed ? [{ id: id('b2'), obligation_id: id('b1'), title: 'Dívida líquida / EBITDA', period_end: back(5), facts }] : [], measurements: changed ? [{ period_id: id('b2'), measured_value: '2.7', recorded_at: at }] : [], reviews: [] }) };
@@ -45,7 +51,7 @@ async function setup(page, { reply = null } = {}) {
 }
 const open = (page, search = '') => page.goto(`/finance/twin.html?entidade=${ENT}${search}#mudancas`);
 
-test('desde a última análise: total anterior, total atual, parcelas da diferença e o caminho até cada registro', async ({ page }) => {
+test('desde a última análise: total anterior, total atual, parcelas da diferença e o caminho até cada registro', async ({ page }, info) => {
   const asked = await setup(page);
   await open(page);
   await expect(page.getByTestId('changes-lead')).toContainText('2 operações mudaram e 1 covenant teve medição ou revisão');
@@ -69,6 +75,17 @@ test('desde a última análise: total anterior, total atual, parcelas da diferen
   await expect(composition.getByRole('table', { name: 'Instituição em BRL, antes e agora' }).getByRole('row', { name: /Banco Beta/ })).toContainText(/Nenhuma operação.*13,56% · R\$\s1\.200\.000,50/);
   await expect(composition.getByRole('table', { name: 'Prazo final em BRL, antes e agora' })).toContainText('Vence em até 12 meses');
   await expect(composition.locator('[data-currency="USD"]')).toContainText('Mesma divisão por indexador, instituição e prazo final.');
+  // Parcelas a vencer: os mesmos prazos dos dois lados, a operação que explica e o que ficou fora.
+  const installments = page.getByTestId('changes-installments'), table = installments.getByRole('table', { name: 'Parcelas a vencer em BRL, antes e agora' });
+  await expect(table.getByRole('row', { name: /Até 90 dias/ })).toContainText(/R\$\s3\.000\.000,00.*R\$\s1\.000\.000,00.*−R\$\s2\.000\.000,00/);
+  await expect(table.getByRole('row', { name: /De 1 a 2 anos/ })).toContainText(/\+R\$\s2\.000\.000,00/);
+  await expect(table.getByRole('row', { name: /Total a vencer/ })).toContainText('Igual');
+  const fromCdi = installments.getByRole('listitem').filter({ hasText: 'cronograma revisado' });
+  await expect(fromCdi.getByRole('link', { name: 'Capital de giro' })).toHaveAttribute('href', new RegExp(`portfolio\\.html#facility-${CDI}`));
+  await expect(installments).toContainText(/R\$\s350\.000,00 de principal previsto venceu entre os dois momentos e saiu da conta\. O cronograma não diz se foi pago\./);
+  await expect(installments).toContainText('Operações sem cronograma, fora da conta: 0 antes e 1 agora.');
+  await expect(installments.locator('[data-currency="USD"]')).toContainText(/As parcelas a vencer são as mesmas: USD\s500\.000,00\./);
+  if (process.env.SHOTS) await page.locator('main').screenshot({ path: `${process.env.SHOTS}/mudancas-${info.project.name}.png` });
   const coverage = page.getByTestId('changes-coverage');
   await expect(coverage.locator('[data-item="schedule"]')).toContainText('1 de 2 antes, 2 de 3 agora');
   await expect(coverage.locator('[data-item="schedule"]')).toContainText('Passou a ter: Capital de giro.');
@@ -110,11 +127,12 @@ test('a partir de uma missão: o endereço diz a decisão de onde a comparação
 test('falha, fonte não lida e investigação sem etapa: cada uma é dita, e tentar de novo funciona', async ({ page }) => {
   await setup(page, { reply: (since, n) => (n === 1 ? [502, { error: 'Fonte indisponível.' }]
     : since ? [200, { scope: 'entity', as_of: TODAY, reference: { kind: 'investigation', at: null, unread: false }, comparison: null }]
-      : [200, { scope: 'entity', as_of: TODAY, reference: LAST, comparison: { ...comparisonOf(false), unread: ['payments', 'covenants'] } }]) });
+      : [200, { scope: 'entity', as_of: TODAY, reference: LAST, comparison: { ...comparisonOf(false), installments: null, unread: ['payments', 'covenants', 'installments'] } }]) });
   await open(page);
   await expect(page.locator('main')).toContainText('Não foi possível comparar');
   await page.getByRole('button', { name: 'Tentar novamente' }).click();
-  await expect(page.locator('main')).toContainText('Os pagamentos e os covenants não puderam ser lidos agora.');
+  await expect(page.locator('main')).toContainText('Os pagamentos, os covenants e as parcelas a vencer não puderam ser lidos agora.');
+  await expect(page.getByTestId('changes-installments')).toHaveCount(0);
   await open(page, `&desde=${encodeURIComponent(`investigacao:${INV}`)}`);
   await expect(page.locator('main')).toContainText('Esta investigação ainda não tem etapa concluída');
 });

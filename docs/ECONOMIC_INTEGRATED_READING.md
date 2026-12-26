@@ -231,6 +231,14 @@ proposta da própria instituição perdida não é calculada no lugar dela. Oper
 sai do que é cobrado; se o crédito entra depois, a conta é recusada, porque a dívida seria paga duas vezes. As propostas
 aparecem na ordem escolhida, sem indicação.
 
+`restructure` (`lib/finance/structure-cash.mjs`, `structure-cash-v1`) responde se outra forma de pagar uma operação resolve o
+mês apertado. A pessoa monta de uma a três estruturas na aba Alternativas e as leva ao plano: saem as parcelas de hoje da
+operação, entram as da alternativa, e a amortização e o custo saem do caixa no mês do corte. As parcelas vêm da mesma
+comparação de Alternativas, com o índice do plano, igual para toda a dívida; o CDI ou o IPCA testado naquela aba não entra. A
+troca só é feita se a estrutura de hoje, refeita pela comparação, for igual em cada data às parcelas que o plano já tem; sem
+isso a conta é recusada. O que a operação ainda paga depois do período aparece ao lado do saldo, porque alongar alivia o
+período e pode aumentar o que falta. O estudo não se combina com `funding` nem com `line_loss`: é uma pergunta por vez.
+
 O estresse (`lib/finance/liquidity-stress.mjs`) junta `cdi_shock_pp` e `inflow_drop_pct`, a queda da entrada mensal que a
 pessoa escreve, igual em todos os meses. Os dois valem ao mesmo tempo no plano, na perda de instituição, em cada proposta e
 na proposta no lugar da instituição; proposta em CDI também sente o choque. Se o choque não pode ser aplicado, a queda das
@@ -286,7 +294,16 @@ do cronograma.
 - O prazo final é contado de cada data, então muda também com a passagem do tempo.
 - A cobertura diz quais operações passaram a ter cada dado, quais deixaram de ter e quais entraram sem ele. Operação encerrada
   não conta como lacuna resolvida.
-- A escada de parcelas não entra na comparação: ela só é provável hoje.
+
+As parcelas de principal a vencer têm conta própria (`twin-installment-changes-v1`). `fin_facility_repayments` guarda todas as
+versões do cronograma, imutáveis, e `fin_facility_history` diz qual valia em cada momento, então a agenda passada se comprova.
+
+- Os dois lados usam os mesmos prazos, contados da data de corte: a passagem do tempo sozinha não aparece como mudança.
+- Cada diferença diz de qual operação vem: entrou, saiu, teve o cronograma revisado ou passou a ter um. Esta última é dado novo,
+  não dívida nova.
+- Principal previsto que venceu entre os dois momentos é dito à parte, sem afirmar que foi pago.
+- Operação sem cronograma fica fora e é contada. Sem nenhum cronograma em um dos lados, não há diferença a mostrar.
+- A escada da aba "Vencimentos" continua só para hoje: ela confere cada cronograma com o saldo, e a comparação não.
 
 ## Cenário guardado e os registros de hoje
 

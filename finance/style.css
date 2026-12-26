@@ -2657,6 +2657,8 @@ details[open]>summary .dq-name::before{transform:translateY(-2px) rotate(45deg)}
 .liq-offer-name{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 var(--s2);font-size:var(--fs-sm)}
 .liq-offer-name .num{font-variant-numeric:tabular-nums}
 .liq-offer-terms{display:grid;gap:var(--s3)}
+.liq-structure{display:grid;gap:var(--s1);font-size:var(--fs-sm)}
+.liq-structure ul{margin:0;padding-left:var(--s5);color:var(--text-secondary)}
 .liq-offers-table .is-short{color:var(--warning)}
 .liq-loss-group{display:grid;gap:var(--s1);margin-top:var(--s2)}
 .liq-loss-group h4{margin:0;font-size:var(--fs-sm);font-weight:600}
