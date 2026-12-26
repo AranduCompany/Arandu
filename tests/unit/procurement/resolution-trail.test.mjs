@@ -64,6 +64,10 @@ test('divergência não ganha impacto: diz que não há estimativa', () => {
   const at = (key) => trail.steps.find((s) => s.key === key);
   assert.deepEqual([at('impact').state, at('impact').text], ['partial', 'Diferença conferida nos registros, sem estimativa de impacto.']);
   assert.deepEqual([at('evidence').state, at('evidence').text], ['partial', 'Etapa da investigação reproduzida pelo servidor, com 1 lacuna.']);
+  // A dívida do grupo, fora do escopo da empresa, não é lacuna da evidência.
+  const scoped = mission({ ...base, kind: 'payment_divergence_review', objective: 'Revisar divergências.', origin_kind: 'user', plan: { facts: { as_of: '2026-12-15', confirmed_count: 3 } },
+    origin: { investigation: { reproduced: true, coverage_gaps: ['1 operação no nível do grupo, sem uma empresa específica, fica fora desta leitura: sem saldo registrado.'] } } }).steps.find((s) => s.key === 'evidence');
+  assert.deepEqual([scoped.state, scoped.text], ['done', 'Etapa da investigação reproduzida pelo servidor.']);
 });
 
 const info = { id: 'i', title: 'Giro', state: 'open', as_of: '2026-12-20', premises_version: 1, objective_kind: 'refinancing' };

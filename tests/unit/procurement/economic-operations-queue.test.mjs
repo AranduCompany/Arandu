@@ -121,7 +121,7 @@ test('API: registro novo das mesmas competências chega à fila; fonte que falha
   const original = globalThis.fetch; t.after(() => { globalThis.fetch = original; });
   const INV = id(70);
   const done = { ...closed(20, 5), as_of: '2026-11-30', origin: { investigation: { id: INV, step_seq: 2 } } };
-  const pay = (fields) => ({ id: id(80), legal_entity_id: ENT, entry_kind: 'payment', reverses_payment_id: null, competence: '2026-10-01', paid_on: '2026-10-15', recorded_at: '2026-12-22T09:00:00Z', verified_at: null, ...fields });
+  const pay = (fields) => ({ id: id(80), facility: { legal_entity_id: ENT }, entry_kind: 'payment', reverses_payment_id: null, competence: '2026-10-01', paid_on: '2026-10-15', recorded_at: '2026-12-22T09:00:00Z', verified_at: null, ...fields });
   let payments = [pay()]; let fail = false; let sent = [];
   globalThis.fetch = async (url, init) => {
     const u = decodeURIComponent(String(url)); sent.push({ u, method: init?.method || 'GET' });
@@ -144,7 +144,7 @@ test('API: registro novo das mesmas competências chega à fila; fonte que falha
   assert.match(read, /recorded_at\.gt\.2026-12-01T00:00:00\.000Z/, 'só o que é posterior ao que a investigação conhecia');
   assert.ok(Number(read.match(/limit=(\d+)/)[1]) < 1000, 'corte percebido antes do teto do PostgREST');
   // Pagamento de outra entidade ou feito depois do corte não pede reavaliação.
-  payments = [pay({ legal_entity_id: id(3) }), pay({ id: id(81), paid_on: '2026-12-10' })];
+  payments = [pay({ facility: { legal_entity_id: id(3) } }), pay({ id: id(81), paid_on: '2026-12-10' })];
   assert.deepEqual([(await call()).counts.reevaluate, (await call()).gaps], [0, []]);
   payments = Array.from({ length: 901 }, () => pay());
   assert.deepEqual([(await call()).counts.reevaluate, (await call()).gaps], [0, ['evidence_not_read']]);

@@ -52,7 +52,8 @@ test('visão da empresa: saldo em CDI é só o das operações em CDI, e cada mo
 });
 
 test('dívida no nível do grupo: toda leitura da dívida da empresa diz que ficou fora, sem entrar na conta', async () => {
-  const names = ['get_company_context', 'get_facilities', 'get_debt_concentration', 'get_di_exposures', 'get_ipca_exposures', 'get_fx_exposures', 'get_capital_structure', 'get_liquidity_commitments', 'get_debt_service_profile', 'get_projected_debt_service'];
+  const names = ['get_company_context', 'get_facilities', 'get_debt_concentration', 'get_di_exposures', 'get_ipca_exposures', 'get_fx_exposures', 'get_capital_structure', 'get_liquidity_commitments', 'get_debt_service_profile', 'get_projected_debt_service',
+    'get_realized_payments', 'get_payment_divergences', 'get_financial_performance', 'get_financial_costs'];
   const without = {};
   h.reset();
   for (const name of names) without[name] = await tools()[name].execute({});
@@ -65,6 +66,8 @@ test('dívida no nível do grupo: toda leitura da dívida da empresa diz que fic
     assert.deepEqual(result.data, without[name].data, `${name}: o número da empresa não muda`);
     assert.equal(result.coverage, without[name].coverage, `${name}: o aviso não rebaixa a cobertura`);
   }
+  // Uma operação só: a dívida do grupo não vem ao caso.
+  assert.doesNotMatch(JSON.stringify(await tools().get_realized_payments.execute({ operation: state.facilities[0].name })), /nível do grupo/);
   // Empresa sem operação própria: "nenhuma" vale só para ela.
   state.facilities = state.facilities.filter((row) => row.legal_entity_id === null);
   for (const name of names.filter((name) => name !== 'get_company_context')) {

@@ -17,7 +17,7 @@ const payments = [
 const repayments = [...months.map((month) => ({ facility_id: EQUIP, schedule_version: 1, due_on: `${month}-15`, principal_amount: '88976.33' })),
   ...['2026-10', '2026-11', '2026-12'].map((month) => ({ facility_id: GIRO, schedule_version: 1, due_on: `${month}-15`, principal_amount: '800000.00' }))];
 const fees = [{ id: 'f', provider_id: 'p1', service: 'Aluguel de terminais', currency: 'BRL', period_start: '2026-11-01', period_end: '2026-11-30', observed_amount: '7140.00', verification_status: 'verified' }];
-const history = (count, more = {}) => ({ ...buildPaymentHistory({ asOf: '2026-12-23', months: count, payments, repayments, facilities, providerNames: new Map([['p1', 'Banco Atlas'], ['p2', 'Banco Horizonte']]), fees, ...more }),
+const history = (count, more = {}) => ({ ...buildPaymentHistory({ asOf: '2026-12-23', months: count, payments, repayments, facilities, providerNames: new Map([['p1', 'Banco Atlas'], ['p2', 'Banco Horizonte']]), fees, ...more }), group_level: more.group_level ?? null,
   scope: 'group', entities: { [GIRO]: 'Matriz', [EQUIP]: 'Filial', [DOLAR]: 'Matriz' }, boundary: 'Só o que foi lançado. Moedas não são somadas.' });
 
 async function setup(page, { role = 'admin', source = 'fin_spend_records', fail = false, more = {} } = {}) {
@@ -37,6 +37,17 @@ async function setup(page, { role = 'admin', source = 'fin_spend_records', fail 
   return { calls, state };
 }
 const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+test('empresa em foco: diz o que foi pago no nível do grupo, sem somar, e leva à leitura do grupo no mesmo período', async ({ page }) => {
+  const group_level = { status: 'available', payments: [{ currency: 'BRL', entries: 3, cost_total: '21500.00', principal_paid: '500000.00' }], fees: [] };
+  await setup(page, { more: { group_level } });
+  await page.goto(`/finance/spend.html?entidade=${MATRIZ}&meses=6`);
+  const note = page.getByTestId('group-level-debt');
+  await expect(note).toContainText(/3 lançamentos de pagamento \(R\$\s21\.500,00 de custo informado, R\$\s500\.000,00 de principal\) no período\. Nada disso entra nesta leitura\./);
+  await expect(page.getByTestId('history-BRL')).not.toContainText('21.500,00');
+  expect(await overflow(page)).toBeLessThanOrEqual(1);
+  await expect(note.getByRole('link', { name: 'Ver o grupo' })).toHaveAttribute('href', /entidade=grupo&meses=6/);
+});
 
 test('evolução: compara componente a componente, abre a contribuição e o endereço guarda o período', async ({ page }) => {
   const { calls } = await setup(page);
