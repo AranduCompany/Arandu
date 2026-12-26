@@ -210,6 +210,10 @@ test('Visão do Twin: grupo → participação → operação, com saldo ausente
   const operations = page.getByTestId('twin-operations');
   await expect(operations.locator('tbody tr')).toHaveCount(4);
   await expect(operations.getByRole('row', { name: /Nota de crédito Banco Exemplo/ })).toContainText('Sem saldo');
+  // Próximo vencimento: vencimento final não passa por parcela, e a falta de data diz o motivo.
+  await expect(operations.getByRole('row', { name: /Debênture IPCA/ })).toContainText('Vencimento final: falta o cronograma');
+  await expect(operations.getByRole('row', { name: /Nota de crédito Banco Exemplo/ })).toContainText('falta o saldo registrado');
+  await expect(operations.getByRole('row', { name: /Conta garantida/ })).toContainText('falta o vencimento ou o cronograma');
   // Drill-down: a participação leva às operações que a formam e de lá à operação e ao contrato.
   const share = brl.getByRole('button', { name: /Banco Sintético/ });
   await expect(share).toContainText('50,0%');

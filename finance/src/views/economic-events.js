@@ -62,7 +62,7 @@ function operations(ctx, event, structure) {
     const [label, tone] = evidence && r.evidence ? EVIDENCE[r.evidence.basis] : [];
     return el('li', { 'data-testid': evidence ? 'event-operation' : 'event-related' }, [
       el('div', { class: 'event-op' }, [recordLink(ctx, 'operacao', r.facility_id, r.name ?? 'Operação sem nome'), el('strong', { class: 'num', text: r.outstanding === null ? 'Saldo não informado' : moneyIn(r.outstanding, r.currency) })]),
-      el('div', { class: 'event-op-note' }, [contract, o?.next_due_on ? small(`Próxima parcela em ${formatDate(o.next_due_on)}`) : null, label ? tag(label, tone) : null].filter(Boolean))]);
+      el('div', { class: 'event-op-note' }, [contract, o?.next_due_on ? small(`${o.next_due_on === o.maturity_on ? 'Vence' : 'Próxima parcela'} em ${formatDate(o.next_due_on)}`) : null, label ? tag(label, tone) : null].filter(Boolean))]);
   };
   const { direct, related, undetermined, unsupported } = event.exposure;
   const missing = [...undetermined.map((r) => `${r.name ?? 'Operação sem nome'}: ${event.kind === 'fx' ? 'moeda' : 'indexador'} não informado`), ...unsupported.map((r) => `${r.name ?? 'Operação sem nome'}: em ${r.currency}, sem cotação oficial lida aqui`)];

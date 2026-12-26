@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildDebtStructure } from '../../../lib/finance/debt-structure.mjs';
-import { maturityOnly } from '../../../lib/finance/maturity-only.mjs';
+import { maturityOnly, nextDue } from '../../../lib/finance/maturity-only.mjs';
 import { analyzeDebtConcentration } from '../../../lib/finance/debt-concentration.mjs';
 import { declaredDebtSchedule } from '../../../lib/finance/debt-intelligence.mjs';
 import { covenantPanel, covenantHeadroom } from '../../../lib/finance/covenant-panel.mjs';
@@ -137,4 +137,21 @@ test('saldo que só tem vencimento final é marcado, salvo quando a operação p
 test('taxa no contrato: só quando percentual e spread do CDI estão declarados, inclusive spread zero', () => {
   const terms = (declared_terms) => structure([exposure('a', { contract_id: 'c', declared_terms })]).operations[0].rate_in_contract;
   assert.deepEqual([terms({ di_percentage: 112.5, spread_pct_year: 0 }), terms({ di_percentage: 112.5, spread_pct_year: null }), terms({ di_percentage: null, spread_pct_year: 2 }), terms(null)], [true, false, false, false]);
+});
+
+test('próxima parcela: vencimento final não é parcela, e cronograma que não confere não é falta de parcela', () => {
+  const op = (over) => ({ outstanding: '100.00', balance_state: 'known', schedule_state: 'declared', schedule_reasons: [], maturity_only: false, maturity_on: '2027-10-15', next_due_on: null, ...over });
+  const read = (over) => { const due = nextDue(op(over)); return [due.on, due.text, due.note]; };
+  assert.deepEqual(read({ next_due_on: '2027-01-15' }), ['2027-01-15', null, null]);
+  assert.deepEqual(read({ next_due_on: '2027-10-15', schedule_state: 'missing', maturity_only: true }), ['2027-10-15', null, 'Vencimento final: falta o cronograma']);
+  // Pagamento único declarado: o vencimento final é a parcela, e nada falta.
+  assert.deepEqual(read({ next_due_on: '2027-10-15', schedule_state: 'missing' }), ['2027-10-15', null, 'Vencimento final']);
+  assert.deepEqual(read({ schedule_state: 'inconsistent', schedule_reasons: ['principal_exceeds_balance'] }), [null, 'Cronograma a conferir', 'as parcelas declaradas somam mais que o saldo']);
+  assert.deepEqual(read({ schedule_state: 'inconsistent', schedule_reasons: ['codigo_novo'] }), [null, 'Cronograma a conferir', 'saldo e cronograma não conferem']);
+  assert.deepEqual(read({ outstanding: null, balance_state: 'missing', schedule_state: 'no_balance' }), [null, 'Não calculada', 'falta o saldo registrado']);
+  assert.deepEqual(read({ outstanding: null, balance_state: 'conflict', schedule_state: 'no_balance' }), [null, 'Não calculada', 'saldos em conflito na mesma data']);
+  assert.deepEqual(read({ schedule_state: 'missing', maturity_on: null }), [null, 'Sem data', 'falta o vencimento ou o cronograma']);
+  assert.deepEqual(read({ schedule_state: 'missing', maturity_on: '2020-01-01' }), [null, 'Sem data', 'o vencimento final já passou']);
+  assert.deepEqual(read({ outstanding: '0.00' }), [null, 'Nada a vencer', null]);
+  assert.deepEqual(read({ schedule_state: 'not_verified' }), [null, 'Não verificada', 'o cronograma não pôde ser lido agora']);
 });

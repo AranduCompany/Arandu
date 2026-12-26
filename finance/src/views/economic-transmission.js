@@ -160,7 +160,7 @@ export function transmissionPanel(ctx, { scope, data: twin, onPath, onEntity, en
     contract: (data, direct) => [rowsOf(direct, (row) => ({ value: row.contract_id ? recordLink(ctx, 'contrato', row.contract_id, row.institution ? `Contrato com ${row.institution}` : 'Contrato') : small('Sem contrato vinculado'),
       below: [tag(...EVIDENCE[row.contract_basis] ?? ['Só no cadastro', 'warning']), row.contract_version ? small(`Versão ${row.contract_version}`) : null] }))],
     operation: (data, direct) => [rowsOf(direct, (row) => ({ value: num(row.outstanding === null ? 'Saldo não informado' : moneyIn(row.outstanding, row.currency)),
-      below: [row.balance_as_of ? small(`Saldo de ${formatDate(row.balance_as_of)}`) : null, row.next_due_on ? small(`Próxima parcela em ${formatDate(row.next_due_on)}`) : null, row.maturity_on ? small(`Vence em ${formatDate(row.maturity_on)}`) : null] }))],
+      below: [row.balance_as_of ? small(`Saldo de ${formatDate(row.balance_as_of)}`) : null, row.next_due_on && row.next_due_on !== row.maturity_on ? small(`Próxima parcela em ${formatDate(row.next_due_on)}`) : null, row.maturity_on ? small(`Vence em ${formatDate(row.maturity_on)}`) : null] }))],
     flow(data, direct) {
       const { flow } = data;
       if (flow.status !== 'calculated') return [mutedText(impactReason(flow.reason))];
