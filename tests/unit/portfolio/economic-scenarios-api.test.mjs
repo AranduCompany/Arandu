@@ -379,3 +379,66 @@ test('alternativas no agente: valor que a pessoa não escreveu não entra na con
   assert.equal(out.coverage, 'calculated');
   assert.ok(out.blocks.some((block) => block.type === 'table') && out.blocks.some((block) => block.type === 'chart'));
 });
+
+// Operação em IPCA com contrato completo: o saldo e o cronograma vêm do registro, o índice publicado vem da leitura do BCB.
+const FAC_IPCA = '00000000-0000-4000-8000-0000000000f9', CONTRACT_IPCA = '00000000-0000-4000-8000-0000000000c9';
+function ipcaStore({ terms = {} } = {}) {
+  const month = (offset) => { const d = new Date(`${h.TODAY.slice(0, 7)}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + offset); return `${d.toISOString().slice(0, 7)}-10`; };
+  h.state.facilities.push({ id: FAC_IPCA, organization_id: h.ORG, legal_entity_id: h.ENT, contract_id: CONTRACT_IPCA, provider_id: h.PROVIDER_A, kind: 'debenture', currency: 'BRL', indexer: 'ipca', spread_pct_year: '6.0000', approved_limit: '1500000.00',
+    starts_on: month(-14), maturity_on: month(22), amortization: 'sac', status: 'active', name: 'Debênture IPCA', created_at: '2026-01-02T10:00:00Z', updated_at: '2026-01-02T10:00:00Z' });
+  h.state.versions.push({ contract_id: CONTRACT_IPCA, organization_id: h.ORG, version: 1, effective_from: '2026-01-01', recorded_at: '2026-01-02T10:00:00Z',
+    terms: { indexer: 'ipca', spread_pct_year: 6, ipca_convention: 'ipca_monthly_lag_real_12m_v1', ipca_lag_months: 1, ipca_negative_policy: 'floor_zero', amortization: 'sac', currency: 'BRL', payment_schedule: 'Mensal; sem carência; pagamento: no fim do período', ...terms } });
+  h.state.balances.push({ facility_id: FAC_IPCA, organization_id: h.ORG, as_of: h.TODAY, recorded_at: `${h.TODAY}T00:00:01Z`, outstanding_amount: '1200000.00' });
+}
+
+test('operações em IPCA: entram na lista com a estrutura do contrato, ou dizem que está incompleta', async () => {
+  ipcaStore();
+  const listed = async () => { const out = await call('GET', 'economic-scenarios/operations'); return { row: out.operations.find((item) => item.facility_id === FAC_IPCA), other: out.other_indexers }; };
+  const { row, other } = await listed();
+  assert.deepEqual([row.indexer, row.status, row.outstanding, row.structure.system, row.structure.rate], ['ipca', 'available', '1200000.00', 'sac', { kind: 'ipca', spread_pct_year: '6' }]);
+  assert.ok(row.structure.term_months >= 22 && row.structure.term_months <= 23);
+  assert.equal(other, 1, 'só a prefixada fica fora');
+  h.state.versions.at(-1).terms.ipca_lag_months = null;
+  assert.deepEqual([(await listed()).row.status, (await listed()).row.structure], ['incomplete', null]);
+});
+
+test('alternativas em IPCA: índice publicado e acumulado de 12 meses, ou o IPCA que a pessoa informar; nada gravado', async () => {
+  ipcaStore();
+  const args = { facility_id: FAC_IPCA, alternatives: [{ label: 'Amortizar', prepayment_brl: 200000, cost_brl: 0 }, { label: 'Prefixar', fixed_rate_pct_year: '11', cost_brl: 1500 }] };
+  const out = await alternatives(args, {});
+  assert.deepEqual([out.status, out.persistence, out.model_used, h.state.writes], ['calculated', 'not_persisted', false, 0], out.reason_text);
+  const { data } = out;
+  // 0,40% ao mês publicado: 1,004^12 − 1.
+  assert.deepEqual([data.ipca.basis, data.ipca.annual_pct, data.ipca.index_read, data.cdi, data.schedule_basis], ['observed', '4.9070', true, undefined, 'contract']);
+  assert.deepEqual([data.current.outstanding_brl, data.alternatives[0].balance_after_brl, data.alternatives[1].upfront_brl], ['1200000.00', '1000000.00', '1500.00']);
+  assert.ok(Number(data.alternatives[0].delta.interest_and_cost_brl) < 0);
+  const typed = await alternatives({ ...args, ipca_pct: '8' }, {});
+  assert.deepEqual([typed.data.ipca.basis, typed.data.ipca.annual_pct, typed.data.ipca.from], ['declared', '8', null]);
+  assert.ok(Number(typed.data.current.interest_brl) > Number(data.current.interest_brl));
+  assert.equal(typed.data.alternatives[1].interest_brl, data.alternatives[1].interest_brl, 'a prefixada não muda com o IPCA');
+});
+
+test('alternativas em IPCA: sem índice lido só calcula com o IPCA informado, e índice de outra operação é recusado', async () => {
+  ipcaStore();
+  h.state.bcb = 'ipca_unavailable';
+  const args = { facility_id: FAC_IPCA, alternatives: [{ label: 'Alongar', term_months: 36, cost_brl: 0 }] };
+  const down = await alternatives(args, {});
+  assert.deepEqual([down.status, down.reason, down.data], ['not_calculated', 'ipca_unavailable', null]);
+  assert.match(down.reason_text, /Informe o IPCA/);
+  const typed = await alternatives({ ...args, ipca_pct: '5' }, {});
+  assert.deepEqual([typed.status, typed.data.ipca.index_read, typed.data.ipca.published_through], ['calculated', false, null]);
+  assert.equal((await alternatives({ ...args, cdi_pct: '12' }, {})).reason, 'index_mismatch');
+  assert.equal((await alternatives({ facility_id: h.FAC_CDI, ipca_pct: '5', alternatives: args.alternatives })).reason, 'index_mismatch');
+  assert.equal((await alternatives({ ...args, ipca_pct: '5', alternatives: [{ label: 'Spread', spread_pct_year: '2', cost_brl: 0 }] }, {})).reason, 'rate_invalid');
+});
+
+test('alternativas em IPCA no agente: IPCA e juros que a pessoa não escreveu não entram na conta', async () => {
+  ipcaStore();
+  const input = { facility_id: FAC_IPCA, ipca_pct: '5', alternatives: [{ label: 'Juros', real_rate_pct_year: '5.5', cost_brl: 0 }] };
+  const tool = (texts) => economicAgentTools({ token: 'user-jwt', organizationId: h.ORG, entityId: h.ENT, entityLabel: 'x', asOf: h.TODAY, declared: declaredContext({}), userTexts: texts }).compare_debt_alternatives;
+  assert.equal((await tool(['E se o banco baixar os juros da debênture?']).execute(input)).error, 'assumption_not_declared');
+  const out = await tool(['E se a debênture cair para IPCA + 5,5% com inflação de 5%, sem custo?']).execute(input);
+  assert.equal(out.coverage, 'calculated');
+  assert.ok(out.blocks.some((block) => block.type === 'table' && block.rows.some((row) => row.effect === 'Juros, correção e custo até o fim')));
+  assert.doesNotMatch(JSON.stringify(out.blocks), /CDI|melhor|recomenda-se/);
+});

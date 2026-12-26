@@ -1,11 +1,11 @@
-// Alternativas de estrutura na página Cenários (ARA-51): uma operação em CDI registrada, a estrutura de hoje e até três
+// Alternativas de estrutura na página Cenários (ARA-51): uma operação em CDI ou em IPCA registrada, a estrutura de hoje e até três
 // mudanças informadas pela pessoa (amortizar, prazo, sistema, taxa). O servidor calcula tudo com o mesmo motor; a tela só
 // mostra lado a lado, sem ordenar, sem nota e sem indicar instituição. Calcular não grava.
 import { el, icon, formatDate, moneyIn, plural, textSpan } from '../core.js';
 import { button, emptyState, errorState, field, linkButton, loading, mutedText, onSubmit } from '../ui.js';
 import { basisTag, renderBlock } from './economic-blocks.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
-import { ALTERNATIVES_BOUNDARY, STRUCTURE_SYSTEMS, alternativeName, alternativeRequestHref, alternativeRows, alternativesBlocks, alternativesFromForm, changeTexts, rateText, signedBrl,
+import { STRUCTURE_SYSTEMS, alternativeName, alternativeRequestHref, alternativeRows, alternativesBlocks, alternativesBoundary, alternativesFromForm, changeTexts, indexText, rateText, signedBrl,
   systemText } from '../../../lib/finance/debt-alternatives-copy.mjs';
 
 const MAX = 3;
@@ -16,7 +16,12 @@ const STATUS = {
   not_started: 'Esta operação ainda não começou na data de corte. Escolha uma data em que ela já esteja em andamento.',
   incomplete: 'Faltam termos do contrato ou um saldo válido para calcular esta operação. Complete o registro para comparar estruturas.'
 };
-const RATE_FIELD = { fixed: ['Taxa prefixada (% a.a.)', 'Ex.: 14,5'], spread: ['Spread sobre o CDI (% a.a.)', 'Ex.: 1,8'], percentage: ['Percentual do CDI (%)', 'Ex.: 108'] };
+const RATE_FIELD = { fixed: ['Taxa prefixada (% a.a.)', 'Ex.: 14,5'], spread: ['Spread sobre o CDI (% a.a.)', 'Ex.: 1,8'], percentage: ['Percentual do CDI (%)', 'Ex.: 108'], real: ['Spread sobre o IPCA (% a.a.)', 'Ex.: 6,5'] };
+// O que muda no formulário com o índice da operação. Trocar de índice não é calculado, então não é oferecido.
+const INDEX = {
+  cdi: { rates: [['spread', 'Mudar o spread'], ['percentage', 'Mudar o percentual do CDI'], ['fixed', 'Trocar por prefixada']], level: 'cdi_pct', summary: 'CDI e valor presente (opcional)', label: 'CDI até o fim (% a.a.)', example: 'Ex.: 12,5', hint: 'Vazio usa o CDI observado na data de corte.' },
+  ipca: { rates: [['real', 'Mudar o spread'], ['fixed', 'Trocar por prefixada']], level: 'ipca_pct', summary: 'IPCA e valor presente (opcional)', label: 'IPCA até o fim (% em 12 meses)', example: 'Ex.: 4,5', hint: 'Vazio usa o acumulado dos últimos 12 meses publicados.' }
+};
 
 /**
  * @param {object} ctx
@@ -28,20 +33,20 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
   const formSlot = el('div');
   const listSlot = el('div', { class: 'stack' });
   const out = el('div', { class: 'stack', 'aria-live': 'polite', 'data-testid': 'alternatives-result' });
-  let list = null, listKey = null, reading = 0, turn = 0, wanted = null, form = null, note = null;
+  let list = null, listKey = null, reading = 0, turn = 0, wanted = null, preferred = null, form = null, formIndex = null, note = null;
 
   const query = (s) => new URLSearchParams({ organization_id: ctx.organization.id, legal_entity_id: s.entity, as_of: s.asOf });
   const chosen = () => list?.operations.find((row) => row.facility_id === select.value) ?? null;
   /** Cronograma declarado na aba Juros vale aqui: o servidor recebe as mesmas premissas. */
   const ready = (row) => row.status === 'available' || row.status === 'schedule_missing' && Boolean(scope().declared?.premises?.[row.facility_id]);
 
-  function alternative(index, values = {}) {
+  function alternative(index, values, { rates }) {
     const key = (name) => `alternatives.${index}.${name}`;
     const text = (name, extra = {}) => el('input', { class: 'input', name: key(name), type: 'text', autocomplete: 'off', value: values[name] ?? '', ...extra });
     const options = (name, items, first) => { const node = el('select', { class: 'input', name: key(name) }, [el('option', { value: '', text: first }), ...items.map(([value, label]) => el('option', { value, text: label }))]); node.value = values[name] ?? ''; return node; };
     const controls = {
       label: text('label', { maxlength: '40', placeholder: `Alternativa ${index + 1}` }), prepayment_brl: text('prepayment_brl', { inputmode: 'decimal' }), term_months: text('term_months', { inputmode: 'numeric' }),
-      system: options('system', STRUCTURE_SYSTEMS, 'Manter como está'), rate_kind: options('rate_kind', [['spread', 'Mudar o spread'], ['percentage', 'Mudar o percentual do CDI'], ['fixed', 'Trocar por prefixada']], 'Manter como está'),
+      system: options('system', STRUCTURE_SYSTEMS, 'Manter como está'), rate_kind: options('rate_kind', rates, 'Manter como está'),
       rate_value: text('rate_value', { inputmode: 'decimal' }), cost_brl: text('cost_brl', { inputmode: 'decimal' })
     };
     const rateField = field({ label: 'Nova taxa', control: controls.rate_value });
@@ -71,37 +76,45 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
     return { node, read, focus: () => controls.prepayment_brl.focus() };
   }
 
-  function buildForm(values = {}) {
-    const cards = [];
+  function buildForm(index, values = {}) {
+    const cards = [], own = INDEX[index];
     const grid = el('div', { class: 'alt-grid' });
     const add = button('Adicionar alternativa', { variant: 'ghost', size: 'sm', iconName: 'plus', onClick: () => { append(); cards.at(-1).focus(); } });
     function append(row) {
-      cards.push(alternative(cards.length, row));
+      cards.push(alternative(cards.length, row ?? {}, own));
       grid.append(cards.at(-1).node);
       add.hidden = cards.length >= MAX;
     }
     for (const row of values.rows?.length ? values.rows.slice(0, MAX) : [{}]) append(row);
-    const cdi = el('input', { class: 'input', name: 'alternatives_cdi', type: 'text', inputmode: 'decimal', autocomplete: 'off', value: values.cdi_pct ?? '', placeholder: 'Ex.: 12,5' });
+    const level = el('input', { class: 'input', name: `alternatives_${index}`, type: 'text', inputmode: 'decimal', autocomplete: 'off', value: values[own.level] ?? '', placeholder: own.example });
     const discount = el('input', { class: 'input', name: 'alternatives_discount', type: 'text', inputmode: 'decimal', autocomplete: 'off', value: values.discount_rate_pct_year ?? '', placeholder: 'Ex.: 13' });
     const message = el('ul', { class: 'field-error alt-errors', role: 'alert', hidden: true });
     const node = el('form', { class: 'stack', novalidate: 'novalidate', 'aria-label': 'Alternativas de estrutura' }, [
       grid, add,
-      el('details', { class: 'eco-details', ...(values.cdi_pct || values.discount_rate_pct_year ? { open: '' } : {}) }, [el('summary', { text: 'CDI e valor presente (opcional)' }), el('div', { class: 'impact-form-grid' }, [
-        field({ label: 'CDI até o fim (% a.a.)', control: cdi, hint: 'Vazio usa o CDI observado na data de corte.' }),
+      el('details', { class: 'eco-details', ...(values[own.level] || values.discount_rate_pct_year ? { open: '' } : {}) }, [el('summary', { text: own.summary }), el('div', { class: 'impact-form-grid' }, [
+        field({ label: own.label, control: level, hint: own.hint }),
         field({ label: 'Taxa de desconto (% a.a.)', control: discount, hint: 'Só para trazer os pagamentos a valor de hoje. É uma escolha sua.' })])]),
       message, el('div', { class: 'form-actions' }, [button('Comparar com hoje', { variant: 'primary', type: 'submit', iconName: 'arrowRight' })])
     ]);
     onSubmit(node, async (event) => {
       event.preventDefault();
       const s = scope(), operation = chosen();
-      const built = alternativesFromForm({ rows: cards.map((card) => card.read()), cdi_pct: cdi.value, discount_rate_pct_year: discount.value });
+      const built = alternativesFromForm({ rows: cards.map((card) => card.read()), [own.level]: level.value, discount_rate_pct_year: discount.value });
       const errors = [...(s.ok ? [] : s.errors), ...(built.errors ?? [])];
       message.replaceChildren(...errors.map((text) => el('li', { text })));
       message.hidden = !errors.length;
       if (errors.length || !operation) return;
       await calculate({ facility_id: operation.facility_id, ...built.args }, operation, s);
     });
-    return { node, submit: () => node.querySelector('button[type=submit]') };
+    return { node, submit: () => node.querySelector('button[type=submit]'), read: () => ({ rows: cards.map((card) => card.read()), discount_rate_pct_year: discount.value }) };
+  }
+  /** O formulário do índice da operação. Ao trocar de índice, o que vale nos dois continua; a taxa do outro índice sai. */
+  function setForm(index, values = null) {
+    if (!values && index === formIndex) return;
+    const kept = values ?? (form ? form.read() : {}), known = INDEX[index].rates.map(([key]) => key);
+    form = buildForm(index, values ?? { ...kept, rows: (kept.rows ?? []).map((row) => (row.rate_kind && !known.includes(row.rate_kind) ? { ...row, rate_kind: '', rate_value: '' } : row)) });
+    formIndex = index;
+    formSlot.replaceChildren(form.node);
   }
 
   const fact = (label, value) => el('div', {}, [el('dt', { text: label }), el('dd', { text: value })]);
@@ -116,9 +129,10 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
       ...(structure ? [fact('Prazo restante', months(structure.term_months)), fact('Sistema', systemText(structure.system).replace(/^./, (c) => c.toUpperCase())), fact('Taxa', rateText(structure.rate))] : []),
       fact('Vencimento', row.maturity_on ? formatDate(row.maturity_on) : 'Não informado')
     ]), ...(ready(row) ? note ? [callout('info', note)] : [] : [callout('warning', STATUS[row.status]),
-      row.status === 'schedule_missing' ? el('div', { class: 'form-actions' }, [button('Declarar o cronograma', { size: 'sm', onClick: declareSchedule })]) : null].filter(Boolean)));
+      row.status === 'schedule_missing' ? el('div', { class: 'form-actions' }, [button('Declarar o cronograma', { size: 'sm', onClick: declareSchedule })]) : null,
+      row.status === 'incomplete' ? el('div', { class: 'form-actions' }, [linkButton('Abrir a operação', ctx.href(`/finance/portfolio.html#facility-${row.facility_id}`), { size: 'sm' })]) : null].filter(Boolean)));
     formSlot.hidden = !ready(row);
-    if (!form) { form = buildForm(); formSlot.replaceChildren(form.node); }
+    setForm(row.indexer);
   }
 
   async function calculate(args, operation, s) {
@@ -137,13 +151,12 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
   function render(args, operation, s, result) {
     if (result.status !== 'calculated') return [callout('warning', result.reason_text)];
     const { data } = result;
-    const cdi = `CDI de ${data.cdi.annual_pct.replace('.', ',')}% a.a. até o fim, ${data.cdi.basis === 'observed' ? `observado${data.cdi.window_to ? ` até ${formatDate(data.cdi.window_to)}` : ''}` : 'informado por você'}`;
     const [, ...blocks] = alternativesBlocks(data, 'compare_debt_alternatives');
     const chart = blocks.find((block) => block.type === 'chart');
     const requests = canWrite() && ctx.can('create_rfq') ? data.alternatives.filter((row) => Number(row.balance_after_brl) > 0) : [];
     return [
-      mutedText(`${entityLabel(s.entity)} · ${data.operation.name} · corte em ${formatDate(result.as_of)} · ${cdi} · nada foi gravado`),
-      board(data), chart ? renderBlock(chart) : null, callout('info', ALTERNATIVES_BOUNDARY),
+      mutedText(`${entityLabel(s.entity)} · ${data.operation.name} · corte em ${formatDate(result.as_of)} · ${indexText(data)} · nada foi gravado`),
+      board(data), chart ? renderBlock(chart) : null, callout('info', alternativesBoundary(data)),
       canWrite() ? saveRow('alternatives', [{ tool: 'compare_debt_alternatives', args }], s, { prefix: data.operation.name }) : null,
       requests.length ? el('section', { class: 'alt-next' }, [el('h4', { text: 'Pedir condições reais' }),
         mutedText('Abre uma solicitação de crédito com o saldo e o prazo da alternativa. A taxa que você testou não vai: quem oferta não deve vê-la.'),
@@ -176,6 +189,13 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
     ]);
   }
 
+  /** Primeira operação do índice pedido, se a escolhida for de outro. A lista já vem com as calculáveis na frente. */
+  function pickPreferred() {
+    const row = preferred && chosen()?.indexer !== preferred ? list.operations.find((item) => item.indexer === preferred) : null;
+    preferred = null;
+    if (row) { select.value = row.facility_id; note = null; }
+    return Boolean(row);
+  }
   /** Relê as operações da entidade na data de corte. */
   async function refresh() {
     const s = scope();
@@ -191,15 +211,15 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
       if (mine !== reading) return;
       list = answer;
       if (!answer.operations.length) {
-        listSlot.replaceChildren(emptyState({ title: 'Nenhuma operação em CDI nesta entidade', iconName: 'layers', compact: true,
+        listSlot.replaceChildren(emptyState({ title: 'Nenhuma operação em CDI ou IPCA nesta entidade', iconName: 'layers', compact: true,
           text: answer.other_indexers ? `${answer.other_indexers === 1 ? 'A única operação ativa usa' : `As ${answer.other_indexers} operações ativas usam`} outro indexador. Para comparar condições que você informar, use “Condições de crédito” em Vários fatores.`
-            : 'Quando houver uma operação ativa em CDI registrada, ela aparece aqui.' }));
+            : 'Quando houver uma operação ativa em CDI ou IPCA registrada, ela aparece aqui.' }));
         return;
       }
       const keep = wanted ?? select.value;
       select.replaceChildren(...answer.operations.map((row) => el('option', { value: row.facility_id, text: `${row.name}${row.outstanding && row.currency === 'BRL' ? `, ${brl(row.outstanding)}` : ''}` })));
       if (answer.operations.some((row) => row.facility_id === keep)) select.value = keep;
-      wanted = null;
+      wanted = null; pickPreferred();
       listSlot.replaceChildren(...[field({ label: 'Operação', control: select, className: 'alt-operation' }),
         answer.other_indexers ? mutedText(`${plural(answer.other_indexers, 'operação ativa usa', 'operações ativas usam')} outro indexador e não ${answer.other_indexers === 1 ? 'entra' : 'entram'} aqui.`) : null, facts, formSlot].filter(Boolean));
       paintOperation();
@@ -215,16 +235,19 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
     refresh,
     /** Link de outra tela: já abre na operação pedida, se ela for da entidade. */
     open(facilityId) { wanted = facilityId; listKey = null; return refresh(); },
+    /** Resultado de outra aba que fala de um índice: abre em uma operação dele. */
+    prefer(indexer) { preferred = indexer; if (list?.operations.length && pickPreferred()) paintOperation(); },
     /** Cenário guardado de volta ao formulário, com as mesmas hipóteses. */
     async reopen(saved) {
       const values = saved.form.values;
-      form = buildForm(values); formSlot.replaceChildren(form.node);
+      // Só a operação diz o índice; antes de lê-la, valem os campos que o cenário guardado usa.
+      setForm(values.ipca_pct || values.rows?.some((row) => row.rate_kind === 'real') ? 'ipca' : 'cdi', values);
       note = `Hipóteses de “${saved.title}”, calculadas com corte em ${formatDate(saved.as_of)}. Compare para usar os registros da data de corte acima.`;
       wanted = values.facility_id; listKey = null;
       await refresh();
-      if (list && select.value !== values.facility_id) facts.prepend(callout('warning', 'A operação deste cenário não está mais entre as operações em CDI ativas. As hipóteses ficaram no formulário.'));
+      if (list && select.value !== values.facility_id) facts.prepend(callout('warning', 'A operação deste cenário não está mais entre as operações ativas em CDI ou IPCA. As hipóteses ficaram no formulário.'));
       form.submit()?.focus();
     },
-    node: el('div', { class: 'stack scenario-pane' }, [mutedText('Amortizar, mudar o prazo, o sistema ou a taxa de uma operação em CDI, contra a estrutura de hoje. O saldo e o cronograma vêm do registro; as condições são suas.'), listSlot, out])
+    node: el('div', { class: 'stack scenario-pane' }, [mutedText('Amortizar, mudar o prazo, o sistema ou a taxa de uma operação em CDI ou IPCA, contra a estrutura de hoje. O saldo e o cronograma vêm do registro; as condições são suas.'), listSlot, out])
   };
 }

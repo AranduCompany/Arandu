@@ -6,7 +6,7 @@ import { button, drawer, field, linkButton, loading, mutedText, onSubmit, tag } 
 import { assigneeSelect, unknownOutcome, TASK_EDITORS } from './shared/tasks.js';
 import { dataStep } from '../../../lib/finance/resolution-queue.mjs';
 import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
-import { alternativesHref } from '../../../lib/finance/debt-links.mjs';
+import { alternativesHref, hasAlternatives } from '../../../lib/finance/debt-links.mjs';
 
 /** Seções vazias não aparecem (`node` é conteúdo próprio, já com título). */
 export const contextBody = ({ status = null, sections = [] }) => el('div', { class: 'context-panel' }, [status, ...sections.filter((s) => s && (s.node || [s.body].flat().filter(Boolean).length))
@@ -63,7 +63,7 @@ export function operationFacts(o) {
 export const operationLinks = (ctx, o) => el('div', { class: 'context-links' }, [
   linkButton('Ver na carteira', ctx.href(recordPage('operacao', o.facility_id)), { size: 'sm', variant: 'ghost' }),
   o.contract_id ? recordButton(ctx, 'contrato', o.contract_id, 'Abrir contrato') : null,
-  o.indexer === 'cdi' && o.currency === 'BRL' ? linkButton('Comparar estruturas', ctx.href(alternativesHref(o)), { size: 'sm', variant: 'ghost' }) : null,
+  hasAlternatives(o) ? linkButton('Comparar estruturas', ctx.href(alternativesHref(o)), { size: 'sm', variant: 'ghost' }) : null,
   linkButton('Simular cenário', ctx.href(`/finance/economic-impact.html?entidade=${encodeURIComponent(o.legal_entity_id)}#fatores`), { size: 'sm', variant: 'ghost' })
 ].filter(Boolean));
 

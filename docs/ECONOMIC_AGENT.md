@@ -24,9 +24,11 @@ Escopo (organização, entidade, data de corte, premissas, limiar) vem **da requ
 
 `reconcile_debt_balances` refaz a conta entre dois saldos: o anterior menos o principal lançado deveria dar o novo. Diz o período, a diferença, se o saldo acompanha o cronograma e em que mês o lançamento não é a parcela. Não afirma a causa; linha rotativa fica fora.
 
+`compare_debt_alternatives` compara a estrutura de hoje de uma operação em CDI ou em IPCA com até três alternativas escritas pela pessoa: amortizar, mudar prazo, sistema ou taxa, ou prefixar. Usa o motor do índice da operação, o saldo e o cronograma do registro e o custo informado, inclusive zero. No IPCA, os meses publicados usam o índice publicado e os demais o acumulado de 12 meses ou o IPCA que a pessoa informar; a correção entra junto dos juros. Trocar CDI por IPCA não é calculado.
+
 `get_market_expectations` lê o Focus (Banco Central) para dólar, IPCA ou Meta Selic na hora da pergunta: mediana, intervalo, respondentes, o último resultado contra o que se esperava e o efeito nas parcelas se a mediana se confirmasse. A fonte sai como `declared` (projeção de terceiros) e o efeito como `simulated`. Fica fora das investigações, em que cada etapa é refeita e comparada com a gravada. A guarda de afirmações aceita "pela mediana do Focus, o dólar ficará em…" e recusa a mesma frase sem atribuição ou sobre o CDI, que o Focus não pesquisa.
 
-Sem cobertura (retorna "sem cobertura", não é anunciado como disponível): covenant com margem sem premissas declaradas, alternativas de refinanciamento, custo financeiro total, divergência contratual/operacional.
+Sem cobertura (retorna "sem cobertura", não é anunciado como disponível): covenant com margem sem premissas declaradas, alternativas de estrutura para operação prefixada ou em dólar, custo financeiro total, divergência contratual/operacional.
 
 ## Garantias
 

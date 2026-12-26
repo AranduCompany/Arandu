@@ -31,9 +31,11 @@ test('alta de parcelas usa o maior cenário e leva o choque ao caixa; queda e au
   const steps = next([{ id: 'service_cdi', cells: delta('100.00', '10.00', '62410.49') }, { id: 'fx_principal', cells: delta('1.00', '550000.00', null) }, { id: 'service_ipca', cells: delta('1.00', '-5.00', '0.00') }],
     { alternatives: [{ label: 'Alta', cdi_pct: '15' }, { label: 'Crise', shock_pp: '2' }] });
   assert.deepEqual(plain(steps), ['As parcelas dos contratos em CDI somam R$ 62.410,49 a mais em “Crise”, até o vencimento.', 'O principal em dólar dos próximos 12 meses custa R$ 550.000,00 a mais em “Alta”.']);
-  assert.deepEqual(steps[0].actions, [{ label: 'Estudar amortização, prazo ou taxa', tab: 'alternativas' }, { label: 'Ver mês a mês no caixa', tab: 'liquidez', shock_pp: '2' }]);
+  assert.deepEqual(steps[0].actions, [{ label: 'Estudar amortização, prazo ou taxa', tab: 'alternativas', indexer: 'cdi' }, { label: 'Ver mês a mês no caixa', tab: 'liquidez', shock_pp: '2' }]);
   // Nível do CDI não é choque: o caixa abre sem hipótese inventada.
   assert.equal(next([{ id: 'service_cdi', cells: delta('1.00', '10.00', null) }], { alternatives: [{ label: 'Alta', cdi_pct: '15' }] })[0].actions[1].shock_pp, undefined);
+  // Contrato em IPCA também leva ao estudo da estrutura, além do calendário.
+  assert.deepEqual(next([{ id: 'service_ipca', cells: delta('1.00', '900.00', null) }])[0].actions, [{ label: 'Estudar a estrutura dos contratos em IPCA', tab: 'alternativas', indexer: 'ipca' }, { label: 'Ver quando vence', href: `/finance/calendar.html?entidade=${ENTITY}` }]);
   // Sem taxa oficial só há valor, não variação.
   assert.deepEqual(next([{ id: 'fx_principal', cells: [{ kind: 'unread', value: null }, { kind: 'total', value: '9.00' }] }]), []);
   assert.equal(/recomend|melhor|vantaj/i.test(JSON.stringify(steps)), false);

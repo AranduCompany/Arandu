@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {compareSaved,describeSaved} from '../../lib/finance/saved-scenarios.mjs';
 import {combinedSummary} from '../../lib/finance/economic-combined-scenario.mjs';
-import {projectDebtAlternatives} from '../../lib/finance/debt-alternatives.mjs';
+import { projectDebtAlternatives, projectIpcaAlternatives } from '../../lib/finance/debt-alternatives.mjs';
 import {liquidityPosition} from '../../lib/finance/liquidity-position.mjs';
 import { droppedInflow } from '../../lib/finance/liquidity-stress.mjs';
 import {fixedRateChannel} from '../../lib/finance/fixed-rate-interest.mjs';
@@ -565,6 +565,7 @@ test('cenário combinado: cada ponto do resultado leva à tela que trata dele, e
     {id:'fx_principal',unit:'brl',cells:[cell('base','2750000.00'),cell('delta','550000.00'),cell('delta','-137500.00')]}]},
   steps:[...combinedAnswer.steps.slice(0,2),{...combinedAnswer.steps[2],status:'calculated',reason:null,sources:[{source_id:'c',label:'Alavancagem máxima (sensibilidade a EBITDA)',basis:'simulated',href:clause}]}]};
   const calls=await factorSetup(page,{answer:(body,params)=>body.scenario?.alternatives?combined:liquidityAnswer(body,params),factors:allFactors});
+  await page.route('**/api/finance/economic-scenarios/operations?**',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,as_of:'2026-06-30',operations:[operationRows[0],ipcaRow],truncated:false,other_indexers:0})}));
   await openImpact(page);
   await openTab(page,'Vários fatores');
   const form=page.getByRole('form',{name:'Cenário: Cenário combinado'});
@@ -590,6 +591,13 @@ test('cenário combinado: cada ponto do resultado leva à tela que trata dele, e
   await openTab(page,'Vários fatores');
   await next.getByRole('button',{name:'Estudar amortização, prazo ou taxa'}).click();
   await expect(page.getByRole('tab',{name:/Alternativas/})).toHaveAttribute('aria-selected','true');
+  const structure=page.getByRole('tabpanel',{name:'Alternativas'});
+  await expect(structure.getByLabel('Operação')).toHaveValue(FAC);
+  // O ponto que fala de IPCA abre em uma operação em IPCA, com o formulário dela.
+  await openTab(page,'Vários fatores');
+  await next.getByRole('button',{name:'Estudar a estrutura dos contratos em IPCA'}).click();
+  await expect(structure.getByLabel('Operação')).toHaveValue(FAC_IPCA);
+  await expect(structure.getByText('IPCA e valor presente (opcional)')).toBeVisible();
 });
 
 test('cenário combinado: covenant do grupo soma as outras empresas, mesmo a partir de uma sem dólar',async({page},info)=>{
@@ -1402,8 +1410,13 @@ const FAC2='00000000-0000-4000-8000-0000000000f2';
 const exposureOf=(id,outstanding)=>({classification:'calculable_di_252',currency:'BRL',facility_id:id,balance:{outstanding,as_of:'2026-06-30'},declared_terms:{di_convention:'di_252_effective_multiplicative',di_percentage:100,spread_pct_year:3}});
 const schedule={startDate:'2026-06-30',firstPaymentDate:'2026-07-10',termMonths:24,system:'sac',holidays:'2026-09-07,2026-10-12',feesAmount:0,graceMonths:0,source:'contrato'};
 const structureOf=(row)=>({term_months:24,system:'sac',rate:{kind:'cdi',percentage:'100',spread_pct_year:'3'},...row});
-const operationRows=[{facility_id:FAC,name:'Capital de giro CDI',maturity_on:'2028-06-10',currency:'BRL',outstanding:'2000000.00',balance_as_of:'2026-06-30',status:'available',structure:structureOf()},
-  {facility_id:FAC2,name:'Capex da planta 2',maturity_on:'2030-01-15',currency:'BRL',outstanding:'900000.00',balance_as_of:'2026-06-30',status:'schedule_missing',structure:null}];
+const operationRows=[{facility_id:FAC,indexer:'cdi',name:'Capital de giro CDI',maturity_on:'2028-06-10',currency:'BRL',outstanding:'2000000.00',balance_as_of:'2026-06-30',status:'available',structure:structureOf()},
+  {facility_id:FAC2,indexer:'cdi',name:'Capex da planta 2',maturity_on:'2030-01-15',currency:'BRL',outstanding:'900000.00',balance_as_of:'2026-06-30',status:'schedule_missing',structure:null}];
+const FAC_IPCA='00000000-0000-4000-8000-0000000000f7';
+const ipcaExposure={classification:'calculable_ipca',facility_id:FAC_IPCA,balance:{outstanding:'1500000.00',as_of:'2026-06-30'},starts_on:'2025-01-15',payment_day:'15',
+  contract:{balance:'1500000.00',firstPaymentCompetence:'2026-07',termMonths:30,system:'sac',spreadPctYear:'6',lagMonths:2,negativeAllowed:false}};
+const ipcaPublished=[{competence:'2026-05',value:'0.42',basis:'observed'}];
+const ipcaRow={facility_id:FAC_IPCA,indexer:'ipca',name:'Debênture IPCA',maturity_on:'2028-12-15',currency:'BRL',outstanding:'1500000.00',balance_as_of:'2026-06-30',status:'available',structure:{term_months:30,system:'sac',rate:{kind:'ipca',spread_pct_year:'6'}}};
 async function alternativesSetup(page,{operations=operationRows,other_indexers=2,saved=[]}={}){
   const calls=await factorSetup(page,{answer:combinedAnswer});
   await page.route(/\/api\/finance\/economic-scenarios\/(operations|alternatives|saved)/,async route=>{
@@ -1414,6 +1427,12 @@ async function alternativesSetup(page,{operations=operationRows,other_indexers=2
     else if(path.endsWith('saved-changes'))body={until:'2026-06-30T15:00:00Z',changes:saved.map(({id})=>({id,since:'2026-05-29T12:00:00.000Z',unread:[],operations:[],covenants:[]}))};
     else{
       const {args}=request.postDataJSON();calls.push({path,body:request.postDataJSON()});
+      if(args.facility_id===FAC_IPCA){
+        const {ok:_ok,published_through,...values}=projectIpcaAlternatives({exposure:ipcaExposure,asOf:'2026-06-30',observations:ipcaPublished,annualIpcaPct:args.ipca_pct??'4.9',alternatives:args.alternatives,discountPct:args.discount_rate_pct_year});
+        await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,status:'calculated',as_of:'2026-06-30',data:{operation:{facility_id:FAC_IPCA,name:'Debênture IPCA'},
+          ipca:{annual_pct:args.ipca_pct??'4.9',basis:args.ipca_pct?'declared':'observed',from:args.ipca_pct?null:'2025-06',through:args.ipca_pct?null:'2026-05',published_through,index_read:true},schedule_basis:'contract',...values}})});
+        return;
+      }
       const out=projectDebtAlternatives({exposure:exposureOf(args.facility_id,'2000000.00'),premises:schedule,asOf:'2026-06-30',annualDiPct:args.cdi_pct??'14.15',alternatives:args.alternatives,discountPct:args.discount_rate_pct_year});
       const {ok,...values}=out;
       body=ok?{status:'calculated',as_of:'2026-06-30',data:{operation:{facility_id:args.facility_id,name:'Capital de giro CDI'},cdi:{annual_pct:args.cdi_pct??'14.15',basis:args.cdi_pct?'declared':'observed',window_to:'2026-06-29'},schedule_basis:'contract',...values}}
@@ -1484,6 +1503,66 @@ test('alternativas: compara amortizar e alongar contra a estrutura de hoje, guar
   const text=await out.innerText();
   expect(text).not.toMatch(UUID);expect(text).not.toMatch(/\d{4}-\d{2}\b|compare_debt|null|undefined/);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+});
+
+test('alternativas em IPCA: pede só o que vale para o índice, separa a correção e mantém o que serve ao trocar de operação',async({page},info)=>{
+  const calls=await alternativesSetup(page,{operations:[operationRows[0],ipcaRow],other_indexers:1});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&operacao=${FAC}`);
+  const panel=page.getByRole('tabpanel',{name:'Alternativas'});
+  const first=panel.getByRole('group',{name:'Alternativa 1'});
+  await first.getByLabel(/Prazo a partir de hoje/).fill('48');
+  await first.getByLabel(/Custo da mudança/).fill('0');
+  await first.getByLabel('Taxa',{exact:true}).selectOption('percentage');
+  await first.getByLabel('Percentual do CDI (%)').fill('108');
+  // Trocar de operação: prazo e custo valem nas duas; o percentual do CDI não existe em IPCA e sai do formulário.
+  await panel.getByLabel('Operação').selectOption(FAC_IPCA);
+  await expect(panel.getByLabel('Hoje: Debênture IPCA')).toContainText('IPCA + 6% a.a.');
+  await expect(first.getByLabel(/Prazo a partir de hoje/)).toHaveValue('48');
+  await expect(first.getByLabel('Taxa',{exact:true})).toHaveValue('');
+  await expect(first.getByLabel('Taxa',{exact:true}).locator('option')).toHaveText(['Manter como está','Mudar o spread','Trocar por prefixada']);
+  await expect(panel.getByText('CDI até o fim')).toHaveCount(0);
+  await first.getByLabel('Taxa',{exact:true}).selectOption('real');
+  await first.getByLabel('Spread sobre o IPCA (% a.a.)').fill('5,25');
+  await panel.getByRole('button',{name:'Adicionar alternativa'}).click();
+  const second=panel.getByRole('group',{name:'Alternativa 2'});
+  await second.getByLabel('Taxa',{exact:true}).selectOption('fixed');
+  await second.getByLabel('Taxa prefixada (% a.a.)').fill('11,5');
+  await second.getByLabel(/Custo da mudança/).fill('3.000');
+  await panel.getByRole('button',{name:'Comparar com hoje'}).click();
+  const out=page.getByTestId('alternatives-result');
+  await expect(out).toContainText('IPCA publicado até 05/2026 e, depois, 4,9% em 12 meses, acumulado de 06/2025 a 05/2026');
+  expect(calls.at(-1).body.args).toEqual({facility_id:FAC_IPCA,alternatives:[{label:'48 meses, Novo spread',term_months:48,real_rate_pct_year:'5.25',cost_brl:0},{label:'Prefixada',fixed_rate_pct_year:'11.5',cost_brl:3000}]});
+  const board=out.getByRole('table',{name:/hoje e alternativas/});
+  await expect(board.getByRole('row',{name:/Juros, correção e custo até o fim/})).toBeVisible();
+  await expect(board).toContainText('IPCA + 5,25% a.a.');
+  await expect(out).toContainText('Nos meses sem índice publicado, o IPCA fica constante até o fim. A taxa prefixada é convertida em doze meses iguais.');
+  if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/alternativas-ipca-${info.project.name}.png`});
+  const text=await out.innerText();
+  expect(text).not.toMatch(/CDI|melhor|vencedor|null|undefined/);expect(text).not.toMatch(UUID);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+  await out.getByRole('button',{name:'Guardar cenário'}).click();
+  await expect(out).toContainText('Cenário guardado como “Debênture IPCA: 48 meses, IPCA + 5,25% a.a.');
+  expect(calls.at(-1).body).toMatchObject({tool:'compare_debt_alternatives',args:{facility_id:FAC_IPCA}});
+});
+
+test('alternativas em IPCA: cenário guardado volta com o IPCA e o spread; operação incompleta leva ao registro',async({page})=>{
+  const args={facility_id:FAC_IPCA,ipca_pct:'4.2',alternatives:[{label:'Menos juros',real_rate_pct_year:'5.5',cost_brl:0}]};
+  const saved=[describeSaved({id:savedId(4),title:'Juros da debênture',state:'open',as_of:'2026-05-29'},[{seq:1,tool:'compare_debt_alternatives',status:'ok',executed_at:'2026-05-29T12:00:00Z',args,result:{data:{}}}])];
+  const calls=await alternativesSetup(page,{saved,operations:[operationRows[0],ipcaRow]});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&reabrir=${savedId(4)}`);
+  const panel=page.getByRole('tabpanel',{name:'Alternativas'});
+  await expect(panel).toContainText('Hipóteses de “Juros da debênture”');
+  await expect(panel.getByLabel(/IPCA até o fim/)).toHaveValue('4,2');
+  await expect(panel.getByRole('group',{name:'Alternativa 1'}).getByLabel('Spread sobre o IPCA (% a.a.)')).toHaveValue('5,5');
+  await panel.getByRole('button',{name:'Comparar com hoje'}).click();
+  await expect.poll(()=>calls.length).toBe(1);
+  expect(calls[0].body.args).toEqual(args);
+  await page.unrouteAll({behavior:'wait'});
+  await alternativesSetup(page,{operations:[{...ipcaRow,status:'incomplete',structure:null}],other_indexers:0});
+  await page.goto('about:blank');await page.goto(`/finance/economic-impact.html?entidade=${ENT}#alternativas`);
+  await expect(panel).toContainText('Faltam termos do contrato ou um saldo válido');
+  await expect(panel.getByRole('link',{name:'Abrir a operação'})).toHaveAttribute('href',`/finance/portfolio.html#facility-${FAC_IPCA}`);
+  await expect(panel.getByRole('button',{name:'Comparar com hoje'})).toBeHidden();
 });
 
 test('alternativas: operação sem cronograma diz o que falta e leva à declaração; entidade sem CDI explica',async({page})=>{
