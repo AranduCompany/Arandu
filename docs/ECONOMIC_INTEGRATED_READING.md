@@ -344,7 +344,8 @@ As unidades (filiais) de uma empresa seguem a mesma regra: a dívida, os pagamen
 da empresa dizem o que ficou fora, com o nome da unidade (`unit_level`). A Carteira soma a empresa e as unidades, e o aviso leva a ela. No
 calendário, os prazos das unidades entram com o nome delas; as parcelas não, porque os totais são só da empresa.
 Covenants seguem a regra dos prazos: a cláusula de uma unidade aparece em toda leitura da empresa, com o nome da unidade,
-porque medição não se soma. A comparação de cenários pede que a empresa escolhida seja a da cláusula.
+porque medição não se soma. A simulação é diferente: usa a dívida de quem tem a cláusula. Por isso Cenários e o agente só calculam as da
+empresa e do grupo, e apontam as das unidades com o caminho para o cenário na unidade (`unit_clauses`).
 
 Em **Qualidade dos dados**, na visão do grupo, essas operações aparecem listadas com o caminho para escolher a empresa. Não contam como
 pendência: uma dívida pode ser mesmo do grupo. Ao mudar a empresa de uma operação, o formulário avisa que o contrato vinculado não a acompanha e,

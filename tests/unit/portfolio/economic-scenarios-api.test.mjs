@@ -212,6 +212,21 @@ test('combinado: covenant da empresa soma o dólar das unidades dela, e só dela
   assert.deepEqual((await row()).cells.map((c) => c.value), ['2.5000', '3.2000']);
 });
 
+test('fatores: covenant de unidade é apontado com o nome dela, fora da lista da empresa; leitura que falha não vira "nenhum"', async () => {
+  const factors = async () => (await call('GET', 'economic-scenarios')).factors;
+  assert.deepEqual((await factors()).unit_clauses, []);
+  const UNIT = '00000000-0000-4000-8000-0000000000e8', CLAUSE = '00000000-0000-4000-8000-0000000000f8';
+  h.state.entities.push({ id: UNIT, legal_name: 'Filial Campinas', short_name: 'Campinas', kind: 'business_unit', parent_id: h.ENT });
+  assert.deepEqual((await factors()).unit_clauses, []);
+  h.state.obligations.push({ id: CLAUSE, title: 'Dívida da filial', kind: 'financial_covenant', status: 'active', legal_entity_id: UNIT });
+  const read = await factors();
+  assert.deepEqual(read.unit_clauses, [{ id: CLAUSE, title: 'Dívida da filial', entity_id: UNIT, unit: 'Campinas' }]);
+  assert.equal(read.covenants.includes('Dívida da filial'), false);
+  h.state.failTable = 'fin_legal_entities?select=id,legal_name,short_name&organization_id';
+  assert.equal((await factors()).unit_clauses, null);
+  h.state.failTable = null;
+});
+
 test('combinado: no grupo, operação sem saldo ou sem empresa fica fora e a conta continua parcial', async () => {
   inGroup(); usd('00000000-0000-4000-8000-0000000000b1', OTHER, null); usd('00000000-0000-4000-8000-0000000000b2', null, '500000.00');
   const out = await combined(dollar);
