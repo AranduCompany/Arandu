@@ -19,7 +19,7 @@ import { LIQUIDITY_EVENTS_MAX } from '../../../lib/finance/liquidity-position.mj
 import { marginText } from '../../../lib/finance/liquidity-stress.mjs';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 import { ownGaps } from '../../../lib/finance/group-level-debt.mjs';
-import { groupLevelGapNote } from './shared/group-level.js';
+import { outsideGapNote } from './shared/group-level.js';
 import { memoryNote, planMemory } from './liquidity-memory.js';
 
 const HORIZONS = [['6', '6 meses'], ['12', '12 meses'], ['24', '24 meses'], ['36', '36 meses']];
@@ -284,7 +284,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
   function render(result, args, s) {
     const plan = result.plan;
     if (result.status !== 'calculated' || !plan) return [callout('warning', result.reason_text ?? scenarioRefusalText(result.reason))];
-    const group = groupLevelGapNote(ctx, result.coverage_gaps);
+    const group = outsideGapNote(ctx, result.coverage_gaps, scope().entity);
     if (!plan.months.length) return [...result.blocks.map(renderBlock), group, linkButton('Abrir a carteira de dívida', ctx.href(portfolioHref(entity)), { variant: 'secondary', size: 'sm' })].filter(Boolean);
     const first = displayPeriod(plan.months[0].month), last = displayPeriod(plan.months.at(-1).month);
     const { coverage } = plan;

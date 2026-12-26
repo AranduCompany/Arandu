@@ -38,7 +38,7 @@ export function crmOrganizationPanel(ctx, { providers = [], contracts = [], onOp
             el('span', { class: 'small', text: [due ? `${late ? 'Venceu em' : 'Prazo'} ${formatDate(due)}` : 'Sem prazo', `responsável: ${memberLabel(ctx, r.owner_id)}`, pid && providerName.get(pid) ? providerName.get(pid) : null].filter(Boolean).join(' · ') })
           ]),
           late ? tag('Vencido', 'danger') : null,
-          pid && onOpenProvider && providers.find((p) => p.id === pid) ? button('Abrir instituição', { size: 'sm', variant: 'ghost', attrs: { 'aria-label': `Abrir relacionamento com ${providerName.get(pid)}` }, onClick: () => onOpenProvider(providers.find((p) => p.id === pid)) }) : null
+          pid && onOpenProvider && providers.find((p) => p.id === pid) ? button('Abrir instituição', { size: 'sm', variant: 'ghost', attrs: { 'aria-label': `Abrir instituição ${providerName.get(pid)}` }, onClick: () => onOpenProvider(providers.find((p) => p.id === pid)) }) : null
         ]);
       };
       const draw = () => {

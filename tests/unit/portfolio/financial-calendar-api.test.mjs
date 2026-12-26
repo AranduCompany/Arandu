@@ -76,6 +76,23 @@ test('garantia e contrato sem empresa entram no calendário da empresa; a dívid
   assert.equal((await call()).group_level, null);
 });
 
+test('empresa com unidades: o prazo da unidade entra com o nome dela; a dívida da unidade vira aviso e fica fora das parcelas', async () => {
+  const unit = '00000000-0000-4000-8000-0000000000e8', debt = h.state.facilities[2];
+  h.state.entities.push({ id: unit, legal_name: 'Filial Campinas', short_name: 'Campinas', kind: 'business_unit', parent_id: h.ENT });
+  Object.assign(debt, { legal_entity_id: unit, maturity_on: soon(60) });
+  h.state.contracts = [{ id: h.CONTRACT, title: 'Convênio da filial', status: 'active', ends_on: soon(80), renewal_notice_days: 30, legal_entity_id: unit }];
+  h.state.guarantees = [{ id: '00000000-0000-4000-8000-0000000000b9', description: 'Aval da filial', status: 'active', ends_on: soon(40), facility_id: debt.id, facility: { legal_entity_id: unit }, legal_entity_id: unit }];
+  h.state.periods = [period({ legal_entity_id: unit, title: 'Balancete da filial' })];
+  const out = await call({ legal_entity_id: h.ENT });
+  assert.deepEqual(out.items.filter((i) => i.entity === 'Empresa Sintética › Campinas').map((i) => [i.kind, i.title]).sort(), [['contract_end', 'Convênio da filial'], ['covenant', 'Balancete da filial'], ['guarantee', 'Aval da filial'], ['notice', 'Convênio da filial']]);
+  assert.deepEqual([out.unit_level.operations, out.unit_level.units.map((row) => row.name)], [1, ['Campinas']]);
+  assert.ok(!out.items.some((i) => i.title === debt.name), 'a parcela da unidade não entra nos totais da empresa');
+  // Lida sozinha, a unidade mostra a parcela e não repete o aviso.
+  const own = await call({ legal_entity_id: unit });
+  assert.ok(own.items.some((i) => i.title === debt.name));
+  assert.equal(own.unit_level, null);
+});
+
 test('fim de garantia aparece na empresa da dívida coberta, e não em quem ficou só com o registro', async () => {
   const mine = h.state.facilities.find((row) => row.legal_entity_id === h.ENT), away = '00000000-0000-4000-8000-0000000000f9';
   h.state.facilities.push({ ...mine, id: away, legal_entity_id: '00000000-0000-4000-8000-0000000000e9' });

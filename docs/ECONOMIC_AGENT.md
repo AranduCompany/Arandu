@@ -30,7 +30,7 @@ Escopo (organização, entidade, data de corte, premissas, limiar) vem **da requ
 
 `get_market_expectations` lê o Focus (Banco Central) para dólar, IPCA ou Meta Selic na hora da pergunta: mediana, intervalo, respondentes, o último resultado contra o que se esperava e o efeito nas parcelas se a mediana se confirmasse. A fonte sai como `declared` (projeção de terceiros) e o efeito como `simulated`. Fica fora das investigações, em que cada etapa é refeita e comparada com a gravada. A guarda de afirmações aceita "pela mediana do Focus, o dólar ficará em…" e recusa a mesma frase sem atribuição ou sobre o CDI, que o Focus não pesquisa.
 
-Toda leitura da dívida de uma empresa diz quantas operações estão no nível do grupo e quanto somam, sem incluí-las no número. Vale também para os pagamentos, menos quando a pergunta é sobre uma operação só. É aviso de escopo: não rebaixa a cobertura nem deixa a etapa parcial (`ownGaps`).
+Toda leitura da dívida de uma empresa diz quantas operações estão no nível do grupo ou nas unidades dela e quanto somam, sem incluí-las no número. Vale também para os pagamentos, menos quando a pergunta é sobre uma operação só. É aviso de escopo: não rebaixa a cobertura nem deixa a etapa parcial (`ownGaps`).
 
 Sem cobertura (retorna "sem cobertura", não é anunciado como disponível): covenant com margem sem premissas declaradas, alternativas de estrutura para operação em dólar, custo financeiro total, divergência contratual/operacional.
 

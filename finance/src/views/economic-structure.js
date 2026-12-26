@@ -6,7 +6,7 @@ import { el, icon, formatDate, plural, textSpan, moneyIn } from '../core.js';
 import { button, emptyState, linkButton, mutedText, tag } from '../ui.js';
 import { dataStep } from '../../../lib/finance/resolution-queue.mjs';
 import { openOperation } from './context-panel.js';
-import { groupLevelNote } from './shared/group-level.js';
+import { outsideDebtNote } from './shared/group-level.js';
 import { unavailableText } from '../../../lib/finance/economic-twin-copy.mjs';
 import { nextDue } from '../../../lib/finance/maturity-only.mjs';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
@@ -20,7 +20,7 @@ const completeLink = (ctx, gap, operation) => { if (!operation) return null; con
 /** Data da próxima parcela ou o que impede de dizê-la; quem completa o dado abre a operação. */
 const dueCell = (o) => { const due = nextDue(o); return el('div', {}, [textSpan(due.on ? formatDate(due.on) : due.text), due.note ? el('span', { class: 'row-sub', text: due.note }) : null].filter(Boolean)); };
 const contractLink = (ctx, row) => (UUID.test(String(row.contract_id ?? ''))
-  ? el('a', { href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${row.contract_id}`), ...recordAttrs('contrato', row.contract_id), 'aria-label': `Abrir o contrato de ${row.operation ?? row.title}`, text: row.contract_version ? `Versão ${row.contract_version}` : 'Abrir contrato' })
+  ? el('a', { href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${row.contract_id}`), ...recordAttrs('contrato', row.contract_id), 'aria-label': `${row.contract_version ? `Versão ${row.contract_version} do` : 'Abrir'} contrato de ${row.operation ?? row.title}`, text: row.contract_version ? `Versão ${row.contract_version}` : 'Abrir contrato' })
   : textSpan('Sem contrato'));
 
 const notice = (text, tone = 'info') => el('p', { class: `callout callout-${tone} compact` }, [icon(tone === 'info' ? 'info' : 'alert', { size: 14 }), textSpan(text)]);
@@ -55,7 +55,7 @@ const DIMENSIONS = [
 export function structurePanel(ctx, data, entity = null) {
   const s = data?.structure;
   if (s?.status !== 'available') return unavailable('Estrutura da dívida não lida', s);
-  const above = groupLevelNote(ctx, s);
+  const above = outsideDebtNote(ctx, s);
   if (!s.operations_total) return above ? stack([above, noOperations(ctx, entity)]) : noOperations(ctx, entity);
   let filter = null;
   const operations = el('section', { class: 'card twin-card', 'aria-label': 'Operações', 'data-testid': 'twin-operations' });

@@ -85,3 +85,16 @@ test('operação que saiu do nível do grupo leva os pagamentos já lançados; o
   // Na visão do grupo tudo já está somado: não há o que dizer à parte.
   assert.equal((await call()).group_level, null);
 });
+
+test('pagamentos das unidades da empresa são ditos à parte, fora do total dela', async () => {
+  const unit = '00000000-0000-4000-8000-0000000000e8', [own, filial] = h.state.facilities;
+  h.state.payments = [payment({ facility_id: own.id }), payment({ id: '00000000-0000-4000-8000-0000000000f2', facility_id: filial.id, legal_entity_id: unit, principal_amount: null, interest_amount: '700.00' })];
+  assert.equal((await call({ legal_entity_id: h.ENT })).unit_level, null, 'empresa sem unidade não faz leitura nem aviso');
+  h.state.entities.push({ id: unit, legal_name: 'Filial Campinas', short_name: 'Campinas', kind: 'business_unit', parent_id: h.ENT });
+  filial.legal_entity_id = unit;
+  const out = await call({ legal_entity_id: h.ENT });
+  assert.deepEqual([out.currencies[0].entries, out.currencies[0].cost_total], [1, '10.00']);
+  assert.deepEqual(out.unit_level, { status: 'available', payments: [{ currency: 'BRL', entries: 1, cost_total: '700.00', principal_paid: null }], fees: [] });
+  assert.equal(out.group_level, null);
+  assert.equal((await call()).unit_level, null);
+});

@@ -114,11 +114,14 @@ export function installFetch() {
     }
     if (state.failTable && entry.url.includes(state.failTable)) return new Response('erro interno', { status: 500 });
     const params = new URL(entry.url).searchParams;
+    // Filtro de empresa: uma (eq.), sem empresa (is.null) ou uma lista de unidades (in.).
+    const ofEntity = (asked, id) => (asked === 'is.null' ? id === null : asked.startsWith('in.(') ? asked.slice(4, -1).split(',').includes(id) : id === asked.slice(3));
     const equal = (key) => params.get(key)?.startsWith('eq.') ? params.get(key).slice(3) : undefined;
     // Corte por data como o PostgREST faz: sem ele, um registro posterior ao corte entraria na leitura simulada e não na real.
     const until = (rows, ...keys) => rows.filter((row) => keys.every((key) => !params.get(key)?.startsWith('lte.') || row[key] === undefined || Date.parse(row[key]) <= Date.parse(params.get(key).slice(4))));
     let body = [];
     if (entry.url.includes('fin_organizations?select=id')) body = entry.url.includes(OTHER_ORG) ? [] : [{ id: ORG, legal_name: 'Grupo Sintético', kind: state.kind }];
+    else if (entry.url.includes('fin_legal_entities?') && equal('parent_id')) body = state.entities.filter((e) => e.parent_id === equal('parent_id'));
     else if (entry.url.includes('fin_legal_entities?select=id,legal_name')) body = state.entities.filter((e) => entry.url.includes(`id=eq.${e.id}`) || !entry.url.includes('&id=eq.'));
     else if (entry.url.includes('fin_legal_entities?select=id')) body = entry.url.includes(`id=eq.${ENT}`) ? [{ id: ENT }] : [];
     else if (entry.url.includes('fin_facilities?select=id,name,kind,provider_id')) body = state.facilities.filter((f) => f.legal_entity_id === (/legal_entity_id=eq\.([0-9a-f-]{36})/.exec(entry.url)?.[1] ?? ENT));
@@ -132,14 +135,14 @@ export function installFetch() {
     else if (entry.url.includes('fin_fee_observations?select=')) {
       // Tarifa sem o campo no cenário de teste é da empresa consultada; `null` é a lançada no nível do grupo.
       const asked = params.get('legal_entity_id');
-      body = !asked ? state.fees : state.fees.filter((f) => (asked === 'is.null' ? f.legal_entity_id === null : f.legal_entity_id === undefined || f.legal_entity_id === asked.slice(3)));
+      body = !asked ? state.fees : state.fees.filter((f) => (f.legal_entity_id === undefined ? asked.startsWith('eq.') : ofEntity(asked, f.legal_entity_id)));
     }
     else if (entry.url.includes('fin_facility_repayments?select=')) body = state.repayments;
     else if (entry.url.includes('fin_facility_payments?select=')) {
       // O recorte por empresa é o da operação (junção interna), como no PostgREST.
-      const asked = /facility\.legal_entity_id=(eq\.[0-9a-f-]{36}|is\.null)/.exec(entry.url)?.[1];
+      const asked = /facility\.legal_entity_id=(eq\.[0-9a-f-]{36}|is\.null|in\.\([0-9a-f,-]+\))/.exec(entry.url)?.[1];
       const entityOf = (row) => (state.facilities.find((f) => f.id === row.facility_id) ?? row).legal_entity_id ?? null;
-      body = asked ? state.payments.filter((row) => (asked === 'is.null' ? entityOf(row) === null : entityOf(row) === asked.slice(3))) : state.payments;
+      body = asked ? state.payments.filter((row) => ofEntity(asked, entityOf(row))) : state.payments;
     }
     else if (entry.url.includes('fin_di_captures?')) body = until(state.stored, 'collected_at').filter((row) => row.series_id === undefined || !equal('series_id') || String(row.series_id) === equal('series_id'));
     else if (entry.url.includes('fin_economic_investigation_steps?')) body = state.steps;
@@ -170,7 +173,7 @@ export function installFetch() {
     else if (entry.url.includes('fin_external_proposal_current?select=')) body = state.externalProposals;
     if (entry.url.includes('fin_facilities?select=id,name,provider_id,currency,indexer')) {
       const entityAsked = params.get('legal_entity_id');
-      body = body.filter((row) => row.organization_id === equal('organization_id') && (!entityAsked || (entityAsked === 'is.null' ? !row.legal_entity_id : row.legal_entity_id === equal('legal_entity_id')))
+      body = body.filter((row) => row.organization_id === equal('organization_id') && (!entityAsked || ofEntity(entityAsked, row.legal_entity_id ?? null))
         && (!equal('id') || row.id === equal('id')) && (!equal('name') || row.name === equal('name')));
     }
     if (equal('facility_id') && /fin_facility_(payments|repayments)\?/.test(entry.url)) {

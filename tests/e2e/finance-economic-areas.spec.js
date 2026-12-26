@@ -6,7 +6,7 @@ import { covenantPanel } from '../../lib/finance/covenant-panel.mjs';
 import { guaranteePanel } from '../../lib/finance/debt-guarantees.mjs';
 import { buildRecordAgreement } from '../../lib/finance/record-agreement.mjs';
 import { realizedPaymentsAnalysis } from '../../lib/finance/realized-payments.mjs';
-import { groupLevelDebt } from '../../lib/finance/group-level-debt.mjs';
+import { groupLevelDebt, unitLevelDebt } from '../../lib/finance/group-level-debt.mjs';
 
 // Arquitetura de informação da convergência B+ (docs/ARANDU_PRODUCT_CONVERGENCE.md §3):
 // seis áreas do ciclo econômico, procurement numa área secundária recolhida, deep links
@@ -223,6 +223,23 @@ test('Visão do Twin de uma empresa: a dívida no nível do grupo é dita à par
   await expect(note).toHaveCount(0);
 });
 
+test('Visão do Twin de uma empresa: a dívida das unidades dela é dita pelo nome, fora do total, e a Carteira abre com as duas', async ({ page }) => {
+  await setup(page);
+  const exposure = (outstanding) => [{ status: 'active', currency: 'BRL', balance: { outstanding } }];
+  await page.route('**/api/finance/economic-twin/structure?**', (route) => {
+    const entity = new URL(route.request().url()).searchParams.get('legal_entity_id'), body = structureOf(entity);
+    if (entity) Object.assign(body.structure, { group_level: groupLevelDebt(exposure('6000000.00')), unit_level: unitLevelDebt([{ id: 'u1', name: 'Campinas', exposures: exposure('750000.00') }, { id: 'u2', name: 'Recife', exposures: [] }], entity) });
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, ...body }) });
+  });
+  await page.goto(`/finance/twin.html?entidade=${ENT}`);
+  const note = page.getByTestId('unit-level-debt');
+  await expect(note).toContainText(/1 operação em unidade desta empresa \(Campinas\) fica fora desta leitura: R\$\s750\.000,00 de saldo\./);
+  await expect(page.getByTestId('group-level-debt')).toBeVisible();
+  await expect(page.getByTestId('twin-currency')).toContainText('R$ 3.500.000,00');
+  await expect(note.getByRole('link', { name: 'Ver com as unidades na Carteira' })).toHaveAttribute('href', new RegExp(`/finance/portfolio\\.html\\?entidade=${ENT}$`));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
 test('Visão do Twin: grupo → participação → operação, com saldo ausente fora do total', async ({ page }) => {
   const seen = await setup(page);
   await page.goto('/finance/twin.html');
@@ -254,7 +271,7 @@ test('Visão do Twin: grupo → participação → operação, com saldo ausente
   noInternals(await panel.innerText());
   await page.keyboard.press('Escape');
   await expect(operations.getByRole('button', { name: 'Capital de giro Banco Sintético', exact: true })).toBeFocused();
-  await expect(operations.getByRole('link', { name: 'Abrir o contrato de Capital de giro Banco Sintético' })).toHaveAttribute('href', `/finance/contracts.html?abrir=contrato#contract-${CONTRACT}`);
+  await expect(operations.getByRole('link', { name: 'Versão 2 do contrato de Capital de giro Banco Sintético' })).toHaveAttribute('href', `/finance/contracts.html?abrir=contrato#contract-${CONTRACT}`);
   await operations.getByRole('button', { name: 'Ver todas as operações' }).click();
   await expect(operations.locator('tbody tr')).toHaveCount(4);
   // O que ficou fora das participações também se abre: qual operação está sem saldo.

@@ -729,14 +729,20 @@ const offersRoute=async(page,{proposals=OFFERS,operations=[{facility_id:FAC,name
 test('liquidez: dívida no nível do grupo aparece ao lado do plano, uma vez, com o caminho para o grupo',async({page})=>{
   await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
   const above='1 operação no nível do grupo, sem uma empresa específica, fica fora desta leitura: R$ 6.000.000,00 de saldo.';
-  await factorSetup(page,{answer:(...input)=>{const result=liquidityAnswer(...input);return {...result,coverage_gaps:[...result.coverage_gaps,above]};}});
+  const units='2 operações em unidades desta empresa (Campinas e Recife) ficam fora desta leitura: R$ 750.000,00 de saldo; 1 sem saldo registrado.';
+  await factorSetup(page,{answer:(...input)=>{const result=liquidityAnswer(...input);return {...result,coverage_gaps:[...result.coverage_gaps,above,units]};}});
   await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=liquidity`);
   const out=page.getByTestId('liquidity-result'),note=out.getByTestId('group-level-debt');
   await expect(note).toBeVisible();
   await expect(note).toContainText(/1 operação no nível do grupo.*R\$\s6\.000\.000,00 de saldo\./);
   await expect(note.getByRole('link',{name:'Ver o grupo'})).toHaveAttribute('href',/twin\.html\?entidade=grupo#estrutura$/);
+  // As unidades da empresa também ficam fora do plano, e a Carteira soma as duas.
+  const unit=out.getByTestId('unit-level-debt');
+  await expect(unit).toContainText(/2 operações em unidades desta empresa \(Campinas e Recife\).*R\$\s750\.000,00 de saldo; 1 sem saldo registrado\./);
+  await expect(unit.getByRole('link')).toHaveAttribute('href',new RegExp(`portfolio\\.html\\?entidade=${ENT}$`));
   await out.getByText(/^O que ficou fora e as fontes/).click();
   await expect(out.getByText(/no nível do grupo/)).toHaveCount(1);
+  await expect(out.getByText(/em unidades desta empresa/)).toHaveCount(1);
 });
 
 test('plano de caixa: sair para completar um dado e voltar não perde o que foi digitado; é de uma empresa só e de uma data só',async({page})=>{
@@ -1783,6 +1789,17 @@ test('estrutura no plano de caixa: recusa diz o que corrigir, a contagem de dias
   await liquidity.getByLabel(/Banco Sintético Alfa/).check();
   await liquidity.getByRole('button',{name:'Calcular o saldo'}).click();
   await expect(liquidity.getByRole('alert')).toContainText('Uma pergunta por vez');
+});
+
+test('alternativas: link para operação que não dá para comparar avisa, em vez de abrir outra no lugar dela',async({page})=>{
+  await alternativesSetup(page,{operations:[operationRows[0],ipcaRow],other_indexers:1});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&operacao=00000000-0000-4000-8000-0000000000fe`);
+  const panel=page.getByRole('tabpanel',{name:'Alternativas'}),warning=panel.getByText('A operação do link não está entre as que dá para comparar aqui. Ela pode estar encerrada, em outra moeda, em outro indexador ou em outra empresa. A escolhida abaixo é “Capital de giro CDI”.');
+  await expect(warning).toBeVisible();
+  await expect(panel.getByLabel('Operação')).toHaveValue(FAC);
+  // Escolher uma operação responde ao aviso.
+  await panel.getByLabel('Operação').selectOption(ipcaRow.facility_id);
+  await expect(warning).toHaveCount(0);
 });
 
 test('alternativas em IPCA: pede só o que vale para o índice, separa a correção e mantém o que serve ao trocar de operação',async({page},info)=>{

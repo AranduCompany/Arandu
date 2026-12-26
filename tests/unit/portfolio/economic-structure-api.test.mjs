@@ -63,6 +63,23 @@ test('entidade: a dívida no nível do grupo é dita à parte, no mesmo corte, e
   assert.equal((await call()).structure.group_level, null);
 });
 
+test('entidade: a dívida das unidades dela é dita à parte, com o nome da unidade, e a unidade lida sozinha não repete o aviso', async () => {
+  const unit = '00000000-0000-4000-8000-0000000000e8', before = await call({ legal_entity_id: h.ENT });
+  assert.equal(before.structure.unit_level, null, 'empresa sem unidade não tem aviso');
+  h.state.entities.push({ id: unit, legal_name: 'Filial Campinas', short_name: 'Campinas', kind: 'business_unit', parent_id: h.ENT });
+  assert.equal((await call({ legal_entity_id: h.ENT })).structure.unit_level, null, 'unidade sem dívida não tem aviso');
+  h.state.facilities[2].legal_entity_id = unit;
+  const out = await call({ legal_entity_id: h.ENT });
+  assert.deepEqual(out.structure.unit_level, { operations: 1, without_balance: 0, totals: [{ currency: 'BRL', outstanding: '500000.00' }], entity: h.ENT, units: [{ id: unit, name: 'Campinas' }] });
+  assert.equal(out.structure.by_currency[0].outstanding, '3500000.00');
+  assert.equal(out.structure.group_level, null);
+  const own = await call({ legal_entity_id: unit });
+  assert.equal(own.structure.by_currency[0].outstanding, '500000.00');
+  assert.equal(own.structure.unit_level, null);
+  // Na visão do grupo ela já está somada: não há aviso.
+  assert.equal((await call()).structure.unit_level, null);
+});
+
 test('falha de uma seção não apaga as outras nem vira vazio', async () => {
   h.state.failTable = 'fin_obligation_monitor';
   const out = await call({ legal_entity_id: h.ENT });

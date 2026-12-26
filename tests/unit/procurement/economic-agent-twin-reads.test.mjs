@@ -87,6 +87,12 @@ test('custos: tarifa lançada no nível do grupo é dita ao lado e não entra no
   assert.deepEqual([data.by_currency, coverage], [[], 'observed_fees_only']);
   state.fees = [];
   assert.ok(!(await tools().get_financial_costs.execute({})).coverage_gaps.some((gap) => gap.includes('nível do grupo')));
+  // Tarifa de uma unidade da empresa: também fica fora do total e também é dita.
+  const unit = '00000000-0000-4000-8000-0000000000e8';
+  state.entities.push({ id: unit, legal_name: 'Filial Campinas', short_name: 'Campinas', parent_id: h.ENT });
+  state.fees = [fee(unit, '320.00')];
+  const own = await tools().get_financial_costs.execute({});
+  assert.deepEqual([own.data.by_currency, own.coverage_gaps.at(-1)], [[], 'Nas unidades desta empresa há R$ 320,00 em tarifas observadas no período. Nada disso entra nesta leitura.']);
 });
 
 test('acontecimentos: dólar com operação ligada traz evidência e efeito separado; sem leitura não há fato', async () => {

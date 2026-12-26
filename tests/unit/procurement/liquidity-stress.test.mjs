@@ -5,6 +5,7 @@ import { droppedInflow, inflowMargin, marginText, stressText, validInflowDrop } 
 import { liquidityPlan, lossReading, missingTasks, planArgs } from '../../../lib/finance/liquidity-plan.mjs';
 import { compareSaved, formFrom, suggestedTitle } from '../../../lib/finance/saved-scenarios.mjs';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
+import { ownGaps } from '../../../lib/finance/group-level-debt.mjs';
 import * as h from '../../support/economic-agent-harness.mjs';
 
 // Estresse do plano de caixa: queda das entradas, choque no CDI e a folga que sobra (ARA-51). Dados sintéticos.
@@ -168,5 +169,17 @@ test('plano de caixa: dívida no nível do grupo é dita, não entra na conta, e
   assert.ok(result.coverage_gaps.includes('1 operação no nível do grupo, sem uma empresa específica, fica fora desta leitura: R$ 6.000.000,00 de saldo.'), JSON.stringify(result.coverage_gaps));
   assert.deepEqual([result.coverage, result.data], [alone.coverage, alone.data]);
   state.failTable = 'fin_facility_history';
-  assert.ok((await run(INPUT)).coverage_gaps.includes('não foi possível verificar se há operação no nível do grupo'));
+  assert.ok((await run(INPUT)).coverage_gaps.includes('não foi possível verificar se há operação no nível do grupo ou nas unidades desta empresa'));
+});
+
+test('plano de caixa: dívida de uma unidade da empresa é dita pelo nome, com o saldo, e não entra na conta', async () => {
+  setup();
+  const alone = await run(INPUT), id = '00000000-0000-4000-8000-0000000000f8', unit = '00000000-0000-4000-8000-0000000000e8';
+  state.entities.push({ id: unit, legal_name: 'Filial Campinas Ltda.', short_name: 'Campinas', parent_id: h.ENT });
+  state.facilities.push({ ...state.facilities[0], id, name: 'Giro da filial', legal_entity_id: unit, contract_id: null });
+  state.balances.push({ facility_id: id, organization_id: ORG, as_of: TODAY, recorded_at: `${TODAY}T00:00:01Z`, outstanding_amount: '750000.00' });
+  const result = await run(INPUT), said = '1 operação em unidade desta empresa (Campinas) fica fora desta leitura: R$ 750.000,00 de saldo.';
+  assert.ok(result.coverage_gaps.includes(said), JSON.stringify(result.coverage_gaps));
+  assert.deepEqual([result.coverage, result.data], [alone.coverage, alone.data]);
+  assert.deepEqual(ownGaps(result.coverage_gaps), ownGaps(alone.coverage_gaps), 'o aviso não deixa a conta da empresa parcial');
 });
