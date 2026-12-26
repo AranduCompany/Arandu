@@ -188,8 +188,18 @@ test('pedido gravado: linha do tempo da política, prazo, exceção e motivo est
   // Devolver com motivo estruturado.
   await card.getByLabel('Motivo ao devolver ou rejeitar (opcional)').selectOption('risk_review');
   await card.getByRole('button', { name: 'Pedir alterações' }).click();
-  await page.getByRole('dialog').getByLabel('Motivo').fill('Revisar a garantia exigida');
-  await page.getByRole('dialog').getByRole('button', { name: 'Pedir alterações' }).click();
+  const why = page.getByRole('dialog', { name: 'Pedir alterações' });
+  await why.getByLabel('Motivo').fill('Revisar a garantia exigida');
+  // Escape com o motivo escrito pergunta antes de descartar.
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: 'Descartar o que foi preenchido?' }).getByRole('button', { name: 'Continuar preenchendo' }).click();
+  await expect(why.getByLabel('Motivo')).toHaveValue('Revisar a garantia exigida');
+  // Recusa do servidor não apaga o motivo: a nova tentativa já o traz.
+  await page.route('**/api/finance/approvals/act', (route) => route.fulfill({ status: 409, json: { ok: false, error: 'O pedido mudou. Tente de novo.' } }), { times: 1 });
+  await why.getByRole('button', { name: 'Pedir alterações' }).click();
+  await card.getByRole('button', { name: 'Pedir alterações' }).click();
+  await expect(why.getByLabel('Motivo')).toHaveValue('Revisar a garantia exigida');
+  await why.getByRole('button', { name: 'Pedir alterações' }).click();
   await expect.poll(() => calls.find((call) => call.path === 'approvals/act')?.body).toEqual({ request_id: REQUEST, action: 'changes_requested', comment: 'Revisar a garantia exigida', reason_code: 'risk_review' });
   await noHorizontalOverflow(page);
 });

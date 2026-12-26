@@ -33,15 +33,18 @@ export function approvalActions(ctx, request, { onDone }) {
   // Pedido com policy: motivo estruturado (opcional) ao devolver ou rejeitar.
   const reason = request.policy_snapshot ? el('select', { 'aria-label': 'Motivo ao devolver ou rejeitar (opcional)', class: 'reason-select' },
     [el('option', { value: '', text: 'Motivo (opcional)' }), ...Object.entries(REASON_LABELS).map(([value, text]) => el('option', { value, text }))]) : null;
+  // Se o envio falha, o motivo escrito volta na próxima tentativa.
+  let written = '';
   const act = async (action) => {
     let comment = '';
     if (action !== 'approved') {
       comment = await promptDialog({
         title: action === 'rejected' ? 'Rejeitar a proposta' : 'Pedir alterações',
         description: 'O motivo fica registrado na trilha da solicitação e é enviado a quem pediu a aprovação.',
-        label: 'Motivo', minLength: 3, confirmLabel: action === 'rejected' ? 'Rejeitar' : 'Pedir alterações', tone: action === 'rejected' ? 'danger' : 'primary'
+        label: 'Motivo', minLength: 3, confirmLabel: action === 'rejected' ? 'Rejeitar' : 'Pedir alterações', tone: action === 'rejected' ? 'danger' : 'primary', initial: written
       });
       if (comment === null) return;
+      written = comment;
     } else {
       const ok = await confirmDialog({ title: 'Aprovar esta proposta?', description: 'Sua aprovação fica registrada com data e hora. Se houver próximo aprovador, ele será avisado.', confirmLabel: 'Aprovar' });
       if (!ok) return;

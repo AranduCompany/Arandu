@@ -291,15 +291,27 @@ export function saveIndicator(initial = 'idle', text = '') {
 }
 
 // ------------------------------------------------------------- diálogos
-function baseDialog({ title, description = null, className = '' }) {
-  const dialog = el('dialog', { class: `dialog ${className}`.trim(), 'aria-labelledby': 'dialog-title' });
-  const heading = el('h2', { id: 'dialog-title', class: 'dialog-title', text: title });
-  const close = iconButton('x', 'Fechar', { onClick: () => dialog.close('cancel') });
+let dialogSeq = 0;
+/** `mayClose` (opcional) decide se X, Esc, clique fora ou `dialog.dismiss()` podem fechar. */
+function baseDialog({ title, description = null, className = '', mayClose = null }) {
+  // A pergunta de descarte abre por cima de outro diálogo: cada um com o próprio título.
+  const titleId = document.getElementById('dialog-title') ? `dialog-title-${++dialogSeq}` : 'dialog-title';
+  const dialog = el('dialog', { class: `dialog ${className}`.trim(), 'aria-labelledby': titleId });
+  const heading = el('h2', { id: titleId, class: 'dialog-title', text: title });
+  let asking = false;
+  dialog.dismiss = async () => {
+    if (asking) return;
+    asking = true;
+    try { if (mayClose && !(await mayClose())) return; } finally { asking = false; }
+    dialog.close('cancel');
+  };
+  if (mayClose) dialog.addEventListener('cancel', (event) => { event.preventDefault(); dialog.dismiss(); });
+  const close = iconButton('x', 'Fechar', { onClick: dialog.dismiss });
   dialog.append(el('div', { class: 'dialog-head' }, [heading, close]));
   if (description) dialog.append(el('p', { class: 'dialog-description', text: description }));
   document.body.append(dialog);
   dialog.addEventListener('close', () => setTimeout(() => dialog.remove(), 0));
-  dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close('cancel'); });
+  dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.dismiss(); });
   return dialog;
 }
 
@@ -321,17 +333,17 @@ export function confirmDialog({ title, description = null, body = null, confirmL
 export const discardDialog = ({ title = 'Descartar o que foi preenchido?', description = 'O que você preencheu e ainda não gravou será perdido.' } = {}) =>
   confirmDialog({ title, description, confirmLabel: 'Descartar', cancelLabel: 'Continuar preenchendo', tone: 'danger' });
 
-/** Pede um texto (ex.: motivo de rejeição) com validação inline. */
-export function promptDialog({ title, description = null, label, minLength = 0, confirmLabel = 'Confirmar', tone = 'primary', placeholder = '' }) {
+/** Pede um texto (ex.: motivo de rejeição) com validação inline. Texto escrito não some ao fechar: pergunta antes. */
+export function promptDialog({ title, description = null, label, minLength = 0, confirmLabel = 'Confirmar', tone = 'primary', placeholder = '', initial = '' }) {
   return new Promise((resolve) => {
     const opener = document.activeElement;
-    const dialog = baseDialog({ title, description });
+    const dialog = baseDialog({ title, description, mayClose: () => [initial, ''].includes(input.value.trim()) || discardDialog() });
     const form = el('form', { method: 'dialog', class: 'dialog-body', novalidate: true });
-    const input = el('textarea', { id: 'dialog-input', rows: '4', maxlength: '2000', placeholder, 'aria-describedby': 'dialog-error' });
+    const input = el('textarea', { id: 'dialog-input', rows: '4', maxlength: '2000', placeholder, text: initial, 'aria-describedby': 'dialog-error' });
     const error = el('p', { id: 'dialog-error', class: 'field-error', hidden: true });
     form.append(el('label', { class: 'field' }, [el('span', { class: 'field-label', text: label }), input]), error);
     const ok = button(confirmLabel, { variant: tone, type: 'submit' });
-    const cancel = button('Cancelar', { variant: 'ghost', onClick: () => dialog.close('cancel') });
+    const cancel = button('Cancelar', { variant: 'ghost', onClick: dialog.dismiss });
     form.append(el('div', { class: 'dialog-actions' }, [cancel, ok]));
     let value = null;
     form.addEventListener('submit', (event) => {
