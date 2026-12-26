@@ -8,7 +8,7 @@
 import { externalComparisonProposal } from '../../../lib/finance/external-proposals.mjs';
 import { PRODUCTS } from '../../../lib/finance/product-fields.mjs';
 import { el, icon, formatDateTime, formatDate, plural, textSpan, textStrong } from '../core.js';
-import { card, pill, tag, button, linkButton, emptyState, errorState, loading, drawer, field, catalogControl, toast, readableError, onSubmit, definitionList, mutedText } from '../ui.js';
+import { card, pill, tag, button, linkButton, discardDialog, emptyState, errorState, loading, drawer, field, catalogControl, toast, readableError, onSubmit, definitionList, mutedText } from '../ui.js';
 import { keyTerms, coverage } from './shared/terms.js';
 import { memberName } from './shared/people.js';
 
@@ -265,7 +265,11 @@ function editor(ctx, rfq, { record = null, onSaved }) {
   const back = button('Voltar e editar', { variant: 'ghost', iconName: 'chevronLeft' });
   const save = button(record ? 'Gravar nova versão' : 'Gravar para conferência', { variant: 'primary', iconName: 'checkCircle' });
   back.hidden = true; save.hidden = true;
-  const sheet = drawer({ title: record ? 'Corrigir proposta externa' : 'Registrar proposta recebida', subtitle: rfq.title, body: step, footer: [back, next, save], className: 'drawer-wide' });
+  // Na revisão o formulário sai da tela, mas nada foi gravado ainda: a pergunta vale nas duas etapas.
+  let edited = false;
+  for (const type of ['input', 'change']) form.addEventListener(type, () => { edited = true; });
+  const sheet = drawer({ title: record ? 'Corrigir proposta externa' : 'Registrar proposta recebida', subtitle: rfq.title, body: step, footer: [back, next, save], className: 'drawer-wide',
+    confirmClose: () => !edited || discardDialog({ description: 'A proposta ainda não foi gravada. O que você preencheu será perdido.' }) });
   let payload = null;
   const fail = (text) => { formError.textContent = text; formError.hidden = false; formError.focus?.(); };
   next.addEventListener('click', () => {

@@ -132,7 +132,7 @@ export function openScheduleImport(ctx, entities, { facilities, facilityId = nul
 
   function stepFour(out) {
     setStep(4);
-    state.wrote = true;
+    state.wrote = true; state.open = false;
     const clean = !out.failed && !out.unknown;
     const parts = [out.recorded && plural(out.recorded, 'cronograma registrado', 'cronogramas registrados'), out.failed && plural(out.failed, 'não registrado', 'não registrados'), out.unknown && plural(out.unknown, 'sem confirmação', 'sem confirmação')].filter(Boolean);
     const pending = out.rows.filter((row) => row.state !== 'recorded');
@@ -151,6 +151,6 @@ export function openScheduleImport(ctx, entities, { facilities, facilityId = nul
   shell.start();
   return drawer({
     title: 'Importar cronogramas de amortização', subtitle: 'Vencimento e principal de cada parcela, com prévia antes de gravar.', className: 'drawer-wide import-drawer',
-    body: el('div', { class: 'stack' }, [shell.steps, area]), onClose: () => { if (state.wrote) ctx.reload(); }
+    body: el('div', { class: 'stack' }, [shell.steps, area]), onClose: () => { if (state.wrote) ctx.reload(); }, confirmClose: shell.confirmClose
   });
 }

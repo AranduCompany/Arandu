@@ -1,7 +1,7 @@
 // Peças comuns do registro de várias operações em uma tela (contratos e cronogramas): a ficha de cada operação, a gravação uma a uma,
 // o resultado e a gaveta. O que cada item grava, e como confere uma resposta que não chegou, é da tela que chama.
 import { el, plural, textSpan } from '../core.js';
-import { button, confirmDialog, drawer, loading, mutedText, sessionLink } from '../ui.js';
+import { button, discardDialog, drawer, loading, mutedText, sessionLink } from '../ui.js';
 
 /** Itens em aberto: ainda não enviados ou recusados com motivo. */
 export const openItems = (items) => items.filter((item) => item.state === null || item.state === 'refused');
@@ -66,7 +66,7 @@ export function batchRunner({ area, flags, saveOne, words, onFix, next }) {
 export function batchDrawer({ ctx, area, flags, title, subtitle, unsaved }) {
   return drawer({
     title, subtitle, className: 'drawer-wide import-drawer', body: area,
-    confirmClose: () => (flags.saving ? false : !flags.dirty || confirmDialog({ title: 'Descartar o que foi preenchido?', description: unsaved, confirmLabel: 'Descartar', tone: 'danger' })),
+    confirmClose: () => (flags.saving ? false : !flags.dirty || discardDialog({ description: unsaved })),
     onClose: () => { if (flags.wrote) ctx.reload(); }
   });
 }

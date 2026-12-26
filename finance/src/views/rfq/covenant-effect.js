@@ -133,7 +133,7 @@ export function covenantEffectPanel(ctx, rfq, proposals, { id = 'covenant-effect
       // Entre dívida e cobertura o EBITDA pode ser de outro período: a troca pede o valor de novo.
       let shown = isCoverage(chosen());
       clause.addEventListener('change', () => { if (isCoverage(chosen()) !== shown) ebitda.value = ''; shown = isCoverage(chosen()); describe(); });
-      const form = el('form', { class: 'field-grid cvp-form', novalidate: true, 'aria-label': 'Propostas contra o limite do covenant' }, [
+      const form = el('form', { class: 'field-grid cvp-form', novalidate: true, 'data-draft': 'false', 'aria-label': 'Propostas contra o limite do covenant' }, [
         clauses.length > 1 ? el('div', { class: 'span-2' }, field({ label: 'Cláusula', control: clause, hint: 'Confira cada uma: a definição de EBITDA, de dívida e de despesa pode mudar entre contratos.' })) : null,
         fields,
         el('div', { class: 'span-2' }, [error, button('Calcular', { type: 'submit' })])].filter(Boolean));

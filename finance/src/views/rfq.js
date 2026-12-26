@@ -408,7 +408,7 @@ function editDrawer(ctx, rfq, { focusKey = null } = {}) {
   const willNotify = rfq.status !== 'draft' && (rfq.invites || []).length;
   const status = el('p', { class: 'callout callout-info', role: 'status' }, [icon('info'), textSpan(`Você está editando a revisão ${rfq.revision || 1}. ${willNotify ? 'Uma mudança material cria a revisão ' + ((rfq.revision || 1) + 1) + ' e avisa as instituições convidadas. Propostas já enviadas continuam ligadas à revisão que responderam.' : 'Enquanto é rascunho, nenhuma instituição é avisado.'}`)]);
   const save = button(rfq.status === 'draft' ? 'Salvar alterações' : 'Publicar revisão', { variant: 'primary', type: 'submit', iconName: 'check' });
-  const dialog = drawer({ title: 'Editar solicitação', subtitle: rfq.title, body: [status, form], footer: [button('Cancelar', { variant: 'ghost', onClick: () => dialog.close() }), save] });
+  const dialog = drawer({ title: 'Editar solicitação', subtitle: rfq.title, body: [status, form], footer: [button('Cancelar', { variant: 'ghost', onClick: () => dialog.dismiss() }), save] });
   save.setAttribute('form', 'revision-form');
   // Atalho da prontidão: leva direto ao campo pendente.
   if (focusKey) queueMicrotask(() => { const target = form.querySelector(`[name="${CSS.escape(focusKey)}"]`); target?.scrollIntoView?.({ block: 'center' }); target?.focus(); });

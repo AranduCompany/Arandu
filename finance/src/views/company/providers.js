@@ -108,7 +108,7 @@ function providerDrawer(ctx) {
     field({ label: 'Site', control: website, optionalLabel: true, hint: 'Somente https.' }), field({ label: 'Notas internas', control: notes, optionalLabel: true, hint: 'Visíveis apenas para a sua empresa.' }),
     el('p', { class: 'callout callout-info compact' }, [icon('shield', { size: 14 }), textSpan('O Arandu não afirma que uma instituição é regulada sem autoridade, registro, evidência e data de consulta.')]));
   const save = button('Cadastrar instituição', { variant: 'primary', type: 'submit', iconName: 'check', attrs: { form: 'provider-form' } });
-  const dialog = drawer({ title: 'Cadastrar instituição', body: form, footer: [button('Cancelar', { variant: 'ghost', onClick: () => dialog.close() }), save] });
+  const dialog = drawer({ title: 'Cadastrar instituição', body: form, footer: [button('Cancelar', { variant: 'ghost', onClick: () => dialog.dismiss() }), save] });
   onSubmit(form, async (event) => {
     event.preventDefault();
     if (name.value.trim().length < 2) { nameField.setError('Informe o nome da instituição.'); name.focus(); return; }

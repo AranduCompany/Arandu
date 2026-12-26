@@ -1,7 +1,7 @@
 // Peças comuns das importações por planilha (dívidas e cronogramas): etapas, leitura do arquivo e mensagens de erro.
 // Nada aqui lê célula: o arquivo vai inteiro para o servidor, que devolve colunas e prévia.
 import { el, textSpan } from '../core.js';
-import { button, field, mutedText, sessionLink } from '../ui.js';
+import { button, discardDialog, field, mutedText, sessionLink } from '../ui.js';
 import { readingNotes } from '../../../lib/finance/facility-import-fields.mjs';
 import { toBase64 } from './fee-import.js';
 
@@ -10,6 +10,7 @@ export const picker = (options, attrs = {}) => el('select', { class: 'input', ..
 export const alertBox = () => el('div', { class: 'callout callout-error compact', role: 'alert', hidden: true });
 export function showError(box, content) { box.replaceChildren(...(Array.isArray(content) ? content : [el('p', { text: content })])); box.hidden = false; }
 export const busy = async (control, run) => { control.disabled = true; try { await run(); } finally { control.disabled = false; } };
+export const leaveImport = () => discardDialog({ title: 'Sair da importação?', description: 'A planilha foi lida, mas nada foi gravado. As colunas e as escolhas feitas aqui serão perdidas.' });
 export const templateFor = (fields) => `\uFEFF${fields.map(([, label]) => label).join(';')}\r\n`;
 
 export function importError(error, forbidden) {
@@ -24,7 +25,7 @@ export function importError(error, forbidden) {
  *   extra: nós a mais na etapa do arquivo; onRead: chamado depois que o servidor devolveu as colunas (em `state.inspection`).
  */
 export function importShell({ ctx, route, intro, forbidden, template, extra = [], onRead }) {
-  const state = { file: null, bytes: null, format: null, inspection: null, mapping: {}, notes: [], preview: null };
+  const state = { file: null, bytes: null, format: null, inspection: null, mapping: {}, notes: [], preview: null, open: false };
   const steps = el('ol', { class: 'import-steps', 'aria-label': 'Etapas da importação' }, ['Arquivo', 'Colunas', 'Prévia', 'Resultado'].map((label, i) => el('li', { dataset: { step: String(i + 1) }, text: label })));
   const area = el('div', { class: 'stack import-area', 'aria-live': 'polite' });
   const setStep = (n) => { for (const li of steps.children) { const s = Number(li.dataset.step); li.setAttribute('aria-current', s === n ? 'step' : 'false'); li.dataset.done = String(s < n); } if (n > 1) steps.scrollIntoView({ block: 'nearest' }); };
@@ -59,6 +60,7 @@ export function importShell({ ctx, route, intro, forbidden, template, extra = []
     // O separador que leu o cabeçalho é o que vale daqui em diante, na prévia e na confirmação.
     if (state.inspection.reading?.delimiter) delimiter.value = state.inspection.reading.delimiter;
     state.mapping = { ...state.inspection.mapping };
+    state.open = true;
     return onRead();
   }
   /** Como o arquivo foi lido: o que ficou de fora ou foi ajustado na forma, nunca no valor. */
@@ -81,5 +83,7 @@ export function importShell({ ctx, route, intro, forbidden, template, extra = []
       return missing.length ? `Escolha a coluna de: ${missing.join(', ')}.` : repeated ? `A coluna "${repeated}" foi usada em mais de um campo.` : null;
     } };
   }
-  return { state, steps, area, setStep, failure, payload, numbers, reading, columnControls, start: stepOne, restart() { fileInput.value = ''; stepOne(); } };
+  return { state, steps, area, setStep, failure, payload, numbers, reading, columnControls, start: stepOne, restart() { state.open = false; fileInput.value = ''; stepOne(); },
+    /** Planilha lida e ainda não gravada: colunas e escolhas por linha se perdem ao fechar. */
+    confirmClose: () => !state.open || leaveImport() };
 }

@@ -9,6 +9,7 @@ export const PRODUCT_E2E = Object.freeze([
   "tests/e2e/finance-connectivity.spec.js",
   "tests/e2e/finance-deadline-radar.spec.js",
   "tests/e2e/finance-portfolio.spec.js",
+  "tests/e2e/finance-unsaved-forms.spec.js",
   "tests/e2e/finance-policy.spec.js",
   "tests/e2e/finance-provider-draft.spec.js",
   "tests/e2e/finance-external-proposals.spec.js",

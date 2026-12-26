@@ -351,11 +351,11 @@ test('registrar contrato existente: clique fora, Esc ou Cancelar com dados preen
   await page.mouse.click(5, 5);
   const ask = page.getByRole('dialog', { name: 'Descartar o registro do contrato?' });
   await expect(ask).toBeVisible();
-  await ask.getByRole('button', { name: 'Cancelar' }).click();
+  await ask.getByRole('button', { name: 'Continuar preenchendo' }).click();
   await expect(form.getByLabel(/^Título/)).toHaveValue('Conta garantida 2026');
   await form.getByLabel(/^Título/).press('Escape');
   await expect(ask).toBeVisible();
-  await ask.getByRole('button', { name: 'Cancelar' }).click();
+  await ask.getByRole('button', { name: 'Continuar preenchendo' }).click();
   await expect(form.getByLabel(/^Título/)).toHaveValue('Conta garantida 2026');
   await page.locator('.drawer-foot').getByRole('button', { name: 'Cancelar' }).click();
   await ask.getByRole('button', { name: 'Descartar' }).click();

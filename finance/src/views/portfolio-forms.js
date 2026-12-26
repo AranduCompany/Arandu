@@ -83,7 +83,7 @@ function contractMove(ctx, entities, controls, facility) {
 
 function submitDrawer({ title, subtitle, form, onSubmit, label }) {
   const save = button(label, { variant: 'primary', type: 'submit', iconName: 'check', attrs: { form: form.id } });
-  const dialog = drawer({ title, subtitle, body: form, footer: [button('Cancelar', { variant: 'ghost', onClick: () => dialog.close() }), save] });
+  const dialog = drawer({ title, subtitle, body: form, footer: [button('Cancelar', { variant: 'ghost', onClick: () => dialog.dismiss() }), save] });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (moneyBlocked(form)) return;
