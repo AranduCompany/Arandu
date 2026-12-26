@@ -343,6 +343,8 @@ não deixa uma etapa parcial nem incomparável (`ownGaps`).
 As unidades (filiais) de uma empresa seguem a mesma regra: a dívida, os pagamentos e as tarifas de uma unidade são lidos nela, e as telas
 da empresa dizem o que ficou fora, com o nome da unidade (`unit_level`). A Carteira soma a empresa e as unidades, e o aviso leva a ela. No
 calendário, os prazos das unidades entram com o nome delas; as parcelas não, porque os totais são só da empresa.
+Covenants seguem a regra dos prazos: a cláusula de uma unidade aparece em toda leitura da empresa, com o nome da unidade,
+porque medição não se soma. A comparação de cenários pede que a empresa escolhida seja a da cláusula.
 
 Em **Qualidade dos dados**, na visão do grupo, essas operações aparecem listadas com o caminho para escolher a empresa. Não contam como
 pendência: uma dívida pode ser mesmo do grupo. Ao mudar a empresa de uma operação, o formulário avisa que o contrato vinculado não a acompanha e,

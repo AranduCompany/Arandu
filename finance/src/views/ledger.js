@@ -248,7 +248,7 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
       };
       if (!first) found.textContent = data.rows.length ? `${plural(data.rows.length, 'registro', 'registros')}${data.next || cursor ? ' nesta página' : ' neste filtro'}.` : 'Nenhum registro neste filtro.';
       const table = data.rows.length ? el('div', { class: 'table-card' }, el('div', { class: 'table-scroll' }, el('table', { class: 'data-table ledger-table' }, [
-        el('thead', {}, el('tr', {}, [...data.columns, ''].map((text, index) => quiet.has(index) ? null : el('th', { scope: 'col', class: numeric.has(index) ? 'num' : null, text })))),
+        el('thead', {}, el('tr', {}, [...data.columns, 'Ação'].map((text, index) => quiet.has(index) ? null : index === data.columns.length ? el('th', { scope: 'col' }, el('span', { class: 'sr-only', text })) : el('th', { scope: 'col', class: numeric.has(index) ? 'num' : null, text })))),
         // No celular o cabeçalho some e cada célula vira "rótulo: valor"; sem
         // data-label as linhas eram valores soltos ("Aguardando dados", "Ausentes").
         el('tbody', {}, data.rows.map((row) => el('tr', {}, [...row.cells.map((text, index) => quiet.has(index) ? null : cell(row, text, index)),
