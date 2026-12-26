@@ -14,6 +14,7 @@ import {
 } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { investigationTrail } from '../../../lib/finance/resolution-trail.mjs';
 import { trailNode } from './resolution-trail.js';
+import { ownGaps } from '../../../lib/finance/group-level-debt.mjs';
 import { investigationFollowUp, previousExecution } from '../../../lib/finance/investigation-followup.mjs';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { hasParamForm } from '../../../lib/finance/economic-investigation-params.mjs';
@@ -193,7 +194,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
   async function transition(action) {
     const info = detail.investigation;
     if (action === 'cancel') {
-      const reason = await promptDialog({ title: 'Cancelar investigação', description: 'O registro continua guardado, mas ela deixa de aceitar etapas.', label: 'Motivo', minLength: 3, confirmLabel: 'Cancelar investigação', tone: 'danger' });
+      const reason = await promptDialog({ title: 'Cancelar investigação', keep: `investigacao:${info.id}`, description: 'O registro continua guardado, mas ela deixa de aceitar etapas.', label: 'Motivo', minLength: 3, confirmLabel: 'Cancelar investigação', tone: 'danger' });
       if (!reason) return;
       await write('transition', { version: info.version, action, reason }, 'Investigação cancelada.');
       return;
@@ -686,7 +687,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
   /** Antes e depois de refazer: repete o primeiro número e as lacunas que cada execução gravou, sem calcular diferença. */
   function redoneNote(before, step) {
     const [was, is] = [firstFigure(before), firstFigure(step)];
-    const gaps = (s) => ((s.coverage_gaps ?? []).length ? plural(s.coverage_gaps.length, 'lacuna', 'lacunas') : 'sem lacuna');
+    const gaps = (s) => { const own = ownGaps(s.coverage_gaps).length; return own ? plural(own, 'lacuna', 'lacunas') : 'sem lacuna'; };
     return el('dl', { class: 'inv-redone', 'data-testid': 'step-redone' }, [
       el('div', {}, [el('dt', { text: `Antes, na etapa ${before.seq}` }), el('dd', { text: [was, gaps(before)].filter(Boolean).join(' · ') })]),
       el('div', {}, [el('dt', { text: 'Agora' }), el('dd', { text: [is, gaps(step)].filter(Boolean).join(' · ') })])

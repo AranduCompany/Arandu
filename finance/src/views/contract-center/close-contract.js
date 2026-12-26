@@ -29,7 +29,7 @@ export async function closeContract(ctx, contract, { onClosed = () => ctx.reload
   ].filter(Boolean));
   const save = button('Encerrar contrato', { variant: 'primary', type: 'submit', attrs: { form: 'close-contract-form' } });
   const dialog = drawer({ title: 'Encerrar contrato', subtitle: contract.title || contract.provider_name || 'Contrato', body: form,
-    footer: [button('Cancelar', { variant: 'ghost', onClick: () => dialog.close() }), save] });
+    footer: [button('Cancelar', { variant: 'ghost', onClick: () => dialog.dismiss() }), save] });
   onSubmit(form, async (event) => {
     event.preventDefault();
     problem.hidden = true;

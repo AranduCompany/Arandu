@@ -2,7 +2,7 @@
 // Extraído de views/contract-center.js (v7.0).
 
 import { el, icon, formatDate, PROVIDER_KINDS, textSpan, todayIso } from '../../core.js';
-import { button, field, drawer, toast, loading, confirmDialog, onSubmit, mutedText, toastError } from '../../ui.js';
+import { button, field, drawer, toast, loading, confirmDialog, discardDialog, onSubmit, mutedText, toastError } from '../../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../../lib/finance/contract-terms.mjs';
 import { entityTree } from '../../../../lib/finance/entities.mjs';
 import { selectedEntity } from '../entities.js';
@@ -183,7 +183,7 @@ export function openImportContract(ctx, entities, { providerId: presetProvider =
   let dirty = false;
   form.addEventListener('input', () => { dirty = true; });
   form.addEventListener('change', () => { dirty = true; });
-  const confirmClose = () => !dirty || confirmDialog({ title: 'Descartar o registro do contrato?', description: 'O que você preencheu ainda não foi gravado e será perdido.', confirmLabel: 'Descartar', tone: 'danger' });
+  const confirmClose = () => !dirty || discardDialog({ title: 'Descartar o registro do contrato?' });
   const dialog = drawer({ title: decided ? 'Registrar o contrato assinado' : operation ? 'Registrar o contrato da operação' : 'Registrar contrato existente',
     subtitle: decided ? 'O contrato que resultou desta decisão, com os dados do documento assinado.' : operation ? 'Uma vez registrado, ele fica vinculado à operação.' : 'Carteira atual da empresa, fora de uma concorrência no Arandu.', body: form, confirmClose,
     footer: [button('Cancelar', { variant: 'ghost', onClick: () => dialog.dismiss() }), back, save] });

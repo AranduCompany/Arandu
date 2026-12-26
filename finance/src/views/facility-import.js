@@ -239,12 +239,12 @@ export function openFacilityImport(ctx, entities, { entity: focused = '' } = {})
         // Saldo novo só diz alguma coisa contra o anterior e o que foi pago entre os dois.
         ...(out.balances || out.updated ? [el('a', { class: 'btn btn-secondary', href: ctx.href('/finance/data-quality.html#saldos') }, el('span', { class: 'btn-label', text: 'Conferir saldos e pagamentos' }))] : []),
         ...(entity.length ? [el('a', { class: 'btn btn-primary', href: ctx.href(`/finance/twin.html?entidade=${encodeURIComponent(entity[0])}`) }, el('span', { class: 'btn-label', text: 'Ver posição econômica' }))] : [])]));
-    state.wrote = true;
+    state.wrote = true; state.open = false;
   }
 
   shell.start();
   return drawer({
     title: 'Importar dívidas de uma planilha', subtitle: 'Empréstimos, linhas e saldos, com prévia antes de gravar.', className: 'drawer-wide import-drawer',
-    body: el('div', { class: 'stack' }, [shell.steps, area]), onClose: () => { if (state.wrote) ctx.reload(); }
+    body: el('div', { class: 'stack' }, [shell.steps, area]), onClose: () => { if (state.wrote) ctx.reload(); }, confirmClose: shell.confirmClose
   });
 }

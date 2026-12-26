@@ -80,7 +80,7 @@ export function openCopilot(ctx, { context = pageContext, question = '' } = {}) 
   const updateCount = () => { counter.textContent = `${input.value.length}/${MAX}`; };
   input.addEventListener('input', updateCount);
   input.addEventListener('keydown', (event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); form.requestSubmit(); } });
-  const form = el('form', { class: 'copilot-form', novalidate: true }, [field({ label: 'Sua pergunta', control: input }), el('div', { class: 'copilot-form-actions' }, [counter, stop, send])]);
+  const form = el('form', { class: 'copilot-form', novalidate: true, 'data-draft': 'false' }, [field({ label: 'Sua pergunta', control: input }), el('div', { class: 'copilot-form-actions' }, [counter, stop, send])]);
   let current = null;
   const ask = async (text) => {
     const q = text.trim();

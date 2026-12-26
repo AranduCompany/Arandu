@@ -8,7 +8,7 @@
 // tudo cai no fluxo de aprovação manual de antes.
 
 import { el, icon, formatDateTime, timeAgo, ROLE_LABELS, textSpan, textStrong, plural } from '../core.js';
-import { button, tag, pill, field, emptyState, errorState, loading, toast, confirmDialog, promptDialog, drawer, onSubmit, moneyControl, mutedText, toastError } from '../ui.js';
+import { button, tag, pill, field, emptyState, errorState, loading, toast, confirmDialog, discardDialog, promptDialog, drawer, onSubmit, moneyControl, mutedText, toastError } from '../ui.js';
 import { memberName, memberTitle } from './shared/people.js';
 import {
   POLICY_FACTS, POLICY_ROLES, STAGE_SCOPES, PRODUCTS, PROVIDER_STATUS, STEP_REASON_CODES, EXCEPTION_REASON_CODES, FLAG_KINDS,
@@ -320,6 +320,9 @@ export function openPolicyEditor(ctx, { policy, scope, base, options, onChange }
       } catch { error.textContent = 'JSON inválido.'; error.hidden = false; }
     } })]);
 
+  // O editor é redesenhado a cada regra: o que não foi gravado é medido pelo documento, não pelos campos.
+  const draft = () => JSON.stringify([name.value, note.value, cleanDocument(document)]);
+  let stored = draft();
   const save = async () => {
     error.hidden = true;
     const payload = cleanDocument(document);
@@ -328,7 +331,7 @@ export function openPolicyEditor(ctx, { policy, scope, base, options, onChange }
     try {
       const out = await ctx.send('approval-policies', {
         organization_id: ctx.organization.id, legal_entity_id: scope.id, name: name.value.trim(), document: payload, change_note: note.value.trim() || null });
-      savedVersion = out.version_id;
+      savedVersion = out.version_id; stored = draft();
       toast('Rascunho salvo. Ative quando estiver pronto.');
       onChange?.();
       return savedVersion;
@@ -348,7 +351,7 @@ export function openPolicyEditor(ctx, { policy, scope, base, options, onChange }
   drawer({
     title: base ? `Nova versão — ${scope.label}` : `Criar política — ${scope.label}`,
     subtitle: 'Regras do cliente: quem aprova, em que ordem e quando. O Arandu não pontua nem recomenda.',
-    className: 'drawer-wide',
+    className: 'drawer-wide', confirmClose: () => draft() === stored || discardDialog(),
     body: [el('div', { class: 'stack' }, [field({ label: 'Nome da política', control: name }), field({ label: 'O que muda nesta versão', control: note, optionalLabel: true }),
       editor, advanced, el('details', { class: 'policy-simulation' }, [el('summary', { text: 'Simular esta versão com fatos de exemplo' }), simulateForm, simulation]), error])],
     footer: [button('Salvar rascunho', { variant: 'primary', iconName: 'check', onClick: save })]
@@ -544,7 +547,7 @@ function exceptionList(ctx, request, { onChange }) {
 }
 
 async function decideException(ctx, item, decision, onChange) {
-  const comment = await promptDialog({ title: decision === 'approved' ? 'Aprovar a exceção' : 'Rejeitar a exceção', description: 'A decisão fica registrada com seu nome, data e motivo.', label: 'Motivo da decisão', minLength: 3,
+  const comment = await promptDialog({ title: decision === 'approved' ? 'Aprovar a exceção' : 'Rejeitar a exceção', keep: `excecao:${item.id}`, description: 'A decisão fica registrada com seu nome, data e motivo.', label: 'Motivo da decisão', minLength: 3,
     confirmLabel: decision === 'approved' ? 'Aprovar exceção' : 'Rejeitar exceção', tone: decision === 'approved' ? 'primary' : 'danger' });
   if (comment === null) return;
   try {
@@ -561,7 +564,7 @@ function requestException(ctx, request, onChange) {
   const reason = el('textarea', { rows: '4', maxlength: '2000', placeholder: 'Explique por que a regra não deve valer neste caso.' });
   const evidence = el('input', { maxlength: '300', placeholder: 'Ex.: ata do comitê de crédito de 02/10' });
   const error = el('p', { class: 'field-error', role: 'alert', hidden: true });
-  const dialog = drawer({ title: 'Pedir exceção', subtitle: 'Exceção é registro próprio: quem pediu, regra, motivo, evidência e quem decidiu.', body: [el('div', { class: 'stack' }, [
+  const dialog = drawer({ confirmClose: () => !(reason.value.trim() || evidence.value.trim()) || discardDialog(), title: 'Pedir exceção', subtitle: 'Exceção é registro próprio: quem pediu, regra, motivo, evidência e quem decidiu.', body: [el('div', { class: 'stack' }, [
     field({ label: 'Regra a dispensar', control: rule }), field({ label: 'Motivo', control: code }), field({ label: 'Explicação', control: reason, hint: 'Ao menos 10 caracteres.' }),
     field({ label: 'Evidência (referência)', control: evidence, optionalLabel: true }), error])],
     footer: [button('Enviar pedido de exceção', { variant: 'primary', iconName: 'send', onClick: async () => {

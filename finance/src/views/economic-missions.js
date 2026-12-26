@@ -473,7 +473,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
       if (ok) await act('decide', { version: mission.version, plan_hash: mission.plan_hash, decision: 'approve' }, 'Missão aprovada.');
     } }));
     if (can.reject) buttons.push(button('Rejeitar', { iconName: 'x', onClick: async () => {
-      const note = await promptDialog({ title: 'Rejeitar a missão', label: 'Motivo (opcional)', confirmLabel: 'Rejeitar', tone: 'danger' });
+      const note = await promptDialog({ title: 'Rejeitar a missão', keep: `missao:${mission.id}`, label: 'Motivo (opcional)', confirmLabel: 'Rejeitar', tone: 'danger' });
       if (note !== null && note !== undefined) await act('decide', { version: mission.version, plan_hash: mission.plan_hash, decision: 'reject', note }, 'Missão rejeitada.');
     } }));
     if (can.execute) buttons.push(button(mission.state === 'approved' ? 'Executar ação aprovada' : 'Retomar e verificar', { variant: 'primary', iconName: 'arrowRight', onClick: () => act('execute', {}, 'Tarefa criada e verificada. Missão concluída.') }));

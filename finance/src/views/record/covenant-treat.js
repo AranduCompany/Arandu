@@ -63,7 +63,7 @@ export function roomStudy(ctx, { period, facts, onUse = null }) {
   const error = el('p', { class: 'field-error', role: 'alert', hidden: true });
   const out = el('div', { class: 'cov-room', 'aria-live': 'polite' });
   const go = button('Calcular', { type: 'submit' });
-  const form = el('form', { class: 'cov-room-form', novalidate: true, 'aria-label': 'Quanto falta para o limite' }, [field({ label: 'EBITDA (R$)', control: ebitda }), field({ label: `${Other} (R$)`, control: amount }), go]);
+  const form = el('form', { class: 'cov-room-form', novalidate: true, 'data-draft': 'false', 'aria-label': 'Quanto falta para o limite' }, [field({ label: 'EBITDA (R$)', control: ebitda }), field({ label: `${Other} (R$)`, control: amount }), go]);
   let seq = 0;
 
   function result(room, typed) {

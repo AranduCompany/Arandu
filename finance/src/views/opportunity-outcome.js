@@ -40,7 +40,7 @@ export function opportunityOutcome(ctx, id, { manage = false, onDone = null } = 
   let busy = false;
   async function complete(opportunity, decision) {
     if (busy) return;
-    const resolution = await promptDialog({ title: 'Concluir o sinal com esta decisão?', confirmLabel: 'Registrar conclusão', minLength: 3,
+    const resolution = await promptDialog({ title: 'Concluir o sinal com esta decisão?', keep: `sinal:${id}`, confirmLabel: 'Registrar conclusão', minLength: 3,
       description: `A conclusão fica vinculada à decisão humana registrada em ${formatDateTime(decision.decided_at)} na solicitação "${decision.rfq?.title || 'ligada'}". Não aprova, não decide e não contrata nada.`,
       label: 'O que foi feito (fica no histórico)', placeholder: 'Ex.: renegociação concluída com nova condição registrada' });
     if (!resolution) return;

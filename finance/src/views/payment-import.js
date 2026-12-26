@@ -148,7 +148,7 @@ export function openPaymentImport(ctx, entities, { facilities, facilityId = null
 
   function stepFour(out) {
     setStep(4);
-    state.wrote = true;
+    state.wrote = true; state.open = false;
     const clean = !out.failed && !out.unknown;
     const parts = [out.recorded && plural(out.recorded, 'pagamento lançado', 'pagamentos lançados'), out.failed && plural(out.failed, 'não lançado', 'não lançados'), out.unknown && plural(out.unknown, 'sem confirmação', 'sem confirmação')].filter(Boolean);
     const pending = out.rows.filter((row) => row.state !== 'recorded');
@@ -166,6 +166,6 @@ export function openPaymentImport(ctx, entities, { facilities, facilityId = null
   shell.start();
   return drawer({
     title: 'Importar pagamentos de uma planilha', subtitle: 'Principal, juros, tarifas e encargos pagos, com prévia antes de lançar.', className: 'drawer-wide import-drawer',
-    body: el('div', { class: 'stack' }, [shell.steps, area]), onClose: () => { if (state.wrote) onSaved?.(); }
+    body: el('div', { class: 'stack' }, [shell.steps, area]), onClose: () => { if (state.wrote) onSaved?.(); }, confirmClose: shell.confirmClose
   });
 }

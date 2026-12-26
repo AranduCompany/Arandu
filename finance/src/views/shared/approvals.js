@@ -39,7 +39,7 @@ export function approvalActions(ctx, request, { onDone }) {
       comment = await promptDialog({
         title: action === 'rejected' ? 'Rejeitar a proposta' : 'Pedir alterações',
         description: 'O motivo fica registrado na trilha da solicitação e é enviado a quem pediu a aprovação.',
-        label: 'Motivo', minLength: 3, confirmLabel: action === 'rejected' ? 'Rejeitar' : 'Pedir alterações', tone: action === 'rejected' ? 'danger' : 'primary'
+        label: 'Motivo', minLength: 3, confirmLabel: action === 'rejected' ? 'Rejeitar' : 'Pedir alterações', tone: action === 'rejected' ? 'danger' : 'primary', keep: `aprovacao:${request.id}`
       });
       if (comment === null) return;
     } else {

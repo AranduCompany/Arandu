@@ -129,9 +129,18 @@ export function installFetch() {
     else if (entry.url.includes('fin_contract_versions?select=terms') || entry.url.includes('fin_contract_versions?select=version')) body = state.versions.filter((v) => entry.url.includes(`contract_id=eq.${v.contract_id}`));
     else if (entry.url.includes('fin_contract_versions?select=')) body = state.versions;
     else if (entry.url.includes('fin_facility_balances?select=')) body = until(state.balances, 'as_of', 'recorded_at');
-    else if (entry.url.includes('fin_fee_observations?select=')) body = state.fees;
+    else if (entry.url.includes('fin_fee_observations?select=')) {
+      // Tarifa sem o campo no cenário de teste é da empresa consultada; `null` é a lançada no nível do grupo.
+      const asked = params.get('legal_entity_id');
+      body = !asked ? state.fees : state.fees.filter((f) => (asked === 'is.null' ? f.legal_entity_id === null : f.legal_entity_id === undefined || f.legal_entity_id === asked.slice(3)));
+    }
     else if (entry.url.includes('fin_facility_repayments?select=')) body = state.repayments;
-    else if (entry.url.includes('fin_facility_payments?select=')) body = state.payments;
+    else if (entry.url.includes('fin_facility_payments?select=')) {
+      // O recorte por empresa é o da operação (junção interna), como no PostgREST.
+      const asked = /facility\.legal_entity_id=(eq\.[0-9a-f-]{36}|is\.null)/.exec(entry.url)?.[1];
+      const entityOf = (row) => (state.facilities.find((f) => f.id === row.facility_id) ?? row).legal_entity_id ?? null;
+      body = asked ? state.payments.filter((row) => (asked === 'is.null' ? entityOf(row) === null : entityOf(row) === asked.slice(3))) : state.payments;
+    }
     else if (entry.url.includes('fin_di_captures?')) body = until(state.stored, 'collected_at').filter((row) => row.series_id === undefined || !equal('series_id') || String(row.series_id) === equal('series_id'));
     else if (entry.url.includes('fin_economic_investigation_steps?')) body = state.steps;
     else if (entry.url.includes('fin_economic_investigations?')) body = state.investigations;
@@ -159,7 +168,8 @@ export function installFetch() {
     else if (entry.url.includes('fin_proposal_versions?select=')) body = state.proposalVersions;
     else if (entry.url.includes('fin_external_proposal_current?select=')) body = state.externalProposals;
     if (entry.url.includes('fin_facilities?select=id,name,provider_id,currency,indexer')) {
-      body = body.filter((row) => row.organization_id === equal('organization_id') && row.legal_entity_id === equal('legal_entity_id')
+      const entityAsked = params.get('legal_entity_id');
+      body = body.filter((row) => row.organization_id === equal('organization_id') && (!entityAsked || (entityAsked === 'is.null' ? !row.legal_entity_id : row.legal_entity_id === equal('legal_entity_id')))
         && (!equal('id') || row.id === equal('id')) && (!equal('name') || row.name === equal('name')));
     }
     if (equal('facility_id') && /fin_facility_(payments|repayments)\?/.test(entry.url)) {

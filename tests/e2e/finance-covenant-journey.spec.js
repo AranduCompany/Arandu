@@ -79,7 +79,9 @@ test('do prazo vencido ao descumprimento: a analista mede em um clique, passa pe
   await expect(form.getByRole('status')).toHaveText('0,2x fora do limite. O registro guarda o número; a conclusão é da revisão.');
   await expect(form.getByLabel(/^Data de apuração/)).toHaveAttribute('min', '2026-11-30');
   await expect(form.getByLabel(/^Data de apuração/)).toHaveAttribute('max', TODAY);
+  // A medição digitada não some calada: fechar pergunta, e aqui a pessoa descarta.
   await form.getByRole('button', { name: 'Fechar' }).click();
+  await page.getByRole('dialog', { name: 'Descartar o que foi preenchido?' }).getByRole('button', { name: 'Descartar' }).click();
 
   // Quanto falta: a conta é do servidor, nada é gravado, e o índice pode virar a medição.
   const room = panel(page).getByTestId('record-room');

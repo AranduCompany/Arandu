@@ -150,7 +150,7 @@ export function openFeeImport(ctx, { contracts = [], contractId = null } = {}) {
   const body = () => ({ organization_id: ctx.organization.id, contract_id: contract.value, file: { name: state.file.name, format: state.format, content_base64: toBase64(state.bytes) }, mapping: state.mapping, source_reference: source.value.trim(), ...(state.format === 'csv' ? { delimiter: delimiter.value, ...(numbers.value ? { number_format: numbers.value } : {}) } : {}) });
   async function runPreview() {
     const out = await ctx.send('fee-imports/preview', body());
-    state.preview = out.preview;
+    state.preview = out.preview; state.open = true;
     state.confirmKey = uid();
     state.selected = new Set(state.preview.rows.filter((r) => r.state === 'valid').map((r) => r.line));
     stepThree();
@@ -212,7 +212,7 @@ export function openFeeImport(ctx, { contracts = [], contractId = null } = {}) {
 
   // --------------------------------------------------------- 4. resultado
   function stepFour(receipt) {
-    setStep(4);
+    setStep(4); state.open = false;
     const rows = receipt.rows || [];
     const imported = receipt.imported ?? rows.filter((r) => r.state === 'imported').length;
     const ignored = receipt.ignored ?? rows.filter((r) => r.state === 'ignored').length;
@@ -236,5 +236,6 @@ export function openFeeImport(ctx, { contracts = [], contractId = null } = {}) {
   }
 
   stepOne();
-  return drawer({ title: 'Importar tarifas cobradas', subtitle: 'Extrato ou planilha de cobranças → prévia por linha → confirmação.', body: el('div', { class: 'stack' }, [steps, area]), className: 'drawer-wide import-drawer' });
+  return drawer({ title: 'Importar tarifas cobradas', subtitle: 'Extrato ou planilha de cobranças → prévia por linha → confirmação.', body: el('div', { class: 'stack' }, [steps, area]), className: 'drawer-wide import-drawer',
+    confirmClose: () => !state.open || import('./import-common.js').then((m) => m.leaveImport()) });
 }

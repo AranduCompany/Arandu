@@ -231,6 +231,27 @@ const dollarPlan={...plan,
 const dollar={id:DOLLAR,organization_id:ORG,legal_entity_id:ENT,state:'proposed',kind:'debt_service_review',version:1,objective:dollarPlan.objective,plan:dollarPlan,plan_hash:'d'.repeat(64),as_of:'2026-12-14',proposed_by:ANALYST,
   proposed_at:'2026-12-14T12:00:00Z',task_id:null,evidence:null,closed_reason:null,origin:{kind:'person',event:'indicator_change',indicator:'fx',event_id:'fx:2026-12-11'}};
 
+test('rejeitar com motivo: se o envio falha, a missão recarrega e o motivo escrito volta na próxima tentativa',async({page})=>{
+  await setup(page,[automatic]);
+  const sent=[];
+  await page.route('**/api/finance/economic-missions/decide',async(route)=>{sent.push(route.request().postDataJSON());
+    await route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({ok:false,error:'A missão mudou. Confira e tente de novo.'})});});
+  await page.goto('/finance/missions.html');
+  const item=page.getByTestId('decision-queue').locator('details.mission-item'),dialog=page.getByRole('dialog',{name:'Rejeitar a missão'});
+  await item.getByRole('button',{name:'Rejeitar'}).click();
+  await dialog.getByLabel('Motivo (opcional)').fill('Já tratado no comitê de dezembro.');
+  await dialog.getByRole('button',{name:'Rejeitar'}).click();
+  await expect(page.getByText('A missão mudou. Confira e tente de novo.')).toBeVisible();
+  await item.getByRole('button',{name:'Rejeitar'}).click();
+  await expect(dialog.getByLabel('Motivo (opcional)')).toHaveValue('Já tratado no comitê de dezembro.');
+  // Fechar sem mudar nada não pergunta; o motivo continua guardado.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await item.getByRole('button',{name:'Rejeitar'}).click();
+  await dialog.getByRole('button',{name:'Rejeitar'}).click();
+  await expect.poll(()=>sent.map((body)=>body.note)).toEqual(['Já tratado no comitê de dezembro.','Já tratado no comitê de dezembro.']);
+});
+
 test('missão do dólar: mostra o acontecimento e o valor medido no saldo, sem falar de CDI nem inventar parcela',async({page})=>{
   await setup(page,[dollar]);
   await page.goto('/finance/missions.html');

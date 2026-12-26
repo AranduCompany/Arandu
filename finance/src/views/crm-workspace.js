@@ -398,7 +398,7 @@ export function crmWorkspace(ctx, { provider = null, contracts = [], rfqs = [], 
     let outcome = null;
     if (['won', 'lost'].includes(next)) {
       const { promptDialog } = await import('../ui.js');
-      outcome = await promptDialog({ title: `${STAGES[next]}: registrar resultado`, description: next === 'won' ? 'Descreva o que foi acordado. Isto não fecha contrato nem aprova proposta: o contrato é registrado no Contract Center.' : 'Descreva por que o processo terminou sem acordo.', label: 'Resultado', minLength: 3, confirmLabel: 'Registrar etapa' });
+      outcome = await promptDialog({ title: `${STAGES[next]}: registrar resultado`, keep: `processo:${p.id}:${next}`, description: next === 'won' ? 'Descreva o que foi acordado. Isto não fecha contrato nem aprova proposta: o contrato é registrado no Contract Center.' : 'Descreva por que o processo terminou sem acordo.', label: 'Resultado', minLength: 3, confirmLabel: 'Registrar etapa' });
       if (!outcome) { revert(); return; }
     }
     try {

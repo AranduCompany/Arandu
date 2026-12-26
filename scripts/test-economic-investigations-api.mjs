@@ -546,6 +546,32 @@ await step('divergência → missão: origem, aprovação segregada, efeito úni
 });
 
 
+await step('pagamento segue a operação: lançado no nível do grupo, aparece na empresa quando a operação ganha empresa', async () => {
+  const facility = ID(11850), stays = ID(11851), entity = ID(11852);
+  const month = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - 1, 1)).toISOString().slice(0, 10);
+  const pay = (id, amount, key) => `insert into public.fin_facility_payments(organization_id,legal_entity_id,facility_id,competence,paid_on,currency,principal_amount,source_type,source_reference,evidence_reference,recorded_by,dedupe_key)
+    values ('${ORG}',null,'${id}','${month}','${month}','BRL',${amount},'manual','teste sintético','extrato sintético','${ANALYST}','${key}');`;
+  psql(`insert into public.fin_legal_entities(id,organization_id,legal_name,created_by) values ('${entity}','${ORG}','Entidade pagamento sintética','${ADMIN}');
+    insert into public.fin_facilities(id,organization_id,legal_entity_id,provider_id,kind,name,currency,status,created_by,principal_amount,schedule_version)
+    values ('${facility}','${ORG}',null,'${PROVIDER}','term_loan','Linha que muda de empresa','BRL','active','${ADMIN}',10000,1),('${stays}','${ORG}',null,'${PROVIDER}','term_loan','Linha do grupo','BRL','active','${ADMIN}',10000,1);
+    insert into public.fin_facility_repayments(organization_id,facility_id,schedule_version,due_on,principal_amount,recorded_by) values ('${ORG}','${facility}',1,'${month}',1000,'${ADMIN}');
+    ${pay(facility, 1000, 'moves-1')} ${pay(stays, 250, 'stays-1')}`);
+  const history = async () => { const out = await call(VIEWER, 'GET', `spend/history?organization_id=${ORG}&legal_entity_id=${entity}`); assert.equal(out.status, 200, JSON.stringify(out.body)); return out.body; };
+  const before = await history();
+  assert.deepEqual([before.currencies.length, before.group_level.status, before.group_level.payments[0].entries], [0, 'available', 2]);
+  psql(`update public.fin_facilities set legal_entity_id='${entity}' where id='${facility}'`);
+  assert.equal(psql(`select legal_entity_id is null from public.fin_facility_payments where dedupe_key='moves-1'`), 't', 'o lançamento é imutável');
+  const after = await history();
+  assert.deepEqual([after.currencies[0].entries, after.currencies[0].principal_paid, after.group_level.payments[0].entries, after.group_level.payments[0].principal_paid], [1, '1000.00', 1, '250.00']);
+  assert.equal(after.plan.operations[0].cells.find((cell) => cell.month === month.slice(0, 7)).state, 'ok', 'o que foi pago não aparece como parcela sem lançamento');
+  // A investigação lê do mesmo jeito: sem divergência para uma parcela que foi paga.
+  const made = await create(ANALYST, { title: 'Pagamentos da operação que mudou', legal_entity_id: entity, request_key: ID(11853) });
+  const reading = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: made.body.investigation.id, version: made.body.investigation.version, tool: 'get_payment_divergences', args: {} });
+  assert.equal(reading.status, 201, JSON.stringify(reading.body));
+  assert.equal(reading.body.step.result.data.counts.confirmed_difference, 0);
+  assert.equal(reading.body.step.result.data.counts.missing_data ?? 0, 0, JSON.stringify(reading.body.step.result.data.counts));
+});
+
 await step('divergência concluída: acompanhamento com a evidência atestada, registros alterados, correção, adulteração e isolamento', async () => {
   const facility = ID(11810), entity = ID(11811);
   const monthStart = (back) => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - back, 1)).toISOString().slice(0, 10);

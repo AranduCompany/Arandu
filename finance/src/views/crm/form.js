@@ -2,7 +2,7 @@
 // Extraído de views/crm-workspace.js (v7.0).
 
 import { el, uid, textSpan } from '../../core.js';
-import { button, field, drawer, toast, confirmDialog, onSubmit, sessionLink, mutedText } from '../../ui.js';
+import { button, field, drawer, toast, onSubmit, sessionLink, mutedText } from '../../ui.js';
 import { crmErrorMessage, memberLabel, writers } from './model.js';
 
 export function crmForm({ title, intro = null, fields, send, done, onSaved, onConflict = null }) {
@@ -18,9 +18,7 @@ export function crmForm({ title, intro = null, fields, send, done, onSaved, onCo
     return spec;
   });
   form.append(errors, el('div', { class: 'form-actions' }, [save]));
-  let dirty = false;
-  form.addEventListener('input', () => { dirty = true; });
-  const dialog = drawer({ title, body: form, confirmClose: async () => !dirty || confirmDialog({ title: 'Descartar o que foi preenchido?', description: 'Nada deste formulário foi gravado.', confirmLabel: 'Descartar', tone: 'danger' }) });
+  const dialog = drawer({ title, body: form });
   onSubmit(form, async (event) => {
     event.preventDefault();
     errors.hidden = true;
@@ -37,13 +35,12 @@ export function crmForm({ title, intro = null, fields, send, done, onSaved, onCo
     if (firstInvalid) { firstInvalid.focus(); return; }
     try {
       const result = await send(values, requestKey);
-      dirty = false;
       dialog.close();
       toast(result?.replayed ? `${done} (a mesma ação já havia sido registrada; nada foi duplicado)` : done);
       onSaved?.(result);
     } catch (error) {
       errors.replaceChildren(textSpan(crmErrorMessage(error)), ...(sessionLink(error) ? [' ', sessionLink(error)] : []),
-        ...(error.status === 409 && onConflict ? [' ', button('Recarregar dados', { size: 'sm', iconName: 'refresh', onClick: () => { dirty = false; dialog.close(); onConflict(); } })] : []));
+        ...(error.status === 409 && onConflict ? [' ', button('Recarregar dados', { size: 'sm', iconName: 'refresh', onClick: () => { dialog.close(); onConflict(); } })] : []));
       errors.hidden = false;
       if (!error.status || error.status >= 500) save.querySelector('.btn-label').textContent = 'Repetir a mesma ação';
     }

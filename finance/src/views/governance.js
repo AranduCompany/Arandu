@@ -137,7 +137,7 @@ function holdSection(ctx, data, render) {
     el('span', { class: 'small', text: hold.reason }),
     el('span', { class: 'small muted', text: `Criado em ${formatDateTime(hold.created_at)}${hold.reference ? ` · ${hold.reference}` : ''}${hold.released_at ? ` · liberado em ${formatDateTime(hold.released_at)}` : ''}` }),
     hold.status === 'active' ? el('div', { class: 'row-actions' }, button('Liberar preservação', { size: 'sm', onClick: async () => {
-      const reason = await promptDialog({ title: 'Liberar preservação legal', label: 'Motivo da liberação', minLength: 10, confirmLabel: 'Liberar' });
+      const reason = await promptDialog({ title: 'Liberar preservação legal', keep: `preservacao:${hold.id}`, label: 'Motivo da liberação', minLength: 10, confirmLabel: 'Liberar' });
       if (!reason) return;
       try { await post(ctx, 'governance/legal-holds-release', { hold_id: hold.id, reason }); toast('Preservação liberada.'); render(); } catch (error) { toastError(error); }
     } })) : null
@@ -239,7 +239,7 @@ function offboardingSection(ctx, data, render) {
   if (!current) {
     body.push(el('p', { class: 'small muted', text: 'Encerramento controlado da organização: exportação, revogação de todos os acessos (pessoas, contas de serviço, tokens, webhooks, SSO, convites) e janela de retenção. Não apaga nada de imediato e não é desfeito pela interface.' }),
       el('div', { class: 'row-actions' }, button('Iniciar encerramento', { size: 'sm', variant: 'danger', onClick: async () => {
-        const reason = await promptDialog({ title: 'Iniciar encerramento', description: 'Nada é revogado agora. Os próximos passos pedem confirmação.', label: 'Motivo', minLength: 10, confirmLabel: 'Registrar pedido', tone: 'danger' });
+        const reason = await promptDialog({ title: 'Iniciar encerramento', keep: 'encerramento', description: 'Nada é revogado agora. Os próximos passos pedem confirmação.', label: 'Motivo', minLength: 10, confirmLabel: 'Registrar pedido', tone: 'danger' });
         if (!reason) return;
         try { await post(ctx, 'governance/offboarding', { organization_id: ctx.organization.id, reason }); toast('Pedido de encerramento registrado.'); render(); } catch (error) { toastError(error); }
       } })));

@@ -228,7 +228,7 @@ function editField(ctx, item, documents) {
   form.append(...fields, error);
   const save = button('Salvar', { variant: 'primary', type: 'submit', attrs: { form: 'passport-edit-form' } });
   form.id = 'passport-edit-form';
-  const panel = drawer({ title: item.label, subtitle: item.value ? 'Uma nova gravação fica no histórico; a confirmação anterior deixa de valer se o valor mudar.' : 'Preencha uma vez; as próximas solicitações reaproveitam.', body: form, footer: [button('Cancelar', { variant: 'ghost', onClick: () => panel.close() }), save] });
+  const panel = drawer({ title: item.label, subtitle: item.value ? 'Uma nova gravação fica no histórico; a confirmação anterior deixa de valer se o valor mudar.' : 'Preencha uma vez; as próximas solicitações reaproveitam.', body: form, footer: [button('Cancelar', { variant: 'ghost', onClick: () => panel.dismiss() }), save] });
   value.focus();
   onSubmit(form, async (event) => {
     event.preventDefault();

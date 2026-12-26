@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groupLevelDebt, groupLevelText } from '../../../lib/finance/group-level-debt.mjs';
+import { groupLevelDebt, groupLevelPayments, groupLevelPaymentsText, groupLevelText } from '../../../lib/finance/group-level-debt.mjs';
 
 const op = (currency, outstanding, more = {}) => ({ status: 'active', currency, balance: outstanding === null ? null : { outstanding }, ...more });
 
@@ -17,4 +17,15 @@ test('sem saldo conhecido não vira zero, e sem operação não há aviso', () =
   assert.equal(groupLevelDebt([]), null);
   assert.equal(groupLevelDebt([op('BRL', '1.00', { status: 'closed' })]), null);
   assert.equal(groupLevelText(null), null);
+});
+
+test('pagamentos do grupo: por moeda, sem componente não vira zero, e fonte que falha é dita', () => {
+  const row = (currency, more) => ({ currency, entries: 2, cost_total: '1500.00', principal_paid: null, components: [], ...more });
+  const level = groupLevelPayments({ currencies: [row('BRL'), row('USD', { entries: 1, cost_total: null, principal_paid: '900.00' }), row('EUR', { entries: 0 })], fees: { by_currency: [{ currency: 'BRL', count: 1, total: '80.00' }] } });
+  assert.deepEqual(level.payments.map((x) => x.currency), ['BRL', 'USD'], 'moeda só da janela anterior não entra');
+  assert.equal(groupLevelPaymentsText(level), 'No nível do grupo, sem uma empresa específica, há 3 lançamentos de pagamento (R$ 1.500,00 de custo informado, US$ 900,00 de principal) e R$ 80,00 em tarifas observadas no período. Nada disso entra nesta leitura.');
+  assert.equal(groupLevelPayments({ currencies: [], fees: { by_currency: [] } }), null);
+  // Tarifas não lidas: sem pagamento, não dá para dizer que não há nada.
+  assert.match(groupLevelPaymentsText(groupLevelPayments({ currencies: [], fees: null })), /^Não foi possível verificar/);
+  assert.match(groupLevelPaymentsText(groupLevelPayments({ currencies: [row('BRL')], fees: null })), /As tarifas do grupo não puderam ser lidas agora\.$/);
 });

@@ -7,6 +7,7 @@ import { economicEntitySelect, loadEntities } from './entities.js';
 import { renderBlock } from './economic-blocks.js';
 import { ledgerPage } from './ledger.js';
 import { indexerLabel } from './portfolio-shared.js';
+import { groupLevelPaymentsNote } from './shared/group-level.js';
 import { pluralText } from '../../../lib/finance/display-text.mjs';
 import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
 import { startInvestigationHref } from '../../../lib/finance/economic-investigation-copy.mjs';
@@ -62,7 +63,7 @@ export async function spend(ctx) {
     // Sem total comparável, a operação que tem o componente nas duas janelas ainda diz algo.
     const partial = first ? null : view.components.map((row) => ({ row, own: row.by_operation[0] })).find((x) => x.own);
     return el('section', { class: 'position-row', 'aria-label': `Pagamentos em ${view.currency}`, 'data-testid': `history-${view.currency}` }, [
-      el('div', { class: 'position-head' }, [el('h2', { text: view.currency }), soft(plural(view.entries, 'lançamento', 'lançamentos')), view.unverified_entries ? soft(`${view.unverified_entries} sem conferência`) : null].filter(Boolean)),
+      el('div', { class: 'position-head' }, [el('h2', { text: view.currency }), soft([plural(view.entries, 'lançamento', 'lançamentos'), view.unverified_entries ? `${view.unverified_entries} sem conferência` : null].filter(Boolean).join(' · '))]),
       el('dl', { class: 'position-cells' }, [
         cellOf('Custo pago informado', value(view.cost_total, view.currency), [soft(view.cost_complete ? 'Todos os componentes foram informados.' : missing.length ? `${LIST.format(missing).replace(/^./, (c) => c.toUpperCase())}: sem lançamento, o que não é zero.` : 'Há lançamentos sem algum componente.')]),
         cellOf('Contra o período anterior', first ? `${signed(first.delta, view.currency)}${percentText(first.delta_pct)}` : 'Não comparável',
@@ -206,6 +207,7 @@ export async function spend(ctx) {
     body.replaceChildren(...[
       failure || !data.currencies.length ? null : el('div', { class: 'card position' }, data.currencies.map(position)),
       notes.length ? el('p', { class: 'callout callout-info compact' }, [icon('info', { size: 14 }), textSpan(notes.join(' '))]) : null,
+      failure ? null : groupLevelPaymentsNote(ctx, data.group_level, `/finance/spend.html?entidade=${GROUP}&meses=${data.months}`),
       set.node, failure ? null : mutedText(data.boundary)
     ].filter(Boolean));
   }

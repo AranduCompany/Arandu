@@ -291,43 +291,67 @@ export function saveIndicator(initial = 'idle', text = '') {
 }
 
 // ------------------------------------------------------------- diálogos
-function baseDialog({ title, description = null, className = '' }) {
-  const dialog = el('dialog', { class: `dialog ${className}`.trim(), 'aria-labelledby': 'dialog-title' });
-  const heading = el('h2', { id: 'dialog-title', class: 'dialog-title', text: title });
-  const close = iconButton('x', 'Fechar', { onClick: () => dialog.close('cancel') });
+let dialogSeq = 0;
+/** `mayClose` (opcional) decide se X, Esc, clique fora ou `dialog.dismiss()` podem fechar. */
+function baseDialog({ title, description = null, className = '', mayClose = null }) {
+  // A pergunta de descarte abre por cima de outro diálogo: cada um com o próprio título.
+  const titleId = document.getElementById('dialog-title') ? `dialog-title-${++dialogSeq}` : 'dialog-title';
+  const dialog = el('dialog', { class: `dialog ${className}`.trim(), 'aria-labelledby': titleId });
+  const heading = el('h2', { id: titleId, class: 'dialog-title', text: title });
+  let asking = false;
+  dialog.dismiss = async () => {
+    if (asking) return;
+    asking = true;
+    try { if (mayClose && !(await mayClose())) return; } finally { asking = false; }
+    dialog.close('cancel');
+  };
+  if (mayClose) dialog.addEventListener('cancel', (event) => { event.preventDefault(); dialog.dismiss(); });
+  const close = iconButton('x', 'Fechar', { onClick: dialog.dismiss });
   dialog.append(el('div', { class: 'dialog-head' }, [heading, close]));
   if (description) dialog.append(el('p', { class: 'dialog-description', text: description }));
   document.body.append(dialog);
   dialog.addEventListener('close', () => setTimeout(() => dialog.remove(), 0));
-  dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close('cancel'); });
+  dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.dismiss(); });
   return dialog;
 }
 
-export function confirmDialog({ title, description = null, body = null, confirmLabel = 'Confirmar', tone = 'primary' }) {
+/** `cancelLabel`: quando dado, recebe o foco no lugar da confirmação (a saída segura de uma pergunta que descarta algo). */
+export function confirmDialog({ title, description = null, body = null, confirmLabel = 'Confirmar', tone = 'primary', cancelLabel = null }) {
   return new Promise((resolve) => {
     const opener = document.activeElement;
     const dialog = baseDialog({ title, description });
     if (body) dialog.append(el('div', { class: 'dialog-body' }, body));
     const ok = button(confirmLabel, { variant: tone, onClick: () => dialog.close('ok') });
-    const cancel = button('Cancelar', { variant: 'ghost', onClick: () => dialog.close('cancel') });
+    const cancel = button(cancelLabel ?? 'Cancelar', { variant: 'ghost', onClick: () => dialog.close('cancel') });
     dialog.append(el('div', { class: 'dialog-actions' }, [cancel, ok]));
     dialog.addEventListener('close', () => { opener?.focus?.(); resolve(dialog.returnValue === 'ok'); });
     dialog.showModal();
-    ok.focus();
+    (cancelLabel ? cancel : ok).focus();
   });
 }
+/** A mesma pergunta em todo formulário que fecharia com dados não gravados. */
+export const discardDialog = ({ title = 'Descartar o que foi preenchido?', description = 'O que você preencheu e ainda não gravou será perdido.' } = {}) =>
+  confirmDialog({ title, description, confirmLabel: 'Descartar', cancelLabel: 'Continuar preenchendo', tone: 'danger' });
 
-/** Pede um texto (ex.: motivo de rejeição) com validação inline. */
-export function promptDialog({ title, description = null, label, minLength = 0, confirmLabel = 'Confirmar', tone = 'primary', placeholder = '' }) {
+// Texto já confirmado, por registro, enquanto a página está aberta: se o envio falhar, a próxima tentativa começa com ele.
+const sentTexts = new Map();
+/** Pede um texto (ex.: motivo de rejeição) com validação inline. Texto escrito não some ao fechar: pergunta antes. `keep`: o registro a que o texto se refere. */
+export function promptDialog({ title, description = null, label, minLength = 0, confirmLabel = 'Confirmar', tone = 'primary', placeholder = '', keep = null }) {
   return new Promise((resolve) => {
+    const initial = sentTexts.get(keep) ?? '';
     const opener = document.activeElement;
-    const dialog = baseDialog({ title, description });
+    const dialog = baseDialog({ title, description, mayClose: async () => {
+      if ([initial, ''].includes(input.value.trim())) return true;
+      const discard = await discardDialog();
+      if (discard) sentTexts.delete(keep);
+      return discard;
+    } });
     const form = el('form', { method: 'dialog', class: 'dialog-body', novalidate: true });
-    const input = el('textarea', { id: 'dialog-input', rows: '4', maxlength: '2000', placeholder, 'aria-describedby': 'dialog-error' });
+    const input = el('textarea', { id: 'dialog-input', rows: '4', maxlength: '2000', placeholder, text: initial, 'aria-describedby': 'dialog-error' });
     const error = el('p', { id: 'dialog-error', class: 'field-error', hidden: true });
     form.append(el('label', { class: 'field' }, [el('span', { class: 'field-label', text: label }), input]), error);
     const ok = button(confirmLabel, { variant: tone, type: 'submit' });
-    const cancel = button('Cancelar', { variant: 'ghost', onClick: () => dialog.close('cancel') });
+    const cancel = button('Cancelar', { variant: 'ghost', onClick: dialog.dismiss });
     form.append(el('div', { class: 'dialog-actions' }, [cancel, ok]));
     let value = null;
     form.addEventListener('submit', (event) => {
@@ -340,6 +364,7 @@ export function promptDialog({ title, description = null, label, minLength = 0, 
         return;
       }
       value = input.value.trim();
+      if (keep) sentTexts.set(keep, value);
       dialog.close('ok');
     });
     dialog.append(form);
@@ -351,20 +376,35 @@ export function promptDialog({ title, description = null, label, minLength = 0, 
 
 /**
  * Painel lateral para contexto (aprovação, cadastro) sem perder a página.
- * `confirmClose` (opcional) decide se o painel pode fechar por X, Esc, clique
- * fora ou `dialog.dismiss()`: formulário preenchido não some num clique errado.
+ * Formulário preenchido não some num clique errado: fechar por X, Esc, clique fora ou `dialog.dismiss()` pergunta antes,
+ * quando algum campo de um `<form>` do painel mudou e ainda está nele. Quem grava usa `dialog.close()`, que não pergunta.
+ * Formulário que só consulta ou simula leva `data-draft="false"` e fica fora dessa conta.
+ * `confirmClose` troca essa regra por outra e devolve se o painel pode fechar.
  */
 let drawerSeq = 0;
+function unsavedForms(dialog) {
+  const before = new WeakMap(), touched = new Set();
+  const read = (control) => (['checkbox', 'radio'].includes(control.type) ? control.checked : control.type === 'file' ? control.files.length : control.value);
+  const control = ({ target }) => (target.matches?.('input,select,textarea') && target.closest('form:not([data-draft="false"])') ? target : null);
+  // O valor de antes é o de quando a pessoa chega ao campo: preenchimento feito pela tela não conta como dela.
+  const enter = (event) => { const node = control(event); if (node && !before.has(node)) before.set(node, read(node)); };
+  const change = (event) => { const node = control(event); if (node) touched.add(node); };
+  for (const type of ['focusin', 'pointerdown']) dialog.addEventListener(type, enter);
+  for (const type of ['input', 'change']) dialog.addEventListener(type, change);
+  return () => [...touched].some((node) => dialog.contains(node) && (!before.has(node) || before.get(node) !== read(node)));
+}
 export function drawer({ title, subtitle = null, body, footer = null, onClose = null, className = '', confirmClose = null }) {
   const opener = document.activeElement;
   // Painéis podem se empilhar (formulário sobre o relacionamento): id único por painel.
   const titleId = document.getElementById('drawer-title') ? `drawer-title-${++drawerSeq}` : 'drawer-title';
   const dialog = el('dialog', { class: `drawer ${className}`.trim(), 'aria-labelledby': titleId });
+  const unsaved = unsavedForms(dialog);
+  const mayClose = confirmClose ?? (() => !unsaved() || discardDialog());
   let asking = false;
   const dismiss = async () => {
     if (asking) return;
     asking = true;
-    try { if (confirmClose && !(await confirmClose())) return; } finally { asking = false; }
+    try { if (!(await mayClose())) return; } finally { asking = false; }
     dialog.close();
   };
   dialog.dismiss = dismiss;
@@ -374,7 +414,8 @@ export function drawer({ title, subtitle = null, body, footer = null, onClose = 
   ]));
   dialog.append(el('div', { class: 'drawer-body' }, body));
   if (footer) dialog.append(el('div', { class: 'drawer-foot' }, footer));
-  if (confirmClose) dialog.addEventListener('cancel', (event) => { event.preventDefault(); dismiss(); });
+  // O seletor de arquivo cancelado também dispara `cancel`, e ele sobe até aqui.
+  dialog.addEventListener('cancel', (event) => { if (event.target === dialog) { event.preventDefault(); dismiss(); } });
   dialog.addEventListener('click', (event) => { if (event.target === dialog) dismiss(); });
   dialog.addEventListener('close', () => {
     onClose?.();
