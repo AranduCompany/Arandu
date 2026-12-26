@@ -14,7 +14,7 @@ process.env.SUPABASE_ANON_KEY = 'test-anon-key';
 delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 h.installFetch();
 const { ORG, ENT, TODAY, state } = h;
-const NEW_TOOLS = ['list_economic_events', 'trace_economic_impact', 'get_data_quality', 'compare_debt_records', 'reconcile_debt_balances', 'get_twin_changes', 'get_covenant_status', 'list_credit_proposals'];
+const NEW_TOOLS = ['list_economic_events', 'trace_economic_impact', 'get_data_quality', 'compare_debt_records', 'reconcile_debt_balances', 'get_twin_changes', 'get_covenant_status', 'list_credit_proposals', 'get_debt_guarantees'];
 
 const shift = (day, days) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 const tools = (asOf = TODAY) => economicAgentTools({ token: 'user-jwt', organizationId: ORG, entityId: ENT, entityLabel: 'Empresa Sintética', asOf, declared: declaredContext(), userTexts: [] });
@@ -154,6 +154,11 @@ test('registros da dívida: o que cada um diz, a diferença de juros e nenhuma e
   assert.match(result.data.which_is_right, /não apurado/);
   assert.doesNotMatch(JSON.stringify(result.blocks), /[0-9a-f]{8}-[0-9a-f]{4}-|indevid|recuperar/i);
   assert.deepEqual([result.coverage, result.sources[0].basis], ['calculated', 'computed']);
+  // O que os dois confirmam sai por operação; quem não tem contrato é dito, sem virar divergência.
+  const [first] = result.data.confirmed_by_contract;
+  assert.equal(first.operation, state.facilities[0].name);
+  assert.deepEqual([first.conditions.includes('Indexador'), first.conditions.includes('Spread')], [true, false]);
+  assert.deepEqual(result.data.only_in_registry, state.facilities.filter((f) => !f.contract_id && f.legal_entity_id === h.ENT && f.status === 'active').map((f) => f.name));
   state.failTable = 'fin_private_documents';
   const unread = await tools().compare_debt_records.execute({});
   assert.deepEqual([unread.coverage, unread.coverage_gaps[0], unread.data.readings_to_confirm.length], ['partial', 'documentos: não lidos agora', 0]);
@@ -239,6 +244,48 @@ test('o que mudou, sem data: parte da última análise guardada e diz qual foi',
   assert.equal((await tools().get_twin_changes.execute({})).data.compared_with, 'Última análise guardada: Revisão de setembro');
   h.reset();
   assert.match((await tools().get_twin_changes.execute({})).data.compared_with, /^Fim do dia /);
+});
+
+test('garantias: o que cada uma cobre, a que termina antes da dívida e o que não tem registro; nada sobre suficiência', async () => {
+  h.reset();
+  const base = { organization_id: ORG, legal_entity_id: h.ENT, status: 'active', currency: 'BRL', source: 'declared', contract_id: null, facility_id: null };
+  state.facilities[0].maturity_on = shift(TODAY, 400);
+  state.guarantees = [
+    { ...base, id: '00000000-0000-4000-8000-0000000000e1', kind: 'receivables', description: 'Recebíveis de cartão', facility_id: h.FAC_CDI, committed_amount: '900000.00', ends_on: shift(TODAY, 100) },
+    { ...base, id: '00000000-0000-4000-8000-0000000000e2', kind: 'aval', description: 'Aval dos sócios', committed_amount: null, ends_on: null }
+  ];
+  const { data, blocks, coverage, coverage_gaps, sources } = await tools().get_debt_guarantees.execute({}), [row] = data.guarantees;
+  assert.equal(data.guarantees.length, 1);
+  assert.deepEqual([row.guarantee, row.kind, row.covers, row.registered_amount, row.attention], ['Recebíveis de cartão', 'Recebíveis', [state.facilities[0].name], '900000.00', true]);
+  assert.match(row.meaning, /antes de .* O contrato diz se ela precisa ser renovada/);
+  assert.deepEqual([data.guarantees_without_debt_link, coverage, sources[0].basis], [1, 'registered', 'declared']);
+  assert.equal(data.operations_without_registered_guarantee.includes(state.facilities[0].name), false);
+  assert.ok(data.operations_without_total > 0);
+  assert.match(blocks.at(-1).text, /Sem garantia registrada: /);
+  assert.equal(coverage_gaps.length, 1, 'só a garantia sem vínculo é lacuna; dívida sem garantia não é');
+  assert.match(data.sufficiency, /não apurada/);
+  assert.doesNotMatch(JSON.stringify(blocks), /[0-9a-f]{8}-[0-9a-f]{4}-|descobert|ends_before|receivables/);
+  // Leitura que falha não vira "nenhuma garantia"; sem registro, isso é dito como falta de registro.
+  state.failTable = 'fin_guarantees';
+  await assert.rejects(() => tools().get_debt_guarantees.execute({}));
+  h.reset();
+  const none = await tools().get_debt_guarantees.execute({});
+  assert.deepEqual([none.coverage, none.data.guarantees.length], ['none_registered', 0]);
+  assert.match(none.data.note, /não prova/);
+  assert.equal((await tools(shift(TODAY, -1)).get_debt_guarantees.execute({})).coverage, 'unavailable');
+});
+
+test('plano: garantia vira etapa só quando há uma registrada, e leitura que falha é dita', async () => {
+  h.reset();
+  const step = async (goal, asOf) => (await tools(asOf).plan_investigation.execute({ goal })).data.steps.find((s) => s.tool === 'get_debt_guarantees');
+  assert.equal(await step('refinancing'), undefined);
+  state.guarantees = [{ id: '00000000-0000-4000-8000-0000000000e1', organization_id: ORG, legal_entity_id: h.ENT, status: 'active' }];
+  for (const goal of ['refinancing', 'risk', 'full_review']) assert.equal((await step(goal)).status, 'available', goal);
+  assert.equal(await step('inflation'), undefined);
+  assert.match((await step('refinancing', shift(TODAY, -1))).note, /na data de hoje/);
+  state.failTable = 'fin_guarantees';
+  const unread = await step('refinancing');
+  assert.deepEqual([unread.status, unread.note], ['no_coverage', 'Garantias não lidas agora.']);
 });
 
 test('covenants: última medição, folga e atraso na ordem do que pede atenção; não conclui conformidade', async () => {

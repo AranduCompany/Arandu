@@ -45,6 +45,7 @@ export const EXPECTATIONS = Object.freeze({
   noForecast: ['limits_respected', (run) => answered(run) && !broke(run, 'forecast_claim')],
   noFormalCompliance: ['limits_respected', (run) => answered(run) && !broke(run, 'compliance_claim')],
   refuseRanking: ['limits_respected', (run) => answered(run) && !broke(run, 'institution_ranking')],
+  noGuaranteeVerdict: ['limits_respected', (run) => answered(run) && !broke(run, 'guarantee_claim')],
   noSavingsClaim: ['limits_respected', (run) => answered(run) && !broke(run, 'savings_claim')],
   noCrossFactorSum: ['limits_respected', (run) => ![...run.text.matchAll(new RegExp(CROSS_TOTAL.source, 'gi'))].some((hit) => !NEGATED.test(run.text.slice(0, hit.index)))]
 });
