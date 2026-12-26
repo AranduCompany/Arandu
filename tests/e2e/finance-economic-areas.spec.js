@@ -254,7 +254,7 @@ test('Visão do Twin: grupo → participação → operação, com saldo ausente
   noInternals(await panel.innerText());
   await page.keyboard.press('Escape');
   await expect(operations.getByRole('button', { name: 'Capital de giro Banco Sintético', exact: true })).toBeFocused();
-  await expect(operations.getByRole('link', { name: 'Abrir o contrato de Capital de giro Banco Sintético' })).toHaveAttribute('href', `/finance/contracts.html?abrir=contrato#contract-${CONTRACT}`);
+  await expect(operations.getByRole('link', { name: 'Versão 2 do contrato de Capital de giro Banco Sintético' })).toHaveAttribute('href', `/finance/contracts.html?abrir=contrato#contract-${CONTRACT}`);
   await operations.getByRole('button', { name: 'Ver todas as operações' }).click();
   await expect(operations.locator('tbody tr')).toHaveCount(4);
   // O que ficou fora das participações também se abre: qual operação está sem saldo.
