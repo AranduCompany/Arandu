@@ -52,6 +52,8 @@ Fonte: API Olinda de Expectativas de Mercado do Banco Central (licença ODbL), l
 `GET /api/finance/economic-twin/structure` traz `guarantees`: garantias ativas ligadas à operação indicada ou, sem ela, às
 operações do contrato (`basis`). `attention` compara só datas: `expired`, `ends_before_debt`, `no_end` ou `dated`. O valor
 não é somado ao saldo nem vira cobertura. `unlinked` conta as que não têm operação nem contrato.
+Na fila da Central só entra o que pede alguém: garantia vencida que segue ativa, ou que termina em até 90 dias (a janela do
+aviso prévio de contrato) com a dívida ainda em aberto. O resto fica no mapa e no Calendário.
 
 A tela junta `record-agreement` (cadastro × contrato × documento) e diz a situação de cada vínculo (`lib/finance/link-evidence.mjs`):
 
