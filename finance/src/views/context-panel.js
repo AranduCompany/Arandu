@@ -6,7 +6,7 @@ import { button, drawer, field, linkButton, loading, mutedText, onSubmit, tag } 
 import { assigneeSelect, unknownOutcome, TASK_EDITORS } from './shared/tasks.js';
 import { dataStep } from '../../../lib/finance/resolution-queue.mjs';
 import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
-import { alternativesHref, hasAlternatives } from '../../../lib/finance/debt-links.mjs';
+import { alternativesHref, factorHref, hasAlternatives, operationFactor } from '../../../lib/finance/debt-links.mjs';
 import { guaranteeFor, guaranteeNote, guaranteeSituation } from '../../../lib/finance/debt-guarantees.mjs';
 
 /** Seções vazias não aparecem (`node` é conteúdo próprio, já com título). */
@@ -64,8 +64,8 @@ export function operationFacts(o) {
 export const operationLinks = (ctx, o) => el('div', { class: 'context-links' }, [
   linkButton('Ver na carteira', ctx.href(recordPage('operacao', o.facility_id)), { size: 'sm', variant: 'ghost' }),
   o.contract_id ? recordButton(ctx, 'contrato', o.contract_id, 'Abrir contrato') : null,
-  hasAlternatives(o) ? linkButton('Comparar estruturas', ctx.href(alternativesHref(o)), { size: 'sm', variant: 'ghost' }) : null,
-  linkButton('Simular cenário', ctx.href(`/finance/economic-impact.html?entidade=${encodeURIComponent(o.legal_entity_id)}#fatores`), { size: 'sm', variant: 'ghost' })
+  o.legal_entity_id && hasAlternatives(o) ? linkButton('Comparar estruturas', ctx.href(alternativesHref(o)), { size: 'sm', variant: 'ghost' }) : null,
+  linkButton('Simular cenário', ctx.href(factorHref(operationFactor(o), o.legal_entity_id)), { size: 'sm', variant: 'ghost' })
 ].filter(Boolean));
 
 /**

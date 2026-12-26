@@ -1,17 +1,18 @@
-// Mapa de dependências do Digital Twin: escolher um indexador, um banco, uma entidade, um covenant, uma garantia ou uma operação acende
+// Mapa de dependências do Digital Twin: escolher um indexador, uma moeda, um banco, uma entidade, um covenant, uma garantia ou uma operação acende
 // tudo o que está ligado a ele. O desenho só liga registros já lidos; saldo e participação vêm prontos do servidor.
 
+import { factorHref } from '../../../lib/finance/debt-links.mjs';
 import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
 import { dependencyMap, mapPath, mapPositions, mapReach, GROUP_LEVEL, MAP_KINDS, MAP_SIDES } from '../../../lib/finance/economic-dependency-map.mjs';
 import { guaranteeNote, guaranteeSituation } from '../../../lib/finance/debt-guarantees.mjs';
-import { LINEAR_INDEXERS, LINK_STATE, linkCounts, linkState, readEvidence, unsupportedIndexer } from '../../../lib/finance/link-evidence.mjs';
+import { LINEAR_INDEXERS, LINK_STATE, linkCounts, linkState, readEvidence, unsupportedCurrency, unsupportedIndexer } from '../../../lib/finance/link-evidence.mjs';
 import { el, formatDate, moneyIn, plural, textSpan } from '../core.js';
 import { button, linkButton, mutedText, tag } from '../ui.js';
 import { openOperation } from './context-panel.js';
 
 const LIMIT = 14;
 const SVG = 'http://www.w3.org/2000/svg';
-const ONE = Object.freeze({ entity: 'Entidade', institution: 'Instituição', indexer: 'Indexador', covenant: 'Covenant', guarantee: 'Garantia', operation: 'Operação' });
+const ONE = Object.freeze({ entity: 'Entidade', institution: 'Instituição', indexer: 'Indexador', currency: 'Câmbio', covenant: 'Covenant', guarantee: 'Garantia', operation: 'Operação' });
 const share = (bps) => `${(bps / 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 const list = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} e ${names.at(-1)}`);
 const balance = (row) => (row.balance_state === 'conflict' ? 'Saldos em conflito' : moneyIn(row.outstanding, row.currency) ?? 'Sem saldo');
@@ -108,6 +109,7 @@ export function dependencyMapPanel(ctx, data, { situation, onEntity }) {
       };
       for (const key of focus.links) add(ONE[kindOf(key)], stateOf(focus, key));
       if (unsupportedIndexer(focus.row.indexer)) add('Cenário', { state: 'unsupported', text: noScenario(focus.row.indexer_label) });
+      if (unsupportedCurrency(focus.row.currency)) add('Cenário', { state: 'unsupported', text: NO_FX });
       return el('ul', { class: 'map-evidence', role: 'list', 'aria-label': 'Situação dos vínculos', 'data-testid': 'map-evidence' }, [...rows.values()].map((row) => el('li', { dataset: { state: row.state } }, [el('strong', { text: list(row.labels.map((label, index) => (index ? label.toLowerCase() : label))) }), tag(...LINK_STATE[row.state]), textSpan(row.text)])));
     }
     const states = operations.map((operation) => ({ operation, ...stateOf(operation, focus.key) }));
@@ -115,8 +117,12 @@ export function dependencyMapPanel(ctx, data, { situation, onEntity }) {
     return el('p', { class: 'map-evidence-count', 'data-testid': 'map-evidence', text: [linkCounts(states.map((row) => row.state)), named('conflict').length ? `Cadastro e contrato não concordam em ${list(named('conflict'))}.` : null,
       named('incomplete').length ? `Falta dado para conferir em ${list(named('incomplete'))}.` : null].filter(Boolean).join(' ') });
   }
+  const NO_FX = 'O cenário de câmbio só cobre o dólar.';
   const noScenario = (label) => `O cenário parcela a parcela ainda não cobre ${label}.`;
-  function actionsFor(focus) {
+  /** Cenários numa empresa que tem o fator escolhido: com várias, a primeira; a página mostra qual é e deixa trocar. */
+  const simulate = (factor, { entities }) => linkButton('Simular uma mudança', ctx.href(factorHref(factor, entities.find((row) => entityOnly(row.id))?.id)), { size: 'sm' });
+  function actionsFor(reach) {
+    const { focus } = reach;
     if (focus.kind === 'operation') return [button('Abrir operação', { size: 'sm', onClick: () => openOperation(ctx, focus.row, data) }),
       evidence && focus.links.some((key) => stateOf(focus, key).state === 'conflict') ? linkButton('Comparar registros', agreementHref(focus.row.legal_entity_id), { size: 'sm' }) : null,
       focus.row.contract_id ? linkButton('Abrir contrato', ctx.href(recordPage('contrato', focus.row.contract_id)), { size: 'sm', attrs: recordAttrs('contrato', focus.row.contract_id) }) : null];
@@ -124,12 +130,15 @@ export function dependencyMapPanel(ctx, data, { situation, onEntity }) {
     if (focus.kind === 'institution') { const page = recordPage('instituicao', focus.id); return [page ? linkButton('Abrir instituição', ctx.href(page), { size: 'sm', attrs: recordAttrs('instituicao', focus.id) }) : null]; }
     if (focus.kind === 'covenant') return [linkButton('Abrir covenant', ctx.href(`/finance/covenants.html?${new URLSearchParams({ contract_id: focus.row.contract_id, contrato: focus.row.contract_id })}`), { size: 'sm', attrs: recordAttrs('obrigacao', focus.id) })];
     if (focus.kind === 'guarantee') return [linkButton('Ver garantias', ctx.href('/finance/portfolio.html#garantias'), { size: 'sm' })];
+    if (focus.kind === 'currency') return [unsupportedCurrency(focus.id) ? null : simulate('fx', reach)];
     if (unsupportedIndexer(focus.id)) return [LINEAR_INDEXERS.includes(focus.id) ? linkButton('Ver conta linear na Carteira', ctx.href('/finance/portfolio.html#exposicao'), { size: 'sm' }) : null];
-    return [linkButton('Simular uma mudança', ctx.href('/finance/economic-impact.html#fatores'), { size: 'sm' })];
+    if (focus.id === 'pre') return [];
+    if (['unknown', 'other'].includes(focus.id)) return [linkButton('Completar cadastro', ctx.href('/finance/data-quality.html?dado=rate'), { size: 'sm' })];
+    return [simulate(focus.id, reach)];
   }
   function describe(reach) {
-    const { focus, operations, entities, institutions, indexers, covenants, guarantees } = reach;
-    if (focus.kind === 'operation') return [`${focus.row.entity} deve a ${focus.row.institution}${indexers.length ? `, com ${indexers[0].id === 'pre' ? 'taxa prefixada' : indexers[0].id === 'unknown' ? 'indexador não informado' : `indexador ${indexers[0].label}`}` : ''}.`,
+    const { focus, operations, entities, institutions, indexers, currencies, covenants, guarantees } = reach;
+    if (focus.kind === 'operation') return [`${focus.row.entity} deve a ${focus.row.institution}${indexers.length ? `, com ${indexers[0].id === 'pre' ? 'taxa prefixada' : indexers[0].id === 'unknown' ? 'indexador não informado' : `indexador ${indexers[0].label}`}` : ''}${currencies.length ? `, em ${currencies[0].label.toLowerCase()}` : ''}.`,
       covenants.length ? `${plural(covenants.length, 'covenant', 'covenants')} no contrato: ${list(covenants.map((row) => row.label))}.` : focus.row.contract_id ? map.covenants_read ? 'Nenhum covenant financeiro ativo no contrato.' : 'Os covenants não puderam ser lidos agora.' : 'Sem contrato vinculado: não dá para saber que covenants a prendem.',
       guarantees.length ? `Garantida por ${list(guarantees.map((row) => row.label))}.` : map.guarantees_read ? 'Nenhuma garantia registrada para ela.' : 'As garantias não puderam ser lidas agora.'];
     if (focus.kind === 'guarantee') {
@@ -145,8 +154,10 @@ export function dependencyMapPanel(ctx, data, { situation, onEntity }) {
       covenants.length && focus.kind === 'covenant' ? `O mesmo contrato traz ${list(covenants.map((row) => row.label))}.` : covenants.length ? `Pelos contratos, ${covenants.length === 1 ? 'alcança o covenant' : 'alcança os covenants'} ${list(covenants.map((row) => row.label))}.` : null,
       guarantees.length ? `Garantias ligadas: ${list(guarantees.map((row) => row.label))}.` : null,
       blind ? `${plural(blind, 'operação sem saldo fica', 'operações sem saldo ficam')} fora do valor.` : null,
+      focus.kind === 'currency' ? `Em reais, o valor destas operações muda com a cotação. ${unsupportedCurrency(focus.id) ? NO_FX : 'Quanto, só um cenário responde.'}` : null,
+      focus.id === 'pre' ? 'A taxa contratada não muda com o mercado. Dentro de cada operação dá para comparar outras estruturas.' : null,
       focus.kind === 'indexer' && unsupportedIndexer(focus.id) ? `${noScenario(focus.label)}${LINEAR_INDEXERS.includes(focus.id) ? ' A Carteira traz uma conta linear da variação da taxa.' : ''}`
-        : focus.kind === 'indexer' && !['pre', 'unknown'].includes(focus.id) ? 'O mapa diz quem é afetado. Quanto, só um cenário responde, com taxa e prazo.' : null];
+        : focus.kind === 'indexer' && !['pre', 'unknown', 'other'].includes(focus.id) ? 'O mapa diz quem é afetado. Quanto, só um cenário responde, com taxa e prazo.' : null];
   }
   function pick(key, { quiet = false } = {}) {
     picked = key;
@@ -173,7 +184,7 @@ export function dependencyMapPanel(ctx, data, { situation, onEntity }) {
           focus.kind === 'guarantee' ? el('p', { class: 'map-amount' }, [el('strong', { text: moneyIn(focus.row.amount, focus.row.currency) ?? 'Valor não informado' }), textSpan(` ${focus.row.kind_label}`)]) : null,
           el('p', { text: describe(reach).filter(Boolean).join(' ') })]),
         evidenceOf(reach),
-        el('div', { class: 'form-actions' }, [...actionsFor(focus).filter(Boolean), button('Limpar seleção', { size: 'sm', variant: 'ghost', onClick: () => { const back = buttons.get(key); pick(null); back?.focus({ preventScroll: true }); } })])
+        el('div', { class: 'form-actions' }, [...actionsFor(reach).filter(Boolean), button('Limpar seleção', { size: 'sm', variant: 'ghost', onClick: () => { const back = buttons.get(key); pick(null); back?.focus({ preventScroll: true }); } })])
       ].filter(Boolean));
     }
     // Com o meio redesenhado, os traços mudam de lugar; senão basta acender.

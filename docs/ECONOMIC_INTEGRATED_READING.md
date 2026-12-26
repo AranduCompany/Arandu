@@ -64,7 +64,11 @@ A tela junta `record-agreement` (cadastro × contrato × documento) e diz a situ
 | Não conferido | a comparação não foi lida |
 | Não suportado | o vínculo existe, mas não há cenário parcela a parcela para o indexador (hoje só CDI e IPCA) |
 
-O que é simulado não entra no mapa: fica em Cenários. Com data de corte passada, garantias e comparação não são prováveis e
+Dívida em outra moeda aparece ligada a ela, no valor da própria moeda. O cenário de câmbio cobre só o dólar; as outras são
+ditas como não suportadas.
+
+O que é simulado não entra no mapa: fica em Cenários, que o mapa abre já no fator e em uma empresa que o tem
+(`lib/finance/debt-links.mjs`). Com data de corte passada, garantias e comparação não são prováveis e
 a tela diz isso.
 
 ## Entrada e definição

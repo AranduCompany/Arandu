@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { linkCounts, linkState, readEvidence, unsupportedIndexer } from '../../../lib/finance/link-evidence.mjs';
+import { linkCounts, linkState, readEvidence, unsupportedCurrency, unsupportedIndexer } from '../../../lib/finance/link-evidence.mjs';
 
 const op = (more = {}) => ({ facility_id: 'f1', operation: 'Giro', contract_id: 'c1', institution_id: 'pa', indexer: 'cdi', ...more });
 const agreement = (link = {}, items = []) => ({ links: [{ facility_id: 'f1', contract_id: 'c1', shared: false, has_terms: true, agreed: [], ...link }], items });
@@ -45,4 +45,6 @@ test('contagem no singular e no plural; indexador sem cenário', () => {
   assert.equal(linkCounts(['incomplete']), '1 vínculo: 1 incompleto.');
   assert.equal(linkCounts([]), null);
   assert.deepEqual(['cdi', 'ipca', 'pre', 'other', 'unknown', null, 'sofr', 'tjlp'].map(unsupportedIndexer), [false, false, false, false, false, false, true, true]);
+  assert.deepEqual(['BRL', 'USD', null, 'EUR'].map(unsupportedCurrency), [false, false, false, true]);
+  assert.equal(state(op({ currency: 'USD' }), 'currency', agreement({ agreed: ['currency'] })).state, 'proven');
 });

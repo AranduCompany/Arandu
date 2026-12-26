@@ -332,6 +332,48 @@ test('Situação dos vínculos: comprovado, declarado e divergente, com o caminh
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
+test('Câmbio no mapa: a dívida em dólar aparece na moeda dela, e simular já abre no fator e na empresa', async ({ page }) => {
+  await setup(page);
+  await page.route('**/economic-twin/structure?**', (route) => {
+    const data = structureOf(null), { operations, by_currency: totals } = data.structure, base = operations.find((o) => o.facility_id === FAC(3));
+    operations.push({ ...base, facility_id: FAC(5), operation: 'Financiamento em dólar', currency: 'USD', indexer: 'sofr', indexer_label: 'SOFR', outstanding: '450000.00' }, { ...base, facility_id: FAC(6), operation: 'Linha em euro', currency: 'EUR', indexer: 'pre', indexer_label: 'Prefixado', outstanding: null });
+    totals.push({ ...totals[0], currency: 'USD', outstanding: '450000.00', dimensions: {} });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, ...data }) });
+  });
+  await page.goto('/finance/twin.html#dependencias');
+  const map = page.getByTestId('twin-map'), summary = page.getByTestId('map-summary');
+  const node = (name) => map.locator('.map-node').filter({ has: page.getByText(name, { exact: true }) });
+  const clear = () => summary.getByRole('button', { name: 'Limpar seleção' }).click();
+  const simulate = summary.getByRole('link', { name: 'Simular uma mudança' });
+  await node('Dólar americano').click();
+  await expect(node('Financiamento em dólar')).toHaveClass(/is-on/);
+  await expect(summary).toContainText(/US\$\s450\.000,00/);
+  await expect(summary).not.toContainText('%');
+  await expect(simulate).toHaveAttribute('href', new RegExp(`economic-impact\\.html\\?entidade=${ENT}&cenario=fx#fatores$`));
+  await clear();
+  // Sem cotação de euro no cenário, o mapa diz isso em vez de oferecer uma conta que não existe.
+  await node('Euro').click();
+  await expect(summary).toContainText('O cenário de câmbio só cobre o dólar.');
+  await expect(simulate).toHaveCount(0);
+  await clear();
+  await node('CDI').click();
+  await expect(simulate).toHaveAttribute('href', new RegExp(`\\?entidade=${ENT}#juros$`));
+  await clear();
+  await node('IPCA').click();
+  await expect(simulate).toHaveAttribute('href', new RegExp(`\\?entidade=${ENT}&cenario=ipca#fatores$`));
+  await clear();
+  // Taxa contratada não tem mudança de mercado para simular; no painel da operação o cenário já abre no fator dela.
+  await node('Prefixado').click();
+  await expect(summary).toContainText('A taxa contratada não muda com o mercado.');
+  await expect(simulate).toHaveCount(0);
+  await clear();
+  await node('Financiamento em dólar').click();
+  await summary.getByRole('button', { name: 'Abrir operação' }).click();
+  await expect(page.getByRole('dialog', { name: 'Financiamento em dólar' }).getByRole('link', { name: 'Simular cenário' })).toHaveAttribute('href', new RegExp(`\\?entidade=${ENT}&cenario=fx#fatores$`));
+  await page.keyboard.press('Escape');
+  noInternals(await page.locator('#main').innerText());
+});
+
 test('Situação dos vínculos: comparação não lida ou data passada são ditas, e o mapa continua', async ({ page }) => {
   await setup(page, { agreement: 'falha' });
   await page.goto('/finance/twin.html#dependencias');
