@@ -158,6 +158,18 @@ test('covenant fora do limite é fato para revisão; sem medição é dado que f
   assert.match(q.items[0].what, /não uma conclusão de descumprimento/);
 });
 
+test('covenant por EBITDA leva ao cenário já na cláusula; o do grupo mantém a empresa em foco; o que o cenário não lê não promete', () => {
+  const s = structure(), limit = { operator: '≤', threshold: '2.5000', unit: 'ratio' };
+  s.covenants = { status: 'available', counts: { not_measured: 0 }, items: [
+    { obligation_id: id(61), title: 'Dívida líquida / EBITDA', legal_entity_id: E2, contract_id: C1, attention: 'outside_limit', metric: 'Dívida líquida / EBITDA', ...limit },
+    { obligation_id: id(62), title: 'Alavancagem do grupo', legal_entity_id: null, contract_id: C1, attention: 'awaiting_data', overdue_periods: 1, metric: 'Dívida líquida / EBITDA', ...limit },
+    { obligation_id: id(63), title: 'Liquidez corrente', legal_entity_id: E1, contract_id: C1, attention: 'outside_limit', metric: 'Liquidez corrente', ...limit, operator: '≥' }] };
+  const link = (key) => build({ structure: s }).items.find((i) => i.key === `covenant:${id(key)}`).links.find((l) => l.label === 'Simular em um cenário')?.href;
+  assert.equal(link(61), `/finance/economic-impact.html?entidade=${E2}&cenario=combined&clausula=${id(61)}`);
+  assert.equal(link(62), `/finance/economic-impact.html?entidade=${E1}&cenario=combined&clausula=${id(62)}`);
+  assert.equal(link(63), undefined);
+});
+
 test('covenant do grupo não é atribuído à empresa em foco, e a exceção em vigor é tratamento já dado', () => {
   const s = structure();
   s.covenants = { status: 'available', counts: { not_measured: 0 }, items: [
@@ -202,6 +214,22 @@ test('investigação que virou missão não ocupa a fila de novo; a que falta tr
   assert.equal(q.items[2].status.label, 'Em andamento');
   // A fila de missões não foi lida e ninguém mais mostra a missão: a investigação continua à vista.
   assert.ok(build({ operations: null, investigations: [inMission] }).items.some((i) => i.key === `investigation:${id(41)}`));
+});
+
+test('investigações com o mesmo nome, corte e passo ocupam uma linha, a mais recente, e as outras continuam ao alcance', () => {
+  const step = { group: 'act', title: 'Os registros novos ficam fora deste corte', text: 'x', tone: 'warning', mission: null };
+  const inv = (n, over = {}) => ({ id: id(n), objective_kind: 'full_review', title: 'Revisão completa', as_of: '2026-12-25', state: 'open', updated_at: `2026-12-25T18:0${n - 50}:00Z`, progress: step, ...over });
+  const q = build({ investigations: [inv(51), inv(53), inv(52), inv(54, { as_of: '2026-12-24' }), inv(55, { state: 'paused' }), inv(56, { objective_kind: 'risk' }), inv(57, { progress: { ...step, title: 'Falta o plano' } })] });
+  const rows = q.items.filter((i) => i.kind === 'investigation'), first = rows.find((i) => i.key === `investigation:${id(53)}`);
+  assert.deepEqual(rows.map((i) => i.key).sort(), [53, 54, 55, 56, 57].map((n) => `investigation:${id(n)}`));
+  assert.deepEqual(first.repeats.map((r) => [r.id, r.href]), [52, 51].map((n) => [id(n), `/finance/investigations.html?entidade=${E1}&investigacao=${id(n)}`]));
+  assert.ok(rows.filter((i) => i !== first).every((i) => i.repeats.length === 0));
+});
+
+test('medição atrasada: o prazo do período seguinte não é sugerido para a tarefa do período vencido', () => {
+  const s = structure(), row = (n, attention) => ({ id: id(n), obligation_id: id(n), title: `Cláusula ${n}`, legal_entity_id: E1, contract_id: C1, attention, overdue_periods: 1, next: { due_on: '2027-03-03' } });
+  s.covenants = { status: 'available', counts: { not_measured: 1 }, items: [row(61, 'awaiting_data'), row(62, 'not_measured')] };
+  assert.deepEqual(build({ structure: s }).items.filter((i) => i.kind === 'covenant').map((i) => [i.key, i.assign[0].due_on]), [[`covenant:${id(61)}`, null], [`covenant:${id(62)}`, '2027-03-03']]);
 });
 
 test('dado que falta: cada lacuna leva ao formulário que a completa, e só as ações conhecidas abrem pela URL', async () => {

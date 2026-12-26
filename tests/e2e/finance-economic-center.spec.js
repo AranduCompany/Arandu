@@ -1259,6 +1259,30 @@ test('Central: quem não é administrador recebe um próximo passo que consegue 
   await expect(first.locator('summary')).toContainText('O que falta depende de outra pessoa.');
 });
 
+// ARA-58: três investigações com o mesmo nome e corte são uma linha; as outras abrem pelo painel. Covenant leva ao cenário.
+test('Central: investigação repetida ocupa uma linha, e o covenant leva ao cenário já na cláusula',async({page},info)=>{
+  const id=n=>`00000000-0000-4000-8000-0000000000b${n}`,CLAUSE='00000000-0000-4000-8000-0000000000c7',structure=debtStructure();
+  structure.covenants={status:'available',counts:{not_measured:0},items:[{obligation_id:CLAUSE,title:'Dívida líquida / EBITDA',legal_entity_id:null,contract_id:null,attention:'awaiting_data',overdue_periods:1,
+    metric:'Dívida líquida / EBITDA',operator:'≤',threshold:'2.5',unit:'ratio',last_measurement:{value:'2.1'},next:{due_on:'2027-03-03'}}]};
+  await setup(page,{structure});
+  const row=n=>({id:id(n),title:'Revisão completa · corte em 14/12/2026',objective_kind:'full_review',state:'open',as_of:'2026-12-14',updated_at:`2026-12-14T1${n}:00:00Z`,progress:{group:'act',title:'Falta o plano',text:'Monte o plano.',tone:'warning',mission:null}});
+  await page.route('**/api/finance/economic-investigations?*',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,objective_kinds:[],investigations:[row(1),row(3),row(2)]})}));
+  await open(page);
+  const item=page.getByTestId('center-item').filter({hasText:'Revisão completa'}),panel=page.getByRole('dialog');
+  await expect(item).toHaveCount(1);
+  await expect(item).toContainText('Mais 2 com o mesmo nome e corte');
+  if(process.env.SHOTS)await item.screenshot({path:`${process.env.SHOTS}/central-repetida-${info.project.name}.png`});
+  await item.locator('.res-title').click();
+  const others=panel.getByRole('link',{name:/^Atualizada em/});
+  await expect(others).toHaveCount(2);
+  await expect(others.first()).toHaveAttribute('href',new RegExp(`investigacao=${id(2)}`));
+  await page.keyboard.press('Escape');
+  await page.locator('[data-testid="center-item"][data-kind="covenant"] .res-title').click();
+  await expect(panel.getByText('Medição atrasada',{exact:true})).toHaveCount(1);
+  await expect(panel.getByRole('link',{name:'Simular em um cenário'})).toHaveAttribute('href',`/finance/economic-impact.html?entidade=${ENT}&cenario=combined&clausula=${CLAUSE}`);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
 // ARA-58/ARA-51: cenário guardado não é pendência. Volta à fila quando os registros mudam, com a ida para refazer.
 test('Central: cenário guardado só entra na fila quando os registros mudaram, e leva ao cálculo',async({page},info)=>{
   await setup(page,{structure:debtStructure()});
