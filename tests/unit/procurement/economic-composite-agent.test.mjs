@@ -109,6 +109,17 @@ test('covenant do grupo: a conta vem parcial, e a lacuna diz por quê', async ()
   assert.equal(result.coverage, 'partial');
 });
 
+test('covenant de uma empresa com dólar numa unidade: a conta vem parcial, e a lacuna diz onde está o que faltou', async () => {
+  h.reset(); addUsd(); clause(DEBT, null, 'le', '4');
+  assert.deepEqual((await compose(debtInput(), DEBT_TEXT)).result.data.covenant_all_factors.cells.map((c) => c.status), ['within', 'within']);
+  const unit = '00000000-0000-4000-8000-0000000000e8', usd = h.state.facilities.find((row) => row.currency === 'USD');
+  h.state.entities.push({ id: unit, legal_name: 'Filial Campinas', short_name: 'Campinas', parent_id: h.ENT });
+  h.state.facilities.push({ ...usd, id: '00000000-0000-4000-8000-0000000000f8', name: 'Dólar da filial', legal_entity_id: unit });
+  const { result } = await compose(debtInput(), DEBT_TEXT);
+  assert.deepEqual(result.data.covenant_all_factors.cells.map((c) => c.status), ['within', 'partial']);
+  assert.ok(result.coverage_gaps.some((g) => /parcial: 1 operação ficou fora \(em unidades desta empresa\)\. O cenário combinado da página Cenários soma as unidades\./.test(g)), JSON.stringify(result.coverage_gaps));
+});
+
 test('cenários com nomes diferentes ou sem nome não se juntam, e a resposta diz que só o EBITDA entrou', async () => {
   h.reset(); addUsd(); clause(DEBT, null, 'le', '3');
   const other = await compose(debtInput({ scenarios: [{ label: 'Outro', ebitda_pct: -20 }] }), DEBT_TEXT);

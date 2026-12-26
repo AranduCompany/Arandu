@@ -126,6 +126,11 @@ test('conta incompleta só diz a situação quando o que falta não pode mudá-l
   const all = covenantFactors({ shocks: [0, 0], ebitda: group, fx: D(['0.00', '1000000.00']) });
   assert.deepEqual([all.group, all.cells.map((cell) => cell.status)], [true, ['within', 'partial']]);
   assert.match(covenantAllNature({ ...all, denominator_kind: all.kind, window: null }), /covenant do grupo: só entram as operações desta empresa/);
+  // Dívida de uma unidade (filial) é da empresa: fora da conta, a situação não é dita. A de outro fator não muda este índice.
+  const nature = (units, extra) => { const row = covenantFactors({ shocks: [0, 0], ebitda: { ...DEBT, covenant: { ...DEBT.covenant, units } }, fx: D(['0.00', '1000000.00'], extra) }); return [row.partial, row.cells[1].status, covenantAllNature({ ...row, denominator_kind: row.kind, window: null }).split('; ')[1]]; };
+  assert.deepEqual(nature({ fx: 2, cdi: 0 }), [2, 'partial', 'parcial: 2 operações ficaram fora (em unidades desta empresa)']);
+  assert.deepEqual(nature({ fx: 1, cdi: 0 }, { operations_without_value: 1 }), [2, 'partial', 'parcial: 2 operações ficaram fora (1 em unidades desta empresa)']);
+  assert.deepEqual(nature({ fx: 0, cdi: 3 }), [0, 'within', undefined]);
 });
 
 test('cláusula ou taxa que não se lê fica sem conta, com o motivo', () => {
