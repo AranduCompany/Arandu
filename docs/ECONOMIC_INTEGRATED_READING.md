@@ -209,6 +209,10 @@ Operação prefixada em reais, com taxa ao ano no cadastro e cronograma que fech
 como no motor de CDI, sobre o saldo que falta, e são pagos com cada parcela de principal. Com isso a prefixada também entra na
 perda de instituição, no estresse (sem sentir o choque no CDI) e na quitação por uma proposta.
 
+`tight_months` (`lib/finance/liquidity-month-dues.mjs`) abre por operação o mês do menor saldo e o mês em que a dívida mais leva
+caixa, com as mesmas parcelas do plano. A soma precisa ser igual ao total conhecido do mês; se não for, o mês não é mostrado. Vencer
+no mês do menor saldo não prova que a operação causou o aperto.
+
 As propostas em `funding` saem de `proposal-cashflow-v1` (`lib/finance/proposal-cashflow.mjs`): prefixadas, em CDI ou em IPCA, pelos
 motores da carteira, com o índice de hoje mantido até o fim. Em IPCA o índice é o acumulado observado em 12 meses, o mesmo do canal
 das operações, e a dívida é corrigida todo mês. A proposta não declara a defasagem nem a regra para inflação negativa: com índice

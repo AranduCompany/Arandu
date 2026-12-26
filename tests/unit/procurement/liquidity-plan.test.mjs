@@ -16,7 +16,7 @@ test('sem premissas o plano é o calendário da dívida, com o que falta dito co
   const plan = liquidityPlan(data(channels));
   assert.equal(plan.status, 'calendar');
   assert.equal(plan.base, null);
-  assert.deepEqual(plan.peak, { month: '2027-01', amount: '700.00' });
+  assert.deepEqual(plan.peak, { month: '2027-01', amount: '700.00', same: 0 });
   assert.deepEqual(plan.months.map((m) => m.balance), [null, null, null], 'saldo ausente não vira zero');
   assert.equal(plan.months[0].inflow, null);
   const text = plan.missing.flatMap((reason) => missingTasks(reason, plan.coverage));

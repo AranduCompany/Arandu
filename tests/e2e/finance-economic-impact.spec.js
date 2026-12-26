@@ -6,6 +6,7 @@ import {liquidityPosition} from '../../lib/finance/liquidity-position.mjs';
 import { droppedInflow } from '../../lib/finance/liquidity-stress.mjs';
 import {fixedRateChannel} from '../../lib/finance/fixed-rate-interest.mjs';
 import {liquidityPlan} from '../../lib/finance/liquidity-plan.mjs';
+import {monthDues} from '../../lib/finance/liquidity-month-dues.mjs';
 import {lineLossPlans} from '../../lib/finance/line-loss.mjs';
 import {proposalPlans} from '../../lib/api/domains/finance-proposal-cash.mjs';
 import {settlementReading} from '../../lib/finance/proposal-plan-checks.mjs';
@@ -692,7 +693,7 @@ function liquidityAnswer({args},query,{fixedRate=null}={}){
   // Quitação: o texto sai do módulo do servidor; a operação sintética ainda deve R$ 395.000,00 de principal na data.
   const quit=args.funding?.settles;if(quit)funding.settles={operation:'Giro sintético CDI',amount:declaredAmount(quit.amount_brl),reading:settlementReading({amount:declaredAmount(quit.amount_brl),principal:39500000n,on:args.funding.received_on})};
   return {kind:'liquidity',as_of:asOf,status:'calculated',reason:null,coverage:'declared_premises',coverage_gaps:['tarifas não são projetadas'],blocks:[],
-    sources:[{source_id:'x',label:'Calendário de liquidez',basis:'simulated',href:'/finance/portfolio.html'}],plan:liquidityPlan({as_of:asOf,horizon_months:args.horizon_months,...position,events:args.events??[],...(stressed?{scenario:{cdi_shock_pp:null,inflow_drop_pct:args.inflow_drop_pct,position:stressed.position,months:stressed.months}}:{}),...(funding?{funding}:{}),...(line_loss?{line_loss}:{})})};
+    sources:[{source_id:'x',label:'Calendário de liquidez',basis:'simulated',href:'/finance/portfolio.html'}],plan:liquidityPlan({as_of:asOf,horizon_months:args.horizon_months,...position,tight_months:monthDues({asOf,months:position.months,position:position.position,otherInterestMonthly:declaredAmount(args.other_interest_monthly_brl),operations:[{facility_id:FAC,operation:'Financiamento sintético',flows:fixed?.flows?.[FAC]??booked[0].cashflows.map(flow=>({due_on:flow.due_on,principal:BigInt(flow.principal_cents),interest:null}))}]}),events:args.events??[],...(stressed?{scenario:{cdi_shock_pp:null,inflow_drop_pct:args.inflow_drop_pct,position:stressed.position,months:stressed.months}}:{}),...(funding?{funding}:{}),...(line_loss?{line_loss}:{})})};
 }
 // Dívida por instituição como a rota a entrega, na ordem do saldo.
 const holder=(n,name,outstanding,share_bps)=>({provider_id:`00000000-0000-4000-8000-000000000c0${n}`,name,operations:1,without_balance:outstanding===null?1:0,outstanding,share_bps,due_12m:null,undated:null,next_due_on:null});
@@ -757,6 +758,15 @@ test('liquidez: o calendário da dívida abre sozinho; o saldo só sai com as pr
   // jul: + 50.000 − 10.000 = 1.040.000; ago: + 50.000 − 10.000 − 700.000 − 500.000 = −120.000, ou 420.000 abaixo do mínimo.
   const lowest=plan.getByRole('row').filter({hasText:'Menor saldo'});
   await expect(lowest).toContainText('ago/2026');
+  // O mês apertado aberto por operação, com o mesmo total do plano: 700.000 de principal e os 10.000 de juros que a pessoa informou.
+  await expect(out.getByRole('heading',{name:'ago/2026: menor saldo e mês mais pesado'})).toBeVisible();
+  const dues=out.getByRole('table',{name:'O que vence em ago/2026'});
+  await expect(dues.getByRole('row')).toHaveCount(3);
+  await expect(dues.getByRole('row').nth(1)).toContainText('99% da dívida do mês');
+  await expect(dues.getByRole('link',{name:'Financiamento sintético'})).toHaveAttribute('href',new RegExp(`portfolio\\.html.*#facility-${FAC}$`));
+  await expect(dues.getByRole('row').nth(2)).toContainText('Juros informados por você');
+  await expect(out).toContainText('não prova que a operação causou o aperto');
+  await expect(out).toContainText('Além da dívida, saem R$ 500.000,00 em gastos que você informou para este mês.');
   await expect(lowest).toContainText('-R$ 120.000,00');
   await expect(lowest).toContainText('−R$ 500.000,00 Imposto anual');
   await expect(out).toContainText('Abaixo do mínimo');
@@ -1195,7 +1205,10 @@ test('liquidez sob estresse: folga das entradas no plano, na perda e na proposta
   await expect(out).toContainText('igual em todos os meses, antes de o caixa ficar abaixo do mínimo');
   if(info.project.name.startsWith('mobile'))await out.getByText(/^Ver os \d+ meses sem Banco Sintético Alfa/).click();
   await expect(out.getByRole('table',{name:'Plano mês a mês'}).getByRole('columnheader',{name:'entradas −30%'})).toBeAttached();
-  expect(await out.innerText()).not.toMatch(/melhor|recomend|\d{4}-\d{2}|inflow|undefined|NaN/i);
+  const shown=await out.innerText();
+  expect(shown).not.toMatch(/melhor|recomend|\d{4}-\d{2}|inflow|undefined/i);
+  // Com maiúsculas: sem elas, "Financiamento" também casaria.
+  expect(shown).not.toMatch(/NaN/);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   expect(await out.locator('.liq-offers-table td').evaluateAll(cells=>cells.filter(cell=>cell.scrollWidth>cell.clientWidth+1).map(cell=>cell.innerText))).toEqual([]);
   if(process.env.SHOTS)await out.screenshot({path:`${process.env.SHOTS}/liquidez-estresse-${info.project.name}.png`});
