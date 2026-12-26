@@ -167,4 +167,16 @@ test('covenant do grupo: soma as empresas, conta o que faltou e só conclui quan
   assert.deepEqual([group(short, 1, '9').partial, group(short, 1, '9').cells.map((cell) => cell.status)], [3, ['within', 'partial']]);
   assert.equal(group(short, 1, '0.5').cells[1].status, 'beyond');
   assert.equal(group([{ name: 'B', operations: 2, fx: null }]), null, 'sem nenhuma empresa calculada não há conta do grupo');
+  // Dólar oficial não lido: o motivo chega à tela no lugar de um índice que parece completo.
+  const unread = { scenarios: [{ kind: 'baseline_unavailable', balance_translation: null }, { kind: 'absolute_rate', balance_translation: { brl: '7.00', delta_vs_base_brl: null, operations: 1, operations_without_value: 0 } }] };
+  assert.deepEqual(group([{ name: 'A', operations: 1, fx: null }, { name: 'B', operations: 2, fx: unread }]), { ok: false, reason: 'fx_base_unread' });
+  // Só a coluna em que o dólar muda fica em aberto; além do limite só com o EBITDA continua dito.
+  const calls = [{ step: 'fx', args: { scenarios: [{ label: 'Dólar', shock_pct: '10' }, { label: 'EBITDA', shock_pct: '0' }] } }, { step: 'ebitda' }];
+  const withoutFactor = (ebitda, whole, shocksOf = [0, 0, 0]) => combinedSummary({ labels: ['Base', 'Dólar', 'EBITDA'], ebitda_shocks: shocksOf, calls }, { ebitda: { ...ebitda, base: { shock_pct: '0', status: 'within_threshold' }, scenarios: [{ shock_pct: '-50', status: 'beyond_threshold' }] } }, { group: whole })
+    .rows.find((row) => row.id === 'covenant').cells.map((cell) => cell.status);
+  assert.deepEqual(withoutFactor(DEBT, { ok: false, reason: 'fx_base_unread' }), ['within', 'partial', 'within']);
+  assert.deepEqual(withoutFactor(DEBT, { ok: false, reason: 'fx_base_unread' }, [0, -50, 0]), ['within', 'beyond', 'within']);
+  assert.deepEqual(withoutFactor({ ...DEBT, covenant: { ...DEBT.covenant, units: { fx: 1 } } }, null), ['within', 'partial', 'within'], 'unidade em dólar que não pôde ser lida');
+  assert.deepEqual(withoutFactor(DEBT, null), ['within', 'within', 'within'], 'sem operação ligada à cláusula, o dólar não muda o índice');
+  assert.deepEqual(group([{ name: 'A', operations: 1, fx: null, reason: 'fx_base_unread' }]), { ok: false, reason: 'fx_base_unread' }, 'variação em % sem taxa oficial: o motor nem calcula');
 });

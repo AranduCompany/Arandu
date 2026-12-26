@@ -669,7 +669,7 @@ test('cenário combinado: covenant de juros recebe o CDI do cenário, pede o per
     cells:[cell('ratio','2.5000',{denominator:'4000000.00',denominator_kind:'interest',added:'0.00',status:'within'}),cell('ratio','2.2727',{denominator:'4400000.00',denominator_kind:'interest',added:'400000.00',status:'partial'})]};
   const answer=body=>({...combinedAnswer,steps:[],summary:body.scenario.covenant.denominator_months
     ?{scenarios:['Base','Alta'],rows:[all]}
-    :{scenarios:['Base','Alta'],notes:['period_missing'],rows:[{id:'covenant',unit:'ratio',...covenant,cells:[cell('ratio','2.5000',{status:'within'}),cell('ratio','2.5000',{status:'within'})]}]}});
+    :{scenarios:['Base','Alta'],notes:['period_missing'],rows:[{id:'covenant',unit:'ratio',...covenant,cells:[cell('ratio','2.5000',{status:'within'}),cell('ratio','2.5000',{status:'partial'})]}]}});
   const calls=await factorSetup(page,{answer,factors:{...allFactors,covenants:['Cobertura de juros']}});
   await openImpact(page);
   await openTab(page,'Vários fatores');
@@ -684,6 +684,7 @@ test('cenário combinado: covenant de juros recebe o CDI do cenário, pede o per
   await form.getByRole('button',{name:'Calcular cenário'}).click();
   const out=page.getByTestId('scenario-result');
   await expect(out).toContainText('escolha o período da despesa declarada');
+  await expect(out.getByRole('row',{name:/Cobertura de juros/})).toContainText(/Dentro do limite.*Conta parcial/s);
   await form.getByLabel('Período da despesa').selectOption('12');
   await form.getByRole('button',{name:'Calcular cenário'}).click();
   const row=out.getByRole('row',{name:/Cobertura de juros, com todos os fatores/});

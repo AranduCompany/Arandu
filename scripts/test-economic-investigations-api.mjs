@@ -107,7 +107,7 @@ if (!pgrstReady) {
   throw new Error(`PostgREST ${state}${pgrstLog.trim() ? `\n--- stderr do PostgREST (final) ---\n${pgrstLog.trim()}` : ' (stderr vazio)'}`);
 }
 
-// Fixture rotulada: CDI diário sintético constante (0,05% a.d.) para a janela pedida.
+// Fixture rotulada: CDI diário sintético constante (0,05% a.d.) para a janela pedida; o dólar (série 1), R$ 5,50.
 const realFetch = globalThis.fetch;
 let syntheticCdiRequests = 0;
 let refuseAttest = false; // gancho de teste: o registro de etapa fica indisponível
@@ -119,9 +119,9 @@ globalThis.fetch = async (url, init) => {
     syntheticCdiRequests += 1;
     const params = new URL(String(url)).searchParams;
     const iso = (value) => value.split('/').reverse().join('-');
-    const rows = [];
+    const rows = [], valor = String(url).includes('bcdata.sgs.1/') ? '5.5000' : '0.050000';
     for (let d = new Date(`${iso(params.get('dataInicial'))}T00:00:00Z`); d <= new Date(`${iso(params.get('dataFinal'))}T00:00:00Z`); d = new Date(d.getTime() + 86400000)) {
-      if (d.getUTCDay() % 6) rows.push({ data: d.toISOString().slice(0, 10).split('-').reverse().join('/'), valor: '0.050000' });
+      if (d.getUTCDay() % 6) rows.push({ data: d.toISOString().slice(0, 10).split('-').reverse().join('/'), valor });
     }
     return Response.json(rows);
   }
@@ -1117,6 +1117,35 @@ await step('acontecimentos econômicos: leitura das capturas, exposição regist
   assert.equal((await open(ANALYST)).body.investigation.id, next.body.investigation.id);
 });
 
+
+await step('covenant de uma empresa com unidade: o cenário combinado soma o dólar da unidade, sob o acesso de quem lê e sem gravar', async () => {
+  const entity = ID(11880), unit = ID(11881), facility = ID(11882), contract = ID(11883), clause = ID(11884);
+  psql(`insert into public.fin_legal_entities(id,organization_id,legal_name,created_by) values ('${entity}','${ORG}','Matriz com covenant','${ADMIN}');
+    insert into public.fin_legal_entities(id,organization_id,kind,parent_id,legal_name,created_by) values ('${unit}','${ORG}','business_unit','${entity}','Filial em dólar','${ADMIN}');
+    insert into public.fin_facilities(id,organization_id,legal_entity_id,provider_id,kind,name,currency,status,created_by,principal_amount)
+    values ('${facility}','${ORG}','${unit}','${PROVIDER}','term_loan','Dólar da filial','USD','active','${ADMIN}',1000000);
+    insert into public.fin_facility_balances(organization_id,facility_id,as_of,source,recorded_by,outstanding_amount,recorded_at) values ('${ORG}','${facility}','${today}','statement','${ADMIN}',1000000,now());
+    insert into public.fin_contracts(id,organization_id,provider_id,product,starts_on,ends_on,owner_id,legal_entity_id,origin) values ('${contract}','${ORG}','${PROVIDER}','credit','2026-01-01','2028-01-01','${ADMIN}','${entity}','imported');
+    insert into public.fin_contract_versions(contract_id,organization_id,version,effective_from,source,terms,recorded_by,recorded_at) values ('${contract}','${ORG}',1,'2026-01-01','registration','{}','${ADMIN}','2026-01-02T10:00:00Z');
+    insert into public.fin_obligations(id,organization_id,contract_id,source_contract_version,legal_entity_id,provider_id,title,kind,source_clause,source_reference,owner_id,frequency,first_period_start,first_period_end,first_due_on,grace_days,due_soon_days,status,version,created_by)
+    values ('${clause}','${ORG}','${contract}',1,'${entity}','${PROVIDER}','Dívida líquida / EBITDA','financial_covenant','Cláusula 8','Contrato sintético','${ADMIN}','quarterly','2026-07-01','2026-09-30','2026-11-15',0,30,'active',1,'${ADMIN}');
+    insert into public.fin_covenants(obligation_id,organization_id,metric,operator,threshold,unit) values ('${clause}','${ORG}','Dívida líquida / EBITDA','le',2.5,'ratio')`);
+  const before = psql('select count(*) from public.fin_economic_investigation_steps');
+  const { factors } = (await call(VIEWER, 'GET', `economic-scenarios?organization_id=${ORG}&legal_entity_id=${entity}`)).body;
+  assert.deepEqual([factors.usd, factors.group, factors.units], [0, null, { cdi: 0, usd: 1 }]);
+  const run = (user) => call(user, 'POST', `economic-scenarios/combined?organization_id=${ORG}&legal_entity_id=${entity}`, { scenario: { alternatives: [{ label: 'Dólar', rate: '7,50' }],
+    covenant: { covenant_title: 'Dívida líquida / EBITDA', form: 'denominator_over_ebitda', ebitda_brl: '4.000.000,00', denominator_brl: '9.000.000,00' } } });
+  const out = await run(ANALYST);
+  assert.equal(out.status, 200, JSON.stringify(out.body));
+  const row = out.body.summary.rows.find((item) => item.id === 'covenant_all');
+  assert.ok(row, JSON.stringify([out.body.summary, out.body.steps.map((item) => [item.step, item.reason, item.coverage_gaps])]));
+  // US$ 1 milhão da filial, de R$ 5,50 a R$ 7,50: a dívida declarada sobe R$ 2 milhões e o índice passa de 2,25 a 2,75.
+  assert.deepEqual([row.reach, row.partial, row.companies.map((item) => [item.name, item.added[1]])], ['units', 0, [['Matriz com covenant › Filial em dólar', '2000000.00']]]);
+  assert.deepEqual(row.cells.map((cell) => [cell.value, cell.status]), [['2.2500', 'within'], ['2.7500', 'beyond']]);
+  assert.ok((await run(OUTSIDER)).status >= 400);
+  assert.equal(psql('select count(*) from public.fin_economic_investigation_steps'), before);
+  psql(`update public.fin_obligations set status='cancelled' where id='${clause}'; update public.fin_facilities set status='matured' where id='${facility}'`);
+});
 
 await step('o que mudou: compara com a última análise, com a investigação e com a missão, sob o acesso de quem pede', async () => {
   const changes = (user, extra = '') => call(user, 'GET', `economic-twin/changes?organization_id=${ORG}&legal_entity_id=${ENT}${extra}`);

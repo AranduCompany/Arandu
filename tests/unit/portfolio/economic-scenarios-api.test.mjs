@@ -137,6 +137,7 @@ test('combinado: CDI do cenário chega ao covenant de juros pela mesma janela da
   assert.equal(high.value, (10000000 / Number(high.denominator)).toFixed(4));
   const asked = await combined({ covenant, alternatives }, PREMISES);
   assert.deepEqual([asked.summary.notes, asked.summary.rows.map((r) => r.id)], [['period_missing'], ['service_cdi', 'covenant']]);
+  assert.deepEqual(asked.summary.rows[1].cells.map((cell) => cell.status), ['within', 'partial'], 'juros do cenário fora da conta: não se afirma que está dentro');
 });
 
 const OTHER = '00000000-0000-4000-8000-0000000000e2', THIRD = '00000000-0000-4000-8000-0000000000e3';
