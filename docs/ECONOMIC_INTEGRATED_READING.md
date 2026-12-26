@@ -286,7 +286,16 @@ do cronograma.
 - O prazo final é contado de cada data, então muda também com a passagem do tempo.
 - A cobertura diz quais operações passaram a ter cada dado, quais deixaram de ter e quais entraram sem ele. Operação encerrada
   não conta como lacuna resolvida.
-- A escada de parcelas não entra na comparação: ela só é provável hoje.
+
+As parcelas de principal a vencer têm conta própria (`twin-installment-changes-v1`). `fin_facility_repayments` guarda todas as
+versões do cronograma, imutáveis, e `fin_facility_history` diz qual valia em cada momento, então a agenda passada se comprova.
+
+- Os dois lados usam os mesmos prazos, contados da data de corte: a passagem do tempo sozinha não aparece como mudança.
+- Cada diferença diz de qual operação vem: entrou, saiu, teve o cronograma revisado ou passou a ter um. Esta última é dado novo,
+  não dívida nova.
+- Principal previsto que venceu entre os dois momentos é dito à parte, sem afirmar que foi pago.
+- Operação sem cronograma fica fora e é contada. Sem nenhum cronograma em um dos lados, não há diferença a mostrar.
+- A escada da aba "Vencimentos" continua só para hoje: ela confere cada cronograma com o saldo, e a comparação não.
 
 ## Cenário guardado e os registros de hoje
 
