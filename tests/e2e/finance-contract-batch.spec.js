@@ -1,0 +1,113 @@
+import { test, expect } from '@playwright/test';
+
+// Contratos das operações em CDI de uma vez (ARA-34). API simulada; as regras são as do módulo (tests/unit/portfolio/contract-batch.test.mjs).
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const ORG = id(1), ENT = id(2), BANK = id(3);
+const op = (n, name, over = {}) => ({ id: id(n), organization_id: ORG, legal_entity_id: ENT, provider_id: BANK, provider_name: 'Banco Sintético', contract_id: null, kind: 'term_loan', name, currency: 'BRL', principal_amount: 1000000, approved_limit: null,
+  indexer: 'cdi', spread_pct_year: 2.1, rate_pct_year: null, amortization: null, starts_on: '2026-03-01', maturity_on: '2028-03-01', status: 'active', source: 'import', source_reference: `Contrato CCB-${n}`, ...over });
+
+async function setup(page, { facilities, role = 'finance_manager', contracts = [], onImport = null, onLink = null, receipt = null } = {}) {
+  const calls = [];
+  const rows = facilities ?? [op(10, 'Giro A'), op(11, 'Giro B', { spread_pct_year: null }), op(12, 'Máquinas', { indexer: 'pre' })];
+  const entity = { id: ENT, kind: 'legal_entity', parent_id: null, legal_name: 'Vitta Teste S.A.', short_name: 'Vitta', status: 'active', currency: 'BRL' };
+  await page.route('**/api/finance/**', async (route) => {
+    const request = route.request(), url = new URL(request.url()), path = url.pathname.replace('/api/finance/', ''), body = request.postData() ? JSON.parse(request.postData()) : null;
+    calls.push({ method: request.method(), path, body, query: Object.fromEntries(url.searchParams) });
+    const json = (payload, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(payload) });
+    if (path === 'organizations') return json({ ok: true, rows: [{ id: ORG, kind: 'BUYER', legal_name: 'Grupo Vitta' }] });
+    if (path === 'overview') return json({ ok: true, organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo Vitta' }, profile: [], tasks: [], rfqs: [], contracts, providers: [{ id: BANK, name: 'Banco Sintético', kind: 'bank', status: 'active' }] });
+    if (path === 'members') return json({ ok: true, rows: [{ user_id: 'u1', role, display_name: 'Paula Nogueira' }], viewer_id: 'u1' });
+    if (path === 'entities') return json({ ok: true, rows: [entity], scope: 'group', can_admin: false, base_currency: 'BRL' });
+    if (path === 'portfolio') return json({ ok: true, facilities: rows, balances: [], repayments: [], guarantees: [], views: { horizon_months: 12, currencies: [], guarantees: [], refinancing_windows: [], review_due: [], definitions: {} }, debt: { currencies: [] } });
+    if (path === 'contract-import') { const forced = onImport?.(body, calls); return forced ? json(forced.body, forced.status) : json({ ok: true, id: id(200 + rows.findIndex((row) => row.name === body.title)), replayed: false }, 201); }
+    if (path === 'contract-import-result') return json({ ok: true, ...(receipt ?? { state: 'unconfirmed' }) });
+    if (path === 'facilities') { const forced = onLink?.(body, calls); if (forced) return json(forced.body, forced.status); rows.find((row) => row.id === body.facility_id).contract_id = body.contract_id; return json({ ok: true, id: body.facility_id }); }
+    return json({ ok: true, rows: [] });
+  });
+  return calls;
+}
+const dialogOf = (page) => page.getByRole('dialog', { name: 'Registrar contratos das operações em CDI' });
+const itemOf = (dialog, name) => dialog.getByRole('group', { name, exact: true });
+async function fill(dialog, { both = true } = {}) {
+  await dialog.getByLabel(/^Convenção de cálculo/).selectOption('di_252_effective_multiplicative');
+  await dialog.getByLabel(/^Feriados do calendário/).selectOption('national');
+  await dialog.getByLabel(/^Aviso prévio de todos/).fill('30');
+  await itemOf(dialog, 'Giro A').getByLabel(/^Percentual do CDI/).fill('100');
+  if (both) { await itemOf(dialog, 'Giro B').getByLabel(/^Percentual do CDI/).fill('112,5'); await itemOf(dialog, 'Giro B').getByLabel(/^Spread/).fill('0'); }
+}
+
+test('da carteira aos contratos: preenche, confere e grava cada um com o vínculo', async ({ page }) => {
+  const calls = await setup(page);
+  await page.goto('/finance/portfolio.html');
+  await expect(page.getByTestId('cdi-without-contract')).toContainText('2 operações em CDI sem contrato registrado');
+  await page.getByRole('button', { name: 'Registrar os contratos' }).click();
+  const dialog = dialogOf(page);
+  await expect(dialog.getByRole('group')).toHaveCount(2);
+  // O que a operação já diz vem preenchido; o que só o contrato diz fica vazio.
+  await expect(itemOf(dialog, 'Giro A').getByLabel(/^Spread/)).toHaveValue('2,1');
+  await expect(itemOf(dialog, 'Giro A').getByLabel(/^Percentual do CDI/)).toHaveValue('');
+  await dialog.getByRole('button', { name: 'Conferir contratos' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Falta completar');
+  await expect(itemOf(dialog, 'Giro B')).toContainText('Informe o spread, ou 0 quando o contrato só tem o percentual do CDI.');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/contratos-preencher-${test.info().project.name}.png` });
+
+  await fill(dialog);
+  await dialog.getByRole('button', { name: 'Conferir contratos' }).click();
+  await expect(dialog.getByRole('row', { name: /Giro A/ })).toContainText('CDI + 2,1% a.a.');
+  await expect(dialog.getByRole('row', { name: /Giro B/ })).toContainText('112,5% do CDI');
+  await expect(dialog.getByRole('row', { name: /Giro B/ })).toContainText('30 dias');
+  expect(calls.some((call) => call.method === 'POST')).toBe(false);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/contratos-conferir-${test.info().project.name}.png` });
+
+  await dialog.getByRole('button', { name: 'Registrar 2 contratos' }).click();
+  await expect(dialog.getByRole('status')).toContainText('2 contratos registrados e vinculados.');
+  await expect(dialog.getByRole('link', { name: 'Ver posição econômica' })).toHaveAttribute('href', `/finance/twin.html?entidade=${ENT}#cdi`);
+  const sent = calls.filter((call) => call.path === 'contract-import').map((call) => call.body);
+  expect(sent.map((body) => [body.title, body.terms.di_percentage, body.terms.spread_pct_year, body.renewal_notice_days])).toEqual([['Giro A', 100, 2.1, 30], ['Giro B', 112.5, 0, 30]]);
+  expect(new Set(sent.map((body) => body.request_key)).size).toBe(2);
+  expect(calls.filter((call) => call.path === 'facilities').map((call) => call.body)).toEqual([{ organization_id: ORG, facility_id: id(10), contract_id: id(200) }, { organization_id: ORG, facility_id: id(11), contract_id: id(201) }]);
+  await page.getByRole('button', { name: 'Fechar painel' }).click();
+  await expect(page.getByTestId('cdi-without-contract')).toHaveCount(0);
+});
+
+test('resposta que não chega: continuar lê o recibo e só faz o vínculo; recusa volta para correção', async ({ page }) => {
+  let failed = false;
+  const calls = await setup(page, { receipt: { state: 'confirmed', id: id(200) }, onImport: (body) => {
+    if (body.title === 'Giro A' && !failed) { failed = true; return { status: 502, body: { ok: false, error: 'Falha temporária.' } }; }
+    return body.title === 'Giro B' ? { status: 409, body: { ok: false, error: 'Já existe um contrato igual nesta instituição.', code: 'contract_duplicate' } } : null;
+  } });
+  await page.goto('/finance/portfolio.html?acao=registrar-contratos');
+  const dialog = dialogOf(page);
+  await fill(dialog);
+  await dialog.getByRole('button', { name: 'Conferir contratos' }).click();
+  await dialog.getByRole('button', { name: 'Registrar 2 contratos' }).click();
+  await expect(dialog).toContainText('Giro A: O servidor não confirmou.');
+  await expect(dialog).toContainText('Giro B: Não registrado. Já existe um contrato igual nesta instituição.');
+  await dialog.getByRole('button', { name: 'Continuar o que faltou' }).click();
+  await expect(dialog.getByRole('status')).toContainText('1 contrato registrado e vinculado. 1 ficou pendente.');
+  // O contrato que o servidor já tinha gravado não é enviado de novo.
+  expect(calls.filter((call) => call.path === 'contract-import' && call.body.title === 'Giro A')).toHaveLength(1);
+  expect(calls.find((call) => call.path === 'contract-import-result').query.request_key).toBe(calls.find((call) => call.path === 'contract-import').body.request_key);
+  await dialog.getByRole('button', { name: 'Corrigir os recusados' }).click();
+  await expect(dialog.getByRole('group')).toHaveCount(1);
+  await expect(itemOf(dialog, 'Giro B')).toContainText('Não registrado. Já existe um contrato igual nesta instituição.');
+});
+
+test('contrato solto da mesma instituição: a operação vem desmarcada e o caminho é vincular', async ({ page }) => {
+  await setup(page, { facilities: [op(10, 'Giro A')], contracts: [{ id: id(300), provider_id: BANK, legal_entity_id: ENT, product: 'credit', title: 'CCB antiga', status: 'active', starts_on: '2026-01-01', ends_on: '2028-01-01' }] });
+  await page.goto('/finance/portfolio.html?acao=registrar-contratos');
+  const item = itemOf(dialogOf(page), 'Giro A');
+  await expect(item.getByRole('checkbox')).not.toBeChecked();
+  await expect(item.getByLabel(/^Percentual do CDI/)).toBeHidden();
+  await expect(item.getByRole('link', { name: 'vincule em vez de registrar outro' })).toHaveAttribute('href', `/finance/portfolio.html?acao=vincular-contrato#facility-${id(10)}`);
+  await dialogOf(page).getByRole('button', { name: 'Conferir contratos' }).click();
+  await expect(dialogOf(page).getByRole('alert')).toContainText('Marque ao menos uma operação.');
+});
+
+test('quem só consulta não vê o registro de contratos', async ({ page }) => {
+  await setup(page, { role: 'viewer' });
+  await page.goto('/finance/portfolio.html?acao=registrar-contratos');
+  await expect(page.getByRole('button', { name: 'Giro A' })).toBeVisible();
+  await expect(page.getByTestId('cdi-without-contract')).toHaveCount(0);
+  await expect(dialogOf(page)).toHaveCount(0);
+});

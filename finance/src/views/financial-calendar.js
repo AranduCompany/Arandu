@@ -2,6 +2,7 @@
 // tem data, com o registro abrindo ao lado. Conteúdo e somas vêm de economic-twin/calendar e lib/finance/financial-calendar.mjs.
 import { el, formatDate, icon, moneyIn, plural, textSpan } from '../core.js';
 import { button, card, emptyState, errorState, field, linkButton, loading, mutedText, tag } from '../ui.js';
+import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 import { economicEntitySelect, loadEntities } from './entities.js';
 import { CALENDAR_KINDS, KIND_TEXT, calendarIcs, monthRuler, principalTotals } from '../../../lib/finance/financial-calendar.mjs';
 
@@ -96,6 +97,7 @@ function sidePanel(ctx, calendar, entity) {
     ]),
     calendar.unscheduled?.length ? block('Sem cronograma', [
       mutedText('Só o vencimento final é conhecido. Parcela que vença antes dele não está no calendário.'),
+      calendar.unscheduled.length > 1 && ctx.can('edit_profile') ? linkButton('Registrar todos de uma vez', ctx.href(portfolioHref(entity, 'registrar-cronogramas')), { size: 'sm' }) : null,
       el('ul', { class: 'cal-outside', role: 'list' }, calendar.unscheduled.slice(0, 6).map((o) => el('li', {}, [
         el('a', { href: ctx.href(`/finance/portfolio.html#facility-${o.facility_id}`), 'data-record': o.record, 'aria-haspopup': 'dialog', text: o.operation }),
         soft(`${moneyIn(o.amount, o.currency)}, vence em ${formatDate(o.maturity_on)}`),

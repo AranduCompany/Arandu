@@ -223,14 +223,17 @@ export function openFacilityImport(ctx, entities, { entity: focused = '' } = {})
     const parts = [out.imported && plural(out.imported, 'operação registrada', 'operações registradas'), out.updated && plural(out.updated, 'operação atualizada', 'operações atualizadas'), out.balances && plural(out.balances, 'saldo novo registrado', 'saldos novos registrados'),
       out.failed && plural(out.failed, 'linha não registrada', 'linhas não registradas'), out.unknown && plural(out.unknown, 'linha sem confirmação', 'linhas sem confirmação')].filter(Boolean);
     const entity = [...new Set(state.preview.rows.filter((row) => out.rows.some((done) => done.line === row.line && done.facility_id)).map((row) => row.values.legal_entity_id).filter(Boolean))];
+    // Sem os termos do contrato, a operação em CDI entra na posição mas o efeito do índice não é calculado.
+    const contracts = ctx.can('create_rfq') && state.preview.rows.some((row) => row.values.indexer === 'cdi' && out.rows.some((done) => done.line === row.line && done.state === 'imported'));
     const pending = clean ? [] : out.rows.filter((row) => !['imported', 'updated', 'balance_recorded'].includes(row.state));
     area.replaceChildren(
       el('div', { class: `callout callout-${clean ? 'success' : 'warning'}`, role: 'status' }, [icon(clean ? 'checkCircle' : 'alert', { size: 16 }), textSpan(`${parts.join(', ')}.`)]),
       ...(pending.length ? [el('ul', { class: 'plain-list small' }, pending.map((row) => textItem(`Linha ${row.line}, ${row.name}: ${RESULT[row.state] || 'confira'}${row.reason ? `. ${row.reason}` : ''}`)))] : []),
-      mutedText('A posição econômica já lê estas operações. Percentual do CDI, convenção de juros e cronograma de amortização não vêm da planilha: a posição mostra o que falta em cada uma.'),
+      mutedText('A posição econômica já lê estas operações. O cronograma de amortização e, no CDI, os termos do contrato não vêm desta planilha.'),
       el('div', { class: 'form-actions' }, [
         button('Importar outra planilha', { variant: 'ghost', onClick: shell.restart }),
-        el('a', { class: 'btn btn-secondary', href: ctx.href(portfolioHref(entity.length === 1 ? entity[0] : null, 'importar-cronogramas')) }, el('span', { class: 'btn-label', text: 'Importar cronogramas' })),
+        ...(contracts ? [el('a', { class: 'btn btn-secondary', href: ctx.href(portfolioHref(entity.length === 1 ? entity[0] : null, 'registrar-contratos')) }, el('span', { class: 'btn-label', text: 'Registrar contratos do CDI' }))] : []),
+        el('a', { class: 'btn btn-secondary', href: ctx.href(portfolioHref(entity.length === 1 ? entity[0] : null, 'registrar-cronogramas')) }, el('span', { class: 'btn-label', text: 'Registrar cronogramas' })),
         // Saldo novo só diz alguma coisa contra o anterior e o que foi pago entre os dois.
         ...(out.balances || out.updated ? [el('a', { class: 'btn btn-secondary', href: ctx.href('/finance/data-quality.html#saldos') }, el('span', { class: 'btn-label', text: 'Conferir saldos e pagamentos' }))] : []),
         ...(entity.length ? [el('a', { class: 'btn btn-primary', href: ctx.href(`/finance/twin.html?entidade=${encodeURIComponent(entity[0])}`) }, el('span', { class: 'btn-label', text: 'Ver posição econômica' }))] : [])]));

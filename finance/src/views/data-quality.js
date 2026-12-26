@@ -23,6 +23,13 @@ const LIST = new Intl.ListFormat('pt-BR', { type: 'conjunction' });
 // O que a pessoa abriu continua aberto depois de gravar, quando a tela relê.
 const opened = new Set();
 
+/** Duas ou mais operações com a mesma lacuna: o registro em conjunto evita um formulário por operação. */
+function batchLink(ctx, rows, key, entity) {
+  const loose = rows.map((o) => o.cells[key].batch).filter(Boolean);
+  if (loose.length < 2 || !ctx.can('edit_profile') || (key === 'contract' && !ctx.can('create_rfq'))) return null;
+  return linkButton(key === 'contract' ? `Registrar ${loose.length} contratos do CDI` : `Registrar ${loose.length} cronogramas`, ctx.href(portfolioHref(entity, loose[0])), { size: 'sm' });
+}
+
 /** Abre, sobre esta tela, o formulário que resolve a pendência. A carteira só é lida quando alguém vai gravar. */
 export function resolver(ctx, entities) {
   let book = null;
@@ -143,7 +150,7 @@ export async function dataQuality(ctx) {
     body.replaceChildren(...[
       data.operations_total ? summary(data) : null,
       data.operations_total ? card({ className: 'dq-card', headingLevel: 2, title: 'Por operação', subtitle: picked ? `${picked.label}: ${rows.length ? plural(rows.length, 'operação com pendência', 'operações com pendência') : 'nenhuma pendência'}. ${rows.length ? `Sem este dado: ${picked.effect.charAt(0).toLowerCase()}${picked.effect.slice(1)}` : ''}` : 'Escolha um dado para ver só as operações em que ele falta, ou abra uma operação.',
-        actions: picked ? button('Ver todas', { size: 'sm', variant: 'ghost', onClick: () => { focus = null; remember(); draw('[data-dim]'); } }) : null, body: [pick,
+        actions: picked ? [batchLink(ctx, rows, focus, scope.value === GROUP ? null : scope.value), button('Ver todas', { size: 'sm', variant: 'ghost', onClick: () => { focus = null; remember(); draw('[data-dim]'); } })].filter(Boolean) : null, body: [pick,
           rows.length ? el('ul', { class: 'dq-rows', role: 'list' }, rows.map((o) => operationRow(ctx, o, data.dimensions, { manage, resolve, picked: focus, expand: Boolean(picked) }))) : el('p', { class: 'muted', text: 'Todas as operações têm este dado em dia.' }),
           rows.length ? el('ul', { class: 'dq-legend', role: 'list', 'aria-label': 'Significado das marcas' }, Object.keys(STATE).filter((state) => rows.some((o) => Object.values(o.cells).some((cell) => cell.state === state))).map((state) => el('li', {}, [mark(state), textSpan(state === 'gap' && rows.some((o) => o.mismatches) ? 'Falta ou não confere' : STATE[state][1])]))) : null].filter(Boolean) })
         : emptyState({ title: 'Nenhuma operação ativa', iconName: 'layers', text: 'A qualidade é conferida por operação de dívida. Registre a primeira na carteira.', action: linkButton('Abrir a carteira', ctx.href(portfolioHref(scope.value === GROUP ? null : scope.value)), { variant: 'primary' }) }),

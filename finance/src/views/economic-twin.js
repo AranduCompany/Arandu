@@ -151,6 +151,8 @@ export async function economicTwinPage(ctx) {
     const name = entityName(entities, id);
     const consolidated = consolidatedView(snap.summary);
     const rows = [...snap.exposures].sort((a, b) => CLASSIFICATION_ORDER.indexOf(a.classification) - CLASSIFICATION_ORDER.indexOf(b.classification));
+    // Várias operações paradas pelo mesmo motivo: o registro em conjunto evita um formulário por contrato.
+    const loose = ctx.can('create_rfq') && ctx.can('edit_profile') ? rows.filter((row) => row.missing_terms?.includes('contract')).length : 0;
     return el('section', { class: 'twin-entity', 'aria-label': `Operações de ${name}` }, [
       mutedText(`Posição em ${formatDate(snap.as_of)}. Saldos e termos considerados só se registrados até esta data.`),
       el('div', { class: 'twin-consolidated', 'data-testid': 'twin-consolidated', 'data-status': consolidated.status }, [
@@ -158,6 +160,7 @@ export async function economicTwinPage(ctx) {
         ...consolidated.amounts.map((a) => el('span', { class: 'num twin-amount', text: moneyIn(a.amount, a.currency) })),
         mutedText(consolidated.text)
       ]),
+      loose > 1 ? el('div', { class: 'form-actions', 'data-testid': 'twin-register-contracts' }, [mutedText(`${loose} operações esperam os termos do contrato.`), linkButton('Registrar os contratos', ctx.href(portfolioHref(id, 'registrar-contratos')), { size: 'sm' })]) : null,
       rows.length
         ? el('ul', { class: 'twin-exposures', role: 'list' }, rows.map((row) => exposureItem(row)))
         : emptyState({ title: 'Nenhuma operação registrada nesta entidade', text: 'Sem operação registrada não há exposição a mostrar. Isso não é exposição zero.', compact: true,

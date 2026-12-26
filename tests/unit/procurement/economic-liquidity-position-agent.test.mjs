@@ -137,11 +137,15 @@ test('prefixada: a contagem precisa ter sido dita, e só as opções da lista va
 });
 
 test('prefixada sem taxa ou com cronograma que não cobre o saldo continua pedindo o valor da pessoa', async () => {
-  for (const options of [{ rate: null }, { due: [[2, '300000.00']] }]) {
+  // O motivo é dito, porque cada um se resolve em um lugar: taxa no cadastro, parcelas no cronograma.
+  for (const [options, reason, task] of [[{ rate: null }, 'rate_missing', 'registrar a taxa de Financiamento prefixado, ou informar os juros por mês'],
+    [{ due: [[2, '300000.00']] }, 'schedule_short', 'completar o cronograma de Financiamento prefixado até fechar com o saldo, ou informar os juros por mês']]) {
     withFixed(options);
     const result = await run({ ...INPUT, fixed_rate_basis: 'calendar_360' });
     assert.equal(result.data.coverage.fixed_rate, undefined, JSON.stringify(options));
     assert.deepEqual([result.coverage, result.data.coverage.without_interest], ['calendar_only', ['Financiamento prefixado']]);
+    assert.deepEqual(result.data.coverage.interest_gaps.map((row) => row.reason), [reason]);
+    assert.deepEqual(result.data.position.reasons.flatMap((text) => missingTasks(text, liquidityPlan(result.data).coverage)), [task]);
   }
 });
 

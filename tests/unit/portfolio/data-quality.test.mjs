@@ -35,6 +35,19 @@ test('cada dado que falta diz o motivo e o campo que o resolve', () => {
   assert.equal(result.operations[0].facility_id, 'b', 'quem tem mais lacunas vem primeiro');
 });
 
+test('CDI: a taxa declarada no contrato conta, mesmo sem spread no cadastro da operação', () => {
+  const run = (more) => cells(build([op('a', more)], { facilities: [facility('a', { spread_pct_year: null })] })).rate;
+  assert.deepEqual([run({ rate_in_contract: true }).state, run({ rate_in_contract: false }).state, run({}).state], ['ok', 'gap', 'gap']);
+  // Prefixada continua pedindo a taxa: os termos do CDI não respondem por ela.
+  assert.equal(run({ rate_in_contract: true, indexer: 'pre' }).state, 'gap');
+});
+
+test('registro em conjunto: só para cronograma inexistente e para contrato de operação em CDI', () => {
+  const batch = (more, key) => cells(build([op('a', more)]))[key].batch;
+  assert.deepEqual([batch({ schedule_state: 'missing' }, 'schedule'), batch({ schedule_state: 'inconsistent' }, 'schedule'), batch({ contract_id: null, contract_version: null }, 'contract'), batch({ contract_id: null, contract_version: null, indexer: 'pre' }, 'contract'), batch({ contract_version: null }, 'contract')],
+    ['registrar-cronogramas', undefined, 'registrar-contratos', undefined, undefined]);
+});
+
 test('cronograma que existe e não confere: diz o motivo e abre o registro que resolve', () => {
   const run = (schedule_reasons, schedule_state = 'inconsistent') => { const [o] = build([op('a', { schedule_state, schedule_reasons })], { facilities: [facility('a')] }).operations; return [o.cells.schedule.text, o.cells.schedule.action, o.mismatches, o.gaps]; };
   assert.deepEqual(run(['principal_exceeds_balance']), ['O cronograma registrado não confere: as parcelas declaradas somam mais que o saldo.', 'schedule', 1, 1]);

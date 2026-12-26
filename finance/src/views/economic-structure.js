@@ -173,7 +173,7 @@ export function ladderPanel(ctx, data, entity = null) {
   });
   const guessed = s.by_currency.some(({ ladder }) => ladder && (ladder.unallocated.length || ladder.buckets.some((b) => Number(b.final_maturity_balance) > 0)));
   return stack([mutedText('Só principal, sem juros nem correção. Onde não há cronograma declarado, o saldo inteiro aparece na data do vencimento final.'), ...sections,
-    guessed && ctx.can?.('edit_profile') ? el('div', { class: 'form-actions' }, [linkButton('Importar cronogramas', ctx.href(portfolioHref(entity, 'importar-cronogramas')), { size: 'sm' })]) : null]);
+    guessed && ctx.can?.('edit_profile') ? el('div', { class: 'form-actions' }, [linkButton('Registrar cronogramas', ctx.href(portfolioHref(entity, 'registrar-cronogramas')), { size: 'sm' }), linkButton('Importar cronogramas', ctx.href(portfolioHref(entity, 'importar-cronogramas')), { size: 'sm' })]) : null]);
 }
 
 // ───────── Covenants ─────────
