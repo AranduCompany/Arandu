@@ -68,6 +68,24 @@ test('agente: situação e registro dos covenants dizem em que unidade a cláusu
   assert.deepEqual(registered.data.covenants.map((row) => [row.title, row.registered_at]).sort(), [['Da empresa', 'empresa selecionada'], ['Da unidade', 'Campinas'], ['Do grupo', 'nível do grupo']]);
 });
 
+test('plano do agente: unidade não lida não vira "nenhum covenant registrado"', async () => {
+  h.state.obligations = h.state.obligations.filter((row) => row.legal_entity_id === UNIT);
+  const plan = async () => {
+    const { data } = await tools().plan_investigation.execute({ goal: 'covenants' });
+    return data.steps.find((step) => step.tool === 'get_covenants');
+  };
+  assert.equal((await plan()).ready, true);
+  const served = globalThis.fetch;
+  globalThis.fetch = (url, init) => (/fin_legal_entities\?.*parent_id=eq/.test(String(url)) ? Promise.resolve(new Response('{"message":"indisponível"}', { status: 503 })) : served(url, init));
+  const unread = await plan();
+  assert.equal(unread.ready, false);
+  assert.equal(unread.note, 'Covenants não lidos agora.');
+  // Com as unidades lidas e nenhuma cláusula, aí sim é ausência.
+  globalThis.fetch = served;
+  h.state.obligations = [];
+  assert.equal((await plan()).note, 'Nenhum covenant registrado para a entidade.');
+});
+
 test('unidade sem nome disponível não é chamada de nível do grupo', () => {
   const { items } = covenantPanel({ today: h.TODAY, rows: [clause(1, 'Da unidade', UNIT)], entityNames: new Map() });
   assert.equal(items[0].entity, 'Empresa não identificada');
