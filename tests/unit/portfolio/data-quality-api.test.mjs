@@ -60,3 +60,12 @@ test('covenant do nível do grupo conta na empresa escolhida, com a origem no t�
   assert.deepEqual(titles(await call({ legal_entity_id: h.ENT })), ['Alavancagem (nível do grupo)']);
   assert.deepEqual(titles(await call()), ['Alavancagem']);
 });
+
+test('empresa: a leitura traz o aviso da dívida no nível do grupo; na visão do grupo a operação aparece sem empresa e o aviso não existe', async () => {
+  h.state.facilities = h.state.facilities.map((row, index) => (index ? row : { ...row, legal_entity_id: null }));
+  const own = await call({ legal_entity_id: h.ENT }), group = await call();
+  assert.equal(own.group_level.operations, 1);
+  assert.equal(own.operations.some((o) => !o.legal_entity_id), false);
+  assert.equal(group.group_level, null);
+  assert.equal(group.operations.filter((o) => !o.legal_entity_id).length, 1);
+});

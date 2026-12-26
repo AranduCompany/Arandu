@@ -338,6 +338,10 @@ para a visão do grupo (`lib/finance/group-level-debt.mjs`). No agente e nas inv
 `get_debt_concentration` e `project_liquidity_position` devolvem a mesma frase como lacuna. Ela fala do escopo, não do cálculo da empresa:
 não deixa uma etapa parcial nem incomparável (`ownGaps`).
 
+Em **Qualidade dos dados**, na visão do grupo, essas operações aparecem listadas com o caminho para escolher a empresa. Não contam como
+pendência: uma dívida pode ser mesmo do grupo. Ao mudar a empresa de uma operação, o formulário avisa que o contrato vinculado não a acompanha e,
+se ele também estiver no nível do grupo, deixa passá-lo junto; essa atribuição do contrato é feita uma única vez.
+
 - A participação é sobre o saldo conhecido de cada momento, por moeda. Grupo com saldo desconhecido em um dos lados fica
   "não comparável".
 - O prazo final é contado de cada data, então muda também com a passagem do tempo.

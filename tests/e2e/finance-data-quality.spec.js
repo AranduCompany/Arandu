@@ -43,7 +43,7 @@ async function setup(page, { role = 'finance_manager', more = {}, empty = false,
     const payments = facilities.filter((row) => row.id === OK).map((row) => ({ id: id(90), facility_id: row.id, entry_kind: 'payment', competence: '2026-11-01', paid_on: '2026-11-15', currency: 'BRL', verification_status: 'verified', principal_amount: '100.00', interest_amount: '10.00', monetary_correction_amount: null, fees_amount: null, charges_amount: null }));
     return buildDataQuality({ today: '2026-12-23', facilities, payments, history: buildPaymentHistory({ asOf: '2026-12-23', months: 3, payments, facilities, fees: [],
       repayments: [OK, GIRO].map((fid) => ({ facility_id: fid, schedule_version: 1, due_on: '2026-11-15', principal_amount: '100.00' })) }),
-    structure: { ladder_status: 'available', operations: facilities.map((row) => { const known = row.id !== LINHA || state.balance; return { facility_id: row.id, operation: row.name, legal_entity_id: MATRIZ, entity: 'Matriz', institution: 'Banco Carteira', contract_id: row.contract_id, contract_version: 1, currency: 'BRL', indexer: 'cdi', indexer_label: 'CDI',
+    structure: { ladder_status: 'available', group_level: entity && facilities.some((row) => !row.legal_entity_id) ? { operations: 1, without_balance: 0, totals: [{ currency: 'BRL', outstanding: '1000.00' }] } : null, operations: facilities.filter((row) => !entity || row.legal_entity_id).map((row) => { const known = row.id !== LINHA || state.balance; return { facility_id: row.id, operation: row.name, legal_entity_id: row.legal_entity_id, entity: row.legal_entity_id ? 'Matriz' : 'Nível de grupo', institution: 'Banco Carteira', contract_id: row.contract_id, contract_version: 1, currency: 'BRL', indexer: 'cdi', indexer_label: 'CDI',
       outstanding: known ? '1000.00' : null, balance_state: known ? 'known' : 'missing', balance_as_of: known ? '2026-12-20T10:00:00Z' : null, maturity_on: row.maturity_on, schedule_state: mismatch[row.id] ? 'inconsistent' : known ? 'declared' : 'no_balance', schedule_reasons: mismatch[row.id] ?? [] }; }) },
     covenants: [{ id: COV, obligation_id: id(41), title: 'Dívida líquida / EBITDA', due_on: '2026-12-03', period_start: '2026-09-01', period_end: '2026-11-30', facts: { status: 'awaiting_data', metric: 'x', has_data: false } }],
     contracts: [{ id: CONTRACT, title: 'Cédula', ends_on: '2028-01-01' }], guarantees: [], facts: entity ? undefined : [{ extraction_id: DOC, title: 'Aditivo assinado', status: 'needs_review' }],
@@ -89,6 +89,27 @@ test('cronograma que existe e não confere: o motivo aparece e o botão abre o r
   await stale.getByRole('button', { name: /^Atualizar saldo/ }).click();
   await expect(page.getByRole('dialog', { name: 'Saldo de Capital de giro' })).toBeVisible();
   expect(await overflow(page)).toBeLessThanOrEqual(0);
+});
+
+test('operação no nível do grupo: a tela diz o que ela não alcança e abre a escolha da empresa; na empresa, há o aviso com o caminho', async ({ page }) => {
+  await setup(page, { values: { [OK]: { legal_entity_id: null } } });
+  await page.goto('/finance/data-quality.html');
+  const group = page.locator('[data-group="group-level"]');
+  await expect(group).toContainText('Operações no nível do grupo');
+  await expect(group).toContainText('Se a dívida é de uma empresa, escolha qual; se é do grupo todo, deixe como está.');
+  await expect(group.locator('.dq-list > li')).toHaveCount(1);
+  await expect(group).toContainText(/Equipamentos.*saldo de R\$\s1\.000,00/);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  await group.getByRole('button', { name: 'Escolher empresa: Equipamentos' }).click();
+  await expect(page.locator('dialog.drawer').getByLabel('Entidade devedora')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.getByLabel('Entidade', { exact: true }).selectOption(MATRIZ);
+  const note = page.getByTestId('group-level-debt');
+  await expect(note).toContainText(/1 operação no nível do grupo.*R\$\s1\.000,00 de saldo\./);
+  await expect(group).toHaveCount(0);
+  await expect(note.getByRole('link', { name: 'Ver o grupo' })).toHaveAttribute('href', '/finance/data-quality.html?entidade=grupo');
+  await note.getByRole('link').click();
+  await expect(group).toBeVisible();
 });
 
 test('a mesma lacuna em várias operações leva ao registro em conjunto; em uma só, não', async ({ page }) => {

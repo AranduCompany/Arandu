@@ -48,6 +48,39 @@ function contractPicker(ctx, controls, { linked = '', entity = '' } = {}) {
   for (const key of ['legal_entity_id', 'provider_id']) controls[key].addEventListener('change', refresh);
 }
 
+/** Mudar a empresa de uma operação com contrato: o vínculo só vale dentro da mesma empresa. A tela diz que ele sai e, quando o
+ * contrato está no nível do grupo, deixa passá-lo junto, por escolha explícita: essa atribuição é feita uma única vez. */
+function contractMove(ctx, entities, controls, facility) {
+  const linked = facility.contract_id, from = facility.legal_entity_id ?? '';
+  const contract = (ctx.data.contracts || []).find((row) => row.id === linked);
+  const name = contract?.title || CONTRACT_CATEGORIES[contract?.product] || 'Contrato';
+  const carry = el('input', { type: 'checkbox', name: 'move_contract' });
+  const text = el('p', { class: 'field-hint' });
+  const choice = el('label', { class: 'check' }, [carry, el('span', { text: 'Passar o contrato para esta empresa também. A atribuição do contrato é feita uma única vez.' })]);
+  const node = el('div', { class: 'stack-sm', role: 'status', hidden: true }, [text, choice]);
+  const movable = () => Boolean(contract && !contract.legal_entity_id && controls.legal_entity_id.value && entities.scope === 'group' && ctx.can('create_rfq'));
+  const sync = () => {
+    const away = controls.legal_entity_id.value !== from && ![...controls.contract_id.options].some((option) => option.value === linked && !option.dataset.moving);
+    const offer = away && movable();
+    if (!offer) carry.checked = false;
+    controls.contract_id.querySelector('[data-moving]')?.remove();
+    if (carry.checked) { const option = new Option(name, linked); option.dataset.moving = 'true'; controls.contract_id.add(option); controls.contract_id.value = linked; }
+    text.textContent = carry.checked ? 'O contrato e a operação passam juntos quando você salvar.'
+      : `O contrato “${name}” não é da empresa escolhida: ao salvar, a operação fica sem contrato, e os covenants e termos dele deixam de se ligar a ela.`;
+    choice.hidden = !offer; node.hidden = !away;
+  };
+  for (const key of ['legal_entity_id', 'provider_id']) controls[key].addEventListener('change', sync);
+  carry.addEventListener('change', sync);
+  controls.contract_id.addEventListener('change', () => { if (carry.checked && controls.contract_id.value !== linked) { carry.checked = false; const picked = controls.contract_id.value; sync(); controls.contract_id.value = picked; } });
+  return { node, save: async () => {
+    if (!carry.checked) return false;
+    // Se só a operação falhar, salvar de novo não repete a atribuição, que o servidor recusaria: o contrato já é da empresa.
+    if (contract.legal_entity_id !== controls.legal_entity_id.value) await ctx.send('contract-entity', { contract_id: linked, legal_entity_id: controls.legal_entity_id.value });
+    contract.legal_entity_id = controls.legal_entity_id.value;
+    return true;
+  } };
+}
+
 function submitDrawer({ title, subtitle, form, onSubmit, label }) {
   const save = button(label, { variant: 'primary', type: 'submit', iconName: 'check', attrs: { form: form.id } });
   const dialog = drawer({ title, subtitle, body: form, footer: [button('Cancelar', { variant: 'ghost', onClick: () => dialog.close() }), save] });
@@ -96,6 +129,8 @@ export function facilityForm(ctx, entities, facility = null, draft = null, { ent
   const linked = value('contract_id');
   contractPicker(ctx, controls, { linked, entity: value('legal_entity_id') || '' });
   const contractField = field({ label: 'Contrato', control: controls.contract_id, hint: 'Contratos da entidade escolhida.' });
+  const together = facility && linked ? contractMove(ctx, entities, controls, facility) : null;
+  if (together) contractField.append(together.node);
   // Operação que veio de planilha costuma não ter contrato no Arandu: registrar parte dela, sem redigitar, e o vínculo é feito no fim.
   if (facility && !linked && ctx.can('create_rfq')) contractField.append(button('Registrar o contrato desta operação', { size: 'sm', iconName: 'plus', onClick: () => {
     const typed = read();
@@ -124,7 +159,11 @@ export function facilityForm(ctx, entities, facility = null, draft = null, { ent
     // Edição envia só o que a pessoa mudou (inclusive o que ela limpou): o servidor mantém o resto como estava.
     const body = facility ? Object.fromEntries(Object.entries(typed).filter(([key, item]) => item !== shown[key]))
       : Object.fromEntries(Object.entries(typed).filter(([, item]) => item !== ''));
-    await ctx.send('facilities', { organization_id: ctx.organization.id, ...(facility ? { facility_id: facility.id } : {}), ...body });
+    const moved = await together?.save();
+    try { await ctx.send('facilities', { organization_id: ctx.organization.id, ...(facility ? { facility_id: facility.id } : {}), ...body }); } catch (error) {
+      if (!moved) throw error;
+      throw Object.assign(new Error(`O contrato já passou para a empresa, mas a operação não foi gravada. ${readableError(error)} Salve de novo para concluir.`), { status: error.status ?? 500 });
+    }
     saved(ctx, facility ? 'Operação atualizada.' : 'Operação registrada.', facility?.id);
     ctx.reload();
     return true;
