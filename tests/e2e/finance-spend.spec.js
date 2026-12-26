@@ -42,8 +42,14 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
 test('empresa em foco: diz o que foi pago no nível do grupo, sem somar, e leva à leitura do grupo no mesmo período', async ({ page }) => {
   const group_level = { status: 'available', payments: [{ currency: 'BRL', entries: 3, cost_total: '21500.00', principal_paid: '500000.00' }], fees: [] };
   const unit_level = { status: 'available', payments: [{ currency: 'BRL', entries: 1, cost_total: '700.00', principal_paid: null }], fees: [] };
-  await setup(page, { more: { group_level, unit_level } });
+  const records = [];
+  await setup(page, { more: { group_level, unit_level }, onRecords: (query) => records.push(query) });
   await page.goto(`/finance/spend.html?entidade=${MATRIZ}&meses=6`);
+  // Um campo de entidade só: ele vale para o topo e para os registros.
+  await page.getByRole('tab', { name: 'Registros' }).click();
+  await expect(page.getByText('Registros no nível do grupo ficam fora deste recorte.')).toBeVisible();
+  await expect(page.getByLabel('Entidade')).toHaveCount(1);
+  expect(records.at(-1)).toContain(`legal_entity_id=${MATRIZ}`);
   const note = page.getByTestId('group-level-debt');
   await expect(note).toContainText(/3 lançamentos de pagamento \(R\$\s21\.500,00 de custo informado, R\$\s500\.000,00 de principal\) no período\. Nada disso entra nesta leitura\./);
   await expect(page.getByTestId('unit-level-debt')).toContainText(/Nas unidades desta empresa há 1 lançamento de pagamento \(R\$\s700,00 de custo informado\) no período\./);

@@ -16,7 +16,7 @@ import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 const GROUP = 'grupo';
 const PERIODS = [[3, '3 meses'], [6, '6 meses'], [12, '12 meses']];
 const PARTS = ['evolucao', 'cronograma', 'divisao', 'tarifas', 'registros'];
-const LEDGER_PARAMS = ['id', 'provider_id', 'legal_entity_id', 'start', 'end'];
+const LEDGER_PARAMS = ['id', 'provider_id', 'start', 'end'];
 const CATEGORY = { confirmed_difference: ['Diferença confirmada', 'warning'], explainable_difference: ['Diferença explicável', 'neutral'], insufficient_data: ['Falta dado', 'info'] };
 const CELL_MARK = { ok: 'check', late: 'clock', below: 'chevronDown', above: 'chevronUp', missing: 'alert', extra: 'plus', future: 'calendar' };
 const SHORT = { interest: 'juros', monetary_correction: 'correção monetária', fees: 'tarifas', charges: 'encargos' };
@@ -192,10 +192,12 @@ export async function spend(ctx) {
     ] }));
   }
 
+  // A empresa e a instituição do topo valem também para os registros: um filtro só, em um lugar só.
+  const chosen = () => Object.fromEntries([['provider_id', institution.value], ['legal_entity_id', scope.value === GROUP ? '' : scope.value]].filter(([, id]) => id));
   const nothing = () => card({ body: [emptyState({ title: institution.value ? 'Nenhum pagamento a esta instituição no período' : 'Nenhum pagamento lançado no período', iconName: 'layers', compact: true, text: `${canRecord && data.operations.length ? 'Registre o que saiu para ver a evolução.' : 'Os custos aparecem quando a equipe lança os pagamentos das operações.'} Ausência de registro não é custo zero.`, action: linkButton('Abrir a carteira', ctx.href(portfolioHref(scope.value && scope.value !== GROUP ? scope.value : null))) })] });
   const pane = (build) => () => el('div', { class: 'stack' }, build());
   // Os registros têm leitura e filtros próprios: abrem sem esperar o histórico e continuam úteis se ele falhar.
-  const records = () => { const slot = el('div', {}, loading('Lendo os registros…')); ledgerPage(ctx, { embedded: true, resource: 'spend', filters: [['start', 'Início', 'date'], ['end', 'Fim', 'date'], ['legal_entity_id', 'Entidade', 'entities']], fixed: institution.value ? { provider_id: institution.value } : {} })
+  const records = () => { const slot = el('div', {}, loading('Lendo os registros…')); ledgerPage(ctx, { embedded: true, resource: 'spend', filters: [['start', 'Início', 'date'], ['end', 'Fim', 'date']], fixed: chosen() })
     .then((node) => slot.replaceChildren(node)).catch((error) => slot.replaceChildren(errorState({ error }))); return slot; };
 
   function draw(failure = null) {

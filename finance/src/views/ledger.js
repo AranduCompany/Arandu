@@ -2,7 +2,7 @@ import { el, icon, plural, productLabel, formatDate, formatDateTime, textSpan, t
 import { card, button, field, drawer, loading, errorState, emptyState, toast, formDrawer, toastError, tag } from '../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { attrsForHref } from '../../../lib/finance/record-links.mjs';
-import { loadEntities, entityName } from './entities.js';
+import { entityName, loadEntities, outsideEntityText, selectedEntity } from './entities.js';
 
 // Renderer genérico de registros factuais compostos no servidor (server
 // aggregation): o servidor escreve rótulos, linhas e formulários com a
@@ -118,7 +118,7 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
   const year = new Date().getUTCFullYear();
   const manage = ['admin', 'finance_manager'].includes(ctx.viewer?.role);
   const sources = {
-    entities: [['', 'Meu escopo'], ...entities.rows.map((x) => [x.id, entityName(entities, x.id)])],
+    entities: [['', entities.scope === 'group' ? 'Todas as entidades' : 'Todas as minhas entidades'], ...entities.rows.map((x) => [x.id, entityName(entities, x.id)])],
     providers: [['', 'Todos'], ...(ctx.data.providers || []).map((x) => [x.id, x.name])],
     // Contrato sem título é nomeado pelo que a pessoa reconhece (instituição,
     // produto, vencimento), nunca pelo identificador interno.
@@ -160,6 +160,7 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
   const changed = () => Object.keys(controls).filter((key) => controls[key].value !== initial[key]);
   function apply() {
     clear.hidden = !changed().length;
+    paintScope();
     if (!embedded) {
       const url = new URL(location.href);
       for (const [key, control] of Object.entries(controls)) if (control.value && control.value !== initial[key]) url.searchParams.set(key, control.value); else url.searchParams.delete(key);
@@ -168,6 +169,21 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
     }
     reload();
   }
+  // De que empresa é a lista. A empresa em foco vem de outra tela e aqui não filtra sozinha: muitos registros ficam no
+  // nível do grupo e a lista pareceria vazia. A linha diz o que está à vista e deixa trocar num toque.
+  const scopeLine = el('div', { class: 'ledger-scope' });
+  function paintScope() {
+    const control = controls.legal_entity_id, chosen = control?.value || fixed.legal_entity_id || '';
+    const focus = !chosen && control && entities.byId.has(selectedEntity()) ? selectedEntity() : null;
+    const pick = (text, id) => el('button', { type: 'button', class: 'link-button', text, onclick: () => { control.value = id; apply(); control.closest('details')?.setAttribute('open', ''); control.focus(); } });
+    const text = chosen ? outsideEntityText(entities, chosen) : focus ? 'Esta lista mostra todas as entidades.' : null;
+    scopeLine.hidden = !text;
+    scopeLine.replaceChildren(...(text ? [el('p', { class: 'focus-note', 'data-testid': 'ledger-scope' }, [textSpan(text),
+      focus ? pick(`Ver só ${entityName(entities, focus)}`, focus) : control ? pick('Ver todas as entidades', '') : null].filter(Boolean))] : []));
+  }
+  // Filtro sem registro não é ausência de registro: a frase de "nada registrado" só vale sem filtro nenhum.
+  const nothing = (empty) => (!changed().length && !Object.keys(fixed).length ? emptyState(empty) : emptyState({ title: 'Nenhum registro com estes filtros', iconName: 'search', text: 'Pode haver registros fora deles.',
+    action: changed().length ? button('Limpar filtros', { size: 'sm', onClick: () => clear.click() }) : null }));
   // Aberto a partir de um contrato (?contrato= / filtro): o formulário já vem
   // com esse contrato selecionado, se ele estiver entre as opções permitidas.
   const preselect = (fields) => {
@@ -238,7 +254,7 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
         el('tbody', {}, data.rows.map((row) => el('tr', {}, [...row.cells.map((text, index) => quiet.has(index) ? null : cell(row, text, index)),
           el('td', { class: 'cell-action' }, row.action && manage ? el('a', { class: 'btn btn-secondary btn-sm', href: ctx.href(row.action.href), ...attrsForHref(row.action.href), 'aria-label': `${row.action.label}: ${[row.cells[0], row.note].filter(Boolean).join(', ')}`, text: row.action.label })
             : button(data.detail_label || 'Detalhe', { size: 'sm', onClick: () => detail(row.id) }))])))
-      ]))) : emptyState(data.empty);
+      ]))) : nothing(data.empty);
       origin?.update();
       const view = (c) => {
         const actions = manage ? (c.actions || []).map((form) => button(form.label, { size: 'sm', onClick: () => { open(form).catch(toastError); } })) : [];
@@ -287,8 +303,9 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
     } catch (e) { toastError(e); }
   }
   clear.hidden = !changed().length;
+  paintScope();
   const bar = el('div', { class: 'ledger-filters', role: 'group', 'aria-label': scope }, [el('div', { class: 'ledger-fields' }, [...main, clear]), more, found, embedded ? actions : null].filter(Boolean));
-  const root = el('div', { class: 'stack portfolio' }, [origin?.node, bar, result].filter(Boolean));
+  const root = el('div', { class: 'stack portfolio' }, [origin?.node, bar, scopeLine, result].filter(Boolean));
   await load();
   if (params.get('id')) {
     await detail(params.get('id'));

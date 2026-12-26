@@ -62,8 +62,15 @@ export function outsideFocus(ctx, entities, rows, { one, many, context = selecte
     el('button', { type: 'button', class: 'link-button', text: 'Ver todas as entidades', onclick: () => { focusOn(ALL); ctx.rerender(); } })]);
 }
 
+/** O que o recorte exato de uma empresa deixa de fora nas listas de registros: o nível do grupo e as unidades dela. `null` se não há nada a dizer. */
+export function outsideEntityText(entities, id) {
+  if (!entities.byId.has(id)) return null;
+  const outside = [entities.scope === 'group' ? 'no nível do grupo' : null, entities.rows.some((row) => row.parent_id === id) ? 'nas unidades desta empresa' : null].filter(Boolean);
+  return outside.length ? `Registros ${outside.join(' e ')} ficam fora deste recorte.` : null;
+}
+
 /** Guarda a entidade escolhida. O pedido do endereço deixa de valer: sem isto, recarregar voltaria à entidade do link. */
-function focusOn(value) {
+export function focusOn(value) {
   remember(value);
   const url = new URL(location.href);
   if (url.searchParams.has('entidade')) { url.searchParams.delete('entidade'); history.replaceState(null, '', url.pathname + url.search + url.hash); }
