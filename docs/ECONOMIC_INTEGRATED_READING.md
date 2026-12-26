@@ -148,7 +148,7 @@ Página `/finance/economic-impact.html`, item "Impacto econômico" em Portfólio
 - Recorte: entidade, data de corte (até hoje), choque em p.p., janela de dias úteis e feriados declarados. Feriado não declarado não é presumido.
 - Cada `calculation.status` e cada motivo de exposição ou de linha de base têm texto próprio (`lib/finance/economic-impact-copy.mjs`). Estado ausente nunca vira zero.
 - Premissas por exposição incompleta (`schedule_premises_missing`): formulário com início, prazo, sistema, feriados e fonte. A tela deixa explícito que são premissas declaradas pela empresa, não valor contratual. O envio recalcula com `premises`.
-- Folga de covenant só aparece quando a leitura recebe `covenant_premises`; a tela não as declara nesta versão.
+- Folga de covenant só aparece quando a leitura recebe `covenant_premises`; a tela não as declara. No lugar, o resultado de Juros leva o choque ao cenário combinado, com a cláusula e a fórmula que o texto registrado diz (`lib/finance/covenant-shock-step.mjs`); se a cláusula lê dívida, explica que o CDI não muda o índice.
 - Não está no sandbox legado `/demo` (`sandboxExcluded`).
 
 ### Origem das premissas por exposição

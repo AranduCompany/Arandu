@@ -13,6 +13,8 @@ import { gapText } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { investigationHref } from '../../../lib/finance/mission-state.mjs';
 import { suggestedTitle } from '../../../lib/finance/saved-scenarios.mjs';
 import { scenarioNextSteps } from '../../../lib/finance/scenario-next-steps.mjs';
+import { COMBINED_MAX_ALTERNATIVES } from '../../../lib/finance/economic-combined-scenario.mjs';
+import { shockLabel, shockText } from '../../../lib/finance/covenant-shock-step.mjs';
 import { expectationReason, expectationScenarios, surveyState } from '../../../lib/finance/market-expectation-copy.mjs';
 
 const SOURCE_SHOWN = 8;
@@ -268,6 +270,26 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
       wantsSurvey = survey;
       kindSelect.value = kind;
       paintForm();
+    },
+    /** Choques do CDI calculados em outra aba, prontos para chegar ao covenant. O que a pessoa já deixou aqui continua como está. */
+    bring({ shocks, title = null }) {
+      kindSelect.value = 'combined';
+      paintForm();
+      const at = (name) => formSlot.querySelector(`[name="${name}"]`), left = [];
+      for (const shock of shocks) {
+        const rows = Array.from({ length: COMBINED_MAX_ALTERNATIVES }, (_, i) => ({ shock: at(`alternatives.${i}.shock_pp`), label: at(`alternatives.${i}.label`), all: controlsIn(formSlot).filter((control) => control.name.startsWith(`alternatives.${i}.`)) }));
+        if (rows.some((row) => row.shock?.value.trim() === shock)) continue;
+        const free = rows.find((row) => row.shock && !hypotheses(row.all));
+        if (!free) { left.push(shock); continue; }
+        free.shock.value = shock; free.label.value = shockLabel(shock);
+      }
+      const clause = at('covenant.covenant_title');
+      if (clause && !clause.value && title) { clause.value = title; clause.dispatchEvent(new Event('change', { bubbles: true })); }
+      keep();
+      formSlot.prepend(el('div', { 'data-testid': 'scenario-brought' }, [callout(left.length ? 'warning' : 'info', left.length
+        ? `As ${COMBINED_MAX_ALTERNATIVES} alternativas já estavam preenchidas. Apague uma para levar ${left.map(shockText).join(' e ')} ao covenant.`
+        : `${shocks.length === 1 ? 'O choque do CDI veio' : 'Os choques do CDI vieram'} da outra aba. Complete o covenant abaixo e calcule.`)]));
+      ['covenant_title', 'form', 'ebitda_brl', 'denominator_brl', 'denominator_months'].map((name) => at(`covenant.${name}`)).find((control) => control && !control.value)?.focus();
     },
     /** O cenário guardado que a pessoa reabriu, em qualquer aba: guardar de novo pode continuar dele. */
     redo(saved) { redoing = saved.continued_by ? null : { id: saved.id, title: saved.title, version: saved.version, state: saved.state, kind: saved.form.kind, entity: saved.entity }; },

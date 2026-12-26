@@ -140,6 +140,23 @@ test('combinado: CDI do cenário chega ao covenant de juros pela mesma janela da
   assert.deepEqual(asked.summary.rows[1].cells.map((cell) => cell.status), ['within', 'partial'], 'juros do cenário fora da conta: não se afirma que está dentro');
 });
 
+test('fatores: cada cláusula diz a fórmula do texto dela; texto que não diz fica para a pessoa escolher', async () => {
+  const add = (id, title, metric, operator, unit = 'ratio') => {
+    h.state.obligations.push({ id, organization_id: h.ORG, legal_entity_id: h.ENT, contract_id: h.CONTRACT, title, kind: 'financial_covenant', status: 'active' });
+    h.state.covenants.push({ obligation_id: id, metric, operator, threshold: '2.0000', unit, currency: null });
+  };
+  h.state.obligations = []; h.state.covenants = [];
+  const clauses = async () => (await call('GET', 'economic-scenarios')).factors.clauses;
+  assert.deepEqual(await clauses(), []);
+  add('00000000-0000-4000-8000-0000000000c7', 'Cobertura de juros', 'EBITDA / Despesa financeira', 'ge');
+  add('00000000-0000-4000-8000-0000000000c8', 'Alavancagem', 'Dívida líquida / EBITDA', 'le');
+  add('00000000-0000-4000-8000-0000000000c9', 'Liquidez corrente', 'Ativo circulante / Passivo circulante', 'ge');
+  assert.deepEqual(await clauses(), [{ title: 'Cobertura de juros', form: 'ebitda_over_denominator', factor: 'cdi' }, { title: 'Alavancagem', form: 'denominator_over_ebitda', factor: 'fx' }, { title: 'Liquidez corrente', form: null, factor: null }]);
+  // O mesmo nome em duas cláusulas diferentes: não se escolhe uma.
+  add('00000000-0000-4000-8000-0000000000ca', 'Alavancagem', 'EBITDA / Despesa financeira', 'ge');
+  assert.deepEqual((await clauses())[1], { title: 'Alavancagem', form: null, factor: null });
+});
+
 const OTHER = '00000000-0000-4000-8000-0000000000e2', THIRD = '00000000-0000-4000-8000-0000000000e3';
 const usd = (id, entity, balance) => {
   h.state.facilities.push({ id, organization_id: h.ORG, legal_entity_id: entity, contract_id: null, provider_id: h.PROVIDER_A, kind: 'term_loan', currency: 'USD', indexer: 'pre', approved_limit: '9000000.00', maturity_on: '2030-06-30', status: 'active', name: `Dólar ${id.slice(-2)}`, schedule_version: 1 });

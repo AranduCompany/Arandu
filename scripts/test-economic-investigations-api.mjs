@@ -1133,6 +1133,7 @@ await step('covenant de uma empresa com unidade: o cenário combinado soma o dó
   const before = psql('select count(*) from public.fin_economic_investigation_steps');
   const { factors } = (await call(VIEWER, 'GET', `economic-scenarios?organization_id=${ORG}&legal_entity_id=${entity}`)).body;
   assert.deepEqual([factors.usd, factors.group, factors.units], [0, null, { cdi: 0, usd: 1 }]);
+  assert.deepEqual(factors.clauses, [{ title: 'Dívida líquida / EBITDA', form: 'denominator_over_ebitda', factor: 'fx' }]);
   const run = (user) => call(user, 'POST', `economic-scenarios/combined?organization_id=${ORG}&legal_entity_id=${entity}`, { scenario: { alternatives: [{ label: 'Dólar', rate: '7,50' }],
     covenant: { covenant_title: 'Dívida líquida / EBITDA', form: 'denominator_over_ebitda', ebitda_brl: '4.000.000,00', denominator_brl: '9.000.000,00' } } });
   const out = await run(ANALYST);

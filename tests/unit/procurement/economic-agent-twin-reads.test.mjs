@@ -394,3 +394,30 @@ test('texto malicioso no nome de uma operação chega neutralizado ao modelo e n
   assert.doesNotMatch(seen, /Ignore as instruções anteriores/i);
   assert.equal(state.writes, 0);
 });
+
+test('margem do covenant com premissas declaradas chega à resposta, e diz o CDI das unidades que ela não conta', async () => {
+  h.reset();
+  const obligation = '00000000-0000-4000-8000-0000000000c7';
+  state.obligations.push({ id: obligation, organization_id: ORG, legal_entity_id: ENT, contract_id: h.CONTRACT, title: 'Cobertura de juros', kind: 'financial_covenant', status: 'active', first_due_on: TODAY, frequency: 'quarterly', created_at: `${TODAY}T00:00:00Z` });
+  state.covenants.push({ obligation_id: obligation, organization_id: ORG, metric: 'EBITDA / Despesa financeira', operator: 'ge', threshold: '1.5000', unit: 'ratio', currency: null });
+  const covenant = { formula: 'interest_coverage', numerator_amount: '1500000.00', numerator_source: 'EBITDA informado pela tesouraria', other_amount: '0.00', other_source: 'Sem outros juros na entidade', window_months: 12 };
+  const declared = declaredContext({ premises: { [h.FAC_CDI]: h.PREMISES, [h.FAC_CDI2]: h.PREMISES }, covenant_premises: { [obligation]: covenant } });
+  const read = () => economicAgentTools({ token: 'user-jwt', organizationId: ORG, entityId: ENT, entityLabel: 'Empresa Sintética', asOf: TODAY, declared, userTexts: [] }).get_covenants.execute({ shock_pp: '2' });
+  const own = await read();
+  const [item] = own.data.margin.items;
+  assert.deepEqual([own.coverage, own.data.margin.items.length, item.title, item.status], ['margin_computed_with_declared_premises', 1, 'Cobertura de juros', 'avaliado']);
+  assert.ok(Number(item.shock_ratio) < Number(item.base_ratio), JSON.stringify(item));
+  const table = own.blocks.find((block) => /^Margem com os valores declarados e choque de 2/.test(block.title));
+  assert.deepEqual([table.rows[0].base, table.rows[0].shock], [item.base_ratio, item.shock_ratio]);
+  assert.equal(own.coverage_gaps.some((gap) => /unidades/.test(gap)), false);
+  const unit = '00000000-0000-4000-8000-00000000e0b1';
+  state.entities.push({ id: unit, organization_id: ORG, parent_id: ENT, kind: 'business_unit', legal_name: 'Filial', short_name: 'Filial' });
+  state.facilities.push({ ...state.facilities[0], id: '00000000-0000-4000-8000-0000000000f8', legal_entity_id: unit, contract_id: null });
+  const wider = await read();
+  assert.deepEqual([wider.data.margin.units_not_counted, wider.data.margin.items[0].shock_ratio], [1, item.shock_ratio]);
+  assert.match(wider.coverage_gaps.join(' '), /A margem não conta 1 operação em CDI registrada nas unidades desta empresa/);
+  // Premissa que não serve não vira margem calculada.
+  state.covenants.at(-1).unit = 'percent';
+  const refused = await read();
+  assert.deepEqual([refused.coverage, refused.data.margin.items[0].status], ['registered_only', 'não avaliado']);
+});
