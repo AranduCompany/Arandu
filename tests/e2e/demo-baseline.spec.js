@@ -202,7 +202,7 @@ test('pós-contrato: implantação → covenants → performance → spend → q
   for (const text of ['Waiver vigente', 'folga de 0,4x', '0,2x fora do limite']) await expect(page.locator('#view')).toContainText(text);
   await expect(page.locator('#view')).toContainText(/Aguardando dados|Prazo próximo/);
   await expect(page.locator('#view')).toContainText('Dados ausentes ≠ conformidade');
-  await page.getByRole('link', { name: 'Dívida líquida / EBITDA' }).click();
+  await page.getByRole('link', { name: 'Dívida líquida / EBITDA', exact: true }).click();
   await expect(page.getByRole('dialog')).toContainText('Conforme após revisão');
   await page.keyboard.press('Escape');
 
