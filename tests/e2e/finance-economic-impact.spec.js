@@ -1917,6 +1917,82 @@ test('alternativas: cenário guardado volta ao formulário na aba certa, sem cal
   await expect(page.getByTestId('alternatives-result').getByRole('row',{name:/Valor presente/})).toContainText('Descontado a 13% a.a.');
 });
 
+// ARA-51: o que a pessoa digitou nos estudos fica nesta aba do navegador, por empresa, enquanto ela vai completar um registro.
+const ENT_B='00000000-0000-4000-8000-0000000000ee';
+const twoCompanies=(page)=>page.route('**/api/finance/entities?**',route=>route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,rows:[{id:ENT,name:'Entidade Teste 1',legal_name:'Entidade Teste 1 Ltda',status:'active'},{id:ENT_B,name:'Entidade Teste 2',legal_name:'Entidade Teste 2 Ltda',status:'active'}],scope:'group',can_admin:true,base_currency:'BRL'})}));
+
+test('alternativas: sair para completar um dado e voltar não perde as condições; cada empresa tem as suas',async({page},info)=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  await alternativesSetup(page,{covenants:limitRows,operations:[...operationRows,ipcaRow]});await twoCompanies(page);
+  const url=`/finance/economic-impact.html?entidade=${ENT}`,panel=page.getByRole('tabpanel',{name:'Alternativas'}),note=page.getByTestId('alternatives-memory');
+  const first=panel.getByRole('group',{name:'Alternativa 1'}),second=panel.getByRole('group',{name:'Alternativa 2'});
+  await page.goto(`${url}#alternativas`);
+  await expect(panel.getByLabel('Operação')).toHaveValue(FAC);
+  await expect(note).toHaveCount(0);
+  await first.getByLabel('Amortizar agora (R$)').fill('500.000,00');await first.getByLabel(/Custo da mudança/).fill('0');
+  await panel.getByRole('button',{name:'Adicionar alternativa'}).click();
+  await second.getByLabel('Taxa',{exact:true}).selectOption('spread');await second.getByLabel('Spread sobre o CDI (% a.a.)').fill('1,8');
+  await panel.getByText('CDI e valor presente (opcional)').click();await panel.getByLabel(/CDI até o fim/).fill('12,5');
+  await panel.getByText('Covenant (opcional)').click();await panel.getByLabel('Cláusula').selectOption('Alavancagem máxima');await panel.getByLabel('EBITDA (R$)').fill('2.000.000,00');
+  await page.goto('/finance/portfolio.html');await page.goto(`${url}#alternativas`);
+  await expect(note).toContainText('Condições que você deixou aqui, nesta aba do navegador.');
+  await expect(note).not.toContainText('Foram escritas para');
+  await expect(first.getByLabel('Amortizar agora (R$)')).toHaveValue('500.000,00');
+  await expect(second.getByLabel('Spread sobre o CDI (% a.a.)')).toHaveValue('1,8');
+  await expect(panel.getByLabel(/CDI até o fim/)).toHaveValue('12,5');
+  await expect(panel.getByLabel('Cláusula')).toHaveValue('Alavancagem máxima');
+  await expect(panel.getByLabel('EBITDA (R$)')).toHaveValue('2.000.000,00');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
+  if(process.env.SHOTS)await panel.screenshot({path:`${process.env.SHOTS}/alternativas-memoria-${info.project.name}.png`});
+  // Outra empresa começa limpa; voltar traz as da primeira.
+  await page.getByLabel('Entidade').first().selectOption(ENT_B);
+  await expect(first.getByLabel('Amortizar agora (R$)')).toHaveValue('');await expect(second).toHaveCount(0);
+  await expect(panel.getByLabel('Cláusula')).toHaveValue('');await expect(panel.getByLabel('EBITDA (R$)')).toBeHidden();await expect(note).toHaveCount(0);
+  await page.getByLabel('Entidade').first().selectOption(ENT);
+  await expect(first.getByLabel('Amortizar agora (R$)')).toHaveValue('500.000,00');
+  await expect(panel.getByLabel('EBITDA (R$)')).toHaveValue('2.000.000,00');
+  // Link para outra operação: as condições vão junto, menos a taxa do índice que ela não usa, e a tela diz de onde vieram.
+  await page.goto('about:blank');await page.goto(`${url}&operacao=${FAC_IPCA}#alternativas`);
+  await expect(panel.getByLabel('Operação')).toHaveValue(FAC_IPCA);
+  await expect(note).toContainText('Foram escritas para “Capital de giro CDI”.');
+  await expect(first.getByLabel('Amortizar agora (R$)')).toHaveValue('500.000,00');
+  await expect(second.getByLabel('Taxa',{exact:true})).toHaveValue('');
+  await note.getByRole('button',{name:'Começar do zero'}).click();
+  await expect(note).toHaveCount(0);await expect(first.getByLabel('Amortizar agora (R$)')).toHaveValue('');await expect(second).toHaveCount(0);
+  expect(await page.evaluate(()=>sessionStorage.getItem('arandu-alternativas'))).toBe('{}');
+});
+
+test('cenário combinado: hipóteses voltam depois de outra tela ou de outro tipo; o EBITDA de uma empresa não vai para outra',async({page},info)=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  const calls=await factorSetup(page,{answer:combinedAnswer,factors:allFactors});await twoCompanies(page);
+  const url=`/finance/economic-impact.html?entidade=${ENT}&cenario=combined`,form=page.getByRole('form',{name:'Cenário: Cenário combinado'}),note=page.getByTestId('scenario-memory');
+  const at=(name)=>form.locator(`[name="${name}"]`),kind=page.locator('[name=scenario_kind]'),entity=page.getByLabel('Entidade').first();
+  await page.goto(url);
+  await expect(at('covenant.covenant_title').locator('option')).not.toHaveCount(0);
+  await expect(note).toHaveCount(0);
+  await at('alternatives.0.label').fill('Aperto');await at('alternatives.0.shock_pp').fill('2');await at('alternatives.0.rate').fill('6,20');
+  const clause=await at('covenant.covenant_title').locator('option').nth(1).getAttribute('value');
+  await at('covenant.covenant_title').selectOption(clause);await at('covenant.ebitda_brl').fill('10.000.000,00');
+  await page.goto('/finance/covenants.html');await page.goto(url);
+  await expect(note).toHaveText(/Hipóteses que você deixou aqui, nesta aba do navegador\.\s*Começar do zero/);
+  await expect(at('alternatives.0.label')).toHaveValue('Aperto');await expect(at('alternatives.0.shock_pp')).toHaveValue('2');
+  await expect(at('covenant.covenant_title')).toHaveValue(clause);await expect(at('covenant.ebitda_brl')).toHaveValue('10.000.000,00');
+  expect(calls,'voltar não calcula sozinho').toHaveLength(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
+  if(process.env.SHOTS)await page.locator('[role=tabpanel]:visible').first().screenshot({path:`${process.env.SHOTS}/cenario-memoria-${info.project.name}.png`});
+  await kind.selectOption('fx');await expect(form).toHaveCount(0);await expect(note).toHaveCount(0);
+  await kind.selectOption('combined');await expect(at('alternatives.0.rate')).toHaveValue('6,20');
+  // Mexer aqui e trocar de empresa: juros e dólar continuam valendo; EBITDA e cláusula são da outra.
+  await at('alternatives.0.shock_pp').fill('3');await entity.selectOption(ENT_B);
+  await expect(at('covenant.ebitda_brl')).toHaveValue('');await expect(at('covenant.covenant_title')).toHaveValue('');
+  await expect(at('alternatives.0.shock_pp')).toHaveValue('3');await expect(note).toHaveCount(0);
+  await entity.selectOption(ENT);
+  await expect(at('covenant.ebitda_brl')).toHaveValue('10.000.000,00');await expect(at('covenant.covenant_title')).toHaveValue(clause);
+  await page.goto('about:blank');await page.goto(url);
+  await note.getByRole('button',{name:'Começar do zero'}).click();
+  await expect(note).toHaveCount(0);await expect(at('alternatives.0.shock_pp')).toHaveValue('');await expect(at('alternatives.0.label')).toHaveValue('Alternativa 1');
+});
+
 test('rastreia o impacto do CDI até operação, versão e contrato sem nova simulação', async ({ page }) => {
   const posts = await setup(page, { responder: () => ({ ...calculated, operation_names: { [FAC]: 'Capital de giro Banco Atlas' } }) });
   await openImpact(page);
