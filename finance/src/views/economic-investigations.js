@@ -194,7 +194,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
   async function transition(action) {
     const info = detail.investigation;
     if (action === 'cancel') {
-      const reason = await promptDialog({ title: 'Cancelar investigação', description: 'O registro continua guardado, mas ela deixa de aceitar etapas.', label: 'Motivo', minLength: 3, confirmLabel: 'Cancelar investigação', tone: 'danger' });
+      const reason = await promptDialog({ title: 'Cancelar investigação', keep: `investigacao:${info.id}`, description: 'O registro continua guardado, mas ela deixa de aceitar etapas.', label: 'Motivo', minLength: 3, confirmLabel: 'Cancelar investigação', tone: 'danger' });
       if (!reason) return;
       await write('transition', { version: info.version, action, reason }, 'Investigação cancelada.');
       return;

@@ -43,7 +43,7 @@ export function approvalCard(ctx, request, rfq, { onChange, compact = false } = 
   if (mine && !request.stale) node.append(el('div', { class: 'approval-cta' }, [el('p', { class: 'approval-your-turn' }, [icon('clock', { size: 14 }), textSpan(request.policy_snapshot ? 'Você é aprovador(a) de uma etapa ativa.' : 'Sua decisão é a próxima etapa.')]), approvalActions(ctx, request, { onDone: onChange })]));
   if (request.status === 'pending' && request.policy_snapshot && ctx.can?.('create_rfq')) {
     node.append(el('div', { class: 'row-actions' }, button('Substituir este pedido', { variant: 'ghost', size: 'sm', iconName: 'edit', onClick: async () => {
-      const reason = await promptDialog({ title: 'Substituir o pedido?', description: 'O pedido atual é encerrado como substituído (por exemplo, para reavaliar sob a versão nova da política). Nada muda sozinho: depois você pede uma nova aprovação.', label: 'Motivo', minLength: 3, confirmLabel: 'Substituir', tone: 'danger' });
+      const reason = await promptDialog({ title: 'Substituir o pedido?', keep: `substituir:${request.id}`, description: 'O pedido atual é encerrado como substituído (por exemplo, para reavaliar sob a versão nova da política). Nada muda sozinho: depois você pede uma nova aprovação.', label: 'Motivo', minLength: 3, confirmLabel: 'Substituir', tone: 'danger' });
       if (reason === null) return;
       try { await ctx.send('approvals/supersede', { request_id: request.id, reason }); toast('Pedido substituído. Solicite uma nova aprovação.'); onChange?.(); }
       catch (error) { toastError(error); }

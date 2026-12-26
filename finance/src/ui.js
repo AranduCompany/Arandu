@@ -333,11 +333,19 @@ export function confirmDialog({ title, description = null, body = null, confirmL
 export const discardDialog = ({ title = 'Descartar o que foi preenchido?', description = 'O que você preencheu e ainda não gravou será perdido.' } = {}) =>
   confirmDialog({ title, description, confirmLabel: 'Descartar', cancelLabel: 'Continuar preenchendo', tone: 'danger' });
 
-/** Pede um texto (ex.: motivo de rejeição) com validação inline. Texto escrito não some ao fechar: pergunta antes. */
-export function promptDialog({ title, description = null, label, minLength = 0, confirmLabel = 'Confirmar', tone = 'primary', placeholder = '', initial = '' }) {
+// Texto já confirmado, por registro, enquanto a página está aberta: se o envio falhar, a próxima tentativa começa com ele.
+const sentTexts = new Map();
+/** Pede um texto (ex.: motivo de rejeição) com validação inline. Texto escrito não some ao fechar: pergunta antes. `keep`: o registro a que o texto se refere. */
+export function promptDialog({ title, description = null, label, minLength = 0, confirmLabel = 'Confirmar', tone = 'primary', placeholder = '', keep = null }) {
   return new Promise((resolve) => {
+    const initial = sentTexts.get(keep) ?? '';
     const opener = document.activeElement;
-    const dialog = baseDialog({ title, description, mayClose: () => [initial, ''].includes(input.value.trim()) || discardDialog() });
+    const dialog = baseDialog({ title, description, mayClose: async () => {
+      if ([initial, ''].includes(input.value.trim())) return true;
+      const discard = await discardDialog();
+      if (discard) sentTexts.delete(keep);
+      return discard;
+    } });
     const form = el('form', { method: 'dialog', class: 'dialog-body', novalidate: true });
     const input = el('textarea', { id: 'dialog-input', rows: '4', maxlength: '2000', placeholder, text: initial, 'aria-describedby': 'dialog-error' });
     const error = el('p', { id: 'dialog-error', class: 'field-error', hidden: true });
@@ -356,6 +364,7 @@ export function promptDialog({ title, description = null, label, minLength = 0, 
         return;
       }
       value = input.value.trim();
+      if (keep) sentTexts.set(keep, value);
       dialog.close('ok');
     });
     dialog.append(form);

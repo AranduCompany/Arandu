@@ -547,7 +547,7 @@ function exceptionList(ctx, request, { onChange }) {
 }
 
 async function decideException(ctx, item, decision, onChange) {
-  const comment = await promptDialog({ title: decision === 'approved' ? 'Aprovar a exceção' : 'Rejeitar a exceção', description: 'A decisão fica registrada com seu nome, data e motivo.', label: 'Motivo da decisão', minLength: 3,
+  const comment = await promptDialog({ title: decision === 'approved' ? 'Aprovar a exceção' : 'Rejeitar a exceção', keep: `excecao:${item.id}`, description: 'A decisão fica registrada com seu nome, data e motivo.', label: 'Motivo da decisão', minLength: 3,
     confirmLabel: decision === 'approved' ? 'Aprovar exceção' : 'Rejeitar exceção', tone: decision === 'approved' ? 'primary' : 'danger' });
   if (comment === null) return;
   try {
