@@ -17,8 +17,8 @@ const ABSENT = { cdi: 'juros (nenhuma operação em CDI)', ipca: 'inflação (ne
 /** @param {object|null} factors o que está registrado; null = ainda não consultado (mostra todos os fatores). */
 export function combinedForm(factors) {
   const has = (key) => { const value = factors?.[key]; return value === null || value === undefined ? true : Array.isArray(value) ? value.length > 0 : value > 0; };
-  // Fator que só as outras empresas têm: entra no formulário por causa do covenant do grupo.
-  const elsewhere = (key) => !has(key) && factors?.group?.[key] > 0;
+  // Fator que só as outras empresas ou as unidades desta têm: entra no formulário por causa do covenant que as soma.
+  const elsewhere = (key) => !has(key) && (factors?.group?.[key] > 0 || factors?.units?.[key] > 0);
   const asked = (key) => has(key) || elsewhere(key);
   const controls = {};
   const add = (name, label, control, extra = {}) => { controls[name] = control; return field({ label, control, optionalLabel: false, ...extra }); };
@@ -48,9 +48,11 @@ export function combinedForm(factors) {
     add('covenant.denominator_brl', 'Denominador declarado (R$)', input('covenant.denominator_brl')),
     add('covenant.denominator_months', 'Período da despesa', select('covenant.denominator_months', Object.entries(COVERAGE_PERIODS)), { hint: 'Só para covenant de juros. Leva o CDI do cenário ao índice.' })]) : null;
   const left = Object.keys(ABSENT).filter((key) => !asked(key));
-  const borrowed = ['cdi', 'usd'].filter(elsewhere).map((key) => ({ cdi: 'em CDI', usd: 'em dólar' })[key]).join(' nem ');
+  const lent = ['cdi', 'usd'].filter(elsewhere), borrowed = lent.map((key) => ({ cdi: 'em CDI', usd: 'em dólar' })[key]).join(' nem ');
+  const from = (who) => lent.some((key) => factors[who]?.[key] > 0);
+  const lender = [from('units') ? 'no covenant da empresa, que soma as unidades dela' : null, from('group') ? 'no covenant do grupo, que soma as outras empresas' : null].filter(Boolean).join(', e ');
   return {
-    nodes: [base, borrowed ? el('p', { class: 'muted impact-wide', text: `Esta empresa não tem operação ${borrowed}. O campo entra só no covenant do grupo, que soma as outras empresas.` }) : null, ...alternatives, covenant, left.length ? el('p', { class: 'muted impact-wide', text: `Fora deste cenário, por falta de registro: ${left.map((key) => ABSENT[key]).join('; ')}.` }) : null].filter(Boolean),
+    nodes: [base, borrowed ? el('p', { class: 'muted impact-wide', text: `Esta empresa não tem operação ${borrowed}. O campo entra só ${lender}.` }) : null, ...alternatives, covenant, left.length ? el('p', { class: 'muted impact-wide', text: `Fora deste cenário, por falta de registro: ${left.map((key) => ABSENT[key]).join('; ')}.` }) : null].filter(Boolean),
     /** { args } para a rota combinada ou { errors } em texto. */
     read() {
       const scenario = { alternatives: Array.from({ length: COMBINED_MAX_ALTERNATIVES }, () => ({})) };
@@ -94,7 +96,7 @@ export function scenarioCell(cell) {
 
 const outside = (count) => `${count} ${count === 1 ? 'operação ficou' : 'operações ficaram'} fora`;
 
-/** De onde vem a variação somada no covenant do grupo, empresa por empresa. */
+/** De onde vem a variação somada no covenant do grupo ou de uma empresa com unidades, uma a uma. */
 function companyTable(row, scenarios) {
   const heads = scenarios.slice(1).map((label) => `${label} (variação)`);
   const title = row.denominator_kind === 'debt' ? 'Variação da dívida por empresa' : 'Variação da despesa por empresa';

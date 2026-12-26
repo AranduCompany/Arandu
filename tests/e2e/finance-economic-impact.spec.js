@@ -637,13 +637,39 @@ test('cenário combinado: covenant do grupo soma as outras empresas, mesmo a par
   if(process.env.SHOTS)await out.screenshot({path:`${process.env.SHOTS}/covenant-grupo-${info.project.name}.png`});
 });
 
+test('cenário combinado: covenant da empresa soma as unidades dela, e o dólar aparece mesmo quando só a unidade tem',async({page},info)=>{
+  const unit='0000000e-0000-4000-8000-000000000003';
+  const all={id:'covenant_all',unit:'ratio',title:'Dívida líquida / EBITDA',operator:'le',threshold:'2.5000',denominator_kind:'debt',window:null,partial:0,group:false,left_out:[],methodology:'covenant-scenario-factors-v1',unassigned:0,reach:'units',
+    companies:[{id:unit,name:'Empresa Um › Campinas',added:['0.00','9600000.00'],partial:0}],
+    cells:[cell('ratio','2.2857',{denominator:'96000000.00',denominator_kind:'debt',added:'0.00',status:'within'}),cell('ratio','2.5143',{denominator:'105600000.00',denominator_kind:'debt',added:'9600000.00',status:'beyond'})]};
+  const refused={step:'fx',tool:'compare_fx_scenarios',args:{scenarios:[{label:'Dólar',rate:'6,00'}]},status:'not_calculated',reason:'no_fx_exposure',coverage:'none_registered',coverage_gaps:[],blocks:[],sources:[]};
+  await factorSetup(page,{answer:{...combinedAnswer,steps:[refused],summary:{scenarios:['Base','Dólar'],notes:['units_not_saved'],rows:[all]}},factors:{cdi:0,ipca:0,usd:0,covenants:['Dívida líquida / EBITDA'],group:null,units:{cdi:0,usd:1}}});
+  await openImpact(page);
+  await openTab(page,'Vários fatores');
+  const form=page.getByRole('form',{name:'Cenário: Cenário combinado'});
+  await expect(form).toContainText('Esta empresa não tem operação em dólar. O campo entra só no covenant da empresa, que soma as unidades dela.');
+  await form.locator('[name="alternatives.0.label"]').fill('Dólar');await form.locator('[name="alternatives.0.rate"]').fill('6,00');
+  await form.getByLabel('Covenant').selectOption('Dívida líquida / EBITDA');
+  await form.getByLabel('Fórmula').selectOption('denominator_over_ebitda');
+  await form.locator('[name="covenant.ebitda_brl"]').fill('42.000.000,00');await form.locator('[name="covenant.denominator_brl"]').fill('96.000.000,00');
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  const out=page.getByTestId('scenario-result');
+  await expect(out.getByRole('row',{name:/com todos os fatores/})).toContainText('somadas as unidades desta empresa. Supõe que a dívida declarada inclui essas operações');
+  await expect(out).toContainText('O índice soma as operações das unidades desta empresa. Ao guardar, ele volta a contar só as da própria empresa e diz que as das unidades ficaram fora.');
+  await out.getByText('variação da dívida por empresa').click();
+  await expect(out.getByRole('table',{name:'Variação da dívida por empresa'}).getByRole('row',{name:/Empresa Um › Campinas/})).toContainText(/\+R\$\s9\.600\.000,00/);
+  expect(await out.innerText()).not.toMatch(UUID);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
+  if(process.env.SHOTS)await out.screenshot({path:`${process.env.SHOTS}/covenant-unidade-${info.project.name}.png`});
+});
+
 test('cenário combinado: covenant de juros recebe o CDI do cenário, pede o período e diz o que ficou fora',async({page},info)=>{
   const covenant={title:'Cobertura de juros',operator:'ge',threshold:'2.0000'};
   const all={id:'covenant_all',unit:'ratio',...covenant,denominator_kind:'interest',window:{months:12,through:'2027-06-30'},partial:1,group:false,left_out:['fx'],methodology:'covenant-scenario-factors-v1',
     cells:[cell('ratio','2.5000',{denominator:'4000000.00',denominator_kind:'interest',added:'0.00',status:'within'}),cell('ratio','2.2727',{denominator:'4400000.00',denominator_kind:'interest',added:'400000.00',status:'partial'})]};
   const answer=body=>({...combinedAnswer,steps:[],summary:body.scenario.covenant.denominator_months
     ?{scenarios:['Base','Alta'],rows:[all]}
-    :{scenarios:['Base','Alta'],notes:['period_missing'],rows:[{id:'covenant',unit:'ratio',...covenant,cells:[cell('ratio','2.5000',{status:'within'}),cell('ratio','2.5000',{status:'within'})]}]}});
+    :{scenarios:['Base','Alta'],notes:['period_missing'],rows:[{id:'covenant',unit:'ratio',...covenant,cells:[cell('ratio','2.5000',{status:'within'}),cell('ratio','2.5000',{status:'partial'})]}]}});
   const calls=await factorSetup(page,{answer,factors:{...allFactors,covenants:['Cobertura de juros']}});
   await openImpact(page);
   await openTab(page,'Vários fatores');
@@ -658,6 +684,7 @@ test('cenário combinado: covenant de juros recebe o CDI do cenário, pede o per
   await form.getByRole('button',{name:'Calcular cenário'}).click();
   const out=page.getByTestId('scenario-result');
   await expect(out).toContainText('escolha o período da despesa declarada');
+  await expect(out.getByRole('row',{name:/Cobertura de juros/})).toContainText(/Dentro do limite.*Conta parcial/s);
   await form.getByLabel('Período da despesa').selectOption('12');
   await form.getByRole('button',{name:'Calcular cenário'}).click();
   const row=out.getByRole('row',{name:/Cobertura de juros, com todos os fatores/});
@@ -1421,10 +1448,10 @@ test('liquidez: premissa mudada durante o cálculo recalcula na hora e a respost
   await form.getByRole('button',{name:'Calcular o saldo'}).click();
   await expect.poll(()=>sent).toEqual(['2026-08-10','2026-09-10']);
   await expect(page.getByTestId('liquidity-result')).not.toHaveAttribute('aria-busy','true');
-  // Marca o resultado novo: a resposta velha trocaria o cartão. O HTML não serve: o gráfico se redesenha na largura real e abre o
-  // balão se ficar debaixo do ponteiro, sem que a resposta velha tenha chegado.
+  // Marca o resultado novo: a resposta velha trocaria o cartão. O HTML não serve: o gráfico se redesenha na largura real, com
+  // outros rótulos no eixo, e abre o balão se ficar debaixo do ponteiro, sem que a resposta velha tenha chegado.
   const result=page.getByTestId('liquidity-result'),card=result.locator('.liq-card').first();
-  const settledText=()=>result.evaluate(node=>{const copy=node.cloneNode(true);for(const tip of copy.querySelectorAll('.eco-tip'))tip.remove();return copy.textContent;});
+  const settledText=()=>result.evaluate(node=>{const copy=node.cloneNode(true);for(const tip of copy.querySelectorAll('.eco-tip, .eco-axis'))tip.remove();return copy.textContent;});
   await card.evaluate(node=>{node.dataset.shown='second';});
   const shown=await settledText();
   const late=page.waitForResponse(response=>response.url().includes('/economic-scenarios/compare')&&response.request().postDataJSON().args.funding.received_on==='2026-08-10');

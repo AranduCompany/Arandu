@@ -137,6 +137,7 @@ test('combinado: CDI do cenário chega ao covenant de juros pela mesma janela da
   assert.equal(high.value, (10000000 / Number(high.denominator)).toFixed(4));
   const asked = await combined({ covenant, alternatives }, PREMISES);
   assert.deepEqual([asked.summary.notes, asked.summary.rows.map((r) => r.id)], [['period_missing'], ['service_cdi', 'covenant']]);
+  assert.deepEqual(asked.summary.rows[1].cells.map((cell) => cell.status), ['within', 'partial'], 'juros do cenário fora da conta: não se afirma que está dentro');
 });
 
 const OTHER = '00000000-0000-4000-8000-0000000000e2', THIRD = '00000000-0000-4000-8000-0000000000e3';
@@ -173,6 +174,24 @@ test('combinado: empresa sem dólar também enxerga o efeito no covenant do grup
   assert.deepEqual([factors.usd, factors.group], [0, { cdi: 0, usd: 1 }]);
   h.state.obligations.at(-1).legal_entity_id = h.ENT;
   assert.equal((await call('GET', 'economic-scenarios')).factors.group, null, 'covenant só desta empresa não olha as outras');
+});
+
+test('combinado: covenant da empresa soma o dólar das unidades dela, e só delas; empresa sem unidade segue com a conta própria', async () => {
+  inGroup(); h.state.obligations.at(-1).legal_entity_id = h.ENT;
+  usd('00000000-0000-4000-8000-0000000000b1', OTHER, '7000000.00');
+  const row = async () => (await combined(dollar)).summary.rows.find((r) => r.id === 'covenant_all');
+  // A Delta é outra empresa: a dívida dela não é desta cláusula.
+  assert.deepEqual([(await row()).companies, (await row()).cells[1].value], [undefined, '2.6000']);
+  Object.assign(h.state.entities.find((e) => e.id === OTHER), { kind: 'business_unit', parent_id: h.ENT });
+  const out = await combined(dollar), all = out.summary.rows.find((r) => r.id === 'covenant_all');
+  assert.deepEqual(all.cells.map((c) => [c.value, c.denominator, c.status]), [['2.5000', '25000000.00', 'within'], ['3.3000', '33000000.00', 'beyond']]);
+  assert.deepEqual([all.reach, all.partial, all.unassigned, all.companies.map((c) => [c.name, c.added[1]])], ['units', 0, 0, [['Empresa Sintética', '1000000.00'], ['Empresa Sintética › Delta', '7000000.00']]]);
+  assert.deepEqual([out.summary.notes, h.state.writes], [['units_not_saved'], 0]);
+  // Só a unidade tem dólar: o formulário precisa pedir o dólar, e o covenant da empresa se move.
+  h.state.facilities = h.state.facilities.filter((f) => f.id !== FAC_USD);
+  const { factors } = await call('GET', 'economic-scenarios');
+  assert.deepEqual([factors.usd, factors.group, factors.units], [0, null, { cdi: 0, usd: 1 }]);
+  assert.deepEqual((await row()).cells.map((c) => c.value), ['2.5000', '3.2000']);
 });
 
 test('combinado: no grupo, operação sem saldo ou sem empresa fica fora e a conta continua parcial', async () => {
