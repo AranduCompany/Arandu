@@ -30,6 +30,14 @@ test('operação em CDI sem termos: o passo de termos aponta para o Twin da enti
   assert.equal(steps[1].path, `/finance/twin.html?entidade=${ENT}#cdi`);
 });
 
+test('operação em IPCA sem termos: o passo é o do IPCA, sem passo nem monitor de CDI', () => {
+  const of = (calculable, total) => economicFirstSteps({ entity: ENT, twin: { ...twin([{ classification: 'outside_di' }], 0, 0), ipca: { coverage: { calculable, total } } }, investigations: [{}], briefing: { monitor: { enabled: false } } });
+  assert.deepEqual(of(0, 1).map((s) => [s.key, s.state]), [['facility', 'done'], ['calculable_ipca', 'todo'], ['investigation', 'done']]);
+  assert.equal(economicFirstStepsProgress(of(0, 1)).next.path, `/finance/twin.html?entidade=${ENT}#cdi`);
+  assert.equal(economicFirstStepsProgress(of(1, 2)).complete, true);
+  assert.deepEqual(of(0, 0).map((s) => s.key), ['facility', 'investigation'], 'só prefixado: nenhum passo de índice');
+});
+
 test('operação fora do recorte não conta como registrada', () => {
   const steps = economicFirstSteps({ entity: ENT, twin: twin([{ classification: 'out_of_scope' }], 0, 0), investigations: [{}], briefing: null });
   assert.equal(steps.find((s) => s.key === 'facility').state, 'todo');

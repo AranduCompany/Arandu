@@ -3,7 +3,7 @@
 import { recordAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, formatDate, icon, moneyIn, plural, textSpan } from '../core.js';
 import { linkButton, mutedText, skeleton } from '../ui.js';
-import { CHANGE_DAYS, COMMITMENT_DAYS, debtSnapshot, recentChanges, upcomingCommitments } from '../../../lib/finance/central-brief.mjs';
+import { CHANGE_DAYS, COMMITMENT_DAYS, cdiRows, debtSnapshot, recentChanges, upcomingCommitments } from '../../../lib/finance/central-brief.mjs';
 import { materialEventSummary } from '../../../lib/finance/material-event-summary.mjs';
 import { openOperation } from './context-panel.js';
 
@@ -22,7 +22,7 @@ function cell({ label, values, note, href, onClick, testid, tone = null }) {
 
 export function centralBrief({ structure, briefing, investigations, twin, asOf }) {
   return { debt: debtSnapshot(structure), commitments: upcomingCommitments(structure, asOf),
-    changes: recentChanges({ briefing, investigations, exposures: twin ? twin.exposures ?? [] : null, asOf }), structure };
+    changes: recentChanges({ briefing, investigations, exposures: twin ? twin.exposures ?? [] : null, diRows: cdiRows(twin), asOf }), structure };
 }
 
 const CHANGE_TEXT = {

@@ -31,6 +31,7 @@ import { openRecord } from './record-panel.js';
 import { memberName } from './shared/people.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { economicFirstSteps, economicFirstStepsProgress } from '../../../lib/finance/economic-first-steps.mjs';
+import { cdiRows } from '../../../lib/finance/central-brief.mjs';
 import { moneyInput } from '../../../lib/finance/money-input.mjs';
 
 // Trabalhos completos: o agente planeja (plan_investigation), executa as etapas com cobertura e declara as lacunas.
@@ -527,7 +528,7 @@ export async function economicCenter(ctx) {
     const value = (result) => (result.status === 'fulfilled' ? result.value : null);
     const entity = scope.legal_entity_id;
     const rows = value(investigations)?.investigations ?? (investigations.status === 'fulfilled' ? [] : null);
-    const queue = buildResolutionQueue({ entity, briefing: b, operations: isOperationsQueue(value(operations)) ? value(operations) : null, structure: value(structure), investigations: rows, agreement: value(agreement), balances: value(balances),
+    const queue = buildResolutionQueue({ entity, briefing: b, operations: isOperationsQueue(value(operations)) ? value(operations) : null, structure: value(structure), investigations: rows, agreement: value(agreement), balances: value(balances), diRows: cdiRows(value(twin)),
       tasks: value(tasks)?.rows ?? null, viewer: ctx.viewer ?? {}, work: resolutionWork({
         approvals: ctx.approvalsError ? null : value(requests) ?? [],
         // Sem acesso ao registro de covenants, ou ambiente sem ele, não é leitura que falhou.
@@ -539,7 +540,7 @@ export async function economicCenter(ctx) {
     paintSuggestions(b);
     const brief = centralBrief({ structure: value(structure), briefing: b, investigations: rows, twin: value(twin), asOf: scope.as_of });
     const queueCard = resolutionQueueCard(ctx, queue, { entity, facilities, entityLabel: (id) => entityName(entities, id), primary, openApproval, onChanged: () => loadBriefing({ keep: true }) });
-    const follow = followBlock(b, rows, entity, queue.context);
+    const follow = followBlock(b, rows, entity, queue.context, cdiRows(value(twin)));
     const rail = briefRail(ctx, brief, { entity, events: eventsBlock(ctx, { scope, structure: value(structure) }), showGroup: queueCard.showGroup, showFollow: follow.show });
     const showChanges = () => { const target = rail.querySelector('[data-testid="rail-mudancas"]'); target.open = true; target.scrollIntoView({ block: 'center' }); target.querySelector('.row-open')?.focus({ preventScroll: true }); };
     const steps = firstStepsBlock(entity, { twin: value(twin), investigations: rows, briefing: b });
@@ -577,7 +578,7 @@ export async function economicCenter(ctx) {
   // Acompanhar: o que já foi feito e observado, o que mudou no CDI, as investigações e os custos registrados.
   const followList = (items, empty) => (items.length ? el('ul', { class: 'follow-list', role: 'list' }, items) : mutedText(empty));
   const pane = (children, action) => el('div', { class: 'eco-pane' }, [...children, action ? el('div', { class: 'form-actions' }, [action]) : null].filter(Boolean));
-  function followBlock(b, rows, entity, costs) {
+  function followBlock(b, rows, entity, costs, diRows) {
     const at = encodeURIComponent(entity);
     const items = [
       { id: 'resultados', label: 'Resultados', count: b.recent_results.length || null, render: () => pane([
@@ -586,7 +587,8 @@ export async function economicCenter(ctx) {
           el('div', { class: 'follow-main' }, [missionLink(m), m.investigation_title ? mutedText(`Da investigação "${m.investigation_title}".`) : null, mutedText(missionResultSummary(m))].filter(Boolean)), reviewNote(m)
         ].filter(Boolean))), 'Nenhuma missão concluída ainda.')], areaLink(`/finance/missions.html?entidade=${at}`, 'Abrir Missões')) },
       { id: 'cdi', label: 'Mudanças do CDI', count: b.material_events.length || null, render: () => pane([
-        b.monitor.note ? el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan(b.monitor.note)]) : mutedText('Monitor do CDI ativo para esta entidade.'),
+        diRows === 0 ? mutedText('Nenhuma operação em CDI registrada nesta entidade: a mudança da taxa não altera a dívida registrada.')
+          : b.monitor.note ? el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan(b.monitor.note)]) : mutedText('Monitor do CDI ativo para esta entidade.'),
         listOf(b.material_events.map((e) => el('li', { 'data-testid': 'center-material-event' }, [textSpan(formatDateTime(e.happened_at)), ' ',
           button('Investigar', { size: 'sm', onClick: () => { toAgent(); askEvent(e.happened_at); } }),
           eventImpactNote(e), eventDispositionNote(e.disposition), eventInvestigationNote(e)].filter(Boolean))), 'Nenhum evento material registrado.')], areaLink(`/finance/economic-impact.html?entidade=${at}`, 'Simular um cenário')) },

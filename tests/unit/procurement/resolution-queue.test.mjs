@@ -170,6 +170,16 @@ test('covenant do grupo não é atribuído à empresa em foco, e a exceção em 
   assert.doesNotMatch(waived.reason, /sem tratamento/);
 });
 
+test('monitor do CDI só é pendência onde o CDI pode mexer na dívida', () => {
+  const keys = (monitor, diRows) => build({ briefing: briefing({ monitor }), diRows }).items.map((i) => i.key);
+  const paused = { enabled: false, note: null }, gap = { enabled: true, note: 'Falta um feriado.', calendar_gap: 'now' };
+  for (const monitor of [paused, gap]) {
+    assert.deepEqual(keys(monitor, 0), []);
+    // Snapshot não lido não prova que não há CDI.
+    for (const diRows of [2, null, undefined]) assert.deepEqual(keys(monitor, diRows), ['monitor']);
+  }
+});
+
 test('ordem: travado, fora do limite, decisão, prazo, em andamento e dados; a entidade em foco vem antes', () => {
   const q = build({ operations: operations({ act_now: [mission(1, { reason: 'effect_unknown', since: '2026-12-20' })], review_open: [mission(3, { reason: 'review_task_open', since: '2026-12-01' })],
     decide: [mission(4, { legal_entity_id: E2, reason: 'awaiting_decision', since: '2026-01-01' }), mission(5, { reason: 'awaiting_decision', since: '2026-12-22' })] }),
