@@ -46,7 +46,7 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
   const formSlot = el('div');
   const listSlot = el('div', { class: 'stack' });
   const out = el('div', { class: 'stack', 'aria-live': 'polite', 'data-testid': 'alternatives-result' });
-  let list = null, listKey = null, reading = 0, turn = 0, wanted = null, preferred = null, form = null, formIndex = null, note = null;
+  let list = null, listKey = null, reading = 0, turn = 0, wanted = null, fromLink = null, absent = null, preferred = null, form = null, formIndex = null, note = null;
   const covenant = covenantFields();
   // De que empresa é o formulário. As condições e o EBITDA de uma não valem para outra: cada uma tem o seu rascunho nesta aba.
   let owner = null;
@@ -266,11 +266,13 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
             : 'Quando houver uma operação ativa em reais registrada, em CDI, IPCA ou prefixada, ela aparece aqui.' }));
         return;
       }
-      const picked = wanted ?? resumed ?? select.value;
+      const picked = [wanted, resumed, select.value].find((id) => answer.operations.some((row) => row.facility_id === id));
       select.replaceChildren(...answer.operations.map((row) => el('option', { value: row.facility_id, text: `${row.name}${row.outstanding && row.currency === 'BRL' ? `, ${brl(row.outstanding)}` : ''}` })));
-      if (answer.operations.some((row) => row.facility_id === picked)) select.value = picked;
-      wanted = null; pickPreferred();
-      listSlot.replaceChildren(...[field({ label: 'Operação', control: select, className: 'alt-operation' }),
+      if (picked) select.value = picked;
+      // Link para uma operação que não dá para comparar aqui: a tela diz isso em vez de mostrar outra no lugar dela sem aviso.
+      absent = fromLink && fromLink === wanted && select.value !== wanted ? callout('warning', `A operação do link não está entre as que dá para comparar aqui. Ela pode estar encerrada, em outra moeda, em outro indexador ou em outra empresa. A escolhida abaixo é “${chosen().name}”.`) : null;
+      wanted = null; fromLink = null; pickPreferred();
+      listSlot.replaceChildren(...[absent, field({ label: 'Operação', control: select, className: 'alt-operation' }),
         answer.other_indexers ? mutedText(`${plural(answer.other_indexers, 'operação ativa usa', 'operações ativas usam')} outro indexador ou outra moeda e não ${answer.other_indexers === 1 ? 'entra' : 'entram'} aqui.`) : null, facts, formSlot].filter(Boolean));
       paintOperation();
     } catch (error) {
@@ -280,12 +282,12 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
   // Premissa declarada em outra aba muda o que dá para calcular aqui.
   function paintIfNeeded() { if (list && chosen() && formSlot.hidden === ready(chosen())) paintOperation(); }
 
-  select.addEventListener('change', () => { note = null; paintOperation(); keep(); });
+  select.addEventListener('change', () => { note = null; absent?.remove(); paintOperation(); keep(); });
   for (const type of ['input', 'change']) formSlot.addEventListener(type, keep);
   return {
     refresh,
     /** Link de outra tela: já abre na operação pedida, se ela for da entidade. */
-    open(facilityId) { wanted = facilityId; listKey = null; return refresh(); },
+    open(facilityId) { wanted = fromLink = facilityId; listKey = null; return refresh(); },
     /** Resultado de outra aba que fala de um índice: abre em uma operação dele. */
     prefer(indexer) { preferred = indexer; if (list?.operations.length && pickPreferred()) paintOperation(); },
     /** Estruturas que estão no plano de caixa, de volta ao formulário para mudar. */

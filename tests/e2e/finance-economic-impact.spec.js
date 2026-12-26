@@ -1785,6 +1785,17 @@ test('estrutura no plano de caixa: recusa diz o que corrigir, a contagem de dias
   await expect(liquidity.getByRole('alert')).toContainText('Uma pergunta por vez');
 });
 
+test('alternativas: link para operação que não dá para comparar avisa, em vez de abrir outra no lugar dela',async({page})=>{
+  await alternativesSetup(page,{operations:[operationRows[0],ipcaRow],other_indexers:1});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&operacao=00000000-0000-4000-8000-0000000000fe`);
+  const panel=page.getByRole('tabpanel',{name:'Alternativas'}),warning=panel.getByText('A operação do link não está entre as que dá para comparar aqui. Ela pode estar encerrada, em outra moeda, em outro indexador ou em outra empresa. A escolhida abaixo é “Capital de giro CDI”.');
+  await expect(warning).toBeVisible();
+  await expect(panel.getByLabel('Operação')).toHaveValue(FAC);
+  // Escolher uma operação responde ao aviso.
+  await panel.getByLabel('Operação').selectOption(ipcaRow.facility_id);
+  await expect(warning).toHaveCount(0);
+});
+
 test('alternativas em IPCA: pede só o que vale para o índice, separa a correção e mantém o que serve ao trocar de operação',async({page},info)=>{
   const calls=await alternativesSetup(page,{operations:[operationRows[0],ipcaRow],other_indexers:1});
   await page.goto(`/finance/economic-impact.html?entidade=${ENT}&operacao=${FAC}`);
