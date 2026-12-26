@@ -231,6 +231,14 @@ proposta da própria instituição perdida não é calculada no lugar dela. Oper
 sai do que é cobrado; se o crédito entra depois, a conta é recusada, porque a dívida seria paga duas vezes. As propostas
 aparecem na ordem escolhida, sem indicação.
 
+`restructure` (`lib/finance/structure-cash.mjs`, `structure-cash-v1`) responde se outra forma de pagar uma operação resolve o
+mês apertado. A pessoa monta de uma a três estruturas na aba Alternativas e as leva ao plano: saem as parcelas de hoje da
+operação, entram as da alternativa, e a amortização e o custo saem do caixa no mês do corte. As parcelas vêm da mesma
+comparação de Alternativas, com o índice do plano, igual para toda a dívida; o CDI ou o IPCA testado naquela aba não entra. A
+troca só é feita se a estrutura de hoje, refeita pela comparação, for igual em cada data às parcelas que o plano já tem; sem
+isso a conta é recusada. O que a operação ainda paga depois do período aparece ao lado do saldo, porque alongar alivia o
+período e pode aumentar o que falta. O estudo não se combina com `funding` nem com `line_loss`: é uma pergunta por vez.
+
 O estresse (`lib/finance/liquidity-stress.mjs`) junta `cdi_shock_pp` e `inflow_drop_pct`, a queda da entrada mensal que a
 pessoa escreve, igual em todos os meses. Os dois valem ao mesmo tempo no plano, na perda de instituição, em cada proposta e
 na proposta no lugar da instituição; proposta em CDI também sente o choque. Se o choque não pode ser aplicado, a queda das

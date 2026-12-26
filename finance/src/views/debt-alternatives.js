@@ -5,7 +5,7 @@ import { el, icon, formatDate, moneyIn, plural, textSpan } from '../core.js';
 import { button, emptyState, errorState, field, linkButton, loading, mutedText, onSubmit } from '../ui.js';
 import { basisTag, renderBlock } from './economic-blocks.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
-import { STRUCTURE_SYSTEMS, alternativeName, alternativeRequestHref, alternativeRows, alternativesBlocks, alternativesBoundary, alternativesFromForm, changeTexts, indexText, rateText, signedBrl,
+import { STRUCTURE_SYSTEMS, alternativeName, alternativeRequestHref, alternativeRows, alternativesBlocks, alternativesBoundary, alternativesFromForm, changeTexts, formFromAlternatives, indexText, rateText, signedBrl,
   systemText } from '../../../lib/finance/debt-alternatives-copy.mjs';
 import { FIXED_BASIS_OPTIONS } from '../../../lib/finance/fixed-rate-interest.mjs';
 import { operationActionHref } from '../../../lib/finance/intent-actions.mjs';
@@ -33,9 +33,9 @@ const FIX = { schedule_short: ['Registrar cronograma', 'registrar-cronograma'], 
 
 /**
  * @param {object} ctx
- * @param {{ scope: ()=>object, entityLabel: (id:string)=>string, canWrite: ()=>boolean, saveRow: Function, declareSchedule: ()=>void }} options
+ * @param {{ scope: ()=>object, entityLabel: (id:string)=>string, canWrite: ()=>boolean, saveRow: Function, declareSchedule: ()=>void, toCash: (study:object)=>void }} options
  */
-export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveRow, declareSchedule }) {
+export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveRow, declareSchedule, toCash }) {
   const select = el('select', { class: 'input', name: 'alternatives_operation' });
   const facts = el('div');
   const formSlot = el('div');
@@ -169,6 +169,9 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
     return [
       mutedText(`${entityLabel(s.entity)} · ${data.operation.name} · corte em ${formatDate(result.as_of)} · ${indexText(data)} · nada foi gravado`),
       board(data), chart ? renderBlock(chart) : null, callout('info', alternativesBoundary(data)),
+      el('section', { class: 'alt-next' }, [el('h4', { text: 'O que isso faz com o caixa' }),
+        mutedText(`Leva ${data.alternatives.length === 1 ? 'esta estrutura' : 'estas estruturas'} para o plano de liquidez, mês a mês, ao lado da dívida de hoje.${args.cdi_pct || args.ipca_pct ? ' O plano usa o índice de hoje para toda a dívida, não o que você informou aqui.' : ''}`),
+        el('div', { class: 'form-actions' }, [button('Ver no plano de caixa', { variant: 'secondary', iconName: 'arrowRight', onClick: () => toCash({ facility_id: args.facility_id, operation: data.operation.name, alternatives: args.alternatives, ...(args.fixed_rate_basis ? { fixed_rate_basis: args.fixed_rate_basis } : {}) }) })])]),
       canWrite() ? saveRow('alternatives', [{ tool: 'compare_debt_alternatives', args }], s, { prefix: data.operation.name }) : null,
       requests.length ? el('section', { class: 'alt-next' }, [el('h4', { text: 'Pedir condições reais' }),
         mutedText('Abre uma solicitação de crédito com o saldo e o prazo da alternativa. A taxa que você testou não vai: quem oferta não deve vê-la.'),
@@ -249,12 +252,14 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
     open(facilityId) { wanted = facilityId; listKey = null; return refresh(); },
     /** Resultado de outra aba que fala de um índice: abre em uma operação dele. */
     prefer(indexer) { preferred = indexer; if (list?.operations.length && pickPreferred()) paintOperation(); },
+    /** Estruturas que estão no plano de caixa, de volta ao formulário para mudar. */
+    edit(args) { return this.reopen({ form: { values: formFromAlternatives(args) } }, 'Estruturas que estão no plano de caixa. Mude o que quiser, compare e leve de volta.'); },
     /** Cenário guardado de volta ao formulário, com as mesmas hipóteses. */
-    async reopen(saved) {
+    async reopen(saved, message = `Hipóteses de “${saved.title}”, calculadas com corte em ${formatDate(saved.as_of)}. Compare para usar os registros da data de corte acima.`) {
       const values = saved.form.values;
       // Só a operação diz o índice; antes de lê-la, valem os campos que o cenário guardado usa.
       setForm(values.fixed_rate_basis ? 'pre' : values.ipca_pct || values.rows?.some((row) => row.rate_kind === 'real') ? 'ipca' : 'cdi', values);
-      note = `Hipóteses de “${saved.title}”, calculadas com corte em ${formatDate(saved.as_of)}. Compare para usar os registros da data de corte acima.`;
+      note = message;
       wanted = values.facility_id; listKey = null;
       await refresh();
       if (list && select.value !== values.facility_id) facts.prepend(callout('warning', 'A operação deste cenário não está mais entre as operações que dá para comparar. As hipóteses ficaram no formulário.'));

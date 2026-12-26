@@ -7,6 +7,7 @@ import {liquidityPosition} from '../../lib/finance/liquidity-position.mjs';
 import { droppedInflow } from '../../lib/finance/liquidity-stress.mjs';
 import {fixedRateChannel} from '../../lib/finance/fixed-rate-interest.mjs';
 import {liquidityPlan} from '../../lib/finance/liquidity-plan.mjs';
+import {structurePlans} from '../../lib/finance/structure-cash.mjs';
 import {monthDues} from '../../lib/finance/liquidity-month-dues.mjs';
 import {lineLossPlans} from '../../lib/finance/line-loss.mjs';
 import {proposalPlans} from '../../lib/api/domains/finance-proposal-cash.mjs';
@@ -1513,6 +1514,138 @@ test('alternativas: compara amortizar e alongar contra a estrutura de hoje, guar
   const text=await out.innerText();
   expect(text).not.toMatch(UUID);expect(text).not.toMatch(/\d{4}-\d{2}\b|compare_debt|null|undefined/);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+});
+
+// ARA-51: a estrutura estudada dentro do plano de caixa. Estruturas, parcelas e saldo saem dos mesmos módulos do servidor.
+function structureAnswer({args},query){
+  const asOf=query.get('as_of'),study=args.restructure,annualDiPct='14.15';
+  const compared=(alternatives,di)=>projectDebtAlternatives({exposure:exposureOf(FAC,'2000000.00'),premises:{...schedule,startDate:asOf},asOf,annualDiPct:di,alternatives});
+  const part=di=>({channel:'cdi',flows:compared([{label:'x',term_months:12,cost_brl:0}],di).schedules[0].map(row=>({due_on:row.on,principal:BigInt(row.principal),interest:BigInt(row.interest)}))});
+  const channel=own=>({facility_ids:[FAC],periods:own.flows.map(row=>({period_end:row.due_on,installment_cents:row.principal+row.interest,interest_cents:row.interest}))});
+  const now=part(annualDiPct),worseDi=args.cdi_shock_pp?String(Number(annualDiPct)+Number(args.cdi_shock_pp)):null;
+  const engine=own=>hypothesis=>liquidityPosition({asOf,horizonMonths:args.horizon_months,active:[{id:FAC,name:'Capital de giro CDI',currency:'BRL'}],cdi:channel(own),ipca:{facility_ids:[],periods:[]},declared:[],
+    cash:args.cash_brl===undefined?null:{amount:declaredAmount(args.cash_brl),source:args.cash_source},inflow:args.inflow_monthly_brl===undefined?null:{amount:declaredAmount(args.inflow_monthly_brl),source:args.inflow_source},outflows:args.outflow_source?{source:args.outflow_source}:null,
+    minimumCash:declaredAmount(args.minimum_cash_brl),events:hypothesis?.events??[],hypothesis:hypothesis?.hypothesis??null});
+  const base=engine(now)(),moved=worseDi?part(worseDi):null,stressed=moved?engine(moved)():null;
+  const {ok:_ok,...structure}=study?structurePlans({facility_id:FAC,operation:'Capital de giro CDI',asOf,study:compared(study.alternatives,annualDiPct),part:now,project:engine(now),stress:moved?{study:compared(study.alternatives,worseDi),part:moved,project:engine(moved)}:null}):{};
+  const dues=monthDues({asOf,months:base.months,position:base.position,operations:[{facility_id:FAC,operation:'Capital de giro CDI',flows:now.flows}]});
+  return {kind:'liquidity',as_of:asOf,status:'calculated',reason:null,coverage:'declared_premises',coverage_gaps:['tarifas não são projetadas'],blocks:[],sources:[{source_id:'x',label:'Calendário de liquidez',basis:'simulated',href:'/finance/portfolio.html'}],
+    plan:liquidityPlan({as_of:asOf,horizon_months:args.horizon_months,...base,tight_months:dues,scenario:stressed?{cdi_shock_pp:args.cdi_shock_pp,position:stressed.position,months:stressed.months}:null,...(study?{structure}:{})})};
+}
+const structureSetup=async(page,answer=structureAnswer,options={})=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  const calls=await alternativesSetup(page,options);
+  await page.route(/\/api\/finance\/economic-scenarios\/compare/,async route=>{const body=route.request().postDataJSON();calls.push({path:'compare',body});await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,...answer(body,new URL(route.request().url()).searchParams)})});});
+  return calls;
+};
+const cashPremises=async(panel,{cash='300.000,00',inflow='60.000,00'}={})=>{
+  await panel.getByLabel('Caixa na data de corte (R$)').fill(cash);await panel.getByLabel('De onde vem o caixa').fill('Saldo consolidado dos bancos');
+  await panel.getByLabel('Entrada líquida por mês (R$)').fill(inflow);await panel.getByLabel('De onde vem a entrada por mês').fill('Orçamento aprovado');
+  await panel.getByLabel('Quem conferiu as saídas').fill('Tesouraria conferiu a lista');
+};
+
+test('estrutura no plano de caixa: vai de Alternativas, diz se o mês apertado se resolve, volta para mudar e sai do plano',async({page},info)=>{
+  const calls=await structureSetup(page);
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&operacao=${FAC}`);
+  const alternatives=page.getByRole('tabpanel',{name:'Alternativas'}),liquidity=page.getByRole('tabpanel',{name:'Liquidez'});
+  const first=alternatives.getByRole('group',{name:'Alternativa 1'});
+  await first.getByLabel(/Prazo a partir de hoje/).fill('60');await first.getByLabel(/Custo da mudança/).fill('8.000');
+  await alternatives.getByRole('button',{name:'Adicionar alternativa'}).click();
+  const second=alternatives.getByRole('group',{name:'Alternativa 2'});
+  await second.getByLabel('Amortizar agora (R$)').fill('600.000,00');await second.getByLabel(/Custo da mudança/).fill('0');
+  await alternatives.getByRole('button',{name:'Comparar com hoje'}).click();
+  await page.getByTestId('alternatives-result').getByRole('button',{name:'Ver no plano de caixa'}).click();
+  await expect(page.getByRole('tab',{name:'Liquidez'})).toHaveAttribute('aria-selected','true');
+  const out=page.getByTestId('liquidity-result'),table=out.getByRole('table',{name:'Caixa com cada estrutura'});
+  // Sem caixa declarado ainda não há saldo: o quadro mostra o que a dívida leva com cada estrutura.
+  await expect(table.getByRole('columnheader')).toHaveText(['Estrutura','Pago agora','Parcelas da operação','Dívida no período']);
+  await expect(out).toContainText('Para ver o saldo de caixa, falta');
+  await cashPremises(liquidity);
+  await liquidity.getByRole('button',{name:'Calcular o saldo'}).click();
+  await expect(table.getByRole('columnheader').nth(3)).toHaveText('Menor saldo');
+  const args=calls.at(-1).body.args;
+  expect(args.restructure).toEqual({facility_id:FAC,alternatives:[{label:'60 meses',term_months:60,cost_brl:8000},{label:'Amortizar',prepayment_brl:600000,cost_brl:0}]});
+  const reading=out.locator('.liq-card').filter({has:page.getByRole('table',{name:'Caixa com cada estrutura'})}).getByRole('note');
+  await expect(reading.getByRole('listitem').first()).toHaveText(/^Com “60 meses”, o saldo deixa de ficar abaixo de zero até mai\/2027: o menor saldo é R\$\s[\d.,]+, em .*Depois de mai\/2027 a operação ainda paga R\$\s[\d.,]+; hoje, R\$\s[\d.,]+\.$/);
+  await expect(reading.getByRole('listitem').nth(1)).toHaveText(/^Com “Amortizar”, o saldo ainda fica abaixo de zero: no pior mês, .*, faltam R\$\s[\d.,]+\. Hoje faltam R\$\s[\d.,]+ em mai\/2027\./);
+  await expect(table.getByRole('row',{name:/^Hoje/})).toContainText('24 meses, SAC, CDI + 3% a.a.');
+  await expect(table.getByRole('row',{name:/Amortizar/})).toContainText(/R\$\s600\.000,00/);
+  const chart=out.getByRole('group',{name:/Saldo de caixa no fim de cada mês/});
+  await chart.focus();await page.keyboard.press('ArrowRight');
+  await expect(chart.locator('.eco-tip dt')).toHaveText(['Estrutura de hoje','Com 60 meses','Com Amortizar']);
+  await page.keyboard.press('Escape');
+  await expect(out).toContainText('não é oferta nem recomendação');
+  const text=await out.innerText();
+  expect(text).not.toMatch(UUID);expect(text).not.toMatch(/undefined|null|NaN\b|melhor|recomendamos/);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
+  if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/estrutura-caixa-${info.project.name}.png`});
+  // Guardar leva a estrutura junto, com o nome dela.
+  await expect(out.getByLabel('Nome do cenário')).toHaveValue(/^12 meses, estruturas “60 meses” ou “Amortizar”, caixa de/);
+  // De volta a Alternativas com o que está no plano, e de novo ao plano com o caixa ainda preenchido.
+  await liquidity.getByRole('button',{name:'Mudar em Alternativas'}).click();
+  await expect(alternatives).toContainText('Estruturas que estão no plano de caixa');
+  await expect(first.getByLabel(/Prazo a partir de hoje/)).toHaveValue('60');
+  await first.getByLabel(/Prazo a partir de hoje/).fill('48');await first.getByLabel('Nome').fill('');
+  await alternatives.getByRole('button',{name:'Comparar com hoje'}).click();
+  await page.getByTestId('alternatives-result').getByRole('button',{name:'Ver no plano de caixa'}).click();
+  await expect(table.getByRole('row',{name:/48 meses/})).toBeVisible();
+  await expect(liquidity.getByLabel('Caixa na data de corte (R$)')).toHaveValue('300.000,00');
+  await liquidity.getByRole('button',{name:'Tirar do plano'}).click();
+  await expect(table).toHaveCount(0);
+  expect(calls.at(-1).body.args).not.toHaveProperty('restructure');
+  await expect(liquidity.getByRole('button',{name:'Montar em Alternativas'})).toBeVisible();
+});
+
+test('estrutura no plano de caixa: o mês do menor saldo leva à operação que vence nele, e o choque aparece ao lado',async({page},info)=>{
+  const calls=await structureSetup(page);
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=liquidity`);
+  const liquidity=page.getByRole('tabpanel',{name:'Liquidez'}),alternatives=page.getByRole('tabpanel',{name:'Alternativas'}),out=page.getByTestId('liquidity-result');
+  await cashPremises(liquidity,{cash:'5.000.000,00'});
+  await liquidity.getByRole('button',{name:'Calcular o saldo'}).click();
+  await expect(out).toContainText('Menor saldo');
+  await expect(out.getByRole('button',{name:/Estudar outra estrutura/}),'sem aperto, sem atalho').toHaveCount(0);
+  await liquidity.getByLabel('Caixa na data de corte (R$)').fill('300.000,00');
+  await liquidity.getByText('Estresse: CDI e entradas').click();await liquidity.getByLabel('Mudança no CDI (p.p.)').fill('2');
+  await liquidity.getByRole('button',{name:'Calcular o saldo'}).click();
+  if(process.env.SHOTS){await expect(out.getByRole('button',{name:/Estudar outra estrutura/})).toBeVisible();await out.screenshot({path:`${process.env.SHOTS}/estrutura-atalho-${info.project.name}.png`});}
+  await out.getByRole('button',{name:'Estudar outra estrutura para Capital de giro CDI'}).click();
+  await expect(alternatives.getByLabel('Operação')).toHaveValue(FAC);
+  const first=alternatives.getByRole('group',{name:'Alternativa 1'});
+  await first.getByLabel('Taxa',{exact:true}).selectOption('fixed');await first.getByLabel('Taxa prefixada (% a.a.)').fill('15');
+  await first.getByLabel(/Prazo a partir de hoje/).fill('60');await first.getByLabel(/Custo da mudança/).fill('0');
+  await alternatives.getByText('CDI e valor presente (opcional)').click();await alternatives.getByLabel('CDI até o fim (% a.a.)').fill('10');
+  await alternatives.getByRole('button',{name:'Comparar com hoje'}).click();
+  const result=page.getByTestId('alternatives-result');
+  await expect(result).toContainText('O plano usa o índice de hoje para toda a dívida, não o que você informou aqui.');
+  await result.getByRole('button',{name:'Ver no plano de caixa'}).click();
+  const table=out.getByRole('table',{name:'Caixa com cada estrutura'});
+  await expect(table.getByRole('row',{name:/^Hoje/})).toContainText(/com CDI \+2/);
+  await expect(liquidity.getByLabel('Mudança no CDI (p.p.)')).toHaveValue('2');
+  expect(calls.at(-1).body.args).toMatchObject({cdi_shock_pp:'2',cash_brl:300000,restructure:{facility_id:FAC}});
+  expect(calls.at(-1).body.args).not.toHaveProperty('cdi_pct');
+});
+
+test('estrutura no plano de caixa: recusa diz o que corrigir, a contagem de dias que falta aparece e o guardado volta inteiro',async({page})=>{
+  const args={horizon_months:12,cash_brl:900000,cash_source:'Saldo consolidado dos bancos',restructure:{facility_id:FAC,alternatives:[{label:'Mais prazo',term_months:60,cost_brl:0}]}};
+  const saved=[describeSaved({id:savedId(4),title:'Alongar o giro no caixa',state:'open',as_of:'2026-05-29'},[{seq:1,tool:'project_liquidity_position',status:'ok',executed_at:'2026-05-29T12:00:00Z',args,result:{data:{}}}])];
+  let reason='basis_required',text='Escolha como o contrato conta os juros desta operação prefixada.';
+  const calls=await structureSetup(page,(body,query)=>reason?{status:'not_calculated',reason:'structure_not_applied',structure_reason:reason,reason_text:text,plan:null,blocks:[],sources:[],coverage_gaps:[]}:structureAnswer(body,query),{saved});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&reabrir=${savedId(4)}`);
+  const liquidity=page.getByRole('tabpanel',{name:'Liquidez'}),out=page.getByTestId('liquidity-result');
+  await expect(out).toContainText(text);
+  expect(calls.at(-1).body.args.restructure).toEqual(args.restructure);
+  await expect(liquidity).toContainText('Mais prazo: 60 meses, sem custo');
+  await expect(liquidity.getByLabel('Juros das prefixadas')).toBeVisible();
+  reason=null;
+  await liquidity.getByRole('button',{name:'Calcular o saldo'}).click();
+  await expect(out.getByRole('table',{name:'Caixa com cada estrutura'})).toContainText('Mais prazo');
+  await expect(liquidity.locator('.liq-structure')).toContainText('Capital de giro CDI');
+  // Uma pergunta por vez: com uma perda marcada junto, a tela pede para escolher.
+  await boardRoute(page);
+  await liquidity.getByText('Perda de uma instituição').click();
+  await liquidity.getByLabel(/Banco Sintético Alfa/).check();
+  await liquidity.getByRole('button',{name:'Calcular o saldo'}).click();
+  await expect(liquidity.getByRole('alert')).toContainText('Uma pergunta por vez');
 });
 
 test('alternativas em IPCA: pede só o que vale para o índice, separa a correção e mantém o que serve ao trocar de operação',async({page},info)=>{

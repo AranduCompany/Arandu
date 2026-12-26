@@ -253,12 +253,14 @@ export async function economicImpact(ctx) {
   // Estas três abas baixam o próprio código quando abertas; o resto da tela não espera por elas.
   const alternatives = lazyPanel(() => import('./debt-alternatives.js').then((m) => m.debtAlternativesPanel(ctx, {
     entityLabel: (id) => entityName(entities, id), canWrite: () => canPropose(ctx.viewer?.role), scope: sharedScope, saveRow: factorsPanel.saveRow,
-    declareSchedule: () => { workbench.select('juros', { focus: true }); if (!lastScope || lastScope.entity !== entitySelect.value) calculate(); }
-  })), ['refresh', 'open', 'prefer', 'reopen']);
+    declareSchedule: () => { workbench.select('juros', { focus: true }); if (!lastScope || lastScope.entity !== entitySelect.value) calculate(); },
+    // O estudo entra antes de a aba abrir: ela não calcula o plano sem ele primeiro.
+    toCash: (study) => { liquidity.structure(study); workbench.select('liquidez', { focus: true }); }
+  })), ['refresh', 'open', 'prefer', 'reopen', 'edit']);
   const liquidity = lazyPanel(() => import('./liquidity-plan.js').then((m) => m.liquidityPlanPanel(ctx, {
     entityLabel: (id) => entityName(entities, id), canWrite: () => canPropose(ctx.viewer?.role), scope: sharedScope, saveRow: factorsPanel.saveRow,
-    openAlternatives: () => workbench.select('alternativas', { focus: true })
-  })), ['refresh', 'reopen', 'study', 'without', 'stress']);
+    openAlternatives: ({ study = null, operation = null } = {}) => { workbench.select('alternativas', { focus: true }); if (study) alternatives.edit(study); else if (operation) alternatives.open(operation); }
+  })), ['refresh', 'reopen', 'study', 'without', 'stress', 'structure']);
   let alternativesOpen = false, liquidityOpen = false;
   // Cada tipo de cenário volta para a aba que sabe editá-lo.
   const OWN_TAB = { alternatives: ['alternativas', alternatives], liquidity: ['liquidez', liquidity] };
