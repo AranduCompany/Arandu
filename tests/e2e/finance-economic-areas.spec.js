@@ -460,6 +460,17 @@ test('Visão do Twin: vencimentos por prazo, covenants, custos e cobertura da en
   await expect(page.getByRole('link', { name: 'Simular o saldo de caixa' })).toHaveAttribute('href', `/finance/economic-impact.html?entidade=${ENT2}&cenario=liquidity`);
 });
 
+test('Vencimentos: saldo sem data nenhuma não vira uma tabela de zeros', async ({ page }) => {
+  await setup(page);
+  await page.route('**/economic-twin/structure?**', (route) => { const data = structureOf(ENT2); data.covenants = data.guarantees = { status: 'unavailable', reason: 'source_unavailable' }; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, ...data }) }); });
+  await page.goto(`/finance/twin.html?entidade=${ENT2}#vencimentos`);
+  const ladder = page.getByTestId('twin-ladder');
+  await expect(ladder).toContainText('Nenhuma parte deste saldo tem data de vencimento que se possa usar.');
+  await expect(ladder.getByTestId('twin-unallocated')).toContainText('sem vencimento final nem cronograma registrado');
+  await expect(ladder.getByRole('table')).toHaveCount(0);
+  await expect(ladder).not.toContainText(/R\$\s0,00/);
+});
+
 test('Visão do Twin: estrutura que falha mostra erro com nova tentativa, sem número', async ({ page }) => {
   await setup(page);
   let fail = true;

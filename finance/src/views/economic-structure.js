@@ -158,7 +158,8 @@ export function ladderPanel(ctx, data, entity = null) {
     const segment = (bucket, value, cls) => (Number(value) > 0 ? el('span', { class: `twin-ladder-fill ${cls}`, style: `width:${(((bucket.share_bps ?? 0) * Number(value)) / Number(bucket.amount) / widest) * 100}%` }) : null);
     return panel([
       el('h2', { class: 'card-title', text: `Principal a vencer em ${c.currency}` }),
-      table(`Principal a vencer em ${c.currency}`, [
+      // Sem nenhuma data conhecida, uma tabela de zeros diria que nada vence.
+      !filled.length ? mutedText(c.ladder.unallocated.length ? 'Nenhuma parte deste saldo tem data de vencimento que se possa usar.' : 'Nada a vencer: o saldo registrado é zero.') : table(`Principal a vencer em ${c.currency}`, [
         { label: 'Prazo', cell: (b) => b.label },
         { label: 'Cronograma declarado', num: true, swatch: 'eco-s0', cell: (b) => amount(b.scheduled_principal, c.currency) },
         { label: 'No vencimento final', num: true, swatch: 'eco-s1', cell: (b) => amount(b.final_maturity_balance, c.currency) },
