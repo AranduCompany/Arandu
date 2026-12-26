@@ -103,6 +103,59 @@ test('IPCA diz se veio acima ou abaixo do esperado; CDI mostra a Selic esperada 
   expect(await block.innerText()).not.toMatch(INTERNAL);
 });
 
+test('mapa do Twin: o fator escolhido traz o que o mercado espera, lido só ao abrir e uma vez', async ({ page }) => {
+  const calls = await setup(page);
+  await page.goto(`/finance/twin.html?entidade=${ENT}#dependencias`);
+  const map = page.getByTestId('twin-map'), block = map.getByTestId('map-expectation');
+  const node = (name) => map.locator('.map-node').filter({ has: page.getByText(name, { exact: true }) });
+  await node('Dólar americano').click();
+  await expect(block).toBeVisible();
+  expect(calls.read, 'escolher o fator não consulta a fonte').toEqual([]);
+  await block.getByText('O que o mercado espera').click();
+  await expect(block).toContainText(/Parcelas, se a mediana se confirmar\+R\$\s4\.000,00/);
+  await expect(block).toContainText('Não são fato nem previsão do Arandu.');
+  expect(calls.read).toHaveLength(1);
+  expect(calls.read[0]).toMatchObject({ organization_id: ORG, legal_entity_id: ENT, event: 'fx' });
+  expect(await block.innerText()).not.toMatch(INTERNAL);
+  expect(await fits(page)).toBeLessThanOrEqual(1);
+  await map.getByRole('button', { name: 'Limpar seleção' }).click();
+  await expect(block).toHaveCount(0);
+  // Taxa contratada não tem expectativa de mercado que a mude.
+  await node('Prefixado').click();
+  await expect(block).toHaveCount(0);
+  await map.getByRole('button', { name: 'Limpar seleção' }).click();
+  await node('Dólar americano').click();
+  await expect(block.getByTestId('expectation-ahead')).toBeVisible();
+  expect(calls.read, 'voltar ao fator não consulta de novo').toHaveLength(1);
+});
+
+test('mapa do grupo: o efeito da expectativa é de uma entidade por vez, escolhida pela pessoa', async ({ page }) => {
+  const calls = await setup(page), OTHER = id('e2');
+  await page.route('**/economic-twin/structure?**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true,
+    structure: { status: 'available', scope: 'group', ladder_status: 'available', operations_total: 4, by_currency: [], coverage: [], limitations: [], ladder: { by_currency: [] },
+      operations: [OPERATION, { ...OPERATION, facility_id: SECOND, operation: 'Segunda em dólar', legal_entity_id: OTHER, entity: 'Entidade Teste 2' },
+        ...[ENT, OTHER].map((legal_entity_id, i) => ({ ...OPERATION, facility_id: id(`c${i + 5}`), operation: `Giro ${i + 1}`, legal_entity_id, entity: `Entidade Teste ${i + 1}`, currency: 'BRL', indexer: 'cdi', indexer_label: 'CDI' }))] },
+    covenants: { status: 'available', items: [] }, costs: { status: 'available', items: [] } }) }));
+  await page.goto('/finance/twin.html#dependencias');
+  const map = page.getByTestId('twin-map'), block = map.getByTestId('map-expectation');
+  await map.locator('.map-node').filter({ has: page.getByText('Dólar americano', { exact: true }) }).click();
+  await block.getByText('O que o mercado espera').click();
+  await expect(block).toContainText('O efeito nas parcelas é de uma entidade por vez.');
+  expect(calls.read).toEqual([]);
+  const second = block.getByRole('button', { name: 'Entidade Teste 2' });
+  await second.click();
+  await expect(second).toHaveAttribute('aria-pressed', 'true');
+  await expect(second).toBeFocused();
+  await expect(block.getByTestId('expectation-ahead')).toBeVisible();
+  expect(calls.read.map((read) => read.legal_entity_id)).toEqual([OTHER]);
+  // No CDI a pesquisa é da Selic e nenhum efeito é calculado: não há empresa a escolher.
+  await map.getByRole('button', { name: 'Limpar seleção' }).click();
+  await map.locator('.map-node').filter({ has: page.getByText('CDI', { exact: true }) }).click();
+  await block.getByText('O que o mercado espera').click();
+  await expect(block).toContainText('O Focus não pesquisa o CDI.');
+  await expect(block.locator('.chip')).toHaveCount(0);
+});
+
 test('fonte fora do ar: diz que não leu, mantém o fato publicado e tenta de novo no lugar', async ({ page }) => {
   await setup(page, { fail: 1 });
   await chain(page, 'fx');
@@ -111,6 +164,19 @@ test('fonte fora do ar: diz que não leu, mantém o fato publicado e tenta de no
   await expect(page.getByTestId('chain-panel')).toContainText(/R\$\s5,5000/);
   await block.getByRole('button', { name: 'Tentar novamente' }).click();
   await expect(block.getByTestId('expectation-ahead')).toBeVisible();
+});
+
+test('pesquisa que não respondeu: diz que não leu e deixa tentar de novo no lugar', async ({ page }) => {
+  let answered = false;
+  const calls = await setup(page, { change: (read) => (answered ? read : { ...read, survey_state: 'unread', survey: null, if_confirmed: { status: 'not_calculated', reason: 'survey_unread', stock: null, flow: null, operations: [] } }) });
+  await chain(page, 'fx');
+  const block = page.getByTestId('expectation');
+  await expect(block).toContainText('As expectativas de mercado não puderam ser lidas agora.');
+  answered = true;
+  await block.getByRole('button', { name: 'Tentar novamente' }).click();
+  await expect(block.getByTestId('expectation-ahead')).toBeVisible();
+  await expect(block.getByRole('button', { name: 'Tentar novamente' })).toHaveCount(0);
+  expect(calls.read).toHaveLength(2);
 });
 
 test('cenário preenchido com o Focus: a pessoa vê a origem, pode mudar e só ela calcula', async ({ page }) => {

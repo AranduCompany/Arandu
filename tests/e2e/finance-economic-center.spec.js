@@ -29,7 +29,7 @@ const answer={
 const withMission={...answer,prepared_actions:[{type:'propose_economic_mission',method:'POST',confirmation_required:true,endpoint:`/api/finance/economic-missions/propose?organization_id=${ORG}&legal_entity_id=${ENT}&as_of=2026-12-14`,body:{shock_pp:'1'},summary:'Revisar a exposição ao CDI após a variação material.',notice:'Ao confirmar, o servidor recalcula a leitura.'}]};
 const briefing={ok:true,model_used:false,entity:'Entidade Teste 1',as_of:'2026-12-14',monitor:{enabled:false,note:'O monitor do CDI está pausado para esta entidade.'},material_events:[],pending_decisions:[{mission_id:MISSION,objective:'Revisar a exposição ao CDI',priority:'high',origin:'automatic'}],pending_decisions_total:1,in_flight:[],recent_results:[],suggestions:[],boundary:'Resumo determinístico dos eventos e missões já registrados.'};
 
-async function setup(page,{available=true,reply=answer,askStatus=200,interrupted=false,briefingData=briefing,operations=null,structure=null,twin=null}={}){
+async function setup(page,{available=true,reply=answer,askStatus=200,interrupted=false,briefingData=briefing,operations=null,structure=null,twin=null,changes=null}={}){
   const calls={asks:[],proposals:[]};
   await page.route('**/api/finance/**',async route=>{
     const request=route.request();
@@ -43,6 +43,7 @@ async function setup(page,{available=true,reply=answer,askStatus=200,interrupted
     if(path==='economic-agent/briefing')data=briefingData;
     if(path==='economic-missions'&&operations&&new URL(request.url()).searchParams.get('queue')==='operations')data=operations;
     if(path==='economic-twin/structure'&&structure)data=structure;
+    if(path==='economic-twin/changes'&&changes){calls.changes=Object.fromEntries(new URL(request.url()).searchParams);data=changes;}
     if(path==='economic-twin/di-exposures'&&twin)data=twin;
     if(path==='economic-agent/ask'){calls.asks.push(request.postDataJSON());status=askStatus;data=askStatus===200?reply:{error:'Nenhum modelo de IA está habilitado neste ambiente. Nenhuma análise foi inventada.',code:'agent_not_configured'};}
     if(path.startsWith('economic-missions/propose')){calls.proposals.push(request.postDataJSON());data={mission:{id:MISSION}};}
@@ -1152,6 +1153,60 @@ test('Central: principal em 90 dias diz quando uma operação sem cronograma ven
   await open(page);
   await expect(page.getByTestId('brief-principal')).toContainText('1 operação sem cronograma');
   await expect(page.getByText('1 operação está sem cronograma e só vence depois dessa data. Parcela antes disso não aparece aqui.')).toBeVisible();
+});
+
+test('Central: o que mudou separa dívida nova de dado novo e abre a comparação no mesmo período',async({page})=>{
+  const op=(n,operation,kind,extra={})=>({facility_id:`00000000-0000-4000-8000-0000000000${n}`,operation,kind,status:{before:kind==='added'?null:'active',after:'active'},balance:null,fields:[],terms:null,schedule:null,payments:null,...extra});
+  const changes={comparison:{since:'2026-12-15T23:59:59.999Z',unread:[],covenants:[{title:'Dívida líquida / EBITDA'}],operations:[op('a1','Linha nova','added'),op('a2','Debênture','added'),op('a3','Frota','added'),op('a4','Capital de giro Alfa','continued',{balance:{state:'reconfirmed'},payments:{recorded:2,reversed:1}})]}};
+  const calls=await setup(page,{structure:debtStructure(),changes});
+  await open(page);
+  await page.getByTestId('brief-changes').click();
+  const rail=page.getByTestId('rail-mudancas'),row=(kind)=>rail.locator(`[data-kind=${kind}]`);
+  await expect(row('entered')).toContainText('3 operações novas');
+  await expect(row('entered')).toContainText('Dívida · Linha nova, Debênture e mais 1');
+  await expect(row('confirmed')).toContainText('Dados · Capital de giro Alfa');
+  await expect(row('payment')).toContainText('2 pagamentos lançados e 1 estorno');
+  await expect(row('covenant')).toContainText('1 covenant medido ou revisado');
+  await expect(rail).not.toContainText('Não foi possível ler');
+  const cutoff=new Date().toISOString().slice(0,10),start=new Date(Date.parse(cutoff)-8*86400000).toISOString().slice(0,10);
+  expect(calls.changes).toMatchObject({legal_entity_id:ENT,since:start});
+  await expect(row('entered').getByRole('link')).toHaveAttribute('href',`/finance/twin.html?entidade=${ENT}&desde=${start}#mudancas`);
+  expect(await rail.innerText()).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+});
+
+// ARA-58: a pessoa escolhe a ordem. Valor só se compara dentro de um bloco de mesma natureza e moeda.
+test('Central: fila por valor e por prazo separa o que não se compara e diz o que falta',async({page})=>{
+  const base=debtStructure(),gap=(facility_id,operation)=>({facility_id,operation,reason:'nenhum contrato vinculado'}),FROTA='00000000-0000-4000-8000-0000000000f9',DOLAR='00000000-0000-4000-8000-0000000000fa';
+  const like=(facility_id,operation,currency,outstanding)=>({...base.structure.operations[0],facility_id,operation,currency,outstanding});
+  base.structure.operations.push(like(FROTA,'Financiamento de frota','BRL','980000.00'),like(DOLAR,'Linha em dólar','USD','500000.00'));
+  base.structure.coverage=[{id:'contract',label:'Contrato vinculado',covered:0,total:4,missing_total:3,missing:[gap(FROTA,'Financiamento de frota'),gap(DOLAR,'Linha em dólar'),gap(OPERATION,'Capital de giro Alfa')]}];
+  await setup(page,{structure:base,briefingData:{...briefing,pending_decisions:[{...briefing.pending_decisions[0],legal_entity_id:ENT,entity_scope:'entity',proposed_at:new Date().toISOString()}]}});
+  await open(page);
+  const queue=page.locator('.eco-queue'),order=queue.getByLabel('Ordenar por'),blocks=queue.locator('.res-block h3');
+  await expect(blocks).toHaveCount(0);
+  await order.selectOption('amount');
+  await expect(blocks).toHaveText([/Saldo das operações envolvidas \(R\$\)/,/Saldo das operações envolvidas \(US\$\)/,'Sem valor para comparar']);
+  await expect(queue.locator('.card-subtitle')).toContainText('Blocos medem coisas diferentes e não se comparam.');
+  const items=page.getByTestId('center-item');
+  await expect(items.nth(0)).toContainText('Capital de giro Alfa');await expect(items.nth(0)).toContainText(/R\$\s9\.000\.000,00/);await expect(items.nth(0)).toContainText('saldo da operação');
+  await expect(items.nth(1)).toContainText('Financiamento de frota');
+  await expect(items.nth(2)).toContainText(/US\$\s500\.000,00/);
+  await order.selectOption('deadline');
+  await expect(blocks.last()).toHaveText('Sem prazo registrado');
+  await expect(queue).toContainText('Não ter prazo registrado não quer dizer que possa esperar.');
+  // O filtro continua valendo dentro da ordem escolhida.
+  await queue.getByRole('button',{name:/^Decidir/}).click();
+  for(const item of await items.all())await expect(item).toHaveAttribute('data-group','decide');
+  await order.selectOption('urgency');
+  await expect(blocks).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test('Central: sem a comparação da dívida, diz que não leu em vez de dizer que nada mudou',async({page})=>{
+  await setup(page,{structure:debtStructure()});
+  await open(page);
+  await page.getByTestId('brief-changes').click();
+  await expect(page.getByTestId('rail-mudancas')).toContainText('Não foi possível ler: mudanças da dívida.');
 });
 
 // ARA-58: empresa sem dívida em CDI. O passo é o do índice que ela tem, e o monitor do CDI não vira aviso.

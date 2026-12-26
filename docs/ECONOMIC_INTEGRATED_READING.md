@@ -46,6 +46,8 @@ Fonte: API Olinda de Expectativas de Mercado do Banco Central (licença ODbL), l
   parcela dos próximos 12 meses à mediana do mês dela; no IPCA, a mediana de 12 meses no lugar do acumulado publicado.
 - O Focus não pesquisa o CDI: a rota mostra a Selic esperada como referência, sem converter e sem efeito.
 - Fonte fora do ar, resposta fora do pedido ou pesquisa com mais de 21 dias: `unread`, `missing` ou `stale`, sem valor.
+- Na tela: nos Acontecimentos, no primeiro elo da transmissão e no mapa do Twin, ao abrir "O que o mercado espera" no dólar, no IPCA,
+  na Selic ou no CDI. No grupo, o efeito é de uma entidade por vez, escolhida pela pessoa; não há soma entre elas.
 
 ## Mapa do Twin: garantias e situação dos vínculos (ARA-44)
 
@@ -321,6 +323,13 @@ A aba "O que mudou" do Digital Twin e a consulta `get_twin_changes` do agente mo
 instituição, prazo final e, no grupo, entidade, antes e agora (`twin-composition-changes-v1`). Os dois lados passam pelo motor
 da aba Estrutura, com o cadastro como estava em cada momento: `fin_facility_history` guarda instituição, vencimento e versão
 do cronograma.
+
+Na Central, "O que mudou" usa a mesma comparação nos últimos 7 dias e diz a natureza de cada linha: mercado, dívida, dados, análise,
+decisão ou resultado. Operação que entrou conta uma vez, mesmo com saldo novo. Se a comparação não puder ser lida, a tela diz que faltou.
+
+A fila "Para resolver" sai por urgência, prazo ou valor (`lib/finance/resolution-order.mjs`), à escolha da pessoa. Por valor, cada bloco tem
+uma natureza, uma moeda e um horizonte: efeito calculado nas parcelas, valor pedido para aprovação, fatos da carteira e saldo das operações
+envolvidas. Blocos não se comparam e não há nota geral. Item sem valor ou sem prazo fica num bloco próprio, dito como falta.
 
 - A participação é sobre o saldo conhecido de cada momento, por moeda. Grupo com saldo desconhecido em um dos lados fica
   "não comparável".

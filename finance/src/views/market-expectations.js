@@ -4,7 +4,7 @@ import { aheadRows, CDI_NOTE, EXPECTATION_BOUNDARY, EXPECTATION_HYPOTHESIS, expe
 import { operationReason } from '../../../lib/finance/economic-event-copy.mjs';
 import { signedAmount } from '../../../lib/finance/twin-changes-copy.mjs';
 import { el, plural, textSpan } from '../core.js';
-import { errorState, linkButton, mutedText, skeleton } from '../ui.js';
+import { button, errorState, linkButton, mutedText, skeleton } from '../ui.js';
 
 const small = (text) => mutedText(text, 'span');
 const signed = (value) => signedAmount(value, 'BRL').replace('-', '−');
@@ -23,7 +23,7 @@ function ifConfirmed(read) {
   ].filter(Boolean);
 }
 
-function content(ctx, read, scope) {
+function content(ctx, read, scope, onRetry) {
   const rows = aheadRows(read), result = resultText(read.kind, read.result), prepared = read.if_confirmed.operations.length && expectationScenarios(read);
   return [
     result ? el('div', { 'data-testid': 'expectation-result' }, [el('p', { text: result }), small(`Mediana antes do resultado. ${surveyText(read.result, read.result.surveyed_on)}`)]) : null,
@@ -32,6 +32,7 @@ function content(ctx, read, scope) {
       textSpan(row.label.charAt(0).toUpperCase() + row.label.slice(1)), el('strong', { class: 'num', text: expectedValue(read.surveyed_kind, row.median) }), small(`Mediana, ${rangeText(read.surveyed_kind, row)}`)]))) : null,
     rows.length ? small(surveyText({ respondents: rows.at(-1).respondents }, read.survey.surveyed_on)) : null,
     surveyState(read.survey_state) ? mutedText(surveyState(read.survey_state)) : null,
+    read.survey_state === 'unread' ? el('div', { class: 'form-actions' }, button('Tentar novamente', { size: 'sm', onClick: onRetry })) : null,
     ...(read.survey_state === 'current' ? ifConfirmed(read) : []),
     prepared ? el('div', { class: 'form-actions' }, linkButton('Testar como cenário', ctx.href(`/finance/economic-impact.html?${new URLSearchParams({ entidade: scope.legal_entity_id, cenario: read.kind, expectativa: '1' })}#fatores`), { size: 'sm' })) : null,
     el('p', { class: 'muted' }, [textSpan(`${EXPECTATION_BOUNDARY} `), el('a', { href: read.source.page, target: '_blank', rel: 'noopener noreferrer', text: 'Ver a fonte' })])
@@ -45,7 +46,7 @@ export function expectationBlock(ctx, { scope, kind }) {
   const node = el('div', { class: 'stack expectation', 'aria-live': 'polite', 'data-testid': 'expectation' });
   async function load() {
     node.replaceChildren(skeleton(2));
-    try { node.replaceChildren(...content(ctx, await readExpectations(ctx, scope, kind), scope)); }
+    try { node.replaceChildren(...content(ctx, await readExpectations(ctx, scope, kind), scope, load)); }
     catch (error) { node.replaceChildren(errorState({ title: 'As expectativas de mercado não puderam ser lidas', error, onRetry: load })); }
   }
   load();

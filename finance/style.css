@@ -1949,7 +1949,11 @@ details.rail-block{gap:0}
 .eco-queue>.card-head{padding-bottom:var(--s2)}
 .res-filters{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s2) var(--s4);padding:0 var(--s5) var(--s3)}
 .res-scope{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-sm);color:var(--text-secondary);cursor:pointer}
+.res-view{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s4)}
+.res-order{display:inline-flex;align-items:center;gap:var(--s2);font-size:var(--fs-sm);color:var(--text-secondary);white-space:nowrap}.res-order select{width:auto}
 .res-list{list-style:none;margin:0;padding:0}
+.res-block{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 var(--s3);padding:var(--s4) var(--s5) var(--s2);border-top:1px solid var(--border)}
+.res-block h3{margin:0;font-size:var(--fs-sm);font-weight:600;color:var(--text-secondary)}.res-block .muted{font-size:var(--fs-sm)}
 .res-item{display:grid;grid-template-columns:minmax(0,1fr) minmax(max-content,190px);align-items:start;gap:var(--s2) var(--s5);padding:var(--s3) var(--s5);border-top:1px solid var(--border)}
 .res-item:hover{background:var(--surface-hover)}
 .res-main{grid-column:1;grid-row:1/span 2;display:grid;gap:2px;min-width:0}
@@ -2010,7 +2014,7 @@ details.rail-block{gap:0}
 .context-assign{display:grid;gap:var(--s2)}
 .context-assign-row{display:grid;grid-template-columns:minmax(0,1fr) 160px auto;align-items:end;gap:var(--s3)}
 @media (max-width:959px){.res-item{grid-template-columns:minmax(0,1fr) auto}.res-main{grid-column:1/-1;grid-row:auto}.res-figure{grid-column:1;justify-items:start;text-align:left}.res-action{grid-column:2}}
-@media (max-width:599px){.res-item{padding-inline:var(--s4)}.res-filters{padding-inline:var(--s4)}.context-assign-row{grid-template-columns:minmax(0,1fr)}.res-action{align-self:end}}
+@media (max-width:599px){.res-item,.res-block{padding-inline:var(--s4)}.res-filters{padding-inline:var(--s4)}.context-assign-row{grid-template-columns:minmax(0,1fr)}.res-action{align-self:end}}
 .eco-agent{display:grid;gap:var(--s4);min-width:0;padding-top:var(--s5);border-top:1px solid var(--border)}
 .eco-agent-head{display:grid;gap:var(--s1)}
 .eco-suggestions{display:grid;gap:var(--s2)}

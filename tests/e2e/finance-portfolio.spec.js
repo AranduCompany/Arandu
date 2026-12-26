@@ -119,6 +119,10 @@ test('portfólio por moeda: limites, ausência explícita, vencimentos e frontei
   const usd = page.getByRole('region', { name: 'Posição em USD' });
   await expect(usd).toContainText('Sem saldo registrado');
   await expect(usd).toContainText('1 operação sem uso registrado');
+  // Sem uso registrado, o limite disponível não é zero: não foi informado.
+  await expect(usd).toContainText(/Não informado/);
+  await expect(usd).toContainText(/US\$\s2\.000\.000 de limite em 1 operação/);
+  await expect(usd).not.toContainText(/US\$\s0/);
   await expect(page.getByText(/não calcula juros/)).toBeVisible();
   await expect(page.locator('.facility-table')).toContainText(/30 de set( de 2026)? · Extrato/);
   await page.getByText('Como cada número é formado').click();

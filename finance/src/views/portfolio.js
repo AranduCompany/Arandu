@@ -6,7 +6,7 @@
 import { el, icon, formatDate, percent, plural, relativeDays, daysUntil, textSpan, textStrong } from '../core.js';
 import { button, card, linkButton, tag, tabs, menu, emptyState, errorState, loading, mutedText, toastError } from '../ui.js';
 import { FACILITY_KINDS, GUARANTEE_KINDS } from '../../../lib/finance/portfolio.mjs';
-import { filterCount, groupOperations, monthlyPrincipal, operationRows, visibleOperations, OPERATION_FILTERS, OPERATION_GROUPS } from '../../../lib/finance/portfolio-view.mjs';
+import { filterCount, groupOperations, limitPosition, monthlyPrincipal, operationRows, visibleOperations, OPERATION_FILTERS, OPERATION_GROUPS } from '../../../lib/finance/portfolio-view.mjs';
 import { batchIndexers, indexersText, operationsWithoutContract } from '../../../lib/finance/contract-batch.mjs';
 import { operationsWithoutSchedule } from '../../../lib/finance/schedule-batch.mjs';
 import { requestedOperationAction } from '../../../lib/finance/intent-actions.mjs';
@@ -126,17 +126,17 @@ export async function portfolio(ctx) {
   // --------------------------------------------------------------- posição
   function positionRow(view, showFilter) {
     const maturing = scoped(result.views.refinancing_windows).filter((row) => row.currency === view.currency);
-    const share = view.approved_limit ? Math.min(100, Math.round((view.used_limit / view.approved_limit) * 100)) : null;
+    const limit = limitPosition(view);
     const cellOf = (label, value, notes) => el('div', { class: 'position-cell' }, [el('dt', { text: label }), el('dd', {}, [el('strong', { text: value }), ...notes.filter(Boolean)])]);
     return el('section', { class: 'position-row', 'aria-label': `Posição em ${view.currency}`, 'data-testid': `position-${view.currency}` }, [
       el('div', { class: 'position-head' }, [el('h2', { text: view.currency }), soft(plural(view.facilities, 'operação ativa', 'operações ativas'))]),
       el('dl', { class: 'position-cells' }, [
         cellOf('Saldo devedor', view.outstanding_unknown === view.facilities ? 'Sem saldo registrado' : amount(view.outstanding, view.currency),
           [view.outstanding_unknown ? el('button', { type: 'button', class: 'link-button', text: `${plural(view.outstanding_unknown, 'operação', 'operações')} sem saldo registrado`, onclick: () => showFilter('sem-saldo') }) : null]),
-        cellOf('Limite disponível', view.approved_limit ? amount(view.available_limit, view.currency) : 'Sem limite registrado', view.approved_limit ? [
-          el('span', { class: 'share-bar', 'aria-hidden': 'true' }, el('span', { class: 'share-fill', style: `width:${share}%` })),
-          soft(`Usado ${amount(view.used_limit, view.currency)} de ${amount(view.approved_limit, view.currency)}`),
-          view.limit_without_usage ? soft(`${plural(view.limit_without_usage, 'operação', 'operações')} sem uso registrado`) : null] : []),
+        cellOf('Limite disponível', { none: 'Sem limite registrado', unmeasured: 'Não informado', measured: amount(view.available_limit, view.currency) }[limit.state], [
+          limit.state === 'measured' ? el('span', { class: 'share-bar', 'aria-hidden': 'true' }, el('span', { class: 'share-fill', style: `width:${limit.share ?? 0}%` })) : null,
+          limit.state === 'measured' ? soft(`Usado ${amount(view.used_limit, view.currency)} de ${amount(limit.measured, view.currency)}`) : null,
+          limit.without_usage ? soft(`${limit.state === 'measured' ? 'Fora da conta: ' : ''}${amount(limit.without_usage_limit, view.currency)} de limite em ${plural(limit.without_usage, 'operação', 'operações')} sem uso registrado`) : null]),
         cellOf(`Vencimento final em ${result.views.horizon_months} meses`, maturing.length ? plural(maturing.length, 'operação', 'operações') : 'Nenhuma', maturing.length
           ? [el('button', { type: 'button', class: 'link-button', text: `Próximo em ${formatDate(maturing[0].maturity_on)}`, onclick: () => showFilter('vencem') })] : [])
       ])
