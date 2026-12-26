@@ -9,6 +9,7 @@ import { button, field, emptyState, errorState, loading, tag, mutedText, linkBut
 import { economicEntitySelect, loadEntities, entityName } from './entities.js';
 import { startInvestigationHref } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
+import { BATCH_INDEXERS } from '../../../lib/finance/contract-batch.mjs';
 import { dataStep } from '../../../lib/finance/resolution-queue.mjs';
 import { structurePanel, dependenciesPanel, ladderPanel, covenantsPanel, costsPanel, coveragePanel } from './economic-structure.js';
 import { classificationView, CLASSIFICATION_ORDER, exposureGaps, exposureSteps, consolidatedView, ipcaView, limitationText, indexerLabel, withIpca } from '../../../lib/finance/economic-twin-copy.mjs';
@@ -154,7 +155,7 @@ export async function economicTwinPage(ctx) {
     const consolidated = consolidatedView(snap.summary), ipca = ipcaView(snap);
     const rows = withIpca(snap).sort((a, b) => CLASSIFICATION_ORDER.indexOf(a.classification) - CLASSIFICATION_ORDER.indexOf(b.classification));
     // Várias operações paradas pelo mesmo motivo: o registro em conjunto evita um formulário por contrato.
-    const loose = ctx.can('create_rfq') && ctx.can('edit_profile') ? rows.filter((row) => row.indexer === 'cdi' && row.missing_terms?.includes('contract')).length : 0;
+    const loose = ctx.can('create_rfq') && ctx.can('edit_profile') ? rows.filter((row) => BATCH_INDEXERS.includes(row.indexer) && row.missing_terms?.includes('contract')).length : 0;
     return el('section', { class: 'twin-entity', 'aria-label': `Operações de ${name}` }, [
       mutedText(`Posição em ${formatDate(snap.as_of)}. Saldos e termos considerados só se registrados até esta data.`),
       el('div', { class: 'twin-consolidated', 'data-testid': 'twin-consolidated', 'data-status': consolidated.status }, [

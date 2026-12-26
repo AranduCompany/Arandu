@@ -1,21 +1,31 @@
-// Contratos das operações em CDI, de uma vez: preencher, conferir e gravar. As regras do que entra estão em contract-batch.mjs; a
+// Contratos das operações em CDI e IPCA, de uma vez: preencher, conferir e gravar. As regras do que entra estão em contract-batch.mjs; a
 // gravação usa as mesmas funções do registro de um contrato (registro e, depois, vínculo com a operação).
-import { el, formatDate, plural, percent, textSpan } from '../core.js';
+import { el, enumLabel, formatDate, plural, percent, textSpan } from '../core.js';
 import { button, emptyState, field, mutedText, onSubmit, rateControl } from '../ui.js';
-import { CALENDARS, contractFromOperation, operationsWithoutContract } from '../../../lib/finance/contract-batch.mjs';
-import { DI_CONVENTIONS, contractTermFields } from '../../../lib/finance/contract-terms.mjs';
+import { CALENDARS, LAGS, PAYMENTS, SHARED_TERMS, batchIndexers, contractFromOperation, indexersText, operationsWithoutContract } from '../../../lib/finance/contract-batch.mjs';
+import { contractTermFields } from '../../../lib/finance/contract-terms.mjs';
 import { operationActionHref } from '../../../lib/finance/intent-actions.mjs';
 import { batchDrawer, batchItem, batchRunner, clearOnInput, definite, notSent, openItems, stopsBatch } from './batch-common.js';
 import { entityName } from './entities.js';
 import { alertBox, picker, showError } from './import-common.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const CONVENTION_LABELS = contractTermFields('credit').find((spec) => spec.key === 'di_convention').labels;
+const termSpec = (key) => contractTermFields('credit').find((spec) => spec.key === key);
+const termOptions = (key) => termSpec(key).options.map((option) => [option, termSpec(key).labels?.[option] ?? enumLabel(option)]);
+// O que se declara uma vez para todos: rótulo, opções e, quando ajuda a achar no contrato, como ler. Nada vem escolhido.
+const SHARED = {
+  convention: ['Convenção de cálculo do DI', 'Escolha a convenção', termOptions('di_convention')],
+  calendar: ['Feriados do calendário DI', 'Escolha os feriados', Object.entries(CALENDARS)],
+  ipca_convention: ['Convenção de atualização pelo IPCA', 'Escolha a convenção', termOptions('ipca_convention')],
+  ipca_lag_months: ['Qual IPCA corrige a parcela', 'Escolha o mês', Object.entries(LAGS), 'Parcela de julho corrigida pelo IPCA de junho: do mês anterior.'],
+  ipca_negative_policy: ['Quando a inflação é negativa', 'Escolha a regra', termOptions('ipca_negative_policy')],
+  payments: ['Quando os contratos pagam', 'Escolha', Object.entries(PAYMENTS)]
+};
 const RESULT = {
   done: 'Contrato registrado e vinculado', unlinked: 'Contrato registrado, ainda sem o vínculo com a operação', refused: 'Não registrado',
   unknown: 'O servidor não confirmou', waiting: 'Ainda não enviado'
 };
-const interest = ({ di_percentage: share, spread_pct_year: spread }) => (share === 100 ? `CDI + ${percent(spread, 4)} a.a.` : `${percent(share, 4)} do CDI${spread ? ` + ${percent(spread, 4)} a.a.` : ''}`);
+const interest = ({ indexer, di_percentage: share, spread_pct_year: spread }) => (indexer === 'ipca' ? (spread ? `IPCA + ${percent(spread, 4)} a.a.` : 'IPCA') : share === 100 ? `CDI + ${percent(spread, 4)} a.a.` : `${percent(share, 4)} do CDI${spread ? ` + ${percent(spread, 4)} a.a.` : ''}`);
 
 /** @param {{ facilities: object[] }} options operações do recorte aberto na carteira. */
 export function openContractBatch(ctx, entities, { facilities }) {
@@ -24,25 +34,27 @@ export function openContractBatch(ctx, entities, { facilities }) {
   const flags = { dirty: false, wrote: false, saving: false };
   const open = () => openItems(items);
 
-  // Uma vez para todos: é o que costuma ser igual no mesmo grupo de contratos. Nada vem escolhido.
-  const convention = picker([['', 'Escolha a convenção'], ...DI_CONVENTIONS.map((key) => [key, CONVENTION_LABELS[key] ?? key])]);
-  const calendar = picker([['', 'Escolha os feriados'], ...Object.entries(CALENDARS)]);
+  // Uma vez para todos do mesmo índice: é o que costuma ser igual no mesmo grupo de contratos.
+  const pickers = Object.fromEntries(Object.entries(SHARED).map(([key, [, empty, options]]) => [key, picker([['', empty], ...options])]));
   const notice = el('input', { type: 'number', min: '0', max: '3650', step: '1', inputmode: 'numeric', placeholder: 'Ex.: 60' });
-  const shared = {
-    convention: field({ label: 'Convenção de cálculo do DI', control: convention, required: true }), calendar: field({ label: 'Feriados do calendário DI', control: calendar, required: true }),
-    notice: field({ label: 'Aviso prévio de todos (dias)', control: notice, optionalLabel: true, hint: 'Vale para o contrato que ficar sem valor próprio.' })
-  };
+  const shared = Object.fromEntries(Object.entries(SHARED).map(([key, [label, , , hint]]) => [key, field({ label, control: pickers[key], required: true, hint: hint ?? null })]));
+  const sharedNotice = field({ label: 'Aviso prévio de todos (dias)', control: notice, optionalLabel: true, hint: 'Vale para o contrato que ficar sem valor próprio.' });
+  /** A escolha como frase: "inflação negativa conta como zero", não só "conta como zero". */
+  const declared = (term) => { const text = pickers[term].selectedOptions[0].text, plain = /^[A-Z]{2}/.test(text) ? text : text[0].toLowerCase() + text.slice(1); return term === 'ipca_negative_policy' ? `inflação negativa ${plain}` : plain; };
+  const present = (rows) => batchIndexers(rows.map((item) => item.facility));
 
   clearOnInput(shared);
 
   function card(item) {
     const { facility, existing } = item;
     const controls = {
-      di_percentage: rateControl({ name: 'di_percentage', max: 1000, decimals: 4 }), spread_pct_year: rateControl({ name: 'spread_pct_year', max: 100, decimals: 4, value: facility.spread_pct_year }),
+      ...(facility.indexer === 'cdi' ? { di_percentage: rateControl({ name: 'di_percentage', max: 1000, decimals: 4 }) } : {}), spread_pct_year: rateControl({ name: 'spread_pct_year', max: 100, decimals: 4, value: facility.spread_pct_year }),
+      ...(facility.indexer === 'ipca' ? { amortization: picker([['', 'Escolha a amortização'], ...termOptions('amortization')]) } : {}),
       notice: el('input', { type: 'number', min: '0', max: '3650', step: '1', inputmode: 'numeric' }),
       starts_on: el('input', { type: 'date', value: facility.starts_on ?? '' }), ends_on: el('input', { type: 'date', value: facility.maturity_on ?? '' })
     };
-    const labels = { di_percentage: 'Percentual do CDI (%)', spread_pct_year: 'Spread (% a.a.)', starts_on: 'Início', ends_on: 'Fim', notice: 'Aviso prévio (dias)' };
+    if (controls.amortization) controls.amortization.value = facility.amortization ?? '';
+    const labels = { di_percentage: 'Percentual do CDI (%)', spread_pct_year: 'Spread (% a.a.)', amortization: 'Amortização', starts_on: 'Início', ends_on: 'Fim', notice: 'Aviso prévio (dias)' };
     item.fields = Object.fromEntries(Object.entries(controls).map(([key, control]) => [key, field({ label: labels[key], control, required: key !== 'notice', optionalLabel: key === 'notice' })]));
     item.controls = controls;
     // Contrato que já existe e ninguém usa pode ser o desta operação: a escolha de registrar outro é da pessoa.
@@ -61,10 +73,12 @@ export function openContractBatch(ctx, entities, { facilities }) {
   }
   function stepFill() {
     draw(); error.hidden = true;
+    const keys = present(open()), group = (nodes) => el('div', { class: 'import-mapping' }, nodes);
     form.replaceChildren(
       mutedText('Copie de cada contrato assinado. Número, moeda, valor e amortização vêm da operação registrada. O Arandu não presume nenhum destes termos.'),
-      el('div', { class: 'import-mapping' }, [shared.convention, shared.calendar, shared.notice]),
-      mutedText('Se um contrato usar outra convenção ou outros feriados, desmarque-o e registre pela operação.'),
+      ...(keys.length > 1 ? [...keys.flatMap((key) => [el('h3', { class: 'field-label', text: `Em todos os contratos em ${indexersText([key])}` }), group(SHARED_TERMS[key].map((term) => shared[term]))]), group([sharedNotice])]
+        : [group([...SHARED_TERMS[keys[0]].map((term) => shared[term]), sharedNotice])]),
+      mutedText('Se um contrato for diferente em algum destes pontos, desmarque-o e registre pela operação.'),
       list, error, el('div', { class: 'form-actions' }, [button('Conferir contratos', { variant: 'primary', type: 'submit', iconName: 'arrowRight' })]));
     area.replaceChildren(form);
   }
@@ -72,18 +86,18 @@ export function openContractBatch(ctx, entities, { facilities }) {
     event.preventDefault();
     const chosen = open().filter((item) => item.include.checked);
     if (!chosen.length) return showError(error, 'Marque ao menos uma operação.');
-    const common = { convention: convention.value, calendar: calendar.value, notice: notice.value };
+    const common = { ...Object.fromEntries(Object.entries(pickers).map(([key, control]) => [key, control.value])), notice: notice.value };
     const failures = [];
-    for (const key of ['convention', 'calendar']) shared[key].setError('');
+    for (const wrap of Object.values(shared)) wrap.setError('');
     for (const item of chosen) {
       const out = contractFromOperation(item.facility, Object.fromEntries(Object.entries(item.controls).map(([key, control]) => [key, control.value])), common);
       for (const [key, wrap] of Object.entries(item.fields)) { wrap.setError(out.errors[key] ?? ''); if (out.errors[key]) failures.push(item.controls[key]); }
-      for (const key of ['convention', 'calendar']) if (out.errors[key]) { shared[key].setError(out.errors[key]); failures.unshift(key === 'convention' ? convention : calendar); }
+      for (const key of Object.keys(shared)) if (out.errors[key]) { shared[key].setError(out.errors[key]); failures.push(pickers[key]); }
       // Conteúdo novo é outra intenção; o mesmo conteúdo reenviado usa a mesma chave e não duplica.
       if (out.material && JSON.stringify(out.material) !== JSON.stringify(item.material)) Object.assign(item, { material: out.material, key: crypto.randomUUID() });
       item.notes = out.notes;
     }
-    if (failures.length) { showError(error, `Falta completar ${plural(new Set(failures).size, 'campo', 'campos')}.`); (failures.includes(convention) ? convention : failures[0]).focus(); return undefined; }
+    if (failures.length) { showError(error, `Falta completar ${plural(new Set(failures).size, 'campo', 'campos')}.`); (Object.values(pickers).find((control) => failures.includes(control)) ?? failures[0]).focus(); return undefined; }
     return stepReview(chosen);
   });
 
@@ -96,9 +110,10 @@ export function openContractBatch(ctx, entities, { facilities }) {
         el('thead', {}, el('tr', {}, ['Operação', 'Juros', 'Vigência', 'Aviso prévio'].map((text) => el('th', { scope: 'col', text })))),
         el('tbody', {}, chosen.map(({ facility, material, notes }) => el('tr', { dataset: { facility: facility.id } }, [
           el('td', { 'data-label': 'Operação', class: 'cell-primary' }, [el('strong', { text: facility.name }), el('span', { class: 'row-sub', text: facility.provider_name || '' }), ...notes.map((text) => el('span', { class: 'row-sub warn-text', text }))]),
-          el('td', { 'data-label': 'Juros', text: interest(material.terms) }), el('td', { 'data-label': 'Vigência', text: `${formatDate(material.starts_on)} a ${formatDate(material.ends_on)}` }),
+          el('td', { 'data-label': 'Juros' }, [textSpan(interest(material.terms)), facility.indexer === 'ipca' ? el('span', { class: 'row-sub', text: `Amortização: ${enumLabel(material.terms.amortization)}` }) : null].filter(Boolean)), el('td', { 'data-label': 'Vigência', text: `${formatDate(material.starts_on)} a ${formatDate(material.ends_on)}` }),
           el('td', { 'data-label': 'Aviso prévio', text: plural(material.renewal_notice_days, 'dia', 'dias') })])))])),
-      mutedText(`Em todos: ${(CONVENTION_LABELS[convention.value] ?? '').toLowerCase()}; ${CALENDARS[calendar.value].toLowerCase()}. Cada contrato em vigor cria a tarefa de revisar a renovação. Nada foi gravado ainda.`),
+      ...present(chosen).map((key) => mutedText(`Nos contratos em ${indexersText([key])}: ${SHARED_TERMS[key].map(declared).join('; ')}.`)),
+      mutedText('Cada contrato em vigor cria a tarefa de revisar a renovação. Nada foi gravado ainda.'),
       el('div', { class: 'form-actions' }, [button('Voltar e corrigir', { variant: 'ghost', onClick: stepFill }), save]));
     title.focus();
   }
@@ -146,7 +161,7 @@ export function openContractBatch(ctx, entities, { facilities }) {
     } });
 
   if (items.length) stepFill();
-  else area.replaceChildren(emptyState({ compact: true, title: 'Nenhuma operação em CDI sem contrato', text: 'Toda operação ativa em CDI deste recorte já está ligada a um contrato.' }));
+  else area.replaceChildren(emptyState({ compact: true, title: 'Nenhuma operação em CDI ou IPCA sem contrato', text: 'Toda operação ativa em CDI ou IPCA deste recorte já está ligada a um contrato.' }));
   form.addEventListener('input', () => { flags.dirty = true; error.hidden = true; });
-  return batchDrawer({ ctx, area, flags, title: 'Registrar contratos das operações em CDI', subtitle: 'Os termos que o cálculo do CDI usa, contrato a contrato.', unsaved: 'Os contratos ainda não foram gravados.' });
+  return batchDrawer({ ctx, area, flags, title: `Registrar contratos das operações em ${indexersText(present(items))}`, subtitle: 'Os termos que o cálculo do índice usa, contrato a contrato.', unsaved: 'Os contratos ainda não foram gravados.' });
 }

@@ -42,10 +42,10 @@ test('CDI: a taxa declarada no contrato conta, mesmo sem spread no cadastro da o
   assert.equal(run({ rate_in_contract: true, indexer: 'pre' }).state, 'gap');
 });
 
-test('registro em conjunto: só para cronograma inexistente e para contrato de operação em CDI', () => {
+test('registro em conjunto: só para cronograma inexistente e para contrato de operação em CDI ou IPCA', () => {
   const batch = (more, key) => cells(build([op('a', more)]))[key].batch;
-  assert.deepEqual([batch({ schedule_state: 'missing' }, 'schedule'), batch({ schedule_state: 'inconsistent' }, 'schedule'), batch({ contract_id: null, contract_version: null }, 'contract'), batch({ contract_id: null, contract_version: null, indexer: 'pre' }, 'contract'), batch({ contract_version: null }, 'contract')],
-    ['registrar-cronogramas', undefined, 'registrar-contratos', undefined, undefined]);
+  assert.deepEqual([batch({ schedule_state: 'missing' }, 'schedule'), batch({ schedule_state: 'inconsistent' }, 'schedule'), batch({ contract_id: null, contract_version: null }, 'contract'), batch({ contract_id: null, contract_version: null, indexer: 'ipca' }, 'contract'), batch({ contract_id: null, contract_version: null, indexer: 'pre' }, 'contract'), batch({ contract_version: null }, 'contract')],
+    ['registrar-cronogramas', undefined, 'registrar-contratos', 'registrar-contratos', undefined, undefined]);
 });
 
 test('cronograma que existe e não confere: diz o motivo e abre o registro que resolve', () => {

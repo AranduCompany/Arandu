@@ -9,6 +9,7 @@ import { indexerLabel } from './portfolio-shared.js';
 import { entityName } from './entities.js';
 import { FACILITY_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
+import { BATCH_INDEXERS } from '../../../lib/finance/contract-batch.mjs';
 import { FACILITY_IMPORT_CHOICES, FACILITY_IMPORT_FIELDS, FACILITY_IMPORT_LOCKS, REQUIRED_FACILITY_FIELDS, ROW_PROBLEMS } from '../../../lib/finance/facility-import-fields.mjs';
 
 const STATE = {
@@ -224,16 +225,16 @@ export function openFacilityImport(ctx, entities, { entity: focused = '' } = {})
     const parts = [out.imported && plural(out.imported, 'operação registrada', 'operações registradas'), out.updated && plural(out.updated, 'operação atualizada', 'operações atualizadas'), out.balances && plural(out.balances, 'saldo novo registrado', 'saldos novos registrados'),
       out.failed && plural(out.failed, 'linha não registrada', 'linhas não registradas'), out.unknown && plural(out.unknown, 'linha sem confirmação', 'linhas sem confirmação')].filter(Boolean);
     const entity = [...new Set(state.preview.rows.filter((row) => out.rows.some((done) => done.line === row.line && done.facility_id)).map((row) => row.values.legal_entity_id).filter(Boolean))];
-    // Sem os termos do contrato, a operação em CDI entra na posição mas o efeito do índice não é calculado.
-    const contracts = ctx.can('create_rfq') && state.preview.rows.some((row) => row.values.indexer === 'cdi' && out.rows.some((done) => done.line === row.line && done.state === 'imported'));
+    // Sem os termos do contrato, a operação em CDI ou IPCA entra na posição mas o efeito do índice não é calculado.
+    const contracts = ctx.can('create_rfq') && state.preview.rows.some((row) => BATCH_INDEXERS.includes(row.values.indexer) && out.rows.some((done) => done.line === row.line && done.state === 'imported'));
     const pending = clean ? [] : out.rows.filter((row) => !['imported', 'updated', 'balance_recorded'].includes(row.state));
     area.replaceChildren(
       el('div', { class: `callout callout-${clean ? 'success' : 'warning'}`, role: 'status' }, [icon(clean ? 'checkCircle' : 'alert', { size: 16 }), textSpan(`${parts.join(', ')}.`)]),
       ...(pending.length ? [el('ul', { class: 'plain-list small' }, pending.map((row) => textItem(`Linha ${row.line}, ${row.name}: ${RESULT[row.state] || 'confira'}${row.reason ? `. ${row.reason}` : ''}`)))] : []),
-      mutedText('A posição econômica já lê estas operações. O cronograma de amortização e, no CDI, os termos do contrato não vêm desta planilha.'),
+      mutedText('A posição econômica já lê estas operações. O cronograma de amortização e, no CDI e no IPCA, os termos do contrato não vêm desta planilha.'),
       el('div', { class: 'form-actions' }, [
         button('Importar outra planilha', { variant: 'ghost', onClick: shell.restart }),
-        ...(contracts ? [el('a', { class: 'btn btn-secondary', href: ctx.href(portfolioHref(entity.length === 1 ? entity[0] : null, 'registrar-contratos')) }, el('span', { class: 'btn-label', text: 'Registrar contratos do CDI' }))] : []),
+        ...(contracts ? [el('a', { class: 'btn btn-secondary', href: ctx.href(portfolioHref(entity.length === 1 ? entity[0] : null, 'registrar-contratos')) }, el('span', { class: 'btn-label', text: 'Registrar contratos' }))] : []),
         el('a', { class: 'btn btn-secondary', href: ctx.href(portfolioHref(entity.length === 1 ? entity[0] : null, 'registrar-cronogramas')) }, el('span', { class: 'btn-label', text: 'Registrar cronogramas' })),
         // Saldo novo só diz alguma coisa contra o anterior e o que foi pago entre os dois.
         ...(out.balances || out.updated ? [el('a', { class: 'btn btn-secondary', href: ctx.href('/finance/data-quality.html#saldos') }, el('span', { class: 'btn-label', text: 'Conferir saldos e pagamentos' }))] : []),

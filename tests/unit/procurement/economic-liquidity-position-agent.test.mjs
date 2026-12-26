@@ -249,3 +249,25 @@ test('proposta em IPCA entra no plano com o acumulado observado de 12 meses, e a
   assert.match(unread.data.funding.proposals[0].reason_text, /IPCA acumulado em 12 meses não está disponível/);
   assert.ok(!unread.sources.some((row) => row.source_id === 'series:sgs-433') && unread.data.funding.annual_ipca === undefined && unread.data.funding.rates_text === undefined);
 });
+
+test('mês do menor saldo e mês mais pesado abertos por operação, com o mesmo total do plano e uma leitura só do CDI', async () => {
+  onlyCdi();
+  const result = await run({ ...INPUT, cdi_shock_pp: '1' });
+  assert.equal(state.sent.filter((entry) => /sgs\.12\b/.test(entry.url)).length, 1, 'o choque e a abertura por operação reaproveitam a mesma leitura');
+  const { tight_months: tight, months, position } = result.data;
+  assert.ok(tight.length >= 1 && tight.some((row) => row.lowest_balance && row.month === position.lowest.month));
+  const cents = (value) => BigInt(value.replace('.', ''));
+  for (const row of tight) {
+    const plan = months.find((m) => m.month === row.month);
+    assert.equal(row.total, plan.known_total ?? '0.00');
+    assert.equal(row.operations.reduce((sum, item) => sum + cents(item.principal) + cents(item.interest), 0n), cents(row.total), 'as duas operações em CDI somam o mês');
+  }
+  const heavy = tight.find((row) => row.heaviest);
+  assert.deepEqual(heavy.operations.map((row) => row.operation).sort(), ['Capital de giro Alfa', 'Capital de giro Beta']);
+  assert.ok(result.blocks.some((block) => block.type === 'table' && /^O que vence em .+: .*mês mais pesado(, igual a .+)?$/.test(block.title)));
+  assert.deepEqual(liquidityPlan(result.data).tight_months, tight);
+  // Sem premissas de caixa não há menor saldo, mas o mês mais pesado continua respondido.
+  onlyCdi();
+  const calendar = await run({ horizon_months: 12 }, []);
+  assert.deepEqual(calendar.data.tight_months.map((row) => [row.lowest_balance, row.heaviest]), [[false, true]]);
+});

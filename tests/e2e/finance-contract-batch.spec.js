@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-// Contratos das operações em CDI de uma vez (ARA-34). API simulada; as regras são as do módulo (tests/unit/portfolio/contract-batch.test.mjs).
+// Contratos das operações em CDI e IPCA de uma vez (ARA-34). API simulada; as regras são as do módulo (tests/unit/portfolio/contract-batch.test.mjs).
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ORG = id(1), ENT = id(2), BANK = id(3);
 const op = (n, name, over = {}) => ({ id: id(n), organization_id: ORG, legal_entity_id: ENT, provider_id: BANK, provider_name: 'Banco Sintético', contract_id: null, kind: 'term_loan', name, currency: 'BRL', principal_amount: 1000000, approved_limit: null,
@@ -39,7 +39,7 @@ async function fill(dialog, { both = true } = {}) {
 test('da carteira aos contratos: preenche, confere e grava cada um com o vínculo', async ({ page }) => {
   const calls = await setup(page);
   await page.goto('/finance/portfolio.html');
-  await expect(page.getByTestId('cdi-without-contract')).toContainText('2 operações em CDI sem contrato registrado');
+  await expect(page.getByTestId('index-without-contract')).toContainText('2 operações em CDI sem contrato registrado');
   await page.getByRole('button', { name: 'Registrar os contratos' }).click();
   const dialog = dialogOf(page);
   await expect(dialog.getByRole('group')).toHaveCount(2);
@@ -67,7 +67,7 @@ test('da carteira aos contratos: preenche, confere e grava cada um com o víncul
   expect(new Set(sent.map((body) => body.request_key)).size).toBe(2);
   expect(calls.filter((call) => call.path === 'facilities').map((call) => call.body)).toEqual([{ organization_id: ORG, facility_id: id(10), contract_id: id(200) }, { organization_id: ORG, facility_id: id(11), contract_id: id(201) }]);
   await page.getByRole('button', { name: 'Fechar painel' }).click();
-  await expect(page.getByTestId('cdi-without-contract')).toHaveCount(0);
+  await expect(page.getByTestId('index-without-contract')).toHaveCount(0);
 });
 
 test('resposta que não chega: continuar lê o recibo e só faz o vínculo; recusa volta para correção', async ({ page }) => {
@@ -108,6 +108,42 @@ test('quem só consulta não vê o registro de contratos', async ({ page }) => {
   await setup(page, { role: 'viewer' });
   await page.goto('/finance/portfolio.html?acao=registrar-contratos');
   await expect(page.getByRole('button', { name: 'Giro A' })).toBeVisible();
-  await expect(page.getByTestId('cdi-without-contract')).toHaveCount(0);
+  await expect(page.getByTestId('index-without-contract')).toHaveCount(0);
   await expect(dialogOf(page)).toHaveCount(0);
+});
+
+test('carteira com CDI e IPCA: cada operação pede só os termos do seu índice, e a divergência aparece antes de gravar', async ({ page }) => {
+  const calls = await setup(page, { facilities: [op(10, 'Giro A'), op(20, 'Debênture', { indexer: 'ipca', spread_pct_year: 6.5, amortization: 'sac' }), op(21, 'Nota comercial', { indexer: 'ipca', spread_pct_year: 7, amortization: null })] });
+  await page.goto('/finance/portfolio.html');
+  await expect(page.getByTestId('index-without-contract')).toContainText('3 operações em CDI e IPCA sem contrato registrado');
+  await page.getByRole('button', { name: 'Registrar os contratos' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Registrar contratos das operações em CDI e IPCA' }), debt = itemOf(dialog, 'Debênture'), note = itemOf(dialog, 'Nota comercial');
+  await expect(debt.getByLabel(/^Percentual do CDI/)).toHaveCount(0);
+  await expect(itemOf(dialog, 'Giro A').getByLabel(/^Amortização/)).toHaveCount(0);
+  await expect(debt.getByLabel(/^Amortização/)).toHaveValue('sac');
+  await expect(note.getByLabel(/^Amortização/)).toHaveValue('');
+  await fill(dialog, { both: false });
+  await dialog.getByRole('button', { name: 'Conferir contratos' }).click();
+  await expect(dialog).toContainText('Escolha de qual mês é o IPCA que corrige a parcela.');
+  await expect(note).toContainText('Escolha a amortização que está no contrato.');
+  await expect(dialog.getByLabel(/^Convenção de atualização pelo IPCA/)).toBeFocused();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/contratos-ipca-preencher-${test.info().project.name}.png` });
+  await dialog.getByLabel(/^Convenção de atualização pelo IPCA/).selectOption('ipca_monthly_lag_real_12m_v1');
+  await dialog.getByLabel(/^Qual IPCA corrige a parcela/).selectOption({ label: 'IPCA do mês anterior' });
+  await dialog.getByLabel(/^Quando a inflação é negativa/).selectOption({ label: 'Conta como zero' });
+  await dialog.getByLabel(/^Quando os contratos pagam/).selectOption({ label: 'Todo mês, sem carência, no fim do período' });
+  await debt.getByLabel(/^Amortização/).selectOption('bullet');
+  await note.getByLabel(/^Amortização/).selectOption('sac');
+  await dialog.getByRole('button', { name: 'Conferir contratos' }).click();
+  await expect(dialog.getByRole('row', { name: /Debênture/ })).toContainText('IPCA + 6,5% a.a.');
+  await expect(dialog.getByRole('row', { name: /Debênture/ })).toContainText('Amortização diferente da que está na operação');
+  await expect(dialog.getByRole('row', { name: /Nota comercial/ })).not.toContainText('diferente');
+  await expect(dialog).toContainText('Nos contratos em IPCA: IPCA mensal, com juro real composto ao ano; IPCA do mês anterior; inflação negativa conta como zero; todo mês, sem carência, no fim do período.');
+  await expect(dialog).not.toContainText(/ipca_|floor_zero|undefined|\bnull\b/);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/contratos-ipca-conferir-${test.info().project.name}.png` });
+  await dialog.getByRole('button', { name: 'Registrar 3 contratos' }).click();
+  await expect(dialog.getByRole('status')).toContainText('3 contratos registrados e vinculados.');
+  const sent = calls.filter((call) => call.path === 'contract-import').map((call) => call.body), real = sent.find((body) => body.title === 'Nota comercial').terms;
+  expect([real.indexer, real.spread_pct_year, real.amortization, real.ipca_convention, real.ipca_lag_months, real.ipca_negative_policy, real.payment_schedule]).toEqual(['ipca', 7, 'sac', 'ipca_monthly_lag_real_12m_v1', 1, 'floor_zero', 'Mensal; sem carência; pagamento: fim do período']);
+  expect(Object.keys(sent.find((body) => body.title === 'Giro A').terms).some((key) => key.startsWith('ipca_') || key === 'payment_schedule')).toBe(false);
 });

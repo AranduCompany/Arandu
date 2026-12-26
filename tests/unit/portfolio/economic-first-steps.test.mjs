@@ -47,3 +47,25 @@ test('tudo comprovado: completo', () => {
   const steps = economicFirstSteps({ entity: ENT, twin: twin([{ classification: 'calculable_di_252' }], 1, 1), investigations: [{}], briefing: { monitor: { enabled: true } } });
   assert.equal(economicFirstStepsProgress(steps).complete, true);
 });
+
+test('o próximo passo é um que a pessoa pode fazer; o do administrador aparece com quem faz', () => {
+  const facts = { entity: ENT, twin: twin([{ classification: 'calculable_di_252' }], 1, 1), briefing: { monitor: { enabled: false } } };
+  const next = (role, investigations) => economicFirstStepsProgress(economicFirstSteps({ ...facts, investigations, role }));
+  assert.equal(next('admin', []).next.key, 'monitor');
+  assert.deepEqual(next('admin', []).waiting, []);
+  const analyst = next('analyst', []);
+  assert.equal(analyst.next.key, 'investigation');
+  assert.deepEqual(analyst.waiting.map((step) => [step.key, step.state, step.who]), [['monitor', 'todo', 'Administrador do grupo']]);
+  // Só falta o do administrador: nada a fazer para quem analisa, e o bloco não se diz completo.
+  const done = next('finance_manager', [{}]);
+  assert.deepEqual([done.next, done.complete, done.waiting.length], [null, false, 1]);
+  // Sem o papel conhecido, nenhum passo é atribuído a outra pessoa.
+  assert.equal(next(null, []).next.key, 'monitor');
+});
+
+test('quem só lê vê o que falta com quem faz, sem link para um formulário que não abre', () => {
+  const steps = economicFirstSteps({ entity: ENT, twin: twin([], 0, 0), investigations: [], briefing: null, role: 'viewer' });
+  assert.deepEqual(steps.map((step) => step.who), Array(2).fill('Quem analisa, gerencia ou administra as finanças do grupo'));
+  assert.equal(steps[0].path, `/finance/portfolio.html?entidade=${ENT}`);
+  assert.equal(economicFirstStepsProgress(steps).next, null);
+});
