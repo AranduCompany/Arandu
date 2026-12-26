@@ -6,7 +6,7 @@
 // contexto nunca amplia acesso. Sem entidades cadastradas (ou num transporte
 // que não as conhece), tudo continua funcionando como antes.
 
-import { el } from '../core.js';
+import { el, plural, textSpan } from '../core.js';
 import { tag, field } from '../ui.js';
 import { entityLabel, entityTree } from '../../../lib/finance/entities.mjs';
 
@@ -49,6 +49,26 @@ export function inContext(entities, row, context = selectedEntity()) {
   return row.legal_entity_id === context || entity?.parent_id === context;
 }
 
+/**
+ * O que está no nível do grupo e some quando uma empresa está em foco. A escolha vem de outra tela e a pessoa pode não ter
+ * notado o filtro: a linha diz quantos ficaram de fora e deixa ver todos. Só conta o que a pessoa pode ler.
+ */
+export function outsideFocus(ctx, entities, rows, { one, many, context = selectedEntity() }) {
+  if (!context || context === GROUP || !entities.byId.has(context)) return null;
+  const count = rows.filter((row) => !row.legal_entity_id).length;
+  if (!count) return null;
+  return el('p', { class: 'focus-note', 'data-testid': 'outside-focus' }, [
+    textSpan(`${plural(count, one, many)} no nível do grupo, sem uma empresa específica, ${count === 1 ? 'fica' : 'ficam'} fora deste recorte.`),
+    el('button', { type: 'button', class: 'link-button', text: 'Ver todas as entidades', onclick: () => { focusOn(ALL); ctx.rerender(); } })]);
+}
+
+/** Guarda a entidade escolhida. O pedido do endereço deixa de valer: sem isto, recarregar voltaria à entidade do link. */
+function focusOn(value) {
+  remember(value);
+  const url = new URL(location.href);
+  if (url.searchParams.has('entidade')) { url.searchParams.delete('entidade'); history.replaceState(null, '', url.pathname + url.search + url.hash); }
+}
+
 export function entityName(entities, id) {
   if (!id) return 'Nível de grupo';
   const entity = entities.byId.get(id);
@@ -75,10 +95,7 @@ export function entityContextSelect(entities, { onChange = null, label = 'Entida
   if (select.value !== current) remember(select.value);
   if (linked) select.value = linked;
   select.addEventListener('change', () => {
-    remember(select.value);
-    // Depois da escolha, o pedido do endereço deixa de valer: sem isto, recarregar voltaria à entidade do link.
-    const url = new URL(location.href);
-    if (url.searchParams.has('entidade')) { url.searchParams.delete('entidade'); history.replaceState(null, '', url.pathname + url.search + url.hash); }
+    focusOn(select.value);
     onChange?.(select.value);
   });
   return select;

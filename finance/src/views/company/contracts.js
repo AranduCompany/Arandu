@@ -9,7 +9,7 @@ import { memberName } from '../shared/people.js';
 import { filterToolbar, revealActiveChip } from '../shared/filters.js';
 import { lazyDocuments } from '../shared/documents.js';
 import { CONTRACT_CATEGORIES } from '../../../../lib/finance/contract-terms.mjs';
-import { loadEntities, entityContextSelect, inContext, entityName } from '../entities.js';
+import { loadEntities, entityContextSelect, inContext, entityName, outsideFocus } from '../entities.js';
 import { contractEntityControl } from '../entity-forms.js';
 import { mods, need } from './capabilities.js';
 import { renewalButton } from '../contract-center/renewal.js';
@@ -181,7 +181,9 @@ export async function contracts(ctx) {
     if (focusId) queueMicrotask(() => { const target = document.getElementById(`contract-${focusId}`); target?.scrollIntoView({ block: 'start' }); target?.focus({ preventScroll: true }); });
     return root;
   }
-  return portfolioControlTower(ctx, ordered, { card: (contract) => (listed && contract.id !== focusId ? row(contract) : card(contract)), focusId, entities, coverage, shared });
+  const tower = portfolioControlTower(ctx, ordered, { card: (contract) => (listed && contract.id !== focusId ? row(contract) : card(contract)), focusId, entities, coverage, shared });
+  const outside = outsideFocus(ctx, entities, coverage.rows.filter((contract) => ['active', 'renewing'].includes(contract.status)), { one: 'contrato vigente', many: 'contratos vigentes' });
+  return outside ? el('div', { class: 'stack' }, [outside, tower]) : tower;
 }
 
 // ------------------------------------------------- carteira (control tower)

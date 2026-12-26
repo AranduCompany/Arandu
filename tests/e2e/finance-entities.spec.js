@@ -73,6 +73,30 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => { try { sessionStorage.removeItem('arandu-finance-entity'); } catch { /* sem storage */ } });
 });
 
+// ARA-58: a empresa escolhida numa tela vale na seguinte. O que está no nível do grupo não pode sumir sem aviso.
+test('contratos com uma empresa em foco dizem quantos do grupo ficaram de fora e deixam ver todos', async ({ page }) => {
+  await mockSession(page);
+  await page.route('**/api/finance/overview**', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ...OVERVIEW, contracts: [...OVERVIEW.contracts,
+    { ...OVERVIEW.contracts[0], id: '00000000-0000-4000-8000-0000000000d2', provider_name: 'Banco Novo', legal_entity_id: ENTITY_A },
+    { ...OVERVIEW.contracts[0], id: '00000000-0000-4000-8000-0000000000d3', provider_name: 'Banco Antigo', status: 'ended' }] }) }));
+  await page.goto('/finance/contracts.html');
+  const focus = page.getByLabel('Entidade em foco'), note = page.getByTestId('outside-focus');
+  await expect(page.getByText('Banco Legado').first()).toBeVisible();
+  await expect(note).toHaveCount(0);
+  await focus.selectOption(ENTITY_A);
+  // O encerrado não conta: a linha fala do que ainda vale.
+  await expect(note).toContainText('1 contrato vigente no nível do grupo, sem uma empresa específica, fica fora deste recorte.');
+  await expect(page.locator('.contract-list').getByText('Banco Legado')).toHaveCount(0);
+  await noHorizontalOverflow(page);
+  await note.getByRole('button', { name: 'Ver todas as entidades' }).click();
+  await expect(focus).toHaveValue('');
+  await expect(note).toHaveCount(0);
+  await expect(page.locator('.contract-list').getByText('Banco Legado').first()).toBeVisible();
+  // Escolher só o nível de grupo não gera aviso sobre ele mesmo.
+  await focus.selectOption('group');
+  await expect(note).toHaveCount(0);
+});
+
 test('lista de solicitações filtra pela entidade e a unidade conta na entidade-mãe', async ({ page }) => {
   await mockSession(page);
   await page.goto('/finance/rfqs.html');

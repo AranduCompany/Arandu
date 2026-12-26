@@ -108,7 +108,10 @@ export async function covenants(ctx) {
     const items = board.items ?? [];
     actions.replaceChildren(...(manage ? board.forms ?? [] : []).map((form) => button(form.label, { variant: 'primary', onClick: () => register(form) })));
     origin?.update();
-    if (!items.length) { body.replaceChildren(emptyState({ iconName: 'calendar', ...(board.empty ?? { title: 'Nenhuma cláusula neste recorte' }) })); return; }
+    // Filtro sem cláusula não é empresa sem cláusula: diz o filtro e não convida a registrar a primeira.
+    const filtered = FILTERS.some(([key]) => controls[key].value) || params.has('obligation_id');
+    if (!items.length) { body.replaceChildren(emptyState({ iconName: 'calendar', ...(filtered ? { title: 'Nenhuma cláusula neste filtro', text: 'Pode haver cláusulas fora dele. Troque o filtro acima para ver as outras.' } : board.empty ?? { title: 'Nenhuma cláusula neste recorte' }) })); return; }
+    const above = controls.legal_entity_id.value ? items.filter((item) => !item.legal_entity_id).length : 0;
     if (group && !board.counts[group]) group = null;
     const list = el('div', { class: 'stack' });
     const paint = () => list.replaceChildren(...BOARD_GROUPS.filter((g) => board.counts[g.key] && (!group || g.key === group)).map((g) => el('section', { class: 'cov-group', 'aria-label': g.label }, [
@@ -120,6 +123,7 @@ export async function covenants(ctx) {
     const summary = [board.late ? plural(board.late, 'prazo vencido', 'prazos vencidos') : null, board.outside ? plural(board.outside, 'medição fora do limite', 'medições fora do limite') : null].filter(Boolean).join(' · ');
     body.replaceChildren(...[
       board.waivers_read === false ? el('p', { class: 'callout callout-warning compact', role: 'status' }, [icon('alert', { size: 14 }), textSpan('Os pedidos de exceção não puderam ser lidos agora. Podem existir decisões pendentes que não aparecem aqui.')]) : null,
+      above ? mutedText(`Inclui ${plural(above, 'cláusula registrada', 'cláusulas registradas')} no nível do grupo, sem uma empresa específica.`) : null,
       card({ className: 'cov-card', body: [el('div', { class: 'cov-tools' }, [el('div', { class: 'chips', role: 'group', 'aria-label': 'Situação' }, chips), summary ? el('p', { class: 'cov-summary', role: 'status', text: summary }) : null].filter(Boolean)), list] }),
       mutedText('Dados ausentes ≠ conformidade. Medição dentro do limite só vira conclusão depois da revisão de outra pessoa.')
     ].filter(Boolean));

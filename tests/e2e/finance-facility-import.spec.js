@@ -109,6 +109,19 @@ test('empresa nova do grupo: o link abre a carteira nela, e a importação e o f
   await expect(page.getByLabel('Entidade em foco')).toHaveValue(ENT);
 });
 
+test('carteira aberta por link numa empresa diz que há operação do grupo fora do recorte e deixa ver todas', async ({ page }) => {
+  const op = (n, name, entity, status = 'active') => ({ id: id(n), name, provider_id: BANK, provider_name: 'Banco Sintético', legal_entity_id: entity, kind: 'term_loan', currency: 'BRL', status });
+  await setup(page, { others: [{ id: id(9), kind: 'legal_entity', parent_id: null, legal_name: 'Vitta Distribuição Ltda.', short_name: null, status: 'active', currency: 'BRL' }], facilities: [op(20, 'Capital de giro', ENT), op(21, 'Linha do grupo', null), op(22, 'Linha antiga do grupo', null, 'closed')] });
+  await page.goto(`/finance/portfolio.html?entidade=${ENT}`);
+  const note = page.getByTestId('outside-focus');
+  await expect(note).toContainText('1 operação ativa no nível do grupo, sem uma empresa específica, fica fora deste recorte.');
+  await expect(page.locator('.operations-card')).not.toContainText('Linha do grupo');
+  await note.getByRole('button', { name: 'Ver todas as entidades' }).click();
+  await expect(page).not.toHaveURL(/entidade=/);
+  await expect(page.locator('.operations-card')).toContainText('Linha do grupo');
+  await expect(note).toHaveCount(0);
+});
+
 test('primeira carteira: da planilha à posição econômica, com prévia e instituição nova', async ({ page }) => {
   const calls = await setup(page);
   const started = Date.now();

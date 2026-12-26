@@ -968,7 +968,8 @@ test('covenants: origem desconhecida ou malformada não expõe identificador nem
   await expect(origin.getByRole('link', { name: 'Abrir contratos' })).toHaveAttribute('href', '/finance/contracts.html');
   await expect(page.locator('#view')).not.toContainText(unknown);
   await page.goto(`/finance/covenants.html?provider_id=${PROVIDER}&contrato=nao-e-um-id`);
-  await expect(page.getByText('Nenhuma obrigação')).toBeVisible();
+  // Com a instituição do link no filtro, o vazio fala do filtro.
+  await expect(page.getByText('Nenhuma cláusula neste filtro')).toBeVisible();
   await expect(page.locator('.origin-context')).toHaveCount(0);
 });
 
