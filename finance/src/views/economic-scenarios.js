@@ -277,6 +277,12 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
     // Dívida e despesa são números diferentes: o que ficou de outra cláusula não vale para esta.
     if (other) for (const name of ['form', 'denominator_brl', 'denominator_months']) at(`covenant.${name}`).value = '';
     title.value = clause.title; title.dispatchEvent(new Event('change', { bubbles: true }));
+    // Escolheu outro covenant: o endereço deixa de pedir este, e recarregar mantém a escolha da pessoa.
+    title.addEventListener('change', () => {
+      const url = new URL(location.href);
+      url.searchParams.delete('clausula');
+      history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+    }, { once: true });
     for (const name of ['ebitda_brl', 'denominator_brl']) if (values[name]) at(`covenant.${name}`).value = values[name];
     keep();
     const missing = !at('covenant.ebitda_brl').value || !at('covenant.denominator_brl').value ? 'os valores declarados' : clause.factor === 'cdi' && !at('covenant.denominator_months').value ? 'o período da despesa' : null;

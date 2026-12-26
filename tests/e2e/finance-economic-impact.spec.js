@@ -742,6 +742,12 @@ test('link da cláusula abre o cenário com covenant, fórmula e os valores digi
   await expect(page.getByTestId('scenario-result')).toContainText('O que muda em cada cenário');
   expect(calls.at(-1).body.scenario.covenant).toEqual({covenant_title:'Alavancagem máxima',form:'denominator_over_ebitda',ebitda_brl:'42.000.000,00',denominator_brl:'96.000.000,00'});
   expect(await page.evaluate(()=>sessionStorage.getItem('arandu-clausula'))).toBeNull();
+  // Recarregar mantém o que foi declarado. Quem trocou de covenant não volta à cláusula do link.
+  await page.reload();await expect(note).toBeVisible();await expect(control('covenant.denominator_brl')).toHaveValue('96.000.000,00');
+  await control('covenant.covenant_title').selectOption('Cobertura de juros');await control('covenant.denominator_brl').fill('4.000.000,00');
+  await expect(page).not.toHaveURL(/clausula=/);await expect(page).toHaveURL(/cenario=combined/);
+  await page.reload();await expect(control('covenant.covenant_title')).toHaveValue('Cobertura de juros');await expect(control('covenant.denominator_brl')).toHaveValue('4.000.000,00');
+  await page.goto(link(LEV));await expect(control('covenant.denominator_brl')).toHaveValue('');
   // Outra cláusula: a dívida declarada para a primeira não vira a despesa financeira desta. O EBITDA é o mesmo número.
   await page.goto(link(COV));
   await expect(note).toContainText('Covenant “Cobertura de juros” escolhido. Diga o que muda em ao menos uma alternativa, informe os valores declarados e calcule.');
