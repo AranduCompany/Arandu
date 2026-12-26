@@ -20,6 +20,7 @@ import { marginText } from '../../../lib/finance/liquidity-stress.mjs';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 import { ownGaps } from '../../../lib/finance/group-level-debt.mjs';
 import { groupLevelGapNote } from './shared/group-level.js';
+import { memoryNote, planMemory } from './liquidity-memory.js';
 
 const HORIZONS = [['6', '6 meses'], ['12', '12 meses'], ['24', '24 meses'], ['36', '36 meses']];
 const callout = (tone, text) => el('p', { class: `callout callout-${tone} compact` }, [icon(tone === 'warning' ? 'alert' : 'info', { size: 14 }), textSpan(text)]);
@@ -38,6 +39,17 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
   const text = (name, extra = {}) => (controls[name] = el('input', { class: 'input', name, type: 'text', autocomplete: 'off', ...extra }));
   const amount = (name) => text(name, { inputmode: 'decimal', placeholder: 'Ex.: 400.000,00' });
   const values = () => ({ horizon_months: horizon, ...Object.fromEntries(Object.entries(controls).map(([name, control]) => [name, control.value])) });
+
+  const memory = planMemory(() => `${ctx.viewer?.id}:${ctx.organization.id}:${entity}`);
+  const keep = () => { if (entity && controls.cash_brl) memory.keep({ as_of: asOf, values: values(), rows: events.read(), wanted: study.read(), lost: loss.read(), structure: shape.read() }); };
+  /** Formulário com o que a pessoa já tinha digitado para esta empresa nesta aba. `instead` troca o que está em estudo (vindo de outra tela). */
+  function paintKept(instead = {}) {
+    const kept = memory.read(asOf);
+    if (!kept) { paintForm({}, instead); return; }
+    const { values: typed, rows, wanted, lost, structure } = kept;
+    paintForm(typed, { rows, wanted, lost, structure, ...instead });
+    formSlot.prepend(memoryNote(kept, () => { memory.forget(); horizon = '12'; noInterest = []; fixedRate = null; out.replaceChildren(); paintForm(); calculate(); controls.cash_brl.focus(); }));
+  }
 
   function eventsEditor(rows = []) {
     const list = el('ul', { class: 'liq-events', role: 'list' });
@@ -62,7 +74,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
       item.direction.value = row.direction === 'in' ? 'in' : 'out';
       if (row.month) item.month.value = row.month;
       const node = el('li', { class: 'liq-event' }, [item.label, iconButton('x', 'Remover este item', { onClick: () => {
-        items.splice(items.indexOf(item), 1); node.remove(); sync(); (items.at(-1)?.label ?? add).focus();
+        items.splice(items.indexOf(item), 1); node.remove(); sync(); keep(); (items.at(-1)?.label ?? add).focus();
       } }), el('div', { class: 'liq-event-row' }, [item.direction, item.month, item.amount])]);
       items.push(item);
       list.append(node);
@@ -125,6 +137,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
       fold('Outra forma de pagar uma operação', shape.count() > 0, shape.node), offers, losses, fold('Estresse: CDI e entradas', Boolean(saved.cdi_shock_pp || saved.inflow_drop_pct), mutedText('Valem ao mesmo tempo, também em tudo o que está em estudo.'), shock, drop),
       message, el('div', { class: 'form-actions' }, [button('Calcular o saldo', { type: 'submit', variant: 'primary', iconName: 'arrowRight' })])
     ]);
+    for (const type of ['input', 'change']) form.addEventListener(type, keep);
     // Calcular não grava: mudar uma premissa e calcular de novo vale na hora, sem esperar a conta anterior (`turn` descarta a velha).
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -150,6 +163,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
 
   async function calculate({ message = formSlot.querySelector('.alt-errors') } = {}) {
     const s = scope();
+    keep();
     const built = planArgs(values(), events.read(), study.read(), loss.read(), shape.read());
     const errors = [...(s.ok ? [] : s.errors), ...(built.errors ?? [])];
     message.replaceChildren(...errors.map((line) => el('li', { text: line })));
@@ -308,7 +322,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
     ].filter(Boolean);
   }
 
-  /** Entidade nova começa sem premissas de caixa: elas são de uma empresa só. Data nova mantém o que foi digitado. */
+  /** Entidade nova traz só as premissas que são dela: o caixa é de uma empresa só. Data nova mantém o que foi digitado. */
   function refresh() {
     const s = scope();
     if (!s.entity || !s.asOf || s.entity === entity && s.asOf === asOf) return;
@@ -319,9 +333,9 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
     if (other || !controls.cash_brl) {
       noInterest = []; fixedRate = null;
       out.replaceChildren();
-      paintForm({}, { wanted: kept && { ...kept, facility_id: '', amount: '' } });
+      paintKept(kept ? { wanted: { ...kept, facility_id: '', amount: '' } } : {});
       // Com propostas marcadas, a conta espera a lista desta empresa: proposta de solicitação alheia sai antes de calcular.
-      if (kept) { const mine = study; study.open().then(() => { if (mine === study) calculate(); }); } else calculate();
+      if (study.count()) { const mine = study; study.open().then(() => { if (mine === study) calculate(); }); } else calculate();
       return;
     }
     events.months();
@@ -340,7 +354,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
       if (!s.entity || !s.asOf) return;
       entity = s.entity; asOf = s.asOf; noInterest = []; fixedRate = null;
       out.replaceChildren();
-      paintForm({}, { wanted: { ids, received_on: '', facility_id: settles, amount: '' } });
+      paintKept({ wanted: { ids, received_on: '', facility_id: settles, amount: '' }, lost: null, structure: null });
       if (!settles) { calculate(); return; }
       // O valor de quitação é do banco: a tela pede, e só usa o saldo registrado se a pessoa mandar.
       const mine = study;
@@ -358,7 +372,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
       if (!s.entity || !s.asOf) return;
       entity = s.entity; asOf = s.asOf; noInterest = []; fixedRate = null;
       out.replaceChildren();
-      paintForm();
+      paintKept({ wanted: null, lost: null, structure: null });
       loss.node.closest('details').open = true;
       const mine = loss;
       loss.choose(providerId).then((found) => {
@@ -372,10 +386,11 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
       const s = scope();
       if (!s.entity || !s.asOf) return;
       const same = entity === s.entity && asOf === s.asOf && Boolean(controls.cash_brl), rows = same ? events.read() : [];
-      const kept = same ? values() : {}, left = same && study.count() + loss.count() > 0;
+      const kept = same ? values() : null, left = same && study.count() + loss.count() > 0;
       entity = s.entity; asOf = s.asOf; noInterest = []; fixedRate = null;
       out.replaceChildren();
-      paintForm({ ...kept, ...(basis ? { fixed_rate_basis: basis } : {}) }, { wanted: null, lost: null, structure: next, rows });
+      if (kept) paintForm(kept, { wanted: null, lost: null, structure: next, rows }); else paintKept({ wanted: null, lost: null, structure: next });
+      if (basis) { controls.fixed_rate_basis.value = basis; syncInterest(); }
       if (left) formSlot.prepend(callout('info', 'As propostas e a perda de instituição que estavam marcadas saíram do plano: a estrutura é vista contra a dívida de hoje.'));
       calculate();
     },
@@ -383,7 +398,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
     stress(shock) {
       const s = scope();
       if (!s.entity || !s.asOf) return;
-      if (entity !== s.entity || asOf !== s.asOf || !controls.cdi_shock_pp) { entity = s.entity; asOf = s.asOf; noInterest = []; fixedRate = null; out.replaceChildren(); paintForm(); }
+      if (entity !== s.entity || asOf !== s.asOf || !controls.cdi_shock_pp) { entity = s.entity; asOf = s.asOf; noInterest = []; fixedRate = null; out.replaceChildren(); paintKept(); }
       controls.cdi_shock_pp.value = shock.replace('.', ',');
       controls.cdi_shock_pp.closest('details').open = true;
       calculate();

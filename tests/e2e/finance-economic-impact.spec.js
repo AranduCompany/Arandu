@@ -739,6 +739,56 @@ test('liquidez: dívida no nível do grupo aparece ao lado do plano, uma vez, co
   await expect(out.getByText(/no nível do grupo/)).toHaveCount(1);
 });
 
+test('plano de caixa: sair para completar um dado e voltar não perde o que foi digitado; é de uma empresa só e de uma data só',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  const calls=await factorSetup(page,{answer:liquidityAnswer});
+  const plan=`/finance/economic-impact.html?entidade=${ENT}&cenario=liquidity`,form=page.getByRole('form',{name:'Premissas de liquidez'}),note=page.getByTestId('plan-memory');
+  await page.goto(plan);
+  await expect(page.getByTestId('liquidity-result').getByRole('note')).toBeVisible();
+  // Sem nada digitado não há o que lembrar.
+  await expect(note).toHaveCount(0);
+  await form.locator('[name=cash_brl]').fill('1.000.000');
+  await form.locator('[name=cash_source]').fill('Saldo dos bancos em 30/06');
+  await form.locator('[name=inflow_monthly_brl]').fill('50.000,00');
+  await form.getByText('Recebimentos e gastos de um mês').click();
+  await form.getByRole('button',{name:'Adicionar recebimento ou gasto'}).click();
+  await form.getByLabel('Descrição 1').fill('Imposto anual');
+  await form.getByLabel('Valor em reais 1').fill('500.000');
+  await form.getByLabel('Mês 1').selectOption({label:'ago/2026'});
+  await page.goto(`/finance/calendar.html?entidade=${ENT}`);
+  await page.goto(plan);
+  await expect(note).toContainText('Premissas que você deixou neste plano, nesta aba do navegador.');
+  await expect(form.locator('[name=cash_brl]')).toHaveValue('1.000.000');
+  await expect(form.locator('[name=inflow_monthly_brl]')).toHaveValue('50.000,00');
+  await expect(form.getByLabel('Descrição 1')).toHaveValue('Imposto anual');
+  await expect(form.getByLabel('Mês 1')).toHaveValue('2026-08');
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  // Outra empresa, ou outra pessoa na mesma aba, não recebe o caixa desta.
+  expect(await page.evaluate(()=>Object.keys(JSON.parse(sessionStorage.getItem('arandu-plano-caixa'))))).toEqual([`u1:${ORG}:${ENT}`]);
+  let person='u2';
+  await page.route('**/api/finance/members*',(route)=>route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,rows:[{user_id:person,role:'admin'}],viewer_id:person})}));
+  await page.goto(plan);
+  await expect(form.locator('[name=cash_brl]')).toHaveValue('');
+  await expect(note).toHaveCount(0);
+  person='u1';
+  // No dia seguinte, com a aba aberta: o caixa era o de ontem, então não entra na conta calado.
+  const sent=calls.length;
+  await page.clock.setFixedTime(new Date('2026-07-01T15:00:00Z'));
+  await page.goto(plan);
+  await expect(page.locator('[name=as_of]')).toHaveValue('2026-07-01');
+  await expect(note).toContainText(/O caixa ficou de fora: R\$\s1\.000\.000 era o de 30 de jun de 2026/);
+  await expect(form.locator('[name=cash_brl]')).toHaveValue('');
+  await expect(form.locator('[name=inflow_monthly_brl]')).toHaveValue('50.000,00');
+  for(const call of calls.slice(sent))expect(JSON.stringify(call.body.args)).not.toContain('1000000');
+  await note.getByRole('button',{name:'Começar do zero'}).click();
+  await expect(note).toHaveCount(0);
+  await expect(form.locator('[name=inflow_monthly_brl]')).toHaveValue('');
+  await expect(form.getByLabel('Descrição 1')).toHaveCount(0);
+  await page.reload();
+  await expect(form.locator('[name=cash_brl]')).toHaveValue('');
+  await expect(note).toHaveCount(0);
+});
+
 test('liquidez: o calendário da dívida abre sozinho; o saldo só sai com as premissas e a fonte, e guardar refaz a conta',async({page},info)=>{
   await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
   const calls=await factorSetup(page,{answer:liquidityAnswer});
