@@ -142,7 +142,7 @@ test('aprovações pendentes entram na caixa: quem decide é o servidor (viewer_
   await expect(mine).toHaveCount(1);
   await expect(mine).toContainText('Decidir aprovação: Linha de R$ 5 mi');
   await expect(mine).toContainText('Responsável: Ana Tesouraria (você)');
-  await expect(mine.getByRole('link')).toHaveAttribute('href', `/finance/rfq.html?id=${R3}#aprovacao`);
+  await expect(mine.getByRole('link')).toHaveAttribute('href', `/finance/rfq.html?id=${R3}#aprovacoes`);
   await expect(radar.locator('[data-bucket="week"] [data-kind="approval"]')).toHaveCount(1);
   // Sem prazo e sem poder de decisão: aparece como acompanhamento, sem atribuir a quem lê.
   const waiting = radar.locator('[data-bucket="undated"] [data-kind="approval_wait"]');

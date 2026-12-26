@@ -20,16 +20,17 @@ const fees = [{ id: 'f', provider_id: 'p1', service: 'Aluguel de terminais', cur
 const history = (count, more = {}) => ({ ...buildPaymentHistory({ asOf: '2026-12-23', months: count, payments, repayments, facilities, providerNames: new Map([['p1', 'Banco Atlas'], ['p2', 'Banco Horizonte']]), fees, ...more }), group_level: more.group_level ?? null, unit_level: more.unit_level ?? null,
   scope: 'group', entities: { [GIRO]: 'Matriz', [EQUIP]: 'Filial', [DOLAR]: 'Matriz' }, boundary: 'Só o que foi lançado. Moedas não são somadas.' });
 
-async function setup(page, { role = 'admin', source = 'fin_spend_records', fail = false, more = {} } = {}) {
+async function setup(page, { role = 'admin', source = 'fin_spend_records', fail = false, more = {}, providers = [], onRecords = null } = {}) {
   const calls = [], state = { fail };
   await page.route('**/api/finance/**', async (route) => {
     const url = new URL(route.request().url()), path = url.pathname.replace('/api/finance/', '');
     const json = (payload, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ ok: status < 400, ...payload }) });
     if (path === 'organizations') return json({ rows: [{ id: ID, kind: 'BUYER', legal_name: 'Teste' }] });
-    if (path === 'overview') return json({ organization: { id: ID, kind: 'BUYER', legal_name: 'Teste' }, providers: [], contracts: [], rfqs: [], tasks: [] });
+    if (path === 'overview') return json({ organization: { id: ID, kind: 'BUYER', legal_name: 'Teste' }, providers, contracts: [], rfqs: [], tasks: [] });
     if (path === 'members') return json({ rows: [{ user_id: 'u1', role }], viewer_id: 'u1' });
     if (path === 'entities') return json({ rows: [{ id: MATRIZ, legal_name: 'Matriz' }, { id: FILIAL, legal_name: 'Filial' }], scope: 'group', can_admin: role === 'admin' });
     if (path === 'spend/history') { calls.push(url.searchParams.toString()); return state.fail ? json({ error: 'Fonte indisponível' }, 502) : json(history(Number(url.searchParams.get('months')), more)); }
+    if (path === 'spend') onRecords?.(url.searchParams.toString());
     if (path === 'spend') return json(presentSpendPage({ rows: [row], contracts: [], summary: { rows: [{ currency: 'BRL', value_kind: 'observed', amount: null, included_records: 0, records: 1, outside_complete_period: 0 }] }, next: null }));
     if (path === 'spend/detail') return json(presentSpendDetail({ row: { ...row, source_table: source }, history: [], reviews: [] }));
     return json({ rows: [] });
@@ -49,6 +50,29 @@ test('empresa em foco: diz o que foi pago no nível do grupo, sem somar, e leva 
   await expect(page.getByTestId('history-BRL')).not.toContainText('21.500,00');
   expect(await overflow(page)).toBeLessThanOrEqual(1);
   await expect(note.getByRole('link', { name: 'Ver o grupo' })).toHaveAttribute('href', /entidade=grupo&meses=6/);
+});
+
+test('instituição do link: o topo e os registros são só dela, e trocar a escolha atualiza os dois', async ({ page }) => {
+  const P1 = id(21), P2 = id(22), records = [];
+  const { calls } = await setup(page, { providers: [{ id: P1, name: 'Banco Atlas' }, { id: P2, name: 'Banco Horizonte' }], onRecords: (query) => records.push(query) });
+  await page.goto(`/finance/spend.html?provider_id=${P1}`);
+  const choice = page.getByLabel('Instituição');
+  await expect(choice).toHaveCount(1);
+  await expect(choice).toHaveValue(P1);
+  await expect(page.getByRole('cell', { name: 'Observado · BRL' })).toBeVisible();
+  expect(calls.at(-1)).toContain(`provider_id=${P1}`);
+  expect(records.at(-1)).toContain(`provider_id=${P1}`);
+  await choice.selectOption(P2);
+  await expect.poll(() => [calls.at(-1), records.at(-1)].every((query) => query.includes(`provider_id=${P2}`))).toBe(true);
+  await expect(page).toHaveURL(new RegExp(`provider_id=${P2}`));
+  await choice.selectOption('');
+  await expect.poll(() => [calls.at(-1), records.at(-1)].some((query) => query.includes('provider_id'))).toBe(false);
+  await expect(page).not.toHaveURL(/provider_id/);
+  // Instituição que a lista carregada não traz continua escolhida, em vez de a tela mostrar o total de todas.
+  await page.goto(`/finance/spend.html?provider_id=${id(99)}`);
+  await expect(choice.locator('option:checked')).toHaveText('Instituição do link');
+  await expect.poll(() => calls.at(-1)).toContain(`provider_id=${id(99)}`);
+  expect(await overflow(page)).toBeLessThanOrEqual(1);
 });
 
 test('evolução: compara componente a componente, abre a contribuição e o endereço guarda o período', async ({ page }) => {

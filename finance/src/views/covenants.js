@@ -2,7 +2,7 @@
 // A linha abre o painel do período, onde ficam os formulários do servidor. Aqui nada conclui conformidade.
 import { el, formatDate, icon, plural, textSpan, todayIso } from '../core.js';
 import { button, card, emptyState, errorState, field, formDrawer, linkButton, loading, mutedText, tag } from '../ui.js';
-import { loadEntities, entityName } from './entities.js';
+import { entityName, linkedEntity, loadEntities } from './entities.js';
 import { contractName, originContext } from './ledger.js';
 import { openRecord } from './record-panel.js';
 import { covenantValue, obligationState } from './record/covenant-shared.js';
@@ -84,7 +84,8 @@ export async function covenants(ctx) {
   };
   const controls = Object.fromEntries(FILTERS.map(([key]) => {
     const control = el('select', { class: 'input' }, [['', key === 'legal_entity_id' ? 'Todas' : 'Todos'], ...options[key]].map(([value, text]) => el('option', { value, text })));
-    const wanted = params.get(key);
+    // As telas econômicas mandam a empresa como `entidade`; aqui ela é o mesmo filtro.
+    const wanted = params.get(key) ?? (key === 'legal_entity_id' ? linkedEntity(entities) : null);
     // Filtro de link que não está na lista carregada continua valendo, com nome neutro.
     if (wanted && ![...control.options].some((o) => o.value === wanted)) control.add(new Option(key === 'contract_id' ? 'Contrato do link' : 'Selecionado pelo link', wanted));
     if (wanted) control.value = wanted;
@@ -143,6 +144,7 @@ export async function covenants(ctx) {
   for (const [key, control] of Object.entries(controls)) control.addEventListener('change', () => {
     const url = new URL(location.href);
     control.value ? url.searchParams.set(key, control.value) : url.searchParams.delete(key);
+    if (key === 'legal_entity_id') url.searchParams.delete('entidade');
     history.replaceState(null, '', url.pathname + url.search + url.hash);
     load();
   });

@@ -96,7 +96,7 @@ export function deadlineItems({ contracts = [], rfqs = [], tasks = [] } = {}, { 
     push({ kind: mine ? 'approval' : 'approval_wait', date: approvalDue(row), title: `${mine ? 'Decidir aprovação' : 'Em aprovação'}: ${rfq?.title || 'Solicitação'}`,
       detail: mine ? 'Você está entre os aprovadores da etapa atual' : 'Aguardando a etapa atual; você não é aprovador dela',
       owner: mine ? viewerId : null, ownerLabel: mine ? null : 'Aprovadores da etapa atual', provider: null, providerIds: invites, entityId: rfq?.legal_entity_id || null,
-      href: `/finance/rfq.html?id=${row.rfq_id}#aprovacao`, sourceId: row.id });
+      href: `/finance/rfq.html?id=${row.rfq_id}#aprovacoes`, sourceId: row.id });
   }
   // Covenants e obrigações (registro de covenants): período em aberto com prazo.
   // Conforme, waiver vigente ou não aplicável não é trabalho pendente; sem prazo

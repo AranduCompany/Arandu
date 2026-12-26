@@ -37,6 +37,11 @@ export async function spend(ctx) {
   const scope = economicEntitySelect(entities, { name: 'entidade', group: { value: GROUP, label: 'Todas as entidades' } });
   const period = el('select', { class: 'input', name: 'meses' }, PERIODS.map(([months, label]) => el('option', { value: String(months), text: label })));
   if (PERIODS.some(([months]) => String(months) === params.get('meses'))) period.value = params.get('meses');
+  const institution = el('select', { class: 'input', name: 'provider_id' }, [['', 'Todas as instituições'], ...(ctx.data.providers || []).map((row) => [row.id, row.name])].map(([id, text]) => el('option', { value: id, text })));
+  const linked = params.get('provider_id')?.toLowerCase();
+  // Instituição do link fora da lista carregada continua à vista: nunca vira "Todas" em silêncio.
+  if (linked && ![...institution.options].some((option) => option.value === linked)) institution.add(new Option('Instituição do link', linked));
+  if (linked) institution.value = linked;
   const newPayment = canRecordPayments(ctx) ? button('Registrar pagamento', { variant: 'primary', iconName: 'plus', onClick: () => register(data.operations) }) : null;
   if (newPayment) newPayment.disabled = true;
   ctx.header({ title: 'Custos financeiros', subtitle: 'O que foi pago por componente, contra o cronograma e contra o período anterior.', actions: [newPayment && linkButton('Importar pagamentos', ctx.href('/finance/portfolio.html?acao=importar-pagamentos'), { iconName: 'download' }), newPayment].filter(Boolean) });
@@ -187,10 +192,10 @@ export async function spend(ctx) {
     ] }));
   }
 
-  const nothing = () => card({ body: [emptyState({ title: 'Nenhum pagamento lançado no período', iconName: 'layers', compact: true, text: `${canRecord && data.operations.length ? 'Registre o que saiu para ver a evolução.' : 'Os custos aparecem quando a equipe lança os pagamentos das operações.'} Ausência de registro não é custo zero.`, action: linkButton('Abrir a carteira', ctx.href(portfolioHref(scope.value && scope.value !== GROUP ? scope.value : null))) })] });
+  const nothing = () => card({ body: [emptyState({ title: institution.value ? 'Nenhum pagamento a esta instituição no período' : 'Nenhum pagamento lançado no período', iconName: 'layers', compact: true, text: `${canRecord && data.operations.length ? 'Registre o que saiu para ver a evolução.' : 'Os custos aparecem quando a equipe lança os pagamentos das operações.'} Ausência de registro não é custo zero.`, action: linkButton('Abrir a carteira', ctx.href(portfolioHref(scope.value && scope.value !== GROUP ? scope.value : null))) })] });
   const pane = (build) => () => el('div', { class: 'stack' }, build());
   // Os registros têm leitura e filtros próprios: abrem sem esperar o histórico e continuam úteis se ele falhar.
-  const records = () => { const slot = el('div', {}, loading('Lendo os registros…')); ledgerPage(ctx, { embedded: true, resource: 'spend', filters: [['start', 'Início', 'date'], ['end', 'Fim', 'date'], ['provider_id', 'Instituição', 'providers'], ['legal_entity_id', 'Entidade', 'entities']] })
+  const records = () => { const slot = el('div', {}, loading('Lendo os registros…')); ledgerPage(ctx, { embedded: true, resource: 'spend', filters: [['start', 'Início', 'date'], ['end', 'Fim', 'date'], ['legal_entity_id', 'Entidade', 'entities']], fixed: institution.value ? { provider_id: institution.value } : {} })
     .then((node) => slot.replaceChildren(node)).catch((error) => slot.replaceChildren(errorState({ error }))); return slot; };
 
   function draw(failure = null) {
@@ -207,7 +212,7 @@ export async function spend(ctx) {
     body.replaceChildren(...[
       failure || !data.currencies.length ? null : el('div', { class: 'card position' }, data.currencies.map(position)),
       notes.length ? el('p', { class: 'callout callout-info compact' }, [icon('info', { size: 14 }), textSpan(notes.join(' '))]) : null,
-      failure ? null : outsidePaymentsNote(ctx, data, `/finance/spend.html?entidade=${GROUP}&meses=${data.months}`),
+      failure ? null : outsidePaymentsNote(ctx, data, `/finance/spend.html?entidade=${GROUP}&meses=${data.months}${institution.value ? `&provider_id=${institution.value}` : ''}`),
       set.node, failure ? null : mutedText(data.boundary)
     ].filter(Boolean));
   }
@@ -217,6 +222,7 @@ export async function spend(ctx) {
     if (data) body.setAttribute('aria-busy', 'true');
     const query = new URLSearchParams({ organization_id: ctx.organization.id, months: period.value });
     if (scope.value && scope.value !== GROUP) query.set('legal_entity_id', scope.value);
+    if (institution.value) query.set('provider_id', institution.value);
     try {
       const next = await ctx.api(`spend/history?${query}`);
       if (mine === seq) { data = next; if (newPayment) newPayment.disabled = !data.operations.length; draw(); }
@@ -224,10 +230,14 @@ export async function spend(ctx) {
     finally { if (mine === seq) body.removeAttribute('aria-busy'); }
   }
   scope.addEventListener('change', load);
-  period.addEventListener('change', () => {
-    const url = new URL(location.href); url.searchParams.set('meses', period.value); history.replaceState(null, '', url.pathname + url.search + url.hash);
+  // O endereço acompanha a escolha. O registro aberto pelo link sai: a releitura não o abre de novo.
+  for (const [key, control] of [['meses', period], ['provider_id', institution]]) control.addEventListener('change', () => {
+    const url = new URL(location.href);
+    control.value ? url.searchParams.set(key, control.value) : url.searchParams.delete(key);
+    url.searchParams.delete('id');
+    history.replaceState(null, '', url.pathname + url.search + url.hash);
     load();
   });
   load();
-  return el('div', { class: 'stack' }, [el('div', { class: 'cal-filters' }, [field({ label: 'Entidade', control: scope }), field({ label: 'Período', control: period })]), body]);
+  return el('div', { class: 'stack' }, [el('div', { class: 'cal-filters' }, [field({ label: 'Entidade', control: scope }), field({ label: 'Período', control: period }), field({ label: 'Instituição', control: institution })]), body]);
 }

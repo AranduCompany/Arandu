@@ -111,7 +111,7 @@ export function originContext(ctx, { contractId, noun, controls, filters, entiti
   return { node: box, update: describe };
 }
 
-export async function ledgerPage(ctx, { resource, title, subtitle, filters, scope = 'Filtros', originNoun = null, detailExtra = null, extraActions = null, embedded = false }) {
+export async function ledgerPage(ctx, { resource, title, subtitle, filters, scope = 'Filtros', originNoun = null, detailExtra = null, extraActions = null, embedded = false, fixed = {} }) {
   currentCtx = ctx;
   const entities = await loadEntities(ctx);
   const params = new URL(location.href).searchParams;
@@ -198,7 +198,8 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
     // A lista anterior fica à vista enquanto a nova chega: a tela não pula a cada escolha.
     if (first) result.replaceChildren(loading()); else result.setAttribute('aria-busy', 'true');
     try {
-      const q = new URLSearchParams({ organization_id: ctx.organization.id });
+      // `fixed`: recorte escolhido na tela que contém a lista (ex.: a instituição em Custos), sem um segundo campo igual aqui.
+      const q = new URLSearchParams({ organization_id: ctx.organization.id, ...fixed });
       for (const [k, control] of Object.entries(controls)) if (control.value) q.set(k, control.value);
       if (cursor) q.set('after', cursor);
       const data = await ctx.api(`${resource}?${q}`);
