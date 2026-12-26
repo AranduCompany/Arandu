@@ -337,6 +337,13 @@ test('plano: garantia vira etapa só quando há uma registrada, e leitura que fa
   state.guarantees = [{ id: '00000000-0000-4000-8000-0000000000e1', organization_id: ORG, legal_entity_id: h.ENT, status: 'active' }];
   for (const goal of ['refinancing', 'risk', 'full_review']) assert.equal((await step(goal)).status, 'available', goal);
   assert.equal(await step('inflation'), undefined);
+  // A garantia é da empresa da dívida que ela cobre, onde quer que o registro tenha ficado.
+  state.guarantees = [{ ...state.guarantees[0], legal_entity_id: null, facility_id: h.FAC_CDI }];
+  assert.equal((await step('refinancing')).status, 'available');
+  state.facilities.push({ ...state.facilities[0], id: '00000000-0000-4000-8000-0000000000f9', legal_entity_id: null });
+  state.guarantees = [{ ...state.guarantees[0], legal_entity_id: h.ENT, facility_id: '00000000-0000-4000-8000-0000000000f9' }];
+  assert.equal(await step('refinancing'), undefined);
+  state.guarantees = [{ ...state.guarantees[0], facility_id: null }];
   assert.match((await step('refinancing', shift(TODAY, -1))).note, /na data de hoje/);
   state.failTable = 'fin_guarantees';
   const unread = await step('refinancing');

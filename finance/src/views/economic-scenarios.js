@@ -7,6 +7,7 @@ import { renderBlock, basisTag } from './economic-blocks.js';
 import { paramFields } from './economic-param-form.js';
 import { combinedForm, renderCombined } from './economic-combined-scenario.js';
 import { readExpectations } from './market-expectations.js';
+import { memoryCallout, tabMemory } from './tab-memory.js';
 import { SCENARIO_KINDS, isScenarioKind, scenarioApplicable, scenarioRefusalText } from '../../../lib/finance/economic-scenario-kinds.mjs';
 import { gapText } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { investigationHref } from '../../../lib/finance/mission-state.mjs';
@@ -15,6 +16,10 @@ import { scenarioNextSteps } from '../../../lib/finance/scenario-next-steps.mjs'
 import { expectationReason, expectationScenarios, surveyState } from '../../../lib/finance/market-expectation-copy.mjs';
 
 const SOURCE_SHOWN = 8;
+/** A cláusula, o EBITDA e a dívida ou despesa são de uma empresa; juros, inflação e câmbio valem para qualquer uma. */
+const COMPANY_FIELD = /(?:^|\.)(?:covenant_title|form|ebitda_brl|denominator_brl|denominator_months)$/;
+const controlsIn = (node) => [...node.querySelectorAll('[name]')];
+const hypotheses = (controls) => controls.some((control) => control.tagName !== 'SELECT' && !/label$/.test(control.name) && control.value.trim());
 
 /**
  * @param {object} ctx
@@ -25,7 +30,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
   // Liquidez tem aba própria, com o plano mês a mês.
   const kindSelect = el('select', { class: 'input', name: 'scenario_kind' }, Object.entries(SCENARIO_KINDS).filter(([value]) => value !== 'liquidity').map(([value, k]) => el('option', { value, text: k.label })));
   const about = el('p', { class: 'muted' });
-  const formSlot = el('div');
+  const formSlot = el('div', { class: 'stack' });
   const out = el('div', { class: 'stack', 'aria-live': 'polite', 'data-testid': 'scenario-result' });
   let factors = null, factorsKey = null, turn = 0, reading = 0;
 
@@ -33,6 +38,33 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
   const callout = (tone, text) => el('p', { class: `callout callout-${tone} compact` }, [icon(tone === 'warning' ? 'alert' : 'info', { size: 14 }), textSpan(text)]);
 
   let painted = null, origin = null, wantsSurvey = false;
+  // O que a pessoa digitou fica nesta aba do navegador, por empresa e por tipo de cenário: o resultado leva a outras telas.
+  let paintedEntity = null, touched = false, remembered = null;
+  const memory = tabMemory('arandu-cenarios', () => `${ctx.viewer?.id}:${ctx.organization.id}:${paintedEntity}:${painted}`);
+  const keep = () => {
+    touched = true;
+    const controls = controlsIn(formSlot);
+    if (hypotheses(controls)) memory.keep(Object.fromEntries(controls.map((control) => [control.name, control.value]))); else memory.forget();
+  };
+  function startOver() { memory.forget(); painted = null; paintForm(); formSlot.querySelector('input,select')?.focus(); }
+  function rememberedNote(controls) {
+    const present = new Set(controls.filter((control) => control.value).map((control) => control.name));
+    const out = Object.entries(memory.read() ?? {}).some(([name, value]) => value && !/(?:label|form)$/.test(name) && !present.has(name));
+    return memoryCallout({ testid: 'scenario-memory', warning: out, text: `Hipóteses que você deixou aqui, nesta aba do navegador.${out ? ' Parte delas não tem registro correspondente nesta entidade hoje e ficou fora.' : ''}` }, startOver);
+  }
+  /** Valores com que o formulário começa: os da tela, se o tipo é o mesmo; senão, o que a pessoa deixou aqui. */
+  function startValues(kind, entity) {
+    const shown = painted === kind ? controlsIn(formSlot).map((control) => [control.name, control.value]) : [];
+    const sameEntity = paintedEntity === entity, reuse = shown.length && (sameEntity || touched || origin);
+    painted = kind; paintedEntity = entity;
+    if (reuse && sameEntity) return new Map(shown);
+    const kept = Object.entries(origin ? {} : memory.read() ?? {});
+    remembered = !reuse && kept.length > 0;
+    touched = Boolean(reuse);
+    // Outra empresa: as hipóteses de mercado continuam; EBITDA e cláusula são os que ela tem.
+    const only = (entries, company) => entries.filter(([name]) => COMPANY_FIELD.test(name) === company);
+    return new Map(reuse ? [...only(shown, false), ...only(kept, true)] : kept);
+  }
   // Cenário guardado que está sendo refeito, para o novo poder continuar dele. Vale para o mesmo tipo e a mesma entidade.
   let redoing = null;
   /** Hipóteses de um cenário guardado de volta ao formulário. O que a pessoa já mudou aqui vale mais que o guardado. */
@@ -52,10 +84,8 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
   function paintForm() {
     turn += 1;
     const kind = kindSelect.value;
-    // Redesenhar o mesmo tipo (entidade ou data nova) mantém o que a pessoa já digitou; trocar de tipo começa limpo.
-    const typed = painted === kind ? new Map([...formSlot.querySelectorAll('[name]')].map((control) => [control.name, control.value])) : new Map();
-    painted = kind;
-    if (origin && origin.kind !== kind) origin = null;
+    if (origin && (origin.kind !== kind || painted && paintedEntity !== scope().entity)) { touched = true; origin = null; }
+    const typed = startValues(kind, scope().entity);
     const spec = SCENARIO_KINDS[kind];
     about.textContent = spec.about;
     out.replaceChildren();
@@ -70,7 +100,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
       const name = fields.nodes[i].querySelector(`[name="rows.${i}.label"]`);
       if (name) name.value = fields.spec.rows.min === 1 ? 'Alternativa' : i === 0 ? 'Base' : 'Alternativa';
     }
-    const controls = fields.nodes.flatMap((node) => [...node.querySelectorAll('[name]')]);
+    const controls = fields.nodes.flatMap(controlsIn);
     const restored = origin ? restore(controls, typed) : [];
     for (const control of controls) {
       if (!typed.has(control.name)) continue;
@@ -92,7 +122,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
       message.hidden = true;
       await calculate(kind, built.args, s);
     });
-    formSlot.replaceChildren(...[applicable === null && factors ? callout('warning', 'Não foi possível conferir os registros deste fator. O cálculo dirá se falta algo.') : null, ...restored, survey ? el('div', { class: 'stack' }, [survey, form]) : form].filter(Boolean));
+    formSlot.replaceChildren(...[applicable === null && factors ? callout('warning', 'Não foi possível conferir os registros deste fator. O cálculo dirá se falta algo.') : null, ...restored, remembered ? rememberedNote(controls) : null, survey ? el('div', { class: 'stack' }, [survey, form]) : form].filter(Boolean));
   }
 
   /** Preenche as hipóteses com a pesquisa Focus. Só a pedido, e a pessoa ainda calcula: até lá nada foi usado. */
@@ -109,6 +139,8 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
         if (!ready) { note.replaceChildren(callout('warning', surveyState(read.survey_state) ?? expectationReason('trailing_missing'))); return; }
         const values = new Map(ready.rows.flatMap((row, i) => Object.entries(row).map(([key, value]) => [`rows.${i}.${key}`, value])));
         for (const control of controls) control.value = values.get(control.name) ?? '';
+        touched = true; remembered = false;
+        formSlot.querySelector('[data-testid=scenario-memory]')?.remove();
         note.replaceChildren(callout('info', ready.about));
       } catch (error) { note.replaceChildren(errorState({ title: 'As expectativas de mercado não puderam ser lidas', error, onRetry: () => fill.click() })); } finally { fill.disabled = false; }
     } });
@@ -226,6 +258,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
   }
 
   kindSelect.addEventListener('change', paintForm);
+  for (const type of ['input', 'change']) formSlot.addEventListener(type, keep);
   paintForm();
   return {
     refresh, saveRow,

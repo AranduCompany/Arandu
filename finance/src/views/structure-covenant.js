@@ -57,6 +57,8 @@ export function covenantFields() {
       ebitda.value = values?.ebitda ?? ''; value.value = values?.value ?? ''; months.value = values?.months ?? ''; drop.value = values?.drop ?? '';
       node.open = Boolean(values);
     },
-    read: () => ({ clause: chosen(), ebitda: ebitda.value, value: value.value, months: months.value, drop: drop.value })
+    read: () => ({ clause: chosen(), ebitda: ebitda.value, value: value.value, months: months.value, drop: drop.value }),
+    /** Os campos como estão, para `fill` devolver depois; null quando não há nada escrito. */
+    draft: () => { const values = { title: select.value || wanted || '', ebitda: ebitda.value, value: value.value, months: months.value, drop: drop.value }; return Object.values(values).some(Boolean) ? values : null; }
   };
 }

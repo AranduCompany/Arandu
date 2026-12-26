@@ -5,6 +5,7 @@ import { el, icon, formatDate, moneyIn, plural, textSpan, todayIso } from '../co
 import { button, emptyState, errorState, field, linkButton, loading, mutedText, onSubmit } from '../ui.js';
 import { basisTag, renderBlock } from './economic-blocks.js';
 import { covenantFields } from './structure-covenant.js';
+import { memoryCallout, tabMemory } from './tab-memory.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { STRUCTURE_SYSTEMS, alternativeName, alternativeRequestHref, alternativeRows, alternativesBlocks, alternativesBoundary, alternativesFromForm, changeTexts, formFromAlternatives, indexText, rateText, signedBrl,
   systemText } from '../../../lib/finance/debt-alternatives-copy.mjs';
@@ -13,6 +14,8 @@ import { FIXED_BASIS_OPTIONS } from '../../../lib/finance/fixed-rate-interest.mj
 import { operationActionHref } from '../../../lib/finance/intent-actions.mjs';
 
 const MAX = 3;
+/** Algum campo escrito? O resto do rascunho (operação, índice) sozinho não vale guardar. */
+const written = ({ values: { rows, ...others }, covenant }) => Boolean(covenant) || [...rows, others].some((row) => Object.values(row).some((value) => value !== ''));
 const months = (n) => plural(n, 'mês', 'meses');
 const callout = (tone, text) => el('p', { class: `callout callout-${tone} compact` }, [icon('info', { size: 14 }), textSpan(text)]);
 const STATUS = {
@@ -39,12 +42,16 @@ const FIX = { schedule_short: ['Registrar cronograma', 'registrar-cronograma'], 
  */
 export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveRow, declareSchedule, toCash }) {
   const select = el('select', { class: 'input', name: 'alternatives_operation' });
-  const facts = el('div');
+  const facts = el('div', { class: 'stack' });
   const formSlot = el('div');
   const listSlot = el('div', { class: 'stack' });
   const out = el('div', { class: 'stack', 'aria-live': 'polite', 'data-testid': 'alternatives-result' });
   let list = null, listKey = null, reading = 0, turn = 0, wanted = null, preferred = null, form = null, formIndex = null, note = null;
   const covenant = covenantFields();
+  // De que empresa é o formulário. As condições e o EBITDA de uma não valem para outra: cada uma tem o seu rascunho nesta aba.
+  let owner = null;
+  const memory = tabMemory('arandu-alternativas', () => `${ctx.viewer?.id}:${ctx.organization.id}:${owner}`, written);
+  const keep = () => { if (owner && form) memory.keep({ facility_id: select.value, index: formIndex, values: form.read(), covenant: covenant.draft() }); };
 
   const query = (s) => new URLSearchParams({ organization_id: ctx.organization.id, legal_entity_id: s.entity, as_of: s.asOf });
   const chosen = () => list?.operations.find((row) => row.facility_id === select.value) ?? null;
@@ -120,7 +127,7 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
       if (errors.length || !operation) return;
       await calculate({ facility_id: operation.facility_id, ...built.args }, operation, s);
     });
-    return { node, submit: () => node.querySelector('button[type=submit]'), read: () => ({ rows: cards.map((card) => card.read()), discount_rate_pct_year: discount.value, ...(basis ? { fixed_rate_basis: basis.value } : {}) }) };
+    return { node, submit: () => node.querySelector('button[type=submit]'), read: () => ({ rows: cards.map((card) => card.read()), discount_rate_pct_year: discount.value, ...(basis ? { fixed_rate_basis: basis.value } : {}), ...(level ? { [own.level]: level.value } : {}) }) };
   }
   /** O formulário do índice da operação. Ao trocar de índice, o que vale nos dois continua; a taxa do outro índice sai. */
   function setForm(index, values = null) {
@@ -142,7 +149,7 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
       fact('Saldo devedor', row.outstanding === null ? 'Não informado' : `${moneyIn(row.outstanding, row.currency)}${row.balance_as_of ? ` em ${formatDate(row.balance_as_of)}` : ''}`),
       ...(structure ? [fact('Prazo restante', months(structure.term_months)), fact('Sistema', systemText(structure.system).replace(/^./, (c) => c.toUpperCase())), fact('Taxa', rateText(structure.rate))] : []),
       fact('Vencimento', row.maturity_on ? formatDate(row.maturity_on) : 'Não informado')
-    ]), ...(ready(row) ? note ? [callout('info', note)] : [] : [callout('warning', STATUS[row.status]),
+    ]), ...(ready(row) ? note ? [typeof note === 'string' ? callout('info', note) : note] : [] : [callout('warning', STATUS[row.status]),
       row.status === 'schedule_missing' ? el('div', { class: 'form-actions' }, [button('Declarar o cronograma', { size: 'sm', onClick: declareSchedule })]) : null,
       FIX[row.status] && ctx.can('edit_profile') ? el('div', { class: 'form-actions' }, [linkButton(FIX[row.status][0], ctx.href(operationActionHref(FIX[row.status][1], row.facility_id)), { size: 'sm' })]) : null,
       row.status === 'incomplete' ? el('div', { class: 'form-actions' }, [linkButton('Abrir a operação', ctx.href(`/finance/portfolio.html#facility-${row.facility_id}`), { size: 'sm' })]) : null].filter(Boolean)));
@@ -210,6 +217,26 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
     ]);
   }
 
+  function startOver() {
+    memory.forget(); covenant.fill(null); covenant.load(list.covenants, { past: scope().asOf < todayIso() });
+    note = null; setForm(chosen().indexer, {}); paintOperation();
+  }
+  /** Outra empresa: o formulário começa com o rascunho dela, ou vazio. `asked`: a operação que outra tela mandou abrir; as condições
+   * vão com ela, como ao trocar a operação na tela, e o aviso diz para qual foram escritas. */
+  function changeOwner(entity, operations, asked) {
+    if (owner === entity) return null;
+    const first = owner === null;
+    owner = entity;
+    const draft = memory.read(), usable = draft && INDEX[draft.index] ? draft : null;
+    covenant.fill(usable?.covenant ?? null);
+    if (usable) setForm(usable.index, usable.values);
+    else if (!first && operations.length) setForm(formIndex ?? 'cdi', {});
+    const row = usable && operations.find((item) => item.facility_id === usable.facility_id);
+    const from = !usable || row && (!asked || asked === row.facility_id) ? '' : row ? ` Foram escritas para “${row.name}”.` : ' A operação para a qual foram escritas não está mais nesta lista.';
+    note = usable ? memoryCallout({ testid: 'alternatives-memory', text: `Condições que você deixou aqui, nesta aba do navegador.${from}` }, startOver) : null;
+    return row?.facility_id ?? null;
+  }
+
   /** Primeira operação do índice pedido, se a escolhida for de outro. A lista já vem com as calculáveis na frente. */
   function pickPreferred() {
     const row = preferred && chosen()?.indexer !== preferred ? list.operations.find((item) => item.indexer === preferred) : null;
@@ -231,6 +258,7 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
       const answer = await ctx.api(`economic-scenarios/operations?${query(s)}`);
       if (mine !== reading) return;
       list = answer;
+      const resumed = changeOwner(s.entity, answer.operations, wanted);
       covenant.load(answer.covenants, { past: s.asOf < todayIso() });
       if (!answer.operations.length) {
         listSlot.replaceChildren(emptyState({ title: 'Nenhuma operação em CDI, IPCA ou prefixada nesta entidade', iconName: 'layers', compact: true,
@@ -238,9 +266,9 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
             : 'Quando houver uma operação ativa em reais registrada, em CDI, IPCA ou prefixada, ela aparece aqui.' }));
         return;
       }
-      const keep = wanted ?? select.value;
+      const picked = wanted ?? resumed ?? select.value;
       select.replaceChildren(...answer.operations.map((row) => el('option', { value: row.facility_id, text: `${row.name}${row.outstanding && row.currency === 'BRL' ? `, ${brl(row.outstanding)}` : ''}` })));
-      if (answer.operations.some((row) => row.facility_id === keep)) select.value = keep;
+      if (answer.operations.some((row) => row.facility_id === picked)) select.value = picked;
       wanted = null; pickPreferred();
       listSlot.replaceChildren(...[field({ label: 'Operação', control: select, className: 'alt-operation' }),
         answer.other_indexers ? mutedText(`${plural(answer.other_indexers, 'operação ativa usa', 'operações ativas usam')} outro indexador ou outra moeda e não ${answer.other_indexers === 1 ? 'entra' : 'entram'} aqui.`) : null, facts, formSlot].filter(Boolean));
@@ -252,7 +280,8 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
   // Premissa declarada em outra aba muda o que dá para calcular aqui.
   function paintIfNeeded() { if (list && chosen() && formSlot.hidden === ready(chosen())) paintOperation(); }
 
-  select.addEventListener('change', () => { note = null; paintOperation(); });
+  select.addEventListener('change', () => { note = null; paintOperation(); keep(); });
+  for (const type of ['input', 'change']) formSlot.addEventListener(type, keep);
   return {
     refresh,
     /** Link de outra tela: já abre na operação pedida, se ela for da entidade. */
@@ -264,11 +293,14 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
     /** Cenário guardado de volta ao formulário, com as mesmas hipóteses. */
     async reopen(saved, message = `Hipóteses de “${saved.title}”, calculadas com corte em ${formatDate(saved.as_of)}. Compare para usar os registros da data de corte acima.`) {
       const values = saved.form.values;
-      // Estruturas que voltam do plano de caixa não trazem covenant: o que está preenchido continua.
-      if (saved.id) covenant.fill(values.covenant);
       // Só a operação diz o índice; antes de lê-la, valem os campos que o cenário guardado usa.
       setForm(values.fixed_rate_basis ? 'pre' : values.ipca_pct || values.rows?.some((row) => row.rate_kind === 'real') ? 'ipca' : 'cdi', values);
       note = message;
+      // O que veio do cenário guardado ou do plano de caixa vale para a empresa em foco: a releitura não o troca pelo rascunho.
+      const same = owner === scope().entity;
+      owner = scope().entity;
+      // Estruturas que voltam do plano de caixa não trazem covenant: vale o que está preenchido nesta empresa.
+      if (saved.id) covenant.fill(values.covenant); else if (!same) covenant.fill(memory.read()?.covenant ?? null);
       wanted = values.facility_id; listKey = null;
       await refresh();
       if (list && select.value !== values.facility_id) facts.prepend(callout('warning', 'A operação deste cenário não está mais entre as operações que dá para comparar. As hipóteses ficaram no formulário.'));

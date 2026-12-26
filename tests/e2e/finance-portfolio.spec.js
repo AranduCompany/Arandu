@@ -209,6 +209,51 @@ test('editar garantia: trocar a empresa diz qual dívida deixa de ser coberta, e
   await expect(dialog.getByLabel('Contrato', { exact: true })).toHaveValue(CONTRACT);
 });
 
+test('garantia de operação que mudou de empresa: abre na empresa da dívida, diz o que muda e não desliga a cobertura', async ({ page }) => {
+  const NORTH = '00000000-0000-4000-8000-0000000000e7';
+  const calls = await mockSession(page, 'finance_manager', { contracts: [{ id: CONTRACT, title: 'Cédula de crédito', provider_id: PROVIDER, legal_entity_id: null, status: 'active' }],
+    portfolio: { ...PORTFOLIO, facilities: [{ ...PORTFOLIO.facilities[0], legal_entity_id: NORTH }], guarantees: [{ ...PORTFOLIO.guarantees[0], facility_id: FACILITY, contract_id: CONTRACT, provider_id: PROVIDER, owner_entity_id: NORTH }] } });
+  await page.route('**/api/finance/entities?**', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, rows: [{ id: NORTH, legal_name: 'Unidade Norte', status: 'active' }], scope: 'group' }) }));
+  await page.goto(`/finance/portfolio.html?entidade=${NORTH}#garantias`);
+  await expect(page.locator('.guarantee-row')).toContainText('Conta garantida · Unidade Norte · registrada no nível do grupo');
+  await page.getByRole('button', { name: 'Editar garantia Cessão de duplicatas' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Editar garantia' });
+  await expect(dialog.getByLabel('Entidade')).toHaveValue(NORTH);
+  await expect(dialog.getByLabel('Operação vinculada')).toHaveValue(FACILITY);
+  const note = dialog.getByText('Esta garantia está no nível do grupo, e a operação “Conta garantida” é de Unidade Norte. Ao salvar, ela passa para a mesma empresa e continua cobrindo essa dívida.');
+  await expect(note).toBeVisible();
+  await expect(dialog.getByText('O contrato “Cédula de crédito” não é da empresa escolhida: ao salvar, ele sai do registro, e a cobertura da operação continua.')).toBeVisible();
+  await dialog.getByLabel('Entidade').selectOption('');
+  await expect(note).toBeHidden();
+  await expect(dialog.getByText('A operação “Conta garantida” não é do nível do grupo: ao salvar, a garantia deixa de cobrir essa operação.')).toBeVisible();
+  await dialog.getByLabel('Entidade').selectOption(NORTH);
+  await dialog.getByLabel('Fim').fill('2028-06-30');
+  await dialog.getByRole('button', { name: 'Salvar' }).click();
+  await expect.poll(() => calls.filter((c) => c.path === 'guarantees').length).toBe(1);
+  expect(calls.find((c) => c.path === 'guarantees').body).toMatchObject({ guarantee_id: 'g1', legal_entity_id: NORTH, facility_id: FACILITY, ends_on: '2028-06-30' });
+});
+
+test('mudar a empresa de uma operação leva a garantia junto, a menos que a pessoa desmarque', async ({ page }) => {
+  const NORTH = '00000000-0000-4000-8000-0000000000e7';
+  const guarantees = [{ ...PORTFOLIO.guarantees[0], facility_id: FACILITY, provider_id: PROVIDER, ends_on: '2028-01-31' }, { ...PORTFOLIO.guarantees[0], id: 'g2', description: 'Aval liberado', facility_id: FACILITY, status: 'released' }];
+  const calls = await mockSession(page, 'finance_manager', { portfolio: { ...PORTFOLIO, guarantees } });
+  await page.route('**/api/finance/entities?**', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, rows: [{ id: NORTH, legal_name: 'Unidade Norte', status: 'active' }], scope: 'group' }) }));
+  const dialog = page.getByRole('dialog', { name: 'Editar operação' }), carry = dialog.getByLabel('Passar também a garantia “Cessão de duplicatas”.');
+  const sent = () => calls.filter((c) => c.method === 'POST' && ['facilities', 'guarantees'].includes(c.path)).map((c) => [c.path, c.body.legal_entity_id]);
+  await page.goto(`/finance/portfolio.html?acao=completar-operacao#facility-${FACILITY}`);
+  await expect(carry).toBeHidden();
+  await dialog.getByLabel('Entidade devedora').selectOption(NORTH);
+  await expect(carry).toBeChecked();
+  await carry.uncheck();
+  await expect(dialog.getByText('Ela continua cobrindo esta operação, mas quem só acessa a empresa escolhida pode não ver.')).toBeVisible();
+  await carry.check();
+  await dialog.getByRole('button', { name: 'Salvar' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent()).toEqual([['facilities', NORTH], ['guarantees', NORTH]]);
+  expect(calls.find((c) => c.path === 'guarantees').body).toEqual({ organization_id: ORG, guarantee_id: 'g1', kind: 'receivables', description: 'Cessão de duplicatas', currency: 'BRL', committed_amount: 3000000, facility_id: FACILITY,
+    provider_id: PROVIDER, ends_on: '2028-01-31', status: 'active', legal_entity_id: NORTH });
+});
+
 test('vincular contrato: só os da mesma entidade, os da instituição primeiro, e a edição envia só o que mudou', async ({ page }) => {
   const calls = await mockSession(page, 'finance_manager', { contracts: [
     { id: '00000000-0000-4000-8000-00000000c0c3', title: 'Aluguel de máquinas', provider_id: 'outro', legal_entity_id: null, status: 'active' },

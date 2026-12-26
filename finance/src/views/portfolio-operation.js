@@ -51,7 +51,7 @@ function operationView(ctx, { row, entities, result, manage, run, close, onSaved
   const canRefinance = ctx.can('create_rfq') && row.active;
   const balance = manage ? button('Registrar saldo', { variant: row.no_balance ? 'primary' : 'secondary', onClick: form((m) => m.balanceForm(ctx, facility)) }) : null;
   const verify = manage ? button('Confirmar dado', { variant: row.review && !row.no_balance ? 'primary' : 'secondary', onClick: confirm }) : null;
-  const edit = manage ? button('Editar', { onClick: form((m) => m.facilityForm(ctx, entities, facility)) }) : null;
+  const edit = manage ? button('Editar', { onClick: form((m) => m.facilityForm(ctx, entities, facility, null, { guarantees })) }) : null;
   const status = [row.no_balance ? tag('Sem saldo registrado', 'warning') : null, row.review ? tag('Dado a confirmar', 'warning') : null, row.maturing ? tag(`Vence ${relativeDays(facility.maturity_on)}`, days <= 90 ? 'warning' : 'neutral') : null].filter(Boolean);
   return {
     title: facility.name, subtitle: [facility.provider_name, FACILITY_KINDS[facility.kind]].filter(Boolean).join(' · '),

@@ -34,7 +34,8 @@ test('entidade: toda leitura leva organização e entidade; documentos ficam for
   assert.equal(out.scope, 'entity');
   assert.equal(out.outside.some((group) => group.key === 'documents'), false);
   assert.equal(urls('fin_extraction_facts').length, 0);
-  for (const table of ['fin_guarantees', 'fin_obligation_monitor', 'fin_facility_payments']) assert.ok(urls(table).length && urls(table).every((url) => url.includes(`organization_id=eq.${h.ORG}`) && url.includes(table === 'fin_obligation_monitor' ? `or=(legal_entity_id.eq.${h.ENT},legal_entity_id.is.null)` : `legal_entity_id=eq.${h.ENT}`)), table);
+  assert.ok(urls('fin_guarantees').length && urls('fin_guarantees').every((url) => url.includes(`organization_id=eq.${h.ORG}`)));
+  for (const table of ['fin_obligation_monitor', 'fin_facility_payments']) assert.ok(urls(table).length && urls(table).every((url) => url.includes(`organization_id=eq.${h.ORG}`) && url.includes(table === 'fin_obligation_monitor' ? `or=(legal_entity_id.eq.${h.ENT},legal_entity_id.is.null)` : `legal_entity_id=eq.${h.ENT}`)), table);
 });
 
 test('fonte que falha volta como não lida, sem derrubar as outras; a base que falha derruba', async () => {
@@ -68,4 +69,17 @@ test('empresa: a leitura traz o aviso da dívida no nível do grupo; na visão d
   assert.equal(own.operations.some((o) => !o.legal_entity_id), false);
   assert.equal(group.group_level, null);
   assert.equal(group.operations.filter((o) => !o.legal_entity_id).length, 1);
+});
+
+test('garantia é da empresa da dívida que ela cobre: a operação mudou de empresa, e o registro ficou para trás', async () => {
+  const mine = h.state.facilities.find((row) => row.legal_entity_id === h.ENT);
+  h.state.facilities.push({ ...mine, id: '00000000-0000-4000-8000-0000000000f9', legal_entity_id: null });
+  const row = (id, more) => ({ id, description: id, status: 'active', committed_amount: '10.00', ends_on: '2099-01-01', legal_entity_id: h.ENT, contract_id: null, ...more });
+  h.state.guarantees = [row('ficou no grupo', { legal_entity_id: null, facility_id: mine.id }), row('em dia', { facility_id: mine.id }), row('cobre dívida do grupo', { facility_id: '00000000-0000-4000-8000-0000000000f9' })];
+  const items = async (params) => (await call(params)).outside.find((group) => group.key === 'guarantees');
+  const entity = await items({ legal_entity_id: h.ENT });
+  assert.equal(entity.total, 2, 'a garantia que cobre dívida de outro lugar não conta aqui');
+  assert.deepEqual(entity.items.map((item) => [item.title, item.action]), [['ficou no grupo', 'Corrigir a empresa']]);
+  assert.match(entity.items[0].text, /^Está no nível do grupo, e a dívida que ela cobre é de uma empresa\. Quem só acessa a empresa da dívida pode não ver esta garantia\.$/);
+  assert.deepEqual((await items({})).items.map((item) => item.title), ['ficou no grupo', 'cobre dívida do grupo']);
 });
