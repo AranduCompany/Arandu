@@ -31,7 +31,7 @@ import { openRecord } from './record-panel.js';
 import { memberName } from './shared/people.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { economicFirstSteps, economicFirstStepsProgress } from '../../../lib/finance/economic-first-steps.mjs';
-import { cdiRows } from '../../../lib/finance/central-brief.mjs';
+import { cdiRows, changesSince } from '../../../lib/finance/central-brief.mjs';
 import { moneyInput } from '../../../lib/finance/money-input.mjs';
 
 // Trabalhos completos: o agente planeja (plan_investigation), executa as etapas com cobertura e declara as lacunas.
@@ -510,7 +510,7 @@ export async function economicCenter(ctx) {
     const listing = ctx.api(`economic-investigations?${own}&include=progress`);
     // O que mudou desde cada cenário guardado: só se pergunta quando há algum em aberto.
     const sinceSaved = listing.then((found) => (found.investigations?.some((row) => row.progress?.group === 'saved') ? ctx.api(`economic-scenarios/saved-changes?${own}`).then((r) => r.changes, () => null) : []), () => []);
-    const [briefing, investigations, savedChanges, twin, operations, structure, tasks, requests, clauses, agreement, balances] = await Promise.allSettled([
+    const [briefing, investigations, savedChanges, twin, operations, structure, tasks, requests, clauses, agreement, balances, comparison] = await Promise.allSettled([
       ctx.api(`economic-agent/briefing?${query}`),
       listing, sinceSaved,
       ctx.api(`economic-twin/di-exposures?${query}`),
@@ -521,7 +521,8 @@ export async function economicCenter(ctx) {
       ctx.api(`covenants?${new URLSearchParams({ organization_id: scope.organization_id, format: 'board' })}`),
       // Do grupo todo: contrato de nível de grupo não aparece no recorte de uma entidade.
       ctx.api(`record-agreement?${new URLSearchParams({ organization_id: scope.organization_id })}`),
-      ctx.api(`balance-reconciliation?${new URLSearchParams({ organization_id: scope.organization_id })}`)
+      ctx.api(`balance-reconciliation?${new URLSearchParams({ organization_id: scope.organization_id })}`),
+      ctx.api(`economic-twin/changes?${query}&since=${changesSince(scope.as_of)}`)
     ]);
     if (seq !== briefingSeq) return;
     if (briefing.status === 'rejected') {
@@ -542,7 +543,7 @@ export async function economicCenter(ctx) {
       }) });
     const facilities = new Map((value(structure)?.structure?.operations ?? []).map((o) => [o.facility_id, o]));
     paintSuggestions(b);
-    const brief = centralBrief({ structure: value(structure), briefing: b, investigations: rows, twin: value(twin), asOf: scope.as_of });
+    const brief = centralBrief({ structure: value(structure), briefing: b, investigations: rows, twin: value(twin), comparison: value(comparison)?.comparison ?? null, asOf: scope.as_of });
     const queueCard = resolutionQueueCard(ctx, queue, { entity, facilities, entityLabel: (id) => entityName(entities, id), primary, openApproval, onChanged: () => loadBriefing({ keep: true }) });
     const follow = followBlock(b, rows, entity, queue.context, cdiRows(value(twin)));
     const rail = briefRail(ctx, brief, { entity, events: eventsBlock(ctx, { scope, structure: value(structure) }), showGroup: queueCard.showGroup, showFollow: follow.show });

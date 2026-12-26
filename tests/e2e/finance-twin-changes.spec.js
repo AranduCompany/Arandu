@@ -84,7 +84,7 @@ test('desde a última análise: total anterior, total atual, parcelas da diferen
   await expect(fromCdi.getByRole('link', { name: 'Capital de giro' })).toHaveAttribute('href', new RegExp(`portfolio\\.html#facility-${CDI}`));
   await expect(installments).toContainText(/R\$\s350\.000,00 de principal previsto venceu entre os dois momentos e saiu da conta\. O cronograma não diz se foi pago\./);
   await expect(installments).toContainText('Operações sem cronograma, fora da conta: 0 antes e 1 agora.');
-  await expect(installments.locator('[data-currency="USD"]')).toContainText(/As parcelas a vencer são as mesmas: USD\s500\.000,00\./);
+  await expect(installments.locator('[data-currency="USD"]')).toContainText(/As parcelas a vencer são as mesmas: US\$\s500\.000,00\./);
   if (process.env.SHOTS) await page.locator('main').screenshot({ path: `${process.env.SHOTS}/mudancas-${info.project.name}.png` });
   const coverage = page.getByTestId('changes-coverage');
   await expect(coverage.locator('[data-item="schedule"]')).toContainText('1 de 2 antes, 2 de 3 agora');

@@ -1,9 +1,9 @@
 // Situação da Central (ARA-51): quatro leituras com consequência no topo e, ao lado da fila, o que vence, o que mudou e onde a
 // dívida pesa. Os números vêm de lib/finance/central-brief.mjs; aqui só se desenha e se leva a pessoa até a evidência.
 import { recordAttrs } from '../../../lib/finance/record-links.mjs';
-import { el, formatDate, icon, moneyIn, plural, textSpan } from '../core.js';
+import { cutoffToday, el, formatDate, icon, moneyIn, plural, textSpan } from '../core.js';
 import { linkButton, mutedText, skeleton } from '../ui.js';
-import { CHANGE_DAYS, COMMITMENT_DAYS, cdiRows, debtSnapshot, recentChanges, upcomingCommitments } from '../../../lib/finance/central-brief.mjs';
+import { CHANGE_DAYS, CHANGE_NATURE, COMMITMENT_DAYS, cdiRows, changesSince, debtSnapshot, recentChanges, upcomingCommitments } from '../../../lib/finance/central-brief.mjs';
 import { materialEventSummary } from '../../../lib/finance/material-event-summary.mjs';
 import { openOperation } from './context-panel.js';
 
@@ -20,9 +20,9 @@ function cell({ label, values, note, href, onClick, testid, tone = null }) {
   return href ? el('a', { ...attrs, href }, body) : el('button', { ...attrs, type: 'button', onclick: onClick }, body);
 }
 
-export function centralBrief({ structure, briefing, investigations, twin, asOf }) {
-  return { debt: debtSnapshot(structure), commitments: upcomingCommitments(structure, asOf),
-    changes: recentChanges({ briefing, investigations, exposures: twin ? twin.exposures ?? [] : null, diRows: cdiRows(twin), asOf }), structure };
+export function centralBrief({ structure, briefing, investigations, twin, comparison, asOf }) {
+  return { asOf, debt: debtSnapshot(structure), commitments: upcomingCommitments(structure, asOf),
+    changes: recentChanges({ briefing, investigations, exposures: twin ? twin.exposures ?? [] : null, comparison, diRows: cdiRows(twin), asOf }), structure };
 }
 
 const CHANGE_TEXT = {
@@ -30,7 +30,16 @@ const CHANGE_TEXT = {
   proposal: (g) => plural(g.count, 'proposta nova espera decisão', 'propostas novas esperam decisão'),
   result: (g) => plural(g.count, 'missão concluída', 'missões concluídas'),
   investigation: (g) => plural(g.count, 'investigação atualizada', 'investigações atualizadas'),
-  balance: (g) => plural(g.count, 'saldo registrado', 'saldos registrados')
+  balance: (g) => plural(g.count, 'saldo registrado', 'saldos registrados'),
+  entered: (g) => plural(g.count, 'operação nova', 'operações novas'),
+  left: (g) => plural(g.count, 'operação saiu da dívida ativa', 'operações saíram da dívida ativa'),
+  revised: (g) => plural(g.count, 'operação com cadastro, contrato ou cronograma alterado', 'operações com cadastro, contrato ou cronograma alterado'),
+  moved: (g) => plural(g.count, 'saldo mudou', 'saldos mudaram'),
+  lost: (g) => plural(g.count, 'operação ficou sem saldo válido', 'operações ficaram sem saldo válido'),
+  confirmed: (g) => plural(g.count, 'saldo registrado ou confirmado', 'saldos registrados ou confirmados'),
+  documented: (g) => plural(g.count, 'operação ganhou contrato ou cronograma', 'operações ganharam contrato ou cronograma'),
+  payment: (g) => (g.reversed ? `${plural(g.count - g.reversed, 'pagamento lançado', 'pagamentos lançados')} e ${plural(g.reversed, 'estorno', 'estornos')}` : plural(g.count, 'pagamento lançado', 'pagamentos lançados')),
+  covenant: (g) => plural(g.count, 'covenant medido ou revisado', 'covenants medidos ou revisados')
 };
 
 export function briefStrip(ctx, brief, { entity, decide, decideHere, mine = 0, showGroup, showChanges }) {
@@ -86,9 +95,12 @@ function changesBlock(ctx, brief, entity, { showGroup, showFollow }) {
   const at = encodeURIComponent(entity);
   const go = { event: () => showFollow('cdi'), proposal: () => showGroup('decide'), result: () => showFollow('resultados') };
   const href = { investigation: `/finance/investigations.html?entidade=${at}`, balance: `/finance/twin.html?entidade=${at}#estrutura` };
+  // As mudanças da dívida abrem a comparação do Twin no mesmo período, com o antes e o depois de cada uma.
+  const compared = `/finance/twin.html?${new URLSearchParams({ entidade: entity, ...(brief.asOf < cutoffToday() ? { corte: brief.asOf } : {}), desde: changesSince(brief.asOf) })}#mudancas`;
+  const detail = (g) => (g.names ? `${g.names.slice(0, 2).join(', ')}${g.names.length > 2 ? ` e mais ${g.names.length - 2}` : ''}` : [g.name?.replace(/\.$/, ''), `${g.count > 1 ? 'último em ' : ''}${formatDate(g.at)}`].filter(Boolean).join(' · '));
   const row = (g) => el('li', { 'data-kind': g.kind }, [
-    go[g.kind] ? el('button', { type: 'button', class: 'row-open', text: CHANGE_TEXT[g.kind](g), onclick: go[g.kind] }) : el('a', { class: 'row-open', href: ctx.href(href[g.kind]), text: CHANGE_TEXT[g.kind](g) }),
-    small([g.name?.replace(/\.$/, ''), `${g.count > 1 ? 'último em ' : ''}${formatDate(g.at)}`].filter(Boolean).join(' · '))
+    go[g.kind] ? el('button', { type: 'button', class: 'row-open', text: CHANGE_TEXT[g.kind](g), onclick: go[g.kind] }) : el('a', { class: 'row-open', href: ctx.href(href[g.kind] ?? compared), text: CHANGE_TEXT[g.kind](g) }),
+    small(`${CHANGE_NATURE[g.kind]} · ${detail(g)}`)
   ]);
   return fold('O que mudou', 'mudancas', [
     changes.groups.length ? el('ul', { class: 'changes', role: 'list' }, changes.groups.map(row)) : mutedText(`Nada registrado nos últimos ${CHANGE_DAYS} dias.`),

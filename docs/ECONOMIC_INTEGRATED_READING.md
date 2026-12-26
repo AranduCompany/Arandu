@@ -324,6 +324,9 @@ instituição, prazo final e, no grupo, entidade, antes e agora (`twin-compositi
 da aba Estrutura, com o cadastro como estava em cada momento: `fin_facility_history` guarda instituição, vencimento e versão
 do cronograma.
 
+Na Central, "O que mudou" usa a mesma comparação nos últimos 7 dias e diz a natureza de cada linha: mercado, dívida, dados, análise,
+decisão ou resultado. Operação que entrou conta uma vez, mesmo com saldo novo. Se a comparação não puder ser lida, a tela diz que faltou.
+
 - A participação é sobre o saldo conhecido de cada momento, por moeda. Grupo com saldo desconhecido em um dos lados fica
   "não comparável".
 - O prazo final é contado de cada data, então muda também com a passagem do tempo.

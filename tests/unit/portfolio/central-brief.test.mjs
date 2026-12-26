@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cdiRows, debtSnapshot, recentChanges, upcomingCommitments } from '../../../lib/finance/central-brief.mjs';
+import { cdiRows, CHANGE_NATURE, changesSince, debtSnapshot, recentChanges, upcomingCommitments } from '../../../lib/finance/central-brief.mjs';
 
 const ENTRY = (due_on, amount, operation = 'Capital de giro', basis = 'schedule') => ({ facility_id: 'f1', operation, entity: 'Empresa', due_on, amount, basis });
 const bucket = (key, amount, entries, entries_total = entries.length) => ({ key, amount, entries, entries_total });
@@ -83,12 +83,12 @@ test('mudanças: só o que tem data na janela, agrupado por tipo, com o evento d
   });
   assert.deepEqual(r.groups.map((g) => [g.kind, g.count, g.name]), [['event', 1, null], ['investigation', 2, null], ['proposal', 1, 'Revisar a dívida'], ['balance', 1, 'Capital de giro']]);
   assert.equal(r.total, 5);
-  assert.deepEqual(r.unread, []);
+  assert.deepEqual(r.unread, ['mudanças da dívida'], 'sem a comparação do Twin sobram os saldos datados, e a falta é dita');
 });
 
 test('mudanças: fonte não lida é dita, não some', () => {
   const r = recentChanges({ asOf: '2026-12-23', briefing: { monitor: { enabled: false } }, investigations: null, exposures: null });
-  assert.deepEqual(r.unread, ['investigações', 'saldos']);
+  assert.deepEqual(r.unread, ['investigações', 'mudanças da dívida']);
   assert.equal(r.total, 0);
   assert.equal(r.monitor_on, false);
 });
@@ -109,4 +109,19 @@ test('operação sem cronograma que vence depois da janela é contada: a parcela
   assert.equal(c.unscheduled, 1);
   assert.equal(c.outside, 1, 'quem só tem vencimento final continua dentro da conta');
   assert.equal(upcomingCommitments(null, '2026-12-23').unscheduled, 0);
+});
+
+test('mudanças: a comparação do Twin separa dívida nova de dado novo, e operação que entrou conta uma vez', () => {
+  const op = (operation, kind, extra = {}) => ({ operation, kind, status: { before: kind === 'added' ? null : 'active', after: kind === 'closed' ? 'matured' : 'active' }, balance: null, fields: [], terms: null, schedule: null, payments: null, ...extra });
+  const comparison = { unread: ['installments'], covenants: [{ title: 'Alavancagem' }], operations: [op('Nova A', 'added', { payments: { recorded: 1, reversed: 0 } }), op('Nova B', 'added'), op('Em estudo', 'added', { status: { before: null, after: 'prospective' } }), op('Quitada', 'closed'),
+    op('Giro', 'continued', { balance: { state: 'changed' }, fields: [{ field: 'spread_pct_year' }], payments: { recorded: 2, reversed: 1 } }), op('Conferida', 'continued', { balance: { state: 'reconfirmed' } }),
+    op('Documentada', 'continued', { terms: { from: null, to: 1 }, schedule: { first: true } }), op('Aditada', 'continued', { terms: { from: 1, to: 2 } }), op('Conflito', 'continued', { balance: { state: 'lost' } })] };
+  const r = recentChanges({ asOf: '2026-12-23', investigations: [{ title: 'A', updated_at: '2026-12-22T09:00:00Z' }], exposures: [{ name: 'Nova A', balance: { recorded_at: '2026-12-20T09:00:00Z' } }],
+    briefing: { material_events: [{ happened_at: '2026-12-18T10:00:00Z' }] }, comparison });
+  assert.deepEqual(r.groups.map((g) => [CHANGE_NATURE[g.kind], g.kind, g.count, g.names ?? g.name]), [
+    ['Mercado', 'event', 1, null], ['Dívida', 'entered', 2, ['Nova A', 'Nova B']], ['Dívida', 'left', 1, ['Quitada']], ['Dívida', 'revised', 2, ['Giro', 'Aditada']], ['Dívida', 'moved', 1, ['Giro']],
+    ['Dados', 'lost', 1, ['Conflito']], ['Dados', 'confirmed', 1, ['Conferida']], ['Dados', 'documented', 1, ['Documentada']], ['Dados', 'payment', 4, ['Nova A', 'Giro']], ['Dados', 'covenant', 1, ['Alavancagem']], ['Análise', 'investigation', 1, 'A']]);
+  assert.deepEqual(r.unread, [], 'parcelas a vencer não entram nesta lista: a falta delas não muda o que ela diz');
+  assert.deepEqual(recentChanges({ asOf: '2026-12-23', investigations: [], comparison: { operations: [], covenants: [], unread: ['payments', 'covenants'] } }).unread, ['pagamentos', 'covenants']);
+  assert.equal(changesSince('2026-12-23'), '2026-12-15', 'a comparação conta do fim do dia 15: a janela começa no dia 16, como nas outras linhas');
 });
