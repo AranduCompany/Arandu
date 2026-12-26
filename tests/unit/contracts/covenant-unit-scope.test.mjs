@@ -86,6 +86,40 @@ test('plano do agente: unidade não lida não vira "nenhum covenant registrado"'
   assert.equal((await plan()).note, 'Nenhum covenant registrado para a entidade.');
 });
 
+const simulate = (covenant_title) => economicAgentTools({ token: 'user-jwt', organizationId: h.ORG, entityId: h.ENT, entityLabel: 'Empresa Sintética', asOf: h.TODAY, declared: declaredContext(),
+  userTexts: ['EBITDA de 1000000 e dívida de 2000000, com choque de -10'] }).compare_covenant_ebitda.execute({ covenant_title, form: 'denominator_over_ebitda', ebitda_brl: 1000000, denominator_brl: 2000000, shocks_pct: [-10] });
+
+test('cenário de EBITDA: cláusula da unidade com o mesmo título não atrapalha a da empresa', async () => {
+  for (const row of h.state.obligations) if (row.legal_entity_id === UNIT) row.title = 'Da empresa';
+  const result = await simulate('Da empresa');
+  assert.equal(result.error, undefined);
+  assert.equal(result.data.base.status, 'within_threshold');
+});
+
+test('cenário de EBITDA: cláusula da unidade é simulada na unidade, e a resposta diz qual', async () => {
+  const result = await simulate('Da unidade');
+  assert.equal(result.error, 'covenant_not_found');
+  assert.match(result.coverage_gaps[0], /registrado na unidade Campinas/);
+  assert.deepEqual(result.data.registered_titles, ['Da empresa', 'Do grupo']);
+  assert.match((await simulate('Inexistente')).coverage_gaps[0], /não está registrado e ativo/);
+});
+
+test('plano do agente: só com cláusula na unidade, a leitura está pronta e a simulação aponta a unidade', async () => {
+  h.state.obligations = h.state.obligations.filter((row) => row.legal_entity_id === UNIT);
+  const { data } = await tools().plan_investigation.execute({ goal: 'composite' });
+  const step = (tool) => data.steps.find((row) => row.tool === tool);
+  assert.equal(step('get_covenants').ready, true);
+  assert.equal(step('compare_covenant_ebitda').ready, false);
+  assert.match(step('compare_covenant_ebitda').note, /unidades desta empresa/);
+  // A da empresa não foi lida: não dá para dizer que só as unidades têm.
+  const served = globalThis.fetch;
+  globalThis.fetch = (url, init) => (/fin_obligations\?.*or=/.test(String(url)) ? Promise.resolve(new Response('{"message":"indisponível"}', { status: 503 })) : served(url, init));
+  const unread = (await tools().plan_investigation.execute({ goal: 'composite' })).data.steps;
+  globalThis.fetch = served;
+  assert.equal(unread.find((row) => row.tool === 'compare_covenant_ebitda').note, 'Covenants não lidos agora.');
+  assert.equal(unread.find((row) => row.tool === 'get_covenants').ready, true);
+});
+
 test('unidade sem nome disponível não é chamada de nível do grupo', () => {
   const { items } = covenantPanel({ today: h.TODAY, rows: [clause(1, 'Da unidade', UNIT)], entityNames: new Map() });
   assert.equal(items[0].entity, 'Empresa não identificada');

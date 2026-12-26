@@ -99,6 +99,8 @@ function respond(rows, init) {
 /** Instala o fetch global simulado. Registra toda chamada; qualquer não-GET conta como escrita. */
 /** `or=(empresa ou unidades, ou nível do grupo)`: o banco simulado recorta como o PostgREST, para um recorte errado aparecer no teste. */
 function ofEntityOrGroup(rows, url) {
+  const units = /[&?]legal_entity_id=in\.\(([^)]*)\)/.exec(decodeURIComponent(url));
+  if (units) return rows.filter((row) => units[1].split(',').includes(row.legal_entity_id));
   const match = /or=\(legal_entity_id\.(?:eq\.([^,()]+)|in\.\(([^)]*)\)),legal_entity_id\.is\.null\)/.exec(decodeURIComponent(url));
   if (!match) return rows;
   const ids = (match[1] ?? match[2]).split(',');
