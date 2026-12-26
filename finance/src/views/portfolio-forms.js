@@ -50,6 +50,8 @@ function contractPicker(ctx, controls, { linked = '', entity = '' } = {}) {
   for (const key of ['legal_entity_id', 'provider_id']) controls[key].addEventListener('change', refresh);
 }
 
+const chosenScope = (controls) => (controls.legal_entity_id.value ? 'da empresa escolhida' : 'do nível do grupo');
+
 /** Mudar a empresa de uma operação com contrato: o vínculo só vale dentro da mesma empresa. A tela diz que ele sai e, quando o
  * contrato está no nível do grupo, deixa passá-lo junto, por escolha explícita: essa atribuição é feita uma única vez. */
 function contractMove(ctx, entities, controls, facility) {
@@ -68,7 +70,7 @@ function contractMove(ctx, entities, controls, facility) {
     controls.contract_id.querySelector('[data-moving]')?.remove();
     if (carry.checked) { const option = new Option(name, linked); option.dataset.moving = 'true'; controls.contract_id.add(option); controls.contract_id.value = linked; }
     text.textContent = carry.checked ? 'O contrato e a operação passam juntos quando você salvar.'
-      : `O contrato “${name}” não é da empresa escolhida: ao salvar, a operação fica sem contrato, e os covenants e termos dele deixam de se ligar a ela.`;
+      : `O contrato “${name}” não é ${chosenScope(controls)}: ao salvar, a operação fica sem contrato, e os covenants e termos dele deixam de se ligar a ela.`;
     choice.hidden = !offer; node.hidden = !away;
   };
   for (const key of ['legal_entity_id', 'provider_id']) controls[key].addEventListener('change', sync);
@@ -280,7 +282,7 @@ export function guaranteeForm(ctx, entities, guarantee = null, result = null, { 
   const syncLost = () => {
     const gone = Object.keys(names).filter((key) => value(key) && ![...controls[key].options].some((option) => option.value === value(key)));
     lost.hidden = !gone.length;
-    lost.textContent = gone.length ? `${gone.map((key) => (key === 'facility_id' ? `a operação “${names[key]}”` : `o contrato “${names[key]}”`)).join(' e ').replace(/^./, (c) => c.toUpperCase())} ${gone.length > 1 ? 'não são' : 'não é'} da empresa escolhida: ao salvar, a garantia deixa de cobrir ${gone.length > 1 ? 'essa dívida' : gone[0] === 'facility_id' ? 'essa operação' : 'as operações desse contrato'}.` : '';
+    lost.textContent = gone.length ? `${gone.map((key) => (key === 'facility_id' ? `a operação “${names[key]}”` : `o contrato “${names[key]}”`)).join(' e ').replace(/^./, (c) => c.toUpperCase())} ${gone.length > 1 ? 'não são' : 'não é'} ${chosenScope(controls)}: ao salvar, a garantia deixa de cobrir ${gone.length > 1 ? 'essa dívida' : gone[0] === 'facility_id' ? 'essa operação' : 'as operações desse contrato'}.` : '';
   };
   for (const key of ['legal_entity_id', 'provider_id']) controls[key].addEventListener('change', syncLost);
   const form = el('form', { class: 'field-grid', id: 'guarantee-form', novalidate: true }, [
