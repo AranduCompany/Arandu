@@ -24,6 +24,12 @@ test('participação por moeda, com o que vence em 12 meses e a operação sem s
 test('sem data não vira zero em silêncio; escada não lida deixa o vencimento nulo', () => {
   const undated = run([exposure('c', '80.00')], REG, []);
   assert.deepEqual([undated.by_currency[0].institutions[0].due_12m, undated.by_currency[0].institutions[0].undated, undated.by_currency[0].institutions[0].next_due_on], ['0.00', '80.00', null]);
+  // O total da moeda também sabe que há saldo sem data, e a instituição diz por quê quando o motivo é um só.
+  assert.deepEqual([undated.by_currency[0].undated, undated.by_currency[0].institutions[0].next_due_note], ['80.00', 'falta o vencimento ou o cronograma']);
+  const partial = run([exposure('a', '300.00'), exposure('c', '80.00')], REG, [available('a', [['2027-01-10', 300]])]);
+  assert.deepEqual([partial.by_currency[0].due_12m, partial.by_currency[0].undated, partial.by_currency[0].institutions.map((r) => r.next_due_note)], ['300.00', '80.00', [null, 'falta o vencimento ou o cronograma']]);
+  const mixed = run([exposure('b', null), exposure('c', '80.00')], REG, []);
+  assert.equal(mixed.by_currency[0].institutions[0].next_due_note, null);
   const unread = run([exposure('a', '80.00')], REG, null);
   assert.deepEqual([unread.by_currency[0].due_12m, unread.by_currency[0].institutions[0].due_12m, unread.by_currency[0].institutions[0].undated], [null, null, null]);
   const nothing = run([exposure('a', null)], REG, []);

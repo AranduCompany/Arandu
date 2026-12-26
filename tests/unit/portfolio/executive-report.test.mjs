@@ -29,7 +29,7 @@ const money = (value) => new RegExp(value.replace(/[.$+]/g, '\\$&').replace(' ',
 const NONE = { decide: [], act_now: [], reevaluate: [] };
 const empty = {
   asOf: '2026-05-30', today: '2026-05-30', group: true, structure: { operations: [], by_currency: [] }, calendar: { as_of: '2026-05-30', until: '2027-04-30', months: ['2026-05', '2026-06', '2026-11', '2026-12'], items: [], outside: [], unread: [] },
-  board: { items: [], outside: 0, late: 0 }, history: { currencies: [], window: { from: '2026-03-01', to: '2026-05-30' }, previous_window: { from: '2025-12-01', to: '2026-02-28' }, plan: null }, events: [], monitorOn: true,
+  guarantees: { status: 'available', items: [], unlinked: 0 }, board: { items: [], outside: 0, late: 0 }, history: { currencies: [], window: { from: '2026-03-01', to: '2026-05-30' }, previous_window: { from: '2025-12-01', to: '2026-02-28' }, plan: null }, events: [], monitorOn: true,
   queue: { groups: NONE, gaps: [] }, approvals: { items: [], above: [] }, results: [], saved: [], quality: { dimensions: [], outside: [], operations_total: 0, operations_ready: 0 }
 };
 const operation = (over) => ({ facility_id: ID, operation: 'Giro Alfa', entity: 'Alfa', institution: 'Banco Um', indexer_label: 'CDI', maturity_on: '2027-10-15', currency: 'BRL', outstanding: '8000000.00', ...over });
@@ -94,14 +94,14 @@ test('API: uma fonte que falha não derruba as outras e aparece como não lida',
 
 test('API: data passada só traz o que o registro prova', async () => {
   const report = await call({ as_of: '2026-05-01' });
-  for (const key of ['vencimentos', 'covenants', 'decisoes', 'dados']) assert.equal(section(report, key).state, 'now_only', key);
+  for (const key of ['garantias', 'vencimentos', 'covenants', 'decisoes', 'dados']) assert.equal(section(report, key).state, 'now_only', key);
   assert.ok(report.headline.every((row) => !['vencimentos', 'covenants', 'decisoes'].includes(row.section)));
   assert.match(report.method.list.join(' '), /conhecidos na data de corte/);
 });
 
 test('nada lido nunca parece "nenhum" nem zero', () => {
-  const report = buildExecutiveReport({ ...empty, structure: null, calendar: null, board: null, history: null, events: null, monitorOn: null, queue: null, approvals: null, results: null, saved: null, quality: null });
-  for (const key of ['divida', 'vencimentos', 'covenants', 'custos', 'decisoes', 'cenarios', 'dados']) assert.equal(section(report, key).state, 'unread', key);
+  const report = buildExecutiveReport({ ...empty, structure: null, guarantees: null, calendar: null, board: null, history: null, events: null, monitorOn: null, queue: null, approvals: null, results: null, saved: null, quality: null });
+  for (const key of ['divida', 'garantias', 'vencimentos', 'covenants', 'custos', 'decisoes', 'cenarios', 'dados']) assert.equal(section(report, key).state, 'unread', key);
   assert.match(text(section(report, 'mudancas')), /missões concluídas não puderam ser lidas/);
   assert.deepEqual(report.headline, []);
   assert.deepEqual(report.attention, []);
@@ -202,7 +202,7 @@ test('decisões: o que fica no nível do grupo é dito no relatório da entidade
 test('escolhas: o endereço reabre o mesmo recorte e o que não é reconhecido cai no padrão', () => {
   const today = '2026-12-23';
   const base = choicesFrom(new URLSearchParams(''), today);
-  assert.deepEqual(base, { months: 3, asOf: today, sections: ['divida', 'vencimentos', 'covenants', 'decisoes'] });
+  assert.deepEqual(base, { months: 3, asOf: today, sections: ['divida', 'garantias', 'vencimentos', 'covenants', 'decisoes'] });
   assert.deepEqual(choicesFrom(new URLSearchParams('meses=7&data=2027-01-01&modelo=outro&secoes=nada'), today), base);
   const own = { months: 12, asOf: '2026-11-30', sections: ['custos', 'divida'] };
   const params = applyChoices(new URLSearchParams('entidade=grupo&modelo=conselho'), own, today);
@@ -242,4 +242,35 @@ test('vencimentos: total com operação sem cronograma sai como parcial, com o n
   assert.match(report.headline.find((row) => row.section === 'vencimentos').hint, /parcial: 1 operação sem cronograma/);
   const full = buildExecutiveReport({ ...empty, calendar: { ...calendar, unscheduled: [] } });
   assert.doesNotMatch(text(full), /parcial/i);
+});
+
+test('garantias: moedas separadas, sem valor fora do total e o que venceu dito uma vez só', () => {
+  const [F1, F2, F3] = ['f1', 'f2', 'f3'].map((tail) => `00000000-0000-4000-8000-0000000000${tail}`);
+  const own = { ...structure, operations: structure.operations.map((row, i) => ({ ...row, facility_id: [F1, F2, F3][i] })) };
+  const held = (over) => ({ title: 'Aval', kind_label: 'Aval ou fiança', currency: 'BRL', amount: '1000000.00', ends_on: null, facility_ids: [F1], ends_before: [], attention: 'no_end', ...over });
+  const panel = { status: 'available', unlinked: 1, items: [held({ title: 'Recebíveis', attention: 'expired', ends_on: '2026-04-30' }), held({ title: 'Carta', currency: 'USD', amount: '200000.10', attention: 'ends_before_debt', ends_on: '2026-08-28', facility_ids: [F1, F3], ends_before: [F3] }),
+    held({ title: 'Longe', attention: 'ends_before_debt', ends_on: '2026-08-29', ends_before: [F1] }), held({ amount: null })] };
+  const overdue = { on: '2026-04-30', group: 'contract', kind: 'guarantee', title: 'Recebíveis', entity: 'Alfa', overdue: true, record: null, href: '/finance/portfolio.html#garantias' };
+  const report = buildExecutiveReport({ ...empty, structure: own, guarantees: panel, calendar: { ...empty.calendar, items: [overdue, { ...overdue, title: 'Outra' }] } });
+  const part = section(report, 'garantias');
+  assert.deepEqual(part.metrics[0].items.map((row) => [row.label, row.hint]), [['Comprometido em BRL', '2 garantias'], ['Comprometido em USD', '1 garantia']]);
+  assert.match(part.metrics[0].items[0].value, money('R$ 2.000.000,00'));
+  assert.deepEqual(part.tables[0].rows.map((row) => [row.title, row.debt, row.until]), [['Recebíveis', 'Giro Alfa', '30/04/2026'], ['Carta', 'Giro Alfa e Dólar Gama', '28/08/2026'], ['Longe', 'Giro Alfa', '29/08/2026'], ['Aval', 'Giro Alfa', 'Sem data de término']]);
+  assert.equal(part.tables[0].rows[3].amount, 'Não informado');
+  assert.match(text(part), /1 garantia não tem operação nem contrato/);
+  assert.match(text(part), /1 garantia sem valor registrado fora do total/);
+  assert.match(text(part), /1 operação sem garantia registrada aqui\. Falta de registro não quer dizer/);
+  // Fora da janela de 90 dias não pede atenção; a vencida sai pela seção de garantias ou pela de vencimentos, nunca pelas duas.
+  assert.deepEqual(report.attention.filter((row) => row.section === 'garantias').map((row) => row.text), ['Recebíveis: venceu em 30/04/2026 e continua ativa no cadastro. Confira se foi renovada ou liberada.', 'Carta: termina em 28/08/2026, antes de Dólar Gama (15/10/2027). O contrato diz se ela precisa ser renovada.']);
+  const named = (keys) => reportView(report, keys).attention.filter((row) => /Recebíveis/.test(row.text)).map((row) => row.section);
+  assert.deepEqual([named(['garantias', 'vencimentos']), named(['vencimentos']), named(['garantias'])], [['garantias'], ['vencimentos'], ['garantias']]);
+  assert.equal(reportView(report, ['garantias', 'vencimentos']).attention.filter((row) => /Outra/.test(row.text)).length, 1);
+  assert.doesNotMatch(JSON.stringify([part, report.attention]), /suficiente para|descobert|undefined|null,"text/);
+});
+
+test('API: garantias do recorte entram no relatório; leitura que falha é dita', async () => {
+  const ops = section(await call(), 'garantias');
+  assert.equal(ops.state, 'empty');
+  h.state.failTable = 'fin_guarantees';
+  assert.equal(section(await call(), 'garantias').state, 'unread');
 });

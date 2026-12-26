@@ -480,3 +480,21 @@ test('operação sem cronograma e com vencimento distante não aparece como zero
   await expect(boreal).not.toContainText('R$ 0,00');
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 });
+
+test('saldo sem data não aparece como "zero vence": o cabeçalho e a instituição dizem o que falta', async ({ page }) => {
+  await setup(page, { pontal: null });
+  await page.goto('/finance/providers.html');
+  const card = page.locator('#counterparty-exposure');
+  // No grupo há o que vence, e a parte sem data vai junto.
+  await expect(card).toContainText(/R\$\s2\.000\.000,00 vencem em 12 meses, parcial: R\$\s3\.000\.000,00 sem data/);
+  const ponte = card.getByTestId('counterparty').filter({ hasText: 'Banco Boreal' });
+  await expect(ponte).toContainText('Não informado');
+  await expect(ponte).toContainText('falta o vencimento ou o cronograma');
+  await expect(ponte).not.toContainText(/R\$\s0,00/);
+  // Só com essa dívida, nada se sabe sobre os 12 meses.
+  await card.getByLabel('Entidade').selectOption(FILIAL);
+  await expect(card).toContainText(/vencimentos em 12 meses não informados: R\$\s3\.000\.000,00 sem data/);
+  await expect(card).not.toContainText(/R\$\s0,00/);
+  expect(await card.innerText()).not.toMatch(RAW);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+});

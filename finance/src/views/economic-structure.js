@@ -7,6 +7,7 @@ import { button, emptyState, linkButton, mutedText, tag } from '../ui.js';
 import { dataStep } from '../../../lib/finance/resolution-queue.mjs';
 import { openOperation } from './context-panel.js';
 import { unavailableText } from '../../../lib/finance/economic-twin-copy.mjs';
+import { nextDue } from '../../../lib/finance/maturity-only.mjs';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -15,6 +16,8 @@ const share = (bps) => (Number.isInteger(bps) ? `${(bps / 100).toLocaleString('p
 const decimal = (value) => (value === null || value === undefined ? null : Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 4 }));
 const facilityLink = (ctx, row) => (UUID.test(String(row.facility_id ?? '')) ? el('a', { href: ctx.href(`/finance/portfolio.html#facility-${row.facility_id}`), ...recordAttrs('operacao', row.facility_id), text: row.operation }) : textSpan(row.operation));
 const completeLink = (ctx, gap, operation) => { if (!operation) return null; const step = dataStep(gap, operation); return linkButton(step.verb, ctx.href(step.href), { size: 'sm', variant: 'ghost', attrs: { 'aria-label': `${step.verb}: ${operation.operation}` } }); };
+/** Data da próxima parcela ou o que impede de dizê-la; quem completa o dado abre a operação. */
+const dueCell = (o) => { const due = nextDue(o); return el('div', {}, [textSpan(due.on ? formatDate(due.on) : due.text), due.note ? el('span', { class: 'row-sub', text: due.note }) : null].filter(Boolean)); };
 const contractLink = (ctx, row) => (UUID.test(String(row.contract_id ?? ''))
   ? el('a', { href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${row.contract_id}`), ...recordAttrs('contrato', row.contract_id), 'aria-label': `Abrir o contrato de ${row.operation ?? row.title}`, text: row.contract_version ? `Versão ${row.contract_version}` : 'Abrir contrato' })
   : textSpan('Sem contrato'));
@@ -84,7 +87,7 @@ export function structurePanel(ctx, data, entity = null) {
         ...(group ? [{ label: 'Entidade', cell: (o) => o.entity }] : []),
         { label: 'Saldo registrado', num: true, cell: (o) => (o.balance_state === 'conflict' ? 'Saldos em conflito' : o.outstanding === null ? 'Sem saldo'
           : el('span', { class: 'twin-balance' }, [el('strong', { text: amount(o.outstanding, o.currency) }), el('span', { class: 'row-sub', text: `em ${formatDate(o.balance_as_of)}` })])) },
-        { label: 'Próximo vencimento', cell: (o) => (o.next_due_on ? formatDate(o.next_due_on) : 'Não disponível') },
+        { label: 'Próximo vencimento', cell: dueCell },
         { label: 'Contrato', cell: (o) => contractLink(ctx, o) }
       ], rows)
     );
@@ -155,7 +158,8 @@ export function ladderPanel(ctx, data, entity = null) {
     const segment = (bucket, value, cls) => (Number(value) > 0 ? el('span', { class: `twin-ladder-fill ${cls}`, style: `width:${(((bucket.share_bps ?? 0) * Number(value)) / Number(bucket.amount) / widest) * 100}%` }) : null);
     return panel([
       el('h2', { class: 'card-title', text: `Principal a vencer em ${c.currency}` }),
-      table(`Principal a vencer em ${c.currency}`, [
+      // Sem nenhuma data conhecida, uma tabela de zeros diria que nada vence.
+      !filled.length ? mutedText(c.ladder.unallocated.length ? 'Nenhuma parte deste saldo tem data de vencimento que se possa usar.' : 'Nada a vencer: o saldo registrado é zero.') : table(`Principal a vencer em ${c.currency}`, [
         { label: 'Prazo', cell: (b) => b.label },
         { label: 'Cronograma declarado', num: true, swatch: 'eco-s0', cell: (b) => amount(b.scheduled_principal, c.currency) },
         { label: 'No vencimento final', num: true, swatch: 'eco-s1', cell: (b) => amount(b.final_maturity_balance, c.currency) },

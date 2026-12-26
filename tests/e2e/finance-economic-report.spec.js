@@ -21,6 +21,9 @@ const report = (query) => ({
       { title: 'Saldo em BRL por indexador', basis: 'declarado', visual: 'shares', columns: [{ key: 'label', label: 'Indexador' }, { key: 'value', label: 'Saldo' }, { key: 'share', label: 'Participação' }], rows: [{ label: 'CDI', value: 'R$ 6.000.000,00', share: '75%', share_bps: 7500 }, { label: 'IPCA', value: 'R$ 2.000.000,00', share: '25%', share_bps: 2500 }] },
       { title: 'Operações', basis: 'declarado', columns: [{ key: 'operation', label: 'Operação', main: true }, { key: 'institution', label: 'Instituição', fold: '' }, { key: 'maturity', label: 'Vencimento final', narrow: 'vence em' }, { key: 'outstanding', label: 'Saldo', align: 'end' }], rows: [{ operation: 'CCB Alfa', institution: 'Banco Um', maturity: '15/10/2027', outstanding: 'R$ 8.000.000,00', record: `operacao:${FAC}` }, { operation: 'Linha Beta', institution: 'Banco Dois', maturity: 'Não informado', outstanding: 'Sem saldo registrado' }] }
     ], list: ['Fora do total por falta de saldo: Linha Beta.'] },
+    { key: 'garantias', heading: 'Garantias', metrics: [{ title: 'Valor comprometido', basis: 'declarado', items: [{ label: 'Comprometido em BRL', value: 'R$ 2.750.000,00', hint: '1 garantia' }] }], tables: [{ title: 'Garantias e a dívida que cobrem', basis: 'declarado',
+      columns: [{ key: 'title', label: 'Garantia', main: true }, { key: 'kind', label: 'Tipo', fold: '' }, { key: 'debt', label: 'Dívida que cobre', fold: 'cobre' }, { key: 'until', label: 'Vale até', narrow: 'até' }, { key: 'amount', label: 'Comprometido', align: 'end' }],
+      rows: [{ title: 'Equipamentos financiados da unidade', kind: 'Alienação fiduciária', debt: 'Giro CDI', until: '15/10/2027', amount: 'R$ 2.750.000,00', record: `operacao:${FAC}` }] }], list: ['O Arandu mostra o vínculo e as datas. Se a garantia é suficiente, dizem a avaliação e o contrato.'] },
     { key: 'vencimentos', heading: 'Vencimentos', charts: [{ title: 'Principal por mês em BRL', basis: 'declarado', unit: 'BRL', series: [{ label: 'Principal', points: [{ x: '2026-06', y: 500000 }, { x: '2026-07', y: null }, { x: '2026-08', y: 250000 }] }], note: 'Parcelas do cronograma.' }] },
     { key: 'covenants', heading: 'Covenants e obrigações', tables: [{ title: 'Cláusulas acompanhadas', basis: 'declarado', columns: [{ key: 'title', label: 'Cláusula', main: true }, { key: 'measured', label: 'Última medição', align: 'end' }, { key: 'limit', label: 'Limite', align: 'end' }, { key: 'room', label: 'Folga', align: 'end' }, { key: 'due', label: 'Prazo', align: 'end' }], rows: [{ title: 'Cobertura de juros', measured: '1,8x', limit: '≥ 2x', room: '0,2x fora', due: '24/10/2026', tone: 'danger' }] }] },
     { key: 'custos', heading: 'Custo pago', state: 'empty', text: 'Nenhum pagamento lançado no período nem no anterior.' },
@@ -79,7 +82,7 @@ test('relatório: abre pronto a partir da Central, no recorte da entidade, legí
   await expect(paper).toContainText('Entidade Dois Ltda');
   expect(calls).toEqual([{ organization_id: ORG, legal_entity_id: ENT2, as_of: today, months: '3' }]);
   // Modelo da diretoria por padrão: só as seções dele, e a abertura fala só delas.
-  expect(await sections(page)).toEqual(['divida', 'vencimentos', 'covenants', 'decisoes']);
+  expect(await sections(page)).toEqual(['divida', 'garantias', 'vencimentos', 'covenants', 'decisoes']);
   await expect(paper).toContainText('Cobertura de juros está fora do limite');
   await expect(paper).not.toContainText('Custo pago no período');
   await expect(paper).not.toContainText('parcela paga com principal diferente');
@@ -101,10 +104,10 @@ test('relatório: trocar seções não lê de novo; trocar período ou entidade 
   expect(calls).toEqual([{ organization_id: ORG, as_of: today, months: '3' }]);
   await openSettings(page);
   await page.getByRole('button', { name: 'Completo' }).click();
-  expect(await sections(page)).toEqual(['divida', 'vencimentos', 'covenants', 'custos', 'mudancas', 'decisoes', 'cenarios', 'dados']);
+  expect(await sections(page)).toEqual(['divida', 'garantias', 'vencimentos', 'covenants', 'custos', 'mudancas', 'decisoes', 'cenarios', 'dados']);
   await expect(page.locator('[data-section=cenarios]')).toContainText('Simulado');
   for (const name of ['Vencimentos', 'O que mudou']) await page.getByRole('checkbox', { name }).uncheck();
-  expect(await sections(page)).toEqual(['divida', 'covenants', 'custos', 'decisoes', 'cenarios', 'dados']);
+  expect(await sections(page)).toEqual(['divida', 'garantias', 'covenants', 'custos', 'decisoes', 'cenarios', 'dados']);
   await expect(page.locator('.rep-models [aria-pressed=true]')).toHaveCount(0);
   expect(calls).toHaveLength(1);
   await page.getByRole('button', { name: '12 meses' }).click();
@@ -115,7 +118,7 @@ test('relatório: trocar seções não lê de novo; trocar período ou entidade 
   // Reabrir o endereço devolve o mesmo documento.
   await page.reload();
   await expect(page.getByTestId('periodic-report')).toContainText('Recorte de 12 meses');
-  expect(await sections(page)).toEqual(['divida', 'covenants', 'custos', 'decisoes', 'cenarios', 'dados']);
+  expect(await sections(page)).toEqual(['divida', 'garantias', 'covenants', 'custos', 'decisoes', 'cenarios', 'dados']);
   expect(calls.at(-1)).toEqual({ organization_id: ORG, legal_entity_id: ENT2, as_of: today, months: '12' });
 });
 

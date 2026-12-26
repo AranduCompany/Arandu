@@ -35,15 +35,23 @@ function institutionRow(ctx, row, currency, relation, read, entity) {
     el('div', { class: 'cpx-share' }, row.share_bps === null ? [soft('Sem saldo registrado')] : [el('strong', { text: percent(share) }), el('span', { class: 'share-bar', 'aria-hidden': 'true' }, el('span', { class: 'share-fill', style: `width:${Math.max(1, share / 100)}%` }))]),
     cell('Saldo', row.outstanding === null ? '—' : moneyIn(row.outstanding, currency)),
     // Sem cronograma, "nada vence" não é uma leitura: a parcela só não foi registrada.
-    cell('Vence em 12 meses', row.due_12m === null ? '—' : row.unscheduled && !Number(row.due_12m) ? 'Não informado' : moneyIn(row.due_12m, currency),
+    cell('Vence em 12 meses', row.due_12m === null ? '—' : (row.unscheduled || row.undated) && !Number(row.due_12m) ? 'Não informado' : moneyIn(row.due_12m, currency),
       [row.undated ? `${moneyIn(row.undated, currency)} sem data` : null, row.unscheduled ? `${plural(row.unscheduled, 'operação', 'operações')} sem cronograma` : null].filter(Boolean).join(' · ') || null),
-    cell('Próxima parcela', row.next_due_on ? formatDate(row.next_due_on) : 'Sem data', row.unscheduled && row.unscheduled === row.operations - row.without_balance ? 'vencimento final' : null)
+    cell('Próxima parcela', row.next_due_on ? formatDate(row.next_due_on) : 'Sem data', row.next_due_note ? row.next_due_note : row.unscheduled && row.unscheduled === row.operations - row.without_balance ? 'vencimento final' : null)
   ]);
+}
+
+/** O que vence em 12 meses na moeda. Saldo sem data nenhuma não é "zero vence": é o que não se sabe. */
+function dueText(view) {
+  if (view.due_12m === null) return null;
+  const left = [view.undated ? `${moneyIn(view.undated, view.currency)} sem data` : null, view.unscheduled ? `${plural(view.unscheduled, 'operação', 'operações')} sem cronograma` : null].filter(Boolean).join(' e ');
+  if (left && !Number(view.due_12m)) return `vencimentos em 12 meses não informados: ${left}`;
+  return `${moneyIn(view.due_12m, view.currency)} vencem em 12 meses${left ? `, parcial: ${left}` : ''}`;
 }
 
 // Contratos, garantias e covenants são da instituição, não da moeda: aparecem uma vez, na primeira moeda em que ela está.
 function currencyBlock(ctx, view, data, relations, entity) {
-  const facts = [plural(view.institutions.length, 'instituição', 'instituições'), view.due_12m === null ? null : `${moneyIn(view.due_12m, view.currency)} vencem em 12 meses${view.unscheduled ? `, parcial: ${plural(view.unscheduled, 'operação', 'operações')} sem cronograma` : ''}`,
+  const facts = [plural(view.institutions.length, 'instituição', 'instituições'), dueText(view),
     view.without_balance ? `${plural(view.without_balance, 'operação sem saldo fica', 'operações sem saldo ficam')} fora da conta` : null].filter(Boolean);
   return el('section', { class: 'cpx-currency', 'data-currency': view.currency }, [
     el('div', { class: 'cpx-head' }, [el('h3', {}, [textSpan(`Dívida em ${view.currency}: `), el('strong', { text: view.outstanding === null ? 'sem saldo registrado' : moneyIn(view.outstanding, view.currency) })]), soft(facts.join(' · '))]),

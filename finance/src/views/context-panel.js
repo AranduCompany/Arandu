@@ -7,6 +7,7 @@ import { assigneeSelect, unknownOutcome, TASK_EDITORS } from './shared/tasks.js'
 import { dataStep } from '../../../lib/finance/resolution-queue.mjs';
 import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
 import { alternativesHref, factorHref, hasAlternatives, operationFactor } from '../../../lib/finance/debt-links.mjs';
+import { nextDue } from '../../../lib/finance/maturity-only.mjs';
 import { guaranteeFor, guaranteeNote, guaranteeSituation } from '../../../lib/finance/debt-guarantees.mjs';
 
 /** Seções vazias não aparecem (`node` é conteúdo próprio, já com título). */
@@ -51,13 +52,19 @@ export function definitionList(rows) {
   return el('dl', { class: 'context-facts' }, rows.filter(Boolean).flatMap(([label, value]) => [el('dt', { text: label }), el('dd', {}, value instanceof Node ? value : textSpan(value))]));
 }
 
+/** Próxima parcela numa linha: a data e, quando ela não é uma parcela ou não existe, o motivo. */
+export function nextDueText(o) {
+  const due = nextDue(o);
+  return [due.on ? formatDate(due.on) : due.text, due.note ? `${due.on ? ' (' : ': '}${due.note[0].toLowerCase()}${due.note.slice(1)}${due.on ? ')' : ''}` : ''].join('');
+}
+
 /** O que está registrado sobre uma operação de dívida, no formato de economic-twin/structure. */
 export function operationFacts(o) {
   return definitionList([
     ['Instituição', o.institution],
     ['Saldo', o.outstanding !== null && o.outstanding !== undefined ? `${moneyIn(o.outstanding, o.currency)}${o.balance_as_of ? ` em ${formatDate(o.balance_as_of)}` : ''}` : o.balance_state === 'conflict' ? 'Saldos em conflito na mesma data' : 'Sem saldo registrado até a data de corte'],
     ['Indexador', o.indexer_label ?? 'Não informado'],
-    ['Próxima parcela', o.next_due_on ? formatDate(o.next_due_on) : 'Sem parcela declarada'],
+    ['Próxima parcela', nextDueText(o)],
     ['Vencimento final', o.maturity_on ? formatDate(o.maturity_on) : 'Não informado']
   ]);
 }
