@@ -333,7 +333,8 @@ envolvidas. Blocos não se comparam e não há nota geral. Item sem valor ou sem
 
 Registro no nível do grupo é o que não tem uma empresa específica. Cláusulas e prazos do grupo entram na leitura de cada empresa, marcados
 (`entityOrGroup`). Dívida e contratos do grupo não entram na conta de nenhuma: Central, Twin, Carteira, Contratos e relatório executivo dizem
-quantos ficaram fora (`lib/finance/group-level-debt.mjs`), com o saldo por moeda e o caminho para a visão do grupo.
+quantos ficaram fora (`lib/finance/group-level-debt.mjs`), com o saldo por moeda e o caminho para a visão do grupo. No agente e nas investigações, `get_company_context`,
+`get_facilities` e `get_debt_concentration` devolvem a mesma frase como lacuna.
 
 - A participação é sobre o saldo conhecido de cada momento, por moeda. Grupo com saldo desconhecido em um dos lados fica
   "não comparável".
