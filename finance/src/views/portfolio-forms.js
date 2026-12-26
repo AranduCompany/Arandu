@@ -4,7 +4,7 @@ import { button, linkButton, field, drawer, toast, emptyState, moneyBlocked, mon
 import { FACILITY_KINDS, GUARANTEE_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { INDEXERS, AMORTIZATION, CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { entityTree } from '../../../lib/finance/entities.mjs';
-import { SOURCES } from './portfolio-shared.js';
+import { SOURCES, indexerLabel } from './portfolio-shared.js';
 
 // Quem veio da Central para completar um dado volta a ela com um toque depois de gravar.
 let resolving = null;
@@ -64,7 +64,7 @@ export function facilityForm(ctx, entities, facility = null, draft = null, { ent
     currency: el('input', { name: 'currency', maxlength: '3', class: 'input-short', value: value('currency') || 'BRL' }),
     approved_limit: moneyControl({ name: 'approved_limit', value: value('approved_limit') }),
     principal_amount: moneyControl({ name: 'principal_amount', value: value('principal_amount') }),
-    indexer: select('indexer', [['', 'Não informado'], ...INDEXERS.map((item) => [item, item.toUpperCase()])], value('indexer')),
+    indexer: select('indexer', [['', 'Não informado'], ...INDEXERS.map((item) => [item, indexerLabel(item)])], value('indexer')),
     spread_pct_year: rateControl({ name: 'spread_pct_year', min: null, value: value('spread_pct_year') }),
     rate_pct_year: rateControl({ name: 'rate_pct_year', value: value('rate_pct_year') }),
     amortization: select('amortization', [['', 'Não informado'], ...AMORTIZATION.map((item) => [item, enumLabel(item)])], value('amortization')),
