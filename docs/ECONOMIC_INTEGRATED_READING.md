@@ -46,6 +46,8 @@ Fonte: API Olinda de Expectativas de Mercado do Banco Central (licença ODbL), l
   parcela dos próximos 12 meses à mediana do mês dela; no IPCA, a mediana de 12 meses no lugar do acumulado publicado.
 - O Focus não pesquisa o CDI: a rota mostra a Selic esperada como referência, sem converter e sem efeito.
 - Fonte fora do ar, resposta fora do pedido ou pesquisa com mais de 21 dias: `unread`, `missing` ou `stale`, sem valor.
+- Na tela: nos Acontecimentos, no primeiro elo da transmissão e no mapa do Twin, ao abrir "O que o mercado espera" no dólar, no IPCA,
+  na Selic ou no CDI. No grupo, o efeito é de uma entidade por vez, escolhida pela pessoa; não há soma entre elas.
 
 ## Mapa do Twin: garantias e situação dos vínculos (ARA-44)
 

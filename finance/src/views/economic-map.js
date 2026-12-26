@@ -9,6 +9,7 @@ import { LINEAR_INDEXERS, LINK_STATE, linkCounts, linkState, readEvidence, unsup
 import { el, formatDate, moneyIn, plural, textSpan } from '../core.js';
 import { button, linkButton, mutedText, tag } from '../ui.js';
 import { openOperation } from './context-panel.js';
+import { expectationBlock } from './market-expectations.js';
 
 const LIMIT = 14;
 const SVG = 'http://www.w3.org/2000/svg';
@@ -17,7 +18,7 @@ const share = (bps) => `${(bps / 100).toLocaleString('pt-BR', { minimumFractionD
 const list = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} e ${names.at(-1)}`);
 const balance = (row) => (row.balance_state === 'conflict' ? 'Saldos em conflito' : moneyIn(row.outstanding, row.currency) ?? 'Sem saldo');
 
-export function dependencyMapPanel(ctx, data, { situation, onEntity }) {
+export function dependencyMapPanel(ctx, data, { situation, onEntity, scope }) {
   const map = dependencyMap(data);
   // Data de corte passada: o cadastro de hoje não prova o que valia lá.
   const past = (part) => data?.[part]?.reason === 'historical_cutoff_not_provable';
@@ -121,6 +122,29 @@ export function dependencyMapPanel(ctx, data, { situation, onEntity }) {
   const noScenario = (label) => `O cenário parcela a parcela ainda não cobre ${label}.`;
   /** Cenários numa empresa que tem o fator escolhido: com várias, a primeira; a página mostra qual é e deixa trocar. */
   const simulate = (factor, { entities }) => linkButton('Simular uma mudança', ctx.href(factorHref(factor, entities.find((row) => entityOnly(row.id))?.id)), { size: 'sm' });
+  /**
+   * O que o mercado espera (Focus) para o fator escolhido, lido só quando a pessoa abre. O efeito é por empresa: com várias ligadas ao
+   * fator, ela escolhe de qual quer ver, e nada é somado. CDI e Selic não têm efeito calculado, e por isso nada a escolher. O elemento
+   * continua o mesmo quando o resumo é redesenhado, para não fechar nem reler a fonte.
+   */
+  const surveys = new Map();
+  function expectationOf({ focus, entities }) {
+    const kind = focus.kind === 'currency' ? (focus.id === 'USD' ? 'fx' : null) : focus.kind === 'indexer' && ['cdi', 'selic', 'ipca'].includes(focus.id) ? focus.id : null;
+    const legal = entities.filter((row) => entityOnly(row.id));
+    if (!kind || !legal.length) return null;
+    if (!surveys.has(kind)) {
+      const slot = el('div'), several = legal.length > 1 && ['fx', 'ipca'].includes(kind);
+      const show = (row) => slot.replaceChildren(expectationBlock(ctx, { scope: { ...scope, legal_entity_id: row.id }, kind }));
+      const choices = several ? legal.map((row) => el('button', { type: 'button', class: 'chip', 'aria-pressed': 'false', text: row.label,
+        onclick: () => { choices.forEach((control, i) => control.setAttribute('aria-pressed', String(legal[i] === row))); show(row); } })) : [];
+      const node = el('details', { class: 'eco-details', 'data-testid': 'map-expectation' }, [el('summary', { text: 'O que o mercado espera' }),
+        el('div', { class: 'stack' }, [several ? mutedText('O efeito nas parcelas é de uma entidade por vez. Escolha uma.') : null,
+          several ? el('div', { class: 'chips', role: 'group', 'aria-label': 'Entidade do efeito' }, choices) : null, slot].filter(Boolean))]);
+      if (!several) node.addEventListener('toggle', () => { if (node.open && !slot.childElementCount) show(legal[0]); });
+      surveys.set(kind, node);
+    }
+    return surveys.get(kind);
+  }
   function actionsFor(reach) {
     const { focus } = reach;
     if (focus.kind === 'operation') return [button('Abrir operação', { size: 'sm', onClick: () => openOperation(ctx, focus.row, data) }),
@@ -184,6 +208,7 @@ export function dependencyMapPanel(ctx, data, { situation, onEntity }) {
           focus.kind === 'guarantee' ? el('p', { class: 'map-amount' }, [el('strong', { text: moneyIn(focus.row.amount, focus.row.currency) ?? 'Valor não informado' }), textSpan(` ${focus.row.kind_label}`)]) : null,
           el('p', { text: describe(reach).filter(Boolean).join(' ') })]),
         evidenceOf(reach),
+        expectationOf(reach),
         el('div', { class: 'form-actions' }, [...actionsFor(reach).filter(Boolean), button('Limpar seleção', { size: 'sm', variant: 'ghost', onClick: () => { const back = buttons.get(key); pick(null); back?.focus({ preventScroll: true }); } })])
       ].filter(Boolean));
     }
