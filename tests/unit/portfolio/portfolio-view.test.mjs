@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { filterCount, groupOperations, monthlyPrincipal, operationRows, visibleOperations } from '../../../lib/finance/portfolio-view.mjs';
+import { filterCount, groupOperations, limitPosition, monthlyPrincipal, operationRows, visibleOperations } from '../../../lib/finance/portfolio-view.mjs';
 
 const facility = (id, extra = {}) => ({ id, name: `Operação ${id}`, provider_name: 'Banco Sintético', currency: 'BRL', status: 'active', ...extra });
 const facilities = [facility('a', { name: 'Linha cancelada', status: 'cancelled' }), facility('b', { name: 'Crédito rotativo', provider_name: 'Banco Ágil' }), facility('c'), facility('d', { currency: 'USD' })];
@@ -53,4 +53,15 @@ test('meses: soma por moeda, parcelas em ordem de data e operação sem projeç�
   assert.equal(out.length, 1);
   assert.deepEqual(out[0].months.map((row) => [row.month, row.total, row.share]), [['2027-01', 0.3, 0.75], ['2027-02', 0.4, 1]]);
   assert.deepEqual(out[0].months[0].payments.map((row) => row.facility.id), ['c', 'b']);
+});
+
+test('limite: o uso é comparado só ao limite das operações com uso registrado, e o resto fica à parte', () => {
+  const view = (over) => ({ approved_limit: 10000000, used_limit: 6000000, available_limit: 4000000, limit_without_usage: 0, ...over });
+  assert.deepEqual(limitPosition(view()), { state: 'measured', measured: 10000000, share: 60, without_usage: 0, without_usage_limit: 0 });
+  assert.deepEqual(limitPosition(view({ approved_limit: 14550000.5, limit_without_usage: 2 })), { state: 'measured', measured: 10000000, share: 60, without_usage: 2, without_usage_limit: 4550000.5 });
+  // Nenhum uso registrado não é uso zero nem disponível zero.
+  assert.deepEqual(limitPosition(view({ approved_limit: 500000, used_limit: 0, available_limit: 0, limit_without_usage: 1 })), { state: 'unmeasured', measured: 0, share: null, without_usage: 1, without_usage_limit: 500000 });
+  // Uso zero declarado é informação: o limite inteiro está disponível.
+  assert.deepEqual([limitPosition(view({ used_limit: 0, available_limit: 10000000 })).state, limitPosition(view({ used_limit: 0, available_limit: 10000000 })).share], ['measured', 0]);
+  assert.equal(limitPosition(view({ approved_limit: 0, used_limit: 0, available_limit: 0 })).state, 'none');
 });
