@@ -188,13 +188,13 @@ export function ladderPanel(ctx, data, entity = null) {
 // ───────── Covenants ─────────
 const ATTENTION = { outside_limit: ['Medição fora do limite', 'danger'], awaiting_data: ['Medição em atraso', 'warning'], not_measured: ['Sem medição', 'neutral'], due_soon: ['Prazo próximo', 'warning'], ok: ['Medição dentro do limite', 'neutral'] };
 const situation = (i) => { const [text, tone] = ATTENTION[i.attention] ?? ['Situação não reconhecida', 'neutral']; return [i.last_measurement?.waived_until ? `${text}, com exceção vigente` : text, tone]; };
-export function covenantsPanel(ctx, data) {
+export function covenantsPanel(ctx, data, entity = null) {
   const c = data?.covenants;
   if (c?.status !== 'available') return unavailable('Covenants não lidos', c);
   const open = el('a', { class: 'btn btn-secondary btn-sm', href: ctx.href('/finance/covenants.html'), text: 'Abrir covenants' });
   if (!c.items.length) return emptyState({ title: 'Nenhum covenant financeiro ativo neste recorte', text: 'Registre o covenant a partir da cláusula do contrato para acompanhar limite e medições.', compact: true, action: open });
-  // Covenant do nível do grupo vale para a empresa em foco, e a coluna diz de onde ele é.
-  const group = data.scope === 'group' || c.items.some((i) => !i.legal_entity_id);
+  // Covenant do nível do grupo ou de uma unidade aparece na empresa em foco, e a coluna diz de onde ele é.
+  const group = data.scope === 'group' || c.items.some((i) => i.legal_entity_id !== entity);
   const unit = (i, value) => (value === null ? null : i.currency ? moneyIn(value, i.currency) : `${decimal(value)}${{ ratio: 'x', percent: '%', x: 'x' }[i.unit] ?? (i.unit ? ` ${i.unit}` : '')}`);
   return panel([
     table('Covenants financeiros', [

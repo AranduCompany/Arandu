@@ -18,8 +18,9 @@ export function relationText(relation, read, entity = null) {
   const parts = [];
   if (relation.contracts?.live) parts.push(plural(relation.contracts.live, 'contrato vigente', 'contratos vigentes'));
   for (const g of relation.guarantees ?? []) parts.push(g.committed === null ? plural(g.count, 'garantia sem valor', 'garantias sem valor') : `${moneyIn(g.committed, g.currency)} em ${g.count === 1 ? 'garantia' : 'garantias'}`);
-  // Covenant do nível do grupo vale para a empresa em foco, e a linha diz de onde ele é.
-  const shared = entity ? relation.covenants?.group_level ?? 0 : 0, from = shared ? ` (${shared === relation.covenants.total ? '' : `${shared} `}do nível do grupo)` : '';
+  // Covenant do nível do grupo ou de uma unidade aparece na empresa em foco, e a linha diz de onde ele é.
+  const origins = entity ? [[relation.covenants?.group_level, 'do nível do grupo'], [relation.covenants?.unit_level, 'das unidades']].filter(([count]) => count) : [];
+  const from = origins.length ? ` (${origins.map(([count, where]) => (count === relation.covenants.total ? where : `${count} ${where}`)).join(', ')})` : '';
   if (relation.covenants?.total) parts.push((relation.covenants.act ? `${plural(relation.covenants.act, 'covenant pede', 'covenants pedem')} ação` : plural(relation.covenants.total, 'covenant acompanhado', 'covenants acompanhados')) + from);
   const missing = [['contracts', 'contratos'], ['guarantees', 'garantias'], ['covenants', 'covenants']].filter(([key]) => !read[key]).map(([, label]) => label);
   if (missing.length) parts.push(`${missing.join(' e ')} não puderam ser lidos agora`);

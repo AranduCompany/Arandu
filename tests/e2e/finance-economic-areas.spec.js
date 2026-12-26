@@ -476,6 +476,24 @@ test('Twin guarda a data de corte no endereço; data futura ou inválida vale ho
   }
 });
 
+test('covenant registrado numa unidade aparece na empresa dela com a coluna que diz de onde é; só com os próprios, a coluna não aparece', async ({ page }) => {
+  await setup(page);
+  let unit = false;
+  await page.route('**/economic-twin/structure?**', (route) => {
+    const data = structureOf(ENT);
+    if (unit) Object.assign(data.covenants.items[1], { legal_entity_id: FAC(90), entity: 'Campinas' });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, ...data }) });
+  });
+  await page.goto(`/finance/twin.html?entidade=${ENT}#covenants`);
+  const covenants = page.getByTestId('twin-covenants');
+  await expect(covenants.locator('tbody tr')).toHaveCount(2);
+  await expect(covenants.locator('thead')).not.toContainText('Entidade');
+  unit = true;
+  await page.reload();
+  await expect(covenants.locator('thead')).toContainText('Entidade');
+  await expect(covenants.locator('tbody tr').nth(1)).toContainText('Campinas');
+});
+
 test('Visão do Twin: vencimentos por prazo, covenants, custos e cobertura da entidade', async ({ page }) => {
   await setup(page);
   await page.goto(`/finance/twin.html?entidade=${ENT}#vencimentos`);

@@ -761,6 +761,30 @@ test('link da cláusula abre o cenário com covenant, fórmula e os valores digi
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
 });
 
+test('covenant de unidade: a empresa diz que ele existe e leva ao cenário na unidade; leitura que falha não vira ausência',async({page})=>{
+  const UNIT='00000000-0000-4000-8000-0000000000e8',id=(n)=>`00000000-0000-4000-8000-0000000000a${n}`;
+  const clause=(n)=>({id:id(n),title:`Dívida em dólar / EBITDA ${n}`,entity_id:UNIT,unit:'Campinas'});
+  const none={cdi:1,unconfirmed:0,ipca:0,usd:0,covenants:[],clauses:[],group:null,units:null},note=page.getByTestId('unit-clauses');
+  await factorSetup(page,{factors:{...none,unit_clauses:[clause(1)]}});
+  // Sem covenant da empresa, o cenário de EBITDA não abre, mas a tela não para em "nenhum".
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=covenant#fatores`);
+  await expect(page.getByText('Nenhum covenant financeiro ativo registrado nesta entidade.')).toBeVisible();
+  await expect(note).toContainText('Há 1 covenant numa unidade desta empresa.');
+  const go=note.getByRole('link',{name:'Dívida em dólar / EBITDA 1 (Campinas)'});
+  await expect(go).toHaveAttribute('href',new RegExp(`entidade=${UNIT}&cenario=combined&clausula=${id(1)}`));
+  // Vários: três links e o resto em Covenants. Em cenário que não usa covenant, nada aparece.
+  await factorSetup(page,{factors:{...none,unit_clauses:[1,2,3,4,5].map(clause)}});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=combined#fatores`);
+  await expect(page.getByRole('form',{name:/^Cenário: /})).toBeVisible();
+  await expect(note).toContainText('Há 5 covenants em unidades desta empresa.');await expect(note.getByRole('link')).toHaveCount(4);
+  await expect(note.getByRole('link',{name:'Ver os outros 2 em Covenants'})).toBeVisible();
+  if(page.viewportSize().width<=640)expect((await note.getByRole('link').first().boundingBox()).height).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
+  await page.locator('[name=scenario_kind]').selectOption('ipca');await expect(note).toHaveCount(0);
+  await factorSetup(page,{factors:{...none,unit_clauses:null}});await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=covenant#fatores`);
+  await expect(note).toHaveText('Não foi possível conferir se há covenants nas unidades desta empresa.');
+});
+
 test('EBITDA e covenants: a fórmula vem da cláusula escolhida e muda com ela; a de cláusula que não diz é da pessoa',async({page})=>{
   await factorSetup(page,{factors:clauseFactors(leverage,coverage,{title:'Liquidez corrente',form:null,factor:null})});
   await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=covenant#fatores`);
@@ -1161,7 +1185,7 @@ test('liquidez: prefixada com taxa no cadastro pede só a contagem dos dias, e o
   for(const [name,value] of [['cash_brl','1.000.000'],['cash_source','Saldo dos bancos em 30/06'],['inflow_monthly_brl','50.000,00'],['inflow_source','Orçamento aprovado'],['outflow_source','Tesouraria conferiu a lista']])await form.locator(`[name=${name}]`).fill(value);
   await basis.selectOption({label:'Dias corridos, base 365'});
   await form.getByRole('button',{name:'Calcular o saldo'}).click();
-  expect(calls.at(-1).body.args.fixed_rate_basis).toBe('calendar_365');
+  await expect.poll(()=>calls.at(-1).body.args.fixed_rate_basis).toBe('calendar_365');
   // Conta à mão: 750.000 × (1,185^(46/365) − 1) = 16.217,02 em agosto; 50.000 × (1,185^(61/365) − 1) = 1.438,71 em outubro.
   const interest=[750000*(1.185**(46/365)-1),50000*(1.185**(61/365)-1)].map(value=>value.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}));
   await expect(plan.getByRole('row').filter({hasText:'ago/2026'})).toContainText(`juros R$\u00a0${interest[0]}`);

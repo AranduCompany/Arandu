@@ -10,6 +10,7 @@ import { readExpectations } from './market-expectations.js';
 import { memoryCallout, tabMemory } from './tab-memory.js';
 import { takeClause } from './clause-carry.js';
 import { SCENARIO_KINDS, isScenarioKind, scenarioApplicable, scenarioRefusalText } from '../../../lib/finance/economic-scenario-kinds.mjs';
+import { clauseScenarioHref } from '../../../lib/finance/covenant-scenario-link.mjs';
 import { gapText } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { investigationHref } from '../../../lib/finance/mission-state.mjs';
 import { suggestedTitle } from '../../../lib/finance/saved-scenarios.mjs';
@@ -18,7 +19,7 @@ import { COMBINED_MAX_ALTERNATIVES } from '../../../lib/finance/economic-combine
 import { shockLabel, shockText } from '../../../lib/finance/covenant-shock-step.mjs';
 import { expectationReason, expectationScenarios, surveyState } from '../../../lib/finance/market-expectation-copy.mjs';
 
-const SOURCE_SHOWN = 8;
+const SOURCE_SHOWN = 8, UNIT_CLAUSES_SHOWN = 3;
 /** A cláusula, o EBITDA e a dívida ou despesa são de uma empresa; juros, inflação e câmbio valem para qualquer uma. */
 const COMPANY_FIELD = /(?:^|\.)(?:covenant_title|form|ebitda_brl|denominator_brl|denominator_months)$/;
 const controlsIn = (node) => [...node.querySelectorAll('[name]')];
@@ -84,6 +85,18 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
       left.size ? callout('warning', 'Parte das hipóteses guardadas não tem registro correspondente nesta entidade hoje e ficou fora.') : null];
   }
 
+  /** Covenant de uma unidade (filial) não entra na conta da empresa: a tela diz que existe e leva ao cenário na unidade. */
+  function unitClausesNote(kind) {
+    if (!['combined', 'covenant'].includes(kind) || !factors || factors.unit_clauses === undefined) return null;
+    const rows = factors.unit_clauses;
+    if (rows === null) return el('p', { class: 'muted', 'data-testid': 'unit-clauses', text: 'Não foi possível conferir se há covenants nas unidades desta empresa.' });
+    if (!rows.length) return null;
+    return el('div', { class: 'focus-note', 'data-testid': 'unit-clauses' }, [
+      textSpan(rows.length === 1 ? 'Há 1 covenant numa unidade desta empresa. A conta dele usa a dívida da unidade e é feita com ela selecionada:' : `Há ${rows.length} covenants em unidades desta empresa. A conta de cada um usa a dívida da unidade e é feita com ela selecionada:`),
+      ...rows.slice(0, UNIT_CLAUSES_SHOWN).map((row) => el('a', { href: ctx.href(clauseScenarioHref({ obligation_id: row.id, legal_entity_id: row.entity_id })), text: row.unit ? `${row.title} (${row.unit})` : row.title })),
+      rows.length > UNIT_CLAUSES_SHOWN ? el('a', { href: ctx.href('/finance/covenants.html'), text: `Ver os outros ${rows.length - UNIT_CLAUSES_SHOWN} em Covenants` }) : null].filter(Boolean));
+  }
+
   function paintForm() {
     turn += 1;
     const kind = kindSelect.value;
@@ -94,7 +107,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
     out.replaceChildren();
     const applicable = scenarioApplicable(kind, factors);
     if (applicable === false) {
-      formSlot.replaceChildren(emptyState({ title: 'Sem dado para este cenário', iconName: 'layers', compact: true, text: spec.missing }));
+      formSlot.replaceChildren(...[emptyState({ title: 'Sem dado para este cenário', iconName: 'layers', compact: true, text: spec.missing }), unitClausesNote(kind)].filter(Boolean));
       return;
     }
     const fields = kind === 'combined' ? combinedForm(factors) : paramFields(spec.tool, kind === 'covenant' && factors?.covenants ? { choices: { covenant_title: factors.covenants }, clauses: factors.clauses } : {});
@@ -125,7 +138,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
       message.hidden = true;
       await calculate(kind, built.args, s);
     });
-    formSlot.replaceChildren(...[applicable === null && factors ? callout('warning', 'Não foi possível conferir os registros deste fator. O cálculo dirá se falta algo.') : null, ...restored, remembered ? rememberedNote(controls) : null, survey ? el('div', { class: 'stack' }, [survey, form]) : form].filter(Boolean));
+    formSlot.replaceChildren(...[applicable === null && factors ? callout('warning', 'Não foi possível conferir os registros deste fator. O cálculo dirá se falta algo.') : null, ...restored, remembered ? rememberedNote(controls) : null, unitClausesNote(kind), survey ? el('div', { class: 'stack' }, [survey, form]) : form].filter(Boolean));
   }
 
   /** Preenche as hipóteses com a pesquisa Focus. Só a pedido, e a pessoa ainda calcula: até lá nada foi usado. */

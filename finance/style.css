@@ -1706,6 +1706,7 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 .crm-tabs .segment[aria-selected=true]{background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm)}
 .link-button{border:0;background:none;padding:0;color:var(--accent);font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .focus-note{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s3);margin:0;font-size:var(--fs-sm);color:var(--text-secondary)}
+@media (max-width:640px){.focus-note a,.focus-note .link-button{display:inline-flex;align-items:center;min-height:44px}}
 .link-button:focus-visible{outline:none;box-shadow:var(--focus-ring)}
 /* Copilot financeiro */
 .copilot-trigger{gap:6px}

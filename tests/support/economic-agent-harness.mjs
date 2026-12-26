@@ -97,6 +97,15 @@ function respond(rows, init) {
 }
 
 /** Instala o fetch global simulado. Registra toda chamada; qualquer não-GET conta como escrita. */
+/** `or=(empresa ou unidades, ou nível do grupo)`: o banco simulado recorta como o PostgREST, para um recorte errado aparecer no teste. */
+function ofEntityOrGroup(rows, url) {
+  const units = /[&?]legal_entity_id=in\.\(([^)]*)\)/.exec(decodeURIComponent(url));
+  if (units) return rows.filter((row) => units[1].split(',').includes(row.legal_entity_id));
+  const match = /or=\(legal_entity_id\.(?:eq\.([^,()]+)|in\.\(([^)]*)\)),legal_entity_id\.is\.null\)/.exec(decodeURIComponent(url));
+  if (!match) return rows;
+  const ids = (match[1] ?? match[2]).split(',');
+  return rows.filter((row) => !row.legal_entity_id || ids.includes(row.legal_entity_id));
+}
 export function installFetch() {
   globalThis.fetch = async (url, init) => {
     const entry = { url: String(url), method: init?.method || 'GET' };
@@ -158,8 +167,8 @@ export function installFetch() {
       body = state.missions.filter((m) => (!id || m.id === id) && (!linked || m.origin?.investigation?.id === linked) && (!entry.url.includes('state=eq.proposed') || m.state === 'proposed') && (!entry.url.includes('state=eq.completed') || m.state === 'completed') && (!/[?&]state=in\.\(/.test(entry.url) || /[?&]state=in\.\(([^)]*)\)/.exec(entry.url)[1].split(',').includes(m.state)) && (!entry.url.includes('legal_entity_id=eq.') || entry.url.includes(`legal_entity_id=eq.${m.legal_entity_id}`)));
     } else if (entry.url.includes('fin_events?')) {
       body = state.events.filter((e) => entry.url.includes(`event_type=eq.${e.event_type}`) || (entry.url.includes('entity_type=eq.economic_mission') && e.entity_type === 'economic_mission'));
-    } else if (entry.url.includes('fin_obligation_monitor?select=')) body = state.periods.filter((row) => !equal('legal_entity_id') || row.legal_entity_id === equal('legal_entity_id'));
-    else if (entry.url.includes('fin_obligations?select=')) body = state.obligations;
+    } else if (entry.url.includes('fin_obligation_monitor?select=')) body = ofEntityOrGroup(state.periods.filter((row) => !equal('legal_entity_id') || row.legal_entity_id === equal('legal_entity_id')), entry.url);
+    else if (entry.url.includes('fin_obligations?select=')) body = ofEntityOrGroup(state.obligations, entry.url);
     else if (entry.url.includes('fin_covenants?select=')) body = state.covenants;
     else if (entry.url.includes('fin_guarantees?select=')) body = state.guarantees.filter((row) => !equal('status') || row.status === equal('status'))
       .map((row) => (entry.url.includes('facility:') ? { ...row, facility: state.facilities.find((f) => f.id === row.facility_id) ?? null, contract: state.contracts.find((c) => c.id === row.contract_id) ?? null } : row));
