@@ -1185,7 +1185,7 @@ test('liquidez: prefixada com taxa no cadastro pede só a contagem dos dias, e o
   for(const [name,value] of [['cash_brl','1.000.000'],['cash_source','Saldo dos bancos em 30/06'],['inflow_monthly_brl','50.000,00'],['inflow_source','Orçamento aprovado'],['outflow_source','Tesouraria conferiu a lista']])await form.locator(`[name=${name}]`).fill(value);
   await basis.selectOption({label:'Dias corridos, base 365'});
   await form.getByRole('button',{name:'Calcular o saldo'}).click();
-  expect(calls.at(-1).body.args.fixed_rate_basis).toBe('calendar_365');
+  await expect.poll(()=>calls.at(-1).body.args.fixed_rate_basis).toBe('calendar_365');
   // Conta à mão: 750.000 × (1,185^(46/365) − 1) = 16.217,02 em agosto; 50.000 × (1,185^(61/365) − 1) = 1.438,71 em outubro.
   const interest=[750000*(1.185**(46/365)-1),50000*(1.185**(61/365)-1)].map(value=>value.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}));
   await expect(plan.getByRole('row').filter({hasText:'ago/2026'})).toContainText(`juros R$\u00a0${interest[0]}`);
