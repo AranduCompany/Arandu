@@ -48,7 +48,7 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
   /** Cronograma declarado na aba Juros vale aqui: o servidor recebe as mesmas premissas. */
   const ready = (row) => row.status === 'available' || row.status === 'schedule_missing' && Boolean(scope().declared?.premises?.[row.facility_id]);
 
-  function alternative(index, values, { rates }) {
+  function alternative(index, values, { rates, level }) {
     const key = (name) => `alternatives.${index}.${name}`;
     const text = (name, extra = {}) => el('input', { class: 'input', name: key(name), type: 'text', autocomplete: 'off', value: values[name] ?? '', ...extra });
     const options = (name, items, first) => { const node = el('select', { class: 'input', name: key(name) }, [el('option', { value: '', text: first }), ...items.map(([value, label]) => el('option', { value, text: label }))]); node.value = values[name] ?? ''; return node; };
@@ -68,7 +68,7 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
     controls.rate_kind.addEventListener('change', () => { controls.rate_value.value = ''; syncRate(); });
     const read = () => Object.fromEntries(Object.entries(controls).map(([name, control]) => [name, control.value]));
     // O nome sugerido acompanha o que muda; o que a pessoa escreveu não é trocado.
-    const syncName = () => { controls.label.placeholder = alternativeName(read(), index); };
+    const syncName = () => { controls.label.placeholder = alternativeName(read(), index, !level); };
     const node = el('fieldset', { class: 'alt-card' }, [
       el('legend', { text: `Alternativa ${index + 1}` }),
       field({ label: 'Amortizar agora (R$)', control: controls.prepayment_brl, hint: 'Até o saldo devedor. O saldo inteiro quita a operação.' }),
