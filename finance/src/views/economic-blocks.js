@@ -176,14 +176,15 @@ function chartBlock(block) {
   return el('figure', { class: 'eco-chart' }, [plot, legend, block.note ? el('figcaption', { class: 'muted small', text: block.note }) : null]);
 }
 
-export function renderBlock(block) {
+/** `under`: nível do título que fica logo acima do bloco, para a ordem dos títulos não pular nível. */
+export function renderBlock(block, { under = 3 } = {}) {
   if (block.type === 'callout') return el('p', { class: `callout callout-${block.tone === 'attention' ? 'warning' : 'info'} compact` }, [icon('info', { size: 14 }), textSpan(sentence(block.text))]);
   const body = block.type === 'metrics' ? metricsBlock(block) : block.type === 'table' ? tableBlock(block) : block.type === 'chart' ? chartBlock(block) : null;
   if (!body) return null;
   // `bare`: o cartão em volta já tem o título.
   if (block.bare) return body;
   return el('section', { class: 'eco-block' }, [
-    el('header', { class: 'eco-block-head' }, [el('h4', { text: block.title || '' }), block.basis ? basisTag(block.basis) : null]),
+    el('header', { class: 'eco-block-head' }, [el(under === 2 ? 'h3' : 'h4', { text: block.title || '' }), block.basis ? basisTag(block.basis) : null]),
     body
   ]);
 }

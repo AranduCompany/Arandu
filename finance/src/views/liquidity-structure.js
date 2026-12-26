@@ -50,7 +50,7 @@ export function structureCard(ctx, plan) {
     ...structure.alternatives.map((row) => el('tr', {}, [name(row.label, changeTexts(row).join(', ')), outcomeCell('Pago agora', Number(row.upfront) ? brl(row.upfront) : '—'), paid(row), ...outcomeCells(plan, { outcome: row.outcome, stressed: row.stressed, total: row.known_total })]))
   ];
   const reading = structureReading(plan), requests = ctx.can('create_rfq') ? structure.alternatives.filter((row) => Number(row.balance_after_brl) > 0) : [];
-  return card({ className: 'liq-card', headingLevel: 3, title: structure.alternatives.length === 1 ? 'O caixa com a outra estrutura' : 'O caixa com cada estrutura', actions: basisTag('simulated'),
+  return card({ className: 'liq-card', headingLevel: 2, title: structure.alternatives.length === 1 ? 'O caixa com a outra estrutura' : 'O caixa com cada estrutura', actions: basisTag('simulated'),
     body: [
       el('p', { class: 'muted' }, [recordLink(ctx, 'operacao', structure.facility_id, structure.operation), structure.alternatives.length > 1 ? ' · cada linha supõe mudar só daquela forma' : '']),
       reading.length ? el('div', { class: 'liq-missing', role: 'note' }, reading.length === 1 ? el('span', { text: reading[0] }) : el('ul', {}, reading.map((text) => el('li', { text })))) : null,

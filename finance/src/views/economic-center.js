@@ -179,7 +179,7 @@ export async function economicCenter(ctx) {
   function intro() {
     const off = modelOff();
     return el('div', { class: 'eco-intro' }, off ? [
-      el('h4', { class: 'impact-subhead', text: 'Investigações sem IA' }),
+      el('h3', { class: 'impact-subhead', text: 'Investigações sem IA' }),
       mutedText('Cada uma abre uma investigação salva, com plano e etapas do catálogo de ferramentas. A interpretação em texto é que depende do modelo.'),
       el('div', { class: 'eco-chips' }, JOURNEYS.map((journey) => button(`Iniciar: ${journey.title}`, { size: 'sm', onClick: () => startSaved(journey) })))
     ] : [

@@ -160,7 +160,7 @@ export function readableDetail(detail) {
 export function renderTopbar(ctx) {
   const bar = document.querySelector('.topbar');
   if (!bar) return {};
-  const mobileBrand = el('a', { class: 'topbar-brand', href: ctx.href(homePath(ctx.audience, ctx.mode)), 'aria-label': 'Arandu — início' },
+  const mobileBrand = el('a', { class: 'topbar-brand', href: ctx.href(homePath(ctx.audience, ctx.mode)), 'aria-label': `${ctx.organization?.legal_name || 'Arandu'}: início` },
     [brandMark(), el('span', { class: 'topbar-org', text: ctx.organization?.legal_name || 'Arandu' })]);
   const actions = el('div', { class: 'topbar-actions' });
   // No celular a faixa da demonstração rola para fora da tela: este selo fica sempre visível.
@@ -174,8 +174,10 @@ export function renderTopbar(ctx) {
   else if (ctx.environment === 'staging') actions.append(el('span', { class: 'demo-chip env-chip', id: 'environment-chip', title: 'Ambiente de validação: mesmo produto, banco separado do oficial.' }, [icon('info', { size: 12 }), el('span', { class: 'env-long', text: 'Ambiente de validação' }), el('span', { class: 'env-short', text: 'Validação' })]));
   let searchButton = null;
   if (ctx.audience === 'company' && ctx.organization) {
-    searchButton = el('button', { type: 'button', id: 'command-trigger', class: 'search-trigger', 'aria-keyshortcuts': 'Control+K Meta+K', 'aria-label': 'Buscar (Ctrl+K)' }, [
-      icon('search'), el('span', { class: 'search-trigger-text', text: 'Buscar' }), el('kbd', { class: 'kbd', 'aria-hidden': 'true', text: navigator.platform?.includes('Mac') ? '⌘K' : 'Ctrl K' })
+    // O nome falado repete o que está escrito: quem usa comando de voz diz o que vê.
+    const shortcut = navigator.platform?.includes('Mac') ? '⌘K' : 'Ctrl K';
+    searchButton = el('button', { type: 'button', id: 'command-trigger', class: 'search-trigger', 'aria-keyshortcuts': 'Control+K Meta+K', 'aria-label': `Buscar ${shortcut}` }, [
+      icon('search'), el('span', { class: 'search-trigger-text', text: 'Buscar' }), el('kbd', { class: 'kbd', 'aria-hidden': 'true', text: shortcut })
     ]);
     actions.append(searchButton);
     // Copilot: o sandbox legado (/demo, sem backend) não tem o recurso.
