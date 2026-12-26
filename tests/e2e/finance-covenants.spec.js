@@ -44,3 +44,12 @@ test('empresa que vem do link já entra no filtro, e trocar o filtro não a traz
  await setup(page,'admin',{rows:[own,other],entities:[of(FOODS,'Vitta Foods S.A.'),of(LOG,'Vitta Logística S.A.')]});await page.goto(`/finance/covenants.html?entidade=${LOG}`);
  const rows=page.getByTestId('covenant-row');await expect(page.getByLabel('Entidade')).toHaveValue(LOG);await expect(rows).toHaveCount(1);await expect(rows).toContainText('Frota segurada');
  await page.getByLabel('Entidade').selectOption('');await expect(rows).toHaveCount(2);await page.reload();await expect(page.getByLabel('Entidade')).toHaveValue('');await expect(rows).toHaveCount(2);});
+test('empresa em foco vale em Covenants sem escolher de novo; link de contrato não é estreitado por ela',async({page})=>{const FOODS=uid(901),LOG=uid(902),of=(id,name)=>({id,kind:'legal_entity',parent_id:null,legal_name:name,short_name:null,status:'active',currency:'BRL'});
+ const [group,own,other]=[CLAUSES[3],{...row(5,50,'2026-10-20','Seguro da planta'),legal_entity_id:FOODS},{...row(6,60,'2026-10-20','Frota segurada'),legal_entity_id:LOG}];
+ await setup(page,'admin',{rows:[group,own,other],entities:[of(FOODS,'Vitta Foods S.A.'),of(LOG,'Vitta Logística S.A.')]});await page.goto('/finance/covenants.html');
+ await page.evaluate((id)=>sessionStorage.setItem('arandu-finance-entity',id),LOG);await page.reload();
+ const rows=page.getByTestId('covenant-row'),entity=page.getByLabel('Entidade');await expect(entity).toHaveValue(LOG);await expect(rows).toHaveCount(2);await expect(page.locator('.cov-card')).not.toContainText('Seguro da planta');
+ await expect(page.getByText('Inclui 1 cláusula registrada no nível do grupo, sem uma empresa específica.')).toBeVisible();
+ await page.goto(`/finance/covenants.html?contract_id=${ID}`);await expect(entity).toHaveValue('');
+ // Escolher aqui vale nas outras telas.
+ await page.goto('/finance/covenants.html');await entity.selectOption('');await expect(rows).toHaveCount(3);expect(await page.evaluate(()=>sessionStorage.getItem('arandu-finance-entity'))).toBeNull();});

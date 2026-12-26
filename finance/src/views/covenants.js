@@ -2,7 +2,7 @@
 // A linha abre o painel do período, onde ficam os formulários do servidor. Aqui nada conclui conformidade.
 import { el, formatDate, icon, plural, textSpan, todayIso } from '../core.js';
 import { button, card, emptyState, errorState, field, formDrawer, linkButton, loading, mutedText, tag } from '../ui.js';
-import { entityName, linkedEntity, loadEntities } from './entities.js';
+import { entityName, focusOn, linkedEntity, loadEntities, selectedEntity } from './entities.js';
 import { contractName, originContext } from './ledger.js';
 import { openRecord } from './record-panel.js';
 import { covenantValue, obligationState } from './record/covenant-shared.js';
@@ -14,6 +14,7 @@ import { canSimulateClause, clauseScenarioHref } from '../../../lib/finance/cove
 
 const svg = (name, attrs, children = []) => { const node = document.createElementNS('http://www.w3.org/2000/svg', name); for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value); node.append(...children); return node; };
 const soft = (text) => mutedText(text, 'span');
+const LINKS = ['contract_id', 'provider_id', 'obligation_id', 'contrato', 'id'];
 const FILTERS = [['contract_id', 'Contrato'], ['provider_id', 'Instituição'], ['legal_entity_id', 'Entidade']];
 
 /** Medido contra o limite. A régua ajuda a comparar; o texto ao lado diz os mesmos números. */
@@ -84,8 +85,10 @@ export async function covenants(ctx) {
   };
   const controls = Object.fromEntries(FILTERS.map(([key]) => {
     const control = el('select', { class: 'input' }, [['', key === 'legal_entity_id' ? 'Todas' : 'Todos'], ...options[key]].map(([value, text]) => el('option', { value, text })));
-    // As telas econômicas mandam a empresa como `entidade`; aqui ela é o mesmo filtro.
-    const wanted = params.get(key) ?? (key === 'legal_entity_id' ? linkedEntity(entities) : null);
+    // As telas econômicas mandam a empresa como `entidade`; sem link, vale a empresa em foco, como na Carteira e em Contratos.
+    // Um link de contrato, instituição ou cláusula já traz o próprio recorte: o foco não o estreita.
+    const focus = () => linkedEntity(entities) ?? (LINKS.some((name) => params.has(name)) || !entities.byId.has(selectedEntity()) ? null : selectedEntity());
+    const wanted = params.get(key) ?? (key === 'legal_entity_id' ? focus() : null);
     // Filtro de link que não está na lista carregada continua valendo, com nome neutro.
     if (wanted && ![...control.options].some((o) => o.value === wanted)) control.add(new Option(key === 'contract_id' ? 'Contrato do link' : 'Selecionado pelo link', wanted));
     if (wanted) control.value = wanted;
@@ -144,8 +147,8 @@ export async function covenants(ctx) {
   for (const [key, control] of Object.entries(controls)) control.addEventListener('change', () => {
     const url = new URL(location.href);
     control.value ? url.searchParams.set(key, control.value) : url.searchParams.delete(key);
-    if (key === 'legal_entity_id') url.searchParams.delete('entidade');
     history.replaceState(null, '', url.pathname + url.search + url.hash);
+    if (key === 'legal_entity_id') focusOn(control.value);
     load();
   });
   const root = el('div', { class: 'stack cov-view' }, [origin?.node, el('div', { class: 'cov-filters' }, FILTERS.map(([key, label]) => field({ label, control: controls[key] }))), body].filter(Boolean));

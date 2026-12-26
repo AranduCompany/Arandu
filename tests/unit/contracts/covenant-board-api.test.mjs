@@ -8,11 +8,12 @@ const { handleFinance } = await import('../../../lib/api/domains/finance.mjs');
 
 const ORG = '00000000-0000-4000-8000-000000000001', ENTITY = '00000000-0000-4000-8000-0000000000e1', BANK = '00000000-0000-4000-8000-0000000000b1';
 
-async function monitorQuery(search) {
+async function monitorQuery(search, units = []) {
   let seen = null;
   globalThis.fetch = async (url) => {
     const u = new URL(url);
     if (u.pathname.endsWith('/fin_organizations')) return new Response(JSON.stringify([{ id: ORG, kind: 'BUYER' }]));
+    if (u.pathname.endsWith('/fin_legal_entities') && u.searchParams.get('parent_id') === `eq.${ENTITY}` && u.searchParams.get('organization_id') === `eq.${ORG}`) return new Response(JSON.stringify(units.map((id) => ({ id }))));
     if (u.pathname.endsWith('/fin_obligation_monitor')) seen = u.searchParams;
     return new Response('[]', { headers: { 'Content-Range': '*/0' } });
   };
@@ -28,6 +29,13 @@ test('no acompanhamento por cláusula, o recorte de uma empresa traz também as 
   // Os outros filtros continuam exatos, e a organização nunca sai da conta.
   assert.equal(query.get('provider_id'), `eq.${BANK}`);
   assert.equal(query.get('organization_id'), `eq.${ORG}`);
+});
+
+test('cláusula registrada numa unidade da empresa entra no recorte dela; a lista técnica continua exata', async () => {
+  const UNIT = '00000000-0000-4000-8000-0000000000e2';
+  assert.equal((await monitorQuery(`format=board&legal_entity_id=${ENTITY}`, [UNIT])).get('or'), `(legal_entity_id.in.(${ENTITY},${UNIT}),legal_entity_id.is.null)`);
+  const list = await monitorQuery(`legal_entity_id=${ENTITY}`, [UNIT]);
+  assert.deepEqual([list.get('or'), list.get('legal_entity_id')], [null, `eq.${ENTITY}`]);
 });
 
 test('sem empresa escolhida não há recorte, e identificador inválido é recusado', async () => {

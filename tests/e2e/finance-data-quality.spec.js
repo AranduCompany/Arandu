@@ -160,6 +160,40 @@ test('resolver sem sair da tela: o saldo registrado relê a conferência e destr
   expect(calls.find((c) => c.path === 'facility-balances').body).toMatchObject({ facility_id: LINHA, outstanding_amount: '1000' });
 });
 
+test('corrigir um dado mostra o que ele destravou desde a primeira conferência; recarregar mantém e dispensar recomeça', async ({ page }) => {
+  await setup(page);
+  await page.goto('/finance/data-quality.html');
+  const change = page.getByTestId('quality-change');
+  await expect(page.getByTestId('quality-summary')).toContainText('1 de 3');
+  await expect(change).toHaveCount(0);
+  await row(page, 'Linha sem saldo').locator('summary').click();
+  await page.getByRole('button', { name: 'Registrar saldo: Linha sem saldo, saldo' }).click();
+  const dialog = page.locator('dialog.drawer');
+  await dialog.getByLabel('Saldo devedor').fill('1000');
+  await dialog.getByRole('button', { name: 'Registrar fotografia' }).click();
+  await expect(change).toContainText('Operações com tudo registrado: de 1 para 2, em 3.');
+  await expect(change).toContainText(/Saldo em BRL nessas operações: de R\$\s1\.000,00 para R\$\s2\.000,00\./);
+  await expect(change).toContainText('Saldo em dia. Passa a contar na dívida total e na concentração.');
+  await expect(change).toContainText('Cronograma em dia. As parcelas entram no calendário');
+  await expect(change).toContainText('Tudo registrado');
+  await expect(row(page, 'Linha sem saldo')).toContainText('Em dia agora: saldo e cronograma.');
+  await expect(change.getByRole('link', { name: 'Ver cobertura no Twin' })).toHaveAttribute('href', /twin\.html\?entidade=grupo#cobertura$/);
+  expect(await change.innerText()).not.toMatch(RAW);
+  // Botões ao lado do título não o espremem numa coluna estreita, nem no celular.
+  expect(await change.locator('.card-head-text').evaluate((node) => node.getBoundingClientRect().width)).toBeGreaterThan(200);
+  await page.reload();
+  await expect(change).toContainText('de 1 para 2');
+  // Outra empresa tem a própria comparação.
+  await page.getByLabel('Entidade').selectOption(MATRIZ);
+  await expect(change).toHaveCount(0);
+  await page.getByLabel('Entidade').selectOption('grupo');
+  await change.getByRole('button', { name: 'Dispensar o resumo do que mudou' }).click();
+  await expect(change).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId('quality-summary')).toContainText('2 de 3');
+  await expect(change).toHaveCount(0);
+});
+
 test('escolher um dado filtra as operações, fica no endereço e o formulário abre no campo que falta', async ({ page }) => {
   await setup(page);
   await page.goto('/finance/data-quality.html');

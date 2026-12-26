@@ -19,7 +19,7 @@ const schedules = [{ id: S1, service: 'TED', category: 'transfers', charging_uni
   { version: 1, effective_from: '2025-01-01', contract_version: 1, pricing_model: 'per_unit', rate: 5, currency: 'BRL', source: 'contract_terms', source_reference: 'CONTRACT-ANNEX-1', minimum_amount: null, maximum_amount: null },
   { version: 2, effective_from: '2025-07-01', contract_version: 2, pricing_model: 'per_unit', rate: 4, currency: 'BRL', source: 'amendment', source_reference: 'AMENDMENT-1', reason: 'Renegociação', minimum_amount: null, maximum_amount: null }] }];
 
-async function setup(page, { role = 'admin', fail = false } = {}) {
+async function setup(page, { role = 'admin', fail = false, entities = [], groupOnly = false } = {}) {
   const calls = [];
   await page.route('**/api/finance/**', async (route) => {
     const req = route.request(); const u = new URL(req.url()); const path = u.pathname.replace('/api/finance/', '');
@@ -28,8 +28,8 @@ async function setup(page, { role = 'admin', fail = false } = {}) {
     if (path === 'organizations') return json({ ok: true, rows: [{ id: ORG, kind: 'BUYER', legal_name: 'Fee test group' }] });
     if (path === 'overview') return json({ ok: true, organization: { id: ORG, kind: 'BUYER', legal_name: 'Fee test group' }, providers: [{ id: P1, name: 'Banco fixture' }], contracts: [{ id: C1, title: 'Contrato tarifas', status: 'active' }], rfqs: [], tasks: [] });
     if (path === 'members') return json({ ok: true, rows: [{ user_id: 'u1', role, display_name: 'Test actor' }], viewer_id: 'u1' });
-    if (path === 'entities') return json({ ok: true, rows: [], scope: 'group', can_admin: role === 'admin' });
-    if (path === 'fees' && req.method() === 'GET') return fail ? json({ ok: false, error: 'Falha controlada no teste' }, 503) : json({ ok: true, ...presentFeePage({ rows: [variance, notComparable], summary, next: null, schedules, contracts: [{ id: C1, title: 'Contrato tarifas' }] }) });
+    if (path === 'entities') return json({ ok: true, rows: entities, scope: 'group', can_admin: role === 'admin' });
+    if (path === 'fees' && req.method() === 'GET') return fail ? json({ ok: false, error: 'Falha controlada no teste' }, 503) : json({ ok: true, ...presentFeePage({ rows: groupOnly && u.searchParams.get('legal_entity_id') ? [] : [variance, notComparable], summary: groupOnly && u.searchParams.get('legal_entity_id') ? [] : summary, next: null, schedules, contracts: [{ id: C1, title: 'Contrato tarifas' }] }) });
     if (path === 'fees/detail') return json({ ok: true, ...presentFeeDetail({ variance, observation: { id: V1, source_type: 'bank_statement', source_reference: 'STATEMENT-03', evidence_reference: 'EVIDENCE-03', ingested_at: '2026-01-02T10:00:00Z', verification_status: 'unverified' },
       reviews: [{ reviewed_at: '2026-01-03T10:00:00Z', from_status: 'new', to_status: 'under_review', reason_code: 'review_started', notes: 'Revisão iniciada pela tesouraria' }], entity: 'Entidade A' }) });
     if (path === 'fees/summary') return json({ ok: true, summary, lines: providerLines(summary) });
@@ -121,4 +121,27 @@ test('indisponibilidade não vira zero e oferece recuperação', async ({ page }
   await page.goto('/finance/fees.html');
   await expect(page.getByRole('button', { name: 'Tentar novamente' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Tarifas · BRL' })).toHaveCount(0);
+});
+
+test('empresa em foco: a lista diz que mostra todas, filtra num toque e nunca chama filtro vazio de "nada registrado"', async ({ page }) => {
+  const LOG = '00000000-0000-4000-8000-000000000b01', UNIT = '00000000-0000-4000-8000-000000000b02';
+  const calls = await setup(page, { groupOnly: true, entities: [{ id: LOG, kind: 'legal_entity', parent_id: null, legal_name: 'Vitta Logística', status: 'active' }, { id: UNIT, kind: 'business_unit', parent_id: LOG, legal_name: 'Campinas', status: 'active' }] });
+  await page.addInitScript((id) => sessionStorage.setItem('arandu-finance-entity', id), LOG);
+  const asked = () => calls.filter((call) => call.path === 'fees').at(-1).query.legal_entity_id;
+  await page.goto('/finance/fees.html');
+  const line = page.getByTestId('ledger-scope');
+  await expect(line).toContainText('Esta lista mostra todas as entidades.');
+  await expect(page.locator('.ledger-table tbody tr')).toHaveCount(2);
+  expect(asked()).toBeUndefined();
+  await line.getByRole('button', { name: 'Ver só Vitta Logística' }).click();
+  await expect(page.getByText('Nenhum registro com estes filtros')).toBeVisible();
+  await expect(page.getByText('Sem cobranças observadas no período')).toHaveCount(0);
+  await expect(line).toContainText('Registros no nível do grupo e nas unidades desta empresa ficam fora deste recorte.');
+  // O campo que mudou fica à vista e com o foco.
+  await expect(page.getByLabel('Entidade')).toBeFocused();
+  expect(asked()).toBe(LOG);
+  await line.getByRole('button', { name: 'Ver todas as entidades' }).click();
+  await expect(page.locator('.ledger-table tbody tr')).toHaveCount(2);
+  await expect(line).toContainText('Esta lista mostra todas as entidades.');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });

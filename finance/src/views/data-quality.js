@@ -8,6 +8,7 @@ import { agreementCard } from './record-agreement.js';
 import { reconciliationCard } from './balance-reconciliation.js';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 import { outsideDebtNote } from './shared/group-level.js';
+import { qualityChange, qualityMark } from '../../../lib/finance/data-quality-change.mjs';
 
 const GROUP = 'grupo';
 const STATE = { ok: ['check', 'Em dia'], none: ['', 'Nada a registrar'], gap: ['x', 'Falta'], check: ['alert', 'Conferir'], waits: ['clock', 'Depende de outro dado'], unread: ['refresh', 'Não lido'] };
@@ -64,14 +65,16 @@ function actionFor(ctx, o, cell, { manage, resolve, what }) {
 
 const mark = (state) => el('span', { class: 'dq-mark', 'data-state': state, 'aria-hidden': 'true' }, STATE[state][0] ? icon(STATE[state][0], { size: 14 }) : null);
 
-export function operationRow(ctx, o, dimensions, { picked = null, ...options }) {
+export function operationRow(ctx, o, dimensions, { picked = null, fixed = null, ...options }) {
   const every = dimensions.filter((d) => PENDING.includes(o.cells[d.key].state));
   const pending = picked ? every.filter((d) => d.key === picked) : every;
   const names = every.map((d) => d.label.toLowerCase());
   const status = !every.length ? tag('Em dia', 'success') : o.gaps ? tag(gapLabel(o), 'warning') : o.checks ? tag('Conferir', 'info') : tag('Não lido', 'neutral');
   const head = [
     el('div', { class: 'dq-name' }, [el('strong', { text: o.operation }), soft([o.institution, o.entity].filter(Boolean).join(' · ')),
-      names.length ? el('span', { class: 'dq-missing', text: `Pendente: ${LIST.format(names)}.` }) : null].filter(Boolean)),
+      names.length ? el('span', { class: 'dq-missing', text: `Pendente: ${LIST.format(names)}.` }) : null,
+      // Quem corrigiu no meio da lista vê o efeito onde está, sem voltar ao topo.
+      fixed ? el('span', { class: 'dq-fixed' }, [icon('check', { size: 14 }), textSpan(`Em dia agora: ${LIST.format(fixed)}.`)]) : null].filter(Boolean)),
     ...dimensions.map((d) => el('span', { class: 'dq-cell', 'data-state': o.cells[d.key].state, 'data-picked': picked === d.key ? 'true' : null, 'aria-hidden': 'true', title: `${d.label}: ${stateLabel(o.cells[d.key]).toLowerCase()}` }, STATE[o.cells[d.key].state][0] ? icon(STATE[o.cells[d.key].state][0], { size: 14 }) : null)),
     el('span', { class: 'dq-status' }, status)
   ];
@@ -98,6 +101,33 @@ function summary(data) {
         soft([c.outstanding === null ? null : `de ${moneyIn(c.outstanding, c.currency)} registrados`, c.without_balance ? `${plural(c.without_balance, 'operação sem saldo fica', 'operações sem saldo ficam')} fora desta conta` : null].filter(Boolean).join('; ') + '.')].filter(Boolean));
     })
   ]);
+}
+
+// A primeira conferência do dia nesta aba fica guardada, por empresa: corrigir um dado, aqui ou em outra tela, mostra o que mudou desde ela.
+const START_KEY = 'arandu-qualidade';
+function startOf(ctx, scope, data, { restart = false } = {}) {
+  let kept = null;
+  try { kept = JSON.parse(sessionStorage.getItem(START_KEY)); } catch { /* sem memória, sem comparação */ }
+  if (kept?.org !== ctx.organization.id || kept.as_of !== data.as_of) kept = { org: ctx.organization.id, as_of: data.as_of, scopes: {} };
+  if (restart || !kept.scopes[scope]) {
+    kept.scopes[scope] = { at: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }), mark: qualityMark(data) };
+    try { sessionStorage.setItem(START_KEY, JSON.stringify(kept)); } catch { /* idem */ }
+  }
+  return kept.scopes[scope];
+}
+
+/** O que a correção destravou: some quando nada mudou, e a pessoa pode dispensar para contar de novo a partir de agora. */
+function changeCard(ctx, change, { at, twin, onDismiss }) {
+  const [was, is] = change.ready, total = change.total[1];
+  const facts = [is === was ? `Operações com tudo registrado: ${is} de ${total}, como antes.` : `Operações com tudo registrado: de ${was} para ${is}, em ${total}.`,
+    ...change.money.map((row) => `Saldo em ${row.currency} nessas operações: de ${moneyIn(row.before, row.currency)} para ${moneyIn(row.now, row.currency)}.`),
+    change.added ? `${plural(change.added, 'operação entrou', 'operações entraram')} na conferência.` : null, change.removed ? `${plural(change.removed, 'operação saiu', 'operações saíram')} da conferência.` : null].filter(Boolean);
+  const names = (items) => LIST.format(items.map((item) => item.label.toLowerCase()));
+  return el('div', { 'data-testid': 'quality-change' }, card({ className: 'dq-change', headingLevel: 2, title: `O que mudou desde as ${at}`, subtitle: facts.join(' '),
+    actions: [linkButton('Ver cobertura no Twin', ctx.href(twin), { size: 'sm' }), button('Dispensar', { size: 'sm', variant: 'ghost', attrs: { 'aria-label': 'Dispensar o resumo do que mudou' }, onClick: onDismiss })],
+    body: [change.resolved.length || change.reopened.length ? el('ul', { class: 'dq-list', role: 'list' }, [
+      ...change.resolved.map((row) => el('li', {}, [mark('ok'), el('div', {}, [el('strong', { text: row.operation }), ...row.items.map((item) => soft(`${item.label} em dia. ${item.gain ?? ''}`.trim()))]), row.complete ? tag('Tudo registrado', 'success') : null].filter(Boolean))),
+      ...change.reopened.map((row) => el('li', {}, [mark('check'), el('div', {}, [el('strong', { text: row.operation }), soft(`Voltou a ter pendência em ${names(row.items)}.`)])]))]) : null].filter(Boolean) }));
 }
 
 function outsideRow(ctx, item, { manage, guarantee }) {
@@ -163,12 +193,16 @@ export async function dataQuality(ctx) {
     const outside = data.outside.filter((group) => group.items.length || !group.read);
     const clean = data.outside.filter((group) => group.read && !group.items.length && group.total);
     const loose = groupLevelOperations(ctx, scope.value === GROUP ? data.operations.filter((o) => !o.legal_entity_id) : [], { manage, resolve });
+    const start = data.operations_total ? startOf(ctx, scope.value, data) : null, change = start && qualityChange(start.mark, data);
+    const fixed = new Map((change?.resolved ?? []).map((row) => [row.facility_id, row.items.map((item) => item.label.toLowerCase())]));
     body.replaceChildren(...[
       scope.value === GROUP ? null : outsideDebtNote(ctx, data, '/finance/data-quality.html?entidade=grupo'),
+      change ? changeCard(ctx, change, { at: start.at, twin: `/finance/twin.html?entidade=${encodeURIComponent(scope.value)}#cobertura`,
+        onDismiss: () => { startOf(ctx, scope.value, data, { restart: true }); draw(); root.querySelector('.dq-summary')?.scrollIntoView({ block: 'nearest' }); } }) : null,
       data.operations_total ? summary(data) : null,
       data.operations_total ? card({ className: 'dq-card', headingLevel: 2, title: 'Por operação', subtitle: picked ? `${picked.label}: ${rows.length ? plural(rows.length, 'operação com pendência', 'operações com pendência') : 'nenhuma pendência'}. ${rows.length ? `Sem este dado: ${picked.effect.charAt(0).toLowerCase()}${picked.effect.slice(1)}` : ''}` : 'Escolha um dado para ver só as operações em que ele falta, ou abra uma operação.',
         actions: picked ? [batchLink(ctx, rows, focus, scope.value === GROUP ? null : scope.value), button('Ver todas', { size: 'sm', variant: 'ghost', onClick: () => { focus = null; remember(); draw('[data-dim]'); } })].filter(Boolean) : null, body: [pick,
-          rows.length ? el('ul', { class: 'dq-rows', role: 'list' }, rows.map((o) => operationRow(ctx, o, data.dimensions, { manage, resolve, picked: focus, expand: Boolean(picked) }))) : el('p', { class: 'muted', text: 'Todas as operações têm este dado em dia.' }),
+          rows.length ? el('ul', { class: 'dq-rows', role: 'list' }, rows.map((o) => operationRow(ctx, o, data.dimensions, { manage, resolve, picked: focus, fixed: fixed.get(o.facility_id) ?? null, expand: Boolean(picked) }))) : el('p', { class: 'muted', text: 'Todas as operações têm este dado em dia.' }),
           rows.length ? el('ul', { class: 'dq-legend', role: 'list', 'aria-label': 'Significado das marcas' }, Object.keys(STATE).filter((state) => rows.some((o) => Object.values(o.cells).some((cell) => cell.state === state))).map((state) => el('li', {}, [mark(state), textSpan(state === 'gap' && rows.some((o) => o.mismatches) ? 'Falta ou não confere' : STATE[state][1])]))) : null].filter(Boolean) })
         : emptyState({ title: 'Nenhuma operação ativa', iconName: 'layers', text: 'A qualidade é conferida por operação de dívida. Registre a primeira na carteira.', action: linkButton('Abrir a carteira', ctx.href(portfolioHref(scope.value === GROUP ? null : scope.value)), { variant: 'primary' }) }),
       balances.node, agreement.node,
