@@ -755,6 +755,18 @@ test('link da cláusula abre o cenário com covenant, fórmula e os valores digi
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
 });
 
+test('EBITDA e covenants: a fórmula vem da cláusula escolhida e muda com ela; a de cláusula que não diz é da pessoa',async({page})=>{
+  await factorSetup(page,{factors:clauseFactors(leverage,coverage,{title:'Liquidez corrente',form:null,factor:null})});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=covenant#fatores`);
+  const form=page.getByRole('form',{name:'Cenário: EBITDA e covenants'}),title=form.getByLabel('Covenant'),formula=form.locator('[name=form]');
+  await expect(form).toContainText('Vem da cláusula registrada, quando o texto dela diz qual é. Confira.');
+  await title.selectOption('Alavancagem máxima');await expect(formula).toHaveValue('denominator_over_ebitda');
+  await title.selectOption('Cobertura de juros');await expect(formula).toHaveValue('ebitda_over_denominator');
+  await title.selectOption('Liquidez corrente');await expect(formula).toHaveValue('');
+  await formula.selectOption('denominator_over_ebitda');await title.selectOption('');await expect(formula).toHaveValue('denominator_over_ebitda');
+  await title.selectOption('Cobertura de juros');await expect(formula).toHaveValue('ebitda_over_denominator');
+});
+
 test('Comparar choques leva até três ao covenant sem apagar o que já estava lá; cláusula de dívida e falta de covenant são explicadas',async({page})=>{
   await factorSetup(page,{answer:combinedAnswer,factors:clauseFactors(coverage)});
   await openImpact(page);

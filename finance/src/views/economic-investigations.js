@@ -18,7 +18,7 @@ import { ownGaps } from '../../../lib/finance/group-level-debt.mjs';
 import { investigationFollowUp, previousExecution } from '../../../lib/finance/investigation-followup.mjs';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { hasParamForm } from '../../../lib/finance/economic-investigation-params.mjs';
-import { paramFields } from './economic-param-form.js';
+import { hasParamChoices, paramFields, readParamChoices } from './economic-param-form.js';
 import { buildEvidenceIndex, BASIS_ORDER, BASIS_GROUP_LABEL, methodologyLabel, stepRefs, evidenceSummaryText } from '../../../lib/finance/economic-evidence-index.mjs';
 import { eligibleToRun, runProgressText } from '../../../lib/finance/economic-investigation-run.mjs';
 import { SCENARIO_TOOLS, reopenScenarioHref } from '../../../lib/finance/saved-scenarios-copy.mjs';
@@ -612,10 +612,19 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
   }
 
   // Formulário dos parâmetros da etapa: espelha o esquema da ferramenta; o servidor valida e calcula.
-  function toggleForm(item, tool) {
+  async function toggleForm(item, tool) {
     const existing = item.querySelector('.eco-params');
     if (existing) { existing.remove(); return; }
-    const { nodes: grid, spec, read } = paramFields(tool);
+    // Cláusula e operação entram pelo que está registrado hoje. Fechar ou trocar de investigação durante a leitura encerra o pedido.
+    let choices = {};
+    if (hasParamChoices(tool)) {
+      const wait = el('div', { class: 'eco-params' }, [loading('Lendo o que está registrado…')]);
+      item.append(wait);
+      choices = await readParamChoices(ctx, tool, detail.investigation);
+      if (!wait.isConnected) return;
+      wait.remove();
+    }
+    const { nodes: grid, spec, read } = paramFields(tool, choices);
     const message = el('p', { class: 'callout callout-warning compact', role: 'alert', hidden: true });
     const form = el('form', { class: 'eco-params eco-premises', novalidate: 'novalidate' }, [
       mutedText(`${spec.title}. ${spec.intro ?? 'Valores declarados por você para esta etapa: são hipóteses, não observações, e ficam registrados com o resultado.'}`),
@@ -635,7 +644,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
       await runTool(tool, built.args);
     });
     item.append(form);
-    form.querySelector('input, select')?.focus();
+    form.querySelector('input, select:not(:disabled)')?.focus();
   }
 
   // Missão a partir da etapa (ARA-43/ARA-52): a regra é a de mission-origins.mjs. O servidor confere tudo de novo e reproduz a etapa;

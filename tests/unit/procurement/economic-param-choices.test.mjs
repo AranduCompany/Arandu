@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { choiceSources, paramChoices } from '../../../lib/finance/economic-param-choices.mjs';
+import { PARAM_FORMS } from '../../../lib/finance/economic-investigation-params.mjs';
+import { clauseForm, clauseReading } from '../../../lib/finance/covenant-scenario-factors.mjs';
+
+const clauses = [{ title: 'Alavancagem', form: 'denominator_over_ebitda' }, { title: 'Cobertura', form: 'ebitda_over_denominator' }, { title: 'Liquidez corrente', form: null }];
+const operations = [{ operation: 'Giro', currency: 'BRL', outstanding: '10.00' }, { operation: 'Giro', currency: 'BRL', outstanding: '20.00' }, { operation: 'Dólar', currency: 'USD', outstanding: '5.00' }, { operation: 'Sem saldo', currency: 'BRL', outstanding: null }];
+const [EBITDA, DEBT, COVERAGE] = ['compare_covenant_ebitda', 'compare_proposal_debt_effect', 'compare_proposal_interest_coverage'];
+
+test('cada conta oferece só a cláusula e a operação que ela lê', () => {
+  assert.deepEqual(paramChoices(EBITDA, { clauses }).choices, { covenant_title: ['Alavancagem', 'Cobertura', 'Liquidez corrente'] });
+  assert.deepEqual(paramChoices(DEBT, { clauses, operations }).choices, { covenant_title: ['Alavancagem'], settles_operation: ['Giro'] });
+  assert.deepEqual(paramChoices(COVERAGE, { clauses, operations }).choices, { covenant_title: ['Cobertura'], settles_operation: ['Giro', 'Dólar', 'Sem saldo'] });
+  assert.deepEqual(paramChoices('compare_fx_scenarios', { clauses, operations }), { choices: {}, notes: {}, clauses: null });
+});
+
+test('leitura que falhou volta ao texto; lista vazia é dita com o motivo', () => {
+  assert.deepEqual(paramChoices(DEBT, {}), { choices: {}, notes: {}, clauses: null });
+  const none = paramChoices(DEBT, { clauses: [], operations: [] });
+  assert.deepEqual(none.choices, { covenant_title: [], settles_operation: [] });
+  assert.match(none.notes.covenant_title, /^Nenhum limite de dívida/); assert.match(none.notes.settles_operation, /dívida nova/);
+});
+
+test('os campos da lista existem no formulário da ferramenta', () => {
+  for (const tool of Object.keys(PARAM_FORMS)) for (const key of Object.keys(paramChoices(tool, { clauses, operations }).choices)) assert.ok(PARAM_FORMS[tool].fields.some((f) => f.key === key), `${tool}.${key}`);
+  assert.deepEqual(choiceSources('trace_economic_impact'), { clauses: false, operations: false });
+});
+
+test('dívida de curto prazo tem fórmula, e nenhum fator do cenário a muda', () => {
+  const facts = { metric: 'Dívida de curto prazo / EBITDA', operator: 'le', threshold: '1.0000', unit: 'ratio' };
+  assert.equal(clauseForm(facts, 'Curto prazo'), 'denominator_over_ebitda'); assert.equal(clauseReading(facts, 'Curto prazo'), null); assert.equal(clauseForm(null), null);
+});

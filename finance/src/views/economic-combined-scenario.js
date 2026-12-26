@@ -3,6 +3,7 @@
 import { el, icon, textSpan } from '../core.js';
 import { field, tag } from '../ui.js';
 import { renderBlock, basisTag } from './economic-blocks.js';
+import { FORMULA_HINT, clausesSayFormula, followClause } from './economic-param-form.js';
 import { gapText } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { displayPeriod } from '../../../lib/finance/display-period.mjs';
@@ -43,18 +44,11 @@ export function combinedForm(factors) {
   const covenant = has('covenants') ? el('fieldset', { class: 'eco-param-row impact-wide' }, [el('legend', { text: 'Covenant (opcional)' }),
     el('p', { class: 'muted impact-wide', text: 'Mostra o índice com o EBITDA do cenário. O dólar também muda o índice de dívida, e o CDI, o índice de juros.' }),
     add('covenant.covenant_title', 'Covenant', Array.isArray(covenants) ? select('covenant.covenant_title', covenants.map((title) => [title, title])) : input('covenant.covenant_title')),
-    add('covenant.form', 'Fórmula', select('covenant.form', [['denominator_over_ebitda', 'Denominador ÷ EBITDA'], ['ebitda_over_denominator', 'EBITDA ÷ denominador']]), factors?.clauses?.some((row) => row.form) ? { hint: 'Vem da cláusula registrada, quando o texto dela diz qual é. Confira.' } : {}),
+    add('covenant.form', 'Fórmula', select('covenant.form', [['denominator_over_ebitda', 'Denominador ÷ EBITDA'], ['ebitda_over_denominator', 'EBITDA ÷ denominador']]), clausesSayFormula(factors?.clauses) ? { hint: FORMULA_HINT } : {}),
     add('covenant.ebitda_brl', 'EBITDA declarado (R$)', input('covenant.ebitda_brl')),
     add('covenant.denominator_brl', 'Denominador declarado (R$)', input('covenant.denominator_brl'), { hint: 'A dívida ou a despesa financeira que a cláusula lê.' }),
     add('covenant.denominator_months', 'Período da despesa', select('covenant.denominator_months', Object.entries(COVERAGE_PERIODS)), { hint: 'Só para covenant de juros. Leva o CDI do cenário ao índice.' })]) : null;
-  // A cláusula registrada diz a fórmula: ela entra ao escolher o covenant e continua à vista para a pessoa conferir ou trocar.
-  const title = controls['covenant.covenant_title'], form = controls['covenant.form'];
-  let suggested = '';
-  title?.addEventListener('change', () => {
-    const next = factors?.clauses?.find((row) => row.title === title.value)?.form ?? '';
-    if (!form.value || form.value === suggested) form.value = next;
-    suggested = next;
-  });
+  followClause(controls['covenant.covenant_title'], controls['covenant.form'], factors?.clauses);
   const left = Object.keys(ABSENT).filter((key) => !asked(key));
   const lent = ['cdi', 'usd'].filter(elsewhere), borrowed = lent.map((key) => ({ cdi: 'em CDI', usd: 'em dólar' })[key]).join(' nem ');
   const from = (who) => lent.some((key) => factors[who]?.[key] > 0);

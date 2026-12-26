@@ -97,7 +97,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
       formSlot.replaceChildren(emptyState({ title: 'Sem dado para este cenário', iconName: 'layers', compact: true, text: spec.missing }));
       return;
     }
-    const fields = kind === 'combined' ? combinedForm(factors) : paramFields(spec.tool, { choices: kind === 'covenant' && factors?.covenants ? { covenant_title: factors.covenants } : {} });
+    const fields = kind === 'combined' ? combinedForm(factors) : paramFields(spec.tool, kind === 'covenant' && factors?.covenants ? { choices: { covenant_title: factors.covenants }, clauses: factors.clauses } : {});
     // Só os nomes vêm preenchidos; toda hipótese numérica é da pessoa.
     if (fields.spec?.rows) for (let i = 0; i < fields.spec.rows.min; i += 1) {
       const name = fields.nodes[i].querySelector(`[name="rows.${i}.label"]`);
