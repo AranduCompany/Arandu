@@ -16,6 +16,12 @@ test('dependência parcial propaga a limitação por toda a cadeia', () => {
   assert.deepEqual(r.steps.map(s => s.outcome), ['partial', 'partial', 'partial']);
   assert.equal(r.sufficiency.complete, false);
 });
+test('dívida no nível do grupo é aviso de escopo: a etapa da empresa continua completa, e uma lacuna dela junto do aviso ainda conta', () => {
+  const above = '1 operação no nível do grupo, sem uma empresa específica, fica fora desta leitura: R$ 6.000.000,00 de saldo.';
+  const outcome = (gaps) => nextSteps({ premises_version: 1 }, [plan, { ...run(2, 'get_facilities', 'ok'), coverage_gaps: gaps }, run(3, 'get_debt_concentration', 'ok'), run(4, 'get_covenants', 'ok')]).steps.map((s) => s.outcome);
+  assert.deepEqual(outcome([above]), ['complete', 'complete', 'complete']);
+  assert.deepEqual(outcome(['saldo ausente', above]), ['partial', 'partial', 'partial']);
+});
 test('ciclo de dependências não comprova suficiência', () => {
   const cyclic = { ...plan, result: { data: { steps: [p('get_facilities', ['get_debt_concentration']), p('get_debt_concentration', ['get_facilities'])] } } };
   const r = nextSteps({premises_version:1}, [cyclic, run(2, 'get_facilities', 'ok'), run(3, 'get_debt_concentration', 'ok')]);

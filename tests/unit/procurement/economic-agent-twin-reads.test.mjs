@@ -51,8 +51,8 @@ test('visão da empresa: saldo em CDI é só o das operações em CDI, e cada mo
   assert.equal((await tools().get_company_context.execute({})).blocks[0].items.find((item) => item.label === 'Saldo em CDI registrado').value, 'Nenhum saldo registrado');
 });
 
-test('dívida no nível do grupo: visão da empresa, lista e concentração dizem que ficou fora, sem entrar na conta', async () => {
-  const names = ['get_company_context', 'get_facilities', 'get_debt_concentration'];
+test('dívida no nível do grupo: toda leitura da dívida da empresa diz que ficou fora, sem entrar na conta', async () => {
+  const names = ['get_company_context', 'get_facilities', 'get_debt_concentration', 'get_di_exposures', 'get_ipca_exposures', 'get_fx_exposures', 'get_capital_structure', 'get_liquidity_commitments', 'get_debt_service_profile', 'get_projected_debt_service'];
   const without = {};
   h.reset();
   for (const name of names) without[name] = await tools()[name].execute({});
@@ -63,6 +63,12 @@ test('dívida no nível do grupo: visão da empresa, lista e concentração dize
     const result = await tools()[name].execute({});
     assert.ok(result.coverage_gaps.some((gap) => /^1 operação no nível do grupo, sem uma empresa específica, fica fora desta leitura: R\$ 6\.000\.000,00 de saldo\.$/.test(gap)), `${name}: ${JSON.stringify(result.coverage_gaps)}`);
     assert.deepEqual(result.data, without[name].data, `${name}: o número da empresa não muda`);
+    assert.equal(result.coverage, without[name].coverage, `${name}: o aviso não rebaixa a cobertura`);
+  }
+  // Empresa sem operação própria: "nenhuma" vale só para ela.
+  state.facilities = state.facilities.filter((row) => row.legal_entity_id === null);
+  for (const name of names.filter((name) => name !== 'get_company_context')) {
+    assert.ok((await tools()[name].execute({})).coverage_gaps.some((gap) => gap.startsWith('1 operação no nível do grupo')), `${name}: sem operação própria`);
   }
 });
 
