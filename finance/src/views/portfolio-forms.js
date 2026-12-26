@@ -32,12 +32,14 @@ function entitySelect(entities, value) {
 
 /**
  * Contratos que podem ser ligados: só os da mesma entidade (o servidor recusa os demais), os da mesma instituição primeiro.
- * O contrato já vinculado continua escolhido mesmo que não venha na lista. Devolve a função que refaz as opções.
+ * O contrato já vinculado continua escolhido mesmo que não venha na lista, e volta se a pessoa muda a empresa e desfaz a troca.
  */
 function contractPicker(ctx, controls, { linked = '', entity = '' } = {}) {
   const nameOf = (row) => row.title || CONTRACT_CATEGORIES[row.product] || 'Contrato';
+  let chosen = linked;
+  controls.contract_id.addEventListener('change', () => { chosen = controls.contract_id.value; });
   const refresh = () => {
-    const chosen = controls.contract_id.options.length ? controls.contract_id.value : linked;
+    if (controls.contract_id.value) chosen = controls.contract_id.value;
     const same = (row) => Number(row.provider_id === controls.provider_id.value);
     const rows = (ctx.data.contracts || []).filter((row) => (row.legal_entity_id ?? '') === controls.legal_entity_id.value).sort((a, b) => same(b) - same(a) || nameOf(a).localeCompare(nameOf(b), 'pt-BR'));
     controls.contract_id.replaceChildren(new Option('Sem contrato vinculado', ''), ...rows.map((row) => new Option(nameOf(row), row.id)));
@@ -262,8 +264,9 @@ export function guaranteeForm(ctx, entities, guarantee = null, result = null, { 
     source: select('source', ['declared', 'contract', 'import', ...(value('source') === 'integration' ? ['integration'] : [])].map((key) => [key, SOURCES[key]]), value('source') || 'declared')
   };
   // Operação e contrato da mesma entidade: o servidor recusa os demais. O que já está vinculado continua escolhido.
+  let chosen = value('facility_id');
+  controls.facility_id.addEventListener('change', () => { chosen = controls.facility_id.value; });
   const facilityOptions = () => {
-    const chosen = controls.facility_id.options.length ? controls.facility_id.value : value('facility_id');
     const rows = (result?.facilities || []).filter((row) => (row.legal_entity_id ?? '') === controls.legal_entity_id.value);
     controls.facility_id.replaceChildren(new Option('Nenhuma', ''), ...rows.map((row) => new Option(row.name, row.id)));
     controls.facility_id.value = rows.some((row) => row.id === chosen) ? chosen : '';
@@ -271,9 +274,18 @@ export function guaranteeForm(ctx, entities, guarantee = null, result = null, { 
   facilityOptions();
   controls.legal_entity_id.addEventListener('change', facilityOptions);
   contractPicker(ctx, controls, { linked: value('contract_id'), entity: value('legal_entity_id') || '' });
+  // Trocar a empresa tira da escolha a operação e o contrato da outra: a garantia deixaria de cobrir essa dívida sem ninguém dizer.
+  const lost = el('p', { class: 'field-hint', role: 'status', hidden: true });
+  const names = { facility_id: (result?.facilities || []).find((row) => row.id === value('facility_id'))?.name ?? 'vinculada', contract_id: (ctx.data.contracts || []).find((row) => row.id === value('contract_id'))?.title ?? 'vinculado' };
+  const syncLost = () => {
+    const gone = Object.keys(names).filter((key) => value(key) && ![...controls[key].options].some((option) => option.value === value(key)));
+    lost.hidden = !gone.length;
+    lost.textContent = gone.length ? `${gone.map((key) => (key === 'facility_id' ? `a operação “${names[key]}”` : `o contrato “${names[key]}”`)).join(' e ').replace(/^./, (c) => c.toUpperCase())} ${gone.length > 1 ? 'não são' : 'não é'} da empresa escolhida: ao salvar, a garantia deixa de cobrir ${gone.length > 1 ? 'essa dívida' : gone[0] === 'facility_id' ? 'essa operação' : 'as operações desse contrato'}.` : '';
+  };
+  for (const key of ['legal_entity_id', 'provider_id']) controls[key].addEventListener('change', syncLost);
   const form = el('form', { class: 'field-grid', id: 'guarantee-form', novalidate: true }, [
     field({ label: 'Tipo', control: controls.kind }), field({ label: 'Descrição', control: controls.description, required: true }),
-    entities.rows.length ? field({ label: 'Entidade', control: controls.legal_entity_id }) : null, field({ label: 'Moeda', control: controls.currency }),
+    entities.rows.length ? field({ label: 'Entidade', control: controls.legal_entity_id }) : null, lost, field({ label: 'Moeda', control: controls.currency }),
     field({ label: 'Valor comprometido', control: controls.committed_amount, optionalLabel: true }), field({ label: 'Operação vinculada', control: controls.facility_id, hint: 'Operações da entidade escolhida.' }),
     field({ label: 'Contrato', control: controls.contract_id, hint: 'Sem operação indicada, a garantia vale para as operações deste contrato.' }), field({ label: 'Instituição', control: controls.provider_id, optionalLabel: true }),
     field({ label: 'Início', control: controls.starts_on, optionalLabel: true }), field({ label: 'Fim', control: controls.ends_on, optionalLabel: true }), field({ label: 'Estado', control: controls.status }), field({ label: 'Origem do dado', control: controls.source })].filter(Boolean));

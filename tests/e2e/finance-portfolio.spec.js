@@ -191,6 +191,24 @@ test('editar garantia mantém contrato, instituição e origem que a pessoa não
   await expect.poll(sent).toMatchObject({ guarantee_id: 'g1', facility_id: FACILITY, contract_id: CONTRACT, provider_id: PROVIDER, source: 'contract', ends_on: '2028-06-30' });
 });
 
+test('editar garantia: trocar a empresa diz qual dívida deixa de ser coberta, e desfazer a troca traz o vínculo de volta', async ({ page }) => {
+  const NORTH = '00000000-0000-4000-8000-0000000000e7';
+  const contracts = [{ id: CONTRACT, title: 'Cédula de crédito', provider_id: PROVIDER, legal_entity_id: null, status: 'active' }];
+  await mockSession(page, 'finance_manager', { contracts, portfolio: { ...PORTFOLIO, guarantees: [{ ...PORTFOLIO.guarantees[0], facility_id: FACILITY, contract_id: CONTRACT, provider_id: PROVIDER }] } });
+  await page.route('**/api/finance/entities?**', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, rows: [{ id: NORTH, legal_name: 'Unidade Norte', status: 'active' }], scope: 'group' }) }));
+  await page.goto('/finance/portfolio.html#garantias');
+  await page.getByRole('button', { name: 'Editar garantia Cessão de duplicatas' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Editar garantia' }), note = dialog.getByText(/da empresa escolhida: ao salvar, a garantia deixa de cobrir essa dívida\./);
+  await dialog.getByLabel('Entidade').selectOption(NORTH);
+  await expect(note).toBeVisible();
+  await expect(note).toContainText('o contrato “Cédula de crédito” não são da empresa escolhida');
+  await expect(dialog.getByLabel('Operação vinculada')).toHaveValue('');
+  await dialog.getByLabel('Entidade').selectOption('');
+  await expect(note).toBeHidden();
+  await expect(dialog.getByLabel('Operação vinculada')).toHaveValue(FACILITY);
+  await expect(dialog.getByLabel('Contrato', { exact: true })).toHaveValue(CONTRACT);
+});
+
 test('vincular contrato: só os da mesma entidade, os da instituição primeiro, e a edição envia só o que mudou', async ({ page }) => {
   const calls = await mockSession(page, 'finance_manager', { contracts: [
     { id: '00000000-0000-4000-8000-00000000c0c3', title: 'Aluguel de máquinas', provider_id: 'outro', legal_entity_id: null, status: 'active' },
