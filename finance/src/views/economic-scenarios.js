@@ -8,11 +8,14 @@ import { paramFields } from './economic-param-form.js';
 import { combinedForm, renderCombined } from './economic-combined-scenario.js';
 import { readExpectations } from './market-expectations.js';
 import { memoryCallout, tabMemory } from './tab-memory.js';
+import { takeClause } from './clause-carry.js';
 import { SCENARIO_KINDS, isScenarioKind, scenarioApplicable, scenarioRefusalText } from '../../../lib/finance/economic-scenario-kinds.mjs';
 import { gapText } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { investigationHref } from '../../../lib/finance/mission-state.mjs';
 import { suggestedTitle } from '../../../lib/finance/saved-scenarios.mjs';
 import { scenarioNextSteps } from '../../../lib/finance/scenario-next-steps.mjs';
+import { COMBINED_MAX_ALTERNATIVES } from '../../../lib/finance/economic-combined-scenario.mjs';
+import { shockLabel, shockText } from '../../../lib/finance/covenant-shock-step.mjs';
 import { expectationReason, expectationScenarios, surveyState } from '../../../lib/finance/market-expectation-copy.mjs';
 
 const SOURCE_SHOWN = 8;
@@ -37,7 +40,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
   const query = (s) => new URLSearchParams({ organization_id: ctx.organization.id, legal_entity_id: s.entity, as_of: s.asOf });
   const callout = (tone, text) => el('p', { class: `callout callout-${tone} compact` }, [icon(tone === 'warning' ? 'alert' : 'info', { size: 14 }), textSpan(text)]);
 
-  let painted = null, origin = null, wantsSurvey = false;
+  let painted = null, origin = null, wantsSurvey = false, wantsClause = null;
   // O que a pessoa digitou fica nesta aba do navegador, por empresa e por tipo de cenário: o resultado leva a outras telas.
   let paintedEntity = null, touched = false, remembered = null;
   const memory = tabMemory('arandu-cenarios', () => `${ctx.viewer?.id}:${ctx.organization.id}:${paintedEntity}:${painted}`);
@@ -94,7 +97,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
       formSlot.replaceChildren(emptyState({ title: 'Sem dado para este cenário', iconName: 'layers', compact: true, text: spec.missing }));
       return;
     }
-    const fields = kind === 'combined' ? combinedForm(factors) : paramFields(spec.tool, { choices: kind === 'covenant' && factors?.covenants ? { covenant_title: factors.covenants } : {} });
+    const fields = kind === 'combined' ? combinedForm(factors) : paramFields(spec.tool, kind === 'covenant' && factors?.covenants ? { choices: { covenant_title: factors.covenants }, clauses: factors.clauses } : {});
     // Só os nomes vêm preenchidos; toda hipótese numérica é da pessoa.
     if (fields.spec?.rows) for (let i = 0; i < fields.spec.rows.min; i += 1) {
       const name = fields.nodes[i].querySelector(`[name="rows.${i}.label"]`);
@@ -255,6 +258,30 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
     onFactors?.(factors);
     // Redesenha só quando o que está registrado muda os campos: fator ausente, covenants para escolher ou fatores do combinado.
     if (scenarioApplicable(kindSelect.value, factors) !== true || ['covenant', 'combined'].includes(kindSelect.value)) paintForm();
+    applyClause();
+  }
+
+  const at = (name) => formSlot.querySelector(`[name="${name}"]`);
+  const brought = (tone, text) => formSlot.prepend(el('div', { 'data-testid': 'scenario-brought' }, [callout(tone, text)]));
+  /** A cláusula do link entra quando o que está registrado chega: escolhe o covenant e a fórmula dela, e o que a pessoa digitou no painel. */
+  function applyClause() {
+    if (!wantsClause || !factors) return;
+    const id = wantsClause, clause = factors.clauses?.find((row) => row.ids?.includes(id)), title = at('covenant.covenant_title');
+    wantsClause = null;
+    if (kindSelect.value !== 'combined') return;
+    if (!clause || !title) {
+      brought('warning', factors.clauses ? 'A cláusula do link não está ativa nesta empresa nem no nível do grupo.' : 'As cláusulas não puderam ser lidas agora. Escolha o covenant abaixo.');
+      return;
+    }
+    const values = takeClause(id), other = title.value !== clause.title;
+    // Dívida e despesa são números diferentes: o que ficou de outra cláusula não vale para esta.
+    if (other) for (const name of ['form', 'denominator_brl', 'denominator_months']) at(`covenant.${name}`).value = '';
+    title.value = clause.title; title.dispatchEvent(new Event('change', { bubbles: true }));
+    for (const name of ['ebitda_brl', 'denominator_brl']) if (values[name]) at(`covenant.${name}`).value = values[name];
+    keep();
+    const missing = !at('covenant.ebitda_brl').value || !at('covenant.denominator_brl').value ? 'os valores declarados' : clause.factor === 'cdi' && !at('covenant.denominator_months').value ? 'o período da despesa' : null;
+    brought('info', `Covenant “${clause.title}” escolhido. Diga o que muda em ao menos uma alternativa${missing ? `, informe ${missing}` : ''} e calcule.`);
+    (at({ cdi: 'alternatives.0.shock_pp', fx: 'alternatives.0.rate' }[clause.factor]) ?? at('alternatives.0.ebitda_pct'))?.focus();
   }
 
   kindSelect.addEventListener('change', paintForm);
@@ -263,11 +290,32 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
   return {
     refresh, saveRow,
     /** Link de outra tela (`?cenario=`): abre no tipo pedido, se ele existe. Com `survey`, já traz as expectativas do mercado. */
-    open(kind, { survey = false } = {}) {
+    open(kind, { survey = false, clause = null } = {}) {
       if (!isScenarioKind(kind) || kind === 'liquidity') return;
-      wantsSurvey = survey;
+      wantsSurvey = survey; wantsClause = clause;
       kindSelect.value = kind;
       paintForm();
+      applyClause();
+    },
+    /** Choques do CDI calculados em outra aba, prontos para chegar ao covenant. O que a pessoa já deixou aqui continua como está. */
+    bring({ shocks, title = null }) {
+      kindSelect.value = 'combined';
+      paintForm();
+      const left = [];
+      for (const shock of shocks) {
+        const rows = Array.from({ length: COMBINED_MAX_ALTERNATIVES }, (_, i) => ({ shock: at(`alternatives.${i}.shock_pp`), label: at(`alternatives.${i}.label`), all: controlsIn(formSlot).filter((control) => control.name.startsWith(`alternatives.${i}.`)) }));
+        if (rows.some((row) => row.shock?.value.trim() === shock)) continue;
+        const free = rows.find((row) => row.shock && !hypotheses(row.all));
+        if (!free) { left.push(shock); continue; }
+        free.shock.value = shock; free.label.value = shockLabel(shock);
+      }
+      const clause = at('covenant.covenant_title');
+      if (clause && !clause.value && title) { clause.value = title; clause.dispatchEvent(new Event('change', { bubbles: true })); }
+      keep();
+      brought(left.length ? 'warning' : 'info', left.length
+        ? `As ${COMBINED_MAX_ALTERNATIVES} alternativas já estavam preenchidas. Apague uma para levar ${left.map(shockText).join(' e ')} ao covenant.`
+        : `${shocks.length === 1 ? 'O choque do CDI veio' : 'Os choques do CDI vieram'} da outra aba. Complete o covenant abaixo e calcule.`);
+      ['covenant_title', 'form', 'ebitda_brl', 'denominator_brl', 'denominator_months'].map((name) => at(`covenant.${name}`)).find((control) => control && !control.value)?.focus();
     },
     /** O cenário guardado que a pessoa reabriu, em qualquer aba: guardar de novo pode continuar dele. */
     redo(saved) { redoing = saved.continued_by ? null : { id: saved.id, title: saved.title, version: saved.version, state: saved.state, kind: saved.form.kind, entity: saved.entity }; },

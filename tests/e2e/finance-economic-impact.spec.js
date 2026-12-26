@@ -696,6 +696,97 @@ test('cenário combinado: covenant de juros recebe o CDI do cenário, pede o per
   if(process.env.SHOTS)await out.screenshot({path:`${process.env.SHOTS}/covenant-fatores-${info.project.name}.png`});
 });
 
+const coverage={title:'Cobertura de juros',form:'ebitda_over_denominator',factor:'cdi'},leverage={title:'Alavancagem máxima',form:'denominator_over_ebitda',factor:'fx'};
+const clauseFactors=(...clauses)=>({cdi:1,ipca:0,usd:0,covenants:clauses.map(row=>row.title),clauses});
+const shockSteps=page=>page.getByTestId('impact-covenant-step');
+
+test('Juros leva o choque ao covenant: alternativa, cláusula e fórmula já preenchidas; falta só o que a pessoa declara',async({page},info)=>{
+  const calls=await factorSetup(page,{answer:combinedAnswer,factors:clauseFactors(leverage,coverage)});
+  await openImpact(page);
+  await page.getByRole('button',{name:'Calcular impacto'}).click();
+  const step=shockSteps(page);
+  await expect(step).toContainText('O CDI muda a despesa financeira lida por “Cobertura de juros”. O índice ainda não foi calculado');
+  if(process.env.SHOTS){await step.scrollIntoViewIfNeeded();await page.screenshot({path:`${process.env.SHOTS}/juros-covenant-${info.project.name}.png`});}
+  await step.getByRole('button',{name:'Levar +1 p.p. ao covenant'}).click();
+  await expect(page.getByRole('tab',{name:'Vários fatores'})).toHaveAttribute('aria-selected','true');
+  const form=page.getByRole('form',{name:'Cenário: Cenário combinado'}),control=name=>form.locator(`[name="${name}"]`);
+  await expect(page.getByTestId('scenario-brought')).toContainText('O choque do CDI veio da outra aba. Complete o covenant abaixo e calcule.');
+  for(const [name,value] of [['alternatives.0.label','CDI +1 p.p.'],['alternatives.0.shock_pp','1'],['covenant.covenant_title','Cobertura de juros'],['covenant.form','ebitda_over_denominator']])await expect(control(name)).toHaveValue(value);
+  await expect(control('covenant.ebitda_brl')).toBeFocused();
+  if(process.env.SHOTS)await page.screenshot({path:`${process.env.SHOTS}/juros-covenant-form-${info.project.name}.png`,fullPage:true});
+  await control('covenant.ebitda_brl').fill('10.000.000,00');await control('covenant.denominator_brl').fill('4.000.000,00');await control('covenant.denominator_months').selectOption('12');
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  await expect(page.getByTestId('scenario-result')).toContainText('O que muda em cada cenário');
+  expect(calls.at(-1).body.scenario).toEqual({alternatives:[{label:'CDI +1 p.p.',shock_pp:'1'}],covenant:{covenant_title:'Cobertura de juros',form:'ebitda_over_denominator',ebitda_brl:'10.000.000,00',denominator_brl:'4.000.000,00',denominator_months:'12'}});
+  // Trocar de cláusula troca a fórmula que veio dela; a que a pessoa escolheu fica.
+  await control('covenant.covenant_title').selectOption('Alavancagem máxima');await expect(control('covenant.form')).toHaveValue('denominator_over_ebitda');
+  await control('covenant.form').selectOption('ebitda_over_denominator');await control('covenant.covenant_title').selectOption('');await expect(control('covenant.form')).toHaveValue('ebitda_over_denominator');
+  // De volta a Juros, o mesmo choque não vira uma segunda alternativa e o que foi declarado continua.
+  await openTab(page,'Juros (CDI)');await step.getByRole('button',{name:'Levar +1 p.p. ao covenant'}).click();
+  await expect(control('alternatives.1.shock_pp')).toHaveValue('');await expect(control('covenant.ebitda_brl')).toHaveValue('10.000.000,00');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test('link da cláusula abre o cenário com covenant, fórmula e os valores digitados no painel, que valem uma vez e não passam pelo endereço',async({page})=>{
+  const [LEV,COV,GONE]=['c1','c2','c3'].map(end=>`00000000-0000-4000-8000-0000000000${end}`);
+  const factors={...clauseFactors({...leverage,ids:[LEV]},{...coverage,ids:[COV]}),usd:1},link=id=>`/finance/economic-impact.html?entidade=${ENT}&cenario=combined&clausula=${id}`;
+  const calls=await factorSetup(page,{answer:combinedAnswer,factors});
+  const form=page.getByRole('form',{name:'Cenário: Cenário combinado'}),control=name=>form.locator(`[name="${name}"]`),note=page.getByTestId('scenario-brought');
+  const carry=(obligation,values)=>page.evaluate(kept=>sessionStorage.setItem('arandu-clausula',JSON.stringify(kept)),{obligation,values});
+  await openImpact(page);await carry(LEV,{ebitda_brl:'42.000.000,00',denominator_brl:'96.000.000,00'});
+  await page.goto(link(LEV));
+  await expect(note).toContainText('Covenant “Alavancagem máxima” escolhido. Diga o que muda em ao menos uma alternativa e calcule.');
+  for(const [name,value] of [['covenant.covenant_title','Alavancagem máxima'],['covenant.form','denominator_over_ebitda'],['covenant.ebitda_brl','42.000.000,00'],['covenant.denominator_brl','96.000.000,00']])await expect(control(name)).toHaveValue(value);
+  await expect(control('alternatives.0.rate')).toBeFocused();
+  await control('alternatives.0.ebitda_pct').fill('-10');await form.getByRole('button',{name:'Calcular cenário'}).click();
+  await expect(page.getByTestId('scenario-result')).toContainText('O que muda em cada cenário');
+  expect(calls.at(-1).body.scenario.covenant).toEqual({covenant_title:'Alavancagem máxima',form:'denominator_over_ebitda',ebitda_brl:'42.000.000,00',denominator_brl:'96.000.000,00'});
+  expect(await page.evaluate(()=>sessionStorage.getItem('arandu-clausula'))).toBeNull();
+  // Outra cláusula: a dívida declarada para a primeira não vira a despesa financeira desta. O EBITDA é o mesmo número.
+  await page.goto(link(COV));
+  await expect(note).toContainText('Covenant “Cobertura de juros” escolhido. Diga o que muda em ao menos uma alternativa, informe os valores declarados e calcule.');
+  await expect(control('covenant.form')).toHaveValue('ebitda_over_denominator');await expect(control('covenant.denominator_brl')).toHaveValue('');await expect(control('covenant.ebitda_brl')).toHaveValue('42.000.000,00');
+  // Valores guardados para uma cláusula não entram em outra; cláusula fora do recorte é dita, e nada é escolhido no lugar dela.
+  await carry(LEV,{ebitda_brl:'1,00',denominator_brl:'1,00'});await page.goto(link(COV));await expect(note).toBeVisible();await expect(control('covenant.denominator_brl')).toHaveValue('');
+  await page.goto(link(GONE));await expect(note).toContainText('A cláusula do link não está ativa nesta empresa nem no nível do grupo.');
+  // Sem dívida em dólar não há campo do dólar: o foco vai para o EBITDA, que move este índice.
+  await factorSetup(page,{factors:{...factors,usd:0}});await page.goto(link(LEV));await expect(control('alternatives.0.ebitda_pct')).toBeFocused();
+  await factorSetup(page,{factors:{...factors,clauses:null}});await page.goto(link(LEV));await expect(note).toContainText('As cláusulas não puderam ser lidas agora. Escolha o covenant abaixo.');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test('EBITDA e covenants: a fórmula vem da cláusula escolhida e muda com ela; a de cláusula que não diz é da pessoa',async({page})=>{
+  await factorSetup(page,{factors:clauseFactors(leverage,coverage,{title:'Liquidez corrente',form:null,factor:null})});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=covenant#fatores`);
+  const form=page.getByRole('form',{name:'Cenário: EBITDA e covenants'}),title=form.getByLabel('Covenant'),formula=form.locator('[name=form]');
+  await expect(form).toContainText('Vem da cláusula registrada, quando o texto dela diz qual é. Confira.');
+  await title.selectOption('Alavancagem máxima');await expect(formula).toHaveValue('denominator_over_ebitda');
+  await title.selectOption('Cobertura de juros');await expect(formula).toHaveValue('ebitda_over_denominator');
+  await title.selectOption('Liquidez corrente');await expect(formula).toHaveValue('');
+  await formula.selectOption('denominator_over_ebitda');await title.selectOption('');await expect(formula).toHaveValue('denominator_over_ebitda');
+  await title.selectOption('Cobertura de juros');await expect(formula).toHaveValue('ebitda_over_denominator');
+});
+
+test('Comparar choques leva até três ao covenant sem apagar o que já estava lá; cláusula de dívida e falta de covenant são explicadas',async({page})=>{
+  await factorSetup(page,{answer:combinedAnswer,factors:clauseFactors(coverage)});
+  await openImpact(page);
+  await openTab(page,'Vários fatores');
+  const form=page.getByRole('form',{name:'Cenário: Cenário combinado'}),control=name=>form.locator(`[name="${name}"]`);
+  await control('alternatives.0.label').fill('EBITDA menor');await control('alternatives.0.ebitda_pct').fill('-20');
+  await openTab(page,'Comparar choques');
+  await page.locator('[name="compare_shocks"]').fill('-1; 1; 2');await page.getByRole('button',{name:/^Comparar/}).click();
+  await shockSteps(page).getByRole('button',{name:'Levar 3 choques ao covenant'}).click();
+  await expect(control('alternatives.0.label')).toHaveValue('EBITDA menor');await expect(control('alternatives.0.shock_pp')).toHaveValue('');
+  await expect(control('alternatives.1.shock_pp')).toHaveValue('-1');await expect(control('alternatives.2.shock_pp')).toHaveValue('1');
+  await expect(page.getByTestId('scenario-brought')).toContainText('As 3 alternativas já estavam preenchidas. Apague uma para levar +2 p.p. ao covenant.');
+  await factorSetup(page,{factors:clauseFactors(leverage)});await openImpact(page);
+  await page.getByRole('button',{name:'Calcular impacto'}).click();
+  await expect(shockSteps(page)).toContainText('Este choque não muda o índice.');await expect(shockSteps(page).getByRole('button')).toHaveCount(0);
+  await factorSetup(page,{factors:clauseFactors()});await openImpact(page);
+  await page.getByRole('button',{name:'Calcular impacto'}).click();
+  await expect(shockSteps(page).getByRole('link',{name:'Registrar covenant'})).toHaveAttribute('href',new RegExp(`/finance/covenants.html\\?entidade=${ENT}`));
+});
+
 test('cenário combinado: só pergunta o que a entidade tem e avisa quando guarda só parte',async({page})=>{
   await factorSetup(page,{answer:combinedAnswer,factors:{cdi:1,ipca:0,usd:0,covenants:[]},stepStatus:body=>body.tool==='compare_fx_scenarios'?503:200});
   await openImpact(page);

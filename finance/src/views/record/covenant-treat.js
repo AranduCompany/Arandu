@@ -1,7 +1,9 @@
 // O que vem depois de medir um covenant: passar a revisão a outra pessoa e ver quanto falta para o limite. A tarefa é a que o
 // banco já cria para cada período (e encerra quando a revisão conclui); a conta é do servidor, com valores que a pessoa informa.
 import { ROLE_LABELS, el, moneyIn, textSpan } from '../../core.js';
-import { button, field, mutedText, onSubmit } from '../../ui.js';
+import { button, field, linkButton, mutedText, onSubmit } from '../../ui.js';
+import { carryClause } from '../clause-carry.js';
+import { canSimulateClause, clauseScenarioHref } from '../../../../lib/finance/covenant-scenario-link.mjs';
 import { moneyInput } from '../../../../lib/finance/money-input.mjs';
 import { ebitdaRatio } from '../../../../lib/finance/covenant-room.mjs';
 import { OPERATORS } from '../../../../lib/finance/covenants.mjs';
@@ -53,6 +55,7 @@ const signed = (value, currency) => { const n = Number(value); return `${n < 0 ?
 
 /** EBITDA e dívida (ou despesa) informados → o índice e quanto cada lado precisa mudar para chegar ao limite. */
 export function roomStudy(ctx, { period, facts, onUse = null }) {
+  const clause = { ...facts, kind: period.kind, title: period.title, obligation_id: period.obligation_id, legal_entity_id: period.legal_entity_id };
   const other = ebitdaRatio({ metric: facts.metric, title: period.title }).other;
   const Other = other.charAt(0).toLocaleUpperCase('pt-BR') + other.slice(1);
   const lower = other.charAt(0).toLocaleLowerCase('pt-BR') + other.slice(1);
@@ -96,5 +99,8 @@ export function roomStudy(ctx, { period, facts, onUse = null }) {
     } catch (failure) { if (mine === seq) { out.replaceChildren(); error.textContent = failure.message || 'Não foi possível calcular agora.'; error.hidden = false; } }
     finally { go.disabled = false; }
   });
-  return [mutedText('Informe os dois valores do índice, do mesmo período da cláusula.'), form, error, out];
+  // O que já foi digitado aqui vai junto, sem passar pelo endereço.
+  const next = canSimulateClause(clause) ? linkButton('Testar em um cenário', ctx.href(clauseScenarioHref(clause)), { size: 'sm', variant: 'ghost', iconName: 'arrowRight' }) : null;
+  next?.addEventListener('click', () => carryClause(period.obligation_id, { ebitda_brl: ebitda.value.trim(), denominator_brl: amount.value.trim() }));
+  return [mutedText('Informe os dois valores do índice, do mesmo período da cláusula.'), form, error, out, ...(next ? [el('div', { class: 'form-actions' }, [next])] : [])];
 }

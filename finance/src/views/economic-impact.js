@@ -18,6 +18,7 @@ import {
   replayLayers, replayBanner, replayShockField
 } from '../../../lib/finance/economic-impact-copy.mjs';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
+import { covenantShockStep } from '../../../lib/finance/covenant-shock-step.mjs';
 import { baselineGapText, cdiSource } from '../../../lib/finance/economic-scenario-journey.mjs';
 import { isScenarioKind } from '../../../lib/finance/economic-scenario-kinds.mjs';
 import { nationalBankHolidaysBetween } from '../../../lib/finance/brazil-bank-holidays.mjs';
@@ -221,6 +222,8 @@ export async function economicImpact(ctx) {
     const done = rows.filter((row) => row.result?.calculation?.status === 'calculated').map(({ value }) => ({ label: `CDI ${value.startsWith('-') ? '' : '+'}${value.replace('.', ',')} p.p.`, shock_pp: value }));
     if (done.length >= 2 && canPropose(ctx.viewer?.role)) compareOut.append(factorsPanel.saveRow('combined', [{ tool: 'compare_cdi_scenarios', args: { scenarios: done } }],
       { entity: base.entity, asOf: base.asOf, declared: { window_business_days: base.window, holidays: base.holidays, ...declared } }));
+    const covenant = covenantStepCard(done.map((row) => row.shock_pp));
+    if (covenant) compareOut.append(covenant);
   }
   onSubmit(compareForm, (event) => { event.preventDefault(); return compare(); });
 
@@ -235,7 +238,9 @@ export async function economicImpact(ctx) {
   }
   // Entidade sem CDI: as duas abas de choque dizem isso antes do cálculo e levam ao cenário do índice que ela tem.
   const noCdi = [0, 1].map(() => el('div', { class: 'stack', 'data-testid': 'impact-no-cdi', hidden: true }));
+  let registered = null;
   const onFactors = (factors) => {
+    registered = factors;
     const notice = noCdiNotice(factors);
     for (const slot of noCdi) {
       slot.hidden = !notice;
@@ -316,7 +321,8 @@ export async function economicImpact(ctx) {
     out.push(statusCard(result));
     if (result.totals) out.push(totalsCard(result));
     if (result.maturities?.length) out.push(maturitiesCard(result));
-    out.push(covenantCard(result));
+    const covenant = result.covenant_stress ? covenantCard(result) : result.calculation?.status === 'calculated' ? covenantStepCard([result.alternative?.shock_pp ?? 0]) : null;
+    if (covenant) out.push(covenant);
     out.push(exposuresCard(result));
     out.push(el('div', { class: 'scenario-pair' }, [baseCard(result), coverageCard(result)]));
     out.push(card({ title: 'Limites desta leitura', body: [mutedText(IMPACT_BOUNDARY)] }));
@@ -527,11 +533,19 @@ export async function economicImpact(ctx) {
     return card({ title: 'Cobertura', subtitle: 'Quanto do saldo em CDI entrou no cálculo.', body: [definitions(rows)] });
   }
 
+  // O índice sai do cenário combinado, que conta o EBITDA e a despesa declarados: daqui o choque já vai preenchido.
+  function covenantStepCard(shocks) {
+    const step = covenantShockStep(registered, shocks);
+    if (!step) return null;
+    const action = step.kind === 'bring' ? button(step.label, { type: 'button', iconName: 'arrowRight', onClick: () => { workbench.select('fatores', { focus: true }); factorsPanel.bring(step); } })
+      : step.kind === 'register' && canPropose(ctx.viewer?.role) ? linkButton('Registrar covenant', ctx.href(`/finance/covenants.html?entidade=${encodeURIComponent(entitySelect.value)}`)) : null;
+    const node = card({ title: 'Efeito no covenant', body: [el('p', { text: step.text }), ...(action ? [el('div', { class: 'form-actions' }, [action])] : [])] });
+    node.dataset.testid = 'impact-covenant-step';
+    return node;
+  }
+
   function covenantCard(result) {
     const stress = result.covenant_stress;
-    if (!stress) {
-      return card({ title: 'Folga de covenant', body: [mutedText('Nenhuma premissa de covenant nesta leitura. A folga não foi calculada; isto não indica conformidade.')] });
-    }
     const body = [];
     if (stress.labels?.compliance_determination === false) body.push(callout('info', 'Margem estimada sob premissas declaradas. Não determina conformidade: a revisão do período continua humana.'));
     for (const item of stress.covenants || []) {
@@ -686,7 +700,7 @@ export async function economicImpact(ctx) {
   if (wantedMission && uuid.test(wantedMission) && entitySelect.value === wantedEntity) missions.openRequested(entitySelect.value, wantedMission.toLowerCase());
   else missions.onEntity(entitySelect.value);
   factorsPanel.refresh();
-  factorsPanel.open(entry.get('cenario'), { survey: entry.get('expectativa') === '1' });
+  factorsPanel.open(entry.get('cenario'), { survey: entry.get('expectativa') === '1', clause: uuid.test(entry.get('clausula') ?? '') ? entry.get('clausula').toLowerCase() : null });
   // Uma operação vista em outra tela, pronta para comparar estruturas.
   const wantedOperation = entry.get('operacao');
   if (wantedOperation && uuid.test(wantedOperation) && entitySelect.value === wantedEntity) alternatives.open(wantedOperation.toLowerCase());

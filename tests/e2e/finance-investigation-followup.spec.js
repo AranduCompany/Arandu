@@ -10,7 +10,7 @@ const RAW = /[0-9a-f]{8}-[0-9a-f]{4}-|\d{4}-\d{2}-\d{2}|undefined|null|NaN|balan
 const OFFERS = 'compare_proposal_debt_effect', COVERAGE = 'compare_proposal_interest_coverage';
 const TODAY = new Date().toISOString().slice(0, 10);
 
-async function setup(page, { role = 'finance_manager', asOf = TODAY, failPlan = false, offers = false } = {}) {
+async function setup(page, { role = 'finance_manager', asOf = TODAY, failPlan = false, offers = false, records = null } = {}) {
   const calls = [];
   const state = { balance: false, at: null, day: asOf, clock: 0, rows: new Map() };
   const tick = () => new Date(Date.parse(`${state.day}T12:00:00Z`) + (state.clock += 1) * 60000).toISOString();
@@ -41,6 +41,8 @@ async function setup(page, { role = 'finance_manager', asOf = TODAY, failPlan = 
     if (path === 'members') return json({ rows: [{ user_id: 'u1', role, display_name: 'Paula Nogueira' }], viewer_id: 'u1' });
     if (path === 'entities') return json({ rows: [{ id: ENT, legal_name: 'Matriz', status: 'active' }], scope: 'group', can_admin: false });
     if (path === 'data-quality') return json(quality());
+    if (records && path === 'economic-scenarios') { calls.asked = url.search; return json({ factors: { clauses: records.clauses } }); }
+    if (records && path === 'counterparties') return json({ operations: records.operations });
     if (path === 'portfolio') return json({ facilities, balances: [], guarantees: [], views: {} });
     if (path === 'facility-balances') { state.balance = true; state.day = TODAY; state.at = tick(); return json({ id: id(99) }, 201); }
     const sub = path.replace(/^economic-investigations\/?/, '');
@@ -183,6 +185,35 @@ test('etapa com valores que não conclui diz o motivo na linha e aceita outros v
   expect(calls.at(-1).body).toMatchObject({ tool: OFFERS, args: { covenant_title: 'Dívida líquida / EBITDA', ebitda_brl: 19700000, debt_brl: 41300000 } });
   expect(await page.locator('#main').innerText()).not.toMatch(RAW);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test('cláusula e operação das etapas vêm do que está registrado; cada conta só oferece o que sabe ler', async ({ page }, info) => {
+  const row = (title, form) => ({ title, ids: [title], form, factor: null }), operation = (name, currency, outstanding) => ({ operation: name, currency, outstanding });
+  const records = { clauses: [row('Dívida líquida / EBITDA', 'denominator_over_ebitda'), row('Cobertura de juros', 'ebitda_over_denominator'), row('Liquidez corrente', null)],
+    operations: [operation('Equipamentos', 'BRL', '8000000.00'), operation('Financiamento em dólar', 'USD', '450000.00'), operation('Linha sem saldo', 'BRL', null)] };
+  const { calls } = await setup(page, { offers: true, records });
+  const at = (tool) => page.locator(`[data-tool="${tool}"]`), options = (tool, label) => at(tool).getByLabel(label).locator('option');
+  await at(OFFERS).getByRole('button', { name: 'Informar parâmetros' }).click();
+  await expect(options(OFFERS, /^Covenant/)).toHaveText(['Escolha', 'Dívida líquida / EBITDA']);
+  // A quitação lê saldo em reais: operação em dólar ou sem saldo não entra na lista.
+  await expect(options(OFFERS, /^Operação quitada/)).toHaveText(['Escolha', 'Equipamentos']);
+  await expect(at(OFFERS)).toContainText('Sem escolha: dívida nova.');
+  expect(calls.asked).toContain(`legal_entity_id=${ENT}`);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/etapa-clausula-${info.project.name}.png`, fullPage: true });
+  await at(OFFERS).getByLabel(/^Covenant/).selectOption('Dívida líquida / EBITDA');
+  await at(OFFERS).getByLabel(/^Operação quitada/).selectOption('Equipamentos');
+  await at(OFFERS).getByLabel('EBITDA declarado').fill('19.700.000,00');
+  await at(OFFERS).getByLabel('Dívida declarada').fill('41.300.000,00');
+  await at(OFFERS).getByRole('button', { name: 'Registrar comparação' }).click();
+  await expect.poll(() => calls.at(-1)?.body).toMatchObject({ tool: OFFERS, args: { settles_operation: 'Equipamentos', covenant_title: 'Dívida líquida / EBITDA', ebitda_brl: 19700000, debt_brl: 41300000 } });
+  // Sem cláusula de cobertura, a etapa diz isso em vez de pedir um nome.
+  records.clauses = records.clauses.filter((clause) => clause.form !== 'ebitda_over_denominator');
+  await at(COVERAGE).getByRole('button', { name: 'Informar parâmetros' }).click();
+  await expect(at(COVERAGE)).toContainText('Nenhum covenant de cobertura de juros ativo nesta empresa nem no nível do grupo.');
+  await expect(at(COVERAGE).getByLabel(/^Covenant/)).toBeDisabled();
+  await expect(options(COVERAGE, /^Operação quitada/)).toHaveText(['Escolha', 'Equipamentos', 'Financiamento em dólar', 'Linha sem saldo']);
+  expect(await page.locator('#main').innerText()).not.toMatch(RAW);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
 });
 
 test('cobertura de juros com as propostas: pede os valores do período e registra a etapa', async ({ page }) => {
