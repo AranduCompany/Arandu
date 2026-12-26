@@ -33,6 +33,8 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
   const callout = (tone, text) => el('p', { class: `callout callout-${tone} compact` }, [icon(tone === 'warning' ? 'alert' : 'info', { size: 14 }), textSpan(text)]);
 
   let painted = null, origin = null, wantsSurvey = false;
+  // Cenário guardado que está sendo refeito, para o novo poder continuar dele. Vale para o mesmo tipo e a mesma entidade.
+  let redoing = null;
   /** Hipóteses de um cenário guardado de volta ao formulário. O que a pessoa já mudou aqui vale mais que o guardado. */
   function restore(controls, typed) {
     const left = new Set(Object.keys(origin.values));
@@ -163,6 +165,8 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
     const name = el('input', { class: 'input', name: 'scenario_title', type: 'text', maxlength: '160', autocomplete: 'off', value: `${prefix ? `${prefix}: ` : ''}${suggestedTitle(kind, calls)}`.slice(0, 160) });
     const slot = el('div', { class: 'saved-new' });
     const requestKey = crypto.randomUUID();
+    const previous = redoing && redoing.kind === kind && redoing.entity === s.entity ? redoing : null;
+    const follow = previous ? el('input', { type: 'checkbox', name: 'scenario_continues' }) : null;
     const save = button('Guardar cenário', { variant: 'secondary', iconName: 'flag', onClick: async () => {
       const title = name.value.trim().replace(/[<>]/g, '');
       if (title.length < 3) { name.setAttribute('aria-invalid', 'true'); name.focus(); return; }
@@ -170,8 +174,15 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
       save.disabled = true;
       const objective = SCENARIO_KINDS[kind]?.objective ?? 'refinancing';
       try {
+        // Continuar encerra o anterior primeiro: o banco só liga um registro novo a um já consolidado.
+        const from = follow?.checked ? previous : null;
+        if (from && from.state !== 'consolidated') {
+          await ctx.send('economic-investigations/transition', { organization_id: ctx.organization.id, investigation_id: from.id, version: from.version, action: 'consolidate' });
+          from.state = 'consolidated';
+        }
         const { investigation } = await ctx.send('economic-investigations/create', { organization_id: ctx.organization.id, legal_entity_id: s.entity, objective_kind: objective,
-          title, as_of: s.asOf, premises: s.declared, request_key: requestKey });
+          title, as_of: s.asOf, premises: s.declared, request_key: requestKey, ...(from ? { supersedes_id: from.id } : {}) });
+        if (from) redoing = null;
         const open = linkButton('Abrir a investigação', investigationHref({ id: investigation.id, legal_entity_id: s.entity }), { variant: 'ghost' });
         const compare = openSaved ? button('Ver cenários guardados', { variant: 'secondary', onClick: openSaved }) : null;
         const done = (tone, text) => { slot.replaceChildren(callout(tone, text), el('div', { class: 'form-actions' }, [compare, open].filter(Boolean))); onSaved?.(); };
@@ -182,7 +193,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
             stored += 1;
             version = step.version ?? version;
           }
-          done('info', `Cenário guardado como “${title}”. O servidor refez o cálculo e abriu uma investigação com ele.`);
+          done('info', `Cenário guardado como “${title}”. O servidor refez o cálculo e abriu uma investigação com ele.${from ? ` “${from.title}” foi consolidado e continua na lista.` : ''}`);
         } catch (error) {
           // A investigação existe, mas incompleta: dizer isso, em vez de tratar como guardada.
           done('warning', stored ? `A investigação foi criada com ${stored} de ${calls.length} cálculos. Abra e execute os que faltam.`
@@ -192,6 +203,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
       } catch (error) { toastError(error); save.disabled = false; }
     } });
     slot.append(field({ label: 'Nome do cenário', control: name, hint: 'Guardar cria uma investigação e permite comparar com outros cenários.' }), save);
+    if (follow) slot.append(el('label', { class: 'check' }, [follow, textSpan(`Continua “${previous.title}”, que é consolidado e deixa de pedir revisão.`)]));
     return slot;
   }
 
@@ -224,6 +236,8 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
       kindSelect.value = kind;
       paintForm();
     },
+    /** O cenário guardado que a pessoa reabriu, em qualquer aba: guardar de novo pode continuar dele. */
+    redo(saved) { redoing = saved.continued_by ? null : { id: saved.id, title: saved.title, version: saved.version, state: saved.state, kind: saved.form.kind, entity: saved.entity }; },
     /** Cenário guardado de volta ao formulário, com as mesmas hipóteses. */
     reopen(saved) {
       if (!saved.form || !isScenarioKind(saved.form.kind)) return;

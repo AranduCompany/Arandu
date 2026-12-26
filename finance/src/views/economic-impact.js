@@ -266,6 +266,7 @@ export async function economicImpact(ctx) {
   const OWN_TAB = { alternatives: ['alternativas', alternatives], liquidity: ['liquidez', liquidity] };
   const reopenSaved = (item) => {
     const [tab, panel] = OWN_TAB[item.form.kind] ?? ['fatores', factorsPanel];
+    factorsPanel.redo({ ...item, entity: entitySelect.value });
     // As premissas guardadas entram antes de a aba abrir: ela não calcula o plano vazio antes do guardado.
     if (tab === 'liquidez') panel.reopen(item);
     workbench.select(tab);

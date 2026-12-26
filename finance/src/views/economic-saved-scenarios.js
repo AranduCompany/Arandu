@@ -68,6 +68,7 @@ export function savedScenariosPanel(ctx, { entity, reopen, start }) {
           el('label', { class: 'saved-title', for: `saved-${item.id}`, text: item.title }),
           el('p', { class: 'muted small', text: [item.kind_label, `corte em ${formatDate(item.as_of)}`, item.saved_at ? `calculado em ${formatDate(item.saved_at)}` : null].filter(Boolean).join(' · ') }),
           hypotheses(item),
+          item.continued_by ? el('p', { class: 'muted small', text: `Continuado em “${item.continued_by.title}”.` }) : null,
           item.not_calculated.length ? el('p', { class: 'muted small', text: `Sem resultado: ${item.not_calculated.join(', ')}.` }) : null,
           since.get(item.id)
         ].filter(Boolean)),

@@ -1192,3 +1192,36 @@ test('Central: quem não é administrador recebe um próximo passo que consegue 
   await expect(first.locator('summary')).toContainText('3 de 4 passos comprovados');
   await expect(first.locator('summary')).toContainText('O que falta depende de outra pessoa.');
 });
+
+// ARA-58/ARA-51: cenário guardado não é pendência. Volta à fila quando os registros mudam, com a ida para refazer.
+test('Central: cenário guardado só entra na fila quando os registros mudaram, e leva ao cálculo',async({page},info)=>{
+  await setup(page,{structure:debtStructure()});
+  const id=n=>`00000000-0000-4000-8000-0000000000b${n}`;
+  const row=(n,title,group)=>({id:id(n),title,objective_kind:'debt_service',state:'open',as_of:'2026-12-14',updated_at:'2026-12-14T10:00:00Z',progress:{group,title:group==='saved'?'Cenário guardado':'Falta o plano',text:'Calculado com corte em 14 de dez de 2026.',tone:'neutral',mission:null}});
+  let investigations=[row(1,'Compromissos do trimestre','act')],changes=[],status=200,asked=0;
+  await page.route('**/api/finance/economic-investigations?*',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,objective_kinds:[],investigations})}));
+  await page.route('**/api/finance/economic-scenarios/saved-changes?*',route=>{asked+=1;return route.fulfill({status,contentType:'application/json',body:JSON.stringify(status===200?{ok:true,until:'2026-12-15T12:00:00Z',changes}:{ok:false,error:'Fonte indisponível. Tente novamente.'})});});
+  const change=(n,operations=[])=>({id:id(n),since:'2026-12-14T10:00:00.000Z',reopens:true,unread:[],operations,covenants:[]});
+  await open(page);
+  const queue=page.getByTestId('center-item');
+  await expect(queue.filter({hasText:'Compromissos do trimestre'})).toBeVisible();
+  expect(asked).toBe(0);
+  investigations=[row(2,'Caixa com entrada em março','saved'),row(3,'Dólar a R$ 6,20','saved')];
+  changes=[change(2),change(3,[{facility_id:OPERATION,name:'Capital de giro',lines:['Saldo de R$ 2.000.000,00 para R$ 1.800.000,00.']}])];
+  await page.reload();
+  const item=queue.filter({hasText:'Dólar a R$ 6,20'});
+  await expect(item).toContainText('Registros mudaram');
+  await expect(item).toContainText('1 operação mudou desde este cenário. O resultado pode ou não mudar.');
+  await expect(queue.filter({hasText:'Caixa com entrada em março'})).toHaveCount(0);
+  await expect(item.getByRole('link',{name:'Calcular de novo: Dólar a R$ 6,20'})).toHaveAttribute('href',`/finance/economic-impact.html?entidade=${ENT}&reabrir=${id(3)}`);
+  if(process.env.SHOTS)await item.screenshot({path:`${process.env.SHOTS}/central-cenario-${info.project.name}.png`});
+  await item.getByRole('button',{name:'Dólar a R$ 6,20'}).click();
+  const panel=page.getByRole('dialog');
+  await expect(panel).toContainText('Capital de giro: Saldo de R$ 2.000.000,00 para R$ 1.800.000,00.');
+  await expect(panel.getByRole('link',{name:'Investigação'})).toBeVisible();
+  // Conferência que falhou é dita: não vira pendência nem silêncio.
+  status=502;
+  await page.reload();
+  await expect(page.locator('#main')).toContainText('Não foi possível conferir se os registros mudaram desde os cenários guardados.');
+  await expect(item).toHaveCount(0);
+});

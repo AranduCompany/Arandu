@@ -239,6 +239,13 @@ troca só é feita se a estrutura de hoje, refeita pela comparação, for igual 
 isso a conta é recusada. O que a operação ainda paga depois do período aparece ao lado do saldo, porque alongar alivia o
 período e pode aumentar o que falta. O estudo não se combina com `funding` nem com `line_loss`: é uma pergunta por vez.
 
+Em Alternativas, `covenant` (`lib/finance/structure-covenant.mjs`, `structure-covenant-v1`) mostra o índice de uma cláusula com cada
+estrutura. A cláusula vem do registro; EBITDA, dívida ou despesa, e o período, são os que a pessoa informa. Na dívida bruta só a
+amortização muda o índice. Na dívida líquida, amortizar com o caixa não muda nada e o custo da mudança aumenta a dívida. Na
+cobertura de juros, a despesa informada troca os juros da operação no período pelos de cada estrutura; pagamento único e
+prefixada com parcelas espaçadas contam os juros corridos, mesmo sem pagamento no período. Operação em IPCA não tem conta de
+cobertura, e dívida de curto prazo não é lida. Quando a dívida bruta passa do limite, a tela diz quanto ela precisa cair.
+
 O estresse (`lib/finance/liquidity-stress.mjs`) junta `cdi_shock_pp` e `inflow_drop_pct`, a queda da entrada mensal que a
 pessoa escreve, igual em todos os meses. Os dois valem ao mesmo tempo no plano, na perda de instituição, em cada proposta e
 na proposta no lugar da instituição; proposta em CDI também sente o choque. Se o choque não pode ser aplicado, a queda das
@@ -314,6 +321,11 @@ comparação é a mesma do Digital Twin (`twin-changes-v1`), com uma leitura só
 
 Nada é recalculado, e a tela não afirma que o resultado mudou: isso só se sabe reabrindo. Taxas de mercado e propostas
 recebidas não entram na conferência, e a tela diz isso. Fonte não lida aparece como não conferida, nunca como "sem mudança".
+
+Uma investigação só com cálculos de cenário, sem plano, é um **cenário guardado**: tem situação própria na trilha e na lista, e
+não aparece como falta de plano. Na Central ela só entra na fila quando a conferência acha registro mudado, com a ida para
+calcular de novo. Conferência que falhou é dita, sem criar pendência. Ao guardar o cenário refeito, a pessoa pode marcar que ele
+continua do anterior: o anterior é consolidado antes (o banco só liga a um registro consolidado) e o novo leva `supersedes_id`.
 
 O mesmo aviso acompanha os planos de caixa guardados na solicitação e no pedido de aprovação (`economic-scenarios/cash-plans`),
 com o estresse e a folga das entradas gravados no plano. Se a conferência falha, o plano continua legível e a tela diz isso.
