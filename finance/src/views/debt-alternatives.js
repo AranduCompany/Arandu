@@ -1,12 +1,14 @@
 // Alternativas de estrutura na página Cenários (ARA-51): uma operação em reais registrada (CDI, IPCA ou prefixada), a estrutura de hoje e até três
 // mudanças informadas pela pessoa (amortizar, prazo, sistema, taxa). O servidor calcula tudo com o mesmo motor; a tela só
 // mostra lado a lado, sem ordenar, sem nota e sem indicar instituição. Calcular não grava.
-import { el, icon, formatDate, moneyIn, plural, textSpan } from '../core.js';
+import { el, icon, formatDate, moneyIn, plural, textSpan, todayIso } from '../core.js';
 import { button, emptyState, errorState, field, linkButton, loading, mutedText, onSubmit } from '../ui.js';
 import { basisTag, renderBlock } from './economic-blocks.js';
+import { covenantFields } from './structure-covenant.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { STRUCTURE_SYSTEMS, alternativeName, alternativeRequestHref, alternativeRows, alternativesBlocks, alternativesBoundary, alternativesFromForm, changeTexts, formFromAlternatives, indexText, rateText, signedBrl,
   systemText } from '../../../lib/finance/debt-alternatives-copy.mjs';
+import { covenantBlocks } from '../../../lib/finance/structure-covenant.mjs';
 import { FIXED_BASIS_OPTIONS } from '../../../lib/finance/fixed-rate-interest.mjs';
 import { operationActionHref } from '../../../lib/finance/intent-actions.mjs';
 
@@ -42,6 +44,7 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
   const listSlot = el('div', { class: 'stack' });
   const out = el('div', { class: 'stack', 'aria-live': 'polite', 'data-testid': 'alternatives-result' });
   let list = null, listKey = null, reading = 0, turn = 0, wanted = null, preferred = null, form = null, formIndex = null, note = null;
+  const covenant = covenantFields();
 
   const query = (s) => new URLSearchParams({ organization_id: ctx.organization.id, legal_entity_id: s.entity, as_of: s.asOf });
   const chosen = () => list?.operations.find((row) => row.facility_id === select.value) ?? null;
@@ -105,12 +108,12 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
       el('details', { class: 'eco-details', ...(values[own.level] || values.discount_rate_pct_year ? { open: '' } : {}) }, [el('summary', { text: own.summary }), el('div', { class: 'impact-form-grid' }, [
         level ? field({ label: own.label, control: level, hint: own.hint }) : null,
         field({ label: 'Taxa de desconto (% a.a.)', control: discount, hint: 'Só para trazer os pagamentos a valor de hoje. É uma escolha sua.' })].filter(Boolean))]),
-      message, el('div', { class: 'form-actions' }, [button('Comparar com hoje', { variant: 'primary', type: 'submit', iconName: 'arrowRight' })])
+      covenant.node, message, el('div', { class: 'form-actions' }, [button('Comparar com hoje', { variant: 'primary', type: 'submit', iconName: 'arrowRight' })])
     ].filter(Boolean));
     onSubmit(node, async (event) => {
       event.preventDefault();
       const s = scope(), operation = chosen();
-      const built = alternativesFromForm({ rows: cards.map((card) => card.read()), ...(level ? { [own.level]: level.value } : { fixed_rate_basis: basis.value }), discount_rate_pct_year: discount.value });
+      const built = alternativesFromForm({ rows: cards.map((card) => card.read()), ...(level ? { [own.level]: level.value } : { fixed_rate_basis: basis.value }), discount_rate_pct_year: discount.value, covenant: covenant.read() });
       const errors = [...(s.ok ? [] : s.errors), ...(built.errors ?? [])];
       message.replaceChildren(...errors.map((text) => el('li', { text })));
       message.hidden = !errors.length;
@@ -168,7 +171,7 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
     const requests = canWrite() && ctx.can('create_rfq') ? data.alternatives.filter((row) => Number(row.balance_after_brl) > 0) : [];
     return [
       mutedText(`${entityLabel(s.entity)} · ${data.operation.name} · corte em ${formatDate(result.as_of)} · ${indexText(data)} · nada foi gravado`),
-      board(data), chart ? renderBlock(chart) : null, callout('info', alternativesBoundary(data)),
+      board(data), ...limitBlocks(data.covenant), chart ? renderBlock(chart) : null, callout('info', alternativesBoundary(data)),
       el('section', { class: 'alt-next' }, [el('h4', { text: 'O que isso faz com o caixa' }),
         mutedText(`Leva ${data.alternatives.length === 1 ? 'esta estrutura' : 'estas estruturas'} para o plano de liquidez, mês a mês, ao lado da dívida de hoje.${args.cdi_pct || args.ipca_pct ? ' O plano usa o índice de hoje para toda a dívida, não o que você informou aqui.' : ''}`),
         el('div', { class: 'form-actions' }, [button('Ver no plano de caixa', { variant: 'secondary', iconName: 'arrowRight', onClick: () => toCash({ facility_id: args.facility_id, operation: data.operation.name, alternatives: args.alternatives, ...(args.fixed_rate_basis ? { fixed_rate_basis: args.fixed_rate_basis } : {}) }) })])]),
@@ -178,6 +181,9 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
         el('div', { class: 'form-actions' }, requests.map((row) => linkButton(requests.length === 1 ? 'Preparar solicitação' : `Solicitar: ${row.label}`, alternativeRequestHref(data.operation, row), { variant: 'secondary', iconName: 'file' })))]) : null
     ].filter(Boolean);
   }
+
+  /** O covenant ao lado do quadro; sem conta, o motivo no lugar dela. */
+  const limitBlocks = (limit) => (!limit ? [] : limit.ok ? covenantBlocks(limit, 'compare_debt_alternatives').map(renderBlock) : [callout('warning', `${limit.title}: ${limit.text}`)]);
 
   const on = (iso) => (iso ? formatDate(iso) : null);
   function cell(row, i) {
@@ -225,6 +231,7 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
       const answer = await ctx.api(`economic-scenarios/operations?${query(s)}`);
       if (mine !== reading) return;
       list = answer;
+      covenant.load(answer.covenants, { past: s.asOf < todayIso() });
       if (!answer.operations.length) {
         listSlot.replaceChildren(emptyState({ title: 'Nenhuma operação em CDI, IPCA ou prefixada nesta entidade', iconName: 'layers', compact: true,
           text: answer.other_indexers ? `${answer.other_indexers === 1 ? 'A única operação ativa usa' : `As ${answer.other_indexers} operações ativas usam`} outro indexador ou outra moeda. Para comparar condições que você informar, use “Condições de crédito” em Vários fatores.`
@@ -257,6 +264,8 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
     /** Cenário guardado de volta ao formulário, com as mesmas hipóteses. */
     async reopen(saved, message = `Hipóteses de “${saved.title}”, calculadas com corte em ${formatDate(saved.as_of)}. Compare para usar os registros da data de corte acima.`) {
       const values = saved.form.values;
+      // Estruturas que voltam do plano de caixa não trazem covenant: o que está preenchido continua.
+      if (saved.id) covenant.fill(values.covenant);
       // Só a operação diz o índice; antes de lê-la, valem os campos que o cenário guardado usa.
       setForm(values.fixed_rate_basis ? 'pre' : values.ipca_pct || values.rows?.some((row) => row.rate_kind === 'real') ? 'ipca' : 'cdi', values);
       note = message;

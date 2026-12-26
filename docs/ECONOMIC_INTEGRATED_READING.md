@@ -239,6 +239,13 @@ troca só é feita se a estrutura de hoje, refeita pela comparação, for igual 
 isso a conta é recusada. O que a operação ainda paga depois do período aparece ao lado do saldo, porque alongar alivia o
 período e pode aumentar o que falta. O estudo não se combina com `funding` nem com `line_loss`: é uma pergunta por vez.
 
+Em Alternativas, `covenant` (`lib/finance/structure-covenant.mjs`, `structure-covenant-v1`) mostra o índice de uma cláusula com cada
+estrutura. A cláusula vem do registro; EBITDA, dívida ou despesa, e o período, são os que a pessoa informa. Na dívida bruta só a
+amortização muda o índice. Na dívida líquida, amortizar com o caixa não muda nada e o custo da mudança aumenta a dívida. Na
+cobertura de juros, a despesa informada troca os juros da operação no período pelos de cada estrutura; pagamento único e
+prefixada com parcelas espaçadas contam os juros corridos, mesmo sem pagamento no período. Operação em IPCA não tem conta de
+cobertura, e dívida de curto prazo não é lida. Quando a dívida bruta passa do limite, a tela diz quanto ela precisa cair.
+
 O estresse (`lib/finance/liquidity-stress.mjs`) junta `cdi_shock_pp` e `inflow_drop_pct`, a queda da entrada mensal que a
 pessoa escreve, igual em todos os meses. Os dois valem ao mesmo tempo no plano, na perda de instituição, em cada proposta e
 na proposta no lugar da instituição; proposta em CDI também sente o choque. Se o choque não pode ser aplicado, a queda das

@@ -8,6 +8,7 @@ import { droppedInflow } from '../../lib/finance/liquidity-stress.mjs';
 import {fixedRateChannel} from '../../lib/finance/fixed-rate-interest.mjs';
 import {liquidityPlan} from '../../lib/finance/liquidity-plan.mjs';
 import {structurePlans} from '../../lib/finance/structure-cash.mjs';
+import {limitText,structureClause,structureCovenant} from '../../lib/finance/structure-covenant.mjs';
 import {monthDues} from '../../lib/finance/liquidity-month-dues.mjs';
 import {lineLossPlans} from '../../lib/finance/line-loss.mjs';
 import {proposalPlans} from '../../lib/api/domains/finance-proposal-cash.mjs';
@@ -1422,12 +1423,12 @@ const ipcaRow={facility_id:FAC_IPCA,indexer:'ipca',name:'Debênture IPCA',maturi
 const FAC_FIXED='00000000-0000-4000-8000-0000000000f8';
 const fixedFlows=Array.from({length:18},(_,i)=>({due_on:new Date(Date.UTC(2026,6+i,20)).toISOString().slice(0,10),principal_cents:4000000}));
 const fixedRow={facility_id:FAC_FIXED,indexer:'pre',name:'Financiamento da frota',maturity_on:'2027-12-20',currency:'BRL',outstanding:'720000.00',balance_as_of:'2026-06-30',status:'available',structure:{term_months:18,system:'sac',rate:{kind:'fixed',annual_pct:'16.5'}}};
-async function alternativesSetup(page,{operations=operationRows,other_indexers=2,saved=[]}={}){
+async function alternativesSetup(page,{operations=operationRows,other_indexers=2,saved=[],covenants=[]}={}){
   const calls=await factorSetup(page,{answer:combinedAnswer});
   await page.route(/\/api\/finance\/economic-scenarios\/(operations|alternatives|saved)/,async route=>{
     const request=route.request();const path=new URL(request.url()).pathname.replace('/api/finance/','');
     let body;
-    if(path.endsWith('operations'))body={as_of:'2026-06-30',operations,truncated:false,other_indexers};
+    if(path.endsWith('operations'))body={as_of:'2026-06-30',operations,truncated:false,other_indexers,covenants};
     else if(path.endsWith('saved'))body={truncated:false,saved};
     else if(path.endsWith('saved-changes'))body={until:'2026-06-30T15:00:00Z',changes:saved.map(({id})=>({id,since:'2026-05-29T12:00:00.000Z',unread:[],operations:[],covenants:[]}))};
     else{
@@ -1444,8 +1445,9 @@ async function alternativesSetup(page,{operations=operationRows,other_indexers=2
           ipca:{annual_pct:args.ipca_pct??'4.9',basis:args.ipca_pct?'declared':'observed',from:args.ipca_pct?null:'2025-06',through:args.ipca_pct?null:'2026-05',published_through,index_read:true},schedule_basis:'contract',...values}})});
         return;
       }
-      const out=projectDebtAlternatives({exposure:exposureOf(args.facility_id,'2000000.00'),premises:schedule,asOf:'2026-06-30',annualDiPct:args.cdi_pct??'14.15',alternatives:args.alternatives,discountPct:args.discount_rate_pct_year});
+      const out=projectDebtAlternatives({exposure:exposureOf(args.facility_id,'2000000.00'),premises:schedule,asOf:'2026-06-30',annualDiPct:args.cdi_pct??'14.15',alternatives:args.alternatives,discountPct:args.discount_rate_pct_year,...(args.covenant?.period_months?{interestMonths:args.covenant.period_months}:{})});
       const {ok,...values}=out;
+      if(ok&&args.covenant)values.covenant=structureCovenant({facts:LIMITS[args.covenant.covenant_title],title:args.covenant.covenant_title,values:args.covenant,study:out});
       body=ok?{status:'calculated',as_of:'2026-06-30',data:{operation:{facility_id:args.facility_id,name:'Capital de giro CDI'},cdi:{annual_pct:args.cdi_pct??'14.15',basis:args.cdi_pct?'declared':'observed',window_to:'2026-06-29'},schedule_basis:'contract',...values}}
         :{status:'not_calculated',reason:out.reason,reason_text:'O cálculo não aceita esta combinação de valores.',data:null};
     }
@@ -1516,6 +1518,47 @@ test('alternativas: compara amortizar e alongar contra a estrutura de hoje, guar
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
 });
 
+// ARA-51: cada estrutura contra um covenant. Cláusulas SINTÉTICAS; o índice sai do mesmo módulo do servidor.
+const LIMITS={'Alavancagem máxima':{metric:'Dívida bruta / EBITDA',operator:'le',threshold:'3.0000',unit:'ratio'},'Cobertura de juros':{metric:'EBITDA / despesa financeira',operator:'ge',threshold:'2.0000',unit:'ratio'}};
+const limitRows=Object.entries(LIMITS).map(([title,facts])=>({title,kind:structureClause(facts,title).kind,name:structureClause(facts,title).name,limit:limitText(facts)}));
+test('alternativas contra o covenant: os valores são da pessoa, o índice aparece com cada estrutura e o guardado volta inteiro',async({page},info)=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  const covenant={covenant_title:'Cobertura de juros',ebitda_brl:1500000,interest_expense_brl:800000,period_months:12};
+  const saved=[describeSaved({id:savedId(5),title:'Alongar e a cobertura',state:'open',as_of:'2026-05-29'},[{seq:1,tool:'compare_debt_alternatives',status:'ok',executed_at:'2026-05-29T12:00:00Z',args:{facility_id:FAC,alternatives:[{label:'Mais prazo',term_months:60,cost_brl:0}],covenant},result:{data:{}}}])];
+  const calls=await alternativesSetup(page,{covenants:limitRows,saved});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&operacao=${FAC}`);
+  const panel=page.getByRole('tabpanel',{name:'Alternativas'}),result=page.getByTestId('alternatives-result');
+  const first=panel.getByRole('group',{name:'Alternativa 1'});
+  await first.getByLabel('Amortizar agora (R$)').fill('600.000,00');await first.getByLabel(/Custo da mudança/).fill('0');
+  await panel.getByText('Covenant (opcional)').click();
+  await panel.getByLabel('Cláusula').selectOption('Alavancagem máxima');
+  await panel.getByRole('button',{name:'Comparar com hoje'}).click();
+  await expect(panel.getByRole('alert')).toHaveText('Covenant: informe o EBITDA, acima de zero.Covenant: informe a dívida bruta. Se não houver, escreva 0.');
+  await panel.getByLabel('EBITDA (R$)').fill('2.000.000,00');await panel.getByLabel('Dívida bruta hoje (R$)').fill('6.400.000,00');await panel.getByLabel('Queda do EBITDA (%)').fill('10');
+  await panel.getByRole('button',{name:'Comparar com hoje'}).click();
+  const table=result.getByRole('table',{name:'Alavancagem máxima, limite ≤ 3x'});
+  await expect(table.getByRole('row',{name:/^Hoje/})).toContainText(/3,2x, acima do limite em R\$\s400\.000,00/);
+  await expect(table.getByRole('row',{name:/^Amortizar/})).toContainText(/2,9x, folga de R\$\s200\.000,00/);
+  await expect(table.getByRole('row',{name:/^Amortizar/})).toContainText(/3,22x, acima do limite em R\$\s400\.000,00/);
+  await expect(result).toContainText(/Para chegar ao limite, a dívida bruta precisa cair R\$\s400\.000,00\. Não confirma conformidade nem prevê EBITDA\./);
+  expect(calls.at(-1).body.args.covenant).toEqual({covenant_title:'Alavancagem máxima',ebitda_brl:2000000,debt_brl:6400000,ebitda_drop_pct:10});
+  expect(await result.innerText()).not.toMatch(/undefined|null|NaN\b|recomendamos/);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
+  if(process.env.SHOTS)await panel.screenshot({path:`${process.env.SHOTS}/covenant-estrutura-${info.project.name}.png`});
+  // Outra cláusula, outra natureza: os valores são pedidos de novo.
+  await panel.getByLabel('Cláusula').selectOption('Cobertura de juros');
+  await expect(panel.getByLabel('EBITDA do período (R$)')).toHaveValue('');
+  await expect(panel.getByLabel('Despesa financeira do período (R$)')).toHaveValue('');
+  // Cenário guardado: a cláusula, os valores e o período voltam, e o cálculo usa os mesmos.
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&reabrir=${savedId(5)}`);
+  await expect(panel.getByLabel('Cláusula')).toHaveValue('Cobertura de juros');
+  await expect(panel.getByLabel('Despesa financeira do período (R$)')).toHaveValue('800.000,00');
+  await panel.getByRole('button',{name:'Comparar com hoje'}).click();
+  await expect(result.getByRole('table',{name:'Cobertura de juros, mínimo ≥ 2x'}).getByRole('row',{name:/^Mais prazo/})).toContainText(/abaixo do mínimo: R\$\s[\d.,]+ de despesa a mais do que ele permite/);
+  await expect(result).toContainText('em 12 meses, informados por você. Troca, nessa despesa, os juros desta operação até 10/06/2027 pelos de cada estrutura.');
+  expect(calls.at(-1).body.args.covenant).toEqual(covenant);
+});
+
 // ARA-51: a estrutura estudada dentro do plano de caixa. Estruturas, parcelas e saldo saem dos mesmos módulos do servidor.
 function structureAnswer({args},query){
   const asOf=query.get('as_of'),study=args.restructure,annualDiPct='14.15';
@@ -1579,6 +1622,9 @@ test('estrutura no plano de caixa: vai de Alternativas, diz se o mês apertado s
   expect(text).not.toMatch(UUID);expect(text).not.toMatch(/undefined|null|NaN\b|melhor|recomendamos/);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
   if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/estrutura-caixa-${info.project.name}.png`});
+  // O próximo passo leva o saldo e o prazo da estrutura à solicitação, nunca a taxa testada.
+  await expect(out.getByRole('link',{name:'Solicitar: 60 meses'})).toHaveAttribute('href',new RegExp(`new-rfq\\.html\\?refinance=${FAC}&valor=2000000\\.00&prazo=60`));
+  await expect(out.getByRole('link',{name:'Solicitar: Amortizar'})).toHaveAttribute('href',/valor=1400000\.00&prazo=24/);
   // Guardar leva a estrutura junto, com o nome dela.
   await expect(out.getByLabel('Nome do cenário')).toHaveValue(/^12 meses, estruturas “60 meses” ou “Amortizar”, caixa de/);
   // De volta a Alternativas com o que está no plano, e de novo ao plano com o caixa ainda preenchido.
