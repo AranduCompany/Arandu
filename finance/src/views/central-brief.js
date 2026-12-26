@@ -6,6 +6,7 @@ import { linkButton, mutedText, skeleton } from '../ui.js';
 import { CHANGE_DAYS, CHANGE_NATURE, COMMITMENT_DAYS, cdiRows, changesSince, debtSnapshot, recentChanges, upcomingCommitments } from '../../../lib/finance/central-brief.mjs';
 import { materialEventSummary } from '../../../lib/finance/material-event-summary.mjs';
 import { openOperation } from './context-panel.js';
+import { groupLevelNote } from './shared/group-level.js';
 
 const SHOWN = 5;
 const small = (text) => mutedText(text, 'span');
@@ -120,7 +121,7 @@ function exposureBlock(ctx, brief, entity) {
     c.top_institution ? el('p', { class: 'exposure-note' }, [small(c.institutions > 1 ? 'Maior instituição: ' : 'Única instituição: '), textSpan(c.top_institution.label), c.institutions > 1 ? small(` · ${share(c.top_institution.share_bps)}`) : null].filter(Boolean)) : null
   ].filter(Boolean));
   return fold('Onde a dívida pesa', 'exposicao', [
-    !debt ? mutedText('A estrutura da dívida não pôde ser lida agora.') : debt.currencies.length ? null : mutedText('Nenhuma operação com saldo registrado.'), ...(debt?.currencies ?? []).map(currency),
+    !debt ? mutedText('A estrutura da dívida não pôde ser lida agora.') : debt.currencies.length ? null : mutedText('Nenhuma operação com saldo registrado.'), ...(debt?.currencies ?? []).map(currency), groupLevelNote(ctx, debt),
     linkButton('Ver estrutura', ctx.href(`/finance/twin.html?entidade=${encodeURIComponent(entity)}#estrutura`), { size: 'sm', variant: 'ghost' })
   ]);
 }

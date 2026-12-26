@@ -1174,6 +1174,17 @@ test('Central: o que mudou separa dívida nova de dado novo e abre a comparaçã
   expect(await rail.innerText()).not.toMatch(/\d{4}-\d{2}-\d{2}/);
 });
 
+// ARA-44: a dívida sem empresa não está em nenhuma Central; a coluna diz que existe, sem somar.
+test('Central: dívida no nível do grupo aparece como aviso, fora do total da empresa',async({page,isMobile})=>{
+  await setup(page,{structure:debtStructure({group_level:{operations:2,without_balance:1,totals:[{currency:'BRL',outstanding:'6000000.00'}]}})});
+  await open(page);
+  const rail=page.getByTestId('rail-exposicao');
+  if(isMobile)await rail.locator('summary').click();
+  await expect(rail).toContainText('R$ 9.000.000,00');
+  await expect(rail.getByTestId('group-level-debt')).toContainText(/2 operações no nível do grupo, sem uma empresa específica, ficam fora desta leitura: R\$\s6\.000\.000,00 de saldo; 1 sem saldo registrado\./);
+  await expect(rail.getByRole('link',{name:'Ver o grupo'})).toHaveAttribute('href',/twin\.html\?entidade=grupo#estrutura$/);
+});
+
 // ARA-58: a pessoa escolhe a ordem. Valor só se compara dentro de um bloco de mesma natureza e moeda.
 test('Central: fila por valor e por prazo separa o que não se compara e diz o que falta',async({page})=>{
   const base=debtStructure(),gap=(facility_id,operation)=>({facility_id,operation,reason:'nenhum contrato vinculado'}),FROTA='00000000-0000-4000-8000-0000000000f9',DOLAR='00000000-0000-4000-8000-0000000000fa';

@@ -6,6 +6,7 @@ import { covenantPanel } from '../../lib/finance/covenant-panel.mjs';
 import { guaranteePanel } from '../../lib/finance/debt-guarantees.mjs';
 import { buildRecordAgreement } from '../../lib/finance/record-agreement.mjs';
 import { realizedPaymentsAnalysis } from '../../lib/finance/realized-payments.mjs';
+import { groupLevelDebt } from '../../lib/finance/group-level-debt.mjs';
 
 // Arquitetura de informação da convergência B+ (docs/ARANDU_PRODUCT_CONVERGENCE.md §3):
 // seis áreas do ciclo econômico, procurement numa área secundária recolhida, deep links
@@ -197,6 +198,30 @@ const noInternals = (text) => {
   expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}/);
   expect(text).not.toMatch(/candidate_incomplete|calculable_di_252|balance_known_at_cutoff|final_maturity|schedule_remainder|outside_limit|floating|undefined|null|NaN/);
 };
+
+// Operação sem empresa não entra na conta de nenhuma: quem lê empresa por empresa precisa saber que ela existe.
+test('Visão do Twin de uma empresa: a dívida no nível do grupo é dita à parte e o caminho leva ao grupo', async ({ page }) => {
+  await setup(page);
+  const above = groupLevelDebt([{ status: 'active', currency: 'BRL', balance: { outstanding: '6000000.00' } }]);
+  await page.route('**/api/finance/economic-twin/structure?**', (route) => {
+    const entity = new URL(route.request().url()).searchParams.get('legal_entity_id'), body = structureOf(entity);
+    if (entity) body.structure.group_level = above;
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, ...body }) });
+  });
+  await page.goto('/finance/twin.html');
+  const note = page.getByTestId('group-level-debt'), scope = page.getByLabel('Entidade', { exact: true });
+  await expect(page.getByTestId('twin-currency')).toBeVisible();
+  await expect(note).toHaveCount(0);
+  await scope.selectOption(ENT);
+  await expect(note).toContainText(/1 operação no nível do grupo, sem uma empresa específica, fica fora desta leitura: R\$\s6\.000\.000,00 de saldo\./);
+  // O total da empresa segue sendo só o dela.
+  await expect(page.getByTestId('twin-currency')).toContainText('R$ 3.500.000,00');
+  // A empresa escolhida fica lembrada, e mesmo assim o link abre o grupo.
+  await note.getByRole('link', { name: 'Ver o grupo' }).click();
+  await expect(scope).toHaveValue('grupo');
+  await expect(page.getByTestId('twin-currency')).toContainText('R$ 4.000.000,00');
+  await expect(note).toHaveCount(0);
+});
 
 test('Visão do Twin: grupo → participação → operação, com saldo ausente fora do total', async ({ page }) => {
   const seen = await setup(page);

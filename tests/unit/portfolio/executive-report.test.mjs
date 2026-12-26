@@ -116,6 +116,14 @@ test('base vazia diz que está vazia', () => {
   assert.equal(section(report, 'custos').metrics, undefined);
 });
 
+test('dívida de uma empresa: a que está no nível do grupo é dita, com ou sem operação própria', () => {
+  const group_level = { operations: 1, without_balance: 0, totals: [{ currency: 'BRL', outstanding: '6000000.00' }] };
+  const note = /1 operação no nível do grupo, sem uma empresa específica, fica fora desta leitura: R\$ 6\.000\.000,00 de saldo\./;
+  assert.match(text(section(buildExecutiveReport({ ...empty, structure: { ...structure, group_level } }), 'divida')), note);
+  assert.match(section(buildExecutiveReport({ ...empty, structure: { ...empty.structure, group_level } }), 'divida').text, note);
+  assert.doesNotMatch(JSON.stringify(section(buildExecutiveReport({ ...empty, structure }), 'divida')), /nível do grupo/);
+});
+
 test('dívida: moedas separadas, operação sem saldo fora do total e fatia única em frase', () => {
   const debt = section(buildExecutiveReport({ ...empty, structure }), 'divida');
   assert.deepEqual(debt.metrics[0].items.map((row) => row.label), ['Saldo em BRL', 'Saldo em USD']);

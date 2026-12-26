@@ -51,6 +51,18 @@ test('grupo: soma as entidades visíveis e a operação sem entidade aparece no 
   assert.ok(out.structure.limitations.some((l) => /Não é consolidação contábil/.test(l)));
 });
 
+test('entidade: a dívida no nível do grupo é dita à parte, no mesmo corte, e não entra em nenhum total', async () => {
+  const before = await call({ legal_entity_id: h.ENT });
+  assert.equal(before.structure.group_level, null, 'sem operação do grupo não há aviso');
+  h.state.facilities[2].legal_entity_id = null;
+  const out = await call({ legal_entity_id: h.ENT });
+  assert.deepEqual(out.structure.group_level, { operations: 1, without_balance: 0, totals: [{ currency: 'BRL', outstanding: '500000.00' }] });
+  assert.equal(out.structure.by_currency[0].outstanding, '3500000.00');
+  assert.ok(out.structure.operations.every((o) => o.entity !== 'Nível de grupo'));
+  // Na visão do grupo ela já está dentro: não há aviso.
+  assert.equal((await call()).structure.group_level, null);
+});
+
 test('falha de uma seção não apaga as outras nem vira vazio', async () => {
   h.state.failTable = 'fin_obligation_monitor';
   const out = await call({ legal_entity_id: h.ENT });
