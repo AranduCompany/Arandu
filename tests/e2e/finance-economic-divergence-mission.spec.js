@@ -181,8 +181,12 @@ test('memória: consulta não grava; registrar é explícito, deduplica a leitur
   await expect(section()).toContainText('Esta releitura é uma consulta temporária');
   await expect(section()).toContainText('Nenhuma observação registrada ainda');
   expect(calls.filter(c=>c.path==='economic-missions/record-followup')).toHaveLength(0);
+  // Registrar a leitura redesenha a missão: o texto que a pessoa já escrevia na revisão continua lá.
+  const note=()=>main.locator('details.mission-item').first().getByLabel('Registro da revisão');
+  await note().fill('Conferi o comprovante de novembro');
   await section().getByTestId('followup-record').click();
   await expect(section().getByTestId('followup-history')).toContainText('Observação 1');
+  await expect(note()).toHaveValue('Conferi o comprovante de novembro');
   await expect(section().getByTestId('followup-history')).toContainText('Primeira observação');
   await section().getByTestId('followup-record').click();
   await expect(page.getByText('nada novo foi gravado')).toBeVisible();

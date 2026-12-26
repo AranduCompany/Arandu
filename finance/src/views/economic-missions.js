@@ -41,6 +41,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
   const proposeSlot = el('div', { class: 'stack' });
   const listSlot = el('div', { class: 'stack', 'aria-live': 'polite' });
   const operations = withOperations ? operationsPanel(ctx, { entityLabel }) : null;
+  const drafts = new Map();
   let entity = null;
   let requestedId = null;
 
@@ -229,7 +230,9 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
       body.replaceChildren(...missionBody(mission, estimateSection));
       if (mission.task_id) {
         const status = el('p', { class: 'muted small', text: 'Consultando estado da tarefa…' });
-        body.append(status);
+        // Resultado e releitura ficam junto da revisão, antes do que está recolhido.
+        const record = body.querySelector('[data-testid="mission-why"]');
+        if (record) record.before(status); else body.append(status);
         ctx.api(`economic-missions?organization_id=${ctx.organization.id}&mission_id=${mission.id}`).then((detail) => {
           const labels = { open: 'Aberta', done: 'Concluída', cancelled: 'Cancelada' };
           status.textContent = detail.task && labels[detail.task.status]
@@ -288,7 +291,9 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
     return nodes;
   }
 
-  const trailOf = (mission, detail = {}) => missionTrailNode(ctx, { ...detail, mission }, { actions: (trail) => [...missionButtons(mission), trail.headline.restart ? restartLink(mission) : null, trail.headline.reread ? button('Conferir a releitura', { variant: 'primary', onClick: (event) => showFollowUp(event) }) : null] });
+  const trailOf = (mission, detail = {}) => missionTrailNode(ctx, { ...detail, mission }, { actions: (trail) => [...missionButtons(mission), trail.headline.restart ? restartLink(mission) : null, trail.headline.reread ? button('Conferir a releitura', { variant: 'primary', onClick: (event) => showFollowUp(event) }) : null,
+    // Uma tarefa, um link: é a ação do aviso enquanto a revisão está aberta e segue ali, discreta, depois dela.
+    mission.task_id ? linkButton('Abrir a tarefa de revisão', ctx.href(`/finance/tasks.html#task-${mission.task_id}`), { variant: trail.headline.review ? (trail.headline.reread ? 'secondary' : 'primary') : 'ghost' }) : null] });
   /** Leva à releitura, onde está o registro da observação. Nada é gravado por chegar lá. */
   function showFollowUp(event) {
     const section = event.currentTarget.closest('.mission-item')?.querySelector('.mission-followup');
@@ -317,13 +322,16 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
     if (closed && mission.state === 'completed') out.push(el('p', { class: 'callout callout-info compact' }, [icon('info', { size: 14 }), textSpan(closed)]));
 
     // À vista: o que decide a proposta. O registro completo fica recolhido logo abaixo.
+    // Concluída, a proposta já foi decidida: a revisão e o resultado vêm primeiro, e o porquê fica recolhido.
+    const done = mission.state === 'completed' && Boolean(mission.task_id);
+    const why = [];
     if (divergence) {
-      out.push(subhead('Por que esta missão existe'), el('p', { text: plan.objective || mission.objective || 'Revisar divergências de principal entre pagamentos e cronograma.' }),
+      why.push(...(done ? [] : [subhead('Por que esta missão existe')]), el('p', { text: plan.objective || mission.objective || 'Revisar divergências de principal entre pagamentos e cronograma.' }),
         defs(divergenceMissionRows(mission, { formatDate })),
         subhead('Limitações'), list(plan.limitations || [], 'Limitações'),
         defs([['Proposta', 'Criar uma tarefa interna de revisão. Nenhuma ação financeira é executada.'], ['Decisão', 'Humana. A missão não decide nada financeiro.']]));
     } else {
-      out.push(subhead('Por que esta missão existe'), el('p', { text: plan.problem?.statement || 'Problema não informado.' }),
+      why.push(...(done ? [] : [subhead('Por que esta missão existe')]), el('p', { text: plan.problem?.statement || 'Problema não informado.' }),
         defs([
           ['Limite de materialidade', `${brl(plan.materiality?.threshold_amount)} (${plan.materiality?.threshold_source || 'fonte não informada'})`],
           ['Diferença estimada nas parcelas', plan.estimates?.delta_installments == null ? 'Não calculada' : brl(plan.estimates.delta_installments)],
@@ -331,7 +339,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
           ['Horizonte', plan.estimates?.horizon_months ? `${plan.estimates.horizon_months} meses` : indicatorRows ? 'Até o fim de cada operação' : 'Não informado'],
           ['Confiança', confidenceText(plan.confidence, indicatorRows ? 'indicator' : null)]
         ]),
-        estimateSection(),
+        done ? null : estimateSection(),
         subhead('Alternativas consideradas'), el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact', 'aria-label': 'Alternativas consideradas' }, [
           el('thead', {}, el('tr', {}, ['Alternativa', 'Benefícios', 'Custos', 'Riscos', 'Executável aqui'].map((text) => el('th', { scope: 'col', text })))),
           el('tbody', {}, (plan.alternatives || []).map((alt) => el('tr', {}, [
@@ -345,7 +353,8 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
         defs([['Proposta', plan.proposal?.rationale || 'Não informada.'], ['Decisão', 'Humana. A missão não decide nada financeiro.']]),
         subhead('O que falta e o que invalida a proposta'), list([...(plan.missing_information || []), ...(plan.invalidated_if || []).map((line) => `Invalida: ${line}`)], 'Limitações'));
     }
-    if (mission.task_id) out.push(el('p', {}, [el('a', { href: `tasks.html?task=${encodeURIComponent(mission.task_id)}`, text: 'Abrir a tarefa de revisão' })]));
+    if (done) out.push(reviewNotes(mission.task_id), ...(divergence ? [] : [estimateSection()]), fold('Por que esta missão existe', why, { 'data-testid': 'mission-why' }));
+    else out.push(...why.filter(Boolean));
 
     const policy = mission.origin?.policy || {};
     const originHref = origin.investigation ? investigationHref({ id: mission.origin.investigation.id, legal_entity_id: mission.legal_entity_id }) : null;
@@ -397,7 +406,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
         mission.evidence ? ['Resultado verificado', `Tarefa criada em ${formatDateTime(mission.evidence.task_created_at)} e conferida em ${formatDateTime(mission.evidence.verified_at)}`] : null
       ]), history
     ]));
-    if (mission.task_id) out.push(reviewNotes(mission.task_id));
+    if (mission.task_id && !done) out.push(reviewNotes(mission.task_id));
     return out;
   }
 
@@ -419,7 +428,9 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
     section.append(el('h3', { class: 'impact-subhead', text: 'Registros da revisão' }),
       mutedText('Declarações da equipe na tarefa. Não comprovam resultado financeiro.'), items);
     if (['admin', 'finance_manager', 'analyst'].includes(ctx.viewer?.role)) {
-      const input = el('textarea', { rows: '3', maxlength: '4000', 'aria-label': 'Registro da revisão' });
+      // Registrar a leitura redesenha a missão: o que a pessoa já escreveu aqui volta com ela.
+      const input = el('textarea', { rows: '3', maxlength: '4000', 'aria-label': 'Registro da revisão', oninput: () => drafts.set(taskId, input.value) });
+      input.value = drafts.get(taskId) ?? '';
       const submit = button('Registrar na tarefa', { type: 'submit', variant: 'secondary' });
       const form = el('form', { class: 'stack' }, [input, submit]);
       let clientId = uid(), lastBody = null;
@@ -433,7 +444,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
         try {
           await ctx.send('comments', { organization_id: ctx.organization.id, object_type: 'task', object_id: taskId,
             visibility: 'internal', body, mention_ids: [], client_id: clientId });
-          input.value = ''; lastBody = null; clientId = uid();
+          input.value = ''; drafts.delete(taskId); lastBody = null; clientId = uid();
           await load();
         } catch (error) { toastError(error); }
         finally { submit.disabled = false; }
