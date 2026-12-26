@@ -31,7 +31,7 @@ export function crmWorkspace(ctx, { provider = null, contracts = [], rfqs = [], 
   const linkLabel = (type, id) => links.find(([t, i]) => t === type && i === id)?.[2] || (type ? `${REFERENCE_LABEL[type] || 'Registro'} vinculado` : null);
   const linkHref = (type, id) => type === 'contract' ? ctx.href(`/finance/contracts.html?abrir=contrato#contract-${id}`)
     : type === 'rfq' ? ctx.href(`/finance/rfq.html?id=${enc(id)}`)
-      : type === 'opportunity' ? ctx.href(`/finance/opportunities.html#opportunity-${id}`)
+      : type === 'opportunity' ? ctx.href(`/finance/opportunities.html?id=${enc(id)}`)
         : type === 'task' ? ctx.href(`/finance/tasks.html#task-${id}`) : null;
 
   async function load() {

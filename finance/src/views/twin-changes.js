@@ -107,7 +107,7 @@ function draw(ctx, data, entity) {
     c.operations.length ? card({ title: 'Operações que mudaram', subtitle: c.unchanged ? `${plural(c.unchanged, 'operação ativa continua', 'operações ativas continuam')} como ${c.unchanged === 1 ? 'estava' : 'estavam'}.` : null,
       body: el('ul', { class: 'twin-changes-list', role: 'list', 'data-testid': 'changes-operations' }, c.operations.map((o) => operationRow(ctx, o, group))) }) : null,
     c.covenants.length ? card({ title: 'Covenants medidos ou revisados', body: el('ul', { class: 'twin-changes-list', role: 'list', 'data-testid': 'changes-covenants' }, c.covenants.map((row) => el('li', {}, [
-      el('div', { class: 'twin-changes-head' }, row.period_id ? el('a', { class: 'row-open', href: ctx.href(`/finance/covenants.html#period-${row.period_id}`), ...recordAttrs('covenant', row.period_id), text: row.title }) : textSpan(row.title)),
+      el('div', { class: 'twin-changes-head' }, row.period_id ? el('a', { class: 'row-open', href: ctx.href(`/finance/covenants.html?id=${row.period_id}`), ...recordAttrs('covenant', row.period_id), text: row.title }) : textSpan(row.title)),
       el('ul', { class: 'twin-changes-lines', role: 'list' }, covenantLines(row).map((text) => el('li', { text })))]))) }) : null,
     coverageCard(ctx, c, entity),
     nothing ? null : el('p', { class: 'muted', text: 'A comparação diz o que foi registrado e quando. Ela não explica a causa.' })

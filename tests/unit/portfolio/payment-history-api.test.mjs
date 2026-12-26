@@ -98,3 +98,22 @@ test('pagamentos das unidades da empresa são ditos à parte, fora do total dela
   assert.equal(out.group_level, null);
   assert.equal((await call()).unit_level, null);
 });
+
+test('instituição: operações, pagamentos, tarifas e o que é dito à parte são só dela', async () => {
+  const [own, other, group] = h.state.facilities;
+  assert.deepEqual([own.provider_id, other.provider_id, group.provider_id], [h.PROVIDER_A, h.PROVIDER_B, h.PROVIDER_A], 'premissa do cenário');
+  group.legal_entity_id = null;
+  h.state.payments = [payment({ facility_id: own.id }), payment({ id: '00000000-0000-4000-8000-0000000000f2', facility_id: other.id, interest_amount: '700.00' }),
+    payment({ id: '00000000-0000-4000-8000-0000000000f3', facility_id: group.id, principal_amount: null, interest_amount: '31.00' })];
+  const fee = (provider_id, observed_amount) => ({ id: `fee-${observed_amount}`, provider_id, service: 'Conta', currency: 'BRL', period_start: `${month}-01`, period_end: `${month}-01`, observed_amount, verification_status: 'verified' });
+  h.state.fees = [fee(h.PROVIDER_A, '5.00'), fee(h.PROVIDER_B, '90.00')];
+  const all = await call({ legal_entity_id: h.ENT });
+  assert.equal(all.currencies[0].cost_total, '710.00');
+  const out = await call({ legal_entity_id: h.ENT, provider_id: h.PROVIDER_A.toUpperCase() });
+  assert.deepEqual([out.currencies[0].entries, out.currencies[0].cost_total, out.currencies[0].by_institution.length], [1, '10.00', 1]);
+  assert.equal(out.fees.by_currency[0].total, '5.00');
+  assert.ok(!JSON.stringify([out.operations, out.coverage, out.plan]).includes(other.id));
+  assert.equal(out.group_level.payments[0].cost_total, '31.00');
+  assert.equal((await call({ legal_entity_id: h.ENT, provider_id: h.PROVIDER_B })).group_level, null);
+  await assert.rejects(call({ provider_id: 'nada' }), (e) => e.status === 400);
+});

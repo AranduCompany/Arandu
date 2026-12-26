@@ -29,6 +29,12 @@ test('períodos iguais; período posterior curto não compara', () => {
   assert.equal(w.before.to, '2026-08-31'); assert.equal(w.after.from, '2026-09-01');
 });
 
+test('período posterior curto diz quantos dias passaram, no singular e no plural', () => {
+  const reasons = (today) => missionOutcome({ mission: { ...mission, decided_at: '2026-12-01T10:00:00Z', closed_at: '2026-12-01T11:00:00Z' }, facilities: ['f1'], today, payments: [] }).observed.reasons.join(' ');
+  assert.match(reasons('2026-12-02'), /Passou 1 dia desde a aprovação; a comparação exige ao menos 30\./);
+  assert.match(reasons('2026-12-04'), /Passaram 3 dias desde a aprovação/);
+});
+
 test('medido: juros antes e depois com estorno; atribuição continua não comprovada', () => {
   const r = missionOutcome({ mission, task: { status: 'open' }, notes: 0, facilities: ['f1'], today: '2026-12-15', payments: [
     pay('2026-07-10', '1000.00'), pay('2026-08-10', '1000.00'), pay('2026-08-11', '100.00', { entry_kind: 'reversal' }),

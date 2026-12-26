@@ -39,3 +39,8 @@ test('filtro por empresa traz as cláusulas do grupo e diz quantas; filtro vazio
  await expect(page.getByText('Inclui 1 cláusula registrada no nível do grupo, sem uma empresa específica.')).toBeVisible();
  await page.unrouteAll({behavior:'ignoreErrors'});await setup(page,'admin',{rows:[other],entities:[of(FOODS,'Vitta Foods S.A.'),of(LOG,'Vitta Logística S.A.')]});await page.reload();
  await expect(page.getByText('Nenhuma cláusula neste filtro')).toBeVisible();await expect(page.getByText('Nenhum período no escopo')).toHaveCount(0);});
+test('empresa que vem do link já entra no filtro, e trocar o filtro não a traz de volta ao recarregar',async({page})=>{const FOODS=uid(901),LOG=uid(902),of=(id,name)=>({id,kind:'legal_entity',parent_id:null,legal_name:name,short_name:null,status:'active',currency:'BRL'});
+ const [own,other]=[{...row(5,50,'2026-10-20','Seguro da planta'),legal_entity_id:FOODS},{...row(6,60,'2026-10-20','Frota segurada'),legal_entity_id:LOG}];
+ await setup(page,'admin',{rows:[own,other],entities:[of(FOODS,'Vitta Foods S.A.'),of(LOG,'Vitta Logística S.A.')]});await page.goto(`/finance/covenants.html?entidade=${LOG}`);
+ const rows=page.getByTestId('covenant-row');await expect(page.getByLabel('Entidade')).toHaveValue(LOG);await expect(rows).toHaveCount(1);await expect(rows).toContainText('Frota segurada');
+ await page.getByLabel('Entidade').selectOption('');await expect(rows).toHaveCount(2);await page.reload();await expect(page.getByLabel('Entidade')).toHaveValue('');await expect(rows).toHaveCount(2);});

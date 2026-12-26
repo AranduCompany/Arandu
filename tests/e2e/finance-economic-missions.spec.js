@@ -145,7 +145,17 @@ test('propor, aprovar a versão exibida, executar e ver o resultado verificado e
   await expect(result).toContainText('Resultado econômico não apurado.');
   await expect(result).toContainText('Benefício atribuível à missão');
   await expect(done.getByText('A tarefa de revisão foi criada e conferida no registro de tarefas.')).toBeVisible();
-  await expect(done.getByRole('link',{name:'Abrir a tarefa de revisão'})).toBeVisible();
+  // O que falta vem com a ação no próprio aviso; a justificativa da proposta, já decidida, fica recolhida abaixo.
+  const now=done.getByTestId('resolution-trail').locator('.trail-now');
+  await expect(now).toContainText('Falta a equipe concluir a revisão.');
+  await expect(now.getByRole('link',{name:'Abrir a tarefa de revisão'})).toHaveAttribute('href',`/finance/tasks.html#task-${TASK}`);
+  await expect(done.getByRole('link',{name:'Abrir a tarefa de revisão'})).toHaveCount(1);
+  const why=done.getByTestId('mission-why');
+  await expect(why).not.toHaveAttribute('open');
+  const top=locator=>locator.evaluate(n=>n.getBoundingClientRect().top);
+  expect(await top(done.getByRole('region',{name:'Registros da revisão'}))).toBeLessThan(await top(result));
+  expect(await top(result)).toBeLessThan(await top(why));
+  await why.locator('> summary').click();await expect(why.getByRole('table',{name:'Alternativas consideradas'})).toBeVisible();
   const notes=done.getByRole('region',{name:'Registros da revisão'});
   await expect(notes).toContainText('Não comprovam resultado financeiro');
   await notes.getByLabel('Registro da revisão').fill('Revisão concluída; documento de suporte: ata interna 42.');

@@ -237,7 +237,11 @@ function overviewTab(ctx, rfq, { manage, pending, approvals, decision, contract,
   ], actions: manage && ['draft', 'open', 'collecting'].includes(rfq.status) ? [button('Editar demanda', { size: 'sm', iconName: 'edit', onClick: () => editDrawer(ctx, rfq) })] : null });
   // Prontidão do rascunho conferida no servidor (somente com servidor real).
   const readinessSlot = rfq.status === 'draft' && !(__ARANDU_DEMO__ && ctx.mode === 'demo') ? el('div') : null;
-  if (readinessSlot) import('./rfq/demand-readiness.js').then((m) => readinessSlot.replaceWith(m.demandReadinessPanel(ctx, rfq, { onEditField: manage ? (key) => editDrawer(ctx, rfq, { focusKey: key }) : null }))).catch(() => readinessSlot.remove());
+  if (readinessSlot) import('./rfq/demand-readiness.js').then((m) => {
+    const panel = m.demandReadinessPanel(ctx, rfq, { onEditField: manage ? (key) => editDrawer(ctx, rfq, { focusKey: key }) : null });
+    readinessSlot.replaceWith(panel);
+    if (location.hash === `#${panel.id}`) panel.scrollIntoView({ block: 'start' });
+  }).catch(() => readinessSlot.remove());
   const revisions = card({ title: 'Revisões publicadas', subtitle: 'Propostas ficam ligadas à revisão que a instituição viu.', id: 'revisoes', body: revisionTimeline(ctx, rfq) });
 
   const invites = rfq.invites || [];

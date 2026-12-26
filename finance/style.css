@@ -939,7 +939,7 @@ a.mini-title:hover{color:var(--accent-text)}
 .settings-topic-items[hidden]{display:none}
 .settings-topic-items a{display:block;padding:6px 10px;font-size:var(--fs-sm)}
 .settings-long:has(.loading-state){min-height:80vh}
-.settings-layout .card{scroll-margin-top:calc(var(--topbar-h) + var(--banner-h,0px) + 16px)}
+.settings-layout .card,.readiness-panel{scroll-margin-top:calc(var(--topbar-h) + var(--banner-h,0px) + 16px)}
 .pref-table{width:100%;border-collapse:collapse;margin-bottom:var(--s3)}
 .pref-table th,.pref-table td{padding:10px 8px;border-bottom:1px solid var(--border);text-align:left;font-size:var(--fs-md)}
 .pref-table thead th{font-size:var(--fs-xs);color:var(--text-muted);font-weight:600}
@@ -2302,7 +2302,7 @@ a.eco-source:hover{background:var(--surface-hover)}
 .cal-outside li{display:grid;gap:2px;overflow-wrap:anywhere}
 @media (min-width:1100px){.cal-layout{grid-template-columns:minmax(0,1fr) 336px}}
 @media (max-width:1099px){.cal-side{grid-template-columns:none}.cal-side .rail-block{border-left:0}.cal-side .rail-block+.rail-block{border-top:1px solid var(--border)}}
-@media (max-width:599px){.cal-filters{grid-template-columns:minmax(0,1fr) 128px}.cal-filters>.btn{grid-column:1/-1}.cal-list{padding:var(--s4)}.cal-tools .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:calc(var(--s4)*-1);padding-inline:var(--s4)}.cal-month{grid-template-rows:16px 64px auto 14px 20px}.cal-track{height:64px}}
+@media (max-width:599px){.cal-filters{grid-template-columns:minmax(0,1fr) 128px}.cal-filters>.btn,.cal-filters>.field:nth-child(3){grid-column:1/-1}.cal-list{padding:var(--s4)}.cal-tools .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:calc(var(--s4)*-1);padding-inline:var(--s4)}.cal-month{grid-template-rows:16px 64px auto 14px 20px}.cal-track{height:64px}}
 
 /* Covenants: uma linha por cláusula. A régua compara; os números ficam em texto. */
 .cov-filters{display:grid;grid-template-columns:repeat(3,minmax(0,260px));gap:var(--s3)}

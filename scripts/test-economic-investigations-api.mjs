@@ -876,6 +876,10 @@ await step('divergência corrigida em dia posterior ao corte: a releitura vê a 
   const asked = await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: opened.body.investigation.id, version: opened.body.investigation.version, tool: 'list_economic_missions', args: { view: 'follow_up' } });
   const listed = asked.body.step?.result?.data?.missions?.find((item) => item.mission_id === mission.id);
   assert.deepEqual([listed?.situation, listed?.why_now], ['Reavaliação devida', 'registros novos depois da última leitura'], JSON.stringify(asked.body));
+  // O nome da missão na resposta abre a missão, não a página em que a pessoa já está.
+  const opens = `/finance/missions.html?entidade=${entity}&missao=${mission.id}`;
+  assert.ok(asked.body.step.result.blocks[0].rows.some((row) => row.href === opens), JSON.stringify(asked.body.step.result.blocks[0].rows));
+  assert.ok(asked.body.step.sources.some((source) => source.href === opens), JSON.stringify(asked.body.step.sources));
   assert.deepEqual([(await read()).mission.version, due(await queued()).length], [before.mission.version, 1], 'perguntar não muda a missão nem encerra o aviso');
 
   // A leitura de corte continua sendo a do corte: refeita na investigação, a etapa devolve o que se sabia então.

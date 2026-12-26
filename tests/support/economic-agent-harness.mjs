@@ -136,6 +136,7 @@ export function installFetch() {
       // Tarifa sem o campo no cenário de teste é da empresa consultada; `null` é a lançada no nível do grupo.
       const asked = params.get('legal_entity_id');
       body = !asked ? state.fees : state.fees.filter((f) => (f.legal_entity_id === undefined ? asked.startsWith('eq.') : ofEntity(asked, f.legal_entity_id)));
+      if (equal('provider_id')) body = body.filter((f) => f.provider_id === equal('provider_id'));
     }
     else if (entry.url.includes('fin_facility_repayments?select=')) body = state.repayments;
     else if (entry.url.includes('fin_facility_payments?select=')) {
@@ -143,6 +144,8 @@ export function installFetch() {
       const asked = /facility\.legal_entity_id=(eq\.[0-9a-f-]{36}|is\.null|in\.\([0-9a-f,-]+\))/.exec(entry.url)?.[1];
       const entityOf = (row) => (state.facilities.find((f) => f.id === row.facility_id) ?? row).legal_entity_id ?? null;
       body = asked ? state.payments.filter((row) => ofEntity(asked, entityOf(row))) : state.payments;
+      const provider = equal('facility.provider_id');
+      if (provider) body = body.filter((row) => state.facilities.find((f) => f.id === row.facility_id)?.provider_id === provider);
     }
     else if (entry.url.includes('fin_di_captures?')) body = until(state.stored, 'collected_at').filter((row) => row.series_id === undefined || !equal('series_id') || String(row.series_id) === equal('series_id'));
     else if (entry.url.includes('fin_economic_investigation_steps?')) body = state.steps;
@@ -174,7 +177,7 @@ export function installFetch() {
     if (entry.url.includes('fin_facilities?select=id,name,provider_id,currency,indexer')) {
       const entityAsked = params.get('legal_entity_id');
       body = body.filter((row) => row.organization_id === equal('organization_id') && (!entityAsked || ofEntity(entityAsked, row.legal_entity_id ?? null))
-        && (!equal('id') || row.id === equal('id')) && (!equal('name') || row.name === equal('name')));
+        && (!equal('provider_id') || row.provider_id === equal('provider_id')) && (!equal('id') || row.id === equal('id')) && (!equal('name') || row.name === equal('name')));
     }
     if (equal('facility_id') && /fin_facility_(payments|repayments)\?/.test(entry.url)) {
       body = body.filter((row) => row.facility_id === equal('facility_id'));
