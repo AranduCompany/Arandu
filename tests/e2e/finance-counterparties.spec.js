@@ -77,6 +77,23 @@ test('entidade: a leitura leva o recorte e a participação é refeita dentro de
   expect(calls.filter((c) => c.path === 'counterparties').map((c) => c.entity)).toEqual([null, FILIAL]);
 });
 
+test('entidade: dívida no nível do grupo é dita, inclusive quando a empresa não tem operação', async ({ page }) => {
+  await setup(page);
+  await page.route('**/api/finance/counterparties**', (route) => {
+    const entity = new URL(route.request().url()).searchParams.get('legal_entity_id'), data = entity ? { ...board({ entity }), ...(entity === FILIAL ? { by_currency: [], relations: [], operations: [] } : {}), group_level: { operations: 2, without_balance: 2, totals: [] } } : board();
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, ...data }) });
+  });
+  await page.goto('/finance/providers.html');
+  const card = page.locator('#counterparty-exposure'), note = card.getByTestId('group-level-debt');
+  await expect(card.getByTestId('counterparty').first()).toBeVisible();
+  await expect(note).toHaveCount(0);
+  for (const entity of [MATRIZ, FILIAL]) {
+    await card.getByLabel('Entidade da dívida').selectOption(entity);
+    await expect(note).toContainText('2 operações no nível do grupo, sem uma empresa específica, ficam fora desta leitura: 2 sem saldo registrado.');
+  }
+  await expect(card).toContainText('Esta entidade não tem operação de dívida ativa.');
+});
+
 test('fonte não lida é dita e a falha geral fica no cartão, com nova tentativa', async ({ page }) => {
   const { state } = await setup(page, { read: false, fail: true });
   await page.goto('/finance/providers.html');
