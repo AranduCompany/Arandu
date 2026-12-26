@@ -242,7 +242,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
           if (rows.length) status.after(el('section', { class: 'mission-outcome', 'aria-label': 'Resultado da missão' }, [
             el('h3', { class: 'impact-subhead', text: 'Resultado da missão' }), defs(rows),
             mutedText(outcomeNote(mission))]));
-          const followup = isDivergenceMission(mission) ? divergenceFollowUpView(detail.outcome?.followup, { money: (v, c) => (c === 'BRL' ? brl(v) : `${c} ${v}`), formatDate }) : null;
+          const followup = isDivergenceMission(mission) ? divergenceFollowUpView(detail.outcome?.followup, { formatDate }) : null;
           if (followup) status.after(divergenceFollowUpSection(followup, mission, detail.followups));
         }).catch(() => { status.textContent = 'Não foi possível consultar o estado atual da tarefa nem o resultado.'; });
       }
@@ -319,7 +319,7 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
     // À vista: o que decide a proposta. O registro completo fica recolhido logo abaixo.
     if (divergence) {
       out.push(subhead('Por que esta missão existe'), el('p', { text: plan.objective || mission.objective || 'Revisar divergências de principal entre pagamentos e cronograma.' }),
-        defs(divergenceMissionRows(mission, { formatDate, money: (v, c) => (c === 'BRL' || !c ? brl(v) : `${c} ${v}`) })),
+        defs(divergenceMissionRows(mission, { formatDate })),
         subhead('Limitações'), list(plan.limitations || [], 'Limitações'),
         defs([['Proposta', 'Criar uma tarefa interna de revisão. Nenhuma ação financeira é executada.'], ['Decisão', 'Humana. A missão não decide nada financeiro.']]));
     } else {

@@ -48,6 +48,11 @@ test('missão de divergência: etapas, linhas e proveniência não presumem CDI 
   assert.equal(rows['Diferenças confirmadas'], '3');
   assert.equal(rows['Diferenças acima do limite'], '2');
   assert.match(rows['Natureza da leitura'], /Não é apuração de cobrança, inadimplência nem economia/);
+  // Operação em outra moeda: o valor aparece na moeda dela, escrito como nas outras telas.
+  const limit = (currency) => copy.divergenceMissionRows({ ...mission, plan: { ...mission.plan, materiality: { ...mission.plan.materiality, currency } } }).find(([k]) => k === 'Limite de materialidade')[1];
+  assert.deepEqual([limit('BRL'), limit(undefined), limit('USD')].map((text) => text.split(' por ')[0]), ['R$ 1.000,00', 'R$ 1.000,00', 'US$ 1.000,00']);
+  const followUp = { ok: true, as_of: '2026-12-15', new_investigation: { suggested: false }, items: [{ operation: 'Financiamento em dólar', month: '2026-11', status: 'enlarged', currency: 'USD', original_difference: '1500.50', current_difference: '-1800.00' }] };
+  assert.match(copy.divergenceFollowUpView(followUp).items[0].detail, /original US\$ 1\.500,50, atual -US\$ 1\.800,00/);
   assert.equal(Object.fromEntries(copy.divergenceMissionRows({ kind: 'payment_divergence_review', plan: {} }))['Diferenças confirmadas'], 'Não informado');
   const stepRow = copy.investigationProvenance({ tool: 'get_payment_divergences', step_seq: 2 }).find(([k]) => k === 'Etapa de origem');
   assert.match(stepRow[1], /divergências entre pagamentos registrados e cronograma declarado/);

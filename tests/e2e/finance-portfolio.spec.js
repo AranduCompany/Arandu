@@ -206,6 +206,42 @@ test('vincular contrato: só os da mesma entidade, os da instituição primeiro,
   expect(calls.find((c) => c.path === 'facilities' && c.method === 'POST').body).toEqual({ organization_id: ORG, facility_id: FACILITY, contract_id: CONTRACT });
 });
 
+test('mudar a empresa de uma operação com contrato: o vínculo não some calado, e o contrato do grupo pode passar junto', async ({ page }) => {
+  const NORTH = '00000000-0000-4000-8000-0000000000e1', order = [];
+  let refuse = true;
+  await mockSession(page, 'finance_manager', { portfolio: { ...PORTFOLIO, facilities: [{ ...PORTFOLIO.facilities[0], legal_entity_id: null, contract_id: CONTRACT }] },
+    contracts: [{ id: CONTRACT, title: 'Contrato de crédito', provider_id: PROVIDER, legal_entity_id: null, status: 'active' }] });
+  await page.route('**/api/finance/entities?**', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, rows: [{ id: NORTH, legal_name: 'Unidade Norte', status: 'active' }], scope: 'group' }) }));
+  await page.route('**/api/finance/contract-entity', (route) => { order.push(['contract-entity', route.request().postDataJSON()]); return route.fulfill({ contentType: 'application/json', body: '{"ok":true}' }); });
+  await page.route('**/api/finance/facilities', (route) => {
+    order.push(['facilities', route.request().postDataJSON()]);
+    const failed = refuse; refuse = false;
+    return route.fulfill({ status: failed ? 409 : 200, contentType: 'application/json', body: JSON.stringify(failed ? { error: 'Alteração concorrente.' } : { ok: true, id: FACILITY }) });
+  });
+  await page.goto(`/finance/portfolio.html?acao=completar-operacao#facility-${FACILITY}`);
+  const dialog = page.getByRole('dialog', { name: 'Editar operação' }), contract = dialog.getByLabel('Contrato', { exact: true });
+  await expect(contract).toHaveValue(CONTRACT);
+  await expect(dialog.getByText(/não é da empresa escolhida/)).toHaveCount(0);
+  await dialog.getByLabel('Entidade devedora').selectOption(NORTH);
+  await expect(dialog.getByText('O contrato “Contrato de crédito” não é da empresa escolhida: ao salvar, a operação fica sem contrato, e os covenants e termos dele deixam de se ligar a ela.')).toBeVisible();
+  await expect(contract).toHaveValue('');
+  // Voltar atrás restaura o vínculo sem deixar escolha escondida.
+  await dialog.getByLabel(/Passar o contrato para esta empresa também/).check();
+  await expect(contract).toHaveValue(CONTRACT);
+  await dialog.getByLabel('Entidade devedora').selectOption('');
+  await expect(dialog.getByText(/passam juntos/)).toBeHidden();
+  await dialog.getByLabel('Entidade devedora').selectOption(NORTH);
+  await expect(dialog.getByLabel(/Passar o contrato para esta empresa também/)).not.toBeChecked();
+  await dialog.getByLabel(/Passar o contrato para esta empresa também/).check();
+  await dialog.getByRole('button', { name: 'Salvar' }).click();
+  // Só a segunda gravação falhou: a mensagem diz o que valeu, e salvar de novo não repete a atribuição do contrato.
+  await expect(page.getByText(/O contrato já passou para a empresa, mas a operação não foi gravada/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Salvar' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(order).toEqual([['contract-entity', { contract_id: CONTRACT, legal_entity_id: NORTH }],
+    ['facilities', { organization_id: ORG, facility_id: FACILITY, legal_entity_id: NORTH }], ['facilities', { organization_id: ORG, facility_id: FACILITY, legal_entity_id: NORTH }]]);
+});
+
 for (const linkFails of [false, true]) {
   test(`contrato a partir da operação: vem preenchido, guarda o calendário e ${linkFails ? 'diz quando só o vínculo falhou' : 'vincula no fim'}`, async ({ page }) => {
     const facility = { ...PORTFOLIO.facilities[0], name: 'Capital de giro', kind: 'term_loan', approved_limit: null, principal_amount: 3000000, spread_pct_year: 2.9, starts_on: '2026-11-01', maturity_on: '2027-01-31', source_reference: 'Contrato DIST-001' };

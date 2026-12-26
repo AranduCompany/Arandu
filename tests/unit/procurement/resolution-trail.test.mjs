@@ -88,6 +88,9 @@ test('a cadeia do acontecimento conta como impacto só quando chegou a um valor'
   assert.deepEqual([chain('calculated'), chain('not_calculated')], ['done', 'todo']);
   // Na lista a etapa vem sem o resultado inteiro, só com a situação do efeito.
   assert.equal(states(look({ steps: [step('trace_economic_impact', { effect: 'calculated', coverage_gaps: ['x'] })] })).impact, 'partial');
+  // Dívida do grupo está fora do escopo da empresa: o plano de caixa dela não fica parcial por isso.
+  const above = '1 operação no nível do grupo, sem uma empresa específica, fica fora desta leitura: R$ 6.000.000,00 de saldo.';
+  assert.equal(states(look({ steps: [step('trace_economic_impact', { effect: 'calculated', coverage_gaps: [above] })] })).impact, 'done');
   assert.equal(states(look({ steps: [step('trace_economic_impact')] })).impact, 'todo');
 });
 

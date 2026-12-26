@@ -34,7 +34,7 @@ test('entidade: junta as fontes sob organização e entidade, sem escrita', asyn
   assert.equal(h.state.writes, 0);
   assert.ok(h.state.sent.every((e) => e.url.includes(`organization_id=eq.${h.ORG}`) || e.url.includes('fin_organizations')));
   // Operações vêm da composição do Twin, que lê a organização e projeta a entidade; o resto já é pedido com a entidade.
-  for (const table of ['fin_obligation_monitor', 'fin_guarantees', 'fin_contracts?', 'fin_rfqs', 'fin_tasks']) assert.ok(h.state.sent.some((e) => e.url.includes(`/${table}`) && decodeURIComponent(e.url).includes(table === 'fin_obligation_monitor' ? `or=(legal_entity_id.eq.${h.ENT},legal_entity_id.is.null)` : `legal_entity_id=eq.${h.ENT}`)), table);
+  for (const table of ['fin_obligation_monitor', 'fin_guarantees', 'fin_contracts?', 'fin_rfqs', 'fin_tasks']) assert.ok(h.state.sent.some((e) => e.url.includes(`/${table}`) && decodeURIComponent(e.url).includes(['fin_obligation_monitor', 'fin_guarantees', 'fin_contracts?'].includes(table) ? `or=(legal_entity_id.eq.${h.ENT},legal_entity_id.is.null)` : `legal_entity_id=eq.${h.ENT}`)), table);
 });
 
 test('fonte que falhou é nomeada e não apaga as outras; waiver depende do período lido', async () => {
@@ -58,4 +58,20 @@ test('prazo de covenant do nível do grupo entra no calendário da empresa e a l
   h.state.periods = [period({ legal_entity_id: null, title: 'Alavancagem do grupo' })];
   const out = await call({ legal_entity_id: h.ENT });
   assert.deepEqual(out.items.filter((i) => i.kind === 'covenant').map((i) => [i.title, i.entity]), [['Alavancagem do grupo', 'Nível de grupo']]);
+});
+
+test('garantia e contrato sem empresa entram no calendário da empresa; a dívida do grupo vira aviso e fica fora dos totais', async () => {
+  const alone = await call({ legal_entity_id: h.ENT });
+  assert.equal(alone.group_level, null);
+  h.state.contracts = [{ id: h.CONTRACT, title: 'Contrato-quadro', status: 'active', ends_on: soon(80), renewal_notice_days: 30, legal_entity_id: null }];
+  h.state.guarantees = [{ id: '00000000-0000-4000-8000-0000000000b9', description: 'Fiança do grupo', status: 'active', ends_on: soon(40), legal_entity_id: null }];
+  const id = '00000000-0000-4000-8000-0000000000f8';
+  h.state.facilities.push({ ...h.state.facilities[2], id, name: 'Debênture da controladora', legal_entity_id: null, maturity_on: soon(60) });
+  h.state.balances.push({ facility_id: id, organization_id: h.ORG, as_of: h.TODAY, recorded_at: `${h.TODAY}T00:00:01Z`, outstanding_amount: '6000000.00' });
+  const out = await call({ legal_entity_id: h.ENT });
+  assert.deepEqual(out.items.filter((i) => i.entity === 'Nível de grupo').map((i) => [i.kind, i.title]), [['guarantee', 'Fiança do grupo'], ['notice', 'Contrato-quadro'], ['contract_end', 'Contrato-quadro']]);
+  assert.deepEqual(out.group_level, { operations: 1, without_balance: 0, totals: [{ currency: 'BRL', outstanding: '6000000.00' }] });
+  assert.ok(!out.items.some((i) => i.title === 'Debênture da controladora'));
+  // No grupo a operação já está nas parcelas: não há aviso.
+  assert.equal((await call()).group_level, null);
 });

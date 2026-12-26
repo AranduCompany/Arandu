@@ -17,7 +17,7 @@ const sources = {
   tasks: Array.from({ length: 4 }, (_, i) => ({ id: id(60 + i), title: `Conferir extrato ${i + 1}`, due_on: `2027-01-1${i}`, legal_entity_id: FILIAL }))
 };
 
-async function setup(page, { fail = false, missing = null, operations = [], role = 'finance_manager' } = {}) {
+async function setup(page, { fail = false, missing = null, operations = [], role = 'finance_manager', above = null } = {}) {
   const calls = [], state = { fail };
   await page.route('**/api/finance/**', async (route) => {
     const url = new URL(route.request().url()), path = url.pathname.replace('/api/finance/', ''), q = url.searchParams;
@@ -29,7 +29,7 @@ async function setup(page, { fail = false, missing = null, operations = [], role
     if (path === 'economic-twin/calendar') {
       calls.push(q.toString());
       if (state.fail) return json({ error: 'Fonte indisponível' }, 502);
-      return json({ scope: 'group', ...buildFinancialCalendar({ asOf: '2026-12-23', months: Number(q.get('months')), structure: { ...structure, operations: [...structure.operations, ...operations] }, entityNames: names, sources: missing ? { ...sources, [missing]: null } : sources }) });
+      return json({ scope: 'group', ...buildFinancialCalendar({ asOf: '2026-12-23', months: Number(q.get('months')), structure: { ...structure, group_level: q.get('legal_entity_id') ? above : null, operations: [...structure.operations, ...operations] }, entityNames: names, sources: missing ? { ...sources, [missing]: null } : sources }) });
     }
     return json({ rows: [] });
   });
@@ -136,4 +136,14 @@ test('quem só lê vê o aviso sem a ação; sem operação nessa situação o a
   await expect(groupOf(page, 'janeiro de 2027')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Sem cronograma' })).toHaveCount(0);
   await expect(page.getByText('Total parcial')).toHaveCount(0);
+});
+
+test('empresa: prazo e dívida do grupo não somem; o prazo vem marcado e a dívida fica fora dos totais', async ({ page }) => {
+  await setup(page, { above: { operations: 1, without_balance: 0, totals: [{ currency: 'BRL', outstanding: '6000000.00' }] } });
+  await page.goto('/finance/calendar.html?entidade=grupo');
+  await expect(page.locator('.cal-card')).toBeVisible();
+  await expect(page.getByTestId('group-level-debt')).toHaveCount(0);
+  await page.goto(`/finance/calendar.html?entidade=${MATRIZ}`);
+  await expect(page.getByTestId('group-level-debt')).toContainText(/1 operação no nível do grupo.*R\$\s6\.000\.000,00 de saldo\./);
+  await expect(page.locator('.cal-row').filter({ hasText: 'Contrato com Banco Atlas' }).first()).toContainText('Nível de grupo');
 });

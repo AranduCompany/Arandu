@@ -7,6 +7,7 @@ import { economicEntitySelect, loadEntities } from './entities.js';
 import { agreementCard } from './record-agreement.js';
 import { reconciliationCard } from './balance-reconciliation.js';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
+import { groupLevelNote } from './shared/group-level.js';
 
 const GROUP = 'grupo';
 const STATE = { ok: ['check', 'Em dia'], none: ['', 'Nada a registrar'], gap: ['x', 'Falta'], check: ['alert', 'Conferir'], waits: ['clock', 'Depende de outro dado'], unread: ['refresh', 'Não lido'] };
@@ -107,6 +108,20 @@ function outsideRow(ctx, item, { manage, guarantee }) {
   return el('li', {}, [el('div', {}, [el('strong', { text: item.title }), soft([item.text, item.on ? `Prazo ${formatDate(item.on)}${item.late ? ', vencido' : ''}.` : null].filter(Boolean).join(' '))]), action].filter(Boolean));
 }
 
+/** Operação sem uma empresa específica: pode ser mesmo do grupo, então não é pendência; a tela diz o efeito e deixa escolher. */
+function groupLevelOperations(ctx, rows, { manage, resolve }) {
+  if (!rows.length) return null;
+  const choose = (o) => {
+    const node = button('Escolher empresa', { size: 'sm', variant: 'ghost', attrs: { 'aria-label': `Escolher empresa: ${o.operation}` }, onClick: () => resolve(o, { action: 'complete', field: 'legal_entity_id' }, node) });
+    return node;
+  };
+  return el('section', { class: 'dq-group', 'data-group': 'group-level' }, [
+    el('div', { class: 'dq-group-head' }, [el('h3', { text: 'Operações no nível do grupo' }), tag(String(rows.length), 'neutral')]),
+    mutedText('Sem uma empresa específica, elas entram só nas leituras do grupo: ficam fora da dívida, dos cenários e do caixa de cada empresa. Se a dívida é de uma empresa, escolha qual; se é do grupo todo, deixe como está.'),
+    el('ul', { class: 'dq-list', role: 'list' }, rows.map((o) => el('li', {}, [el('div', {}, [el('strong', { text: o.operation }), soft([o.institution, o.outstanding === null ? 'sem saldo registrado' : `saldo de ${moneyIn(o.outstanding, o.currency)}`].filter(Boolean).join(' · '))]), manage ? choose(o) : null].filter(Boolean))))
+  ]);
+}
+
 export async function dataQuality(ctx) {
   ctx.header({ title: 'Qualidade dos dados', subtitle: 'O que falta registrar, o que isso impede e onde resolver.' });
   const entities = await loadEntities(ctx);
@@ -147,7 +162,9 @@ export async function dataQuality(ctx) {
     ]))]);
     const outside = data.outside.filter((group) => group.items.length || !group.read);
     const clean = data.outside.filter((group) => group.read && !group.items.length && group.total);
+    const loose = groupLevelOperations(ctx, scope.value === GROUP ? data.operations.filter((o) => !o.legal_entity_id) : [], { manage, resolve });
     body.replaceChildren(...[
+      scope.value === GROUP ? null : groupLevelNote(ctx, data, '/finance/data-quality.html?entidade=grupo'),
       data.operations_total ? summary(data) : null,
       data.operations_total ? card({ className: 'dq-card', headingLevel: 2, title: 'Por operação', subtitle: picked ? `${picked.label}: ${rows.length ? plural(rows.length, 'operação com pendência', 'operações com pendência') : 'nenhuma pendência'}. ${rows.length ? `Sem este dado: ${picked.effect.charAt(0).toLowerCase()}${picked.effect.slice(1)}` : ''}` : 'Escolha um dado para ver só as operações em que ele falta, ou abra uma operação.',
         actions: picked ? [batchLink(ctx, rows, focus, scope.value === GROUP ? null : scope.value), button('Ver todas', { size: 'sm', variant: 'ghost', onClick: () => { focus = null; remember(); draw('[data-dim]'); } })].filter(Boolean) : null, body: [pick,
@@ -155,8 +172,8 @@ export async function dataQuality(ctx) {
           rows.length ? el('ul', { class: 'dq-legend', role: 'list', 'aria-label': 'Significado das marcas' }, Object.keys(STATE).filter((state) => rows.some((o) => Object.values(o.cells).some((cell) => cell.state === state))).map((state) => el('li', {}, [mark(state), textSpan(state === 'gap' && rows.some((o) => o.mismatches) ? 'Falta ou não confere' : STATE[state][1])]))) : null].filter(Boolean) })
         : emptyState({ title: 'Nenhuma operação ativa', iconName: 'layers', text: 'A qualidade é conferida por operação de dívida. Registre a primeira na carteira.', action: linkButton('Abrir a carteira', ctx.href(portfolioHref(scope.value === GROUP ? null : scope.value)), { variant: 'primary' }) }),
       balances.node, agreement.node,
-      outside.length || clean.length ? card({ headingLevel: 2, title: 'Outros registros', subtitle: scope.value === GROUP ? 'Covenants, contratos, garantias e documentos.' : 'Covenants, contratos e garantias desta entidade. Documentos aparecem na visão do grupo.', body: [
-        ...outside.map((group) => el('section', { class: 'dq-group', 'data-group': group.key }, [el('div', { class: 'dq-group-head' }, [el('h3', { text: group.label }), group.read ? tag(`${group.items.length} de ${group.total}`, 'warning') : tag('Não lido', 'neutral')]),
+      loose || outside.length || clean.length ? card({ headingLevel: 2, title: 'Outros registros', subtitle: scope.value === GROUP ? 'Covenants, contratos, garantias e documentos.' : 'Covenants, contratos e garantias desta entidade. Documentos aparecem na visão do grupo.', body: [
+        loose, ...outside.map((group) => el('section', { class: 'dq-group', 'data-group': group.key }, [el('div', { class: 'dq-group-head' }, [el('h3', { text: group.label }), group.read ? tag(`${group.items.length} de ${group.total}`, 'warning') : tag('Não lido', 'neutral')]),
           mutedText(group.read ? group.effect : 'Não foi possível ler estes registros agora. Isso não quer dizer que estejam em dia.'),
           group.items.length ? el('ul', { class: 'dq-list', role: 'list' }, group.items.map((item) => outsideRow(ctx, item, { manage, guarantee }))) : null].filter(Boolean))),
         clean.length ? el('p', { class: 'dq-clean' }, [mark('ok'), textSpan(`Sem pendência: ${LIST.format(clean.map((group) => `${group.label.toLowerCase()} (${group.total})`))}.`)]) : null].filter(Boolean) }) : null,

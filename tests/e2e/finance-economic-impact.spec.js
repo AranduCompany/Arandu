@@ -725,6 +725,20 @@ const offersRoute=async(page,{proposals=OFFERS,operations=[{facility_id:FAC,name
   return reads;
 };
 
+// ARA-51: o plano é de uma empresa. A dívida sem empresa fica fora dele e a pessoa precisa saber antes de ler o saldo.
+test('liquidez: dívida no nível do grupo aparece ao lado do plano, uma vez, com o caminho para o grupo',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  const above='1 operação no nível do grupo, sem uma empresa específica, fica fora desta leitura: R$ 6.000.000,00 de saldo.';
+  await factorSetup(page,{answer:(...input)=>{const result=liquidityAnswer(...input);return {...result,coverage_gaps:[...result.coverage_gaps,above]};}});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=liquidity`);
+  const out=page.getByTestId('liquidity-result'),note=out.getByTestId('group-level-debt');
+  await expect(note).toBeVisible();
+  await expect(note).toContainText(/1 operação no nível do grupo.*R\$\s6\.000\.000,00 de saldo\./);
+  await expect(note.getByRole('link',{name:'Ver o grupo'})).toHaveAttribute('href',/twin\.html\?entidade=grupo#estrutura$/);
+  await out.getByText(/^O que ficou fora e as fontes/).click();
+  await expect(out.getByText(/no nível do grupo/)).toHaveCount(1);
+});
+
 test('liquidez: o calendário da dívida abre sozinho; o saldo só sai com as premissas e a fonte, e guardar refaz a conta',async({page},info)=>{
   await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
   const calls=await factorSetup(page,{answer:liquidityAnswer});

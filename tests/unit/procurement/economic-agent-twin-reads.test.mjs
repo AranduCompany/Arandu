@@ -34,6 +34,38 @@ test('as consultas estão no catálogo da investigação, com nome legível, e s
   }
 });
 
+test('visão da empresa: saldo em CDI é só o das operações em CDI, e cada moeda aparece na sua', async () => {
+  h.reset();
+  state.facilities.push(usd());
+  state.balances.push({ facility_id: usd().id, organization_id: ORG, as_of: TODAY, recorded_at: `${TODAY}T00:00:01Z`, outstanding_amount: '450000.00' });
+  const result = await tools().get_company_context.execute({});
+  // CDI: 2.500.000 + 1.000.000. A prefixada de 500.000 e o financiamento em dólar entram só no saldo da dívida.
+  assert.deepEqual(result.data.di_exposures.registered_outstanding_by_currency, { BRL: '3500000.00' });
+  assert.deepEqual(result.data.registered_debt_by_currency, { BRL: '4000000.00', USD: '450000.00' });
+  const shown = Object.fromEntries(result.blocks[0].items.map((item) => [item.label, item.value]));
+  assert.equal(shown['Saldo em CDI registrado'], 'R$ 3.500.000,00');
+  assert.equal(shown['Saldo registrado da dívida'], 'R$ 4.000.000,00 · US$ 450.000,00');
+  const exposures = await tools().get_di_exposures.execute({});
+  assert.deepEqual(exposures.data.summary.registered_outstanding_by_currency, { BRL: '3500000.00' });
+  state.balances = [];
+  assert.equal((await tools().get_company_context.execute({})).blocks[0].items.find((item) => item.label === 'Saldo em CDI registrado').value, 'Nenhum saldo registrado');
+});
+
+test('dívida no nível do grupo: visão da empresa, lista e concentração dizem que ficou fora, sem entrar na conta', async () => {
+  const names = ['get_company_context', 'get_facilities', 'get_debt_concentration'];
+  const without = {};
+  h.reset();
+  for (const name of names) without[name] = await tools()[name].execute({});
+  for (const name of names) assert.doesNotMatch(JSON.stringify(without[name]), /nível do grupo/, name);
+  state.facilities.push({ ...state.facilities[2], id: '00000000-0000-4000-8000-0000000000f8', name: 'Debênture da controladora', legal_entity_id: null });
+  state.balances.push({ facility_id: '00000000-0000-4000-8000-0000000000f8', organization_id: ORG, as_of: TODAY, recorded_at: `${TODAY}T00:00:01Z`, outstanding_amount: '6000000.00' });
+  for (const name of names) {
+    const result = await tools()[name].execute({});
+    assert.ok(result.coverage_gaps.some((gap) => /^1 operação no nível do grupo, sem uma empresa específica, fica fora desta leitura: R\$ 6\.000\.000,00 de saldo\.$/.test(gap)), `${name}: ${JSON.stringify(result.coverage_gaps)}`);
+    assert.deepEqual(result.data, without[name].data, `${name}: o número da empresa não muda`);
+  }
+});
+
 test('acontecimentos: dólar com operação ligada traz evidência e efeito separado; sem leitura não há fato', async () => {
   h.reset();
   state.facilities.push(usd());

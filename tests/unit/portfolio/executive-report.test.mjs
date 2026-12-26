@@ -148,6 +148,10 @@ test('vencimentos: soma por moeda, 90 dias na dica e o que já passou fora da so
   assert.match(text(section(report, 'vencimentos')), /Uma data já passou e continua em aberto/);
   assert.match(text(section(report, 'vencimentos')), /Fora da conta: Linha Beta, sem saldo registrado\.\nNão foi possível ler agora: covenants\./);
   assert.equal(report.attention[0].section, 'vencimentos');
+  // Contrato do grupo no relatório de uma empresa: a linha diz de quem é. No relatório do grupo isso já é sabido.
+  const ended = { ...empty.calendar, items: [{ kind: 'contract_end', group: 'contract', on: '2026-06-01', title: 'Contrato-quadro', entity: 'Nível de grupo', overdue: true }] };
+  assert.match(buildExecutiveReport({ ...empty, group: false, calendar: ended }).attention[0].text, /Contrato-quadro, no nível do grupo: a data era 01\/06\/2026\./);
+  assert.match(buildExecutiveReport({ ...empty, group: true, calendar: ended }).attention[0].text, /Contrato-quadro: a data era/);
 });
 
 test('covenants: fora do limite vem primeiro, exceção é dita e cláusula do grupo é contada à parte', () => {
