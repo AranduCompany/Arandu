@@ -19,9 +19,9 @@ const SOURCE_SHOWN = 8;
 /**
  * @param {object} ctx
  * @param {{ scope: () => ({ok:true, entity:string, asOf:string, declared:object}|{ok:false, errors:string[]}), entityLabel: (id:string)=>string, canWrite: ()=>boolean,
- *   onSaved?: ()=>void, openSaved?: ()=>void, go?: (tab:string, values:object)=>void }} options
+ *   onSaved?: ()=>void, openSaved?: ()=>void, onFactors?: (factors:object|null)=>void, go?: (tab:string, values:object)=>void }} options
  */
-export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSaved = null, openSaved = null, go = null }) {
+export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSaved = null, openSaved = null, onFactors = null, go = null }) {
   // Liquidez tem aba própria, com o plano mês a mês.
   const kindSelect = el('select', { class: 'input', name: 'scenario_kind' }, Object.entries(SCENARIO_KINDS).filter(([value]) => value !== 'liquidity').map(([value, k]) => el('option', { value, text: k.label })));
   const about = el('p', { class: 'muted' });
@@ -202,11 +202,13 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
     const key = `${s.entity}|${s.asOf}`;
     if (key === factorsKey) return;
     factorsKey = key; factors = null;
+    onFactors?.(null);
     const mine = ++reading;
     paintForm();
     const answer = await ctx.api(`economic-scenarios?${query(s)}`).catch(() => ({ factors: {} }));
     if (mine !== reading) return;
     factors = answer.factors ?? {};
+    onFactors?.(factors);
     // Redesenha só quando o que está registrado muda os campos: fator ausente, covenants para escolher ou fatores do combinado.
     if (scenarioApplicable(kindSelect.value, factors) !== true || ['covenant', 'combined'].includes(kindSelect.value)) paintForm();
   }

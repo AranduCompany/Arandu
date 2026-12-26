@@ -13,7 +13,7 @@ import { scenarioFactorsPanel } from './economic-scenarios.js';
 import { lazyPanel } from './shared/lazy.js';
 import { canPropose } from '../../../lib/finance/mission-state.mjs';
 import {
-  IMPACT_BOUNDARY, CALCULATION_COPY, PREMISE_SYSTEMS, baselineReasonText, exposureReasonText, covenantReasonText, nothingInCdi,
+  IMPACT_BOUNDARY, CALCULATION_COPY, PREMISE_SYSTEMS, baselineReasonText, exposureReasonText, covenantReasonText, noCdiNotice, nothingInCdi,
   premiseFromForm, shockFromForm, shockListFromForm, windowFromForm, holidaysText, brl, ratePercent, coveragePercent, ppText, mergeHolidays,
   replayLayers, replayBanner, replayShockField
 } from '../../../lib/finance/economic-impact-copy.mjs';
@@ -233,7 +233,18 @@ export async function economicImpact(ctx) {
     const same = `${entitySelect.value}|${asOf.value}` === premisesKey && Object.keys(premises).length;
     return { ok: true, entity: entitySelect.value, asOf: asOf.value, declared: { window_business_days: window, holidays: declaredHolidays, ...(same ? { premises } : {}) } };
   }
+  // Entidade sem CDI: as duas abas de choque dizem isso antes do cálculo e levam ao cenário do índice que ela tem.
+  const noCdi = [0, 1].map(() => el('div', { class: 'stack', 'data-testid': 'impact-no-cdi', hidden: true }));
+  const onFactors = (factors) => {
+    const notice = noCdiNotice(factors);
+    for (const slot of noCdi) {
+      slot.hidden = !notice;
+      slot.replaceChildren(...(notice ? [el('p', { class: 'callout callout-info compact' }, [icon('info', { size: 14 }), textSpan(notice.text)]),
+        el('div', { class: 'form-actions' }, notice.options.map(({ kind, label }) => button(label, { type: 'button', size: 'sm', onClick: () => { if (kind) factorsPanel.open(kind); workbench.select('fatores', { focus: true }); } })))] : []));
+    }
+  };
   const factorsPanel = scenarioFactorsPanel(ctx, {
+    onFactors,
     entityLabel: (id) => entityName(entities, id), canWrite: () => canPropose(ctx.viewer?.role),
     onSaved: () => { if (savedOpen) saved.refresh(true); }, openSaved: () => workbench.select('guardados', { focus: true }), scope: sharedScope,
     // O choque entra antes de a aba abrir: ela não calcula o plano sem ele primeiro.
@@ -648,11 +659,11 @@ export async function economicImpact(ctx) {
   // Uma análise por vez, com o mesmo recorte: trocar de aba não perde o que já foi calculado nem digitado.
   const pane = (about, ...nodes) => el('div', { class: 'stack scenario-pane' }, [mutedText(about), ...nodes]);
   const workbench = tabs([
-    { id: 'juros', label: 'Juros (CDI)', render: () => pane('Efeito de um choque no CDI sobre o serviço da dívida. Calcular não grava dados; propor uma missão grava.', form, journey.node, results, missions.nodes.propose) },
+    { id: 'juros', label: 'Juros (CDI)', render: () => pane('Efeito de um choque no CDI sobre o serviço da dívida. Calcular não grava dados; propor uma missão grava.', noCdi[0], form, journey.node, results, missions.nodes.propose) },
     { id: 'fatores', label: 'Vários fatores', render: () => factorsPanel.node },
     { id: 'liquidez', label: 'Liquidez', render: () => { liquidityOpen = true; liquidity.refresh(); return liquidity.node; } },
     { id: 'alternativas', label: 'Alternativas', render: () => { alternativesOpen = true; alternatives.refresh(); return alternatives.node; } },
-    { id: 'choques', label: 'Comparar choques', render: () => pane('Vários choques lado a lado. Sem modelo de IA: os valores vêm do mesmo motor da leitura.', compareForm, compareOut) },
+    { id: 'choques', label: 'Comparar choques', render: () => pane('Vários choques lado a lado. Sem modelo de IA: os valores vêm do mesmo motor da leitura.', noCdi[1], compareForm, compareOut) },
     { id: 'guardados', label: 'Guardados', render: () => { savedOpen = true; saved.refresh(); return saved.node; } },
     { id: 'historico', label: 'Ciclo histórico', render: () => { loadEpisodes(); return pane('Um evento que aconteceu, aplicado à dívida registrada hoje. Observado, declarado, simulado e realizado aparecem separados.', ...replayBody); } },
     { id: 'monitoramento', label: 'Monitoramento', render: () => { monitorOpen = true; loadMonitor(); return el('div', { class: 'stack' }, [monitor, missions.nodes.authorization]); } }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { projectDiExposureSnapshot } from '../../../lib/finance/economic-twin.mjs';
-import { nothingInCdi } from '../../../lib/finance/economic-impact-copy.mjs';
+import { noCdiNotice, nothingInCdi } from '../../../lib/finance/economic-impact-copy.mjs';
 import {
   projectEconomicImpactReading, expectedBusinessWindow, observedBaseline, baselineGap, exposuresAwaitingBaseline, BASELINE_METHOD
 } from '../../../lib/finance/economic-impact-read.mjs';
@@ -219,4 +219,18 @@ test('sem operação, só fora do CDI e falta de dado são três respostas difer
   assert.equal(nothingInCdi(read(twoFacilities())), null, 'cronograma não declarado continua sendo falta de dado');
   assert.equal(nothingInCdi(read(twoFacilities(), { premisesByFacility: { [F1]: PREMISES } })), null);
   assert.equal(nothingInCdi(null), null);
+});
+
+test('aviso antes do cálculo: só com zero em CDI lido, e com o cenário do índice registrado', () => {
+  assert.equal(noCdiNotice(null), null);
+  assert.equal(noCdiNotice({}), null, 'leitura que falhou não prova ausência');
+  assert.equal(noCdiNotice({ cdi: null, ipca: 1, usd: 0 }), null);
+  assert.equal(noCdiNotice({ cdi: 2, ipca: 1, usd: 0 }), null);
+  assert.equal(noCdiNotice({ cdi: 0, unconfirmed: 1, ipca: 1, usd: 0 }), null, 'indexador por confirmar pode ser CDI');
+  const both = noCdiNotice({ cdi: 0, unconfirmed: 0, ipca: 1, usd: 2 });
+  assert.match(both.text, /não tem o que calcular\. Há 1 operação em IPCA e 2 operações em dólar\.$/);
+  assert.deepEqual(both.options.map((o) => o.kind), ['ipca', 'fx']);
+  const none = noCdiNotice({ cdi: 0, unconfirmed: 0, ipca: 0, usd: 0 });
+  assert.deepEqual(none.options, [{ kind: null, label: 'Ver outros fatores' }]);
+  assert.doesNotMatch(none.text, / Há /);
 });

@@ -43,6 +43,7 @@ test('fatores: conta só o que está registrado e distingue falha de leitura de 
   const ok = await call('GET', 'economic-scenarios');
   assert.ok(ok.factors.cdi >= 1);
   assert.equal(typeof ok.factors.ipca, 'number');
+  assert.equal(typeof ok.factors.unconfirmed, 'number');
   h.state.failTable = 'fin_obligations';
   const partial = await call('GET', 'economic-scenarios');
   assert.equal(partial.factors.covenants, null);
