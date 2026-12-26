@@ -156,3 +156,17 @@ test('plano bloqueado: cronograma que não fecha com o saldo pede correção, n�
   const { not_covered_detail: _d, ...older } = data.coverage, stored = liquidityPlan({ ...data, coverage: older });
   assert.ok(stored.missing.flatMap((reason) => missingTasks(reason, stored.coverage)).includes(`cronograma ou condições de ${PRE}`));
 });
+
+test('plano de caixa: dívida no nível do grupo é dita, não entra na conta, e a leitura que falha não vira ausência', async () => {
+  setup();
+  const alone = await run(INPUT);
+  assert.ok(!alone.coverage_gaps.some((gap) => /nível do grupo/.test(gap)));
+  const id = '00000000-0000-4000-8000-0000000000f8';
+  state.facilities.push({ ...state.facilities[0], id, name: 'Debênture da controladora', legal_entity_id: null, contract_id: null });
+  state.balances.push({ facility_id: id, organization_id: ORG, as_of: TODAY, recorded_at: `${TODAY}T00:00:01Z`, outstanding_amount: '6000000.00' });
+  const result = await run(INPUT);
+  assert.ok(result.coverage_gaps.includes('1 operação no nível do grupo, sem uma empresa específica, fica fora desta leitura: R$ 6.000.000,00 de saldo.'), JSON.stringify(result.coverage_gaps));
+  assert.deepEqual([result.coverage, result.data], [alone.coverage, alone.data]);
+  state.failTable = 'fin_facility_history';
+  assert.ok((await run(INPUT)).coverage_gaps.includes('não foi possível verificar se há operação no nível do grupo'));
+});

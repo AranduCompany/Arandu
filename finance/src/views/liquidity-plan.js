@@ -18,6 +18,8 @@ import { dueRows, equalMonthsText, tightMonthLabel } from '../../../lib/finance/
 import { LIQUIDITY_EVENTS_MAX } from '../../../lib/finance/liquidity-position.mjs';
 import { marginText } from '../../../lib/finance/liquidity-stress.mjs';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
+import { ownGaps } from '../../../lib/finance/group-level-debt.mjs';
+import { groupLevelGapNote } from './shared/group-level.js';
 
 const HORIZONS = [['6', '6 meses'], ['12', '12 meses'], ['24', '24 meses'], ['36', '36 meses']];
 const callout = (tone, text) => el('p', { class: `callout callout-${tone} compact` }, [icon(tone === 'warning' ? 'alert' : 'info', { size: 14 }), textSpan(text)]);
@@ -268,7 +270,8 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
   function render(result, args, s) {
     const plan = result.plan;
     if (result.status !== 'calculated' || !plan) return [callout('warning', result.reason_text ?? scenarioRefusalText(result.reason))];
-    if (!plan.months.length) return [...result.blocks.map(renderBlock), linkButton('Abrir a carteira de dívida', ctx.href(portfolioHref(entity)), { variant: 'secondary', size: 'sm' })];
+    const group = groupLevelGapNote(ctx, result.coverage_gaps);
+    if (!plan.months.length) return [...result.blocks.map(renderBlock), group, linkButton('Abrir a carteira de dívida', ctx.href(portfolioHref(entity)), { variant: 'secondary', size: 'sm' })].filter(Boolean);
     const first = displayPeriod(plan.months[0].month), last = displayPeriod(plan.months.at(-1).month);
     const { coverage } = plan;
     // Primeiro o que a pessoa escreve aqui; o que depende do cadastro leva à tela que resolve.
@@ -280,7 +283,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
     const outside = [
       ...coverage.not_covered_detail.map((row) => `${row.operation}: ${row.reason_text ?? 'sem cronograma nem cálculo de serviço'}.`), ...coverage.other_currency.map((row) => `${row.operation}: parcelas em ${row.currency}, fora do saldo em reais.`),
       ...(coverage.due_by_cutoff ? [`${plural(coverage.due_by_cutoff, 'parcela com data até o corte ficou', 'parcelas com data até o corte ficaram')} fora: confira se já saiu do caixa declarado.`] : []),
-      ...(result.coverage_gaps ?? []).filter((gap) => gap !== noShock && !plan.missing.includes(gap) && ![...coverage.not_covered, ...coverage.other_currency.map((row) => row.operation), 'juros não calculados'].some((name) => gap.startsWith(name))).map(pluralText)
+      ...ownGaps(result.coverage_gaps).filter((gap) => gap !== noShock && !plan.missing.includes(gap) && ![...coverage.not_covered, ...coverage.other_currency.map((row) => row.operation), 'juros não calculados'].some((name) => gap.startsWith(name))).map(pluralText)
     ];
     const details = el('details', { class: 'eco-details' }, [el('summary', { text: outside.length ? `O que ficou fora e as fontes (${outside.length + result.sources.length})` : `Fontes (${result.sources.length})` }),
       outside.length ? el('ul', { class: 'impact-list', role: 'list' }, outside.map((line) => el('li', { text: line }))) : null,
@@ -295,7 +298,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
     return [
       card({ className: 'liq-card', headingLevel: 2, title: plan.base ? 'Saldo de caixa por mês' : 'O que a dívida leva do caixa',
         subtitle: `${entityLabel(s.entity)} · ${first} a ${last} · corte em ${formatDate(result.as_of)} · nada foi gravado`,
-        body: [el('dl', { class: 'liq-facts' }, headline(plan)), missing, noShock ? callout('warning', `${noShock.charAt(0).toUpperCase()}${noShock.slice(1)}.`) : null, chart(plan), plan.base ? mutedText('Saldo sob as suas premissas. Não é previsão de caixa, um saldo negativo não prova necessidade de captação e limite contratado não é caixa.') : null,
+        body: [el('dl', { class: 'liq-facts' }, headline(plan)), missing, group, noShock ? callout('warning', `${noShock.charAt(0).toUpperCase()}${noShock.slice(1)}.`) : null, chart(plan), plan.base ? mutedText('Saldo sob as suas premissas. Não é previsão de caixa, um saldo negativo não prova necessidade de captação e limite contratado não é caixa.') : null,
           plan.base?.margin ? mutedText(`Folga das entradas: quanto a entrada por mês pode cair, igual em todos os meses, antes de o caixa ficar abaixo ${plan.minimum_cash === null ? 'de zero' : 'do mínimo'}. O resto do plano não muda.`) : null].filter(Boolean) }),
       structureCard(ctx, plan), tightCard(plan),
       // Juntas, a perda vem primeiro: é ela que as propostas respondem.

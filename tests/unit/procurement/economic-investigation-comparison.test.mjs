@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compareInvestigationSteps } from '../../../lib/finance/economic-investigation-comparison.mjs';
+import { groupLevelText } from '../../../lib/finance/group-level-debt.mjs';
 
 const side = (total = '100.00') => ({ investigation: { organization_id: 'o', legal_entity_id: 'e', title: 'Análise', as_of: '2026-01-01', version: 2, premises_version: 1 }, step: { tool: 'get_financial_costs', args: {months: 12}, seq: 1, status: 'ok', premises_version: 1, premises_hash: 'p', coverage: 'observed_fees_only', coverage_gaps: [], methodologies: ['financial-cost-observed-v1'], sources: [], result_hash: 'hash', result: {data: { methodology: 'financial-cost-observed-v1', portfolio_hash: 'a'.repeat(64), window: { from: '2025-02-01', to: '2026-01-01' }, by_currency: [{currency: 'BRL', nature: 'observed_fee', total, verified_total: total, unverified_total: '0.00'}]}} } });
 test('compara valores estruturados com precisão decimal, inclusive iguais', () => {
@@ -39,4 +40,21 @@ test('a mesma quantidade de registros não comprova a mesma composição', () =>
   assert.equal(compareInvestigationSteps(a, b).comparable, false);
   delete b.step.result.data.portfolio_hash;
   assert.equal(compareInvestigationSteps(a, b).comparable, false);
+});
+
+test('dívida no nível do grupo é aviso de escopo: não impede comparar a concentração, e lacuna do cálculo continua impedindo', () => {
+  const debt = (outstanding, gaps) => {
+    const x = side();
+    x.step = { ...x.step, tool: 'get_debt_concentration', coverage: 'registered_balances_only', coverage_gaps: gaps, methodologies: ['debt-concentration-v1'],
+      result: { data: { methodology: 'debt-concentration-v1', portfolio_hash: 'a'.repeat(64), skipped: { unknown_balance: 0 }, by_currency: [{ currency: 'BRL', outstanding }] } } };
+    return x;
+  };
+  const above = (operations, outstanding) => groupLevelText({ operations, without_balance: 0, totals: [{ currency: 'BRL', outstanding }] });
+  // Etapa antiga sem o aviso, etapa nova com ele, e o saldo do grupo mudando no meio.
+  for (const [before, after] of [[[], [above(1, '6000000.00')]], [[above(1, '6000000.00')], [above(2, '7000000.00')]]]) {
+    const result = compareInvestigationSteps(debt('100.00', before), debt('90.00', after));
+    assert.deepEqual([result.comparable, result.metrics[0]?.difference], [true, '-10.00'], JSON.stringify(result.reasons));
+  }
+  const missing = '1 facility(ies) sem saldo conhecido no corte ficaram fora';
+  assert.equal(compareInvestigationSteps(debt('100.00', [missing]), debt('90.00', [missing, above(1, '6000000.00')])).comparable, false);
 });
