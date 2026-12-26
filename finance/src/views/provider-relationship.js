@@ -12,6 +12,7 @@ import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { relationshipContext, relationshipSummary, relationshipCoverageSection } from './relationship-context.js';
 import { entityTree } from '../../../lib/finance/entities.mjs';
 import { loadEntities, entityName } from './entities.js';
+import { groupContracts } from './contract-field.js';
 import { crmWorkspace } from './crm-workspace.js';
 import { relationshipTimeline } from './relationship-timeline.js';
 import { canRenegotiate, renegotiationButton } from './shared/renegotiation.js';
@@ -296,6 +297,7 @@ export async function openProviderRelationship(ctx, provider, {initialDetail = n
     const contract = el('select');
     contract.add(new Option('Sem contrato específico', ''));
     for (const row of detail.contracts) contract.add(new Option(row.title || CONTRACT_CATEGORIES[row.product] || 'Contrato', row.id));
+    groupContracts(contract, { contracts: detail.contracts, entities });
     const entity = entityOptions(el('select'));
     const due = el('input', { type: 'date' });
     const description = el('textarea', { rows: '3', maxlength: '4000' });

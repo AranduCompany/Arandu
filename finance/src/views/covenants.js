@@ -4,6 +4,7 @@ import { el, formatDate, icon, plural, textSpan, todayIso } from '../core.js';
 import { button, card, emptyState, errorState, field, formDrawer, linkButton, loading, mutedText, tag } from '../ui.js';
 import { entityName, focusOn, linkedEntity, loadEntities, selectedEntity } from './entities.js';
 import { contractName, originContext } from './ledger.js';
+import { withContractField } from './contract-field.js';
 import { openRecord } from './record-panel.js';
 import { covenantValue, obligationState } from './record/covenant-shared.js';
 import { memberName } from './shared/people.js';
@@ -102,8 +103,7 @@ export async function covenants(ctx) {
   let seq = 0;
 
   function register(form) {
-    const contract = params.get('contrato') || controls.contract_id.value;
-    const fields = form.fields.map(([key, label, kind, attrs = {}]) => (key === 'contract_id' && Array.isArray(kind) && kind.some(([v]) => v === contract) ? [key, label, kind, { ...attrs, value: contract }] : [key, label, kind, attrs]));
+    const fields = withContractField(form.fields, { contracts: ctx.data.contracts, entities, wanted: params.get('contrato') || controls.contract_id.value });
     formDrawer(form.title, form.intro, fields, async (values) => {
       await ctx.send(form.post, { organization_id: ctx.organization.id, ...form.fixed, ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null)) });
       await load();

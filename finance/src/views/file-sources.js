@@ -2,6 +2,8 @@
 import { el, formatDateTime, textStrong } from '../core.js';
 import { button, field, linkButton, loading, mutedText, errorState } from '../ui.js';
 import { openFeeImport } from './fee-import.js';
+import { groupContracts } from './contract-field.js';
+import { loadEntities } from './entities.js';
 
 export const sources = [
   ['Dívidas e saldos', 'importar-dividas', 'Conferir instituições, entidades e operações repetidas antes de registrar saldos.'],
@@ -18,6 +20,7 @@ export function fileSources(ctx) {
       const page = await ctx.api('contracts?' + new URLSearchParams({ organization_id: org, paged: '1', limit: '100', ...(after ? { after } : {}) }));
       const choice = el('select', { class: 'input' }, [new Option('Escolha o contrato', ''),
         ...page.rows.map(c => new Option([c.title || 'Contrato', c.provider_name].filter(Boolean).join(' · '), c.id))]);
+      loadEntities(ctx).then((entities) => groupContracts(choice, { contracts: page.rows, entities }));
       const detail = el('div', { class: 'stack-sm' });
       choice.onchange = () => {
         detail.replaceChildren();
