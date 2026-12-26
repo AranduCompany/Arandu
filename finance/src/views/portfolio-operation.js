@@ -3,7 +3,7 @@ import { el, formatDate, plural, textSpan, enumLabel, relativeDays, daysUntil } 
 import { button, confirmDialog, drawer, linkButton, mutedText, tag, toast, toastError } from '../ui.js';
 import { FACILITY_KINDS, GUARANTEE_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { SCHEDULE_COVERAGE } from '../../../lib/finance/schedule-import-fields.mjs';
-import { alternativesHref } from '../../../lib/finance/debt-links.mjs';
+import { alternativesHref, hasAlternatives } from '../../../lib/finance/debt-links.mjs';
 import { operationRows } from '../../../lib/finance/portfolio-view.mjs';
 import { contextPanel, definitionList, lazySection, recordButton, recordLink, recordRows } from './context-panel.js';
 import { currentPeriods, obligationState } from './record/covenant-shared.js';
@@ -87,7 +87,7 @@ function operationView(ctx, { row, entities, result, manage, run, close, onSaved
       guarantees.length ? { title: 'Garantias desta operação', body: [list(guarantees.map((item) => [item.description, item.committed_amount === null || item.committed_amount === undefined ? 'Sem valor' : amount(item.committed_amount, item.currency), GUARANTEE_KINDS[item.kind]]))] } : null,
       canRefinance ? { title: 'Avaliar mudança', body: [el('div', { class: 'context-links' }, [
         linkButton('Preparar refinanciamento', ctx.href(`/finance/new-rfq.html?refinance=${encodeURIComponent(facility.id)}`), { size: 'sm', variant: 'ghost' }),
-        facility.indexer === 'cdi' && facility.currency === 'BRL' && facility.legal_entity_id ? linkButton('Comparar estruturas', ctx.href(alternativesHref({ facility_id: facility.id, legal_entity_id: facility.legal_entity_id })), { size: 'sm', variant: 'ghost' }) : null
+        hasAlternatives(facility) && facility.legal_entity_id ? linkButton('Comparar estruturas', ctx.href(alternativesHref({ facility_id: facility.id, legal_entity_id: facility.legal_entity_id })), { size: 'sm', variant: 'ghost' }) : null
       ].filter(Boolean))] } : null,
       manage && ['matured', 'cancelled'].includes(facility.status) ? { title: 'Encerrada por engano?', body: [el('div', { class: 'context-links' }, [button('Reabrir operação', { size: 'sm', variant: 'ghost', onClick: reopen })])] } : null,
       manage && row.active ? { title: 'Quitada ou terminada?', body: [el('div', { class: 'context-links' }, [button('Encerrar operação', { size: 'sm', variant: 'ghost', onClick: form((m) => m.settleForm(ctx, row)) })])] } : null
