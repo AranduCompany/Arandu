@@ -209,6 +209,12 @@ Operação prefixada em reais, com taxa ao ano no cadastro e cronograma que fech
 como no motor de CDI, sobre o saldo que falta, e são pagos com cada parcela de principal. Com isso a prefixada também entra na
 perda de instituição, no estresse (sem sentir o choque no CDI) e na quitação por uma proposta.
 
+As propostas em `funding` saem de `proposal-cashflow-v1` (`lib/finance/proposal-cashflow.mjs`): prefixadas, em CDI ou em IPCA, pelos
+motores da carteira, com o índice de hoje mantido até o fim. Em IPCA o índice é o acumulado observado em 12 meses, o mesmo do canal
+das operações, e a dívida é corrigida todo mês. A proposta não declara a defasagem nem a regra para inflação negativa: com índice
+constante a defasagem não muda a conta, e acumulado negativo é recusado. A tela diz os índices usados. Selic, TR e outros indexadores
+seguem sem conta, com o motivo.
+
 `line_loss` (`lib/finance/line-loss.mjs`, `line-loss-v1`) estuda a perda de uma instituição sobre o mesmo plano: a
 pessoa escolhe até três, pelo nome registrado, e o mês. No fim dele a instituição cobra o principal que ainda falta em
 todas as operações em reais com ela, sem crédito novo no lugar; as parcelas seguintes saem do plano. Cada instituição é
@@ -258,6 +264,7 @@ Para cobertura de juros (EBITDA sobre despesa financeira), a conta é a de `cove
   único entram os juros que correram, mesmo sem pagamento no período;
 - proposta em CDI usa um CDI anual constante. O campo vem com o último lido do Banco Central, quando há, e pode ser trocado; sem CDI,
   só essas propostas ficam sem conta;
+- proposta em IPCA fica sem conta aqui: se a correção da dívida é despesa financeira, quem diz é o contrato do covenant;
 - os juros da operação quitada saem da despesa quando a pessoa os informa. Tarifas, tributos e rendimento do caixa ficam fora.
 
 Quem aprova vê o mesmo na seção "Efeito na dívida" do pedido: a dívida com a instituição antes e depois da proposta e, sob demanda, a

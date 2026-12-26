@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { proposalCashflow, proposalCashflowProblem, proposalCashflowText, proposalTermsText } from '../../../lib/finance/proposal-cashflow.mjs';
 import { buildAmortizationSchedule } from '../../../lib/finance/amortization.mjs';
 import { simulateIndexedCredit } from '../../../lib/finance/indexed-credit.mjs';
+import { simulateIpcaCredit } from '../../../lib/finance/ipca-indexed-credit.mjs';
 import { nationalBankHolidaysBetween } from '../../../lib/finance/brazil-bank-holidays.mjs';
 
 const cents = (value) => BigInt(value.toFixed(2).replace('.', ''));
@@ -44,7 +45,8 @@ test('o que a instituição não declarou impede a conta e é nomeado; nada é p
   assert.deepEqual(missing, { reason: 'terms_missing', missing: ['index_spread', 'grace_months'] });
   assert.equal(proposalCashflowText(missing), 'Falta a instituição informar: spread sobre o CDI e carência.');
   const of = (patch, currency) => proposalCashflowProblem({ ...PRE, ...patch }, currency)?.reason;
-  assert.equal(of({ index: 'ipca' }), 'index_unsupported');
+  assert.equal(of({ index: 'selic', index_spread: 2 }), 'index_unsupported');
+  assert.equal(proposalCashflowText({ reason: 'terms_missing', missing: proposalCashflowProblem({ ...PRE, index: 'ipca' }).missing }), 'Falta a instituição informar: juros acima do IPCA.');
   assert.equal(of({ amortization: 'customizada' }), 'system_unsupported');
   assert.equal(of({ term_months: 121 }), 'term_unsupported');
   assert.equal(of({ grace_months: 24 }), 'grace_invalid');
@@ -88,4 +90,57 @@ test('condições em uma linha, só com o que foi declarado', () => {
   assert.equal(proposalTermsText(PRE), '1,38% a.m., 24 meses, Price');
   assert.equal(proposalTermsText({ index: 'ipca', index_spread: 7, term_months: 1 }), 'IPCA + 7% a.a., 1 mês');
   assert.equal(proposalTermsText({}), '');
+});
+
+const IPCA = { offered_amount: 3000000, index: 'ipca', index_spread: 6.5, term_months: 24, grace_months: 0, amortization: 'sac', fees_amount: 0 };
+const principalOf = (flow) => flow.payments.reduce((sum, p) => sum + p.principal, 0n), interestOf = (flow) => flow.payments.reduce((sum, p) => sum + p.interest, 0n);
+
+test('IPCA: parcelas do motor da carteira, com o índice constante; a correção fica à parte e o resto fecha com o valor ofertado', () => {
+  for (const amortization of ['price', 'sac']) {
+    const flow = proposalCashflow({ terms: { ...IPCA, amortization }, receivedOn: '2027-01-15', annualIpcaPct: '4.4300' });
+    const engine = simulateIpcaCredit({ balance: '3000000.00', firstPaymentCompetence: '2027-02', termMonths: 24, system: amortization, spreadPctYear: '6.5', lagMonths: 0, negativeAllowed: true, assumption: { kind: 'annual_pct', value: '4.4300' } });
+    assert.deepEqual(flow.payments.map((p) => [p.due_on.slice(0, 7), p.principal, p.interest]), engine.periods.map((p) => [p.period_end, p.principal_cents, p.interest_cents]), amortization);
+    assert.deepEqual([flow.payments[0].due_on, flow.payments.at(-1).due_on], ['2027-02-15', '2029-01-15']);
+    assert.equal(principalOf(flow) - cents(Number(flow.correction)), 300000000n);
+    assert.ok(Number(flow.correction) > 0);
+    assert.ok(flow.assumptions.includes('ipca_constante') && flow.assumptions.includes('ipca_corrige_todo_mes') && !flow.assumptions.includes('cdi_constante'));
+  }
+  assert.equal(proposalCashflow({ terms: PRE, receivedOn: '2027-01-15' }).correction, undefined, 'só a proposta em IPCA tem correção');
+});
+
+test('IPCA: a defasagem que a proposta não declara não muda nenhuma parcela, porque o índice é constante', () => {
+  const at = (lagMonths) => simulateIpcaCredit({ balance: '3000000.00', firstPaymentCompetence: '2027-02', termMonths: 24, system: 'price', spreadPctYear: '6.5', lagMonths, negativeAllowed: false, assumption: { kind: 'annual_pct', value: '4.4300' } }).periods.map((p) => [p.principal_cents, p.interest_cents]);
+  assert.deepEqual(at(1), at(0));
+  assert.deepEqual(at(2), at(0));
+});
+
+test('IPCA com carência: juros reais pagos todo mês e o principal parado continua sendo corrigido', () => {
+  const flow = proposalCashflow({ terms: { ...IPCA, grace_months: 6 }, receivedOn: '2027-01-15', annualIpcaPct: '4.43' });
+  assert.equal(flow.payments.length, 24);
+  assert.ok(flow.payments.slice(0, 6).every((p) => p.principal === 0n && p.interest > 0n));
+  assert.ok(flow.payments[5].interest > flow.payments[0].interest, 'a base dos juros cresce com a correção');
+  const updated = 3000000 * 1.0443 ** 0.5;
+  assert.ok(Math.abs(Number(flow.payments[6].principal) / 100 - updated * 1.0443 ** (1 / 12) / 18) < 0.05);
+  assert.equal(principalOf(flow) - cents(Number(flow.correction)), 300000000n);
+});
+
+test('IPCA em pagamento único: principal corrigido e juros reais acumulados, pagos só no vencimento', () => {
+  const flow = proposalCashflow({ terms: { ...IPCA, amortization: 'bullet' }, receivedOn: '2027-01-15', annualIpcaPct: '4.43' });
+  assert.equal(flow.payments.length, 1);
+  assert.equal(flow.payments[0].due_on, '2029-01-15');
+  assert.ok(Math.abs(Number(flow.payments[0].principal) / 100 - 3000000 * 1.0443 ** 2) < 0.2);
+  assert.ok(Math.abs(Number(flow.payments[0].principal + flow.payments[0].interest) / 100 - 3000000 * (1.0443 * 1.065) ** 2) < 0.3);
+  assert.ok(flow.assumptions.includes('juros_so_no_vencimento'));
+});
+
+test('IPCA: sem o acumulado não há conta; negativo é recusado porque a proposta não diz a regra; zero é zero', () => {
+  const at = (annualIpcaPct, terms = IPCA) => proposalCashflow({ terms, receivedOn: '2027-01-15', annualIpcaPct });
+  assert.equal(at(null).reason, 'ipca_unavailable');
+  assert.equal(at('-0.2100').reason, 'ipca_negative');
+  assert.match(proposalCashflowText(at('-0.2100')), /não diz se inflação negativa reduz a dívida/);
+  const flat = at('0.0000');
+  assert.deepEqual([flat.correction, principalOf(flat)], ['0.00', 300000000n]);
+  const free = at('4.43', { ...IPCA, index_spread: 0, amortization: 'price' });
+  assert.equal(interestOf(free), 0n);
+  assert.equal(proposalCashflowProblem({ ...IPCA, index_spread: 101 }).reason, 'terms_missing');
 });

@@ -688,7 +688,7 @@ function liquidityAnswer({args},query,{fixedRate=null}={}){
   const operationsOf={'Banco Sintético Alfa':[{facility_id:FAC,operation:'Financiamento sintético',channel:'declared',flows},{facility_id:'00000000-0000-4000-8000-0000000000f8',operation:'Linha sintética',skipped:'not_covered'}],'Banco Sintético Beta':[{facility_id:'00000000-0000-4000-8000-0000000000f7',operation:'Loan sintético',skipped:'other_currency'}]};
   const losses=args.line_loss?args.line_loss.institutions.map(institution=>({institution,provider_id:BOARD.by_currency[0].institutions.find(row=>row.name===institution).provider_id,unused_limit:institution.endsWith('Alfa')?{amount:'300000.00',lines:1,unknown:0}:null,operations:operationsOf[institution]})):null;
   const line_loss=losses?lineLossPlans({month:args.line_loss.month,project,projectStressed:projectWorse,losses}):null;
-  const funding=args.funding?proposalPlans({chosen:args.funding.proposal_ids.map(id=>OFFERS.find(row=>row.id===id)),asOf,receivedOn:args.funding.received_on,settles:null,annualDiPct:'14.9000',project,loss:losses?{month:args.line_loss.month,...losses[0]}:null,stress:projectWorse?{project:projectWorse,annualDiPct:'14.9000',settles:null}:null}):null;
+  const funding=args.funding?proposalPlans({chosen:args.funding.proposal_ids.map(id=>[...OFFERS,REAL_OFFER].find(row=>row.id===id)),asOf,receivedOn:args.funding.received_on,settles:null,annualDiPct:'14.9000',annualIpca:{value:'4.4300',from:'2025-06',through:'2026-05'},project,loss:losses?{month:args.line_loss.month,...losses[0]}:null,stress:projectWorse?{project:projectWorse,annualDiPct:'14.9000',settles:null}:null}):null;
   // Quitação: o texto sai do módulo do servidor; a operação sintética ainda deve R$ 395.000,00 de principal na data.
   const quit=args.funding?.settles;if(quit)funding.settles={operation:'Giro sintético CDI',amount:declaredAmount(quit.amount_brl),reading:settlementReading({amount:declaredAmount(quit.amount_brl),principal:39500000n,on:args.funding.received_on})};
   return {kind:'liquidity',as_of:asOf,status:'calculated',reason:null,coverage:'declared_premises',coverage_gaps:['tarifas não são projetadas'],blocks:[],
@@ -706,6 +706,7 @@ const OFFERS=[
   offer(2,'Banco Sintético Beta',{offered_amount:1200000,index:'cdi',index_spread:3.1,term_months:12,grace_months:3,amortization:'sac'}),
   offer(3,'Fintech Sintética Gama',{offered_amount:900000,index:'cdi',term_months:12})
 ];
+const REAL_OFFER=offer(4,'Gestora Sintética Delta',{offered_amount:1500000,index:'ipca',index_spread:6.5,term_months:24,grace_months:0,amortization:'sac',fees_amount:0});
 const offersRoute=async(page,{proposals=OFFERS,operations=[{facility_id:FAC,name:'Giro sintético CDI',outstanding:'400000.00',balance_as_of:'2026-06-25'}],status=200}={})=>{
   const reads=[];
   await page.route(/\/api\/finance\/economic-scenarios\/proposals/,async route=>{reads.push(route.request().url());await route.fulfill({status:reads.length>1?200:status,contentType:'application/json',body:JSON.stringify({ok:true,as_of:'2026-06-30',proposals:proposals.map(({terms,currency,...row})=>row),operations,truncated:false})});});
@@ -1024,6 +1025,7 @@ test('liquidez com propostas: a lista só é lida ao abrir, diz o que falta em c
   await expect(offers.getByRole('row').nth(3)).toContainText('tarifas não informadas');
   await expect(offers.getByRole('link',{name:'Banco Sintético Alfa'})).toHaveAttribute('href',new RegExp(`rfq\\.html\\?id=${OFFER_RFQ}#comparacao$`));
   await expect(out).toContainText('CDI de hoje mantido até o fim do contrato');
+  await expect(out).toContainText('Índices usados: CDI de 14,90% a.a.');
   await expect(out).toContainText('Efeito no caixa, não uma indicação');
   // Resultado sem uma parte conhecida é dito na própria célula, e saldo final maior não vira custo menor.
   await expect(offers.getByRole('row').nth(3).getByText(/sem as tarifas/)).toHaveCount(2);
@@ -1039,6 +1041,30 @@ test('liquidez com propostas: a lista só é lida ao abrir, diz o que falta em c
   // Nenhum valor sai da linha da tabela no celular.
   expect(await out.locator('.liq-table td,.liq-offers-table td').evaluateAll(cells=>cells.filter(cell=>cell.scrollWidth>cell.clientWidth+1).map(cell=>cell.innerText))).toEqual([]);
   if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/liquidez-propostas-${info.project.name}.png`});
+});
+
+test('liquidez com proposta em IPCA: entra no plano ao lado da prefixada, com o índice usado e a hipótese ditos',async({page},info)=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  await factorSetup(page,{answer:liquidityAnswer});
+  const incomplete=offer(5,'Fintech Sintética Épsilon',{offered_amount:900000,index:'ipca',term_months:12,grace_months:0,amortization:'sac'});
+  await offersRoute(page,{proposals:[OFFERS[0],REAL_OFFER,incomplete]});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=liquidity`);
+  const form=page.getByRole('form',{name:'Premissas de liquidez'}),out=page.getByTestId('liquidity-result');
+  await form.getByText('Propostas recebidas').click();
+  await expect(form.getByRole('checkbox',{name:/Épsilon/})).toBeDisabled();
+  await expect(form).toContainText('Falta a instituição informar: juros acima do IPCA.');
+  await form.getByRole('checkbox',{name:/Alfa/}).check();
+  await form.getByRole('checkbox',{name:/Delta/}).check();
+  for(const [name,value] of [['cash_brl','900.000,00'],['cash_source','Saldo dos bancos em 30/06'],['inflow_monthly_brl','50.000,00'],['inflow_source','Orçamento aprovado'],['outflow_source','Tesouraria conferiu a lista'],['other_interest_monthly_brl','10.000,00']])await form.locator(`[name=${name}]`).fill(value);
+  await form.getByRole('button',{name:'Calcular o saldo'}).click();
+  const row=out.getByRole('table',{name:'Caixa com cada proposta'}).getByRole('row').filter({hasText:'Delta'});
+  await expect(row).toContainText('IPCA + 6,5% a.a., 24 meses, SAC');
+  await expect(row).toContainText('R$ 1.500.000,00');
+  await expect(out).toContainText('Índices usados: IPCA de 4,43% em 12 meses, até 05/2026.');
+  await expect(out).toContainText('IPCA acumulado em 12 meses mantido até o fim do contrato; dívida em IPCA corrigida todo mês');
+  await expect(out).not.toContainText('CDI de hoje mantido');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  if(process.env.SHOTS)await page.locator('#main').screenshot({path:`${process.env.SHOTS}/liquidez-ipca-${info.project.name}.png`});
 });
 
 test('liquidez sem uma instituição: o que ela cobra, quanto falta no caixa, a hipótese dita e o caminho para o refinanciamento',async({page},info)=>{

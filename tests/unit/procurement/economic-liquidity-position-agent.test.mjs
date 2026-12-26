@@ -214,3 +214,38 @@ test('juros que faltam em CDI ou IPCA: índice não lido e contrato incompleto s
   state.bcb = 'unavailable';
   assert.equal((await run({ ...INPUT, other_interest_monthly_brl: 8000 })).data.position.status, 'computed_from_declared_premises', 'o valor da pessoa continua resolvendo');
 });
+
+test('proposta em IPCA entra no plano com o acumulado observado de 12 meses, e a série é citada; sem o IPCA só ela fica sem conta', async () => {
+  const RFQ = '00000000-0000-4000-8000-000000000a01', REAL = '00000000-0000-4000-8000-000000000b01', FIXED = '00000000-0000-4000-8000-000000000b02';
+  const setup = (real = {}) => {
+    onlyCdi();
+    state.rfqs = [{ id: RFQ, title: 'Alongar o giro', status: 'comparing' }];
+    state.proposals = [{ id: REAL, rfq_id: RFQ, provider_id: h.PROVIDER_B, status: 'submitted', current_version: 1 }, { id: FIXED, rfq_id: RFQ, provider_id: h.PROVIDER_A, status: 'submitted', current_version: 1 }];
+    state.proposalVersions = [{ proposal_id: REAL, version: 1, terms: { offered_amount: 600000, index: 'ipca', index_spread: 6.5, term_months: 24, grace_months: 0, amortization: 'sac', fees_amount: 0, ...real } },
+      { proposal_id: FIXED, version: 1, terms: { offered_amount: 600000, index: 'pre', interest_rate_month: 1.2, term_months: 24, grace_months: 0, amortization: 'sac', fees_amount: 0 } }];
+  };
+  const input = { ...INPUT, funding: { proposal_ids: [REAL, FIXED], received_on: next(1) } };
+  setup();
+  const done = await run(input);
+  assert.equal(done.error, undefined);
+  const { funding } = done.data, [real, fixed] = funding.proposals;
+  assert.deepEqual([real.status, fixed.status], ['calculated', 'calculated']);
+  // Primeira parcela: 1/24 do principal corrigido por um mês e juros reais sobre ele.
+  const first = next(2).slice(0, 7), at = (rows) => Number(rows.find((m) => m.month === first).known_total);
+  const ipca = 1 + Number(funding.annual_ipca.value) / 100, updated = 600000 * ipca ** (1 / 12);
+  assert.ok(Math.abs(at(real.months) - at(done.data.months) - updated * (1 / 24 + 1.065 ** (1 / 12) - 1)) < 0.03);
+  assert.match(funding.rates_text, /^IPCA de \d+,\d+% em 12 meses, até \d{2}\/\d{4}$/);
+  assert.ok(done.sources.some((row) => row.source_id === 'series:sgs-433'));
+  assert.ok(real.assumptions.includes('IPCA acumulado em 12 meses mantido até o fim do contrato'));
+  assert.equal(liquidityPlan(done.data).funding.rates_text, funding.rates_text);
+  // O choque declarado é de CDI: a proposta em IPCA não se move com ele.
+  const shocked = (await run({ ...input, cdi_shock_pp: '2' })).data.funding.proposals[0];
+  assert.deepEqual(shocked.months, real.months);
+  assert.ok(Number(shocked.stressed.position.closing) < Number(shocked.position.closing), 'a dívida atual em CDI sente o choque');
+  setup();
+  state.bcb = 'ipca_unavailable';
+  const unread = await run(input);
+  assert.deepEqual(unread.data.funding.proposals.map((row) => row.status), ['not_calculated', 'calculated']);
+  assert.match(unread.data.funding.proposals[0].reason_text, /IPCA acumulado em 12 meses não está disponível/);
+  assert.ok(!unread.sources.some((row) => row.source_id === 'series:sgs-433') && unread.data.funding.annual_ipca === undefined && unread.data.funding.rates_text === undefined);
+});
