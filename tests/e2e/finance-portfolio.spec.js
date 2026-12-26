@@ -218,6 +218,48 @@ for (const linkFails of [false, true]) {
   });
 }
 
+test('contrato de operação em IPCA: as condições que o cálculo exige são declaradas na tela, e texto já escrito não é trocado', async ({ page }) => {
+  const facility = { ...PORTFOLIO.facilities[0], name: 'Debênture IPCA', kind: 'term_loan', approved_limit: null, principal_amount: 3000000, indexer: 'ipca', spread_pct_year: 6, amortization: 'bullet', starts_on: '2026-11-15', maturity_on: '2028-11-15' };
+  const calls = await mockSession(page, 'finance_manager', { portfolio: { ...PORTFOLIO, facilities: [facility] } });
+  await page.goto(`/finance/portfolio.html?acao=vincular-contrato#facility-${FACILITY}`);
+  await page.getByRole('dialog', { name: 'Editar operação' }).getByRole('button', { name: 'Registrar o contrato desta operação' }).click();
+  const form = page.locator('#contract-import-form'), value = (name) => form.locator(`[name="${name}"]`);
+  await value('renewal_notice_days').fill('30');
+  await form.getByRole('button', { name: 'Preencher os termos com estas condições' }).click();
+  await expect(value('indexer')).toHaveValue('ipca');
+  await expect(value('amortization')).toHaveValue('bullet');
+  // Os termos de CDI, vazios, não se aplicam e saem da tela; voltam se o indexador mudar.
+  for (const name of ['di_percentage', 'di_convention', 'di_calendar']) await expect(value(name)).toBeHidden();
+  await value('indexer').selectOption('cdi');
+  await expect(value('di_percentage')).toBeVisible();
+  await expect(value('ipca_lag_months')).toBeHidden();
+  // Campo com valor nunca some, mesmo com outro índice escolhido.
+  await value('di_percentage').fill('100');
+  await value('indexer').selectOption('ipca');
+  await expect(value('di_percentage')).toBeVisible();
+  await expect(value('di_convention')).toBeHidden();
+  await value('di_percentage').fill('');
+  // Convenção, defasagem, inflação negativa e cronograma são do contrato: nada vem marcado.
+  for (const name of ['ipca_convention', 'ipca_lag_months', 'ipca_negative_policy', 'payment_schedule']) await expect(value(name)).toHaveValue('');
+  await value('ipca_convention').selectOption({ label: 'IPCA mensal, com juro real composto ao ano' });
+  await expect(form.getByText('Parcela de julho corrigida pelo IPCA de junho: 1.')).toBeVisible();
+  await value('ipca_lag_months').fill('1');
+  await value('ipca_negative_policy').selectOption({ label: 'Reduz o saldo' });
+  const declare = form.getByRole('button', { name: 'Declarar pagamento mensal, sem carência, no fim do período' });
+  await value('payment_schedule').fill('Mensal, conforme cláusula 4');
+  await declare.click();
+  await expect(form.getByText('O campo já tem outro texto. Apague o texto para usar esta declaração.')).toBeVisible();
+  await expect(value('payment_schedule')).toHaveValue('Mensal, conforme cláusula 4');
+  await value('payment_schedule').fill('');
+  await declare.click();
+  await expect(value('payment_schedule')).toHaveValue('Mensal; sem carência; pagamento: fim do período');
+  await expect(form.getByText('O campo já tem outro texto.')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Revisar registro' }).click();
+  await page.getByRole('button', { name: 'Confirmar registro' }).click();
+  await expect(page.getByText('Contrato registrado e vinculado à operação.')).toBeVisible();
+  expect(calls.find((c) => c.path === 'contract-import').body.terms).toMatchObject({ indexer: 'ipca', spread_pct_year: 6, amortization: 'bullet', ipca_convention: 'ipca_monthly_lag_real_12m_v1', ipca_lag_months: 1, ipca_negative_policy: 'allowed', payment_schedule: 'Mensal; sem carência; pagamento: fim do período' });
+});
+
 test('cronograma: as condições do contrato viram parcelas à vista, conferidas com o saldo, e só o que está na lista é gravado', async ({ page }) => {
   const calls = await mockSession(page);
   await page.goto(`/finance/portfolio.html?acao=registrar-cronograma#facility-${FACILITY}`);

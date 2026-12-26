@@ -5,6 +5,7 @@
 import { el, icon, formatDate, moneyIn, uid, plural, textSpan, textItem, enumLabel } from '../core.js';
 import { button, drawer, field, confirmDialog, mutedText } from '../ui.js';
 import { alertBox, busy, importShell, picker, showError } from './import-common.js';
+import { indexerLabel } from './portfolio-shared.js';
 import { entityName } from './entities.js';
 import { FACILITY_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
@@ -29,7 +30,7 @@ const rateText = (value) => `${Number(value).toLocaleString('pt-BR', { maximumFr
 export function conditionText(values) {
   const rate = values.rate_pct_year === undefined ? null : rateText(values.rate_pct_year);
   const spread = values.spread_pct_year === undefined ? null : rateText(values.spread_pct_year);
-  const index = values.indexer ? (values.indexer === 'pre' ? 'Prefixado' : values.indexer === 'other' ? 'Outro indexador' : values.indexer.toUpperCase()) : null;
+  const index = values.indexer ? (values.indexer === 'other' ? 'Outro indexador' : indexerLabel(values.indexer)) : null;
   const parts = [index, spread && (index && values.indexer !== 'pre' ? `+ ${spread}` : `spread ${spread}`), rate].filter(Boolean);
   return parts.length ? parts.join(' ') : 'Não informada';
 }

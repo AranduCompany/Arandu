@@ -3,7 +3,7 @@
 
 import { el, formatDate, plural, money, moneyIn, percent, enumLabel } from '../../core.js';
 import { button, field, catalogControl, moneyControl } from '../../ui.js';
-import { FEE_UNITS, contractTermFields } from '../../../../lib/finance/contract-terms.mjs';
+import { FEE_UNITS, MONTHLY_SCHEDULE, contractTermFields } from '../../../../lib/finance/contract-terms.mjs';
 import { nationalBankHolidaysBetween } from '../../../../lib/finance/brazil-bank-holidays.mjs';
 import { holidaysText, mergeHolidays } from '../../../../lib/finance/holidays-text.mjs';
 
@@ -31,12 +31,17 @@ export function termsList(category, terms, currency) {
   return el('dl', { class: 'deflist deflist-2' }, rows.map(([spec, value]) => el('div', { class: 'deflist-row' }, [el('dt', { text: spec.label }), el('dd', { text: value })])));
 }
 
-// Como ler no contrato o que o cálculo do CDI exige. É orientação de leitura: nenhum campo recebe valor por causa dela.
+// Como ler no contrato o que os cálculos de CDI e IPCA exigem. É orientação de leitura: nenhum campo recebe valor por causa dela.
 const TERM_HINTS = {
   spread_pct_year: 'Em "110% do CDI", sem acréscimo, informe 0.',
   di_calendar: 'Datas DD/MM/AAAA separadas por vírgula, ou "nenhum".',
-  di_percentage: 'Em "CDI + 2,9% a.a.", informe 100 aqui e 2,9 no spread. Em "110% do CDI", informe 110.'
+  di_percentage: 'Em "CDI + 2,9% a.a.", informe 100 aqui e 2,9 no spread. Em "110% do CDI", informe 110.',
+  ipca_lag_months: 'Parcela de julho corrigida pelo IPCA de junho: 1. Pelo de maio: 2. Pelo do próprio mês: 0.',
+  ipca_negative_policy: 'O que o contrato faz num mês de IPCA negativo: reduzir o saldo ou contar como zero.',
+  payment_schedule: 'Os cálculos leem daqui só o pagamento mensal, sem carência, no fim do período. Outro texto fica como registro.'
 };
+// Termos que só existem num índice. Com outro índice escolhido, o campo vazio sai da tela; campo com valor continua à vista.
+const TERM_INDEXER = { di_percentage: 'cdi', di_convention: 'cdi', di_calendar: 'cdi', ipca_convention: 'ipca', ipca_lag_months: 'ipca', ipca_negative_policy: 'ipca' };
 // O contrato guarda as datas em AAAA-MM-DD; na tela, elas aparecem e são digitadas em DD/MM/AAAA.
 const CALENDAR_LIMIT = 2000;
 const shownTerm = (key, value) => (key === 'di_calendar' && holidaysText(value).ok ? mergeHolidays(value) : value);
@@ -52,10 +57,31 @@ export function termsEditor(category, initial = {}, { period = null } = {}) {
   for (const spec of contractTermFields(category)) {
     if (spec.type === 'fees') continue;
     const control = spec.type === 'currency' ? el('input', { name: spec.key, maxlength: '3', class: 'input-short', value: initial[spec.key] || '' }) : catalogControl(spec, initial[spec.key] === undefined || initial[spec.key] === null ? null : shownTerm(spec.key, initial[spec.key]));
-    controls.set(spec.key, { spec, control });
     const row = field({ label: spec.label, control, optionalLabel: true, hint: TERM_HINTS[spec.key] ?? null, className: spec.type === 'text' && (spec.max ?? 0) > 400 ? 'span-2' : '' });
+    controls.set(spec.key, { spec, control, row });
     if (spec.key === 'di_calendar') { control.removeAttribute('maxlength'); if (period) row.append(el('div', {}, holidaysButton(control, row))); }
+    if (spec.key === 'payment_schedule' && category === 'credit') row.append(el('div', {}, scheduleButton(control, row)));
     wrap.append(row);
+  }
+  function showIndexTerms() {
+    const chosen = controls.get('indexer')?.control.value;
+    for (const [key, own] of Object.entries(TERM_INDEXER)) {
+      const entry = controls.get(key);
+      if (entry) entry.row.hidden = Boolean(chosen) && chosen !== own && !String(entry.control.value).trim();
+    }
+  }
+  for (const type of ['input', 'change']) controls.get('indexer')?.control.addEventListener(type, showIndexTerms);
+  showIndexTerms();
+  /** Declara o cronograma que os cálculos reconhecem. Texto que a pessoa já escreveu não é trocado. */
+  function scheduleButton(control, row) {
+    return button('Declarar pagamento mensal, sem carência, no fim do período', { size: 'sm', variant: 'ghost', iconName: 'calendar', onClick: () => {
+      const written = control.value.trim();
+      row.setError(written && written !== MONTHLY_SCHEDULE ? 'O campo já tem outro texto. Apague o texto para usar esta declaração.' : '');
+      if (written) return;
+      control.value = MONTHLY_SCHEDULE;
+      control.dispatchEvent(new Event('input', { bubbles: true }));
+      control.focus();
+    } });
   }
   function holidaysButton(control, row) {
     return button('Usar feriados bancários nacionais da vigência', { size: 'sm', variant: 'ghost', iconName: 'calendar', onClick: () => {

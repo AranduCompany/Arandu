@@ -64,6 +64,9 @@ test('entrada ausente ou fora da faixa é recusada; proposta sem dado ou em outr
   const out = run({ proposals: [offer('a', { interest_rate_month: null }), offer('b', {}, 'USD'), offer('c', {}, null), offer('d', { index: 'ipca' }), offer('e', { amortization: 'bullet', grace_months: 3 })] });
   assert.ok(out.rows.every((row) => row.amount === null && row.cases === undefined && row.text.length > 10 && !/plano/.test(row.text)), JSON.stringify(out.rows));
   assert.match(out.rows[0].text, /taxa mensal/);
+  // A correção pelo IPCA pode ou não ser despesa financeira: quem diz é o contrato, e a conta não escolhe por ele.
+  assert.deepEqual([out.rows[3].reason, /correção da dívida/.test(out.rows[3].text)], ['index_unsupported', true]);
+  assert.equal(run({ proposals: [offer('s', { index: 'selic' })] }).rows[0].text, 'A conta aceita propostas prefixadas ou em CDI; esta usa outro indexador.');
 });
 
 test('dossiê: as premissas, o período e os juros somados aparecem na frase', () => {

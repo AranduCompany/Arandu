@@ -138,6 +138,7 @@ export function fundingCard(ctx, plan) {
     funding.settles ? `Em ${formatDate(funding.received_on)}, ${brl(funding.settles.amount)} quitam ${funding.settles.operation}; as parcelas dela depois dessa data saem do plano.` : null,
     funding.settles?.reading?.covers ? funding.settles.reading.text : null,
     funding.proposals.length > 1 && plansNotAlike(funding.proposals) ? 'As propostas têm valores ou prazos diferentes: saldo maior no fim do período não quer dizer custo menor.' : null,
+    funding.rates_text ? `Índices usados: ${funding.rates_text.replace(/\.$/, '')}.` : null,
     assumptions.length ? `Hipóteses: ${assumptions.join('; ')}.` : null,
     'Efeito no caixa, não uma indicação: garantias, custo total e condições estão na comparação de cada solicitação.'
   ].filter(Boolean);

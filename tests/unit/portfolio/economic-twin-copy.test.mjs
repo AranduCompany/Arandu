@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DI_TWIN_CLASSIFICATIONS, DI_TWIN_LIMITATIONS, projectDiExposureSnapshot } from '../../../lib/finance/economic-twin.mjs';
+import { DI_TWIN_CLASSIFICATIONS, DI_TWIN_LIMITATIONS, explicitMonthlySchedule, projectDiExposureSnapshot } from '../../../lib/finance/economic-twin.mjs';
 import { IPCA_CLASSIFICATIONS, ipcaCoverage } from '../../../lib/finance/economic-twin-ipca.mjs';
+import { MONTHLY_SCHEDULE, normalizeContractTerms } from '../../../lib/finance/contract-terms.mjs';
 import { classificationView, CLASSIFICATION_ORDER, exposureGaps, exposureSteps, consolidatedView, ipcaView, limitationText, indexerLabel, missingText, withIpca } from '../../../lib/finance/economic-twin-copy.mjs';
 
 test('toda classificação do snapshot tem rótulo próprio e entra na ordem de leitura', () => {
@@ -68,4 +69,10 @@ test('operação em IPCA diz se dá para calcular e o que falta; o resto da list
   assert.deepEqual([ipcaView(full).status, ipcaView(full).amount, ipcaView(full).text], ['partial', null, '1 de 3 operações têm termos, datas e saldo para calcular.']);
   assert.equal(ipcaView({ ...full, ipca: undefined }), null);
   assert.deepEqual(withIpca({ exposures: snapshot.exposures }), snapshot.exposures);
+});
+
+test('o cronograma que o formulário do contrato declara é o que os cálculos reconhecem', () => {
+  assert.equal(explicitMonthlySchedule(MONTHLY_SCHEDULE), true);
+  assert.equal(explicitMonthlySchedule(normalizeContractTerms('credit', { payment_schedule: MONTHLY_SCHEDULE }).values.payment_schedule), true, 'depois de guardado também');
+  assert.equal(explicitMonthlySchedule('Mensal, conforme cláusula 4'), false);
 });
