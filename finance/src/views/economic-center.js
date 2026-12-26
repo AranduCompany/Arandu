@@ -557,20 +557,20 @@ export async function economicCenter(ctx) {
   // passo; a lista abre a pedido. "Feito" só com prova do servidor; leitura que falhou fica "não verificado".
   const STEP_STATE = { done: ['Feito', 'success'], todo: ['A fazer', 'warning'], unknown: ['Não verificado', 'neutral'] };
   function firstStepsBlock(entity, facts) {
-    const steps = economicFirstSteps({ entity, ...facts });
+    const steps = economicFirstSteps({ entity, ...facts, role: ctx.viewer?.role ?? null });
     const progress = economicFirstStepsProgress(steps);
     if (progress.complete) return null;
     const status = progress.unknown
       ? `${progress.done} de ${progress.total} passos comprovados; ${progress.unknown} não puderam ser verificados agora.`
       : `${progress.done} de ${progress.total} passos comprovados pelo que está registrado.`;
     return el('details', { class: 'eco-first', 'data-done': String(progress.done), 'data-total': String(progress.total), open: progress.done === 0 && !progress.unknown }, [
-      el('summary', {}, [el('strong', { text: 'Primeiros passos' }), textSpan(status), progress.next ? mutedText(`Próximo: ${progress.next.title}.`) : null].filter(Boolean)),
+      el('summary', {}, [el('strong', { text: 'Primeiros passos' }), textSpan(status), mutedText(progress.next ? `Próximo: ${progress.next.title}.` : 'O que falta depende de outra pessoa.')]),
       el('ol', { class: 'eco-first-steps', role: 'list' }, steps.map((step) => {
         const [label, tone] = STEP_STATE[step.state];
         return el('li', { 'data-testid': 'center-first-step', 'data-step': step.key, 'data-state': step.state }, [
-          el('div', { class: 'eco-first-step-head' }, [step.state === 'done' ? el('strong', { text: step.title }) : el('a', { href: ctx.href(step.path), text: step.title }), tag(label, tone)]),
-          mutedText(step.detail)
-        ]);
+          el('div', { class: 'eco-first-step-head' }, [step.state === 'done' ? el('strong', { text: step.title }) : el('a', { href: ctx.href(step.path), text: step.title }), step.who && step.state === 'todo' ? tag('Depende de outra pessoa', 'neutral') : tag(label, tone)]),
+          mutedText(step.detail), step.who ? mutedText(`Quem faz: ${step.who}.`) : null
+        ].filter(Boolean));
       }))
     ]);
   }

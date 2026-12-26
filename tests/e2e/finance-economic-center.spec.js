@@ -1170,3 +1170,25 @@ test('Central: empresa só com IPCA recebe o passo do IPCA e nenhum aviso de CDI
   await page.getByRole('tab',{name:/^Mudanças do CDI/}).click();
   await expect(page.locator('#main')).toContainText('Nenhuma operação em CDI registrada nesta entidade');
 });
+
+// ARA-58: ativar o monitor cabe ao administrador. Para quem analisa, ele não pode ser "o próximo passo".
+test('Central: quem não é administrador recebe um próximo passo que consegue fazer',async({page},info)=>{
+  const twin={exposures:[{facility_id:OPERATION,name:'Capital de giro',indexer:'cdi',classification:'calculable_di_252',balance:null}],summary:{di_rows:1,counts:{calculable_di_252:1}}};
+  await setup(page,{structure:debtStructure(),twin});
+  let saved=[];
+  await page.route('**/api/finance/economic-investigations?*',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,objective_kinds:[],investigations:saved})}));
+  await page.route('**/api/finance/members?*',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({rows:[{user_id:'u1',role:'analyst'}],viewer_id:'u1'})}));
+  await open(page);
+  const first=page.locator('.eco-first'),monitor=first.locator('[data-step=monitor]');
+  await expect(first.locator('summary')).toContainText('Próximo: Abra a primeira investigação.');
+  if(!await monitor.isVisible())await first.locator('summary').click();
+  await expect(monitor).toContainText('Depende de outra pessoa');
+  await expect(monitor).toContainText('Quem faz: Administrador do grupo.');
+  await expect(first.locator('[data-step=investigation]')).toContainText('A fazer');
+  if(process.env.SHOTS)await first.screenshot({path:`${process.env.SHOTS}/primeiros-passos-analista-${info.project.name}.png`});
+  // Feito o que cabe a ela, a linha não pede mais nada a ela nem se diz completa.
+  saved=[{id:MISSION,title:'Serviço da dívida',state:'open',as_of:'2026-12-14',updated_at:'2026-12-15T10:00:00Z'}];
+  await page.reload();
+  await expect(first.locator('summary')).toContainText('3 de 4 passos comprovados');
+  await expect(first.locator('summary')).toContainText('O que falta depende de outra pessoa.');
+});

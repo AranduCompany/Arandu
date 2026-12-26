@@ -32,9 +32,12 @@ test('texto diz os feriados e a consequência, e a fila da Central leva ao monit
   assert.match(monitorCalendarText(gap('2026-12-28')), /^O calendário do monitor não tem o feriado bancário 25\/12\/2026\. Com isso, nenhuma mudança do CDI está sendo avaliada\./);
   assert.match(monitorCalendarText(gap('2026-12-24', '2026-11-20')), /25\/12\/2026 e 01\/01\/2027\. A partir do primeiro, nenhuma mudança/);
   const E = '00000000-0000-4000-8000-0000000000e1';
-  const item = (monitor) => buildResolutionQueue({ entity: E, briefing: { monitor, facts: [], material_events: [], pending_decisions: [], in_flight: [], recent_results: [] } }).items.find((row) => row.key === 'monitor');
+  const item = (monitor, viewer) => buildResolutionQueue({ entity: E, viewer, briefing: { monitor, facts: [], material_events: [], pending_decisions: [], in_flight: [], recent_results: [] } }).items.find((row) => row.key === 'monitor');
   assert.equal(item({ enabled: true, calendar_gap: null, note: null }), undefined);
   const found = item({ enabled: true, calendar_gap: 'now', note: monitorCalendarText(gap('2026-12-28')) });
   assert.deepEqual([found.title, found.next, found.href], ['Monitor do CDI sem avaliar', 'Atualizar feriados', `/finance/economic-impact.html?entidade=${E}#monitoramento`]);
   assert.match(found.what, /25\/12\/2026/);
+  // Só o administrador atualiza: para os demais o botão não promete a ação.
+  const next = (role) => item({ enabled: true, calendar_gap: 'now', note: 'x' }, { role }).next;
+  assert.deepEqual([next('admin'), next('analyst')], ['Atualizar feriados', 'Ver monitor']);
 });
