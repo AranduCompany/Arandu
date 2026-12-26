@@ -37,6 +37,17 @@ test('covenant não lido é dito como não lido; indexador ausente aparece como 
   assert.deepEqual(dependencyMap(undefined).operations, []);
 });
 
+test('garantia liga só as operações que o servidor disse que ela cobre; não lida é dita como não lida', () => {
+  const cover = (id, facility_ids) => ({ id, title: `Garantia ${id}`, facility_ids, attention: 'dated' });
+  const map = dependencyMap({ ...data([operation('1'), operation('2', { indexer: 'ipca', indexer_label: 'IPCA' })]), guarantees: { status: 'available', items: [cover('g', ['1']), cover('fora', ['9'])] } });
+  assert.deepEqual(labels(map.groups.guarantee), ['Garantia g']);
+  assert.deepEqual(labels(mapReach(map, 'guarantee:g').operations), ['Operação 1']);
+  assert.deepEqual(labels(mapReach(map, 'indexer:cdi').guarantees), ['Garantia g']);
+  assert.deepEqual(mapReach(map, 'indexer:ipca').guarantees, []);
+  assert.equal(map.guarantees_read, true);
+  assert.equal(dependencyMap(data([operation('1')])).guarantees_read, false);
+});
+
 test('valor e participação são os do servidor, por moeda; sem número próprio, nada é somado', () => {
   const by_currency = [{ currency: 'BRL', dimensions: { indexer: [{ key: 'cdi', outstanding: '100.00', share_bps: 5000 }, { key: 'others', outstanding: '9.00', share_bps: 1 }] } }, { currency: 'USD', dimensions: { indexer: [{ key: 'cdi', outstanding: null, share_bps: null }] } }];
   const full = data([operation('1')], [clause('x', 'c1')], { by_currency });

@@ -47,6 +47,26 @@ Fonte: API Olinda de Expectativas de Mercado do Banco Central (licença ODbL), l
 - O Focus não pesquisa o CDI: a rota mostra a Selic esperada como referência, sem converter e sem efeito.
 - Fonte fora do ar, resposta fora do pedido ou pesquisa com mais de 21 dias: `unread`, `missing` ou `stale`, sem valor.
 
+## Mapa do Twin: garantias e situação dos vínculos (ARA-44)
+
+`GET /api/finance/economic-twin/structure` traz `guarantees`: garantias ativas ligadas à operação indicada ou, sem ela, às
+operações do contrato (`basis`). `attention` compara só datas: `expired`, `ends_before_debt`, `no_end` ou `dated`. O valor
+não é somado ao saldo nem vira cobertura. `unlinked` conta as que não têm operação nem contrato.
+
+A tela junta `record-agreement` (cadastro × contrato × documento) e diz a situação de cada vínculo (`lib/finance/link-evidence.mjs`):
+
+| Situação | Quando |
+| --- | --- |
+| Comprovado | cadastro e contrato registrado trazem o mesmo dado, ou o vínculo vem do contrato (covenant, garantia com origem contrato) |
+| Declarado | só no cadastro: sem contrato vinculado, ou o contrato não informa o dado |
+| Divergente | os dois existem e não concordam; o Arandu mostra os valores e não escolhe |
+| Incompleto | falta o dado, os termos do contrato, ou o contrato cobre várias operações |
+| Não conferido | a comparação não foi lida |
+| Não suportado | o vínculo existe, mas não há cenário parcela a parcela para o indexador (hoje só CDI e IPCA) |
+
+O que é simulado não entra no mapa: fica em Cenários. Com data de corte passada, garantias e comparação não são prováveis e
+a tela diz isso.
+
 ## Entrada e definição
 
 - Organização (BUYER), entidade jurídica e data de corte (`as_of`, até hoje).

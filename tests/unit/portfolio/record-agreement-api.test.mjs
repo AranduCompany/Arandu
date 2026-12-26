@@ -45,6 +45,16 @@ test('entidade: contrato do nível de grupo entra pela operação que o usa; a o
   assert.ok(urls('fin_private_documents').every((url) => url.includes(`buyer_organization_id=eq.${h.ORG}`) && url.includes('entity_type=eq.contract') && url.includes('removed_at=is.null')));
 });
 
+test('contrato com outra instituição diverge pelo nome; nome que não foi lido não derruba a comparação', async () => {
+  h.state.contracts[0].provider_id = h.PROVIDER_B;
+  const found = (out) => out.items.find((i) => i.field === 'institution');
+  assert.deepEqual(found(await call()).sources.map((s) => [s.source, s.name]), [['registry', 'Banco Sintético Alfa'], ['contract', 'Banco Sintético Beta']]);
+  h.reset(); h.installFetch(); h.state.contracts = [{ id: h.CONTRACT, title: 'Cédula Alfa', provider_id: h.PROVIDER_A, currency: 'BRL', starts_on: '2026-01-01', ends_on: '2027-06-30' }]; h.state.failTable = 'fin_providers';
+  const agreed = await call();
+  assert.equal(found(agreed), undefined);
+  assert.equal(agreed.links.find((l) => l.facility_id === h.FAC_CDI).agreed.includes('institution'), true);
+});
+
 test('um contrato só: contrato, operação e documento são pedidos por ele', async () => {
   await call({ contract_id: h.CONTRACT });
   assert.ok(urls('fin_contracts').some((url) => url.includes(`&id=eq.${h.CONTRACT}`)));

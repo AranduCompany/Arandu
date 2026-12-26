@@ -3,6 +3,8 @@ import { test, expect } from '@playwright/test';
 import { buildDebtStructure } from '../../lib/finance/debt-structure.mjs';
 import { declaredDebtSchedule } from '../../lib/finance/debt-intelligence.mjs';
 import { covenantPanel } from '../../lib/finance/covenant-panel.mjs';
+import { guaranteePanel } from '../../lib/finance/debt-guarantees.mjs';
+import { buildRecordAgreement } from '../../lib/finance/record-agreement.mjs';
 import { realizedPaymentsAnalysis } from '../../lib/finance/realized-payments.mjs';
 
 // Arquitetura de informação da convergência B+ (docs/ARANDU_PRODUCT_CONVERGENCE.md §3):
@@ -26,7 +28,7 @@ const PROPOSED = {
   plan_hash: 'a'.repeat(64), as_of: '2026-06-30', proposed_by: ANALYST, proposed_at: '2026-06-30T10:00:00Z', task_id: null, evidence: null, closed_reason: null
 };
 
-async function setup(page) {
+async function setup(page, { agreement = null } = {}) {
   const seen = [];
   await page.route('**/api/finance/**', async (route) => {
     const request = route.request();
@@ -53,6 +55,7 @@ async function setup(page) {
       data = TWIN;
     }
     if (path === 'economic-twin/structure') data = structureOf(url.searchParams.get('legal_entity_id'));
+    if (path === 'record-agreement') { if (agreement === 'falha') return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'Indisponível.' }) }); data = agreement ?? agreementOf(); }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, ...data }) });
   });
   return seen;
@@ -88,7 +91,20 @@ function structureOf(entity) {
     payments: [{ id: 'p1', facility_id: FAC(1), entry_kind: 'payment', competence: DAY(-40), paid_on: DAY(-40), currency: 'BRL', principal_amount: '100000.00', interest_amount: '21500.00', monetary_correction_amount: null, fees_amount: '300.00', charges_amount: null, verification_status: 'unverified' }] });
   const costs = { status: 'available', months: 12, window: paid.window, by_currency: entity === ENT2 ? [] : paid.by_currency.map((c) => ({ currency: c.currency, unverified_entries: c.unverified_entries, components: c.components, cost_complete: c.cost_complete, operations_total: 1,
     by_operation: c.by_operation.map((o) => ({ facility_id: o.facility_id, operation: o.operation, principal: o.components.principal.total, cost_informed_total: o.cost_informed_total, cost_complete: o.cost_complete })) })) };
-  return { scope: entity ? 'entity' : 'group', structure, covenants, costs };
+  const guarantee = (id, description, more) => ({ id, description, legal_entity_id: ENT, facility_id: null, contract_id: null, currency: 'BRL', committed_amount: null, ends_on: null, ...more });
+  const guarantees = entity === ENT2 ? { status: 'unavailable', reason: 'source_unavailable' } : { status: 'available', ...guaranteePanel({ today: asOf, entity, operations: structure.operations, rows: [
+    guarantee('g1', 'Cessão de recebíveis de cartões', { kind: 'receivables', contract_id: CONTRACT, committed_amount: '2400000.00', ends_on: DAY(200) }),
+    guarantee('g2', 'Aval da controladora', { kind: 'aval', facility_id: FAC(3) }), guarantee('g3', 'Seguro sem vínculo', { kind: 'surety' })
+  ] }) };
+  return { scope: entity ? 'entity' : 'group', structure, covenants, costs, guarantees };
+}
+
+// Cadastro × contrato: só o capital de giro tem contrato. `provider` e `indexer` são o que o contrato registra.
+function agreementOf({ provider = 'p:Banco Sintético', indexer = 'cdi' } = {}) {
+  const { operations } = structureOf(null).structure;
+  return buildRecordAgreement({ today: DAY(0), operations, facilities: operations.map((o) => ({ id: o.facility_id, contract_id: o.contract_id, provider_id: o.institution_id, currency: o.currency, indexer: o.indexer })),
+    contracts: [{ id: CONTRACT, title: 'Cédula de giro', provider_id: provider, currency: 'BRL' }], versions: [{ contract_id: CONTRACT, version: 2, effective_from: DAY(-400), terms: { indexer } }], documents: [], extractions: [], facts: [],
+    providerNames: new Map([['p:banco sintético', 'Banco Sintético'], ['p:banco exemplo', 'Banco Exemplo']]) });
 }
 
 // Snapshot sintético do Twin (forma de economic-twin.mjs): uma operação calculável, uma em CDI sem dado e uma em IPCA.
@@ -247,6 +263,98 @@ test('Dependências no Twin: escolher um item acende o que depende dele, com o n
   expect(seen.filter((q) => q.startsWith('economic-twin/structure?'))).toHaveLength(1);
   noInternals(await page.locator('#main').innerText());
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test('Garantias no Twin: o mapa liga cada uma à dívida que ela cobre e avisa quando termina antes', async ({ page }) => {
+  await setup(page);
+  await page.goto('/finance/twin.html#dependencias');
+  const map = page.getByTestId('twin-map'), summary = page.getByTestId('map-summary');
+  const node = (name) => map.locator('.map-node').filter({ has: page.getByText(name, { exact: true }) });
+  await expect(node('Cessão de recebíveis de cartões')).toContainText(/Até .+, antes da dívida/);
+  await node('Cessão de recebíveis de cartões').click();
+  await expect(node('Capital de giro Banco Sintético')).toHaveClass(/is-on/);
+  await expect(node('Debênture IPCA')).not.toHaveClass(/is-on/);
+  await expect(summary).toContainText(/R\$\s2\.400\.000,00 Recebíveis/);
+  await expect(summary).toContainText('Cobre Capital de giro Banco Sintético, pelo contrato vinculado.');
+  await expect(summary).toContainText(/Termina em .+, antes de Capital de giro Banco Sintético \(.+\)\. O contrato diz se ela precisa ser renovada\./);
+  await expect(summary).toContainText('O mapa mostra o vínculo, não se a garantia é suficiente.');
+  await expect(summary.getByRole('link', { name: 'Ver garantias' })).toHaveAttribute('href', /portfolio\.html#garantias/);
+  await summary.getByRole('button', { name: 'Limpar seleção' }).click();
+  await expect(map.getByTestId('map-loose-guarantees')).toContainText('1 garantia sem operação nem contrato fica fora do mapa.');
+  await expect(map.getByText('Seguro sem vínculo')).toHaveCount(0);
+  // Sem valor nem término: o que falta é dito, nunca vira zero.
+  await node('Aval da controladora').click();
+  await expect(summary).toContainText('Valor não informado Aval');
+  await expect(summary).toContainText('Sem data de término registrada');
+  await summary.getByRole('button', { name: 'Limpar seleção' }).click();
+  // A operação conta as garantias dela no resumo e no painel ao lado.
+  await node('Capital de giro Banco Sintético').click();
+  await expect(summary).toContainText('Garantida por Cessão de recebíveis de cartões.');
+  await summary.getByRole('button', { name: 'Abrir operação' }).click();
+  const section = page.getByTestId('operation-guarantees');
+  await expect(section).toContainText('Cessão de recebíveis de cartões');
+  await expect(section).toContainText(/Termina em .+, antes do vencimento desta operação, em .+\. O contrato diz se ela precisa ser renovada\./);
+  await page.keyboard.press('Escape');
+  await summary.getByRole('button', { name: 'Limpar seleção' }).click();
+  await node('Nota de crédito Banco Exemplo').click();
+  await expect(summary).toContainText('Nenhuma garantia registrada para ela.');
+  noInternals(await page.locator('#main').innerText());
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test('Situação dos vínculos: comprovado, declarado e divergente, com o caminho para comparar os registros', async ({ page }) => {
+  await setup(page, { agreement: agreementOf({ provider: 'p:Banco Exemplo' }) });
+  await page.goto('/finance/twin.html#dependencias');
+  const map = page.getByTestId('twin-map'), summary = page.getByTestId('map-summary'), evidence = page.getByTestId('map-evidence');
+  const node = (name) => map.locator('.map-node').filter({ has: page.getByText(name, { exact: true }) });
+  await node('Capital de giro Banco Sintético').click();
+  const row = (label) => evidence.getByRole('listitem').filter({ has: page.getByText(label, { exact: true }) });
+  await expect(row('Indexador')).toContainText('ComprovadoCadastro e contrato trazem o mesmo indexador.');
+  await expect(row('Instituição')).toContainText('DivergenteCadastro: Banco Sintético; contrato: Banco Exemplo.');
+  await expect(row('Garantia')).toContainText('DeclaradoDeclarada pela empresa.');
+  await expect(summary.getByRole('link', { name: 'Comparar registros' })).toHaveAttribute('href', new RegExp(`data-quality\\.html\\?entidade=${ENT}#divergencias$`));
+  await summary.getByRole('button', { name: 'Limpar seleção' }).click();
+  // Sem contrato, o motivo é um só e aparece uma vez para todos os vínculos.
+  await node('Debênture IPCA').click();
+  await expect(row('Entidade, instituição e indexador')).toContainText('DeclaradoSó no cadastro: a operação não tem contrato vinculado.');
+  await summary.getByRole('button', { name: 'Limpar seleção' }).click();
+  // Num item com várias operações, a situação é contada, e quem diverge aparece pelo nome.
+  await node('Banco Sintético').click();
+  await expect(evidence).toHaveText('1 vínculo: 1 divergente. Cadastro e contrato não concordam em Capital de giro Banco Sintético.');
+  await summary.getByRole('button', { name: 'Limpar seleção' }).click();
+  await node('CDI').click();
+  await expect(evidence).toHaveText('2 vínculos: 1 comprovado e 1 só declarado.');
+  if (page.viewportSize().width >= 760) {
+    await expect(page.getByTestId('map-legend')).toContainText('Vermelha: cadastro e contrato não concordam.');
+    expect(await map.locator('.map-lines path.is-conflict').count()).toBe(1);
+  }
+  noInternals(await page.locator('#main').innerText());
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test('Situação dos vínculos: comparação não lida ou data passada são ditas, e o mapa continua', async ({ page }) => {
+  await setup(page, { agreement: 'falha' });
+  await page.goto('/finance/twin.html#dependencias');
+  const map = page.getByTestId('twin-map'), summary = page.getByTestId('map-summary');
+  await map.locator('.map-node', { hasText: 'Debênture IPCA' }).click();
+  await expect(summary).toContainText('A comparação com o contrato não pôde ser lida agora');
+  await expect(page.getByTestId('map-legend')).toBeHidden();
+  // Data passada: os registros comparados são os de hoje, e o mapa diz isso em vez de aplicar a comparação para trás.
+  await page.route('**/economic-twin/structure?**', (route) => { const past = structureOf(null); past.covenants = past.guarantees = { status: 'unavailable', reason: 'historical_cutoff_not_provable' };
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, ...past }) }); });
+  await page.goto(`/finance/twin.html?corte=${DAY(-30)}#dependencias`);
+  await expect(map).toContainText('Só existem na data de hoje.');
+  await map.locator('.map-node', { hasText: 'Debênture IPCA' }).click();
+  await expect(summary).toContainText('A comparação com o contrato usa os registros de hoje.');
+});
+
+test('Garantias não lidas são ditas como não lidas no mapa e na operação', async ({ page }) => {
+  await setup(page);
+  await page.goto(`/finance/twin.html?entidade=${ENT2}#dependencias`);
+  const map = page.getByTestId('twin-map');
+  await expect(map.locator('.map-group', { hasText: 'Garantias' })).toContainText('Não lidas agora.');
+  await map.locator('.map-node', { hasText: 'Conta garantida' }).click();
+  await expect(page.getByTestId('map-summary')).toContainText('As garantias não puderam ser lidas agora.');
 });
 
 test('Twin guarda a data de corte no endereço; data futura ou inválida vale hoje', async ({ page }) => {

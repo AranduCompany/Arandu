@@ -43,7 +43,7 @@ export function reset() {
     ],
     history: [], stored: [],
     providers: [{ id: PROVIDER_A, name: 'Banco Sintético Alfa' }, { id: PROVIDER_B, name: 'Banco Sintético Beta' }],
-    missions: [], events: [], periods: [], obligations: [], covenants: [], contracts: [], rfqs: [], proposals: [], proposalVersions: [], externalProposals: [], approvals: [], approvalSteps: [], steps: [], investigations: [], measurements: [], reviews: [], documents: [], extractions: [], facts: [], tasks: [],
+    missions: [], events: [], periods: [], obligations: [], covenants: [], guarantees: [], contracts: [], rfqs: [], proposals: [], proposalVersions: [], externalProposals: [], approvals: [], approvalSteps: [], steps: [], investigations: [], measurements: [], reviews: [], documents: [], extractions: [], facts: [], tasks: [],
     entities: [{ id: ENT, legal_name: 'Empresa Sintética S.A.', short_name: 'Empresa Sintética', kind: 'legal_entity' }, { id: OTHER_ENT, legal_name: 'Outra Entidade Sintética', short_name: null, kind: 'legal_entity' }],
     serverMaxRows: null
   });
@@ -146,6 +146,7 @@ export function installFetch() {
     } else if (entry.url.includes('fin_obligation_monitor?select=')) body = state.periods.filter((row) => !equal('legal_entity_id') || row.legal_entity_id === equal('legal_entity_id'));
     else if (entry.url.includes('fin_obligations?select=')) body = state.obligations;
     else if (entry.url.includes('fin_covenants?select=')) body = state.covenants;
+    else if (entry.url.includes('fin_guarantees?select=')) body = state.guarantees.filter((row) => !equal('status') || row.status === equal('status'));
     else if (entry.url.includes('fin_contracts?')) body = state.contracts;
     else if (entry.url.includes('fin_private_documents?')) body = state.documents;
     else if (entry.url.includes('fin_document_extractions?')) body = state.extractions;

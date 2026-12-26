@@ -171,6 +171,22 @@ test('dado que falta: quem só lê chega à operação sem formulário; operaç�
   expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
 });
 
+test('editar garantia mantém contrato, instituição e origem que a pessoa não mudou', async ({ page }) => {
+  const contracts = [{ id: CONTRACT, title: 'Cédula de crédito', provider_id: PROVIDER, legal_entity_id: null, status: 'active' }];
+  const guarantee = { ...PORTFOLIO.guarantees[0], facility_id: FACILITY, contract_id: CONTRACT, provider_id: PROVIDER, source: 'contract', ends_on: '2027-01-31' };
+  const calls = await mockSession(page, 'finance_manager', { contracts, portfolio: { ...PORTFOLIO, guarantees: [guarantee] } });
+  await page.goto('/finance/portfolio.html#garantias');
+  await page.getByRole('button', { name: 'Editar garantia Cessão de duplicatas' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Editar garantia' });
+  await expect(dialog.getByLabel('Contrato', { exact: true })).toHaveValue(CONTRACT);
+  await expect(dialog.getByLabel('Instituição')).toHaveValue(PROVIDER);
+  await expect(dialog.getByLabel('Origem do dado')).toHaveValue('contract');
+  await dialog.getByLabel('Fim').fill('2028-06-30');
+  await dialog.getByRole('button', { name: 'Salvar' }).click();
+  const sent = () => calls.find((call) => call.path === 'guarantees' && call.method === 'POST')?.body;
+  await expect.poll(sent).toMatchObject({ guarantee_id: 'g1', facility_id: FACILITY, contract_id: CONTRACT, provider_id: PROVIDER, source: 'contract', ends_on: '2028-06-30' });
+});
+
 test('vincular contrato: só os da mesma entidade, os da instituição primeiro, e a edição envia só o que mudou', async ({ page }) => {
   const calls = await mockSession(page, 'finance_manager', { contracts: [
     { id: '00000000-0000-4000-8000-00000000c0c3', title: 'Aluguel de máquinas', provider_id: 'outro', legal_entity_id: null, status: 'active' },

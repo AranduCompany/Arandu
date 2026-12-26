@@ -72,6 +72,30 @@ test('corte passado: composição no corte; escada e covenants não são prováv
   assert.equal(h.state.sent.some((e) => e.url.includes('fin_facility_repayments') || e.url.includes('fin_obligation_monitor')), false);
 });
 
+const pledge = (id, more = {}) => ({ id, legal_entity_id: h.ENT, facility_id: null, contract_id: null, kind: 'equipment', description: `Garantia ${id}`, currency: 'BRL', committed_amount: '900000.00', ends_on: null, status: 'active', ...more });
+
+test('garantia ativa chega ligada à operação ou, sem ela, às operações do contrato; liberada não entra e a sem vínculo é contada', async () => {
+  h.state.guarantees = [pledge('g1', { facility_id: h.FAC_CDI, ends_on: '2027-01-31' }), pledge('g2', { contract_id: h.CONTRACT2 }), pledge('g3'), pledge('g4', { facility_id: h.FAC_CDI, status: 'released' })];
+  const { guarantees, structure } = await call({ legal_entity_id: h.ENT });
+  assert.equal(guarantees.status, 'available');
+  assert.deepEqual(guarantees.items.map((g) => [g.id, g.basis, g.facility_ids, g.attention]), [
+    ['g1', 'operation', [h.FAC_CDI], 'ends_before_debt'], ['g2', 'contract', [h.FAC_CDI2], 'no_end']]);
+  assert.equal(guarantees.unlinked, 1);
+  // O valor da garantia não mexe no saldo da dívida.
+  assert.equal(structure.by_currency[0].outstanding, '4000000.00');
+  assert.equal(h.state.writes, 0);
+});
+
+test('garantias não lidas são ditas como não lidas; corte passado não as prova', async () => {
+  h.state.failTable = 'fin_guarantees';
+  const out = await call({ legal_entity_id: h.ENT });
+  assert.deepEqual(out.guarantees, { status: 'unavailable', reason: 'source_unavailable' });
+  assert.equal(out.structure.status, 'available');
+  h.reset(); h.installFetch();
+  assert.deepEqual((await call({ legal_entity_id: h.ENT, as_of: '2026-10-31' })).guarantees, { status: 'unavailable', reason: 'historical_cutoff_not_provable' });
+  assert.equal(h.state.sent.some((e) => e.url.includes('fin_guarantees')), false);
+});
+
 test('escopo inválido é recusado antes de qualquer leitura de carteira', async () => {
   await assert.rejects(call({ legal_entity_id: '00000000-0000-4000-8000-00000000dead' }), (e) => e.status === 404);
   await assert.rejects(call({ legal_entity_id: 'x' }), (e) => e.status === 400);

@@ -133,6 +133,9 @@ export async function dependenciesPanel(ctx, data, { onEntity, scope, entities }
   if (!s.operations_total) return noOperations(ctx, entity);
   const [{ dependencyMapPanel }, { transmissionPanel }] = await Promise.all([import('./economic-map.js'), import('./economic-transmission.js')]);
   const map = dependencyMapPanel(ctx, data, { situation, onEntity });
+  // O mapa aparece já; a comparação com os contratos chega depois e só vale para a data de hoje.
+  if (data.covenants?.reason === 'historical_cutoff_not_provable') map.showEvidence(null, { past: true });
+  else ctx.api(`record-agreement?${new URLSearchParams({ organization_id: scope.organization_id, ...(entity ? { legal_entity_id: entity } : {}) })}`).then(map.showEvidence, () => map.showEvidence(null));
   return stack([transmissionPanel(ctx, { scope, data, entities, onEntity, onPath: map.showPath }), map.node,
     mutedText(`Operações ativas em ${formatDate(s.as_of)}. A instituição reflete o cadastro atual. Moedas diferentes não são somadas.`)]);
 }
