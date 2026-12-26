@@ -6,6 +6,8 @@ import * as h from '../../support/economic-agent-harness.mjs';
 test('hipóteses numéricas preservam sinal e formatos brasileiros', () => {
   assert.deepEqual(numbersDeclaredBy(['-2,5 e +3,5; -1.234,56']), [-2.5, 3.5, -1234.56]);
   assert.deepEqual(numbersDeclaredBy(['1.234,56 e 12.5']), [1234.56, 12.5, 12.5]);
+  // Quatro casas não são milhar; "5.125" em texto continua sendo cinco mil.
+  assert.deepEqual([...new Set(numbersDeclaredBy(['12.6825 e 5.125 e 1.234.567 e 12,6825']))], [12.6825, 5125, 1234567]);
 });
 
 test('cenários IPCA e multifatoriais recusam hipótese com sinal invertido antes da leitura', async () => {

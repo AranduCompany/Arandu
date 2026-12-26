@@ -493,3 +493,15 @@ test('alternativas em prefixada no agente: a contagem de dias precisa ter sido d
   assert.equal(out.coverage, 'calculated');
   assert.doesNotMatch(JSON.stringify(out.blocks), /CDI|IPCA|melhor/);
 });
+
+test('taxa com três ou quatro casas digitada na tela vale como decimal, não como milhar', async () => {
+  ipcaStore();
+  for (const rate of ['5.125', '6.0125']) {
+    const out = await alternatives({ facility_id: FAC_IPCA, ipca_pct: rate, discount_rate_pct_year: '12.6825', alternatives: [{ label: 'Spread', real_rate_pct_year: '5.875', cost_brl: 0 }] }, {});
+    assert.deepEqual([out.status, out.data?.ipca.annual_pct, out.data?.discount_pct_year], ['calculated', rate, '12.6825'], out.reason_text);
+  }
+  const cdi = await alternatives({ facility_id: h.FAC_CDI, cdi_pct: '14.125', alternatives: [{ label: 'Spread', spread_pct_year: '1.375', cost_brl: 0 }] });
+  assert.deepEqual([cdi.status, cdi.data?.cdi.annual_pct], ['calculated', '14.125']);
+  const compare = await call('POST', 'economic-scenarios/compare', { kind: 'ipca', args: { scenarios: [{ label: 'Base', ipca_annual_pct: '4.125' }, { label: 'Alta', ipca_annual_pct: '6.0125' }] } });
+  assert.equal(compare.status, 'calculated', compare.reason ?? '');
+});
