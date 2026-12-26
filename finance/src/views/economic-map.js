@@ -4,6 +4,7 @@
 import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
 import { dependencyMap, mapPath, mapPositions, mapReach, GROUP_LEVEL, MAP_KINDS, MAP_SIDES } from '../../../lib/finance/economic-dependency-map.mjs';
 import { guaranteeNote, guaranteeSituation } from '../../../lib/finance/debt-guarantees.mjs';
+import { LINEAR_INDEXERS, LINK_STATE, linkCounts, linkState, readEvidence, unsupportedIndexer } from '../../../lib/finance/link-evidence.mjs';
 import { el, formatDate, moneyIn, plural, textSpan } from '../core.js';
 import { button, linkButton, mutedText, tag } from '../ui.js';
 import { openOperation } from './context-panel.js';
@@ -23,6 +24,11 @@ export function dependencyMapPanel(ctx, data, { situation, onEntity }) {
   let picked = null, path = null;
   const lit = () => (picked ? mapReach(map, picked) : path && mapPath(map, path));
   const buttons = new Map(), paths = [];
+  // Situação de cada vínculo: `undefined` enquanto a comparação com o contrato não chega, `null` se não foi lida.
+  let evidence, evidencePast = false;
+  const kindOf = (key) => key.slice(0, key.indexOf(':'));
+  const stateOf = (operation, key) => linkState(operation.row, kindOf(key), { evidence, row: map.nodes.get(key).row });
+  const legend = el('p', { class: 'map-legend muted small', 'data-testid': 'map-legend', hidden: true });
   const lines = document.createElementNS(SVG, 'svg');
   lines.setAttribute('class', 'map-lines'); lines.setAttribute('aria-hidden', 'true');
   const summary = el('div', { class: 'map-summary', role: 'status', 'data-testid': 'map-summary' });
@@ -72,6 +78,7 @@ export function dependencyMapPanel(ctx, data, { situation, onEntity }) {
         const y1 = a.top + a.height / 2 - frame.top, y2 = b.top + b.height / 2 - frame.top, bend = (x2 - x1) / 2;
         const path = document.createElementNS(SVG, 'path');
         path.setAttribute('d', `M${x1} ${y1}C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`);
+        if (evidence) path.classList.add(`is-${stateOf(operation, key).state}`);
         paths.push({ path, operation: operation.key, key });
       }
     }
@@ -86,13 +93,38 @@ export function dependencyMapPanel(ctx, data, { situation, onEntity }) {
   }
 
   const entityOnly = (id) => id !== GROUP_LEVEL;
+  const agreementHref = (id) => ctx.href(`/finance/data-quality.html${id && entityOnly(id) ? `?entidade=${encodeURIComponent(id)}` : ''}#divergencias`);
+  /** Os vínculos do item escolhido: um a um na operação, contados nos outros, com o nome de quem precisa de atenção. */
+  function evidenceOf({ focus, operations }) {
+    if (evidence === undefined) return null;
+    if (evidence === null) return mutedText(evidencePast ? 'A comparação com o contrato usa os registros de hoje. Com data passada, os vínculos aparecem sem ela.' : 'A comparação com o contrato não pôde ser lida agora: os vínculos aparecem sem ela.');
+    if (focus.kind === 'operation') {
+      // A mesma situação pelo mesmo motivo é dita uma vez, com os vínculos a que se aplica.
+      const rows = new Map();
+      const add = (label, { state, text }) => {
+        const row = rows.get(`${state}|${text}`);
+        if (!row) rows.set(`${state}|${text}`, { labels: [label], state, text });
+        else if (!row.labels.includes(label)) row.labels.push(label);
+      };
+      for (const key of focus.links) add(ONE[kindOf(key)], stateOf(focus, key));
+      if (unsupportedIndexer(focus.row.indexer)) add('Cenário', { state: 'unsupported', text: noScenario(focus.row.indexer_label) });
+      return el('ul', { class: 'map-evidence', role: 'list', 'aria-label': 'Situação dos vínculos', 'data-testid': 'map-evidence' }, [...rows.values()].map((row) => el('li', { dataset: { state: row.state } }, [el('strong', { text: list(row.labels.map((label, index) => (index ? label.toLowerCase() : label))) }), tag(...LINK_STATE[row.state]), textSpan(row.text)])));
+    }
+    const states = operations.map((operation) => ({ operation, ...stateOf(operation, focus.key) }));
+    const named = (state) => states.filter((row) => row.state === state).map((row) => row.operation.label);
+    return el('p', { class: 'map-evidence-count', 'data-testid': 'map-evidence', text: [linkCounts(states.map((row) => row.state)), named('conflict').length ? `Cadastro e contrato não concordam em ${list(named('conflict'))}.` : null,
+      named('incomplete').length ? `Falta dado para conferir em ${list(named('incomplete'))}.` : null].filter(Boolean).join(' ') });
+  }
+  const noScenario = (label) => `O cenário parcela a parcela ainda não cobre ${label}.`;
   function actionsFor(focus) {
     if (focus.kind === 'operation') return [button('Abrir operação', { size: 'sm', onClick: () => openOperation(ctx, focus.row, data) }),
+      evidence && focus.links.some((key) => stateOf(focus, key).state === 'conflict') ? linkButton('Comparar registros', agreementHref(focus.row.legal_entity_id), { size: 'sm' }) : null,
       focus.row.contract_id ? linkButton('Abrir contrato', ctx.href(recordPage('contrato', focus.row.contract_id)), { size: 'sm', attrs: recordAttrs('contrato', focus.row.contract_id) }) : null];
     if (focus.kind === 'entity') return [data.structure.scope === 'group' && entityOnly(focus.id) ? button('Ver só esta entidade', { size: 'sm', onClick: () => onEntity(focus.id) }) : null];
     if (focus.kind === 'institution') { const page = recordPage('instituicao', focus.id); return [page ? linkButton('Abrir instituição', ctx.href(page), { size: 'sm', attrs: recordAttrs('instituicao', focus.id) }) : null]; }
     if (focus.kind === 'covenant') return [linkButton('Abrir covenant', ctx.href(`/finance/covenants.html?${new URLSearchParams({ contract_id: focus.row.contract_id, contrato: focus.row.contract_id })}`), { size: 'sm', attrs: recordAttrs('obrigacao', focus.id) })];
     if (focus.kind === 'guarantee') return [linkButton('Ver garantias', ctx.href('/finance/portfolio.html#garantias'), { size: 'sm' })];
+    if (unsupportedIndexer(focus.id)) return [LINEAR_INDEXERS.includes(focus.id) ? linkButton('Ver conta linear na Carteira', ctx.href('/finance/portfolio.html#exposicao'), { size: 'sm' }) : null];
     return [linkButton('Simular uma mudança', ctx.href('/finance/economic-impact.html#fatores'), { size: 'sm' })];
   }
   function describe(reach) {
@@ -113,7 +145,8 @@ export function dependencyMapPanel(ctx, data, { situation, onEntity }) {
       covenants.length && focus.kind === 'covenant' ? `O mesmo contrato traz ${list(covenants.map((row) => row.label))}.` : covenants.length ? `Pelos contratos, ${covenants.length === 1 ? 'alcança o covenant' : 'alcança os covenants'} ${list(covenants.map((row) => row.label))}.` : null,
       guarantees.length ? `Garantias ligadas: ${list(guarantees.map((row) => row.label))}.` : null,
       blind ? `${plural(blind, 'operação sem saldo fica', 'operações sem saldo ficam')} fora do valor.` : null,
-      focus.kind === 'indexer' && !['pre', 'unknown'].includes(focus.id) ? 'O mapa diz quem é afetado. Quanto, só um cenário responde, com taxa e prazo.' : null];
+      focus.kind === 'indexer' && unsupportedIndexer(focus.id) ? `${noScenario(focus.label)}${LINEAR_INDEXERS.includes(focus.id) ? ' A Carteira traz uma conta linear da variação da taxa.' : ''}`
+        : focus.kind === 'indexer' && !['pre', 'unknown'].includes(focus.id) ? 'O mapa diz quem é afetado. Quanto, só um cenário responde, com taxa e prazo.' : null];
   }
   function pick(key, { quiet = false } = {}) {
     picked = key;
@@ -139,6 +172,7 @@ export function dependencyMapPanel(ctx, data, { situation, onEntity }) {
           focus.kind === 'operation' ? el('p', { class: 'map-amount' }, el('strong', { text: balance(focus.row) })) : null,
           focus.kind === 'guarantee' ? el('p', { class: 'map-amount' }, [el('strong', { text: moneyIn(focus.row.amount, focus.row.currency) ?? 'Valor não informado' }), textSpan(` ${focus.row.kind_label}`)]) : null,
           el('p', { text: describe(reach).filter(Boolean).join(' ') })]),
+        evidenceOf(reach),
         el('div', { class: 'form-actions' }, [...actionsFor(focus).filter(Boolean), button('Limpar seleção', { size: 'sm', variant: 'ghost', onClick: () => { const back = buttons.get(key); pick(null); back?.focus({ preventScroll: true }); } })])
       ].filter(Boolean));
     }
@@ -148,5 +182,14 @@ export function dependencyMapPanel(ctx, data, { situation, onEntity }) {
   }
   pick(null, { quiet: true });
   if (typeof ResizeObserver === 'function') new ResizeObserver(draw).observe(board);
-  return { node: el('section', { class: 'card twin-map', 'aria-label': 'Mapa de dependências', 'data-testid': 'twin-map' }, [board, summary]), showPath(ids) { path = ids?.length ? ids : null; pick(null, { quiet: true }); } };
+  return { node: el('section', { class: 'card twin-map', 'aria-label': 'Mapa de dependências', 'data-testid': 'twin-map' }, [board, legend, summary]), showPath(ids) { path = ids?.length ? ids : null; pick(null, { quiet: true }); },
+    /** Chega depois do mapa: marca os traços e completa o resumo do item já escolhido, sem mexer na seleção nem na rolagem. */
+    showEvidence(agreement, { past: before = false } = {}) {
+      evidence = readEvidence(agreement); evidencePast = before;
+      const seen = evidence ? new Set(map.operations.flatMap((operation) => operation.links.map((key) => stateOf(operation, key).state))) : new Set();
+      const parts = [seen.has('proven') ? 'Linha cheia: vínculo comprovado pelo contrato registrado.' : null, seen.has('declared') || seen.has('incomplete') ? 'Tracejada: só declarado no cadastro, ou falta dado para conferir.' : null, seen.has('conflict') ? 'Vermelha: cadastro e contrato não concordam.' : null].filter(Boolean);
+      legend.textContent = parts.join(' '); legend.hidden = !parts.length;
+      draw();
+      if (picked) pick(picked, { quiet: true });
+    } };
 }

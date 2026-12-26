@@ -110,3 +110,26 @@ test('título da tarefa cabe no limite do banco', () => {
   assert.equal(agreementTaskTitle({ label: 'Spread', contract: 'Cédula Atlas' }), 'Conferir spread no documento: Cédula Atlas');
   assert.equal(agreementTaskTitle({ label: 'Spread', contract: 'x'.repeat(200) }).length, 200);
 });
+
+test('instituição: contrato de outra contraparte aparece pelo nome, também quando várias operações usam o mesmo contrato', () => {
+  const providerNames = new Map([['pa', 'Banco Alfa'], ['pb', 'Banco Beta']]);
+  const one = build({ facilities: [facility({ provider_id: 'pa' })], contracts: [contract({ provider_id: 'pb' })], providerNames });
+  const found = item(one, 'institution');
+  assert.deepEqual([found.state, found.blocks_scenarios, found.difference], ['conflict', false, null]);
+  assert.equal(agreementLine(found), 'cadastro: Banco Alfa; contrato: Banco Beta');
+  // Nome que não foi lido não vira identificador na tela.
+  assert.equal(agreementLine(item(build({ facilities: [facility({ provider_id: 'pa' })], contracts: [contract({ provider_id: 'pc' })], providerNames }), 'institution')), 'cadastro: Banco Alfa; contrato: Instituição não consultada');
+  const shared = build({ operations: [operation(), operation('f2', { operation: 'Segunda' })], facilities: [facility({ provider_id: 'pb' }), facility({ id: 'f2', provider_id: 'pa' })], contracts: [contract({ provider_id: 'pb' })], providerNames });
+  assert.deepEqual(shared.items.filter((i) => i.field === 'institution').map((i) => [i.facility_id, i.operation]), [['f2', 'Segunda']]);
+  assert.deepEqual(shared.links.map((l) => [l.facility_id, l.shared, l.agreed]), [['f1', true, ['institution']], ['f2', true, []]]);
+});
+
+test('links dizem em que condições cadastro e contrato concordam; leitura sem confirmação não conta como prova', () => {
+  const [link] = build().links;
+  assert.deepEqual([link.facility_id, link.contract_id, link.shared, link.has_terms], ['f1', 'c1', false, true]);
+  assert.deepEqual(link.agreed, ['indexer', 'spread', 'currency', 'principal', 'amortization', 'end']);
+  assert.equal(build({ versions: [version({ ...TERMS, indexer: 'ipca' })] }).links[0].agreed.includes('indexer'), false);
+  const bare = build({ versions: [], facts: [fact('indexer', 'CDI', { status: 'extracted' })] }).links[0];
+  assert.deepEqual([bare.has_terms, bare.agreed.includes('indexer')], [false, false]);
+  assert.equal(build({ versions: [], facts: [fact('indexer', 'CDI')] }).links[0].agreed.includes('indexer'), true);
+});
