@@ -338,6 +338,10 @@ para a visão do grupo (`lib/finance/group-level-debt.mjs`). No agente e nas inv
 `get_debt_concentration` e `project_liquidity_position` devolvem a mesma frase como lacuna. Ela fala do escopo, não do cálculo da empresa:
 não deixa uma etapa parcial nem incomparável (`ownGaps`).
 
+As unidades (filiais) de uma empresa seguem a mesma regra: a dívida, os pagamentos e as tarifas de uma unidade são lidos nela, e as telas
+da empresa dizem o que ficou fora, com o nome da unidade (`unit_level`). A Carteira soma a empresa e as unidades, e o aviso leva a ela. No
+calendário, os prazos das unidades entram com o nome delas; as parcelas não, porque os totais são só da empresa.
+
 Em **Qualidade dos dados**, na visão do grupo, essas operações aparecem listadas com o caminho para escolher a empresa. Não contam como
 pendência: uma dívida pode ser mesmo do grupo. Ao mudar a empresa de uma operação, o formulário avisa que o contrato vinculado não a acompanha e,
 se ele também estiver no nível do grupo, deixa passá-lo junto; essa atribuição do contrato é feita uma única vez.

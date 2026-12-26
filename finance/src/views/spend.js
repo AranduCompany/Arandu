@@ -7,7 +7,7 @@ import { economicEntitySelect, loadEntities } from './entities.js';
 import { renderBlock } from './economic-blocks.js';
 import { ledgerPage } from './ledger.js';
 import { indexerLabel } from './portfolio-shared.js';
-import { groupLevelPaymentsNote } from './shared/group-level.js';
+import { outsidePaymentsNote } from './shared/group-level.js';
 import { pluralText } from '../../../lib/finance/display-text.mjs';
 import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
 import { startInvestigationHref } from '../../../lib/finance/economic-investigation-copy.mjs';
@@ -207,7 +207,7 @@ export async function spend(ctx) {
     body.replaceChildren(...[
       failure || !data.currencies.length ? null : el('div', { class: 'card position' }, data.currencies.map(position)),
       notes.length ? el('p', { class: 'callout callout-info compact' }, [icon('info', { size: 14 }), textSpan(notes.join(' '))]) : null,
-      failure ? null : groupLevelPaymentsNote(ctx, data.group_level, `/finance/spend.html?entidade=${GROUP}&meses=${data.months}`),
+      failure ? null : outsidePaymentsNote(ctx, data, `/finance/spend.html?entidade=${GROUP}&meses=${data.months}`),
       set.node, failure ? null : mutedText(data.boundary)
     ].filter(Boolean));
   }

@@ -7,7 +7,7 @@ import { economicEntitySelect, loadEntities } from './entities.js';
 import { agreementCard } from './record-agreement.js';
 import { reconciliationCard } from './balance-reconciliation.js';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
-import { groupLevelNote } from './shared/group-level.js';
+import { outsideDebtNote } from './shared/group-level.js';
 
 const GROUP = 'grupo';
 const STATE = { ok: ['check', 'Em dia'], none: ['', 'Nada a registrar'], gap: ['x', 'Falta'], check: ['alert', 'Conferir'], waits: ['clock', 'Depende de outro dado'], unread: ['refresh', 'Não lido'] };
@@ -164,7 +164,7 @@ export async function dataQuality(ctx) {
     const clean = data.outside.filter((group) => group.read && !group.items.length && group.total);
     const loose = groupLevelOperations(ctx, scope.value === GROUP ? data.operations.filter((o) => !o.legal_entity_id) : [], { manage, resolve });
     body.replaceChildren(...[
-      scope.value === GROUP ? null : groupLevelNote(ctx, data, '/finance/data-quality.html?entidade=grupo'),
+      scope.value === GROUP ? null : outsideDebtNote(ctx, data, '/finance/data-quality.html?entidade=grupo'),
       data.operations_total ? summary(data) : null,
       data.operations_total ? card({ className: 'dq-card', headingLevel: 2, title: 'Por operação', subtitle: picked ? `${picked.label}: ${rows.length ? plural(rows.length, 'operação com pendência', 'operações com pendência') : 'nenhuma pendência'}. ${rows.length ? `Sem este dado: ${picked.effect.charAt(0).toLowerCase()}${picked.effect.slice(1)}` : ''}` : 'Escolha um dado para ver só as operações em que ele falta, ou abra uma operação.',
         actions: picked ? [batchLink(ctx, rows, focus, scope.value === GROUP ? null : scope.value), button('Ver todas', { size: 'sm', variant: 'ghost', onClick: () => { focus = null; remember(); draw('[data-dim]'); } })].filter(Boolean) : null, body: [pick,

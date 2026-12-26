@@ -596,6 +596,31 @@ await step('garantia segue a dívida que cobre: a operação ganha empresa, e o 
   assert.deepEqual([await due(), await pending()], [['Entidade garantia sintética'], []]);
 });
 
+await step('empresa com unidade: a dívida e o pagamento da unidade são ditos à parte, e o prazo dela entra no calendário', async () => {
+  const entity = ID(11870), unit = ID(11871), facility = ID(11872), day = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10), today = day(0), month = `${today.slice(0, 7)}-01`;
+  psql(`insert into public.fin_legal_entities(id,organization_id,legal_name,created_by) values ('${entity}','${ORG}','Matriz sintética','${ADMIN}');
+    insert into public.fin_legal_entities(id,organization_id,kind,parent_id,legal_name,created_by) values ('${unit}','${ORG}','business_unit','${entity}','Filial sintética','${ADMIN}');
+    insert into public.fin_facilities(id,organization_id,legal_entity_id,provider_id,kind,name,currency,status,created_by,principal_amount)
+    values ('${facility}','${ORG}','${unit}','${PROVIDER}','term_loan','Linha da filial','BRL','active','${ADMIN}',10000);
+    insert into public.fin_facility_balances(organization_id,facility_id,as_of,source,recorded_by,outstanding_amount,recorded_at) values ('${ORG}','${facility}','${today}','statement','${ADMIN}',10000,now());
+    insert into public.fin_guarantees(id,organization_id,legal_entity_id,facility_id,kind,description,currency,committed_amount,ends_on,created_by)
+    values ('${ID(11873)}','${ORG}','${unit}','${facility}','receivables','Aval da filial','BRL',5000,'${day(40)}','${ADMIN}');
+    insert into public.fin_facility_payments(organization_id,legal_entity_id,facility_id,competence,paid_on,currency,interest_amount,source_type,source_reference,evidence_reference,recorded_by,dedupe_key)
+    values ('${ORG}','${unit}','${facility}','${month}','${today}','BRL',700,'bank_statement','extrato','extrato sintético','${ADMIN}','unit-level-1');`);
+  const read = async (path, of = entity) => { const out = await call(VIEWER, 'GET', `${path}${path.includes('?') ? '&' : '?'}organization_id=${ORG}${of ? `&legal_entity_id=${of}` : ''}`); assert.equal(out.status, 200, JSON.stringify(out.body)); return out.body; };
+  const debt = { operations: 1, without_balance: 0, totals: [{ currency: 'BRL', outstanding: '10000.00' }], entity, units: [{ id: unit, name: 'Filial sintética' }] };
+  const { structure } = await read('economic-twin/structure');
+  assert.deepEqual([structure.operations_total, structure.unit_level], [0, debt]);
+  const calendar = await read('economic-twin/calendar');
+  assert.deepEqual(calendar.items.map((item) => [item.kind, item.title, item.entity]), [['guarantee', 'Aval da filial', 'Matriz sintética › Filial sintética']]);
+  assert.deepEqual(calendar.unit_level, debt);
+  const spend = await read('spend/history?months=3');
+  assert.deepEqual([spend.currencies, spend.unit_level.payments], [[], [{ currency: 'BRL', entries: 1, cost_total: '700.00', principal_paid: null }]]);
+  assert.equal((await read('economic-twin/structure', unit)).structure.unit_level, null);
+  assert.equal((await read('economic-twin/structure', null)).structure.unit_level, null);
+  psql(`update public.fin_facilities set status='matured' where id='${facility}'; update public.fin_guarantees set status='released' where id='${ID(11873)}'`);
+});
+
 await step('divergência concluída: acompanhamento com a evidência atestada, registros alterados, correção, adulteração e isolamento', async () => {
   const facility = ID(11810), entity = ID(11811);
   const monthStart = (back) => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - back, 1)).toISOString().slice(0, 10);

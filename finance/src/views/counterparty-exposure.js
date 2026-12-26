@@ -4,7 +4,7 @@ import { el, formatDate, moneyIn, plural, textSpan } from '../core.js';
 import { card, errorState, linkButton, loading, mutedText } from '../ui.js';
 import { economicEntitySelect } from './entities.js';
 import { recordLink } from './context-panel.js';
-import { groupLevelNote } from './shared/group-level.js';
+import { outsideDebtNote } from './shared/group-level.js';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 
 const GROUP = 'all';
@@ -79,7 +79,7 @@ export async function counterpartyExposureCard(ctx, entities) {
       const data = await ctx.api(`counterparties?${new URLSearchParams({ organization_id: ctx.organization.id, ...(entity ? { legal_entity_id: entity } : {}) })}`);
       if (mine !== seq) return;
       const relations = new Map(data.relations.map((row) => [row.provider_id, row]));
-      const group = groupLevelNote(ctx, data);
+      const group = outsideDebtNote(ctx, data);
       body.replaceChildren(...[...(data.by_currency.length ? [...data.by_currency.map((view) => currencyBlock(ctx, view, data, relations, entity)),
         el('p', { class: 'cpx-note muted' }, [textSpan(data.ladder_status === 'available' ? 'Principal pelas parcelas declaradas ou, sem elas, pelo saldo no vencimento final. ' : 'As parcelas não puderam ser lidas agora. '),
           el('a', { href: ctx.href(`/finance/twin.html${entity ? `?entidade=${encodeURIComponent(entity)}` : ''}#vencimentos`), text: 'Ver vencimentos no Twin' }), textSpan(entity ? '.' : '. Escolha uma entidade para ver o caixa sem uma instituição.')])]

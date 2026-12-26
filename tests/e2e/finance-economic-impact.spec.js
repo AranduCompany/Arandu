@@ -729,14 +729,20 @@ const offersRoute=async(page,{proposals=OFFERS,operations=[{facility_id:FAC,name
 test('liquidez: dívida no nível do grupo aparece ao lado do plano, uma vez, com o caminho para o grupo',async({page})=>{
   await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
   const above='1 operação no nível do grupo, sem uma empresa específica, fica fora desta leitura: R$ 6.000.000,00 de saldo.';
-  await factorSetup(page,{answer:(...input)=>{const result=liquidityAnswer(...input);return {...result,coverage_gaps:[...result.coverage_gaps,above]};}});
+  const units='2 operações em unidades desta empresa (Campinas e Recife) ficam fora desta leitura: R$ 750.000,00 de saldo; 1 sem saldo registrado.';
+  await factorSetup(page,{answer:(...input)=>{const result=liquidityAnswer(...input);return {...result,coverage_gaps:[...result.coverage_gaps,above,units]};}});
   await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=liquidity`);
   const out=page.getByTestId('liquidity-result'),note=out.getByTestId('group-level-debt');
   await expect(note).toBeVisible();
   await expect(note).toContainText(/1 operação no nível do grupo.*R\$\s6\.000\.000,00 de saldo\./);
   await expect(note.getByRole('link',{name:'Ver o grupo'})).toHaveAttribute('href',/twin\.html\?entidade=grupo#estrutura$/);
+  // As unidades da empresa também ficam fora do plano, e a Carteira soma as duas.
+  const unit=out.getByTestId('unit-level-debt');
+  await expect(unit).toContainText(/2 operações em unidades desta empresa \(Campinas e Recife\).*R\$\s750\.000,00 de saldo; 1 sem saldo registrado\./);
+  await expect(unit.getByRole('link')).toHaveAttribute('href',new RegExp(`portfolio\\.html\\?entidade=${ENT}$`));
   await out.getByText(/^O que ficou fora e as fontes/).click();
   await expect(out.getByText(/no nível do grupo/)).toHaveCount(1);
+  await expect(out.getByText(/em unidades desta empresa/)).toHaveCount(1);
 });
 
 test('plano de caixa: sair para completar um dado e voltar não perde o que foi digitado; é de uma empresa só e de uma data só',async({page})=>{

@@ -6,7 +6,7 @@ import { el, icon, formatDate, plural, textSpan, moneyIn } from '../core.js';
 import { button, emptyState, linkButton, mutedText, tag } from '../ui.js';
 import { dataStep } from '../../../lib/finance/resolution-queue.mjs';
 import { openOperation } from './context-panel.js';
-import { groupLevelNote } from './shared/group-level.js';
+import { outsideDebtNote } from './shared/group-level.js';
 import { unavailableText } from '../../../lib/finance/economic-twin-copy.mjs';
 import { nextDue } from '../../../lib/finance/maturity-only.mjs';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
@@ -55,7 +55,7 @@ const DIMENSIONS = [
 export function structurePanel(ctx, data, entity = null) {
   const s = data?.structure;
   if (s?.status !== 'available') return unavailable('Estrutura da dívida não lida', s);
-  const above = groupLevelNote(ctx, s);
+  const above = outsideDebtNote(ctx, s);
   if (!s.operations_total) return above ? stack([above, noOperations(ctx, entity)]) : noOperations(ctx, entity);
   let filter = null;
   const operations = el('section', { class: 'card twin-card', 'aria-label': 'Operações', 'data-testid': 'twin-operations' });

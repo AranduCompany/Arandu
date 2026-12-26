@@ -122,6 +122,12 @@ test('dívida de uma empresa: a que está no nível do grupo é dita, com ou sem
   assert.match(text(section(buildExecutiveReport({ ...empty, structure: { ...structure, group_level } }), 'divida')), note);
   assert.match(section(buildExecutiveReport({ ...empty, structure: { ...empty.structure, group_level } }), 'divida').text, note);
   assert.doesNotMatch(JSON.stringify(section(buildExecutiveReport({ ...empty, structure }), 'divida')), /nível do grupo/);
+  // As unidades (filiais) da empresa também ficam fora, e são ditas junto.
+  const unit_level = { operations: 2, without_balance: 1, totals: [{ currency: 'USD', outstanding: '300000.00' }], entity: 'e', units: [{ id: 'u1', name: 'Campinas' }, { id: 'u2', name: 'Recife' }] };
+  const units = /2 operações em unidades desta empresa \(Campinas e Recife\) ficam fora desta leitura: US\$ 300\.000,00 de saldo; 1 sem saldo registrado\./;
+  const both = section(buildExecutiveReport({ ...empty, structure: { ...empty.structure, group_level, unit_level } }), 'divida').text;
+  assert.match(both, note); assert.match(both, units);
+  assert.match(text(section(buildExecutiveReport({ ...empty, structure: { ...structure, unit_level } }), 'divida')), units);
 });
 
 test('custos de uma empresa: o que foi pago ou cobrado no nível do grupo é dito, e leitura que falhou também', () => {
@@ -129,6 +135,10 @@ test('custos de uma empresa: o que foi pago ou cobrado no nível do grupo é dit
   assert.match(costs({ status: 'available', payments: [], fees: [{ currency: 'BRL', total: '7140.00' }] }), /há R\$ 7\.140,00 em tarifas observadas no período\. Nada disso entra nesta leitura\./);
   assert.match(costs({ status: 'unavailable' }), /Não foi possível verificar agora/);
   assert.doesNotMatch(costs(null), /nível do grupo/);
+  const units = (unit_level) => section(buildExecutiveReport({ ...empty, group: false, history: { ...empty.history, unit_level } }), 'custos').text;
+  assert.match(units({ status: 'available', payments: [{ currency: 'BRL', entries: 1, cost_total: '700.00', principal_paid: null }], fees: null }),
+    /Nas unidades desta empresa há 1 lançamento de pagamento \(R\$ 700,00 de custo informado\) no período\. Nada disso entra nesta leitura\. As tarifas das unidades não puderam ser lidas agora\./);
+  assert.match(units({ status: 'unavailable' }), /pagamentos ou tarifas nas unidades desta empresa/);
 });
 
 test('API: o relatório da empresa traz a tarifa do grupo na seção de custos', async () => {

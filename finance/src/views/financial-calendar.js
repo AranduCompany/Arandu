@@ -4,7 +4,7 @@ import { el, formatDate, icon, moneyIn, plural, textSpan } from '../core.js';
 import { button, card, emptyState, errorState, field, linkButton, loading, mutedText, tag } from '../ui.js';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 import { economicEntitySelect, loadEntities } from './entities.js';
-import { groupLevelNote } from './shared/group-level.js';
+import { outsideDebtNote } from './shared/group-level.js';
 import { CALENDAR_KINDS, KIND_TEXT, calendarIcs, monthRuler, principalTotals } from '../../../lib/finance/financial-calendar.mjs';
 
 const GROUP = 'grupo';
@@ -169,7 +169,7 @@ export async function financialCalendarPage(ctx) {
     paint();
     body.replaceChildren(...[
       calendar.unread.length ? el('div', { class: 'callout callout-warning compact', role: 'status', 'data-testid': 'calendar-unread' }, [icon('alert', { size: 14 }), el('p', { text: `Não foi possível ler: ${calendar.unread.join(', ')}. O calendário está incompleto.` })]) : null,
-      groupLevelNote(ctx, calendar),
+      outsideDebtNote(ctx, calendar),
       card({ className: 'cal-card', headingLevel: 2, title: 'Meses', subtitle: currencies.length ? `Principal registrado${currencies.length > 1 ? '' : ` em ${currency}`} e número de prazos. Escolha um mês para ver só ele.` : 'Número de prazos por mês. Escolha um mês para ver só ele.', body: [
         el('div', { class: 'cal-tools' }, [el('div', { class: 'chips', role: 'group', 'aria-label': 'Tipo de prazo' }, chips),
           currencies.length > 1 ? el('div', { class: 'chips', role: 'group', 'aria-label': 'Moeda das barras' }, currencies.map((c) => el('button', { type: 'button', class: 'chip', 'data-currency': c, 'aria-pressed': String(c === currency), text: c, onclick: () => { currency = c; draw(`[data-currency="${c}"]`); } }))) : null].filter(Boolean)),
