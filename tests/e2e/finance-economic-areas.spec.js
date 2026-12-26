@@ -106,6 +106,8 @@ const TWIN = {
     { facility_id: '00000000-0000-4000-8000-0000000000b3', name: 'Debênture IPCA', contract_id: null, currency: 'BRL', indexer: 'ipca', status: 'active', classification: 'outside_di', contract_version: null,
       balance: { as_of: '2026-06-28', recorded_at: '2026-06-28T15:00:00Z', outstanding: '1500000.00', conflict: false }, missing_terms: [], conflicts: [], reasons: ['indexer_not_di'], attributes_changed_after_cutoff: false }
   ],
+  ipca: { coverage: { status: 'partial', calculable: 0, total: 1, calculable_outstanding_brl: '0.00', note: 'x' },
+    exposures: [{ facility_id: '00000000-0000-4000-8000-0000000000b3', contract_version: null, classification: 'candidate_incomplete', missing_terms: ['contract'], conflicts: [] }] },
   excluded: { other_organization: 0, other_entity_at_cutoff: 0, created_after_cutoff: 0 },
   limitations: ['impact_not_calculated_by_snapshot', 'no_currency_conversion']
 };
@@ -339,6 +341,7 @@ test('Exposição ao CDI no Twin: entidade → operação → evidência, sem to
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText('Entidade Teste 1');
   await expect(rows.nth(0)).toContainText('Total não consolidado');
+  await expect(rows.nth(0).getByRole('cell').last()).toHaveText('0 de 1');
   // A segunda entidade falhou na leitura: diz isso, sem zero.
   await expect(rows.nth(1)).toContainText('Leitura indisponível. Nada é presumido.');
   await rows.nth(0).getByRole('button', { name: /Ver operações de Entidade Teste 1/ }).click();
@@ -353,10 +356,16 @@ test('Exposição ao CDI no Twin: entidade → operação → evidência, sem to
   await expect(exposures.nth(0)).toContainText('Saldo não registrado');
   await expect(exposures.nth(0).getByRole('link')).toHaveText(['Vincular contrato', 'Registrar saldo']);
   await expect(exposures.nth(0).getByRole('link', { name: /^Vincular contrato/ })).toHaveAttribute('href', /portfolio\.html\?acao=vincular-contrato#facility-/);
-  await expect(exposures.nth(1)).toContainText('Capital de giro Banco Sintético');
-  await expect(exposures.nth(1)).toContainText('Contrato, versão 2');
-  await expect(exposures.nth(1).getByRole('link', { name: 'Abrir o contrato' })).toHaveAttribute('href', `/finance/contracts.html?abrir=contrato#contract-${CONTRACT}`);
-  await expect(exposures.nth(2)).toContainText('Outro índice');
+  // IPCA tem a própria leitura: o que falta aparece aqui, com o passo, e o total fica à parte do CDI.
+  await expect(exposures.nth(1)).toContainText('Debênture IPCA');
+  await expect(exposures.nth(1)).toContainText('Corrigida pelo IPCA, mas faltam termos, datas ou saldo para calcular.');
+  await expect(exposures.nth(1).getByRole('link')).toHaveText(['Vincular contrato']);
+  await expect(page.getByTestId('twin-ipca')).toContainText('0 de 1 operação tem termos, datas e saldo para calcular.');
+  await expect(page.getByTestId('twin-ipca')).not.toContainText('R$');
+  await expect(page.getByTestId('twin-ipca').getByRole('link', { name: 'Simular a inflação' })).toHaveAttribute('href', `/finance/economic-impact.html?entidade=${ENT}&cenario=ipca`);
+  await expect(exposures.nth(2)).toContainText('Capital de giro Banco Sintético');
+  await expect(exposures.nth(2)).toContainText('Contrato, versão 2');
+  await expect(exposures.nth(2).getByRole('link', { name: 'Abrir o contrato' })).toHaveAttribute('href', `/finance/contracts.html?abrir=contrato#contract-${CONTRACT}`);
   // Leitura por data de corte, sob a organização; a tela não pede nada além do snapshot.
   expect(seen.filter((q) => q.startsWith('economic-twin/di-exposures?')).every((q) => q.includes(`organization_id=${ORG}`) && /as_of=\d{4}-\d{2}-\d{2}/.test(q))).toBe(true);
   // Escolher a entidade que falhou mostra o erro dela, não a anterior.
@@ -465,7 +474,7 @@ test('Twin adia a nova consulta de CDI enquanto a aba está oculta', async ({ pa
   await page.getByLabel('Entidade', { exact: true }).selectOption(ENT2);
   await expect.poll(() => seen.some(q => q.startsWith('economic-twin/structure?') && q.includes(ENT2))).toBe(true);
   expect(reads()).toHaveLength(2);
-  await page.getByRole('tab', { name: 'Exposição ao CDI' }).click();
+  await page.getByRole('tab', { name: 'CDI e IPCA' }).click();
   await expect(page.getByText('Não foi possível ler o Twin de Entidade Teste 2')).toBeVisible();
   expect(reads()).toHaveLength(3);
 });
