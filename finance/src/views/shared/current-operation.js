@@ -20,7 +20,7 @@ export function originContractId(events = []) {
   return row ? row.metadata.contract_id : null;
 }
 export const readOrigin = (ctx, rfq) => once(origins, rfq, async () => {
-  const { rows = [] } = await ctx.api(`events?organization_id=${ctx.orgId}&entity_type=rfq&entity_id=${encodeURIComponent(rfq.id)}`);
+  const { rows = [] } = await ctx.api(`events?organization_id=${ctx.orgId}&entity_type=rfq&entity_id=${encodeURIComponent(rfq.id)}&event_type=rfq_created_from_contract`);
   return originContractId(rows);
 });
 

@@ -111,14 +111,14 @@ export function contractWork(ctx, contract) {
 // lidas do evento canônico `renewal_rfq_started`. Sem registro, nada é sugerido.
 export function renegotiations(ctx, contract) {
   const box=el('div',{class:'stack contract-renegotiations',id:'contract-renegotiations'},el('p',{class:'muted small',role:'status',text:'Consultando renegociações deste contrato…'}));
-  ctx.api(`events?organization_id=${ctx.orgId}&entity_type=contract&entity_id=${encodeURIComponent(contract.id)}`).then(({rows=[]})=>{
+  ctx.api(`events?organization_id=${ctx.orgId}&entity_type=contract&entity_id=${encodeURIComponent(contract.id)}&event_type=renewal_rfq_started`).then(({rows=[]})=>{
     const seen=new Set();
     const started=rows.filter(row=>row.event_type==='renewal_rfq_started'&&row.metadata?.rfq_id&&!seen.has(row.metadata.rfq_id)&&seen.add(row.metadata.rfq_id));
     box.replaceChildren(el('h4',{text:'Renegociações deste contrato'}), started.length ? el('ul',{class:'plain-list'},started.map(row=>{
       const rfq=(ctx.data.rfqs||[]).find(item=>item.id===row.metadata.rfq_id);
       return el('li',{},[el('a',{href:ctx.href(`/finance/rfq.html?id=${encodeURIComponent(row.metadata.rfq_id)}`),text:rfq?.title||'Solicitação de renegociação'}),
         el('span',{class:'muted small',text:` · iniciada ${formatDate(row.happened_at)} · ${rfq ? RFQ_STATUS[rfq.status]?.label||'Estado não informado' : 'estado fora das solicitações carregadas'}`})]);
-    })) : el('p',{class:'muted small',text:'Nenhuma renegociação iniciada a partir deste contrato nos últimos 50 eventos registrados.'}));
+    })) : el('p',{class:'muted small',text:'Nenhuma renegociação iniciada a partir deste contrato.'}));
   }).catch(()=>box.replaceChildren(el('p',{class:'muted small',role:'status',text:'Não foi possível consultar as renegociações deste contrato agora.'})));
   return box;
 }

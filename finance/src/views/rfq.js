@@ -525,7 +525,7 @@ function proposalsTab(ctx, rfq) {
 function activityTab(ctx, rfq) {
   return el('div', { class: 'split' }, [
     el('div', { class: 'split-main' }, card({ title: 'Conversa do processo', subtitle: 'Cada comentário mostra quem pode lê-lo.', body: collaboration(ctx, rfq, { asked: askedText(rfq), onPublished: askDone }) })),
-    el('div', { class: 'split-side' }, card({ title: 'Histórico', subtitle: 'Registro automático de cada etapa.', body: activityLog(ctx, 'rfq', rfq.id) }))
+    el('div', { class: 'split-side' }, card({ title: 'Histórico', subtitle: 'Registro automático de cada etapa.', body: activityLog(ctx, 'rfq', rfq.id, { rfq }) }))
   ]);
 }
 

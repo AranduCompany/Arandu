@@ -2,7 +2,7 @@
 // Extraído de views/shared.js (v7.0): dependências específicas, sem barrel.
 
 import { el, icon, formatDateTime, timeAgo, uid, fold, textSpan, textStrong } from '../../core.js';
-import { button, avatar, emptyState, errorState, loading, toast, tag, onSubmit, sessionLink, mutedText } from '../../ui.js';
+import { button, avatar, emptyState, errorState, loading, toast, toastError, tag, onSubmit, sessionLink, mutedText } from '../../ui.js';
 import { memberName } from './people.js';
 import { revisionDiff } from './terms.js';
 import { COMMENT_ROLES } from './tasks.js';
@@ -252,7 +252,11 @@ const EVENT_LABELS = Object.freeze({
   contract_registered: 'registrou o contrato', comment_added: 'comentou', renewal_task_created: 'criou tarefa de renovação', renewal_rfq_started: 'iniciou nova concorrência',
   rfq_demand_updated: 'atualizou a demanda', rfq_demand_updated_after_open: 'alterou a demanda após a abertura',
   renewal_milestone_reached: 'registrou um marco de renovação', document_uploaded: 'anexou um documento', document_version_added: 'enviou nova versão de documento',
-  document_downloaded: 'baixou um documento', document_removed: 'removeu um documento'
+  document_downloaded: 'baixou um documento', document_removed: 'removeu um documento',
+  comparison_viewed: 'consultou a comparação', weights_applied: 'aplicou pesos na comparação', rfq_created_from_contract: 'criou a solicitação a partir do contrato',
+  rfq_contracted: 'marcou como contratada', rfq_passport_snapshot: 'fixou o perfil financeiro na solicitação', rfq_entity_changed: 'trocou a empresa da solicitação',
+  invite_declined: 'recusou o convite', provider_invite_retargeted: 'mudou o contato do convite', award_group_recorded: 'dividiu a contratação entre instituições',
+  external_proposal_recorded: 'registrou uma proposta recebida por outro canal', approval_stage_escalated: 'levou a aprovação a outra pessoa', approval_expired: 'encerrou um pedido de aprovação vencido', approval_superseded: 'deixou sem efeito um pedido de aprovação anterior'
 });
 /** Frase do histórico. Tipo desconhecido nunca aparece cru na interface. */
 
@@ -287,19 +291,45 @@ const EVENT_TITLES = Object.freeze({
 
 export function eventTitle(type) { return EVENT_TITLES[type] || 'Atualização'; }
 
-export function activityLog(ctx, type, id) {
-  const list = el('ol', { class: 'activity' }, el('li', {}, loading('Carregando histórico…')));
-  ctx.api(`events?organization_id=${ctx.orgId}&entity_type=${type}&entity_id=${encodeURIComponent(id)}`).then(({ rows }) => {
-    list.replaceChildren();
-    for (const row of rows || []) {
-      const detail = row.metadata?.provider ? ` · ${row.metadata.provider}` : row.metadata?.revision ? ` · revisão ${row.metadata.revision}` : '';
-      list.append(el('li', { class: 'activity-item' }, [
-        el('span', { class: 'activity-dot', 'aria-hidden': 'true' }),
-        el('span', { class: 'activity-text' }, [textStrong(row.actor_name || 'Membro da equipe'), ` ${eventPhrase(row.event_type)}${detail}`]),
-        el('time', { class: 'activity-time', datetime: row.happened_at, text: formatDateTime(row.happened_at) })
-      ]));
-    }
+const LOG_UNREAD = 'Autor não lido agora';
+/** Quem fez: a pessoa da equipe, a instituição que respondeu ou o próprio Arandu. Autor que não dá para afirmar é dito assim. */
+function actorName(row, { names, accepted }) {
+  if (row.actor === 'automatic') return 'Arandu, automaticamente';
+  if (row.actor === 'unread') return LOG_UNREAD;
+  if (row.actor === 'outside') return names.get(row.provider_id) ?? (row.event_type === 'invite_accepted' ? accepted.get(Date.parse(row.happened_at)) : null) ?? 'Pessoa fora da equipe atual';
+  return row.actor_name || 'Membro da equipe';
+}
+
+/** Histórico de um registro. Numa solicitação, `rfq` traz os convites (nome da instituição) e inclui o que aconteceu nas propostas. */
+export function activityLog(ctx, type, id, { rfq = null } = {}) {
+  const list = el('ol', { class: 'activity' }, el('li', {}, loading('Carregando histórico…'))), box = el('div', { class: 'stack-sm' }, list);
+  const invites = rfq?.invites ?? [], who = { names: new Map(invites.map((row) => [row.provider_id, row.provider_name])),
+    // O aceite não grava a instituição, mas é a mesma gravação que data o convite: o instante é igual.
+    accepted: new Map(invites.filter((row) => row.accepted_at).map((row) => [Date.parse(row.accepted_at), row.provider_name])) };
+  let last = null;
+  const append = (row) => {
+    const name = actorName(row, who), institution = who.names.get(row.provider_id) ?? (/^(proposal_|provider_invited|invite_)/.test(row.event_type) ? row.metadata?.provider : null);
+    const facts = [institution && institution !== name ? institution : null, row.metadata?.revision ? `revisão ${row.metadata.revision}` : null, /^proposal_/.test(row.event_type) && row.metadata?.version ? `versão ${row.metadata.version}` : null].filter(Boolean);
+    const key = [name, row.event_type, ...facts].join('|');
+    // O mesmo ato repetido em seguida (consultar a comparação, por exemplo) é uma linha com a contagem.
+    if (last?.key === key) { last.count += 1; last.times.textContent = ` · ${last.count} vezes`; return; }
+    last = { key, count: 1, times: textSpan('') };
+    list.append(el('li', { class: 'activity-item' }, [
+      el('span', { class: 'activity-dot', 'aria-hidden': 'true' }),
+      el('span', { class: 'activity-text' }, [textStrong(name), ` ${eventPhrase(row.event_type)}${facts.map((text) => ` · ${text}`).join('')}`, last.times]),
+      el('time', { class: 'activity-time', datetime: row.happened_at, text: formatDateTime(row.happened_at) })
+    ]));
+  };
+  const read = async (offset = 0) => {
+    const { rows, next } = await ctx.api(`events?${new URLSearchParams({ organization_id: ctx.orgId, entity_type: type, entity_id: id, ...(rfq ? { trail: '1' } : {}), ...(offset ? { offset } : {}) })}`);
+    if (!offset) list.replaceChildren();
+    (rows || []).forEach(append);
     if (!list.children.length) list.append(el('li', { class: 'muted', text: 'Nenhuma atividade registrada.' }));
-  }).catch((error) => list.replaceChildren(el('li', {}, errorState({ title: 'Histórico indisponível', error }))));
-  return list;
+    if (next) box.append(button('Mostrar anteriores', { size: 'sm', variant: 'ghost', onClick: async (event) => {
+      const more = event.currentTarget; more.disabled = true;
+      try { await read(next); more.remove(); } catch (error) { more.disabled = false; toastError(error); }
+    } }));
+  };
+  read().catch((error) => list.replaceChildren(el('li', {}, errorState({ title: 'Histórico indisponível', error }))));
+  return box;
 }
