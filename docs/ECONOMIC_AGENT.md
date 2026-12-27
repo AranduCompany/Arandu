@@ -225,3 +225,9 @@ Na conciliação de principal, um original estornado deixa de contribuir para o
 indicador de atraso do pagamento efetivo. Esta leitura preserva a versão
 registrada dos relatórios existentes; um recálculo histórico pode corrigir totais
 ou estados que antes usavam informação posterior ao corte.
+
+Na comparação do mês com o cronograma (`realized-payments-v2`,
+`payment-divergence-v2`), o lançamento desfeito e o estorno dele não contam. Um
+mês corrigido volta a poder ser confirmado, e um mês só com lançamentos
+desfeitos é parcela sem lançamento. Os totais não mudam. Etapa ou missão gravada
+com a versão anterior é reproduzida e acompanhada pela versão anterior.

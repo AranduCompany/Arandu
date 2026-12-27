@@ -137,6 +137,35 @@ test('pago × cronograma: o quadro situa cada mês e a lista diz o que conferir,
   expect(await overflow(page)).toBeLessThanOrEqual(1);
 });
 
+test('pagamento estornado: o mês pede outro lançamento, depois a conferência, e só então confirma a diferença', async ({ page }) => {
+  const wrong = payments.find((entry) => entry.id === `${GIRO}-2026-10`);
+  const undo = { ...wrong, id: 'undo', entry_kind: 'reversal', reverses_payment_id: wrong.id, paid_on: '2026-11-03', verification_status: 'unverified' };
+  const right = { ...wrong, id: 'right', principal_amount: '790000.00', verification_status: 'unverified' };
+  const october = page.locator('.plan-item').filter({ hasText: 'outubro de 2026' });
+  const read = async (list, role) => {
+    await page.unroute('**/api/finance/**');
+    await setup(page, { role, more: { payments: [...payments, ...list] } });
+    await page.goto('/finance/spend.html#cronograma');
+    await page.reload();
+  };
+  await read([undo]);
+  await expect(october).toContainText('O pagamento lançado foi estornado e não há outro no lugar');
+  await expect(october).toContainText('Sem registro');
+  await expect(october.getByRole('button', { name: 'Registrar pagamento de Capital de giro, outubro de 2026' })).toBeVisible();
+  await expect(october.getByRole('link', { name: /^Conferir pagamentos/ })).toHaveCount(0);
+  await read([undo, right]);
+  await expect(october).toContainText('ainda sem verificação por outra pessoa');
+  await expect(october.getByRole('link', { name: 'Conferir pagamentos de Capital de giro, outubro de 2026' })).toHaveAttribute('href', /portfolio\.html\?.*acao=conferir-pagamentos/);
+  expect(await overflow(page)).toBeLessThanOrEqual(1);
+  await read([undo, right], 'analyst');
+  await expect(october).toContainText('ainda sem verificação por outra pessoa');
+  await expect(october.getByRole('link', { name: /^Conferir pagamentos/ })).toHaveCount(0);
+  await read([undo, { ...right, verification_status: 'verified' }]);
+  await expect(october).toContainText('Diferença confirmada');
+  await expect(october).toContainText('−R$ 10.000,00');
+  await expect(october.getByRole('link', { name: /^Conferir pagamentos/ })).toHaveCount(0);
+});
+
 test('divisão e tarifas: cada recorte na própria moeda; tarifa observada não se soma ao pago', async ({ page }) => {
   await setup(page);
   await page.goto('/finance/spend.html#divisao');

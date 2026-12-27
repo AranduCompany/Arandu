@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { realizedPaymentsAnalysis, REALIZED_PAYMENTS_METHODOLOGY } from '../../../lib/finance/realized-payments.mjs';
+import { realizedPaymentsAnalysis, REALIZED_PAYMENTS_METHODOLOGY, recordedPaymentsMethodology } from '../../../lib/finance/realized-payments.mjs';
 
 const F = new Map([
   ['f1', { id: 'f1', name: 'Giro CDI', provider_id: 'p1', indexer: 'cdi', currency: 'BRL' }],
@@ -163,4 +163,55 @@ test('estorno futuro não marca o original; original estornado não atribui atra
   assert.equal(after.by_currency[0].reversed_entries, 1);
   assert.equal(after.reconciliation.rows[0].status, 'matched');
   assert.equal(after.reconciliation.rows[0].scheduled_principal, '1000.00');
+});
+
+// Um lançamento errado desfeito e refeito é a correção normal do produto. O estorno não passa por conferência.
+const V1 = 'realized-payments-v1';
+const JAN = [{ facility_id: 'f1', schedule_version: 1, due_on: '2026-01-15', principal_amount: '1000.00' }];
+const wrong = pay({ id: 'wrong', facility_id: 'f1', competence: '2026-01-01', paid_on: '2026-01-15', principal_amount: '1500.00', verification_status: 'verified' });
+const undo = pay({ ...wrong, id: 'undo', entry_kind: 'reversal', reverses_payment_id: 'wrong', paid_on: '2026-01-20', verification_status: 'unverified' });
+const month = (payments, extra = {}) => run(payments, { repayments: JAN, ...extra }).reconciliation.rows;
+
+test('mês corrigido por estorno compara só o que vale; a versão anterior segue igual para reproduzir o que foi gravado', () => {
+  const right = pay({ ...wrong, id: 'right', principal_amount: '900.00' });
+  const [now] = month([wrong, undo, right]);
+  assert.deepEqual([now.status, now.difference, now.realized_principal, now.unverified_entries], ['below_schedule', '-100.00', '900.00', 0]);
+  const [before] = month([wrong, undo, right], { methodology: V1 });
+  assert.deepEqual([before.status, before.difference, before.unverified_entries], ['below_schedule', '-100.00', 1], 'antes o estorno esperava uma conferência que não existe');
+  assert.equal(month([wrong, undo, { ...right, verification_status: 'unverified' }])[0].unverified_entries, 1, 'o lançamento novo ainda precisa de conferência');
+  const versions = [run([wrong, undo, right], { repayments: JAN }), run([wrong, undo, right], { repayments: JAN, methodology: V1 })];
+  assert.deepEqual(versions.map((r) => r.methodology), [REALIZED_PAYMENTS_METHODOLOGY, V1]);
+  assert.deepEqual(versions[0].by_currency, versions[1].by_currency, 'os totais não mudam com a versão');
+});
+
+test('mês só com pagamento estornado volta a ser parcela sem lançamento, nunca "pago a menos"', () => {
+  const [row] = month([wrong, undo]);
+  assert.deepEqual([row.status, row.realized_principal, row.difference, row.reversed_entries, row.unverified_entries], ['no_payment_record', null, undefined, 1, 0]);
+  assert.match(row.detail, /foi estornado e não há outro no lugar/);
+  assert.equal(month([wrong, undo], { methodology: V1 })[0].status, 'below_schedule');
+  assert.equal('reversed_entries' in month([])[0], false, 'sem estorno, a linha é a de sempre');
+  // Sem parcela no mês, o par desfeito não vira "principal sem parcela declarada".
+  assert.deepEqual(run([wrong, undo], { repayments: [] }).reconciliation.rows, []);
+  // Parcela que ainda vai vencer continua a vencer.
+  assert.equal(month([{ ...wrong, paid_on: '2026-01-05' }, { ...undo, paid_on: '2026-01-06' }], { asOf: '2026-01-10' })[0].status, 'not_yet_due');
+});
+
+test('lançamento estornado em outra moeda não impede comparar o que foi lançado certo', () => {
+  const dollar = { ...wrong, currency: 'USD' }, right = pay({ ...wrong, id: 'right', principal_amount: '1000.00' });
+  assert.equal(month([dollar, { ...undo, currency: 'USD' }, right])[0].status, 'matched');
+  assert.equal(month([dollar, { ...undo, currency: 'USD' }, right], { methodology: V1 })[0].status, 'currency_mismatch');
+});
+
+test('estorno que não desfaz por inteiro um pagamento da leitura continua no mês, à espera de conferência', () => {
+  assert.deepEqual([month([undo])[0].realized_principal, month([undo])[0].unverified_entries], ['-1500.00', 1], 'pagamento fora da leitura');
+  assert.deepEqual([month([wrong, { ...undo, principal_amount: '500.00' }])[0].realized_principal, month([wrong, { ...undo, principal_amount: '500.00' }])[0].unverified_entries], ['1000.00', 1], 'valor diferente');
+  assert.equal(month([wrong, undo, { ...undo, id: 'undo-2' }])[0].realized_principal, '-1500.00', 'segundo estorno do mesmo pagamento não some');
+});
+
+test('versão gravada decide a da releitura; versão desconhecida é recusada', () => {
+  assert.equal(recordedPaymentsMethodology(['payment-divergence-v1']), V1);
+  assert.equal(recordedPaymentsMethodology([undefined, V1]), V1);
+  assert.equal(recordedPaymentsMethodology(['payment-divergence-v2']), REALIZED_PAYMENTS_METHODOLOGY);
+  assert.equal(recordedPaymentsMethodology(), REALIZED_PAYMENTS_METHODOLOGY);
+  assert.equal(run([], { methodology: 'realized-payments-v9' }).reason, 'unsupported_methodology');
 });

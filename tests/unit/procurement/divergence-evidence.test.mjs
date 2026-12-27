@@ -12,14 +12,14 @@ const pay = (id, principal, more = {}) => ({ id, facility_id: F, entry_kind: 'pa
   interest_amount: null, monetary_correction_amount: null, fees_amount: null, charges_amount: null, verification_status: 'verified', verified_at: '2026-10-16T12:00:00Z', recorded_at: '2026-10-15T12:00:00Z', ...more });
 const undo = (id, of, on) => pay(id, of.principal_amount, { entry_kind: 'reversal', reverses_payment_id: of.id, paid_on: on, recorded_at: `${on}T10:00:00Z`, verified_at: `${on}T11:00:00Z` });
 const schedule = [{ facility_id: F, schedule_version: 1, due_on: '2026-10-15', principal_amount: '1000.00', recorded_at: '2026-01-05T12:00:00Z' }];
-const read = (payments, { knownUntil, repayments = schedule, hash = 'a' } = {}) => {
-  const analysis = realizedPaymentsAnalysis({ payments, facilities: [{ id: F, name: 'Giro sintético', currency: 'BRL' }], repayments, from: competenceStart(CUT, 12), to: CUT, asOf: CUT, knownUntil });
+const read = (payments, { knownUntil, repayments = schedule, hash = 'a', methodology } = {}) => {
+  const analysis = realizedPaymentsAnalysis({ payments, facilities: [{ id: F, name: 'Giro sintético', currency: 'BRL' }], repayments, from: competenceStart(CUT, 12), to: CUT, asOf: CUT, knownUntil, methodology });
   assert.equal(analysis.ok, true);
-  return { ...investigatePaymentDivergences({ reconciliation: analysis.reconciliation }), as_of: CUT, months: 12, truncated: false, evidence_hash: hash.repeat(64), portfolio_hash: '9'.repeat(64) };
+  return { ...investigatePaymentDivergences(analysis), as_of: CUT, months: 12, truncated: false, evidence_hash: hash.repeat(64), portfolio_hash: '9'.repeat(64) };
 };
 const NOW = '2026-12-20T15:00:00Z';
 const wrong = pay('p1', '1500.00');
-const compare = (payments, more = {}) => compareDivergenceFollowUp({ original: read([wrong]), current: read(payments, { knownUntil: NOW, hash: 'b', ...more }), knowledge: CURRENT_KNOWLEDGE, paidAfterCutoff: 0 });
+const compare = (payments, more = {}) => compareDivergenceFollowUp({ original: read([wrong], { methodology: more.methodology }), current: read(payments, { knownUntil: NOW, hash: 'b', ...more }), knowledge: CURRENT_KNOWLEDGE, paidAfterCutoff: 0 });
 
 test('correção registrada depois do corte: a releitura do corte não vê, a do acompanhamento vê', () => {
   const fixed = [wrong, undo('r1', wrong, '2026-12-10'), pay('p2', '1000.00', { recorded_at: '2026-12-10T10:05:00Z', verified_at: '2026-12-11T09:00:00Z' })];
@@ -35,8 +35,21 @@ test('o estorno segue o pagamento que desfaz: sem isso a correção dobraria o m
   const late = pay('p3', '400.00', { paid_on: '2026-12-05', recorded_at: '2026-12-05T12:00:00Z' });
   // Pagamento feito depois do corte e seu estorno: nenhum dos dois entra na conta do corte.
   assert.deepEqual(compare([wrong, late, undo('r3', late, '2026-12-08')]).items.map((i) => [i.status, i.current_difference]), [['persistent', '500.00']]);
-  // Só o estorno: o mês fica sem principal pago.
-  assert.deepEqual(read([wrong, undo('r1', wrong, '2026-12-10')], { knownUntil: NOW }).items.map((i) => i.difference), ['-1000.00']);
+  // Só o estorno: o mês fica sem pagamento. Na versão anterior, aparecia como a parcela inteira paga a menos.
+  const undone = [wrong, undo('r1', wrong, '2026-12-10')];
+  assert.deepEqual(read(undone, { knownUntil: NOW }).items.map((i) => [i.status, i.difference]), [['no_payment_record', undefined]]);
+  assert.deepEqual(read(undone, { knownUntil: NOW, methodology: 'realized-payments-v1' }).items.map((i) => i.difference), ['-1000.00']);
+});
+
+test('correção que ainda difere: a diferença nova é confirmada, menor que a original; missão antiga é relida pela regra dela', () => {
+  const fixed = [wrong, { ...undo('r1', wrong, '2026-12-10'), verification_status: 'unverified', verified_at: null }, pay('p2', '1100.00', { recorded_at: '2026-12-10T10:05:00Z', verified_at: '2026-12-11T09:00:00Z' })];
+  const now = compare(fixed);
+  assert.deepEqual(now.items.map((i) => [i.status, i.current_difference]), [['reduced', '100.00']]);
+  assert.equal(followUpReview(now).status, 'review_candidate');
+  const old = compare(fixed, { methodology: 'realized-payments-v1' });
+  assert.deepEqual(old.items.map((i) => [i.status, i.current_category]), [['reclassified', 'insufficient_data']]);
+  // Versões diferentes não se comparam: a mudança de regra pareceria mudança nos registros.
+  assert.equal(compareDivergenceFollowUp({ original: read([wrong], { methodology: 'realized-payments-v1' }), current: read(fixed, { knownUntil: NOW, hash: 'b' }) }).reason, 'not_comparable');
 });
 
 test('cronograma revisado depois do corte vale na releitura do acompanhamento', () => {

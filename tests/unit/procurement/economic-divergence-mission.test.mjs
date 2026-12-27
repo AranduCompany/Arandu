@@ -16,6 +16,12 @@ test('diferença comprovada origina plano interno sem atribuir causa', () => {
   assert.match(plan.plan.limitations.join(' '), /não comprova cobrança indevida/);
 });
 
+test('aceita a evidência das duas versões da comparação e guarda qual foi; outra é recusada', () => {
+  const plan = (methodology) => planDivergenceMission({ ...input, result: { ...input.result, methodology } });
+  assert.deepEqual(['payment-divergence-v1', 'payment-divergence-v2'].map((id) => plan(id).plan.facts.methodology), ['payment-divergence-v1', 'payment-divergence-v2']);
+  assert.equal(plan('payment-divergence-v3').reason, 'insufficient_data');
+});
+
 test('recusa dados incompletos, resultado truncado e limiar inválido', () => {
   for (const partial of [
     { coverage: 'unavailable' },
