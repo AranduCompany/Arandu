@@ -283,6 +283,10 @@ test('investigações com o mesmo nome, corte e passo ocupam uma linha, a mais r
   assert.deepEqual(rows.map((i) => i.key).sort(), [53, 54, 55, 56, 57].map((n) => `investigation:${id(n)}`));
   assert.deepEqual(first.repeats.map((r) => [r.id, r.href]), [52, 51].map((n) => [id(n), `/finance/investigations.html?entidade=${E1}&investigacao=${id(n)}`]));
   assert.ok(rows.filter((i) => i !== first).every((i) => i.repeats.length === 0));
+  // Já com outra de corte posterior: some como linha e fica na dela. Se a mais recente já terminou, não há o que pedir.
+  const older = (n, newer) => inv(n, { progress: { ...step, group: 'older', title: 'Já há uma mais recente', newer: { id: id(newer) } } });
+  const next = build({ investigations: [older(51, 53), older(52, 58), inv(53, { as_of: '2026-12-27', title: 'Revisão completa · corte em 27/12/2026' })] }).items.filter((i) => i.kind === 'investigation');
+  assert.deepEqual(next.map((i) => [i.key, i.repeats.map((r) => [r.id, r.earlier])]), [[`investigation:${id(53)}`, [[id(51), true]]]]);
 });
 
 test('medição atrasada: o prazo do período seguinte não é sugerido para a tarefa do período vencido', () => {

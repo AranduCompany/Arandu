@@ -29,6 +29,8 @@ import { missionGapText, stepOriginatesMission } from '../../../lib/finance/miss
 import { freshTitle, INVESTIGATION_GROUPS, sameInvestigation } from '../../../lib/finance/investigation-list.mjs';
 
 const RESOURCE = 'economic-investigations';
+// O título padrão já traz o corte: a data só acompanha o título que não a diz.
+const named = (row) => (row.title.includes(String(row.as_of).split('-').reverse().join('/')) ? row.title : `${row.title}, corte em ${formatDate(row.as_of)}`);
 const cap = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
 /**
@@ -74,7 +76,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
     const groupOf = (row) => row.progress?.group ?? (['consolidated', 'cancelled'].includes(row.state) ? 'closed' : 'act');
     const listOf = (items, label) => el('ul', { class: 'eco-inv-list', role: 'list', 'aria-label': label }, items.map((row) => listRow(row, continued.get(row.id), titles.get(row.title) > 1)));
     const groups = INVESTIGATION_GROUPS.map((group) => ({ ...group, items: rows.filter((row) => groupOf(row) === group.key) })).filter((group) => group.items.length);
-    const node = card({ title: 'Investigações desta entidade', subtitle: groups.map((group) => `${group.title.toLowerCase()}: ${group.items.length}`).join(' · ').replace(/^./, (c) => c.toUpperCase()), body: groups.map((group) => (group.key === 'closed' && groups.length > 1
+    const node = card({ title: 'Investigações desta entidade', subtitle: groups.map((group) => `${group.title.toLowerCase()}: ${group.items.length}`).join(' · ').replace(/^./, (c) => c.toUpperCase()), body: groups.map((group) => (['closed', 'older'].includes(group.key) && groups.length > 1
       ? el('details', { class: 'inv-group' }, [el('summary', { text: `${group.title} (${group.items.length})` }), listOf(group.items, group.title)])
       : el('section', { class: 'inv-group' }, [groups.length > 1 ? el('h3', { class: 'impact-subhead', text: group.title }) : null, listOf(group.items, group.title)].filter(Boolean)))) });
     node.dataset.testid = 'investigation-list';
@@ -92,7 +94,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
         button(row.title, { variant: 'ghost', onClick: () => openInvestigation(row.id) }),
         mutedText([said(objectiveLabel(row.objective_kind)) ? null : objectiveLabel(row.objective_kind), results, row.origin_event_id ? 'originada de evento do monitor' : null,
           said(String(row.as_of).split('-').reverse().join('/')) ? null : `corte em ${formatDate(row.as_of)}`, repeated && row.created_at ? `aberta em ${formatDateTime(row.created_at)}` : null, `atualizada em ${formatDateTime(row.updated_at)}`].filter(Boolean).join(' · '), 'span'),
-        next ? mutedText(`Continuada em ${next.title}, corte em ${formatDate(next.as_of)}.`, 'span') : null
+        next ? mutedText(`Continuada em ${named(next)}.`, 'span') : null
       ].filter(Boolean)),
       el('div', { class: 'eco-inv-now' }, p ? [el('strong', { 'data-tone': p.tone, text: p.title }), mutedText(p.text, 'span')]
         : [tag(...stateLabel(row.state)), p === null ? mutedText('O passo atual não pôde ser lido agora.', 'span') : null].filter(Boolean)),
@@ -338,7 +340,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
 
   // Continuação: a investigação anterior fica consolidada, com o corte dela; esta relê tudo com o corte novo.
   function chainBlock() {
-    const line = (text, row) => el('p', { class: 'small inv-chain' }, [icon('layers', { size: 14 }), textSpan(text), button(`${row.title}, corte em ${formatDate(row.as_of)}`, { variant: 'ghost', size: 'sm', onClick: () => openInvestigation(row.id) })]);
+    const line = (text, row) => el('p', { class: 'small inv-chain' }, [icon('layers', { size: 14 }), textSpan(text), button(named(row), { variant: 'ghost', size: 'sm', onClick: () => openInvestigation(row.id) })]);
     return [detail.continues ? line('Continua ', detail.continues) : null, detail.continued_by ? line('Continuada em ', detail.continued_by) : null].filter(Boolean);
   }
 
@@ -361,7 +363,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
     const unchecked = uncheckedText(freshness);
 
     const followUp = investigationFollowUp({ investigation: info, steps, next, freshness });
-    const trail = investigationTrail({ investigation: info, steps, next, missions: detail.missions, viewer: ctx.viewer, followUp, format: { money: brl, date: formatDate } });
+    const trail = investigationTrail({ investigation: info, steps, next, missions: detail.missions, viewer: ctx.viewer, followUp, newer: detail.newer, format: { money: brl, date: formatDate } });
     if (runner) trail.headline = { ...trail.headline, tone: 'accent', title: 'Executando as análises', text: runProgressText(runner), action: 'stop' };
     const writes = canStart();
     const allowed = writes ? actionsFor(info.state, { hasResult }) : [];
@@ -375,6 +377,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
         : headline === 'stop' ? button('Parar depois desta', { onClick: (event) => { runner.stop = true; event.currentTarget.disabled = true; root.querySelector('.trail-now p').textContent = 'Parando depois da etapa em andamento…'; } })
         : headline === 'input' ? button('Informar valores', { ...primary, onClick: () => openAnalysis(trail.headline.tool, 'form') })
         : headline === 'redo' ? button(followUp.analyses.length === 1 ? 'Refazer a análise' : `Refazer ${followUp.analyses.length} análises`, { ...primary, iconName: 'refresh', onClick: () => runAvailable(followUp) })
+        : headline === 'newer' ? button('Abrir a mais recente', { ...primary, iconName: 'arrowRight', onClick: () => openInvestigation(trail.headline.newer.id) })
         : headline === 'continue' ? button('Continuar com corte de hoje', { ...primary, iconName: 'arrowRight', onClick: continueToday })
         : headline === 'data' ? button(writes ? 'Completar dados' : 'Ver o que falta', { ...primary, attrs: { 'aria-expanded': String(filling === info.id) }, onClick: () => { filling = filling === info.id ? null : info.id; renderDetail(); root.querySelector('[data-testid="investigation-gaps"]')?.focus(); } })
         : headline === 'reopen' ? linkButton('Reabrir em Cenários', ctx.href(reopenScenarioHref(info)), { ...primary, iconName: 'arrowRight' })

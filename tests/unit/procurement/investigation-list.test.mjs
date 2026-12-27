@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { freshTitle, investigationProgress, INVESTIGATION_GROUPS, sameInvestigation } from '../../../lib/finance/investigation-list.mjs';
+import { freshTitle, investigationProgress, INVESTIGATION_GROUPS, newerInvestigation, recutTitle, sameInvestigation } from '../../../lib/finance/investigation-list.mjs';
 import { investigationTrail } from '../../../lib/finance/resolution-trail.mjs';
 import { nextSteps } from '../../../lib/api/domains/finance-economic-investigations.mjs';
 
@@ -36,7 +36,7 @@ test('missão viva tira a investigação da fila; missão encerrada sem efeito d
   assert.equal(of(base, steps, { missions: [mission('rejected')] }).group, 'act');
   assert.equal(of({ ...base, state: 'consolidated' }, steps).group, 'closed');
   assert.equal(of({ ...base, state: 'cancelled', cancel_reason: 'Aberta por engano' }, steps).text, 'Aberta por engano');
-  assert.deepEqual(INVESTIGATION_GROUPS.map((g) => g.key), ['act', 'mission', 'saved', 'closed']);
+  assert.deepEqual(INVESTIGATION_GROUPS.map((g) => g.key), ['act', 'mission', 'saved', 'older', 'closed']);
 });
 
 test('etapas não lidas não viram investigação sem plano; missões não lidas não viram "sem missão"', () => {
@@ -75,4 +75,33 @@ test('cenário guardado não pede plano: tem situação própria, fora dos que p
   // Abrir investigação com o mesmo objetivo e corte não oferece continuar um cenário.
   const row = { id: 'a', objective_kind: 'costs', as_of: '2026-12-24', state: 'open', updated_at: '2026-12-24T10:00:00Z' };
   assert.deepEqual(sameInvestigation([{ ...row, progress: saved }, { ...row, id: 'b', progress: { group: 'act' } }], { kind: 'costs', asOf: '2026-12-24' }).map((r) => r.id), ['b']);
+});
+
+// ARA-31: três revisões iguais pediam "Continuar"; continuar uma já responde às três.
+test('a mesma análise com outra mais recente deixa de pedir alguém e aponta para ela', () => {
+  const row = (id, more = {}) => ({ ...base, id, title: 'Revisão completa · corte em 24/12/2026', objective_kind: 'full_review', premises: {}, updated_at: `2026-12-24T1${id}:00:00Z`, ...more });
+  const [a, b, c] = [row('1'), row('2'), row('3', { title: 'Revisão completa · corte em 24/12/2026 (2)' })], newer = (own, ...rows) => newerInvestigation(own, [own, ...rows])?.id ?? null;
+  assert.deepEqual([newer(a, b, c), newer(b, a, c), newer(c, a, b)], ['3', '3', null]);
+  // Corte posterior vale mesmo consolidada; no mesmo corte, só a que ainda está em curso.
+  const later = { title: 'Revisão completa · corte em 26/12/2026', as_of: '2026-12-26' };
+  assert.deepEqual([newer(c, row('0', { ...later, state: 'consolidated' })), newer(a, row('2', { state: 'consolidated' })), newer(a, row('2', { state: 'cancelled' }))], ['0', null, null]);
+  // Outro objetivo, nome escrito pela pessoa, premissa diferente ou não lida: é outra análise.
+  for (const other of [{ objective_kind: 'risk' }, { title: 'Revisão para o conselho' }, { premises: { cdi_pct: 14 } }, { premises: undefined }]) assert.equal(newer(a, row('9', { ...later, ...other, title: other.title ?? later.title })), null);
+  // A que a continuou vale mesmo com premissas mudadas depois.
+  assert.equal(newer(a, row('9', { ...later, premises: { cdi_pct: 14 }, supersedes_id: '1' })), '9');
+
+  const steps = [plan(['get_financial_costs']), ran(2, 'get_financial_costs')], after = { after_cutoff: ['payment_recorded'], steps: [{ seq: 2, records_after_step: ['payment_recorded'] }] };
+  const shown = of(a, steps, { freshness: after, newer: { id: '3', title: 'x', as_of: '2026-12-26' } });
+  assert.deepEqual([shown.group, shown.title, shown.newer.id], ['older', 'Já há uma mais recente', '3']);
+  assert.match(shown.text, /já tem corte em 26\/12\/2026\. Siga por ela; esta fica guardada como está\./);
+  // Registro novo que ainda cabe neste corte se refaz aqui mesmo, e sem registro novo o passo dela não muda.
+  assert.equal(of(a, steps, { freshness: { ...after, after_cutoff: [] }, newer: shown.newer }).title, 'Há registro novo para usar');
+  assert.equal(of(a, steps, { newer: shown.newer }).group, of(a, steps).group);
+  assert.deepEqual(sameInvestigation([{ ...a, progress: shown }, c], { kind: 'full_review', asOf: '2026-12-24' }).map((r) => r.id), ['3']);
+});
+
+test('a continuação leva a data de corte nova no título padrão; o título da pessoa não muda', () => {
+  assert.equal(recutTitle('Revisão completa · corte em 25/12/2026', '2026-12-27'), 'Revisão completa · corte em 27/12/2026');
+  assert.equal(recutTitle('Revisão completa · corte em 25/12/2026 (2)', '2026-12-27'), 'Revisão completa · corte em 27/12/2026');
+  assert.equal(recutTitle('Compromissos do ano (2)', '2026-12-27'), 'Compromissos do ano (2)');
 });

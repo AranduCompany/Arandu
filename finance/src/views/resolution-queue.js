@@ -81,7 +81,7 @@ export function openResolutionItem(ctx, item, { facilities, entityLabel, primary
         c?.last_measurement ? el('p', {}, [textSpan('Última medição: '), el('strong', { text: number(c.last_measurement.value) }), soft(` · limite ${c.threshold === null ? 'não informado' : [c.operator, number(c.threshold)].filter(Boolean).join(' ')}`)]) : null
       ] },
       item.kind === 'mission' ? { node: missionDetail(ctx, item) } : null,
-      item.repeats?.length ? { title: 'Com o mesmo nome e corte', body: [soft('As premissas podem ser diferentes. A que não for usar pode ser cancelada na página dela.'),
+      item.repeats?.length ? { title: alike(item) ? 'Anteriores, com a mesma análise' : 'Com o mesmo nome e corte', body: [soft(`${alike(item) ? 'O objetivo e as premissas são os mesmos.' : 'As premissas podem ser diferentes.'} A que não for usar pode ser cancelada na página dela.`),
         el('div', { class: 'context-links' }, item.repeats.map((r) => linkButton(r.updated_at ? `Atualizada em ${formatDateTime(r.updated_at)}` : 'Abrir a outra', ctx.href(r.href), { size: 'sm', variant: 'ghost' })))] } : null,
       { title: 'O que falta', body: [bullets(item.gaps)] },
       { title: operations.length > 1 ? 'Operações envolvidas' : 'Operação envolvida', body: operations.flatMap((o) => [el('h4', { text: o.operation }), operationFacts(o), operationLinks(ctx, o)]) },
@@ -95,6 +95,9 @@ export function openResolutionItem(ctx, item, { facilities, entityLabel, primary
   });
 }
 
+/** Só as que o servidor reconheceu como a mesma análise, já com outra mais recente. */
+const alike = (item) => item.repeats.every((r) => r.earlier);
+
 /** O nome abre o contexto ao lado: o registro, o pedido de aprovação ou o que a fila já leu. */
 function titleNode(ctx, item, options) {
   if (item.record && !item.covenant) return el('a', { class: 'res-title', href: ctx.href(item.href), ...recordRefAttrs(item.record), text: item.title });
@@ -104,7 +107,7 @@ function titleNode(ctx, item, options) {
 
 function row(ctx, item, options, own = null) {
   const { entityLabel, primary, showEntity } = options;
-  const meta = [showEntity ? entityLabel(item.entity_id) : null, item.when ? `${item.when.label} ${moment(item.when.at)}` : null, item.who, item.repeats?.length ? `Mais ${item.repeats.length} com o mesmo nome e corte` : null].filter(Boolean).join(' · ');
+  const meta = [showEntity ? entityLabel(item.entity_id) : null, item.when ? `${item.when.label} ${moment(item.when.at)}` : null, item.who, item.repeats?.length ? (alike(item) ? `Mais ${item.repeats.length} com a mesma análise, ${item.repeats.length === 1 ? 'anterior' : 'anteriores'}` : `Mais ${item.repeats.length} com o mesmo nome e corte`) : null].filter(Boolean).join(' · ');
   return el('li', { class: `res-item tone-${item.status.tone}`, 'data-testid': 'center-item', 'data-group': item.group, 'data-kind': item.kind, 'data-key': item.key }, [
     el('div', { class: 'res-main' }, [
       el('div', { class: 'res-head' }, [titleNode(ctx, item, options), tag(item.status.label, item.status.tone)]),

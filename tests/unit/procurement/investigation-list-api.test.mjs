@@ -69,3 +69,15 @@ test('missões não lidas não viram investigação sem missão nem travam a lis
   tables.fin_economic_missions = [{ id: ID(9), legal_entity_id: h.ENT, state: 'proposed', proposed_at: '2026-12-24T11:00:00Z', investigation_id: ID(1) }];
   assert.equal((await list({ include: 'progress' }))[0].progress.group, 'mission');
 });
+
+test('duas iguais: a anterior aponta para a mais recente, as premissas conferem no servidor e não vão para a tela', async () => {
+  const same = (n, more = {}) => ({ ...row(n), title: 'Custos · corte em 24/12/2026', premises: {}, ...more });
+  const late = { executed_at: '2026-12-24T10:00:00Z', tool: 'get_financial_costs', seq: 2, planned: undefined };
+  tables.fin_economic_investigations = [same(1), same(2, { title: 'Custos · corte em 25/12/2026', as_of: '2026-12-25' }), same(3, { premises: { cdi_pct: 14 } })];
+  tables.fin_economic_investigation_steps = [1, 2, 3].flatMap((n) => [plan(n), { ...plan(n), ...late }]);
+  tables.fin_contract_versions = [{ recorded_at: '2026-12-26T10:00:00Z' }];
+  const rows = await list({ include: 'progress' });
+  assert.match(reads('fin_economic_investigations')[0], /,premises&/);
+  assert.ok(rows.every((r) => !Object.hasOwn(r, 'premises')));
+  assert.deepEqual(rows.map((r) => [r.progress.group, r.progress.newer?.id ?? null]), [['older', ID(2)], ['act', null], ['act', null]]);
+});

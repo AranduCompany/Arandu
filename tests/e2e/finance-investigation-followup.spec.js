@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { buildDataQuality } from '../../lib/finance/data-quality.mjs';
 import { nextSteps } from '../../lib/api/domains/finance-economic-investigations.mjs';
+import { newerInvestigation } from '../../lib/finance/investigation-list.mjs';
 
 // Da lacuna à reavaliação: completar o dado na investigação, refazer só o que ele afeta e continuar com corte novo.
 // API simulada com estado; o plano (`nextSteps`) e a qualidade dos dados são os do servidor. Dados sintéticos.
@@ -10,7 +11,7 @@ const RAW = /[0-9a-f]{8}-[0-9a-f]{4}-|\d{4}-\d{2}-\d{2}|undefined|null|NaN|balan
 const OFFERS = 'compare_proposal_debt_effect', COVERAGE = 'compare_proposal_interest_coverage';
 const TODAY = new Date().toISOString().slice(0, 10);
 
-async function setup(page, { role = 'finance_manager', asOf = TODAY, failPlan = false, offers = false, records = null } = {}) {
+async function setup(page, { role = 'finance_manager', asOf = TODAY, failPlan = false, offers = false, records = null, twin = null } = {}) {
   const calls = [];
   const state = { balance: false, at: null, day: asOf, clock: 0, rows: new Map() };
   const tick = () => new Date(Date.parse(`${state.day}T12:00:00Z`) + (state.clock += 1) * 60000).toISOString();
@@ -26,8 +27,9 @@ async function setup(page, { role = 'finance_manager', asOf = TODAY, failPlan = 
     row.info.version += 1;
   };
   open(INV); run(state.rows.get(INV), 'plan_investigation', { goal: 'debt_service' }); run(state.rows.get(INV), 'get_debt_service');
+  if (twin) { open(NEW, twin); run(state.rows.get(NEW), 'plan_investigation', { goal: 'debt_service' }); }
   const detail = ({ info, steps }) => ({ entity: 'Matriz', investigation: info, steps, events: [], missions: [], next: nextSteps(info, steps), tools: {},
-    continues: info.supersedes_id ? state.rows.get(info.supersedes_id).info : null, continued_by: [...state.rows.values()].find((r) => r.info.supersedes_id === info.id)?.info ?? null,
+    continues: info.supersedes_id ? state.rows.get(info.supersedes_id).info : null, continued_by: [...state.rows.values()].find((r) => r.info.supersedes_id === info.id)?.info ?? null, newer: newerInvestigation(info, [...state.rows.values()].map((r) => r.info)),
     freshness: { unchecked: [], after_cutoff: state.at && state.at > `${info.as_of}T23:59:59.999Z` ? ['balance_recorded'] : [], steps: steps.map((s) => { const after = state.at && state.at > s.executed_at ? ['balance_recorded'] : []; return { seq: s.seq, premises_changed: false, records_after_step: after, possibly_stale: after.length > 0 }; }) } });
   const facilities = [LINHA, OK].map((fid) => ({ id: fid, name: fid === OK ? 'Equipamentos' : 'Linha sem saldo', provider_id: 'p1', provider_name: 'Banco Carteira', kind: 'term_loan', currency: 'BRL', indexer: 'cdi', spread_pct_year: 2.1, status: 'active', source: 'declared', legal_entity_id: ENT, contract_id: id(30), maturity_on: '2028-03-18', verified_at: `${TODAY}T01:00:00Z`, review_after_days: 90 }));
   const quality = () => buildDataQuality({ today: TODAY, facilities, payments: [], history: null, covenants: [], contracts: [], guarantees: [], sources: [],
@@ -117,6 +119,22 @@ test('registro depois do corte: consolida, abre a continuação com corte de hoj
   await chain.click();
   await expect(page.locator('.inv-chain')).toContainText('Continuada em');
   await expect(trail.getByRole('heading')).toHaveText('Consolidada');
+});
+
+test('já há outra igual com corte posterior: a investigação leva a ela em vez de abrir a terceira', async ({ page }) => {
+  const past = new Date(Date.now() - 8 * 86400000).toISOString().slice(0, 10);
+  const { calls, trail, panel } = await setup(page, { asOf: past, twin: { as_of: TODAY } });
+  await trail.getByRole('button', { name: 'Completar dados' }).click();
+  await registerBalance(page, panel);
+  await expect(trail.getByRole('heading')).toHaveText('Já há uma mais recente');
+  await expect(trail).toContainText('Siga por ela; esta fica guardada como está.');
+  await expect(trail.getByRole('button', { name: 'Continuar com corte de hoje' })).toHaveCount(0);
+  expect(await overflow(page)).toBeLessThanOrEqual(1);
+  calls.length = 0;
+  await trail.getByRole('button', { name: 'Abrir a mais recente' }).click();
+  await expect(page).toHaveURL(new RegExp(`investigacao=${NEW}`));
+  await expect(trail.getByRole('heading')).toHaveText('1 análise pronta para executar');
+  expect(calls, 'abrir não grava nada').toHaveLength(0);
 });
 
 test('falha ao refazer para na primeira e conserva o que já estava gravado', async ({ page }) => {
