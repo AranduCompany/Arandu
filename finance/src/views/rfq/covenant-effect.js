@@ -1,6 +1,6 @@
 // Propostas contra o limite de um covenant: dívida sobre EBITDA ou cobertura de juros. Lê as cláusulas só ao abrir; EBITDA, dívida e despesa
 // são os que a pessoa informa, e a conta é a de covenant-proposals.mjs ou coverage-proposals.mjs. Mostra fatos na ordem das propostas, sem destacar nem sugerir nenhuma. Nada é gravado.
-import { el, formatDate, moneyIn, plural, textSpan } from '../../core.js';
+import { el, formatDate, moneyIn, textSpan } from '../../core.js';
 import { button, emptyState, errorState, field, linkButton, loading, mutedText, onSubmit, pill } from '../../ui.js';
 import { payoffChoice } from './payoff-choice.js';
 import { proposalCurrency } from '../../../../lib/finance/comparison-context.mjs';
@@ -10,8 +10,13 @@ import { COVERAGE_PERIODS, coverageLimit, coverageWithProposals, validCdi } from
 import { OPERATORS } from '../../../../lib/finance/covenants.mjs';
 import { covenantValue } from '../record/covenant-shared.js';
 import { recordLink } from '../context-panel.js';
+import { entityName, loadEntities } from '../entities.js';
 
 const UNREAD = 'As operações atuais não puderam ser lidas agora: a conta trata a contratação como dívida nova.';
+const ELSEWHERE_SHOWN = 4;
+/** De quem são os valores a informar quando a cláusula não é da própria entidade da solicitação. */
+const whose = (item, { mine, parent, name }) => (!name ? null : !item.legal_entity_id ? 'Cláusula do nível do grupo: informe os valores do grupo.'
+  : mine && item.legal_entity_id === parent ? `Cláusula de ${name}, a empresa desta unidade: informe os valores da empresa inteira.` : `Cláusula de ${name}: informe os valores dela.`);
 const NO_AMOUNT = { amount_missing: 'Sem o valor da proposta não há conta.', other_currency: 'Proposta em outra moeda: sem conta em reais.', currency_missing: 'Proposta sem moeda informada: sem conta.' };
 const facts = (item) => ({ metric: item.metric, operator: item.operator, threshold: item.threshold, unit: item.unit, currency: item.currency });
 const covered = (item) => debtLimit(facts(item), item.title) ?? coverageLimit(facts(item), item.title);
@@ -92,16 +97,20 @@ export function covenantEffectPanel(ctx, rfq, proposals, { id = 'covenant-effect
     box.replaceChildren(loading('Lendo os covenants…'));
     try {
       // Sem a carteira a conta continua valendo: só a escolha da operação a quitar deixa de aparecer, e a tela diz isso.
-      const [board, debts] = await Promise.all([ctx.api(`covenants?organization_id=${org}&format=board`), link ? null : ctx.api(`counterparties?organization_id=${org}`).catch(() => null)]);
-      const own = board.items.filter((item) => !rfq.legal_entity_id || !item.legal_entity_id || item.legal_entity_id === rfq.legal_entity_id);
+      const [board, entities, debts] = await Promise.all([ctx.api(`covenants?organization_id=${org}&format=board`), loadEntities(ctx), link ? null : ctx.api(`counterparties?organization_id=${org}`).catch(() => null)]);
+      // A dívida que uma unidade contrata entra no índice da empresa dela: a cláusula da empresa também se compara aqui.
+      const mine = rfq.legal_entity_id ?? null, parent = entities.byId.get(mine)?.parent_id ?? null;
+      const owner = (item) => ((item.legal_entity_id ?? null) === mine ? null : item.legal_entity_id ? entityName(entities, item.legal_entity_id) : 'nível do grupo');
+      const named = (item) => (owner(item) ? `${item.title} (${owner(item)})` : item.title);
+      const own = board.items.filter((item) => !mine || !item.legal_entity_id || item.legal_entity_id === mine || item.legal_entity_id === parent);
       const clauses = own.filter(covered);
-      const others = own.filter((item) => item.metric && !clauses.includes(item)), elsewhere = board.items.length - own.length;
+      const others = own.filter((item) => item.metric && !clauses.includes(item)), elsewhere = board.items.filter((item) => item.metric && !own.includes(item));
       const all = linkButton('Ver covenants', ctx.href('/finance/covenants.html'), { variant: 'secondary', size: 'sm' });
-      const scope = [others.length ? `Fora desta conta, por não serem limite de dívida sobre EBITDA nem cobertura de juros: ${others.map((item) => item.title).join('; ')}.` : null,
-        elsewhere ? `${plural(elsewhere, 'cláusula é', 'cláusulas são')} de outra entidade.` : null].filter(Boolean).join(' ');
+      const scope = [others.length ? `Fora desta conta, por não serem limite de dívida sobre EBITDA nem cobertura de juros: ${others.map(named).join('; ')}.` : null,
+        elsewhere.length ? `Fora desta conta, por serem de outra empresa ou unidade: ${elsewhere.slice(0, ELSEWHERE_SHOWN).map(named).join('; ')}${elsewhere.length > ELSEWHERE_SHOWN ? ` e mais ${elsewhere.length - ELSEWHERE_SHOWN}` : ''}.` : null].filter(Boolean).join(' ');
       if (!clauses.length) return void box.replaceChildren(emptyState({ title: 'Nenhum limite de dívida ou de cobertura de juros registrado', text: scope || 'Registre a cláusula do contrato para ver as propostas contra o limite.', action: all }));
       const input = (name, placeholder) => el('input', { class: 'input', name, type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder });
-      const clause = el('select', { name: 'clausula' }, clauses.map((item, index) => el('option', { value: String(index), text: `${item.title}, ${limitText(item)}` })));
+      const clause = el('select', { name: 'clausula' }, clauses.map((item, index) => el('option', { value: String(index), text: `${named(item)}, ${limitText(item)}` })));
       const ebitda = input('ebitda', 'Ex.: 19.700.000,00'), debt = input('divida', 'Ex.: 41.300.000,00'), drop = input('queda', 'Ex.: 15'), expense = input('despesa', 'Ex.: 2.550.000,00'), saved = input('juros_quitada', 'Ex.: 180.000,00'), cdi = input('cdi', 'Ex.: 14,90');
       const months = el('select', { name: 'periodo' }, [el('option', { value: '', text: 'Escolha o período' }), ...Object.entries(COVERAGE_PERIODS).map(([key, text]) => el('option', { value: key, text: capital(text) }))]);
       const choice = link ? null : await payoffChoice(ctx, rfq, (debts?.operations ?? []).filter((o) => o.currency === 'BRL'));
@@ -123,7 +132,7 @@ export function covenantEffectPanel(ctx, rfq, proposals, { id = 'covenant-effect
           : [field({ label: 'EBITDA (R$)', control: ebitda }), field({ label: `${name} hoje (R$)`, control: debt }), fall, choice?.node]).filter(Boolean));
         how.textContent = coverage ? 'Informe os valores com a definição do contrato.' : 'Informe os dois valores do mesmo período, com a definição do contrato.';
         if (coverage && inCdi) suggestCdi();
-        about.replaceChildren(el('p', { class: 'cpx-note muted' }, textSpan([item.source_clause ? `${item.source_clause}.` : `Limite: ${limitText(item)}.`,
+        about.replaceChildren(el('p', { class: 'cpx-note muted' }, textSpan([whose(item, { mine, parent, name: owner(item) }), item.source_clause ? `${item.source_clause}.` : `Limite: ${limitText(item)}.`,
           item.last ? `Última medição: ${covenantValue(item.last.value, item)}, período até ${formatDate(item.last.period_end)}.` : 'Ainda sem medição registrada.',
           item.status === 'waived' && item.waiver_until ? `Exceção vigente até ${formatDate(item.waiver_until)}.` : null].filter(Boolean).join(' '))),
           item.last ? recordLink(ctx, 'covenant', item.last.period_id, 'Ver a medição e a origem dos valores') : recordLink(ctx, 'covenant', item.period_id, 'Abrir a cláusula'));
@@ -164,7 +173,7 @@ export function covenantEffectPanel(ctx, rfq, proposals, { id = 'covenant-effect
         if (!study) return;
         if (!study.ok) return refuse('Não foi possível fazer a conta com estes valores.', ebitda);
         // O dossiê da análise cita a última conta de cada cláusula nesta sessão, com as premissas dela.
-        ((ctx.covenantStudies ??= {})[rfq.id] ??= {})[item.obligation_id] = { study, title: item.title, limit: limitText(item), settled: settled()?.operation ?? null };
+        ((ctx.covenantStudies ??= {})[rfq.id] ??= {})[item.obligation_id] = { study, title: named(item), limit: limitText(item), settled: settled()?.operation ?? null };
         out.replaceChildren(...(coverage ? coverageResults : results)(study, settled()), ...(link && !link.payoff ? [mutedText(UNREAD)] : []));
       });
       describe();

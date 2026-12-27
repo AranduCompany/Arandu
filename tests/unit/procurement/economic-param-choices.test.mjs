@@ -22,6 +22,19 @@ test('leitura que falhou volta ao texto; lista vazia é dita com o motivo', () =
   assert.match(none.notes.covenant_title, /^Nenhum limite de dívida/); assert.match(none.notes.settles_operation, /dívida nova/);
 });
 
+test('investigação de uma unidade: a cláusula da empresa entra onde os valores são informados, e fica com a empresa onde a conta soma dívida', () => {
+  const company = [{ label: 'Alavancagem (Vitta)', form: 'denominator_over_ebitda' }, { label: 'Cobertura (Vitta)', form: 'ebitda_over_denominator' }];
+  const debt = paramChoices(DEBT, { clauses, company, operations });
+  assert.deepEqual(debt.choices.covenant_title, ['Alavancagem', 'Alavancagem (Vitta)']);
+  assert.match(debt.notes.covenant_title, /valores da empresa inteira/);
+  assert.deepEqual(paramChoices(COVERAGE, { clauses: [], company }).choices.covenant_title, ['Cobertura (Vitta)']);
+  const own = paramChoices(EBITDA, { clauses: [], company });
+  assert.deepEqual([own.choices.covenant_title, /investigação dela/.test(own.notes.covenant_title)], [[], true]);
+  // Empresa não lida: lista vazia pareceria ausência, e a cheia diz o que não foi conferido.
+  assert.equal(paramChoices(DEBT, { clauses: [], company: null }).choices.covenant_title, undefined);
+  assert.match(paramChoices(DEBT, { clauses, company: null }).notes.covenant_title, /Não foi possível conferir/);
+});
+
 test('os campos da lista existem no formulário da ferramenta', () => {
   for (const tool of Object.keys(PARAM_FORMS)) for (const key of Object.keys(paramChoices(tool, { clauses, operations }).choices)) assert.ok(PARAM_FORMS[tool].fields.some((f) => f.key === key), `${tool}.${key}`);
   assert.deepEqual(choiceSources('trace_economic_impact'), { clauses: false, operations: false });

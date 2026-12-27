@@ -8,7 +8,8 @@ const capital = (text) => text.charAt(0).toLocaleUpperCase('pt-BR') + text.slice
 const NONE = {
   unread: 'Os covenants não puderam ser lidos agora. A comparação das estruturas continua valendo sem eles.',
   past: 'As cláusulas são lidas como estão hoje. Para comparar com um covenant, use a data de hoje como corte.',
-  empty: 'Nenhum limite de dívida sobre EBITDA nem cobertura de juros registrado para esta entidade.'
+  empty: 'Nenhum limite de dívida sobre EBITDA nem cobertura de juros registrado para esta entidade.',
+  units: 'Nenhum limite de dívida sobre EBITDA nem cobertura de juros registrado para esta empresa. As unidades dela têm covenants próprios: para comparar com eles, escolha a unidade.'
 };
 
 /** Um grupo de campos que sobrevive à troca de operação: a cláusula e os valores são da empresa, não da operação. */
@@ -30,6 +31,7 @@ export function covenantFields() {
     if (!clause) return;
     const debt = clause.kind === 'debt', name = capital(clause.name);
     fields.replaceChildren(...[
+      clause.company ? el('p', { class: 'muted impact-wide', text: `Cláusula de ${clause.company}, a empresa desta unidade: informe os valores da empresa inteira.` }) : null,
       field({ label: debt ? 'EBITDA (R$)' : 'EBITDA do período (R$)', control: ebitda, required: true, hint: 'Com a definição do contrato.' }),
       field({ label: debt ? `${name} hoje (R$)` : `${name} do período (R$)`, control: value, required: true }),
       debt ? null : field({ label: 'Período dos dois valores', control: months, required: true, hint: 'O mesmo da apuração no contrato.' }),
@@ -39,10 +41,10 @@ export function covenantFields() {
   return {
     node,
     /** Cláusulas da entidade na data de corte; null quando a leitura falhou. */
-    load(found, { past = false } = {}) {
+    load(found, { past = false, units = false } = {}) {
       const keep = wanted ?? select.value;
       clauses = found ?? null;
-      const none = !clauses ? 'unread' : past ? 'past' : clauses.length ? null : 'empty';
+      const none = !clauses ? 'unread' : past ? 'past' : clauses.length ? null : units ? 'units' : 'empty';
       if (none) { select.replaceChildren(); body.replaceChildren(mutedText(NONE[none])); return; }
       select.replaceChildren(el('option', { value: '', text: 'Não comparar com covenant' }), ...clauses.map((row) => el('option', { value: row.title, text: `${row.title}, ${row.kind === 'debt' ? 'limite' : 'mínimo'} ${row.limit}` })));
       const kept = clauses.some((row) => row.title === keep);

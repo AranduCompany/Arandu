@@ -20,6 +20,8 @@ test('covenant de juros recebe o choque já preenchido; o de dívida é explicad
 test('sem covenant leva ao registro; leitura que falhou não vira "nenhum"; choque zero não oferece nada', () => {
   assert.equal(covenantShockStep({ covenants: [], clauses: [] }, ['1']).kind, 'register');
   // Só as unidades têm cláusula: registrar outra na empresa não é o próximo passo.
+  const above = covenantShockStep({ covenants: [], clauses: [], unit_clauses: [], company_clauses: [{ id: 'x', title: 'Cobertura', company: 'Vitta' }] }, ['1']);
+  assert.deepEqual([above.kind, /empresa inteira/.test(above.text)], ['none', true]);
   const away = covenantShockStep({ covenants: [], clauses: [], unit_clauses: [{ id: 'x', title: 'Cobertura', unit: 'Campinas' }] }, ['1']);
   assert.equal(away.kind, 'none'); assert.match(away.text, /são de unidades desta empresa/);
   for (const factors of [null, {}, { covenants: null, clauses: null }, { covenants: ['X'], clauses: null }]) assert.equal(covenantShockStep(factors, ['1']).kind, 'bring');

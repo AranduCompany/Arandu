@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import { handleFinance } from '../../../lib/api/domains/finance.mjs';
 import { declaredContext, economicAgentTools } from '../../../lib/api/domains/finance-economic-agent.mjs';
 import { covenantPanel } from '../../../lib/finance/covenant-panel.mjs';
+import { clausesNamed, covenantClauses } from '../../../lib/api/domains/finance-agent-proposal-debt.mjs';
 import { markGroupLevel } from '../../../lib/api/domains/finance-core.mjs';
 import * as h from '../../support/economic-agent-harness.mjs';
 
@@ -34,7 +35,7 @@ async function call(path, params = {}) {
   await handleFinance(req, res, path === resource ? resource : path, h.deps);
   return res.payload;
 }
-const tools = () => economicAgentTools({ token: 'user-jwt', organizationId: h.ORG, entityId: h.ENT, entityLabel: 'Empresa Sintética', asOf: h.TODAY, declared: declaredContext(), userTexts: [] });
+const tools = (entityId = h.ENT, entityLabel = 'Empresa Sintética') => economicAgentTools({ token: 'user-jwt', organizationId: h.ORG, entityId, entityLabel, asOf: h.TODAY, declared: declaredContext(), userTexts: [] });
 
 test('Twin: a cláusula da unidade entra no painel da empresa com o nome da unidade', async () => {
   const { covenants } = await call('economic-twin/structure');
@@ -76,7 +77,7 @@ test('plano do agente: unidade não lida não vira "nenhum covenant registrado"'
   };
   assert.equal((await plan()).ready, true);
   const served = globalThis.fetch;
-  globalThis.fetch = (url, init) => (/fin_legal_entities\?.*parent_id=eq/.test(String(url)) ? Promise.resolve(new Response('{"message":"indisponível"}', { status: 503 })) : served(url, init));
+  globalThis.fetch = (url, init) => (/fin_legal_entities\?.*parent_id/.test(String(url)) ? Promise.resolve(new Response('{"message":"indisponível"}', { status: 503 })) : served(url, init));
   const unread = await plan();
   assert.equal(unread.ready, false);
   assert.equal(unread.note, 'Covenants não lidos agora.');
@@ -86,7 +87,7 @@ test('plano do agente: unidade não lida não vira "nenhum covenant registrado"'
   assert.equal((await plan()).note, 'Nenhum covenant registrado para a entidade.');
 });
 
-const simulate = (covenant_title) => economicAgentTools({ token: 'user-jwt', organizationId: h.ORG, entityId: h.ENT, entityLabel: 'Empresa Sintética', asOf: h.TODAY, declared: declaredContext(),
+const simulate = (covenant_title, entityId = h.ENT) => economicAgentTools({ token: 'user-jwt', organizationId: h.ORG, entityId, entityLabel: 'Empresa Sintética', asOf: h.TODAY, declared: declaredContext(),
   userTexts: ['EBITDA de 1000000 e dívida de 2000000, com choque de -10'] }).compare_covenant_ebitda.execute({ covenant_title, form: 'denominator_over_ebitda', ebitda_brl: 1000000, denominator_brl: 2000000, shocks_pct: [-10] });
 
 test('cenário de EBITDA: cláusula da unidade com o mesmo título não atrapalha a da empresa', async () => {
@@ -125,4 +126,59 @@ test('unidade sem nome disponível não é chamada de nível do grupo', () => {
   assert.equal(items[0].entity, 'Empresa não identificada');
   assert.deepEqual(markGroupLevel([{ title: 'A', legal_entity_id: UNIT }], h.ENT, []), [{ title: 'A', legal_entity_id: UNIT }]);
   assert.equal(markGroupLevel([{ title: 'A', legal_entity_id: UNIT }], null, [{ id: UNIT, name: 'Campinas' }])[0].title, 'A');
+});
+
+// O caminho de volta: a filial é a mesma pessoa jurídica. A cláusula da empresa vale para ela, e a dívida dela entra no índice da empresa.
+const inUnit = { legal_entity_id: UNIT };
+const NAME = 'Empresa Sintética';
+
+test('na unidade, toda leitura mostra a cláusula da empresa com o nome dela, e nunca a de outra', async () => {
+  h.state.entities.find((row) => row.id === h.ENT).short_name = NAME;
+  const { covenants } = await call('economic-twin/structure', inUnit);
+  assert.deepEqual(covenants.items.map((item) => [item.title, item.entity]).sort(), [['Da empresa', NAME], ['Da unidade', `${NAME} › Campinas`], ['Do grupo', 'Nível de grupo']]);
+  const titles = ['Da unidade', `Da empresa (${NAME})`, 'Do grupo (nível do grupo)'].sort();
+  assert.deepEqual((await call('data-quality', inUnit)).outside.find((group) => group.key === 'covenants').items.map((item) => item.title).sort(), titles);
+  const report = JSON.stringify(await call('economic-report', { ...inUnit, months: '3' }));
+  assert.ok(report.includes(titles[0]) && !report.includes('De outra'));
+  const calendar = JSON.stringify(await call('economic-twin/calendar', inUnit));
+  assert.ok(['Da empresa', 'Da unidade', 'Do grupo'].every((title) => calendar.includes(title)) && !calendar.includes('De outra'));
+});
+
+test('Instituições: na unidade, a contagem diz quantas cláusulas são da empresa; na empresa, o campo não aparece', async () => {
+  h.state.facilities[0].legal_entity_id = UNIT;
+  const counts = async (params) => (await call('counterparties', params)).relations.find((row) => row.provider_id === h.PROVIDER_A).covenants;
+  const { total, group_level, unit_level, company_level } = await counts(inUnit);
+  assert.deepEqual([total, group_level, unit_level, company_level], [3, 1, 0, 1]);
+  assert.equal('company_level' in await counts(), false);
+});
+
+test('agente na unidade: lê a cláusula da empresa, e a conta dela é da empresa', async () => {
+  h.state.entities.find((row) => row.id === h.ENT).short_name = NAME;
+  const own = tools(UNIT, 'Campinas');
+  assert.deepEqual((await own.get_covenants.execute({})).data.covenants.map((row) => [row.title, row.registered_at]).sort(), [['Da empresa', NAME], ['Da unidade', 'empresa selecionada'], ['Do grupo', 'nível do grupo']]);
+  assert.ok((await own.get_covenant_status.execute({})).blocks[0].rows.some((row) => row.covenant === `Da empresa (${NAME})`));
+  const result = await simulate('Da empresa', UNIT);
+  assert.equal(result.error, 'covenant_not_found');
+  assert.match(result.coverage_gaps[0], new RegExp(`é da empresa ${NAME}\\..*empresa toda`));
+  assert.deepEqual(result.data.registered_titles, ['Da unidade', 'Do grupo']);
+  // Só com a da empresa: a leitura está pronta e a simulação aponta a empresa, em vez de "nenhum covenant".
+  h.state.obligations = h.state.obligations.filter((row) => row.legal_entity_id === h.ENT);
+  const { data } = await own.plan_investigation.execute({ goal: 'composite' }), step = (tool) => data.steps.find((row) => row.tool === tool);
+  assert.equal(step('get_covenants').ready, true);
+  assert.deepEqual([step('compare_covenant_ebitda').ready, step('compare_covenant_ebitda').note], [false, `Os covenants registrados são da empresa ${NAME}: faça o cenário com ela selecionada.`]);
+});
+
+test('propostas na unidade: a cláusula da empresa se escolhe pelo nome completo quando a unidade tem uma de mesmo título', async () => {
+  h.state.entities.find((row) => row.id === h.ENT).short_name = NAME;
+  const read = (entityId) => covenantClauses('user-jwt', { organizationId: h.ORG, entityId });
+  assert.deepEqual((await read(UNIT)).map((row) => [row.label, row.company]).sort(), [['Da unidade', null], [`Da empresa (${NAME})`, NAME], ['Do grupo', null]].sort());
+  // Na empresa, a dívida que ela contrata não entra no índice da unidade: a cláusula da unidade não é oferecida.
+  assert.deepEqual((await read(h.ENT)).map((row) => row.label).sort(), ['Da empresa', 'Do grupo']);
+  h.state.obligations.find((row) => row.legal_entity_id === UNIT).title = 'Da empresa';
+  const rows = await read(UNIT), company = (wanted) => clausesNamed(rows, wanted).map((row) => row.company);
+  assert.deepEqual([company('Da empresa'), company(`da empresa (${NAME})`), company('Inexistente')], [[null], [NAME], []]);
+  // Sem ler as entidades não se sabe se falta a da empresa: é falha, não lista curta.
+  h.state.failTable = 'fin_legal_entities';
+  await assert.rejects(read(UNIT));
+  h.state.failTable = null;
 });

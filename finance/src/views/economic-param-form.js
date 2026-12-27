@@ -22,11 +22,11 @@ export function followClause(title, form, clauses) {
 /** O que a etapa aceita, lido ao abrir o formulário. Falha de leitura volta ao campo de texto. */
 export async function readParamChoices(ctx, tool, { organization_id, legal_entity_id, as_of }) {
   const need = choiceSources(tool), scope = { organization_id, legal_entity_id };
-  const [clauses, operations] = await Promise.all([
-    need.clauses ? ctx.api(`economic-scenarios?${new URLSearchParams({ ...scope, as_of })}`).then((read) => read.factors?.clauses ?? null).catch(() => null) : null,
+  const [factors, operations] = await Promise.all([
+    need.clauses ? ctx.api(`economic-scenarios?${new URLSearchParams({ ...scope, as_of })}`).then((read) => read.factors ?? null).catch(() => null) : null,
     need.operations ? ctx.api(`counterparties?${new URLSearchParams(scope)}`).then((read) => read.operations ?? null).catch(() => null) : null
   ]);
-  return paramChoices(tool, { clauses, operations });
+  return paramChoices(tool, { clauses: factors?.clauses ?? null, company: factors?.company_clauses, operations });
 }
 export const hasParamChoices = (tool) => Object.values(choiceSources(tool)).some(Boolean);
 

@@ -85,15 +85,17 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
       left.size ? callout('warning', 'Parte das hipóteses guardadas não tem registro correspondente nesta entidade hoje e ficou fora.') : null];
   }
 
-  /** Covenant de uma unidade (filial) não entra na conta da empresa: a tela diz que existe e leva ao cenário na unidade. */
+  /** Covenant que pesa aqui e é de outra entidade, de uma unidade (filial) ou da empresa acima da unidade: fica fora desta conta, e a tela diz que existe e leva ao cenário de quem o tem. */
   function unitClausesNote(kind) {
     if (!['combined', 'covenant'].includes(kind) || !factors || factors.unit_clauses === undefined) return null;
-    const rows = factors.unit_clauses;
-    if (rows === null) return el('p', { class: 'muted', 'data-testid': 'unit-clauses', text: 'Não foi possível conferir se há covenants nas unidades desta empresa.' });
+    const units = factors.unit_clauses, company = factors.company_clauses ?? [];
+    if (units === null) return el('p', { class: 'muted', 'data-testid': 'unit-clauses', text: 'Não foi possível conferir se há covenants nas unidades desta empresa ou na empresa acima dela.' });
+    const above = company.length > 0, rows = above ? company : units, where = (row) => row.company ?? row.unit;
     if (!rows.length) return null;
     return el('div', { class: 'focus-note', 'data-testid': 'unit-clauses' }, [
-      textSpan(rows.length === 1 ? 'Há 1 covenant numa unidade desta empresa. A conta dele usa a dívida da unidade e é feita com ela selecionada:' : `Há ${rows.length} covenants em unidades desta empresa. A conta de cada um usa a dívida da unidade e é feita com ela selecionada:`),
-      ...rows.slice(0, UNIT_CLAUSES_SHOWN).map((row) => el('a', { href: ctx.href(clauseScenarioHref({ obligation_id: row.id, legal_entity_id: row.entity_id })), text: row.unit ? `${row.title} (${row.unit})` : row.title })),
+      textSpan(above ? `${rows.length === 1 ? 'Há 1 covenant da empresa desta unidade. O índice dele conta' : `Há ${rows.length} covenants da empresa desta unidade. O índice de cada um conta`} a dívida da empresa inteira, com a desta unidade, e a conta é feita com a empresa selecionada:`
+        : rows.length === 1 ? 'Há 1 covenant numa unidade desta empresa. A conta dele usa a dívida da unidade e é feita com ela selecionada:' : `Há ${rows.length} covenants em unidades desta empresa. A conta de cada um usa a dívida da unidade e é feita com ela selecionada:`),
+      ...rows.slice(0, UNIT_CLAUSES_SHOWN).map((row) => el('a', { href: ctx.href(clauseScenarioHref({ obligation_id: row.id, legal_entity_id: row.entity_id })), text: where(row) ? `${row.title} (${where(row)})` : row.title })),
       rows.length > UNIT_CLAUSES_SHOWN ? el('a', { href: ctx.href('/finance/covenants.html'), text: `Ver os outros ${rows.length - UNIT_CLAUSES_SHOWN} em Covenants` }) : null].filter(Boolean));
   }
 

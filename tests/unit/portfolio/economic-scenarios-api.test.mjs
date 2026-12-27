@@ -222,8 +222,20 @@ test('fatores: covenant de unidade é apontado com o nome dela, fora da lista da
   const read = await factors();
   assert.deepEqual(read.unit_clauses, [{ id: CLAUSE, title: 'Dívida da filial', entity_id: UNIT, unit: 'Campinas' }]);
   assert.equal(read.covenants.includes('Dívida da filial'), false);
-  h.state.failTable = 'fin_legal_entities?select=id,legal_name,short_name&organization_id';
-  assert.equal((await factors()).unit_clauses, null);
+  assert.deepEqual(read.company_clauses, []);
+  // Na unidade, a da empresa é apontada com o nome dela e com a fórmula, e fica fora da conta.
+  const COMPANY = '00000000-0000-4000-8000-0000000000f9', own = h.state.entities.find((row) => row.id === h.ENT), name = own.short_name || own.legal_name;
+  h.state.obligations.push({ id: COMPANY, title: 'Alavancagem', kind: 'financial_covenant', status: 'active', legal_entity_id: h.ENT });
+  h.state.covenants.push({ obligation_id: COMPANY, metric: 'Dívida líquida / EBITDA', operator: 'le', threshold: '3.0000', unit: 'ratio', currency: null });
+  const unit = (await call('GET', 'economic-scenarios', undefined, { legal_entity_id: UNIT })).factors;
+  assert.deepEqual(unit.company_clauses.filter((row) => row.id === COMPANY), [{ id: COMPANY, title: 'Alavancagem', entity_id: h.ENT, company: name, label: `Alavancagem (${name})`, form: 'denominator_over_ebitda' }]);
+  assert.deepEqual([unit.unit_clauses, unit.covenants.includes('Alavancagem')], [[], false]);
+  const listed = await call('GET', 'economic-scenarios/operations', undefined, { legal_entity_id: UNIT });
+  assert.deepEqual(listed.covenants.find((row) => row.company), { title: `Alavancagem (${name})`, kind: 'debt', name: 'Dívida líquida', limit: '≤ 3x', company: name });
+  assert.deepEqual([listed.unit_covenants, (await call('GET', 'economic-scenarios/operations')).unit_covenants], [0, 1]);
+  h.state.failTable = 'fin_legal_entities?select=id,legal_name,short_name,parent_id&organization_id';
+  const unread = await factors();
+  assert.deepEqual([unread.unit_clauses, unread.company_clauses], [null, null]);
   h.state.failTable = null;
 });
 

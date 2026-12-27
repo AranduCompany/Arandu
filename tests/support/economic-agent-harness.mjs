@@ -132,7 +132,8 @@ export function installFetch() {
     if (entry.url.includes('fin_organizations?select=id')) body = entry.url.includes(OTHER_ORG) ? [] : [{ id: ORG, legal_name: 'Grupo Sintético', kind: state.kind }];
     else if (entry.url.includes('fin_legal_entities?') && equal('parent_id')) body = state.entities.filter((e) => e.parent_id === equal('parent_id'));
     else if (entry.url.includes('fin_legal_entities?select=id,legal_name')) body = state.entities.filter((e) => entry.url.includes(`id=eq.${e.id}`) || !entry.url.includes('&id=eq.'));
-    else if (entry.url.includes('fin_legal_entities?select=id')) body = entry.url.includes(`id=eq.${ENT}`) ? [{ id: ENT }] : [];
+    // Só a empresa da pessoa e as unidades dela: entidade de outro escopo continua não encontrada.
+    else if (entry.url.includes('fin_legal_entities?select=id')) body = [ENT, ...state.entities.filter((e) => e.parent_id === ENT).map((e) => e.id)].filter((id) => entry.url.includes(`id=eq.${id}`)).map((id) => ({ id }));
     else if (entry.url.includes('fin_facilities?select=id,name,kind,provider_id')) body = state.facilities.filter((f) => f.legal_entity_id === (/legal_entity_id=eq\.([0-9a-f-]{36})/.exec(entry.url)?.[1] ?? ENT));
     // Contagem das operações de um fator em todas as empresas do grupo.
     else if (entry.url.includes('fin_facilities?select=id,legal_entity_id&')) body = state.facilities.filter((f) => ['status', 'currency', 'indexer'].every((key) => { const asked = new RegExp(`[&?]${key}=eq\\.([^&]+)`).exec(entry.url)?.[1]; return !asked || f[key] === asked; }));

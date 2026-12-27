@@ -782,7 +782,19 @@ test('covenant de unidade: a empresa diz que ele existe e leva ao cenário na un
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
   await page.locator('[name=scenario_kind]').selectOption('ipca');await expect(note).toHaveCount(0);
   await factorSetup(page,{factors:{...none,unit_clauses:null}});await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=covenant#fatores`);
-  await expect(note).toHaveText('Não foi possível conferir se há covenants nas unidades desta empresa.');
+  await expect(note).toHaveText('Não foi possível conferir se há covenants nas unidades desta empresa ou na empresa acima dela.');
+});
+
+test('covenant da empresa: na unidade, a tela diz que ele existe e leva ao cenário na empresa',async({page})=>{
+  const COMPANY='00000000-0000-4000-8000-0000000000e7',CLAUSE='00000000-0000-4000-8000-0000000000a1',note=page.getByTestId('unit-clauses');
+  await factorSetup(page,{factors:{cdi:1,unconfirmed:0,ipca:0,usd:0,covenants:[],clauses:[],group:null,units:null,unit_clauses:[],company_clauses:[{id:CLAUSE,title:'Dívida líquida / EBITDA',entity_id:COMPANY,company:'Vitta Logística'}]}});
+  for(const kind of ['covenant','combined']){
+    await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=${kind}#fatores`);
+    await expect(note).toContainText('Há 1 covenant da empresa desta unidade. O índice dele conta a dívida da empresa inteira, com a desta unidade');
+    await expect(note.getByRole('link',{name:'Dívida líquida / EBITDA (Vitta Logística)'})).toHaveAttribute('href',new RegExp(`entidade=${COMPANY}&cenario=combined&clausula=${CLAUSE}`));
+  }
+  expect(await note.innerText()).not.toMatch(UUID);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
 });
 
 test('EBITDA e covenants: a fórmula vem da cláusula escolhida e muda com ela; a de cláusula que não diz é da pessoa',async({page})=>{
@@ -1668,12 +1680,12 @@ const ipcaRow={facility_id:FAC_IPCA,indexer:'ipca',name:'Debênture IPCA',maturi
 const FAC_FIXED='00000000-0000-4000-8000-0000000000f8';
 const fixedFlows=Array.from({length:18},(_,i)=>({due_on:new Date(Date.UTC(2026,6+i,20)).toISOString().slice(0,10),principal_cents:4000000}));
 const fixedRow={facility_id:FAC_FIXED,indexer:'pre',name:'Financiamento da frota',maturity_on:'2027-12-20',currency:'BRL',outstanding:'720000.00',balance_as_of:'2026-06-30',status:'available',structure:{term_months:18,system:'sac',rate:{kind:'fixed',annual_pct:'16.5'}}};
-async function alternativesSetup(page,{operations=operationRows,other_indexers=2,saved=[],covenants=[]}={}){
+async function alternativesSetup(page,{operations=operationRows,other_indexers=2,saved=[],covenants=[],unit_covenants=0}={}){
   const calls=await factorSetup(page,{answer:combinedAnswer});
   await page.route(/\/api\/finance\/economic-scenarios\/(operations|alternatives|saved)/,async route=>{
     const request=route.request();const path=new URL(request.url()).pathname.replace('/api/finance/','');
     let body;
-    if(path.endsWith('operations'))body={as_of:'2026-06-30',operations,truncated:false,other_indexers,covenants};
+    if(path.endsWith('operations'))body={as_of:'2026-06-30',operations,truncated:false,other_indexers,covenants,unit_covenants};
     else if(path.endsWith('saved'))body={truncated:false,saved};
     else if(path.endsWith('saved-changes'))body={until:'2026-06-30T15:00:00Z',changes:saved.map(({id})=>({id,since:'2026-05-29T12:00:00.000Z',unread:[],operations:[],covenants:[]}))};
     else{
@@ -1766,6 +1778,17 @@ test('alternativas: compara amortizar e alongar contra a estrutura de hoje, guar
 // ARA-51: cada estrutura contra um covenant. Cláusulas SINTÉTICAS; o índice sai do mesmo módulo do servidor.
 const LIMITS={'Alavancagem máxima':{metric:'Dívida bruta / EBITDA',operator:'le',threshold:'3.0000',unit:'ratio'},'Cobertura de juros':{metric:'EBITDA / despesa financeira',operator:'ge',threshold:'2.0000',unit:'ratio'}};
 const limitRows=Object.entries(LIMITS).map(([title,facts])=>({title,kind:structureClause(facts,title).kind,name:structureClause(facts,title).name,limit:limitText(facts)}));
+test('alternativas numa unidade: a cláusula da empresa se escolhe pelo nome e pede os valores da empresa; na empresa, a da unidade é apontada',async({page})=>{
+  const label='Alavancagem máxima (Vitta Logística)',panel=page.getByRole('tabpanel',{name:'Alternativas'}),open=async()=>{await page.goto(`/finance/economic-impact.html?entidade=${ENT}&operacao=${FAC}`);await panel.getByText('Covenant (opcional)').click();};
+  await alternativesSetup(page,{covenants:[{...limitRows[0],title:label,company:'Vitta Logística'},limitRows[1]]});await open();
+  await panel.getByLabel('Cláusula').selectOption(label);
+  await expect(panel).toContainText('Cláusula de Vitta Logística, a empresa desta unidade: informe os valores da empresa inteira.');
+  await panel.getByLabel('Cláusula').selectOption('Cobertura de juros');await expect(panel).not.toContainText('a empresa desta unidade');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
+  await alternativesSetup(page,{unit_covenants:2});await open();
+  await expect(panel).toContainText('As unidades dela têm covenants próprios: para comparar com eles, escolha a unidade.');
+});
+
 test('alternativas contra o covenant: os valores são da pessoa, o índice aparece com cada estrutura e o guardado volta inteiro',async({page},info)=>{
   await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
   const covenant={covenant_title:'Cobertura de juros',ebitda_brl:1500000,interest_expense_brl:800000,period_months:12};
