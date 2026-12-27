@@ -320,7 +320,7 @@ test('vencimentos: operação que termina em 90 dias sai com o valor e o que há
   const table = section(report, 'vencimentos').tables.find((row) => /terminam em 90 dias/.test(row.title));
   assert.deepEqual(table.rows.map((row) => [row.operation, row.owed.replace(/\u00a0/g, ' '), row.state]), [['Giro Alfa', 'R$ 4.200.000,00', 'Nada registrado'], ['Linha do grupo, no nível do grupo', 'Não informado', 'Solicitação em avaliação'], ['Já trocada', 'R$ 4.200.000,00', 'Solicitação já contratada']]);
   assert.match(table.note, /Quitar com o próprio caixa não aparece aqui/);
-  assert.match(text(section(buildExecutiveReport({ ...empty, endings: [] }), 'vencimentos')), /Nenhuma operação termina nos próximos 90 dias\./);
+  assert.match(text(section(buildExecutiveReport({ ...empty, endings: [] }), 'vencimentos')), /Nenhuma operação com vencimento registrado termina nos próximos 90 dias\./);
   assert.match(text(section(buildExecutiveReport(empty), 'vencimentos')), /Não foi possível ler quais operações terminam em 90 dias\./);
 });
 
