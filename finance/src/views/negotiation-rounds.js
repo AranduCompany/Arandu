@@ -142,7 +142,7 @@ async function loadDecisionStates(ctx, rounds) {
     try {
       const result = await ctx.api(`negotiation?round_id=${encodeURIComponent(round.id)}&view=decision`);
       states.set(round.id, result.decision || null);
-    } catch { states.set(round.id, null); }
+    } catch { states.set(round.id, { failed: true }); }
   }));
   return states;
 }
@@ -218,7 +218,7 @@ function createRoundCard(ctx, rfq, accepted, rounds, onDone) {
 
 function roundCard(ctx, rfq, round, names, onDone, decisionState = null) {
   const title = `Rodada ${round.number}`;
-  const actions = companyActions(round, { decisionState });
+  const actions = companyActions(round, { decisionState }).filter((action) => !(decisionState?.failed && action.id === 'link_proposals'));
   const buttons = actions.map((action) => {
     const handler = async () => {
       if (action.id === 'cancel') return cancelRound(ctx, round, onDone);
@@ -255,6 +255,7 @@ function roundCard(ctx, rfq, round, names, onDone, decisionState = null) {
 
 /** Decisão da rodada encerrada: grava as ofertas finais como propostas, depois decide por instituição. */
 function decisionPanel(ctx, round, names, decisionState, onDone) {
+  if (decisionState?.failed) return errorState({ title: 'Não foi possível ler a decisão desta rodada', error: 'O que já foi gravado continua salvo.', onRetry: onDone });
   if (!decisionState?.linked) {
     return el('div', { class: 'callout callout-info', role: 'note' }, [icon('info'), el('div', {}, [
       textStrong('Encerrada. '),

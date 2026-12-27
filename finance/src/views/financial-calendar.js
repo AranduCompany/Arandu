@@ -1,9 +1,9 @@
 // Calendário financeiro (ARA-51): a régua mostra quanto principal vence em cada mês e serve de seletor; a agenda lista o que
 // tem data, com o registro abrindo ao lado. Conteúdo e somas vêm de economic-twin/calendar e lib/finance/financial-calendar.mjs.
 import { el, formatDate, icon, moneyIn, plural, textSpan } from '../core.js';
-import { button, card, emptyState, errorState, field, linkButton, loading, mutedText, tag } from '../ui.js';
+import { button, card, errorState, field, linkButton, loading, mutedText, tag } from '../ui.js';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
-import { economicEntitySelect, loadEntities } from './entities.js';
+import { economicEntitySelect, entitiesGate, loadEntities } from './entities.js';
 import { outsideDebtNote } from './shared/group-level.js';
 import { CALENDAR_KINDS, KIND_TEXT, calendarIcs, monthRuler, principalTotals } from '../../../lib/finance/financial-calendar.mjs';
 
@@ -121,7 +121,7 @@ export async function financialCalendarPage(ctx) {
   const entities = await loadEntities(ctx);
   const root = el('div', { class: 'stack cal-view' });
   if (!entities.available || !entities.rows.length) {
-    root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'calendar', text: 'O calendário reúne os registros das entidades liberadas para a sua conta.' }));
+    root.append(entitiesGate(ctx, entities, { iconName: 'calendar', text: 'O calendário reúne os registros das entidades liberadas para a sua conta.' }));
     return root;
   }
   const params = new URLSearchParams(location.search);

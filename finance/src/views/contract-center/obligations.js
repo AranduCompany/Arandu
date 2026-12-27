@@ -2,7 +2,7 @@
 // fonte do registro de covenants (GET covenants?contract_id=, fin_obligation_monitor):
 // período, prazo, estado, dados e responsável. Leitura; registrar dados, revisar
 // e waivers continuam no registro de covenants, aberto já no recorte do contrato.
-import { el, formatDate, daysUntil, relativeDays } from '../../core.js';
+import { el, formatDate, daysUntil, relativeDays, notHere } from '../../core.js';
 import { tag, loading, mutedText } from '../../ui.js';
 
 const TONE = { not_due: 'neutral', due_soon: 'warning', awaiting_data: 'warning', under_review: 'info', compliant: 'success', non_compliant: 'danger', waived: 'neutral', not_applicable: 'neutral' };
@@ -47,8 +47,9 @@ function obligationsSection(ctx, { key, filter, ledger: ledgerQuery, manage = fa
       ...(page.next ? [mutedText('Há mais períodos: veja todos no registro de covenants.')] : []),
       mutedText('Estado factual do período; conformidade só após revisão humana independente.'));
   }).catch((error) => {
-    box.replaceChildren(head, el('p', { class: error.status === 503 || error.status === 404 ? 'muted small' : 'callout callout-warning compact', role: error.status === 503 || error.status === 404 ? null : 'alert',
-      text: error.status === 403 ? 'Seu acesso não permite ver as obrigações deste recorte.' : error.status === 503 || error.status === 404 ? 'Registro de covenants indisponível neste ambiente.' : 'Não conseguimos carregar as obrigações agora. Isso não significa que não existam.' }));
+    const absent = error.status === 404 || notHere(error);
+    box.replaceChildren(head, el('p', { class: absent ? 'muted small' : 'callout callout-warning compact', role: absent ? null : 'alert',
+      text: error.status === 403 ? 'Seu acesso não permite ver as obrigações deste recorte.' : absent ? 'Registro de covenants indisponível neste ambiente.' : 'Não conseguimos carregar as obrigações agora. Isso não significa que não existam.' }));
   });
   return box;
 }

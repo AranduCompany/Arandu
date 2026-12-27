@@ -4,7 +4,7 @@ import { button, linkButton, field, drawer, toast, emptyState, moneyBlocked, mon
 import { FACILITY_KINDS, GUARANTEE_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { INDEXERS, AMORTIZATION, CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { entityTree } from '../../../lib/finance/entities.mjs';
-import { entityName } from './entities.js';
+import { entitiesReady, entityName } from './entities.js';
 import { SOURCES, indexerLabel, lastBalanceText } from './portfolio-shared.js';
 import { wholeMoney } from '../../../lib/finance/display-text.mjs';
 import { operationsToBalance, readBalance } from '../../../lib/finance/balance-batch.mjs';
@@ -141,6 +141,7 @@ function acceptedNote(accepted) {
 
 /** `draft` abre o cadastro com valores de outro registro (um contrato, por exemplo); a pessoa confere e grava. `accepted`: o que veio da proposta aceita. `entity`: a entidade em foco na tela. */
 export function facilityForm(ctx, entities, facility = null, draft = null, { entity = '', guarantees = [], accepted = null } = {}) {
+  if (!entitiesReady(entities)) return null;
   const providers = [...(ctx.data.providers || [])];
   if (facility?.provider_id && !providers.some(row => row.id === facility.provider_id)) providers.push({ id: facility.provider_id, name: facility.provider_name || 'Instituição desta operação' });
   if (!facility && !providers.length) {
@@ -306,7 +307,7 @@ export function settleForm(ctx, { facility, last = null, leftover = null }, { fo
 
 /** Pagamento de uma operação já escolhida, aberto pelo endereço (`?acao=registrar-pagamento`). Na encerrada, é o da quitação. */
 export const registerPayment = async (ctx, facility) => {
-  const [m, payoff] = await Promise.all([import('./portfolio-payments.js'), facility.status === 'matured' ? readSettlement(ctx, facility).then(missingPayoff).catch(() => null) : null]);
+  const [m, payoff] = await Promise.all([import('./portfolio-payments.js'), facility.status === 'matured' ? readSettlement(ctx, facility).then(missingPayoff).catch(() => { toast('A quitação registrada não carregou: o formulário abre sem os valores dela.', 'error'); return null; }) : null]);
   return m.paymentForm(ctx, { operations: [{ facility_id: facility.id, operation: facility.name, currency: facility.currency }], payoff, onSaved: () => { resolving = null; ctx.reload(); } });
 };
 
@@ -315,6 +316,7 @@ export const scheduleForm = (ctx, entities, facilities, facility) => import('./s
   onSheet: () => importSchedules(ctx, entities, facilities, facility.id), onSaved: () => { saved(ctx, 'Cronograma registrado.', facility.id); ctx.reload(); } })).catch(toastError);
 
 export function guaranteeForm(ctx, entities, guarantee = null, result = null, { entity = '' } = {}) {
+  if (!entitiesReady(entities)) return null;
   const value = (key) => guarantee?.[key] ?? '';
   const operation = (result?.facilities || []).find((row) => row.id === value('facility_id')), agreement = (ctx.data.contracts || []).find((row) => row.id === value('contract_id'));
   // A dívida coberta mudou de empresa depois do registro: o formulário abre na empresa dela. Aberto na antiga, o vínculo sairia calado.

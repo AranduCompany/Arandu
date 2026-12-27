@@ -29,7 +29,7 @@ const hypotheses = (controls) => controls.some((control) => control.tagName !== 
 /**
  * @param {object} ctx
  * @param {{ scope: () => ({ok:true, entity:string, asOf:string, declared:object}|{ok:false, errors:string[]}), entityLabel: (id:string)=>string, canWrite: ()=>boolean,
- *   onSaved?: ()=>void, openSaved?: ()=>void, onFactors?: (factors:object|null)=>void, go?: (tab:string, values:object)=>void }} options
+ *   onSaved?: ()=>void, openSaved?: ()=>void, onFactors?: (factors:object|null, reread?:()=>void)=>void, go?: (tab:string, values:object)=>void }} options
  */
 export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSaved = null, openSaved = null, onFactors = null, go = null }) {
   // Liquidez tem aba própria, com o plano mês a mês.
@@ -37,7 +37,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
   const about = el('p', { class: 'muted' });
   const formSlot = el('div', { class: 'stack' });
   const out = el('div', { class: 'stack', 'aria-live': 'polite', 'data-testid': 'scenario-result' });
-  let factors = null, factorsKey = null, turn = 0, reading = 0;
+  let factors = null, factorsKey = null, unread = false, turn = 0, reading = 0;
 
   const query = (s) => new URLSearchParams({ organization_id: ctx.organization.id, legal_entity_id: s.entity, as_of: s.asOf });
   const callout = (tone, text) => el('p', { class: `callout callout-${tone} compact` }, [icon(tone === 'warning' ? 'alert' : 'info', { size: 14 }), textSpan(text)]);
@@ -143,7 +143,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
       message.hidden = true;
       await calculate(kind, built.args, s);
     });
-    formSlot.replaceChildren(...[applicable === null && factors ? callout('warning', 'Não foi possível conferir os registros deste fator. O cálculo dirá se falta algo.') : null, ...restored, remembered ? rememberedNote(controls) : null, unitClausesNote(kind), survey ? el('div', { class: 'stack' }, [survey, form]) : form].filter(Boolean));
+    formSlot.replaceChildren(...[unread && (applicable === null || ['covenant', 'combined'].includes(kind)) ? unreadNote() : applicable === null && factors ? callout('warning', 'Não foi possível conferir os registros deste fator. O cálculo dirá se falta algo.') : null, ...restored, remembered ? rememberedNote(controls) : null, unitClausesNote(kind), survey ? el('div', { class: 'stack' }, [survey, form]) : form].filter(Boolean));
   }
 
   /** Preenche as hipóteses com a pesquisa Focus. Só a pedido, e a pessoa ainda calcula: até lá nada foi usado. */
@@ -260,6 +260,12 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
     return slot;
   }
 
+  /** O que está registrado não foi lido: sem isto, a falta da lista de cláusulas pareceria falta de cláusula. */
+  function unreadNote() {
+    return el('p', { class: 'callout callout-warning compact', 'data-testid': 'scenario-unread' }, [icon('alert', { size: 14 }),
+      el('span', {}, [el('span', { text: 'Não foi possível ler agora o que está registrado para esta empresa. O cálculo dirá se falta algo. ' }), el('button', { type: 'button', class: 'link-button', text: 'Ler de novo', onclick: () => refresh() })])]);
+  }
+
   /** Relê o que está registrado para a entidade e a data; resultado de outro recorte sai da tela. */
   async function refresh() {
     const s = scope();
@@ -270,12 +276,16 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
     onFactors?.(null);
     const mine = ++reading;
     paintForm();
-    const answer = await ctx.api(`economic-scenarios?${query(s)}`).catch(() => ({ factors: {} }));
+    const answer = await ctx.api(`economic-scenarios?${query(s)}`).catch(() => null);
     if (mine !== reading) return;
-    factors = answer.factors ?? {};
-    onFactors?.(factors);
+    factors = answer?.factors ?? {};
+    const before = unread;
+    unread = !answer;
+    // Na próxima mudança, ou a pedido, lê de novo.
+    if (unread) factorsKey = '';
+    onFactors?.(factors, unread ? () => refresh() : null);
     // Redesenha só quando o que está registrado muda os campos: fator ausente, covenants para escolher ou fatores do combinado.
-    if (scenarioApplicable(kindSelect.value, factors) !== true || ['covenant', 'combined'].includes(kindSelect.value)) paintForm();
+    if (before || scenarioApplicable(kindSelect.value, factors) !== true || ['covenant', 'combined'].includes(kindSelect.value)) paintForm();
     applyClause();
   }
 
@@ -283,7 +293,8 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
   const brought = (tone, text) => formSlot.prepend(el('div', { 'data-testid': 'scenario-brought' }, [callout(tone, text)]));
   /** A cláusula do link entra quando o que está registrado chega: escolhe o covenant e a fórmula dela, e o que a pessoa digitou no painel. */
   function applyClause() {
-    if (!wantsClause || !factors) return;
+    // Sem leitura a cláusula do link continua esperando: `unreadNote` já diz e deixa ler de novo.
+    if (!wantsClause || !factors || unread) return;
     const id = wantsClause, clause = factors.clauses?.find((row) => row.ids?.includes(id)), title = at('covenant.covenant_title');
     wantsClause = null;
     if (kindSelect.value !== 'combined') return;

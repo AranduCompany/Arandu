@@ -6,7 +6,7 @@ import { el, icon, formatDate, moneyIn, uid, plural, textSpan, textItem, enumLab
 import { button, drawer, field, confirmDialog, mutedText } from '../ui.js';
 import { alertBox, busy, importShell, picker, showError } from './import-common.js';
 import { indexerLabel } from './portfolio-shared.js';
-import { entityName } from './entities.js';
+import { entitiesReady, entityName } from './entities.js';
 import { FACILITY_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 import { BATCH_INDEXERS } from '../../../lib/finance/contract-batch.mjs';
@@ -37,6 +37,7 @@ export function conditionText(values) {
 }
 
 export function openFacilityImport(ctx, entities, { entity: focused = '' } = {}) {
+  if (!entitiesReady(entities)) return null;
   const shell = importShell({
     ctx, route: 'facility-imports', forbidden: 'Seu papel não permite registrar operações nesta empresa.',
     intro: 'CSV ou XLSX, com até 100 operações. Título acima do cabeçalho não atrapalha; célula com fórmula precisa virar valor. Use a planilha que você já tem ou o modelo. Nada é gravado antes da sua confirmação.',

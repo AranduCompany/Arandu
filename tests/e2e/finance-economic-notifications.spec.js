@@ -94,3 +94,16 @@ test('aviso já resolvido diz como terminou, desce na lista e tem filtro por tip
   await filter.selectOption({label:'Renovações'});
   await expect(page.getByText('Nenhum aviso deste tipo')).toBeVisible();
 });
+
+test('avisos que não carregam: o sino diz isso em vez de parecer sem novidade, e abrir lê de novo',async({page})=>{
+  await setup(page);
+  let down=true;
+  await page.route('**/api/finance/notifications?**',route=>(down?route.fulfill({status:503,json:{ok:false,error:'Serviço temporariamente indisponível.'}}):route.fallback()));
+  await page.goto('/finance/tasks.html');
+  const bell=page.getByRole('button',{name:/^Notificações/});
+  await expect(bell).toHaveAccessibleName('Notificações: não carregaram agora');
+  down=false;
+  await bell.click();
+  await expect(bell).toHaveAccessibleName('Notificações, 1 não lidas');
+  await expect(page.getByRole('dialog',{name:'Notificações'})).toContainText('Missão econômica para decidir');
+});

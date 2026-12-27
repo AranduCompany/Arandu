@@ -7,7 +7,7 @@
 
 import { externalComparisonProposal } from '../../../lib/finance/external-proposals.mjs';
 import { PRODUCTS } from '../../../lib/finance/product-fields.mjs';
-import { el, icon, formatDateTime, formatDate, plural, textSpan, textStrong } from '../core.js';
+import { el, icon, formatDateTime, formatDate, plural, textSpan, textStrong, notHere } from '../core.js';
 import { card, pill, tag, button, linkButton, discardDialog, emptyState, errorState, loading, drawer, field, catalogControl, toast, readableError, onSubmit, definitionList, mutedText } from '../ui.js';
 import { keyTerms, coverage } from './shared/terms.js';
 import { memberName } from './shared/people.js';
@@ -44,7 +44,7 @@ function explain(error) {
   if (code === 'invalid_external_proposal') return 'Confira os campos, a origem e a versão. Nada foi gravado.';
   return error?.message || 'Não foi possível concluir. Nada foi confirmado.';
 }
-const unavailable = (error) => error?.status === 404 || error?.status === 503 || error?.code === 'schema_incompatible' || error?.code === 'route_not_found';
+const unavailable = (error) => error?.status === 404 || notHere(error);
 
 /** Seção da aba Propostas: lista as transcrições externas e abre o registro. */
 export function externalProposalsSection(ctx, rfq, { onChange = null } = {}) {

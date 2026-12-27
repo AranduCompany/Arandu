@@ -1,5 +1,6 @@
 // Vocabulário, permissões, datas e leitura paginada do CRM (fonte única para workspace, painéis e Copilot).
 // Extraído de views/crm-workspace.js (v7.0).
+import { notHere } from '../../core.js';
 
 
 export const ACTIVITY_KINDS = Object.freeze({
@@ -36,12 +37,14 @@ export function crmErrorMessage(error) {
   if (error.status === 409) return 'Outra pessoa alterou este registro depois que você o abriu, ou esta mesma ação já foi enviada com outro conteúdo. Nada foi sobrescrito: recarregue para ver a versão atual.';
   if (error.status === 403) return 'Seu acesso não permite esta ação nesta organização ou entidade. Peça a quem administra o Arandu.';
   if (error.status === 404) return 'Registro indisponível no seu escopo. Ele pode ter sido arquivado ou pertencer a outra entidade.';
-  if (error.status === 503) return 'O registro comercial ainda não está disponível neste ambiente. Nada foi gravado.';
+  if (notHere(error)) return 'O registro comercial ainda não está disponível neste ambiente. Nada foi gravado.';
   if (error.status === 400) return 'Confira os campos obrigatórios, a fonte e o vínculo escolhido. Nada foi gravado.';
   if (error.status === 401) return error.message;
   if (!error.status || error.status >= 500) return 'Não recebemos confirmação do servidor. Pode ter sido gravado: confira a lista antes de repetir. Repetir aqui reenvia a mesma ação, sem duplicar.';
   return error.message || 'Não foi possível concluir.';
 }
+/** O mesmo erro numa leitura: nada estava sendo gravado. */
+export const crmReadMessage = (error) => (!notHere(error) && (!error?.status || error.status >= 500) ? 'O serviço não respondeu agora. Isso não significa que não haja registros.' : crmErrorMessage(error));
 
 export const enc = encodeURIComponent;
 

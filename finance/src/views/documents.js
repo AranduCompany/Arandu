@@ -4,7 +4,7 @@
 // duração, reservada antes pelo servidor; o download também usa URL assinada,
 // gerada na hora e nunca guardada. A tela só vê metadados.
 
-import { el, icon, formatDateTime, textSpan, textStrong } from '../core.js';
+import { el, icon, formatDateTime, textSpan, textStrong, notHere } from '../core.js';
 import { button, emptyState, errorState, loading, toast, confirmDialog, field, onSubmit, mutedText, toastError } from '../ui.js';
 import { memberName } from './shared/people.js';
 
@@ -118,7 +118,7 @@ export function documentsPanel(ctx, { entityType, entityId, canUpload = false, s
           : textSpan('Histórico completo: todas as versões registradas deste documento.'));
       } catch (error) {
         // A lista resumida continua na tela; a falha é declarada, não escondida.
-        note.textContent = error.status === 404 || error.status === 503 ? 'Histórico detalhado indisponível neste ambiente; a lista acima vem do resumo do documento.' : 'Não conseguimos carregar o histórico completo agora. A lista acima pode estar incompleta.';
+        note.textContent = error.status === 404 || notHere(error) ? 'Histórico detalhado indisponível neste ambiente; a lista acima vem do resumo do documento.' : 'Não conseguimos carregar o histórico completo agora. A lista acima pode estar incompleta.';
         loaded = false;
       }
     };

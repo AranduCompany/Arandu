@@ -11,7 +11,7 @@ import { batchIndexers, indexersText, operationsWithoutContract } from '../../..
 import { operationsWithoutSchedule } from '../../../lib/finance/schedule-batch.mjs';
 import { requestedOperationAction } from '../../../lib/finance/intent-actions.mjs';
 import { SCHEDULE_COVERAGE } from '../../../lib/finance/schedule-import-fields.mjs';
-import { loadEntities, entityName, entityContextSelect, inContext, linkedEntity, outsideFocus, selectedEntity } from './entities.js';
+import { ALL, loadEntities, entityName, entityContextSelect, inContext, linkedEntity, outsideFocus, selectedEntity } from './entities.js';
 import { SOURCES, amount, indexerLabel, rateText } from './portfolio-shared.js';
 import { replacementLabel } from '../../../lib/finance/operation-endings-copy.mjs';
 import { LEFTOVER_UNREAD, leftoverLabel } from '../../../lib/finance/operation-leftovers-copy.mjs';
@@ -55,7 +55,7 @@ function takeOperationAction() {
 export async function portfolio(ctx) {
   const entities = await loadEntities(ctx);
   // Quem chega de uma tela econômica continua na mesma empresa: a lista, os totais e o registro novo seguem o link.
-  const linked = linkedEntity(entities), focus = linked ?? selectedEntity();
+  const linked = linkedEntity(entities), focus = entities.failed ? ALL : linked ?? selectedEntity();
   const manage = ctx.can('edit_profile');
   const root = el('div', { class: 'stack portfolio' }, loading('Carregando a carteira…'));
   const state = readState();

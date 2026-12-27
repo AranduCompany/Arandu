@@ -1,9 +1,9 @@
 // Agenda de relacionamento da organização (tela de instituições).
 // Extraído de views/crm-workspace.js (v7.0).
 
-import { el, formatDate, todayIso, textSpan, textStrong } from '../../core.js';
+import { el, formatDate, todayIso, textSpan, textStrong, notHere } from '../../core.js';
 import { button, tag, loading, errorState, emptyState, mutedText } from '../../ui.js';
-import { ACTIVITY_KINDS, STAGES, STAGE_ORDER, crmErrorMessage, memberLabel, crmList } from './model.js';
+import { ACTIVITY_KINDS, STAGES, STAGE_ORDER, crmReadMessage, memberLabel, crmList } from './model.js';
 import { select } from './form.js';
 
 export function crmOrganizationPanel(ctx, { providers = [], contracts = [], onOpenProvider = null } = {}) {
@@ -59,8 +59,8 @@ export function crmOrganizationPanel(ctx, { providers = [], contracts = [], onOp
         ...(planned.truncated || processes.truncated ? [mutedText('Mostrando os primeiros 200 registros de cada tipo.')] : [])].filter(Boolean)));
       draw();
     } catch (error) {
-      if (error.status === 503) { root.replaceChildren(headline, el('div', { class: 'card-body' }, mutedText('O registro comercial ainda não está disponível neste ambiente.'))); return; }
-      root.replaceChildren(headline, el('div', { class: 'card-body' }, errorState({ title: 'Agenda indisponível', error: { ...error, message: crmErrorMessage(error) }, onRetry: load })));
+      if (notHere(error)) { root.replaceChildren(headline, el('div', { class: 'card-body' }, mutedText('O registro comercial ainda não está disponível neste ambiente.'))); return; }
+      root.replaceChildren(headline, el('div', { class: 'card-body' }, errorState({ title: 'Agenda indisponível', error: { ...error, message: crmReadMessage(error) }, onRetry: load })));
     }
   };
   load();

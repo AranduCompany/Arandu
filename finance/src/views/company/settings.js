@@ -104,7 +104,7 @@ export async function settings(ctx) {
 
   // Entidades do grupo e escopo de acesso por entidade (multi-entity).
   const entities = await loadEntities(ctx);
-  if (entities.available) {
+  if (entities.available || entities.failed) {
     add('empresa', 'entidades', 'Entidades do grupo', 'Entidades legais e unidades. Processos e contratos de uma entidade só aparecem para quem tem o grupo inteiro ou aquela entidade no escopo.', () => entitySettings(ctx, entities));
     add('empresa', 'escopos', 'Escopo de acesso por entidade', 'Tesouraria do grupo enxerga tudo; escopo restrito enxerga só as entidades concedidas. O banco aplica a regra em toda leitura e escrita.', () => memberScopes(ctx, entities));
   }

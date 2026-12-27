@@ -22,11 +22,11 @@ export function requestKey(prefix = 'ui') {
   return `${String(prefix).replace(/[^A-Za-z0-9._:-]/g, '').slice(0, 20) || 'ui'}:${random}`;
 }
 
-/** Envio cujo resultado não foi confirmado (rede, tempo esgotado, 5xx exceto 503 de schema). Exportada para teste. */
+/** Envio cujo resultado não foi confirmado: rede, tempo esgotado ou 5xx. O 503 com código é recusa antes de gravar. Exportada para teste. */
 export function outcomeUnknown(error) {
   if (!error) return false;
   if (!error.status) return true;
-  return error.status >= 500 && error.status !== 503;
+  return error.status >= 500 && !(error.status === 503 && error.code);
 }
 
 const CODE_MESSAGES = {
@@ -36,7 +36,8 @@ const CODE_MESSAGES = {
   proposal_coverage_limit: 'A solicitação tem mais propostas do que o limite de análise (500).',
   scenario_not_found: 'Cenário não disponível para esta conta.',
   invalid_scenario: 'Confira o nome (2 a 120 caracteres, sem < ou >) e os pesos (entre 1 e 100).',
-  approval_stale: 'O pedido de aprovação ficou desatualizado. Nada foi decidido.'
+  approval_stale: 'O pedido de aprovação ficou desatualizado. Nada foi decidido.',
+  schema_incompatible: 'O serviço desta área ainda não está disponível neste ambiente (atualização de banco pendente).'
 };
 const STATUS_MESSAGES = {
   400: 'O servidor recusou os dados enviados. Confira os campos e tente de novo.',
@@ -46,7 +47,7 @@ const STATUS_MESSAGES = {
   409: 'O registro mudou enquanto você trabalhava. Recarregue antes de continuar.',
   422: 'O servidor não conseguiu processar este pedido com os dados atuais.',
   429: 'Muitas consultas seguidas. Aguarde um minuto e tente de novo.',
-  503: 'O serviço desta área ainda não está disponível neste ambiente (atualização de banco pendente).'
+  503: 'O serviço não respondeu agora. Nada é dado como feito: confira antes de repetir.'
 };
 
 /** Mensagem legível para um erro canônico `{status, code, message}`. Exportada para teste. */

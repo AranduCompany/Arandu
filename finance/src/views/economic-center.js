@@ -6,8 +6,8 @@
 
 import { attrsForHref, recordRefAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, formatDateTime, cutoffHint, cutoffToday, productLabel, todayIso, plural, textSpan } from '../core.js';
-import { card, button, field, emptyState, errorState, tag, confirmDialog, linkButton, skeleton, tabs, toast, mutedText } from '../ui.js';
-import { economicEntitySelect, loadEntities, entityName } from './entities.js';
+import { card, button, field, errorState, tag, confirmDialog, linkButton, skeleton, tabs, toast, mutedText } from '../ui.js';
+import { economicEntitySelect, entitiesGate, loadEntities, entityName } from './entities.js';
 import { PREMISE_SYSTEMS, premiseFromForm, mergeHolidays } from '../../../lib/finance/economic-impact-copy.mjs';
 import { nationalBankHolidaysBetween } from '../../../lib/finance/brazil-bank-holidays.mjs';
 import { SCENARIO_FIELDS, MAX_SCENARIOS, buildScenarioQuestion } from '../../../lib/finance/economic-scenario-question.mjs';
@@ -129,7 +129,7 @@ export async function economicCenter(ctx) {
   const root = el('div', { class: 'eco-center' });
   if (!entities.available || !entities.rows.length) {
     reportLink.remove();
-    root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'layers', text: 'A análise precisa de uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.',
+    root.append(entitiesGate(ctx, entities, { text: 'A análise precisa de uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.',
       action: el('a', { class: 'btn btn-secondary btn-sm', href: ctx.href('/finance/dashboard.html'), text: 'Ir para o Painel' }) }));
     return root;
   }
@@ -397,7 +397,7 @@ export async function economicCenter(ctx) {
     } catch (error) {
       history = messages.slice(0, -1);
       const aborted = error.name === 'AbortError';
-      const unavailable = error.code === 'agent_not_configured' || error.status === 503;
+      const unavailable = error.code === 'agent_not_configured';
       live.node.replaceWith(el('article', { class: 'eco-msg eco-assistant' }, [errorState({
         title: aborted ? 'Análise cancelada' : unavailable ? 'Análise com IA indisponível' : 'Não foi possível concluir a análise',
         error: aborted ? null : error, onRetry: aborted || unavailable ? null : () => ask(question)
@@ -576,7 +576,7 @@ export async function economicCenter(ctx) {
       ? `${progress.done} de ${progress.total} passos comprovados; ${progress.unknown} não puderam ser verificados agora.`
       : `${progress.done} de ${progress.total} passos comprovados pelo que está registrado.`;
     return el('details', { class: 'eco-first', 'data-done': String(progress.done), 'data-total': String(progress.total), open: progress.done === 0 && !progress.unknown }, [
-      el('summary', {}, [el('strong', { text: 'Primeiros passos' }), textSpan(status), mutedText(progress.next ? `Próximo: ${progress.next.title}.` : 'O que falta depende de outra pessoa.')]),
+      el('summary', {}, [el('strong', { text: 'Primeiros passos' }), textSpan(status), mutedText(!progress.next ? 'O que falta depende de outra pessoa.' : progress.next.state === 'unknown' ? `A conferir: ${progress.next.title}.` : `Próximo: ${progress.next.title}.`)]),
       el('ol', { class: 'eco-first-steps', role: 'list' }, steps.map((step) => {
         const [label, tone] = STEP_STATE[step.state];
         return el('li', { 'data-testid': 'center-first-step', 'data-step': step.key, 'data-state': step.state }, [

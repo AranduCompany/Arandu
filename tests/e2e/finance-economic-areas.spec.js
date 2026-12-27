@@ -29,6 +29,8 @@ const PROPOSED = {
   plan_hash: 'a'.repeat(64), as_of: '2026-06-30', proposed_by: ANALYST, proposed_at: '2026-06-30T10:00:00Z', task_id: null, evidence: null, closed_reason: null
 };
 
+const OUT = { status: 503, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'Serviço temporariamente indisponível.' }) };
+
 async function setup(page, { agreement = null } = {}) {
   const seen = [];
   await page.route('**/api/finance/**', async (route) => {
@@ -718,4 +720,31 @@ test('Twin adia a nova consulta de CDI enquanto a aba está oculta', async ({ pa
   await page.getByRole('tab', { name: 'CDI e IPCA' }).click();
   await expect(page.getByText('Não foi possível ler o Twin de Entidade Teste 2')).toBeVisible();
   expect(reads()).toHaveLength(3);
+});
+
+test('lista de empresas que não carrega: a tela diz que não leu, não manda cadastrar, e lê de novo a pedido', async ({ page }) => {
+  await setup(page);
+  let down = true;
+  await page.route('**/api/finance/entities?**', (route) => (down ? route.fulfill(OUT) : route.fallback()));
+  for (const path of ['twin.html', 'economic-center.html', 'calendar.html', 'economic-impact.html', 'investigations.html', 'missions.html', 'data-quality.html', 'executive-report.html']) {
+    await page.goto(`/finance/${path}`);
+    await expect(page.getByRole('alert').filter({ hasText: 'Não foi possível ler as empresas do grupo' }), path).toBeVisible();
+    await expect(page.getByText('Nenhuma entidade disponível'), path).toHaveCount(0);
+    // Um aviso só: a página inteira já diz o que houve.
+    await expect(page.locator('[data-entities-failed]'), path).toHaveCount(1);
+  }
+  await page.goto('/finance/twin.html');
+  await expect(page.getByText('Não foi possível ler as empresas do grupo')).toBeVisible();
+  down = false;
+  await page.getByRole('button', { name: 'Tentar novamente' }).click();
+  await expect(page.getByText('Não foi possível ler as empresas do grupo')).toHaveCount(0);
+  await expect(page.getByText('Capital de giro Banco Sintético').first()).toBeVisible();
+});
+
+test('sem empresa cadastrada continua sendo dito como ausência, e não como falha', async ({ page }) => {
+  await setup(page);
+  await page.route('**/api/finance/entities?**', (route) => route.fulfill({ json: { ok: true, rows: [], scope: 'group' } }));
+  await page.goto('/finance/twin.html');
+  await expect(page.getByText('Nenhuma entidade disponível')).toBeVisible();
+  await expect(page.locator('[data-entities-failed]')).toHaveCount(0);
 });

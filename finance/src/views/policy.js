@@ -7,7 +7,7 @@
 // seções recolhidas. Num transporte que não conhece o engine (demonstração),
 // tudo cai no fluxo de aprovação manual de antes.
 
-import { el, icon, formatDateTime, timeAgo, ROLE_LABELS, textSpan, textStrong, plural } from '../core.js';
+import { el, icon, notHere, formatDateTime, timeAgo, ROLE_LABELS, textSpan, textStrong, plural } from '../core.js';
 import { button, tag, pill, field, emptyState, errorState, loading, toast, confirmDialog, discardDialog, promptDialog, drawer, onSubmit, moneyControl, mutedText, toastError } from '../ui.js';
 import { memberName, memberTitle } from './shared/people.js';
 import {
@@ -21,10 +21,14 @@ const EXCEPTION_TONE = { requested: 'warning', approved: 'success', rejected: 'd
 const slug = (text) => String(text || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^([0-9])/, 'r_$1').slice(0, 40) || 'regra';
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
-/** Carrega policies, versões e sinalizadores (uma vez por página). */
+/** Carrega policies, versões e sinalizadores (uma vez por página). `null` = não existe neste ambiente; falha de leitura sobe para a tela. */
 export function loadPolicies(ctx) {
   if (ctx.audience !== 'company' || !ctx.organization) return Promise.resolve(null);
-  ctx.policiesPromise ||= ctx.api(`approval-policies?organization_id=${ctx.orgId}`).catch(() => null);
+  ctx.policiesPromise ||= ctx.api(`approval-policies?organization_id=${ctx.orgId}`).catch((error) => {
+    ctx.policiesPromise = null;
+    if ([403, 404].includes(error?.status) || notHere(error)) return null;
+    throw error;
+  });
   return ctx.policiesPromise;
 }
 
@@ -42,7 +46,11 @@ export function policySettings(ctx, entities) {
   const box = el('div', { class: 'stack policy-settings' }, loading());
   const render = async () => {
     ctx.policiesPromise = null;
-    const result = await loadPolicies(ctx);
+    let result;
+    try { result = await loadPolicies(ctx); } catch (error) {
+      box.replaceChildren(errorState({ title: 'Não foi possível ler as políticas de aprovação', error, onRetry: render }));
+      return;
+    }
     if (!result) {
       box.replaceChildren(emptyState({ title: 'Políticas de aprovação indisponíveis neste ambiente', text: 'O pedido de aprovação com aprovadores escolhidos em ordem continua disponível.', compact: true, iconName: 'shield' }));
       return;
@@ -449,7 +457,8 @@ export function delegationSettings(ctx) {
       } catch (error) { toastError(error); }
     });
     box.replaceChildren(mutedText('Durante a delegação, o substituto pode votar nas suas etapas que admitem delegação — desde que ele mesmo tenha o papel e o acesso à entidade exigidos, e não participe de outra etapa do mesmo pedido. A trilha registra o voto em seu nome.'), list, form);
-  }).catch(() => box.replaceChildren(mutedText('Delegação indisponível neste ambiente.')));
+  }).catch((error) => box.replaceChildren(error?.status === 404 || notHere(error) ? mutedText('Delegação indisponível neste ambiente.')
+    : errorState({ title: 'Não foi possível ler as delegações', error, onRetry: render })));
   render();
   return box;
 }

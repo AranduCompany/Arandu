@@ -5,7 +5,7 @@ import { linkAttrs, attrsForHref } from '../../../lib/finance/record-links.mjs';
 import { resolvesElsewhere, taskOwnerId, taskSource } from '../../../lib/finance/task-source.mjs';
 import { CLOSE_CONTRACT, debtClosed, debtClosedText } from '../../../lib/finance/settled-contracts.mjs';
 import { replacedStep } from '../../../lib/finance/contract-successor.mjs';
-import { greeting, el, icon, todayIso, daysUntil, relativeDays, plural, formatDate, formatDateTime, productLabel, demandHeadline, RFQ_STATUS, timeAgo, money, renewalStage, textSpan, textStrong } from '../core.js';
+import { greeting, el, icon, todayIso, daysUntil, relativeDays, plural, formatDate, formatDateTime, productLabel, demandHeadline, RFQ_STATUS, timeAgo, money, renewalStage, textSpan, textStrong, notHere } from '../core.js';
 import { card, disclosureHead, pill, linkButton, emptyState, person, progress, button, tabs, toast, mutedText } from '../ui.js';
 import { memberName } from './shared/people.js';
 import { currentStep, approvalSummaryLine, isViewerTurn } from './shared/approvals.js';
@@ -197,7 +197,7 @@ export function contractGaps(contract) {
 
 /** Onde ver o que não carregou aqui. */
 const FAILED_AT = { Relacionamentos: ['/finance/providers.html#crm-agenda', 'Abrir agenda comercial'], Tarifas: ['/finance/fees.html', 'Abrir Tarifas'], 'Dívida': ['/finance/portfolio.html', 'Abrir Carteira'],
-  'Missões econômicas': ['/finance/missions.html', 'Abrir Missões'], 'Missões em andamento': ['/finance/missions.html', 'Abrir Missões'] };
+  'Missões econômicas': ['/finance/missions.html', 'Abrir Missões'], 'Missões em andamento': ['/finance/missions.html', 'Abrir Missões'], 'o rascunho em edição': ['/finance/new-rfq.html', 'Abrir Nova solicitação'] };
 const inWords = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} e ${names.at(-1)}` : names[0]);
 /**
  * Por que o item está nesta posição: explicação curta a partir do estado e do
@@ -222,7 +222,7 @@ export function priorityReason(item) {
 /**
  * Sinais de Relacionamentos (CRM) e Tarifas para "Precisa de você". Cada fonte
  * falha sozinha: o que não carregou vira aviso explícito, nunca "Tudo em dia".
- * 503 = capacidade ainda não disponível neste ambiente (informativo).
+ * Só o que o servidor diz não existir neste ambiente é informativo (`notHere`); o resto é falha de agora.
  */
 export async function crossModuleSignals(ctx, { today = todayIso() } = {}) {
   const org = ctx.orgId;
@@ -245,7 +245,7 @@ export async function crossModuleSignals(ctx, { today = todayIso() } = {}) {
     loadEntities(ctx)
   ]);
   const nameOf = (id) => entityName(entities.value, id);
-  const note = (label, outcome) => { if (outcome.status === 'rejected') (outcome.reason?.status === 503 ? result.unavailable : result.failed).push(label); };
+  const note = (label, outcome) => { if (outcome.status === 'rejected') (notHere(outcome.reason) ? result.unavailable : result.failed).push(label); };
   if (missions.status === 'rejected') note('Missões econômicas', missions);
   else if (missions.value) result.items.push(...missionSignals(missions.value.rows || [], { viewer: ctx.viewer }));
   if (activities.status === 'rejected' || processes.status === 'rejected') note('Relacionamentos', activities.status === 'rejected' ? activities : processes);
@@ -337,7 +337,7 @@ export async function dashboard(ctx) {
   // Sinais (Central 360°): compromissos comerciais e revisões de tarifa entram na mesma fila.
   const [approvals, editor, signals, entities] = await Promise.all([
     ctx.loadApprovals(),
-    ctx.can('create_rfq') ? ctx.api(`rfq-editor?organization_id=${ctx.orgId}`).catch(() => null) : null,
+    ctx.can('create_rfq') ? ctx.api(`rfq-editor?organization_id=${ctx.orgId}`).catch((error) => (notHere(error) || [403, 404].includes(error?.status) ? null : { failed: true })) : null,
     crossModuleSignals(ctx).catch(() => ({ items: [], failed: ['Relacionamentos', 'Tarifas', 'Dívida', 'Missões em andamento'], unavailable: [] })),
     loadEntities(ctx)
   ]);
@@ -353,6 +353,7 @@ export async function dashboard(ctx) {
     }
   }
 
+  if (editor?.failed) signals.failed.push('o rascunho em edição');
   items.push(...signals.items);
   if (S) S.sortSignals(items);
 

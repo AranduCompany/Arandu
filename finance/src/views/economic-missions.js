@@ -519,12 +519,12 @@ const MISSION_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
  * Aceita ?entidade=&missao= (os mesmos parâmetros de Cenários) e ?missao= sozinha (link de aviso).
  */
 export async function economicMissionsPage(ctx) {
-  const { economicEntitySelect, loadEntities, entityName } = await import('./entities.js');
+  const { economicEntitySelect, entitiesGate, loadEntities, entityName } = await import('./entities.js');
   const entities = await loadEntities(ctx);
   ctx.header({ title: 'Missões econômicas', subtitle: 'Propostas de ação com decisão humana e resultado verificado. O Arandu não executa ação externa nem financeira.' });
   const root = el('div', { class: 'stack' });
   if (!entities.available || !entities.rows.length) {
-    root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'layers', text: 'Missões pertencem a uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.' }));
+    root.append(entitiesGate(ctx, entities, { text: 'Missões pertencem a uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.' }));
     return root;
   }
   const entitySelect = economicEntitySelect(entities);

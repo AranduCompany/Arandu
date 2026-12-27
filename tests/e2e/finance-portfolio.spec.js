@@ -1054,3 +1054,41 @@ test('horizonte e variação releem só o que muda: aba e valores digitados fica
   await expect(page.getByRole('row', { name: /CDI/ })).toContainText('+2,5 p.p.');
   await expect(page.getByLabel('Variação do Selic em pontos percentuais')).toBeFocused();
 });
+
+test('lista de empresas que não carrega: a Carteira aparece com aviso, e nenhum cadastro nasce sem empresa', async ({ page }) => {
+  const calls = await mockSession(page, 'finance_manager');
+  let down = true;
+  await page.route('**/api/finance/entities?**', (route) => (down ? route.fulfill({ status: 503, json: { ok: false, error: 'Serviço temporariamente indisponível.' } }) : route.fallback()));
+  await page.goto('/finance/portfolio.html');
+  const notice = page.locator('[data-entities-failed]');
+  await expect(notice).toContainText('A lista de empresas do grupo não carregou');
+  await expect(page.getByText('Conta garantida').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Registrar operação' }).first().click();
+  await expect(page.getByText(/o registro ficaria sem empresa/)).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Registrar operação' })).toHaveCount(0);
+  // Solicitação nova nasce numa empresa: sem a lista, a etapa não abre como se o grupo não tivesse nenhuma.
+  await page.goto('/finance/new-rfq.html');
+  await expect(page.getByText('Não foi possível ler as empresas do grupo')).toBeVisible();
+  await expect(page.locator('#rfq-form')).toHaveCount(0);
+  await page.goto('/finance/portfolio.html');
+  await expect(notice).toBeVisible();
+  down = false;
+  await notice.getByRole('button', { name: 'Ler de novo' }).click();
+  await expect(notice).toHaveCount(0);
+  await page.getByRole('button', { name: 'Registrar operação' }).first().click();
+  await expect(page.getByRole('dialog', { name: 'Registrar operação' })).toBeVisible();
+  expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+});
+
+test('refinanciar uma operação que não foi lida: a solicitação não abre em branco como se ela não existisse', async ({ page }) => {
+  await mockSession(page, 'finance_manager');
+  let down = true;
+  await page.route('**/api/finance/portfolio?**', (route) => (down ? route.fulfill({ status: 503, json: { ok: false, error: 'Serviço temporariamente indisponível.' } }) : route.fallback()));
+  await page.goto(`/finance/new-rfq.html?refinance=${FACILITY}`);
+  await expect(page.getByText('Não foi possível ler a operação a refinanciar')).toBeVisible();
+  await expect(page.getByText('não foi encontrada no portfólio')).toHaveCount(0);
+  await expect(page.locator('#rfq-form')).toHaveCount(0);
+  down = false;
+  await page.getByRole('button', { name: 'Tentar novamente' }).click();
+  await expect(page.locator('#rfq-form')).toBeVisible();
+});

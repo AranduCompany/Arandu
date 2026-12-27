@@ -13,9 +13,10 @@
 // - PATCH sempre com `expected_version`; 409 vira conflito legível, com o que a
 //   pessoa digitou preservado e opção de recarregar;
 // - sucesso só depois da resposta do servidor.
-import { el, icon, formatDate, formatDateTime, todayIso, uid, plural, productLabel, textStrong, textItem } from '../core.js';
+import { el, icon, formatDate, formatDateTime, todayIso, uid, plural, productLabel, textStrong, textItem, notHere } from '../core.js';
 import { button, tag, field, drawer, toast, loading, errorState, emptyState, confirmDialog, mutedText } from '../ui.js';
-import { ACTIVITY_KINDS, ACTIVITY_STATUS, STAGES, STAGE_ORDER, REFERENCE_LABEL, EVENT_TEXT, FIELD_TEXT, crmErrorMessage, enc, memberLabel, canWriteCrm, localDateTime, isoWithZone, crmList } from './crm/model.js';
+import { entitiesReady } from './entities.js';
+import { ACTIVITY_KINDS, ACTIVITY_STATUS, STAGES, STAGE_ORDER, REFERENCE_LABEL, EVENT_TEXT, FIELD_TEXT, crmErrorMessage, crmReadMessage, enc, memberLabel, canWriteCrm, localDateTime, isoWithZone, crmList } from './crm/model.js';
 import { crmForm, input, textarea, select, ownerOptions } from './crm/form.js';
 
 export function crmWorkspace(ctx, { provider = null, contracts = [], rfqs = [], entities = null, counterparty = null } = {}) {
@@ -54,9 +55,9 @@ export function crmWorkspace(ctx, { provider = null, contracts = [], rfqs = [], 
       render();
     } catch (error) {
       state.error = error;
-      root.replaceChildren(head(), error.status === 503
+      root.replaceChildren(head(), notHere(error)
         ? el('p', { class: 'callout callout-info compact', text: 'O registro comercial (contatos, atividades e processos) ainda não está disponível neste ambiente.' })
-        : errorState({ title: 'Não foi possível carregar o relacionamento comercial', error: { ...error, message: crmErrorMessage(error) }, onRetry: load }));
+        : errorState({ title: 'Não foi possível carregar o relacionamento comercial', error: { ...error, message: crmReadMessage(error) }, onRetry: load }));
     }
   }
   function head() {
@@ -149,6 +150,7 @@ export function crmWorkspace(ctx, { provider = null, contracts = [], rfqs = [], 
     ]);
   }
   function contactForm(row = null) {
+    if (!row && !entitiesReady(entities)) return;
     const name = input({ maxlength: '120', value: row?.name || '' });
     const title = input({ maxlength: '120', value: row?.title || '' });
     const email = input({ type: 'email', maxlength: '254', value: row?.email || '' });
@@ -478,7 +480,7 @@ export function crmWorkspace(ctx, { provider = null, contracts = [], rfqs = [], 
         e.payload?.source_reference ? mutedText(`Fonte: ${e.payload.source_reference}`, 'span') : null
       ]))) : mutedText('Nenhum evento registrado para este item.'),
       ...(page.next ? [mutedText('Exibindo os 50 primeiros eventos.')] : []));
-    }).catch((error) => box.replaceChildren(errorState({ title: 'Histórico indisponível', error: { ...error, message: crmErrorMessage(error) } })));
+    }).catch((error) => box.replaceChildren(errorState({ title: 'Histórico indisponível', error: { ...error, message: crmReadMessage(error) } })));
     return box;
   }
   function changedFields(e) {

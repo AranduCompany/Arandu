@@ -6,7 +6,7 @@
 // quem escreve (papel + escopo de entidade); a tela só esconde o que a pessoa
 // claramente não pode fazer e mostra o erro do servidor quando ele recusa.
 import { graphContextCard } from './graph-context.js';
-import { el, icon, formatDate, formatDateTime, percent, textSpan, textStrong, textItem, plural } from '../core.js';
+import { el, icon, notHere, formatDate, formatDateTime, percent, textSpan, textStrong, textItem, plural } from '../core.js';
 import { button, tag, field, drawer, toast, loading, errorState, confirmDialog, onSubmit, readableError, mutedText, toastError } from '../ui.js';
 import { CONTRACT_CATEGORIES, MILESTONE_KINDS, RECURRENCES, contractTermFields } from '../../../lib/finance/contract-terms.mjs';
 import { knownConditions, termValue, termsList, termsEditor } from './contract-center/terms.js';
@@ -53,7 +53,11 @@ function confirmedFactsPanel(ctx, contractId, editor) {
     const unusableList = unusable.length ? el('ul', { class: 'plain-list small' }, unusable.map((item) => textItem(unusableText(item)))) : null;
     panel.replaceChildren(el('div', { class: 'stack' }, [el('div', { class: 'callout-line' }, parts), conflictList, unusableList, status].filter(Boolean)));
     panel.hidden = false;
-  }).catch(() => {});
+  }).catch((error) => {
+    if ([403, 404].includes(error?.status) || notHere(error)) return;
+    panel.replaceChildren(textSpan('Não foi possível ver agora se há valores confirmados em documentos para estes campos.'));
+    panel.hidden = false;
+  });
   return panel;
 }
 

@@ -172,3 +172,18 @@ test('contrato consulta investigações da entidade somente a pedido', async ({ 
   await expect(panel(page).getByRole('link', { name: 'Cenário de juros' })).toHaveAttribute('data-record', 'investigacao:' + id(90));
   await expect(panel(page)).toContainText('não prova que o contrato foi analisado');
 });
+
+test('covenant: ações que não carregam são ditas no painel e voltam a pedido', async ({ page }) => {
+  await setup(page);
+  let down = true;
+  await page.route('**/api/finance/covenants/detail?**', (route) => (down && new URL(route.request().url()).searchParams.get('format') !== 'records'
+    ? route.fulfill({ status: 503, json: { ok: false, error: 'Serviço temporariamente indisponível.' } }) : route.fallback()));
+  await page.goto(`/finance/covenants.html?painel=covenant:${COV}`);
+  const missing = panel(page).getByTestId('record-missing');
+  await expect(missing.getByRole('alert')).toContainText('As ações deste período não carregaram agora.');
+  await expect(panel(page).getByRole('button', { name: 'Revisar período' })).toHaveCount(0);
+  down = false;
+  await missing.getByRole('button', { name: 'Tentar de novo' }).click();
+  await expect(panel(page).getByRole('button', { name: 'Revisar período' })).toBeVisible();
+  await expect(panel(page).getByText('não carregaram agora')).toHaveCount(0);
+});

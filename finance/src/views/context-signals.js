@@ -2,7 +2,7 @@
 // instituição. Mesmas fontes canônicas e mesma lógica pura da Central
 // (lib/finance/central-signals.mjs): o que aparece aqui é o que a Central
 // mostra, filtrado pelo objeto aberto — nenhuma agenda ou cálculo paralelo.
-import { el, icon, todayIso, renewalStage, formatDate, relativeDays, textSpan, textStrong } from '../core.js';
+import { el, icon, todayIso, renewalStage, formatDate, relativeDays, textSpan, textStrong, notHere } from '../core.js';
 import { tag, loading, mutedText } from '../ui.js';
 import { debtClosed } from '../../../lib/finance/settled-contracts.mjs';
 import { replacedStep } from '../../../lib/finance/contract-successor.mjs';
@@ -24,8 +24,7 @@ export function renewalSignal(contract) {
 }
 
 /**
- * Carrega CRM e tarifas no recorte. Cada fonte falha sozinha; 503 é
- * "indisponível neste ambiente", nunca lista vazia silenciosa.
+ * Carrega CRM e tarifas no recorte. Cada fonte falha sozinha: o que não carregou vira aviso, nunca lista vazia silenciosa.
  */
 export async function loadScopedSignals(ctx, { providerId = null, contractId = null, today = todayIso() } = {}) {
   const out = { items: [], summary: [], failed: [], unavailable: [], span: feeWindow(today) };
@@ -38,7 +37,7 @@ export async function loadScopedSignals(ctx, { providerId = null, contractId = n
     crm('crm-processes', { status: 'active', ...scopeParams }),
     ctx.api(`fees/summary?${new URLSearchParams({ organization_id: org, start: out.span.start, end: out.span.end, ...feeScope })}`)
   ]);
-  const note = (label, outcome) => (outcome.reason?.status === 503 ? out.unavailable : out.failed).push(label);
+  const note = (label, outcome) => (notHere(outcome.reason) ? out.unavailable : out.failed).push(label);
   if (activities.status === 'rejected' || processes.status === 'rejected') note('Relacionamentos', activities.status === 'rejected' ? activities : processes);
   else {
     const names = new Map((ctx.members || []).map((m) => [m.user_id, m.display_name || m.email]));

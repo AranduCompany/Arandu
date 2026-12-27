@@ -10,7 +10,7 @@
 // recomendação ou renovação executada.
 
 import { linkAttrs, attrsForHref } from '../../../../lib/finance/record-links.mjs';
-import { el, icon, formatDate, relativeDays, productLabel, plural, renewalStage, textSpan, todayIso } from '../../core.js';
+import { el, icon, formatDate, relativeDays, productLabel, plural, renewalStage, textSpan, todayIso, notHere } from '../../core.js';
 import { button, confirmDialog, mutedText, tag, toast } from '../../ui.js';
 import { contractStepButton } from './renewal.js';
 import { debtClosed, replacedBy } from '../../../../lib/finance/settled-contracts.mjs';
@@ -119,7 +119,7 @@ export function renewalWorkbench(ctx, contracts, { coverage = { state: 'complete
   const search = el('input', { class: 'input', type: 'search', placeholder: 'Instituição ou contrato', 'aria-label': 'Plano de renovações: buscar instituição ou contrato' });
   // Busca vinda de outra tela (ex.: Relationship 360 → ?plano_busca=<instituição>).
   search.value = new URLSearchParams(location.search).get('plano_busca') || '';
-  const entityLabel = (id) => !entities ? null : !id ? 'Nível de grupo' : (entities.byId?.get(id)?.short_name || entities.byId?.get(id)?.legal_name || 'Entidade sem acesso de leitura');
+  const entityLabel = (id) => !entities ? null : !id ? 'Nível de grupo' : (entities.byId?.get(id)?.short_name || entities.byId?.get(id)?.legal_name || (entities.failed ? 'Empresa não lida agora' : 'Entidade sem acesso de leitura'));
   const body = el('div', { class: 'stack renewal-plan' });
   const created = new Map(); // tarefas confirmadas nesta tela, por contrato
 
@@ -272,18 +272,18 @@ export function renewalOperations(ctx, { entities = null, contracts = [], fallba
       toolbar.hidden = false;
     } catch (error) {
       if (!reads.isCurrent(token)) return;
-      if (error.status !== 503) toolbar.hidden = false;
+      if (!notHere(error)) toolbar.hidden = false;
       // Modo degradado: serviço ausente neste ambiente (schema do Arandu 10 não
-      // aplicado = 503). O plano local sobre os contratos carregados volta, com
+      // aplicado). O plano local sobre os contratos carregados volta, com
       // aviso explícito de que não é a carteira lida pelo servidor.
-      if (error.status === 503 && !append && fallback && !Object.values(filters).some(Boolean)) { section.replaceWith(fallback()); return; }
+      if (notHere(error) && !append && fallback && !Object.values(filters).some(Boolean)) { section.replaceWith(fallback()); return; }
       state.error = error;
     }
     state.loading = false;
     draw();
   }
 
-  const entityLabel = (id) => !entities ? null : !id ? 'Nível de grupo' : (entities.byId?.get(id)?.short_name || entities.byId?.get(id)?.legal_name || 'Entidade sem acesso de leitura');
+  const entityLabel = (id) => !entities ? null : !id ? 'Nível de grupo' : (entities.byId?.get(id)?.short_name || entities.byId?.get(id)?.legal_name || (entities.failed ? 'Empresa não lida agora' : 'Entidade sem acesso de leitura'));
   const enrichment = () => state.coverage?.enrichment || {};
   const partial = (key) => enrichment()[key] && enrichment()[key].complete === false;
 

@@ -13,7 +13,7 @@
 import { linkAttrs, recordAttrs } from '../../../lib/finance/record-links.mjs';
 import { taskOwnerId, taskSource } from '../../../lib/finance/task-source.mjs';
 import { debtClosed, replacedBy } from '../../../lib/finance/settled-contracts.mjs';
-import { el, icon, formatDate, daysUntil, renewalStage, plural, textSpan } from '../core.js';
+import { el, icon, formatDate, daysUntil, renewalStage, plural, textSpan, notHere } from '../core.js';
 import { tag, mutedText, button } from '../ui.js';
 import { loadEntities, entityName } from './entities.js';
 
@@ -233,7 +233,7 @@ export function deadlineRadar(ctx, { onlyMine: initialMine = false } = {}) {
     if (wantObligations) obligationsState = 'loading';
     const obligationRead = wantObligations ? readOpenObligations(ctx)
       .then((result) => { obligations = result.rows; obligationsMore = result.truncated; obligationsState = 'ready'; })
-      .catch((error) => { obligations = []; obligationsState = error.status === 503 || error.status === 404 ? 'unavailable' : error.status === 403 ? 'forbidden' : 'error'; }) : Promise.resolve();
+      .catch((error) => { obligations = []; obligationsState = error.status === 404 || notHere(error) ? 'unavailable' : error.status === 403 ? 'forbidden' : 'error'; }) : Promise.resolve();
     Promise.all([ctx.audience === 'company' ? ctx.loadApprovals() : Promise.resolve([]), loadEntities(ctx), obligationRead]).then(([rows, loaded]) => {
       approvals = ctx.approvalsError ? [] : rows || [];
       approvalsState = ctx.audience !== 'company' ? 'none' : ctx.approvalsError ? 'error' : 'ready';

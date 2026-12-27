@@ -2,7 +2,7 @@
 // sem modelo de IA; aqui a pessoa escolhe o que entra, e o que está à vista é o que sai na impressão e nos arquivos.
 import { el, icon, textSpan, cutoffHint, cutoffToday } from '../core.js';
 import { button, emptyState, errorState, field, loading, menu, mutedText, tag, toast } from '../ui.js';
-import { economicEntitySelect, loadEntities } from './entities.js';
+import { economicEntitySelect, entitiesGate, loadEntities } from './entities.js';
 import { renderBlock } from './economic-blocks.js';
 import { recordAttrs } from '../../../lib/finance/record-links.mjs';
 import { wholeMoney } from '../../../lib/finance/display-text.mjs';
@@ -102,7 +102,7 @@ export async function economicReportPage(ctx) {
   const entities = await loadEntities(ctx);
   const root = el('div', { class: 'report-view' });
   if (!entities.available || !entities.rows.length) {
-    root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'layers', text: 'O relatório lê as entidades jurídicas que a sua conta enxerga. Cadastre ou libere uma entidade.' }));
+    root.append(entitiesGate(ctx, entities, { text: 'O relatório lê as entidades jurídicas que a sua conta enxerga. Cadastre ou libere uma entidade.' }));
     return root;
   }
   const today = cutoffToday();

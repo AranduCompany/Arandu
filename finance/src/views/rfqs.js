@@ -7,7 +7,7 @@ import { passportPrefill, SOURCE_LABELS } from '../../../lib/finance/passport.mj
 import { negotiationNextStep, ACTOR_LABEL } from '../../../lib/finance/negotiation-next-step.mjs';
 import { el, icon, fold, daysUntil, relativeDays, formatDate, formatDateTime, productLabel, demandHeadline, RFQ_STATUS, fieldValue, todayIso, textSpan, textStrong, textItem, plural } from '../core.js';
 import { pill, linkButton, button, emptyState, errorState, person, progress, field, catalogControl, formValues, saveIndicator, toast, confirmDialog, tag, onSubmit, toastError } from '../ui.js';
-import { loadEntities, entityContextSelect, inContext, entityName, entityField } from './entities.js';
+import { entitiesFailed, loadEntities, entityContextSelect, inContext, entityName, entityField } from './entities.js';
 import { filterToolbar, revealActiveChip } from './shared/filters.js';
 import { deadlineNote } from './shared/deadline-note.js';
 
@@ -278,7 +278,7 @@ async function loadRefinancing(ctx, facilityId, desired) {
     // Só contrato já em renegociação pode ter processo aberto. Sem leitura, o servidor confere de novo ao criar.
     const inCourse = contract?.status === 'renewing' ? await ctx.api(`contract-negotiations?contract_id=${encodeURIComponent(contract.id)}`).then((out) => negotiationInCourse(out.processes), () => null) : null;
     return { ...refinancingPrefill({ facility, outstanding: snapshot?.outstanding_amount ?? null, asOf: snapshot?.as_of ?? null, desired }), contract, inCourse, foreign: snapshot?.outstanding_amount && facility.currency !== 'BRL' ? facility.currency : null };
-  } catch { return null; }
+  } catch (error) { return { failed: error }; }
 }
 
 const inCourseNote = (ctx, { id, title = null }) => el('p', { class: 'callout callout-warning', role: 'status' }, [icon('alert'), el('span', {}, [
@@ -296,6 +296,7 @@ export async function newRfq(ctx) {
   const root = el('div', { class: 'wizard' });
   // Refinanciamento iniciado do portfólio: dados vêm da facility canônica.
   const refinance = params.get('refinance') && !source ? await loadRefinancing(ctx, params.get('refinance'), desiredFromQuery(params)) : null;
+  if (refinance?.failed) return errorState({ title: 'Não foi possível ler a operação a refinanciar', error: 'A solicitação nasce com os dados dela. Tente de novo em instantes; nada foi criado.', onRetry: () => ctx.rerender() });
   if (params.get('refinance') && !source && !refinance) root.append(el('p', { class: 'callout callout-warning', role: 'status' }, [icon('alert'), textSpan('A operação de origem não foi encontrada no portfólio desta organização. Comece uma demanda sem dados pré-preenchidos.')]));
   if (params.get('clone') && !source) root.append(el('p', { class: 'callout callout-warning' }, [icon('alert'), textSpan('A solicitação de origem não está disponível nesta organização. Comece uma nova demanda sem dados copiados.')]));
 
@@ -338,6 +339,7 @@ export async function newRfq(ctx) {
   const descriptionField = field({ label: 'Contexto da necessidade', control: description, optionalLabel: true });
   // Entidade do grupo em que o processo nasce (quem o enxerga depende dela).
   const entities = await loadEntities(ctx);
+  if (entities.failed) return entitiesFailed(ctx);
   const entityWrap = entityField(entities);
   productStep.append(productCards, titleField, descriptionField, ...(entityWrap ? [entityWrap] : []));
   wraps.set('title', titleField);
