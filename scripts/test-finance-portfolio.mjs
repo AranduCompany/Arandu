@@ -387,6 +387,22 @@ reset((entry) => buyer(entry)
   assert.match(res.payload.boundary, /não calcula juros/);
   assert.ok(!sent.some((entry) => entry.url.includes('rpc/')));
 }
+// Operação com contrato: a carteira diz se já há solicitação no lugar dela. A leitura que falha não derruba a tela nem vira "nada registrado".
+{
+  const [CONTRACT, RFQ] = ['00000000-0000-4000-8000-0000000000c5', '00000000-0000-4000-8000-0000000000c6'];
+  const read = async (over = {}) => {
+    const rows = { fin_facilities: [{ id: FACILITY, provider_id: PROVIDER, contract_id: CONTRACT, currency: 'BRL', status: 'active', schedule_version: 0 }], fin_contracts: [{ id: CONTRACT, status: 'renewing' }],
+      fin_events: [{ id: 'e1', entity_id: RFQ, metadata: { contract_id: CONTRACT } }], fin_rfqs: [{ id: RFQ, title: 'Renovação', status: 'open', created_at: '2026-10-01T00:00:00Z' }], ...over };
+    reset((entry) => buyer(entry) ?? rows[new URL(entry.url).pathname.split('/').at(-1)] ?? []);
+    return (await call('GET', 'portfolio', { url: `/api/finance/portfolio?organization_id=${ORG}` })).payload;
+  };
+  assert.deepEqual((await read()).replacements, [{ facility_id: FACILITY, state: 'request', request: { id: RFQ, title: 'Renovação', status: 'open' } }]);
+  assert.ok(sent.filter((entry) => /fin_(contracts|events|rfqs)\?/.test(entry.url)).every((entry) => entry.url.includes(`organization_id=eq.${ORG}`) && !/id=in\./.test(entry.url)), 'pela organização, sem lista de identificadores');
+  const broken = await read({ fin_rfqs: { message: 'falha' } });
+  assert.deepEqual([broken.replacements, broken.facilities.length], [[{ facility_id: FACILITY, state: 'unread', request: null }], 1]);
+  assert.deepEqual((await read({ fin_facilities: [{ id: FACILITY, provider_id: PROVIDER, contract_id: null, currency: 'BRL', status: 'active', schedule_version: 0 }] })).replacements, []);
+  assert.ok(!sent.some((entry) => /fin_(contracts|events|rfqs)\?/.test(entry.url)), 'sem contrato não há o que procurar');
+}
 // Carteira grande: a fonte corta cada resposta (`db-max-rows`) e as páginas seguintes completam. O que não veio inteiro sai nomeado.
 {
   const fac = (n) => `00000000-0000-4000-8000-${String(1000 + n).padStart(12, '0')}`;

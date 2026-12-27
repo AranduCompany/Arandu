@@ -696,6 +696,40 @@ test('janela de refinanciamento abre solicitação pré-preenchida pela facility
   await noHorizontalOverflow(page);
 });
 
+test('operação que já tem solicitação: vencimentos e painel dizem em que pé está e levam a ela, sem oferecer outra', async ({ page }) => {
+  const RFQ = '00000000-0000-4000-8000-000000000071', request = (status) => [{ facility_id: FACILITY, state: 'request', request: { id: RFQ, title: 'Renovação da conta', status } }];
+  await mockSession(page, 'finance_manager', { portfolio: { ...PORTFOLIO, replacements: request('collecting') } });
+  await page.goto('/finance/portfolio.html#vencimentos');
+  const row = page.locator('.refinancing-row').filter({ hasText: 'Conta garantida' });
+  await expect(row).toContainText('Solicitação em coleta de propostas');
+  await expect(row.getByRole('link', { name: 'Ver solicitação de Conta garantida' })).toHaveAttribute('href', `/finance/rfq.html?id=${RFQ}`);
+  await expect(row.locator('[data-intent="preparar-refinanciamento"]')).toHaveCount(0);
+  await noHorizontalOverflow(page);
+  await page.goto('/finance/portfolio.html');
+  await page.getByRole('button', { name: 'Conta garantida', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Conta garantida' });
+  await expect(panel).toContainText('A solicitação "Renovação da conta", criada a partir do contrato, está em coleta de propostas.');
+  await expect(panel.getByRole('link', { name: 'Ver solicitação' })).toHaveAttribute('href', `/finance/rfq.html?id=${RFQ}`);
+  await expect(panel.getByRole('link', { name: 'Preparar refinanciamento' })).toHaveCount(0);
+});
+
+test('solicitação já contratada permite preparar outra; leitura que falha é dita e não esconde a ação', async ({ page }) => {
+  const RFQ = '00000000-0000-4000-8000-000000000071', portfolio = { ...PORTFOLIO, replacements: [{ facility_id: FACILITY, state: 'request', request: { id: RFQ, title: 'Renovação da conta', status: 'contracted' } }] };
+  await mockSession(page, 'finance_manager', { portfolio });
+  await page.goto('/finance/portfolio.html');
+  await page.getByRole('button', { name: 'Conta garantida', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Conta garantida' });
+  await expect(panel).toContainText('já foi contratada.');
+  await expect(panel.getByRole('link', { name: 'Ver solicitação' })).toBeVisible();
+  await expect(panel.getByRole('link', { name: 'Preparar refinanciamento' })).toBeVisible();
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await mockSession(page, 'finance_manager', { portfolio: { ...PORTFOLIO, replacements: [{ facility_id: FACILITY, state: 'unread', request: null }] } });
+  await page.goto('/finance/portfolio.html?r=2#vencimentos');
+  const row = page.locator('.refinancing-row').filter({ hasText: 'Conta garantida' });
+  await expect(row).toContainText('Não foi possível ler se já há solicitação');
+  await expect(row.locator('[data-intent="preparar-refinanciamento"]')).toBeVisible();
+});
+
 test('refinanciamento com facility fora do escopo avisa e não pré-preenche', async ({ page }) => {
   await mockSession(page);
   await page.route('**/api/finance/rfq-editor**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, draft: null }) }));
