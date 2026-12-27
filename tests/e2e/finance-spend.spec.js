@@ -81,6 +81,18 @@ test('instituição do link: o topo e os registros são só dela, e trocar a esc
   expect(await overflow(page)).toBeLessThanOrEqual(1);
 });
 
+test('sem conferência: quem gere chega à conferência da empresa em foco; os demais só leem a contagem', async ({ page }) => {
+  const more = { payments: payments.map((entry) => (entry.id === `${EQUIP}-2026-12` ? { ...entry, verification_status: 'unverified' } : entry)) };
+  await setup(page, { more });
+  await page.goto('/finance/spend.html');
+  await expect(page.getByTestId('history-BRL').getByRole('link', { name: '1 sem conferência' })).toHaveAttribute('href', /portfolio\.html\?.*acao=conferir-pagamentos/);
+  await page.unroute('**/api/finance/**');
+  await setup(page, { more, role: 'viewer' });
+  await page.reload();
+  await expect(page.getByTestId('history-BRL')).toContainText('1 sem conferência');
+  await expect(page.getByRole('link', { name: '1 sem conferência' })).toHaveCount(0);
+});
+
 test('evolução: compara componente a componente, abre a contribuição e o endereço guarda o período', async ({ page }) => {
   const { calls } = await setup(page);
   await page.goto('/finance/spend.html');

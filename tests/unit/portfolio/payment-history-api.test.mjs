@@ -135,3 +135,26 @@ test('parcelas vencidas de várias operações: lê a organização, devolve só
   assert.equal(h.state.writes, 0);
   for (const table of ['fin_facilities', 'fin_facility_payments', 'fin_facility_repayments']) { h.state.failTable = table; await assert.rejects(open(), undefined, table); }
 });
+
+test('o que espera a conferência de quem lê: só o que outra pessoa lançou, por fonte; cronograma que falha é dito', async () => {
+  const waiting = async () => {
+    const req = Object.assign(Readable.from([]), { method: 'GET', url: `/api/finance/facility-payments/unverified?organization_id=${h.ORG}`, headers: {} });
+    const res = { setHeader() {}, end(value) { this.payload = JSON.parse(value); } };
+    await handleFinance(req, res, 'facility-payments/unverified', h.deps);
+    return res.payload;
+  };
+  h.state.payments = [];
+  assert.deepEqual((await waiting()).groups, []);
+  const F = h.state.facilities[0].id, viewer = (await h.deps.requireUser()).user.id;
+  const open = { verification_status: 'unverified', source_type: 'bank_statement', source_reference: 'Extrato', evidence_reference: 'Pasta', recorded_by: '00000000-0000-4000-8000-0000000000aa' };
+  h.state.payments = [payment(open), payment({ ...open, id: '00000000-0000-4000-8000-0000000000f2', recorded_by: viewer, principal_amount: '30.00' })];
+  h.state.repayments = [{ facility_id: F, legal_entity_id: h.ENT, schedule_version: 1, due_on: `${month}-01`, principal_amount: '130.00', recorded_at: '2026-01-01T00:00:00Z' }];
+  const out = await waiting();
+  assert.deepEqual(out.groups.map((group) => [group.reference, group.rows.map((row) => [row.facility_id, row.total, row.notes.map((note) => note.text)])]), [['Extrato', [[F, '110.00', ['Principal do mês igual ao cronograma.']]]]]);
+  assert.deepEqual([out.own, out.schedule_read, h.state.writes], [[{ facility_id: F }], true, 0]);
+  h.state.failTable = 'fin_facility_repayments';
+  const partial = await waiting();
+  assert.deepEqual([partial.schedule_read, partial.groups[0].rows[0].notes], [false, []]);
+  h.state.failTable = 'fin_facility_payments';
+  await assert.rejects(waiting());
+});

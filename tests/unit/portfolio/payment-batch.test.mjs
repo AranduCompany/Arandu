@@ -63,6 +63,6 @@ test('contra o que já foi lançado: casa a mais nos juros e o mesmo pagamento e
 test('o envio leva só o que foi informado; os totais não somam moedas', () => {
   const row = item({ facility: op('a', { currency: 'USD' }) }), sent = paymentToSend(row, readPaid(row, { paid_on: '2026-12-15', principal_amount: '1000' }, TODAY), { source_type: 'bank_statement', source_reference: 'Extratos', evidence_reference: 'Pasta' }, '2026-12-15');
   assert.deepEqual(sent, { facility_id: 'a', competence: '2026-12-01', paid_on: '2026-12-15', currency: 'USD', principal_amount: 1000, schedule_due_on: '2026-12-15', source_type: 'bank_statement', source_reference: 'Extratos', evidence_reference: 'Pasta' });
-  assert.deepEqual(totalsToSend([{ facility: op('a'), total: '10.10' }, { facility: op('b', { currency: 'USD' }), total: '5.00' }, { facility: op('c'), total: '0.20' }]), [{ currency: 'BRL', total: '10.30' }, { currency: 'USD', total: '5.00' }]);
+  assert.deepEqual(totalsToSend([{ facility: op('b', { currency: 'USD' }), total: '5.00' }, { facility: op('a'), total: '10.10' }, { facility: op('c'), total: '0.20' }]), [{ currency: 'BRL', total: '10.30' }, { currency: 'USD', total: '5.00' }]);
   assert.deepEqual([...paymentsOf([pay('a', '2026-10-01'), pay('a', '2026-12-01')]).get('a')].map((one) => one.paid_on), ['2026-12-01', '2026-10-01']);
 });

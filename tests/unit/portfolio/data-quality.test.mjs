@@ -106,7 +106,8 @@ test('pagamentos: parcela sem lançamento, sem conferência, sem juros e nada a 
   assert.deepEqual([run([payment('1', 'a', '2026-10')]).text, run([payment('1', 'a', '2026-10')]).months], ['1 parcela vencida sem pagamento lançado.', [{ month: '2026-11', principal: '100.00' }]]);
   const both = months.map((month, i) => payment(String(i), 'a', month));
   assert.equal(run(both).state, 'ok');
-  assert.equal(run([both[0], { ...both[1], verification_status: 'unverified' }]).action, 'verify');
+  const waiting = run([both[0], { ...both[1], verification_status: 'unverified' }]);
+  assert.deepEqual([waiting.action, waiting.batch], ['verify', 'conferir-pagamentos']);
   assert.match(run(both.map((row) => ({ ...row, interest_amount: null }))).text, /sem os juros informados/);
   assert.equal(run([], []).state, 'none');
   // Lançamento estornado não fica à espera de conferência.

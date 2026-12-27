@@ -120,6 +120,14 @@ test('determinístico: mesma entrada, mesma saída', () => {
   assert.deepEqual(run(input), run([...input].reverse()));
 });
 
+test('sem conferência só conta o que alguém ainda pode conferir: estorno e estornado ficam fora, sem mudar valores', () => {
+  const p = { facility_id: 'f1', competence: '2026-01-01', paid_on: '2026-01-10', interest_amount: '10.00', verification_status: 'unverified' };
+  const rows = [pay({ ...p, id: 'wrong' }), pay({ ...p, id: 'undo', entry_kind: 'reversal', reverses_payment_id: 'wrong' }), pay({ ...p, id: 'right', interest_amount: '12.00' })];
+  const [brl] = run(rows).by_currency;
+  assert.deepEqual([brl.unverified_entries, brl.entries, brl.reversed_entries, brl.components.interest.total], [1, 3, 1, '12.00']);
+  assert.equal(run(rows.slice(0, 2)).by_currency[0].unverified_entries, 0);
+});
+
 test('rejeição ou confirmação posterior ao corte ainda é pagamento sem verificação no corte', () => {
   const p = { facility_id: 'f1', competence: '2026-06-01', paid_on: '2026-06-29', recorded_at: '2026-06-30T23:59:59.999999Z' };
   const rows = [

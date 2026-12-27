@@ -9,6 +9,7 @@ import { PAYMENT_FIELDS, PAYMENT_SOURCES } from '../../../lib/finance/payment-le
 import { batchDrawer, batchItem, batchRunner, definite, notSent, openItems, stopsBatch } from './batch-common.js';
 import { entityName, GROUP } from './entities.js';
 import { alertBox, picker, showError } from './import-common.js';
+import { reviewersText } from './payment-review.js';
 
 const RESULT = { refused: 'Não registrado', unknown: 'O servidor não confirmou', waiting: 'Ainda não enviado' };
 const LABEL = Object.fromEntries(PAYMENT_FIELDS);
@@ -137,7 +138,7 @@ export function openPaymentBatch(ctx, entities, { facilities, entity = null }) {
       return stopsBatch(cause);
     }
   }
-  const words = { done: (n) => `${plural(n, 'pagamento registrado', 'pagamentos registrados')}.`, none: 'Nenhum pagamento registrado ainda.', state: RESULT, complete: 'Falta outra pessoa conferir cada um. Até lá, eles aparecem como "Sem conferência".' };
+  const words = { done: (n) => `${plural(n, 'pagamento registrado', 'pagamentos registrados')}.`, none: 'Nenhum pagamento registrado ainda.', state: RESULT, complete: `Falta outra pessoa conferir cada um. ${reviewersText(ctx)}` };
   const run = batchRunner({ area, flags, saveOne, onFix: () => stepFill(), words,
     next: () => linkButton('Ver contra o cronograma', ctx.href(`/finance/spend.html${entity && entity !== GROUP ? `?entidade=${encodeURIComponent(entity)}` : ''}#cronograma`), { variant: 'primary' }) });
 

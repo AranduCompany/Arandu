@@ -27,11 +27,13 @@ const LIST = new Intl.ListFormat('pt-BR', { type: 'conjunction' });
 const opened = new Set();
 
 /** Duas ou mais operações com a mesma lacuna: o registro em conjunto evita um formulário por operação. */
-const BATCH = { 'registrar-contratos': (n) => `Registrar ${n} contratos`, 'registrar-cronogramas': (n) => `Registrar ${n} cronogramas`, 'atualizar-saldos': (n) => `Atualizar ${n} saldos`, 'registrar-pagamentos': (n) => `Registrar pagamentos de ${n} operações` };
+const BATCH = { 'registrar-contratos': (n) => `Registrar ${n} contratos`, 'registrar-cronogramas': (n) => `Registrar ${n} cronogramas`, 'atualizar-saldos': (n) => `Atualizar ${n} saldos`, 'registrar-pagamentos': (n) => `Registrar pagamentos de ${n} operações`, 'conferir-pagamentos': (n) => `Conferir pagamentos de ${n} operações` };
+/** Contrato e conferência são de quem gere a equipe. */
+const MANAGER = ['registrar-contratos', 'conferir-pagamentos'];
 function batchLinks(ctx, rows, key, entity) {
   if (!ctx.can('edit_profile')) return [];
   const wanted = rows.map((o) => o.cells[key].batch).filter(Boolean), times = (action) => wanted.filter((one) => one === action).length;
-  return [...new Set(wanted)].filter((action) => times(action) > 1 && (action !== 'registrar-contratos' || ctx.can('create_rfq'))).map((action) => linkButton(BATCH[action](times(action)), ctx.href(portfolioHref(entity, action)), { size: 'sm' }));
+  return [...new Set(wanted)].filter((action) => times(action) > 1 && (!MANAGER.includes(action) || ctx.can('create_rfq'))).map((action) => linkButton(BATCH[action](times(action)), ctx.href(portfolioHref(entity, action)), { size: 'sm' }));
 }
 
 /** Abre, sobre esta tela, o formulário que resolve a pendência. A carteira só é lida quando alguém vai gravar. */
