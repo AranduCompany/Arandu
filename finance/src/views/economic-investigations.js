@@ -570,7 +570,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
         runner.attempted.add(step.tool);
         runner.currentLabel = toolLabel(step.tool);
         renderDetail();
-        const result = await write('steps', { version: detail.investigation.version, tool: step.tool, args: followUp ? step.args ?? {} : {} });
+        const result = await write('steps', { version: detail.investigation.version, tool: step.tool, args: step.args ?? {} });
         if (result) { runner.done += 1; continue; }
         // Falha intermediária (sessão, limite de uso, rede, conflito): a gravação pode ter ocorrido antes da resposta
         // se perder. Reconcilia pelo servidor e para; repetir fica para a pessoa, depois de ver o estado real.
@@ -599,11 +599,11 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
     else if (open && !detail.next?.plan_stale && step.args?.scenarios && !waiting && !blocked) tail = button('Executar cenário do plano', { size: 'sm', variant: 'secondary', onClick: () => runTool(step.tool, step.args) });
     // Valor que não serviu pede outro valor: repetir a etapa vazia não ajudaria.
     else if ((step.outcome === 'no_coverage' || step.outcome === 'error') && open && step.needs_input && hasParamForm(step.tool)) tail = button('Informar outros valores', { size: 'sm', variant: 'secondary', onClick: () => toggleForm(item, step.tool) });
-    else if (step.outcome === 'no_coverage' || step.outcome === 'error') tail = open && canRunNext(step, detail.investigation.state) ? button('Executar de novo', { size: 'sm', variant: 'ghost', onClick: () => runTool(step.tool, {}) }) : tag(step.outcome === 'error' ? 'Não concluída' : 'Sem resultado', 'warning');
+    else if (step.outcome === 'no_coverage' || step.outcome === 'error') tail = open && canRunNext(step, detail.investigation.state) ? button('Executar de novo', { size: 'sm', variant: 'ghost', onClick: () => runTool(step.tool, step.args ?? {}) }) : tag(step.outcome === 'error' ? 'Não concluída' : 'Sem resultado', 'warning');
     else if (blocked) tail = tag('Aguarda outra etapa', 'warning');
     else if (step.needs_input && open && hasParamForm(step.tool)) tail = button('Informar parâmetros', { size: 'sm', variant: 'secondary', onClick: () => toggleForm(item, step.tool) });
     else if (step.needs_input) tail = tag(canStart() ? 'Precisa de valores seus' : 'Precisa de valores', 'neutral');
-    else if (canRunNext(step, detail.investigation.state) && open) tail = button('Executar', { size: 'sm', onClick: () => runTool(step.tool, {}) });
+    else if (canRunNext(step, detail.investigation.state) && open) tail = button('Executar', { size: 'sm', onClick: () => runTool(step.tool, step.args ?? {}) });
     // Sem comando na linha (quem só lê, ou investigação encerrada), a situação é dita: a ausência de resultado não é um resultado.
     else tail = tag('Não executada', 'neutral');
     const note = uncovered ? step.note : blocked ? 'Depende de uma etapa do plano que está sem cobertura.' : waiting && !step.done ? `Depende de ${step.waiting_on.map(toolLabel).join(', ')}, ainda sem resultado nesta versão das premissas.`

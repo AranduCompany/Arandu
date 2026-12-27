@@ -81,6 +81,10 @@ test('investigação: a próxima ação sai do estado gravado', () => {
   assert.deepEqual([look({ next: planned([ready]) }).headline.action, look({ next: planned([ready]) }).headline.title], ['run', '1 análise pronta para executar']);
   const input = look({ next: planned([{ ...ready, done: true, outcome: 'complete' }, { tool: 'compare_cdi_scenarios', ready: true, status: 'needs_input', needs_input: true, outcome: 'pending' }]), steps: [step('get_facilities')] });
   assert.deepEqual([input.headline.action, input.headline.tool, input.headline.step], ['input', 'compare_cdi_scenarios', 'impact']);
+  // Escolher a série não é hipótese, e pedido sem formulário para abrir não vira o próximo passo.
+  const asks = (tool) => look({ next: planned([{ ...ready, done: true, outcome: 'complete' }, { tool, ready: true, status: 'available', needs_input: true, outcome: 'pending' }]), steps: [step('get_facilities')] }).headline;
+  assert.deepEqual([asks('get_market_observation').action, asks('get_market_observation').title], ['input', 'Falta escolher a série']);
+  assert.deepEqual([asks('get_debt_service_profile').action, asks('prepare_mission_proposal').action], ['data', 'consolidate']);
   const complete = look({ next: planned([{ ...ready, done: true, outcome: 'complete' }], { complete: true }), steps: [step('get_facilities'), step('compare_debt_alternatives')] });
   assert.deepEqual([complete.headline.action, states(complete).evidence, states(complete).alternatives, states(complete).decision], ['consolidate', 'done', 'done', 'todo']);
   const blind = look({ next: planned([{ tool: 'get_ipca_exposures', ready: false, status: 'no_coverage', note: 'Sem operação em IPCA.' }]) });
