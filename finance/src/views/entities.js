@@ -6,15 +6,18 @@
 // contexto nunca amplia acesso. Sem entidades cadastradas (ou num transporte
 // que não as conhece), tudo continua funcionando como antes.
 
-import { el, plural, textSpan } from '../core.js';
-import { tag, field } from '../ui.js';
+import { el, notHere, plural, textSpan } from '../core.js';
+import { tag, field, emptyState, errorState, toast } from '../ui.js';
 import { entityLabel, entityTree } from '../../../lib/finance/entities.mjs';
 
 const CONTEXT_KEY = 'arandu-finance-entity';
 export const ALL = '';
 export const GROUP = 'group';
 
-/** Carrega (uma vez por página) as entidades que a pessoa enxerga. */
+/**
+ * Carrega (uma vez por página) as entidades que a pessoa enxerga. Lista que não foi lida (`failed`) é diferente de lista vazia:
+ * a tela avisa e deixa ler de novo (`ctx.entitiesError`, app.js), e nenhum cadastro abre sem saber de que empresa ele é.
+ */
 export function loadEntities(ctx) {
   if (ctx.audience !== 'company' || !ctx.organization) return Promise.resolve(emptyEntities());
   ctx.entitiesPromise ||= ctx.api(`entities?organization_id=${ctx.orgId}`)
@@ -22,10 +25,31 @@ export function loadEntities(ctx) {
       const rows = result.rows || [];
       return { rows, byId: new Map(rows.map((row) => [row.id, row])), scope: result.scope || 'group', canAdmin: Boolean(result.can_admin), baseCurrency: result.base_currency || null, available: true };
     })
-    .catch(() => emptyEntities());
+    .catch((error) => {
+      const failed = ![403, 404].includes(error?.status) && !notHere(error);
+      if (failed) ctx.entitiesError = error;
+      return { ...emptyEntities(), failed };
+    });
   return ctx.entitiesPromise;
 }
 function emptyEntities() { return { rows: [], byId: new Map(), scope: 'group', canAdmin: false, baseCurrency: null, available: false }; }
+
+/** A lista não foi lida: o que houve e como tentar de novo. */
+export const entitiesFailed = (ctx) => el('div', { 'data-entities-failed': '' }, errorState({ title: 'Não foi possível ler as empresas do grupo',
+  error: 'Os registros continuam salvos. Sem a lista, esta tela não sabe de que empresa é cada um.', onRetry: () => ctx.rerender() }));
+
+/** Tela que lê uma empresa por vez: o que mostrar quando a lista não foi lida ou está vazia. `null` quando dá para seguir. */
+export function entitiesGate(ctx, entities, { text, iconName = 'layers', action = null }) {
+  if (entities.available && entities.rows.length) return null;
+  return entities.failed ? entitiesFailed(ctx) : emptyState({ title: 'Nenhuma entidade disponível', iconName, text, action });
+}
+
+/** Cadastro sem a lista de empresas gravaria no grupo sem ninguém escolher: não abre, e diz por quê. */
+export function entitiesReady(entities) {
+  if (!entities?.failed) return true;
+  toast('A lista de empresas não carregou, e o registro ficaria sem empresa. Atualize a página e tente de novo.', 'error');
+  return false;
+}
 
 export function selectedEntity() {
   try { return sessionStorage.getItem(CONTEXT_KEY) || ALL; } catch { return ALL; }
@@ -43,7 +67,8 @@ export function linkedEntity(entities) {
 
 /** Uma linha (RFQ/contrato) pertence ao contexto escolhido? Unidade conta na entidade-mãe. */
 export function inContext(entities, row, context = selectedEntity()) {
-  if (!context) return true;
+  // Sem a lista não há seletor na tela: um filtro que a pessoa não vê esconderia registros.
+  if (!context || entities.failed) return true;
   if (context === GROUP) return !row.legal_entity_id;
   const entity = entities.byId.get(row.legal_entity_id);
   return row.legal_entity_id === context || entity?.parent_id === context;
@@ -79,7 +104,7 @@ export function focusOn(value) {
 export function entityName(entities, id) {
   if (!id) return 'Nível de grupo';
   const entity = entities.byId.get(id);
-  return entity ? entityLabel(entity, entities.byId) : 'Entidade sem acesso de leitura';
+  return entity ? entityLabel(entity, entities.byId) : entities.failed ? 'Empresa não lida agora' : 'Entidade sem acesso de leitura';
 }
 
 export function entityTag(entities, id) {

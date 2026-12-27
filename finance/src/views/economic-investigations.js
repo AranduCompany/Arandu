@@ -168,7 +168,9 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
     const mine = ++seq;
     root.replaceChildren(card({ title: 'Investigação', body: [loading('Carregando a investigação…')] }));
     let result = null;
-    try { result = await ctx.api(`${RESOURCE}?${params({ investigation_id: id })}`); } catch { result = null; }
+    try { result = await ctx.api(`${RESOURCE}?${params({ investigation_id: id })}`); } catch (error) {
+      if (mine === seq && ![400, 403, 404].includes(error.status)) { root.replaceChildren(errorState({ title: 'Não foi possível carregar a investigação', error, onRetry: () => openLinked(id, entity, { plan }) })); return; }
+    }
     if (mine !== seq) return;
     if (result?.investigation?.legal_entity_id === entity) { detail = result; renderDetail(); onShow(result.investigation); if (plan && canStart()) await planIfNew(result.investigation.objective_kind); return; }
     await showList();
@@ -802,13 +804,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
  * Aceita ?entidade=&investigacao= (os mesmos parâmetros da Central).
  */
 export async function economicInvestigationsPage(ctx) {
-  const { economicEntitySelect, loadEntities } = await import('./entities.js');
+  const { economicEntitySelect, entitiesGate, loadEntities } = await import('./entities.js');
   const { cutoffHint, cutoffToday } = await import('../core.js');
   const entities = await loadEntities(ctx);
   ctx.header({ title: 'Investigações econômicas', subtitle: 'Cada uma guarda premissas, análises, fontes e lacunas. Nada é decidido por ela.' });
   const root = el('div', { class: 'stack' });
   if (!entities.available || !entities.rows.length) {
-    root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'layers', text: 'Uma investigação precisa de uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.' }));
+    root.append(entitiesGate(ctx, entities, { text: 'Uma investigação precisa de uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.' }));
     return root;
   }
   const entitySelect = economicEntitySelect(entities);

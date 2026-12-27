@@ -792,6 +792,15 @@ test('link da cláusula abre o cenário com covenant, fórmula e os valores digi
   // Sem dívida em dólar não há campo do dólar: o foco vai para o EBITDA, que move este índice.
   await factorSetup(page,{factors:{...factors,usd:0}});await page.goto(link(LEV));await expect(control('alternatives.0.ebitda_pct')).toBeFocused();
   await factorSetup(page,{factors:{...factors,clauses:null}});await page.goto(link(LEV));await expect(note).toContainText('As cláusulas não puderam ser lidas agora. Escolha o covenant abaixo.');
+  // Leitura fora do ar: a tela diz que não conferiu, nas abas de CDI e no cenário, e a cláusula do link espera a próxima leitura.
+  await factorSetup(page,{factors});let down=true;
+  await page.route(/\/api\/finance\/economic-scenarios\?/,(route)=>down?route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Serviço temporariamente indisponível.'})}):route.fallback());
+  await page.goto(link(LEV));const unread=page.getByTestId('scenario-unread');
+  await expect(unread).toContainText('Não foi possível ler agora o que está registrado para esta empresa.');await expect(note).toHaveCount(0);
+  await openTab(page,'Juros (CDI)');const noCdi=page.getByTestId('impact-no-cdi').filter({visible:true});
+  await expect(noCdi).toContainText('Não foi possível conferir agora se há operação em CDI nesta empresa. O cálculo dirá se falta algo.');
+  down=false;await noCdi.getByRole('button',{name:'Ler de novo'}).click();await expect(noCdi).toHaveCount(0);
+  await openTab(page,'Vários fatores');await expect(unread).toHaveCount(0);await expect(note).toContainText('Covenant “Alavancagem máxima” escolhido.');await expect(control('covenant.form')).toHaveValue('denominator_over_ebitda');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
 });
 

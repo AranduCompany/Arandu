@@ -178,7 +178,13 @@ export function approvalRequestForm(ctx, rfq, latest) {
       return;
     }
     const { loadPolicies, planSummary, stageAssignments } = policyUi;
-    flags = ((await loadPolicies(ctx))?.flags || []).filter((flag) => flag.active);
+    // Sem os sinalizadores a pessoa pediria aprovação sem declarar o que muda as etapas.
+    try { flags = ((await loadPolicies(ctx))?.flags || []).filter((flag) => flag.active); }
+    catch (failure) {
+      previewFailed = true;
+      modeBox.replaceChildren(errorState({ title: 'Não conseguimos ler os sinalizadores da política', error: failure, onRetry: refresh }));
+      return;
+    }
     const keep = assignments;
     assignments = {};
     for (const stage of evaluation.stages || []) assignments[stage.key] = (keep[stage.key] || []).slice();

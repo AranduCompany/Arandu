@@ -6,7 +6,7 @@
 import { recordAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, formatDate, formatDateTime, cutoffHint, cutoffToday, textSpan, moneyIn } from '../core.js';
 import { button, field, emptyState, errorState, loading, tag, mutedText, linkButton, tabs } from '../ui.js';
-import { economicEntitySelect, loadEntities, entityName } from './entities.js';
+import { economicEntitySelect, entitiesGate, loadEntities, entityName } from './entities.js';
 import { startInvestigationHref } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 import { canPropose } from '../../../lib/finance/mission-state.mjs';
@@ -33,7 +33,7 @@ export async function economicTwinPage(ctx) {
   const entities = await loadEntities(ctx);
   const root = el('div', { class: 'twin-view' });
   if (!entities.available || !entities.rows.length) {
-    root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'layers', text: 'O Twin é lido por entidade jurídica. Cadastre ou libere uma entidade para a sua conta.',
+    root.append(entitiesGate(ctx, entities, { text: 'O Twin é lido por entidade jurídica. Cadastre ou libere uma entidade para a sua conta.',
       action: el('a', { class: 'btn btn-secondary btn-sm', href: ctx.href('/finance/settings.html'), text: 'Abrir configurações' }) }));
     return root;
   }

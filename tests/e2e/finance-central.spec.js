@@ -14,7 +14,7 @@ const RELATIONSHIP = { ok: true, provider: { id: P_ATLAS, name: 'Atlas Bank' }, 
   metrics: { invited: 0, responded: 0, response_rate: null, median_response_days: null, active_contracts: 1, open_issues: 0, median_resolution_days: null, definitions: {} } };
 const SUMMARY = [{ currency: 'BRL', schedules: 4, schedules_observed: 3, observations: 6, verified: 4, above: 2, above_total: 880.4, below: 0, below_total: 0, equal: 1, not_comparable: 1, missing_reference: 0, open_review: 2, under_review: 0, closed_review: 1, contracted_total: 1000, observed_total: 1880.4 }];
 
-async function setup(page, { role = 'admin', crmFails = false, feesStatus = 200, overview = OVERVIEW, extraActivities = [], missions = [], missionsStatus = 200, attention = null, attentionStatus = 200 } = {}) {
+async function setup(page, { role = 'admin', crmFails = false, feesStatus = 200, feesCode = null, overview = OVERVIEW, extraActivities = [], missions = [], missionsStatus = 200, attention = null, attentionStatus = 200 } = {}) {
   const activities = [...extraActivities, { id: A1, organization_id: ORG, version: 1, kind: 'follow_up', subject: 'Retornar sobre tarifa PIX', status: 'planned', due_on: day(-1), owner_id: 'u1', source_reference: 'Reunião de 20/10', related_type: 'provider', related_id: P_ATLAS }];
   const calls = [];
   await page.route('**/api/finance/**', async (route) => {
@@ -31,7 +31,7 @@ async function setup(page, { role = 'admin', crmFails = false, feesStatus = 200,
     if (path === 'provider-relationship') return json(RELATIONSHIP);
     if (path === 'economic-missions' && u.searchParams.get('queue') === 'decisions') return missionsStatus === 200 ? json({ ok: true, rows: missions }) : json({ ok: false, error: 'indisponível' }, missionsStatus);
     if (path === 'attention') return attentionStatus === 200 ? json({ ok: true, as_of: day(0), debt: { endings: [], leftovers: [], missing: [], review: [], ...attention?.debt }, missions: { groups: { act_now: [], reevaluate: [], comparable: [], review_open: [], ...attention?.missions }, gaps: [] } }) : json({ ok: false, error: 'indisponível' }, attentionStatus);
-    if (path === 'fees/summary') return feesStatus === 200 ? json({ ok: true, summary: SUMMARY, lines: [] }) : json({ ok: false, error: 'indisponível' }, feesStatus);
+    if (path === 'fees/summary') return feesStatus === 200 ? json({ ok: true, summary: SUMMARY, lines: [] }) : json({ ok: false, error: 'indisponível', ...(feesCode ? { code: feesCode } : {}) }, feesStatus);
     if (path === 'fees' && req.method() === 'GET') return json({ ok: true, cards: [], columns: ['Serviço'], rows: [], next: null, empty: { title: 'Sem cobranças', text: '—' }, options: { review_status: [['new', 'Revisão necessária']], currency: [['BRL', 'BRL']] }, forms: [] });
     if (path.startsWith('crm-')) {
       if (crmFails) return json({ ok: false, error: 'falha' }, 500);
@@ -104,14 +104,25 @@ test('jornada de relacionamento: concluir o follow-up na instituição tira o it
   await expect(page.locator('#precisa-de-voce').getByText('Retornar sobre tarifa PIX')).toHaveCount(0);
 });
 
-test('fonte que falha vira aviso, nunca "Tudo em dia"; 503 é informado como indisponível', async ({ page }) => {
-  await setup(page, { crmFails: true, feesStatus: 503 });
+test('fonte que falha vira aviso, nunca "Tudo em dia"; só o que o servidor diz não existir é informado como indisponível no ambiente', async ({ page }) => {
+  await setup(page, { crmFails: true, feesStatus: 503, feesCode: 'schema_incompatible' });
   await page.goto('/finance/dashboard.html');
   const attention = page.locator('#precisa-de-voce');
   await expect(attention.getByRole('alert').filter({ hasText: 'Não conseguimos carregar Relacionamentos' })).toBeVisible();
   await expect(attention.getByText('Tarifas: ainda não disponível neste ambiente')).toBeVisible();
   await expect(attention.getByText('Tudo em dia')).toHaveCount(0);
   await expect(attention.getByRole('link', { name: 'Abrir agenda comercial' })).toHaveAttribute('href', /providers\.html#crm-agenda/);
+});
+
+test('serviço fora do ar por um momento não vira "não existe neste ambiente", e o rascunho não lido também avisa', async ({ page }) => {
+  await setup(page, { feesStatus: 503, attentionStatus: 503, missionsStatus: 503 });
+  await page.route('**/api/finance/rfq-editor?**', (route) => route.fulfill({ status: 503, json: { ok: false, error: 'Serviço temporariamente indisponível.' } }));
+  await page.goto('/finance/dashboard.html');
+  const attention = page.locator('#precisa-de-voce');
+  const alert = attention.getByRole('alert').filter({ hasText: 'Não conseguimos carregar' });
+  for (const name of ['Tarifas', 'Dívida', 'Missões econômicas', 'o rascunho em edição']) await expect(alert).toContainText(name);
+  await expect(alert.getByRole('link', { name: 'Abrir Nova solicitação' })).toBeVisible();
+  await expect(attention.getByText('neste ambiente')).toHaveCount(0);
 });
 
 test('leitor não recebe revisão de tarifas nem consulta o resumo', async ({ page }) => {

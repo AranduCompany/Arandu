@@ -12,7 +12,7 @@ import { button, tag, field, drawer, toast, loading, errorState, moneyBlocked, o
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { relationshipContext, relationshipSummary, relationshipCoverageSection } from './relationship-context.js';
 import { entityTree } from '../../../lib/finance/entities.mjs';
-import { loadEntities, entityName } from './entities.js';
+import { entitiesReady, loadEntities, entityName } from './entities.js';
 import { groupContracts } from './contract-field.js';
 import { crmWorkspace } from './crm-workspace.js';
 import { relationshipTimeline } from './relationship-timeline.js';
@@ -247,6 +247,7 @@ export async function openProviderRelationship(ctx, provider, {initialDetail = n
   }
 
   function contactForm() {
+    if (!entitiesReady(entities)) return;
     const name = el('input', { maxlength: '120' });
     const title = el('input', { maxlength: '120' });
     const email = el('input', { type: 'email', maxlength: '254' });
@@ -289,6 +290,7 @@ export async function openProviderRelationship(ctx, provider, {initialDetail = n
   }
 
   function issueForm(detail) {
+    if (!entitiesReady(entities)) return;
     const title = el('input', { maxlength: '200' });
     const category = el('select');
     for (const [value, label] of Object.entries(ISSUE_CATEGORY)) category.add(new Option(label, value));

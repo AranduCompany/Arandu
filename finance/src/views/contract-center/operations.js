@@ -1,6 +1,6 @@
 // Do contrato à exposição (ARA-31): operações de dívida deste contrato, o que contrato e operação registram de cada
 // campo, o uso no Digital Twin e as divergências de pagamento. Leitura do servidor; a tela não calcula nem aponta causa.
-import { el, enumLabel, formatDate, moneyIn, percent } from '../../core.js';
+import { el, enumLabel, formatDate, moneyIn, percent, notHere } from '../../core.js';
 import { button, confirmDialog, loading, mutedText, tag, toast, toastError } from '../../ui.js';
 import { classificationView, exposureGaps, indexerLabel } from '../../../../lib/finance/economic-twin-copy.mjs';
 import { startInvestigationHref } from '../../../../lib/finance/economic-investigation-copy.mjs';
@@ -116,7 +116,7 @@ export function contractOperationsSection(ctx, contract, { manage = false } = {}
     box.replaceChildren(...nodes.filter(Boolean));
   }
   const load = () => ctx.api(`contract-operations?contract_id=${encodeURIComponent(contract.id)}`).then(render).catch((error) => {
-    const quiet = [404, 503].includes(error.status);
+    const quiet = error.status === 404 || notHere(error);
     box.replaceChildren(head, quiet ? mutedText('Operações deste contrato indisponíveis neste ambiente.') : el('div', { class: 'callout callout-warning compact', role: 'alert' }, [
       el('span', { text: error.status === 403 ? 'Seu acesso não permite ver as operações deste contrato.' : 'Não conseguimos carregar as operações agora. Isso não significa que não existam.' }), error.status === 403 ? null : button('Tentar de novo', { size: 'sm', onClick: load })].filter(Boolean)));
   });

@@ -5,7 +5,7 @@ import { el, icon, formatDate, PROVIDER_KINDS, textSpan, todayIso } from '../../
 import { button, field, drawer, toast, loading, confirmDialog, discardDialog, onSubmit, mutedText, toastError } from '../../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../../lib/finance/contract-terms.mjs';
 import { entityTree } from '../../../../lib/finance/entities.mjs';
-import { selectedEntity } from '../entities.js';
+import { entitiesReady, selectedEntity } from '../entities.js';
 import { groupContracts } from '../contract-field.js';
 import { contractTermsFromOperation, contractTermsFromProposal } from '../../../../lib/finance/decided-contract-terms.mjs';
 import { addMonths } from '../contract-registration.js';
@@ -23,6 +23,7 @@ const addDays = (day, days) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 
  * da operação, porque só contrato da mesma entidade pode ser vinculado a ela; o resto vem preenchido e pode ser corrigido.
  */
 export function openImportContract(ctx, entities, { providerId: presetProvider = null, decided = null, operation = null } = {}) {
+  if (!entitiesReady(entities)) return null;
   const form = el('form', { class: 'stack', id: 'contract-import-form', novalidate: true });
   const category = el('select', { name: 'product' });
   for (const [value, text] of Object.entries(CONTRACT_CATEGORIES)) category.add(new Option(text, value));

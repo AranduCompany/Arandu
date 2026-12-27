@@ -4,7 +4,7 @@ import { el, icon, formatDate, plural, textSpan, textStrong } from '../core.js';
 import { card, button, tag, field, emptyState, errorState, loading, toast, confirmDialog, person, drawer, onSubmit, mutedText, toastError } from '../ui.js';
 import { entityTree } from '../../../lib/finance/entities.mjs';
 import { graphContextCard } from './graph-context.js';
-import { entityName, entityTag } from './entities.js';
+import { entitiesFailed, entityName, entityTag } from './entities.js';
 
 /** Consolidado por entidade, sobre o que a pessoa pode ler. */
 export function entitySummaryCard(ctx) {
@@ -35,6 +35,7 @@ export function entitySummaryCard(ctx) {
 /** Seção de Configurações: entidades, moeda base e escopo dos membros. */
 export function entitySettings(ctx, entities) {
   const root = el('div', { class: 'stack' });
+  if (entities.failed) { root.append(entitiesFailed(ctx)); return root; }
   if (!entities.available) {
     root.append(emptyState({ title: 'Entidades indisponíveis neste ambiente', text: 'A estrutura de entidades do grupo não está disponível aqui.', compact: true, iconName: 'building' }));
     return root;
@@ -112,6 +113,7 @@ export function entitySettings(ctx, entities) {
 /** Escopo de cada membro: grupo inteiro ou entidades específicas. Só o admin altera. */
 export function memberScopes(ctx, entities) {
   const box = el('div', {}, loading());
+  if (entities.failed) { box.replaceChildren(entitiesFailed(ctx)); return box; }
   if (!entities.available || !entities.rows.length) {
     box.replaceChildren(mutedText('Sem entidades cadastradas, todos os membros enxergam o grupo inteiro, como hoje.'));
     return box;

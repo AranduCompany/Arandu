@@ -1,7 +1,7 @@
 // Processos e atividades vinculados a uma negociação ou contrato.
 // Extraído de views/crm-workspace.js (v7.0).
 
-import { el, formatDate, formatDateTime, todayIso, textStrong } from '../../core.js';
+import { el, formatDate, formatDateTime, todayIso, textStrong, notHere } from '../../core.js';
 import { loading, mutedText } from '../../ui.js';
 import { ACTIVITY_KINDS, ACTIVITY_STATUS, STAGES, enc, memberLabel, crmList } from './model.js';
 
@@ -16,6 +16,6 @@ export function crmLinkedPanel(ctx, { relatedId, providerId = null, providerName
     box.replaceChildren(el('h3', { text: 'Relacionamento comercial vinculado' }),
       items.length ? el('ul', { class: 'plain-list crm-list' }, items) : mutedText(`Nenhum processo ou atividade vinculado a ${noun}.`),
       ...(providerId ? [el('a', { class: 'btn btn-ghost btn-sm', href: ctx.href(`/finance/providers.html?provider_id=${enc(providerId)}`) }, el('span', { class: 'btn-label', text: `Abrir relacionamento${providerName ? ` com ${providerName}` : ''}` }))] : []));
-  }).catch((error) => box.replaceChildren(el('h3', { text: 'Relacionamento comercial vinculado' }), mutedText(error.status === 503 ? 'Registro comercial indisponível neste ambiente.' : 'Vínculos comerciais indisponíveis agora.')));
+  }).catch((error) => box.replaceChildren(el('h3', { text: 'Relacionamento comercial vinculado' }), mutedText(notHere(error) ? 'Registro comercial indisponível neste ambiente.' : 'Não foi possível ler os vínculos comerciais agora. Isso não significa que não haja nenhum.')));
   return box;
 }

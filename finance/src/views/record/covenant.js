@@ -1,6 +1,6 @@
 // Covenant (ou outra obrigação) no painel: o medido contra o limite da cláusula, o prazo do período, quem revisou e as ações que
 // o servidor permite. Medição sem revisão não vira conformidade, e período sem dado diz que falta dado.
-import { cutoffToday, el, formatDate, formatDateTime } from '../../core.js';
+import { cutoffToday, el, formatDate, formatDateTime, icon } from '../../core.js';
 import { button, formDrawer, menu, mutedText, tag } from '../../ui.js';
 import { OBLIGATION_KINDS, OPERATORS } from '../../../../lib/finance/covenants.mjs';
 import { OWN_STEP, STEP_FORM, canTakeStep, measurementPreview, periodActions } from '../../../../lib/finance/covenant-actions.mjs';
@@ -43,7 +43,7 @@ export async function readRecord(ctx, { kind, id }, panel) {
   const [data, forms] = await Promise.all([
     ctx.api(`covenants/detail?${query(ctx, { format: 'records', id: period })}`),
     // Os formulários vêm prontos do servidor, com o estado exato do período; sem eles o painel segue como leitura.
-    canTakeStep(role, 'measure') ? ctx.api(`covenants/detail?${query(ctx, { id: period })}`).then((d) => d.actions ?? []).catch(() => []) : []
+    canTakeStep(role, 'measure') ? ctx.api(`covenants/detail?${query(ctx, { id: period })}`).then((d) => d.actions ?? []).catch(() => null) : []
   ]);
   const p = data.record;
   const f = p.facts ?? {};
@@ -52,7 +52,7 @@ export async function readRecord(ctx, { kind, id }, panel) {
   const measured = covenantValue(f.measured_value, f);
   const limit = covenantValue(f.threshold, f);
   const who = (member) => memberName(ctx.members, member);
-  const acts = periodActions({ forms, role, viewerId: ctx.viewer?.id, record: p, measurements: data.measurements, evidence: data.evidence, waivers: data.waivers, today: cutoffToday() });
+  const acts = periodActions({ forms: forms ?? [], role, viewerId: ctx.viewer?.id, record: p, measurements: data.measurements, evidence: data.evidence, waivers: data.waivers, today: cutoffToday() });
   const early = acts.notes.find((note) => note.key === 'early');
   const gaps = [
     f.has_data ? null : !f.metric ? 'Sem evidência de entrega registrada neste período.'
@@ -102,7 +102,8 @@ export async function readRecord(ctx, { kind, id }, panel) {
         f.factual_result === null || f.factual_result === undefined ? null : el('p', { text: `${measuredText(f)}${f.status === 'under_review' ? ' A conclusão depende da revisão.' : ''}` }),
         marginText(f, p.title) ? el('p', { text: marginText(f, p.title) }) : null
       ] } : null,
-      { title: 'O que falta', testid: 'record-missing', body: gaps.length || acts.reviewByOther ? [gaps.length ? el('ul', { class: 'impact-list', role: 'list' }, gaps.map((text) => el('li', { text }))) : null, acts.reviewByOther ? reviewHandoff(ctx, { period: p, recordedBy: acts.recordedBy }) : null].filter(Boolean) : null },
+      { title: 'O que falta', testid: 'record-missing', body: gaps.length || acts.reviewByOther || !forms ? [forms ? null : el('div', { class: 'callout callout-warning compact', role: 'alert' }, [icon('alert', { size: 14 }),
+        el('span', {}, [el('span', { text: 'As ações deste período não carregaram agora. ' }), el('button', { type: 'button', class: 'link-button', text: 'Tentar de novo', onclick: () => panel.reread() })])]), gaps.length ? el('ul', { class: 'impact-list', role: 'list' }, gaps.map((text) => el('li', { text }))) : null, acts.reviewByOther ? reviewHandoff(ctx, { period: p, recordedBy: acts.recordedBy }) : null].filter(Boolean) : null },
       hasRoom(f, p.title) ? { title: 'Quanto falta para o limite', testid: 'record-room', body: roomStudy(ctx, { period: p, facts: f, onUse: measure ? (preset) => open(measure, preset) : null }) } : null,
       { title: 'Registro', body: definitionList([
         ['Prazo', formatDate(p.due_on)], f.grace_until && f.grace_until !== p.due_on ? ['Tolerância', `até ${formatDate(f.grace_until)}`] : null, ['Frequência', FREQUENCY[p.frequency] ?? 'Não informada'],

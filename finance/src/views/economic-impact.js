@@ -6,7 +6,7 @@
 import { recordPage, recordAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, formatDateTime, cutoffHint, cutoffToday, todayIso, textSpan } from '../core.js';
 import { card, button, toast, linkButton, field, emptyState, errorState, loading, onSubmit, mutedText, tabs } from '../ui.js';
-import { economicEntitySelect, loadEntities, entityName } from './entities.js';
+import { economicEntitySelect, entitiesGate, loadEntities, entityName } from './entities.js';
 import { missionPanel } from './economic-missions.js';
 import { scenarioJourneyPanel } from './economic-scenario-journey.js';
 import { scenarioFactorsPanel } from './economic-scenarios.js';
@@ -69,11 +69,7 @@ export async function economicImpact(ctx) {
   const missions = missionPanel(ctx, { scope: () => lastScope, entityLabel: (id) => entityName(entities, id), canAdmin: () => Boolean(entities?.canAdmin), withQueue: false });
 
   if (!entities.available || !entities.rows.length) {
-    root.append(emptyState({
-      title: 'Nenhuma entidade disponível',
-      iconName: 'layers',
-      text: 'A leitura de impacto precisa de uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.'
-    }));
+    root.append(entitiesGate(ctx, entities, { text: 'A leitura de impacto precisa de uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.' }));
     return root;
   }
 
@@ -239,13 +235,13 @@ export async function economicImpact(ctx) {
   // Entidade sem CDI: as duas abas de choque dizem isso antes do cálculo e levam ao cenário do índice que ela tem.
   const noCdi = [0, 1].map(() => el('div', { class: 'stack', 'data-testid': 'impact-no-cdi', hidden: true }));
   let registered = null;
-  const onFactors = (factors) => {
+  const onFactors = (factors, reread = null) => {
     registered = factors;
-    const notice = noCdiNotice(factors);
+    const notice = reread ? { text: 'Não foi possível conferir agora se há operação em CDI nesta empresa. O cálculo dirá se falta algo.', options: [{ label: 'Ler de novo', run: reread }] } : noCdiNotice(factors);
     for (const slot of noCdi) {
       slot.hidden = !notice;
-      slot.replaceChildren(...(notice ? [el('p', { class: 'callout callout-info compact' }, [icon('info', { size: 14 }), textSpan(notice.text)]),
-        el('div', { class: 'form-actions' }, notice.options.map(({ kind, label }) => button(label, { type: 'button', size: 'sm', onClick: () => { if (kind) factorsPanel.open(kind); workbench.select('fatores', { focus: true }); } })))] : []));
+      slot.replaceChildren(...(notice ? [el('p', { class: `callout callout-${reread ? 'warning' : 'info'} compact` }, [icon(reread ? 'alert' : 'info', { size: 14 }), textSpan(notice.text)]),
+        el('div', { class: 'form-actions' }, notice.options.map(({ kind, label, run }) => button(label, { type: 'button', size: 'sm', onClick: () => { if (run) return run(); if (kind) factorsPanel.open(kind); workbench.select('fatores', { focus: true }); } })))] : []));
     }
   };
   const factorsPanel = scenarioFactorsPanel(ctx, {

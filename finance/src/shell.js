@@ -2,7 +2,7 @@
 // Estrutura do espaço de trabalho: barra lateral, barra superior, navegação
 // móvel, busca (Ctrl/Cmd+K), central de notificações e faixa da demonstração.
 
-import { el, icon, timeAgo, RFQ_STATUS, CONTRACT_STATUS, formatDate, textSpan, textStrong, productLabel } from './core.js';
+import { el, icon, notHere, timeAgo, RFQ_STATUS, CONTRACT_STATUS, formatDate, textSpan, textStrong, productLabel } from './core.js';
 import { avatar, iconButton, button, toast, confirmDialog, toastError } from './ui.js';
 import { areasFor, navItems, locate, homePath, mobileTabs } from '../../lib/finance/navigation.mjs';
 
@@ -431,6 +431,12 @@ export function installNotificationCenter(ctx, bell) {
       draw();
     } catch (error) {
       list.replaceChildren(el('p', { class: 'muted pad', text: `Não foi possível carregar notificações: ${error.message}` }));
+      // Sino sem número diria "nada novo". Com avisos já lidos antes, o número anterior continua.
+      if (!rows.length && !notHere(error) && ![403, 404].includes(error.status)) {
+        badge.hidden = false;
+        badge.textContent = '!';
+        bell.setAttribute('aria-label', 'Notificações: não carregaram agora');
+      }
     }
   };
   unreadButton.addEventListener('click', () => { onlyUnread = true; unreadButton.setAttribute('aria-pressed', 'true'); allButton.setAttribute('aria-pressed', 'false'); draw(); });

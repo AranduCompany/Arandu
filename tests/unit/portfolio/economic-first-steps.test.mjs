@@ -69,3 +69,9 @@ test('quem só lê vê o que falta com quem faz, sem link para um formulário qu
   assert.equal(steps[0].path, `/finance/portfolio.html?entidade=${ENT}`);
   assert.equal(economicFirstStepsProgress(steps).next, null);
 });
+
+test('dívida que não foi lida: o passo é conferir na Carteira, e não importar de novo', () => {
+  const [facility] = economicFirstSteps({ entity: ENT, twin: null, role: 'finance_manager' });
+  assert.equal(facility.state, 'unknown');
+  assert.equal(facility.path, `/finance/portfolio.html?entidade=${ENT}`);
+});

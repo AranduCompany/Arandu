@@ -9,7 +9,7 @@ import { fileSources } from './file-sources.js';
 // Nenhum segredo é pedido ou aceito aqui.
 
 import { linkAttrs } from '../../../lib/finance/record-links.mjs';
-import { el, icon, formatDate, formatDateTime, uid, plural, textSpan, textStrong } from '../core.js';
+import { el, icon, formatDate, formatDateTime, uid, plural, textSpan, textStrong, notHere } from '../core.js';
 import { button, tag, field, drawer, toast, confirmDialog, sessionLink, loading, errorState, mutedText } from '../ui.js';
 import { CHARGING_UNITS } from '../../../lib/finance/fee-intelligence.mjs';
 import { periodText, amountText } from './fee-import.js';
@@ -59,7 +59,7 @@ export function erpHubSection(ctx, { contracts = [] } = {}) {
         rows.length ? el('ul', { class: 'plain-list crm-list' }, rows.map(row)) : mutedText('Nenhuma integração configurada.'),
         admin ? button('Configurar Business Central', { size: 'sm', iconName: 'plus', onClick: () => configure() }) : mutedText('Somente administração configura integrações.'));
     } catch (error) {
-      list.replaceChildren(error.status === 503 ? el('p', { class: 'callout callout-info compact', text: 'Integrações de ERP ainda não estão disponíveis neste ambiente.' }) : errorState({ title: 'Integrações indisponíveis', error: { ...error, message: erpErrorMessage(error) }, onRetry: load }));
+      list.replaceChildren(notHere(error) ? el('p', { class: 'callout callout-info compact', text: 'Integrações de ERP ainda não estão disponíveis neste ambiente.' }) : errorState({ title: 'Integrações indisponíveis', error: error.status === 503 ? 'Não foi possível ler as integrações agora. Isso não significa que não haja nenhuma.' : { ...error, message: erpErrorMessage(error) }, onRetry: load }));
     }
   };
   function row(cfg) {

@@ -420,6 +420,7 @@ async function render({ refresh = false, rebuildShell = false } = {}) {
   const mine = ++turn;
   if (refresh) typing ??= keepTyping(root);
   if (refresh) { ctx.approvalsPromise = null; }
+  if (ctx.entitiesError) { ctx.entitiesPromise = null; ctx.entitiesError = null; }
   if (!refresh && view !== 'boundaries') root.replaceChildren(loading());
   let session = null;
   let failure = null;
@@ -461,6 +462,13 @@ async function render({ refresh = false, rebuildShell = false } = {}) {
     root.replaceChildren(node);
     if (ctx.data.coverage?.possibly_incomplete) root.prepend(el('p', { class: 'muted', role: 'note', text: 'Este resumo tem cobertura limitada. Contagens e indicadores consideram apenas os registros carregados. Consulte as listas e os detalhes para conferir o contexto completo.' }));
   }
+  // Lista de empresas que não foi lida: a tela que não depende dela continua, mas diz que falta. Alguma leitura termina depois da tela.
+  ctx.entitiesPromise?.then(() => {
+    if (mine !== turn || !ctx.entitiesError || root.querySelector('[data-entities-failed]')) return;
+    root.prepend(el('p', { class: 'callout callout-warning compact', role: 'alert', 'data-entities-failed': '' }, [icon('alert', { size: 14 }),
+      el('span', {}, [el('span', { text: 'A lista de empresas do grupo não carregou: os registros aparecem sem a empresa e sem esse filtro. ' }),
+        el('button', { type: 'button', class: 'link-button', text: 'Ler de novo', onclick: () => render() })])]));
+  });
   typing?.after();
   typing = null;
   root.setAttribute('aria-busy', 'false');

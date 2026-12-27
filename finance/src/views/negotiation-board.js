@@ -2,7 +2,7 @@
 // Quadro de respostas e "Antes de comparar" da negociação (lib/finance/
 // negotiation-board.mjs). Lê o que a tela já carregou (convites e propostas do
 // portal) e a lista canônica de propostas externas; não grava nada.
-import { el, icon, todayIso, textSpan, textStrong } from '../core.js';
+import { el, icon, todayIso, textSpan, textStrong, notHere } from '../core.js';
 import { card, pill, tag, loading, mutedText } from '../ui.js';
 import { PRODUCTS } from '../../../lib/finance/product-fields.mjs';
 import { negotiationBoard } from '../../../lib/finance/negotiation-board.mjs';
@@ -26,7 +26,7 @@ export function openInTab(tab, targetId) {
 
 /**
  * Propostas externas da negociação (mesmo contrato da seção de propostas).
- * 503 = indisponível neste ambiente; outro erro = não carregou (nunca "nenhuma").
+ * Recurso que não existe neste ambiente (`notHere`) é informativo; outro erro = não carregou (nunca "nenhuma").
  */
 // Uma consulta por renderização da solicitação: o quadro e "Antes de comparar"
 // compartilham o resultado. A chave é o próprio objeto da RFQ — recarregar a
@@ -43,7 +43,7 @@ async function fetchExternals(ctx, rfq) {
     const result = await ctx.api(`external-proposals?organization_id=${ctx.orgId}&rfq_id=${encodeURIComponent(rfq.id)}&limit=50`);
     return { rows: result.rows || [], more: Boolean(result.page?.has_more), problem: null };
   } catch (error) {
-    return { rows: [], more: false, problem: error.status === 503 ? 'unavailable' : 'failed' };
+    return { rows: [], more: false, problem: notHere(error) ? 'unavailable' : 'failed' };
   }
 }
 

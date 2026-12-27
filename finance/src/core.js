@@ -292,6 +292,12 @@ export function needsRenewalAttention(contract) {
   return ['window', 'past_notice'].includes(renewalStage(contract).stage);
 }
 
+/**
+ * O recurso não existe neste ambiente: o servidor diz isso com um código. Um 503 sem ele é falha de agora (banco fora do ar,
+ * tempo esgotado), e a tela precisa dizer que não leu e deixar tentar de novo.
+ */
+export const notHere = (error) => ['schema_incompatible', 'route_not_found'].includes(error?.code);
+
 /** Elementos só com texto (sempre como texto, nunca HTML). */
 export const textSpan = (text) => el('span', { text });
 export const textStrong = (text) => el('strong', { text });

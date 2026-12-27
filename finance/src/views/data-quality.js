@@ -3,7 +3,7 @@
 import { el, formatDate, icon, moneyIn, plural, textSpan } from '../core.js';
 import { button, card, emptyState, errorState, field, linkButton, loading, mutedText, tag, toast, toastError } from '../ui.js';
 import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
-import { economicEntitySelect, loadEntities } from './entities.js';
+import { economicEntitySelect, entitiesGate, loadEntities } from './entities.js';
 import { registerFromContract } from './shared/contract-operation.js';
 import { agreementCard } from './record-agreement.js';
 import { reconciliationCard } from './balance-reconciliation.js';
@@ -170,7 +170,7 @@ export async function dataQuality(ctx) {
   const root = el('div', { class: 'stack dq-page' });
   const params = new URLSearchParams(location.search);
   if (!entities.available || !entities.rows.length) {
-    root.append(emptyState({ title: 'Nenhuma entidade disponível', iconName: 'layers', text: 'A conferência reúne os registros das entidades liberadas para a sua conta.' }));
+    root.append(entitiesGate(ctx, entities, { text: 'A conferência reúne os registros das entidades liberadas para a sua conta.' }));
     return root;
   }
   const scope = economicEntitySelect(entities, { name: 'entidade', group: { value: GROUP, label: 'Grupo: todas as entidades que você pode ler' } });
