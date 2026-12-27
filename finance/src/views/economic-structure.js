@@ -60,7 +60,7 @@ export function structurePanel(ctx, data, entity = null) {
   let filter = null;
   const operations = el('section', { class: 'card twin-card', 'aria-label': 'Operações', 'data-testid': 'twin-operations' });
   const choices = [];
-  const matches = (o) => o.currency === filter.currency && (filter.missing ? o.outstanding === null : (o[filter.field] ?? 'unknown') === filter.key && o.outstanding !== null);
+  const matches = (o) => o.currency === filter.currency && (filter.missing ? o.outstanding === null && o.balance_state !== 'not_started' : (o[filter.field] ?? 'unknown') === filter.key && o.outstanding !== null);
 
   function choose(next) {
     filter = filter?.id === next?.id ? null : next;
@@ -87,7 +87,7 @@ export function structurePanel(ctx, data, entity = null) {
       table('Operações', [
         { label: 'Operação', cell: (o) => el('div', {}, [el('button', { type: 'button', class: 'row-open', 'aria-haspopup': 'dialog', onclick: () => openOperation(ctx, o, data), text: o.operation }), el('span', { class: 'row-sub', text: `${o.institution} · ${o.indexer_label}` })]) },
         ...(group ? [{ label: 'Entidade', cell: (o) => o.entity }] : []),
-        { label: 'Saldo registrado', num: true, cell: (o) => (o.balance_state === 'conflict' ? 'Saldos em conflito' : o.outstanding === null ? 'Sem saldo'
+        { label: 'Saldo registrado', num: true, cell: (o) => (o.balance_state === 'conflict' ? 'Saldos em conflito' : o.balance_state === 'not_started' ? el('span', { class: 'twin-balance' }, [textSpan('Ainda não começou'), el('span', { class: 'row-sub', text: `saldo a partir de ${formatDate(o.starts_on)}` })]) : o.outstanding === null ? 'Sem saldo'
           : el('span', { class: 'twin-balance' }, [el('strong', { text: amount(o.outstanding, o.currency) }), el('span', { class: 'row-sub', text: `em ${formatDate(o.balance_as_of)}` })])) },
         { label: 'Próximo vencimento', cell: dueCell },
         { label: 'Contrato', cell: (o) => contractLink(ctx, o) }
@@ -95,17 +95,17 @@ export function structurePanel(ctx, data, entity = null) {
     );
   }
 
-  const cell = (label, value, note = null) => el('div', { class: 'position-cell' }, [el('dt', { text: label }), el('dd', {}, [el('strong', { class: 'num', text: value }), note].filter(Boolean))]);
+  const cell = (label, value, ...notes) => el('div', { class: 'position-cell' }, [el('dt', { text: label }), el('dd', {}, [el('strong', { class: 'num', text: value }), ...notes].filter(Boolean))]);
   const currencies = s.by_currency.map((c) => {
     const dims = DIMENSIONS.filter((d) => c.dimensions[d.id]?.length);
-    const blind = c.operations_without_balance;
+    const later = c.operations_not_started ?? 0, blind = c.operations_without_balance - later;
     // Uma fatia só não é distribuição: basta dizer com quem está o saldo inteiro.
     const single = dims.length > 0 && dims.every((d) => c.dimensions[d.id].length === 1);
     return el('section', { class: 'card twin-currency', 'data-testid': 'twin-currency', 'aria-label': `Estrutura em ${c.currency}` }, [
       el('div', { class: 'position-row' }, [
         el('div', { class: 'position-head' }, [el('h2', { text: c.currency }), mutedText(plural(c.operations, 'operação ativa', 'operações ativas'), 'span')]),
         el('dl', { class: 'position-cells' }, [
-          cell('Saldo registrado', amount(c.outstanding, c.currency, 'Sem saldo conhecido'), blind ? choice(`${c.currency}|missing`, el('button', { type: 'button', class: 'link-button', text: `${plural(blind, 'operação', 'operações')} sem saldo, fora das participações` }), { currency: c.currency, missing: true, label: `sem saldo (${c.currency})` }) : null),
+          cell('Saldo registrado', amount(c.outstanding, c.currency, 'Sem saldo conhecido'), blind ? choice(`${c.currency}|missing`, el('button', { type: 'button', class: 'link-button', text: `${plural(blind, 'operação', 'operações')} sem saldo, fora das participações` }), { currency: c.currency, missing: true, label: `sem saldo (${c.currency})` }) : null, later ? mutedText(`${plural(later, 'operação ainda não começou', 'operações ainda não começaram')}`, 'span') : null),
           cell('Saldo com contrato vinculado', share(c.contract_share_bps)),
           cell('Saldo mais antigo', c.oldest_balance_on ? formatDate(c.oldest_balance_on) : '—')
         ])
@@ -177,7 +177,7 @@ export function ladderPanel(ctx, data, entity = null) {
         el('h3', { text: `Fora da escada: ${amount(c.ladder.unallocated_total, c.currency)}` }),
         el('ul', { class: 'impact-list', role: 'list' }, c.ladder.unallocated.map((u) => line(u, c.currency, u.reason)))
       ]) : null,
-      c.operations_without_balance ? mutedText(`${plural(c.operations_without_balance, 'operação sem saldo utilizável não entra', 'operações sem saldo utilizável não entram')} na escada.`) : null
+      c.operations_without_balance ? mutedText(`${plural(c.operations_without_balance, 'operação sem saldo utilizável não entra', 'operações sem saldo utilizável não entram')} na escada${c.operations_not_started ? `, ${c.operations_not_started === c.operations_without_balance ? 'porque ainda não começou' : `${c.operations_not_started} delas porque ainda não ${c.operations_not_started === 1 ? 'começou' : 'começaram'}`}` : ''}.`) : null
     ], { 'data-testid': 'twin-ladder', 'aria-label': `Escada de vencimentos em ${c.currency}` });
   });
   const guessed = s.by_currency.some(({ ladder }) => ladder && (ladder.unallocated.length || ladder.buckets.some((b) => Number(b.final_maturity_balance) > 0)));

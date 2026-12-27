@@ -62,7 +62,7 @@ export function nextDueText(o) {
 export function operationFacts(o) {
   return definitionList([
     ['Instituição', o.institution],
-    ['Saldo', o.outstanding !== null && o.outstanding !== undefined ? `${moneyIn(o.outstanding, o.currency)}${o.balance_as_of ? ` em ${formatDate(o.balance_as_of)}` : ''}` : o.balance_state === 'conflict' ? 'Saldos em conflito na mesma data' : 'Sem saldo registrado até a data de corte'],
+    ['Saldo', o.outstanding !== null && o.outstanding !== undefined ? `${moneyIn(o.outstanding, o.currency)}${o.balance_as_of ? ` em ${formatDate(o.balance_as_of)}` : ''}` : o.balance_state === 'conflict' ? 'Saldos em conflito na mesma data' : o.balance_state === 'not_started' ? `Ainda não há: começa em ${formatDate(o.starts_on)}` : 'Sem saldo registrado até a data de corte'],
     ['Indexador', o.indexer_label ?? 'Não informado'],
     ['Próxima parcela', nextDueText(o)],
     ['Vencimento final', o.maturity_on ? formatDate(o.maturity_on) : 'Não informado']

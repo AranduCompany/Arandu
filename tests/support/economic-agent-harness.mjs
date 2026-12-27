@@ -43,7 +43,7 @@ export function reset() {
     ],
     history: [], stored: [],
     providers: [{ id: PROVIDER_A, name: 'Banco Sintético Alfa' }, { id: PROVIDER_B, name: 'Banco Sintético Beta' }],
-    missions: [], events: [], periods: [], obligations: [], covenants: [], guarantees: [], contracts: [], rfqs: [], proposals: [], proposalVersions: [], externalProposals: [], approvals: [], approvalSteps: [], steps: [], investigations: [], measurements: [], reviews: [], documents: [], extractions: [], facts: [], tasks: [],
+    missions: [], events: [], periods: [], obligations: [], covenants: [], guarantees: [], contracts: [], decisions: [], rfqs: [], proposals: [], proposalVersions: [], externalProposals: [], approvals: [], approvalSteps: [], steps: [], investigations: [], measurements: [], reviews: [], documents: [], extractions: [], facts: [], tasks: [],
     entities: [{ id: ENT, legal_name: 'Empresa Sintética S.A.', short_name: 'Empresa Sintética', kind: 'legal_entity' }, { id: OTHER_ENT, legal_name: 'Outra Entidade Sintética', short_name: null, kind: 'legal_entity' }],
     serverMaxRows: null, pagesRefused: false
   });
@@ -174,8 +174,10 @@ export function installFetch() {
     else if (entry.url.includes('fin_document_extractions?')) body = state.extractions;
     else if (entry.url.includes('fin_extraction_facts?')) body = state.facts;
     else if (entry.url.includes('fin_tasks?')) body = state.tasks;
-    else if (entry.url.includes('fin_rfqs?select=')) body = state.rfqs;
-    else if (entry.url.includes('fin_proposals?select=')) body = state.proposals;
+    else if (entry.url.includes('fin_decisions?select=')) body = state.decisions;
+    // Situação pedida, como no banco: a contratada só volta para quem a pede.
+    else if (entry.url.includes('fin_rfqs?select=')) body = state.rfqs.filter((row) => row.status === undefined || !params.get('status') || ofEntity(params.get('status'), row.status));
+    else if (entry.url.includes('fin_proposals?select=')) body = state.proposals.filter((row) => !params.get('rfq_id')?.startsWith('in.(') || ofEntity(params.get('rfq_id'), row.rfq_id));
     else if (entry.url.includes('fin_approval_requests?select=')) body = state.approvals;
     else if (entry.url.includes('fin_approval_steps?select=')) body = state.approvalSteps;
     else if (entry.url.includes('fin_proposal_versions?select=')) body = state.proposalVersions;
