@@ -8,6 +8,7 @@ import { card, button, linkButton, emptyState, errorState, loading, toast, confi
 import { approvalSummaryLine, validApproval } from '../shared/approvals.js';
 import { memberName } from '../shared/people.js';
 import { keyTerms } from '../shared/terms.js';
+import { fillOpenTasksNote, requestTasks } from '../shared/request-tasks.js';
 import { proposalChanges } from '../../../../lib/finance/comparison-context.mjs';
 
 export function decisionTab(ctx, rfq, { decision, contract, policy, approvals, manage, externalUi, entities }) {
@@ -110,7 +111,9 @@ export function decisionTab(ctx, rfq, { decision, contract, policy, approvals, m
       reviewed.focus();
       return;
     }
-    if (!await confirmDialog({ title: `Registrar a escolha de ${chosen?.provider_name}?`, description: chosen?.origin==='buyer_recorded_external'?externalUi.externalDecisionConfirmation:'A decisão fica registrada de forma permanente e a solicitação passa para “Decidida”. Em seguida você registra o contrato.', confirmLabel: 'Registrar decisão' })) return;
+    const pendingWork = el('div', { class: 'stack-sm', 'aria-live': 'polite', 'data-testid': 'open-tasks-note' });
+    fillOpenTasksNote(ctx, rfq.id, pendingWork);
+    if (!await confirmDialog({ body: pendingWork, title: `Registrar a escolha de ${chosen?.provider_name}?`, description: chosen?.origin==='buyer_recorded_external'?externalUi.externalDecisionConfirmation:'A decisão fica registrada de forma permanente e a solicitação passa para “Decidida”. Em seguida você registra o contrato.', confirmLabel: 'Registrar decisão' })) return;
     submit.disabled = true;
     try {
       const external=chosen?.origin==='buyer_recorded_external';
@@ -132,7 +135,7 @@ export function decisionTab(ctx, rfq, { decision, contract, policy, approvals, m
       } else submit.disabled = false;
     }
   });
-  wrap.append(form);
+  wrap.append(...[requestTasks(ctx, rfq.id), form].filter(Boolean));
   return wrap;
 }
 

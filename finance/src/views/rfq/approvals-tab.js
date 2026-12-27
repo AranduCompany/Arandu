@@ -7,6 +7,7 @@ import { pill, button, emptyState, errorState, loading, toast, confirmDialog, pr
 import { approvalSteps, approvalActions, currentStep, approvalSummaryLine } from '../shared/approvals.js';
 import { memberName, memberTitle } from '../shared/people.js';
 import { keyTerms } from '../shared/terms.js';
+import { requestTasks } from '../shared/request-tasks.js';
 
 export function lazyPolicyTimeline(ctx, request, options) {
   const box = el('div', { 'aria-busy': 'true' }, loading());
@@ -38,8 +39,10 @@ export function approvalCard(ctx, request, rfq, { onChange, compact = false } = 
     external?el('p',{class:'callout callout-info',text:`Transcrição externa · versão ${external.current_version} · revisão da solicitação ${external.rfq_revision}. ${external.notice||'A conferência não autentica o emissor, não comprova assinatura ou aceite institucional.'}`}):null,
     request.rationale ? el('blockquote', { class: 'rationale' }, [el('span', { class: 'rationale-label', text: 'Contexto do solicitante' }), el('p', { text: request.rationale })]) : null,
     proposal && !compact ? keyTerms(rfq.product, proposal.terms,external?{currency:external.currency??null}:{}) : null,
-    request.policy_snapshot ? lazyPolicyTimeline(ctx, request, { onChange }) : approvalSteps(request, ctx.members)
-  ]);
+    request.policy_snapshot ? lazyPolicyTimeline(ctx, request, { onChange }) : approvalSteps(request, ctx.members),
+    // O que a equipe ainda não terminou, antes dos botões de quem decide.
+    request.status === 'pending' && !request.stale && !compact ? requestTasks(ctx, rfq.id, { heading: 'h4' }) : null
+  ].filter(Boolean));
   if (mine && !request.stale) node.append(el('div', { class: 'approval-cta' }, [el('p', { class: 'approval-your-turn' }, [icon('clock', { size: 14 }), textSpan(request.policy_snapshot ? 'Você é aprovador(a) de uma etapa ativa.' : 'Sua decisão é a próxima etapa.')]), approvalActions(ctx, request, { onDone: onChange })]));
   if (request.status === 'pending' && request.policy_snapshot && ctx.can?.('create_rfq')) {
     node.append(el('div', { class: 'row-actions' }, button('Substituir este pedido', { variant: 'ghost', size: 'sm', iconName: 'edit', onClick: async () => {
@@ -65,7 +68,7 @@ export function approvalsTab(ctx, rfq, approvals, { manage }) {
   const [latest, ...older] = approvals;
   if (latest) wrap.append(approvalCard(ctx, latest, rfq, { onChange: () => ctx.reload() }));
   const canRequest = manage && proposals.length && (['collecting', 'comparing'].includes(rfq.status) || (rfq.status==='open' && rfq.external_decision_alternatives?.length)) && (!latest || latest.status !== 'pending' || latest.stale) && !rfq.decision_id;
-  if (canRequest) wrap.append(approvalRequestForm(ctx, rfq, latest));
+  if (canRequest) wrap.append(...[requestTasks(ctx, rfq.id), approvalRequestForm(ctx, rfq, latest)].filter(Boolean));
   if (!latest && !canRequest) wrap.append(emptyState({ title: 'Nenhuma aprovação solicitada', text: proposals.length ? 'Quem gerencia a solicitação pode pedir aprovação de uma proposta a um ou mais aprovadores, em ordem.' : 'A aprovação fica disponível quando houver propostas.', iconName: 'checkCircle' }));
   if (older.length) wrap.append(el('details', { class: 'history' }, [el('summary', { text: `Pedidos anteriores (${older.length})` }), ...older.map((request) => approvalCard(ctx, request, rfq, { compact: true }))]));
   return wrap;

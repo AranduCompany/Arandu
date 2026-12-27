@@ -43,7 +43,10 @@ export function approvalActions(ctx, request, { onDone }) {
       });
       if (comment === null) return;
     } else {
-      const ok = await confirmDialog({ title: 'Aprovar esta proposta?', description: 'Sua aprovação fica registrada com data e hora. Se houver próximo aprovador, ele será avisado.', confirmLabel: 'Aprovar' });
+      // Tarefa ainda aberta nesta solicitação aparece antes do voto, venha ele da lista, do contexto ou da aba.
+      const pendingWork = el('div', { class: 'stack-sm', 'aria-live': 'polite', 'data-testid': 'open-tasks-note' });
+      import('./request-tasks.js').then((m) => m.fillOpenTasksNote(ctx, request.rfq_id, pendingWork)).catch(() => pendingWork.replaceChildren('Não foi possível conferir as tarefas abertas desta solicitação agora.'));
+      const ok = await confirmDialog({ title: 'Aprovar esta proposta?', description: 'Sua aprovação fica registrada com data e hora. Se houver próximo aprovador, ele será avisado.', body: pendingWork, confirmLabel: 'Aprovar' });
       if (!ok) return;
     }
     for (const node of actions.querySelectorAll('button')) node.disabled = true;

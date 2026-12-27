@@ -66,6 +66,8 @@ export function approvalBrief(ctx, request, rfq) {
   return el('section', { class: 'drawer-section approval-brief', 'data-freshness': request.freshness || (reasons.length ? 'stale' : 'current'), 'data-coverage': request.context_coverage || 'unknown' }, [
     el('h3', { text: 'Antes de decidir' }),
     el('dl', { class: 'deflist deflist-2' }, rows.map(([key, value]) => el('div', { class: 'deflist-row' }, [el('dt', { text: key }), el('dd', { text: value })]))),
+    // Ressalva de quem já votou vem antes do voto seguinte, e não só na lista de etapas, no fim.
+    ...acted.filter((step) => step.comment).map((step) => el('blockquote', { class: 'rationale', 'data-testid': 'step-remark' }, [el('span', { class: 'rationale-label', text: `Comentário de ${memberName(ctx.members, step.approver_id)}` }), el('p', { text: step.comment })])),
     reasons.length ? el('div', { class: 'callout callout-warning compact', role: 'note' }, [icon('alert', { size: 14 }), el('ul', { class: 'plain-list small', 'aria-label': 'Motivos de desatualização' }, reasons.map((text) => el('li', { text })))]) : null,
     blocked && !reasons.length ? el('p', { class: 'callout callout-warning compact', role: 'note', text: 'O servidor não confirmou que o contexto está atual. A decisão fica bloqueada até a conferência ser possível.' }) : null,
     reasons.length ? el('p', { class: 'small muted', text: 'Quem pediu a aprovação precisa conferir a proposta atual e pedir de novo. Nada foi decidido.' }) : null,

@@ -375,7 +375,8 @@ td.urgent,td.urgent .date-rel{color:var(--danger);font-weight:600}
 .dialog-description{padding:var(--s2) var(--s5) 0;color:var(--text-muted)}
 .dialog-body{padding:var(--s4) var(--s5) 0;display:grid;gap:var(--s3);max-height:55vh;overflow:auto}
 .dialog-actions{display:flex;justify-content:flex-end;gap:var(--s2);padding:var(--s4) var(--s5)}
-.dialog-body+.dialog-actions,form.dialog-body .dialog-actions{padding:var(--s4) 0}
+form.dialog-body .dialog-actions{padding:var(--s4) 0}
+.dialog-body ul{margin:0;padding-left:var(--s5)}
 .drawer{margin:0 0 0 auto;height:100dvh;max-height:100dvh;width:min(680px,100vw);border:0;padding:0;display:flex;flex-direction:column;background:var(--surface);box-shadow:var(--shadow-lg)}
 .drawer:not([open]){display:none}
 .drawer-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--s3);padding:var(--s4) var(--s5);border-bottom:1px solid var(--border)}
@@ -927,6 +928,14 @@ a.mini-title:hover{color:var(--accent-text)}
 .task-fold>summary{display:flex;align-items:center;justify-content:space-between;cursor:pointer;list-style:none;background:var(--surface-sunken);padding-right:var(--s4)}.task-fold>summary::-webkit-details-marker{display:none}
 .task-fold>summary .notice-group-title{border:0}.task-fold>summary>.icon{color:var(--text-muted)}.task-fold[open]>summary>.icon{transform:rotate(180deg)}.task-fold>summary:focus-visible{outline:none;box-shadow:inset var(--focus-ring)}
 .task-due{display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-sm);color:var(--text-secondary);white-space:nowrap}
+.request-tasks{display:grid;gap:var(--s2)}
+.request-tasks>h3,.request-tasks>h4{margin:0;font-size:var(--fs-md);font-weight:600}
+.request-tasks>div{display:grid;gap:var(--s2)}
+.request-tasks-count{margin:0;font-size:var(--fs-sm)}
+.request-tasks-list{list-style:none;margin:0;padding:0}
+.request-task{display:grid;gap:2px;padding:var(--s2) 0;border-top:1px solid var(--border);overflow-wrap:anywhere}
+.request-task-meta{display:flex;flex-wrap:wrap;gap:2px var(--s3);font-size:var(--fs-sm);color:var(--text-muted)}
+.request-task-meta .overdue{color:var(--danger);font-weight:600}
 .task-due.soon{color:var(--warning);font-weight:600}.task-due.overdue{color:var(--danger);font-weight:650}
 .settings-layout{display:grid;grid-template-columns:200px minmax(0,1fr);gap:var(--s6);align-items:start}
 .settings-nav{position:sticky;top:calc(var(--topbar-h) + var(--banner-h,0px) + 16px);display:grid;gap:2px}
