@@ -100,3 +100,20 @@ test('só a operação que ainda não começou: o plano diz isso e a proposta de
   const result = await run({ ...INPUT, funding: { proposal_ids: [CHOSEN], received_on: START } });
   assert.equal(result.data.funding.proposals[0].position.status, 'computed_from_declared_premises');
 });
+
+test('proposta de refinanciamento diz a dívida que troca, e o plano avisa enquanto as duas estão na conta', async () => {
+  setup();
+  state.facilities.push(contracted());
+  const { name: old, contract_id: ORIGIN } = state.facilities.find((row) => row.id === h.FAC_CDI);
+  state.events.push({ event_type: 'rfq_created_from_contract', entity_type: 'rfq', entity_id: RFQ, metadata: { contract_id: ORIGIN } });
+  const listed = (await tools().list_credit_proposals.execute({})).data.proposals;
+  assert.ok(listed.find((row) => row.proposal_id === CHOSEN).request.endsWith(`; para substituir ${old})`));
+  assert.equal(listed.find((row) => row.proposal_id === OPEN).request, 'Capital de giro', 'dívida nova não ganha operação a trocar');
+  const both = await run({ ...INPUT, funding: { proposal_ids: [CHOSEN], received_on: START } }), check = both.data.funding.proposals[0].checks.at(-1);
+  assert.deepEqual([check.code, check.facility_id], ['replaced_still_counted', h.FAC_CDI]);
+  assert.match(check.text, /Sem a quitação, as parcelas dela continuam na conta ao lado das novas/);
+  assert.ok(both.coverage_gaps.some((gap) => gap.includes(`A solicitação é para substituir ${old}`)));
+  const settled = await run({ ...INPUT, funding: { proposal_ids: [CHOSEN], received_on: START, settles: { facility_id: h.FAC_CDI, amount_brl: 700000 } } });
+  assert.equal(settled.error, undefined);
+  assert.ok(!(settled.data.funding.proposals[0].checks ?? []).some((row) => row.code === 'replaced_still_counted'));
+});

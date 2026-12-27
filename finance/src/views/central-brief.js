@@ -47,14 +47,14 @@ export function briefStrip(ctx, brief, { entity, decide, decideHere, mine = 0, s
   const twin = (tab) => ctx.href(`/finance/twin.html?entidade=${encodeURIComponent(entity)}#${tab}`);
   const { debt, commitments: c, changes } = brief;
   const totals = c.totals.filter((t) => t.any);
-  const first = c.items.find((i) => i.kind !== 'covenant');
+  const first = c.items.find((i) => !['covenant', 'start'].includes(i.kind));
   const outside = c.outside ? `${plural(c.outside, 'operação', 'operações')} fora da conta` : null;
   const partial = c.unscheduled ? `${plural(c.unscheduled, 'operação', 'operações')} sem cronograma` : null;
   const latest = changes.groups[0];
   return el('section', { class: 'brief', 'aria-label': 'Situação' }, [
     cell({ label: 'Dívida registrada', testid: 'brief-debt', href: twin('estrutura'),
       values: !debt ? ['Não lida'] : debt.currencies.length ? debt.currencies.slice(0, 3).map((x) => moneyIn(x.outstanding, x.currency)) : ['Sem saldo'],
-      note: !debt ? 'A estrutura da dívida não pôde ser lida agora' : debt.with_balance === null ? null : `Saldo em ${debt.with_balance} de ${plural(debt.operations, 'operação', 'operações')}` }),
+      note: !debt ? 'A estrutura da dívida não pôde ser lida agora' : debt.with_balance === null ? null : `Saldo em ${debt.with_balance} de ${plural(debt.operations - debt.not_started, 'operação', 'operações')}${debt.not_started ? `; ${debt.not_started} ainda não ${debt.not_started === 1 ? 'começou' : 'começaram'}` : ''}` }),
     cell({ label: `Principal em ${COMMITMENT_DAYS} dias`, testid: 'brief-principal', href: twin('vencimentos'),
       values: c.status === 'available' ? (totals.length ? totals.map((t) => moneyIn(t.amount, t.currency)) : ['Nenhum declarado']) : ['Não calculado'],
       note: c.status === 'available' ? [first ? `Próximo em ${formatDate(first.on)}` : null, partial, outside].filter(Boolean).join(' · ') || 'Só principal, sem juros' : 'O cronograma não pôde ser lido nesta data' }),
@@ -79,7 +79,7 @@ function commitmentsBlock(ctx, brief, entity) {
       : i.kind === 'covenant' ? el('a', { href: ctx.href(`/finance/covenants.html${i.contract_id ? `?${new URLSearchParams({ contract_id: i.contract_id, contrato: i.contract_id })}` : ''}`), ...recordAttrs('obrigacao', i.obligation_id), text: i.title }) : textSpan(i.title);
     return el('li', { class: 'agenda-row', 'data-kind': i.kind }, [
       el('time', { class: 'agenda-date', datetime: i.on }, [el('strong', { text: d }), textSpan(m)]),
-      el('div', { class: 'agenda-main' }, [title, small(i.kind === 'covenant' ? `Covenant · ${String(i.state ?? '').toLowerCase() || 'prazo'}` : i.kind === 'maturity' ? 'Vencimento final, sem cronograma' : 'Parcela de principal')]),
+      el('div', { class: 'agenda-main' }, [title, small(i.kind === 'covenant' ? `Covenant · ${String(i.state ?? '').toLowerCase() || 'prazo'}` : i.kind === 'maturity' ? 'Vencimento final, sem cronograma' : i.kind === 'start' ? 'Início da operação' : 'Parcela de principal')]),
       i.amount ? el('strong', { class: 'agenda-amount', text: moneyIn(i.amount, i.currency) }) : null
     ].filter(Boolean));
   };

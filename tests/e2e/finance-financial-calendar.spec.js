@@ -125,6 +125,19 @@ test('operação sem cronograma que vence depois do período: o total sai como p
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
 
+test('contratada que ainda não começou: o início tem data no calendário, sem valor somado ao que a empresa paga', async ({ page }) => {
+  await setup(page, { operations: [{ facility_id: id(16), operation: 'Empréstimo novo', entity: 'Matriz', currency: 'BRL', outstanding: null, balance_state: 'not_started', starts_on: '2027-01-14' }] });
+  await page.goto('/finance/calendar.html');
+  const month = groupOf(page, 'janeiro de 2027'), row = month.getByRole('listitem').filter({ hasText: 'Empréstimo novo' });
+  await expect(row).toContainText('Início da operação · Matriz · Registre o saldo quando o valor for liberado');
+  await expect(row).not.toContainText('R$');
+  await expect(month).toContainText('R$ 800.000,00 de principal');
+  // A operação sem saldo continua fora do calendário; a que ainda não começou, não.
+  const outside = page.locator('.rail-block', { has: page.getByRole('heading', { name: 'Fora do calendário' }) });
+  await expect(outside).toContainText('Linha sem extrato');
+  await expect(outside).not.toContainText('Empréstimo novo');
+});
+
 test('quem só lê vê o aviso sem a ação; sem operação nessa situação o aviso não existe', async ({ page }) => {
   await setup(page, { role: 'viewer', operations: [{ facility_id: id(15), operation: 'Financiamento de frota', currency: 'BRL', outstanding: '980000.00', maturity_on: '2029-09-15', maturity_only: true }] });
   await page.goto('/finance/calendar.html');

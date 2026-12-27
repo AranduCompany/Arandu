@@ -143,3 +143,15 @@ test('covenant no nível do grupo vale para a empresa escolhida e a tela diz de 
   state.failTable = 'fin_obligations';
   assert.deepEqual([(await step()).status, (await step()).note], ['no_coverage', 'Covenants não lidos agora.']);
 });
+
+test('proposta contratada que ainda não começou entra na conta, dita como contratada; a recusada da mesma solicitação não', async () => {
+  setup({ limit: false });
+  const [y, m] = TODAY.split('-').map(Number), start = new Date(Date.UTC(y, m, 14)).toISOString().slice(0, 10), contract = '00000000-0000-4000-8000-000000000f01', decision = '00000000-0000-4000-8000-000000000e01';
+  state.rfqs = [{ id: RFQ, title: 'Capital de giro 2027', status: 'contracted' }];
+  assert.equal((await run({})).data.proposals.length, 0, 'sem contrato à espera do crédito, a solicitação fechada fica fora');
+  state.contracts = [{ id: contract, decision_id: decision, starts_on: start, product: 'credit', status: 'active' }];
+  state.decisions = [{ id: decision, rfq_id: RFQ, proposal_id: FROM_A, external_proposal_id: null }];
+  const { data } = await run({});
+  assert.deepEqual(data.proposals.map((row) => [row.proposal_id, row.request]), [[FROM_A, `Capital de giro 2027 (contratada, começa em ${start.split('-').reverse().join('/')})`]]);
+  assert.ok(data.proposals[0].debt_after_brl);
+});

@@ -249,6 +249,10 @@ proposta continua disponível em `funding`, marcada como contratada, para ver o 
 a operação ganha o primeiro saldo, a proposta sai de `funding`: a dívida seria contada duas vezes. Depois da data de início, a falta
 de saldo volta a ser lacuna.
 
+Solicitação aberta a partir de um contrato sabe qual dívida troca (evento `rfq_created_from_contract`): a proposta traz as operações
+ativas dele em `replaces`. Enquanto uma delas não é quitada no estudo e ainda tem parcela depois do crédito, o plano avisa que as
+duas dívidas estão na conta e oferece a quitação. A escolha e o valor são da pessoa; nada é quitado por conta própria.
+
 As propostas em `funding` saem de `proposal-cashflow-v1` (`lib/finance/proposal-cashflow.mjs`): prefixadas, em CDI ou em IPCA, pelos
 motores da carteira, com o índice de hoje mantido até o fim. Em IPCA o índice é o acumulado observado em 12 meses, o mesmo do canal
 das operações, e a dívida é corrigida todo mês. A proposta não declara a defasagem nem a regra para inflação negativa: com índice
