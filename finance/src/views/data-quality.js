@@ -10,6 +10,7 @@ import { reconciliationCard } from './balance-reconciliation.js';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 import { outsideDebtNote } from './shared/group-level.js';
 import { qualityChange, qualityMark } from '../../../lib/finance/data-quality-change.mjs';
+import { canTakeStep } from '../../../lib/finance/covenant-actions.mjs';
 
 const GROUP = 'grupo';
 const STATE = { ok: ['check', 'Em dia'], none: ['', 'Nada a registrar'], gap: ['x', 'Falta'], check: ['alert', 'Conferir'], waits: ['clock', 'Depende de outro dado'], unread: ['refresh', 'Não lido'] };
@@ -144,8 +145,8 @@ function outsideRow(ctx, item, { manage, guarantee }) {
   const action = item.register && manage ? button('Registrar operação', { ...label, attrs: { 'aria-label': `Registrar operação: ${item.title}` }, onClick: () => registerFromContract(ctx, item.id) })
     : item.close && ctx.can('create_rfq') ? button(item.action, { ...label, attrs: { 'aria-label': `${item.action}: ${item.title}` }, onClick: () => closeSettled(ctx, item.id) })
     : item.kind === 'garantia' ? (manage ? button(item.action, { ...label, onClick: () => guarantee(item.id) }) : null)
-    : item.kind === 'extracao' ? linkButton(item.action, ctx.href(`/finance/extractions.html?id=${encodeURIComponent(item.id)}`), label)
-      : linkButton(item.action, ctx.href(recordPage(item.kind, item.id)), { ...label, attrs: recordAttrs(item.kind, item.id) });
+    : item.kind === 'extracao' ? linkButton(manage ? item.action : 'Ver dados', ctx.href(`/finance/extractions.html?id=${encodeURIComponent(item.id)}`), label)
+      : linkButton(item.close ? 'Abrir contrato' : item.step && !canTakeStep(ctx.viewer?.role, item.step) ? 'Ver período' : item.action, ctx.href(recordPage(item.kind, item.id)), { ...label, attrs: recordAttrs(item.kind, item.id) });
   return el('li', {}, [el('div', {}, [el('strong', { text: item.title }), soft([item.text, item.on ? `Prazo ${formatDate(item.on)}${item.late ? ', vencido' : ''}.` : null].filter(Boolean).join(' '))]), action].filter(Boolean));
 }
 

@@ -79,6 +79,25 @@ test('arquivo misto: colunas, mapeamento, prévia por linha, seleção, confirma
   await expect(dialog).toContainText('tarifas.csv · 1 importada');
 });
 
+test('quem não grava confere o arquivo até a prévia, sem seleção nem confirmação', async ({ page }) => {
+  const calls = await setup(page, { role: 'viewer' });
+  await page.goto('/finance/fees.html');
+  await expect(page.locator('#fee-import-trigger')).toHaveText('Conferir arquivo');
+  await page.locator('#fee-import-trigger').click();
+  const dialog = page.getByRole('dialog', { name: 'Conferir arquivo de tarifas' });
+  await expect(dialog.getByRole('list', { name: 'Etapas da importação' }).getByRole('listitem')).toHaveText(['Arquivo', 'Mapeamento', 'Prévia']);
+  await upload(page, dialog);
+  await dialog.getByRole('button', { name: 'Gerar prévia' }).click();
+  await expect(dialog.locator('tr[data-state="incomplete"]')).toContainText('Valor obrigatório ausente');
+  await expect(dialog).toContainText('Conferência sem gravação. Para importar, quem administra ou gerencia as finanças envia este mesmo arquivo.');
+  for (const box of await dialog.getByRole('checkbox').all()) await expect(box).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Confirmar importação' })).toHaveCount(0);
+  // Nada gravado nem a gravar: fechar não pergunta.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(calls.filter((c) => c.path === 'fee-imports/confirm')).toHaveLength(0);
+});
+
 test('validação local: separador errado, limite de tamanho e mapeamento incompleto não chegam ao servidor', async ({ page }) => {
   const calls = await setup(page);
   await page.goto('/finance/fees.html');

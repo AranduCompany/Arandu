@@ -907,6 +907,26 @@ test('sem IA: as cinco jornadas abrem como investigação determinística e o es
   expect(calls.asks).toHaveLength(0);
 });
 
+test('sem IA, quem só consulta fica com a leitura: consultas e investigações salvas, sem abrir nada',async({page},info)=>{
+  await setup(page,{available:false,askStatus:503});
+  const db=await mockInvestigations(page);
+  await page.route('**/api/finance/members?*',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({rows:[{user_id:'u1',role:'viewer'}],viewer_id:'u1'})}));
+  await open(page);
+  const main=page.locator('#main');
+  await expect(main.getByText('Consultas aos registros e investigações já abertas: disponíveis, sem IA. Interpretação assistida por IA: indisponível.')).toBeVisible();
+  await expect(main.getByText('Abrir uma investigação cabe a quem analisa, gerencia ou administra as finanças do grupo.')).toBeVisible();
+  await expect(main.getByRole('button',{name:/^(Iniciar|Abrir investigação|Investigar)/})).toHaveCount(0);
+  if(process.env.SHOTS)await page.screenshot({path:`${process.env.SHOTS}/central-leitor-${info.project.name}.png`,fullPage:true});
+  await main.getByRole('button',{name:'Abrir consultas'}).click();
+  await expect(page.getByRole('dialog',{name:'Consultas do Arandu'}).getByRole('button',{name:'Quanto devemos e a que índice?'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await main.getByRole('button',{name:'Investigações salvas'}).click();
+  await expect(page.getByTestId('investigation-reader')).toBeVisible();
+  await expect(main.getByLabel('Título')).toHaveCount(0);
+  expect(db.calls).toHaveLength(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
+
 test('execução coordenada: resposta perdida depois da gravação para, recarrega o estado real e não repete a etapa',async({page})=>{
   await setup(page);
   const db=await mockInvestigations(page,{loseResponseOnce:true});

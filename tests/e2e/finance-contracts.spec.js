@@ -672,6 +672,19 @@ test('tarefas: renovação e revisão de fatos levam ao registro e continuam sen
   await expect.poll(() => server.patches.at(-1)).toMatchObject({ task_id: facts.id, status: 'done' });
 });
 
+test('tarefas: quem só consulta vai ao mesmo registro, com o nome do que pode fazer lá', async ({ page }) => {
+  await mockSession(page);
+  const READING = '00000000-0000-4000-8000-0000000000fc';
+  const at = (n, title, source) => ({ ...OPEN_TASK, id: `00000000-0000-4000-8000-0000000000e${n}`, title, related_type: 'contract', related_id: CONTRACT, assignee_id: null, source });
+  await taskServer(page, { viewerRole: 'viewer', viewer: U.ana, initial: [at(1, 'Revisar renovação do contrato', { kind: 'renewal', id: CONTRACT }), at(2, 'Revisar fatos extraídos: Cédula', { kind: 'extraction', id: READING }), at(3, 'Obrigação: Dívida líquida', { kind: 'covenant', id: READING })] });
+  await page.goto('/finance/tasks.html');
+  const row = (title) => page.locator('.task-item', { hasText: title });
+  await expect(row('Revisar renovação').getByRole('link', { name: /^Ver o contrato/ })).toBeVisible();
+  await expect(row('Revisar fatos extraídos').getByRole('link', { name: /^Ver os fatos/ })).toHaveAttribute('href', `/finance/extractions.html?id=${READING}`);
+  await expect(row('Obrigação').getByRole('link', { name: /^Ver a medição/ })).toHaveAttribute('href', `/finance/covenants.html?id=${READING}`);
+  await expect(page.locator('.task-item').getByRole('link', { name: /^(Decidir|Revisar os|Registrar)/ })).toHaveCount(0);
+});
+
 test('tarefas: recusa do servidor ao reatribuir mantém o responsável persistido e explica', async ({ page }) => {
   await mockSession(page);
   // A interface acha que pode (papel desatualizado), o servidor decide e recusa.

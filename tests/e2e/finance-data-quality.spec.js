@@ -260,6 +260,9 @@ test('quem só lê vê o que falta sem formulário; fonte não lida é dita e a 
   await row(page, 'Linha sem saldo').locator('summary').click();
   await expect(row(page, 'Linha sem saldo')).toContainText('Os pagamentos não puderam ser lidos agora.');
   await expect(row(page, 'Linha sem saldo').getByRole('button')).toHaveCount(0);
+  // Covenant e documento abrem o mesmo registro, com o nome do que esta conta faz lá.
+  await expect(page.locator('[data-group=covenants]').getByRole('link', { name: 'Ver período' })).toHaveAttribute('data-record', `covenant:${COV}`);
+  await expect(page.locator('[data-group=documents]').getByRole('link', { name: 'Ver dados' })).toHaveAttribute('href', new RegExp(`extractions.html\\?id=${DOC}`));
 });
 
 test('sem operação ativa: a tela diz por onde começar', async ({ page }) => {

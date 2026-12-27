@@ -107,8 +107,12 @@ test('instituição sem contrato: registrar o existente já com a instituição 
 test('leitor vê a fila sem ação de registro', async ({ page }) => {
   await setup(page, { role: 'viewer' });
   await page.goto('/finance/providers.html');
-  await expect(page.locator('#relationship-center .rel-item').first()).toBeVisible();
+  const center = page.locator('#relationship-center');
+  await expect(center.locator('.rel-item').first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Registrar contrato existente' })).toHaveCount(0);
+  // O contrato com aviso vencido continua na fila; decidir é de quem gere, abrir é de todos.
+  await expect(center.locator('.rel-item', { hasText: 'Adquirência lojas' }).getByRole('link', { name: /^Abrir contrato/ })).toBeVisible();
+  await expect(center.getByRole('link', { name: /Decidir renovação|Encerrar contrato/ })).toHaveCount(0);
 });
 
 test('workspace da instituição separa término, marco de aviso prévio e tarefa operacional', async ({ page }) => {

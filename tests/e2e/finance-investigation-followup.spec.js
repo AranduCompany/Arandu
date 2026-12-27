@@ -133,7 +133,8 @@ test('falha ao refazer para na primeira e conserva o que já estava gravado', as
 
 test('quem só consulta vê o que falta, sem formulário; recarregar mantém a investigação aberta', async ({ page }) => {
   const { trail, panel } = await setup(page, { role: 'viewer' });
-  await trail.getByRole('button', { name: 'Completar dados' }).click();
+  await expect(trail).toContainText('O próximo passo cabe a quem analisa, gerencia ou administra as finanças do grupo.');
+  await trail.getByRole('button', { name: 'Ver o que falta' }).click();
   await expect(panel).toContainText('Nenhum saldo registrado.');
   await expect(panel.getByRole('button', { name: /Registrar/ })).toHaveCount(0);
   await expect(panel).toContainText('Sua conta consulta estes registros, sem alterar.');
@@ -142,6 +143,26 @@ test('quem só consulta vê o que falta, sem formulário; recarregar mantém a i
   await expect(page).toHaveURL(new RegExp(`investigacao=${INV}`));
   await page.reload();
   await expect(trail).toBeVisible();
+});
+
+// ARA-58: quem só lê abre a lista e as investigações; o que grava não aparece, e a de um corte passado também abre.
+test('quem só consulta lê a investigação de um corte passado e não recebe comando que o servidor recusaria', async ({ page }) => {
+  const { calls, trail } = await setup(page, { role: 'viewer', asOf: new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10) });
+  await expect(trail.getByRole('heading')).toHaveText('Análises feitas, com lacunas');
+  const main = page.locator('#main'), writes = /^(Executar|Informar parâmetros|Planejar|Consolidar|Pausar|Cancelar|Continuar|Propor missão|Abrir investigação|Reexecutar)/;
+  await expect(main.getByRole('button', { name: writes })).toHaveCount(0);
+  await expect(trail.getByRole('button', { name: 'Ver o que falta' })).toBeVisible();
+  await expect(page.locator('.inv-result')).toContainText('R$ 8.000.000,00');
+  await main.getByRole('button', { name: 'Voltar à lista' }).click();
+  await expect(page.getByTestId('investigation-reader')).toContainText('Você lê as que já existem.');
+  await expect(main.getByRole('button', { name: 'Abrir Compromissos do ano' })).toBeVisible();
+  await expect(main.getByRole('button', { name: writes })).toHaveCount(0);
+  // Link de outra tela que prepara uma investigação nova: sem quem possa abrir, não há o que preparar.
+  await page.goto(`/finance/investigations.html?entidade=${ENT}&iniciar=covenants`);
+  await expect(page.getByTestId('investigation-reader')).toBeVisible();
+  await expect(page.getByTestId('investigation-start')).toHaveCount(0);
+  expect(calls).toEqual([]);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
 });
 
 // O corte de "agora" é o dia do registro (UTC). À noite no Brasil ele já é o dia seguinte: com o dia local, o que foi

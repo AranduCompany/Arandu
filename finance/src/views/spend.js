@@ -11,6 +11,7 @@ import { outsidePaymentsNote } from './shared/group-level.js';
 import { pluralText } from '../../../lib/finance/display-text.mjs';
 import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
 import { startInvestigationHref } from '../../../lib/finance/economic-investigation-copy.mjs';
+import { canPropose } from '../../../lib/finance/mission-state.mjs';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 
 const GROUP = 'grupo';
@@ -129,7 +130,7 @@ export async function spend(ctx) {
           .map((cell) => el('li', { 'data-state': cell.state }, [el('span', { class: 'plan-mark' }, icon(CELL_MARK[cell.state], { size: 12 })), textSpan(cell.state === 'missing' ? 'Falta lançamento ou dado (valor da parcela)' : cell.label)])))
       ] }),
       open ? card({ title: 'O que conferir', subtitle: plural(open, 'mês com diferença ou sem dado', 'meses com diferença ou sem dado'), actions: [unpaid > 1 ? linkButton('Registrar várias parcelas', ctx.href(portfolioHref(here, 'registrar-pagamentos')), { size: 'sm' }) : null,
-        linkButton('Investigar custos', ctx.href(startInvestigationHref({ journey: 'costs', entity: here })), { size: 'sm' })].filter(Boolean),
+        canPropose(ctx.viewer?.role) ? linkButton('Investigar custos', ctx.href(startInvestigationHref({ journey: 'costs', entity: here })), { size: 'sm' }) : null].filter(Boolean),
         body: [el('ul', { class: 'plan-items', role: 'list' }, plan.items.map(planItem))] }) : null
     ].filter(Boolean);
   }

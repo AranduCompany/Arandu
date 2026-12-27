@@ -243,7 +243,7 @@ export async function tasks(ctx) {
         const days = daysUntil(task.due_on);
         // Leitor vê o estado como texto; quem pode alterar recebe a caixa.
         // Tarefa que o registro conclui sozinho se resolve lá: a caixa dá lugar ao caminho.
-        const source = task.status !== 'cancelled' ? taskSource(task) : null;
+        const source = task.status !== 'cancelled' ? taskSource(task, ctx.viewer?.role) : null;
         const elsewhere = resolvesElsewhere(task);
         const auto = source && elsewhere && canEdit ? el('span', { class: 'task-auto', title: TASK_SOURCE_NOTE }, [icon(task.status === 'done' ? 'checkCircle' : 'arrowRight', { size: 16 }), el('span', { class: 'sr-only', text: task.status === 'done' ? 'Concluída pelo registro' : TASK_SOURCE_NOTE })]) : null;
         const check = canEdit && !elsewhere && task.status !== 'cancelled' ? el('input', { type: 'checkbox', checked: task.status === 'done', 'aria-label': `${task.status === 'done' ? 'Reabrir' : 'Concluir'}: ${task.title}` }) : null;

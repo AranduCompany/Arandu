@@ -147,7 +147,7 @@ export function actionItems(ctx, approvals) {
     const about = contract ? `${contract.provider_name || 'Contrato'} · ${productLabel(contract.product, { short: true })} · ` : '';
     // Tarefa sem responsável aparece para a equipe, mas não como se fosse de quem lê.
     const owner = holder ? 'Com você · ' : 'Sem responsável · ';
-    const source = taskSource(task);
+    const source = taskSource(task, ctx.viewer?.role);
     if (days !== null && days <= 2) items.push({ rank: days < 0 ? 1 : 3, due: days, taskId: task.id, canComplete: worksTasks, resolvesElsewhere: resolvesElsewhere(task), unassigned: !holder, tone: days < 0 ? 'danger' : 'neutral', icon: 'tasks', kind: 'Tarefa', title: task.title,
       detail: `${owner}${about}${days < 0 ? `Vencida ${relativeDays(task.due_on)}` : `Prazo ${relativeDays(task.due_on)}`}`, cta: source?.label || 'Ver', href: ctx.href(source?.href || `/finance/tasks.html#task-${task.id}`) });
   }
@@ -468,7 +468,7 @@ export async function dashboard(ctx) {
   const canEdit = TASK_EDITORS.includes(ctx.viewer?.role);
   for (const task of tasks) {
     const days = daysUntil(task.due_on);
-    const source = taskSource(task);
+    const source = taskSource(task, ctx.viewer?.role);
     const check = canEdit && !resolvesElsewhere(task) ? el('input', { type: 'checkbox', 'aria-label': `Concluir: ${task.title}` }) : null;
     check?.addEventListener('change', async () => {
       check.disabled = true;

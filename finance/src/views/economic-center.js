@@ -17,7 +17,7 @@ import { renderBlock, basisTag } from './economic-blocks.js';
 import { lazyPanel } from './shared/lazy.js';
 import { gapText, JOURNEYS, journeyFor, journeyForFact, stateLabel } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { missionResultSummary, missionReviewNote } from '../../../lib/finance/economic-mission-copy.mjs';
-import { missionHref, investigationHref, missionStateTone } from '../../../lib/finance/mission-state.mjs';
+import { canPropose, missionHref, investigationHref, missionStateTone } from '../../../lib/finance/mission-state.mjs';
 import { attemptsNote } from '../../../lib/finance/economic-event-disposition.mjs';
 import { describeLimitedAnswer } from '../../../lib/finance/economic-degraded-copy.mjs';
 import { materialEventSummary } from '../../../lib/finance/material-event-summary.mjs';
@@ -163,6 +163,7 @@ export async function economicCenter(ctx) {
   const toAgent = () => agentSection.scrollIntoView({ block: 'start' });
 
   // Jornada como investigação salva: não usa o modelo. Premissas e escopo são os declarados agora.
+  const canStart = ctx.can('edit_profile') || canPropose(ctx.viewer?.role);
   function startSaved(journey) {
     setMode('saved');
     saved.startJourney(journey, { scope: scopeNow(), premises: structuredClone(declared) });
@@ -179,11 +180,12 @@ export async function economicCenter(ctx) {
   function intro() {
     const off = modelOff();
     return el('div', { class: 'eco-intro' }, off ? [
-      el('h3', { class: 'impact-subhead', text: 'Investigações sem IA' }),
-      mutedText('Cada uma abre uma investigação salva, com plano e etapas do catálogo de ferramentas. A interpretação em texto é que depende do modelo.'),
-      el('div', { class: 'eco-chips' }, JOURNEYS.map((journey) => button(`Iniciar: ${journey.title}`, { size: 'sm', onClick: () => startSaved(journey) }))),
-      mutedText('Para uma resposta rápida, as consultas leem saldo, vencimentos, covenants e dados que faltam direto dos registros. Nada é gravado.'),
-      el('div', { class: 'eco-chips' }, button('Abrir consultas', { size: 'sm', iconName: 'search', onClick: () => import('./guided-queries.js').then((m) => m.openGuidedQueries(ctx, { entity: entitySelect.value, asOf: asOf.value === todayIso() ? null : asOf.value || null, noModel: true })) }))
+      el('h3', { class: 'impact-subhead', text: canStart ? 'Investigações sem IA' : 'Consultas sem IA' }),
+      ...(canStart ? [mutedText('Cada uma abre uma investigação salva, com plano e etapas do catálogo de ferramentas. A interpretação em texto é que depende do modelo.'),
+        el('div', { class: 'eco-chips' }, JOURNEYS.map((journey) => button(`Iniciar: ${journey.title}`, { size: 'sm', onClick: () => startSaved(journey) })))] : []),
+      mutedText(`${canStart ? 'Para uma resposta rápida, as' : 'As'} consultas leem saldo, vencimentos, covenants e dados que faltam direto dos registros. Nada é gravado.`),
+      el('div', { class: 'eco-chips' }, button('Abrir consultas', { size: 'sm', iconName: 'search', onClick: () => import('./guided-queries.js').then((m) => m.openGuidedQueries(ctx, { entity: entitySelect.value, asOf: asOf.value === todayIso() ? null : asOf.value || null, noModel: true })) })),
+      ...(canStart ? [] : [mutedText('Abrir uma investigação cabe a quem analisa, gerencia ou administra as finanças do grupo. As que já existem estão em “Investigações salvas”.')])
     ] : [
       el('p', { text: 'Faça uma pergunta em linguagem natural. Cada resposta mostra as ferramentas consultadas, as fontes e o que ficou sem cobertura.' }),
       el('h4', { class: 'impact-subhead', text: 'Trabalhos completos' }),
@@ -386,7 +388,7 @@ export async function economicCenter(ctx) {
       const answerNode = assistantMessage(result);
       const journey = journeyFor(question);
       // Continuidade: a conversa não é guardada; a investigação salva refaz o plano e as etapas no servidor.
-      if (journey) answerNode.append(el('div', { class: 'eco-continue' }, [
+      if (journey && canStart) answerNode.append(el('div', { class: 'eco-continue' }, [
         mutedText('Para guardar esta análise com fontes, premissas e versões, abra uma investigação. O servidor executa as etapas de novo; esta resposta não é copiada.'),
         button('Continuar como investigação salva', { variant: 'secondary', size: 'sm', onClick: () => { setMode('saved'); saved.startJourney(journey, origin); } })
       ]));
@@ -428,6 +430,8 @@ export async function economicCenter(ctx) {
 
   // Sem modelo, o que já é determinístico não passa pela IA: o fato abre a investigação salva correspondente.
   const modelOff = () => Boolean(availability && !availability.available);
+  /** Botão que só existe com o modelo: some já na montagem ou quando a disponibilidade é lida depois. */
+  function needsModel(node) { node.dataset.needsModel = ''; node.hidden = modelOff(); return node; }
   function investigateFact(f) {
     const journey = modelOff() ? journeyForFact(f.kind) : null;
     return journey ? startSaved(journey) : ask(f.investigate);
@@ -463,7 +467,7 @@ export async function economicCenter(ctx) {
     const entity = entitySelect.value;
     const action = inv.status === 'linked' && inv.investigation?.id
       ? button('Ver investigação', { size: 'sm', variant: 'secondary', onClick: () => { setMode('saved'); toAgent(); saved.openLinked(inv.investigation.id, entity); } })
-      : inv.status === 'none' ? button('Abrir investigação', { size: 'sm', variant: 'secondary', onClick: () => { setMode('saved'); toAgent(); saved.startFromEvent(e.id, scopeNow()); } }) : null;
+      : inv.status === 'none' && canStart ? button('Abrir investigação', { size: 'sm', variant: 'secondary', onClick: () => { setMode('saved'); toAgent(); saved.startFromEvent(e.id, scopeNow()); } }) : null;
     return el('div', { class: 'eco-event-investigation', 'data-testid': 'center-event-investigation', 'data-investigation': inv.status }, [
       tag(inv.label, inv.tone), ' ', mutedText(inv.text), action ? el('div', { class: 'form-actions' }, [action]) : null
     ].filter(Boolean));
@@ -598,7 +602,7 @@ export async function economicCenter(ctx) {
         diRows === 0 ? mutedText('Nenhuma operação em CDI registrada nesta entidade: a mudança da taxa não altera a dívida registrada.')
           : b.monitor.note ? el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan(b.monitor.note)]) : mutedText('Monitor do CDI ativo para esta entidade.'),
         listOf(b.material_events.map((e) => el('li', { 'data-testid': 'center-material-event' }, [textSpan(formatDateTime(e.happened_at)), ' ',
-          button('Investigar', { size: 'sm', onClick: () => { toAgent(); askEvent(e.happened_at); } }),
+          needsModel(button('Investigar', { size: 'sm', onClick: () => { toAgent(); askEvent(e.happened_at); } })),
           eventImpactNote(e), eventDispositionNote(e.disposition), eventInvestigationNote(e)].filter(Boolean))), 'Nenhum evento material registrado.')], areaLink(`/finance/economic-impact.html?entidade=${at}`, 'Simular um cenário')) },
       { id: 'investigacoes', label: 'Investigações', count: rows?.length || null, render: () => pane([
         rows === null ? mutedText('Não foi possível consultar as investigações desta entidade. Isso não indica que não existam.')
@@ -610,7 +614,7 @@ export async function economicCenter(ctx) {
           }), 'Nenhuma investigação registrada para esta entidade.')], areaLink(`/finance/investigations.html?entidade=${at}`, 'Ver todas')) },
       ...(costs.length ? [{ id: 'custos', label: 'Custos registrados', count: costs.length, render: () => pane([
         listOf(costs.map((f) => el('li', { 'data-testid': 'center-fact' }, [el('strong', { text: `${f.title}: ${f.value}` }), ' ', mutedText(`${f.basis === 'observed' ? 'Observado' : 'Declarado'}. ${f.detail}`), ' ',
-          button('Investigar', { size: 'sm', onClick: () => { toAgent(); investigateFact(f); } })])), '')], areaLink(`/finance/twin.html?entidade=${at}#custos`, 'Custos no Twin')) }] : [])
+          (canStart ? (node) => node : needsModel)(button('Investigar', { size: 'sm', onClick: () => { toAgent(); investigateFact(f); } }))])), '')], areaLink(`/finance/twin.html?entidade=${at}#custos`, 'Custos no Twin')) }] : [])
     ];
     const view = tabs(items, { label: 'Acompanhar' });
     const node = el('section', { class: 'eco-follow', 'aria-labelledby': 'eco-follow-title' }, [el('h2', { class: 'card-title', id: 'eco-follow-title', text: 'Acompanhar' }), view.node]);
@@ -644,10 +648,11 @@ export async function economicCenter(ctx) {
       status.replaceChildren(el('div', { class: `callout ${on ? 'callout-info' : 'callout-warning'} compact` }, [icon(on ? 'info' : 'alert', { size: 14 }), el('div', {}, [el('p', { text: availability.notice }),
         el('p', { class: 'muted small', role: 'note', text: on
           ? 'Investigações determinísticas: disponíveis. Interpretação assistida por IA: disponível.'
-          : 'Investigações determinísticas: disponíveis, sem IA (os trabalhos completos abrem como investigação salva). Interpretação assistida por IA: indisponível.' })])]));
+          : `${canStart ? 'Investigações determinísticas: disponíveis, sem IA (os trabalhos completos abrem como investigação salva)' : 'Consultas aos registros e investigações já abertas: disponíveis, sem IA'}. Interpretação assistida por IA: indisponível.` })])]));
       // Sem modelo não há a quem perguntar: o campo e o comparador que só monta a pergunta saem da tela.
       send.disabled = !on; form.hidden = !on; scenarios.hidden = !on; chat.classList.toggle('is-offline', !on);
       if (modelOff()) suggestions.replaceChildren();
+      for (const node of root.querySelectorAll('[data-needs-model]')) node.hidden = !on;
       thread.querySelector('.eco-intro')?.replaceWith(intro());
     } catch { status.replaceChildren(el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan('Não foi possível verificar se a análise com IA está disponível.')])); }
   }

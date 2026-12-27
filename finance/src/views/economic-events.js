@@ -107,7 +107,7 @@ export const eventInvestigationHref = (investigation, entity) => `/finance/inves
 /** Continuar a investigação da mudança ou abrir uma. Sem operação ligada, sem permissão ou com corte no passado, não há botão. */
 export function investigateAction(ctx, event, { scope, message, onChanged = () => {} }) {
   const entity = scope.legal_entity_id;
-  if (event.investigation?.active) return linkButton('Continuar investigação', ctx.href(investigationHref({ id: event.investigation.id, legal_entity_id: entity })), { variant: 'primary' });
+  if (event.investigation?.active) return linkButton(canPropose(ctx.viewer?.role) ? 'Continuar investigação' : 'Ver investigação', ctx.href(investigationHref({ id: event.investigation.id, legal_entity_id: entity })), { variant: 'primary' });
   const exposed = event.exposure.direct.length || event.exposure.related.length;
   if (!exposed || !(ctx.can('edit_profile') || canPropose(ctx.viewer?.role)) || scope.as_of < todayIso()) return null;
   return button('Investigar', { variant: 'primary', iconName: 'arrowRight', onClick: async (click) => {
