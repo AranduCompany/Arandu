@@ -63,7 +63,8 @@ test('escopo vem do servidor: a consulta é por organização e entidade, e só 
   assert.ok(r.trace.some((t) => t.tool === 'get_realized_payments' && t.status === 'ok'));
   const url = state.sent.map((e) => e.url).find((u) => u.includes('fin_facility_payments?select='));
   assert.ok(url, 'a leitura de pagamentos foi feita');
-  assert.ok(url.includes(`organization_id=eq.${ORG}`) && url.includes(`legal_entity_id=eq.${ENT}`));
+  assert.ok(url.includes(`organization_id=eq.${ORG}`) && url.includes(`facility_id=in.(${state.facilities.map((f) => f.id).join(',')})`));
+  assert.ok(state.sent.some((e) => e.url.includes('fin_facilities?select=id,legal_entity_id&') && e.url.includes(`organization_id=eq.${ORG}`) && e.url.includes(`legal_entity_id=eq.${ENT}`)), 'as operações são as da entidade');
   const nextDay = new Date(Date.parse(TODAY) + 86400000).toISOString();
   assert.ok(url.includes(`paid_on=lte.${TODAY}`) && url.includes(`recorded_at=lt.${nextDay}`), 'point-in-time: nada registrado ou pago depois do corte');
   const installmentRequest = state.sent.find(entry => entry.url.includes('fin_facility_repayments?select='));

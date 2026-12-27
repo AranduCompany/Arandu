@@ -17,16 +17,13 @@ beforeEach(() => {
     sent.push(String(url)); atOnce += 1; peak = Math.max(peak, atOnce);
     await new Promise((resolve) => setImmediate(resolve));
     atOnce -= 1;
-    // O total só vem para quem pede. Leitura sem junção pede sempre; com junção, só a consulta que é do total.
-    const counted = init.headers.Prefer === 'count=exact';
-    assert.equal(counted, !String(url).includes('!inner(') || params.has('facility_id') || (params.get('limit') === '1' && !params.has('order')));
+    assert.equal(init.headers.Prefer, 'count=exact');
     // Sem ordem única, o banco pode devolver cada página numa ordem: aqui a leitura sem `offset` sai invertida.
     const order = params.has('offset') ? params.get('order').split(',') : [];
     const sorted = [...table].reverse().sort((a, b) => order.reduce((sign, term) => sign || key(a, term).localeCompare(key(b, term)) || 0, 0));
     const from = Number(params.get('offset') ?? 0);
     let answer = { rows: sorted.slice(from, from + Math.min(cap, Number(params.get('limit')))), from, total: table.length };
     if (tamper) answer = tamper(answer, params) ?? answer;
-    if (!counted) answer = { ...answer, total: '*' };
     if (answer.status) return new Response(JSON.stringify({ code: 'PGRST103', message: 'Requested range not satisfiable' }), { status: answer.status, headers: { 'Content-Type': 'application/json' } });
     const range = answer.total === null ? '*/*' : `${answer.rows.length ? `${answer.from}-${answer.from + answer.rows.length - 1}` : '*'}/${answer.total}`;
     return new Response(JSON.stringify(answer.rows), { status: 206, headers: { 'Content-Type': 'application/json', 'Content-Range': range } });
@@ -82,30 +79,39 @@ test('registro que entra no meio, página fora do lugar ou menor: a leitura não
   }
 });
 
-// Contar com filtro em tabela ligada repete a junção inteira. Depois de uma carga de 540 pagamentos, linhas e total na mesma consulta
-// levavam 7,6 s, contra um limite de 8 s.
-const JOINED = 'fin_facility_payments?select=id,facility:fin_facilities!inner(legal_entity_id)&organization_id=eq.o1&facility.legal_entity_id=eq.e1&order=due_on.asc&limit=2000';
-test('filtro em tabela ligada: linhas e total em consultas separadas, ao mesmo tempo', async () => {
-  cap = 1000; table = table.map((item) => ({ ...item, id: `p${item.n}` }));
-  const result = await pagedRows('jwt', JOINED, 2000);
-  assert.deepEqual([result.complete, result.count, result.rows.length, sent.length, peak], [true, 25, 25, 2, 2]);
-  assert.ok(sent[0].endsWith(JOINED));
-  assert.ok(sent[1].endsWith('fin_facility_payments?select=id,facility:fin_facilities!inner(legal_entity_id)&organization_id=eq.o1&facility.legal_entity_id=eq.e1&limit=1'), sent[1]);
-  assert.equal((await completeRows('jwt', JOINED, 2000)).length, 25);
-  sent = [];
-  assert.equal((await pagedRows('jwt', JOINED.replace('&order', '&facility_id=eq.f1&order'), 2000)).complete, true);
-  assert.equal(sent.length, 1, 'de uma operação só, a junção tem uma linha');
+// O PostgREST devolve o endereço num cabeçalho: com cerca de 430 identificadores a resposta passa de 16 KB e é recusada.
+test('muitas operações: a leitura vai em grupos, com endereço curto, e volta inteira na ordem pedida', async () => {
+  cap = 1000;
+  const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, ids = Array.from({ length: 930 }, (_, n) => id(n));
+  table = Array.from({ length: 1860 }, (_, n) => ({ ...row(n), facility_id: id(n % 930) }));
+  const only = (answer, params) => {
+    const asked = new Set(params.get('facility_id').slice(4, -1).split(',')), rows = table.filter((item) => asked.has(item.facility_id)).reverse();
+    return { rows: rows.sort((a, b) => a.due_on.localeCompare(b.due_on)).slice(0, Number(params.get('limit'))), from: 0, total: rows.length };
+  };
+  tamper = only;
+  const result = await pagedRows('jwt', RESOURCE, 20000, { facilities: [...ids, ...ids.slice(0, 5)] });
+  assert.deepEqual([result.complete, result.count, sent.length], [true, 1860, 10]);
+  assert.deepEqual(seen(result.rows), all());
+  assert.ok(peak <= 4 && sent.every((url) => url.length < 8000), `${Math.max(...sent.map((url) => url.length))}`);
+  assert.deepEqual(result.rows.map((item) => item.due_on), result.rows.map((item) => item.due_on).sort(), 'grupos juntos seguem a ordem pedida');
+  // O limite vale para a soma dos grupos: quem aceita parte recebe as primeiras; quem não aceita recusa.
+  const partial = await pagedRows('jwt', RESOURCE, 500, { facilities: ids });
+  assert.deepEqual([partial.rows.length, partial.count, partial.complete], [500, 1860, false]);
+  assert.deepEqual(partial.rows.map((item) => item.due_on), result.rows.slice(0, 500).map((item) => item.due_on));
+  await assert.rejects(completeRows('jwt', RESOURCE, 1860, { facilities: ids }), (error) => error.code === 'di_snapshot_too_large');
+  // Um grupo que falha derruba a leitura; um sem total não deixa afirmar nada.
+  tamper = (answer, params) => (params.get('facility_id').includes(id(250)) ? { status: 503 } : only(answer, params));
+  await assert.rejects(pagedRows('jwt', RESOURCE, 20000, { facilities: ids }), (error) => error.status === 503);
+  tamper = (answer, params) => ({ ...only(answer, params), ...(params.get('facility_id').includes(id(250)) ? { total: null } : {}) });
+  assert.deepEqual(await pagedRows('jwt', RESOURCE, 20000, { facilities: ids }), { rows: null, count: null, complete: false });
 });
 
-test('filtro em tabela ligada: cortada, vem por páginas, e o total é conferido de novo no fim', async () => {
-  table = table.map((item) => ({ ...item, id: `p${item.n}` }));
-  const result = await pagedRows('jwt', JOINED, 2000);
-  assert.deepEqual([result.complete, seen(result.rows), sent.length], [true, all(), 6]);
-  let totals = 0;
-  tamper = (answer, params) => (params.get('limit') === '1' && (totals += 1) === 2 ? { ...answer, total: 26 } : null);
-  assert.equal((await pagedRows('jwt', JOINED, 2000)).complete, false, 'registro que entrou no meio');
-  tamper = (answer, params) => (params.get('limit') === '1' ? { status: 503 } : null);
-  await assert.rejects(pagedRows('jwt', JOINED, 2000), (error) => error.status === 503);
+test('recorte sem operação não consulta nada; por contrato, a lista vai na coluna do contrato', async () => {
+  assert.deepEqual(await pagedRows('jwt', RESOURCE, 20000, { facilities: [] }), { rows: [], count: 0, complete: true });
+  assert.equal(sent.length, 0);
+  cap = 1000;
+  await pagedRows('jwt', 'fin_contract_versions?select=terms&limit=50', 50, { contracts: ['c1', 'c1', 'c2'] });
+  assert.ok(sent[0].endsWith('fin_contract_versions?select=terms&limit=50&contract_id=in.(c1,c2)'), sent[0]);
 });
 
 test('primeira leitura que falha continua sendo falha, não leitura vazia', async () => {
