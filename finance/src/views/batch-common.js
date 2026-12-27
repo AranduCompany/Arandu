@@ -9,6 +9,9 @@ export const openItems = (items) => items.filter((item) => item.state === null |
 /** Erro de campo some quando a pessoa mexe nele; o próximo "Conferir" diz se ainda falta algo. */
 export const clearOnInput = (fields) => { for (const wrap of Object.values(fields)) wrap.addEventListener('input', () => wrap.setError('')); };
 
+/** Como o item se chama na tela. Quando a mesma operação aparece mais de uma vez, `label` diz qual é cada uma. */
+const nameOf = (item) => item.label ?? item.facility.name;
+
 /** Ficha de uma operação, com a escolha de entrar ou não. `item.include` é a caixa; desmarcada, os campos somem. */
 export function batchItem(item, { sub = [], checked = true, note = null, body }) {
   item.include = el('input', { type: 'checkbox', checked });
@@ -16,7 +19,7 @@ export function batchItem(item, { sub = [], checked = true, note = null, body })
   item.include.addEventListener('change', sync); sync();
   clearOnInput(item.fields);
   return el('fieldset', { class: 'batch-item', dataset: { facility: item.facility.id } }, [
-    el('legend', { class: 'sr-only', text: item.facility.name }),
+    el('legend', { class: 'sr-only', text: nameOf(item) }),
     el('label', { class: 'check-row' }, [item.include, el('span', {}, [el('strong', { text: item.facility.name }), el('span', { class: 'row-sub', text: sub.filter(Boolean).join(' · ') })])]),
     note, item.state === 'refused' ? el('p', { class: 'callout callout-warning compact', text: `Não registrado. ${item.reason ?? ''}`.trim() }) : null, body].filter(Boolean));
 }
@@ -39,7 +42,7 @@ export function batchRunner({ area, flags, saveOne, words, onFix, next }) {
     let stop = null;
     flags.saving = true;
     for (const [at, item] of queue.entries()) {
-      area.replaceChildren(loading(`Registrando ${at + 1} de ${queue.length}: ${item.facility.name}`));
+      area.replaceChildren(loading(`Registrando ${at + 1} de ${queue.length}: ${nameOf(item)}`));
       stop = await saveOne(item);
       if (stop) break;
     }
@@ -51,7 +54,7 @@ export function batchRunner({ area, flags, saveOne, words, onFix, next }) {
     area.replaceChildren(...[
       el('div', { class: `callout callout-${left.length ? 'warning' : 'success'}`, role: 'status', text: `${done ? words.done(done) : words.none}${left.length ? ` ${plural(left.length, 'ficou pendente', 'ficaram pendentes')}.` : ''}` }),
       stop && sessionLink(stop) ? el('p', { class: 'small' }, [textSpan('Sua sessão expirou. '), sessionLink(stop)]) : null,
-      left.length ? el('ul', { class: 'plain-list small' }, left.map((item) => el('li', { text: `${item.facility.name}: ${words.state[item.state]}.${item.reason ? ` ${item.reason}` : ''}` }))) : null,
+      left.length ? el('ul', { class: 'plain-list small' }, left.map((item) => el('li', { text: `${nameOf(item)}: ${words.state[item.state]}.${item.reason ? ` ${item.reason}` : ''}` }))) : null,
       retry.some((item) => item.state === 'unknown') ? mutedText('Continuar confere primeiro o que o servidor já gravou. Nada é duplicado.') : null,
       !left.length && words.complete ? mutedText(words.complete) : null,
       el('div', { class: 'form-actions' }, [

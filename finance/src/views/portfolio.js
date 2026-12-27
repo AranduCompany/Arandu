@@ -78,9 +78,14 @@ export async function portfolio(ctx) {
   const registerContracts = () => ready.then(() => import('./contract-batch.js')).then((m) => m.openContractBatch(ctx, entities, { facilities: scoped(result.facilities) })).catch(toastError);
   const registerSchedules = () => ready.then(() => import('./schedule-batch.js')).then((m) => m.openScheduleBatch(ctx, entities, { facilities: scoped(result.facilities), declared: result.debt_schedule?.items ?? [] })).catch(toastError);
   const updateBalances = () => ready.then(() => import('./balance-batch.js')).then((m) => m.openBalanceBatch(ctx, entities, { result, facilities: scoped(result.facilities) })).catch(toastError);
+  const registerPayments = () => ready.then(() => import('./payment-batch.js')).then((m) => m.openPaymentBatch(ctx, entities, { facilities: scoped(result.facilities), entity: focus })).catch(toastError);
+  // Conferir é de quem gere a equipe, como no painel da operação.
+  const reviewPayments = () => ready.then(() => import('./payment-review.js')).then((m) => m.openPaymentReview(ctx, entities, { facilities: scoped(result.facilities) })).catch(toastError);
   const guarantee = (row = null) => act((m) => m.guaranteeForm(ctx, entities, row, result, { entity: focus }))();
   const more = menu('Mais ações da carteira', [
     ...(manage ? [{ label: 'Atualizar saldos', icon: 'refresh', onClick: updateBalances, attrs: { 'data-intent': 'atualizar-saldos' } },
+      { label: 'Registrar pagamentos', icon: 'check', onClick: registerPayments, attrs: { 'data-intent': 'registrar-pagamentos' } },
+      ...(ctx.can('create_rfq') ? [{ label: 'Conferir pagamentos', icon: 'eye', onClick: reviewPayments, attrs: { 'data-intent': 'conferir-pagamentos' } }] : []),
       { label: 'Importar planilha', icon: 'download', onClick: importSheet, attrs: { 'data-intent': 'importar-dividas' } },
       { label: 'Importar cronogramas', icon: 'download', onClick: importSchedules, attrs: { 'data-intent': 'importar-cronogramas' } },
       { label: 'Registrar cronogramas', icon: 'calendar', onClick: registerSchedules, attrs: { 'data-intent': 'registrar-cronogramas' } },

@@ -68,7 +68,8 @@ export async function spend(ctx) {
     // Sem total comparável, a operação que tem o componente nas duas janelas ainda diz algo.
     const partial = first ? null : view.components.map((row) => ({ row, own: row.by_operation[0] })).find((x) => x.own);
     return el('section', { class: 'position-row', 'aria-label': `Pagamentos em ${view.currency}`, 'data-testid': `history-${view.currency}` }, [
-      el('div', { class: 'position-head' }, [el('h2', { text: view.currency }), soft([plural(view.entries, 'lançamento', 'lançamentos'), view.unverified_entries ? `${view.unverified_entries} sem conferência` : null].filter(Boolean).join(' · '))]),
+      el('div', { class: 'position-head' }, [el('h2', { text: view.currency }), soft([plural(view.entries, 'lançamento', 'lançamentos'), view.unverified_entries && !ctx.can('create_rfq') ? `${view.unverified_entries} sem conferência` : null].filter(Boolean).join(' · ')),
+        view.unverified_entries && ctx.can('create_rfq') ? el('a', { class: 'small', href: ctx.href(portfolioHref(scope.value === GROUP ? null : scope.value, 'conferir-pagamentos')), text: `${view.unverified_entries} sem conferência` }) : null].filter(Boolean)),
       el('dl', { class: 'position-cells' }, [
         cellOf('Custo pago informado', value(view.cost_total, view.currency), [soft(view.cost_complete ? 'Todos os componentes foram informados.' : missing.length ? `${LIST.format(missing).replace(/^./, (c) => c.toUpperCase())}: sem lançamento, o que não é zero.` : 'Há lançamentos sem algum componente.')]),
         cellOf('Contra o período anterior', first ? `${signed(first.delta, view.currency)}${percentText(first.delta_pct)}` : 'Não comparável',
@@ -115,7 +116,9 @@ export async function spend(ctx) {
     const plan = data.plan;
     if (!plan) return [errorState({ title: 'O cronograma não pôde ser lido agora', error: new Error('Os pagamentos foram lidos, mas não há com o que comparar.'), onRetry: load })];
     if (!plan.operations.length) return [card({ body: [emptyState({ title: 'Nada a comparar no período', iconName: 'calendar', compact: true, text: 'Nenhuma parcela de principal vencida nem pagamento de principal nestes meses.' })] })];
-    const open = plan.items.length;
+    const open = plan.items.length, here = scope.value === GROUP ? null : scope.value;
+    // Duas ou mais parcelas sem lançamento: marcar todas numa tela em vez de um formulário por parcela.
+    const unpaid = canRecord ? plan.items.filter((item) => item.status === 'no_payment_record').length : 0;
     return [
       card({ title: 'Principal pago contra a parcela declarada', subtitle: `${periodText()}. Juros não entram: não há projeção de períodos passados.`, body: [
         el('div', { class: 'table-scroll' }, el('table', { class: 'plan-grid', 'aria-label': 'Principal pago contra o cronograma, por operação e mês' }, [
@@ -124,7 +127,8 @@ export async function spend(ctx) {
         el('ul', { class: 'plan-legend', role: 'list', 'aria-label': 'Legenda' }, [...new Map(plan.operations.flatMap((row) => row.cells).filter((cell) => cell.state !== 'none').map((cell) => [cell.state, cell])).values()]
           .map((cell) => el('li', { 'data-state': cell.state }, [el('span', { class: 'plan-mark' }, icon(CELL_MARK[cell.state], { size: 12 })), textSpan(cell.state === 'missing' ? 'Falta lançamento ou dado (valor da parcela)' : cell.label)])))
       ] }),
-      open ? card({ title: 'O que conferir', subtitle: plural(open, 'mês com diferença ou sem dado', 'meses com diferença ou sem dado'), actions: [linkButton('Investigar custos', ctx.href(startInvestigationHref({ journey: 'costs', entity: scope.value === GROUP ? null : scope.value })), { size: 'sm' })],
+      open ? card({ title: 'O que conferir', subtitle: plural(open, 'mês com diferença ou sem dado', 'meses com diferença ou sem dado'), actions: [unpaid > 1 ? linkButton('Registrar várias parcelas', ctx.href(portfolioHref(here, 'registrar-pagamentos')), { size: 'sm' }) : null,
+        linkButton('Investigar custos', ctx.href(startInvestigationHref({ journey: 'costs', entity: here })), { size: 'sm' })].filter(Boolean),
         body: [el('ul', { class: 'plan-items', role: 'list' }, plan.items.map(planItem))] }) : null
     ].filter(Boolean);
   }
