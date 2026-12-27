@@ -124,8 +124,18 @@ function submitDrawer({ title, subtitle, form, onSubmit, label }) {
   return dialog;
 }
 
-/** `draft` abre o cadastro com valores de outro registro (um contrato, por exemplo); a pessoa confere e grava. `entity`: a entidade em foco na tela. */
-export function facilityForm(ctx, entities, facility = null, draft = null, { entity = '', guarantees = [] } = {}) {
+const FROM_PROPOSAL = { name: 'nome', currency: 'moeda', principal_amount: 'principal', indexer: 'indexador', spread_pct_year: 'spread', rate_pct_year: 'taxa', amortization: 'amortização' };
+/** De onde vieram os valores que a pessoa vai conferir. Taxa mensal que virou anual é dita, com a conta. */
+function acceptedNote(accepted) {
+  if (accepted?.status === 'unavailable') return el('p', { class: 'callout callout-warning compact span-2', role: 'status', text: 'As condições da proposta aceita não puderam ser lidas agora. Preencha com o contrato assinado.' });
+  const names = (accepted?.draft_fields ?? []).map((key) => FROM_PROPOSAL[key]).filter(Boolean);
+  const rate = accepted?.monthly_rate_pct ? `A taxa ao ano equivale a ${accepted.monthly_rate_pct.toLocaleString('pt-BR', { maximumFractionDigits: 8 })}% ao mês, com juros compostos.` : null;
+  const parts = [names.length ? `Da proposta aceita, versão ${accepted.version}: ${new Intl.ListFormat('pt-BR', { type: 'conjunction' }).format(names)}.` : null, rate].filter(Boolean);
+  return parts.length ? el('p', { class: 'callout callout-info compact span-2', role: 'note', text: `${parts.join(' ')} Confira no contrato assinado.` }) : null;
+}
+
+/** `draft` abre o cadastro com valores de outro registro (um contrato, por exemplo); a pessoa confere e grava. `accepted`: o que veio da proposta aceita. `entity`: a entidade em foco na tela. */
+export function facilityForm(ctx, entities, facility = null, draft = null, { entity = '', guarantees = [], accepted = null } = {}) {
   const providers = [...(ctx.data.providers || [])];
   if (facility?.provider_id && !providers.some(row => row.id === facility.provider_id)) providers.push({ id: facility.provider_id, name: facility.provider_name || 'Instituição desta operação' });
   if (!facility && !providers.length) {
@@ -172,8 +182,9 @@ export function facilityForm(ctx, entities, facility = null, draft = null, { ent
     dialog.close();
     registerContractFor(ctx, entities, facility).catch(toastError);
   } }));
+  const origin = acceptedNote(accepted);
   form.append(
-    field({ label: 'Nome', control: controls.name, required: true }), field({ label: 'Tipo', control: controls.kind }),
+    ...(origin ? [origin] : []), field({ label: 'Nome', control: controls.name, required: true }), field({ label: 'Tipo', control: controls.kind }),
     field({ label: 'Instituição', control: controls.provider_id, required: true }), ...(entities.rows.length ? [field({ label: 'Entidade devedora', control: controls.legal_entity_id })] : []),
     contractField, ...(covers ? [covers.node] : []),
     field({ label: 'Moeda', control: controls.currency }), field({ label: 'Limite aprovado', control: controls.approved_limit, optionalLabel: true }),

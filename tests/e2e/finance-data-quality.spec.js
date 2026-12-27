@@ -391,3 +391,15 @@ test('fonte não lida é dita: sem cronograma a conta segue, sem pagamentos nada
   await expect(settlement(page, 'Capital de giro')).toContainText('O saldo caiu menos do que o principal lançado.');
   await expect(balances(page).getByRole('button', { name: /^(Registrar|Pedir)/ })).toHaveCount(0);
 });
+
+test('contrato de crédito sem operação na carteira: registrar abre na própria tela, com o que o contrato já diz', async ({ page }) => {
+  await setup(page, { more: { contracts: [{ id: id(31), title: null, provider_name: 'Banco Novo', product: 'credit', ends_on: '2028-01-01' }] } });
+  await page.route('**/api/finance/contract-operations?**', (route) => route.fulfill({ json: { ok: true, operations: [], candidates: [], draft: { name: 'Empréstimo novo', contract_id: CONTRACT, provider_id: 'p1', legal_entity_id: MATRIZ, currency: 'BRL', principal_amount: 900000, source: 'contract' }, accepted: { status: 'unavailable', version: null, terms: [], draft_fields: [], monthly_rate_pct: null } } }));
+  await page.goto('/finance/data-quality.html');
+  const row = page.locator('li').filter({ hasText: 'Contrato com Banco Novo' });
+  await expect(row).toContainText('Contrato de crédito vigente sem operação ativa na carteira.');
+  await row.getByRole('button', { name: 'Registrar operação: Contrato com Banco Novo' }).click();
+  const form = page.getByRole('dialog', { name: 'Registrar operação' });
+  await expect(form.getByLabel('Principal contratado')).toHaveValue('900000');
+  await expect(form).toContainText(/proposta aceita não p[ôu]de/i);
+});

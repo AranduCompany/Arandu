@@ -9,7 +9,7 @@ import { selectedEntity } from '../entities.js';
 import { groupContracts } from '../contract-field.js';
 import { contractTermsFromOperation, contractTermsFromProposal } from '../../../../lib/finance/decided-contract-terms.mjs';
 import { addMonths } from '../contract-registration.js';
-import { termsEditor } from './terms.js';
+import { knownConditions, termsEditor } from './terms.js';
 
 const NEW_PROVIDER = '__nova__';
 
@@ -138,18 +138,7 @@ export function openImportContract(ctx, entities, { providerId: presetProvider =
     if (!newProvider.hidden) providerName.focus();
   });
   const termsBlock = el('details', { class: 'terms-details' }, [el('summary', { text: 'Termos estruturados (opcional agora, versão 1)' }), editorSlot]);
-  // As condições de origem ficam à vista. Levá-las para os termos é um clique da pessoa, que confere no documento.
-  const conditions = ({ label, heading, body, known, origin }) => {
-    const filledNote = mutedText('');
-    filledNote.setAttribute('role', 'status');
-    const fill = known().length ? button('Preencher os termos com estas condições', { size: 'sm', iconName: 'check', onClick: () => {
-      const results = known().map(({ key, value }) => editor.fillIfEmpty(key, value, `${origin}. Confira no contrato assinado.`));
-      termsBlock.open = true;
-      const kept = results.filter((result) => result === 'kept').length;
-      filledNote.textContent = `Termos preenchidos.${kept ? ` ${kept === 1 ? '1 campo que você já tinha digitado ficou como estava.' : `${kept} campos que você já tinha digitado ficaram como estavam.`}` : ''} Corrija abaixo o que o contrato assinado tiver de diferente.`;
-    } }) : null;
-    return el('section', { class: 'decided-terms', 'aria-label': label }, [el('p', { class: 'field-label', text: heading }), body, fill, filledNote].filter(Boolean));
-  };
+  const conditions = (options) => knownConditions({ ...options, editor: () => editor, onFill: () => { termsBlock.open = true; } });
   const source = decided ? conditions({ label: 'Condições da proposta escolhida', heading: `Proposta escolhida: ${decided.provider_name}, versão ${decided.version}`, body: decided.conditions, origin: 'Da proposta escolhida', known: () => contractTermsFromProposal(decided.product, decided.terms) })
     : operation ? conditions({ label: 'Condições da operação registrada', heading: `Operação da carteira: ${operation.name}`, origin: 'Da operação registrada', known: () => contractTermsFromOperation(category.value, operation),
       body: mutedText('Ao gravar, o contrato fica vinculado a ela. Preencha com o que está no documento assinado.') }) : null;

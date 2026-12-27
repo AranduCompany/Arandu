@@ -137,3 +137,17 @@ export function termsEditor(category, initial = {}, { period = null } = {}) {
   };
   return wrap;
 }
+
+/**
+ * Condições que já estão no Arandu (proposta escolhida, operação da carteira), à vista de quem estrutura os termos. Levá-las para o
+ * formulário é um clique da pessoa, que confere no documento. `known` devolve [{ key, value }]; `editor`, o editor em tela (a categoria pode trocá-lo).
+ */
+export function knownConditions({ label, heading, body = null, origin, editor, known, onFill = null }) {
+  const filledNote = el('p', { class: 'muted small', role: 'status' });
+  const fill = known().length ? button('Preencher os termos com estas condições', { size: 'sm', iconName: 'check', onClick: () => {
+    const kept = known().map(({ key, value }) => editor().fillIfEmpty(key, value, `${origin}. Confira no contrato assinado.`)).filter((result) => result === 'kept').length;
+    onFill?.();
+    filledNote.textContent = `Termos preenchidos.${kept ? ` ${kept === 1 ? '1 campo que você já tinha digitado ficou como estava.' : `${kept} campos que você já tinha digitado ficaram como estavam.`}` : ''} Corrija abaixo o que o contrato assinado tiver de diferente.`;
+  } }) : null;
+  return el('section', { class: 'decided-terms', 'aria-label': label }, [el('p', { class: 'field-label', text: heading }), body, fill, filledNote].filter(Boolean));
+}

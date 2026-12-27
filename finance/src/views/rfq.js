@@ -9,7 +9,9 @@ import { card, pill, tag, button, linkButton, emptyState, errorState, loading, t
 import { loadEntities } from './entities.js';
 import { rfqEntityControl } from './entity-forms.js';
 import { revisionTimeline, collaboration, activityLog } from './shared/collaboration.js';
-import { askDone, askedText } from './shared/ask-institutions.js';
+import { askDone, askedText, askHref } from './shared/ask-institutions.js';
+import { proposalDataRequest } from '../../../lib/finance/proposal-cashflow.mjs';
+import { blankConditions } from '../../../lib/finance/comparison.mjs';
 import { currentStep, isViewerTurn, approvalNextAction } from './shared/approvals.js';
 import { memberName } from './shared/people.js';
 import { coverage, keyTerms } from './shared/terms.js';
@@ -110,8 +112,8 @@ export async function rfqDetail(ctx) {
   const live = ['open', 'collecting'].includes(rfq.status);
 
   // ---------------------------------------------------------- cabeçalho
-  const transition = async (status, { title, description, tone = 'primary', confirmLabel }) => {
-    if (!await confirmDialog({ title, description, confirmLabel, tone })) return;
+  const transition = async (status, { title, description, body = null, tone = 'primary', confirmLabel }) => {
+    if (!await confirmDialog({ title, description, body, confirmLabel, tone })) return;
     try {
       await ctx.send('transition', { kind: 'rfq', id: rfq.id, from: rfq.status, status });
       toast({ open: 'Solicitação aberta para propostas.', comparing: 'Coleta encerrada. Propostas prontas para avaliação.', collecting: 'Coleta reaberta.', cancelled: 'Solicitação cancelada.' }[status] || 'Estado atualizado.');
@@ -124,7 +126,7 @@ export async function rfqDetail(ctx) {
       title: 'Abrir para propostas?', confirmLabel: 'Abrir solicitação',
       description: `${missingDemand(rfq).length ? `A demanda está incompleta: falta informar ${missingDemandText(missingDemand(rfq))}. ` : ''}${(rfq.invites || []).length ? 'As instituições convidadas passam a ver a solicitação e podem enviar propostas até o prazo.' : 'Ainda não há instituições convidadas. Você pode abrir agora e convidar em seguida.'}` }) }));
     if (rfq.status === 'collecting') actions.push(button('Encerrar coleta e avaliar', { variant: 'primary', iconName: 'scale', onClick: () => transition('comparing', {
-      title: 'Encerrar a coleta?', confirmLabel: 'Encerrar coleta',
+      title: 'Encerrar a coleta?', confirmLabel: 'Encerrar coleta', body: blankNotice(ctx, rfq, proposals),
       description: `${plural(proposals.length, 'proposta recebida', 'propostas recebidas')}. Instituições não poderão mais enviar ou revisar propostas, a menos que você reabra a coleta.` }) }));
     if (rfq.status === 'comparing' && !pending && !decision && !governanceGap) {
       const next = approvalNextAction(approvals, { required: policy.required_for_decision });
@@ -387,6 +389,16 @@ function nextStepCard(ctx, rfq, { pending, approvals = [], decision, contract, p
     missing.length && manage ? button('Completar demanda', { size: 'sm', onClick: () => editDrawer(ctx, rfq, { focusKey: missing[0].key }) })
       : where ? el('a', { class: 'btn btn-sm btn-secondary next-step-link', href: where[0], text: where[1] }) : null
   ]);
+}
+
+/** Encerrar a coleta tira da instituição a chance de completar a proposta: quem encerra vê antes o que ficou em branco. */
+function blankNotice(ctx, rfq, proposals) {
+  const blank = blankConditions(rfq.product, proposals);
+  if (!blank.length) return null;
+  const list = new Intl.ListFormat('pt-BR', { type: 'conjunction' });
+  const ask = rfq.product === 'credit' && proposalDataRequest(proposals) ? linkButton('Pedir antes de encerrar', ctx.href(askHref(rfq.id)), { size: 'sm', variant: 'secondary' }) : null;
+  return el('div', { class: 'callout callout-warning compact', role: 'note' }, el('div', { class: 'stack' }, [textStrong('Condições em branco, que ficam fora da comparação'),
+    el('ul', { class: 'plain-list small' }, blank.map((row) => el('li', { text: `${row.name}: ${list.format(row.labels)}.` }))), ask ? el('div', {}, ask) : null].filter(Boolean)));
 }
 
 // O link só aparecia uma vez, ao criar o convite. Pedir de novo devolve o mesmo, sem outro e-mail (invites/send é idempotente).

@@ -9,7 +9,7 @@ import { graphContextCard } from './graph-context.js';
 import { el, icon, formatDate, formatDateTime, percent, textSpan, textStrong, textItem, plural } from '../core.js';
 import { button, tag, field, drawer, toast, loading, errorState, confirmDialog, onSubmit, readableError, mutedText, toastError } from '../ui.js';
 import { CONTRACT_CATEGORIES, MILESTONE_KINDS, RECURRENCES, contractTermFields } from '../../../lib/finance/contract-terms.mjs';
-import { termValue, termsList, termsEditor } from './contract-center/terms.js';
+import { knownConditions, termValue, termsList, termsEditor } from './contract-center/terms.js';
 import { contractSummaryCard } from './contract-center/summary.js';
 
 const SOURCE_LABELS = { registration: 'Estruturação inicial', correction: 'Correção', amendment: 'Aditivo', import: 'Importação da carteira' };
@@ -243,10 +243,24 @@ export function openContract(ctx, contract, { initialDetail = null } = {}) {
     return (spec && termValue(spec, value, current.currency)) || String(value);
   }
 
+  // Contrato que nasceu de uma decisão: as condições aceitas já estão registradas e não precisam ser digitadas de novo.
+  function acceptedConditions(current, editor) {
+    if (!current.decision_id || current.current_version || (__ARANDU_DEMO__ && ctx.mode === 'demo')) return null;
+    const slot = el('div', { class: 'accepted-slot' });
+    ctx.api(`contract-operations?contract_id=${encodeURIComponent(current.id)}`).then(({ accepted }) => {
+      if (accepted?.status === 'unavailable') throw new Error('unavailable');
+      if (!accepted?.terms?.length) { slot.remove(); return; }
+      const specs = new Map(contractTermFields(current.product).map((spec) => [spec.key, spec]));
+      slot.replaceChildren(knownConditions({ label: 'Condições da proposta aceita', heading: `Proposta aceita, versão ${accepted.version}`, origin: 'Da proposta aceita', editor: () => editor, known: () => accepted.terms,
+        body: el('ul', { class: 'plain-list small' }, accepted.terms.map(({ key, value }) => el('li', { text: `${specs.get(key).label}: ${termValue(specs.get(key), value, current.currency)}` }))) }));
+    }).catch(() => slot.replaceChildren(mutedText('As condições da proposta aceita não puderam ser lidas agora. Preencha com o contrato assinado.')));
+    return slot;
+  }
+
   function termsForm(current, terms) {
     const editor = termsEditor(current.product, terms, { period: () => ({ from: current.starts_on, to: current.ends_on }) });
     const reason = el('textarea', { rows: '2', maxlength: '1000' });
-    const form = el('form', { class: 'stack', novalidate: true }, [confirmedFactsPanel(ctx, current.id, editor), editor, current.current_version ? field({ label: 'Justificativa da correção', control: reason, required: true, hint: 'A versão anterior continua no histórico.' }) : null,
+    const form = el('form', { class: 'stack', novalidate: true }, [acceptedConditions(current, editor), confirmedFactsPanel(ctx, current.id, editor), editor, current.current_version ? field({ label: 'Justificativa da correção', control: reason, required: true, hint: 'A versão anterior continua no histórico.' }) : null,
       el('div', { class: 'form-actions' }, button(current.current_version ? 'Gravar nova versão' : 'Gravar versão 1', { variant: 'primary', type: 'submit', iconName: 'check' }))]);
     onSubmit(form, async (event) => {
       event.preventDefault();

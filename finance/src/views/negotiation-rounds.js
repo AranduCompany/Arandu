@@ -196,7 +196,7 @@ function createRoundCard(ctx, rfq, accepted, rounds, onDone) {
     field({ label: 'Instituições da rodada', control: el('div', { class: 'stack' }, boxes), hint: 'Selecione de 1 a 10 instituições.' }),
     field({ label: 'Prazo para respostas', control: deadline }),
     el('label', { class: 'checkbox-row' }, [approval, textSpan('Exigir aprovação antes da decisão')]),
-    mutedText('A decisão desta rodada depende de aprovação corporativa quando marcado. A integração com esse fluxo está em andamento.', 'p'),
+    mutedText('Com aprovação exigida, a rodada só é decidida depois que a proposta escolhida for aprovada na aba Aprovações, e por alguém que não criou a rodada, não pediu nem deu a aprovação. A política da empresa pode exigir aprovação mesmo sem esta marca.', 'p'),
     el('div', { class: 'row-actions' }, [button('Criar rodada', { variant: 'primary', iconName: 'send', type: 'submit' })])
   ]);
   form.addEventListener('submit', async (event) => {

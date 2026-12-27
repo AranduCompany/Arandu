@@ -1,3 +1,4 @@
+/* global __ARANDU_DEMO__ */
 import {el, percent, todayIso} from '../core.js';
 import {button, field, onSubmit, toast, loading, errorState, linkButton} from '../ui.js';
 
@@ -19,6 +20,10 @@ export function contractForm(ctx, rfq, decision, chosen) {
   const termKnown = Number.isInteger(months) && months > 0;
   const starts = el('input', { name: 'starts_on', type: 'date', value: today });
   const ends = el('input', { name: 'ends_on', type: 'date', value: termKnown ? addMonths(today, months) : '' });
+  // O fim sugerido acompanha o início até a pessoa escrever outro.
+  let typed = false;
+  ends.addEventListener('input', () => { typed = true; });
+  starts.addEventListener('input', () => { if (termKnown && !typed && starts.value) ends.value = addMonths(starts.value, months); });
   // Sem valor presumido (mesma regra do registro de contrato existente): vazio
   // nunca vira 0 nem 60 em silêncio — os marcos de renovação dependem dele.
   const notice = el('input', { name: 'renewal_notice_days', type: 'number', min: '0', max: '3650', step: '1', inputmode: 'numeric', placeholder: 'Ex.: 60' });
@@ -81,6 +86,8 @@ export function contractForm(ctx, rfq, decision, chosen) {
       const result = await ctx.send('contracts', { decision_id: decision.id, ...Object.fromEntries(new FormData(form)), renewal_notice_days: days });
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(result.id || '')) throw new Error('Não foi possível confirmar o registro do contrato.');
       toast('Contrato registrado. Os marcos de renovação já estão no calendário.');
+      // Crédito: o contrato ainda não é dívida na carteira, e o passo seguinte está nesta solicitação.
+      if (rfq.product === 'credit' && !(__ARANDU_DEMO__ && ctx.mode === 'demo')) { await ctx.reload(); window.scrollTo({ top: 0 }); return; }
       location.assign(ctx.href(`/finance/contracts.html#contract-${result.id}`));
     } catch (error) {
       if (!error.status || error.status >= 500 || error.status === 409) {

@@ -135,3 +135,12 @@ test('fora das operações: covenant por fazer, contrato sem término, garantia 
   // No recorte de uma entidade, documento não entra: ele não tem entidade.
   assert.equal(build([op('a')], { facts: undefined }).outside.some((group) => group.key === 'documents'), false);
 });
+
+test('contrato de crédito vigente sem operação ativa é dito, com o caminho de registrar; carteira não lida não vira pendência', () => {
+  const contracts = [{ id: 'k1', title: null, provider_name: 'Banco Novo', product: 'credit', ends_on: '2028-01-01' }, { id: 'k2', title: 'Giro', product: 'credit', ends_on: '2028-01-01' }, { id: 'k3', title: 'Maquininhas', product: 'acquiring', ends_on: '2028-01-01' }];
+  const group = (input) => build([op('a')], { contracts, ...input }).outside.find((row) => row.key === 'contracts');
+  const items = group({ facilities: [{ id: 'a', contract_id: 'k2' }] }).items;
+  assert.deepEqual(items.map((row) => [row.id, row.title, row.register]), [['k1', 'Contrato com Banco Novo', true]]);
+  assert.match(items[0].text, /sem operação ativa na carteira.*encerre o contrato/);
+  assert.deepEqual(group({ facilities: null }).items, []);
+});

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { PROPOSAL_TERM_PAIRS, contractTermsFromOperation, contractTermsFromProposal } from '../../../lib/finance/decided-contract-terms.mjs';
+import { PROPOSAL_TERM_PAIRS, acceptedProposal, annualFromMonthly, contractTermsFromOperation, contractTermsFromProposal, operationFromProposal } from '../../../lib/finance/decided-contract-terms.mjs';
 
 test('os pares são os que o banco confere no vínculo, na mesma ordem', async () => {
   const sql = await readFile(new URL('../../../docs/supabase-financial-external-decision.sql', import.meta.url), 'utf8');
@@ -25,4 +25,25 @@ test('operação da carteira: leva só o que ela informa, e o número do contrat
   assert.equal(contractTermsFromOperation('credit', { source_reference: 'Extrato de novembro' }).length, 0);
   // Percentual do CDI, convenção e calendário não estão na carteira: continuam por conta de quem lê o contrato.
   assert.ok(!contractTermsFromOperation('credit', facility).some(({ key }) => key.startsWith('di_')));
+});
+
+test('taxa mensal vira a efetiva anual equivalente, com quatro casas; o que não é taxa não vira número', () => {
+  assert.equal(annualFromMonthly(1.25), 16.0755);
+  assert.equal(annualFromMonthly('1'), 12.6825);
+  assert.equal(annualFromMonthly(0), 0);
+  for (const value of [null, undefined, '', '-1', '1,25', 'abc']) assert.equal(annualFromMonthly(value), null, String(value));
+});
+
+test('proposta aceita é a que a decisão guardou, no portal ou fora dele; sem fotografia válida não há nenhuma', () => {
+  const terms = { offered_amount: 4200000 };
+  const row = { proposal_id: 'p2', version: 2, terms };
+  assert.deepEqual(acceptedProposal({ proposal_id: 'p2', snapshot: { proposals: [{ proposal_id: 'p1', version: 5, terms: {} }, row] } }), { version: 2, terms, currency: null });
+  assert.deepEqual(acceptedProposal({ external_proposal_id: 'e1', external_proposal_version: 3, snapshot: { selected_source: { terms, currency: 'BRL' } } }), { version: 3, terms, currency: 'BRL' });
+  for (const decision of [null, {}, { proposal_id: 'p9', snapshot: { proposals: [row] } }, { proposal_id: 'p2', snapshot: { proposals: [{ ...row, version: 0 }] } }, { proposal_id: 'p2', snapshot: { proposals: [{ ...row, terms: [] }] } }, { external_proposal_id: 'e1', snapshot: {} }]) assert.equal(acceptedProposal(decision), null);
+});
+
+test('proposta aceita no cadastro da operação: a taxa mensal só vira anual na prefixada', () => {
+  assert.deepEqual(operationFromProposal({ terms: { product_name: ' Giro ', offered_amount: 4200000, index: 'pre', interest_rate_month: 1.25, amortization: 'price', term_months: 24 } }), { name: 'Giro', principal_amount: 4200000, indexer: 'pre', amortization: 'price', rate_pct_year: 16.0755 });
+  assert.deepEqual(operationFromProposal({ terms: { offered_amount: 1000, index: 'cdi', index_spread: 2.4, interest_rate_month: 1.3 }, currency: 'BRL' }), { currency: 'BRL', principal_amount: 1000, spread_pct_year: 2.4, indexer: 'cdi' });
+  assert.ok(!('rate_pct_year' in operationFromProposal({ terms: { offered_amount: 1000, interest_rate_month: 1.3 } })), 'sem indexador não se sabe o que a taxa é');
 });
