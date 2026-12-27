@@ -197,10 +197,10 @@ test('vencimentos: soma por moeda, 90 dias na dica e o que já passou fora da so
 
 test('covenants: fora do limite vem primeiro, exceção é dita e cláusula do grupo é contada à parte', () => {
   const breach = clause({ title: 'Cobertura de juros', operator: 'ge', threshold: '2', status: 'waived', waiver_until: '2026-12-31', last: { value: '1.8', within_limit: false, headroom: '-0.2', period_end: '2026-03-31' } });
-  const report = buildExecutiveReport({ ...empty, group: false, board: { items: [clause(), breach, clause({ title: 'Demonstrações', metric: null, threshold: null, last: null }), clause({ title: 'Nova cláusula', last: null })], outside: 1, late: 0 }, boardAbove: 2 });
+  const report = buildExecutiveReport({ ...empty, group: false, board: { items: [clause(), breach, clause({ title: 'Demonstrações', metric: null, threshold: null, last: null }), clause({ title: 'Nova cláusula', last: null })], outside: 1, late: 0 }, boardAbove: { items: [clause(), clause()], outside: 0, late: 0 } });
   const rows = section(report, 'covenants').tables[0].rows;
   assert.deepEqual(rows.map((row) => [row.measured, row.limit, row.room]), [['2,1x', '≤ 2,5x', '0,4x'], ['1,8x', '≥ 2x', '0,2x fora'], ['Só entrega', 'Não se aplica', 'Não se aplica'], ['Nunca medido', '≤ 2,5x', 'Sem medição']]);
-  assert.match(text(section(report, 'covenants')), /2 cláusulas estão registradas no nível do grupo/);
+  assert.match(text(section(report, 'covenants')), /2 cláusulas estão registradas no nível do grupo e não entram no recorte desta entidade\./);
   assert.match(report.attention[0].text, /Cobertura de juros está fora do limite: 1,8x, com limite ≥ 2x\. A exceção vale até 31\/12\/2026\./);
   assert.equal(report.headline.find((row) => row.section === 'covenants').value, '1 de 2');
   // Conclusão de revisão é dita quando existe; medição sem revisão continua só como medição.
@@ -209,6 +209,22 @@ test('covenants: fora do limite vem primeiro, exceção é dita e cláusula do g
   const next = clause({ status: 'not_due', waiver_until: null, last: { value: '2.5852', within_limit: false, headroom: '-0.0852', period_end: '2026-03-31', status: 'waived', waiver_until: '2027-02-28' } });
   assert.match(buildExecutiveReport({ ...empty, group: false, board: { items: [next], outside: 1, late: 0 } }).attention[0].text, /com limite ≤ 2,5x\. A exceção vale até 28\/02\/2027\.$/);
   assert.equal(said('under_review'), 'Dívida líquida / EBITDA está fora do limite: 2,5852x, com limite ≤ 2,5x.');
+});
+
+test('covenants do grupo: o que está fora do limite ou vencido é dito no relatório da empresa, com ou sem cláusula própria', () => {
+  const breach = clause({ title: 'Cobertura de juros', operator: 'ge', threshold: '2', status: 'waived', waiver_until: '2026-12-31', last: { value: '1.8', within_limit: false, headroom: '-0.2', period_end: '2026-03-31' } });
+  const boardAbove = { items: [clause({ title: 'Dívida do grupo', due_on: '2026-05-01', late: true, step: 'measure' }), breach], outside: 1, late: 1 };
+  const own = buildExecutiveReport({ ...empty, group: false, board: { items: [clause({ last: null })], outside: 0, late: 0 }, boardAbove });
+  const top = (report) => report.headline.find((row) => row.section === 'covenants');
+  assert.deepEqual([top(own).value, top(own).hint], ['Nenhuma medida', '1 sem medição · no nível do grupo: 1 fora do limite e 1 com prazo vencido']);
+  assert.match(text(section(own, 'covenants')), /não entram no recorte desta entidade: 1 fora do limite e 1 com prazo vencido\./);
+  assert.deepEqual(own.attention.map((row) => row.text), ['Cobertura de juros, no nível do grupo, está fora do limite: 1,8x, com limite ≥ 2x. A exceção vale até 31/12/2026.',
+    'Dívida do grupo, no nível do grupo: prazo de 01/05/2026 vencido. Falta a medição deste período.']);
+  const none = buildExecutiveReport({ ...empty, group: false, boardAbove });
+  assert.deepEqual([top(none).value, top(none).hint], ['Nenhuma registrada', 'no nível do grupo: 1 fora do limite e 1 com prazo vencido']);
+  // Nada fora do limite nem vencido lá: o relatório não conclui que estão cumpridas.
+  assert.equal(top(buildExecutiveReport({ ...empty, group: false, boardAbove: { items: [clause()], outside: 0, late: 0 } })), undefined);
+  assert.deepEqual(buildExecutiveReport({ ...empty, asOf: '2026-04-30', group: false, boardAbove }).attention, []);
 });
 
 test('mudanças e decisões: origem, efeito estimado e nenhum benefício presumido', () => {
@@ -256,6 +272,21 @@ test('decisões: o que fica no nível do grupo é dito no relatório da entidade
     assert.match(report.headline.find((row) => row.section === 'decisoes').hint, /não lidas/);
   }
   assert.match(section(buildExecutiveReport(empty), 'decisoes').text, /Nenhuma aprovação ou missão/);
+});
+
+test('missões: revisão em aberto e comparação possível também esperam alguém, uma linha por missão; fila incompleta não vira "nenhuma"', () => {
+  const row = (reason, over) => ({ mission_id: ID, reason, objective: 'Conferir pagamentos.', since: '2026-05-12', estimate: null, ...over });
+  const report = (groups, gaps = []) => buildExecutiveReport({ ...empty, queue: { groups: { ...NONE, ...groups }, gaps } });
+  const open = report({ review_open: [row('review_task_open')] });
+  assert.deepEqual(section(open, 'decisoes').tables[0].rows.map((item) => [item.what, item.state]), [['Conferir pagamentos', 'Revisão em aberto']]);
+  assert.doesNotMatch(text(section(open, 'decisoes')), /Nenhuma|A decisão é/);
+  assert.deepEqual([open.headline.find((item) => item.section === 'decisoes').hint, open.attention.map((item) => item.text)], ['e 1 outra ação', ['1 missão está com a revisão em aberto.']]);
+  const both = report({ reevaluate: [row('reevaluation_due')], review_open: [row('review_task_open')], comparable: [row('comparison_ready', { mission_id: 'outra' })] });
+  assert.deepEqual(section(both, 'decisoes').tables[0].rows.map((item) => item.state), ['Reavaliação devida e revisão em aberto', 'Já dá para comparar']);
+  assert.deepEqual([both.headline.find((item) => item.section === 'decisoes').hint, both.attention.map((item) => item.text)], ['e 2 outras ações', ['1 missão pede execução ou reavaliação.', '1 missão já pode ser comparada.']]);
+  const unread = section(report({}, ['tasks_not_read']), 'decisoes');
+  assert.doesNotMatch(text(unread), /Nenhuma/);
+  assert.match(text(unread), /revisões em aberto podem estar faltando/);
 });
 
 test('escolhas: o endereço reabre o mesmo recorte e o que não é reconhecido cai no padrão', () => {

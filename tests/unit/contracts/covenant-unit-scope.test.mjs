@@ -30,7 +30,7 @@ test.after(() => { globalThis.fetch = originalFetch; });
 
 async function call(path, params = {}) {
   const [resource] = path.split('/');
-  const req = Object.assign(Readable.from([]), { method: 'GET', url: `/api/finance/${path}?${new URLSearchParams({ organization_id: h.ORG, legal_entity_id: h.ENT, ...params })}`, headers: {} });
+  const req = Object.assign(Readable.from([]), { method: 'GET', url: `/api/finance/${path}?${new URLSearchParams(Object.entries({ organization_id: h.ORG, legal_entity_id: h.ENT, ...params }).filter(([, value]) => value))}`, headers: {} });
   const res = { setHeader() {}, end(value) { this.payload = JSON.parse(value); } };
   await handleFinance(req, res, path === resource ? resource : path, h.deps);
   return res.payload;
@@ -53,6 +53,19 @@ test('Qualidade e relatório: a pendência da unidade aparece com a origem no t�
   const report = JSON.stringify(await call('economic-report', { months: '3' }));
   assert.match(report, /Da unidade \(Campinas\)/);
   assert.doesNotMatch(report, /De outra/);
+});
+
+test('relatório executivo: cláusula do grupo fora do limite é dita na empresa e na unidade; no grupo, entra na tabela como as outras', async () => {
+  const row = h.state.periods.find((item) => item.title === 'Do grupo');
+  Object.assign(row.facts, { status: 'under_review', has_data: true, measured_value: '4.1', factual_result: false });
+  const said = async (scope) => {
+    const report = await call('economic-report', { ...scope, months: '3' });
+    return [report.headline.find((item) => item.section === 'covenants').hint, report.attention.filter((item) => /Do grupo/.test(item.text)).map((item) => item.text)];
+  };
+  for (const scope of [{}, { legal_entity_id: UNIT }]) assert.deepEqual(await said(scope), ['2 sem medição · no nível do grupo: 1 fora do limite', ['Do grupo, no nível do grupo, está fora do limite: 4,1x, com limite ≤ 3,5x.']]);
+  const whole = await call('economic-report', { legal_entity_id: null, months: '3' });
+  assert.doesNotMatch(whole.headline.find((item) => item.section === 'covenants').hint, /nível do grupo/);
+  assert.equal(whole.attention.filter((item) => /Do grupo está fora do limite/.test(item.text)).length, 1);
 });
 
 test('Instituições: a contagem inclui a cláusula da unidade e diz quantas são', async () => {
