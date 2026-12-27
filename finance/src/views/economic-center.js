@@ -181,7 +181,9 @@ export async function economicCenter(ctx) {
     return el('div', { class: 'eco-intro' }, off ? [
       el('h3', { class: 'impact-subhead', text: 'Investigações sem IA' }),
       mutedText('Cada uma abre uma investigação salva, com plano e etapas do catálogo de ferramentas. A interpretação em texto é que depende do modelo.'),
-      el('div', { class: 'eco-chips' }, JOURNEYS.map((journey) => button(`Iniciar: ${journey.title}`, { size: 'sm', onClick: () => startSaved(journey) })))
+      el('div', { class: 'eco-chips' }, JOURNEYS.map((journey) => button(`Iniciar: ${journey.title}`, { size: 'sm', onClick: () => startSaved(journey) }))),
+      mutedText('Para uma resposta rápida, as consultas leem saldo, vencimentos, covenants e dados que faltam direto dos registros. Nada é gravado.'),
+      el('div', { class: 'eco-chips' }, button('Abrir consultas', { size: 'sm', iconName: 'search', onClick: () => import('./guided-queries.js').then((m) => m.openGuidedQueries(ctx, { entity: entitySelect.value, asOf: asOf.value === todayIso() ? null : asOf.value || null, noModel: true })) }))
     ] : [
       el('p', { text: 'Faça uma pergunta em linguagem natural. Cada resposta mostra as ferramentas consultadas, as fontes e o que ficou sem cobertura.' }),
       el('h4', { class: 'impact-subhead', text: 'Trabalhos completos' }),

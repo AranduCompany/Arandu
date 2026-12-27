@@ -7,8 +7,11 @@
 // - Resposta exibida como texto seguro, SEMPRE junto das fontes devolvidas.
 // - Ação preparada só é gravada por `POST copilot/confirm` depois da revisão
 //   humana, com a mesma `request_key` (replay idempotente).
-// - Sem modelo configurado (503) a tela diz isso e oferece as consultas
-//   guiadas determinísticas; nunca apresenta texto determinístico como IA.
+// - Sem modelo configurado, o botão abre direto as consultas guiadas
+//   determinísticas, que dizem isso: ninguém escreve uma pergunta para só
+//   depois saber que não há quem responda. Se a disponibilidade não pôde ser
+//   lida, o Copilot abre e o 503 da pergunta leva às mesmas consultas. Texto
+//   determinístico nunca é apresentado como IA.
 // - Sem histórico persistido: a conversa vive só nesta aba.
 
 import { el, icon, formatDate, formatDateTime, uid, textSpan, textStrong } from '../core.js';
@@ -59,8 +62,23 @@ export function copilotErrorMessage(error) {
   return { title: 'Não foi possível consultar agora', text: 'Falha de conexão. Nenhuma ação foi executada.', retry: true };
 }
 
+// Disponibilidade do modelo neste ambiente: verdadeiro, falso ou nulo quando não foi possível saber.
+let available = null;
+let opening = null;
+async function modelAvailable(ctx) {
+  available ??= await ctx.api(`copilot/status?${new URLSearchParams({ organization_id: ctx.organization.id })}`).then((r) => r.available ?? null, () => null);
+  return available;
+}
+const openGuided = (ctx, context) => import('./guided-queries.js').then((m) => m.openGuidedQueries(ctx, { noModel: true, ...(context?.type === 'provider' ? { providerId: context.id, providerName: context.label } : {}) }));
+
 export function openCopilot(ctx, { context = pageContext, question = '' } = {}) {
-  if (openDialog?.isConnected) { openDialog.querySelector('#copilot-question')?.focus(); return openDialog; }
+  if (openDialog?.isConnected) { openDialog.querySelector('#copilot-question')?.focus(); return Promise.resolve(openDialog); }
+  // Dois cliques seguidos enquanto a disponibilidade é lida abrem uma janela só.
+  opening ??= modelAvailable(ctx).then((on) => (on === false ? openGuided(ctx, context) : copilotDrawer(ctx, { context, question }))).finally(() => { opening = null; });
+  return opening;
+}
+
+function copilotDrawer(ctx, { context, question }) {
   const log = el('div', { class: 'copilot-log', role: 'log', 'aria-live': 'polite', 'aria-label': 'Conversa com o Copilot' });
   const input = el('textarea', { id: 'copilot-question', class: 'input', rows: '3', maxlength: String(MAX), placeholder: 'Pergunte sobre contratos, instituições, negociações ou relacionamento…' });
   input.value = question;
@@ -124,7 +142,7 @@ export function openCopilot(ctx, { context = pageContext, question = '' } = {}) 
       box.append(el('div', { class: 'callout callout-warning compact', role: 'alert' }, [textStrong(info.title), el('p', { class: 'small', text: info.text }),
         el('div', { class: 'crm-row-actions' }, [
           info.retry ? button('Tentar novamente', { size: 'sm', iconName: 'refresh', onClick: () => { turns.splice(turns.indexOf(turn), 1); box.remove(); turn.retry(); } }) : null,
-          info.guided ? button('Abrir consultas guiadas', { size: 'sm', iconName: 'search', onClick: () => import('./guided-queries.js').then((m) => m.openGuidedQueries(ctx, context?.type === 'provider' && useContext ? { providerId: context.id, providerName: context.label } : {})) }) : null,
+          info.guided ? button('Abrir consultas guiadas', { size: 'sm', iconName: 'search', onClick: () => openGuided(ctx, useContext ? context : null) }) : null,
           sessionLink(turn.error)
         ])]));
     }

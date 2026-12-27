@@ -9,12 +9,13 @@ import { openOperation } from './context-panel.js';
 import { outsideDebtNote } from './shared/group-level.js';
 import { unavailableText } from '../../../lib/finance/economic-twin-copy.mjs';
 import { nextDue } from '../../../lib/finance/maturity-only.mjs';
+import { covenantSituation, covenantValue } from '../../../lib/finance/covenant-panel-copy.mjs';
+import { wholeMoney } from '../../../lib/finance/display-text.mjs';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const amount = (value, currency, missing = 'Não informado') => moneyIn(value, currency) ?? missing;
 const share = (bps) => (Number.isInteger(bps) ? `${(bps / 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%` : '—');
-const decimal = (value) => (value === null || value === undefined ? null : Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 4 }));
 const facilityLink = (ctx, row) => (UUID.test(String(row.facility_id ?? '')) ? el('a', { href: ctx.href(`/finance/portfolio.html#facility-${row.facility_id}`), ...recordAttrs('operacao', row.facility_id), text: row.operation }) : textSpan(row.operation));
 const completeLink = (ctx, gap, operation) => { if (!operation || !ctx.can('edit_profile')) return null; const step = dataStep(gap, operation); return linkButton(step.verb, ctx.href(step.href), { size: 'sm', variant: 'ghost', attrs: { 'aria-label': `${step.verb}: ${operation.operation}` } }); };
 /** Data da próxima parcela ou o que impede de dizê-la; quem completa o dado abre a operação. */
@@ -137,7 +138,7 @@ export async function dependenciesPanel(ctx, data, { onEntity, scope, entities }
   if (s?.status !== 'available') return unavailable('Dependências não lidas', s);
   if (!s.operations_total) return noOperations(ctx, entity);
   const [{ dependencyMapPanel }, { transmissionPanel }] = await Promise.all([import('./economic-map.js'), import('./economic-transmission.js')]);
-  const map = dependencyMapPanel(ctx, data, { situation, onEntity, scope });
+  const map = dependencyMapPanel(ctx, data, { situation: covenantSituation, onEntity, scope });
   // O mapa aparece já; a comparação com os contratos chega depois e só vale para a data de hoje.
   if (data.covenants?.reason === 'historical_cutoff_not_provable') map.showEvidence(null, { past: true });
   else ctx.api(`record-agreement?${new URLSearchParams({ organization_id: scope.organization_id, ...(entity ? { legal_entity_id: entity } : {}) })}`).then(map.showEvidence, () => map.showEvidence(null));
@@ -186,8 +187,6 @@ export function ladderPanel(ctx, data, entity = null) {
 }
 
 // ───────── Covenants ─────────
-const ATTENTION = { outside_limit: ['Medição fora do limite', 'danger'], awaiting_data: ['Medição em atraso', 'warning'], not_measured: ['Sem medição', 'neutral'], due_soon: ['Prazo próximo', 'warning'], ok: ['Medição dentro do limite', 'neutral'] };
-const situation = (i) => { const [text, tone] = ATTENTION[i.attention] ?? ['Situação não reconhecida', 'neutral']; return [i.last_measurement?.waived_until ? `${text}, com exceção vigente` : text, tone]; };
 export function covenantsPanel(ctx, data, entity = null) {
   const c = data?.covenants;
   if (c?.status !== 'available') return unavailable('Covenants não lidos', c);
@@ -195,7 +194,7 @@ export function covenantsPanel(ctx, data, entity = null) {
   if (!c.items.length) return emptyState({ title: 'Nenhum covenant financeiro ativo neste recorte', text: 'Registre o covenant a partir da cláusula do contrato para acompanhar limite e medições.', compact: true, action: open });
   // Covenant do nível do grupo, de uma unidade ou da empresa da unidade aparece na entidade em foco, e a coluna diz de onde ele é.
   const group = data.scope === 'group' || c.items.some((i) => i.legal_entity_id !== entity);
-  const unit = (i, value) => (value === null ? null : i.currency ? moneyIn(value, i.currency) : `${decimal(value)}${{ ratio: 'x', percent: '%', x: 'x' }[i.unit] ?? (i.unit ? ` ${i.unit}` : '')}`);
+  const unit = (i, value) => { const text = covenantValue(i, value); return text === null ? null : wholeMoney(text); };
   return panel([
     table('Covenants financeiros', [
       { label: 'Covenant', cell: (i) => (UUID.test(String(i.contract_id ?? '')) ? el('a', { href: ctx.href(`/finance/covenants.html?${new URLSearchParams({ contract_id: i.contract_id, contrato: i.contract_id })}`), ...recordAttrs('obrigacao', i.obligation_id), text: i.title }) : i.title) },
@@ -204,7 +203,7 @@ export function covenantsPanel(ctx, data, entity = null) {
       { label: 'Última medição', num: true, cell: (i) => (i.last_measurement ? el('div', {}, [textSpan(unit(i, i.last_measurement.value)), el('span', { class: 'row-sub', text: `em ${formatDate(i.last_measurement.period_end)}` })]) : 'Sem medição') },
       { label: 'Folga até o limite', num: true, cell: (i) => unit(i, i.last_measurement?.headroom ?? null) ?? '—' },
       { label: 'Próximo prazo', cell: (i) => (i.next ? el('div', {}, [textSpan(formatDate(i.next.due_on)), el('span', { class: 'row-sub', text: i.next.state })]) : 'Nenhum período aberto') },
-      { label: 'Situação', cell: (i) => tag(...situation(i)) }
+      { label: 'Situação', cell: (i) => tag(...covenantSituation(i)) }
     ], c.items, { testid: 'twin-covenants' }),
     mutedText('A comparação com o limite é factual. Concluir conformidade exige revisão humana, e falta de medição não é conformidade.'),
     el('div', { class: 'form-actions' }, open)

@@ -891,6 +891,14 @@ test('sem IA: as cinco jornadas abrem como investigação determinística e o es
   // Sem modelo não aparece a lista que depende dele: seria um segundo caminho para a mesma investigação.
   await expect(main.getByRole('heading',{name:'Trabalhos completos'})).toHaveCount(0);
   await expect(main.getByText('Perguntas rápidas')).toHaveCount(0);
+  // A resposta rápida também existe sem modelo, já na empresa em foco e sem gravar nada.
+  const entity=await main.getByLabel('Entidade',{exact:true}).inputValue();
+  await main.getByRole('button',{name:'Abrir consultas'}).click();
+  const queries=page.getByRole('dialog',{name:'Consultas do Arandu'});
+  await expect(queries.getByRole('button',{name:'Quanto devemos e a que índice?'})).toBeVisible();
+  if(await queries.getByLabel('Empresa').count())await expect(queries.getByLabel('Empresa')).toHaveValue(entity);
+  await page.keyboard.press('Escape');
+  await expect(queries).toHaveCount(0);
   await main.getByRole('button',{name:'Iniciar: Custos financeiros'}).click();
   await expect.poll(()=>db.calls.map(c=>c.sub)).toEqual(['create','steps']);
   expect(db.calls[0].body).toMatchObject({objective_kind:'costs'});
