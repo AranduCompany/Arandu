@@ -5,7 +5,7 @@ import { negotiationOrigin } from './negotiation-origin.js';
 
 import { PRODUCTS, missingDemand, missingDemandText } from '../../../lib/finance/product-fields.mjs';
 import { el, icon, fieldValue, formatDate, relativeDays, daysUntil, plural, productLabel, RFQ_STATUS, PROPOSAL_STATUS, PROVIDER_KINDS, todayIso, timeAgo, textSpan, textStrong } from '../core.js';
-import { card, pill, tag, button, linkButton, emptyState, errorState, loading, tabs, definitionList, toast, confirmDialog, drawer, field, catalogControl, formValues, moneyBlocked, person, menu, progress, onSubmit, mutedText, toastError } from '../ui.js';
+import { card, pill, tag, button, linkButton, emptyState, errorState, loading, tabs, definitionList, toast, confirmDialog, drawer, field, catalogControl, formValues, moneyBlocked, person, menu, progress, onSubmit, mutedText, toastError, optionNodes } from '../ui.js';
 import { loadEntities } from './entities.js';
 import { rfqEntityControl } from './entity-forms.js';
 import { revisionTimeline, collaboration, activityLog } from './shared/collaboration.js';
@@ -172,7 +172,7 @@ export async function rfqDetail(ctx) {
   // ação que o estado permite e quem pode agir — a máquina de estados não muda.
   const next = nextStepCard(ctx, rfq, { pending, approvals, decision, contract, policy, governanceGap, manage });
   // Contratado não é fechado: enquanto a carteira não troca a operação antiga pela nova, esse é o próximo passo.
-  root.append(next, negotiationOrigin(ctx, rfq, { decision, contract, pending, onCloseout: ({ title, text }) => {
+  root.append(next, negotiationOrigin(ctx, rfq, { decision, contract, pending, onEdit: manage ? (key) => editDrawer(ctx, rfq, { focusKey: key }) : null, onCloseout: ({ title, text }) => {
     next.querySelector('.next-step-title').textContent = title;
     next.querySelector('.next-step-text').textContent = text;
   } }));
@@ -256,6 +256,8 @@ function overviewTab(ctx, rfq, { manage, pending, approvals, decision, contract,
   const answered = new Map([...byProvider].filter(([, proposal]) => sent(proposal)));
   const inviting = manage && ['draft', 'open', 'collecting'].includes(rfq.status);
   const inviteList = el('ul', { class: 'invite-list', role: 'list' });
+  // O convite tem validade própria: com um prazo de resposta mais longo, quem não aceitar antes fica sem poder responder.
+  const endsFirst = (invite) => Boolean(invite.expires_at && rfq.response_deadline) && daysUntil(invite.expires_at) < daysUntil(rfq.response_deadline);
   for (const invite of invites) {
     const proposal = answered.get(invite.provider_id);
     const withdrawn = byProvider.get(invite.provider_id)?.status === 'withdrawn';
@@ -264,7 +266,7 @@ function overviewTab(ctx, rfq, { manage, pending, approvals, decision, contract,
       : invite.status === 'accepted' ? { label: 'Preparando', tone: 'info', icon: 'edit' }
         : invite.status === 'invited' ? { label: 'Convidado', tone: 'neutral', icon: 'send' } : INVITE_CLOSED[invite.status] || { label: 'Convite encerrado', tone: 'neutral', icon: 'x' };
     const detail = proposal ? `Proposta v${proposal.version}${proposal.rfq_revision ? ` · respondeu à revisão ${proposal.rfq_revision}` : ''}`
-      : withdrawn ? 'A instituição retirou a proposta; ela não entra na comparação' : invite.status === 'accepted' ? 'Aceitou o convite' : invite.status === 'invited' ? `Aguardando aceite${invite.expires_at ? ` até ${formatDate(invite.expires_at)}` : ''}${invite.contact_changed ? '. O contato da instituição mudou depois do convite' : ''}` : INVITE_CLOSED[invite.status]?.detail || 'Não pode mais responder por este convite';
+      : withdrawn ? 'A instituição retirou a proposta; ela não entra na comparação' : invite.status === 'accepted' ? 'Aceitou o convite' : invite.status === 'invited' ? `Aguardando aceite${invite.expires_at ? ` até ${formatDate(invite.expires_at)}` : ''}${inviting && endsFirst(invite) ? ', antes do prazo de resposta. Sem o aceite até lá, o convite fecha' : ''}${invite.contact_changed ? '. O contato da instituição mudou depois do convite' : ''}` : INVITE_CLOSED[invite.status]?.detail || 'Não pode mais responder por este convite';
     inviteList.append(el('li', { class: 'invite-row', dataset: { provider: invite.provider_id } }, [person(invite.provider_name || 'Instituição', detail), pill(state, { size: 'sm' }), inviting && invite.status === 'invited' && !proposal ? inviteLink(ctx, rfq, invite) : null]));
   }
   const closed = inviting && invites.some((invite) => INVITE_CLOSED[invite.status] && !answered.has(invite.provider_id));
@@ -412,13 +414,18 @@ function inviteLink(ctx, rfq, invite) {
   return show;
 }
 
+// Tipo registrado pela empresa em cada instituição. Só agrupa a lista: todas continuam disponíveis e nenhuma é sugerida.
+const INVITE_KINDS = { credit: ['Banco, fintech ou crédito', ['bank', 'fintech', 'credit_provider']], acquiring: ['Adquirência ou pagamentos', ['acquirer', 'subacquirer', 'payment_provider']] };
+
 function inviteForm(ctx, rfq) {
   // Convite fechado também sai da lista: o servidor não o refaz nesta solicitação.
   const invited = new Set((rfq.invites || []).map((row) => row.provider_id));
   const options = (ctx.data.providers || []).filter((provider) => provider.status === 'active' && !invited.has(provider.id));
   if (!options.length) return mutedText('Todas as instituições cadastradas já foram convidadas. Cadastre outras em Contrapartes.');
   const select = el('select', { name: 'provider_id' });
-  for (const provider of options) select.add(new Option(`${provider.name} · ${PROVIDER_KINDS[provider.kind] || 'tipo não informado'}`, provider.id));
+  const [groupLabel, kinds] = INVITE_KINDS[rfq.product] ?? ['', []], usual = options.filter((provider) => kinds.includes(provider.kind)), others = options.filter((provider) => !kinds.includes(provider.kind));
+  const choices = (rows) => rows.map((provider) => [provider.id, `${provider.name} · ${PROVIDER_KINDS[provider.kind] || 'tipo não informado'}`]);
+  select.append(...optionNodes(usual.length && others.length ? [[groupLabel, choices(usual)], ['Outros tipos', choices(others)]] : choices(options)));
   const submit = button('Convidar', { variant: 'secondary', type: 'submit', size: 'sm', iconName: 'send' });
   const form = el('form', { class: 'inline-form' }, [field({ label: 'Convidar instituição', control: select }), submit]);
   onSubmit(form, async (event) => {
@@ -437,6 +444,7 @@ function editDrawer(ctx, rfq, { focusKey = null } = {}) {
   description.value = rfq.description || '';
   const deadline = el('input', { name: 'response_deadline', type: 'date', value: rfq.response_deadline || '' });
   form.append(field({ label: 'Título', control: title, required: true }), field({ label: 'Contexto', control: description, optionalLabel: true }), field({ label: 'Prazo de resposta', control: deadline }));
+  if (rfq.product === 'credit' && !(__ARANDU_DEMO__ && ctx.mode === 'demo')) import('./shared/refinancing-deadline.js').then((m) => deadline.closest('.field').append(m.editDeadlineNote(ctx, rfq, deadline))).catch(() => {});
   const grid = el('div', { class: 'field-grid' });
   for (const item of spec.demandFields) grid.append(field({ label: item.label, control: catalogControl(item, rfq.demand?.[item.key]), required: Boolean(item.required) }));
   form.append(grid);

@@ -104,6 +104,54 @@ test('comparação do refinanciamento: a operação em vigor fica acima da matri
   if (process.env.SHOTS) await now.screenshot({ path: `${process.env.SHOTS}/refi-atual-${info.project.name}.png` });
 });
 
+test('prazo de resposta contra o vencimento: o assistente avisa ao escolher a data, e a solicitação leva a corrigir', async ({ page }, info) => {
+  await setup(page, { rfqs: [{ ...linked, status: 'collecting', response_deadline: '2027-03-10', proposals: [], invites: [
+    { id: uid(40), provider_id: NEW_BANK, provider_name: 'Banco Novo', status: 'invited', expires_at: '2027-01-14T12:00:00Z' }] }] });
+  // Ao criar: a data muda o aviso na hora, sem impedir a escolha.
+  await page.goto(`/finance/new-rfq.html?refinance=${FACILITY}`);
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  for (const input of await page.locator('fieldset.wizard-step:not([hidden]) :is(input,select):required').all()) if (!await input.inputValue()) await (await input.evaluate((node) => node.tagName) === 'SELECT' ? input.selectOption({ index: 1 }) : input.fill('24'));
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  const deadline = page.getByLabel('Prazo de resposta das instituições'), hint = page.locator('.refinancing-note');
+  await expect(hint).toHaveText('Capital de giro 2024 vence em 01 de mar de 2027, em 67 dias. Comparar, aprovar e contratar também precisam caber até lá.');
+  await deadline.fill('2027-03-10');
+  await expect(hint).toContainText('O prazo de resposta, 10 de mar de 2027, é 9 dias depois do vencimento.');
+  await deadline.fill('2027-01-20');
+  await expect(hint).toContainText('Respostas até 20 de jan de 2027, 40 dias antes do vencimento.');
+  await noOverflow(page);
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await expect(page.locator('.review-block', { hasText: 'Condições' })).toContainText('Vencimento da dívida atual');
+
+  // Já em coleta: o aviso está no topo, e o botão abre o formulário no campo certo.
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  const warn = page.getByRole('region', { name: 'Prazo do refinanciamento' });
+  await expect(warn).toContainText('Capital de giro 2024 vence em 01 de mar de 2027, em 67 dias.');
+  await expect(warn).toContainText('O prazo de resposta, 10 de mar de 2027, é 9 dias depois do vencimento.');
+  await expect(warn.getByRole('link', { name: 'Ver o caixa até o vencimento' })).toHaveAttribute('href', `/finance/economic-impact.html?entidade=${ENTITY}&cenario=liquidity`);
+  await expect(page.locator('#convites .invite-row')).toContainText('Aguardando aceite até 14 de jan de 2027, antes do prazo de resposta. Sem o aceite até lá, o convite fecha');
+  await noOverflow(page);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/refi-prazo-${info.project.name}.png`, fullPage: true });
+  await warn.getByRole('button', { name: 'Rever prazo de resposta' }).click();
+  const form = page.getByRole('dialog', { name: 'Editar solicitação' });
+  await expect(form.getByLabel('Prazo de resposta')).toBeFocused();
+  await expect(form.locator('.refinancing-note')).toContainText('é 9 dias depois do vencimento.');
+  await form.getByLabel('Prazo de resposta').fill('2027-02-01');
+  await expect(form.locator('.refinancing-note')).toContainText('Respostas até 01 de fev de 2027, 28 dias antes do vencimento.');
+});
+
+test('propostas em avaliação: a que só ficaria disponível depois do vencimento é dita, sem mudar a comparação', async ({ page }) => {
+  const [slow, silent] = linked.proposals;
+  await setup(page, { rfqs: [{ ...linked, proposals: [{ ...slow, terms: { ...slow.terms, contracting_days: 90 } }, { ...silent, terms: { ...silent.terms, contracting_days: null } }] }] });
+  await page.goto(`/finance/rfq.html?id=${RFQ}#comparacao`);
+  const warn = page.getByRole('region', { name: 'Prazo do refinanciamento' });
+  await expect(warn).toContainText('Banco Atual estima 90 dias para contratar: escolhida hoje, a operação ficaria disponível em 24 de mar de 2027, depois do vencimento.');
+  await expect(warn).toContainText('Banco Novo não informou o prazo para contratar.');
+  await expect(warn).not.toContainText(/melhor|vantaj|recomend|prazo de resposta/i);
+  await expect(warn.getByRole('button')).toHaveCount(0);
+  await expect(page.locator('.comparison-slot').getByText('Banco Novo').first()).toBeVisible();
+  await noOverflow(page);
+});
+
 test('operação em vigor ausente ou não lida é dita, sem esconder a comparação', async ({ page }) => {
   await setup(page, { rfqs: [linked], facilities: [] });
   await page.goto(`/finance/rfq.html?id=${RFQ}#comparacao`);

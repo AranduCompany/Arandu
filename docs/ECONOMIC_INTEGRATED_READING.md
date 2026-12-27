@@ -348,6 +348,12 @@ está a substituição (`lib/finance/operation-endings.mjs`): solicitação cria
 a renovação do contrato já está na fila, o texto entra na linha dela. O valor do último dia só sai de cronograma que fecha com o saldo, ou do
 saldo inteiro quando a operação é declarada em parcela única. A tela não supõe que falte plano: quitar com o próprio caixa não fica registrado aqui.
 
+Os prazos da substituição são lidos contra o vencimento da dívida (`lib/finance/refinancing-timeline.mjs`). Enquanto a solicitação espera
+resposta, a tela diz quantos dias há entre o prazo dado às instituições e o vencimento. Prazo que vai até o vencimento ou passa dele não conta
+como substituição em andamento: a Central, o relatório e o agente pedem atenção. Com propostas recebidas, a solicitação mostra quais
+instituições estimam uma contratação que só terminaria depois do vencimento, contada de hoje, e quais não informaram esse prazo. O aviso não
+impede a escolha, não muda a comparação e não estima quanto aprovar ou contratar deveria levar.
+
 Operação ativa que já passou do vencimento final, ou cuja substituta contratada já começou, continua somando na dívida até alguém confirmar
 (`lib/finance/operation-leftovers.mjs`). A substituta vem dos registros: solicitação criada a partir do contrato, decisão, contrato e operação.
 A Central, a Carteira, o relatório e o agente dizem o que o registro mostra e pedem a quitação, o saldo que ficou ou a correção do prazo;

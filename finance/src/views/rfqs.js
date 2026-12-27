@@ -9,6 +9,7 @@ import { el, icon, fold, daysUntil, relativeDays, formatDate, formatDateTime, pr
 import { pill, linkButton, button, emptyState, errorState, person, progress, field, catalogControl, formValues, saveIndicator, toast, confirmDialog, tag, onSubmit, toastError } from '../ui.js';
 import { loadEntities, entityContextSelect, inContext, entityName, entityField } from './entities.js';
 import { filterToolbar, revealActiveChip } from './shared/filters.js';
+import { deadlineNote } from './shared/deadline-note.js';
 
 // Próximo passo e de quem é a vez: regra única (lib/finance/negotiation-board.mjs),
 // a mesma do cartão "Próximo passo" da solicitação.
@@ -351,6 +352,7 @@ export async function newRfq(ctx) {
   const deadline = el('input', { name: 'response_deadline', type: 'date', min: todayIso() });
   const deadlineField = field({ label: 'Prazo de resposta das instituições', control: deadline, hint: 'Depois desta data a solicitação deixa de aparecer como aberta para resposta.' });
   wraps.set('response_deadline', deadlineField);
+  if (refinance?.internal.maturity_on) deadlineField.append(deadlineNote(deadline, { name: refinance.internal.name || 'A dívida', maturityOn: refinance.internal.maturity_on }));
 
   function renderFields() {
     const spec = PRODUCTS[productSelect.value];
@@ -476,6 +478,7 @@ export async function newRfq(ctx) {
       ['Produto', 0, [['Produto', spec.label], ['Título', data.title || '—'], ['Contexto', data.description || 'Não informado']]],
       ['Necessidade', 1, spec.demandFields.filter((item) => NEED_KEYS[data.product].includes(item.key)).map((item) => [item.label, fieldValue(item, data.demand[item.key]) ?? 'Não informado'])],
       ['Condições', 2, [['Prazo de resposta', data.response_deadline ? formatDate(data.response_deadline) : 'Sem prazo definido'],
+        ...(refinance?.internal.maturity_on ? [['Vencimento da dívida atual', formatDate(refinance.internal.maturity_on)]] : []),
         ...spec.demandFields.filter((item) => !NEED_KEYS[data.product].includes(item.key) && data.demand[item.key] !== undefined).map((item) => [item.label, fieldValue(item, data.demand[item.key])])]]
     ];
     for (const [label, step, rows] of sections) {

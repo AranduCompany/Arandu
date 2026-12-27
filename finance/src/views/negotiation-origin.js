@@ -8,6 +8,7 @@ import { el, icon, formatDate, plural, productLabel, CONTRACT_STATUS, RFQ_STATUS
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { mutedText, button, toastError } from '../ui.js';
 import { readOrigin, contractCloseout } from './shared/current-operation.js';
+import { refinancingDeadline } from './shared/refinancing-deadline.js';
 import { incumbentInvite, INCUMBENT_TEXT } from '../../../lib/finance/incumbent-onboarding.mjs';
 
 const INCUMBENT_TAG = { none: 'Não convidada', invited: 'Convite enviado', accepted: 'No portal', closed: 'Convite encerrado' };
@@ -64,7 +65,7 @@ export function negotiationJourney(rfq, { origin, decision = null, contract = nu
 const STATE_TEXT = { done: 'registrado', current: 'etapa atual', todo: 'ainda não', missing: 'sem registro' };
 
 /** Cartão de origem: contrato, condições registradas, jornada e retorno. Assíncrono; sem origem, só o que falta depois do contrato. */
-export function negotiationOrigin(ctx, rfq, { decision = null, contract = null, pending = null, onCloseout = null } = {}) {
+export function negotiationOrigin(ctx, rfq, { decision = null, contract = null, pending = null, onCloseout = null, onEdit = null } = {}) {
   const slot = el('section', { class: 'card negotiation-origin', id: 'negotiation-origin', 'aria-labelledby': 'negotiation-origin-title', hidden: true });
   readOrigin(ctx, rfq).then(async (originId) => {
     if (!originId) {
@@ -117,6 +118,7 @@ export function negotiationOrigin(ctx, rfq, { decision = null, contract = null, 
           back ? el('a', { class: 'btn btn-ghost btn-sm', href: ctx.href('/finance/providers.html#relationship-center') }, [icon('arrowRight', { size: 14 }), el('span', { class: 'btn-label', text: 'Voltar à Central de Relacionamentos' })]) : null
         ].filter(Boolean))]),
       el('div', { class: 'card-body stack' }, [
+        rfq.product === 'credit' && !(__ARANDU_DEMO__ && ctx.mode === 'demo') ? refinancingDeadline(ctx, rfq, { onEdit }) : null,
         origin ? incumbentOnboarding(ctx, rfq, origin) : null,
         contract && (origin?.product ?? rfq.product) === 'credit' ? contractCloseout(ctx, rfq, contract, onCloseout) : null,
         continuityError ? el('p', { class: 'muted small', role: 'status', text: 'O histórico completo da renegociação (versão de origem e propostas por autoria) não pôde ser consultado agora; o restante segue disponível.' }) : null,
