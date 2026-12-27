@@ -4,6 +4,7 @@ import { linkAttrs } from '../../../lib/finance/record-links.mjs';
 import { groupPlanTasks, taskOwnerId, taskSource } from '../../../lib/finance/task-source.mjs';
 import { el, formatDate, productLabel, renewalStage, CONTRACT_STATUS, RFQ_STATUS, plural } from '../core.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
+import { debtClosed, debtClosedText } from '../../../lib/finance/settled-contracts.mjs';
 import { FACILITY_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { graphContextCard } from './graph-context.js';
 import { mutedText } from '../ui.js';
@@ -58,7 +59,8 @@ export function relationshipAttention(detail, { today = Date.UTC(new Date().getU
     if (!['active', 'renewing'].includes(contract.status)) continue;
     const days = daysTo(contract.ends_on, today);
     const name = contract.title || CONTRACT_CATEGORIES[contract.product] || 'Contrato';
-    if (days === null) items.push({ kind: 'missing', rank: 4, title: `Término não informado: ${name}`, detail: 'Sem data de término o Arandu não acompanha renovação nem aviso prévio.', target: { type: 'contract', id: contract.id } });
+    if (debtClosed(contract)) items.push({ kind: 'open', rank: 1, due: days, title: `Encerrar contrato: ${name}`, detail: debtClosedText(contract.debt_closed), target: { type: 'contract', id: contract.id } });
+    else if (days === null) items.push({ kind: 'missing', rank: 4, title: `Término não informado: ${name}`, detail: 'Sem data de término o Arandu não acompanha renovação nem aviso prévio.', target: { type: 'contract', id: contract.id } });
     else if (days < 0) items.push({ kind: 'overdue', rank: 0, due: days, title: `Contrato vencido: ${name}`, detail: `Término em ${formatDate(contract.ends_on)}, ainda registrado como vigente.`, target: { type: 'contract', id: contract.id } });
     else {
       // Três datas distintas: término contratual, marco de aviso prévio

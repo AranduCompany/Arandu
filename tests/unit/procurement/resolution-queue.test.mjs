@@ -144,6 +144,16 @@ test('saldo que não fecha: vira linha própria, ou entra na divergência de pag
   assert.deepEqual(build({ balances: { operations: [row({}, 'schedule')] } }).items.map((i) => [i.key, i.assign[0].title]), [[`balance:${F1}`, 'Conferir saldo de 30/11/2026: Giro CDI']]);
   assert.equal(build({ briefing: briefing({ facts: [divergence] }), balances: { operations: [row({ legal_entity_id: E2 }, 'schedule')] } }).items.filter((i) => i.key.startsWith('balance:')).length, 1);
   assert.match(build({ balances: null }).unread.join(' '), /saldos e pagamentos não pôde/);
+  // Quitação sem lançamento: o passo abre o pagamento, e quem não registra recebe a conferência.
+  const payoff = { ...row({}, 'no_payment', '-1000.00') };
+  payoff.movements = [{ ...payoff.movements[0], to: { as_of: '2026-11-30', outstanding: '0.00' }, settles: true, paid: { principal: '0.00', entries: 0, unverified: 0, without_principal: 0 } }];
+  const [settled] = build({ balances: { operations: [payoff] } }).items;
+  assert.deepEqual([settled.status.label, settled.next, settled.href], ['Quitação sem pagamento lançado', 'Registrar pagamento', `/finance/portfolio.html?acao=registrar-pagamento&de=central#facility-${F1}`]);
+  assert.match(settled.what, /A operação foi encerrada, e o pagamento da quitação não está lançado/);
+  assert.equal(build({ balances: { operations: [payoff] }, viewer: { id: id(90), role: 'viewer' } }).items[0].next, 'Conferir saldo');
+  // Só os juros lançados, com a última parcela igual ao saldo: a quitação não some dentro da divergência de pagamento.
+  const bullet = { ...payoff, movements: [{ ...payoff.movements[0], reading: 'schedule' }] };
+  assert.ok(build({ briefing: briefing({ facts: [divergence] }), balances: { operations: [bullet] } }).items.some((i) => i.status.label === 'Quitação sem pagamento lançado'));
   assert.match(build({ tasksPartial: true }).unread.join(' '), /mais tarefas abertas do que as lidas/);
   assert.deepEqual(build().unread, []);
 });

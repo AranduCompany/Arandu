@@ -38,14 +38,28 @@ test('na lista volta só o período que pede conferência; com uma operação, t
   assert.equal(h.state.writes, 0);
 });
 
-test('a organização e a entidade vão em toda leitura, e só operação ativa é conferida', async () => {
+test('a organização e a entidade vão em toda leitura, e só entram as ativas e as encerradas', async () => {
   await call({ legal_entity_id: h.ENT });
-  const [facilities] = urls('fin_facilities').filter((url) => url.includes('kind,currency,contract_id'));
-  assert.ok(facilities.includes('status=eq.active') && facilities.includes(`legal_entity_id=eq.${h.ENT}`));
+  const [facilities] = urls('fin_facilities').filter((url) => url.includes('kind,currency,status,contract_id'));
+  assert.ok(facilities.includes('status=in.(active,matured)') && facilities.includes(`legal_entity_id=eq.${h.ENT}`));
   for (const table of ['fin_facilities', 'fin_facility_balances', 'fin_facility_payments', 'fin_facility_repayments', 'fin_tasks']) assert.ok(urls(table).every((url) => url.includes(`organization_id=eq.${h.ORG}`)), table);
   await assert.rejects(call({ facility_id: 'x' }));
   await assert.rejects(call({ as_of: '2026-01-01' }));
   await assert.rejects(call({}, 'POST'));
+});
+
+test('operação encerrada: a quitação sem lançamento é dita, e de quitação antiga nem o histórico é lido', async () => {
+  h.state.facilities[0].status = 'matured';
+  h.state.balances.push(balance('2026-12-20', '0.00'));
+  const [row] = (await call({ facility_id: h.FAC_CDI })).operations;
+  assert.deepEqual([row.movements.length, row.movements[0].settles, row.movements[0].residual], [1, true, '-2550000.00']);
+  assert.equal(movementLines(row.movements[0], 'BRL')[1], 'Diferença de R$ 2.550.000,00. A operação foi encerrada, e o pagamento da quitação não está lançado.');
+  const asked = urls('fin_facility_balances')[0];
+  assert.ok(asked.includes('outstanding_amount=eq.0') && asked.includes(`as_of=gte.2025-12-27`), asked);
+  // Sem saldo zero recente, a operação encerrada não entra e nada mais é pedido sobre ela.
+  h.state.sent = []; h.state.balances = [];
+  const old = await call({ facility_id: h.FAC_CDI });
+  assert.deepEqual([old.operations, old.outside.some((o) => o.facility_id === h.FAC_CDI)], [[], false]);
 });
 
 test('sem pagamentos nada é conferido; sem cronograma a conta segue e a resposta diz; sem saldos a leitura falha', async () => {

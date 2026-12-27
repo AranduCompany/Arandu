@@ -12,13 +12,15 @@
 import { linkAttrs, attrsForHref } from '../../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, relativeDays, productLabel, plural, renewalStage, textSpan } from '../../core.js';
 import { button, confirmDialog, mutedText, tag, toast } from '../../ui.js';
-import { renewalButton } from './renewal.js';
+import { contractStepButton } from './renewal.js';
+import { debtClosed } from '../../../../lib/finance/settled-contracts.mjs';
 import { memberName } from '../shared/people.js';
 import { sequence, pagerFooter, sectionError, partialNote, queryString } from '../shared/operational.js';
 
 const LIVE = new Set(['active', 'renewing']);
 const HORIZON_DAYS = 180;
 const BUCKETS = [
+  ['settled', 'Dívida já encerrada', 'As operações saíram da carteira e o contrato continua vigente: falta encerrá-lo.'],
   ['past_notice', 'Aviso prévio vencido', 'O prazo para avisar a instituição já passou; confira o contrato antes de agir.'],
   ['soon', 'Decidir em até 30 dias', 'Prazo do aviso prévio nos próximos 30 dias.'],
   ['window', 'Janela de renovação aberta', 'Prazo do aviso prévio em mais de 30 dias.'],
@@ -30,6 +32,7 @@ const BUCKETS = [
 /** Em qual grupo do plano um contrato vigente entra (ou null se fora do horizonte). Exportada para teste. */
 export function renewalBucket(contract) {
   if (!LIVE.has(contract.status)) return null;
+  if (debtClosed(contract)) return 'settled';
   if (!contract.ends_on) return 'undated';
   const stage = renewalStage(contract);
   if (stage.stage === 'expired') return 'expired';
@@ -148,7 +151,7 @@ export function renewalWorkbench(ctx, contracts, { coverage = { state: 'complete
           count
         ].filter(Boolean))
       ]),
-      el('div', { class: 'renewal-actions' }, [renewalButton(ctx, contract), taskAction(contract, deadline, count)].filter(Boolean))
+      el('div', { class: 'renewal-actions' }, [contractStepButton(ctx, contract), taskAction(contract, deadline, count)].filter(Boolean))
     ]);
   }
 
@@ -311,7 +314,7 @@ export function renewalOperations(ctx, { entities = null, contracts = [], fallba
         hint ? mutedText(hint) : null,
         el('nav', { class: 'renewal-links small', 'aria-label': 'Registros vinculados' }, links)
       ].filter(Boolean)),
-      el('div', { class: 'renewal-actions' }, [canStart ? renewalButton(ctx, contract) : null,
+      el('div', { class: 'renewal-actions' }, [canStart ? contractStepButton(ctx, contract) : null,
         ctx.can('create_rfq') && ['active', 'renewing'].includes(item.status) ? prepareTaskButton(ctx, contract, item.notice_on || null, () => load()) : null].filter(Boolean))
     ]);
   }

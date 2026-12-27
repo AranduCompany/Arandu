@@ -43,7 +43,7 @@ export function resolver(ctx, entities) {
       if (cell.action === 'confirm') { await ctx.send('facilities/confirm', { facility_id: o.facility_id }); toast('Cadastro confirmado como atual.'); ctx.reload(); return; }
       if (cell.action === 'payment') {
         const { paymentForm } = await import('./portfolio-payments.js');
-        paymentForm(ctx, { operations: [{ facility_id: o.facility_id, operation: o.operation, currency: o.currency }], installment: cell.months[0]?.principal ? cell.months[0] : null, onSaved: () => ctx.reload() });
+        paymentForm(ctx, { operations: [{ facility_id: o.facility_id, operation: o.operation, currency: o.currency }], installment: cell.months[0]?.principal ? cell.months[0] : null, payoff: cell.payoff ?? null, onSaved: () => ctx.reload() });
         return;
       }
       const [{ facilities: rows, guarantees }, forms] = await Promise.all([portfolio(), import('./portfolio-forms.js')]);
@@ -132,9 +132,14 @@ function changeCard(ctx, change, { at, twin, onDismiss }) {
       ...change.reopened.map((row) => el('li', {}, [mark('check'), el('div', {}, [el('strong', { text: row.operation }), soft(`Voltou a ter pendência em ${names(row.items)}.`)])]))]) : null].filter(Boolean) }));
 }
 
+/** Encerrar lê o contrato na hora: a situação e as tarefas dele podem ter mudado desde que a página abriu. */
+const closeSettled = (ctx, id) => Promise.all([ctx.api(`contract-detail?id=${encodeURIComponent(id)}`), import('./contract-center/close-contract.js')])
+  .then(([{ contract }, m]) => m.closeContract(ctx, contract)).catch(toastError);
+
 function outsideRow(ctx, item, { manage, guarantee }) {
   const label = { size: 'sm', variant: 'ghost' };
   const action = item.register && manage ? button('Registrar operação', { ...label, attrs: { 'aria-label': `Registrar operação: ${item.title}` }, onClick: () => registerFromContract(ctx, item.id) })
+    : item.close && ctx.can('create_rfq') ? button(item.action, { ...label, attrs: { 'aria-label': `${item.action}: ${item.title}` }, onClick: () => closeSettled(ctx, item.id) })
     : item.kind === 'garantia' ? (manage ? button(item.action, { ...label, onClick: () => guarantee(item.id) }) : null)
     : item.kind === 'extracao' ? linkButton(item.action, ctx.href(`/finance/extractions.html?id=${encodeURIComponent(item.id)}`), label)
       : linkButton(item.action, ctx.href(recordPage(item.kind, item.id)), { ...label, attrs: recordAttrs(item.kind, item.id) });

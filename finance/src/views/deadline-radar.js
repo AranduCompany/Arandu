@@ -12,6 +12,7 @@
 
 import { linkAttrs, recordAttrs } from '../../../lib/finance/record-links.mjs';
 import { taskOwnerId, taskSource } from '../../../lib/finance/task-source.mjs';
+import { debtClosed } from '../../../lib/finance/settled-contracts.mjs';
 import { el, icon, formatDate, daysUntil, renewalStage, plural, textSpan } from '../core.js';
 import { tag, mutedText, button } from '../ui.js';
 import { loadEntities, entityName } from './entities.js';
@@ -64,7 +65,7 @@ export function deadlineItems({ contracts = [], rfqs = [], tasks = [] } = {}, { 
     const noticeKnown = stage.noticeKnown === true;
     // 0 dias explícito: a data-limite coincide com o término e não vira um segundo marco.
     if (noticeKnown && contract.renewal_notice_days > 0 && stage.deadline && stage.stage !== 'expired') {
-      push({ ...base, kind: 'notice', date: stage.deadline, title: `Decidir renovação: ${title}`, detail: `${contract.renewal_notice_days} dias de aviso registrados no cadastro; confira no documento` });
+      push({ ...base, kind: 'notice', date: stage.deadline, title: `${debtClosed(contract) ? 'Encerrar contrato sem dívida' : 'Decidir renovação'}: ${title}`, detail: `${contract.renewal_notice_days} dias de aviso registrados no cadastro; confira no documento` });
     }
     push({ ...base, kind: 'contract_end', date: contract.ends_on, title: `Término: ${title}`, detail: !noticeKnown ? 'Término contratual · aviso prévio não registrado' : contract.renewal_notice_days === 0 ? 'Término contratual · 0 dias de aviso registrados (data-limite no término)' : 'Término contratual' });
   }

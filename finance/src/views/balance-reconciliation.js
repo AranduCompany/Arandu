@@ -4,6 +4,7 @@ import { el, formatDate, icon, moneyIn, plural, textSpan } from '../core.js';
 import { button, linkButton, mutedText, tag } from '../ui.js';
 import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
 import { OUTSIDE_ORDER, RECONCILIATION_BOUNDARY, RECONCILIATION_STATE, movementLines, originText, outsideTitle, pendingMovement, reconciliationHeadline, reconciliationTaskTitle } from '../../../lib/finance/balance-reconciliation-copy.mjs';
+import { missingPayoff } from '../../../lib/finance/balance-reconciliation.mjs';
 import { recordLink } from './context-panel.js';
 import { askCheck, scopedCard, unreadTasksNote } from './record-check.js';
 
@@ -31,14 +32,14 @@ function period(move, currency) {
 }
 
 function row(ctx, operation, { manage, resolve, onTask }) {
-  const move = pendingMovement(operation), missing = PAYMENT_MISSING.includes(move.reading) || move.months?.some((m) => m.paid === null);
-  const act = (label, action) => { const node = button(label, { size: 'sm', attrs: { 'aria-label': `${label}: ${operation.operation}` }, onClick: () => resolve(operation, { action, months: [] }, node) }); return node; };
+  const move = pendingMovement(operation), payoff = missingPayoff(operation), missing = Boolean(payoff) || PAYMENT_MISSING.includes(move.reading) || move.months?.some((m) => m.paid === null);
+  const act = (label, action) => { const node = button(label, { size: 'sm', attrs: { 'aria-label': `${label}: ${operation.operation}` }, onClick: () => resolve(operation, { action, months: [], payoff }, node) }); return node; };
   const { line, ask, slot } = askCheck(ctx, { task: operation.task, title: reconciliationTaskTitle(operation), contract_id: operation.contract_id, what: `saldo de ${operation.operation}` }, onTask);
   return el('li', { class: 'agr-row', 'data-testid': 'reconciliation-item', 'data-state': move.state }, [
     el('div', { class: 'agr-head' }, [recordLink(ctx, 'operacao', operation.facility_id, operation.operation), tag(...RECONCILIATION_STATE[move.state])]),
     ...period(move, operation.currency),
     operation.open > 1 ? mutedText(`Mais ${plural(operation.open - 1, 'período anterior também não fecha', 'períodos anteriores também não fecham')}. Abra a operação para ver todos.`) : null,
-    line, el('div', { class: 'agr-actions' }, [move.reading === 'schedule' && !missing ? linkButton('Ver pagamentos', ctx.href(recordPage('operacao', operation.facility_id)), { size: 'sm', attrs: { ...recordAttrs('operacao', operation.facility_id), 'aria-label': `Ver pagamentos: ${operation.operation}` } })
+    line, el('div', { class: 'agr-actions' }, [(move.reading === 'schedule' || move.settles) && !missing ? linkButton('Ver pagamentos', ctx.href(recordPage('operacao', operation.facility_id)), { size: 'sm', attrs: { ...recordAttrs('operacao', operation.facility_id), 'aria-label': `Ver pagamentos: ${operation.operation}` } })
       : manage ? act(missing ? 'Registrar pagamento' : 'Registrar saldo', missing ? 'payment' : 'balance') : null, ask].filter(Boolean)), slot
   ].filter(Boolean));
 }

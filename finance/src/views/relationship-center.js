@@ -8,6 +8,7 @@ import { groupPlanTasks, taskOwnerId, taskSource } from '../../../lib/finance/ta
 import { el, icon, formatDate, relativeDays, plural, productLabel, renewalStage, RFQ_STATUS, textSpan, todayIso } from '../core.js';
 import { button, emptyState, mutedText, tag } from '../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
+import { CLOSE_CONTRACT, debtClosed, debtClosedText } from '../../../lib/finance/settled-contracts.mjs';
 import { TASK_EDITORS } from './shared/tasks.js';
 import { entityName } from './entities.js';
 import { canRenegotiate, renegotiationButton } from './shared/renegotiation.js';
@@ -19,6 +20,7 @@ const LIVE_RFQ = ['open', 'collecting', 'comparing'];
 const LIVE_CONTRACT = ['active', 'renewing'];
 export const SITUATIONS = Object.freeze({
   expired: { label: 'Vigência terminou', tone: 'danger', rank: 0 },
+  debt_closed: { label: 'Dívida encerrada, contrato vigente', tone: 'warning', rank: 1 },
   past_notice: { label: 'Aviso prévio registrado já passou', tone: 'danger', rank: 1 },
   task_overdue: { label: 'Tarefa vencida', tone: 'danger', rank: 1 },
   window: { label: 'Janela de renovação aberta', tone: 'warning', rank: 2 },
@@ -37,7 +39,7 @@ export const SITUATIONS = Object.freeze({
 // (nunca javascript:, data: ou outro domínio).
 export const internalPath = (value) => (typeof value === 'string' && /^\/(finance|provider)\/[\w./?=&%#-]*$/.test(value) && !value.includes('//') ? value : null);
 /** Situações em que o contrato já está na fila por causa da renovação. */
-const RENEWING = ['window', 'past_notice', 'renewing', 'expired'];
+const RENEWING = ['window', 'past_notice', 'renewing', 'expired', 'debt_closed'];
 const RADAR_STATUSES = ['open', 'acknowledged', 'under_review'];
 
 /**
@@ -96,6 +98,7 @@ export function relationshipWorkItems({ contracts = [], rfqs = [], tasks = [], m
     const base = { contractId: contract.id, contractStatus: contract.status, providerId: contract.provider_id, providerName: contract.provider_name, entityId: contract.legal_entity_id || null, category: contract.product || null,
       who: owner(contract.owner_id), role: 'contrato', actor: 'manage', href: `/finance/contracts.html?abrir=contrato#contract-${contract.id}`, cta: 'Abrir contrato',
       source: `Contrato ${contract.origin === 'imported' ? 'registrado pela empresa (carteira existente)' : 'registrado a partir de decisão no Arandu'}${contract.current_version ? ` · termos v${contract.current_version}` : ' · termos não estruturados'}` };
+    if (debtClosed(contract)) { items.push({ ...base, id: `c-${contract.id}`, situation: 'debt_closed', title: name, detail: debtClosedText(contract.debt_closed), due: contract.ends_on || null, cta: CLOSE_CONTRACT }); continue; }
     if (!contract.ends_on) { items.push({ ...base, id: `c-${contract.id}`, situation: 'no_end', title: name, detail: 'Sem data de término o Arandu não acompanha renovação nem aviso prévio.', due: null }); continue; }
     // Sem aviso prévio registrado, renewalStage presumiria 0 dias: a data-limite
     // é desconhecida e o item diz isso em vez de afirmar um prazo.

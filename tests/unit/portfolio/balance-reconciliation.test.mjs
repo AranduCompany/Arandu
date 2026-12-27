@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reconcileBalances } from '../../../lib/finance/balance-reconciliation.mjs';
+import { missingPayoff, reconcileBalances, settledSince } from '../../../lib/finance/balance-reconciliation.mjs';
+import { movementLines } from '../../../lib/finance/balance-reconciliation-copy.mjs';
 
 // Saldo × pagamentos × cronograma (ARA-34). Valores conferidos à mão; dados sintéticos.
 const today = '2026-12-24';
@@ -56,6 +57,32 @@ test('dois períodos que se compensam são defasagem; três saldos geram dois pe
   const out = run({ balances, payments: [payment('2026-11-03', '100.00')] });
   assert.deepEqual(out.operations[0].movements.map((m) => [m.to.as_of, m.state, m.residual]), [['2026-11-30', 'timing', '100.00'], ['2026-10-31', 'timing', '-100.00']]);
   assert.equal(out.operations[0].state, 'closed');
+});
+
+test('operação encerrada: só o período da quitação, com o principal que falta lançar', () => {
+  const closed = { facilities: [facility({ status: 'matured' })], balances: [balance('2026-08-31', '1200.00'), balance('2026-10-31', '1000.00'), balance('2026-12-15', '0.00')] };
+  const bare = run({ ...closed, payments: [] }).operations[0];
+  assert.deepEqual([bare.state, bare.movements.length, bare.movements[0].reading], ['open', 1, 'no_payment'], 'o período de agosto, já encerrado, não volta como pendência');
+  assert.deepEqual(missingPayoff(bare), { on: '2026-12-15', principal: '1000.00', opening: '1000.00', opening_on: '2026-10-31' });
+  // Parte já lançada: falta só a diferença, e o texto não afirma a causa.
+  const part = run({ ...closed, payments: [payment('2026-11-15', '300.00')] }).operations[0];
+  assert.equal(missingPayoff(part).principal, '700.00');
+  assert.match(movementLines(part.movements[0], 'BRL')[1], /o principal lançado não chega ao saldo que havia\. Pode faltar o pagamento da quitação\.$/);
+  const paid = run({ ...closed, payments: [payment('2026-12-15', '1000.00')] }).operations[0];
+  assert.deepEqual([paid.state, missingPayoff(paid)], ['closed', null]);
+  // Principal lançado a mais não é quitação que falta.
+  assert.equal(missingPayoff(run({ ...closed, payments: [payment('2026-12-15', '1100.00')] }).operations[0]), null);
+  assert.equal(missingPayoff(run({ payments: [] }).operations[0]), null, 'operação ativa não tem quitação');
+  // Em 29 de fevereiro, o mesmo dia do ano anterior não existe, e a consulta ao banco falharia.
+  assert.deepEqual(['2026-12-27', '2028-02-29'].map(settledSince), ['2025-12-27', '2027-02-28']);
+});
+
+test('encerrada sem saldo zero, com um saldo só ou há mais de um ano não entra nem é dita como não conferida', () => {
+  const none = (balances) => { const out = run({ facilities: [facility({ status: 'matured' })], balances, payments: [] }); return [out.operations.length, out.outside.length]; };
+  assert.deepEqual(none([balance('2026-10-31', '1000.00'), balance('2026-11-30', '900.00')]), [0, 0]);
+  assert.deepEqual(none([balance('2026-11-30', '0.00')]), [0, 0]);
+  assert.deepEqual(none([balance('2025-10-31', '1000.00'), balance('2025-12-23', '0.00')]), [0, 0]);
+  assert.deepEqual(none([balance('2025-10-31', '1000.00'), balance('2025-12-24', '0.00')]), [1, 0]);
 });
 
 test('de cada data vale o registro mais novo; dois valores no mesmo instante são conflito', () => {
