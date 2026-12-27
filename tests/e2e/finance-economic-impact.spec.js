@@ -12,7 +12,7 @@ import {limitText,structureClause,structureCovenant} from '../../lib/finance/str
 import {monthDues} from '../../lib/finance/liquidity-month-dues.mjs';
 import {lineLossPlans} from '../../lib/finance/line-loss.mjs';
 import {proposalPlans} from '../../lib/api/domains/finance-proposal-cash.mjs';
-import {settlementReading} from '../../lib/finance/proposal-plan-checks.mjs';
+import {settlementInterestNote,settlementReading} from '../../lib/finance/proposal-plan-checks.mjs';
 import {proposalCashflowProblem,proposalCashflowText,proposalTermsText} from '../../lib/finance/proposal-cashflow.mjs';
 
 // Impacto econômico (ARA-44, Onda 1): a tela consome a API real de impacto; aqui a API é simulada.
@@ -844,8 +844,9 @@ test('cenário combinado: só pergunta o que a entidade tem e avisa quando guard
 
 // O plano da resposta simulada sai do mesmo motor e do mesmo módulo que o servidor usa: parcela de R$ 700 mil em agosto e juros sem cálculo.
 const declaredAmount=(value)=>value===undefined?null:Number(value).toFixed(2);
-function liquidityAnswer({args},query,{fixedRate=null}={}){
+function liquidityAnswer({args},query,{fixedRate=null,bySchedule=false}={}){
   const asOf=query.get('as_of');
+  // Com `bySchedule`, a proposta quita o financiamento pelo cronograma dele, porque ninguém calculou os juros.
   // Com `fixedRate`, o financiamento é prefixado e a taxa está no cadastro.
   const booked=[{facility_id:FAC,currency:'BRL',status:'available',outstanding:750000,cashflows:[{due_on:'2026-08-15',principal_cents:70000000},{due_on:'2026-10-15',principal_cents:5000000}]}];
   const fixed=fixedRate?fixedRateChannel({asOf,basis:args.fixed_rate_basis??null,active:[{id:FAC,name:'Financiamento sintético',currency:'BRL',indexer:'pre',rate_pct_year:fixedRate}],declared:booked}):null;
@@ -860,9 +861,9 @@ function liquidityAnswer({args},query,{fixedRate=null}={}){
   const operationsOf={'Banco Sintético Alfa':[{facility_id:FAC,operation:'Financiamento sintético',channel:'declared',flows},{facility_id:'00000000-0000-4000-8000-0000000000f8',operation:'Linha sintética',skipped:'not_covered'}],'Banco Sintético Beta':[{facility_id:'00000000-0000-4000-8000-0000000000f7',operation:'Loan sintético',skipped:'other_currency'}]};
   const losses=args.line_loss?args.line_loss.institutions.map(institution=>({institution,provider_id:BOARD.by_currency[0].institutions.find(row=>row.name===institution).provider_id,unused_limit:institution.endsWith('Alfa')?{amount:'300000.00',lines:1,unknown:0}:null,operations:operationsOf[institution]})):null;
   const line_loss=losses?lineLossPlans({month:args.line_loss.month,project,projectStressed:projectWorse,losses}):null;
-  const funding=args.funding?proposalPlans({chosen:args.funding.proposal_ids.map(id=>[...OFFERS,REAL_OFFER].find(row=>row.id===id)),asOf,receivedOn:args.funding.received_on,settles:null,annualDiPct:'14.9000',annualIpca:{value:'4.4300',from:'2025-06',through:'2026-05'},project,loss:losses?{month:args.line_loss.month,...losses[0]}:null,stress:projectWorse?{project:projectWorse,annualDiPct:'14.9000',settles:null}:null}):null;
+  const funding=args.funding?proposalPlans({chosen:args.funding.proposal_ids.map(id=>[...OFFERS,REAL_OFFER].find(row=>row.id===id)),asOf,receivedOn:args.funding.received_on,settles:bySchedule?{facility_id:FAC,operation:'Financiamento sintético',channel:'declared',flows,amount:declaredAmount(args.funding.settles.amount_brl),interest_note:settlementInterestNote({operation:'Financiamento sintético',on:args.funding.received_on,declaredInterest:Boolean(args.other_interest_monthly_brl),others:0})}:null,annualDiPct:'14.9000',annualIpca:{value:'4.4300',from:'2025-06',through:'2026-05'},project,loss:losses?{month:args.line_loss.month,...losses[0]}:null,stress:projectWorse?{project:projectWorse,annualDiPct:'14.9000',settles:null}:null}):null;
   // Quitação: o texto sai do módulo do servidor; a operação sintética ainda deve R$ 395.000,00 de principal na data.
-  const quit=args.funding?.settles;if(quit)funding.settles={operation:'Giro sintético CDI',amount:declaredAmount(quit.amount_brl),reading:settlementReading({amount:declaredAmount(quit.amount_brl),principal:39500000n,on:args.funding.received_on})};
+  const quit=args.funding?.settles;if(quit&&!bySchedule)funding.settles={operation:'Giro sintético CDI',amount:declaredAmount(quit.amount_brl),reading:settlementReading({amount:declaredAmount(quit.amount_brl),principal:39500000n,on:args.funding.received_on})};
   return {kind:'liquidity',as_of:asOf,status:'calculated',reason:null,coverage:'declared_premises',coverage_gaps:['tarifas não são projetadas'],blocks:[],
     sources:[{source_id:'x',label:'Calendário de liquidez',basis:'simulated',href:'/finance/portfolio.html'}],plan:liquidityPlan({as_of:asOf,horizon_months:args.horizon_months,...position,tight_months:monthDues({asOf,months:position.months,position:position.position,otherInterestMonthly:declaredAmount(args.other_interest_monthly_brl),operations:[{facility_id:FAC,operation:'Financiamento sintético',flows:fixed?.flows?.[FAC]??booked[0].cashflows.map(flow=>({due_on:flow.due_on,principal:BigInt(flow.principal_cents),interest:null}))}]}),events:args.events??[],...(stressed?{scenario:{cdi_shock_pp:null,inflow_drop_pct:args.inflow_drop_pct,position:stressed.position,months:stressed.months}}:{}),...(funding?{funding}:{}),...(line_loss?{line_loss}:{})})};
 }
@@ -1544,6 +1545,33 @@ test('liquidez com propostas: chegar de um refinanciamento já escolhe a operaç
   await expect(form.getByLabel('Valor para quitar (R$)')).toHaveValue('400.000,00');
   await expect.poll(()=>calls.at(-1)?.body?.args?.funding?.settles).toEqual({facility_id:FAC,amount_brl:400000});
   await expect(form.getByRole('button',{name:'Usar o saldo registrado'})).toBeHidden();
+});
+
+test('liquidez com propostas: quitar a operação cujos juros ninguém calculou dá o saldo com a proposta, ao lado do que falta sem ela',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  let refused=false;
+  await factorSetup(page,{answer:(...input)=>refused?{kind:'liquidity',as_of:'2026-06-30',status:'not_calculated',reason:'settlement_not_calculated',coverage:'none',coverage_gaps:[],blocks:[],sources:[]}:liquidityAnswer(...input,{bySchedule:Boolean(input[0].args.funding)})});
+  await offersRoute(page,{operations:[{facility_id:FAC,name:'Financiamento sintético',outstanding:'750000.00',balance_as_of:'2026-06-25'}]});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&propostas=${OFFERS[0].id}&quita=${FAC}`);
+  const form=page.getByRole('form',{name:'Premissas de liquidez'}),out=page.getByTestId('liquidity-result');
+  await form.getByRole('button',{name:'Usar o saldo registrado'}).click();
+  await form.getByLabel('Caixa na data de corte (R$)').fill('900.000,00');await form.getByLabel('Entrada líquida por mês (R$)').fill('60.000,00');
+  await form.getByLabel('De onde vem').first().fill('Extrato bancário');await form.getByLabel('De onde vem').last().fill('Orçamento aprovado');await form.getByLabel('Quem conferiu as saídas').fill('Tesouraria');
+  await form.getByRole('button',{name:'Calcular o saldo'}).click();
+  // Sem a proposta falta o juro do financiamento; com ela, as parcelas dele não existem mais e o saldo sai.
+  await expect(out).toContainText('Para ver o saldo de caixa sem proposta, falta:');
+  const table=out.getByRole('table',{name:'Caixa com cada proposta'});
+  await expect(table.getByRole('row').nth(1)).toContainText('Sem proposta');await expect(table.getByRole('row').nth(1)).toContainText('Não calculado');
+  await expect(table.getByRole('row').nth(2)).not.toContainText('Não calculado');
+  await expect(out).toContainText(/Os juros de Financiamento sintético não foram calculados: o valor para quitar precisa trazer os juros até/);
+  await expect(out.getByRole('table',{name:'Plano mês a mês',includeHidden:true})).toContainText(/saldo R\$/);
+  // O plano com saldo só na proposta também serve de evidência: dá para guardar.
+  await expect(out.getByRole('button',{name:'Guardar cenário'})).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
+  // Sem cronograma que feche com o saldo não há o que tirar do plano: a recusa leva ao registro da operação.
+  refused=true;await form.getByRole('button',{name:'Calcular o saldo'}).click();
+  await expect(out).toContainText('não tem um cronograma de parcelas que feche com o saldo registrado');
+  await expect(out.getByRole('link',{name:'Abrir a operação'})).toHaveAttribute('href',new RegExp(`/finance/portfolio\\.html#facility-${FAC}$`));
 });
 
 test('liquidez com propostas: a data sugerida fica antes do vencimento da operação a quitar, e data tarde demais é explicada',async({page})=>{

@@ -216,3 +216,91 @@ test('planos guardados: só os que estudaram propostas da solicitação, com has
     assert.equal(state.writes, 0);
   } finally { globalThis.fetch = inner; }
 });
+
+// Operação com cronograma registrado e sem juros calculados: índice não lido ou contrato sem as condições do cálculo.
+const FAC_IPCA = '00000000-0000-4000-8000-0000000000f7';
+function withSchedule(id, dues, extra = {}) {
+  const like = h.state.facilities.find((f) => f.id === h.FAC_CDI);
+  const total = dues.reduce((sum, [, amount]) => sum + amount, 0);
+  state.facilities.push({ ...like, id, name: 'Ponte sintética', indexer: 'ipca', contract_id: null, provider_id: h.PROVIDER_A, schedule_version: 1, maturity_on: dues.at(-1)[0], ...extra });
+  state.balances.push({ facility_id: id, organization_id: ORG, as_of: TODAY, recorded_at: `${TODAY}T00:00:00Z`, outstanding_amount: `${total}.00` });
+  state.repayments.push(...dues.map(([due_on, amount]) => ({ facility_id: id, schedule_version: 1, due_on, principal_amount: `${amount}.00` })));
+}
+const balancesOf = (result) => result.data.funding.proposals[0].months.map((m) => m.balance);
+const settling = (id = FAC_IPCA, amount_brl = 520000) => ({ proposal_ids: [P_PRE], received_on: ON, settles: { facility_id: id, amount_brl } });
+/** A mesma conta sem a operação registrada, com a quitação e os juros ditos à mão. */
+async function byHand(events) {
+  setup();
+  return balancesOf(await run({ ...INPUT, funding: { proposal_ids: [P_PRE], received_on: ON }, events }));
+}
+
+test('quitar operação sem juros calculados: vale o cronograma registrado, e os juros até a data são do valor do banco', async () => {
+  setup();
+  withSchedule(FAC_IPCA, [[monthDay(3, 10), 500000]]);
+  const result = await run({ ...INPUT, funding: settling() });
+  assert.equal(result.error, undefined);
+  // Sem a quitação ninguém sabe os juros do vencimento; com ela, essa parcela não existe mais e o saldo sai.
+  assert.equal(result.data.position.status, 'not_computable');
+  const { settles } = result.data.funding;
+  assert.deepEqual([settles.reading.principal, settles.reading.covers], ['500000.00', true]);
+  assert.match(settles.interest_note, /^Os juros de Ponte sintética não foram calculados: o valor para quitar precisa trazer os juros até/);
+  assert.doesNotMatch(settles.interest_note, /você informou/);
+  assert.ok(result.coverage_gaps.some((gap) => gap.startsWith('Quitação de Ponte sintética: Os juros')));
+  // A resposta mostra o saldo que existe, diz que é só com a proposta e nomeia o que falta sem ela.
+  const table = result.blocks.find((b) => b.title === 'Saldo de caixa sob as suas premissas');
+  assert.deepEqual(table.rows.map((row) => /^Com /.test(row.scenario)), [true]);
+  assert.equal(result.blocks.find((b) => b.title === 'Saldo de caixa por mês').series.length, 1);
+  assert.ok(result.blocks.some((b) => b.type === 'callout' && /^O saldo acima vale só para os cenários da tabela.*Falta: /.test(b.text)));
+  assert.equal(result.coverage, 'partial');
+  assert.deepEqual(balancesOf(result), await byHand([{ month: ON.slice(0, 7), label: 'Quitação à mão', outflow_brl: 520000 }]));
+
+  // Parcela antes do crédito continua sendo devida, com juros que ninguém calculou: o saldo não sai.
+  setup();
+  withSchedule(FAC_IPCA, [[monthDay(1, 10), 100000], [monthDay(3, 10), 400000]]);
+  const early = await run({ ...INPUT, funding: settling() });
+  assert.equal(early.data.funding.proposals[0].position.status, 'not_computable');
+  assert.equal(early.data.funding.settles.reading.principal, '400000.00');
+});
+
+test('juros por mês informados: param no mês da quitação se eram só dela; valendo para outra, continuam inteiros e isso é dito', async () => {
+  const input = { ...INPUT, other_interest_monthly_brl: 7000, funding: settling() };
+  setup();
+  withSchedule(FAC_IPCA, [[monthDay(3, 10), 500000]]);
+  const alone = await run(input);
+  assert.equal(alone.data.position.status, 'computed_from_declared_premises');
+  assert.match(alone.data.funding.settles.interest_note, /são só dela e param no mês da quitação\.$/);
+  const settlement = { month: ON.slice(0, 7), label: 'Quitação à mão', outflow_brl: 520000 };
+  const byMonth = (count) => Array.from({ length: count }, (_, i) => ({ month: monthDay(i).slice(0, 7), label: 'Juros à mão', outflow_brl: 7000 }));
+  assert.deepEqual(balancesOf(alone), await byHand([settlement, ...byMonth(1)]));
+
+  setup();
+  withSchedule(FAC_IPCA, [[monthDay(3, 10), 500000]]);
+  const other = '00000000-0000-4000-8000-0000000000f9', far = monthDay(20, 10);
+  withSchedule(other, [[far, 300000]], { name: 'Outra sintética' });
+  const shared = await run(input);
+  assert.match(shared.data.funding.settles.interest_note, /valem também para outras operações e continuam inteiros depois da quitação\.$/);
+  // A outra só vence depois do período: no plano dela entram os juros informados, em todos os meses.
+  const months = balancesOf(shared).length;
+  const hand = await byHand([settlement, ...byMonth(months - 1)]);
+  assert.deepEqual(balancesOf(shared).slice(0, -1), hand.slice(0, -1));
+});
+
+test('quitação pelo cronograma: sem parcelas que fechem com o saldo a recusa diz isso; perda da instituição não cobra de novo a dívida quitada', async () => {
+  setup();
+  withSchedule(FAC_IPCA, [[monthDay(3, 10), 500000]]);
+  state.repayments = [];
+  assert.equal((await run({ ...INPUT, funding: settling() })).error, 'settlement_not_calculated');
+  assert.match(scenarioRefusalText('settlement_not_calculated'), /cronograma de parcelas que feche com o saldo/);
+
+  setup();
+  // Outra instituição que não a da proposta; sem CDI na carteira, a proposta prefixada é a que calcula.
+  withSchedule(FAC_IPCA, [[monthDay(6, 10), 500000]], { provider_id: h.PROVIDER_B });
+  state.facilities = state.facilities.filter((f) => f.id === FAC_IPCA);
+  const institution = 'Banco Sintético Beta', lossMonth = monthDay(2).slice(0, 7);
+  const lost = await run({ ...INPUT, other_interest_monthly_brl: 7000, line_loss: { month: lossMonth, institutions: [institution] }, funding: settling() });
+  assert.equal(lost.error, undefined);
+  const [row] = lost.data.funding.proposals;
+  assert.equal(row.with_loss.status, 'calculated');
+  assert.equal(row.with_loss.called, '0.00');
+  assert.deepEqual(row.with_loss.months, row.months, 'quitada antes, não há o que cobrar');
+});

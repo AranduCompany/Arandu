@@ -583,3 +583,10 @@ test('propostas do plano de caixa: pedir o dado só cabe enquanto a instituiçã
   assert.deepEqual(of(whole), [null, false]);
   assert.deepEqual(of(late), ['Falta a instituição informar: indexador e carência.', false]);
 });
+
+test('operações que uma proposta pode quitar: as em reais de qualquer índice, sem linha de garantia nem outra moeda', async () => {
+  const like = h.state.facilities.find((row) => row.id === h.FAC_CDI), id = (end) => `00000000-0000-4000-8000-0000000000${end}`;
+  h.state.facilities.push({ ...like, id: id('a7'), name: 'Financiamento TJLP', indexer: 'tjlp', contract_id: null }, { ...like, id: id('a8'), name: 'Fianças', kind: 'guarantee_line', indexer: 'pre', contract_id: null }, { ...like, id: id('a9'), name: 'Loan', currency: 'USD', indexer: 'sofr', contract_id: null });
+  const { operations } = await call('GET', 'economic-scenarios/proposals', undefined, { as_of: h.TODAY });
+  assert.deepEqual(operations.map((row) => row.facility_id).sort(), [h.FAC_CDI, h.FAC_CDI2, h.FAC_PRE, id('a7')].sort());
+});

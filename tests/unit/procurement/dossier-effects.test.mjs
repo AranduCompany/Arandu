@@ -24,6 +24,9 @@ test('plano guardado: estresse, perda, tarifa ausente, versão nova e registro a
   assert.match(lines[3], /^Sem Cedro, que cobra .* em 31\/03\/2027: não calculado\.$/);
   assert.deepEqual(lines.slice(4), ['Atlas foi calculada com a versão 2; a atual é a 3.', 'Atlas: A proposta vence antes do crédito.', 'Boreal não está mais entre as propostas desta comparação.', '1 registro da carteira mudou depois deste cálculo.', 'Parte dos registros não pôde ser conferida contra este plano.']);
   assert.deepEqual(cashPlanText(plan({ base: null, proposals: [] })).lines, ['Guardado sem caixa e entradas declarados: não há saldo a mostrar.']);
+  // Saldo só com a proposta: a quitação paga uma dívida cujos juros ninguém calculou, e o dossiê diz isso.
+  const quits = cashPlanText(plan({ base: null, settles: { operation: 'Ponte', amount: '500.00', interest_note: 'Os juros de Ponte não foram calculados.' } }), new Map([['p1', 2]]));
+  assert.deepEqual(quits.lines, ['Sem proposta: não calculado.', `Com Atlas: menor saldo ${brl('900.00')} em mar/2027, saldo no fim ${brl('800.00')}.`, 'Os juros de Ponte não foram calculados.']);
 });
 
 test('dívida por instituição: antes e depois, e o que não tem conta diz por quê', () => {

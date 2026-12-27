@@ -9,6 +9,9 @@ import { sinceNodes } from '../record-changes.js';
 
 const cell = (label, main, note = null, tone = '') => el('td', { class: `num ${tone}`.trim(), 'data-label': label }, [textSpan(main), note ? el('span', { class: 'cell-sub muted small', text: note }) : null].filter(Boolean));
 
+/** O plano de hoje pode não ter saldo e o da proposta ter: a coluna existe quando alguma linha tem folga. */
+const hasMargin = (plan) => [plan.base, ...plan.proposals.map((item) => item.outcome)].some((outcome) => outcome?.margin);
+
 function row(plan, label, outcome, stressed, version = null, partial = false) {
   const worse = (pick) => (stressed ? `com ${plan.stressed.label}, ${brl(pick(stressed))}` : null);
   const margin = outcome?.margin ? marginText(outcome.margin, plan.minimum_cash) : null;
@@ -16,7 +19,7 @@ function row(plan, label, outcome, stressed, version = null, partial = false) {
     el('td', { class: 'cell-primary', 'data-label': 'Plano' }, [textSpan(label), version ? el('span', { class: 'cell-sub muted small', text: version }) : null].filter(Boolean)),
     outcome ? cell('Menor saldo', brl(outcome.lowest.balance), [`em ${displayPeriod(outcome.lowest.month)}${partial ? ', sem as tarifas' : ''}`, worse((view) => view.lowest.balance)].filter(Boolean).join('; '), outcome.first_negative_month ? 'is-negative' : outcome.below_minimum ? 'is-short' : '') : cell('Menor saldo', 'Não calculado'),
     outcome ? cell('Saldo no fim', brl(outcome.closing), [partial ? 'sem as tarifas' : null, worse((view) => view.closing)].filter(Boolean).join('; ') || null, Number(outcome.closing) < 0 ? 'is-negative' : '') : cell('Saldo no fim', 'Não calculado'),
-    plan.base?.margin ? margin ? cell('Folga das entradas', margin.main, margin.note, ['short', 'before_inflow'].includes(outcome.margin.state) ? 'is-negative' : '') : cell('Folga das entradas', 'Não calculada') : null
+    hasMargin(plan) ? margin ? cell('Folga das entradas', margin.main, margin.note, ['short', 'before_inflow'].includes(outcome.margin.state) ? 'is-negative' : '') : cell('Folga das entradas', 'Não calculada') : null
   ].filter(Boolean));
 }
 
@@ -35,10 +38,11 @@ function planNode(ctx, plan, current, focus) {
     stale ? el('p', { class: 'cash-plan-stale' }, [tag('Condições mudaram', 'warning'), textSpan('Reabra e calcule de novo antes de usar este plano.')]) : null,
     plan.base || plan.proposals.some((item) => item.outcome)
       ? el('div', { class: 'table-scroll' }, el('table', { class: 'data-table compact liq-table liq-offers-table', 'aria-label': `Plano ${plan.title}` }, [
-        el('thead', {}, el('tr', {}, ['Plano', 'Menor saldo', 'Saldo no fim', ...(plan.base?.margin ? ['Folga das entradas'] : [])].map((label, i) => el('th', { scope: 'col', class: i ? 'num' : '', text: label })))),
+        el('thead', {}, el('tr', {}, ['Plano', 'Menor saldo', 'Saldo no fim', ...(hasMargin(plan) ? ['Folga das entradas'] : [])].map((label, i) => el('th', { scope: 'col', class: i ? 'num' : '', text: label })))),
         el('tbody', {}, [row(plan, 'Sem proposta', plan.base, plan.stressed), ...plan.proposals.map((item) => row(plan, `Com ${item.label}${item.proposal_id === focus ? ' (em aprovação)' : ''}`, item.outcome, item.stressed, versionNote(item), item.fees_known === false)),
           ...(plan.loss ? [row(plan, `Sem ${plan.loss.institution}`, plan.loss.outcome, plan.loss.stressed, `cobra ${brl(plan.loss.called)} em ${formatDate(plan.loss.on)}`), ...plan.loss.proposals.map((item) => row(plan, `Sem ${plan.loss.institution}, com ${item.label}`, item.outcome, item.stressed, null, item.fees_known === false))] : [])])]))
       : mutedText('Guardado sem caixa e entradas declarados: mostra as parcelas, mas não o saldo.'),
+    plan.settles?.interest_note ? mutedText(plan.settles.interest_note) : null,
     el('div', { class: 'saved-since' }, sinceNodes(ctx, plan.changes)),
     checks.length ? el('div', { class: 'callout callout-warning compact liq-checks', role: 'note' }, [icon('alert', { size: 14 }), el('ul', {}, checks.map((text) => el('li', { text })))]) : null
   ].filter(Boolean));
