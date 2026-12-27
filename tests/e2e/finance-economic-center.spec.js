@@ -1408,6 +1408,28 @@ test('Central: operação que termina em 90 dias diz quanto vence, em que pé es
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
+// ARA-51/ARA-58: "Substituição em andamento" valia até para a solicitação em que nenhuma proposta recebida cabia antes do vencimento.
+test('Central: propostas que só ficam prontas depois do vencimento deixam de contar como substituição em andamento',async({page},info)=>{
+  const F='00000000-0000-4000-8000-0000000000d1',R='00000000-0000-4000-8000-0000000000d4',structure=debtStructure();
+  const offers={received:2,reviewing:0,unknown:0,choice:null,late:[{provider:'Banco Meridian',days:45,available_on:'2027-01-29'},{provider:'Orbe',days:60,available_on:'2027-02-13'}]};
+  const request={id:R,title:'Troca da ponte',status:'comparing',offers};
+  structure.endings={status:'available',items:[{facility_id:F,operation:'Ponte IPCA',legal_entity_id:ENT,contract_id:null,currency:'BRL',maturity_on:'2027-01-15',days:32,outstanding:'4200000.00',balance_state:'known',used:null,last_principal:'4200000.00',limit:null,state:'request',request}]};
+  await setup(page,{structure});
+  await open(page);
+  const item=page.locator(`[data-key="ending:${F}"]`);
+  await expect(item).toContainText('Nenhuma proposta fica pronta antes do vencimento');
+  await expect(item).toContainText('está em avaliação. 2 propostas recebidas, e nenhuma ficaria pronta antes do vencimento (escolhida hoje: Banco Meridian em 29/01/2027 e Orbe em 13/02/2027).');
+  await expect(item).not.toContainText('Substituição em andamento');
+  await expect(item.getByRole('link',{name:'Ver propostas: Ponte IPCA'})).toHaveAttribute('href',`/finance/rfq.html?id=${R}#comparacao`);
+  if(process.env.SHOTS)await item.screenshot({path:`${process.env.SHOTS}/central-propostas-tarde-${info.project.name}.png`});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  // Uma delas a tempo: volta a contar como em andamento, e o passo é comparar.
+  offers.late.pop();
+  await page.reload();
+  await expect(item).toContainText('Substituição em andamento');
+  await expect(item).toContainText('2 propostas recebidas, 1 com contratação só depois do vencimento (escolhida hoje: Banco Meridian em 29/01/2027).');
+});
+
 // ARA-51/ARA-58: a substituta começava e a antiga seguia somando na dívida, sem que nenhuma tela pedisse a confirmação.
 test('Central: dívida já substituída ou vencida que continua ativa pede a quitação e leva ao formulário',async({page},info)=>{
   const F='00000000-0000-4000-8000-0000000000d1',F2='00000000-0000-4000-8000-0000000000d2',N='00000000-0000-4000-8000-0000000000d5',structure=debtStructure();
