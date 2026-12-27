@@ -227,7 +227,7 @@ test('etapa com valores que não conclui diz o motivo na linha e aceita outros v
 });
 
 test('cláusula e operação das etapas vêm do que está registrado; cada conta só oferece o que sabe ler', async ({ page }, info) => {
-  const row = (title, form) => ({ title, ids: [title], form, factor: null }), operation = (name, currency, outstanding) => ({ operation: name, currency, outstanding });
+  const row = (title, form) => ({ title, ids: [title], form, factor: null, debt: form === 'denominator_over_ebitda' ? { net: true, part: 'all', said: 'Dívida líquida', entity: null } : null }), operation = (name, currency, outstanding) => ({ operation: name, currency, outstanding });
   const records = { clauses: [row('Dívida líquida / EBITDA', 'denominator_over_ebitda'), row('Cobertura de juros', 'ebitda_over_denominator'), row('Liquidez corrente', null)],
     operations: [operation('Equipamentos', 'BRL', '8000000.00'), operation('Financiamento em dólar', 'USD', '450000.00'), operation('Linha sem saldo', 'BRL', null)] };
   const { calls } = await setup(page, { offers: true, records });
@@ -242,7 +242,18 @@ test('cláusula e operação das etapas vêm do que está registrado; cada conta
   await at(OFFERS).getByLabel(/^Covenant/).selectOption('Dívida líquida / EBITDA');
   await at(OFFERS).getByLabel(/^Operação quitada/).selectOption('Equipamentos');
   await at(OFFERS).getByLabel('EBITDA declarado').fill('19.700.000,00');
-  await at(OFFERS).getByLabel('Dívida declarada').fill('41.300.000,00');
+  // A dívida da cláusula na data de corte da investigação já está na carteira: entra a pedido, menos o caixa que a pessoa informa.
+  const asked = [], known = at(OFFERS).getByTestId('registered-debt');
+  await page.route('**/api/finance/registered-debt?**', (route) => {
+    asked.push(Object.fromEntries(new URL(route.request().url()).searchParams));
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, registry: { on: TODAY, scope: 'group', status: 'complete', movements_read: true, group_level: 0, guarantees: [], missing: [], oldest: TODAY, newest: TODAY,
+      currencies: [{ currency: 'BRL', total: '43300000.00', operations: 1 }], operations: [{ facility_id: OK, operation: 'Equipamentos', legal_entity_id: ENT, currency: 'BRL', amount: '43300000.00', balance_as_of: TODAY }] } }) });
+  });
+  await known.getByRole('button', { name: /^Ver a dívida registrada em/ }).click();
+  await known.getByLabel(/^Caixa a descontar/).fill('2.000.000,00');
+  await known.getByRole('button', { name: 'Usar a dívida menos o caixa' }).click();
+  await expect(at(OFFERS).getByLabel('Dívida declarada')).toHaveValue('41.300.000,00');
+  expect(asked).toEqual([{ organization_id: ORG, on: TODAY }]);
   await at(OFFERS).getByRole('button', { name: 'Registrar comparação' }).click();
   await expect.poll(() => calls.at(-1)?.body).toMatchObject({ tool: OFFERS, args: { settles_operation: 'Equipamentos', covenant_title: 'Dívida líquida / EBITDA', ebitda_brl: 19700000, debt_brl: 41300000 } });
   // Sem cláusula de cobertura, a etapa diz isso em vez de pedir um nome.

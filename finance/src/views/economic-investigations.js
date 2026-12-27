@@ -19,6 +19,7 @@ import { investigationFollowUp, previousExecution } from '../../../lib/finance/i
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { hasParamForm } from '../../../lib/finance/economic-investigation-params.mjs';
 import { hasParamChoices, paramFields, readParamChoices } from './economic-param-form.js';
+import { clauseDebtField } from './shared/registered-debt.js';
 import { buildEvidenceIndex, BASIS_ORDER, BASIS_GROUP_LABEL, methodologyLabel, stepRefs, evidenceSummaryText } from '../../../lib/finance/economic-evidence-index.mjs';
 import { eligibleToRun, runProgressText } from '../../../lib/finance/economic-investigation-run.mjs';
 import { SCENARIO_TOOLS, reopenScenarioHref } from '../../../lib/finance/saved-scenarios-copy.mjs';
@@ -631,7 +632,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
       if (!wait.isConnected) return;
       wait.remove();
     }
-    const { nodes: grid, spec, read } = paramFields(tool, choices);
+    const { nodes: grid, spec, read } = paramFields(tool, { ...choices, debtOf: (field) => clauseDebtField(ctx, { ...field, on: detail.investigation.as_of }) });
     const message = el('p', { class: 'callout callout-warning compact', role: 'alert', hidden: true });
     const form = el('form', { class: 'eco-params eco-premises', novalidate: 'novalidate' }, [
       mutedText(`${spec.title}. ${spec.intro ?? 'Valores declarados por você para esta etapa: são hipóteses, não observações, e ficam registrados com o resultado.'}`),

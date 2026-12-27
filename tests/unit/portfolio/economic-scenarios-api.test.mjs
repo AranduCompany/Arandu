@@ -151,11 +151,17 @@ test('fatores: cada cláusula diz a fórmula do texto dela; texto que não diz f
   add('00000000-0000-4000-8000-0000000000c7', 'Cobertura de juros', 'EBITDA / Despesa financeira', 'ge');
   add('00000000-0000-4000-8000-0000000000c8', 'Alavancagem', 'Dívida líquida / EBITDA', 'le');
   add('00000000-0000-4000-8000-0000000000c9', 'Liquidez corrente', 'Ativo circulante / Passivo circulante', 'ge');
-  assert.deepEqual(await clauses(), [{ title: 'Cobertura de juros', ids: ['00000000-0000-4000-8000-0000000000c7'], form: 'ebitda_over_denominator', factor: 'cdi' },
-    { title: 'Alavancagem', ids: ['00000000-0000-4000-8000-0000000000c8'], form: 'denominator_over_ebitda', factor: 'fx' }, { title: 'Liquidez corrente', ids: ['00000000-0000-4000-8000-0000000000c9'], form: null, factor: null }]);
+  assert.deepEqual(await clauses(), [{ title: 'Cobertura de juros', ids: ['00000000-0000-4000-8000-0000000000c7'], form: 'ebitda_over_denominator', factor: 'cdi', debt: null },
+    { title: 'Alavancagem', ids: ['00000000-0000-4000-8000-0000000000c8'], form: 'denominator_over_ebitda', factor: 'fx', debt: { net: true, part: 'all', said: 'Dívida líquida', entity: h.ENT } }, { title: 'Liquidez corrente', ids: ['00000000-0000-4000-8000-0000000000c9'], form: null, factor: null, debt: null }]);
+  // Mesmo nome e mesma fórmula, uma da empresa e outra do grupo: a fórmula vale para as duas, mas não se sabe de quem é a dívida.
+  add('00000000-0000-4000-8000-0000000000cb', 'Endividamento', 'Dívida bruta / EBITDA', 'le');
+  h.state.obligations.at(-1).legal_entity_id = null;
+  assert.deepEqual((await clauses()).at(-1).debt, { net: false, part: 'all', said: 'Dívida bruta', entity: null });
+  add('00000000-0000-4000-8000-0000000000cc', 'Endividamento', 'Dívida bruta / EBITDA', 'le');
+  assert.deepEqual([(await clauses()).at(-1).form, (await clauses()).at(-1).debt], ['denominator_over_ebitda', null]);
   // O mesmo nome em duas cláusulas diferentes: não se escolhe uma.
   add('00000000-0000-4000-8000-0000000000ca', 'Alavancagem', 'EBITDA / Despesa financeira', 'ge');
-  assert.deepEqual((await clauses())[1], { title: 'Alavancagem', ids: ['00000000-0000-4000-8000-0000000000c8', '00000000-0000-4000-8000-0000000000ca'], form: null, factor: null });
+  assert.deepEqual((await clauses())[1], { title: 'Alavancagem', ids: ['00000000-0000-4000-8000-0000000000c8', '00000000-0000-4000-8000-0000000000ca'], form: null, factor: null, debt: null });
 });
 
 const OTHER = '00000000-0000-4000-8000-0000000000e2', THIRD = '00000000-0000-4000-8000-0000000000e3';
@@ -228,10 +234,10 @@ test('fatores: covenant de unidade é apontado com o nome dela, fora da lista da
   h.state.obligations.push({ id: COMPANY, title: 'Alavancagem', kind: 'financial_covenant', status: 'active', legal_entity_id: h.ENT });
   h.state.covenants.push({ obligation_id: COMPANY, metric: 'Dívida líquida / EBITDA', operator: 'le', threshold: '3.0000', unit: 'ratio', currency: null });
   const unit = (await call('GET', 'economic-scenarios', undefined, { legal_entity_id: UNIT })).factors;
-  assert.deepEqual(unit.company_clauses.filter((row) => row.id === COMPANY), [{ id: COMPANY, title: 'Alavancagem', entity_id: h.ENT, company: name, label: `Alavancagem (${name})`, form: 'denominator_over_ebitda' }]);
+  assert.deepEqual(unit.company_clauses.filter((row) => row.id === COMPANY), [{ id: COMPANY, title: 'Alavancagem', entity_id: h.ENT, company: name, label: `Alavancagem (${name})`, form: 'denominator_over_ebitda', debt: { net: true, part: 'all', said: 'Dívida líquida', entity: h.ENT } }]);
   assert.deepEqual([unit.unit_clauses, unit.covenants.includes('Alavancagem')], [[], false]);
   const listed = await call('GET', 'economic-scenarios/operations', undefined, { legal_entity_id: UNIT });
-  assert.deepEqual(listed.covenants.find((row) => row.company), { title: `Alavancagem (${name})`, kind: 'debt', name: 'Dívida líquida', limit: '≤ 3x', company: name });
+  assert.deepEqual(listed.covenants.find((row) => row.company), { title: `Alavancagem (${name})`, kind: 'debt', name: 'Dívida líquida', limit: '≤ 3x', debt: { net: true, part: 'all', said: 'Dívida líquida', entity: h.ENT }, company: name });
   assert.deepEqual([listed.unit_covenants, (await call('GET', 'economic-scenarios/operations')).unit_covenants], [0, 1]);
   h.state.failTable = 'fin_legal_entities?select=id,legal_name,short_name,parent_id&organization_id';
   const unread = await factors();

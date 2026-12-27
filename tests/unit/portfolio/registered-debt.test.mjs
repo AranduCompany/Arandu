@@ -70,9 +70,9 @@ test('cláusula que fala de parte da dívida: a em dólar conta só dólar, e a 
   assert.equal(part('Dívida em moeda estrangeira'), 'foreign');
   for (const name of ['Dívida de curto prazo', 'Dívida com garantia real', 'Dívida líquida ajustada']) assert.equal(part(name), 'part', name);
   // O título restringe uma métrica genérica; nome de fantasia não muda nada.
-  assert.deepEqual(of('Dívida', 'Dívida em dólar / EBITDA da filial'), { net: false, part: 'usd', said: 'Dívida em dólar / EBITDA da filial' });
-  assert.deepEqual(of('Dívida', 'Endividamento de curto prazo'), { net: false, part: 'part', said: 'Endividamento de curto prazo' });
-  assert.deepEqual(of('Dívida líquida', 'Covenant de alavancagem'), { net: true, part: 'all', said: 'Dívida líquida' });
+  assert.deepEqual(of('Dívida', 'Dívida em dólar / EBITDA da filial'), { net: false, part: 'usd', said: 'Dívida em dólar / EBITDA da filial', entity: null });
+  assert.deepEqual(of('Dívida', 'Endividamento de curto prazo'), { net: false, part: 'part', said: 'Endividamento de curto prazo', entity: null });
+  assert.deepEqual(of('Dívida líquida', 'Covenant de alavancagem'), { net: true, part: 'all', said: 'Dívida líquida', entity: null });
   assert.equal(debtOfClause({ metric: 'EBITDA / despesa financeira', operator: 'ge', threshold: '2', unit: 'ratio' }, 'Cobertura'), null);
   assert.equal(debtOfClause(null), null);
   const all = { ...read([op('A'), op('S'), op('U', { currency: 'USD' }), op('E', { currency: 'EUR' })], [balance('A', '2026-11-20', '900.00'), balance('U', on, '100.00'), balance('E', on, '7.00')]), scope: 'group', group_level: 0 };

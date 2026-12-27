@@ -382,6 +382,10 @@ test('a dívida de hoje pode vir da carteira, no alcance da cláusula escolhida;
   await calc.click();
   await expect(rows.first()).toContainText('Dívida bruta depois');
   expect(asked).toEqual([MATRIZ]);
+  // O valor é da dívida daquela cláusula: em outra, o campo pede de novo.
+  await clauses.selectOption({ label: 'Cobertura de juros (nível do grupo), ≥ 2x' });
+  await clauses.selectOption({ label: 'Dívida bruta / EBITDA (Matriz), ≤ 3x' });
+  await expect(panel.getByLabel('Dívida bruta hoje (R$)')).toHaveValue('');
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 });
 
