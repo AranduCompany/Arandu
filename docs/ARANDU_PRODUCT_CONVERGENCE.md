@@ -199,6 +199,7 @@ produziu. Usa os limites de `mission-outcome-v2` (PR 534) e a comparação de di
 - A releitura do acompanhamento usa o corte e a janela da investigação, com os registros que existem hoje: a correção
   lançada depois do corte aparece, e o estorno segue o pagamento que desfaz. Pagamento feito depois do corte é contado à
   parte, nunca comparado. A etapa original da investigação continua lendo só o que se sabia no corte.
+  A releitura usa a versão da comparação com que a etapa foi gravada; versões diferentes não se comparam.
 - Observação gravada antes desta regra só considerava registros feitos até o corte. Ela não é reescrita: o histórico
   diz isso ao lado dela, e a comparação com a seguinte mostra a troca de alcance.
 - O contrato não grava, não agenda job, não muda estado, não carrega valor econômico e não muda a atribuição

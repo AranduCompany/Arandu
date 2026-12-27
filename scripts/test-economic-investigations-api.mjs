@@ -902,6 +902,69 @@ await step('divergência corrigida em dia posterior ao corte: a releitura vê a 
   assert.ok(((await call(OUTSIDER, 'GET', `economic-missions?organization_id=${OTHER_ORG}&queue=operations`)).body.groups?.reevaluate ?? []).every((item) => item.mission_id !== mission.id));
 });
 
+await step('mês corrigido por estorno: a leitura nova confirma e origina missão; etapa e missão gravadas com a regra anterior continuam na regra delas', async () => {
+  const facility = ID(11970), entity = ID(11971), asOf = new Date().toISOString().slice(0, 10);
+  const due = new Date(Date.UTC(Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7)) - 2, 1)).toISOString().slice(0, 10);
+  const payment = (amount, key) => `insert into public.fin_facility_payments(organization_id,legal_entity_id,facility_id,competence,paid_on,currency,principal_amount,source_type,source_reference,evidence_reference,recorded_by,verification_status,verified_by,verified_at,verification_reason,dedupe_key)
+    values ('${ORG}','${entity}','${facility}','${due}','${due}','BRL',${amount},'manual','teste sintético','extrato sintético','${ANALYST}','verified','${MANAGER}',now(),'revisão de teste','${key}');`;
+  psql(`insert into public.fin_legal_entities(id,organization_id,legal_name,created_by) values ('${entity}','${ORG}','Entidade estorno sintética','${ADMIN}');
+    insert into public.fin_facilities(id,organization_id,legal_entity_id,provider_id,kind,name,currency,status,created_by,principal_amount,schedule_version)
+    values ('${facility}','${ORG}','${entity}','${PROVIDER}','term_loan','Estorno sintético','BRL','active','${ADMIN}',10000,1);
+    insert into public.fin_facility_repayments(organization_id,facility_id,schedule_version,due_on,principal_amount,recorded_by) values ('${ORG}','${facility}',1,'${due}',1000,'${ADMIN}');
+    ${payment(1500, 'undo-wrong')}`);
+  const open = async (title, key) => {
+    const made = await create(ANALYST, { title, legal_entity_id: entity, request_key: ID(key) });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    return made.body.investigation;
+  };
+  const tool = 'get_payment_divergences', args = { months: 6 };
+  const verify = async (inv, seq) => (await call(ANALYST, 'POST', 'economic-investigations/verify', { organization_id: ORG, investigation_id: inv.id, seq })).body;
+  const propose = (inv, version, seq) => call(ANALYST, 'POST', 'economic-investigations/propose-mission', { organization_id: ORG, investigation_id: inv.id, investigation_version: version, seq, threshold_amount: '50.00', threshold_source: 'Política sintética', confirm: true });
+  const finish = async (mission) => {
+    assert.equal((await call(MANAGER, 'POST', 'economic-missions/decide', { organization_id: ORG, mission_id: mission.id, version: mission.version, plan_hash: mission.plan_hash, decision: 'approve' })).status, 200);
+    const done = await call(MANAGER, 'POST', 'economic-missions/execute', { organization_id: ORG, mission_id: mission.id });
+    assert.equal(done.status, 200, JSON.stringify(done.body));
+  };
+  const outcome = async (mission) => (await call(VIEWER, 'GET', `economic-missions?organization_id=${ORG}&mission_id=${mission.id}`)).body.outcome;
+
+  // Etapa como o servidor gravava antes: mesma ferramenta, na versão anterior, atestada e registrada pelo caminho do produto.
+  const { runInvestigationTool, stepPayload } = await import('../lib/api/domains/finance-economic-investigations.mjs');
+  const recordBefore = async (inv) => {
+    const raw = await runInvestigationTool({ token: jwt(ANALYST), investigation: inv, label: 'Entidade estorno sintética', tool, args, recorded: { methodologies: ['payment-divergence-v1'] } });
+    const attested = await asServer('fin_economic_investigation_attest_step', { p_actor: ANALYST, p_investigation: inv.id, p_version: inv.version, p_tool: tool, p_args: args, p_payload: stepPayload(raw, { tool }) });
+    const recorded = await asUser(ANALYST, 'fin_economic_investigation_record_step', { p_attestation: attested });
+    assert.equal(recorded.status, 200, JSON.stringify(recorded.body));
+    const detail = (await call(ANALYST, 'GET', `economic-investigations?organization_id=${ORG}&investigation_id=${inv.id}`)).body;
+    return { version: detail.investigation.version, step: detail.steps.at(-1) };
+  };
+  const old = await open('Regra anterior', 11972), oldStep = await recordBefore(old);
+  assert.deepEqual([oldStep.step.result.data.methodology, oldStep.step.result.data.counts.confirmed_difference], ['payment-divergence-v1', 1]);
+  assert.equal((await verify(old, oldStep.step.seq)).outcome, 'reproduced', 'mudar a regra não pode parecer mudança nos registros');
+  const first = await propose(old, oldStep.version, oldStep.step.seq);
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  await finish(first.body.mission);
+  assert.deepEqual((await outcome(first.body.mission)).followup.items.map((item) => item.status), ['persistent']);
+
+  // Correção pelo caminho do produto: o estorno fica sem conferência, porque o banco não aceita conferir estorno.
+  const wrong = psql(`select id from public.fin_facility_payments where dedupe_key='undo-wrong'`);
+  assert.equal((await asUser(MANAGER, 'fin_reverse_facility_payment', { p_payment: wrong, p_reason: 'Valor lançado errado' })).status, 200);
+  const now = await open('Regra vigente', 11973);
+  const read = async (inv, version) => (await call(ANALYST, 'POST', 'economic-investigations/steps', { organization_id: ORG, investigation_id: inv.id, version, tool, args })).body;
+  const undone = await read(now, now.version);
+  assert.deepEqual(undone.step.result.data.items.map((item) => [item.category, item.status, item.difference]), [['insufficient_data', 'no_payment_record', undefined]], JSON.stringify(undone));
+  psql(payment(900, 'undo-right'));
+  const fixed = await read(now, undone.version);
+  assert.deepEqual([fixed.step.result.data.methodology, fixed.step.result.data.items.map((item) => [item.category, item.difference])], ['payment-divergence-v2', [['confirmed_difference', '-100.00']]], JSON.stringify(fixed));
+  const second = await propose(now, fixed.version, fixed.step.seq);
+  assert.equal(second.status, 201, JSON.stringify(second.body));
+  await finish(second.body.mission);
+  assert.deepEqual((await outcome(second.body.mission)).followup.items.map((item) => [item.status, item.current_difference]), [['persistent', '-100.00']]);
+
+  // A missão antiga é relida pela regra com que foi gravada: não passa a afirmar o que a regra nova concluiria.
+  assert.deepEqual((await outcome(first.body.mission)).followup.items.map((item) => [item.status, item.current_category]), [['reclassified', 'insufficient_data']]);
+  assert.equal((await verify(old, oldStep.step.seq)).outcome, 'diverged', 'agora os registros mudaram de verdade');
+});
+
 await step('divergência em corte passado: operações de hoje são declaradas, não tratadas como a carteira da época', async () => {
   const entity = ID(11811);
   const yesterday = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);

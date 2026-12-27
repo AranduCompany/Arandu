@@ -50,6 +50,19 @@ test('pago × cronograma: cada mês tem uma situação; ausência de lançamento
   assert.deepEqual(plan.items.map((item) => item.facility_id), [A, B, A]);
 });
 
+test('pagamento estornado sem outro no lugar: o mês diz isso, e o corrigido volta a ser comparado', () => {
+  const wrong = pay(A, '2026-10', { principal_amount: '900.00' }), undo = { ...wrong, id: 'undo', entry_kind: 'reversal', reverses_payment_id: wrong.id, paid_on: '2026-11-03', verification_status: 'unverified' };
+  const plan = (payments) => read({ payments, repayments: [due(A, '2026-10', '800.00')] }).plan;
+  const undone = plan([wrong, undo]), cell = undone.operations[0].cells[0];
+  assert.deepEqual([cell.state, cell.label, cell.paid, cell.difference], ['missing', 'Pagamento estornado, sem outro no lugar', null, null]);
+  assert.deepEqual([undone.items[0].status, undone.counts.insufficient_data], ['no_payment_record', 1], 'segue oferecendo o registro do pagamento');
+  const fixed = plan([wrong, undo, pay(A, '2026-10', { principal_amount: '700.00' })]);
+  assert.deepEqual([fixed.operations[0].cells[0].state, fixed.items[0].category, fixed.items[0].difference], ['below', 'confirmed_difference', '-100.00']);
+  // Antes da conferência, o item diz que é ela que falta; depois, não.
+  const waiting = plan([wrong, undo, pay(A, '2026-10', { principal_amount: '700.00' }, { verification_status: 'unverified' })]);
+  assert.deepEqual([waiting.items[0].category, waiting.items[0].awaiting_review, fixed.items[0].awaiting_review, undone.items[0].awaiting_review], ['insufficient_data', true, undefined, undefined]);
+});
+
 test('moedas separadas, real primeiro; tarifa observada é outra natureza e não entra no pago', () => {
   const { currencies, fees } = read({ payments: [pay(C, '2026-11', { interest_amount: '50.00' }, { currency: 'USD' }), pay(A, '2026-11', { interest_amount: '80.00' })],
     fees: [{ id: 'f', provider_id: 'p1', service: 'Aluguel', currency: 'BRL', period_start: '2026-11-01', period_end: '2026-11-30', observed_amount: '7140.00', verification_status: 'verified' }] });

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { realizedPaymentsAnalysis } from '../../../lib/finance/realized-payments.mjs';
-import { investigatePaymentDivergences } from '../../../lib/finance/payment-divergence.mjs';
+import { investigatePaymentDivergences, PAYMENT_DIVERGENCE_VERSIONS } from '../../../lib/finance/payment-divergence.mjs';
 
 const facilities = [{ id: 'f1', name: 'Giro', provider_id: 'p1', currency: 'BRL' }, { id: 'f2', name: 'Prefixado', provider_id: 'p1', currency: 'BRL' }];
 let n = 0;
@@ -60,4 +60,18 @@ test('itens levam referência opaca e estável da operação, nunca o id interno
   assert.notEqual(r.items[0].operation_ref, r.items[1].operation_ref);
   assert.ok(!JSON.stringify(r).includes('"f1"') && !JSON.stringify(r).includes('"f2"'));
   assert.equal(r.items[0].operation_ref, run([pay('f1', '2026-01-01', '2026-01-15', '900.00')], [sched('f1', '2026-01-15', '1000.00')]).items[0].operation_ref);
+});
+
+test('mês corrigido por estorno volta a poder ser confirmado; a leitura gravada antes continua como estava', () => {
+  const wrong = pay('f1', '2026-01-01', '2026-01-15', '1500.00'), undo = { ...pay('f1', '2026-01-01', '2026-02-02', '1500.00', 'unverified'), entry_kind: 'reversal', reverses_payment_id: wrong.id };
+  const read = (payments, methodology) => investigatePaymentDivergences(realizedPaymentsAnalysis({ payments, facilities, repayments: [sched('f1', '2026-01-15', '1000.00')], from: '2026-01-01', to: '2026-12-31', asOf: '2026-12-31', ...(methodology ? { methodology } : {}) }));
+  const fixed = [wrong, undo, pay('f1', '2026-01-01', '2026-01-15', '900.00')];
+  const now = read(fixed), before = read(fixed, 'realized-payments-v1');
+  assert.deepEqual([now.methodology, now.counts.confirmed_difference, now.confirmed_net_by_currency], ['payment-divergence-v2', 1, { BRL: '-100.00' }]);
+  assert.deepEqual([before.methodology, before.counts.confirmed_difference, before.counts.insufficient_data], ['payment-divergence-v1', 0, 1]);
+  assert.deepEqual(PAYMENT_DIVERGENCE_VERSIONS, [before.methodology, now.methodology]);
+  // Só o estorno: não é "pagou 1.000 a menos", é parcela sem lançamento.
+  const [undone] = read([wrong, undo]).items;
+  assert.deepEqual([undone.category, undone.status, undone.difference], ['insufficient_data', 'no_payment_record', undefined]);
+  assert.match(undone.reason, /foi estornado e não há outro no lugar; ausência de registro não prova inadimplência/);
 });
