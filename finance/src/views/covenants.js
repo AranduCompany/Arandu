@@ -9,8 +9,8 @@ import { openRecord } from './record-panel.js';
 import { covenantValue, obligationState } from './record/covenant-shared.js';
 import { memberName } from './shared/people.js';
 import { OBLIGATION_KINDS, OPERATORS } from '../../../lib/finance/covenants.mjs';
-import { BOARD_GROUPS, BOARD_STEPS, gaugeScale } from '../../../lib/finance/covenant-board.mjs';
-import { canTakeStep, STEP_FORM } from '../../../lib/finance/covenant-actions.mjs';
+import { BOARD_GROUPS, gaugeScale } from '../../../lib/finance/covenant-board.mjs';
+import { boardStep, STEP_FORM } from '../../../lib/finance/covenant-actions.mjs';
 import { canSimulateClause, clauseScenarioHref } from '../../../lib/finance/covenant-scenario-link.mjs';
 
 const svg = (name, attrs, children = []) => { const node = document.createElementNS('http://www.w3.org/2000/svg', name); for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value); node.append(...children); return node; };
@@ -30,9 +30,12 @@ function measure(item) {
   return el('div', { class: `cov-measure${within === false ? ' is-outside' : ''}` }, [
     el('div', { class: 'cov-values' }, [el('strong', { text: covenantValue(value, item) }), soft(rule), distance ? el('span', { class: 'cov-distance', text: distance }) : null].filter(Boolean)),
     scale ? el('div', { class: 'cov-gauge', 'aria-hidden': 'true' }, [el('span', { class: 'cov-fill', style: `width:${scale.value}%` }), el('span', { class: 'cov-limit', style: `left:${scale.threshold}%` })]) : null,
-    el('div', { class: 'cov-when' }, [soft(`Período até ${formatDate(item.last.period_end)}`), trend(item)].filter(Boolean))
+    el('div', { class: 'cov-when' }, [soft([`Período até ${formatDate(item.last.period_end)}`, exceptionText(item)].filter(Boolean).join(' · ')), trend(item)].filter(Boolean))
   ].filter(Boolean));
 }
+
+/** Com a exceção aprovada, a linha já fala do próximo período: a exceção da última medição continua dita ao lado dela. */
+const exceptionText = (item) => (item.last.waiver_until && item.status !== 'waived' ? `exceção até ${formatDate(item.last.waiver_until)}` : null);
 
 /** Medições anteriores, da mais antiga à mais nova, com o limite tracejado. Só com três ou mais: com duas, o texto basta. */
 function trend(item) {
@@ -58,11 +61,10 @@ function when(item) {
 }
 
 function boardRow(ctx, item, { entities }) {
-  const step = item.step ? BOARD_STEPS[item.step] : null;
-  const able = canTakeStep(ctx.viewer?.role, item.step);
+  const step = item.step ? boardStep(item, ctx.viewer) : null;
   const [due, late] = when(item);
   // O verbo abre o formulário dele; tratar um descumprimento começa por ler o registro.
-  const open = () => openRecord(ctx, `covenant:${item.period_id}`, able && item.step !== 'treat' ? { act: STEP_FORM[item.step] } : {});
+  const open = () => openRecord(ctx, `covenant:${item.period_id}`, step.able && item.step !== 'treat' ? { act: STEP_FORM[item.step] } : {});
   const bank = (ctx.data.contracts || []).find((row) => row.id === item.contract_id)?.provider_name ?? (ctx.data.providers || []).find((row) => row.id === item.provider_id)?.name ?? null;
   return el('li', { class: 'cov-row', 'data-testid': 'covenant-row', 'data-group': item.group, 'data-step': item.step ?? '' }, [
     el('div', { class: 'cov-main' }, [
@@ -71,7 +73,7 @@ function boardRow(ctx, item, { entities }) {
     ]),
     measure(item),
     el('div', { class: 'cov-next' }, [el('strong', { text: due }), late ? el('span', { class: 'cov-late', text: late }) : null, soft(item.owner_id ? memberName(ctx.members, item.owner_id) : 'Sem responsável')].filter(Boolean)),
-    el('div', { class: 'cov-action' }, [step ? button(able ? step.label : 'Ver período', { size: 'sm', onClick: open, attrs: { title: step.text, 'aria-label': `${able ? step.label : 'Ver período'}: ${item.title}` } }) : null,
+    el('div', { class: 'cov-action' }, [step ? button(step.label, { size: 'sm', onClick: open, attrs: { title: step.text, 'aria-label': `${step.label}: ${item.title}` } }) : null,
       canSimulateClause(item) ? linkButton('Simular', ctx.href(clauseScenarioHref(item)), { size: 'sm', variant: 'ghost', attrs: { 'aria-label': `Simular: ${item.title}` } }) : null].filter(Boolean))
   ]);
 }

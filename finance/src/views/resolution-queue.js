@@ -5,6 +5,7 @@ import { cutoffToday, el, icon, formatDate, formatDateTime, plural, textSpan, mo
 import { button, card, linkButton, loading, mutedText, tag } from '../ui.js';
 import { RESOLUTION_GROUPS } from '../../../lib/finance/resolution-queue.mjs';
 import { ORDER_NOTE, orderQueue, QUEUE_ORDERS } from '../../../lib/finance/resolution-order.mjs';
+import { covenantValue } from '../../../lib/finance/covenant-panel-copy.mjs';
 import { recordAttrs, recordRefAttrs } from '../../../lib/finance/record-links.mjs';
 import { attemptsNote } from '../../../lib/finance/economic-event-disposition.mjs';
 import { missionStateTone, missionHref } from '../../../lib/finance/mission-state.mjs';
@@ -78,7 +79,7 @@ export function openResolutionItem(ctx, item, { facilities, entityLabel, primary
         ...(item.supporting ?? []).map((x) => el('p', {}, [soft(`${x.title}: `), el('strong', { text: x.value })])),
         amounts((item.entries ?? []).map((x) => [formatDate(x.due_on), x.operation, moneyIn(x.amount, facilities.get(x.facility_id)?.currency) ?? x.amount])),
         amounts(exposures.map((x) => [null, x.name, signed({ sign: x.delta.startsWith('-') ? 'down' : 'up', amount: x.delta.replace('-', ''), currency: 'BRL' }), `nas parcelas${horizon(x.horizon_months)}${x.material ? '' : ', abaixo do limite da empresa'}`])),
-        c?.last_measurement ? el('p', {}, [textSpan('Última medição: '), el('strong', { text: number(c.last_measurement.value) }), soft(` · limite ${c.threshold === null ? 'não informado' : [c.operator, number(c.threshold)].filter(Boolean).join(' ')}`)]) : null
+        c?.last_measurement ? el('p', {}, [textSpan('Última medição: '), el('strong', { text: covenantValue(c, c.last_measurement.value) }), soft(` · limite ${c.threshold === null ? 'não informado' : [c.operator, covenantValue(c, c.threshold)].filter(Boolean).join(' ')}`)]) : null
       ] },
       item.kind === 'mission' ? { node: missionDetail(ctx, item) } : null,
       item.repeats?.length ? { title: alike(item) ? 'Anteriores, com a mesma análise' : 'Com o mesmo nome e corte', body: [soft(`${alike(item) ? 'O objetivo e as premissas são os mesmos.' : 'As premissas podem ser diferentes.'} A que não for usar pode ser cancelada na página dela.`),

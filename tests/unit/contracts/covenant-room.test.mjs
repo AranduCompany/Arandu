@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { covenantRoom, ebitdaRatio, hasRoom } from '../../../lib/finance/covenant-room.mjs';
+import { covenantRoom, ebitdaRatio, hasRoom, indexMargin } from '../../../lib/finance/covenant-room.mjs';
 
 const leverage = { metric: 'Dívida líquida / EBITDA', operator: 'le', threshold: '2.5', unit: 'ratio' };
 const coverage = { metric: 'EBITDA / despesa financeira', operator: 'ge', threshold: '2', unit: 'ratio' };
@@ -47,4 +47,19 @@ test('fora da forma suportada ou sem valor positivo não há número', () => {
   assert.deepEqual(covenantRoom({ facts: leverage, ebitda: '0.00', other: '1.00' }), { ok: false, reason: 'ebitda_not_positive' });
   assert.deepEqual(covenantRoom({ facts: leverage, ebitda: '10', other: '1.00' }), { ok: false, reason: 'ebitda_not_declared' });
   assert.deepEqual(covenantRoom({ facts: { ...leverage, threshold: '-1' }, ebitda: '1.00', other: '1.00' }), { ok: false, reason: 'threshold_not_supported' });
+});
+
+test('só com o índice medido: quanto cada lado muda para chegar ao limite, arredondado para o lado seguro', () => {
+  const at = (facts, measured_value, title) => indexMargin({ ...facts, measured_value }, title);
+  // 2,5852 ÷ 2,5 = 1,03408: o EBITDA sobe 3,408% (3,5) ou a dívida cai 3,296% (3,3).
+  assert.deepEqual(at(leverage, '2.5852'), { within: false, other: 'dívida líquida', ebitda_pct: 3.5, other_pct: 3.3 });
+  assert.deepEqual(at(coverage, '1.8'), { within: false, other: 'despesa financeira', ebitda_pct: 11.2, other_pct: 10 });
+  // Com folga, arredonda para baixo: o que cabe, nunca mais.
+  assert.deepEqual(at(leverage, '2.1'), { within: true, other: 'dívida líquida', ebitda_pct: 16, other_pct: 19 });
+  assert.deepEqual(at(coverage, '2.0001'), { within: true, other: 'despesa financeira', ebitda_pct: 0, other_pct: 0 });
+  // O mesmo que a conta com os valores em reais diz.
+  const full = covenantRoom({ facts: coverage, ebitda: '4500000.00', other: '2500000.00' });
+  assert.equal(full.ratio, '1.8000');
+  assert.equal(Number(full.ebitda.change_pct), 11.11);
+  for (const [facts, value] of [[leverage, '2.5'], [leverage, '0'], [leverage, '-1'], [leverage, null], [{ ...leverage, threshold: '0' }, '2'], [{ ...leverage, unit: 'percent' }, '2'], [{ ...leverage, metric: 'Liquidez corrente' }, '2']]) assert.equal(at(facts, value), null, `${facts.metric} ${value}`);
 });

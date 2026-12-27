@@ -3,8 +3,8 @@
 import { cutoffToday, el, formatDate, formatDateTime } from '../../core.js';
 import { button, formDrawer, menu, mutedText, tag } from '../../ui.js';
 import { OBLIGATION_KINDS, OPERATORS } from '../../../../lib/finance/covenants.mjs';
-import { STEP_FORM, canTakeStep, measurementPreview, periodActions } from '../../../../lib/finance/covenant-actions.mjs';
-import { hasRoom } from '../../../../lib/finance/covenant-room.mjs';
+import { OWN_STEP, STEP_FORM, canTakeStep, measurementPreview, periodActions } from '../../../../lib/finance/covenant-actions.mjs';
+import { hasRoom, indexMargin } from '../../../../lib/finance/covenant-room.mjs';
 import { memberName } from '../shared/people.js';
 import { contractLabel, definitionList, lazySection, recordLink, recordRows } from '../context-panel.js';
 import { recordPage } from '../../../../lib/finance/record-links.mjs';
@@ -19,6 +19,14 @@ function measuredText(f) {
   const read = measurementPreview(f.measured_value, f);
   const distance = read && read.within === f.factual_result && Number(read.distance) ? covenantValue(read.distance, f) : null;
   return f.factual_result ? `O valor medido atende o limite${distance ? `, com folga de ${distance}` : ''}.` : `O valor medido não atende o limite${distance ? `: ${distance} fora` : ''}.`;
+}
+const share = (n, side) => `${n < 0.1 ? 'menos de 0,1' : `cerca de ${n.toLocaleString('pt-BR')}`}% ${side}`;
+/** "EBITDA cerca de 3,5% maior ou dívida líquida cerca de 3,3% menor." Sai do índice medido; ninguém precisa digitar os valores. */
+function marginText(f, title) {
+  const m = indexMargin(f, title);
+  if (!m || m.within !== f.factual_result) return null;
+  const sides = `EBITDA ${share(m.ebitda_pct, m.within ? 'menor' : 'maior')} ou ${m.other} ${share(m.other_pct, m.within ? 'maior' : 'menor')}`;
+  return m.within ? `Mudando só um lado, o índice chega ao limite com ${sides}.` : `Para voltar ao limite mudando só um lado: ${sides}.`;
 }
 const query = (ctx, extra) => new URLSearchParams({ organization_id: ctx.organization.id, ...extra });
 
@@ -49,9 +57,9 @@ export async function readRecord(ctx, { kind, id }, panel) {
   const gaps = [
     f.has_data ? null : !f.metric ? 'Sem evidência de entrega registrada neste período.'
       : early ? `O período ainda não terminou. A medição entra a partir de ${formatDate(early.on)}.` : 'Sem medição registrada neste período. Falta de dado não é conformidade.',
-    acts.step === 'review' ? (acts.reviewByOther && acts.recordedBy === ctx.viewer?.id ? 'Você registrou os dados. A revisão precisa ser de outra pessoa.' : 'Os dados esperam a revisão de quem não os registrou.') : null,
-    acts.step === 'treat' ? 'A revisão concluiu que o limite não foi cumprido e não há exceção vigente.' : null,
-    acts.notes.some((note) => note.key === 'own_waiver') ? 'Você pediu a exceção. A decisão precisa ser de outra pessoa.' : null,
+    acts.step === 'review' ? (acts.reviewByOther && acts.recordedBy === ctx.viewer?.id ? OWN_STEP.review : 'Os dados esperam a revisão de quem não os registrou.') : null,
+    acts.step === 'treat' ? 'A revisão concluiu que o limite não foi cumprido e não há exceção vigente. Os caminhos são solicitar uma exceção, que outra pessoa decide; registrar nova medição, se o número estiver errado; ou mudar a dívida ou o resultado antes da próxima apuração.' : null,
+    acts.notes.some((note) => note.key === 'own_waiver') ? OWN_STEP.decide : null,
     p.owner_id ? null : 'Sem responsável definido.'
   ].filter(Boolean);
   const rule = limit ? `${OPERATORS[f.operator] ?? ''} ${limit}`.trim() : null;
@@ -91,7 +99,8 @@ export async function readRecord(ctx, { kind, id }, panel) {
         el('div', { class: 'record-measure' }, [
           el('div', {}, [mutedText('Medido', 'span'), el('strong', { text: measured ?? 'Sem medição' })]),
           el('div', {}, [mutedText('Limite da cláusula', 'span'), el('strong', { text: limit ? `${OPERATORS[f.operator] ?? ''} ${limit}`.trim() : 'Não informado' })])]),
-        f.factual_result === null || f.factual_result === undefined ? null : el('p', { text: `${measuredText(f)}${f.status === 'under_review' ? ' A conclusão depende da revisão.' : ''}` })
+        f.factual_result === null || f.factual_result === undefined ? null : el('p', { text: `${measuredText(f)}${f.status === 'under_review' ? ' A conclusão depende da revisão.' : ''}` }),
+        marginText(f, p.title) ? el('p', { text: marginText(f, p.title) }) : null
       ] } : null,
       { title: 'O que falta', testid: 'record-missing', body: gaps.length || acts.reviewByOther ? [gaps.length ? el('ul', { class: 'impact-list', role: 'list' }, gaps.map((text) => el('li', { text }))) : null, acts.reviewByOther ? reviewHandoff(ctx, { period: p, recordedBy: acts.recordedBy }) : null].filter(Boolean) : null },
       hasRoom(f, p.title) ? { title: 'Quanto falta para o limite', testid: 'record-room', body: roomStudy(ctx, { period: p, facts: f, onUse: measure ? (preset) => open(measure, preset) : null }) } : null,
