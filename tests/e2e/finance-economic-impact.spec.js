@@ -727,6 +727,40 @@ test('Juros leva o choque ao covenant: alternativa, cláusula e fórmula já pre
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
 });
 
+// A dívida da cláusula já está na carteira: o cenário a oferece com o alcance da cláusula, e só a leva quando a pessoa pede (ARA-51).
+async function registeredDebt(page,{currency='BRL',total='41300000.00'}={}){
+  const asked=[];
+  await page.route('**/api/finance/registered-debt?**',route=>{const q=new URL(route.request().url()).searchParams;asked.push([q.get('legal_entity_id'),q.get('on')]);
+    return route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,registry:{on:q.get('on'),scope:'entity',status:'complete',movements_read:true,group_level:0,guarantees:[],missing:[],oldest:q.get('on'),newest:q.get('on'),
+      currencies:[{currency,total,operations:1}],operations:[{facility_id:FAC,operation:'Capital de giro',legal_entity_id:ENT,currency,amount:total,balance_as_of:q.get('on')}]}})});});
+  return asked;
+}
+test('cenário combinado: a dívida da cláusula vem da carteira no alcance dela, sai ao trocar de cláusula e volta ao recarregar',async({page},info)=>{
+  const net={...leverage,debt:{net:true,part:'all',said:'Dívida líquida',entity:null}},gross={title:'Endividamento da empresa',form:'denominator_over_ebitda',factor:'fx',debt:{net:false,part:'all',said:'Dívida bruta',entity:ENT}};
+  const calls=await factorSetup(page,{answer:combinedAnswer,factors:clauseFactors(net,gross,{...coverage,debt:null})}),asked=await registeredDebt(page);
+  await openImpact(page);await openTab(page,'Vários fatores');
+  const form=page.getByRole('form',{name:'Cenário: Cenário combinado'}),control=name=>form.locator(`[name="${name}"]`),known=form.getByTestId('registered-debt');
+  await expect(known).toHaveCount(0);
+  await control('covenant.covenant_title').selectOption('Alavancagem máxima');
+  await known.getByRole('button',{name:/^Ver a dívida registrada em/}).click();await expect(known).toContainText(/R\$\s41\.300\.000,00 em 1 operação na carteira/);
+  // Enter no campo da referência usa o valor; não calcula o cenário em volta.
+  const cash=known.getByLabel(/^Caixa a descontar/);await cash.fill('1.300.000,00');await cash.press('Enter');
+  await expect(control('covenant.denominator_brl')).toHaveValue('40.000.000,00');await expect(control('covenant.ebitda_brl')).toBeFocused();expect(calls).toHaveLength(0);
+  if(process.env.SHOTS)await form.screenshot({path:`${process.env.SHOTS}/divida-no-cenario-${info.project.name}.png`});
+  // Outra cláusula, outra dívida: o valor trazido sai. O que a pessoa digitou fica.
+  await control('covenant.covenant_title').selectOption('Endividamento da empresa');await expect(control('covenant.denominator_brl')).toHaveValue('');
+  await known.getByRole('button').click();await expect(known.getByLabel(/^Caixa/)).toHaveCount(0);await known.getByRole('button',{name:'Usar esta dívida'}).click();
+  await expect(control('covenant.denominator_brl')).toHaveValue('41.300.000,00');
+  const day=await page.locator('[name="as_of"]').first().inputValue();expect(asked).toEqual([[null,day],[ENT,day]]);
+  await control('covenant.ebitda_brl').fill('20.000.000,00');await control('alternatives.0.ebitda_pct').fill('-10');
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  await expect.poll(()=>calls.at(-1)?.body.scenario.covenant).toEqual({covenant_title:'Endividamento da empresa',form:'denominator_over_ebitda',ebitda_brl:'20.000.000,00',denominator_brl:'41.300.000,00'});
+  await page.reload();await openTab(page,'Vários fatores');await expect(control('covenant.denominator_brl')).toHaveValue('41.300.000,00');await expect(known.getByRole('button',{name:/^Ver a dívida registrada em/})).toBeVisible();
+  await control('covenant.denominator_brl').fill('39.000.000,00');await control('covenant.covenant_title').selectOption('Cobertura de juros');
+  await expect(known).toHaveCount(0);await expect(control('covenant.denominator_brl')).toHaveValue('39.000.000,00');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
+});
+
 test('link da cláusula abre o cenário com covenant, fórmula e os valores digitados no painel, que valem uma vez e não passam pelo endereço',async({page})=>{
   const [LEV,COV,GONE]=['c1','c2','c3'].map(end=>`00000000-0000-4000-8000-0000000000${end}`);
   const factors={...clauseFactors({...leverage,ids:[LEV]},{...coverage,ids:[COV]}),usd:1},link=id=>`/finance/economic-impact.html?entidade=${ENT}&cenario=combined&clausula=${id}`;
@@ -1923,6 +1957,19 @@ test('alternativas numa unidade: a cláusula da empresa se escolhe pelo nome e p
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
   await alternativesSetup(page,{unit_covenants:2});await open();
   await expect(panel).toContainText('As unidades dela têm covenants próprios: para comparar com eles, escolha a unidade.');
+});
+
+test('alternativas: a dívida de hoje da cláusula vem da carteira a pedido; a de cobertura não a oferece',async({page})=>{
+  await alternativesSetup(page,{covenants:[{...limitRows[0],debt:{net:false,part:'all',said:'Dívida bruta',entity:null}},{...limitRows[1],debt:null}]});
+  const asked=await registeredDebt(page,{currency:'USD',total:'1000000.00'}),panel=page.getByRole('tabpanel',{name:'Alternativas'}),known=panel.getByTestId('registered-debt');
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&operacao=${FAC}`);await panel.getByText('Covenant (opcional)').click();
+  await panel.getByLabel('Cláusula').selectOption('Alavancagem máxima');await known.getByRole('button').click();
+  await known.getByRole('button',{name:'Usar esta dívida'}).click();await expect(known.getByRole('alert')).toHaveText('Informe quantos reais valia um dólar nessa data.');
+  await known.getByLabel(/^Dólar em/).fill('5,5');await known.getByRole('button',{name:'Usar esta dívida'}).click();
+  await expect(panel.getByLabel('Dívida bruta hoje (R$)')).toHaveValue('5.500.000,00');expect(asked).toEqual([[null,new Date().toISOString().slice(0,10)]]);
+  await panel.getByLabel('Cláusula').selectOption('Cobertura de juros');await expect(known).toHaveCount(0);await expect(panel.getByLabel('Despesa financeira do período (R$)')).toHaveValue('');
+  await panel.getByLabel('Cláusula').selectOption('Alavancagem máxima');await expect(known.getByRole('button',{name:/^Ver a dívida registrada/})).toBeVisible();await expect(panel.getByLabel('Dívida bruta hoje (R$)')).toHaveValue('');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
 });
 
 test('alternativas contra o covenant: os valores são da pessoa, o índice aparece com cada estrutura e o guardado volta inteiro',async({page},info)=>{

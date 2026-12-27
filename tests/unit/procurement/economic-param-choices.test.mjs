@@ -27,6 +27,10 @@ test('investigação de uma unidade: a cláusula da empresa entra onde os valore
   const debt = paramChoices(DEBT, { clauses, company, operations });
   assert.deepEqual(debt.choices.covenant_title, ['Alavancagem', 'Alavancagem (Vitta)']);
   assert.match(debt.notes.covenant_title, /valores da empresa inteira/);
+  // A dívida registrada da empresa se lê pelo nome que está na lista; onde a cláusula dela não entra, também não entra aqui.
+  const scoped = paramChoices(DEBT, { clauses, company: [{ ...company[0], debt: { net: true, entity: 'vitta' } }], operations });
+  assert.deepEqual(scoped.clauses.find((row) => row.title === 'Alavancagem (Vitta)').debt, { net: true, entity: 'vitta' });
+  assert.deepEqual(paramChoices(EBITDA, { clauses, company }).clauses, clauses);
   assert.deepEqual(paramChoices(COVERAGE, { clauses: [], company }).choices.covenant_title, ['Cobertura (Vitta)']);
   const own = paramChoices(EBITDA, { clauses: [], company });
   assert.deepEqual([own.choices.covenant_title, /investigação dela/.test(own.notes.covenant_title)], [[], true]);

@@ -1,10 +1,11 @@
 // Alternativas de estrutura na página Cenários (ARA-51): uma operação em reais registrada (CDI, IPCA ou prefixada), a estrutura de hoje e até três
 // mudanças informadas pela pessoa (amortizar, prazo, sistema, taxa). O servidor calcula tudo com o mesmo motor; a tela só
 // mostra lado a lado, sem ordenar, sem nota e sem indicar instituição. Calcular não grava.
-import { el, icon, formatDate, moneyIn, plural, textSpan, todayIso } from '../core.js';
+import { cutoffToday, el, icon, formatDate, moneyIn, plural, textSpan, todayIso } from '../core.js';
 import { button, emptyState, errorState, field, linkButton, loading, mutedText, onSubmit } from '../ui.js';
 import { basisTag, renderBlock } from './economic-blocks.js';
 import { covenantFields } from './structure-covenant.js';
+import { clauseDebtField } from './shared/registered-debt.js';
 import { memoryCallout, tabMemory } from './tab-memory.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { STRUCTURE_SYSTEMS, alternativeName, alternativeRequestHref, alternativeRows, alternativesBlocks, alternativesBoundary, alternativesFromForm, changeTexts, formFromAlternatives, indexText, rateText, signedBrl,
@@ -47,7 +48,7 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
   const listSlot = el('div', { class: 'stack' });
   const out = el('div', { class: 'stack', 'aria-live': 'polite', 'data-testid': 'alternatives-result' });
   let list = null, listKey = null, reading = 0, turn = 0, wanted = null, fromLink = null, absent = null, preferred = null, form = null, formIndex = null, note = null;
-  const covenant = covenantFields();
+  const covenant = covenantFields((field) => clauseDebtField(ctx, { ...field, on: cutoffToday() }));
   // De que empresa é o formulário. As condições e o EBITDA de uma não valem para outra: cada uma tem o seu rascunho nesta aba.
   let owner = null;
   const memory = tabMemory('arandu-alternativas', () => `${ctx.viewer?.id}:${ctx.organization.id}:${owner}`, written);

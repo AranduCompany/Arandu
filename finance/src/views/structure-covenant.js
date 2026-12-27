@@ -12,8 +12,9 @@ const NONE = {
   units: 'Nenhum limite de dívida sobre EBITDA nem cobertura de juros registrado para esta empresa. As unidades dela têm covenants próprios: para comparar com eles, escolha a unidade.'
 };
 
-/** Um grupo de campos que sobrevive à troca de operação: a cláusula e os valores são da empresa, não da operação. */
-export function covenantFields() {
+/** Um grupo de campos que sobrevive à troca de operação: a cláusula e os valores são da empresa, não da operação.
+ * `debtOf`: monta a referência da dívida registrada para o campo de dívida (registered-debt.js). */
+export function covenantFields(debtOf) {
   const input = (name, placeholder) => el('input', { class: 'input', name: `alternatives_${name}`, type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder });
   const select = el('select', { class: 'input', name: 'alternatives_covenant' });
   const ebitda = input('ebitda', 'Ex.: 19.700.000,00'), value = input('covenant_value', 'Ex.: 41.300.000,00'), drop = input('ebitda_drop', 'Ex.: 15');
@@ -21,9 +22,11 @@ export function covenantFields() {
   const body = el('div', { class: 'stack' }), fields = el('div', { class: 'impact-form-grid' });
   const node = el('details', { class: 'eco-details' }, [el('summary', { text: 'Covenant (opcional)' }), body]);
   let clauses = null, wanted = null, kind = null;
+  const known = debtOf({ title: select, control: value, clauses: () => clauses, next: ebitda });
   const chosen = () => clauses?.find((row) => row.title === select.value) ?? null;
   function paintFields() {
     const clause = chosen();
+    known.refresh();
     // Entre dívida e despesa os valores são de naturezas diferentes: a troca pede de novo.
     if (kind && clause && clause.kind !== kind) { ebitda.value = ''; value.value = ''; }
     kind = clause?.kind ?? kind;
@@ -34,6 +37,7 @@ export function covenantFields() {
       clause.company ? el('p', { class: 'muted impact-wide', text: `Cláusula de ${clause.company}, a empresa desta unidade: informe os valores da empresa inteira.` }) : null,
       field({ label: debt ? 'EBITDA (R$)' : 'EBITDA do período (R$)', control: ebitda, required: true, hint: 'Com a definição do contrato.' }),
       field({ label: debt ? `${name} hoje (R$)` : `${name} do período (R$)`, control: value, required: true }),
+      debt ? known.node : null,
       debt ? null : field({ label: 'Período dos dois valores', control: months, required: true, hint: 'O mesmo da apuração no contrato.' }),
       field({ label: 'Queda do EBITDA (%)', control: drop, hint: 'Opcional. Mostra o índice também com o EBITDA menor.' })].filter(Boolean));
   }

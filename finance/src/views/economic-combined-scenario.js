@@ -15,8 +15,8 @@ const input = (name) => el('input', { class: 'input', name, type: 'text', autoco
 const select = (name, options) => el('select', { class: 'input', name }, [el('option', { value: '', text: 'Escolha' }), ...options.map(([value, text]) => el('option', { value, text }))]);
 const ABSENT = { cdi: 'juros (nenhuma operação em CDI)', ipca: 'inflação (nenhuma operação em IPCA)', usd: 'câmbio (nenhuma operação em dólar)', covenants: 'EBITDA (nenhum covenant financeiro ativo)' };
 
-/** @param {object|null} factors o que está registrado; null = ainda não consultado (mostra todos os fatores). */
-export function combinedForm(factors) {
+/** @param {object|null} factors o que está registrado; null = ainda não consultado (mostra todos os fatores). `debtOf`: como em paramFields. */
+export function combinedForm(factors, { debtOf = null } = {}) {
   const has = (key) => { const value = factors?.[key]; return value === null || value === undefined ? true : Array.isArray(value) ? value.length > 0 : value > 0; };
   // Fator que só as outras empresas ou as unidades desta têm: entra no formulário por causa do covenant que as soma.
   const elsewhere = (key) => !has(key) && (factors?.group?.[key] > 0 || factors?.units?.[key] > 0);
@@ -48,13 +48,17 @@ export function combinedForm(factors) {
     add('covenant.ebitda_brl', 'EBITDA declarado (R$)', input('covenant.ebitda_brl')),
     add('covenant.denominator_brl', 'Denominador declarado (R$)', input('covenant.denominator_brl'), { hint: 'A dívida ou a despesa financeira que a cláusula lê.' }),
     add('covenant.denominator_months', 'Período da despesa', select('covenant.denominator_months', Object.entries(COVERAGE_PERIODS)), { hint: 'Só para covenant de juros. Leva o CDI do cenário ao índice.' })]) : null;
-  followClause(controls['covenant.covenant_title'], controls['covenant.form'], factors?.clauses);
+  const title = controls['covenant.covenant_title'], amount = controls['covenant.denominator_brl'];
+  followClause(title, controls['covenant.form'], factors?.clauses);
+  const known = covenant && debtOf ? debtOf({ title, control: amount, clauses: () => factors?.clauses, next: controls['covenant.ebitda_brl'] }) : null;
+  if (known) covenant.append(known.node);
   const left = Object.keys(ABSENT).filter((key) => !asked(key));
   const lent = ['cdi', 'usd'].filter(elsewhere), borrowed = lent.map((key) => ({ cdi: 'em CDI', usd: 'em dólar' })[key]).join(' nem ');
   const from = (who) => lent.some((key) => factors[who]?.[key] > 0);
   const lender = [from('units') ? 'no covenant da empresa, que soma as unidades dela' : null, from('group') ? 'no covenant do grupo, que soma as outras empresas' : null].filter(Boolean).join(', e ');
   return {
     nodes: [base, borrowed ? el('p', { class: 'muted impact-wide', text: `Esta empresa não tem operação ${borrowed}. O campo entra só ${lender}.` }) : null, ...alternatives, covenant, left.length ? el('p', { class: 'muted impact-wide', text: `Fora deste cenário, por falta de registro: ${left.map((key) => ABSENT[key]).join('; ')}.` }) : null].filter(Boolean),
+    refresh: () => known?.refresh(),
     /** { args } para a rota combinada ou { errors } em texto. */
     read() {
       const scenario = { alternatives: Array.from({ length: COMBINED_MAX_ALTERNATIVES }, () => ({})) };

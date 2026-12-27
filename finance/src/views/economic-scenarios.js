@@ -7,6 +7,7 @@ import { renderBlock, basisTag } from './economic-blocks.js';
 import { paramFields } from './economic-param-form.js';
 import { combinedForm, renderCombined } from './economic-combined-scenario.js';
 import { readExpectations } from './market-expectations.js';
+import { clauseDebtField } from './shared/registered-debt.js';
 import { memoryCallout, tabMemory } from './tab-memory.js';
 import { takeClause } from './clause-carry.js';
 import { SCENARIO_KINDS, isScenarioKind, scenarioApplicable, scenarioRefusalText } from '../../../lib/finance/economic-scenario-kinds.mjs';
@@ -112,7 +113,8 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
       formSlot.replaceChildren(...[emptyState({ title: 'Sem dado para este cenário', iconName: 'layers', compact: true, text: spec.missing }), unitClausesNote(kind)].filter(Boolean));
       return;
     }
-    const fields = kind === 'combined' ? combinedForm(factors) : paramFields(spec.tool, kind === 'covenant' && factors?.covenants ? { choices: { covenant_title: factors.covenants }, clauses: factors.clauses } : {});
+    const debtOf = (field) => clauseDebtField(ctx, { ...field, on: scope().asOf });
+    const fields = kind === 'combined' ? combinedForm(factors, { debtOf }) : paramFields(spec.tool, kind === 'covenant' && factors?.covenants ? { choices: { covenant_title: factors.covenants }, clauses: factors.clauses, debtOf } : {});
     // Só os nomes vêm preenchidos; toda hipótese numérica é da pessoa.
     if (fields.spec?.rows) for (let i = 0; i < fields.spec.rows.min; i += 1) {
       const name = fields.nodes[i].querySelector(`[name="rows.${i}.label"]`);
@@ -125,6 +127,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
       control.value = typed.get(control.name);
       if (control.tagName === 'SELECT' && control.selectedIndex < 0) control.value = '';
     }
+    fields.refresh();
     const message = el('p', { class: 'field-error', role: 'alert', hidden: true });
     const survey = ['fx', 'ipca'].includes(kind) ? surveyFill(kind, controls) : null;
     const form = el('form', { class: 'impact-form', novalidate: 'novalidate', 'aria-label': `Cenário: ${spec.label}` }, [

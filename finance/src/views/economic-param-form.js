@@ -32,9 +32,10 @@ export const hasParamChoices = (tool) => Object.values(choiceSources(tool)).some
 
 /**
  * @param {{choices?: Record<string, string[]>, notes?: Record<string, string>, clauses?: {title:string, form:string|null}[]|null}} [options]
- *   choices: opções registradas para um campo de texto (ex.: covenants); notes: dica no lugar da do campo; clauses: fórmula de cada covenant.
+ *   choices: opções registradas para um campo de texto (ex.: covenants); notes: dica no lugar da do campo; clauses: fórmula de cada covenant;
+ *   debtOf: monta a referência da dívida registrada para o campo de dívida (registered-debt.js).
  */
-export function paramFields(tool, { choices = {}, notes = {}, clauses = null } = {}) {
+export function paramFields(tool, { choices = {}, notes = {}, clauses = null, debtOf = null } = {}) {
   const spec = PARAM_FORMS[tool];
   const controls = [];
   const input = (key, f) => {
@@ -51,9 +52,14 @@ export function paramFields(tool, { choices = {}, notes = {}, clauses = null } =
       ...spec.rows.columns.map((c) => input(`rows.${i}.${c.key}`, { ...c, required: i < spec.rows.min && c.required }))]))
     : spec.fields.map((f) => input(f.key, f));
   const named = new Map(controls);
-  followClause(named.get('covenant_title'), named.get('form'), clauses);
+  const title = named.get('covenant_title'), amount = named.get('denominator_brl') ?? named.get('debt_brl');
+  followClause(title, named.get('form'), clauses);
+  const known = title && amount && debtOf ? debtOf({ title, control: amount, clauses: () => clauses, next: named.get('ebitda_brl') }) : null;
+  if (known) nodes.splice(nodes.findIndex((node) => node.contains(amount)) + 1, 0, known.node);
   return {
     nodes, spec,
+    /** Valores que voltaram ao formulário sem passar pela escolha da pessoa. */
+    refresh: () => known?.refresh(),
     /** Argumentos da ferramenta ou lista de erros em texto. */
     read() {
       const values = { rows: [] };

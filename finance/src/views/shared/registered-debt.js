@@ -55,8 +55,9 @@ export function registeredDebt(ctx, { entity, on, limit, onUse }) {
   /** O que só a pessoa sabe: a cotação do dólar e o caixa a descontar. */
   function use(registry) {
     const usd = registry.currencies.some((row) => row.currency === 'USD' && Number(row.total) > 0);
-    const input = (name, placeholder) => el('input', { class: 'input', name, type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder });
-    const rate = usd ? input('dolar', 'Ex.: 5,4321') : null, cash = net ? input('caixa', 'Ex.: 1.200.000,00') : null;
+    // Sem `name`: são da referência, não hipóteses do formulário em volta. Enter usa o valor, em vez de enviar esse formulário.
+    const input = (placeholder) => el('input', { class: 'input', type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder });
+    const rate = usd ? input('Ex.: 5,4321') : null, cash = net ? input('Ex.: 1.200.000,00') : null;
     const error = el('p', { class: 'field-error', role: 'alert', hidden: true });
     const go = button(net ? 'Usar a dívida menos o caixa' : 'Usar esta dívida', { size: 'sm', onClick: () => {
       const found = debtForIndex({ registry, net, cash: cash && typed(cash, 2), usdRate: rate && typed(rate, 6) });
@@ -69,8 +70,34 @@ export function registeredDebt(ctx, { entity, on, limit, onUse }) {
       box.replaceChildren(el('p', { role: 'status', text: `Valor levado ao campo: ${provenance}.` }), button('Rever os saldos', { size: 'sm', variant: 'ghost', onClick: () => box.replaceChildren(...open) }));
       onUse({ debt: found.debt, provenance });
     } });
+    for (const control of [rate, cash]) control?.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); go.click(); } });
     const fields = [rate && field({ label: `Dólar em ${formatDate(on)} (R$ por US$)`, control: rate }), cash && field({ label: 'Caixa a descontar, na mesma data (R$)', control: cash })].filter(Boolean);
     return [...(fields.length ? [el('div', { class: 'reg-debt-fields' }, fields)] : []), error, go, mutedText('Confira se a cláusula define dívida do mesmo jeito: juros já incorridos, garantias e outras obrigações podem entrar nela.')];
   }
   return box;
+}
+
+/** A mesma referência para a cláusula escolhida numa lista: troca com ela e some quando a cláusula não é de dívida ou falta a data.
+ * O valor trazido é da dívida daquela cláusula: trocar para outra o tira do campo. O que a pessoa digitou fica.
+ * @param {{ title:HTMLSelectElement, control:HTMLInputElement, clauses:() => {title:string, debt?:object|null}[]|null|undefined, on:string|null, next?:HTMLInputElement }} options
+ *   `title`: a escolha, com o `title` da cláusula como valor; `debt`: debtOfClause; `next`: campo que recebe o foco se ainda estiver vazio */
+export function clauseDebtField(ctx, { title, control, clauses, on, next = null }) {
+  const node = el('div', { class: 'impact-wide', hidden: true });
+  let shown = null, brought = null;
+  const put = (value) => { control.value = value; control.dispatchEvent(new Event('input', { bubbles: true })); };
+  function refresh() {
+    const debt = (on && clauses()?.find((row) => row.title === title.value)?.debt) || null;
+    if (debt && shown && ['net', 'part', 'said', 'entity'].every((key) => debt[key] === shown[key])) return;
+    if (brought !== null && control.value === brought) put('');
+    shown = debt; brought = null;
+    node.hidden = !debt;
+    node.replaceChildren(...(debt ? [registeredDebt(ctx, { entity: debt.entity, on, limit: debt, onUse: (found) => {
+      brought = Number(found.debt).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+      put(brought);
+      (next && !next.value.trim() ? next : control).focus();
+    } })] : []));
+  }
+  title.addEventListener('change', refresh);
+  refresh();
+  return { node, refresh };
 }
