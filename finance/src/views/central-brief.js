@@ -43,7 +43,7 @@ const CHANGE_TEXT = {
   covenant: (g) => plural(g.count, 'covenant medido ou revisado', 'covenants medidos ou revisados')
 };
 
-export function briefStrip(ctx, brief, { entity, decide, decideHere, mine = 0, showGroup, showChanges }) {
+export function briefStrip(ctx, brief, { entity, decide, decideHere, decideUnread = false, mine = 0, showGroup, showChanges }) {
   const twin = (tab) => ctx.href(`/finance/twin.html?entidade=${encodeURIComponent(entity)}#${tab}`);
   const { debt, commitments: c, changes } = brief;
   const totals = c.totals.filter((t) => t.any);
@@ -59,7 +59,7 @@ export function briefStrip(ctx, brief, { entity, decide, decideHere, mine = 0, s
       values: c.status === 'available' ? (totals.length ? totals.map((t) => moneyIn(t.amount, t.currency)) : ['Nenhum declarado']) : ['Não calculado'],
       note: c.status === 'available' ? [first ? `Próximo em ${formatDate(first.on)}` : null, partial, outside].filter(Boolean).join(' · ') || 'Só principal, sem juros' : 'O cronograma não pôde ser lido nesta data' }),
     cell({ label: 'Esperam decisão', testid: 'brief-decisions', onClick: () => showGroup('decide'), tone: decide ? 'warning' : null,
-      values: [decide ? String(decide) : 'Nenhuma'], note: decide ? [mine ? `Você pode decidir ${mine}` : null, decideHere === decide ? 'Todas nesta entidade' : `${decideHere} nesta entidade`].filter(Boolean).join(' · ') : 'Nada parado por aprovação' }),
+      values: [decide ? String(decide) : decideUnread ? 'Não lido' : 'Nenhuma'], note: [...(decide ? [mine ? `Você pode decidir ${mine}` : null, decideHere === decide ? 'Todas nesta entidade' : `${decideHere} nesta entidade`] : []), decideUnread ? 'As aprovações não puderam ser lidas agora' : decide ? null : 'Nada parado por aprovação'].filter(Boolean).join(' · ') }),
     cell({ label: `Mudou em ${CHANGE_DAYS} dias`, testid: 'brief-changes', onClick: showChanges,
       values: [changes.total ? plural(changes.total, 'registro', 'registros') : 'Nada registrado'], note: latest ? CHANGE_TEXT[latest.kind](latest) : changes.unread.length ? `Sem leitura de ${changes.unread.join(' e ')}` : 'Só conta o que foi registrado' })
   ]);

@@ -256,7 +256,12 @@ test('quem só lê vê o que falta sem formulário; fonte não lida é dita e a 
   state.fail = false;
   await page.getByRole('button', { name: 'Tentar novamente' }).click();
   await expect(page.locator('[data-group=guarantees]')).toContainText('Isso não quer dizer que estejam em dia.');
-  await expect(page.getByTestId('quality-summary')).toContainText('0 de 3');
+  // Sem ler os pagamentos, a operação sem falta conhecida não vira "0 de 3": a tela diz que não conferiu, e o que faltou ler não é pendência.
+  await expect(page.getByTestId('quality-summary')).toContainText('Não conferido');
+  await expect(page.getByTestId('quality-summary')).toContainText('1 operação não pôde ser conferida por inteiro agora.');
+  await expect(page.getByTestId('quality-summary')).not.toContainText('R$ 0,00');
+  await expect(row(page, 'Equipamentos').locator('.dq-missing')).toHaveText('Não lido: pagamentos.');
+  await expect(row(page, 'Linha sem saldo').locator('.dq-missing')).toHaveText(/^Pendente: saldo.*\. Não lido: pagamentos\.$/);
   await row(page, 'Linha sem saldo').locator('summary').click();
   await expect(row(page, 'Linha sem saldo')).toContainText('Os pagamentos não puderam ser lidos agora.');
   await expect(row(page, 'Linha sem saldo').getByRole('button')).toHaveCount(0);

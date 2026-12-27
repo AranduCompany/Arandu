@@ -532,30 +532,40 @@ export async function economicMissionsPage(ctx) {
   // Vindo de um link, a missão pedida abre no topo; as filas da empresa vêm depois.
   const queues = [['queue', panel.queue], ['operations', panel.operations]];
   const mine = ['list', panel.nodes.list];
+  const linkSlot = el('div', { hidden: true, 'aria-live': 'polite', 'data-testid': 'mission-link' });
   const parts = [...(new URLSearchParams(location.search).has('missao') ? [mine, ...queues] : [...queues, mine]), ['authorization', panel.nodes.authorization]];
   root.append(
     el('div', { class: 'eco-scope' }, [field({ label: 'Entidade', control: entitySelect })]),
     el('p', { class: 'muted' }, [textSpan('Uma missão nasce de uma leitura calculada: proponha a partir de '), el('a', { href: ctx.href('/finance/economic-impact.html'), text: 'Cenários' }), textSpan(' ou de uma '), el('a', { href: ctx.href('/finance/investigations.html'), text: 'investigação' }), textSpan('. Tarefas e aprovações da equipe ficam em '), el('a', { href: ctx.href('/finance/tasks.html'), text: 'Tarefas' }), textSpan(' e '), el('a', { href: ctx.href('/finance/approvals.html'), text: 'Aprovações' }), textSpan('.')]),
-    ...parts.map(([, node]) => node)
+    linkSlot, ...parts.map(([, node]) => node)
   );
   for (const [, node] of parts.slice(1)) node.hidden = true;
   panel.first.then(async (ready) => { for (const [index, [key]] of parts.entries()) { await Promise.allSettled([ready[key]]); if (parts[index + 1]) parts[index + 1][1].hidden = false; } });
   const entry = new URLSearchParams(location.search);
   const wantedEntity = entry.get('entidade');
   if (wantedEntity && [...entitySelect.options].some((o) => o.value === wantedEntity)) entitySelect.value = wantedEntity;
-  entitySelect.addEventListener('change', () => panel.onEntity(entitySelect.value));
+  entitySelect.addEventListener('change', () => { linkSlot.hidden = true; panel.onEntity(entitySelect.value); });
   const wanted = String(entry.get('missao') ?? '').toLowerCase();
+  // A missão do link não abriu: a tela diz isso antes das missões da empresa que mostra no lugar. "Não existe" e "não é sua" têm a mesma frase.
+  const missed = (error = null) => {
+    const below = `Abaixo estão as missões de ${entityName(entities, entitySelect.value)}.`;
+    linkSlot.replaceChildren(!error || [403, 404].includes(error.status)
+      ? el('p', { class: 'callout callout-attention compact' }, [icon('info', { size: 14 }), textSpan(`A missão do link não está disponível para a sua conta. ${below}`)])
+      : card({ body: [errorState({ title: 'Não foi possível abrir a missão do link agora', error, onRetry: openLinked }), mutedText(below)] }));
+    linkSlot.hidden = false;
+    return panel.onEntity(entitySelect.value);
+  };
+  // Link de aviso (Notificações): só a missão. A empresa vem do detalhe lido sob o acesso do usuário.
+  function openLinked() {
+    return ctx.api(`economic-missions?${new URLSearchParams({ organization_id: ctx.organization.id, mission_id: wanted })}`).then(({ mission }) => {
+      const owner = String(mission?.legal_entity_id ?? '');
+      if (!mission?.id || ![...entitySelect.options].some((o) => o.value === owner)) return missed();
+      linkSlot.hidden = true; entitySelect.value = owner;
+      return panel.openRequested(owner, wanted);
+    }).catch(missed);
+  }
   if (wanted && MISSION_UUID.test(wanted) && entitySelect.value === wantedEntity) panel.openRequested(entitySelect.value, wanted);
-  else if (wanted && MISSION_UUID.test(wanted) && !wantedEntity) {
-    // Link de aviso (Notificações): só a missão. A entidade vem do detalhe lido sob o acesso do usuário; fora do escopo
-    // ou indisponível, a página abre na entidade padrão sem a missão.
-    ctx.api(`economic-missions?${new URLSearchParams({ organization_id: ctx.organization.id, mission_id: wanted })}`)
-      .then(({ mission }) => {
-        const owner = String(mission?.legal_entity_id ?? '');
-        if (mission?.id && [...entitySelect.options].some((o) => o.value === owner)) { entitySelect.value = owner; return panel.openRequested(owner, wanted); }
-        return panel.onEntity(entitySelect.value);
-      })
-      .catch(() => panel.onEntity(entitySelect.value));
-  } else panel.onEntity(entitySelect.value);
+  else if (wanted && MISSION_UUID.test(wanted)) { if (wantedEntity) missed(); else openLinked(); }
+  else panel.onEntity(entitySelect.value);
   return root;
 }

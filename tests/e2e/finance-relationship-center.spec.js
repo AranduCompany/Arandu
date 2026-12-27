@@ -518,6 +518,12 @@ test('renegociação: fila inicia pelo contrato e a solicitação mostra origem,
   for (const banned of [/melhor/i, /recomendad/i, /vencedor sugerido/i]) await expect(origin.getByText(banned)).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   expect(calls.filter((c) => c.path === 'contract-renewal-rfq')).toHaveLength(0); // rota dedicada acima atendeu a chamada
+  // Histórico que não pôde ser lido não entra na conta de condições sem registro.
+  await page.route('**/api/finance/contract-negotiations?*', (route) => route.fulfill({ status: 503, json: { ok: false, error: 'Serviço temporariamente indisponível.' } }));
+  await page.reload();
+  await expect(origin).toContainText('não pôde ser consultado agora');
+  await origin.getByText('Condições em vigor e etapas · 1 condição sem registro').click();
+  await expect(origin.locator('.deflist-row').filter({ hasText: 'Versão de referência da renegociação' })).toContainText('Não pôde ser lida agora');
 });
 
 test('renegociação: falha ao iniciar mantém o item e avisa que repetir não duplica', async ({ page }) => {

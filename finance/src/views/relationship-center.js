@@ -8,7 +8,8 @@ import { groupPlanTasks, taskOwnerId, taskSource } from '../../../lib/finance/ta
 import { el, icon, formatDate, relativeDays, plural, productLabel, renewalStage, RFQ_STATUS, textSpan, todayIso } from '../core.js';
 import { button, emptyState, mutedText, tag } from '../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
-import { CLOSE_CONTRACT, debtClosed, debtClosedText } from '../../../lib/finance/settled-contracts.mjs';
+import { CLOSE_CONTRACT, debtClosed, debtClosedText, endingsUnread } from '../../../lib/finance/settled-contracts.mjs';
+import { unreadNote } from './shared/unread-note.js';
 import { replacedStep } from '../../../lib/finance/contract-successor.mjs';
 import { TASK_EDITORS } from './shared/tasks.js';
 import { canRole } from '../../../lib/finance/permissions.mjs';
@@ -242,6 +243,7 @@ export function relationshipWorkQueue(ctx, { entities, onOpenProvider = null, im
     el('div', { class: 'card-body stack' }, [
       el('div', { class: 'rel-filters' }, [byProvider, byEntity, byCategory, bySituation].filter(Boolean)),
       capped.length ? el('p', { class: 'callout callout-info compact', role: 'note', id: 'rel-center-scope' }, [icon('info', { size: 14 }), textSpan(`Recorte: o resumo lê até ${OVERVIEW_LIMITS.contracts} contratos, ${OVERVIEW_LIMITS.tasks} tarefas abertas e ${OVERVIEW_LIMITS.rfqs} solicitações, e chegou ao limite em ${capped.join(', ')}. A fila mostra só o que foi carregado; as listas de Contratos e Tarefas consultam o restante.`)]) : null,
+      unreadNote(endingsUnread(ctx.data.contracts), 'endings-unread'),
       el('div', { class: 'rel-notes' }, [status, radarNote]), list, more,
       missing.length ? el('details', { class: 'rel-missing' }, [el('summary', { text: `${plural(missing.length, 'instituição sem contrato vigente registrado', 'instituições sem contrato vigente registrado')}` }),
         mutedText('Comece pelo que a empresa já tem: registre o contrato existente para acompanhar condições, prazo e renovação, mesmo que a instituição não use o Arandu.'),

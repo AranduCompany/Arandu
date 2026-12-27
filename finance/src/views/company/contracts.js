@@ -13,7 +13,8 @@ import { loadEntities, entityContextSelect, inContext, entityName, outsideFocus 
 import { contractEntityControl } from '../entity-forms.js';
 import { mods, need } from './capabilities.js';
 import { contractStepButton } from '../contract-center/renewal.js';
-import { debtClosed, debtClosedText } from '../../../../lib/finance/settled-contracts.mjs';
+import { debtClosed, debtClosedText, endingsUnread } from '../../../../lib/finance/settled-contracts.mjs';
+import { unreadNote } from '../shared/unread-note.js';
 import { replacedStep } from '../../../../lib/finance/contract-successor.mjs';
 import { contractExceptions, sharedExceptions, CONTRACT_EXCEPTIONS, readPortfolioFilters, writePortfolioFilters, PORTFOLIO_FILTERS, filterContracts, exceptionCounts, institutionSummary } from '../../../../lib/finance/contract-portfolio.mjs';
 
@@ -320,7 +321,7 @@ function portfolioControlTower(ctx, ordered, { card, focusId, entities = null, c
   };
   plan.addEventListener('toggle', () => { if (plan.open) loadPlan(); });
   if (location.hash === '#plano-renovacoes' || new URLSearchParams(location.search).get('plano') === 'renovacoes' || /[?&]plano_(dono|urgencia|entidade|de|ate|busca)=/.test(location.search)) { plan.open = true; loadPlan(); }
-  const root = el('div', { class: 'stack contracts-tower' }, [coverageNote(coverage), plan,
+  const root = el('div', { class: 'stack contracts-tower' }, [coverageNote(coverage), unreadNote(endingsUnread(ordered), 'endings-unread'), plan,
     toolbar.node,
     el('div', { class: 'toolbar-chips' }, chips),
     shared.length ? mutedText(`Vale para todos os contratos vigentes desta lista: ${shared.map((key) => CONTRACT_EXCEPTIONS[key].label.toLocaleLowerCase('pt-BR')).join(', ')}.`) : null,

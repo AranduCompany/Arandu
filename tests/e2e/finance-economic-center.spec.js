@@ -660,6 +660,10 @@ test('lista de investigações: cada uma diz onde está e o que falta; a que vir
   await expect(list.getByText('Custos de setembro',{exact:true})).toBeVisible();
   expect(await list.innerText()).not.toMatch(UUID);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  // O passo foi montado sem conferir tudo: a lista diz o que pode estar faltando nele.
+  const unread=list.getByTestId('investigation-list-unread');await expect(unread).toHaveCount(0);
+  db.rows=[row(1,'Custos do trimestre','open',at('act','3 análises prontas para executar','Usam só os registros da empresa.','accent',{unchecked:['balance_recorded','payment_recorded'],missions_unread:true}))];
+  await openSaved(page);await expect(unread).toHaveText(['Não foi possível conferir registros novos de saldo e pagamento: uma investigação que precisa ser refeita pode aparecer sem isso.','As missões das investigações não puderam ser lidas agora: uma que já segue numa missão pode aparecer sem ela.']);
 });
 
 test('nova investigação sem título usa o objetivo e a data; um clique abre com o plano',async({page})=>{

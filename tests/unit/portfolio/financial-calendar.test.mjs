@@ -64,6 +64,8 @@ test('tarefa de renovação não repete o aviso prévio que o contrato já traz'
   assert.deepEqual(build({ contracts, tasks }, { structure: null }).items.filter((i) => i.kind !== 'contract_end').map((i) => [i.kind, i.title]).sort(),
     [['notice', 'Capital de giro'], ['task', 'Pedir a minuta'], ['task', 'Revisar renovação do contrato antes do aviso prévio']]);
   assert.equal(build({ contracts: null, tasks }, { structure: null }).items.length, 3, 'sem ler contratos, nenhuma tarefa some');
+  assert.equal(build({ contracts, tasks }, { structure: null }).endings_unread, null);
+  assert.match(build({ contracts: [{ ...contracts[0], endings_unread: true }], tasks }, { structure: null }).endings_unread, /algum pode aparecer pedindo renovação sem precisar/);
   // Quem assumiu a tarefa responde pelo aviso; o término continua com o dono do contrato.
   const owned = build({ contracts: [{ ...contracts[0], owner_id: 'dona' }], tasks: [{ ...tasks[0], assignee_id: 'rafael' }] }, { structure: null });
   assert.deepEqual(owned.items.map((i) => [i.kind, i.owner_id]), [['notice', 'rafael'], ['contract_end', 'dona']]);

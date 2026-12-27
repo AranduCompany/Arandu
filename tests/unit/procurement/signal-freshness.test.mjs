@@ -35,6 +35,10 @@ test('renovação já resolvida: o sinal diz por quê, leva ao contrato e não o
   assert.equal(row.action.label, 'Ver o contrato');
   const detail = (given) => presentOpportunityDetail({ opportunity: signal(), today: '2026-12-27', names: given });
   assert.deepEqual([detail(names), detail({})].map((d) => [d.lines.length, d.actions.some((a) => a.post === 'opportunities/rfq')]), [[1, false], [2, true]]);
+  // Sem a conferência o sinal segue como estava, e diz o que não foi visto.
+  const unseen = page([signal()], '2026-12-27', { over_unread: [C] }).rows[0];
+  assert.match(unseen.cells[1], /Não foi possível conferir agora se este contrato já foi quitado ou tem um novo já assinado\.$/);
+  assert.equal(unseen.action.label, 'Decidir a renovação');
   // Só a renovação muda: outro sinal do mesmo contrato continua com o próprio passo.
   assert.equal(page([signal({ opportunity_type: 'contract_without_sourcing' })], '2026-12-27', names).rows[0].action.label, 'Ver o contrato');
   assert.doesNotMatch(why(signal({ opportunity_type: 'contract_without_sourcing', current_facts: { starts_on: '2025-01-01' } }), '2026-12-27', names), /renovação a decidir/);

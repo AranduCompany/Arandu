@@ -21,6 +21,13 @@ test('sem registro pendente a fila fica vazia e nada é dado como não lido', ()
   assert.deepEqual(Object.keys(q.counts), RESOLUTION_GROUPS.map((g) => g.key));
 });
 
+test('leitura que faltou dentro de uma parte lida também é dita: documentos, registros novos e missões das investigações', () => {
+  const inv = (progress) => ({ id: id(31), legal_entity_id: E1, title: 'Revisão', objective_kind: 'diagnosis', state: 'open', updated_at: '2026-12-20T10:00:00Z', progress: { group: 'act', title: 'Pronta', text: '', ...progress } });
+  assert.deepEqual(build({ agreement: { items: [], documents_read: true }, investigations: [inv({})] }).unread, []);
+  const q = build({ agreement: { items: [], documents_read: false }, investigations: [inv({ unchecked: ['balance_recorded'], missions_unread: true })] });
+  assert.deepEqual(q.unread.map((text) => text.split(':')[0]).sort(), ['As missões das investigações não puderam ser lidas agora', 'Não foi possível conferir registros novos de saldo', 'Os documentos dos contratos não puderam ser lidos agora']);
+});
+
 test('missão com reavaliação devida e revisão aberta é um item só', () => {
   const q = build({ operations: operations({ reevaluate: [mission(1, { reason: 'reevaluation_due', since: '2026-12-22', note: 'Reavaliação devida: registros mudaram.' })],
     review_open: [mission(1, { reason: 'review_task_open', since: '2026-12-20' }), mission(2, { reason: 'review_task_open', since: '2026-12-20' })] }) });

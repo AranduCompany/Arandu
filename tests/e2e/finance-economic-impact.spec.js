@@ -801,6 +801,11 @@ test('link da cláusula abre o cenário com covenant, fórmula e os valores digi
   await expect(noCdi).toContainText('Não foi possível conferir agora se há operação em CDI nesta empresa. O cálculo dirá se falta algo.');
   down=false;await noCdi.getByRole('button',{name:'Ler de novo'}).click();await expect(noCdi).toHaveCount(0);
   await openTab(page,'Vários fatores');await expect(unread).toHaveCount(0);await expect(note).toContainText('Covenant “Alavancagem máxima” escolhido.');await expect(control('covenant.form')).toHaveValue('denominator_over_ebitda');
+  // A resposta veio, mas sem as operações: também é leitura que falta, e a tela diz e deixa ler de novo.
+  down=true;await page.route(/\/api\/finance\/economic-scenarios\?/,(route)=>down?route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,as_of:'2026-06-30',factors:{...factors,cdi:null,ipca:null,usd:null}})}):route.fallback());
+  await page.reload();await expect(unread).toContainText('Não foi possível ler agora o que está registrado para esta empresa.');
+  await openTab(page,'Juros (CDI)');await expect(noCdi).toContainText('Não foi possível conferir agora se há operação em CDI nesta empresa.');
+  down=false;await noCdi.getByRole('button',{name:'Ler de novo'}).click();await expect(noCdi).toHaveCount(0);await openTab(page,'Vários fatores');await expect(unread).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
 });
 
