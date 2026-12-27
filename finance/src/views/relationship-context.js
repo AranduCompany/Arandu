@@ -4,7 +4,8 @@ import { linkAttrs } from '../../../lib/finance/record-links.mjs';
 import { groupPlanTasks, taskOwnerId, taskSource } from '../../../lib/finance/task-source.mjs';
 import { el, formatDate, productLabel, renewalStage, CONTRACT_STATUS, RFQ_STATUS, plural } from '../core.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
-import { debtClosed, debtClosedText } from '../../../lib/finance/settled-contracts.mjs';
+import { debtClosed, debtClosedText, renewalOver } from '../../../lib/finance/settled-contracts.mjs';
+import { replacedStep } from '../../../lib/finance/contract-successor.mjs';
 import { FACILITY_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { graphContextCard } from './graph-context.js';
 import { mutedText } from '../ui.js';
@@ -58,8 +59,9 @@ export function relationshipAttention(detail, { today = Date.UTC(new Date().getU
   for (const contract of detail.contracts || []) {
     if (!['active', 'renewing'].includes(contract.status)) continue;
     const days = daysTo(contract.ends_on, today);
-    const name = contract.title || CONTRACT_CATEGORIES[contract.product] || 'Contrato';
+    const name = contract.title || CONTRACT_CATEGORIES[contract.product] || 'Contrato', swap = replacedStep({ ...contract, provider_name: contract.provider_name ?? detail.provider?.name }, new Date(today).toISOString().slice(0, 10));
     if (debtClosed(contract)) items.push({ kind: 'open', rank: 1, due: days, title: `Encerrar contrato: ${name}`, detail: debtClosedText(contract.debt_closed), target: { type: 'contract', id: contract.id } });
+    else if (swap) items.push({ kind: swap.tone === 'danger' || swap.kind === 'expired' ? 'overdue' : swap.kind === 'notice' && swap.tone === 'warning' ? 'soon' : 'open', rank: { danger: 0, warning: 1 }[swap.tone] ?? 3, due: swap.kind === 'notice' ? daysTo(swap.deadline, today) : days, title: `${swap.label}: ${name}`, detail: swap.text, target: { type: 'contract', id: contract.id } });
     else if (days === null) items.push({ kind: 'missing', rank: 4, title: `Término não informado: ${name}`, detail: 'Sem data de término o Arandu não acompanha renovação nem aviso prévio.', target: { type: 'contract', id: contract.id } });
     else if (days < 0) items.push({ kind: 'overdue', rank: 0, due: days, title: `Contrato vencido: ${name}`, detail: `Término em ${formatDate(contract.ends_on)}, ainda registrado como vigente.`, target: { type: 'contract', id: contract.id } });
     else {
@@ -89,11 +91,12 @@ export function relationshipAttention(detail, { today = Date.UTC(new Date().getU
       detail: `${RFQ_STATUS[rfq.status]?.label || 'Em andamento'}${!rfq.response_deadline ? '' : rfq.status === 'comparing' ? ` · coleta encerrada (prazo era ${formatDate(rfq.response_deadline)})` : ` · prazo de resposta ${formatDate(rfq.response_deadline)}`}.`, target: { type: 'rfq', id: rfq.id } });
   }
   // O contrato já aparece acima com o prazo do aviso ou do término: a tarefa de renovação dele só entra se alguém a assumiu.
-  const renewing = new Set(items.filter((item) => ['overdue', 'soon'].includes(item.kind)).map((item) => item.target.id));
+  const contracts = new Map((detail.contracts || []).map((row) => [row.id, row]));
+  const renewing = new Set([...items.filter((item) => ['overdue', 'soon'].includes(item.kind)).map((item) => item.target.id), ...[...contracts.values()].filter(renewalOver).map((row) => row.id)]);
   const holder = (task) => task.assignee_name || members.find((row) => row.user_id === taskOwnerId(task))?.display_name || null;
   for (const { task, plan } of groupPlanTasks((detail.tasks || []).filter(row => row.status === 'open'))) {
     if (task.source?.kind === 'renewal' && renewing.has(task.source.id) && !task.assignee_id) continue;
-    const due = plan ? plan.due_on : task.due_on, source = plan || taskSource(task, role), who = holder(task);
+    const due = plan ? plan.due_on : task.due_on, source = plan || taskSource(task, role, contracts.get(task.related_id)), who = holder(task);
     const days = daysTo(due, today);
     items.push({ kind: days !== null && days < 0 ? 'overdue' : 'open', rank: days !== null && days < 0 ? 0 : 3, due: days, title: plan ? plan.title : `Tarefa: ${task.title}`,
       detail: `${plan ? `O próximo é ${plan.next}. ` : ''}${due ? `Prazo operacional ${formatDate(due)}` : 'Sem prazo definido'}${who ? ` · responsável ${who}` : taskOwnerId(task) ? ' · responsável fora da sua leitura' : ' · responsável não definido'}.`, target: { type: 'task', id: task.id, ...(source ? { href: source.href, label: source.label } : {}) } });

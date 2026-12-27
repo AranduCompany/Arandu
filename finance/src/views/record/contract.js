@@ -24,11 +24,12 @@ export async function readRecord(ctx, { id }, panel) {
   const full = () => import('../contract-center.js').then((m) => m.openContract(ctx, c).addEventListener('close', () => panel.reread()));
   return {
     title: contractLabel(c), subtitle: [s.product, c.title ? c.provider_name : null].filter(Boolean).join(' · '), page: null,
-    status: el('div', { class: 'context-status' }, [s.status ? tag(s.status.label, s.status.tone) : null, s.debtClosed ? tag('Dívida já encerrada', 'warning') : null, s.endPassed ? tag('Fim da vigência já passou', 'warning') : s.deadlinePassed ? tag('Prazo do aviso já passou', 'warning') : null].filter(Boolean)),
+    status: el('div', { class: 'context-status' }, [s.status ? tag(s.status.label, s.status.tone) : null, s.debtClosed ? tag('Dívida já encerrada', 'warning') : null, s.replaced ? tag('Substituto contratado', 'info') : null, s.endPassed ? tag('Fim da vigência já passou', 'warning') : s.deadlinePassed && (!s.replaced || s.replaced.kind === 'auto') ? tag('Prazo do aviso já passou', 'warning') : null].filter(Boolean)),
     sections: [
       { title: 'Registro', body: [definitionList([
         ['Instituição', recordLink(ctx, 'instituicao', c.provider_id, c.provider_name || 'Instituição')],
         entities.rows.length ? ['Entidade', entityName(entities, c.legal_entity_id)] : null,
+        s.replaced ? ['Novo contrato', recordLink(ctx, 'contrato', s.replaced.next.contract_id, [s.replaced.next.provider_name, s.replaced.next.title].filter(Boolean).join(' · ') || 'Contrato')] : null,
         ['Vigência', `${s.period[0] ? formatDate(s.period[0]) : 'início não informado'} a ${s.period[1] ? formatDate(s.period[1]) : 'fim não informado'}`],
         ['Avisar a não renovação', s.deadline ? `até ${formatDate(s.deadline)}` : 'Não calculável com o que está registrado'],
         ['Renovação automática', s.autoRenew], ['Responsável', s.owner ?? 'Sem responsável'],

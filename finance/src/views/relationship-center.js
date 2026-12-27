@@ -9,6 +9,7 @@ import { el, icon, formatDate, relativeDays, plural, productLabel, renewalStage,
 import { button, emptyState, mutedText, tag } from '../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { CLOSE_CONTRACT, debtClosed, debtClosedText } from '../../../lib/finance/settled-contracts.mjs';
+import { replacedStep } from '../../../lib/finance/contract-successor.mjs';
 import { TASK_EDITORS } from './shared/tasks.js';
 import { canRole } from '../../../lib/finance/permissions.mjs';
 import { entityName } from './entities.js';
@@ -22,6 +23,8 @@ const LIVE_CONTRACT = ['active', 'renewing'];
 export const SITUATIONS = Object.freeze({
   expired: { label: 'Vigência terminou', tone: 'danger', rank: 0 },
   debt_closed: { label: 'Dívida encerrada, contrato vigente', tone: 'warning', rank: 1 },
+  replaced_due: { label: 'Substituto contratado, falta um passo', tone: 'warning', rank: 1 },
+  replaced: { label: 'Substituto contratado', tone: 'info', rank: 3 },
   past_notice: { label: 'Aviso prévio registrado já passou', tone: 'danger', rank: 1 },
   task_overdue: { label: 'Tarefa vencida', tone: 'danger', rank: 1 },
   window: { label: 'Janela de renovação aberta', tone: 'warning', rank: 2 },
@@ -40,7 +43,7 @@ export const SITUATIONS = Object.freeze({
 // (nunca javascript:, data: ou outro domínio).
 export const internalPath = (value) => (typeof value === 'string' && /^\/(finance|provider)\/[\w./?=&%#-]*$/.test(value) && !value.includes('//') ? value : null);
 /** Situações em que o contrato já está na fila por causa da renovação. */
-const RENEWING = ['window', 'past_notice', 'renewing', 'expired', 'debt_closed'];
+const RENEWING = ['window', 'past_notice', 'renewing', 'expired', 'debt_closed', 'replaced', 'replaced_due'];
 const RADAR_STATUSES = ['open', 'acknowledged', 'under_review'];
 
 /**
@@ -100,6 +103,8 @@ export function relationshipWorkItems({ contracts = [], rfqs = [], tasks = [], m
       who: owner(contract.owner_id), role: 'contrato', actor: 'manage', href: `/finance/contracts.html?abrir=contrato#contract-${contract.id}`, cta: 'Abrir contrato',
       source: `Contrato ${contract.origin === 'imported' ? 'registrado pela empresa (carteira existente)' : 'registrado a partir de decisão no Arandu'}${contract.current_version ? ` · termos v${contract.current_version}` : ' · termos não estruturados'}` };
     if (debtClosed(contract)) { items.push({ ...base, id: `c-${contract.id}`, situation: 'debt_closed', title: name, detail: debtClosedText(contract.debt_closed), due: contract.ends_on || null, cta: decides ? CLOSE_CONTRACT : base.cta }); continue; }
+    const swap = replacedStep(contract, todayIso());
+    if (swap) { items.push({ ...base, id: `c-${contract.id}`, situation: swap.tone === 'info' ? 'replaced' : 'replaced_due', title: name, detail: swap.text, due: swap.kind === 'notice' ? swap.deadline : contract.ends_on || null }); continue; }
     if (!contract.ends_on) { items.push({ ...base, id: `c-${contract.id}`, situation: 'no_end', title: name, detail: 'Sem data de término o Arandu não acompanha renovação nem aviso prévio.', due: null }); continue; }
     // Sem aviso prévio registrado, renewalStage presumiria 0 dias: a data-limite
     // é desconhecida e o item diz isso em vez de afirmar um prazo.
@@ -148,7 +153,7 @@ export function relationshipWorkItems({ contracts = [], rfqs = [], tasks = [], m
     if (task.source?.kind === 'renewal' && renewing.has(task.source.id) && (!task.assignee_id || task.assignee_id === contract?.owner_id)) continue;
     // Tarefa de contrato fora do recorte carregado: aparece (sem inventar instituição) em vez de sumir.
     if (contract && !contract.provider_id) continue;
-    const due = plan ? plan.due_on : task.due_on, record = plan || taskSource(task, role);
+    const due = plan ? plan.due_on : task.due_on, record = plan || taskSource(task, role, contract);
     const overdue = due && due < todayIso();
     items.push({ id: `t-${task.id}`, situation: overdue ? 'task_overdue' : 'task', providerId: contract?.provider_id || null, providerName: contract?.provider_name || null, entityId: contract?.legal_entity_id ?? null, entityUnknown: !contract,
       category: contract?.product || null, title: plan ? plan.title : task.title, detail: `${plan ? `O próximo é ${plan.next}. ` : ''}${due ? `Prazo ${formatDate(due)} (${relativeDays(due)}).` : 'Sem prazo definido (não é atraso).'}`,

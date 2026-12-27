@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { markSettled } from '../../../lib/api/domains/finance-operation-endings.mjs';
+import { markContracts, markSettled } from '../../../lib/api/domains/finance-operation-endings.mjs';
 
 // Contrato sem dívida, como o servidor lê (ARA-51): começa pelas operações encerradas e só então pergunta pelas que ainda contam.
 process.env.SUPABASE_URL = 'https://supabase.example.invalid';
@@ -47,4 +47,30 @@ test('nada é lido sem contrato de crédito vigente; um contrato só lê as oper
 test('leitura que falha devolve os contratos sem afirmar nada', async () => {
   serve([], { fail: true });
   assert.deepEqual(await markSettled('token', ORG, [contract(2)]), [contract(2)]);
+});
+
+test('substituto assinado: a marca vem da solicitação criada a partir do contrato, e sem ela uma ida ao banco basta', async () => {
+  const [RFQ, DECISION, NEW] = [id(50), id(51), id(52)], sent = [];
+  const answers = { events: [{ id: id(53), entity_id: RFQ, metadata: { contract_id: id(2) } }], underway: [], fail: null };
+  globalThis.fetch = async (url) => {
+    const at = decodeURIComponent(String(url)); sent.push(at);
+    if (answers.fail && at.includes(answers.fail)) return new Response('{}', { status: 500 });
+    const rows = at.includes('fin_events?') ? answers.events : at.includes('fin_contracts?') ? [{ id: NEW, title: 'Novo', decision_id: DECISION, starts_on: '2027-01-14', provider: { name: 'Meridian' } }]
+      : at.includes('fin_decisions?') ? [{ id: DECISION, rfq_id: RFQ }] : at.includes('fin_rfqs?') ? answers.underway : [];
+    return new Response(JSON.stringify(rows), { status: 200, headers: { 'content-type': 'application/json', 'content-range': `${rows.length ? `0-${rows.length - 1}` : '*'}/${rows.length}` } });
+  };
+  const read = async () => { sent.length = 0; return (await markContracts('token', ORG, [contract(2), contract(3), contract(4, { product: 'fx' })])).map((row) => row.replaced_by); };
+  assert.deepEqual(await read(), [[{ contract_id: NEW, title: 'Novo', provider_name: 'Meridian', starts_on: '2027-01-14' }], null, undefined]);
+  assert.ok(sent.every((url) => url.includes(`organization_id=eq.${ORG}`)));
+  // Contrato de outra instituição só é lido pela decisão daquela solicitação, nunca a organização inteira.
+  assert.deepEqual(sent.filter((url) => url.includes('fin_contracts?')).map((url) => url.includes(`&decision_id=in.(${DECISION})`)), [true]);
+  // Outra solicitação do mesmo contrato ainda em curso: a renovação continua sendo a pergunta.
+  answers.events = [...answers.events, { id: id(54), entity_id: id(55), metadata: { contract_id: id(2) } }]; answers.underway = [{ id: id(55) }];
+  assert.equal((await read())[0], null);
+  answers.events = []; await read();
+  assert.ok(!sent.some((url) => /fin_decisions|fin_rfqs|fin_contracts/.test(url)));
+  // Falha numa leitura não derruba a outra marca nem afirma nada.
+  answers.fail = 'fin_events?';
+  const [failed] = await markContracts('token', ORG, [contract(2)]);
+  assert.deepEqual([failed.debt_closed, 'replaced_by' in failed], [null, false]);
 });

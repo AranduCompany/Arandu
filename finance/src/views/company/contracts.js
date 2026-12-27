@@ -14,6 +14,7 @@ import { contractEntityControl } from '../entity-forms.js';
 import { mods, need } from './capabilities.js';
 import { contractStepButton } from '../contract-center/renewal.js';
 import { debtClosed, debtClosedText } from '../../../../lib/finance/settled-contracts.mjs';
+import { replacedStep } from '../../../../lib/finance/contract-successor.mjs';
 import { contractExceptions, sharedExceptions, CONTRACT_EXCEPTIONS, readPortfolioFilters, writePortfolioFilters, PORTFOLIO_FILTERS, filterContracts, exceptionCounts, institutionSummary } from '../../../../lib/finance/contract-portfolio.mjs';
 
 function lifecycleBar(contract) {
@@ -58,6 +59,8 @@ function contractDays(contract) {
 function contractNextAction(contract) {
   if (!['active', 'renewing'].includes(contract.status)) return { tone: 'neutral', icon: 'clock', short: 'Mantido para histórico', text: 'Contrato encerrado. Mantido para histórico.' };
   if (debtClosed(contract)) return { tone: 'warning', icon: 'alert', short: 'A dívida já foi encerrada', text: `${debtClosedText(contract.debt_closed)} Se não há mais nada nele, encerre-o.`, cta: true };
+  const swap = replacedStep(contract, todayIso());
+  if (swap) return { tone: swap.tone, icon: swap.tone === 'info' ? 'info' : 'alert', short: swap.kind === 'notice' ? `Avisar até ${formatDate(swap.deadline)}` : swap.label, text: swap.text };
   const stage = renewalStage(contract);
   if (contract.ends_on && !stage.noticeKnown && stage.stage !== 'expired') return { tone: 'warning', icon: 'alert', short: 'Completar o aviso prévio', text: `Aviso prévio não registrado: a data-limite para avisar a não renovação é desconhecida. Confira o documento e registre um aditivo. Vencimento em ${formatDate(contract.ends_on)}.`, cta: stage.stage === 'window' };
   if (contract.status === 'renewing' && stage.stage !== 'past_notice') return { tone: 'info', icon: 'repeat', short: `Comparar propostas até ${formatDate(stage.deadline)}`, text: `Nova concorrência em andamento. Compare as propostas antes do aviso prévio (${formatDate(stage.deadline)}).` };
@@ -130,7 +133,7 @@ export async function contracts(ctx) {
   const row = (contract) => {
     const next = contractNextAction(contract);
     const kind = CONTRACT_CATEGORIES[contract.product] || productLabel(contract.product);
-    const missing = contractExceptions(contract, todayIso()).filter((key) => !['window', 'past_notice', 'debt_closed', ...shared].includes(key));
+    const missing = contractExceptions(contract, todayIso()).filter((key) => !['window', 'past_notice', 'debt_closed', 'replaced', ...shared].includes(key));
     const node = el('article', { class: 'contract-row', id: `contract-${contract.id}`, tabindex: '-1', dataset: { entity: 'contract', id: contract.id } }, [
       el('div', { class: 'contract-row-main' }, [
         el('h2', { class: 'contract-row-title' }, el('button', { type: 'button', class: 'contract-row-open', 'aria-expanded': 'false', onclick: () => swap(node, card(contract)) }, [icon('chevronRight', { size: 14 }), textSpan(contract.title || `${contract.provider_name || 'Instituição'}, ${kind.toLocaleLowerCase('pt-BR')}`)])),

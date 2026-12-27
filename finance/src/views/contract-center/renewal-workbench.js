@@ -10,10 +10,11 @@
 // recomendação ou renovação executada.
 
 import { linkAttrs, attrsForHref } from '../../../../lib/finance/record-links.mjs';
-import { el, icon, formatDate, relativeDays, productLabel, plural, renewalStage, textSpan } from '../../core.js';
+import { el, icon, formatDate, relativeDays, productLabel, plural, renewalStage, textSpan, todayIso } from '../../core.js';
 import { button, confirmDialog, mutedText, tag, toast } from '../../ui.js';
 import { contractStepButton } from './renewal.js';
-import { debtClosed } from '../../../../lib/finance/settled-contracts.mjs';
+import { debtClosed, replacedBy } from '../../../../lib/finance/settled-contracts.mjs';
+import { replacedStep } from '../../../../lib/finance/contract-successor.mjs';
 import { memberName } from '../shared/people.js';
 import { sequence, pagerFooter, sectionError, partialNote, queryString } from '../shared/operational.js';
 
@@ -21,6 +22,7 @@ const LIVE = new Set(['active', 'renewing']);
 const HORIZON_DAYS = 180;
 const BUCKETS = [
   ['settled', 'Dívida já encerrada', 'As operações saíram da carteira e o contrato continua vigente: falta encerrá-lo.'],
+  ['replaced', 'Substituto já contratado', 'O contrato novo já foi assinado. A linha diz o que ainda cabe a este.'],
   ['past_notice', 'Aviso prévio vencido', 'O prazo para avisar a instituição já passou; confira o contrato antes de agir.'],
   ['soon', 'Decidir em até 30 dias', 'Prazo do aviso prévio nos próximos 30 dias.'],
   ['window', 'Janela de renovação aberta', 'Prazo do aviso prévio em mais de 30 dias.'],
@@ -33,6 +35,7 @@ const BUCKETS = [
 export function renewalBucket(contract) {
   if (!LIVE.has(contract.status)) return null;
   if (debtClosed(contract)) return 'settled';
+  if (replacedBy(contract)) return 'replaced';
   if (!contract.ends_on) return 'undated';
   const stage = renewalStage(contract);
   if (stage.stage === 'expired') return 'expired';
@@ -138,7 +141,7 @@ export function renewalWorkbench(ctx, contracts, { coverage = { state: 'complete
     const stage = renewalStage(contract);
     const deadline = contract.ends_on && stage.noticeKnown ? stage.deadline : null;
     const who = contract.owner_id ? memberName(contract.owner_id) || 'Responsável sem acesso de leitura' : null;
-    const count = taskCount(contract);
+    const count = taskCount(contract), swap = replacedStep(contract, todayIso());
     return el('li', { class: 'renewal-row', dataset: { contract: contract.id } }, [
       el('div', { class: 'renewal-main' }, [
         el('a', { class: 'renewal-title', ...linkAttrs(ctx, `/finance/contracts.html?abrir=contrato#contract-${contract.id}`), text: `${contract.provider_name || 'Instituição'} · ${contract.title || productLabel(contract.product, { short: true })}` }),
@@ -149,9 +152,10 @@ export function renewalWorkbench(ctx, contracts, { coverage = { state: 'complete
           entityLabel(contract.legal_entity_id) ? textSpan(`Entidade: ${entityLabel(contract.legal_entity_id)}`) : null,
           !stage.noticeKnown && contract.ends_on ? tag('Aviso prévio não cadastrado', 'warning') : null,
           count
-        ].filter(Boolean))
-      ]),
-      el('div', { class: 'renewal-actions' }, [contractStepButton(ctx, contract), taskAction(contract, deadline, count)].filter(Boolean))
+        ].filter(Boolean)),
+        swap ? mutedText(swap.text) : null
+      ].filter(Boolean)),
+      el('div', { class: 'renewal-actions' }, [contractStepButton(ctx, contract), swap ? null : taskAction(contract, deadline, count)].filter(Boolean))
     ]);
   }
 
@@ -286,7 +290,7 @@ export function renewalOperations(ctx, { entities = null, contracts = [], fallba
   function row(item) {
     const known = byId.get(item.id) || {};
     const contract = { ...known, ...item, provider_name: known.provider_name };
-    const [label, tone, hint] = URGENCY_LABELS[item.urgency] || ['Situação não informada', 'neutral', ''];
+    const swap = replacedStep(contract, todayIso()), [label, tone, hint] = swap ? [swap.label, swap.tone, swap.text] : URGENCY_LABELS[item.urgency] || ['Situação não informada', 'neutral', ''];
     const contractHref = ctx.href(`/finance/contracts.html?abrir=contrato#contract-${item.id}`);
     const links = [
       ...(item.renewal_rfqs || []).map((rfq) => el('a', { href: ctx.href(`/finance/rfq.html?id=${encodeURIComponent(rfq.id)}&contrato=${encodeURIComponent(item.id)}`), text: `Concorrência de renovação: ${rfq.title || 'sem título'} (${RFQ_LABEL[rfq.status] || 'situação não informada'})` })),
@@ -314,8 +318,8 @@ export function renewalOperations(ctx, { entities = null, contracts = [], fallba
         hint ? mutedText(hint) : null,
         el('nav', { class: 'renewal-links small', 'aria-label': 'Registros vinculados' }, links)
       ].filter(Boolean)),
-      el('div', { class: 'renewal-actions' }, [canStart ? contractStepButton(ctx, contract) : null,
-        ctx.can('create_rfq') && ['active', 'renewing'].includes(item.status) ? prepareTaskButton(ctx, contract, item.notice_on || null, () => load()) : null].filter(Boolean))
+      el('div', { class: 'renewal-actions' }, [canStart || swap ? contractStepButton(ctx, contract) : null,
+        !swap && ctx.can('create_rfq') && ['active', 'renewing'].includes(item.status) ? prepareTaskButton(ctx, contract, item.notice_on || null, () => load()) : null].filter(Boolean))
     ]);
   }
 

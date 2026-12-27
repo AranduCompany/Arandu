@@ -3,15 +3,16 @@
 // quais termos valem e quem responde. Lacunas são fatos que impedem uma decisão
 // específica (não uma nota de qualidade) e vêm com a ação autorizada, quando há.
 import { linkAttrs } from '../../../../lib/finance/record-links.mjs';
-import { el, icon, formatDate, CONTRACT_STATUS, renewalStage, textSpan } from '../../core.js';
+import { el, icon, formatDate, CONTRACT_STATUS, renewalStage, textSpan, todayIso } from '../../core.js';
 import { tag, button, mutedText } from '../../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../../lib/finance/contract-terms.mjs';
-import { renewalButton } from './renewal.js';
+import { renewalButton, successorButton } from './renewal.js';
 import { debtClosed } from '../../../../lib/finance/settled-contracts.mjs';
+import { replacedStep } from '../../../../lib/finance/contract-successor.mjs';
 import { lazyDocuments } from '../shared/documents.js';
 
 const SIGNAL_ACTION = Object.freeze({ contract_terms_missing: 'terms', contract_notice_missing: 'amendment', contract_document_missing: 'documents',
-  contract_owner_missing: 'owner', contract_owner_membership_review: 'owner', contract_renewal_review: 'renewal', contract_status_review: 'renewal', contract_debt_closed: null });
+  contract_owner_missing: 'owner', contract_owner_membership_review: 'owner', contract_renewal_review: 'renewal', contract_status_review: 'renewal', contract_debt_closed: null, contract_replaced: null });
 const isoDay = (value) => (/^\d{4}-\d{2}-\d{2}/.test(value || '') ? value.slice(0, 10) : null);
 
 /**
@@ -48,6 +49,7 @@ export function contractSummary(detail, { members = [] } = {}) {
     deadlinePassed: Boolean(deadline) && stage.stage === 'past_notice',
     endPassed: live && stage.stage === 'expired',
     debtClosed: debtClosed(c),
+    replaced: replacedStep(c, todayIso()),
     autoRenew: c.auto_renew === true ? 'Sim' : c.auto_renew === false ? 'Não' : 'Não informado',
     version: detail.effective?.version || null,
     owner: c.owner_id ? owner?.display_name || 'Pessoa sem acesso atual a esta organização' : null,
@@ -90,12 +92,13 @@ export function contractSummaryCard(ctx, detail, { onStructureTerms = null, onAm
   return el('section', { class: 'cc-section contract-summary', 'aria-labelledby': `summary-${c.id}` }, [
     el('div', { class: 'cc-head' }, [el('h3', { id: `summary-${c.id}`, text: 'Resumo do contrato' }), s.status ? tag(s.status.label, s.status.tone || 'neutral') : null]),
     s.endPassed ? el('p', { class: 'callout callout-warning compact', role: 'note', text: `O fim da vigência (${formatDate(s.period[1])}) já passou e o contrato continua registrado como ${s.status?.label?.toLowerCase() || 'vigente'}. Confira a situação real antes de agir.` }) : null,
-    s.deadlinePassed && !s.debtClosed ? el('p', { class: 'callout callout-warning compact', role: 'note', text: `O prazo para avisar a não renovação passou em ${formatDate(s.deadline)}. Confira o contrato antes de agir.` }) : null,
+    s.replaced && !s.serverSignals ? el('p', { class: 'callout callout-info compact', role: 'note', text: s.replaced.text }) : null,
+    s.deadlinePassed && !s.debtClosed && !s.replaced ? el('p', { class: 'callout callout-warning compact', role: 'note', text: `O prazo para avisar a não renovação passou em ${formatDate(s.deadline)}. Confira o contrato antes de agir.` }) : null,
     facts,
     el('h4', { class: 'small', text: 'O que falta para decidir' }), gaps,
     s.serverSignals ? mutedText(`Sinais calculados pelo servidor sobre o que está registrado${s.observedOn ? ` (${formatDate(s.observedOn)})` : ''}; não avaliam qualidade de crédito nem conformidade.`) : null,
     lazyDocuments(ctx, 'contract', c.id, 'Documentos e evidências do contrato', { canUpload: ctx.can('upload_document') }),
-    el('div', { class: 'row-actions' }, [s.debtClosed ? null : renewalButton(ctx, { ...c, provider_name: c.provider_name }),
+    el('div', { class: 'row-actions' }, [successorButton(ctx, c), s.debtClosed ? null : renewalButton(ctx, { ...c, provider_name: c.provider_name }, s.replaced ? { variant: 'ghost' } : {}),
       onClose && manage && ['active', 'renewing'].includes(c.status) ? button('Encerrar contrato', { size: 'sm', variant: s.debtClosed ? 'primary' : s.endPassed ? 'secondary' : 'ghost', onClick: onClose }) : null].filter(Boolean)),
   ]);
 }
