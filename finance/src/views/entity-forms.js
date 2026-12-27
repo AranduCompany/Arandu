@@ -27,7 +27,7 @@ export function entitySummaryCard(ctx) {
       ]));
     }
     table.append(body);
-    box.replaceChildren(el('div', { class: 'table-scroll' }, table), mutedText(`${result.definition}${result.truncated ? ' Lista truncada em 5.000 registros.' : ''}`));
+    box.replaceChildren(el('div', { class: 'table-scroll' }, table), mutedText(`${result.definition}${result.truncated ? ' Parte dos processos ou contratos não foi lida: as contagens podem estar menores do que o real.' : ''}`));
   }).catch((error) => box.replaceChildren(errorState({ error })));
   return card({ title: 'Consolidado por entidade', subtitle: 'Só o que o seu acesso permite ler. Unidades aparecem abaixo da entidade legal.', body: [box, graphContextCard(ctx, { type: 'organization', id: ctx.organization.id })], className: 'entity-summary' });
 }

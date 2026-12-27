@@ -48,8 +48,17 @@ test('cronograma não lido: o pago continua somado e não vira "principal sem pa
   assert.match(said(result), /não foi comparado com o cronograma: o cronograma não pôde ser lido/);
 });
 
-test('leitura cortada pela fonte é reconhecida pelo total: sem conciliação e sem comparar janelas', async () => {
+test('fonte que corta a resposta: as páginas seguintes são lidas e a soma é a de todos os pagamentos', async () => {
+  for (const n of [2, 3, 4, 5]) h.state.payments.push(payment(`p${n}`));
+  const uncut = await run('get_realized_payments', { months: 6 });
   h.state.serverMaxRows = 3;
+  const paged = await run('get_realized_payments', { months: 6 });
+  assert.equal(paged.data.by_currency[0].entries, 5);
+  assert.deepEqual([paged.coverage, paged.data.by_currency, statuses(paged)], [uncut.coverage, uncut.data.by_currency, statuses(uncut)]);
+});
+
+test('corte que as páginas não resolvem é reconhecido pelo total: sem conciliação e sem comparar janelas', async () => {
+  Object.assign(h.state, { serverMaxRows: 3, pagesRefused: true });
   for (const n of [2, 3, 4, 5]) h.state.payments.push(payment(`p${n}`));
   const paid = await run('get_realized_payments', { months: 6 });
   assert.deepEqual([paid.coverage, paid.data.truncated, statuses(paid)], ['truncated_source', true, []]);

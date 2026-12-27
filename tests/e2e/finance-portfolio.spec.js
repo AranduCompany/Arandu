@@ -136,6 +136,20 @@ test('portfólio por moeda: limites, ausência explícita, vencimentos e frontei
   await noHorizontalOverflow(page);
 });
 
+test('leitura incompleta é dita com o que faltou, e ler de novo tira o aviso', async ({ page }) => {
+  const portfolio = { ...PORTFOLIO, incomplete: ['repayments', 'balances'] };
+  await mockSession(page, 'finance_manager', { portfolio });
+  await page.goto('/finance/portfolio.html');
+  const note = page.getByTestId('portfolio-incomplete');
+  await expect(note).toContainText('Só parte dos saldos e das parcelas foi lida agora.');
+  await expect(note).toContainText('podem estar menores do que o real');
+  await noHorizontalOverflow(page);
+  portfolio.incomplete = [];
+  await note.getByRole('button', { name: 'Ler de novo' }).click();
+  await expect(page.getByRole('region', { name: 'Posição em BRL' })).toBeVisible();
+  await expect(note).toHaveCount(0);
+});
+
 test('registrar fotografia de saldo envia data, origem e valor', async ({ page }) => {
   const calls = await mockSession(page);
   await page.goto('/finance/portfolio.html');

@@ -93,7 +93,9 @@ globalThis.fetch = async (url, options = {}) => {
   if (result instanceof Error) {
     return new Response(JSON.stringify({ message: result.message }), { status: 400, headers: { 'Content-Type': 'application/json' } });
   }
-  return new Response(JSON.stringify(result), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  // Como o PostgREST: o total só vem com `count=exact`.
+  const counted = Array.isArray(result) && String(options.headers?.Prefer ?? '').includes('count=exact');
+  return new Response(JSON.stringify(result), { status: 200, headers: { 'Content-Type': 'application/json', ...(counted ? { 'Content-Range': `${result.length ? `0-${result.length - 1}` : '*'}/${result.length}` } : {}) } });
 };
 const reset = (handler = () => []) => { sent = []; responder = handler; };
 const deps = { requireUser: async () => ({ user: { id: ACTOR }, accessToken: 'user-jwt', headers: {} }), enforceRateLimit: async () => {} };

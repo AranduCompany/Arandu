@@ -18,6 +18,8 @@ const forms = () => import('./portfolio-forms.js');
 const HORIZONS = [3, 6, 12, 18, 24, 36];
 const MONTHS_SHOWN = 12;
 const NEAR_DAYS = 90;
+const LIST = new Intl.ListFormat('pt-BR', { type: 'conjunction' });
+const READ_PARTS = { facilities: 'das operações', balances: 'dos saldos', repayments: 'das parcelas', guarantees: 'das garantias', providers: 'das instituições' };
 const STATUS = { prospective: 'Em prospecção', matured: 'Encerrada', cancelled: 'Cancelada' };
 const INDEX_LABEL = { cdi: 'CDI', selic: 'Selic', ipca: 'IPCA', sofr: 'SOFR', tr: 'TR', tjlp: 'TJLP', usd: 'Variação cambial (USD)' };
 const pct = (value) => (value === null || value === undefined ? 'não informado' : `${new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format(value)}% a.a.`);
@@ -312,6 +314,14 @@ export async function portfolio(ctx) {
     ]);
   }
 
+  // A fonte não entregou tudo: total sobre parte das linhas pareceria dívida menor do que é.
+  function incompleteNote() {
+    const cut = Object.keys(READ_PARTS).filter((name) => result.incomplete?.includes(name));
+    return cut.length ? el('p', { class: 'callout callout-warning', role: 'status', 'data-testid': 'portfolio-incomplete' }, [icon('alert'), el('span', {}, [
+      `Só parte ${LIST.format(cut.map((name) => READ_PARTS[name]))} foi lida agora. Os totais, os vencimentos e as listas abaixo podem estar menores do que o real. `,
+      el('button', { type: 'button', class: 'link-button', text: 'Ler de novo', onclick: () => ctx.rerender() })])]) : null;
+  }
+
   const paneCard = (title, subtitle, actions, body) => card({ title, subtitle, actions: actions.length ? actions : null, body: body.filter(Boolean) });
   // Partes de outras abas que também mudam com o horizonte.
   const later = [];
@@ -343,6 +353,7 @@ export async function portfolio(ctx) {
     });
     const definitions = result.views.definitions;
     return [
+      incompleteNote(),
       partial ? el('p', { class: 'callout callout-info compact' }, [icon('info', { size: 14 }), textSpan('Os totais por moeda consideram todo o seu escopo de acesso; a lista abaixo segue a entidade em foco.')]) : null,
       outsideFocus(ctx, entities, result.facilities.filter((row) => row.status === 'active'), { one: 'operação ativa', many: 'operações ativas', context: focus }),
       result.views.currencies.length ? position.node : null, set.node,

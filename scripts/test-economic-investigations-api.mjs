@@ -70,12 +70,14 @@ pgrst.on('exit', (code, signal) => { pgrstExit = { code, signal }; });
 let capFeeRows = false;
 let capScheduleRows = false;
 let capPaymentRows = false;
+// `db-max-rows` corta cada resposta, e as páginas seguintes trazem o resto. Sem elas (fonte que devolve sempre o começo), a leitura fica cortada.
+let pagesServed = false;
 const proxy = http.createServer((req, res) => {
   const path = req.url.replace(/^\/rest\/v1/, '');
   const limited = (capFeeRows && path.includes('fin_fee_observations?select=id,contract_id'))
     || (capScheduleRows && path.startsWith('/fin_facility_repayments?'))
     || (capPaymentRows && path.startsWith('/fin_facility_payments?'));
-  const upstream = http.request({ host: '127.0.0.1', port, path: limited ? path.replace(/limit=\d+/, 'limit=1') : path, method: req.method, headers: req.headers }, (answer) => { res.writeHead(answer.statusCode, answer.headers); answer.pipe(res); });
+  const upstream = http.request({ host: '127.0.0.1', port, path: limited ? path.replace(/limit=\d+/, 'limit=1').replace(pagesServed ? /$^/ : /&offset=\d+/, '') : path, method: req.method, headers: req.headers }, (answer) => { res.writeHead(answer.statusCode, answer.headers); answer.pipe(res); });
   upstream.on('error', () => { res.writeHead(502); res.end(); });
   req.pipe(upstream);
 });
@@ -434,7 +436,11 @@ await step('cronograma truncado na origem não pode gerar total nem evidência',
     const partial = await run(revised.body.version);
     assert.equal(partial.status, 502, JSON.stringify(partial.body));
     assert.equal(partial.body.code, 'operational_response_truncated');
-  } finally { capScheduleRows = false; }
+    pagesServed = true;
+    const paged = await run(revised.body.version);
+    assert.equal(paged.status, 201, JSON.stringify(paged.body));
+    assert.deepEqual(paged.body.step.result, revised.body.step.result, 'página por página, o cronograma é o mesmo');
+  } finally { capScheduleRows = false; pagesServed = false; }
 });
 
 await step('contagem exata do PostgREST detecta tarifas truncadas abaixo do limite', async () => {
@@ -454,7 +460,11 @@ await step('contagem exata do PostgREST detecta tarifas truncadas abaixo do limi
     assert.equal(partial.status, 201, JSON.stringify(partial.body));
     assert.equal(partial.body.step.coverage, 'truncated_source');
     assert.equal(partial.body.step.result.data.portfolio_hash, null);
-  } finally { capFeeRows = false; }
+    pagesServed = true;
+    const paged = await send(partial.body.version);
+    assert.equal(paged.status, 201, JSON.stringify(paged.body));
+    assert.equal(paged.body.step.result.data.portfolio_hash, complete.body.step.result.data.portfolio_hash);
+  } finally { capFeeRows = false; pagesServed = false; }
 });
 
 
