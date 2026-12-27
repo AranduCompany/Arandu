@@ -179,9 +179,9 @@ test('vencimentos: soma por moeda, 90 dias na dica e o que já passou fora da so
 
 test('covenants: fora do limite vem primeiro, exceção é dita e cláusula do grupo é contada à parte', () => {
   const breach = clause({ title: 'Cobertura de juros', operator: 'ge', threshold: '2', status: 'waived', waiver_until: '2026-12-31', last: { value: '1.8', within_limit: false, headroom: '-0.2', period_end: '2026-03-31' } });
-  const report = buildExecutiveReport({ ...empty, group: false, board: { items: [clause(), breach, clause({ title: 'Demonstrações', metric: null, threshold: null, last: null })], outside: 1, late: 0 }, boardAbove: 2 });
+  const report = buildExecutiveReport({ ...empty, group: false, board: { items: [clause(), breach, clause({ title: 'Demonstrações', metric: null, threshold: null, last: null }), clause({ title: 'Nova cláusula', last: null })], outside: 1, late: 0 }, boardAbove: 2 });
   const rows = section(report, 'covenants').tables[0].rows;
-  assert.deepEqual(rows.map((row) => [row.measured, row.limit, row.room]), [['2,1x', '≤ 2,5x', '0,4x'], ['1,8x', '≥ 2x', '0,2x fora'], ['Só entrega', 'Não se aplica', 'Não se aplica']]);
+  assert.deepEqual(rows.map((row) => [row.measured, row.limit, row.room]), [['2,1x', '≤ 2,5x', '0,4x'], ['1,8x', '≥ 2x', '0,2x fora'], ['Só entrega', 'Não se aplica', 'Não se aplica'], ['Nunca medido', '≤ 2,5x', 'Sem medição']]);
   assert.match(text(section(report, 'covenants')), /2 cláusulas estão registradas no nível do grupo/);
   assert.match(report.attention[0].text, /Cobertura de juros está fora do limite: 1,8x, com limite ≥ 2x\. A exceção vale até 31\/12\/2026\./);
   assert.equal(report.headline.find((row) => row.section === 'covenants').value, '1 de 2');

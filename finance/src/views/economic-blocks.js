@@ -6,7 +6,7 @@ import { el, icon, textSpan } from '../core.js';
 import { tag, mutedText } from '../ui.js';
 import { readableText } from '../../../lib/finance/tool-labels.mjs';
 import { displayPeriod } from '../../../lib/finance/display-period.mjs';
-import { displayMoney, pluralText, readableDates } from '../../../lib/finance/display-text.mjs';
+import { displayMoney, pluralText, readableDates, wholeMoney } from '../../../lib/finance/display-text.mjs';
 
 export const BASIS = { observed: ['Observado', 'info'], declared: ['Declarado', 'neutral'], computed: ['Calculado', 'success'], simulated: ['Simulado', 'warning'], inferred: ['Inferido pelo modelo', 'neutral'] };
 export const basisTag = (basis) => { const [label, tone] = BASIS[basis] || BASIS.inferred; return tag(label, tone); };
@@ -19,9 +19,6 @@ function metricsBlock(block) {
     el('dd', {}, [textSpan(displayMoney(item.value)), item.hint ? el('small', { class: 'muted', text: ` ${sentence(item.hint)}` }) : null])
   ]));
 }
-
-// Na coluna estreita, o símbolo da moeda não se separa do número.
-const wholeMoney = (text) => text.replace(/(R\$|US\$|€|\b[A-Z]{3}) (?=[-\d])/g, '$1\u00a0');
 
 function tableBlock(block) {
   const columns = block.columns || [];

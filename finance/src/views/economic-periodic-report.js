@@ -5,6 +5,7 @@ import { button, emptyState, errorState, field, loading, menu, mutedText, tag, t
 import { economicEntitySelect, loadEntities } from './entities.js';
 import { renderBlock } from './economic-blocks.js';
 import { recordAttrs } from '../../../lib/finance/record-links.mjs';
+import { wholeMoney } from '../../../lib/finance/display-text.mjs';
 import { REPORT_MODELS, REPORT_SECTIONS, applyChoices, choicesFrom, modelOf, orderedSections, reportCsv, reportMarkdown, reportView } from '../../../lib/finance/executive-report-copy.mjs';
 
 const GROUP = 'grupo';
@@ -67,10 +68,17 @@ function sectionNode(ctx, section) {
 
 const TONES = { danger: ['alert', 'Fora do limite'], warning: ['clock', 'Prazo ou exceção'], info: ['info', 'Para acompanhar'] };
 
+/** Vale para tabela, frase e quadro: na tela estreita e no papel, "R$" fica junto do número. */
+function keepMoney(node) {
+  const texts = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) { const item = texts.currentNode, text = wholeMoney(item.data); if (text !== item.data) item.data = text; }
+  return node;
+}
+
 /** O documento. Recebe só o que foi escolhido; quem chama guarda o relatório inteiro. */
 function paper(ctx, report, { sections, note }) {
   const view = reportView(report, sections);
-  return el('article', { class: 'rep-paper', 'data-testid': 'periodic-report', 'aria-label': `Relatório executivo, ${report.scope_label}` }, [
+  return keepMoney(el('article', { class: 'rep-paper', 'data-testid': 'periodic-report', 'aria-label': `Relatório executivo, ${report.scope_label}` }, [
     el('header', { class: 'rep-cover' }, [
       el('p', { class: 'rep-org', text: ctx.organization.legal_name ?? ctx.organization.name ?? '' }),
       el('h2', { text: report.scope_label }),
@@ -86,7 +94,7 @@ function paper(ctx, report, { sections, note }) {
     ...view.sections.map((section) => sectionNode(ctx, section)),
     view.sections.length ? null : emptyState({ title: 'Nenhuma seção escolhida', iconName: 'file', text: 'Marque ao menos uma seção ou escolha um modelo.' }),
     el('footer', { class: 'rep-method' }, [el('h3', { text: report.method.heading }), el('ul', { role: 'list' }, report.method.list.map((text) => el('li', { text }))), soft('Apoio à decisão. O relatório não recomenda operação nem instituição e não executa nada.')])
-  ].filter(Boolean));
+  ].filter(Boolean)));
 }
 
 export async function economicReportPage(ctx) {
