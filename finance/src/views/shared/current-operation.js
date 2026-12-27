@@ -28,6 +28,8 @@ const readOperations = (ctx, rfq) => once(operations, rfq, async () => {
   const flows = new Map((result.debt_schedule?.items ?? []).filter((item) => item.status === 'available').map((item) => [item.facility_id, item.cashflows ?? []]));
   return { contractId, rows: operationRows({ facilities: result.facilities ?? [], balances: result.balances ?? [] }).map((row) => ({ ...row, next: flows.get(row.id)?.[0] ?? null })) };
 });
+/** Operações ativas do contrato que a solicitação quer renovar. Sem contrato de origem, lista vazia. */
+export const originOperations = (ctx, rfq) => readOperations(ctx, rfq).then(({ contractId, rows }) => (contractId ? ofContract(rows, contractId).filter((row) => row.active) : []));
 const ofContract = (rows, id) => rows.filter((row) => row.facility.contract_id === id);
 
 const value = (main, note = null) => el('span', { class: 'current-operation-value' }, [el('strong', { text: main }), note ? mutedText(note, 'span') : null].filter(Boolean));

@@ -434,6 +434,8 @@ assert.equal(applyUserWeights('credit', proposals, { interest_rate_month: 'muito
   for (const alternative of [{ index: 'cdi' }, { index: null }]) {
     const mixed = [list[0], { id: 'other', terms: { ...base, ...alternative } }];
     assert.equal(buildComparison('credit', mixed).rows.find(row => row.key === 'interest_rate_month').context_reasons.length > 0, true);
+    // Indexador diferente é base incompatível; indexador ausente é base não informada. Os dois ficam fora da pontuação.
+    assert.equal(buildComparison('credit', mixed).rows.find(row => row.key === 'interest_rate_month').context_unknown, alternative.index === null);
     const weighted = applyUserWeights('credit', mixed, { interest_rate_month: 100 });
     assert.equal(weighted.applied, false);
     assert.equal(weighted.excluded_criteria[0].key, 'interest_rate_month');
@@ -444,6 +446,10 @@ assert.equal(applyUserWeights('credit', proposals, { interest_rate_month: 'muito
   assert.equal(mixed.estimates.usd.estimate, false);
   assert.equal(mixed.rows.find(row => row.key === 'offered_amount').highlights.length, 0);
   assert.equal(applyUserWeights('credit', currencies, { term_months: 100 }).applied, false);
+  // Uma proposta só, sem indexador: não há outra base com que ser incompatível.
+  const alone = buildComparison('credit', [{ id: 'alone', terms: { ...base, index: null, grace_months: null } }]);
+  for (const key of ['interest_rate_month', 'declared_total_cost']) assert.equal(alone.rows.find(row => row.key === key).context_unknown, true);
+  assert.doesNotMatch(alone.rows.flatMap(row => row.context_reasons).join(' '), /distint|incompat|diferente/i);
   const premises = buildComparison('credit', [list[0], { id: 'other', terms: { ...base, offered_amount: 2000, declared_total_cost: 2500 } }]);
   assert.equal(premises.rows.find(row => row.key === 'declared_total_cost').context_reasons.length > 0, true);
   // Representações numéricas equivalentes não criam incompatibilidade.

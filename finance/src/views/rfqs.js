@@ -276,7 +276,7 @@ async function loadRefinancing(ctx, facilityId, desired) {
     const contract = refinancingContract(facility, ctx.data.contracts);
     // Só contrato já em renegociação pode ter processo aberto. Sem leitura, o servidor confere de novo ao criar.
     const inCourse = contract?.status === 'renewing' ? await ctx.api(`contract-negotiations?contract_id=${encodeURIComponent(contract.id)}`).then((out) => negotiationInCourse(out.processes), () => null) : null;
-    return { ...refinancingPrefill({ facility, outstanding: snapshot?.outstanding_amount ?? null, asOf: snapshot?.as_of ?? null, desired }), contract, inCourse };
+    return { ...refinancingPrefill({ facility, outstanding: snapshot?.outstanding_amount ?? null, asOf: snapshot?.as_of ?? null, desired }), contract, inCourse, foreign: snapshot?.outstanding_amount && facility.currency !== 'BRL' ? facility.currency : null };
   } catch { return null; }
 }
 
@@ -710,7 +710,7 @@ export async function newRfq(ctx) {
       if (input) { input.value = String(value); input.dispatchEvent(new Event('field:sync')); }
     }
     const { contract, inCourse, internal } = refinance;
-    const amount = { desired: 'O valor é o da simulação; ', outstanding_snapshot: 'O valor é o último saldo registrado; ' }[internal.amount_source] ?? 'Informe o valor desejado; ';
+    const amount = { desired: 'O valor é o da simulação; ', outstanding_snapshot: 'O valor é o último saldo registrado; ' }[internal.amount_source] ?? (refinance.foreign ? `O saldo registrado está em ${refinance.foreign}: informe o valor desejado em reais; ` : 'Informe o valor desejado; ');
     root.append(el('p', { class: 'callout callout-info', dataset: { refinanceFacility: internal.facility_id } }, [icon('info'), textSpan(`Pré-preenchido a partir da operação “${internal.name}” do portfólio. As instituições convidadas não veem o nome da operação nem a instituição atual. ${amount}prazo, carência e garantias ficam para você definir. ${contract
       ? 'A solicitação fica ligada ao contrato desta operação, que aparece ao lado das propostas na comparação.' : 'Sem contrato de crédito vigente registrado, a solicitação não guarda a ligação com a operação.'}`)]));
     if (inCourse) root.append(inCourseNote(ctx, inCourse));

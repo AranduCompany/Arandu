@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { proposalCashflow, proposalCashflowProblem, proposalCashflowText, proposalTermsText } from '../../../lib/finance/proposal-cashflow.mjs';
+import { proposalCashflow, proposalCashflowMissing, proposalCashflowProblem, proposalCashflowText, proposalCompletionText, proposalDataRequest, proposalTermsText } from '../../../lib/finance/proposal-cashflow.mjs';
 import { buildAmortizationSchedule } from '../../../lib/finance/amortization.mjs';
 import { simulateIndexedCredit } from '../../../lib/finance/indexed-credit.mjs';
 import { simulateIpcaCredit } from '../../../lib/finance/ipca-indexed-credit.mjs';
@@ -143,4 +143,22 @@ test('IPCA: sem o acumulado não há conta; negativo é recusado porque a propos
   const free = at('4.43', { ...IPCA, index_spread: 0, amortization: 'price' });
   assert.equal(interestOf(free), 0n);
   assert.equal(proposalCashflowProblem({ ...IPCA, index_spread: 101 }).reason, 'terms_missing');
+});
+
+test('o que falta vira pedido: à própria instituição antes do envio, e a todas sem dizer qual proposta está incompleta', () => {
+  const { index: _index, grace_months: _grace, ...partial } = PRE;
+  const missing = proposalCashflowMissing(partial);
+  assert.deepEqual(missing.map((item) => item.field), ['index', 'grace_months']);
+  assert.equal(proposalCompletionText(missing), 'Sem indexador e carência, a empresa não consegue calcular as parcelas desta proposta. Se não há carência, informe 0.');
+  // O formulário envia texto; carência "0" é resposta. Juros acima do IPCA são o campo de spread.
+  assert.deepEqual(proposalCashflowMissing({ ...PRE, offered_amount: '6000000', term_months: '24', grace_months: '0' }), []);
+  assert.deepEqual(proposalCashflowMissing({ ...PRE, index: 'ipca' }).map((item) => item.field), ['index_spread']);
+  // Recusa que não se resolve preenchendo não vira pedido.
+  for (const terms of [{ ...PRE, index: 'selic' }, { ...partial, amortization: 'customizada' }]) assert.deepEqual(proposalCashflowMissing(terms), []);
+
+  const text = proposalDataRequest([{ provider_name: 'Banco Atlas', terms: partial }, { provider_name: 'Orbe', terms: { ...CDI, index_spread: null } }, { terms: PRE }]);
+  assert.equal(text, 'Para calcularmos as parcelas, confira se a sua proposta informa: indexador, carência e spread sobre o CDI. Se não há carência, informe 0. Se faltar algum dado, envie uma nova versão da proposta.');
+  assert.doesNotMatch(text, /Atlas|Orbe|\b[23]\b/);
+  assert.equal(proposalDataRequest([{ terms: PRE }]), null);
+  assert.equal(proposalDataRequest([]), null);
 });

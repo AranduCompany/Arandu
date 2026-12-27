@@ -6,6 +6,7 @@ import { button, avatar, emptyState, errorState, loading, toast, tag, onSubmit, 
 import { memberName } from './people.js';
 import { revisionDiff } from './terms.js';
 import { COMMENT_ROLES } from './tasks.js';
+import { showQuestion } from './ask-institutions.js';
 
 export function revisionTimeline(ctx, rfq) {
   const box = el('div', { class: 'revisions', 'aria-live': 'polite' }, loading('Carregando revisões…'));
@@ -64,7 +65,8 @@ function commentBody(text, names) {
   return body;
 }
 
-export function collaboration(ctx, rfq, { provider = false } = {}) {
+/** `asked`: pergunta já escrita às instituições, para a pessoa conferir e publicar. */
+export function collaboration(ctx, rfq, { provider = false, asked = null, onPublished = null } = {}) {
   const section = el('section', { class: 'collab', id: 'comentarios', 'aria-label': 'Comentários' });
   const thread = el('div', { class: 'thread', 'aria-live': 'polite' }, loading('Carregando comentários…'));
   const members = ctx.members || [];
@@ -73,12 +75,13 @@ export function collaboration(ctx, rfq, { provider = false } = {}) {
   // análise; leitor lê. Sem isso o leitor via um formulário que o banco recusa.
   const canComment = provider || COMMENT_ROLES.includes(ctx.viewer?.role);
 
-  const composer = (parent = null) => {
+  const composer = (parent = null, question = null) => {
     const form = el('form', { class: `composer${parent ? ' composer-reply' : ''}`, novalidate: true });
     const text = el('textarea', { name: 'body', rows: parent ? '2' : '3', maxlength: '4000', 'aria-label': parent ? 'Resposta' : 'Comentário',
       placeholder: provider ? 'Escreva uma pergunta ou esclarecimento para a empresa…' : 'Escreva um comentário. Use @ para mencionar alguém da sua empresa.' });
     const mentionIds = new Set();
-    let visibility = parent ? parent.visibility : (provider ? 'provider_visible' : 'internal');
+    let visibility = parent ? parent.visibility : (provider || question ? 'provider_visible' : 'internal');
+    if (question) text.value = question;
     const help = el('p', { class: 'composer-help' });
     const setHelp = () => {
       help.replaceChildren(visibilityBadge(visibility, { provider }), textSpan(visibility === 'internal'
@@ -169,6 +172,7 @@ export function collaboration(ctx, rfq, { provider = false } = {}) {
         clientId.value = uid();
         text.value = '';
         mentionIds.clear();
+        onPublished?.();
         toast(mentions.length ? `Comentário publicado. ${mentions.length === 1 ? 'A pessoa mencionada foi avisada.' : 'As pessoas mencionadas foram avisadas.'}` : 'Comentário publicado.');
         await refresh();
       } catch (failure) {
@@ -231,9 +235,11 @@ export function collaboration(ctx, rfq, { provider = false } = {}) {
       thread.replaceChildren(errorState({ title: 'Comentários indisponíveis', error, onRetry: refresh }));
     }
   }
-  section.append(thread, canComment ? composer() : el('p', { class: 'callout callout-info compact', id: 'comment-readonly' }, [icon('lock', { size: 14 }),
+  section.append(thread, canComment ? composer(null, provider ? null : asked) : el('p', { class: 'callout callout-info compact', id: 'comment-readonly' }, [icon('lock', { size: 14 }),
     textSpan('Seu papel lê os comentários deste processo. Comentar e mencionar fica com análise, gestão financeira e administração.')]));
-  refresh();
+  const read = refresh();
+  // Pergunta pronta: a pessoa chega direto nela, depois que a conversa ocupou o seu lugar na tela.
+  if (asked && canComment && !provider) read.then(() => showQuestion(section.querySelector('.composer:not(.composer-reply) textarea')));
   return section;
 }
 

@@ -43,10 +43,11 @@ export function refinancingPrefill({ facility, outstanding = null, asOf = null, 
   if (desired.term_months) demand.term_months = desired.term_months;
   const maturity = facility.maturity_on ? String(facility.maturity_on).slice(0, 10) : null;
   const lines = [`Refinanciamento de ${kind} existente${maturity ? ` com vencimento final em ${maturity.split('-').reverse().join('/')}` : ''}.`];
-  // O texto é lido por quem oferta: não conta que o valor veio de uma simulação nem o que mais foi testado.
-  if (own) lines.push(`Valor${desired.term_months ? ' e prazo' : ''} de referência definido${desired.term_months ? 's' : ''} pela empresa. Revise antes de enviar.`);
-  else if (known && brl) lines.push(`Valor de referência: saldo devedor registrado pela empresa${asOf ? ` em ${String(asOf).slice(0, 10).split('-').reverse().join('/')}` : ''}. Revise antes de enviar.`);
-  else if (known) lines.push(`Saldo registrado em ${facility.currency}; informe o valor desejado em reais.`);
+  // O texto é lido por quem oferta: não conta que o valor veio de uma simulação nem o que mais foi testado, e não traz
+  // instrução para a empresa. O que a pessoa precisa revisar fica no aviso da tela.
+  if (own) lines.push(`Valor${desired.term_months ? ' e prazo' : ''} de referência definido${desired.term_months ? 's' : ''} pela empresa.`);
+  else if (known && brl) lines.push(`Valor de referência: saldo devedor registrado pela empresa${asOf ? ` em ${String(asOf).slice(0, 10).split('-').reverse().join('/')}` : ''}.`);
+  else if (known) lines.push(`Operação contratada em ${facility.currency}.`);
   return {
     product: 'credit',
     title: `Refinanciamento — ${kind}`.slice(0, 200),
@@ -54,4 +55,16 @@ export function refinancingPrefill({ facility, outstanding = null, asOf = null, 
     demand,
     internal: { facility_id: facility.id, name: facility.name || '', maturity_on: maturity, amount_source: own ? 'desired' : known && brl ? 'outstanding_snapshot' : null }
   };
+}
+
+const AUTOMATIC = /^Renovação: /;
+
+/** Valores da operação para este rascunho, ou nulo quando não há uma operação só, com saldo em reais. */
+export function draftFill(rfq, rows) {
+  if (rfq.status !== 'draft' || rfq.product !== 'credit' || rows.length !== 1) return null;
+  const [{ facility, outstanding, last }] = rows;
+  const fill = refinancingPrefill({ facility, outstanding, asOf: last?.as_of ?? null });
+  if (fill.demand.amount === undefined) return null;
+  // O título automático leva o nome do contrato, que pode citar a instituição atual. O que a pessoa escreveu não muda.
+  return { title: AUTOMATIC.test(rfq.title ?? '') && Number(rfq.revision ?? 1) === 1 ? fill.title : null, description: fill.description, demand: fill.demand };
 }

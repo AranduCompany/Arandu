@@ -17,6 +17,8 @@ assert.equal(brl.internal.amount_source, 'outstanding_snapshot');
 const usd = refinancingPrefill({ facility: { ...facility, currency: 'USD' }, outstanding: 500000 });
 assert.equal(usd.demand.amount, undefined, 'moeda estrangeira não vira reais');
 assert.match(usd.description, /USD/);
+// Quem oferta lê a descrição: o que a empresa precisa revisar ou informar fica no aviso da tela dela.
+for (const text of [brl.description, usd.description]) assert.doesNotMatch(text, /revise|informe/i);
 
 const unknown = refinancingPrefill({ facility: { ...facility, maturity_on: null, kind: 'weird' }, outstanding: null });
 assert.equal(unknown.demand.amount, undefined);
@@ -29,7 +31,7 @@ const desired = desiredFromQuery(new URLSearchParams('valor=2000000.40&prazo=36'
 assert.deepEqual(desired, { amount: 2000000, term_months: 36 });
 const chosen = refinancingPrefill({ facility, outstanding: '2500000', asOf: '2026-11-01', desired });
 assert.deepEqual([chosen.demand.amount, chosen.demand.term_months, chosen.internal.amount_source], [2000000, 36, 'desired']);
-assert.doesNotMatch(chosen.description, /simula|alternativa|amortiz|saldo devedor/i);
+assert.doesNotMatch(chosen.description, /simula|alternativa|amortiz|saldo devedor|revise/i);
 assert.deepEqual(desiredFromQuery(new URLSearchParams('valor=-5&prazo=1.5')), {});
 assert.deepEqual(desiredFromQuery(new URLSearchParams('')), {});
 assert.equal(refinancingPrefill({ facility: { ...facility, currency: 'USD' }, outstanding: 500000, desired }).demand.amount, undefined, 'o campo é em reais');

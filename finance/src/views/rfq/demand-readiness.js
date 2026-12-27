@@ -17,9 +17,10 @@ export function readinessSummary(readiness, product) {
   const items = [
     ...(readiness.missing_fields || []).map((key) => ({ key, kind: 'missing', text: `${label(key)}: não informado` })),
     ...(readiness.validation_errors || []).map((error) => {
-      const key = typeof error === 'object' ? error.field || error.key || null : null;
+      // O servidor manda a frase com o rótulo do campo na frente: sem ligar os dois, cada campo contaria duas vezes.
+      const key = typeof error === 'object' ? error.field || error.key || null : fields.find((f) => String(error).startsWith(`${f.label}: `))?.key ?? null;
       const message = typeof error === 'object' ? error.message || error.error || 'valor inválido' : String(error);
-      return { key, kind: 'invalid', text: key ? `${label(key)}: ${message}` : message };
+      return { key, kind: 'invalid', text: key && typeof error === 'object' ? `${label(key)}: ${message}` : message };
     })
   ];
   // missing_fields também aparece em validation_errors quando obrigatório: mostra uma vez por campo.

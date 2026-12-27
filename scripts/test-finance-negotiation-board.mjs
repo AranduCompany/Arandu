@@ -86,7 +86,16 @@ console.log('negotiation-board: ok');
   assert.equal(negotiationNextStep(all, t).text, 'Todas responderam: encerrar a coleta e avaliar');
   assert.equal(negotiationNextStep({ ...all, proposals: [{ provider_id: 'a', rfq_revision: 1 }] }, t).text, 'Aguardando nova versão de 1 instituição');
   assert.equal(negotiationNextStep({ ...base, invites: [], invites_count: 0 }, t).text, 'Convidar instituições');
-  assert.equal(negotiationNextStep({ status: 'draft', invites: [] }, t).text, 'Convidar instituições e abrir');
+  assert.equal(negotiationNextStep({ status: 'draft', invites: [] }, t).text, 'Convidar instituições e abrir', 'demanda que não foi lida não é demanda vazia');
+  // Rascunho de renovação nasce sem demanda: completar vem antes de convidar, porque é o que a instituição lê.
+  assert.deepEqual(negotiationNextStep({ status: 'draft', product: 'credit', invites: [], demand: { purpose: 'refinanciamento' } }, t),
+    { actor: 'company', text: 'Completar a demanda', detail: 'Falta informar valor desejado e prazo desejado. É o que as instituições convidadas leem para propor.' });
+  assert.equal(negotiationNextStep({ status: 'draft', product: 'credit', invites: [], demand: { amount: '1', purpose: 'outro', term_months: 12 } }, t).text, 'Convidar instituições e abrir');
+  // Convites fechados sem proposta: não há quem esperar, e isso não é "todas responderam".
+  const shut = { ...base, invites: [{ provider_id: 'a', status: 'expired' }, { provider_id: 'b', status: 'declined' }], proposals: [] };
+  assert.deepEqual([negotiationNextStep(shut, t).actor, negotiationNextStep(shut, t).text], ['company', 'Convidar outras instituições']);
+  const some = negotiationNextStep({ ...shut, proposals: [{ provider_id: 'a', rfq_revision: base.revision }] }, t);
+  assert.deepEqual([some.text, some.detail], ['Ninguém mais a esperar: encerrar a coleta e avaliar', '1 de 2 respondeu. Os outros convites fecharam sem proposta.']);
   assert.equal(negotiationNextStep({ ...base, pending_approval: true }, t).actor, 'approver');
   assert.equal(negotiationNextStep({ status: 'comparing', proposals: [] }, t).text, 'Sem proposta pelo portal: conferir propostas externas ou reabrir');
   assert.equal(negotiationNextStep({ status: 'cancelled' }, t).actor, 'none');

@@ -174,7 +174,7 @@ export function comparisonMatrix(rfq, proposals, { currentRevision = rfq.revisio
       for (const row of rows) {
         const field = byKey[row.key];
         const label = el('th', { scope: 'row', class: 'matrix-label' }, [textSpan(field.type === 'money' ? row.label.replace('(R$)', '(moeda da coluna)') : row.label), definitionTip(row.key),
-          row.context_reasons.length ? el('span', { class: 'matrix-meta', text: 'Bases incompatíveis' }) : null]);
+          row.context_reasons.length ? el('span', { class: 'matrix-meta', text: row.context_unknown ? 'Base não informada' : 'Bases incompatíveis' }) : null]);
         const tr = el('tr', { 'data-condition': row.key }, label);
         data.columns.forEach((column, index) => {
           const best = !historical.size && row.highlights.includes(column.id);

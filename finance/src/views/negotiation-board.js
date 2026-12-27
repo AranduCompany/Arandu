@@ -6,6 +6,9 @@ import { el, icon, todayIso, textSpan, textStrong } from '../core.js';
 import { card, pill, tag, loading, mutedText } from '../ui.js';
 import { PRODUCTS } from '../../../lib/finance/product-fields.mjs';
 import { negotiationBoard } from '../../../lib/finance/negotiation-board.mjs';
+import { proposalDataRequest } from '../../../lib/finance/proposal-cashflow.mjs';
+import { COMMENT_ROLES } from './shared/tasks.js';
+import { askHref } from './shared/ask-institutions.js';
 
 const BALL_TONE = { institution: ['info', 'send'], company: ['warning', 'clock'], none: ['neutral', 'check'] };
 
@@ -98,10 +101,12 @@ export function readinessSection(ctx, rfq) {
   loadExternals(ctx, rfq).then((ext) => {
     const { readiness, summary } = negotiationBoard({ rfq, invites: rfq.invites || [], proposals: rfq.proposals || [], externals: ext.rows, fields: PRODUCTS[rfq.product]?.proposalFields || [], today: todayIso() });
     const title = el('strong', { id: 'readiness-title', text: 'Antes de comparar' });
+    const ask = rfq.product === 'credit' && ['open', 'collecting'].includes(rfq.status) && COMMENT_ROLES.includes(ctx.viewer?.role) && proposalDataRequest(rfq.proposals || []);
     if (!readiness.length && !ext.problem) { box.replaceChildren(icon('info', { size: 14 }), el('span', {}, [title, ` · ${summary.inComparison} ${summary.inComparison === 1 ? 'resposta entra' : 'respostas entram'} na comparação, sem pendência de conferência, revisão ou condição comparável.`])); return; }
     box.replaceChildren(el('div', {}, [title, el('p', { class: 'small', text: 'O que fica fora da comparação e o que falta nas respostas que entram. A comparação é factual; a decisão é da empresa.' }),
       externalNote(ext),
-      el('ul', { class: 'plain-list small' }, readiness.map((item) => el('li', {}, [item.text, ' ', el('a', { href: '#propostas', onclick: (event) => { event.preventDefault(); openInTab('propostas', item.href.slice(1)); } }, 'Ver')])))].filter(Boolean)));
+      el('ul', { class: 'plain-list small' }, readiness.map((item) => el('li', {}, [item.text, ' ', el('a', { href: '#propostas', onclick: (event) => { event.preventDefault(); openInTab('propostas', item.href.slice(1)); } }, 'Ver')]))),
+      ask ? el('p', { class: 'small' }, [textSpan('Sem alguns desses dados as parcelas não são calculadas. '), el('a', { href: ctx.href(askHref(rfq.id)), text: 'Pedir às instituições o que falta' })]) : null].filter(Boolean)));
   });
   return box;
 }

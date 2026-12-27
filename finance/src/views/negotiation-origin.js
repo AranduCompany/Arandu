@@ -26,7 +26,7 @@ export function incumbentOnboarding(ctx, rfq, origin) {
     mutedText(INCUMBENT_TEXT[state.kind] + (state.kind === 'invited' && state.expiresAt ? ` O convite vale até ${formatDate(state.expiresAt)}.` : '') + (state.proposal ? ' Já há proposta enviada por ela.' : ''))
   ]);
   if (state.canInvite) {
-    box.append(button(state.kind === 'closed' ? `Convidar ${name} de novo` : `Convidar ${name} para o portal`, { size: 'sm', variant: 'secondary', iconName: 'send', onClick: async (event) => {
+    box.append(button(`Convidar ${name} para o portal`, { size: 'sm', variant: 'secondary', iconName: 'send', onClick: async (event) => {
       const target = event.currentTarget;
       if (target.disabled) return;
       target.disabled = true;

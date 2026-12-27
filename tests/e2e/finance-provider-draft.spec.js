@@ -176,6 +176,31 @@ test('envio da proposta: obrigatórios validados, valor por extenso, resumo ante
   await expect(page.locator('#versao-1')).toBeVisible();
 });
 
+test('envio com dado que falta para as parcelas: o aviso diz qual, leva ao campo e some depois de preenchido', async ({ page }) => {
+  const server = await sendServer(page);
+  await page.goto(`/provider/proposal.html?proposal=${PROPOSAL}`);
+  const form = page.locator('#proposal-form'), send = form.getByRole('button', { name: 'Revisar e enviar proposta' });
+  for (const [label, value] of [['Produto ofertado', 'Giro safra'], ['Valor ofertado (R$)', '5000000'], ['Taxa (% a.m.)', '1.29'], ['Prazo (meses)', '12']]) await form.getByLabel(label).fill(value);
+  await send.click();
+  const confirm = page.getByRole('dialog', { name: 'Enviar proposta?' });
+  await expect(confirm).toContainText('Sem indexador, sistema de amortização e carência, a empresa não consegue calcular as parcelas desta proposta. Se não há carência, informe 0.');
+  // O aviso não impede o envio.
+  await expect(confirm.getByRole('button', { name: 'Enviar proposta' })).toBeEnabled();
+  await confirm.getByRole('button', { name: 'Completar agora' }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(form.getByLabel('Indexador', { exact: true })).toBeFocused();
+  expect(server.posts).toHaveLength(0);
+  await form.getByLabel('Indexador', { exact: true }).selectOption('pre');
+  await form.getByLabel('Amortização').selectOption('price');
+  await form.getByLabel('Carência (meses)').fill('0');
+  await send.click();
+  await expect(confirm).toContainText('R$ 5.000.000');
+  await expect(confirm.getByRole('button', { name: 'Completar agora' })).toHaveCount(0);
+  await confirm.getByRole('button', { name: 'Enviar proposta' }).click();
+  await expect.poll(() => server.posts.length).toBe(1);
+  expect(server.posts[0].terms).toMatchObject({ index: 'pre', amortization: 'price', grace_months: '0' });
+});
+
 test('envio recusado pelo servidor: nada aparece como enviado, botão volta e o motivo é dito', async ({ page }) => {
   const server = await sendServer(page, { fail: { status: 409, code: 'rfq_not_collecting', error: 'A coleta desta solicitação foi encerrada. A proposta não foi enviada.' } });
   await page.goto(`/provider/proposal.html?proposal=${PROPOSAL}`);
