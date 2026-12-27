@@ -17,7 +17,7 @@ const SVG = 'http://www.w3.org/2000/svg';
 const ONE = Object.freeze({ entity: 'Entidade', institution: 'Instituição', indexer: 'Indexador', currency: 'Câmbio', covenant: 'Covenant', guarantee: 'Garantia', operation: 'Operação' });
 const share = (bps) => `${(bps / 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 const list = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} e ${names.at(-1)}`);
-const balance = (row) => (row.balance_state === 'conflict' ? 'Saldos em conflito' : moneyIn(row.outstanding, row.currency) ?? 'Sem saldo');
+const balance = (row) => (row.balance_state === 'conflict' ? 'Saldos em conflito' : moneyIn(row.outstanding, row.currency) ?? (row.balance_state === 'not_started' ? 'Ainda não começou' : 'Sem saldo'));
 
 export function dependencyMapPanel(ctx, data, { situation, onEntity, scope }) {
   const map = dependencyMap(data);

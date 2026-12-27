@@ -243,6 +243,12 @@ perda de instituição, no estresse (sem sentir o choque no CDI) e na quitação
 caixa, com as mesmas parcelas do plano. A soma precisa ser igual ao total conhecido do mês; se não for, o mês não é mostrado. Vencer
 no mês do menor saldo não prova que a operação causou o aperto.
 
+Operação que começa depois do corte e ainda não tem saldo (`lib/finance/operation-start.mjs`) não é lacuna: nem o crédito nem as
+parcelas entram na conta, e ela vem em `coverage.not_started` com a data. Se o contrato dela nasceu de uma proposta escolhida, essa
+proposta continua disponível em `funding`, marcada como contratada, para ver o caixa com o crédito na data do contrato. Quando
+a operação ganha o primeiro saldo, a proposta sai de `funding`: a dívida seria contada duas vezes. Depois da data de início, a falta
+de saldo volta a ser lacuna.
+
 As propostas em `funding` saem de `proposal-cashflow-v1` (`lib/finance/proposal-cashflow.mjs`): prefixadas, em CDI ou em IPCA, pelos
 motores da carteira, com o índice de hoje mantido até o fim. Em IPCA o índice é o acumulado observado em 12 meses, o mesmo do canal
 das operações, e a dívida é corrigida todo mês. A proposta não declara a defasagem nem a regra para inflação negativa: com índice

@@ -1,5 +1,5 @@
 // Painel da operação na Carteira: tudo o que está registrado sobre ela e o que dá para fazer, sem sair da lista.
-import { el, formatDate, plural, textSpan, enumLabel, relativeDays, daysUntil } from '../core.js';
+import { el, formatDate, plural, textSpan, enumLabel, relativeDays, daysUntil, todayIso } from '../core.js';
 import { button, confirmDialog, drawer, linkButton, mutedText, tag, toast, toastError } from '../ui.js';
 import { FACILITY_KINDS, GUARANTEE_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { SCHEDULE_COVERAGE } from '../../../lib/finance/schedule-import-fields.mjs';
@@ -27,7 +27,7 @@ export function openPortfolioOperation(ctx, options) {
 /** Painel de registro, aberto de qualquer tela: lê a carteira e mostra a mesma operação, com as mesmas ações. */
 export async function readRecord(ctx, { id }, panel) {
   const [entities, result] = await Promise.all([loadEntities(ctx), ctx.api(`portfolio?organization_id=${ctx.orgId}&horizon_months=12`)]);
-  const row = operationRows({ facilities: result.facilities, balances: result.balances, windows: result.views.refinancing_windows, reviewDue: result.views.review_due }).find((item) => item.id === id);
+  const row = operationRows({ facilities: result.facilities, balances: result.balances, windows: result.views.refinancing_windows, reviewDue: result.views.review_due, today: todayIso() }).find((item) => item.id === id);
   if (!row) throw Object.assign(new Error('Operação não encontrada.'), { code: 'record_not_found' });
   const run = (fn) => () => import('./portfolio-forms.js').then(fn).catch(toastError);
   return operationView(ctx, { row, entities, result, manage: ctx.can('edit_profile'), run, close: panel.close, onSaved: panel.saved });
@@ -56,13 +56,13 @@ function operationView(ctx, { row, entities, result, manage, run, close, onSaved
   const balance = manage ? button('Registrar saldo', { variant: row.no_balance ? 'primary' : 'secondary', onClick: form((m) => m.balanceForm(ctx, facility)) }) : null;
   const verify = manage ? button('Confirmar dado', { variant: row.review && !row.no_balance ? 'primary' : 'secondary', onClick: confirm }) : null;
   const edit = manage ? button('Editar', { onClick: form((m) => m.facilityForm(ctx, entities, facility, null, { guarantees })) }) : null;
-  const status = [row.no_balance ? tag('Sem saldo registrado', 'warning') : null, row.review ? tag('Dado a confirmar', 'warning') : null, row.maturing ? tag(`Vence ${relativeDays(facility.maturity_on)}`, days <= 90 ? 'warning' : 'neutral') : null].filter(Boolean);
+  const status = [row.begins ? tag(`Começa em ${formatDate(row.begins)}`, 'neutral') : null, row.no_balance ? tag('Sem saldo registrado', 'warning') : null, row.review ? tag('Dado a confirmar', 'warning') : null, row.maturing ? tag(`Vence ${relativeDays(facility.maturity_on)}`, days <= 90 ? 'warning' : 'neutral') : null].filter(Boolean);
   return {
     title: facility.name, subtitle: [facility.provider_name, FACILITY_KINDS[facility.kind]].filter(Boolean).join(' · '),
     status: status.length ? el('div', { class: 'context-status' }, status) : null,
     sections: [
       { title: 'Registro', body: [definitionList([
-        ['Saldo devedor', row.outstanding === null ? 'Sem saldo registrado' : `${money(row.outstanding)} em ${formatDate(last.as_of)}`],
+        ['Saldo devedor', row.outstanding === null ? row.begins ? 'Registre quando o valor for liberado' : 'Sem saldo registrado' : `${money(row.outstanding)} em ${formatDate(last.as_of)}`],
         row.used !== null ? ['Uso do limite', `${money(row.used)} em ${formatDate(last.as_of)}`] : null,
         facility.approved_limit !== null && facility.approved_limit !== undefined ? ['Limite aprovado', money(facility.approved_limit)] : null,
         facility.principal_amount !== null && facility.principal_amount !== undefined ? ['Principal contratado', money(facility.principal_amount)] : null,
@@ -77,7 +77,7 @@ function operationView(ctx, { row, entities, result, manage, run, close, onSaved
         button('Relações', { size: 'sm', variant: 'ghost', onClick: () => drawer({ title: facility.name, body: graphContextCard(ctx, { type: 'facility', id: facility.id }) }) })
       ].filter(Boolean))] },
       row.active ? { title: 'Próximas parcelas de principal', body: [
-        payments.length ? list(payments.slice(0, PAYMENTS_SHOWN).map((item) => [formatDate(item.due_on), money(item.principal)])) : mutedText((schedule?.reasons ?? []).map((code) => SCHEDULE_COVERAGE[code]).filter(Boolean).join(' ') || 'Nenhuma parcela futura registrada.'),
+        payments.length ? list(payments.slice(0, PAYMENTS_SHOWN).map((item) => [formatDate(item.due_on), money(item.principal)])) : row.begins ? mutedText('As parcelas entram no calendário quando o saldo for registrado.') : mutedText((schedule?.reasons ?? []).map((code) => SCHEDULE_COVERAGE[code]).filter(Boolean).join(' ') || 'Nenhuma parcela futura registrada.'),
         payments.length > PAYMENTS_SHOWN ? mutedText(`Mais ${plural(payments.length - PAYMENTS_SHOWN, 'parcela', 'parcelas')} até ${formatDate(payments.at(-1).due_on)}.`) : null,
         manage ? el('div', { class: 'context-links' }, [button(payments.length ? 'Atualizar cronograma' : 'Registrar cronograma', { size: 'sm', variant: 'ghost', onClick: form((m) => m.scheduleForm(ctx, entities, result.facilities, facility)) })]) : null] } : null,
       paymentsSection(ctx, facility, { onSaved }),

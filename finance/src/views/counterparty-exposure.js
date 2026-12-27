@@ -27,19 +27,21 @@ export function relationText(relation, read, entity = null) {
   return parts.join(' · ');
 }
 
+const startsLaterText = (count) => (count ? plural(count, 'operação ainda não começou', 'operações ainda não começaram') : null);
+
 function institutionRow(ctx, row, currency, relation, read, entity) {
-  const share = row.share_bps ?? 0;
-  const meta = [plural(row.operations, 'operação', 'operações'), row.without_balance ? `${row.without_balance} sem saldo` : null, relationText(relation, read, entity)].filter(Boolean).join(' · ');
+  const share = row.share_bps ?? 0, later = Boolean(row.not_started) && row.not_started === row.operations;
+  const meta = [plural(row.operations, 'operação', 'operações'), row.without_balance ? `${row.without_balance} sem saldo` : null, later ? null : startsLaterText(row.not_started), relationText(relation, read, entity)].filter(Boolean).join(' · ');
   return el('li', { class: 'cpx-row', 'data-testid': 'counterparty' }, [
     el('div', { class: 'cpx-name' }, [row.provider_id ? recordLink(ctx, 'instituicao', row.provider_id, row.name) : el('strong', { text: row.name }), soft(meta),
       // O plano de caixa é de uma empresa e em reais: sem os dois, não há para onde levar.
-      row.provider_id && entity && currency === 'BRL' ? el('a', { class: 'cpx-next', href: ctx.href(`/finance/economic-impact.html?entidade=${encodeURIComponent(entity)}&cenario=liquidity&perda=${encodeURIComponent(row.provider_id)}`), 'aria-label': `Ver o caixa sem ${row.name}`, text: 'Ver o caixa sem ela' }) : null].filter(Boolean)),
-    el('div', { class: 'cpx-share' }, row.share_bps === null ? [soft('Sem saldo registrado')] : [el('strong', { text: percent(share) }), el('span', { class: 'share-bar', 'aria-hidden': 'true' }, el('span', { class: 'share-fill', style: `width:${Math.max(1, share / 100)}%` }))]),
+      row.provider_id && entity && currency === 'BRL' && !later ? el('a', { class: 'cpx-next', href: ctx.href(`/finance/economic-impact.html?entidade=${encodeURIComponent(entity)}&cenario=liquidity&perda=${encodeURIComponent(row.provider_id)}`), 'aria-label': `Ver o caixa sem ${row.name}`, text: 'Ver o caixa sem ela' }) : null].filter(Boolean)),
+    el('div', { class: 'cpx-share' }, row.share_bps === null ? [soft(later ? 'Ainda não começou' : 'Sem saldo registrado')] : [el('strong', { text: percent(share) }), el('span', { class: 'share-bar', 'aria-hidden': 'true' }, el('span', { class: 'share-fill', style: `width:${Math.max(1, share / 100)}%` }))]),
     cell('Saldo', row.outstanding === null ? '—' : moneyIn(row.outstanding, currency)),
     // Sem cronograma, "nada vence" não é uma leitura: a parcela só não foi registrada.
     cell('Vence em 12 meses', row.due_12m === null ? '—' : (row.unscheduled || row.undated) && !Number(row.due_12m) ? 'Não informado' : moneyIn(row.due_12m, currency),
       [row.undated ? `${moneyIn(row.undated, currency)} sem data` : null, row.unscheduled ? `${plural(row.unscheduled, 'operação', 'operações')} sem cronograma` : null].filter(Boolean).join(' · ') || null),
-    cell('Próxima parcela', row.next_due_on ? formatDate(row.next_due_on) : 'Sem data', row.next_due_note ? row.next_due_note : row.unscheduled && row.unscheduled === row.operations - row.without_balance ? 'vencimento final' : null)
+    cell('Próxima parcela', row.next_due_on ? formatDate(row.next_due_on) : 'Sem data', row.next_due_note ? row.next_due_note : row.unscheduled && row.unscheduled === row.operations - row.without_balance - (row.not_started ?? 0) ? 'vencimento final' : null)
   ]);
 }
 
@@ -54,7 +56,7 @@ function dueText(view) {
 // Contratos, garantias e covenants são da instituição, não da moeda: aparecem uma vez, na primeira moeda em que ela está.
 function currencyBlock(ctx, view, data, relations, entity) {
   const facts = [plural(view.institutions.length, 'instituição', 'instituições'), dueText(view),
-    view.without_balance ? `${plural(view.without_balance, 'operação sem saldo fica', 'operações sem saldo ficam')} fora da conta` : null].filter(Boolean);
+    view.without_balance ? `${plural(view.without_balance, 'operação sem saldo fica', 'operações sem saldo ficam')} fora da conta` : null, startsLaterText(view.not_started)].filter(Boolean);
   return el('section', { class: 'cpx-currency', 'data-currency': view.currency }, [
     el('div', { class: 'cpx-head' }, [el('h3', {}, [textSpan(`Dívida em ${view.currency}: `), el('strong', { text: view.outstanding === null ? 'sem saldo registrado' : moneyIn(view.outstanding, view.currency) })]), soft(facts.join(' · '))]),
     el('ul', { class: 'cpx-rows', role: 'list' }, view.institutions.map((row) => {

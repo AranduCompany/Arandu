@@ -25,7 +25,7 @@ export const readOrigin = (ctx, rfq) => once(origins, rfq, async () => {
 const readPortfolio = async (ctx) => {
   const result = await ctx.api(`portfolio?organization_id=${ctx.orgId}`);
   const schedules = new Map((result.debt_schedule?.items ?? []).map((item) => [item.facility_id, item]));
-  return operationRows({ facilities: result.facilities ?? [], balances: result.balances ?? [] }).map((row) => {
+  return operationRows({ facilities: result.facilities ?? [], balances: result.balances ?? [], today: todayIso() }).map((row) => {
     const schedule = schedules.get(row.id);
     return { ...row, next: schedule?.status === 'available' ? schedule.cashflows?.[0] ?? null : null, unscheduled: Boolean(schedule?.reasons?.includes('future_schedule_missing')) };
   });
@@ -81,7 +81,7 @@ export function contractCloseout(ctx, rfq, resulting, onState = null) {
     const closeOld = () => import('../contract-center/close-contract.js').then((m) => m.closeContract(ctx, old)).catch(toastError);
     const form = (run) => () => import('../portfolio-forms.js').then(run).catch(toastError);
     const schedule = (row) => form(async (forms) => forms.scheduleForm(ctx, await loadEntities(ctx), rows.map((item) => item.facility), row.facility));
-    const bare = live.filter((row) => row.outstanding === null && row.used === null), waiting = bare.filter((row) => row.facility.starts_on > todayIso()), unfunded = bare.filter((row) => !waiting.includes(row));
+    const bare = live.filter((row) => row.outstanding === null && row.used === null), waiting = bare.filter((row) => row.begins), unfunded = bare.filter((row) => !waiting.includes(row));
     const unscheduled = live.filter((row) => row.unscheduled && Number(row.outstanding) > 0 && !REVOLVING_KINDS.includes(row.facility.kind));
     const twice = open.some((row) => Number(row.outstanding) > 0) && live.some((row) => Number(row.outstanding) > 0);
     onState?.(!next.length ? { title: open.length ? 'Registre a operação nova na carteira' : 'Registre a operação na carteira', text: open.length ? 'Depois, encerre a anterior. Até lá, a carteira e o plano de caixa seguem com a dívida antiga.'

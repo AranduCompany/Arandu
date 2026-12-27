@@ -38,7 +38,7 @@ export function lossStudy(ctx, { load, asOf, horizon, loss = null }) {
     const key = institutionKey(row.name);
     const box = el('input', { type: 'checkbox', name: 'instituicao', value: row.name, checked: chosen.has(key) });
     box.addEventListener('change', () => { if (box.checked) chosen.set(key, row.name); else chosen.delete(key); sync(); });
-    const meta = [plural(row.operations, 'operação', 'operações'), row.share_bps === null ? null : `${percent(row.share_bps)} da dívida em reais`, row.without_balance ? `${row.without_balance} sem saldo` : null].filter(Boolean).join(' · ');
+    const meta = [plural(row.operations, 'operação', 'operações'), row.share_bps === null ? null : `${percent(row.share_bps)} da dívida em reais`, row.without_balance ? `${row.without_balance} sem saldo` : null, row.not_started ? plural(row.not_started, 'operação ainda não começou', 'operações ainda não começaram') : null].filter(Boolean).join(' · ');
     return el('label', { class: 'liq-offer' }, [box, el('span', { class: 'liq-offer-text' }, [
       el('span', { class: 'liq-offer-name' }, [el('strong', { text: row.name }), row.outstanding === null ? null : el('span', { class: 'num', text: brl(row.outstanding) })].filter(Boolean)), soft(meta)])]);
   }

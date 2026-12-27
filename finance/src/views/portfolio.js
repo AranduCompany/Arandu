@@ -3,7 +3,7 @@
 // Visão de procurement e relacionamento, não ledger: saldo e uso de limite são fotografias datadas registradas pela empresa
 // (com origem), e toda visão é por moeda; nada é somado entre moedas. Ausência de dado aparece como ausência. Nenhuma métrica
 // é nota, risco ou recomendação. A tela abre na posição e na lista de operações; o resto vem por aba, montado ao abrir.
-import { el, icon, formatDate, percent, plural, relativeDays, daysUntil, textSpan, textStrong } from '../core.js';
+import { el, icon, formatDate, percent, plural, relativeDays, daysUntil, textSpan, textStrong, todayIso } from '../core.js';
 import { button, card, linkButton, tag, tabs, menu, emptyState, errorState, loading, mutedText, toastError } from '../ui.js';
 import { FACILITY_KINDS, GUARANTEE_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { filterCount, groupOperations, limitPosition, monthlyPrincipal, operationRows, visibleOperations, OPERATION_FILTERS, OPERATION_GROUPS } from '../../../lib/finance/portfolio-view.mjs';
@@ -136,8 +136,8 @@ export async function portfolio(ctx) {
     return el('section', { class: 'position-row', 'aria-label': `Posição em ${view.currency}`, 'data-testid': `position-${view.currency}` }, [
       el('div', { class: 'position-head' }, [el('h2', { text: view.currency }), soft(plural(view.facilities, 'operação ativa', 'operações ativas'))]),
       el('dl', { class: 'position-cells' }, [
-        cellOf('Saldo devedor', view.outstanding_unknown === view.facilities ? 'Sem saldo registrado' : amount(view.outstanding, view.currency),
-          [view.outstanding_unknown ? el('button', { type: 'button', class: 'link-button', text: `${plural(view.outstanding_unknown, 'operação', 'operações')} sem saldo registrado`, onclick: () => showFilter('sem-saldo') }) : null]),
+        cellOf('Saldo devedor', view.not_started === view.facilities ? 'Ainda não começou' : view.outstanding_unknown + (view.not_started ?? 0) === view.facilities ? 'Sem saldo registrado' : amount(view.outstanding, view.currency),
+          [view.not_started && view.not_started !== view.facilities ? soft(plural(view.not_started, 'operação ainda não começou', 'operações ainda não começaram')) : null, view.outstanding_unknown ? el('button', { type: 'button', class: 'link-button', text: `${plural(view.outstanding_unknown, 'operação', 'operações')} sem saldo registrado`, onclick: () => showFilter('sem-saldo') }) : null]),
         cellOf('Limite disponível', { none: 'Sem limite registrado', unmeasured: 'Não informado', measured: amount(view.available_limit, view.currency) }[limit.state], [
           limit.state === 'measured' ? el('span', { class: 'share-bar', 'aria-hidden': 'true' }, el('span', { class: 'share-fill', style: `width:${limit.share ?? 0}%` })) : null,
           limit.state === 'measured' ? soft(`Usado ${amount(view.used_limit, view.currency)} de ${amount(limit.measured, view.currency)}`) : null,
@@ -166,6 +166,7 @@ export async function portfolio(ctx) {
       withEntity ? cell('Entidade', textSpan(entityName(entities, facility.legal_entity_id)), { class: 'op-entity' }) : null,
       cell('Saldo', row.outstanding !== null || row.used !== null
         ? [textStrong(amount(row.outstanding ?? row.used, facility.currency)), el('span', { class: 'row-sub', text: [row.outstanding === null ? 'uso do limite' : null, formatDate(last.as_of, { withYear: 'auto' }), SOURCES[last.source] ?? null].filter(Boolean).join(' · ') })]
+        : row.begins ? [textSpan('Ainda não começou'), el('span', { class: 'row-sub', text: `saldo a partir de ${formatDate(row.begins)}` })]
         : manage && row.active ? el('button', { type: 'button', class: 'link-button', text: 'Registrar saldo', 'aria-label': `Registrar saldo de ${facility.name}`, onclick: act((m) => m.balanceForm(ctx, facility)) }) : textSpan('Sem saldo'), { class: 'num op-balance' }),
       cell('Limite ou principal', textSpan(amount(limit, facility.currency)), { class: 'num op-limit' }),
       cell('Vencimento', facility.maturity_on ? [textSpan(formatDate(facility.maturity_on)), el('span', { class: `row-sub${row.active && days <= NEAR_DAYS ? ' warn' : ''}`, text: days < 0 ? `venceu ${relativeDays(facility.maturity_on)}` : relativeDays(facility.maturity_on) })] : soft('Não informado'), { class: 'op-due' })
@@ -182,7 +183,7 @@ export async function portfolio(ctx) {
       ...(groupLabel[group] ? groupOperations(rows, groupLabel[group]).map((item) => el('tbody', {}, [groupHead(item), ...item.rows.map(operationRow(withEntity))])) : [el('tbody', {}, rows.map(operationRow(withEntity)))])]));
   }
   function operationsPane() {
-    const rows = operationRows({ facilities: scoped(result.facilities), balances: result.balances, windows: result.views.refinancing_windows, reviewDue: result.views.review_due });
+    const rows = operationRows({ facilities: scoped(result.facilities), balances: result.balances, windows: result.views.refinancing_windows, reviewDue: result.views.review_due, today: todayIso() });
     const list = el('div', { class: 'operations-list' });
     const status = el('p', { class: 'muted small operations-status', role: 'status' });
     const search = el('input', { type: 'search', class: 'input', 'aria-label': 'Buscar operação', placeholder: 'Nome, instituição ou tipo', value: state.q });

@@ -44,6 +44,8 @@ export function fundingStudy(ctx, { load, asOf, lastDay, study = null }) {
   let operations = [], offers = [], read = false, wanted = study?.facility_id ?? '', dated = Boolean(study?.received_on);
 
   const settled = () => operations.find((row) => row.facility_id === settles.value) ?? null;
+  // Contrato assinado tem data de início; ela vale como sugestão enquanto a pessoa não escolher outra.
+  const signedOn = () => offers.find((row) => chosen.has(row.id) && row.contracted && Number(row.contracted.starts_on.slice(8)) <= 28 && row.contracted.starts_on <= lastDay())?.contracted.starts_on ?? null;
   const sync = () => {
     terms.hidden = !chosen.size;
     on.min = asOf();
@@ -64,6 +66,8 @@ export function fundingStudy(ctx, { load, asOf, lastDay, study = null }) {
   const suggestDate = () => {
     const matures = settled()?.maturity_on;
     if (dated) return;
+    const signed = signedOn();
+    if (signed) { on.value = signed; return; }
     const first = monthLater(asOf()), before = matures ? beforeMaturity(matures) : first;
     on.value = before < first && before > asOf() ? before : first;
   };
@@ -75,10 +79,10 @@ export function fundingStudy(ctx, { load, asOf, lastDay, study = null }) {
     const blocked = Boolean(row.problem);
     const box = el('input', { type: 'checkbox', name: 'proposta', value: row.id, checked: chosen.has(row.id) && !blocked, dataset: { blocked: String(blocked) } });
     if (blocked) chosen.delete(row.id);
-    box.addEventListener('change', () => { if (box.checked) chosen.add(row.id); else chosen.delete(row.id); sync(); });
+    box.addEventListener('change', () => { if (box.checked) chosen.add(row.id); else chosen.delete(row.id); suggestDate(); sync(); });
     return el('label', { class: `liq-offer${blocked ? ' is-blocked' : ''}` }, [box, el('span', { class: 'liq-offer-text' }, [
       el('span', { class: 'liq-offer-name' }, [el('strong', { text: row.provider }), row.amount ? el('span', { class: 'num', text: brl(row.amount) }) : null].filter(Boolean)),
-      row.terms_text ? soft(row.terms_text) : null, blocked ? soft(row.problem) : null, row.recorded_by_company ? soft('Registrada pela empresa') : null].filter(Boolean))]);
+      row.contracted ? soft(row.contracted.text) : null, row.terms_text ? soft(row.terms_text) : null, blocked ? soft(row.problem) : null, row.recorded_by_company ? soft('Registrada pela empresa') : null].filter(Boolean))]);
   }
 
   let opening = null;
@@ -110,7 +114,19 @@ export function fundingStudy(ctx, { load, asOf, lastDay, study = null }) {
   sync();
   return {
     node: el('div', { class: 'liq-study' }, [mutedText(`Escolha até ${MAX} para ver o caixa com cada uma, ao lado do plano sem proposta.`), list, terms]),
-    open, count: () => chosen.size, sync, settled, focusAmount: () => amount.focus(),
+    open, count: () => chosen.size,
+    /** Marca a proposta que virou este contrato. `false` quando ele não veio de proposta registrada aqui ou ela não dá para calcular. */
+    async signed(contractId) {
+      await open();
+      const row = offers.find((item) => item.contracted?.contract_id === contractId && !item.problem), box = row && list.querySelector(`input[value="${row.id}"]`);
+      if (!box) return false;
+      // Com o limite de propostas marcadas, esta ocupa o lugar das outras: é ela que a pessoa pediu para ver.
+      if (chosen.size >= MAX) { chosen.clear(); for (const other of list.querySelectorAll('input:checked')) other.checked = false; }
+      if (!chosen.has(row.id)) { box.disabled = false; box.checked = true; chosen.add(row.id); }
+      suggestDate(); sync();
+      return true;
+    },
+    sync, settled, focusAmount: () => amount.focus(),
     read: () => (chosen.size ? { ids: [...chosen], received_on: on.value, facility_id: settles.value || (read ? '' : wanted), amount: amount.value } : null)
   };
 }

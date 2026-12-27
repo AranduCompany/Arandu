@@ -16,7 +16,7 @@ const LABELS = { system: 'Como o principal é pago', first: 'Próxima parcela', 
 
 /** @param {{ facilities: object[], declared: object[] }} options operações do recorte aberto na carteira e o último saldo lido de cada uma. */
 export function openScheduleBatch(ctx, entities, { facilities, declared }) {
-  const { ready, without_balance: noBalance } = operationsWithoutSchedule(facilities, declared);
+  const { ready, without_balance: noBalance } = operationsWithoutSchedule(facilities, declared, todayIso());
   const items = ready.map((row) => ({ ...row, state: null, made: null, sent: false, reason: null, notes: [] }));
   const area = el('div', { class: 'stack import-area', 'aria-live': 'polite' });
   const flags = { dirty: false, wrote: false, saving: false };

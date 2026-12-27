@@ -1574,6 +1574,38 @@ test('liquidez com propostas: quitar a operação cujos juros ninguém calculou 
   await expect(out.getByRole('link',{name:'Abrir a operação'})).toHaveAttribute('href',new RegExp(`/finance/portfolio\\.html#facility-${FAC}$`));
 });
 
+// ARA-51: contratada antes da liberação. O saldo sai sem ela, a tela diz por quê, e um clique mostra o caixa com o crédito na data do contrato.
+test('liquidez com operação que ainda não começou: o plano sai, diz que ela está fora e mostra o caixa com ela sem procurar a proposta',async({page},info)=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  const DEAL='00000000-0000-4000-8000-000000000f01',OTHER_DEAL='00000000-0000-4000-8000-000000000f02',contracted={contract_id:DEAL,starts_on:'2026-08-14',text:'Contratada, começa em 14/08/2026'};
+  const row=(n,operation,contract_id)=>({facility_id:`00000000-0000-4000-8000-0000000000e${n}`,operation,starts_on:'2026-08-14',contract_id});
+  const calls=await factorSetup(page,{answer:(...input)=>{
+    const result=liquidityAnswer(...input);
+    result.plan.coverage.not_started=[row(1,'Empréstimo novo',DEAL),row(2,'Linha sem proposta',OTHER_DEAL)];
+    result.coverage_gaps.push('Empréstimo novo começa em 14/08/2026 e está fora desta conta: nem o crédito nem as parcelas entram');
+    for(const offered of result.plan.funding?.proposals??[])if(offered.proposal_id===OFFERS[0].id)offered.contracted=contracted;
+    return result;
+  }});
+  await offersRoute(page,{proposals:[{...OFFERS[0],contracted},...OFFERS.slice(1)]});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=liquidity`);
+  const form=page.getByRole('form',{name:'Premissas de liquidez'}),out=page.getByTestId('liquidity-result');
+  await expect(out).toContainText('Empréstimo novo começa em 14/08/2026 e está fora desta conta: nem o crédito nem as parcelas entram.');
+  await out.getByRole('button',{name:'Ver o caixa com Linha sem proposta'}).click();
+  await expect(out).toContainText('O contrato dela não veio de uma proposta que dê para calcular aqui.');
+  expect(calls.at(-1).body.args.funding).toBeUndefined();
+  await out.getByRole('button',{name:'Ver o caixa com Empréstimo novo'}).click();
+  await expect(out.getByRole('table',{name:'Caixa com cada proposta'})).toContainText('Banco Sintético Alfa');
+  expect(calls.at(-1).body.args.funding).toEqual({proposal_ids:[OFFERS[0].id],received_on:'2026-08-14'});
+  await expect(out).toContainText('Empréstimo novo começa em 14/08/2026: entra só no plano com Banco Sintético Alfa.');
+  await expect(out.getByRole('button',{name:'Ver o caixa com Empréstimo novo'})).toHaveCount(0);
+  // O grupo do formulário abre com a proposta marcada: dá para mudar a data ou tirar.
+  await expect(form.getByRole('checkbox',{name:/Alfa/})).toBeVisible();
+  await expect(form.getByRole('checkbox',{name:/Alfa/})).toBeChecked();
+  await expect(form).toContainText('Contratada, começa em 14/08/2026');
+  await expect(form.getByLabel('Crédito entra em')).toHaveValue('2026-08-14');
+  if(info.project.name==='mobile-chrome')expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
 test('liquidez com propostas: a data sugerida fica antes do vencimento da operação a quitar, e data tarde demais é explicada',async({page})=>{
   await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
   await factorSetup(page,{answer:liquidityAnswer});

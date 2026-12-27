@@ -73,6 +73,7 @@ export function operationRow(ctx, o, dimensions, { picked = null, fixed = null, 
   const status = !every.length ? tag('Em dia', 'success') : o.gaps ? tag(gapLabel(o), 'warning') : o.checks ? tag('Conferir', 'info') : tag('Não lido', 'neutral');
   const head = [
     el('div', { class: 'dq-name' }, [el('strong', { text: o.operation }), soft([o.institution, o.entity].filter(Boolean).join(' · ')),
+      o.starts_on ? soft(`Começa em ${formatDate(o.starts_on)}`) : null,
       names.length ? el('span', { class: 'dq-missing', text: `Pendente: ${LIST.format(names)}.` }) : null,
       // Quem corrigiu no meio da lista vê o efeito onde está, sem voltar ao topo.
       fixed ? el('span', { class: 'dq-fixed' }, [icon('check', { size: 14 }), textSpan(`Em dia agora: ${LIST.format(fixed)}.`)]) : null].filter(Boolean)),
@@ -99,7 +100,7 @@ function summary(data) {
       const share = c.outstanding && Number(c.outstanding) ? (Number(c.outstanding_ready) / Number(c.outstanding)) * 100 : 0;
       return el('div', {}, [mutedText(`Saldo em ${c.currency} nessas operações`, 'span'), el('strong', { class: 'dq-big', text: c.outstanding === null ? 'Sem saldo registrado' : moneyIn(c.outstanding_ready, c.currency) }),
         c.outstanding === null ? null : el('span', { class: 'dq-share', 'aria-hidden': 'true' }, el('span', { style: `width:${share}%` })),
-        soft([c.outstanding === null ? null : `de ${moneyIn(c.outstanding, c.currency)} registrados`, c.without_balance ? `${plural(c.without_balance, 'operação sem saldo fica', 'operações sem saldo ficam')} fora desta conta` : null].filter(Boolean).join('; ') + '.')].filter(Boolean));
+        soft([c.outstanding === null ? null : `de ${moneyIn(c.outstanding, c.currency)} registrados`, c.without_balance ? `${plural(c.without_balance, 'operação sem saldo fica', 'operações sem saldo ficam')} fora desta conta` : null, c.not_started ? plural(c.not_started, 'operação ainda não começou', 'operações ainda não começaram') : null].filter(Boolean).join('; ') + '.')].filter(Boolean));
     })
   ]);
 }

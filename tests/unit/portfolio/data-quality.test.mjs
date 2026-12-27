@@ -18,7 +18,7 @@ const cells = (result, id = 'a') => result.operations.find((o) => o.facility_id 
 test('operação completa conta como em dia; o saldo por moeda não se mistura nem vira zero', () => {
   const result = build([op('a'), op('b', { outstanding: null, balance_state: 'missing', schedule_state: 'no_balance' }), op('c', { currency: 'USD', outstanding: null, balance_state: 'missing', schedule_state: 'no_balance' })]);
   assert.deepEqual([result.operations_ready, result.operations_total], [1, 3]);
-  assert.deepEqual(result.by_currency, [{ currency: 'BRL', operations: 2, ready: 1, without_balance: 1, outstanding: '1000.10', outstanding_ready: '1000.10' }, { currency: 'USD', operations: 1, ready: 0, without_balance: 1, outstanding: null, outstanding_ready: null }]);
+  assert.deepEqual(result.by_currency, [{ currency: 'BRL', operations: 2, ready: 1, without_balance: 1, not_started: 0, outstanding: '1000.10', outstanding_ready: '1000.10' }, { currency: 'USD', operations: 1, ready: 0, without_balance: 1, not_started: 0, outstanding: null, outstanding_ready: null }]);
   // Sem saldo, o cronograma espera: uma pendência só, não duas.
   assert.equal(cells(result, 'b').schedule.state, 'waits');
   assert.equal(result.operations.find((o) => o.facility_id === 'b').gaps, 1);

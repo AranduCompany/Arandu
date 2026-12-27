@@ -834,6 +834,23 @@ test('painel da operação: registro, parcelas, histórico e ações do papel, c
   await expect.poll(() => calls.find((c) => c.path === 'facilities/confirm')?.body).toMatchObject({ facility_id: '00000000-0000-4000-8000-0000000000f3' });
 });
 
+test('operação que ainda não começou: diz a data em vez de cobrar o saldo, e o registro continua à mão no painel', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-10-20T12:00:00Z'));
+  const later = { ...THREE.facilities[1], starts_on: '2026-11-14' };
+  await mockSession(page, 'finance_manager', { portfolio: { ...THREE, facilities: [THREE.facilities[0], later, THREE.facilities[2]] } });
+  await page.goto('/finance/portfolio.html');
+  const row = page.locator('.facility-table tbody tr', { hasText: 'Frota nova' });
+  await expect(row).toContainText('Ainda não começou');
+  await expect(row).toContainText('saldo a partir de 14 de nov de 2026');
+  await expect(row.getByRole('button', { name: /Registrar saldo/ })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Filtrar operações' }).getByRole('button', { name: /Sem saldo/ })).toHaveCount(0);
+  await row.getByRole('button', { name: 'Frota nova', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Frota nova' });
+  await expect(panel).toContainText('Começa em 14 de nov de 2026');
+  await expect(panel).not.toContainText('Sem saldo registrado');
+  await expect(panel.getByRole('button', { name: 'Registrar saldo' })).toBeVisible();
+});
+
 test('encerrar operação: saldo zero com data e referência, depois sai das ativas; falha no meio não repete a fotografia', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-10-05T15:00:00Z'));
   const calls = await mockSession(page, 'analyst', { portfolio: THREE });
