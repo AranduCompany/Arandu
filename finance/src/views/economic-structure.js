@@ -16,7 +16,7 @@ const amount = (value, currency, missing = 'Não informado') => moneyIn(value, c
 const share = (bps) => (Number.isInteger(bps) ? `${(bps / 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%` : '—');
 const decimal = (value) => (value === null || value === undefined ? null : Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 4 }));
 const facilityLink = (ctx, row) => (UUID.test(String(row.facility_id ?? '')) ? el('a', { href: ctx.href(`/finance/portfolio.html#facility-${row.facility_id}`), ...recordAttrs('operacao', row.facility_id), text: row.operation }) : textSpan(row.operation));
-const completeLink = (ctx, gap, operation) => { if (!operation) return null; const step = dataStep(gap, operation); return linkButton(step.verb, ctx.href(step.href), { size: 'sm', variant: 'ghost', attrs: { 'aria-label': `${step.verb}: ${operation.operation}` } }); };
+const completeLink = (ctx, gap, operation) => { if (!operation || !ctx.can('edit_profile')) return null; const step = dataStep(gap, operation); return linkButton(step.verb, ctx.href(step.href), { size: 'sm', variant: 'ghost', attrs: { 'aria-label': `${step.verb}: ${operation.operation}` } }); };
 /** Data da próxima parcela ou o que impede de dizê-la; quem completa o dado abre a operação. */
 const dueCell = (o) => { const due = nextDue(o); return el('div', {}, [textSpan(due.on ? formatDate(due.on) : due.text), due.note ? el('span', { class: 'row-sub', text: due.note }) : null].filter(Boolean)); };
 const contractLink = (ctx, row) => (UUID.test(String(row.contract_id ?? ''))
@@ -254,7 +254,7 @@ export function coveragePanel(ctx, data, entity = null) {
       const head = [el('strong', { text: item.label }), tag(item.missing_total ? `${item.covered} de ${item.total}` : `Todas as ${item.total}`, item.missing_total ? 'warning' : 'neutral')];
       return el('li', { class: 'twin-coverage-item' }, item.missing_total ? el('details', {}, [
         el('summary', {}, head),
-        el('ul', { class: 'impact-list', role: 'list' }, item.missing.map((m) => el('li', {}, [facilityLink(ctx, m), textSpan(` · ${group ? `${m.entity} · ` : ''}${m.reason} `), completeLink(ctx, item.id, s.operations.find((o) => o.facility_id === m.facility_id))].filter(Boolean)))),
+        el('ul', { class: 'impact-list', role: 'list' }, item.missing.map((m) => el('li', {}, [facilityLink(ctx, m), textSpan(` · ${group ? `${m.entity} · ` : ''}${m.reason} `), completeLink(ctx, m.fix ?? item.id, s.operations.find((o) => o.facility_id === m.facility_id))].filter(Boolean)))),
         item.missing_total > item.missing.length ? mutedText(`Mostrando ${item.missing.length} de ${item.missing_total}.`) : null
       ].filter(Boolean)) : el('div', { class: 'twin-coverage-head' }, head));
     })),

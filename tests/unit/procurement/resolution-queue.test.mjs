@@ -36,6 +36,17 @@ test('comparação possível entra uma vez, junto da revisão ainda aberta, com 
   assert.match(items[0].what, /revisão da equipe continua aberta/);
 });
 
+test('o verbo do passo é de quem pode dá-lo; para os outros, o registro abre para leitura no mesmo endereço', () => {
+  const input = { operations: operations({ act_now: [mission(1, { reason: 'approved_not_executed' })], reevaluate: [mission(2, { reason: 'reevaluation_due' })], comparable: [mission(3, { reason: 'comparison_ready' })], review_open: [mission(4, { reason: 'review_task_open' })] }),
+    investigations: [{ id: id(31), legal_entity_id: E1, title: 'Revisão', objective_kind: 'diagnosis', state: 'open', updated_at: '2026-12-20T10:00:00Z' }] };
+  const read = (role) => build({ ...input, viewer: { id: ME, role } }).items.map((i) => [i.next, i.href]);
+  assert.deepEqual(read('finance_manager').map(([next]) => next), ['Executar', 'Reavaliar', 'Comparar', 'Concluir revisão', 'Continuar']);
+  // Executar missão é de quem gere; quem analisa reavalia, compara e conclui a revisão.
+  assert.deepEqual(read('analyst').map(([next]) => next), ['Ver missão', 'Reavaliar', 'Comparar', 'Concluir revisão', 'Continuar']);
+  for (const role of ['approver', 'viewer']) assert.deepEqual(read(role).map(([next]) => next), ['Ver missão', 'Ver missão', 'Ver missão', 'Ver missão', 'Ver investigação']);
+  assert.deepEqual(read('viewer').map(([, href]) => href), read('admin').map(([, href]) => href));
+});
+
 test('leitura que falhou é dita, nunca vira ausência de pendência', () => {
   const q = build({ operations: null, structure: null, investigations: null, tasks: null });
   assert.equal(q.unread.length, 4);
@@ -162,6 +173,39 @@ test('saldo que não fecha: vira linha própria, ou entra na divergência de pag
   assert.deepEqual(build().unread, []);
 });
 
+test('pagamentos: falta de lançamento e falta de conferência têm passo próprio, por empresa, conforme quem lê', () => {
+  const gap = (over) => ({ facility_id: F1, operation: 'Giro CDI', legal_entity_id: E1, count: 2, since: '2026-10-10', ...over });
+  const pending = { missing: [gap(), gap({ facility_id: F2, operation: 'Linha nova', count: 1, since: '2026-12-10' }), gap({ facility_id: id(14), operation: 'Frota', legal_entity_id: null, count: 1, since: '2026-11-05' })],
+    review: [{ facility_id: F1, operation: 'Giro CDI', legal_entity_id: E1, count: 3 }] };
+  const pick = (q) => q.items.map((i) => [i.key.replace(E1, 'E1'), i.group, i.status.label, i.next, i.href.replace(E1, 'E1')]);
+  const q = build({ pending, manage: true });
+  assert.deepEqual(pick(q), [['payments:review:E1', 'act', '3 pagamentos', 'Conferir pagamentos', '/finance/portfolio.html?acao=conferir-pagamentos&entidade=E1'],
+    ['payments:missing:E1', 'data', '3 parcelas', 'Registrar pagamentos', '/finance/portfolio.html?acao=registrar-pagamentos&entidade=E1'], ['payments:missing:group', 'data', '1 parcela', 'Registrar pagamentos', '/finance/portfolio.html?acao=registrar-pagamentos']]);
+  assert.deepEqual(q.items[1].gaps, ['Giro CDI: 2 parcelas, desde 10/10/2026.', 'Linha nova: 1 parcela, desde 10/12/2026.']);
+  // Quem lança não confere; quem só lê vai ao quadro.
+  assert.deepEqual(pick(build({ pending, viewer: { id: ME, role: 'analyst' } })).map((row) => row[0]), ['payments:missing:E1', 'payments:missing:group']);
+  assert.deepEqual(pick(build({ pending, viewer: { id: ME, role: 'viewer' } }))[0].slice(3), ['Ver contra o cronograma', '/finance/spend.html?entidade=E1#cronograma']);
+  // Leitura que falhou é dita, cada uma por si; só quem confere ouve falar da conferência.
+  assert.deepEqual([build({ pending: null, manage: true }).unread.length, build({ pending: { missing: [], review: null }, manage: true }).unread.length, build({ pending: { missing: [], review: null } }).unread.length], [2, 1, 0]);
+});
+
+test('divergência de pagamento: só falta de lançamento não pede investigação; sem diferença confirmada é dado que falta', () => {
+  const fact = (counts) => ({ id: 'payment_divergence', kind: 'payment_divergence', title: 'Principal pago', value: '1', basis: 'observed', detail: 'x', counts });
+  const pending = { missing: [{ facility_id: F1, operation: 'Giro CDI', legal_entity_id: E1, count: 2, since: '2026-10-10' }], review: [] };
+  const run = (counts, more = {}) => build({ briefing: briefing({ facts: [fact(counts)] }), pending, ...more });
+  assert.deepEqual(run({ confirmed: 0, insufficient: 2, missing: 2 }).items.map((i) => i.key), [`payments:missing:${E1}`]);
+  const [unsure] = run({ confirmed: 0, insufficient: 3, missing: 2 }).items.filter((i) => i.kind === 'fact');
+  assert.deepEqual([unsure.group, unsure.status.label, unsure.next, unsure.action, unsure.href], ['data', 'Falta dado', 'Ver o que falta', null, `/finance/spend.html?entidade=${E1}#cronograma`]);
+  const [confirmed] = run({ confirmed: 1, insufficient: 2, missing: 2 }).items.filter((i) => i.kind === 'fact');
+  assert.deepEqual([confirmed.group, confirmed.status.label, confirmed.next], ['investigate', 'Conferir', 'Investigar']);
+  // Sem a leitura das parcelas, o fato continua na fila: nada some por falha.
+  assert.ok(run({ confirmed: 0, insufficient: 2, missing: 2 }, { pending: null }).items.some((i) => i.kind === 'fact'));
+  // O saldo que acompanhou o cronograma conta a mesma história e entra na linha da parcela.
+  const move = { from: { as_of: '2026-10-31', outstanding: '1000.00' }, to: { as_of: '2026-11-30', outstanding: '950.00' }, state: 'open', change: '-50.00', residual: '50.00', reading: 'schedule', paid: { principal: '0.00', entries: 0, unverified: 0, without_principal: 0 }, scheduled: null, months: [], assumed_day: null };
+  const q = run({ confirmed: 0, insufficient: 2, missing: 2 }, { balances: { operations: [{ facility_id: F1, operation: 'Giro CDI', contract_id: C1, legal_entity_id: E1, currency: 'BRL', open: 1, state: 'open', movements: [move] }] } });
+  assert.deepEqual([q.items.length, q.items[0].origin.length], [1, 1]);
+});
+
 test('covenant fora do limite é fato para revisão; sem medição é dado que falta', () => {
   const s = structure();
   s.covenants = { status: 'available', counts: { not_measured: 1 }, items: [
@@ -262,6 +306,24 @@ test('dado que falta: cada lacuna leva ao formulário que a completa, e só as a
   assert.equal(dataStep('terms', { ...o, contract_id: null }).verb, 'Vincular contrato');
   assert.equal(requestedOperationAction('?acao=apagar-tudo', `#facility-${o.facility_id}`), null);
   assert.equal(requestedOperationAction('?acao=registrar-saldo', '#facility-x'), null);
+});
+
+test('dado que falta: o passo é o da lacuna que resolve, e a consequência não é contada como outra', () => {
+  const s = structure(), missing = (reason, more = {}) => ({ facility_id: F2, operation: 'Linha nova', reason, ...more });
+  s.structure.coverage = [{ id: 'contract', label: 'Contrato vinculado', total: 3, missing_total: 1, missing: [missing('operação sem contrato vinculado')] },
+    { id: 'terms', label: 'Termos', total: 3, missing_total: 1, missing: [missing('operação sem contrato vinculado')] }];
+  const read = () => build({ structure: s }).items.filter((i) => i.key === `data:${F2}`).map((i) => [i.status.label, i.gaps, i.next, new URL(i.href, 'https://x.example').searchParams.get('acao')]);
+  assert.deepEqual(read(), [['Falta 1 dado', ['Contrato vinculado: operação sem contrato vinculado.'], 'Vincular contrato', 'vincular-contrato']]);
+  // Cronograma que não confere porque o saldo é antigo: abrir o cronograma não resolve nada.
+  s.structure.coverage = [{ id: 'schedule', label: 'Cronograma', total: 3, missing_total: 1, missing: [missing('há parcelas vencidas depois do último saldo: atualize o saldo', { fix: 'balance' })] }];
+  assert.deepEqual(read(), [['Falta 1 dado', ['Cronograma: há parcelas vencidas depois do último saldo: atualize o saldo.'], 'Registrar saldo', 'registrar-saldo']]);
+  // Cronograma que não existe é registrado, não conferido; a tarefa já aberta com o título de antes continua reconhecida.
+  s.structure.coverage[0].missing = [{ facility_id: F1, operation: 'Giro CDI', reason: 'sem cronograma de principal registrado', fix: 'schedule_missing' }];
+  const row = build({ structure: s }).items.find((i) => i.key === `data:${F1}`);
+  assert.deepEqual([row.next, row.assign.map((a) => a.title)], ['Registrar cronograma', ['Conferir cronograma: Giro CDI']]);
+  // Quem só consulta chega ao registro, sem um botão que não abriria nada.
+  const read_only = build({ structure: s, viewer: { id: 'v', role: 'viewer' } }).items.find((i) => i.key === `data:${F1}`);
+  assert.deepEqual([read_only.next, read_only.href], ['Ver operação', `/finance/portfolio.html#facility-${F1}`]);
 });
 
 test('missões paradas seguem a ordem da fila do servidor, não a do prazo', () => {

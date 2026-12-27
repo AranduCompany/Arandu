@@ -41,7 +41,7 @@ export function transmissionPanel(ctx, { scope, data: twin, onPath, onEntity, en
     // Operação registrada no grupo, sem entidade, não aparece em nenhum dos caminhos: é dito aqui, com onde resolver.
     const loose = (twin?.structure?.operations ?? []).filter((o) => !o.legal_entity_id);
     body.replaceChildren(...[mutedText('O caminho é lido por entidade. Escolha uma:'), el('div', { class: 'chain-events' }, entities.map((row) => button(row.name, { size: 'sm', onClick: () => onEntity(row.id) }))),
-      loose.length ? el('ul', { class: 'chain-gaps', role: 'list', 'aria-label': 'Operações fora do caminho' }, loose.map((o) => el('li', {}, [icon('alert', { size: 14 }), textSpan(`${o.operation}: registrada sem entidade, não entra em nenhum caminho.`), linkButton('Informar entidade', ctx.href(dataStep('indexer', o).href), { size: 'sm' })]))) : null].filter(Boolean));
+      loose.length ? el('ul', { class: 'chain-gaps', role: 'list', 'aria-label': 'Operações fora do caminho' }, loose.map((o) => el('li', {}, [icon('alert', { size: 14 }), textSpan(`${o.operation}: registrada sem entidade, não entra em nenhum caminho.`), ctx.can('edit_profile') ? linkButton('Informar entidade', ctx.href(dataStep('indexer', o).href), { size: 'sm' }) : null].filter(Boolean)))) : null].filter(Boolean));
     return node;
   }
 
@@ -222,7 +222,7 @@ export function transmissionPanel(ctx, { scope, data: twin, onPath, onEntity, en
   function gapItem(gap) {
     const { text, fix } = gapText(gap);
     const target = fix === 'plan' ? { verb: 'Montar plano de caixa', href: `/finance/economic-impact.html?entidade=${encodeURIComponent(scope.legal_entity_id)}&cenario=liquidity` }
-      : fix === 'covenant' ? { verb: 'Abrir covenant', href: recordPage('obrigacao', gap.obligation_id) ?? '/finance/covenants.html' } : fix && gap.facility_id ? dataStep(fix, gap) : null;
+      : fix === 'covenant' ? { verb: 'Abrir covenant', href: recordPage('obrigacao', gap.obligation_id) ?? '/finance/covenants.html' } : fix && gap.facility_id ? dataStep(fix, gap, null, ctx.can('edit_profile')) : null;
     return el('li', {}, [icon('alert', { size: 14 }), textSpan(text), target ? linkButton(target.verb, ctx.href(target.href), { size: 'sm' }) : null].filter(Boolean));
   }
 

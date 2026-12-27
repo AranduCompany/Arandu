@@ -4,7 +4,7 @@
 import { el, formatDate, todayIso, textSpan, moneyIn } from '../core.js';
 import { button, drawer, field, linkButton, loading, mutedText, onSubmit, tag } from '../ui.js';
 import { assigneeSelect, unknownOutcome, TASK_EDITORS } from './shared/tasks.js';
-import { dataStep } from '../../../lib/finance/resolution-queue.mjs';
+import { dataStep, rootGaps } from '../../../lib/finance/resolution-queue.mjs';
 import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
 import { alternativesHref, factorHref, hasAlternatives, operationFactor } from '../../../lib/finance/debt-links.mjs';
 import { nextDue } from '../../../lib/finance/maturity-only.mjs';
@@ -83,13 +83,12 @@ export const operationLinks = (ctx, o) => el('div', { class: 'context-links' }, 
 export function openOperation(ctx, o, data) {
   const paid = data?.costs?.status === 'available' ? data.costs.by_currency.flatMap((c) => c.by_operation.filter((x) => x.facility_id === o.facility_id).map((x) => ({ ...x, currency: c.currency }))) : null;
   const covenants = data?.covenants?.status === 'available' ? data.covenants.items.filter((c) => c.contract_id && c.contract_id === o.contract_id) : null;
-  const gaps = (data?.structure?.coverage ?? []).flatMap((c) => (c.missing ?? []).filter((m) => m.facility_id === o.facility_id).map((m) => ({ id: c.id, label: c.label, reason: m.reason })))
-    .filter((g, _, all) => g.id !== 'schedule' || !all.some((x) => x.id === 'balance'));
+  const gaps = rootGaps((data?.structure?.coverage ?? []).flatMap((c) => (c.missing ?? []).filter((m) => m.facility_id === o.facility_id).map((m) => ({ id: c.id, step: m.fix ?? c.id, label: c.label, reason: m.reason }))));
   const window = data?.costs?.window;
   const guarantees = data?.guarantees?.status === 'available' ? data.guarantees.items.filter((g) => g.facility_ids.includes(o.facility_id)).map((g) => guaranteeFor(g, o.facility_id)) : null;
   return contextPanel({ title: o.operation, subtitle: o.entity, sections: [
     { title: 'Registro', body: [operationFacts(o), operationLinks(ctx, o)] },
-    { title: 'O que falta', body: gaps.map((g) => { const step = dataStep(g.id, o); return el('div', { class: 'context-gap' }, [textSpan(`${g.label}: ${g.reason}.`), linkButton(step.verb, ctx.href(step.href), { size: 'sm' })]); }) },
+    { title: 'O que falta', body: gaps.map((g) => { const step = dataStep(g.step, o, null, ctx.can('edit_profile')); return el('div', { class: 'context-gap' }, [textSpan(`${g.label}: ${g.reason}.`), linkButton(step.verb, ctx.href(step.href), { size: 'sm' })]); }) },
     { title: window ? `Pago de ${formatDate(window.from)} a ${formatDate(window.to)}` : 'Pagamentos', body: paid === null ? mutedText('Os pagamentos não puderam ser lidos agora.') : paid.length
       ? paid.map((x) => definitionList([['Custo informado', moneyIn(x.cost_informed_total, x.currency) ?? 'Não informado'], ['Principal', moneyIn(x.principal, x.currency) ?? 'Não informado'], ['Componentes', x.cost_complete ? 'Completos' : 'Parciais: o que falta não conta como zero']]))
       : mutedText('Nenhum pagamento lançado no período. Isso não é custo zero.') },
