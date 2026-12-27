@@ -14,6 +14,7 @@ import { memberName } from './shared/people.js';
 import { coverage, keyTerms } from './shared/terms.js';
 import { lazyDocuments } from './shared/documents.js';
 import { negotiationNextStep } from '../../../lib/finance/negotiation-next-step.mjs';
+import { CLOSED_INVITE_NOTE } from '../../../lib/finance/incumbent-onboarding.mjs';
 import { exportProcess } from './rfq/export.js';
 import { sendInvite } from './rfq/invite-delivery.js';
 
@@ -250,6 +251,7 @@ function overviewTab(ctx, rfq, { manage, pending, approvals, decision, contract,
   const sent = (proposal) => (proposal.status ? ['submitted', 'revised'].includes(proposal.status) : Number(proposal.version || proposal.current_version) > 0);
   const byProvider = new Map((rfq.proposals || []).map((proposal) => [proposal.provider_id, proposal]));
   const answered = new Map([...byProvider].filter(([, proposal]) => sent(proposal)));
+  const inviting = manage && ['draft', 'open', 'collecting'].includes(rfq.status);
   const inviteList = el('ul', { class: 'invite-list', role: 'list' });
   for (const invite of invites) {
     const proposal = answered.get(invite.provider_id);
@@ -259,12 +261,14 @@ function overviewTab(ctx, rfq, { manage, pending, approvals, decision, contract,
       : invite.status === 'accepted' ? { label: 'Preparando', tone: 'info', icon: 'edit' }
         : invite.status === 'invited' ? { label: 'Convidado', tone: 'neutral', icon: 'send' } : INVITE_CLOSED[invite.status] || { label: 'Convite encerrado', tone: 'neutral', icon: 'x' };
     const detail = proposal ? `Proposta v${proposal.version}${proposal.rfq_revision ? ` · respondeu à revisão ${proposal.rfq_revision}` : ''}`
-      : withdrawn ? 'A instituição retirou a proposta; ela não entra na comparação' : invite.status === 'accepted' ? 'Aceitou o convite' : invite.status === 'invited' ? 'Aguardando aceite' : INVITE_CLOSED[invite.status]?.detail || 'Não pode mais responder por este convite';
-    inviteList.append(el('li', { class: 'invite-row', dataset: { provider: invite.provider_id } }, [person(invite.provider_name || 'Instituição', detail), pill(state, { size: 'sm' })]));
+      : withdrawn ? 'A instituição retirou a proposta; ela não entra na comparação' : invite.status === 'accepted' ? 'Aceitou o convite' : invite.status === 'invited' ? `Aguardando aceite${invite.expires_at ? ` até ${formatDate(invite.expires_at)}` : ''}${invite.contact_changed ? '. O contato da instituição mudou depois do convite' : ''}` : INVITE_CLOSED[invite.status]?.detail || 'Não pode mais responder por este convite';
+    inviteList.append(el('li', { class: 'invite-row', dataset: { provider: invite.provider_id } }, [person(invite.provider_name || 'Instituição', detail), pill(state, { size: 'sm' }), inviting && invite.status === 'invited' && !proposal ? inviteLink(ctx, rfq, invite) : null]));
   }
+  const closed = inviting && invites.some((invite) => INVITE_CLOSED[invite.status] && !answered.has(invite.provider_id));
   const inviteCard = card({ title: 'Instituições convidadas', subtitle: invites.length ? `${plural(invites.length, 'convidado', 'convidados')} · ${answered.size} ${answered.size === 1 ? 'respondeu' : 'responderam'}` : 'Ninguém convidado ainda.', id: 'convites',
     body: [invites.length ? inviteList : emptyState({ title: 'Convide pelo menos três instituições', text: 'Com menos de três propostas, a comparação diz pouco.', iconName: 'users', compact: true }),
-      manage && ['draft', 'open', 'collecting'].includes(rfq.status) ? inviteForm(ctx, rfq) : null] });
+      closed ? el('p', { class: 'muted small' }, [`${CLOSED_INVITE_NOTE} Se a proposta chegar por outro canal, `, el('a', { href: '#propostas', text: 'registre em Propostas' }), '.']) : null,
+      inviting ? inviteForm(ctx, rfq) : null] });
 
   const reuse = card({ title: 'Reaproveitar', id: 'reaproveitar', body: [mutedText('Comece outra solicitação com esta demanda. Convites, propostas e decisões não são copiados.'),
     linkButton('Criar nova solicitação com estes dados', ctx.href(`/finance/new-rfq.html?clone=${encodeURIComponent(rfq.id)}`), { size: 'sm', iconName: 'repeat' })] });
@@ -320,7 +324,7 @@ function nextStepCard(ctx, rfq, { pending, approvals = [], decision, contract, p
   const latest = [...approvals].sort((a, b) => String(b.requested_at).localeCompare(String(a.requested_at)))[0];
   // Refinanciamento e cotação por e-mail: sem convite, mas com propostas já conferidas, o passo é comparar, não esperar.
   const recorded = rfq.external_decision_alternatives?.length ?? 0;
-  const onlyRecorded = ['open', 'collecting'].includes(rfq.status) && recorded > 0 && !rfq.proposals?.length && !rfq.invites?.length;
+  const onlyRecorded = ['open', 'collecting'].includes(rfq.status) && recorded > 0 && !rfq.proposals?.length && !rfq.invites?.some((row) => !INVITE_CLOSED[row.status]);
   const deciding = rfq.status === 'comparing' || onlyRecorded;
   const approved = latest?.status === 'approved' && !latest.stale;
   const situational = (() => {
@@ -366,7 +370,7 @@ function nextStepCard(ctx, rfq, { pending, approvals = [], decision, contract, p
   // Onde agir: aba do processo correspondente. Só um atalho de navegação; as
   // ações continuam nos lugares de sempre e o servidor decide quem pode.
   const where = governanceGap ? null : pending ? ['#aprovacoes', 'Ver aprovação'] : onlyRecorded && !(approved && !decision) ? ['#comparacao', 'Ver comparação'] : onlyRecorded ? ['#decisao', 'Registrar decisão'] : {
-    draft: ['#convites', 'Ver convites'], open: ['#convites', 'Ver convites'], collecting: ['#propostas', 'Ver propostas'],
+    draft: ['#convites', 'Ver convites'], open: ['#convites', 'Ver convites'], collecting: canonical?.text.startsWith('Convidar') ? ['#convites', 'Ver convites'] : ['#propostas', 'Ver propostas'],
     comparing: !decision && policy?.required_for_decision && approvalNextAction(approvals, { required: true }).kind === 'decide' ? ['#decisao', 'Registrar decisão']
       : rfq.proposals?.length ? ['#comparacao', 'Ver comparação'] : ['#propostas', 'Ver propostas'], decided: ['#decisao', 'Ver decisão']
   }[rfq.status] || null;
@@ -384,8 +388,20 @@ function nextStepCard(ctx, rfq, { pending, approvals = [], decision, contract, p
   ]);
 }
 
+// O link só aparecia uma vez, ao criar o convite. Pedir de novo devolve o mesmo, sem outro e-mail (invites/send é idempotente).
+// Se o contato da instituição mudou, o mesmo pedido passa o convite a ele, e o botão diz isso antes.
+function inviteLink(ctx, rfq, invite) {
+  if (__ARANDU_DEMO__ && ctx.mode === 'demo') return null;
+  const name = invite.provider_name || 'Instituição';
+  const label = invite.contact_changed ? 'Passar ao contato atual' : 'Ver link';
+  const show = button(label, { size: 'sm', variant: 'ghost', onClick: () => sendInvite(ctx, { rfqId: rfq.id, providerId: invite.provider_id, name, trigger: show }) });
+  show.setAttribute('aria-label', `${label}: convite de ${name}`);
+  return show;
+}
+
 function inviteForm(ctx, rfq) {
-  const invited = new Set((rfq.invites || []).filter((row) => ['invited', 'accepted'].includes(row.status)).map((row) => row.provider_id));
+  // Convite fechado também sai da lista: o servidor não o refaz nesta solicitação.
+  const invited = new Set((rfq.invites || []).map((row) => row.provider_id));
   const options = (ctx.data.providers || []).filter((provider) => provider.status === 'active' && !invited.has(provider.id));
   if (!options.length) return mutedText('Todas as instituições cadastradas já foram convidadas. Cadastre outras em Contrapartes.');
   const select = el('select', { name: 'provider_id' });

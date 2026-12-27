@@ -705,6 +705,51 @@ test('propostas recebidas: resposta depois do prazo informado aparece como tal',
   await expect(page.locator('tr', { hasText: 'Banco Dois' })).not.toContainText('após o prazo');
 });
 
+test('convite aberto: prazo e link acessíveis depois; o encerrado não é oferecido de novo e diz a saída', async ({ page }) => {
+  const data = overview(), sent = [];
+  data.providers = [['x3', 'Banco Três'], ['x5', 'Banco Cinco'], ['x7', 'Banco Sete']].map(([id, name]) => ({ id, name, kind: 'bank', status: 'active' }));
+  Object.assign(data.rfqs[0], { status: 'collecting', response_deadline: '2099-01-10', proposals: [], invites: [
+    { id: 'i3', provider_id: 'x3', provider_name: 'Banco Três', status: 'expired' },
+    { id: 'i5', provider_id: 'x5', provider_name: 'Banco Cinco', status: 'invited', expires_at: '2099-01-15T15:00:00Z' },
+    { id: 'i8', provider_id: 'x8', provider_name: 'Banco Oito', status: 'invited', expires_at: '2099-01-15T15:00:00Z', contact_changed: true }
+  ] });
+  await mockSession(page, { data });
+  await page.route('**/api/finance/invites/send', (route) => { sent.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true, invitationToken: 'c'.repeat(64), recipient_mode: 'exact_email', outcome: 'replayed' } }); });
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  const invites = page.locator('#convites'), open = invites.locator('.invite-row', { hasText: 'Banco Cinco' });
+  // Botão longo no celular não pode espremer o nome da instituição.
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 360, height: 780 });
+  const moved = invites.locator('.invite-row', { hasText: 'Banco Oito' });
+  await expect(moved.getByRole('button')).toHaveText('Passar ao contato atual');
+  await expect(moved).toContainText('O contato da instituição mudou depois do convite');
+  expect(await moved.locator('.person-name').evaluate((node) => node.getBoundingClientRect().width)).toBeGreaterThan(120);
+  await page.setViewportSize(size);
+  await expect(open).toContainText('Aguardando aceite até 15 de jan de 2099');
+  await expect(invites.locator('.invite-row', { hasText: 'Banco Três' })).toContainText('Convite expirou sem aceite');
+  await expect(invites.locator('.invite-row', { hasText: 'Banco Três' }).getByRole('button')).toHaveCount(0);
+  await expect(invites.getByLabel('Convidar instituição').locator('option')).toHaveText(['Banco Sete · Banco']);
+  await expect(invites).toContainText('não pode ser convidado de novo nesta solicitação');
+  await expect(invites.getByRole('link', { name: 'registre em Propostas' })).toHaveAttribute('href', '#propostas');
+  await open.getByRole('button', { name: 'Ver link: convite de Banco Cinco' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Convite já enviado' });
+  await expect(dialog).toContainText('nenhum e-mail novo foi enviado');
+  await expect(dialog.getByLabel('Link de convite')).toHaveValue(new RegExp(`#token=${'c'.repeat(64)}$`));
+  expect(sent).toEqual([{ rfq_id: RFQ, provider_id: 'x5' }]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test('todos os convites fechados sem proposta: o próximo passo é convidar, não esperar', async ({ page }) => {
+  const data = overview();
+  Object.assign(data.rfqs[0], { status: 'collecting', response_deadline: '2099-01-10', proposals: [], invites: [{ id: 'i3', provider_id: 'x3', provider_name: 'Banco Três', status: 'expired' }] });
+  await mockSession(page, { data });
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  const next = page.locator('.next-step-bar');
+  await expect(next).toContainText('Convidar outras instituições');
+  await expect(next).toContainText('Ninguém mais pode responder pelo portal');
+  await expect(next.getByRole('link', { name: 'Ver convites' })).toHaveAttribute('href', '#convites');
+});
+
 test('convites encerrados aparecem em português e não contam como "ainda sem resposta"', async ({ page }) => {
   const data = overview();
   data.rfqs[0].invites = [

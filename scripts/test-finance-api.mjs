@@ -185,7 +185,7 @@ await rejects('GET', 'rfqs', { url: `/api/finance/rfqs?organization_id=${OTHER_O
     if (entry.url.includes('fin_organizations')) return orgRow(BUYER, 'BUYER');
     if (entry.url.includes('fin_rfqs?')) return [{ id: RFQ, status: 'open' }];
     assert.equal(entry.authorization, 'Bearer user-jwt');
-    if (entry.url.includes('fin_rfq_invites?')) return [{ id: RFQ, rfq_id: RFQ, provider_id: PROVIDER_ORG, status: 'accepted' }];
+    if (entry.url.includes('fin_rfq_invites?')) return [{ id: RFQ, rfq_id: RFQ, provider_id: PROVIDER_ORG, status: 'accepted' }, { id: PROPOSAL, rfq_id: RFQ, provider_id: BUYER, status: 'invited', expires_at: '2020-01-01T00:00:00Z' }];
     if (entry.url.includes('fin_proposals?')) return [{ id: PROPOSAL, rfq_id: RFQ, provider_id: PROVIDER_ORG, current_version: 8 }];
     if (entry.url.includes('fin_proposal_versions?')) {
       const q = new URL(entry.url).searchParams;
@@ -197,7 +197,8 @@ await rejects('GET', 'rfqs', { url: `/api/finance/rfqs?organization_id=${OTHER_O
   });
   const result = (await call('GET', 'rfqs', { url: `/api/finance/rfqs?organization_id=${BUYER}&paged=1&context=1` })).payload;
   assert.equal(result.rows[0].proposals[0].rfq_revision, 3);
-  assert.equal(result.rows[0].invites.length, 1);
+  // O status gravado continua `invited` depois do prazo; quem lê a lista recebe o que ele vale agora.
+  assert.deepEqual(result.rows[0].invites.map((row) => row.status), ['accepted', 'expired']);
   await rejects('GET', 'rfqs', { url: `/api/finance/rfqs?organization_id=${BUYER}&paged=1&context=forged` }, 400);
 }
 
@@ -1346,6 +1347,36 @@ for(const overflow of [false,true]) {
   assert.equal(out.payload.invites[0].provider_name,'Instituição autorizada');
   assert.ok(sent.some(e=>e.url.includes('fin_providers')&&e.url.includes(`organization_id=eq.${BUYER}`)));
  }
+}
+// Revisões: a instituição recebe da que respondeu em diante, nunca o rascunho da empresa; a empresa lê só as suas.
+for (const [kind, answeredAt, expected] of [['BUYER', null, [3, 2, 1]], ['PROVIDER', null, [3]], ['PROVIDER', 2, [3, 2]]]) {
+  reset((entry) => {
+    if (entry.url.includes('fin_organizations')) return orgRow(kind === 'BUYER' ? BUYER : PROVIDER_ORG, kind);
+    if (entry.url.includes('fin_rfq_revisions')) return [3, 2, 1].map((revision) => ({ revision, snapshot: { title: `r${revision}` } }));
+    if (entry.url.includes('fin_proposals?')) return answeredAt ? [{ id: PROPOSAL }] : [];
+    if (entry.url.includes('fin_proposal_versions?')) return [{ rfq_revision: answeredAt }];
+    return [];
+  });
+  const org = kind === 'BUYER' ? BUYER : PROVIDER_ORG;
+  const out = await call('GET', 'rfq-revisions', { url: `/api/finance/rfq-revisions?organization_id=${org}&rfq_id=${RFQ}` });
+  assert.deepEqual(out.payload.rows.map((row) => row.revision), expected);
+  assert.equal(sent.find((entry) => entry.url.includes('fin_rfq_revisions')).url.includes(`organization_id=eq.${BUYER}`), kind === 'BUYER');
+}
+for (const [recipient, expires_at, status, changed] of [['antigo@if.example', '2999-01-01T00:00:00Z', 'invited', true], ['atual@if.example', '2999-01-01T00:00:00Z', 'invited', false], ['antigo@if.example', '2020-01-01T00:00:00Z', 'expired', false]]) {
+  reset((entry) => {
+    if (entry.url.includes('fin_organizations')) return orgRow(BUYER, 'BUYER');
+    if (entry.url.includes('fin_rfqs')) return [{ id: RFQ, organization_id: BUYER, product: 'credit' }];
+    if (entry.url.includes('fin_rfq_invites')) return [{ rfq_id: RFQ, provider_id: PROVIDER_ORG, status: 'invited', expires_at, recipient_mode: 'exact_email', recipient_email: recipient }];
+    if (entry.url.includes('fin_providers')) return [{ id: PROVIDER_ORG, name: 'Instituição', contact_email: 'Atual@if.example' }];
+    return [];
+  });
+  // As duas leituras que abrem a página da solicitação: o detalhe e o resumo da área de trabalho.
+  const detail = (await call('GET', `rfq/${RFQ}`)).payload.invites;
+  const summary = (await call('GET', 'overview', { url: `/api/finance/overview?organization_id=${BUYER}` })).payload.rfqs[0].invites;
+  for (const invites of [detail, summary]) {
+    assert.deepEqual([invites[0].status, invites[0].contact_changed, invites[0].provider_name], [status, changed, 'Instituição']);
+    assert.doesNotMatch(JSON.stringify(invites), /if\.example/, 'o e-mail do destinatário não acompanha o convite');
+  }
 }
 console.log('Lifecycle adversarial: provider cannot read decision, invite scope and truncation fail closed passed.');
 
