@@ -26,8 +26,8 @@ export function guidedQuestions(ctx, { providerId = null } = {}) {
     } },
     { key: 'decision', label: 'Quais negociações aguardam decisão?', run: async () => {
       const rows = rfqs.filter((row) => row.status === 'comparing');
-      return { rows: rows.map((row) => ({ title: row.title || 'Solicitação', detail: `${RFQ_STATUS[row.status]?.label} · ${plural((row.proposals || []).filter((p) => p.current_version > 0 && p.status !== 'withdrawn').length, 'proposta enviada', 'propostas enviadas')} pelo portal.`, href: `/finance/rfq.html?id=${row.id}#comparacao` })),
-        source: `Solicitações carregadas em avaliação (coleta encerrada, sem decisão).${limitNote(ctx.data.rfqs || [], OVERVIEW_LIMITS.rfqs, 'solicitações')}`, empty: 'Nenhuma solicitação em avaliação entre as carregadas.' };
+      return { rows: rows.map((row) => ({ title: row.title || 'Solicitação', detail: `${row.pending_approval ? 'Aprovação em andamento' : RFQ_STATUS[row.status]?.label} · ${plural((row.proposals || []).length, 'proposta enviada', 'propostas enviadas')} pelo portal.`, href: `/finance/rfq.html?id=${row.id}#${row.pending_approval ? 'aprovacoes' : 'comparacao'}` })),
+        source: `Solicitações carregadas em avaliação (coleta encerrada, sem decisão). Propostas que a empresa registrou de outro canal ficam na solicitação.${limitNote(ctx.data.rfqs || [], OVERVIEW_LIMITS.rfqs, 'solicitações')}`, empty: 'Nenhuma solicitação em avaliação entre as carregadas.' };
     } },
     { key: 'review', label: 'Quais sinais do Radar estão em revisão?', run: async () => {
       const page = await ctx.api(`opportunities?${new URLSearchParams({ organization_id: ctx.organization.id, status: 'under_review', limit: '25', ...(providerId ? { provider_id: providerId } : {}) })}`);

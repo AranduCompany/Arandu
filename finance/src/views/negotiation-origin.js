@@ -46,7 +46,7 @@ export function incumbentOnboarding(ctx, rfq, origin) {
  * done (há registro), current (onde o processo está), todo (ainda não), missing (sem registro).
  */
 export function negotiationJourney(rfq, { origin, decision = null, contract = null, pending = null } = {}) {
-  const live = (rfq.proposals || []).filter((row) => row.current_version > 0 && row.status !== 'withdrawn').length;
+  const live = (rfq.proposals || []).length;
   const external = Number(rfq.external_proposal_count ?? (rfq.external_decision_alternatives || []).length) || 0;
   const after = (statuses) => statuses.includes(rfq.status);
   const cancelled = rfq.status === 'cancelled';

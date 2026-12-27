@@ -11,7 +11,7 @@ assert.equal(incumbentInvite(rfq({ status: 'comparing' }), P, { canManage: true 
 assert.equal(incumbentInvite(rfq(), null, { canManage: true }).kind, 'unavailable');
 const invited = rfq({ status: 'open', invites: [{ provider_id: P, status: 'invited', expires_at: '2026-12-01' }, { provider_id: 'other', status: 'accepted' }] });
 assert.deepEqual(incumbentInvite(invited, P, { canManage: true }), { kind: 'invited', canInvite: false, proposal: false, expiresAt: '2026-12-01' });
-const accepted = rfq({ status: 'collecting', invites: [{ provider_id: P, status: 'revoked' }, { provider_id: P, status: 'accepted', accepted_at: '2026-11-02' }], proposals: [{ provider_id: P, current_version: 1, status: 'submitted' }] });
+const accepted = rfq({ status: 'collecting', invites: [{ provider_id: P, status: 'revoked' }, { provider_id: P, status: 'accepted', accepted_at: '2026-11-02' }], proposals: [{ provider_id: P, version: 1, status: 'submitted' }] });
 assert.equal(incumbentInvite(accepted, P).kind, 'accepted');
 assert.equal(incumbentInvite(accepted, P).proposal, true);
 const closed = rfq({ status: 'open', invites: [{ provider_id: P, status: 'expired' }] });

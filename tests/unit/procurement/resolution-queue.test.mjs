@@ -236,6 +236,14 @@ test('covenant por EBITDA leva ao cenário já na cláusula; o do grupo mantém 
   assert.equal(link(63), undefined);
 });
 
+test('medição atrasada diz desde quando venceu; o próximo prazo do contrato é de outro período', () => {
+  const s = structure();
+  s.covenants = { status: 'available', counts: { not_measured: 0 }, items: [{ obligation_id: id(66), title: 'Dívida líquida / EBITDA', legal_entity_id: E1, contract_id: C1, attention: 'awaiting_data', overdue_periods: 1, overdue_since: '2026-12-03', next: { due_on: '2027-03-03' } }] };
+  const row = build({ structure: s }).items.find((i) => i.key === `covenant:${id(66)}`);
+  assert.deepEqual(row.when, { at: '2026-12-03', label: 'Venceu em' });
+  assert.match(row.what, /^1 período vencido sem medição registrada, desde 03\/12\/2026\. Falta de medição não é conformidade\.$/);
+});
+
 test('covenant do grupo não é atribuído à empresa em foco, e a exceção em vigor é tratamento já dado', () => {
   const s = structure();
   s.covenants = { status: 'available', counts: { not_measured: 0 }, items: [

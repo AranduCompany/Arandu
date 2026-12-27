@@ -481,6 +481,7 @@ test('renegociação: fila inicia pelo contrato e a solicitação mostra origem,
   const C1 = '00000000-0000-4000-8000-0000000000c1';
   const overview = { ...OVERVIEW, contracts: OVERVIEW.contracts.map((row) => row.id === C1 ? { ...row, main_conditions: 'CDI + 1,9% a.a.', cost_summary: null } : row),
     rfqs: [...OVERVIEW.rfqs, { id: RENEWAL, organization_id: ORG, title: 'Renovação: Capital de giro 2025', product: 'credit', status: 'draft', revision: 1, owner_id: 'u1', invites: [], proposals: [] }] };
+  const renewal = overview.rfqs.at(-1);
   const calls = await setup(page, { overview });
   await page.route('**/api/finance/contract-renewal-rfq', (route) => route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ok: true, id: RENEWAL }) }));
   await page.route('**/api/finance/events?*', (route) => {
@@ -524,6 +525,13 @@ test('renegociação: fila inicia pelo contrato e a solicitação mostra origem,
   await expect(origin).toContainText('não pôde ser consultado agora');
   await origin.getByText('Condições em vigor e etapas · 1 condição sem registro').click();
   await expect(origin.locator('.deflist-row').filter({ hasText: 'Versão de referência da renegociação' })).toContainText('Não pôde ser lida agora');
+  // Proposta que a instituição enviou aparece nas etapas e no convite dela.
+  Object.assign(renewal, { status: 'collecting', invites: [{ provider_id: P_ATLAS, provider_name: 'Atlas Bank', status: 'accepted' }], proposals: [{ id: 'p1', provider_id: P_ATLAS, provider_name: 'Atlas Bank', version: 1, status: 'submitted', terms: {} }] });
+  await page.reload();
+  await expect(origin.locator('.incumbent-onboarding')).toContainText('Já há proposta enviada por ela.');
+  await origin.getByText('Condições em vigor e etapas · 1 condição sem registro').click();
+  await expect(origin.locator('[data-step="proposals"]')).toHaveAttribute('data-state', 'done');
+  await expect(origin.locator('[data-step="proposals"]')).toContainText('1 enviada pela instituição no portal');
 });
 
 test('renegociação: falha ao iniciar mantém o item e avisa que repetir não duplica', async ({ page }) => {
@@ -661,9 +669,12 @@ test('economics: só proposta externa → sem cálculo e com explicação', asyn
 // Relationship 360°: situação "propostas aguardando análise" leva direto à
 // comparação; sinal ligado a uma negociação abre a negociação.
 test('360: coleta encerrada com proposta vira trabalho de comparação; sinal mostra a negociação ligada', async ({ page }) => {
-  const R2 = '00000000-0000-4000-8000-0000000000d2';
+  const R2 = '00000000-0000-4000-8000-0000000000d2', R3 = '00000000-0000-4000-8000-0000000000d3';
+  // Mesmo formato do servidor: só vem proposta enviada, com `version` (loadProposalsWithTerms).
   const overview = { ...OVERVIEW, rfqs: [...OVERVIEW.rfqs, { id: R2, title: 'Capital de giro 2026', product: 'credit', status: 'comparing', revision: 1, response_deadline: day(-3), owner_id: 'u1',
-    invites: [{ provider_id: P_ATLAS, provider_name: 'Atlas Bank', status: 'accepted' }], proposals: [{ id: 'p1', current_version: 1, status: 'submitted' }, { id: 'p2', current_version: 1, status: 'withdrawn' }, { id: 'p3', current_version: 0, status: 'draft' }] }] };
+    invites: [{ provider_id: P_ATLAS, provider_name: 'Atlas Bank', status: 'accepted' }], proposals: [{ id: 'p1', provider_id: P_ATLAS, version: 1, status: 'submitted' }] },
+    { id: R3, title: 'Linha com aprovação pedida', product: 'credit', status: 'comparing', revision: 1, response_deadline: day(-3), owner_id: 'u1', pending_approval: true,
+      invites: [{ provider_id: P_ATLAS, provider_name: 'Atlas Bank', status: 'accepted' }], proposals: [{ id: 'p2', provider_id: P_ATLAS, version: 2, status: 'revised' }, { id: 'p3', provider_id: P_NEXO, version: 1, status: 'submitted' }] }] };
   await setup(page, { overview });
   await page.route('**/api/finance/opportunities?*', (route) => route.fulfill({ json: { ok: true, next: null, summary: [], rows: new URL(route.request().url()).searchParams.get('status') === 'under_review'
     ? [{ id: 'o1', cells: ['Renovação de contrato se aproxima', 'Aviso prévio próximo.', '—', 'Avaliar abrir processo de cotação', 'Em revisão'], context: { status: 'under_review', deadline: null, overdue: false, provider_id: P_ATLAS, legal_entity_id: null, source_object_type: 'contract', source_href: '/finance/contracts.html', linked_rfq_id: R2 } }] : [] } }));
@@ -671,12 +682,25 @@ test('360: coleta encerrada com proposta vira trabalho de comparação; sinal mo
   const waiting = page.locator('#relationship-center [data-situation="proposals_waiting"]');
   await expect(waiting).toContainText('Capital de giro 2026');
   await expect(waiting.getByRole('link', { name: /Comparar 1 proposta/ })).toHaveAttribute('href', new RegExp(`rfq\\.html\\?id=${R2}#comparacao`));
+  // Com a aprovação pedida, a vez é de quem aprova: a fila leva à aprovação, não a outra comparação.
+  const approving = page.locator('#relationship-center [data-situation="approval_running"]');
+  await expect(approving).toContainText('Linha com aprovação pedida');
+  await expect(approving.getByRole('link', { name: /Acompanhar aprovação/ })).toHaveAttribute('href', new RegExp(`rfq\\.html\\?id=${R3}#aprovacoes`));
   // Coleta aberta sem proposta continua "em andamento".
   await expect(page.locator('#relationship-center [data-situation="negotiation"]')).toContainText('Revisão de MDR');
+  // A fila abre com os primeiros itens; o sinal em revisão vem depois da aprovação em andamento.
+  await page.locator('#relationship-center').getByRole('button', { name: /Mostrar todos/ }).click();
   const signal = page.locator('#relationship-center [data-situation="signal_review"]');
   await expect(signal).toContainText('Atlas Bank');
   await expect(signal.getByRole('link', { name: 'Negociação ligada' })).toHaveAttribute('href', new RegExp(`rfq\\.html\\?id=${R2}`));
   await expect(signal).toContainText('Sem prazo registrado');
+  await page.getByRole('button', { name: 'Consultas' }).click();
+  const queries = page.getByRole('dialog', { name: 'Consultas do Arandu' });
+  await queries.getByRole('button', { name: 'Quais negociações aguardam decisão?' }).click();
+  const rows = queries.locator('.guided-rows li');
+  await expect(rows.filter({ hasText: 'Capital de giro 2026' })).toContainText('Em avaliação · 1 proposta enviada pelo portal.');
+  await expect(rows.filter({ hasText: 'Linha com aprovação pedida' })).toContainText('Aprovação em andamento · 2 propostas enviadas pelo portal.');
+  await expect(rows.getByRole('link', { name: 'Linha com aprovação pedida' })).toHaveAttribute('href', new RegExp(`${R3}#aprovacoes`));
 });
 
 // Catálogo de produtos: suporte declarado vem do código (negociação só onde há

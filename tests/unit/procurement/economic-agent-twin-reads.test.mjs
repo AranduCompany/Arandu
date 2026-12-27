@@ -5,6 +5,7 @@ import { declaredContext, economicAgentTools, handleFinanceEconomicAgent } from 
 import { INVESTIGATION_TOOLS } from '../../../lib/api/domains/finance-economic-investigations.mjs';
 import { prepareSgsCapture } from '../../../lib/finance/sgs-capture.mjs';
 import { ownGaps } from '../../../lib/finance/group-level-debt.mjs';
+import { changeDay } from '../../../lib/finance/twin-changes-copy.mjs';
 import { TOOL_LABEL } from '../../../lib/finance/tool-labels.mjs';
 import * as h from '../../support/economic-agent-harness.mjs';
 
@@ -426,6 +427,9 @@ test('covenants: última medição, folga e atraso na ordem do que pede atençã
   const result = await tools().get_covenant_status.execute({});
   assert.deepEqual(result.data.covenants.map((c) => [c.covenant, c.situation]), [['Cobertura de juros', 'Medição em atraso'], ['Dívida líquida / EBITDA', 'Última medição dentro do limite']]);
   assert.match(cells(result), /0,4x/);
+  const late = `1 período vencido sem medição registrada, desde ${changeDay(shift(TODAY, -4))}`;
+  assert.deepEqual(result.data.covenants.map((c) => c.late), [late, null]);
+  assert.equal(result.blocks[0].rows[0].situation, `Medição em atraso: ${late}`);
   assert.match(result.coverage_gaps.join(' '), /Cobertura de juros: uma medição em atraso/);
   assert.doesNotMatch(cells(result), /cumprid|conforme com/i);
   h.reset();
