@@ -55,3 +55,15 @@ export function refinancingPrefill({ facility, outstanding = null, asOf = null, 
     internal: { facility_id: facility.id, name: facility.name || '', maturity_on: maturity, amount_source: own ? 'desired' : known && brl ? 'outstanding_snapshot' : null }
   };
 }
+
+const AUTOMATIC = /^Renovação: /;
+
+/** Valores da operação para este rascunho, ou nulo quando não há uma operação só, com saldo em reais. */
+export function draftFill(rfq, rows) {
+  if (rfq.status !== 'draft' || rfq.product !== 'credit' || rows.length !== 1) return null;
+  const [{ facility, outstanding, last }] = rows;
+  const fill = refinancingPrefill({ facility, outstanding, asOf: last?.as_of ?? null });
+  if (fill.demand.amount === undefined) return null;
+  // O título automático leva o nome do contrato, que pode citar a instituição atual. O que a pessoa escreveu não muda.
+  return { title: AUTOMATIC.test(rfq.title ?? '') && Number(rfq.revision ?? 1) === 1 ? fill.title : null, description: fill.description, demand: fill.demand };
+}

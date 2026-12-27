@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
-import { negotiationInCourse, refinancingContract } from '../../../finance/src/views/refinancing-intake.js';
+import { draftFill, negotiationInCourse, refinancingContract } from '../../../finance/src/views/refinancing-intake.js';
 
 process.env.SUPABASE_URL = 'https://fixture.example.invalid';
 process.env.SUPABASE_ANON_KEY = 'fixture-public';
@@ -72,4 +72,23 @@ test('a tela só promete a ligação quando ela existe', () => {
   assert.equal(negotiationInCourse([{ rfq: { id: 'a', status: 'draft', revision: 1 } }, { rfq: { id: 'b', status: 'cancelled', revision: 4 } }]), null);
   assert.equal(negotiationInCourse([{ rfq: { id: 'a', status: 'draft', revision: 2 } }]).id, 'a');
   assert.equal(negotiationInCourse([{ rfq: { id: 'c', status: 'contracted' } }, { rfq: { id: 'b', status: 'collecting' } }]).id, 'b');
+});
+
+// ------------------------------------------------------------ rascunho de renovação aberto pelo contrato (ARA-51)
+const draft = { status: 'draft', product: 'credit', revision: 1, title: 'Renovação: CCB Banco Atual', demand: {} };
+const operation = { facility: { id: FACILITY, name: 'Capital de giro', kind: 'term_loan', currency: 'BRL', status: 'active' }, outstanding: 6150000, last: { as_of: '2026-12-15' }, active: true };
+
+test('rascunho sem demanda recebe a oferta do saldo registrado, sem prazo presumido nem nome da instituição', () => {
+  const fill = draftFill(draft, [operation]);
+  assert.deepEqual([fill.demand.amount, fill.demand.purpose, 'term_months' in fill.demand], [6150000, 'refinanciamento', false]);
+  assert.doesNotMatch(`${fill.title} ${fill.description}`, /Banco Atual|Capital de giro/);
+});
+
+test('sem uma operação só com saldo em reais não há oferta, e título escrito pela pessoa não muda', () => {
+  assert.equal(draftFill(draft, []), null);
+  assert.equal(draftFill(draft, [operation, operation]), null, 'duas operações no contrato: a escolha é da pessoa');
+  assert.equal(draftFill(draft, [{ ...operation, facility: { ...operation.facility, currency: 'USD' } }]), null);
+  assert.equal(draftFill(draft, [{ ...operation, outstanding: null, last: null }]), null, 'saldo ausente não vira zero');
+  for (const change of [{ status: 'open' }, { product: 'fx' }]) assert.equal(draftFill({ ...draft, ...change }, [operation]), null);
+  for (const change of [{ title: 'Giro 2027' }, { revision: 2 }]) assert.equal(draftFill({ ...draft, ...change }, [operation]).title, null);
 });

@@ -3,7 +3,7 @@ import { graphContextCard } from './graph-context.js';
 import { negotiationOrigin } from './negotiation-origin.js';
 // Detalhe da solicitação: contexto no topo, operação separada em abas.
 
-import { PRODUCTS } from '../../../lib/finance/product-fields.mjs';
+import { PRODUCTS, missingDemand, missingDemandText } from '../../../lib/finance/product-fields.mjs';
 import { el, icon, fieldValue, formatDate, relativeDays, daysUntil, plural, productLabel, RFQ_STATUS, PROPOSAL_STATUS, PROVIDER_KINDS, todayIso, timeAgo, textSpan, textStrong } from '../core.js';
 import { card, pill, tag, button, linkButton, emptyState, errorState, loading, tabs, definitionList, toast, confirmDialog, drawer, field, catalogControl, formValues, moneyBlocked, person, menu, progress, onSubmit, mutedText, toastError } from '../ui.js';
 import { loadEntities } from './entities.js';
@@ -120,7 +120,7 @@ export async function rfqDetail(ctx) {
   if (manage) {
     if (rfq.status === 'draft') actions.push(button('Abrir para propostas', { variant: 'primary', iconName: 'send', onClick: () => transition('open', {
       title: 'Abrir para propostas?', confirmLabel: 'Abrir solicitação',
-      description: (rfq.invites || []).length ? 'As instituições convidadas passam a ver a solicitação e podem enviar propostas até o prazo.' : 'Ainda não há instituições convidadas. Você pode abrir agora e convidar em seguida.' }) }));
+      description: `${missingDemand(rfq).length ? `A demanda está incompleta: falta informar ${missingDemandText(missingDemand(rfq))}. ` : ''}${(rfq.invites || []).length ? 'As instituições convidadas passam a ver a solicitação e podem enviar propostas até o prazo.' : 'Ainda não há instituições convidadas. Você pode abrir agora e convidar em seguida.'}` }) }));
     if (rfq.status === 'collecting') actions.push(button('Encerrar coleta e avaliar', { variant: 'primary', iconName: 'scale', onClick: () => transition('comparing', {
       title: 'Encerrar a coleta?', confirmLabel: 'Encerrar coleta',
       description: `${plural(proposals.length, 'proposta recebida', 'propostas recebidas')}. Instituições não poderão mais enviar ou revisar propostas, a menos que você reabra a coleta.` }) }));
@@ -370,6 +370,7 @@ function nextStepCard(ctx, rfq, { pending, approvals = [], decision, contract, p
     comparing: !decision && policy?.required_for_decision && approvalNextAction(approvals, { required: true }).kind === 'decide' ? ['#decisao', 'Registrar decisão']
       : rfq.proposals?.length ? ['#comparacao', 'Ver comparação'] : ['#propostas', 'Ver propostas'], decided: ['#decisao', 'Ver decisão']
   }[rfq.status] || null;
+  const missing = canonical && rfq.status === 'draft' ? missingDemand(rfq) : [];
   const viewerTurn = pending && isViewerTurn(pending, ctx.viewer?.id);
   const who = canonical?.actor === 'institution' ? 'Ação das instituições convidadas; você acompanha. Para registrar um follow-up, abra o relacionamento da instituição no Quadro de respostas.'
     : governanceGap || ['contracted', 'cancelled'].includes(rfq.status) ? null
@@ -378,7 +379,8 @@ function nextStepCard(ctx, rfq, { pending, approvals = [], decision, contract, p
   return el('section', { class: 'next-step next-step-bar', 'aria-label': 'Próximo passo' }, [
     el('div', { class: 'next-step-copy' }, [el('span', { class: 'next-step-kicker', text: 'Próximo passo' }), el('p', { class: 'next-step-title', text: text[0] }), el('p', { class: 'next-step-text', text: text[1] }),
       who ? el('p', { class: 'next-step-who', text: who }) : null]),
-    where ? el('a', { class: 'btn btn-sm btn-secondary next-step-link', href: where[0], text: where[1] }) : null
+    missing.length && manage ? button('Completar demanda', { size: 'sm', onClick: () => editDrawer(ctx, rfq, { focusKey: missing[0].key }) })
+      : where ? el('a', { class: 'btn btn-sm btn-secondary next-step-link', href: where[0], text: where[1] }) : null
   ]);
 }
 
@@ -412,7 +414,9 @@ function editDrawer(ctx, rfq, { focusKey = null } = {}) {
   const willNotify = rfq.status !== 'draft' && (rfq.invites || []).length;
   const status = el('p', { class: 'callout callout-info', role: 'status' }, [icon('info'), textSpan(`Você está editando a revisão ${rfq.revision || 1}. ${willNotify ? 'Uma mudança material cria a revisão ' + ((rfq.revision || 1) + 1) + ' e avisa as instituições convidadas. Propostas já enviadas continuam ligadas à revisão que responderam.' : 'Enquanto é rascunho, nenhuma instituição é avisado.'}`)]);
   const save = button(rfq.status === 'draft' ? 'Salvar alterações' : 'Publicar revisão', { variant: 'primary', type: 'submit', iconName: 'check' });
-  const dialog = drawer({ title: 'Editar solicitação', subtitle: rfq.title, body: [status, form], footer: [button('Cancelar', { variant: 'ghost', onClick: () => dialog.dismiss() }), save] });
+  const offer = el('div', { hidden: true });
+  if (missingDemand(rfq).length && !(__ARANDU_DEMO__ && ctx.mode === 'demo')) import('./rfq/operation-fill.js').then((m) => offer.replaceWith(m.operationFillOffer(ctx, rfq, form))).catch(() => offer.remove());
+  const dialog = drawer({ title: 'Editar solicitação', subtitle: rfq.title, body: [status, offer, form], footer: [button('Cancelar', { variant: 'ghost', onClick: () => dialog.dismiss() }), save] });
   save.setAttribute('form', 'revision-form');
   // Atalho da prontidão: leva direto ao campo pendente.
   if (focusKey) queueMicrotask(() => { const target = form.querySelector(`[name="${CSS.escape(focusKey)}"]`); target?.scrollIntoView?.({ block: 'center' }); target?.focus(); });

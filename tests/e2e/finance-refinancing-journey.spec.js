@@ -160,3 +160,40 @@ test('contratado: o cartão diz o que falta para fechar, registra a operação n
   await expect(close.locator('[data-done="false"]')).toHaveCount(0);
   await expect(next).toContainText('Refinanciamento fechado');
 });
+
+const renewal = { id: RFQ, organization_id: ORG, legal_entity_id: ENTITY, title: 'Renovação: CCB capital de giro', product: 'credit', status: 'draft', revision: 1, owner_id: 'u1', demand: {}, invites: [], proposals: [] };
+
+test('rascunho de renovação: completar a demanda vem antes de convidar, e o saldo registrado entra só quando a pessoa pede', async ({ page }) => {
+  const calls = await setup(page, { rfqs: [renewal] });
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  const next = page.locator('.next-step-bar');
+  await expect(next).toContainText('Completar a demanda');
+  await expect(next).toContainText('Falta informar valor desejado, finalidade e prazo desejado.');
+  await next.getByRole('button', { name: 'Completar demanda' }).click();
+  const form = page.locator('#revision-form'), offer = page.locator('.operation-fill');
+  await expect(offer).toContainText(/Capital de giro 2024, tem saldo de R\$\s6\.150\.000,00 em 15 de dez de 2026/);
+  await expect(form.locator('[name=amount]')).toHaveValue('');
+  // A oferta não pode esticar o painel: no celular o botão desce para baixo do texto.
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 360, height: 780 });
+  expect(await page.locator('.drawer-body').evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+  await page.setViewportSize(size);
+  await offer.getByRole('button', { name: 'Usar os dados da operação' }).click();
+  await expect(form.locator('[name=purpose]')).toHaveValue('refinanciamento');
+  await expect(form.locator('[name=term_months]')).toBeFocused();
+  await expect(form.locator('[name=term_months]')).toHaveValue('');
+  await expect(form.locator('[name=title]')).not.toHaveValue(/CCB capital de giro/);
+  await expect(page.getByText('Nada foi salvo ainda: revise e informe o prazo desejado.')).toBeVisible();
+  expect(calls.some((call) => call.method !== 'GET' && call.path.startsWith('rfq') && call.body?.demand)).toBe(false);
+});
+
+test('rascunho de renovação: o que a pessoa já escreveu não é trocado pela operação', async ({ page }) => {
+  await setup(page, { rfqs: [{ ...renewal, title: 'Giro 2027', demand: { purpose: 'capital_de_giro' } }] });
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  await page.getByRole('button', { name: 'Completar demanda' }).click();
+  await page.getByRole('button', { name: 'Usar os dados da operação' }).click();
+  const form = page.locator('#revision-form');
+  await expect(form.locator('[name=amount]')).not.toHaveValue('');
+  await expect(form.locator('[name=purpose]')).toHaveValue('capital_de_giro');
+  await expect(form.locator('[name=title]')).toHaveValue('Giro 2027');
+});
