@@ -117,3 +117,21 @@ test('instituição: operações, pagamentos, tarifas e o que é dito à parte s
   assert.equal((await call({ legal_entity_id: h.ENT, provider_id: h.PROVIDER_B })).group_level, null);
   await assert.rejects(call({ provider_id: 'nada' }), (e) => e.status === 400);
 });
+
+test('parcelas vencidas de várias operações: lê a organização, devolve só lançamentos que valem e falha inteira quando falta uma fonte', async () => {
+  const open = async () => {
+    const req = Object.assign(Readable.from([]), { method: 'GET', url: `/api/finance/facility-payments/open?organization_id=${h.ORG}`, headers: {} });
+    const res = { setHeader() {}, end(value) { this.payload = JSON.parse(value); } };
+    await handleFinance(req, res, 'facility-payments/open', h.deps);
+    return res.payload;
+  };
+  const F = h.state.facilities[0].id, before = `${new Date(Date.parse(`${month}-01T00:00:00Z`) - 86400000).toISOString().slice(0, 7)}`;
+  const due = (on) => ({ facility_id: F, legal_entity_id: h.ENT, schedule_version: 1, due_on: on, principal_amount: '100.00', recorded_at: '2026-01-01T00:00:00Z' });
+  h.state.repayments = [due(`${before}-10`), due(`${month}-01`)];
+  h.state.payments = [payment(), payment({ id: '00000000-0000-4000-8000-0000000000f2', competence: `${before}-01`, paid_on: `${before}-10`, verification_status: 'rejected' })];
+  const out = await open();
+  assert.deepEqual(out.installments, [{ facility_id: F, month: before, principal: '100.00', due_on: `${before}-10` }]);
+  assert.deepEqual(out.payments.map((row) => [row.facility_id, row.competence, row.interest_amount]), [[F, `${month}-01`, '10.00']]);
+  assert.equal(h.state.writes, 0);
+  for (const table of ['fin_facilities', 'fin_facility_payments', 'fin_facility_repayments']) { h.state.failTable = table; await assert.rejects(open(), undefined, table); }
+});

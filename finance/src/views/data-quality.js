@@ -27,7 +27,7 @@ const LIST = new Intl.ListFormat('pt-BR', { type: 'conjunction' });
 const opened = new Set();
 
 /** Duas ou mais operações com a mesma lacuna: o registro em conjunto evita um formulário por operação. */
-const BATCH = { 'registrar-contratos': (n) => `Registrar ${n} contratos`, 'registrar-cronogramas': (n) => `Registrar ${n} cronogramas`, 'atualizar-saldos': (n) => `Atualizar ${n} saldos` };
+const BATCH = { 'registrar-contratos': (n) => `Registrar ${n} contratos`, 'registrar-cronogramas': (n) => `Registrar ${n} cronogramas`, 'atualizar-saldos': (n) => `Atualizar ${n} saldos`, 'registrar-pagamentos': (n) => `Registrar pagamentos de ${n} operações` };
 function batchLinks(ctx, rows, key, entity) {
   if (!ctx.can('edit_profile')) return [];
   const wanted = rows.map((o) => o.cells[key].batch).filter(Boolean), times = (action) => wanted.filter((one) => one === action).length;

@@ -51,6 +51,13 @@ test('registro em conjunto: só para cronograma inexistente e para contrato de o
     ['atualizar-saldos', 'atualizar-saldos', 'atualizar-saldos', undefined]);
 });
 
+test('parcela sem nenhum lançamento entra no registro em conjunto; pagamento sem o principal se completa na operação', () => {
+  const cell = (payments) => cells(build([op('a')], { payments, repayments: [due('a', '2026-11')] })).payments;
+  assert.deepEqual([cell([]).text, cell([]).batch], ['1 parcela vencida sem pagamento lançado.', 'registrar-pagamentos']);
+  const partial = cell([payment('p', 'a', '2026-11', { principal_amount: null })]);
+  assert.deepEqual([partial.state, partial.batch], ['gap', undefined]);
+});
+
 test('cronograma que existe e não confere: diz o motivo e abre o registro que resolve', () => {
   const run = (schedule_reasons, schedule_state = 'inconsistent') => { const [o] = build([op('a', { schedule_state, schedule_reasons })], { facilities: [facility('a')] }).operations; return [o.cells.schedule.text, o.cells.schedule.action, o.mismatches, o.gaps]; };
   assert.deepEqual(run(['principal_exceeds_balance']), ['O cronograma registrado não confere: as parcelas declaradas somam mais que o saldo.', 'schedule', 1, 1]);

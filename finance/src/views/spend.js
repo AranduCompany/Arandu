@@ -115,7 +115,9 @@ export async function spend(ctx) {
     const plan = data.plan;
     if (!plan) return [errorState({ title: 'O cronograma não pôde ser lido agora', error: new Error('Os pagamentos foram lidos, mas não há com o que comparar.'), onRetry: load })];
     if (!plan.operations.length) return [card({ body: [emptyState({ title: 'Nada a comparar no período', iconName: 'calendar', compact: true, text: 'Nenhuma parcela de principal vencida nem pagamento de principal nestes meses.' })] })];
-    const open = plan.items.length;
+    const open = plan.items.length, here = scope.value === GROUP ? null : scope.value;
+    // Duas ou mais parcelas sem lançamento: marcar todas numa tela em vez de um formulário por parcela.
+    const unpaid = canRecord ? plan.items.filter((item) => item.status === 'no_payment_record').length : 0;
     return [
       card({ title: 'Principal pago contra a parcela declarada', subtitle: `${periodText()}. Juros não entram: não há projeção de períodos passados.`, body: [
         el('div', { class: 'table-scroll' }, el('table', { class: 'plan-grid', 'aria-label': 'Principal pago contra o cronograma, por operação e mês' }, [
@@ -124,7 +126,8 @@ export async function spend(ctx) {
         el('ul', { class: 'plan-legend', role: 'list', 'aria-label': 'Legenda' }, [...new Map(plan.operations.flatMap((row) => row.cells).filter((cell) => cell.state !== 'none').map((cell) => [cell.state, cell])).values()]
           .map((cell) => el('li', { 'data-state': cell.state }, [el('span', { class: 'plan-mark' }, icon(CELL_MARK[cell.state], { size: 12 })), textSpan(cell.state === 'missing' ? 'Falta lançamento ou dado (valor da parcela)' : cell.label)])))
       ] }),
-      open ? card({ title: 'O que conferir', subtitle: plural(open, 'mês com diferença ou sem dado', 'meses com diferença ou sem dado'), actions: [linkButton('Investigar custos', ctx.href(startInvestigationHref({ journey: 'costs', entity: scope.value === GROUP ? null : scope.value })), { size: 'sm' })],
+      open ? card({ title: 'O que conferir', subtitle: plural(open, 'mês com diferença ou sem dado', 'meses com diferença ou sem dado'), actions: [unpaid > 1 ? linkButton('Registrar várias parcelas', ctx.href(portfolioHref(here, 'registrar-pagamentos')), { size: 'sm' }) : null,
+        linkButton('Investigar custos', ctx.href(startInvestigationHref({ journey: 'costs', entity: here })), { size: 'sm' })].filter(Boolean),
         body: [el('ul', { class: 'plan-items', role: 'list' }, plan.items.map(planItem))] }) : null
     ].filter(Boolean);
   }
