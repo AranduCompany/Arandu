@@ -158,4 +158,7 @@ test('relatório: falha é recuperável e a impressão leva só o documento', as
   await expect(page.getByRole('button', { name: 'Imprimir ou salvar PDF' })).toBeHidden();
   await expect(page.locator('.rep-settings')).toBeHidden();
   await expect(page.getByTestId('periodic-report')).toBeVisible();
+  // No papel e no celular, o valor não quebra entre o símbolo e o número, em tabela nem em frase.
+  expect(await page.getByTestId('periodic-report').evaluate((node) => /(R\$|US\$) \d/.test(node.textContent))).toBe(false);
+  await expect(page.getByTestId('periodic-report')).toContainText('R$ 8.000.000,00');
 });

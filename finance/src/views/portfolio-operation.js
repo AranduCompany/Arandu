@@ -12,6 +12,7 @@ import { paymentsSection } from './portfolio-payments.js';
 import { operationReconciliation } from './balance-reconciliation.js';
 import { entityName, loadEntities } from './entities.js';
 import { SOURCES, amount, rateText } from './portfolio-shared.js';
+import { replacementText } from '../../../lib/finance/operation-endings-copy.mjs';
 
 const PAYMENTS_SHOWN = 3;
 const SNAPSHOTS_SHOWN = 6;
@@ -49,6 +50,9 @@ function operationView(ctx, { row, entities, result, manage, run, close, onSaved
     try { await ctx.send('facilities', { organization_id: ctx.organization.id, facility_id: facility.id, status: 'active' }); close(); toast('Operação reaberta.'); ctx.reload(); } catch (error) { toastError(error); }
   };
   const canRefinance = ctx.can('create_rfq') && row.active;
+  // Solicitação aberta a partir do contrato: a tela leva a ela. Outra só faz sentido depois da contratação.
+  const replacing = row.active ? (result.replacements ?? []).find((item) => item.facility_id === facility.id) ?? null : null;
+  const inCourse = replacing?.request && replacing.request.status !== 'contracted';
   const balance = manage ? button('Registrar saldo', { variant: row.no_balance ? 'primary' : 'secondary', onClick: form((m) => m.balanceForm(ctx, facility)) }) : null;
   const verify = manage ? button('Confirmar dado', { variant: row.review && !row.no_balance ? 'primary' : 'secondary', onClick: confirm }) : null;
   const edit = manage ? button('Editar', { onClick: form((m) => m.facilityForm(ctx, entities, facility, null, { guarantees })) }) : null;
@@ -85,10 +89,11 @@ function operationView(ctx, { row, entities, result, manage, run, close, onSaved
       snapshots.length > 1 ? { title: 'Histórico de saldo', body: [list(snapshots.slice(0, SNAPSHOTS_SHOWN).map((item) => [formatDate(item.as_of), item.outstanding_amount === null || item.outstanding_amount === undefined ? `${money(item.used_limit_amount)} de uso` : money(item.outstanding_amount), SOURCES[item.source]])),
         snapshots.length > SNAPSHOTS_SHOWN ? mutedText(`Mais ${plural(snapshots.length - SNAPSHOTS_SHOWN, 'fotografia anterior', 'fotografias anteriores')}.`) : null] } : null,
       guarantees.length ? { title: 'Garantias desta operação', body: [list(guarantees.map((item) => [item.description, item.committed_amount === null || item.committed_amount === undefined ? 'Sem valor' : amount(item.committed_amount, item.currency), GUARANTEE_KINDS[item.kind]]))] } : null,
-      canRefinance ? { title: 'Avaliar mudança', body: [el('div', { class: 'context-links' }, [
-        linkButton('Preparar refinanciamento', ctx.href(`/finance/new-rfq.html?refinance=${encodeURIComponent(facility.id)}`), { size: 'sm', variant: 'ghost' }),
-        hasAlternatives(facility) && facility.legal_entity_id ? linkButton('Comparar estruturas', ctx.href(alternativesHref({ facility_id: facility.id, legal_entity_id: facility.legal_entity_id })), { size: 'sm', variant: 'ghost' }) : null
-      ].filter(Boolean))] } : null,
+      canRefinance || replacing ? { title: 'Avaliar mudança', body: [replacing ? mutedText(replacementText(replacing)) : null, el('div', { class: 'context-links' }, [
+        replacing?.request ? linkButton('Ver solicitação', ctx.href(`/finance/rfq.html?id=${encodeURIComponent(replacing.request.id)}`), { size: 'sm', variant: 'ghost' }) : null,
+        canRefinance && !inCourse ? linkButton('Preparar refinanciamento', ctx.href(`/finance/new-rfq.html?refinance=${encodeURIComponent(facility.id)}`), { size: 'sm', variant: 'ghost' }) : null,
+        canRefinance && hasAlternatives(facility) && facility.legal_entity_id ? linkButton('Comparar estruturas', ctx.href(alternativesHref({ facility_id: facility.id, legal_entity_id: facility.legal_entity_id })), { size: 'sm', variant: 'ghost' }) : null
+      ].filter(Boolean))].filter(Boolean) } : null,
       manage && ['matured', 'cancelled'].includes(facility.status) ? { title: 'Encerrada por engano?', body: [el('div', { class: 'context-links' }, [button('Reabrir operação', { size: 'sm', variant: 'ghost', onClick: reopen })])] } : null,
       manage && row.active ? { title: 'Quitada ou terminada?', body: [el('div', { class: 'context-links' }, [button('Encerrar operação', { size: 'sm', variant: 'ghost', onClick: form((m) => m.settleForm(ctx, row)) })])] } : null
     ],

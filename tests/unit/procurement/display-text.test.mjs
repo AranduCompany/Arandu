@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { displayMoney, pluralText } from '../../../lib/finance/display-text.mjs';
+import { displayMoney, pluralText, wholeMoney } from '../../../lib/finance/display-text.mjs';
 import { readableText } from '../../../lib/finance/tool-labels.mjs';
 
 test('contagem ganha a forma certa, com o verbo junto; o resto do texto não muda', () => {
@@ -34,4 +34,10 @@ test('data ISO dentro de frase vira data de leitura; identificador e mês passam
   assert.equal(readableDates('SGS 12, janela 2026-11-24 a 2026-12-22; fim'), 'SGS 12, janela 24/11/2026 a 22/12/2026; fim');
   assert.equal(readableDates('fx-2026-12-22 e 2026-12'), 'fx-2026-12-22 e 2026-12');
   assert.equal(readableDates(null), null);
+});
+
+test('símbolo da moeda fica junto do número na quebra de linha; o resto do texto não muda', () => {
+  assert.equal(wholeMoney('Espera aprovação (R$ 12.000.000,00) e US$ 800,00'), 'Espera aprovação (R$\u00a012.000.000,00) e US$\u00a0800,00');
+  assert.equal(wholeMoney('EUR -5,00, € 3,00'), 'EUR\u00a0-5,00, €\u00a03,00');
+  for (const same of ['Saldo em BRL por indexador', 'CDI de 13,65%', 'Não informado']) assert.equal(wholeMoney(same), same);
 });

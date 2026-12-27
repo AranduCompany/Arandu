@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { endingUntil, operationEndings } from '../../../lib/finance/operation-endings.mjs';
+import { endingUntil, operationEndings, operationReplacements } from '../../../lib/finance/operation-endings.mjs';
 import { endingAmountText, endingLine, endingPending, endingUnderway, replacementLabel, replacementText } from '../../../lib/finance/operation-endings-copy.mjs';
 
 // Operação que termina em 90 dias (ARA-51, ARA-58): só registros, falta dita, nenhuma recomendação. Dados sintéticos.
@@ -70,4 +70,13 @@ test('substituição: solicitação que mais andou, renovação iniciada, nada r
   // Na linha da renovação do contrato, o estado da renovação já está escrito.
   assert.equal(replacementText(read()[0], { renewal: true }), 'Nenhuma solicitação registrada a partir do contrato.');
   assert.equal(plain(endingLine(read()[0], { where: ', no nível do grupo' })), 'Ponte, no nível do grupo: o saldo inteiro, R$ 100,00, vence em 15/01/2027. Nenhuma renovação nem solicitação registrada a partir do contrato.');
+});
+
+test('carteira inteira, em qualquer prazo: só aparece a operação ativa que já tem algo registrado ou que não pôde ser verificada', () => {
+  const far = facility({ id: 'longe', maturity_on: '2031-01-15' }), sources = { contracts: [contract, { id: 'c2', status: 'renewing' }], origins: [{ contract_id: 'c1', rfq_id: 'r1' }], requests: [{ id: 'r1', title: 'Renovação', status: 'collecting', created_at: '2026-12-01' }] };
+  const facilities = [far, facility({ id: 'renova', contract_id: 'c2' }), facility({ id: 'solta', contract_id: null }), facility({ id: 'encerrada', status: 'matured' }), facility({ id: 'invisivel', contract_id: 'c9' })];
+  assert.deepEqual(operationReplacements({ facilities, ...sources }), [
+    { facility_id: 'longe', state: 'request', request: { id: 'r1', title: 'Renovação', status: 'collecting' } }, { facility_id: 'renova', state: 'renewing', request: null }, { facility_id: 'invisivel', state: 'unread', request: null }]);
+  for (const missing of ['contracts', 'origins', 'requests']) assert.equal(operationReplacements({ facilities: [far], ...sources, [missing]: null })[0].state, 'unread', missing);
+  assert.deepEqual(operationReplacements({ facilities: [far], ...sources, origins: [] }), []);
 });

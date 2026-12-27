@@ -80,6 +80,14 @@ test('da carteira aos cronogramas: o que a operação informa vem pronto, o rest
   await expect(dialogOf(page)).toContainText('As operações sem cronograma também estão sem saldo.');
 });
 
+test('vencimentos com as duas ações de cronograma no cartão: nada passa da largura da tela', async ({ page }) => {
+  await setup(page);
+  await page.goto('/finance/portfolio.html#vencimentos');
+  await expect(page.getByRole('button', { name: 'Registrar cronogramas' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Importar cronogramas' })).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+});
+
 test('resposta que não chega: continuar lê o cronograma gravado; o de outra pessoa nunca é sobrescrito', async ({ page }) => {
   const lost = new Map();
   const calls = await setup(page, {

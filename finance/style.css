@@ -1091,7 +1091,7 @@ main#main.landing{max-width:1120px;margin:0 auto;padding:var(--s6) var(--s6) var
   .dashboard .card-head{flex-wrap:wrap}.dashboard .card-head-text{flex:1 1 200px}
   .card-disclosure-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 var(--s3)}.card-disclosure-detail{grid-area:2/1}.card-disclosure-head .icon{grid-area:1/2/span 2}
   .action-cta,.action-when{display:none}
-  .card-head{padding:var(--s4) var(--s4) 0;flex-wrap:wrap}.card-head-text{flex:1 1 180px}
+  .card-head{padding:var(--s4) var(--s4) 0;flex-wrap:wrap}.card-head-text{flex:1 1 180px}.card-actions{flex:0 1 auto;flex-wrap:wrap}
   .card-body{padding:var(--s3) var(--s4) var(--s4)}
   .field-grid,.choice-cards{grid-template-columns:minmax(0,1fr)}
   .deflist-2,.deflist-3{grid-template-columns:minmax(0,1fr)}
@@ -1430,7 +1430,7 @@ tr.highlighted>td,.proposal-card.highlighted,.document-row.highlighted,.comment.
   .facility-table .op-due>span:first-child::before{content:"Vence "}
   .portfolio .card-head{flex-wrap:wrap}.portfolio .card-head-text{flex:1 1 180px}
   .refinancing-row{gap:4px var(--s3)}.refinancing-row>strong,.refinancing-row>.muted{grid-column:1/-1}.refinancing-row>.muted{grid-row:2}
-  .window-date{text-align:left;white-space:normal}.window-date>span{display:inline-block;white-space:nowrap}
+  .window-date{display:flex;flex-wrap:wrap;gap:0 var(--s1);text-align:left}
   .guarantee-list .guarantee-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}.guarantee-row .mini-main{grid-column:1/-1}.guarantee-row .mini-side{text-align:left}
   .pair-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2) var(--s4);padding:var(--s3) 0}
   .data-table.pair-table td{display:grid;gap:0;padding:0;text-align:left;justify-content:stretch}

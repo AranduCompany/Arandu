@@ -13,6 +13,7 @@ import { requestedOperationAction } from '../../../lib/finance/intent-actions.mj
 import { SCHEDULE_COVERAGE } from '../../../lib/finance/schedule-import-fields.mjs';
 import { loadEntities, entityName, entityContextSelect, inContext, linkedEntity, outsideFocus, selectedEntity } from './entities.js';
 import { SOURCES, amount, indexerLabel, rateText } from './portfolio-shared.js';
+import { replacementLabel } from '../../../lib/finance/operation-endings-copy.mjs';
 
 const forms = () => import('./portfolio-forms.js');
 const HORIZONS = [3, 6, 12, 18, 24, 36];
@@ -217,11 +218,15 @@ export async function portfolio(ctx) {
     horizonSelect.value = String(horizon);
     const part = slot({ class: 'pane-body' }, () => {
       const rows = scoped(result.views.refinancing_windows);
+      const replacing = new Map((result.replacements ?? []).map((row) => [row.facility_id, row]));
+      const step = (row, request) => (request ? el('a', { class: 'link-button', href: ctx.href(`/finance/rfq.html?id=${encodeURIComponent(request.id)}`), 'aria-label': `Ver solicitação de ${row.name}`, text: 'Ver solicitação' })
+        : ctx.can('create_rfq') ? el('a', { class: 'link-button', href: ctx.href(`/finance/new-rfq.html?refinance=${encodeURIComponent(row.id)}`), dataset: { intent: 'preparar-refinanciamento' }, 'aria-label': `Preparar refinanciamento de ${row.name}`, text: 'Preparar refinanciamento' }) : null);
+      const stage = (item) => (!item ? null : el('span', { class: 'row-sub', text: item.state === 'unread' ? 'Não foi possível ler se já há solicitação' : replacementLabel(item) }));
       return rows.length ? [el('ul', { class: 'window-list', role: 'list' }, rows.map((row) => el('li', { class: 'refinancing-row' }, [
         textStrong(row.name),
         el('span', { class: `window-date${daysUntil(row.maturity_on) <= NEAR_DAYS ? ' warn' : ''}` }, [textSpan(formatDate(row.maturity_on)), soft(` ${relativeDays(row.maturity_on)}`)]),
-        soft([row.provider || 'Instituição não informada', entities.rows.length ? entityName(entities, row.legal_entity_id) : null, row.outstanding === null || row.outstanding === undefined ? 'sem saldo registrado' : `saldo ${amount(row.outstanding, row.currency)}`].filter(Boolean).join(' · ')),
-        ctx.can('create_rfq') ? el('a', { class: 'link-button', href: ctx.href(`/finance/new-rfq.html?refinance=${encodeURIComponent(row.id)}`), dataset: { intent: 'preparar-refinanciamento' }, 'aria-label': `Preparar refinanciamento de ${row.name}`, text: 'Preparar refinanciamento' }) : null
+        el('span', { class: 'muted' }, [textSpan([row.provider || 'Instituição não informada', entities.rows.length ? entityName(entities, row.legal_entity_id) : null, row.outstanding === null || row.outstanding === undefined ? 'sem saldo registrado' : `saldo ${amount(row.outstanding, row.currency)}`].filter(Boolean).join(' · ')), stage(replacing.get(row.id))].filter(Boolean)),
+        step(row, replacing.get(row.id)?.request)
       ].filter(Boolean))))] : [mutedText('Nenhum vencimento final no horizonte escolhido.')];
     });
     horizonSelect.addEventListener('change', () => { horizon = Number(horizonSelect.value); redraw(part, ...later); });
