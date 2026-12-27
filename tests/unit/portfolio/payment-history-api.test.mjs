@@ -158,3 +158,22 @@ test('o que espera a conferência de quem lê: só o que outra pessoa lançou, p
   h.state.failTable = 'fin_facility_payments';
   await assert.rejects(waiting());
 });
+
+test('o que falta lançar e conferir, em contagem por operação; cada leitura falha sozinha', async () => {
+  const pending = async () => {
+    const req = Object.assign(Readable.from([]), { method: 'GET', url: `/api/finance/facility-payments/pending?organization_id=${h.ORG}`, headers: {} });
+    const res = { setHeader() {}, end(value) { this.payload = JSON.parse(value); } };
+    await handleFinance(req, res, 'facility-payments/pending', h.deps);
+    return res.payload;
+  };
+  const [first] = h.state.facilities, F = first.id, before = new Date(Date.parse(`${month}-01T00:00:00Z`) - 86400000).toISOString().slice(0, 7);
+  h.state.repayments = [before, month].map((at) => ({ facility_id: F, legal_entity_id: h.ENT, schedule_version: 1, due_on: `${at}-01`, principal_amount: '100.00', recorded_at: '2026-01-01T00:00:00Z' }));
+  h.state.payments = [payment({ verification_status: 'unverified', source_type: 'bank_statement', source_reference: 'Extrato', evidence_reference: 'Pasta', recorded_by: '00000000-0000-4000-8000-0000000000aa' })];
+  const own = { facility_id: F, operation: first.name, legal_entity_id: first.legal_entity_id ?? null, count: 1 };
+  const { missing, review } = await pending();
+  assert.deepEqual([missing, review], [[{ ...own, since: `${before}-01` }], [own]]);
+  assert.equal(h.state.writes, 0);
+  h.state.failTable = 'fin_facility_repayments';
+  const partial = await pending();
+  assert.deepEqual([partial.missing, partial.review], [null, [own]]);
+});

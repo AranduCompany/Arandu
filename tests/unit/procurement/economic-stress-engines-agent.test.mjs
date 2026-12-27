@@ -122,6 +122,7 @@ test('briefing: custo pago, divergência e concentração só com registros, sem
   assert.match(byKind.paid_cost.detail, /Principal amortizado fica fora do custo/);
   assert.match(byKind.paid_cost.detail, /não são zero/);
   assert.match(byKind.payment_divergence.value, /1 diferença confirmada/);
+  assert.deepEqual(byKind.payment_divergence.counts, { confirmed: 1, insufficient: 0, missing: 0 });
   assert.match(byKind.payment_divergence.detail, /não é, por si, cobrança indevida/);
   assert.match(byKind.commitment_concentration.detail, /não indica cobertura nem falta de caixa/);
   assert.doesNotMatch(byKind.commitment_concentration.value, /\d{4}-\d{2}/, 'mês por extenso, sem data ISO na tela');

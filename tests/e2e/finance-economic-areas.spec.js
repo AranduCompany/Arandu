@@ -517,6 +517,8 @@ test('Visão do Twin: vencimentos por prazo, covenants, custos e cobertura da en
   const coverage = page.getByTestId('twin-coverage');
   await coverage.getByText('Saldo conhecido na data de corte').click();
   await expect(coverage.getByRole('link', { name: 'Nota de crédito Banco Exemplo' }).first()).toHaveAttribute('href', `/finance/portfolio.html#facility-${FAC(2)}`);
+  await coverage.getByText('Cronograma de principal coerente com o saldo').click();
+  await expect(coverage.getByRole('link', { name: 'Registrar cronograma: Debênture IPCA' })).toHaveAttribute('href', `/finance/portfolio.html?acao=registrar-cronograma#facility-${FAC(3)}`);
   noInternals(await page.locator('#main').innerText());
   // Trocar a entidade troca o recorte, o endereço e as continuações; seção que falhou diz isso.
   await page.getByLabel('Entidade', { exact: true }).selectOption(ENT2);

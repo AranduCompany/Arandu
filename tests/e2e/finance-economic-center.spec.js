@@ -1279,6 +1279,29 @@ test('Central: quem não é administrador recebe um próximo passo que consegue 
   await expect(first.locator('summary')).toContainText('O que falta depende de outra pessoa.');
 });
 
+// ARA-58: parcela sem lançamento e pagamento sem conferência levam a quem resolve; não viram divergência a investigar.
+test('Central: pagamentos a lançar e a conferir têm o próprio passo, e a falta de lançamento não pede investigação',async({page},info)=>{
+  const fact={id:'payment_divergence',kind:'payment_divergence',title:'Principal pago × cronograma declarado (6 meses)',value:'0 diferenças confirmadas; 2 com dado insuficiente',basis:'observed',detail:'Diferença não é cobrança indevida.',investigate:'x',counts:{confirmed:0,insufficient:2,missing:2}};
+  await setup(page,{structure:debtStructure(),briefingData:{...briefing,facts:[fact]}});
+  const row={facility_id:OPERATION,operation:'Capital de giro',legal_entity_id:ENT};
+  let pending={ok:true,missing:[{...row,count:2,since:'2026-10-10'}],review:[{...row,count:3}]};
+  await page.route('**/api/finance/facility-payments/pending?*',route=>route.fulfill({status:pending?200:502,contentType:'application/json',body:JSON.stringify(pending??{ok:false,error:'Fonte indisponível'})}));
+  await open(page);
+  const item=(text)=>page.getByTestId('center-item').filter({hasText:text});
+  await expect(item('Pagamentos à espera da sua conferência')).toContainText('Capital de giro: 3 pagamentos.');
+  await expect(item('Pagamentos à espera da sua conferência').getByRole('link',{name:/^Conferir pagamentos/})).toHaveAttribute('href',new RegExp(`acao=conferir-pagamentos&entidade=${ENT}`));
+  await page.getByRole('button',{name:/^Completar dados/}).click();
+  await expect(item('Parcelas vencidas sem pagamento lançado')).toContainText('Capital de giro: 2 parcelas, desde 10/10/2026.');
+  await expect(item('Parcelas vencidas sem pagamento lançado').getByRole('link',{name:/^Registrar pagamentos/})).toHaveAttribute('href',new RegExp(`acao=registrar-pagamentos&entidade=${ENT}`));
+  await expect(page.getByTestId('center-item').filter({hasText:'Principal pago × cronograma'})).toHaveCount(0);
+  if(process.env.SHOTS)await page.locator('.eco-queue').screenshot({path:`${process.env.SHOTS}/central-pagamentos-${info.project.name}.png`});
+  // Sem a leitura, o fato volta e a tela diz o que não leu.
+  pending=null;
+  await page.reload();
+  await expect(page.getByTestId('center-unread')).toContainText('As parcelas vencidas sem pagamento lançado não puderam ser lidas agora.');
+  await expect(item('Principal pago × cronograma')).toContainText('Falta dado');
+});
+
 // ARA-58: três investigações com o mesmo nome e corte são uma linha; as outras abrem pelo painel. Covenant leva ao cenário.
 test('Central: investigação repetida ocupa uma linha, e o covenant leva ao cenário já na cláusula',async({page},info)=>{
   const id=n=>`00000000-0000-4000-8000-0000000000b${n}`,CLAUSE='00000000-0000-4000-8000-0000000000c7',structure=debtStructure();

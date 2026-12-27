@@ -139,6 +139,14 @@ test('taxa no contrato: só quando percentual e spread do CDI estão declarados,
   assert.deepEqual([terms({ di_percentage: 112.5, spread_pct_year: 0 }), terms({ di_percentage: 112.5, spread_pct_year: null }), terms({ di_percentage: null, spread_pct_year: 2 }), terms(null)], [true, false, false, false]);
 });
 
+test('cobertura do cronograma: diz por que não confere e, com o saldo atrasado, manda atualizar o saldo', () => {
+  const gap = (balance_as_of, due_on, principal_amount) => structure([exposure('a', { balance: { as_of: balance_as_of, outstanding: '100.00', conflict: false } })],
+    { registry: { a: { schedule_version: 1 } }, repayments: [{ facility_id: 'a', schedule_version: 1, due_on, principal_amount }] }).coverage.find((c) => c.id === 'schedule').missing[0];
+  assert.deepEqual(gap('2026-11-30', '2026-12-10', '100.00'), { facility_id: 'a', operation: 'Operação a', entity: 'Matriz', reason: 'há parcelas vencidas depois do último saldo: atualize o saldo', fix: 'balance' });
+  // Parcelas que somam mais que o saldo não se resolvem só com a data: o passo continua sendo conferir o cronograma.
+  assert.deepEqual(gap('2026-12-20', '2027-01-10', '900.00'), { facility_id: 'a', operation: 'Operação a', entity: 'Matriz', reason: 'as parcelas declaradas somam mais que o saldo' });
+});
+
 test('próxima parcela: vencimento final não é parcela, e cronograma que não confere não é falta de parcela', () => {
   const op = (over) => ({ outstanding: '100.00', balance_state: 'known', schedule_state: 'declared', schedule_reasons: [], maturity_only: false, maturity_on: '2027-10-15', next_due_on: null, ...over });
   const read = (over) => { const due = nextDue(op(over)); return [due.on, due.text, due.note]; };
