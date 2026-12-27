@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { declaredContext, economicAgentTools } from '../../../lib/api/domains/finance-economic-agent.mjs';
-import { nextSteps, runInvestigationTool } from '../../../lib/api/domains/finance-economic-investigations.mjs';
+import { INVESTIGATION_TOOLS, nextSteps, runInvestigationTool } from '../../../lib/api/domains/finance-economic-investigations.mjs';
 import { eligibleToRun } from '../../../lib/finance/economic-investigation-run.mjs';
+import { hasParamForm } from '../../../lib/finance/economic-investigation-params.mjs';
 import { changeDay } from '../../../lib/finance/twin-changes-copy.mjs';
 import * as h from '../../support/economic-agent-harness.mjs';
 
@@ -20,15 +21,20 @@ const covenant = () => {
   state.covenants = [{ obligation_id: 'o1', metric: 'Dívida líquida / EBITDA', operator: 'le', threshold: '2.5', unit: 'ratio', currency: null }];
 };
 const GOALS = ['full_review', 'risk', 'inflation', 'scenario', 'concentration', 'costs', 'debt_service', 'refinancing', 'covenants', 'event', 'mission', 'liquidity', 'composite'];
+// Os que abrem investigação; os outros dois planos são só da conversa.
+const INVESTIGATION_GOALS = GOALS.slice(0, -2);
 
-test('toda etapa oferecida como pronta aceita rodar sem parâmetros, em cada objetivo', async () => {
+test('toda etapa oferecida como pronta roda só com o que o plano traz, e a que pede valores tem onde informá-los', async () => {
   h.reset(); covenant();
   let ran = 0;
   for (const goal of GOALS) {
     const investigation = { organization_id: ORG, legal_entity_id: ENT, as_of: TODAY, premises: {}, premises_version: 1, objective_kind: goal };
     const run = (tool, args = {}) => runInvestigationTool({ token: 'user-jwt', investigation, label: 'Empresa Sintética', tool, args });
     const plan = { seq: 1, tool: 'plan_investigation', status: 'ok', premises_version: 1, args: { goal }, result: await run('plan_investigation', { goal }) };
-    for (const step of eligibleToRun(nextSteps(investigation, [plan]))) { await assert.doesNotReject(() => run(step.tool), `${goal}: ${step.tool}`); ran += 1; }
+    const next = nextSteps(investigation, [plan]);
+    for (const step of eligibleToRun(next)) { await assert.doesNotReject(() => run(step.tool, step.args ?? {}), `${goal}: ${step.tool}`); ran += 1; }
+    // Sem isto a investigação para num pedido que a tela não sabe atender. A missão tem o próprio caminho, a partir de uma etapa com resultado.
+    if (INVESTIGATION_GOALS.includes(goal)) for (const step of next.steps.filter((s) => s.needs_input && s.ready && !INVESTIGATION_TOOLS.prepare.includes(s.tool))) assert.ok(hasParamForm(step.tool), `${goal}: ${step.tool} pede valores sem formulário`);
   }
   assert.ok(ran > 20, String(ran));
 });

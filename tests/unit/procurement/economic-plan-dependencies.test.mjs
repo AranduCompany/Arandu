@@ -44,3 +44,11 @@ test('objetivo fora do catálogo é recusado pelo esquema', () => {
   assert.equal(tools().plan_investigation.schema.validate({ goal: 'qualquer' }).success, false);
   assert.equal(tools().plan_investigation.schema.validate({ goal: 'composite' }).success, true);
 });
+
+test('o plano já escolhe a série oficial de cada objetivo: ler um índice não é hipótese da pessoa', async () => {
+  setup();
+  const series = async (goal) => (await planOf(goal)).filter((s) => s.tool === 'get_market_observation').map((s) => [s.status, s.args]);
+  for (const goal of ['full_review', 'risk', 'scenario', 'refinancing', 'covenants', 'composite']) assert.deepEqual(await series(goal), [['available', { series_id: 432 }]], goal);
+  assert.deepEqual(await series('inflation'), [['available', { series_id: 433 }]]);
+  for (const id of [432, 433]) assert.equal(tools().get_market_observation.schema.validate({ series_id: id }).success, true);
+});

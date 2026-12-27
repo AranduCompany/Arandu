@@ -55,3 +55,16 @@ test('falha no meio: para, diz que recarregou e que nada foi repetido; interromp
   assert.match(failed, /recarregado do servidor e nenhuma etapa foi repetida automaticamente/);
   assert.match(runProgressText({ done: 0, finished: true, stop: true }), /a etapa já enviada, se houver, segue registrada/);
 });
+
+// ARA-31: "Serviço da dívida" parava pedindo "valores seus" para uma leitura que o plano já trazia pronta, sem formulário para abrir.
+test('leitura que o plano já traz com os parâmetros roda sozinha e libera a que depende dela; hipótese continua da pessoa', () => {
+  const steps = [P(1, 'get_debt_service_profile', { args: {} }), P(2, 'get_liquidity_commitments', { depends_on: [{ tool: 'get_debt_service_profile', args: {} }] }), P(3, 'get_market_observation', { args: { series_id: 432 } }),
+    P(4, 'compare_cdi_scenarios', { args: { scenarios: [] } }), P(5, 'calculate_cdi_impact', { args: { shock_pp: 1 } })];
+  const first = nextSteps(inv, [plan(1, steps)]);
+  assert.deepEqual(eligibleToRun(first).map((s) => [s.tool, s.args]), [['get_debt_service_profile', {}], ['get_market_observation', { series_id: 432 }]]);
+  assert.deepEqual(first.steps.map((s) => s.needs_input), [false, false, false, true, true]);
+  assert.deepEqual(names(eligibleToRun(nextSteps(inv, [plan(1, steps), run(2, 'get_debt_service_profile', 'ok'), run(3, 'get_market_observation', 'ok', { args: { series_id: 432 } })]))), ['get_liquidity_commitments']);
+  // Outra série não responde pela do plano. Plano antigo, sem a série, ainda pede a escolha.
+  assert.deepEqual(names(eligibleToRun(nextSteps(inv, [plan(1, steps.slice(2, 3)), run(2, 'get_market_observation', 'ok', { args: { series_id: 1 } })]))), ['get_market_observation']);
+  assert.equal(nextSteps(inv, [plan(1, [P(1, 'get_market_observation')])]).steps[0].needs_input, true);
+});
