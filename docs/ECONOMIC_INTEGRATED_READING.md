@@ -333,6 +333,11 @@ A fila "Para resolver" sai por urgência, prazo ou valor (`lib/finance/resolutio
 uma natureza, uma moeda e um horizonte: efeito calculado nas parcelas, valor pedido para aprovação, fatos da carteira e saldo das operações
 envolvidas. Blocos não se comparam e não há nota geral. Item sem valor ou sem prazo fica num bloco próprio, dito como falta.
 
+Operação que termina em 90 dias aparece na fila e no relatório executivo com o que ainda se deve, o que vence no último dia e em que pé
+está a substituição (`lib/finance/operation-endings.mjs`): solicitação criada a partir do contrato, renovação iniciada ou nada registrado. Se
+a renovação do contrato já está na fila, o texto entra na linha dela. O valor do último dia só sai de cronograma que fecha com o saldo, ou do
+saldo inteiro quando a operação é declarada em parcela única. A tela não supõe que falte plano: quitar com o próprio caixa não fica registrado aqui.
+
 Registro no nível do grupo é o que não tem uma empresa específica. Cláusulas, garantias e contratos do grupo entram nos prazos do calendário
 de cada empresa, marcados (`entityOrGroup`); solicitações, tarefas e aprovações seguem o filtro. Dívida do grupo não entra na conta de nenhuma:
 Central, Twin, calendário, Instituições, Carteira, plano de caixa e relatório executivo dizem quanto ficou fora, por moeda, com o caminho

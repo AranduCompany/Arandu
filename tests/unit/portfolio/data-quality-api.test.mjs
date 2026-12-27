@@ -35,7 +35,7 @@ test('entidade: toda leitura leva organização e entidade; documentos ficam for
   assert.equal(out.outside.some((group) => group.key === 'documents'), false);
   assert.equal(urls('fin_extraction_facts').length, 0);
   assert.ok(urls('fin_guarantees').length && urls('fin_guarantees').every((url) => url.includes(`organization_id=eq.${h.ORG}`)));
-  for (const table of ['fin_obligation_monitor', 'fin_facility_payments']) assert.ok(urls(table).length && urls(table).every((url) => url.includes(`organization_id=eq.${h.ORG}`) && url.includes(table === 'fin_obligation_monitor' ? `or=(legal_entity_id.eq.${h.ENT},legal_entity_id.is.null)` : `legal_entity_id=eq.${h.ENT}`)), table);
+  for (const table of ['fin_obligation_monitor', 'fin_facility_payments']) assert.ok(urls(table).length && urls(table).every((url) => url.includes(`organization_id=eq.${h.ORG}`) && url.includes(table === 'fin_obligation_monitor' ? `or=(legal_entity_id.eq.${h.ENT},legal_entity_id.is.null)` : `facility_id=in.(${h.state.facilities.map((f) => f.id).join(',')})`)), table);
 });
 
 test('fonte que falha volta como não lida, sem derrubar as outras; a base que falha derruba', async () => {

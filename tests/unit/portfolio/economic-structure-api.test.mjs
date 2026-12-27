@@ -161,3 +161,28 @@ test('forma de amortizar vem do cadastro ou, sem ela, dos termos do contrato; o 
   facility.amortization = 'price';
   assert.equal((await operation()).maturity_only, true);
 });
+
+test('operações que terminam em 90 dias vêm com a solicitação aberta a partir do contrato, para todas as empresas que a pessoa lê', async () => {
+  const soon = new Date(Date.parse(`${h.TODAY}T00:00:00Z`) + 30 * 86400000).toISOString().slice(0, 10), rfq = '00000000-0000-4000-8000-0000000000b7';
+  h.state.facilities[0].maturity_on = soon;
+  h.state.facilities[1].maturity_on = soon;
+  h.state.facilities[1].legal_entity_id = h.OTHER_ENT;
+  h.state.contracts = [{ id: h.CONTRACT, status: 'active' }, { id: h.CONTRACT2, status: 'renewing' }];
+  h.state.events = [{ id: 'ev1', event_type: 'rfq_created_from_contract', entity_type: 'rfq', entity_id: rfq, metadata: { contract_id: h.CONTRACT } }];
+  h.state.rfqs = [{ id: rfq, title: 'Capital de giro novo', status: 'collecting', created_at: '2026-12-01T10:00:00Z' }];
+  const { endings } = await call({ legal_entity_id: h.ENT });
+  assert.equal(endings.status, 'available');
+  assert.deepEqual(endings.items.map((row) => [row.facility_id, row.legal_entity_id, row.state, row.request?.id ?? null]).sort((a, b) => a[2].localeCompare(b[2])), [[h.FAC_CDI2, h.OTHER_ENT, 'renewing', null], [h.FAC_CDI, h.ENT, 'request', rfq]]);
+  const asked = h.state.sent.find((e) => e.url.includes('event_type=eq.rfq_created_from_contract')).url;
+  assert.ok(asked.includes(`organization_id=eq.${h.ORG}`) && asked.includes('entity_type=eq.rfq'));
+  assert.equal(h.state.writes, 0);
+  // Uma leitura que falha não vira "nada registrado", e a lista que falha não vira lista vazia.
+  h.state.failTable = 'fin_rfqs?select=id,title,status';
+  assert.equal((await call()).endings.items.find((row) => row.facility_id === h.FAC_CDI).state, 'unread');
+  h.state.failTable = 'fin_facilities?select=id,name,kind,legal_entity_id';
+  assert.equal((await call()).endings.status, 'unavailable');
+});
+
+test('data de corte passada não mostra operações que terminam: contrato e solicitação são os de hoje', async () => {
+  assert.equal((await call({ legal_entity_id: h.ENT, as_of: '2026-06-30' })).endings.items, null);
+});

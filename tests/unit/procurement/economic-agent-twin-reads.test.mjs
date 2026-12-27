@@ -15,7 +15,7 @@ process.env.SUPABASE_ANON_KEY = 'test-anon-key';
 delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 h.installFetch();
 const { ORG, ENT, TODAY, state } = h;
-const NEW_TOOLS = ['list_economic_events', 'trace_economic_impact', 'get_data_quality', 'compare_debt_records', 'reconcile_debt_balances', 'get_twin_changes', 'get_covenant_status', 'list_credit_proposals', 'get_debt_guarantees'];
+const NEW_TOOLS = ['list_economic_events', 'trace_economic_impact', 'get_data_quality', 'compare_debt_records', 'reconcile_debt_balances', 'get_twin_changes', 'get_covenant_status', 'list_credit_proposals', 'get_debt_guarantees', 'get_operation_endings'];
 
 const shift = (day, days) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 const tools = (asOf = TODAY) => economicAgentTools({ token: 'user-jwt', organizationId: ORG, entityId: ENT, entityLabel: 'Empresa Sintética', asOf, declared: declaredContext(), userTexts: [] });
@@ -334,6 +334,56 @@ test('garantias: o que cada uma cobre, a que termina antes da dívida e o que n�
   assert.deepEqual([none.coverage, none.data.guarantees.length], ['none_registered', 0]);
   assert.match(none.data.note, /não prova/);
   assert.equal((await tools(shift(TODAY, -1)).get_debt_guarantees.execute({})).coverage, 'unavailable');
+});
+
+// A mesma leitura da Central e do relatório: o que termina em 90 dias, quanto vence no fim e o que já existe no lugar.
+test('operações que terminam logo: data, valor no fim e substituição registrada; nada é recomendado', async () => {
+  h.reset();
+  const [cdi, second, pre] = state.facilities, RFQ = '00000000-0000-4000-8000-0000000000d1', UNIT = '00000000-0000-4000-8000-0000000000d2';
+  Object.assign(cdi, { maturity_on: shift(TODAY, 40), amortization: 'bullet' });
+  Object.assign(second, { maturity_on: shift(TODAY, 91) });
+  Object.assign(pre, { maturity_on: null });
+  state.contracts = [{ id: cdi.contract_id, organization_id: ORG, legal_entity_id: ENT, status: 'active', title: 'Contrato CDI' }];
+  state.entities.push({ id: UNIT, legal_name: 'Filial Sintética', parent_id: ENT, organization_id: ORG });
+  state.facilities.push({ ...pre, id: '00000000-0000-4000-8000-0000000000d3', name: 'Capital de giro da filial', legal_entity_id: UNIT, maturity_on: shift(TODAY, 10) });
+  const read = async () => tools().get_operation_endings.execute({});
+  const first = await read();
+  assert.deepEqual(first.data.operations.map((row) => [row.operation, row.ends_on, row.days_left, row.replacement, row.needs_attention]), [
+    ['Capital de giro da filial (da unidade Filial Sintética)', br(shift(TODAY, 10)), 10, 'Sem contrato vinculado', true], [cdi.name, br(shift(TODAY, 40)), 40, 'Nada registrado', true]]);
+  assert.deepEqual([first.data.operations[1].outstanding, first.data.operations[1].due_on_last_day], ['2500000.00', '2500000.00']);
+  assert.deepEqual([first.data.operations_without_final_date, first.coverage, first.sources[0].basis], [1, 'partial', 'declared']);
+  assert.match(first.blocks.at(-1).text, new RegExp(`Sem vencimento final registrado: ${pre.name}\\. Não dá para dizer se terminam`));
+  assert.match(first.data.note, /Quitar com o próprio caixa não aparece aqui/);
+  assert.ok(first.coverage_gaps.some((gap) => /Capital de giro da filial: sem saldo registrado/.test(gap)));
+  assert.doesNotMatch(JSON.stringify(first.blocks), /[0-9a-f]{8}-[0-9a-f]{4}-|no_contract|bullet|recomend|melhor/i);
+  // Solicitação criada a partir do contrato: a que já saiu do rascunho deixa de pedir atenção.
+  state.events = [{ id: 'e1', entity_id: RFQ, entity_type: 'rfq', event_type: 'rfq_created_from_contract', metadata: { contract_id: cdi.contract_id } }];
+  state.rfqs = [{ id: RFQ, title: 'Renovação do CDI', status: 'collecting', created_at: `${TODAY}T10:00:00Z` }];
+  const underway = (await read()).data.operations[1];
+  assert.deepEqual([underway.replacement, underway.needs_attention], ['Solicitação em coleta de propostas', false]);
+  // Fonte que falha é dita; sem operação no período, também o que não dá para saber.
+  state.failTable = 'fin_rfqs';
+  assert.equal((await read()).data.operations[1].replacement, 'Não foi possível ler');
+  state.failTable = 'fin_facilities';
+  await assert.rejects(read);
+  h.reset();
+  state.facilities.forEach((row) => { row.maturity_on = shift(TODAY, 400); });
+  const none = await read();
+  assert.deepEqual([none.data.operations.length, none.coverage], [0, 'registered']);
+  assert.match(none.data.note, /^Nenhuma operação com vencimento registrado termina nos próximos 90 dias\./);
+  assert.equal((await tools(shift(TODAY, -1)).get_operation_endings.execute({})).coverage, 'unavailable');
+});
+
+test('plano: o fim das operações vira etapa só quando alguma termina logo', async () => {
+  h.reset();
+  const step = async (goal, asOf) => (await tools(asOf).plan_investigation.execute({ goal })).data.steps.find((s) => s.tool === 'get_operation_endings');
+  state.facilities.forEach((row) => { row.maturity_on = shift(TODAY, 91); });
+  assert.equal(await step('refinancing'), undefined);
+  state.facilities[0].maturity_on = shift(TODAY, 90);
+  for (const goal of ['refinancing', 'liquidity', 'risk', 'full_review']) assert.equal((await step(goal)).status, 'available', goal);
+  assert.equal(await step('inflation'), undefined);
+  state.facilities[0].maturity_on = shift(TODAY, 80);
+  assert.equal((await step('refinancing', shift(TODAY, -1))).status, 'no_coverage');
 });
 
 test('plano: garantia vira etapa só quando há uma registrada, e leitura que falha é dita', async () => {

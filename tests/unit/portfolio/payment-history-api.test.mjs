@@ -32,7 +32,7 @@ test('entidade: pagamentos e operações sob organização e entidade, sem escri
   assert.deepEqual([out.currencies[0].cost_total, out.currencies[0].cost_complete, out.currencies[0].principal_paid], ['10.00', false, '100.00']);
   assert.equal(out.plan.operations[0].cells.at(-1).state, 'ok');
   assert.equal(h.state.writes, 0);
-  assert.ok(h.state.sent.some((e) => e.url.includes('/fin_facility_payments') && e.url.includes(`organization_id=eq.${h.ORG}`) && e.url.includes(`facility.legal_entity_id=eq.${h.ENT}`)));
+  assert.ok(h.state.sent.some((e) => e.url.includes('/fin_facility_payments') && e.url.includes(`organization_id=eq.${h.ORG}`) && e.url.includes(`facility_id=in.(${h.state.facilities.map((f) => f.id).join(',')})`)), 'pagamentos das operações da empresa');
   for (const table of ['fin_facilities', 'fin_fee_observations']) assert.ok(h.state.sent.some((e) => e.url.includes(`/${table}`) && e.url.includes(`organization_id=eq.${h.ORG}`) && e.url.includes(`legal_entity_id=eq.${h.ENT}`)), table);
 });
 

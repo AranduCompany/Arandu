@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { endingUntil, operationEndings } from '../../../lib/finance/operation-endings.mjs';
+import { endingAmountText, endingLine, endingPending, endingUnderway, replacementLabel, replacementText } from '../../../lib/finance/operation-endings-copy.mjs';
+
+// Operação que termina em 90 dias (ARA-51, ARA-58): só registros, falta dita, nenhuma recomendação. Dados sintéticos.
+const asOf = '2026-12-27';
+const facility = (over = {}) => ({ id: 'f1', name: 'Ponte', kind: 'term_loan', legal_entity_id: 'e1', contract_id: 'c1', currency: 'BRL', status: 'active', maturity_on: '2027-01-15', amortization: 'price', schedule_version: 1, approved_limit: null, ...over });
+const balance = (amount, over = {}) => ({ facility_id: 'f1', as_of: '2026-12-01', recorded_at: '2026-12-01T10:00:00Z', outstanding_amount: amount, used_limit_amount: null, ...over });
+const due = (on, amount, over = {}) => ({ facility_id: 'f1', schedule_version: 1, due_on: on, principal_amount: amount, ...over });
+const contract = { id: 'c1', status: 'active' };
+const read = (over = {}) => operationEndings({ asOf, facilities: [facility()], balances: [balance('100.00')], repayments: [due('2027-01-15', '100.00')], contracts: [contract], origins: [], requests: [], ...over });
+const plain = (text) => text.replace(/\u00a0/g, ' ');
+
+test('entram as operações ativas que terminam de hoje até 90 dias depois, da mais próxima para a mais distante', () => {
+  const rows = read({ facilities: [facility({ id: 'longe', maturity_on: endingUntil(asOf) }), facility({ id: 'hoje', maturity_on: asOf }), facility({ id: 'fora', maturity_on: '2027-03-28' }), facility({ id: 'ontem', maturity_on: '2026-12-26' }), facility({ id: 'quitada', status: 'closed' }), facility({ id: 'sem data', maturity_on: null })] });
+  assert.equal(endingUntil(asOf), '2027-03-27');
+  assert.deepEqual(rows.map((row) => [row.facility_id, row.days]), [['hoje', 0], ['longe', 90]]);
+});
+
+test('valor do último dia vem do cronograma que fecha com o saldo; sem isso, não é informado', () => {
+  const [whole] = read();
+  assert.deepEqual([whole.outstanding, whole.last_principal], ['100.00', '100.00']);
+  assert.equal(plain(endingAmountText(whole)), 'O saldo inteiro, R$ 100,00, vence em 15/01/2027.');
+  const [part] = read({ repayments: [due('2027-01-01', '40.00'), due('2027-01-15', '60.00')] });
+  assert.equal(plain(endingAmountText(part)), 'Termina em 15/01/2027, com R$ 100,00 de saldo a pagar até lá, R$ 60,00 no último dia.');
+  // Parcelas que somam mais que o saldo: o cronograma não serve de base.
+  const [broken] = read({ repayments: [due('2027-01-15', '500.00')] });
+  assert.equal(broken.last_principal, null);
+  assert.equal(plain(endingAmountText(broken)), 'Termina em 15/01/2027, com R$ 100,00 de saldo a pagar até lá.');
+  // Sem cronograma, só a operação declarada em parcela única vence inteira no fim.
+  assert.equal(read({ repayments: [] })[0].last_principal, null);
+  assert.equal(read({ repayments: [], facilities: [facility({ amortization: 'bullet' })] })[0].last_principal, '100.00');
+  assert.equal(read({ repayments: null, facilities: [facility({ amortization: 'bullet' })] })[0].last_principal, null, 'cronograma que não foi lido não é cronograma que não existe');
+});
+
+test('saldo que falta, que não foi lido e que é zero são três coisas diferentes', () => {
+  const [missing] = read({ balances: [] }), [unread] = read({ balances: null }), [zero] = read({ balances: [balance('0.00')], repayments: [] });
+  assert.deepEqual([missing, unread, zero].map((row) => [row.balance_state, row.outstanding]), [['missing', null], ['unread', null], ['known', '0.00']]);
+  assert.equal(endingAmountText(missing), 'Termina em 15/01/2027, sem saldo registrado.');
+  assert.equal(endingAmountText(unread), 'Termina em 15/01/2027. O saldo não pôde ser lido agora.');
+  assert.equal(endingAmountText(zero), 'Termina em 15/01/2027, com saldo zerado no último registro.');
+  assert.deepEqual([missing, unread, zero].map(endingPending), [true, true, false]);
+});
+
+test('linha: o limite que acaba é dito, e o uso registrado entra quando não há saldo', () => {
+  const line = facility({ kind: 'revolving_credit', approved_limit: '500.00' });
+  const [used] = read({ facilities: [line], balances: [balance(null, { used_limit_amount: '120.00' })], repayments: [] });
+  assert.equal(plain(endingAmountText(used)), 'Termina em 15/01/2027, com R$ 120,00 de limite usado no último registro. O limite de R$ 500,00 acaba na mesma data.');
+  const [idle] = read({ facilities: [line], balances: [balance('0.00')], repayments: [] });
+  assert.equal(endingPending(idle), true, 'linha sem uso ainda perde a disponibilidade');
+  // Limite de empréstimo a prazo é o valor contratado, não disponibilidade.
+  assert.equal(read({ facilities: [facility({ approved_limit: '500.00' })] })[0].limit, null);
+});
+
+test('substituição: solicitação que mais andou, renovação iniciada, nada registrado, sem contrato e não lido', () => {
+  const origins = [{ contract_id: 'c1', rfq_id: 'r1' }, { contract_id: 'c1', rfq_id: 'r2' }, { contract_id: 'c1', rfq_id: 'r3' }, { contract_id: 'outro', rfq_id: 'r4' }];
+  const requests = [{ id: 'r1', title: 'Rascunho', status: 'draft', created_at: '2026-12-20' }, { id: 'r2', title: 'Capital de giro', status: 'collecting', created_at: '2026-12-01' }, { id: 'r3', title: 'Cancelada', status: 'cancelled', created_at: '2026-12-22' }, { id: 'r4', title: 'De outro contrato', status: 'contracted', created_at: '2026-12-22' }];
+  const [going] = read({ origins, requests });
+  assert.deepEqual([going.state, going.request.id], ['request', 'r2']);
+  assert.equal(replacementText(going), 'A solicitação "Capital de giro", criada a partir do contrato, está em coleta de propostas.');
+  assert.equal(read({ origins: [origins[2]], requests })[0].state, 'none', 'solicitação cancelada não substitui nada');
+  assert.equal(read({ contracts: [{ id: 'c1', status: 'renewing' }] })[0].state, 'renewing');
+  assert.equal(read({ facilities: [facility({ contract_id: null })] })[0].state, 'no_contract');
+  for (const failed of [{ contracts: null }, { contracts: [] }, { origins: null }, { requests: null }]) assert.equal(read(failed)[0].state, 'unread');
+  const [done] = read({ origins: [{ contract_id: 'c1', rfq_id: 'r4' }], requests });
+  assert.deepEqual([replacementLabel(done), endingPending(done)], ['Solicitação já contratada', false]);
+  const [draft] = read({ origins: [origins[0]], requests });
+  assert.deepEqual([going, draft, done].map(endingUnderway), [true, false, true], 'rascunho ainda não chegou a nenhuma instituição');
+  // Na linha da renovação do contrato, o estado da renovação já está escrito.
+  assert.equal(replacementText(read()[0], { renewal: true }), 'Nenhuma solicitação registrada a partir do contrato.');
+  assert.equal(plain(endingLine(read()[0], { where: ', no nível do grupo' })), 'Ponte, no nível do grupo: o saldo inteiro, R$ 100,00, vence em 15/01/2027. Nenhuma renovação nem solicitação registrada a partir do contrato.');
+});
