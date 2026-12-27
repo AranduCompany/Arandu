@@ -533,7 +533,7 @@ export async function economicCenter(ctx) {
     const value = (result) => (result.status === 'fulfilled' ? result.value : null);
     const entity = scope.legal_entity_id;
     const rows = value(investigations)?.investigations ?? (investigations.status === 'fulfilled' ? [] : null);
-    const queue = buildResolutionQueue({ entity, briefing: b, operations: isOperationsQueue(value(operations)) ? value(operations) : null, structure: value(structure), investigations: rows, agreement: value(agreement), balances: value(balances), savedChanges: value(savedChanges), diRows: cdiRows(value(twin)),
+    const queue = buildResolutionQueue({ entity, briefing: b, operations: isOperationsQueue(value(operations)) ? value(operations) : null, structure: value(structure), investigations: rows, agreement: value(agreement), balances: value(balances), savedChanges: value(savedChanges), diRows: cdiRows(value(twin)), manage: ctx.can('create_rfq'),
       tasks: value(tasks)?.rows ?? null, tasksPartial: Boolean(value(tasks)?.page?.has_more), viewer: ctx.viewer ?? {}, work: resolutionWork({
         approvals: ctx.approvalsError ? null : value(requests) ?? [],
         // Sem acesso ao registro de covenants, ou ambiente sem ele, não é leitura que falhou.

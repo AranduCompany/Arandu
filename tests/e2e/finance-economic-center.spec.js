@@ -1315,3 +1315,32 @@ test('Central: cenário guardado só entra na fila quando os registros mudaram, 
   await expect(page.locator('#main')).toContainText('Não foi possível conferir se os registros mudaram desde os cenários guardados.');
   await expect(item).toHaveCount(0);
 });
+
+// ARA-51/ARA-58: vencimento final sem dizer se já existe algo no lugar parecia só mais uma parcela.
+test('Central: operação que termina em 90 dias diz quanto vence, em que pé está a substituição e leva ao próximo passo',async({page},info)=>{
+  const F='00000000-0000-4000-8000-0000000000d1',F2='00000000-0000-4000-8000-0000000000d2',C='00000000-0000-4000-8000-0000000000d3',R='00000000-0000-4000-8000-0000000000d4',structure=debtStructure();
+  const ending=(over)=>({facility_id:F,operation:'Ponte IPCA',legal_entity_id:ENT,contract_id:C,currency:'BRL',maturity_on:'2027-01-15',days:32,outstanding:'4200000.00',balance_state:'known',used:null,last_principal:'4200000.00',limit:null,state:'none',request:null,...over});
+  structure.endings={status:'available',items:[ending(),ending({facility_id:F2,operation:'Conta garantida',outstanding:null,balance_state:'missing',last_principal:null,limit:'500000.00',state:'request',request:{id:R,title:'Nova conta garantida',status:'collecting'}})]};
+  await setup(page,{structure});
+  await open(page);
+  const item=page.locator(`[data-key="ending:${F}"]`),going=page.locator(`[data-key="ending:${F2}"]`),panel=page.getByRole('dialog');
+  await expect(item).toContainText('Termina sem substituição registrada');
+  await expect(item).toContainText(/O saldo inteiro, R\$\s4\.200\.000,00, vence em 15\/01\/2027\. Nenhuma renovação nem solicitação registrada a partir do contrato\./);
+  await expect(item.getByRole('link',{name:'Preparar solicitação: Ponte IPCA'})).toHaveAttribute('href',`/finance/new-rfq.html?refinance=${F}`);
+  await expect(going).toContainText('Substituição em andamento');
+  await expect(going).toContainText(/sem saldo registrado\. O limite de R\$\s500\.000,00 acaba na mesma data\. A solicitação "Nova conta garantida", criada a partir do contrato, está em coleta de propostas\./);
+  await expect(going.getByRole('link',{name:'Ver solicitação: Conta garantida'})).toHaveAttribute('href',`/finance/rfq.html?id=${R}`);
+  if(process.env.SHOTS)await item.screenshot({path:`${process.env.SHOTS}/central-termina-${info.project.name}.png`});
+  await item.locator('.res-title').click();
+  await expect(panel.getByRole('link',{name:'Ver no plano de caixa'})).toHaveAttribute('href',`/finance/economic-impact.html?entidade=${ENT}&cenario=liquidity`);
+  await expect(panel.getByRole('link',{name:'Ver contrato'})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test('Central: sem ler as operações que terminam, diz que não leu',async({page})=>{
+  const structure=debtStructure();
+  structure.endings={status:'unavailable'};
+  await setup(page,{structure});
+  await open(page);
+  await expect(page.getByText('Não foi possível ler quais operações terminam em 90 dias. Isso não indica que nenhuma termine.')).toBeVisible();
+});

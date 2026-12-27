@@ -297,3 +297,38 @@ test('garantia vencida ou perto de terminar com a dívida em aberto entra na fil
   assert.deepEqual(build({ structure: { ...base, guarantees: { status: 'unavailable', reason: 'source_unavailable' } } }).unread, ['As garantias não puderam ser lidas agora.']);
   assert.deepEqual(build({ structure: { ...base, guarantees: { status: 'unavailable', reason: 'historical_cutoff_not_provable' } } }).unread, []);
 });
+
+test('operação que termina completa a renovação que já está na fila; sem ela, tem linha própria com o próximo passo de quem lê', () => {
+  const ending = (over = {}) => ({ facility_id: F1, operation: 'Giro CDI', legal_entity_id: E1, contract_id: C1, currency: 'BRL', maturity_on: '2027-01-15', days: 19, outstanding: '4200000.00', balance_state: 'known', used: null, last_principal: '4200000.00', limit: null, state: 'none', request: null, ...over });
+  const at = (...items) => ({ ...structure(), endings: { status: 'available', items } });
+  const renewal = { key: `renewal:${C1}`, kind: 'renewal', group: 'decide', rank: 'late', entity_id: E1, title: 'Contrato com Banco Alfa', status: { label: 'Aviso prévio vencido', tone: 'danger' }, what: 'Falta decidir.', href: '/x', next: 'Decidir renovação' };
+  const joined = build({ structure: at(ending()), work: { items: [renewal], unread: [] }, manage: true });
+  assert.deepEqual(joined.items.map((i) => i.key), [`renewal:${C1}`], 'um problema, uma linha');
+  assert.match(joined.items[0].what, /^Falta decidir\. Giro CDI: o saldo inteiro, R\$\s4\.200\.000,00, vence em 15\/01\/2027\. Nenhuma solicitação registrada a partir do contrato\.$/);
+  assert.deepEqual([joined.items[0].operations, joined.items[0].next], [[F1], 'Decidir renovação']);
+
+  const [own] = build({ structure: at(ending()), manage: true }).items;
+  assert.deepEqual([own.key, own.group, own.status.label, own.when.at, own.next, own.href], [`ending:${F1}`, 'decide', 'Termina sem substituição registrada', '2027-01-15', 'Preparar solicitação', `/finance/new-rfq.html?refinance=${F1}`]);
+  assert.deepEqual(own.links.map((l) => l.label), ['Ver contrato', 'Ver no plano de caixa']);
+  assert.equal(build({ structure: at(ending()) }).items[0].next, 'Ver contrato', 'quem não cria solicitação recebe um passo que consegue dar');
+  const [going] = build({ structure: at(ending({ state: 'request', request: { id: id(71), title: 'Capital de giro', status: 'comparing' } })), manage: true }).items;
+  assert.deepEqual([going.group, going.next, going.href, going.status.tone], ['act', 'Ver solicitação', `/finance/rfq.html?id=${id(71)}`, 'info']);
+  const [draft] = build({ structure: at(ending({ state: 'request', request: { id: id(71), title: 'Capital de giro', status: 'draft' } })), manage: true }).items;
+  assert.deepEqual([draft.status, draft.next], [{ label: 'Solicitação em rascunho', tone: 'warning' }, 'Ver solicitação'], 'rascunho não conta como substituição em andamento');
+  const [loose] = build({ structure: at(ending({ contract_id: null, state: 'no_contract' })), manage: true }).items;
+  assert.deepEqual([loose.group, loose.next, loose.assign], ['data', 'Vincular contrato', []]);
+
+  // Já contratada ou quitada não pede ninguém; leitura que falhou é dita.
+  assert.deepEqual(build({ structure: at(ending({ state: 'request', request: { id: id(71), title: 'X', status: 'contracted' } }), ending({ facility_id: F2, outstanding: '0.00', last_principal: null })) }).items, []);
+  assert.match(build({ structure: { ...structure(), endings: { status: 'unavailable' } } }).unread.join(' '), /operações terminam em 90 dias\. Isso não indica que nenhuma termine/);
+});
+
+test('principal a vencer diz quanto dele é o fim de uma operação, e a tarefa criada por um lado vale no outro', () => {
+  const by_currency = [{ currency: 'BRL', ladder: { buckets: [{ key: 'd90', entries: [{ facility_id: F1, operation: 'Giro CDI', due_on: '2027-01-15', amount: '4200000.00' }] }] } }];
+  const facts = [{ id: 'maturity:BRL', kind: 'maturity', title: 'Principal a vencer em 3 meses (BRL)', value: 'R$ 4.475.308,35', basis: 'declared', detail: 'Só principal, sem juros.' }];
+  const endings = { status: 'available', items: [{ facility_id: F1, operation: 'Giro CDI', legal_entity_id: E1, contract_id: C1, currency: 'BRL', maturity_on: '2027-01-15', outstanding: '4200000.00', balance_state: 'known', last_principal: '4200000.00', limit: null, state: 'none', request: null }] };
+  const q = build({ briefing: briefing({ facts }), structure: { ...structure({ by_currency }), endings } });
+  const fact = q.items.find((i) => i.kind === 'fact'), own = q.items.find((i) => i.kind === 'ending');
+  assert.match(fact.what, /^Só principal, sem juros\. Inclui o fim de Giro CDI, R\$\s4\.200\.000,00 em 15\/01\/2027\.$/);
+  assert.equal(fact.assign[0].title, own.assign[0].title);
+});

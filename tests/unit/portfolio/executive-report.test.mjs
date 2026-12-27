@@ -309,3 +309,29 @@ test('API: garantias do recorte entram no relatório; leitura que falha é dita'
   h.state.failTable = 'fin_guarantees';
   assert.equal(section(await call(), 'garantias').state, 'unread');
 });
+
+test('vencimentos: operação que termina em 90 dias sai com o valor e o que há registrado para substituí-la', () => {
+  const ending = (over) => ({ facility_id: ID, operation: 'Giro Alfa', legal_entity_id: ID, entity: 'Alfa', place: null, contract_id: ID, currency: 'BRL', maturity_on: '2026-07-15', outstanding: '4200000.00', balance_state: 'known', last_principal: '4200000.00', limit: null, state: 'none', request: null, ...over });
+  const endings = [ending(), ending({ operation: 'Linha do grupo', place: 'no nível do grupo', entity: 'Nível de grupo', outstanding: null, last_principal: null, balance_state: 'missing', state: 'request', request: { id: ID, title: 'Nova linha', status: 'comparing' } }), ending({ operation: 'Já trocada', state: 'request', request: { id: ID, title: 'X', status: 'contracted' } })];
+  const report = buildExecutiveReport({ ...empty, group: false, endings });
+  const lines = report.attention.filter((row) => row.section === 'vencimentos').map((row) => [row.tone, row.text.replace(/\u00a0/g, ' ')]);
+  assert.deepEqual(lines, [['warning', 'Giro Alfa: o saldo inteiro, R$ 4.200.000,00, vence em 15/07/2026. Nenhuma renovação nem solicitação registrada a partir do contrato.'],
+    ['info', 'Linha do grupo, no nível do grupo: termina em 15/07/2026, sem saldo registrado. A solicitação "Nova linha", criada a partir do contrato, está em avaliação.']]);
+  const table = section(report, 'vencimentos').tables.find((row) => /terminam em 90 dias/.test(row.title));
+  assert.deepEqual(table.rows.map((row) => [row.operation, row.owed.replace(/\u00a0/g, ' '), row.state]), [['Giro Alfa', 'R$ 4.200.000,00', 'Nada registrado'], ['Linha do grupo, no nível do grupo', 'Não informado', 'Solicitação em avaliação'], ['Já trocada', 'R$ 4.200.000,00', 'Solicitação já contratada']]);
+  assert.match(table.note, /Quitar com o próprio caixa não aparece aqui/);
+  assert.match(text(section(buildExecutiveReport({ ...empty, endings: [] }), 'vencimentos')), /Nenhuma operação termina nos próximos 90 dias\./);
+  assert.match(text(section(buildExecutiveReport(empty), 'vencimentos')), /Não foi possível ler quais operações terminam em 90 dias\./);
+});
+
+test('API: a operação da empresa e a do grupo que terminam em 90 dias entram com o lugar delas; a de outra empresa não', async () => {
+  const soon = new Date(Date.parse(`${h.TODAY}T00:00:00Z`) + 30 * 86400000).toISOString().slice(0, 10);
+  for (const row of h.state.facilities) row.maturity_on = soon;
+  h.state.facilities[1].legal_entity_id = h.OTHER_ENT;
+  h.state.facilities[2].legal_entity_id = null;
+  h.state.contracts = [{ id: h.CONTRACT, status: 'active' }, { id: h.CONTRACT2, status: 'active' }];
+  const rows = section(await call(), 'vencimentos').tables.find((row) => /terminam em 90 dias/.test(row.title)).rows;
+  assert.deepEqual(rows.map((row) => [row.operation, row.state]).sort(), [['Capital de giro Alfa', 'Nada registrado'], ['Financiamento prefixado, no nível do grupo', 'Sem contrato vinculado']]);
+  h.state.failTable = 'fin_events?select=id,entity_id';
+  assert.match(JSON.stringify(section(await call(), 'vencimentos')), /Não foi possível ler"/, 'solicitação que não foi lida não é "nada registrado"');
+});
