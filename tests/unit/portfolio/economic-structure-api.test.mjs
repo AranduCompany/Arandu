@@ -183,6 +183,31 @@ test('operações que terminam em 90 dias vêm com a solicitação aberta a part
   assert.equal((await call()).endings.status, 'unavailable');
 });
 
+test('dívida vencida ou já substituída que continua ativa vem com a substituta; saldo confirmado depois encerra o aviso', async () => {
+  const shift = (days) => new Date(Date.parse(`${h.TODAY}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10), rfq = '00000000-0000-4000-8000-0000000000b8', signed = '00000000-0000-4000-8000-0000000000b9';
+  const [cdi, second, pre] = h.state.facilities;
+  Object.assign(cdi, { maturity_on: shift(300) });
+  Object.assign(second, { maturity_on: shift(-3), contract_id: null, legal_entity_id: h.OTHER_ENT });
+  Object.assign(pre, { name: 'Crédito novo', contract_id: signed, starts_on: shift(-2), maturity_on: shift(700) });
+  h.state.events = [{ id: 'ev1', event_type: 'rfq_created_from_contract', entity_type: 'rfq', entity_id: rfq, metadata: { contract_id: cdi.contract_id } }];
+  h.state.rfqs = [{ id: rfq, title: 'Troca do CDI', status: 'contracted', created_at: '2026-12-01T10:00:00Z' }];
+  h.state.decisions = [{ id: 'd1', rfq_id: rfq }];
+  h.state.contracts = [{ id: cdi.contract_id, status: 'active' }, { id: signed, decision_id: 'd1', starts_on: shift(-2), status: 'active' }];
+  h.state.balances = [{ facility_id: cdi.id, as_of: shift(-10), recorded_at: `${shift(-10)}T10:00:00Z`, outstanding_amount: '2500000.00' }, { facility_id: second.id, as_of: shift(-20), recorded_at: `${shift(-20)}T10:00:00Z`, outstanding_amount: '900.00' }];
+  const { leftovers } = await call({ legal_entity_id: h.ENT });
+  assert.equal(leftovers.status, 'available');
+  assert.deepEqual(leftovers.items.map((row) => [row.facility_id, row.reason, row.since, row.outstanding, row.successor?.facility_id ?? null, row.request?.title ?? null]),
+    [[second.id, 'matured', shift(-3), '900.00', null, null], [cdi.id, 'replaced', shift(-2), '2500000.00', pre.id, 'Troca do CDI']]);
+  assert.equal(h.state.writes, 0);
+  h.state.balances.push({ facility_id: cdi.id, as_of: shift(-1), recorded_at: `${shift(-1)}T10:00:00Z`, outstanding_amount: '100.00' });
+  assert.deepEqual((await call()).leftovers.items.map((row) => row.facility_id), [second.id]);
+  h.state.failTable = 'fin_decisions';
+  const failed = await call();
+  assert.equal(failed.leftovers.status, 'unavailable', 'leitura que falha não vira "nenhuma"');
+  assert.equal(failed.endings.status, 'available');
+});
+
 test('data de corte passada não mostra operações que terminam: contrato e solicitação são os de hoje', async () => {
-  assert.equal((await call({ legal_entity_id: h.ENT, as_of: '2026-06-30' })).endings.items, null);
+  const past = await call({ legal_entity_id: h.ENT, as_of: '2026-06-30' });
+  assert.deepEqual([past.endings.items, past.leftovers.items], [null, null]);
 });

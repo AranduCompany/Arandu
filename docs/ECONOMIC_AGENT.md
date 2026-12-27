@@ -24,7 +24,7 @@ Escopo (organização, entidade, data de corte, premissas, limiar) vem **da requ
 
 `get_debt_guarantees` liga cada garantia ativa à dívida que ela cobre, pela operação indicada ou pelo contrato: tipo, valor registrado, até quando vale, se termina antes da dívida ou já venceu, operações sem garantia registrada e garantias sem vínculo. Não compara valor com saldo nem avalia suficiência, e a guarda `guarantee_claim` descarta a resposta que o faça.
 
-`get_operation_endings` lista as operações ativas que terminam em 90 dias, com a mesma leitura da Central e do relatório executivo: data final, saldo, quanto vence no último dia e a renovação ou solicitação registrada a partir do contrato. Operação sem vencimento registrado sai como lacuna. Não recomenda renovar nem trocar de instituição, e "nada registrado" não quer dizer que falte plano.
+`get_operation_endings` lista as operações ativas que terminam em 90 dias, com a mesma leitura da Central e do relatório executivo: data final, saldo, quanto vence no último dia e a renovação ou solicitação registrada a partir do contrato. Operação sem vencimento registrado sai como lacuna. Não recomenda renovar nem trocar de instituição, e "nada registrado" não quer dizer que falte plano. Traz também as que já venceram ou cuja substituta contratada já começou e continuam ativas, com o saldo que ainda soma; não conclui que foram pagas nem que estão em atraso.
 
 `reconcile_debt_balances` refaz a conta entre dois saldos: o anterior menos o principal lançado deveria dar o novo. Diz o período, a diferença, se o saldo acompanha o cronograma e em que mês o lançamento não é a parcela. Não afirma a causa; linha rotativa fica fora.
 

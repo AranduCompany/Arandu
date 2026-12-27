@@ -5,6 +5,8 @@ import { test, expect } from '@playwright/test';
 // e o isolamento por instituição são provados em tests/database.
 
 const PROVIDER = '00000000-0000-4000-8000-0000000000c1';
+// O prazo da solicitação sintética tem data fixa: quem lê o texto "no prazo" fixa também o dia da leitura.
+const BEFORE_DEADLINE = new Date('2026-12-20T15:00:00Z');
 const PROPOSAL = '00000000-0000-4000-8000-0000000000d1';
 const ASSIGNMENT = {
   proposal_id: PROPOSAL, rfq_id: '00000000-0000-4000-8000-0000000000b1', title: 'Capital de giro 2027', product: 'credit', rfq_status: 'open',
@@ -202,6 +204,7 @@ test('envio com dado que falta para as parcelas: o aviso diz qual, leva ao campo
 });
 
 test('envio recusado pelo servidor: nada aparece como enviado, botão volta e o motivo é dito', async ({ page }) => {
+  await page.clock.setFixedTime(BEFORE_DEADLINE);
   const server = await sendServer(page, { fail: { status: 409, code: 'rfq_not_collecting', error: 'A coleta desta solicitação foi encerrada. A proposta não foi enviada.' } });
   await page.goto(`/provider/proposal.html?proposal=${PROPOSAL}`);
   const form = page.locator('#proposal-form');
@@ -228,6 +231,7 @@ test('link de proposta de outra instituição: "Proposta não encontrada", sem d
 });
 
 test('comprador sem nome na resposta: o portal não inventa "Empresa"', async ({ page }) => {
+  await page.clock.setFixedTime(BEFORE_DEADLINE);
   const { buyer_name: _omitted, ...withoutBuyer } = ASSIGNMENT;
   await mockProvider(page, { assignment: withoutBuyer });
   await page.goto('/provider/index.html');

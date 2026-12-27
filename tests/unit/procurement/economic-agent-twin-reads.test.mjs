@@ -364,8 +364,16 @@ test('operações que terminam logo: data, valor no fim e substituição registr
   // Fonte que falha é dita; sem operação no período, também o que não dá para saber.
   state.failTable = 'fin_rfqs';
   assert.equal((await read()).data.operations[1].replacement, 'Não foi possível ler');
+  assert.match((await read()).blocks.at(-1).text, /Não foi possível verificar se há dívida vencida ou já substituída que continua ativa/);
   state.failTable = 'fin_facilities';
   await assert.rejects(read);
+  h.reset();
+  // Já venceu e segue ativa: sai com o que o registro mostra, sem concluir que foi paga nem que está em atraso.
+  state.facilities.forEach((row, index) => Object.assign(row, { maturity_on: shift(TODAY, index ? 400 : -5) }));
+  const late = await read();
+  assert.deepEqual(late.data.still_active_after_end_or_replacement.map((row) => [row.operation, row.situation, row.since]), [[state.facilities[0].name, 'Vencida e ainda ativa', br(shift(TODAY, -5))]]);
+  assert.match(late.blocks.at(-1).text, /o vencimento final passou em .* Se foi quitada, registre a quitação; se foi prorrogada, corrija o vencimento\./);
+  assert.doesNotMatch(JSON.stringify(late.blocks), /[0-9a-f]{8}-[0-9a-f]{4}-|atraso|inadimpl/i);
   h.reset();
   state.facilities.forEach((row) => { row.maturity_on = shift(TODAY, 400); });
   const none = await read();
@@ -374,7 +382,7 @@ test('operações que terminam logo: data, valor no fim e substituição registr
   assert.equal((await tools(shift(TODAY, -1)).get_operation_endings.execute({})).coverage, 'unavailable');
 });
 
-test('plano: o fim das operações vira etapa só quando alguma termina logo', async () => {
+test('plano: o fim das operações vira etapa só quando alguma termina logo ou já venceu', async () => {
   h.reset();
   const step = async (goal, asOf) => (await tools(asOf).plan_investigation.execute({ goal })).data.steps.find((s) => s.tool === 'get_operation_endings');
   state.facilities.forEach((row) => { row.maturity_on = shift(TODAY, 91); });
@@ -384,6 +392,8 @@ test('plano: o fim das operações vira etapa só quando alguma termina logo', a
   assert.equal(await step('inflation'), undefined);
   state.facilities[0].maturity_on = shift(TODAY, 80);
   assert.equal((await step('refinancing', shift(TODAY, -1))).status, 'no_coverage');
+  state.facilities[0].maturity_on = shift(TODAY, -5);
+  assert.equal((await step('refinancing')).status, 'available', 'a que já venceu e segue ativa também precisa ser lida');
 });
 
 test('plano: garantia vira etapa só quando há uma registrada, e leitura que falha é dita', async () => {

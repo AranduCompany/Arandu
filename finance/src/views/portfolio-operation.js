@@ -13,6 +13,7 @@ import { operationReconciliation } from './balance-reconciliation.js';
 import { entityName, loadEntities } from './entities.js';
 import { SOURCES, amount, rateText } from './portfolio-shared.js';
 import { replacementText } from '../../../lib/finance/operation-endings-copy.mjs';
+import { leftoverLabel, leftoverText } from '../../../lib/finance/operation-leftovers-copy.mjs';
 
 const PAYMENTS_SHOWN = 3;
 const SNAPSHOTS_SHOWN = 6;
@@ -27,7 +28,7 @@ export function openPortfolioOperation(ctx, options) {
 /** Painel de registro, aberto de qualquer tela: lê a carteira e mostra a mesma operação, com as mesmas ações. */
 export async function readRecord(ctx, { id }, panel) {
   const [entities, result] = await Promise.all([loadEntities(ctx), ctx.api(`portfolio?organization_id=${ctx.orgId}&horizon_months=12`)]);
-  const row = operationRows({ facilities: result.facilities, balances: result.balances, windows: result.views.refinancing_windows, reviewDue: result.views.review_due, today: todayIso() }).find((item) => item.id === id);
+  const row = operationRows({ facilities: result.facilities, balances: result.balances, windows: result.views.refinancing_windows, reviewDue: result.views.review_due, leftovers: result.leftovers, today: todayIso() }).find((item) => item.id === id);
   if (!row) throw Object.assign(new Error('Operação não encontrada.'), { code: 'record_not_found' });
   const run = (fn) => () => import('./portfolio-forms.js').then(fn).catch(toastError);
   return operationView(ctx, { row, entities, result, manage: ctx.can('edit_profile'), run, close: panel.close, onSaved: panel.saved });
@@ -53,14 +54,19 @@ function operationView(ctx, { row, entities, result, manage, run, close, onSaved
   // Solicitação aberta a partir do contrato: a tela leva a ela. Outra só faz sentido depois da contratação.
   const replacing = row.active ? (result.replacements ?? []).find((item) => item.facility_id === facility.id) ?? null : null;
   const inCourse = replacing?.request && replacing.request.status !== 'contracted';
-  const balance = manage ? button('Registrar saldo', { variant: row.no_balance ? 'primary' : 'secondary', onClick: form((m) => m.balanceForm(ctx, facility)) }) : null;
+  const balance = manage ? button('Registrar saldo', { variant: row.no_balance && !row.leftover ? 'primary' : 'secondary', onClick: form((m) => m.balanceForm(ctx, facility)) }) : null;
   const verify = manage ? button('Confirmar dado', { variant: row.review && !row.no_balance ? 'primary' : 'secondary', onClick: confirm }) : null;
   const edit = manage ? button('Editar', { onClick: form((m) => m.facilityForm(ctx, entities, facility, null, { guarantees })) }) : null;
-  const status = [row.begins ? tag(`Começa em ${formatDate(row.begins)}`, 'neutral') : null, row.no_balance ? tag('Sem saldo registrado', 'warning') : null, row.review ? tag('Dado a confirmar', 'warning') : null, row.maturing ? tag(`Vence ${relativeDays(facility.maturity_on)}`, days <= 90 ? 'warning' : 'neutral') : null].filter(Boolean);
+  const stale = row.leftover;
+  const settle = manage && stale ? button('Registrar quitação', { variant: 'primary', onClick: form((m) => m.settleForm(ctx, row)) }) : null;
+  const status = [stale ? tag(leftoverLabel(stale), 'warning') : null, row.begins ? tag(`Começa em ${formatDate(row.begins)}`, 'neutral') : null, row.no_balance ? tag('Sem saldo registrado', 'warning') : null, row.review ? tag('Dado a confirmar', 'warning') : null, row.maturing ? tag(`Vence ${relativeDays(facility.maturity_on)}`, days <= 90 ? 'warning' : 'neutral') : null].filter(Boolean);
   return {
     title: facility.name, subtitle: [facility.provider_name, FACILITY_KINDS[facility.kind]].filter(Boolean).join(' · '),
     status: status.length ? el('div', { class: 'context-status' }, status) : null,
     sections: [
+      stale ? { title: 'Esta dívida ainda existe?', testid: 'operation-leftover', body: [el('p', { text: leftoverText(stale) }), el('div', { class: 'context-links' }, [
+        stale.successor ? recordButton(ctx, 'operacao', stale.successor.facility_id, 'Ver a substituta') : null,
+        stale.request ? linkButton('Ver solicitação', ctx.href(`/finance/rfq.html?id=${encodeURIComponent(stale.request.id)}`), { size: 'sm', variant: 'ghost' }) : null].filter(Boolean))] } : null,
       { title: 'Registro', body: [definitionList([
         ['Saldo devedor', row.outstanding === null ? row.begins ? 'Registre quando o valor for liberado' : 'Sem saldo registrado' : `${money(row.outstanding)} em ${formatDate(last.as_of)}`],
         row.used !== null ? ['Uso do limite', `${money(row.used)} em ${formatDate(last.as_of)}`] : null,
@@ -89,14 +95,14 @@ function operationView(ctx, { row, entities, result, manage, run, close, onSaved
       snapshots.length > 1 ? { title: 'Histórico de saldo', body: [list(snapshots.slice(0, SNAPSHOTS_SHOWN).map((item) => [formatDate(item.as_of), item.outstanding_amount === null || item.outstanding_amount === undefined ? `${money(item.used_limit_amount)} de uso` : money(item.outstanding_amount), SOURCES[item.source]])),
         snapshots.length > SNAPSHOTS_SHOWN ? mutedText(`Mais ${plural(snapshots.length - SNAPSHOTS_SHOWN, 'fotografia anterior', 'fotografias anteriores')}.`) : null] } : null,
       guarantees.length ? { title: 'Garantias desta operação', body: [list(guarantees.map((item) => [item.description, item.committed_amount === null || item.committed_amount === undefined ? 'Sem valor' : amount(item.committed_amount, item.currency), GUARANTEE_KINDS[item.kind]]))] } : null,
-      canRefinance || replacing ? { title: 'Avaliar mudança', body: [replacing ? mutedText(replacementText(replacing)) : null, el('div', { class: 'context-links' }, [
+      !stale && (canRefinance || replacing) ? { title: 'Avaliar mudança', body: [replacing ? mutedText(replacementText(replacing)) : null, el('div', { class: 'context-links' }, [
         replacing?.request ? linkButton('Ver solicitação', ctx.href(`/finance/rfq.html?id=${encodeURIComponent(replacing.request.id)}`), { size: 'sm', variant: 'ghost' }) : null,
         canRefinance && !inCourse ? linkButton('Preparar refinanciamento', ctx.href(`/finance/new-rfq.html?refinance=${encodeURIComponent(facility.id)}`), { size: 'sm', variant: 'ghost' }) : null,
         canRefinance && hasAlternatives(facility) && facility.legal_entity_id ? linkButton('Comparar estruturas', ctx.href(alternativesHref({ facility_id: facility.id, legal_entity_id: facility.legal_entity_id })), { size: 'sm', variant: 'ghost' }) : null
       ].filter(Boolean))].filter(Boolean) } : null,
       manage && ['matured', 'cancelled'].includes(facility.status) ? { title: 'Encerrada por engano?', body: [el('div', { class: 'context-links' }, [button('Reabrir operação', { size: 'sm', variant: 'ghost', onClick: reopen })])] } : null,
-      manage && row.active ? { title: 'Quitada ou terminada?', body: [el('div', { class: 'context-links' }, [button('Encerrar operação', { size: 'sm', variant: 'ghost', onClick: form((m) => m.settleForm(ctx, row)) })])] } : null
+      manage && row.active && !stale ? { title: 'Quitada ou terminada?', body: [el('div', { class: 'context-links' }, [button('Encerrar operação', { size: 'sm', variant: 'ghost', onClick: form((m) => m.settleForm(ctx, row)) })])] } : null
     ],
-    actions: [row.review && !row.no_balance ? verify : balance, row.review && !row.no_balance ? balance : verify, edit]
+    actions: stale ? [settle, balance, edit] : [row.review && !row.no_balance ? verify : balance, row.review && !row.no_balance ? balance : verify, edit]
   };
 }

@@ -14,6 +14,7 @@ import { SCHEDULE_COVERAGE } from '../../../lib/finance/schedule-import-fields.m
 import { loadEntities, entityName, entityContextSelect, inContext, linkedEntity, outsideFocus, selectedEntity } from './entities.js';
 import { SOURCES, amount, indexerLabel, rateText } from './portfolio-shared.js';
 import { replacementLabel } from '../../../lib/finance/operation-endings-copy.mjs';
+import { LEFTOVER_UNREAD, leftoverLabel } from '../../../lib/finance/operation-leftovers-copy.mjs';
 
 const forms = () => import('./portfolio-forms.js');
 const HORIZONS = [3, 6, 12, 18, 24, 36];
@@ -124,20 +125,22 @@ export async function portfolio(ctx) {
     act((m) => {
       if (fromCentral) m.resolvingFromCentral(id);
       ({ 'registrar-saldo': () => m.balanceForm(ctx, facility), 'registrar-cronograma': () => m.scheduleForm(ctx, entities, result.facilities, facility), 'completar-operacao': () => m.facilityForm(ctx, entities, facility, null, { guarantees: result.guarantees }), 'vincular-contrato': () => m.facilityForm(ctx, entities, facility, null, { guarantees: result.guarantees }).querySelector('[name="contract_id"]')?.focus(),
-        'registrar-pagamento': () => m.registerPayment(ctx, facility) })[action]();
+        'registrar-pagamento': () => m.registerPayment(ctx, facility),
+        'encerrar-operacao': () => m.settleForm(ctx, rowsOf(result.facilities).find((row) => row.id === id)) })[action]();
     })();
   }
 
   // --------------------------------------------------------------- posição
   function positionRow(view, showFilter) {
     const maturing = scoped(result.views.refinancing_windows).filter((row) => row.currency === view.currency);
-    const limit = limitPosition(view);
+    const limit = limitPosition(view), lingering = (result.leftovers ?? []).filter((row) => row.currency === view.currency && row.outstanding !== null).length;
     const cellOf = (label, value, notes) => el('div', { class: 'position-cell' }, [el('dt', { text: label }), el('dd', {}, [el('strong', { text: value }), ...notes.filter(Boolean)])]);
     return el('section', { class: 'position-row', 'aria-label': `Posição em ${view.currency}`, 'data-testid': `position-${view.currency}` }, [
       el('div', { class: 'position-head' }, [el('h2', { text: view.currency }), soft(plural(view.facilities, 'operação ativa', 'operações ativas'))]),
       el('dl', { class: 'position-cells' }, [
         cellOf('Saldo devedor', view.not_started === view.facilities ? 'Ainda não começou' : view.outstanding_unknown + (view.not_started ?? 0) === view.facilities ? 'Sem saldo registrado' : amount(view.outstanding, view.currency),
-          [view.not_started && view.not_started !== view.facilities ? soft(plural(view.not_started, 'operação ainda não começou', 'operações ainda não começaram')) : null, view.outstanding_unknown ? el('button', { type: 'button', class: 'link-button', text: `${plural(view.outstanding_unknown, 'operação', 'operações')} sem saldo registrado`, onclick: () => showFilter('sem-saldo') }) : null]),
+          [view.not_started && view.not_started !== view.facilities ? soft(plural(view.not_started, 'operação ainda não começou', 'operações ainda não começaram')) : null, view.outstanding_unknown ? el('button', { type: 'button', class: 'link-button', text: `${plural(view.outstanding_unknown, 'operação', 'operações')} sem saldo registrado`, onclick: () => showFilter('sem-saldo') }) : null,
+          lingering ? el('button', { type: 'button', class: 'link-button', 'data-testid': 'position-leftovers', text: `Inclui ${plural(lingering, 'operação vencida ou já substituída', 'operações vencidas ou já substituídas')}`, onclick: () => showFilter('confirmar-quitacao') }) : null]),
         cellOf('Limite disponível', { none: 'Sem limite registrado', unmeasured: 'Não informado', measured: amount(view.available_limit, view.currency) }[limit.state], [
           limit.state === 'measured' ? el('span', { class: 'share-bar', 'aria-hidden': 'true' }, el('span', { class: 'share-fill', style: `width:${limit.share ?? 0}%` })) : null,
           limit.state === 'measured' ? soft(`Usado ${amount(view.used_limit, view.currency)} de ${amount(limit.measured, view.currency)}`) : null,
@@ -149,10 +152,11 @@ export async function portfolio(ctx) {
   }
 
   // -------------------------------------------------------------- operações
-  const FILTERS = () => [['todas', 'Todas'], ['vencem', `Vencem em ${result.views.horizon_months} meses`], ['sem-saldo', 'Sem saldo'], ['revisar', 'Dado a confirmar']];
+  const FILTERS = () => [['todas', 'Todas'], ['vencem', `Vencem em ${result.views.horizon_months} meses`], ['sem-saldo', 'Sem saldo'], ['confirmar-quitacao', 'Vencidas ou substituídas'], ['revisar', 'Dado a confirmar']];
   const GROUPS = [['', 'Sem agrupar'], ['instituicao', 'Instituição'], ...(entities.rows.length ? [['entidade', 'Entidade']] : []), ['indexador', 'Indexador']];
   const groupLabel = { instituicao: (row) => row.facility.provider_name || 'Instituição não informada', entidade: (row) => entityName(entities, row.facility.legal_entity_id), indexador: (row) => indexerLabel(row.facility.indexer) };
 
+  const rowsOf = (facilities) => operationRows({ facilities, balances: result.balances, windows: result.views.refinancing_windows, reviewDue: result.views.review_due, leftovers: result.leftovers, today: todayIso() });
   function openRow(row) {
     import('./portfolio-operation.js').then((m) => m.openPortfolioOperation(ctx, { row, entities, result, manage, run: act })).catch(toastError);
   }
@@ -162,7 +166,8 @@ export async function portfolio(ctx) {
     const limit = facility.approved_limit ?? facility.principal_amount;
     return el('tr', { id: `facility-${facility.id}`, tabindex: '-1', dataset: { entity: 'facility', id: facility.id } }, [
       cell('Operação', [el('button', { type: 'button', class: 'row-open', 'aria-haspopup': 'dialog', text: facility.name, onclick: () => openRow(row) }), row.active ? null : tag(STATUS[facility.status] ?? 'Inativa'),
-        el('span', { class: 'row-sub' }, [textSpan(facility.provider_name || 'Instituição não informada'), el('span', { class: 'op-kind', text: ` · ${FACILITY_KINDS[facility.kind] ?? 'Outra'}` }), rateText(facility) ? textSpan(` · ${rateText(facility)}`) : null].filter(Boolean))], { class: 'cell-primary' }),
+        el('span', { class: 'row-sub' }, [textSpan(facility.provider_name || 'Instituição não informada'), el('span', { class: 'op-kind', text: ` · ${FACILITY_KINDS[facility.kind] ?? 'Outra'}` }), rateText(facility) ? textSpan(` · ${rateText(facility)}`) : null].filter(Boolean)),
+        row.leftover ? el('span', { class: 'row-sub warn', text: leftoverLabel(row.leftover) }) : null], { class: 'cell-primary' }),
       withEntity ? cell('Entidade', textSpan(entityName(entities, facility.legal_entity_id)), { class: 'op-entity' }) : null,
       cell('Saldo', row.outstanding !== null || row.used !== null
         ? [textStrong(amount(row.outstanding ?? row.used, facility.currency)), el('span', { class: 'row-sub', text: [row.outstanding === null ? 'uso do limite' : null, formatDate(last.as_of, { withYear: 'auto' }), SOURCES[last.source] ?? null].filter(Boolean).join(' · ') })]
@@ -183,7 +188,7 @@ export async function portfolio(ctx) {
       ...(groupLabel[group] ? groupOperations(rows, groupLabel[group]).map((item) => el('tbody', {}, [groupHead(item), ...item.rows.map(operationRow(withEntity))])) : [el('tbody', {}, rows.map(operationRow(withEntity)))])]));
   }
   function operationsPane() {
-    const rows = operationRows({ facilities: scoped(result.facilities), balances: result.balances, windows: result.views.refinancing_windows, reviewDue: result.views.review_due, today: todayIso() });
+    const rows = rowsOf(scoped(result.facilities));
     const list = el('div', { class: 'operations-list' });
     const status = el('p', { class: 'muted small operations-status', role: 'status' });
     const search = el('input', { type: 'search', class: 'input', 'aria-label': 'Buscar operação', placeholder: 'Nome, instituição ou tipo', value: state.q });
@@ -207,6 +212,7 @@ export async function portfolio(ctx) {
     draw();
     const waiting = contracts ? operationsWithoutContract(scoped(result.facilities)).map((row) => row.facility) : [], loose = waiting.length, indexes = indexersText(batchIndexers(waiting));
     const node = el('section', { class: 'card operations-card', 'aria-label': 'Operações' }, [
+      result.leftovers === null ? el('p', { class: 'small operations-note', 'data-testid': 'leftovers-unread', text: LEFTOVER_UNREAD }) : null,
       loose ? el('p', { class: 'small operations-note', 'data-testid': 'index-without-contract' }, [textSpan(`${plural(loose, `operação em ${indexes} sem contrato registrado`, `operações em ${indexes} sem contrato registrado`)}. O efeito do índice só é calculado com os termos do contrato. `),
         el('button', { type: 'button', class: 'link-button', text: loose === 1 ? 'Registrar o contrato' : 'Registrar os contratos', onclick: registerContracts })]) : null,
       el('div', { class: 'operations-toolbar' }, [el('div', { class: 'toolbar-search' }, [icon('search'), search]), group, chips]), status, list]);

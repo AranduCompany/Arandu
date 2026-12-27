@@ -323,6 +323,26 @@ test('operação que termina completa a renovação que já está na fila; sem e
   assert.match(build({ structure: { ...structure(), endings: { status: 'unavailable' } } }).unread.join(' '), /operações terminam em 90 dias\. Isso não indica que nenhuma termine/);
 });
 
+test('dívida vencida ou já substituída que continua ativa: uma linha, com a quitação como passo e as lacunas junto', () => {
+  const row = (over = {}) => ({ facility_id: F1, operation: 'Giro CDI', legal_entity_id: E1, contract_id: C1, currency: 'BRL', reason: 'replaced', since: '2027-01-14', matured: false, maturity_on: '2027-02-15', successor: { facility_id: F2, operation: 'Prefixado', starts_on: '2027-01-14' }, shared: false, request: null, outstanding: '100.00', balance_as_of: '2027-01-05', balance_state: 'known', ...over });
+  const ending = { facility_id: F1, operation: 'Giro CDI', legal_entity_id: E1, contract_id: C1, currency: 'BRL', maturity_on: '2027-02-15', days: 30, outstanding: '100.00', balance_state: 'known', used: null, last_principal: '100.00', limit: null, state: 'none', request: null };
+  const at = (items, more = {}) => ({ ...structure(more), leftovers: { status: 'available', items }, endings: { status: 'available', items: [ending] } });
+  const coverage = [{ id: 'balance', label: 'Saldo', total: 2, missing_total: 1, missing: [{ facility_id: F1, operation: 'Giro CDI', reason: 'saldo antigo' }] }];
+  const items = build({ structure: at([row()], { coverage }), manage: true }).items;
+  assert.deepEqual(items.map((i) => i.key), [`leftover:${F1}`], 'o fim da operação e a lacuna dela não viram outras linhas');
+  const [own] = items;
+  assert.deepEqual([own.group, own.status, own.next, own.href, own.when, own.operations], ['act', { label: 'Substituída e ainda ativa', tone: 'warning' }, 'Registrar quitação', `/finance/portfolio.html?acao=encerrar-operacao&de=central#facility-${F1}`, { at: '2027-01-14', label: 'Substituta começou em' }, [F1]]);
+  assert.match(own.what, /^Prefixado começou em 14\/01\/2027 no lugar dela, e esta operação continua ativa, com R\$\s100,00 de saldo em 05\/01\/2027\. Se foi quitada, registre a quitação; se foi só em parte, registre o saldo que ficou\.$/);
+  assert.deepEqual([own.origin, own.gaps], [['Até lá, ela continua somando na dívida, no calendário e nos cenários'], ['Saldo: saldo antigo.']]);
+  assert.deepEqual(own.links, [{ label: 'Registrar o saldo que ficou', href: `/finance/portfolio.html?acao=registrar-saldo&de=central#facility-${F1}` }, { label: 'Ver a substituta', href: `/finance/portfolio.html#facility-${F2}` }]);
+  // Quem não registra na carteira recebe um passo que consegue dar.
+  const [reader] = build({ structure: at([row()]), viewer: { id: id(90), role: 'viewer' } }).items;
+  assert.deepEqual([reader.next, reader.href, reader.links.map((l) => l.label)], ['Ver operação', `/finance/portfolio.html#facility-${F1}`, ['Ver a substituta']]);
+  const [late] = build({ structure: at([row({ reason: 'matured', since: '2026-12-01', maturity_on: '2026-12-01', successor: null, contract_id: null })]) }).items;
+  assert.deepEqual([late.status.label, late.when.label, late.reason, late.assign, late.links[0].label], ['Vencida e ainda ativa', 'Venceu em', 'Prazo vencido', [], 'Corrigir o vencimento']);
+  assert.match(build({ structure: { ...structure(), leftovers: { status: 'unavailable' } } }).unread.join(' '), /Não foi possível verificar se há dívida vencida ou já substituída que continua ativa/);
+});
+
 test('principal a vencer diz quanto dele é o fim de uma operação, e a tarefa criada por um lado vale no outro', () => {
   const by_currency = [{ currency: 'BRL', ladder: { buckets: [{ key: 'd90', entries: [{ facility_id: F1, operation: 'Giro CDI', due_on: '2027-01-15', amount: '4200000.00' }] }] } }];
   const facts = [{ id: 'maturity:BRL', kind: 'maturity', title: 'Principal a vencer em 3 meses (BRL)', value: 'R$ 4.475.308,35', basis: 'declared', detail: 'Só principal, sem juros.' }];

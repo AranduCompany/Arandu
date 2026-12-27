@@ -324,6 +324,16 @@ test('vencimentos: operação que termina em 90 dias sai com o valor e o que há
   assert.match(text(section(buildExecutiveReport(empty), 'vencimentos')), /Não foi possível ler quais operações terminam em 90 dias\./);
 });
 
+test('dívida vencida ou já substituída que continua ativa pede confirmação uma vez só, sem afirmar quitação', () => {
+  const row = { facility_id: ID, operation: 'Giro Alfa', legal_entity_id: ID, entity: 'Alfa', place: null, contract_id: ID, currency: 'BRL', maturity_on: '2026-07-15', outstanding: '4200000.00', balance_as_of: '2026-05-01', balance_state: 'known' };
+  const leftovers = [{ ...row, reason: 'replaced', since: '2026-05-20', matured: false, shared: false, successor: { facility_id: 'x', operation: 'Crédito novo', starts_on: '2026-05-20' }, request: null }];
+  const report = buildExecutiveReport({ ...empty, group: false, leftovers, endings: [{ ...row, last_principal: '4200000.00', limit: null, state: 'none', request: null }] });
+  assert.deepEqual(report.attention.filter((line) => /Giro Alfa/.test(line.text)).map((line) => [line.section, line.tone, line.text.replace(/\u00a0/g, ' ')]),
+    [['divida', 'warning', 'Giro Alfa: Crédito novo começou em 20/05/2026 no lugar dela, e esta operação continua ativa, com R$ 4.200.000,00 de saldo em 01/05/2026. Se foi quitada, registre a quitação; se foi só em parte, registre o saldo que ficou.']]);
+  assert.doesNotMatch(text(section(report, 'vencimentos')), /Não foi possível verificar/);
+  assert.match(text(section(buildExecutiveReport(empty), 'vencimentos')), /Não foi possível verificar se há dívida vencida ou já substituída que continua ativa\./);
+});
+
 test('API: a operação da empresa e a do grupo que terminam em 90 dias entram com o lugar delas; a de outra empresa não', async () => {
   const soon = new Date(Date.parse(`${h.TODAY}T00:00:00Z`) + 30 * 86400000).toISOString().slice(0, 10);
   for (const row of h.state.facilities) row.maturity_on = soon;
