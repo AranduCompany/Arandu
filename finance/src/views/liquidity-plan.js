@@ -249,7 +249,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
         ] : [cell('Principal', money(row.principal), { empty: row.principal === null }), cell('Juros', missing ? el('span', { class: 'muted', text: 'Não calculados' }) : money(row.interest), { empty: row.interest === null && !missing })]),
         cell(result, money(computed ? row.balance : row.due), { className: `liq-balance${computed && Number(row.balance) < 0 ? ' is-negative' : ''}` }),
         ...(stressed ? [cell(plan.stressed.label, money(row.stressed_balance), { className: Number(row.stressed_balance) < 0 ? 'is-negative' : '' })] : []),
-        ...studies.map(([label, pick]) => { const { due, balance } = pick(row); return cell(label, [money(computed ? balance : due), computed && due !== row.due && due !== null ? el('span', { class: 'cell-sub muted small', text: `dívida ${brl(due)}` }) : null].filter(Boolean), { className: `liq-with${Number(balance) < 0 ? ' is-negative' : ''}` }); })
+        ...studies.map(([label, pick]) => { const { due, balance } = pick(row); return cell(label, [money(computed ? balance : due), computed && due !== row.due && due !== null ? el('span', { class: 'cell-sub muted small', text: `dívida ${brl(due)}` }) : !computed && balance !== null ? el('span', { class: 'cell-sub muted small', text: `saldo ${brl(balance)}` }) : null].filter(Boolean), { className: `liq-with${Number(balance) < 0 ? ' is-negative' : ''}` }); })
       ];
       return el('tr', lowest ? { class: 'is-lowest' } : {}, cells);
     });
@@ -283,14 +283,17 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
 
   function render(result, args, s) {
     const plan = result.plan;
-    if (result.status !== 'calculated' || !plan) return [callout('warning', result.reason_text ?? scenarioRefusalText(result.reason))];
+    if (result.status !== 'calculated' || !plan) return [callout('warning', result.reason_text ?? scenarioRefusalText(result.reason)),
+      // A recusa que se resolve no cadastro leva ao registro da própria operação.
+      result.reason === 'settlement_not_calculated' && args.funding?.settles ? linkButton('Abrir a operação', ctx.href(`/finance/portfolio.html#facility-${encodeURIComponent(args.funding.settles.facility_id)}`), { variant: 'secondary', size: 'sm' }) : null].filter(Boolean);
     const group = outsideGapNote(ctx, result.coverage_gaps, scope().entity);
     if (!plan.months.length) return [...result.blocks.map(renderBlock), group, linkButton('Abrir a carteira de dívida', ctx.href(portfolioHref(entity)), { variant: 'secondary', size: 'sm' })].filter(Boolean);
     const first = displayPeriod(plan.months[0].month), last = displayPeriod(plan.months.at(-1).month);
     const { coverage } = plan;
     // Primeiro o que a pessoa escreve aqui; o que depende do cadastro leva à tela que resolve.
     const lines = [...new Set(plan.missing.flatMap((reason) => missingTasks(reason, coverage)))].map((line) => [line, /^(cronograma|condições|corrigir o registro|completar o c|registrar a taxa)/.test(line)]).sort((a, b) => a[1] - b[1]);
-    const missing = lines.length ? el('div', { class: 'liq-missing', role: 'note' }, [el('strong', { text: 'Para ver o saldo de caixa, falta:' }),
+    const offered = Boolean(plan.funding?.proposals.some((row) => row.outcome));
+    const missing = lines.length ? el('div', { class: 'liq-missing', role: 'note' }, [el('strong', { text: `Para ver o saldo de caixa${offered ? ' sem proposta' : ''}, falta:` }),
       el('ul', {}, lines.map(([line, record]) => el('li', {}, [textSpan(line), record ? el('span', {}, [textSpan('. '), el('a', { href: ctx.href(`/finance/data-quality.html?entidade=${encodeURIComponent(s.entity)}`), text: line.startsWith('corrigir') ? 'Conferir os dados' : 'Completar o registro' })]) : null].filter(Boolean))))]) : null;
     // A pessoa pediu a comparação: se ela não saiu, o motivo fica à vista.
     const noShock = (result.coverage_gaps ?? []).find((gap) => gap.startsWith('choque no CDI não aplicado')) ?? null;
@@ -318,7 +321,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
       // Juntas, a perda vem primeiro: é ela que as propostas respondem.
       ...(plan.loss?.institutions.length ? [lossCard(ctx, plan), fundingCard(ctx, plan)] : [fundingCard(ctx, plan), lossCard(ctx, plan)]),
       card({ className: 'liq-card', headingLevel: 2, title: 'Mês a mês', body: [narrow ? el('details', { class: 'eco-details liq-months' }, [el('summary', { text: `Ver os ${plan.months.length} meses ${studied}` }), months]) : months, actions, details] }),
-      plan.base && canWrite() ? el('section', { class: 'card liq-save', 'aria-label': 'Guardar o plano' }, saveRow('liquidity', [{ tool: 'project_liquidity_position', args }], s)) : null
+      (plan.base || offered) && canWrite() ? el('section', { class: 'card liq-save', 'aria-label': 'Guardar o plano' }, saveRow('liquidity', [{ tool: 'project_liquidity_position', args }], s)) : null
     ].filter(Boolean);
   }
 

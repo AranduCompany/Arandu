@@ -119,14 +119,16 @@ export function fundingStudy(ctx, { load, asOf, lastDay, study = null }) {
 export function fundingCard(ctx, plan) {
   const { funding } = plan;
   if (!funding) return null;
-  const computed = Boolean(plan.base);
+  // A proposta que quita a operação sem juros calculados tem saldo mesmo quando o plano de hoje não tem.
+  const seen = [plan.base, ...funding.proposals.map((row) => row.outcome)].filter(Boolean), computed = seen.length > 0, margins = seen.some((outcome) => outcome.margin);
   const partial = (row) => (row.fees === null ? 'sem as tarifas' : null);
   const cell = (label, main, note = null, tone = '') => el('td', { class: `num ${tone}`.trim(), 'data-label': label }, [textSpan(main), note ? el('span', { class: 'cell-sub muted small', text: note }) : null].filter(Boolean));
   const worse = (stressed, pick) => (stressed ? `com ${plan.stressed.label}, ${brl(pick(stressed))}` : null);
   const low = (outcome, note = null, stressed = null) => (outcome ? [brl(outcome.lowest.balance), [[`em ${displayPeriod(outcome.lowest.month)}`, note].filter(Boolean).join(', '), worse(stressed, (view) => view.lowest.balance)].filter(Boolean).join('; '), outcome.first_negative_month ? 'is-negative' : outcome.below_minimum ? 'is-short' : ''] : ['—']);
-  const columns = ['Plano', 'Crédito', 'Parcelas da proposta', ...(computed ? ['Menor saldo', 'Saldo no fim', ...(plan.base.margin ? ['Folga das entradas'] : [])] : ['Dívida no período'])];
+  const columns = ['Plano', 'Crédito', 'Parcelas da proposta', ...(computed ? ['Menor saldo', 'Saldo no fim', ...(margins ? ['Folga das entradas'] : [])] : ['Dívida no período'])];
   const margin = (outcome) => { const text = marginText(outcome.margin, plan.minimum_cash); return cell('Folga das entradas', text.main, text.note, ['short', 'before_inflow'].includes(outcome.margin.state) ? 'is-negative' : ''); };
-  const outcomeCells = (outcome, total, note = null, stressed = null) => (computed ? [cell('Menor saldo', ...low(outcome, note, stressed)), cell('Saldo no fim', brl(outcome.closing), [note, worse(stressed, (view) => view.closing)].filter(Boolean).join('; ') || null, Number(outcome.closing) < 0 ? 'is-negative' : ''), ...(outcome.margin ? [margin(outcome)] : [])] : [cell('Dívida no período', total === null ? '—' : brl(total))]);
+  const unknown = (total) => [cell('Menor saldo', 'Não calculado', total === null ? null : `dívida conhecida de ${brl(total)}`), cell('Saldo no fim', '—'), ...(margins ? [cell('Folga das entradas', '—')] : [])];
+  const outcomeCells = (outcome, total, note = null, stressed = null) => (computed ? !outcome ? unknown(total) : [cell('Menor saldo', ...low(outcome, note, stressed)), cell('Saldo no fim', brl(outcome.closing), [note, worse(stressed, (view) => view.closing)].filter(Boolean).join('; ') || null, Number(outcome.closing) < 0 ? 'is-negative' : ''), ...(outcome.margin ? [margin(outcome)] : margins ? [cell('Folga das entradas', '—')] : [])] : [cell('Dívida no período', total === null ? '—' : brl(total))]);
   const rows = [
     el('tr', {}, [el('td', { class: 'cell-primary', 'data-label': 'Plano', text: 'Sem proposta' }), cell('Crédito', '—'), cell('Parcelas da proposta', '—'), ...outcomeCells(plan.base, plan.known_total, null, plan.stressed)]),
     ...funding.proposals.map((row) => el('tr', {}, [
@@ -139,6 +141,7 @@ export function fundingCard(ctx, plan) {
   const assumptions = [...new Set(funding.proposals.flatMap((row) => row.assumptions))];
   const notes = [
     funding.settles ? `Em ${formatDate(funding.received_on)}, ${brl(funding.settles.amount)} quitam ${funding.settles.operation}; as parcelas dela depois dessa data saem do plano.` : null,
+    funding.settles?.interest_note ?? null,
     funding.settles?.reading?.covers ? funding.settles.reading.text : null,
     funding.proposals.length > 1 && plansNotAlike(funding.proposals) ? 'As propostas têm valores ou prazos diferentes: saldo maior no fim do período não quer dizer custo menor.' : null,
     funding.rates_text ? `Índices usados: ${funding.rates_text.replace(/\.$/, '')}.` : null,
