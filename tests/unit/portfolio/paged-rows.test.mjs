@@ -17,13 +17,16 @@ beforeEach(() => {
     sent.push(String(url)); atOnce += 1; peak = Math.max(peak, atOnce);
     await new Promise((resolve) => setImmediate(resolve));
     atOnce -= 1;
-    assert.equal(init.headers.Prefer, 'count=exact');
+    // O total só vem para quem pede. Leitura sem junção pede sempre; com junção, só a consulta que é do total.
+    const counted = init.headers.Prefer === 'count=exact';
+    assert.equal(counted, !String(url).includes('!inner(') || params.has('facility_id') || (params.get('limit') === '1' && !params.has('order')));
     // Sem ordem única, o banco pode devolver cada página numa ordem: aqui a leitura sem `offset` sai invertida.
     const order = params.has('offset') ? params.get('order').split(',') : [];
     const sorted = [...table].reverse().sort((a, b) => order.reduce((sign, term) => sign || key(a, term).localeCompare(key(b, term)) || 0, 0));
     const from = Number(params.get('offset') ?? 0);
     let answer = { rows: sorted.slice(from, from + Math.min(cap, Number(params.get('limit')))), from, total: table.length };
     if (tamper) answer = tamper(answer, params) ?? answer;
+    if (!counted) answer = { ...answer, total: '*' };
     if (answer.status) return new Response(JSON.stringify({ code: 'PGRST103', message: 'Requested range not satisfiable' }), { status: answer.status, headers: { 'Content-Type': 'application/json' } });
     const range = answer.total === null ? '*/*' : `${answer.rows.length ? `${answer.from}-${answer.from + answer.rows.length - 1}` : '*'}/${answer.total}`;
     return new Response(JSON.stringify(answer.rows), { status: 206, headers: { 'Content-Type': 'application/json', 'Content-Range': range } });
@@ -77,6 +80,32 @@ test('registro que entra no meio, página fora do lugar ou menor: a leitura não
     assert.equal((await pagedRows('jwt', RESOURCE, 20000)).complete, false, name);
     await assert.rejects(completeRows('jwt', RESOURCE, 20000), (error) => error.status === 502 && error.code === 'operational_response_truncated', name);
   }
+});
+
+// Contar com filtro em tabela ligada repete a junção inteira. Depois de uma carga de 540 pagamentos, linhas e total na mesma consulta
+// levavam 7,6 s, contra um limite de 8 s.
+const JOINED = 'fin_facility_payments?select=id,facility:fin_facilities!inner(legal_entity_id)&organization_id=eq.o1&facility.legal_entity_id=eq.e1&order=due_on.asc&limit=2000';
+test('filtro em tabela ligada: linhas e total em consultas separadas, ao mesmo tempo', async () => {
+  cap = 1000; table = table.map((item) => ({ ...item, id: `p${item.n}` }));
+  const result = await pagedRows('jwt', JOINED, 2000);
+  assert.deepEqual([result.complete, result.count, result.rows.length, sent.length, peak], [true, 25, 25, 2, 2]);
+  assert.ok(sent[0].endsWith(JOINED));
+  assert.ok(sent[1].endsWith('fin_facility_payments?select=id,facility:fin_facilities!inner(legal_entity_id)&organization_id=eq.o1&facility.legal_entity_id=eq.e1&limit=1'), sent[1]);
+  assert.equal((await completeRows('jwt', JOINED, 2000)).length, 25);
+  sent = [];
+  assert.equal((await pagedRows('jwt', JOINED.replace('&order', '&facility_id=eq.f1&order'), 2000)).complete, true);
+  assert.equal(sent.length, 1, 'de uma operação só, a junção tem uma linha');
+});
+
+test('filtro em tabela ligada: cortada, vem por páginas, e o total é conferido de novo no fim', async () => {
+  table = table.map((item) => ({ ...item, id: `p${item.n}` }));
+  const result = await pagedRows('jwt', JOINED, 2000);
+  assert.deepEqual([result.complete, seen(result.rows), sent.length], [true, all(), 6]);
+  let totals = 0;
+  tamper = (answer, params) => (params.get('limit') === '1' && (totals += 1) === 2 ? { ...answer, total: 26 } : null);
+  assert.equal((await pagedRows('jwt', JOINED, 2000)).complete, false, 'registro que entrou no meio');
+  tamper = (answer, params) => (params.get('limit') === '1' ? { status: 503 } : null);
+  await assert.rejects(pagedRows('jwt', JOINED, 2000), (error) => error.status === 503);
 });
 
 test('primeira leitura que falha continua sendo falha, não leitura vazia', async () => {
