@@ -730,7 +730,7 @@ test('consultas: respostas determinísticas com fonte e links; falha não invent
   await page.goto('/finance/providers.html');
   await page.getByRole('button', { name: 'Consultas' }).click();
   const d = page.getByRole('dialog', { name: 'Consultas do Arandu' });
-  await expect(d).toContainText('Não há modelo de IA generativa configurado');
+  await expect(d).toContainText('sem modelo de IA: nenhum texto é gerado');
   await d.getByRole('button', { name: 'Quais contratos precisam de atenção?' }).click();
   await expect(d.locator('.guided-answer')).toContainText('Adquirência lojas');
   await expect(d.locator('.guided-answer').getByRole('link', { name: /Capital de giro 2025/ })).toHaveAttribute('href', /contract-00000000-0000-4000-8000-0000000000c1/);

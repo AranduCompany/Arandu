@@ -157,6 +157,11 @@ no servidor: `ARANDU_COPILOT_PROVIDER=vercel_gateway`,
 operador; não existe modelo padrão inventado. Demo bloqueia saída mesmo com
 credencial. Sem configuração completa: 503 `copilot_not_configured`.
 
+`GET copilot/status?organization_id=` devolve só `available` (verdadeiro ou falso), nunca
+provedor, modelo ou credencial. Sem modelo, o botão do Copilot abre direto as consultas
+guiadas, que respondem dos registros; se a leitura falhar, o Copilot abre e o 503 da
+pergunta leva às mesmas consultas.
+
 Ferramentas fechadas: `read_financial` (instituições por nome, contratos, CRM, RFQs, propostas,
 oportunidades, tarefas), `contract_terms` (versão explícita), `financial_graph`,
 `institution_crm` (contexto institucional autorizado), `contracts_expiring`

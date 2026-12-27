@@ -93,6 +93,7 @@ Sem cobertura (retorna "sem cobertura", não é anunciado como disponível): cov
 | Termo | O que é | Onde vale hoje |
 |---|---|---|
 | Conversa | Pergunta e resposta na Central. `persistence: not_persisted`: nada é gravado; o histórico vive na tela e some ao trocar entidade ou data | Código e CI |
+| Consulta guiada | Pergunta pronta respondida sem modelo e sem gravar (`lib/finance/economic-questions.mjs`): saldo por índice e por instituição, vencimentos e operações que terminam em 90 dias, covenants e dados que faltam. Lê `economic-twin/structure`, a mesma leitura do Twin; diz a fonte, o que ficou fora da conta e o que não pôde ser lido | Código e CI |
 | Investigação persistida | Registro no banco com objetivo, entidade, corte, premissas versionadas e etapas. Cada etapa é executada pelo servidor e atestada antes de ser gravada com o JWT da pessoa | Código e CI (PostgreSQL e PostgREST reais no CI); não aplicada em ambiente hospedado |
 | Relatório consolidado | Markdown ou CSV gerado de uma investigação consolidada, só com etapas gravadas. Consolidar não apaga lacunas nem aprova missão | Código e CI |
 | Trilha de ferramentas | `trace` da resposta: ferramenta, situação e duração de cada chamada da conversa. Não é gravada | Código e CI |

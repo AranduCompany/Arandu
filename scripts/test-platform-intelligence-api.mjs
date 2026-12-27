@@ -28,6 +28,10 @@ async function call(path, body){
 }
 try{
  await assert.rejects(()=>call('copilot/ask',{organization_id:org,question:'Quais contratos?'}),e=>e.status===503&&e.code==='copilot_not_configured');
+ // Quem abre o Copilot sabe antes de escrever se há quem responda; a leitura não diz provedor, modelo nem credencial.
+ {const req=Object.assign(Readable.from([]),{method:'GET',url:`/api/finance/copilot/status?organization_id=${org}`,headers:{}});const res={statusCode:200,setHeader(){},end(s){this.body=JSON.parse(s)}};
+ await handleFinance(req,res,'copilot/status',{requireUser:async()=>({user:{id:actor},accessToken:'person-jwt'}),enforceRateLimit:async()=>{}});
+ assert.equal(res.statusCode,200);assert.deepEqual(Object.keys(res.body).sort(),['available','ok','organization_id']);assert.equal(res.body.available,false);}
  const activity={organization_id:org,legal_entity_id:entity,request_key:id(7),values:{kind:'follow_up',status:'planned',subject:'Revisar contrato',due_on:'2026-11-05',source_reference:'Reunião declarada'}};
  await assert.rejects(()=>call('copilot/confirm',activity),e=>e.status===400);assert(!calls.some(c=>c.u.pathname.endsWith('/rpc/fin_crm_command')));
  const confirmed=await call('copilot/confirm',{...activity,confirmation:true});assert.equal(confirmed.body.replayed,true);

@@ -149,3 +149,81 @@ test('contrato oferece perguntas contextuais ao Copilot', async ({ page }) => {
   await expect(panel.locator('.copilot-answer')).toBeVisible();
   expect(calls.find((c) => c.path === 'copilot/ask').body.question).toMatch(/^Sobre o contrato "Capital de giro 2025"/);
 });
+
+// ── Sem modelo: o botão leva direto às consultas, e a dívida é lida do Digital Twin (API simulada) ──
+const E1 = '00000000-0000-4000-8000-0000000000e1', E2 = '00000000-0000-4000-8000-0000000000e2', FAC = '00000000-0000-4000-8000-0000000000f1';
+const buckets = (d30) => [{ key: 'd30', label: 'Até 30 dias', amount: '4200000.00', entries_total: d30.length, entries: d30 }, { key: 'd90', label: '31 a 90 dias', amount: '0.00', entries_total: 0, entries: [] }];
+const structure = (entity) => ({ ok: true, as_of: '2026-12-27', scope: entity ? 'entity' : 'group', structure: { status: 'available', operations_total: 2, ladder_status: 'available', scope: entity ? 'entity' : 'group', unit_level: null,
+  group_level: entity ? { operations: 1, without_balance: 0, totals: [{ currency: 'BRL', outstanding: '6000000.00' }] } : null,
+  by_currency: [{ currency: 'BRL', operations: 2, operations_without_balance: 1, operations_not_started: 0, outstanding: entity ? '4200000.00' : '10200000.00', dimensions: { indexer: [{ key: 'ipca', label: 'IPCA', outstanding: entity ? '4200000.00' : '10200000.00', share_bps: 10000, operations: 1 }], institution: [] },
+    ladder: { buckets: buckets([{ facility_id: FAC, operation: 'Ponte IPCA', entity: 'Vitta Logística', due_on: '2027-01-15', amount: '4200000.00', basis: 'schedule' }]), unallocated: [], unallocated_total: '0.00' } }],
+  operations: [{ facility_id: FAC, contract_id: null }], coverage: [{ id: 'contract', label: 'Contrato vinculado', missing_total: 1, missing: [{ facility_id: FAC, operation: 'Ponte IPCA', entity: 'Vitta Logística', reason: 'operação sem contrato vinculado' }] }] },
+  covenants: { status: 'available', items: [] }, endings: { status: 'unavailable', reason: 'source_unavailable' } });
+async function withoutModel(page) {
+  const calls = await setup(page), reads = [];
+  let failing = false;
+  await page.route('**/api/finance/copilot/status?*', (route) => route.fulfill({ json: { ok: true, organization_id: ORG, available: false } }));
+  await page.route('**/api/finance/entities?*', (route) => route.fulfill({ json: { ok: true, scope: 'group', can_admin: true, rows: [{ id: E1, legal_name: 'Vitta Foods S.A.', status: 'active', parent_id: null }, { id: E2, legal_name: 'Vitta Logística', status: 'active', parent_id: null }] } }));
+  await page.route('**/api/finance/economic-twin/structure?*', (route) => {
+    const entity = new URL(route.request().url()).searchParams.get('legal_entity_id');
+    reads.push(entity);
+    return failing ? route.fulfill({ status: 500, json: { ok: false } }) : route.fulfill({ json: structure(entity) });
+  });
+  return { calls, reads, fail: (value) => { failing = value; } };
+}
+
+test('sem modelo: o botão do Copilot abre as consultas, que respondem sobre a dívida e dizem o que ficou de fora', async ({ page }) => {
+  const { calls, reads } = await withoutModel(page);
+  await page.goto('/finance/dashboard.html');
+  await page.locator('#copilot-trigger').click();
+  const d = page.getByRole('dialog', { name: 'Consultas do Arandu' });
+  await expect(d).toContainText('Não há modelo de IA generativa configurado neste ambiente');
+  await expect(page.getByRole('dialog', { name: 'Copilot financeiro' })).toHaveCount(0);
+  const answer = d.locator('.guided-answer');
+  await d.getByRole('button', { name: 'Quanto devemos e a que índice?' }).click();
+  await expect(answer).toContainText(/IPCA: R\$\s10\.200\.000,00/);
+  await expect(answer).toContainText('1 operação sem saldo utilizável não entra na conta');
+  await expect(d.locator('.guided-source')).toContainText('O Arandu não verifica os saldos');
+  await d.getByRole('button', { name: 'O que vence nos próximos 90 dias?' }).click();
+  await expect(answer.getByRole('link', { name: '15/01/2027: Ponte IPCA' })).toHaveAttribute('href', new RegExp(`portfolio\\.html#facility-${FAC}`));
+  await expect(answer).toBeInViewport();
+  await d.getByRole('button', { name: 'Que dados faltam para calcular?' }).click();
+  await expect(answer.getByRole('link', { name: 'Vincular contrato: Ponte IPCA' })).toHaveAttribute('href', /acao=vincular-contrato/);
+  // Leitura que falhou não vira "nenhuma operação termina".
+  await d.getByRole('button', { name: 'Quais operações terminam em 90 dias?' }).click();
+  await expect(d.getByRole('alert')).toContainText('Isso não indica que nenhuma termine');
+  expect(reads).toEqual([null]);
+  expect(calls).toEqual([]);
+  for (const banned of [/[0-9a-f]{8}-[0-9a-f]{4}-/, /undefined/, /\bnull\b/, /\d{4}-\d{2}-\d{2}/]) await expect(d).not.toContainText(banned);
+  expect(await d.evaluate((node) => [...node.querySelectorAll('*')].every((n) => n.scrollWidth <= n.clientWidth + 1 || getComputedStyle(n).overflowX === 'visible'))).toBe(true);
+});
+
+test('consultas: trocar a empresa refaz a pergunta, sem mudar a página; falha não inventa e a próxima tentativa lê de novo', async ({ page }) => {
+  const { reads, fail } = await withoutModel(page);
+  await page.goto('/finance/dashboard.html');
+  const before = page.url();
+  await page.getByRole('button', { name: 'Consultas' }).click();
+  const d = page.getByRole('dialog', { name: 'Consultas do Arandu' }), answer = d.locator('.guided-answer');
+  fail(true);
+  await d.getByRole('button', { name: 'Quanto devemos e a que índice?' }).click();
+  await expect(d.getByRole('alert')).toContainText('Nenhuma resposta foi inventada');
+  fail(false);
+  await d.getByRole('button', { name: 'Quanto devemos e a que índice?' }).click();
+  await expect(answer).toContainText('10.200.000,00');
+  await d.getByLabel('Empresa').selectOption({ label: 'Vitta Logística' });
+  await expect(answer).toContainText('IPCA');
+  await expect(answer).toContainText('4.200.000,00');
+  await expect(answer).toContainText('no nível do grupo, sem uma empresa específica, fica fora desta leitura');
+  expect(reads).toEqual([null, null, E2]);
+  expect(page.url()).toBe(before);
+});
+
+test('sem modelo, a consulta aberta de uma instituição fica nos registros dela', async ({ page }) => {
+  await withoutModel(page);
+  await page.goto(`/finance/providers.html?provider_id=${P_ATLAS}`);
+  await page.getByRole('dialog', { name: 'Atlas Bank' }).getByRole('button', { name: 'Resumir com o Copilot' }).click();
+  const d = page.getByRole('dialog', { name: 'Consultas do Arandu' });
+  await expect(d).toContainText('Contexto: Atlas Bank');
+  await expect(d.getByRole('button', { name: 'Quais contratos precisam de atenção?' })).toBeVisible();
+  await expect(d.getByRole('button', { name: 'Quanto devemos e a que índice?' })).toHaveCount(0);
+});
