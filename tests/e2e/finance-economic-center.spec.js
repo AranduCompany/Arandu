@@ -640,11 +640,12 @@ test('lista de investigações: cada uma diz onde está e o que falta; a que vir
     row(1,'Custos do trimestre','open',at('act','3 análises prontas para executar','Usam só os registros da empresa.','accent')),
     row(2,'Dívida sob alta do CDI','open',at('mission','Missão: aguardando aprovação','A resolução segue na missão que saiu desta investigação.','accent',{mission:{id:MISSION,legal_entity_id:ENT,state:'proposed'}})),
     row(3,'Leitura sem passo','open',null),
-    row(4,'Custos de setembro','consolidated',at('closed','Consolidada','O registro foi fechado sem missão proposta.','neutral'))
+    row(4,'Custos de setembro','consolidated',at('closed','Consolidada','O registro foi fechado sem missão proposta.','neutral')),
+    row(5,'Custos de outubro','open',at('older','Já há uma mais recente','Siga por ela; esta fica guardada como está.','neutral'))
   ];
   await openSaved(page);
   const list=page.getByTestId('investigation-list');
-  await expect(list).toContainText('Precisam de alguém: 2 · seguem numa missão: 1 · encerradas: 1');
+  await expect(list).toContainText('Precisam de alguém: 2 · seguem numa missão: 1 · já têm uma mais recente: 1 · encerradas: 1');
   const act=list.getByRole('list',{name:'Precisam de alguém'});
   await expect(act.getByRole('listitem')).toHaveCount(2);
   await expect(act.getByRole('listitem').first()).toContainText('3 análises prontas para executar');
@@ -652,6 +653,9 @@ test('lista de investigações: cada uma diz onde está e o que falta; a que vir
   await expect(act.getByRole('listitem').last()).toContainText('O passo atual não pôde ser lido agora.');
   await expect(list.getByRole('link',{name:'Abrir a missão de Dívida sob alta do CDI'})).toHaveAttribute('href',`/finance/missions.html?entidade=${ENT}&missao=${MISSION}`);
   await expect(list.getByText('Custos de setembro',{exact:true})).toBeHidden();
+  // A que já tem outra mais recente não pede nada: fica recolhida, ainda ao alcance.
+  await list.getByText('Já têm uma mais recente (1)').click();
+  await expect(list.getByRole('button',{name:'Abrir Custos de outubro'})).toBeVisible();
   await list.getByText('Encerradas (1)').click();
   await expect(list.getByText('Custos de setembro',{exact:true})).toBeVisible();
   expect(await list.innerText()).not.toMatch(UUID);
@@ -1337,7 +1341,8 @@ test('Central: investigação repetida ocupa uma linha, e o covenant leva ao cen
     metric:'Dívida líquida / EBITDA',operator:'≤',threshold:'2.5',unit:'ratio',last_measurement:{value:'2.1'},next:{due_on:'2027-03-03'}}]};
   await setup(page,{structure});
   const row=n=>({id:id(n),title:'Revisão completa · corte em 14/12/2026',objective_kind:'full_review',state:'open',as_of:'2026-12-14',updated_at:`2026-12-14T1${n}:00:00Z`,progress:{group:'act',title:'Falta o plano',text:'Monte o plano.',tone:'warning',mission:null}});
-  await page.route('**/api/finance/economic-investigations?*',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,objective_kinds:[],investigations:[row(1),row(3),row(2)]})}));
+  let rows=[row(1),row(3),row(2)];
+  await page.route('**/api/finance/economic-investigations?*',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,objective_kinds:[],investigations:rows})}));
   await open(page);
   const item=page.getByTestId('center-item').filter({hasText:'Revisão completa'}),panel=page.getByRole('dialog');
   await expect(item).toHaveCount(1);
@@ -1347,6 +1352,15 @@ test('Central: investigação repetida ocupa uma linha, e o covenant leva ao cen
   const others=panel.getByRole('link',{name:/^Atualizada em/});
   await expect(others).toHaveCount(2);
   await expect(others.first()).toHaveAttribute('href',new RegExp(`investigacao=${id(2)}`));
+  await page.keyboard.press('Escape');
+  // Continuada com corte novo: a linha é a nova, e a anterior com a mesma análise fica no painel dela.
+  rows=[{...row(3),title:'Revisão completa · corte em 15/12/2026',as_of:'2026-12-15'},{...row(1),progress:{...row(1).progress,group:'older',title:'Já há uma mais recente',newer:{id:id(3)}}}];
+  await page.reload();
+  await expect(item).toHaveCount(1);
+  await expect(item).toContainText('Mais 1 com a mesma análise, anterior');
+  await item.locator('.res-title').click();
+  await expect(panel).toContainText('O objetivo e as premissas são os mesmos.');
+  await expect(others).toHaveCount(1);
   await page.keyboard.press('Escape');
   await page.locator('[data-testid="center-item"][data-kind="covenant"] .res-title').click();
   await expect(panel.getByText('Medição atrasada',{exact:true})).toHaveCount(1);

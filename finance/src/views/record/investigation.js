@@ -29,7 +29,7 @@ export async function readRecord(ctx, { id }) {
     title: i.title, subtitle: `${objectiveLabel(i.objective_kind)} · ${data.entity ?? 'Entidade'}`, page: null,
     status: el('div', { class: 'context-status' }, [tag(label, tone), mutedText(`Corte em ${formatDate(i.as_of)}`, 'span')]),
     sections: [
-      { node: trailNode(investigationTrail({ investigation: i, steps, next, missions, viewer: ctx.viewer, followUp: investigationFollowUp({ investigation: i, steps, next, freshness }), format: { money: (v) => moneyIn(v, 'BRL'), date: formatDate } })) },
+      { node: trailNode(investigationTrail({ investigation: i, steps, next, missions, viewer: ctx.viewer, newer: data.newer, followUp: investigationFollowUp({ investigation: i, steps, next, freshness }), format: { money: (v) => moneyIn(v, 'BRL'), date: formatDate } })) },
       { title: 'Último resultado', testid: 'record-result', body: last ? [el('p', { text: toolLabel(last.tool) }), block ? renderBlock(block) : mutedText('Esta etapa não traz quadro de números.')] : mutedText('Nenhuma etapa com resultado ainda.') },
       { title: 'O que falta', body: [bullets(gaps.slice(0, GAPS)), gaps.length > GAPS ? mutedText(`Mais ${plural(gaps.length - GAPS, 'item', 'itens')} na investigação.`) : null] },
       { title: 'Pode ter mudado', body: [bullets(stale)] },
