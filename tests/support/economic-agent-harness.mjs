@@ -3,7 +3,11 @@
 // garantias de segurança; NÃO mede a qualidade de um LLM real. Avaliações com LLM real ficam em
 // scripts/eval-economic-agent-live.mjs e só rodam com provedor configurado.
 
+import { mock } from 'node:test';
 import { MockLanguageModelV3 } from 'ai/test';
+
+// "Hoje" é fixo: os dados sintéticos têm vencimentos e competências com data, e o resultado não pode mudar com o dia em que a suíte roda.
+mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-27T15:00:00Z') });
 
 export const ORG = '00000000-0000-4000-8000-0000000000b1';
 export const OTHER_ORG = '00000000-0000-4000-8000-0000000000b2';
