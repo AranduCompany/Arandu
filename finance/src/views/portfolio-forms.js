@@ -5,7 +5,9 @@ import { FACILITY_KINDS, GUARANTEE_KINDS } from '../../../lib/finance/portfolio.
 import { INDEXERS, AMORTIZATION, CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { entityTree } from '../../../lib/finance/entities.mjs';
 import { entityName } from './entities.js';
-import { SOURCES, indexerLabel } from './portfolio-shared.js';
+import { SOURCES, indexerLabel, lastBalanceText } from './portfolio-shared.js';
+import { wholeMoney } from '../../../lib/finance/display-text.mjs';
+import { operationsToBalance, readBalance } from '../../../lib/finance/balance-batch.mjs';
 import { missingPayoff } from '../../../lib/finance/balance-reconciliation.mjs';
 import { recordRef } from '../../../lib/finance/record-links.mjs';
 import { readSettlement } from './shared/settlement.js';
@@ -236,16 +238,29 @@ async function registerContractFor(ctx, entities, facility) {
   } } });
 }
 
-export function balanceForm(ctx, facility) {
+/**
+ * Saldo de uma operação. `book` é a leitura da carteira que a tela já tem: com ela, o último saldo e o cronograma ficam à vista
+ * enquanto a pessoa digita. São avisos: quem grava decide.
+ */
+export function balanceForm(ctx, facility, book = null) {
   const asOf = el('input', { type: 'date', name: 'as_of', required: true, value: todayIso() });
   const outstanding = moneyControl({ name: 'outstanding_amount' });
   const used = moneyControl({ name: 'used_limit_amount' });
   const source = select('source', [['declared', SOURCES.declared], ['statement', SOURCES.statement], ['import', SOURCES.import]], 'declared');
   const reference = el('input', { name: 'source_reference', maxlength: '300' });
+  const { ready } = book ? operationsToBalance({ facilities: [facility], balances: book.balances ?? [], due: book.due_since_balance?.filter((row) => row.facility_id === facility.id), ahead: book.debt_schedule?.items?.filter((row) => row.facility_id === facility.id), today: todayIso() }) : { ready: [] };
+  const known = ready[0] ?? null, notes = el('ul', { class: 'plain-list small span-2', 'aria-live': 'polite', 'data-testid': 'balance-notes', hidden: true });
+  const review = () => {
+    const read = known && asOf.value ? readBalance(known, { outstanding: outstanding.value, used: used.value }, asOf.value, todayIso()) : null;
+    const lines = read ? [...Object.values(read.errors).map((text) => ({ tone: 'warn', text })), ...read.notes] : [];
+    notes.replaceChildren(...lines.map((line) => el('li', { class: line.tone === 'warn' ? 'warn-text' : null, text: wholeMoney(line.text) }))); notes.hidden = !lines.length;
+  };
+  for (const control of [asOf, outstanding, used]) control.addEventListener('change', review);
   const form = el('form', { class: 'field-grid', id: 'balance-form', novalidate: true }, [
+    known ? el('p', { class: 'small span-2', text: lastBalanceText(known) }) : null,
     field({ label: 'Data de referência', control: asOf, required: true }), field({ label: 'Saldo devedor', control: outstanding, optionalLabel: true }),
     field({ label: 'Uso do limite', control: used, optionalLabel: true }), field({ label: 'Origem', control: source }), field({ label: 'Referência', control: reference, optionalLabel: true }),
-    el('p', { class: 'muted small span-2', text: 'Cada fotografia é guardada com data e origem; fotografias anteriores não são alteradas.' })]);
+    notes, el('p', { class: 'muted small span-2', text: 'Cada fotografia é guardada com data e origem; fotografias anteriores não são alteradas.' })].filter(Boolean));
   return submitDrawer({ title: `Saldo de ${facility.name}`, form, label: 'Registrar fotografia', onSubmit: async () => {
     if (!outstanding.value && !used.value) { toast('Informe saldo devedor ou uso do limite.', 'error'); return false; }
     await ctx.send('facility-balances', { facility_id: facility.id, as_of: asOf.value, outstanding_amount: outstanding.value || null, used_limit_amount: used.value || null, source: source.value, source_reference: reference.value || null });

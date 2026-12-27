@@ -112,6 +112,14 @@ test('operação no nível do grupo: a tela diz o que ela não alcança e abre a
   await expect(group).toBeVisible();
 });
 
+test('saldo antigo que trava o cronograma de duas operações leva aos saldos em conjunto', async ({ page }) => {
+  const stale = ['payments_since_balance_unknown'];
+  await setup(page, { mismatch: { [GIRO]: stale, [OK]: stale } });
+  await page.goto(`/finance/data-quality.html?entidade=${MATRIZ}&dado=schedule`);
+  await expect(page.getByRole('link', { name: 'Atualizar 2 saldos' })).toHaveAttribute('href', `/finance/portfolio.html?acao=atualizar-saldos&entidade=${MATRIZ}`);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+});
+
 test('a mesma lacuna em várias operações leva ao registro em conjunto; em uma só, não', async ({ page }) => {
   const loose = { contract_id: null };
   await setup(page, { values: { [GIRO]: loose, [LINHA]: loose } });

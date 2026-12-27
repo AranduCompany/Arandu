@@ -384,6 +384,7 @@ reset((entry) => buyer(entry)
   assert.equal(res.payload.facilities[0].provider_name, 'Banco Um');
   assert.deepEqual(res.payload.incomplete, []);
   assert.deepEqual(res.payload.debt_schedule.items.map((item) => [item.facility_id, item.status]), [[FACILITY, 'unavailable']], 'a tela depende deste calendário');
+  assert.ok(Array.isArray(res.payload.due_since_balance), 'a conferência do saldo novo depende das parcelas que venceram desde o último');
   assert.match(res.payload.boundary, /não calcula juros/);
   assert.ok(!sent.some((entry) => entry.url.includes('rpc/')));
 }

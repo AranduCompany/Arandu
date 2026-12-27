@@ -46,6 +46,9 @@ test('registro em conjunto: só para cronograma inexistente e para contrato de o
   const batch = (more, key) => cells(build([op('a', more)]))[key].batch;
   assert.deepEqual([batch({ schedule_state: 'missing' }, 'schedule'), batch({ schedule_state: 'inconsistent' }, 'schedule'), batch({ contract_id: null, contract_version: null }, 'contract'), batch({ contract_id: null, contract_version: null, indexer: 'ipca' }, 'contract'), batch({ contract_id: null, contract_version: null, indexer: 'pre' }, 'contract'), batch({ contract_version: null }, 'contract')],
     ['registrar-cronogramas', undefined, 'registrar-contratos', 'registrar-contratos', undefined, undefined]);
+  // Saldo que falta, que envelheceu ou que trava o cronograma se resolve nos extratos do mês; o em dia não pede nada.
+  assert.deepEqual([batch({ outstanding: null, balance_state: 'missing', schedule_state: 'no_balance' }, 'balance'), batch({ balance_as_of: '2025-01-01T10:00:00Z' }, 'balance'), batch({ schedule_state: 'inconsistent', schedule_reasons: ['payments_since_balance_unknown'] }, 'schedule'), batch({}, 'balance')],
+    ['atualizar-saldos', 'atualizar-saldos', 'atualizar-saldos', undefined]);
 });
 
 test('cronograma que existe e não confere: diz o motivo e abre o registro que resolve', () => {

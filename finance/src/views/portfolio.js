@@ -77,9 +77,11 @@ export async function portfolio(ctx) {
   const contracts = manage && ctx.can('create_rfq');
   const registerContracts = () => ready.then(() => import('./contract-batch.js')).then((m) => m.openContractBatch(ctx, entities, { facilities: scoped(result.facilities) })).catch(toastError);
   const registerSchedules = () => ready.then(() => import('./schedule-batch.js')).then((m) => m.openScheduleBatch(ctx, entities, { facilities: scoped(result.facilities), declared: result.debt_schedule?.items ?? [] })).catch(toastError);
+  const updateBalances = () => ready.then(() => import('./balance-batch.js')).then((m) => m.openBalanceBatch(ctx, entities, { result, facilities: scoped(result.facilities) })).catch(toastError);
   const guarantee = (row = null) => act((m) => m.guaranteeForm(ctx, entities, row, result, { entity: focus }))();
   const more = menu('Mais ações da carteira', [
-    ...(manage ? [{ label: 'Importar planilha', icon: 'download', onClick: importSheet, attrs: { 'data-intent': 'importar-dividas' } },
+    ...(manage ? [{ label: 'Atualizar saldos', icon: 'refresh', onClick: updateBalances, attrs: { 'data-intent': 'atualizar-saldos' } },
+      { label: 'Importar planilha', icon: 'download', onClick: importSheet, attrs: { 'data-intent': 'importar-dividas' } },
       { label: 'Importar cronogramas', icon: 'download', onClick: importSchedules, attrs: { 'data-intent': 'importar-cronogramas' } },
       { label: 'Registrar cronogramas', icon: 'calendar', onClick: registerSchedules, attrs: { 'data-intent': 'registrar-cronogramas' } },
       { label: 'Importar pagamentos', icon: 'download', onClick: importPayments, attrs: { 'data-intent': 'importar-pagamentos' } },
@@ -124,7 +126,7 @@ export async function portfolio(ctx) {
     if (!facility) return;
     act((m) => {
       if (fromCentral) m.resolvingFromCentral(id);
-      ({ 'registrar-saldo': () => m.balanceForm(ctx, facility), 'registrar-cronograma': () => m.scheduleForm(ctx, entities, result.facilities, facility), 'completar-operacao': () => m.facilityForm(ctx, entities, facility, null, { guarantees: result.guarantees }), 'vincular-contrato': () => m.facilityForm(ctx, entities, facility, null, { guarantees: result.guarantees }).querySelector('[name="contract_id"]')?.focus(),
+      ({ 'registrar-saldo': () => m.balanceForm(ctx, facility, result), 'registrar-cronograma': () => m.scheduleForm(ctx, entities, result.facilities, facility), 'completar-operacao': () => m.facilityForm(ctx, entities, facility, null, { guarantees: result.guarantees }), 'vincular-contrato': () => m.facilityForm(ctx, entities, facility, null, { guarantees: result.guarantees }).querySelector('[name="contract_id"]')?.focus(),
         'registrar-pagamento': () => m.registerPayment(ctx, facility),
         'encerrar-operacao': () => m.settleForm(ctx, rowsOf(result.facilities).find((row) => row.id === id)) })[action]();
     })();
@@ -172,7 +174,7 @@ export async function portfolio(ctx) {
       cell('Saldo', row.outstanding !== null || row.used !== null
         ? [textStrong(amount(row.outstanding ?? row.used, facility.currency)), el('span', { class: 'row-sub', text: [row.outstanding === null ? 'uso do limite' : null, formatDate(last.as_of, { withYear: 'auto' }), SOURCES[last.source] ?? null].filter(Boolean).join(' · ') })]
         : row.begins ? [textSpan('Ainda não começou'), el('span', { class: 'row-sub', text: `saldo a partir de ${formatDate(row.begins)}` })]
-        : manage && row.active ? el('button', { type: 'button', class: 'link-button', text: 'Registrar saldo', 'aria-label': `Registrar saldo de ${facility.name}`, onclick: act((m) => m.balanceForm(ctx, facility)) }) : textSpan('Sem saldo'), { class: 'num op-balance' }),
+        : manage && row.active ? el('button', { type: 'button', class: 'link-button', text: 'Registrar saldo', 'aria-label': `Registrar saldo de ${facility.name}`, onclick: act((m) => m.balanceForm(ctx, facility, result)) }) : textSpan('Sem saldo'), { class: 'num op-balance' }),
       cell('Limite ou principal', textSpan(amount(limit, facility.currency)), { class: 'num op-limit' }),
       cell('Vencimento', facility.maturity_on ? [textSpan(formatDate(facility.maturity_on)), el('span', { class: `row-sub${row.active && days <= NEAR_DAYS ? ' warn' : ''}`, text: days < 0 ? `venceu ${relativeDays(facility.maturity_on)}` : relativeDays(facility.maturity_on) })] : soft('Não informado'), { class: 'op-due' })
     ].filter(Boolean));

@@ -102,6 +102,10 @@ test('dados que faltam: uma linha por operação; cronograma sem saldo é conseq
   assert.equal(row.gaps.length, 1);
   assert.equal(row.who, 'Sem responsável');
   assert.match(q.items.find((i) => i.key === 'coverage:contract').status.label, /Falta em 2 de 3/);
+  // Uma operação sem saldo se resolve nela; com duas, a linha também leva aos saldos em conjunto, se a pessoa puder gravar.
+  const both = [{ id: 'balance', label: 'Saldo', total: 3, missing_total: 2, missing: [F1, F2].map((facility_id) => ({ facility_id, operation: 'Linha', reason: 'nenhum saldo registrado' })) }];
+  const links = (coverage, over = {}) => build({ structure: structure({ coverage }), ...over }).items.find((i) => i.key === `data:${F2}`).links.map((l) => l.label);
+  assert.deepEqual([links(coverage), links(both), links(both, { viewer: { id: ME, role: 'viewer' } })], [['Qualidade dos dados'], ['Atualizar vários saldos', 'Qualidade dos dados'], ['Qualidade dos dados']]);
 });
 
 test('responsável: só a tarefa aberta do mesmo contrato com o mesmo título conta como atribuição', () => {
