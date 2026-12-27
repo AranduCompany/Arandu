@@ -14,7 +14,7 @@ const RELATIONSHIP = { ok: true, provider: { id: P_ATLAS, name: 'Atlas Bank' }, 
   metrics: { invited: 0, responded: 0, response_rate: null, median_response_days: null, active_contracts: 1, open_issues: 0, median_resolution_days: null, definitions: {} } };
 const SUMMARY = [{ currency: 'BRL', schedules: 4, schedules_observed: 3, observations: 6, verified: 4, above: 2, above_total: 880.4, below: 0, below_total: 0, equal: 1, not_comparable: 1, missing_reference: 0, open_review: 2, under_review: 0, closed_review: 1, contracted_total: 1000, observed_total: 1880.4 }];
 
-async function setup(page, { role = 'admin', crmFails = false, feesStatus = 200, overview = OVERVIEW, extraActivities = [], missions = [], missionsStatus = 200 } = {}) {
+async function setup(page, { role = 'admin', crmFails = false, feesStatus = 200, overview = OVERVIEW, extraActivities = [], missions = [], missionsStatus = 200, attention = null, attentionStatus = 200 } = {}) {
   const activities = [...extraActivities, { id: A1, organization_id: ORG, version: 1, kind: 'follow_up', subject: 'Retornar sobre tarifa PIX', status: 'planned', due_on: day(-1), owner_id: 'u1', source_reference: 'Reunião de 20/10', related_type: 'provider', related_id: P_ATLAS }];
   const calls = [];
   await page.route('**/api/finance/**', async (route) => {
@@ -30,6 +30,7 @@ async function setup(page, { role = 'admin', crmFails = false, feesStatus = 200,
     if (path === 'entities') return json({ ok: true, rows: [], scope: 'group', can_admin: role === 'admin' });
     if (path === 'provider-relationship') return json(RELATIONSHIP);
     if (path === 'economic-missions' && u.searchParams.get('queue') === 'decisions') return missionsStatus === 200 ? json({ ok: true, rows: missions }) : json({ ok: false, error: 'indisponível' }, missionsStatus);
+    if (path === 'attention') return attentionStatus === 200 ? json({ ok: true, as_of: day(0), debt: { endings: [], leftovers: [], missing: [], review: [], ...attention?.debt }, missions: { groups: { act_now: [], reevaluate: [], comparable: [], review_open: [], ...attention?.missions }, gaps: [] } }) : json({ ok: false, error: 'indisponível' }, attentionStatus);
     if (path === 'fees/summary') return feesStatus === 200 ? json({ ok: true, summary: SUMMARY, lines: [] }) : json({ ok: false, error: 'indisponível' }, feesStatus);
     if (path === 'fees' && req.method() === 'GET') return json({ ok: true, cards: [], columns: ['Serviço'], rows: [], next: null, empty: { title: 'Sem cobranças', text: '—' }, options: { review_status: [['new', 'Revisão necessária']], currency: [['BRL', 'BRL']] }, forms: [] });
     if (path.startsWith('crm-')) {
@@ -592,6 +593,54 @@ test('Painel não pede decisão de missão a quem a propôs nem a quem não apro
   await expect(page.locator('#precisa-de-voce').getByRole('heading', { name: 'Precisa de você' })).toBeVisible();
   await expect(page.getByText(/Decidir missão/)).toHaveCount(0);
   expect(calls.some((c) => c.path === 'economic-missions')).toBe(false);
+});
+
+// O Painel é a primeira tela de quem entra: o que a dívida pede não pode depender de a pessoa abrir a Central (ARA-58).
+const D_ENT = '00000000-0000-4000-8000-0000000000e1', F1 = '00000000-0000-4000-8000-0000000000f7', F2 = '00000000-0000-4000-8000-0000000000f8', F3 = '00000000-0000-4000-8000-0000000000f9';
+const endsIn = (id, operation, days, more = {}) => ({ facility_id: id, operation, legal_entity_id: null, contract_id: null, currency: 'BRL', maturity_on: day(days), days, outstanding: '4200000.00', balance_state: 'known', balance_as_of: day(-2), last_principal: '4200000.00', used: null, limit: null, state: 'none', ...more });
+const ATTENTION = { debt: { endings: [endsIn(F1, 'Ponte IPCA', 19, { contract_id: '00000000-0000-4000-8000-0000000000c9' }), endsIn(F2, 'Linha vigente', 80, { contract_id: C1 })],
+  leftovers: [{ facility_id: F3, operation: 'Equipamentos', legal_entity_id: null, contract_id: null, reason: 'matured', since: day(-12), maturity_on: day(-12), currency: 'BRL', outstanding: '900.00', balance_state: 'known', balance_as_of: day(-20), successor: null, shared: false }],
+  missing: [{ facility_id: F1, operation: 'Ponte IPCA', legal_entity_id: null, count: 2, since: day(-40) }], review: [{ facility_id: F1, operation: 'Ponte IPCA', legal_entity_id: null, count: 3 }] },
+missions: { act_now: [{ mission_id: F1, legal_entity_id: D_ENT, reason: 'approved_not_executed', objective: 'Revisar a dívida em CDI.' }] } };
+
+test('Painel traz a dívida que pede alguém e a missão parada, cada uma com o passo que resolve, sem repetir a renovação', async ({ page }) => {
+  const renewing = { ...CONTRACT, ends_on: day(80), renewal_notice_days: 60 };
+  const { calls } = await setup(page, { role: 'finance_manager', attention: ATTENTION, overview: { ...OVERVIEW, contracts: [renewing] } });
+  await page.goto('/finance/dashboard.html');
+  const box = page.locator('#precisa-de-voce'), row = (title) => box.locator('.action-row', { has: page.getByRole('link', { name: title, exact: true }) }).filter({ visible: true });
+  await box.getByText(/^Mostrar mais/).click();
+  await expect(row('Vencida e ainda ativa: Equipamentos').getByRole('link').first()).toHaveAttribute('href', `/finance/portfolio.html?acao=encerrar-operacao#facility-${F3}`);
+  await expect(row('Vencida e ainda ativa: Equipamentos')).toContainText('Confirme se foi quitada');
+  const bridge = row('Termina sem substituição registrada: Ponte IPCA');
+  await expect(bridge).toContainText(/O saldo inteiro, R\$\s4\.200\.000,00, vence em/);
+  await expect(bridge).toContainText('Prazo em 19 dias');
+  await expect(bridge.getByRole('link').first()).toHaveAttribute('href', `/finance/new-rfq.html?refinance=${F1}`);
+  await expect(row('Executar: Revisar a dívida em CDI.')).toContainText('Aprovada, falta executar');
+  await expect(row('Conferir 3 pagamentos lançados por outra pessoa').getByRole('link').first()).toHaveAttribute('href', '/finance/portfolio.html?acao=conferir-pagamentos');
+  await expect(row('Registrar 2 parcelas vencidas sem pagamento lançado')).toContainText('falta de registro não prova que a parcela não foi paga');
+  // A operação cujo contrato já pede a decisão entra na linha dele, com o valor.
+  await expect(row('Decidir renovação: Atlas Bank')).toContainText(/Linha vigente: o saldo inteiro, R\$\s4\.200\.000,00/);
+  await expect(box.getByText('Termina sem substituição registrada: Linha vigente')).toHaveCount(0);
+  await expect(page.locator('[data-signals="failed"]')).toHaveCount(0);
+  expect(calls.filter((c) => c.path === 'attention')).toHaveLength(1);
+  await box.getByText('Filtrar', { exact: true }).click();
+  await box.getByRole('group', { name: 'Filtrar pendências por origem' }).getByRole('button', { name: /^Dívida/ }).click();
+  await expect(box.locator('.action-row').filter({ visible: true })).toHaveCount(4);
+});
+
+test('Painel avisa quando a dívida não carrega, com o caminho de cada parte; quem só consulta não recebe cobrança nem a leitura', async ({ page }) => {
+  await setup(page, { role: 'admin', attentionStatus: 500 });
+  await page.goto('/finance/dashboard.html');
+  const warning = page.locator('[data-signals="failed"]');
+  await expect(warning).toContainText('Não conseguimos carregar Dívida e Missões em andamento agora');
+  await expect(warning.getByRole('link', { name: 'Abrir Carteira' })).toHaveAttribute('href', '/finance/portfolio.html');
+  await expect(warning.getByRole('link', { name: 'Abrir Missões' })).toHaveAttribute('href', '/finance/missions.html');
+  await page.unrouteAll();
+  const { calls } = await setup(page, { role: 'viewer', attention: ATTENTION });
+  await page.goto('/finance/dashboard.html');
+  await expect(page.locator('#precisa-de-voce').getByRole('heading', { name: 'Precisa de você' })).toBeVisible();
+  await expect(page.getByText(/Termina sem substituição|Vencida e ainda ativa/)).toHaveCount(0);
+  expect(calls.some((c) => c.path === 'attention')).toBe(false);
 });
 
 test('Painel avisa quando a fila de missões não carrega, em vez de dizer que nada espera decisão', async ({ page }) => {

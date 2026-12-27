@@ -11,13 +11,16 @@ import { memberName } from './shared/people.js';
 import { currentStep, approvalSummaryLine, isViewerTurn } from './shared/approvals.js';
 import { eventTitle } from './shared/collaboration.js';
 import { TASK_EDITORS, taskChangeError, taskOwnerText } from './shared/tasks.js';
-import { loadEntities } from './entities.js';
+import { entityName, loadEntities } from './entities.js';
 import { entitySummaryCard } from './entity-forms.js';
 import { startButton } from './intake.js';
 // Sinais entre módulos (CRM, tarifas, espera por instituições): carregados sob
 // demanda e fora do build de demonstração, que não tem API nem empacota o módulo.
 let S = null;
-const loadSignals = async () => { if (!S && !__ARANDU_DEMO__) S = await import('../../../lib/finance/central-signals.mjs').catch(() => null); return S; };
+const loadSignals = async () => {
+  if (!S && !__ARANDU_DEMO__) S = await Promise.all([import('../../../lib/finance/central-signals.mjs'), import('../../../lib/finance/debt-signals.mjs')]).then(([signals, debt]) => ({ ...signals, ...debt }), () => null);
+  return S;
+};
 const sourceOf = (item) => (S ? S.sourceOf(item) : 'negotiation');
 
 // Pendências visíveis antes de "Mostrar mais" (Constitution §1.3: uma próxima ação clara).
@@ -83,7 +86,7 @@ export function actionItems(ctx, approvals) {
         items.push({ rank: 2, tone: 'accent', icon: 'scale', kind: 'Avaliação', title: `Avaliar propostas: ${rfq.title}`, detail: `${plural((rfq.proposals || []).length, 'proposta pronta', 'propostas prontas')} para comparar`, cta: 'Comparar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#comparacao`) });
       }
       if (rfq.status === 'decided') items.push({ rank: 2, tone: 'accent', icon: 'briefcase', kind: 'Contrato', title: `Registrar contrato: ${rfq.title}`, detail: 'Decisão registrada. Informe vigência e aviso prévio para acompanhar a renovação.', cta: 'Registrar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#decisao`) });
-      if (rfq.status === 'draft' && rfq.owner_id === viewer) items.push({ rank: 3, tone: 'neutral', icon: 'edit', kind: 'Rascunho', title: `Revisar e abrir: ${rfq.title}`, detail: 'Rascunho ainda não enviado a nenhuma instituição.', cta: 'Abrir', href: ctx.href(`/finance/rfq.html?id=${rfq.id}`) });
+      if (rfq.status === 'draft' && rfq.owner_id === viewer) items.push({ rank: 3, tone: 'neutral', icon: 'edit', kind: 'Rascunho', rfq: rfq.id, title: `Revisar e abrir: ${rfq.title}`, detail: 'Rascunho ainda não enviado a nenhuma instituição.', cta: 'Abrir', href: ctx.href(`/finance/rfq.html?id=${rfq.id}`) });
     }
     const incomplete = [];
     for (const contract of data.contracts || []) {
@@ -192,11 +195,16 @@ export function contractGaps(contract) {
   return gaps;
 }
 
+/** Onde ver o que não carregou aqui. */
+const FAILED_AT = { Relacionamentos: ['/finance/providers.html#crm-agenda', 'Abrir agenda comercial'], Tarifas: ['/finance/fees.html', 'Abrir Tarifas'], 'Dívida': ['/finance/portfolio.html', 'Abrir Carteira'],
+  'Missões econômicas': ['/finance/missions.html', 'Abrir Missões'], 'Missões em andamento': ['/finance/missions.html', 'Abrir Missões'] };
+const inWords = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} e ${names.at(-1)}` : names[0]);
 /**
  * Por que o item está nesta posição: explicação curta a partir do estado e do
  * prazo já usados na ordenação. Não é pontuação nem recomendação.
  */
 export function priorityReason(item) {
+  if (item.why) return item.why;
   // Missão pode ser decidida por qualquer pessoa com o papel; na aprovação, a etapa é dela.
   if (item.rank === 0) return item.source === 'economic' ? 'Você pode decidir' : 'Sua vez de decidir';
   if (Number.isFinite(item.due)) {
@@ -218,21 +226,25 @@ export function priorityReason(item) {
  */
 export async function crossModuleSignals(ctx, { today = todayIso() } = {}) {
   const org = ctx.orgId;
-  const result = { items: [], failed: [], unavailable: [] };
+  const result = { items: [], debt: { items: [], notes: [] }, work: [], failed: [], unavailable: [] };
   if ((__ARANDU_DEMO__ && ctx.mode === 'demo') || !(await loadSignals())) return result;
-  const { relationshipSignals, feeSignals, feeWindow, shiftDay, missionSignals } = S;
+  const { relationshipSignals, feeSignals, feeWindow, shiftDay, missionSignals, debtSignals, missionWorkSignals } = S;
   const horizon = 2;
   const editor = TASK_EDITORS.includes(ctx.viewer?.role);
   const crm = (resource, params) => ctx.api(`${resource}?${new URLSearchParams({ organization_id: ctx.organization.id, limit: '100', ...params })}`);
   const span = feeWindow(today);
   // Fila de decisões econômicas: só para quem tem papel de aprovação (a API confere de novo).
   const decides = ['admin', 'finance_manager'].includes(ctx.viewer?.role);
-  const [activities, processes, fees, missions] = await Promise.allSettled([
+  // Dívida e missões em andamento: o passo é de quem edita. Quem só consulta lê o mesmo na Central, sem cobrança aqui.
+  const [activities, processes, fees, missions, attention, entities] = await Promise.allSettled([
     crm('crm-activities', { status: 'planned', sort: 'due_on.asc.nullslast,id.asc', due_before: shiftDay(today, horizon) }),
     crm('crm-processes', { status: 'active' }),
     ctx.can('create_rfq') ? ctx.api(`fees/summary?organization_id=${org}&start=${span.start}&end=${span.end}`) : Promise.resolve(null),
-    decides ? ctx.api(`economic-missions?${new URLSearchParams({ organization_id: ctx.organization.id, queue: 'decisions' })}`) : Promise.resolve(null)
+    decides ? ctx.api(`economic-missions?${new URLSearchParams({ organization_id: ctx.organization.id, queue: 'decisions' })}`) : Promise.resolve(null),
+    editor ? ctx.api(`attention?organization_id=${org}`) : Promise.resolve(null),
+    loadEntities(ctx)
   ]);
+  const nameOf = (id) => entityName(entities.value, id);
   const note = (label, outcome) => { if (outcome.status === 'rejected') (outcome.reason?.status === 503 ? result.unavailable : result.failed).push(label); };
   if (missions.status === 'rejected') note('Missões econômicas', missions);
   else if (missions.value) result.items.push(...missionSignals(missions.value.rows || [], { viewer: ctx.viewer }));
@@ -241,7 +253,15 @@ export async function crossModuleSignals(ctx, { today = todayIso() } = {}) {
     contracts: ctx.data.contracts || [], viewerId: ctx.viewer?.id, editor, today, horizon }));
   if (fees.status === 'rejected') note('Tarifas', fees);
   else if (fees.value) result.items.push(...feeSignals(fees.value.summary || [], span));
-  for (const item of result.items) item.href = ctx.href(item.href);
+  if (attention.status === 'rejected') for (const label of ['Dívida', 'Missões em andamento']) note(label, attention);
+  else if (attention.value) {
+    const { debt = null, missions: work = null } = attention.value;
+    if (debt) result.debt = debtSignals({ debt, manage: ctx.can('create_rfq'), edits: editor, today, nameOf });
+    if (!debt || result.debt.unread) result.failed.push('Dívida');
+    if (work) result.work = missionWorkSignals({ groups: work.groups, tasks: ctx.data.tasks || [], viewer: ctx.viewer, edits: editor, executes: decides, nameOf });
+    if (!work || work.gaps.length) result.failed.push('Missões em andamento');
+  }
+  for (const item of [...result.items, ...result.debt.items, ...result.work]) { item.href = ctx.href(item.href); if (item.secondary) item.secondary.href = ctx.href(item.secondary.href); }
   return result;
 }
 
@@ -299,8 +319,8 @@ function actionRow(item, ctx = null) {
   return row;
 }
 
-const KIND_GROUPS = [['decide', 'Aprovações e decisões', ['Aprovação', 'Decisão', 'Avaliação', 'Missão']], ['deadline', 'Prazos e convites', ['Prazo', 'Convites']],
-  ['contract', 'Contratos e renovações', ['Renovação', 'Contrato']], ['task', 'Tarefas', ['Tarefa', 'Atribuição']], ['data', 'Dados incompletos', ['Dados']]];
+const KIND_GROUPS = [['decide', 'Aprovações e decisões', ['Aprovação', 'Decisão', 'Avaliação', 'Missão']], ['deadline', 'Prazos e convites', ['Prazo', 'Convites', 'Vencimento', 'Quitação']],
+  ['contract', 'Contratos e renovações', ['Renovação', 'Contrato']], ['task', 'Tarefas', ['Tarefa', 'Atribuição', 'Conferência']], ['data', 'Dados incompletos', ['Dados']]];
 /** Grupo de tipo do item para o filtro do Painel (outros tipos ficam só em "Todas"). Exportada para teste. */
 export const kindGroup = (item) => KIND_GROUPS.find(([, , kinds]) => kinds.includes(item.kind))?.[0] || 'other';
 
@@ -318,10 +338,10 @@ export async function dashboard(ctx) {
   const [approvals, editor, signals, entities] = await Promise.all([
     ctx.loadApprovals(),
     ctx.can('create_rfq') ? ctx.api(`rfq-editor?organization_id=${ctx.orgId}`).catch(() => null) : null,
-    crossModuleSignals(ctx).catch(() => ({ items: [], failed: ['Relacionamentos', 'Tarifas'], unavailable: [] })),
+    crossModuleSignals(ctx).catch(() => ({ items: [], failed: ['Relacionamentos', 'Tarifas', 'Dívida', 'Missões em andamento'], unavailable: [] })),
     loadEntities(ctx)
   ]);
-  const items = actionItems(ctx, approvals);
+  const items = S ? S.withDebt(actionItems(ctx, approvals), signals.debt, signals.work) : actionItems(ctx, approvals);
   // Rascunho do assistente ainda não criado: sem isso, quem sai no meio só
   // reencontra o que digitou abrindo "Nova solicitação" por acaso.
   if (editor) {
@@ -395,12 +415,12 @@ export async function dashboard(ctx) {
     el('a', { href: ctx.href('/finance/approvals.html'), text: 'Abrir Aprovações' })]) : null;
   if (approvalsMissing) attention.append(approvalsMissing);
   // Fonte que falhou não pode virar "Tudo em dia" (mesma regra das aprovações).
+  const failedAt = [...new Map(signals.failed.map((label) => FAILED_AT[label]).map((to) => [to[0], to])).values()];
   const signalsMissing = signals.failed.length ? el('p', { class: 'callout callout-warning compact', role: 'alert', 'data-signals': 'failed' }, [icon('alert'),
-    textSpan(`Não conseguimos carregar ${signals.failed.join(' e ')} agora; pode haver pendência fora desta lista. `),
-    signals.failed.includes('Relacionamentos') ? el('a', { href: ctx.href('/finance/providers.html#crm-agenda'), text: 'Abrir agenda comercial' })
-      : signals.failed.includes('Tarifas') ? el('a', { href: ctx.href('/finance/fees.html'), text: 'Abrir Tarifas' })
-        : el('a', { href: ctx.href('/finance/missions.html'), text: 'Abrir Missões' })]) : null;
-  const signalsOff = signals.unavailable.length ? el('p', { class: 'muted small', 'data-signals': 'unavailable', text: `${signals.unavailable.join(' e ')}: ainda não disponível neste ambiente; não entra nesta lista.` }) : null;
+    // Aviso e caminhos no mesmo texto: com várias fontes fora, a linha quebra em vez de alargar a página.
+    el('span', {}, [textSpan(`Não conseguimos carregar ${inWords(signals.failed)} agora; pode haver pendência fora desta lista. `),
+      ...failedAt.flatMap(([path, text], index) => [...(index ? [textSpan(' · ')] : []), el('a', { href: ctx.href(path), text })])])]) : null;
+  const signalsOff = signals.unavailable.length ? el('p', { class: 'muted small', 'data-signals': 'unavailable', text: `${inWords(signals.unavailable)}: ainda não disponível neste ambiente; não entra nesta lista.` }) : null;
   // Filtros a um clique: a lista já vem priorizada, e duas fileiras de filtros acima dela empurravam o trabalho para baixo.
   const filters = kindChips || chips ? el('details', { class: 'attention-filters' }, [el('summary', {}, el('span', { text: 'Filtrar' })), el('div', { class: 'attention-filter-rows' }, [kindChips, chips].filter(Boolean))]) : null;
   for (const node of [signalsMissing, signalsOff, filters]) if (node) attention.append(node);
