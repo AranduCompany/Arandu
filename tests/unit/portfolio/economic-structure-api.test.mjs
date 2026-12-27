@@ -179,6 +179,24 @@ test('operações que terminam em 90 dias vêm com a solicitação aberta a part
   const asked = h.state.sent.find((e) => e.url.includes('event_type=eq.rfq_created_from_contract')).url;
   assert.ok(asked.includes(`organization_id=eq.${h.ORG}`) && asked.includes('entity_type=eq.rfq'));
   assert.equal(h.state.writes, 0);
+  // As propostas recebidas vêm pela versão atual de cada uma; a registrada pela empresa só conta depois de conferida.
+  const offers = async () => (await call({ legal_entity_id: h.ENT })).endings.items.find((row) => row.request).request.offers;
+  assert.deepEqual(await offers(), { received: 0, reviewing: 0, late: [], unknown: 0, choice: null });
+  const [P1, P2, P3] = [1, 2, 3].map((n) => `00000000-0000-4000-8000-00000000c10${n}`), provider = h.state.providers[0];
+  h.state.proposals = [{ id: P1, rfq_id: rfq, provider_id: provider.id, current_version: 2 }];
+  h.state.proposalVersions = [{ proposal_id: P1, version: 1, contracting_days: '5' }, { proposal_id: P1, version: 2, contracting_days: '45' }];
+  h.state.externalProposals = [{ id: P2, rfq_id: rfq, provider_name: 'Banco Externo', state: 'pending_review', document_id: null, rfq_revision_matches: true, contracting_days: '10' }, { id: P3, rfq_id: rfq, provider_name: 'Banco Conferido', state: 'reviewed', document_id: null, rfq_revision_matches: true, contracting_days: null }];
+  const late = new Date(Date.parse(`${h.TODAY}T00:00:00Z`) + 45 * 86400000).toISOString().slice(0, 10);
+  assert.deepEqual(await offers(), { received: 2, reviewing: 1, late: [{ provider: provider.name, days: 45, available_on: late }], unknown: 1, choice: null });
+  const proposalsAsked = h.state.sent.findLast((e) => e.url.includes('fin_proposals?select=')).url;
+  assert.ok(proposalsAsked.includes(`buyer_organization_id=eq.${h.ORG}`) && proposalsAsked.includes('status=in.(submitted,revised)'));
+  h.state.rfqs[0].status = 'decided';
+  h.state.decisions = [{ id: 'd1', rfq_id: rfq, proposal_id: P1, external_proposal_id: null, decided_at: `${h.TODAY}T12:00:00Z` }];
+  assert.deepEqual((await offers()).choice, { provider: provider.name, available_on: late, late: true });
+  // A proposta que não pôde ser lida é dita; o resto da leitura continua.
+  h.state.failTable = 'fin_proposals?select=';
+  assert.equal(await offers(), null);
+  h.state.failTable = null;
   // Uma leitura que falha não vira "nada registrado", e a lista que falha não vira lista vazia.
   h.state.failTable = 'fin_rfqs?select=id,title,status';
   assert.equal((await call()).endings.items.find((row) => row.facility_id === h.FAC_CDI).state, 'unread');

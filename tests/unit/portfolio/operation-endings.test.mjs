@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { endingUntil, operationEndings, operationReplacements } from '../../../lib/finance/operation-endings.mjs';
-import { endingAmountText, endingLine, endingPending, endingResponseLate, endingUnderway, replacementLabel, replacementText } from '../../../lib/finance/operation-endings-copy.mjs';
+import { endingAmountText, endingLine, endingPending, endingBlock, endingUnderway, replacementLabel, replacementText } from '../../../lib/finance/operation-endings-copy.mjs';
 
 // Operação que termina em 90 dias (ARA-51, ARA-58): só registros, falta dita, nenhuma recomendação. Dados sintéticos.
 const asOf = '2026-12-27';
@@ -84,11 +84,11 @@ test('carteira inteira, em qualquer prazo: só aparece a operação ativa que j�
 test('solicitação que ainda espera resposta diz se o prazo dela cabe antes do vencimento', () => {
   const origins = [{ contract_id: 'c1', rfq_id: 'r1' }], at = (response_deadline, status = 'collecting') => read({ origins, requests: [{ id: 'r1', title: 'Capital de giro', status, created_at: '2026-12-20', response_deadline }] })[0];
   assert.equal(replacementText(at('2027-01-05')), 'A solicitação "Capital de giro", criada a partir do contrato, está em coleta de propostas. Respostas até 05/01/2027, 10 dias antes do vencimento.');
-  assert.deepEqual([endingResponseLate(at('2027-01-05')), endingUnderway(at('2027-01-05'))], [false, true]);
+  assert.deepEqual([endingBlock(at('2027-01-05')), endingUnderway(at('2027-01-05'))], [null, true]);
   const late = at('2027-01-20');
   assert.match(replacementText(late), /está em coleta de propostas\. O prazo de resposta, 20\/01\/2027, é 5 dias depois do vencimento\.$/);
   assert.equal(replacementLabel(late), 'Solicitação em coleta de propostas; o prazo de resposta não cabe antes do vencimento');
-  assert.deepEqual([endingResponseLate(late), endingUnderway(late), endingPending(late)], [true, false, true], 'em curso, mas não termina a tempo como está');
+  assert.deepEqual([endingBlock(late).kind, endingUnderway(late), endingPending(late)], ['response', false, true], 'em curso, mas não termina a tempo como está');
   assert.match(replacementText(at(null)), /Sem prazo de resposta definido\.$/);
   assert.match(replacementText(at(undefined)), /está em coleta de propostas\.$/, 'prazo que não veio na leitura não é prazo que falta');
   // Depois da coleta, o prazo de resposta já não decide nada.
@@ -96,4 +96,43 @@ test('solicitação que ainda espera resposta diz se o prazo dela cabe antes do 
   const far = facility({ id: 'longe', maturity_on: '2031-01-15' });
   const [row] = operationReplacements({ asOf: '2026-12-26', facilities: [far], contracts: [contract], origins, requests: [{ id: 'r1', title: 'Renovação', status: 'open', created_at: '2026-12-01', response_deadline: null }] });
   assert.deepEqual(row.request.response, { state: 'missing', days: null, deadline: null });
+});
+
+// ARA-51: a solicitação "em avaliação" parecia em andamento mesmo quando nenhuma proposta recebida cabia antes do vencimento.
+test('propostas recebidas contra o vencimento: só o prazo que a instituição informou, e o que impede é dito', () => {
+  const origins = [{ contract_id: 'c1', rfq_id: 'r1' }], offer = (provider, contracting_days) => ({ provider, contracting_days });
+  const at = (offers, { status = 'comparing', response_deadline = null } = {}) => read({ origins, requests: [{ id: 'r1', title: 'Giro', status, created_at: '2026-12-20', response_deadline }], offers: offers && new Map([['r1', { received: [], reviewing: 0, choice: null, ...offers }]]) })[0];
+  const said = (row) => replacementText(row).replace(/^.*?(está em avaliação|está em coleta de propostas|já tem a escolha registrada)\. ?/, ''), state = (row) => [endingBlock(row)?.kind ?? null, endingUnderway(row)];
+  // Vencimento em 15/01/2027, 19 dias depois da data: no próprio dia ainda cabe.
+  const fits = at({ received: [offer('Meridian', '19'), offer('Orbe', '20')] });
+  assert.deepEqual([said(fits), ...state(fits)], ['2 propostas recebidas, 1 com contratação só depois do vencimento (escolhida hoje: Orbe em 16/01/2027).', null, true]);
+  const late = at({ received: [offer('Meridian', '30'), offer('Orbe', '45')] });
+  assert.deepEqual([said(late), ...state(late)], ['2 propostas recebidas, e nenhuma ficaria pronta antes do vencimento (escolhida hoje: Meridian em 26/01/2027 e Orbe em 10/02/2027).', 'offers', false]);
+  assert.equal(replacementLabel(late), 'Solicitação em avaliação; nenhuma proposta ficaria pronta antes do vencimento');
+  assert.equal(said(at({ received: [offer('Meridian', '30')] })), 'Uma proposta recebida, que não ficaria pronta antes do vencimento (escolhida hoje: Meridian em 26/01/2027).');
+  // Prazo que a instituição não informou é dito e não conta como atraso.
+  const silent = at({ received: [offer('Meridian', '30'), offer('Orbe', null)] });
+  assert.deepEqual([said(silent), ...state(silent)], ['2 propostas recebidas, 1 com contratação só depois do vencimento (escolhida hoje: Meridian em 26/01/2027); 1 sem prazo para contratar informado.', null, true]);
+  // Com o prazo de resposta aberto, outra instituição ainda pode responder.
+  const waiting = at({ received: [offer('Meridian', '30')] }, { status: 'collecting', response_deadline: '2027-01-05' });
+  assert.deepEqual(state(waiting), [null, true]);
+  assert.match(said(waiting), /^Respostas até 05\/01\/2027, 10 dias antes do vencimento\. Uma proposta recebida, que não ficaria pronta/);
+  const closed = at({}, { status: 'collecting', response_deadline: '2026-12-20' });
+  assert.deepEqual([said(closed), endingBlock(closed).label, endingUnderway(closed)], ['O prazo de resposta terminou em 20/12/2026. Nenhuma proposta recebida.', 'Sem proposta para avaliar', false]);
+  // A que a empresa registrou e ainda não conferiu pode mudar a resposta: é dita, e nada é dado como parado.
+  const recorded = at({ reviewing: 1 });
+  assert.deepEqual([said(recorded), ...state(recorded)], ['Nenhuma proposta recebida. Uma proposta registrada pela empresa ainda não entrou na comparação.', null, true]);
+});
+
+test('escolha registrada: o prazo conta do dia dela; leitura que falhou não vira "nenhuma recebida"', () => {
+  const origins = [{ contract_id: 'c1', rfq_id: 'r1' }], requests = [{ id: 'r1', title: 'Giro', status: 'decided', created_at: '2026-12-01', response_deadline: null }];
+  const at = (contracting_days, decided_on = '2026-12-22') => read({ origins, requests, offers: new Map([['r1', { received: [{ provider: 'Meridian', contracting_days }], reviewing: 0, choice: { provider: 'Meridian', contracting_days, decided_on } }]]) })[0];
+  assert.match(replacementText(at('24')), /já tem a escolha registrada\. A proposta escolhida, de Meridian, ficaria pronta em 15\/01\/2027, até o vencimento\.$/);
+  assert.match(replacementText(at('25')), /ficaria pronta em 16\/01\/2027, depois do vencimento\.$/);
+  assert.deepEqual([at('24'), at('25'), at(null)].map((row) => [endingBlock(row)?.kind ?? null, endingUnderway(row)]), [[null, true], ['choice', false], [null, true]]);
+  assert.match(replacementText(at(null)), /A proposta escolhida, de Meridian, não informa o prazo para contratar\.$/);
+  const [unread] = read({ origins, requests, offers: null }), [draft] = read({ origins, requests: [{ ...requests[0], status: 'draft' }], offers: null });
+  assert.match(replacementText(unread), /As propostas recebidas não puderam ser lidas agora\.$/);
+  assert.equal(endingBlock(unread), null);
+  assert.doesNotMatch(replacementText(draft), /propostas recebidas/, 'rascunho não foi enviado a ninguém');
 });

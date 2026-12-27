@@ -395,6 +395,14 @@ test('operação que termina completa a renovação que já está na fila; sem e
   const [late] = build({ structure: at(ending({ state: 'request', request: { id: id(71), title: 'Capital de giro', status: 'collecting', response: { state: 'late', days: 5, deadline: '2027-01-20' } } })), manage: true }).items;
   assert.deepEqual([late.group, late.rank, late.status, late.next], ['act', 'due', { label: 'Prazo de resposta não cabe antes do vencimento', tone: 'warning' }, 'Rever prazo de resposta']);
   assert.match(late.what, /O prazo de resposta, 20\/01\/2027, é 5 dias depois do vencimento\.$/);
+  // Propostas na mesa: o passo é compará-las. Se nenhuma fica pronta a tempo, a linha deixa de contar como em andamento.
+  const offers = (over) => ({ received: 1, reviewing: 0, unknown: 0, choice: null, late: [], ...over }), late1 = [{ provider: 'Meridian', days: 30, available_on: '2027-01-26' }];
+  const table = (request, manage = true) => { const [i] = build({ structure: at(ending({ state: 'request', request: { id: id(71), title: 'Capital de giro', status: 'comparing', ...request } })), manage }).items; return [i.rank, i.status.label, i.status.tone, i.next, i.href.split('?')[1]]; };
+  assert.deepEqual(table({ offers: offers() }), ['open', 'Substituição em andamento', 'info', 'Ver propostas', `id=${id(71)}#comparacao`]);
+  assert.deepEqual(table({ offers: offers({ late: late1 }) }), ['due', 'Nenhuma proposta fica pronta antes do vencimento', 'warning', 'Ver propostas', `id=${id(71)}#comparacao`]);
+  assert.deepEqual(table({ status: 'collecting', response: { state: 'passed', days: null, deadline: '2026-12-20' }, offers: offers({ received: 0 }) }), ['due', 'Sem proposta para avaliar', 'warning', 'Rever prazo de resposta', `id=${id(71)}`]);
+  assert.equal(table({ status: 'collecting', response: { state: 'passed', days: null, deadline: '2026-12-20' }, offers: offers({ received: 0 }) }, false)[3], 'Ver solicitação');
+  assert.deepEqual(table({ status: 'decided', offers: offers({ late: late1, choice: { provider: 'Meridian', available_on: '2027-01-26', late: true } }) }), ['due', 'Escolhida só fica pronta depois do vencimento', 'warning', 'Ver solicitação', `id=${id(71)}`]);
   // Na linha da renovação em curso, o passo passa a ser a solicitação; prazo que cabe só acrescenta o caminho até ela.
   const going2 = { ...renewal, group: 'act', rank: 'open', status: { label: 'Renovação em andamento', tone: 'info' }, record: { ref: 'contrato:1' }, next: 'Acompanhar renovação' };
   const merged = (response, base = going2, manage = true) => build({ structure: at(ending({ state: 'request', request: { id: id(71), title: 'Capital de giro', status: 'collecting', response } })), work: { items: [base], unread: [] }, manage }).items;
@@ -404,7 +412,8 @@ test('operação que termina completa a renovação que já está na fila; sem e
   const [fits] = merged({ state: 'before', days: 10, deadline: '2027-01-05' });
   assert.deepEqual([fits.status.label, fits.next, fits.links.map((l) => l.label)], ['Renovação em andamento', 'Acompanhar renovação', ['Ver solicitação']]);
   // Aviso prévio vencido continua sendo o mais grave da linha.
-  assert.deepEqual(merged({ state: 'late', days: 5, deadline: '2027-01-20' }, renewal)[0].status, renewal.status);
+  const [overdue] = merged({ state: 'late', days: 5, deadline: '2027-01-20' }, renewal);
+  assert.deepEqual([overdue.status, overdue.next, overdue.href, overdue.links.map((l) => l.label)], [renewal.status, 'Rever prazo de resposta', `/finance/rfq.html?id=${id(71)}`, ['Ver contrato']], 'e o passo é o que ainda pode ser feito');
   const [loose] = build({ structure: at(ending({ contract_id: null, state: 'no_contract' })), manage: true }).items;
   assert.deepEqual([loose.group, loose.next, loose.assign], ['data', 'Vincular contrato', []]);
 
