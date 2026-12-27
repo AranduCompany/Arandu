@@ -1341,6 +1341,7 @@ test('lifecycle: RFQ fora do resumo abre decisão e contrato reais do processo',
   await expect(page.getByRole('heading',{level:1})).toHaveText(rfq.title);
   await expect(page.locator('#decisao-registrada')).toContainText('Condições preservadas no momento da decisão · proposta v1');
   await expect(page.getByRole('link',{name:'Abrir ciclo de vida do contrato'})).toHaveAttribute('href','/finance/contracts.html?abrir=contrato#contract-contract-old');
+  await expect(page.getByRole('link',{name:'Ver o que a negociação mudou no custo'})).toHaveCount(0); // proposta v1: não houve negociação
   await expect(page.locator('#contract-form')).toHaveCount(0);
   expect(new URL(urls[0]).searchParams.get('rfq_id')).toBe(RFQ);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
