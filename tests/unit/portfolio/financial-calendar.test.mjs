@@ -44,6 +44,9 @@ test('covenants: período encerrado ou cancelado não é prazo; vencido em abert
     waivers: [{ period_id: id(22), valid_until: '2027-01-17', title: 'C22', legal_entity_id: ENT }] }, { structure: { ladder_status: 'available', by_currency: [], operations: [] } });
   assert.deepEqual(calendar.items.map((i) => [i.title, i.kind, i.overdue]), [['C20', 'covenant', true], ['C22', 'waiver', false], ['C24', 'obligation', false]]);
   assert.equal(calendar.items[0].record, `covenant:${id(20)}`);
+  // O que a pessoa já concluiu não volta a aparecer como revisão que falta.
+  const measured = (n, status) => row(n, status, '2026-12-01', { facts: { status, has_data: true } });
+  assert.deepEqual(build({ covenants: [measured(25, 'under_review'), measured(26, 'non_compliant')] }, { structure: null }).items.map((i) => i.note), ['Dados registrados, falta revisar', 'Não conforme após revisão, sem exceção em vigor']);
   assert.equal(calendar.items[0].entity, 'Matriz');
 });
 

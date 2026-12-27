@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canTakeStep, measurementPreview, periodActions } from '../../../lib/finance/covenant-actions.mjs';
+import { boardStep, canTakeStep, measurementPreview, periodActions } from '../../../lib/finance/covenant-actions.mjs';
 import { presentCovenantDetail } from '../../../lib/finance/covenant-presenter.mjs';
 
 const TODAY = '2026-12-24';
@@ -80,4 +80,19 @@ test('medir de novo depois de uma revisão pede revisão nova', () => {
   const out = run(record({ ...MEASURED, measurement_id: 'm2', review_id: 'r1' }), 'admin', 'helena', { measurements: [{ id: 'm1', recorded_by: 'helena' }, { id: 'm2', recorded_by: 'juliana' }] });
   assert.equal(out.step, 'review');
   assert.equal(out.main[0].post, 'covenants/review');
+});
+
+test('na lista, o passo só é oferecido a quem pode dá-lo: quem mediu não revisa e quem pediu não decide', () => {
+  const at = (step, by, viewer) => { const { able, own, label } = boardStep({ step, by }, viewer); return [able, Boolean(own), label]; };
+  const ana = { id: 'ana', role: 'finance_manager' }, bia = { id: 'bia', role: 'admin' }, caio = { id: 'caio', role: 'analyst' };
+  assert.deepEqual(at('review', 'ana', ana), [false, true, 'Ver período']);
+  assert.deepEqual(at('review', 'ana', bia), [true, false, 'Revisar período']);
+  assert.deepEqual(at('decide', 'ana', ana), [false, true, 'Ver período']);
+  assert.deepEqual(at('decide', 'ana', bia), [true, false, 'Decidir exceção']);
+  // Pelo papel, analista não revisa de qualquer forma: o motivo não é ter registrado.
+  assert.deepEqual(at('review', 'caio', caio), [false, false, 'Ver período']);
+  // Registrar de novo o que a própria pessoa mediu continua sendo dela, e sem saber quem registrou vale o papel.
+  assert.deepEqual(at('measure', null, caio), [true, false, 'Registrar medição']);
+  assert.deepEqual(at('review', null, ana), [true, false, 'Revisar período']);
+  assert.match(boardStep({ step: 'decide', by: 'ana' }, ana).text, /precisa ser de outra pessoa/);
 });

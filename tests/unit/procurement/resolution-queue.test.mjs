@@ -241,6 +241,17 @@ test('covenant do grupo não é atribuído à empresa em foco, e a exceção em 
   assert.doesNotMatch(waived.reason, /sem tratamento/);
 });
 
+test('covenant que a revisão concluiu como não cumprido diz a conclusão, e não que falta concluir', () => {
+  const s = structure();
+  const item = (key, extra) => ({ obligation_id: id(key), title: 'Dívida líquida / EBITDA', legal_entity_id: null, contract_id: C1, attention: 'outside_limit', next: null, last_measurement: { waived_until: null, concluded: null, ...extra } });
+  s.covenants = { status: 'available', counts: { not_measured: 0 }, items: [item(65, { concluded: 'non_compliant' }), item(66), item(67, { concluded: 'non_compliant', waived_until: '2027-01-19' })] };
+  const [done, open, waived] = [65, 66, 67].map((key) => build({ structure: s }).items.find((i) => i.key === `covenant:${id(key)}`));
+  assert.deepEqual([done.status, done.what], [{ label: 'Não conforme após revisão', tone: 'danger' }, 'A revisão concluiu que o limite não foi cumprido, e não há exceção em vigor.']);
+  assert.match(done.assign[0].title, /^Tratar covenant não cumprido: /);
+  assert.deepEqual([open.status.label, /não uma conclusão de descumprimento/.test(open.what)], ['Fora do limite', true]);
+  assert.equal(waived.status.label, 'Fora do limite, com exceção');
+});
+
 test('monitor do CDI só é pendência onde o CDI pode mexer na dívida', () => {
   const keys = (monitor, diRows) => build({ briefing: briefing({ monitor }), diRows }).items.map((i) => i.key);
   const paused = { enabled: false, note: null }, gap = { enabled: true, note: 'Falta um feriado.', calendar_gap: 'now' };

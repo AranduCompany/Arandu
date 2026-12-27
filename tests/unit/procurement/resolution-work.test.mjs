@@ -131,6 +131,24 @@ test('a mesma cláusula lida pelo Twin e pelo acompanhamento aparece uma vez, co
   assert.equal(queue({ structure }).items[0].rank, 'late');
 });
 
+test('cláusula não cumprida na revisão fica com quem trata; com exceção pedida, espera a decisão', () => {
+  const twin = { obligation_id: id(81), title: 'Dívida líquida / EBITDA', legal_entity_id: null, contract_id: C1, attention: 'outside_limit', next: null, last_measurement: { waived_until: null, concluded: 'non_compliant' } };
+  const structure = { structure: { status: 'available', operations: [], coverage: [], by_currency: [] }, covenants: { status: 'available', items: [twin], counts: { not_measured: 0 } } };
+  const facts = { status: 'non_compliant', has_data: true, factual_result: false, measured_value: '2.5852' };
+  const [treat] = queue({ structure, work: work({ clauses: board(period({}, facts)) }) }).items;
+  assert.deepEqual([treat.group, treat.status.label, treat.next], ['act', 'Não conforme após revisão', 'Tratar descumprimento']);
+  assert.match(treat.what, /não há exceção em vigor/);
+  const row = period({}, facts);
+  const asked = covenantBoard({ rows: [row], waivers: [{ period_id: row.id, status: 'requested', requested_by: ME }], today: TODAY }).items;
+  const other = { id: id(98), role: 'admin' };
+  const [decide] = queue({ structure, viewer: other, work: work({ clauses: asked, viewer: other }) }).items;
+  assert.deepEqual([decide.group, decide.next], ['decide', 'Decidir exceção']);
+  assert.equal(decide.what, 'A revisão concluiu que o limite não foi cumprido. Há um pedido de exceção à espera de decisão.');
+  // Quem pediu lê que a decisão é de outra pessoa, sem um botão que o banco recusaria.
+  const [mine] = queue({ structure, work: work({ clauses: asked, viewer: { id: ME, role: 'finance_manager' } }) }).items;
+  assert.deepEqual([mine.next, mine.what], ['Ver período', 'A revisão concluiu que o limite não foi cumprido. Você pediu a exceção. A decisão precisa ser de outra pessoa.']);
+});
+
 test('cláusula fora do limite com exceção em vigor mantém o responsável e abre no próprio período; sem leitura, não afirma que falta responsável', () => {
   const twin = { obligation_id: id(81), title: 'Cobertura de juros', legal_entity_id: null, contract_id: C1, attention: 'outside_limit', next: null, last_measurement: { waived_until: '2027-01-19' } };
   const structure = { structure: { status: 'available', operations: [], coverage: [], by_currency: [] }, covenants: { status: 'available', items: [twin], counts: { not_measured: 0 } } };

@@ -44,3 +44,27 @@ test('sem empresa escolhida não há recorte, e identificador inválido é recus
   assert.equal((await monitorQuery('format=board')).get('or'), null);
   await assert.rejects(monitorQuery('format=board&legal_entity_id=x),or=(id.not.is.null'), (error) => error.status === 400);
 });
+
+test('o acompanhamento diz quem registrou o que espera revisão e quem pediu a exceção; sem revisão pendente, nada a mais é lido', async () => {
+  const ANA = '00000000-0000-4000-8000-0000000000a1', M = '00000000-0000-4000-8000-0000000000f1', E = '00000000-0000-4000-8000-0000000000f2';
+  const period = (n, facts) => ({ id: `00000000-0000-4000-8000-00000000010${n}`, obligation_id: `00000000-0000-4000-8000-00000000020${n}`, title: `C${n}`, kind: 'financial_covenant', due_on: '2026-12-03', period_start: '2026-09-01', period_end: '2026-11-30', cancellation_reason: null, facts: { metric: 'Dívida / EBITDA', has_data: true, ...facts } });
+  const board = async (rows, { failing = false } = {}) => {
+    const reads = [];
+    globalThis.fetch = async (url) => {
+      const u = new URL(url), table = u.pathname.split('/').at(-1);
+      const list = { fin_organizations: [{ id: ORG, kind: 'BUYER' }], fin_obligation_monitor: rows, fin_covenant_waivers: [{ period_id: period(3).id, status: 'requested', requested_by: ANA }], fin_covenant_measurements: [{ id: M, recorded_by: ANA }], fin_obligation_evidence: [{ id: E, recorded_by: ANA }] }[table] ?? [];
+      if (['fin_covenant_measurements', 'fin_obligation_evidence'].includes(table)) { reads.push([table, u.searchParams.get('organization_id'), u.searchParams.get('id')]); if (failing) return new Response('{}', { status: 500 }); }
+      return new Response(JSON.stringify(list), { headers: { 'Content-Range': `0-${Math.max(list.length - 1, 0)}/${list.length}` } });
+    };
+    let body = null;
+    await handleFinance({ method: 'GET', url: `/api/finance/covenants?organization_id=${ORG}&format=board`, headers: {} }, { setHeader() {}, end(text) { body = JSON.parse(text); } }, 'covenants', { requireUser: async () => ({ user: { id: ORG }, accessToken: 'caller-jwt', headers: {} }), enforceRateLimit: async () => {} });
+    return [Object.fromEntries(body.items.map((i) => [i.title, [i.step, i.by]])), reads];
+  };
+  const waiting = [period(1, { status: 'under_review', measurement_id: M }), period(2, { status: 'under_review', metric: null, evidence_id: E }), period(3, { status: 'non_compliant', measurement_id: M })];
+  const [items, reads] = await board(waiting);
+  assert.deepEqual(items, { C1: ['review', ANA], C2: ['review', ANA], C3: ['decide', ANA] });
+  assert.deepEqual(reads, [['fin_covenant_measurements', `eq.${ORG}`, `in.(${M})`], ['fin_obligation_evidence', `eq.${ORG}`, `in.(${E})`]]);
+  assert.deepEqual((await board([period(4, { status: 'compliant', measurement_id: M })]))[1], []);
+  // Leitura que falha não derruba o acompanhamento: quem revisa é conferido de novo pelo banco.
+  assert.deepEqual((await board(waiting, { failing: true }))[0].C1, ['review', null]);
+});

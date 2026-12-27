@@ -5,6 +5,7 @@ import { maturityOnly, nextDue } from '../../../lib/finance/maturity-only.mjs';
 import { analyzeDebtConcentration } from '../../../lib/finance/debt-concentration.mjs';
 import { declaredDebtSchedule } from '../../../lib/finance/debt-intelligence.mjs';
 import { covenantPanel, covenantHeadroom } from '../../../lib/finance/covenant-panel.mjs';
+import { covenantSituation } from '../../../lib/finance/covenant-panel-copy.mjs';
 
 const AS_OF = '2026-12-23';
 const exposure = (id, extra = {}) => ({ facility_id: id, name: `Operação ${id}`, legal_entity_id: 'e1', contract_id: null, currency: 'BRL', indexer: 'cdi', status: 'active',
@@ -113,6 +114,10 @@ test('painel de covenants: última medição, folga exata e próximo prazo; falt
   assert.equal(p.items[0].next, null);
   assert.equal(p.items[1].next.due_on, '2026-10-31');
   assert.deepEqual(p.counts, { total: 4, outside_limit: 1, awaiting_data: 1, not_measured: 2 });
+  // Só o que uma pessoa concluiu na revisão vira conclusão; o resto continua sendo leitura da medição.
+  assert.deepEqual(p.items.map((i) => i.last_measurement?.concluded), [null, undefined, undefined, 'compliant']);
+  const reviewed = covenantPanel({ today: AS_OF, entityNames: names, rows: [period('fora', '2026-09-30', { status: 'non_compliant', has_data: true, measured_value: '3.75', factual_result: false }), period('ok', '2026-09-30', { status: 'compliant', has_data: true, measured_value: '3.1', factual_result: true })] });
+  assert.deepEqual([...reviewed.items, p.items[0]].map(covenantSituation), [['Não conforme após revisão', 'danger'], ['Conforme após revisão', 'neutral'], ['Medição fora do limite', 'danger']]);
 });
 
 test('folga por operador', () => {

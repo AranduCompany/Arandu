@@ -185,6 +185,12 @@ test('covenants: fora do limite vem primeiro, exceção é dita e cláusula do g
   assert.match(text(section(report, 'covenants')), /2 cláusulas estão registradas no nível do grupo/);
   assert.match(report.attention[0].text, /Cobertura de juros está fora do limite: 1,8x, com limite ≥ 2x\. A exceção vale até 31\/12\/2026\./);
   assert.equal(report.headline.find((row) => row.section === 'covenants').value, '1 de 2');
+  // Conclusão de revisão é dita quando existe; medição sem revisão continua só como medição.
+  const said = (status) => buildExecutiveReport({ ...empty, group: false, board: { items: [clause({ status, last: { value: '2.5852', within_limit: false, headroom: '-0.0852', period_end: '2026-03-31', status } })], outside: 1, late: 0 } }).attention[0].text;
+  assert.equal(said('non_compliant'), 'Dívida líquida / EBITDA está fora do limite: 2,5852x, com limite ≤ 2,5x. A revisão concluiu que não foi cumprido.');
+  const next = clause({ status: 'not_due', waiver_until: null, last: { value: '2.5852', within_limit: false, headroom: '-0.0852', period_end: '2026-03-31', status: 'waived', waiver_until: '2027-02-28' } });
+  assert.match(buildExecutiveReport({ ...empty, group: false, board: { items: [next], outside: 1, late: 0 } }).attention[0].text, /com limite ≤ 2,5x\. A exceção vale até 28\/02\/2027\.$/);
+  assert.equal(said('under_review'), 'Dívida líquida / EBITDA está fora do limite: 2,5852x, com limite ≤ 2,5x.');
 });
 
 test('mudanças e decisões: origem, efeito estimado e nenhum benefício presumido', () => {

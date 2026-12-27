@@ -53,7 +53,7 @@ async function setup(page, who, db) {
     if (path === 'entities') return reply({ rows: [], scope: 'group', can_admin: viewer.role === 'admin' });
     if (path === 'overview') return reply({ organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo Teste' }, providers: [{ id: BANK, name: 'Banco Sintético' }], contracts: [{ id: CONTRACT, provider_id: BANK, provider_name: 'Banco Sintético', product: 'credit', title: 'Capital de giro', status: 'active' }], rfqs: [], tasks: [] });
     if (path === 'tasks') return reply({ rows: url.searchParams.get('task_id') ? [{ ...state.task }] : [] });
-    if (path === 'covenants') { const { forms, empty } = presentCovenantPage({ rows: [], contracts: [], members: [], next: null }); return reply(url.searchParams.get('format') === 'board' ? { ...covenantBoard({ rows: [p], waivers: state.waivers, today: TODAY }), forms, empty } : { rows: [p] }); }
+    if (path === 'covenants') { const { forms, empty } = presentCovenantPage({ rows: [], contracts: [], members: [], next: null }); return reply(url.searchParams.get('format') === 'board' ? { ...covenantBoard({ rows: [p], waivers: state.waivers, recorders: new Map(state.measurements.map((m) => [m.id, m.recorded_by])), today: TODAY }), forms, empty } : { rows: [p] }); }
     if (path === 'covenants/detail') {
       const data = { measurements: state.measurements, evidence: [], reviews: state.reviews, waivers: state.waivers };
       return reply(url.searchParams.get('format') === 'records' ? { record: p, ...data } : presentCovenantDetail({ period: p, ...data }));
@@ -115,7 +115,8 @@ test('gestor que mediu passa a tarefa do período a quem pode revisar; a revisor
   db.state.measurements.push({ id: uid(100), measured_value: '2.7', measured_on: TODAY, source_reference: 'Balancete', provenance: 'Controladoria', recorded_by: BRUNO });
   await setup(page, BRUNO, db);
   await page.goto('/finance/covenants.html');
-  await page.getByRole('button', { name: 'Revisar período: Dívida líquida / EBITDA' }).click();
+  // Quem mediu não recebe um botão de revisar que o banco recusaria.
+  await page.getByRole('button', { name: 'Ver período: Dívida líquida / EBITDA' }).click();
   const missing = panel(page).getByTestId('record-missing');
   await expect(missing).toContainText('Ninguém foi avisado da revisão.');
   // Só entra quem pode concluir: nem a analista, nem quem mediu.
@@ -134,7 +135,18 @@ test('gestor que mediu passa a tarefa do período a quem pode revisar; a revisor
   await form.getByRole('button', { name: 'Registrar', exact: true }).click();
   await expect(panel(other).getByTestId('record-missing')).toContainText('A revisão concluiu que o limite não foi cumprido e não há exceção vigente.');
   await expect(panel(other).locator('.record-foot .btn-primary')).toHaveText('Solicitar waiver');
+  // Quanto falta sai do próprio índice, sem pedir EBITDA nem dívida de novo.
+  await expect(panel(other).getByTestId('record-measure')).toContainText('Para voltar ao limite mudando só um lado: EBITDA cerca de 8% maior ou dívida líquida cerca de 7,5% menor.');
   await noOverflow(other);
+
+  // Exceção pedida por Carla: ela acompanha, e quem decide é outra pessoa. O prazo de medir já foi cumprido e não aparece como vencido.
+  db.state.waivers.push({ id: uid(300), period_id: PERIOD, status: 'requested', requested_by: CARLA, valid_until: '2027-02-28', reason: 'Pedido ao banco', compensating_controls: 'Relatório mensal' });
+  await other.goto('/finance/covenants.html');
+  await expect(other.getByTestId('covenant-row')).not.toContainText('Vencido');
+  await other.getByRole('button', { name: 'Ver período: Dívida líquida / EBITDA' }).click();
+  await expect(panel(other).getByTestId('record-missing')).toContainText('Você pediu a exceção. A decisão precisa ser de outra pessoa.');
+  await page.goto('/finance/covenants.html');
+  await expect(page.getByRole('button', { name: 'Decidir exceção: Dívida líquida / EBITDA' })).toBeVisible();
 });
 
 test('da cláusula ao cenário: a lista e o painel levam empresa e cláusula; o que foi digitado vai pela aba, nunca pelo endereço', async ({ page }) => {

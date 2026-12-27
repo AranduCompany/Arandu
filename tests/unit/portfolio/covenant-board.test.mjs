@@ -12,9 +12,18 @@ test('uma linha por cláusula: o período aberto mais antigo pede a ação e a �
   const { items, counts, late } = covenantBoard({ today: TODAY, rows: [period('A', '2026-09-03', measured('2.1', true)), period('A', '2026-12-03', { status: 'awaiting_data' }), period('A', '2027-03-03')] });
   assert.equal(items.length, 1);
   assert.deepEqual([items[0].due_on, items[0].step, items[0].late, items[0].group, items[0].periods], ['2026-12-03', 'measure', true, 'act', 3]);
-  assert.deepEqual(items[0].last, { period_id: 'p1', value: '2.1', period_end: '2026-09-03', within_limit: true, status: 'compliant', headroom: '0.4' });
+  assert.deepEqual(items[0].last, { period_id: 'p1', value: '2.1', period_end: '2026-09-03', within_limit: true, status: 'compliant', waiver_until: null, headroom: '0.4' });
   assert.deepEqual(counts, { act: 1, watch: 0, done: 0 });
   assert.equal(late, 1);
+});
+
+test('exceção aprovada: a linha passa ao próximo período, e a última medição continua dizendo até quando a exceção vale', () => {
+  const { items: [item] } = covenantBoard({ today: TODAY, rows: [period('A', '2026-12-03', measured('2.5852', false, { status: 'waived', waiver_until: '2027-02-28' })), period('A', '2027-03-03')] });
+  assert.deepEqual([item.status, item.step, item.due_on, item.late], ['not_due', null, '2027-03-03', false]);
+  assert.deepEqual([item.last.within_limit, item.last.status, item.last.waiver_until], [false, 'waived', '2027-02-28']);
+  // Concluído como não cumprido, o prazo de medir já passou: não é atraso, nem enquanto a exceção espera decisão.
+  const breach = period('B', '2026-12-03', measured('2.9', false, { status: 'non_compliant' }));
+  assert.deepEqual([null, 'requested'].map((status) => { const [row] = covenantBoard({ today: TODAY, rows: [breach], waivers: status ? [{ period_id: breach.id, status, requested_by: 'ana' }] : [] }).items; return [row.step, row.late, row.by]; }), [['treat', false, null], ['decide', false, 'ana']]);
 });
 
 test('próximo passo por estado: medir, entregar, revisar, decidir exceção, tratar; dentro do limite sem revisão não é conclusão', () => {
