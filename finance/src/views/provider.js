@@ -9,6 +9,7 @@ import { collaboration } from './shared/collaboration.js';
 import { revisionDiff } from './shared/terms.js';
 import { institutionRoundsPanel } from './negotiation-rounds.js';
 import { proposalChanges } from '../../../lib/finance/comparison-context.mjs';
+import { proposalCashflowMissing, proposalCompletionText } from '../../../lib/finance/proposal-cashflow.mjs';
 
 const OPEN = ['open', 'collecting'];
 
@@ -428,8 +429,18 @@ export async function providerProposal(ctx) {
     if (blocked) { toast('Recarregue a página para resolver o conflito de rascunho.', 'error'); return; }
     const summary = el('dl', { class: 'deflist deflist-2' }, spec.proposalFields.filter((item) => terms[item.key] !== undefined).map((item) =>
       el('div', { class: 'deflist-row' }, [el('dt', { text: item.label }), el('dd', { text: fieldValue(item, terms[item.key]) })])));
+    // Nada disso é obrigatório para enviar; sem isso a proposta chega e fica fora do plano de caixa da empresa, que teria de pedir de novo.
+    const gaps = assignment.product === 'credit' ? proposalCashflowMissing(terms) : [];
+    let completing = false;
+    const gapNote = gaps.length ? el('div', { class: 'callout callout-info', id: 'proposal-gaps' }, [icon('info'), el('div', { class: 'stack' }, [textSpan(proposalCompletionText(gaps)),
+      el('div', {}, button('Completar agora', { size: 'sm', onClick: (event) => { completing = true; event.currentTarget.closest('dialog').close('cancel'); } }))])]) : null;
     const ok = await confirmDialog({ title: assignment.version ? `Enviar a versão ${assignment.version + 1}?` : 'Enviar proposta?', confirmLabel: 'Enviar proposta',
-      description: `A empresa verá estas condições como resposta à revisão ${assignment.rfq_revision || 1} da solicitação.`, body: summary });
+      description: `A empresa verá estas condições como resposta à revisão ${assignment.rfq_revision || 1} da solicitação.`, body: gapNote ? [gapNote, summary] : summary });
+    if (!ok && completing) {
+      const control = form.elements.namedItem(gaps[0].field);
+      control?.closest('details')?.setAttribute('open', '');
+      control?.focus();
+    }
     if (!ok) return;
     submit.disabled = true;
     sending = true;

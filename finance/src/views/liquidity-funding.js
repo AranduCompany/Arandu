@@ -3,6 +3,8 @@
 import { el, formatDate, icon, plural, textSpan } from '../core.js';
 import { button, card, errorState, field, loading, mutedText } from '../ui.js';
 import { basisTag } from './economic-blocks.js';
+import { askHref } from './shared/ask-institutions.js';
+import { COMMENT_ROLES } from './shared/tasks.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { displayPeriod } from '../../../lib/finance/display-period.mjs';
 import { plansNotAlike, proposalDateChecks } from '../../../lib/finance/proposal-plan-checks.mjs';
@@ -94,7 +96,8 @@ export function fundingStudy(ctx, { load, asOf, lastDay, study = null }) {
       const known = new Set(answer.proposals.map((row) => row.id));
       const gone = [...chosen].filter((id) => !known.has(id));
       for (const id of gone) chosen.delete(id);
-      list.replaceChildren(...[...groups.values()].map((rows) => el('fieldset', { class: 'liq-offer-group' }, [el('legend', { text: rows[0].rfq_title }), ...rows.map(offer)])),
+      list.replaceChildren(...[...groups.values()].map((rows) => el('fieldset', { class: 'liq-offer-group' }, [el('legend', { text: rows[0].rfq_title }), ...rows.map(offer),
+          ...(COMMENT_ROLES.includes(ctx.viewer?.role) && rows.some((row) => row.can_ask) ? [el('a', { class: 'small', href: ctx.href(askHref(rows[0].rfq_id)), text: 'Pedir às instituições o que falta', 'aria-label': `Pedir às instituições o que falta em ${rows[0].rfq_title}` })] : [])])),
         ...(gone.length ? [mutedText(`${plural(gone.length, 'proposta marcada saiu', 'propostas marcadas saíram')} do estudo: a solicitação não está aberta para esta empresa.`)] : []),
         ...(answer.truncated ? [mutedText('Só as solicitações mais recentes aparecem aqui.')] : []));
       settles.append(...operations.map((row) => el('option', { value: row.facility_id, text: row.name })));

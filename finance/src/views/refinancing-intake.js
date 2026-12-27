@@ -43,10 +43,11 @@ export function refinancingPrefill({ facility, outstanding = null, asOf = null, 
   if (desired.term_months) demand.term_months = desired.term_months;
   const maturity = facility.maturity_on ? String(facility.maturity_on).slice(0, 10) : null;
   const lines = [`Refinanciamento de ${kind} existente${maturity ? ` com vencimento final em ${maturity.split('-').reverse().join('/')}` : ''}.`];
-  // O texto é lido por quem oferta: não conta que o valor veio de uma simulação nem o que mais foi testado.
-  if (own) lines.push(`Valor${desired.term_months ? ' e prazo' : ''} de referência definido${desired.term_months ? 's' : ''} pela empresa. Revise antes de enviar.`);
-  else if (known && brl) lines.push(`Valor de referência: saldo devedor registrado pela empresa${asOf ? ` em ${String(asOf).slice(0, 10).split('-').reverse().join('/')}` : ''}. Revise antes de enviar.`);
-  else if (known) lines.push(`Saldo registrado em ${facility.currency}; informe o valor desejado em reais.`);
+  // O texto é lido por quem oferta: não conta que o valor veio de uma simulação nem o que mais foi testado, e não traz
+  // instrução para a empresa. O que a pessoa precisa revisar fica no aviso da tela.
+  if (own) lines.push(`Valor${desired.term_months ? ' e prazo' : ''} de referência definido${desired.term_months ? 's' : ''} pela empresa.`);
+  else if (known && brl) lines.push(`Valor de referência: saldo devedor registrado pela empresa${asOf ? ` em ${String(asOf).slice(0, 10).split('-').reverse().join('/')}` : ''}.`);
+  else if (known) lines.push(`Operação contratada em ${facility.currency}.`);
   return {
     product: 'credit',
     title: `Refinanciamento — ${kind}`.slice(0, 200),

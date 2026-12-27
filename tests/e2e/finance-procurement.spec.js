@@ -750,6 +750,48 @@ test('todos os convites fechados sem proposta: o próximo passo é convidar, nã
   await expect(next.getByRole('link', { name: 'Ver convites' })).toHaveAttribute('href', '#convites');
 });
 
+test('proposta sem dado para as parcelas: a comparação leva à pergunta pronta, que só sai quando a pessoa publica', async ({ page }) => {
+  const data = overview(), posts = [];
+  Object.assign(data.rfqs[0], { status: 'collecting', response_deadline: '2099-01-10' });
+  data.rfqs[0].proposals = data.rfqs[0].proposals.slice(0, 1);
+  data.rfqs[0].proposals[0].terms = { institution: 'Banco Um', product_name: 'Giro', offered_amount: 1000000, interest_rate_month: 1.25, term_months: 24, amortization: 'price' };
+  await mockSession(page, { data });
+  await page.route('**/api/finance/comments**', (route) => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: { ok: true, rows: [] } });
+    posts.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true, id: 'c1' } });
+  });
+  await page.goto(`/finance/rfq.html?id=${RFQ}#comparacao`);
+  // Uma proposta só, sem indexador: a base não foi informada. Não há outra com que ser incompatível.
+  const comparison = page.locator('.comparison');
+  await expect(comparison).toContainText('Indexador não informado; não dá para saber a base da taxa.');
+  await expect(comparison).toContainText('Base não informada');
+  await expect(comparison).not.toContainText('Bases incompatíveis');
+  await page.locator('#antes-de-comparar').getByRole('link', { name: 'Pedir às instituições o que falta' }).click();
+  const question = page.getByRole('textbox', { name: 'Comentário' });
+  await expect(question).toHaveValue('Para calcularmos as parcelas, confira se a sua proposta informa: indexador e carência. Se não há carência, informe 0. Se faltar algum dado, envie uma nova versão da proposta.');
+  await expect(question).toBeFocused();
+  await expect(page.getByRole('radio', { checked: true })).toHaveAttribute('data-visibility', 'provider_visible');
+  // O que fica acima carrega depois e empurra a página: a pergunta continua à vista.
+  await page.evaluate(() => { const late = document.createElement('div'); late.style.height = '1400px'; document.querySelector('.tabset').before(late); });
+  await expect(question).toBeInViewport();
+  // Depois do primeiro gesto a rolagem é da pessoa.
+  await question.press('End');
+  await page.evaluate(() => { const late = document.createElement('div'); late.style.height = '3000px'; document.querySelector('.tabset').before(late); window.scrollTo(0, 0); });
+  await page.waitForTimeout(300);
+  await expect(question).not.toBeInViewport();
+  await expect(page.locator('.composer-help')).toContainText('Todas as instituições convidadas para esta solicitação leem.');
+  expect(posts).toHaveLength(0);
+  await page.getByRole('button', { name: 'Publicar comentário' }).click();
+  await expect(page.getByText('Comentário publicado.')).toBeVisible();
+  expect(posts).toHaveLength(1);
+  expect(posts[0]).toMatchObject({ visibility: 'provider_visible', object_id: RFQ, mention_ids: [] });
+  expect(posts[0].body).not.toContain('Banco Um');
+  // Recarregar depois de publicar não escreve a pergunta de novo.
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: 'Comentário' })).toHaveValue('');
+});
+
 test('convites encerrados aparecem em português e não contam como "ainda sem resposta"', async ({ page }) => {
   const data = overview();
   data.rfqs[0].invites = [

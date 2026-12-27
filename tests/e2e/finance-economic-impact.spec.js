@@ -872,7 +872,7 @@ const BOARD={by_currency:[{currency:'BRL',institutions:[holder(1,'Banco Sintéti
 const boardRoute=async(page)=>{const reads=[];await page.route(/\/api\/finance\/counterparties/,async route=>{reads.push(new URL(route.request().url()).searchParams.get('legal_entity_id'));await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,...BOARD})});});return reads;};
 // Propostas como a rota as entrega; o plano de cada uma sai do módulo do servidor.
 const OFFER_RFQ='00000000-0000-4000-8000-000000000a01';
-const offer=(n,provider,terms)=>{const problem=proposalCashflowProblem(terms);return {id:`00000000-0000-4000-8000-000000000b0${n}`,rfq_id:OFFER_RFQ,rfq_title:'Capital de giro 2027',provider,version:1,recorded_by_company:false,currency:'BRL',terms,terms_text:proposalTermsText(terms),problem:problem?proposalCashflowText(problem):null,valid_until:terms.valid_until??null,contracting_days:terms.contracting_days??null,amount:Number(terms.offered_amount).toFixed(2)};};
+const offer=(n,provider,terms)=>{const problem=proposalCashflowProblem(terms);return {id:`00000000-0000-4000-8000-000000000b0${n}`,rfq_id:OFFER_RFQ,rfq_title:'Capital de giro 2027',provider,version:1,recorded_by_company:false,currency:'BRL',terms,terms_text:proposalTermsText(terms),problem:problem?proposalCashflowText(problem):null,can_ask:problem?.reason==='terms_missing',valid_until:terms.valid_until??null,contracting_days:terms.contracting_days??null,amount:Number(terms.offered_amount).toFixed(2)};};
 const OFFERS=[
   offer(1,'Banco Sintético Alfa',{offered_amount:1000000,index:'pre',interest_rate_month:1.5,term_months:24,grace_months:0,amortization:'price',fees_amount:10000}),
   offer(2,'Banco Sintético Beta',{offered_amount:1200000,index:'cdi',index_spread:3.1,term_months:12,grace_months:3,amortization:'sac'}),
@@ -1249,6 +1249,7 @@ test('liquidez com propostas: a lista só é lida ao abrir, diz o que falta em c
   // O que a instituição não informou é nomeado, e a proposta não pode ser marcada.
   await expect(form.getByRole('checkbox',{name:/Gama/})).toBeDisabled();
   await expect(form).toContainText('Falta a instituição informar: spread sobre o CDI, sistema de amortização e carência.');
+  await expect(form.getByRole('link',{name:'Pedir às instituições o que falta em Capital de giro 2027'})).toHaveAttribute('href',`/finance/rfq.html?id=${OFFER_RFQ}&pedir=parcelas#atividade`);
   await expect(form.getByLabel('Crédito entra em')).toBeHidden();
   await form.getByRole('checkbox',{name:/Alfa/}).check();
   await form.getByRole('checkbox',{name:/Beta/}).check();

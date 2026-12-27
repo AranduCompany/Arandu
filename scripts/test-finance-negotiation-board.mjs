@@ -95,7 +95,7 @@ console.log('negotiation-board: ok');
   const shut = { ...base, invites: [{ provider_id: 'a', status: 'expired' }, { provider_id: 'b', status: 'declined' }], proposals: [] };
   assert.deepEqual([negotiationNextStep(shut, t).actor, negotiationNextStep(shut, t).text], ['company', 'Convidar outras instituições']);
   const some = negotiationNextStep({ ...shut, proposals: [{ provider_id: 'a', rfq_revision: base.revision }] }, t);
-  assert.deepEqual([some.text, some.detail], ['Ninguém mais a esperar: encerrar a coleta e avaliar', '1 de 2 responderam. Os outros convites fecharam sem proposta.']);
+  assert.deepEqual([some.text, some.detail], ['Ninguém mais a esperar: encerrar a coleta e avaliar', '1 de 2 respondeu. Os outros convites fecharam sem proposta.']);
   assert.equal(negotiationNextStep({ ...base, pending_approval: true }, t).actor, 'approver');
   assert.equal(negotiationNextStep({ status: 'comparing', proposals: [] }, t).text, 'Sem proposta pelo portal: conferir propostas externas ou reabrir');
   assert.equal(negotiationNextStep({ status: 'cancelled' }, t).actor, 'none');

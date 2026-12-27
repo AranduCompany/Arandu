@@ -9,6 +9,7 @@ import { card, pill, tag, button, linkButton, emptyState, errorState, loading, t
 import { loadEntities } from './entities.js';
 import { rfqEntityControl } from './entity-forms.js';
 import { revisionTimeline, collaboration, activityLog } from './shared/collaboration.js';
+import { askDone, askedText } from './shared/ask-institutions.js';
 import { currentStep, isViewerTurn, approvalNextAction } from './shared/approvals.js';
 import { memberName } from './shared/people.js';
 import { coverage, keyTerms } from './shared/terms.js';
@@ -503,7 +504,7 @@ function proposalsTab(ctx, rfq) {
 // ------------------------------------------------------------ comparação
 function activityTab(ctx, rfq) {
   return el('div', { class: 'split' }, [
-    el('div', { class: 'split-main' }, card({ title: 'Conversa do processo', subtitle: 'Cada comentário mostra quem pode lê-lo.', body: collaboration(ctx, rfq) })),
+    el('div', { class: 'split-main' }, card({ title: 'Conversa do processo', subtitle: 'Cada comentário mostra quem pode lê-lo.', body: collaboration(ctx, rfq, { asked: askedText(rfq), onPublished: askDone }) })),
     el('div', { class: 'split-side' }, card({ title: 'Histórico', subtitle: 'Registro automático de cada etapa.', body: activityLog(ctx, 'rfq', rfq.id) }))
   ]);
 }

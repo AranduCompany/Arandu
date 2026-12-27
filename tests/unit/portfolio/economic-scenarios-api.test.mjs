@@ -569,3 +569,17 @@ test('taxa com três ou quatro casas digitada na tela vale como decimal, não co
   const compare = await call('POST', 'economic-scenarios/compare', { kind: 'ipca', args: { scenarios: [{ label: 'Base', ipca_annual_pct: '4.125' }, { label: 'Alta', ipca_annual_pct: '6.0125' }] } });
   assert.equal(compare.status, 'calculated', compare.reason ?? '');
 });
+
+test('propostas do plano de caixa: pedir o dado só cabe enquanto a instituição pode enviar nova versão', async () => {
+  const [open, closed] = ['00000000-0000-4000-8000-0000000000d1', '00000000-0000-4000-8000-0000000000d2'];
+  const [short, whole, late] = ['e1', 'e2', 'e3'].map((end) => `00000000-0000-4000-8000-0000000000${end}`);
+  const terms = { offered_amount: 900000, interest_rate_month: 1.25, term_months: 24, amortization: 'price' };
+  h.state.rfqs = [{ id: open, title: 'Renovação', status: 'collecting' }, { id: closed, title: 'Giro', status: 'comparing' }];
+  h.state.proposals = [[short, open], [whole, open], [late, closed]].map(([id, rfq_id]) => ({ id, rfq_id, provider_id: `p-${id.slice(-2)}`, status: 'submitted', current_version: 1 }));
+  h.state.proposalVersions = [[short, terms], [whole, { ...terms, index: 'pre', grace_months: 0 }], [late, terms]].map(([proposal_id, row]) => ({ proposal_id, version: 1, terms: row, submitted_at: `${h.TODAY}T12:00:00Z`, rfq_revision: 1 }));
+  const { proposals } = await call('GET', 'economic-scenarios/proposals', undefined, { as_of: h.TODAY });
+  const of = (id) => { const row = proposals.find((item) => item.id === id); return [row.problem, row.can_ask]; };
+  assert.deepEqual(of(short), ['Falta a instituição informar: indexador e carência.', true]);
+  assert.deepEqual(of(whole), [null, false]);
+  assert.deepEqual(of(late), ['Falta a instituição informar: indexador e carência.', false]);
+});
