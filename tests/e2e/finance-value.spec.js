@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { presentValuePage, presentValueDetail } from '../../lib/finance/value-presenter.mjs';
+import { negotiatedValue, negotiatedValueCard } from '../../lib/finance/negotiated-value.mjs';
 // Mocks usam o apresentador real do servidor: o teste cobre a cópia que o usuário vê.
 const ORG='00000000-0000-4000-8000-0000000000a1';
 const ID='00000000-0000-4000-8000-0000000000b1';
@@ -113,4 +114,41 @@ test('filtro aplicado durante outra carga não se perde: a lista termina com o q
   release();
   await expect.poll(()=>calls.filter(c=>c.path==='value').at(-1)?.query.product).toBe('credit');
   await expect(page.getByRole('term').filter({hasText:'Economia negociada · BRL'})).toBeVisible();
+});
+
+test('negociação: a conta já vem pronta, a pessoa confere e registra, e o registro de prazo longo continua à vista', async ({ page }) => {
+  const contract = { id: ID, title: 'Capital de giro', provider_name: 'Meridian', starts_on: '2027-01-14', current_version: 1 };
+  const terms = { offered_amount: 4200000, term_months: 24, grace_months: 0, index: 'pre', amortization: 'price', interest_rate_month: 1.35, fees_amount: 42000 };
+  const versions = [1.35, 1.2].map((rate, i) => ({ version: i + 1, submitted_at: '2026-12-10T12:00:00Z', terms: { ...terms, interest_rate_month: rate } }));
+  const negotiated = negotiatedValueCard([{ contract, found: negotiatedValue({ contract, versions, accepted: 2 }) }]);
+  const calls = await setup(page);
+  await page.route('**/api/finance/value**', async (route) => {
+    const req = route.request();
+    if (req.method() === 'POST') { calls.push({ path: 'value/negotiated', body: req.postDataJSON() }); return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ok: true, id: ID, period: { start: '2027-01-14', end: '2029-01-14' } }) }); }
+    calls.push({ path: 'value', query: Object.fromEntries(new URL(req.url()).searchParams) });
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, ...presentValuePage({ rows: [], totals: [], next: null, contracts: [], negotiated }) }) });
+  });
+  await page.goto('/finance/value.html');
+  await expect(page.getByText(/a menos na versão contratada\. Taxa de 1,35% para 1,20% ao mês\./)).toBeVisible();
+  await expect(page.getByText(/não é economia realizada/)).toBeVisible();
+  await page.getByRole('button', { name: 'Conferir e registrar: Capital de giro' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel(/^Título/)).toHaveValue('Negociação: Capital de giro');
+  await expect(dialog.getByLabel(/^Justificativa/)).toHaveValue('Taxa de 1,35% para 1,20% ao mês, com as demais condições iguais.');
+  await dialog.getByLabel(/^Garantias/).fill('sem garantia');
+  await dialog.getByRole('button', { name: 'Registrar', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(calls.find((c) => c.path === 'value/negotiated').body).toEqual({ organization_id: ORG, contract_id: ID, from: 1, title: 'Negociação: Capital de giro', guarantee: 'sem garantia', reason: 'Taxa de 1,35% para 1,20% ao mês, com as demais condições iguais.' });
+  await expect(page.getByLabel('Período final')).toHaveValue('2029-01-14');
+  await expect.poll(() => calls.filter((c) => c.path === 'value').at(-1).query.end).toBe('2029-01-14');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test('negociação: quem só consulta vê a conta e não recebe o botão', async ({ page }) => {
+  await setup(page, { role: 'viewer' });
+  await page.route('**/api/finance/value?**', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, ...presentValuePage({ rows: [], totals: [], next: null, contracts: [],
+    negotiated: { title: 'O que a negociação mudou no custo', items: [{ title: 'Capital de giro', value: 'R$ 2,00 → R$ 1,00', form: { label: 'Conferir e registrar', title: 'x', post: 'value/negotiated', fields: [] } }] } }) }) }));
+  await page.goto('/finance/value.html');
+  await expect(page.getByText('R$ 2,00 → R$ 1,00')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Conferir e registrar/ })).toHaveCount(0);
 });

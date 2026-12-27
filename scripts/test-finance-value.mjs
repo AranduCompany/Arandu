@@ -61,4 +61,47 @@ assert.ok(!sent.some(s=>s.url.endsWith('fin_observe_value')));
 invisible=true;await assert.rejects(()=>call('GET',`value/detail?id=${RECORD}`),e=>e.status===404);
 await assert.rejects(()=>call('GET',`value/detail?id=forged`),e=>e.status===400);
 await assert.rejects(()=>call('GET',`value?organization_id=${ORG}&limit=1000`),e=>e.status===400);
+
+// Negociação: a conta sai das versões gravadas, com o acesso de quem pede; o navegador não manda valor nenhum.
+const CREDIT='00000000-0000-4000-8000-0000000000c1',PROPOSAL='00000000-0000-4000-8000-0000000000d1',DECISION='00000000-0000-4000-8000-0000000000e1';
+const terms={offered_amount:4200000,term_months:24,grace_months:0,index:'pre',amortization:'price',interest_rate_month:1.35,fees_amount:42000,collateral_required:'Aval dos sócios'};
+let recorded=[],broken=false;
+const base=globalThis.fetch;
+globalThis.fetch=async(url,options={})=>{
+ const u=new URL(url),reply=(rows,status=200)=>{sent.push({url:u.pathname,query:u.searchParams,headers:options.headers,payload:null});return new Response(JSON.stringify(rows),{status});};
+ if(u.pathname.endsWith('/fin_contracts')) return reply([{id:CREDIT,title:'Capital de giro',product:'credit',provider_id:PROPOSAL,proposal_id:PROPOSAL,decision_id:DECISION,starts_on:'2027-01-14',current_version:1}]);
+ if(u.pathname.endsWith('/fin_providers')) return reply([{id:PROPOSAL,name:'Meridian'}]);
+ if(u.pathname.endsWith('/fin_decisions')) return reply([{id:DECISION,proposal_id:PROPOSAL,snapshot:{proposals:[{proposal_id:PROPOSAL,version:2,terms}]}}]);
+ if(u.pathname.endsWith('/fin_proposal_versions')) return broken?reply({message:'fora do ar'},503):reply([1,2,3].map(version=>({proposal_id:PROPOSAL,version,submitted_at:'2026-12-10T12:00:00Z',terms:{...terms,interest_rate_month:[1.35,1.2,9][version-1]}})));
+ if(u.pathname.endsWith('/fin_value_records')&&u.searchParams.get('kind')) return reply(recorded);
+ return base(url,options);
+};
+sent=[];
+data=await call('GET',`value?organization_id=${ORG}&start=2025-01-01&end=2025-12-31`);
+const card=data.cards.find(c=>c.title==='O que a negociação mudou no custo');
+assert.match(card.items[0].meta,/versão 1 da proposta → versão 2, a contratada/,'versão enviada depois da decisão não entra');
+assert.deepEqual(card.items[0].form.fixed,{contract_id:CREDIT,from:1});
+for(const s of sent) assert.equal(s.headers.Authorization,'Bearer caller-jwt');
+for(const [query,reads] of [['product=acquiring',false],['kind=COST_AVOIDANCE',false],[`provider_id=${ORG}`,false],['kind=NEGOTIATED_SAVINGS',true]]){
+ sent=[];data=await call('GET',`value?organization_id=${ORG}&start=2025-01-01&end=2025-12-31&${query}`);
+ assert.equal(data.cards.some(c=>c.title==='O que a negociação mudou no custo'),reads,query);assert.equal(sent.some(s=>s.url.endsWith('/fin_proposal_versions')),reads,query);
+}
+const form={organization_id:ORG,contract_id:CREDIT,from:1,title:'Negociação: Capital de giro',reason:'Taxa menor'};
+sent=[];data=await call('POST','value/negotiated',{...form,target_amount:1,baseline:{amount:999999}});
+const stored=sent.find(s=>s.url.endsWith('fin_record_value')).payload;
+assert.equal(validateValueInput(stored.p_input),null);
+assert.deepEqual([stored.p_contract,stored.p_input.period_start,stored.p_input.period_end,stored.p_input.baseline.as_of],[CREDIT,'2027-01-14','2029-01-14','2026-12-10']);
+assert.ok(stored.p_input.baseline.amount>stored.p_input.target_amount&&stored.p_input.target_amount>1,'valor mandado pelo navegador não vale');
+assert.deepEqual(data.period,{start:'2027-01-14',end:'2029-01-14'});
+sent=[];
+await assert.rejects(()=>call('POST','value/negotiated',{...form,from:2}),e=>e.status===409&&/versões da proposta mudaram/.test(e.message));
+recorded=[{contract_id:CREDIT}];
+await assert.rejects(()=>call('POST','value/negotiated',form),e=>e.status===409&&/já foi registrada/.test(e.message));
+data=await call('GET',`value?organization_id=${ORG}`);assert.ok(!data.cards.some(c=>c.title==='O que a negociação mudou no custo'));
+recorded=[];broken=true;
+data=await call('GET',`value?organization_id=${ORG}`);
+assert.match(data.cards.find(c=>c.title==='O que a negociação mudou no custo').lines[0],/não puderam ser lidas/,'falha de leitura não vira ausência');
+assert.ok(data.rows.length,'a lista continua');
+await assert.rejects(()=>call('POST','value/negotiated',form));
+assert.ok(!sent.some(s=>s.url.endsWith('fin_record_value')));
 console.log('Value realization: baseline, finite costs, currency, comparability, missing vs negative values, bounded filters, JWT-only API, cross-scope absence and safe links passed.');

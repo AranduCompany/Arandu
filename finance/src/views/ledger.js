@@ -12,6 +12,7 @@ import { withContractField } from './contract-field.js';
 // novo custa uma configuração, não uma tela inteira no pacote.
 //
 // Página: { cards:[{title, metrics:[{label, value, note, tone}], items:[{title, meta, tag, details}], more:{label, items}, lines, note, href, link, actions, after}],
+//   (item do cartão aceita ação própria: form, no formato abaixo, ou link:{label, href})
 //   columns, numeric:[índices], quiet:[índices fora da lista], rows:[{id, cells, tones:{índice: tom}, contract_id, owner_id, action:{label, href}}], next, empty, options, forms }
 // O nome da linha abre o detalhe; `action` leva ao registro onde aquilo se resolve.
 // O resumo vem antes da tabela; o que explica ou configura a tela (after) vem depois: a pessoa chega primeiro nos registros.
@@ -189,10 +190,19 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
   // com esse contrato selecionado, se ele estiver entre as opções permitidas.
   const known = new Map((ctx.data.contracts || []).map((row) => [row.id, contractName(row)]));
   const chooseContract = (fields) => withContractField(fields, { contracts: ctx.data.contracts, entities, wanted: params.get('contrato') || controls.contract_id?.value || '' });
+  // Registro de prazo longo não some da lista logo depois de gravado: o intervalo se alarga até ele; se passar do máximo, fica só o dele.
+  const include = ({ start, end }) => {
+    if (!controls.start || !controls.end || (controls.start.value <= start && controls.end.value >= end)) return;
+    const wide = [controls.start.value, start].sort()[0], late = [controls.end.value, end].sort()[1];
+    const fits = wide && Date.parse(late) - Date.parse(wide) <= 366 * 5 * 86400000;
+    controls.start.value = fits ? wide : start; controls.end.value = fits ? late : end;
+    apply();
+  };
   const open = async (form, done = reload) => {
     const targets = form.targets ? (await import('./performance-targets.js')).targetFields(form.targets) : null;
-    return formDrawer(form.title, form.intro, [...chooseContract(form.fields), targets?.node].filter(Boolean), async (values) => {
-      await post(ctx, form.post, { organization_id: ctx.organization.id, ...form.fixed, ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null)), ...(targets ? { dimensions: targets.read() } : {}) });
+    return formDrawer(form.title, form.intro && spokenDates(form.intro), [...chooseContract(form.fields), targets?.node].filter(Boolean), async (values) => {
+      const saved = await post(ctx, form.post, { organization_id: ctx.organization.id, ...form.fixed, ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null)), ...(targets ? { dimensions: targets.read() } : {}) });
+      if (saved?.period) include(saved.period);
       await done();
     }, undefined, { onUncertain: reload });
   };
@@ -251,10 +261,13 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
             : button(data.detail_label || 'Detalhe', { size: 'sm', onClick: () => detail(row.id) }))])))
       ]))) : nothing(data.empty);
       origin?.update();
+      // Item do cartão com ação própria: formulário já preenchido, só para quem pode registrar, ou o registro onde o próximo passo está.
+      const itemActions = (item) => [item.form && manage ? button(item.form.label, { size: 'sm', attrs: { 'aria-label': `${item.form.label}: ${item.title}` }, onClick: () => { open(item.form).catch(toastError); } }) : null,
+        item.link ? el('a', { class: 'btn btn-secondary btn-sm', href: ctx.href(item.link.href), 'aria-label': `${item.link.label}: ${item.title}` }, textSpan(item.link.label)) : null].filter(Boolean);
       const view = (c) => {
         const actions = manage ? (c.actions || []).map((form) => button(form.label, { size: 'sm', onClick: () => { open(form).catch(toastError); } })) : [];
         return card({ title: c.title, className: 'ledger-card', actions: actions.length ? actions : null, body: [
-          c.metrics?.length ? metricStrip(c.metrics) : null, c.items?.length ? itemList(c.items) : null,
+          c.metrics?.length ? metricStrip(c.metrics) : null, c.items?.length ? itemList(c.items, itemActions) : null,
           c.more ? el('details', { class: 'ledger-rest' }, [el('summary', {}, [textSpan(c.more.label), icon('chevronDown', { size: 14 })]), itemList(c.more.items)]) : null,
           ...lines(c.lines, c.metrics || c.items ? 'muted small' : null), ...lines(c.note ? [c.note] : [], 'muted small'), c.href ? el('a', { href: c.href, text: c.link }) : null] });
       };
