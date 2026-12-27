@@ -169,10 +169,13 @@ test('operações que terminam em 90 dias vêm com a solicitação aberta a part
   h.state.facilities[1].legal_entity_id = h.OTHER_ENT;
   h.state.contracts = [{ id: h.CONTRACT, status: 'active' }, { id: h.CONTRACT2, status: 'renewing' }];
   h.state.events = [{ id: 'ev1', event_type: 'rfq_created_from_contract', entity_type: 'rfq', entity_id: rfq, metadata: { contract_id: h.CONTRACT } }];
-  h.state.rfqs = [{ id: rfq, title: 'Capital de giro novo', status: 'collecting', created_at: '2026-12-01T10:00:00Z' }];
+  h.state.rfqs = [{ id: rfq, title: 'Capital de giro novo', status: 'collecting', created_at: '2026-12-01T10:00:00Z', response_deadline: soon }];
   const { endings } = await call({ legal_entity_id: h.ENT });
   assert.equal(endings.status, 'available');
   assert.deepEqual(endings.items.map((row) => [row.facility_id, row.legal_entity_id, row.state, row.request?.id ?? null]).sort((a, b) => a[2].localeCompare(b[2])), [[h.FAC_CDI2, h.OTHER_ENT, 'renewing', null], [h.FAC_CDI, h.ENT, 'request', rfq]]);
+  // O prazo das instituições vem junto, para dizer se ele ainda cabe antes do vencimento.
+  assert.ok(h.state.sent.some((e) => /fin_rfqs\?select=[^&]*response_deadline/.test(e.url)));
+  assert.deepEqual(endings.items.find((row) => row.request).request.response, { state: 'late', days: 0, deadline: soon });
   const asked = h.state.sent.find((e) => e.url.includes('event_type=eq.rfq_created_from_contract')).url;
   assert.ok(asked.includes(`organization_id=eq.${h.ORG}`) && asked.includes('entity_type=eq.rfq'));
   assert.equal(h.state.writes, 0);

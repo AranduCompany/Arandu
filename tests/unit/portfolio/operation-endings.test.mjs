@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { endingUntil, operationEndings, operationReplacements } from '../../../lib/finance/operation-endings.mjs';
-import { endingAmountText, endingLine, endingPending, endingUnderway, replacementLabel, replacementText } from '../../../lib/finance/operation-endings-copy.mjs';
+import { endingAmountText, endingLine, endingPending, endingResponseLate, endingUnderway, replacementLabel, replacementText } from '../../../lib/finance/operation-endings-copy.mjs';
 
 // Operação que termina em 90 dias (ARA-51, ARA-58): só registros, falta dita, nenhuma recomendação. Dados sintéticos.
 const asOf = '2026-12-27';
@@ -79,4 +79,21 @@ test('carteira inteira, em qualquer prazo: só aparece a operação ativa que j�
     { facility_id: 'longe', state: 'request', request: { id: 'r1', title: 'Renovação', status: 'collecting' } }, { facility_id: 'renova', state: 'renewing', request: null }, { facility_id: 'invisivel', state: 'unread', request: null }]);
   for (const missing of ['contracts', 'origins', 'requests']) assert.equal(operationReplacements({ facilities: [far], ...sources, [missing]: null })[0].state, 'unread', missing);
   assert.deepEqual(operationReplacements({ facilities: [far], ...sources, origins: [] }), []);
+});
+
+test('solicitação que ainda espera resposta diz se o prazo dela cabe antes do vencimento', () => {
+  const origins = [{ contract_id: 'c1', rfq_id: 'r1' }], at = (response_deadline, status = 'collecting') => read({ origins, requests: [{ id: 'r1', title: 'Capital de giro', status, created_at: '2026-12-20', response_deadline }] })[0];
+  assert.equal(replacementText(at('2027-01-05')), 'A solicitação "Capital de giro", criada a partir do contrato, está em coleta de propostas. Respostas até 05/01/2027, 10 dias antes do vencimento.');
+  assert.deepEqual([endingResponseLate(at('2027-01-05')), endingUnderway(at('2027-01-05'))], [false, true]);
+  const late = at('2027-01-20');
+  assert.match(replacementText(late), /está em coleta de propostas\. O prazo de resposta, 20\/01\/2027, é 5 dias depois do vencimento\.$/);
+  assert.equal(replacementLabel(late), 'Solicitação em coleta de propostas; o prazo de resposta não cabe antes do vencimento');
+  assert.deepEqual([endingResponseLate(late), endingUnderway(late), endingPending(late)], [true, false, true], 'em curso, mas não termina a tempo como está');
+  assert.match(replacementText(at(null)), /Sem prazo de resposta definido\.$/);
+  assert.match(replacementText(at(undefined)), /está em coleta de propostas\.$/, 'prazo que não veio na leitura não é prazo que falta');
+  // Depois da coleta, o prazo de resposta já não decide nada.
+  assert.match(replacementText(at('2027-01-20', 'comparing')), /está em avaliação\.$/);
+  const far = facility({ id: 'longe', maturity_on: '2031-01-15' });
+  const [row] = operationReplacements({ asOf: '2026-12-26', facilities: [far], contracts: [contract], origins, requests: [{ id: 'r1', title: 'Renovação', status: 'open', created_at: '2026-12-01', response_deadline: null }] });
+  assert.deepEqual(row.request.response, { state: 'missing', days: null, deadline: null });
 });
