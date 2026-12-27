@@ -12,8 +12,8 @@ import { SOURCES, amount, lastBalanceText } from './portfolio-shared.js';
 
 const RESULT = { refused: 'Não registrado', unknown: 'O servidor não confirmou', waiting: 'Ainda não enviado' };
 
-/** @param {{ result: object, facilities: object[] }} options leitura da carteira e as operações do recorte aberto nela. */
-export function openBalanceBatch(ctx, entities, { result, facilities }) {
+/** @param {{ result: object, facilities: object[], on?: string|null }} options leitura da carteira, as operações do recorte aberto nela e a data já pedida no link. */
+export function openBalanceBatch(ctx, entities, { result, facilities, on = null }) {
   const today = todayIso();
   const { ready, ending } = operationsToBalance({ facilities, balances: result.balances ?? [], leftovers: result.leftovers, due: result.due_since_balance, ahead: result.debt_schedule?.items, today });
   const items = ready.map((row) => ({ ...row, state: null, sent: null, reason: null, before: 0 }));
@@ -22,7 +22,7 @@ export function openBalanceBatch(ctx, entities, { result, facilities }) {
   const money = (item, value) => amount(value, item.facility.currency, 2);
 
   // ------------------------------------------------------------ preencher
-  const asOf = el('input', { type: 'date', name: 'as_of', max: today, required: true });
+  const asOf = el('input', { type: 'date', name: 'as_of', max: today, required: true, value: /^\d{4}-\d{2}-\d{2}$/.test(on ?? '') && on <= today ? on : null });
   const source = picker([['declared', SOURCES.declared], ['statement', SOURCES.statement]]);
   const reference = el('input', { maxlength: '300', placeholder: 'Ex.: extratos de fechamento do mês' });
   const day = field({ label: 'Data dos saldos', control: asOf, required: true, hint: 'A mesma para todos os valores abaixo.' });
