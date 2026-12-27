@@ -6,6 +6,7 @@ import { button, field, drawer, toast, loading, confirmDialog, discardDialog, on
 import { CONTRACT_CATEGORIES } from '../../../../lib/finance/contract-terms.mjs';
 import { entityTree } from '../../../../lib/finance/entities.mjs';
 import { selectedEntity } from '../entities.js';
+import { groupContracts } from '../contract-field.js';
 import { contractTermsFromOperation, contractTermsFromProposal } from '../../../../lib/finance/decided-contract-terms.mjs';
 import { addMonths } from '../contract-registration.js';
 import { termsEditor } from './terms.js';
@@ -69,6 +70,7 @@ export function openImportContract(ctx, entities, { providerId: presetProvider =
   const fillParents = () => {
     const options = (ctx.data.contracts || []).filter((row) => row.provider_id && row.provider_id === provider.value);
     parent.replaceChildren(new Option('Nenhum (contrato independente)', ''), ...options.map((row) => new Option(`${row.title || CONTRACT_CATEGORIES[row.product] || 'Contrato'} · até ${formatDate(row.ends_on)}`, row.id)));
+    groupContracts(parent, { contracts: options, entities });
     parentField.hidden = !options.length;
   };
   fillParents();

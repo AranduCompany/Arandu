@@ -3,6 +3,7 @@ import { card, button, field, drawer, loading, errorState, emptyState, toast, fo
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { attrsForHref } from '../../../lib/finance/record-links.mjs';
 import { entityName, loadEntities, outsideEntityText, selectedEntity } from './entities.js';
+import { withContractField } from './contract-field.js';
 
 // Renderer genérico de registros factuais compostos no servidor (server
 // aggregation): o servidor escreve rótulos, linhas e formulários com a
@@ -186,17 +187,11 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
     action: changed().length ? button('Limpar filtros', { size: 'sm', onClick: () => clear.click() }) : null }));
   // Aberto a partir de um contrato (?contrato= / filtro): o formulário já vem
   // com esse contrato selecionado, se ele estiver entre as opções permitidas.
-  const preselect = (fields) => {
-    const wanted = params.get('contrato') || controls.contract_id?.value || '';
-    return wanted ? fields.map(([key, label, kind, attrs = {}]) => (key === 'contract_id' && Array.isArray(kind) && kind.some(([v]) => v === wanted)
-      ? [key, label, kind, { ...attrs, value: wanted }] : [key, label, kind, attrs])) : fields;
-  };
-  // Contrato sem título aparece na escolha pelo mesmo nome que tem no resto do produto.
   const known = new Map((ctx.data.contracts || []).map((row) => [row.id, contractName(row)]));
-  const named = (fields) => fields.map(([key, label, kind, attrs]) => key === 'contract_id' && Array.isArray(kind) ? [key, label, kind.map(([value, text]) => [value, known.get(value) || text]), attrs] : [key, label, kind, attrs]);
+  const chooseContract = (fields) => withContractField(fields, { contracts: ctx.data.contracts, entities, wanted: params.get('contrato') || controls.contract_id?.value || '' });
   const open = async (form, done = reload) => {
     const targets = form.targets ? (await import('./performance-targets.js')).targetFields(form.targets) : null;
-    return formDrawer(form.title, form.intro, [...preselect(named(form.fields)), targets?.node].filter(Boolean), async (values) => {
+    return formDrawer(form.title, form.intro, [...chooseContract(form.fields), targets?.node].filter(Boolean), async (values) => {
       await post(ctx, form.post, { organization_id: ctx.organization.id, ...form.fixed, ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null)), ...(targets ? { dimensions: targets.read() } : {}) });
       await done();
     }, undefined, { onUncertain: reload });

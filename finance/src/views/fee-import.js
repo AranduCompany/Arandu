@@ -10,6 +10,8 @@
 import { el, icon, formatDate, moneyIn, uid, plural, textSpan, textItem } from '../core.js';
 import { button, drawer, field, toast, sessionLink, confirmDialog, mutedText } from '../ui.js';
 import { CHARGING_UNITS } from '../../../lib/finance/fee-intelligence.mjs';
+import { groupContracts } from './contract-field.js';
+import { loadEntities } from './entities.js';
 
 export const IMPORT_LIMITS = Object.freeze({ bytes: 65536, rows: 100, columns: 40 });
 export const IMPORT_FIELDS = Object.freeze([
@@ -74,6 +76,7 @@ export function openFeeImport(ctx, { contracts = [], contractId = null } = {}) {
 
   // ------------------------------------------------------------ 1. arquivo
   const contract = el('select', { class: 'input', id: 'import-contract' }, [new Option('Selecione o contrato', ''), ...live.map((c) => new Option(`${c.title || 'Contrato'} · ${c.provider_name || 'instituição não informada'}`, c.id, false, c.id === contractId))]);
+  loadEntities(ctx).then((entities) => groupContracts(contract, { contracts: live, entities }));
   const fileInput = el('input', { type: 'file', class: 'input', accept: '.csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   const delimiter = el('select', { class: 'input' }, [new Option('Ponto e vírgula (;)', ';'), new Option('Vírgula (,)', ',')]);
   // Declarado, nunca adivinhado: sem isto, "1.500" de um extrato brasileiro entrava como 1,5.

@@ -321,10 +321,14 @@ export function confirmDialog({ title, description = null, body = null, confirmL
     const opener = document.activeElement;
     const dialog = baseDialog({ title, description });
     if (body) dialog.append(el('div', { class: 'dialog-body' }, body));
-    const ok = button(confirmLabel, { variant: tone, onClick: () => dialog.close('ok') });
-    const cancel = button(cancelLabel ?? 'Cancelar', { variant: 'ghost', onClick: () => dialog.close('cancel') });
+    // A resposta vale no clique. Esperar o evento `close`, que chega depois, deixava quem perguntou surdo a um Esc logo em seguida.
+    let settled = false;
+    const settle = () => { if (settled) return; settled = true; opener?.focus?.(); resolve(dialog.returnValue === 'ok'); };
+    const answer = (value) => { dialog.close(value); settle(); };
+    const ok = button(confirmLabel, { variant: tone, onClick: () => answer('ok') });
+    const cancel = button(cancelLabel ?? 'Cancelar', { variant: 'ghost', onClick: () => answer('cancel') });
     dialog.append(el('div', { class: 'dialog-actions' }, [cancel, ok]));
-    dialog.addEventListener('close', () => { opener?.focus?.(); resolve(dialog.returnValue === 'ok'); });
+    dialog.addEventListener('close', settle);
     dialog.showModal();
     (cancelLabel ? cancel : ok).focus();
   });
@@ -504,10 +508,15 @@ export function field({ label, control, hint = null, required = false, optionalL
   return wrap;
 }
 
+/** Opções de um seletor. Lista no lugar do texto é um grupo de opções, com o nome no lugar do valor. */
+export const optionNodes = (options, chosen) => options.map(([value, text]) => (Array.isArray(text) ? el('optgroup', { label: value }, optionNodes(text, chosen))
+  : el('option', { value, text, selected: chosen !== undefined && value === chosen })));
+
 /**
  * Formulário declarativo em painel. `specs`: [chave, rótulo, tipo | [[valor, texto]], atributos].
  * `submit(valores)` recebe números como Number (vazio = null), caixas como boolean e
  * texto vazio como null; o erro do servidor aparece no próprio formulário.
+ * O atributo `note(valor)` escreve abaixo do campo o que a escolha implica.
  */
 /** `specs` lista os campos; um elemento pronto entre eles entra como está. `grid` põe os campos em duas colunas, com `wide` ocupando a linha. */
 export function formDrawer(title, intro, specs, submit, done = 'Registro preservado.', { onUncertain = null, grid = null } = {}) {
@@ -515,13 +524,19 @@ export function formDrawer(title, intro, specs, submit, done = 'Registro preserv
   const read = [];
   const form = el('form', { class: grid ? `field-grid ${grid}` : 'stack' }, [intro ? el('p', { class: 'muted small span-2', text: intro }) : null, ...specs.map((spec) => {
     if (spec instanceof Node) return spec;
-    const [key, label, kind = 'text', { wide = false, ...attrs } = {}] = spec;
-    const control = kind === 'money' ? moneyControl(attrs) : Array.isArray(kind) ? el('select', { name: attrs.name ?? null }, kind.map(([value, text]) => el('option', { value, text, selected: attrs.value !== undefined && value === attrs.value })))
+    const [key, label, kind = 'text', { wide = false, note = null, ...attrs } = {}] = spec;
+    const control = kind === 'money' ? moneyControl(attrs) : Array.isArray(kind) ? el('select', { name: attrs.name ?? null }, optionNodes(kind, attrs.value))
       : el(kind === 'textarea' ? 'textarea' : 'input', { type: kind === 'textarea' ? null : kind, maxlength: kind === 'text' ? 200 : kind === 'textarea' ? 1000 : null, ...(kind === 'number' ? { min: 0, step: '.01' } : {}), ...attrs });
     if (kind === 'textarea' && attrs.value) control.value = attrs.value;
     read.push(() => { values[key] = kind === 'checkbox' ? control.checked : control.value === '' ? null : kind === 'number' || kind === 'money' ? Number(control.value) : control.value; });
     const node = field({ label, control, required: Boolean(attrs.required) });
     if (wide) node.classList.add('span-2');
+    if (note) {
+      const line = el('span', { class: 'field-hint', role: 'status', id: `${control.id}-note` });
+      control.setAttribute('aria-describedby', `${control.getAttribute('aria-describedby')} ${line.id}`);
+      const say = () => { line.textContent = note(control.value) || ''; };
+      control.addEventListener('change', say); say(); node.append(line);
+    }
     return node;
   })]);
   const errors = el('p', { class: 'callout callout-error span-2', role: 'alert', hidden: true });

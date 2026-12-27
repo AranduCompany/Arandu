@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {Readable} from 'node:stream';
 import {covenantComparison,reviewChoices} from '../lib/finance/covenants.mjs';
-import {presentCovenantPage,presentCovenantDetail,presentCovenantSummary,contractOptionLabel} from '../lib/finance/covenant-presenter.mjs';
+import {presentCovenantPage,presentCovenantDetail,presentCovenantSummary} from '../lib/finance/covenant-presenter.mjs';
+import {contractOptionLabel} from '../lib/finance/contract-options.mjs';
 import {handleFinance} from '../lib/api/domains/finance.mjs';
 assert.equal(covenantComparison('1.00000000000000001','gt','1'),true);
 assert.equal(covenantComparison('999999999999999999','lt','1000000000000000000'),true);

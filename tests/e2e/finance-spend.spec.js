@@ -20,18 +20,18 @@ const fees = [{ id: 'f', provider_id: 'p1', service: 'Aluguel de terminais', cur
 const history = (count, more = {}) => ({ ...buildPaymentHistory({ asOf: '2026-12-23', months: count, payments, repayments, facilities, providerNames: new Map([['p1', 'Banco Atlas'], ['p2', 'Banco Horizonte']]), fees, ...more }), group_level: more.group_level ?? null, unit_level: more.unit_level ?? null,
   scope: 'group', entities: { [GIRO]: 'Matriz', [EQUIP]: 'Filial', [DOLAR]: 'Matriz' }, boundary: 'Só o que foi lançado. Moedas não são somadas.' });
 
-async function setup(page, { role = 'admin', source = 'fin_spend_records', fail = false, more = {}, providers = [], onRecords = null } = {}) {
+async function setup(page, { role = 'admin', source = 'fin_spend_records', fail = false, more = {}, providers = [], contracts = [], onRecords = null } = {}) {
   const calls = [], state = { fail };
   await page.route('**/api/finance/**', async (route) => {
     const url = new URL(route.request().url()), path = url.pathname.replace('/api/finance/', '');
     const json = (payload, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ ok: status < 400, ...payload }) });
     if (path === 'organizations') return json({ rows: [{ id: ID, kind: 'BUYER', legal_name: 'Teste' }] });
-    if (path === 'overview') return json({ organization: { id: ID, kind: 'BUYER', legal_name: 'Teste' }, providers, contracts: [], rfqs: [], tasks: [] });
+    if (path === 'overview') return json({ organization: { id: ID, kind: 'BUYER', legal_name: 'Teste' }, providers, contracts, rfqs: [], tasks: [] });
     if (path === 'members') return json({ rows: [{ user_id: 'u1', role }], viewer_id: 'u1' });
     if (path === 'entities') return json({ rows: [{ id: MATRIZ, legal_name: 'Matriz' }, { id: FILIAL, legal_name: 'Filial' }], scope: 'group', can_admin: role === 'admin' });
     if (path === 'spend/history') { calls.push(url.searchParams.toString()); return state.fail ? json({ error: 'Fonte indisponível' }, 502) : json(history(Number(url.searchParams.get('months')), more)); }
     if (path === 'spend') onRecords?.(url.searchParams.toString());
-    if (path === 'spend') return json(presentSpendPage({ rows: [row], contracts: [], summary: { rows: [{ currency: 'BRL', value_kind: 'observed', amount: null, included_records: 0, records: 1, outside_complete_period: 0 }] }, next: null }));
+    if (path === 'spend') return json(presentSpendPage({ rows: [row], contracts, summary: { rows: [{ currency: 'BRL', value_kind: 'observed', amount: null, included_records: 0, records: 1, outside_complete_period: 0 }] }, next: null }));
     if (path === 'spend/detail') return json(presentSpendDetail({ row: { ...row, source_table: source }, history: [], reviews: [] }));
     return json({ rows: [] });
   });
@@ -171,4 +171,17 @@ test('evidência derivada de tarifa é somente leitura', async ({ page }) => {
   await page.goto(`/finance/spend.html?id=${ID}`);
   await expect(page.getByRole('dialog').getByText(/Tarifa observada/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Corrigir registro' })).toHaveCount(0);
+});
+
+test('registrar gasto não abre com um contrato escolhido, e mostra a empresa de cada contrato', async ({ page }) => {
+  const contract = (n, title, legal_entity_id) => ({ id: id(n), title, provider_name: 'Banco Atlas', product: 'credit', status: 'active', legal_entity_id });
+  await setup(page, { contracts: [contract(71, 'Capital de giro', FILIAL), contract(72, 'Capital de giro', MATRIZ)] });
+  await page.goto('/finance/spend.html');
+  await page.getByRole('tab', { name: 'Registros' }).click();
+  await page.getByRole('button', { name: 'Registrar gasto' }).click();
+  const form = page.getByRole('dialog'), select = form.getByRole('combobox', { name: 'Contrato', exact: true });
+  await expect(select).toHaveValue('');
+  expect(await select.locator('optgroup').evaluateAll((groups) => groups.map((group) => [group.label, group.children.length]))).toEqual([['Filial', 1], ['Matriz', 1]]);
+  await select.selectOption(id(71));
+  await expect(form.getByText('O registro fica em Filial, a empresa do contrato.')).toBeVisible();
 });
