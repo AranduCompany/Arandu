@@ -77,7 +77,7 @@ export async function portfolio(ctx) {
   const contracts = manage && ctx.can('create_rfq');
   const registerContracts = () => ready.then(() => import('./contract-batch.js')).then((m) => m.openContractBatch(ctx, entities, { facilities: scoped(result.facilities) })).catch(toastError);
   const registerSchedules = () => ready.then(() => import('./schedule-batch.js')).then((m) => m.openScheduleBatch(ctx, entities, { facilities: scoped(result.facilities), declared: result.debt_schedule?.items ?? [] })).catch(toastError);
-  const updateBalances = () => ready.then(() => import('./balance-batch.js')).then((m) => m.openBalanceBatch(ctx, entities, { result, facilities: scoped(result.facilities) })).catch(toastError);
+  const updateBalances = () => ready.then(() => import('./balance-batch.js')).then((m) => m.openBalanceBatch(ctx, entities, { result, facilities: scoped(result.facilities), on: new URLSearchParams(location.search).get('em') })).catch(toastError);
   const registerPayments = () => ready.then(() => import('./payment-batch.js')).then((m) => m.openPaymentBatch(ctx, entities, { facilities: scoped(result.facilities), entity: focus })).catch(toastError);
   // Conferir é de quem gere a equipe, como no painel da operação.
   const reviewPayments = () => ready.then(() => import('./payment-review.js')).then((m) => m.openPaymentReview(ctx, entities, { facilities: scoped(result.facilities) })).catch(toastError);

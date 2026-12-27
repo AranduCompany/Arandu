@@ -1,14 +1,16 @@
 // O que vem depois de medir um covenant: passar a revisão a outra pessoa e ver quanto falta para o limite. A tarefa é a que o
 // banco já cria para cada período (e encerra quando a revisão conclui); a conta é do servidor, com valores que a pessoa informa.
-import { ROLE_LABELS, el, moneyIn, textSpan } from '../../core.js';
+import { ROLE_LABELS, cutoffToday, el, moneyIn, textSpan } from '../../core.js';
 import { button, field, linkButton, mutedText, onSubmit } from '../../ui.js';
 import { carryClause } from '../clause-carry.js';
 import { canSimulateClause, clauseScenarioHref } from '../../../../lib/finance/covenant-scenario-link.mjs';
 import { moneyInput } from '../../../../lib/finance/money-input.mjs';
 import { ebitdaRatio } from '../../../../lib/finance/covenant-room.mjs';
+import { debtOfClause } from '../../../../lib/finance/registered-debt.mjs';
 import { OPERATORS } from '../../../../lib/finance/covenants.mjs';
 import { memberName } from '../shared/people.js';
 import { taskChangeError } from '../shared/tasks.js';
+import { registeredDebt } from '../shared/registered-debt.js';
 import { covenantValue } from './covenant-shared.js';
 import { taskOwnerId } from '../../../../lib/finance/task-source.mjs';
 
@@ -68,6 +70,15 @@ export function roomStudy(ctx, { period, facts, onUse = null }) {
   const go = button('Calcular', { type: 'submit' });
   const form = el('form', { class: 'cov-room-form', novalidate: true, 'data-draft': 'false', 'aria-label': 'Quanto falta para o limite' }, [field({ label: 'EBITDA (R$)', control: ebitda }), field({ label: `${Other} (R$)`, control: amount }), go]);
   let seq = 0;
+  // Cláusula de dívida: a carteira já tem os saldos. O valor só vai ao campo quando a pessoa pede, e a origem segue até a medição.
+  const limit = debtOfClause(facts, period.title), today = cutoffToday();
+  let source = null;
+  const known = limit ? registeredDebt(ctx, { entity: period.legal_entity_id ?? null, on: period.period_end < today ? period.period_end : today, limit, onUse: ({ debt, provenance }) => {
+    amount.value = Number(debt).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+    source = { debt, provenance };
+    error.hidden = true;
+    (ebitda.value.trim() ? go : ebitda).focus();
+  } }) : null;
 
   function result(room, typed) {
     const limit = `${OPERATORS[room.operator]} ${covenantValue(room.threshold, facts)}`;
@@ -81,7 +92,8 @@ export function roomStudy(ctx, { period, facts, onUse = null }) {
       el('ul', { class: 'impact-list', role: 'list' }, [row('EBITDA', room.ebitda), row(`${Other}`, room.other)]),
       !room.within && /d[ií]vida l[ií]quida/i.test(other) ? mutedText('Pagar dívida com o próprio caixa não reduz a dívida líquida.') : null,
       mutedText('Conta sobre os valores que você informou. Nada foi gravado, e a conformidade depende da medição e da revisão.'),
-      onUse && room.ratio_conclusive ? button('Usar como medição', { size: 'sm', onClick: () => { onUse({ measured_value: String(Number(room.ratio)), provenance: `EBITDA de ${moneyIn(typed.ebitda, currency)} e ${lower} de ${moneyIn(typed.other, currency)}, informados na simulação do período.` }); } }) : null
+      onUse && room.ratio_conclusive ? button('Usar como medição', { size: 'sm', onClick: () => { onUse({ measured_value: String(Number(room.ratio)), provenance: source?.debt === typed.other ? `EBITDA de ${moneyIn(typed.ebitda, currency)}, informado na simulação do período. ${Other} de ${moneyIn(typed.other, currency)}: ${source.provenance}.`
+        : `EBITDA de ${moneyIn(typed.ebitda, currency)} e ${lower} de ${moneyIn(typed.other, currency)}, informados na simulação do período.` }); } }) : null
     ].filter(Boolean);
   }
   onSubmit(form, async (event) => {
@@ -102,5 +114,5 @@ export function roomStudy(ctx, { period, facts, onUse = null }) {
   // O que já foi digitado aqui vai junto, sem passar pelo endereço.
   const next = canSimulateClause(clause) ? linkButton('Testar em um cenário', ctx.href(clauseScenarioHref(clause)), { size: 'sm', variant: 'ghost', iconName: 'arrowRight' }) : null;
   next?.addEventListener('click', () => carryClause(period.obligation_id, { ebitda_brl: ebitda.value.trim(), denominator_brl: amount.value.trim() }));
-  return [mutedText('Informe os dois valores do índice, do mesmo período da cláusula.'), form, error, out, ...(next ? [el('div', { class: 'form-actions' }, [next])] : [])];
+  return [mutedText('Informe os dois valores do índice, do mesmo período da cláusula.'), form, error, ...(known ? [known] : []), out, ...(next ? [el('div', { class: 'form-actions' }, [next])] : [])];
 }

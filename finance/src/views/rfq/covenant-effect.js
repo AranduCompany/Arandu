@@ -1,6 +1,6 @@
 // Propostas contra o limite de um covenant: dívida sobre EBITDA ou cobertura de juros. Lê as cláusulas só ao abrir; EBITDA, dívida e despesa
 // são os que a pessoa informa, e a conta é a de covenant-proposals.mjs ou coverage-proposals.mjs. Mostra fatos na ordem das propostas, sem destacar nem sugerir nenhuma. Nada é gravado.
-import { el, formatDate, moneyIn, textSpan } from '../../core.js';
+import { cutoffToday, el, formatDate, moneyIn, textSpan } from '../../core.js';
 import { button, emptyState, errorState, field, linkButton, loading, mutedText, onSubmit, pill } from '../../ui.js';
 import { payoffChoice } from './payoff-choice.js';
 import { proposalCurrency } from '../../../../lib/finance/comparison-context.mjs';
@@ -9,6 +9,8 @@ import { covenantWithProposals, debtLimit, ratioText, validEbitdaDrop } from '..
 import { COVERAGE_PERIODS, coverageLimit, coverageWithProposals, validCdi } from '../../../../lib/finance/coverage-proposals.mjs';
 import { OPERATORS } from '../../../../lib/finance/covenants.mjs';
 import { covenantValue } from '../record/covenant-shared.js';
+import { registeredDebt } from '../shared/registered-debt.js';
+import { debtOfClause } from '../../../../lib/finance/registered-debt.mjs';
 import { recordLink } from '../context-panel.js';
 import { entityName, loadEntities } from '../entities.js';
 
@@ -126,10 +128,15 @@ export function covenantEffectPanel(ctx, rfq, proposals, { id = 'covenant-effect
       const chosen = () => clauses[Number(clause.value)], fall = field({ label: 'Queda do EBITDA (%)', control: drop, optionalLabel: true });
       const describe = () => {
         const item = chosen(), coverage = isCoverage(item), name = capital(covered(item).name);
+        // O valor é sempre o de quem calcula; a carteira só mostra o que já tem e preenche a pedido.
+        const known = coverage ? null : registeredDebt(ctx, { entity: item.legal_entity_id ?? null, on: cutoffToday(), limit: debtOfClause(facts(item), item.title), onUse: (found) => {
+          debt.value = Number(found.debt).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+          (ebitda.value.trim() ? debt : ebitda).focus();
+        } });
         fields.replaceChildren(...(coverage
           ? [field({ label: 'EBITDA do período (R$)', control: ebitda }), field({ label: `${name} do período (R$)`, control: expense }), field({ label: 'Período dos dois valores', control: months, hint: 'O mesmo da apuração no contrato. Os juros de cada proposta são somados na mesma quantidade de meses.' }),
             ...(inCdi ? [cdiField] : []), choice?.node, field({ label: 'Juros da operação quitada no período (R$)', control: saved, optionalLabel: true, hint: 'Só se a contratação quitar uma operação.' }), fall]
-          : [field({ label: 'EBITDA (R$)', control: ebitda }), field({ label: `${name} hoje (R$)`, control: debt }), fall, choice?.node]).filter(Boolean));
+          : [field({ label: 'EBITDA (R$)', control: ebitda }), field({ label: `${name} hoje (R$)`, control: debt }), el('div', { class: 'span-2' }, known), fall, choice?.node]).filter(Boolean));
         how.textContent = coverage ? 'Informe os valores com a definição do contrato.' : 'Informe os dois valores do mesmo período, com a definição do contrato.';
         if (coverage && inCdi) suggestCdi();
         about.replaceChildren(el('p', { class: 'cpx-note muted' }, textSpan([whose(item, { mine, parent, name: owner(item) }), item.source_clause ? `${item.source_clause}.` : `Limite: ${limitText(item)}.`,

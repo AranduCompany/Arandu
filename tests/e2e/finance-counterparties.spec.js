@@ -360,6 +360,31 @@ test('solicitação de uma unidade: a cláusula da empresa entra na conta com o 
   if (process.env.SHOTS) await panel.screenshot({ path: `${process.env.SHOTS}/clausula-da-empresa-${info.project.name}.png` });
 });
 
+test('a dívida de hoje pode vir da carteira, no alcance da cláusula escolhida; a cobertura de juros não a oferece', async ({ page }) => {
+  await setup(page, { entity: FILIAL, unit: true });
+  const asked = [];
+  await page.route('**/api/finance/registered-debt?**', (route) => {
+    asked.push(new URL(route.request().url()).searchParams.get('legal_entity_id'));
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, registry: { on: TODAY, scope: 'entity_with_units', status: 'complete', movements_read: true, group_level: 1, guarantees: [], missing: [], oldest: TODAY, newest: TODAY,
+      currencies: [{ currency: 'BRL', total: '45000000.00', operations: 1 }], operations: [{ facility_id: id(90), operation: 'Capital de giro', legal_entity_id: MATRIZ, currency: 'BRL', amount: '45000000.00', balance_as_of: TODAY }] } }) });
+  });
+  const { panel, rows, calc } = await covenants(page, [[{ ...GROSS, legal_entity_id: MATRIZ }, COVERAGE]]);
+  const clauses = panel.getByLabel('Cláusula'), known = panel.getByTestId('registered-debt');
+  await clauses.selectOption({ label: 'Cobertura de juros (nível do grupo), ≥ 2x' });
+  await expect(known).toHaveCount(0);
+  await clauses.selectOption({ label: 'Dívida bruta / EBITDA (Matriz), ≤ 3x' });
+  await known.getByRole('button').click();
+  await expect(known).toContainText('Fora da soma: 1 operação no nível do grupo, sem uma empresa específica.');
+  await expect(known.getByLabel(/Caixa/)).toHaveCount(0);
+  await known.getByRole('button', { name: 'Usar esta dívida' }).click();
+  await expect(panel.getByLabel('Dívida bruta hoje (R$)')).toHaveValue('45.000.000,00');
+  await panel.getByLabel('EBITDA (R$)', { exact: true }).fill('20.000.000,00');
+  await calc.click();
+  await expect(rows.first()).toContainText('Dívida bruta depois');
+  expect(asked).toEqual([MATRIZ]);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+});
+
 test('solicitação da empresa: a cláusula só da unidade é nomeada, e não entra na conta', async ({ page }) => {
   await setup(page, { entity: MATRIZ, unit: true });
   const { panel } = await covenants(page, [[{ ...GROSS, legal_entity_id: FILIAL }]]);

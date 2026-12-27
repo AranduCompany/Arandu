@@ -1,0 +1,76 @@
+// A dívida que já está na carteira, ao lado do campo que pede a dívida de um índice. Mostra a soma, de quando são os saldos e o que falta;
+// só leva o valor ao campo quando a pessoa pede e a soma está completa. A definição de dívida continua sendo a do contrato.
+import { el, formatDate, moneyIn, plural, textSpan } from '../../core.js';
+import { button, field, linkButton, mutedText } from '../../ui.js';
+import { moneyInput } from '../../../../lib/finance/money-input.mjs';
+import { portfolioHref } from '../../../../lib/finance/intent-actions.mjs';
+import { balanceDatesText, debtForIndex, missingText, outsideTexts, refusedText, registryOf } from '../../../../lib/finance/registered-debt.mjs';
+
+const MISSING_SHOWN = 5;
+const typed = (control, decimals) => { const value = moneyInput(control.value); return Number.isFinite(value) && value >= 0 && value < 1e13 ? value.toFixed(decimals) : null; };
+
+/**
+ * @param {{ entity:string|null, on:string, limit:{net:boolean, part:string, said:string}, onUse:(found:{debt:string, provenance:string}) => void }} options
+ *   `entity`: empresa ou unidade da cláusula; nulo = cláusula do grupo. `on`: data da dívida. `limit`: a dívida de que a cláusula fala (debtOfClause).
+ */
+export function registeredDebt(ctx, { entity, on, limit, onUse }) {
+  const { net, part, said } = limit, some = { usd: ' em dólar', foreign: ' em moeda estrangeira' }[part] ?? '';
+  const box = el('div', { class: 'reg-debt', 'data-testid': 'registered-debt' });
+  const ask = button(`Ver a dívida registrada em ${formatDate(on)}`, { size: 'sm', variant: 'ghost', iconName: 'search', onClick: load });
+  box.replaceChildren(ask);
+
+  async function load() {
+    ask.disabled = true;
+    box.replaceChildren(el('p', { role: 'status', text: 'Lendo os saldos da carteira…' }));
+    try {
+      const { registry } = await ctx.api(`registered-debt?${new URLSearchParams({ organization_id: ctx.organization.id, on, ...(entity ? { legal_entity_id: entity } : {}) })}`);
+      box.replaceChildren(...show(registryOf(registry, part)));
+    } catch {
+      ask.disabled = false;
+      box.replaceChildren(el('p', { role: 'alert', text: 'Não foi possível ler os saldos da carteira agora.' }), button('Tentar de novo', { size: 'sm', onClick: load }));
+    }
+  }
+
+  function show(registry) {
+    const link = (row) => el('a', { href: ctx.href(`/finance/portfolio.html#facility-${row.facility_id}`), text: row.operation });
+    if (registry.status === 'none') return [el('p', { role: 'status', text: `Nenhuma operação${some} registrada era devida em ${formatDate(on)}.` }), ...outsideTexts(registry).map((text) => mutedText(text))];
+    const total = registry.currencies.map((row) => `${moneyIn(row.total, row.currency) ?? row.total} em ${plural(row.operations, 'operação', 'operações')}`).join(' e ');
+    const complete = registry.status === 'complete';
+    const nodes = [el('p', { role: 'status' }, [el('strong', { text: total || 'Nenhum saldo registrado' }), textSpan(` ${complete ? 'na carteira' : 'com saldo na carteira, ainda incompleto'}. ${balanceDatesText(registry) ?? ''}`.trimEnd())])];
+    if (registry.missing.length) {
+      const rest = registry.missing.length - MISSING_SHOWN;
+      nodes.push(el('p', { text: `Para completar esta soma, falta resolver ${plural(registry.missing.length, 'operação', 'operações')}:` }),
+        el('ul', { class: 'impact-list', role: 'list' }, [...registry.missing.slice(0, MISSING_SHOWN).map((row) => el('li', {}, [link(row), textSpan(`. ${missingText(row, on)}`)])), ...(rest > 0 ? [el('li', { text: `Mais ${rest}.` })] : [])]));
+      if (ctx.can('edit_profile')) nodes.push(linkButton(`Registrar saldos de ${formatDate(on)}`, ctx.href(`${portfolioHref(entity, 'atualizar-saldos')}&em=${on}`), { size: 'sm' }));
+    } else if (!registry.movements_read) nodes.push(mutedText('Não foi possível conferir se houve pagamento depois dos saldos. Tente de novo antes de usar a soma.'));
+    if (part === 'part') nodes.push(el('p', { text: `A cláusula fala de “${said}”, e esta soma é de toda a dívida registrada. Informe no campo só a parte que a cláusula conta.` }));
+    else if (complete) nodes.push(...use(registry));
+    if (some) nodes.push(mutedText(`Só as operações${some}, como diz a cláusula.`));
+    if (registry.operations.length) nodes.push(el('details', { class: 'eco-details' }, [el('summary', { text: `Ver ${plural(registry.operations.length, 'operação somada', 'operações somadas')}` }),
+      el('ul', { class: 'context-amounts', role: 'list' }, registry.operations.map((row) => el('li', {}, [link(row), el('strong', { text: moneyIn(row.amount, row.currency) ?? row.amount }), mutedText(`Saldo de ${formatDate(row.balance_as_of)}`, 'span')])))]));
+    nodes.push(...outsideTexts(registry).map((text) => mutedText(text)));
+    return nodes;
+  }
+
+  /** O que só a pessoa sabe: a cotação do dólar e o caixa a descontar. */
+  function use(registry) {
+    const usd = registry.currencies.some((row) => row.currency === 'USD' && Number(row.total) > 0);
+    const input = (name, placeholder) => el('input', { class: 'input', name, type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder });
+    const rate = usd ? input('dolar', 'Ex.: 5,4321') : null, cash = net ? input('caixa', 'Ex.: 1.200.000,00') : null;
+    const error = el('p', { class: 'field-error', role: 'alert', hidden: true });
+    const go = button(net ? 'Usar a dívida menos o caixa' : 'Usar esta dívida', { size: 'sm', onClick: () => {
+      const found = debtForIndex({ registry, net, cash: cash && typed(cash, 2), usdRate: rate && typed(rate, 6) });
+      error.hidden = found.ok;
+      if (!found.ok) { error.textContent = refusedText(found.reason); (found.reason === 'rate_missing' ? rate : cash)?.focus(); return; }
+      const quote = rate ? `, com o dólar a R$ ${rate.value.trim()}` : '';
+      const provenance = `${moneyIn(found.gross, 'BRL')} de saldos registrados na carteira em ${plural(registry.operations.length, 'operação', 'operações')}${some} até ${formatDate(on)}${quote}${found.cash === null ? '' : `, menos ${moneyIn(found.cash, 'BRL')} de caixa informado`}`;
+      // Valor levado: a referência encolhe para uma linha, e o resultado da conta fica à vista.
+      const open = [...box.childNodes];
+      box.replaceChildren(el('p', { role: 'status', text: `Valor levado ao campo: ${provenance}.` }), button('Rever os saldos', { size: 'sm', variant: 'ghost', onClick: () => box.replaceChildren(...open) }));
+      onUse({ debt: found.debt, provenance });
+    } });
+    const fields = [rate && field({ label: `Dólar em ${formatDate(on)} (R$ por US$)`, control: rate }), cash && field({ label: 'Caixa a descontar, na mesma data (R$)', control: cash })].filter(Boolean);
+    return [...(fields.length ? [el('div', { class: 'reg-debt-fields' }, fields)] : []), error, go, mutedText('Confira se a cláusula define dívida do mesmo jeito: juros já incorridos, garantias e outras obrigações podem entrar nela.')];
+  }
+  return box;
+}
