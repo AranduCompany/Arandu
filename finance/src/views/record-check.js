@@ -1,5 +1,5 @@
 // Peças comuns às conferências entre registros (ARA-34): pedir que alguém confira e o cartão que relê sob o escopo da tela.
-import { el } from '../core.js';
+import { el, icon, textSpan } from '../core.js';
 import { button, card, errorState, loading } from '../ui.js';
 import { assignForm, taskLine } from './context-panel.js';
 
@@ -17,6 +17,10 @@ export function askCheck(ctx, { task, title, contract_id, what }, onDone) {
   } });
   return { line: null, ask, slot };
 }
+
+/** Tarefa não lida não é tarefa que não existe: sem isto, a tela convidaria a pedir a mesma conferência de novo. */
+export const unreadTasksNote = (ctx, data, pending) => (data.tasks_read === false && pending ? el('p', { class: 'callout callout-warning compact', 'data-testid': 'unread-tasks' }, [icon('alert', { size: 14 }),
+  el('span', {}, [textSpan('As tarefas não puderam ser lidas agora, e alguém pode já estar conferindo um destes itens. '), el('a', { href: ctx.href('/finance/tasks.html'), text: 'Ver as tarefas' }), textSpan(' antes de pedir de novo.')])]) : null);
 
 /** `load(query)` relê; o nó é sempre o mesmo, para a tela poder reposicioná-lo. `body(data, reload)` devolve subtítulo e conteúdo. */
 export function scopedCard(ctx, { id, testid, title, path, waiting, failure, body }) {

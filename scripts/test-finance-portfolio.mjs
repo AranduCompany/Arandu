@@ -93,7 +93,9 @@ globalThis.fetch = async (url, options = {}) => {
   sent.push(entry);
   const result = responder(entry);
   if (result instanceof Error) return new Response(JSON.stringify({ message: result.message }), { status: 400, headers: { 'Content-Type': 'application/json' } });
-  return new Response(JSON.stringify(result), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  // Como o PostgREST: o total só vem com `count=exact`.
+  const counted = Array.isArray(result) && String(options.headers?.Prefer ?? '').includes('count=exact');
+  return new Response(JSON.stringify(result), { status: 200, headers: { 'Content-Type': 'application/json', ...(counted ? { 'Content-Range': `${result.length ? `0-${result.length - 1}` : '*'}/${result.length}` } : {}) } });
 };
 const reset = (handler = () => []) => { sent = []; responder = handler; };
 const deps = { requireUser: async () => ({ user: { id: ACTOR }, accessToken: 'user-jwt', headers: {} }), enforceRateLimit: async () => {} };
@@ -380,9 +382,31 @@ reset((entry) => buyer(entry)
   const res = await call('GET', 'portfolio', { url: `/api/finance/portfolio?organization_id=${ORG}&horizon_months=6` });
   assert.equal(res.payload.views.currencies[0].available_limit, 60);
   assert.equal(res.payload.facilities[0].provider_name, 'Banco Um');
+  assert.deepEqual(res.payload.incomplete, []);
   assert.deepEqual(res.payload.debt_schedule.items.map((item) => [item.facility_id, item.status]), [[FACILITY, 'unavailable']], 'a tela depende deste calendário');
   assert.match(res.payload.boundary, /não calcula juros/);
   assert.ok(!sent.some((entry) => entry.url.includes('rpc/')));
+}
+// Carteira grande: a fonte corta cada resposta (`db-max-rows`) e as páginas seguintes completam. O que não veio inteiro sai nomeado.
+{
+  const fac = (n) => `00000000-0000-4000-8000-${String(1000 + n).padStart(12, '0')}`;
+  const book = { fin_facilities: Array.from({ length: 7 }, (_, n) => ({ id: fac(n), provider_id: PROVIDER, currency: 'BRL', status: 'active', principal_amount: 10, schedule_version: 1 })),
+    fin_facility_balances: Array.from({ length: 7 }, (_, n) => ({ facility_id: fac(n), as_of: '2026-09-30', recorded_at: '2026-10-01', outstanding_amount: 10 })),
+    fin_facility_repayments: Array.from({ length: 7 }, (_, n) => ({ facility_id: fac(n), schedule_version: 1, due_on: '2027-09-30', principal_amount: 10 })) };
+  const plain = globalThis.fetch;
+  const serve = (refused = null) => { globalThis.fetch = async (url, options) => {
+    const { pathname, searchParams } = new URL(String(url)), rows = book[pathname.split('/').at(-1)];
+    if (!rows) return plain(url, options);
+    sent.push({ url: String(url), method: 'GET' });
+    const from = pathname.endsWith(refused) ? 0 : Number(searchParams.get('offset') ?? 0), page = rows.slice(from, from + 3);
+    return new Response(JSON.stringify(page), { status: 206, headers: { 'Content-Type': 'application/json', 'Content-Range': `${from}-${from + page.length - 1}/${rows.length}` } });
+  }; };
+  const read = async (refused) => { reset((entry) => buyer(entry) ?? []); serve(refused); try { return (await call('GET', 'portfolio', { url: `/api/finance/portfolio?organization_id=${ORG}` })).payload; } finally { globalThis.fetch = plain; } };
+  const whole = await read('nenhuma');
+  assert.deepEqual([whole.incomplete, whole.facilities.length, whole.views.currencies[0].outstanding, whole.views.currencies[0].outstanding_unknown], [[], 7, 70, 0]);
+  assert.deepEqual(whole.debt_schedule.items.map((item) => item.status), Array(7).fill('available'));
+  assert.ok(!sent.some((entry) => /facility_id=in\./.test(entry.url)) && sent.filter((entry) => /balances|repayments/.test(entry.url)).every((entry) => entry.url.includes(`organization_id=eq.${ORG}`)), 'o endereço não cresce com a carteira');
+  assert.deepEqual((await read('fin_facility_balances')).incomplete, ['balances']);
 }
 // Entidade em foco: as visões somam a entidade e as unidades dela; a lista segue inteira para os formulários.
 {

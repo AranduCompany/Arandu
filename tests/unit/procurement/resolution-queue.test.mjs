@@ -144,6 +144,7 @@ test('saldo que não fecha: vira linha própria, ou entra na divergência de pag
   assert.deepEqual(build({ balances: { operations: [row({}, 'schedule')] } }).items.map((i) => [i.key, i.assign[0].title]), [[`balance:${F1}`, 'Conferir saldo de 30/11/2026: Giro CDI']]);
   assert.equal(build({ briefing: briefing({ facts: [divergence] }), balances: { operations: [row({ legal_entity_id: E2 }, 'schedule')] } }).items.filter((i) => i.key.startsWith('balance:')).length, 1);
   assert.match(build({ balances: null }).unread.join(' '), /saldos e pagamentos não pôde/);
+  assert.match(build({ tasksPartial: true }).unread.join(' '), /mais tarefas abertas do que as lidas/);
   assert.deepEqual(build().unread, []);
 });
 

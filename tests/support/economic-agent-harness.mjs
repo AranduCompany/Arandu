@@ -45,7 +45,7 @@ export function reset() {
     providers: [{ id: PROVIDER_A, name: 'Banco Sintético Alfa' }, { id: PROVIDER_B, name: 'Banco Sintético Beta' }],
     missions: [], events: [], periods: [], obligations: [], covenants: [], guarantees: [], contracts: [], rfqs: [], proposals: [], proposalVersions: [], externalProposals: [], approvals: [], approvalSteps: [], steps: [], investigations: [], measurements: [], reviews: [], documents: [], extractions: [], facts: [], tasks: [],
     entities: [{ id: ENT, legal_name: 'Empresa Sintética S.A.', short_name: 'Empresa Sintética', kind: 'legal_entity' }, { id: OTHER_ENT, legal_name: 'Outra Entidade Sintética', short_name: null, kind: 'legal_entity' }],
-    serverMaxRows: null
+    serverMaxRows: null, pagesRefused: false
   });
 }
 reset();
@@ -88,11 +88,14 @@ function focusRows(url) {
   return Array.from({ length: 24 }, (_, i) => { const at = month - 1 + i; return row(FOCUS.mensal[Indicador], { DataReferencia: `${String((at % 12) + 1).padStart(2, '0')}/${year + Math.floor(at / 12)}` }); }).slice(0, top);
 }
 
-function respond(rows, init) {
+function respond(rows, init, params = new URLSearchParams()) {
   const prefer = String(init?.headers?.Prefer ?? init?.headers?.prefer ?? '');
-  const served = state.serverMaxRows === null ? rows : rows.slice(0, state.serverMaxRows);
+  // Página pedida (`limit` e `offset`) e corte do servidor (`db-max-rows`). `pagesRefused`: fonte que devolve sempre o começo.
+  const paged = params.has('offset') && !state.pagesRefused, from = paged ? Number(params.get('offset')) : 0;
+  const size = Math.min(state.serverMaxRows ?? Infinity, paged ? Number(params.get('limit')) : Infinity);
+  const served = rows.slice(from, from + size);
   const total = prefer.includes('count=exact') ? String(rows.length) : '*';
-  const range = served.length ? `0-${served.length - 1}/${total}` : `*/${total}`;
+  const range = served.length ? `${from}-${from + served.length - 1}/${total}` : `*/${total}`;
   return new Response(JSON.stringify(served), { status: 200, headers: { 'Content-Type': 'application/json', 'Content-Range': range } });
 }
 
@@ -192,7 +195,7 @@ export function installFetch() {
     if (equal('facility_id') && /fin_facility_(payments|repayments)\?/.test(entry.url)) {
       body = body.filter((row) => row.facility_id === equal('facility_id'));
     }
-    return respond(body, init);
+    return respond(body, init, params);
   };
 }
 

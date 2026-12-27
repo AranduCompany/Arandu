@@ -5,7 +5,7 @@ import { button, linkButton, mutedText, tag } from '../ui.js';
 import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
 import { AGREEMENT_BOUNDARY, AGREEMENT_STATE, BLOCKED, SOURCE_NAME, TO_CONFIRM, agreementHeadline, agreementTaskTitle, agreementValue, differenceText, notComparedText, sourceNote } from '../../../lib/finance/record-agreement-copy.mjs';
 import { recordLink } from './context-panel.js';
-import { askCheck, scopedCard } from './record-check.js';
+import { askCheck, scopedCard, unreadTasksNote } from './record-check.js';
 
 const SMALL = { size: 'sm', variant: 'ghost' };
 const documentHref = (id) => `/finance/extractions.html?id=${encodeURIComponent(id)}`;
@@ -37,8 +37,8 @@ export function agreementRow(ctx, item, options = {}) {
 }
 
 /** A comparação de um contrato só, para o painel dele. Nada quando nenhuma condição aparece em dois lugares. */
-export const contractAgreement = (ctx, data, options) => (data.compared ? [mutedText(agreementHeadline(data)),
-  data.items.length ? el('ul', { class: 'agr-rows', role: 'list' }, data.items.map((item) => agreementRow(ctx, item, { ...options, named: false }))) : null] : null);
+export const contractAgreement = (ctx, data, options) => (data.compared ? [mutedText(agreementHeadline(data)), unreadTasksNote(ctx, data, data.items.length),
+  data.items.length ? el('ul', { class: 'agr-rows', role: 'list' }, data.items.map((item) => agreementRow(ctx, item, { ...options, named: false }))) : null].filter(Boolean) : null);
 
 function outside(ctx, data) {
   const names = (rows) => el('ul', { class: 'agr-names' }, rows.map((row) => el('li', {}, el('a', { href: ctx.href(recordPage('contrato', row.contract_id)), ...recordAttrs('contrato', row.contract_id), text: row.contract }))));
@@ -56,6 +56,7 @@ export const agreementCard = (ctx, { manage, resolve }) => scopedCard(ctx, {
   id: 'divergencias', testid: 'record-agreement', title: 'Documento, contrato e cadastro', path: 'record-agreement', waiting: 'Comparando os registros…', failure: 'Não foi possível comparar os registros',
   body: (data, reload) => ({ subtitle: agreementHeadline(data), body: [
     data.documents_read ? null : el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan('Os documentos não puderam ser lidos agora. A comparação abaixo é só entre contrato e cadastro.')]),
+    unreadTasksNote(ctx, data, data.items.length),
     data.items.length ? el('ul', { class: 'agr-rows', role: 'list' }, data.items.map((item) => agreementRow(ctx, item, { manage, resolve, onTask: reload }))) : null,
     data.items.length ? mutedText(AGREEMENT_BOUNDARY) : null, outside(ctx, data)
   ].filter(Boolean) })

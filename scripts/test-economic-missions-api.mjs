@@ -66,7 +66,8 @@ let pgrstLog = ''; let pgrstExit = null;
 pgrst.stderr.on('data', (chunk) => { pgrstLog = (pgrstLog + chunk).slice(-4000); });
 pgrst.on('exit', (code, signal) => { pgrstExit = { code, signal }; });
 // O cliente do produto fala com /rest/v1 (Supabase); o proxy só remove esse prefixo.
-// capPayments simula db-max-rows: o PostgREST real devolve só a primeira linha e informa o total em Content-Range.
+// capPayments simula o corte que as páginas não resolvem: o PostgREST real devolve só a primeira linha, informa o total em
+// Content-Range e recusa as páginas seguintes.
 let capPayments = false;
 const proxy = http.createServer((req, res) => {
   const capped = capPayments && req.method === 'GET' && req.url.includes('/fin_facility_payments?');
