@@ -3,6 +3,7 @@
 
 import { linkAttrs, attrsForHref } from '../../../lib/finance/record-links.mjs';
 import { resolvesElsewhere, taskOwnerId, taskSource } from '../../../lib/finance/task-source.mjs';
+import { CLOSE_CONTRACT, debtClosed, debtClosedText } from '../../../lib/finance/settled-contracts.mjs';
 import { greeting, el, icon, todayIso, daysUntil, relativeDays, plural, formatDate, formatDateTime, productLabel, demandHeadline, RFQ_STATUS, timeAgo, money, renewalStage, textSpan, textStrong } from '../core.js';
 import { card, disclosureHead, pill, linkButton, emptyState, person, progress, button, tabs, toast, mutedText } from '../ui.js';
 import { memberName } from './shared/people.js';
@@ -86,6 +87,12 @@ export function actionItems(ctx, approvals) {
     const incomplete = [];
     for (const contract of data.contracts || []) {
       const stage = renewalStage(contract);
+      // Quitada a dívida, prazo de aviso e dado incompleto não decidem nada: falta encerrar o contrato.
+      if (debtClosed(contract)) {
+        items.push({ rank: stage.stage === 'expired' ? 1 : 2, due: stage.daysToEnd ?? null, tone: 'warning', icon: 'alert', kind: 'Contrato', title: `${CLOSE_CONTRACT}: ${contract.provider_name}`,
+          detail: debtClosedText(contract.debt_closed), cta: CLOSE_CONTRACT, renews: contract.id, href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${contract.id}`) });
+        continue;
+      }
       const live = ['active', 'renewing'].includes(contract.status);
       const gaps = live ? contractGaps(contract) : [];
       // Sem aviso prévio registrado a data-limite é desconhecida: renewalStage
@@ -435,12 +442,12 @@ export async function dashboard(ctx) {
   const contractList = el('ul', { class: 'mini-list', role: 'list' }, upcoming.map((contract) => {
     const days = daysUntil(contract.ends_on);
     const stage = renewalStage(contract);
-    const inWindow = ['window', 'past_notice'].includes(stage.stage);
+    const closed = debtClosed(contract), inWindow = closed || ['window', 'past_notice'].includes(stage.stage);
     return el('li', { class: 'mini-row' }, [
       el('span', { class: `mini-icon ${inWindow ? 'tone-warning' : 'tone-neutral'}` }, icon(inWindow ? 'repeat' : 'calendar', { size: 14 })),
       el('div', { class: 'mini-main' }, [
         el('a', { class: 'mini-title stretched', ...linkAttrs(ctx, `/finance/contracts.html?abrir=contrato#contract-${contract.id}`), text: contract.provider_name }),
-        el('span', { class: 'mini-meta', text: `${productLabel(contract.product, { short: true })} · ${stage.stage === 'past_notice' ? 'aviso prévio vencido' : inWindow ? `decidir até ${formatDate(stage.deadline, { withYear: 'auto' })}` : `janela abre ${formatDate(stage.opensAt, { withYear: 'auto' })}`}` })
+        el('span', { class: 'mini-meta', text: `${productLabel(contract.product, { short: true })} · ${closed ? 'dívida já encerrada' : stage.stage === 'past_notice' ? 'aviso prévio vencido' : inWindow ? `decidir até ${formatDate(stage.deadline, { withYear: 'auto' })}` : `janela abre ${formatDate(stage.opensAt, { withYear: 'auto' })}`}` })
       ]),
       // Mesma conta e mesmo texto da página Contratos ("vence em N dias"): um
       // número solto ao lado de "decidir até" lia como prazo da decisão.

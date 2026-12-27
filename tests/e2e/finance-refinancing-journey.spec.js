@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { buildComparison } from '../../lib/finance/comparison.mjs';
 import { PRODUCTS } from '../../lib/finance/products.mjs';
+import { reconcileBalances } from '../../lib/finance/balance-reconciliation.mjs';
 
 // Da operação que vence à comparação das propostas, sem perder de vista o que a empresa tem hoje. API simulada: guarda o que
 // a tela envia e devolve a solicitação ligada ao contrato, como o servidor faz (lib/api/domains/finance-refinancing.mjs).
@@ -167,6 +168,24 @@ test('contratado: o cartão diz o que falta para fechar, registra a operação n
   await expect(next).toContainText('Encerre o contrato anterior');
   await expect(close.locator('[data-done="false"]')).toContainText('Contrato anterior ainda vigente: CCB capital de giro');
   await expect(close.getByRole('button', { name: 'Encerrar contrato' })).toBeVisible();
+  // Encerrada sem o pagamento da quitação nos lançamentos: é o passo que vem antes do contrato. Leitura que falha não vira falta.
+  const settlement = (payments) => page.route('**/api/finance/balance-reconciliation?**', (route) => (payments === undefined ? route.fulfill({ status: 503, json: { ok: false } }) : route.fulfill({ json: { ok: true, ...reconcileBalances({ today: '2026-12-24',
+    facilities: [{ ...facility, status: 'matured' }], payments, repayments: [], balances: [['2026-12-15', '6150000.00'], ['2026-12-22', '0.00']].map(([as_of, outstanding_amount]) => ({ facility_id: FACILITY, as_of, outstanding_amount, recorded_at: `${as_of}T12:00:00Z` })) }) } })));
+  await settlement([]);
+  await page.reload();
+  await expect(next).toContainText('Registre o pagamento da quitação');
+  await close.getByRole('button', { name: 'Registrar pagamento da quitação de Capital de giro 2024' }).click();
+  const payment = page.getByRole('dialog', { name: 'Registrar pagamento de Capital de giro 2024' });
+  await expect(payment.getByLabel(/^Data do pagamento/)).toHaveValue('2026-12-22');
+  await expect(payment.getByLabel('Principal')).toHaveValue('6150000,00');
+  await settlement([{ id: uid(95), facility_id: FACILITY, entry_kind: 'payment', paid_on: '2026-12-22', principal_amount: '6150000.00', currency: 'BRL', verification_status: 'unverified' }]);
+  await page.reload();
+  await expect(close).toContainText('Pagamento da quitação de Capital de giro 2024 lançado.');
+  await expect(next).toContainText('Encerre o contrato anterior');
+  await settlement(undefined);
+  await page.reload();
+  await expect(close.locator('[data-done="unread"]')).toContainText('Não foi possível conferir agora se o pagamento da quitação de Capital de giro 2024 está lançado.');
+  await expect(next).toContainText('Encerre o contrato anterior');
   await state({ ...funded, contracts: [{ ...contract, status: 'terminated' }, result], facilities: [{ ...facility, status: 'matured' }, nova] });
   await expect(close.locator('[data-done="true"]')).toHaveCount(3);
   await expect(close.locator('[data-done="false"]')).toHaveCount(0);

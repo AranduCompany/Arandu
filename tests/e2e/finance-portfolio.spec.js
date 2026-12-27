@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { reconcileBalances } from '../../lib/finance/balance-reconciliation.mjs';
 
 // Financial Portfolio e Provider Relationship na interface publicada. A
 // sessão é simulada por `page.route`; regras de escopo, imutabilidade e
@@ -926,6 +927,89 @@ test('encerrar operação: saldo zero com data e referência, depois sai das ati
   expect(sent.map((call) => call.path)).toEqual(['facility-balances', 'facilities', 'facilities']);
   expect(sent[0].body).toEqual({ facility_id: FACILITY, as_of: '2026-10-05', outstanding_amount: 0, used_limit_amount: 0, source: 'statement', source_reference: 'Termo de quitação 77' });
   expect(sent[2].body).toEqual({ organization_id: ORG, facility_id: FACILITY, status: 'matured' });
+});
+
+// ARA-51: depois do saldo zero, o pagamento ficava sem lançamento e o contrato seguia pedindo renovação, sem ninguém avisar.
+// O servidor é simulado com a mesma conta do real: cada passo só some quando o registro que faltava existe.
+async function settling(page, role, state) {
+  const loan = () => ({ ...PORTFOLIO.facilities[0], kind: 'term_loan', contract_id: CONTRACT, status: state.settled ? 'matured' : 'active' });
+  const balances = () => [['2026-09-30', 6000000], ...(state.settled ? [['2026-10-05', 0]] : [])].map(([as_of, amount]) => ({ ...PORTFOLIO.balances[0], as_of, used_limit_amount: amount, outstanding_amount: amount, recorded_at: `${as_of}T12:00:00Z` }));
+  const calls = await mockSession(page, role, {});
+  const answer = (path, body) => page.route(`**/api/finance/${path}`, (route) => {
+    const request = route.request(), sent = request.postDataJSON();
+    if (request.method() !== 'GET') calls.push({ path, body: sent });
+    return route.fulfill({ json: { ok: true, ...body(request.method(), sent) } });
+  });
+  await answer('portfolio?**', () => ({ ...PORTFOLIO, facilities: [loan()], balances: balances().slice(-1) }));
+  await answer('facilities', (_, sent) => { state.settled = sent.status === 'matured'; return { id: FACILITY }; });
+  await answer('facility-payments', (_, sent) => { state.payments.push({ id: 'p1', facility_id: FACILITY, entry_kind: 'payment', currency: 'BRL', verification_status: 'unverified', ...sent }); return { id: 'p1' }; });
+  await answer('balance-reconciliation?**', () => reconcileBalances({ today: '2026-10-05', facilities: [loan()], balances: balances(), payments: state.payments, repayments: [] }));
+  await answer('contract-detail?**', () => ({ contract: { id: CONTRACT, title: 'CCB conta', product: 'credit', provider_name: 'Banco Um', status: state.closed ? 'terminated' : 'active', ends_on: '2027-06-30', debt_closed: state.settled ? [{ facility_id: FACILITY, operation: 'Conta garantida' }] : null } }));
+  await answer('contract-operations?**', () => ({ operations: [loan()], candidates: [], draft: null }));
+  await answer('transition', () => { state.closed = true; return {}; });
+  return calls;
+}
+
+test('depois de encerrar, o painel leva ao pagamento da quitação e ao contrato que ficou sem dívida, e some com o último passo', async ({ page }, info) => {
+  await page.clock.setFixedTime(new Date('2026-10-05T15:00:00Z'));
+  const state = { settled: false, closed: false, payments: [] }, calls = await settling(page, 'finance_manager', state);
+  await page.goto('/finance/portfolio.html');
+  await page.getByRole('button', { name: 'Conta garantida', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Conta garantida', exact: true });
+  await expect(panel.getByTestId('operation-settlement')).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Encerrar operação' }).click();
+  const settle = page.getByRole('dialog', { name: 'Encerrar Conta garantida' });
+  await expect(settle).toContainText('O pagamento da quitação é lançado no passo seguinte.');
+  await settle.getByLabel(/^Referência/).fill('Termo de quitação 77');
+  await settle.getByRole('button', { name: 'Encerrar operação' }).click();
+
+  // O painel volta sozinho, com o que falta em primeiro lugar.
+  const left = panel.getByTestId('operation-settlement');
+  await expect(left.locator('[data-done="false"]')).toHaveCount(2);
+  await expect(left).toContainText(/Pagamento da quitação, em 05 de out de 2026: R\$\s6\.000\.000,00 de principal sem lançamento\./);
+  await expect(left).toContainText('O contrato "CCB conta" continua entre os vigentes e não tem outra dívida.');
+  await noHorizontalOverflow(page);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/quitacao-${info.project.name}.png` });
+
+  await left.getByRole('button', { name: 'Registrar pagamento da quitação de Conta garantida' }).click();
+  const pay = page.getByRole('dialog', { name: 'Registrar pagamento de Conta garantida' });
+  await expect(pay).toContainText(/O saldo em 30 de set de 2026 era de R\$\s6\.000\.000,00\. Data e principal vêm daí/);
+  await expect(pay.getByLabel(/^Data do pagamento/)).toHaveValue('2026-10-05');
+  await expect(pay.getByLabel(/^Competência/)).toHaveValue('2026-10');
+  await expect(pay.getByLabel('Principal')).toHaveValue('6000000,00');
+  // Juros não saem do saldo: ficam em branco para quem tem o comprovante.
+  await expect(pay.getByLabel('Juros')).toHaveValue('');
+  await pay.getByLabel('Referência da fonte').fill('Extrato de outubro, linha 4');
+  await pay.getByLabel('Comprovante').fill('Termo de quitação 77');
+  await pay.getByRole('button', { name: /^Registrar|^Salvar|^Gravar/ }).click();
+  await expect(left.locator('[data-done="true"]')).toContainText('Pagamento da quitação lançado.');
+  const { interest_amount: interest, ...paid } = state.payments[0];
+  expect(paid).toMatchObject({ facility_id: FACILITY, paid_on: '2026-10-05', principal_amount: 6000000 });
+  expect(interest ?? null).toBeNull();
+
+  await left.getByRole('button', { name: 'Encerrar contrato: CCB conta' }).click();
+  await page.getByRole('dialog', { name: 'Encerrar contrato' }).getByRole('button', { name: 'Encerrar contrato' }).click();
+  await expect(panel.getByTestId('operation-settlement')).toHaveCount(0);
+  expect(calls.find((call) => call.path === 'transition').body).toMatchObject({ kind: 'contract', id: CONTRACT, from: 'active' });
+  // Fechado o painel, recarregar a página não o traz de volta.
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(page).not.toHaveURL(/painel=/);
+});
+
+test('quitação já feita: quem só lê vê o que falta sem ação; leitura de pagamentos que falha não vira pagamento que falta', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-10-05T15:00:00Z'));
+  const state = { settled: true, closed: false, payments: [] };
+  await settling(page, 'viewer', state);
+  await page.goto(`/finance/portfolio.html?painel=operacao:${FACILITY}`);
+  const left = page.getByTestId('operation-settlement');
+  await expect(left).toContainText('de principal sem lançamento');
+  await expect(left.getByRole('button', { name: /^(Registrar|Encerrar)/ })).toHaveCount(0);
+  await expect(left.getByRole('link', { name: /Abrir contrato/ })).toBeVisible();
+  state.payments = null;
+  await page.reload();
+  await expect(left.getByRole('button', { name: 'Tentar de novo' })).toBeVisible();
+  await expect(left).not.toContainText('sem lançamento');
 });
 
 test('operação encerrada: o painel diz e deixa reabrir com confirmação', async ({ page }) => {

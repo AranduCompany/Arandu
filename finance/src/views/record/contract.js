@@ -8,7 +8,7 @@ import { entityName, loadEntities } from '../entities.js';
 import { contractLabel, definitionList, lazySection, recordLink, recordRows } from '../context-panel.js';
 import { contractSummary } from '../contract-center/summary.js';
 import { termValue } from '../contract-center/terms.js';
-import { renewalButton } from '../contract-center/renewal.js';
+import { contractStepButton } from '../contract-center/renewal.js';
 import { amount } from '../portfolio-shared.js';
 import { currentPeriods, obligationState } from './covenant-shared.js';
 
@@ -24,7 +24,7 @@ export async function readRecord(ctx, { id }, panel) {
   const full = () => import('../contract-center.js').then((m) => m.openContract(ctx, c).addEventListener('close', () => panel.reread()));
   return {
     title: contractLabel(c), subtitle: [s.product, c.title ? c.provider_name : null].filter(Boolean).join(' · '), page: null,
-    status: el('div', { class: 'context-status' }, [s.status ? tag(s.status.label, s.status.tone) : null, s.endPassed ? tag('Fim da vigência já passou', 'warning') : s.deadlinePassed ? tag('Prazo do aviso já passou', 'warning') : null].filter(Boolean)),
+    status: el('div', { class: 'context-status' }, [s.status ? tag(s.status.label, s.status.tone) : null, s.debtClosed ? tag('Dívida já encerrada', 'warning') : null, s.endPassed ? tag('Fim da vigência já passou', 'warning') : s.deadlinePassed ? tag('Prazo do aviso já passou', 'warning') : null].filter(Boolean)),
     sections: [
       { title: 'Registro', body: [definitionList([
         ['Instituição', recordLink(ctx, 'instituicao', c.provider_id, c.provider_name || 'Instituição')],
@@ -52,7 +52,7 @@ export async function readRecord(ctx, { id }, panel) {
       lazySection('Documentos', { testid: 'record-documents', empty: 'Nenhum documento anexado.', read: () => section('documents'),
         render: ({ rows, page }) => (rows.length ? [recordRows(rows.slice(0, SHOWN).map((d) => [recordLink(ctx, 'documento', d.id, d.title, { href: recordPage('contrato', id) }), d.current?.completed_at ? formatDate(d.current.completed_at) : 'Em envio'])), more(rows, page?.has_more, 'documentos')] : null) })
     ],
-    actions: [linkButton('Tarefas do contrato', ctx.href(`/finance/tasks.html?contrato=${encodeURIComponent(id)}`)), renewalButton(ctx, c), button('Abrir ficha completa', { variant: 'primary', onClick: full })]
+    actions: [linkButton('Tarefas do contrato', ctx.href(`/finance/tasks.html?contrato=${encodeURIComponent(id)}`)), contractStepButton(ctx, c, { onClosed: () => { panel.reread(); ctx.reload(); } }), button('Abrir ficha completa', { variant: 'primary', onClick: full })]
   };
 }
 

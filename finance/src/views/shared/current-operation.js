@@ -1,13 +1,15 @@
 // A operação em vigor que uma solicitação de crédito quer substituir: vem do contrato de origem gravado no evento da
 // solicitação e do que a carteira registra hoje. É referência para quem compara; não entra na matriz, nos pesos nem em conta.
 import { el, formatDate, moneyIn, todayIso } from '../../core.js';
-import { button, card, linkButton, mutedText, tag, toastError } from '../../ui.js';
+import { button, card, linkButton, mutedText, toastError } from '../../ui.js';
 import { REVOLVING_KINDS } from '../../../../lib/finance/balance-reconciliation.mjs';
 import { operationRows } from '../../../../lib/finance/portfolio-view.mjs';
 import { definitionList, recordButton } from '../context-panel.js';
 import { rateText } from '../portfolio-shared.js';
 import { loadEntities } from '../entities.js';
 import { registerFromContract } from './contract-operation.js';
+import { closeoutStep as step, payoffStep, readSettlement } from './settlement.js';
+import { missingPayoff } from '../../../../lib/finance/balance-reconciliation.mjs';
 
 const origins = new WeakMap(), operations = new WeakMap();
 const once = (map, key, read) => { if (!map.has(key)) map.set(key, read().catch((error) => { map.delete(key); throw error; })); return map.get(key); };
@@ -72,8 +74,10 @@ export function currentOperationCard(ctx, rfq, proposals) {
  */
 export function contractCloseout(ctx, rfq, resulting, onState = null) {
   const slot = el('div', { class: 'refi-closeout-slot' });
-  readOrigin(ctx, rfq).then(async (contractId) => ({ contractId, rows: contractId ? (await readOperations(ctx, rfq)).rows : await readPortfolio(ctx) })).then(({ contractId, rows }) => {
+  readOrigin(ctx, rfq).then(async (contractId) => ({ contractId, rows: contractId ? (await readOperations(ctx, rfq)).rows : await readPortfolio(ctx) })).then(async ({ contractId, rows }) => {
     const previous = contractId && contractId !== resulting.id ? ofContract(rows, contractId) : [];
+    // Da anterior já encerrada, se o pagamento da quitação está lançado. Leitura que falha é dita, não vira "falta" nem "feito".
+    const settled = await Promise.all(previous.filter((row) => row.facility.status === 'matured').map((row) => readSettlement(ctx, row.facility).then((operation) => ({ row, operation }), () => ({ row, unread: true }))));
     const next = ofContract(rows, resulting.id), live = next.filter((row) => row.active), open = previous.filter((row) => row.active), manage = ctx.can('edit_profile');
     // O contrato antigo segue pedindo renovação até alguém encerrá-lo.
     const old = !contractId || contractId === resulting.id ? null : (ctx.data.contracts || []).find((row) => row.id === contractId) ?? null;
@@ -90,11 +94,10 @@ export function contractCloseout(ctx, rfq, resulting, onState = null) {
       : unfunded.length ? { title: 'Registre o saldo da operação nova', text: `Sem saldo, ela fica fora da dívida, do caixa e dos cenários.${open.length ? ' Depois, encerre a anterior.' : ''}` }
       : open.length ? { title: 'Encerre a operação anterior', text: `A operação nova já está na carteira.${twice ? ' Enquanto a anterior seguir ativa, a dívida aparece duas vezes.' : ''}` }
       : unscheduled.length ? { title: 'Registre o cronograma da operação nova', text: 'Sem as parcelas, ela não entra no calendário nem no plano de caixa.' }
+      : settled.some((item) => missingPayoff(item.operation)) ? { title: 'Registre o pagamento da quitação', text: 'A operação anterior foi encerrada, e o pagamento dela ainda não está nos lançamentos. Sem ele, o custo e a conferência do saldo ficam incompletos.' }
       : oldLive ? { title: 'Encerre o contrato anterior', text: 'A dívida já foi trocada na carteira. O contrato antigo ainda está entre os vigentes e segue pedindo renovação.' }
       : contractId ? { title: 'Refinanciamento fechado', text: 'A operação nova está na carteira e a anterior foi encerrada. Os marcos de renovação aparecem em Contratos.' }
       : { title: 'Dívida na carteira', text: 'A operação já tem saldo e entra na exposição, no caixa e nos cenários. Os marcos de renovação aparecem em Contratos.' });
-    const TAGS = { true: ['Feito', 'success'], false: ['Falta', 'warning'], later: ['Depois', 'neutral'] };
-    const step = (done, text, action) => el('li', { class: 'refi-step', dataset: { done: String(done) } }, [tag(...TAGS[done]), el('span', { class: 'refi-step-text', text }), action].filter(Boolean));
     const act = (label, name, onClick) => (manage ? button(label, { size: 'sm', attrs: name ? { 'aria-label': `${label}: ${name}` } : {}, onClick }) : null);
     const title = contractId ? 'Fechar o refinanciamento' : 'Levar a dívida para a carteira';
     slot.replaceChildren(el('section', { class: 'refi-closeout', 'aria-label': title }, [
@@ -106,8 +109,9 @@ export function contractCloseout(ctx, rfq, resulting, onState = null) {
         ...waiting.map((row) => step('later', `Saldo de ${row.facility.name}: o contrato começa em ${formatDate(row.facility.starts_on)}. Registre quando o valor for liberado.`)),
         ...unfunded.map((row) => step(false, `${row.facility.name} ainda está sem saldo.`, act('Registrar saldo', row.facility.name, form((forms) => forms.balanceForm(ctx, row.facility))))),
         ...unscheduled.map((row) => step(false, `${row.facility.name} ainda está sem parcelas registradas.`, act('Registrar cronograma', row.facility.name, schedule(row)))),
-        ...previous.map((row) => (row.active ? step(false, `Operação anterior ainda ativa: ${row.facility.name}`, manage ? button('Encerrar operação', { size: 'sm', attrs: { 'aria-label': `Encerrar ${row.facility.name}` }, onClick: form((forms) => forms.settleForm(ctx, row)) }) : null)
+        ...previous.map((row) => (row.active ? step(false, `Operação anterior ainda ativa: ${row.facility.name}`, manage ? button('Encerrar operação', { size: 'sm', attrs: { 'aria-label': `Encerrar ${row.facility.name}` }, onClick: form((forms) => forms.settleForm(ctx, row, { follow: false })) }) : null)
           : step(true, `Operação anterior encerrada: ${row.facility.name}`, recordButton(ctx, 'operacao', row.id, 'Abrir')))),
+        ...settled.map(({ row, operation, unread }) => (unread ? step('unread', `Não foi possível conferir agora se o pagamento da quitação de ${row.facility.name} está lançado.`, recordButton(ctx, 'operacao', row.id, 'Abrir')) : payoffStep(ctx, row.facility, operation, { named: true, onSaved: () => ctx.reload() }))),
         old ? step(!oldLive, `Contrato anterior ${oldLive ? 'ainda vigente' : 'encerrado'}: ${old.title || old.provider_name || 'contrato de origem'}`, oldLive ? (ctx.can('create_rfq') ? button('Encerrar contrato', { size: 'sm', onClick: closeOld }) : null) : recordButton(ctx, 'contrato', old.id, 'Abrir')) : null
       ].filter(Boolean))
     ].filter(Boolean)));

@@ -16,21 +16,22 @@ const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
  * Formulário de lançamento. `operations` lista as operações possíveis (uma só dispensa a escolha); `installment` é a parcela
- * vencida que ele cobre e já vem preenchida.
+ * vencida que ele cobre e já vem preenchida. `payoff` é a quitação sem lançamento: data e principal vêm sugeridos pelo saldo.
  */
-export function paymentForm(ctx, { operations, installment = null, onSaved, onUncertain = onSaved }) {
+export function paymentForm(ctx, { operations, installment = null, payoff = null, onSaved, onUncertain = onSaved }) {
   const single = operations.length === 1 ? operations[0] : null;
-  const month = installment?.month ?? today().slice(0, 7);
+  const month = installment?.month ?? payoff?.on.slice(0, 7) ?? today().slice(0, 7);
   const list = months();
   const currency = (id = single?.facility_id) => operations.find((o) => o.facility_id === id).currency;
   const heading = el('h3'), total = el('output', { class: 'pay-total' });
   const dialog = formDrawer(single ? `Registrar pagamento de ${single.operation}` : 'Registrar pagamento',
-    installment ? `Parcela de ${monthName(installment.month)}: ${moneyIn(installment.principal, single.currency)} de principal no cronograma. Informe o que de fato saiu. Outra pessoa confere depois.` : 'Informe o que de fato saiu. Outra pessoa confere depois.', [
+    installment ? `Parcela de ${monthName(installment.month)}: ${moneyIn(installment.principal, single.currency)} de principal no cronograma. Informe o que de fato saiu. Outra pessoa confere depois.`
+      : payoff ? `Quitação em ${formatDate(payoff.on)}. O saldo em ${formatDate(payoff.opening_on)} era de ${moneyIn(payoff.opening, single.currency)}. Data e principal vêm daí: confira no comprovante e informe também juros e encargos. Outra pessoa confere depois.` : 'Informe o que de fato saiu. Outra pessoa confere depois.', [
       ...(single ? [] : [['facility_id', 'Operação', operations.map((o) => [o.facility_id, `${o.operation} · ${o.currency}`]), { required: true, wide: true, name: 'facility_id' }]]),
       ['competence', 'Competência', [...(list.includes(month) ? [] : [month]), ...list].map((m) => [m, capital(monthName(m, 'short'))]), { required: true, value: month }],
-      ['paid_on', 'Data do pagamento', 'date', { required: true, max: today(), value: installment?.due_on ?? today() }],
+      ['paid_on', 'Data do pagamento', 'date', { required: true, max: today(), value: installment?.due_on ?? payoff?.on ?? today() }],
       el('div', { class: 'pay-amounts span-2' }, [heading, mutedText('Deixe vazio o que a fonte não informa. Vazio fica como não informado, não como zero.')]),
-      ...PAYMENT_FIELDS.map(([key, label]) => [key, label, 'money', { name: key, max: 999999999999, decimals: 2, ...(key === 'principal_amount' && installment ? { value: installment.principal } : {}) }]),
+      ...PAYMENT_FIELDS.map(([key, label]) => [key, label, 'money', { name: key, max: 999999999999, decimals: 2, ...(key === 'principal_amount' && (installment ?? payoff) ? { value: (installment ?? payoff).principal } : {}) }]),
       total,
       ['source_type', 'De onde veio o dado', Object.entries(PAYMENT_SOURCES).map(([key, label]) => [key, label]), { value: 'bank_statement', wide: true }],
       ['source_reference', 'Referência da fonte', 'text', { required: true, minlength: 3, wide: true, placeholder: 'Extrato de novembro, linha 14' }],
@@ -113,7 +114,7 @@ export function paymentsSection(ctx, facility, { onSaved = null } = {}) {
     const more = data.rows.length > SHOWN ? button(`Ver mais ${data.rows.length - SHOWN}`, { size: 'sm', variant: 'ghost', onClick: () => { draw(true); more.remove(); } }) : null;
     node.replaceChildren(...[
       head(data.counts.unverified ? tag(`${data.counts.unverified} sem conferência`, 'warning') : null,
-        register && data.facility.active ? button('Registrar pagamento', { size: 'sm', iconName: 'plus', onClick: () => register() }) : null),
+        register && (data.facility.active || facility.status === 'matured') ? button('Registrar pagamento', { size: 'sm', iconName: 'plus', onClick: () => register() }) : null),
       data.open?.length ? el('ul', { class: 'pay-open', role: 'list', 'aria-label': 'Parcelas vencidas sem pagamento lançado' }, data.open.slice(0, 3).map((item) => el('li', {}, [icon('alert', { size: 14 }),
         el('span', {}, [el('strong', { text: capital(monthName(item.month)) }), textSpan(`: parcela de ${moneyIn(item.principal, facility.currency)} vencida, sem pagamento lançado.`)]),
         register ? button('Registrar', { size: 'sm', onClick: () => register(item), attrs: { 'aria-label': `Registrar pagamento de ${monthName(item.month)}` } }) : null].filter(Boolean)))) : null,

@@ -10,6 +10,7 @@ import { currentPeriods, obligationState } from './record/covenant-shared.js';
 import { graphContextCard } from './graph-context.js';
 import { paymentsSection } from './portfolio-payments.js';
 import { operationReconciliation } from './balance-reconciliation.js';
+import { settlementSection } from './shared/settlement.js';
 import { entityName, loadEntities } from './entities.js';
 import { SOURCES, amount, rateText } from './portfolio-shared.js';
 import { replacementText } from '../../../lib/finance/operation-endings-copy.mjs';
@@ -64,6 +65,7 @@ function operationView(ctx, { row, entities, result, manage, run, close, onSaved
     title: facility.name, subtitle: [facility.provider_name, FACILITY_KINDS[facility.kind]].filter(Boolean).join(' · '),
     status: status.length ? el('div', { class: 'context-status' }, status) : null,
     sections: [
+      facility.status === 'matured' ? settlementSection(ctx, facility, { onSaved: onSaved ?? (() => { close(); ctx.reload(); }) }) : null,
       stale ? { title: 'Esta dívida ainda existe?', testid: 'operation-leftover', body: [el('p', { text: leftoverText(stale) }), el('div', { class: 'context-links' }, [
         stale.successor ? recordButton(ctx, 'operacao', stale.successor.facility_id, 'Ver a substituta') : null,
         stale.request ? linkButton('Ver solicitação', ctx.href(`/finance/rfq.html?id=${encodeURIComponent(stale.request.id)}`), { size: 'sm', variant: 'ghost' }) : null].filter(Boolean))] } : null,
@@ -90,7 +92,7 @@ function operationView(ctx, { row, entities, result, manage, run, close, onSaved
       facility.contract_id ? lazySection('Covenants do contrato', { testid: 'record-obligations', empty: 'Nenhum covenant ou obrigação registrado no contrato desta operação.',
         read: () => ctx.api(`contract-detail?id=${encodeURIComponent(facility.contract_id)}&section=obligations`),
         render: ({ rows }) => (rows.length ? recordRows(currentPeriods(rows).map((p) => [recordLink(ctx, 'covenant', p.id, p.title), tag(...obligationState(p.facts?.status)), `Prazo ${formatDate(p.due_on)}`])) : null) }) : null,
-      row.active && snapshots.length > 1 ? lazySection('Do saldo anterior ao novo', { testid: 'record-reconciliation', empty: 'Esta operação ainda não tem dois saldos que possam ser conferidos com os pagamentos.',
+      (row.active || facility.status === 'matured') && snapshots.length > 1 ? lazySection(row.active ? 'Do saldo anterior ao novo' : 'Do último saldo à quitação', { testid: 'record-reconciliation', empty: row.active ? 'Esta operação ainda não tem dois saldos que possam ser conferidos com os pagamentos.' : null,
         read: () => ctx.api(`balance-reconciliation?${new URLSearchParams({ organization_id: ctx.orgId ?? ctx.organization.id, facility_id: facility.id })}`), render: operationReconciliation }) : null,
       snapshots.length > 1 ? { title: 'Histórico de saldo', body: [list(snapshots.slice(0, SNAPSHOTS_SHOWN).map((item) => [formatDate(item.as_of), item.outstanding_amount === null || item.outstanding_amount === undefined ? `${money(item.used_limit_amount)} de uso` : money(item.outstanding_amount), SOURCES[item.source]])),
         snapshots.length > SNAPSHOTS_SHOWN ? mutedText(`Mais ${plural(snapshots.length - SNAPSHOTS_SHOWN, 'fotografia anterior', 'fotografias anteriores')}.`) : null] } : null,
@@ -103,6 +105,7 @@ function operationView(ctx, { row, entities, result, manage, run, close, onSaved
       manage && ['matured', 'cancelled'].includes(facility.status) ? { title: 'Encerrada por engano?', body: [el('div', { class: 'context-links' }, [button('Reabrir operação', { size: 'sm', variant: 'ghost', onClick: reopen })])] } : null,
       manage && row.active && !stale ? { title: 'Quitada ou terminada?', body: [el('div', { class: 'context-links' }, [button('Encerrar operação', { size: 'sm', variant: 'ghost', onClick: form((m) => m.settleForm(ctx, row)) })])] } : null
     ],
-    actions: stale ? [settle, balance, edit] : [row.review && !row.no_balance ? verify : balance, row.review && !row.no_balance ? balance : verify, edit]
+    // Encerrada não pede saldo nem confirmação: para corrigir, reabre-se antes.
+    actions: ['matured', 'cancelled'].includes(facility.status) ? [edit] : stale ? [settle, balance, edit] : [row.review && !row.no_balance ? verify : balance, row.review && !row.no_balance ? balance : verify, edit]
   };
 }

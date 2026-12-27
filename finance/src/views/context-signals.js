@@ -4,6 +4,7 @@
 // mostra, filtrado pelo objeto aberto — nenhuma agenda ou cálculo paralelo.
 import { el, icon, todayIso, renewalStage, formatDate, relativeDays, textSpan, textStrong } from '../core.js';
 import { tag, loading, mutedText } from '../ui.js';
+import { debtClosed } from '../../../lib/finance/settled-contracts.mjs';
 import { TASK_EDITORS } from './shared/tasks.js';
 import { relationshipSignals, feeSignals, feeWindow, feeReconciliationLines } from '../../../lib/finance/central-signals.mjs';
 
@@ -12,6 +13,7 @@ const HORIZON = 30;
 
 /** Renovação do contrato como sinal (mesma regra do Painel). */
 export function renewalSignal(contract) {
+  if (debtClosed(contract)) return null; // o resumo do contrato já diz que falta encerrá-lo
   const stage = renewalStage(contract);
   if (stage.stage === 'past_notice') return { source: 'contract', rank: 1, due: stage.daysToDeadline, tone: 'danger', kind: 'Renovação', title: `Aviso prévio vencido: ${contract.provider_name || contract.title || 'contrato'}`, detail: `Contrato vence ${relativeDays(contract.ends_on)} (${formatDate(contract.ends_on)}).`, href: `/finance/contracts.html?abrir=contrato#contract-${contract.id}`, cta: 'Abrir contrato' };
   if (stage.stage === 'window' && !stage.noticeKnown) return { source: 'contract', rank: 2, due: stage.daysToEnd, tone: 'warning', kind: 'Renovação', title: `Confirmar aviso prévio: ${contract.provider_name || contract.title || 'contrato'}`, detail: `Aviso prévio não registrado; a data-limite é desconhecida · vence ${formatDate(contract.ends_on)}.`, href: `/finance/contracts.html?abrir=contrato#contract-${contract.id}`, cta: 'Abrir contrato' };

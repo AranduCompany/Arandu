@@ -403,3 +403,33 @@ test('contrato de crédito sem operação na carteira: registrar abre na própri
   await expect(form.getByLabel('Principal contratado')).toHaveValue('900000');
   await expect(form).toContainText(/proposta aceita não p[ôu]de/i);
 });
+
+test('dívida já encerrada: a quitação sem lançamento abre preenchida, e o contrato pede o encerramento em vez de uma operação nova', async ({ page }) => {
+  const day = '2026-12-10', CCB = id(31), closed = { ...BASE[2], contract_id: CCB, status: 'matured' }, state = { payments: [], closed: false, sent: [] };
+  await setup(page, { more: { facilities: [...BASE.slice(0, 2), closed], get contracts() { return state.closed ? [] : [{ id: CCB, title: 'CCB Equipamentos', product: 'credit', status: 'active', ends_on: '2028-01-01' }]; } } });
+  await page.route('**/api/finance/balance-reconciliation?**', (route) => {
+    const data = reconcileBalances({ today: '2026-12-23', facilities: [closed], payments: state.payments, repayments: [], balances: [['2026-11-30', '200000.00'], [day, '0.00']].map(([as_of, outstanding_amount]) => ({ facility_id: OK, as_of, outstanding_amount, recorded_at: `${as_of}T12:00:00Z`, source: 'statement', source_reference: 'Termo' })) });
+    return route.fulfill({ json: { ok: true, ...data, operations: data.operations.map((row) => ({ ...row, movements: pendingMovement(row) ? [pendingMovement(row)] : [], task: null })), tasks_read: true } });
+  });
+  await page.route('**/api/finance/facility-payments', (route) => { const body = route.request().postDataJSON(); state.payments = [{ id: id(98), facility_id: OK, entry_kind: 'payment', currency: 'BRL', verification_status: 'unverified', ...body }]; return route.fulfill({ status: 201, json: { ok: true, id: id(98) } }); });
+  await page.route('**/api/finance/contract-operations?**', (route) => route.fulfill({ json: { ok: true, operations: [closed], candidates: [], draft: null } }));
+  await page.route('**/api/finance/contract-detail?**', (route) => route.fulfill({ json: { ok: true, contract: { id: CCB, title: 'CCB Equipamentos', product: 'credit', status: 'active', ends_on: '2028-01-01' } } }));
+  await page.route('**/api/finance/transition', (route) => { state.sent.push(route.request().postDataJSON()); state.closed = true; return route.fulfill({ json: { ok: true } }); });
+  await page.goto('/finance/data-quality.html');
+  const payoff = settlement(page, 'Equipamentos');
+  await expect(payoff).toContainText('A operação foi encerrada, e o pagamento da quitação não está lançado.');
+  await payoff.getByRole('button', { name: 'Registrar pagamento: Equipamentos' }).click();
+  const form = page.locator('dialog.drawer');
+  await expect(form.getByLabel('Data do pagamento')).toHaveValue(day);
+  await expect(form.getByLabel('Principal')).toHaveValue('200000,00');
+  await form.getByLabel('Referência da fonte').fill('Extrato de dezembro');
+  await form.getByLabel('Comprovante').fill('Termo 12');
+  await form.getByRole('button', { name: /^Registrar|^Salvar|^Gravar/ }).click();
+  await expect(payoff).toHaveCount(0);
+  const contract = page.locator('li').filter({ hasText: 'CCB Equipamentos' });
+  await expect(contract.getByRole('button', { name: /^Registrar operação/ })).toHaveCount(0);
+  await contract.getByRole('button', { name: /^Encerrar contrato/ }).click();
+  await page.getByRole('dialog', { name: 'Encerrar contrato' }).getByRole('button', { name: 'Encerrar contrato' }).click();
+  await expect(contract).toHaveCount(0);
+  expect(state.sent).toEqual([expect.objectContaining({ kind: 'contract', id: CCB, from: 'active' })]);
+});

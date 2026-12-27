@@ -354,6 +354,13 @@ A Central, a Carteira, o relatório e o agente dizem o que o registro mostra e p
 nada é encerrado sozinho nem chamado de atraso. Saldo registrado do início da substituta em diante encerra o aviso da troca. Com várias
 operações no mesmo contrato, o texto diz que é preciso conferir qual saiu. Se a leitura falhar, a tela diz que não verificou.
 
+Depois da quitação, a operação sai do saldo, do calendário e dos cenários, e o registro diz o que ainda falta. O pagamento da quitação só é
+cobrado quando o último saldo é zero, foi registrado há menos de um ano e o principal lançado não chega ao saldo anterior (`missingPayoff`):
+a data e o principal sugeridos saem desses dois saldos, e juros e encargos ficam em branco. Contrato de crédito vigente com operação encerrada
+e nenhuma ativa ou prevista pede o encerramento no lugar da renovação ou de uma operação nova (`lib/finance/settled-contracts.mjs`); operação
+cancelada não conta como dívida quitada. Encerrar a operação abre o painel dela com esses passos. A pessoa registra o pagamento e encerra o
+contrato; nada é lançado nem encerrado sozinho.
+
 Registro no nível do grupo é o que não tem uma empresa específica. Cláusulas, garantias e contratos do grupo entram nos prazos do calendário
 de cada empresa, marcados (`entityOrGroup`); solicitações, tarefas e aprovações seguem o filtro. Dívida do grupo não entra na conta de nenhuma:
 Central, Twin, calendário, Instituições, Carteira, plano de caixa e relatório executivo dizem quanto ficou fora, por moeda, com o caminho

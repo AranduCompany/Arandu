@@ -2,6 +2,7 @@
 // andamento ou cria um rascunho com a demanda do contrato (servidor decide).
 // Convites, propostas e decisões anteriores nunca são copiados.
 import { button, confirmDialog, toast, toastError } from '../../ui.js';
+import { CLOSE_CONTRACT, debtClosed } from '../../../../lib/finance/settled-contracts.mjs';
 
 export const renewalSourceable = (contract) => ['credit', 'acquiring'].includes(contract.product) && ['active', 'renewing'].includes(contract.status);
 
@@ -20,4 +21,12 @@ export function renewalButton(ctx, contract, { variant = 'secondary', short = fa
       location.assign(ctx.href(`/finance/rfq.html?id=${encodeURIComponent(result.id)}&contrato=${encodeURIComponent(contract.id)}`));
     } catch (error) { toastError(error); target.disabled = false; }
   } });
+}
+
+/** O passo que cabe ao contrato: com a dívida já encerrada, encerrar; senão, a concorrência de renovação. */
+export function contractStepButton(ctx, contract, { variant = 'secondary', short = false, onClosed = undefined } = {}) {
+  if (!debtClosed(contract)) return renewalButton(ctx, contract, { variant, short });
+  if (!ctx.can('create_rfq') || (__ARANDU_DEMO__ && ctx.mode === 'demo')) return null;
+  return button(CLOSE_CONTRACT, { variant, size: 'sm', attrs: { 'aria-label': `${CLOSE_CONTRACT}: ${contract.title || contract.provider_name || 'contrato'}` },
+    onClick: () => import('./close-contract.js').then((m) => m.closeContract(ctx, contract, onClosed ? { onClosed } : {})).catch(toastError) });
 }

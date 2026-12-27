@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
+import { contractInformationQuality } from '../../lib/finance/contract-operational.mjs';
 
 // Contract & Renewal Center v2 na interface publicada. A sessão é simulada
 // por `page.route`; imutabilidade, versões, escopo e marcos idempotentes são
@@ -1843,4 +1844,25 @@ test('contrato que nasceu de uma decisão: as condições aceitas preenchem a ve
   await expect(principal).toHaveValue(/4.?200.?000/);
   expect(calls.some((call) => call.path === 'contract-terms')).toBe(false);
   await noHorizontalOverflow(page);
+});
+
+test('contrato cuja dívida já saiu da carteira: lista, painel e Painel pedem o encerramento, não a renovação', async ({ page }, info) => {
+  const settled = { ...CONTRACT_ROW, ends_on: '2027-02-10', review_from: '2026-11-12', debt_closed: [{ facility_id: '00000000-0000-4000-8000-0000000000f1', operation: 'Giro quitado' }] };
+  await page.clock.setFixedTime(new Date('2026-12-20T15:00:00Z'));
+  await mockSession(page, { contracts: [settled], detail: { ...DETAIL, contract: settled, next_actions: contractInformationQuality(settled, { today: '2026-12-20', documents: [] }).signals } });
+  await page.goto('/finance/dashboard.html');
+  const main = page.locator('main');
+  await expect(main).toContainText('Encerrar contrato: Banco Carteira');
+  await expect(main).toContainText('dívida já encerrada');
+  await expect(main.getByRole('button', { name: /renegociação/i })).toHaveCount(0);
+  await page.goto('/finance/contracts.html');
+  await expect(main).toContainText('Dívida já encerrada');
+  await expect(main.getByRole('button', { name: /^Encerrar contrato/ }).first()).toBeVisible();
+  await noHorizontalOverflow(page);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/contrato-sem-divida-${info.project.name}.png` });
+  await page.goto(`/finance/contracts.html?abrir=contrato#contract-${CONTRACT}`);
+  const panel = page.getByRole('dialog').first();
+  await expect(panel).toContainText('A dívida deste contrato já foi encerrada na carteira (Giro quitado)');
+  await expect(panel.getByRole('button', { name: 'Encerrar contrato' }).first()).toBeVisible();
+  await expect(panel.getByRole('button', { name: /renegociação|renovação/i })).toHaveCount(0);
 });

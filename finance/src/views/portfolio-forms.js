@@ -6,6 +6,9 @@ import { INDEXERS, AMORTIZATION, CONTRACT_CATEGORIES } from '../../../lib/financ
 import { entityTree } from '../../../lib/finance/entities.mjs';
 import { entityName } from './entities.js';
 import { SOURCES, indexerLabel } from './portfolio-shared.js';
+import { missingPayoff } from '../../../lib/finance/balance-reconciliation.mjs';
+import { recordRef } from '../../../lib/finance/record-links.mjs';
+import { readSettlement } from './shared/settlement.js';
 
 // Quem veio da Central para completar um dado volta a ela com um toque depois de gravar.
 let resolving = null;
@@ -254,9 +257,9 @@ export function balanceForm(ctx, facility) {
 
 /**
  * Quitação ou fim de uma operação: a última fotografia com saldo zero, na data informada, e a operação sai das ativas. O que já
- * foi registrado fica no histórico. Nada é pago por aqui.
+ * foi registrado fica no histórico. Nada é pago por aqui. Depois, o painel da operação diz o que ainda falta (`follow`).
  */
-export function settleForm(ctx, { facility, last = null, leftover = null }) {
+export function settleForm(ctx, { facility, last = null, leftover = null }, { follow = true } = {}) {
   // Vencida ou substituída: a data vem do vencimento ou do início da substituta, dita como sugestão. Antes do último saldo não vale.
   const suggested = leftover && !(last?.as_of > leftover.since) ? leftover.since : null;
   const on = el('input', { type: 'date', name: 'settled_on', required: true, max: todayIso(), value: suggested ?? todayIso() });
@@ -266,7 +269,7 @@ export function settleForm(ctx, { facility, last = null, leftover = null }) {
   const form = el('form', { class: 'field-grid', id: 'settle-form', novalidate: true }, [
     field({ label: 'Data da quitação', control: on, required: true, hint: [suggested ? `Sugerida pela data em que ${leftover.reason === 'replaced' ? 'a substituta começou' : 'ela venceu'}. Confira no comprovante.` : null, last?.as_of ? `A partir do último saldo registrado, em ${formatDate(last.as_of)}.` : null].filter(Boolean).join(' ') || null }), field({ label: 'Origem', control: source }),
     field({ label: 'Referência', control: reference, required: true }),
-    el('p', { class: 'muted small span-2', text: 'Registra saldo zero nesta data e tira a operação das ativas: ela sai do saldo, do calendário e dos cenários. O histórico fica. O pagamento da quitação é registrado à parte, em Pagamentos da operação.' })]);
+    el('p', { class: 'muted small span-2', text: 'Registra saldo zero nesta data e tira a operação das ativas: ela sai do saldo, do calendário e dos cenários. O histórico fica. O pagamento da quitação é lançado no passo seguinte.' })]);
   let zeroed = null;
   return submitDrawer({ title: `Encerrar ${facility.name}`, form, label: 'Encerrar operação', onSubmit: async () => {
     if (!on.value || on.value > todayIso() || (on.min && on.value < on.min)) { toast('Informe a data da quitação, até hoje e não antes do último saldo.', 'error'); return false; }
@@ -281,13 +284,16 @@ export function settleForm(ctx, { facility, last = null, leftover = null }) {
     }
     saved(ctx, 'Operação encerrada.', facility.id);
     ctx.reload();
+    if (follow && (facility.contract_id || Number(last?.outstanding_amount) > 0)) import('./record-panel.js').then((m) => m.openRecord(ctx, recordRef('operacao', facility.id))).catch(toastError);
     return true;
   } });
 }
 
-/** Pagamento de uma operação já escolhida, aberto pelo endereço (`?acao=registrar-pagamento`). */
-export const registerPayment = (ctx, facility) => import('./portfolio-payments.js').then((m) => m.paymentForm(ctx, { operations: [{ facility_id: facility.id, operation: facility.name, currency: facility.currency }],
-  onSaved: () => { resolving = null; ctx.reload(); } }));
+/** Pagamento de uma operação já escolhida, aberto pelo endereço (`?acao=registrar-pagamento`). Na encerrada, é o da quitação. */
+export const registerPayment = async (ctx, facility) => {
+  const [m, payoff] = await Promise.all([import('./portfolio-payments.js'), facility.status === 'matured' ? readSettlement(ctx, facility).then(missingPayoff).catch(() => null) : null]);
+  return m.paymentForm(ctx, { operations: [{ facility_id: facility.id, operation: facility.name, currency: facility.currency }], payoff, onSaved: () => { resolving = null; ctx.reload(); } });
+};
 
 /** Cronograma de uma operação: parte da versão gravada e pode ser preenchido pelas condições do contrato. */
 export const scheduleForm = (ctx, entities, facilities, facility) => import('./schedule-form.js').then((m) => m.openScheduleForm(ctx, facility, { drawerFor: submitDrawer,
