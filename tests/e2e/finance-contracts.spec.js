@@ -1859,6 +1859,53 @@ test('contrato que nasceu de uma decisão: as condições aceitas preenchem a ve
   await noHorizontalOverflow(page);
 });
 
+test('contrato com substituto já assinado: Painel, lista, plano e ficha param de pedir renovação e levam ao contrato novo', async ({ page }, info) => {
+  const NEW = '00000000-0000-4000-8000-0000000000c9', TEXT = 'Um novo contrato com Banco Novo, da solicitação criada a partir deste, começa em 09/02/2027. Quando a dívida deste contrato for quitada, encerre-o.';
+  const old = { ...CONTRACT_ROW, status: 'renewing', ends_on: '2027-02-10', review_from: '2026-11-12', renewal_notice_days: 90, auto_renew: false, replaced_by: [{ contract_id: NEW, title: 'Empréstimo novo', provider_name: 'Banco Novo', starts_on: '2027-02-09' }] };
+  const tasks = [{ id: '00000000-0000-4000-8000-0000000000e7', title: 'Revisar renovação de contrato', status: 'open', due_on: '2026-12-18', related_type: 'contract', related_id: CONTRACT, assignee_id: 'u1', source: { kind: 'renewal', id: CONTRACT } }];
+  const serve = (row) => mockSession(page, { contracts: [row], tasks, detail: { ...DETAIL, contract: row, information_quality: contractInformationQuality(row, { today: '2026-12-20', documents: [] }), next_actions: contractInformationQuality(row, { today: '2026-12-20', documents: [] }).signals } });
+  await page.clock.setFixedTime(new Date('2026-12-20T15:00:00Z'));
+  await serve(old);
+  const main = page.locator('main');
+  await page.goto('/finance/dashboard.html');
+  await expect(main).toContainText('substituto já contratado');
+  // Até o novo começar não há o que fazer: nada entra em "Precisa de você".
+  await expect(main).not.toContainText(/Aviso prévio vencido|Negocie ou prepare/);
+  await page.goto('/finance/contracts.html');
+  await expect(main).toContainText(TEXT);
+  await expect(main.getByRole('link', { name: 'Ver o novo contrato' }).first()).toHaveAttribute('href', new RegExp(`#contract-${NEW}$`));
+  await expect(main.getByRole('button', { name: /Abrir concorrência|Iniciar nova concorrência/ })).toHaveCount(0);
+  await noHorizontalOverflow(page);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/contrato-substituido-${info.project.name}.png` });
+  const row = { ...old, notice_on: '2026-11-12', days_to_end: 52, urgency: 'renewing', owner_status: 'assigned', unassigned: false, tasks: [], milestones: [], renewal_rfqs: [], history: {}, actions: { can_start_renewal: true } };
+  await page.route('**/api/finance/renewal-operations**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, rows: [row], page: { limit: 25, has_more: false, next_cursor: null }, coverage: { total: 1, complete: true, enrichment: {} } }) }));
+  await page.goto('/finance/contracts.html?plano=renovacoes');
+  await expect(page.locator('#plano-renovacoes .renewal-row')).toContainText('Substituto contratado');
+  await expect(page.locator('#plano-renovacoes .renewal-row')).toContainText(TEXT);
+  await expect(page.locator('#plano-renovacoes').getByRole('button', { name: /concorrência|tarefa de preparação/ })).toHaveCount(0);
+  await page.goto(`/finance/contracts.html?abrir=contrato#contract-${CONTRACT}`);
+  const panel = page.getByRole('dialog').first();
+  await expect(panel).toContainText(TEXT);
+  await expect(panel.getByRole('link', { name: 'Ver o novo contrato' }).first()).toBeVisible();
+  await page.goto('/finance/tasks.html');
+  const task = page.locator('.task-item', { hasText: 'Revisar renovação de contrato' });
+  await expect(task).toContainText('novo contrato já assinado com Banco Novo');
+  await expect(task).not.toContainText('aviso prévio até');
+  await expect(task.getByRole('link', { name: /^Ver o contrato/ })).toBeVisible();
+  await expect(task.getByRole('link', { name: /Decidir a renovação/ })).toHaveCount(0);
+  // Novo que só começa depois do fim deste deixa dias sem contrato: entra no Painel sem ser dado como caso de encerrar.
+  await serve({ ...old, replaced_by: [{ ...old.replaced_by[0], starts_on: '2027-02-20' }] });
+  await page.goto('/finance/dashboard.html');
+  await expect(main).toContainText('Substituto contratado: Banco Carteira');
+  await expect(main).toContainText('começa em 20/02/2027, depois do fim deste, em 10/02/2027');
+  await expect(main).not.toContainText('Encerrar contrato substituído');
+  // Quem renova sozinho continua pedindo alguém: o prazo passou e o contrato antigo segue valendo.
+  await serve({ ...old, auto_renew: true });
+  await page.goto('/finance/dashboard.html');
+  await expect(main).toContainText('Aviso prévio vencido: Banco Carteira');
+  await expect(main).toContainText('este contrato renova sozinho: confirme com Banco Carteira como ele termina');
+});
+
 test('contrato cuja dívida já saiu da carteira: lista, painel e Painel pedem o encerramento, não a renovação', async ({ page }, info) => {
   const settled = { ...CONTRACT_ROW, ends_on: '2027-02-10', review_from: '2026-11-12', debt_closed: [{ facility_id: '00000000-0000-4000-8000-0000000000f1', operation: 'Giro quitado' }] };
   await page.clock.setFixedTime(new Date('2026-12-20T15:00:00Z'));

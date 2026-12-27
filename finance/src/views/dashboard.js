@@ -4,6 +4,7 @@
 import { linkAttrs, attrsForHref } from '../../../lib/finance/record-links.mjs';
 import { resolvesElsewhere, taskOwnerId, taskSource } from '../../../lib/finance/task-source.mjs';
 import { CLOSE_CONTRACT, debtClosed, debtClosedText } from '../../../lib/finance/settled-contracts.mjs';
+import { replacedStep } from '../../../lib/finance/contract-successor.mjs';
 import { greeting, el, icon, todayIso, daysUntil, relativeDays, plural, formatDate, formatDateTime, productLabel, demandHeadline, RFQ_STATUS, timeAgo, money, renewalStage, textSpan, textStrong } from '../core.js';
 import { card, disclosureHead, pill, linkButton, emptyState, person, progress, button, tabs, toast, mutedText } from '../ui.js';
 import { memberName } from './shared/people.js';
@@ -93,6 +94,15 @@ export function actionItems(ctx, approvals) {
           detail: debtClosedText(contract.debt_closed), cta: CLOSE_CONTRACT, renews: contract.id, href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${contract.id}`) });
         continue;
       }
+      // Assinado o substituto, não há renovação a decidir: só entra o que ainda cabe a alguém agora.
+      const swap = replacedStep(contract, todayIso());
+      if (swap) {
+        const href = ctx.href(`/finance/contracts.html?abrir=contrato#contract-${contract.id}`), due = swap.kind === 'notice' ? stage.daysToDeadline : stage.daysToEnd ?? null;
+        const started = swap.kind === 'close' && Boolean(swap.next.starts_on) && swap.next.starts_on <= todayIso();
+        if (swap.tone !== 'info' || started) items.push({ rank: swap.tone === 'danger' || (due !== null && due <= 7) ? 1 : 2, due, tone: swap.tone === 'danger' ? 'danger' : 'warning', icon: 'alert', kind: 'Contrato',
+          title: `${started ? 'Encerrar contrato substituído' : swap.label}: ${contract.provider_name}`, detail: swap.text, cta: 'Ver', renews: contract.id, href, secondary: { label: 'Ver o novo contrato', href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${swap.next.contract_id}`) } });
+        continue;
+      }
       const live = ['active', 'renewing'].includes(contract.status);
       const gaps = live ? contractGaps(contract) : [];
       // Sem aviso prévio registrado a data-limite é desconhecida: renewalStage
@@ -147,7 +157,7 @@ export function actionItems(ctx, approvals) {
     const about = contract ? `${contract.provider_name || 'Contrato'} · ${productLabel(contract.product, { short: true })} · ` : '';
     // Tarefa sem responsável aparece para a equipe, mas não como se fosse de quem lê.
     const owner = holder ? 'Com você · ' : 'Sem responsável · ';
-    const source = taskSource(task, ctx.viewer?.role);
+    const source = taskSource(task, ctx.viewer?.role, contract);
     if (days !== null && days <= 2) items.push({ rank: days < 0 ? 1 : 3, due: days, taskId: task.id, canComplete: worksTasks, resolvesElsewhere: resolvesElsewhere(task), unassigned: !holder, tone: days < 0 ? 'danger' : 'neutral', icon: 'tasks', kind: 'Tarefa', title: task.title,
       detail: `${owner}${about}${days < 0 ? `Vencida ${relativeDays(task.due_on)}` : `Prazo ${relativeDays(task.due_on)}`}`, cta: source?.label || 'Ver', href: ctx.href(source?.href || `/finance/tasks.html#task-${task.id}`) });
   }
@@ -442,12 +452,12 @@ export async function dashboard(ctx) {
   const contractList = el('ul', { class: 'mini-list', role: 'list' }, upcoming.map((contract) => {
     const days = daysUntil(contract.ends_on);
     const stage = renewalStage(contract);
-    const closed = debtClosed(contract), inWindow = closed || ['window', 'past_notice'].includes(stage.stage);
+    const closed = debtClosed(contract), swap = replacedStep(contract, todayIso()), inWindow = closed || (swap ? swap.tone !== 'info' : ['window', 'past_notice'].includes(stage.stage));
     return el('li', { class: 'mini-row' }, [
       el('span', { class: `mini-icon ${inWindow ? 'tone-warning' : 'tone-neutral'}` }, icon(inWindow ? 'repeat' : 'calendar', { size: 14 })),
       el('div', { class: 'mini-main' }, [
         el('a', { class: 'mini-title stretched', ...linkAttrs(ctx, `/finance/contracts.html?abrir=contrato#contract-${contract.id}`), text: contract.provider_name }),
-        el('span', { class: 'mini-meta', text: `${productLabel(contract.product, { short: true })} · ${closed ? 'dívida já encerrada' : stage.stage === 'past_notice' ? 'aviso prévio vencido' : inWindow ? `decidir até ${formatDate(stage.deadline, { withYear: 'auto' })}` : `janela abre ${formatDate(stage.opensAt, { withYear: 'auto' })}`}` })
+        el('span', { class: 'mini-meta', text: `${productLabel(contract.product, { short: true })} · ${closed ? 'dívida já encerrada' : swap ? 'substituto já contratado' : stage.stage === 'past_notice' ? 'aviso prévio vencido' : inWindow ? `decidir até ${formatDate(stage.deadline, { withYear: 'auto' })}` : `janela abre ${formatDate(stage.opensAt, { withYear: 'auto' })}`}` })
       ]),
       // Mesma conta e mesmo texto da página Contratos ("vence em N dias"): um
       // número solto ao lado de "decidir até" lia como prazo da decisão.
@@ -468,7 +478,7 @@ export async function dashboard(ctx) {
   const canEdit = TASK_EDITORS.includes(ctx.viewer?.role);
   for (const task of tasks) {
     const days = daysUntil(task.due_on);
-    const source = taskSource(task, ctx.viewer?.role);
+    const source = taskSource(task, ctx.viewer?.role, (data.contracts || []).find((row) => row.id === task.related_id));
     const check = canEdit && !resolvesElsewhere(task) ? el('input', { type: 'checkbox', 'aria-label': `Concluir: ${task.title}` }) : null;
     check?.addEventListener('change', async () => {
       check.disabled = true;

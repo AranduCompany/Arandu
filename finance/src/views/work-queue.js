@@ -11,6 +11,7 @@ import { el, formatDate, relativeDays, productLabel, timeAgo, textSpan, textStro
 import { button, mutedText, tag, toast } from '../ui.js';
 import { memberName } from './shared/people.js';
 import { taskOwnerId, taskSource } from '../../../lib/finance/task-source.mjs';
+import { renewalOver } from '../../../lib/finance/settled-contracts.mjs';
 import { sequence, operationalError, pagerFooter, sectionError, queryString } from './shared/operational.js';
 
 export const WORK_SECTIONS = [
@@ -102,7 +103,7 @@ export function workQueue(ctx) {
 
   function rowNode(key, row) {
     const href = ctx.href(workHref(key, row));
-    let title, sub, tags = [], actions = [];
+    let title, sub, tags = [], actions = [], reason = workReason(key, row);
     if (key === 'tasks') {
       title = row.title || 'Tarefa';
       sub = `${taskOwnerId(row) ? `Responsável: ${memberName(ctx.members, taskOwnerId(row))}` : 'Sem responsável'}${row.due_on ? ` · prazo ${formatDate(row.due_on)} (${relativeDays(row.due_on)})` : ''}`;
@@ -120,14 +121,15 @@ export function workQueue(ctx) {
       const c = contracts.get(row.id);
       title = `${c?.provider_name || 'Instituição'} · ${row.title || productLabel(row.product, { short: true })}`;
       sub = `${row.notice_on ? `Aviso prévio ${formatDate(row.notice_on)} (${relativeDays(row.notice_on)})` : 'Aviso prévio não cadastrado'} · fim ${row.ends_on ? formatDate(row.ends_on) : 'não cadastrado'} · ${row.owner_status === 'assigned' ? `responsável ${memberName(ctx.members, row.owner_id)}` : row.owner_status === 'member_unavailable' ? 'responsável sem acesso à organização' : 'sem responsável'}`;
-      const [label, tone] = URGENCY[row.urgency] || ['Situação não informada', 'neutral'];
+      const over = renewalOver(c), [label, tone] = over && row.urgency !== 'expired' ? [c.replaced_by?.length ? 'Substituto contratado' : 'Dívida já encerrada', 'neutral'] : URGENCY[row.urgency] || ['Situação não informada', 'neutral'];
+      if (over) reason = over;
       tags.push(tag(label, tone));
       if (row.renewal_rfqs?.length) tags.push(tag(`${plural(row.renewal_rfqs.length, 'concorrência', 'concorrências')} de renovação`, 'neutral'));
     }
     return el('li', { class: 'work-row', dataset: { id: row.id, section: key } }, [
       el('div', { class: 'work-main' }, [el('a', { class: 'work-title', href, text: title }), el('span', { class: 'row-sub', text: sub }),
-        el('span', { class: 'work-reason small' }, [textStrong('Por quê: '), textSpan(workReason(key, row))])]),
-      el('div', { class: 'work-side' }, [...tags, ...actions, el('a', { class: 'btn btn-ghost btn-sm', href, text: key === 'approvals' ? 'Abrir pedido' : (key === 'tasks' && taskSource(row, ctx.viewer?.role)?.label) || 'Abrir' })])
+        el('span', { class: 'work-reason small' }, [textStrong('Por quê: '), textSpan(reason)])]),
+      el('div', { class: 'work-side' }, [...tags, ...actions, el('a', { class: 'btn btn-ghost btn-sm', href, text: key === 'approvals' ? 'Abrir pedido' : (key === 'tasks' && taskSource(row, ctx.viewer?.role, contracts.get(row.related_id))?.label) || 'Abrir' })])
     ]);
   }
 
