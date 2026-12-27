@@ -13,7 +13,7 @@ async function monitorQuery(search, units = []) {
   globalThis.fetch = async (url) => {
     const u = new URL(url);
     if (u.pathname.endsWith('/fin_organizations')) return new Response(JSON.stringify([{ id: ORG, kind: 'BUYER' }]));
-    if (u.pathname.endsWith('/fin_legal_entities') && u.searchParams.get('parent_id') === `eq.${ENTITY}` && u.searchParams.get('organization_id') === `eq.${ORG}`) return new Response(JSON.stringify(units.map((id) => ({ id }))));
+    if (u.pathname.endsWith('/fin_legal_entities') && u.searchParams.get('organization_id') === `eq.${ORG}`) return new Response(JSON.stringify([{ id: ENTITY, legal_name: 'Empresa', parent_id: null }, ...units.map((id) => ({ id, legal_name: 'Filial', parent_id: ENTITY }))]), { headers: { 'Content-Range': `*/${units.length + 1}` } });
     if (u.pathname.endsWith('/fin_obligation_monitor')) seen = u.searchParams;
     return new Response('[]', { headers: { 'Content-Range': '*/0' } });
   };
@@ -34,6 +34,8 @@ test('no acompanhamento por cláusula, o recorte de uma empresa traz também as 
 test('cláusula registrada numa unidade da empresa entra no recorte dela; a lista técnica continua exata', async () => {
   const UNIT = '00000000-0000-4000-8000-0000000000e2';
   assert.equal((await monitorQuery(`format=board&legal_entity_id=${ENTITY}`, [UNIT])).get('or'), `(legal_entity_id.in.(${ENTITY},${UNIT}),legal_entity_id.is.null)`);
+  // Na unidade, a cláusula da empresa dela também vale: a filial é a mesma pessoa jurídica.
+  assert.equal((await monitorQuery(`format=board&legal_entity_id=${UNIT}`, [UNIT])).get('or'), `(legal_entity_id.in.(${UNIT},${ENTITY}),legal_entity_id.is.null)`);
   const list = await monitorQuery(`legal_entity_id=${ENTITY}`, [UNIT]);
   assert.deepEqual([list.get('or'), list.get('legal_entity_id')], [null, `eq.${ENTITY}`]);
 });

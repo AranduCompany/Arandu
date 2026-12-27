@@ -1616,7 +1616,8 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 .cpx-share .share-bar{grid-row:auto;margin-top:4px}
 .cpx-label{font-size:var(--fs-xs);color:var(--text-muted)}
 .cpx-note{margin:0;font-size:var(--fs-sm)}
-.cpx-empty{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s3)}
+.cpx-empty,.cpx-linked{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s3)}
+.cpx-linked{padding:var(--s3) 0;border-bottom:1px solid var(--border)}
 @media (max-width:640px){.cpx-card>.card-head{display:grid}.cpx-card .card-actions{margin:0}.cpx-card .card-actions select{width:100%;max-width:none}.rel-filters select,.crm-org-body .toolbar select{flex:1 1 calc(50% - var(--s2));width:auto}}
 @media (max-width:980px){.cpx-row{grid-template-columns:repeat(2,minmax(0,1fr))}.cpx-name,.cpx-share{grid-column:1/-1}}
 .comparison-slot:has(>.loading-state){min-height:70vh}

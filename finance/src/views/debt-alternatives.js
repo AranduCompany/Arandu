@@ -218,7 +218,7 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
   }
 
   function startOver() {
-    memory.forget(); covenant.fill(null); covenant.load(list.covenants, { past: scope().asOf < todayIso() });
+    memory.forget(); covenant.fill(null); covenant.load(list.covenants, { past: scope().asOf < todayIso(), units: list.unit_covenants > 0 });
     note = null; setForm(chosen().indexer, {}); paintOperation();
   }
   /** Outra empresa: o formulário começa com o rascunho dela, ou vazio. `asked`: a operação que outra tela mandou abrir; as condições
@@ -259,7 +259,7 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
       if (mine !== reading) return;
       list = answer;
       const resumed = changeOwner(s.entity, answer.operations, wanted);
-      covenant.load(answer.covenants, { past: s.asOf < todayIso() });
+      covenant.load(answer.covenants, { past: s.asOf < todayIso(), units: answer.unit_covenants > 0 });
       if (!answer.operations.length) {
         listSlot.replaceChildren(emptyState({ title: 'Nenhuma operação em CDI, IPCA ou prefixada nesta entidade', iconName: 'layers', compact: true,
           text: answer.other_indexers ? `${answer.other_indexers === 1 ? 'A única operação ativa usa' : `As ${answer.other_indexers} operações ativas usam`} outro indexador ou outra moeda. Para comparar condições que você informar, use “Condições de crédito” em Vários fatores.`

@@ -22,7 +22,7 @@ function board({ entity = null, read = true, pontal = '2027-01-15' } = {}) {
     guarantees: [{ id: id(41), facility_id: GIRO, currency: 'BRL', committed_amount: '2400000.00' }], covenants: [] });
 }
 
-async function setup(page, { read = true, fail = false, usd = false, own = [], entity = null, pontal } = {}) {
+async function setup(page, { read = true, fail = false, usd = false, own = [], entity = null, pontal, unit = false } = {}) {
   const calls = [], state = { fail };
   const terms = (offered_amount, more = {}) => ({ index: 'pre', offered_amount, interest_rate_month: 1.4, term_months: 24, ...more });
   const rfq = { id: RFQ, title: 'Nova linha', product: 'credit', status: 'comparing', revision: 1, demand: { amount: 5000000, purpose: 'capital_de_giro', term_months: 24 }, owner_id: 'u1', created_at: '2026-12-01T10:00:00Z', invites: [], ...(entity ? { legal_entity_id: entity } : {}),
@@ -35,7 +35,7 @@ async function setup(page, { read = true, fail = false, usd = false, own = [], e
     if (path === 'organizations') return json({ rows: [{ id: ORG, kind: 'BUYER', legal_name: 'Grupo Vitta' }] });
     if (path === 'overview') return json(overview);
     if (path === 'members') return json({ rows: [{ user_id: 'u1', role: 'finance_manager', display_name: 'Paula Nogueira' }], viewer_id: 'u1' });
-    if (path === 'entities') return json({ rows: [{ id: MATRIZ, legal_name: 'Matriz', status: 'active' }, { id: FILIAL, legal_name: 'Filial', status: 'active' }], scope: 'group', can_admin: false });
+    if (path === 'entities') return json({ rows: [{ id: MATRIZ, legal_name: 'Matriz', status: 'active' }, { id: FILIAL, legal_name: 'Filial', status: 'active', ...(unit ? { kind: 'business_unit', parent_id: MATRIZ } : {}) }], scope: 'group', can_admin: false });
     if (path === 'rfqs') return json({ rows: [rfq], next: null });
     if (path === 'comparison') return json({ comparison: buildComparison(rfq.product, rfq.proposals, rfq.demand, { revision: 1 }) });
     if (path === 'counterparties') return state.fail ? json({ error: 'Fonte indisponível' }, 502) : json(board({ entity: url.searchParams.get('legal_entity_id'), read, pontal }));
@@ -79,10 +79,10 @@ test('entidade: a leitura leva o recorte e a participação é refeita dentro de
 
 test('covenants da instituição dizem quantos são do nível do grupo e das unidades da empresa escolhida', async ({ page }) => {
   await setup(page);
-  let covenants = { total: 3, act: 0, outside: 0, group_level: 1, unit_level: 1 };
+  let covenants = { total: 3, act: 0, outside: 0, group_level: 1, unit_level: 1 }, holder = ATLAS;
   await page.route('**/api/finance/counterparties**', (route) => {
     const data = board({ entity: new URL(route.request().url()).searchParams.get('legal_entity_id') });
-    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, ...data, relations: data.relations.map((row) => (row.provider_id === ATLAS ? { ...row, covenants } : row)) }) });
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, ...data, relations: data.relations.map((row) => (row.provider_id === holder ? { ...row, covenants } : row)) }) });
   });
   await page.goto('/finance/providers.html');
   const card = page.locator('#counterparty-exposure'), atlas = card.getByTestId('counterparty').filter({ hasText: 'Atlas Bank' });
@@ -94,6 +94,12 @@ test('covenants da instituição dizem quantos são do nível do grupo e das uni
   await page.reload();
   await card.getByLabel('Entidade da dívida').selectOption(MATRIZ);
   await expect(atlas).toContainText('1 covenant pede ação (das unidades)');
+  // Com uma unidade em foco, a cláusula da empresa dela também é contada e nomeada.
+  covenants = { total: 2, act: 0, outside: 0, group_level: 0, unit_level: 0, company_level: 1 };
+  holder = BOREAL;
+  await card.getByLabel('Entidade da dívida').selectOption(FILIAL);
+  await expect(card.getByTestId('counterparty')).toHaveCount(1);
+  await expect(card.getByTestId('counterparty').filter({ hasText: 'Banco Boreal' })).toContainText('2 covenants acompanhados (1 da empresa desta unidade)');
 });
 
 test('entidade: dívida no nível do grupo é dita, inclusive quando a empresa não tem operação', async ({ page }) => {
@@ -111,6 +117,45 @@ test('entidade: dívida no nível do grupo é dita, inclusive quando a empresa n
     await expect(note).toContainText('2 operações no nível do grupo, sem uma empresa específica, ficam fora desta leitura: 2 sem saldo registrado.');
   }
   await expect(card).toContainText('Esta entidade não tem operação de dívida ativa.');
+});
+
+test('instituição sem dívida na entidade, mas com covenant, continua no cartão, com o caminho para as cláusulas', async ({ page }, info) => {
+  await setup(page, { unit: true });
+  const none = { total: 0, act: 0, outside: 0, group_level: 0, unit_level: 0, company_level: 0 };
+  let empty = false, read = { contracts: true, guarantees: true, covenants: true };
+  await page.route('**/api/finance/counterparties**', (route) => {
+    const entity = new URL(route.request().url()).searchParams.get('legal_entity_id'), data = board({ entity });
+    const linked = [{ provider_id: ATLAS, debt: [], contracts: { live: 0 }, guarantees: [], covenants: read.covenants ? { ...none, total: 4, act: 2, outside: 1, group_level: 4 } : null },
+      { provider_id: NOVO, debt: [], contracts: { live: 1 }, guarantees: [], covenants: read.covenants ? none : null }];
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, ...data, read, by_currency: empty ? [] : data.by_currency, relations: entity ? [...(empty ? [] : data.relations), ...linked] : data.relations }) });
+  });
+  await page.goto(`/finance/providers.html?entidade=${FILIAL}`);
+  const card = page.locator('#counterparty-exposure'), linked = card.getByTestId('linked-without-debt');
+  await card.getByLabel('Entidade da dívida').selectOption(FILIAL);
+  await expect(linked.getByRole('heading')).toHaveText('Sem dívida ativa nesta entidade, com vínculo que pesa nela');
+  // Só contrato vigente, sem covenant nem garantia, não pesa na dívida: fica fora da lista.
+  await expect(linked.getByRole('listitem')).toHaveCount(1);
+  await expect(linked.getByRole('listitem')).toContainText('2 covenants pedem ação (do nível do grupo)');
+  await expect(linked.getByRole('link', { name: 'Atlas Bank', exact: true })).toHaveAttribute('data-record', `instituicao:${ATLAS}`);
+  await expect(linked.getByRole('link', { name: 'Ver covenants com Atlas Bank' })).toHaveAttribute('href', `/finance/covenants.html?provider_id=${ATLAS}&legal_entity_id=${FILIAL}`);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  if (process.env.SHOTS) await card.screenshot({ path: `${process.env.SHOTS}/vinculo-sem-divida-${info.project.name}.png` });
+  // Sem dívida nenhuma na entidade, o vínculo também aparece; e covenant não lido não vira "sem covenant".
+  empty = true;
+  await page.reload();
+  await card.getByLabel('Entidade da dívida').selectOption(FILIAL);
+  await expect(card).toContainText('Esta entidade não tem operação de dívida ativa.');
+  await expect(linked.getByRole('listitem')).toHaveCount(1);
+  read = { ...read, covenants: false };
+  await page.reload();
+  await card.getByLabel('Entidade da dívida').selectOption(FILIAL);
+  await expect(card).toContainText('Covenants não puderam ser lidos agora.');
+  await expect(linked).toHaveCount(0);
+  // Na visão do grupo, toda instituição com vínculo tem dívida: a leitura chega e o bloco não existe.
+  [empty, read] = [false, { ...read, covenants: true }];
+  await card.getByLabel('Entidade da dívida').selectOption('all');
+  await expect(card.getByTestId('counterparty')).toHaveCount(2);
+  await expect(linked).toHaveCount(0);
 });
 
 test('fonte não lida é dita e a falha geral fica no cartão, com nova tentativa', async ({ page }) => {
@@ -290,6 +335,37 @@ async function covenants(page, answers) {
   return { panel, reads, rows: panel.getByTestId('covenant-effect-row'), calc: panel.getByRole('button', { name: 'Calcular' }) };
 }
 
+test('solicitação de uma unidade: a cláusula da empresa entra na conta com o nome dela e pede os valores da empresa', async ({ page }, info) => {
+  await setup(page, { entity: FILIAL, unit: true });
+  const own = { ...GROSS, legal_entity_id: FILIAL }, company = { ...NET, legal_entity_id: MATRIZ }, group = COVERAGE;
+  const { panel, rows, calc } = await covenants(page, [[own, company, group, { ...LIQUIDITY, legal_entity_id: BOREAL }]]);
+  const clauses = panel.getByLabel('Cláusula');
+  await expect(clauses.locator('option')).toHaveText(['Cobertura de juros (nível do grupo), ≥ 2x', 'Dívida bruta / EBITDA, ≤ 3x', 'Dívida líquida / EBITDA (Matriz), ≤ 2,5x']);
+  await clauses.selectOption({ index: 1 });
+  await expect(panel).not.toContainText('informe os valores d');
+  await clauses.selectOption({ index: 2 });
+  await expect(panel).toContainText('Cláusula de Matriz, a empresa desta unidade: informe os valores da empresa inteira.');
+  await panel.getByLabel('EBITDA (R$)', { exact: true }).fill('20.000.000,00');
+  await panel.getByLabel('Dívida líquida hoje (R$)').fill('45.000.000,00');
+  await calc.click();
+  await expect(rows.first()).toContainText('2,5x');
+  await clauses.selectOption({ index: 0 });
+  await expect(panel).toContainText('Cláusula do nível do grupo: informe os valores do grupo.');
+  // A de outra empresa fica fora, e a tela diz qual é.
+  await expect(panel).toContainText('Fora desta conta, por serem de outra empresa ou unidade: Liquidez corrente');
+  expect(await panel.innerText()).not.toMatch(RAW);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  if (process.env.SHOTS) await panel.screenshot({ path: `${process.env.SHOTS}/clausula-da-empresa-${info.project.name}.png` });
+});
+
+test('solicitação da empresa: a cláusula só da unidade é nomeada, e não entra na conta', async ({ page }) => {
+  await setup(page, { entity: MATRIZ, unit: true });
+  const { panel } = await covenants(page, [[{ ...GROSS, legal_entity_id: FILIAL }]]);
+  await expect(panel).toContainText('Nenhum limite de dívida ou de cobertura de juros registrado');
+  await expect(panel).toContainText('Fora desta conta, por serem de outra empresa ou unidade: Dívida bruta / EBITDA (Matriz › Filial).');
+  await expect(panel.getByLabel('Cláusula')).toHaveCount(0);
+});
+
 test('comparação: cada proposta contra o limite de dívida, com o EBITDA informado e com a queda declarada', async ({ page }) => {
   const { calls } = await setup(page);
   const { panel, rows, calc } = await covenants(page, [[NET, LIQUIDITY]]);
@@ -394,7 +470,7 @@ test('comparação: cobertura de juros soma os juros de cada proposta no períod
   let observed = null;
   await page.route('**/api/finance/economic-twin/events?**', (route) => route.fulfill(observed ? { json: { ok: true, events: [{ kind: 'cdi', state: 'steady', after: { value: observed, date: '2026-12-22' } }] } } : { status: 502, json: { ok: false, error: 'Fonte indisponível' } }));
   let { panel, rows, calc } = await covenants(page, [[NET, COVERAGE]]);
-  await panel.getByLabel('Cláusula').selectOption({ label: 'Cobertura de juros, ≥ 2x' });
+  await panel.getByLabel('Cláusula').selectOption({ label: 'Cobertura de juros (nível do grupo), ≥ 2x' });
   await expect(panel.getByLabel('Dívida líquida hoje (R$)')).toHaveCount(0);
   const fill = async () => {
     await panel.getByLabel('EBITDA do período (R$)').fill('4.600.000,00');
@@ -431,7 +507,7 @@ test('comparação: cobertura de juros soma os juros de cada proposta no períod
   expect(await overflow(page)).toBeLessThanOrEqual(0);
   if (process.env.SHOTS) await panel.screenshot({ path: `${process.env.SHOTS}/cobertura-${test.info().project.name}.png` });
   // Outra cláusula não herda o EBITDA de outro período; o dossiê leva as duas contas.
-  await panel.getByLabel('Cláusula').selectOption({ label: 'Dívida líquida / EBITDA, ≤ 2,5x' });
+  await panel.getByLabel('Cláusula').selectOption({ label: 'Dívida líquida / EBITDA (nível do grupo), ≤ 2,5x' });
   await expect(panel.getByLabel('EBITDA (R$)', { exact: true })).toHaveValue('');
   await panel.getByLabel('EBITDA (R$)', { exact: true }).fill('20000000');
   await panel.getByLabel('Dívida líquida hoje (R$)').fill('45000000');

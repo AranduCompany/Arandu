@@ -18,8 +18,8 @@ export function relationText(relation, read, entity = null) {
   const parts = [];
   if (relation.contracts?.live) parts.push(plural(relation.contracts.live, 'contrato vigente', 'contratos vigentes'));
   for (const g of relation.guarantees ?? []) parts.push(g.committed === null ? plural(g.count, 'garantia sem valor', 'garantias sem valor') : `${moneyIn(g.committed, g.currency)} em ${g.count === 1 ? 'garantia' : 'garantias'}`);
-  // Covenant do nível do grupo ou de uma unidade aparece na empresa em foco, e a linha diz de onde ele é.
-  const origins = entity ? [[relation.covenants?.group_level, 'do nível do grupo'], [relation.covenants?.unit_level, 'das unidades']].filter(([count]) => count) : [];
+  // Covenant do nível do grupo, de uma unidade ou da empresa da unidade aparece na entidade em foco, e a linha diz de onde ele é.
+  const origins = entity ? [[relation.covenants?.group_level, 'do nível do grupo'], [relation.covenants?.unit_level, 'das unidades'], [relation.covenants?.company_level, 'da empresa desta unidade']].filter(([count]) => count) : [];
   const from = origins.length ? ` (${origins.map(([count, where]) => (count === relation.covenants.total ? where : `${count} ${where}`)).join(', ')})` : '';
   if (relation.covenants?.total) parts.push((relation.covenants.act ? `${plural(relation.covenants.act, 'covenant pede', 'covenants pedem')} ação` : plural(relation.covenants.total, 'covenant acompanhado', 'covenants acompanhados')) + from);
   const missing = [['contracts', 'contratos'], ['guarantees', 'garantias'], ['covenants', 'covenants']].filter(([key]) => !read[key]).map(([, label]) => label);
@@ -65,6 +65,21 @@ function currencyBlock(ctx, view, data, relations, entity) {
   ]);
 }
 
+/** Covenant ou garantia pesa na entidade mesmo sem dívida ativa com a instituição: sem esta lista, o vínculo sumiria do cartão. */
+function linkedBlock(ctx, relations, data, entity) {
+  const names = new Map((ctx.data?.providers ?? []).map((provider) => [provider.id, provider.name]));
+  const linked = [...relations.values()].filter((relation) => relation.covenants?.total || relation.guarantees?.length)
+    .map((relation) => ({ relation, name: names.get(relation.provider_id) ?? 'Instituição não identificada' })).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  if (!linked.length) return null;
+  return el('section', { class: 'cpx-currency', 'data-testid': 'linked-without-debt' }, [
+    el('div', { class: 'cpx-head' }, [el('h3', { text: entity ? 'Sem dívida ativa nesta entidade, com vínculo que pesa nela' : 'Sem dívida ativa, com vínculo registrado' }), soft(plural(linked.length, 'instituição', 'instituições'))]),
+    el('ul', { class: 'cpx-rows', role: 'list' }, linked.map(({ relation, name }) => el('li', { class: 'cpx-linked' }, [
+      el('div', { class: 'cpx-name' }, [recordLink(ctx, 'instituicao', relation.provider_id, name), soft(relationText(relation, data.read, entity))]),
+      relation.covenants?.total ? linkButton('Ver covenants', ctx.href(`/finance/covenants.html?${new URLSearchParams({ provider_id: relation.provider_id, ...(entity ? { legal_entity_id: entity } : {}) })}`), { size: 'sm', attrs: { 'aria-label': `Ver covenants com ${name}` } }) : null
+    ].filter(Boolean))))
+  ]);
+}
+
 /** Devolve o cartão já lido. A falha fica dentro dele, com nova tentativa, e não derruba a página. */
 export async function counterpartyExposureCard(ctx, entities) {
   if (!entities.available || !entities.rows.length) return null;
@@ -81,10 +96,12 @@ export async function counterpartyExposureCard(ctx, entities) {
       if (mine !== seq) return;
       const relations = new Map(data.relations.map((row) => [row.provider_id, row]));
       const group = outsideDebtNote(ctx, data);
+      const unread = data.by_currency.length ? '' : relationText({}, data.read);
       body.replaceChildren(...[...(data.by_currency.length ? [...data.by_currency.map((view) => currencyBlock(ctx, view, data, relations, entity)),
         el('p', { class: 'cpx-note muted' }, [textSpan(data.ladder_status === 'available' ? 'Principal pelas parcelas declaradas ou, sem elas, pelo saldo no vencimento final. ' : 'As parcelas não puderam ser lidas agora. '),
           el('a', { href: ctx.href(`/finance/twin.html${entity ? `?entidade=${encodeURIComponent(entity)}` : ''}#vencimentos`), text: 'Ver vencimentos no Twin' }), textSpan(entity ? '.' : '. Escolha uma entidade para ver o caixa sem uma instituição.')])]
-        : [el('div', { class: 'cpx-empty' }, [mutedText(entity ? 'Esta entidade não tem operação de dívida ativa.' : 'Nenhuma operação de dívida ativa registrada.'), linkButton('Abrir a carteira', ctx.href(portfolioHref(entity)), { size: 'sm' })])]), group].filter(Boolean));
+        : [el('div', { class: 'cpx-empty' }, [mutedText(entity ? 'Esta entidade não tem operação de dívida ativa.' : 'Nenhuma operação de dívida ativa registrada.'), linkButton('Abrir a carteira', ctx.href(portfolioHref(entity)), { size: 'sm' })]),
+          unread ? mutedText(`${unread.charAt(0).toLocaleUpperCase('pt-BR')}${unread.slice(1)}.`) : null]), linkedBlock(ctx, relations, data, entity), group].filter(Boolean));
     } catch (error) {
       if (mine === seq) body.replaceChildren(errorState({ title: 'Não foi possível ler a dívida por instituição', error, onRetry: load }));
     } finally { if (mine === seq) body.removeAttribute('aria-busy'); }
