@@ -10,6 +10,7 @@ import { approvalBrief, staleReasons } from '../shared/approval-brief.js';
 import { APPROVAL_OUTCOME } from '../../../../lib/finance/approval-turn.mjs';
 import { coverageText } from '../shared/operational.js';
 import { keyTerms } from '../shared/terms.js';
+import { requestTasks } from '../shared/request-tasks.js';
 import { mods, need } from './capabilities.js';
 
 export async function approvalsInbox(ctx) {
@@ -124,8 +125,11 @@ export function approvalContext(ctx, request, rfq) {
     section(request.policy_snapshot ? 'Fluxo pela política' : 'Etapas de aprovação',
       request.policy_snapshot ? mods.policy.policyTimeline(ctx, request, { onChange: () => ctx.reload() }) : approvalSteps(request, ctx.members))
   )).catch((error) => evidence.replaceChildren(errorState({ title: 'Não foi possível abrir a comparação e as etapas', error })));
+  const tasks = request.status === 'pending' ? requestTasks(ctx, rfq.id) : null;
+  tasks?.classList.add('drawer-section');
   const body = [
     approvalBrief(ctx, request, rfq),
+    tasks,
     proposal ? el('section', { class: 'drawer-section' }, [el('h3', { text: 'Termos da proposta em aprovação' }), keyTerms(rfq.product, proposal.terms)]) : null,
     el('section', { class: 'drawer-section' }, [el('h3', { text: 'Por que esta proposta' }), el('blockquote', { class: 'rationale' }, [el('span', { class: 'rationale-label', text: memberName(ctx.members, request.requested_by) }), el('p', { text: request.rationale || 'Sem justificativa.' })])]),
     cash,

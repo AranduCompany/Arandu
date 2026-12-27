@@ -406,10 +406,13 @@ test('comparação: na dívida bruta, quitar uma operação tira o saldo dela; n
   await setup(page);
   const { panel, rows, calc } = await covenants(page, [[NET, GROSS]]);
   await expect(panel.getByLabel('Esta contratação quita alguma operação atual?')).toHaveValue('');
+  // Partir de dívida nova é suposição enquanto ninguém escolhe; a escolha tira o aviso.
+  await expect(panel.getByText('A conta parte de dívida nova; se ela substitui uma operação, escolha qual.')).toBeVisible();
   await panel.getByLabel('Cláusula').selectOption({ label: 'Dívida líquida / EBITDA, ≤ 2,5x' });
   await panel.getByLabel('EBITDA (R$)', { exact: true }).fill('20000000');
   await panel.getByLabel('Dívida líquida hoje (R$)').fill('40000000');
   await panel.getByLabel('Esta contratação quita alguma operação atual?').selectOption(GIRO);
+  await expect(panel.getByText('A conta parte de dívida nova;')).toHaveCount(0);
   await calc.click();
   // A proposta (R$ 5 mi) é menor que o saldo quitado (R$ 7 mi): a diferença sai do caixa e a dívida líquida fica igual.
   await expect(rows.first()).toContainText('R$ 40.000.000,00');

@@ -4,6 +4,9 @@ import { el, moneyIn } from '../../core.js';
 import { field } from '../../ui.js';
 import { readOrigin } from '../shared/current-operation.js';
 
+// Sem vínculo no registro, "dívida nova" é suposição da conta, e a tela diz isso até alguém escolher.
+const ASSUMED = 'O registro da solicitação não diz qual. A conta parte de dívida nova; se ela substitui uma operação, escolha qual.';
+
 /** Operações com saldo do contrato de onde a solicitação nasceu. `failed`: a origem não pôde ser lida. */
 async function linkedOperations(ctx, rfq, options) {
   const origin = await readOrigin(ctx, rfq).then((contract) => ({ contract }), () => ({ failed: true }));
@@ -31,6 +34,9 @@ export async function payoffChoice(ctx, rfq, operations) {
   control.addEventListener('change', () => { (ctx.payoffs ??= {})[rfq.id] = control.value; });
   const hint = failed ? 'Não foi possível conferir agora se a solicitação nasceu de um contrato em vigor.'
     : linked.length === 1 ? `A solicitação nasceu do contrato da operação ${linked[0].operation}.`
-      : linked.length ? `A solicitação nasceu de um contrato com ${linked.length} operações. Escolha a que será quitada.` : null;
-  return { node: field({ label: 'Esta contratação quita alguma operação atual?', control, hint }), control, chosen: () => options.find((o) => o.facility_id === control.value) ?? null };
+      : linked.length ? `A solicitação nasceu de um contrato com ${linked.length} operações. Escolha a que será quitada.`
+        : made === undefined ? ASSUMED : null;
+  const node = field({ label: 'Esta contratação quita alguma operação atual?', control, hint });
+  if (hint === ASSUMED) control.addEventListener('change', () => node.querySelector('.field-hint')?.remove());
+  return { node, control, chosen: () => options.find((o) => o.facility_id === control.value) ?? null };
 }

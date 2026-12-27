@@ -429,6 +429,25 @@ reset(provider);
 await rejects('GET','tasks',{url:contextualUrl},403);
 assert.ok(!sent.some(entry=>entry.url.includes('fin_tasks?')));
 
+// Tarefas da solicitação (ARA-51): mesma regra. A solicitação é conferida antes, e o recorte usa o vínculo dela.
+const requestUrl=contextualUrl.replace('contract_id','rfq_id');
+reset(entry=>buyer(entry) ?? (entry.url.includes('fin_rfqs?')?[{id:FACILITY}]:entry.url.includes('fin_tasks?')?contextualRows.map(row=>({...row,related_type:'rfq'})):[]));
+const ofRequest=(await call('GET','tasks',{url:requestUrl})).payload;
+assert.deepEqual([ofRequest.rows.length,ofRequest.page.has_more],[2,true]);
+const requestRead=new URL(sent.find(entry=>entry.url.includes('fin_tasks?')).url).searchParams;
+assert.deepEqual([requestRead.get('related_type'),requestRead.get('related_id'),requestRead.get('status')],['eq.rfq',`eq.${FACILITY}`,'eq.open']);
+assert.ok(sent.every(entry=>entry.authorization==='Bearer user-jwt'));
+assert.ok(!sent.some(entry=>entry.url.includes('fin_contracts?')));
+// O cursor de um contrato não abre a página de uma solicitação, mesmo com o identificador igual.
+await rejects('GET','tasks',{url:`${requestUrl}&cursor=${contextual.page.next_cursor}`},400,'invalid_task_cursor');
+await rejects('GET','tasks',{url:`${requestUrl}&contract_id=${FACILITY}`},400,'invalid_task_filter');
+await rejects('GET','tasks',{url:`${requestUrl}&task_id=${ACTOR}`},400,'invalid_task_filter');
+reset(entry=>buyer(entry) ?? []);
+await rejects('GET','tasks',{url:requestUrl},404,'task_context_not_found');
+assert.ok(!sent.some(entry=>entry.url.includes('fin_tasks?')));
+reset(provider);
+await rejects('GET','tasks',{url:requestUrl},403);
+
 // Revisão antiga fora da página de vinte: leitura exata continua limitada e sob o JWT.
 reset(entry=>buyer(entry) ?? []);
 await call('GET','rfq-revisions',{url:`/api/finance/rfq-revisions?organization_id=${ORG}&rfq_id=${FACILITY}&from_revision=1&to_revision=25`});
