@@ -1104,7 +1104,10 @@ const debtStructure=(over={})=>({structure:{status:'available',ladder_status:'av
   costs:{status:'available',window:null,by_currency:[]}});
 
 test('Central: situação no topo leva à evidência e filtra a fila; compromissos abrem a operação ao lado, sem sair da tela',async({page})=>{
-  await setup(page,{structure:debtStructure(),briefingData:{...briefing,pending_decisions:[{...briefing.pending_decisions[0],legal_entity_id:ENT,entity_scope:'entity',proposed_at:new Date().toISOString()}]}});
+  // Os compromissos do registro têm data fixa: o dia da leitura também precisa ter.
+  const now=new Date('2026-12-20T15:00:00Z');
+  await page.clock.setFixedTime(now);
+  await setup(page,{structure:debtStructure(),briefingData:{...briefing,pending_decisions:[{...briefing.pending_decisions[0],legal_entity_id:ENT,entity_scope:'entity',proposed_at:now.toISOString()}]}});
   await open(page);
   const debt=page.getByTestId('brief-debt');
   // Moedas aparecem lado a lado, nunca somadas; operação sem saldo é dita.
@@ -1354,10 +1357,33 @@ test('Central: operação que termina em 90 dias diz quanto vence, em que pé es
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
+// ARA-51/ARA-58: a substituta começava e a antiga seguia somando na dívida, sem que nenhuma tela pedisse a confirmação.
+test('Central: dívida já substituída ou vencida que continua ativa pede a quitação e leva ao formulário',async({page},info)=>{
+  const F='00000000-0000-4000-8000-0000000000d1',F2='00000000-0000-4000-8000-0000000000d2',N='00000000-0000-4000-8000-0000000000d5',structure=debtStructure();
+  const row=(over)=>({facility_id:F,operation:'Ponte IPCA',legal_entity_id:ENT,contract_id:null,currency:'BRL',reason:'replaced',since:'2026-12-10',matured:false,maturity_on:'2027-01-15',successor:{facility_id:N,operation:'Empréstimo prefixado',starts_on:'2026-12-10'},shared:false,request:null,outstanding:'4200000.00',balance_as_of:'2026-12-01',balance_state:'known',...over});
+  structure.leftovers={status:'available',items:[row({facility_id:F2,operation:'Giro antigo',reason:'matured',since:'2026-11-30',matured:true,maturity_on:'2026-11-30',successor:null,outstanding:null,balance_as_of:null,balance_state:'missing'}),row()]};
+  await setup(page,{structure});
+  await open(page);
+  const item=page.locator(`[data-key="leftover:${F}"]`),late=page.locator(`[data-key="leftover:${F2}"]`),panel=page.getByRole('dialog');
+  await expect(item).toContainText('Substituída e ainda ativa');
+  await expect(item).toContainText(/Empréstimo prefixado começou em 10\/12\/2026 no lugar dela, e esta operação continua ativa, com R\$\s4\.200\.000,00 de saldo em 01\/12\/2026\. Se foi quitada, registre a quitação; se foi só em parte, registre o saldo que ficou\./);
+  await expect(item.getByRole('link',{name:'Registrar quitação: Ponte IPCA'})).toHaveAttribute('href',`/finance/portfolio.html?acao=encerrar-operacao&de=central#facility-${F}`);
+  await expect(late).toContainText('Vencida e ainda ativa');
+  await expect(late).toContainText('O vencimento final passou em 30/11/2026 e a operação continua ativa, sem saldo registrado.');
+  if(process.env.SHOTS)await item.screenshot({path:`${process.env.SHOTS}/central-substituida-${info.project.name}.png`});
+  await item.locator('.res-title').click();
+  await expect(panel).toContainText('Até lá, ela continua somando na dívida, no calendário e nos cenários.');
+  await expect(panel.getByRole('link',{name:'Registrar o saldo que ficou'})).toHaveAttribute('href',`/finance/portfolio.html?acao=registrar-saldo&de=central#facility-${F}`);
+  await expect(panel.getByRole('link',{name:'Ver a substituta'})).toHaveAttribute('href',`/finance/portfolio.html#facility-${N}`);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
 test('Central: sem ler as operações que terminam, diz que não leu',async({page})=>{
   const structure=debtStructure();
   structure.endings={status:'unavailable'};
+  structure.leftovers={status:'unavailable'};
   await setup(page,{structure});
   await open(page);
   await expect(page.getByText('Não foi possível ler quais operações terminam em 90 dias. Isso não indica que nenhuma termine.')).toBeVisible();
+  await expect(page.getByText('Não foi possível verificar se há dívida vencida ou já substituída que continua ativa.')).toBeVisible();
 });

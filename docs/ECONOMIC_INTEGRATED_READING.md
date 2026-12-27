@@ -348,6 +348,12 @@ está a substituição (`lib/finance/operation-endings.mjs`): solicitação cria
 a renovação do contrato já está na fila, o texto entra na linha dela. O valor do último dia só sai de cronograma que fecha com o saldo, ou do
 saldo inteiro quando a operação é declarada em parcela única. A tela não supõe que falte plano: quitar com o próprio caixa não fica registrado aqui.
 
+Operação ativa que já passou do vencimento final, ou cuja substituta contratada já começou, continua somando na dívida até alguém confirmar
+(`lib/finance/operation-leftovers.mjs`). A substituta vem dos registros: solicitação criada a partir do contrato, decisão, contrato e operação.
+A Central, a Carteira, o relatório e o agente dizem o que o registro mostra e pedem a quitação, o saldo que ficou ou a correção do prazo;
+nada é encerrado sozinho nem chamado de atraso. Saldo registrado do início da substituta em diante encerra o aviso da troca. Com várias
+operações no mesmo contrato, o texto diz que é preciso conferir qual saiu. Se a leitura falhar, a tela diz que não verificou.
+
 Registro no nível do grupo é o que não tem uma empresa específica. Cláusulas, garantias e contratos do grupo entram nos prazos do calendário
 de cada empresa, marcados (`entityOrGroup`); solicitações, tarefas e aprovações seguem o filtro. Dívida do grupo não entra na conta de nenhuma:
 Central, Twin, calendário, Instituições, Carteira, plano de caixa e relatório executivo dizem quanto ficou fora, por moeda, com o caminho

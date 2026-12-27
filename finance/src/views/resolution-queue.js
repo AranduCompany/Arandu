@@ -24,7 +24,7 @@ function summary(item) {
   const rate = rateText(item.event);
   if (item.kind === 'event') return rate ? `${rate}. ${item.what}` : item.what;
   if (item.group === 'decide') return [rate, item.origin[0]].filter(Boolean).join('. ').replace(/([^.])$/, '$1.') || item.what;
-  return item.gaps.length ? item.gaps.join(' ') : item.what;
+  return item.gaps.length && item.kind !== 'leftover' ? item.gaps.join(' ') : item.what;
 }
 
 function figureNode(item, own = null) {

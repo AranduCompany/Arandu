@@ -305,6 +305,19 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
     });
   }
 
+  /** O que falta, com o caminho quando se resolve no cadastro. */
+  const missingLine = (s, line, record) => el('li', {}, [textSpan(line), record ? el('span', {}, [textSpan('. '), el('a', { href: ctx.href(`/finance/data-quality.html?entidade=${encodeURIComponent(s.entity)}`), text: line.startsWith('corrigir') ? 'Conferir os dados' : 'Completar o registro' })]) : null].filter(Boolean));
+
+  // Sem mês nenhum: ou nada vence mesmo, ou há dívida que o registro não deixa calcular. As duas coisas nunca saem com a mesma frase.
+  function emptyPlan(plan, s) {
+    const study = 'Para ver o caixa com um crédito novo, marque a proposta em “Propostas recebidas”.', held = plan.coverage?.not_covered ?? [], foreign = plan.coverage?.other_currency ?? [];
+    if (!held.length) return callout('info', [plan.status === 'no_active_facilities' ? 'Nenhuma operação ativa registrada.' : 'Nenhuma dívida em reais vence neste período.', ...foreign.map((row) => `${row.operation}: parcelas em ${row.currency}, fora do saldo em reais.`), study].join(' '));
+    const tasks = plan.missing.filter((reason) => reason.endsWith('sem cronograma nem cálculo de serviço')).flatMap((reason) => missingTasks(reason, plan.coverage));
+    return el('div', { class: 'liq-missing', role: 'note', 'data-testid': 'plan-without-months' }, [
+      el('strong', { text: `Não dá para dizer o que vence neste período: ${plural(held.length, 'operação em reais ficou', 'operações em reais ficaram')} fora da conta. Falta:` }),
+      el('ul', {}, tasks.map((line) => missingLine(s, line, true))), mutedText(study)]);
+  }
+
   function render(result, args, s) {
     const plan = result.plan;
     if (result.status !== 'calculated' || !plan) return [callout('warning', result.reason_text ?? scenarioRefusalText(result.reason)),
@@ -312,14 +325,14 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
       result.reason === 'settlement_not_calculated' && args.funding?.settles ? linkButton('Abrir a operação', ctx.href(`/finance/portfolio.html#facility-${encodeURIComponent(args.funding.settles.facility_id)}`), { variant: 'secondary', size: 'sm' }) : null].filter(Boolean);
     const group = outsideGapNote(ctx, result.coverage_gaps, scope().entity);
     // Sem dívida em reais no período não há calendário, mas há o que estudar: o caixa declarado e a primeira proposta.
-    if (!plan.months.length) return [callout('info', `${plan.status === 'no_active_facilities' ? 'Nenhuma operação ativa registrada' : 'Nenhuma dívida em reais vence neste período'}. Para ver o caixa com um crédito novo, marque a proposta em “Propostas recebidas”.`), ...plan.coverage ? notStarted(plan) : [], group, linkButton('Abrir a carteira de dívida', ctx.href(portfolioHref(entity)), { variant: 'secondary', size: 'sm' })].filter(Boolean);
+    if (!plan.months.length) return [emptyPlan(plan, s), ...plan.coverage ? notStarted(plan) : [], group, linkButton('Abrir a carteira de dívida', ctx.href(portfolioHref(entity)), { variant: 'secondary', size: 'sm' })].filter(Boolean);
     const first = displayPeriod(plan.months[0].month), last = displayPeriod(plan.months.at(-1).month);
     const { coverage } = plan;
     // Primeiro o que a pessoa escreve aqui; o que depende do cadastro leva à tela que resolve.
-    const lines = [...new Set(plan.missing.flatMap((reason) => missingTasks(reason, coverage)))].map((line) => [line, /^(cronograma|condições|corrigir o registro|completar o c|registrar a taxa)/.test(line)]).sort((a, b) => a[1] - b[1]);
+    const lines = [...new Set(plan.missing.flatMap((reason) => missingTasks(reason, coverage)))].map((line) => [line, /^(cronograma|condições|corrigir o registro|completar o (c|registro)|registrar a taxa)/.test(line)]).sort((a, b) => a[1] - b[1]);
     const offered = Boolean(plan.funding?.proposals.some((row) => row.outcome));
     const missing = lines.length ? el('div', { class: 'liq-missing', role: 'note' }, [el('strong', { text: `Para ver o saldo de caixa${offered ? ' sem proposta' : ''}, falta:` }),
-      el('ul', {}, lines.map(([line, record]) => el('li', {}, [textSpan(line), record ? el('span', {}, [textSpan('. '), el('a', { href: ctx.href(`/finance/data-quality.html?entidade=${encodeURIComponent(s.entity)}`), text: line.startsWith('corrigir') ? 'Conferir os dados' : 'Completar o registro' })]) : null].filter(Boolean))))]) : null;
+      el('ul', {}, lines.map(([line, record]) => missingLine(s, line, record)))]) : null;
     // A pessoa pediu a comparação: se ela não saiu, o motivo fica à vista.
     const noShock = (result.coverage_gaps ?? []).find((gap) => gap.startsWith('choque no CDI não aplicado')) ?? null;
     const outside = [

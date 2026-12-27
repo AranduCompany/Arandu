@@ -256,13 +256,15 @@ export function balanceForm(ctx, facility) {
  * Quitação ou fim de uma operação: a última fotografia com saldo zero, na data informada, e a operação sai das ativas. O que já
  * foi registrado fica no histórico. Nada é pago por aqui.
  */
-export function settleForm(ctx, { facility, last = null }) {
-  const on = el('input', { type: 'date', name: 'settled_on', required: true, max: todayIso(), value: todayIso() });
+export function settleForm(ctx, { facility, last = null, leftover = null }) {
+  // Vencida ou substituída: a data vem do vencimento ou do início da substituta, dita como sugestão. Antes do último saldo não vale.
+  const suggested = leftover && !(last?.as_of > leftover.since) ? leftover.since : null;
+  const on = el('input', { type: 'date', name: 'settled_on', required: true, max: todayIso(), value: suggested ?? todayIso() });
   if (last?.as_of) on.min = last.as_of;
   const source = select('source', [['statement', SOURCES.statement], ['declared', SOURCES.declared]], 'statement');
   const reference = el('input', { name: 'source_reference', maxlength: '300', required: true, placeholder: 'Ex.: termo de quitação, comprovante' });
   const form = el('form', { class: 'field-grid', id: 'settle-form', novalidate: true }, [
-    field({ label: 'Data da quitação', control: on, required: true, hint: last?.as_of ? `A partir do último saldo registrado, em ${formatDate(last.as_of)}.` : null }), field({ label: 'Origem', control: source }),
+    field({ label: 'Data da quitação', control: on, required: true, hint: [suggested ? `Sugerida pela data em que ${leftover.reason === 'replaced' ? 'a substituta começou' : 'ela venceu'}. Confira no comprovante.` : null, last?.as_of ? `A partir do último saldo registrado, em ${formatDate(last.as_of)}.` : null].filter(Boolean).join(' ') || null }), field({ label: 'Origem', control: source }),
     field({ label: 'Referência', control: reference, required: true }),
     el('p', { class: 'muted small span-2', text: 'Registra saldo zero nesta data e tira a operação das ativas: ela sai do saldo, do calendário e dos cenários. O histórico fica. O pagamento da quitação é registrado à parte, em Pagamentos da operação.' })]);
   let zeroed = null;

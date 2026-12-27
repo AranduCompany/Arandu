@@ -1409,6 +1409,28 @@ test('liquidez bloqueada: registro que não confere pede correção e o que não
   await expect(task('corrigir o registro de Financiamento sintético: as parcelas declaradas somam mais que o saldo').getByRole('link',{name:'Conferir os dados'})).toHaveAttribute('href',new RegExp(`data-quality\\.html\\?entidade=${ENT}`));
 });
 
+// ARA-51: sem nenhuma parcela calculável, a tela dizia "nenhuma dívida vence", mesmo com a API listando as operações que ficaram de fora.
+test('liquidez sem nenhuma parcela calculável: diz quais operações faltam em vez de dizer que nada vence',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  let active=[{id:FAC,name:'Financiamento sintético',currency:'BRL'},{id:savedId(8),name:'Linha sem parcelas',currency:'BRL'}];
+  const answer=(body,query)=>{
+    const position=liquidityPosition({asOf:'2026-06-30',horizonMonths:12,active,cdi:{facility_ids:[],periods:[]},ipca:{facility_ids:[],periods:[]},declared:active.length>1?[{facility_id:FAC,currency:'BRL',status:'unavailable',reasons:['payments_since_balance_unknown'],cashflows:[]}]:[{facility_id:FAC,currency:'USD',status:'available',cashflows:[{due_on:'2026-08-15',principal:10,principal_cents:1000}]}]});
+    return {...liquidityAnswer(body,query),plan:liquidityPlan({as_of:'2026-06-30',horizon_months:12,...position,events:[]})};
+  };
+  await factorSetup(page,{answer});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=liquidity`);
+  const out=page.getByTestId('liquidity-result'),note=out.getByTestId('plan-without-months');
+  await expect(note).toContainText('Não dá para dizer o que vence neste período: 2 operações em reais ficaram fora da conta. Falta:');
+  await expect(note.getByRole('listitem').filter({hasText:'cronograma ou condições de Linha sem parcelas'}).getByRole('link',{name:'Completar o registro'})).toBeVisible();
+  await expect(note.getByRole('listitem').filter({hasText:'corrigir o registro de Financiamento sintético'}).getByRole('link',{name:'Conferir os dados'})).toHaveAttribute('href',new RegExp(`data-quality\\.html\\?entidade=${ENT}`));
+  await expect(out).not.toContainText('Nenhuma dívida em reais vence');
+  // Só dívida em outra moeda: nada vence em reais mesmo, e a outra é dita.
+  active=[{id:FAC,name:'Financiamento sintético',currency:'USD'}];
+  await page.reload();
+  await expect(out).toContainText('Nenhuma dívida em reais vence neste período. Financiamento sintético: parcelas em USD, fora do saldo em reais.');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
 test('liquidez sob estresse: folga das entradas no plano, na perda e na proposta, e a queda declarada ao lado',async({page},info)=>{
   await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
   const calls=await factorSetup(page,{answer:liquidityAnswer});

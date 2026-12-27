@@ -394,6 +394,8 @@ test('contrato de operação em IPCA: as condições que o cálculo exige são d
 });
 
 test('cronograma: as condições do contrato viram parcelas à vista, conferidas com o saldo, e só o que está na lista é gravado', async ({ page }) => {
+  // As parcelas são de 2027: lida depois da primeira, a conferência seria outra.
+  await page.clock.setFixedTime(new Date('2026-12-20T15:00:00Z'));
   const calls = await mockSession(page);
   await page.goto(`/finance/portfolio.html?acao=registrar-cronograma#facility-${FACILITY}`);
   const dialog = page.getByRole('dialog', { name: 'Cronograma de Conta garantida' });
@@ -728,6 +730,52 @@ test('solicitação já contratada permite preparar outra; leitura que falha é 
   const row = page.locator('.refinancing-row').filter({ hasText: 'Conta garantida' });
   await expect(row).toContainText('Não foi possível ler se já há solicitação');
   await expect(row.locator('[data-intent="preparar-refinanciamento"]')).toBeVisible();
+});
+
+// ARA-51: a operação antiga seguia na soma depois de trocada, e só quem abrisse o painel certo saberia encerrá-la.
+test('operação já substituída: a lista e o painel pedem a confirmação, e a quitação abre com a data em que a nova começou', async ({ page }) => {
+  const NEXT = '00000000-0000-4000-8000-0000000000f2';
+  const portfolio = { ...PORTFOLIO, facilities: [...PORTFOLIO.facilities, { ...PORTFOLIO.facilities[0], id: NEXT, name: 'Empréstimo novo', kind: 'term_loan', starts_on: '2026-10-15', maturity_on: '2028-10-15' }],
+    leftovers: [{ facility_id: FACILITY, operation: 'Conta garantida', legal_entity_id: null, contract_id: CONTRACT, currency: 'BRL', reason: 'replaced', since: '2026-10-15', matured: false, maturity_on: '2027-06-30', shared: false,
+      successor: { facility_id: NEXT, operation: 'Empréstimo novo', starts_on: '2026-10-15' }, request: { id: '00000000-0000-4000-8000-000000000071', title: 'Troca da conta' }, outstanding: '6000000.00', balance_as_of: '2026-09-30', balance_state: 'known' }] };
+  const calls = await mockSession(page, 'finance_manager', { portfolio });
+  await page.clock.setFixedTime(new Date('2026-10-20T15:00:00Z'));
+  await page.goto('/finance/portfolio.html');
+  await page.getByTestId('position-leftovers').click();
+  await expect(page.locator('.facility-table tbody tr')).toHaveCount(1);
+  await expect(page.locator(`#facility-${FACILITY}`)).toContainText('Substituída e ainda ativa');
+  await noHorizontalOverflow(page);
+  await page.getByRole('button', { name: 'Conta garantida', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Conta garantida' });
+  await expect(panel.getByTestId('operation-leftover')).toContainText(/Empréstimo novo começou em 15\/10\/2026 no lugar dela, e esta operação continua ativa, com R\$\s6\.000\.000,00 de saldo em 30\/09\/2026\./);
+  await expect(panel.getByRole('button', { name: 'Encerrar operação' })).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Registrar quitação' }).click();
+  const form = page.getByRole('dialog', { name: 'Encerrar Conta garantida' });
+  await expect(form.locator('[name="settled_on"]')).toHaveValue('2026-10-15');
+  await expect(form).toContainText('Sugerida pela data em que a substituta começou. Confira no comprovante.');
+  await form.locator('[name="source_reference"]').fill('Termo de quitação sintético');
+  await form.getByRole('button', { name: 'Encerrar operação' }).click();
+  await expect.poll(() => calls.filter((call) => call.method === 'POST').map((call) => [call.path, call.body.as_of ?? call.body.status])).toEqual([['facility-balances', '2026-10-15'], ['facilities', 'matured']]);
+});
+
+test('link da Central abre a quitação da operação vencida; sem poder editar, só mostra a linha; verificação que falha é dita', async ({ page }) => {
+  const leftovers = [{ facility_id: FACILITY, operation: 'Conta garantida', legal_entity_id: null, contract_id: null, currency: 'BRL', reason: 'matured', since: '2026-09-15', matured: true, maturity_on: '2026-09-15', shared: false, successor: null, request: null, outstanding: '6000000.00', balance_as_of: '2026-09-30', balance_state: 'known' }];
+  await mockSession(page, 'finance_manager', { portfolio: { ...PORTFOLIO, leftovers } });
+  await page.clock.setFixedTime(new Date('2026-10-20T15:00:00Z'));
+  await page.goto(`/finance/portfolio.html?acao=encerrar-operacao&de=central#facility-${FACILITY}`);
+  const form = page.getByRole('dialog', { name: 'Encerrar Conta garantida' });
+  // O último saldo é posterior ao vencimento: a data dele não serve de sugestão.
+  await expect(form.locator('[name="settled_on"]')).toHaveValue('2026-10-20');
+  await expect(form).not.toContainText('Sugerida pela data');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await mockSession(page, 'viewer', { portfolio: { ...PORTFOLIO, leftovers } });
+  await page.goto(`/finance/portfolio.html?r=2&acao=encerrar-operacao&de=central#facility-${FACILITY}`);
+  await expect(page.locator(`#facility-${FACILITY}`)).toContainText('Vencida e ainda ativa');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await mockSession(page, 'finance_manager', { portfolio: { ...PORTFOLIO, leftovers: null } });
+  await page.goto('/finance/portfolio.html?r=3');
+  await expect(page.getByTestId('leftovers-unread')).toHaveText('Não foi possível verificar se há dívida vencida ou já substituída que continua ativa.');
 });
 
 test('refinanciamento com facility fora do escopo avisa e não pré-preenche', async ({ page }) => {

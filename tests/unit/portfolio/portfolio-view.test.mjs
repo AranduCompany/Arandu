@@ -19,6 +19,14 @@ test('linhas: ativas primeiro, última fotografia e saldo que falta é null, nun
   assert.deepEqual([rows[3].maturing, rows[3].no_balance], [false, false]);
 });
 
+test('vencida ou já substituída que segue ativa tem filtro próprio; encerrada não entra', () => {
+  const own = operationRows({ facilities, balances, leftovers: [{ facility_id: 'c', reason: 'matured' }, { facility_id: 'a', reason: 'matured' }] });
+  assert.equal(filterCount(own, 'confirmar-quitacao'), 1);
+  assert.deepEqual(visibleOperations(own, { filter: 'confirmar-quitacao' }).map((row) => [row.id, row.leftover.reason]), [['c', 'matured']]);
+  // Leitura que falhou chega como null: nenhuma linha é marcada, e a tela diz que não verificou.
+  assert.equal(filterCount(operationRows({ facilities, balances, leftovers: null }), 'confirmar-quitacao'), 0);
+});
+
 test('no mesmo dia vale a fotografia gravada por último', () => {
   const [row] = operationRows({ facilities: [facility('x')], balances: [
     { facility_id: 'x', as_of: '2026-12-20', recorded_at: '2026-12-20T09:00:00Z', outstanding_amount: 1 }, { facility_id: 'x', as_of: '2026-12-20', recorded_at: '2026-12-20T15:00:00Z', outstanding_amount: 2 }] });
