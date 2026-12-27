@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startsLater } from '../../../lib/finance/operation-start.mjs';
+import { started, startsLater } from '../../../lib/finance/operation-start.mjs';
 import { buildDebtStructure } from '../../../lib/finance/debt-structure.mjs';
 import { nextDue } from '../../../lib/finance/maturity-only.mjs';
 import { buildDataQuality } from '../../../lib/finance/data-quality.mjs';
@@ -10,6 +10,8 @@ import { portfolioViews } from '../../../lib/finance/portfolio.mjs';
 import { debtIntelligence } from '../../../lib/finance/debt-intelligence.mjs';
 import { operationsWithoutSchedule } from '../../../lib/finance/schedule-batch.mjs';
 import { buildExecutiveReport } from '../../../lib/finance/executive-report.mjs';
+import { buildFinancialCalendar, monthRuler } from '../../../lib/finance/financial-calendar.mjs';
+import { debtSnapshot, upcomingCommitments } from '../../../lib/finance/central-brief.mjs';
 import { liquidityPosition } from '../../../lib/finance/liquidity-position.mjs';
 
 const AS_OF = '2026-12-27', START = '2027-01-14';
@@ -98,4 +100,30 @@ test('relatório: a que não começou é contada à parte e não aparece como fa
   assert.match(text, /Operação b começa em 14\/01\/2027 e ainda não entra na dívida/);
   assert.doesNotMatch(text, /falta de saldo|Sem saldo registrado|sem saldo/);
   assert.match(JSON.stringify(read([exposure('a'), exposure('b', { balance: null })], [['a', null], ['b', null]])), /Fora do total por falta de saldo: Operação b/);
+});
+
+test('o início aparece no calendário e na Central, sem valor e sem ser contado como dívida ou como lacuna', () => {
+  const s = structure([exposure('a'), exposure('b', { balance: null }), exposure('c', { balance: null })], [['a', null], ['b', START], ['c', null]]);
+  const calendar = buildFinancialCalendar({ asOf: AS_OF, structure: s });
+  const start = calendar.items.find((row) => row.kind === 'start');
+  assert.deepEqual([start.on, start.title, start.group, start.amount, start.overdue, start.href], [START, 'Operação b', 'principal', undefined, false, '/finance/portfolio.html#facility-b']);
+  assert.deepEqual(monthRuler(calendar).find((row) => row.month === '2027-01').totals, [], 'crédito que entra não é principal a pagar');
+  assert.deepEqual(calendar.outside.filter((row) => row.reason === 'sem saldo registrado').map((row) => row.operation), ['Operação c']);
+
+  const data = { structure: { ...s, status: 'available' } }, next = upcomingCommitments(data, AS_OF);
+  assert.deepEqual(next.items.filter((row) => row.kind === 'start'), [{ kind: 'start', on: START, title: 'Operação b', facility_id: 'b' }]);
+  const without = upcomingCommitments({ structure: { ...structure([exposure('a'), exposure('c', { balance: null })], [['a', null], ['c', null]]), status: 'available' } }, AS_OF);
+  assert.equal(next.outside, without.outside, 'a que não começou não é operação fora da conta por falta de registro');
+  assert.deepEqual([debtSnapshot(data).operations, debtSnapshot(data).with_balance, debtSnapshot(data).not_started], [3, 1, 1]);
+  assert.equal(upcomingCommitments({ structure: { ...structure([exposure('b', { balance: null })], [['b', '2027-06-01']]), status: 'available' } }, AS_OF).items.length, 0, 'depois da janela fica para o calendário');
+});
+
+test('passado o início, a lacuna diz desde quando; operação antiga sem saldo não ganha data inventada', () => {
+  assert.deepEqual([started('2026-12-27', AS_OF), started('2026-12-01', AS_OF), started('2026-01-10', AS_OF), started(START, AS_OF), started(null, AS_OF)], ['2026-12-27', '2026-12-01', null, null, null]);
+  const s = structure([exposure('b', { balance: null }), exposure('c', { balance: null })], [['b', '2026-12-20'], ['c', '2026-01-10']]);
+  assert.deepEqual(s.coverage.find((row) => row.id === 'balance').missing.map((row) => row.reason), ['começou em 20/12/2026 e ainda não tem saldo registrado', 'nenhum saldo registrado até a data de corte']);
+  assert.deepEqual(s.operations.map((row) => row.began_on), ['2026-12-20', undefined]);
+  const facility = (id) => ({ id, rate_pct_year: 20, spread_pct_year: null, verified_at: '2026-12-26T10:00:00Z', review_after_days: 90 });
+  const quality = buildDataQuality({ today: AS_OF, structure: s, facilities: [facility('b'), facility('c')] });
+  assert.deepEqual(['b', 'c'].map((id) => quality.operations.find((row) => row.facility_id === id).cells.balance.text), ['A operação começou em 20/12/2026 e ainda não tem saldo registrado.', 'Nenhum saldo registrado.']);
 });

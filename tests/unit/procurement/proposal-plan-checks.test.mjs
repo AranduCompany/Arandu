@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { plansNotAlike, proposalAmountChecks, proposalDateChecks, settlementReading } from '../../../lib/finance/proposal-plan-checks.mjs';
+import { plansNotAlike, proposalAmountChecks, proposalDateChecks, proposalReplaceChecks, settlementReading } from '../../../lib/finance/proposal-plan-checks.mjs';
 
 const at = { receivedOn: '2027-01-15', asOf: '2026-12-24' };
 const codes = (rows) => rows.map((row) => row.code);
@@ -42,4 +42,16 @@ test('valores ou prazos diferentes não se comparam pelo saldo no fim', () => {
   assert.equal(plansNotAlike([row('1.00', '2029-01-15'), row('1.00', '2029-01-15')]), false);
   assert.equal(plansNotAlike([row('1.00', '2029-01-15'), row('2.00', '2029-01-15')]), true);
   assert.equal(plansNotAlike([row('1.00', '2029-01-15'), row('1.00', '2030-01-15')]), true);
+});
+
+test('dívida que a solicitação troca: avisa só enquanto o plano ainda paga as duas', () => {
+  const old = (facility_id, maturity_on = '2028-01-15') => ({ facility_id, operation: `Operação ${facility_id}`, maturity_on }), on = { receivedOn: '2027-01-14' };
+  assert.deepEqual(proposalReplaceChecks([], on), []);
+  assert.deepEqual(proposalReplaceChecks(undefined, on), []);
+  assert.deepEqual(proposalReplaceChecks([old('a')], { ...on, settledId: 'a' }), [], 'quitada no estudo');
+  assert.deepEqual(proposalReplaceChecks([old('a', '2027-01-14')], on), [], 'já vencida na data do crédito');
+  assert.equal(proposalReplaceChecks([old('a', null)], on).length, 1, 'vencimento desconhecido não prova que acabou');
+  assert.deepEqual(proposalReplaceChecks([old('a'), old('b')], on), [{ code: 'replaced_still_counted', facility_id: 'a', operation: 'Operação a',
+    text: 'A solicitação é para substituir Operação a e Operação b. Sem a quitação, as parcelas delas continuam na conta ao lado das novas.' }]);
+  assert.match(proposalReplaceChecks([old('a'), old('b')], { ...on, settledId: 'a' })[0].text, /substituir Operação b\. Sem a quitação, as parcelas dela/);
 });

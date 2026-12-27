@@ -118,6 +118,8 @@ test('API: lê em lote sob a organização, filtra por entidade, não escreve e 
 });
 
 test('API: registro novo das mesmas competências chega à fila; fonte que falha ou vem cortada é declarada', async (t) => {
+  // A missão tem uma conferência marcada para 17/01/2027; aqui importa o que acontece antes dela.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-27T15:00:00Z') });
   const original = globalThis.fetch; t.after(() => { globalThis.fetch = original; });
   const INV = id(70);
   const done = { ...closed(20, 5), as_of: '2026-11-30', origin: { investigation: { id: INV, step_seq: 2 } } };

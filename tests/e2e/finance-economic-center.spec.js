@@ -1146,6 +1146,23 @@ test('Central: estrutura não lida diz que não foi lida, sem zero; e a tela abr
   expect(await page.evaluate(()=>window.__cls)).toBeLessThanOrEqual(0.1);
 });
 
+test('Central: crédito contratado aparece na data em que começa, sem virar parcela nem saldo que falta',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-12-14T15:00:00Z'));
+  const base=debtStructure();
+  base.structure.operations[1]={facility_id:'00000000-0000-4000-8000-0000000000f8',operation:'Empréstimo novo',legal_entity_id:ENT,entity:'Entidade Teste 1',currency:'BRL',outstanding:null,balance_state:'not_started',starts_on:'2027-01-14',maturity_on:'2028-12-27',schedule_state:'no_balance',next_due_on:null};
+  base.structure.coverage[0].total=2;
+  await setup(page,{structure:base});
+  await open(page);
+  await expect(page.getByTestId('brief-debt')).toContainText('Saldo em 2 de 2 operações; 1 ainda não começou');
+  await expect(page.getByTestId('brief-principal')).toContainText('Próximo em 15 de jan de 2027');
+  await expect(page.getByTestId('brief-principal')).not.toContainText('fora da conta');
+  const first=page.getByTestId('rail-agenda').getByRole('listitem').first();
+  await expect(first).toContainText('Empréstimo novo');
+  await expect(first).toContainText('Início da operação');
+  await first.getByRole('button',{name:'Empréstimo novo'}).click();
+  await expect(page.getByRole('dialog')).toContainText('Ainda não começou');
+});
+
 test('Central: principal em 90 dias diz quando uma operação sem cronograma vence só depois da janela',async({page})=>{
   const base=debtStructure();
   base.structure.operations.push({facility_id:'00000000-0000-4000-8000-0000000000f9',operation:'Financiamento de frota',legal_entity_id:ENT,entity:'Entidade Teste 1',currency:'BRL',outstanding:'980000.00',balance_state:'fresh',maturity_on:'2039-09-15',schedule_state:'missing',maturity_only:true,next_due_on:'2039-09-15'});

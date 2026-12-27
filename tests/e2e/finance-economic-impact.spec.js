@@ -12,7 +12,7 @@ import {limitText,structureClause,structureCovenant} from '../../lib/finance/str
 import {monthDues} from '../../lib/finance/liquidity-month-dues.mjs';
 import {lineLossPlans} from '../../lib/finance/line-loss.mjs';
 import {proposalPlans} from '../../lib/api/domains/finance-proposal-cash.mjs';
-import {settlementInterestNote,settlementReading} from '../../lib/finance/proposal-plan-checks.mjs';
+import {proposalReplaceChecks,settlementInterestNote,settlementReading} from '../../lib/finance/proposal-plan-checks.mjs';
 import {proposalCashflowProblem,proposalCashflowText,proposalTermsText} from '../../lib/finance/proposal-cashflow.mjs';
 
 // Impacto econômico (ARA-44, Onda 1): a tela consome a API real de impacto; aqui a API é simulada.
@@ -1604,6 +1604,40 @@ test('liquidez com operação que ainda não começou: o plano sai, diz que ela 
   await expect(form).toContainText('Contratada, começa em 14/08/2026');
   await expect(form.getByLabel('Crédito entra em')).toHaveValue('2026-08-14');
   if(info.project.name==='mobile-chrome')expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+// ARA-51: a solicitação de refinanciamento sabe qual dívida troca. Quitar continua sendo escolha da pessoa, com o valor do banco.
+test('liquidez com proposta de refinanciamento: diz a dívida que troca, avisa que as duas estão na conta e leva à quitação',async({page},info)=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  const replaces=[{facility_id:FAC,operation:'Giro sintético CDI',maturity_on:null}];
+  const calls=await factorSetup(page,{answer:(...input)=>{
+    const result=liquidityAnswer(...input),{funding}=input[0].args;
+    for(const row of result.plan.funding?.proposals??[])row.checks=[...(row.checks??[]),...proposalReplaceChecks(replaces,{receivedOn:funding.received_on,settledId:funding.settles?.facility_id})];
+    return result;
+  }});
+  await offersRoute(page,{proposals:[{...OFFERS[0],replaces},...OFFERS.slice(1)]});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=liquidity`);
+  const form=page.getByRole('form',{name:'Premissas de liquidez'}),out=page.getByTestId('liquidity-result'),hint=form.getByText('A solicitação é para substituir Giro sintético CDI.');
+  await form.getByText('Propostas recebidas').click();
+  // Proposta de dívida nova não ganha uma operação a quitar.
+  await form.getByRole('checkbox',{name:/Beta/}).check();
+  await expect(hint).toBeHidden();
+  await form.getByRole('checkbox',{name:/Beta/}).uncheck();
+  await form.getByRole('checkbox',{name:/Alfa/}).check();
+  await expect(hint).toBeVisible();
+  await expect(form.locator('[name=settles]')).toHaveValue('');
+  await form.getByRole('button',{name:'Calcular o saldo'}).click();
+  await expect(out).toContainText('A solicitação é para substituir Giro sintético CDI. Sem a quitação, as parcelas dela continuam na conta ao lado das novas.');
+  if(info.project.name==='mobile-chrome')expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await out.getByRole('button',{name:'Informar a quitação de Giro sintético CDI'}).click();
+  await expect(form.locator('[name=settles]')).toHaveValue(FAC);
+  await expect(form.getByLabel('Valor para quitar (R$)')).toBeFocused();
+  await expect(form.getByLabel('Valor para quitar (R$)')).toHaveValue('');
+  await expect(hint).toBeHidden();
+  await form.getByRole('button',{name:'Usar o saldo registrado'}).click();
+  await expect(out).toContainText('quitam Giro sintético CDI');
+  await expect(out.getByRole('button',{name:/Informar a quitação/})).toHaveCount(0);
+  expect(calls.at(-1).body.args.funding.settles).toEqual({facility_id:FAC,amount_brl:400000});
 });
 
 test('liquidez com propostas: a data sugerida fica antes do vencimento da operação a quitar, e data tarde demais é explicada',async({page})=>{

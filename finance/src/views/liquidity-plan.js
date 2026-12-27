@@ -344,7 +344,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
           plan.base?.margin ? mutedText(`Folga das entradas: quanto a entrada por mês pode cair, igual em todos os meses, antes de o caixa ficar abaixo ${plan.minimum_cash === null ? 'de zero' : 'do mínimo'}. O resto do plano não muda.`) : null].filter(Boolean) }),
       structureCard(ctx, plan), tightCard(plan),
       // Juntas, a perda vem primeiro: é ela que as propostas respondem.
-      ...(plan.loss?.institutions.length ? [lossCard(ctx, plan), fundingCard(ctx, plan)] : [fundingCard(ctx, plan), lossCard(ctx, plan)]),
+      ...(plan.loss?.institutions.length ? [lossCard(ctx, plan), fundingCard(ctx, plan, { onSettle: (id) => study.settle(id) })] : [fundingCard(ctx, plan, { onSettle: (id) => study.settle(id) }), lossCard(ctx, plan)]),
       card({ className: 'liq-card', headingLevel: 2, title: 'Mês a mês', body: [narrow ? el('details', { class: 'eco-details liq-months' }, [el('summary', { text: `Ver os ${plan.months.length} meses ${studied}` }), months]) : months, actions, details] }),
       (plan.base || offered) && canWrite() ? el('section', { class: 'card liq-save', 'aria-label': 'Guardar o plano' }, saveRow('liquidity', [{ tool: 'project_liquidity_position', args }], s)) : null
     ].filter(Boolean);

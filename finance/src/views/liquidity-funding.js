@@ -40,7 +40,9 @@ export function fundingStudy(ctx, { load, asOf, lastDay, study = null }) {
   // Validade e prazo de contratação declarados pela instituição, conferidos enquanto a pessoa escolhe a data.
   const dates = el('div', { role: 'status', hidden: true });
   const settlesField = field({ label: 'Quita uma operação atual?', control: settles });
-  const terms = el('div', { class: 'liq-offer-terms', hidden: true }, [field({ label: 'Crédito entra em', control: on, hint: 'As parcelas vencem neste dia de cada mês (1 a 28).' }), dates, settlesField, late, amountField]);
+  // A solicitação de refinanciamento diz qual dívida ela troca; quitar continua sendo escolha da pessoa, com o valor do banco.
+  const swap = el('div', { class: 'liq-swap', role: 'note', hidden: true });
+  const terms = el('div', { class: 'liq-offer-terms', hidden: true }, [field({ label: 'Crédito entra em', control: on, hint: 'As parcelas vencem neste dia de cada mês (1 a 28).' }), dates, settlesField, swap, late, amountField]);
   let operations = [], offers = [], read = false, wanted = study?.facility_id ?? '', dated = Boolean(study?.received_on);
 
   const settled = () => operations.find((row) => row.facility_id === settles.value) ?? null;
@@ -55,13 +57,26 @@ export function fundingStudy(ctx, { load, asOf, lastDay, study = null }) {
     const conflicts = offers.filter((row) => chosen.has(row.id)).flatMap((row) => proposalDateChecks({ validUntil: row.valid_until, contractingDays: row.contracting_days }, { receivedOn: on.value, asOf: asOf() }).map((check) => `${row.provider}: ${check.text}`));
     dates.hidden = !conflicts.length;
     dates.replaceChildren(...(conflicts.length ? [warning(conflicts)] : []));
-    const operation = settled();
+    const operation = settled(), replaced = operation ? null : replaces();
+    swap.hidden = !replaced;
+    swap.replaceChildren(...(replaced ? [mutedText(`A solicitação é para substituir ${replaced.name}.`), button('Quitar com este crédito', { size: 'sm', attrs: { 'aria-label': `Quitar ${replaced.name} com este crédito` }, onClick: () => settle(replaced.facility_id) })] : []));
     amountField.hidden = !settles.value;
     useBalance.hidden = !operation || operation.outstanding === null || Boolean(amount.value.trim());
     balance.textContent = operation ? `${operation.outstanding === null ? 'Sem saldo registrado.' : `Saldo registrado em ${formatDate(operation.balance_as_of)}: ${brl(operation.outstanding)}.`} O valor de quitação vem do banco, com juros até a data e multa.` : '';
     late.hidden = !operation?.maturity_on || !on.value || on.value < operation.maturity_on;
     if (!late.hidden) late.textContent = `${operation.name} vence em ${formatDate(operation.maturity_on)}. Para quitar com o crédito novo, ele precisa entrar antes: no vencimento ou depois, a mesma dívida seria paga duas vezes.`;
   };
+  /** A primeira operação que as propostas marcadas nasceram para trocar e que ainda está na carteira. */
+  const replaces = () => { const ids = offers.filter((row) => chosen.has(row.id)).flatMap((row) => (row.replaces ?? []).map((item) => item.facility_id)); return operations.find((row) => ids.includes(row.facility_id)) ?? null; };
+  /** Escolhe a operação a quitar e leva ao valor, que só o banco sabe. */
+  function settle(facilityId) {
+    if (!operations.some((row) => row.facility_id === facilityId)) return false;
+    settles.value = facilityId;
+    suggestDate(); sync();
+    terms.closest('details')?.setAttribute('open', '');
+    amount.focus();
+    return true;
+  }
   /** Data que a pessoa ainda não escolheu acompanha a operação a quitar: antes do vencimento dela. */
   const suggestDate = () => {
     const matures = settled()?.maturity_on;
@@ -126,13 +141,13 @@ export function fundingStudy(ctx, { load, asOf, lastDay, study = null }) {
       suggestDate(); sync();
       return true;
     },
-    sync, settled, focusAmount: () => amount.focus(),
+    sync, settled, settle, focusAmount: () => amount.focus(),
     read: () => (chosen.size ? { ids: [...chosen], received_on: on.value, facility_id: settles.value || (read ? '' : wanted), amount: amount.value } : null)
   };
 }
 
-/** O caixa com cada proposta, lado a lado com o plano sem proposta. */
-export function fundingCard(ctx, plan) {
+/** O caixa com cada proposta, lado a lado com o plano sem proposta. `onSettle` leva à quitação da operação que a solicitação troca. */
+export function fundingCard(ctx, plan, { onSettle = null } = {}) {
   const { funding } = plan;
   if (!funding) return null;
   // A proposta que quita a operação sem juros calculados tem saldo mesmo quando o plano de hoje não tem.
@@ -154,6 +169,7 @@ export function fundingCard(ctx, plan) {
       ...outcomeCells(row.outcome, row.known_total, partial(row), row.stressed)]))
   ];
   const checks = [...funding.proposals.flatMap((row) => (row.checks ?? []).map((check) => `${row.label}: ${check.text}`)), ...(funding.settles?.reading?.covers === false ? [`${funding.settles.operation}: ${funding.settles.reading.text}`] : [])];
+  const replaced = funding.proposals.flatMap((row) => row.checks ?? []).find((check) => check.code === 'replaced_still_counted');
   const assumptions = [...new Set(funding.proposals.flatMap((row) => row.assumptions))];
   const notes = [
     funding.settles ? `Em ${formatDate(funding.received_on)}, ${brl(funding.settles.amount)} quitam ${funding.settles.operation}; as parcelas dela depois dessa data saem do plano.` : null,
@@ -171,6 +187,7 @@ export function fundingCard(ctx, plan) {
         el('thead', {}, el('tr', {}, columns.map((label, i) => el('th', { scope: 'col', class: i ? 'num' : '', text: label })))), el('tbody', {}, rows)])) : null,
       funding.refused.length ? el('div', { class: 'liq-missing', role: 'note' }, [el('strong', { text: `${plural(funding.refused.length, 'proposta ficou', 'propostas ficaram')} sem cálculo:` }), el('ul', {}, funding.refused.map((row) => el('li', { text: `${row.label}: ${row.reason_text}` })))]) : null,
       checks.length ? warning(checks) : null,
+      replaced && onSettle ? el('div', { class: 'liq-swap' }, button(`Informar a quitação de ${replaced.operation}`, { size: 'sm', onClick: () => onSettle(replaced.facility_id) })) : null,
       ...notes.map((note) => mutedText(note))
     ].filter(Boolean) });
 }
