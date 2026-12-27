@@ -55,7 +55,7 @@ function operationView(ctx, { row, entities, result, manage, run, close, onSaved
   // Solicitação aberta a partir do contrato: a tela leva a ela. Outra só faz sentido depois da contratação.
   const replacing = row.active ? (result.replacements ?? []).find((item) => item.facility_id === facility.id) ?? null : null;
   const inCourse = replacing?.request && replacing.request.status !== 'contracted';
-  const balance = manage ? button('Registrar saldo', { variant: row.no_balance && !row.leftover ? 'primary' : 'secondary', onClick: form((m) => m.balanceForm(ctx, facility)) }) : null;
+  const balance = manage ? button('Registrar saldo', { variant: row.no_balance && !row.leftover ? 'primary' : 'secondary', onClick: form((m) => m.balanceForm(ctx, facility, result)) }) : null;
   const verify = manage ? button('Confirmar dado', { variant: row.review && !row.no_balance ? 'primary' : 'secondary', onClick: confirm }) : null;
   const edit = manage ? button('Editar', { onClick: form((m) => m.facilityForm(ctx, entities, facility, null, { guarantees })) }) : null;
   const stale = row.leftover;

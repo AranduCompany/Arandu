@@ -27,10 +27,11 @@ const LIST = new Intl.ListFormat('pt-BR', { type: 'conjunction' });
 const opened = new Set();
 
 /** Duas ou mais operações com a mesma lacuna: o registro em conjunto evita um formulário por operação. */
-function batchLink(ctx, rows, key, entity) {
-  const loose = rows.map((o) => o.cells[key].batch).filter(Boolean);
-  if (loose.length < 2 || !ctx.can('edit_profile') || (key === 'contract' && !ctx.can('create_rfq'))) return null;
-  return linkButton(key === 'contract' ? `Registrar ${loose.length} contratos` : `Registrar ${loose.length} cronogramas`, ctx.href(portfolioHref(entity, loose[0])), { size: 'sm' });
+const BATCH = { 'registrar-contratos': (n) => `Registrar ${n} contratos`, 'registrar-cronogramas': (n) => `Registrar ${n} cronogramas`, 'atualizar-saldos': (n) => `Atualizar ${n} saldos` };
+function batchLinks(ctx, rows, key, entity) {
+  if (!ctx.can('edit_profile')) return [];
+  const wanted = rows.map((o) => o.cells[key].batch).filter(Boolean), times = (action) => wanted.filter((one) => one === action).length;
+  return [...new Set(wanted)].filter((action) => times(action) > 1 && (action !== 'registrar-contratos' || ctx.can('create_rfq'))).map((action) => linkButton(BATCH[action](times(action)), ctx.href(portfolioHref(entity, action)), { size: 'sm' }));
 }
 
 /** Abre, sobre esta tela, o formulário que resolve a pendência. A carteira só é lida quando alguém vai gravar. */
@@ -46,10 +47,10 @@ export function resolver(ctx, entities) {
         paymentForm(ctx, { operations: [{ facility_id: o.facility_id, operation: o.operation, currency: o.currency }], installment: cell.months[0]?.principal ? cell.months[0] : null, payoff: cell.payoff ?? null, onSaved: () => ctx.reload() });
         return;
       }
-      const [{ facilities: rows, guarantees }, forms] = await Promise.all([portfolio(), import('./portfolio-forms.js')]);
-      const facility = rows.find((row) => row.id === o.facility_id);
+      const [read, forms] = await Promise.all([portfolio(), import('./portfolio-forms.js')]);
+      const { facilities: rows, guarantees } = read, facility = rows.find((row) => row.id === o.facility_id);
       if (!facility) throw new Error('Esta operação não está mais disponível para a sua conta.');
-      if (cell.action === 'balance') forms.balanceForm(ctx, facility);
+      if (cell.action === 'balance') forms.balanceForm(ctx, facility, read);
       else if (cell.action === 'schedule') forms.scheduleForm(ctx, entities, rows, facility);
       else forms.facilityForm(ctx, entities, facility, null, { guarantees }).querySelector(`[name="${cell.field}"]`)?.focus();
     } catch (error) { toastError(error); } finally { trigger.disabled = false; }
@@ -209,7 +210,7 @@ export async function dataQuality(ctx) {
         onDismiss: () => { startOf(ctx, scope.value, data, { restart: true }); draw(); root.querySelector('.dq-summary')?.scrollIntoView({ block: 'nearest' }); } }) : null,
       data.operations_total ? summary(data) : null,
       data.operations_total ? card({ className: 'dq-card', headingLevel: 2, title: 'Por operação', subtitle: picked ? `${picked.label}: ${rows.length ? plural(rows.length, 'operação com pendência', 'operações com pendência') : 'nenhuma pendência'}. ${rows.length ? `Sem este dado: ${picked.effect.charAt(0).toLowerCase()}${picked.effect.slice(1)}` : ''}` : 'Escolha um dado para ver só as operações em que ele falta, ou abra uma operação.',
-        actions: picked ? [batchLink(ctx, rows, focus, scope.value === GROUP ? null : scope.value), button('Ver todas', { size: 'sm', variant: 'ghost', onClick: () => { focus = null; remember(); draw('[data-dim]'); } })].filter(Boolean) : null, body: [pick,
+        actions: picked ? [...batchLinks(ctx, rows, focus, scope.value === GROUP ? null : scope.value), button('Ver todas', { size: 'sm', variant: 'ghost', onClick: () => { focus = null; remember(); draw('[data-dim]'); } })] : null, body: [pick,
           rows.length ? el('ul', { class: 'dq-rows', role: 'list' }, rows.map((o) => operationRow(ctx, o, data.dimensions, { manage, resolve, picked: focus, fixed: fixed.get(o.facility_id) ?? null, expand: Boolean(picked) }))) : el('p', { class: 'muted', text: 'Todas as operações têm este dado em dia.' }),
           rows.length ? el('ul', { class: 'dq-legend', role: 'list', 'aria-label': 'Significado das marcas' }, Object.keys(STATE).filter((state) => rows.some((o) => Object.values(o.cells).some((cell) => cell.state === state))).map((state) => el('li', {}, [mark(state), textSpan(state === 'gap' && rows.some((o) => o.mismatches) ? 'Falta ou não confere' : STATE[state][1])]))) : null].filter(Boolean) })
         : emptyState({ title: 'Nenhuma operação ativa', iconName: 'layers', text: 'A qualidade é conferida por operação de dívida. Registre a primeira na carteira.', action: linkButton('Abrir a carteira', ctx.href(portfolioHref(scope.value === GROUP ? null : scope.value)), { variant: 'primary' }) }),

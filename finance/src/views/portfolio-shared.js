@@ -1,5 +1,5 @@
 // Rótulos e formatos da Carteira usados pela lista, pelo painel da operação e pelos formulários.
-import { percent } from '../core.js';
+import { formatDate, percent } from '../core.js';
 import { indexerLabel } from '../../../lib/finance/economic-twin-copy.mjs';
 
 export { indexerLabel };
@@ -8,6 +8,12 @@ export const SOURCES = { declared: 'Declarado pela empresa', contract: 'Contrato
 export function amount(value, currency, maximumFractionDigits = 0) {
   if (value === null || value === undefined || value === '') return '—';
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency, maximumFractionDigits }).format(Number(value));
+}
+/** Último saldo de uma operação, para conferir o número novo que está sendo copiado. */
+export function lastBalanceText({ facility, last }, when = '') {
+  if (!last) return 'Nenhum saldo registrado ainda.';
+  const money = (value) => amount(value, facility.currency, 2), owed = last.outstanding_amount ?? null, used = last.used_limit_amount ?? null;
+  return `Último: ${[owed === null ? null : used === null ? money(owed) : `${money(owed)} de saldo`, used === null ? null : `${money(used)} de limite usado`].filter(Boolean).join(' e ')} em ${[formatDate(last.as_of), when].filter(Boolean).join(', ')}.`;
 }
 const tight = (text) => text.replaceAll(' ', '\u00a0');
 /** Taxa como foi registrada: "CDI + 2,1% a.a.", "Prefixado, 12,68% a.a." ou só o indexador. Não quebra no meio. */
