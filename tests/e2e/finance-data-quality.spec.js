@@ -58,8 +58,8 @@ async function setup(page, { role = 'finance_manager', more = {}, empty = false,
     if (path === 'members') return json({ rows: [{ user_id: 'u1', role, display_name: 'Paula Nogueira' }], viewer_id: 'u1' });
     if (path === 'entities') return json({ rows: [{ id: MATRIZ, legal_name: 'Matriz', status: 'active' }, { id: FILIAL, legal_name: 'Filial', status: 'active' }], scope: 'group', can_admin: false });
     if (path === 'data-quality') return state.fail ? json({ error: 'Fonte indisponível' }, 502) : json(quality(url.searchParams.get('legal_entity_id')));
-    if (path === 'record-agreement') return state.failRecords ? json({ error: 'Fonte indisponível' }, 502) : json(agreement(state, records));
-    if (path === 'balance-reconciliation') return state.failBalances ? json({ error: 'Fonte indisponível' }, 502) : json(settled(state, settle));
+    if (path === 'record-agreement') return state.failRecords ? json({ error: 'Fonte indisponível' }, 502) : json({ ...agreement(state, records), tasks_read: !state.failTasks });
+    if (path === 'balance-reconciliation') return state.failBalances ? json({ error: 'Fonte indisponível' }, 502) : json({ ...settled(state, settle), tasks_read: !state.failTasks });
     if (path === 'facility-payments' && request.method() === 'POST') { state.paid = true; return json({ id: id(98) }, 201); }
     if (path === 'tasks' && request.method() === 'POST') { state.task = { id: id(80), title: body.title, due_on: body.due_on, assignee_id: body.assignee_id ?? null }; return json({ row: state.task }, 201); }
     if (path === 'portfolio') return json({ facilities: BASE.map((row) => ({ ...row, ...values[row.id] })), balances: [], guarantees: [], views: {} });
@@ -362,6 +362,21 @@ test('pagamento que faltava fecha o saldo; a conferência pedida vira tarefa do 
   await dialog.getByRole('button', { name: /^Registrar|^Salvar|^Gravar/ }).click();
   await expect(balances(page)).toContainText('3 operações conferidas: 1 não fecha.');
   await expect(settlement(page, 'Linha sem saldo')).toHaveCount(0);
+});
+
+test('tarefas não lidas: as duas conferências avisam que alguém pode já estar cuidando do item', async ({ page }) => {
+  const { state } = await setup(page);
+  state.failTasks = true;
+  await page.goto('/finance/data-quality.html');
+  for (const card of [balances(page), records(page)]) {
+    await expect(card.getByTestId('unread-tasks')).toContainText('As tarefas não puderam ser lidas agora, e alguém pode já estar conferindo um destes itens.');
+    await expect(card.getByTestId('unread-tasks').getByRole('link', { name: 'Ver as tarefas' })).toHaveAttribute('href', '/finance/tasks.html');
+  }
+  state.failTasks = false;
+  await page.reload();
+  await expect(settlement(page, 'Capital de giro')).toBeVisible();
+  await expect(condition(page, 'Cédula').first()).toBeVisible();
+  await expect(page.getByTestId('unread-tasks')).toHaveCount(0);
 });
 
 test('fonte não lida é dita: sem cronograma a conta segue, sem pagamentos nada é conferido, e a falha não leva a tela', async ({ page }) => {

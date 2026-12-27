@@ -77,8 +77,10 @@ test('conferência já pedida é reconhecida pelo contrato e pelo título; falha
   assert.equal((await call()).items[0].task.id, h.MISSION);
   h.state.tasks[0].related_id = h.CONTRACT2;
   assert.equal((await call()).items[0].task, null);
+  assert.equal((await call()).tasks_read, true);
   h.state.failTable = 'fin_tasks';
-  assert.equal((await call()).items.length, 1);
+  const unread = await call();
+  assert.deepEqual([unread.items.length, unread.tasks_read], [1, false]);
 });
 
 test('corte passado, método e entidade alheia são recusados', async () => {

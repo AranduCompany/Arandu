@@ -68,4 +68,8 @@ test('tarefa aberta é reconhecida pelo título do período; a origem de cada sa
   assert.equal(originText(again.movements[0]), '30/09/2026: Planilha carteira 30/09/2026.xlsx, linha 3; 31/10/2026: Planilha carteira 31/10/2026.xlsx, linha 3');
   assert.deepEqual(movementLines(again.movements[0], 'BRL'), ['De 30/09/2026 a 31/10/2026, o saldo caiu R$ 50.000,00. Os pagamentos lançados somam R$ 100.000,00 de principal.',
     'Diferença de R$ 50.000,00. O saldo caiu menos do que o principal lançado.', '1 pagamento ainda não foi conferido.']);
+  // Tarefa não lida não é tarefa que não existe.
+  h.state.failTable = 'fin_tasks';
+  const unread = await call();
+  assert.deepEqual([unread.tasks_read, unread.operations[0].task], [false, null]);
 });

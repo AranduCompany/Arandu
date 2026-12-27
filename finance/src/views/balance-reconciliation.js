@@ -5,7 +5,7 @@ import { button, linkButton, mutedText, tag } from '../ui.js';
 import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
 import { OUTSIDE_ORDER, RECONCILIATION_BOUNDARY, RECONCILIATION_STATE, movementLines, originText, outsideTitle, pendingMovement, reconciliationHeadline, reconciliationTaskTitle } from '../../../lib/finance/balance-reconciliation-copy.mjs';
 import { recordLink } from './context-panel.js';
-import { askCheck, scopedCard } from './record-check.js';
+import { askCheck, scopedCard, unreadTasksNote } from './record-check.js';
 
 // Falta lançamento: registrar o pagamento resolve. Saldo igual ao cronograma: o que se confere é o lançamento. Nos demais, o saldo.
 const PAYMENT_MISSING = ['no_payment', 'schedule_without_payment', 'fell_more'];
@@ -65,6 +65,7 @@ export const reconciliationCard = (ctx, { manage, resolve }) => scopedCard(ctx, 
     const pending = data.operations.filter((o) => pendingMovement(o));
     return { subtitle: reconciliationHeadline(data), body: [
       data.payments_read && !data.schedule_read ? el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan('O cronograma não pôde ser lido agora. A conferência abaixo usa só os pagamentos lançados.')]) : null,
+      unreadTasksNote(ctx, data, pending.length),
       pending.length ? el('ul', { class: 'agr-rows', role: 'list' }, pending.map((o) => row(ctx, o, { manage, resolve, onTask: reload }))) : null,
       pending.length ? mutedText(RECONCILIATION_BOUNDARY) : null, outside(ctx, data)
     ].filter(Boolean) };
