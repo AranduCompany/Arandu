@@ -23,7 +23,7 @@ import { buildEvidenceIndex, BASIS_ORDER, BASIS_GROUP_LABEL, methodologyLabel, s
 import { eligibleToRun, runProgressText } from '../../../lib/finance/economic-investigation-run.mjs';
 import { SCENARIO_TOOLS, reopenScenarioHref } from '../../../lib/finance/saved-scenarios-copy.mjs';
 import { thresholdFromForm, proposeReasonText, MISSION_BOUNDARY } from '../../../lib/finance/economic-mission-copy.mjs';
-import { missionHref, missionStateLabel } from '../../../lib/finance/mission-state.mjs';
+import { canPropose, missionHref, missionStateLabel } from '../../../lib/finance/mission-state.mjs';
 import { missionGapText, stepOriginatesMission } from '../../../lib/finance/mission-origins.mjs';
 
 import { freshTitle, INVESTIGATION_GROUPS, sameInvestigation } from '../../../lib/finance/investigation-list.mjs';
@@ -55,8 +55,8 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
       const result = await ctx.api(`${RESOURCE}?${params({ legal_entity_id: s.legal_entity_id, include: 'progress' })}`);
       if (mine !== seq) return;
       const rows = result.investigations || [];
-      root.replaceChildren(newForm(result.objective_kinds || Object.keys(OBJECTIVE_LABEL), rows), rows.length ? listCard(rows)
-        : card({ title: 'Investigações desta entidade', body: [emptyState({ title: 'Nenhuma investigação salva', iconName: 'layers', compact: true, text: 'Abra uma para guardar a análise etapa por etapa, com premissas, lacunas e fontes. Nada é decidido por ela.' })] }));
+      root.replaceChildren(canStart() ? newForm(result.objective_kinds || Object.keys(OBJECTIVE_LABEL), rows) : readerNote(), rows.length ? listCard(rows)
+        : card({ title: 'Investigações desta entidade', body: [emptyState({ title: 'Nenhuma investigação salva', iconName: 'layers', compact: true, text: !canStart() ? 'Quando alguém da equipe abrir uma, ela aparece aqui com as análises, as fontes e as lacunas.' : 'Abra uma para guardar a análise etapa por etapa, com premissas, lacunas e fontes. Nada é decidido por ela.' })] }));
     } catch (error) {
       if (mine !== seq) return;
       root.replaceChildren(error?.status === 404
@@ -97,7 +97,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
       el('div', { class: 'eco-inv-now' }, p ? [el('strong', { 'data-tone': p.tone, text: p.title }), mutedText(p.text, 'span')]
         : [tag(...stateLabel(row.state)), p === null ? mutedText('O passo atual não pôde ser lido agora.', 'span') : null].filter(Boolean)),
       mission ? linkButton('Abrir missão', ctx.href(mission), { size: 'sm', attrs: { ...attrsForHref(ctx.href(mission)), 'aria-label': `Abrir a missão de ${row.title}` } })
-        : button(p?.group === 'act' ? 'Continuar' : 'Abrir', { size: 'sm', attrs: { 'aria-label': `${p?.group === 'act' ? 'Continuar' : 'Abrir'} ${row.title}` }, onClick: () => openInvestigation(row.id) })
+        : button(p?.group === 'act' && canStart() ? 'Continuar' : 'Abrir', { size: 'sm', attrs: { 'aria-label': `${p?.group === 'act' && canStart() ? 'Continuar' : 'Abrir'} ${row.title}` }, onClick: () => openInvestigation(row.id) })
     ]);
   }
 
@@ -212,7 +212,9 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
     if (open) await runTool('plan_investigation', planArgs(goal));
   }
 
+  // Abrir, executar, pausar e consolidar: os papéis que o banco aceita. Quem só lê vê a lista, as análises e as evidências.
   const canStart = () => ctx.can('edit_profile') || canPropose(ctx.viewer?.role);
+  const readerNote = () => el('p', { class: 'muted', 'data-testid': 'investigation-reader', text: 'Abrir uma investigação cabe a quem analisa, gerencia ou administra as finanças do grupo. Você lê as que já existem.' });
   let continueKey = null;
   /** O banco só liga a continuação a uma investigação consolidada; por isso esta é fechada antes, com aviso. */
   async function continueToday() {
@@ -361,7 +363,8 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
     const followUp = investigationFollowUp({ investigation: info, steps, next, freshness });
     const trail = investigationTrail({ investigation: info, steps, next, missions: detail.missions, viewer: ctx.viewer, followUp, format: { money: brl, date: formatDate } });
     if (runner) trail.headline = { ...trail.headline, tone: 'accent', title: 'Executando as análises', text: runProgressText(runner), action: 'stop' };
-    const allowed = actionsFor(info.state, { hasResult });
+    const writes = canStart();
+    const allowed = writes ? actionsFor(info.state, { hasResult }) : [];
     const headline = trail.headline.action;
     const mission = steps.findLast((step) => missionEligible(step, info));
     const primary = { variant: 'primary' };
@@ -373,17 +376,17 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
         : headline === 'input' ? button('Informar valores', { ...primary, onClick: () => openAnalysis(trail.headline.tool, 'form') })
         : headline === 'redo' ? button(followUp.analyses.length === 1 ? 'Refazer a análise' : `Refazer ${followUp.analyses.length} análises`, { ...primary, iconName: 'refresh', onClick: () => runAvailable(followUp) })
         : headline === 'continue' ? button('Continuar com corte de hoje', { ...primary, iconName: 'arrowRight', onClick: continueToday })
-        : headline === 'data' ? button('Completar dados', { ...primary, attrs: { 'aria-expanded': String(filling === info.id) }, onClick: () => { filling = filling === info.id ? null : info.id; renderDetail(); root.querySelector('[data-testid="investigation-gaps"]')?.focus(); } })
+        : headline === 'data' ? button(writes ? 'Completar dados' : 'Ver o que falta', { ...primary, attrs: { 'aria-expanded': String(filling === info.id) }, onClick: () => { filling = filling === info.id ? null : info.id; renderDetail(); root.querySelector('[data-testid="investigation-gaps"]')?.focus(); } })
         : headline === 'reopen' ? linkButton('Reabrir em Cenários', ctx.href(reopenScenarioHref(info)), { ...primary, iconName: 'arrowRight' })
         : headline === 'mission' ? linkButton('Abrir missão', ctx.href(missionHref(trail.headline.mission) ?? '/finance/missions.html'), primary) : null,
-      headline === 'reopen' && info.state === 'open' ? button('Planejar investigação', { variant: 'secondary', onClick: plan }) : null,
+      writes && headline === 'reopen' && info.state === 'open' ? button('Planejar investigação', { variant: 'secondary', onClick: plan }) : null,
       mission && !trail.headline.mission ? button('Propor missão', { variant: headline === 'consolidate' ? 'primary' : 'secondary', iconName: 'flag', onClick: () => openAnalysis(mission.tool, 'mission', mission.seq) }) : null,
       !runner && allowed.includes('consolidate') ? button(ACTION_LABEL.consolidate, { variant: headline === 'consolidate' && !mission ? 'primary' : 'secondary', onClick: () => transition('consolidate') }) : null
     ];
-    const premises = info.state === 'open' && declared !== null;
+    const premises = writes && info.state === 'open' && declared !== null;
     const more = [
       allowed.includes('pause') ? { label: ACTION_LABEL.pause, icon: 'clock', onClick: () => transition('pause') } : null,
-      info.as_of < cutoffToday() && hasResult && ['open', 'paused', 'consolidated'].includes(info.state) && !detail.continued_by && canStart() ? { label: 'Continuar com corte de hoje', icon: 'arrowRight', onClick: continueToday } : null,
+      info.as_of < cutoffToday() && hasResult && ['open', 'paused', 'consolidated'].includes(info.state) && !detail.continued_by && writes ? { label: 'Continuar com corte de hoje', icon: 'arrowRight', onClick: continueToday } : null,
       premises ? { label: 'Usar premissas da conversa', icon: 'edit', onClick: adoptPremises } : null,
       allowed.includes('cancel') ? { label: ACTION_LABEL.cancel, icon: 'x', danger: true, onClick: () => transition('cancel') } : null
     ].filter(Boolean);
@@ -443,7 +446,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
   // Análises: o plano e o que já foi executado numa lista só. Cada linha diz a situação e abre o próprio resultado; o que
   // rodou fora do plano (outro cenário, versão anterior das premissas) vem depois, com o mesmo formato.
   function analysesCard(info, steps, next, staleOf) {
-    const open = info.state === 'open';
+    const open = info.state === 'open' && canStart();
     if (known !== info.id) { opened.clear(); auto = null; known = info.id; }
     const last = steps.findLast((s) => s.status === 'ok' && s.tool !== 'plan_investigation')?.seq ?? null;
     if (last !== auto) { opened.delete(auto); if (last !== null) opened.add(last); auto = last; }
@@ -452,7 +455,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
     const inPlan = new Set(planned.map((p) => p.latest_seq).filter((n) => n !== null && n !== undefined));
     const others = steps.filter((s) => !inPlan.has(s.seq));
     if (!steps.length && !planned.length) return card({ title: 'Análises', body: [emptyState({ title: 'Nenhuma etapa ainda', iconName: 'layers', compact: true, text: 'O plano diz quais análises têm cobertura nos registros desta entidade e quais estão sem dado.' })] });
-    return card({ title: 'Análises', subtitle: planned.length ? 'O servidor decide a cobertura e calcula; aqui você dispara o que está pronto e abre cada resultado.' : 'Ainda não há plano para esta investigação.', body: [
+    return card({ title: 'Análises', subtitle: planned.length ? `O servidor decide a cobertura e calcula; aqui você ${canStart() ? 'dispara o que está pronto e ' : ''}abre cada resultado.` : 'Ainda não há plano para esta investigação.', body: [
       next?.plan_stale ? el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan('O plano foi feito sob premissas anteriores. Planeje de novo para conferir a cobertura atual.')]) : null,
       planned.length ? el('ol', { class: 'inv-list', role: 'list', 'aria-label': 'Análises do plano' }, planned.map((step) => nextItem(step, open, bySeq.get(step.latest_seq) ?? null, staleOf, info))) : null,
       // O caminho de um acontecimento não faz parte do plano: entra quando a pessoa quer ligar a investigação à economia, e dele pode nascer missão.
@@ -596,12 +599,13 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
     else if (step.outcome === 'no_coverage' || step.outcome === 'error') tail = open && canRunNext(step, detail.investigation.state) ? button('Executar de novo', { size: 'sm', variant: 'ghost', onClick: () => runTool(step.tool, {}) }) : tag(step.outcome === 'error' ? 'Não concluída' : 'Sem resultado', 'warning');
     else if (blocked) tail = tag('Aguarda outra etapa', 'warning');
     else if (step.needs_input && open && hasParamForm(step.tool)) tail = button('Informar parâmetros', { size: 'sm', variant: 'secondary', onClick: () => toggleForm(item, step.tool) });
-    else if (step.needs_input) tail = tag('Precisa de valores seus', 'neutral');
+    else if (step.needs_input) tail = tag(canStart() ? 'Precisa de valores seus' : 'Precisa de valores', 'neutral');
     else if (canRunNext(step, detail.investigation.state) && open) tail = button('Executar', { size: 'sm', onClick: () => runTool(step.tool, {}) });
-    else tail = null;
+    // Sem comando na linha (quem só lê, ou investigação encerrada), a situação é dita: a ausência de resultado não é um resultado.
+    else tail = tag('Não executada', 'neutral');
     const note = uncovered ? step.note : blocked ? 'Depende de uma etapa do plano que está sem cobertura.' : waiting && !step.done ? `Depende de ${step.waiting_on.map(toolLabel).join(', ')}, ainda sem resultado nesta versão das premissas.`
       : step.outcome === 'no_coverage' ? 'A última execução não encontrou dado; consolidar não preenche esta lacuna.'
-      : (step.partial_dependencies || []).length ? `Usa ${step.partial_dependencies.map(toolLabel).join(', ')}, que tem resultado parcial; esta leitura não passa de parcial.` : step.needs_input && !step.done ? (hasParamForm(step.tool) ? 'Exige valores seus. Eles entram como hipótese declarada desta etapa, com unidade, e o servidor calcula.' : 'Exige preparação na conversa; a investigação não prepara ação.') : null;
+      : (step.partial_dependencies || []).length ? `Usa ${step.partial_dependencies.map(toolLabel).join(', ')}, que tem resultado parcial; esta leitura não passa de parcial.` : step.needs_input && !step.done ? (hasParamForm(step.tool) ? `${canStart() ? 'Exige valores seus' : 'Exige valores declarados por quem analisa'}. Eles entram como hipótese declarada desta etapa, com unidade, e o servidor calcula.` : 'Exige preparação na conversa; a investigação não prepara ação.') : null;
     const item = el('li', { class: 'inv-row', 'data-tool': step.tool, ...(result ? { 'data-seq': String(result.seq) } : {}) });
     const why = step.why || null;
     if (result) {
@@ -824,7 +828,8 @@ export async function economicInvestigationsPage(ctx) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(wantedDay ?? '') && wantedDay <= cutoffToday()) asOf.value = wantedDay;
   // Partida vinda do Twin, de um cenário ou de um sinal: só prepara. Criar é um clique, com entidade e data à vista.
   const journey = journeyById(entry.get('iniciar'));
-  const start = journey ? card({ title: `Nova investigação: ${journey.title}`, subtitle: 'Confira a entidade e a data acima. O servidor monta o plano; as etapas ficam guardadas.', body: [
+  const starts = ctx.can('edit_profile') || canPropose(ctx.viewer?.role);
+  const start = journey && starts ? card({ title: `Nova investigação: ${journey.title}`, subtitle: 'Confira a entidade e a data acima. O servidor monta o plano; as etapas ficam guardadas.', body: [
     el('div', { class: 'form-actions' }, [
       button('Abrir esta investigação', { variant: 'primary', iconName: 'arrowRight', onClick: () => { start.remove(); return panel.startJourney(journey, { scope: scope(), premises: {} }); } }),
       button('Dispensar', { variant: 'ghost', onClick: () => start.remove() })])] }) : null;

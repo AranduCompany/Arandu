@@ -9,6 +9,7 @@ import { button, field, emptyState, errorState, loading, tag, mutedText, linkBut
 import { economicEntitySelect, loadEntities, entityName } from './entities.js';
 import { startInvestigationHref } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
+import { canPropose } from '../../../lib/finance/mission-state.mjs';
 import { BATCH_INDEXERS } from '../../../lib/finance/contract-batch.mjs';
 import { dataStep } from '../../../lib/finance/resolution-queue.mjs';
 import { structurePanel, dependenciesPanel, ladderPanel, covenantsPanel, costsPanel, coveragePanel } from './economic-structure.js';
@@ -219,7 +220,7 @@ export async function economicTwinPage(ctx) {
     const simulate = new URLSearchParams({ ...(entity() ? { entidade: entity() } : {}), ...(kind ? { cenario: kind } : {}) });
     actions.replaceChildren(
       linkButton(simulateLabel, ctx.href(`/finance/economic-impact.html${simulate.size ? `?${simulate}` : ''}`), { variant: 'primary', size: 'sm' }),
-      linkButton(`Investigar ${topic.label}`, ctx.href(startInvestigationHref({ journey: topic.journey, entity: entity() || null, asOf: asOf.value })), { size: 'sm' }),
+      ...(canPropose(ctx.viewer?.role) ? [linkButton(`Investigar ${topic.label}`, ctx.href(startInvestigationHref({ journey: topic.journey, entity: entity() || null, asOf: asOf.value })), { size: 'sm' })] : []),
       tabId === 'vencimentos' ? linkButton('Abrir calendário', ctx.href(`/finance/calendar.html${suffix}`), { size: 'sm' }) : linkButton('Ver missões', ctx.href(`/finance/missions.html${suffix}`), { size: 'sm' })
     );
   }

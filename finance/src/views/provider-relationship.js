@@ -105,7 +105,7 @@ export async function openProviderRelationship(ctx, provider, {initialDetail = n
     };
     const redraw = (section = null) => {
       const expanded = attention.querySelector('details')?.open;
-      const summary = relationshipSummary(detail, { members: ctx.members ?? [] });
+      const summary = relationshipSummary(detail, { members: ctx.members ?? [], role: ctx.viewer?.role });
       header.replaceChildren(workspaceHead(summary, detail.timeline || []), el('div', { class: 'rel-head-actions' }, [
         // Caixa de trabalho já filtrada por esta instituição (prazos, tarefas e aprovações).
         el('a', { class: 'btn btn-sm btn-secondary', href: ctx.href(`/finance/tasks.html?provider_id=${encodeURIComponent(provider.id)}#deadline-radar`) }, [icon('calendar', { size: 14 }), textSpan(' Prazos desta instituição')]),

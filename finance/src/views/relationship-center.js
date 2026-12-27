@@ -10,6 +10,7 @@ import { button, emptyState, mutedText, tag } from '../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { CLOSE_CONTRACT, debtClosed, debtClosedText } from '../../../lib/finance/settled-contracts.mjs';
 import { TASK_EDITORS } from './shared/tasks.js';
+import { canRole } from '../../../lib/finance/permissions.mjs';
 import { entityName } from './entities.js';
 import { canRenegotiate, renegotiationButton } from './shared/renegotiation.js';
 
@@ -82,8 +83,8 @@ export function withSignals(items, signals) {
 }
 
 /** Itens de trabalho, do mais urgente ao menos; ausência nunca vira "em dia". */
-export function relationshipWorkItems({ contracts = [], rfqs = [], tasks = [], members = [], viewerId = null }) {
-  const items = [];
+export function relationshipWorkItems({ contracts = [], rfqs = [], tasks = [], members = [], viewerId = null, role = null }) {
+  const items = [], decides = !role || canRole(role, 'create_rfq');
   const contractsById = new Map(contracts.map((row) => [row.id, row]));
   // Pessoa fora da lista atual de membros não vira "Membro": a ausência é dita.
   const owner = (id) => {
@@ -98,7 +99,7 @@ export function relationshipWorkItems({ contracts = [], rfqs = [], tasks = [], m
     const base = { contractId: contract.id, contractStatus: contract.status, providerId: contract.provider_id, providerName: contract.provider_name, entityId: contract.legal_entity_id || null, category: contract.product || null,
       who: owner(contract.owner_id), role: 'contrato', actor: 'manage', href: `/finance/contracts.html?abrir=contrato#contract-${contract.id}`, cta: 'Abrir contrato',
       source: `Contrato ${contract.origin === 'imported' ? 'registrado pela empresa (carteira existente)' : 'registrado a partir de decisão no Arandu'}${contract.current_version ? ` · termos v${contract.current_version}` : ' · termos não estruturados'}` };
-    if (debtClosed(contract)) { items.push({ ...base, id: `c-${contract.id}`, situation: 'debt_closed', title: name, detail: debtClosedText(contract.debt_closed), due: contract.ends_on || null, cta: CLOSE_CONTRACT }); continue; }
+    if (debtClosed(contract)) { items.push({ ...base, id: `c-${contract.id}`, situation: 'debt_closed', title: name, detail: debtClosedText(contract.debt_closed), due: contract.ends_on || null, cta: decides ? CLOSE_CONTRACT : base.cta }); continue; }
     if (!contract.ends_on) { items.push({ ...base, id: `c-${contract.id}`, situation: 'no_end', title: name, detail: 'Sem data de término o Arandu não acompanha renovação nem aviso prévio.', due: null }); continue; }
     // Sem aviso prévio registrado, renewalStage presumiria 0 dias: a data-limite
     // é desconhecida e o item diz isso em vez de afirmar um prazo.
@@ -120,7 +121,7 @@ export function relationshipWorkItems({ contracts = [], rfqs = [], tasks = [], m
       window: `Decidir até ${formatDate(stage.deadline)} (${relativeDays(stage.deadline)}), ${notice}. Término em ${formatDate(contract.ends_on)}.`
     }[situation];
     items.push({ ...base, id: `c-${contract.id}`, situation, title: name, detail, due: situation === 'expired' ? contract.ends_on : stage.deadline,
-      cta: ['window', 'past_notice'].includes(situation) ? 'Decidir renovação no contrato' : base.cta });
+      cta: decides && ['window', 'past_notice'].includes(situation) ? 'Decidir renovação no contrato' : base.cta });
   }
   for (const rfq of rfqs) {
     if (!LIVE_RFQ.includes(rfq.status)) continue;
@@ -147,7 +148,7 @@ export function relationshipWorkItems({ contracts = [], rfqs = [], tasks = [], m
     if (task.source?.kind === 'renewal' && renewing.has(task.source.id) && (!task.assignee_id || task.assignee_id === contract?.owner_id)) continue;
     // Tarefa de contrato fora do recorte carregado: aparece (sem inventar instituição) em vez de sumir.
     if (contract && !contract.provider_id) continue;
-    const due = plan ? plan.due_on : task.due_on, record = plan || taskSource(task);
+    const due = plan ? plan.due_on : task.due_on, record = plan || taskSource(task, role);
     const overdue = due && due < todayIso();
     items.push({ id: `t-${task.id}`, situation: overdue ? 'task_overdue' : 'task', providerId: contract?.provider_id || null, providerName: contract?.provider_name || null, entityId: contract?.legal_entity_id ?? null, entityUnknown: !contract,
       category: contract?.product || null, title: plan ? plan.title : task.title, detail: `${plan ? `O próximo é ${plan.next}. ` : ''}${due ? `Prazo ${formatDate(due)} (${relativeDays(due)}).` : 'Sem prazo definido (não é atraso).'}`,
@@ -162,7 +163,7 @@ const order = (a, b) => SITUATIONS[a.situation].rank - SITUATIONS[b.situation].r
 /** Fila de trabalho com filtros por instituição, entidade, condição e situação. */
 export function relationshipWorkQueue(ctx, { entities, onOpenProvider = null, importButton = null }) {
   const contracts = ctx.data.contracts || [];
-  const base = relationshipWorkItems({ contracts, rfqs: ctx.data.rfqs || [], tasks: ctx.data.tasks || [], members: ctx.members || [], viewerId: ctx.viewer?.id || null });
+  const base = relationshipWorkItems({ contracts, rfqs: ctx.data.rfqs || [], tasks: ctx.data.tasks || [], members: ctx.members || [], viewerId: ctx.viewer?.id || null, role: ctx.viewer?.role });
   let items = base;
   // Radar: sinais vivos do Opportunity Engine, buscados por estado (e por
   // instituição quando o filtro está ativo, porque a linha apresentada não traz o provedor).

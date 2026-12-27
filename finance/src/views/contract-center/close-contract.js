@@ -14,7 +14,7 @@ export async function closeContract(ctx, contract, { onClosed = () => ctx.reload
     ctx.api(`contract-operations?contract_id=${encodeURIComponent(contract.id)}`).then((data) => (data.operations ?? []).filter((row) => row.status === 'active'))
   ]);
   // Marco, medição e revisão não se concluem por aqui: o registro de cada um diz como terminou.
-  const elsewhere = tasks.map((task) => ({ task, source: taskSource(task) })).filter(({ task }) => resolvesElsewhere(task));
+  const elsewhere = tasks.map((task) => ({ task, source: taskSource(task, ctx.viewer?.role) })).filter(({ task }) => resolvesElsewhere(task));
   const picks = tasks.filter((task) => !resolvesElsewhere(task)).map((task) => ({ task, control: el('input', { type: 'checkbox', checked: true }) }));
   const problem = el('p', { class: 'callout callout-error compact', role: 'alert', hidden: true });
   const form = el('form', { class: 'stack', id: 'close-contract-form' }, [

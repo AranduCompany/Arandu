@@ -4,6 +4,7 @@ import { el, enumLabel, formatDate, moneyIn, percent } from '../../core.js';
 import { button, confirmDialog, loading, mutedText, tag, toast, toastError } from '../../ui.js';
 import { classificationView, exposureGaps, indexerLabel } from '../../../../lib/finance/economic-twin-copy.mjs';
 import { startInvestigationHref } from '../../../../lib/finance/economic-investigation-copy.mjs';
+import { canPropose } from '../../../../lib/finance/mission-state.mjs';
 import { termField } from '../../../../lib/finance/contract-terms.mjs';
 import { termValue } from './terms.js';
 import { registerFromContract } from '../shared/contract-operation.js';
@@ -91,7 +92,7 @@ export function contractOperationsSection(ctx, contract, { manage = false } = {}
   function render(out) {
     const open = out.operations.filter((row) => row.status === 'active');
     const diverged = out.divergences.status === 'available' && out.divergences.items.length > 0;
-    const investigate = open.length ? el('a', { class: 'btn btn-sm btn-secondary', href: ctx.href(startInvestigationHref({ journey: diverged ? 'costs' : 'exposure', entity: contract.legal_entity_id ?? null, asOf: out.as_of })), text: diverged ? 'Investigar custos' : 'Investigar exposição' }) : null;
+    const investigate = open.length && canPropose(ctx.viewer?.role) ? el('a', { class: 'btn btn-sm btn-secondary', href: ctx.href(startInvestigationHref({ journey: diverged ? 'costs' : 'exposure', entity: contract.legal_entity_id ?? null, asOf: out.as_of })), text: diverged ? 'Investigar custos' : 'Investigar exposição' }) : null;
     const add = manage ? button('Registrar operação deste contrato', { size: 'sm', iconName: 'plus', onClick: () => registerFromContract({ ...ctx, reload: load }, contract.id) }) : null;
     head.replaceChildren(...[el('h3', { id: headId, text: 'Operações e exposição' }), investigate].filter(Boolean));
     const notes = documentNotes(out, contract);

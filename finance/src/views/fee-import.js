@@ -68,9 +68,10 @@ export function importErrorMessage(error) {
 }
 
 export function openFeeImport(ctx, { contracts = [], contractId = null } = {}) {
+  const confirms = ctx.can('create_rfq');
   const live = contracts.filter((c) => ['active', 'renewing'].includes(c.status) || c.id === contractId);
   const state = { file: null, bytes: null, format: null, columns: [], mapping: {}, preview: null, requestKey: uid(), confirmKey: null, selected: new Set() };
-  const steps = el('ol', { class: 'import-steps', 'aria-label': 'Etapas da importação' }, ['Arquivo', 'Mapeamento', 'Prévia', 'Resultado'].map((label, i) => el('li', { dataset: { step: String(i + 1) }, text: label })));
+  const steps = el('ol', { class: 'import-steps', 'aria-label': 'Etapas da importação' }, ['Arquivo', 'Mapeamento', 'Prévia', ...(confirms ? ['Resultado'] : [])].map((label, i) => el('li', { dataset: { step: String(i + 1) }, text: label })));
   const area = el('div', { class: 'stack import-area', 'aria-live': 'polite' });
   const setStep = (n) => { for (const li of steps.children) { const s = Number(li.dataset.step); li.setAttribute('aria-current', s === n ? 'step' : 'false'); li.dataset.done = String(s < n); } };
 
@@ -89,7 +90,7 @@ export function openFeeImport(ctx, { contracts = [], contractId = null } = {}) {
     setStep(1);
     const next = button('Ler colunas', { variant: 'primary', iconName: 'arrowRight', onClick: readFile });
     area.replaceChildren(
-      mutedText(`Formatos: CSV (UTF-8) ou XLSX sem fórmulas. Até ${IMPORT_LIMITS.bytes / 1024} KiB, ${IMPORT_LIMITS.rows} registros e ${IMPORT_LIMITS.columns} colunas; primeira linha é o cabeçalho. Nada é gravado antes da sua confirmação.`),
+      mutedText(`Formatos: CSV (UTF-8) ou XLSX sem fórmulas. Até ${IMPORT_LIMITS.bytes / 1024} KiB, ${IMPORT_LIMITS.rows} registros e ${IMPORT_LIMITS.columns} colunas; primeira linha é o cabeçalho. ${confirms ? 'Nada é gravado antes da sua confirmação.' : 'Você confere o que o arquivo traz; gravar cabe à administração ou à gestão financeira.'}`),
       field({ label: 'Contrato das tarifas', control: contract, required: true, hint: 'A cobrança observada é comparada às tarifas contratadas deste contrato.' }),
       field({ label: 'Arquivo', control: fileInput, required: true }), delimiterField, numbersField,
       field({ label: 'Origem do arquivo', control: source, required: true, hint: 'Use sempre o mesmo nome para o mesmo conjunto externo: é parte da chave contra duplicidade.' }),
@@ -168,11 +169,11 @@ export function openFeeImport(ctx, { contracts = [], contractId = null } = {}) {
     const tbody = el('tbody');
     const selCount = el('p', { class: 'small', role: 'status' });
     const confirm = button('Confirmar importação', { variant: 'primary', iconName: 'check' });
-    const sync = () => { selCount.textContent = `${plural(state.selected.size, 'linha selecionada', 'linhas selecionadas')} para gravar. Duplicadas selecionadas não criam registro novo.`; confirm.disabled = !state.selected.size; };
+    const sync = () => { selCount.textContent = !confirms ? 'Conferência sem gravação. Para importar, quem administra ou gerencia as finanças envia este mesmo arquivo.' : `${plural(state.selected.size, 'linha selecionada', 'linhas selecionadas')} para gravar. Duplicadas selecionadas não criam registro novo.`; confirm.disabled = !state.selected.size; };
     const draw = () => {
       tbody.replaceChildren(...p.rows.filter((r) => !filter.value || r.state === filter.value).map((r) => {
         const [label, tone] = STATE[r.state] || ['Situação desconhecida', 'neutral'];
-        const selectable = ['valid', 'duplicate'].includes(r.state);
+        const selectable = confirms && ['valid', 'duplicate'].includes(r.state);
         const box = el('input', { type: 'checkbox', 'aria-label': `Importar linha ${r.line}`, disabled: !selectable });
         box.checked = state.selected.has(r.line);
         box.addEventListener('change', () => { if (box.checked) state.selected.add(r.line); else state.selected.delete(r.line); sync(); });
@@ -206,10 +207,10 @@ export function openFeeImport(ctx, { contracts = [], contractId = null } = {}) {
     const historySlot = el('div', { class: 'import-history-slot' });
     area.replaceChildren(
       el('ul', { class: 'import-stats', 'aria-label': 'Resumo da prévia' }, Object.entries(STATE).filter(([k]) => stats[k]).map(([k, [label, tone]]) => el('li', { class: `tag tag-${tone}`, text: `${label}: ${stats[k]}` }))),
-      mutedText(`Prévia calculada pelo servidor sobre ${plural(p.rows.length, 'registro', 'registros')}. Só linhas válidas ou já registradas podem ser selecionadas.`),
+      mutedText(`Prévia calculada pelo servidor sobre ${plural(p.rows.length, 'registro', 'registros')}. ${confirms ? 'Só linhas válidas ou já registradas podem ser selecionadas.' : 'As marcadas são as que entrariam.'}`),
       el('div', { class: 'toolbar' }, [filter]),
       el('div', { class: 'table-card' }, el('table', { class: 'data-table compact import-preview' }, [el('thead', {}, el('tr', {}, ['Importar', 'Linha', 'Situação', 'Serviço', 'Período', 'Valor', 'Problemas'].map((t) => el('th', { scope: 'col', text: t })))), tbody])),
-      selCount, errBox, el('div', { class: 'form-actions' }, [button('Corrigir mapeamento', { variant: 'ghost', onClick: stepTwo }), confirm]), historySlot);
+      selCount, errBox, el('div', { class: 'form-actions' }, [button('Corrigir mapeamento', { variant: 'ghost', onClick: stepTwo }), confirms ? confirm : null].filter(Boolean)), historySlot);
     draw(); sync();
   }
 
@@ -239,6 +240,6 @@ export function openFeeImport(ctx, { contracts = [], contractId = null } = {}) {
   }
 
   stepOne();
-  return drawer({ title: 'Importar tarifas cobradas', subtitle: 'Extrato ou planilha de cobranças → prévia por linha → confirmação.', body: el('div', { class: 'stack' }, [steps, area]), className: 'drawer-wide import-drawer',
-    confirmClose: () => !state.open || import('./import-common.js').then((m) => m.leaveImport()) });
+  return drawer({ title: confirms ? 'Importar tarifas cobradas' : 'Conferir arquivo de tarifas', subtitle: `Extrato ou planilha de cobranças → prévia por linha${confirms ? ' → confirmação' : ', sem gravar'}.`, body: el('div', { class: 'stack' }, [steps, area]), className: 'drawer-wide import-drawer',
+    confirmClose: () => !state.open || !confirms || import('./import-common.js').then((m) => m.leaveImport()) });
 }

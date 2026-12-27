@@ -1479,6 +1479,25 @@ test('liquidez sob estresse: folga das entradas no plano, na perda e na proposta
   if(process.env.SHOTS)await out.screenshot({path:`${process.env.SHOTS}/liquidez-estresse-${info.project.name}.png`});
 });
 
+test('liquidez sob estresse: proposta sem conta no estresse é dita, e o resto do plano continua na tela',async({page},info)=>{
+  await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
+  await factorSetup(page,{answer:(body,query)=>{const out=liquidityAnswer(body,query);for(const row of out.plan.loss?.proposals??[])row.stressed=null;return out;}});
+  await boardRoute(page);await offersRoute(page);
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=liquidity&perda=${BOARD.by_currency[0].institutions[0].provider_id}`);
+  const form=page.getByRole('form',{name:'Premissas de liquidez'}),out=page.getByTestId('liquidity-result');
+  await expect(form.getByRole('checkbox',{name:/Alfa/})).toBeChecked();
+  for(const [name,value] of [['cash_brl','900.000,00'],['cash_source','Saldo dos bancos em 30/06'],['inflow_monthly_brl','100.000,00'],['inflow_source','Orçamento aprovado'],['outflow_source','Tesouraria conferiu a lista'],['other_interest_monthly_brl','10.000,00']])await form.locator(`[name=${name}]`).fill(value);
+  await form.getByText('Propostas recebidas').click();
+  await form.locator('[name=proposta]').nth(1).check();
+  await form.getByText('Estresse: CDI e entradas').click();
+  await form.getByLabel('Queda das entradas (%)').fill('30');
+  await form.getByRole('button',{name:'Calcular o saldo'}).click();
+  await expect(out).toContainText('Há proposta sem conta com entradas −30%.');
+  await expect(out.getByRole('table',{name:'Caixa sem cada instituição'}).getByRole('row').nth(3)).toContainText('Com Banco Sintético Beta no lugar');
+  if(info.project.name.startsWith('mobile'))await out.getByText(/^Ver os \d+ meses sem Banco Sintético Alfa/).click();
+  await expect(out.getByRole('table',{name:'Plano mês a mês'})).toBeVisible();
+});
+
 test('liquidez sem uma instituição: chegar pela dívida por instituição já traz ela marcada; link de outra empresa é explicado',async({page})=>{
   await page.clock.setFixedTime(new Date('2026-06-30T15:00:00Z'));
   const calls=await factorSetup(page,{answer:liquidityAnswer});

@@ -3,7 +3,7 @@
 import { el, formatDate, moneyIn, plural } from '../../core.js';
 import { linkButton, mutedText, tag } from '../../ui.js';
 import { consolidationText, freshnessText, objectiveLabel, originLines, stateLabel, statusLabel, toolLabel, gapText, uncheckedText } from '../../../../lib/finance/economic-investigation-copy.mjs';
-import { investigationHref, missionStateLabel, missionStateTone } from '../../../../lib/finance/mission-state.mjs';
+import { canPropose, investigationHref, missionStateLabel, missionStateTone } from '../../../../lib/finance/mission-state.mjs';
 import { investigationFollowUp } from '../../../../lib/finance/investigation-followup.mjs';
 import { investigationTrail } from '../../../../lib/finance/resolution-trail.mjs';
 import { trailNode } from '../resolution-trail.js';
@@ -37,6 +37,6 @@ export async function readRecord(ctx, { id }) {
       { title: 'Missões preparadas', testid: 'record-missions', body: missions?.length ? recordRows(missions.map((m) => [recordLink(ctx, 'missao', m.id ?? m.mission_id, m.objective ?? 'Missão'), tag(missionStateLabel(m.state), missionStateTone(m.state))])) : null },
       { title: 'Registro', body: [definitionList([['Aberta por', memberName(ctx.members, i.created_by)], ['Aberta em', formatDate(i.created_at)], ['Última mudança', formatDate(i.updated_at)], i.consolidation ? ['Consolidação', consolidationText(i.consolidation)] : null]), bullets(originLines(i).slice(0, 1))] }
     ],
-    actions: [linkButton(active ? 'Continuar investigação' : 'Abrir investigação', ctx.href(investigationHref(i)), { variant: 'primary' })]
+    actions: [linkButton(active && canPropose(ctx.viewer?.role) ? 'Continuar investigação' : 'Abrir investigação', ctx.href(investigationHref(i)), { variant: 'primary' })]
   };
 }
