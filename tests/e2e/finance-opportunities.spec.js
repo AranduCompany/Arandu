@@ -14,7 +14,7 @@ const concentration = { ...renewal, id: O2, opportunity_type: 'provider_concentr
   facts_snapshot: { share_pct: 80, currency: 'BRL' }, current_facts: { share_pct: 80, currency: 'BRL' }, source_object_type: 'provider', source_object_id: P1, discriminator: 'BRL', deadline: null, possible_action: 'open_sourcing' };
 const rules = [{ rule_key: 'contract_renewal', version: 2, enabled: true, parameters: { lead_days: 30, cooldown_days: 10 } }, { rule_key: 'provider_concentration', version: 1, enabled: true, parameters: { max_share_pct: 60, cooldown_days: 30 } }];
 
-async function setup(page, { role = 'admin', fail = false } = {}) {
+async function setup(page, { role = 'admin', fail = false, today = '2026-03-02', over = {} } = {}) {
   const calls = [];
   await page.route('**/api/finance/**', async (route) => {
     const req = route.request(); const u = new URL(req.url()); const path = u.pathname.replace('/api/finance/', '');
@@ -25,8 +25,8 @@ async function setup(page, { role = 'admin', fail = false } = {}) {
     if (path === 'members') return json({ ok: true, rows: [{ user_id: 'u1', role, display_name: 'Test actor' }, { user_id: U2, role: 'finance_manager', display_name: 'Revisora fixture' }], viewer_id: 'u1' });
     if (path === 'entities') return json({ ok: true, rows: [], scope: 'group', can_admin: role === 'admin' });
     if (path === 'opportunities' && req.method() === 'GET') return fail ? json({ ok: false, error: 'Falha controlada no teste' }, 503)
-      : json({ ok: true, ...presentOpportunityPage({ rows: [renewal, concentration], summary: [{ status: 'open', opportunities: 2, due_30: 1, overdue: 0 }], next: null, rules, today: '2026-03-02', names: { contracts: { [C1]: 'Contrato fixture' }, providers: { [P1]: 'Banco fixture' }, owners: { [C1]: U2 } } }) });
-    if (path === 'opportunities/detail') return json({ ok: true, ...presentOpportunityDetail({ opportunity: renewal, events: [{ created_at: '2026-03-01T09:00:00Z', event_type: 'opened', to_status: 'open', actor_id: null }], reviewers: [{ user_id: U2, display_name: 'Revisora fixture', role: 'finance_manager' }], entity: 'Entidade A' }) });
+      : json({ ok: true, ...presentOpportunityPage({ rows: [renewal, concentration], summary: [{ status: 'open', opportunities: 2, due_30: 1, overdue: 0 }], next: null, rules, today, names: { over, contracts: { [C1]: 'Contrato fixture' }, providers: { [P1]: 'Banco fixture' }, owners: { [C1]: U2 } } }) });
+    if (path === 'opportunities/detail') return json({ ok: true, ...presentOpportunityDetail({ opportunity: renewal, events: [{ created_at: '2026-03-01T09:00:00Z', event_type: 'opened', to_status: 'open', actor_id: null }], reviewers: [{ user_id: U2, display_name: 'Revisora fixture', role: 'finance_manager' }], entity: 'Entidade A', today, names: { over } }) });
     if (path.startsWith('opportunities/')) return json({ ok: true, id: O1, status: 'acknowledged' }, 201);
     if (path.startsWith('graph')) return json({ ok: true, rows: [], next_offset: null });
     return json({ ok: true, rows: [] });
@@ -66,6 +66,22 @@ test('o sinal leva à ação e diz com quem está; o nome abre o detalhe', async
   await expect(page.getByRole('columnheader', { name: 'Ação possível' })).toHaveCount(0);
   await row.getByRole('button', { name: /^Renovação de contrato se aproxima/ }).click();
   await expect(page.getByRole('dialog').getByText(/sugestão de trabalho, sem execução automática/)).toBeVisible();
+});
+
+test('regra que não roda há dias e renovação já resolvida: a lista diz as duas coisas', async ({ page }) => {
+  await setup(page, { today: '2026-03-06', over: { [C1]: 'Novo contrato já assinado com Banco Novo' } });
+  await page.goto('/finance/opportunities.html');
+  const summary = page.locator('.ledger-card').first(), row = page.locator('.ledger-table tbody tr').first();
+  await expect(summary).toContainText('Regras verificadas pela última vez em 02 de mar de 2026');
+  await expect(summary.locator('.tag')).toHaveText('Verificação atrasada');
+  // Dias contados de hoje, e não os 14 guardados quando a regra rodou.
+  await expect(row).toContainText('(em 10 dias)');
+  await expect(row).toContainText('Novo contrato já assinado com Banco Novo: não há renovação a decidir.');
+  await expect(row.getByRole('link', { name: /^Ver o contrato/ })).toHaveAttribute('href', new RegExp(`#contract-${C1}$`));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  await row.getByRole('button', { name: /^Renovação de contrato se aproxima/ }).click();
+  await expect(page.getByRole('dialog')).toContainText('não há renovação a decidir');
+  await expect(page.getByRole('dialog').getByRole('button', { name: /Criar rascunho de solicitação/ })).toHaveCount(0);
 });
 
 test('quem só acompanha vê o detalhe no lugar da ação', async ({ page }) => {
