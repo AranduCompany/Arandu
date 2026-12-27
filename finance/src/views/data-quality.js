@@ -4,6 +4,7 @@ import { el, formatDate, icon, moneyIn, plural, textSpan } from '../core.js';
 import { button, card, emptyState, errorState, field, linkButton, loading, mutedText, tag, toast, toastError } from '../ui.js';
 import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
 import { economicEntitySelect, loadEntities } from './entities.js';
+import { registerFromContract } from './shared/contract-operation.js';
 import { agreementCard } from './record-agreement.js';
 import { reconciliationCard } from './balance-reconciliation.js';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
@@ -132,7 +133,8 @@ function changeCard(ctx, change, { at, twin, onDismiss }) {
 
 function outsideRow(ctx, item, { manage, guarantee }) {
   const label = { size: 'sm', variant: 'ghost' };
-  const action = item.kind === 'garantia' ? (manage ? button(item.action, { ...label, onClick: () => guarantee(item.id) }) : null)
+  const action = item.register && manage ? button('Registrar operação', { ...label, attrs: { 'aria-label': `Registrar operação: ${item.title}` }, onClick: () => registerFromContract(ctx, item.id) })
+    : item.kind === 'garantia' ? (manage ? button(item.action, { ...label, onClick: () => guarantee(item.id) }) : null)
     : item.kind === 'extracao' ? linkButton(item.action, ctx.href(`/finance/extractions.html?id=${encodeURIComponent(item.id)}`), label)
       : linkButton(item.action, ctx.href(recordPage(item.kind, item.id)), { ...label, attrs: recordAttrs(item.kind, item.id) });
   return el('li', {}, [el('div', {}, [el('strong', { text: item.title }), soft([item.text, item.on ? `Prazo ${formatDate(item.on)}${item.late ? ', vencido' : ''}.` : null].filter(Boolean).join(' '))]), action].filter(Boolean));

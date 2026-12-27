@@ -1,3 +1,4 @@
+/* global __ARANDU_DEMO__ */
 // Negotiation Studio: continuidade contrato → renegociação → decisão → contrato.
 // A origem vem do evento canônico `rfq_created_from_contract` (gravado por
 // fin_start_contract_rfq); nada é inferido por título ou instituição. Etapa sem
@@ -6,7 +7,7 @@ import { linkAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, plural, productLabel, CONTRACT_STATUS, RFQ_STATUS, textStrong } from '../core.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { mutedText, button, toastError } from '../ui.js';
-import { readOrigin, refinancingCloseout } from './shared/current-operation.js';
+import { readOrigin, contractCloseout } from './shared/current-operation.js';
 import { incumbentInvite, INCUMBENT_TEXT } from '../../../lib/finance/incumbent-onboarding.mjs';
 
 const INCUMBENT_TAG = { none: 'Não convidada', invited: 'Convite enviado', accepted: 'No portal', closed: 'Convite encerrado' };
@@ -62,11 +63,19 @@ export function negotiationJourney(rfq, { origin, decision = null, contract = nu
 
 const STATE_TEXT = { done: 'registrado', current: 'etapa atual', todo: 'ainda não', missing: 'sem registro' };
 
-/** Cartão de origem: contrato, condições registradas, jornada e retorno. Assíncrono; nada se não houver origem. */
+/** Cartão de origem: contrato, condições registradas, jornada e retorno. Assíncrono; sem origem, só o que falta depois do contrato. */
 export function negotiationOrigin(ctx, rfq, { decision = null, contract = null, pending = null, onCloseout = null } = {}) {
   const slot = el('section', { class: 'card negotiation-origin', id: 'negotiation-origin', 'aria-labelledby': 'negotiation-origin-title', hidden: true });
   readOrigin(ctx, rfq).then(async (originId) => {
-    if (!originId) return;
+    if (!originId) {
+      // Crédito novo: não há renegociação a contar, mas o contrato ainda precisa virar dívida na carteira.
+      if (!contract || rfq.product !== 'credit' || (__ARANDU_DEMO__ && ctx.mode === 'demo')) return;
+      slot.removeAttribute('aria-labelledby');
+      slot.setAttribute('aria-label', 'Depois do contrato');
+      slot.replaceChildren(el('div', { class: 'card-body' }, contractCloseout(ctx, rfq, contract, onCloseout)));
+      slot.hidden = false;
+      return;
+    }
     // Leitura canônica da continuidade (versão de origem, propostas por autoria,
     // decisões e contratos resultantes). Falha não esconde o cartão: declara.
     let process = null, continuityError = false;
@@ -109,7 +118,7 @@ export function negotiationOrigin(ctx, rfq, { decision = null, contract = null, 
         ].filter(Boolean))]),
       el('div', { class: 'card-body stack' }, [
         origin ? incumbentOnboarding(ctx, rfq, origin) : null,
-        contract && (origin?.product ?? rfq.product) === 'credit' ? refinancingCloseout(ctx, rfq, contract, onCloseout) : null,
+        contract && (origin?.product ?? rfq.product) === 'credit' ? contractCloseout(ctx, rfq, contract, onCloseout) : null,
         continuityError ? el('p', { class: 'muted small', role: 'status', text: 'O histórico completo da renegociação (versão de origem e propostas por autoria) não pôde ser consultado agora; o restante segue disponível.' }) : null,
         economics,
         el('details', { class: 'negotiation-terms' }, [

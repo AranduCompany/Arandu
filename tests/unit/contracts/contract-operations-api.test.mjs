@@ -80,3 +80,24 @@ test('operação de contrato no nível de grupo também é lida', async () => {
 test('escrita é recusada', async () => {
   await assert.rejects(call(base, 'POST'), (error) => error.status === 405);
 });
+
+const DECISION = id(8), OFFER = id(10);
+const decided = (over = {}) => (table, url) => (table === 'fin_contracts' ? base(table, url).map((row) => ({ ...row, title: null, decision_id: DECISION })) : table === 'fin_contract_versions' ? []
+  : table === 'fin_facilities' ? [] : table === 'fin_decisions' ? [{ id: DECISION, proposal_id: OFFER, external_proposal_id: null, snapshot: { proposals: [{ proposal_id: OFFER, version: 2, terms: { offered_amount: 4200000, index: 'pre', interest_rate_month: 1.25, amortization: 'price' } }] }, ...over }] : base(table, url));
+
+test('contrato de uma decisão: o rascunho parte da proposta que ela guardou, e os termos também', async () => {
+  const out = await call(decided());
+  assert.deepEqual([out.draft.principal_amount, out.draft.indexer, out.draft.rate_pct_year], [4200000, 'pre', 16.0755]);
+  assert.deepEqual([out.accepted.status, out.accepted.version, out.accepted.monthly_rate_pct], ['available', 2, 1.25]);
+  assert.deepEqual(out.accepted.terms.map((item) => item.key), ['principal_amount', 'rate_pct_month', 'indexer', 'amortization']);
+  const read = sent.find((entry) => entry.table === 'fin_decisions');
+  assert.ok(read.url.includes(`organization_id=eq.${ORG}`) && read.authorization === 'Bearer user-jwt');
+});
+
+test('decisão sem a proposta guardada, ou não lida, é dita; o rascunho fica só com o contrato', async () => {
+  const missing = await call(decided({ snapshot: {} }));
+  assert.deepEqual([missing.accepted.status, missing.accepted.terms, 'principal_amount' in missing.draft], ['missing', [], false]);
+  const failed = await call((table, url) => (table === 'fin_decisions' ? new Error() : decided()(table, url)));
+  assert.deepEqual([failed.accepted.status, 'principal_amount' in failed.draft], ['unavailable', false]);
+  assert.equal((await call()).accepted.status, 'not_applicable', 'contrato fora de uma concorrência não lê decisão');
+});

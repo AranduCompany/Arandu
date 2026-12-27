@@ -1405,6 +1405,12 @@ test('lifecycle: contrato da decisão não presume aviso prévio nem guarda erro
   const target=new Date(Date.UTC(y,m-1+36,1));target.setUTCDate(Math.min(d,new Date(Date.UTC(target.getUTCFullYear(),target.getUTCMonth()+1,0)).getUTCDate()));
   await expect(form.getByLabel('Fim da vigência')).toHaveValue(target.toISOString().slice(0,10));
   await expect(form).toContainText('Sugerido pelo prazo de 36 meses da proposta escolhida');
+  // O fim sugerido acompanha o início; depois que a pessoa escreve outro, fica o dela.
+  await form.getByLabel('Início da vigência').fill('2027-01-31');
+  await expect(form.getByLabel('Fim da vigência')).toHaveValue('2030-01-31');
+  await form.getByLabel('Fim da vigência').fill('2029-06-30');
+  await form.getByLabel('Início da vigência').fill('2027-02-10');
+  await expect(form.getByLabel('Fim da vigência')).toHaveValue('2029-06-30');
   await form.getByRole('button',{name:'Registrar contrato',exact:true}).click();
   await expect(form).toContainText('Informe o aviso prévio em dias');
   await expect(notice).toBeFocused();
@@ -1413,9 +1419,10 @@ test('lifecycle: contrato da decisão não presume aviso prévio nem guarda erro
   await expect(form).toContainText('Use um número inteiro de dias');
   expect(bodies).toHaveLength(0);
   await notice.fill('0');
-  await page.route('**/finance/contracts.html*',route=>route.fulfill({contentType:'text/html',body:'<h1>Contratos</h1>'}));
   await form.getByRole('button',{name:'Registrar contrato',exact:true}).click();
-  await expect(page).toHaveURL(/contracts\.html#contract-/);
+  await expect(page.getByText('Contrato registrado. Os marcos de renovação já estão no calendário.')).toBeVisible();
+  // Crédito: o passo seguinte (levar a dívida para a carteira) está nesta solicitação, então a pessoa fica nela.
+  await expect(page).toHaveURL(/rfq\.html\?id=/);
   expect(bodies).toHaveLength(1);
   expect(bodies[0].renewal_notice_days).toBe(0);
 });

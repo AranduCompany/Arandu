@@ -6,6 +6,7 @@ import { classificationView, exposureGaps, indexerLabel } from '../../../../lib/
 import { startInvestigationHref } from '../../../../lib/finance/economic-investigation-copy.mjs';
 import { termField } from '../../../../lib/finance/contract-terms.mjs';
 import { termValue } from './terms.js';
+import { registerFromContract } from '../shared/contract-operation.js';
 
 const STATE = {
   same: ['Igual', 'success'], different: ['Diferente', 'warning'], only_contract: ['Falta na operação', 'neutral'],
@@ -87,18 +88,11 @@ export function contractOperationsSection(ctx, contract, { manage = false } = {}
       load();
     } catch (error) { toastError(error); }
   }
-  async function register(draft) {
-    try {
-      const [{ loadEntities }, { facilityForm }] = await Promise.all([import('../entities.js'), import('../portfolio-forms.js')]);
-      facilityForm({ ...ctx, reload: load }, await loadEntities(ctx), null, draft);
-    } catch (error) { toastError(error); }
-  }
-
   function render(out) {
     const open = out.operations.filter((row) => row.status === 'active');
     const diverged = out.divergences.status === 'available' && out.divergences.items.length > 0;
     const investigate = open.length ? el('a', { class: 'btn btn-sm btn-secondary', href: ctx.href(startInvestigationHref({ journey: diverged ? 'costs' : 'exposure', entity: contract.legal_entity_id ?? null, asOf: out.as_of })), text: diverged ? 'Investigar custos' : 'Investigar exposição' }) : null;
-    const add = manage ? button('Registrar operação deste contrato', { size: 'sm', iconName: 'plus', onClick: () => register(out.draft) }) : null;
+    const add = manage ? button('Registrar operação deste contrato', { size: 'sm', iconName: 'plus', onClick: () => registerFromContract({ ...ctx, reload: load }, contract.id) }) : null;
     head.replaceChildren(...[el('h3', { id: headId, text: 'Operações e exposição' }), investigate].filter(Boolean));
     const notes = documentNotes(out, contract);
     if (NOT_DEBT.has(contract.product) && !out.operations.length) {

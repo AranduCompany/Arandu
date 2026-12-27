@@ -1821,3 +1821,26 @@ test('documentos do contrato: o módulo que não carrega vira aviso com recarga,
   await expect(panel.getByRole('alert')).toContainText('Uma parte da página não carregou');
   await expect(panel.getByRole('button', { name: 'Recarregar a página' })).toBeVisible();
 });
+
+test('contrato que nasceu de uma decisão: as condições aceitas preenchem a versão 1 só quando a pessoa pede', async ({ page }) => {
+  const contract = { ...CONTRACT_ROW, title: null, origin: 'awarded', decision_id: '00000000-0000-4000-8000-0000000000f1', current_version: 0 };
+  const calls = await mockSession(page, { contracts: [contract], detail: { ...DETAIL, contract, effective: null, versions: [] } });
+  let failed = true;
+  await page.route('**/api/finance/contract-operations?**', (route) => route.fulfill({ json: { ok: true, operations: [], candidates: [], draft: {}, accepted: failed ? { status: 'unavailable', version: null, terms: [], draft_fields: [] }
+    : { status: 'available', version: 2, terms: [{ key: 'principal_amount', value: 4200000 }, { key: 'rate_pct_month', value: 1.25 }, { key: 'indexer', value: 'pre' }], draft_fields: [] } } }));
+  const open = async () => { await page.goto(`/finance/contracts.html?abrir=contrato#contract-${CONTRACT}`); await page.getByRole('button', { name: 'Estruturar termos' }).first().click(); };
+  await open();
+  await expect(page.getByText('As condições da proposta aceita não puderam ser lidas agora. Preencha com o contrato assinado.')).toBeVisible();
+  failed = false;
+  await page.goto('about:blank');
+  await open();
+  const known = page.getByLabel('Condições da proposta aceita');
+  await expect(known).toContainText('Proposta aceita, versão 2');
+  await expect(known).toContainText(/R\$\s4\.200\.000/);
+  const principal = page.getByLabel(/^Valor principal contratado/);
+  await expect(principal).toHaveValue('');
+  await known.getByRole('button', { name: 'Preencher os termos com estas condições' }).click();
+  await expect(principal).toHaveValue(/4.?200.?000/);
+  expect(calls.some((call) => call.path === 'contract-terms')).toBe(false);
+  await noHorizontalOverflow(page);
+});
