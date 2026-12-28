@@ -387,7 +387,7 @@ test('responsável do contrato e tarefa de contrato com contexto: qual contrato 
 
   await page.goto('/finance/dashboard.html');
   const item = page.locator('.action-row', { hasText: 'Obrigação: Dívida líquida / EBITDA' });
-  await expect(item).toContainText('Banco Carteira · Crédito · Vencida');
+  await expect(item).toContainText(/Banco Carteira · Crédito · prazo em .*Prazo vencido há/);
   // Medição se registra no covenant: o painel leva até ela e não oferece concluir à mão.
   await expect(item).toContainText('Registrar a medição');
   await expect(item.getByRole('link', { name: /Obrigação: Dívida líquida/ })).toHaveAttribute('href', '/finance/covenants.html?id=00000000-0000-4000-8000-0000000000fb');
@@ -748,11 +748,11 @@ test('painel: tarefa sem responsável não aparece como sua; a sua é marcada co
   ] });
   await page.route('**/api/finance/members**', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, viewer_id: 'u1', rows: [{ user_id: 'u1', role: 'finance_manager', display_name: 'Paula Nogueira' }, { user_id: U.rui, role: 'analyst', display_name: 'Rui Tavares' }] }) }));
   await page.goto('/finance/dashboard.html');
-  await expect(page.locator('.action-row', { hasText: 'Minha tarefa vencida' })).toContainText('Com você · Vencida');
-  await expect(page.locator('.action-row', { hasText: 'Tarefa sem dono vencida' })).toContainText('Sem responsável · Vencida');
+  await expect(page.locator('.action-row', { hasText: 'Minha tarefa vencida' })).toContainText(/Com você · .*prazo em \d{2} de \w{3} de \d{4}.*Prazo vencido há \d+ dias?/);
+  await expect(page.locator('.action-row', { hasText: 'Tarefa sem dono vencida' })).toContainText(/Sem responsável · prazo em .*Prazo vencido há/);
   await expect(page.locator('.action-row', { hasText: 'Tarefa do Rui vencida' })).toHaveCount(0);
   // Sem ninguém atribuído, vale quem responde pelo registro de origem.
-  await expect(page.locator('.action-row', { hasText: 'Medição do meu covenant' })).toContainText('Com você · Vencida');
+  await expect(page.locator('.action-row', { hasText: 'Medição do meu covenant' })).toContainText(/Com você · .*prazo em \d{2} de \w{3} de \d{4}.*Prazo vencido há \d+ dias?/);
   await expect(page.locator('.action-row', { hasText: 'Medição do covenant do Rui' })).toHaveCount(0);
   // As três que pedem ação já estão acima: a aba diz que mostra as outras.
   await page.getByRole('tab', { name: 'Outras tarefas 2' }).click();

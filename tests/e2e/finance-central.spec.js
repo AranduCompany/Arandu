@@ -14,7 +14,7 @@ const RELATIONSHIP = { ok: true, provider: { id: P_ATLAS, name: 'Atlas Bank' }, 
   metrics: { invited: 0, responded: 0, response_rate: null, median_response_days: null, active_contracts: 1, open_issues: 0, median_resolution_days: null, definitions: {} } };
 const SUMMARY = [{ currency: 'BRL', schedules: 4, schedules_observed: 3, observations: 6, verified: 4, above: 2, above_total: 880.4, below: 0, below_total: 0, equal: 1, not_comparable: 1, missing_reference: 0, open_review: 2, under_review: 0, closed_review: 1, contracted_total: 1000, observed_total: 1880.4 }];
 
-async function setup(page, { role = 'admin', crmFails = false, feesStatus = 200, feesCode = null, overview = OVERVIEW, extraActivities = [], missions = [], missionsStatus = 200, attention = null, attentionStatus = 200 } = {}) {
+async function setup(page, { role = 'admin', crmFails = false, feesStatus = 200, feesCode = null, overview = OVERVIEW, extraActivities = [], missions = [], missionsStatus = 200, attention = null, attentionStatus = 200, entities = [] } = {}) {
   const activities = [...extraActivities, { id: A1, organization_id: ORG, version: 1, kind: 'follow_up', subject: 'Retornar sobre tarifa PIX', status: 'planned', due_on: day(-1), owner_id: 'u1', source_reference: 'Reunião de 20/10', related_type: 'provider', related_id: P_ATLAS }];
   const calls = [];
   await page.route('**/api/finance/**', async (route) => {
@@ -27,7 +27,7 @@ async function setup(page, { role = 'admin', crmFails = false, feesStatus = 200,
     if (path === 'overview') return json(overview);
     if (path === 'contract-detail') return json({ ok: true, contract: CONTRACT, effective: null, versions: [], amendments: [], milestones: [], children: [], documents: [], events: [] });
     if (path === 'members') return json({ ok: true, rows: [{ user_id: 'u1', role, display_name: 'Paula Nogueira' }], viewer_id: 'u1' });
-    if (path === 'entities') return json({ ok: true, rows: [], scope: 'group', can_admin: role === 'admin' });
+    if (path === 'entities') return json({ ok: true, rows: entities, scope: 'group', can_admin: role === 'admin' });
     if (path === 'provider-relationship') return json(RELATIONSHIP);
     if (path === 'economic-missions' && u.searchParams.get('queue') === 'decisions') return missionsStatus === 200 ? json({ ok: true, rows: missions }) : json({ ok: false, error: 'indisponível' }, missionsStatus);
     if (path === 'attention') return attentionStatus === 200 ? json({ ok: true, as_of: day(0), debt: { endings: [], leftovers: [], missing: [], review: [], ...attention?.debt }, missions: { groups: { act_now: [], reevaluate: [], comparable: [], review_open: [], ...attention?.missions }, gaps: [] } }) : json({ ok: false, error: 'indisponível' }, attentionStatus);
@@ -637,6 +637,25 @@ test('Painel traz a dívida que pede alguém e a missão parada, cada uma com o 
   await box.getByText('Filtrar', { exact: true }).click();
   await box.getByRole('group', { name: 'Filtrar pendências por origem' }).getByRole('button', { name: /^Dívida/ }).click();
   await expect(box.locator('.action-row').filter({ visible: true })).toHaveCount(4);
+});
+
+test('Painel: solicitação com o prazo encerrado, aviso prévio vencido e proposta vencida do mesmo contrato são uma linha só', async ({ page }) => {
+  const R1 = '00000000-0000-4000-8000-0000000000a1', R2 = '00000000-0000-4000-8000-0000000000a2', title = 'Refinanciamento — empréstimo a prazo';
+  const contract = { ...CONTRACT, status: 'renewing', ends_on: day(24), renewal_notice_days: 30 };
+  const rfq = (id, more = {}) => ({ id, title, product: 'credit', status: 'collecting', revision: 1, owner_id: 'u1', legal_entity_id: D_ENT, response_deadline: day(-50), demand: {}, invites: [{ status: 'accepted' }], proposals: [], ...more });
+  const stuck = endsIn(F2, 'Giro percentual', 24, { contract_id: C1, legal_entity_id: D_ENT, state: 'request',
+    request: { id: R1, title, status: 'collecting', response: { state: 'passed', deadline: day(-50) }, offers: { received: 1, reviewing: 0, late: [], unknown: 0, expired: 1, standing: 0, choice: null } } });
+  await setup(page, { role: 'finance_manager', attention: { debt: { endings: [stuck] } }, entities: [{ id: D_ENT, legal_name: 'Distribuição Teste Ltda', kind: 'legal_entity', status: 'active' }],
+    overview: { ...OVERVIEW, contracts: [contract], rfqs: [rfq(R1), rfq(R2, { status: 'draft', response_deadline: day(20) })], tasks: [] } });
+  await page.goto('/finance/dashboard.html');
+  const box = page.locator('#precisa-de-voce'), row = box.locator('.action-row', { hasText: 'Validade da proposta venceu: Giro percentual' });
+  await expect(row).toContainText('Prazo de resposta terminou há 50 dias');
+  await expect(row).toContainText('O aviso prévio do contrato com Atlas Bank venceu em');
+  await expect(row.getByRole('link').first()).toHaveAttribute('href', `/finance/rfq.html?id=${R1}#comparacao`);
+  await expect(box.getByText(/^Prazo encerrado|^Aviso prévio vencido|Negocie ou prepare a substituição/)).toHaveCount(0);
+  // Duas solicitações com o mesmo título: a linha diz de qual empresa é.
+  await expect(box.locator('.action-row', { hasText: `Revisar e abrir: ${title}` })).toContainText('Distribuição Teste Ltda · Rascunho ainda não enviado');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
 
 test('Painel avisa quando a dívida não carrega, com o caminho de cada parte; quem só consulta não recebe cobrança nem a leitura', async ({ page }) => {
