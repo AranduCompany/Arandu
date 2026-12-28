@@ -102,7 +102,7 @@ export async function economicReportPage(ctx) {
   const entities = await loadEntities(ctx);
   const root = el('div', { class: 'report-view' });
   if (!entities.available || !entities.rows.length) {
-    root.append(entitiesGate(ctx, entities, { text: 'O relatório lê as entidades jurídicas que a sua conta enxerga. Cadastre ou libere uma entidade.' }));
+    root.append(entitiesGate(ctx, entities, { text: 'O relatório reúne a dívida das empresas do grupo.' }));
     return root;
   }
   const today = cutoffToday();

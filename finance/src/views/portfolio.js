@@ -11,7 +11,7 @@ import { batchIndexers, indexersText, operationsWithoutContract } from '../../..
 import { operationsWithoutSchedule } from '../../../lib/finance/schedule-batch.mjs';
 import { requestedOperationAction } from '../../../lib/finance/intent-actions.mjs';
 import { SCHEDULE_COVERAGE } from '../../../lib/finance/schedule-import-fields.mjs';
-import { ALL, loadEntities, entityName, entityContextSelect, inContext, linkedEntity, outsideFocus, selectedEntity } from './entities.js';
+import { ALL, companyForNew, loadEntities, entityName, entityContextSelect, inCompany, inContext, linkedEntity, outsideFocus, selectedEntity } from './entities.js';
 import { SOURCES, amount, indexerLabel, rateText } from './portfolio-shared.js';
 import { replacementLabel } from '../../../lib/finance/operation-endings-copy.mjs';
 import { LEFTOVER_UNREAD, leftoverLabel } from '../../../lib/finance/operation-leftovers-copy.mjs';
@@ -69,8 +69,10 @@ export async function portfolio(ctx) {
 
   // ---------------------------------------------------------------- ações
   const act = (run) => () => Promise.all([forms(), ready]).then(([module]) => run(module)).catch(toastError);
-  const register = act((m) => m.facilityForm(ctx, entities, null, null, { entity: focus }));
-  const importSheet = () => import('./facility-import.js').then((m) => m.openFacilityImport(ctx, entities, { entity: focus })).catch(toastError);
+  // Sem nenhuma empresa cadastrada, a dívida ficaria no nível do grupo, fora do Twin e dos cenários: o cadastro da empresa vem antes.
+  const inFocus = (list = entities) => ({ entity: companyForNew(list, focus) });
+  const register = () => inCompany(ctx, entities, async (list) => (await forms()).facilityForm(ctx, list, null, null, inFocus(list))).catch(toastError);
+  const importSheet = () => inCompany(ctx, entities, async (list) => (await import('./facility-import.js')).openFacilityImport(ctx, list, inFocus(list))).catch(toastError);
   const importSchedules = act((m) => { set?.select('vencimentos'); m.importSchedules(ctx, entities, scoped(result.facilities)); });
   const importPayments = act((m) => m.importPayments(ctx, entities, scoped(result.facilities)));
   // Contrato é registro de quem contrata; ligar a operação a ele é da carteira. O passo pede os dois.
@@ -81,7 +83,7 @@ export async function portfolio(ctx) {
   const registerPayments = () => ready.then(() => import('./payment-batch.js')).then((m) => m.openPaymentBatch(ctx, entities, { facilities: scoped(result.facilities), entity: focus })).catch(toastError);
   // Conferir é de quem gere a equipe, como no painel da operação.
   const reviewPayments = () => ready.then(() => import('./payment-review.js')).then((m) => m.openPaymentReview(ctx, entities, { facilities: scoped(result.facilities) })).catch(toastError);
-  const guarantee = (row = null) => act((m) => m.guaranteeForm(ctx, entities, row, result, { entity: focus }))();
+  const guarantee = (row = null) => act((m) => m.guaranteeForm(ctx, entities, row, result, inFocus()))();
   const more = menu('Mais ações da carteira', [
     ...(manage ? [{ label: 'Atualizar saldos', icon: 'refresh', onClick: updateBalances, attrs: { 'data-intent': 'atualizar-saldos' } },
       { label: 'Registrar pagamentos', icon: 'check', onClick: registerPayments, attrs: { 'data-intent': 'registrar-pagamentos' } },

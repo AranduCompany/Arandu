@@ -525,7 +525,7 @@ export async function economicMissionsPage(ctx) {
   ctx.header({ title: 'Missões econômicas', subtitle: 'Propostas de ação com decisão humana e resultado verificado. O Arandu não executa ação externa nem financeira.' });
   const root = el('div', { class: 'stack' });
   if (!entities.available || !entities.rows.length) {
-    root.append(entitiesGate(ctx, entities, { text: 'Missões pertencem a uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.' }));
+    root.append(entitiesGate(ctx, entities, { text: 'Cada missão pertence a uma empresa.' }));
     return root;
   }
   const entitySelect = economicEntitySelect(entities);

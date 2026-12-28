@@ -6,7 +6,7 @@ import { el, icon, formatDate, moneyIn, uid, plural, textSpan, textItem, enumLab
 import { button, drawer, field, confirmDialog, mutedText } from '../ui.js';
 import { alertBox, busy, importShell, picker, showError } from './import-common.js';
 import { indexerLabel } from './portfolio-shared.js';
-import { entitiesReady, entityName } from './entities.js';
+import { companyForNew, entitiesReady, entityName } from './entities.js';
 import { FACILITY_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 import { BATCH_INDEXERS } from '../../../lib/finance/contract-batch.mjs';
@@ -52,8 +52,8 @@ export function openFacilityImport(ctx, entities, { entity: focused = '' } = {})
   const active = entities.rows.filter((row) => row.status === 'active');
   const defaultEntity = picker([...(entities.scope === 'group' ? [['', 'Nível de grupo']] : []), ...active.map((row) => [row.id, entityName(entities, row.id)])]);
   // A empresa em foco na carteira já vem escolhida; a pessoa confere e pode trocar antes da prévia.
-  if (active.some((row) => row.id === focused)) defaultEntity.value = focused;
-  else if (active.length === 1) defaultEntity.value = active[0].id;
+  const starting = companyForNew(entities, focused);
+  if (starting) defaultEntity.value = starting;
   const rates = picker([['percent', '2,5 significa 2,5% ao ano'], ['fraction', '0,025 significa 2,5% ao ano']]);
   function stepTwo() {
     setStep(2);

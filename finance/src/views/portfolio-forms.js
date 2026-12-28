@@ -10,6 +10,7 @@ import { wholeMoney } from '../../../lib/finance/display-text.mjs';
 import { operationsToBalance, readBalance } from '../../../lib/finance/balance-batch.mjs';
 import { missingPayoff } from '../../../lib/finance/balance-reconciliation.mjs';
 import { recordRef } from '../../../lib/finance/record-links.mjs';
+import { NEW_PROVIDER, NEW_PROVIDER_LABEL, newProviderFields } from './shared/new-provider.js';
 import { readSettlement } from './shared/settlement.js';
 import { returnButton } from './return-point.js';
 
@@ -146,20 +147,16 @@ export function facilityForm(ctx, entities, facility = null, draft = null, { ent
   if (!entitiesReady(entities)) return null;
   const providers = [...(ctx.data.providers || [])];
   if (facility?.provider_id && !providers.some(row => row.id === facility.provider_id)) providers.push({ id: facility.provider_id, name: facility.provider_name || 'Instituição desta operação' });
-  if (!facility && !providers.length) {
-    const canRegister = ctx.can('create_rfq');
-    return drawer({ title: 'Instituição necessária', body: emptyState({
-      title: 'Vincule a operação a uma instituição',
-      text: canRegister ? 'Cadastre a instituição no fluxo existente e depois registre a operação ou o limite. Não é necessário configurar todas as entidades do grupo.' : 'Nenhuma instituição está disponível no seu recorte. Uma pessoa administradora ou gestora financeira precisa cadastrar a instituição antes do registro desta operação.',
-      action: canRegister ? el('a', { class: 'btn btn-primary', href: ctx.href('/finance/providers.html?acao=cadastrar-instituicao'), text: 'Cadastrar instituição' }) : null
-    }) });
-  }
+  // Cadastrar instituição é de quem contrata; quem só registra a carteira escolhe uma que já existe.
+  const canRegister = ctx.can('create_rfq');
+  if (!facility && !providers.length && !canRegister) return drawer({ title: 'Instituição necessária', body: emptyState({ title: 'Nenhuma instituição cadastrada',
+    text: 'A operação precisa da instituição credora. Uma pessoa administradora ou gestora financeira precisa cadastrá-la antes do registro.' }) });
   const value = (key) => (facility ?? draft)?.[key] ?? '';
   const form = el('form', { class: 'field-grid', id: 'facility-form', novalidate: true });
   const controls = {
     name: el('input', { name: 'name', maxlength: '200', value: value('name') }),
     kind: select('kind', draft ? [['', 'Escolha o tipo'], ...Object.entries(FACILITY_KINDS)] : Object.entries(FACILITY_KINDS), value('kind') || (draft ? '' : 'term_loan')),
-    provider_id: select('provider_id', providers.map((row) => [row.id, row.name]), value('provider_id')),
+    provider_id: select('provider_id', [...providers.map((row) => [row.id, row.name]), ...(canRegister ? [[NEW_PROVIDER, NEW_PROVIDER_LABEL]] : [])], value('provider_id')),
     legal_entity_id: entitySelect(entities, facility || draft ? value('legal_entity_id') : entity),
     currency: el('input', { name: 'currency', maxlength: '3', class: 'input-short', value: value('currency') || 'BRL' }),
     approved_limit: moneyControl({ name: 'approved_limit', value: value('approved_limit') }),
@@ -190,10 +187,25 @@ export function facilityForm(ctx, entities, facility = null, draft = null, { ent
     dialog.close();
     registerContractFor(ctx, entities, facility).catch(toastError);
   } }));
+  const added = newProviderFields('a operação');
+  added.node.classList.add('span-2');
+  const providerField = field({ label: 'Instituição', control: controls.provider_id, required: true });
+  // Os campos da instituição nova só existem no formulário enquanto ela é a escolhida.
+  const isNew = () => controls.provider_id.value === NEW_PROVIDER;
+  controls.provider_id.addEventListener('change', () => { if (isNew()) { providerField.after(added.node); added.name.focus(); } else added.node.remove(); });
+  // A instituição é gravada antes da operação. Se a operação for recusada, tentar de novo usa a mesma, sem duplicar.
+  let created = null;
+  const providerId = async () => {
+    if (!isNew()) return controls.provider_id.value;
+    const wanted = { name: added.name.value.trim(), kind: added.kind.value }, same = JSON.stringify(wanted);
+    if (created?.same !== same) created = { same, key: crypto.randomUUID(), id: null };
+    created.id ??= (await ctx.send('providers', { organization_id: ctx.organization.id, ...wanted, request_key: created.key })).id;
+    return created.id;
+  };
   const origin = acceptedNote(accepted);
   form.append(
     ...(origin ? [origin] : []), field({ label: 'Nome', control: controls.name, required: true }), field({ label: 'Tipo', control: controls.kind }),
-    field({ label: 'Instituição', control: controls.provider_id, required: true }), ...(entities.rows.length ? [field({ label: 'Entidade devedora', control: controls.legal_entity_id })] : []),
+    providerField, ...(isNew() ? [added.node] : []), ...(entities.rows.length ? [field({ label: 'Entidade devedora', control: controls.legal_entity_id })] : []),
     contractField, ...(covers ? [covers.node] : []),
     field({ label: 'Moeda', control: controls.currency }), field({ label: 'Limite aprovado', control: controls.approved_limit, optionalLabel: true }),
     field({ label: 'Principal contratado', control: controls.principal_amount, optionalLabel: true, hint: 'Informe limite ou principal (ou os dois).' }),
@@ -208,7 +220,8 @@ export function facilityForm(ctx, entities, facility = null, draft = null, { ent
   const dialog = submitDrawer({ title: facility ? 'Editar operação' : 'Registrar operação', subtitle: draft?.contract_id ? `Ligada ao contrato ${draft.name ?? ''}`.trim() + '. Confira cada valor antes de gravar.' : 'Alterações ficam no histórico da operação.', form, label: facility ? 'Salvar' : 'Registrar', onSubmit: async () => {
     if (controls.name.value.trim().length < 2 || !controls.provider_id.value) { toast('Informe nome e instituição.', 'error'); return false; }
     if (!controls.kind.value) { toast('Escolha o tipo da operação.', 'error'); return false; }
-    const typed = read();
+    if (isNew() && added.name.value.trim().length < 2) { toast('Informe o nome da nova instituição.', 'error'); added.name.focus(); return false; }
+    const typed = { ...read(), provider_id: await providerId() };
     // Edição envia só o que a pessoa mudou (inclusive o que ela limpou): o servidor mantém o resto como estava.
     const body = facility ? Object.fromEntries(Object.entries(typed).filter(([key, item]) => item !== shown[key]))
       : Object.fromEntries(Object.entries(typed).filter(([, item]) => item !== ''));

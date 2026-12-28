@@ -812,7 +812,7 @@ export async function economicInvestigationsPage(ctx) {
   ctx.header({ title: 'Investigações econômicas', subtitle: 'Cada uma guarda premissas, análises, fontes e lacunas. Nada é decidido por ela.' });
   const root = el('div', { class: 'stack' });
   if (!entities.available || !entities.rows.length) {
-    root.append(entitiesGate(ctx, entities, { text: 'Uma investigação precisa de uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.' }));
+    root.append(entitiesGate(ctx, entities, { text: 'Uma investigação lê os registros de uma empresa.' }));
     return root;
   }
   const entitySelect = economicEntitySelect(entities);

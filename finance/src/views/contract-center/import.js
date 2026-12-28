@@ -1,17 +1,16 @@
 // Assistente de registro de contrato existente. Carregado só ao acionar o registro.
 // Extraído de views/contract-center.js (v7.0).
 
-import { el, icon, formatDate, PROVIDER_KINDS, textSpan, todayIso } from '../../core.js';
+import { el, icon, formatDate, textSpan, todayIso } from '../../core.js';
 import { button, field, drawer, toast, loading, confirmDialog, discardDialog, onSubmit, mutedText, toastError } from '../../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../../lib/finance/contract-terms.mjs';
 import { entityTree } from '../../../../lib/finance/entities.mjs';
-import { entitiesReady, selectedEntity } from '../entities.js';
+import { companyForNew, entitiesReady } from '../entities.js';
 import { groupContracts } from '../contract-field.js';
 import { contractTermsFromOperation, contractTermsFromProposal } from '../../../../lib/finance/decided-contract-terms.mjs';
 import { addMonths } from '../contract-registration.js';
 import { knownConditions, termsEditor } from './terms.js';
-
-const NEW_PROVIDER = '__nova__';
+import { NEW_PROVIDER, NEW_PROVIDER_LABEL, newProviderFields } from '../shared/new-provider.js';
 
 const addDays = (day, days) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 
@@ -32,19 +31,15 @@ export function openImportContract(ctx, entities, { providerId: presetProvider =
   const provider = el('select', { name: 'provider_id', required: true });
   const fillProviders = (selected = '') => {
     provider.replaceChildren(new Option(providers.length ? 'Escolha a instituição' : 'Nenhuma instituição cadastrada', ''),
-      ...providers.map((row) => new Option(row.name, row.id)), new Option('+ Cadastrar nova instituição', NEW_PROVIDER));
+      ...providers.map((row) => new Option(row.name, row.id)), new Option(NEW_PROVIDER_LABEL, NEW_PROVIDER));
     provider.value = selected;
   };
   const wanted = decided?.provider_id ?? operation?.provider_id ?? presetProvider;
   fillProviders(wanted && providers.some((row) => row.id === wanted) ? wanted : !decided && providers.length === 1 ? providers[0].id : '');
   if (decided) category.value = decided.product;
   if (operation) category.value = operation.kind === 'guarantee_line' ? 'guarantee' : 'credit';
-  const providerName = el('input', { name: 'provider_name', maxlength: '200', autocomplete: 'organization' });
-  const providerKind = el('select', { name: 'provider_kind' });
-  for (const [value, text] of Object.entries(PROVIDER_KINDS)) providerKind.add(new Option(text, value));
-  const providerNameField = field({ label: 'Nome da instituição', control: providerName, required: true });
-  const newProvider = el('fieldset', { class: 'stack inline-create', hidden: true }, [el('legend', { class: 'small', text: 'Nova instituição' }), providerNameField,
-    field({ label: 'Tipo', control: providerKind }), mutedText('Cadastrada junto com o contrato. Contato, site e evidências ficam em Contrapartes.')]);
+  const { node: newProvider, name: providerName, kind: providerKind, nameField: providerNameField } = newProviderFields('o contrato');
+  newProvider.hidden = true;
   const title = el('input', { name: 'title', maxlength: '200', required: true, placeholder: 'Ex.: Capital de giro 2026' });
   const starts = el('input', { name: 'starts_on', type: 'date', required: true });
   const ends = el('input', { name: 'ends_on', type: 'date', required: true });
@@ -55,8 +50,7 @@ export function openImportContract(ctx, entities, { providerId: presetProvider =
   if (entities.scope === 'group') entity.add(new Option('Nível de grupo', ''));
   for (const row of entityTree(entities.rows)) if (row.status === 'active') entity.add(new Option(`${row.depth ? '— ' : ''}${row.short_name || row.legal_name}`, row.id));
   // A entidade em foco na tela vira o padrão do registro (a pessoa ainda pode trocar).
-  const focused = selectedEntity();
-  if (focused && [...entity.options].some((option) => option.value === focused)) entity.value = focused;
+  entity.value = companyForNew(entities);
   if (decided) {
     entity.value = decided.legal_entity_id ?? '';
     for (const control of [category, provider, entity]) control.disabled = true;

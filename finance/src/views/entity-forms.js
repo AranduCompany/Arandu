@@ -4,6 +4,7 @@ import { el, icon, formatDate, plural, textSpan, textStrong } from '../core.js';
 import { card, button, tag, field, emptyState, errorState, loading, toast, confirmDialog, person, drawer, onSubmit, mutedText, toastError } from '../ui.js';
 import { entityTree } from '../../../lib/finance/entities.mjs';
 import { graphContextCard } from './graph-context.js';
+import { entityForm } from './entity-create.js';
 import { entitiesFailed, entityName, entityTag } from './entities.js';
 
 /** Consolidado por entidade, sobre o que a pessoa pode ler. */
@@ -72,39 +73,7 @@ export function entitySettings(ctx, entities) {
       catch (error) { toastError(error); }
     });
 
-    const kind = el('select', { name: 'kind' });
-    kind.add(new Option('Entidade legal', 'legal_entity'));
-    kind.add(new Option('Unidade de negócio (abaixo de uma entidade)', 'business_unit'));
-    const parent = el('select', { name: 'parent_id' });
-    for (const row of tree.filter((item) => item.kind === 'legal_entity' && item.status === 'active')) parent.add(new Option(row.legal_name, row.id));
-    const parentField = field({ label: 'Entidade legal acima', control: parent });
-    parentField.hidden = true;
-    kind.addEventListener('change', () => { parentField.hidden = kind.value !== 'business_unit'; });
-    const legalName = el('input', { name: 'legal_name', maxlength: '200', required: true, autocomplete: 'off' });
-    const shortName = el('input', { name: 'short_name', maxlength: '60', autocomplete: 'off' });
-    const cnpj = el('input', { name: 'tax_identifier', inputmode: 'numeric', placeholder: '00.000.000/0000-00', autocomplete: 'off' });
-    const country = el('input', { name: 'country', maxlength: '2', value: 'BR', class: 'input-short' });
-    const currency = el('input', { name: 'currency', maxlength: '3', value: entities.baseCurrency || 'BRL', class: 'input-short' });
-    const form = el('form', { class: 'field-grid', id: 'entity-form', novalidate: true }, [
-      field({ label: 'Tipo', control: kind }), parentField,
-      field({ label: 'Razão social ou nome da unidade', control: legalName, required: true }),
-      field({ label: 'Nome curto', control: shortName, optionalLabel: true }),
-      field({ label: 'CNPJ', control: cnpj, optionalLabel: true, hint: 'Conferimos formato e dígitos; não consultamos base oficial.' }),
-      field({ label: 'País (ISO)', control: country }), field({ label: 'Moeda local (ISO)', control: currency }),
-      el('div', { class: 'form-actions span-2' }, button('Cadastrar entidade', { variant: 'primary', type: 'submit', iconName: 'plus' }))
-    ]);
-    onSubmit(form, async (event) => {
-      event.preventDefault();
-      if (legalName.value.trim().length < 2) { toast('Informe a razão social ou o nome da unidade.', 'error'); legalName.focus(); return; }
-      const body = Object.fromEntries(new FormData(form));
-      if (body.kind !== 'business_unit') delete body.parent_id;
-      for (const [key, value] of Object.entries(body)) if (value === '') delete body[key];
-      try {
-        await ctx.send('entities', { organization_id: ctx.organization.id, ...body });
-        toast('Entidade cadastrada.');
-        ctx.reload();
-      } catch (error) { toastError(error); }
-    });
+    const form = entityForm(ctx, entities, { onSaved: () => { toast('Entidade cadastrada.'); ctx.reload(); } });
     root.append(baseForm, el('details', { class: 'entity-create', open: !tree.length }, [el('summary', { text: 'Cadastrar entidade ou unidade' }), form]));
   }
   return root;

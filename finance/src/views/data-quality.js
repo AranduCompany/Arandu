@@ -172,7 +172,7 @@ export async function dataQuality(ctx) {
   const root = el('div', { class: 'stack dq-page' });
   const params = new URLSearchParams(location.search);
   if (!entities.available || !entities.rows.length) {
-    root.append(entitiesGate(ctx, entities, { text: 'A conferência reúne os registros das entidades liberadas para a sua conta.' }));
+    root.append(entitiesGate(ctx, entities, { text: 'A conferência aponta o que falta nos registros de cada empresa.' }));
     return root;
   }
   const scope = economicEntitySelect(entities, { name: 'entidade', group: { value: GROUP, label: 'Grupo: todas as entidades que você pode ler' } });

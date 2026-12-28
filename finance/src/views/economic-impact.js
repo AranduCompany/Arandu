@@ -74,7 +74,7 @@ export async function economicImpact(ctx) {
   const missions = missionPanel(ctx, { scope: () => lastScope, entityLabel: (id) => entityName(entities, id), canAdmin: () => Boolean(entities?.canAdmin), withQueue: false });
 
   if (!entities.available || !entities.rows.length) {
-    root.append(entitiesGate(ctx, entities, { text: 'A leitura de impacto precisa de uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.' }));
+    root.append(entitiesGate(ctx, entities, { text: 'Os cenários são calculados sobre a dívida de uma empresa.' }));
     return root;
   }
 

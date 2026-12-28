@@ -7,7 +7,7 @@
 // que não as conhece), tudo continua funcionando como antes.
 
 import { el, notHere, plural, textSpan } from '../core.js';
-import { tag, field, emptyState, errorState, toast } from '../ui.js';
+import { button, tag, field, emptyState, errorState, toast, toastError } from '../ui.js';
 import { entityLabel, entityTree } from '../../../lib/finance/entities.mjs';
 
 const CONTEXT_KEY = 'arandu-finance-entity';
@@ -38,10 +38,19 @@ function emptyEntities() { return { rows: [], byId: new Map(), scope: 'group', c
 export const entitiesFailed = (ctx) => el('div', { 'data-entities-failed': '' }, errorState({ title: 'Não foi possível ler as empresas do grupo',
   error: 'Os registros continuam salvos. Sem a lista, esta tela não sabe de que empresa é cada um.', onRetry: () => ctx.rerender() }));
 
-/** Tela que lê uma empresa por vez: o que mostrar quando a lista não foi lida ou está vazia. `null` quando dá para seguir. */
-export function entitiesGate(ctx, entities, { text, iconName = 'layers', action = null }) {
+/**
+ * Tela que lê uma empresa por vez: o que mostrar quando a lista não foi lida ou está vazia. `null` quando dá para seguir. Vazia tem três
+ * causas, com passos diferentes: o administrador ainda não cadastrou nenhuma (cadastra aqui mesmo), quem lê não é o administrador, ou
+ * o acesso da pessoa é restrito e nada foi liberado para ela.
+ */
+export function entitiesGate(ctx, entities, { text, iconName = 'layers' }) {
   if (entities.available && entities.rows.length) return null;
-  return entities.failed ? entitiesFailed(ctx) : emptyState({ title: 'Nenhuma entidade disponível', iconName, text, action });
+  if (entities.failed) return entitiesFailed(ctx);
+  if (!entities.available) return emptyState({ title: 'Empresas do grupo indisponíveis', iconName, text: `${text} A lista de empresas não está disponível neste ambiente ou para a sua conta.` });
+  if (entities.canAdmin) return emptyState({ title: 'Cadastre a empresa que tem a dívida', iconName, text: `${text} Os dados da organização já vêm preenchidos; depois é só registrar as operações.`,
+    action: button('Cadastrar empresa', { variant: 'primary', iconName: 'plus', attrs: { 'data-intent': 'cadastrar-empresa' }, onClick: () => import('./entity-create.js').then((m) => m.openFirstEntity(ctx, entities)).catch(toastError) }) });
+  return entities.scope === 'group' ? emptyState({ title: 'Nenhuma empresa cadastrada', iconName, text: `${text} Quem cadastra é o administrador do grupo.` })
+    : emptyState({ title: 'Nenhuma empresa liberada para você', iconName, text: `${text} O seu acesso é por empresa: peça ao administrador do grupo para liberar a que você acompanha.` });
 }
 
 /** Cadastro sem a lista de empresas gravaria no grupo sem ninguém escolher: não abre, e diz por quê. */
@@ -49,6 +58,27 @@ export function entitiesReady(entities) {
   if (!entities?.failed) return true;
   toast('A lista de empresas não carregou, e o registro ficaria sem empresa. Atualize a página e tente de novo.', 'error');
   return false;
+}
+
+/**
+ * Registrar dívida ou contrato sem nenhuma empresa cadastrada deixaria o registro no nível do grupo, fora do Twin, dos cenários e do
+ * relatório. Quem administra o grupo cadastra a empresa antes, no mesmo caminho; com empresa, `open(entities)` segue direto.
+ */
+export async function inCompany(ctx, entities, open) {
+  if (!entities.available || entities.rows.length || !entities.canAdmin) return open(entities);
+  return (await import('./entity-create.js')).openFirstEntity(ctx, entities, { next: open });
+}
+
+/**
+ * Empresa em que um registro novo já abre: a que está em foco na tela, ou a única do grupo. Antes, com uma empresa só, a dívida ia calada
+ * para o nível do grupo e sumia do Twin e dos cenários. Com várias empresas e nenhuma em foco, a pessoa escolhe.
+ */
+export function companyForNew(entities, focused = selectedEntity()) {
+  if (focused === GROUP) return '';
+  const active = entities.rows.filter((row) => row.status === 'active');
+  if (active.some((row) => row.id === focused)) return focused;
+  const companies = active.filter((row) => row.kind !== 'business_unit');
+  return companies.length === 1 ? companies[0].id : '';
 }
 
 export function selectedEntity() {
@@ -158,7 +188,7 @@ export function economicEntitySelect(entities, { name = 'legal_entity_id', group
 }
 
 /** Campo de entidade para criar processo. Obrigatório para escopo restrito. */
-export function entityField(entities, { value = selectedEntity() } = {}) {
+export function entityField(entities, { value = companyForNew(entities) } = {}) {
   if (!entities.rows.length) return null;
   const select = el('select', { name: 'legal_entity_id' });
   if (entities.scope === 'group') select.add(new Option('Nível de grupo (sem entidade específica)', ''));
