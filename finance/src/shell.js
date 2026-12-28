@@ -2,9 +2,10 @@
 // Estrutura do espaço de trabalho: barra lateral, barra superior, navegação
 // móvel, busca (Ctrl/Cmd+K), central de notificações e faixa da demonstração.
 
-import { el, icon, notHere, timeAgo, RFQ_STATUS, CONTRACT_STATUS, formatDate, textSpan, textStrong, productLabel } from './core.js';
+import { el, icon, notHere, timeAgo, RFQ_STATUS, CONTRACT_STATUS, daysUntil, relativeDays, formatDate, textSpan, textStrong, productLabel } from './core.js';
 import { avatar, iconButton, button, toast, confirmDialog, toastError } from './ui.js';
 import { areasFor, navItems, locate, homePath, mobileTabs } from '../../lib/finance/navigation.mjs';
+import { renewalNotice } from '../../lib/finance/notice-state.mjs';
 
 // Monograma do Arandu: "A" em traço com a barra em petróleo (mesmo desenho do
 // favicon e do site público). SVG em linha, sem asset externo.
@@ -329,6 +330,9 @@ export const NOTIFICATION_META = Object.freeze({
   task_assigned: { label: 'Tarefa', icon: 'tasks', priority: 3, tone: 'neutral' }
 });
 
+const contractOf = (ctx, row) => (row.object_type === 'contract' ? (ctx.data?.contracts || []).find((item) => item.id === row.object_id) ?? null : null);
+/** O aviso como ele vale hoje: o de renovação lê o contrato que já está na tela. */
+export const currentNotice = (ctx, row) => renewalNotice(row, contractOf(ctx, row), { date: formatDate, days: daysUntil, relative: relativeDays });
 // Decisão que já terminou não disputa o topo com as que ainda esperam.
 export const noticePriority = (row) => (row.settled ? 8 : NOTIFICATION_META[row.event_type]?.priority ?? 9);
 const proposalRfq = (ctx, id) => (ctx.data?.rfqs || []).find((rfq) => (rfq.proposals || []).some((proposal) => proposal.id === id));
@@ -340,11 +344,11 @@ export function notificationSubject(ctx, row) {
     const rfq = proposalRfq(ctx, row.object_id);
     return rfq ? `${rfq.proposals.find((proposal) => proposal.id === row.object_id).provider_name} · ${rfq.title}` : null;
   }
-  if (row.object_type === 'contract') {
-    const contract = (ctx.data?.contracts || []).find((item) => item.id === row.object_id);
-    return contract ? [contract.provider_name, contract.title || productLabel(contract.product, { short: true })].filter(Boolean).join(' · ') || null : null;
-  }
-  return null;
+  return row.object_type === 'contract' ? contractName(ctx, row) : null;
+}
+function contractName(ctx, row) {
+  const contract = contractOf(ctx, row);
+  return contract ? [contract.provider_name, contract.title || productLabel(contract.product, { short: true })].filter(Boolean).join(' · ') || null : null;
 }
 // Com o nome à vista, "Abra o processo para ver os detalhes" não informa nada: o aviso inteiro já é o link.
 const usefulBody = (body) => String(body || '').split(/(?<=\.)\s+/).filter((sentence) => !/^(Abra |Há uma atualização no processo|Há um comentário para revisar)/.test(sentence)).join(' ');
@@ -354,6 +358,7 @@ export function notificationHref(ctx, row) {
     if (row.object_type === 'rfq') return ctx.href(`/provider/rfqs.html#rfq-${row.object_id}`);
     return ctx.href('/provider/index.html');
   }
+  if (row.href?.startsWith('/finance/')) return ctx.href(row.href);
   const id = encodeURIComponent(row.object_id);
   if (row.object_type === 'rfq') {
     const tab = { approval_requested: 'aprovacoes', approval_approved: 'decisao', approval_rejected: 'aprovacoes', approval_changes_requested: 'aprovacoes',
@@ -373,7 +378,13 @@ export function notificationHref(ctx, row) {
 function noticeBody(ctx, row) {
   const subject = notificationSubject(ctx, row);
   // O texto gravado pedia uma decisão que já não espera ninguém: o aviso diz como ela terminou.
-  const body = row.settled ? `Não espera mais decisão. ${row.settled}.` : subject ? usefulBody(row.body) : row.body;
+  const asked = ['approval_requested', 'economic_mission_proposed'].includes(row.event_type) ? 'Não espera mais decisão.' : 'Já resolvido.';
+  // Aviso de prazo: o registro de que ele trata, com o contrato e a data, no lugar do texto igual para todos.
+  const due = row.due_on ? [contractName(ctx, row), `${row.due_label || 'Prazo'}: ${formatDate(row.due_on)}, ${relativeDays(row.due_on)}`].filter(Boolean).join(' · ') : null;
+  // Vários avisos da mesma solicitação têm o mesmo título: a instituição e a versão, ou o começo do comentário, dizem qual é qual.
+  const provider = row.proposal_id && (ctx.data?.rfqs || []).flatMap((rfq) => rfq.proposals || []).find((proposal) => proposal.id === row.proposal_id)?.provider_name;
+  const which = row.excerpt ? `“${row.excerpt}”` : provider ? [provider, row.proposal_version && `versão ${row.proposal_version}`].filter(Boolean).join(' · ') : null;
+  const body = row.settled ? [`${asked} ${row.settled}.`, due && contractName(ctx, row)].filter(Boolean).join(' ') : due ?? which ?? (subject ? usefulBody(row.body) : row.body);
   return [subject && el('span', { class: 'notice-subject', text: subject }), body && el('span', { class: 'notice-body', text: body })].filter(Boolean);
 }
 export function notificationItem(ctx, row, { onOpen = null } = {}) {
@@ -412,7 +423,7 @@ export function installNotificationCenter(ctx, bell) {
   let rows = [];
   const draw = () => {
     list.replaceChildren();
-    const visible = rows.filter((row) => !onlyUnread || !row.read_at)
+    const visible = rows.filter((row) => !onlyUnread || !row.read_at).map((row) => currentNotice(ctx, row))
       .sort((a, b) => (a.read_at ? 1 : 0) - (b.read_at ? 1 : 0)
         || noticePriority(a) - noticePriority(b)
         || String(b.created_at).localeCompare(String(a.created_at)));
