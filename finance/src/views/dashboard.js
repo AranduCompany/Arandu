@@ -2,7 +2,7 @@
 // Painel: começa pelo que precisa da pessoa agora, não por números.
 
 import { linkAttrs, attrsForHref } from '../../../lib/finance/record-links.mjs';
-import { resolvesElsewhere, taskOwnerId, taskSource } from '../../../lib/finance/task-source.mjs';
+import { resolvesElsewhere, reviewTurn, taskOwnerId, taskSource } from '../../../lib/finance/task-source.mjs';
 import { CLOSE_CONTRACT, debtClosed, debtClosedText, endingsUnread } from '../../../lib/finance/settled-contracts.mjs';
 import { unreadNote } from './shared/unread-note.js';
 import { replacedStep } from '../../../lib/finance/contract-successor.mjs';
@@ -161,25 +161,28 @@ export function actionItems(ctx, approvals, { companyOf = () => null } = {}) {
     if (same) { same.covers = [...(same.covers ?? []), task.id]; continue; }
     const days = daysUntil(task.due_on);
     const holder = taskOwnerId(task);
-    if (holder ? holder !== viewer : !worksTasks) continue;
+    // Com os dados registrados, a vez é de quem revisa, e não de quem responde pela cláusula.
+    const turn = reviewTurn(task, ctx.viewer?.role, viewer);
+    if (turn === null ? (holder ? holder !== viewer : !worksTasks) : !turn) continue;
     // Tarefa de contrato diz de qual contrato é: "Obrigação: Dívida líquida"
     // sozinha não dizia com qual instituição.
     const contract = task.related_type === 'contract' ? contractsById.get(task.related_id) : null;
     const about = contract ? ` · ${contract.provider_name || 'Contrato'} · ${productLabel(contract.product, { short: true })}` : '';
     // Tarefa sem responsável aparece para a equipe, mas não como se fosse de quem lê.
-    const owner = holder ? 'Com você' : 'Sem responsável';
-    const source = taskSource(task, ctx.viewer?.role, contract);
-    if (days !== null && days <= 2) items.push({ rank: days < 0 ? 1 : 3, due: days, taskId: task.id, canComplete: worksTasks, resolvesElsewhere: resolvesElsewhere(task), unassigned: !holder, tone: days < 0 ? 'danger' : 'neutral', icon: 'tasks', kind: 'Tarefa', title: task.title,
+    const owner = turn ? 'Espera a sua revisão' : holder ? 'Com você' : 'Sem responsável';
+    const source = taskSource(task, ctx.viewer?.role, contract, viewer);
+    if (turn || (days !== null && days <= 2)) items.push({ rank: days !== null && days < 0 ? 1 : turn ? 2 : 3, due: days, taskId: task.id, canComplete: worksTasks, resolvesElsewhere: resolvesElsewhere(task), unassigned: !holder && !turn, tone: days !== null && days < 0 ? 'danger' : 'neutral', icon: 'tasks', kind: 'Tarefa', title: task.title,
       // Quantos dias faltam ou passaram já está ao lado; a data separa duas tarefas de mesmo nome (cada período de uma obrigação).
-      detail: `${owner}${about} · prazo em ${formatDate(task.due_on)}`, cta: source?.label || 'Ver', href: ctx.href(source?.href || `/finance/tasks.html#task-${task.id}`) });
+      detail: `${owner}${about}${task.due_on ? ` · prazo em ${formatDate(task.due_on)}` : ''}`, cta: source?.label || 'Ver', href: ctx.href(source?.href || `/finance/tasks.html#task-${task.id}`) });
   }
   // Tarefas abertas sem responsável (qualquer prazo, inclusive sem prazo): um
   // item de triagem que leva ao filtro existente da Caixa de Trabalho. A visão
   // geral traz até 100 tarefas abertas; além disso a contagem é parcial e diz isso.
   if (worksTasks) {
     const open = data.tasks || [];
-    // As que vencem em até 2 dias já aparecem uma a uma acima: não conta duas vezes.
-    const unassigned = open.filter((task) => !taskOwnerId(task) && !(daysUntil(task.due_on) !== null && daysUntil(task.due_on) <= 2)).map((task) => task.id), listed = items.some((item) => item.unassigned);
+    // As que já aparecem uma a uma acima não contam duas vezes.
+    const alone = new Set(items.map((item) => item.taskId).filter(Boolean));
+    const unassigned = open.filter((task) => !taskOwnerId(task) && !alone.has(task.id)).map((task) => task.id), listed = items.some((item) => item.unassigned);
     const titleOf = (n) => `${listed ? 'Mais ' : ''}${plural(n, 'tarefa aberta sem responsável', 'tarefas abertas sem responsável')}${open.length >= 100 ? ' (entre as 100 mais próximas)' : ''}`;
     if (unassigned.length) items.push({ rank: 2, tone: 'warning', icon: 'tasks', kind: 'Atribuição', source: 'task', unassignedIds: unassigned, titleOf, title: titleOf(unassigned.length),
       detail: 'Sem responsável, ninguém responde pelo prazo. Atribua na Caixa de Trabalho.', cta: 'Atribuir', href: ctx.href('/finance/tasks.html?filtro=sem-responsavel') });
@@ -512,7 +515,7 @@ export async function dashboard(ctx) {
   const canEdit = TASK_EDITORS.includes(ctx.viewer?.role);
   for (const task of tasks) {
     const days = daysUntil(task.due_on);
-    const source = taskSource(task, ctx.viewer?.role, (data.contracts || []).find((row) => row.id === task.related_id));
+    const source = taskSource(task, ctx.viewer?.role, (data.contracts || []).find((row) => row.id === task.related_id), ctx.viewer?.id);
     const check = canEdit && !resolvesElsewhere(task) ? el('input', { type: 'checkbox', 'aria-label': `Concluir: ${task.title}` }) : null;
     check?.addEventListener('change', async () => {
       check.disabled = true;

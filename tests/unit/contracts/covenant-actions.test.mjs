@@ -32,8 +32,9 @@ test('quem mediu não recebe a conclusão da revisão; a tela aponta para outra 
   assert.equal(own.step, 'review');
   assert.equal(own.reviewByOther, true);
   assert.ok(!posts(own.main).includes('covenants/review'));
-  const left = own.more.find((form) => form.post === 'covenants/review').fields[0][2].map(([value]) => value);
-  assert.deepEqual(left, ['under_review', 'not_applicable']);
+  const [, , left, attrs] = own.more.find((form) => form.post === 'covenants/review').fields[0];
+  // Nada vem escolhido: a primeira opção é vazia, e o campo é obrigatório.
+  assert.deepEqual([left.map(([value]) => value), attrs], [['', 'under_review', 'not_applicable'], { required: true }]);
   const other = run(record(MEASURED), 'admin', 'helena', { measurements });
   assert.equal(other.main[0].post, 'covenants/review');
   assert.equal(other.reviewByOther, false);

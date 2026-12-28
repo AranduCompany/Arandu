@@ -54,7 +54,7 @@ const RENEWAL_HORIZON = 90;
  * `kind` separa o que está vencido, o que vence em breve, o que está incompleto
  * e o que não foi informado — a tela nunca trata ausência como "em dia".
  */
-export function relationshipAttention(detail, { today = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()), members = [], role = null } = {}) {
+export function relationshipAttention(detail, { today = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()), members = [], role = null, viewerId = null } = {}) {
   const items = [];
   for (const contract of detail.contracts || []) {
     if (!['active', 'renewing'].includes(contract.status)) continue;
@@ -96,7 +96,7 @@ export function relationshipAttention(detail, { today = Date.UTC(new Date().getU
   const holder = (task) => task.assignee_name || members.find((row) => row.user_id === taskOwnerId(task))?.display_name || null;
   for (const { task, plan } of groupPlanTasks((detail.tasks || []).filter(row => row.status === 'open'))) {
     if (task.source?.kind === 'renewal' && renewing.has(task.source.id) && !task.assignee_id) continue;
-    const due = plan ? plan.due_on : task.due_on, source = plan || taskSource(task, role, contracts.get(task.related_id)), who = holder(task);
+    const due = plan ? plan.due_on : task.due_on, source = plan || taskSource(task, role, contracts.get(task.related_id), viewerId), who = holder(task);
     const days = daysTo(due, today);
     items.push({ kind: days !== null && days < 0 ? 'overdue' : 'open', rank: days !== null && days < 0 ? 0 : 3, due: days, title: plan ? plan.title : `Tarefa: ${task.title}`,
       detail: `${plan ? `O próximo é ${plan.next}. ` : ''}${due ? `Prazo operacional ${formatDate(due)}` : 'Sem prazo definido'}${who ? ` · responsável ${who}` : taskOwnerId(task) ? ' · responsável fora da sua leitura' : ' · responsável não definido'}.`, target: { type: 'task', id: task.id, ...(source ? { href: source.href, label: source.label } : {}) } });

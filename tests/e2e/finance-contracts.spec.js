@@ -637,7 +637,7 @@ test('tarefas: a que nasceu de um registro leva a ele, não se conclui à mão e
   await page.goto('/finance/tasks.html');
   const row = (title) => page.locator('.task-item', { hasText: title });
   await expect(row('Obrigação: Dívida líquida').getByRole('checkbox')).toHaveCount(0);
-  await expect(row('Obrigação: Dívida líquida')).toContainText('Conclui sozinha quando o registro é feito.');
+  await expect(row('Obrigação: Dívida líquida')).toContainText('Conclui sozinha depois da revisão de quem não registrou os dados.');
   await expect(row('Obrigação: Dívida líquida').getByRole('link', { name: 'Registrar a medição: Obrigação: Dívida líquida' })).toHaveAttribute('href', '/finance/covenants.html?id=00000000-0000-4000-8000-0000000000fb');
   // Mesmo prazo: Estabelecimentos (4) antes de Homologação (5), embora o servidor devolva na ordem de gravação.
   await expect(page.locator('.task-item .task-title').filter({ hasText: 'Implantação' })).toHaveText(['Implantação: Estabelecimentos', 'Implantação: Homologação']);
