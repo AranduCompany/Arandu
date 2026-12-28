@@ -322,6 +322,16 @@ test('investigação que virou missão não ocupa a fila de novo; a que falta tr
   assert.ok(build({ operations: null, investigations: [inMission] }).items.some((i) => i.key === `investigation:${id(41)}`));
 });
 
+test('investigações que só precisam ser refeitas com o registro novo viram uma linha; a que está parada em outra coisa continua com a dela', () => {
+  const inv = (n, over = {}) => ({ id: id(n), objective_kind: 'risk', title: `Risco ${n}`, state: 'open', as_of: '2026-12-20', updated_at: `2026-12-2${n - 40}T10:00:00Z`, progress: { group: 'act', title: 'Há registro novo para usar', text: 'Refaça a análise.', tone: 'accent', mission: null, redo: true }, ...over });
+  const keys = (rows) => build({ investigations: rows }).items.map((i) => i.key);
+  assert.deepEqual(keys([inv(41)]), [`investigation:${id(41)}`], 'uma só fica com o nome e o passo dela');
+  const [group, other, ...rest] = build({ investigations: [inv(41), inv(42), inv(43, { state: 'paused' })] }).items.toSorted((a, b) => b.key.localeCompare(a.key));
+  assert.deepEqual([group.key, group.title, group.status.label, group.next, group.href, group.origin, group.when.at, rest], [`investigations:redo:${E1}`, 'Investigações com registro novo', '2 investigações', 'Ver investigações', `/finance/investigations.html?entidade=${E1}`, ['Risco 42', 'Risco 41'], '2026-12-21', []]);
+  assert.equal(other.key, `investigation:${id(43)}`);
+  assert.deepEqual(build({ investigations: Array.from({ length: 7 }, (_, n) => inv(41 + n)) }).items[0].origin.at(-1), 'Mais 2');
+});
+
 test('investigações com o mesmo nome, corte e passo ocupam uma linha, a mais recente, e as outras continuam ao alcance', () => {
   const step = { group: 'act', title: 'Os registros novos ficam fora deste corte', text: 'x', tone: 'warning', mission: null };
   const inv = (n, over = {}) => ({ id: id(n), objective_kind: 'full_review', title: 'Revisão completa', as_of: '2026-12-25', state: 'open', updated_at: `2026-12-25T18:0${n - 50}:00Z`, progress: step, ...over });
@@ -400,6 +410,11 @@ test('cenário guardado só pede alguém quando os registros mudaram depois do c
   // Cálculos que não cabem num formulário só: o caminho é a investigação.
   const mixed = build({ investigations: [saved(51)], savedChanges: [change(51, { reopens: false, operations: [{ facility_id: F1, name: 'Giro CDI', lines: ['Spread de 1% para 2%.'] }] })] }).items[0];
   assert.deepEqual([mixed.next, mixed.links], ['Abrir investigação', []]);
+  // Vários na mesma situação são um pedido só, que leva à lista deles.
+  const moved = { operations: [{ facility_id: F1, name: 'Giro CDI', lines: ['Saldo novo.'] }] };
+  const several = build({ investigations, savedChanges: [change(51, { ...moved, since: '2026-12-10T10:00:00.000Z' }), change(52, moved)] }).items;
+  assert.deepEqual(several.map((i) => [i.key, i.title, i.status.label, i.next, i.href, i.operations, i.when.at]), [[`scenarios:${E1}`, 'Cenários guardados', 'Registros mudaram', 'Ver cenários', `/finance/economic-impact.html?entidade=${E1}#guardados`, [F1], '2026-12-10T10:00:00.000Z']]);
+  assert.deepEqual([several[0].what, several[0].origin.toSorted()], ['2 cenários foram calculados antes de os registros mudarem. O resultado de cada um pode ou não mudar.', ['Plano 51: 1 operação mudou', 'Plano 52: 1 operação mudou']]);
   // Conferência que falhou é dita, sem inventar pendência.
   const failed = build({ investigations, savedChanges: null });
   assert.deepEqual([failed.items.length, failed.unread.length], [0, 1]);
@@ -491,6 +506,27 @@ test('dívida vencida ou já substituída que continua ativa: uma linha, com a q
   const [late] = build({ structure: at([row({ reason: 'matured', since: '2026-12-01', maturity_on: '2026-12-01', successor: null, contract_id: null })]) }).items;
   assert.deepEqual([late.status.label, late.when.label, late.reason, late.assign, late.links[0].label], ['Vencida e ainda ativa', 'Venceu em', 'Prazo vencido', [], 'Corrigir o vencimento']);
   assert.match(build({ structure: { ...structure(), leftovers: { status: 'unavailable' } } }).unread.join(' '), /Não foi possível verificar se há dívida vencida ou já substituída que continua ativa/);
+  // O contrato da mesma dívida que também terminou: o passo dele vem depois deste, e a linha é uma só.
+  const contract = (swap, over = {}) => ({ key: `renewal:${C1}`, kind: 'renewal', swap, entity_id: E1, title: 'Giro CDI', group: 'data', rank: 'late', status: { label: 'Vigência encerrada', tone: 'warning' }, what: 'x', when: { at: '2027-01-15', label: 'Terminou em' }, who: 'Helena Duarte', next: 'Atualizar contrato', href: '/finance/contracts.html#x', links: [], ...over });
+  const joined = (swap, over) => build({ structure: at([row(over)]), manage: true, work: { items: [contract(swap)], unread: [] } }).items;
+  const [both, ...others] = joined('expired');
+  assert.deepEqual([both.key, others.length, both.who, both.links.at(-1)], [`leftover:${F1}`, 0, 'Helena Duarte', { label: 'Atualizar contrato', href: '/finance/contracts.html#x' }]);
+  assert.match(both.what, /registre o saldo que ficou\. O contrato dela terminou em 15\/01\/2027 e continua aberto no registro: encerre-o depois da quitação\.$/);
+  assert.match(joined('ended', { reason: 'matured', since: '2027-01-15', maturity_on: '2027-01-15', successor: null })[0].what, /encerre-o depois da quitação, ou registre nele a prorrogação\.$/);
+  // Contrato ainda dentro da vigência: a linha da dívida não fala dele. O de outra dívida continua com a própria linha.
+  assert.doesNotMatch(joined('close')[0].what, /O contrato dela/);
+  assert.deepEqual(joined('expired', { contract_id: null }).map((i) => i.key), [`leftover:${F1}`, `renewal:${C1}`]);
+});
+
+test('covenants sem medição: a linha de resumo conta só os que ainda não têm linha própria', () => {
+  const s = structure(), row = (n, attention, more = {}) => ({ id: id(n), obligation_id: id(n), title: `Cláusula ${n}`, legal_entity_id: E1, contract_id: C1, attention, overdue_periods: 0, next: null, last_measurement: null, ...more });
+  const summary = (not_measured, items, work) => build({ structure: { ...s, covenants: { status: 'available', counts: { not_measured }, items } }, work }).items.find((i) => i.key === 'covenants:not-measured');
+  assert.equal(summary(2, [row(61, 'awaiting_data'), row(62, 'not_measured')]), undefined, 'atrasado e nunca medido já tem a linha dele');
+  assert.equal(summary(3, [row(61, 'awaiting_data'), row(62, 'not_measured')]).status.label, '1 sem medição');
+  // Prazo próximo entra pelo acompanhamento de covenants; sem ele, a contagem continua dizendo que falta medir.
+  const clause = { key: `clause:${id(63)}`, kind: 'clause', obligation_id: id(63), entity_id: E1, title: 'Cláusula 63', group: 'data', rank: 'due', status: { label: 'Falta a medição', tone: 'warning' }, what: 'x' };
+  assert.equal(summary(1, [row(63, 'due_soon')], { items: [clause], unread: [] }), undefined);
+  assert.match(summary(1, [row(63, 'due_soon')]).what, /^1 covenant sem medição registrada\./);
 });
 
 test('principal a vencer diz quanto dele é o fim de uma operação, e a tarefa criada por um lado vale no outro', () => {

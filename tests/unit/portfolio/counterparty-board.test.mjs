@@ -64,11 +64,11 @@ test('todas as instituições aparecem, mesmo depois da oitava, e operação sem
 test('contratos, garantias e covenants chegam à instituição direto, pela operação ou pelo contrato', () => {
   const period = (id, status, more) => ({ id, obligation_id: id, title: id, due_on: '2026-12-01', period_start: '2026-09-01', period_end: '2026-11-30', facts: { status, metric: 'x', has_data: status !== 'awaiting_data', review_id: 'r' }, ...more });
   const out = run([exposure('a', '10.00')], REG, [], {
-    contracts: [{ id: 'k1', provider_id: 'p1', status: 'active', ends_on: '2028-01-01' }, { id: 'k2', provider_id: 'p1', status: 'renewing', ends_on: null }, { id: 'k3', provider_id: 'p3', status: 'ended', ends_on: '2020-01-01' }],
+    contracts: [{ id: 'k1', provider_id: 'p1', status: 'active', ends_on: '2028-01-01' }, { id: 'k2', provider_id: 'p1', status: 'renewing', ends_on: null }, { id: 'k4', provider_id: 'p1', status: 'active', ends_on: '2026-01-10' }, { id: 'k3', provider_id: 'p3', status: 'ended', ends_on: '2020-01-01' }],
     guarantees: [{ id: 'g1', facility_id: 'a', currency: 'BRL', committed_amount: '5.50' }, { id: 'g2', contract_id: 'k1', currency: 'BRL', committed_amount: null }, { id: 'g3', provider_id: 'p2', currency: 'USD', committed_amount: '1.00' }],
     covenants: [period('c1', 'awaiting_data', { contract_id: 'k1' }), period('c2', 'compliant', { provider_id: 'p1' })] });
   const p1 = out.relations.find((r) => r.provider_id === 'p1');
-  assert.deepEqual(p1.contracts, { live: 2, next_end_on: '2028-01-01', without_end: 1 });
+  assert.deepEqual(p1.contracts, { live: 3, ended: 1, next_end_on: '2026-01-10', without_end: 1 }, 'o que passou da data de fim continua contado, e à parte');
   assert.deepEqual(p1.guarantees, [{ currency: 'BRL', count: 2, committed: '5.50', without_amount: 1 }]);
   assert.deepEqual([p1.covenants.total, p1.covenants.act, p1.covenants.group_level], [2, 1, 2]);
   assert.equal(out.relations.some((r) => r.provider_id === 'p3'), false, 'contrato encerrado não cria vínculo');

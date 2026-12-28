@@ -1792,6 +1792,7 @@ test('resumo do contrato: origem em negociação leva à decisão; prazo de avis
   await page.reload();
   const expired = page.getByRole('dialog').locator('.contract-summary');
   await expect(expired.getByRole('note')).toContainText('já passou e o contrato continua registrado como vigente');
+  await expect(expired.locator('.cc-head')).toContainText('Vigência encerrada');
   await expect(expired.getByRole('note')).toHaveCount(1);
 });
 

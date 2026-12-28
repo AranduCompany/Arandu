@@ -408,6 +408,12 @@ test('dívida vencida ou já substituída que continua ativa pede confirmação 
   assert.deepEqual(report.attention.filter((line) => /Giro Alfa/.test(line.text)).map((line) => [line.section, line.tone, line.text.replace(/\u00a0/g, ' ')]),
     [['divida', 'warning', 'Giro Alfa: Crédito novo começou em 20/05/2026 no lugar dela, e esta operação continua ativa, com R$ 4.200.000,00 de saldo em 01/05/2026. Se foi quitada, registre a quitação; se foi só em parte, registre o saldo que ficou.']]);
   assert.doesNotMatch(text(section(report, 'vencimentos')), /Não foi possível verificar/);
+  // O contrato dela, que também terminou, é dito na mesma linha. A linha dele só aparece quando a seção da dívida não está à vista.
+  const ENDED = '00000000-0000-4000-8000-0000000000e1';
+  const calendar = { status: 'available', items: [{ kind: 'contract_end', group: 'contract', overdue: true, on: '2026-05-21', title: 'Giro Alfa', entity: ID, record: `contrato:${ID}` }, { kind: 'contract_end', group: 'contract', overdue: true, on: '2026-05-22', title: 'Outro', entity: ID, record: `contrato:${ENDED}` }] };
+  const both = buildExecutiveReport({ ...empty, group: false, leftovers, calendar: { ...empty.calendar, ...calendar } }).attention.filter((line) => /Giro Alfa|Outro/.test(line.text));
+  assert.deepEqual(both.map((line) => [line.section, line.unless ?? null]), [['vencimentos', 'divida'], ['vencimentos', null], ['divida', null]]);
+  assert.match(both[2].text, /registre o saldo que ficou\. O contrato dela terminou em 21\/05\/2026 e continua aberto no registro: encerre-o depois da quitação\.$/);
   assert.match(text(section(buildExecutiveReport(empty), 'vencimentos')), /Não foi possível verificar se há dívida vencida ou já substituída que continua ativa\./);
 });
 

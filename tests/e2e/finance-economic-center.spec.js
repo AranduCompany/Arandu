@@ -1400,6 +1400,23 @@ test('Central: investigação repetida ocupa uma linha, e o covenant leva ao cen
 });
 
 // ARA-58/ARA-51: cenário guardado não é pendência. Volta à fila quando os registros mudam, com a ida para refazer.
+test('Central: vários cenários com registros mudados são uma linha, que abre os guardados com o que mudou em cada um',async({page})=>{
+  await setup(page,{structure:debtStructure()});
+  const id=n=>`00000000-0000-4000-8000-0000000000b${n}`,titles=['Caixa com entrada em março','Dólar a R$ 6,20'];
+  const investigations=titles.map((title,n)=>({id:id(n),title,objective_kind:'debt_service',state:'open',as_of:'2026-12-14',updated_at:'2026-12-14T10:00:00Z',progress:{group:'saved',title:'Cenário guardado',text:'x',tone:'neutral',mission:null}}));
+  const changes=titles.map((_,n)=>({id:id(n),since:'2026-12-14T10:00:00.000Z',reopens:true,unread:[],operations:[{facility_id:OPERATION,name:'Capital de giro',lines:['Saldo de R$ 2.000.000,00 para R$ 1.800.000,00.']}],covenants:[]}));
+  await page.route('**/api/finance/economic-investigations?*',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,objective_kinds:[],investigations})}));
+  await page.route('**/api/finance/economic-scenarios/saved-changes?*',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,until:'2026-12-15T12:00:00Z',changes})}));
+  await open(page);
+  const queue=page.getByTestId('center-item'),item=queue.filter({hasText:'Cenários guardados'});
+  await expect(item).toHaveCount(1);
+  await expect(item).toContainText('2 cenários foram calculados antes de os registros mudarem.');
+  await expect(item.getByRole('link',{name:/^Ver cenários/})).toHaveAttribute('href',`/finance/economic-impact.html?entidade=${ENT}#guardados`);
+  await expect(queue.filter({hasText:'Calcular de novo'})).toHaveCount(0);
+  await item.getByRole('button',{name:'Cenários guardados'}).click();
+  for(const title of titles)await expect(page.getByRole('dialog')).toContainText(`${title}: 1 operação mudou`);
+});
+
 test('Central: cenário guardado só entra na fila quando os registros mudaram, e leva ao cálculo',async({page},info)=>{
   await setup(page,{structure:debtStructure()});
   const id=n=>`00000000-0000-4000-8000-0000000000b${n}`;

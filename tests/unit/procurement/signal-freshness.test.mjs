@@ -12,6 +12,10 @@ const why = (row, today, names) => page([row], today, names).rows[0].cells[1];
 test('os dias são contados de hoje, não do dia em que a regra rodou', () => {
   assert.match(why(signal(), '2026-12-27'), /^Aviso prévio em 19\/01\/2027 \(em 23 dias\); contrato termina em 20\/03\/2027/);
   assert.deepEqual(['2027-01-18', '2027-01-19', '2027-01-20'].map((today) => why(signal(), today).match(/\((.*?)\)/)[1]), ['em 1 dia', 'hoje', 'há 1 dia']);
+  // Contrato que já terminou é dito no passado.
+  assert.match(why(signal(), '2027-04-02'), /^Aviso prévio em 19\/01\/2027 \(há 73 dias\); contrato terminou em 20\/03\/2027/);
+  assert.match(whyText('guarantee_review', { ends_on: '2027-03-20' }, { lead_days: 60 }, '2027-04-02'), /^Garantia terminou em 20\/03\/2027 \(há 13 dias\)/);
+  assert.match(whyText('guarantee_review', { ends_on: '2027-04-02' }, { lead_days: 60 }, '2027-04-02'), /^Garantia termina em 02\/04\/2027 \(hoje\)/);
   // Encerrado é passado: ficam só as datas.
   assert.doesNotMatch(why(signal({ status: 'expired' }), '2027-05-01'), /\((em|há|hoje)/);
   assert.doesNotMatch(whyText('facility_maturity', { maturity_on: '2027-01-15', days_to_maturity: 9 }, { lead_days: 30 }), /dias\);/);
