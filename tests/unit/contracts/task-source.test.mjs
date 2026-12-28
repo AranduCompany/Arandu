@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { readFileSync } from 'node:fs';
-import { RENEWAL_TASK_TITLES, extractionTaskTitle, resolvesElsewhere, taskOwnerId, taskSource, inPlanOrder, groupPlanTasks } from '../../../lib/finance/task-source.mjs';
+import { RENEWAL_TASK_TITLES, extractionTaskTitle, resolvesElsewhere, reviewTurn, taskOwnerId, taskSource, inPlanOrder, groupPlanTasks } from '../../../lib/finance/task-source.mjs';
 import { MILESTONE_LABELS } from '../../../lib/finance/implementation.mjs';
 
 process.env.SUPABASE_URL = 'https://supabase.example.invalid';
@@ -49,18 +49,45 @@ async function reading(answer, run) {
 const [ANA, RUI] = [id(70), id(71)];
 
 test('entrega de documento não vira medição: o verbo segue o tipo da obrigação', () => reading((url) => (
-  url.includes('/fin_obligation_periods') ? [{ id: id(4), task_id: id(11), obligation: { kind: 'reporting_covenant' } }, { id: id(5), task_id: id(12), obligation: { kind: 'financial_covenant' } }] : []
+  url.includes('/fin_obligation_monitor') ? [{ id: id(4), task_id: id(11), kind: 'reporting_covenant', facts: { status: 'due_soon' } }, { id: id(5), task_id: id(12), kind: 'financial_covenant', facts: { status: 'awaiting_data' } }] : []
 ), async (sent) => {
   const [delivery, measure] = await withTaskSources('jwt-da-pessoa', ORG, [{ id: id(11), related_type: 'contract', status: 'open' }, { id: id(12), related_type: 'contract', status: 'open' }]);
   assert.deepEqual([taskSource(delivery).label, taskSource({ ...delivery, status: 'done' }).label], ['Registrar a entrega', 'Ver a entrega']);
   assert.equal(taskSource(measure).label, 'Registrar a medição');
   // O radar reconhece a mesma origem nos dois casos.
   assert.deepEqual([delivery.source.kind, measure.source.kind], ['covenant', 'covenant']);
-  assert.ok(sent.some((request) => request.url.includes('obligation:fin_obligations(owner_id,kind)')));
+  assert.ok(sent.some((request) => request.url.includes('/fin_obligation_monitor?select=id,task_id,kind,owner_id,facts')));
+  assert.ok(!sent.some((request) => request.url.includes('recorded_by')), 'sem nada em revisão, não procura quem registrou');
+}));
+
+test('medida, a obrigação espera a revisão de outra pessoa, e a tarefa diz isso a cada um', () => reading((url) => (
+  url.includes('/fin_obligation_monitor') ? [{ id: id(4), task_id: id(11), kind: 'financial_covenant', owner_id: ANA, facts: { status: 'under_review', has_data: true, measurement_id: id(80) } },
+    { id: id(5), task_id: id(12), kind: 'reporting_covenant', facts: { status: 'under_review', has_data: true, evidence_id: id(81) } }, { id: id(6), task_id: id(13), kind: 'financial_covenant', facts: { status: 'non_compliant', has_data: true } }, { id: id(7), task_id: id(14), kind: 'financial_covenant', facts: { status: 'waived', has_data: true } }]
+    : url.includes('/fin_covenant_measurements') ? [{ id: id(80), recorded_by: ANA }] : []
+), async () => {
+  const task = (n) => ({ id: id(n), related_type: 'contract', status: 'open', assignee_id: null });
+  const [measured, delivered, broken, waived] = await withTaskSources('jwt', ORG, [task(11), task(12), task(13), task(14)]);
+  assert.equal(waived.source.step, 'settled');
+  assert.deepEqual(measured.source, { kind: 'covenant', id: id(4), step: 'review', by: ANA });
+  // Quem gerencia e não mediu revisa; quem mediu e quem só analisa leem de quem é a vez.
+  assert.deepEqual([reviewTurn(measured, 'finance_manager', RUI), reviewTurn(measured, 'admin', ANA), reviewTurn(measured, 'analyst', RUI)], [true, false, false]);
+  assert.equal(taskSource(measured, 'finance_manager', null, RUI).label, 'Revisar a medição');
+  assert.deepEqual([taskSource(measured, 'admin', null, ANA).label, taskSource(measured, 'admin', null, ANA).waits], ['Ver a medição', 'Medição registrada. Falta a revisão de outra pessoa.']);
+  // Sem saber quem registrou, vale o papel: o banco recusa a revisão do próprio registro.
+  assert.equal(delivered.source.by, null);
+  assert.equal(taskSource(delivered, 'admin', null, ANA).label, 'Revisar a entrega');
+  // Pedida a uma pessoa, a revisão é dela.
+  assert.deepEqual([reviewTurn({ ...measured, assignee_id: RUI }, 'admin', RUI), reviewTurn({ ...measured, assignee_id: RUI }, 'admin', id(72))], [true, false]);
+  assert.equal(taskSource(broken, 'admin', null, ANA).label, 'Ver o descumprimento');
+  // Exceção aprovada: a tarefa que ficou aberta não pede medição de novo, e a pessoa pode concluí-la.
+  const settled = { ...measured, source: { kind: 'covenant', id: id(4), step: 'settled' } };
+  assert.deepEqual([taskSource(settled, 'admin', null, ANA).label, resolvesElsewhere(settled), resolvesElsewhere({ ...settled, status: 'done' }), resolvesElsewhere(measured)], ['Ver a medição', false, true, true]);
+  // Fora do passo de revisão nada muda.
+  assert.deepEqual([reviewTurn(broken, 'admin', ANA), reviewTurn({ ...measured, status: 'done' }, 'admin', RUI)], [null, null]);
 }));
 
 test('origem é lida na organização, com o acesso de quem pede, e só para tarefa de contrato', () => reading((url) => (
-  url.includes('/fin_implementation_milestones') ? [{ id: id(3), plan_id: id(2), position: 4, task_id: id(10) }] : url.includes('/fin_obligation_periods') ? [{ id: id(4), task_id: id(11) }] : []
+  url.includes('/fin_implementation_milestones') ? [{ id: id(3), plan_id: id(2), position: 4, task_id: id(10) }] : url.includes('/fin_obligation_monitor') ? [{ id: id(4), task_id: id(11) }] : []
 ), async (sent) => {
   const rows = [{ id: id(10), related_type: 'contract' }, { id: id(11), related_type: 'contract' }, { id: id(12), related_type: 'contract' }, { id: id(13), related_type: 'rfq' }];
   const out = await withTaskSources('jwt-da-pessoa', ORG, rows);
@@ -78,7 +105,7 @@ test('origem é lida na organização, com o acesso de quem pede, e só para tar
 
 test('sem ninguém atribuído, responde quem responde pelo registro; a escolha de uma pessoa prevalece', () => reading((url) => (
   url.includes('/fin_implementation_milestones') ? [{ id: id(3), plan_id: id(2), position: 4, owner_id: RUI, task_id: id(10) }, { id: id(5), plan_id: id(2), position: 5, owner_id: RUI, task_id: id(14) }]
-    : url.includes('/fin_obligation_periods') ? [{ id: id(4), task_id: id(11), obligation: { owner_id: ANA } }, { id: id(6), task_id: id(15), obligation: null }]
+    : url.includes('/fin_obligation_monitor') ? [{ id: id(4), task_id: id(11), owner_id: ANA }, { id: id(6), task_id: id(15) }]
       : url.includes('/fin_provider_performance_periods') ? [{ id: id(7), owner_id: ANA, task_id: id(16) }]
         : url.includes('assignee_source=eq.manual') ? [{ id: id(16) }] : []
 ), async (sent) => {

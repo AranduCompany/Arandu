@@ -14,8 +14,9 @@ const RELATIONSHIP = { ok: true, provider: { id: P_ATLAS, name: 'Atlas Bank' }, 
   metrics: { invited: 0, responded: 0, response_rate: null, median_response_days: null, active_contracts: 1, open_issues: 0, median_resolution_days: null, definitions: {} } };
 const SUMMARY = [{ currency: 'BRL', schedules: 4, schedules_observed: 3, observations: 6, verified: 4, above: 2, above_total: 880.4, below: 0, below_total: 0, equal: 1, not_comparable: 1, missing_reference: 0, open_review: 2, under_review: 0, closed_review: 1, contracted_total: 1000, observed_total: 1880.4 }];
 
-async function setup(page, { role = 'admin', crmFails = false, feesStatus = 200, feesCode = null, overview = OVERVIEW, extraActivities = [], missions = [], missionsStatus = 200, attention = null, attentionStatus = 200, entities = [] } = {}) {
+async function setup(page, { role = 'admin', crmFails = false, feesStatus = 200, feesCode = null, overview = OVERVIEW, extraActivities = [], missions = [], missionsStatus = 200, attention = null, attentionStatus = 200, entities = [], quiet = false } = {}) {
   const activities = [...extraActivities, { id: A1, organization_id: ORG, version: 1, kind: 'follow_up', subject: 'Retornar sobre tarifa PIX', status: 'planned', due_on: day(-1), owner_id: 'u1', source_reference: 'Reunião de 20/10', related_type: 'provider', related_id: P_ATLAS }];
+  if (quiet) activities.length = 0;
   const calls = [];
   await page.route('**/api/finance/**', async (route) => {
     const req = route.request(); const u = new URL(req.url()); const path = u.pathname.replace('/api/finance/', '');
@@ -30,8 +31,8 @@ async function setup(page, { role = 'admin', crmFails = false, feesStatus = 200,
     if (path === 'entities') return json({ ok: true, rows: entities, scope: 'group', can_admin: role === 'admin' });
     if (path === 'provider-relationship') return json(RELATIONSHIP);
     if (path === 'economic-missions' && u.searchParams.get('queue') === 'decisions') return missionsStatus === 200 ? json({ ok: true, rows: missions }) : json({ ok: false, error: 'indisponível' }, missionsStatus);
-    if (path === 'attention') return attentionStatus === 200 ? json({ ok: true, as_of: day(0), debt: { endings: [], leftovers: [], missing: [], review: [], ...attention?.debt }, missions: { groups: { act_now: [], reevaluate: [], comparable: [], review_open: [], ...attention?.missions }, gaps: [] } }) : json({ ok: false, error: 'indisponível' }, attentionStatus);
-    if (path === 'fees/summary') return feesStatus === 200 ? json({ ok: true, summary: SUMMARY, lines: [] }) : json({ ok: false, error: 'indisponível', ...(feesCode ? { code: feesCode } : {}) }, feesStatus);
+    if (path === 'attention') return attentionStatus === 200 ? json({ ok: true, as_of: day(0), debt: { endings: [], leftovers: [], missing: [], review: [], due: [], ...attention?.debt }, exceptions: attention?.exceptions ?? [], missions: { groups: { act_now: [], reevaluate: [], comparable: [], review_open: [], ...attention?.missions }, gaps: [] } }) : json({ ok: false, error: 'indisponível' }, attentionStatus);
+    if (path === 'fees/summary') return feesStatus === 200 ? json({ ok: true, summary: quiet ? [] : SUMMARY, lines: [] }) : json({ ok: false, error: 'indisponível', ...(feesCode ? { code: feesCode } : {}) }, feesStatus);
     if (path === 'fees' && req.method() === 'GET') return json({ ok: true, cards: [], columns: ['Serviço'], rows: [], next: null, empty: { title: 'Sem cobranças', text: '—' }, options: { review_status: [['new', 'Revisão necessária']], currency: [['BRL', 'BRL']] }, forms: [] });
     if (path.startsWith('crm-')) {
       if (crmFails) return json({ ok: false, error: 'falha' }, 500);
@@ -104,13 +105,13 @@ test('jornada de relacionamento: concluir o follow-up na instituição tira o it
   await expect(page.locator('#precisa-de-voce').getByText('Retornar sobre tarifa PIX')).toHaveCount(0);
 });
 
-test('fonte que falha vira aviso, nunca "Tudo em dia"; só o que o servidor diz não existir é informado como indisponível no ambiente', async ({ page }) => {
+test('fonte que falha vira aviso, nunca "Nenhum passo espera você"; só o que o servidor diz não existir é informado como indisponível no ambiente', async ({ page }) => {
   await setup(page, { crmFails: true, feesStatus: 503, feesCode: 'schema_incompatible' });
   await page.goto('/finance/dashboard.html');
   const attention = page.locator('#precisa-de-voce');
   await expect(attention.getByRole('alert').filter({ hasText: 'Não conseguimos carregar Relacionamentos' })).toBeVisible();
   await expect(attention.getByText('Tarifas: ainda não disponível neste ambiente')).toBeVisible();
-  await expect(attention.getByText('Tudo em dia')).toHaveCount(0);
+  await expect(attention.getByText('Nenhum passo espera você')).toHaveCount(0);
   await expect(attention.getByRole('link', { name: 'Abrir agenda comercial' })).toHaveAttribute('href', /providers\.html#crm-agenda/);
 });
 
@@ -658,11 +659,31 @@ test('Painel: solicitação com o prazo encerrado, aviso prévio vencido e propo
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
 
+test('Painel: parcelas da semana e exceção à espera da decisão entram na fila; sem nada, ela aponta a Central', async ({ page }) => {
+  const installment = (id, operation, days, more = {}) => ({ facility_id: id, operation, legal_entity_id: D_ENT, currency: 'BRL', due_on: day(days), principal: '250000.00', last: false, ...more });
+  const period = '00000000-0000-4000-8000-0000000000d1', entities = [{ id: D_ENT, legal_name: 'Distribuição Teste Ltda', kind: 'legal_entity', status: 'active' }];
+  await setup(page, { role: 'finance_manager', entities, attention: { debt: { due: [installment(F1, 'Capital de giro', 3), installment(F2, 'Linha externa', 5, { currency: 'USD' })] }, exceptions: [{ id: period, title: 'Dívida líquida / EBITDA', legal_entity_id: D_ENT, contract_id: C1, task_id: null }] } });
+  await page.goto('/finance/dashboard.html');
+  const box = page.locator('#precisa-de-voce'), row = (title) => box.locator('.action-row', { hasText: title });
+  await expect(row('Decidir a exceção: Dívida líquida / EBITDA')).toContainText('Espera a sua decisão');
+  await expect(row('Decidir a exceção: Dívida líquida / EBITDA').getByRole('link').first()).toHaveAttribute('href', `/finance/covenants.html?id=${period}`);
+  await expect(row('2 parcelas a pagar em 7 dias')).toContainText(/Distribuição Teste Ltda · Capital de giro, R\$\s250\.000,00 de principal em .*; Linha externa, US\$\s250\.000,00/);
+  await expect(row('2 parcelas a pagar em 7 dias')).toContainText('Prazo em 3 dias');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  // Nada com a pessoa não quer dizer dívida em dia: a lista vazia leva a quem mostra o resto.
+  await page.unrouteAll();
+  await setup(page, { role: 'finance_manager', entities, quiet: true, overview: { ...OVERVIEW, contracts: [{ ...CONTRACT, ends_on: day(900), renewal_notice_days: 30 }] } });
+  await page.goto('/finance/dashboard.html');
+  await expect(box.getByText('Nenhum passo espera você')).toBeVisible();
+  await expect(box.getByRole('link', { name: 'Abrir a Central' })).toHaveAttribute('href', '/finance/economic-center.html');
+  await expect(box.getByText('Tudo em dia')).toHaveCount(0);
+});
+
 test('Painel avisa quando a dívida não carrega, com o caminho de cada parte; quem só consulta não recebe cobrança nem a leitura', async ({ page }) => {
   await setup(page, { role: 'admin', attentionStatus: 500 });
   await page.goto('/finance/dashboard.html');
   const warning = page.locator('[data-signals="failed"]');
-  await expect(warning).toContainText('Não conseguimos carregar Dívida e Missões em andamento agora');
+  await expect(warning).toContainText('Não conseguimos carregar Dívida, Missões em andamento e Exceções de covenant agora');
   await expect(warning.getByRole('link', { name: 'Abrir Carteira' })).toHaveAttribute('href', '/finance/portfolio.html');
   await expect(warning.getByRole('link', { name: 'Abrir Missões' })).toHaveAttribute('href', '/finance/missions.html');
   await page.unrouteAll();

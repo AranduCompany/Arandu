@@ -26,6 +26,8 @@ facts.tasks = [{ related_type: 'contract', related_id: 'c1', assignee_id: null }
 assert.equal(states('contract', facts).owner, 'todo', 'tarefa sem responsável não conta');
 facts.tasks = [{ related_type: 'contract', related_id: 'c0', assignee_id: 'u' }];
 assert.equal(states('contract', facts).owner, 'todo', 'tarefa de contrato encerrado não conta');
+facts.tasks = [{ related_type: 'contract', related_id: 'c1', assignee_id: null, record_owner_id: 'u' }];
+assert.equal(firstValueSteps('contract', facts).find((s) => s.key === 'owner').state, 'done', 'quem responde pelo contrato já cuida da tarefa dele');
 facts.tasks = [{ related_type: 'contract', related_id: 'c1', assignee_id: 'u' }];
 const done = firstValueProgress(firstValueSteps('contract', facts));
 assert.equal(done.complete, true); assert.equal(done.next, null);
@@ -58,6 +60,10 @@ assert.equal(suggestedGoal({ rfqs: [{}] }), 'rfq'); assert.equal(suggestedGoal({
 assert.equal(showFirstValue({ rfqs: [{}] }), false);
 assert.equal(showFirstValue({ rfqs: [] }), true);
 assert.equal(showFirstValue({}), true);
+// Contrato com instituição, data de término e alguém cuidando dele: a fila do Painel assume, sem esperar a primeira solicitação.
+assert.equal(showFirstValue({ ...facts, rfqs: [] }), false);
+assert.equal(showFirstValue({ ...facts, rfqs: [], tasks: [] }), true);
+assert.equal(showFirstValue({ ...facts, rfqs: [], tasks: undefined }), true, 'lista não lida não esconde o painel');
 assert.throws(() => firstValueSteps('marketplace', {}));
 for (const goal of ['debt', 'contract', 'relationship', 'rfq']) for (const step of firstValueSteps(goal, {})) assert.match(step.path, /^\/finance\/[a-z-]+\.html/, 'caminho de fluxo existente');
 console.log('First value: estado só do servidor, desconhecido nunca concluído, passos por objetivo e próximo passo PASS.');

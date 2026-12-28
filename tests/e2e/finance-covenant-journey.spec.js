@@ -51,7 +51,7 @@ async function setup(page, who, db, team = MEMBERS) {
     if (path === 'organizations') return reply({ rows: [{ id: ORG, kind: 'BUYER', legal_name: 'Grupo Teste' }] });
     if (path === 'members') return reply({ rows: team, viewer_id: who });
     if (path === 'entities') return reply({ rows: [], scope: 'group', can_admin: viewer.role === 'admin' });
-    if (path === 'overview') return reply({ organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo Teste' }, providers: [{ id: BANK, name: 'Banco Sintético' }], contracts: [{ id: CONTRACT, provider_id: BANK, provider_name: 'Banco Sintético', product: 'credit', title: 'Capital de giro', status: 'active' }], rfqs: [], tasks: [] });
+    if (path === 'overview') return reply({ organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo Teste' }, providers: [{ id: BANK, name: 'Banco Sintético' }], contracts: [{ id: CONTRACT, provider_id: BANK, provider_name: 'Banco Sintético', product: 'credit', title: 'Capital de giro', status: 'active' }], rfqs: [], tasks: state.overviewTasks ?? [] });
     if (path === 'tasks') return reply({ rows: url.searchParams.get('task_id') ? [{ ...state.task }] : [] });
     if (path === 'covenants') { const { forms, empty } = presentCovenantPage({ rows: [], contracts: [], members: [], next: null }); return reply(url.searchParams.get('format') === 'board' ? { ...covenantBoard({ rows: [p], waivers: state.waivers, recorders: new Map(state.measurements.map((m) => [m.id, m.recorded_by])), today: TODAY }), forms, empty } : { rows: [p] }); }
     if (path === 'covenants/detail') {
@@ -130,7 +130,7 @@ test('sem outra pessoa que revise: a administração é levada ao convite, e a g
 
 test('gestor que mediu passa a tarefa do período a quem pode revisar; a revisora conclui e o próximo passo é a exceção', async ({ page, context }) => {
   const db = server();
-  db.state.measurements.push({ id: uid(100), measured_value: '2.7', measured_on: TODAY, source_reference: 'Balancete', provenance: 'Controladoria', recorded_by: BRUNO });
+  db.state.measurements.push({ id: uid(100), measured_value: '2.7', measured_on: TODAY, source_reference: 'Balancete', provenance: 'Controladoria', recorded_by: BRUNO, recorded_at: '2026-12-24T12:00:00Z' });
   await setup(page, BRUNO, db);
   await page.goto('/finance/covenants.html');
   // Quem mediu não recebe um botão de revisar que o banco recusaria.
@@ -148,23 +148,61 @@ test('gestor que mediu passa a tarefa do período a quem pode revisar; a revisor
   await other.goto('/finance/covenants.html');
   await other.getByRole('button', { name: 'Revisar período: Dívida líquida / EBITDA' }).click();
   const form = other.getByRole('dialog').last();
-  await form.getByLabel('Conclusão').selectOption('non_compliant');
+  // O que ela conclui está no formulário: número, limite, fonte e quem registrou. Nenhuma conclusão vem escolhida.
+  const seen = form.getByRole('region', { name: 'O que está registrado' });
+  await expect(seen).toContainText('Dívida líquida / EBITDA · Cláusula 11.2');
+  await expect(seen).toContainText(/Medido\s*2,7x\s*Limite da cláusula\s*≤ 2,5x/);
+  await expect(seen).toContainText(/Fonte\s*Balancete\s*Como foi apurado\s*Controladoria\s*Registrado por\s*Bruno Gestor, em 24 de dez/);
+  await expect(form.getByLabel('Conclusão')).toHaveValue('');
+  if (process.env.SHOTS) await other.screenshot({ path: `${process.env.SHOTS}/covenant-revisao-${test.info().project.name}.png` });
   await form.getByLabel(/^Justificativa/).fill('Índice acima do limite da cláusula.');
+  const before = db.state.writes.length;
+  await form.getByRole('button', { name: 'Registrar', exact: true }).click();
+  expect(await form.getByLabel('Conclusão').evaluate((node) => node.validity.valueMissing)).toBe(true);
+  expect(db.state.writes).toHaveLength(before);
+  await form.getByLabel('Conclusão').selectOption('non_compliant');
   await form.getByRole('button', { name: 'Registrar', exact: true }).click();
   await expect(panel(other).getByTestId('record-missing')).toContainText('A revisão concluiu que o limite não foi cumprido e não há exceção vigente.');
-  await expect(panel(other).locator('.record-foot .btn-primary')).toHaveText('Solicitar waiver');
+  await expect(panel(other).locator('.record-foot .btn-primary')).toHaveText('Solicitar exceção');
   // Quanto falta sai do próprio índice, sem pedir EBITDA nem dívida de novo.
   await expect(panel(other).getByTestId('record-measure')).toContainText('Para voltar ao limite mudando só um lado: EBITDA cerca de 8% maior ou dívida líquida cerca de 7,5% menor.');
   await noOverflow(other);
 
   // Exceção pedida por Carla: ela acompanha, e quem decide é outra pessoa. O prazo de medir já foi cumprido e não aparece como vencido.
-  db.state.waivers.push({ id: uid(300), period_id: PERIOD, status: 'requested', requested_by: CARLA, valid_until: '2027-02-28', reason: 'Pedido ao banco', compensating_controls: 'Relatório mensal' });
+  db.state.waivers.push({ id: uid(300), period_id: PERIOD, status: 'requested', requested_by: CARLA, valid_until: '2027-02-28', reason: 'Pedido ao banco', controls: 'Relatório mensal ao comitê', version: 1 });
   await other.goto('/finance/covenants.html');
   await expect(other.getByTestId('covenant-row')).not.toContainText('Vencido');
   await other.getByRole('button', { name: 'Ver período: Dívida líquida / EBITDA' }).click();
   await expect(panel(other).getByTestId('record-missing')).toContainText('Você pediu a exceção. A decisão precisa ser de outra pessoa.');
   await page.goto('/finance/covenants.html');
-  await expect(page.getByRole('button', { name: 'Decidir exceção: Dívida líquida / EBITDA' })).toBeVisible();
+  await page.getByRole('button', { name: 'Decidir exceção: Dívida líquida / EBITDA' }).click();
+  // Quem decide lê o pedido inteiro, e "Aprovar" não vem escolhido.
+  const decision = page.getByRole('dialog').last(), asked = decision.getByRole('region', { name: 'O que está registrado' });
+  await expect(asked).toContainText(/Medido\s*2,7x/);
+  await expect(asked).toContainText(/Pedida por\s*Carla Diretora\s*Válida até\s*28 de fev de 2027\s*Justificativa\s*Pedido ao banco\s*Controles\s*Relatório mensal ao comitê/);
+  await expect(decision.getByRole('combobox', { name: 'Decisão' })).toHaveValue('');
+  await noOverflow(page);
+});
+
+test('Painel: a tarefa da cláusula medida chama quem revisa, e não quem mediu', async ({ page }) => {
+  const task = (step) => ({ id: TASK, title: 'Obrigação: Dívida líquida / EBITDA', status: 'open', due_on: '2027-01-20', related_type: 'contract', related_id: CONTRACT, assignee_id: null, record_owner_id: BRUNO, source: { kind: 'covenant', id: PERIOD, ...step } });
+  const attention = async (who, step) => {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    const db = server(); db.state.overviewTasks = [task(step)];
+    await setup(page, who, db);
+    await page.goto('/finance/dashboard.html');
+    return page.getByRole('main');
+  };
+  const carla = await attention(CARLA, { step: 'review', by: BRUNO });
+  await expect(carla).toContainText('Espera a sua revisão');
+  const row = carla.locator('.action-row').filter({ hasText: 'Obrigação: Dívida líquida / EBITDA' });
+  await expect(row.locator('.action-cta')).toContainText('Revisar a medição');
+  await expect(row.getByRole('link', { name: 'Obrigação: Dívida líquida / EBITDA' })).toHaveAttribute('href', `/finance/covenants.html?id=${PERIOD}`);
+  const bruno = await attention(BRUNO, { step: 'review', by: BRUNO });
+  await expect(bruno).toContainText('Completar contrato: Banco Sintético');
+  await expect(bruno).not.toContainText('Espera a sua revisão');
+  await expect(bruno.locator('.action-row').filter({ hasText: 'Obrigação: Dívida líquida / EBITDA' })).toHaveCount(0);
+  await expect(bruno).not.toContainText('Registrar a medição');
 });
 
 test('da cláusula ao cenário: a lista e o painel levam empresa e cláusula; o que foi digitado vai pela aba, nunca pelo endereço', async ({ page }) => {

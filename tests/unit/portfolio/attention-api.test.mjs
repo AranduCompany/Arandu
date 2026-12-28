@@ -42,7 +42,37 @@ test('cada parte que falha volta nula; as outras continuam', async () => {
   assert.deepEqual([noPayments.debt.missing, noPayments.debt.review, Array.isArray(noPayments.debt.leftovers), noPayments.missions !== null], [null, null, true, true]);
   h.state.failTable = 'fin_facilities';
   const noDebt = await call();
-  assert.deepEqual([noDebt.debt, noDebt.missions !== null], [{ endings: null, leftovers: null, missing: null, review: null }, true]);
+  assert.deepEqual([noDebt.debt, noDebt.missions !== null], [{ endings: null, leftovers: null, missing: null, review: null, due: [] }, true]);
+  h.state.failTable = 'fin_facility_repayments';
+  assert.equal((await call()).debt.due, null, 'cronograma não lido não é "nada a pagar"');
+  h.state.failTable = 'fin_covenant_waivers';
+  assert.equal((await call()).exceptions, null);
+});
+
+test('parcelas dos próximos 7 dias pelo cronograma vigente, sem a que já tem lançamento', async () => {
+  const [first, second] = h.state.facilities;
+  Object.assign(first, { schedule_version: 2, maturity_on: shift(3) });
+  Object.assign(second, { schedule_version: 1, maturity_on: shift(400) });
+  const due = (row, version, days, amount) => ({ facility_id: row.id, organization_id: h.ORG, schedule_version: version, due_on: shift(days), principal_amount: amount });
+  h.state.repayments = [due(first, 1, 2, '9.00'), due(first, 2, 3, '100000.00'), due(second, 1, 0, '50000.00'), due(second, 1, 7, '50000.00'), due(second, 1, 8, '50000.00')];
+  const out = await call();
+  assert.deepEqual(out.debt.due.map((row) => [row.facility_id, row.due_on, row.principal, row.last]), [[second.id, shift(0), '50000.00', false], [first.id, shift(3), '100000.00', true], [second.id, shift(7), '50000.00', false]]);
+  // Pago antes do vencimento sai da lista; se o lançamento foi estornado, a parcela volta.
+  const paid = { id: 'p1', organization_id: h.ORG, facility_id: second.id, entry_kind: 'payment', schedule_due_on: shift(0) };
+  h.state.payments = [paid];
+  assert.deepEqual((await call()).debt.due.map((row) => row.due_on), [shift(3), shift(7)]);
+  h.state.payments = [paid, { id: 'p2', organization_id: h.ORG, facility_id: second.id, entry_kind: 'reversal', reverses_payment_id: 'p1', schedule_due_on: null }];
+  assert.equal((await call()).debt.due.length, 3);
+});
+
+test('exceção pedida: vai para quem pode decidir, não para quem pediu', async () => {
+  const period = (n) => ({ id: `00000000-0000-4000-8000-00000000d00${n}`, organization_id: h.ORG, obligation_id: `o${n}`, title: `Cláusula ${n}`, legal_entity_id: h.ENT, contract_id: h.CONTRACT, task_id: `t${n}`, cancellation_reason: null });
+  h.state.periods = [period(1), period(2)];
+  h.state.waivers = [{ period_id: period(1).id, status: 'requested', requested_by: 'outra-pessoa' }, { period_id: period(2).id, status: 'requested', requested_by: h.ACTOR }, { period_id: period(2).id, status: 'approved', requested_by: 'outra-pessoa' }];
+  const asked = () => h.state.sent.filter((e) => /fin_obligation_monitor\?select=id,title,legal_entity_id,contract_id,task_id/.test(e.url));
+  await call();
+  assert.equal(asked().length, 1);
+  assert.ok(asked()[0].url.includes(period(1).id) && !asked()[0].url.includes(period(2).id));
 });
 
 test('só leitura, com organização válida', async () => {

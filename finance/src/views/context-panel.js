@@ -26,9 +26,9 @@ export function contextPanel({ title, subtitle = null, status = null, sections =
 export const recordLink = (ctx, kind, id, text, { href = null, ...attrs } = {}) => el('a', { href: ctx.href(href ?? recordPage(kind, id)), ...recordAttrs(kind, id), ...attrs, text });
 export const recordButton = (ctx, kind, id, label) => linkButton(label, ctx.href(recordPage(kind, id)), { size: 'sm', variant: 'ghost', attrs: recordAttrs(kind, id) });
 
-/** Linhas de registros: o que é, o valor ou a data à direita e uma nota embaixo. */
-export const recordRows = (rows) => el('ul', { class: 'context-amounts', role: 'list' }, rows.map(([what, value = null, note = null]) => el('li', {}, [
-  what instanceof Node ? what : textSpan(what), value === null ? null : value instanceof Node ? value : el('strong', { text: value }), note ? mutedText(note, 'span') : null].filter(Boolean))));
+/** Linhas de registros: o que é, o valor ou a data à direita, uma nota embaixo e, se houver, o caminho do que a sustenta. */
+export const recordRows = (rows) => el('ul', { class: 'context-amounts', role: 'list' }, rows.map(([what, value = null, note = null, link = null]) => el('li', {}, [
+  what instanceof Node ? what : textSpan(what), value === null ? null : value instanceof Node ? value : el('strong', { text: value }), note ? mutedText(note, 'span') : null, link].filter(Boolean))));
 
 /** Seção que lê o próprio dado depois que o painel abriu. Falha diz que não leu e deixa tentar de novo; nunca vira "nenhum". */
 export function lazySection(title, { read, render, empty = null, testid = null }) {

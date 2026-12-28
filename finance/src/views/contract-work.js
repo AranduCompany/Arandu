@@ -26,7 +26,7 @@ export function contractWork(ctx, contract) {
   function render() {
     list.replaceChildren(rows.length ? el('ul',{class:'milestone-list'},rows.map(task=>{
       // A renovação se decide neste mesmo contrato: um link para cá não levaria a lugar nenhum.
-      const source=task.status==='cancelled'||task.source?.id===contract.id?null:taskSource(task,ctx.viewer?.role);return el('li',{class:'milestone-row'},[
+      const source=task.status==='cancelled'||task.source?.id===contract.id?null:taskSource(task,ctx.viewer?.role,null,ctx.viewer?.id);return el('li',{class:'milestone-row'},[
       el('div',{class:'milestone-main'},[
         el('strong',{text:task.title}),
         el('span',{class:'muted small',text:`${task.due_on ? `Prazo ${formatDate(task.due_on)}` : 'Sem prazo'} · ${taskOwnerText(ctx, task)}${task.created_at ? ` · criada ${formatDateTime(task.created_at)}` : ''}`}),

@@ -156,7 +156,7 @@ export function relationshipWorkItems({ contracts = [], rfqs = [], tasks = [], m
     if (task.source?.kind === 'renewal' && renewing.has(task.source.id) && (!task.assignee_id || task.assignee_id === contract?.owner_id)) continue;
     // Tarefa de contrato fora do recorte carregado: aparece (sem inventar instituição) em vez de sumir.
     if (contract && !contract.provider_id) continue;
-    const due = plan ? plan.due_on : task.due_on, record = plan || taskSource(task, role, contract);
+    const due = plan ? plan.due_on : task.due_on, record = plan || taskSource(task, role, contract, viewerId);
     const overdue = due && due < todayIso();
     items.push({ id: `t-${task.id}`, situation: overdue ? 'task_overdue' : 'task', providerId: contract?.provider_id || null, providerName: contract?.provider_name || null, entityId: contract?.legal_entity_id ?? null, entityUnknown: !contract,
       category: contract?.product || null, title: plan ? plan.title : task.title, detail: `${plan ? `O próximo é ${plan.next}. ` : ''}${due ? `Prazo ${formatDate(due)} (${relativeDays(due)}).` : 'Sem prazo definido (não é atraso).'}`,

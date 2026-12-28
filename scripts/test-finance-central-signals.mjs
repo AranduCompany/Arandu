@@ -72,7 +72,7 @@ const all = sortSignals([...fees, ...editorView, { kind: 'Renovação', rank: 2,
 assert.equal(all[0].rank, 1);
 assert.deepEqual(sourceCounts(all).map((c) => c.key), ['contract', 'relationship', 'fees']);
 
-// O Painel consome o módulo e não cai em "Tudo em dia" quando uma fonte falha.
+// O Painel consome o módulo e não diz que nada espera a pessoa quando uma fonte falha.
 const dash = readFileSync('finance/src/views/dashboard.js', 'utf8');
 assert.match(dash, /crossModuleSignals/);
 assert.match(dash, /approvalsMissing \|\| signalsMissing/);

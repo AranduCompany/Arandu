@@ -131,7 +131,7 @@ export function workQueue(ctx) {
     return el('li', { class: 'work-row', dataset: { id: row.id, section: key } }, [
       el('div', { class: 'work-main' }, [el('a', { class: 'work-title', href, text: title }), el('span', { class: 'row-sub', text: sub }),
         el('span', { class: 'work-reason small' }, [textStrong('Por quê: '), textSpan(reason)])]),
-      el('div', { class: 'work-side' }, [...tags, ...actions, el('a', { class: 'btn btn-ghost btn-sm', href, text: key === 'approvals' ? 'Abrir pedido' : (key === 'tasks' && taskSource(row, ctx.viewer?.role, contracts.get(row.related_id))?.label) || 'Abrir' })])
+      el('div', { class: 'work-side' }, [...tags, ...actions, el('a', { class: 'btn btn-ghost btn-sm', href, text: key === 'approvals' ? 'Abrir pedido' : (key === 'tasks' && taskSource(row, ctx.viewer?.role, contracts.get(row.related_id), ctx.viewer?.id)?.label) || 'Abrir' })])
     ]);
   }
 

@@ -45,7 +45,7 @@ export function reset() {
       { facility_id: FAC_CDI2, organization_id: ORG, as_of: '2026-09-30', recorded_at: '2026-10-01T09:00:00Z', outstanding_amount: '1000000.00' },
       { facility_id: FAC_PRE, organization_id: ORG, as_of: '2026-09-30', recorded_at: '2026-10-01T09:00:00Z', outstanding_amount: '500000.00' }
     ],
-    history: [], stored: [],
+    history: [], stored: [], waivers: [],
     providers: [{ id: PROVIDER_A, name: 'Banco Sintético Alfa' }, { id: PROVIDER_B, name: 'Banco Sintético Beta' }],
     missions: [], events: [], periods: [], obligations: [], covenants: [], guarantees: [], contracts: [], decisions: [], rfqs: [], proposals: [], proposalVersions: [], externalProposals: [], approvals: [], approvalSteps: [], steps: [], investigations: [], measurements: [], reviews: [], documents: [], extractions: [], facts: [], tasks: [],
     entities: [{ id: ENT, legal_name: 'Empresa Sintética S.A.', short_name: 'Empresa Sintética', kind: 'legal_entity' }, { id: OTHER_ENT, legal_name: 'Outra Entidade Sintética', short_name: null, kind: 'legal_entity' }],
@@ -161,6 +161,7 @@ export function installFetch() {
     else if (entry.url.includes('fin_economic_investigation_steps?')) body = state.steps;
     else if (entry.url.includes('fin_economic_investigations?')) body = state.investigations;
     else if (entry.url.includes('fin_covenant_measurements?')) body = state.measurements;
+    else if (entry.url.includes('fin_covenant_waivers?select=')) body = state.waivers.filter((row) => !equal('status') || row.status === equal('status'));
     else if (entry.url.includes('fin_obligation_reviews?')) body = state.reviews;
     else if (entry.url.includes('fin_facility_history?select=')) body = state.history;
     else if (entry.url.includes('fin_economic_missions?')) {

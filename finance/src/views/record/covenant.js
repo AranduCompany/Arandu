@@ -10,9 +10,10 @@ import { contractLabel, definitionList, lazySection, recordLink, recordRows } fr
 import { recordPage } from '../../../../lib/finance/record-links.mjs';
 import { covenantValue, currentPeriods, obligationState } from './covenant-shared.js';
 import { reviewHandoff, roomStudy } from './covenant-treat.js';
+import { evidenceDocument, reviewEvidence } from './covenant-evidence.js';
 
 const FREQUENCY = { once: 'Uma vez', monthly: 'Mensal', quarterly: 'Trimestral', annually: 'Anual' };
-const WAIVER = { requested: 'Solicitado', approved: 'Aprovado', rejected: 'Rejeitado', expired: 'Expirado', revoked: 'Revogado' };
+const WAIVER = { requested: 'Pedida', approved: 'Aprovada', rejected: 'Rejeitada', expired: 'Vencida', revoked: 'Revogada' };
 const OTHER_PERIODS = 4;
 /** "0,2x fora do limite." O resultado é o do banco; a distância só o acompanha. */
 function measuredText(f) {
@@ -75,7 +76,10 @@ export async function readRecord(ctx, { kind, id }, panel) {
       preview.textContent = read.within ? (distance ? `Dentro do limite, com folga de ${distance}.` : 'Exatamente no limite.')
         : `${distance ? `${distance} fora do limite` : 'Fora do limite'}. O registro guarda o número; a conclusão é da revisão.`;
     };
-    const fields = !measuring ? form.fields : form.fields.flatMap(([key, label, kind, attrs = {}]) => {
+    // Quem revisa ou decide chega aqui também direto da fila: o que está concluindo vem antes da escolha.
+    const deciding = form.post === STEP_FORM.decide, seen = { period: { ...p, facts: f }, measured, rule, who, measurements: data.measurements, evidence: data.evidence };
+    const evidence = deciding ? reviewEvidence(ctx, { ...seen, waiver: data.waivers?.find((w) => w.id === form.fixed?.waiver_id) }) : form.post === STEP_FORM.review && f.has_data ? reviewEvidence(ctx, seen) : null;
+    const fields = !measuring ? [evidence, ...form.fields].filter(Boolean) : form.fields.flatMap(([key, label, kind, attrs = {}]) => {
       if (key === 'measured_value') return [[key, rule ? `${label} (limite ${rule})` : label, kind, { ...attrs, value: preset.measured_value ?? null, oninput: (event) => say(event.target.value) }], preview];
       // O banco aceita a apuração do fim do período até hoje.
       if (key === 'measured_on') return [[key, label, kind, { ...attrs, min: p.period_end, max: cutoffToday(), value: preset.measured_value ? cutoffToday() : null }]];
@@ -110,8 +114,8 @@ export async function readRecord(ctx, { kind, id }, panel) {
         ['Responsável', p.owner_id ? who(p.owner_id) : 'Sem responsável'], ['Contrato', recordLink(ctx, 'contrato', p.contract_id, contractLabel(contract))],
         p.provider_id ? ['Instituição', recordLink(ctx, 'instituicao', p.provider_id, (ctx.data?.providers ?? []).find((row) => row.id === p.provider_id)?.name ?? 'Instituição')] : null,
         ['Cláusula', p.source_clause], ['Referência', p.source_reference]]) },
-      { title: 'Medições', body: data.measurements?.length ? recordRows(data.measurements.map((m) => [covenantValue(m.measured_value, f) ?? 'Sem valor', formatDate(m.measured_on), [m.source_reference, m.provenance, `registrada por ${who(m.recorded_by)}`].filter(Boolean).join(' · ')])) : null },
-      { title: 'Evidências de entrega', body: data.evidence?.length ? recordRows(data.evidence.map((e) => [e.source_reference, formatDate(e.recorded_at), [e.provenance, `registrada por ${who(e.recorded_by)}`].filter(Boolean).join(' · ')])) : null },
+      { title: 'Medições', body: data.measurements?.length ? recordRows(data.measurements.map((m) => [covenantValue(m.measured_value, f) ?? 'Sem valor', formatDate(m.measured_on), [m.source_reference, m.provenance, `registrada por ${who(m.recorded_by)}`].filter(Boolean).join(' · '), evidenceDocument(ctx, m, p.contract_id)])) : null },
+      { title: 'Evidências de entrega', body: data.evidence?.length ? recordRows(data.evidence.map((e) => [e.source_reference, formatDate(e.recorded_at), [e.provenance, `registrada por ${who(e.recorded_by)}`].filter(Boolean).join(' · '), evidenceDocument(ctx, e, p.contract_id)])) : null },
       { title: 'Revisões', body: data.reviews?.length ? recordRows(data.reviews.map((r) => [obligationState(r.status)[0], formatDateTime(r.reviewed_at), `${who(r.reviewed_by)}: ${r.reason}`])) : null },
       { title: 'Exceções', body: data.waivers?.length ? recordRows(data.waivers.map((w) => [WAIVER[w.status] ?? 'Situação não informada', `até ${formatDate(w.valid_until)}`, w.reason])) : null },
       lazySection('Outros períodos', { testid: 'record-periods', read: () => ctx.api(`covenants?${query(ctx, { format: 'records', obligation_id: p.obligation_id })}`),
