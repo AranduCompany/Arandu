@@ -3,13 +3,15 @@
 
 import { desiredFromQuery, negotiationInCourse, refinancingContract, refinancingPrefill } from './refinancing-intake.js';
 import { PRODUCTS, PRODUCT_IDS, checkAcquiringShares } from '../../../lib/finance/product-fields.mjs';
-import { passportPrefill, SOURCE_LABELS } from '../../../lib/finance/passport.mjs';
+import { groupOnlyDemand, passportPrefill, SOURCE_LABELS } from '../../../lib/finance/passport.mjs';
 import { negotiationNextStep, ACTOR_LABEL } from '../../../lib/finance/negotiation-next-step.mjs';
 import { el, icon, fold, daysUntil, relativeDays, formatDate, formatDateTime, productLabel, demandHeadline, RFQ_STATUS, fieldValue, todayIso, textSpan, textStrong, textItem, plural } from '../core.js';
 import { pill, linkButton, button, emptyState, errorState, person, progress, field, catalogControl, formValues, saveIndicator, toast, confirmDialog, tag, onSubmit, toastError } from '../ui.js';
 import { entitiesFailed, loadEntities, entityContextSelect, inContext, entityName, entityField } from './entities.js';
 import { filterToolbar, revealActiveChip } from './shared/filters.js';
 import { deadlineNote } from './shared/deadline-note.js';
+import { borrowerLine, hiddenBorrower, hiddenBorrowerText } from '../../../lib/finance/borrower-name.mjs';
+import { tabMemory } from './tab-memory.js';
 
 // Próximo passo e de quem é a vez: regra única (lib/finance/negotiation-board.mjs),
 // a mesma do cartão "Próximo passo" da solicitação.
@@ -260,11 +262,12 @@ const HINTS = {
 const STEPS = ['Produto', 'Necessidade', 'Condições', 'Revisão'];
 
 function passportHint(item) {
+  const from = item.inherited ? 'Do perfil do grupo' : 'Do perfil financeiro';
   const origin = SOURCE_LABELS[item.source] || item.source;
   const when = item.updated_at ? `, atualizado em ${formatDate(item.updated_at)}` : '';
-  if (item.freshness === 'stale') return `Do perfil financeiro (${origin}${when}). Desatualizado desde ${formatDate(item.due_on)}: confirme o valor antes de enviar.`;
-  if (item.freshness === 'review_due') return `Do perfil financeiro (${origin}${when}). Revisão vence em ${formatDate(item.due_on)}.`;
-  return `Do perfil financeiro (${origin}${when}). Revise; alterar aqui não muda o perfil.`;
+  if (item.freshness === 'stale') return `${from} (${origin}${when}). Desatualizado desde ${formatDate(item.due_on)}: confirme o valor antes de enviar.`;
+  if (item.freshness === 'review_due') return `${from} (${origin}${when}). Revisão vence em ${formatDate(item.due_on)}.`;
+  return `${from} (${origin}${when}). Revise; alterar aqui não muda o perfil.`;
 }
 
 async function loadRefinancing(ctx, facilityId, desired) {
@@ -277,7 +280,7 @@ async function loadRefinancing(ctx, facilityId, desired) {
     const contract = refinancingContract(facility, ctx.data.contracts);
     // Só contrato já em renegociação pode ter processo aberto. Sem leitura, o servidor confere de novo ao criar.
     const inCourse = contract?.status === 'renewing' ? await ctx.api(`contract-negotiations?contract_id=${encodeURIComponent(contract.id)}`).then((out) => negotiationInCourse(out.processes), () => null) : null;
-    return { ...refinancingPrefill({ facility, outstanding: snapshot?.outstanding_amount ?? null, asOf: snapshot?.as_of ?? null, desired }), contract, inCourse, foreign: snapshot?.outstanding_amount && facility.currency !== 'BRL' ? facility.currency : null };
+    return { ...refinancingPrefill({ facility, outstanding: snapshot?.outstanding_amount ?? null, asOf: snapshot?.as_of ?? null, desired }), contract, inCourse, entityId: (contract ?? facility).legal_entity_id ?? '', foreign: snapshot?.outstanding_amount && facility.currency !== 'BRL' ? facility.currency : null };
   } catch (error) { return { failed: error }; }
 }
 
@@ -340,16 +343,32 @@ export async function newRfq(ctx) {
   // Entidade do grupo em que o processo nasce (quem o enxerga depende dela).
   const entities = await loadEntities(ctx);
   if (entities.failed) return entitiesFailed(ctx);
-  const entityWrap = entityField(entities);
-  productStep.append(productCards, titleField, descriptionField, ...(entityWrap ? [entityWrap] : []));
+  // A empresa vem antes do preenchimento: o perfil que sugere faturamento e garantias é o dela, nunca o do grupo.
+  const entityWrap = refinance || source ? entityField(entities, { value: refinance ? refinance.entityId : source.legal_entity_id ?? '' }) : entityField(entities);
+  const entitySelect = entityWrap?.querySelector('select') ?? null;
+  const borrowerNote = el('div', { class: 'callout callout-info compact', role: 'status', 'data-testid': 'borrower-note', hidden: true });
+  productStep.append(productCards, titleField, descriptionField, ...(entityWrap ? [entityWrap] : []), borrowerNote);
+  const chosenEntity = () => entities.byId.get(entitySelect?.value) ?? null;
+  const borrower = () => hiddenBorrower({ organization: ctx.organization, entity: chosenEntity(), title: title.value, description: description.value });
+  function paintBorrower() {
+    const hidden = borrower();
+    borrowerNote.hidden = !hidden;
+    if (hidden) borrowerNote.replaceChildren(icon('info', { size: 14 }), el('div', { class: 'stack-xs' }, [textSpan(`${hiddenBorrowerText(hidden)} Quem vai ofertar costuma precisar desse nome.`),
+      button('Citar no contexto', { size: 'sm', variant: 'ghost', onClick: () => {
+        description.value = [description.value.trim(), borrowerLine(hidden)].filter(Boolean).join(' ').slice(0, 4000);
+        description.dispatchEvent(new Event('input', { bubbles: true }));
+        description.focus();
+      } })]));
+  }
   wraps.set('title', titleField);
 
-  entityWrap?.querySelector('select')?.addEventListener('change', () => {
+  entitySelect?.addEventListener('change', () => {
     for (const [key, suggestion] of passportUsed) {
       const control = form.elements.namedItem(key);
       if (control && control.value === String(suggestion.value)) control.value = '';
     }
     renderFields();
+    paintBorrower();
   });
   const deadline = el('input', { name: 'response_deadline', type: 'date', min: todayIso() });
   const deadlineField = field({ label: 'Prazo de resposta das instituições', control: deadline, hint: 'Depois desta data a solicitação deixa de aparecer como aberta para resposta.' });
@@ -359,7 +378,7 @@ export async function newRfq(ctx) {
   function renderFields() {
     const spec = PRODUCTS[productSelect.value];
     const previous = formValues(form);
-    const suggestions = new Map(passportPrefill(productSelect.value, { organization: ctx.organization, rows: profile, legalEntityId: form.elements.namedItem('legal_entity_id')?.value || null }).map((item) => [item.demand_key, item]));
+    const suggestions = new Map(passportPrefill(productSelect.value, { organization: ctx.organization, rows: profile, legalEntityId: entitySelect?.value || null }).map((item) => [item.demand_key, item]));
     passportUsed.clear();
     needStep.replaceChildren(el('legend', { class: 'step-legend', text: 'Necessidade' }), el('p', { class: 'step-intro', text: productSelect.value === 'credit' ? 'O essencial para qualquer instituição cotar crédito.' : 'O perfil de recebimentos define quanto cada taxa pesa no custo.' }));
     conditionStep.replaceChildren(el('legend', { class: 'step-legend', text: 'Condições' }), el('p', { class: 'step-intro', text: 'Detalhes que refinam a proposta. Tudo aqui é opcional, exceto o que estiver marcado.' }));
@@ -403,6 +422,10 @@ export async function newRfq(ctx) {
         ' ', el('a', { href: ctx.href('/finance/passport.html'), text: 'Abrir o perfil' })
       ])]));
     }
+    const absent = source ? [] : groupOnlyDemand(productSelect.value, { rows: profile, legalEntityId: entitySelect?.value || null }), entity = chosenEntity();
+    if (absent.length && entity) needStep.append(el('p', { class: 'callout callout-info compact', 'data-testid': 'group-only' }, [icon('info', { size: 14 }), el('span', {}, [
+      `O perfil de ${entity.legal_name} não tem: ${absent.map((key) => spec.demandFields.find((item) => item.key === key)?.label ?? key).join(', ')}. O grupo tem, mas esses dados não passam de uma empresa para outra: informe os desta empresa ou deixe em branco.`,
+      ...(entity.kind === 'legal_entity' ? [' ', el('a', { href: ctx.href(`/finance/passport.html?legal_entity_id=${encodeURIComponent(entity.id)}`), text: 'Abrir o perfil desta empresa' })] : [])])]));
     needStep.append(needGrid);
     if (productSelect.value === 'acquiring') needStep.append(el('p', { class: 'share-meter', id: 'share-meter', role: 'status', 'aria-live': 'polite' }));
     conditionStep.append(conditionGrid);
@@ -438,9 +461,10 @@ export async function newRfq(ctx) {
   function readiness(data, spec) {
     const invalid = [0, 1, 2].flatMap((step) => checkStep(step)).map((item) => item.label);
     const filled = (item) => data.demand[item.key] !== undefined;
-    const requiredMissing = spec.demandFields.filter((item) => item.required && !filled(item)).map((item) => item.label);
-    const requiredDone = spec.demandFields.filter((item) => item.required && filled(item)).length;
-    const requiredTotal = spec.demandFields.filter((item) => item.required).length;
+    // O título também é obrigatório: a mesma conta do resumo ao lado.
+    const needed = [['Título da solicitação', Boolean(data.title)], ...spec.demandFields.filter((item) => item.required).map((item) => [item.label, filled(item)])];
+    const requiredMissing = needed.filter(([, ok]) => !ok).map(([label]) => label);
+    const requiredDone = needed.length - requiredMissing.length, requiredTotal = needed.length;
     const optionalOpen = spec.demandFields.filter((item) => !item.required && NEED_KEYS[data.product].includes(item.key) && !filled(item)).map((item) => item.label);
     const label = (key) => spec.demandFields.find((entry) => entry.key === key)?.label || key;
     const confirm = [], conflicts = [];
@@ -451,7 +475,7 @@ export async function newRfq(ctx) {
     }
     const declinedLabels = [...declined].filter((key) => spec.demandFields.some((entry) => entry.key === key) && !filled({ key })).map(label);
     const state = invalid.length || requiredMissing.length ? 'missing' : confirm.length ? 'confirm' : 'complete';
-    return { state, invalid: [...new Set(invalid)], requiredMissing, requiredDone, requiredTotal, optionalOpen, confirm, conflicts, declined: declinedLabels };
+    return { state, invalid: [...new Set(invalid)].filter((name) => !requiredMissing.includes(name)), requiredMissing, requiredDone, requiredTotal, optionalOpen, confirm, conflicts, declined: declinedLabels };
   }
   function readinessBlock(ready) {
     const head = { missing: ['callout-danger', 'alert', 'Informação ainda necessária'], confirm: ['callout-warning', 'alert', 'Pronta para revisão, com dados a confirmar'], complete: ['callout-success', 'checkCircle', 'Informações obrigatórias completas'] }[ready.state];
@@ -463,12 +487,12 @@ export async function newRfq(ctx) {
       ready.declined.length ? textItem(`Sugestões do perfil não usadas: ${ready.declined.join(', ')}.`) : null,
       ready.optionalOpen.length ? textItem(`Opcionais ainda em branco (ajudam a instituição a ofertar): ${ready.optionalOpen.join(', ')}.`) : null
     ].filter(Boolean);
-    return el('section', { class: `review-block readiness callout ${head[0]}`, id: 'rfq-readiness', 'data-readiness': ready.state }, [
+    return el('section', { class: `review-block readiness callout ${head[0]}`, id: 'rfq-readiness', 'data-readiness': ready.state }, [el('div', { class: 'stack-xs' }, [
       el('div', { class: 'review-head' }, [el('h3', {}, [icon(head[1], { size: 16 }), textSpan(` Prontidão da demanda: ${head[2]}`)])]),
       el('ul', { class: 'plain-list' }, items),
       el('p', { class: 'small', text: 'Prontidão de preenchimento, conferida com as regras do produto. Não é aprovação, conformidade nem análise de crédito; o servidor valida de novo ao criar.' }),
       el('p', { class: 'small', text: 'Ao criar: a solicitação nasce como rascunho da empresa, visível só para a sua equipe. Convites às instituições só saem quando você abrir a solicitação e convidar; o título e a demanda passam a ser vistos por quem aceitar o convite.' })
-    ]);
+    ])]);
   }
   function renderReview() {
     const data = payload();
@@ -476,8 +500,10 @@ export async function newRfq(ctx) {
     review.replaceChildren();
     const ready = readiness(data, spec);
     review.append(readinessBlock(ready));
+    const hidden = borrower();
+    if (hidden) review.append(el('p', { class: 'callout callout-info', 'data-testid': 'borrower-review' }, [icon('info'), textSpan(`${hiddenBorrowerText(hidden)} Se ela precisa ser identificada, cite-a no contexto.`)]));
     const sections = [
-      ['Produto', 0, [['Produto', spec.label], ['Título', data.title || '—'], ['Contexto', data.description || 'Não informado']]],
+      ['Produto', 0, [['Produto', spec.label], ['Título', data.title || '—'], ['Contexto', data.description || 'Não informado'], ...(entitySelect ? [['Empresa', entityName(entities, entitySelect.value || null)]] : [])]],
       ['Necessidade', 1, spec.demandFields.filter((item) => NEED_KEYS[data.product].includes(item.key)).map((item) => [item.label, fieldValue(item, data.demand[item.key]) ?? 'Não informado'])],
       ['Condições', 2, [['Prazo de resposta', data.response_deadline ? formatDate(data.response_deadline) : 'Sem prazo definido'],
         ...(refinance?.internal.maturity_on ? [['Vencimento da dívida atual', formatDate(refinance.internal.maturity_on)]] : []),
@@ -497,7 +523,7 @@ export async function newRfq(ctx) {
         el('ul', { class: 'plain-list' }, data.passport_fields.map(({ demand_key: key }) => {
           const item = passportUsed.get(key);
           const kept = String(data.demand[key]) === String(item.value);
-          return textItem(`${spec.demandFields.find((entry) => entry.key === key)?.label || key}: ${kept ? 'mantido como no perfil' : 'alterado nesta solicitação'} (${SOURCE_LABELS[item.source] || item.source}${item.updated_at ? `, ${formatDate(item.updated_at)}` : ''}${item.freshness === 'stale' ? ', desatualizado' : ''}).`);
+          return textItem(`${spec.demandFields.find((entry) => entry.key === key)?.label || key}: ${kept ? 'mantido como no perfil' : 'alterado nesta solicitação'} (${SOURCE_LABELS[item.source] || item.source}${item.updated_at ? `, ${formatDate(item.updated_at)}` : ''}${item.inherited ? ', do grupo' : ''}${item.freshness === 'stale' ? ', desatualizado' : ''}).`);
         })),
         el('p', { class: 'small muted', text: refinance?.contract ? 'Os valores ficam na solicitação como informados. Ligada a um contrato, ela não guarda a origem de cada campo; mudanças futuras no perfil não alteram este processo.' : 'A solicitação guarda esta fotografia. Mudanças futuras no perfil não alteram este processo.' })
       ]));
@@ -620,6 +646,12 @@ export async function newRfq(ctx) {
     ].filter(Boolean));
   }
 
+  // O rascunho do servidor aceita produto, título, prazo e condições. Contexto, empresa e a operação de origem ficam nesta aba.
+  const extras = tabMemory('arandu-solicitacao', () => `${ctx.viewer?.id}:${ctx.organization.id}`);
+  const originFacility = refinance?.internal.facility_id ?? null;
+  const keepExtras = () => extras.keep({ description: description.value, entity: entitySelect?.value ?? null, origin: originFacility, revision: editorRevision });
+  // Vale para o rascunho que esta aba salvou por último. Se outra aba ou outro aparelho o mudou depois, o contexto daqui pode ser de outra versão.
+  const keptFor = (draft) => { const kept = extras.read(); return kept && draft && [0, 1].includes(draft.revision - kept.revision) ? kept : null; };
   // Autosave no servidor (ou no motor da demonstração).
   let editorRevision = 0;
   let dirty = false;
@@ -638,6 +670,7 @@ export async function newRfq(ctx) {
     try {
       const result = await pending;
       editorRevision = result.revision;
+      keepExtras();
       if (sequence === mark) { dirty = false; indicator.set('saved', `Salvo às ${new Date(result.updated_at || Date.now()).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`); }
       else indicator.set('dirty', 'Alterações não salvas…');
     } catch (error) {
@@ -683,6 +716,8 @@ export async function newRfq(ctx) {
     const wrap = event.target.closest?.('.field');
     wrap?.setError?.('');
     updateSummary();
+    paintBorrower();
+    keepExtras();
     dirty = true;
     sequence += 1;
     if (conflicted) return;
@@ -720,15 +755,20 @@ export async function newRfq(ctx) {
       ? 'A solicitação fica ligada ao contrato desta operação, que aparece ao lado das propostas na comparação.' : 'Sem contrato de crédito vigente registrado, a solicitação não guarda a ligação com a operação.'}`)]));
     if (inCourse) root.append(inCourseNote(ctx, inCourse));
     // Quem enxerga o processo é a empresa do contrato de origem.
-    const entity = contract && entityWrap?.querySelector('select');
-    if (entity && [...entity.options].some((option) => option.value === (contract.legal_entity_id ?? ''))) { entity.value = contract.legal_entity_id ?? ''; entity.disabled = true; }
+    if (contract && entitySelect?.value === refinance.entityId) entitySelect.disabled = true;
   }
+  paintBorrower();
   ctx.api(`rfq-editor?organization_id=${ctx.orgId}`).then(({ draft }) => {
     editorRevision = draft?.revision ?? 0;
-    if (draft?.payload && !source && !refinance && !dirty && PRODUCTS[draft.payload.product]) {
+    const kept = keptFor(draft), usable = Boolean(draft?.payload && !dirty && PRODUCTS[draft.payload.product]);
+    if (usable && !source && (!refinance || kept?.origin === originFacility)) {
       productSelect.value = draft.payload.product;
+      if (kept && entitySelect && !entitySelect.disabled && [...entitySelect.options].some((option) => option.value === kept.entity)) entitySelect.value = kept.entity;
+      // O que o rascunho não tem pode ter vindo do perfil de outra empresa: sai, e a sugestão volta pela empresa certa.
+      for (const spec2 of PRODUCTS[draft.payload.product].demandFields) { const input = form.elements.namedItem(spec2.key); if (input && !Object.hasOwn(draft.payload.demand ?? {}, spec2.key)) input.value = ''; }
       renderFields();
-      for (const [key, value] of Object.entries({ title: draft.payload.title, description: draft.payload.description, response_deadline: draft.payload.response_deadline, ...draft.payload.demand })) {
+      if (kept) description.value = kept.description ?? '';
+      for (const [key, value] of Object.entries({ title: draft.payload.title, ...(draft.payload.description ? { description: draft.payload.description } : {}), response_deadline: draft.payload.response_deadline, ...draft.payload.demand })) {
         const input = form.elements.namedItem(key);
         if (input && value !== null && value !== undefined) { input.value = String(value); input.dispatchEvent(new Event('field:sync')); }
       }
@@ -736,21 +776,33 @@ export async function newRfq(ctx) {
       for (const [key, item] of [...passportUsed]) if (form.elements.namedItem(key)?.value !== String(item.value)) passportUsed.delete(key);
       updateShares();
       updateSummary();
+      paintBorrower();
       indicator.set('saved', `Rascunho recuperado (salvo ${formatDateTime(draft.updated_at)})`);
       const discard = button('Descartar e começar do zero', { size: 'sm', variant: 'ghost', onClick: async () => {
         if (!await confirmDialog({ title: 'Descartar o rascunho?', description: 'Os campos preenchidos serão apagados. Esta ação não afeta nenhuma solicitação já criada.', confirmLabel: 'Descartar', tone: 'danger' })) return;
         try {
           await ctx.send('rfq-editor', { organization_id: ctx.organization.id, expected_revision: editorRevision }, 'DELETE');
+          extras.forget();
           location.reload();
         } catch (error) { toastError(error); }
       } });
-      recovered.replaceChildren(icon('refresh'), textSpan(`Recuperamos o rascunho que você deixou em ${formatDateTime(draft.updated_at)}.`), discard);
+      const lost = [kept || draft.payload.description ? null : 'o contexto', !entitySelect || kept ? null : 'a empresa'].filter(Boolean);
+      recovered.replaceChildren(icon('refresh'), el('div', { class: 'stack-xs' }, [el('span', {}, [`Recuperamos o rascunho que você deixou em ${formatDateTime(draft.updated_at)}.`,
+        lost.length ? ` Ele não guarda ${lost.join(' nem ')} quando a aba é fechada: confira na primeira etapa.` : null,
+        !refinance && kept?.origin ? ' Ele começou pelo refinanciamento de uma operação; por aqui, a solicitação não fica ligada ao contrato dela. ' : null,
+        !refinance && kept?.origin ? el('a', { href: ctx.href(`/finance/new-rfq.html?refinance=${encodeURIComponent(kept.origin)}`), text: 'Retomar pela operação' }) : null].filter(Boolean)), discard]));
       recovered.hidden = false;
       // Retoma na primeira etapa ainda incompleta, não de volta ao início.
       let resume = 0;
       while (resume < 3 && !checkStep(resume).length) resume += 1;
       if (resume > 0) show(resume);
     } else {
+      // Só há um rascunho por pessoa: preencher daqui troca o que estava guardado.
+      if (usable) {
+        recovered.replaceChildren(icon('info'), el('span', {}, [`Há um rascunho salvo, “${draft.payload.title || 'sem título'}”, de ${formatDateTime(draft.updated_at)}. O que você preencher aqui fica no lugar dele. `,
+          el('a', { href: ctx.href('/finance/new-rfq.html'), text: 'Abrir aquele rascunho' })]));
+        recovered.hidden = false;
+      }
       indicator.set('idle', draft ? 'Rascunho anterior disponível' : 'Salvamento automático ativo');
     }
   }).catch(() => {
@@ -783,7 +835,7 @@ export async function newRfq(ctx) {
     try {
       clearTimeout(timer);
       if (pending) await pending.catch(() => {});
-      const entityId = entityWrap?.querySelector('select')?.value || null;
+      const entityId = entitySelect?.value || null;
       const body = { organization_id: ctx.organization.id, ...payload(), ...(entityId ? { legal_entity_id: entityId } : {}), ...(refinance?.contract ? { origin_facility_id: refinance.internal.facility_id } : {}) };
       const key = requestKey(JSON.stringify(body));
       const result = await ctx.send('rfqs', { ...body, ...(key ? { request_key: key } : {}) });
@@ -796,6 +848,7 @@ export async function newRfq(ctx) {
         submit.querySelector('.btn-label').textContent = 'Criar solicitação';
         return;
       }
+      extras.forget();
       if (editorRevision) await ctx.send('rfq-editor', { organization_id: ctx.organization.id, expected_revision: editorRevision }, 'DELETE').catch(() => {});
       dirty = false;
       toast(result.replayed
