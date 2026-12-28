@@ -9,6 +9,7 @@ import { collaboration } from './shared/collaboration.js';
 import { revisionDiff } from './shared/terms.js';
 import { institutionRoundsPanel } from './negotiation-rounds.js';
 import { proposalChanges } from '../../../lib/finance/comparison-context.mjs';
+import { institutionOutcome } from '../../../lib/finance/process-closing.mjs';
 import { proposalCashflowMissing, proposalCompletionText } from '../../../lib/finance/proposal-cashflow.mjs';
 
 const OPEN = ['open', 'collecting'];
@@ -18,6 +19,7 @@ function assignmentState(row) {
   if (!open && !row.version) return { key: 'closed', label: 'Encerrada sem resposta', tone: 'neutral', icon: 'clock' };
   // Coleta encerrada não é processo encerrado: a empresa ainda está avaliando.
   if (row.rfq_status === 'comparing') return { key: 'sent', label: 'Em avaliação pela empresa', tone: 'accent', icon: 'scale' };
+  if (row.rfq_status === 'cancelled') return { key: 'closed', label: 'Cancelada pela empresa', tone: 'neutral', icon: 'x' };
   if (!open) return { key: 'closed', label: row.selected ? 'Proposta escolhida' : 'Processo encerrado', tone: row.selected ? 'success' : 'neutral', icon: row.selected ? 'checkCircle' : 'clock' };
   if (row.version && row.submitted_rfq_revision && row.rfq_revision > row.submitted_rfq_revision) return { key: 'outdated', label: 'Solicitação mudou', tone: 'warning', icon: 'alert' };
   if (!row.version) return { key: 'todo', label: row.has_draft ? 'Rascunho salvo' : 'Responder', tone: 'accent', icon: 'edit' };
@@ -278,7 +280,8 @@ export async function providerProposal(ctx) {
   // Estado da proposta em linguagem direta.
   const status = el('div', { class: 'proposal-status', role: 'status' });
   const setStatus = (kind, title, text) => status.replaceChildren(el('div', { class: `callout callout-${kind}` }, [icon(kind === 'success' ? 'checkCircle' : kind === 'warning' ? 'alert' : 'info'), el('div', {}, [textStrong(title), text ? el('p', { text }) : null])]));
-  if (!open) setStatus('info', 'Esta solicitação não está mais recebendo propostas.', assignment.version ? `Sua última versão (v${assignment.version}) continua registrada para a empresa.` : 'Nenhuma proposta foi enviada.');
+  const outcome = open ? null : institutionOutcome(assignment);
+  if (outcome) setStatus('info', outcome.title, outcome.text);
   else if (state.key === 'outdated') {
     setStatus('warning', `A solicitação mudou desde a sua proposta (revisão ${assignment.submitted_rfq_revision} → ${assignment.rfq_revision}).`, 'Confira o que mudou e envie uma nova versão se necessário. A versão anterior continua registrada.');
     const review = el('div', {class:'revision-review', 'aria-live':'polite'});
@@ -506,7 +509,7 @@ export async function providerProposal(ctx) {
     card({ title: 'Perguntas e esclarecimentos', headingLevel: 3, body: collaboration(ctx, { id: assignment.rfq_id, title: assignment.title }, { provider: true }) })
   ]);
   // Mesa de negociação de crédito (ARA-39): só rodadas que a instituição pode ver.
-  if (assignment.product === 'credit') main.prepend(institutionRoundsPanel(ctx, assignment));
+  if (assignment.product === 'credit') main.prepend(institutionRoundsPanel(ctx, assignment, { onChosen: (text) => { if (!open) setStatus('success', text, institutionOutcome({ ...assignment, selected: true }).text); } }));
   root.append(main, side);
   return root;
 }

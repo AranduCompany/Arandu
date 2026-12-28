@@ -1,13 +1,16 @@
-// Pedir às instituições o dado que falta nas propostas: abre a conversa da solicitação com a pergunta escrita. Nada é enviado
-// daqui; a pessoa lê, ajusta e publica.
+// Escrever às instituições o que falta nas propostas, ou que o processo terminou: abre a conversa da solicitação com o texto pronto.
+// Nada é enviado daqui; a pessoa lê, ajusta e publica.
+import { closingMessage } from '../../../../lib/finance/process-closing.mjs';
 import { proposalDataRequest } from '../../../../lib/finance/proposal-cashflow.mjs';
 
 const PARAM = 'pedir';
-export const askHref = (rfqId) => `/finance/rfq.html?${new URLSearchParams({ id: rfqId, [PARAM]: 'parcelas' })}#atividade`;
+export const askHref = (rfqId, what = 'parcelas') => `/finance/rfq.html?${new URLSearchParams({ id: rfqId, [PARAM]: what })}#atividade`;
 
-/** Pergunta que o link pediu, relida das propostas de agora; `null` sem o pedido, com a coleta encerrada ou se nada falta mais. */
+/** Texto que o link pediu, conforme a solicitação de agora; `null` sem o pedido, ou quando ele não cabe mais. */
 export function askedText(rfq) {
-  if (new URLSearchParams(location.search).get(PARAM) !== 'parcelas') return null;
+  const what = new URLSearchParams(location.search).get(PARAM);
+  if (what === 'encerramento') return closingMessage(rfq.status);
+  if (what !== 'parcelas') return null;
   return rfq.product === 'credit' && ['open', 'collecting'].includes(rfq.status) ? proposalDataRequest(rfq.proposals || []) : null;
 }
 /**

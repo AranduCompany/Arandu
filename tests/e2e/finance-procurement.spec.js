@@ -792,8 +792,43 @@ test('proposta sem dado para as parcelas: a comparação leva à pergunta pronta
   await expect(page.getByRole('textbox', { name: 'Comentário' })).toHaveValue('');
 });
 
+test('processo contratado: quem não respondeu deixa de "preparar", e a empresa é lembrada de escrever às instituições, sem envio automático', async ({ page }) => {
+  const rfq = { ...overview().rfqs[0], organization_id: ORG, status: 'contracted' }, posts = [];
+  const invites = [{ id: 'i1', provider_id: 'x1', provider_name: 'Banco Um', status: 'accepted' }, { id: 'i2', provider_id: 'x3', provider_name: 'Banco Três', status: 'accepted' }, { id: 'i3', provider_id: 'x4', provider_name: 'Banco Quatro', status: 'invited' }];
+  let comments = [{ id: 'c0', visibility: 'provider_visible', author_id: 'u1', author_is_provider: false, body: 'Bom dia', created_at: '2026-10-01T12:00:00Z' }];
+  await mockSession(page, { data: overview({ rfqs: [], contracts: [] }) });
+  await page.route('**/api/finance/rfq/*', (route) => route.fulfill({ json: { ok: true, rfq, invites, proposals: rfq.proposals.slice(0, 1) } }));
+  await page.route('**/api/finance/decisions?*', (route) => route.fulfill({ json: { ok: true, rows: [{ id: 'd1', rfq_id: RFQ, proposal_id: 'p1', decided_at: '2026-10-23T12:00:00Z', selected_proposal: { proposal_id: 'p1', version: 1, terms: rfq.proposals[0].terms }, contract: { id: 'k1', decision_id: 'd1', status: 'active' } }] } }));
+  await page.route('**/api/finance/comments**', (route) => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: { ok: true, rows: comments } });
+    posts.push(route.request().postDataJSON());
+    comments = [...comments, { id: 'c1', visibility: 'provider_visible', author_id: 'u1', author_is_provider: false, body: posts[0].body, created_at: '2026-10-24T12:00:00Z' }];
+    return route.fulfill({ json: { ok: true, id: 'c1' } });
+  });
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  const card = page.locator('#convites');
+  await expect(card.locator('.invite-row', { hasText: 'Banco Três' })).toContainText('Aceitou o convite e não enviou proposta');
+  await expect(card.locator('.invite-row', { hasText: 'Banco Quatro' })).toContainText('Não aceitou o convite');
+  await expect(card).not.toContainText('Preparando');
+  const notice = page.getByTestId('closing-notice');
+  await expect(notice).toContainText('As instituições não veem a decisão no portal. Nenhuma mensagem foi publicada para elas depois disso.');
+  await notice.getByRole('link', { name: 'Escrever às instituições' }).click();
+  const text = page.getByRole('textbox', { name: 'Comentário' });
+  await expect(text).toHaveValue(/^Este processo foi encerrado\./);
+  await expect(page.locator('.composer-help')).toContainText('Todas as instituições convidadas para esta solicitação leem.');
+  expect(posts).toHaveLength(0);
+  await page.getByRole('button', { name: 'Publicar comentário' }).click();
+  await expect(page.getByText('Comentário publicado.')).toBeVisible();
+  expect(posts[0]).toMatchObject({ visibility: 'provider_visible', object_id: RFQ });
+  expect(posts[0].body).not.toContain('Banco Um');
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  await expect(notice).toHaveText('A empresa escreveu às instituições em 24 de out de 2026, depois da decisão.');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
 test('convites encerrados aparecem em português e não contam como "ainda sem resposta"', async ({ page }) => {
   const data = overview();
+  data.rfqs[0].status = 'collecting';
   data.rfqs[0].invites = [
     { id: 'i1', provider_id: 'x1', provider_name: 'Banco Um', status: 'accepted' },
     { id: 'i3', provider_id: 'x3', provider_name: 'Banco Três', status: 'revoked' },
@@ -811,6 +846,14 @@ test('convites encerrados aparecem em português e não contam como "ainda sem r
   await expect(waiting).toContainText('Banco Cinco');
   await expect(waiting).not.toContainText('Banco Três');
   await expect(waiting).not.toContainText('Banco Quatro');
+  // Coleta encerrada: ninguém mais está preparando resposta, e a lista diz isso.
+  data.rfqs[0].status = 'comparing';
+  await page.reload();
+  const silent = page.locator('.card', { hasText: 'Não responderam' });
+  await expect(silent).toContainText('Banco Cinco');
+  await expect(silent).toContainText('Não aceitou o convite');
+  await expect(silent).not.toContainText(/Banco Três|Banco Quatro/);
+  await expect(page.locator('.card', { hasText: 'Ainda sem resposta' })).toHaveCount(0);
 });
 
 test('primeiros passos levam a registrar um contrato existente, com o formulário já aberto', async ({ page }) => {

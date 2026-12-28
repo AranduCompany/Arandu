@@ -10,6 +10,8 @@ import { loadEntities } from './entities.js';
 import { rfqEntityControl } from './entity-forms.js';
 import { revisionTimeline, collaboration, activityLog } from './shared/collaboration.js';
 import { askDone, askedText, askHref } from './shared/ask-institutions.js';
+import { closingNotice, unanswered } from '../../../lib/finance/process-closing.mjs';
+import { COMMENT_ROLES } from './shared/tasks.js';
 import { proposalDataRequest } from '../../../lib/finance/proposal-cashflow.mjs';
 import { blankConditions } from '../../../lib/finance/comparison.mjs';
 import { currentStep, isViewerTurn, approvalNextAction } from './shared/approvals.js';
@@ -254,26 +256,28 @@ function overviewTab(ctx, rfq, { manage, pending, approvals, decision, contract,
   const sent = (proposal) => (proposal.status ? ['submitted', 'revised'].includes(proposal.status) : Number(proposal.version || proposal.current_version) > 0);
   const byProvider = new Map((rfq.proposals || []).map((proposal) => [proposal.provider_id, proposal]));
   const answered = new Map([...byProvider].filter(([, proposal]) => sent(proposal)));
-  const inviting = manage && ['draft', 'open', 'collecting'].includes(rfq.status);
+  const collecting = ['draft', 'open', 'collecting'].includes(rfq.status), inviting = manage && collecting;
   const inviteList = el('ul', { class: 'invite-list', role: 'list' });
   // O convite tem validade própria: com um prazo de resposta mais longo, quem não aceitar antes fica sem poder responder.
   const endsFirst = (invite) => Boolean(invite.expires_at && rfq.response_deadline) && daysUntil(invite.expires_at) < daysUntil(rfq.response_deadline);
   for (const invite of invites) {
     const proposal = answered.get(invite.provider_id);
     const withdrawn = byProvider.get(invite.provider_id)?.status === 'withdrawn';
+    const silent = !proposal && !withdrawn && !collecting ? unanswered(invite) : null;
     const state = proposal ? { label: 'Respondeu', tone: 'success', icon: 'checkCircle' }
+      : silent ? { label: silent.label, tone: 'neutral', icon: 'clock' }
       : withdrawn ? { label: 'Proposta retirada', tone: 'warning', icon: 'x' }
       : invite.status === 'accepted' ? { label: 'Preparando', tone: 'info', icon: 'edit' }
         : invite.status === 'invited' ? { label: 'Convidado', tone: 'neutral', icon: 'send' } : INVITE_CLOSED[invite.status] || { label: 'Convite encerrado', tone: 'neutral', icon: 'x' };
     const detail = proposal ? `Proposta v${proposal.version}${proposal.rfq_revision ? ` · respondeu à revisão ${proposal.rfq_revision}` : ''}`
-      : withdrawn ? 'A instituição retirou a proposta; ela não entra na comparação' : invite.status === 'accepted' ? 'Aceitou o convite' : invite.status === 'invited' ? `Aguardando aceite${invite.expires_at ? ` até ${formatDate(invite.expires_at)}` : ''}${inviting && endsFirst(invite) ? ', antes do prazo de resposta. Sem o aceite até lá, o convite fecha' : ''}${invite.contact_changed ? '. O contato da instituição mudou depois do convite' : ''}` : INVITE_CLOSED[invite.status]?.detail || 'Não pode mais responder por este convite';
+      : silent ? silent.detail : withdrawn ? 'A instituição retirou a proposta; ela não entra na comparação' : invite.status === 'accepted' ? 'Aceitou o convite' : invite.status === 'invited' ? `Aguardando aceite${invite.expires_at ? ` até ${formatDate(invite.expires_at)}` : ''}${inviting && endsFirst(invite) ? ', antes do prazo de resposta. Sem o aceite até lá, o convite fecha' : ''}${invite.contact_changed ? '. O contato da instituição mudou depois do convite' : ''}` : INVITE_CLOSED[invite.status]?.detail || 'Não pode mais responder por este convite';
     inviteList.append(el('li', { class: 'invite-row', dataset: { provider: invite.provider_id } }, [person(invite.provider_name || 'Instituição', detail), pill(state, { size: 'sm' }), inviting && invite.status === 'invited' && !proposal ? inviteLink(ctx, rfq, invite) : null]));
   }
   const closed = inviting && invites.some((invite) => INVITE_CLOSED[invite.status] && !answered.has(invite.provider_id));
   const inviteCard = card({ title: 'Instituições convidadas', subtitle: invites.length ? `${plural(invites.length, 'convidado', 'convidados')} · ${answered.size} ${answered.size === 1 ? 'respondeu' : 'responderam'}` : 'Ninguém convidado ainda.', id: 'convites',
     body: [invites.length ? inviteList : emptyState({ title: 'Convide pelo menos três instituições', text: 'Com menos de três propostas, a comparação diz pouco.', iconName: 'users', compact: true }),
       closed ? el('p', { class: 'muted small' }, [`${CLOSED_INVITE_NOTE} Se a proposta chegar por outro canal, `, el('a', { href: '#propostas', text: 'registre em Propostas' }), '.']) : null,
-      inviting ? inviteForm(ctx, rfq) : null] });
+      inviting ? inviteForm(ctx, rfq) : null, closingSlot(ctx, rfq, decision)] });
 
   const reuse = card({ title: 'Reaproveitar', id: 'reaproveitar', body: [mutedText('Comece outra solicitação com esta demanda. Convites, propostas e decisões não são copiados.'),
     linkButton('Criar nova solicitação com estes dados', ctx.href(`/finance/new-rfq.html?clone=${encodeURIComponent(rfq.id)}`), { size: 'sm', iconName: 'repeat' })] });
@@ -393,6 +397,22 @@ function nextStepCard(ctx, rfq, { pending, approvals = [], decision, contract, p
   ]);
 }
 
+/** Terminado o processo, a tela lembra que as instituições não veem a decisão. O aviso é escrito e publicado por uma pessoa. */
+function closingSlot(ctx, rfq, decision) {
+  if (__ARANDU_DEMO__ && ctx.mode === 'demo') return null;
+  const base = { status: rfq.status, invites: rfq.invites || [], since: rfq.status === 'cancelled' ? rfq.updated_at ?? null : decision?.decided_at ?? null }, cancelled = rfq.status === 'cancelled';
+  if (!closingNotice(base)) return null;
+  const slot = el('div', { 'data-testid': 'closing-notice' });
+  ctx.api(`comments?organization_id=${ctx.orgId}&object_type=rfq&object_id=${encodeURIComponent(rfq.id)}`).then((result) => result.rows ?? null).catch(() => null).then((comments) => {
+    const notice = closingNotice({ ...base, comments });
+    if (notice.state === 'told') { slot.append(mutedText(`A empresa escreveu às instituições em ${formatDate(notice.at)}, depois ${cancelled ? 'do cancelamento' : 'da decisão'}.`)); return; }
+    slot.append(el('div', { class: 'callout callout-info compact', role: 'note' }, el('div', { class: 'stack' }, [
+      el('p', { class: 'small', text: cancelled ? 'O portal mostra às instituições que a solicitação foi cancelada, sem o motivo.' : `As instituições não veem a decisão no portal.${notice.state === 'pending' ? ' Nenhuma mensagem foi publicada para elas depois disso.' : ''}` }),
+      COMMENT_ROLES.includes(ctx.viewer?.role) ? el('div', {}, linkButton('Escrever às instituições', ctx.href(askHref(rfq.id, 'encerramento')), { size: 'sm', variant: 'secondary' })) : null].filter(Boolean))));
+  });
+  return slot;
+}
+
 /** Encerrar a coleta tira da instituição a chance de completar a proposta: quem encerra vê antes o que ficou em branco. */
 function blankNotice(ctx, rfq, proposals) {
   const blank = blankConditions(rfq.product, proposals);
@@ -485,7 +505,7 @@ function proposalsTab(ctx, rfq) {
   const proposals = rfq.proposals || [];
   const wrap = el('div', { class: 'stack' });
   if (!proposals.length) {
-    wrap.append(emptyState({ title: 'Nenhuma proposta pelo portal', text: ['draft'].includes(rfq.status) ? 'Convide instituições e abra a solicitação para começar a receber propostas.' : 'As instituições convidadas ainda estão preparando as respostas.', iconName: 'inbox' }));
+    wrap.append(emptyState({ title: 'Nenhuma proposta pelo portal', text: ['draft'].includes(rfq.status) ? 'Convide instituições e abra a solicitação para começar a receber propostas.' : ['open', 'collecting'].includes(rfq.status) ? 'As instituições convidadas ainda estão preparando as respostas.' : 'A coleta terminou sem proposta pelo portal.', iconName: 'inbox' }));
   }
   for (const proposal of proposals) {
     const cov = coverage(rfq.product, proposal.terms);
@@ -508,8 +528,8 @@ function proposalsTab(ctx, rfq) {
   }
   // Convite recusado, revogado ou expirado não está "aguardando".
   const waiting = (rfq.invites || []).filter((invite) => ['invited', 'accepted'].includes(invite.status) && !proposals.some((proposal) => proposal.provider_id === invite.provider_id));
-  if (waiting.length) wrap.append(card({ title: 'Ainda sem resposta', headingLevel: 3, body: el('ul', { class: 'invite-list', role: 'list' }, waiting.map((invite) =>
-    el('li', { class: 'invite-row' }, [person(invite.provider_name), mutedText(invite.status === 'accepted' ? 'aceitou o convite e está preparando' : 'ainda não aceitou o convite', 'span')]))) }));
+  if (waiting.length) wrap.append(card({ title: ['draft', 'open', 'collecting'].includes(rfq.status) ? 'Ainda sem resposta' : 'Não responderam', headingLevel: 3, body: el('ul', { class: 'invite-list', role: 'list' }, waiting.map((invite) =>
+    el('li', { class: 'invite-row' }, [person(invite.provider_name), mutedText(!['draft', 'open', 'collecting'].includes(rfq.status) ? unanswered(invite).detail : invite.status === 'accepted' ? 'aceitou o convite e está preparando' : 'ainda não aceitou o convite', 'span')]))) }));
   // Ofertas recebidas fora do portal ficam em seção própria: os contadores do
   // portal não dizem nada sobre elas (contrato v3.7).
   if (ctx.audience === 'company') {
