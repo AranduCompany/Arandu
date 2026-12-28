@@ -176,7 +176,7 @@ export async function rfqList(ctx) {
         el('td', { 'data-label': 'Status' }, pill(RFQ_STATUS[rfq.status], { size: 'sm' })),
         el('td', { 'data-label': 'Responsável' }, person(rfq.owner_name || knownOwners.get(rfq.owner_id) || 'Membro')),
         el('td', { 'data-label': 'Prazo', class: live && days !== null && days <= 2 ? 'urgent' : '' }, rfq.response_deadline
-          ? el('span', { class: 'date-cell' }, [textSpan(formatDate(rfq.response_deadline, { withYear: false })), live ? el('span', { class: 'date-rel', text: relativeDays(rfq.response_deadline) }) : null])
+          ? el('span', { class: 'date-cell' }, [textSpan(formatDate(rfq.response_deadline, { withYear: 'auto' })), live ? el('span', { class: 'date-rel', text: relativeDays(rfq.response_deadline) }) : null])
           : el('span', { class: 'muted', text: 'sem prazo' })),
         el('td', { 'data-label': 'Respostas' }, !rfq.contextLoaded ? el('span', { class: 'muted', text: 'Abra para ver convites e respostas' })
           : invited || responses(rfq) ? progress(responses(rfq), Math.max(invited, responses(rfq)), { label: `${responses(rfq)} de ${invited} instituições responderam` }) : el('span', { class: 'muted', text: 'sem convites' })),

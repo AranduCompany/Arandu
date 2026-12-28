@@ -521,7 +521,7 @@ export async function dashboard(ctx) {
     });
     const row = el('li', { class: 'mini-row task-row' }, [check || el('span', { class: 'mini-icon tone-neutral' }, icon('tasks', { size: 14 })), el('div', { class: 'mini-main' }, [
       source ? el('a', { class: 'mini-title stretched', href: ctx.href(source.href), text: task.title }) : el('span', { class: 'mini-title', text: task.title }),
-      el('span', { class: 'mini-meta', text: [source?.label, taskOwnerText(ctx, task), task.due_on ? `prazo ${formatDate(task.due_on, { withYear: false })}` : 'sem prazo'].filter(Boolean).join(' · ') })
+      el('span', { class: 'mini-meta', text: [source?.label, taskOwnerText(ctx, task), task.due_on ? `prazo ${formatDate(task.due_on, { withYear: 'auto' })}` : 'sem prazo'].filter(Boolean).join(' · ') })
     ]), el('span', { class: `mini-side${days !== null && days < 0 ? ' danger' : ''}`, text: days === null ? '' : relativeDays(task.due_on) })]);
     taskList.append(row);
   }

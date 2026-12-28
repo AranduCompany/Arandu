@@ -87,6 +87,25 @@ test('divergência: evidência nova não espera o primeiro marco, e aparece junt
   assert.equal(reevaluationSchedule({ mission: debt(), today: '2026-12-21', recordsChangedAt: '2026-12-15T08:00:00Z' }).due, null);
 });
 
+test('divergência: nada mudou desde a última observação, o marco lembra por 14 dias e sai sozinho', () => {
+  // Leitura igual à última não é gravada de novo: sem prazo, a cobrança ficaria para sempre sem que ninguém pudesse atendê-la.
+  const at = (today, over = {}) => reevaluationSchedule({ mission: divergence(), today, observations: [{ observed_at: '2026-10-06T10:00:00Z' }], recordsRead: true, ...over });
+  const first = at('2026-11-04');
+  assert.deepEqual([first.due.days, first.due.unchanged_since, first.due.until, first.due.key], [30, '2026-10-06', '2026-11-18', `${ID}:${REEVALUATION_CONTRACT}:d30`]);
+  assert.equal(reevaluationText(first), 'Reavaliação devida: marco de 30 dias da conclusão da revisão em 04/11/2026. Nenhum registro destas competências mudou desde a última observação, em 06/10/2026. Se a leitura continuar igual, nada novo é gravado e este aviso sai em 18/11/2026.');
+  assert.equal(at('2026-11-17').due.days, 30);
+  const quiet = at('2026-11-18');
+  assert.deepEqual([quiet.due, quiet.checkpoints[0].state, quiet.next_on], [null, 'unchanged', '2026-12-04']);
+  assert.equal(reevaluationText(quiet), 'Próxima reavaliação em 04/12/2026.');
+  assert.equal(at('2026-12-04').due.days, 60, 'o marco seguinte lembra de novo');
+  assert.equal(at('2027-06-01').closed, true, 'depois do último marco o acompanhamento termina');
+  // Sem observação alguma, a primeira sempre se grava; com registro novo ou registros não conferidos, a cobrança continua.
+  assert.equal(at('2026-11-25', { observations: [] }).due.days, 30);
+  assert.equal(at('2026-11-25', { recordsRead: false }).due.days, 30);
+  assert.equal(at('2026-11-25', { recordsChangedAt: '2026-11-20T10:00:00Z' }).due.records_changed_on, '2026-11-20');
+  assert.equal(at('2026-11-25', { recordsChangedAt: '2026-10-05T10:00:00Z' }).due, null, 'mudança anterior à observação já foi vista');
+});
+
 test('sem efeito executado, tarefa cancelada, sem âncora ou histórico ilegível: sem agenda, nunca "em dia"', () => {
   assert.equal(reevaluationSchedule({ mission: debt({ state: 'approved' }), today: '2026-12-21' }).reason, 'not_completed');
   assert.equal(reevaluationSchedule({ mission: debt({ evidence: null }), today: '2026-12-21' }).reason, 'no_executed_effect');
