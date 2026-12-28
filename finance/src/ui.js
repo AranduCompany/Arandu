@@ -517,7 +517,7 @@ export const optionNodes = (options, chosen) => options.map(([value, text]) => (
  * Formulário declarativo em painel. `specs`: [chave, rótulo, tipo | [[valor, texto]], atributos].
  * `submit(valores)` recebe números como Number (vazio = null), caixas como boolean e
  * texto vazio como null; o erro do servidor aparece no próprio formulário.
- * O atributo `note(valor)` escreve abaixo do campo o que a escolha implica.
+ * O atributo `hint` é a dica fixa do campo; `note(valor)` escreve abaixo dele o que a escolha implica.
  */
 /** `specs` lista os campos; um elemento pronto entre eles entra como está. `grid` põe os campos em duas colunas, com `wide` ocupando a linha. */
 export function formDrawer(title, intro, specs, submit, done = 'Registro preservado.', { onUncertain = null, grid = null } = {}) {
@@ -525,12 +525,12 @@ export function formDrawer(title, intro, specs, submit, done = 'Registro preserv
   const read = [];
   const form = el('form', { class: grid ? `field-grid ${grid}` : 'stack' }, [intro ? el('p', { class: 'muted small span-2', text: intro }) : null, ...specs.map((spec) => {
     if (spec instanceof Node) return spec;
-    const [key, label, kind = 'text', { wide = false, note = null, ...attrs } = {}] = spec;
-    const control = kind === 'money' ? moneyControl(attrs) : Array.isArray(kind) ? el('select', { name: attrs.name ?? null }, optionNodes(kind, attrs.value))
+    const [key, label, kind = 'text', { wide = false, note = null, hint = null, ...attrs } = {}] = spec;
+    const control = kind === 'money' ? moneyControl(attrs) : kind === 'rate' ? rateControl(attrs) : Array.isArray(kind) ? el('select', { name: attrs.name ?? null }, optionNodes(kind, attrs.value))
       : el(kind === 'textarea' ? 'textarea' : 'input', { type: kind === 'textarea' ? null : kind, maxlength: kind === 'text' ? 200 : kind === 'textarea' ? 1000 : null, ...(kind === 'number' ? { min: 0, step: '.01' } : {}), ...attrs });
     if (kind === 'textarea' && attrs.value) control.value = attrs.value;
-    read.push(() => { values[key] = kind === 'checkbox' ? control.checked : control.value === '' ? null : kind === 'number' || kind === 'money' ? Number(control.value) : control.value; });
-    const node = field({ label, control, required: Boolean(attrs.required) });
+    read.push(() => { values[key] = kind === 'checkbox' ? control.checked : control.value === '' ? null : ['number', 'money', 'rate'].includes(kind) ? Number(control.value) : control.value; });
+    const node = field({ label, control, hint, required: Boolean(attrs.required) });
     if (wide) node.classList.add('span-2');
     if (note) {
       const line = el('span', { class: 'field-hint', role: 'status', id: `${control.id}-note` });

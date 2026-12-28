@@ -15,7 +15,7 @@ const names = (query) => [...query.matchAll(/[?&]([a-z_]+)=/g)].map((m) => m[1])
 test('parâmetro de link existe na página de destino', () => {
   const accepted = {
     providers: ['provider_id', 'acao'], tasks: ['filtro', 'contrato', 'provider_id'], missions: ['entidade', 'missao'], investigations: ['entidade', 'investigacao', 'iniciar'],
-    covenants: ['id', 'obligation_id', 'contract_id', 'provider_id', 'legal_entity_id', 'contrato', 'entidade'], opportunities: ['id', 'status', 'opportunity_type', 'provider_id', 'due_before', 'legal_entity_id']
+    covenants: ['id', 'obligation_id', 'contract_id', 'provider_id', 'legal_entity_id', 'contrato', 'entidade', 'acao'], opportunities: ['id', 'status', 'opportunity_type', 'provider_id', 'due_before', 'legal_entity_id']
   };
   for (const [page, allowed] of Object.entries(accepted)) {
     const wrong = links(page).flatMap((l) => names(l.query).filter((name) => !allowed.includes(name)).map((name) => `${l.path}: ${page}?${name}`));

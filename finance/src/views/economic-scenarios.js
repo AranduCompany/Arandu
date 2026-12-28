@@ -223,7 +223,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
     const step = covenantFxStep(factors, args.scenarios ?? [], { baseRead: !result.coverage_gaps?.includes(FX_NO_BASELINE_GAP) });
     if (!step) return null;
     const action = step.kind === 'bring' ? button(step.label, { variant: 'secondary', size: 'sm', iconName: 'arrowRight', onClick: () => bring(step) })
-      : step.kind === 'register' && canWrite() ? linkButton('Registrar covenant', ctx.href(`/finance/covenants.html?entidade=${encodeURIComponent(s.entity)}`), { variant: 'ghost', size: 'sm' }) : null;
+      : step.kind === 'register' && ctx.can('create_rfq') ? linkButton('Registrar covenant', ctx.href(`/finance/covenants.html?entidade=${encodeURIComponent(s.entity)}&acao=registrar-clausula`), { variant: 'ghost', size: 'sm' }) : null;
     return el('section', { class: 'eco-block', 'aria-labelledby': 'fx-covenant', 'data-testid': 'fx-covenant-step' }, [el('header', { class: 'eco-block-head' }, el('h4', { id: 'fx-covenant', text: 'Efeito no covenant' })),
       step.kind === 'elsewhere' ? unitClausesNote('combined') : el('p', { text: step.text }), action ? el('div', { class: 'liq-actions' }, [action]) : null].filter(Boolean));
   }
