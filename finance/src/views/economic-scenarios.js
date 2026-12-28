@@ -341,6 +341,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
   /** Choques do CDI (outra aba) ou cenários de dólar já calculados, prontos para chegar ao covenant. O que a pessoa já deixou aqui continua como está. */
   function bring({ shocks = [], dollars = [], title = null }) {
     kindSelect.value = 'combined';
+    track();
     paintForm();
     const incoming = [...shocks.map((shock) => ({ field: 'shock_pp', value: shock, label: shockLabel(shock), said: shockText(shock) })),
       ...dollars.map((row) => ({ field: row.rate ? 'rate' : 'shock_pct', value: row.rate ?? row.shock_pct, label: row.label, said: `“${row.label}”` }))], left = [];
@@ -361,7 +362,15 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
     ['covenant_title', 'form', 'ebitda_brl', 'denominator_brl', 'denominator_months'].map((name) => at(`covenant.${name}`)).find((control) => control && !control.value)?.focus();
   }
 
-  kindSelect.addEventListener('change', paintForm);
+  // O endereço acompanha o tipo escolhido: voltar de outra tela e recarregar abrem o mesmo formulário. A cláusula do link era do outro.
+  const track = () => {
+    const url = new URL(location.href);
+    if (url.searchParams.get('cenario') === kindSelect.value) return;
+    url.searchParams.set('cenario', kindSelect.value);
+    url.searchParams.delete('clausula');
+    history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+  };
+  kindSelect.addEventListener('change', () => { track(); paintForm(); });
   for (const type of ['input', 'change']) formSlot.addEventListener(type, keep);
   paintForm();
   return {
@@ -382,6 +391,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
       painted = null;
       origin = { ...saved.form, title: saved.title, asOf: saved.as_of };
       kindSelect.value = saved.form.kind;
+      track();
       paintForm();
       formSlot.querySelector('button[type=submit]')?.focus();
     },

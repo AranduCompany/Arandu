@@ -15,7 +15,7 @@ import { missionTrailNode } from './mission-context.js';
 import { missionEstimateSection } from './mission-estimate.js';
 import { operationsPanel, quietLine } from './economic-operations.js';
 import { MISSION_BOUNDARY, closedReasonText, proposeReasonText, eventLabel, confidenceText, indicatorFactRows, isDivergenceMission, divergenceMissionRows, divergenceFollowUpView, followUpHistoryView, FOLLOWUP_TEMPORARY_NOTE, FOLLOWUP_DEDUP_NOTE, outcomeNote, thresholdFromForm, missionOrigin, investigationProvenance, proposalAuthorizationText } from '../../../lib/finance/economic-mission-copy.mjs';
-import { MISSION_ORIGINS } from '../../../lib/finance/mission-origins.mjs';
+import { MISSION_ORIGINS, MISSION_ORIGINS_TEXT } from '../../../lib/finance/mission-origins.mjs';
 import { missionStateLabel, missionStateTone, alternativeLabel, missionActions, missionEstimate, canPropose, missionPriority, investigationHref } from '../../../lib/finance/mission-state.mjs';
 
 function defs(rows) {
@@ -170,7 +170,8 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
     const guide = withOperations && canPropose(ctx.viewer?.role);
     return [emptyState({ title: 'Nenhuma missão registrada', iconName: 'flag', compact: true,
       text: guide ? 'Uma missão começa por uma destas leituras. Você propõe, e outra pessoa com papel de aprovação decide.'
-        : canPropose(ctx.viewer?.role) ? 'Calcule um choque no CDI para propor a primeira. Ela aparece aqui com o histórico.' : 'Quando alguém da equipe propuser uma, ela aparece aqui com o histórico.' }),
+        : canPropose(ctx.viewer?.role) ? `Uma missão nasce de ${MISSION_ORIGINS_TEXT}. Ela aparece aqui com o histórico.` : 'Quando alguém da equipe propuser uma, ela aparece aqui com o histórico.',
+      action: !guide && canPropose(ctx.viewer?.role) ? linkButton('Ver como começar', ctx.href(`/finance/missions.html${entity ? `?entidade=${encodeURIComponent(entity)}` : ''}`), { size: 'sm' }) : null }),
     guide ? el('ul', { class: 'impact-list', role: 'list', 'aria-label': 'Leituras que originam missão' }, MISSION_ORIGINS.map((origin) => el('li', {}, [
       el('strong', { text: origin.title }), textSpan(`. ${origin.needs} `), el('a', { href: ctx.href(origin.path(entity)), text: origin.action })]))) : null].filter(Boolean);
   }

@@ -1889,6 +1889,8 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 @container (max-width:520px){.impact-defs{grid-template-columns:fit-content(44%) minmax(0,1fr)}}
 .impact-subhead{font-size:var(--fs-md);margin:var(--s4) 0 var(--s2)}
 .impact-list{list-style:none;margin:0;padding:0;display:grid;gap:var(--s2);font-size:var(--fs-sm)}
+.return-strip{align-items:center;margin-bottom:var(--s4)}
+.return-strip>div{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s3)}
 .outside-steps{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);margin-top:var(--s2)}
 .impact-premises{display:grid;gap:var(--s4);margin-top:var(--s4)}
 .impact-premise{border:1px solid var(--border);border-radius:var(--r-md);padding:var(--s4);margin:0;min-width:0}

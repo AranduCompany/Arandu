@@ -1,17 +1,17 @@
 // Operação sem dado não pode sumir da conta de um cenário (ARA-51): nome, motivo e passo, sem mudar o resultado calculado.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cdiOutside, fxGaps, fxOutside, ipcaOutside, withoutGenericGaps } from '../../../lib/finance/scenario-outside.mjs';
+import { cdiOutside, eachOutside, fxGaps, fxOutside, ipcaOutside, withoutGenericGaps } from '../../../lib/finance/scenario-outside.mjs';
 import { FX_NO_BASELINE_GAP, FX_OPERATION_GAPS, translateFx } from '../../../lib/finance/fx-translation.mjs';
 
 const incomplete = (reasons, over) => ({ status: 'incomplete', reasons, ...over });
 const usd = (id, over = {}) => ({ facility_id: id, name: `Operação ${id}`, institution: null, currency: 'USD', outstanding: '100000.00', status: 'available', reasons: [], cashflows: [], ...over });
 
 test('CDI: cada operação incompleta diz o dado que falta e o passo', () => {
-  const rows = cdiOutside([
+  const rows = cdiOutside({ incomplete: [
     { facility_id: 'a', contract_id: 'k', reason: 'balance_behind_schedule', balance_as_of: '2026-11-30', missing_terms: [], conflicts: [], schedule_gaps: ['balance_older_than_last_due_date'], classification: 'calculable_di_252' },
     { facility_id: 'b', contract_id: null, reason: 'contract_terms_incomplete', classification: 'candidate_incomplete', missing_terms: ['balance_missing'], conflicts: [] }
-  ], (row) => ({ a: 'Giro', b: 'Linha' })[row.facility_id]);
+  ] }, (row) => ({ a: 'Giro', b: 'Linha' })[row.facility_id]);
   assert.match(rows[0].text, /O saldo é de 30\/11\/2026\.$/);
   assert.match(rows[0].gap, /^CDI — Giro: o contrato traz o cronograma/);
   assert.doesNotMatch(rows[0].gap, /\.$/);
@@ -19,6 +19,24 @@ test('CDI: cada operação incompleta diz o dado que falta e o passo', () => {
   assert.match(rows[1].text, /^O que falta: /);
   assert.ok(rows.every((row) => row.steps.length > 0 && !row.partial));
   assert.deepEqual(cdiOutside(undefined, () => ''), []);
+});
+
+test('CDI: registro que se contradiz também é dito; outro índice e operação fora do período não são lacuna', () => {
+  const row = (id, reason, over = {}) => ({ facility_id: id, contract_id: `k-${id}`, reason, conflicts: [], ...over });
+  const rows = cdiOutside({ incomplete: [], excluded: [
+    row('a', 'evidence_conflict', { conflicts: ['indexer_mismatch', 'spread_mismatch'] }), row('b', 'evidence_conflict', { conflicts: ['balance_conflict_same_instant'] }),
+    row('c', 'evidence_conflict', { conflicts: ['facility_history_ambiguous'], contract_id: null }), row('d', 'indexer_not_di'), row('e', 'status_matured'), row('f', 'currency_outside_scope')
+  ] }, (item) => item.facility_id);
+  assert.deepEqual(rows.map((item) => [item.operation, item.steps]), [['a', ['conflict']], ['b', ['balance']], ['c', []], ['f', []]]);
+  assert.equal(rows[0].gap, 'CDI — a: os registros se contradizem: indexador do contrato diferente do da operação; spread do contrato diferente do da operação. Nada é calculado até a conferência');
+});
+
+test('carteira grande: nenhuma operação fora da conta some da lista', () => {
+  const rows = Array.from({ length: 8 }, (_, i) => ({ operation: `Op ${i + 1}` })), say = (item) => `${item.operation}: sem cronograma`;
+  assert.deepEqual(eachOutside(rows.slice(0, 6), say).length, 6);
+  const lines = eachOutside(rows, say);
+  assert.equal(lines.length, 6);
+  assert.equal(lines.at(-1), 'Mais 3 operações fora da conta: Op 6, Op 7, Op 8');
 });
 
 test('dólar: a operação entra pela metade, com o motivo e o vencimento que caiu fora da conta', () => {

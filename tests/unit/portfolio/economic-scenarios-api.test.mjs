@@ -139,6 +139,9 @@ test('operação em CDI sem dado não some da conta: é nomeada, com motivo e pa
   assert.equal(JSON.stringify([read.data, read.blocks]).includes(left.gap), false);
   const cdi = await tools.compare_cdi_scenarios.execute({ scenarios: [{ label: 'Alta', shock_pp: '1' }, { label: 'Queda', shock_pp: '-1' }] });
   assert.deepEqual([cdi.coverage, cdi.coverage_gaps], ['partial', [left.gap]]);
+  // Um choque só diz o mesmo: a leitura que calcula parte da dívida não se apresenta como completa.
+  const single = await tools.calculate_cdi_impact.execute({ shock_pp: '1' });
+  assert.deepEqual([single.data.calculation.status, single.coverage, single.coverage_gaps.includes(left.gap)], ['calculated', 'partial', true]);
 });
 
 test('dólar sem cronograma: a etapa diz qual operação, e não "alguma operação"', async () => {

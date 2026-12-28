@@ -792,6 +792,33 @@ test('cenário nomeia a operação que ficou fora, diz o motivo e leva ao passo;
   await expect(outside.getByRole('link')).toHaveCount(0);
 });
 
+test('sair do cenário para completar um registro deixa o caminho de volta, com o mesmo tipo e o que foi digitado; outra tela esquece',async({page},info)=>{
+  const id='00000000-0000-4000-8000-0000000000e3',usd={partial:true,channel:'Câmbio',facility_id:id,contract_id:null,operation:'Financiamento em dólar',text:'O saldo entra na conta, mas o principal a vencer não: falta o cronograma de principal.',steps:['schedule_missing'],gap:'Câmbio — Financiamento em dólar: sem cronograma'};
+  await factorSetup(page,{factors:allFactors,answer:()=>({...fxAnswer([usd.gap]),as_of:new Date().toISOString().slice(0,10),outside:[usd]})});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}#fatores`);
+  // O tipo escolhido na tela entra no endereço: sem isso a volta abriria outro formulário.
+  await page.getByLabel('Tipo de cenário').selectOption('fx');
+  await expect(page).toHaveURL(new RegExp(`entidade=${ENT}&cenario=fx#fatores$`));
+  const form=page.getByRole('form',{name:'Cenário: Câmbio (dólar)'});
+  await form.locator('[name="rows.0.label"]').fill('Dólar a 6,20');await form.locator('[name="rows.0.rate"]').fill('6,20');
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  const step=page.getByRole('link',{name:'Registrar cronograma: Financiamento em dólar'}),strip=page.getByTestId('return-strip');
+  await step.click();
+  await expect(page).toHaveURL(/portfolio\.html/);
+  await expect(strip).toContainText('Você saiu de Cenários (');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
+  if(process.env.SHOTS)await page.screenshot({path:`${process.env.SHOTS}/volta-${info.project.name}.png`});
+  await strip.getByRole('link',{name:'Voltar ao cenário'}).click();
+  await expect(page).toHaveURL(new RegExp(`entidade=${ENT}&cenario=fx#fatores$`));
+  await expect(form.locator('[name="rows.0.rate"]')).toHaveValue('6,20');
+  await expect(strip).toHaveCount(0);
+  // De volta ao estudo o caminho já foi usado: abrir a Carteira depois não o mostra.
+  await expect.poll(()=>page.evaluate(()=>sessionStorage.getItem('arandu-volta'))).toBeNull();
+  await page.goto('/finance/portfolio.html');
+  await expect(page.locator('#view')).toHaveAttribute('aria-busy','false');
+  await expect(strip).toHaveCount(0);
+});
+
 const fxAnswer=(gaps=[])=>({kind:'fx',as_of:'2026-06-30',status:'calculated',reason:null,coverage:'complete',coverage_gaps:gaps,blocks:[{type:'table',title:'Tradução cambial por cenário (US$ → R$)',basis:'simulated',
   columns:[{key:'scenario',label:'Cenário'},{key:'balance',label:'Saldo em R$',align:'end'}],rows:[{scenario:'Dólar a 6,20',balance:'R$ 2.790.000,00'}]}],sources:[]});
 test('Câmbio leva o cenário de dólar ao covenant que lê a dívida; cláusula de juros, taxa não lida e covenant de unidade são explicados',async({page},info)=>{

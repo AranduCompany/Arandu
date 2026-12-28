@@ -203,6 +203,25 @@ test('dado que falta: o link abre o formulário da operação, grava e oferece a
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
+test('quem veio de um cenário volta a ele com um toque depois de gravar, e de outra organização o caminho não vale', async ({ page }) => {
+  await mockSession(page);
+  const back = '/finance/economic-impact.html?entidade=e1&cenario=fx#fatores';
+  const seed = (org) => page.evaluate(([href, id]) => sessionStorage.setItem('arandu-volta', JSON.stringify({ at: 'de Cenários', back: 'Voltar ao cenário', entity: 'Empresa A', org: id, href })), [back, org]);
+  await page.goto('/finance/portfolio.html');
+  await expect(page.locator('#view')).toHaveAttribute('aria-busy', 'false');
+  await seed('outra-organizacao');
+  await page.reload();
+  await expect(page.locator(`#facility-${FACILITY}`)).toBeVisible();
+  await expect(page.getByTestId('return-strip')).toHaveCount(0);
+  await seed(await page.evaluate(() => window.__aranduCtx.organization.id));
+  await page.goto(`/finance/portfolio.html?acao=registrar-saldo#facility-${FACILITY}`);
+  const dialog = page.getByRole('dialog', { name: 'Saldo de Conta garantida' });
+  await dialog.getByLabel('Saldo devedor').fill('5000000');
+  await dialog.getByRole('button', { name: 'Registrar fotografia' }).click();
+  await expect(page.getByRole('status').getByRole('link', { name: 'Voltar ao cenário' })).toHaveAttribute('href', back);
+  await expect(page.getByTestId('return-strip')).toContainText('Você saiu de Cenários (Empresa A) para completar um registro.');
+});
+
 test('dado que falta: quem só lê chega à operação sem formulário; operação fora da leitura não abre nada', async ({ page }) => {
   const calls = await mockSession(page, 'viewer');
   await page.goto(`/finance/portfolio.html?acao=registrar-saldo#facility-${FACILITY}`);
