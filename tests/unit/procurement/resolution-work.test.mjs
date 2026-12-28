@@ -94,6 +94,10 @@ test('renovação: aviso vencido, janela aberta, aviso desconhecido e vigência 
   assert.equal(only({ contracts: [contract({ status: 'renewing' })] }).next, 'Acompanhar renovação');
   const window = only({ contracts: [contract({ ends_on: '2027-03-19' })] });
   assert.deepEqual([window.rank, window.when], ['due', { at: '2027-01-18', label: 'Avisar até' }]);
+  // Renovação em andamento pode estar sem solicitação ou sem proposta: o texto não manda comparar o que talvez não exista.
+  const going = only({ contracts: [contract({ status: 'renewing', ends_on: '2027-03-19' })] });
+  assert.match(going.what, /Conclua a renovação, ou avise que não vai renovar, antes do prazo do aviso\.$/);
+  assert.doesNotMatch(going.what, /proposta/);
   // Sem aviso registrado a data-limite é desconhecida: nunca vira um prazo.
   const unknown = only({ contracts: [contract({ renewal_notice_days: null })] });
   assert.deepEqual([unknown.group, unknown.when.label], ['data', 'Termina em']);

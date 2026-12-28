@@ -180,3 +180,14 @@ test('falha ao ler a cadeia se recupera no lugar; no grupo a pessoa escolhe a en
   await chain.getByRole('button', { name: /^Entidade Teste 1/ }).click();
   await expect(chain.getByRole('button', { name: /^Dólar/ })).toBeVisible();
 });
+
+test('renegociação contratada mostra o estado e as propostas que recebeu; a aberta sem resposta diz que ainda não há', async ({ page }) => {
+  const deal = (n, over) => ({ rfq_id: `00000000-0000-4000-8000-00000000d00${n}`, response_deadline: null, contract_id: CONTRACT, ...over });
+  await setup(page, { links: { renegotiations: [deal(1, { title: 'Troca do dólar', status: 'contracted', proposals: 1 }), deal(2, { title: 'Alongamento', status: 'open', proposals: 0 }), deal(3, { title: 'Rascunho de troca', status: 'draft', proposals: 0 })] } });
+  const chain = await start(page, '&acontecimento=fx&elo=alternative'), item = (name) => page.getByTestId('chain-panel').getByRole('listitem').filter({ has: page.getByRole('link', { name, exact: true }) });
+  await expect(step(chain, 'Alternativas')).toContainText('2 renegociações em curso e 1 renegociação contratada');
+  await expect(item('Troca do dólar')).toContainText('Contratada · 1 proposta recebida');
+  await expect(item('Alongamento')).toContainText('Aberta · nenhuma proposta ainda');
+  await expect(item('Rascunho de troca')).toContainText('Rascunho');
+  await expect(item('Rascunho de troca')).not.toContainText('proposta');
+});
