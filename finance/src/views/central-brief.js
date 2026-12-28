@@ -5,6 +5,8 @@ import { cutoffToday, el, formatDate, icon, moneyIn, plural, textSpan } from '..
 import { linkButton, mutedText, skeleton } from '../ui.js';
 import { CHANGE_DAYS, CHANGE_NATURE, COMMITMENT_DAYS, cdiRows, changesSince, debtSnapshot, recentChanges, upcomingCommitments } from '../../../lib/finance/central-brief.mjs';
 import { materialEventSummary } from '../../../lib/finance/material-event-summary.mjs';
+import { leftCountLine, leftCountTexts } from '../../../lib/finance/maturity-only.mjs';
+import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 import { openOperation } from './context-panel.js';
 import { outsideDebtNote } from './shared/group-level.js';
 
@@ -48,16 +50,14 @@ export function briefStrip(ctx, brief, { entity, decide, decideHere, decideUnrea
   const { debt, commitments: c, changes } = brief;
   const totals = c.totals.filter((t) => t.any);
   const first = c.items.find((i) => !['covenant', 'start'].includes(i.kind));
-  const outside = c.outside ? `${plural(c.outside, 'operação', 'operações')} fora da conta` : null;
-  const partial = c.unscheduled ? `${plural(c.unscheduled, 'operação', 'operações')} sem cronograma` : null;
   const latest = changes.groups[0];
   return el('section', { class: 'brief', 'aria-label': 'Situação' }, [
     cell({ label: 'Dívida registrada', testid: 'brief-debt', href: twin('estrutura'),
       values: !debt ? ['Não lida'] : debt.currencies.length ? debt.currencies.slice(0, 3).map((x) => moneyIn(x.outstanding, x.currency)) : ['Sem saldo'],
       note: !debt ? 'A estrutura da dívida não pôde ser lida agora' : debt.with_balance === null ? null : `Saldo em ${debt.with_balance} de ${plural(debt.operations - debt.not_started, 'operação', 'operações')}${debt.not_started ? `; ${debt.not_started} ainda não ${debt.not_started === 1 ? 'começou' : 'começaram'}` : ''}` }),
     cell({ label: `Principal em ${COMMITMENT_DAYS} dias`, testid: 'brief-principal', href: twin('vencimentos'),
-      values: c.status === 'available' ? (totals.length ? totals.map((t) => moneyIn(t.amount, t.currency)) : ['Nenhum declarado']) : ['Não calculado'],
-      note: c.status === 'available' ? [first ? `Próximo em ${formatDate(first.on)}` : null, partial, outside].filter(Boolean).join(' · ') || 'Só principal, sem juros' : 'O cronograma não pôde ser lido nesta data' }),
+      values: c.status === 'available' ? (totals.length ? totals.map((t) => moneyIn(t.amount, t.currency)) : [c.left.length ? 'Não dá para dizer' : 'Nenhum declarado']) : ['Não calculado'],
+      note: c.status === 'available' ? [first ? `Próximo em ${formatDate(first.on)}` : null, ...leftCountTexts(c.left, c.unscheduled)].filter(Boolean).join(' · ') || 'Só principal, sem juros' : 'O cronograma não pôde ser lido nesta data' }),
     cell({ label: 'Esperam decisão', testid: 'brief-decisions', onClick: () => showGroup('decide'), tone: decide ? 'warning' : null,
       values: [decide ? String(decide) : decideUnread ? 'Não lido' : 'Nenhuma'], note: [...(decide ? [mine ? `Você pode decidir ${mine}` : null, decideHere === decide ? 'Todas nesta entidade' : `${decideHere} nesta entidade`] : []), decideUnread ? 'As aprovações não puderam ser lidas agora' : decide ? null : 'Nada parado por aprovação'].filter(Boolean).join(' · ') }),
     cell({ label: `Mudou em ${CHANGE_DAYS} dias`, testid: 'brief-changes', onClick: showChanges,
@@ -71,7 +71,7 @@ function commitmentsBlock(ctx, brief, entity) {
   const total = c.totals.filter((t) => t.any).map((t) => moneyIn(t.amount, t.currency)).join(' e ');
   const lead = c.status === 'unavailable' ? 'Os compromissos não puderam ser lidos agora. Isso não indica que não existam.'
     : c.status === 'no_schedule' ? c.reason ?? 'O cronograma não pôde ser lido nesta data.'
-      : total ? `${total} de principal até ${formatDate(c.until)}. Juros não entram.` : `Nenhum principal declarado até ${formatDate(c.until)}.`;
+      : total ? `${total} de principal até ${formatDate(c.until)}. Juros não entram.` : c.left.length ? `Não dá para dizer quanto vence até ${formatDate(c.until)}.` : `Nenhum principal declarado até ${formatDate(c.until)}.`;
   const row = (i) => {
     const [d, m] = dayMonth(i.on);
     const o = i.facility_id ? operations.get(i.facility_id) : null;
@@ -87,7 +87,8 @@ function commitmentsBlock(ctx, brief, entity) {
   return block('Próximos compromissos', 'agenda', [
     mutedText(lead), c.items.length ? el('ul', { class: 'agenda', role: 'list' }, c.items.slice(0, SHOWN).map(row)) : null,
     c.unscheduled ? mutedText(`${plural(c.unscheduled, 'operação está', 'operações estão')} sem cronograma e só vence${c.unscheduled === 1 ? '' : 'm'} depois dessa data. Parcela antes disso não aparece aqui.`) : null,
-    c.outside ? mutedText(`${plural(c.outside, 'operação ficou', 'operações ficaram')} fora por falta de saldo ou cronograma.`) : null
+    c.left.length ? mutedText(`Fora da conta: ${leftCountLine(c.left)}. O que vence delas não aparece aqui.`) : null,
+    ctx.can?.('edit_profile') && c.left.some((row) => ['stale', 'no_balance'].includes(row.kind)) ? linkButton('Atualizar saldos', ctx.href(portfolioHref(entity, 'atualizar-saldos')), { size: 'sm' }) : null
   ], linkButton(rest > 0 ? `Mais ${rest} no calendário` : 'Abrir calendário', ctx.href(`/finance/calendar.html?entidade=${encodeURIComponent(entity)}`), { size: 'sm', variant: 'ghost' }));
 }
 

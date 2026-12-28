@@ -120,10 +120,31 @@ test('dados que faltam: uma linha por operação; cronograma sem saldo é conseq
   assert.equal(row.gaps.length, 1);
   assert.equal(row.who, 'Sem responsável');
   assert.match(q.items.find((i) => i.key === 'coverage:contract').status.label, /Falta em 2 de 3/);
-  // Uma operação sem saldo se resolve nela; com duas, a linha também leva aos saldos em conjunto, se a pessoa puder gravar.
-  const both = [{ id: 'balance', label: 'Saldo', total: 3, missing_total: 2, missing: [F1, F2].map((facility_id) => ({ facility_id, operation: 'Linha', reason: 'nenhum saldo registrado' })) }];
-  const links = (coverage, over = {}) => build({ structure: structure({ coverage }), ...over }).items.find((i) => i.key === `data:${F2}`).links.map((l) => l.label);
-  assert.deepEqual([links(coverage), links(both), links(both, { viewer: { id: ME, role: 'viewer' } })], [['Qualidade dos dados'], ['Atualizar vários saldos', 'Qualidade dos dados'], ['Qualidade dos dados']]);
+  assert.deepEqual(row.links.map((l) => l.label), ['Qualidade dos dados']);
+});
+
+test('saldos: uma operação se resolve nela; com duas ou mais a fila pede uma vez só, e o que mais falta continua na linha de cada uma', () => {
+  const missing = [F1, F2].map((facility_id, i) => ({ facility_id, operation: ['Giro CDI', 'Linha nova'][i], reason: 'nenhum saldo registrado' }));
+  const contract = { id: 'contract', label: 'Contrato vinculado', total: 3, missing_total: 1, missing: [{ facility_id: F2, operation: 'Linha nova', reason: 'operação sem contrato vinculado' }] };
+  const data = (coverage, over = {}) => build({ structure: structure({ coverage }), ...over }).items.filter((i) => i.group === 'data' && i.key !== 'monitor');
+  const never = data([{ id: 'balance', label: 'Saldo', total: 3, missing_total: 2, missing }, contract]);
+  assert.deepEqual(never.map((i) => [i.key, i.title, i.status.label, i.next]), [[`data:${F2}`, 'Linha nova', 'Falta 1 dado', 'Vincular contrato'], [`balances:${E1}`, 'Saldos a registrar', '2 operações', 'Atualizar saldos']]);
+  assert.match(never[1].href, /portfolio\.html\?acao=atualizar-saldos&entidade=/);
+  assert.match(never[1].what, /^Falta um saldo que se possa usar em Giro CDI e Linha nova\. Sem ele/);
+  // Saldo anterior a uma parcela vencida: o que falta é o saldo de hoje, e a linha diz de quando é o último.
+  const reason = 'há parcelas vencidas depois do último saldo: atualize o saldo', stale = [{ id: 'schedule', label: 'Cronograma', total: 3, missing_total: 2, missing: missing.map((m) => ({ ...m, reason, fix: 'balance' })) }];
+  const base = structure({ coverage: stale }), dated = { ...base, structure: { ...base.structure, operations: base.structure.operations.map((o, i) => ({ ...o, balance_as_of: i ? '2026-12-01' : '2026-11-15' })) } };
+  const row = build({ structure: dated }).items.find((i) => i.key === `balances:${E1}`);
+  assert.deepEqual([row.title, row.status.tone, row.when], ['Saldos a atualizar', 'warning', { at: '2026-11-15', label: 'O mais antigo é de' }]);
+  assert.match(row.what, /^Há parcelas vencidas depois do último saldo de Giro CDI e Linha nova\. Até o saldo novo entrar/);
+  assert.deepEqual(row.operations, [F1, F2]);
+  assert.deepEqual(data(stale).map((i) => i.key), [`balances:${E1}`]);
+  // Quem só consulta não recebe um passo que não pode dar.
+  const seen = data(stale, { viewer: { id: ME, role: 'viewer' } })[0];
+  assert.deepEqual([seen.next, /data-quality/.test(seen.href)], ['Ver o que falta', true]);
+  // Tarefa já aberta para uma das operações continua reconhecida.
+  const task = { id: id(81), related_type: 'contract', related_id: C2, title: 'Conferir cronograma: Linha nova', assignee_id: OTHER, assignee_name: 'Rafael', due_on: null };
+  assert.equal(data(stale, { tasks: [task] })[0].who, 'Rafael');
 });
 
 test('responsável: só a tarefa aberta do mesmo contrato com o mesmo título conta como atribuição', () => {

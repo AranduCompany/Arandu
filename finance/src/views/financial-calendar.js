@@ -6,8 +6,8 @@ import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 import { economicEntitySelect, entitiesGate, loadEntities } from './entities.js';
 import { outsideDebtNote } from './shared/group-level.js';
 import { unreadNote } from './shared/unread-note.js';
-import { CALENDAR_KINDS, KIND_TEXT, calendarIcs, monthRuler, principalTotals } from '../../../lib/finance/financial-calendar.mjs';
-import { leftKind } from '../../../lib/finance/maturity-only.mjs';
+import { CALENDAR_KINDS, KIND_TEXT, calendarIcs, calendarLeft, monthRuler, principalTotals } from '../../../lib/finance/financial-calendar.mjs';
+import { leftCountLine, leftKind } from '../../../lib/finance/maturity-only.mjs';
 
 const GROUP = 'grupo';
 const PERIODS = [[3, '3 meses'], [6, '6 meses'], [12, '12 meses'], [24, '24 meses']];
@@ -89,13 +89,13 @@ function sidePanel(ctx, calendar, entity) {
   const totals = principalTotals(live);
   const rows = monthRuler(calendar);
   const peak = (currency) => rows.map((r) => ({ month: r.month, ...(r.totals.find((t) => t.currency === currency) ?? { share_bps: null, amount: null }) })).filter((r) => r.share_bps !== null).sort((a, b) => b.share_bps - a.share_bps)[0];
-  const undated = Object.entries(calendar.undated);
+  const undated = Object.entries(calendar.undated), left = calendarLeft(calendar), partial = leftCountLine(left, calendar.unscheduled?.length ?? 0);
   const block = (title, children) => el('section', { class: 'rail-block' }, [el('div', { class: 'rail-head' }, el('h2', { text: title })), ...children.filter(Boolean)]);
   return el('aside', { class: 'eco-rail cal-side', 'aria-label': 'Resumo do período' }, [
     block('Principal no período', [
       ...totals.map((t) => { const p = peak(t.currency); return el('p', { class: 'cal-total' }, [el('strong', { text: moneyIn(t.amount, t.currency) }), p ? soft(p.share_bps === 10000 ? `Tudo em ${monthName(p.month)}` : `Maior mês: ${monthName(p.month)}, ${percent(p.share_bps)}`) : null].filter(Boolean)); }),
-      calendar.unscheduled?.length ? mutedText(`Total parcial: ${plural(calendar.unscheduled.length, 'operação', 'operações')} sem cronograma.`) : null,
-      totals.length ? mutedText('Só principal registrado. Juros dependem de cenário.') : mutedText(calendar.unread.includes('dívida') ? 'A dívida não pôde ser lida agora.' : 'Nenhum principal registrado no período.'),
+      partial && (totals.length || !left.length) ? mutedText(`Total parcial: ${partial}.`) : null,
+      totals.length ? mutedText('Só principal registrado. Juros dependem de cenário.') : mutedText(calendar.unread.includes('dívida') ? 'A dívida não pôde ser lida agora.' : left.length ? `Não dá para dizer quanto vence no período: ${partial}.` : 'Nenhum principal registrado no período.'),
       entity ? linkButton('Simular o saldo de caixa', ctx.href(`/finance/economic-impact.html?entidade=${encodeURIComponent(entity)}&cenario=liquidity`), { size: 'sm', variant: 'secondary' }) : null
     ]),
     calendar.unscheduled?.length ? block('Sem cronograma', [

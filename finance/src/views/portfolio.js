@@ -140,7 +140,7 @@ export async function portfolio(ctx) {
   // --------------------------------------------------------------- posição
   function positionRow(view, showFilter) {
     const maturing = scoped(result.views.refinancing_windows).filter((row) => row.currency === view.currency);
-    const limit = limitPosition(view), lingering = (result.leftovers ?? []).filter((row) => row.currency === view.currency && row.outstanding !== null).length;
+    const limit = limitPosition(view), here = new Set(scoped(result.facilities).map((row) => row.id)), lingering = (result.leftovers ?? []).filter((row) => here.has(row.facility_id) && row.currency === view.currency && row.outstanding !== null).length;
     const cellOf = (label, value, notes) => el('div', { class: 'position-cell' }, [el('dt', { text: label }), el('dd', {}, [el('strong', { text: value }), ...notes.filter(Boolean)])]);
     return el('section', { class: 'position-row', 'aria-label': `Posição em ${view.currency}`, 'data-testid': `position-${view.currency}` }, [
       el('div', { class: 'position-head' }, [el('h2', { text: view.currency }), soft(plural(view.facilities, 'operação ativa', 'operações ativas'))]),

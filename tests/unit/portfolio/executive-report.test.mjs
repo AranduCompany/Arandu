@@ -178,7 +178,7 @@ test('dívida: moedas separadas, operação sem saldo fora do total e fatia úni
 });
 
 test('vencimentos: soma por moeda, 90 dias na dica e o que já passou fora da soma', () => {
-  const calendar = { ...empty.calendar, outside: [{ operation: 'Linha Beta', reason: 'sem saldo registrado' }], unread: ['covenants'], items: [due(), due({ on: '2026-12-15', amount: '900000.00' }), due({ on: '2026-11-10', currency: 'USD', amount: '5000.00' }), due({ on: '2026-05-10', group: 'contract', kind: 'notice', amount: null, currency: null, overdue: true })] };
+  const calendar = { ...empty.calendar, outside: [{ operation: 'Linha Beta', record: 'operacao:b', amount: null, currency: 'BRL', reason: 'sem saldo registrado' }], unread: ['covenants'], items: [due(), due({ on: '2026-12-15', amount: '900000.00' }), due({ on: '2026-11-10', currency: 'USD', amount: '5000.00' }), due({ on: '2026-05-10', group: 'contract', kind: 'notice', amount: null, currency: null, overdue: true })] };
   const report = buildExecutiveReport({ ...empty, calendar });
   const [brl, usd] = section(report, 'vencimentos').metrics[0].items;
   assert.match(brl.value, money('R$ 1.000.000,00'));
@@ -343,9 +343,15 @@ test('vencimentos: total com operação sem cronograma sai como parcial, com o n
   assert.match(text(section(report, 'vencimentos')).replace(/\s/g, ' '), /Total parcial: Frota não tem cronograma\. O saldo de R\$ 980\.000,00 vence por inteiro em 15\/09\/2029/);
   const hint = (over) => buildExecutiveReport({ ...empty, calendar: { ...calendar, ...over } }).headline.find((row) => row.section === 'vencimentos').hint;
   assert.match(hint({}), /parcial: 1 operação sem cronograma$/);
-  const outside = [{ operation: 'Dólar', reason: 'as parcelas declaradas somam mais que o saldo' }, { operation: 'Linha', reason: 'sem saldo registrado' }];
-  assert.match(hint({ outside }), /parcial: 1 operação sem cronograma e 2 fora da conta$/);
-  assert.match(hint({ outside, unscheduled: [] }), /parcial: 2 operações fora da conta$/);
+  const outside = [{ operation: 'Dólar', record: 'operacao:a', amount: '10.00', currency: 'USD', reason: 'as parcelas declaradas somam mais que o saldo' }, { operation: 'Linha', record: 'operacao:b', amount: null, currency: 'BRL', reason: 'sem saldo registrado' }];
+  assert.match(hint({ outside }), /parcial: 1 operação sem cronograma, 1 com cronograma a conferir e 1 sem saldo registrado$/);
+  // Saldo anterior a uma parcela vencida: nada com data não é o mesmo que nada a vencer.
+  const stale = ['Giro A', 'Giro B'].map((operation) => ({ operation, record: `operacao:${operation}`, amount: '100.00', currency: 'BRL', reason: 'há parcelas vencidas depois do último saldo: atualize o saldo' }));
+  const blind = buildExecutiveReport({ ...empty, calendar: { ...calendar, items: [], unscheduled: [], outside: stale } }), top = blind.headline.find((row) => row.section === 'vencimentos');
+  assert.equal(top.value, 'Não dá para dizer');
+  assert.match(top.hint, /parcial: 2 operações com o saldo a atualizar$/);
+  assert.match(text(section(blind, 'vencimentos')), /Não dá para dizer quanto de principal vence até abr\/2027: 2 operações com o saldo a atualizar\./);
+  assert.doesNotMatch(text(section(blind, 'vencimentos')), /Nenhum vencimento de principal/);
   const full = buildExecutiveReport({ ...empty, calendar: { ...calendar, unscheduled: [] } });
   assert.doesNotMatch(text(full), /parcial/i);
 });

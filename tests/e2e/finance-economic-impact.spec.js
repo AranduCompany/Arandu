@@ -1507,7 +1507,7 @@ test('liquidez sem nenhuma parcela calculável: diz quais operações faltam em 
   const out=page.getByTestId('liquidity-result'),note=out.getByTestId('plan-without-months');
   await expect(note).toContainText('Não dá para dizer o que vence neste período: 2 operações em reais ficaram fora da conta. Falta:');
   await expect(note.getByRole('listitem').filter({hasText:'cronograma ou condições de Linha sem parcelas'}).getByRole('link',{name:'Completar o registro'})).toBeVisible();
-  await expect(note.getByRole('listitem').filter({hasText:'corrigir o registro de Financiamento sintético'}).getByRole('link',{name:'Conferir os dados'})).toHaveAttribute('href',new RegExp(`data-quality\\.html\\?entidade=${ENT}`));
+  await expect(note.getByRole('listitem').filter({hasText:'atualizar o saldo de Financiamento sintético: há parcelas vencidas depois do último saldo'}).getByRole('link',{name:'Atualizar saldos'})).toHaveAttribute('href',`/finance/portfolio.html?acao=atualizar-saldos&entidade=${ENT}`);
   await expect(out).not.toContainText('Nenhuma dívida em reais vence');
   // Só dívida em outra moeda: nada vence em reais mesmo, e a outra é dita.
   active=[{id:FAC,name:'Financiamento sintético',currency:'USD'}];

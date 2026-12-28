@@ -757,6 +757,19 @@ test('solicitação já contratada permite preparar outra; leitura que falha é 
   await expect(row.locator('[data-intent="preparar-refinanciamento"]')).toBeVisible();
 });
 
+test('empresa em foco: o saldo só diz que inclui vencidas ou substituídas quando elas são desta empresa', async ({ page }) => {
+  const NORTH = '00000000-0000-4000-8000-0000000000e7', OTHER = '00000000-0000-4000-8000-0000000000f2';
+  const old = (facility_id, operation) => ({ facility_id, operation, legal_entity_id: null, contract_id: null, currency: 'BRL', reason: 'matured', since: '2026-09-15', matured: true, maturity_on: '2026-09-15', shared: false, successor: null, request: null, outstanding: '100.00', balance_as_of: '2026-09-01', balance_state: 'known' });
+  await mockSession(page, 'finance_manager', { portfolio: { ...PORTFOLIO, focus: NORTH,
+    facilities: [{ ...PORTFOLIO.facilities[0], legal_entity_id: NORTH }, { ...PORTFOLIO.facilities[0], id: OTHER, name: 'Dívida do grupo', legal_entity_id: null }], leftovers: [old(OTHER, 'Dívida do grupo')] } });
+  await page.route('**/api/finance/entities?**', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, rows: [{ id: NORTH, legal_name: 'Unidade Norte', status: 'active' }], scope: 'group' }) }));
+  await page.goto(`/finance/portfolio.html?entidade=${NORTH}`);
+  await expect(page.getByTestId('position-BRL')).toContainText('Saldo devedor');
+  await expect(page.getByTestId('position-leftovers')).toHaveCount(0);
+  await page.goto('/finance/portfolio.html');
+  await expect(page.getByTestId('position-leftovers')).toHaveText('Inclui 1 operação vencida ou já substituída');
+});
+
 // ARA-51: a operação antiga seguia na soma depois de trocada, e só quem abrisse o painel certo saberia encerrá-la.
 test('operação já substituída: a lista e o painel pedem a confirmação, e a quitação abre com a data em que a nova começou', async ({ page }) => {
   const NEXT = '00000000-0000-4000-8000-0000000000f2';
