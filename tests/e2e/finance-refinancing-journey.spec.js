@@ -308,3 +308,32 @@ test('rascunho de renovação: o que a pessoa já escreveu não é trocado pela 
   await expect(form.locator('[name=purpose]')).toHaveValue('capital_de_giro');
   await expect(form.locator('[name=title]')).toHaveValue('Giro 2027');
 });
+
+test('histórico da solicitação: quem fez cada passo, a instituição pelo nome, e a origem achada depois de muitas consultas', async ({ page }) => {
+  const at = (minute) => `2026-12-20T12:${String(minute).padStart(2, '0')}:00.123456+00:00`, asked = [];
+  const invites = [{ provider_id: NEW_BANK, provider_name: 'Banco Novo', status: 'accepted', accepted_at: at(5) }];
+  await setup(page, { rfqs: [{ ...linked, invites }] });
+  const event = (n, event_type, extra) => ({ id: uid(200 + n), entity_type: 'rfq', entity_id: RFQ, event_type, happened_at: at(n), metadata: {}, actor: 'member', actor_name: 'Ana Tesouraria', provider_id: null, ...extra });
+  const origin = event(1, 'rfq_created_from_contract', { metadata: { contract_id: CONTRACT } });
+  await page.route('**/api/finance/events?*', (route) => {
+    const q = new URL(route.request().url()).searchParams;
+    asked.push(Object.fromEntries(q));
+    if (q.get('event_type')) return route.fulfill({ json: { ok: true, rows: [origin].filter((row) => row.event_type === q.get('event_type')), next: null } });
+    if (q.get('offset')) return route.fulfill({ json: { ok: true, next: null, rows: [event(5, 'invite_accepted', { actor: 'outside', actor_name: null }), event(4, 'approval_stage_escalated', { actor: 'automatic', actor_name: null }), event(3, 'document_uploaded', { actor: 'outside', actor_name: null }), event(2, 'provider_invited', { provider_id: NEW_BANK }), origin] } });
+    return route.fulfill({ json: { ok: true, next: 50, rows: [...Array.from({ length: 48 }, (_, n) => event(59 - n, 'comparison_viewed')), event(7, 'comment_added', { actor: 'unread', actor_name: null }), event(6, 'proposal_submitted', { entity_type: 'proposal', entity_id: OFFER_B, actor: 'outside', actor_name: null, provider_id: NEW_BANK, metadata: { version: 1 } })] } });
+  });
+  await page.goto(`/finance/rfq.html?id=${RFQ}#atividade`);
+  await expect(page.locator('#negotiation-origin')).toContainText('Renegociação de contrato existente');
+  const rows = page.locator('ol.activity > li');
+  await expect(rows).toHaveText([/^Ana Tesouraria consultou a comparação · 48 vezes/, /^Autor não lido agora comentou/, /^Banco Novo enviou proposta · versão 1/]);
+  await page.getByRole('button', { name: 'Mostrar anteriores' }).click();
+  await expect(rows).toHaveCount(8);
+  await expect(rows.nth(3)).toHaveText(/^Banco Novo aceitou o convite/);
+  await expect(rows.nth(4)).toHaveText(/^Arandu, automaticamente levou a aprovação a outra pessoa/);
+  await expect(rows.nth(5)).toHaveText(/^Pessoa fora da equipe atual anexou um documento/);
+  await expect(rows.nth(6)).toHaveText(/^Ana Tesouraria convidou uma instituição · Banco Novo/);
+  await expect(rows.nth(7)).toHaveText(/^Ana Tesouraria criou a solicitação a partir do contrato/);
+  await expect(page.getByRole('button', { name: 'Mostrar anteriores' })).toHaveCount(0);
+  expect(asked.some((q) => q.event_type === 'rfq_created_from_contract')).toBe(true);
+  await noOverflow(page);
+});

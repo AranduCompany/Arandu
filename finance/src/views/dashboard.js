@@ -547,7 +547,7 @@ export async function dashboard(ctx) {
   const loadFeed = () => ctx.api(`events?organization_id=${ctx.orgId}`).then(({ rows }) => {
     feed.replaceChildren();
     // Contexto legível do objeto: título da solicitação ou instituição do contrato.
-    const titles = new Map([...rfqs.map((rfq) => [rfq.id, rfq.title]), ...(data.contracts || []).map((contract) => [contract.id, contract.provider_name || contract.title])]);
+    const titles = new Map([...rfqs.map((rfq) => [rfq.id, rfq.title]), ...rfqs.flatMap((rfq) => (rfq.proposals || []).map((row) => [row.id, `${row.provider_name} · ${rfq.title}`])), ...(data.contracts || []).map((contract) => [contract.id, contract.provider_name || contract.title])]);
     // Eventos iguais em sequência (ex.: várias regras versionadas) viram uma linha com contagem.
     const groups = [];
     for (const row of rows || []) {
