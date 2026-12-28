@@ -133,7 +133,9 @@ export function formatDate(value, { withYear = true } = {}) {
 export function formatDateTime(value) {
   const date = parseDay(value);
   if (!date) return '—';
-  return date.toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }).replace('.', '');
+  // O ano só falta quando é o corrente: em janeiro, "25 de dez, 15:34" já seria de outro ano.
+  const year = date.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {};
+  return date.toLocaleString('pt-BR', { day: '2-digit', month: 'short', ...year, hour: '2-digit', minute: '2-digit' }).replace('.', '');
 }
 /** Saudação pelo horário local; usada no Painel e no portal da instituição. */
 export function greeting(name) {

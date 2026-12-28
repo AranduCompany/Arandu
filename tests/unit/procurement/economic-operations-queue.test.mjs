@@ -35,6 +35,15 @@ test('missões abertas: interrompida, vencida, vencendo, a executar, em execuç�
   assert.equal(out.writes, 'none');
 });
 
+test('reavaliação: com os registros conferidos e sem mudança, o marco sai da fila depois do prazo', () => {
+  const completed = [closed(20, 50)], observations = new Map([[id(20), [{ observed_at: new Date(Date.parse(NOW) - 49 * 86400000).toISOString() }]]]);
+  const same = new Map([[id(20), { changed_at: null }]]);
+  assert.deepEqual(Object.values(queue({ completed, observations, evidence: same }).counts).slice(2, 3), [0]);
+  assert.equal(queue({ completed, observations, evidence: same }).groups.scheduled.length, 1);
+  // Não conferido não é "não mudou".
+  for (const evidence of [null, new Map()]) assert.equal(queue({ completed, observations, evidence }).groups.reevaluate.length, 1);
+});
+
 test('reavaliação: devida sem observação, coberta por observação posterior e agendada antes do marco', () => {
   const completed = [closed(20, 65), closed(21, 35), closed(22, 5), closed(23, 40, { kind: 'debt_service_review', decided_at: '2026-11-13T00:00:00Z' })];
   const observations = new Map([[id(21), [{ observed_at: '2026-12-22T00:00:00Z' }]]]);
