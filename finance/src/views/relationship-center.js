@@ -11,6 +11,7 @@ import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { CLOSE_CONTRACT, debtClosed, debtClosedText, endingsUnread } from '../../../lib/finance/settled-contracts.mjs';
 import { unreadNote } from './shared/unread-note.js';
 import { replacedStep } from '../../../lib/finance/contract-successor.mjs';
+import { negotiationNextStep, offersOf } from '../../../lib/finance/negotiation-next-step.mjs';
 import { TASK_EDITORS } from './shared/tasks.js';
 import { canRole } from '../../../lib/finance/permissions.mjs';
 import { entityName } from './entities.js';
@@ -138,10 +139,10 @@ export function relationshipWorkItems({ contracts = [], rfqs = [], tasks = [], m
     const names = invited.map((row) => row.provider_name).filter(Boolean);
     const collecting = ['open', 'collecting'].includes(rfq.status);
     const accepted = invited.filter((row) => row.status === 'accepted').length;
-    // Proposta enviada e coleta encerrada: o trabalho é da empresa (comparar e decidir).
+    // Proposta recebida e coleta encerrada, ou só propostas de outro canal e ninguém a esperar: o trabalho é da empresa (comparar e decidir).
     // O servidor só manda proposta enviada e não retirada (loadProposalsWithTerms). Com aprovação pedida, a vez é de quem aprova.
-    const submitted = (rfq.proposals || []).length;
-    const approval = rfq.status === 'comparing' && Boolean(rfq.pending_approval), waiting = rfq.status === 'comparing' && !approval && submitted > 0;
+    const submitted = offersOf(rfq).received, choose = rfq.status === 'comparing' || (submitted > 0 && (rfq.pending_approval || negotiationNextStep(rfq, todayIso()).code === 'decide'));
+    const approval = choose && Boolean(rfq.pending_approval), waiting = choose && !approval && submitted > 0;
     items.push({ id: `r-${rfq.id}`, situation: approval ? 'approval_running' : waiting ? 'proposals_waiting' : 'negotiation', providerId: invited[0]?.provider_id || null, providerIds: invited.map((row) => row.provider_id),
       providerName: names.length ? names.join(', ') : null, entityId: rfq.legal_entity_id || null, category: rfq.product || null, title: rfq.title || 'Solicitação',
       detail: `${RFQ_STATUS[rfq.status]?.label || 'Em andamento'}${!rfq.response_deadline ? ' · sem prazo de resposta' : collecting ? ` · prazo de resposta ${formatDate(rfq.response_deadline)}` : ` · coleta encerrada (prazo era ${formatDate(rfq.response_deadline)})`}${invited.length ? '' : ' · nenhuma instituição convidada ainda'}.`,

@@ -39,7 +39,7 @@ async function setup(page, { externals = 'ok', role = 'admin', rfqs = [rfq] } = 
     if (path === 'external-proposals' && req.method() === 'GET') {
       if (externals === 'failed') return json({ ok: false, error: 'falha' }, 500);
       if (externals === 'unavailable') return json({ ok: false, error: 'Indisponível', code: 'schema_incompatible' }, 503);
-      return json({ ok: true, rows: [external], page: { has_more: false, next_after: null }, decision_allowed: false, notice: EXTERNAL_PROPOSAL_NOTICE });
+      return json({ ok: true, rows: externals === 'none' ? [] : [external], page: { has_more: false, next_after: null }, decision_allowed: false, notice: EXTERNAL_PROPOSAL_NOTICE });
     }
     if (path === 'comparison') return json({ ok: true, comparison: buildComparison('credit', [], rfq.demand, { revision: 2 }) });
     if (path === 'approval-policy') return json({ ok: true, required_for_decision: false });
@@ -140,9 +140,15 @@ test('lista de solicitações: próximo passo canônico, de quem é a vez e filt
 });
 
 test('cartão Próximo passo usa a mesma regra da lista e diz quem age', async ({ page }) => {
-  await setup(page);
+  await setup(page, { externals: 'none' });
   await page.goto(`/finance/rfq.html?id=${RFQ}`);
   const next = page.getByRole('region', { name: 'Próximo passo' });
   await expect(next).toContainText('Aguardando 1 de 3 instituições');
   await expect(next).toContainText('Ação das instituições convidadas; você acompanha');
+  // A que faltava mandou a proposta por e-mail, ainda sem conferência: a vez passa para a empresa.
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await setup(page);
+  await page.goto('about:blank'); await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  await expect(next).toContainText('Conferir a proposta transcrita');
+  await expect(next).toContainText('Você pode agir nesta etapa.');
 });

@@ -193,10 +193,18 @@ await rejects('GET', 'rfqs', { url: `/api/finance/rfqs?organization_id=${OTHER_O
       assert.match(q.get('or'), /version.eq.8/);
       return [{ proposal_id: PROPOSAL, version: 8, rfq_revision: 3 }];
     }
+    if (entry.url.includes('fin_external_proposal_current?')) {
+      // Da revisão atual: a que espera conferência, e a conferida com o material disponível. Das condições, apenas a validade.
+      const q = new URL(entry.url).searchParams;
+      assert.deepEqual(['select', 'state', 'rfq_revision_matches', 'or'].map((key) => q.get(key)), ['id,rfq_id,provider_id,state,valid_until:terms->>valid_until', 'in.(reviewed,pending_review)', 'eq.true', '(state.eq.pending_review,document_id.is.null,document_available.eq.true)']);
+      return [{ id: OTHER_ORG, rfq_id: RFQ, provider_id: BUYER, state: 'reviewed', valid_until: '2027-01-31' }, { id: ACTOR, rfq_id: RFQ, provider_id: OTHER_ORG, state: 'pending_review', valid_until: null }];
+    }
     return [];
   });
   const result = (await call('GET', 'rfqs', { url: `/api/finance/rfqs?organization_id=${BUYER}&paged=1&context=1` })).payload;
   assert.equal(result.rows[0].proposals[0].rfq_revision, 3);
+  assert.deepEqual(result.rows[0].recorded_proposals, [{ id: OTHER_ORG, rfq_id: RFQ, provider_id: BUYER, state: 'reviewed', terms: { valid_until: '2027-01-31' } }]);
+  assert.deepEqual(result.rows[0].unconfirmed_proposals.map((row) => row.id), [ACTOR]);
   // O status gravado continua `invited` depois do prazo; quem lê a lista recebe o que ele vale agora.
   assert.deepEqual(result.rows[0].invites.map((row) => row.status), ['accepted', 'expired']);
   await rejects('GET', 'rfqs', { url: `/api/finance/rfqs?organization_id=${BUYER}&paged=1&context=forged` }, 400);
@@ -959,6 +967,7 @@ reset((entry) => {
   }));
   if (entry.url.includes('fin_tasks')) return [{ id: DECISION_ID, title: 'Tarefa contextual', status: 'open', assignee_id: ACTOR }];
   if (entry.url.includes('fin_members')) return [{ user_id: ACTOR, display_name: 'Responsável' }];
+  if (entry.url.includes('fin_external_proposal_current')) return [{ id: PROPOSAL, rfq_id: '00000000-0000-4000-8000-000000000003', provider_id: PROVIDER_ORG, state: 'reviewed', valid_until: null }];
   return [];
 });
 {
@@ -968,6 +977,8 @@ reset((entry) => {
   // consulta adicional de nomes é fixa e limitada aos assignees de tarefas visíveis.
   assert.ok(sent.length <= 13, `overview fez ${sent.length} consultas para 12 RFQs`);
   assert.equal(sent.filter((entry) => entry.url.includes('fin_rfq_invites')).length, 1, 'convites lidos uma vez para todas as RFQs');
+  assert.equal(sent.filter((entry) => entry.url.includes('fin_external_proposal_current')).length, 1, 'propostas de outro canal lidas uma vez para todas as RFQs');
+  assert.deepEqual(overview.payload.rfqs.map((row) => row.recorded_proposals.length), [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
 }
 
 // =========================================================================

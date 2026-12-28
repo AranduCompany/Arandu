@@ -51,11 +51,16 @@ const textHead = (text, className = null) => el('th', { scope: 'col', class: cla
 export async function proposalsList(ctx) {
   ctx.header({ title: 'Propostas recebidas', subtitle: 'Respostas das instituições convidadas, com versão, validade e cobertura dos campos pedidos.' });
   const rfqs = (ctx.data.rfqs || []).filter((rfq) => rfq.proposals?.length);
-  if (!rfqs.length) return emptyState({ title: 'Nenhuma proposta recebida ainda', text: 'Convide instituições em uma solicitação aberta. As respostas aparecem aqui.', iconName: 'inbox', action: linkButton('Ver solicitações', ctx.href('/finance/rfqs.html'), { iconName: 'arrowRight' }) });
+  // O registro do que chegou por outro canal fica na solicitação; aqui a tela diz que ele existe e onde está.
+  const recorded = (ctx.data.rfqs || []).filter((rfq) => rfq.recorded_proposals?.length);
+  const outside = recorded.length ? el('section', { class: 'callout callout-neutral', 'aria-label': 'Propostas recebidas fora do portal', 'data-testid': 'recorded-proposals' }, el('div', { class: 'stack-sm' }, [
+    el('p', { text: 'Propostas recebidas fora do portal, registradas e conferidas pela empresa:' }),
+    el('ul', { class: 'plain-list' }, recorded.map((rfq) => el('li', {}, [el('a', { href: ctx.href(`/finance/rfq.html?id=${rfq.id}#propostas`), text: rfq.title }), textSpan(` · ${plural(rfq.recorded_proposals.length, 'proposta', 'propostas')}`)])))])) : null;
+  if (!rfqs.length) return outside ?? emptyState({ title: 'Nenhuma proposta recebida ainda', text: 'Convide instituições em uma solicitação aberta. As respostas aparecem aqui.', iconName: 'inbox', action: linkButton('Ver solicitações', ctx.href('/finance/rfqs.html'), { iconName: 'arrowRight' }) });
   const latest = (rfq) => rfq.proposals.reduce((last, proposal) => (String(proposal.submitted_at) > last ? String(proposal.submitted_at) : last), '');
   const sorted = [...rfqs].sort((a, b) => latest(b).localeCompare(latest(a)));
   const live = sorted.filter((rfq) => LIVE.includes(rfq.status));
   const past = sorted.filter((rfq) => !LIVE.includes(rfq.status));
   const block = (label, rows) => rows.length ? [el('h2', { class: 'group-label', text: `${label} · ${rows.length}` }), ...rows.map((rfq) => group(ctx, rfq))] : [];
-  return el('div', { class: 'stack proposal-groups' }, [...block('Em decisão', live), ...block('Decididas e encerradas', past)]);
+  return el('div', { class: 'stack proposal-groups' }, [outside, ...block('Em decisão', live), ...block('Decididas e encerradas', past)].filter(Boolean));
 }

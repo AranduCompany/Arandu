@@ -13,7 +13,8 @@ import { memberName } from './shared/people.js';
 import { currentStep, approvalSummaryLine, isViewerTurn } from './shared/approvals.js';
 import { eventTitle } from './shared/collaboration.js';
 import { requestValidityTag } from './shared/validity-notice.js';
-import { expiredAskText, expiredText, requestValidity, validityLine } from '../../../lib/finance/proposal-validity.mjs';
+import { answeredText, negotiationNextStep, offersOf, receivedText } from '../../../lib/finance/negotiation-next-step.mjs';
+import { CHOOSING, expiredAskText, expiredText, requestValidity, validityLine } from '../../../lib/finance/proposal-validity.mjs';
 import { TASK_EDITORS, taskChangeError, taskOwnerText } from './shared/tasks.js';
 import { entityName, loadEntities } from './entities.js';
 import { entitySummaryCard } from './entity-forms.js';
@@ -65,7 +66,7 @@ export function actionItems(ctx, approvals, { companyOf = () => null } = {}) {
     for (const request of approvals) if (!latestByRfq.has(request.rfq_id)) latestByRfq.set(request.rfq_id, request);
     for (const [rfqId, request] of latestByRfq) {
       const rfq = byId.get(rfqId);
-      if (!rfq || !['collecting', 'comparing'].includes(rfq.status)) continue;
+      if (!rfq || !CHOOSING.includes(rfq.status)) continue;
       if (['changes_requested', 'rejected'].includes(request.status)) {
         const actor = (request.steps || []).find((step) => step.status === request.status);
         items.push({ rank: 1, tone: 'danger', icon: 'edit', kind: 'Aprovação', title: `${request.status === 'rejected' ? 'Rejeitada' : 'Alterações pedidas'}: ${rfq.title}`,
@@ -76,22 +77,28 @@ export function actionItems(ctx, approvals, { companyOf = () => null } = {}) {
       }
     }
     for (const rfq of rfqs) {
-      if (['open', 'collecting'].includes(rfq.status)) {
+      const offers = [...(rfq.proposals ?? []), ...(rfq.recorded_proposals ?? [])], { received, recorded, institutions: invited } = offersOf(rfq);
+      const step = negotiationNextStep(rfq, todayIso()), confer = step.code === 'confer', next = !confer && ['open', 'collecting'].includes(rfq.status) ? step : null, choose = !confer && (rfq.status === 'comparing' || next?.code === 'decide');
+      // Com pedido de aprovação em qualquer estado, a ação já aparece pela aprovação.
+      const asked = rfq.pending_approval || ['pending', 'approved', 'changes_requested', 'rejected'].includes(latestByRfq.get(rfq.id)?.status);
+      if (confer && !asked) {
+        items.push({ rank: 1, tone: 'warning', icon: 'edit', kind: 'Conferência', rfq: rfq.id, title: `Conferir proposta transcrita: ${rfq.title}`, detail: `${at(rfq)}${step.detail}`, cta: 'Conferir', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#propostas`) });
+      } else if (next && !choose) {
         const days = daysUntil(rfq.response_deadline);
-        const invited = (rfq.invites || []).length || rfq.invites_count || 0;
-        const answered = (rfq.proposals || []).length, expired = expiredAskText(rfq.proposals ?? [], todayIso());
-        if (days !== null && days >= 0 && days <= 7) {
+        const answered = (rfq.proposals || []).length, expired = expiredAskText(offers, todayIso());
+        if (next.code === 'no_answer') {
+          items.push({ rank: 1, due: days, tone: 'warning', icon: 'clock', kind: 'Prazo', title: `Prazo encerrado sem proposta: ${rfq.title}`, detail: `${at(rfq)}Reveja o prazo, convide outras instituições ou cancele a solicitação.`, cta: 'Rever', href: ctx.href(`/finance/rfq.html?id=${rfq.id}`) });
+        } else if (days !== null && days >= 0 && days <= 7) {
           items.push({ rank: days <= 2 ? 1 : 2, due: days, tone: days <= 2 ? 'danger' : 'warning', icon: 'clock', kind: 'Prazo', title: `Encerra ${relativeDays(rfq.response_deadline)}: ${rfq.title}`,
-            detail: `${at(rfq)}${answered} de ${invited || '—'} instituições responderam`, cta: 'Acompanhar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}`) });
+            detail: `${at(rfq)}${recorded ? answeredText(rfq) : `${answered} de ${invited || '—'} instituições responderam`}`, cta: 'Acompanhar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}`) });
         } else if (days !== null && days < 0) {
-          items.push({ rank: 1, due: days, rfq: rfq.id, settledBy: 'comparison', late: 'Prazo de resposta terminou', tone: 'warning', icon: 'clock', kind: 'Prazo', title: `Prazo encerrado: ${rfq.title}`, detail: `${at(rfq)}${plural(answered, 'proposta', 'propostas')}. ${expired ? `${expired} antes de encerrar a coleta.` : 'Encerre a coleta para avaliar.'}`, cta: 'Avaliar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#comparacao`) });
+          items.push({ rank: 1, due: days, rfq: rfq.id, settledBy: 'comparison', late: 'Prazo de resposta terminou', tone: 'warning', icon: 'clock', kind: 'Prazo', title: `Prazo encerrado: ${rfq.title}`, detail: `${at(rfq)}${recorded ? receivedText(rfq) : plural(answered, 'proposta', 'propostas')}. ${expired ? `${expired} antes de encerrar a coleta.` : 'Encerre a coleta para avaliar.'}`, cta: 'Avaliar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#comparacao`) });
         }
         if (!invited) items.push({ rank: 2, tone: 'accent', icon: 'send', kind: 'Convites', title: `Convide instituições: ${rfq.title}`, detail: `${at(rfq)}A solicitação está aberta, mas ninguém foi convidado.`, cta: 'Convidar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#visao-geral`) });
       }
-      const late = expiredText(rfq.proposals ?? [], todayIso());
-      // Com pedido de aprovação em qualquer estado, a ação já aparece pela aprovação.
-      if (rfq.status === 'comparing' && !rfq.pending_approval && !['pending', 'approved', 'changes_requested', 'rejected'].includes(latestByRfq.get(rfq.id)?.status)) {
-        items.push({ rank: 2, rfq: rfq.id, settledBy: 'comparison', tone: 'accent', icon: 'scale', kind: 'Avaliação', title: `Avaliar propostas: ${rfq.title}`, detail: `${at(rfq)}${plural((rfq.proposals || []).length, 'proposta pronta', 'propostas prontas')} para comparar${late ? `. ${late}.` : ''}`, cta: 'Comparar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#comparacao`) });
+      const late = expiredText(offers, todayIso());
+      if (choose && !asked) {
+        items.push({ rank: 2, rfq: rfq.id, settledBy: 'comparison', tone: 'accent', icon: 'scale', kind: 'Avaliação', title: `Avaliar propostas: ${rfq.title}`, detail: `${at(rfq)}${recorded && recorded === received ? `${receivedText(rfq)}, ${received === 1 ? 'pronta' : 'prontas'} para comparar` : `${plural(received, 'proposta pronta', 'propostas prontas')} para comparar${recorded ? `, ${recorded} ${recorded === 1 ? 'recebida' : 'recebidas'} fora do portal` : ''}`}${late ? `. ${late}.` : ''}`, cta: 'Comparar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#comparacao`) });
       }
       if (rfq.status === 'decided') items.push({ rank: 2, tone: 'accent', icon: 'briefcase', kind: 'Contrato', title: `Registrar contrato: ${rfq.title}`, detail: `${at(rfq)}Decisão registrada. Informe vigência e aviso prévio para acompanhar a renovação.`, cta: 'Registrar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#decisao`) });
       if (rfq.status === 'draft' && rfq.owner_id === viewer) items.push({ rank: 3, tone: 'neutral', icon: 'edit', kind: 'Rascunho', rfq: rfq.id, title: `Revisar e abrir: ${rfq.title}`, detail: `${at(rfq)}Rascunho ainda não enviado a nenhuma instituição.${daysUntil(rfq.response_deadline) < 0 ? ` O prazo de resposta informado passou em ${formatDate(rfq.response_deadline)}.` : ''}`, cta: 'Abrir', href: ctx.href(`/finance/rfq.html?id=${rfq.id}`) });
@@ -461,14 +468,14 @@ export async function dashboard(ctx) {
   const inFlight = rfqs.filter((rfq) => ['open', 'collecting', 'comparing'].includes(rfq.status))
     .sort((a, b) => String(a.response_deadline || '9999').localeCompare(String(b.response_deadline || '9999')));
   const processes = el('ul', { class: 'process-list', role: 'list' }, inFlight.map((rfq) => {
-    const invited = (rfq.invites || []).length || rfq.invites_count || 0;
+    const { answered, institutions: invited, recorded } = offersOf(rfq);
     return el('li', { class: 'process-row' }, [
       el('div', { class: 'process-main' }, [
         el('a', { class: 'process-title stretched', href: ctx.href(`/finance/rfq.html?id=${rfq.id}`), text: rfq.title }),
         el('span', { class: 'process-meta', text: `${productLabel(rfq.product, { short: true })} · ${demandHeadline(rfq)} · rev. ${rfq.revision || 1}` })
       ]),
       pill(RFQ_STATUS[rfq.status], { size: 'sm' }),
-      progress((rfq.proposals || []).length, invited || (rfq.proposals || []).length, { label: `${(rfq.proposals || []).length} de ${invited} responderam` }),
+      progress(answered, invited || answered, { label: recorded ? answeredText(rfq) : `${answered} de ${invited} responderam` }),
       // Prazo de resposta só é urgência enquanto a coleta está aberta; em
       // avaliação, "há 3 dias" em vermelho sugeria atraso que não existe.
       rfq.status === 'comparing'
@@ -477,7 +484,7 @@ export async function dashboard(ctx) {
     ]);
   }));
   // Contagens que levam à lista que as explica: número sem consequência não entra (Constitution §2).
-  const received = rfqs.reduce((sum, rfq) => sum + (rfq.proposals || []).length, 0);
+  const received = rfqs.reduce((sum, rfq) => sum + offersOf(rfq).received, 0);
   const pending = approvals.filter((row) => row.status === 'pending').length;
   const totals = [received ? [plural(received, 'proposta recebida', 'propostas recebidas'), '/finance/proposals.html'] : null, pending ? [`${pending} aguardando aprovação`, '/finance/approvals.html'] : null].filter(Boolean);
   const pipelineCard = () => card({ title: 'Concorrências em andamento', subtitle: 'Da abertura à avaliação, com prazo e respostas.',
