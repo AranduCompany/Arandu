@@ -128,7 +128,7 @@ export function openScheduleBatch(ctx, entities, { facilities, declared }) {
       return stopsBatch(cause);
     }
   }
-  const run = batchRunner({ area, flags, saveOne, onFix: () => stepFill(),
+  const run = batchRunner({ ctx, area, flags, saveOne, onFix: () => stepFill(),
     words: { done: (n) => `${plural(n, 'cronograma registrado', 'cronogramas registrados')}.`, none: 'Nenhum cronograma registrado ainda.', state: RESULT, complete: 'O calendário e o plano de caixa já usam estas parcelas.' },
     next: (chosen) => {
       const entity = chosen.map((item) => item.facility.legal_entity_id).find(Boolean);

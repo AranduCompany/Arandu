@@ -220,7 +220,7 @@ test('quem veio de um cenário volta a ele com um toque depois de gravar, e de o
   await dialog.getByLabel('Saldo devedor').fill('5000000');
   await dialog.getByRole('button', { name: 'Registrar fotografia' }).click();
   await expect(page.getByRole('status').getByRole('link', { name: 'Voltar ao cenário' })).toHaveAttribute('href', back);
-  await expect(page.getByTestId('return-strip')).toContainText('Você saiu de Cenários (Empresa A) para completar um registro.');
+  await expect(page.getByTestId('return-strip')).toContainText('Você saiu de Cenários (Empresa A).');
 });
 
 test('dado que falta: quem só lê chega à operação sem formulário; operação fora da leitura não abre nada', async ({ page }) => {

@@ -1,4 +1,4 @@
-// Volta à tela de estudo (ARA-51). Cenários, Twin e Investigações mandam a pessoa à Carteira, a Contratos ou a Covenants para completar
+// Volta à tela de estudo (ARA-51). Central, Cenários, Twin e Investigações mandam a pessoa à Carteira, a Contratos ou a Covenants para completar
 // um registro; aqui fica, só nesta aba, de onde ela saiu. As telas de registro mostram o caminho de volta; sair delas esquece.
 // Sair da conta apaga: a chave está na lista de `shell.js`.
 import { el, icon, textSpan } from '../core.js';
@@ -9,7 +9,7 @@ const RECORDS = ['portfolio', 'contracts', 'covenants', 'data-quality', 'provide
 const isRecordPage = (path) => RECORDS.some((name) => path.endsWith(`/finance/${name}.html`));
 const forget = () => { try { sessionStorage.removeItem(RETURN_KEY); } catch { /* sem armazenamento */ } };
 
-/** A tela de estudo aberta: `place()` diz como ela se chama, `{ at, back, entity }`. A releitura monta a tela de novo; o ouvinte é um só. */
+/** A tela de estudo aberta: `place()` diz como ela se chama, `{ at, back, entity }`, e o endereço (`href`) quando o da barra não basta. A releitura monta a tela de novo; o ouvinte é um só. */
 let study = null;
 export function keepReturnPoint(ctx, root, place) {
   if (!study) document.addEventListener('click', remember);
@@ -21,7 +21,7 @@ function remember(event) {
   if (!link || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || link.target === '_blank' || !(study.root.contains(link) || link.closest('dialog'))) return;
   const to = new URL(link.href, location.href);
   if (to.origin !== location.origin || !isRecordPage(to.pathname)) return;
-  const point = { ...study.place(), org: study.ctx.organization?.id ?? null, href: location.pathname + location.search + location.hash };
+  const point = { href: location.pathname + location.search + location.hash, ...study.place(), org: study.ctx.organization?.id ?? null };
   try { sessionStorage.setItem(RETURN_KEY, JSON.stringify(point)); } catch { /* segue sem o caminho de volta */ }
 }
 
@@ -43,6 +43,6 @@ export function returnButton(ctx) {
 /** Linha no topo da tela de registro. */
 export function returnStrip(ctx) {
   const point = returnPoint(ctx);
-  return point ? el('nav', { class: 'callout callout-info compact return-strip', 'aria-label': 'Voltar ao estudo', 'data-testid': 'return-strip' }, [icon('info', { size: 14 }),
-    el('div', {}, [textSpan(`Você saiu ${point.at}${point.entity ? ` (${point.entity})` : ''} para completar um registro.`), returnButton(ctx)])]) : null;
+  return point ? el('nav', { class: 'callout callout-info compact return-strip', 'aria-label': 'Caminho de volta', 'data-testid': 'return-strip' }, [icon('info', { size: 14 }),
+    el('div', {}, [textSpan(`Você saiu ${point.at}${point.entity ? ` (${point.entity})` : ''}.`), returnButton(ctx)])]) : null;
 }

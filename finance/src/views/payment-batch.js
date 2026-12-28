@@ -139,7 +139,7 @@ export function openPaymentBatch(ctx, entities, { facilities, entity = null }) {
     }
   }
   const words = { done: (n) => `${plural(n, 'pagamento registrado', 'pagamentos registrados')}.`, none: 'Nenhum pagamento registrado ainda.', state: RESULT, complete: `Falta outra pessoa conferir cada um. ${reviewersText(ctx)}` };
-  const run = batchRunner({ area, flags, saveOne, onFix: () => stepFill(), words,
+  const run = batchRunner({ ctx, area, flags, saveOne, onFix: () => stepFill(), words,
     next: () => linkButton('Ver contra o cronograma', ctx.href(`/finance/spend.html${entity && entity !== GROUP ? `?entidade=${encodeURIComponent(entity)}` : ''}#cronograma`), { variant: 'primary' }) });
 
   // ----------------------------------------------------------------- ler

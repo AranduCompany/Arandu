@@ -485,7 +485,7 @@ async function render({ refresh = false, rebuildShell = false } = {}) {
   openRequestedAction();
 }
 
-// Quem saiu de um estudo (Cenários, Twin, Investigações) para completar um registro vê o caminho de volta. O módulo só é baixado quando há um.
+// Quem saiu de um estudo (Central, Cenários, Twin, Investigações) para completar um registro vê o caminho de volta. O módulo só é baixado quando há um.
 function showReturn(ctx, mine) {
   let kept = null;
   try { kept = sessionStorage.getItem('arandu-volta'); } catch { /* sem armazenamento */ }

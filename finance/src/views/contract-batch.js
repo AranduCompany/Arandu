@@ -38,12 +38,12 @@ export function openContractBatch(ctx, entities, { facilities }) {
   const pickers = Object.fromEntries(Object.entries(SHARED).map(([key, [, empty, options]]) => [key, picker([['', empty], ...options])]));
   const notice = el('input', { type: 'number', min: '0', max: '3650', step: '1', inputmode: 'numeric', placeholder: 'Ex.: 60' });
   const shared = Object.fromEntries(Object.entries(SHARED).map(([key, [label, , , hint]]) => [key, field({ label, control: pickers[key], required: true, hint: hint ?? null })]));
-  const sharedNotice = field({ label: 'Aviso prévio de todos (dias)', control: notice, optionalLabel: true, hint: 'Vale para o contrato que ficar sem valor próprio.' });
+  const sharedNotice = field({ label: 'Aviso prévio de todos (dias)', control: notice, hint: 'Preencha aqui ou em cada contrato. Se o contrato não define, informe o marco interno que a empresa adota.' });
   /** A escolha como frase: "inflação negativa conta como zero", não só "conta como zero". */
   const declared = (term) => { const text = pickers[term].selectedOptions[0].text, plain = /^[A-Z]{2}/.test(text) ? text : text[0].toLowerCase() + text.slice(1); return term === 'ipca_negative_policy' ? `inflação negativa ${plain}` : plain; };
   const present = (rows) => batchIndexers(rows.map((item) => item.facility));
 
-  clearOnInput(shared);
+  clearOnInput({ ...shared, sharedNotice });
 
   function card(item) {
     const { facility, existing } = item;
@@ -55,7 +55,7 @@ export function openContractBatch(ctx, entities, { facilities }) {
     };
     if (controls.amortization) controls.amortization.value = facility.amortization ?? '';
     const labels = { di_percentage: 'Percentual do CDI (%)', spread_pct_year: 'Spread (% a.a.)', amortization: 'Amortização', starts_on: 'Início', ends_on: 'Fim', notice: 'Aviso prévio (dias)' };
-    item.fields = Object.fromEntries(Object.entries(controls).map(([key, control]) => [key, field({ label: labels[key], control, required: key !== 'notice', optionalLabel: key === 'notice' })]));
+    item.fields = Object.fromEntries(Object.entries(controls).map(([key, control]) => [key, field({ label: labels[key], control, required: key !== 'notice' })]));
     item.controls = controls;
     // Contrato que já existe e ninguém usa pode ser o desta operação: a escolha de registrar outro é da pessoa.
     return batchItem(item, { checked: !existing, sub: [facility.provider_name, facility.source_reference, entities.rows.length ? entityName(entities, facility.legal_entity_id) : null], body: el('div', { class: 'batch-fields' }, Object.values(item.fields)),
@@ -88,16 +88,20 @@ export function openContractBatch(ctx, entities, { facilities }) {
     if (!chosen.length) return showError(error, 'Marque ao menos uma operação.');
     const common = { ...Object.fromEntries(Object.entries(pickers).map(([key, control]) => [key, control.value])), notice: notice.value };
     const failures = [];
-    for (const wrap of Object.values(shared)) wrap.setError('');
+    for (const wrap of [...Object.values(shared), sharedNotice]) wrap.setError('');
+    // Faltando em vários, o aviso prévio é pedido uma vez, no campo que vale para todos.
+    const blankNotice = notice.value === '' && chosen.filter((item) => item.controls.notice.value === '').length > 1;
+    if (blankNotice) { sharedNotice.setError('Informe o de todos aqui, ou o de cada contrato.'); failures.push(notice); }
     for (const item of chosen) {
       const out = contractFromOperation(item.facility, Object.fromEntries(Object.entries(item.controls).map(([key, control]) => [key, control.value])), common);
+      if (blankNotice && item.controls.notice.value === '') delete out.errors.notice;
       for (const [key, wrap] of Object.entries(item.fields)) { wrap.setError(out.errors[key] ?? ''); if (out.errors[key]) failures.push(item.controls[key]); }
       for (const key of Object.keys(shared)) if (out.errors[key]) { shared[key].setError(out.errors[key]); failures.push(pickers[key]); }
       // Conteúdo novo é outra intenção; o mesmo conteúdo reenviado usa a mesma chave e não duplica.
       if (out.material && JSON.stringify(out.material) !== JSON.stringify(item.material)) Object.assign(item, { material: out.material, key: crypto.randomUUID() });
       item.notes = out.notes;
     }
-    if (failures.length) { showError(error, `Falta completar ${plural(new Set(failures).size, 'campo', 'campos')}.`); (Object.values(pickers).find((control) => failures.includes(control)) ?? failures[0]).focus(); return undefined; }
+    if (failures.length) { showError(error, `Falta completar ${plural(new Set(failures).size, 'campo', 'campos')}.`); ([...Object.values(pickers), notice].find((control) => failures.includes(control)) ?? failures[0]).focus(); return undefined; }
     return stepReview(chosen);
   });
 
@@ -152,7 +156,7 @@ export function openContractBatch(ctx, entities, { facilities }) {
       return stopsBatch(cause);
     }
   }
-  const run = batchRunner({ area, flags, saveOne, onFix: () => stepFill(),
+  const run = batchRunner({ ctx, area, flags, saveOne, onFix: () => stepFill(),
     words: { done: (n) => `${plural(n, 'contrato registrado e vinculado', 'contratos registrados e vinculados')}.`, none: 'Nenhum contrato vinculado ainda.', state: RESULT,
       complete: 'A posição econômica já lê estes termos. Se ainda faltar algo, como o saldo na data, ela diz em cada operação.' },
     next: (chosen) => {

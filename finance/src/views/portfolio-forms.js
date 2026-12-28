@@ -20,7 +20,7 @@ export function resolvingFromCentral(facilityId) { resolving = facilityId; }
 function saved(ctx, text, facilityId = null) {
   const back = Boolean(facilityId) && facilityId === resolving;
   resolving = null;
-  const action = back ? linkButton('Voltar à Central', ctx.href('/finance/economic-center.html'), { size: 'sm' }) : facilityId ? returnButton(ctx) : null;
+  const action = facilityId ? returnButton(ctx) ?? (back ? linkButton('Voltar à Central', ctx.href('/finance/economic-center.html'), { size: 'sm' }) : null) : null;
   toast(text, 'success', action ? { action } : undefined);
 }
 export const importPayments = (ctx, entities, facilities, options = {}) => import('./payment-import.js').then((m) => m.openPaymentImport(ctx, entities, { facilities, ...options }));

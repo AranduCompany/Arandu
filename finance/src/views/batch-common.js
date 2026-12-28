@@ -1,7 +1,8 @@
 // Peças comuns do registro de várias operações em uma tela (contratos e cronogramas): a ficha de cada operação, a gravação uma a uma,
 // o resultado e a gaveta. O que cada item grava, e como confere uma resposta que não chegou, é da tela que chama.
 import { el, plural, textSpan } from '../core.js';
-import { button, discardDialog, drawer, loading, mutedText, sessionLink } from '../ui.js';
+import { button, discardDialog, drawer, linkButton, loading, mutedText, sessionLink } from '../ui.js';
+import { returnPoint } from './return-point.js';
 
 /** Itens em aberto: ainda não enviados ou recusados com motivo. */
 export const openItems = (items) => items.filter((item) => item.state === null || item.state === 'refused');
@@ -32,9 +33,9 @@ export const definite = (cause) => cause.status >= 400 && cause.status < 500;
 
 /**
  * Grava uma operação por vez e mostra o resultado. `saveOne(item)` define `item.state` e devolve o erro que interrompe as seguintes, ou null.
- * @param {{ area: HTMLElement, flags: object, saveOne: Function, words: { done: Function, none: string, state: Record<string,string>, complete?: string }, onFix: Function, next: (chosen: object[]) => Node|null }} options
+ * @param {{ ctx: object, area: HTMLElement, flags: object, saveOne: Function, words: { done: Function, none: string, state: Record<string,string>, complete?: string }, onFix: Function, next: (chosen: object[]) => Node|null }} options
  */
-export function batchRunner({ area, flags, saveOne, words, onFix, next }) {
+export function batchRunner({ ctx, area, flags, saveOne, words, onFix, next }) {
   async function run(chosen, first = true) {
     if (flags.saving) return;
     if (first) for (const item of chosen) item.state = 'waiting';
@@ -51,6 +52,7 @@ export function batchRunner({ area, flags, saveOne, words, onFix, next }) {
   }
   function result(chosen, stop) {
     const left = chosen.filter((item) => item.state !== 'done'), retry = left.filter((item) => item.state !== 'refused'), done = chosen.length - left.length;
+    const back = returnPoint(ctx);
     area.replaceChildren(...[
       el('div', { class: `callout callout-${left.length ? 'warning' : 'success'}`, role: 'status', text: `${done ? words.done(done) : words.none}${left.length ? ` ${plural(left.length, 'ficou pendente', 'ficaram pendentes')}.` : ''}` }),
       stop && sessionLink(stop) ? el('p', { class: 'small' }, [textSpan('Sua sessão expirou. '), sessionLink(stop)]) : null,
@@ -60,6 +62,7 @@ export function batchRunner({ area, flags, saveOne, words, onFix, next }) {
       el('div', { class: 'form-actions' }, [
         left.some((item) => item.state === 'refused') ? button('Corrigir os recusados', { variant: 'ghost', onClick: () => { for (const item of left) if (item.state === 'refused') item.node = null; onFix(); } }) : null,
         retry.length ? button('Continuar o que faltou', { variant: 'primary', iconName: 'refresh', onClick: () => run(chosen, false) }) : null,
+        done && !retry.length && back ? linkButton(back.back, back.href) : null,
         done && !retry.length ? next(chosen) : null].filter(Boolean))
     ].filter(Boolean));
   }

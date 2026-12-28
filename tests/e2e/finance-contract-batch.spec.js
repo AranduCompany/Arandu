@@ -49,6 +49,10 @@ test('da carteira aos contratos: preenche, confere e grava cada um com o víncul
   await dialog.getByRole('button', { name: 'Conferir contratos' }).click();
   await expect(dialog.getByRole('alert')).toContainText('Falta completar');
   await expect(itemOf(dialog, 'Giro B')).toContainText('Informe o spread, ou 0 quando o contrato só tem o percentual do CDI.');
+  // O aviso prévio que falta em todos é pedido uma vez só, e nenhum dos dois campos se diz opcional.
+  await expect(dialog.getByText('Informe o de todos aqui, ou o de cada contrato.')).toBeVisible();
+  await expect(dialog.getByText('Informe o aviso prévio aqui ou o de todos.')).toHaveCount(0);
+  await expect(dialog.getByText('(opcional)')).toHaveCount(0);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/contratos-preencher-${test.info().project.name}.png` });
 
   await fill(dialog);
