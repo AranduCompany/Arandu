@@ -1,7 +1,7 @@
 // Acontecimentos econômicos na Central: o que o Banco Central publicou, quais operações registradas dependem disso e quanto pesa.
 // Tudo vem de economic-twin/events (lib/finance/economic-events.mjs); aqui só se desenha e se leva a pessoa ao próximo passo.
 // A sequência do painel é a da decisão: o fato, as operações, os contratos, as parcelas, os covenants e a investigação.
-import { EVENT_OF, EVENT_RULE, EVENT_SCENARIO, EVENT_STATE, EVIDENCE, eventChange, eventDate, eventHeadline, eventPeriod, eventValue, HYPOTHESIS, impactReason, operationReason } from '../../../lib/finance/economic-event-copy.mjs';
+import { EVENT_OF, EVENT_RULE, EVENT_SCENARIO, EVENT_STATE, EVIDENCE, eventChange, eventDate, eventHeadline, unreadSeries, eventPeriod, eventValue, HYPOTHESIS, impactReason, operationReason } from '../../../lib/finance/economic-event-copy.mjs';
 import { covenantsReaching, REACH_TITLE, reachText } from '../../../lib/finance/covenant-reach.mjs';
 import { covenantOverdue, covenantSituation } from '../../../lib/finance/covenant-panel-copy.mjs';
 import { stateLabel } from '../../../lib/finance/economic-investigation-copy.mjs';
@@ -172,8 +172,8 @@ export function eventsBlock(ctx, { scope, structure }) {
   async function load() {
     try {
       const { events } = await ctx.api(`economic-twin/events?${new URLSearchParams(scope)}`);
-      const moved = events.filter((e) => e.state === 'changed'), rest = events.filter((e) => e.state !== 'changed');
-      body.replaceChildren(el('ul', { class: 'changes', role: 'list' }, [...moved, ...rest].map((e) => row(ctx, e, open))));
+      const moved = events.filter((e) => e.state === 'changed'), rest = events.filter((e) => e.state !== 'changed'), unread = unreadSeries(events);
+      body.replaceChildren(el('ul', { class: 'changes', role: 'list' }, [...moved, ...rest.filter((e) => !unread || e.state !== 'unavailable')].map((e) => row(ctx, e, open)).concat(unread ? [el('li', { 'data-testid': 'events-unread' }, [textSpan(unread), small('O Arandu ainda não leu estas séries.')])] : [])));
       const asked = new URLSearchParams(location.search).get(PARAM);
       const wanted = asked && events.find((e) => e.id === asked);
       if (wanted && !document.querySelector('dialog[open]')) open(wanted);

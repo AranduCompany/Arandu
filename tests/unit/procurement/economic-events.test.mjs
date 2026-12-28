@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { againstLimit, economicEvent, eventImpact, eventTimeline, exposedOperations, sortEvents } from '../../../lib/finance/economic-events.mjs';
-import { eventChange, eventHeadline, eventPeriod, eventValue, impactReason, investigationTitle } from '../../../lib/finance/economic-event-copy.mjs';
+import { eventChange, eventHeadline, unreadSeries, eventPeriod, eventValue, impactReason, investigationTitle } from '../../../lib/finance/economic-event-copy.mjs';
 import { eventRequestKeys } from '../../../lib/api/domains/finance-economic-events.mjs';
 
 // ARA-24/ARA-44: o que mudou lá fora e onde encosta na dívida registrada. Referências calculadas à mão.
@@ -38,6 +38,8 @@ test('sem captura até o corte: não lido, nunca zero; captura futura não vaza'
   assert.equal(event.state, 'unavailable');
   assert.equal(event.after, null);
   assert.equal(eventHeadline(event), 'Dólar: ainda não lido');
+  const unread = (kind) => ({ kind, state: 'unavailable' });
+  assert.deepEqual([unreadSeries([event]), unreadSeries([unread('ipca'), { kind: 'fx', state: 'changed' }, unread('selic'), unread('cdi')])], [null, 'IPCA, Meta Selic e CDI: ainda não lidos']);
 });
 
 test('duas leituras no mesmo instante com valores diferentes: conflito declarado, sem escolher uma', () => {

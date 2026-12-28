@@ -151,6 +151,30 @@ test('leitura incompleta é dita com o que faltou, e ler de novo tira o aviso', 
   await expect(note).toHaveCount(0);
 });
 
+test('painel da operação mostra a cláusula do grupo que conta esta dívida; leitura que falha é dita e pode ser refeita', async ({ page }) => {
+  await mockSession(page);
+  const clause = (over) => ({ obligation_id: CONTRACT.replace(/8$/, '9'), contract_id: null, title: 'Dívida líquida / EBITDA', attention: 'awaiting_data', overdue_periods: 1, overdue_since: '2026-12-03', last_measurement: null, reach: { counts: 'debt', currency: null, entities: null }, ...over });
+  let items = null; const asked = [];
+  await page.route('**/api/finance/economic-twin/structure?**', (route) => { asked.push(new URL(route.request().url()).searchParams.get('legal_entity_id')); return items ? route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, covenants: { status: 'available', items } }) }) : route.fulfill({ status: 503, contentType: 'application/json', body: '{"ok":false}' }); });
+  await page.goto('/finance/portfolio.html');
+  await page.getByRole('button', { name: 'Conta garantida', exact: true }).click();
+  const section = page.getByTestId('operation-wide-covenants');
+  await expect(section).toContainText('Não foi possível ler isto agora.');
+  items = [clause(), clause({ title: 'Dívida em dólar / EBITDA', reach: { counts: 'debt', currency: 'USD', entities: null } })];
+  await section.getByRole('button', { name: 'Tentar de novo' }).click();
+  await expect(section.getByRole('link')).toHaveText(['Dívida líquida / EBITDA']);
+  await expect(section).toContainText('Medição em atraso');
+  await expect(section).toContainText('Mede a dívida de todo o grupo. 1 período vencido sem medição registrada, desde 03 de dez de 2026');
+  expect(asked).toEqual([null, null]);
+  await noHorizontalOverflow(page);
+  // Nenhuma cláusula conta esta dívida: a seção sai, porque a do contrato já diz o que há nele.
+  items = [];
+  await page.reload();
+  await page.getByRole('button', { name: 'Conta garantida', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Conta garantida' })).toBeVisible();
+  await expect(section).toHaveCount(0);
+});
+
 test('registrar fotografia de saldo envia data, origem e valor', async ({ page }) => {
   const calls = await mockSession(page);
   await page.goto('/finance/portfolio.html');

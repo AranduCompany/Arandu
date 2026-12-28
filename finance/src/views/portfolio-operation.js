@@ -13,6 +13,8 @@ import { operationReconciliation } from './balance-reconciliation.js';
 import { settlementSection } from './shared/settlement.js';
 import { entityName, loadEntities } from './entities.js';
 import { SOURCES, amount, rateText } from './portfolio-shared.js';
+import { REACH_TITLE, covenantLink, reachText } from '../../../lib/finance/covenant-reach.mjs';
+import { covenantOverdue, covenantSituation } from '../../../lib/finance/covenant-panel-copy.mjs';
 import { replacementText } from '../../../lib/finance/operation-endings-copy.mjs';
 import { leftoverLabel, leftoverText } from '../../../lib/finance/operation-leftovers-copy.mjs';
 
@@ -34,6 +36,15 @@ export async function readRecord(ctx, { id }, panel) {
   const run = (fn) => () => import('./portfolio-forms.js').then(fn).catch(toastError);
   return operationView(ctx, { row, entities, result, manage: ctx.can('edit_profile'), run, close: panel.close, onSaved: panel.saved });
 }
+
+/** Cláusulas que contam esta dívida sem estar no contrato dela. Só aparece quando há alguma, ou quando não deu para ler. */
+const wideCovenants = (ctx, facility) => lazySection(REACH_TITLE.scope, { testid: 'operation-wide-covenants',
+  read: () => ctx.api(`economic-twin/structure?${new URLSearchParams({ organization_id: ctx.orgId ?? ctx.organization.id, ...(facility.legal_entity_id ? { legal_entity_id: facility.legal_entity_id } : {}) })}`),
+  render: ({ covenants }) => {
+    if (covenants?.status !== 'available') throw new Error('covenants_unread');
+    const items = covenants.items.filter((item) => covenantLink(item, facility) === 'scope');
+    return items.length ? recordRows(items.map((item) => [recordLink(ctx, 'obrigacao', item.obligation_id, item.title), tag(...covenantSituation(item)), [reachText(item), covenantOverdue(item, formatDate)].filter(Boolean).join('. ')])) : null;
+  } });
 
 function operationView(ctx, { row, entities, result, manage, run, close, onSaved = null }) {
   const { facility, last, snapshots } = row;
@@ -92,6 +103,7 @@ function operationView(ctx, { row, entities, result, manage, run, close, onSaved
       facility.contract_id ? lazySection('Covenants do contrato', { testid: 'record-obligations', empty: 'Nenhum covenant ou obrigação registrado no contrato desta operação.',
         read: () => ctx.api(`contract-detail?id=${encodeURIComponent(facility.contract_id)}&section=obligations`),
         render: ({ rows }) => (rows.length ? recordRows(currentPeriods(rows).map((p) => [recordLink(ctx, 'covenant', p.id, p.title), tag(...obligationState(p.facts?.status)), `Prazo ${formatDate(p.due_on)}`])) : null) }) : null,
+      row.active ? wideCovenants(ctx, facility) : null,
       (row.active || facility.status === 'matured') && snapshots.length > 1 ? lazySection(row.active ? 'Do saldo anterior ao novo' : 'Do último saldo à quitação', { testid: 'record-reconciliation', empty: row.active ? 'Esta operação ainda não tem dois saldos que possam ser conferidos com os pagamentos.' : null,
         read: () => ctx.api(`balance-reconciliation?${new URLSearchParams({ organization_id: ctx.orgId ?? ctx.organization.id, facility_id: facility.id })}`), render: operationReconciliation }) : null,
       snapshots.length > 1 ? { title: 'Histórico de saldo', body: [list(snapshots.slice(0, SNAPSHOTS_SHOWN).map((item) => [formatDate(item.as_of), item.outstanding_amount === null || item.outstanding_amount === undefined ? `${money(item.used_limit_amount)} de uso` : money(item.outstanding_amount), SOURCES[item.source]])),
