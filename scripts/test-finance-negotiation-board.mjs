@@ -43,7 +43,7 @@ assert.match(by.b.channels[0].label, /não autenticada pela instituição/, 'ext
 assert.equal(by.b.channels[0].inComparison, false);
 assert.equal(by.c.ball, 'institution', 'respondeu revisão antiga com coleta aberta');
 assert.match(by.c.status, /revisão 1; a solicitação está na revisão 2/);
-assert.match(by.c.notes.join(' '), /validade venceu em 01\/11\/2026/);
+assert.match(by.c.notes.join(' '), /validade da proposta do portal venceu em 01\/11\/2026/);
 assert.equal(by.d.status, 'Recusou o convite'); assert.equal(by.d.ball, 'none');
 assert.equal(by.e.status, 'Proposta externa conferida');
 assert.equal(by.e.channels.length, 1, 'versão substituída não entra');

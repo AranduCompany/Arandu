@@ -3,12 +3,14 @@
 // Extraído de views/rfq.js (v7.0).
 
 import { PRODUCTS } from '../../../../lib/finance/product-fields.mjs';
-import { el, icon, fieldValue, formatDate, formatDateTime, textSpan, textStrong, textItem } from '../../core.js';
+import { el, icon, fieldValue, formatDate, formatDateTime, textSpan, textStrong, textItem, todayIso } from '../../core.js';
 import { card, button, linkButton, emptyState, errorState, loading, toast, confirmDialog, field, onSubmit, mutedText, toastError } from '../../ui.js';
 import { approvalSummaryLine, validApproval } from '../shared/approvals.js';
 import { memberName } from '../shared/people.js';
 import { keyTerms } from '../shared/terms.js';
 import { fillOpenTasksNote, requestTasks } from '../shared/request-tasks.js';
+import { validityNotice, validityTag } from '../shared/validity-notice.js';
+import { proposalValidity } from '../../../../lib/finance/proposal-validity.mjs';
 import { proposalChanges } from '../../../../lib/finance/comparison-context.mjs';
 
 export function decisionTab(ctx, rfq, { decision, contract, policy, approvals, manage, externalUi, entities }) {
@@ -32,7 +34,9 @@ export function decisionTab(ctx, rfq, { decision, contract, policy, approvals, m
       decision.rationale ? el('blockquote', { class: 'rationale' }, [el('span', { class: 'rationale-label', text: 'Justificativa' }), el('p', { text: decision.rationale })]) : null,
       mutedText(weights.length ? `Critérios definidos pela empresa: ${weights.map(([key, value]) => `${specs[key]?.label || key} (${value})`).join(' · ')}` : 'Decisão sem pesos registrados.'),
       selected ? el('p', {class:'muted small',text:`Condições preservadas no momento da decisão · proposta v${selected.version}.`}) : null,
-      chosen ? keyTerms(rfq.product, chosen.terms, decision.external_proposal_id?{currency:chosen.currency??null}:{}) : null
+      chosen ? keyTerms(rfq.product, chosen.terms, decision.external_proposal_id?{currency:chosen.currency??null}:{}) : null,
+      // Entre a decisão e a assinatura a oferta também pode vencer.
+      chosen && !contract ? validityNotice(ctx, { ...rfq, status: 'decided' }, proposalValidity(chosen.terms, todayIso())) : null
     ] }));
     if (contract) wrap.append(card({ title: 'Contrato', body: el('div', { class: 'stack' }, [el('p', { text: `Vigência de ${formatDate(contract.starts_on)} a ${formatDate(contract.ends_on)} · aviso prévio de ${contract.renewal_notice_days} dias.` }),
       linkButton('Abrir ciclo de vida do contrato', ctx.href(`/finance/contracts.html?abrir=contrato#contract-${contract.id}`), { iconName: 'arrowRight', variant: 'primary' }),
@@ -68,7 +72,7 @@ export function decisionTab(ctx, rfq, { decision, contract, policy, approvals, m
       // Sem aprovação nem conflito, nada vem marcado quando há mais de uma
       // proposta: a decisão é um clique consciente, nunca a primeira da lista.
       el('input', { type: 'radio', name: 'proposal_id', value: proposal.id, checked: approved ? approved.proposal_id === proposal.id : conflicted ? proposal.id === conflicted.id : proposals.length === 1, disabled: locked, required: true }),
-      el('span', { class: 'radio-card-text' }, [textStrong(proposal.provider_name), mutedText(locked ? 'Não aprovada' : `v${proposal.version}${approved?.proposal_id === proposal.id ? ' · aprovada' : ''}`, 'span')])
+      el('span', { class: 'radio-card-text' }, [textStrong(proposal.provider_name), mutedText(locked ? 'Não aprovada' : `v${proposal.version}${approved?.proposal_id === proposal.id ? ' · aprovada' : ''}${validityTag(proposal.terms) ? ` · ${validityTag(proposal.terms)}` : ''}`, 'span')])
     ]));
   }
   // Conflito de versão (§36.2): o servidor recusou porque a proposta mudou
@@ -113,9 +117,10 @@ export function decisionTab(ctx, rfq, { decision, contract, policy, approvals, m
       reviewed.focus();
       return;
     }
+    const validityOf = (row) => { const v = proposalValidity(row.terms, todayIso()); return v && { ...v, external: row.origin === 'buyer_recorded_external' }; };
     const pendingWork = el('div', { class: 'stack-sm', 'aria-live': 'polite', 'data-testid': 'open-tasks-note' });
     fillOpenTasksNote(ctx, rfq.id, pendingWork);
-    if (!await confirmDialog({ body: pendingWork, title: `Registrar a escolha de ${chosen?.provider_name}?`, description: chosen?.origin==='buyer_recorded_external'?externalUi.externalDecisionConfirmation:'A decisão fica registrada de forma permanente e a solicitação passa para “Decidida”. Em seguida você registra o contrato.', confirmLabel: 'Registrar decisão' })) return;
+    if (!await confirmDialog({ body: el('div', { class: 'stack-sm' }, [validityNotice(ctx, rfq, validityOf(chosen), { ask: false }), pendingWork].filter(Boolean)), title: `Registrar a escolha de ${chosen?.provider_name}?`, description: chosen?.origin==='buyer_recorded_external'?externalUi.externalDecisionConfirmation:'A decisão fica registrada de forma permanente e a solicitação passa para “Decidida”. Em seguida você registra o contrato.', confirmLabel: 'Registrar decisão' })) return;
     submit.disabled = true;
     try {
       const external=chosen?.origin==='buyer_recorded_external';

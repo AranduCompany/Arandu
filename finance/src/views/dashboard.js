@@ -11,6 +11,8 @@ import { card, disclosureHead, pill, linkButton, emptyState, person, progress, b
 import { memberName } from './shared/people.js';
 import { currentStep, approvalSummaryLine, isViewerTurn } from './shared/approvals.js';
 import { eventTitle } from './shared/collaboration.js';
+import { requestValidityTag } from './shared/validity-notice.js';
+import { expiredText, requestValidity, validityLine } from '../../../lib/finance/proposal-validity.mjs';
 import { TASK_EDITORS, taskChangeError, taskOwnerText } from './shared/tasks.js';
 import { entityName, loadEntities } from './entities.js';
 import { entitySummaryCard } from './entity-forms.js';
@@ -43,6 +45,7 @@ export function actionItems(ctx, approvals) {
   const byId = new Map(rfqs.map((rfq) => [rfq.id, rfq]));
   const viewer = ctx.viewer?.id;
   const manage = ctx.can('create_rfq');
+  const tail = (text) => (text ? ` · ${text}` : ''), after = (text) => (text ? ` ${text}` : '');
 
   for (const request of approvals) {
     const step = currentStep(request);
@@ -50,7 +53,7 @@ export function actionItems(ctx, approvals) {
     if (!rfq) continue;
     if (isViewerTurn(request, viewer)) {
       items.push({ rank: 0, tone: 'warning', icon: 'checkCircle', kind: 'Aprovação',
-        title: `Aprovar: ${rfq.title}`, detail: `Solicitado por ${memberName(ctx.members, request.requested_by)} · ${approvalSummaryLine(request)}`,
+        title: `Aprovar: ${rfq.title}`, detail: `Solicitado por ${memberName(ctx.members, request.requested_by)} · ${approvalSummaryLine(request)}${tail(requestValidityTag(request, rfq))}`,
         when: request.requested_at ? timeAgo(request.requested_at) : '', cta: 'Revisar', href: ctx.href(`/finance/approvals.html#request-${request.id}`) });
     }
   }
@@ -66,28 +69,29 @@ export function actionItems(ctx, approvals) {
           detail: actor?.comment ? `${memberName(ctx.members, actor.approver_id)}: “${actor.comment}”` : 'Revise e solicite nova aprovação.', cta: 'Ver motivo', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#aprovacoes`) });
       } else if (request.status === 'approved' && !rfq.decision_id && !request.stale) {
         items.push({ rank: 1, tone: 'success', icon: 'flag', kind: 'Decisão', title: `Registrar decisão: ${rfq.title}`,
-          detail: 'Aprovação concluída. Falta registrar a escolha para seguir ao contrato.', cta: 'Registrar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#decisao`) });
+          detail: `Aprovação concluída. Falta registrar a escolha para seguir ao contrato.${after(validityLine(requestValidity(request, rfq, todayIso()), formatDate))}`, cta: 'Registrar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#decisao`) });
       }
     }
     for (const rfq of rfqs) {
       if (['open', 'collecting'].includes(rfq.status)) {
         const days = daysUntil(rfq.response_deadline);
         const invited = (rfq.invites || []).length || rfq.invites_count || 0;
-        const answered = (rfq.proposals || []).length;
+        const answered = (rfq.proposals || []).length, expired = expiredText(rfq.proposals ?? [], todayIso());
         if (days !== null && days >= 0 && days <= 7) {
           items.push({ rank: days <= 2 ? 1 : 2, due: days, tone: days <= 2 ? 'danger' : 'warning', icon: 'clock', kind: 'Prazo', title: `Encerra ${relativeDays(rfq.response_deadline)}: ${rfq.title}`,
             detail: `${answered} de ${invited || '—'} instituições responderam`, cta: 'Acompanhar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}`) });
         } else if (days !== null && days < 0) {
-          items.push({ rank: 1, due: days, tone: 'warning', icon: 'clock', kind: 'Prazo', title: `Prazo encerrado: ${rfq.title}`, detail: `${plural(answered, 'proposta', 'propostas')}. Encerre a coleta para avaliar.`, cta: 'Avaliar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#comparacao`) });
+          items.push({ rank: 1, due: days, tone: 'warning', icon: 'clock', kind: 'Prazo', title: `Prazo encerrado: ${rfq.title}`, detail: `${plural(answered, 'proposta', 'propostas')}. ${expired ? `${expired}: confirme com as instituições antes de encerrar a coleta.` : 'Encerre a coleta para avaliar.'}`, cta: 'Avaliar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#comparacao`) });
         }
         if (!invited) items.push({ rank: 2, tone: 'accent', icon: 'send', kind: 'Convites', title: `Convide instituições: ${rfq.title}`, detail: 'A solicitação está aberta, mas ninguém foi convidado.', cta: 'Convidar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#visao-geral`) });
       }
+      const late = expiredText(rfq.proposals ?? [], todayIso());
       // Com pedido de aprovação em qualquer estado, a ação já aparece pela aprovação.
       if (rfq.status === 'comparing' && !rfq.pending_approval && !['pending', 'approved', 'changes_requested', 'rejected'].includes(latestByRfq.get(rfq.id)?.status)) {
-        items.push({ rank: 2, tone: 'accent', icon: 'scale', kind: 'Avaliação', title: `Avaliar propostas: ${rfq.title}`, detail: `${plural((rfq.proposals || []).length, 'proposta pronta', 'propostas prontas')} para comparar`, cta: 'Comparar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#comparacao`) });
+        items.push({ rank: 2, tone: 'accent', icon: 'scale', kind: 'Avaliação', title: `Avaliar propostas: ${rfq.title}`, detail: `${plural((rfq.proposals || []).length, 'proposta pronta', 'propostas prontas')} para comparar${late ? `. ${late}.` : ''}`, cta: 'Comparar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#comparacao`) });
       }
       if (rfq.status === 'decided') items.push({ rank: 2, tone: 'accent', icon: 'briefcase', kind: 'Contrato', title: `Registrar contrato: ${rfq.title}`, detail: 'Decisão registrada. Informe vigência e aviso prévio para acompanhar a renovação.', cta: 'Registrar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#decisao`) });
-      if (rfq.status === 'draft' && rfq.owner_id === viewer) items.push({ rank: 3, tone: 'neutral', icon: 'edit', kind: 'Rascunho', rfq: rfq.id, title: `Revisar e abrir: ${rfq.title}`, detail: 'Rascunho ainda não enviado a nenhuma instituição.', cta: 'Abrir', href: ctx.href(`/finance/rfq.html?id=${rfq.id}`) });
+      if (rfq.status === 'draft' && rfq.owner_id === viewer) items.push({ rank: 3, tone: 'neutral', icon: 'edit', kind: 'Rascunho', rfq: rfq.id, title: `Revisar e abrir: ${rfq.title}`, detail: `Rascunho ainda não enviado a nenhuma instituição.${daysUntil(rfq.response_deadline) < 0 ? ` O prazo de resposta informado passou em ${formatDate(rfq.response_deadline)}.` : ''}`, cta: 'Abrir', href: ctx.href(`/finance/rfq.html?id=${rfq.id}`) });
     }
     const incomplete = [];
     for (const contract of data.contracts || []) {
@@ -531,7 +535,7 @@ export async function dashboard(ctx) {
     .map((request) => {
       const step = currentStep(request);
       return { title: rfqById.get(request.rfq_id).title, href: `/finance/approvals.html#request-${request.id}`, icon: 'checkCircle',
-        detail: `Aprovação · ${step?.approver_id ? `com ${memberName(ctx.members, step.approver_id)}` : 'aprovador da etapa não informado'} · ${approvalSummaryLine(request)}${request.requested_at ? ` · pedida ${timeAgo(request.requested_at)}` : ''}` };
+        detail: `Aprovação · ${step?.approver_id ? `com ${memberName(ctx.members, step.approver_id)}` : 'aprovador da etapa não informado'} · ${approvalSummaryLine(request)}${request.requested_at ? ` · pedida ${timeAgo(request.requested_at)}` : ''}${requestValidityTag(request, rfqById.get(request.rfq_id)) ? ` · ${requestValidityTag(request, rfqById.get(request.rfq_id))}` : ''}` };
     });
   const waitingInstitutions = (S ? S.waitingOnInstitutions(rfqs, todayIso()) : []).map((row) => ({ ...row, icon: 'send' }));
   const waiting = [...waitingApprovals, ...waitingInstitutions];

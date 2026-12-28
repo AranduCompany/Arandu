@@ -19,6 +19,7 @@ import { memberName } from './shared/people.js';
 import { coverage, keyTerms } from './shared/terms.js';
 import { lazyDocuments } from './shared/documents.js';
 import { negotiationNextStep } from '../../../lib/finance/negotiation-next-step.mjs';
+import { CHOOSING, expiredText, proposalValidity, requestValidity, validityLine } from '../../../lib/finance/proposal-validity.mjs';
 import { CLOSED_INVITE_NOTE } from '../../../lib/finance/incumbent-onboarding.mjs';
 import { exportProcess } from './rfq/export.js';
 import { sendInvite } from './rfq/invite-delivery.js';
@@ -124,9 +125,10 @@ export async function rfqDetail(ctx) {
   };
   const actions = [];
   if (manage) {
+    const lapsed = rfq.status === 'draft' && days !== null && days < 0;
     if (rfq.status === 'draft') actions.push(button('Abrir para propostas', { variant: 'primary', iconName: 'send', onClick: () => transition('open', {
       title: 'Abrir para propostas?', confirmLabel: 'Abrir solicitação',
-      description: `${missingDemand(rfq).length ? `A demanda está incompleta: falta informar ${missingDemandText(missingDemand(rfq))}. ` : ''}${(rfq.invites || []).length ? 'As instituições convidadas passam a ver a solicitação e podem enviar propostas até o prazo.' : 'Ainda não há instituições convidadas. Você pode abrir agora e convidar em seguida.'}` }) }));
+      description: `${lapsed ? `O prazo de resposta informado, ${formatDate(rfq.response_deadline)}, já passou. Se ele mudou, edite a solicitação antes de abrir. ` : ''}${missingDemand(rfq).length ? `A demanda está incompleta: falta informar ${missingDemandText(missingDemand(rfq))}. ` : ''}${(rfq.invites || []).length ? 'As instituições convidadas passam a ver a solicitação e podem enviar propostas até o prazo.' : 'Ainda não há instituições convidadas. Você pode abrir agora e convidar em seguida.'}` }) }));
     if (rfq.status === 'collecting') actions.push(button('Encerrar coleta e avaliar', { variant: 'primary', iconName: 'scale', onClick: () => transition('comparing', {
       title: 'Encerrar a coleta?', confirmLabel: 'Encerrar coleta', body: blankNotice(ctx, rfq, proposals),
       description: `${plural(proposals.length, 'proposta recebida', 'propostas recebidas')}. Instituições não poderão mais enviar ou revisar propostas, a menos que você reabra a coleta.` }) }));
@@ -160,7 +162,7 @@ export async function rfqDetail(ctx) {
       el('span', { class: 'meta-item' }, [icon('users', { size: 14 }), textSpan(rfq.owner_name || memberName(ctx.members, rfq.owner_id))]),
       entities.rows.length ? el('span', { class: 'meta-item meta-entity' }, rfqEntityControl(ctx, entities, rfq)) : null,
       el('span', { class: `meta-item${live && days !== null && days <= 2 ? ' urgent' : ''}` }, [icon('calendar', { size: 14 }),
-        textSpan(rfq.response_deadline ? `Prazo de resposta ${formatDate(rfq.response_deadline)}${live ? ` · ${relativeDays(rfq.response_deadline)}` : ''}` : 'Sem prazo definido')])
+        textSpan(rfq.response_deadline ? `Prazo de resposta ${formatDate(rfq.response_deadline)}${live || (rfq.status === 'draft' && days < 0) ? ` · ${relativeDays(rfq.response_deadline)}` : ''}` : 'Sem prazo definido')])
     ],
     actions
   });
@@ -336,6 +338,8 @@ function nextStepCard(ctx, rfq, { pending, approvals = [], decision, contract, p
   const onlyRecorded = ['open', 'collecting'].includes(rfq.status) && recorded > 0 && !rfq.proposals?.length && !rfq.invites?.some((row) => !INVITE_CLOSED[row.status]);
   const deciding = rfq.status === 'comparing' || onlyRecorded;
   const approved = latest?.status === 'approved' && !latest.stale;
+  // A validade do que está em aprovação, ou já aprovado e à espera da decisão, acompanha o passo.
+  const dated = (request) => { const line = validityLine(requestValidity(request, rfq, todayIso()), formatDate); return line ? ` ${line}` : ''; };
   const situational = (() => {
     if (governanceGap && ['collecting', 'comparing', 'decided'].includes(rfq.status)) return ['Recarregue antes de seguir', 'Parte do contexto de aprovação e decisão não carregou. Nada foi alterado.'];
     if (pending) {
@@ -344,26 +348,27 @@ function nextStepCard(ctx, rfq, { pending, approvals = [], decision, contract, p
       if (pending.policy_snapshot) {
         const active = (pending.stages || []).filter((stage) => stage.status === 'active').map((stage) => stage.label);
         return pending.viewer_can_act
-          ? ['Sua aprovação é necessária', `Etapa ativa: ${active.join(' e ')}. Veja a política e o contexto na aba Aprovações.`]
-          : [active.length ? `Aguardando: ${active.join(' e ')}` : 'Aguardando exceção pendente', 'O fluxo segue a política gravada no pedido. Você será avisado quando avançar.'];
+          ? ['Sua aprovação é necessária', `Etapa ativa: ${active.join(' e ')}. Veja a política e o contexto na aba Aprovações.${dated(pending)}`]
+          : [active.length ? `Aguardando: ${active.join(' e ')}` : 'Aguardando exceção pendente', `O fluxo segue a política gravada no pedido. Você será avisado quando avançar.${dated(pending)}`];
       }
       return step?.approver_id === ctx.viewer?.id
-        ? ['Sua aprovação é necessária', `Etapa ${step.position} de ${total}. Veja o contexto na aba Aprovações e decida.`]
-        : [`Aguardando ${step ? memberName(ctx.members, step.approver_id) : 'aprovação'}`, `Etapa ${step?.position || '—'} de ${total}. Você será avisado quando a etapa for concluída.`];
+        ? ['Sua aprovação é necessária', `Etapa ${step.position} de ${total}. Veja o contexto na aba Aprovações e decida.${dated(pending)}`]
+        : [`Aguardando ${step ? memberName(ctx.members, step.approver_id) : 'aprovação'}`, `Etapa ${step?.position || '—'} de ${total}. Você será avisado quando a etapa for concluída.${dated(pending)}`];
     }
     if (deciding && latest?.status === 'changes_requested') return ['Alterações pedidas na aprovação', 'Revise a justificativa ou a escolha e solicite aprovação de novo.'];
     if (deciding && latest?.status === 'rejected') return ['Aprovação rejeitada', 'Veja o motivo na aba Aprovações antes de decidir o próximo passo.'];
-    if (deciding && !decision && policy?.required_for_decision && approvalNextAction(approvals, { required: true }).kind === 'decide') return ['Aprovação concluída: registre a decisão', 'A aprovação cobre a proposta escolhida. Registre a decisão para seguir ao contrato.'];
+    if (deciding && !decision && policy?.required_for_decision && approvalNextAction(approvals, { required: true }).kind === 'decide') return ['Aprovação concluída: registre a decisão', `A aprovação cobre a proposta escolhida. Registre a decisão para seguir ao contrato.${dated(latest)}`];
     if (deciding && !decision && latest?.status === 'approved' && latest.stale) return ['Aprovação desatualizada', 'A proposta mudou depois da aprovação. Solicite nova aprovação antes de decidir.'];
     if (deciding && policy?.required_for_decision) return ['Compare e peça aprovação', 'A política da empresa exige aprovação antes da decisão. A comparação é factual; a decisão é sempre da empresa.'];
     if (rfq.status === 'decided' && contract) return ['Contrato registrado', 'Os marcos de renovação aparecem em Contratos.'];
-    if (onlyRecorded && approved && !decision) return ['Aprovação concluída: registre a decisão', 'A aprovação cobre a proposta escolhida. Registre a decisão para seguir ao contrato.'];
+    if (onlyRecorded && approved && !decision) return ['Aprovação concluída: registre a decisão', `A aprovação cobre a proposta escolhida. Registre a decisão para seguir ao contrato.${dated(latest)}`];
     if (onlyRecorded) return [`Compare ${recorded === 1 ? 'a proposta registrada' : `as ${recorded} propostas registradas`}`, 'Elas chegaram fora do portal e já podem ir para aprovação ou decisão. Convidar outras instituições continua possível.'];
     return null;
   })();
   // Rascunho e coleta: mesma regra da lista de solicitações (prazo, quem respondeu,
   // revisão anterior), em vez de um texto fixo por estado.
   const canonical = !situational && ['draft', 'open', 'collecting'].includes(rfq.status) ? negotiationNextStep(rfq, todayIso()) : null;
+  const expired = expiredText(rfq.proposals ?? [], todayIso());
   const text = situational || (canonical && [canonical.text, canonical.detail || {
     draft: 'Instituições só veem a solicitação depois de convidadas e com ela aberta.',
     open: 'Você será avisado quando uma proposta chegar.',
@@ -371,7 +376,7 @@ function nextStepCard(ctx, rfq, { pending, approvals = [], decision, contract, p
     draft: ['Convide instituições e abra para propostas', 'Instituições só veem a solicitação depois de convidadas e com ela aberta.'],
     open: ['Aguardando as primeiras respostas', 'Você será avisado quando uma proposta chegar.'],
     collecting: ['Acompanhe as respostas até o prazo', 'Encerre a coleta quando tiver propostas suficientes para avaliar.'],
-    comparing: ['Compare, peça aprovação e decida', 'A comparação é factual; a decisão é sempre da empresa.'],
+    comparing: ['Compare, peça aprovação e decida', `A comparação é factual; a decisão é sempre da empresa.${expired ? ` ${expired}.` : ''}`],
     decided: ['Registre o contrato', 'Com vigência e aviso prévio, o Arandu acompanha a renovação.'],
     contracted: ['Contrato em acompanhamento', 'Os marcos de renovação aparecem em Contratos.'],
     cancelled: ['Solicitação cancelada', 'O histórico fica preservado para consulta.']
@@ -383,7 +388,7 @@ function nextStepCard(ctx, rfq, { pending, approvals = [], decision, contract, p
     comparing: !decision && policy?.required_for_decision && approvalNextAction(approvals, { required: true }).kind === 'decide' ? ['#decisao', 'Registrar decisão']
       : rfq.proposals?.length ? ['#comparacao', 'Ver comparação'] : ['#propostas', 'Ver propostas'], decided: ['#decisao', 'Ver decisão']
   }[rfq.status] || null;
-  const missing = canonical && rfq.status === 'draft' ? missingDemand(rfq) : [];
+  const missing = canonical && rfq.status === 'draft' ? missingDemand(rfq) : [], lateDraft = canonical && rfq.status === 'draft' && !missing.length && daysUntil(rfq.response_deadline) < 0;
   const viewerTurn = pending && isViewerTurn(pending, ctx.viewer?.id);
   const who = canonical?.actor === 'institution' ? 'Ação das instituições convidadas; você acompanha. Para registrar um follow-up, abra o relacionamento da instituição no Quadro de respostas.'
     : governanceGap || ['contracted', 'cancelled'].includes(rfq.status) ? null
@@ -393,6 +398,7 @@ function nextStepCard(ctx, rfq, { pending, approvals = [], decision, contract, p
     el('div', { class: 'next-step-copy' }, [el('span', { class: 'next-step-kicker', text: 'Próximo passo' }), el('p', { class: 'next-step-title', text: text[0] }), el('p', { class: 'next-step-text', text: text[1] }),
       who ? el('p', { class: 'next-step-who', text: who }) : null]),
     missing.length && manage ? button('Completar demanda', { size: 'sm', onClick: () => editDrawer(ctx, rfq, { focusKey: missing[0].key }) })
+      : lateDraft && manage ? button('Rever o prazo', { size: 'sm', onClick: () => editDrawer(ctx, rfq, { focusKey: 'response_deadline' }) })
       : where ? el('a', { class: 'btn btn-sm btn-secondary next-step-link', href: where[0], text: where[1] }) : null
   ]);
 }
@@ -413,10 +419,27 @@ function closingSlot(ctx, rfq, decision) {
   return slot;
 }
 
+/** Validade no rodapé da proposta. Só chama atenção enquanto a escolha está em aberto; depois é registro. */
+function validityFoot(rfq, proposal) {
+  const v = proposalValidity(proposal.terms, todayIso());
+  if (!v) return el('span', { class: 'muted small', text: 'Validade não informada' });
+  const choosing = CHOOSING.includes(rfq.status);
+  return el('span', { class: `small ${choosing && (v.expired || v.soon) ? 'warn-text' : 'muted'}`, text: v.expired && choosing ? `A validade venceu em ${formatDate(v.on)}` : `Válida até ${formatDate(v.on)}` });
+}
+
 /** Encerrar a coleta tira da instituição a chance de completar a proposta: quem encerra vê antes o que ficou em branco. */
 function blankNotice(ctx, rfq, proposals) {
-  const blank = blankConditions(rfq.product, proposals);
-  if (!blank.length) return null;
+  const blank = blankConditions(rfq.product, proposals), late = proposals.map((row) => [row, proposalValidity(row.terms, todayIso())]).filter(([, v]) => v?.expired);
+  const notes = [blank.length ? blankNote(ctx, rfq, proposals, blank) : null, late.length ? lateNote(ctx, rfq, late) : null].filter(Boolean);
+  return notes.length ? el('div', { class: 'stack' }, notes) : null;
+}
+function lateNote(ctx, rfq, late) {
+  const ask = COMMENT_ROLES.includes(ctx.viewer?.role) ? linkButton('Perguntar antes de encerrar', ctx.href(askHref(rfq.id, 'validade')), { size: 'sm', variant: 'secondary' }) : null;
+  return el('div', { class: 'callout callout-warning compact', role: 'note', 'data-testid': 'late-proposals' }, el('div', { class: 'stack' }, [textStrong('Propostas com a validade vencida'),
+    el('ul', { class: 'plain-list small' }, late.map(([row, v]) => el('li', { text: `${row.provider_name}: venceu em ${formatDate(v.on)}.` }))),
+    el('p', { class: 'small', text: 'Depois de encerrar, a instituição só envia outra versão se a coleta for reaberta.' }), ask ? el('div', {}, ask) : null].filter(Boolean)));
+}
+function blankNote(ctx, rfq, proposals, blank) {
   const list = new Intl.ListFormat('pt-BR', { type: 'conjunction' });
   const ask = rfq.product === 'credit' && proposalDataRequest(proposals) ? linkButton('Pedir antes de encerrar', ctx.href(askHref(rfq.id)), { size: 'sm', variant: 'secondary' }) : null;
   return el('div', { class: 'callout callout-warning compact', role: 'note' }, el('div', { class: 'stack' }, [textStrong('Condições em branco, que ficam fora da comparação'),
@@ -519,7 +542,7 @@ function proposalsTab(ctx, rfq) {
       outdated ? el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan(`Esta proposta foi enviada antes da revisão ${rfq.revision}. As condições respondem à revisão ${proposal.rfq_revision}.`)]) : null,
       keyTerms(rfq.product, proposal.terms),
       el('div', { class: 'proposal-foot' }, [el('span', { class: 'coverage-inline' }, [el('span', { class: 'coverage-bar' }, el('span', { class: 'coverage-fill', style: `width:${Math.round(cov.ratio * 100)}%` })), textSpan(`${cov.filled} de ${cov.total} condições comparáveis informadas`)]),
-        proposal.terms?.valid_until ? el('span', { class: `muted small${daysUntil(proposal.terms.valid_until) < 5 ? ' warn-text' : ''}`, text: `Válida até ${formatDate(proposal.terms.valid_until)}` }) : null]),
+        validityFoot(rfq, proposal)]),
       proposal.note ? el('p', { class: 'proposal-note' }, [icon('message', { size: 14 }), textSpan(proposal.note)]) : null,
       details,
       lazyDocuments(ctx, 'proposal', proposal.id, 'Documentos enviados pela instituição'),

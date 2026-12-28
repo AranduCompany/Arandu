@@ -3,13 +3,14 @@
 // acompanhar. Mais simples que o portal da empresa, de propósito.
 
 import { PRODUCTS, PRODUCT_IDS } from '../../../lib/finance/product-fields.mjs';
-import { greeting, el, icon, formatDate, formatDateTime, relativeDays, daysUntil, productLabel, demandHeadline, fieldValue, PROPOSAL_STATUS, timeAgo, textSpan, textStrong } from '../core.js';
+import { greeting, el, icon, formatDate, formatDateTime, relativeDays, daysUntil, productLabel, demandHeadline, fieldValue, PROPOSAL_STATUS, timeAgo, textSpan, textStrong, todayIso } from '../core.js';
 import { card, pill, tag, button, linkButton, emptyState, errorState, loading, definitionList, toast, confirmDialog, field, catalogControl, formValues, saveIndicator, onSubmit, mutedText } from '../ui.js';
 import { collaboration } from './shared/collaboration.js';
 import { revisionDiff } from './shared/terms.js';
 import { institutionRoundsPanel } from './negotiation-rounds.js';
 import { proposalChanges } from '../../../lib/finance/comparison-context.mjs';
 import { institutionOutcome } from '../../../lib/finance/process-closing.mjs';
+import { ownValidityAdvice, proposalValidity } from '../../../lib/finance/proposal-validity.mjs';
 import { proposalCashflowMissing, proposalCompletionText } from '../../../lib/finance/proposal-cashflow.mjs';
 
 const OPEN = ['open', 'collecting'];
@@ -36,7 +37,7 @@ export function proposalPending(row) {
   const days = row.version && terms.valid_until ? daysUntil(terms.valid_until) : null;
   const validity = !row.version || !live ? null
     : !terms.valid_until ? { tone: 'neutral', text: 'Validade da sua proposta não informada' }
-      : days < 0 ? { tone: 'danger', text: `Validade da sua proposta venceu em ${formatDate(terms.valid_until)}` }
+      : days < 0 ? { tone: 'danger', text: `Validade da sua proposta venceu em ${formatDate(terms.valid_until)}`, lapsed: ownValidityAdvice(row.rfq_status) }
         : days <= 5 ? { tone: 'warning', text: `Sua proposta vale até ${formatDate(terms.valid_until)} (${relativeDays(terms.valid_until)})` }
           : { tone: 'neutral', text: `Sua proposta vale até ${formatDate(terms.valid_until)}` };
   return { missing, validity, expiring: Boolean(validity && validity.tone !== 'neutral') };
@@ -54,7 +55,7 @@ function opportunityRow(ctx, row) {
       el('h2', { class: 'opportunity-title' }, el('a', { class: 'stretched', href: proposalHref(ctx, row), text: row.title })),
       el('p', { class: 'opportunity-meta', text: `${demandHeadline({ product: row.product, demand: row.demand })} · revisão ${row.rfq_revision || 1}${OPEN.includes(row.rfq_status) ? ` · ${row.response_deadline ? `prazo ${formatDate(row.response_deadline)}` : 'sem prazo definido'}` : ''}` }),
       pending.missing.length ? el('p', { class: 'opportunity-pending warn-text small', text: `${pending.missing.length === 1 ? 'Condição obrigatória não informada' : 'Condições obrigatórias não informadas'} na versão enviada: ${pending.missing.join(', ')}` }) : null,
-      pending.validity ? el('p', { class: `opportunity-pending small${pending.validity.tone === 'neutral' ? ' muted' : ' warn-text'}`, text: pending.validity.text }) : null
+      pending.validity ? el('p', { class: `opportunity-pending small${pending.validity.tone === 'neutral' ? ' muted' : ' warn-text'}`, text: `${pending.validity.text}${pending.validity.lapsed && !OPEN.includes(row.rfq_status) ? `. ${pending.validity.lapsed}` : ''}` }) : null
     ]),
     el('div', { class: 'opportunity-side' }, [
       pill(state, { size: 'sm' }),
@@ -146,6 +147,11 @@ export async function providerHome(ctx) {
     const next = rows.filter((row) => OPEN.includes(row.rfq_status) && proposalPending(row).expiring).sort((a, b) => String(a.terms?.valid_until).localeCompare(String(b.terms?.valid_until)))[0];
     hero = { title: `Confira a validade da sua proposta: ${next.title}`, text: `${proposalPending(next).validity.text}. A coleta ainda está aberta: você pode enviar uma nova versão.`,
       action: linkButton('Ver ou revisar proposta', proposalHref(ctx, next), { variant: 'primary', iconName: 'arrowRight' }) };
+  } else if (rows.some((row) => proposalPending(row).validity?.lapsed)) {
+    // Coleta encerrada: nova versão não entra, mas a empresa ainda está escolhendo e só a instituição sabe se mantém as condições.
+    const next = rows.find((row) => proposalPending(row).validity?.lapsed);
+    hero = { title: `Diga se a sua proposta continua valendo: ${next.title}`, text: `${proposalPending(next).validity.text}, e a empresa ainda está avaliando. ${proposalPending(next).validity.lapsed}`,
+      action: linkButton('Abrir a proposta', proposalHref(ctx, next), { variant: 'primary', iconName: 'arrowRight' }) };
   } else {
     hero = { title: rows.length ? (truncated ? 'Nenhuma pendência nesta seleção' : 'Nada pendente agora') : 'Nenhuma oportunidade ainda', text: rows.length ? 'Suas propostas foram enviadas. Você será avisado se a empresa revisar a solicitação ou comentar.' : 'Quando uma empresa convidar a sua instituição, a oportunidade aparece aqui.', action: null };
   }
@@ -281,7 +287,8 @@ export async function providerProposal(ctx) {
   const status = el('div', { class: 'proposal-status', role: 'status' });
   const setStatus = (kind, title, text) => status.replaceChildren(el('div', { class: `callout callout-${kind}` }, [icon(kind === 'success' ? 'checkCircle' : kind === 'warning' ? 'alert' : 'info'), el('div', {}, [textStrong(title), text ? el('p', { text }) : null])]));
   const outcome = open ? null : institutionOutcome(assignment);
-  if (outcome) setStatus('info', outcome.title, outcome.text);
+  const own = proposalPending(assignment).validity, lapsed = own?.lapsed ? `${own.text}. ${own.lapsed}` : null;
+  if (outcome) setStatus(lapsed ? 'warning' : 'info', outcome.title, [outcome.text, lapsed].filter(Boolean).join(' '));
   else if (state.key === 'outdated') {
     setStatus('warning', `A solicitação mudou desde a sua proposta (revisão ${assignment.submitted_rfq_revision} → ${assignment.rfq_revision}).`, 'Confira o que mudou e envie uma nova versão se necessário. A versão anterior continua registrada.');
     const review = el('div', {class:'revision-review', 'aria-live':'polite'});
@@ -303,7 +310,8 @@ export async function providerProposal(ctx) {
       finally { reading = false; }
     };
     loadRevisions();
-  } else if (assignment.version) setStatus('success', `Proposta enviada · versão ${assignment.version}`, `Respondendo à revisão ${assignment.submitted_rfq_revision || assignment.rfq_revision}. Alterações criam uma nova versão; a anterior continua registrada para a empresa.`);
+  } else if (assignment.version && lapsed) setStatus('warning', `Proposta enviada · versão ${assignment.version}, com a validade vencida`, `${lapsed} A versão anterior continua registrada para a empresa.`);
+  else if (assignment.version) setStatus('success', `Proposta enviada · versão ${assignment.version}`, `Respondendo à revisão ${assignment.submitted_rfq_revision || assignment.rfq_revision}. Alterações criam uma nova versão; a anterior continua registrada para a empresa.`);
   else if (days !== null && days < 0) setStatus('warning', 'O prazo de resposta já passou.', 'A empresa ainda não encerrou a coleta, então o envio continua possível, mas a proposta fica registrada como enviada após o prazo.');
   else setStatus('info', 'Rascunho — ainda não enviado.', 'A empresa só vê sua proposta depois que você enviar. O rascunho é salvo automaticamente e é visível apenas para a sua instituição.');
 
@@ -434,13 +442,17 @@ export async function providerProposal(ctx) {
       el('div', { class: 'deflist-row' }, [el('dt', { text: item.label }), el('dd', { text: fieldValue(item, terms[item.key]) })])));
     // Nada disso é obrigatório para enviar; sem isso a proposta chega e fica fora do plano de caixa da empresa, que teria de pedir de novo.
     const gaps = assignment.product === 'credit' ? proposalCashflowMissing(terms) : [];
-    let completing = false;
+    let completing = null;
     const gapNote = gaps.length ? el('div', { class: 'callout callout-info', id: 'proposal-gaps' }, [icon('info'), el('div', { class: 'stack' }, [textSpan(proposalCompletionText(gaps)),
-      el('div', {}, button('Completar agora', { size: 'sm', onClick: (event) => { completing = true; event.currentTarget.closest('dialog').close('cancel'); } }))])]) : null;
+      el('div', {}, button('Completar agora', { size: 'sm', onClick: (event) => { completing = gaps[0].field; event.currentTarget.closest('dialog').close('cancel'); } }))])]) : null;
+    // Data já passada costuma vir da versão anterior: a empresa leria a proposta nova como vencida.
+    const until = proposalValidity(terms, todayIso());
+    const lateNote = until?.expired ? el('div', { class: 'callout callout-warning', id: 'proposal-late' }, [icon('alert'), el('div', { class: 'stack' }, [textSpan(`A validade informada, ${formatDate(until.on)}, já passou. A empresa vai receber esta versão como vencida.`),
+      el('div', {}, button('Corrigir a validade', { size: 'sm', onClick: (event) => { completing = 'valid_until'; event.currentTarget.closest('dialog').close('cancel'); } }))])]) : null;
     const ok = await confirmDialog({ title: assignment.version ? `Enviar a versão ${assignment.version + 1}?` : 'Enviar proposta?', confirmLabel: 'Enviar proposta',
-      description: `A empresa verá estas condições como resposta à revisão ${assignment.rfq_revision || 1} da solicitação.`, body: gapNote ? [gapNote, summary] : summary });
+      description: `A empresa verá estas condições como resposta à revisão ${assignment.rfq_revision || 1} da solicitação.`, body: [lateNote, gapNote, summary].filter(Boolean) });
     if (!ok && completing) {
-      const control = form.elements.namedItem(gaps[0].field);
+      const control = form.elements.namedItem(completing);
       control?.closest('details')?.setAttribute('open', '');
       control?.focus();
     }
