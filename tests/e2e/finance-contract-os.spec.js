@@ -179,6 +179,18 @@ test('Caixa de Trabalho pede só obrigações abertas na janela, lê as sem praz
 });
 
 const many = (n) => Array.from({ length: n }, (_, i) => contract(1000 + i, { title: `Carteira ${String(i).padStart(3, '0')}`, ends_on: day(700) }));
+test('contrato com a data de fim já passada não aparece como vigente, na lista nem aberto', async ({ page }) => {
+  await setup(page, { contracts: [...many(4), contract(2000, { title: 'Linha antiga', ends_on: day(-10) })] });
+  await page.goto('/finance/contracts.html');
+  const row = page.locator('.contract-list > .contract-row').filter({ hasText: 'Linha antiga' });
+  await expect(row).toContainText('Vigência encerrada');
+  await expect(row).toContainText('Atualizar a situação');
+  await expect(row).not.toContainText('Vigente');
+  await expect(page.locator('.contract-list > .contract-row').filter({ hasText: 'Carteira 000' })).toContainText('Vigente');
+  await row.getByRole('button', { name: 'Linha antiga' }).click();
+  await expect(page.locator('.contract-card').filter({ hasText: 'Linha antiga' }).locator('.contract-status')).toContainText('Vigência encerrada');
+});
+
 test('carteira grande: no limite da visão geral lê todas as páginas e conta a carteira inteira', async ({ page }) => {
   const all = [...many(249), PAST];
   const calls = await setup(page, { contracts: all.slice(0, 200), pagedContracts: all });

@@ -50,4 +50,6 @@ assert.deepEqual(counts.items.map((i) => [i.key, i.count]), [['past_notice', 1],
 
 const inst = institutionSummary(rows, ex);
 assert.deepEqual(inst.map((i) => [i.providerId, i.live, i.withExceptions]), [['pA', 5, 4], ['pB', 1, 1]]);
+assert.deepEqual(institutionSummary(rows, ex, '1900-01-01').map((i) => i.ended), [0, 0]);
+assert.deepEqual(institutionSummary([{ id: 'e1', provider_id: 'pC', status: 'active', ends_on: '2026-01-10' }, { id: 'e2', provider_id: 'pC', status: 'active', ends_on: '2026-01-11' }, { id: 'e3', provider_id: 'pC', status: 'expired', ends_on: '2020-01-01' }], new Map([['e1', []], ['e2', []], ['e3', []]]), '2026-01-11').map((i) => [i.live, i.ended]), [[2, 1]], 'no dia do fim ainda vale');
 console.log('contract-portfolio: ok');

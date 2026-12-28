@@ -25,6 +25,7 @@ test('registro novo depois da análise pede para refazer também na lista', () =
   const steps = [plan(['get_financial_costs']), ran(2, 'get_financial_costs')];
   const freshness = { after_cutoff: [], steps: [{ seq: 2, records_after_step: ['payment_recorded'] }] };
   assert.equal(of(base, steps, { freshness }).title, 'Há registro novo para usar');
+  assert.deepEqual([of(base, steps, { freshness }).redo, 'redo' in of(base, steps)], [true, false], 'a Central junta as que só precisam ser refeitas');
   const late = of(base, steps, { freshness: { ...freshness, after_cutoff: ['payment_recorded'] } });
   assert.match(late.text, /depois de 24\/12\/2026/);
 });

@@ -3,7 +3,7 @@
 // quais termos valem e quem responde. Lacunas são fatos que impedem uma decisão
 // específica (não uma nota de qualidade) e vêm com a ação autorizada, quando há.
 import { linkAttrs } from '../../../../lib/finance/record-links.mjs';
-import { el, icon, formatDate, CONTRACT_STATUS, renewalStage, textSpan, todayIso } from '../../core.js';
+import { el, icon, formatDate, CONTRACT_STATUS, contractState, renewalStage, textSpan, todayIso } from '../../core.js';
 import { tag, button, mutedText } from '../../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../../lib/finance/contract-terms.mjs';
 import { renewalButton, successorButton } from './renewal.js';
@@ -43,7 +43,7 @@ export function contractSummary(detail, { members = [] } = {}) {
   return {
     serverSignals: Boolean(serverGaps), observedOn: detail.information_quality?.observed_on || null,
     product: CONTRACT_CATEGORIES[c.product] || 'Produto financeiro',
-    status: CONTRACT_STATUS[c.status] || null,
+    status: contractState(c) || null, registered: CONTRACT_STATUS[c.status]?.label || null,
     origin: detail.source_rfq ? { kind: 'sourcing', rfq: detail.source_rfq } : { kind: c.origin === 'imported' ? 'imported' : 'manual' },
     period: [isoDay(c.starts_on), isoDay(c.ends_on)],
     deadline,
@@ -92,7 +92,7 @@ export function contractSummaryCard(ctx, detail, { onStructureTerms = null, onAm
     : mutedText('Nenhuma lacuna nos campos que este resumo confere.');
   return el('section', { class: 'cc-section contract-summary', 'aria-labelledby': `summary-${c.id}` }, [
     el('div', { class: 'cc-head' }, [el('h3', { id: `summary-${c.id}`, text: 'Resumo do contrato' }), s.status ? tag(s.status.label, s.status.tone || 'neutral') : null]),
-    s.endPassed ? el('p', { class: 'callout callout-warning compact', role: 'note', text: `O fim da vigência (${formatDate(s.period[1])}) já passou e o contrato continua registrado como ${s.status?.label?.toLowerCase() || 'vigente'}. Confira a situação real antes de agir.` }) : null,
+    s.endPassed ? el('p', { class: 'callout callout-warning compact', role: 'note', text: `O fim da vigência (${formatDate(s.period[1])}) já passou e o contrato continua registrado como ${s.registered?.toLowerCase() || 'vigente'}. Confira a situação real antes de agir.` }) : null,
     c.endings_unread && ['active', 'renewing'].includes(c.status) ? unreadNote(ENDING_UNREAD, 'endings-unread') : null,
     s.replaced && !s.serverSignals ? el('p', { class: 'callout callout-info compact', role: 'note', text: s.replaced.text }) : null,
     s.deadlinePassed && !s.debtClosed && !s.replaced ? el('p', { class: 'callout callout-warning compact', role: 'note', text: `O prazo para avisar a não renovação passou em ${formatDate(s.deadline)}. Confira o contrato antes de agir.` }) : null,

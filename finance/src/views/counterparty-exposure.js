@@ -1,6 +1,6 @@
 // Dívida por instituição (ARA-51): concentração, o que vence em 12 meses e os outros vínculos com cada contraparte.
 // Só desenha GET counterparties. A ordem é a do saldo dentro de cada moeda; não há nota nem comparação entre instituições.
-import { el, formatDate, moneyIn, plural, textSpan } from '../core.js';
+import { el, formatDate, moneyIn, openContracts, plural, textSpan } from '../core.js';
 import { card, errorState, linkButton, loading, mutedText } from '../ui.js';
 import { economicEntitySelect } from './entities.js';
 import { recordLink } from './context-panel.js';
@@ -16,8 +16,7 @@ const cell = (label, value, note = null) => el('span', { class: 'cpx-cell' }, [e
 /** O que mais existe com a instituição, em uma linha. Fonte não lida é dita; zero só aparece quando foi lido. */
 export function relationText(relation, read, entity = null) {
   if (!relation) return '';
-  const parts = [];
-  if (relation.contracts?.live) parts.push(plural(relation.contracts.live, 'contrato vigente', 'contratos vigentes'));
+  const parts = openContracts(relation.contracts ?? {});
   for (const g of relation.guarantees ?? []) parts.push(g.committed === null ? plural(g.count, 'garantia sem valor', 'garantias sem valor') : `${moneyIn(g.committed, g.currency)} em ${g.count === 1 ? 'garantia' : 'garantias'}`);
   // Covenant do nível do grupo, de uma unidade ou da empresa da unidade aparece na entidade em foco, e a linha diz de onde ele é.
   const origins = entity ? [[relation.covenants?.group_level, 'do nível do grupo'], [relation.covenants?.unit_level, 'das unidades'], [relation.covenants?.company_level, 'da empresa desta unidade']].filter(([count]) => count) : [];

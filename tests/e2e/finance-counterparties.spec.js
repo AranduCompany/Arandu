@@ -12,13 +12,13 @@ const RAW = /[0-9a-f]{8}-[0-9a-f]{4}-|\d{4}-\d{2}-\d{2}|undefined|null|NaN/;
 const TODAY = '2026-12-23';
 const PROVIDERS = [[ATLAS, 'Atlas Bank'], [BOREAL, 'Banco Boreal'], [NOVO, 'Cedro Crédito']].map(([key, name]) => ({ id: key, name, kind: 'bank', status: 'active' }));
 
-function board({ entity = null, read = true, pontal = '2027-01-15', stale = false } = {}) {
+function board({ entity = null, read = true, pontal = '2027-01-15', stale = false, ended = [] } = {}) {
   const exposure = (facility_id, name, outstanding, legal_entity_id, more = {}) => ({ facility_id, name, legal_entity_id, status: 'active', currency: 'BRL', indexer: 'cdi', contract_id: null, balance: outstanding && { outstanding, as_of: TODAY }, ...more });
   const exposures = [exposure(GIRO, 'Capital de giro', '7000000.00', MATRIZ, { contract_id: id(40) }), exposure(PONTE, 'Ponte IPCA', '3000000.00', FILIAL), exposure(LINHA, 'Linha sem extrato', null, MATRIZ)].filter((row) => !entity || row.legal_entity_id === entity);
   const registry = new Map([[GIRO, { provider_id: ATLAS, provider: 'Atlas Bank', maturity_on: '2029-01-10' }], [PONTE, { provider_id: BOREAL, provider: 'Banco Boreal', maturity_on: pontal }], [LINHA, { provider_id: ATLAS, provider: 'Atlas Bank', maturity_on: null }]]);
   const structure = buildDebtStructure({ asOf: TODAY, exposures, registry, group: !entity, entryLimit: 5000, institutionLimit: 5000,
     scheduleItems: [stale ? { facility_id: GIRO, status: 'unavailable', reasons: ['payments_since_balance_unknown'] } : { facility_id: GIRO, status: 'available', cashflows: [{ due_on: '2027-02-10', principal: 2000000 }, { due_on: '2029-01-10', principal: 5000000 }] }] });
-  return counterpartyBoard({ today: TODAY, structure, contracts: read ? [{ id: id(40), provider_id: ATLAS, status: 'active', ends_on: '2029-01-10' }] : null,
+  return counterpartyBoard({ today: TODAY, structure, contracts: read ? [{ id: id(40), provider_id: ATLAS, status: 'active', ends_on: '2029-01-10' }, ...ended] : null,
     guarantees: [{ id: id(41), facility_id: GIRO, currency: 'BRL', committed_amount: '2400000.00' }], covenants: [] });
 }
 
@@ -75,6 +75,16 @@ test('entidade: a leitura leva o recorte e a participação é refeita dentro de
   // O plano de caixa é de uma empresa: o caminho para ele aparece com a entidade escolhida.
   await expect(card.getByRole('link', { name: 'Ver o caixa sem Banco Boreal' })).toHaveAttribute('href', new RegExp(`economic-impact\\.html\\?entidade=${FILIAL}&cenario=liquidity&perda=${BOREAL}$`));
   expect(calls.filter((c) => c.path === 'counterparties').map((c) => c.entity)).toEqual([null, FILIAL]);
+});
+
+test('contrato cuja vigência terminou não é contado como vigente na linha da instituição', async ({ page }) => {
+  await setup(page);
+  await page.route('**/api/finance/counterparties**', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, ...board({ ended: [{ id: id(47), provider_id: ATLAS, status: 'active', ends_on: '2026-03-20' }, { id: id(48), provider_id: BOREAL, status: 'renewing', ends_on: '2026-03-20' }] }) }) }));
+  await page.goto('/finance/providers.html');
+  const rows = page.locator('#counterparty-exposure').getByTestId('counterparty');
+  await expect(rows.first()).toContainText('1 contrato vigente · 1 contrato com a vigência encerrada');
+  await expect(rows.last()).toContainText('1 contrato com a vigência encerrada');
+  await expect(rows.last()).not.toContainText('contrato vigente');
 });
 
 test('covenants da instituição dizem quantos são do nível do grupo e das unidades da empresa escolhida', async ({ page }) => {

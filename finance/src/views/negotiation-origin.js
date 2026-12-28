@@ -4,7 +4,7 @@
 // fin_start_contract_rfq); nada é inferido por título ou instituição. Etapa sem
 // registro aparece ausente, nunca concluída.
 import { linkAttrs } from '../../../lib/finance/record-links.mjs';
-import { el, icon, formatDate, plural, productLabel, CONTRACT_STATUS, RFQ_STATUS, textStrong } from '../core.js';
+import { el, icon, formatDate, plural, productLabel, contractState, RFQ_STATUS, textStrong } from '../core.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { mutedText, button, toastError } from '../ui.js';
 import { readOrigin, contractCloseout } from './shared/current-operation.js';
@@ -89,7 +89,7 @@ export function negotiationOrigin(ctx, rfq, { decision = null, contract = null, 
     const contractHref = ctx.href(`/finance/contracts.html?abrir=contrato#contract-${originId}`);
     const facts = origin ? [
       ['Instituição', origin.provider_name || 'Não informada'], ['Condição', CONTRACT_CATEGORIES[origin.product] || productLabel(origin.product) || 'Não informada'],
-      ['Estado do contrato', CONTRACT_STATUS[origin.status]?.label || 'Não informado'], ['Vigência', `${formatDate(origin.starts_on)} → ${origin.ends_on ? formatDate(origin.ends_on) : 'término não informado'}`],
+      ['Estado do contrato', contractState(origin)?.label || 'Não informado'], ['Vigência', `${formatDate(origin.starts_on)} → ${origin.ends_on ? formatDate(origin.ends_on) : 'término não informado'}`],
       ['Aviso prévio registrado', origin.renewal_notice_days === null || origin.renewal_notice_days === undefined ? 'Não informado' : `${origin.renewal_notice_days} dias (confira no documento)`],
       ['Termos atuais', origin.current_version ? `Versão ${origin.current_version} registrada` : 'Termos não estruturados'],
       ['Versão de referência da renegociação', process?.origin ? (process.origin.version_recorded ? `Versão ${process.origin.contract_version} (vigente quando a renegociação começou)` : (origin.current_version ? 'Não registrada (renegociação anterior ao registro de versão)' : 'Sem versão: os termos do contrato não estão estruturados')) : continuityError ? 'Não pôde ser lida agora' : 'Não informado'],
@@ -109,7 +109,7 @@ export function negotiationOrigin(ctx, rfq, { decision = null, contract = null, 
     slot.replaceChildren(
       el('div', { class: 'card-head' }, [el('div', { class: 'card-head-text' }, [
         el('h2', { class: 'card-title', id: 'negotiation-origin-title', text: 'Renegociação de contrato existente' }),
-        el('p', { class: 'card-subtitle', text: origin ? [origin.title, origin.provider_name, CONTRACT_STATUS[origin.status]?.label, origin.ends_on ? `vigência até ${formatDate(origin.ends_on)}` : 'término não informado'].filter(Boolean).join(' · ')
+        el('p', { class: 'card-subtitle', text: origin ? [origin.title, origin.provider_name, contractState(origin)?.label, origin.ends_on ? `vigência até ${formatDate(origin.ends_on)}` : 'término não informado'].filter(Boolean).join(' · ')
           : 'O contrato de origem está registrado, mas fora dos contratos carregados nesta tela. Abra o contrato para ver condições e versões.' })]),
         el('nav', { class: 'row-actions', 'aria-label': 'Contexto da renegociação' }, [
           el('a', { class: 'btn btn-secondary btn-sm', href: contractHref }, [icon('briefcase', { size: 14 }), el('span', { class: 'btn-label', text: 'Contrato de origem' })]),

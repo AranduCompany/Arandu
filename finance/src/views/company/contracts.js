@@ -3,7 +3,7 @@
 // Extraído de company.js (v7.0): uma capability por módulo e rota.
 
 import { linkAttrs } from '../../../../lib/finance/record-links.mjs';
-import { el, icon, formatDate, relativeDays, daysUntil, plural, productLabel, CONTRACT_STATUS, todayIso, renewalStage, textSpan } from '../../core.js';
+import { el, icon, formatDate, relativeDays, daysUntil, plural, productLabel, contractState, openContracts, todayIso, renewalStage, textSpan } from '../../core.js';
 import { disclosureHead, pill, tag, button, emptyState, toast, confirmDialog, mutedText, toastError, errorState } from '../../ui.js';
 import { memberName } from '../shared/people.js';
 import { filterToolbar, revealActiveChip } from '../shared/filters.js';
@@ -61,7 +61,7 @@ function contractNextAction(contract) {
   if (!['active', 'renewing'].includes(contract.status)) return { tone: 'neutral', icon: 'clock', short: 'Mantido para histórico', text: 'Contrato encerrado. Mantido para histórico.' };
   if (debtClosed(contract)) return { tone: 'warning', icon: 'alert', short: 'A dívida já foi encerrada', text: `${debtClosedText(contract.debt_closed)} Se não há mais nada nele, encerre-o.`, cta: true };
   const swap = replacedStep(contract, todayIso());
-  if (swap) return { tone: swap.tone, icon: swap.tone === 'info' ? 'info' : 'alert', short: swap.kind === 'notice' ? `Avisar até ${formatDate(swap.deadline)}` : swap.label, text: swap.text };
+  if (swap) return { tone: swap.tone, icon: swap.tone === 'info' ? 'info' : 'alert', short: swap.kind === 'notice' ? `Avisar até ${formatDate(swap.deadline)}` : swap.kind === 'expired' ? 'Encerrar depois da quitação' : swap.label, text: swap.text };
   const stage = renewalStage(contract);
   if (contract.ends_on && !stage.noticeKnown && stage.stage !== 'expired') return { tone: 'warning', icon: 'alert', short: 'Completar o aviso prévio', text: `Aviso prévio não registrado: a data-limite para avisar a não renovação é desconhecida. Confira o documento e registre um aditivo. Vencimento em ${formatDate(contract.ends_on)}.`, cta: stage.stage === 'window' };
   if (contract.status === 'renewing' && stage.stage !== 'past_notice') return { tone: 'info', icon: 'repeat', short: `Comparar propostas até ${formatDate(stage.deadline)}`, text: `Nova concorrência em andamento. Compare as propostas antes do aviso prévio (${formatDate(stage.deadline)}).` };
@@ -134,14 +134,14 @@ export async function contracts(ctx) {
   const row = (contract) => {
     const next = contractNextAction(contract);
     const kind = CONTRACT_CATEGORIES[contract.product] || productLabel(contract.product);
-    const missing = contractExceptions(contract, todayIso()).filter((key) => !['window', 'past_notice', 'debt_closed', 'replaced', ...shared].includes(key));
+    const missing = contractExceptions(contract, todayIso()).filter((key) => !['window', 'past_notice', 'debt_closed', 'replaced', 'expired', ...shared].includes(key));
     const node = el('article', { class: 'contract-row', id: `contract-${contract.id}`, tabindex: '-1', dataset: { entity: 'contract', id: contract.id } }, [
       el('div', { class: 'contract-row-main' }, [
         el('h2', { class: 'contract-row-title' }, el('button', { type: 'button', class: 'contract-row-open', 'aria-expanded': 'false', onclick: () => swap(node, card(contract)) }, [icon('chevronRight', { size: 14 }), textSpan(contract.title || `${contract.provider_name || 'Instituição'}, ${kind.toLocaleLowerCase('pt-BR')}`)])),
         el('p', { class: 'contract-row-meta', text: [contract.title ? contract.provider_name || 'Instituição' : null, kind, entities.rows.length ? entityName(entities, contract.legal_entity_id) : null].filter(Boolean).join(' · ') })]),
       el('p', { class: 'contract-row-when' }, [el('span', { class: 'contract-row-date', text: contract.ends_on ? formatDate(contract.ends_on) : 'Sem vencimento' }), contractDays(contract)]),
       el('p', { class: `contract-row-next tone-${next.tone}` }, [icon(next.icon, { size: 14 }), el('span', { class: 'contract-row-text' }, [textSpan(next.short), missing.length ? el('span', { class: 'muted small', text: missing.length === 1 ? CONTRACT_EXCEPTIONS[missing[0]].label : `${missing.length} pendências no registro` }) : null])]),
-      el('div', { class: 'contract-row-actions' }, [pill(CONTRACT_STATUS[contract.status]), ['warning', 'danger', 'info'].includes(next.tone) ? contractStepButton(ctx, contract, { short: true }) : null])
+      el('div', { class: 'contract-row-actions' }, [pill(contractState(contract)), ['warning', 'danger', 'info'].includes(next.tone) ? contractStepButton(ctx, contract, { short: true }) : null])
     ]);
     return node;
   };
@@ -160,11 +160,11 @@ export async function contracts(ctx) {
           el('h2', { class: 'contract-title', text: contract.provider_name || 'Instituição' }),
           entities.rows.length ? el('p', { class: 'contract-entity', 'aria-label': `Entidade: ${entityName(entities, contract.legal_entity_id)}` }, contractEntityControl(ctx, entities, contract)) : null
         ]),
-        el('div', { class: 'contract-status' }, [pill(CONTRACT_STATUS[contract.status]), contractDays(contract),
+        el('div', { class: 'contract-status' }, [pill(contractState(contract)), contractDays(contract),
           listed ? button('Recolher', { size: 'sm', variant: 'ghost', iconName: 'chevronUp', attrs: { 'aria-expanded': 'true', 'aria-label': `Recolher ${contract.title || contract.provider_name || 'contrato'}` }, onClick: () => swap(node, row(contract)) }) : null])
       ]),
       ['active', 'renewing'].includes(contract.status) ? lifecycleBar(contract) : null,
-      ctx.mode === 'demo' ? null : (() => { const list = contractExceptions(contract, todayIso()); return list.length ? el('ul', { class: 'tag-list contract-exceptions', 'aria-label': 'Pendências do registro' }, list.map((k) => el('li', { title: CONTRACT_EXCEPTIONS[k].hint }, tag(CONTRACT_EXCEPTIONS[k].label, ['past_notice', 'expired'].includes(k) ? 'danger' : ['window'].includes(k) ? 'warning' : 'neutral')))) : null; })(),
+      ctx.mode === 'demo' ? null : (() => { const list = contractExceptions(contract, todayIso()).filter((key) => key !== 'expired'); return list.length ? el('ul', { class: 'tag-list contract-exceptions', 'aria-label': 'Pendências do registro' }, list.map((k) => el('li', { title: CONTRACT_EXCEPTIONS[k].hint }, tag(CONTRACT_EXCEPTIONS[k].label, ['past_notice', 'expired'].includes(k) ? 'danger' : ['window'].includes(k) ? 'warning' : 'neutral')))) : null; })(),
       el('div', { class: `next-action-box tone-${next.tone}` }, [icon(next.icon, { size: 16 }), el('span', { class: 'next-action-label', text: 'Próxima ação' }), el('span', { class: 'next-action-text', text: next.text }), restart]),
       el('dl', { class: 'deflist deflist-3' }, [
         ['Vigência', `${formatDate(contract.starts_on)} → ${formatDate(contract.ends_on)}`], ['Prazo do aviso prévio', `${contract.renewal_notice_days} dias antes do fim · ${formatDate(contract.review_from)}`],
@@ -272,12 +272,12 @@ function portfolioControlTower(ctx, ordered, { card, focusId, entities = null, c
       return chip;
     }));
     // Instituições do recorte (sem o filtro de instituição): leva à carteira dela e ao relacionamento.
-    const inst = institutionSummary(filterContracts(ordered, { ...filters, provider_id: '', excecao: '' }, exceptions), exceptions).slice(0, 8);
+    const inst = institutionSummary(filterContracts(ordered, { ...filters, provider_id: '', excecao: '' }, exceptions), exceptions, todayIso()).slice(0, 8);
     summary.replaceChildren(el('h2', { class: 'card-title', id: 'carteira-inst', text: 'Por instituição' }),
       inst.length ? el('ul', { class: 'mini-list', role: 'list' }, inst.map((r) => el('li', { class: `mini-row${filters.provider_id === r.providerId ? ' selected' : ''}`, dataset: { provider: r.providerId } }, [
         el('div', { class: 'mini-main' }, [
           el('button', { type: 'button', class: 'link-button mini-title', 'aria-pressed': String(filters.provider_id === r.providerId), onclick: () => { filters.provider_id = filters.provider_id === r.providerId ? '' : r.providerId; controls.provider_id.value = filters.provider_id; draw(); } }, r.name),
-          el('span', { class: 'mini-meta', text: `${plural(r.live, 'contrato vigente', 'contratos vigentes')}${r.withExceptions ? ` · ${r.withExceptions} com pendência` : ''} · ${r.products.map((k) => CONTRACT_CATEGORIES[k] || productLabel(k)).join(', ')}` })]),
+          el('span', { class: 'mini-meta', text: `${openContracts(r).join(' · ') || 'Nenhum contrato vigente'}${r.withExceptions ? ` · ${r.withExceptions} com pendência` : ''} · ${r.products.map((k) => CONTRACT_CATEGORIES[k] || productLabel(k)).join(', ')}` })]),
         el('a', { class: 'btn btn-ghost btn-sm', ...linkAttrs(ctx, `/finance/providers.html?provider_id=${encodeURIComponent(r.providerId)}`), text: 'Relacionamento', 'aria-label': `Relacionamento com ${r.name}` })
       ]))) : mutedText('Nenhuma instituição no recorte.'));
     const visible = filterContracts(ordered, filters, exceptions);

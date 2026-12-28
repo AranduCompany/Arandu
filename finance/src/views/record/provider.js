@@ -1,6 +1,6 @@
 // Instituição no painel: o que está em aberto com ela, as operações e os contratos. O relacionamento completo (contatos,
 // questões, avaliações, agenda) abre por cima. Sem nota, sem posição e sem comparação entre instituições.
-import { dueText, el, formatDate, PROVIDER_KINDS, productLabel, CONTRACT_STATUS } from '../../core.js';
+import { dueText, el, formatDate, PROVIDER_KINDS, productLabel, contractState } from '../../core.js';
 import { button, linkButton, mutedText, tag } from '../../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../../lib/finance/contract-terms.mjs';
 import { definitionList, recordLink, recordRows } from '../context-panel.js';
@@ -31,7 +31,7 @@ export async function readRecord(ctx, { id }, panel) {
       { title: 'Operações', testid: 'record-operations', body: facilities.length ? [recordRows(facilities.slice(0, SHOWN).map((o) => { const balance = latest.get(o.id); const value = balance?.outstanding_amount; return [recordLink(ctx, 'operacao', o.id, o.name),
         value === null || value === undefined ? 'Sem saldo' : amount(value, o.currency), [value === null || value === undefined ? null : `Saldo em ${formatDate(balance.as_of)}`, o.maturity_on ? dueText(o.maturity_on) : null].filter(Boolean).join(' · ') || null]; })), rest(facilities, 'operações')]
         : mutedText('Nenhuma operação da carteira com esta instituição.') },
-      { title: 'Contratos', testid: 'record-contracts', body: contracts.length ? [recordRows(contracts.slice(0, SHOWN).map((c) => { const state = CONTRACT_STATUS[c.status]; return [recordLink(ctx, 'contrato', c.id, c.title || CONTRACT_CATEGORIES[c.product] || productLabel(c.product)), state ? tag(state.label, state.tone) : null, c.ends_on ? `Até ${formatDate(c.ends_on)}` : 'Fim de vigência não informado']; })), rest(contracts, 'contratos')]
+      { title: 'Contratos', testid: 'record-contracts', body: contracts.length ? [recordRows(contracts.slice(0, SHOWN).map((c) => { const state = contractState(c); return [recordLink(ctx, 'contrato', c.id, c.title || CONTRACT_CATEGORIES[c.product] || productLabel(c.product)), state ? tag(state.label, state.tone) : null, c.ends_on ? `Até ${formatDate(c.ends_on)}` : 'Fim de vigência não informado']; })), rest(contracts, 'contratos')]
         : mutedText('Nenhum contrato registrado com esta instituição.') },
       { title: 'Registro', body: definitionList([['Produtos', s.products.join(', ') || 'Não informados'], ['Contato principal', s.contact ?? 'Não registrado'], provider.website ? ['Site', provider.website.replace(/^https?:\/\//, '')] : null]) }
     ],
