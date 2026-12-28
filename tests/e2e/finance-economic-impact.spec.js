@@ -727,6 +727,36 @@ test('Juros leva o choque ao covenant: alternativa, cláusula e fórmula já pre
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
 });
 
+const fxAnswer=(gaps=[])=>({kind:'fx',as_of:'2026-06-30',status:'calculated',reason:null,coverage:'complete',coverage_gaps:gaps,blocks:[{type:'table',title:'Tradução cambial por cenário (US$ → R$)',basis:'simulated',
+  columns:[{key:'scenario',label:'Cenário'},{key:'balance',label:'Saldo em R$',align:'end'}],rows:[{scenario:'Dólar a 6,20',balance:'R$ 2.790.000,00'}]}],sources:[]});
+test('Câmbio leva o cenário de dólar ao covenant que lê a dívida; cláusula de juros, taxa não lida e covenant de unidade são explicados',async({page},info)=>{
+  let gaps=[],factors={...clauseFactors(leverage,coverage),usd:1};
+  const calls=await factorSetup(page,{answer:body=>body.scenario?combinedAnswer:fxAnswer(gaps)});
+  await page.route('**/api/finance/economic-scenarios?**',route=>route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,as_of:'2026-06-30',factors})}));
+  const step=page.getByTestId('fx-covenant-step'),form=kind=>page.getByRole('form',{name:`Cenário: ${kind}`}),control=name=>form('Cenário combinado').locator(`[name="${name}"]`);
+  const run=async()=>{await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=fx`);const fx=form('Câmbio (dólar)');await fx.locator('[name="rows.0.label"]').fill('Dólar a 6,20');await fx.locator('[name="rows.0.rate"]').fill('6,20');await fx.getByRole('button',{name:'Calcular cenário'}).click();};
+  await run();
+  await expect(step).toContainText('O dólar muda a dívida lida por “Alavancagem máxima”. O índice ainda não foi calculado: falta informar o EBITDA e a dívida.');
+  if(process.env.SHOTS){await step.scrollIntoViewIfNeeded();await page.screenshot({path:`${process.env.SHOTS}/dolar-covenant-${info.project.name}.png`});}
+  await step.getByRole('button',{name:'Levar “Dólar a 6,20” ao covenant'}).click();
+  await expect(page.getByTestId('scenario-brought')).toContainText('O cenário de câmbio veio preenchido. Complete o covenant abaixo e calcule.');
+  for(const [name,value] of [['alternatives.0.label','Dólar a 6,20'],['alternatives.0.rate','6,20'],['covenant.covenant_title','Alavancagem máxima'],['covenant.form','denominator_over_ebitda']])await expect(control(name)).toHaveValue(value);
+  await expect(control('covenant.ebitda_brl')).toBeFocused();
+  await control('covenant.ebitda_brl').fill('10.000.000,00');await control('covenant.denominator_brl').fill('25.000.000,00');
+  await form('Cenário combinado').getByRole('button',{name:'Calcular cenário'}).click();
+  await expect(page.getByTestId('scenario-result')).toContainText('O que muda em cada cenário');
+  expect(calls.at(-1).body.scenario).toEqual({alternatives:[{label:'Dólar a 6,20',rate:'6,20'}],covenant:{covenant_title:'Alavancagem máxima',form:'denominator_over_ebitda',ebitda_brl:'10.000.000,00',denominator_brl:'25.000.000,00'}});
+  // Sem a taxa oficial, o índice não teria a variação da dívida: a tela diz antes de pedir os valores.
+  gaps=['taxa oficial do dólar não lida para esta data de corte: sem variação contra a base'];await run();
+  await expect(step).toContainText('a taxa oficial desta data de corte não foi lida');await expect(step.getByRole('button')).toHaveCount(0);
+  gaps=[];factors={...clauseFactors(coverage),usd:1};await run();
+  await expect(step).toContainText('“Cobertura de juros”: a cláusula lê a despesa financeira');await expect(step.getByRole('button')).toHaveCount(0);
+  factors={...clauseFactors(),usd:1,unit_clauses:[{id:'00000000-0000-4000-8000-0000000000c9',title:'Dívida da filial',entity_id:ENT,unit:'Campinas'}]};await run();
+  await expect(step.getByRole('link',{name:'Dívida da filial (Campinas)'})).toHaveAttribute('href',/clausula=00000000-0000-4000-8000-0000000000c9/);
+  factors={...clauseFactors(),usd:1};await run();await expect(step.getByRole('link',{name:'Registrar covenant'})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
+});
+
 // A dívida da cláusula já está na carteira: o cenário a oferece com o alcance da cláusula, e só a leva quando a pessoa pede (ARA-51).
 async function registeredDebt(page,{currency='BRL',total='41300000.00'}={}){
   const asked=[];

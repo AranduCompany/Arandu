@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { covenantShockStep, shockLabel } from '../../../lib/finance/covenant-shock-step.mjs';
+import { covenantFxStep, covenantShockStep, shockLabel } from '../../../lib/finance/covenant-shock-step.mjs';
 import { combinedCalls } from '../../../lib/finance/economic-combined-scenario.mjs';
 
 // Do resultado de Juros ao covenant: só oferece a conta quando o CDI pode mudar o índice da cláusula registrada.
@@ -35,4 +35,23 @@ test('vários choques: até três por vez, sem repetir, e o nome serve para o ce
   const plan = combinedCalls({ alternatives: step.shocks.map((shock) => ({ label: shockLabel(shock), shock_pp: shock })) });
   assert.equal(plan.errors, undefined, JSON.stringify(plan.errors));
   assert.deepEqual(plan.labels, ['Base', 'CDI -1 p.p.', 'CDI +1,5 p.p.', 'CDI +2 p.p.']);
+});
+
+test('dólar: a cláusula que lê a dívida recebe os cenários; a de juros e a falta da taxa oficial são explicadas', () => {
+  const rate = { label: 'Dólar a 6,20', rate: '6,20' }, shock = { label: 'Alta', shock_pct: '10' };
+  const step = covenantFxStep(registered(COVER, DEBT), [rate]);
+  assert.deepEqual([step.kind, step.dollars, step.title, step.label], ['bring', [rate], 'Alavancagem', 'Levar “Dólar a 6,20” ao covenant']);
+  assert.match(step.text, /dívida lida por “Alavancagem”\. O índice ainda não foi calculado/);
+  const interest = covenantFxStep(registered(COVER), [rate]);
+  assert.equal(interest.kind, 'none'); assert.match(interest.text, /lê a despesa financeira.*ainda não calcula os juros em dólar/);
+  // Sem a taxa oficial o cenário combinado também não teria a variação: melhor dizer antes de pedir EBITDA e dívida.
+  const unread = covenantFxStep(registered(DEBT), [rate], { baseRead: false });
+  assert.equal(unread.kind, 'none'); assert.match(unread.text, /taxa oficial desta data de corte não foi lida/);
+  assert.deepEqual([covenantFxStep({ covenants: [], clauses: [] }, [rate]).kind, covenantFxStep({ covenants: [], unit_clauses: [{ id: 'x' }] }, [rate]).kind], ['register', 'elsewhere']);
+  for (const factors of [null, {}, { covenants: null }, registered({ ...DEBT, factor: null })]) assert.deepEqual([covenantFxStep(factors, [rate]).kind, covenantFxStep(factors, [rate]).title], ['bring', null]);
+  assert.equal(covenantFxStep(registered(DEBT), [{ label: 'Igual', shock_pct: '0' }]), null);
+  const many = covenantFxStep(registered(DEBT), [rate, shock, { label: 'Zero', shock_pct: '0,0' }, { label: 'Queda', shock_pct: '-10' }, { label: 'Pico', rate: '7' }]);
+  assert.deepEqual([many.dollars.map((row) => row.label), many.label], [['Dólar a 6,20', 'Alta', 'Queda'], 'Levar 3 cenários ao covenant']);
+  assert.match(many.text, /Cabem 3 cenários por vez: “Pico” fica de fora/);
+  assert.equal(combinedCalls({ alternatives: many.dollars }).errors, undefined);
 });

@@ -213,7 +213,8 @@ export function tabs(items, { label, initial = null, onChange = null } = {}) {
       };
       build();
     }
-    if (push && location.hash !== `#${item.id}`) history.replaceState(null, '', `${location.pathname}${location.search}#${item.id}`);
+    // Sem `push` o endereço fica como está, a não ser que aponte para outra aba deste conjunto: a releitura voltaria para ela.
+    if ((push || items.some((entry) => `#${entry.id}` === location.hash)) && location.hash !== `#${item.id}`) history.replaceState(null, '', `${location.pathname}${location.search}#${item.id}`);
     onChange?.(item.id);
   };
   for (const item of items) {
