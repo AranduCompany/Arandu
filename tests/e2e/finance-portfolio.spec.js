@@ -572,7 +572,7 @@ test('instituição: deep link reúne contratos, limites, processos e pendência
   await expect(dialog).toContainText('Saldo e utilização não registrados');
   await expect(dialog.getByRole('link', { name: 'Contrato de crédito' })).toHaveAttribute('href', `/finance/contracts.html?abrir=contrato#contract-${CONTRACT}`);
   // Contrato sem título é nomeado pela categoria e vencimento, não por um rótulo genérico igual para todos.
-  await expect(dialog.getByRole('link', { name: /^Crédito.* · vence 09 de jan de 2027$/ })).toBeVisible();
+  await expect(dialog.getByRole('link', { name: /^Crédito.* · até 09 de jan de 2027$/ })).toBeVisible();
   await expect(dialog.getByRole('link', { name: 'Contrato registrado' })).toHaveCount(0);
   await expect(dialog.getByRole('link', { name: 'Limite sem saldo' })).toHaveAttribute('href', `/finance/portfolio.html#facility-${FACILITY}`);
   await expect(dialog.getByRole('link', { name: 'Renegociação de crédito' })).toHaveAttribute('href', /finance\/rfq.html\?id=/);

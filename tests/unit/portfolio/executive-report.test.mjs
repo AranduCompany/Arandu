@@ -255,6 +255,14 @@ test('decisões: a proposta em aprovação conta, com o valor enviado; pedido a 
   assert.deepEqual(approvals.rows.map((row) => [row.what, row.provider, row.state, row.since]), [['Capital de giro', 'Banco Alfa', 'Etapa 2 de 2', '20/05/2026'], ['Linha antiga', 'Não informada', 'Precisa de novo pedido', '20/05/2026']]);
   assert.match(approvals.rows[0].amount, money('R$ 12.000.000,00'));
   assert.equal(approvals.rows[1].amount, 'Sem valor');
+  // Validade vencida muda o tom do ponto de atenção e aparece na linha: quem lê o relatório também decide.
+  const lapsed = { validity: 'A validade da proposta venceu em 25/05/2026.', validity_expired: true };
+  const told = (items) => { const out = buildExecutiveReport({ ...empty, approvals: { items, above: [] } }); return [out.attention.filter((row) => /aprovação/.test(row.text)).map((row) => [row.level ?? row.tone, row.text]), section(out, 'decisoes').tables[0].rows[0].state]; };
+  const [[[tone, text]], state] = told([pending(lapsed)]);
+  assert.deepEqual([tone, state], ['warning', 'Etapa 2 de 2 · A validade da proposta venceu em 25/05/2026']);
+  assert.match(text, /^Espera aprovação: Capital de giro.* A validade da proposta venceu em 25\/05\/2026\.$/);
+  assert.match(told([pending(lapsed), pending({ title: 'Outra' })])[0][0][1], /^2 propostas esperam aprovação: .*\. Uma já passou da validade\.$/);
+  assert.equal(told([pending()])[0][0][0], 'info');
   assert.equal(missions.rows.length, 1);
   assert.equal(report.headline.find((row) => row.section === 'decisoes').value, '2');
   const notes = report.attention.filter((row) => row.section === 'decisoes').map((row) => row.text);

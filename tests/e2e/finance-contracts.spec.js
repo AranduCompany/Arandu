@@ -379,7 +379,7 @@ test('responsável do contrato e tarefa de contrato com contexto: qual contrato 
   await page.goto('/finance/tasks.html');
   const open = page.locator('#task-t1');
   await expect(open.getByRole('link', { name: 'Banco Carteira · Capital de giro carteira' })).toBeVisible();
-  await expect(open).toContainText(/Contrato vence em .* · aviso prévio até/);
+  await expect(open).toContainText(/Contrato vence em .* · aviso prévio venceu em/);
   await expect(open.locator('.task-meta')).not.toContainText(/^\s*·/);
   // Concluir a revisão não apaga o prazo real do contrato.
   await page.getByLabel('Mostrar tarefas').selectOption('concluidas');
@@ -991,7 +991,7 @@ test('12.1 obrigações: aberto pelo contrato, o formulário já traz o contrato
   await mockSession(page);
   const OTHER = '00000000-0000-4000-8000-0000000000d2';
   const form = { label: 'Registrar obrigação', primary: true, title: 'Registrar covenant ou obrigação', post: 'covenants/open', intro: '',
-    fields: [['contract_id', 'Contrato', [['', 'Selecione'], [OTHER, 'Banco Aurora · Crédito empresarial · vence 31/03/2027'], [CONTRACT, 'Capital de giro carteira · Banco Carteira']], { required: true }], ['title', 'Título', 'text', { required: true }]] };
+    fields: [['contract_id', 'Contrato', [['', 'Selecione'], [OTHER, 'Banco Aurora · Crédito empresarial · até 31/03/2027'], [CONTRACT, 'Capital de giro carteira · Banco Carteira']], { required: true }], ['title', 'Título', 'text', { required: true }]] };
   await page.route('**/api/finance/covenants?**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, cards: [], columns: [], rows: [], empty: { title: 'Nenhuma obrigação' }, options: {}, forms: [form] }) }));
   await page.goto(`/finance/covenants.html?contract_id=${CONTRACT}&contrato=${CONTRACT}`);
   await page.getByRole('button', { name: 'Registrar obrigação' }).click();
@@ -1921,7 +1921,7 @@ test('leitura do substituto falhou: Painel, contratos, ficha, prazos e Institui�
     await noHorizontalOverflow(page);
   }
   await page.goto('/finance/tasks.html');
-  await expect(page.locator('.task-item', { hasText: 'Revisar renovação de contrato' })).toContainText('não foi possível conferir se já há um novo assinado · aviso prévio até');
+  await expect(page.locator('.task-item', { hasText: 'Revisar renovação de contrato' })).toContainText('não foi possível conferir se já há um novo assinado · aviso prévio venceu em');
   await page.goto(`/finance/contracts.html?abrir=contrato#contract-${CONTRACT}`);
   await expect(page.getByRole('dialog').first().getByTestId('endings-unread')).toHaveText('Não foi possível conferir agora se este contrato já foi quitado ou tem um novo já assinado.');
   // Contrato encerrado não pede renovação: não há o que avisar.

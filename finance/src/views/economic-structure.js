@@ -8,7 +8,7 @@ import { dataStep } from '../../../lib/finance/resolution-queue.mjs';
 import { openOperation } from './context-panel.js';
 import { outsideDebtNote } from './shared/group-level.js';
 import { unavailableText } from '../../../lib/finance/economic-twin-copy.mjs';
-import { nextDue } from '../../../lib/finance/maturity-only.mjs';
+import { leftKind, nextDue } from '../../../lib/finance/maturity-only.mjs';
 import { covenantOverdue, covenantSituation, covenantValue } from '../../../lib/finance/covenant-panel-copy.mjs';
 import { wholeMoney } from '../../../lib/finance/display-text.mjs';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
@@ -181,9 +181,12 @@ export function ladderPanel(ctx, data, entity = null) {
       c.operations_without_balance ? mutedText(`${plural(c.operations_without_balance, 'operação sem saldo utilizável não entra', 'operações sem saldo utilizável não entram')} na escada${c.operations_not_started ? `, ${c.operations_not_started === c.operations_without_balance ? 'porque ainda não começou' : `${c.operations_not_started} delas porque ainda não ${c.operations_not_started === 1 ? 'começou' : 'começaram'}`}` : ''}.`) : null
     ], { 'data-testid': 'twin-ladder', 'aria-label': `Escada de vencimentos em ${c.currency}` });
   });
-  const guessed = s.by_currency.some(({ ladder }) => ladder && (ladder.unallocated.length || ladder.buckets.some((b) => Number(b.final_maturity_balance) > 0)));
+  // Saldo anterior a uma parcela vencida pede o saldo de hoje; o resto pede cronograma.
+  const left = s.by_currency.flatMap(({ ladder }) => ladder?.unallocated ?? []).map((u) => leftKind(u.reason)), stale = left.includes('stale');
+  const guessed = s.by_currency.some(({ ladder }) => ladder && (left.some((kind) => kind !== 'stale') || ladder.buckets.some((b) => Number(b.final_maturity_balance) > 0)));
   return stack([mutedText('Só principal, sem juros nem correção. Onde não há cronograma declarado, o saldo inteiro aparece na data do vencimento final.'), ...sections,
-    guessed && ctx.can?.('edit_profile') ? el('div', { class: 'form-actions' }, [linkButton('Registrar cronogramas', ctx.href(portfolioHref(entity, 'registrar-cronogramas')), { size: 'sm' }), linkButton('Importar cronogramas', ctx.href(portfolioHref(entity, 'importar-cronogramas')), { size: 'sm' })]) : null]);
+    (stale || guessed) && ctx.can?.('edit_profile') ? el('div', { class: 'form-actions' }, [stale ? linkButton('Atualizar saldos', ctx.href(portfolioHref(entity, 'atualizar-saldos')), { size: 'sm' }) : null,
+      ...(guessed ? [linkButton('Registrar cronogramas', ctx.href(portfolioHref(entity, 'registrar-cronogramas')), { size: 'sm' }), linkButton('Importar cronogramas', ctx.href(portfolioHref(entity, 'importar-cronogramas')), { size: 'sm' })] : [])].filter(Boolean)) : null]);
 }
 
 // ───────── Covenants ─────────

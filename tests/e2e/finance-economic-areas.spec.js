@@ -549,6 +549,16 @@ test('Vencimentos: saldo sem data nenhuma não vira uma tabela de zeros', async 
   await expect(ladder).not.toContainText(/R\$\s0,00/);
 });
 
+test('Vencimentos: saldo anterior a uma parcela vencida pede o saldo de hoje, não outro cronograma', async ({ page }) => {
+  await setup(page);
+  const reason = 'há parcelas vencidas depois do último saldo: atualize o saldo';
+  await page.route('**/economic-twin/structure?**', (route) => { const data = structureOf(ENT2); for (const view of data.structure.by_currency) for (const left of view.ladder.unallocated) left.reason = reason; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, ...data }) }); });
+  await page.goto(`/finance/twin.html?entidade=${ENT2}#vencimentos`);
+  await expect(page.getByTestId('twin-unallocated')).toContainText(reason);
+  await expect(page.getByRole('link', { name: 'Atualizar saldos' })).toHaveAttribute('href', `/finance/portfolio.html?acao=atualizar-saldos&entidade=${ENT2}`);
+  await expect(page.getByRole('link', { name: 'Registrar cronogramas' })).toHaveCount(0);
+});
+
 test('Visão do Twin: estrutura que falha mostra erro com nova tentativa, sem número', async ({ page }) => {
   await setup(page);
   let fail = true;

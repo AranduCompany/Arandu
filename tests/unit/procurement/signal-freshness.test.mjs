@@ -17,6 +17,12 @@ test('os dias são contados de hoje, não do dia em que a regra rodou', () => {
   assert.doesNotMatch(whyText('facility_maturity', { maturity_on: '2027-01-15', days_to_maturity: 9 }, { lead_days: 30 }), /dias\);/);
 });
 
+test('covenant com prazo que já passou não é "prazo próximo" nem pede registro antes do vencimento', () => {
+  const due = signal({ opportunity_type: 'covenant_due', current_facts: { due_on: '2027-01-01' }, deadline: '2027-01-01', rule_snapshot: { parameters: { lead_days: 30 } } });
+  assert.match(why(due, '2026-12-28'), /está próximo.*antes do vencimento/);
+  assert.equal(why(due, '2027-01-20'), 'O prazo do covenant era 01/01/2027 (há 19 dias). Registre os dados do período e anexe a evidência.');
+});
+
 test('o detalhe só mostra "Quando disparou" se o fato mudou, não porque um dia passou', () => {
   const labels = (row) => presentOpportunityDetail({ opportunity: row, today: '2026-12-27' }).fields[0].items.map(([label]) => label);
   assert.ok(!labels(signal()).includes('Quando disparou'));

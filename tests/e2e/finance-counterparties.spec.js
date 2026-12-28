@@ -12,17 +12,17 @@ const RAW = /[0-9a-f]{8}-[0-9a-f]{4}-|\d{4}-\d{2}-\d{2}|undefined|null|NaN/;
 const TODAY = '2026-12-23';
 const PROVIDERS = [[ATLAS, 'Atlas Bank'], [BOREAL, 'Banco Boreal'], [NOVO, 'Cedro Crédito']].map(([key, name]) => ({ id: key, name, kind: 'bank', status: 'active' }));
 
-function board({ entity = null, read = true, pontal = '2027-01-15' } = {}) {
+function board({ entity = null, read = true, pontal = '2027-01-15', stale = false } = {}) {
   const exposure = (facility_id, name, outstanding, legal_entity_id, more = {}) => ({ facility_id, name, legal_entity_id, status: 'active', currency: 'BRL', indexer: 'cdi', contract_id: null, balance: outstanding && { outstanding, as_of: TODAY }, ...more });
   const exposures = [exposure(GIRO, 'Capital de giro', '7000000.00', MATRIZ, { contract_id: id(40) }), exposure(PONTE, 'Ponte IPCA', '3000000.00', FILIAL), exposure(LINHA, 'Linha sem extrato', null, MATRIZ)].filter((row) => !entity || row.legal_entity_id === entity);
   const registry = new Map([[GIRO, { provider_id: ATLAS, provider: 'Atlas Bank', maturity_on: '2029-01-10' }], [PONTE, { provider_id: BOREAL, provider: 'Banco Boreal', maturity_on: pontal }], [LINHA, { provider_id: ATLAS, provider: 'Atlas Bank', maturity_on: null }]]);
   const structure = buildDebtStructure({ asOf: TODAY, exposures, registry, group: !entity, entryLimit: 5000, institutionLimit: 5000,
-    scheduleItems: [{ facility_id: GIRO, status: 'available', cashflows: [{ due_on: '2027-02-10', principal: 2000000 }, { due_on: '2029-01-10', principal: 5000000 }] }] });
+    scheduleItems: [stale ? { facility_id: GIRO, status: 'unavailable', reasons: ['payments_since_balance_unknown'] } : { facility_id: GIRO, status: 'available', cashflows: [{ due_on: '2027-02-10', principal: 2000000 }, { due_on: '2029-01-10', principal: 5000000 }] }] });
   return counterpartyBoard({ today: TODAY, structure, contracts: read ? [{ id: id(40), provider_id: ATLAS, status: 'active', ends_on: '2029-01-10' }] : null,
     guarantees: [{ id: id(41), facility_id: GIRO, currency: 'BRL', committed_amount: '2400000.00' }], covenants: [] });
 }
 
-async function setup(page, { read = true, fail = false, usd = false, own = [], entity = null, pontal, unit = false } = {}) {
+async function setup(page, { read = true, fail = false, usd = false, own = [], entity = null, pontal, unit = false, stale = false } = {}) {
   const calls = [], state = { fail };
   const terms = (offered_amount, more = {}) => ({ index: 'pre', offered_amount, interest_rate_month: 1.4, term_months: 24, ...more });
   const rfq = { id: RFQ, title: 'Nova linha', product: 'credit', status: 'comparing', revision: 1, demand: { amount: 5000000, purpose: 'capital_de_giro', term_months: 24 }, owner_id: 'u1', created_at: '2026-12-01T10:00:00Z', invites: [], ...(entity ? { legal_entity_id: entity } : {}),
@@ -38,7 +38,7 @@ async function setup(page, { read = true, fail = false, usd = false, own = [], e
     if (path === 'entities') return json({ rows: [{ id: MATRIZ, legal_name: 'Matriz', status: 'active' }, { id: FILIAL, legal_name: 'Filial', status: 'active', ...(unit ? { kind: 'business_unit', parent_id: MATRIZ } : {}) }], scope: 'group', can_admin: false });
     if (path === 'rfqs') return json({ rows: [rfq], next: null });
     if (path === 'comparison') return json({ comparison: buildComparison(rfq.product, rfq.proposals, rfq.demand, { revision: 1 }) });
-    if (path === 'counterparties') return state.fail ? json({ error: 'Fonte indisponível' }, 502) : json(board({ entity: url.searchParams.get('legal_entity_id'), read, pontal }));
+    if (path === 'counterparties') return state.fail ? json({ error: 'Fonte indisponível' }, 502) : json(board({ entity: url.searchParams.get('legal_entity_id'), read, pontal, stale }));
     return json({ rows: [] });
   });
   return { calls, state };
@@ -624,6 +624,22 @@ test('operação sem cronograma e com vencimento distante não aparece como zero
   await expect(boreal).toContainText('15 de set de 2029');
   await expect(boreal).toContainText('vencimento final');
   await expect(boreal).not.toContainText('R$ 0,00');
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+});
+
+test('dívida vencida e saldo antigo são ditos pelo nome, com o caminho para atualizar os saldos', async ({ page }) => {
+  await setup(page, { pontal: '2026-12-10', stale: true });
+  await page.goto('/finance/providers.html');
+  const card = page.locator('#counterparty-exposure');
+  await expect(card).toContainText(/vencimentos em 12 meses não informados: R\$\s3\.000\.000,00 com vencimento já passado e R\$\s7\.000\.000,00 com o saldo a atualizar/);
+  await expect(card.getByTestId('counterparty').filter({ hasText: 'Banco Boreal' })).toContainText(/R\$\s3\.000\.000,00 com vencimento já passado/);
+  await expect(card.getByTestId('counterparty').filter({ hasText: 'Atlas Bank' })).toContainText(/R\$\s7\.000\.000,00 com o saldo a atualizar/);
+  await expect(card).not.toContainText('sem data');
+  await expect(card.getByRole('link', { name: 'Atualizar saldos' })).toHaveAttribute('href', '/finance/portfolio.html?acao=atualizar-saldos');
+  await card.getByLabel('Entidade').selectOption(FILIAL);
+  // Só a dívida vencida: saldo novo não é o que falta.
+  await expect(card).toContainText('com vencimento já passado');
+  await expect(card.getByRole('link', { name: 'Atualizar saldos' })).toHaveCount(0);
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 });
 
