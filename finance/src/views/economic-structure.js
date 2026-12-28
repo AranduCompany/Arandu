@@ -9,7 +9,7 @@ import { openOperation } from './context-panel.js';
 import { outsideDebtNote } from './shared/group-level.js';
 import { unavailableText } from '../../../lib/finance/economic-twin-copy.mjs';
 import { nextDue } from '../../../lib/finance/maturity-only.mjs';
-import { covenantSituation, covenantValue } from '../../../lib/finance/covenant-panel-copy.mjs';
+import { covenantOverdue, covenantSituation, covenantValue } from '../../../lib/finance/covenant-panel-copy.mjs';
 import { wholeMoney } from '../../../lib/finance/display-text.mjs';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 
@@ -203,7 +203,7 @@ export function covenantsPanel(ctx, data, entity = null) {
       { label: 'Última medição', num: true, cell: (i) => (i.last_measurement ? el('div', {}, [textSpan(unit(i, i.last_measurement.value)), el('span', { class: 'row-sub', text: `em ${formatDate(i.last_measurement.period_end)}` })]) : 'Sem medição') },
       { label: 'Folga até o limite', num: true, cell: (i) => unit(i, i.last_measurement?.headroom ?? null) ?? '—' },
       { label: 'Próximo prazo', cell: (i) => (i.next ? el('div', {}, [textSpan(formatDate(i.next.due_on)), el('span', { class: 'row-sub', text: i.next.state })]) : 'Nenhum período aberto') },
-      { label: 'Situação', cell: (i) => tag(...covenantSituation(i)) }
+      { label: 'Situação', cell: (i) => { const late = covenantOverdue(i, formatDate); return late ? el('div', {}, [tag(...covenantSituation(i)), el('span', { class: 'row-sub', text: late })]) : tag(...covenantSituation(i)); } }
     ], c.items, { testid: 'twin-covenants' }),
     mutedText('A comparação com o limite é factual. Concluir conformidade exige revisão humana, e falta de medição não é conformidade.'),
     el('div', { class: 'form-actions' }, open)

@@ -86,6 +86,11 @@ test('covenants: o que está fora ou sem medição aparece, sem concluir conform
   assert.match(out.rows[1].detail.replace(/\u00a0/g, ' '), /limite ≥ R\$ 1\.000\.000,00 · próximo prazo 15\/02\/2027/);
   assert.match(flat(out), /1 outro covenant tem a última medição dentro do limite/);
   assert.doesNotMatch(flat(out), /\bconforme\b|cumprid/i);
+  // Vencido sem medição diz desde quando; o próximo prazo é de outro período e só aparece quando é outro.
+  const late = base(); Object.assign(late.covenants.items[1], { attention: 'awaiting_data', overdue_periods: 1, overdue_since: '2026-12-03', next: { due_on: '2027-03-03' } });
+  assert.match(economicAnswer('covenants', late).rows[1].detail, /1 período vencido sem medição registrada, desde 03\/12\/2026 · próximo prazo 03\/03\/2027$/);
+  late.covenants.items[1].next = { due_on: '2026-12-03' };
+  assert.doesNotMatch(economicAnswer('covenants', late).rows[1].detail, /próximo prazo/);
   const noDebt = base(); noDebt.structure = { status: 'available', operations_total: 0 };
   assert.equal(economicAnswer('covenants', noDebt).rows.length, 2, 'cláusula existe mesmo sem operação');
 });

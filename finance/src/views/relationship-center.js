@@ -32,6 +32,7 @@ export const SITUATIONS = Object.freeze({
   renewing: { label: 'Renovação em andamento', tone: 'info', rank: 3 },
   negotiation: { label: 'Negociação em andamento', tone: 'info', rank: 3 },
   proposals_waiting: { label: 'Propostas aguardando análise', tone: 'warning', rank: 2 },
+  approval_running: { label: 'Aprovação em andamento', tone: 'info', rank: 3 },
   task: { label: 'Tarefa aberta', tone: 'neutral', rank: 4 },
   no_end: { label: 'Término não informado', tone: 'warning', rank: 5 },
   no_notice: { label: 'Aviso prévio não informado', tone: 'warning', rank: 5 },
@@ -138,12 +139,13 @@ export function relationshipWorkItems({ contracts = [], rfqs = [], tasks = [], m
     const collecting = ['open', 'collecting'].includes(rfq.status);
     const accepted = invited.filter((row) => row.status === 'accepted').length;
     // Proposta enviada e coleta encerrada: o trabalho é da empresa (comparar e decidir).
-    const submitted = (rfq.proposals || []).filter((row) => row.current_version > 0 && row.status !== 'withdrawn').length;
-    const waiting = rfq.status === 'comparing' && submitted > 0;
-    items.push({ id: `r-${rfq.id}`, situation: waiting ? 'proposals_waiting' : 'negotiation', providerId: invited[0]?.provider_id || null, providerIds: invited.map((row) => row.provider_id),
+    // O servidor só manda proposta enviada e não retirada (loadProposalsWithTerms). Com aprovação pedida, a vez é de quem aprova.
+    const submitted = (rfq.proposals || []).length;
+    const approval = rfq.status === 'comparing' && Boolean(rfq.pending_approval), waiting = rfq.status === 'comparing' && !approval && submitted > 0;
+    items.push({ id: `r-${rfq.id}`, situation: approval ? 'approval_running' : waiting ? 'proposals_waiting' : 'negotiation', providerId: invited[0]?.provider_id || null, providerIds: invited.map((row) => row.provider_id),
       providerName: names.length ? names.join(', ') : null, entityId: rfq.legal_entity_id || null, category: rfq.product || null, title: rfq.title || 'Solicitação',
       detail: `${RFQ_STATUS[rfq.status]?.label || 'Em andamento'}${!rfq.response_deadline ? ' · sem prazo de resposta' : collecting ? ` · prazo de resposta ${formatDate(rfq.response_deadline)}` : ` · coleta encerrada (prazo era ${formatDate(rfq.response_deadline)})`}${invited.length ? '' : ' · nenhuma instituição convidada ainda'}.`,
-      due: collecting ? rfq.response_deadline || null : null, who: rfq.owner_id ? owner(rfq.owner_id) : rfq.owner_name || null, role: 'negociação', actor: 'manage', href: waiting ? `/finance/rfq.html?id=${rfq.id}#comparacao` : `/finance/rfq.html?id=${rfq.id}`, cta: waiting ? `Comparar ${submitted} ${submitted === 1 ? 'proposta' : 'propostas'}` : 'Abrir negociação',
+      due: collecting ? rfq.response_deadline || null : null, who: rfq.owner_id ? owner(rfq.owner_id) : rfq.owner_name || null, role: 'negociação', actor: 'manage', href: `/finance/rfq.html?id=${rfq.id}${approval ? '#aprovacoes' : waiting ? '#comparacao' : ''}`, cta: approval ? 'Acompanhar aprovação' : waiting ? `Comparar ${submitted} ${submitted === 1 ? 'proposta' : 'propostas'}` : 'Abrir negociação',
       source: `Solicitação revisão ${rfq.revision || 1}${invited.length ? ` · ${invited.length} ${invited.length === 1 ? 'instituição convidada' : 'instituições convidadas'}, ${accepted} com convite aceito` : ''}` });
   }
   const renewing = new Set(items.filter((item) => RENEWING.includes(item.situation)).map((item) => item.contractId));
