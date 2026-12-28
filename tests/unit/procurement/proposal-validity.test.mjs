@@ -55,7 +55,7 @@ test('contagem das vencidas e pergunta às instituições, que não diz de quem 
 test('próximo passo: antes de encerrar a coleta, a validade vencida aparece; rascunho com prazo passado pede o prazo', () => {
   const invites = [{ provider_id: 'a', status: 'accepted' }];
   const step = (rfq) => negotiationNextStep({ status: 'collecting', revision: 1, invites, proposals: [row('2027-01-19')], ...rfq }, TODAY);
-  assert.deepEqual(step(), { actor: 'company', text: 'Todas responderam: encerrar a coleta e avaliar', detail: '1 de 1 respondeu. A validade da proposta recebida venceu: confirme com as instituições ou peça nova versão antes de encerrar.' });
+  assert.deepEqual(step(), { actor: 'company', text: 'Todas responderam: encerrar a coleta e avaliar', detail: '1 de 1 respondeu. A validade da proposta recebida venceu: confirme com as instituições ou peça nova versão antes de encerrar.', code: 'close' });
   assert.equal(step({ proposals: [row('2027-02-19')] }).detail, '1 de 1 respondeu');
   assert.match(step({ response_deadline: '2027-01-10' }).detail, /antes de encerrar\.$/);
   assert.equal(step({ status: 'comparing' }).detail, 'A validade da proposta recebida venceu.');
@@ -66,7 +66,7 @@ test('próximo passo: antes de encerrar a coleta, a validade vencida aparece; ra
   assert.match(step({ invites: closed }).detail, /fecharam sem proposta\. A validade/);
   const demand = { amount: 5000000, purpose: 'capital_de_giro', term_months: 24 };
   const draft = (response_deadline) => negotiationNextStep({ status: 'draft', product: 'credit', demand, response_deadline, invites }, TODAY);
-  assert.deepEqual(draft('2027-01-19'), { actor: 'company', text: 'Rever o prazo de resposta antes de abrir', detail: 'O prazo informado no rascunho passou em 19/01/2027.' });
+  assert.deepEqual(draft('2027-01-19'), { actor: 'company', text: 'Rever o prazo de resposta antes de abrir', detail: 'O prazo informado no rascunho passou em 19/01/2027.', code: 'deadline' });
   assert.equal(draft(TODAY).text, 'Abrir para propostas'); assert.equal(draft(null).text, 'Abrir para propostas');
 });
 

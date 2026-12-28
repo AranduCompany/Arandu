@@ -31,7 +31,7 @@ const NONE = { decide: [], act_now: [], reevaluate: [] };
 const empty = {
   asOf: '2026-05-30', today: '2026-05-30', group: true, structure: { operations: [], by_currency: [] }, calendar: { as_of: '2026-05-30', until: '2027-04-30', months: ['2026-05', '2026-06', '2026-11', '2026-12'], items: [], outside: [], unread: [] },
   guarantees: { status: 'available', items: [], unlinked: 0 }, board: { items: [], outside: 0, late: 0 }, history: { currencies: [], window: { from: '2026-03-01', to: '2026-05-30' }, previous_window: { from: '2025-12-01', to: '2026-02-28' }, plan: null }, events: [], monitorOn: true,
-  queue: { groups: NONE, gaps: [] }, approvals: { items: [], above: [] }, results: [], saved: [], quality: { dimensions: [], outside: [], operations_total: 0, operations_ready: 0 }
+  queue: { groups: NONE, gaps: [] }, approvals: { items: [], above: [] }, requests: { items: [], above: [] }, results: [], saved: [], quality: { dimensions: [], outside: [], operations_total: 0, operations_ready: 0 }
 };
 const operation = (over) => ({ facility_id: ID, operation: 'Giro Alfa', entity: 'Alfa', institution: 'Banco Um', indexer_label: 'CDI', maturity_on: '2027-10-15', currency: 'BRL', outstanding: '8000000.00', ...over });
 const structure = {
@@ -54,6 +54,18 @@ test('API: lê o recorte sem gravar e devolve todas as seções, na ordem do doc
   assert.equal(report.period.months, 3);
   assert.ok(report.headline.length >= 3);
   assert.doesNotMatch(JSON.stringify(report.sections.map((row) => [row.text, row.list])), /undefined|NaN|\bget_|[0-9a-f]{8}-[0-9a-f]{4}-/);
+});
+
+test('API: solicitação à espera da empresa vem da regra da lista, sem rascunho e sem repetir o grupo', async () => {
+  const id = (tail) => `00000000-0000-4000-8000-0000000000${tail}`, at = '2026-05-20T10:00:00Z';
+  const rfq = (tail, title, more) => ({ id: id(tail), title, product: 'credit', status: 'comparing', revision: 1, updated_at: at, legal_entity_id: h.ENT, demand: { amount: 5000000 }, response_deadline: null, owner_id: null, ...more });
+  const before = [h.state.rfqs, h.state.proposals];
+  h.state.rfqs = [rfq('c1', 'Para avaliar'), rfq('c2', 'Da holding', { legal_entity_id: null }), rfq('c3', 'Rascunho', { status: 'draft' })];
+  h.state.proposals = [];
+  const decided = section(await call(), 'decisoes'), table = decided.tables.find((row) => row.title === 'Solicitações à espera da empresa');
+  assert.deepEqual(table.rows.map((row) => [row.what, row.state]), [['Para avaliar', 'Sem proposta pelo portal']]);
+  assert.match(text(decided), /1 solicitação do nível do grupo espera um passo da empresa .*: Da holding/);
+  [h.state.rfqs, h.state.proposals] = before;
 });
 
 test('API: propostas em aprovação entram pelo recorte da solicitação, com o contexto conferido', async () => {
@@ -101,7 +113,7 @@ test('API: data passada só traz o que o registro prova', async () => {
 });
 
 test('nada lido nunca parece "nenhum" nem zero', () => {
-  const report = buildExecutiveReport({ ...empty, structure: null, guarantees: null, calendar: null, board: null, history: null, events: null, monitorOn: null, queue: null, approvals: null, results: null, saved: null, quality: null });
+  const report = buildExecutiveReport({ ...empty, structure: null, guarantees: null, calendar: null, board: null, history: null, events: null, monitorOn: null, queue: null, approvals: null, requests: null, results: null, saved: null, quality: null });
   for (const key of ['divida', 'garantias', 'vencimentos', 'covenants', 'custos', 'decisoes', 'cenarios', 'dados']) assert.equal(section(report, key).state, 'unread', key);
   assert.match(text(section(report, 'mudancas')), /missões concluídas não puderam ser lidas/);
   assert.deepEqual(report.headline, []);
@@ -273,17 +285,50 @@ test('decisões: a proposta em aprovação conta, com o valor enviado; pedido a 
   assert.equal(section(external, 'decisoes').tables[0].rows[0].amount, '500.000,00, moeda não declarada');
 });
 
+const asked = (over) => ({ id: ID, title: 'Giro sazonal', legal_entity_id: null, state: 'Prazo de resposta encerrado', turn: 'Falta encerrar a coleta e avaliar.', late: true, deadline: '2026-05-10', asked: { amount: '5000000', currency: 'BRL' }, ...over });
+const other = (tail) => ID.replace(/aa$/, tail);
+
+test('decisões: solicitação à espera da empresa é dita com o passo e o prazo, e não vira decisão pendente', () => {
+  const build = (over) => buildExecutiveReport({ ...empty, ...over }), notes = (out) => out.attention.map((row) => [row.section, row.tone, row.text.replace(/\s/g, ' '), row.unless ?? null]);
+  const one = build({ requests: { items: [asked()], above: [] } });
+  const [table] = section(one, 'decisoes').tables;
+  assert.equal(table.title, 'Solicitações à espera da empresa');
+  assert.deepEqual(table.rows.map((row) => [row.what, row.entity, row.state, row.step, row.deadline, row.amount.replace(/\s/g, ' ')]), [['Giro sazonal', 'Nível de grupo', 'Prazo de resposta encerrado', 'Falta encerrar a coleta e avaliar', '10/05/2026', 'R$ 5.000.000,00']]);
+  assert.deepEqual(notes(one), [['decisoes', 'warning', 'Espera a empresa: Giro sazonal, R$ 5.000.000,00 pedidos. O prazo de resposta terminou em 10/05/2026. Falta encerrar a coleta e avaliar.', null]]);
+  assert.deepEqual((({ value, hint }) => [value, hint])(one.headline.find((row) => row.section === 'decisoes')), ['0', '1 solicitação espera a empresa']);
+  const two = build({ requests: { items: [asked(), asked({ id: other('ab'), title: 'Linha nova', late: false, deadline: null, asked: null })], above: [] } });
+  assert.deepEqual(notes(two), [['decisoes', 'warning', '2 solicitações esperam um passo da empresa: Giro sazonal, R$ 5.000.000,00 pedidos e Linha nova. Uma já passou do prazo de resposta.', null]]);
+  assert.equal(section(two, 'decisoes').tables[0].rows[1].amount, 'Sem valor');
+  // O pedido de aprovação já representa a solicitação, mesmo quando precisa ser refeito.
+  const told = build({ requests: { items: [asked()], above: [] }, approvals: { items: [pending({ rfq_id: ID, open: false })], above: [] } });
+  assert.deepEqual(section(told, 'decisoes').tables.map((row) => row.title), ['Propostas em aprovação']);
+  assert.ok(notes(told).every(([, , line]) => !line.startsWith('Espera a empresa')));
+  // No relatório de uma empresa, a do nível do grupo é dita à parte.
+  assert.match(text(section(build({ group: false, requests: { items: [], above: [asked()] } }), 'decisoes')), /1 solicitação do nível do grupo espera um passo da empresa e não entra no recorte desta entidade: Giro sazonal, R\$\s5\.000\.000,00 pedidos \(prazo de resposta encerrado\)\./);
+});
+
+test('atenção: a solicitação que substitui uma operação fica na linha dela, com o passo', () => {
+  const ending = { facility_id: other('ac'), operation: 'Ponte', entity: 'Alfa', legal_entity_id: ID, maturity_on: '2026-07-15', currency: 'BRL', outstanding: '4200000.00', balance_state: 'known', state: 'request', request: { id: ID, title: 'Giro sazonal', status: 'collecting', response_deadline: '2026-05-10', offers: { received: 1, late: [] } } };
+  const lines = buildExecutiveReport({ ...empty, endings: [ending], requests: { items: [asked()], above: [] } }).attention;
+  const [own, alone] = [lines.find((row) => row.section === 'vencimentos'), lines.find((row) => row.section === 'decisoes')];
+  assert.match(own.text, /^Ponte.*Falta encerrar a coleta e avaliar\.$/);
+  assert.equal(own.tone, 'warning');
+  // Só volta à própria linha quando a seção dos vencimentos está escondida.
+  assert.equal(alone.unless, 'vencimentos');
+  assert.match(alone.text, /^Espera a empresa: Giro sazonal/);
+});
+
 test('decisões: o que fica no nível do grupo é dito no relatório da entidade; fila não lida não vira "nenhuma"', () => {
   const above = buildExecutiveReport({ ...empty, group: false, approvals: { items: [], above: [pending()] } });
   assert.match(text(section(above, 'decisoes')), /1 pedido de aprovação está no nível do grupo e não entra no recorte desta entidade: Capital de giro, com Banco Alfa/);
   assert.deepEqual((({ value, hint }) => [value, hint])(above.headline.find((row) => row.section === 'decisoes')), ['0', 'mais 1 no nível do grupo']);
-  for (const over of [{ approvals: null }, { queue: null }]) {
+  for (const over of [{ approvals: null }, { queue: null }, { requests: null }]) {
     const report = buildExecutiveReport({ ...empty, ...over });
     assert.match(text(section(report, 'decisoes')), /não (puderam|foi)/);
     assert.doesNotMatch(text(section(report, 'decisoes')), /Nenhuma/);
     assert.match(report.headline.find((row) => row.section === 'decisoes').hint, /não lidas/);
   }
-  assert.match(section(buildExecutiveReport(empty), 'decisoes').text, /Nenhuma aprovação ou missão/);
+  assert.match(section(buildExecutiveReport(empty), 'decisoes').text, /Nenhuma aprovação, solicitação ou missão/);
 });
 
 test('missões: revisão em aberto e comparação possível também esperam alguém, uma linha por missão; fila incompleta não vira "nenhuma"', () => {
