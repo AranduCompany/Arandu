@@ -720,6 +720,13 @@ test('Juros leva o choque ao covenant: alternativa, cláusula e fórmula já pre
   expect(calls.at(-1).body.scenario).toEqual({alternatives:[{label:'CDI +1 p.p.',shock_pp:'1'}],covenant:{covenant_title:'Cobertura de juros',form:'ebitda_over_denominator',ebitda_brl:'10.000.000,00',denominator_brl:'4.000.000,00',denominator_months:'12'}});
   // Trocar de cláusula troca a fórmula que veio dela; a que a pessoa escolheu fica.
   await control('covenant.covenant_title').selectOption('Alavancagem máxima');await expect(control('covenant.form')).toHaveValue('denominator_over_ebitda');
+  // Cláusula de dívida não tem período de despesa: o campo sai, a dica diz qual número informar e o que sobrou não vai no pedido.
+  await expect(form.getByLabel('Período da despesa')).toBeHidden();await expect(form.getByLabel('Denominador declarado (R$)')).toHaveAccessibleDescription(/^A dívida que a cláusula lê\./);
+  await form.getByRole('button',{name:'Calcular cenário'}).click();
+  await expect.poll(()=>calls.at(-1).body.scenario.covenant).toEqual({covenant_title:'Alavancagem máxima',form:'denominator_over_ebitda',ebitda_brl:'10.000.000,00',denominator_brl:'4.000.000,00'});
+  await control('covenant.covenant_title').selectOption('Cobertura de juros');await expect(form.getByLabel('Período da despesa')).toHaveValue('12');
+  await expect(form.getByLabel('Denominador declarado (R$)')).toHaveAccessibleDescription(/^A despesa financeira que a cláusula lê\./);
+  await control('covenant.covenant_title').selectOption('Alavancagem máxima');
   await control('covenant.form').selectOption('ebitda_over_denominator');await control('covenant.covenant_title').selectOption('');await expect(control('covenant.form')).toHaveValue('ebitda_over_denominator');
   // De volta a Juros, o mesmo choque não vira uma segunda alternativa e o que foi declarado continua.
   await openTab(page,'Juros (CDI)');await step.getByRole('button',{name:'Levar +1 p.p. ao covenant'}).click();

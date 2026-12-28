@@ -11,7 +11,7 @@ import { recordPage } from '../../../lib/finance/record-links.mjs';
 import { REACH_TITLE, reachText } from '../../../lib/finance/covenant-reach.mjs';
 import { covenantOverdue, covenantSituation } from '../../../lib/finance/covenant-panel-copy.mjs';
 import { measureText, signedAmount } from '../../../lib/finance/twin-changes-copy.mjs';
-import { el, formatDate, icon, moneyIn, plural, textSpan } from '../core.js';
+import { RFQ_STATUS, el, formatDate, icon, moneyIn, plural, textSpan } from '../core.js';
 import { button, errorState, linkButton, mutedText, skeleton, tag } from '../ui.js';
 import { definitionList, openOperation, recordLink } from './context-panel.js';
 import { EVENT_PARAM, happened, investigateAction } from './economic-events.js';
@@ -207,7 +207,7 @@ export function transmissionPanel(ctx, { scope, data: twin, onPath, onEntity, en
         saved === undefined ? mutedText('Os cenários não puderam ser lidos agora.') : saved.length ? el('ul', { class: 'event-ops', role: 'list' }, saved.map((row) => el('li', {}, [el('div', { class: 'event-op' }, [el('a', { href: ctx.href(reopenScenarioHref({ id: row.id, legal_entity_id: scope.legal_entity_id })), text: row.title }), small(row.kind_label)]),
           el('div', { class: 'event-op-note' }, [small(`Guardado em ${formatDate(row.saved_at)}`), row.saw_change === false ? tag('Antes desta mudança', 'warning') : null].filter(Boolean))]))) : mutedText('Nenhum cenário deste indicador foi guardado para esta entidade.'),
         el('h4', { text: 'Renegociações dos contratos' }),
-        talks === undefined ? mutedText('As renegociações não puderam ser lidas agora.') : talks.length ? el('ul', { class: 'event-ops', role: 'list' }, talks.map((row) => el('li', {}, [el('div', { class: 'event-op' }, [el('a', { href: ctx.href(`/finance/rfq.html?id=${encodeURIComponent(row.rfq_id)}`), text: row.title }), small(row.proposals ? plural(row.proposals, 'proposta recebida', 'propostas recebidas') : 'Nenhuma proposta ainda')])])))
+        talks === undefined ? mutedText('As renegociações não puderam ser lidas agora.') : talks.length ? el('ul', { class: 'event-ops', role: 'list' }, talks.map((row) => el('li', {}, [el('div', { class: 'event-op' }, [el('a', { href: ctx.href(`/finance/rfq.html?id=${encodeURIComponent(row.rfq_id)}`), text: row.title }), small([RFQ_STATUS[row.status]?.label, row.proposals ? plural(row.proposals, 'proposta recebida', 'propostas recebidas') : row.status === 'draft' ? null : ['open', 'collecting'].includes(row.status) ? 'nenhuma proposta ainda' : 'nenhuma proposta recebida'].filter(Boolean).join(' · '))])])))
           : mutedText('Nenhuma renegociação aberta a partir destes contratos.'),
         scenario && direct.length ? el('div', { class: 'form-actions' }, linkButton('Comparar cenários', ctx.href(`/finance/economic-impact.html?entidade=${encodeURIComponent(scope.legal_entity_id)}&cenario=${scenario}#fatores`), { size: 'sm' })) : null,
         mutedText('Cenário é hipótese da pessoa, e proposta é condição declarada pela instituição. O Arandu não escolhe entre elas.')];
