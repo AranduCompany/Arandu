@@ -38,13 +38,15 @@ const PIPELINE = [['draft', 'Rascunho'], ['open', 'Aberta'], ['collecting', 'Em 
  * Itens de ação ordenados por urgência. Cada item diz o quê, por quê e leva
  * direto ao lugar certo — o painel nunca pede para a pessoa procurar.
  */
-export function actionItems(ctx, approvals) {
+export function actionItems(ctx, approvals, { companyOf = () => null } = {}) {
   const data = ctx.data;
   const items = [];
   const rfqs = data.rfqs || [];
   const byId = new Map(rfqs.map((rfq) => [rfq.id, rfq]));
   const viewer = ctx.viewer?.id;
   const manage = ctx.can('create_rfq');
+  // Solicitações nascem com título igual em empresas diferentes: a linha diz de qual é.
+  const at = (rfq) => (rfq.legal_entity_id && companyOf(rfq.legal_entity_id) ? `${companyOf(rfq.legal_entity_id)} · ` : '');
   const tail = (text) => (text ? ` · ${text}` : ''), after = (text) => (text ? ` ${text}` : '');
 
   for (const request of approvals) {
@@ -53,7 +55,7 @@ export function actionItems(ctx, approvals) {
     if (!rfq) continue;
     if (isViewerTurn(request, viewer)) {
       items.push({ rank: 0, tone: 'warning', icon: 'checkCircle', kind: 'Aprovação',
-        title: `Aprovar: ${rfq.title}`, detail: `Solicitado por ${memberName(ctx.members, request.requested_by)} · ${approvalSummaryLine(request)}${tail(requestValidityTag(request, rfq))}`,
+        title: `Aprovar: ${rfq.title}`, detail: `${at(rfq)}Solicitado por ${memberName(ctx.members, request.requested_by)} · ${approvalSummaryLine(request)}${tail(requestValidityTag(request, rfq))}`,
         when: request.requested_at ? timeAgo(request.requested_at) : '', cta: 'Revisar', href: ctx.href(`/finance/approvals.html#request-${request.id}`) });
     }
   }
@@ -66,10 +68,10 @@ export function actionItems(ctx, approvals) {
       if (['changes_requested', 'rejected'].includes(request.status)) {
         const actor = (request.steps || []).find((step) => step.status === request.status);
         items.push({ rank: 1, tone: 'danger', icon: 'edit', kind: 'Aprovação', title: `${request.status === 'rejected' ? 'Rejeitada' : 'Alterações pedidas'}: ${rfq.title}`,
-          detail: actor?.comment ? `${memberName(ctx.members, actor.approver_id)}: “${actor.comment}”` : 'Revise e solicite nova aprovação.', cta: 'Ver motivo', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#aprovacoes`) });
+          detail: `${at(rfq)}${actor?.comment ? `${memberName(ctx.members, actor.approver_id)}: “${actor.comment}”` : 'Revise e solicite nova aprovação.'}`, cta: 'Ver motivo', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#aprovacoes`) });
       } else if (request.status === 'approved' && !rfq.decision_id && !request.stale) {
         items.push({ rank: 1, tone: 'success', icon: 'flag', kind: 'Decisão', title: `Registrar decisão: ${rfq.title}`,
-          detail: `Aprovação concluída. Falta registrar a escolha para seguir ao contrato.${after(validityLine(requestValidity(request, rfq, todayIso()), formatDate))}`, cta: 'Registrar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#decisao`) });
+          detail: `${at(rfq)}Aprovação concluída. Falta registrar a escolha para seguir ao contrato.${after(validityLine(requestValidity(request, rfq, todayIso()), formatDate))}`, cta: 'Registrar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#decisao`) });
       }
     }
     for (const rfq of rfqs) {
@@ -79,19 +81,19 @@ export function actionItems(ctx, approvals) {
         const answered = (rfq.proposals || []).length, expired = expiredAskText(rfq.proposals ?? [], todayIso());
         if (days !== null && days >= 0 && days <= 7) {
           items.push({ rank: days <= 2 ? 1 : 2, due: days, tone: days <= 2 ? 'danger' : 'warning', icon: 'clock', kind: 'Prazo', title: `Encerra ${relativeDays(rfq.response_deadline)}: ${rfq.title}`,
-            detail: `${answered} de ${invited || '—'} instituições responderam`, cta: 'Acompanhar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}`) });
+            detail: `${at(rfq)}${answered} de ${invited || '—'} instituições responderam`, cta: 'Acompanhar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}`) });
         } else if (days !== null && days < 0) {
-          items.push({ rank: 1, due: days, tone: 'warning', icon: 'clock', kind: 'Prazo', title: `Prazo encerrado: ${rfq.title}`, detail: `${plural(answered, 'proposta', 'propostas')}. ${expired ? `${expired} antes de encerrar a coleta.` : 'Encerre a coleta para avaliar.'}`, cta: 'Avaliar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#comparacao`) });
+          items.push({ rank: 1, due: days, rfq: rfq.id, settledBy: 'comparison', late: 'Prazo de resposta terminou', tone: 'warning', icon: 'clock', kind: 'Prazo', title: `Prazo encerrado: ${rfq.title}`, detail: `${at(rfq)}${plural(answered, 'proposta', 'propostas')}. ${expired ? `${expired} antes de encerrar a coleta.` : 'Encerre a coleta para avaliar.'}`, cta: 'Avaliar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#comparacao`) });
         }
-        if (!invited) items.push({ rank: 2, tone: 'accent', icon: 'send', kind: 'Convites', title: `Convide instituições: ${rfq.title}`, detail: 'A solicitação está aberta, mas ninguém foi convidado.', cta: 'Convidar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#visao-geral`) });
+        if (!invited) items.push({ rank: 2, tone: 'accent', icon: 'send', kind: 'Convites', title: `Convide instituições: ${rfq.title}`, detail: `${at(rfq)}A solicitação está aberta, mas ninguém foi convidado.`, cta: 'Convidar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#visao-geral`) });
       }
       const late = expiredText(rfq.proposals ?? [], todayIso());
       // Com pedido de aprovação em qualquer estado, a ação já aparece pela aprovação.
       if (rfq.status === 'comparing' && !rfq.pending_approval && !['pending', 'approved', 'changes_requested', 'rejected'].includes(latestByRfq.get(rfq.id)?.status)) {
-        items.push({ rank: 2, tone: 'accent', icon: 'scale', kind: 'Avaliação', title: `Avaliar propostas: ${rfq.title}`, detail: `${plural((rfq.proposals || []).length, 'proposta pronta', 'propostas prontas')} para comparar${late ? `. ${late}.` : ''}`, cta: 'Comparar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#comparacao`) });
+        items.push({ rank: 2, rfq: rfq.id, settledBy: 'comparison', tone: 'accent', icon: 'scale', kind: 'Avaliação', title: `Avaliar propostas: ${rfq.title}`, detail: `${at(rfq)}${plural((rfq.proposals || []).length, 'proposta pronta', 'propostas prontas')} para comparar${late ? `. ${late}.` : ''}`, cta: 'Comparar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#comparacao`) });
       }
-      if (rfq.status === 'decided') items.push({ rank: 2, tone: 'accent', icon: 'briefcase', kind: 'Contrato', title: `Registrar contrato: ${rfq.title}`, detail: 'Decisão registrada. Informe vigência e aviso prévio para acompanhar a renovação.', cta: 'Registrar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#decisao`) });
-      if (rfq.status === 'draft' && rfq.owner_id === viewer) items.push({ rank: 3, tone: 'neutral', icon: 'edit', kind: 'Rascunho', rfq: rfq.id, title: `Revisar e abrir: ${rfq.title}`, detail: `Rascunho ainda não enviado a nenhuma instituição.${daysUntil(rfq.response_deadline) < 0 ? ` O prazo de resposta informado passou em ${formatDate(rfq.response_deadline)}.` : ''}`, cta: 'Abrir', href: ctx.href(`/finance/rfq.html?id=${rfq.id}`) });
+      if (rfq.status === 'decided') items.push({ rank: 2, tone: 'accent', icon: 'briefcase', kind: 'Contrato', title: `Registrar contrato: ${rfq.title}`, detail: `${at(rfq)}Decisão registrada. Informe vigência e aviso prévio para acompanhar a renovação.`, cta: 'Registrar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#decisao`) });
+      if (rfq.status === 'draft' && rfq.owner_id === viewer) items.push({ rank: 3, tone: 'neutral', icon: 'edit', kind: 'Rascunho', rfq: rfq.id, title: `Revisar e abrir: ${rfq.title}`, detail: `${at(rfq)}Rascunho ainda não enviado a nenhuma instituição.${daysUntil(rfq.response_deadline) < 0 ? ` O prazo de resposta informado passou em ${formatDate(rfq.response_deadline)}.` : ''}`, cta: 'Abrir', href: ctx.href(`/finance/rfq.html?id=${rfq.id}`) });
     }
     const incomplete = [];
     for (const contract of data.contracts || []) {
@@ -129,10 +131,11 @@ export function actionItems(ctx, approvals) {
         items.push({ rank: stage.daysToDeadline <= 7 ? 1 : 2, due: stage.daysToDeadline, tone: 'warning', icon: 'repeat', kind: 'Renovação', title: `Decidir renovação: ${contract.provider_name}`,
           detail: `${productLabel(contract.product, { short: true })} · aviso prévio ${relativeDays(stage.deadline)} (${formatDate(stage.deadline)}) · vence ${formatDate(contract.ends_on)}`, cta: 'Decidir', renews: contract.id, href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${contract.id}`), secondary: { label: 'Plano de renovações', href: ctx.href('/finance/contracts.html?plano=renovacoes') } });
       } else if (stage.stage === 'past_notice') {
-        items.push({ rank: 1, due: stage.daysToDeadline, tone: 'danger', icon: 'alert', kind: 'Renovação', title: `Aviso prévio vencido: ${contract.provider_name}`,
-          detail: `Vence ${relativeDays(contract.ends_on)} (${formatDate(contract.ends_on)}). Negocie ou prepare a substituição.`, cta: 'Ver', renews: contract.id, href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${contract.id}`), secondary: { label: 'Plano de renovações', href: ctx.href('/finance/contracts.html?plano=renovacoes') } });
+        const moving = contract.status === 'renewing';
+        items.push({ rank: 1, due: stage.daysToDeadline, ...(moving ? { settledBy: 'request', late: 'Aviso prévio venceu', fact: `O aviso prévio do contrato com ${contract.provider_name} venceu em ${formatDate(stage.deadline)}.` } : {}), tone: 'danger', icon: 'alert', kind: 'Renovação', title: `Aviso prévio vencido: ${contract.provider_name}`,
+          detail: `Vence ${relativeDays(contract.ends_on)} (${formatDate(contract.ends_on)}). ${moving ? 'A renegociação já está em curso: acompanhe as propostas.' : 'Negocie ou prepare a substituição.'}`, cta: 'Ver', renews: contract.id, href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${contract.id}`), secondary: { label: 'Plano de renovações', href: ctx.href('/finance/contracts.html?plano=renovacoes') } });
       } else if (stage.stage === 'window' && contract.status === 'renewing') {
-        items.push({ rank: 3, tone: 'accent', icon: 'repeat', kind: 'Renovação', title: `Renovação em andamento: ${contract.provider_name}`,
+        items.push({ rank: 3, settledBy: 'request', fact: `O aviso prévio do contrato com ${contract.provider_name} vai até ${formatDate(stage.deadline)}.`, tone: 'accent', icon: 'repeat', kind: 'Renovação', title: `Renovação em andamento: ${contract.provider_name}`,
           detail: `Compare as propostas antes de ${formatDate(stage.deadline)}.`, cta: 'Acompanhar', renews: contract.id, href: ctx.href(`/finance/contracts.html?abrir=contrato#contract-${contract.id}`) });
       }
     }
@@ -162,12 +165,13 @@ export function actionItems(ctx, approvals) {
     // Tarefa de contrato diz de qual contrato é: "Obrigação: Dívida líquida"
     // sozinha não dizia com qual instituição.
     const contract = task.related_type === 'contract' ? contractsById.get(task.related_id) : null;
-    const about = contract ? `${contract.provider_name || 'Contrato'} · ${productLabel(contract.product, { short: true })} · ` : '';
+    const about = contract ? ` · ${contract.provider_name || 'Contrato'} · ${productLabel(contract.product, { short: true })}` : '';
     // Tarefa sem responsável aparece para a equipe, mas não como se fosse de quem lê.
-    const owner = holder ? 'Com você · ' : 'Sem responsável · ';
+    const owner = holder ? 'Com você' : 'Sem responsável';
     const source = taskSource(task, ctx.viewer?.role, contract);
     if (days !== null && days <= 2) items.push({ rank: days < 0 ? 1 : 3, due: days, taskId: task.id, canComplete: worksTasks, resolvesElsewhere: resolvesElsewhere(task), unassigned: !holder, tone: days < 0 ? 'danger' : 'neutral', icon: 'tasks', kind: 'Tarefa', title: task.title,
-      detail: `${owner}${about}${days < 0 ? `Vencida ${relativeDays(task.due_on)}` : `Prazo ${relativeDays(task.due_on)}`}`, cta: source?.label || 'Ver', href: ctx.href(source?.href || `/finance/tasks.html#task-${task.id}`) });
+      // Quantos dias faltam ou passaram já está ao lado; a data separa duas tarefas de mesmo nome (cada período de uma obrigação).
+      detail: `${owner}${about} · prazo em ${formatDate(task.due_on)}`, cta: source?.label || 'Ver', href: ctx.href(source?.href || `/finance/tasks.html#task-${task.id}`) });
   }
   // Tarefas abertas sem responsável (qualquer prazo, inclusive sem prazo): um
   // item de triagem que leva ao filtro existente da Caixa de Trabalho. A visão
@@ -175,9 +179,9 @@ export function actionItems(ctx, approvals) {
   if (worksTasks) {
     const open = data.tasks || [];
     // As que vencem em até 2 dias já aparecem uma a uma acima: não conta duas vezes.
-    const unassigned = open.filter((task) => !taskOwnerId(task) && !(daysUntil(task.due_on) !== null && daysUntil(task.due_on) <= 2)).length;
-    if (unassigned) items.push({ rank: 2, tone: 'warning', icon: 'tasks', kind: 'Atribuição', source: 'task',
-      title: `${plural(unassigned, 'tarefa aberta sem responsável', 'tarefas abertas sem responsável')}${open.length >= 100 ? ' (entre as 100 mais próximas)' : ''}`,
+    const unassigned = open.filter((task) => !taskOwnerId(task) && !(daysUntil(task.due_on) !== null && daysUntil(task.due_on) <= 2)).map((task) => task.id), listed = items.some((item) => item.unassigned);
+    const titleOf = (n) => `${listed ? 'Mais ' : ''}${plural(n, 'tarefa aberta sem responsável', 'tarefas abertas sem responsável')}${open.length >= 100 ? ' (entre as 100 mais próximas)' : ''}`;
+    if (unassigned.length) items.push({ rank: 2, tone: 'warning', icon: 'tasks', kind: 'Atribuição', source: 'task', unassignedIds: unassigned, titleOf, title: titleOf(unassigned.length),
       detail: 'Sem responsável, ninguém responde pelo prazo. Atribua na Caixa de Trabalho.', cta: 'Atribuir', href: ctx.href('/finance/tasks.html?filtro=sem-responsavel') });
   }
   // Mesmo nível de prioridade: o que vence antes vem primeiro.
@@ -346,7 +350,8 @@ export async function dashboard(ctx) {
     crossModuleSignals(ctx).catch(() => ({ items: [], failed: ['Relacionamentos', 'Tarifas', 'Dívida', 'Missões em andamento'], unavailable: [] })),
     loadEntities(ctx)
   ]);
-  const items = S ? S.withDebt(actionItems(ctx, approvals), signals.debt, signals.work) : actionItems(ctx, approvals);
+  const own = actionItems(ctx, approvals, { companyOf: (id) => (entities?.byId?.has(id) ? entityName(entities, id) : null) });
+  const items = S ? S.withDebt(own, signals.debt, signals.work) : own;
   // Rascunho do assistente ainda não criado: sem isso, quem sai no meio só
   // reencontra o que digitou abrindo "Nova solicitação" por acaso.
   if (editor) {

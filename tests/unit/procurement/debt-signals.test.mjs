@@ -40,7 +40,7 @@ test('cada papel recebe só o passo que pode dar', () => {
   assert.deepEqual(titles(read(debt, { manage: false }).items), ['Vencida e ainda ativa: Antiga', 'Vincular contrato: Operação B', 'Registrar 2 parcelas vencidas sem pagamento lançado'], 'analista não prepara solicitação nem confere pagamento');
   assert.deepEqual(read(debt, { manage: false, edits: false }).items, []);
   const [old, , , missing, review] = read(debt).items;
-  assert.deepEqual([old.why, old.rank, old.due, old.href], ['Venceu em 15/12/2026', 1, -12, '/finance/portfolio.html?acao=encerrar-operacao#facility-L']);
+  assert.deepEqual([old.why, old.rank, old.due, old.href], ['Venceu há 12 dias', 1, -12, '/finance/portfolio.html?acao=encerrar-operacao#facility-L']);
   assert.match(old.detail, /^Nível de grupo · O vencimento final passou em 15\/12\/2026 .*sem saldo registrado\. Confirme se foi quitada\.$/);
   assert.equal(missing.href, `/finance/portfolio.html?acao=registrar-pagamentos&entidade=${ENT}`);
   assert.match(missing.detail, /a mais antiga venceu em 15\/11\/2026 · falta de registro não prova que a parcela não foi paga/);
@@ -70,6 +70,33 @@ test('um assunto, uma linha: renovação recebe o valor, contrato substituído c
   // Sem a renovação na lista, a operação aparece por conta própria; o rascunho dela não aparece duas vezes.
   assert.deepEqual(titles(withDebt([], read({ endings: [ending('A', 80)] }))), ['Termina sem substituição registrada: Operação A']);
   assert.deepEqual(titles(withDebt([{ kind: 'Rascunho', rfq: 'r1', title: 'Revisar e abrir: Refinanciamento' }], read({ endings: [ending('A', 20, request('draft'))] }))), ['Substituição ainda em rascunho: Operação A']);
+});
+
+test('troca em curso que não chega a tempo: prazo de resposta e aviso prévio do mesmo contrato entram na linha dela', () => {
+  const expired = request('collecting', { response: { state: 'passed', deadline: '2026-11-07' }, offers: { received: 1, reviewing: 0, late: [], unknown: 0, expired: 1, standing: 0, valid_until: ['2026-12-09'], choice: null } });
+  const rows = () => [
+    { kind: 'Prazo', rfq: 'r1', settledBy: 'comparison', due: -50, late: 'Prazo de resposta terminou', rank: 1, tone: 'warning', title: 'Prazo encerrado: Refinanciamento' },
+    { kind: 'Prazo', rfq: 'r2', settledBy: 'comparison', due: -3, late: 'Prazo de resposta terminou', rank: 1, tone: 'warning', title: 'Prazo encerrado: Outra' },
+    { kind: 'Convites', rfq: 'r1', title: 'Convide instituições: Refinanciamento' },
+    { kind: 'Renovação', renews: 'c-A', settledBy: 'request', due: -6, late: 'Aviso prévio venceu', fact: 'O aviso prévio do contrato com Atlas venceu em 21 de dez de 2026.', covers: ['t9'], tone: 'danger', title: 'Aviso prévio vencido: Atlas', detail: 'x' }];
+  const after = withDebt(rows(), read({ endings: [ending('A', 24, expired)] }));
+  assert.deepEqual(titles(after), ['Prazo encerrado: Outra', 'Convide instituições: Refinanciamento', 'Validade da proposta venceu: Operação A']);
+  const row = after.at(-1);
+  assert.deepEqual([row.due, row.why, row.tone, row.covers], [-50, 'Prazo de resposta terminou há 50 dias', 'danger', ['t9']]);
+  assert.match(row.detail, /O aviso prévio do contrato com Atlas venceu em 21 de dez de 2026\.$/);
+  // Sem solicitação em curso, o aviso prévio continua pedindo a decisão, com o valor da dívida.
+  const alone = withDebt([{ kind: 'Renovação', renews: 'c-A', due: -6, title: 'Aviso prévio vencido: Atlas', detail: 'Vence em 24 dias.' }], read({ endings: [ending('A', 24)] }));
+  assert.deepEqual(titles(alone), ['Aviso prévio vencido: Atlas']);
+  // A que já anda a tempo não tem linha própria: a solicitação e a renovação ficam como estão.
+  assert.deepEqual(titles(withDebt(rows(), read({ endings: [ending('A', 24, request('collecting'))] }))), titles(rows()));
+});
+
+test('tarefa sem responsável que a missão já mostra não é contada de novo', () => {
+  const work = missionWorkSignals({ groups: { review_open: [{ mission_id: '00000000-0000-4000-8000-0000000000f1', legal_entity_id: ENT, reason: 'review_task_open', objective: 'Revisar.', task_id: 't1' }] }, tasks: [{ id: 't1', assignee_id: null }], viewer: { id: 'me' }, edits: true, executes: true, nameOf });
+  const triage = (ids) => ({ kind: 'Atribuição', unassignedIds: ids, titleOf: (n) => `${n} sem responsável`, title: `${ids.length} sem responsável` });
+  assert.deepEqual(titles(withDebt([triage(['t1', 't2'])], undefined, work)), ['1 sem responsável', 'Concluir revisão: Revisar.']);
+  assert.deepEqual(titles(withDebt([triage(['t1'])], undefined, work)), ['Concluir revisão: Revisar.']);
+  assert.deepEqual(titles(withDebt([triage(['t2'])], undefined, work)), ['1 sem responsável', 'Concluir revisão: Revisar.']);
 });
 
 test('missões em andamento: executar é de quem aprova, reavaliar de quem edita, revisão de quem tem a tarefa', () => {
