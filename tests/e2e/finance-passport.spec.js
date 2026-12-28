@@ -113,6 +113,41 @@ test('Perfil mostra cobertura, proveniência e frescor sem virar nota', async ({
   await noOverflow(page, 'Perfil');
 });
 
+test('Perfil: o que a carteira já tem é oferecido no campo, e só entra quando a pessoa usa e salva', async ({ page }) => {
+  const state = await mockPassport(page), row = (operation, institution, maturity_on) => ({ operation, institution, maturity_on });
+  let answer = { status: 200, body: { ok: true, structure: { status: 'available', as_of: new Date().toISOString().slice(0, 10), group_level: null, unit_level: null, operations: [row('Giro', 'Banco Beta', '2099-06-10'), row('CCB', 'Banco Alfa', '2098-11-30')] } } };
+  await page.route('**/api/finance/economic-twin/structure**', (route) => route.fulfill({ status: answer.status, contentType: 'application/json', body: JSON.stringify(answer.body) }));
+  await page.route('**/api/finance/registered-debt**', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, registry: { scope: 'group', on: '2026-12-01', status: 'complete', movements_read: true, oldest: '2026-12-01', newest: '2026-12-01', missing: [], guarantees: [{ operation: 'Fiança' }], group_level: 0,
+    currencies: [{ currency: 'BRL', total: '7750000.00', operations: 1 }], operations: [{ facility_id: 'f1', operation: 'Giro', legal_entity_id: null, currency: 'BRL', amount: '7750000.00', balance_as_of: '2026-12-01' }] } }) }));
+  await page.goto('/finance/passport.html');
+  await page.locator('#field-bancos_relacionamento').getByRole('button', { name: 'Preencher Bancos de relacionamento' }).click();
+  const banks = page.getByRole('dialog', { name: 'Bancos de relacionamento' });
+  await expect(banks.getByTestId('profile-from-debt')).toContainText('Na carteira: Banco Alfa e Banco Beta');
+  await expect(banks.getByLabel('Valor')).toHaveValue('');
+  await noOverflow(page, 'Perfil com a carteira');
+  await banks.getByRole('button', { name: 'Usar este texto' }).click();
+  await expect(banks.getByLabel('Valor')).toHaveValue('Banco Alfa e Banco Beta');
+  await banks.getByRole('button', { name: 'Salvar' }).click();
+  await expect(page.locator('#field-bancos_relacionamento')).toContainText('Banco Alfa e Banco Beta');
+  expect(state.writes.map((body) => [body.field_key, body.field_value, body.source])).toEqual([['bancos_relacionamento', 'Banco Alfa e Banco Beta', 'declarado_pela_empresa']]);
+  // O valor da dívida vem da soma dos saldos, sem falar de cláusula.
+  await page.getByRole('button', { name: 'Preencher Endividamento bancário declarado (R$)' }).click();
+  const debt = page.getByRole('dialog', { name: 'Endividamento bancário declarado (R$)' });
+  await debt.getByRole('button', { name: /^Ver a dívida registrada em/ }).click();
+  await expect(debt).toContainText(/R\$\s7\.750\.000,00 em 1 operação na carteira/);
+  await expect(debt).not.toContainText(/cláusula/i);
+  await debt.getByRole('button', { name: 'Usar esta dívida' }).click();
+  await expect(debt.getByLabel('Valor')).toHaveValue('7.750.000,00');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^Descartar/ }).click();
+  // Leitura que falha é dita, e o campo continua editável.
+  answer = { status: 503, body: { ok: false } };
+  await page.getByRole('button', { name: 'Preencher Calendário de vencimentos' }).click();
+  const dates = page.getByRole('dialog', { name: 'Calendário de vencimentos' });
+  await expect(dates.getByRole('alert').filter({ hasText: 'Não foi possível ler a carteira agora.' })).toBeVisible();
+  await expect(dates.getByLabel('Valor')).toBeEditable();
+});
+
 test('Perfil: situação e busca recortam os campos juntas e o cartão vazio sai da tela', async ({ page }) => {
   await mockPassport(page);
   await page.goto('/finance/passport.html');

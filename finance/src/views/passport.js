@@ -198,6 +198,9 @@ function valueControl(spec, value) {
   return area;
 }
 
+/** Campos que a carteira de dívida responde. */
+const DEBT_FIELDS = ['endividamento_bancario', 'bancos_relacionamento', 'linhas_credito_contratadas', 'calendario_vencimentos'];
+
 function editField(ctx, item, documents) {
   const spec = catalogField(item.key);
   const form = el('form', { class: 'stack', novalidate: true });
@@ -206,8 +209,12 @@ function editField(ctx, item, documents) {
   const source = el('select', { name: 'source', required: true });
   for (const key of WRITABLE_SOURCES) source.add(new Option(SOURCE_LABELS[key], key));
   source.value = WRITABLE_SOURCES.includes(item.source) ? item.source : 'declarado_pela_empresa';
+  // O que a carteira já tem: a leitura só acontece com o formulário aberto.
+  const known = el('div', { hidden: true });
+  if (DEBT_FIELDS.includes(item.key)) import('./shared/profile-from-debt.js').then((m) => { known.append(m.profileFromDebt(ctx, { key: item.key, entity: ctx.passportEntityId || null, control: value })); known.hidden = false; }).catch(() => {});
   const fields = [
     field({ label: spec?.type === 'document' ? 'Descrição do documento' : 'Valor', control: value, required: true, hint }),
+    known,
     field({ label: 'Origem do dado', control: source, required: true, hint: 'Diga de onde veio o número. O Arandu não altera nem reinterpreta o valor informado.' })
   ];
   let documentSelect = null;

@@ -11,9 +11,9 @@ const typed = (control, decimals) => { const value = moneyInput(control.value); 
 
 /**
  * @param {{ entity:string|null, on:string, limit:{net:boolean, part:string, said:string}, onUse:(found:{debt:string, provenance:string}) => void }} options
- *   `entity`: empresa ou unidade da cláusula; nulo = cláusula do grupo. `on`: data da dívida. `limit`: a dívida de que a cláusula fala (debtOfClause).
+ *   `clause`: falso quando o campo não responde a uma cláusula (Perfil financeiro). `entity`: empresa ou unidade da cláusula; nulo = cláusula do grupo. `on`: data da dívida. `limit`: a dívida de que a cláusula fala (debtOfClause).
  */
-export function registeredDebt(ctx, { entity, on, limit, onUse }) {
+export function registeredDebt(ctx, { entity, on, limit, onUse, clause = true }) {
   const { net, part, said } = limit, some = { usd: ' em dólar', foreign: ' em moeda estrangeira' }[part] ?? '';
   const box = el('div', { class: 'reg-debt', 'data-testid': 'registered-debt' });
   const ask = button(`Ver a dívida registrada em ${formatDate(on)}`, { size: 'sm', variant: 'ghost', iconName: 'search', onClick: load });
@@ -33,7 +33,7 @@ export function registeredDebt(ctx, { entity, on, limit, onUse }) {
 
   function show(registry) {
     const link = (row) => el('a', { href: ctx.href(`/finance/portfolio.html#facility-${row.facility_id}`), text: row.operation });
-    if (registry.status === 'none') return [el('p', { role: 'status', text: `Nenhuma operação${some} registrada era devida em ${formatDate(on)}.` }), ...outsideTexts(registry).map((text) => mutedText(text))];
+    if (registry.status === 'none') return [el('p', { role: 'status', text: `Nenhuma operação${some} registrada era devida em ${formatDate(on)}.` }), ...outsideTexts(registry, { clause }).map((text) => mutedText(text))];
     const total = registry.currencies.map((row) => `${moneyIn(row.total, row.currency) ?? row.total} em ${plural(row.operations, 'operação', 'operações')}`).join(' e ');
     const complete = registry.status === 'complete';
     const nodes = [el('p', { role: 'status' }, [el('strong', { text: total || 'Nenhum saldo registrado' }), textSpan(` ${complete ? 'na carteira' : 'com saldo na carteira, ainda incompleto'}. ${balanceDatesText(registry) ?? ''}`.trimEnd())])];
@@ -48,7 +48,7 @@ export function registeredDebt(ctx, { entity, on, limit, onUse }) {
     if (some) nodes.push(mutedText(`Só as operações${some}, como diz a cláusula.`));
     if (registry.operations.length) nodes.push(el('details', { class: 'eco-details' }, [el('summary', { text: `Ver ${plural(registry.operations.length, 'operação somada', 'operações somadas')}` }),
       el('ul', { class: 'context-amounts', role: 'list' }, registry.operations.map((row) => el('li', {}, [link(row), el('strong', { text: moneyIn(row.amount, row.currency) ?? row.amount }), mutedText(`Saldo de ${formatDate(row.balance_as_of)}`, 'span')])))]));
-    nodes.push(...outsideTexts(registry).map((text) => mutedText(text)));
+    nodes.push(...outsideTexts(registry, { clause }).map((text) => mutedText(text)));
     return nodes;
   }
 
@@ -72,7 +72,7 @@ export function registeredDebt(ctx, { entity, on, limit, onUse }) {
     } });
     for (const control of [rate, cash]) control?.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); go.click(); } });
     const fields = [rate && field({ label: `Dólar em ${formatDate(on)} (R$ por US$)`, control: rate }), cash && field({ label: 'Caixa a descontar, na mesma data (R$)', control: cash })].filter(Boolean);
-    return [...(fields.length ? [el('div', { class: 'reg-debt-fields' }, fields)] : []), error, go, mutedText('Confira se a cláusula define dívida do mesmo jeito: juros já incorridos, garantias e outras obrigações podem entrar nela.')];
+    return [...(fields.length ? [el('div', { class: 'reg-debt-fields' }, fields)] : []), error, go, mutedText(clause ? 'Confira se a cláusula define dívida do mesmo jeito: juros já incorridos, garantias e outras obrigações podem entrar nela.' : 'É a soma dos saldos registrados. Confira se falta dívida que não está na carteira e se todas estas operações são bancárias.')];
   }
   return box;
 }
