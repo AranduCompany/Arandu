@@ -55,10 +55,10 @@ test('contagem das vencidas e pergunta às instituições, que não diz de quem 
 test('próximo passo: antes de encerrar a coleta, a validade vencida aparece; rascunho com prazo passado pede o prazo', () => {
   const invites = [{ provider_id: 'a', status: 'accepted' }];
   const step = (rfq) => negotiationNextStep({ status: 'collecting', revision: 1, invites, proposals: [row('2027-01-19')], ...rfq }, TODAY);
-  assert.deepEqual(step(), { actor: 'company', text: 'Todas responderam: encerrar a coleta e avaliar', detail: '1 de 1 respondeu. A validade da proposta recebida venceu: confirme com as instituições ou peça nova versão antes de encerrar.', code: 'close' });
+  assert.deepEqual(step(), { actor: 'company', text: 'Todas responderam: encerrar a coleta e avaliar', detail: '1 de 1 respondeu. A validade da proposta recebida venceu: confirme com a instituição ou peça nova versão antes de encerrar.', code: 'close' });
   assert.equal(step({ proposals: [row('2027-02-19')] }).detail, '1 de 1 respondeu');
   assert.match(step({ response_deadline: '2027-01-10' }).detail, /antes de encerrar\.$/);
-  assert.equal(step({ status: 'comparing' }).detail, 'A validade da proposta recebida venceu.');
+  assert.equal(step({ status: 'comparing' }).detail, 'A validade da proposta recebida venceu: confirme com a instituição.');
   assert.equal(step({ status: 'comparing', proposals: [row(null)] }).detail, null);
   // Quem lê "os outros convites fecharam" não perde a frase, e ela não ganha ponto duplo.
   const closed = [...invites, { provider_id: 'b', status: 'declined' }];

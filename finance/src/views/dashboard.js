@@ -12,7 +12,7 @@ import { memberName } from './shared/people.js';
 import { currentStep, approvalSummaryLine, isViewerTurn } from './shared/approvals.js';
 import { eventTitle } from './shared/collaboration.js';
 import { requestValidityTag } from './shared/validity-notice.js';
-import { expiredText, requestValidity, validityLine } from '../../../lib/finance/proposal-validity.mjs';
+import { expiredAskText, expiredText, requestValidity, validityLine } from '../../../lib/finance/proposal-validity.mjs';
 import { TASK_EDITORS, taskChangeError, taskOwnerText } from './shared/tasks.js';
 import { entityName, loadEntities } from './entities.js';
 import { entitySummaryCard } from './entity-forms.js';
@@ -76,12 +76,12 @@ export function actionItems(ctx, approvals) {
       if (['open', 'collecting'].includes(rfq.status)) {
         const days = daysUntil(rfq.response_deadline);
         const invited = (rfq.invites || []).length || rfq.invites_count || 0;
-        const answered = (rfq.proposals || []).length, expired = expiredText(rfq.proposals ?? [], todayIso());
+        const answered = (rfq.proposals || []).length, expired = expiredAskText(rfq.proposals ?? [], todayIso());
         if (days !== null && days >= 0 && days <= 7) {
           items.push({ rank: days <= 2 ? 1 : 2, due: days, tone: days <= 2 ? 'danger' : 'warning', icon: 'clock', kind: 'Prazo', title: `Encerra ${relativeDays(rfq.response_deadline)}: ${rfq.title}`,
             detail: `${answered} de ${invited || '—'} instituições responderam`, cta: 'Acompanhar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}`) });
         } else if (days !== null && days < 0) {
-          items.push({ rank: 1, due: days, tone: 'warning', icon: 'clock', kind: 'Prazo', title: `Prazo encerrado: ${rfq.title}`, detail: `${plural(answered, 'proposta', 'propostas')}. ${expired ? `${expired}: confirme com as instituições antes de encerrar a coleta.` : 'Encerre a coleta para avaliar.'}`, cta: 'Avaliar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#comparacao`) });
+          items.push({ rank: 1, due: days, tone: 'warning', icon: 'clock', kind: 'Prazo', title: `Prazo encerrado: ${rfq.title}`, detail: `${plural(answered, 'proposta', 'propostas')}. ${expired ? `${expired} antes de encerrar a coleta.` : 'Encerre a coleta para avaliar.'}`, cta: 'Avaliar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#comparacao`) });
         }
         if (!invited) items.push({ rank: 2, tone: 'accent', icon: 'send', kind: 'Convites', title: `Convide instituições: ${rfq.title}`, detail: 'A solicitação está aberta, mas ninguém foi convidado.', cta: 'Convidar', href: ctx.href(`/finance/rfq.html?id=${rfq.id}#visao-geral`) });
       }

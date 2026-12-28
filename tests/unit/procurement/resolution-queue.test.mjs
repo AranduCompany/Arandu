@@ -466,6 +466,8 @@ test('operação que termina completa a renovação que já está na fila; sem e
   const table = (request, manage = true) => { const [i] = build({ structure: at(ending({ state: 'request', request: { id: id(71), title: 'Capital de giro', status: 'comparing', ...request } })), manage }).items; return [i.rank, i.status.label, i.status.tone, i.next, i.href.split('?')[1]]; };
   assert.deepEqual(table({ offers: offers() }), ['open', 'Substituição em andamento', 'info', 'Ver propostas', `id=${id(71)}#comparacao`]);
   assert.deepEqual(table({ offers: offers({ late: late1 }) }), ['due', 'Nenhuma proposta fica pronta antes do vencimento', 'warning', 'Ver propostas', `id=${id(71)}#comparacao`]);
+  // Todas vencidas: só a instituição diz se ainda valem, e o passo é abrir a comparação, onde se pergunta a ela.
+  assert.deepEqual(table({ offers: offers({ expired: 1, standing: 0 }) }), ['due', 'Validade da proposta venceu', 'warning', 'Ver propostas', `id=${id(71)}#comparacao`]);
   assert.deepEqual(table({ status: 'collecting', response: { state: 'passed', days: null, deadline: '2026-12-20' }, offers: offers({ received: 0 }) }), ['due', 'Sem proposta para avaliar', 'warning', 'Rever prazo de resposta', `id=${id(71)}`]);
   assert.equal(table({ status: 'collecting', response: { state: 'passed', days: null, deadline: '2026-12-20' }, offers: offers({ received: 0 }) }, false)[3], 'Ver solicitação');
   assert.deepEqual(table({ status: 'decided', offers: offers({ late: late1, choice: { provider: 'Meridian', available_on: '2027-01-26', late: true } }) }), ['due', 'Escolhida só fica pronta depois do vencimento', 'warning', 'Ver solicitação', `id=${id(71)}`]);
