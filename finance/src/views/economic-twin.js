@@ -169,7 +169,7 @@ export async function economicTwinPage(ctx) {
         el('div', { class: 'form-actions' }, [linkButton('Simular a inflação', ctx.href(`/finance/economic-impact.html?${new URLSearchParams({ entidade: id, cenario: 'ipca' })}`), { size: 'sm' })])].filter(Boolean)) : null,
       loose > 1 ? el('div', { class: 'form-actions', 'data-testid': 'twin-register-contracts' }, [mutedText(`${loose} operações esperam os termos do contrato.`), linkButton('Registrar os contratos', ctx.href(portfolioHref(id, 'registrar-contratos')), { size: 'sm' })]) : null,
       rows.length
-        ? el('ul', { class: 'twin-exposures', role: 'list' }, rows.map((row) => exposureItem(row)))
+        ? el('ul', { class: 'twin-exposures', role: 'list' }, rows.map((row) => exposureItem(row, id)))
         : emptyState({ title: 'Nenhuma operação registrada nesta entidade', text: 'Sem operação registrada não há exposição a mostrar. Isso não é exposição zero.', compact: true,
           action: el('a', { class: 'btn btn-secondary btn-sm', href: ctx.href(portfolioHref(id)), text: 'Registrar na carteira' }) }),
       el('details', { class: 'eco-details' }, [el('summary', { text: 'Limites desta visão' }),
@@ -177,11 +177,13 @@ export async function economicTwinPage(ctx) {
     ]);
   }
 
-  function stepsFor(row) {
+  function stepsFor(row, id) {
     const steps = exposureSteps(row).map((gap) => dataStep(gap, row));
+    // Sem nada a corrigir no registro, o que resta é declarar as parcelas no próprio cenário.
+    if (!steps.length && row.schedule_gaps?.length && row.classification === 'calculable_di_252') steps.push({ verb: 'Declarar as parcelas em Cenários', href: `/finance/economic-impact.html?entidade=${encodeURIComponent(id)}#juros` });
     return steps.length ? el('div', { class: 'form-actions' }, steps.map((step) => linkButton(step.verb, ctx.href(step.href), { size: 'sm', attrs: { 'aria-label': `${step.verb}: ${row.name || 'operação'}` } }))) : null;
   }
-  function exposureItem(row) {
+  function exposureItem(row, id) {
     const view = exposureView(row);
     const gaps = exposureGaps(row);
     const balance = row.balance?.outstanding != null
@@ -205,7 +207,7 @@ export async function economicTwinPage(ctx) {
       mutedText(view.text),
       gaps.length ? el('ul', { class: 'impact-list', role: 'list', 'aria-label': 'O que falta ou conflita' }, gaps.map((text) => el('li', { text }))) : null,
       // Numa data passada, o que faltava pode já ter sido registrado: o passo só aparece na leitura de hoje.
-      asOf.value === cutoffToday() && ctx.can?.('edit_profile') ? stepsFor(row) : null,
+      asOf.value === cutoffToday() && ctx.can?.('edit_profile') ? stepsFor(row, id) : null,
       el('p', { class: 'muted small twin-evidence' }, [textSpan(`Evidência: ${evidence}. `), contract ? el('a', { href: contract, ...recordAttrs('contrato', row.contract_id), text: 'Abrir o contrato' }) : null,
         (row.conflicts ?? []).some((code) => MISMATCH.has(code)) ? el('span', {}, [textSpan(' · '), el('a', { href: ctx.href(`/finance/data-quality.html${entity() ? `?entidade=${encodeURIComponent(entity())}` : ''}#divergencias`), text: 'Comparar os registros' })]) : null].filter(Boolean))
     ].filter(Boolean));
