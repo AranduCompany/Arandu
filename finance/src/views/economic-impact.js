@@ -554,7 +554,7 @@ export async function economicImpact(ctx) {
     const step = covenantShockStep(registered, shocks);
     if (!step) return null;
     const action = step.kind === 'bring' ? button(step.label, { type: 'button', iconName: 'arrowRight', onClick: () => { workbench.select('fatores', { focus: true }); factorsPanel.bring(step); } })
-      : step.kind === 'register' && canPropose(ctx.viewer?.role) ? linkButton('Registrar covenant', ctx.href(`/finance/covenants.html?entidade=${encodeURIComponent(entitySelect.value)}`)) : null;
+      : step.kind === 'register' && ctx.can('create_rfq') ? linkButton('Registrar covenant', ctx.href(`/finance/covenants.html?entidade=${encodeURIComponent(entitySelect.value)}&acao=registrar-clausula`)) : null;
     const node = card({ title: 'Efeito no covenant', body: [el('p', { text: step.text }), ...(action ? [el('div', { class: 'form-actions' }, [action])] : [])] });
     node.dataset.testid = 'impact-covenant-step';
     return node;

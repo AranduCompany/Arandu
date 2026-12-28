@@ -1,10 +1,9 @@
 // Covenants e obrigações (ARA-51): uma linha por cláusula, com o medido contra o limite, o prazo do período e o próximo passo.
 // A linha abre o painel do período, onde ficam os formulários do servidor. Aqui nada conclui conformidade.
 import { el, formatDate, icon, plural, textSpan, todayIso } from '../core.js';
-import { button, card, emptyState, errorState, field, formDrawer, linkButton, loading, mutedText, tag } from '../ui.js';
+import { button, card, emptyState, errorState, field, linkButton, loading, mutedText, tag, toastError } from '../ui.js';
 import { entityName, focusOn, linkedEntity, loadEntities, selectedEntity } from './entities.js';
 import { contractName, originContext } from './ledger.js';
-import { withContractField } from './contract-field.js';
 import { openRecord } from './record-panel.js';
 import { covenantValue, obligationState } from './record/covenant-shared.js';
 import { memberName } from './shared/people.js';
@@ -104,21 +103,29 @@ export async function covenants(ctx) {
   let group = null;
   let seq = 0;
 
-  function register(form) {
-    const fields = withContractField(form.fields, { contracts: ctx.data.contracts, entities, wanted: params.get('contrato') || controls.contract_id.value });
-    formDrawer(form.title, form.intro, fields, async (values) => {
-      await ctx.send(form.post, { organization_id: ctx.organization.id, ...form.fixed, ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null)) });
-      await load();
-    }, undefined, { onUncertain: load });
+  const contractStep = () => linkButton('Registrar contrato', ctx.href('/finance/contracts.html?acao=registrar-contrato'), { variant: 'primary', iconName: 'plus' });
+  async function register(form) {
+    try { (await import('./covenant-form.js')).openClauseForm(ctx, form, { entities, wanted: params.get('contrato') || controls.contract_id.value, contractStep: contractStep(), onSaved: load, onUncertain: load }); }
+    catch (error) { toastError(error); }
+  }
+  const registerButton = (form, label, variant) => button(label, { variant, attrs: { 'data-intent': 'registrar-clausula' }, onClick: () => register(form) });
+  /** Sem nenhuma cláusula: quem pode registrar recebe o passo; quem só lê, quem pode dar. */
+  function firstClause(board) {
+    const empty = board.empty ?? { title: 'Nenhuma cláusula neste recorte' }, form = manage ? board.forms?.[0] : null;
+    if (!form) return { title: empty.title, text: 'Quem administra a organização ou responde pelo financeiro registra os limites e as entregas que os contratos pedem.' };
+    const contracts = (form.fields.find(([key]) => key === 'contract_id')?.[2] ?? []).some(([id]) => id);
+    return { ...empty, action: contracts ? registerButton(form, 'Registrar a primeira cláusula', 'primary') : contractStep() };
   }
 
   function draw(board) {
     const items = board.items ?? [];
-    actions.replaceChildren(...(manage ? board.forms ?? [] : []).map((form) => button(form.label, { variant: 'primary', onClick: () => register(form) })));
     origin?.update();
     // Filtro sem cláusula não é empresa sem cláusula: diz o filtro e não convida a registrar a primeira.
-    const filtered = FILTERS.some(([key]) => controls[key].value) || params.has('obligation_id');
-    if (!items.length) { body.replaceChildren(emptyState({ iconName: 'calendar', ...(filtered ? { title: 'Nenhuma cláusula neste filtro', text: 'Pode haver cláusulas fora dele. Troque o filtro acima para ver as outras.' } : board.empty ?? { title: 'Nenhuma cláusula neste recorte' }) })); return; }
+    // Com uma só empresa cadastrada, escolhê-la não esconde nada: a lista dela já traz as do grupo.
+    const filtered = FILTERS.some(([key]) => controls[key].value && !(key === 'legal_entity_id' && entities.rows.length === 1)) || params.has('obligation_id');
+    // Sem nenhuma cláusula, o botão fica no próprio aviso: dois iguais na tela não ajudam.
+    actions.replaceChildren(...(manage && (items.length || filtered) ? board.forms ?? [] : []).map((form) => registerButton(form, form.label, 'primary')));
+    if (!items.length) { body.replaceChildren(emptyState({ iconName: 'calendar', ...(filtered ? { title: 'Nenhuma cláusula neste filtro', text: 'Pode haver cláusulas fora dele. Troque o filtro acima para ver as outras.' } : firstClause(board)) })); return; }
     const focus = controls.legal_entity_id.value, above = focus ? items.filter((item) => !item.legal_entity_id).length : 0;
     // Com uma unidade escolhida, as da empresa dela também entram: a obrigação vale para a filial.
     const parent = entities.byId.get(focus)?.parent_id, company = parent ? items.filter((item) => item.legal_entity_id === parent).length : 0;

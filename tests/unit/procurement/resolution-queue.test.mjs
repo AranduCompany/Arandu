@@ -399,10 +399,10 @@ test('dado que falta: o passo é o da lacuna que resolve, e a consequência não
   s.structure.coverage = [{ id: 'contract', label: 'Contrato vinculado', total: 3, missing_total: 1, missing: [missing('operação sem contrato vinculado')] },
     { id: 'terms', label: 'Termos', total: 3, missing_total: 1, missing: [missing('operação sem contrato vinculado')] }];
   const read = () => build({ structure: s }).items.filter((i) => i.key === `data:${F2}`).map((i) => [i.status.label, i.gaps, i.next, new URL(i.href, 'https://x.example').searchParams.get('acao')]);
-  assert.deepEqual(read(), [['Falta 1 dado', ['Contrato vinculado: operação sem contrato vinculado.'], 'Vincular contrato', 'vincular-contrato']]);
+  assert.deepEqual(read(), [['Falta 1 dado', ['Operação sem contrato vinculado.'], 'Vincular contrato', 'vincular-contrato']]);
   // Cronograma que não confere porque o saldo é antigo: abrir o cronograma não resolve nada.
   s.structure.coverage = [{ id: 'schedule', label: 'Cronograma', total: 3, missing_total: 1, missing: [missing('há parcelas vencidas depois do último saldo: atualize o saldo', { fix: 'balance' })] }];
-  assert.deepEqual(read(), [['Falta 1 dado', ['Cronograma: há parcelas vencidas depois do último saldo: atualize o saldo.'], 'Registrar saldo', 'registrar-saldo']]);
+  assert.deepEqual(read(), [['Falta 1 dado', ['Há parcelas vencidas depois do último saldo: atualize o saldo.'], 'Registrar saldo', 'registrar-saldo']]);
   // Cronograma que não existe é registrado, não conferido; a tarefa já aberta com o título de antes continua reconhecida.
   s.structure.coverage[0].missing = [{ facility_id: F1, operation: 'Giro CDI', reason: 'sem cronograma de principal registrado', fix: 'schedule_missing' }];
   const row = build({ structure: s }).items.find((i) => i.key === `data:${F1}`);
@@ -525,7 +525,7 @@ test('dívida vencida ou já substituída que continua ativa: uma linha, com a q
   const [own] = items;
   assert.deepEqual([own.group, own.status, own.next, own.href, own.when, own.operations], ['act', { label: 'Substituída e ainda ativa', tone: 'warning' }, 'Registrar quitação', `/finance/portfolio.html?acao=encerrar-operacao&de=central#facility-${F1}`, { at: '2027-01-14', label: 'Substituta começou em' }, [F1]]);
   assert.match(own.what, /^Prefixado começou em 14\/01\/2027 no lugar dela, e esta operação continua ativa, com R\$\s100,00 de saldo em 05\/01\/2027\. Se foi quitada, registre a quitação; se foi só em parte, registre o saldo que ficou\.$/);
-  assert.deepEqual([own.origin, own.gaps], [['Até lá, ela continua somando na dívida, no calendário e nos cenários'], ['Saldo: saldo antigo.']]);
+  assert.deepEqual([own.origin, own.gaps], [['Até lá, ela continua somando na dívida, no calendário e nos cenários'], ['Saldo antigo.']]);
   assert.deepEqual(own.links, [{ label: 'Registrar o saldo que ficou', href: `/finance/portfolio.html?acao=registrar-saldo&de=central#facility-${F1}` }, { label: 'Ver a substituta', href: `/finance/portfolio.html#facility-${F2}` }]);
   // Quem não registra na carteira recebe um passo que consegue dar.
   const [reader] = build({ structure: at([row()]), viewer: { id: id(90), role: 'viewer' } }).items;

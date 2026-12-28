@@ -1013,11 +1013,11 @@ test('covenants: origem desconhecida ou malformada não expõe identificador nem
 test('12.1 obrigações: aberto pelo contrato, o formulário já traz o contrato e nenhum rótulo é identificador', async ({ page }) => {
   await mockSession(page);
   const OTHER = '00000000-0000-4000-8000-0000000000d2';
-  const form = { label: 'Registrar obrigação', primary: true, title: 'Registrar covenant ou obrigação', post: 'covenants/open', intro: '',
+  const form = { label: 'Registrar cláusula', primary: true, title: 'Registrar cláusula do contrato', post: 'covenants/open', intro: '',
     fields: [['contract_id', 'Contrato', [['', 'Selecione'], [OTHER, 'Banco Aurora · Crédito empresarial · até 31/03/2027'], [CONTRACT, 'Capital de giro carteira · Banco Carteira']], { required: true }], ['title', 'Título', 'text', { required: true }]] };
   await page.route('**/api/finance/covenants?**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, cards: [], columns: [], rows: [], empty: { title: 'Nenhuma obrigação' }, options: {}, forms: [form] }) }));
   await page.goto(`/finance/covenants.html?contract_id=${CONTRACT}&contrato=${CONTRACT}`);
-  await page.getByRole('button', { name: 'Registrar obrigação' }).click();
+  await page.getByRole('button', { name: 'Registrar cláusula' }).click();
   const select = page.getByRole('dialog').getByLabel('Contrato');
   await expect(select).toHaveValue(CONTRACT);
   await expect(select.locator('option:checked')).toHaveText('Capital de giro carteira · Banco Carteira');
