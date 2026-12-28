@@ -2,13 +2,14 @@
 // Aba Aprovações: pedidos, etapas, ações e formulário de pedido. Carregada ao abrir a aba.
 // Extraído de views/rfq.js (v7.0).
 
-import { el, icon, money, percent, APPROVAL_STATUS, timeAgo, textSpan, textStrong, todayIso, plural } from '../../core.js';
+import { el, icon, APPROVAL_STATUS, timeAgo, textSpan, textStrong, todayIso, plural } from '../../core.js';
 import { pill, button, emptyState, errorState, loading, toast, confirmDialog, promptDialog, field, person, onSubmit, sessionLink, mutedText, toastError } from '../../ui.js';
 import { approvalSteps, approvalActions, currentStep, approvalSummaryLine } from '../shared/approvals.js';
 import { askForColleague, memberName, memberTitle } from '../shared/people.js';
-import { keyTerms } from '../shared/terms.js';
+import { keyTerms, offerLine, offerText } from '../shared/terms.js';
 import { requestTasks } from '../shared/request-tasks.js';
 import { validityNotice, validityTag } from '../shared/validity-notice.js';
+import { requestedProposal } from '../../../../lib/finance/approval-turn.mjs';
 import { requestValidity } from '../../../../lib/finance/proposal-validity.mjs';
 
 export function lazyPolicyTimeline(ctx, request, options) {
@@ -25,7 +26,7 @@ export function lazyPolicyTimeline(ctx, request, options) {
 
 export function approvalCard(ctx, request, rfq, { onChange, compact = false } = {}) {
   const external=request.snapshot?.selected_source;
-  const proposal = external?{provider_name:`${external.provider_name||'Instituição declarada'} · fonte externa`,terms:external.terms,currency:external.currency}:(rfq.proposals || []).find((row) => row.id === request.proposal_id);
+  const proposal = requestedProposal(request, rfq);
   const step = currentStep(request);
   const mine = request.viewer_can_act ?? (step && step.approver_id === ctx.viewer?.id);
   const summary = request.policy_snapshot ? `${(request.stages || []).filter((stage) => ['approved', 'waived'].includes(stage.status)).length} de ${(request.stages || []).length} etapas` : approvalSummaryLine(request);
@@ -36,7 +37,7 @@ export function approvalCard(ctx, request, rfq, { onChange, compact = false } = 
     el('header', { class: 'approval-head' }, [
       el('div', {}, [
         el('p', { class: 'approval-kicker', text: `${summary} · solicitado por ${memberName(ctx.members, request.requested_by)} ${timeAgo(request.requested_at)}` }),
-        el('h3', { class: 'approval-title', text: proposal ? `${proposal.provider_name} · proposta v${request.proposal_version}` : `Proposta v${request.proposal_version}` })
+        el('h3', { class: 'approval-title', text: proposal ? `${proposal.provider_name}${external ? ' · fonte externa' : ''} · proposta v${request.proposal_version}` : `Proposta v${request.proposal_version}` })
       ]),
       pill(request.stale && request.status === 'pending' ? { label: 'Desatualizada', tone: 'danger', icon: 'alert' } : APPROVAL_STATUS[request.status])
     ]),
@@ -49,7 +50,7 @@ export function approvalCard(ctx, request, rfq, { onChange, compact = false } = 
     // O que a equipe ainda não terminou, antes dos botões de quem decide.
     request.status === 'pending' && !request.stale && !compact ? requestTasks(ctx, rfq.id, { heading: 'h4' }) : null
   ].filter(Boolean));
-  if (mine && !request.stale) node.append(el('div', { class: 'approval-cta' }, [el('p', { class: 'approval-your-turn' }, [icon('clock', { size: 14 }), textSpan(request.policy_snapshot ? 'Você é aprovador(a) de uma etapa ativa.' : 'Sua decisão é a próxima etapa.')]), approvalActions(ctx, request, { onDone: onChange, notice: () => validityNotice(ctx, rfq, validity, { ask: false }) })]));
+  if (mine && !request.stale) node.append(el('div', { class: 'approval-cta' }, [el('p', { class: 'approval-your-turn' }, [icon('clock', { size: 14 }), textSpan(request.policy_snapshot ? 'Você é aprovador(a) de uma etapa ativa.' : 'Sua decisão é a próxima etapa.')]), approvalActions(ctx, request, { onDone: onChange, offer: () => offerLine(rfq.product, proposal), notice: () => validityNotice(ctx, rfq, validity, { ask: false }) })]));
   if (request.status === 'pending' && request.policy_snapshot && ctx.can?.('create_rfq')) {
     node.append(el('div', { class: 'row-actions' }, button('Substituir este pedido', { variant: 'ghost', size: 'sm', iconName: 'edit', onClick: async () => {
       const reason = await promptDialog({ title: 'Substituir o pedido?', keep: `substituir:${request.id}`, description: 'O pedido atual é encerrado como substituído (por exemplo, para reavaliar sob a versão nova da política). Nada muda sozinho: depois você pede uma nova aprovação.', label: 'Motivo', minLength: 3, confirmLabel: 'Substituir', tone: 'danger' });
@@ -97,7 +98,7 @@ export function approvalRequestForm(ctx, rfq, latest) {
   proposals.forEach((proposal) => {
     proposalGroup.append(el('label', { class: 'radio-card' }, [
       el('input', { type: 'radio', name: 'proposal_id', value: proposal.id, checked: single, required: true }),
-      el('span', { class: 'radio-card-text' }, [textStrong(proposal.provider_name), mutedText(`v${proposal.version} · ${rfq.product === 'credit' ? `${percent(proposal.terms?.interest_rate_month)} a.m. · ${money(proposal.terms?.offered_amount, { compact: true })}` : `MDR crédito ${percent(proposal.terms?.mdr_credit_cash)} · PIX ${percent(proposal.terms?.pix_fee)}`}${validityTag(proposal.terms) ? ` · ${validityTag(proposal.terms)}` : ''}`, 'span')])
+      el('span', { class: 'radio-card-text' }, [textStrong(proposal.provider_name), textSpan(offerText(rfq.product, proposal)), mutedText([`v${proposal.version}`, validityTag(proposal.terms)].filter(Boolean).join(' · '), 'span')])
     ]));
   });
 

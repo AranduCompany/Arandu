@@ -8,6 +8,7 @@ import { el, icon, todayIso, APPROVAL_STATUS } from '../../core.js';
 import { memberName } from './people.js';
 import { currentStep, isViewerTurn, contextBlocked } from './approvals.js';
 import { validityFact, validityNotice } from './validity-notice.js';
+import { requestedProposal } from '../../../../lib/finance/approval-turn.mjs';
 import { requestValidity } from '../../../../lib/finance/proposal-validity.mjs';
 
 /** Frases factuais sobre a evidência do pedido. Exportada para teste. */
@@ -21,7 +22,7 @@ export function contextEvidence(request) {
     const rv = ref.recorded?.proposal_version, cv = ref.current?.proposal_version;
     if (rv != null || cv != null) lines.push(`Versão da proposta no pedido: ${rv ?? 'não registrada'} · versão atual: ${cv ?? 'não conferida'}.`);
     if (ref.recorded?.rfq_revision != null) lines.push(`Revisão da solicitação no pedido: ${ref.recorded.rfq_revision}.`);
-    if (ref.source_kind === 'external') lines.push('Proposta externa transcrita pela empresa (não é envio da instituição).');
+    if (ref.source_kind === 'buyer_recorded_external') lines.push('Proposta externa transcrita pela empresa (não é envio da instituição).');
   }
   const c = request.action_conditions;
   if (c && request.status === 'pending') {
@@ -48,12 +49,12 @@ export function staleReasons(request) {
  * o servidor devolveu; a autorização continua no servidor.
  */
 export function approvalBrief(ctx, request, rfq) {
-  const proposal = (rfq?.proposals || []).find((item) => item.id === request.proposal_id);
+  const proposal = requestedProposal(request, rfq);
   const steps = [...(request.steps || [])].sort((a, b) => a.position - b.position);
   const acted = steps.filter((step) => step.status !== 'pending');
   const waiting = steps.filter((step) => step.status === 'pending');
   const current = currentStep(request);
-  const versionNow = proposal?.current_version ?? proposal?.version ?? null;
+  const versionNow = request.context_reference?.current?.proposal_version ?? proposal?.current_version ?? proposal?.version ?? null;
   const reasons = request.status === 'pending' ? staleReasons(request) : [];
   const evidence = contextEvidence(request);
   const blocked = request.status === 'pending' && contextBlocked(request);

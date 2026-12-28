@@ -2,7 +2,9 @@
 // Extraído de views/shared.js (v7.0): dependências específicas, sem barrel.
 
 import { PRODUCTS } from '../../../../lib/finance/product-fields.mjs';
-import { el, icon, money, fieldValue, formatDate } from '../../core.js';
+import { proposalCurrency } from '../../../../lib/finance/comparison-context.mjs';
+import { proposalRateText, rateFieldIdle } from '../../../../lib/finance/proposal-rate.mjs';
+import { el, icon, money, fieldValue, formatDate, textStrong } from '../../core.js';
 import { field } from '../../ui.js';
 
 export const DEFINITIONS = Object.freeze({
@@ -27,7 +29,8 @@ export const DEFINITIONS = Object.freeze({
 export function fieldsByKey(product) { return Object.fromEntries(PRODUCTS[product].proposalFields.map((field) => [field.key, field])); }
 
 export function coverage(product, terms) {
-  const comparable = PRODUCTS[product].proposalFields.filter((field) => field.comparable);
+  // Campo de taxa que a própria proposta dispensa (mensal num crédito em CDI + spread) não é condição que falta.
+  const comparable = PRODUCTS[product].proposalFields.filter((field) => field.comparable && !rateFieldIdle(field.key, terms));
   const filled = comparable.filter((field) => terms?.[field.key] !== undefined && terms?.[field.key] !== null && terms?.[field.key] !== '').length;
   return { filled, total: comparable.length, ratio: comparable.length ? filled / comparable.length : 0 };
 }
@@ -67,8 +70,8 @@ export function keyTerms(product, terms, money = {}) {
     // O rótulo curto perde a unidade do parênteses; ela volta junto do valor.
     const unit = (specs[key].label.match(/\(([^)]*)\)$/) || [])[1] || '';
     const suffix = { meses: ' meses', dias: ' dias', '% a.m.': ' a.m.', '% a.a.': ' a.a.' }[unit] || '';
-    const raw = fieldValue(specs[key], terms?.[key], money);
-    const value = raw === null ? null : `${raw}${suffix}`;
+    const raw = key === 'interest_rate_month' ? null : fieldValue(specs[key], terms?.[key], money);
+    const value = key === 'interest_rate_month' ? proposalRateText(terms) : raw === null ? null : `${raw}${suffix}`;
     return el('div', { class: 'key-term' }, [el('dt', { text: specs[key].label.replace(/\s*\(.*\)$/, '') }), el('dd', { class: value === null ? 'missing' : '', text: value ?? '—' })]);
   }));
 }
@@ -77,18 +80,30 @@ export function keyTerms(product, terms, money = {}) {
 // "não informado", nunca como zero; a unidade acompanha o valor.
 
 /** As três condições que resumem uma proposta do produto, na ordem de leitura: rótulo e valor informado (ou nulo). */
-export function summaryTerms(product, terms) {
+export function summaryTerms(product, terms, money = {}) {
   const keys = product === 'credit' ? ['offered_amount', 'interest_rate_month', 'term_months'] : ['mdr_debit', 'mdr_credit_cash', 'settlement_days'];
   const specs = Object.fromEntries((PRODUCTS[product]?.proposalFields || []).map((spec) => [spec.key, spec]));
   return keys.filter((key) => specs[key]).map((key) => {
     const spec = specs[key];
     const unit = (spec.label.match(/\(([^)]*)\)$/) || [])[1] || '';
-    const raw = fieldValue(spec, terms?.[key]);
+    if (key === 'interest_rate_month') return { key, label: 'Taxa', value: proposalRateText(terms) };
+    const raw = fieldValue(spec, terms?.[key], money);
     // Singular quando o valor é 1 ("1 dia", não "1 dias").
     const one = Number(terms?.[key]) === 1;
     const suffix = { meses: one ? ' mês' : ' meses', dias: one ? ' dia' : ' dias', '% a.m.': ' a.m.', '% a.a.': ' a.a.' }[unit] || '';
     return { key, label: spec.label.replace(/\s*\(.*\)$/, ''), value: raw === null ? null : `${raw}${suffix}` };
   });
+}
+
+/** A oferta numa frase, para quem confirma um voto ou uma escolha. Só o que foi informado. */
+export function offerText(product, proposal) {
+  const currency = proposalCurrency(proposal ?? {});
+  return summaryTerms(product, proposal?.terms, currency === 'BRL' ? {} : { currency }).filter((term) => term.value !== null).map((term) => `${term.label}: ${term.value}`).join(' · ');
+}
+
+/** A mesma frase com o nome da instituição, repetida na confirmação de um voto ou de uma decisão. */
+export function offerLine(product, proposal) {
+  return proposal ? el('p', { class: 'small', 'data-testid': 'offer-line' }, [textStrong(`${proposal.provider_name}. `), offerText(product, proposal)]) : null;
 }
 
 // Quem o banco deixa criar e alterar tarefas (políticas fin_task_write/fin_task_edit).

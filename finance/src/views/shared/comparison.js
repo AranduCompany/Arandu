@@ -12,6 +12,9 @@ function comparisonValue(field, value, currency) {
   return fieldValue(field, value, { currency });
 }
 
+// Célula sem valor que não é simplesmente "não informado".
+const ABSENT = Object.freeze({ invalid: 'dado inválido; requer revisão', not_applicable: 'não se aplica' });
+
 function valueCell(field, value, best, currency = 'BRL') {
   const formatted = comparisonValue(field, value, currency);
   const cell = el('td', { class: `num${formatted === null ? ' missing' : ''}${best ? ' best' : ''}` });
@@ -109,7 +112,7 @@ export function comparisonMatrix(rfq, proposals, { currentRevision = rfq.revisio
     history.replaceState(history.state, '', url.pathname + url.search + url.hash);
   };
   const visible = row => {
-    if (detail.value === 'summary' && !byKey[row.key].comparable && !['index', 'amortization', 'collateral_required'].includes(row.key)) return false;
+    if (detail.value === 'summary' && !byKey[row.key].comparable && !['index', 'index_spread', 'amortization', 'collateral_required'].includes(row.key)) return false;
     return filter.value === 'all' || (filter.value === 'differences' && row.differs) ||
       (filter.value === 'missing' && (row.missing_count || row.invalid_count)) ||
       (filter.value === 'changed' && data.columns.some(column => column.changed_keys.includes(row.key)));
@@ -119,7 +122,7 @@ export function comparisonMatrix(rfq, proposals, { currentRevision = rfq.revisio
   // Cobertura das condições comparáveis na versão exibida: o que falta fica
   // visível no cabeçalho, sem rebaixar a proposta.
   const comparableRows = data.rows.filter(row => byKey[row.key]?.comparable);
-  const coverageText = index => `${comparableRows.filter(row => state(row, index) === 'present').length} de ${comparableRows.length} condições comparáveis informadas`;
+  const coverageText = index => `${comparableRows.filter(row => state(row, index) === 'present').length} de ${comparableRows.filter(row => state(row, index) !== 'not_applicable').length} condições comparáveis informadas`;
   // Condição que mudou na versão atual: marcada na própria célula, com o valor
   // anterior, para a mudança não depender do filtro "Alterações de versão".
   const changedMark = (row, index) => {
@@ -151,7 +154,7 @@ export function comparisonMatrix(rfq, proposals, { currentRevision = rfq.revisio
         // Na solicitação, a coluna leva à proposta completa (condições, nota e documentos).
         persist && column.provenance?.source !== 'buyer_recorded_external' && proposals.some((proposal) => String(proposal.id) === String(column.id))
           ? el('a', { class: 'matrix-link small', href: `#proposal-${column.id}`, text: 'Ver proposta e documentos' }) : null,
-        column.provenance?.source === 'buyer_recorded_external' ? el('span', { class: 'matrix-flag matrix-external', text: 'Fonte externa · transcrita pela empresa · fora da decisão' }) : null,
+        column.provenance?.source === 'buyer_recorded_external' ? el('span', { class: 'matrix-flag matrix-external', text: `Fonte externa · transcrita pela empresa${column.provenance.decision_allowed ? '' : ' · fora da decisão'}` }) : null,
         !historical.has(index) && column.changed_keys.length && column.previous_version ? el('span', { class: 'matrix-flag', text: `${column.changed_keys.length} ${column.changed_keys.length === 1 ? 'condição mudou' : 'condições mudaram'} desde a v${column.previous_version.version}` }) : null,
         column.revision_mismatch ? el('span', { class: 'matrix-flag', text: `Respondeu à revisão ${column.rfq_revision}` }) : null,
         column.expired ? el('span', { class: 'matrix-flag', text: 'Proposta vencida' }) : null,
@@ -179,14 +182,15 @@ export function comparisonMatrix(rfq, proposals, { currentRevision = rfq.revisio
         data.columns.forEach((column, index) => {
           const best = !historical.size && row.highlights.includes(column.id);
           const cell = valueCell(field, value(row, index), best, column.currency);
-          if (state(row, index) === 'invalid') cell.querySelector('.missing-text').textContent = 'dado inválido; requer revisão';
+          const absent = ABSENT[state(row, index)];
+          if (absent) cell.querySelector('.missing-text').textContent = absent;
           const changed = changedMark(row, index);
           if (changed) { cell.classList.add('changed'); cell.append(changed); }
           if (!brief) cell.append(evidence(row, index));
           tr.append(cell);
         });
         body.append(tr);
-        section.append(el('div', { class: 'pair-row', 'data-condition': row.key }, [el('span', { class: 'pair-label', text: field.type === 'money' ? row.label.replace('(R$)', '(moeda da coluna)') : row.label }), ...chosen.map(index => el('div', { class: `pair-value${!historical.size && row.highlights.includes(data.columns[index].id) ? ' best' : ''}` }, [textSpan(state(row, index) === 'invalid' ? 'dado inválido; requer revisão' : comparisonValue(field, value(row, index), data.columns[index].currency) ?? 'não informado'), changedMark(row, index), brief ? null : evidence(row, index)].filter(Boolean)))]));
+        section.append(el('div', { class: 'pair-row', 'data-condition': row.key }, [el('span', { class: 'pair-label', text: field.type === 'money' ? row.label.replace('(R$)', '(moeda da coluna)') : row.label }), ...chosen.map(index => el('div', { class: `pair-value${!historical.size && row.highlights.includes(data.columns[index].id) ? ' best' : ''}` }, [textSpan(ABSENT[state(row, index)] ?? comparisonValue(field, value(row, index), data.columns[index].currency) ?? 'não informado'), changedMark(row, index), brief ? null : evidence(row, index)].filter(Boolean)))]));
       }
       pairBody.append(section);
     }

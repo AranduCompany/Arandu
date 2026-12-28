@@ -9,9 +9,9 @@ import { currentStep, approvalSummaryLine, approvalActions, approvalSteps, isVie
 import { approvalBrief, staleReasons } from '../shared/approval-brief.js';
 import { validityNotice } from '../shared/validity-notice.js';
 import { requestValidity, validityLine } from '../../../../lib/finance/proposal-validity.mjs';
-import { APPROVAL_OUTCOME } from '../../../../lib/finance/approval-turn.mjs';
+import { APPROVAL_OUTCOME, requestedProposal } from '../../../../lib/finance/approval-turn.mjs';
 import { coverageText } from '../shared/operational.js';
-import { keyTerms } from '../shared/terms.js';
+import { keyTerms, offerLine } from '../shared/terms.js';
 import { requestTasks } from '../shared/request-tasks.js';
 import { mods, need } from './capabilities.js';
 
@@ -37,7 +37,7 @@ export async function approvalsInbox(ctx) {
   const row = (request) => {
     const rfq = rfqs.get(request.rfq_id);
     if (!rfq) return null;
-    const proposal = (rfq.proposals || []).find((item) => item.id === request.proposal_id);
+    const proposal = requestedProposal(request, rfq);
     const step = currentStep(request);
     const isMine = isTurn(request);
     const total = (request.steps || []).length;
@@ -50,9 +50,9 @@ export async function approvalsInbox(ctx) {
         el('p', { class: 'inbox-kicker' }, [textSpan(productLabel(rfq.product, { short: true })), textSpan(' · '), textSpan(demandHeadline(rfq))]),
         el('h2', { class: 'inbox-title' }, el('a', { href: ctx.href(`/finance/rfq.html?id=${rfq.id}#aprovacoes`), text: rfq.title })),
         el('p', { class: 'inbox-meta', text: `Solicitado por ${memberName(ctx.members, request.requested_by)} ${timeAgo(request.requested_at)}` }),
-        el('p', { class: 'inbox-proposal' }, [icon('inbox', { size: 14 }), textSpan(proposal ? `${proposal.provider_name} — proposta selecionada (v${request.proposal_version})` : 'Proposta selecionada')]),
+        el('p', { class: 'inbox-proposal' }, [icon('inbox', { size: 14 }), textSpan(proposal ? `${proposal.provider_name} — proposta selecionada (v${request.proposal_version})${byCompany(proposal) ? ', recebida fora do portal' : ''}` : 'Proposta selecionada')]),
         // Quem decide vê valor, taxa e prazo antes do botão, sem abrir outra tela.
-        isMine && !request.stale && proposal ? keyTerms(rfq.product, proposal.terms) : null,
+        isMine && !request.stale && proposal ? keyTerms(rfq.product, proposal.terms, currencyOf(proposal)) : null,
         dated ? el('p', { class: `${validity.expired ? 'inbox-stale' : 'inbox-meta'} small`, role: 'note', 'data-testid': 'inbox-validity' }, [icon(validity.expired ? 'alert' : 'clock', { size: 14 }), textSpan(validity.expired ? `${dated} Confirme com a instituição se as condições continuam valendo.` : dated)]) : null,
         request.status === 'pending' && !request.stale && contextBlocked(request) ? el('p', { class: 'inbox-stale small', role: 'note' }, [icon('alert', { size: 14 }), textSpan('Contexto não pôde ser conferido: decisão bloqueada.')]) : null,
         request.status === 'pending' && request.stale ? el('p', { class: 'inbox-stale small', role: 'note' }, [icon('alert', { size: 14 }), textSpan(staleReasons(request).join(' '))]) : null,
@@ -63,7 +63,7 @@ export async function approvalsInbox(ctx) {
         pill(request.stale && request.status === 'pending' ? { label: 'Desatualizada', tone: 'danger', icon: 'alert' } : isMine ? { label: 'Aguardando você', tone: 'warning', icon: 'clock' } : { pending: { label: 'Em andamento', tone: 'info', icon: 'clock' } }[request.status] || { label: APPROVAL_OUTCOME[request.status], tone: request.status === 'approved' ? 'success' : request.status === 'rejected' ? 'danger' : 'neutral' }),
         el('div', { class: 'inbox-actions' }, [
           button('Ver contexto', { size: 'sm', iconName: 'eye', onClick: open }),
-          ...(isMine && !request.stale ? [...approvalActions(ctx, request, { onDone: () => ctx.reload(), notice: () => validityNotice(ctx, rfq, validity, { ask: false }) }).children].map((node) => { if (node.tagName === 'BUTTON') node.classList.add('btn-sm'); return node; }) : [])
+          ...(isMine && !request.stale ? [...approvalActions(ctx, request, { onDone: () => ctx.reload(), offer: () => offerLine(rfq.product, proposal), notice: () => validityNotice(ctx, rfq, validity, { ask: false }) }).children].map((node) => { if (node.tagName === 'BUTTON') node.classList.add('btn-sm'); return node; }) : [])
         ])
       ])
     ]);
@@ -73,7 +73,7 @@ export async function approvalsInbox(ctx) {
   const matches = (request) => {
     if (!query) return true;
     const rfq = rfqs.get(request.rfq_id);
-    const proposal = (rfq?.proposals || []).find((item) => item.id === request.proposal_id);
+    const proposal = requestedProposal(request, rfq);
     return `${rfq?.title || ''} ${proposal?.provider_name || ''} ${memberName(ctx.members, request.requested_by)}`.toLocaleLowerCase('pt-BR').includes(query);
   };
   const found = (mission) => !query || missions.view.missionSearchText(ctx, mission).toLocaleLowerCase('pt-BR').includes(query);
@@ -106,9 +106,13 @@ export async function approvalsInbox(ctx) {
   return el('div', { class: 'stack' }, [el('div', { class: 'toolbar' }, [el('div', { class: 'toolbar-search' }, [icon('search'), search])]), assignments, more, unread, set.node].filter(Boolean));
 }
 
+const byCompany = (proposal) => proposal?.origin === 'buyer_recorded_external';
+// Proposta do portal é em reais; a transcrita traz a moeda do material, que pode não estar declarada.
+const currencyOf = (proposal) => (byCompany(proposal) ? { currency: proposal.currency } : {});
+
 /** Contexto completo para o aprovador decidir sem sair da caixa ou da Central. */
 export function approvalContext(ctx, request, rfq) {
-  const proposal = (rfq.proposals || []).find((item) => item.id === request.proposal_id);
+  const proposal = requestedProposal(request, rfq), chosen = request.external_proposal_id ?? request.proposal_id;
   const step = currentStep(request);
   // A comparação, o histórico e o fluxo só são baixados quando alguém abre um pedido; a lista não usa nenhum deles.
   const evidence = el('section', { class: 'drawer-section' }, loading('Carregando comparação e etapas…'));
@@ -121,9 +125,12 @@ export function approvalContext(ctx, request, rfq) {
   const debt = cash ? el('section', { class: 'drawer-section', 'data-testid': 'approval-debt' }, [el('h3', { text: 'Efeito na dívida' }), loading('Lendo a dívida por instituição…')]) : null;
   if (debt) import('../rfq/exposure-effect.js').then(({ approvalDebtEffect }) => debt.lastElementChild.replaceWith(approvalDebtEffect(ctx, rfq, proposal)))
     .catch((error) => debt.lastElementChild.replaceWith(errorState({ title: 'Não foi possível abrir o efeito na dívida', error })));
-  Promise.all([import('../shared/comparison.js'), import('../shared/collaboration.js'), request.policy_snapshot ? need('policy') : null]).then(([{ comparisonMatrix }, { revisionTimeline }]) => evidence.replaceWith(
-    section('Comparação com as demais propostas', comparisonMatrix(rfq, [proposal, ...(rfq.proposals || []).filter((item) => item.id !== request.proposal_id)].filter(Boolean),
-      { brief: true, marks: { [request.proposal_id]: 'Em aprovação' } }),
+  // O que a empresa registrou de fora do portal também foi comparado por quem pediu: a leitura que falha é dita, e não vira "não há outras".
+  const recorded = __ARANDU_DEMO__ && ctx.mode === 'demo' ? [] : import('../external-proposals.js').then((m) => m.loadExternalDecisionChoices(ctx, rfq)).then((full) => full.external_decision_alternatives).catch(() => null);
+  Promise.all([import('../shared/comparison.js'), import('../shared/collaboration.js'), recorded, request.policy_snapshot ? need('policy') : null]).then(([{ comparisonMatrix }, { revisionTimeline }, external]) => evidence.replaceWith(
+    section('Comparação com as demais propostas', comparisonMatrix(rfq, [proposal, ...[...(rfq.proposals || []), ...(external ?? [])].filter((item) => item.id !== chosen)].filter(Boolean),
+      { brief: true, marks: { [chosen]: 'Em aprovação' } }),
+    external ? null : mutedText('Não foi possível ler as propostas recebidas fora do portal. Podem existir outras além destas.'),
     el('p', {}, el('a', { href: ctx.href(`/finance/rfq.html?id=${rfq.id}#comparacao`), text: 'Ver a comparação completa, com a origem de cada condição' }))),
     section('Mudanças na solicitação', revisionTimeline(ctx, rfq)),
     section(request.policy_snapshot ? 'Fluxo pela política' : 'Etapas de aprovação',
@@ -134,7 +141,7 @@ export function approvalContext(ctx, request, rfq) {
   const body = [
     approvalBrief(ctx, request, rfq),
     tasks,
-    proposal ? el('section', { class: 'drawer-section' }, [el('h3', { text: 'Termos da proposta em aprovação' }), keyTerms(rfq.product, proposal.terms)]) : null,
+    proposal ? el('section', { class: 'drawer-section' }, [el('h3', { text: 'Termos da proposta em aprovação' }), keyTerms(rfq.product, proposal.terms, currencyOf(proposal))]) : null,
     el('section', { class: 'drawer-section' }, [el('h3', { text: 'Por que esta proposta' }), el('blockquote', { class: 'rationale' }, [el('span', { class: 'rationale-label', text: memberName(ctx.members, request.requested_by) }), el('p', { text: request.rationale || 'Sem justificativa.' })])]),
     cash,
     debt,
@@ -143,9 +150,9 @@ export function approvalContext(ctx, request, rfq) {
     evidence
   ].filter(Boolean);
   const footer = (request.viewer_can_act ?? step?.approver_id === ctx.viewer?.id) && !request.stale && !contextBlocked(request)
-    ? [approvalActions(ctx, request, { onDone: () => { dialog.close(); ctx.reload(); }, notice: () => validityNotice(ctx, rfq, requestValidity(request, rfq, todayIso()), { ask: false }) })]
+    ? [approvalActions(ctx, request, { onDone: () => { dialog.close(); ctx.reload(); }, offer: () => offerLine(rfq.product, proposal), notice: () => validityNotice(ctx, rfq, requestValidity(request, rfq, todayIso()), { ask: false }) })]
     : [linkButton('Abrir a solicitação', ctx.href(`/finance/rfq.html?id=${rfq.id}#aprovacoes`), { iconName: 'arrowRight' })];
-  const dialog = drawer({ title: rfq.title, subtitle: `${approvalSummaryLine(request)} · ${proposal?.provider_name || ''}`, body, footer,
+  const dialog = drawer({ title: rfq.title, subtitle: [approvalSummaryLine(request), proposal?.provider_name].filter(Boolean).join(' · '), body, footer,
     onClose: () => { if (location.hash.startsWith('#request-')) history.replaceState(null, '', location.pathname + location.search); } });
 }
 

@@ -107,6 +107,8 @@ test('decisão externa: o contrato assinado é registrado sem sair da decisão e
   await expect(sheet.getByText(/prazo de 24 meses, que nesse início/)).toBeHidden();
   await sheet.getByLabel(/^Aviso prévio/).fill('60');
   await sheet.getByRole('button',{name:'Revisar registro'}).click();
+  // Antes de gravar, cada termo aparece com o valor, para conferir com o documento assinado.
+  await expect(sheet.getByTestId('import-terms')).toContainText('400.000');await expect(sheet.getByTestId('import-terms')).toContainText('1,55%');
   await sheet.getByRole('button',{name:'Confirmar registro'}).click();
   await expect(page.getByRole('combobox',{name:/Contrato registrado/})).toHaveValue('00000000-0000-4000-8000-000000000903');
   expect(calls.find(c=>c.path==='contract-import').body).toMatchObject({product:'credit',provider_id:P1,starts_on:'2027-01-31',ends_on:'2029-01-30',renewal_notice_days:60,terms:{principal_amount:400000,rate_pct_month:1.55}});
@@ -250,8 +252,8 @@ test('registro novo não presume real; correção preserva USD e revisão mostra
   await expect(sheet.getByLabel('Moeda declarada')).toHaveValue('USD');
   await sheet.getByLabel('Motivo da correção').fill('Taxa transcrita com erro de digitação.');
   await sheet.getByRole('button', { name: 'Revisar antes de gravar' }).click();
-  await expect(sheet.locator('#external-review .key-terms')).toContainText('US$ 400.000');
-  await expect(sheet.locator('#external-review .key-terms')).not.toContainText('R$');
+  await expect(sheet.locator('#external-review').getByTestId('transcription')).toContainText('US$ 400.000');
+  await expect(sheet.locator('#external-review').getByTestId('transcription')).not.toContainText('R$');
   await sheet.getByRole('button', { name: 'Gravar nova versão' }).click();
   await expect.poll(() => calls.find((c) => c.path === 'external-proposals/versions')?.body.currency).toBe('USD');
 });
@@ -329,4 +331,55 @@ test('proveniência explícita: quem declarou, transcreveu, conferiu e o que a i
   await expect(prov).toContainText('Não registrada: a instituição não enviou nem confirmou estes termos');
   await expect(page.locator(`#external-${X1}`)).toContainText('Não informado no material: CET informado, Prazo');
   await expect(page.locator(`#external-${X1}`).getByText(/validad[oa] pelo banco|aceit[oa] pela instituição/i)).toHaveCount(0);
+});
+
+// A pessoa confirma que a transcrição corresponde ao material: precisa ver o que foi transcrito, e a taxa como a instituição a declarou.
+test('conferir mostra tudo o que foi transcrito, e crédito em CDI + spread não aparece sem taxa', async ({ page }) => {
+  const terms = { offered_amount: 2000000, index: 'cdi', index_spread: 3.2, cet_year: 19.4, term_months: 24, grace_months: 3, amortization: 'sac', fees_amount: 18000, valid_until: '2027-04-30' };
+  await setup(page, { rows: [record({ terms, currency: 'BRL' })] });
+  await open(page);
+  const card = page.locator(`#external-${X1}`);
+  await expect(card.locator('.key-terms')).toContainText('CDI + 3,2% a.a.');
+  await expect(card.locator('.warn-text')).not.toContainText(/Taxa/);
+  await card.getByRole('button', { name: 'Conferir transcrição' }).click();
+  const list = page.locator('#external-review-form').getByTestId('transcription');
+  await expect(page.locator('#external-review-form')).toContainText('Material: E-mail do gerente, ref. DEMO-01');
+  await expect(list).toContainText('9 condições transcritas. Compare cada uma com o material:');
+  for (const text of ['2.000.000', 'CDI', '3,2%', '19,4%', 'SAC', '18.000', '30 de abr de 2027']) await expect(list).toContainText(text);
+  await expect(list.locator('.warn-text')).toHaveText(/^Sem informação na transcrição: .*Se o material informa, corrija antes\.$/);
+  await expect(list).not.toContainText(/undefined|null|NaN|\d{4}-\d{2}-\d{2}/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  if (process.env.SHOTS) await page.getByRole('dialog').screenshot({ path: `${process.env.SHOTS}/conferir-transcricao-${test.info().project.name}.png` });
+});
+
+test('revisar antes de gravar e a conferência que segue repetem as condições digitadas, na moeda do material', async ({ page }) => {
+  await setup(page, { rows: [] });
+  await open(page);
+  await page.getByRole('button', { name: 'Registrar proposta recebida' }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('combobox', { name: /^Instituição/ }).selectOption(P1);
+  await sheet.getByLabel('Moeda declarada').selectOption('USD');
+  await sheet.getByLabel('Referência do material').fill('E-mail do gerente, ref. DEMO-03');
+  await sheet.getByLabel('Valor ofertado (na moeda do material)').fill('400000');
+  await sheet.getByLabel(/^Indexador/).selectOption('cdi');
+  await sheet.getByLabel(/^Spread/).fill('2,5');
+  await sheet.getByRole('button', { name: 'Revisar antes de gravar' }).click();
+  const typed = page.getByTestId('transcription');
+  await expect(typed).toContainText('3 condições transcritas');
+  await expect(typed).toContainText('US$ 400.000,00');
+  await expect(typed).toContainText('2,5%');
+  await expect(typed).not.toContainText('R$');
+  await sheet.getByRole('button', { name: 'Gravar para conferência' }).click();
+  await expect(page.locator('#external-review-form').getByTestId('transcription')).toContainText('US$ 400.000,00');
+});
+
+test('escolha e confirmação da decisão dizem valor, taxa e prazo da proposta', async ({ page }) => {
+  await setup(page, { flow: true, rows: [record({ state: 'reviewed', decision_allowed: true, currency: 'USD', reviewed_by: 'u1', terms: { offered_amount: 400000, index: 'cdi', index_spread: 3.2, term_months: 24 } })] });
+  await open(page);
+  await page.locator(`#external-${X1}`).getByRole('link', { name: 'Selecionar na decisão' }).click();
+  const form = page.locator('#decision-form');
+  await expect(form.locator('.radio-card')).toContainText('Taxa: CDI + 3,2% a.a.');
+  await expect(form.locator('.radio-card')).toContainText('US$ 400.000,00');
+  await form.getByRole('button', { name: 'Registrar decisão' }).click();
+  await expect(page.getByRole('dialog').getByTestId('offer-line')).toHaveText(/Banco Exemplo.*US\$\s400\.000,00 · Taxa: CDI \+ 3,2% a\.a\. · Prazo: 24 meses/);
 });
