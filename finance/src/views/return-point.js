@@ -1,4 +1,4 @@
-// Volta à tela de estudo (ARA-51). Central, Cenários, Twin e Investigações mandam a pessoa à Carteira, a Contratos ou a Covenants para completar
+// Volta à tela de estudo (ARA-51). Central, Cenários, Twin, Investigações, Qualidade dos dados e Covenants mandam a pessoa à Carteira ou a outra tela de registro para completar
 // um registro; aqui fica, só nesta aba, de onde ela saiu. As telas de registro mostram o caminho de volta; sair delas esquece.
 // Sair da conta apaga: a chave está na lista de `shell.js`.
 import { el, icon, textSpan } from '../core.js';

@@ -4,7 +4,7 @@ import { el, formatDate, moneyIn, plural, textSpan } from '../../core.js';
 import { button, field, linkButton, mutedText } from '../../ui.js';
 import { moneyInput } from '../../../../lib/finance/money-input.mjs';
 import { portfolioHref } from '../../../../lib/finance/intent-actions.mjs';
-import { balanceDatesText, debtForIndex, missingText, outsideTexts, refusedText, registryOf } from '../../../../lib/finance/registered-debt.mjs';
+import { balanceDatesText, debtForIndex, missingGroups, outsideTexts, refusedText, registryOf } from '../../../../lib/finance/registered-debt.mjs';
 
 const MISSING_SHOWN = 5;
 const typed = (control, decimals) => { const value = moneyInput(control.value); return Number.isFinite(value) && value >= 0 && value < 1e13 ? value.toFixed(decimals) : null; };
@@ -36,11 +36,14 @@ export function registeredDebt(ctx, { entity, on, limit, onUse, clause = true })
     if (registry.status === 'none') return [el('p', { role: 'status', text: `Nenhuma operação${some} registrada era devida em ${formatDate(on)}.` }), ...outsideTexts(registry, { clause }).map((text) => mutedText(text))];
     const total = registry.currencies.map((row) => `${moneyIn(row.total, row.currency) ?? row.total} em ${plural(row.operations, 'operação', 'operações')}`).join(' e ');
     const complete = registry.status === 'complete';
-    const nodes = [el('p', { role: 'status' }, [el('strong', { text: total || 'Nenhum saldo registrado' }), textSpan(` ${complete ? 'na carteira' : 'com saldo na carteira, ainda incompleto'}. ${balanceDatesText(registry) ?? ''}`.trimEnd())])];
+    const nodes = [total ? el('p', { role: 'status' }, [el('strong', { text: total }), textSpan(` ${complete ? 'na carteira' : 'com saldo na carteira, ainda incompleto'}. ${balanceDatesText(registry) ?? ''}`.trimEnd())])
+      : el('p', { role: 'status' }, el('strong', { text: `Nenhum saldo registrado até ${formatDate(on)}.` }))];
     if (registry.missing.length) {
-      const rest = registry.missing.length - MISSING_SHOWN;
+      const groups = missingGroups(registry.missing, on), rest = groups.slice(MISSING_SHOWN).reduce((n, { rows }) => n + rows.length, 0);
+      const names = (rows) => { const shown = rows.slice(0, MISSING_SHOWN), more = rows.length - shown.length;
+        return [...shown.flatMap((row, i) => [...(i ? [i === shown.length - 1 && !more ? ' e ' : ', '] : []), link(row)]), ...(more ? [` e mais ${more}`] : [])]; };
       nodes.push(el('p', { text: `Para completar esta soma, falta resolver ${plural(registry.missing.length, 'operação', 'operações')}:` }),
-        el('ul', { class: 'impact-list', role: 'list' }, [...registry.missing.slice(0, MISSING_SHOWN).map((row) => el('li', {}, [link(row), textSpan(`. ${missingText(row, on)}`)])), ...(rest > 0 ? [el('li', { text: `Mais ${rest}.` })] : [])]));
+        el('ul', { class: 'impact-list', role: 'list' }, [...groups.slice(0, MISSING_SHOWN).map(({ text, rows }) => el('li', {}, el('span', {}, [...names(rows), `. ${text}`]))), ...(rest > 0 ? [el('li', { text: `Mais ${rest}.` })] : [])]));
       if (ctx.can('edit_profile')) nodes.push(linkButton(`Registrar saldos de ${formatDate(on)}`, ctx.href(`${portfolioHref(entity, 'atualizar-saldos')}&em=${on}`), { size: 'sm' }));
     } else if (!registry.movements_read) nodes.push(mutedText('Não foi possível conferir se houve pagamento depois dos saldos. Tente de novo antes de usar a soma.'));
     if (part === 'part') nodes.push(el('p', { text: `A cláusula fala de “${said}”, e esta soma é de toda a dívida registrada. Informe no campo só a parte que a cláusula conta.` }));

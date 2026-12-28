@@ -136,7 +136,7 @@ test('medir com a dívida da carteira: soma do fim do período, dólar e caixa i
  await box.getByLabel(/^Caixa a descontar/).fill('3.500.000,00');await use.click();
  await expect(d.getByLabel('Dívida líquida (R$)')).toHaveValue('36.709.958,00');await expect(d.getByLabel('EBITDA (R$)',{exact:true})).toBeFocused();await expect(box).toContainText('Valor levado ao campo');await expect(box.getByRole('button',{name:'Rever os saldos'})).toBeVisible();
  await d.getByLabel('EBITDA (R$)',{exact:true}).fill('14.200.000,00');await d.getByRole('button',{name:'Calcular'}).click();await expect(d).toContainText('Índice de 2,5852x atende a cláusula');
- await d.getByRole('button',{name:'Usar como medição'}).click();const form=page.locator('dialog[open]').last();await expect(form.getByLabel(/^Valor medido/)).toHaveValue('2.5852');
+ await d.getByRole('button',{name:'Usar como medição'}).click();const form=page.locator('dialog[open]').last();await expect(form.getByLabel(/^Valor medido/)).toHaveValue('2,5852');
  await expect(form.getByLabel(/^Origem e método/)).toHaveValue(/^EBITDA de R\$\s14\.200\.000,00, informado na simulação do período\. Dívida líquida de R\$\s36\.709\.958,00: R\$\s40\.209\.958,00 de saldos registrados na carteira em 3 operações até 05 de out de 2026, com o dólar a R\$ 5,3333, menos R\$\s3\.500\.000,00 de caixa informado\.$/);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);});
 test('valor digitado por cima da carteira volta a ser só informado',async({page})=>{const{d,box}=await measuring(page,{...DEBT,currencies:[DEBT.currencies[0]]});await box.getByRole('button').click();
@@ -149,6 +149,20 @@ test('soma incompleta não vai ao campo: diz o que falta em cada operação e le
  await expect(box).toContainText('falta resolver 2 operações');await expect(box).toContainText('Debênture. Sem saldo registrado até 05/10/2026; o primeiro é de 20/10/2026.');await expect(box).toContainText('Equipamentos. Saldo de 15/06/2026, com parcela ou pagamento depois dele, em 15/07/2026.');
  await expect(box.getByRole('button',{name:/^Usar/})).toHaveCount(0);await expect(box.getByRole('link',{name:'Registrar saldos de 05 de out de 2026'})).toHaveAttribute('href','/finance/portfolio.html?acao=atualizar-saldos&em=2026-10-05');
  await page.unrouteAll({behavior:'ignoreErrors'});const failed=await measuring(page,null);await failed.box.getByRole('button').click();await expect(failed.box.getByRole('alert')).toHaveText('Não foi possível ler os saldos da carteira agora.');await expect(failed.box.getByRole('button',{name:'Tentar de novo'})).toBeVisible();});
+test('nenhum saldo até a data: um motivo só para todas as operações, e depois de registrar os saldos a pessoa volta à cláusula',async({page})=>{
+ const missing=['Capital de giro','CCB 90','Finame','CCB 4471'].map((operation,i)=>({facility_id:uid(81+i),operation,legal_entity_id:null,currency:'BRL',reason:'no_balance',balance_as_of:null,first_after:'2026-10-20'}));
+ const{d,box}=await measuring(page,{...DEBT,status:'partial',currencies:[],operations:[],oldest:null,newest:null,missing});
+ // O nome longo do botão quebra a linha em vez de empurrar os campos para fora do painel.
+ const over=()=>d.locator('.drawer-body').evaluate(n=>n.scrollWidth-n.clientWidth);expect(await over()).toBeLessThanOrEqual(1);await box.getByRole('button').click();
+ await expect(box.getByRole('status')).toHaveText('Nenhum saldo registrado até 05 de out de 2026.');await expect(box.locator('.impact-list li')).toHaveText(['Capital de giro, CCB 90, Finame e CCB 4471. Sem saldo registrado até 05/10/2026; o primeiro é de 20/10/2026.']);
+ await box.getByRole('link',{name:'Registrar saldos de 05 de out de 2026'}).click();await expect(page).toHaveURL(/portfolio\.html/);const strip=page.getByTestId('return-strip');await expect(strip).toContainText('Você saiu da cláusula.');
+ await strip.getByRole('link',{name:'Voltar à cláusula'}).click();await expect(page.locator('dialog.drawer-record').getByTestId('registered-debt')).toBeVisible();});
+test('medição aceita o índice como a pessoa escreve, inclusive negativo, e mostra a distância do limite',async({page})=>{let sent=null;const{d}=await measuring(page,DEBT);
+ await page.route('**/api/finance/covenants/data',route=>{sent=route.request().postDataJSON();return route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,id:ID})});});
+ await d.getByRole('button',{name:'Registrar medição'}).click();const form=page.locator('dialog[open]').last(),value=form.getByLabel(/^Valor medido/);
+ await value.fill('-1,2');await expect(form.locator('.cov-preview')).toHaveText(/^Dentro do limite/);await value.fill('2,58');await expect(form.locator('.cov-preview')).toHaveText('Dentro do limite, com folga de 0,42x.');
+ await form.getByLabel('Data de apuração').fill('2026-10-06');await form.getByLabel('Referência da evidência').fill('Balancete');await form.getByLabel('Origem e método de apuração').fill('Dívida menos caixa sobre o EBITDA.');
+ await form.getByRole('button',{name:'Registrar',exact:true}).click();await expect.poll(()=>sent?.measured_value).toBe(2.58);});
 test('cláusula que lê parte da dívida: a em dólar soma só dólar; a de curto prazo mostra os saldos e não oferece a soma inteira',async({page})=>{
  const of=(metric)=>({...LEVERAGE,title:`${metric} / EBITDA`,facts:{...LEVERAGE.facts,metric:`${metric} / EBITDA`}});const reais={facility_id:uid(81),operation:'Debênture',legal_entity_id:null,currency:'BRL',reason:'no_balance',balance_as_of:null,first_after:null};
  const{d,box}=await measuring(page,{...DEBT,status:'partial',missing:[reais]},of('Dívida em dólar'));await box.getByRole('button').click();

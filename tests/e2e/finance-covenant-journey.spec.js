@@ -96,7 +96,7 @@ test('do prazo vencido ao descumprimento: a analista mede em um clique, passa pe
   expect(db.state.measurements).toHaveLength(0);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/covenant-falta-${info.project.name}.png` });
   await room.getByRole('button', { name: 'Usar como medição' }).click();
-  await expect(value).toHaveValue('2.7');
+  await expect(value).toHaveValue('2,7');
   await expect(form.getByLabel(/^Origem e método/)).toHaveValue(/^EBITDA de R\$\s19\.700\.000,00 e dívida líquida de R\$\s53\.190\.000,00/);
   await form.getByLabel(/^Referência da evidência/).fill('Balancete de novembro');
   await form.getByRole('button', { name: 'Registrar', exact: true }).click();
