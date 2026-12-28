@@ -124,7 +124,7 @@ export async function financialCalendarPage(ctx) {
   const entities = await loadEntities(ctx);
   const root = el('div', { class: 'stack cal-view' });
   if (!entities.available || !entities.rows.length) {
-    root.append(entitiesGate(ctx, entities, { iconName: 'calendar', text: 'O calendário reúne os registros das entidades liberadas para a sua conta.' }));
+    root.append(entitiesGate(ctx, entities, { iconName: 'calendar', text: 'O calendário reúne parcelas, vencimentos e prazos das empresas do grupo.' }));
     return root;
   }
   const params = new URLSearchParams(location.search);

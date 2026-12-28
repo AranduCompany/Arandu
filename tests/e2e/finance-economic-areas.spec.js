@@ -759,7 +759,7 @@ test('lista de empresas que não carrega: a tela diz que não leu, não manda ca
   for (const path of ['twin.html', 'economic-center.html', 'calendar.html', 'economic-impact.html', 'investigations.html', 'missions.html', 'data-quality.html', 'executive-report.html']) {
     await page.goto(`/finance/${path}`);
     await expect(page.getByRole('alert').filter({ hasText: 'Não foi possível ler as empresas do grupo' }), path).toBeVisible();
-    await expect(page.getByText('Nenhuma entidade disponível'), path).toHaveCount(0);
+    await expect(page.getByText(/Nenhuma empresa cadastrada|Cadastre a empresa que tem a dívida/), path).toHaveCount(0);
     // Um aviso só: a página inteira já diz o que houve.
     await expect(page.locator('[data-entities-failed]'), path).toHaveCount(1);
   }
@@ -775,6 +775,38 @@ test('sem empresa cadastrada continua sendo dito como ausência, e não como fal
   await setup(page);
   await page.route('**/api/finance/entities?**', (route) => route.fulfill({ json: { ok: true, rows: [], scope: 'group' } }));
   await page.goto('/finance/twin.html');
-  await expect(page.getByText('Nenhuma entidade disponível')).toBeVisible();
+  await expect(page.getByText('Nenhuma empresa cadastrada')).toBeVisible();
+  // Quem não administra o grupo lê quem faz, e não recebe um botão que o servidor recusaria.
+  await expect(page.getByText('Quem cadastra é o administrador do grupo.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Cadastrar empresa' })).toHaveCount(0);
   await expect(page.locator('[data-entities-failed]')).toHaveCount(0);
+  // Acesso por empresa sem nenhuma liberada é outra situação: não falta cadastro, falta acesso.
+  await page.route('**/api/finance/entities?**', (route) => route.fulfill({ json: { ok: true, rows: [], scope: 'entities' } }));
+  await page.reload();
+  await expect(page.getByText('Nenhuma empresa liberada para você')).toBeVisible();
+});
+
+test('administrador sem empresa cadastrada cadastra a primeira em qualquer tela econômica, e a tela abre nela', async ({ page }) => {
+  await setup(page);
+  const sent = [];
+  let made = false;
+  await page.route('**/api/finance/entities**', (route) => {
+    if (route.request().method() === 'POST') { sent.push(route.request().postDataJSON()); made = true; return route.fulfill({ status: 201, json: { ok: true, id: ENT } }); }
+    return made ? route.fallback() : route.fulfill({ json: { ok: true, rows: [], scope: 'group', can_admin: true, base_currency: null } });
+  });
+  for (const path of ['twin.html', 'economic-center.html', 'calendar.html', 'economic-impact.html', 'investigations.html', 'missions.html', 'data-quality.html', 'executive-report.html']) {
+    await page.goto(`/finance/${path}`);
+    await expect(page.getByRole('button', { name: 'Cadastrar empresa' }), path).toBeVisible();
+  }
+  await page.goto('/finance/twin.html?acao=cadastrar-empresa');
+  const dialog = page.getByRole('dialog', { name: 'Cadastre a empresa que tem a dívida' });
+  const name = dialog.getByLabel(/^Razão social/);
+  await expect(name).not.toHaveValue('');
+  await name.fill('Serra Azul Alimentos Ltda.');
+  await dialog.getByRole('button', { name: 'Cadastrar empresa' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByLabel('Entidade', { exact: true })).toBeVisible();
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ kind: 'legal_entity', legal_name: 'Serra Azul Alimentos Ltda.', country: 'BR', currency: 'BRL' });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });

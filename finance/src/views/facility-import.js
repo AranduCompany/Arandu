@@ -2,15 +2,15 @@
 // A tela não valida nem calcula: quem lê a planilha e decide a situação de cada linha é o servidor
 // (`facility-imports/preview`), que refaz a leitura na confirmação. Nada é gravado antes de confirmar.
 
-import { el, icon, formatDate, moneyIn, uid, plural, textSpan, textItem, enumLabel } from '../core.js';
+import { el, icon, cutoffToday, formatDate, moneyIn, uid, plural, textSpan, textItem, enumLabel } from '../core.js';
 import { button, drawer, field, confirmDialog, mutedText } from '../ui.js';
 import { alertBox, busy, importShell, picker, showError } from './import-common.js';
 import { indexerLabel } from './portfolio-shared.js';
-import { entitiesReady, entityName } from './entities.js';
+import { companyForNew, entitiesReady, entityName } from './entities.js';
 import { FACILITY_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 import { BATCH_INDEXERS } from '../../../lib/finance/contract-batch.mjs';
-import { FACILITY_IMPORT_CHOICES, FACILITY_IMPORT_FIELDS, FACILITY_IMPORT_LOCKS, REQUIRED_FACILITY_FIELDS, ROW_PROBLEMS } from '../../../lib/finance/facility-import-fields.mjs';
+import { canLeaveBlank, dayInColumn, FACILITY_IMPORT_CHOICES, FACILITY_IMPORT_FIELDS, FACILITY_IMPORT_LOCKS, REQUIRED_FACILITY_FIELDS, ROW_PROBLEMS } from '../../../lib/finance/facility-import-fields.mjs';
 
 const STATE = {
   new: ['Nova operação', 'success'], balance: ['Já registrada, saldo novo', 'accent'], review: ['Parecida com outra já registrada', 'warning'], duplicate: ['Já registrada', 'neutral'],
@@ -40,8 +40,8 @@ export function openFacilityImport(ctx, entities, { entity: focused = '' } = {})
   if (!entitiesReady(entities)) return null;
   const shell = importShell({
     ctx, route: 'facility-imports', forbidden: 'Seu papel não permite registrar operações nesta empresa.',
-    intro: 'CSV ou XLSX, com até 100 operações. Título acima do cabeçalho não atrapalha; célula com fórmula precisa virar valor. Use a planilha que você já tem ou o modelo. Nada é gravado antes da sua confirmação.',
-    template: { fields: FACILITY_IMPORT_FIELDS, name: 'modelo-operacoes-de-divida.csv' }, onRead: () => { Object.assign(state, { providerMap: {}, facilityMap: {} }); stepTwo(); }
+    intro: 'CSV ou XLSX, com até 100 operações. Título acima do cabeçalho e linha de total não atrapalham; célula com fórmula precisa virar valor. Use a planilha que você já tem ou o modelo. Nada é gravado antes da sua confirmação.',
+    template: { fields: FACILITY_IMPORT_FIELDS, name: 'modelo-operacoes-de-divida.csv' }, onRead: () => { Object.assign(state, { providerMap: {}, facilityMap: {}, leaveBlank: false }); balanceDay.value = ''; stepTwo(); }
   });
   const { state, area, setStep, failure, numbers } = shell;
   Object.assign(state, { providerMap: {}, facilityMap: {}, selected: new Set(), updates: new Map() });
@@ -52,12 +52,17 @@ export function openFacilityImport(ctx, entities, { entity: focused = '' } = {})
   const active = entities.rows.filter((row) => row.status === 'active');
   const defaultEntity = picker([...(entities.scope === 'group' ? [['', 'Nível de grupo']] : []), ...active.map((row) => [row.id, entityName(entities, row.id)])]);
   // A empresa em foco na carteira já vem escolhida; a pessoa confere e pode trocar antes da prévia.
-  if (active.some((row) => row.id === focused)) defaultEntity.value = focused;
-  else if (active.length === 1) defaultEntity.value = active[0].id;
+  const starting = companyForNew(entities, focused);
+  if (starting) defaultEntity.value = starting;
+  const balanceDay = el('input', { type: 'date', class: 'input', max: cutoffToday() });
   const rates = picker([['percent', '2,5 significa 2,5% ao ano'], ['fraction', '0,025 significa 2,5% ao ano']]);
   function stepTwo() {
     setStep(2);
-    const columns = shell.columnControls(FACILITY_IMPORT_FIELDS, REQUIRED_FACILITY_FIELDS);
+    const columns = shell.columnControls(FACILITY_IMPORT_FIELDS, REQUIRED_FACILITY_FIELDS, { twin: ['contract_number', 'name'] });
+    // "Saldo em 31/12/2026" já diz a data: ela vem preenchida e a pessoa confere.
+    const dated = () => { const day = dayInColumn(columns.control('outstanding_amount').value); if (day) balanceDay.value = day; };
+    columns.control('outstanding_amount').addEventListener('change', dated);
+    if (!balanceDay.value) dated();
     const error = alertBox();
     const go = button('Gerar prévia', { variant: 'primary', iconName: 'eye', onClick: () => busy(go, async () => {
       error.hidden = true;
@@ -73,12 +78,12 @@ export function openFacilityImport(ctx, entities, { entity: focused = '' } = {})
       el('h3', { class: 'small', text: 'Quando a planilha não informa' }),
       el('div', { class: 'import-mapping' }, [
         field({ label: 'Tipo da operação', control: defaultKind }), field({ label: 'Moeda das linhas sem moeda', control: defaultCurrency }),
-        ...(entities.rows.length ? [field({ label: 'Empresa das linhas sem empresa', control: defaultEntity })] : []), field({ label: 'Como ler as taxas', control: rates })]),
+        ...(entities.rows.length ? [field({ label: 'Empresa das linhas sem empresa', control: defaultEntity })] : []), field({ label: 'Data dos saldos sem data', control: balanceDay, optionalLabel: true, hint: 'O dia a que os saldos da planilha se referem.' }), field({ label: 'Como ler as taxas', control: rates })]),
       error, el('div', { class: 'form-actions' }, [button('Voltar', { variant: 'ghost', onClick: shell.start }), go]));
   }
   const request = () => ({
-    ...shell.payload(), mapping: state.mapping, number_format: numbers.value, rate_format: rates.value, provider_map: state.providerMap, facility_map: state.facilityMap,
-    defaults: Object.fromEntries([['kind', defaultKind.value], ['currency', defaultCurrency.value], ['legal_entity_id', entities.rows.length ? defaultEntity.value : '']].filter(([, value]) => value))
+    ...shell.payload(), mapping: state.mapping, number_format: numbers.value, rate_format: rates.value, ...(state.leaveBlank ? { leave_blank: true } : {}), provider_map: state.providerMap, facility_map: state.facilityMap,
+    defaults: Object.fromEntries([['kind', defaultKind.value], ['currency', defaultCurrency.value], ['legal_entity_id', entities.rows.length ? defaultEntity.value : ''], ['balance_as_of', balanceDay.value]].filter(([, value]) => value))
   });
   async function runPreview() {
     state.preview = (await ctx.send('facility-imports/preview', request())).preview;
@@ -120,6 +125,25 @@ export function openFacilityImport(ctx, entities, { entity: focused = '' } = {})
       el('div', { class: 'import-mapping' }, controls.map(({ row, control }) => field({ label: row.name, control, hint: `Usada em ${plural(row.lines.length, 'linha', 'linhas')}.` }))),
       el('div', { class: 'form-actions' }, [apply])]);
   }
+  /** Linha barrada só por célula opcional que não deu para ler: a pessoa escolhe entre ajustar a planilha e registrar sem o dado. */
+  function blanksPanel(error) {
+    const stuck = state.preview.rows.filter((row) => row.state === 'invalid' && row.errors.every(canLeaveBlank)).length;
+    if (!stuck && !state.leaveBlank) return null;
+    const left = state.preview.rows.filter((row) => row.left?.length).length;
+    if (state.leaveBlank && !left) return null;
+    const apply = button(state.leaveBlank ? 'Voltar a exigir estes dados' : 'Registrar sem estes dados', { size: 'sm', onClick: () => busy(apply, async () => {
+      state.leaveBlank = !state.leaveBlank;
+      try { await runPreview(); } catch (cause) { state.leaveBlank = !state.leaveBlank; showError(error, failure(cause)); }
+    }) });
+    return el('section', { class: `callout callout-${state.leaveBlank ? 'info' : 'warning'} stack-sm`, 'aria-label': 'Dados que não deu para ler', 'data-testid': 'import-blanks' }, [
+      textSpan(state.leaveBlank ? `${plural(left, 'operação entra', 'operações entram')} sem os dados que não deu para ler. Eles aparecem como falta até alguém completar.`
+        : `${plural(stuck, 'linha não entra', 'linhas não entram')} só por causa de dado opcional que não deu para ler. Ajuste a planilha ou registre sem estes dados, que ficam como falta.`),
+      el('div', {}, apply)]);
+  }
+  const leftText = (left) => {
+    const share = left.some(({ code }) => code === 'indexer_percentage'), fields = left.filter(({ code }) => code !== 'indexer_percentage').map(({ field }) => LABEL[field]);
+    return [fields.length ? `Entra sem: ${fields.join(', ')}.` : null, share ? 'O percentual do índice fica para os termos do contrato.' : null].filter(Boolean).join(' ');
+  };
   function problems(row, error) {
     if (row.errors.length && row.state !== 'review') {
       return el('ul', { class: 'plain-list small' }, row.errors.map((item) => textItem(`${item.column || LABEL[item.field] || 'Linha'}: ${ROW_PROBLEMS[item.code] || 'Confira o valor'}${item.line ? ` (linha ${item.line})` : ''}.`)));
@@ -176,8 +200,8 @@ export function openFacilityImport(ctx, entities, { entity: focused = '' } = {})
       const balance = v.outstanding_amount ?? v.used_limit_amount;
       return el('tr', { dataset: { line: String(item.line), state: item.state } }, [
         el('td', { 'data-label': 'Registrar' }, box),
-        el('td', { 'data-label': 'Operação', class: 'cell-primary' }, [el('strong', { text: v.name || 'Sem nome' }), el('span', { class: 'row-sub', text: [item.provider_name, v.contract_number && `contrato ${v.contract_number}`, v.legal_entity_id && entityName(entities, v.legal_entity_id), `linha ${item.line}`].filter(Boolean).join(' · ') })]),
-        el('td', { 'data-label': 'Situação' }, el('div', { class: 'stack-sm' }, [el('span', { class: `tag tag-${tone}`, text: label }), problems(item, error)].flat().filter(Boolean))),
+        el('td', { 'data-label': 'Operação', class: 'cell-primary' }, [el('strong', { text: v.name || 'Sem nome' }), el('span', { class: 'row-sub', text: [item.provider_name, v.contract_number && v.contract_number !== v.name && `contrato ${v.contract_number}`, v.legal_entity_id && entityName(entities, v.legal_entity_id), `linha ${item.line}`].filter(Boolean).join(' · ') })]),
+        el('td', { 'data-label': 'Situação' }, el('div', { class: 'stack-sm' }, [el('span', { class: `tag tag-${tone}`, text: label }), problems(item, error), item.left?.length ? el('span', { class: 'small', text: leftText(item.left) }) : null].flat().filter(Boolean))),
         el('td', { 'data-label': 'Condição', text: `${conditionText(terms)}${terms.amortization ? ` · ${enumLabel(terms.amortization)}` : ''}` }),
         el('td', { 'data-label': 'Principal ou limite', class: 'num', text: moneyIn(contracted, terms.currency) || 'Não informado' }),
         el('td', { 'data-label': 'Saldo ou uso', class: 'num', text: balance === undefined ? 'Não informado' : `${moneyIn(balance, v.currency)}${v.balance_as_of ? ` em ${formatDate(v.balance_as_of)}` : ''}` }),
@@ -199,7 +223,7 @@ export function openFacilityImport(ctx, entities, { entity: focused = '' } = {})
     const panel = providersPanel(error);
     area.replaceChildren(...[
       el('ul', { class: 'import-stats', 'aria-label': 'Resumo da prévia' }, Object.entries(STATE).filter(([key]) => preview.stats[key]).map(([key, [label, tone]]) => el('li', { class: `tag tag-${tone}`, text: `${label}: ${preview.stats[key]}` }))),
-      panel,
+      panel, blanksPanel(error),
       totals.length ? el('section', { class: 'stack-sm', 'aria-label': 'Totais para conferência' }, [el('h3', { class: 'small', text: 'Confira com o seu controle' }), el('ul', { class: 'plain-list small' }, totals)]) : null,
       el('div', { class: 'table-card' }, el('table', { class: 'data-table compact import-preview' }, [
         el('thead', {}, el('tr', {}, ['Registrar', 'Operação', 'Situação', 'Condição', 'Principal ou limite', 'Saldo ou uso', 'Vencimento'].map((text) => el('th', { scope: 'col', text })))),

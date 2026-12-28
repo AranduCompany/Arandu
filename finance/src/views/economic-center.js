@@ -129,8 +129,7 @@ export async function economicCenter(ctx) {
   const root = el('div', { class: 'eco-center' });
   if (!entities.available || !entities.rows.length) {
     reportLink.remove();
-    root.append(entitiesGate(ctx, entities, { text: 'A análise precisa de uma entidade jurídica. Cadastre ou libere uma entidade para a sua conta.',
-      action: el('a', { class: 'btn btn-secondary btn-sm', href: ctx.href('/finance/dashboard.html'), text: 'Ir para o Painel' }) }));
+    root.append(entitiesGate(ctx, entities, { text: 'A Central lê a dívida de uma empresa por vez.' }));
     return root;
   }
 

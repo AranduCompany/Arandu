@@ -916,11 +916,34 @@ test('primeiros passos: gestor de empresa com contrato existente vê o passo cum
   await noHorizontalOverflow(page);
 });
 
+test('primeiros passos de empresa sem nada registrado começam pela dívida, e vazio não aparece como "tudo em dia"', async ({ page }) => {
+  await mockSession(page, { contracts: [], providers: [], tasks: [] });
+  let portfolio = { status: 503, json: { ok: false } };
+  // Fontes que este ambiente não tem: a lista fica vazia sem falha de leitura.
+  await page.route(/\/api\/finance\/(crm-|fees|economic-missions|attention)/, (route) => route.fulfill({ status: 404, json: { ok: false, code: 'route_not_found' } }));
+  await page.route('**/api/finance/entities?**', (route) => route.fulfill({ json: { ok: true, rows: [{ id: 'e1', kind: 'legal_entity', legal_name: 'Serra Azul', status: 'active' }], scope: 'group' } }));
+  await page.route('**/api/finance/portfolio?**', (route) => route.fulfill(portfolio));
+  await page.goto('/finance/dashboard.html');
+  const onboarding = page.locator('#buyer-onboarding');
+  await expect(onboarding.getByRole('radio', { name: /Entender a dívida da empresa/ })).toHaveAttribute('aria-checked', 'true');
+  await expect(onboarding.locator('[data-step="company"]')).toHaveAttribute('data-state', 'done');
+  // Carteira que não foi lida não é carteira vazia.
+  await expect(onboarding.locator('[data-step="facility"]')).toHaveAttribute('data-state', 'unknown');
+  portfolio = { json: { ok: true, facilities: [{ id: 'f1', status: 'active' }], balances: [] } };
+  await page.reload();
+  await expect(onboarding.locator('[data-step="facility"]')).toHaveAttribute('data-state', 'done');
+  await expect(onboarding.locator('[data-first-value-next]')).toHaveAttribute('href', '/finance/portfolio.html?acao=atualizar-saldos');
+  await expect(page.getByText('Ainda não há o que acompanhar')).toBeVisible();
+  await expect(page.getByText('Tudo em dia')).toHaveCount(0);
+  await noHorizontalOverflow(page);
+});
+
 test('primeiro valor: lista que não veio do servidor fica "não verificado", nunca concluída', async ({ page }) => {
   // Resposta parcial do servidor: sem as listas de instituições e contratos.
   await mockSession(page, { providers: null, contracts: null });
   await page.goto('/finance/dashboard.html');
   const onboarding = page.locator('#buyer-onboarding');
+  await onboarding.getByRole('radio', { name: /Acompanhar um contrato vigente/ }).click();
   await expect(onboarding.locator('[data-step="institution"]')).toHaveAttribute('data-state', 'unknown');
   await expect(onboarding.locator('[data-step="contract"]')).toHaveAttribute('data-state', 'unknown');
   await expect(onboarding.locator('.onboarding-step.done')).toHaveCount(0);

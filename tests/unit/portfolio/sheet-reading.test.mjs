@@ -4,7 +4,7 @@ import { readSheet, decodeCsv } from '../../../lib/finance/sheet-reading.mjs';
 import { inspectFacilityFile, readFacilityRows } from '../../../lib/finance/facility-import.mjs';
 import { inspectPaymentFile, readPaymentRows } from '../../../lib/finance/payment-import.mjs';
 import { inspectScheduleFile, readScheduleRows } from '../../../lib/finance/schedule-import.mjs';
-import { FACILITY_IMPORT_FIELDS, REQUIRED_FACILITY_FIELDS, readingNotes } from '../../../lib/finance/facility-import-fields.mjs';
+import { dayInColumn, FACILITY_IMPORT_FIELDS, REQUIRED_FACILITY_FIELDS, readingNotes } from '../../../lib/finance/facility-import-fields.mjs';
 import { makeXlsx, makeZip } from '../../fixtures/document-intelligence/builders.mjs';
 
 // Leitura da planilha como ela sai do Excel, do banco ou do ERP (ARA-34). Dados sintéticos.
@@ -87,4 +87,43 @@ test('cronograma e pagamentos usam o mesmo leitor; traço não vira zero nem aus
   const payment = latin('Contrato;Data do pagamento;Principal;Juros;Tarifas\r\nCCB 1;15/12/2026;1.000,00;50,00;–\r\n'.replace('–', '-'));
   const p = inspectPaymentFile({ bytes: payment, format: 'csv', delimiter: ';' });
   assert.deepEqual(readPaymentRows({ bytes: payment, format: 'csv', delimiter: ';', mapping: p.mapping, today: '2026-12-25' }).rows[0].errors.map((e) => [e.field, e.code]), [['fees_amount', 'dash_value']]);
+});
+
+test('planilha de tesouraria como ela é: título, nomes parecidos, uma só identificação, total no fim', () => {
+  const text = ['Relação de dívidas;;;;;;;', 'Banco;Operação;Modalidade;Indexador;Taxa (% a.a.);Valor contratado (R$);Saldo em 07/04/2027;Vcto.',
+    'Banco do Vale;CCB 4471;Capital de giro;CDI + 2,1% a.a.;;5.000.000,00;4.200.000,00;15/09/2028', 'Banco do Vale;Finame 88;Financiamento;IPCA + 6,5%;;1.800.000,00;1.350.000,00;20/01/2030',
+    'Subtotal:;;;;;6.800.000,00;5.550.000,00;', 'TOTAL GERAL;;;;;6.800.000,00;5.550.000,00;'].join('\r\n');
+  const file = { bytes: Buffer.from(text), format: 'csv', delimiter: ';' };
+  const { mapping, reading, row_count } = inspectFacilityFile(file);
+  assert.deepEqual(mapping, { provider: 'Banco', name: 'Operação', contract_number: 'Operação', kind: 'Modalidade', principal_amount: 'Valor contratado (R$)', indexer: 'Indexador', rate_pct_year: 'Taxa (% a.a.)', maturity_on: 'Vcto.', outstanding_amount: 'Saldo em 07/04/2027' });
+  assert.deepEqual([row_count, reading.header_line, reading.totals, reading.identity], [2, 2, 2, 'name']);
+  assert.deepEqual(readingNotes(reading, ';'), ['O cabeçalho está na linha 2. A linha com texto acima dele ficou de fora.', 'As 2 linhas de total ficaram de fora.',
+    'A planilha não tem coluna com o número do contrato. O nome da operação faz esse papel: é ele que evita duplicar na próxima importação.']);
+  const read = (defaults, today = '2027-04-07') => readFacilityRows({ ...file, mapping, defaults: { currency: 'BRL', ...defaults }, today }).rows;
+  // Sem data do saldo em lugar nenhum, a linha não entra: a data não é presumida, nem a de hoje.
+  assert.deepEqual(read({}).map((row) => row.errors.map((e) => e.code)), [['balance_date_required'], ['balance_date_required']]);
+  const [first, second] = read({ balance_as_of: dayInColumn(mapping.outstanding_amount) });
+  assert.deepEqual([first.errors, first.values.contract_number, first.values.indexer, first.values.spread_pct_year, first.values.balance_as_of, second.values.outstanding_amount], [[], 'CCB 4471', 'cdi', 2.1, '2027-04-07', 1350000]);
+  assert.deepEqual(read({ balance_as_of: '2027-04-08' })[0].errors.map((e) => e.code), ['future_balance']);
+});
+
+test('nome de coluna: dois saldos com data, milhares e outra moeda ficam para a pessoa', () => {
+  const of = (names) => inspectFacilityFile({ bytes: Buffer.from(`${names}\n${names.split(';').map((_, i) => `x${i}`).join(';')}`), format: 'csv', delimiter: ';' }).mapping;
+  assert.ok(!('outstanding_amount' in of('Banco;Operação;Saldo em 28/02/2027;Saldo em 31/03/2027')), 'duas datas: ninguém escolhe por ela');
+  assert.ok(!('outstanding_amount' in of('Banco;Operação;Saldo (US$)')));
+  assert.ok(!('outstanding_amount' in of('Banco;Operação;Saldo devedor (R$ mil)')));
+  assert.equal(of('Banco;Operação;Saldo devedor R$').outstanding_amount, 'Saldo devedor R$');
+  assert.deepEqual([dayInColumn('Saldo em 31/12/2026'), dayInColumn('Saldo devedor')], ['2026-12-31', null]);
+  // Valor em milhares gravado como está ficaria mil vezes menor.
+  const file = (name) => ({ bytes: Buffer.from(`Banco;Operação;${name}\nBanco do Vale;Giro;4.200`), format: 'csv', delimiter: ';', mapping: { provider: 'Banco', name: 'Operação', contract_number: 'Operação', principal_amount: name }, defaults: { kind: 'term_loan', currency: 'BRL' } });
+  for (const name of ['Principal (R$ mil)', 'Principal em milhões', 'Principal R$ MM']) assert.throws(() => readFacilityRows(file(name)), { code: 'scaled_amounts' }, name);
+  assert.equal(readFacilityRows(file('Principal de Milton')).rows[0].values.principal_amount, 4200);
+  assert.throws(() => readScheduleRows({ bytes: Buffer.from('Vencimento;Principal R$ mil\n15/01/2027;10'), format: 'csv', delimiter: ';', mapping: { due_on: 'Vencimento', principal_amount: 'Principal R$ mil' } }), { code: 'scaled_amounts' });
+});
+
+test('título acima de cabeçalho desconhecido continua recusado, com o que fazer; linha de dados não vira cabeçalho', () => {
+  assert.throws(() => sheet('Relatório;;\nCasa;Papel;Quanto\nBanco;Giro;10'), { code: 'ambiguous_columns' });
+  assert.throws(() => sheet('Banco;;Saldo\nBanco do Vale;Giro;10'), { code: 'ambiguous_columns' }, 'coluna sem nome com dados não é resolvida pela linha de baixo');
+  assert.throws(() => sheet(`${HEADER}\nTotal;;;;;10,00`), { code: 'invalid_row_count' }, 'só o total não é uma operação');
+  assert.equal(sheet(`${HEADER}\nTotal Energies;Giro;Banco;CCB;BRL;1,00`).rows.length, 1);
 });

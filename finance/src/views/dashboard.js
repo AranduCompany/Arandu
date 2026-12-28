@@ -435,7 +435,10 @@ export async function dashboard(ctx) {
   // Filtros a um clique: a lista já vem priorizada, e duas fileiras de filtros acima dela empurravam o trabalho para baixo.
   const filters = kindChips || chips ? el('details', { class: 'attention-filters' }, [el('summary', {}, el('span', { text: 'Filtrar' })), el('div', { class: 'attention-filter-rows' }, [kindChips, chips].filter(Boolean))]) : null;
   for (const node of [signalsMissing, unreadNote(endingsUnread(data.contracts), 'endings-unread'), signalsOff, filters]) if (node) attention.append(node);
-  attention.append(items.length ? el('div', {}, [list, rest, filtered].filter(Boolean)) : approvalsMissing || signalsMissing ? mutedText('Os demais itens (prazos, renovações e tarefas) não pedem ação agora.') : emptyState({ title: 'Tudo em dia', text: ctx.can('create_rfq') ? 'Nenhuma aprovação, prazo ou renovação exige ação. Que tal estruturar a próxima necessidade?' : 'Nenhuma aprovação aguarda você.', iconName: 'checkCircle',
+  attention.append(items.length ? el('div', {}, [list, rest, filtered].filter(Boolean)) : approvalsMissing || signalsMissing ? mutedText('Os demais itens (prazos, renovações e tarefas) não pedem ação agora.')
+    // Sem nenhum registro não há prazo a conferir: a lista vazia não quer dizer que está tudo em dia.
+    : ['contracts', 'rfqs', 'tasks'].every((key) => Array.isArray(data[key]) && !data[key].length) ? emptyState({ compact: true, iconName: 'info', title: 'Ainda não há o que acompanhar', text: 'Nenhum contrato, solicitação ou tarefa foi registrado. Prazos e aprovações aparecem aqui quando houver registro.' })
+    : emptyState({ title: 'Tudo em dia', text: ctx.can('create_rfq') ? 'Nenhuma aprovação, prazo ou renovação exige ação. Que tal estruturar a próxima necessidade?' : 'Nenhuma aprovação aguarda você.', iconName: 'checkCircle',
     action: ctx.can('create_rfq') ? linkButton('Nova solicitação', ctx.href('/finance/new-rfq.html'), { iconName: 'plus' }) : null }));
 
   const contracts = (data.contracts || []).filter((row) => ['active', 'renewing'].includes(row.status));
@@ -656,7 +659,7 @@ function firstUse(ctx) {
   // Os passos são de gestão (o servidor recusa a quem só lê). Quem
   // acompanha não recebe uma lista de ações impossíveis: lê quem faz e onde
   // acompanhar o que já existe.
-  if (!ctx.can('create_rfq')) {
+  if (!ctx.can('edit_profile')) {
     const known = [['Contratos registrados', (ctx.data.contracts || []).length, '/finance/contracts.html'], ['Instituições cadastradas', (ctx.data.providers || []).length, '/finance/providers.html']];
     return card({ title: 'Primeiros passos', id: 'buyer-onboarding', subtitle: 'A empresa ainda não abriu nenhuma solicitação no Arandu.', body: [
       el('p', { class: 'prose', text: 'Cadastrar instituições, registrar contratos existentes e abrir solicitações fica com administradores e gestores financeiros. Sua conta acompanha o que eles registram e responde ao que for atribuído a você.' }),
@@ -665,7 +668,7 @@ function firstUse(ctx) {
     ] });
   }
   // Painel por objetivo carregado sob demanda: só empresas sem solicitação o veem.
-  const slot = card({ title: 'Primeiros passos', id: 'buyer-onboarding', subtitle: 'Escolha o que quer conseguir primeiro; o Arandu mostra o que já está registrado e o próximo passo.',
+  const slot = card({ title: 'Primeiros passos', id: 'buyer-onboarding', subtitle: ctx.can('create_rfq') ? 'Escolha o que quer conseguir primeiro; o Arandu mostra o que já está registrado e o próximo passo.' : 'O que já está registrado sobre a dívida da empresa e o próximo passo.',
     body: el('p', { class: 'muted small', role: 'status', text: 'Carregando os primeiros passos…' }) });
   import('./first-value.js').then((m) => slot.querySelector('.card-body')?.replaceChildren(m.firstValuePanel(ctx)))
     .catch(() => slot.querySelector('.card-body')?.replaceChildren(el('p', { class: 'muted small', role: 'alert', text: 'Não foi possível carregar os primeiros passos. Use "Começar" no topo para escolher o que fazer.' })));

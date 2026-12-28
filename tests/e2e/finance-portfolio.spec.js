@@ -45,6 +45,7 @@ const RELATIONSHIP = {
   neutrality: 'Fatos do histórico da sua empresa e avaliações definidas por ela. O Arandu não classifica nem recomenda instituições.'
 };
 
+const ENTITY_SOLE = '00000000-0000-4000-8000-0000000000e9';
 async function mockSession(page, role = 'finance_manager', { providers = [{ id: PROVIDER, name: 'Banco Um', kind: 'bank', status: 'active' }], portfolio = PORTFOLIO, contracts = [], linkFails = false, schedule = null } = {}) {
   const calls = [];
   await page.route('**/api/finance/**', async (route) => {
@@ -688,22 +689,61 @@ test('facility de origem contextual recebe foco no destino autorizado', async ({
 });
 
 
-for (const role of ['finance_manager', 'analyst']) test(`primeiro registro sem instituição explica o pré-requisito para ${role}`, async ({ page }) => {
-  const calls = await mockSession(page, role, { providers: [] });
+test('primeiro registro sem instituição: quem só registra a carteira lê quem cadastra', async ({ page }) => {
+  const calls = await mockSession(page, 'analyst', { providers: [] });
   await page.goto('/finance/portfolio.html?acao=registrar-facility');
   const dialog = page.getByRole('dialog', { name: 'Instituição necessária' });
-  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('pessoa administradora ou gestora financeira');
   await expect(page.locator('#facility-form')).toHaveCount(0);
-  if (role === 'finance_manager') {
-    await dialog.getByRole('link', { name: 'Cadastrar instituição' }).click();
-    const institution = page.getByRole('dialog', { name: 'Cadastrar instituição' });
-    await expect(institution).toBeVisible();
-    await expect(institution.getByLabel(/^Nome/)).toBeVisible();
-  } else {
-    await expect(dialog).toContainText('pessoa administradora ou gestora financeira');
-    await expect(dialog.getByRole('link', { name: 'Cadastrar instituição' })).toHaveCount(0);
-  }
-  expect(calls.some(call => call.path === 'facilities' && call.method === 'POST')).toBe(false);
+  expect(calls.some((call) => call.method === 'POST')).toBe(false);
+});
+
+test('primeiro registro sem instituição: ela é cadastrada junto, e tentar de novo não a duplica', async ({ page }) => {
+  const calls = await mockSession(page, 'finance_manager', { providers: [] });
+  let refused = true;
+  await page.route('**/api/finance/providers', (route) => { calls.push({ method: 'POST', path: 'providers', body: route.request().postDataJSON() }); return route.fulfill({ status: 201, json: { ok: true, id: PROVIDER, row: { id: PROVIDER } } }); });
+  await page.route('**/api/finance/facilities', (route) => { if (!refused) return route.fallback(); refused = false; return route.fulfill({ status: 503, json: { ok: false, error: 'Não foi possível gravar agora.' } }); });
+  await page.goto('/finance/portfolio.html?acao=registrar-facility');
+  const dialog = page.getByRole('dialog', { name: 'Registrar operação', exact: true });
+  await dialog.locator('[name=name]').fill('Capital de giro CDI');
+  await dialog.locator('[name=principal_amount]').fill('3.000.000,00');
+  await dialog.getByRole('button', { name: 'Registrar', exact: true }).click();
+  await expect(page.getByText('Informe o nome da nova instituição.')).toBeVisible();
+  expect(calls.some((call) => call.method === 'POST')).toBe(false);
+  await dialog.getByLabel(/^Nome da instituição/).fill('Banco Horizonte');
+  await dialog.getByRole('button', { name: 'Registrar', exact: true }).click();
+  await expect(page.getByText('Não foi possível gravar agora.')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Registrar', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const made = calls.filter((call) => call.path === 'providers' && call.method === 'POST');
+  expect(made).toHaveLength(1);
+  expect(made[0].body).toMatchObject({ name: 'Banco Horizonte', kind: 'bank' });
+  expect(calls.find((call) => call.path === 'facilities' && call.method === 'POST').body.provider_id).toBe(PROVIDER);
+});
+
+test('dívida nova entra na única empresa do grupo; sem nenhuma, a empresa é cadastrada antes', async ({ page }) => {
+  const company = { id: ENTITY_SOLE, kind: 'legal_entity', legal_name: 'Serra Azul Alimentos Ltda.', status: 'active' };
+  const calls = await mockSession(page, 'admin');
+  let rows = [];
+  await page.route('**/api/finance/entities**', (route) => {
+    if (route.request().method() === 'POST') { calls.push({ method: 'POST', path: 'entities', body: route.request().postDataJSON() }); rows = [company]; return route.fulfill({ status: 201, json: { ok: true, id: ENTITY_SOLE } }); }
+    return route.fulfill({ json: { ok: true, rows, scope: 'group', can_admin: true, base_currency: 'BRL' } });
+  });
+  const first = page.getByRole('dialog', { name: 'Cadastre a empresa que tem a dívida' }), form = page.getByRole('dialog', { name: 'Registrar operação', exact: true });
+  await page.goto('/finance/portfolio.html?acao=registrar-facility');
+  // Quem tem dívida só no nível do grupo segue sem cadastrar nada.
+  await first.getByRole('button', { name: 'Seguir sem empresa' }).click();
+  await expect(form).toBeVisible();
+  await expect(form.getByLabel('Entidade devedora')).toHaveCount(0);
+  await page.goto('/finance/portfolio.html?acao=registrar-facility');
+  await first.getByRole('button', { name: 'Cadastrar empresa' }).click();
+  await expect(form.getByLabel('Entidade devedora')).toHaveValue(ENTITY_SOLE);
+  expect(calls.filter((call) => call.path === 'entities' && call.method === 'POST')).toHaveLength(1);
+  // Já com a empresa, e sem nenhuma em foco: planilha, operação, contrato e garantia abrem nela, não no nível do grupo.
+  await page.goto('/finance/portfolio.html?acao=registrar-facility');
+  await expect(form.getByLabel('Entidade devedora')).toHaveValue(ENTITY_SOLE);
+  await page.goto('/finance/contracts.html?acao=registrar-contrato');
+  await expect(page.locator('#contract-import-form').getByLabel('Entidade', { exact: true })).toHaveValue(ENTITY_SOLE);
 });
 
 test('edição reutiliza instituição da própria facility fora do índice carregado', async ({ page }) => {

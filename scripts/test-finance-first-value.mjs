@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { FIRST_VALUE_GOALS, firstValueSteps, firstValueProgress, suggestedGoal, showFirstValue } from '../lib/finance/first-value.mjs';
 
 const states = (goal, facts) => Object.fromEntries(firstValueSteps(goal, facts).map((s) => [s.key, s.state]));
-assert.deepEqual(FIRST_VALUE_GOALS.map((g) => g.key), ['contract', 'relationship', 'rfq']);
+assert.deepEqual(FIRST_VALUE_GOALS.map((g) => g.key), ['debt', 'contract', 'relationship', 'rfq']);
 
 // Empresa nova: tudo a fazer, nada inventado.
 const empty = { organization: { sector: null }, providers: [], contracts: [], rfqs: [], tasks: [] };
@@ -37,15 +37,27 @@ assert.equal(states('relationship', { providers: [{ id: 'p1' }], contracts: [], 
 const relProgress = firstValueProgress(firstValueSteps('relationship', { providers: [{ id: 'p1' }], contracts: [{ provider_id: 'p1' }], rfqs: [] }));
 assert.equal(relProgress.total, 2, 'passo-guia fora da contagem'); assert.equal(relProgress.complete, true); assert.equal(relProgress.next.key, 'open');
 
+// Dívida: empresa arquivada, operação encerrada e saldo de operação encerrada não contam; ler a Central nunca é "concluído".
+const nothing = { entities: [], facilities: [], balances: [] };
+assert.deepEqual(states('debt', nothing), { company: 'todo', facility: 'todo', balance: 'todo', read: 'guide' });
+assert.deepEqual(states('debt', {}), { company: 'unknown', facility: 'unknown', balance: 'unknown', read: 'guide' });
+const old = { entities: [{ status: 'archived' }], facilities: [{ id: 'f0', status: 'matured' }], balances: [{ facility_id: 'f0' }] };
+assert.deepEqual(states('debt', old), { company: 'todo', facility: 'todo', balance: 'todo', read: 'guide' });
+const begun = { entities: [{ status: 'active' }], facilities: [{ id: 'f1', status: 'active' }], balances: [] };
+assert.deepEqual(states('debt', begun), { company: 'done', facility: 'done', balance: 'todo', read: 'guide' });
+assert.equal(states('debt', { ...begun, balances: null }).balance, 'unknown', 'saldo não lido não vira pendência');
+const measured = firstValueProgress(firstValueSteps('debt', { ...begun, balances: [{ facility_id: 'f1' }] }));
+assert.equal(measured.complete, true); assert.equal(measured.next.key, 'read');
+
 // Solicitação: convites e propostas só com registros.
 assert.deepEqual(states('rfq', { organization: { sector: 'food' }, providers: [{ id: 'p' }], rfqs: [{ invites: [], proposals: [] }] }),
   { profile: 'done', institution: 'done', rfq: 'done', invites: 'todo', proposals: 'todo' });
 assert.equal(states('rfq', {}).profile, 'unknown');
 
-assert.equal(suggestedGoal({ rfqs: [{}] }), 'rfq'); assert.equal(suggestedGoal({ contracts: [{}] }), 'contract'); assert.equal(suggestedGoal({}), 'contract');
+assert.equal(suggestedGoal({ rfqs: [{}] }), 'rfq'); assert.equal(suggestedGoal({ contracts: [{}] }), 'contract'); assert.equal(suggestedGoal({}), 'debt');
 assert.equal(showFirstValue({ rfqs: [{}] }), false);
 assert.equal(showFirstValue({ rfqs: [] }), true);
 assert.equal(showFirstValue({}), true);
 assert.throws(() => firstValueSteps('marketplace', {}));
-for (const goal of ['contract', 'relationship', 'rfq']) for (const step of firstValueSteps(goal, {})) assert.match(step.path, /^\/finance\/[a-z-]+\.html/, 'caminho de fluxo existente');
+for (const goal of ['debt', 'contract', 'relationship', 'rfq']) for (const step of firstValueSteps(goal, {})) assert.match(step.path, /^\/finance\/[a-z-]+\.html/, 'caminho de fluxo existente');
 console.log('First value: estado só do servidor, desconhecido nunca concluído, passos por objetivo e próximo passo PASS.');

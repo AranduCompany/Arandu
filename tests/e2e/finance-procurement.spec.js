@@ -247,6 +247,26 @@ test('uma conta sem organização recebe o formulário de criação, não um bec
   await expect(page.getByLabel('Razão social')).toBeVisible();
 });
 
+test('criar a organização já cadastra a empresa das dívidas, e a barra do topo fica completa sem recarregar', async ({ page }) => {
+  const calls = await mockSession(page);
+  let made = false;
+  const sent = [];
+  await page.route('**/api/finance/organizations', (route) => {
+    if (route.request().method() === 'POST') { made = true; sent.push(['organizations', route.request().postDataJSON()]); return route.fulfill({ status: 201, json: { ok: true, id: '00000000-0000-4000-8000-000000000001' } }); }
+    return made ? route.fallback() : route.fulfill({ json: { ok: true, rows: [] } });
+  });
+  await page.route('**/api/finance/entities', (route) => { sent.push(['entities', route.request().postDataJSON()]); return route.fulfill({ status: 201, json: { ok: true, id: 'e1' } }); });
+  await page.goto('/finance/dashboard.html');
+  await page.getByLabel('Razão social').fill('Serra Azul Alimentos Ltda.');
+  await expect(page.getByLabel(/As dívidas e os contratos são desta empresa/)).toBeChecked();
+  await page.getByRole('button', { name: 'Criar organização' }).click();
+  await expect(page.getByText('Organização criada.')).toBeVisible();
+  expect(sent.map(([path]) => path)).toEqual(['organizations', 'entities']);
+  expect(sent[1][1]).toMatchObject({ kind: 'legal_entity', legal_name: 'Serra Azul Alimentos Ltda.' });
+  await expect(page.locator('.topbar').getByRole('button', { name: /Notificações/ })).toBeVisible();
+  expect(calls.length).toBeGreaterThan(0);
+});
+
 test('o teclado alcança a navegação e o conteúdo principal', async ({ page }) => {
   await page.goto('/finance/rfqs.html');
   await page.keyboard.press('Tab');
@@ -862,6 +882,7 @@ test('primeiros passos levam a registrar um contrato existente, com o formulári
   await mockSession(page, { data });
   await page.goto('/finance/dashboard.html');
   const steps = page.locator('#buyer-onboarding');
+  await steps.getByRole('radio', { name: /Acompanhar um contrato vigente/ }).click();
   await steps.getByRole('link', { name: 'Registre o contrato vigente' }).click();
   await page.waitForURL(/\/finance\/contracts\.html$/);
   await expect(page.getByRole('dialog')).toBeVisible();

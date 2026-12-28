@@ -34,8 +34,7 @@ export async function economicTwinPage(ctx) {
   const entities = await loadEntities(ctx);
   const root = el('div', { class: 'twin-view' });
   if (!entities.available || !entities.rows.length) {
-    root.append(entitiesGate(ctx, entities, { text: 'O Twin é lido por entidade jurídica. Cadastre ou libere uma entidade para a sua conta.',
-      action: el('a', { class: 'btn btn-secondary btn-sm', href: ctx.href('/finance/settings.html'), text: 'Abrir configurações' }) }));
+    root.append(entitiesGate(ctx, entities, { text: 'O Twin mostra a dívida registrada de cada empresa.' }));
     return root;
   }
   const org = ctx.organization.id;

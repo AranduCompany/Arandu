@@ -65,8 +65,8 @@ export function importShell({ ctx, route, intro, forbidden, template, extra = []
   }
   /** Como o arquivo foi lido: o que ficou de fora ou foi ajustado na forma, nunca no valor. */
   const reading = () => (state.notes.length ? [el('ul', { class: 'plain-list small', 'data-testid': 'import-reading', 'aria-label': 'Como o arquivo foi lido' }, state.notes.map((text) => el('li', { text })))] : []);
-  /** Um seletor de coluna por campo; `read` devolve o mapeamento ou o texto do que falta. */
-  function columnControls(fields, requiredKeys) {
+  /** Um seletor de coluna por campo; `read` devolve o mapeamento ou o texto do que falta. `twin`: par de campos que podem vir da mesma coluna. */
+  function columnControls(fields, requiredKeys, { twin = [] } = {}) {
     const controls = new Map();
     const nodes = fields.map(([key, label, hint]) => {
       const required = requiredKeys.includes(key);
@@ -75,10 +75,10 @@ export function importShell({ ctx, route, intro, forbidden, template, extra = []
       controls.set(key, control);
       return field({ label, control, required, optionalLabel: !required, hint });
     });
-    return { nodes, read() {
+    return { nodes, control: (key) => controls.get(key), read() {
       state.mapping = Object.fromEntries([...controls].filter(([, control]) => control.value).map(([key, control]) => [key, control.value]));
       const missing = fields.filter(([key]) => requiredKeys.includes(key) && !state.mapping[key]).map(([, label]) => label);
-      const columns = Object.values(state.mapping);
+      const columns = Object.entries(state.mapping).filter(([key, column]) => key !== twin[0] || column !== state.mapping[twin[1]]).map(([, column]) => column);
       const repeated = columns.find((column, i) => columns.indexOf(column) !== i);
       return missing.length ? `Escolha a coluna de: ${missing.join(', ')}.` : repeated ? `A coluna "${repeated}" foi usada em mais de um campo.` : null;
     } };

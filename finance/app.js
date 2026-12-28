@@ -388,14 +388,19 @@ function createOrganizationView(ctx) {
   const form = el('form', { id: 'create-organization-form', class: 'stack' });
   const name = el('input', { name: 'legal_name', required: true, minlength: '2', maxlength: '200', 'aria-label': 'Razão social' });
   const submit = el('button', { type: 'submit', class: 'btn btn-primary' }, el('span', { class: 'btn-label', text: 'Criar organização' }));
-  form.append(el('label', { class: 'field' }, [el('span', { class: 'field-label', text: buyer ? 'Razão social da empresa' : 'Razão social da instituição' }), name]), submit);
+  // As telas de dívida leem uma empresa por vez. No caso comum é a mesma que está sendo criada: um só passo cadastra as duas.
+  const company = buyer ? el('input', { type: 'checkbox', name: 'company', checked: true }) : null;
+  form.append(...[el('label', { class: 'field' }, [el('span', { class: 'field-label', text: buyer ? 'Razão social da empresa' : 'Razão social da instituição' }), name]),
+    company ? el('label', { class: 'check-row' }, [company, el('span', { text: 'As dívidas e os contratos são desta empresa. Desmarque se são de outras empresas do grupo.' })]) : null, submit].filter(Boolean));
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     submit.disabled = true;
     try {
       const result = await ctx.send('organizations', { legal_name: name.value, country: 'BR', kind: buyer ? 'BUYER' : 'PROVIDER' });
       try { sessionStorage.setItem('arandu-finance-org', result.id); } catch { /* sem memória */ }
-      toast('Organização criada. Você é o administrador dela.');
+      // Se só a empresa falhar, a organização já existe: a tela segue e cada leitura de dívida oferece o cadastro de novo.
+      const missed = company?.checked ? await ctx.send('entities', { organization_id: result.id, kind: 'legal_entity', legal_name: name.value.trim(), country: 'BR', currency: 'BRL' }).then(() => false, () => true) : false;
+      toast(missed ? 'Organização criada. A empresa ainda não foi cadastrada: faça isso nos primeiros passos.' : 'Organização criada. Você é o administrador dela.', missed ? 'info' : undefined);
       render({ refresh: true });
     } catch (error) {
       toast(/pilot access/i.test(error.message) ? 'Esta conta ainda não está liberada para o piloto. Peça ao responsável do Arandu para incluir o seu e-mail.' : error.message, 'error');
@@ -419,7 +424,8 @@ async function render({ refresh = false, rebuildShell = false } = {}) {
   const ctx = window.__aranduCtx;
   const mine = ++turn;
   if (refresh) typing ??= keepTyping(root);
-  if (refresh) { ctx.approvalsPromise = null; }
+  // Reler é reler tudo: empresa cadastrada ou arquivada agora aparece sem recarregar a página.
+  if (refresh) { ctx.approvalsPromise = null; ctx.entitiesPromise = null; }
   if (ctx.entitiesError) { ctx.entitiesPromise = null; ctx.entitiesError = null; }
   if (!refresh && view !== 'boundaries') root.replaceChildren(loading());
   let session = null;
@@ -437,7 +443,8 @@ async function render({ refresh = false, rebuildShell = false } = {}) {
       ctx.refreshBell = () => bellApi?.refresh();
     }
     workspace?.installShell(ctx);
-    shellReady = true;
+    // Conta ainda sem organização não recebe busca, avisos nem painéis: eles entram na leitura seguinte, já com a organização criada.
+    shellReady = !session?.empty;
   } else bellApi?.refresh();
   const navCounts = failure || session?.empty ? {} : counts(ctx);
   renderSidebar(ctx, navCounts);

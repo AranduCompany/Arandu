@@ -268,6 +268,7 @@ main#main{flex:1;width:100%;max-width:1440px;margin:0 auto;padding:var(--s6) var
 .gate-text{color:var(--text-muted);max-width:44ch}
 .gate-actions{display:flex;gap:var(--s2);flex-wrap:wrap;justify-content:center}
 .gate form{width:100%;text-align:left}
+.gate .check-row{flex-wrap:nowrap;align-items:flex-start}
 
 /* ------------------------------------------------------------ formulários */
 .field{display:grid;gap:6px;min-width:0;align-content:start}
@@ -287,7 +288,7 @@ input[type=range]{accent-color:var(--accent);width:100%}
 :where(input:not([type=checkbox],[type=radio],[type=range],[type=file]),select:not([multiple])){height:38px}
 input:disabled,input:not([type=checkbox]):not([type=radio]):not([type=range]):disabled,select:disabled,textarea:disabled,.input:disabled{background:var(--surface-sunken);color:var(--text-muted);cursor:not-allowed}
 fieldset{border:0;padding:0;margin:0;min-width:0}
-legend{padding:0}
+legend{padding:0}.inline-create>legend{font-weight:600;margin-bottom:var(--s2)}
 .field-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s4)}
 .field-grid .span-2{grid-column:1/-1}
 .form-actions{display:flex;justify-content:flex-end;gap:var(--s2);flex-wrap:wrap}
@@ -543,7 +544,7 @@ a.mini-title:hover{color:var(--accent-text)}
 .onboarding-step.done a{color:var(--text-muted);text-decoration:line-through}
 .first-value{display:grid;gap:var(--s4)}
 .first-value-goals{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:var(--s2)}
-.first-value-goal{display:grid;gap:var(--s1);text-align:left;padding:var(--s3);min-height:44px;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:var(--text);cursor:pointer;font:inherit}
+.first-value-goal{display:grid;align-content:start;gap:var(--s1);text-align:left;padding:var(--s3);min-height:44px;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:var(--text);cursor:pointer;font:inherit}
 .first-value-goal:hover{border-color:var(--petrol)}
 .first-value-goal.active{border-color:var(--petrol);background:var(--petrol-weak);outline:1px solid var(--petrol);outline-offset:-2px}
 .first-value-goal:focus-visible{outline:2px solid var(--petrol);outline-offset:2px}
