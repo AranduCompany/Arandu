@@ -4,6 +4,7 @@
 import { linkAttrs, attrsForHref } from '../../../lib/finance/record-links.mjs';
 import { resolvesElsewhere, reviewTurn, taskOwnerId, taskSource } from '../../../lib/finance/task-source.mjs';
 import { CLOSE_CONTRACT, debtClosed, debtClosedText, endingsUnread } from '../../../lib/finance/settled-contracts.mjs';
+import { showFirstValue } from '../../../lib/finance/first-value.mjs';
 import { unreadNote } from './shared/unread-note.js';
 import { replacedStep } from '../../../lib/finance/contract-successor.mjs';
 import { greeting, el, icon, todayIso, daysUntil, relativeDays, plural, formatDate, formatDateTime, productLabel, demandHeadline, RFQ_STATUS, timeAgo, money, renewalStage, textSpan, textStrong, notHere } from '../core.js';
@@ -209,7 +210,7 @@ export function contractGaps(contract) {
 
 /** Onde ver o que não carregou aqui. */
 const FAILED_AT = { Relacionamentos: ['/finance/providers.html#crm-agenda', 'Abrir agenda comercial'], Tarifas: ['/finance/fees.html', 'Abrir Tarifas'], 'Dívida': ['/finance/portfolio.html', 'Abrir Carteira'],
-  'Missões econômicas': ['/finance/missions.html', 'Abrir Missões'], 'Missões em andamento': ['/finance/missions.html', 'Abrir Missões'], 'o rascunho em edição': ['/finance/new-rfq.html', 'Abrir Nova solicitação'] };
+  'Missões econômicas': ['/finance/missions.html', 'Abrir Missões'], 'Missões em andamento': ['/finance/missions.html', 'Abrir Missões'], 'Exceções de covenant': ['/finance/covenants.html', 'Abrir Covenants'], 'o rascunho em edição': ['/finance/new-rfq.html', 'Abrir Nova solicitação'] };
 const inWords = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} e ${names.at(-1)}` : names[0]);
 /**
  * Por que o item está nesta posição: explicação curta a partir do estado e do
@@ -233,14 +234,14 @@ export function priorityReason(item) {
 
 /**
  * Sinais de Relacionamentos (CRM) e Tarifas para "Precisa de você". Cada fonte
- * falha sozinha: o que não carregou vira aviso explícito, nunca "Tudo em dia".
+ * falha sozinha: o que não carregou vira aviso explícito, nunca fila vazia.
  * Só o que o servidor diz não existir neste ambiente é informativo (`notHere`); o resto é falha de agora.
  */
 export async function crossModuleSignals(ctx, { today = todayIso() } = {}) {
   const org = ctx.orgId;
   const result = { items: [], debt: { items: [], notes: [] }, work: [], failed: [], unavailable: [] };
   if ((__ARANDU_DEMO__ && ctx.mode === 'demo') || !(await loadSignals())) return result;
-  const { relationshipSignals, feeSignals, feeWindow, shiftDay, missionSignals, debtSignals, missionWorkSignals } = S;
+  const { relationshipSignals, feeSignals, feeWindow, shiftDay, missionSignals, debtSignals, exceptionSignals, missionWorkSignals } = S;
   const horizon = 2;
   const editor = TASK_EDITORS.includes(ctx.viewer?.role);
   const crm = (resource, params) => ctx.api(`${resource}?${new URLSearchParams({ organization_id: ctx.organization.id, limit: '100', ...params })}`);
@@ -265,13 +266,15 @@ export async function crossModuleSignals(ctx, { today = todayIso() } = {}) {
     contracts: ctx.data.contracts || [], viewerId: ctx.viewer?.id, editor, today, horizon }));
   if (fees.status === 'rejected') note('Tarifas', fees);
   else if (fees.value) result.items.push(...feeSignals(fees.value.summary || [], span));
-  if (attention.status === 'rejected') for (const label of ['Dívida', 'Missões em andamento']) note(label, attention);
+  if (attention.status === 'rejected') for (const label of ['Dívida', 'Missões em andamento', ...(decides ? ['Exceções de covenant'] : [])]) note(label, attention);
   else if (attention.value) {
-    const { debt = null, missions: work = null } = attention.value;
+    const { debt = null, missions: work = null, exceptions = null } = attention.value;
     if (debt) result.debt = debtSignals({ debt, manage: ctx.can('create_rfq'), edits: editor, today, nameOf });
     if (!debt || result.debt.unread) result.failed.push('Dívida');
     if (work) result.work = missionWorkSignals({ groups: work.groups, tasks: ctx.data.tasks || [], viewer: ctx.viewer, edits: editor, executes: decides, nameOf });
     if (!work || work.gaps.length) result.failed.push('Missões em andamento');
+    if (!exceptions && decides) result.failed.push('Exceções de covenant');
+    result.work.push(...exceptionSignals({ exceptions, manage: decides, nameOf }));
   }
   for (const item of [...result.items, ...result.debt.items, ...result.work]) { item.href = ctx.href(item.href); if (item.secondary) item.secondary.href = ctx.href(item.secondary.href); }
   return result;
@@ -331,7 +334,7 @@ function actionRow(item, ctx = null) {
   return row;
 }
 
-const KIND_GROUPS = [['decide', 'Aprovações e decisões', ['Aprovação', 'Decisão', 'Avaliação', 'Missão']], ['deadline', 'Prazos e convites', ['Prazo', 'Convites', 'Vencimento', 'Quitação']],
+const KIND_GROUPS = [['decide', 'Aprovações e decisões', ['Aprovação', 'Decisão', 'Avaliação', 'Missão']], ['deadline', 'Prazos e convites', ['Prazo', 'Convites', 'Parcela', 'Vencimento', 'Quitação']],
   ['contract', 'Contratos e renovações', ['Renovação', 'Contrato']], ['task', 'Tarefas', ['Tarefa', 'Atribuição', 'Conferência']], ['data', 'Dados incompletos', ['Dados']]];
 /** Grupo de tipo do item para o filtro do Painel (outros tipos ficam só em "Todas"). Exportada para teste. */
 export const kindGroup = (item) => KIND_GROUPS.find(([, , kinds]) => kinds.includes(item.kind))?.[0] || 'other';
@@ -350,7 +353,7 @@ export async function dashboard(ctx) {
   const [approvals, editor, signals, entities] = await Promise.all([
     ctx.loadApprovals(),
     ctx.can('create_rfq') ? ctx.api(`rfq-editor?organization_id=${ctx.orgId}`).catch((error) => (notHere(error) || [403, 404].includes(error?.status) ? null : { failed: true })) : null,
-    crossModuleSignals(ctx).catch(() => ({ items: [], failed: ['Relacionamentos', 'Tarifas', 'Dívida', 'Missões em andamento'], unavailable: [] })),
+    crossModuleSignals(ctx).catch(() => ({ items: [], failed: ['Relacionamentos', 'Tarifas', 'Dívida', 'Missões em andamento', 'Exceções de covenant'], unavailable: [] })),
     loadEntities(ctx)
   ]);
   const own = actionItems(ctx, approvals, { companyOf: (id) => (entities?.byId?.has(id) ? entityName(entities, id) : null) });
@@ -423,12 +426,12 @@ export async function dashboard(ctx) {
     chip.addEventListener('click', () => pick(key));
     chips.append(chip);
   }
-  // Aprovações que não carregaram não podem virar "Tudo em dia".
+  // Aprovações que não carregaram não podem virar fila vazia.
   const approvalsMissing = ctx.approvalsError ? el('p', { class: 'callout callout-warning compact', role: 'alert' }, [icon('alert'),
     textSpan('Não conseguimos carregar as aprovações agora; pode haver pedido aguardando você. '),
     el('a', { href: ctx.href('/finance/approvals.html'), text: 'Abrir Aprovações' })]) : null;
   if (approvalsMissing) attention.append(approvalsMissing);
-  // Fonte que falhou não pode virar "Tudo em dia" (mesma regra das aprovações).
+  // Fonte que falhou não pode virar fila vazia (mesma regra das aprovações).
   const failedAt = [...new Map(signals.failed.map((label) => FAILED_AT[label]).map((to) => [to[0], to])).values()];
   const signalsMissing = signals.failed.length ? el('p', { class: 'callout callout-warning compact', role: 'alert', 'data-signals': 'failed' }, [icon('alert'),
     // Aviso e caminhos no mesmo texto: com várias fontes fora, a linha quebra em vez de alargar a página.
@@ -441,8 +444,9 @@ export async function dashboard(ctx) {
   attention.append(items.length ? el('div', {}, [list, rest, filtered].filter(Boolean)) : approvalsMissing || signalsMissing ? mutedText('Os demais itens (prazos, renovações e tarefas) não pedem ação agora.')
     // Sem nenhum registro não há prazo a conferir: a lista vazia não quer dizer que está tudo em dia.
     : ['contracts', 'rfqs', 'tasks'].every((key) => Array.isArray(data[key]) && !data[key].length) ? emptyState({ compact: true, iconName: 'info', title: 'Ainda não há o que acompanhar', text: 'Nenhum contrato, solicitação ou tarefa foi registrado. Prazos e aprovações aparecem aqui quando houver registro.' })
-    : emptyState({ title: 'Tudo em dia', text: ctx.can('create_rfq') ? 'Nenhuma aprovação, prazo ou renovação exige ação. Que tal estruturar a próxima necessidade?' : 'Nenhuma aprovação aguarda você.', iconName: 'checkCircle',
-    action: ctx.can('create_rfq') ? linkButton('Nova solicitação', ctx.href('/finance/new-rfq.html'), { iconName: 'plus' }) : null }));
+    // A lista é só o que espera esta pessoa: vazia, ela não diz que a dívida está em dia. O sandbox não tem a Central.
+    : __ARANDU_DEMO__ && ctx.mode === 'demo' ? emptyState({ title: 'Nenhum passo espera você', text: 'Aprovações, prazos e renovações aparecem aqui.', iconName: 'checkCircle' })
+    : emptyState({ title: 'Nenhum passo espera você', text: 'O que vence, o que falta registrar e o que mudou na dívida continuam na Central.', iconName: 'checkCircle', action: linkButton('Abrir a Central', ctx.href('/finance/economic-center.html')) }));
 
   const contracts = (data.contracts || []).filter((row) => ['active', 'renewing'].includes(row.status));
 
@@ -604,8 +608,7 @@ export async function dashboard(ctx) {
     legacy ? null : { id: 'valor', label: 'Valor', render: () => import('./executive.js').then((m) => m.executiveSection(ctx, entities)) }
   ].filter(Boolean), { label: 'Acompanhamento', initial: inFlight.length || !contracts.length ? 'concorrencias' : 'renovacoes' });
   root.append(attention, follow.node, el('div', { class: 'disclosure-group' }, [workCard, goalsCard(ctx), activity].filter(Boolean)));
-  // Primeiros passos até a primeira solicitação (lista ausente = mostrar; nunca esconder por suposição).
-  if (!Array.isArray(ctx.data.rfqs) || !ctx.data.rfqs.length) root.prepend(firstUse(ctx));
+  if (showFirstValue(ctx.data)) root.prepend(firstUse(ctx));
   return root;
 }
 
@@ -633,11 +636,11 @@ function lazyWorkQueue(ctx) {
 }
 
 // Primeiro valor permanente: o mesmo painel por objetivo dos primeiros passos,
-// depois da primeira solicitação, recolhido e carregado só ao abrir. Não é
+// depois que a empresa começou, recolhido e carregado só ao abrir. Não é
 // outro onboarding: os passos e o estado vêm da mesma fonte (first-value.mjs).
 const GOALS_OPEN_KEY = 'arandu:objetivos:aberto';
 function goalsCard(ctx) {
-  if (!Array.isArray(ctx.data.rfqs) || !ctx.data.rfqs.length || !ctx.can('create_rfq')) return null;
+  if (showFirstValue(ctx.data) || !ctx.can('create_rfq')) return null;
   const slot = el('div', { class: 'card-body' }, el('p', { class: 'muted small', text: 'Registrar outro contrato, acompanhar relacionamentos ou preparar a próxima negociação, a partir do que já está registrado.' }));
   const box = el('details', { class: 'card card-disclosure goals-toggle', id: 'objetivos' }, [
     disclosureHead('Objetivos', 'O que já está registrado e o próximo passo'), slot]);

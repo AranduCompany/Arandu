@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { debtSignals, missionWorkSignals, withDebt } from '../../../lib/finance/debt-signals.mjs';
+import { debtSignals, exceptionSignals, missionWorkSignals, withDebt } from '../../../lib/finance/debt-signals.mjs';
 import { sortSignals, sourceOf } from '../../../lib/finance/central-signals.mjs';
 
 // A fila do Painel, com dívida e missões em andamento (ARA-58). Dados sintéticos.
@@ -8,7 +8,7 @@ const today = '2026-12-27', ENT = '00000000-0000-4000-8000-0000000000e1', nameOf
 const ending = (id, days, more = {}) => ({ facility_id: id, operation: `Operação ${id}`, legal_entity_id: ENT, contract_id: `c-${id}`, currency: 'BRL', days, maturity_on: new Date(Date.parse(today) + days * 86400000).toISOString().slice(0, 10),
   outstanding: '4200000.00', balance_state: 'known', last_principal: '4200000.00', limit: null, used: null, state: 'none', ...more });
 const request = (status, more = {}) => ({ state: 'request', request: { id: 'r1', title: 'Refinanciamento', status, response: null, offers: undefined, ...more } });
-const read = (debt, viewer = {}) => debtSignals({ debt: { endings: [], leftovers: [], missing: [], review: [], ...debt }, manage: true, edits: true, today, nameOf, ...viewer });
+const read = (debt, viewer = {}) => debtSignals({ debt: { endings: [], leftovers: [], missing: [], review: [], due: [], ...debt }, manage: true, edits: true, today, nameOf, ...viewer });
 const titles = (rows) => rows.map((row) => row.title);
 
 test('dívida que termina sem substituta entra com valor, prazo e o passo; a que já anda não é cobrada de novo', () => {
@@ -89,6 +89,31 @@ test('troca em curso que não chega a tempo: prazo de resposta e aviso prévio d
   assert.deepEqual(titles(alone), ['Aviso prévio vencido: Atlas']);
   // A que já anda a tempo não tem linha própria: a solicitação e a renovação ficam como estão.
   assert.deepEqual(titles(withDebt(rows(), read({ endings: [ending('A', 24, request('collecting'))] }))), titles(rows()));
+});
+
+const installment = (id, days, more = {}) => ({ facility_id: id, operation: `Operação ${id}`, legal_entity_id: ENT, currency: 'BRL', due_on: new Date(Date.parse(today) + days * 86400000).toISOString().slice(0, 10), principal: '250000.00', last: false, ...more });
+
+test('parcelas dos próximos dias: uma linha, sem somar e sem repetir a operação que já aparece terminando', () => {
+  const [one] = read({ due: [installment('A', 3)] }).items;
+  assert.deepEqual([one.title, one.due, one.href, one.record.id], ['Parcela a pagar: Operação A', 3, `/finance/calendar.html?entidade=${ENT}`, 'A']);
+  assert.match(one.detail, /^Vitta Logística · R\$\s250\.000,00 de principal em 30\/12\/2026\. Os juros não entram neste valor\.$/);
+  const [many] = read({ due: [installment('A', 0), installment('B', 2, { currency: 'USD', legal_entity_id: null }), installment('C', 4), installment('D', 7)] }).items;
+  assert.deepEqual([many.title, many.due, many.href], ['4 parcelas a pagar em 7 dias', 0, '/finance/calendar.html']);
+  assert.match(many.detail, /^Operação A, R\$\s250\.000,00 de principal em 27\/12\/2026; Operação B, US\$\s250\.000,00 .*; Operação C, .*; e mais 1\. Os juros não entram nestes valores\.$/);
+  assert.deepEqual(titles(read({ endings: [ending('A', 5)], due: [installment('A', 5, { last: true })] }).items), ['Termina sem substituição registrada: Operação A']);
+  // Com a substituta contratada, a operação não aparece terminando: a última parcela continua sendo dita.
+  assert.deepEqual(titles(read({ endings: [ending('A', 5, request('contracted'))], due: [installment('A', 5, { last: true })] }).items), ['Parcela a pagar: Operação A']);
+  assert.deepEqual([read({ due: null }).unread, read({ due: [installment('A', 3)] }, { edits: false }).items.length], [true, 0]);
+});
+
+test('exceção de covenant espera quem decide, e a tarefa do período não aparece à parte', () => {
+  const row = (n) => ({ id: `p${n}`, title: `Cláusula ${n}`, legal_entity_id: ENT, task_id: `t${n}` });
+  const own = exceptionSignals({ exceptions: [row(1)], manage: true, nameOf });
+  assert.deepEqual(own.map((i) => [i.title, i.kind, i.why, i.cta, i.href, sourceOf(i)]), [['Decidir a exceção: Cláusula 1', 'Decisão', 'Espera a sua decisão', 'Decidir', '/finance/covenants.html?id=p1', 'contract']]);
+  assert.match(own[0].detail, /^Vitta Logística · .*não muda o resultado medido\.$/);
+  assert.deepEqual(titles(withDebt([{ kind: 'Tarefa', taskId: 't1', title: 'Obrigação: Cláusula 1' }], undefined, own)), ['Decidir a exceção: Cláusula 1']);
+  assert.equal(exceptionSignals({ exceptions: [1, 2, 3, 4, 5].map(row), manage: true, nameOf }).at(-1).title, 'Mais 2 exceções esperam a sua decisão');
+  assert.deepEqual([exceptionSignals({ exceptions: [row(1)], manage: false }), exceptionSignals({ exceptions: null, manage: true })], [[], []]);
 });
 
 test('tarefa sem responsável que a missão já mostra não é contada de novo', () => {

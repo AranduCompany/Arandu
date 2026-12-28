@@ -1125,13 +1125,13 @@ test('governança que não carregou: a solicitação em avaliação não oferece
   await expect(page.locator('.governance-gap')).toHaveCount(0);
 });
 
-test('aprovações que não carregaram não viram "Tudo em dia" no painel nem caixa vazia na lista', async ({ page }) => {
+test('aprovações que não carregaram não viram fila vazia no painel nem caixa vazia na lista', async ({ page }) => {
   await mockSession(page);
   await page.route('**/api/finance/approvals**', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'Falha temporária.', requestId: 'a1b2c3d4-0000-4000-8000-000000000000' }) }));
   await page.goto('/finance/dashboard.html');
   const attention = page.locator('#precisa-de-voce');
   await expect(attention.getByRole('alert').filter({ hasText: 'aprovações' })).toContainText('Não conseguimos carregar as aprovações agora');
-  await expect(attention).not.toContainText('Tudo em dia');
+  await expect(attention).not.toContainText('Nenhum passo espera você');
   await page.goto('/finance/approvals.html');
   const error = page.locator('#view').getByRole('alert');
   await expect(error).toContainText('Não foi possível carregar as aprovações');

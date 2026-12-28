@@ -916,6 +916,16 @@ test('primeiros passos: gestor de empresa com contrato existente vê o passo cum
   await noHorizontalOverflow(page);
 });
 
+test('primeiros passos: com um contrato datado e alguém cuidando dele, a fila vem primeiro e os objetivos ficam recolhidos', async ({ page }) => {
+  await mockSession(page, { tasks: [{ ...OPEN_TASK, assignee_id: null, record_owner_id: U.rui }] });
+  await page.goto('/finance/dashboard.html');
+  await expect(page.locator('#precisa-de-voce')).toBeVisible();
+  await expect(page.locator('#buyer-onboarding')).toHaveCount(0);
+  await page.locator('#objetivos summary').click();
+  await expect(page.locator('#objetivos').getByRole('radio', { name: /Acompanhar um contrato vigente/ })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('#objetivos').getByRole('status')).toContainText('Todos os passos deste objetivo estão registrados');
+});
+
 test('primeiros passos de empresa sem nada registrado começam pela dívida, e vazio não aparece como "tudo em dia"', async ({ page }) => {
   await mockSession(page, { contracts: [], providers: [], tasks: [] });
   let portfolio = { status: 503, json: { ok: false } };
@@ -934,7 +944,7 @@ test('primeiros passos de empresa sem nada registrado começam pela dívida, e v
   await expect(onboarding.locator('[data-step="facility"]')).toHaveAttribute('data-state', 'done');
   await expect(onboarding.locator('[data-first-value-next]')).toHaveAttribute('href', '/finance/portfolio.html?acao=atualizar-saldos');
   await expect(page.getByText('Ainda não há o que acompanhar')).toBeVisible();
-  await expect(page.getByText('Tudo em dia')).toHaveCount(0);
+  await expect(page.getByText('Nenhum passo espera você')).toHaveCount(0);
   await noHorizontalOverflow(page);
 });
 

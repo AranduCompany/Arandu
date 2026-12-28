@@ -200,6 +200,20 @@ test('registros que não concordam: uma linha por contrato, com a conferência a
   assert.match(build({ agreement: null }).unread.join(' '), /documento, contrato e cadastro não pôde/);
 });
 
+test('saldos que não fecham em duas ou mais operações da mesma empresa são uma linha; quitação e conflito têm outro passo', () => {
+  const move = (more = {}) => ({ from: { as_of: '2026-10-31', outstanding: '1000.00' }, to: { as_of: '2026-11-30', outstanding: '950.00' }, state: 'open', change: '-50.00', residual: '-50.00', reading: 'no_payment', paid: { principal: '0.00', entries: 0, unverified: 0, without_principal: 0 }, scheduled: null, months: [], assumed_day: null, ...more });
+  const row = (over, more) => ({ facility_id: F1, operation: 'Giro CDI', contract_id: C1, legal_entity_id: E1, currency: 'BRL', open: 1, state: 'open', movements: [move(more)], ...over });
+  const { items } = build({ balances: { operations: [row({}), row({ facility_id: F2, operation: 'Capex', contract_id: null }, { paid: { principal: '10.00', entries: 1, unverified: 0, without_principal: 0 }, reading: 'fell_more', residual: '-40.00' }),
+    row({ facility_id: id(13), operation: 'Quitada' }, { settles: true, to: { as_of: '2026-11-30', outstanding: '0.00' }, residual: '-1000.00' }), row({ facility_id: id(14), operation: 'Do grupo', legal_entity_id: null })] } });
+  const rows = items.filter((i) => /^balances?:/.test(i.key));
+  assert.deepEqual(rows.map((i) => [i.title, i.status.label, i.next]).sort(), [['Do grupo', 'Saldo não fecha', 'Conferir saldo'], ['Quitada', 'Quitação sem pagamento lançado', 'Registrar pagamento'], ['Saldos que não fecham', '2 operações', 'Conferir saldos']]);
+  const joined = rows.find((i) => i.key === `balances:open:${E1}`);
+  assert.deepEqual(joined.gaps.map((line) => line.replace(/\u00a0/g, ' ')), ['Giro CDI: diferença de R$ 50,00, sem pagamento lançado, no saldo de 30/11/2026.', 'Capex: diferença de R$ 40,00, no saldo de 30/11/2026.']);
+  assert.deepEqual([joined.assign.map((option) => option.title), joined.href], [['Conferir saldo de 30/11/2026: Giro CDI'], `/finance/data-quality.html?entidade=${E1}#saldos`]);
+  // Sozinha, a frase da operação diz uma vez só que falta o pagamento.
+  assert.equal(rows.find((i) => i.title === 'Do grupo').gaps.join(' ').match(/pagamento lançado/g).length, 1);
+});
+
 test('saldo que não fecha: vira linha própria, ou entra na divergência de pagamento que já conta a mesma história', () => {
   const move = (reading, residual) => ({ from: { as_of: '2026-10-31', outstanding: '1000.00' }, to: { as_of: '2026-11-30', outstanding: '950.00' }, state: 'open', change: '-50.00', residual, reading, paid: { principal: '100.00', entries: 1, unverified: 0, without_principal: 0 }, scheduled: null, months: [], assumed_day: null });
   const row = (over, reading, residual = '50.00') => ({ facility_id: F1, operation: 'Giro CDI', contract_id: C1, legal_entity_id: E1, currency: 'BRL', open: 1, state: 'open', movements: [move(reading, residual)], ...over });

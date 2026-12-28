@@ -397,7 +397,7 @@ test('pagamento que faltava fecha o saldo; a conferência pedida vira tarefa do 
   expect(calls.find((c) => c.path === 'tasks' && c.method === 'POST').body).toMatchObject({ title: 'Conferir saldo de 30/11/2026: Capital de giro', related_type: 'contract', related_id: CONTRACT });
   // Operação sem contrato não tem a quem ligar a tarefa: só o registro.
   const linha = settlement(page, 'Linha sem saldo');
-  await expect(linha).toContainText('O saldo caiu e não há pagamento lançado no período.');
+  await expect(linha).toContainText('Não há pagamento lançado no período.');
   await expect(linha.getByRole('button', { name: /^Pedir/ })).toHaveCount(0);
   await linha.getByRole('button', { name: 'Registrar pagamento: Linha sem saldo' }).click();
   const dialog = page.locator('dialog.drawer');
