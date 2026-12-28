@@ -18,7 +18,7 @@ test('cada status de cálculo tem texto próprio e nenhum status é tratado como
 });
 
 test('motivos de exposição conhecidos viram frase em português, sem código cru', () => {
-  for (const reason of ['schedule_premises_missing', 'premises_refused', 'contract_terms_incomplete', 'indexer_unconfirmed', 'balance_unavailable', 'evidence_conflict', 'currency_outside_scope', 'indexer_not_di']) {
+  for (const reason of ['schedule_premises_missing', 'balance_behind_schedule', 'premises_refused', 'contract_terms_incomplete', 'indexer_unconfirmed', 'balance_unavailable', 'evidence_conflict', 'currency_outside_scope', 'indexer_not_di']) {
     const text = exposureReasonText(reason);
     assert.ok(!/_/.test(text), `${reason} vazou código: ${text}`);
     assert.notEqual(text, 'Motivo não detalhado pela leitura.', reason);

@@ -18,6 +18,8 @@ import {
   replayLayers, replayBanner, replayShockField
 } from '../../../lib/finance/economic-impact-copy.mjs';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
+import { dataStep } from '../../../lib/finance/resolution-queue.mjs';
+import { exposureSteps, missingText } from '../../../lib/finance/economic-twin-copy.mjs';
 import { covenantShockStep } from '../../../lib/finance/covenant-shock-step.mjs';
 import { baselineGapText, cdiSource } from '../../../lib/finance/economic-scenario-journey.mjs';
 import { isScenarioKind } from '../../../lib/finance/economic-scenario-kinds.mjs';
@@ -387,6 +389,21 @@ export async function economicImpact(ctx) {
     return card({ title: 'Vencimentos afetados', body: [table(['Vencimento', 'Parcela base', 'Parcela com choque', 'Diferença'], rows, 'Vencimentos afetados')] });
   }
 
+  // Completar o registro só faz sentido na leitura de hoje: numa data passada, o que faltava pode já existir.
+  const editsToday = (day) => day === cutoffToday() && Boolean(ctx.can?.('edit_profile'));
+  /** O que falta em cada operação, com o nome do dado. O que falta pode ser só o saldo: dizer "termos do contrato" mandaria ao lugar errado. */
+  function incompleteText(row) {
+    if (row.reason === 'contract_terms_incomplete' && row.missing_terms?.length) return `O que falta: ${row.missing_terms.map(missingText).join('; ')}.`;
+    const text = exposureReasonText(row.reason);
+    if (row.balance_as_of) return `${text} O saldo é de ${formatDate(row.balance_as_of)}.`;
+    return row.reason === 'schedule_premises_missing' && row.schedule_gaps ? `${text} O registro não permite montar as parcelas: ${row.schedule_gaps.map(missingText).join('; ')}.` : text;
+  }
+  function completeSteps(row, name, day) {
+    if (!editsToday(day)) return null;
+    const steps = exposureSteps(row).map((gap) => dataStep(gap, row));
+    return steps.length ? el('div', { class: 'form-actions' }, steps.map((step) => linkButton(step.verb, ctx.href(step.href), { size: 'sm', attrs: { 'aria-label': `${step.verb}: ${name}` } }))) : null;
+  }
+
   function exposuresCard(result) {
     const e = result.exposures || { eligible: [], incomplete: [], excluded: [], counts: { eligible: 0, incomplete: 0, excluded: 0 } };
     // O nome vem do servidor pela identidade da operação. Sem nome cadastrado, a posição na lista.
@@ -409,8 +426,8 @@ export async function economicImpact(ctx) {
         ])
       ]);
     }
-    const body = [];
-    body.push(el('p', { class: 'muted small', text: `Elegíveis: ${e.counts.eligible} · incompletas: ${e.counts.incomplete} · excluídas: ${e.counts.excluded}. Ausência de dado não vira zero.` }));
+    const body = [], waiting = result.awaiting_baseline?.facility_ids ?? [];
+    body.push(el('p', { class: 'muted small', text: `Elegíveis: ${e.counts.eligible}${waiting.length ? ` · prontas, esperando o CDI: ${waiting.length}` : ''} · incompletas: ${e.counts.incomplete} · excluídas: ${e.counts.excluded}. Ausência de dado não vira zero.` }));
 
     if (e.eligible.length) {
       body.push(table(['Operação', 'Saldo registrado', 'Diferença nas parcelas', 'Prazo', 'Origem das premissas'], e.eligible.map((row, index) => [
@@ -431,10 +448,15 @@ export async function economicImpact(ctx) {
       body.push(el('h3', { class: 'impact-subhead', text: 'Incompletas' }));
       body.push(el('ul', { class: 'impact-list', role: 'list' }, e.incomplete.map((row, index) => el('li', {}, [
         trace(row, e.eligible.length + index),
-        textSpan(` · ${exposureReasonText(row.reason)}`)
-      ]))));
-      const pending = e.incomplete.map((row, index) => ({ row, name: label(row, e.eligible.length + index) })).filter((item) => item.row.reason === 'schedule_premises_missing');
+        textSpan(` · ${incompleteText(row)}`),
+        completeSteps(row, label(row, e.eligible.length + index), result.as_of)
+      ].filter(Boolean)))));
+      const named = e.incomplete.map((row, index) => ({ row, name: label(row, e.eligible.length + index) }));
+      const pending = named.filter((item) => item.row.reason === 'schedule_premises_missing'), stale = named.filter((item) => item.row.reason === 'balance_behind_schedule');
+      if (stale.length > 1 && editsToday(result.as_of)) body.push(el('div', { class: 'form-actions' }, [linkButton('Atualizar saldos', ctx.href(portfolioHref(entitySelect.value, 'atualizar-saldos')), { size: 'sm' })]));
       if (pending.length) body.push(premiseForm(pending));
+      // Com o saldo antigo o passo é atualizar; declarar o cronograma continua possível, à parte.
+      if (stale.length) body.push(el('details', { class: 'eco-details' }, [el('summary', { text: 'Calcular com o saldo antigo e um cronograma declarado' }), premiseForm(stale)]));
     }
 
     if (e.excluded.length) {
@@ -445,7 +467,6 @@ export async function economicImpact(ctx) {
       ]))));
     }
 
-    const waiting = result.awaiting_baseline?.facility_ids ?? [];
     if (waiting.length) {
       body.push(el('h3', { class: 'impact-subhead', text: 'Prontas, esperando o CDI' }));
       body.push(el('ul', { class: 'impact-list', role: 'list' }, waiting.map((id) => {

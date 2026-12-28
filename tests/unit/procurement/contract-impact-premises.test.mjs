@@ -82,3 +82,26 @@ test('declaração inválida não herda campos do cronograma remanescente', () =
   assert.equal(reading.exposures.incomplete[0].reason, 'premises_refused');
   assert.equal(reading.totals, null);
 });
+
+test('o que impede montar as parcelas tem nome, e o saldo antigo não vira pedido de cronograma', () => {
+  const gaps = (patch = {}, dates = {}) => snap([version({ terms: { ...terms, ...patch } })], [ongoing(dates)]).exposures[0].schedule_gaps;
+  assert.equal(gaps(), undefined, 'com cronograma não há lacuna');
+  assert.deepEqual(gaps({}, { starts_on: '2025-01-15', maturity_on: '2027-01-15' }), ['balance_older_than_last_due_date']);
+  assert.deepEqual(gaps({ amortization: null, fees: undefined }), ['amortization_supported', 'fees_in_contract_terms']);
+  assert.deepEqual(gaps({ payment_schedule: undefined }, { amortization: 'sac' }), ['amortization_differs', 'payment_schedule_monthly_period_end']);
+  assert.deepEqual(gaps({ fees: [{ unit: 'one_off', amount: 10 }] }), ['one_off_fee_already_started']);
+  assert.deepEqual(gaps({ fees: [{ unit: 'per_month', amount: 0 }], currency: 'USD' }), ['currency_differs', 'fees_not_one_off']);
+  assert.deepEqual(gaps({ fees: undefined }, { maturity_on: '2026-10-01' }), ['maturity_passed'], 'vencida: o resto não importa');
+  assert.deepEqual(gaps({}, { maturity_on: '2027-01-02' }), ['term_dates']);
+  assert.deepEqual(gaps({}, { starts_on: '2025-01-31', maturity_on: '2027-01-31' }), ['due_day_after_28']);
+  assert.deepEqual(gaps({}, { maturity_on: '2040-01-01' }), ['term_over_120_months']);
+
+  const old = snap([version()], [ongoing({ starts_on: '2025-01-15', maturity_on: '2027-01-15' })]);
+  assert.equal(old.exposures[0].classification, 'calculable_di_252', 'a classificação do Twin não muda');
+  const [row] = read(old).exposures.incomplete;
+  assert.deepEqual([row.reason, row.balance_as_of], ['balance_behind_schedule', balance.as_of]);
+  const [both] = read(snap([version({ terms: { ...terms, fees: undefined } })], [ongoing({ starts_on: '2025-01-15', maturity_on: '2027-01-15' })])).exposures.incomplete;
+  assert.deepEqual([both.reason, both.schedule_gaps], ['schedule_premises_missing', ['balance_older_than_last_due_date', 'fees_in_contract_terms']], 'com outra lacuna, o saldo novo sozinho não resolve');
+  // Declarar o cronograma continua possível.
+  assert.equal(read(old, { [id]: { startDate: balance.as_of, termMonths: 3, system: 'sac', holidays: 'nenhum', source: 'declaração' } }).exposures.eligible[0].premises_origin, 'declared');
+});

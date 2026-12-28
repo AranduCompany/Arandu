@@ -13,7 +13,7 @@ import { canPropose } from '../../../lib/finance/mission-state.mjs';
 import { BATCH_INDEXERS } from '../../../lib/finance/contract-batch.mjs';
 import { dataStep } from '../../../lib/finance/resolution-queue.mjs';
 import { structurePanel, dependenciesPanel, ladderPanel, covenantsPanel, costsPanel, coveragePanel } from './economic-structure.js';
-import { classificationView, CLASSIFICATION_ORDER, exposureGaps, exposureSteps, consolidatedView, ipcaView, limitationText, indexerLabel, withIpca } from '../../../lib/finance/economic-twin-copy.mjs';
+import { exposureView, exposureRank, withoutSchedule, exposureGaps, exposureSteps, consolidatedView, ipcaView, limitationText, indexerLabel, withIpca } from '../../../lib/finance/economic-twin-copy.mjs';
 
 // Cada aba leva à investigação do seu tema; a página de destino só prepara, criar continua sendo um clique da pessoa.
 const TAB_TOPIC = Object.freeze({
@@ -139,12 +139,12 @@ export async function economicTwinPage(ctx) {
     const name = entityName(entities, id);
     const open = el('td', { class: 'cell-primary' }, button(name, { variant: 'ghost', size: 'sm', attrs: { 'aria-label': `Ver operações de ${name}`, class: 'btn btn-ghost btn-sm twin-entity-link' }, onClick: () => { scope.value = id; reload(); scope.focus(); } }));
     if (result.status === 'rejected') return el('tr', { 'data-testid': 'twin-entity-row' }, [open, el('td', { colspan: '5', text: 'Leitura indisponível. Nada é presumido.' })]);
-    const s = result.value.summary;
-    const pending = (s.counts.candidate_incomplete ?? 0) + (s.counts.evidence_conflict ?? 0) + (s.counts.unknown_indexer ?? 0);
+    const s = result.value.summary, blocked = withoutSchedule(result.value.exposures);
+    const pending = blocked + (s.counts.candidate_incomplete ?? 0) + (s.counts.evidence_conflict ?? 0) + (s.counts.unknown_indexer ?? 0);
     const consolidated = consolidatedView(s), ipca = result.value.ipca?.coverage?.total ? result.value.ipca.coverage : null;
     const total = consolidated.amounts.length ? consolidated.amounts.map((a) => moneyIn(a.amount, a.currency)).join(' · ') : consolidated.title;
     return el('tr', { 'data-testid': 'twin-entity-row' }, [open,
-      ...[s.di_rows, s.counts.calculable_di_252 ?? 0, pending].map((value, index) => el('td', { class: 'num', 'data-label': CDI_COLUMNS[index + 1], text: String(value) })),
+      ...[s.di_rows, (s.counts.calculable_di_252 ?? 0) - blocked, pending].map((value, index) => el('td', { class: 'num', 'data-label': CDI_COLUMNS[index + 1], text: String(value) })),
       el('td', { 'data-label': CDI_COLUMNS[4], text: total }),
       // Sem operação em IPCA não é zero calculável: não há o que calcular.
       el('td', { class: 'num', 'data-label': CDI_COLUMNS[5], text: ipca ? `${ipca.calculable} de ${ipca.total}` : 'Nenhuma em IPCA' })
@@ -153,8 +153,8 @@ export async function economicTwinPage(ctx) {
 
   function cdiEntity(id, snap) {
     const name = entityName(entities, id);
-    const consolidated = consolidatedView(snap.summary), ipca = ipcaView(snap);
-    const rows = withIpca(snap).sort((a, b) => CLASSIFICATION_ORDER.indexOf(a.classification) - CLASSIFICATION_ORDER.indexOf(b.classification));
+    const consolidated = consolidatedView(snap.summary, snap.exposures), ipca = ipcaView(snap);
+    const rows = withIpca(snap).sort((a, b) => exposureRank(a) - exposureRank(b));
     // Várias operações paradas pelo mesmo motivo: o registro em conjunto evita um formulário por contrato.
     const loose = ctx.can('create_rfq') && ctx.can('edit_profile') ? rows.filter((row) => BATCH_INDEXERS.includes(row.indexer) && row.missing_terms?.includes('contract')).length : 0;
     return el('section', { class: 'twin-entity', 'aria-label': `Operações de ${name}` }, [
@@ -182,7 +182,7 @@ export async function economicTwinPage(ctx) {
     return steps.length ? el('div', { class: 'form-actions' }, steps.map((step) => linkButton(step.verb, ctx.href(step.href), { size: 'sm', attrs: { 'aria-label': `${step.verb}: ${row.name || 'operação'}` } }))) : null;
   }
   function exposureItem(row) {
-    const view = classificationView(row.classification);
+    const view = exposureView(row);
     const gaps = exposureGaps(row);
     const balance = row.balance?.outstanding != null
       ? `${moneyIn(row.balance.outstanding, row.currency) ?? 'Valor sem moeda declarada'} em ${formatDate(row.balance.as_of)}`
