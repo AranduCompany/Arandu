@@ -48,3 +48,10 @@ test('contagem no singular e no plural; indexador sem cenário', () => {
   assert.deepEqual(['BRL', 'USD', null, 'EUR'].map(unsupportedCurrency), [false, false, false, true]);
   assert.equal(state(op({ currency: 'USD' }), 'currency', agreement({ agreed: ['currency'] })).state, 'proven');
 });
+
+test('covenant: comprovado quando está no contrato; declarado quando só a conta da cláusula alcança a operação', () => {
+  const row = { contract_id: 'c1', entity: 'Vitta Logística', reach: { counts: 'interest', entities: ['e1'] } };
+  assert.equal(state(op({ legal_entity_id: 'e1' }), 'covenant', agreement(), { row }).state, 'proven');
+  assert.deepEqual(state(op({ legal_entity_id: 'e1', contract_id: 'c2' }), 'covenant', agreement(), { row }), { state: 'declared', text: 'Mede os juros de Vitta Logística: a operação entra na conta pelo cadastro, e não pelo contrato dela.' });
+  assert.match(state(op({ contract_id: null }), 'covenant', agreement(), { row: { ...row, reach: { counts: 'debt', entities: null } } }).text, /^Mede a dívida de todo o grupo:/);
+});

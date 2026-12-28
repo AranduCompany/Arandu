@@ -195,3 +195,33 @@ test('propostas na unidade: a cláusula da empresa se escolhe pelo nome completo
   await assert.rejects(read(UNIT));
   h.state.failTable = null;
 });
+
+test('Twin: cada cláusula diz que dívida mede, na empresa, na unidade e no grupo; sem fórmula reconhecida, não diz nada', async () => {
+  const loose = h.state.periods.find((item) => item.title === 'Do grupo');
+  const reach = async (params) => Object.fromEntries((await call('economic-twin/structure', params)).covenants.items.map((item) => [item.title, item.reach]));
+  assert.deepEqual(await reach({}), { 'Da empresa': { counts: 'debt', currency: null, entities: [h.ENT, UNIT] }, 'Da unidade': { counts: 'debt', currency: null, entities: [UNIT] }, 'Do grupo': { counts: 'debt', currency: null, entities: null } });
+  assert.deepEqual(await reach({ legal_entity_id: UNIT }), { 'Da empresa': { counts: 'debt', currency: null, entities: [h.ENT, UNIT] }, 'Da unidade': { counts: 'debt', currency: null, entities: [UNIT] }, 'Do grupo': { counts: 'debt', currency: null, entities: null } });
+  assert.deepEqual((await reach({ legal_entity_id: null }))['Da empresa'], { counts: 'debt', currency: null, entities: [h.ENT, UNIT] });
+  const group = async (facts) => { Object.assign(loose.facts, facts); return (await reach({}))['Do grupo']; };
+  assert.deepEqual(await group({ metric: 'Dívida em dólar / EBITDA' }), { counts: 'debt', currency: 'USD', entities: null });
+  assert.deepEqual(await group({ metric: 'Dívida em moeda estrangeira / EBITDA' }), { counts: 'debt', currency: 'foreign', entities: null });
+  loose.title = 'Dívida em dólar / EBITDA';
+  Object.assign(loose.facts, { metric: 'Dívida / EBITDA' });
+  assert.equal((await reach({}))['Dívida em dólar / EBITDA'].currency, 'USD', 'o título restringe a medida genérica');
+  loose.title = 'Do grupo';
+  assert.deepEqual(await group({ metric: 'EBITDA / despesa financeira', operator: 'ge', threshold: '2' }), { counts: 'interest', currency: null, entities: null });
+  // Parte da dívida que o cadastro não separa, prazo que o cenário não lê e índice que não mede dívida: nada é afirmado.
+  assert.equal(await group({ metric: 'Dívida subordinada / EBITDA', operator: 'le', threshold: '3.5' }), null);
+  assert.equal(await group({ metric: 'Dívida de curto prazo / EBITDA' }), null);
+  assert.equal(await group({ metric: 'Liquidez corrente', operator: 'ge', threshold: '1.2' }), null);
+});
+
+test('rastreio do agente: a cláusula do grupo aparece à parte, com o que mede e o atraso; a da unidade não alcança a dívida da empresa', async () => {
+  h.state.facilities.push({ ...h.state.facilities[2], id: uid(99), name: 'Financiamento em dólar', currency: 'USD', indexer: 'fx', contract_id: null });
+  const { data, blocks } = await tools().trace_economic_impact.execute({ indicator: 'fx' });
+  assert.deepEqual(data.covenants, []);
+  assert.deepEqual(data.covenants_including_this_debt.map((row) => [row.covenant, row.basis]).sort(), [['Da empresa', 'Mede a dívida de Empresa Sintética'], ['Do grupo', 'Mede a dívida de todo o grupo']]);
+  assert.ok(blocks.some((block) => block.title === 'Covenants que incluem esta dívida na conta' && block.rows.length === 2));
+  h.state.periods = [];
+  assert.equal(Object.hasOwn((await tools().trace_economic_impact.execute({ indicator: 'fx' })).data, 'covenants_including_this_debt'), false, 'sem o que dizer, a leitura é a mesma de antes');
+});

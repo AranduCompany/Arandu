@@ -2,6 +2,8 @@
 // Tudo vem de economic-twin/events (lib/finance/economic-events.mjs); aqui só se desenha e se leva a pessoa ao próximo passo.
 // A sequência do painel é a da decisão: o fato, as operações, os contratos, as parcelas, os covenants e a investigação.
 import { EVENT_OF, EVENT_RULE, EVENT_SCENARIO, EVENT_STATE, EVIDENCE, eventChange, eventDate, eventHeadline, eventPeriod, eventValue, HYPOTHESIS, impactReason, operationReason } from '../../../lib/finance/economic-event-copy.mjs';
+import { covenantsReaching, REACH_TITLE, reachText } from '../../../lib/finance/covenant-reach.mjs';
+import { covenantOverdue, covenantSituation } from '../../../lib/finance/covenant-panel-copy.mjs';
 import { stateLabel } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { canPropose, investigationHref } from '../../../lib/finance/mission-state.mjs';
 import { el, formatDate, formatDateTime, icon, moneyIn, plural, textSpan, todayIso } from '../core.js';
@@ -92,14 +94,20 @@ function effect(event) {
   ].filter(Boolean) };
 }
 
-function covenants(ctx, event, structure) {
-  const contracts = new Set(event.exposure.direct.map((r) => r.contract_id).filter(Boolean));
-  if (!contracts.size) return null;
-  if (structure?.covenants?.status !== 'available') return { title: 'Covenants dos mesmos contratos', body: mutedText('Os covenants não puderam ser lidos agora.') };
-  const items = structure.covenants.items.filter((c) => c.contract_id && contracts.has(c.contract_id));
-  return { title: 'Covenants dos mesmos contratos', testid: 'event-covenants', body: items.length ? [
-    el('ul', { class: 'event-ops', role: 'list' }, items.map((c) => el('li', {}, [el('div', { class: 'event-op' }, [recordLink(ctx, 'obrigacao', c.obligation_id, c.title), c.next?.due_on ? small(`Prazo ${formatDate(c.next.due_on)}`) : null].filter(Boolean))]))),
-    mutedText('Estão nos contratos atingidos. O efeito sobre o índice não foi calculado.')] : mutedText('Nenhum covenant financeiro ativo nesses contratos.') };
+/** Os covenants do contrato e, à parte, os que medem a dívida da empresa ou do grupo inteiro. */
+function covenants(ctx, event, structure, entity) {
+  const { direct } = event.exposure;
+  if (!direct.length) return [];
+  if (structure?.covenants?.status !== 'available') return [{ title: 'Covenants', body: mutedText('Os covenants não puderam ser lidos agora.') }];
+  const items = covenantsReaching(structure.covenants.items, direct.map((r) => ({ ...r, legal_entity_id: entity }))), of = (link) => items.filter((c) => c.link === link);
+  const rows = (list) => el('ul', { class: 'event-ops', role: 'list' }, list.map((c) => { const late = covenantOverdue(c, formatDate), [situation, tone] = covenantSituation(c), notes = [c.link === 'scope' ? small(reachText(c)) : null, tone !== 'neutral' ? tag(situation, tone) : null, late ? small(late) : null].filter(Boolean); return el('li', {}, [
+    el('div', { class: 'event-op' }, [recordLink(ctx, 'obrigacao', c.obligation_id, c.title), c.next?.due_on ? small(`Prazo ${formatDate(c.next.due_on)}`) : null].filter(Boolean)),
+    notes.length ? el('div', { class: 'event-op-note' }, notes) : null].filter(Boolean)); }));
+  const own = of('contract'), wide = of('scope'), uncalculated = 'O efeito sobre o índice não foi calculado.';
+  return [
+    direct.some((r) => r.contract_id) ? { title: REACH_TITLE.contract, testid: 'event-covenants', body: own.length ? [rows(own), mutedText(`Estão nos contratos atingidos. ${uncalculated}`)] : mutedText('Nenhum covenant financeiro ativo nesses contratos.') } : null,
+    wide.length ? { title: REACH_TITLE.scope, testid: 'event-covenants-scope', body: [rows(wide), mutedText(`A dívida entra na conta, seja qual for o contrato. ${uncalculated}`)] } : null
+  ];
 }
 
 export const eventInvestigationHref = (investigation, entity) => `/finance/investigations.html?entidade=${encodeURIComponent(entity)}&investigacao=${encodeURIComponent(investigation.id)}`;
@@ -142,7 +150,7 @@ export function openEvent(ctx, event, { scope, structure, onChanged = () => {} }
   const dialog = contextPanel({
     title: eventHeadline(event), subtitle: [EVENT_STATE[event.state], event.kind === 'ipca' ? null : eventPeriod(event)].filter(Boolean).join(' · ') || null,
     sections: [
-      { title: 'O que aconteceu', testid: 'event-fact', body: happened(event) }, event.after ? { title: 'O que o mercado espera', testid: 'event-expectation', body: expectationBlock(ctx, { scope, kind: event.kind }) } : null, ...operations(ctx, event, structure), effect(event), covenants(ctx, event, structure),
+      { title: 'O que aconteceu', testid: 'event-fact', body: happened(event) }, event.after ? { title: 'O que o mercado espera', testid: 'event-expectation', body: expectationBlock(ctx, { scope, kind: event.kind }) } : null, ...operations(ctx, event, structure), effect(event), ...covenants(ctx, event, structure, entity),
       { title: 'Seguimento', testid: 'event-follow', body: [follow, message] }
     ].filter(Boolean),
     actions: [scenario && event.exposure.direct.length ? linkButton('Comparar cenários', ctx.href(`/finance/economic-impact.html?entidade=${encodeURIComponent(entity)}&cenario=${scenario}#fatores`), { variant: 'ghost' }) : null,

@@ -4,6 +4,7 @@
 import { factorHref } from '../../../lib/finance/debt-links.mjs';
 import { canSimulateClause, clauseScenarioHref } from '../../../lib/finance/covenant-scenario-link.mjs';
 import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
+import { covenantLink, reachText } from '../../../lib/finance/covenant-reach.mjs';
 import { dependencyMap, mapPath, mapPositions, mapReach, GROUP_LEVEL, MAP_KINDS, MAP_SIDES } from '../../../lib/finance/economic-dependency-map.mjs';
 import { guaranteeNote, guaranteeSituation } from '../../../lib/finance/debt-guarantees.mjs';
 import { LINEAR_INDEXERS, LINK_STATE, linkCounts, linkState, readEvidence, unsupportedCurrency, unsupportedIndexer } from '../../../lib/finance/link-evidence.mjs';
@@ -45,8 +46,10 @@ export function dependencyMapPanel(ctx, data, { situation, onEntity, scope }) {
   // Garantia sem operação nem contrato não tem a que se ligar: o mapa diz quantas são e onde completar.
   const loose = data?.guarantees?.unlinked ?? 0;
   const looseNote = () => el('p', { class: 'muted small', 'data-testid': 'map-loose-guarantees' }, [textSpan(`${plural(loose, 'garantia sem operação nem contrato fica', 'garantias sem operação nem contrato ficam')} fora do mapa. `), el('a', { href: ctx.href('/finance/portfolio.html#garantias'), text: 'Indicar a dívida' })]);
+  // Covenant fora do contrato e da conta destas operações existe, e a ausência dele no mapa não pode parecer ausência de covenant.
+  const looseCovenants = () => el('p', { class: 'muted small', 'data-testid': 'map-loose-covenants' }, [textSpan(`${plural(map.covenants_loose, 'covenant fica fora do mapa: não está no contrato destas operações nem diz', 'covenants ficam fora do mapa: não estão no contrato destas operações nem dizem')} que a dívida delas entra na conta. `), el('a', { href: ctx.href('/finance/covenants.html'), text: 'Ver covenants' })]);
   const groupOf = (kind) => {
-    const rows = map.groups[kind], extra = kind === 'guarantee' && loose ? [looseNote()] : [];
+    const rows = map.groups[kind], extra = kind === 'guarantee' && loose ? [looseNote()] : kind === 'covenant' && map.covenants_loose ? [looseCovenants()] : [];
     // Covenant ou garantia não lidos não são inexistentes.
     const none = { covenant: map.covenants_read ? 'Nenhum covenant ligado a estas operações.' : past('covenants') ? 'Só existem na data de hoje.' : 'Não lidos agora.',
       guarantee: map.guarantees_read ? 'Nenhuma garantia ligada a estas operações.' : past('guarantees') ? 'Só existem na data de hoje.' : 'Não lidas agora.' }[kind];
@@ -153,7 +156,7 @@ export function dependencyMapPanel(ctx, data, { situation, onEntity, scope }) {
       focus.row.contract_id ? linkButton('Abrir contrato', ctx.href(recordPage('contrato', focus.row.contract_id)), { size: 'sm', attrs: recordAttrs('contrato', focus.row.contract_id) }) : null];
     if (focus.kind === 'entity') return [data.structure.scope === 'group' && entityOnly(focus.id) ? button('Ver só esta entidade', { size: 'sm', onClick: () => onEntity(focus.id) }) : null];
     if (focus.kind === 'institution') { const page = recordPage('instituicao', focus.id); return [page ? linkButton('Abrir instituição', ctx.href(page), { size: 'sm', attrs: recordAttrs('instituicao', focus.id) }) : null]; }
-    if (focus.kind === 'covenant') return [linkButton('Abrir covenant', ctx.href(`/finance/covenants.html?${new URLSearchParams({ contract_id: focus.row.contract_id, contrato: focus.row.contract_id })}`), { size: 'sm', attrs: recordAttrs('obrigacao', focus.id) }),
+    if (focus.kind === 'covenant') return [linkButton('Abrir covenant', ctx.href(`/finance/covenants.html${focus.row.contract_id ? `?${new URLSearchParams({ contract_id: focus.row.contract_id, contrato: focus.row.contract_id })}` : ''}`), { size: 'sm', attrs: recordAttrs('obrigacao', focus.id) }),
       canSimulateClause({ ...focus.row, obligation_id: focus.id, kind: 'financial_covenant' }) ? linkButton('Simular', ctx.href(clauseScenarioHref({ obligation_id: focus.id, legal_entity_id: focus.row.legal_entity_id })), { size: 'sm' }) : null];
     if (focus.kind === 'guarantee') return [linkButton('Ver garantias', ctx.href('/finance/portfolio.html#garantias'), { size: 'sm' })];
     if (focus.kind === 'currency') return [unsupportedCurrency(focus.id) ? null : simulate('fx', reach)];
@@ -163,9 +166,12 @@ export function dependencyMapPanel(ctx, data, { situation, onEntity, scope }) {
     return [simulate(focus.id, reach)];
   }
   function describe(reach) {
-    const { focus, operations, entities, institutions, indexers, currencies, covenants, guarantees } = reach;
+    const { focus, operations, entities, institutions, indexers, currencies, covenants, guarantees } = reach, labels = (rows) => list(rows.map((row) => row.label));
+    // Vínculo pelo contrato e vínculo pela conta são ditos à parte: o segundo não diz nada sobre o contrato da operação.
+    const own = covenants.filter((row) => operations.some((o) => covenantLink(row.row, o.row) === 'contract')), wide = covenants.filter((row) => !own.includes(row));
     if (focus.kind === 'operation') return [`${focus.row.entity} deve a ${focus.row.institution}${indexers.length ? `, com ${indexers[0].id === 'pre' ? 'taxa prefixada' : indexers[0].id === 'unknown' ? 'indexador não informado' : `indexador ${indexers[0].label}`}` : ''}${currencies.length ? `, em ${currencies[0].label.toLowerCase()}` : ''}.`,
-      covenants.length ? `${plural(covenants.length, 'covenant', 'covenants')} no contrato: ${list(covenants.map((row) => row.label))}.` : focus.row.contract_id ? map.covenants_read ? 'Nenhum covenant financeiro ativo no contrato.' : 'Os covenants não puderam ser lidos agora.' : 'Sem contrato vinculado: não dá para saber que covenants a prendem.',
+      !map.covenants_read ? 'Os covenants não puderam ser lidos agora.' : own.length ? `${plural(own.length, 'covenant', 'covenants')} no contrato: ${labels(own)}.` : focus.row.contract_id ? 'Nenhum covenant financeiro ativo no contrato.' : 'Sem contrato vinculado: não dá para saber que covenants a prendem.',
+      wide.length ? `${labels(wide)} ${wide.length === 1 ? 'inclui' : 'incluem'} esta dívida na conta.` : null,
       guarantees.length ? `Garantida por ${list(guarantees.map((row) => row.label))}.` : map.guarantees_read ? 'Nenhuma garantia registrada para ela.' : 'As garantias não puderam ser lidas agora.'];
     if (focus.kind === 'guarantee') {
       const later = operations.filter((row) => focus.row.ends_before.includes(row.id)).map((row) => [row.label, row.row.maturity_on]);
@@ -177,7 +183,9 @@ export function dependencyMapPanel(ctx, data, { situation, onEntity, scope }) {
     const where = [focus.kind === 'entity' || !legal.length ? null : `em ${plural(legal.length, 'entidade', 'entidades')}`, legal.length < entities.length ? 'no nível de grupo' : null, focus.kind === 'institution' ? null : `em ${plural(institutions.length, 'instituição', 'instituições')}`].filter(Boolean);
     const blind = operations.filter((row) => row.row.outstanding === null).length;
     return [`${plural(operations.length, 'operação ligada', 'operações ligadas')}, ${list(where)}.`,
-      covenants.length && focus.kind === 'covenant' ? `O mesmo contrato traz ${list(covenants.map((row) => row.label))}.` : covenants.length ? `Pelos contratos, ${covenants.length === 1 ? 'alcança o covenant' : 'alcança os covenants'} ${list(covenants.map((row) => row.label))}.` : null,
+      focus.kind === 'covenant' && operations.some((o) => covenantLink(focus.row, o.row) === 'scope') ? `${reachText(focus.row)}, em qualquer contrato.` : null,
+      focus.kind === 'covenant' ? covenants.length ? `Estas operações também estão ligadas a ${labels(covenants)}.` : null : own.length ? `Pelos contratos, ${own.length === 1 ? 'alcança o covenant' : 'alcança os covenants'} ${labels(own)}.` : null,
+      wide.length && focus.kind !== 'covenant' ? `${labels(wide)} ${wide.length === 1 ? 'inclui' : 'incluem'} esta dívida na conta.` : null,
       guarantees.length ? `Garantias ligadas: ${list(guarantees.map((row) => row.label))}.` : null,
       blind ? `${plural(blind, 'operação sem saldo fica', 'operações sem saldo ficam')} fora do valor.` : null,
       focus.kind === 'currency' ? `Em reais, o valor destas operações muda com a cotação. ${unsupportedCurrency(focus.id) ? NO_FX : 'Quanto, só um cenário responde.'}` : null,
