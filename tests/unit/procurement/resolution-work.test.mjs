@@ -67,7 +67,8 @@ test('o que voltou da aprovação só aparece pelo pedido mais recente e para qu
   assert.equal(only({ approvals: [request({ status: 'approved' })], rfqs: [rfq()] }).next, 'Registrar decisão');
   assert.deepEqual(work({ approvals: [back], rfqs: [rfq()], manage: false }).items, []);
   // Decidida, contratada ou fora da leitura: não há o que retomar.
-  for (const row of [rfq({ decision_id: id(61) }), rfq({ status: 'contracted' }), rfq({ id: RFQ2 })]) assert.deepEqual(work({ approvals: [request({ status: 'approved' })], rfqs: [row] }).items, []);
+  for (const row of [rfq({ decision_id: id(61) }), rfq({ status: 'contracted' })]) assert.deepEqual(work({ approvals: [request({ status: 'approved' })], rfqs: [row] }).items, []);
+  assert.deepEqual(work({ approvals: [request({ status: 'approved' })], rfqs: [rfq({ id: RFQ2 })] }).items.map((i) => i.key), [`rfq:${RFQ2}`], 'o pedido é de outra solicitação');
 });
 
 test('pedido de solicitação que a visão geral não trouxe continua na fila, com o caminho da caixa', () => {
@@ -183,4 +184,46 @@ test('cláusula fora do limite com exceção em vigor mantém o responsável e a
   // Tarefa interna aberta diz quem está com o item, mesmo sem ler as cláusulas.
   const tasks = [{ id: id(99), title: 'Revisar covenant: Cobertura de juros', status: 'open', related_type: 'contract', related_id: C1, assignee_id: ANA, assignee_name: 'Ana Prado' }];
   assert.equal(queue({ structure, tasks, work: work({ clauses: null }) }).items[0].who, 'Ana Prado');
+});
+
+test('solicitação em que a vez é da empresa entra na fila com o passo dela; a que espera instituição ou aprovador, não', () => {
+  const invites = [{ provider_id: id(71), status: 'accepted' }, { provider_id: id(72), status: 'accepted' }];
+  const offer = (n, valid_until) => ({ id: id(80 + n), provider_id: id(70 + n), provider_name: `Banco ${n}`, rfq_revision: 1, terms: { offered_amount: 9, valid_until } });
+  const open = (over = {}) => rfq({ status: 'collecting', revision: 1, demand: { amount: 5000000 }, response_deadline: '2026-12-20', invites, proposals: [offer(1), offer(2)], ...over });
+  const late = only({ rfqs: [open()] });
+  assert.deepEqual([late.key, late.group, late.rank, late.status.label, late.next, late.href, late.who, late.entity_id], [`rfq:${RFQ}`, 'act', 'late', 'Prazo de resposta encerrado', 'Encerrar coleta', `/finance/rfq.html?id=${RFQ}`, 'Ana Prado', null]);
+  assert.equal(late.what, '2 de 2 responderam. Falta encerrar a coleta e avaliar.');
+  assert.deepEqual([late.when, late.figures[0].amount, late.figures[0].nature], [{ at: '2026-12-20', label: 'Prazo venceu em' }, '5000000', 'request']);
+  // Validade vencida aparece antes de a coleta ser encerrada: depois, a instituição não envia outra versão.
+  assert.match(only({ rfqs: [open({ proposals: [offer(1, '2026-12-22'), offer(2)] })] }).what, /A validade de 1 das 2 propostas venceu: confirme com as instituições/);
+  const answered = only({ rfqs: [open({ response_deadline: '2026-12-30' })] });
+  assert.deepEqual([answered.rank, answered.status.label, answered.when.label], ['due', 'Todas responderam', 'Respostas até']);
+  assert.equal(only({ rfqs: [open({ response_deadline: '2026-12-30', invites: [invites[0], { provider_id: id(72), status: 'declined' }], proposals: [offer(1)] })] }).status.label, 'Ninguém mais a esperar');
+  // Vez da instituição, contratada ou cancelada: nada a fazer aqui.
+  for (const row of [open({ response_deadline: '2026-12-30', proposals: [offer(1)] }), open({ status: 'contracted' }), open({ status: 'cancelled' })]) assert.deepEqual(work({ rfqs: [row] }).items, []);
+  const compare = only({ rfqs: [open({ status: 'comparing' })] }), decided = only({ rfqs: [open({ status: 'decided' })] });
+  assert.deepEqual([compare.group, compare.rank, compare.next, compare.href, compare.what], ['decide', 'decide', 'Comparar', `/finance/rfq.html?id=${RFQ}#comparacao`, '2 propostas recebidas. Falta comparar, pedir aprovação e decidir.']);
+  assert.deepEqual([decided.group, decided.next, decided.href], ['act', 'Registrar contrato', `/finance/rfq.html?id=${RFQ}#decisao`]);
+  assert.equal(only({ rfqs: [open({ response_deadline: null, invites: [], proposals: [] })] }).next, 'Convidar');
+  // Adquirência não tem valor de dívida: nenhum número entra no lugar.
+  assert.deepEqual(only({ rfqs: [open({ product: 'acquiring' })] }).figures, []);
+  // Só para quem conduz solicitações; rascunho, só para quem responde por ele.
+  assert.deepEqual(work({ rfqs: [open()], manage: false }).items, []);
+  const draft = (owner_id) => work({ rfqs: [rfq({ status: 'draft', owner_id, proposals: [], invites: [], demand: { amount: 1, purpose: 'giro' } })] }).items.map((i) => [i.rank, i.next, i.what]);
+  assert.deepEqual(draft(ANA), []);
+  assert.deepEqual(draft(ME), [['open', 'Completar demanda', 'Falta informar prazo desejado. É o que as instituições convidadas leem para propor. Falta completar a demanda.']]);
+});
+
+test('solicitação com pedido de aprovação na fila, ou que substitui uma operação já na fila, não ganha segunda linha', () => {
+  const row = rfq({ status: 'comparing', proposals: [{ id: PROP, provider_id: id(71), provider_name: 'Banco Alfa', terms: {} }] });
+  for (const status of ['pending', 'approved', 'rejected']) assert.deepEqual(work({ approvals: [request({ status })], rfqs: [row] }).items.map((i) => i.kind), ['approval'], status);
+  const collecting = rfq({ status: 'collecting', revision: 1, response_deadline: '2026-12-20', invites: [{ provider_id: id(71), status: 'accepted' }], proposals: [{ id: PROP, provider_id: id(71), rfq_revision: 1, terms: {} }] });
+  const ending = { facility_id: id(11), operation: 'Ponte IPCA', legal_entity_id: E1, contract_id: C1, currency: 'BRL', maturity_on: '2027-01-15', days: 22, outstanding: '4200000.00', balance_state: 'known', used: null, last_principal: '4200000.00', limit: null, state: 'request', request: { id: RFQ, title: 'Capital de giro', status: 'collecting', offers: { received: 1, late: [], unknown: 0 } } };
+  const queue = (rfqs, items = [ending]) => buildResolutionQueue({ entity: E1, viewer: { id: ME, role: 'finance_manager' }, manage: true, briefing: { material_events: [], pending_decisions: [], recent_results: [], in_flight: [], facts: [] }, structure: { structure: { status: 'available', operations: [], coverage: [] }, endings: { status: 'available', items } }, work: work({ rfqs }) }).items;
+  const [joined, ...rest] = queue([collecting]);
+  assert.deepEqual([joined.key, joined.rank, joined.reason, rest], [`ending:${id(11)}`, 'late', 'Prazo vencido', []]);
+  assert.match(joined.what, /está em coleta de propostas\. .*Falta encerrar a coleta e avaliar\.$/);
+  // Outra solicitação, sem ligação com a operação, continua com a própria linha.
+  assert.deepEqual(queue([{ ...collecting, id: RFQ2 }]).map((i) => i.key).sort(), [`ending:${id(11)}`, `rfq:${RFQ2}`].sort());
+  assert.deepEqual(queue([collecting], []).map((i) => i.key), [`rfq:${RFQ}`]);
 });

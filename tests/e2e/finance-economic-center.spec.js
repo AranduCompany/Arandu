@@ -1400,6 +1400,26 @@ test('Central: investigação repetida ocupa uma linha, e o covenant leva ao cen
 });
 
 // ARA-58/ARA-51: cenário guardado não é pendência. Volta à fila quando os registros mudam, com a ida para refazer.
+test('Central: solicitação com o prazo encerrado entra na fila com o passo da empresa; a que espera a instituição, não',async({page})=>{
+  await setup(page,{structure:debtStructure()});
+  const id=n=>`00000000-0000-4000-8000-0000000000c${n}`;
+  const rfq=(n,title,more={})=>({id:id(n),title,product:'credit',status:'collecting',revision:1,owner_id:'u1',legal_entity_id:null,demand:{amount:5000000},response_deadline:'2026-01-03',invites:[{provider_id:id(8),status:'accepted'}],
+    proposals:[{id:id(9),provider_id:id(8),provider_name:'Banco Alfa',version:1,rfq_revision:1,terms:{offered_amount:5000000,valid_until:'2026-01-11'}}],...more});
+  const rfqs=[rfq(1,'Capital de giro sazonal'),rfq(2,'Linha nova',{response_deadline:'2099-01-01',proposals:[]}),rfq(3,'Capital para estoque',{status:'comparing'})];
+  await page.route('**/api/finance/overview?*',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,organization:{id:ORG,kind:'BUYER',legal_name:'Empresa Teste Ltda'},providers:[],contracts:[],rfqs,tasks:[]})}));
+  await open(page);
+  const queue=page.getByTestId('center-item'),late=queue.filter({hasText:'Capital de giro sazonal'}),compare=queue.filter({hasText:'Capital para estoque'});
+  await expect(late).toContainText('Prazo de resposta encerrado');
+  await expect(late).toContainText('1 de 1 respondeu. A validade da proposta recebida venceu: confirme com as instituições ou peça nova versão antes de encerrar. Falta encerrar a coleta e avaliar.');
+  await expect(late).toContainText(/R\$\s5\.000\.000,00/);
+  await expect(late.getByRole('link',{name:/^Encerrar coleta/})).toHaveAttribute('href',`/finance/rfq.html?id=${id(1)}`);
+  await expect(compare.getByRole('link',{name:/^Comparar/})).toHaveAttribute('href',`/finance/rfq.html?id=${id(3)}#comparacao`);
+  await expect(queue.filter({hasText:'Linha nova'})).toHaveCount(0);
+  await late.locator('.res-title').click();
+  await expect(page.getByRole('dialog')).toContainText('Falta encerrar a coleta e avaliar.');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
 test('Central: vários cenários com registros mudados são uma linha, que abre os guardados com o que mudou em cada um',async({page})=>{
   await setup(page,{structure:debtStructure()});
   const id=n=>`00000000-0000-4000-8000-0000000000b${n}`,titles=['Caixa com entrada em março','Dólar a R$ 6,20'];

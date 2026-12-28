@@ -25,7 +25,7 @@ test('prazo: vencido, próximo e distante; data do que já aconteceu não é pra
 test('todo rótulo de data da fila é prazo ou acontecimento conhecido', () => {
   const source = ['resolution-queue', 'resolution-work'].map((name) => readFileSync(new URL(`../../../lib/finance/${name}.mjs`, import.meta.url), 'utf8')).join('\n');
   const labels = new Set([...source.matchAll(/when: .*?label: (?:[^'}]*\? )?'([^']+)'(?: : '([^']+)')?/g)].flatMap((m) => [m[1], m[2]].filter(Boolean)));
-  const deadlines = ['Vale até', 'Devida desde', 'Exceção até', 'Próximo prazo', 'Venceu em', 'Primeira parcela', 'Prazo', 'Termina em', 'Avisar até', 'Terminou em'];
+  const deadlines = ['Vale até', 'Devida desde', 'Exceção até', 'Próximo prazo', 'Venceu em', 'Primeira parcela', 'Prazo', 'Termina em', 'Avisar até', 'Terminou em', 'Prazo venceu em', 'Respostas até'];
   assert.ok(labels.size >= 10, `poucos rótulos lidos: ${[...labels].join(', ')}`);
   for (const label of labels) assert.ok(SINCE_LABELS.includes(label) || deadlines.includes(label), `decida se "${label}" é prazo ou acontecimento em resolution-order.mjs`);
   assert.equal(deadlineOf(item('x', { when: { at: '2026-12-01', label: 'Aberta desde' } })), null);
@@ -46,4 +46,10 @@ test('saldo do item: soma só a mesma moeda, conta o que falta e nunca mistura',
   assert.deepEqual(block.rows[0].figure, { amount: '3400000.10', currency: 'BRL', plain: true, label: 'saldo de 2 de 3 operações' });
   assert.deepEqual(plan(orderQueue([item('mista', { operations: ['grande', 'dolar'] })], 'amount', { facilities })), [['none', ['mista']]]);
   assert.deepEqual(plan(orderQueue([item('fora', { operations: ['de-outra-empresa'] })], 'amount', { facilities })), [['none', ['fora']]]);
+});
+
+test('valor pedido numa solicitação não se mistura com o de uma proposta em aprovação', () => {
+  const money = (key, amount, more = {}) => item(key, { figures: [{ amount, currency: 'BRL', label: 'x', plain: true, ...more }] });
+  const blocks = orderQueue([money('solicitacao', '5000000', { nature: 'request' }), money('aprovacao', '1000.00')], 'amount', {});
+  assert.deepEqual(blocks.map((b) => [b.key, b.label, b.rows.length]), [['offer:BRL', 'Valor pedido para aprovação (R$)', 1], ['request:BRL', 'Valor pedido nas solicitações (R$)', 1]]);
 });

@@ -67,6 +67,11 @@ assert.ok(!/melhor|mais vantajos|recomend|ranking|econom/i.test(JSON.stringify(b
 const late = negotiationBoard({ rfq: { ...rfq, response_deadline: '2026-11-01' }, invites: [invites[1]], proposals: [], externals: [], fields, today });
 assert.equal(late.rows[0].ball, 'none'); assert.equal(late.rows[0].status, 'Sem proposta até o prazo');
 assert.equal(late.summary.deadline, 'prazo encerrado em 01/11/2026');
+// Prazo encerrado, ou validade vencida com a coleta aberta: quem respondeu espera a empresa. Convite sem resposta não espera ninguém.
+const overdue = negotiationBoard({ rfq: { ...rfq, response_deadline: '2026-11-01' }, invites: [invites[0], invites[1]], proposals: [proposals[0]], externals: [], fields, today });
+assert.deepEqual(overdue.rows.map((r) => r.ball), ['company', 'none']);
+const lapsed = negotiationBoard({ rfq, invites: [invites[0]], proposals: [{ ...proposals[0], terms: { ...full, valid_until: '2026-11-01' } }], externals: [], fields, today });
+assert.equal(lapsed.rows[0].ball, 'company');
 // Coleta encerrada com resposta: vez da empresa avaliar.
 const comparing = negotiationBoard({ rfq: { ...rfq, status: 'comparing' }, invites: [invites[0]], proposals: [proposals[0]], externals: [], fields, today });
 assert.equal(comparing.rows[0].ball, 'company');
@@ -89,7 +94,7 @@ console.log('negotiation-board: ok');
   assert.equal(negotiationNextStep({ status: 'draft', invites: [] }, t).text, 'Convidar instituições e abrir', 'demanda que não foi lida não é demanda vazia');
   // Rascunho de renovação nasce sem demanda: completar vem antes de convidar, porque é o que a instituição lê.
   assert.deepEqual(negotiationNextStep({ status: 'draft', product: 'credit', invites: [], demand: { purpose: 'refinanciamento' } }, t),
-    { actor: 'company', text: 'Completar a demanda', detail: 'Falta informar valor desejado e prazo desejado. É o que as instituições convidadas leem para propor.' });
+    { actor: 'company', text: 'Completar a demanda', detail: 'Falta informar valor desejado e prazo desejado. É o que as instituições convidadas leem para propor.', code: 'complete' });
   assert.equal(negotiationNextStep({ status: 'draft', product: 'credit', invites: [], demand: { amount: '1', purpose: 'outro', term_months: 12 } }, t).text, 'Convidar instituições e abrir');
   // Convites fechados sem proposta: não há quem esperar, e isso não é "todas responderam".
   const shut = { ...base, invites: [{ provider_id: 'a', status: 'expired' }, { provider_id: 'b', status: 'declined' }], proposals: [] };
