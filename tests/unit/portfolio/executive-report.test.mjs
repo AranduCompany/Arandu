@@ -438,7 +438,7 @@ test('vencimentos: operação que termina em 90 dias sai com o valor e o que há
   const report = buildExecutiveReport({ ...empty, group: false, endings });
   const lines = report.attention.filter((row) => row.section === 'vencimentos').map((row) => [row.tone, row.text.replace(/\u00a0/g, ' ')]);
   assert.deepEqual(lines, [['warning', 'Giro Alfa: o saldo inteiro, R$ 4.200.000,00, vence em 15/07/2026. Nenhuma renovação nem solicitação registrada a partir do contrato.'],
-    ['info', 'Linha do grupo, no nível do grupo: termina em 15/07/2026, sem saldo registrado. A solicitação "Nova linha", criada a partir do contrato, está em avaliação.']]);
+    ['info', 'Linha do grupo, no nível do grupo: termina em 15/07/2026, sem saldo registrado. Solicitação em avaliação.']]);
   const table = section(report, 'vencimentos').tables.find((row) => /terminam em 90 dias/.test(row.title));
   assert.deepEqual(table.rows.map((row) => [row.operation, row.owed.replace(/\u00a0/g, ' '), row.state]), [['Giro Alfa', 'R$ 4.200.000,00', 'Nada registrado'], ['Linha do grupo, no nível do grupo', 'Não informado', 'Solicitação em avaliação'], ['Já trocada', 'R$ 4.200.000,00', 'Solicitação já contratada']]);
   assert.match(table.note, /Quitar com o próprio caixa não aparece aqui/);
@@ -451,15 +451,56 @@ test('dívida vencida ou já substituída que continua ativa pede confirmação 
   const leftovers = [{ ...row, reason: 'replaced', since: '2026-05-20', matured: false, shared: false, successor: { facility_id: 'x', operation: 'Crédito novo', starts_on: '2026-05-20' }, request: null }];
   const report = buildExecutiveReport({ ...empty, group: false, leftovers, endings: [{ ...row, last_principal: '4200000.00', limit: null, state: 'none', request: null }] });
   assert.deepEqual(report.attention.filter((line) => /Giro Alfa/.test(line.text)).map((line) => [line.section, line.tone, line.text.replace(/\u00a0/g, ' ')]),
-    [['divida', 'warning', 'Giro Alfa: Crédito novo começou em 20/05/2026 no lugar dela, e esta operação continua ativa, com R$ 4.200.000,00 de saldo em 01/05/2026. Se foi quitada, registre a quitação; se foi só em parte, registre o saldo que ficou.']]);
+    [['divida', 'warning', 'Giro Alfa: foi substituída por Crédito novo em 20/05/2026 e continua ativa, com R$ 4.200.000,00 de saldo em 01/05/2026. Falta confirmar se foi quitada por inteiro.']]);
   assert.doesNotMatch(text(section(report, 'vencimentos')), /Não foi possível verificar/);
   // O contrato dela, que também terminou, é dito na mesma linha. A linha dele só aparece quando a seção da dívida não está à vista.
   const ENDED = '00000000-0000-4000-8000-0000000000e1';
   const calendar = { status: 'available', items: [{ kind: 'contract_end', group: 'contract', overdue: true, on: '2026-05-21', title: 'Giro Alfa', entity: ID, record: `contrato:${ID}` }, { kind: 'contract_end', group: 'contract', overdue: true, on: '2026-05-22', title: 'Outro', entity: ID, record: `contrato:${ENDED}` }] };
   const both = buildExecutiveReport({ ...empty, group: false, leftovers, calendar: { ...empty.calendar, ...calendar } }).attention.filter((line) => /Giro Alfa|Outro/.test(line.text));
-  assert.deepEqual(both.map((line) => [line.section, line.unless ?? null]), [['vencimentos', 'divida'], ['vencimentos', null], ['divida', null]]);
-  assert.match(both[2].text, /registre o saldo que ficou\. O contrato dela terminou em 21\/05\/2026 e continua aberto no registro: encerre-o depois da quitação\.$/);
+  assert.deepEqual(both.map((line) => [line.section, line.unless ?? null]), [['divida', null], ['vencimentos', 'divida'], ['vencimentos', null]]);
+  assert.match(both[0].text, /se foi quitada por inteiro; o contrato, que terminou em 21\/05\/2026, continua aberto\.$/);
   assert.match(text(section(buildExecutiveReport(empty), 'vencimentos')), /Não foi possível verificar se há dívida vencida ou já substituída que continua ativa\./);
+});
+
+test('atenção: cada assunto uma vez, na ordem de leitura, com as cláusulas paradas no mesmo passo juntas', () => {
+  const plain = (rows) => rows.map((row) => [row.section, row.text.replace(/\u00a0/g, ' ')]);
+  const late = (title, due_on, over) => clause({ title, due_on, late: true, step: 'measure', last: null, period_id: ID, ...over });
+  const four = [late('Liquidez', '2026-05-10'), late('Cobertura', '2026-04-30'), late('Alavancagem', '2026-05-20'), late('Balanço auditado', '2026-05-15', { step: 'deliver', metric: null })];
+  const say = (items, over = {}) => buildExecutiveReport({ ...empty, group: false, board: { items, outside: 0, late: items.length }, ...over }).attention;
+  const [together, alone] = say(four);
+  assert.equal(together.text, '3 cláusulas com o prazo vencido e sem a medição do período: Cobertura (30/04/2026), Liquidez (10/05/2026) e Alavancagem (20/05/2026).');
+  assert.deepEqual([together.tone, together.href], ['warning', '/finance/covenants.html']);
+  assert.match(alone.text, /^Balanço auditado: prazo de 15\/05\/2026 vencido\. Falta a evidência de entrega/);
+  // Duas ainda cabem uma a uma, cada uma com o próprio link; a sexta em diante é contada, não some.
+  assert.equal(say(four.slice(0, 2)).length, 2);
+  assert.match(say(['A', 'B', 'C', 'D', 'E', 'F', 'G'].map((name) => late(name, '2026-05-10')))[0].text, /^7 cláusulas .*E \(10\/05\/2026\) e mais 2\.$/);
+  // Cláusula do grupo no relatório de uma empresa continua dizendo onde está.
+  assert.match(say(four.slice(0, 2), { boardAbove: { items: [late('Do grupo', '2026-05-01')], outside: 0, late: 1 } })[0].text, /Do grupo \(01\/05\/2026, no nível do grupo\)/);
+
+  // Dívida que termina: o aviso prévio do contrato dela vai na mesma linha, e ela vem antes das medições.
+  const row = { operation: 'Giro Beta', legal_entity_id: ID, entity: 'Alfa', place: null, contract_id: ID, currency: 'BRL', maturity_on: '2026-07-15', outstanding: '4200000.00', balance_state: 'known', last_principal: '4200000.00', limit: null, state: 'none', request: null, facility_id: other('b1') };
+  const dates = [{ kind: 'notice', group: 'contract', overdue: true, on: '2026-05-16', title: 'Contrato Beta', entity: ID, record: `contrato:${ID}` }, { kind: 'notice', group: 'contract', overdue: true, on: '2026-05-18', title: 'Contrato Gama', entity: ID, record: `contrato:${other('b2')}` }];
+  const lines = plain(say(four, { endings: [row], calendar: { ...empty.calendar, items: dates } }));
+  assert.deepEqual(lines.map(([key]) => key), ['vencimentos', 'covenants', 'covenants', 'vencimentos']);
+  assert.match(lines[0][1], /^Giro Beta: .*O aviso prévio do contrato venceu em 16\/05\/2026\.$/);
+  assert.match(lines[3][1], /^Aviso prévio de Contrato Gama: a data era 18\/05\/2026\.$/);
+});
+
+test('dívida registrada diz quanto do total ainda depende de confirmar quitação; operação fora do total não conta', () => {
+  const [F1, F2, F3] = ['f1', 'f2', 'f3'].map(other);
+  const own = { ...structure, operations: structure.operations.map((row, i) => ({ ...row, facility_id: [F1, F2, F3][i] })) };
+  const left = (facility_id, outstanding) => ({ facility_id, operation: 'Giro', reason: 'matured', maturity_on: '2026-05-01', balance_as_of: '2026-04-01', balance_state: 'known', outstanding, currency: 'BRL', place: null });
+  const hint = (leftovers) => buildExecutiveReport({ ...empty, structure: own, leftovers }).headline.find((row) => row.section === 'divida').hint.replace(/\u00a0/g, ' ');
+  const known = own.operations.find((row) => row.outstanding !== null);
+  assert.match(hint([left(known.facility_id, known.outstanding), left(other('f9'), '999.00')]), /inclui .+ de 1 operação vencida ou substituída, a confirmar$/);
+  for (const none of [[], null, [left(other('f9'), '999.00')]]) assert.doesNotMatch(hint(none), /inclui/);
+});
+
+test('atenção: propostas da substituição são contadas, e leitura que falhou é dita', () => {
+  const said = (request) => buildExecutiveReport({ ...empty, endings: [{ facility_id: ID, operation: 'Ponte', entity: 'Alfa', legal_entity_id: ID, place: null, maturity_on: '2026-07-15', currency: 'BRL', outstanding: '4200000.00', balance_state: 'known', last_principal: null, state: 'request', request: { id: ID, title: 'Nova', ...request } }] }).attention[0].text;
+  assert.match(said({ status: 'comparing', offers: { received: 2, reviewing: 0, late: [], expired: 0, unknown: 0, standing: 2 } }), /Solicitação em avaliação, com 2 propostas recebidas\.$/);
+  assert.match(said({ status: 'comparing', offers: { received: 1, reviewing: 0, late: [], expired: 1, unknown: 0, standing: 0 } }), /Solicitação em avaliação; a validade da proposta venceu\.$/);
+  assert.match(said({ status: 'comparing', offers: null }), /As propostas recebidas não puderam ser lidas agora\.$/);
 });
 
 test('API: a operação da empresa e a do grupo que terminam em 90 dias entram com o lugar delas; a de outra empresa não', async () => {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { operationLeftovers, requestSuccessors } from '../../../lib/finance/operation-leftovers.mjs';
-import { leftoverLabel, leftoverLine, leftoverText } from '../../../lib/finance/operation-leftovers-copy.mjs';
+import { leftoverBrief, leftoverLabel, leftoverLine, leftoverText } from '../../../lib/finance/operation-leftovers-copy.mjs';
 
 // Dívida que já venceu ou já foi substituída e continua ativa (ARA-51, ARA-58): só registros, nenhuma quitação presumida. Dados sintéticos.
 const asOf = '2027-01-20';
@@ -79,4 +79,15 @@ test('contrato com várias operações: a substituta não diz qual delas saiu, e
 test('a mais antiga vem primeiro', () => {
   const rows = operationLeftovers({ asOf, facilities: [old({ id: 'b', maturity_on: '2027-01-10', contract_id: null }), old({ id: 'a', maturity_on: '2026-11-10', contract_id: null })], balances: [] });
   assert.deepEqual(rows.map((row) => row.facility_id), ['a', 'b']);
+});
+
+test('frase curta do relatório: o que houve, quanto pesa e o que falta confirmar, com a data do contrato sem ambiguidade', () => {
+  const matured = { operation: 'Ponte', reason: 'matured', maturity_on: '2027-01-19', currency: 'BRL', outstanding: '100.00', balance_as_of: '2027-01-05', balance_state: 'known' };
+  assert.equal(plain(leftoverBrief(matured, { contractEndedOn: '2027-01-19' })), 'Ponte: venceu em 19/01/2027 e continua ativa, com R$ 100,00 de saldo em 05/01/2027. Falta confirmar se foi quitada ou prorrogada; o contrato, que terminou na mesma data, continua aberto.');
+  // Na troca, a data dita é a do crédito novo: "na mesma data" apontaria para ela.
+  const replaced = { ...matured, reason: 'replaced', shared: false, successor: { operation: 'Novo', starts_on: '2027-01-14' } };
+  assert.match(leftoverBrief(replaced, { contractEndedOn: '2027-01-19' }), /^Ponte: foi substituída por Novo em 14\/01\/2027 .*por inteiro; o contrato, que terminou em 19\/01\/2027, continua aberto\.$/);
+  // Contrato que cobre outras operações: ninguém conclui que esta foi a substituída.
+  assert.match(leftoverBrief({ ...replaced, shared: true, outstanding: null, balance_state: 'missing' }), /^Ponte: continua ativa depois de Novo começar, em 14\/01\/2027, sem saldo registrado\. Falta confirmar se foi quitada\.$/);
+  assert.match(leftoverBrief({ ...matured, balance_state: 'unread', outstanding: null }), /o saldo não pôde ser lido agora/);
 });
