@@ -23,12 +23,12 @@ export function relationshipContext(ctx, detail) {
   const href = path => ctx.href(path);
   const quickLinks = [['fees', 'Tarifas e cobranças'], ['covenants', 'Obrigações e covenants'], ['opportunities', 'Renovações e oportunidades'], ['qualifications', 'Qualificação'], ['performance', 'Desempenho'], ['spend', 'Custos']];
   return el('div', { class: 'stack relationship-context' }, [
-    mutedText(`Recorte autorizado: contratos carregados por página; até 200 operações e 500 convites, propostas e solicitações; 2.000 fotografias de saldo. Os indicadores e o mapa descrevem o recorte inicial, não o histórico completo. As listas de contratos e tarefas permitem carregar mais. Cadastro ${provider.verification_state === 'EVIDENCIA_REGISTRADA' ? 'com evidência registrada; não é atestação de regularidade' : 'sem verificação registrada'}.`),
+    mutedText(`Recorte autorizado: contratos carregados por página; até 200 operações e 500 convites, propostas e solicitações; 2.000 saldos. Os indicadores e o mapa descrevem o recorte inicial, não o histórico completo. As listas de contratos e tarefas permitem carregar mais. Cadastro ${provider.verification_state === 'EVIDENCIA_REGISTRADA' ? 'com evidência registrada; não é atestação de regularidade' : 'sem verificação registrada'}.`),
     section('Contratos e condições', contracts, contract => el('li', {}, [el('a', { ...linkAttrs(ctx, `/finance/contracts.html?abrir=contrato#contract-${contract.id}`), text: contract.title || [CONTRACT_CATEGORIES[contract.product] || (contract.product ? productLabel(contract.product) : ''), contract.ends_on ? `até ${date(contract.ends_on)}` : ''].filter(Boolean).join(' · ') || 'Contrato sem título' }), el('p', { class: 'small muted', text: `${contractState(contract)?.label || 'Estado não informado'} · início ${date(contract.starts_on)} · término ${date(contract.ends_on)}. Abra o contrato para condições, versões, obrigações e renovação.` })]), 'Nenhum contrato disponível neste recorte.'),
     section('Operações e limites', facilities, facility => {
       const balance = balances.get(facility.id);
       return el('li', {}, [el('a', { ...linkAttrs(ctx, `/finance/portfolio.html#facility-${facility.id}`), text: facility.name }), el('p', { class: 'small', text: `${FACILITY_KINDS[facility.kind] || 'Facility'} · ${facility.currency} · limite aprovado ${amount(facility.approved_limit, facility.currency)} · vencimento ${date(facility.maturity_on)}` }),
-        el('p', { class: 'small muted', text: balance ? `Fotografia de ${date(balance.as_of)}: dívida ${amount(balance.outstanding_amount, facility.currency)} · limite utilizado ${amount(balance.used_limit_amount, facility.currency)}. Origem: ${balance.source_reference || 'referência não informada'}. Informação histórica; não é saldo atual nem conciliação bancária.` : 'Saldo e utilização não registrados neste recorte. Ausência não é zero.' })]);
+        el('p', { class: 'small muted', text: balance ? `Saldo em ${date(balance.as_of)}: dívida ${amount(balance.outstanding_amount, facility.currency)} · limite utilizado ${amount(balance.used_limit_amount, facility.currency)}. Origem: ${balance.source_reference || 'referência não informada'}. Informação histórica; não é saldo atual nem conciliação bancária.` : 'Saldo e utilização não registrados neste recorte. Ausência não é zero.' })]);
     }, 'Nenhuma operação disponível neste recorte.'),
     section('Solicitações, convites e propostas', rfqs, rfq => {
       const invites = (detail.invites || []).filter(row => row.rfq_id === rfq.id);
@@ -125,7 +125,7 @@ export function relationshipSummary(detail, options) {
 // O que este recorte cobre e a natureza de cada dado: registrado no Arandu,
 // declarado por alguém da empresa, fotografia histórica ou não carregado.
 // Nenhuma contagem vira "total da instituição"; ausência nunca vira zero.
-const NATURE = { recorded: 'Registro no Arandu', declared: 'Declarado pela empresa', snapshot: 'Fotografia histórica com origem' };
+const NATURE = { recorded: 'Registro no Arandu', declared: 'Declarado pela empresa', snapshot: 'Registro com data e origem' };
 export function relationshipCoverage(detail) {
   const pages = detail.pages || {};
   const rows = [

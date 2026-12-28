@@ -63,7 +63,7 @@ async function registerBalance(page, panel) {
   await panel.getByRole('button', { name: 'Registrar saldo: Linha sem saldo, saldo' }).click();
   const dialog = page.locator('dialog.drawer');
   await dialog.getByLabel('Saldo devedor').fill('1000');
-  await dialog.getByRole('button', { name: 'Registrar fotografia' }).click();
+  await dialog.getByRole('button', { name: 'Registrar saldo' }).click();
 }
 const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 

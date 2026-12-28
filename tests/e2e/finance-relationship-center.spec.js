@@ -887,7 +887,7 @@ test('relacionamento declara cobertura e origem e leva ao plano de renovações 
   await coverage.locator('summary').click();
   await expect(coverage.locator('[data-coverage="partial"]')).toContainText('Tarefas abertas: 1 carregado');
   await expect(coverage.locator('[data-coverage="complete"]')).toContainText('Contratos: 3 carregados · Registro no Arandu');
-  await expect(coverage).toContainText('Saldos e utilização: 0 carregados · Fotografia histórica com origem · nada registrado neste recorte (não é evidência de inexistência)');
+  await expect(coverage).toContainText('Saldos e utilização: 0 carregados · Registro com data e origem · nada registrado neste recorte (não é evidência de inexistência)');
   const link = dialog.getByRole('link', { name: 'Ver no plano de renovações' });
   await expect(link).toHaveAttribute('href', '/finance/contracts.html?plano=renovacoes&plano_busca=Atlas%20Bank');
   await link.click();

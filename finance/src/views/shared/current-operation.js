@@ -98,6 +98,8 @@ export function contractCloseout(ctx, rfq, resulting, onState = null) {
       : oldLive ? { title: 'Encerre o contrato anterior', text: 'A dívida já foi trocada na carteira. O contrato antigo ainda está entre os vigentes e segue pedindo renovação.' }
       : contractId ? { title: 'Refinanciamento fechado', text: 'A operação nova está na carteira e a anterior foi encerrada. Os marcos de renovação aparecem em Contratos.' }
       : { title: 'Dívida na carteira', text: 'A operação já tem saldo e entra na exposição, no caixa e nos cenários. Os marcos de renovação aparecem em Contratos.' });
+    // Com saldo, a dívida nova já muda a leitura da empresa: daqui se vê onde.
+    const seen = live.find((row) => Number(row.outstanding) > 0 && row.facility.legal_entity_id);
     const act = (label, name, onClick) => (manage ? button(label, { size: 'sm', attrs: name ? { 'aria-label': `${label}: ${name}` } : {}, onClick }) : null);
     const title = contractId ? 'Fechar o refinanciamento' : 'Levar a dívida para a carteira';
     slot.replaceChildren(el('section', { class: 'refi-closeout', 'aria-label': title }, [
@@ -107,13 +109,17 @@ export function contractCloseout(ctx, rfq, resulting, onState = null) {
         next.length ? step(true, `Operação nova na carteira: ${next.map((row) => row.facility.name).join(', ')}`, recordButton(ctx, 'operacao', next[0].id, 'Abrir'))
           : step(false, 'O contrato novo ainda não virou operação da carteira.', act('Registrar operação', null, () => registerFromContract(ctx, resulting.id))),
         ...waiting.map((row) => step('later', `Saldo de ${row.facility.name}: o contrato começa em ${formatDate(row.facility.starts_on)}. Registre quando o valor for liberado.`)),
-        ...unfunded.map((row) => step(false, `${row.facility.name} ainda está sem saldo.`, act('Registrar saldo', row.facility.name, form((forms) => forms.balanceForm(ctx, row.facility))))),
+        ...unfunded.map((row) => step(false, `${row.facility.name} ainda está sem saldo.`, act('Registrar saldo', row.facility.name, form((forms) => forms.balanceForm(ctx, row.facility, { balances: [] }))))),
         ...unscheduled.map((row) => step(false, `${row.facility.name} ainda está sem parcelas registradas.`, act('Registrar cronograma', row.facility.name, schedule(row)))),
         ...previous.map((row) => (row.active ? step(false, `Operação anterior ainda ativa: ${row.facility.name}`, manage ? button('Encerrar operação', { size: 'sm', attrs: { 'aria-label': `Encerrar ${row.facility.name}` }, onClick: form((forms) => forms.settleForm(ctx, row, { follow: false })) }) : null)
           : step(true, `Operação anterior encerrada: ${row.facility.name}`, recordButton(ctx, 'operacao', row.id, 'Abrir')))),
         ...settled.map(({ row, operation, unread }) => (unread ? step('unread', `Não foi possível conferir agora se o pagamento da quitação de ${row.facility.name} está lançado.`, recordButton(ctx, 'operacao', row.id, 'Abrir')) : payoffStep(ctx, row.facility, operation, { named: true, onSaved: () => ctx.reload() }))),
         old ? step(!oldLive, `Contrato anterior ${oldLive ? 'ainda vigente' : 'encerrado'}: ${old.title || old.provider_name || 'contrato de origem'}`, oldLive ? (ctx.can('create_rfq') ? button('Encerrar contrato', { size: 'sm', onClick: closeOld }) : null) : recordButton(ctx, 'contrato', old.id, 'Abrir')) : null
-      ].filter(Boolean))
+      ].filter(Boolean)),
+      seen ? el('div', { class: 'context-links' }, [
+        linkButton('Ver a dívida da empresa', ctx.href(`/finance/twin.html?entidade=${encodeURIComponent(seen.facility.legal_entity_id)}`), { size: 'sm', variant: 'secondary' }),
+        seen.facility.currency === 'BRL' ? linkButton('Ver no plano de caixa', ctx.href(`/finance/economic-impact.html?entidade=${encodeURIComponent(seen.facility.legal_entity_id)}&cenario=liquidity`), { size: 'sm', variant: 'ghost' }) : null
+      ].filter(Boolean)) : null
     ].filter(Boolean)));
   }).catch(() => slot.replaceChildren(mutedText('Não foi possível conferir agora o que já está na carteira para este contrato.')));
   return slot;

@@ -341,7 +341,7 @@ export const discardDialog = ({ title = 'Descartar o que foi preenchido?', descr
 // Texto já confirmado, por registro, enquanto a página está aberta: se o envio falhar, a próxima tentativa começa com ele.
 const sentTexts = new Map();
 /** Pede um texto (ex.: motivo de rejeição) com validação inline. Texto escrito não some ao fechar: pergunta antes. `keep`: o registro a que o texto se refere. */
-export function promptDialog({ title, description = null, label, minLength = 0, confirmLabel = 'Confirmar', tone = 'primary', placeholder = '', keep = null }) {
+export function promptDialog({ title, description = null, label, minLength = 0, maxLength = 2000, confirmLabel = 'Confirmar', tone = 'primary', placeholder = '', keep = null }) {
   return new Promise((resolve) => {
     const initial = sentTexts.get(keep) ?? '';
     const opener = document.activeElement;
@@ -352,7 +352,7 @@ export function promptDialog({ title, description = null, label, minLength = 0, 
       return discard;
     } });
     const form = el('form', { method: 'dialog', class: 'dialog-body', novalidate: true });
-    const input = el('textarea', { id: 'dialog-input', rows: '4', maxlength: '2000', placeholder, text: initial, 'aria-describedby': 'dialog-error' });
+    const input = el('textarea', { id: 'dialog-input', rows: '4', maxlength: String(maxLength), placeholder, text: initial, 'aria-describedby': 'dialog-error' });
     const error = el('p', { id: 'dialog-error', class: 'field-error', hidden: true });
     form.append(el('label', { class: 'field' }, [el('span', { class: 'field-label', text: label }), input]), error);
     const ok = button(confirmLabel, { variant: tone, type: 'submit' });
@@ -465,6 +465,22 @@ export function moneyBlocked(form) {
   const bad = [...form.querySelectorAll('[data-typed]')].filter((control) => control.value !== '' && !control.checkValidity());
   for (const control of bad) control.closest('.field')?.setError?.(control.validationMessage);
   bad[0]?.focus();
+  return bad.length > 0;
+}
+/**
+ * O que falta ou não serve é dito no próprio campo, com o foco no primeiro; o aviso some quando a pessoa mexe nele.
+ * `checks`: [controle, há problema, o que fazer]. Devolve se algo impede o envio. Controle fora de um campo rotulado avisa pelo balão.
+ */
+export function fieldsBlocked(checks) {
+  const bad = checks.filter(([, problem]) => problem);
+  for (const [control, problem, text] of checks) {
+    const wrap = control.closest('.field');
+    if (!wrap?.setError) { if (problem) toast(text, 'error'); continue; }
+    if (problem || control.getAttribute('aria-invalid')) wrap.setError(problem ? text : '');
+    if (problem) for (const type of ['input', 'change']) control.addEventListener(type, () => wrap.setError(''), { once: true });
+  }
+  const first = bad[0]?.[0];
+  (first?.matches('input,select,textarea') ? first : first?.querySelector('input,select,textarea'))?.focus();
   return bad.length > 0;
 }
 let fieldSeq = 0;

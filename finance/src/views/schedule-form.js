@@ -1,7 +1,7 @@
 // Cronograma declarado de uma operação. As parcelas gravadas vêm na abertura; sem elas, a pessoa informa as condições do
 // contrato e confere cada parcela antes de gravar. O servidor cria uma versão nova e a anterior fica no histórico.
 import { el, formatDate, plural, textSpan, todayIso } from '../core.js';
-import { button, errorState, field, loading, moneyControl, mutedText, rateControl, toast } from '../ui.js';
+import { button, errorState, field, loading, moneyControl, mutedText, rateControl } from '../ui.js';
 import { FILL_PERIODS, FILL_SYSTEMS, fillSchedule, fillSystemsFor, installmentsUntil, scheduleCheck } from '../../../lib/finance/schedule-fill.mjs';
 import { conditionsFromContract } from '../../../lib/finance/schedule-batch.mjs';
 import { SCHEDULE_COVERAGE } from '../../../lib/finance/schedule-import-fields.mjs';
@@ -13,6 +13,7 @@ const select = (name, options) => el('select', { name }, options.map(([value, te
 export function openScheduleForm(ctx, facility, { drawerFor, onSheet, onSaved }) {
   const form = el('form', { class: 'stack', id: 'schedule-form', novalidate: true });
   let current = null; // versão, parcelas e saldo lidos na abertura
+  let pendingFill = () => null; // o botão de preencher, quando as condições já bastam e as parcelas não foram montadas
   const rows = el('ol', { class: 'schedule-rows', role: 'list' });
   const status = el('div', { class: 'schedule-check', role: 'status' });
   const money = (cents) => amount(cents / 100, facility.currency, 2);
@@ -22,13 +23,19 @@ export function openScheduleForm(ctx, facility, { drawerFor, onSheet, onSaved })
     const principal = moneyControl({ 'aria-label': 'Principal da parcela', value: item?.principal_amount });
     const row = el('li', { class: 'fee-row' }, [due, principal, button('Remover', { size: 'sm', variant: 'ghost', onClick: () => { row.remove(); check(); } })]);
     row.read = () => (due.value && principal.value !== '' && principal.validity.valid ? { due_on: due.value, principal_amount: Number(principal.value) } : null);
-    row.partial = () => Boolean(due.value) !== (principal.value !== '') || !principal.validity.valid;
+    row.due = due;
+    row.gap = () => (!principal.validity.valid || (due.value && principal.value === '') ? principal : principal.value !== '' && !due.value ? due : null);
     rows.append(row);
     return row;
   }
   const typed = () => [...rows.children].map((row) => row.read()).filter(Boolean);
+  // O que impede o registro é dito junto da lista, com o foco na parcela a corrigir.
+  const refusal = el('p', { class: 'field-error', role: 'alert', hidden: true });
+  const accept = () => { refusal.hidden = true; for (const control of rows.querySelectorAll('[aria-invalid]')) control.removeAttribute('aria-invalid'); };
+  const refuse = (text, control, wrong = true) => { accept(); refusal.textContent = text; refusal.hidden = false; if (wrong) control?.setAttribute('aria-invalid', 'true'); control?.focus(); return false; };
   // A soma contra o saldo, pela regra do calendário: o que não fecha é dito antes de gravar.
   function check() {
+    accept();
     const items = typed();
     if (!items.length) { status.replaceChildren(); return; }
     const read = scheduleCheck(items, { balance: current.balance, today: todayIso() });
@@ -75,6 +82,7 @@ export function openScheduleForm(ctx, facility, { drawerFor, onSheet, onSaved })
       rows.replaceChildren(); made.items.forEach(addRow); check();
       status.scrollIntoView({ block: 'nearest' });
     } });
+    pendingFill = () => (c.system.value && c.first.value && (c.system.value === 'bullet' || c.count.value !== '') ? fill : null);
     return el('details', { class: 'eco-details schedule-fill', ...(current.items.length ? {} : { open: '' }) }, [el('summary', { text: 'Preencher pelas condições do contrato' }), el('div', { class: 'stack' }, [
       ...(known.note ? [mutedText(known.note)] : []),
       el('div', { class: 'form-grid' }, [field({ label: 'Como o principal é pago', control: c.system, className: 'span-2',
@@ -97,7 +105,7 @@ export function openScheduleForm(ctx, facility, { drawerFor, onSheet, onSaved })
     form.replaceChildren(
       mutedText(current.version ? `Versão ${current.version}, com ${plural(current.items.length, 'parcela', 'parcelas')}. Ao registrar, a lista abaixo vira a versão ${current.version + 1}; a anterior continua no histórico.` : 'Só o principal de cada parcela, sem juros nem correção.'),
       filler(),
-      el('div', { class: 'schedule-list' }, [el('div', { class: 'fee-row schedule-head', 'aria-hidden': 'true' }, [textSpan('Vencimento'), textSpan(`Principal (${facility.currency})`)]), rows]), status,
+      el('div', { class: 'schedule-list' }, [el('div', { class: 'fee-row schedule-head', 'aria-hidden': 'true' }, [textSpan('Vencimento'), textSpan(`Principal (${facility.currency})`)]), rows]), refusal, status,
       el('div', { class: 'row-actions' }, [button('Adicionar parcela', { size: 'sm', iconName: 'plus', onClick: () => addRow().querySelector('input').focus() }), sheet()]));
     check();
   }
@@ -106,9 +114,12 @@ export function openScheduleForm(ctx, facility, { drawerFor, onSheet, onSaved })
   const panel = drawerFor({ title: `Cronograma de ${facility.name}`, form, label: 'Registrar cronograma', onSubmit: async () => {
     if (!current) return false;
     const items = typed();
-    if (!items.length) { toast('Informe ao menos uma parcela com data e principal.', 'error'); return false; }
-    if ([...rows.children].some((row) => row.partial())) { toast('Há parcela sem data ou sem valor. Complete ou remova.', 'error'); return false; }
-    if (scheduleCheck(items, { today: todayIso() }).repeated) { toast('Há duas parcelas na mesma data. Some as do mesmo dia.', 'error'); return false; }
+    const gap = [...rows.children].map((row) => row.gap()).find(Boolean), repeated = scheduleCheck(items, { today: todayIso() }).repeated;
+    if (gap) return refuse('Há parcela sem data ou sem valor. Complete ou remova.', gap);
+    const asked = items.length ? null : pendingFill();
+    if (asked) return refuse('As condições foram informadas, mas as parcelas ainda não. Use "Preencher parcelas" e confira antes de registrar.', asked, false);
+    if (!items.length) return refuse('Informe ao menos uma parcela com data e principal.', (rows.firstElementChild ?? addRow()).due);
+    if (repeated) return refuse('Há duas parcelas na mesma data. Some as do mesmo dia.', [...rows.children].filter((row) => row.due.value === repeated).at(-1)?.due);
     await ctx.send('facility-schedule', { facility_id: facility.id, expected_version: current.version, items });
     onSaved();
     return true;

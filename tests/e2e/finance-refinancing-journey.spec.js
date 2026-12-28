@@ -255,7 +255,7 @@ test('contratado: o cartão diz o que falta para fechar, registra a operação n
   await expect(page.getByRole('dialog', { name: 'Encerrar Capital de giro 2024' })).toBeVisible();
   expect(calls.filter((call) => call.method === 'POST' && ['facilities', 'facility-balances'].includes(call.path))).toHaveLength(0);
 
-  const nova = { ...facility, id: NEW_OP, name: 'CCB Banco Novo', contract_id: RESULT, starts_on: '2026-12-22' };
+  const nova = { ...facility, id: NEW_OP, name: 'CCB Banco Novo', contract_id: RESULT, principal_amount: 7000000, starts_on: '2026-12-22' };
   const state = async (options) => { await page.unrouteAll(); await setup(page, { ...base, ...options }); await page.reload(); };
   const funded = { balances: [{ facility_id: NEW_OP, as_of: '2026-12-23', outstanding_amount: 6000000 }] };
   // Registrada antes de o dinheiro entrar: não há saldo a registrar ainda, e a dívida não está em dobro.
@@ -267,7 +267,17 @@ test('contratado: o cartão diz o que falta para fechar, registra a operação n
   await state({ facilities: [facility, nova] });
   await expect(next).toContainText('Registre o saldo da operação nova');
   await expect(close).not.toContainText('a dívida aparece duas vezes');
-  await expect(close.getByRole('button', { name: 'Registrar saldo: CCB Banco Novo' })).toBeVisible();
+  // O primeiro saldo é conferido com o principal contratado: a casa a mais é dita antes de entrar na dívida.
+  await close.getByRole('button', { name: 'Registrar saldo: CCB Banco Novo' }).click();
+  const balance = page.getByRole('dialog', { name: 'Saldo de CCB Banco Novo' });
+  await expect(balance).toContainText('Nenhum saldo registrado ainda. Principal contratado: R$ 7.000.000,00, com início em 22 de dez de 2026.');
+  await expect(balance.getByLabel(/^Uso do limite/)).toHaveCount(0);
+  await balance.getByLabel(/^Saldo devedor/).fill('70.000.000,00');
+  await balance.getByLabel(/^Saldo devedor/).blur();
+  await expect(balance.getByTestId('balance-notes')).toContainText('dez vezes o principal contratado ou mais. Confira as casas.');
+  await balance.getByLabel(/^Saldo devedor/).fill('7.000.000,00');
+  await balance.getByLabel(/^Saldo devedor/).blur();
+  await expect(balance.getByTestId('balance-notes')).toBeHidden();
 
   // Com a nova com saldo e a anterior ativa, a dívida está em dobro e a tela diz; encerrada, não resta passo.
   await state({ ...funded, facilities: [facility, nova], schedules: [{ facility_id: NEW_OP, status: 'incomplete', reasons: ['future_schedule_missing'] }] });
@@ -311,6 +321,7 @@ test('crédito novo, sem contrato de origem: depois do contrato, a tela leva a d
   await page.goto(`/finance/rfq.html?id=${RFQ}`);
   const after = page.getByRole('region', { name: 'Depois do contrato' }), next = page.getByRole('region', { name: 'Próximo passo' });
   await expect(after.getByRole('button', { name: 'Registrar operação' })).toBeVisible();
+  await expect(after.getByRole('link', { name: 'Ver a dívida da empresa' })).toHaveCount(0);
   await expect(after).not.toContainText(/anterior|refinanciamento/i);
   await expect(next).toContainText('Sem ela, a dívida deste contrato não aparece na exposição, no caixa nem nos cenários.');
   await noOverflow(page);
@@ -319,6 +330,9 @@ test('crédito novo, sem contrato de origem: depois do contrato, a tela leva a d
   await page.reload();
   await expect(next).toContainText('Dívida na carteira');
   await expect(after.locator('[data-done="false"]')).toHaveCount(0);
+  // Com a dívida registrada, o efeito dela na empresa fica a um toque.
+  await expect(after.getByRole('link', { name: 'Ver a dívida da empresa' })).toHaveAttribute('href', `/finance/twin.html?entidade=${ENTITY}`);
+  await expect(after.getByRole('link', { name: 'Ver no plano de caixa' })).toHaveAttribute('href', `/finance/economic-impact.html?entidade=${ENTITY}&cenario=liquidity`);
 });
 
 test('encerrar a coleta: o que cada proposta deixou em branco é dito antes, com o pedido à instituição', async ({ page }) => {

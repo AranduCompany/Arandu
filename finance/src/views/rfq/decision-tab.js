@@ -98,7 +98,7 @@ export function decisionTab(ctx, rfq, { decision, contract, policy, approvals, m
   const useWeights = el('input', { type: 'checkbox', name: 'use_weights', checked: Boolean(weights) });
   const submit = button('Registrar decisão', { variant: 'primary', type: 'submit', iconName: 'flag' });
   form.append(el('div', { class: 'card-head' }, el('div', { class: 'card-head-text' }, [el('h3', { class: 'card-title', text: 'Registrar decisão' }),
-    el('p', { class: 'card-subtitle', text: 'A decisão é da empresa. O Arandu guarda quem decidiu, quando, a proposta e uma fotografia de todas as propostas deste momento.' })])),
+    el('p', { class: 'card-subtitle', text: 'A decisão é da empresa. O Arandu guarda quem decidiu, quando, a proposta e uma cópia de todas as propostas deste momento.' })])),
   el('div', { class: 'card-body stack' }, [conflictNode, group, choiceError, field({ label: 'Justificativa', control: rationale, optionalLabel: true }),
     weights ? el('label', { class: 'check' }, [useWeights, textSpan('Registrar os pesos aplicados na comparação como critério desta decisão')]) : null,
     el('div', { class: 'form-actions' }, submit)]));

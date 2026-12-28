@@ -107,3 +107,18 @@ for (const [label, size] of [['desktop', { width: 1280, height: 900 }], ['mobile
     await assertClean(page);
   });
 }
+
+test('cancelar a rodada: o motivo é pedido no próprio diálogo, e sem ele nada é enviado', async ({ page }) => {
+  const { log } = await setup(page);
+  await page.goto(`/finance/rfq.html?id=${RFQ}#mesa`);
+  await page.locator('#rodada-1').getByRole('button', { name: 'Cancelar rodada' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Cancelar a rodada 1?' });
+  await dialog.getByRole('button', { name: 'Cancelar rodada' }).click();
+  await expect(dialog.getByLabel('Motivo do cancelamento')).toBeFocused();
+  await expect(dialog.getByLabel('Motivo do cancelamento')).toHaveAttribute('aria-invalid', 'true');
+  expect(log.posts).toHaveLength(0);
+  await dialog.getByLabel('Motivo do cancelamento').fill('A demanda mudou.');
+  await dialog.getByRole('button', { name: 'Cancelar rodada' }).click();
+  await expect(page.getByText('Rodada cancelada.')).toBeVisible();
+  expect(log.posts[0]).toMatchObject({ action: 'cancel', round_id: ROUND, reason: 'A demanda mudou.', expected_version: 5 });
+});

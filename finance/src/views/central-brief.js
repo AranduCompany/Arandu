@@ -87,7 +87,7 @@ function commitmentsBlock(ctx, brief, entity) {
   return block('Próximos compromissos', 'agenda', [
     mutedText(lead), c.items.length ? el('ul', { class: 'agenda', role: 'list' }, c.items.slice(0, SHOWN).map(row)) : null,
     c.unscheduled ? mutedText(`${plural(c.unscheduled, 'operação está', 'operações estão')} sem cronograma e só vence${c.unscheduled === 1 ? '' : 'm'} depois dessa data. Parcela antes disso não aparece aqui.`) : null,
-    c.left.length ? mutedText(`Fora da conta: ${leftCountLine(c.left)}. O que vence delas não aparece aqui.`) : null,
+    c.left.length ? mutedText(`Fora da conta: ${leftCountLine(c.left)}. O que vence ${c.left.length === 1 && c.left[0].operations === 1 ? 'dela' : 'delas'} não aparece aqui.`) : null,
     ctx.can?.('edit_profile') && c.left.some((row) => ['stale', 'no_balance'].includes(row.kind)) ? linkButton('Atualizar saldos', ctx.href(portfolioHref(entity, 'atualizar-saldos')), { size: 'sm' }) : null
   ], linkButton(rest > 0 ? `Mais ${rest} no calendário` : 'Abrir calendário', ctx.href(`/finance/calendar.html?entidade=${encodeURIComponent(entity)}`), { size: 'sm', variant: 'ghost' }));
 }

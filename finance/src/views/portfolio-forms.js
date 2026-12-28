@@ -1,6 +1,6 @@
 // Cadastro da Carteira: operação, saldo, cronograma e garantia. Carregado só quando a pessoa vai gravar algo.
 import { el, enumLabel, formatDate, todayIso } from '../core.js';
-import { button, linkButton, field, drawer, toast, emptyState, moneyBlocked, moneyControl, mutedText, rateControl, readableError, toastError } from '../ui.js';
+import { button, linkButton, field, drawer, toast, emptyState, fieldsBlocked, moneyBlocked, moneyControl, mutedText, rateControl, readableError, toastError } from '../ui.js';
 import { FACILITY_KINDS, GUARANTEE_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { INDEXERS, AMORTIZATION, CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { entityTree } from '../../../lib/finance/entities.mjs';
@@ -8,7 +8,7 @@ import { entitiesReady, entityName } from './entities.js';
 import { SOURCES, indexerLabel, lastBalanceText } from './portfolio-shared.js';
 import { wholeMoney } from '../../../lib/finance/display-text.mjs';
 import { operationsToBalance, readBalance } from '../../../lib/finance/balance-batch.mjs';
-import { missingPayoff } from '../../../lib/finance/balance-reconciliation.mjs';
+import { REVOLVING_KINDS, missingPayoff } from '../../../lib/finance/balance-reconciliation.mjs';
 import { recordRef } from '../../../lib/finance/record-links.mjs';
 import { NEW_PROVIDER, NEW_PROVIDER_LABEL, newProviderFields } from './shared/new-provider.js';
 import { readSettlement } from './shared/settlement.js';
@@ -204,7 +204,7 @@ export function facilityForm(ctx, entities, facility = null, draft = null, { ent
   };
   const origin = acceptedNote(accepted);
   form.append(
-    ...(origin ? [origin] : []), field({ label: 'Nome', control: controls.name, required: true }), field({ label: 'Tipo', control: controls.kind }),
+    ...(origin ? [origin] : []), field({ label: 'Nome', control: controls.name, required: true }), field({ label: 'Tipo', control: controls.kind, required: true }),
     providerField, ...(isNew() ? [added.node] : []), ...(entities.rows.length ? [field({ label: 'Entidade devedora', control: controls.legal_entity_id })] : []),
     contractField, ...(covers ? [covers.node] : []),
     field({ label: 'Moeda', control: controls.currency }), field({ label: 'Limite aprovado', control: controls.approved_limit, optionalLabel: true }),
@@ -218,9 +218,8 @@ export function facilityForm(ctx, entities, facility = null, draft = null, { ent
   const read = () => Object.fromEntries(Object.entries(controls).map(([key, control]) => [key, control.value.trim()]));
   const shown = read();
   const dialog = submitDrawer({ title: facility ? 'Editar operação' : 'Registrar operação', subtitle: draft?.contract_id ? `Ligada ao contrato ${draft.name ?? ''}`.trim() + '. Confira cada valor antes de gravar.' : 'Alterações ficam no histórico da operação.', form, label: facility ? 'Salvar' : 'Registrar', onSubmit: async () => {
-    if (controls.name.value.trim().length < 2 || !controls.provider_id.value) { toast('Informe nome e instituição.', 'error'); return false; }
-    if (!controls.kind.value) { toast('Escolha o tipo da operação.', 'error'); return false; }
-    if (isNew() && added.name.value.trim().length < 2) { toast('Informe o nome da nova instituição.', 'error'); added.name.focus(); return false; }
+    if (fieldsBlocked([[controls.name, controls.name.value.trim().length < 2, 'Informe o nome da operação.'], [controls.kind, !controls.kind.value, 'Escolha o tipo da operação.'],
+      [controls.provider_id, !controls.provider_id.value, 'Escolha a instituição.'], ...(isNew() ? [[added.name, added.name.value.trim().length < 2, 'Informe o nome da nova instituição.']] : [])])) return false;
     const typed = { ...read(), provider_id: await providerId() };
     // Edição envia só o que a pessoa mudou (inclusive o que ela limpou): o servidor mantém o resto como estava.
     const body = facility ? Object.fromEntries(Object.entries(typed).filter(([key, item]) => item !== shown[key]))
@@ -265,6 +264,8 @@ export function balanceForm(ctx, facility, book = null) {
   const source = select('source', [['declared', SOURCES.declared], ['statement', SOURCES.statement], ['import', SOURCES.import]], 'declared');
   const reference = el('input', { name: 'source_reference', maxlength: '300' });
   const { ready } = book ? operationsToBalance({ facilities: [facility], balances: book.balances ?? [], due: book.due_since_balance?.filter((row) => row.facility_id === facility.id), ahead: book.debt_schedule?.items?.filter((row) => row.facility_id === facility.id), today: todayIso() }) : { ready: [] };
+  // Empréstimo com parcelas não tem limite a usar: o campo só aparece em linha rotativa ou quando a operação já o registra.
+  const hasLimit = !ready[0] || ready[0].uses_limit || REVOLVING_KINDS.includes(facility.kind) || !facility.kind;
   const known = ready[0] ?? null, notes = el('ul', { class: 'plain-list small span-2', 'aria-live': 'polite', 'data-testid': 'balance-notes', hidden: true });
   const review = () => {
     const read = known && asOf.value ? readBalance(known, { outstanding: outstanding.value, used: used.value }, asOf.value, todayIso()) : null;
@@ -274,13 +275,13 @@ export function balanceForm(ctx, facility, book = null) {
   for (const control of [asOf, outstanding, used]) control.addEventListener('change', review);
   const form = el('form', { class: 'field-grid', id: 'balance-form', novalidate: true }, [
     known ? el('p', { class: 'small span-2', text: lastBalanceText(known) }) : null,
-    field({ label: 'Data de referência', control: asOf, required: true }), field({ label: 'Saldo devedor', control: outstanding, optionalLabel: true }),
-    field({ label: 'Uso do limite', control: used, optionalLabel: true }), field({ label: 'Origem', control: source }), field({ label: 'Referência', control: reference, optionalLabel: true }),
-    notes, el('p', { class: 'muted small span-2', text: 'Cada fotografia é guardada com data e origem; fotografias anteriores não são alteradas.' })].filter(Boolean));
-  return submitDrawer({ title: `Saldo de ${facility.name}`, form, label: 'Registrar fotografia', onSubmit: async () => {
-    if (!outstanding.value && !used.value) { toast('Informe saldo devedor ou uso do limite.', 'error'); return false; }
+    field({ label: 'Data de referência', control: asOf, required: true }), field({ label: 'Saldo devedor', control: outstanding, required: !hasLimit, optionalLabel: hasLimit }),
+    hasLimit ? field({ label: 'Uso do limite', control: used, optionalLabel: true }) : null, field({ label: 'Origem', control: source }), field({ label: 'Referência', control: reference, optionalLabel: true }),
+    notes, el('p', { class: 'muted small span-2', text: 'Cada saldo fica guardado com a data e a origem. Os anteriores não são alterados.' })].filter(Boolean));
+  return submitDrawer({ title: `Saldo de ${facility.name}`, form, label: 'Registrar saldo', onSubmit: async () => {
+    if (fieldsBlocked([[asOf, !asOf.value, 'Informe a data do saldo.'], [outstanding, !outstanding.value && !used.value, hasLimit ? 'Informe o saldo devedor ou o uso do limite.' : 'Informe o saldo devedor.']])) return false;
     await ctx.send('facility-balances', { facility_id: facility.id, as_of: asOf.value, outstanding_amount: outstanding.value || null, used_limit_amount: used.value || null, source: source.value, source_reference: reference.value || null });
-    saved(ctx, 'Fotografia de saldo registrada.', facility.id);
+    saved(ctx, 'Saldo registrado.', facility.id);
     ctx.reload();
     return true;
   } });
@@ -303,8 +304,8 @@ export function settleForm(ctx, { facility, last = null, leftover = null }, { fo
     el('p', { class: 'muted small span-2', text: 'Registra saldo zero nesta data e tira a operação das ativas: ela sai do saldo, do calendário e dos cenários. O histórico fica. O pagamento da quitação é lançado no passo seguinte.' })]);
   let zeroed = null;
   return submitDrawer({ title: `Encerrar ${facility.name}`, form, label: 'Encerrar operação', onSubmit: async () => {
-    if (!on.value || on.value > todayIso() || (on.min && on.value < on.min)) { toast('Informe a data da quitação, até hoje e não antes do último saldo.', 'error'); return false; }
-    if (reference.value.trim().length < 3) { toast('Informe a referência da quitação.', 'error'); return false; }
+    if (fieldsBlocked([[on, !on.value || on.value > todayIso() || (on.min && on.value < on.min), 'Informe a data da quitação, até hoje e não antes do último saldo.'],
+      [reference, reference.value.trim().length < 3, 'Informe a referência da quitação.']])) return false;
     // São dois registros. Se o segundo falhar, tentar de novo não repete a fotografia.
     if (zeroed !== on.value) {
       await ctx.send('facility-balances', { facility_id: facility.id, as_of: on.value, outstanding_amount: 0, used_limit_amount: facility.approved_limit === null || facility.approved_limit === undefined ? null : 0, source: source.value, source_reference: reference.value.trim() });
@@ -387,7 +388,7 @@ export function guaranteeForm(ctx, entities, guarantee = null, result = null, { 
     field({ label: 'Contrato', control: controls.contract_id, hint: 'Sem operação indicada, a garantia vale para as operações deste contrato.' }), field({ label: 'Instituição', control: controls.provider_id, optionalLabel: true }),
     field({ label: 'Início', control: controls.starts_on, optionalLabel: true }), field({ label: 'Fim', control: controls.ends_on, optionalLabel: true }), field({ label: 'Estado', control: controls.status }), field({ label: 'Origem do dado', control: controls.source })].filter(Boolean));
   return submitDrawer({ title: guarantee ? 'Editar garantia' : 'Registrar garantia', form, label: 'Salvar', onSubmit: async () => {
-    if (controls.description.value.trim().length < 3) { toast('Descreva a garantia.', 'error'); return false; }
+    if (fieldsBlocked([[controls.description, controls.description.value.trim().length < 3, 'Descreva a garantia.']])) return false;
     const body = Object.fromEntries(Object.entries(controls).map(([key, control]) => [key, control.value.trim?.() ?? control.value]));
     for (const key of Object.keys(body)) if (body[key] === '') delete body[key];
     await ctx.send('guarantees', { organization_id: ctx.organization.id, ...(guarantee ? { guarantee_id: guarantee.id } : {}), ...body });

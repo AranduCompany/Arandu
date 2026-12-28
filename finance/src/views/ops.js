@@ -3,7 +3,7 @@
 // valores, termos, títulos, e-mails, payloads nem documentos.
 
 import { el, icon, formatDateTime, timeAgo, textSpan } from '../core.js';
-import { card, tag, button, emptyState, errorState, field, toast, onSubmit } from '../ui.js';
+import { card, tag, button, emptyState, errorState, field, fieldsBlocked, onSubmit } from '../ui.js';
 
 const STATUS_TONE = { running: 'warning', succeeded: 'success', failed: 'danger', delivered: 'success', pending: 'neutral', processing: 'neutral', retry: 'warning', dead: 'danger' };
 const OUTBOX_LABEL = { delivered: 'Entregues', pending: 'Pendentes', processing: 'Em envio', retry: 'Nova tentativa', dead: 'Falhas definitivas' };
@@ -120,7 +120,7 @@ export async function opsConsole(ctx) {
     event.preventDefault();
     const value = lookup.value.trim();
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
-    if (!/^[A-Za-z0-9-]{1,80}$/.test(value)) { toast('Informe um request ID ou um identificador de entidade válido.', 'error'); return; }
+    if (fieldsBlocked([[lookup, !/^[A-Za-z0-9-]{1,80}$/.test(value), 'Informe um request ID ou um identificador de entidade válido.']])) return;
     try {
       const { trace } = await ctx.api(`ops/trace?${uuid ? 'entity_id' : 'request_id'}=${encodeURIComponent(value)}`);
       output.replaceChildren(

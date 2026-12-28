@@ -7,7 +7,7 @@ import { graphContextCard } from './graph-context.js';
 // declarou ou anexou.
 
 import { el, icon, money, formatDate, formatDateTime, timeAgo, textSpan, textStrong, plural } from '../core.js';
-import { card, tag, button, linkButton, emptyState, errorState, toast, drawer, field, progress, onSubmit, mutedText, toastError } from '../ui.js';
+import { card, tag, button, linkButton, emptyState, errorState, toast, drawer, field, fieldsBlocked, progress, onSubmit, mutedText, toastError } from '../ui.js';
 import { buildPassport, SOURCE_LABELS, WRITABLE_SOURCES, FRESHNESS, MIN_REVIEW_DAYS, MAX_REVIEW_DAYS, catalogField, fieldLabel } from '../../../lib/finance/passport.mjs';
 import { loadEntities } from './entities.js';
 import { lazyDocuments } from './shared/documents.js';
@@ -298,8 +298,8 @@ function customForm(ctx) {
     event.preventDefault();
     if (!form.reportValidity()) return;
     const key = label.value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^[^a-z]+/, '').slice(0, 48);
-    if (key.length < 2) { toast('Dê um nome com letras ao campo.', 'error'); return; }
-    if (catalogField(key)) { toast(`${fieldLabel(key)} já existe no catálogo: preencha pelo campo correspondente.`, 'error'); return; }
+    const known = key.length >= 2 && catalogField(key);
+    if (fieldsBlocked([[label, key.length < 2 || known, known ? `${fieldLabel(key)} já existe no catálogo: preencha pelo campo correspondente.` : 'Dê um nome com letras ao campo.']])) return;
     try {
       await ctx.send('profile', { organization_id: ctx.organization.id, legal_entity_id: ctx.passportEntityId || null, field_key: key, field_value: value.value, source: source.value });
       toast('Campo salvo.');

@@ -192,7 +192,7 @@ test('resolver sem sair da tela: o saldo registrado relê a conferência e destr
   await line.getByRole('button', { name: 'Registrar saldo: Linha sem saldo, saldo' }).click();
   const dialog = page.locator('dialog.drawer');
   await dialog.getByLabel('Saldo devedor').fill('1000');
-  await dialog.getByRole('button', { name: 'Registrar fotografia' }).click();
+  await dialog.getByRole('button', { name: 'Registrar saldo' }).click();
   await expect(page.getByTestId('quality-summary')).toContainText('2 de 3');
   await expect(row(page, 'Linha sem saldo')).toContainText('Em dia');
   expect(calls.find((c) => c.path === 'facility-balances').body).toMatchObject({ facility_id: LINHA, outstanding_amount: '1000' });
@@ -208,7 +208,7 @@ test('corrigir um dado mostra o que ele destravou desde a primeira conferência;
   await page.getByRole('button', { name: 'Registrar saldo: Linha sem saldo, saldo' }).click();
   const dialog = page.locator('dialog.drawer');
   await dialog.getByLabel('Saldo devedor').fill('1000');
-  await dialog.getByRole('button', { name: 'Registrar fotografia' }).click();
+  await dialog.getByRole('button', { name: 'Registrar saldo' }).click();
   await expect(change).toContainText('Operações com tudo registrado: de 1 para 2, em 3.');
   await expect(change).toContainText(/Saldo em BRL nessas operações: de R\$\s1\.000,00 para R\$\s2\.000,00\./);
   await expect(change).toContainText('Saldo em dia. Passa a contar na dívida total e na concentração.');
