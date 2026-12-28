@@ -193,6 +193,11 @@ test('operações que terminam em 90 dias vêm com a solicitação aberta a part
   h.state.rfqs[0].status = 'decided';
   h.state.decisions = [{ id: 'd1', rfq_id: rfq, proposal_id: P1, external_proposal_id: null, decided_at: `${h.TODAY}T12:00:00Z` }];
   assert.deepEqual((await offers()).choice, { provider: provider.name, available_on: late, late: true });
+  // A validade vem da versão atual: a da anterior não conta, e a que não foi informada não é dada como vencida.
+  h.state.proposalVersions = [{ proposal_id: P1, version: 1, contracting_days: '5', valid_until: '2099-01-01' }, { proposal_id: P1, version: 2, contracting_days: '5', valid_until: '2020-01-02' }];
+  h.state.rfqs[0].status = 'comparing';
+  assert.deepEqual([(await offers()).expired, (await offers()).standing], [1, 1]);
+  assert.ok(['fin_proposal_versions?', 'fin_external_proposal_current?'].every((table) => /valid_until:terms->>valid_until/.test(decodeURIComponent(h.state.sent.findLast((e) => e.url.includes(table)).url))));
   // A proposta que não pôde ser lida é dita; o resto da leitura continua.
   h.state.failTable = 'fin_proposals?select=';
   assert.equal(await offers(), null);

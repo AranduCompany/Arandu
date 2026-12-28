@@ -59,6 +59,16 @@ test('índice de hoje e de cada proposta, na ordem do registro, com os juros do 
   assert.deepEqual([result.coverage, result.methodology, state.writes], ['calculated', 'coverage-proposals-v1', 0]);
 });
 
+test('proposta com a validade vencida continua na conta, e a leitura diz para confirmar', async () => {
+  setup();
+  const before = await run(CASE);
+  state.proposalVersions.forEach((row) => { row.terms.valid_until = '2020-01-31'; });
+  const after = await run(CASE);
+  assert.deepEqual(after.data.proposals, before.data.proposals);
+  assert.equal(Object.hasOwn(before.data, 'expired'), false);
+  assert.match(cells(after), /Propostas com a validade vencida: Banco Sintético Alfa \(Capital de giro 2027\), em 31\/01\/2020; Banco Sintético Beta \(Capital de giro 2027\), em 31\/01\/2020\. Confirme com as instituições/);
+});
+
 test('CDI é premissa da pessoa: sem ele a proposta em CDI fica sem conta e as outras continuam', async () => {
   setup();
   state.proposalVersions[1].terms = offer({ index: 'cdi', index_spread: 3, interest_rate_month: undefined });

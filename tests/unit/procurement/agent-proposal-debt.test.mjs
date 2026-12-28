@@ -53,6 +53,21 @@ test('dívida por instituição: antes e depois na ordem do registro, sem recome
   assert.equal(state.writes, 0);
 });
 
+test('validade vencida é dita na lista e na comparação, com a instituição e a data; sem nenhuma vencida nada muda', async () => {
+  setup();
+  const listed = async () => economicAgentTools({ token: 'user-jwt', organizationId: ORG, entityId: ENT, entityLabel: 'Empresa Sintética', asOf: TODAY, declared: declaredContext(), userTexts: [''] }).list_credit_proposals.execute({});
+  const before = await run({}), plainList = await listed();
+  assert.equal(before.blocks.length, 2);
+  assert.deepEqual([Object.hasOwn(before.data, 'expired'), Object.hasOwn(plainList.data, 'expired')], [false, false]);
+  const past = new Date(Date.parse(`${TODAY}T00:00:00Z`) - 3 * 86400000).toISOString().slice(0, 10), said = `Proposta com a validade vencida: Banco Sintético Alfa (Capital de giro 2027), em ${past.split('-').reverse().join('/')}. Confirme com a instituição se as condições continuam valendo.`;
+  state.proposalVersions[0].terms = offer({ valid_until: past });
+  state.proposalVersions[1].terms = offer({ offered_amount: 2000000, valid_until: TODAY });
+  const after = await run({}), list = await listed();
+  assert.deepEqual([after.data.expired, list.data.expired].map((text) => text.replace(/\u00a0/g, ' ')), [said, said], 'a que vale até hoje não entra');
+  assert.ok(cells(after).includes(said) && cells(list).includes(said));
+  assert.deepEqual(after.data.proposals, before.data.proposals, 'a conta não muda nem a proposta some');
+});
+
 test('covenant com os valores da pessoa: índice de hoje e de cada proposta, com queda e quitação', async () => {
   setup();
   const plainCase = (await run(CASE)).data.covenant;

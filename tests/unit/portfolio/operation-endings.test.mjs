@@ -127,6 +127,32 @@ test('propostas recebidas contra o vencimento: só o prazo que a instituição i
   assert.deepEqual([said(recorded), ...state(recorded)], ['Nenhuma proposta recebida. Uma proposta registrada pela empresa ainda não entrou na comparação.', null, true]);
 });
 
+// ARA-51: "2 propostas recebidas" com a validade vencida aparecia como substituição em andamento.
+test('proposta com a validade vencida não garante a troca: é dita e, sem outra de pé, a linha pede atenção', () => {
+  const origins = [{ contract_id: 'c1', rfq_id: 'r1' }], offer = (provider, contracting_days, valid_until) => ({ provider, contracting_days, valid_until });
+  const at = (offers, { status = 'comparing', response_deadline = null } = {}) => read({ origins, requests: [{ id: 'r1', title: 'Giro', status, created_at: '2026-12-20', response_deadline }], offers: new Map([['r1', { received: [], reviewing: 0, choice: null, ...offers }]]) })[0];
+  const said = (row) => replacementText(row).replace(/^.*?(está em avaliação|está em coleta de propostas|já tem a escolha registrada)\. ?/, ''), state = (row) => [endingBlock(row)?.label ?? null, endingUnderway(row)];
+  const all = at({ received: [offer('Meridian', '5', '2026-12-20'), offer('Orbe', null, '2026-12-25')] });
+  assert.deepEqual([said(all), ...state(all)], ['2 propostas recebidas; 1 sem prazo para contratar informado. A validade das 2 propostas venceu: confirme com as instituições se as condições continuam valendo.', 'Validade das propostas venceu', false]);
+  assert.equal(replacementLabel(all), 'Solicitação em avaliação; a validade das propostas venceu');
+  const one = at({ received: [offer('Meridian', '5', '2026-12-20')] });
+  assert.deepEqual([said(one), ...state(one)], ['Uma proposta recebida. A validade da proposta recebida venceu: confirme com a instituição se as condições continuam valendo.', 'Validade da proposta venceu', false]);
+  // Uma de pé basta: o fato é dito e a substituição segue em andamento. No último dia ainda vale; sem data informada, não conta contra.
+  for (const standing of [offer('Orbe', '5', '2026-12-27'), offer('Orbe', '5', null)]) {
+    const some = at({ received: [offer('Meridian', '5', '2026-12-20'), standing] });
+    assert.deepEqual([said(some), ...state(some)], ['2 propostas recebidas. A validade de 1 das 2 propostas venceu: confirme com a instituição se as condições continuam valendo.', null, true]);
+  }
+  // Uma venceu e a outra não cabe no prazo: nenhuma serve como está.
+  assert.deepEqual(state(at({ received: [offer('Meridian', '5', '2026-12-20'), offer('Orbe', '45', '2027-01-30')] })), ['Nenhuma proposta válida cabe no prazo', false]);
+  // Nenhuma cabe no prazo: esse continua sendo o motivo, mesmo com validade vencida.
+  assert.deepEqual(state(at({ received: [offer('Meridian', '45', '2026-12-20')] })), ['Nenhuma proposta fica pronta antes do vencimento', false]);
+  // Com o prazo de resposta aberto, a instituição ainda pode mandar outra versão.
+  assert.deepEqual(state(at({ received: [offer('Meridian', '5', '2026-12-20')] }, { status: 'collecting', response_deadline: '2027-01-05' })), [null, true]);
+  const chosen = (valid_until) => at({ choice: { ...offer('Meridian', '5', valid_until), decided_on: '2026-12-22' } }, { status: 'decided' });
+  assert.match(replacementText(chosen('2026-12-24')), /ficaria pronta em 27\/12\/2026, até o vencimento\. A validade dela venceu em 24\/12\/2026: confirme com a instituição se as condições continuam valendo antes de assinar\.$/);
+  assert.deepEqual([...state(chosen('2026-12-24')), ...state(chosen('2026-12-31'))], ['Validade da escolhida venceu', false, null, true]);
+});
+
 test('escolha registrada: o prazo conta do dia dela; leitura que falhou não vira "nenhuma recebida"', () => {
   const origins = [{ contract_id: 'c1', rfq_id: 'r1' }], requests = [{ id: 'r1', title: 'Giro', status: 'decided', created_at: '2026-12-01', response_deadline: null }];
   const at = (contracting_days, decided_on = '2026-12-22') => read({ origins, requests, offers: new Map([['r1', { received: [{ provider: 'Meridian', contracting_days }], reviewing: 0, choice: { provider: 'Meridian', contracting_days, decided_on } }]]) })[0];

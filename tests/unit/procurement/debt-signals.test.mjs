@@ -27,6 +27,12 @@ test('processo que não termina a tempo é dito mesmo em andamento; sem contrato
     ['Substituição ainda em rascunho: Operação C', '/finance/rfq.html?id=r1']]);
 });
 
+test('proposta com a validade vencida, sem outra de pé, aparece no Painel com o caminho para a comparação', () => {
+  const at = (standing) => read({ endings: [ending('A', 19, request('comparing', { offers: { received: 2, reviewing: 0, late: [], unknown: 0, choice: null, expired: 2 - standing, standing } }))] }).items;
+  assert.deepEqual(at(0).map((i) => [i.title, i.cta, i.href]), [['Validade das propostas venceu: Operação A', 'Ver propostas', '/finance/rfq.html?id=r1#comparacao']]);
+  assert.deepEqual(at(1), [], 'com uma de pé, o processo já tem a própria linha');
+});
+
 test('cada papel recebe só o passo que pode dar', () => {
   const debt = { endings: [ending('A', 19), ending('B', 25, { state: 'no_contract' })], leftovers: [{ facility_id: 'L', operation: 'Antiga', legal_entity_id: null, contract_id: 'c-L', reason: 'matured', since: '2026-12-15', maturity_on: '2026-12-15', currency: 'BRL', outstanding: null, balance_state: 'missing' }],
     missing: [{ facility_id: 'M', operation: 'M', legal_entity_id: ENT, count: 2, since: '2026-11-15' }], review: [{ facility_id: 'M', operation: 'M', legal_entity_id: ENT, count: 1 }, { facility_id: 'N', operation: 'N', legal_entity_id: null, count: 2 }] };

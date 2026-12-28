@@ -195,7 +195,7 @@ test('solicitação em que a vez é da empresa entra na fila com o passo dela; a
   assert.equal(late.what, '2 de 2 responderam. Falta encerrar a coleta e avaliar.');
   assert.deepEqual([late.when, late.figures[0].amount, late.figures[0].nature], [{ at: '2026-12-20', label: 'Prazo venceu em' }, '5000000', 'request']);
   // Validade vencida aparece antes de a coleta ser encerrada: depois, a instituição não envia outra versão.
-  assert.match(only({ rfqs: [open({ proposals: [offer(1, '2026-12-22'), offer(2)] })] }).what, /A validade de 1 das 2 propostas venceu: confirme com as instituições/);
+  assert.match(only({ rfqs: [open({ proposals: [offer(1, '2026-12-22'), offer(2)] })] }).what, /A validade de 1 das 2 propostas venceu: confirme com a instituição/);
   const answered = only({ rfqs: [open({ response_deadline: '2026-12-30' })] });
   assert.deepEqual([answered.rank, answered.status.label, answered.when.label], ['due', 'Todas responderam', 'Respostas até']);
   assert.equal(only({ rfqs: [open({ response_deadline: '2026-12-30', invites: [invites[0], { provider_id: id(72), status: 'declined' }], proposals: [offer(1)] })] }).status.label, 'Ninguém mais a esperar');
