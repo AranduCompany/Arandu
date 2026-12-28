@@ -306,7 +306,11 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
   }
 
   /** O que falta, com o caminho quando se resolve no cadastro. */
-  const missingLine = (s, line, record) => el('li', {}, [textSpan(line), record ? el('span', {}, [textSpan('. '), el('a', { href: ctx.href(`/finance/data-quality.html?entidade=${encodeURIComponent(s.entity)}`), text: line.startsWith('corrigir') ? 'Conferir os dados' : 'Completar o registro' })]) : null].filter(Boolean));
+  const missingLine = (s, line, record) => {
+    // Saldo antigo se resolve para todas as operações na mesma tela; o resto, operação por operação.
+    const together = line.startsWith('atualizar o saldo') && ctx.can?.('edit_profile');
+    return el('li', {}, [textSpan(line), record ? el('span', {}, [textSpan('. '), el('a', { href: ctx.href(together ? portfolioHref(s.entity, 'atualizar-saldos') : `/finance/data-quality.html?entidade=${encodeURIComponent(s.entity)}`), text: together ? 'Atualizar saldos' : /^(corrigir|atualizar)/.test(line) ? 'Conferir os dados' : 'Completar o registro' })]) : null].filter(Boolean));
+  };
 
   // Sem mês nenhum: ou nada vence mesmo, ou há dívida que o registro não deixa calcular. As duas coisas nunca saem com a mesma frase.
   function emptyPlan(plan, s) {
@@ -329,7 +333,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
     const first = displayPeriod(plan.months[0].month), last = displayPeriod(plan.months.at(-1).month);
     const { coverage } = plan;
     // Primeiro o que a pessoa escreve aqui; o que depende do cadastro leva à tela que resolve.
-    const lines = [...new Set(plan.missing.flatMap((reason) => missingTasks(reason, coverage)))].map((line) => [line, /^(cronograma|condições|corrigir o registro|completar o (c|registro)|registrar a taxa)/.test(line)]).sort((a, b) => a[1] - b[1]);
+    const lines = [...new Set(plan.missing.flatMap((reason) => missingTasks(reason, coverage)))].map((line) => [line, /^(cronograma|condições|corrigir o registro|atualizar o saldo|completar o (c|registro)|registrar a taxa)/.test(line)]).sort((a, b) => a[1] - b[1]);
     const offered = Boolean(plan.funding?.proposals.some((row) => row.outcome));
     const missing = lines.length ? el('div', { class: 'liq-missing', role: 'note' }, [el('strong', { text: `Para ver o saldo de caixa${offered ? ' sem proposta' : ''}, falta:` }),
       el('ul', {}, lines.map(([line, record]) => missingLine(s, line, record)))]) : null;

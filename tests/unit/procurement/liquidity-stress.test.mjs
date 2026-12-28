@@ -156,6 +156,11 @@ test('plano bloqueado: cronograma que não fecha com o saldo pede correção, n�
   assert.ok(absent.missing.flatMap((reason) => missingTasks(reason, absent.coverage)).includes(`cronograma ou condições de ${PRE}`));
   const { not_covered_detail: _d, ...older } = data.coverage, stored = liquidityPlan({ ...data, coverage: older });
   assert.ok(stored.missing.flatMap((reason) => missingTasks(reason, stored.coverage)).includes(`cronograma ou condições de ${PRE}`));
+  // Saldo anterior a uma parcela vencida: a tarefa é uma só para todas, e não é corrigir cadastro.
+  const row = (operation, reason_text) => ({ facility_id: operation, operation, reason_text }), since = 'há parcelas vencidas depois do último saldo: atualize o saldo';
+  const rows = [row('Giro A', since), row('Frota', null), row('Giro B', since), row('Dólar', 'as parcelas declaradas somam mais que o saldo')];
+  assert.deepEqual(missingTasks('4 operação(ões) sem cronograma nem cálculo de serviço', { not_covered: rows.map((r) => r.operation), not_covered_detail: rows }),
+    ['atualizar o saldo de Giro A, Giro B: há parcelas vencidas depois do último saldo', 'cronograma ou condições de Frota', 'corrigir o registro de Dólar: as parcelas declaradas somam mais que o saldo']);
 });
 
 test('plano de caixa: dívida no nível do grupo é dita, não entra na conta, e a leitura que falha não vira ausência', async () => {

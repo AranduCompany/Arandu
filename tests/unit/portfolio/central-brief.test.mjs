@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cdiRows, CHANGE_NATURE, changesSince, debtSnapshot, recentChanges, upcomingCommitments } from '../../../lib/finance/central-brief.mjs';
+import { LADDER_REASON, leftCountLine } from '../../../lib/finance/maturity-only.mjs';
 
 const ENTRY = (due_on, amount, operation = 'Capital de giro', basis = 'schedule') => ({ facility_id: 'f1', operation, entity: 'Empresa', due_on, amount, basis });
 const bucket = (key, amount, entries, entries_total = entries.length) => ({ key, amount, entries, entries_total });
@@ -37,7 +38,18 @@ test('compromissos: principal até 90 dias somado em centavos por moeda, com cov
     ['2027-02-15', 'principal', 'Capital de giro'], ['2027-02-15', 'maturity', 'Dólar']
   ]);
   assert.deepEqual(c.totals, [{ currency: 'BRL', amount: '0.30', any: true }, { currency: 'USD', amount: '500000.00', any: true }]);
-  assert.equal(c.outside, 1, 'a operação sem saldo fica fora da conta e é contada como fora');
+  assert.deepEqual(c.left, [{ kind: 'no_balance', operations: 1 }], 'a operação sem saldo fica fora da conta e é contada como fora');
+});
+
+test('compromissos: o que ficou fora da conta sai por motivo, e a operação que já venceu também conta', () => {
+  const left = (id, reason, amount = '100.00') => ({ facility_id: id, reason: LADDER_REASON[reason], amount });
+  const base = structure();
+  base.structure.by_currency[0].ladder.unallocated = [left('f6', 'payments_since_balance_unknown'), left('f7', 'payments_since_balance_unknown'), left('f8', 'maturity_past'), left('f1', 'schedule_remainder')];
+  const c = upcomingCommitments(base, '2026-12-23');
+  assert.deepEqual(c.left, [{ kind: 'overdue', operations: 1 }, { kind: 'stale', operations: 2 }, { kind: 'remainder', operations: 1 }, { kind: 'no_balance', operations: 1 }]);
+  assert.equal(leftCountLine(c.left), '1 operação com vencimento já passado, 2 com o saldo a atualizar, 1 com parte do saldo sem parcela e 1 sem saldo registrado');
+  assert.equal(leftCountLine(c.left.slice(1, 2), 1), '1 operação sem cronograma e 2 com o saldo a atualizar');
+  assert.equal(leftCountLine([]), '');
 });
 
 test('compromissos: leitura que falhou ou cronograma não lido não vira zero', () => {
@@ -107,7 +119,7 @@ test('operação sem cronograma que vence depois da janela é contada: a parcela
     { facility_id: 'f5', schedule_state: 'missing', outstanding: '10.00', maturity_on: '2027-02-15', maturity_only: true });
   const c = upcomingCommitments(base, '2026-12-23');
   assert.equal(c.unscheduled, 1);
-  assert.equal(c.outside, 1, 'quem só tem vencimento final continua dentro da conta');
+  assert.deepEqual(c.left, [{ kind: 'no_balance', operations: 1 }], 'quem só tem vencimento final continua dentro da conta');
   assert.equal(upcomingCommitments(null, '2026-12-23').unscheduled, 0);
 });
 

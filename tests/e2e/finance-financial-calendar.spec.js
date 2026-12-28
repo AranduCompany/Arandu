@@ -17,7 +17,7 @@ const sources = {
   tasks: Array.from({ length: 4 }, (_, i) => ({ id: id(60 + i), title: `Conferir extrato ${i + 1}`, due_on: `2027-01-1${i}`, legal_entity_id: FILIAL }))
 };
 
-async function setup(page, { fail = false, missing = null, operations = [], role = 'finance_manager', above = null, contracts = sources.contracts } = {}) {
+async function setup(page, { fail = false, missing = null, operations = [], role = 'finance_manager', above = null, contracts = sources.contracts, over = {} } = {}) {
   const calls = [], state = { fail };
   await page.route('**/api/finance/**', async (route) => {
     const url = new URL(route.request().url()), path = url.pathname.replace('/api/finance/', ''), q = url.searchParams;
@@ -29,7 +29,7 @@ async function setup(page, { fail = false, missing = null, operations = [], role
     if (path === 'economic-twin/calendar') {
       calls.push(q.toString());
       if (state.fail) return json({ error: 'Fonte indisponível' }, 502);
-      return json({ scope: 'group', ...buildFinancialCalendar({ asOf: '2026-12-23', months: Number(q.get('months')), structure: { ...structure, group_level: q.get('legal_entity_id') ? above : null, operations: [...structure.operations, ...operations] }, entityNames: names, sources: { ...sources, contracts, ...(missing ? { [missing]: null } : {}) } }) });
+      return json({ scope: 'group', ...buildFinancialCalendar({ asOf: '2026-12-23', months: Number(q.get('months')), structure: { ...structure, group_level: q.get('legal_entity_id') ? above : null, operations: [...structure.operations, ...operations], ...over }, entityNames: names, sources: { ...sources, contracts, ...(missing ? { [missing]: null } : {}) } }) });
     }
     return json({ rows: [] });
   });
@@ -119,7 +119,7 @@ test('operação sem cronograma que vence depois do período: o total sai como p
   const fleet = { facility_id: id(15), operation: 'Financiamento de frota', currency: 'BRL', outstanding: '980000.00', maturity_on: '2029-09-15', maturity_only: true };
   await setup(page, { operations: [fleet] });
   await page.goto('/finance/calendar.html');
-  await expect(page.getByText('Total parcial: 1 operação sem cronograma.')).toBeVisible();
+  await expect(page.getByText('Total parcial: 1 operação sem cronograma e 1 sem saldo registrado.')).toBeVisible();
   const block = page.locator('.rail-block', { has: page.getByRole('heading', { name: 'Sem cronograma' }) });
   await expect(block).toContainText('Parcela que vença antes dele não está no calendário.');
   await expect(block).toContainText(/Financiamento de frota\s*R\$\s980\.000,00, vence em 15 de set de 2029/);
@@ -150,7 +150,16 @@ test('quem só lê vê o aviso sem a ação; sem operação nessa situação o a
   await page.goto('/finance/calendar.html?periodo=6');
   await expect(groupOf(page, 'janeiro de 2027')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Sem cronograma' })).toHaveCount(0);
-  await expect(page.getByText('Total parcial')).toHaveCount(0);
+  await expect(page.getByText('Total parcial: 1 operação sem saldo registrado.')).toBeVisible();
+});
+
+test('saldo anterior a parcelas vencidas: sem data nenhuma, a tela não diz que nada vence e leva aos saldos', async ({ page }) => {
+  const left = ['Giro Alfa', 'Giro Beta'].map((operation, i) => ({ facility_id: id(17 + i), operation, amount: '100000.00', reason: 'há parcelas vencidas depois do último saldo: atualize o saldo' }));
+  await setup(page, { over: { operations: [], by_currency: [{ currency: 'BRL', ladder: { buckets: [], unallocated: left } }] } });
+  await page.goto('/finance/calendar.html');
+  await expect(page.getByText('Não dá para dizer quanto vence no período: 2 operações com o saldo a atualizar.')).toBeVisible();
+  await expect(page.getByText('Nenhum principal registrado no período.')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Atualizar saldos' })).toHaveAttribute('href', /acao=atualizar-saldos/);
 });
 
 test('empresa: prazo e dívida do grupo não somem; o prazo vem marcado e a dívida fica fora dos totais', async ({ page }) => {

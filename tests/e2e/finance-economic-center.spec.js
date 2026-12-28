@@ -1143,6 +1143,29 @@ const debtStructure=(over={})=>({structure:{status:'available',ladder_status:'av
   covenants:{status:'available',counts:{not_measured:0},items:[{title:'Dívida líquida sobre EBITDA',contract_id:null,next:{due_on:'2027-01-31',state:'Aguardando dados'},attention:'ok',last_measurement:null}]},
   costs:{status:'available',window:null,by_currency:[]}});
 
+test('Central: saldo anterior a parcelas vencidas não vira "nenhum a vencer", e a fila pede os saldos uma vez só',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-12-20T15:00:00Z'));
+  const OTHER='00000000-0000-4000-8000-0000000000f8',reason='há parcelas vencidas depois do último saldo: atualize o saldo';
+  const op=(facility_id,operation,balance_as_of)=>({facility_id,operation,legal_entity_id:ENT,entity:'Entidade Teste 1',institution:'Banco Alfa',contract_id:null,currency:'BRL',indexer:'cdi',indexer_label:'CDI',outstanding:'1000000.00',balance_state:'known',balance_as_of,maturity_on:'2028-10-15',schedule_state:'inconsistent',schedule_reasons:['payments_since_balance_unknown'],next_due_on:null});
+  const rows=[op(OPERATION,'Capital de giro Alfa','2026-11-02'),op(OTHER,'Linha Beta','2026-10-15')];
+  const structure=debtStructure({operations_total:2,operations:rows,
+    coverage:[{id:'schedule',label:'Cronograma de principal coerente com o saldo',covered:0,total:2,missing_total:2,missing:rows.map(row=>({facility_id:row.facility_id,operation:row.operation,reason,fix:'balance'}))}],
+    by_currency:[{currency:'BRL',operations:2,operations_without_balance:0,outstanding:'2000000.00',dimensions:{indexer:[],institution:[]},ladder:{buckets:[{key:'d30',amount:'0.00',entries_total:0,entries:[]},{key:'d90',amount:'0.00',entries_total:0,entries:[]}],unallocated:rows.map(row=>({facility_id:row.facility_id,operation:row.operation,amount:'1000000.00',reason})),unallocated_total:'2000000.00'}}]});
+  await setup(page,{structure:{...structure,covenants:{status:'available',counts:{not_measured:0},items:[]}}});
+  await open(page);
+  const principal=page.getByTestId('brief-principal');
+  await expect(principal).toContainText('Não dá para dizer');await expect(principal).toContainText('2 operações com o saldo a atualizar');await expect(principal).not.toContainText('Nenhum declarado');
+  const agenda=page.getByTestId('rail-agenda'),batch=`/finance/portfolio.html?acao=atualizar-saldos&entidade=${ENT}`;
+  await expect(agenda).toContainText('Fora da conta: 2 operações com o saldo a atualizar.');
+  await expect(agenda.getByRole('link',{name:'Atualizar saldos'})).toHaveAttribute('href',batch);
+  const row=page.getByTestId('center-item').filter({hasText:'Saldos a atualizar'});
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('Há parcelas vencidas depois do último saldo de Capital de giro Alfa e Linha Beta.');
+  await expect(row).toContainText('O mais antigo é de 15 de out de 2026');
+  await expect(row.getByRole('link',{name:/^Atualizar saldos/})).toHaveAttribute('href',batch);
+  await expect(page.getByTestId('center-item').filter({hasText:'Falta 1 dado'})).toHaveCount(0);
+});
+
 test('Central: situação no topo leva à evidência e filtra a fila; compromissos abrem a operação ao lado, sem sair da tela',async({page})=>{
   // Os compromissos do registro têm data fixa: o dia da leitura também precisa ter.
   const now=new Date('2026-12-20T15:00:00Z');
@@ -1154,7 +1177,7 @@ test('Central: situação no topo leva à evidência e filtra a fila; compromiss
   await expect(debt).toContainText('R$ 9.000.000,00');await expect(debt).toContainText('US$ 500.000,00');await expect(debt).toContainText('Saldo em 2 de 3 operações');
   await expect(debt).toHaveAttribute('href',new RegExp(`twin\\.html\\?entidade=${ENT}#estrutura$`));
   await expect(page.getByTestId('brief-principal')).toContainText('R$ 1.600.000,10');
-  await expect(page.getByTestId('brief-principal')).toContainText('1 operação fora da conta');
+  await expect(page.getByTestId('brief-principal')).toContainText('1 operação sem saldo registrado');
   const decisions=page.getByTestId('brief-decisions');
   await expect(decisions).toContainText('Todas nesta entidade');
   await decisions.click();
@@ -1198,7 +1221,7 @@ test('Central: crédito contratado aparece na data em que começa, sem virar par
   await open(page);
   await expect(page.getByTestId('brief-debt')).toContainText('Saldo em 2 de 2 operações; 1 ainda não começou');
   await expect(page.getByTestId('brief-principal')).toContainText('Próximo em 15 de jan de 2027');
-  await expect(page.getByTestId('brief-principal')).not.toContainText('fora da conta');
+  await expect(page.getByTestId('brief-principal')).not.toContainText('sem saldo');
   const first=page.getByTestId('rail-agenda').getByRole('listitem').first();
   await expect(first).toContainText('Empréstimo novo');
   await expect(first).toContainText('Início da operação');

@@ -161,6 +161,8 @@ export function ladderPanel(ctx, data, entity = null) {
     const segment = (bucket, value, cls) => (Number(value) > 0 ? el('span', { class: `twin-ladder-fill ${cls}`, style: `width:${(((bucket.share_bps ?? 0) * Number(value)) / Number(bucket.amount) / widest) * 100}%` }) : null);
     return panel([
       el('h2', { class: 'card-title', text: `Principal a vencer em ${c.currency}` }),
+      // Faixa sem valor ao lado de saldo fora da escada não é "nada vence": a parte que falta é dita antes dos números.
+      filled.length && c.ladder.unallocated.length ? notice(`Parte do saldo não está nestas faixas: ${amount(c.ladder.unallocated_total, c.currency)}, em ${plural(new Set(c.ladder.unallocated.map((u) => u.facility_id)).size, 'operação', 'operações')}. O motivo de cada uma está abaixo.`, 'warning') : null,
       // Sem nenhuma data conhecida, uma tabela de zeros diria que nada vence.
       !filled.length ? mutedText(c.ladder.unallocated.length ? 'Nenhuma parte deste saldo tem data de vencimento que se possa usar.' : 'Nada a vencer: o saldo registrado é zero.') : table(`Principal a vencer em ${c.currency}`, [
         { label: 'Prazo', cell: (b) => b.label },
