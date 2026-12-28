@@ -33,7 +33,7 @@ test('aviso de proposta abre a solicitação dela, e o comentário abre a conver
   assert.equal(href('comment', id(99)), '/finance/proposals.html');
 });
 
-let ASKED = [];
+let ASKED = [], RECORDS = {};
 async function notifications(missions, requests = () => Response.json([])) {
   process.env.SUPABASE_URL = 'https://supabase.example.invalid';
   process.env.SUPABASE_ANON_KEY = 'test-anon-key';
@@ -47,6 +47,7 @@ async function notifications(missions, requests = () => Response.json([])) {
       ...ASKED]);
     if (table === 'fin_economic_missions') { reads.push({ filter: searchParams.get('id'), auth: options.headers?.authorization ?? options.headers?.Authorization }); return missions(); }
     if (table === 'fin_approval_requests') { reads.push({ filter: searchParams.get('rfq_id'), auth: options.headers?.authorization ?? options.headers?.Authorization }); return requests(); }
+    if (Object.hasOwn(RECORDS, table)) { reads.push({ table, filter: searchParams.get('id'), select: searchParams.get('select') }); return RECORDS[table](); }
     if (table === 'fin_organizations') return Response.json([{ id: id(7), kind: 'BUYER', legal_name: 'Compradora' }]);
     if (table === 'fin_members') return Response.json([{ user_id: id(9), role: 'admin', entity_scope: 'group', display_name: 'Ana' }]);
     return Response.json([]);
@@ -86,4 +87,68 @@ test('aviso que pede decisão diz quando ela já terminou; enquanto alguém espe
     const cut = await notifications(missions, () => Response.json(Array.from({ length: 200 }, () => ({ rfq_id: id(70), status: 'approved' }))));
     assert.equal(cut.rows[3].settled, undefined);
   } finally { ASKED = []; }
+});
+
+const NOTICES = [
+  { id: id(110), object_type: 'contract', object_id: id(3), event_id: id(210), title: 'Obrigação contratual a revisar', event_type: 'task_assigned' },
+  { id: id(111), object_type: 'contract', object_id: id(3), event_id: id(211), title: 'Obrigação contratual a revisar', event_type: 'task_assigned' },
+  { id: id(112), object_type: 'contract', object_id: id(3), event_id: id(212), title: 'Prazo de implantação', event_type: 'task_assigned' },
+  { id: id(113), object_type: 'contract', object_id: id(3), event_id: id(213), title: 'Implantação atribuída', event_type: 'task_assigned' },
+  { id: id(114), object_type: 'contract', object_id: id(3), event_id: id(214), title: 'Revisão de performance pendente', event_type: 'task_assigned' },
+  { id: id(115), object_type: 'rfq', object_id: id(1), event_id: id(215), title: 'Proposta revisada', event_type: 'proposal_revised' },
+  { id: id(116), object_type: 'rfq', object_id: id(1), event_id: id(216), title: 'Você foi mencionado', event_type: 'mention' },
+  { id: id(117), object_type: 'contract', object_id: id(3), event_id: id(217), title: 'Marco de contrato', event_type: 'renewal_due' },
+  { id: id(118), object_type: 'contract', object_id: id(3), event_id: id(218), title: 'Marco de contrato', event_type: 'renewal_due' }
+];
+const EMPTY = () => Response.json([]);
+
+test('aviso de prazo diz qual registro, até quando, onde abrir e se já foi resolvido; cada um pelo próprio identificador', async () => {
+  ASKED = NOTICES;
+  RECORDS = {
+    fin_obligation_periods: () => Response.json([{ id: id(210), due_on: '2026-12-03', obligation: { title: 'Dívida líquida / EBITDA', status: 'active' }, task: { status: 'open' } },
+      { id: id(211), due_on: '2027-01-01', obligation: { title: 'Demonstrações auditadas', status: 'active' }, task: { status: 'done' } }]),
+    fin_implementation_milestones: () => Response.json([{ id: id(212), title: 'Homologar o arquivo', due_on: '2026-12-20', status: 'planned', plan_id: id(213), plan: { status: 'in_progress' } }]),
+    fin_implementation_plans: () => Response.json([{ id: id(213), title: 'Implantação Lumina', target_go_live: '2027-02-01', status: 'cancelled' }]),
+    fin_provider_performance_periods: () => Response.json([{ id: id(214), title: 'Terceiro trimestre', review_due_on: '2026-12-10', status: 'open' }]),
+    fin_tasks: () => Response.json([{ id: id(217), title: 'Enviar carta de fiança', due_on: '2027-01-05', status: 'open' }, { id: id(218), title: 'Revisar limite', due_on: '2026-12-01', status: 'done' }]),
+    fin_events: () => Response.json([{ id: id(215), entity_id: id(2), version: 2 }]),
+    fin_comments: () => Response.json([{ id: id(216), body: `Olhem o CET.\n${'palavra '.repeat(40)}` }])
+  };
+  try {
+    const { rows, reads } = await notifications(EMPTY);
+    const [open, done, milestone, plan, review, proposal, mention, mark, past] = rows.slice(3);
+    assert.deepEqual([open.subject, open.due_on, open.href, open.settled], ['Dívida líquida / EBITDA', '2026-12-03', `/finance/covenants.html?id=${id(210)}`, undefined]);
+    assert.deepEqual([done.subject, done.settled], ['Demonstrações auditadas', 'Período concluído pelo registro']);
+    assert.deepEqual([milestone.subject, milestone.href, milestone.settled], ['Homologar o arquivo', `/finance/implementations.html?id=${id(213)}&item=${id(212)}`, undefined]);
+    assert.deepEqual([plan.subject, plan.due_label, plan.settled], ['Implantação Lumina', 'Entrada em operação', 'Implantação cancelada']);
+    assert.deepEqual([review.subject, review.href, review.settled], ['Terceiro trimestre', `/finance/performance.html?id=${id(214)}`, undefined]);
+    assert.deepEqual([proposal.proposal_id, proposal.proposal_version], [id(2), 2]);
+    assert.match(mention.excerpt, /^Olhem o CET\. palavra .*palavra…$/);
+    assert.ok(mention.excerpt.length <= 141);
+    assert.deepEqual([mark.subject, mark.due_on, mark.settled, past.settled], ['Enviar carta de fiança', '2027-01-05', undefined, 'Tarefa concluída']);
+    // Uma leitura por tipo de registro, e o identificador interno do evento não vai para a tela.
+    const asked = reads.filter((row) => row.table);
+    assert.equal(asked.length, 7);
+    assert.equal(asked.find((row) => row.table === 'fin_obligation_periods').filter, `in.(${id(210)},${id(211)})`);
+    assert.ok(rows.every((row) => !('event_id' in row)));
+  } finally { ASKED = []; RECORDS = {}; }
+});
+
+test('registro que não pôde ser lido deixa o aviso como foi gravado, sem dizer que está resolvido', async () => {
+  ASKED = NOTICES;
+  const down = () => Response.json({ message: 'x' }, { status: 500 });
+  try {
+    for (const answer of [down, EMPTY]) {
+      RECORDS = Object.fromEntries(['fin_obligation_periods', 'fin_implementation_milestones', 'fin_implementation_plans', 'fin_provider_performance_periods', 'fin_tasks', 'fin_events', 'fin_comments'].map((table) => [table, answer]));
+      const { status, rows } = await notifications(EMPTY);
+      assert.equal(status, 200);
+      for (const row of rows.slice(3)) assert.deepEqual([row.subject, row.settled, row.href, row.due_on, row.proposal_id, row.excerpt], Array(6).fill(undefined));
+    }
+  } finally { ASKED = []; RECORDS = {}; }
+});
+
+test('o endereço do registro vale na empresa, e só quando é do próprio espaço', () => {
+  const row = { object_type: 'contract', object_id: id(3), event_type: 'task_assigned' };
+  assert.equal(notificationHref(ctx, { ...row, href: `/finance/covenants.html?id=${id(210)}` }), `/finance/covenants.html?id=${id(210)}`);
+  assert.equal(notificationHref(ctx, { ...row, href: 'https://fora.example.invalid/' }), `/finance/contracts.html?abrir=contrato#contract-${id(3)}`);
 });

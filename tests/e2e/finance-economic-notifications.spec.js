@@ -19,7 +19,7 @@ const notice={id:'00000000-0000-4000-8000-0000000000d1',event_type:'economic_mis
   title:'Missão econômica para decidir',body:'Uma missão econômica aguarda decisão. Abra a missão para ver a leitura e o plano. Aprovar autoriza só a tarefa interna do plano.',
   created_at:new Date(Date.now()-3600_000).toISOString(),read_at:null};
 
-async function setup(page,{detailStatus=200,notices=[notice]}={}){
+async function setup(page,{detailStatus=200,notices=[notice],older=[],contracts=[]}={}){
   const seen=[];seen.detailStatus=detailStatus;
   await page.route('**/api/finance/**',async route=>{
     const request=route.request();
@@ -28,10 +28,10 @@ async function setup(page,{detailStatus=200,notices=[notice]}={}){
     seen.push(`${request.method()} ${path}?${url.searchParams}`);
     let data={rows:[]};
     if(path==='organizations')data={rows:[{id:ORG,kind:'BUYER',legal_name:'Empresa Teste Ltda'}]};
-    if(path==='overview')data={organization:{id:ORG,kind:'BUYER',legal_name:'Empresa Teste Ltda'},providers:[],contracts:[],rfqs:[],tasks:[]};
+    if(path==='overview')data={organization:{id:ORG,kind:'BUYER',legal_name:'Empresa Teste Ltda'},providers:[],contracts,rfqs:[],tasks:[]};
     if(path==='members')data={rows:[{user_id:ME,role:'finance_manager'}],viewer_id:ME};
     if(path==='entities')data={rows:[{id:ENT_A,name:'Controladora',legal_name:'Controladora Ltda',status:'active'},{id:ENT_B,name:'Logística',legal_name:'Logística Ltda',status:'active'}],scope:'group',can_admin:false,base_currency:'BRL'};
-    if(path==='notifications'&&request.method()==='GET')data={rows:notices};
+    if(path==='notifications'&&request.method()==='GET')data=url.searchParams.get('offset')?{rows:older,has_more:false}:{rows:notices,has_more:older.length>0};
     if(path==='economic-missions'&&url.searchParams.get('mission_id')){
       if(seen.detailStatus!==200)return route.fulfill({status:seen.detailStatus,contentType:'application/json',body:JSON.stringify({ok:false,error:'mission_not_found'})});
       data={mission,events:[],task:null,outcome:null};
@@ -126,4 +126,39 @@ test('avisos que não carregam: o sino diz isso em vez de parecer sem novidade, 
   await bell.click();
   await expect(bell).toHaveAccessibleName('Notificações, 1 não lidas');
   await expect(page.getByRole('dialog',{name:'Notificações'})).toContainText('Missão econômica para decidir');
+});
+
+test('aviso de prazo diz de qual registro trata, conta os dias de hoje e abre nele; os mais antigos vêm a pedido',async({page})=>{
+  const other=(n)=>notice.id.replace(/d1$/,n);
+  const day=(n)=>new Date(Date.now()+n*86400_000).toISOString().slice(0,10);
+  const PERIOD='00000000-0000-4000-8000-0000000000b1';
+  const contract={id:ENT_A,provider_name:'Banco Teste',title:'Crédito rotativo',product:'credit',status:'active',ends_on:day(40)};
+  const about={object_type:'contract',object_id:ENT_A,created_at:notice.created_at,read_at:null};
+  const {created_at,...old}=notice;
+  await setup(page,{contracts:[contract],older:[{...notice},{...old,id:other('d9'),created_at:new Date(Date.now()-40*86400_000).toISOString(),subject:'Missão antiga'}],notices:[notice,
+    {...about,id:other('d4'),event_type:'renewal_due',title:'Contrato em revisão de renovação',body:'Faltam 90 dias para o fim do contrato.'},
+    {...about,id:other('d5'),event_type:'task_assigned',title:'Obrigação contratual a revisar',body:'Consulte o período.',subject:'Dívida líquida / EBITDA',due_on:day(4),href:`/finance/covenants.html?id=${PERIOD}`},
+    {...about,id:other('d6'),event_type:'task_assigned',title:'Obrigação contratual a revisar',body:'Consulte o período.',subject:'Demonstrações auditadas',due_on:day(-3),settled:'Período concluído pelo registro'}]});
+  await page.goto('/finance/notifications.html');
+  const items=page.locator('#main a.notice');
+  await expect(items).toHaveCount(4);
+  const renewal=items.filter({hasText:'Contrato em revisão'});
+  await expect(renewal).toContainText('Banco Teste · Crédito rotativo');
+  await expect(renewal).toContainText(/Termina em .*, em (39|40|41) dias\./);
+  await expect(renewal).not.toContainText('90 dias');
+  const covenant=items.filter({hasText:'Dívida líquida / EBITDA'});
+  await expect(covenant).toContainText(/Banco Teste · Crédito rotativo · Prazo: /);
+  await expect(covenant).not.toContainText('Consulte o período');
+  expect(await covenant.getAttribute('href')).toContain(`/finance/covenants.html?id=${PERIOD}`);
+  await expect(items.filter({hasText:'Demonstrações auditadas'})).toContainText('Já resolvido. Período concluído pelo registro.');
+  expect(await page.locator('#main').innerText()).not.toMatch(UUID);
+  // Só a primeira página foi lida: o filtro não afirma que não há, e o botão traz o resto sem repetir o que já está na lista.
+  await page.getByRole('combobox',{name:'Filtrar por tipo'}).selectOption({label:'Propostas'});
+  await expect(page.getByText('Nenhum aviso deste tipo entre os mais recentes')).toBeVisible();
+  await page.getByRole('combobox',{name:'Filtrar por tipo'}).selectOption({label:'Todos os tipos'});
+  await page.getByRole('button',{name:'Ver avisos mais antigos'}).click();
+  await expect(items).toHaveCount(5);
+  await expect(items.last()).toContainText('Missão antiga');
+  await expect(page.getByRole('button',{name:'Ver avisos mais antigos'})).toBeHidden();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
