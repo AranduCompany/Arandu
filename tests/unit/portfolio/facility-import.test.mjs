@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { handleFinance } from '../../../lib/api/domains/finance.mjs';
 import { inspectFacilityFile, parseAmount, parseDay, parseRate, readFacilityRows } from '../../../lib/finance/facility-import.mjs';
-import { FACILITY_IMPORT_FIELDS, REQUIRED_FACILITY_FIELDS, ROW_PROBLEMS } from '../../../lib/finance/facility-import-fields.mjs';
+import { canLeaveBlank, FACILITY_IMPORT_FIELDS, REQUIRED_FACILITY_FIELDS, ROW_PROBLEMS } from '../../../lib/finance/facility-import-fields.mjs';
 import { makeXlsx } from '../../fixtures/document-intelligence/builders.mjs';
 
 // Importação de operações de dívida por planilha (ARA-58): leitura sem adivinhação e gravação pelas funções existentes.
@@ -90,7 +90,7 @@ test('célula vazia fica ausente e cada problema tem coluna e texto', () => {
   const text = `${HEADER}\nA1;Linha;Banco Sintético;;;;CDI + 2% a.m.;;;1.000,00;`;
   const { rows: [row] } = readFacilityRows({ bytes: Buffer.from(text), format: 'csv', delimiter: ';', mapping: mappingOf(text) });
   assert.ok(!('principal_amount' in row.values) && !('spread_pct_year' in row.values), 'vazio nunca vira zero');
-  assert.deepEqual(row.errors.map((e) => e.code).sort(), ['balance_date_required', 'limit_or_principal', 'required', 'required', 'unknown_indexer']);
+  assert.deepEqual(row.errors.map((e) => e.code).sort(), ['balance_date_required', 'limit_or_principal', 'monthly_rate', 'required', 'required']);
   for (const error of row.errors) assert.ok(ROW_PROBLEMS[error.code]);
 });
 
@@ -101,11 +101,48 @@ test('indexador com a taxa anual na mesma célula: cada parte vai para o seu cam
   assert.deepEqual(read('Pré 14,5% a.a.'), ['pre', undefined, 14.5]);
   assert.deepEqual(read('CDI + 2,35% a.a.', '2,35'), ['cdi', 2.35, undefined], 'mesma taxa nas duas colunas não é problema');
   assert.deepEqual(read('CDI + 2,35% a.a.', '2,40'), ['indexer_rate_differs']);
-  assert.deepEqual(read('CDI + 0,2% a.m.'), ['unknown_indexer'], 'taxa mensal não é convertida');
+  assert.deepEqual(read('CDI + 0,2% a.m.'), ['monthly_rate'], 'taxa mensal não é convertida, e o motivo é dito');
   assert.deepEqual(read('CDI + 2,35'), ['unknown_indexer'], 'sem unidade, a leitura não prova que é percentual ao ano');
   assert.deepEqual(read('CDI 2,35%'), ['unknown_indexer']);
   for (const cell of ['110% CDI', '110% do CDI', '110,5 % DI + 1% a.a.']) assert.deepEqual(read(cell), ['indexer_percentage'], cell);
   for (const code of ['indexer_percentage', 'indexer_rate_differs', 'dash_value']) assert.ok(ROW_PROBLEMS[code]);
+});
+
+test('taxa na coluna de taxa: a unidade anual é lida, a mensal é dita, e o índice escrito nela não se perde', () => {
+  const read = (cell, extra = {}) => { const { rows: [row] } = readFacilityRows({ bytes: Buffer.from(`Banco;Operação;Principal;Taxa\nBanco Sintético;Linha;1.000,00;${cell}`), format: 'csv', delimiter: ';',
+    mapping: { provider: 'Banco', name: 'Operação', contract_number: 'Operação', principal_amount: 'Principal', rate_pct_year: 'Taxa' }, defaults: { kind: 'term_loan', currency: 'BRL' }, ...extra });
+  return row.errors.length ? row.errors.map((e) => e.code) : [row.values.indexer, row.values.spread_pct_year, row.values.rate_pct_year]; };
+  for (const cell of ['14,5% a.a.', '14,5 a.a.', '14,5% ao ano', '14,5%']) assert.deepEqual(read(cell), [undefined, undefined, 14.5], cell);
+  for (const cell of ['1,95% a.m.', '1,95% am', '1,95% ao mês']) assert.deepEqual(read(cell), ['monthly_rate'], cell);
+  assert.deepEqual(read('CDI + 2,1% a.a.'), ['cdi', 2.1, undefined]);
+  assert.deepEqual(read('Pré 14,5% a.a.'), ['pre', undefined, 14.5]);
+  assert.deepEqual(read('110% do CDI'), ['indexer_percentage']);
+  assert.deepEqual(read('a combinar'), ['invalid_number']);
+});
+
+test('traço na taxa que a operação não usa não barra a linha; no spread do CDI, barra', () => {
+  const read = (indexer, spread, rate) => readFacilityRows({ bytes: Buffer.from(`Contrato;Operação;Banco;Principal;Indexador;Spread;Taxa\nA1;Linha;Banco Sintético;1.000,00;${indexer};${spread};${rate}`), format: 'csv', delimiter: ';',
+    mapping: { contract_number: 'Contrato', name: 'Operação', provider: 'Banco', principal_amount: 'Principal', indexer: 'Indexador', spread_pct_year: 'Spread', rate_pct_year: 'Taxa' }, defaults: { kind: 'term_loan', currency: 'BRL' } }).rows[0].errors.map((e) => `${e.field}:${e.code}`);
+  assert.deepEqual(read('CDI', '2,1', '-'), []);
+  assert.deepEqual(read('Pré', '–', '14,5'), []);
+  assert.deepEqual(read('CDI', '-', '-'), ['spread_pct_year:dash_value']);
+  assert.deepEqual(read('', '-', '-'), ['spread_pct_year:dash_value', 'rate_pct_year:dash_value']);
+});
+
+test('célula opcional que não deu para ler: a linha só entra sem ela pela escolha da pessoa, e contradição continua barrando', () => {
+  const read = (line, leave_blank) => readFacilityRows({ bytes: Buffer.from(`${HEADER}\n${line}`), format: 'csv', delimiter: ';', mapping: mappingOf(`${HEADER}\n${line}`), defaults: { kind: 'term_loan', currency: 'BRL' }, leave_blank }).rows[0];
+  const dash = 'A1;Linha;Banco Sintético;;;1.000,00;CDI;-;-;-;-';
+  assert.ok(read(dash, false).errors.length && read(dash, false).errors.every(canLeaveBlank));
+  const row = read(dash, true);
+  assert.deepEqual(row.errors, []);
+  assert.deepEqual(row.left.map(({ field }) => field).sort(), ['balance_as_of', 'maturity_on', 'outstanding_amount', 'spread_pct_year']);
+  assert.ok(!('spread_pct_year' in row.values) && !('outstanding_amount' in row.values), 'traço não vira zero');
+  const share = read('A1;Linha;Banco Sintético;;;1.000,00;110% do CDI;;;;', true);
+  assert.deepEqual([share.values.indexer, share.values.spread_pct_year, share.left], ['cdi', undefined, [{ field: 'indexer', code: 'indexer_percentage' }]]);
+  // Saldo com data ilegível não recebe a data declarada para a planilha: a célula diz outra coisa.
+  assert.deepEqual(readFacilityRows({ bytes: Buffer.from(`${HEADER}\nA1;Linha;Banco Sintético;;;1.000,00;CDI;;;900,00;ontem`), format: 'csv', delimiter: ';', mapping: mappingOf(HEADER + '\nx'), defaults: { kind: 'term_loan', currency: 'BRL', balance_as_of: '2026-01-10' }, leave_blank: true }).rows[0].errors.map((e) => e.code), ['balance_date_required']);
+  assert.deepEqual(read('A1;Linha;Banco Sintético;;;1.000,00;CDI + 2% a.a.;3;;;', true).errors.map((e) => e.code), ['indexer_rate_differs']);
+  assert.deepEqual(read('A1;;Banco Sintético;;;-;CDI;;;;', true).errors.map((e) => e.code).sort(), ['limit_or_principal', 'required']);
 });
 
 test('linha de CSV com colunas sobrando é recusada: os valores estariam deslocados', () => {
@@ -188,12 +225,33 @@ test('falha parcial é relatada por linha; acesso negado na primeira sai como er
   assert.deepEqual((await preview(body)).rows.map((r) => r.state), ['balance', 'new'], 'a nova prévia retoma só o que faltou');
 });
 
+test('planilha de tesouraria pela rota: data do saldo declarada, dado ilegível deixado de fora só por escolha, e o banco recebe vazio, não zero', async () => {
+  const text = 'Posição da dívida;;;;;\nBanco;Operação;Valor contratado;Taxa;Saldo em 10/12/2026;Vencimento\nBanco Sintético;Conta garantida (matriz);800.000,00;1,95% a.m.;310.000,00;-\nTotal;;800.000,00;;310.000,00;';
+  const { inspection } = await call('inspect', { file: fileOf(text) });
+  assert.deepEqual([inspection.reading.identity, inspection.reading.totals, inspection.mapping.contract_number], ['name', 1, 'Operação']);
+  const body = { file: fileOf(text), mapping: inspection.mapping, defaults: { kind: 'revolving_credit', currency: 'BRL', balance_as_of: '2026-12-10' } };
+  const strict = await preview(body);
+  assert.deepEqual([strict.rows[0].state, strict.rows[0].errors.map((e) => e.code).sort()], ['invalid', ['dash_value', 'monthly_rate']]);
+  await assert.rejects(confirm(body, strict, [3]), (e) => e.status === 400);
+  // A escolha faz parte do que foi mostrado: confirmar outra coisa com a mesma prévia é recusado.
+  await assert.rejects(confirm({ ...body, leave_blank: true }, strict, [3]), (e) => e.status === 409);
+  const shown = await preview({ ...body, leave_blank: true });
+  assert.deepEqual([shown.rows[0].state, shown.rows[0].left.map((item) => item.field).sort()], ['new', ['maturity_on', 'rate_pct_year']]);
+  assert.equal(rpcs.length, 0);
+  assert.equal((await confirm({ ...body, leave_blank: true }, shown, [3])).imported, 1);
+  const [[, facility], [, balance]] = rpcs;
+  assert.deepEqual([facility.p_name, facility.p_rate, facility.p_maturity, facility.p_source_reference], ['Conta garantida (matriz)', null, null, 'Contrato Conta garantida (matriz)']);
+  assert.deepEqual([balance.p_as_of, balance.p_outstanding], ['2026-12-10', 310000]);
+});
+
 test('contrato da rota: campos extras, seleção inválida e arquivo ilegível são recusados sem gravar', async () => {
   const body = { ...request(LINE), defaults: { currency: 'BRL' } };
   const shown = await preview(body);
   await assert.rejects(call('preview', { ...body, value: 1 }), (e) => e.status === 400);
   await assert.rejects(call('preview', { ...body, defaults: { kind: 'loan' } }), (e) => e.status === 400);
   await assert.rejects(call('preview', { ...body, defaults: { legal_entity_id: id(66) } }), (e) => e.status === 404);
+  for (const day of ['07/04/2027', '2026-02-31', 20260101]) await assert.rejects(call('preview', { ...body, defaults: { balance_as_of: day } }), (e) => e.status === 400, String(day));
+  await assert.rejects(call('preview', { ...body, leave_blank: 'sim' }), (e) => e.status === 400);
   await assert.rejects(confirm(body, shown, [2, 2]), (e) => e.status === 400);
   await assert.rejects(confirm(body, shown, [9]), (e) => e.status === 400);
   await assert.rejects(call('confirm', { ...body, preview_fingerprint: shown.fingerprint, selected_lines: [2] }), (e) => e.status === 400);

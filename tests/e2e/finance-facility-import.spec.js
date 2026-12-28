@@ -82,6 +82,43 @@ test('arquivo como o Excel e o banco exportam: título, acentos antigos, vírgul
   expect(calls.find((call) => call.path === 'facility-imports/preview').body.delimiter).toBe(',');
 });
 
+test('planilha de tesouraria: sem coluna de contrato, com total e taxa ao mês; a pessoa escolhe registrar sem o que não deu para ler', async ({ page }) => {
+  const calls = await setup(page);
+  await page.goto('/finance/portfolio.html');
+  await page.getByRole('button', { name: 'Importar planilha' }).first().click();
+  const dialog = page.getByRole('dialog');
+  await upload(dialog, ['Relação de dívidas;;;;;;', 'Banco;Operação;Modalidade;Indexador;Taxa;Valor contratado (R$);Saldo em 30/11/2026', 'Banco Sintético;CCB 4471;CCB;CDI + 2,1% a.a.;-;5.000.000,00;4.200.000,00',
+    'Banco Sintético;Conta garantida (matriz);Conta garantida;;1,95% a.m.;800.000,00;310.000,00', 'Banco Sintético;CCB 90;CCB;115% do CDI;;900.000,00;700.000,00', 'Total;;;;;6.700.000,00;5.210.000,00'].join('\r\n'));
+  await dialog.getByRole('button', { name: 'Ler planilha' }).click();
+  const notes = dialog.getByTestId('import-reading');
+  await expect(notes).toContainText('A linha de total ficou de fora.');
+  await expect(notes).toContainText('O nome da operação faz esse papel');
+  await expect(dialog.getByLabel(/^Número do contrato/)).toHaveValue('Operação');
+  await expect(dialog.getByLabel(/^Data dos saldos sem data/)).toHaveValue('2026-11-30');
+  await dialog.getByRole('button', { name: 'Gerar prévia' }).click();
+  await expect(dialog.locator('tr[data-line="3"]')).toHaveAttribute('data-state', 'new');
+  await expect(dialog.locator('tr[data-line="4"]')).toContainText('A taxa está ao mês');
+  const blanks = dialog.getByTestId('import-blanks');
+  await expect(blanks).toContainText('2 linhas não entram só por causa de dado opcional que não deu para ler.');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/import-sem-dado-${test.info().project.name}.png` });
+  await blanks.getByRole('button', { name: 'Registrar sem estes dados' }).click();
+  await expect(blanks).toContainText('2 operações entram sem os dados que não deu para ler.');
+  await expect(dialog.locator('tr[data-line="4"]')).toContainText('Entra sem: Taxa fixa (% a.a.).');
+  await expect(dialog.locator('tr[data-line="5"]')).toContainText('O percentual do índice fica para os termos do contrato.');
+  await expect(dialog.getByLabel('Totais para conferência')).toContainText('5.210.000,00');
+  // A escolha volta atrás com o mesmo botão.
+  await blanks.getByRole('button', { name: 'Voltar a exigir estes dados' }).click();
+  await expect(dialog.locator('tr[data-line="4"]')).toHaveAttribute('data-state', 'invalid');
+  await blanks.getByRole('button', { name: 'Registrar sem estes dados' }).click();
+  await expect(dialog.getByText('3 linhas selecionadas para gravar.')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Registrar operações' }).click();
+  await page.getByRole('dialog', { name: 'Registrar 3 linhas?' }).getByRole('button', { name: /^Registrar/ }).click();
+  await expect(dialog.getByText('3 operações registradas.')).toBeVisible();
+  const sent = calls.find((call) => call.path === 'facility-imports/confirm').body;
+  expect(sent).toMatchObject({ leave_blank: true, defaults: { balance_as_of: '2026-11-30' }, selected_lines: [3, 4, 5] });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
 test('empresa nova do grupo: o link abre a carteira nela, e a importação e o formulário já vêm com ela', async ({ page }) => {
   const NEW = id(9);
   await setup(page, { others: [{ id: NEW, kind: 'legal_entity', parent_id: null, legal_name: 'Vitta Distribuição Ltda.', short_name: null, status: 'active', currency: 'BRL' }],
