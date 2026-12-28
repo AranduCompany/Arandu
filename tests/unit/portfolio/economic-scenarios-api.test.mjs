@@ -120,6 +120,37 @@ test('combinado: juros, câmbio e EBITDA no mesmo quadro, com os mesmos números
   assert.equal(row('covenant').cells[1].value, agent('ebitda', 'covenant', 'scenario'));
 });
 
+test('operação em CDI sem dado não some da conta: é nomeada, com motivo e passo, e o quadro continua o mesmo', async () => {
+  seedCombined();
+  const alternatives = [{ label: 'Estresse', shock_pp: '2', rate: '6,00' }], one = { premises: { [h.FAC_CDI]: h.PREMISES } };
+  const [whole] = (await combined({ alternatives }, PREMISES)).steps;
+  assert.deepEqual([whole.coverage, whole.coverage_gaps, whole.outside], ['calculated', [], []]);
+  const out = await combined({ alternatives }, one), [rates, fx] = out.steps;
+  assert.deepEqual([rates.status, rates.coverage, rates.outside.length], ['calculated', 'partial', 1]);
+  const [left] = rates.outside;
+  assert.equal(left.facility_id, h.FAC_CDI2);
+  assert.ok(left.operation && left.steps.length, 'tem nome e passo');
+  assert.deepEqual(rates.coverage_gaps, [left.gap]);
+  assert.match(left.gap, new RegExp(`^CDI — ${left.operation}: `));
+  assert.deepEqual(fx.outside, [], 'o fator completo não herda a lacuna do outro');
+  // O que fica gravado na etapa (dados e blocos) não ganha campo: só a cobertura e as lacunas contam o que faltou.
+  const tools = economicAgentTools({ token: 'user-jwt', organizationId: h.ORG, entityId: h.ENT, entityLabel: 'x', asOf: out.as_of, declared: declaredContext(one), userTexts: [JSON.stringify(out.steps)] });
+  const read = await tools.compare_multifactor_scenarios.execute(rates.args);
+  assert.equal(JSON.stringify([read.data, read.blocks]).includes(left.gap), false);
+  const cdi = await tools.compare_cdi_scenarios.execute({ scenarios: [{ label: 'Alta', shock_pp: '1' }, { label: 'Queda', shock_pp: '-1' }] });
+  assert.deepEqual([cdi.coverage, cdi.coverage_gaps], ['partial', [left.gap]]);
+});
+
+test('dólar sem cronograma: a etapa diz qual operação, e não "alguma operação"', async () => {
+  seedCombined();
+  h.state.repayments = h.state.repayments.filter((row) => row.facility_id !== FAC_USD);
+  const out = await compare('fx', { scenarios: [{ label: 'Alta', rate: '6,00' }] });
+  assert.equal(out.status, 'calculated');
+  assert.deepEqual(out.outside.map((row) => [row.facility_id, row.partial, row.steps]), [[FAC_USD, true, ['schedule_missing']]]);
+  assert.deepEqual(out.coverage_gaps, [out.outside[0].gap]);
+  assert.doesNotMatch(out.coverage_gaps.join(' '), /alguma operação/);
+});
+
 test('combinado: CDI do cenário chega ao covenant de juros pela mesma janela da despesa, mesmo sem mudar o EBITDA', async () => {
   h.state.obligations.push({ id: OBLIGATION, title: 'Cobertura de juros', kind: 'financial_covenant', status: 'active' });
   h.state.covenants.push({ obligation_id: OBLIGATION, metric: 'EBITDA / Despesa financeira', operator: 'ge', threshold: '2.0000', unit: 'ratio', currency: null });

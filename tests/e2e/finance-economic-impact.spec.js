@@ -756,6 +756,42 @@ test('Juros leva o choque ao covenant: alternativa, cláusula e fórmula já pre
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
 });
 
+test('cenário nomeia a operação que ficou fora, diz o motivo e leva ao passo; data passada e quem só consulta não recebem o formulário',async({page},info)=>{
+  const today=new Date().toISOString().slice(0,10),id=n=>`00000000-0000-4000-8000-0000000000e${n}`,gap=name=>`CDI — ${name}: falta o cronograma`;
+  const cdi=(n,operation)=>({channel:'CDI',facility_id:id(n),contract_id:id(9),operation,text:'Falta declarar o cronograma: prazo, sistema e início.',steps:['terms'],gap:gap(operation)});
+  const usd={partial:true,channel:'Câmbio',facility_id:id(3),contract_id:null,operation:'Financiamento em dólar',text:'O saldo entra na conta, mas o principal a vencer não: falta o cronograma de principal.',steps:['schedule_missing'],gap:'Câmbio — Financiamento em dólar: sem cronograma'};
+  let as_of=today;
+  await factorSetup(page,{factors:allFactors,answer:body=>body.scenario
+    ?{...combinedAnswer,as_of,steps:[{...combinedAnswer.steps[0],coverage_gaps:[...combinedAnswer.steps[0].coverage_gaps,gap('Giro A'),gap('Giro B')],outside:[cdi(1,'Giro A'),cdi(2,'Giro B')]},{...combinedAnswer.steps[1],coverage_gaps:[usd.gap],outside:[usd]}]}
+    :{...fxAnswer([usd.gap,'taxa oficial de outra data']),as_of,outside:[usd]}});
+  const calculate=async(kind,label,fields)=>{
+    await page.goto(`/finance/economic-impact.html?entidade=${ENT}&cenario=${kind}#fatores`);
+    const form=page.getByRole('form',{name:`Cenário: ${label}`});
+    for(const [name,value] of fields)await form.locator(`[name="${name}"]`).fill(value);
+    await form.getByRole('button',{name:'Calcular cenário'}).click();
+  };
+  const outside=page.getByTestId('scenario-outside').filter({visible:true}),out=page.getByTestId('scenario-result');
+  await calculate('fx','Câmbio (dólar)',[['rows.0.label','Dólar a 6,20'],['rows.0.rate','6,20']]);
+  await expect(outside.getByRole('heading',{name:'1 operação não entrou por inteiro nesta conta'})).toBeVisible();
+  await expect(outside).toContainText('Financiamento em dólar · O saldo entra na conta');
+  await expect(outside.getByRole('link',{name:'Registrar cronograma: Financiamento em dólar'})).toHaveAttribute('href',new RegExp(`acao=registrar-cronograma.*#facility-${id(3)}$`));
+  await expect(out).toContainText('O que ficou fora (1)');
+  await calculate('combined','Cenário combinado',[['alternatives.0.label','Estresse'],['alternatives.0.shock_pp','2'],['alternatives.0.rate','6']]);
+  await expect(outside.getByRole('heading',{name:'3 operações não entraram por inteiro nesta conta'})).toBeVisible();
+  // Mesmo motivo é dito uma vez, com um botão por operação.
+  await expect(outside.getByRole('listitem')).toHaveCount(2);
+  await expect(outside.getByRole('listitem').first()).toContainText('Giro A e Giro B · CDI · Falta declarar o cronograma');
+  await expect(outside.getByRole('link',{name:'Registrar termos: Giro B'})).toHaveText('Giro B');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
+  if(process.env.SHOTS){await outside.scrollIntoViewIfNeeded();await page.screenshot({path:`${process.env.SHOTS}/fora-da-conta-${info.project.name}.png`});}
+  await out.getByText('Juros e inflação: como foi calculado').click();
+  await expect(out.getByRole('list',{name:'O que ficou fora'}).getByRole('listitem')).toHaveCount(1);
+  as_of='2026-06-30';
+  await calculate('fx','Câmbio (dólar)',[['rows.0.label','Dólar a 6,20'],['rows.0.rate','6,20']]);
+  await expect(outside).toContainText('Financiamento em dólar');
+  await expect(outside.getByRole('link')).toHaveCount(0);
+});
+
 const fxAnswer=(gaps=[])=>({kind:'fx',as_of:'2026-06-30',status:'calculated',reason:null,coverage:'complete',coverage_gaps:gaps,blocks:[{type:'table',title:'Tradução cambial por cenário (US$ → R$)',basis:'simulated',
   columns:[{key:'scenario',label:'Cenário'},{key:'balance',label:'Saldo em R$',align:'end'}],rows:[{scenario:'Dólar a 6,20',balance:'R$ 2.790.000,00'}]}],sources:[]});
 test('Câmbio leva o cenário de dólar ao covenant que lê a dívida; cláusula de juros, taxa não lida e covenant de unidade são explicados',async({page},info)=>{
