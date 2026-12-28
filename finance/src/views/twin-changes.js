@@ -2,7 +2,7 @@
 // chegam prontas do servidor (economic-twin/changes); aqui se escolhe o momento anterior e se leva a pessoa até cada registro.
 import { parseRecordRef, recordAttrs } from '../../../lib/finance/record-links.mjs';
 import { investigationHref, missionHref } from '../../../lib/finance/mission-state.mjs';
-import { changesHeadline, CHANGE_KIND, COMPOSITION_NOTE, compositionGap, compositionRows, compositionStill, covenantLines, coverageChanges, debtGap, debtParts, debtSide, INSTALLMENT_NOTE, installmentLines, installmentNotes, installmentRows, operationLines, signedAmount, unreadText } from '../../../lib/finance/twin-changes-copy.mjs';
+import { changesHeadline, CHANGE_KIND, COMPOSITION_NOTE, compositionGap, compositionRows, compositionStill, covenantLines, startsEmpty, coverageChanges, debtGap, debtParts, debtSide, INSTALLMENT_NOTE, installmentLines, installmentNotes, installmentRows, operationLines, signedAmount, unreadText } from '../../../lib/finance/twin-changes-copy.mjs';
 import { el, formatDate, formatDateTime, plural, textSpan } from '../core.js';
 import { table } from './economic-structure.js';
 import { card, emptyState, errorState, field, linkButton, loading, mutedText, tag } from '../ui.js';
@@ -97,19 +97,19 @@ function draw(ctx, data, entity) {
     return emptyState({ title: data.reference.unread ? 'A análise não pôde ser lida' : data.reference.kind === 'investigation' ? 'Esta investigação ainda não tem etapa concluída' : 'Nenhuma análise guardada neste recorte', iconName: 'clock', compact: true,
       text: 'Escolha outra data para comparar, ou guarde uma investigação: a próxima comparação parte dela.', action: linkButton('Abrir investigações', ctx.href('/finance/investigations.html'), { size: 'sm' }) });
   }
-  const nothing = !c.operations.length && !c.covenants.length;
+  const nothing = !c.operations.length && !c.covenants.length, first = startsEmpty(c);
   return el('div', { class: 'twin-section' }, [
     el('div', { class: 'twin-changes-lead', 'data-testid': 'changes-lead' }, [el('h2', { class: 'card-title', text: changesHeadline(c) }), el('p', { class: 'muted' }, referenceText(ctx, data.reference))]),
     c.unread.length ? el('p', { class: 'callout callout-warning compact', text: unreadText(c.unread) }) : null,
+    first ? mutedText('Na data anterior não havia dívida registrada aqui. Por isso, não há composição, parcelas nem cobertura para comparar. Escolha uma data depois do primeiro registro para ver a evolução.') : null,
     debtCard(c),
-    compositionCard(c),
-    installmentsCard(ctx, c),
+    ...(first ? [] : [compositionCard(c), installmentsCard(ctx, c)]),
     c.operations.length ? card({ title: 'Operações que mudaram', subtitle: c.unchanged ? `${plural(c.unchanged, 'operação ativa continua', 'operações ativas continuam')} como ${c.unchanged === 1 ? 'estava' : 'estavam'}.` : null,
       body: el('ul', { class: 'twin-changes-list', role: 'list', 'data-testid': 'changes-operations' }, c.operations.map((o) => operationRow(ctx, o, group))) }) : null,
     c.covenants.length ? card({ title: 'Covenants medidos ou revisados', body: el('ul', { class: 'twin-changes-list', role: 'list', 'data-testid': 'changes-covenants' }, c.covenants.map((row) => el('li', {}, [
       el('div', { class: 'twin-changes-head' }, row.period_id ? el('a', { class: 'row-open', href: ctx.href(`/finance/covenants.html?id=${row.period_id}`), ...recordAttrs('covenant', row.period_id), text: row.title }) : textSpan(row.title)),
       el('ul', { class: 'twin-changes-lines', role: 'list' }, covenantLines(row).map((text) => el('li', { text })))]))) }) : null,
-    coverageCard(ctx, c, entity),
+    first ? null : coverageCard(ctx, c, entity),
     nothing ? null : el('p', { class: 'muted', text: 'A comparação diz o que foi registrado e quando. Ela não explica a causa.' })
   ].filter(Boolean));
 }

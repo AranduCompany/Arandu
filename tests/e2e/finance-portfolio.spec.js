@@ -168,6 +168,13 @@ test('painel da operação mostra a cláusula do grupo que conta esta dívida; l
   await expect(section).toContainText('Mede a dívida de todo o grupo. 1 período vencido sem medição registrada, desde 03 de dez de 2026');
   expect(asked).toEqual([null, null]);
   await noHorizontalOverflow(page);
+  // A última medição é de antes de esta dívida começar: o número medido não fala dela.
+  items = [clause({ attention: 'ok', overdue_periods: 0, overdue_since: null, last_measurement: { period_end: '2020-12-31', value: '2.1', within_limit: true } })];
+  const started = { ...PORTFOLIO, facilities: [{ ...PORTFOLIO.facilities[0], starts_on: '2021-02-10' }, ...PORTFOLIO.facilities.slice(1)] };
+  await page.route('**/api/finance/portfolio?**', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, ...started }) }));
+  await page.reload();
+  await page.getByRole('button', { name: 'Conta garantida', exact: true }).click();
+  await expect(section).toContainText('Mede a dívida de todo o grupo. Medido em 31 de dez de 2020, antes de esta dívida começar');
   // Nenhuma cláusula conta esta dívida: a seção sai, porque a do contrato já diz o que há nele.
   items = [];
   await page.reload();

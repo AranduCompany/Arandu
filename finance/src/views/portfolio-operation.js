@@ -15,6 +15,7 @@ import { entityName, loadEntities } from './entities.js';
 import { SOURCES, amount, rateText } from './portfolio-shared.js';
 import { REACH_TITLE, covenantLink, reachText } from '../../../lib/finance/covenant-reach.mjs';
 import { covenantOverdue, covenantSituation } from '../../../lib/finance/covenant-panel-copy.mjs';
+import { measuredBefore } from '../../../lib/finance/debt-since-measurement.mjs';
 import { replacementText } from '../../../lib/finance/operation-endings-copy.mjs';
 import { leftoverLabel, leftoverText } from '../../../lib/finance/operation-leftovers-copy.mjs';
 
@@ -43,7 +44,7 @@ const wideCovenants = (ctx, facility) => lazySection(REACH_TITLE.scope, { testid
   render: ({ covenants }) => {
     if (covenants?.status !== 'available') throw new Error('covenants_unread');
     const items = covenants.items.filter((item) => covenantLink(item, facility) === 'scope');
-    return items.length ? recordRows(items.map((item) => [recordLink(ctx, 'obrigacao', item.obligation_id, item.title), tag(...covenantSituation(item)), [reachText(item), covenantOverdue(item, formatDate)].filter(Boolean).join('. ')])) : null;
+    return items.length ? recordRows(items.map((item) => [recordLink(ctx, 'obrigacao', item.obligation_id, item.title), tag(...covenantSituation(item)), [reachText(item), measuredBefore(item, facility) ? `Medido em ${formatDate(item.last_measurement.period_end)}, antes de esta dívida começar` : null, covenantOverdue(item, formatDate)].filter(Boolean).join('. ')])) : null;
   } });
 
 function operationView(ctx, { row, entities, result, manage, run, close, onSaved = null }) {

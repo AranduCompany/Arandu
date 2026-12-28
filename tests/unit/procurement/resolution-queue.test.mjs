@@ -327,6 +327,20 @@ test('covenant que a revisão concluiu como não cumprido diz a conclusão, e n�
   assert.equal(waived.status.label, 'Fora do limite, com exceção');
 });
 
+test('covenant dentro do limite entra na fila quando uma dívida que ele mede começou depois da medição', () => {
+  const s = structure(), item = (key, over = {}) => ({ obligation_id: id(key), title: 'Dívida líquida / EBITDA', legal_entity_id: E1, contract_id: C1, attention: 'ok', next: { due_on: '2027-03-31' }, metric: 'Dívida líquida / EBITDA', operator: '≤', threshold: '3.0', unit: 'ratio',
+    reach: { counts: 'debt', currency: null, entities: null }, last_measurement: { period_end: '2026-09-30', value: '2.1', within_limit: true, headroom: '0.9', waived_until: null }, ...over });
+  s.structure = { ...s.structure, status: 'available', operations: [{ facility_id: F1, operation: 'Giro CDI', legal_entity_id: E1, currency: 'BRL', outstanding: '2000000.00', began_on: '2026-10-15' }] };
+  s.covenants = { status: 'available', counts: { not_measured: 0 }, items: [item(61), item(62, { attention: 'outside_limit' }), item(63, { last_measurement: { ...item(63).last_measurement, period_end: '2026-10-31' } }), item(64, { reach: { counts: 'interest', currency: null, entities: null } })] };
+  const rows = build({ structure: s }).items.filter((i) => i.kind === 'covenant'), row = rows.find((i) => i.key === `covenant:${id(61)}`);
+  assert.deepEqual(rows.map((i) => i.key).sort(), [`covenant:${id(61)}`, `covenant:${id(62)}`]);
+  assert.deepEqual([row.group, row.status.label, row.next, row.when], ['investigate', 'Dívida nova depois da medição', 'Ver covenant', { at: '2027-03-31', label: 'Próximo prazo' }]);
+  assert.equal(row.what.replace(/\u00a0/g, ' '), 'O índice medido ficou dentro do limite, com folga de 0,9x. A medição de 30/09/2026 não inclui 1 dívida que começou depois: Giro CDI, R$ 2.000.000,00.');
+  assert.equal(row.links[0].label, 'Simular em um cenário');
+  // Fora do limite, a dívida nova completa a frase em vez de abrir outra linha.
+  assert.match(rows.find((i) => i.key === `covenant:${id(62)}`).what, /não uma conclusão de descumprimento\. A medição de 30\/09\/2026 não inclui 1 dívida/);
+});
+
 test('monitor do CDI só é pendência onde o CDI pode mexer na dívida', () => {
   const keys = (monitor, diRows) => build({ briefing: briefing({ monitor }), diRows }).items.map((i) => i.key);
   const paused = { enabled: false, note: null }, gap = { enabled: true, note: 'Falta um feriado.', calendar_gap: 'now' };

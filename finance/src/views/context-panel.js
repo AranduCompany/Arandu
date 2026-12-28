@@ -9,6 +9,7 @@ import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
 import { alternativesHref, factorHref, hasAlternatives, operationFactor } from '../../../lib/finance/debt-links.mjs';
 import { covenantLink, REACH_TITLE, reachText } from '../../../lib/finance/covenant-reach.mjs';
 import { covenantOverdue } from '../../../lib/finance/covenant-panel-copy.mjs';
+import { measuredBefore } from '../../../lib/finance/debt-since-measurement.mjs';
 import { nextDue } from '../../../lib/finance/maturity-only.mjs';
 import { guaranteeFor, guaranteeNote, guaranteeSituation } from '../../../lib/finance/debt-guarantees.mjs';
 
@@ -85,7 +86,7 @@ export const operationLinks = (ctx, o) => el('div', { class: 'context-links' }, 
 export function openOperation(ctx, o, data) {
   const paid = data?.costs?.status === 'available' ? data.costs.by_currency.flatMap((c) => c.by_operation.filter((x) => x.facility_id === o.facility_id).map((x) => ({ ...x, currency: c.currency }))) : null;
   const covenants = data?.covenants?.status === 'available' ? data.covenants.items : null, reached = (link) => (covenants ?? []).filter((c) => covenantLink(c, o) === link), own = reached('contract'), wide = reached('scope');
-  const measuredLine = (c) => [c.last_measurement ? `Última medição em ${formatDate(c.last_measurement.period_end)}` : 'Sem medição', covenantOverdue(c, formatDate), c.next ? `próximo prazo ${formatDate(c.next.due_on)}` : 'nenhum período aberto'].filter(Boolean).join('; ');
+  const measuredLine = (c) => [c.last_measurement ? `Última medição em ${formatDate(c.last_measurement.period_end)}${measuredBefore(c, o) ? ', antes de esta dívida começar' : ''}` : 'Sem medição', covenantOverdue(c, formatDate), c.next ? `próximo prazo ${formatDate(c.next.due_on)}` : 'nenhum período aberto'].filter(Boolean).join('; ');
   const gaps = rootGaps((data?.structure?.coverage ?? []).flatMap((c) => (c.missing ?? []).filter((m) => m.facility_id === o.facility_id).map((m) => ({ id: c.id, step: m.fix ?? c.id, label: c.label, reason: m.reason }))));
   const window = data?.costs?.window;
   const guarantees = data?.guarantees?.status === 'available' ? data.guarantees.items.filter((g) => g.facility_ids.includes(o.facility_id)).map((g) => guaranteeFor(g, o.facility_id)) : null;

@@ -136,3 +136,19 @@ test('falha, fonte não lida e investigação sem etapa: cada uma é dita, e ten
   await open(page, `&desde=${encodeURIComponent(`investigacao:${INV}`)}`);
   await expect(page.locator('main')).toContainText('Esta investigação ainda não tem etapa concluída');
 });
+
+test('data anterior ao primeiro registro: diz que as operações entraram depois e não compara com o vazio', async ({ page }) => {
+  const since = `${back(60)}T23:59:59.999Z`, until = `${TODAY}T12:00:00.000Z`, at = `${back(2)}T10:00:00Z`;
+  const after = [row(CDI, 'Capital de giro', '7650000.00'), row(BRIDGE, 'Ponte de curto prazo', '1200000.50', { indexer: 'ipca' })], states = (ids) => new Map(ids.map((key) => [key, { provider_id: 'p1', maturity_on: back(-900), schedule_version: 0 }]));
+  const comparison = { composition: compositionChanges({ since, until, before: [], after, statesBefore: new Map(), statesAfter: states([CDI, BRIDGE]), providers: new Map([['p1', 'Banco Alfa']]) }),
+    installments: installmentChanges({ since, until, before: [], after, statesBefore: new Map(), statesAfter: states([CDI, BRIDGE]), repayments: [] }),
+    ...twinChanges({ since, until, before: [], after, created: new Map([[CDI, at], [BRIDGE, at]]), payments: [], periods: [], measurements: [], reviews: [] }) };
+  await setup(page, { reply: (day) => (day ? [200, { scope: 'entity', as_of: TODAY, reference: { kind: 'day', at: since, day }, comparison }] : null) });
+  await open(page, `&desde=${back(60)}`);
+  await expect(page.getByTestId('changes-lead')).toContainText('As 2 operações foram registradas depois da data escolhida.');
+  await expect(page.locator('main')).toContainText('Na data anterior não havia dívida registrada aqui.');
+  await expect(page.getByTestId('changes-operations').locator('> li')).toHaveCount(2);
+  for (const id of ['changes-composition', 'changes-installments', 'changes-coverage']) await expect(page.getByTestId(id)).toHaveCount(0);
+  await expect(page.getByLabel('Data anterior')).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('Não comparável');
+});
