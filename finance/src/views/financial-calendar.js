@@ -7,6 +7,7 @@ import { economicEntitySelect, entitiesGate, loadEntities } from './entities.js'
 import { outsideDebtNote } from './shared/group-level.js';
 import { unreadNote } from './shared/unread-note.js';
 import { CALENDAR_KINDS, KIND_TEXT, calendarIcs, monthRuler, principalTotals } from '../../../lib/finance/financial-calendar.mjs';
+import { leftKind } from '../../../lib/finance/maturity-only.mjs';
 
 const GROUP = 'grupo';
 const PERIODS = [[3, '3 meses'], [6, '6 meses'], [12, '12 meses'], [24, '24 meses']];
@@ -112,6 +113,7 @@ function sidePanel(ctx, calendar, entity) {
         o.record ? el('a', { href: ctx.href(`/finance/portfolio.html#facility-${o.record.split(':')[1]}`), 'data-record': o.record, 'aria-haspopup': 'dialog', text: o.operation }) : textSpan(o.operation),
         soft([o.amount ? moneyIn(o.amount, o.currency) : null, o.reason].filter(Boolean).join(': '))]))) : null,
       calendar.outside.length > 6 ? mutedText(`E mais ${plural(calendar.outside.length - 6, 'operação', 'operações')}.`) : null,
+      ctx.can('edit_profile') && calendar.outside.some((o) => leftKind(o.reason) === 'stale') ? linkButton('Atualizar saldos', ctx.href(portfolioHref(entity, 'atualizar-saldos')), { size: 'sm' }) : null,
       undated.length ? mutedText(`Sem data registrada: ${undated.map(([kind, n]) => `${KIND_TEXT[kind].toLowerCase()} (${n})`).join(', ')}.`) : null
     ]) : null
   ].filter(Boolean));

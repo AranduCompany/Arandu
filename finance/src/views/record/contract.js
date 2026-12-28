@@ -1,6 +1,6 @@
 // Contrato no painel: vigência, prazo de aviso, condições vigentes e o que está ligado a ele. A ficha completa (termos, aditivos,
 // marcos, tarifas) abre por cima, sem trocar de página.
-import { el, formatDate } from '../../core.js';
+import { dueText, el, formatDate } from '../../core.js';
 import { button, linkButton, mutedText, tag } from '../../ui.js';
 import { contractTermFields } from '../../../../lib/finance/contract-terms.mjs';
 import { recordPage } from '../../../../lib/finance/record-links.mjs';
@@ -42,7 +42,7 @@ export async function readRecord(ctx, { id }, panel) {
       lazySection('Operações deste contrato', { testid: 'record-operations', empty: 'Nenhuma operação da carteira está ligada a este contrato.',
         read: () => ctx.api(`portfolio/context?${new URLSearchParams({ organization_id: ctx.organization.id, contract_id: id, section: 'facilities' })}`),
         render: ({ rows }) => (rows.length ? recordRows(rows.slice(0, SHOWN).map((o) => { const balance = o.latest_balance?.outstanding_amount; return [recordLink(ctx, 'operacao', o.id, o.name), balance === null || balance === undefined ? 'Sem saldo' : amount(balance, o.currency),
-          [o.latest_balance?.as_of ? `Saldo em ${formatDate(o.latest_balance.as_of)}` : null, o.maturity_on ? `vence ${formatDate(o.maturity_on)}` : null].filter(Boolean).join(' · ') || null]; })) : null) }),
+          [o.latest_balance?.as_of ? `Saldo em ${formatDate(o.latest_balance.as_of)}` : null, o.maturity_on ? dueText(o.maturity_on) : null].filter(Boolean).join(' · ') || null]; })) : null) }),
       lazySection('Documento, contrato e cadastro', { testid: 'record-agreement', empty: 'Nenhuma condição deste contrato aparece em mais de um registro.',
         read: () => Promise.all([ctx.api(`record-agreement?${new URLSearchParams({ organization_id: ctx.organization.id, contract_id: id })}`), import('../record-agreement.js')]),
         render: ([data, view]) => view.contractAgreement(ctx, data, { onTask: () => panel.reread() }) }),

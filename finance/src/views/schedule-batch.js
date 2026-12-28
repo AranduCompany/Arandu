@@ -1,6 +1,6 @@
 // Cronogramas de várias operações, de uma vez: preencher, conferir e gravar. As regras das parcelas estão em schedule-batch.mjs; a
 // gravação é a mesma do formulário de uma operação, com a versão esperada (zero, porque nenhuma delas tem cronograma).
-import { el, formatDate, plural, textSpan, todayIso } from '../core.js';
+import { dueText, el, formatDate, plural, textSpan, todayIso } from '../core.js';
 import { button, emptyState, field, mutedText, onSubmit, rateControl } from '../ui.js';
 import { operationActionHref } from '../../../lib/finance/intent-actions.mjs';
 import { operationsWithoutSchedule, sameSchedule, scheduleFromOperation } from '../../../lib/finance/schedule-batch.mjs';
@@ -47,7 +47,7 @@ export function openScheduleBatch(ctx, entities, { facilities, declared }) {
     c.count.addEventListener('input', () => { counted = c.count.value !== ''; });
     for (const control of [c.first, c.every]) control.addEventListener('change', () => { if (c.every.value) suggest(); });
     shape();
-    return batchItem(item, { sub: [facility.provider_name, `saldo de ${money(item, item.outstanding)} em ${formatDate(item.as_of)}`, facility.maturity_on ? `vence em ${formatDate(facility.maturity_on)}` : 'sem vencimento registrado', entities.rows.length ? entityName(entities, facility.legal_entity_id) : null],
+    return batchItem(item, { sub: [facility.provider_name, `saldo de ${money(item, item.outstanding)} em ${formatDate(item.as_of)}`, facility.maturity_on ? dueText(facility.maturity_on) : 'sem vencimento registrado', entities.rows.length ? entityName(entities, facility.legal_entity_id) : null],
       body: el('div', { class: 'batch-fields' }, Object.values(item.fields)) });
   }
 

@@ -6,6 +6,7 @@ import { economicEntitySelect } from './entities.js';
 import { recordLink } from './context-panel.js';
 import { outsideDebtNote } from './shared/group-level.js';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
+import { leftTexts } from '../../../lib/finance/maturity-only.mjs';
 
 const GROUP = 'all';
 const percent = (bps) => `${(bps / 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
@@ -27,6 +28,8 @@ export function relationText(relation, read, entity = null) {
   return parts.join(' · ');
 }
 
+/** O que ficou fora de "vence em 12 meses", com o motivo: dívida vencida ou saldo antigo não é "sem data". */
+const leftOut = (row, currency) => [...leftTexts(row.undated_parts, (value) => moneyIn(value, currency)), ...(row.unscheduled ? [`${plural(row.unscheduled, 'operação', 'operações')} sem cronograma`] : [])];
 const startsLaterText = (count) => (count ? plural(count, 'operação ainda não começou', 'operações ainda não começaram') : null);
 
 function institutionRow(ctx, row, currency, relation, read, entity) {
@@ -40,15 +43,15 @@ function institutionRow(ctx, row, currency, relation, read, entity) {
     cell('Saldo', row.outstanding === null ? '—' : moneyIn(row.outstanding, currency)),
     // Sem cronograma, "nada vence" não é uma leitura: a parcela só não foi registrada.
     cell('Vence em 12 meses', row.due_12m === null ? '—' : (row.unscheduled || row.undated) && !Number(row.due_12m) ? 'Não informado' : moneyIn(row.due_12m, currency),
-      [row.undated ? `${moneyIn(row.undated, currency)} sem data` : null, row.unscheduled ? `${plural(row.unscheduled, 'operação', 'operações')} sem cronograma` : null].filter(Boolean).join(' · ') || null),
-    cell('Próxima parcela', row.next_due_on ? formatDate(row.next_due_on) : 'Sem data', row.next_due_note ? row.next_due_note : row.unscheduled && row.unscheduled === row.operations - row.without_balance - (row.not_started ?? 0) ? 'vencimento final' : null)
+      leftOut(row, currency).join(' · ') || null),
+    cell('Próxima parcela', row.next_due_on ? formatDate(row.next_due_on) : 'Sem data', row.next_due_note ? row.next_due_note : row.next_due_on && row.undated ? 'sem contar o que ficou fora' : row.unscheduled && row.unscheduled === row.operations - row.without_balance - (row.not_started ?? 0) ? 'vencimento final' : null)
   ]);
 }
 
 /** O que vence em 12 meses na moeda. Saldo sem data nenhuma não é "zero vence": é o que não se sabe. */
 function dueText(view) {
   if (view.due_12m === null) return null;
-  const left = [view.undated ? `${moneyIn(view.undated, view.currency)} sem data` : null, view.unscheduled ? `${plural(view.unscheduled, 'operação', 'operações')} sem cronograma` : null].filter(Boolean).join(' e ');
+  const parts = leftOut(view, view.currency), left = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} e ${parts.at(-1)}` : parts[0] ?? '';
   if (left && !Number(view.due_12m)) return `vencimentos em 12 meses não informados: ${left}`;
   return `${moneyIn(view.due_12m, view.currency)} vencem em 12 meses${left ? `, parcial: ${left}` : ''}`;
 }
@@ -100,6 +103,8 @@ export async function counterpartyExposureCard(ctx, entities) {
       const group = outsideDebtNote(ctx, data);
       const unread = data.by_currency.length ? '' : relationText({}, data.read);
       body.replaceChildren(...[...(data.by_currency.length ? [...data.by_currency.map((view) => currencyBlock(ctx, view, data, relations, entity)),
+        // Parcela que venceu depois do último saldo: um saldo de hoje por operação resolve todas de uma vez.
+        ctx.can('edit_profile') && data.by_currency.some((view) => view.undated_parts?.some((part) => part.kind === 'stale')) ? el('div', { class: 'form-actions' }, linkButton('Atualizar saldos', ctx.href(portfolioHref(entity, 'atualizar-saldos')), { size: 'sm' })) : null,
         el('p', { class: 'cpx-note muted' }, [textSpan(data.ladder_status === 'available' ? 'Principal pelas parcelas declaradas ou, sem elas, pelo saldo no vencimento final. ' : 'As parcelas não puderam ser lidas agora. '),
           el('a', { href: ctx.href(`/finance/twin.html${entity ? `?entidade=${encodeURIComponent(entity)}` : ''}#vencimentos`), text: 'Ver vencimentos no Twin' }), textSpan(entity ? '.' : '. Escolha uma entidade para ver o caixa sem uma instituição.')])]
         : [el('div', { class: 'cpx-empty' }, [mutedText(entity ? 'Esta entidade não tem operação de dívida ativa.' : 'Nenhuma operação de dívida ativa registrada.'), linkButton('Abrir a carteira', ctx.href(portfolioHref(entity)), { size: 'sm' })]),

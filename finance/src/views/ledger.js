@@ -82,7 +82,7 @@ const lines = (items = [], cls = null) => items.map((text) => el('p', { class: c
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const contractName = (contract) => contract.title
-  || [contract.provider_name, productLabel(contract.product, { short: true }), contract.ends_on ? `vence ${formatDate(contract.ends_on)}` : ''].filter(Boolean).join(' · ') || 'Contrato sem título';
+  || [contract.provider_name, productLabel(contract.product, { short: true }), contract.ends_on ? `até ${formatDate(contract.ends_on)}` : ''].filter(Boolean).join(' · ') || 'Contrato sem título';
 
 // Chegada a partir de um contrato (?contrato=): diz de onde a pessoa veio,
 // devolve-a ao contrato e declara o recorte que o servidor de fato aplicou.

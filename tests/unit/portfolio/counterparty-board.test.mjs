@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { counterpartyBoard } from '../../../lib/finance/counterparty-board.mjs';
 import { counterpartyEffect } from '../../../lib/finance/counterparty-effect.mjs';
 import { buildDebtStructure } from '../../../lib/finance/debt-structure.mjs';
+import { leftTexts } from '../../../lib/finance/maturity-only.mjs';
 
 const today = '2026-12-23';
 const exposure = (id, outstanding, more = {}) => ({ facility_id: id, name: `Operação ${id}`, legal_entity_id: 'e', status: 'active', currency: 'BRL', indexer: 'cdi', contract_id: null, balance: outstanding === null ? null : { outstanding, as_of: '2026-12-01' }, ...more });
@@ -34,6 +35,21 @@ test('sem data não vira zero em silêncio; escada não lida deixa o vencimento 
   assert.deepEqual([unread.by_currency[0].due_12m, unread.by_currency[0].institutions[0].due_12m, unread.by_currency[0].institutions[0].undated], [null, null, null]);
   const nothing = run([exposure('a', null)], REG, []);
   assert.deepEqual([nothing.by_currency[0].outstanding, nothing.by_currency[0].institutions[0].outstanding, nothing.by_currency[0].institutions[0].share_bps, nothing.by_currency[0].institutions[0].due_12m], [null, null, null, null]);
+});
+
+test('o que fica fora da conta diz o motivo: dívida vencida e saldo antigo não são "sem data"', () => {
+  const registry = { ...REG, e: { provider_id: 'p2', provider: 'Boreal', maturity_on: '2026-12-10' }, f: { provider_id: 'p2', provider: 'Boreal', maturity_on: '2029-05-01' }, g: { provider_id: 'p1', provider: 'Atlas', maturity_on: '2029-05-01' } };
+  const gap = (id, reason) => ({ facility_id: id, status: 'unavailable', reasons: [reason] });
+  const out = run([exposure('a', '300.00'), exposure('c', '80.00'), exposure('e', '42.00'), exposure('f', '22.50'), exposure('g', '9.00')], registry,
+    [available('a', [['2027-01-10', 300]]), gap('e', 'payments_since_balance_unknown'), gap('f', 'payments_since_balance_unknown'), gap('g', 'principal_exceeds_balance')]);
+  const [brl] = out.by_currency, of = (id) => brl.institutions.find((row) => row.provider_id === id);
+  // Vencimento final passado vem antes do problema do cronograma, e cada motivo soma à parte, no total e na instituição.
+  assert.deepEqual(of('p2').undated_parts, [{ kind: 'overdue', amount: '42.00' }, { kind: 'stale', amount: '22.50' }, { kind: 'undated', amount: '80.00' }]);
+  assert.deepEqual(of('p1').undated_parts, [{ kind: 'mismatch', amount: '9.00' }]);
+  assert.deepEqual(brl.undated_parts.map((part) => part.kind), ['overdue', 'stale', 'mismatch', 'undated']);
+  assert.equal(brl.undated_parts.reduce((total, part) => total + Number(part.amount), 0), Number(brl.undated));
+  assert.deepEqual(leftTexts(of('p2').undated_parts, (value) => `R$ ${value}`), ['R$ 42.00 com vencimento já passado', 'R$ 22.50 com o saldo a atualizar', 'R$ 80.00 sem data']);
+  assert.deepEqual(run([exposure('a', '80.00')], REG, null).by_currency[0].undated_parts, [], 'escada não lida não vira motivo');
 });
 
 test('todas as instituições aparecem, mesmo depois da oitava, e operação sem instituição é nomeada', () => {

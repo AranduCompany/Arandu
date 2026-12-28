@@ -175,6 +175,8 @@ export function relativeDays(value) {
   if (days === -1) return 'ontem';
   return days > 0 ? `em ${days} dias` : `há ${-days} dias`;
 }
+/** "vence em 20 de mar de 2027", ou "venceu em" quando o dia já passou. */
+export const dueText = (value) => `${daysUntil(value) < 0 ? 'venceu' : 'vence'} em ${formatDate(value)}`;
 export function timeAgo(value) {
   const date = parseDay(value);
   if (!date) return '';

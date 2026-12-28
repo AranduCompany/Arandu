@@ -37,7 +37,7 @@ console.log('Covenants: unknown vs numeric facts, review choices, coverage, empt
  const UUIDISH=/[0-9a-f]{8}-[0-9a-f]{4}-/i;
  assert.equal(contractOptionLabel({rfq_title:'Capital de giro 2026',provider_name:'Banco Aurora'}),'Capital de giro 2026 · Banco Aurora','contrato de RFQ');
  assert.equal(contractOptionLabel({title:'Contrato manual',provider_name:'Banco Aurora'}),'Contrato manual · Banco Aurora','registrado manualmente');
- assert.equal(contractOptionLabel({provider_name:'Banco Aurora',product:'credit',ends_on:'2027-03-31'}),'Banco Aurora · Crédito empresarial · vence 31/03/2027','legado');
+ assert.equal(contractOptionLabel({provider_name:'Banco Aurora',product:'credit',ends_on:'2027-03-31'}),'Banco Aurora · Crédito empresarial · até 31/03/2027','legado');
  assert.equal(contractOptionLabel({}),'Contrato sem título');
  for(const c of [{},{title:null,rfq_title:null},{provider_name:'Banco Aurora'}]){
   const [value,label]=opts(c).find(([v])=>v===id);
