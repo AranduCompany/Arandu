@@ -202,7 +202,11 @@ test('covenants: fora do limite vem primeiro, exceção é dita e cláusula do g
   assert.deepEqual(rows.map((row) => [row.measured, row.limit, row.room]), [['2,1x', '≤ 2,5x', '0,4x'], ['1,8x', '≥ 2x', '0,2x fora'], ['Só entrega', 'Não se aplica', 'Não se aplica'], ['Nunca medido', '≤ 2,5x', 'Sem medição']]);
   assert.match(text(section(report, 'covenants')), /2 cláusulas estão registradas no nível do grupo e não entram no recorte desta entidade\./);
   assert.match(report.attention[0].text, /Cobertura de juros está fora do limite: 1,8x, com limite ≥ 2x\. A exceção vale até 31\/12\/2026\./);
-  assert.equal(report.headline.find((row) => row.section === 'covenants').value, '1 de 2');
+  // A entrega de documento não tem índice: não conta como medição que falta.
+  const { value, hint } = report.headline.find((row) => row.section === 'covenants');
+  assert.deepEqual([value, hint.split(' · ')[0]], ['1 de 2', '1 nunca medida']);
+  const paper = buildExecutiveReport({ ...empty, group: false, board: { items: [clause({ metric: null, threshold: null, last: null })], outside: 0, late: 0 } }).headline.find((row) => row.section === 'covenants');
+  assert.deepEqual([paper.value, paper.hint], ['Só entregas', null]);
   // Conclusão de revisão é dita quando existe; medição sem revisão continua só como medição.
   const said = (status) => buildExecutiveReport({ ...empty, group: false, board: { items: [clause({ status, last: { value: '2.5852', within_limit: false, headroom: '-0.0852', period_end: '2026-03-31', status } })], outside: 1, late: 0 } }).attention[0].text;
   assert.equal(said('non_compliant'), 'Dívida líquida / EBITDA está fora do limite: 2,5852x, com limite ≤ 2,5x. A revisão concluiu que não foi cumprido.');
@@ -216,7 +220,7 @@ test('covenants do grupo: o que está fora do limite ou vencido é dito no relat
   const boardAbove = { items: [clause({ title: 'Dívida do grupo', due_on: '2026-05-01', late: true, step: 'measure' }), breach], outside: 1, late: 1 };
   const own = buildExecutiveReport({ ...empty, group: false, board: { items: [clause({ last: null })], outside: 0, late: 0 }, boardAbove });
   const top = (report) => report.headline.find((row) => row.section === 'covenants');
-  assert.deepEqual([top(own).value, top(own).hint], ['Nenhuma medida', '1 sem medição · no nível do grupo: 1 fora do limite e 1 com prazo vencido']);
+  assert.deepEqual([top(own).value, top(own).hint], ['Nenhuma medida', '1 nunca medida · no nível do grupo: 1 fora do limite e 1 com prazo vencido']);
   assert.match(text(section(own, 'covenants')), /não entram no recorte desta entidade: 1 fora do limite e 1 com prazo vencido\./);
   assert.deepEqual(own.attention.map((row) => row.text), ['Cobertura de juros, no nível do grupo, está fora do limite: 1,8x, com limite ≥ 2x. A exceção vale até 31/12/2026.',
     'Dívida do grupo, no nível do grupo: prazo de 01/05/2026 vencido. Falta a medição deste período.']);
@@ -329,7 +333,11 @@ test('vencimentos: total com operação sem cronograma sai como parcial, com o n
   const calendar = { ...empty.calendar, items: [due()], unscheduled: [{ operation: 'Frota', amount: '980000.00', currency: 'BRL', maturity_on: '2029-09-15' }] };
   const report = buildExecutiveReport({ ...empty, calendar });
   assert.match(text(section(report, 'vencimentos')).replace(/\s/g, ' '), /Total parcial: Frota não tem cronograma\. O saldo de R\$ 980\.000,00 vence por inteiro em 15\/09\/2029/);
-  assert.match(report.headline.find((row) => row.section === 'vencimentos').hint, /parcial: 1 operação sem cronograma/);
+  const hint = (over) => buildExecutiveReport({ ...empty, calendar: { ...calendar, ...over } }).headline.find((row) => row.section === 'vencimentos').hint;
+  assert.match(hint({}), /parcial: 1 operação sem cronograma$/);
+  const outside = [{ operation: 'Dólar', reason: 'as parcelas declaradas somam mais que o saldo' }, { operation: 'Linha', reason: 'sem saldo registrado' }];
+  assert.match(hint({ outside }), /parcial: 1 operação sem cronograma e 2 fora da conta$/);
+  assert.match(hint({ outside, unscheduled: [] }), /parcial: 2 operações fora da conta$/);
   const full = buildExecutiveReport({ ...empty, calendar: { ...calendar, unscheduled: [] } });
   assert.doesNotMatch(text(full), /parcial/i);
 });

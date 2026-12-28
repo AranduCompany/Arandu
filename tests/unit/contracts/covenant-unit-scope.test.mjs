@@ -62,7 +62,7 @@ test('relatório executivo: cláusula do grupo fora do limite é dita na empresa
     const report = await call('economic-report', { ...scope, months: '3' });
     return [report.headline.find((item) => item.section === 'covenants').hint, report.attention.filter((item) => /Do grupo/.test(item.text)).map((item) => item.text)];
   };
-  for (const scope of [{}, { legal_entity_id: UNIT }]) assert.deepEqual(await said(scope), ['2 sem medição · no nível do grupo: 1 fora do limite', ['Do grupo, no nível do grupo, está fora do limite: 4,1x, com limite ≤ 3,5x.']]);
+  for (const scope of [{}, { legal_entity_id: UNIT }]) assert.deepEqual(await said(scope), ['2 nunca medidas · no nível do grupo: 1 fora do limite', ['Do grupo, no nível do grupo, está fora do limite: 4,1x, com limite ≤ 3,5x.']]);
   const whole = await call('economic-report', { legal_entity_id: null, months: '3' });
   assert.doesNotMatch(whole.headline.find((item) => item.section === 'covenants').hint, /nível do grupo/);
   assert.equal(whole.attention.filter((item) => /Do grupo está fora do limite/.test(item.text)).length, 1);

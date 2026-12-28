@@ -52,6 +52,19 @@ async function openCenter(page, search = '') {
   return rail;
 }
 
+test('séries que o Arandu ainda não leu ficam numa linha só, e a que foi lida continua com a dela', async ({ page }) => {
+  const blank = (kind) => ({ ...events[3], kind });
+  let list = ['ipca', 'fx', 'selic', 'cdi'].map(blank);
+  await setup(page, { list: () => list });
+  const rail = await openCenter(page);
+  await expect(rail.getByRole('listitem')).toHaveCount(1);
+  await expect(rail.getByRole('listitem')).toContainText('IPCA, Dólar, Meta Selic e CDI: ainda não lidos');
+  list = [events[1], blank('fx'), blank('cdi')];
+  const again = await openCenter(page);
+  await expect(again.getByRole('listitem')).toHaveCount(2);
+  await expect(again.getByTestId('events-unread')).toContainText('Dólar e CDI: ainda não lidos');
+});
+
 test('do acontecimento à investigação: fato, operação, efeito separado por natureza e covenant do mesmo contrato', async ({ page }) => {
   const calls = await setup(page);
   const rail = await openCenter(page);
