@@ -6,6 +6,8 @@ import { card, tag, button, linkButton, emptyState, errorState, loading, toast, 
 import { memberName } from '../shared/people.js';
 import { loadEntities } from '../entities.js';
 import { entitySettings, memberScopes } from '../entity-forms.js';
+import { ROLE_SCOPE, otherReviewers } from '../../../../lib/finance/team-invite.mjs';
+import { requestedAction } from '../../../../lib/finance/intent-actions.mjs';
 import { mods, need } from './capabilities.js';
 
 /* global __ARANDU_DEMO__ */
@@ -19,12 +21,6 @@ const PREFERENCE_TYPES = [['approval_requested', 'Aprovação solicitada a mim']
   ['economic_mission_proposed', 'Missão econômica para decidir'], ['economic_mission_decided', 'Missão econômica que propus foi decidida'],
   ['economic_mission_closed', 'Missão econômica encerrada']];
 
-const ROLE_SCOPE = {
-  admin: { can: ['Administrar equipe, papéis e a regra de aprovação', 'Criar solicitações, convidar instituições e registrar decisões e contratos', 'Aprovar quando for aprovador designado', 'Atribuir, concluir e reabrir tarefas'], cannot: [] },
-  finance_manager: { can: ['Criar solicitações, convidar instituições e registrar decisões e contratos', 'Aprovar quando for aprovador designado', 'Atribuir, concluir e reabrir tarefas', 'Atualizar o perfil financeiro'], cannot: ['Equipe, papéis e regra geral de aprovação (administração)'] },
-  analyst: { can: ['Comparar propostas e preparar a análise', 'Atualizar o perfil financeiro e anexar documentos', 'Concluir e reabrir tarefas', 'Aprovar quando for aprovador designado'], cannot: ['Criar solicitações e registrar decisões ou contratos (gestão financeira)', 'Atribuir responsáveis de tarefas (gestão financeira)', 'Equipe, papéis e regra de aprovação (administração)'] },
-  viewer: { can: ['Acompanhar solicitações, propostas, contratos e tarefas', 'Aprovar ou pedir alterações quando for aprovador designado', 'Ler os comentários da equipe'], cannot: ['Comentar e mencionar (análise e gestão)', 'Criar solicitações e registrar decisões ou contratos (gestão financeira)', 'Concluir, criar ou atribuir tarefas (análise e gestão)', 'Alterar dados da empresa e o perfil financeiro'] }
-};
 
 export async function settings(ctx) {
   ctx.header({ title: 'Configurações', subtitle: 'Sua conta, a empresa, quem aprova, as integrações e os dados.' });
@@ -71,7 +67,7 @@ export async function settings(ctx) {
     add('conta', 'acesso', 'Seu acesso', `${ROLE_LABELS[role] || 'Papel'} em ${organization.legal_name}`, () => el('div', { class: 'access-scope', id: 'access-scope' }, [
       el('div', {}, [el('h3', { class: 'access-scope-title', text: 'Você pode' }), el('ul', { class: 'access-list' }, scope.can.map((text) => el('li', { text })))]),
       el('div', {}, [el('h3', { class: 'access-scope-title', text: 'Fica com outros papéis' }), scope.cannot.length ? el('ul', { class: 'access-list muted' }, scope.cannot.map((text) => el('li', { text }))) : mutedText('Nada: este é o papel com acesso completo à organização.')]),
-      el('p', { class: 'muted small span-2', text: role === 'admin' ? 'Papéis são definidos em "Equipe e papéis". O acesso a cada entidade do grupo segue o escopo concedido.' : 'Precisa de outro acesso? Peça a um administrador da organização. O acesso a cada entidade do grupo segue o escopo concedido.' })
+      el('p', { class: 'muted small span-2', text: role === 'admin' ? 'O papel de cada pessoa é escolhido no convite, em "Equipe e papéis". O acesso a cada entidade do grupo segue o escopo concedido.' : 'Precisa de outro acesso? Peça a um administrador da organização. O acesso a cada entidade do grupo segue o escopo concedido.' })
     ]));
   }
 
@@ -185,7 +181,19 @@ export async function settings(ctx) {
   const team = () => el('ul', { class: 'member-list', role: 'list' }, (ctx.members || []).map((member) => el('li', { class: 'member-row' }, [
     person(member.display_name || memberName(ctx.members, member.user_id), member.title || null), tag(ROLE_LABELS[member.role] || member.role), member.user_id === ctx.viewer?.id ? tag('você', 'accent') : null
   ])));
-  add('empresa', 'equipe', 'Equipe e papéis', 'Quem cria solicitações, quem aprova e quem só acompanha.', () => (ctx.members || []).length ? team() : emptyState({ title: 'Equipe indisponível', compact: true }));
+  // O pedido do link é lido agora: a seção chega depois da tela, quando o endereço já foi limpo.
+  const inviting = requestedAction(location.search) === 'convidar-pessoa';
+  const invite = async () => (await import('./team.js')).openMemberInvite(ctx);
+  add('empresa', 'equipe', 'Equipe e papéis', 'Quem cria solicitações, quem aprova e quem só acompanha.', () => {
+    if (!(ctx.members || []).length) return emptyState({ title: 'Equipe indisponível', compact: true });
+    if (!advanced) return team();
+    if (admin && inviting) queueMicrotask(invite);
+    return el('div', { class: 'stack' }, [
+      otherReviewers(ctx.members, null)?.length === 1 ? el('p', { class: 'callout callout-info compact', text: 'Só uma pessoa da equipe pode revisar e aprovar. Medições, pagamentos lançados e missões pedem uma segunda pessoa da administração ou da gestão financeira.' }) : null,
+      team(),
+      admin ? el('div', { class: 'actions' }, button('Convidar pessoa', { size: 'sm', iconName: 'plus', attrs: { 'data-intent': 'convidar-pessoa' }, onClick: invite })) : mutedText('Quem administra a equipe convida novas pessoas.')
+    ].filter(Boolean));
+  });
 
   if (!advanced) {
     const fail = button('Simular falha na próxima gravação', { iconName: 'alert', onClick: () => { ctx.transport.simulateFailure(); toast('A próxima ação que grava dados vai falhar uma vez. Veja a mensagem de erro e tente de novo.', 'info'); } });

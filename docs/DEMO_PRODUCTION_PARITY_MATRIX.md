@@ -11,7 +11,7 @@ A Demo canônica (`ARANDU_ENV=demo`) é o mesmo build da `main` ligado a um Supa
 | ID | Capacidade | Rotas (Oficial = Demo) | Recursos da API | Cobertura do dataset | Estado local | Lacuna / limitação |
 | --- | --- | --- | --- | --- | --- | --- |
 | PLT-ENV | Ambiente identificado (selo e marcador do banco) | — | `organizations` | “Aplicação em ARANDU_ENV=demo”; “Banco marcado como demonstração” | `PARITY_VERIFIED` | — |
-| PLT-ORG | Organização, membros e papéis | `/finance/settings.html` | `organizations`, `members`, `approval-policy` | “Organização Vitta Foods visível para a tesouraria” | `PARITY_VERIFIED` | — |
+| PLT-ORG | Organização, membros e papéis | `/finance/settings.html`<br>`/finance/invite.html` | `organizations`, `members`, `approval-policy` | “Organização Vitta Foods visível para a tesouraria” | `PARITY_VERIFIED` | — |
 | PLT-PERSONA | Entrada por persona (sessão real do Supabase DEMO) | — | `auth/demo-personas`, `auth/demo-login` | Sem dado próprio: autentica contas sintéticas criadas pelo seed; coberto por scripts/test-demo-personas.mjs | `PARITY_VERIFIED` | — |
 | WRK-DASH | Início: pendências, prazos e atividade | `/finance/index.html`<br>`/finance/dashboard.html` | `overview`, `dashboard` | “Aprovação pendente na etapa da CFO”; “Contrato de crédito em janela de renovação” | `PARITY_VERIFIED` | — |
 | WRK-TASKS | Tarefas | `/finance/tasks.html` | `tasks` | “Tarefas abertas” | `PARITY_VERIFIED` | — |

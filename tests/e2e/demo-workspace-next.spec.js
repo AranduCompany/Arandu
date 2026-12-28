@@ -63,6 +63,8 @@ test('presets de workspace: executivo reduz o painel, operacional adensa, e mexe
   await picker.getByRole('button', { name: 'Operacional' }).click();
   await expect(html(page)).toHaveAttribute('data-density', 'compact');
   expect(await modules()).toEqual(['attention', 'inflight', 'pipeline', 'tasks', 'recent-rfqs', 'renewals', 'activity']);
+  // A lista chega depois do desenho e empurra o botão: o clique espera por ela.
+  await expect(page.locator('[data-module="activity"] .activity-item').first()).toBeVisible();
   await page.getByRole('button', { name: 'Ocultar Atividade recente' }).click();
   expect((await stored(page)).appearance.preset).toBe('custom');
   await picker.getByRole('button', { name: 'Equilibrado' }).click();

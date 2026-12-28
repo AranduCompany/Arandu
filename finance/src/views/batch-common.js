@@ -33,7 +33,7 @@ export const definite = (cause) => cause.status >= 400 && cause.status < 500;
 
 /**
  * Grava uma operação por vez e mostra o resultado. `saveOne(item)` define `item.state` e devolve o erro que interrompe as seguintes, ou null.
- * @param {{ ctx: object, area: HTMLElement, flags: object, saveOne: Function, words: { done: Function, none: string, state: Record<string,string>, complete?: string }, onFix: Function, next: (chosen: object[]) => Node|null }} options
+ * @param {{ ctx: object, area: HTMLElement, flags: object, saveOne: Function, words: { done: Function, none: string, state: Record<string,string>, complete?: string, after?: () => Node|null }, onFix: Function, next: (chosen: object[]) => Node|null }} options
  */
 export function batchRunner({ ctx, area, flags, saveOne, words, onFix, next }) {
   async function run(chosen, first = true) {
@@ -58,7 +58,7 @@ export function batchRunner({ ctx, area, flags, saveOne, words, onFix, next }) {
       stop && sessionLink(stop) ? el('p', { class: 'small' }, [textSpan('Sua sessão expirou. '), sessionLink(stop)]) : null,
       left.length ? el('ul', { class: 'plain-list small' }, left.map((item) => el('li', { text: `${nameOf(item)}: ${words.state[item.state]}.${item.reason ? ` ${item.reason}` : ''}` }))) : null,
       retry.some((item) => item.state === 'unknown') ? mutedText('Continuar confere primeiro o que o servidor já gravou. Nada é duplicado.') : null,
-      !left.length && words.complete ? mutedText(words.complete) : null,
+      !left.length && words.complete ? mutedText(words.complete) : null, left.length ? null : words.after?.() ?? null,
       el('div', { class: 'form-actions' }, [
         left.some((item) => item.state === 'refused') ? button('Corrigir os recusados', { variant: 'ghost', onClick: () => { for (const item of left) if (item.state === 'refused') item.node = null; onFix(); } }) : null,
         retry.length ? button('Continuar o que faltou', { variant: 'primary', iconName: 'refresh', onClick: () => run(chosen, false) }) : null,

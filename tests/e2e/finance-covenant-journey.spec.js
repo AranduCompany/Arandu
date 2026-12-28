@@ -26,8 +26,8 @@ function server({ periodEnd = '2026-11-30' } = {}) {
   return { state, record };
 }
 
-async function setup(page, who, db) {
-  const viewer = MEMBERS.find((m) => m.user_id === who);
+async function setup(page, who, db, team = MEMBERS) {
+  const viewer = team.find((m) => m.user_id === who);
   await page.clock.setFixedTime(new Date(NOW));
   await page.route('**/api/finance/**', async (route) => {
     const request = route.request();
@@ -49,7 +49,7 @@ async function setup(page, who, db) {
       return reply({}, 404);
     }
     if (path === 'organizations') return reply({ rows: [{ id: ORG, kind: 'BUYER', legal_name: 'Grupo Teste' }] });
-    if (path === 'members') return reply({ rows: MEMBERS, viewer_id: who });
+    if (path === 'members') return reply({ rows: team, viewer_id: who });
     if (path === 'entities') return reply({ rows: [], scope: 'group', can_admin: viewer.role === 'admin' });
     if (path === 'overview') return reply({ organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo Teste' }, providers: [{ id: BANK, name: 'Banco Sintético' }], contracts: [{ id: CONTRACT, provider_id: BANK, provider_name: 'Banco Sintético', product: 'credit', title: 'Capital de giro', status: 'active' }], rfqs: [], tasks: [] });
     if (path === 'tasks') return reply({ rows: url.searchParams.get('task_id') ? [{ ...state.task }] : [] });
@@ -108,6 +108,24 @@ test('do prazo vencido ao descumprimento: a analista mede em um clique, passa pe
   await expect(panel(page).getByRole('button', { name: 'Revisar período' })).toHaveCount(0);
   await expect(panel(page).getByTestId('record-measure')).toContainText('O valor medido não atende o limite: 0,2x fora. A conclusão depende da revisão.');
   await noOverflow(page);
+});
+
+test('sem outra pessoa que revise: a administração é levada ao convite, e a gestão sabe a quem pedir', async ({ page }) => {
+  const measured = () => { const db = server(); db.state.measurements.push({ id: uid(100), measured_value: '2.4', measured_on: TODAY, source_reference: 'Balancete', provenance: 'Controladoria', recorded_by: BRUNO }); return db; };
+  const open = async (team) => {
+    await setup(page, BRUNO, measured(), team);
+    await page.goto('/finance/covenants.html');
+    await page.getByRole('button', { name: 'Ver período: Dívida líquida / EBITDA' }).click();
+    return panel(page).getByTestId('record-missing');
+  };
+  const bruno = MEMBERS.find((one) => one.user_id === BRUNO), analysts = MEMBERS.filter((one) => one.role === 'analyst');
+  const alone = await open([{ ...bruno, role: 'admin' }, ...analysts]);
+  await expect(alone).toContainText('É preciso outro administrador ou gestor financeiro.');
+  await expect(alone.getByRole('link', { name: 'Convidar pessoa' })).toHaveAttribute('href', '/finance/settings.html?acao=convidar-pessoa#equipe');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  const manager = await open([{ ...bruno, role: 'finance_manager' }, ...analysts]);
+  await expect(manager).toContainText('Peça a quem administra a equipe.');
+  await expect(manager.getByRole('link', { name: 'Convidar pessoa' })).toHaveCount(0);
 });
 
 test('gestor que mediu passa a tarefa do período a quem pode revisar; a revisora conclui e o próximo passo é a exceção', async ({ page, context }) => {

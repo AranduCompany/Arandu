@@ -8,7 +8,7 @@ import { moneyInput } from '../../../../lib/finance/money-input.mjs';
 import { ebitdaRatio } from '../../../../lib/finance/covenant-room.mjs';
 import { debtOfClause } from '../../../../lib/finance/registered-debt.mjs';
 import { OPERATORS } from '../../../../lib/finance/covenants.mjs';
-import { memberName } from '../shared/people.js';
+import { memberName, missingReviewer } from '../shared/people.js';
 import { taskChangeError } from '../shared/tasks.js';
 import { registeredDebt } from '../shared/registered-debt.js';
 import { covenantValue } from './covenant-shared.js';
@@ -26,7 +26,7 @@ export function reviewHandoff(ctx, { period, recordedBy }) {
     const ready = holder && candidates.some((m) => m.user_id === holder);
     const line = el('p', { role: 'status' }, [textSpan(ready ? `A revisão está com ${memberName(ctx.members, holder)}. ` : holder ? `A tarefa do período está com ${memberName(ctx.members, holder)}, que não pode concluir esta revisão. ` : 'Ninguém foi avisado da revisão. '), link()]);
     if (!ctx.can('create_rfq')) { slot.replaceChildren(line, ready ? '' : mutedText('Quem administra a equipe define quem revisa.')); return; }
-    if (!candidates.length) { slot.replaceChildren(line, mutedText('Nenhuma outra pessoa da equipe pode revisar. É preciso outro administrador ou gestor financeiro.')); return; }
+    if (!candidates.length) { slot.replaceChildren(line, missingReviewer(ctx, 'Nenhuma outra pessoa da equipe pode revisar. É preciso outro administrador ou gestor financeiro.') ?? mutedText('Não foi possível ler a equipe agora. Atualize a página para escolher quem revisa.')); return; }
     if (ready && candidates.length === 1) { slot.replaceChildren(line); return; }
     const who = el('select', { class: 'input' }, candidates.map((m) => el('option', { value: m.user_id, text: `${m.display_name || 'Membro'} (${ROLE_LABELS[m.role] ?? 'equipe'})`, selected: m.user_id === holder })));
     const error = el('p', { class: 'field-error', role: 'alert', hidden: true });
