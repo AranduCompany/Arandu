@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MISSION_ORIGINS, MISSION_SOURCE_TOOLS, missionGapText, stepOriginatesMission } from '../../../lib/finance/mission-origins.mjs';
+import { MISSION_ORIGINS, MISSION_SOURCE_TOOLS, missionGapText, missionNeedsEvent, stepOriginatesMission } from '../../../lib/finance/mission-origins.mjs';
 
 const info = { state: 'open', premises_version: 2 };
 const step = (tool, over = {}) => ({ seq: 3, tool, status: 'ok', premises_version: 2, result: { data: {} }, ...over });
@@ -28,6 +28,8 @@ test('etapa que vira proposta: ferramenta, resultado, premissas vigentes, valor,
 
 test('investigação sem missão diz o que falta, sem prometer o que o servidor recusaria', () => {
   assert.match(gap([step('get_facilities')]), /^Nenhuma etapa desta investigação origina missão\. O que origina: choque no CDI, .+ ou divergência entre pagamento e cronograma\.$/);
+  const needs = (steps, over = {}) => missionNeedsEvent({ steps, investigation: info, role: 'analyst', ...over });
+  assert.deepEqual([needs([step('get_facilities')]), needs([step('trace_economic_impact')]), needs([], { role: 'viewer' }), needs([], { investigation: { ...info, state: 'consolidated' } })], [true, false, false, false]);
   assert.match(gap([step('calculate_cdi_impact')]), /^A etapa 3 já pode virar proposta/);
   assert.match(gap([step('calculate_cdi_impact', { premises_version: 1 })]), /premissas anteriores/);
   assert.match(gap([step('get_payment_divergences', { status: 'no_coverage' })]), /terminou sem resultado/);

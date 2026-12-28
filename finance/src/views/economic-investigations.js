@@ -25,7 +25,7 @@ import { eligibleToRun, runProgressText } from '../../../lib/finance/economic-in
 import { SCENARIO_TOOLS, reopenScenarioHref } from '../../../lib/finance/saved-scenarios-copy.mjs';
 import { thresholdFromForm, proposeReasonText, MISSION_BOUNDARY } from '../../../lib/finance/economic-mission-copy.mjs';
 import { canPropose, missionHref, missionStateLabel } from '../../../lib/finance/mission-state.mjs';
-import { missionGapText, stepOriginatesMission } from '../../../lib/finance/mission-origins.mjs';
+import { missionGapText, missionNeedsEvent, stepOriginatesMission } from '../../../lib/finance/mission-origins.mjs';
 
 import { freshTitle, INVESTIGATION_GROUPS, sameInvestigation } from '../../../lib/finance/investigation-list.mjs';
 
@@ -465,7 +465,7 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
       next?.plan_stale ? el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan('O plano foi feito sob premissas anteriores. Planeje de novo para conferir a cobertura atual.')]) : null,
       planned.length ? el('ol', { class: 'inv-list', role: 'list', 'aria-label': 'Análises do plano' }, planned.map((step) => nextItem(step, open, bySeq.get(step.latest_seq) ?? null, staleOf, info))) : null,
       // O caminho de um acontecimento não faz parte do plano: entra quando a pessoa quer ligar a investigação à economia, e dele pode nascer missão.
-      open ? el('div', { class: 'inv-extra' }, [el('div', { class: 'form-actions' }, [
+      open ? el('div', { class: 'inv-extra', 'data-tool': 'trace_economic_impact' }, [el('div', { class: 'form-actions' }, [
         button('Seguir um acontecimento até a dívida', { variant: 'secondary', size: 'sm', iconName: 'arrowRight', onClick: (event) => toggleForm(event.currentTarget.closest('.inv-extra'), 'trace_economic_impact') }),
         planned.length ? button('Planejar de novo', { variant: 'ghost', size: 'sm', onClick: plan }) : null].filter(Boolean))]) : null,
       others.length ? el('h3', { class: 'impact-subhead', text: planned.length ? 'Outras etapas registradas' : 'Etapas registradas' }) : null,
@@ -549,7 +549,8 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
             Number.isInteger(Number(m.step_seq)) && m.step_seq !== null ? mutedText(` A partir da etapa ${m.step_seq}.`) : null
           ].filter(Boolean));
         })), mutedText('Propor não aprova nada. A aprovação é humana, na missão; a execução só cria a tarefa interna de revisão.')]
-        : [mutedText('Nenhuma missão foi proposta a partir desta investigação.'), mutedText(missionGapText({ steps: detail.steps, investigation: detail.investigation, role: ctx.viewer?.role }))];
+        : [mutedText('Nenhuma missão foi proposta a partir desta investigação.'), mutedText(missionGapText({ steps: detail.steps, investigation: detail.investigation, role: ctx.viewer?.role })),
+          missionNeedsEvent({ steps: detail.steps, investigation: detail.investigation, role: ctx.viewer?.role }) ? el('div', { class: 'form-actions' }, [button('Seguir um acontecimento até a dívida', { variant: 'secondary', size: 'sm', iconName: 'arrowRight', onClick: () => openAnalysis('trace_economic_impact', 'form') })]) : null].filter(Boolean);
     return card({ title: 'Missões originadas desta investigação', body });
   }
 

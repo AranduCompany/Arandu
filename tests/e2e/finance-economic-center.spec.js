@@ -377,7 +377,7 @@ async function mockInvestigations(page,{conflictOnce=false,createConflictOnce=fa
       const planned=db.steps.some(s=>s.tool==='plan_investigation');
       const next=planned?{planned:true,plan_seq:1,plan_stale:false,steps:nextAll.map(n=>{const ran=db.steps.some(s=>s.tool===n.tool);return {...n,done:ran,outcome:ran?'partial':'pending',waiting_on:[]};}),sufficiency:{executable:2,with_result:db.steps.filter(s=>s.tool!=='plan_investigation').length,partial:db.steps.filter(s=>s.tool!=='plan_investigation').length,no_coverage:0,error:0,pending:db.steps.some(s=>s.tool==='get_financial_costs')?1:2,uncovered_in_plan:1,complete:false}}:{planned:false,steps:[]};
       const freshness={unchecked:['fee_recorded'],steps:db.steps.map(s=>({seq:s.seq,premises_changed:false,records_after_step:newRecord&&s.seq===2?['payment_recorded']:[],possibly_stale:newRecord&&s.seq===2}))};
-      return json(200,{ok:true,entity:'Entidade Teste 1',investigation:info(),steps:db.steps,events:[],freshness,next,tools:{}});
+      return json(200,{ok:true,entity:'Entidade Teste 1',investigation:info(),steps:db.steps,events:[],freshness,next,tools:{},...(db.missions?{missions:db.missions}:{})});
     }
     const body=request.postDataJSON();
     db.calls.push({sub,body});
@@ -855,7 +855,7 @@ test('investigação aberta sem ligação com a economia: a pessoa segue um indi
   await setup(page);
   const db=await mockInvestigations(page);
   db.rows=[{id:INV,objective_kind:'full_review',title:'Custos do semestre',as_of:'2026-12-14',state:'open',version:1,premises_version:1,created_at:'2026-12-14T11:00:00Z',updated_at:'2026-12-14T12:05:00Z'}];
-  db.steps.push({...costStep,seq:1});
+  db.steps.push({...costStep,seq:1});db.missions=[];
   const sent=[];
   await page.route('**/api/finance/economic-investigations/steps',async route=>{
     sent.push(route.request().postDataJSON());
@@ -868,7 +868,11 @@ test('investigação aberta sem ligação com a economia: a pessoa segue um indi
   const main=page.locator('#main');
   await savedList(page).getByRole('button',{name:/Custos do semestre/}).first().click();
   await expect(main.getByRole('button',{name:'Propor missão'})).toHaveCount(0);
+  // A aba Missões diz o que origina uma proposta e leva ao formulário que serve a qualquer investigação.
+  await main.getByRole('tab',{name:/^Missões/}).click();
+  await expect(main.getByText('Nenhuma etapa desta investigação origina missão.')).toBeVisible();
   await main.getByRole('button',{name:'Seguir um acontecimento até a dívida'}).click();
+  await expect(main.getByRole('tab',{name:/^Análises/})).toHaveAttribute('aria-selected','true');await expect(main.getByLabel('Indicador')).toBeFocused();
   await expect(main.getByText('O servidor lê a última publicação do Banco Central')).toBeVisible();
   await main.getByRole('button',{name:'Registrar caminho'}).click();
   await expect(main.getByRole('alert').filter({hasText:'Falta: Indicador.'})).toBeVisible();

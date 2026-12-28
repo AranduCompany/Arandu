@@ -17,7 +17,8 @@ import { investigationHref } from '../../../lib/finance/mission-state.mjs';
 import { suggestedTitle } from '../../../lib/finance/saved-scenarios.mjs';
 import { scenarioNextSteps } from '../../../lib/finance/scenario-next-steps.mjs';
 import { COMBINED_MAX_ALTERNATIVES } from '../../../lib/finance/economic-combined-scenario.mjs';
-import { shockLabel, shockText } from '../../../lib/finance/covenant-shock-step.mjs';
+import { covenantFxStep, shockLabel, shockText } from '../../../lib/finance/covenant-shock-step.mjs';
+import { FX_NO_BASELINE_GAP } from '../../../lib/finance/fx-translation.mjs';
 import { expectationReason, expectationScenarios, surveyState } from '../../../lib/finance/market-expectation-copy.mjs';
 
 const SOURCE_SHOWN = 8, UNIT_CLAUSES_SHOWN = 3;
@@ -194,7 +195,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
     if (result.status !== 'calculated') return [callout('warning', scenarioRefusalText(result.reason)), head, gaps].filter(Boolean);
     const sources = (result.sources ?? []).slice(0, SOURCE_SHOWN);
     return [
-      head, ...result.blocks.map(renderBlock), gaps,
+      head, ...result.blocks.map(renderBlock), gaps, kind === 'fx' ? fxCovenant(args, result, s) : null,
       sources.length ? el('details', { class: 'eco-details' }, [el('summary', { text: `Fontes (${result.sources.length})` }),
         el('ul', { class: 'impact-list', role: 'list' }, sources.map((x) => el('li', {}, [basisTag(x.basis), ' ', x.href?.startsWith('/finance/') ? el('a', { href: x.href, text: x.label }) : textSpan(x.label)])))]) : null,
       canWrite() ? saveRow(kind, [{ tool: SCENARIO_KINDS[kind].tool, args }], s) : null
@@ -210,6 +211,16 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
     return el('section', { class: 'eco-block', 'aria-labelledby': 'scenario-next' }, [el('header', { class: 'eco-block-head' }, el('h4', { id: 'scenario-next', text: 'A partir deste cenário' })),
       el('ul', { class: 'impact-list', role: 'list' }, steps.map((step) => el('li', {}, [el('p', { text: step.text }), el('div', { class: 'liq-actions' }, step.actions.map(control).filter(Boolean))]))),
       mutedText('São as telas que tratam cada ponto. O Arandu não indica operação nem instituição, e nada muda sem a sua decisão.')]);
+  }
+
+  /** O dólar também muda o índice de uma cláusula que lê a dívida: a conta sai do cenário combinado, com este já preenchido. */
+  function fxCovenant(args, result, s) {
+    const step = covenantFxStep(factors, args.scenarios ?? [], { baseRead: !result.coverage_gaps?.includes(FX_NO_BASELINE_GAP) });
+    if (!step) return null;
+    const action = step.kind === 'bring' ? button(step.label, { variant: 'secondary', size: 'sm', iconName: 'arrowRight', onClick: () => bring(step) })
+      : step.kind === 'register' && canWrite() ? linkButton('Registrar covenant', ctx.href(`/finance/covenants.html?entidade=${encodeURIComponent(s.entity)}`), { variant: 'ghost', size: 'sm' }) : null;
+    return el('section', { class: 'eco-block', 'aria-labelledby': 'fx-covenant', 'data-testid': 'fx-covenant-step' }, [el('header', { class: 'eco-block-head' }, el('h4', { id: 'fx-covenant', text: 'Efeito no covenant' })),
+      step.kind === 'elsewhere' ? unitClausesNote('combined') : el('p', { text: step.text }), action ? el('div', { class: 'liq-actions' }, [action]) : null].filter(Boolean));
   }
 
   // Guardar: a investigação nasce com as mesmas premissas e cada cálculo vira uma etapa, refeita e gravada pelo servidor.
@@ -322,11 +333,34 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
     (at({ cdi: 'alternatives.0.shock_pp', fx: 'alternatives.0.rate' }[clause.factor]) ?? at('alternatives.0.ebitda_pct'))?.focus();
   }
 
+  /** Choques do CDI (outra aba) ou cenários de dólar já calculados, prontos para chegar ao covenant. O que a pessoa já deixou aqui continua como está. */
+  function bring({ shocks = [], dollars = [], title = null }) {
+    kindSelect.value = 'combined';
+    paintForm();
+    const incoming = [...shocks.map((shock) => ({ field: 'shock_pp', value: shock, label: shockLabel(shock), said: shockText(shock) })),
+      ...dollars.map((row) => ({ field: row.rate ? 'rate' : 'shock_pct', value: row.rate ?? row.shock_pct, label: row.label, said: `“${row.label}”` }))], left = [];
+    for (const { field: key, value, label, said } of incoming) {
+      const rows = Array.from({ length: COMBINED_MAX_ALTERNATIVES }, (_, i) => ({ field: at(`alternatives.${i}.${key}`), label: at(`alternatives.${i}.label`), all: controlsIn(formSlot).filter((control) => control.name.startsWith(`alternatives.${i}.`)) }));
+      if (rows.some((row) => row.field?.value.trim() === value)) continue;
+      const free = rows.find((row) => row.field && !hypotheses(row.all));
+      if (!free) { left.push(said); continue; }
+      free.field.value = value; free.label.value = label;
+    }
+    const clause = at('covenant.covenant_title');
+    if (clause && !clause.value && title) { clause.value = title; clause.dispatchEvent(new Event('change', { bubbles: true })); }
+    keep();
+    const came = shocks.length ? (shocks.length === 1 ? 'O choque do CDI veio da outra aba.' : 'Os choques do CDI vieram da outra aba.') : dollars.length === 1 ? 'O cenário de câmbio veio preenchido.' : 'Os cenários de câmbio vieram preenchidos.';
+    brought(left.length ? 'warning' : 'info', left.length
+      ? `As ${COMBINED_MAX_ALTERNATIVES} alternativas já estavam preenchidas. Apague uma para levar ${left.join(' e ')} ao covenant.`
+      : `${came} Complete o covenant abaixo e calcule.`);
+    ['covenant_title', 'form', 'ebitda_brl', 'denominator_brl', 'denominator_months'].map((name) => at(`covenant.${name}`)).find((control) => control && !control.value)?.focus();
+  }
+
   kindSelect.addEventListener('change', paintForm);
   for (const type of ['input', 'change']) formSlot.addEventListener(type, keep);
   paintForm();
   return {
-    refresh, saveRow,
+    refresh, saveRow, bring,
     /** Link de outra tela (`?cenario=`): abre no tipo pedido, se ele existe. Com `survey`, já traz as expectativas do mercado. */
     open(kind, { survey = false, clause = null } = {}) {
       if (!isScenarioKind(kind) || kind === 'liquidity') return;
@@ -334,26 +368,6 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
       kindSelect.value = kind;
       paintForm();
       applyClause();
-    },
-    /** Choques do CDI calculados em outra aba, prontos para chegar ao covenant. O que a pessoa já deixou aqui continua como está. */
-    bring({ shocks, title = null }) {
-      kindSelect.value = 'combined';
-      paintForm();
-      const left = [];
-      for (const shock of shocks) {
-        const rows = Array.from({ length: COMBINED_MAX_ALTERNATIVES }, (_, i) => ({ shock: at(`alternatives.${i}.shock_pp`), label: at(`alternatives.${i}.label`), all: controlsIn(formSlot).filter((control) => control.name.startsWith(`alternatives.${i}.`)) }));
-        if (rows.some((row) => row.shock?.value.trim() === shock)) continue;
-        const free = rows.find((row) => row.shock && !hypotheses(row.all));
-        if (!free) { left.push(shock); continue; }
-        free.shock.value = shock; free.label.value = shockLabel(shock);
-      }
-      const clause = at('covenant.covenant_title');
-      if (clause && !clause.value && title) { clause.value = title; clause.dispatchEvent(new Event('change', { bubbles: true })); }
-      keep();
-      brought(left.length ? 'warning' : 'info', left.length
-        ? `As ${COMBINED_MAX_ALTERNATIVES} alternativas já estavam preenchidas. Apague uma para levar ${left.map(shockText).join(' e ')} ao covenant.`
-        : `${shocks.length === 1 ? 'O choque do CDI veio' : 'Os choques do CDI vieram'} da outra aba. Complete o covenant abaixo e calcule.`);
-      ['covenant_title', 'form', 'ebitda_brl', 'denominator_brl', 'denominator_months'].map((name) => at(`covenant.${name}`)).find((control) => control && !control.value)?.focus();
     },
     /** O cenário guardado que a pessoa reabriu, em qualquer aba: guardar de novo pode continuar dele. */
     redo(saved) { redoing = saved.continued_by ? null : { id: saved.id, title: saved.title, version: saved.version, state: saved.state, kind: saved.form.kind, entity: saved.entity }; },
