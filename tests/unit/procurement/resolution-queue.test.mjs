@@ -147,6 +147,31 @@ test('saldos: uma operação se resolve nela; com duas ou mais a fila pede uma v
   assert.equal(data(stale, { tasks: [task] })[0].who, 'Rafael');
 });
 
+test('contratos e cronogramas de várias operações: um pedido só, na tela que registra todos; o que é de uma operação só continua nela', () => {
+  const F3 = id(13), F4 = id(14), names = { [F1]: 'Giro CDI', [F2]: 'Finame', [F3]: 'CCB 90', [F4]: 'Prefixada' };
+  const ops = [[F1, 'cdi'], [F2, 'ipca'], [F3, 'cdi'], [F4, 'pre']].map(([facility_id, indexer]) => ({ facility_id, operation: names[facility_id], legal_entity_id: E1, contract_id: null, indexer }));
+  const missing = (ids, reason, fix) => ids.map((facility_id) => ({ facility_id, operation: names[facility_id], reason, ...(fix ? { fix } : {}) }));
+  const coverage = [{ id: 'indexer', label: 'Indexador', total: 4, missing_total: 0, missing: [] }, { id: 'contract', label: 'Contrato vinculado', total: 4, missing_total: 4, missing: missing([F1, F2, F3, F4], 'operação sem contrato vinculado') },
+    { id: 'terms', label: 'Termos', total: 4, missing_total: 4, missing: missing([F1, F2, F3, F4], 'operação sem contrato vinculado') }, { id: 'maturity', label: 'Vencimento final', total: 4, missing_total: 1, missing: missing([F3], 'vencimento final não informado') },
+    { id: 'schedule', label: 'Cronograma', total: 4, missing_total: 2, missing: missing([F1, F2], 'sem cronograma de principal registrado', 'schedule_missing') }];
+  const read = (over = {}) => build({ structure: structure({ operations: ops, coverage }), manage: true, ...over }).items;
+  const items = read(), act = (i) => new URL(i.href, 'https://x.example').searchParams.get('acao');
+  assert.deepEqual(items.map((i) => [i.key, i.status.label, i.next, act(i)]), [[`data:${F3}`, 'Falta 1 dado', 'Informar vencimento', 'completar-operacao'], [`contracts:${E1}`, '3 operações', 'Registrar contratos', 'registrar-contratos'],
+    [`schedules:${E1}`, '2 operações', 'Registrar cronogramas', 'registrar-cronogramas'], [`data:${F4}`, 'Falta 1 dado', 'Vincular contrato', 'vincular-contrato']]);
+  const by = (key, rows = items) => rows.find((i) => i.key === `${key}:${E1}`);
+  assert.match(by('contracts').what, /^Sem contrato vinculado: Giro CDI, Finame e CCB 90\./);
+  assert.match(by('schedules').what, /^Sem cronograma de principal: Giro CDI e Finame\./);
+  assert.deepEqual([by('contracts').operations, by('schedules').entity_id], [[F1, F2, F3], E1]);
+  // Registrar contrato é de quem contrata; quem só edita a operação vê onde faltam e segue por operação.
+  const analyst = read({ manage: false, viewer: { id: ME, role: 'analyst' } });
+  assert.deepEqual([by('contracts', analyst).next, by('schedules', analyst).next], ['Ver o que falta', 'Registrar cronogramas']);
+  const viewer = read({ manage: false, viewer: { id: ME, role: 'viewer' } });
+  for (const key of ['contracts', 'schedules']) assert.match(by(key, viewer).href, /data-quality\.html\?entidade=/);
+  // Uma operação só continua se resolvendo nela.
+  const one = build({ manage: true, structure: structure({ operations: ops, coverage: [{ ...coverage[1], missing_total: 1, missing: coverage[1].missing.slice(0, 1) }] }) }).items;
+  assert.deepEqual(one.map((i) => [i.key, i.next]), [[`data:${F1}`, 'Vincular contrato']]);
+});
+
 test('responsável: só a tarefa aberta do mesmo contrato com o mesmo título conta como atribuição', () => {
   const coverage = [{ id: 'balance', label: 'Saldo', total: 2, missing_total: 1, missing: [{ facility_id: F2, operation: 'Linha nova', reason: 'x' }] }];
   const title = 'Registrar saldo: Linha nova';

@@ -9,8 +9,8 @@ import { projectIpcaExposures } from '../../../lib/finance/economic-twin-ipca.mj
 const BANK = '00000000-0000-4000-8000-000000000003', ENT = '00000000-0000-4000-8000-000000000002';
 const op = (over = {}) => ({ id: 'f1', name: 'Giro', status: 'active', indexer: 'cdi', provider_id: BANK, legal_entity_id: ENT, contract_id: null, currency: 'BRL', principal_amount: 1000000,
   spread_pct_year: 2.1, amortization: 'sac', starts_on: '2026-03-01', maturity_on: '2027-03-01', source_reference: 'Contrato CCB-X1', ...over });
-const INPUT = { di_percentage: '100', spread_pct_year: '2.1', starts_on: '2026-03-01', ends_on: '2027-03-01', notice: '' };
-const SHARED = { convention: 'di_252_effective_multiplicative', calendar: 'national', notice: '30' };
+const INPUT = { di_percentage: '100', spread_pct_year: '2.1', amortization: 'sac', starts_on: '2026-03-01', ends_on: '2027-03-01', notice: '' };
+const SHARED = { convention: 'di_252_effective_multiplicative', calendar: 'national', di_payments: 'monthly', di_fees: 'none', notice: '30' };
 
 test('entram só operações ativas em CDI ou IPCA sem contrato; contrato sem operação na mesma instituição e empresa é avisado', () => {
   const rows = operationsWithoutContract([op({ id: 'b', name: 'B' }), op({ id: 'a', name: 'A' }), op({ id: 'x', indexer: 'ipca', name: 'C' }), op({ id: 'p', indexer: 'pre' }), op({ id: 'y', status: 'matured' }), op({ id: 'z', contract_id: 'c1' }), op({ id: 'w', indexer: null })], []);
@@ -35,7 +35,7 @@ test('o que a operação informa vem dela; o resto é o declarado, e o conjunto 
 test('nada que falta é presumido: cada campo diz o que informar', () => {
   const out = contractFromOperation(op({ spread_pct_year: null }), { di_percentage: '', spread_pct_year: '', starts_on: '', ends_on: '', notice: '' }, { convention: '', calendar: '', notice: '' });
   assert.equal(out.material, null);
-  assert.deepEqual(Object.keys(out.errors).sort(), ['calendar', 'convention', 'di_percentage', 'ends_on', 'notice', 'spread_pct_year', 'starts_on']);
+  assert.deepEqual(Object.keys(out.errors).sort(), ['amortization', 'calendar', 'convention', 'di_fees', 'di_payments', 'di_percentage', 'ends_on', 'notice', 'spread_pct_year', 'starts_on']);
   const error = (input, shared = {}) => Object.keys(contractFromOperation(op(), { ...INPUT, ...input }, { ...SHARED, ...shared }).errors);
   assert.deepEqual(error({ di_percentage: '0' }), ['di_percentage']);
   assert.deepEqual(error({ di_percentage: '110,5x' }), ['di_percentage']);
@@ -45,6 +45,25 @@ test('nada que falta é presumido: cada campo diz o que informar', () => {
   assert.deepEqual(error({ notice: '1.5' }), ['notice']);
   assert.deepEqual(error({ ends_on: '2060-01-01' }), ['ends_on'], 'calendário que não cabe no termo não é cortado');
   assert.deepEqual(error({}, { calendar: 'toString' }), ['calendar']);
+});
+
+test('CDI: amortização, pagamento e tarifas entram como declarados; o que não foi declarado fica como falta, com o efeito dito', () => {
+  const read = (input, shared, facility = op()) => contractFromOperation(facility, { ...INPUT, ...input }, { ...SHARED, ...shared });
+  const { terms } = read().material;
+  assert.deepEqual([terms.amortization, terms.payment_schedule, terms.fees], ['sac', 'Mensal; sem carência; pagamento: fim do período', [{ service: 'Sem tarifa', unit: 'one_off', amount: 0 }]]);
+  const open = read({ amortization: 'customizada' }, { di_payments: 'other', di_fees: 'other' }, op({ amortization: null }));
+  assert.equal('fees' in open.material.terms || 'payment_schedule' in open.material.terms, false);
+  assert.deepEqual(open.notes, ['Sem amortização PRICE, SAC ou Bullet, pagamento mensal e as tarifas nos termos, a posição lê o saldo e os juros, mas não monta as parcelas desta operação.']);
+  assert.match(read({ amortization: 'price' }).notes[0], /^Amortização diferente da que está na operação/);
+});
+
+test('campo em branco na operação recebe o do contrato; o que já tem valor não muda, e dias diferentes são avisados', () => {
+  const blankOne = op({ starts_on: null, maturity_on: null, amortization: null });
+  assert.deepEqual(contractFromOperation(blankOne, INPUT, SHARED).completes, { starts_on: '2026-03-01', maturity_on: '2027-03-01', amortization: 'sac' });
+  assert.deepEqual(contractFromOperation(op(), { ...INPUT, starts_on: '2026-02-20' }, SHARED).completes, {});
+  assert.deepEqual(contractFromOperation(op({ starts_on: null }), { ...INPUT, starts_on: '2026-02-20' }, SHARED).notes, ['Início e vencimento em dias diferentes do mês: a posição não monta as parcelas só pelo contrato. Confira as datas.']);
+  assert.deepEqual(contractFromOperation(blankOne, { ...INPUT, starts_on: '' }, SHARED).completes, {}, 'com erro nada é completado');
+  assert.match(contractFromOperation(blankOne, { ...INPUT, starts_on: '2026-06-30', ends_on: '2028-06-30' }, SHARED).notes[0], /^Parcelas depois do dia 28 do mês/);
 });
 
 test('spread diferente do cadastro é avisado: o Twin trataria como conflito', () => {
@@ -61,6 +80,14 @@ test('a lacuna corrigida muda a cobertura: a operação passa de incompleta a ca
   const { material } = contractFromOperation(op(), INPUT, SHARED);
   const after = read(op({ contract_id: 'c1' }), [{ contract_id: 'c1', organization_id: 'org', version: 1, effective_from: material.starts_on, recorded_at: stamp, terms: material.terms }]);
   assert.deepEqual([after.classification, after.missing_terms, after.conflicts], ['calculable_di_252', [], []]);
+  // Com o que a pessoa declarou, as parcelas também saem do contrato, sem premissa digitada em Cenários.
+  const bare = op({ contract_id: 'c1', starts_on: null, amortization: null }), whole = contractFromOperation(bare, INPUT, SHARED);
+  const version = [{ contract_id: 'c1', organization_id: 'org', version: 1, effective_from: whole.material.starts_on, recorded_at: stamp, terms: whole.material.terms }];
+  const fresh = (facility) => projectDiExposureSnapshot({ organizationId: 'org', entityId: ENT, asOf: '2026-12-10', facilities: [{ ...facility, organization_id: 'org', created_at: stamp }], versions: version,
+    balances: [{ facility_id: 'f1', organization_id: 'org', as_of: '2026-12-05', recorded_at: stamp, outstanding_amount: '800000.00' }] }).exposures[0];
+  assert.equal(fresh(bare).contract_schedule ?? null, null);
+  const { contract_schedule: schedule } = fresh({ ...bare, ...whole.completes });
+  assert.deepEqual([schedule.system, schedule.termMonths, schedule.firstPaymentDate, schedule.feesAmount], ['sac', 3, '2027-01-01', 0]);
 });
 
 const REAL = { spread_pct_year: '6.5', amortization: 'sac', starts_on: '2026-03-01', ends_on: '2028-03-01', notice: '' };

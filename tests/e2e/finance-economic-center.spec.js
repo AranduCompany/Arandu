@@ -1270,10 +1270,10 @@ test('Central: dívida no nível do grupo aparece como aviso, fora do total da e
 
 // ARA-58: a pessoa escolhe a ordem. Valor só se compara dentro de um bloco de mesma natureza e moeda.
 test('Central: fila por valor e por prazo separa o que não se compara e diz o que falta',async({page})=>{
-  const base=debtStructure(),gap=(facility_id,operation)=>({facility_id,operation,reason:'nenhum contrato vinculado'}),FROTA='00000000-0000-4000-8000-0000000000f9',DOLAR='00000000-0000-4000-8000-0000000000fa';
+  const base=debtStructure(),gap=(facility_id,operation)=>({facility_id,operation,reason:'vencimento final não informado'}),FROTA='00000000-0000-4000-8000-0000000000f9',DOLAR='00000000-0000-4000-8000-0000000000fa';
   const like=(facility_id,operation,currency,outstanding)=>({...base.structure.operations[0],facility_id,operation,currency,outstanding});
   base.structure.operations.push(like(FROTA,'Financiamento de frota','BRL','980000.00'),like(DOLAR,'Linha em dólar','USD','500000.00'));
-  base.structure.coverage=[{id:'contract',label:'Contrato vinculado',covered:0,total:4,missing_total:3,missing:[gap(FROTA,'Financiamento de frota'),gap(DOLAR,'Linha em dólar'),gap(OPERATION,'Capital de giro Alfa')]}];
+  base.structure.coverage=[{id:'maturity',label:'Vencimento final informado',covered:0,total:4,missing_total:3,missing:[gap(FROTA,'Financiamento de frota'),gap(DOLAR,'Linha em dólar'),gap(OPERATION,'Capital de giro Alfa')]}];
   await setup(page,{structure:base,briefingData:{...briefing,pending_decisions:[{...briefing.pending_decisions[0],legal_entity_id:ENT,entity_scope:'entity',proposed_at:new Date().toISOString()}]}});
   await open(page);
   const queue=page.locator('.eco-queue'),order=queue.getByLabel('Ordenar por'),blocks=queue.locator('.res-block h3');
@@ -1294,6 +1294,25 @@ test('Central: fila por valor e por prazo separa o que não se compara e diz o q
   await order.selectOption('urgency');
   await expect(blocks).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test('Central: contratos e cronogramas que faltam em várias operações são um pedido só, que abre a tela de registrar todos',async({page})=>{
+  const base=debtStructure(),FROTA='00000000-0000-4000-8000-0000000000f9',gap=(reason,fix)=>[[OPERATION,'Capital de giro Alfa'],[FROTA,'CCB 90']].map(([facility_id,operation])=>({facility_id,operation,reason,...(fix?{fix}:{})}));
+  base.structure.operations=[OPERATION,FROTA].map((facility_id,i)=>({...base.structure.operations[0],facility_id,operation:['Capital de giro Alfa','CCB 90'][i],indexer:'cdi',contract_id:null}));
+  base.structure.coverage=[{id:'contract',label:'Contrato vinculado',covered:0,total:2,missing_total:2,missing:gap('operação sem contrato vinculado')},{id:'schedule',label:'Cronograma de principal coerente com o saldo',covered:0,total:2,missing_total:2,missing:gap('sem cronograma de principal registrado','schedule_missing')}];
+  await setup(page,{structure:base});await open(page);
+  const items=page.getByTestId('center-item'),contracts=items.filter({hasText:'Contratos a registrar'}),schedules=items.filter({hasText:'Cronogramas a registrar'});
+  await expect(contracts).toHaveCount(1);
+  await expect(contracts).toContainText('Sem contrato vinculado: Capital de giro Alfa e CCB 90.');
+  await expect(contracts.getByRole('link',{name:/^Registrar contratos/})).toHaveAttribute('href',new RegExp(`portfolio\\.html\\?acao=registrar-contratos&entidade=${ENT}`));
+  await expect(schedules.getByRole('link',{name:/^Registrar cronogramas/})).toHaveAttribute('href',new RegExp(`portfolio\\.html\\?acao=registrar-cronogramas&entidade=${ENT}`));
+  await expect(items.filter({hasText:'Vincular contrato'})).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  // A tela de registro diz de onde a pessoa saiu e volta à mesma empresa.
+  await schedules.getByRole('link',{name:/^Registrar cronogramas/}).click();
+  const strip=page.getByTestId('return-strip');
+  await expect(strip).toContainText('Você saiu da Central econômica (');
+  await expect(strip.getByRole('link',{name:'Voltar à Central'})).toHaveAttribute('href',`/finance/economic-center.html?entidade=${ENT}`);
 });
 
 test('Central: sem a comparação da dívida, diz que não leu em vez de dizer que nada mudou',async({page})=>{

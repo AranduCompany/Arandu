@@ -130,7 +130,7 @@ export function openBalanceBatch(ctx, entities, { result, facilities, on = null 
     }
   }
   const words = { done: (n) => `${plural(n, 'saldo registrado', 'saldos registrados')}.`, none: 'Nenhum saldo registrado ainda.', state: RESULT, complete: null };
-  const run = batchRunner({ area, flags, saveOne, onFix: () => stepFill(), words, next: (chosen) => {
+  const run = batchRunner({ ctx, area, flags, saveOne, onFix: () => stepFill(), words, next: (chosen) => {
     const owners = [...new Set(chosen.map((item) => item.facility.legal_entity_id ?? null))], entity = owners.length === 1 ? owners[0] : null;
     return linkButton('Conferir com os pagamentos', ctx.href(`/finance/data-quality.html${entity ? `?entidade=${encodeURIComponent(entity)}` : ''}#saldos`), { variant: 'primary' });
   } });

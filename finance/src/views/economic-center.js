@@ -29,6 +29,7 @@ import { buildResolutionQueue } from '../../../lib/finance/resolution-queue.mjs'
 import { resolutionWork } from '../../../lib/finance/resolution-work.mjs';
 import { openRecord } from './record-panel.js';
 import { memberName } from './shared/people.js';
+import { keepReturnPoint } from './return-point.js';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { economicFirstSteps, economicFirstStepsProgress } from '../../../lib/finance/economic-first-steps.mjs';
 import { cdiRows, changesSince } from '../../../lib/finance/central-brief.mjs';
@@ -709,6 +710,8 @@ export async function economicCenter(ctx) {
     setMode('saved');
     if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(wantedInvestigation)) saved.openLinked(wantedInvestigation, wantedEntity);
   }
+  // Quem sai da fila para um registro volta à mesma empresa, com a fila já relida.
+  keepReturnPoint(ctx, root, () => ({ at: 'da Central econômica', back: 'Voltar à Central', entity: entityName(entities, entitySelect.value), href: ctx.href(`/finance/economic-center.html?entidade=${encodeURIComponent(entitySelect.value)}`) }));
   loadStatus(); loadBriefing();
   return root;
 }

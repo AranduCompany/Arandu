@@ -53,9 +53,11 @@ test('passo seguinte de cada operação em CDI: contrato antes dos termos, saldo
 test('com termos e saldo mas sem as parcelas, a operação não aparece como calculável', () => {
   const ready = { classification: 'calculable_di_252' }, old = { ...ready, schedule_gaps: ['balance_older_than_last_due_date'] }, loose = { ...ready, schedule_gaps: ['fees_in_contract_terms', 'due_day_after_28'] };
   assert.deepEqual([ready, old, loose].map((row) => exposureView(row).label), ['Calculável', 'Saldo antigo', 'Falta o cronograma']);
-  assert.deepEqual([ready, old, loose].map(exposureSteps), [[], ['balance'], ['terms', 'dates']]);
+  assert.deepEqual([ready, old, loose].map(exposureSteps), [[], ['balance'], ['terms']]);
   assert.deepEqual(exposureGaps(old), [], 'o texto da situação já diz: não se repete');
-  assert.deepEqual(exposureGaps(loose), ['tarifas não informadas nos termos (sem tarifa, registre uma com valor zero)', 'parcelas depois do dia 28 do mês']);
+  assert.deepEqual(exposureGaps(loose), ['tarifas não informadas nos termos (sem tarifa, registre uma com valor zero)', 'parcelas depois do dia 28 do mês, que a conta ainda não cobre']);
+  assert.deepEqual([exposureSteps({ ...ready, schedule_gaps: ['due_day_after_28'] }), exposureSteps({ ...ready, schedule_gaps: ['term_dates'] })], [[], ['dates']], 'limite da conta não manda conferir uma data que está certa');
+  assert.deepEqual([exposureView({ ...ready, schedule_gaps: ['due_day_after_28'] }).label, exposureGaps({ ...ready, schedule_gaps: ['due_day_after_28'] }).length], ['Parcelas não calculadas', 1]);
   const ended = { ...ready, schedule_gaps: ['maturity_passed'] };
   assert.deepEqual([exposureView(ended).label, exposureGaps(ended), exposureSteps(ended)], ['Vencimento passado', [], ['dates']]);
   assert.equal(withoutSchedule([ready, old, loose, { classification: 'outside_di' }]), 2);

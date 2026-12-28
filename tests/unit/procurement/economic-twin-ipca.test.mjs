@@ -111,3 +111,11 @@ test('termos como os da operação IPCA sintética atual (sem convenção, defas
   const complete = row(snap({ versions: [version({ terms: { ...seeded, ipca_convention: 'ipca_monthly_lag_real_12m_v1', ipca_lag_months: 1, ipca_negative_policy: 'allowed' } })] }));
   assert.equal(complete.classification, 'calculable_ipca');
 });
+
+test('vencimento que passou, dia depois do 28 e prazo longo têm motivo próprio: não são datas a corrigir', () => {
+  const missing = (over) => row(snap({ facilities: [facility(over)] })).missing_terms;
+  assert.deepEqual(missing({ starts_on: '2026-03-30', maturity_on: '2027-03-30' }), ['due_day_after_28']);
+  assert.deepEqual(missing({ starts_on: '2026-03-15', maturity_on: '2040-03-15' }), ['term_over_120_months']);
+  assert.deepEqual(missing({ starts_on: '2025-03-15', maturity_on: '2026-09-15' }), ['maturity_passed']);
+  assert.deepEqual(missing({ starts_on: '2026-03-15', maturity_on: '2027-03-16' }), ['term_dates']);
+});

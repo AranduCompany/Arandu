@@ -44,6 +44,9 @@ test('da carteira aos cronogramas: o que a operação informa vem pronto, o rest
   await page.goto('/finance/portfolio.html?acao=registrar-cronogramas');
   const dialog = dialogOf(page);
   await expect(dialog.getByRole('group')).toHaveCount(2);
+  // Quem veio da Central termina o lote com o caminho de volta à mesma empresa.
+  const central = `/finance/economic-center.html?entidade=${ENT}`;
+  await page.evaluate((href) => sessionStorage.setItem('arandu-volta', JSON.stringify({ at: 'da Central econômica', back: 'Voltar à Central', entity: null, org: window.__aranduCtx.organization.id, href })), central);
   await expect(dialog.getByTestId('schedule-batch-skipped').getByRole('link', { name: 'Sem saldo' })).toHaveAttribute('href', `/finance/portfolio.html?acao=registrar-saldo#facility-${id(12)}`);
   // Pagamento único: sistema e vencimento já estão na operação; periodicidade e número de parcelas não se aplicam.
   const single = itemOf(dialog, 'Giro B');
@@ -72,6 +75,7 @@ test('da carteira aos cronogramas: o que a operação informa vem pronto, o rest
   await dialog.getByRole('button', { name: 'Registrar 2 cronogramas' }).click();
   await expect(dialog.getByRole('status')).toContainText('2 cronogramas registrados.');
   await expect(dialog.getByRole('link', { name: 'Ver calendário' })).toHaveAttribute('href', `/finance/calendar.html?entidade=${ENT}`);
+  await expect(dialog.getByRole('link', { name: 'Voltar à Central' })).toHaveAttribute('href', central);
   const [a, b] = saved(calls);
   expect([a.facility_id, a.expected_version, a.items.length, a.items.reduce((sum, item) => sum + Math.round(item.principal_amount * 100), 0)]).toEqual([id(10), 0, 12, 120000050]);
   expect(b).toEqual({ facility_id: id(11), expected_version: 0, items: [{ due_on: ahead(12), principal_amount: 650000 }] });

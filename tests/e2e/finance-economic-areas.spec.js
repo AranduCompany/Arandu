@@ -576,9 +576,9 @@ test('Exposição ao CDI no Twin: saldo antigo não aparece como calculável nem
   const [ready] = TWIN.exposures;
   await page.route('**/api/finance/economic-twin/di-exposures?*', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, ...TWIN, ipca: null,
     summary: { ...TWIN.summary, counts: { ...TWIN.summary.counts, calculable_di_252: 2, candidate_incomplete: 0 }, di_rows: 2, consolidated_di_exposure: { status: 'complete', by_currency: { BRL: '4000000.00' }, blocking: [] } },
-    exposures: [ready, { ...ready, facility_id: '00000000-0000-4000-8000-0000000000b9', name: 'Giro com saldo antigo', schedule_gaps: ['balance_older_than_last_due_date'] }] }) }));
+    exposures: [ready, { ...ready, facility_id: '00000000-0000-4000-8000-0000000000b9', name: 'Giro com saldo antigo', schedule_gaps: ['balance_older_than_last_due_date'] }, { ...ready, facility_id: '00000000-0000-4000-8000-0000000000b8', name: 'Giro do dia 30', schedule_gaps: ['due_day_after_28'] }] }) }));
   await page.goto('/finance/twin.html#cdi');
-  await expect(page.getByTestId('twin-entity-row').first().getByRole('cell')).toHaveText([/Entidade Teste 1/, '2', '1', '1', /R\$/, 'Nenhuma em IPCA']);
+  await expect(page.getByTestId('twin-entity-row').first().getByRole('cell')).toHaveText([/Entidade Teste 1/, '2', '0', '2', /R\$/, 'Nenhuma em IPCA']);
   await page.goto('about:blank');
   await page.goto(`/finance/twin.html?entidade=${ENT}#cdi`);
   const first = page.getByTestId('twin-exposure').first();
@@ -587,7 +587,13 @@ test('Exposição ao CDI no Twin: saldo antigo não aparece como calculável nem
   await expect(first).toContainText('Sem um saldo mais novo, o efeito do CDI não é calculado.');
   await expect(first.getByRole('list')).toHaveCount(0);
   await expect(first.getByRole('link', { name: /^Registrar saldo/ })).toBeVisible();
-  await expect(page.getByTestId('twin-exposure').nth(1)).toContainText('Calculável');
+  // O dia de vencimento está certo: é a conta que não o cobre. O passo não manda conferir a data.
+  const limit = page.getByTestId('twin-exposure').filter({ hasText: 'Giro do dia 30' });
+  await expect(limit).toContainText('nada a corrigir no registro');
+  await expect(limit.getByRole('listitem')).toHaveText(['parcelas depois do dia 28 do mês, que a conta ainda não cobre']);
+  await expect(limit.getByRole('link', { name: /Conferir datas/ })).toHaveCount(0);
+  await expect(limit.getByRole('link', { name: /^Declarar as parcelas em Cenários/ })).toHaveAttribute('href', new RegExp(`economic-impact.html\\?entidade=${ENT}#juros$`));
+  await expect(page.getByTestId('twin-exposure').nth(2)).toContainText('Calculável');
   await expect(page.getByTestId('twin-consolidated')).toContainText('Em 1 operação o saldo é anterior à última parcela vencida');
 });
 

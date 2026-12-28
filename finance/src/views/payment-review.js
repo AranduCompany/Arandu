@@ -103,7 +103,7 @@ export function openPaymentReview(ctx, entities, { facilities }) {
     }
   }
   const words = { done: (n) => `${plural(n, 'pagamento conferido', 'pagamentos conferidos')}.`, none: 'Nenhum pagamento conferido ainda.', state: RESULT, complete: 'A conferência ficou registrada no seu nome.' };
-  const run = batchRunner({ area, flags, saveOne, onFix: () => load(), words, next: (chosen) => (items.length > chosen.length
+  const run = batchRunner({ ctx, area, flags, saveOne, onFix: () => load(), words, next: (chosen) => (items.length > chosen.length
     ? button(`Conferir ${plural(items.length - chosen.length, 'restante', 'restantes')}`, { variant: 'primary', onClick: () => load() })
     : linkButton('Ver contra o cronograma', ctx.href('/finance/spend.html#cronograma'), { variant: 'primary' })) });
 
