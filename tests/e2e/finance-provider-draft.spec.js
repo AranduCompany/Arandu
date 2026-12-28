@@ -322,6 +322,32 @@ test('validade não informada aparece como ausente, não como em dia', async ({ 
   await expect(page.locator('#provider-status')).toContainText('Nada pendente agora');
 });
 
+test('proposta vencida: o portal diz o que fazer em cada etapa, e avisa antes de enviar outra com a data passada', async ({ page }) => {
+  const sent = { ...ASSIGNMENT, version: 1, submitted_rfq_revision: 1, terms: { institution: 'Banco Atlas S.A.', offered_amount: 900000, interest_rate_month: 1.2, term_months: 24, product_name: 'Capital de giro', valid_until: '2026-12-18' } };
+  await page.clock.setFixedTime(BEFORE_DEADLINE);
+  // Em avaliação: nova versão não entra, e o caminho é a conversa.
+  await mockProvider(page, { assignment: { ...sent, rfq_status: 'comparing' } });
+  await page.goto('/provider/index.html');
+  await expect(page.locator('#provider-status')).toContainText('Diga se a sua proposta continua valendo: Capital de giro 2027');
+  await expect(page.locator('#provider-status')).toContainText('a empresa ainda está avaliando. Se as condições continuam valendo, diga à empresa na conversa da solicitação.');
+  await page.goto(`/provider/proposal.html?proposal=${PROPOSAL}`);
+  await expect(page.locator('.proposal-status')).toContainText('Validade da sua proposta venceu em 18 de dez de 2026. Se as condições continuam valendo, diga à empresa na conversa da solicitação.');
+  // Em coleta: outra data em nova versão. A data antiga vem preenchida, e enviar com ela pede atenção sem impedir.
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await mockProvider(page, { assignment: sent });
+  await page.goto(`/provider/proposal.html?proposal=${PROPOSAL}`);
+  await expect(page.locator('.proposal-status')).toContainText('Proposta enviada · versão 1, com a validade vencida');
+  await page.getByRole('button', { name: 'Revisar e enviar proposta' }).click();
+  const late = page.getByRole('dialog').locator('#proposal-late');
+  await expect(late).toContainText('A validade informada, 18 de dez de 2026, já passou. A empresa vai receber esta versão como vencida.');
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Enviar proposta' })).toBeEnabled();
+  await late.getByRole('button', { name: 'Corrigir a validade' }).click();
+  await expect(page.locator('#proposal-form [name="valid_until"]')).toBeFocused();
+  await page.locator('#proposal-form [name="valid_until"]').fill('2027-01-31');
+  await page.getByRole('button', { name: 'Revisar e enviar proposta' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible(); await expect(page.locator('#proposal-late')).toHaveCount(0);
+});
+
 test('revisão antiga: erro é explícito, retry recupera os dois snapshots sem perder rascunho',async({page},testInfo)=>{
  const assignment={...ASSIGNMENT,demand:{...ASSIGNMENT.demand,amount:2000000},rfq_revision:25,submitted_rfq_revision:1,version:1,terms:{institution:'Banco Atlas S.A.'}};
  await mockProvider(page,{assignment});let reads=0;const queries=[];

@@ -1,4 +1,4 @@
-// Quem aprova ou registra a decisão vê as tarefas abertas daquela solicitação antes de confirmar (ARA-51, ARA-43).
+// Quem aprova ou registra a decisão vê as tarefas abertas e a validade da proposta antes de confirmar (ARA-51, ARA-43).
 // Registros SINTÉTICOS. A tela avisa e não trava: seguir com pendência é escolha de quem decide.
 import { test, expect } from '@playwright/test';
 import { buildComparison } from '../../lib/finance/comparison.mjs';
@@ -10,10 +10,10 @@ const task = (n, title, due_on, more = {}) => ({ id: id(n), title, due_on, statu
 const TASKS = [task(50, 'Confirmar TAC da proposta antes da aprovação', '2026-12-26', { assignee_id: 'u2', assignee_name: 'Juliana Ramos' }), task(51, 'Revisar covenant com o jurídico', '2026-12-31'), task(52, 'Anexar a minuta', null)];
 const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-async function setup(page, { tasks = TASKS, more = false, approval = 'pending', turn = true } = {}) {
+async function setup(page, { tasks = TASKS, more = false, approval = 'pending', turn = true, valid = null, status = 'comparing' } = {}) {
   const state = { tasks, more, fail: false, reads: [], sent: [] };
-  const rfq = { id: RFQ, title: 'Nova linha', product: 'credit', status: 'comparing', revision: 1, demand: { amount: 5000000, purpose: 'capital_de_giro', term_months: 24 }, owner_id: 'u2', created_at: '2026-12-01T10:00:00Z', invites: [],
-    proposals: [[ATLAS, 'Atlas Bank'], [CEDRO, 'Cedro Crédito']].map(([provider_id, provider_name], i) => ({ id: id(60 + i), provider_id, provider_name, status: 'submitted', currency: 'BRL', version: 1, rfq_revision: 1, submitted_at: '2026-12-10T10:00:00Z', terms: { index: 'pre', offered_amount: 5000000, interest_rate_month: 1.4, term_months: 24 } })) };
+  const rfq = { id: RFQ, title: 'Nova linha', product: 'credit', status, revision: 1, demand: { amount: 5000000, purpose: 'capital_de_giro', term_months: 24 }, owner_id: 'u2', created_at: '2026-12-01T10:00:00Z', invites: [],
+    proposals: [[ATLAS, 'Atlas Bank'], [CEDRO, 'Cedro Crédito']].map(([provider_id, provider_name], i) => ({ id: id(60 + i), provider_id, provider_name, status: 'submitted', currency: 'BRL', version: 1, rfq_revision: 1, submitted_at: '2026-12-10T10:00:00Z', terms: { index: 'pre', offered_amount: 5000000, interest_rate_month: 1.4, term_months: 24, ...(valid && i === 0 ? { valid_until: valid } : {}) } })) };
   const request = { id: id(70), rfq_id: RFQ, proposal_id: id(60), proposal_version: 1, status: approval, stale: false, freshness: 'current', context_coverage: 'complete', viewer_can_act: turn && approval === 'pending', requested_at: '2026-12-21T10:00:00Z', requested_by: 'u2', rationale: 'Prazo e valor atendem.',
     steps: [{ id: id(72), position: 1, approver_id: 'u2', status: 'approved', acted_at: '2026-12-22T10:00:00Z', comment: 'De acordo. Falta só a revisão jurídica do covenant.' }, { id: id(71), position: 2, approver_id: 'u1', status: approval === 'pending' ? 'pending' : 'approved' }] };
   await page.clock.setFixedTime(new Date('2026-12-27T15:00:00Z'));
@@ -105,4 +105,71 @@ test('registrar a decisão: o que ficou aberto aparece no formulário e na confi
   await expect(dialog.getByTestId('open-tasks-note')).toContainText('Confirmar TAC da proposta antes da aprovação (venceu ontem)');
   await dialog.getByRole('button', { name: 'Cancelar' }).click();
   expect(state.sent.filter((entry) => entry.path === 'decisions')).toEqual([]);
+});
+
+const LATE = 'A validade da proposta venceu em 26 de dez de 2026.';
+test('validade vencida: a aba, a confirmação e o próximo passo dizem, e aprovar continua possível', async ({ page }) => {
+  const state = await setup(page, { valid: '2026-12-26' });
+  await page.goto(`/finance/rfq.html?id=${RFQ}#aprovacoes`);
+  const card = page.locator('.approval-card'), notice = card.getByTestId('validity-notice');
+  await expect(notice).toContainText(`${LATE} Confirme com a instituição se as condições continuam valendo. Para receber uma nova versão pelo portal, a coleta precisa ser reaberta.`);
+  await expect(page.getByLabel('Próximo passo')).toContainText(LATE);
+  await expect(notice.getByRole('link', { name: 'Perguntar às instituições' })).toHaveAttribute('href', `/finance/rfq.html?id=${RFQ}&pedir=validade#atividade`);
+  expect(await notice.innerText()).not.toMatch(RAW); expect(await overflow(page)).toBeLessThanOrEqual(0);
+  await card.getByRole('button', { name: 'Aprovar', exact: true }).click();
+  // Na confirmação vai o fato, sem atalho que tire a pessoa do voto.
+  await expect(page.getByRole('dialog').getByTestId('validity-notice')).toContainText(LATE);
+  await expect(page.getByRole('dialog').getByRole('link')).toHaveCount(0);
+  await page.getByRole('dialog').getByRole('button', { name: 'Aprovar' }).click();
+  await expect.poll(() => vote(state)).toHaveLength(1);
+  // A pergunta chega pronta à conversa e não diz de quem é a proposta.
+  await page.goto(`/finance/rfq.html?id=${RFQ}&pedir=validade#atividade`);
+  const box = page.getByRole('tabpanel', { name: 'Atividade' }).getByRole('textbox').first();
+  await expect(box).toHaveValue(/Se a validade da sua proposta já passou.*reabrirmos a coleta/); await expect(box).not.toHaveValue(/Atlas|Cedro/);
+});
+
+test('validade na caixa de aprovações, no Painel e nas Propostas; não informada não vira vencida', async ({ page }) => {
+  await setup(page, { valid: '2026-12-26' });
+  await page.goto('/finance/approvals.html');
+  const row = page.locator(`#request-${id(70)}`);
+  await expect(row.getByTestId('inbox-validity')).toContainText(LATE);
+  await row.getByRole('button', { name: 'Ver contexto' }).click();
+  await expect(page.getByRole('dialog').locator('.approval-brief')).toContainText('Venceu em 26 de dez de 2026, ontem');
+  await page.goto('/finance/dashboard.html');
+  await expect(page.getByText(/Etapa 2 de 2 · proposta: validade venceu em 26 de dez de 2026/).first()).toBeVisible();
+  await page.goto(`/finance/rfq.html?id=${RFQ}#propostas`);
+  await expect(page.locator(`#proposal-${id(60)}`)).toContainText('A validade venceu em 26 de dez de 2026');
+  await expect(page.locator(`#proposal-${id(61)}`)).toContainText('Validade não informada');
+});
+
+test('validade no fim e sem validade: a primeira avisa a data, a segunda só diz que não foi informada', async ({ page }) => {
+  await setup(page, { valid: '2026-12-29' });
+  await page.goto(`/finance/rfq.html?id=${RFQ}#aprovacoes`);
+  await expect(page.locator('.approval-card').getByTestId('validity-notice')).toHaveText('A proposta vale até 29 de dez de 2026.');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await setup(page);
+  await page.goto('/finance/approvals.html');
+  const row = page.locator(`#request-${id(70)}`);
+  await row.getByRole('button', { name: 'Ver contexto' }).click();
+  await expect(page.getByRole('dialog').locator('.approval-brief')).toContainText('Não informada pela instituição');
+  await expect(page.getByTestId('validity-notice')).toHaveCount(0); await expect(row.getByTestId('inbox-validity')).toHaveCount(0);
+});
+
+test('registrar a decisão com a validade vencida: opção e confirmação dizem, sem bloquear', async ({ page }) => {
+  await setup(page, { approval: 'approved', valid: '2026-12-26' });
+  await page.goto(`/finance/rfq.html?id=${RFQ}#decisao`);
+  const panel = page.getByRole('tabpanel', { name: 'Decisão' });
+  await expect(panel.getByRole('radio', { name: /Atlas Bank/ }).locator('..')).toContainText('v1 · aprovada · validade venceu em 26 de dez de 2026');
+  await panel.getByRole('button', { name: 'Registrar decisão' }).click();
+  await expect(page.getByRole('dialog').getByTestId('validity-notice')).toContainText(LATE);
+  await expect(page.getByRole('dialog').getByRole('button', { name: /Registrar/ })).toBeEnabled();
+});
+
+test('encerrar a coleta com proposta vencida: diz de quem é e que depois a instituição não envia outra versão', async ({ page }) => {
+  await setup(page, { approval: 'cancelled', valid: '2026-12-26', status: 'collecting' });
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  await page.getByRole('button', { name: 'Encerrar coleta e avaliar' }).click();
+  const late = page.getByRole('dialog').getByTestId('late-proposals');
+  await expect(late).toContainText('Atlas Bank: venceu em 26 de dez de 2026.'); await expect(late).not.toContainText('Cedro');
+  await expect(late.getByRole('link', { name: 'Perguntar antes de encerrar' })).toHaveAttribute('href', /pedir=validade/);
 });

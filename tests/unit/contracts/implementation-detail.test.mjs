@@ -47,6 +47,8 @@ test('a lista diz o próximo passo com a mesma regra do detalhe, e marca o que p
   assert.match(row({ data: { issues: [{ ...issue, plan_id: 'outro' }] } }).cells[2], /^Concluir/);
   assert.equal(row({ data: { issues: [{ ...issue, plan_id: 'p' }] } }).cells[2], 'Resolver o impedimento “Remessa atrasada”');
   assert.equal(row({ data: { today: '2026-12-02' } }).tones[3], 'late');
+  // O atraso está escrito, não só na cor: impedimento aberto muda o estado e esconderia a data passada.
+  assert.equal(row({ data: { today: '2026-12-02', issues: [{ ...issue, plan_id: 'p' }] } }).cells[3], '01/12/2026 (prazo ultrapassado)');
   const done = row({ plan: { status: 'accepted', actual_go_live: '2026-11-28' }, data: { today: '2026-12-02' } });
   assert.equal(done.cells[2], '—'); assert.equal(done.cells[3], '28/11/2026'); assert.equal(done.tones[3], undefined);
 });

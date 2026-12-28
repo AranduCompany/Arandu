@@ -1,15 +1,18 @@
-// Escrever às instituições o que falta nas propostas, ou que o processo terminou: abre a conversa da solicitação com o texto pronto.
-// Nada é enviado daqui; a pessoa lê, ajusta e publica.
+// Escrever às instituições o que falta nas propostas, se a que venceu continua valendo, ou que o processo terminou: abre a
+// conversa da solicitação com o texto pronto. Nada é enviado daqui; a pessoa lê, ajusta e publica.
 import { closingMessage } from '../../../../lib/finance/process-closing.mjs';
 import { proposalDataRequest } from '../../../../lib/finance/proposal-cashflow.mjs';
+import { validityQuestion } from '../../../../lib/finance/proposal-validity.mjs';
+import { todayIso } from '../../core.js';
+import { ASK_PARAM as PARAM } from './ask-href.js';
 
-const PARAM = 'pedir';
-export const askHref = (rfqId, what = 'parcelas') => `/finance/rfq.html?${new URLSearchParams({ id: rfqId, [PARAM]: what })}#atividade`;
+export { askHref } from './ask-href.js';
 
 /** Texto que o link pediu, conforme a solicitação de agora; `null` sem o pedido, ou quando ele não cabe mais. */
 export function askedText(rfq) {
   const what = new URLSearchParams(location.search).get(PARAM);
   if (what === 'encerramento') return closingMessage(rfq.status);
+  if (what === 'validade') return validityQuestion(rfq, todayIso());
   if (what !== 'parcelas') return null;
   return rfq.product === 'credit' && ['open', 'collecting'].includes(rfq.status) ? proposalDataRequest(rfq.proposals || []) : null;
 }

@@ -4,9 +4,11 @@
 // context_reference, action_conditions). Só lê o que o servidor devolveu.
 // Separado de ./approvals.js para não pesar no Painel.
 
-import { el, icon, APPROVAL_STATUS } from '../../core.js';
+import { el, icon, todayIso, APPROVAL_STATUS } from '../../core.js';
 import { memberName } from './people.js';
 import { currentStep, isViewerTurn, contextBlocked } from './approvals.js';
+import { validityFact, validityNotice } from './validity-notice.js';
+import { requestValidity } from '../../../../lib/finance/proposal-validity.mjs';
 
 /** Frases factuais sobre a evidência do pedido. Exportada para teste. */
 export function contextEvidence(request) {
@@ -62,10 +64,14 @@ export function approvalBrief(ctx, request, rfq) {
     ['Falta', request.status !== 'pending' ? 'Pedido encerrado' : waiting.length ? waiting.map((step) => memberName(ctx.members, step.approver_id) + (step === current ? ' (etapa atual)' : '')).join(', ') : 'Nenhuma etapa pendente'],
     ['Situação', request.status !== 'pending' ? (APPROVAL_STATUS[request.status]?.label || 'Encerrado') : reasons.length ? 'Desatualizado: não aceita decisão' : blocked ? 'Contexto inconclusivo: não aceita decisão' : request.expired ? 'Prazo do pedido expirado' : canAct ? 'Sua decisão pode ser registrada' : 'Aguardando outra etapa']
   ];
+  // Pedido encerrado é registro: a validade só orienta quem ainda vai decidir.
+  const open = request.status === 'pending' && !reasons.length, validity = open ? requestValidity(request, rfq, todayIso()) : null;
+  if (open) rows.splice(1, 0, ['Validade da proposta', validityFact(validity)]);
   if (evidence.length) rows.push(['Evidência', evidence.join(' ')]);
   return el('section', { class: 'drawer-section approval-brief', 'data-freshness': request.freshness || (reasons.length ? 'stale' : 'current'), 'data-coverage': request.context_coverage || 'unknown' }, [
     el('h3', { text: 'Antes de decidir' }),
     el('dl', { class: 'deflist deflist-2' }, rows.map(([key, value]) => el('div', { class: 'deflist-row' }, [el('dt', { text: key }), el('dd', { text: value })]))),
+    validityNotice(ctx, rfq, validity),
     // Ressalva de quem já votou vem antes do voto seguinte, e não só na lista de etapas, no fim.
     ...acted.filter((step) => step.comment).map((step) => el('blockquote', { class: 'rationale', 'data-testid': 'step-remark' }, [el('span', { class: 'rationale-label', text: `Comentário de ${memberName(ctx.members, step.approver_id)}` }), el('p', { text: step.comment })])),
     reasons.length ? el('div', { class: 'callout callout-warning compact', role: 'note' }, [icon('alert', { size: 14 }), el('ul', { class: 'plain-list small', 'aria-label': 'Motivos de desatualização' }, reasons.map((text) => el('li', { text })))]) : null,

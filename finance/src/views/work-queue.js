@@ -13,6 +13,7 @@ import { memberName } from './shared/people.js';
 import { taskOwnerId, taskSource } from '../../../lib/finance/task-source.mjs';
 import { renewalOver } from '../../../lib/finance/settled-contracts.mjs';
 import { sequence, operationalError, pagerFooter, sectionError, queryString } from './shared/operational.js';
+import { requestValidityTag } from './shared/validity-notice.js';
 
 export const WORK_SECTIONS = [
   ['tasks', 'Tarefas', 'Tarefas abertas, das mais próximas do prazo.'],
@@ -64,7 +65,7 @@ export function workHref(section, row) {
 }
 
 export function workQueue(ctx) {
-  const rfqTitles = new Map((ctx.data.rfqs || []).map((rfq) => [rfq.id, rfq.title]));
+  const rfqsById = new Map((ctx.data.rfqs || []).map((rfq) => [rfq.id, rfq]));
   const contracts = new Map((ctx.data.contracts || []).map((c) => [c.id, c]));
   const states = Object.fromEntries(WORK_SECTIONS.map(([key]) => [key, { rows: [], page: null, coverage: null, loading: false, error: null, loaded: false, owner: '', seq: sequence() }]));
   let active = WORK_SECTIONS[0][0];
@@ -110,8 +111,9 @@ export function workQueue(ctx) {
       if (row.overdue) tags.push(tag('Atrasada', 'danger'));
       if (row.unassigned && row.actions?.can_edit && ctx.viewer?.id) actions.push(button('Assumir', { size: 'sm', variant: 'ghost', attrs: { 'aria-label': `Assumir ${title}` }, onClick: (event) => assign(row, event.currentTarget) }));
     } else if (key === 'approvals') {
-      title = rfqTitles.get(row.rfq_id) || 'Pedido de aprovação';
-      sub = `Pedido por ${memberName(ctx.members, row.requested_by)} ${timeAgo(row.requested_at)}${row.proposal_version ? ` · proposta v${row.proposal_version}` : ''}${row.expires_at ? ` · expira ${formatDate(row.expires_at)}` : ''}`;
+      title = rfqsById.get(row.rfq_id)?.title || 'Pedido de aprovação';
+      const validity = row.stale ? null : requestValidityTag(row, rfqsById.get(row.rfq_id));
+      sub = `Pedido por ${memberName(ctx.members, row.requested_by)} ${timeAgo(row.requested_at)}${row.proposal_version ? ` · proposta v${row.proposal_version}` : ''}${row.expires_at ? ` · expira ${formatDate(row.expires_at)}` : ''}${validity ? ` · ${validity}` : ''}`;
       if (row.stale || row.context_coverage === 'incomplete') tags.push(tag(row.context_coverage === 'incomplete' ? 'Contexto inconclusivo' : 'Desatualizado', 'warning'));
     } else if (key === 'demands') {
       title = row.title || 'Demanda sem título';

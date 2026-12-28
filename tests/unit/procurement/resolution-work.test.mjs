@@ -29,6 +29,18 @@ test('a aprovação da vez da pessoa vem marcada como dela, com o valor enviado 
   assert.ok(item.approval.rfq);
 });
 
+test('a linha diz quando a validade da proposta venceu ou está para vencer, sem tirar a decisão de ninguém', () => {
+  const dated = (valid_until, over = {}) => only({ approvals: [request({ snapshot: { terms: { offered_amount: 12000000, institution: 'Banco Alfa', valid_until } }, ...over })], rfqs: [rfq()] });
+  assert.equal(dated('2026-12-23').what, 'Proposta de Banco Alfa, pedida por Ana Prado. Etapa 2 de 2. A validade da proposta venceu em 23/12/2026.');
+  assert.deepEqual([dated('2026-12-23').rank, dated('2026-12-23').next], ['yours', 'Decidir']);
+  assert.match(dated('2026-12-28').what, /A proposta vale até 28\/12\/2026\.$/);
+  assert.doesNotMatch(dated('2027-03-01').what, /vale até|venceu/);
+  // Aprovada e à espera do registro da escolha: a oferta também pode vencer nesse intervalo.
+  assert.match(dated('2026-12-20', { status: 'approved' }).what, /seguir ao contrato\. A validade da proposta venceu em 20\/12\/2026\.$/);
+  // Pedido desatualizado já precisa ser refeito: a validade antiga não acrescenta nada.
+  assert.doesNotMatch(dated('2026-12-20', { stale: true, stale_reasons: ['rfq_changed'] }).what, /validade/);
+});
+
 test('com outra pessoa a linha diz com quem está; quem decide é o servidor, não a posição na lista', () => {
   const item = only({ approvals: [request({ viewer_can_act: false, steps: [{ position: 1, approver_id: CARLOS, status: 'pending' }] })], rfqs: [rfq()] });
   assert.deepEqual([item.rank, item.who, item.next], ['decide', 'Carlos Tavares', 'Ver pedido']);

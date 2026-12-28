@@ -2,11 +2,13 @@
 // Extraído de company.js (v7.0): uma capability por módulo e rota.
 
 import { PRODUCTS } from '../../../../lib/finance/product-fields.mjs';
-import { el, icon, formatDate, productLabel, demandHeadline, timeAgo, textSpan } from '../../core.js';
+import { el, icon, formatDate, productLabel, demandHeadline, timeAgo, textSpan, todayIso } from '../../core.js';
 import { pill, button, linkButton, toastError, emptyState, errorState, loading, tabs, definitionList, drawer, mutedText } from '../../ui.js';
 import { memberName } from '../shared/people.js';
 import { currentStep, approvalSummaryLine, approvalActions, approvalSteps, isViewerTurn, contextBlocked } from '../shared/approvals.js';
 import { approvalBrief, staleReasons } from '../shared/approval-brief.js';
+import { validityNotice } from '../shared/validity-notice.js';
+import { requestValidity, validityLine } from '../../../../lib/finance/proposal-validity.mjs';
 import { APPROVAL_OUTCOME } from '../../../../lib/finance/approval-turn.mjs';
 import { coverageText } from '../shared/operational.js';
 import { keyTerms } from '../shared/terms.js';
@@ -42,6 +44,7 @@ export async function approvalsInbox(ctx) {
     const dots = el('span', { class: 'step-dots', 'aria-hidden': 'true' }, (request.steps || []).sort((a, b) => a.position - b.position)
       .map((item) => el('span', { class: `step-dot ${item.status}${item === step ? ' current' : ''}` })));
     const open = () => approvalContext(ctx, request, rfq);
+    const validity = request.status === 'pending' && !request.stale ? requestValidity(request, rfq, todayIso()) : null, dated = validityLine(validity, formatDate);
     return el('article', { class: `inbox-row${isMine ? ' mine' : ''}`, id: `request-${request.id}` }, [
       el('div', { class: 'inbox-main' }, [
         el('p', { class: 'inbox-kicker' }, [textSpan(productLabel(rfq.product, { short: true })), textSpan(' · '), textSpan(demandHeadline(rfq))]),
@@ -50,6 +53,7 @@ export async function approvalsInbox(ctx) {
         el('p', { class: 'inbox-proposal' }, [icon('inbox', { size: 14 }), textSpan(proposal ? `${proposal.provider_name} — proposta selecionada (v${request.proposal_version})` : 'Proposta selecionada')]),
         // Quem decide vê valor, taxa e prazo antes do botão, sem abrir outra tela.
         isMine && !request.stale && proposal ? keyTerms(rfq.product, proposal.terms) : null,
+        dated ? el('p', { class: `${validity.expired ? 'inbox-stale' : 'inbox-meta'} small`, role: 'note', 'data-testid': 'inbox-validity' }, [icon(validity.expired ? 'alert' : 'clock', { size: 14 }), textSpan(validity.expired ? `${dated} Confirme com a instituição se as condições continuam valendo.` : dated)]) : null,
         request.status === 'pending' && !request.stale && contextBlocked(request) ? el('p', { class: 'inbox-stale small', role: 'note' }, [icon('alert', { size: 14 }), textSpan('Contexto não pôde ser conferido: decisão bloqueada.')]) : null,
         request.status === 'pending' && request.stale ? el('p', { class: 'inbox-stale small', role: 'note' }, [icon('alert', { size: 14 }), textSpan(staleReasons(request).join(' '))]) : null,
         request.status === 'pending' && step && !isMine ? el('p', { class: 'inbox-meta', text: `Etapa atual com ${memberName(ctx.members, step.approver_id)}` }) : null,
@@ -59,7 +63,7 @@ export async function approvalsInbox(ctx) {
         pill(request.stale && request.status === 'pending' ? { label: 'Desatualizada', tone: 'danger', icon: 'alert' } : isMine ? { label: 'Aguardando você', tone: 'warning', icon: 'clock' } : { pending: { label: 'Em andamento', tone: 'info', icon: 'clock' } }[request.status] || { label: APPROVAL_OUTCOME[request.status], tone: request.status === 'approved' ? 'success' : request.status === 'rejected' ? 'danger' : 'neutral' }),
         el('div', { class: 'inbox-actions' }, [
           button('Ver contexto', { size: 'sm', iconName: 'eye', onClick: open }),
-          ...(isMine && !request.stale ? [...approvalActions(ctx, request, { onDone: () => ctx.reload() }).children].map((node) => { if (node.tagName === 'BUTTON') node.classList.add('btn-sm'); return node; }) : [])
+          ...(isMine && !request.stale ? [...approvalActions(ctx, request, { onDone: () => ctx.reload(), notice: () => validityNotice(ctx, rfq, validity, { ask: false }) }).children].map((node) => { if (node.tagName === 'BUTTON') node.classList.add('btn-sm'); return node; }) : [])
         ])
       ])
     ]);
@@ -139,7 +143,7 @@ export function approvalContext(ctx, request, rfq) {
     evidence
   ].filter(Boolean);
   const footer = (request.viewer_can_act ?? step?.approver_id === ctx.viewer?.id) && !request.stale && !contextBlocked(request)
-    ? [approvalActions(ctx, request, { onDone: () => { dialog.close(); ctx.reload(); } })]
+    ? [approvalActions(ctx, request, { onDone: () => { dialog.close(); ctx.reload(); }, notice: () => validityNotice(ctx, rfq, requestValidity(request, rfq, todayIso()), { ask: false }) })]
     : [linkButton('Abrir a solicitação', ctx.href(`/finance/rfq.html?id=${rfq.id}#aprovacoes`), { iconName: 'arrowRight' })];
   const dialog = drawer({ title: rfq.title, subtitle: `${approvalSummaryLine(request)} · ${proposal?.provider_name || ''}`, body, footer,
     onClose: () => { if (location.hash.startsWith('#request-')) history.replaceState(null, '', location.pathname + location.search); } });
