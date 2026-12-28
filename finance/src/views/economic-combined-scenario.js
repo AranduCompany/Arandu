@@ -4,9 +4,11 @@ import { el, icon, textSpan } from '../core.js';
 import { field, tag } from '../ui.js';
 import { renderBlock, basisTag } from './economic-blocks.js';
 import { FORMULA_HINT, clausesSayFormula, followClause } from './economic-param-form.js';
+import { outsideOperations } from './scenario-outside.js';
 import { gapText } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { displayPeriod } from '../../../lib/finance/display-period.mjs';
+import { withoutGenericGaps } from '../../../lib/finance/scenario-outside.mjs';
 import { scenarioRefusalText } from '../../../lib/finance/economic-scenario-kinds.mjs';
 import { COVERAGE_PERIODS } from '../../../lib/finance/coverage-proposals.mjs';
 import { COMBINED_MAX_ALTERNATIVES, COMBINED_NOTE_COPY, COMBINED_ROW_COPY, COMBINED_STEPS, combinedCalls, combinedTitle, covenantAllNature } from '../../../lib/finance/economic-combined-scenario.mjs';
@@ -149,19 +151,28 @@ function summaryTable({ scenarios, rows, notes = [] }) {
 }
 
 /** Quadro e detalhe por fator. */
-export function renderCombined(result) {
+export function renderCombined(result, { ctx, entity }) {
   const failed = result.steps.filter((step) => step.status !== 'calculated');
   const done = result.steps.filter((step) => step.status === 'calculated');
-  // Quando nenhum canal pôde ser calculado, o motor diz o motivo de cada um.
-  const why = (step) => (step.reason === 'no_calculable_channel' && step.coverage_gaps.length ? (step.coverage_gaps.length === 1 ? step.coverage_gaps[0].replace(/^(?:CDI|IPCA): /, '') : step.coverage_gaps.map(gapText).join(' ')) : scenarioRefusalText(step.reason));
   const name = (step) => COMBINED_STEPS[step.step]?.label ?? 'Fator';
+  // A mesma operação pode sair de dois fatores: cada linha diz de qual. Lacuna já dita na lista não se repete no detalhe.
+  const left = result.steps.flatMap((step) => step.outside ?? []), said = new Set(left.map((row) => row.gap));
+  const others = (step) => step.coverage_gaps.filter((gap) => !said.has(gap));
+  // Quando nenhum canal pôde ser calculado, o motor diz o motivo de cada um; as operações vêm na lista logo abaixo.
+  const why = (step) => {
+    const reasons = others(step);
+    if (step.reason !== 'no_calculable_channel' || !step.coverage_gaps.length) return scenarioRefusalText(step.reason);
+    if (!reasons.length) return 'Nenhuma operação tem os dados que a conta pede. O que falta em cada uma está abaixo.';
+    return reasons.length === 1 ? reasons[0].replace(/^(?:CDI|IPCA): /, '') : reasons.map(gapText).join(' ');
+  };
   return [
     ...failed.map((step) => el('p', { class: 'callout callout-warning compact' }, [icon('alert', { size: 14 }), textSpan(`${name(step)}: ${why(step)}`)])),
     result.summary.rows.length ? summaryTable(result.summary) : null,
+    outsideOperations(ctx, left, { asOf: result.as_of, entity, factor: true }),
     ...result.summary.rows.filter((row) => row.companies).map((row) => companyTable(row, result.summary.scenarios)),
     ...done.map((step) => el('details', { class: 'eco-details' }, [
-      el('summary', { text: `${name(step)}: como foi calculado` }), ...step.blocks.map(renderBlock),
-      step.coverage_gaps.length ? el('ul', { class: 'impact-list', role: 'list', 'aria-label': 'O que ficou fora' }, step.coverage_gaps.map((gap) => el('li', { text: gapText(gap) }))) : null,
+      el('summary', { text: `${name(step)}: como foi calculado` }), ...step.blocks.map((block) => renderBlock(block.type === 'callout' && step.outside?.length ? { ...block, text: withoutGenericGaps(block.text) } : block)),
+      others(step).length ? el('ul', { class: 'impact-list', role: 'list', 'aria-label': 'O que ficou fora' }, others(step).map((gap) => el('li', { text: gapText(gap) }))) : null,
       step.sources.length ? el('ul', { class: 'impact-list', role: 'list', 'aria-label': 'Fontes' }, step.sources.slice(0, 8).map((x) => el('li', {}, [basisTag(x.basis), ' ', x.href?.startsWith('/finance/') ? el('a', { href: x.href, text: x.label }) : textSpan(x.label)]))) : null
     ].filter(Boolean)))
   ].filter(Boolean);

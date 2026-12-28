@@ -7,6 +7,7 @@ import { recordAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, formatDate, formatDateTime, cutoffHint, cutoffToday, textSpan, moneyIn } from '../core.js';
 import { button, field, emptyState, errorState, loading, tag, mutedText, linkButton, tabs } from '../ui.js';
 import { economicEntitySelect, entitiesGate, loadEntities, entityName } from './entities.js';
+import { keepReturnPoint } from './return-point.js';
 import { startInvestigationHref } from '../../../lib/finance/economic-investigation-copy.mjs';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 import { canPropose } from '../../../lib/finance/mission-state.mjs';
@@ -256,6 +257,7 @@ export async function economicTwinPage(ctx) {
     ]),
     set.node
   );
+  keepReturnPoint(ctx, root, () => ({ at: 'do Twin', back: 'Voltar ao Twin', entity: entity() ? entityName(entities, entity()) : 'grupo' }));
   reload();
   return root;
 }

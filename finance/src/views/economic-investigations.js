@@ -805,7 +805,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
  * Aceita ?entidade=&investigacao= (os mesmos parâmetros da Central).
  */
 export async function economicInvestigationsPage(ctx) {
-  const { economicEntitySelect, entitiesGate, loadEntities } = await import('./entities.js');
+  const { economicEntitySelect, entitiesGate, entityName, loadEntities } = await import('./entities.js');
+  const { keepReturnPoint } = await import('./return-point.js');
   const { cutoffHint, cutoffToday } = await import('../core.js');
   const entities = await loadEntities(ctx);
   ctx.header({ title: 'Investigações econômicas', subtitle: 'Cada uma guarda premissas, análises, fontes e lacunas. Nada é decidido por ela.' });
@@ -847,6 +848,7 @@ export async function economicInvestigationsPage(ctx) {
     ...(start ? [start] : []),
     panel.node
   );
+  keepReturnPoint(ctx, root, () => ({ at: 'de Investigações', back: panel.showing() ? 'Voltar à investigação' : 'Voltar às investigações', entity: panel.showing() ? null : entityName(entities, entitySelect.value) }));
   const wanted = String(entry.get('investigacao') ?? '').toLowerCase();
   // `plano=1`: a investigação acabou de ser criada em outra tela; o plano dela é montado aqui, uma vez, como nas demais entradas.
   const plan = entry.get('plano') === '1';

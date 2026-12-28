@@ -9,6 +9,7 @@ import { combinedForm, renderCombined } from './economic-combined-scenario.js';
 import { readExpectations } from './market-expectations.js';
 import { clauseDebtField } from './shared/registered-debt.js';
 import { memoryCallout, tabMemory } from './tab-memory.js';
+import { outsideOperations } from './scenario-outside.js';
 import { takeClause } from './clause-carry.js';
 import { SCENARIO_KINDS, isScenarioKind, scenarioApplicable, scenarioRefusalText } from '../../../lib/finance/economic-scenario-kinds.mjs';
 import { clauseScenarioHref } from '../../../lib/finance/covenant-scenario-link.mjs';
@@ -19,6 +20,7 @@ import { scenarioNextSteps } from '../../../lib/finance/scenario-next-steps.mjs'
 import { COMBINED_MAX_ALTERNATIVES } from '../../../lib/finance/economic-combined-scenario.mjs';
 import { covenantFxStep, shockLabel, shockText } from '../../../lib/finance/covenant-shock-step.mjs';
 import { FX_NO_BASELINE_GAP } from '../../../lib/finance/fx-translation.mjs';
+import { withoutGenericGaps } from '../../../lib/finance/scenario-outside.mjs';
 import { expectationReason, expectationScenarios, surveyState } from '../../../lib/finance/market-expectation-copy.mjs';
 
 const SOURCE_SHOWN = 8, UNIT_CLAUSES_SHOWN = 3;
@@ -188,14 +190,17 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
     const head = mutedText(`${entityLabel(s.entity)} · corte em ${formatDate(result.as_of)} · hipóteses suas, sem modelo de IA · nada foi gravado`);
     if (kind === 'combined') {
       const calls = result.steps.filter((step) => step.status === 'calculated').map(({ tool, args: stepArgs }) => ({ tool, args: stepArgs }));
-      return [head, ...renderCombined(result), nextSteps(result, args, s), calls.length && canWrite() ? saveRow(kind, calls, s) : null].filter(Boolean);
+      return [head, ...renderCombined(result, { ctx, entity: s.entity }), nextSteps(result, args, s), calls.length && canWrite() ? saveRow(kind, calls, s) : null].filter(Boolean);
     }
-    const gaps = result.coverage_gaps?.length ? el('details', { class: 'eco-details' }, [el('summary', { text: `O que ficou fora (${result.coverage_gaps.length})` }),
-      el('ul', { class: 'impact-list', role: 'list' }, result.coverage_gaps.map((gap) => el('li', { text: gapText(gap) })))]) : null;
-    if (result.status !== 'calculated') return [callout('warning', scenarioRefusalText(result.reason)), head, gaps].filter(Boolean);
+    // Cada operação de fora é dita com o motivo e o passo; o resto das lacunas segue recolhido.
+    const left = result.outside ?? [], outside = outsideOperations(ctx, left, { asOf: result.as_of, entity: s.entity });
+    const others = (result.coverage_gaps ?? []).filter((gap) => !left.some((row) => row.gap === gap));
+    const gaps = others.length ? el('details', { class: 'eco-details' }, [el('summary', { text: `O que ficou fora (${others.length})` }),
+      el('ul', { class: 'impact-list', role: 'list' }, others.map((gap) => el('li', { text: gapText(gap) })))]) : null;
+    if (result.status !== 'calculated') return [callout('warning', scenarioRefusalText(result.reason)), head, outside, gaps].filter(Boolean);
     const sources = (result.sources ?? []).slice(0, SOURCE_SHOWN);
     return [
-      head, ...result.blocks.map(renderBlock), gaps, kind === 'fx' ? fxCovenant(args, result, s) : null,
+      head, ...result.blocks.map((block) => renderBlock(left.length && block.type === 'callout' ? { ...block, text: withoutGenericGaps(block.text) } : block)), outside, gaps, kind === 'fx' ? fxCovenant(args, result, s) : null,
       sources.length ? el('details', { class: 'eco-details' }, [el('summary', { text: `Fontes (${result.sources.length})` }),
         el('ul', { class: 'impact-list', role: 'list' }, sources.map((x) => el('li', {}, [basisTag(x.basis), ' ', x.href?.startsWith('/finance/') ? el('a', { href: x.href, text: x.label }) : textSpan(x.label)])))]) : null,
       canWrite() ? saveRow(kind, [{ tool: SCENARIO_KINDS[kind].tool, args }], s) : null
@@ -336,6 +341,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
   /** Choques do CDI (outra aba) ou cenários de dólar já calculados, prontos para chegar ao covenant. O que a pessoa já deixou aqui continua como está. */
   function bring({ shocks = [], dollars = [], title = null }) {
     kindSelect.value = 'combined';
+    track();
     paintForm();
     const incoming = [...shocks.map((shock) => ({ field: 'shock_pp', value: shock, label: shockLabel(shock), said: shockText(shock) })),
       ...dollars.map((row) => ({ field: row.rate ? 'rate' : 'shock_pct', value: row.rate ?? row.shock_pct, label: row.label, said: `“${row.label}”` }))], left = [];
@@ -356,7 +362,15 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
     ['covenant_title', 'form', 'ebitda_brl', 'denominator_brl', 'denominator_months'].map((name) => at(`covenant.${name}`)).find((control) => control && !control.value)?.focus();
   }
 
-  kindSelect.addEventListener('change', paintForm);
+  // O endereço acompanha o tipo escolhido: voltar de outra tela e recarregar abrem o mesmo formulário. A cláusula do link era do outro.
+  const track = () => {
+    const url = new URL(location.href);
+    if (url.searchParams.get('cenario') === kindSelect.value) return;
+    url.searchParams.set('cenario', kindSelect.value);
+    url.searchParams.delete('clausula');
+    history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+  };
+  kindSelect.addEventListener('change', () => { track(); paintForm(); });
   for (const type of ['input', 'change']) formSlot.addEventListener(type, keep);
   paintForm();
   return {
@@ -377,6 +391,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
       painted = null;
       origin = { ...saved.form, title: saved.title, asOf: saved.as_of };
       kindSelect.value = saved.form.kind;
+      track();
       paintForm();
       formSlot.querySelector('button[type=submit]')?.focus();
     },

@@ -460,6 +460,7 @@ async function render({ refresh = false, rebuildShell = false } = {}) {
   if (node) {
     typing?.before();
     root.replaceChildren(node);
+    showReturn(ctx, mine);
     if (ctx.data.coverage?.possibly_incomplete) root.prepend(el('p', { class: 'muted', role: 'note', text: 'Este resumo tem cobertura limitada. Contagens e indicadores consideram apenas os registros carregados. Consulte as listas e os detalhes para conferir o contexto completo.' }));
   }
   // Lista de empresas que não foi lida: a tela que não depende dela continua, mas diz que falta. Alguma leitura termina depois da tela.
@@ -475,6 +476,13 @@ async function render({ refresh = false, rebuildShell = false } = {}) {
   workspace?.afterRender(ctx, { failure });
   focusDeepLink();
   openRequestedAction();
+}
+
+// Quem saiu de um estudo (Cenários, Twin, Investigações) para completar um registro vê o caminho de volta. O módulo só é baixado quando há um.
+function showReturn(ctx, mine) {
+  let kept = null;
+  try { kept = sessionStorage.getItem('arandu-volta'); } catch { /* sem armazenamento */ }
+  if (kept) import('./src/views/return-point.js').then((m) => { const strip = mine === turn ? m.returnStrip(ctx) : null; if (strip) root.prepend(strip); }).catch(() => {});
 }
 
 // Intake por objetivo: `?acao=` abre o formulário do fluxo de destino uma vez

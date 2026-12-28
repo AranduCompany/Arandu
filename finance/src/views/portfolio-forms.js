@@ -11,14 +11,16 @@ import { operationsToBalance, readBalance } from '../../../lib/finance/balance-b
 import { missingPayoff } from '../../../lib/finance/balance-reconciliation.mjs';
 import { recordRef } from '../../../lib/finance/record-links.mjs';
 import { readSettlement } from './shared/settlement.js';
+import { returnButton } from './return-point.js';
 
-// Quem veio da Central para completar um dado volta a ela com um toque depois de gravar.
+// Quem veio da Central, ou de um estudo, para completar um dado volta com um toque depois de gravar.
 let resolving = null;
 export function resolvingFromCentral(facilityId) { resolving = facilityId; }
 function saved(ctx, text, facilityId = null) {
   const back = Boolean(facilityId) && facilityId === resolving;
   resolving = null;
-  toast(text, 'success', back ? { action: linkButton('Voltar à Central', ctx.href('/finance/economic-center.html'), { size: 'sm' }) } : undefined);
+  const action = back ? linkButton('Voltar à Central', ctx.href('/finance/economic-center.html'), { size: 'sm' }) : facilityId ? returnButton(ctx) : null;
+  toast(text, 'success', action ? { action } : undefined);
 }
 export const importPayments = (ctx, entities, facilities, options = {}) => import('./payment-import.js').then((m) => m.openPaymentImport(ctx, entities, { facilities, ...options }));
 export const importSchedules = (ctx, entities, facilities, facilityId = null) => import('./schedule-import.js').then((m) => m.openScheduleImport(ctx, entities, { facilities, facilityId }));

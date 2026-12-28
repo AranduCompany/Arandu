@@ -151,7 +151,7 @@ export function economicEntitySelect(entities, { name = 'legal_entity_id', group
     // O endereço acompanha a escolha: recarregar, voltar e copiar o link abrem a mesma entidade. O item da entidade anterior sai.
     const url = new URL(location.href);
     url.searchParams.set('entidade', select.value);
-    for (const key of ['missao', 'investigacao', 'iniciar']) url.searchParams.delete(key);
+    for (const key of ['missao', 'investigacao', 'iniciar', 'clausula', 'operacao', 'propostas', 'quita', 'perda', 'reabrir']) url.searchParams.delete(key);
     history.replaceState(null, '', url.pathname + url.search + url.hash);
   });
   return select;
