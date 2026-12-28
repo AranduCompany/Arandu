@@ -8,7 +8,7 @@ const op = (n, name, over = {}) => ({ id: id(n), organization_id: ORG, legal_ent
   indexer: 'cdi', spread_pct_year: 2.1, rate_pct_year: null, amortization: null, starts_on: '2026-03-01', maturity_on: ahead(12), status: 'active', source: 'import', source_reference: `CCB-${n}`, schedule_version: 0, ...over });
 const FACILITIES = [op(10, 'Giro A'), op(11, 'Giro B', { amortization: 'bullet' }), op(12, 'Sem saldo'), op(13, 'Com cronograma', { schedule_version: 1 })];
 
-async function setup(page, { role = 'finance_manager', onSave = null, onRead = null } = {}) {
+async function setup(page, { role = 'finance_manager', onSave = null, onRead = null, terms = null } = {}) {
   const calls = [], versions = new Map();
   const balance = new Map([[id(10), 1200000.5], [id(11), 650000], [id(13), 100]]);
   const entity = { id: ENT, kind: 'legal_entity', parent_id: null, legal_name: 'Vitta Teste S.A.', short_name: 'Vitta', status: 'active', currency: 'BRL' };
@@ -20,9 +20,10 @@ async function setup(page, { role = 'finance_manager', onSave = null, onRead = n
     if (path === 'overview') return json({ ok: true, organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo Vitta' }, profile: [], tasks: [], rfqs: [], contracts: [], providers: [{ id: BANK, name: 'Banco Sintético', kind: 'bank', status: 'active' }] });
     if (path === 'members') return json({ ok: true, rows: [{ user_id: 'u1', role, display_name: 'Paula Nogueira' }], viewer_id: 'u1' });
     if (path === 'entities') return json({ ok: true, rows: [entity], scope: 'group', can_admin: false, base_currency: 'BRL' });
-    if (path === 'portfolio') return json({ ok: true, facilities: FACILITIES.map((row) => ({ ...row, schedule_version: versions.get(row.id) ?? row.schedule_version })), balances: [], repayments: [], guarantees: [],
+    if (path === 'portfolio') return json({ ok: true, facilities: FACILITIES.map((row) => ({ ...row, ...(terms !== null && row.id === id(10) ? { contract_id: id(90), starts_on: ahead(-9) } : {}), schedule_version: versions.get(row.id) ?? row.schedule_version })), balances: [], repayments: [], guarantees: [],
       views: { horizon_months: 12, currencies: [], guarantees: [], refinancing_windows: [], review_due: [], definitions: {} }, debt: { currencies: [] },
       debt_schedule: { items: FACILITIES.map((row) => ({ facility_id: row.id, currency: 'BRL', as_of: balance.has(row.id) ? ahead(-1, 1) : null, outstanding: balance.get(row.id) ?? null, status: 'unavailable', reasons: ['future_schedule_missing'], cashflows: [] })) } });
+    if (path === 'facility-schedule/from-contracts') return terms ? json({ ok: true, rows: terms }) : json({ ok: false, error: 'Leitura indisponível.' }, 503);
     if (path === 'facility-schedule' && request.method() === 'GET') return json({ ok: true, version: 0, items: [], balance: null, ...(onRead?.(url.searchParams.get('facility_id'), calls) ?? {}) });
     if (path === 'facility-schedule') { const forced = onSave?.(body, calls); if (forced) return json(forced.body, forced.status); versions.set(body.facility_id, 1); return json({ ok: true, version: 1 }, 201); }
     return json({ ok: true, rows: [] });
@@ -115,4 +116,32 @@ test('quem só consulta não abre o registro de cronogramas', async ({ page }) =
   await page.goto('/finance/portfolio.html?acao=registrar-cronogramas');
   await expect(page.getByRole('button', { name: 'Giro A' })).toBeVisible();
   await expect(dialogOf(page)).toHaveCount(0);
+});
+
+test('operação com contrato: periodicidade, próxima parcela e sistema vêm do contrato, com a origem dita', async ({ page }) => {
+  await setup(page, { terms: [{ facility_id: id(10), contract_id: id(90), contract_version: 1, monthly: true, amortization: 'sac' }] });
+  await page.goto('/finance/portfolio.html?acao=registrar-cronogramas');
+  const dialog = dialogOf(page), a = itemOf(dialog, 'Giro A');
+  await expect(a).toContainText('Do contrato, versão 1: amortização SAC; pagamento mensal, no dia 15. Confira.');
+  await expect(a.getByLabel(/^Como o principal é pago/)).toHaveValue('sac');
+  await expect(a.getByLabel(/^Periodicidade/)).toHaveValue('1');
+  // A primeira data depois do saldo, que é do dia 1º do mês passado.
+  await expect(a.getByLabel(/^Próxima parcela/)).toHaveValue(ahead(-1));
+  // Ao trocar para pagamento único a data sugerida vira o vencimento, e volta quando a escolha volta.
+  await a.getByLabel(/^Como o principal é pago/).selectOption('bullet');
+  await expect(a.getByLabel(/^Vencimento/)).toHaveValue(ahead(12));
+  await a.getByLabel(/^Como o principal é pago/).selectOption('sac');
+  await expect(a.getByLabel(/^Próxima parcela/)).toHaveValue(ahead(-1));
+  // O saldo é anterior à última parcela: a data sugerida não esconde isso.
+  await dialog.getByRole('button', { name: 'Conferir parcelas' }).click();
+  await expect(a).toContainText('Registre um saldo mais recente ou informe a próxima parcela.');
+  await expect(itemOf(dialog, 'Giro B')).not.toContainText('Do contrato');
+});
+
+test('contratos que não puderam ser lidos: o lote abre igual, com os campos em branco', async ({ page }) => {
+  await setup(page, { terms: false });
+  await page.goto('/finance/portfolio.html?acao=registrar-cronogramas');
+  const a = itemOf(dialogOf(page), 'Giro A');
+  await expect(a.getByLabel(/^Próxima parcela/)).toHaveValue('');
+  await expect(a.getByLabel(/^Periodicidade/)).toHaveValue('');
 });

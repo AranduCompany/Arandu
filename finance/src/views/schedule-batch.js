@@ -1,9 +1,9 @@
 // Cronogramas de várias operações, de uma vez: preencher, conferir e gravar. As regras das parcelas estão em schedule-batch.mjs; a
 // gravação é a mesma do formulário de uma operação, com a versão esperada (zero, porque nenhuma delas tem cronograma).
 import { dueText, el, formatDate, plural, textSpan, todayIso } from '../core.js';
-import { button, emptyState, field, mutedText, onSubmit, rateControl } from '../ui.js';
+import { button, emptyState, field, loading, mutedText, onSubmit, rateControl } from '../ui.js';
 import { operationActionHref } from '../../../lib/finance/intent-actions.mjs';
-import { operationsWithoutSchedule, sameSchedule, scheduleFromOperation } from '../../../lib/finance/schedule-batch.mjs';
+import { conditionsFromContract, operationsWithoutSchedule, sameSchedule, scheduleFromOperation } from '../../../lib/finance/schedule-batch.mjs';
 import { FILL_PERIODS, FILL_SYSTEMS, fillSystemsFor, installmentsUntil } from '../../../lib/finance/schedule-fill.mjs';
 import { batchDrawer, batchItem, batchRunner, definite, notSent, openItems, stopsBatch } from './batch-common.js';
 import { entityName } from './entities.js';
@@ -20,10 +20,11 @@ export function openScheduleBatch(ctx, entities, { facilities, declared }) {
   const items = ready.map((row) => ({ ...row, state: null, made: null, sent: false, reason: null, notes: [] }));
   const area = el('div', { class: 'stack import-area', 'aria-live': 'polite' });
   const flags = { dirty: false, wrote: false, saving: false };
+  let contracts = new Map(); // condições que os contratos já declaram, por operação
   const money = (item, value) => amount(value, item.facility.currency, 2);
 
   function card(item) {
-    const { facility } = item;
+    const { facility } = item, known = conditionsFromContract(facility, contracts.get(facility.id), item.as_of);
     const systems = fillSystemsFor(facility.indexer);
     const c = item.controls = {
       system: picker([['', 'Escolha'], ...systems.map((key) => [key, FILL_SYSTEMS[key]])]), first: el('input', { type: 'date' }),
@@ -32,22 +33,24 @@ export function openScheduleBatch(ctx, entities, { facilities, declared }) {
     item.fields = Object.fromEntries(Object.entries(c).map(([key, control]) => [key, field({ label: LABELS[key], control, required: true, hint: key === 'rate' ? 'Só divide a prestação; não é gravada.' : null })]));
     let counted = false, forced = false;
     const suggest = () => { if (counted) return; c.count.value = installmentsUntil(c.first.value, facility.maturity_on, Number(c.every.value) || 1) ?? ''; if (c.count.value) item.fields.count.setError(''); };
-    // O que a operação já informa vem preenchido; o resto fica vazio até a pessoa copiar do contrato.
+    // O que a operação e o contrato registrado já informam vem preenchido; o resto fica vazio até a pessoa copiar do contrato.
     const shape = () => {
       const system = c.system.value, single = system === 'bullet';
       item.fields.rate.hidden = system !== 'price'; item.fields.every.hidden = single || system === 'price'; item.fields.count.hidden = single;
       // Prestação fixa é mensal; ao trocar de sistema, a periodicidade que a pessoa não escolheu volta a ficar em aberto.
       if (system === 'price') { forced ||= c.every.value !== '1'; c.every.value = '1'; } else if (forced) { forced = false; c.every.value = ''; }
       item.fields.first.querySelector('label').firstChild.textContent = single ? 'Vencimento' : LABELS.first;
-      if (single && !c.first.value) c.first.value = facility.maturity_on ?? '';
+      // A data sugerida muda com o sistema: no pagamento único é o vencimento, nos outros a próxima parcela. A que a pessoa digitou fica.
+      if (single && (!c.first.value || c.first.value === known.first)) c.first.value = facility.maturity_on ?? '';
+      else if (!single && known.first && c.first.value === facility.maturity_on) c.first.value = known.first;
       if (c.every.value) suggest();
     };
-    c.system.value = systems.includes(facility.amortization) ? facility.amortization : '';
+    c.system.value = known.system; c.every.value = known.every; c.first.value = known.first;
     c.system.addEventListener('change', shape);
     c.count.addEventListener('input', () => { counted = c.count.value !== ''; });
     for (const control of [c.first, c.every]) control.addEventListener('change', () => { if (c.every.value) suggest(); });
     shape();
-    return batchItem(item, { sub: [facility.provider_name, `saldo de ${money(item, item.outstanding)} em ${formatDate(item.as_of)}`, facility.maturity_on ? dueText(facility.maturity_on) : 'sem vencimento registrado', entities.rows.length ? entityName(entities, facility.legal_entity_id) : null],
+    return batchItem(item, { note: known.note ? mutedText(known.note) : null, sub: [facility.provider_name, `saldo de ${money(item, item.outstanding)} em ${formatDate(item.as_of)}`, facility.maturity_on ? dueText(facility.maturity_on) : 'sem vencimento registrado', entities.rows.length ? entityName(entities, facility.legal_entity_id) : null],
       body: el('div', { class: 'batch-fields' }, Object.values(item.fields)) });
   }
 
@@ -61,7 +64,7 @@ export function openScheduleBatch(ctx, entities, { facilities, declared }) {
     for (const item of openItems(items)) item.node ??= card(item);
     list.replaceChildren(...openItems(items).map((item) => item.node)); error.hidden = true;
     form.replaceChildren(...[
-      mutedText('Copie as condições de cada contrato. O principal repartido é o último saldo registrado. Juros não entram, e dia que não é útil não é ajustado.'),
+      mutedText('Copie as condições de cada contrato; o que o contrato registrado já diz vem preenchido. O principal repartido é o último saldo registrado. Juros não entram, e dia que não é útil não é ajustado.'),
       list, skipped, error, el('div', { class: 'form-actions' }, [button('Conferir parcelas', { variant: 'primary', type: 'submit', iconName: 'arrowRight' })])].filter(Boolean));
     area.replaceChildren(form);
   }
@@ -135,7 +138,16 @@ export function openScheduleBatch(ctx, entities, { facilities, declared }) {
       return el('a', { class: 'btn btn-primary', href: ctx.href(`/finance/calendar.html${entity ? `?entidade=${encodeURIComponent(entity)}` : ''}`) }, el('span', { class: 'btn-label', text: 'Ver calendário' }));
     } });
 
-  if (items.length) stepFill();
+  // Só adianta o preenchimento: sem essa leitura o lote abre igual, com os campos em branco.
+  async function open() {
+    if (items.some((item) => item.facility.contract_id)) {
+      area.replaceChildren(loading('Lendo o que os contratos já dizem…'));
+      const read = await ctx.api(`facility-schedule/from-contracts?organization_id=${encodeURIComponent(ctx.organization.id)}`).catch(() => null);
+      contracts = new Map((Array.isArray(read?.rows) ? read.rows : []).map((row) => [row.facility_id, row]));
+    }
+    stepFill();
+  }
+  if (items.length) open();
   else area.replaceChildren(...[emptyState({ compact: true, title: 'Nenhum cronograma a preencher', text: noBalance.length ? 'As operações sem cronograma também estão sem saldo. Registre o saldo primeiro.' : 'Toda operação ativa deste recorte já tem cronograma registrado.' }), skipped].filter(Boolean));
   form.addEventListener('input', () => { flags.dirty = true; error.hidden = true; });
   return batchDrawer({ ctx, area, flags, title: 'Registrar cronogramas', subtitle: 'As parcelas de principal de cada operação, pelas condições do contrato.', unsaved: 'Os cronogramas ainda não foram gravados.' });
