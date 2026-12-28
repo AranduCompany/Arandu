@@ -3,7 +3,7 @@
 import { el, formatDate, moneyIn } from '../../core.js';
 import { button, tag, toastError } from '../../ui.js';
 import { missingPayoff } from '../../../../lib/finance/balance-reconciliation.mjs';
-import { CLOSE_CONTRACT, debtClosed } from '../../../../lib/finance/settled-contracts.mjs';
+import { CLOSE_CONTRACT, debtClosed, ENDING_UNREAD } from '../../../../lib/finance/settled-contracts.mjs';
 import { contractLabel, lazySection, recordButton } from '../context-panel.js';
 
 const TAGS = { true: ['Feito', 'success'], false: ['Falta', 'warning'], later: ['Depois', 'neutral'], unread: ['Não lido', 'neutral'] };
@@ -27,6 +27,7 @@ export function payoffStep(ctx, facility, operation, { onSaved, named = false })
 }
 
 function contractStep(ctx, contract, { onSaved }) {
+  if (contract?.endings_unread && !debtClosed(contract)) return closeoutStep('unread', ENDING_UNREAD, recordButton(ctx, 'contrato', contract.id, 'Abrir contrato'));
   if (!debtClosed(contract)) return null;
   const close = () => import('../contract-center/close-contract.js').then((m) => m.closeContract(ctx, contract, { onClosed: onSaved })).catch(toastError);
   return closeoutStep(false, `O contrato ${contract.title ? `"${contract.title}"` : contract.provider_name ? `com ${contract.provider_name}` : 'dela'} continua entre os vigentes e não tem outra dívida.`, ctx.can('create_rfq')
@@ -38,5 +39,5 @@ export const settlementSection = (ctx, facility, { onSaved }) => lazySection('O 
   read: () => Promise.all([readSettlement(ctx, facility), facility.contract_id ? ctx.api(`contract-detail?id=${encodeURIComponent(facility.contract_id)}`).then((detail) => detail.contract) : null]),
   render: ([operation, contract]) => {
     const steps = [payoffStep(ctx, facility, operation, { onSaved }), contractStep(ctx, contract, { onSaved })].filter(Boolean);
-    return steps.some((step) => step.dataset.done === 'false') ? el('ul', { class: 'refi-steps', role: 'list' }, steps) : null;
+    return steps.some((step) => step.dataset.done !== 'true') ? el('ul', { class: 'refi-steps', role: 'list' }, steps) : null;
   } });

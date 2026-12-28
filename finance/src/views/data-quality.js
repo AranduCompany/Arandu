@@ -10,6 +10,7 @@ import { reconciliationCard } from './balance-reconciliation.js';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 import { outsideDebtNote } from './shared/group-level.js';
 import { qualityChange, qualityMark } from '../../../lib/finance/data-quality-change.mjs';
+import { readyText, unsureText } from '../../../lib/finance/data-quality-copy.mjs';
 import { canTakeStep } from '../../../lib/finance/covenant-actions.mjs';
 
 const GROUP = 'grupo';
@@ -73,12 +74,13 @@ const mark = (state) => el('span', { class: 'dq-mark', 'data-state': state, 'ari
 export function operationRow(ctx, o, dimensions, { picked = null, fixed = null, ...options }) {
   const every = dimensions.filter((d) => PENDING.includes(o.cells[d.key].state));
   const pending = picked ? every.filter((d) => d.key === picked) : every;
-  const names = every.map((d) => d.label.toLowerCase());
+  // O que não pôde ser lido não é pendência de cadastro: vem dito à parte.
+  const named = (test) => every.filter((d) => (o.cells[d.key].state === 'unread') === test).map((d) => d.label.toLowerCase()), missing = named(false), unseen = named(true);
   const status = !every.length ? tag('Em dia', 'success') : o.gaps ? tag(gapLabel(o), 'warning') : o.checks ? tag('Conferir', 'info') : tag('Não lido', 'neutral');
   const head = [
     el('div', { class: 'dq-name' }, [el('strong', { text: o.operation }), soft([o.institution, o.entity].filter(Boolean).join(' · ')),
       o.starts_on ? soft(`Começa em ${formatDate(o.starts_on)}`) : null,
-      names.length ? el('span', { class: 'dq-missing', text: `Pendente: ${LIST.format(names)}.` }) : null,
+      every.length ? el('span', { class: 'dq-missing', text: [missing.length ? `Pendente: ${LIST.format(missing)}.` : null, unseen.length ? `Não lido: ${LIST.format(unseen)}.` : null].filter(Boolean).join(' ') }) : null,
       // Quem corrigiu no meio da lista vê o efeito onde está, sem voltar ao topo.
       fixed ? el('span', { class: 'dq-fixed' }, [icon('check', { size: 14 }), textSpan(`Em dia agora: ${LIST.format(fixed)}.`)]) : null].filter(Boolean)),
     ...dimensions.map((d) => el('span', { class: 'dq-cell', 'data-state': o.cells[d.key].state, 'data-picked': picked === d.key ? 'true' : null, 'aria-hidden': 'true', title: `${d.label}: ${stateLabel(o.cells[d.key]).toLowerCase()}` }, STATE[o.cells[d.key].state][0] ? icon(STATE[o.cells[d.key].state][0], { size: 14 }) : null)),
@@ -99,11 +101,11 @@ export function operationRow(ctx, o, dimensions, { picked = null, fixed = null, 
 
 function summary(data) {
   return el('section', { class: 'card dq-summary', 'aria-label': 'Resumo', 'data-testid': 'quality-summary' }, [
-    el('div', {}, [mutedText('Operações com tudo registrado', 'span'), el('strong', { class: 'dq-big', text: `${data.operations_ready} de ${data.operations_total}` }), soft('Ativas, na data de hoje.')]),
+    el('div', {}, [mutedText('Operações com tudo registrado', 'span'), el('strong', { class: 'dq-big', text: readyText(data) }), soft(['Ativas, na data de hoje', unsureText(data.operations_unsure)].filter(Boolean).join('; ') + '.')]),
     ...data.by_currency.map((c) => {
       const share = c.outstanding && Number(c.outstanding) ? (Number(c.outstanding_ready) / Number(c.outstanding)) * 100 : 0;
-      return el('div', {}, [mutedText(`Saldo em ${c.currency} nessas operações`, 'span'), el('strong', { class: 'dq-big', text: c.outstanding === null ? 'Sem saldo registrado' : moneyIn(c.outstanding_ready, c.currency) }),
-        c.outstanding === null ? null : el('span', { class: 'dq-share', 'aria-hidden': 'true' }, el('span', { style: `width:${share}%` })),
+      return el('div', {}, [mutedText(`Saldo em ${c.currency} nessas operações`, 'span'), el('strong', { class: 'dq-big', text: c.outstanding === null ? 'Sem saldo registrado' : c.outstanding_ready === null ? 'Não conferido' : moneyIn(c.outstanding_ready, c.currency) }),
+        c.outstanding_ready === null ? null : el('span', { class: 'dq-share', 'aria-hidden': 'true' }, el('span', { style: `width:${share}%` })),
         soft([c.outstanding === null ? null : `de ${moneyIn(c.outstanding, c.currency)} registrados`, c.without_balance ? `${plural(c.without_balance, 'operação sem saldo fica', 'operações sem saldo ficam')} fora desta conta` : null, c.not_started ? plural(c.not_started, 'operação ainda não começou', 'operações ainda não começaram') : null].filter(Boolean).join('; ') + '.')].filter(Boolean));
     })
   ]);
@@ -205,7 +207,8 @@ export async function dataQuality(ctx) {
     const outside = data.outside.filter((group) => group.items.length || !group.read);
     const clean = data.outside.filter((group) => group.read && !group.items.length && group.total);
     const loose = groupLevelOperations(ctx, scope.value === GROUP ? data.operations.filter((o) => !o.legal_entity_id) : [], { manage, resolve });
-    const start = data.operations_total ? startOf(ctx, scope.value, data) : null, change = start && qualityChange(start.mark, data);
+    // Leitura que falhou não serve de ponto de partida nem de chegada: a diferença seria da leitura, não dos registros.
+    const start = data.operations_total && !data.dimensions.some((d) => d.unread) ? startOf(ctx, scope.value, data) : null, change = start && qualityChange(start.mark, data);
     const fixed = new Map((change?.resolved ?? []).map((row) => [row.facility_id, row.items.map((item) => item.label.toLowerCase())]));
     body.replaceChildren(...[
       scope.value === GROUP ? null : outsideDebtNote(ctx, data, '/finance/data-quality.html?entidade=grupo'),

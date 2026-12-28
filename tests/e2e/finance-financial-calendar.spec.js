@@ -17,7 +17,7 @@ const sources = {
   tasks: Array.from({ length: 4 }, (_, i) => ({ id: id(60 + i), title: `Conferir extrato ${i + 1}`, due_on: `2027-01-1${i}`, legal_entity_id: FILIAL }))
 };
 
-async function setup(page, { fail = false, missing = null, operations = [], role = 'finance_manager', above = null } = {}) {
+async function setup(page, { fail = false, missing = null, operations = [], role = 'finance_manager', above = null, contracts = sources.contracts } = {}) {
   const calls = [], state = { fail };
   await page.route('**/api/finance/**', async (route) => {
     const url = new URL(route.request().url()), path = url.pathname.replace('/api/finance/', ''), q = url.searchParams;
@@ -29,7 +29,7 @@ async function setup(page, { fail = false, missing = null, operations = [], role
     if (path === 'economic-twin/calendar') {
       calls.push(q.toString());
       if (state.fail) return json({ error: 'Fonte indisponível' }, 502);
-      return json({ scope: 'group', ...buildFinancialCalendar({ asOf: '2026-12-23', months: Number(q.get('months')), structure: { ...structure, group_level: q.get('legal_entity_id') ? above : null, operations: [...structure.operations, ...operations] }, entityNames: names, sources: missing ? { ...sources, [missing]: null } : sources }) });
+      return json({ scope: 'group', ...buildFinancialCalendar({ asOf: '2026-12-23', months: Number(q.get('months')), structure: { ...structure, group_level: q.get('legal_entity_id') ? above : null, operations: [...structure.operations, ...operations] }, entityNames: names, sources: { ...sources, contracts, ...(missing ? { [missing]: null } : {}) } }) });
     }
     return json({ rows: [] });
   });
@@ -40,6 +40,7 @@ const groupOf = (page, name) => page.getByRole('region', { name, exact: true });
 test('régua escolhe o mês, as somas não misturam moedas e o endereço guarda o recorte', async ({ page }) => {
   await setup(page);
   await page.goto('/finance/calendar.html');
+  await expect(page.getByTestId('endings-unread')).toHaveCount(0);
   const late = groupOf(page, 'Prazo vencido');
   await expect(late.getByRole('listitem')).toHaveCount(1);
   await expect(late).toContainText('Covenant · Matriz · Sem dados registrados · desde 03 de dez de 2026');
@@ -86,13 +87,14 @@ test('prazos da equipe ficam recolhidos ao lado dos compromissos; o filtro mostr
 });
 
 test('fonte que falhou é dita; erro da leitura inteira permite tentar de novo; entidade e período vão ao servidor', async ({ page }) => {
-  const { calls, state } = await setup(page, { missing: 'tasks', fail: true });
+  const { calls, state } = await setup(page, { missing: 'tasks', fail: true, contracts: [{ ...sources.contracts[0], endings_unread: true }] });
   await page.goto('/finance/calendar.html');
   await expect(page.getByText('Não foi possível montar o calendário')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Levar para a agenda' })).toBeHidden();
   state.fail = false;
   await page.getByRole('button', { name: 'Tentar novamente' }).click();
   await expect(page.getByTestId('calendar-unread')).toHaveText('Não foi possível ler: tarefas. O calendário está incompleto.');
+  await expect(page.getByTestId('endings-unread')).toContainText('algum pode aparecer pedindo renovação sem precisar');
   await page.getByRole('combobox', { name: 'Entidade' }).selectOption(MATRIZ);
   await expect.poll(() => calls.at(-1)).toContain(`legal_entity_id=${MATRIZ}`);
   await page.getByRole('combobox', { name: 'Período' }).selectOption('3');

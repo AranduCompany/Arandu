@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { endingUntil, operationEndings, operationReplacements } from '../../../lib/finance/operation-endings.mjs';
-import { endingAmountText, endingLine, endingPending, endingBlock, endingUnderway, replacementLabel, replacementText } from '../../../lib/finance/operation-endings-copy.mjs';
+import { endingAmounts, endingAmountText, endingLine, endingPending, endingBlock, endingUnderway, replacementLabel, replacementText } from '../../../lib/finance/operation-endings-copy.mjs';
 
 // Operação que termina em 90 dias (ARA-51, ARA-58): só registros, falta dita, nenhuma recomendação. Dados sintéticos.
 const asOf = '2026-12-27';
@@ -32,6 +32,9 @@ test('valor do último dia vem do cronograma que fecha com o saldo; sem isso, n�
   assert.equal(read({ repayments: [] })[0].last_principal, null);
   assert.equal(read({ repayments: [], facilities: [facility({ amortization: 'bullet' })] })[0].last_principal, '100.00');
   assert.equal(read({ repayments: null, facilities: [facility({ amortization: 'bullet' })] })[0].last_principal, null, 'cronograma que não foi lido não é cronograma que não existe');
+  const [blind] = read({ repayments: null }), [none] = read({ repayments: [] });
+  assert.deepEqual([endingAmounts(blind).last, endingAmounts(none).last], ['Não foi possível ler', 'Não informado']);
+  assert.equal(plain(endingAmountText(blind)), 'Termina em 15/01/2027, com R$ 100,00 de saldo a pagar até lá. O cronograma não pôde ser lido agora.');
 });
 
 test('saldo que falta, que não foi lido e que é zero são três coisas diferentes', () => {

@@ -29,6 +29,12 @@ test('plano guardado: estresse, perda, tarifa ausente, versão nova e registro a
   assert.deepEqual(quits.lines, ['Sem proposta: não calculado.', `Com Atlas: menor saldo ${brl('900.00')} em mar/2027, saldo no fim ${brl('800.00')}.`, 'Os juros de Ponte não foram calculados.']);
 });
 
+test('plano guardado: conferência dos registros que falhou é dita, e a feita sem mudança não acrescenta linha', () => {
+  const last = (changes) => cashPlanText(plan({ changes }), new Map([['p1', 2]])).lines.at(-1);
+  assert.equal(last(null), 'Não foi possível conferir se os registros mudaram depois deste cálculo.');
+  assert.match(last({ operations: [], covenants: [], unread: [] }), /^Com Atlas/);
+});
+
 test('dívida por instituição: antes e depois, e o que não tem conta diz por quê', () => {
   const row = (more) => ({ name: 'Atlas', before: '300.00', before_bps: 3000, after: '1300.00', after_bps: 6500, without_balance: false, ...more });
   assert.deepEqual(debtEffectText({ rows: [row({}), row({ name: 'Cedro', before: null, before_bps: null }), row({ name: 'Boreal', before: null, without_balance: true }), row({ name: 'Dólar', after: null, reason: 'other_currency' }), row({ name: 'Vazio', after: null })] }), [

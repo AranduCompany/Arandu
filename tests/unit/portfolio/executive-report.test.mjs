@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import { handleFinance } from '../../../lib/api/domains/finance.mjs';
 import { readableText } from '../../../lib/finance/economic-report.mjs';
 import { buildExecutiveReport } from '../../../lib/finance/executive-report.mjs';
+import { CALENDAR_SOURCES } from '../../../lib/finance/financial-calendar.mjs';
 import { applyChoices, choicesFrom, modelOf, orderedSections, REPORT_MODELS, REPORT_SECTIONS, reportCsv, reportMarkdown, reportView } from '../../../lib/finance/executive-report-copy.mjs';
 import * as h from '../../support/economic-agent-harness.mjs';
 
@@ -106,6 +107,23 @@ test('nada lido nunca parece "nenhum" nem zero', () => {
   assert.deepEqual(report.headline, []);
   assert.deepEqual(report.attention, []);
   assert.doesNotMatch(JSON.stringify(report.sections), /Nenhum/);
+});
+
+test('cronograma não lido não vira "nenhum vencimento", e operação não conferida não vira lacuna', () => {
+  const calendar = { ...empty.calendar, unread: [CALENDAR_SOURCES.debt] };
+  const dims = [{ key: 'payments', label: 'Pagamentos', effect: 'O custo pago fica parcial.', total: 2, ok: 0, gap: 0, check: 0, unread: 2 }];
+  const quality = { dimensions: dims, outside: [], operations_total: 2, operations_ready: 0, operations_unsure: 2 };
+  const report = buildExecutiveReport({ ...empty, calendar, quality });
+  assert.match(text(section(report, 'vencimentos')), /O principal a vencer não pôde ser lido agora\. Isso não indica que não exista\./);
+  assert.doesNotMatch(text(section(report, 'vencimentos')), /Nenhum vencimento de principal/);
+  assert.equal(report.headline.find((row) => row.section === 'vencimentos').value, 'Não lido');
+  const data = section(report, 'dados');
+  assert.deepEqual([data.metrics[0].items[0].value, data.metrics[0].items[0].hint], ['Não conferido', '2 operações não puderam ser conferidas por inteiro agora']);
+  assert.deepEqual([data.tables[0].rows[0].missing, data.tables[0].rows[0].check], ['Não lido', 'Não lido']);
+  const said = report.attention.filter((row) => row.section === 'dados').map((row) => row.text);
+  assert.deepEqual(said, ['2 operações não puderam ser conferidas por inteiro agora.']);
+  // Lido e sem vencimento continua sendo uma afirmação.
+  assert.match(text(section(buildExecutiveReport(empty), 'vencimentos')), /Nenhum vencimento de principal registrado/);
 });
 
 test('base vazia diz que está vazia', () => {

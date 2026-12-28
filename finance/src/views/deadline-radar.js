@@ -12,7 +12,8 @@
 
 import { linkAttrs, recordAttrs } from '../../../lib/finance/record-links.mjs';
 import { taskOwnerId, taskSource } from '../../../lib/finance/task-source.mjs';
-import { debtClosed, replacedBy } from '../../../lib/finance/settled-contracts.mjs';
+import { debtClosed, endingsUnread, replacedBy } from '../../../lib/finance/settled-contracts.mjs';
+import { unreadNote } from './shared/unread-note.js';
 import { el, icon, formatDate, daysUntil, renewalStage, plural, textSpan, notHere } from '../core.js';
 import { tag, mutedText, button } from '../ui.js';
 import { loadEntities, entityName } from './entities.js';
@@ -248,7 +249,7 @@ export function deadlineRadar(ctx, { onlyMine: initialMine = false } = {}) {
   }
   root.append(el('div', { class: 'cc-head' }, [el('h3', { id: 'deadline-radar-title' }, [icon('calendar', { size: 16 }), textSpan(' Radar de prazos')]), toggle]),
     mutedText('Término e aviso prévio de contratos vigentes, prazos de covenants e obrigações em aberto, prazos de resposta de solicitações em coleta, tarefas abertas e aprovações pendentes. Cada item abre o registro de origem.'),
-    filters, notice, status, body);
+    unreadNote(endingsUnread(data.contracts), 'endings-unread') ?? '', filters, notice, status, body);
   buildFilters();
   loadSources();
   return root;

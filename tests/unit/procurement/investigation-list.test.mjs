@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshTitle, investigationProgress, INVESTIGATION_GROUPS, newerInvestigation, recutTitle, sameInvestigation } from '../../../lib/finance/investigation-list.mjs';
+import { investigationsUnread } from '../../../lib/finance/investigation-followup.mjs';
 import { investigationTrail } from '../../../lib/finance/resolution-trail.mjs';
 import { nextSteps } from '../../../lib/api/domains/finance-economic-investigations.mjs';
 
@@ -104,4 +105,18 @@ test('a continuação leva a data de corte nova no título padrão; o título da
   assert.equal(recutTitle('Revisão completa · corte em 25/12/2026', '2026-12-27'), 'Revisão completa · corte em 27/12/2026');
   assert.equal(recutTitle('Revisão completa · corte em 25/12/2026 (2)', '2026-12-27'), 'Revisão completa · corte em 27/12/2026');
   assert.equal(recutTitle('Compromissos do ano (2)', '2026-12-27'), 'Compromissos do ano (2)');
+});
+
+test('conferência que falhou é dita na lista: sem ela, uma investigação a refazer pareceria pronta', () => {
+  const steps = [plan(['get_financial_costs']), ran(2, 'get_financial_costs')];
+  const row = of(base, steps, { freshness: { after_cutoff: [], steps: [], unchecked: ['payment_recorded', 'official_series'] } });
+  assert.deepEqual(row.unchecked, ['payment_recorded']);
+  const unseen = of(base, steps, { missions: null });
+  assert.equal(unseen.missions_unread, true);
+  assert.deepEqual([Object.hasOwn(of(base, steps), 'unchecked'), Object.hasOwn(of(base, steps), 'missions_unread')], [false, false]);
+  const [records, missions, ...more] = investigationsUnread([{ progress: row }, { progress: row }, { progress: unseen }, { progress: null }]);
+  assert.match(records, /^Não foi possível conferir registros novos de pagamentos?: uma investigação que precisa ser refeita pode aparecer sem isso\.$/);
+  assert.match(missions, /^As missões das investigações não puderam ser lidas agora/);
+  assert.deepEqual(more, []);
+  assert.deepEqual([investigationsUnread(null), investigationsUnread([{ progress: of(base, steps) }])], [[], []]);
 });

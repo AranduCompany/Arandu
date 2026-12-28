@@ -5,7 +5,8 @@
 // atribui nota nem recomenda instituição; o scorecard é do cliente, com
 // critérios e pesos dele, e o resultado é rotulado assim.
 
-import { debtClosed, replacedBy } from '../../../lib/finance/settled-contracts.mjs';
+import { debtClosed, endingsUnread, replacedBy } from '../../../lib/finance/settled-contracts.mjs';
+import { unreadNote } from './shared/unread-note.js';
 import { linkAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, moneyIn, percent, textSpan, textStrong, renewalStage, plural } from '../core.js';
 import { button, tag, field, drawer, toast, loading, errorState, moneyBlocked, onSubmit, mutedText, rateControl, toastError } from '../ui.js';
@@ -120,7 +121,7 @@ export async function openProviderRelationship(ctx, provider, {initialDetail = n
       const renewing = (detail.contracts || []).filter((row) => ['active', 'renewing'].includes(row.status) && !debtClosed(row) && !replacedBy(row) && ['window', 'past_notice'].includes(renewalStage(row).stage));
       const renewalLink = renewing.length ? el('p', { class: 'small rel-renewals' }, [textSpan(`${plural(renewing.length, 'contrato', 'contratos')} desta instituição na janela de aviso prévio. `),
         el('a', { href: ctx.href(`/finance/contracts.html?plano=renovacoes&plano_busca=${encodeURIComponent(provider.name || '')}`), text: 'Ver no plano de renovações' })]) : null;
-      attention.replaceChildren(...[attentionSection(summary.attention, detail), renewalLink, controls('tasks'), relationshipCoverageSection(detail)].filter(Boolean));
+      attention.replaceChildren(...[attentionSection(summary.attention, detail), unreadNote(endingsUnread(detail.contracts), 'endings-unread'), renewalLink, controls('tasks'), relationshipCoverageSection(detail)].filter(Boolean));
       if (expanded && attention.querySelector('details')) attention.querySelector('details').open = true;
       if (section !== 'tasks') records.replaceChildren(el('h3', { id: 'rel-records', text: 'Contratos, limites e negociações' }), relationshipContext(ctx, detail), controls('contracts'));
     };

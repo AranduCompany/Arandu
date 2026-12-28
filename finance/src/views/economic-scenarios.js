@@ -143,7 +143,7 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
       message.hidden = true;
       await calculate(kind, built.args, s);
     });
-    formSlot.replaceChildren(...[unread && (applicable === null || ['covenant', 'combined'].includes(kind)) ? unreadNote() : applicable === null && factors ? callout('warning', 'Não foi possível conferir os registros deste fator. O cálculo dirá se falta algo.') : null, ...restored, remembered ? rememberedNote(controls) : null, unitClausesNote(kind), survey ? el('div', { class: 'stack' }, [survey, form]) : form].filter(Boolean));
+    formSlot.replaceChildren(...[(unread && applicable === null) || (['covenant', 'combined'].includes(kind) && missed('cdi', 'covenants')) ? unreadNote() : applicable === null && factors ? callout('warning', 'Não foi possível conferir os registros deste fator. O cálculo dirá se falta algo.') : null, ...restored, remembered ? rememberedNote(controls) : null, unitClausesNote(kind), survey ? el('div', { class: 'stack' }, [survey, form]) : form].filter(Boolean));
   }
 
   /** Preenche as hipóteses com a pesquisa Focus. Só a pedido, e a pessoa ainda calcula: até lá nada foi usado. */
@@ -263,8 +263,11 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
   /** O que está registrado não foi lido: sem isto, a falta da lista de cláusulas pareceria falta de cláusula. */
   function unreadNote() {
     return el('p', { class: 'callout callout-warning compact', 'data-testid': 'scenario-unread' }, [icon('alert', { size: 14 }),
-      el('span', {}, [el('span', { text: 'Não foi possível ler agora o que está registrado para esta empresa. O cálculo dirá se falta algo. ' }), el('button', { type: 'button', class: 'link-button', text: 'Ler de novo', onclick: () => refresh() })])]);
+      el('span', {}, [el('span', { text: 'Não foi possível ler agora o que está registrado para esta empresa. O cálculo dirá se falta algo. ' }), el('button', { type: 'button', class: 'link-button', text: 'Ler de novo', onclick: reread })])]);
   }
+  /** Leitura que falhou inteira ou que voltou sem esta parte (nulo no servidor é "não consultado"). */
+  const missed = (...keys) => unread || Boolean(factors && keys.some((key) => (factors[key] ?? null) === null));
+  const reread = () => { factorsKey = ''; return refresh(); };
 
   /** Relê o que está registrado para a entidade e a data; resultado de outro recorte sai da tela. */
   async function refresh() {
@@ -279,11 +282,11 @@ export function scenarioFactorsPanel(ctx, { scope, entityLabel, canWrite, onSave
     const answer = await ctx.api(`economic-scenarios?${query(s)}`).catch(() => null);
     if (mine !== reading) return;
     factors = answer?.factors ?? {};
-    const before = unread;
+    const before = missed('cdi', 'covenants');
     unread = !answer;
     // Na próxima mudança, ou a pedido, lê de novo.
     if (unread) factorsKey = '';
-    onFactors?.(factors, unread ? () => refresh() : null);
+    onFactors?.(factors, missed('cdi') ? reread : null);
     // Redesenha só quando o que está registrado muda os campos: fator ausente, covenants para escolher ou fatores do combinado.
     if (before || scenarioApplicable(kindSelect.value, factors) !== true || ['covenant', 'combined'].includes(kindSelect.value)) paintForm();
     applyClause();

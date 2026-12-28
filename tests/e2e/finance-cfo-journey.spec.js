@@ -187,6 +187,8 @@ test('Central: covenant e renovação vencidos abrem o registro ao lado; aprova�
   await page.goto('/finance/economic-center.html');
   const unread=page.getByTestId('center-unread');
   await expect(unread).toContainText('Os pedidos de aprovação não puderam ser lidos agora');
+  await expect(page.getByTestId('brief-decisions')).toContainText('As aprovações não puderam ser lidas agora');
+  await expect(page.getByTestId('brief-decisions')).not.toContainText('Nada parado por aprovação');
   await expect(unread).toContainText('Os prazos de covenants e obrigações não puderam ser lidos agora');
   await expect(page.getByTestId('center-item').filter({hasText:'Ponte em IPCA'})).toBeVisible();
 });

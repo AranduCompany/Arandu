@@ -3,7 +3,8 @@
 
 import { linkAttrs, attrsForHref } from '../../../lib/finance/record-links.mjs';
 import { resolvesElsewhere, taskOwnerId, taskSource } from '../../../lib/finance/task-source.mjs';
-import { CLOSE_CONTRACT, debtClosed, debtClosedText } from '../../../lib/finance/settled-contracts.mjs';
+import { CLOSE_CONTRACT, debtClosed, debtClosedText, endingsUnread } from '../../../lib/finance/settled-contracts.mjs';
+import { unreadNote } from './shared/unread-note.js';
 import { replacedStep } from '../../../lib/finance/contract-successor.mjs';
 import { greeting, el, icon, todayIso, daysUntil, relativeDays, plural, formatDate, formatDateTime, productLabel, demandHeadline, RFQ_STATUS, timeAgo, money, renewalStage, textSpan, textStrong, notHere } from '../core.js';
 import { card, disclosureHead, pill, linkButton, emptyState, person, progress, button, tabs, toast, mutedText } from '../ui.js';
@@ -424,7 +425,7 @@ export async function dashboard(ctx) {
   const signalsOff = signals.unavailable.length ? el('p', { class: 'muted small', 'data-signals': 'unavailable', text: `${inWords(signals.unavailable)}: ainda não disponível neste ambiente; não entra nesta lista.` }) : null;
   // Filtros a um clique: a lista já vem priorizada, e duas fileiras de filtros acima dela empurravam o trabalho para baixo.
   const filters = kindChips || chips ? el('details', { class: 'attention-filters' }, [el('summary', {}, el('span', { text: 'Filtrar' })), el('div', { class: 'attention-filter-rows' }, [kindChips, chips].filter(Boolean))]) : null;
-  for (const node of [signalsMissing, signalsOff, filters]) if (node) attention.append(node);
+  for (const node of [signalsMissing, unreadNote(endingsUnread(data.contracts), 'endings-unread'), signalsOff, filters]) if (node) attention.append(node);
   attention.append(items.length ? el('div', {}, [list, rest, filtered].filter(Boolean)) : approvalsMissing || signalsMissing ? mutedText('Os demais itens (prazos, renovações e tarefas) não pedem ação agora.') : emptyState({ title: 'Tudo em dia', text: ctx.can('create_rfq') ? 'Nenhuma aprovação, prazo ou renovação exige ação. Que tal estruturar a próxima necessidade?' : 'Nenhuma aprovação aguarda você.', iconName: 'checkCircle',
     action: ctx.can('create_rfq') ? linkButton('Nova solicitação', ctx.href('/finance/new-rfq.html'), { iconName: 'plus' }) : null }));
 

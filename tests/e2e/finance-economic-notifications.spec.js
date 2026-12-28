@@ -20,7 +20,7 @@ const notice={id:'00000000-0000-4000-8000-0000000000d1',event_type:'economic_mis
   created_at:new Date(Date.now()-3600_000).toISOString(),read_at:null};
 
 async function setup(page,{detailStatus=200,notices=[notice]}={}){
-  const seen=[];
+  const seen=[];seen.detailStatus=detailStatus;
   await page.route('**/api/finance/**',async route=>{
     const request=route.request();
     const url=new URL(request.url());
@@ -33,7 +33,7 @@ async function setup(page,{detailStatus=200,notices=[notice]}={}){
     if(path==='entities')data={rows:[{id:ENT_A,name:'Controladora',legal_name:'Controladora Ltda',status:'active'},{id:ENT_B,name:'Logística',legal_name:'Logística Ltda',status:'active'}],scope:'group',can_admin:false,base_currency:'BRL'};
     if(path==='notifications'&&request.method()==='GET')data={rows:notices};
     if(path==='economic-missions'&&url.searchParams.get('mission_id')){
-      if(detailStatus!==200)return route.fulfill({status:detailStatus,contentType:'application/json',body:JSON.stringify({ok:false,error:'mission_not_found'})});
+      if(seen.detailStatus!==200)return route.fulfill({status:seen.detailStatus,contentType:'application/json',body:JSON.stringify({ok:false,error:'mission_not_found'})});
       data={mission,events:[],task:null,outcome:null};
     }
     else if(path==='economic-missions'&&url.searchParams.get('legal_entity_id')===ENT_B)data={rows:[mission]};
@@ -57,11 +57,31 @@ test('aviso de missão econômica: rótulo próprio, sem identificador, e o link
   await expect(page.locator('#main').getByText('Revisar a dívida indexada ao CDI (fixture)').first()).toBeVisible();
 });
 
-test('link de aviso para missão fora do acesso abre a página na entidade padrão, sem a missão',async({page})=>{
+test('link de aviso para missão fora do acesso abre a página na entidade padrão, sem a missão, e diz isso',async({page})=>{
   await setup(page,{detailStatus:404});
   await page.goto(`/finance/missions.html?missao=${MISSION}`);
   await expect(page.locator('select[name="legal_entity_id"]')).toHaveValue(ENT_A);
   await expect(page.locator('#main').getByText('Revisar a dívida indexada ao CDI (fixture)')).toHaveCount(0);
+  const link=page.getByTestId('mission-link');
+  await expect(link).toContainText(/A missão do link não está disponível para a sua conta\. Abaixo estão as missões de .*Controladora/);
+  // Empresa que a conta não lê, no próprio link: mesma frase. Trocar de empresa tira o aviso.
+  await page.goto(`/finance/missions.html?entidade=00000000-0000-4000-8000-0000000000ee&missao=${MISSION}`);
+  await expect(link).toContainText('A missão do link não está disponível para a sua conta.');
+  await page.locator('select[name="legal_entity_id"]').selectOption(ENT_B);
+  await expect(link).toBeHidden();
+});
+
+test('leitura da missão do link que falha é dita e pode ser refeita: a lista de outra empresa não passa por resposta',async({page})=>{
+  const control=await setup(page,{detailStatus:503});
+  await page.goto(`/finance/missions.html?missao=${MISSION}`);
+  const link=page.getByTestId('mission-link');
+  await expect(link).toContainText('Não foi possível abrir a missão do link agora');
+  await expect(link).toContainText(/Abaixo estão as missões de .*Controladora/);
+  control.detailStatus=200;
+  await link.getByRole('button',{name:'Tentar novamente'}).click();
+  await expect(page.locator('select[name="legal_entity_id"]')).toHaveValue(ENT_B);
+  await expect(page.locator('#main').getByText('Revisar a dívida indexada ao CDI (fixture)').first()).toBeVisible();
+  await expect(link).toBeHidden();
 });
 
 test('preferências listam os três avisos econômicos',async({page})=>{

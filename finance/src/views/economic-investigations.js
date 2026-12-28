@@ -15,7 +15,7 @@ import {
 import { investigationTrail } from '../../../lib/finance/resolution-trail.mjs';
 import { trailNode } from './resolution-trail.js';
 import { ownGaps } from '../../../lib/finance/group-level-debt.mjs';
-import { investigationFollowUp, previousExecution } from '../../../lib/finance/investigation-followup.mjs';
+import { investigationFollowUp, investigationsUnread, previousExecution } from '../../../lib/finance/investigation-followup.mjs';
 import { brl } from '../../../lib/finance/economic-impact-copy.mjs';
 import { hasParamForm } from '../../../lib/finance/economic-investigation-params.mjs';
 import { hasParamChoices, paramFields, readParamChoices } from './economic-param-form.js';
@@ -77,9 +77,9 @@ export function investigationsPanel({ ctx, scope, declared, onShow = () => {} })
     const groupOf = (row) => row.progress?.group ?? (['consolidated', 'cancelled'].includes(row.state) ? 'closed' : 'act');
     const listOf = (items, label) => el('ul', { class: 'eco-inv-list', role: 'list', 'aria-label': label }, items.map((row) => listRow(row, continued.get(row.id), titles.get(row.title) > 1)));
     const groups = INVESTIGATION_GROUPS.map((group) => ({ ...group, items: rows.filter((row) => groupOf(row) === group.key) })).filter((group) => group.items.length);
-    const node = card({ title: 'Investigações desta entidade', subtitle: groups.map((group) => `${group.title.toLowerCase()}: ${group.items.length}`).join(' · ').replace(/^./, (c) => c.toUpperCase()), body: groups.map((group) => (['closed', 'older'].includes(group.key) && groups.length > 1
+    const node = card({ title: 'Investigações desta entidade', subtitle: groups.map((group) => `${group.title.toLowerCase()}: ${group.items.length}`).join(' · ').replace(/^./, (c) => c.toUpperCase()), body: [...investigationsUnread(rows).map((text) => el('p', { class: 'callout callout-warning compact', 'data-testid': 'investigation-list-unread' }, [icon('alert', { size: 14 }), textSpan(text)])), ...groups.map((group) => (['closed', 'older'].includes(group.key) && groups.length > 1
       ? el('details', { class: 'inv-group' }, [el('summary', { text: `${group.title} (${group.items.length})` }), listOf(group.items, group.title)])
-      : el('section', { class: 'inv-group' }, [groups.length > 1 ? el('h3', { class: 'impact-subhead', text: group.title }) : null, listOf(group.items, group.title)].filter(Boolean)))) });
+      : el('section', { class: 'inv-group' }, [groups.length > 1 ? el('h3', { class: 'impact-subhead', text: group.title }) : null, listOf(group.items, group.title)].filter(Boolean))))] });
     node.dataset.testid = 'investigation-list';
     return node;
   }

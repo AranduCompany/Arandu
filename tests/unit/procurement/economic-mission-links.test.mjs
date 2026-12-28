@@ -31,6 +31,7 @@ test('resultado separa tarefa, revisão, resultado observado e benefício atribu
 test('leitura que falhou aparece como não consultada, nunca como zero ou benefício', () => {
   const text = missionResultSummary({ task_status: null, review_notes: null, observed_status: null });
   assert.equal(text, 'Estado da tarefa não consultado. Resultado econômico: não consultado. Benefício atribuível à missão: não comprovado.');
+  assert.match(missionResultSummary({ task_status: 'open', review_notes: null, observed_status: null }), /^Tarefa interna aberta\. Registros de revisão não consultados\. /);
   assert.doesNotMatch(text, /\b0\b|economia|ganho/i);
   // Mesmo com resultado medido, o benefício nunca é declarado atribuído.
   assert.match(missionResultSummary({ task_status: 'done', review_notes: 1, observed_status: 'measured', attribution_status: 'established' }), /Benefício atribuível à missão: não comprovado\./);

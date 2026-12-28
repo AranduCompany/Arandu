@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { markContracts, markSettled } from '../../../lib/api/domains/finance-operation-endings.mjs';
+import { endingsUnread } from '../../../lib/finance/settled-contracts.mjs';
 
 // Contrato sem dívida, como o servidor lê (ARA-51): começa pelas operações encerradas e só então pergunta pelas que ainda contam.
 process.env.SUPABASE_URL = 'https://supabase.example.invalid';
@@ -72,5 +73,11 @@ test('substituto assinado: a marca vem da solicitação criada a partir do contr
   // Falha numa leitura não derruba a outra marca nem afirma nada.
   answers.fail = 'fin_events?';
   const [failed] = await markContracts('token', ORG, [contract(2)]);
-  assert.deepEqual([failed.debt_closed, 'replaced_by' in failed], [null, false]);
+  assert.deepEqual([failed.debt_closed, 'replaced_by' in failed, failed.endings_unread], [null, false, true]);
+  // A linha diz que a conferência faltou, e a tela avisa; contrato fora da pergunta não é marcado.
+  assert.match(endingsUnread([failed]), /^Não foi possível conferir agora quais contratos/);
+  const [ended] = await markContracts('token', ORG, [contract(2, { status: 'expired' })]);
+  assert.equal('endings_unread' in ended, false);
+  answers.fail = null;
+  assert.equal(endingsUnread(await markContracts('token', ORG, [contract(2), contract(3)])), null);
 });

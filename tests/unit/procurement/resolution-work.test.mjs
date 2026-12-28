@@ -99,6 +99,11 @@ test('renovação: aviso vencido, janela aberta, aviso desconhecido e vigência 
   assert.deepEqual([unknown.group, unknown.when.label], ['data', 'Termina em']);
   assert.equal(only({ contracts: [contract({ ends_on: '2026-12-01' })] }).next, 'Atualizar contrato');
   assert.deepEqual(work({ contracts: [contract({ ends_on: '2028-01-15' }), contract({ status: 'ended' })] }).items, []);
+  // Sem saber se já há substituto, o pedido de renovação continua e o aviso diz que pode sobrar.
+  const unsure = work({ contracts: [contract({ endings_unread: true })] });
+  assert.equal(unsure.items.length, 1);
+  assert.match(unsure.unread[0], /já foram quitados ou têm um novo já assinado/);
+  assert.deepEqual(work({ contracts: [contract()] }).unread, []);
   assert.equal(only({ contracts: [contract()], manage: false }).next, 'Ver contrato');
 });
 

@@ -1906,6 +1906,31 @@ test('contrato com substituto já assinado: Painel, lista, plano e ficha param d
   await expect(main).toContainText('este contrato renova sozinho: confirme com Banco Carteira como ele termina');
 });
 
+test('leitura do substituto falhou: Painel, contratos, ficha, prazos e Instituições seguem pedindo a renovação e dizem que não conferiram', async ({ page }) => {
+  const unsure = { ...CONTRACT_ROW, status: 'active', ends_on: '2027-02-10', review_from: '2026-11-12', renewal_notice_days: 90, auto_renew: false, endings_unread: true };
+  await page.clock.setFixedTime(new Date('2026-12-20T15:00:00Z'));
+  const tasks = [{ id: '00000000-0000-4000-8000-0000000000e7', title: 'Revisar renovação de contrato', status: 'open', due_on: '2026-12-18', related_type: 'contract', related_id: CONTRACT, assignee_id: 'u1', source: { kind: 'renewal', id: CONTRACT } }];
+  await mockSession(page, { contracts: [unsure], tasks, detail: { ...DETAIL, contract: unsure, next_actions: contractInformationQuality(unsure, { today: '2026-12-20', documents: [] }).signals } });
+  const note = page.locator('main').getByTestId('endings-unread'), said = 'Não foi possível conferir agora quais contratos já foram quitados ou têm um novo já assinado';
+  await page.goto('/finance/dashboard.html');
+  await expect(note).toContainText(said);
+  await expect(page.locator('main')).toContainText('Aviso prévio vencido: Banco Carteira');
+  for (const path of ['/finance/contracts.html', '/finance/tasks.html#deadline-radar', '/finance/providers.html']) {
+    await page.goto(path);
+    await expect(note.first()).toContainText(said);
+    await noHorizontalOverflow(page);
+  }
+  await page.goto('/finance/tasks.html');
+  await expect(page.locator('.task-item', { hasText: 'Revisar renovação de contrato' })).toContainText('não foi possível conferir se já há um novo assinado · aviso prévio até');
+  await page.goto(`/finance/contracts.html?abrir=contrato#contract-${CONTRACT}`);
+  await expect(page.getByRole('dialog').first().getByTestId('endings-unread')).toHaveText('Não foi possível conferir agora se este contrato já foi quitado ou tem um novo já assinado.');
+  // Contrato encerrado não pede renovação: não há o que avisar.
+  await mockSession(page, { contracts: [{ ...unsure, status: 'terminated' }], detail: DETAIL });
+  await page.goto('/finance/contracts.html');
+  await expect(page.locator('main')).toContainText('Banco Carteira');
+  await expect(note).toHaveCount(0);
+});
+
 test('contrato cuja dívida já saiu da carteira: lista, painel e Painel pedem o encerramento, não a renovação', async ({ page }, info) => {
   const settled = { ...CONTRACT_ROW, ends_on: '2027-02-10', review_from: '2026-11-12', debt_closed: [{ facility_id: '00000000-0000-4000-8000-0000000000f1', operation: 'Giro quitado' }] };
   await page.clock.setFixedTime(new Date('2026-12-20T15:00:00Z'));

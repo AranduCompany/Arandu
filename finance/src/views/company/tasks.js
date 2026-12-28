@@ -261,7 +261,7 @@ export async function tasks(ctx) {
         // Volta ao relacionamento pela instituição registrada no próprio contrato (sem inferência).
         const providerLink = contract?.provider_id ? el('a', { ...linkAttrs(ctx, `/finance/providers.html?provider_id=${encodeURIComponent(contract.provider_id)}`), text: 'Relacionamento', 'aria-label': `Relacionamento com ${contract.provider_name || 'a instituição'}` }) : null;
         const contractDue = contract && (!source || ['renewal', 'covenant'].includes(task.source.kind)) && ['active', 'renewing'].includes(contract.status) && contract.ends_on
-          ? el('span', { class: 'task-contract-due', text: `Contrato vence em ${formatDate(contract.ends_on)}${over ? ` · ${over[0].toLowerCase()}${over.slice(1)}` : ''}${contract.review_from && (!over || contract.auto_renew || contract.review_from >= todayIso()) ? ` · aviso prévio até ${formatDate(contract.review_from)}` : ''}` }) : null;
+          ? el('span', { class: 'task-contract-due', text: `Contrato vence em ${formatDate(contract.ends_on)}${over ? ` · ${over[0].toLowerCase()}${over.slice(1)}` : contract.endings_unread ? ' · não foi possível conferir se já há um novo assinado' : ''}${contract.review_from && (!over || contract.auto_renew || contract.review_from >= todayIso()) ? ` · aviso prévio até ${formatDate(contract.review_from)}` : ''}` }) : null;
         const owner = `${taskOwnerText(ctx, task)}${taskOwnerId(task) && taskOwnerId(task) === ctx.viewer?.id ? ' (você)' : ''}`;
         const assigns = canAssign && task.status === 'open';
         const ownerNode = assigns
