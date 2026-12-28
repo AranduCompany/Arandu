@@ -11,7 +11,7 @@ não têm handler.
 
 | Papel | Onde vive | Quem concede | O que abre |
 | --- | --- | --- | --- |
-| `admin`, `finance_manager`, `analyst`, `provider_user`, `viewer` | `fin_members.role` (por organização) | a própria empresa (convite de membro) | dados da **própria** organização, via RLS |
+| `admin`, `finance_manager`, `analyst`, `provider_user`, `viewer` | `fin_members.role` (por organização) | a administração da própria empresa, por convite (Configurações → Equipe e papéis; aceite em `/finance/invite.html`). Cancelar convite, trocar papel e remover pessoa ainda não têm função no banco | dados da **própria** organização, via RLS |
 | `finance_ops` | `auth.users.app_metadata.arandu_role` + linha em `fin_platform_operators` | responsável da plataforma (service role / SQL) | só `/finance/ops.html` e `/api/finance/ops/*`, com `aal2` |
 | `admin`, `operator`, `curator` (aposentados) | `app_metadata.arandu_role` em contas antigas | ninguém (sem handler) | nada: o admin de arte foi removido; o console financeiro recusa esses papéis com 403 `finance_ops_required` |
 

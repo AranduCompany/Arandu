@@ -32,7 +32,9 @@ for (const manifest of ['manifest.webmanifest', 'site.webmanifest']) {
   assert.match(JSON.parse(readFileSync(join(dist, manifest), 'utf8')).description, /inteligência econômica/i, 'Manifesto sem a descrição vigente: ' + manifest);
 }
 assert.match(readFileSync(join(dist, 'login.html'), 'utf8'), /acesso corporativo/i);
-const invite = readFileSync(join(dist, 'provider/invite.html'), 'utf8');
-assert.ok(!invite.includes('vercel-speed-insights'));
-assert.match(invite, /name="referrer" content="no-referrer"/);
+for (const page of ['provider/invite.html', 'finance/invite.html']) {
+  const invite = readFileSync(join(dist, page), 'utf8');
+  assert.ok(!invite.includes('vercel-speed-insights'), 'Convite com medição de terceiros: ' + page);
+  assert.match(invite, /name="referrer" content="no-referrer"/, 'Convite sem no-referrer: ' + page);
+}
 console.log('Superfície financeira: ' + html.length + ' páginas sem resíduos públicos de arte.');

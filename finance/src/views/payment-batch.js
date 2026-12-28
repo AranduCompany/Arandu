@@ -10,6 +10,7 @@ import { batchDrawer, batchItem, batchRunner, definite, notSent, openItems, stop
 import { entityName, GROUP } from './entities.js';
 import { alertBox, picker, showError } from './import-common.js';
 import { reviewersText } from './payment-review.js';
+import { missingReviewer } from './shared/people.js';
 
 const RESULT = { refused: 'Não registrado', unknown: 'O servidor não confirmou', waiting: 'Ainda não enviado' };
 const LABEL = Object.fromEntries(PAYMENT_FIELDS);
@@ -138,7 +139,8 @@ export function openPaymentBatch(ctx, entities, { facilities, entity = null }) {
       return stopsBatch(cause);
     }
   }
-  const words = { done: (n) => `${plural(n, 'pagamento registrado', 'pagamentos registrados')}.`, none: 'Nenhum pagamento registrado ainda.', state: RESULT, complete: `Falta outra pessoa conferir cada um. ${reviewersText(ctx)}` };
+  const words = { done: (n) => `${plural(n, 'pagamento registrado', 'pagamentos registrados')}.`, none: 'Nenhum pagamento registrado ainda.', state: RESULT, complete: `Falta outra pessoa conferir cada um. ${reviewersText(ctx)}`.trim(),
+    after: () => missingReviewer(ctx, 'É preciso outro administrador ou gestor financeiro.') };
   const run = batchRunner({ ctx, area, flags, saveOne, onFix: () => stepFill(), words,
     next: () => linkButton('Ver contra o cronograma', ctx.href(`/finance/spend.html${entity && entity !== GROUP ? `?entidade=${encodeURIComponent(entity)}` : ''}#cronograma`), { variant: 'primary' }) });
 

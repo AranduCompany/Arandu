@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { balanceDatesText, debtForIndex, debtOfClause, missingText, outsideTexts, refusedText, registeredDebt, registryOf } from '../../../lib/finance/registered-debt.mjs';
+import { balanceDatesText, debtForIndex, debtOfClause, missingGroups, missingText, outsideTexts, refusedText, registeredDebt, registryOf } from '../../../lib/finance/registered-debt.mjs';
 
 // Dívida registrada numa data, para quem mede um covenant (ARA-51). Dados sintéticos.
 const on = '2026-11-30';
@@ -29,6 +29,14 @@ test('saldo que falta, que já mudou ou que passou da revisão tem nome e motivo
     ['C', 'Saldo de 15/10/2026, com parcela ou pagamento depois dele, em 10/11/2026.'], ['D', 'Saldo de 20/10/2026, além dos 30 dias de revisão desta operação.']],
   'parcela de cronograma antigo, pagamento só de juros e pagamento estornado não mudam o saldo');
   assert.deepEqual(debtForIndex({ registry: out, net: false }), { ok: false, reason: 'incomplete' });
+});
+
+test('o mesmo motivo é dito uma vez, com as operações dele juntas e a frase no plural', () => {
+  const out = read([op('A'), op('B'), op('C', { status: 'matured' }), op('D', { status: 'matured' }), op('E', { review_after_days: 30 })],
+    [balance('A', '2026-12-24', '60.00'), balance('B', '2026-12-24', '70.00'), balance('C', '2026-11-30', '5.00'), balance('D', '2026-11-30', '6.00'), balance('E', '2026-10-20', '9.00')]);
+  assert.deepEqual(missingGroups(out.missing, on).map(({ text, rows }) => [rows.map((row) => row.facility_id).join(), text]), [
+    ['A,B', 'Sem saldo registrado até 30/11/2026; o primeiro é de 24/12/2026.'], ['C,D', 'Encerradas sem saldo zero registrado: não dá para dizer se ainda eram devidas em 30/11/2026.'],
+    ['E', 'Saldo de 20/10/2026, além dos 30 dias de revisão desta operação.']]);
 });
 
 test('operação futura, já quitada ou de prazo encerrado antes da data fica fora; quitada depois ainda era devida', () => {

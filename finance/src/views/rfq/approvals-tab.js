@@ -5,7 +5,7 @@
 import { el, icon, money, percent, APPROVAL_STATUS, timeAgo, textSpan, textStrong, todayIso, plural } from '../../core.js';
 import { pill, button, emptyState, errorState, loading, toast, confirmDialog, promptDialog, field, person, onSubmit, sessionLink, mutedText, toastError } from '../../ui.js';
 import { approvalSteps, approvalActions, currentStep, approvalSummaryLine } from '../shared/approvals.js';
-import { memberName, memberTitle } from '../shared/people.js';
+import { askForColleague, memberName, memberTitle } from '../shared/people.js';
 import { keyTerms } from '../shared/terms.js';
 import { requestTasks } from '../shared/request-tasks.js';
 import { validityNotice, validityTag } from '../shared/validity-notice.js';
@@ -117,7 +117,7 @@ export function approvalRequestForm(ctx, rfq, latest) {
     });
     approverGroup.append(el('label', { class: 'approver-option' }, [box, badge, person(member.display_name || memberName(ctx.members, member.user_id), member.title || memberTitle(ctx.members, member.user_id))]));
   }
-  if (!eligible.length) approverGroup.append(el('p', { class: 'muted', text: 'Convide outro membro da empresa para poder solicitar aprovação.' }));
+  if (!eligible.length) approverGroup.append(askForColleague(ctx, 'Para solicitar aprovação, é preciso outra pessoa na equipe.'));
   approverGroup.append(orderNote);
 
   // Modo policy: prévia do plano, indicação por etapa, fatos declarados.

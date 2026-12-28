@@ -14,6 +14,7 @@ import { pluralText } from '../../../lib/finance/display-text.mjs';
 import { missionTrailNode } from './mission-context.js';
 import { missionEstimateSection } from './mission-estimate.js';
 import { operationsPanel, quietLine } from './economic-operations.js';
+import { missingReviewer } from './shared/people.js';
 import { MISSION_BOUNDARY, closedReasonText, proposeReasonText, eventLabel, confidenceText, indicatorFactRows, isDivergenceMission, divergenceMissionRows, divergenceFollowUpView, followUpHistoryView, FOLLOWUP_TEMPORARY_NOTE, FOLLOWUP_DEDUP_NOTE, outcomeNote, thresholdFromForm, missionOrigin, investigationProvenance, proposalAuthorizationText } from '../../../lib/finance/economic-mission-copy.mjs';
 import { MISSION_ORIGINS, MISSION_ORIGINS_TEXT } from '../../../lib/finance/mission-origins.mjs';
 import { missionStateLabel, missionStateTone, alternativeLabel, missionActions, missionEstimate, canPropose, missionPriority, investigationHref } from '../../../lib/finance/mission-state.mjs';
@@ -316,6 +317,8 @@ export function missionPanel(ctx, { scope, entityLabel = () => 'Entidade', canAd
     const closed = closedReasonText(mission.closed_reason);
     const priority = missionPriority(mission);
     const out = [trailOf(mission)];
+    const alone = missionActions(mission, ctx.viewer).segregationNote ? missingReviewer(ctx, 'Ainda não há quem decida: é preciso outro administrador ou gestor financeiro.') : null;
+    if (alone) out.push(alone);
     // Antes de decidir ou executar, e depois de concluir: o que foi registrado na dívida desde a decisão (ou desde a proposta).
     out.push(el('p', { class: 'small' }, linkButton(`Ver o que mudou na dívida desde a ${mission.decided_at ? 'decisão' : 'proposta'}`,
       ctx.href(`/finance/twin.html?${new URLSearchParams({ entidade: mission.legal_entity_id, desde: `missao:${mission.id}` })}#mudancas`), { variant: 'ghost', size: 'sm' })));

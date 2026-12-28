@@ -7,6 +7,7 @@ import { contractName, originContext } from './ledger.js';
 import { openRecord } from './record-panel.js';
 import { covenantValue, obligationState } from './record/covenant-shared.js';
 import { memberName } from './shared/people.js';
+import { keepReturnPoint, returnPoint } from './return-point.js';
 import { OBLIGATION_KINDS, OPERATORS } from '../../../lib/finance/covenants.mjs';
 import { BOARD_GROUPS, gaugeScale } from '../../../lib/finance/covenant-board.mjs';
 import { boardStep, STEP_FORM } from '../../../lib/finance/covenant-actions.mjs';
@@ -165,6 +166,8 @@ export async function covenants(ctx) {
     load();
   });
   const root = el('div', { class: 'stack cov-view' }, [origin?.node, el('div', { class: 'cov-filters' }, FILTERS.map(([key, label]) => field({ label, control: controls[key] }))), body].filter(Boolean));
+  // Do painel da cláusula sai-se para completar saldos na Carteira: a volta reabre o painel. Quem veio de um cenário volta a ele.
+  keepReturnPoint(ctx, root, () => (returnPoint(ctx) || !/[?&]painel=(?:covenant|obrigacao)(?::|%3A)/.test(location.search) ? null : { at: 'da cláusula', back: 'Voltar à cláusula', entity: null }));
   await load();
   if (params.get('id') && !params.has('painel')) openRecord(ctx, `covenant:${params.get('id')}`);
   return root;

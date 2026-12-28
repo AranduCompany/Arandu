@@ -9,7 +9,8 @@ import { recordPage } from '../../../lib/finance/record-links.mjs';
 import { batchDrawer, batchRunner, definite, notSent, stopsBatch } from './batch-common.js';
 import { entityName } from './entities.js';
 import { alertBox, showError } from './import-common.js';
-import { memberName } from './shared/people.js';
+import { memberName, missingReviewer } from './shared/people.js';
+import { otherReviewers } from '../../../lib/finance/team-invite.mjs';
 
 const RESULT = { refused: 'Não conferido', unknown: 'O servidor não confirmou', waiting: 'Ainda não enviado' };
 const LIST = new Intl.ListFormat('pt-BR', { type: 'conjunction' }), ANY = new Intl.ListFormat('pt-BR', { type: 'disjunction' });
@@ -18,8 +19,8 @@ const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** Quem da gestão pode conferir o que esta pessoa lançou. Sem ninguém, o caminho é ter mais uma pessoa na equipe. */
 export function reviewersText(ctx) {
-  const others = (ctx.members ?? []).filter((row) => ['admin', 'finance_manager'].includes(row.role) && row.user_id !== ctx.viewer?.id);
-  if (!others.length) return 'Ainda não há outra pessoa da gestão na equipe para conferir.';
+  const others = otherReviewers(ctx.members, ctx.viewer?.id);
+  if (!others?.length) return others ? 'Ainda não há outra pessoa da gestão na equipe para conferir.' : '';
   const names = others.slice(0, 3).map((row) => memberName(ctx.members, row.user_id));
   return `Quem pode conferir: ${ANY.format(names)}${others.length > 3 ? ` e mais ${others.length - 3}` : ''}.`;
 }
@@ -38,6 +39,7 @@ export function openPaymentReview(ctx, entities, { facilities }) {
   const form = el('form', { class: 'stack', id: 'payment-review-form', novalidate: true });
   const marked = () => items.filter((item) => item.state !== 'done' && item.include.checked);
   const ownText = () => (own ? `${plural(own, 'pagamento lançado por você fica', 'pagamentos lançados por você ficam')} com outra pessoa. ${reviewersText(ctx)}` : null);
+  const nobody = () => (own ? missingReviewer(ctx, 'Para conferir, é preciso outro administrador ou gestor financeiro.') : null);
   function drawSum() {
     const chosen = marked(), totals = totalsToSend(chosen.map((item) => ({ facility: { currency: item.currency }, total: item.total })));
     sum.replaceChildren(...(chosen.length ? [textSpan(`${plural(chosen.length, 'pagamento marcado', 'pagamentos marcados')}: `), el('strong', { text: LIST.format(totals.map((one) => moneyIn(one.total, one.currency))) }), textSpan('.')] : [textSpan('Nenhum pagamento marcado.')]));
@@ -63,7 +65,7 @@ export function openPaymentReview(ctx, entities, { facilities }) {
     error.hidden = true; drawSum();
     form.replaceChildren(...[mutedText('Abra o comprovante e marque só o que confere com ele. O que não confere se recusa na própria operação, com o motivo.'),
       scheduleRead ? null : mutedText('O cronograma não pôde ser lido agora: a comparação com as parcelas não aparece.'),
-      list, ownText() ? mutedText(ownText()) : null, sum, said, error,
+      list, ownText() ? mutedText(ownText()) : null, nobody(), sum, said, error,
       el('div', { class: 'form-actions' }, [button('Conferir os marcados', { variant: 'primary', type: 'submit', iconName: 'check' })])].filter(Boolean));
     area.replaceChildren(form);
   }
@@ -116,7 +118,7 @@ export function openPaymentReview(ctx, entities, { facilities }) {
         label: `${byId.get(one.facility_id).name}, ${monthName(one.competence.slice(0, 7))}`, state: null, sent: false, reason: null })) })).filter((group) => group.items.length);
       items = groups.flatMap((group) => group.items); own = read.own.filter((one) => byId.has(one.facility_id)).length; scheduleRead = read.schedule_read;
       if (items.length) stepList(groups);
-      else area.replaceChildren(emptyState({ compact: true, title: 'Nenhum pagamento espera a sua conferência', text: ownText() ?? 'O que já foi lançado está conferido, recusado ou estornado.' }));
+      else area.replaceChildren(emptyState({ compact: true, title: 'Nenhum pagamento espera a sua conferência', text: ownText() ?? 'O que já foi lançado está conferido, recusado ou estornado.' }), ...[nobody()].filter(Boolean));
     } catch (cause) { area.replaceChildren(errorState({ title: 'Não foi possível ler os pagamentos', error: cause, onRetry: load })); }
   }
   load();

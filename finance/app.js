@@ -54,6 +54,7 @@ const VIEWS = {
   tasks: lazy(() => import('./src/views/company/tasks.js'), 'tasks'),
   notifications: lazy(() => import('./src/views/company/notifications.js'), 'notifications'),
   settings: lazy(() => import('./src/views/company/settings.js'), 'settings'),
+  teamInvite: lazy(() => import('./src/views/company/team.js'), 'teamInvite'),
   passport: lazy(() => import('./src/views/passport.js'), 'passport'),
   value: lazy(() => import('./src/views/value.js'), 'value'),
   fees: lazy(() => import('./src/views/fees.js'), 'fees'),
@@ -81,7 +82,7 @@ const VIEWS = {
   performance: lazy(() => import('./src/views/performance.js'), 'performance'),
   covenants: lazy(() => import('./src/views/covenants.js'), 'covenants')
 };
-const PUBLIC_WHEN_SIGNED_OUT = new Set(['providerInvite', 'boundaries']);
+const PUBLIC_WHEN_SIGNED_OUT = new Set(['providerInvite', 'teamInvite', 'boundaries']);
 // Operadores da plataforma não precisam pertencer a uma empresa.
 const ORGANIZATION_OPTIONAL = new Set(['ops']);
 
@@ -410,7 +411,7 @@ function createOrganizationView(ctx) {
   return el('div', { class: 'gate', id: 'create-organization' }, [
     el('span', { class: 'gate-icon' }, icon('building', { size: 22 })),
     el('h2', { class: 'gate-title', text: buyer ? 'Crie a organização da sua empresa' : 'Comece criando a organização da sua instituição' }),
-    el('p', { class: 'gate-text', text: buyer ? 'A organização agrupa pessoas, solicitações e contratos. Quem cria vira administrador.' : 'O convite é vinculado a uma organização provedora. Crie a sua para poder aceitar.' }),
+    el('p', { class: 'gate-text', text: buyer ? 'A organização agrupa pessoas, solicitações e contratos. Quem cria vira administrador. Se você recebeu um convite para a equipe de uma empresa, abra o link dele em vez de criar outra.' : 'O convite é vinculado a uma organização provedora. Crie a sua para poder aceitar.' }),
     form
   ]);
 }
