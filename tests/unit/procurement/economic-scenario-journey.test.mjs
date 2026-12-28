@@ -32,6 +32,8 @@ test('sem exposição elegível ou sem referência oficial: bloqueado, nunca zer
   assert.equal(states(none).exposure, 'blocked');
   assert.equal(none.current, 'exposure');
   assert.match(none.stages.find((s) => s.id === 'exposure').detail, /não é impacto zero/);
+  const old = scenarioJourney({ entity: 'e1', shock: '1', reading: reading({ exposures: { counts: { eligible: 0, incomplete: 1, excluded: 0 }, eligible: [], incomplete: [{ facility_id: 'f', reason: 'balance_behind_schedule' }], excluded: [] } }) });
+  assert.match(old.stages.find((s) => s.id === 'exposure').detail, /O saldo registrado é anterior à última parcela vencida: atualize o saldo\.$/);
   const noRef = scenarioJourney({ entity: 'e1', shock: '1', reading: reading({ baseline: null, calculation: { status: 'baseline_unavailable' } }) });
   assert.equal(states(noRef).reference, 'blocked');
   assert.equal(states(noRef).impact, 'blocked');

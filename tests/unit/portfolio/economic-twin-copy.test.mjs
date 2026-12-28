@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { DI_TWIN_CLASSIFICATIONS, DI_TWIN_LIMITATIONS, explicitMonthlySchedule, projectDiExposureSnapshot } from '../../../lib/finance/economic-twin.mjs';
 import { IPCA_CLASSIFICATIONS, ipcaCoverage } from '../../../lib/finance/economic-twin-ipca.mjs';
 import { MONTHLY_SCHEDULE, normalizeContractTerms } from '../../../lib/finance/contract-terms.mjs';
-import { classificationView, CLASSIFICATION_ORDER, exposureGaps, exposureSteps, consolidatedView, ipcaView, limitationText, indexerLabel, missingText, withIpca } from '../../../lib/finance/economic-twin-copy.mjs';
+import { classificationView, CLASSIFICATION_ORDER, exposureGaps, exposureSteps, exposureRank, exposureView, consolidatedView, ipcaView, limitationText, indexerLabel, missingText, termText, withIpca, withoutSchedule } from '../../../lib/finance/economic-twin-copy.mjs';
 
 test('toda classificação do snapshot tem rótulo próprio e entra na ordem de leitura', () => {
   for (const code of DI_TWIN_CLASSIFICATIONS) {
@@ -48,6 +48,28 @@ test('passo seguinte de cada operação em CDI: contrato antes dos termos, saldo
   assert.deepEqual(exposureSteps(row('unknown_indexer')), ['indexer']);
   for (const done of ['evidence_conflict', 'calculable_di_252', 'outside_di', 'out_of_scope']) assert.deepEqual(exposureSteps(row(done, ['contract'])), [], done);
   assert.deepEqual(exposureSteps(null), []);
+});
+
+test('com termos e saldo mas sem as parcelas, a operação não aparece como calculável', () => {
+  const ready = { classification: 'calculable_di_252' }, old = { ...ready, schedule_gaps: ['balance_older_than_last_due_date'] }, loose = { ...ready, schedule_gaps: ['fees_in_contract_terms', 'due_day_after_28'] };
+  assert.deepEqual([ready, old, loose].map((row) => exposureView(row).label), ['Calculável', 'Saldo antigo', 'Falta o cronograma']);
+  assert.deepEqual([ready, old, loose].map(exposureSteps), [[], ['balance'], ['terms', 'dates']]);
+  assert.deepEqual(exposureGaps(old), [], 'o texto da situação já diz: não se repete');
+  assert.deepEqual(exposureGaps(loose), ['tarifas não informadas nos termos (sem tarifa, registre uma com valor zero)', 'parcelas depois do dia 28 do mês']);
+  const ended = { ...ready, schedule_gaps: ['maturity_passed'] };
+  assert.deepEqual([exposureView(ended).label, exposureGaps(ended), exposureSteps(ended)], ['Vencimento passado', [], ['dates']]);
+  assert.equal(withoutSchedule([ready, old, loose, { classification: 'outside_di' }]), 2);
+  assert.ok(exposureRank(old) < exposureRank(ready), 'o que pede ação vem antes');
+  assert.equal(exposureView({ classification: 'outside_di', schedule_gaps: ['x'] }).label, 'Fora do CDI e do IPCA');
+  const complete = { consolidated_di_exposure: { status: 'complete', by_currency: { BRL: '10.00' } } };
+  assert.match(consolidatedView(complete, [ready, old]).text, /Em 1 operação o saldo é anterior à última parcela vencida: o total pode não ser a dívida de hoje/);
+  assert.deepEqual(consolidatedView(complete, [ready, old]).amounts, [{ currency: 'BRL', amount: '10.00' }], 'o total registrado não muda');
+  assert.match(consolidatedView(complete, [ready]).text, /têm termos e saldo conhecidos/);
+});
+
+test('toda lacuna de cronograma tem texto próprio', () => {
+  for (const code of ['term_dates', 'maturity_passed', 'due_day_after_28', 'amortization_supported', 'amortization_differs', 'payment_schedule_monthly_period_end', 'currency_differs', 'term_over_120_months', 'balance_older_than_last_due_date',
+    'fees_in_contract_terms', 'fees_not_one_off', 'one_off_fee_already_started']) assert.ok(termText(code), code);
 });
 
 test('operação em IPCA diz se dá para calcular e o que falta; o resto da lista não muda', () => {

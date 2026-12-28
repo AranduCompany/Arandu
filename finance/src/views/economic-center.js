@@ -8,7 +8,7 @@ import { attrsForHref, recordRefAttrs } from '../../../lib/finance/record-links.
 import { el, icon, formatDate, formatDateTime, cutoffHint, cutoffToday, productLabel, todayIso, plural, textSpan } from '../core.js';
 import { card, button, field, errorState, tag, confirmDialog, linkButton, skeleton, tabs, toast, mutedText } from '../ui.js';
 import { economicEntitySelect, entitiesGate, loadEntities, entityName } from './entities.js';
-import { PREMISE_SYSTEMS, premiseFromForm, mergeHolidays } from '../../../lib/finance/economic-impact-copy.mjs';
+import { PREMISE_SYSTEMS, SCHEDULE_REASONS, premiseFromForm, mergeHolidays } from '../../../lib/finance/economic-impact-copy.mjs';
 import { nationalBankHolidaysBetween } from '../../../lib/finance/brazil-bank-holidays.mjs';
 import { SCENARIO_FIELDS, MAX_SCENARIOS, buildScenarioQuestion } from '../../../lib/finance/economic-scenario-question.mjs';
 import { buildEconomicReport, REPORT_KINDS } from '../../../lib/finance/economic-report.mjs';
@@ -235,7 +235,7 @@ export async function economicCenter(ctx) {
         // As exposições que precisam de premissa vêm do próprio motor; nada é presumido pela tela.
         const query = new URLSearchParams(scopeNow());
         const probe = await ctx.send(`economic-twin/di-impact?${query}`, { shock_pp: '0' });
-        const pending = (probe.exposures?.incomplete || []).filter((row) => row.reason === 'schedule_premises_missing').map((row) => row.facility_id);
+        const pending = (probe.exposures?.incomplete || []).filter((row) => SCHEDULE_REASONS.includes(row.reason)).map((row) => row.facility_id);
         const premises = Object.fromEntries(pending.map((id) => [id, parsed.premise]));
         // O calendário declarado também vale para a janela do CDI: sem ele, um feriado na janela deixa a linha de base incompleta.
         const calendar = parsed.premise?.holidays && parsed.premise.holidays !== 'nenhum' ? { holidays: parsed.premise.holidays } : {};

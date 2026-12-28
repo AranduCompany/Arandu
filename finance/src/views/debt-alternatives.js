@@ -20,6 +20,7 @@ const written = ({ values: { rows, ...others }, covenant }) => Boolean(covenant)
 const months = (n) => plural(n, 'mês', 'meses');
 const callout = (tone, text) => el('p', { class: `callout callout-${tone} compact` }, [icon('info', { size: 14 }), textSpan(text)]);
 const STATUS = {
+  balance_behind: 'O saldo registrado é anterior à última parcela vencida. Com um saldo mais novo, dá para comparar estruturas.',
   schedule_missing: 'O contrato registrado não traz um cronograma mensal completo. Declare prazo, sistema e início desta operação na aba Juros (CDI) e volte aqui: a declaração vale para as duas abas.',
   schedule_short: 'As parcelas registradas não cobrem o saldo desta operação na data de corte. Registre ou confira o cronograma para comparar estruturas.',
   rate_missing: 'A taxa desta operação prefixada não está registrada. Complete a operação para comparar estruturas.',
@@ -35,7 +36,7 @@ const INDEX = {
   pre: { rates: [['fixed', 'Mudar a taxa']], level: null, summary: 'Valor presente (opcional)' }
 };
 // O que falta no registro e onde se resolve.
-const FIX = { schedule_short: ['Registrar cronograma', 'registrar-cronograma'], rate_missing: ['Completar a operação', 'completar-operacao'] };
+const FIX = { balance_behind: ['Registrar saldo', 'registrar-saldo'], schedule_short: ['Registrar cronograma', 'registrar-cronograma'], rate_missing: ['Completar a operação', 'completar-operacao'] };
 
 /**
  * @param {object} ctx
@@ -57,7 +58,7 @@ export function debtAlternativesPanel(ctx, { scope, entityLabel, canWrite, saveR
   const query = (s) => new URLSearchParams({ organization_id: ctx.organization.id, legal_entity_id: s.entity, as_of: s.asOf });
   const chosen = () => list?.operations.find((row) => row.facility_id === select.value) ?? null;
   /** Cronograma declarado na aba Juros vale aqui: o servidor recebe as mesmas premissas. */
-  const ready = (row) => row.status === 'available' || row.status === 'schedule_missing' && Boolean(scope().declared?.premises?.[row.facility_id]);
+  const ready = (row) => row.status === 'available' || ['schedule_missing', 'balance_behind'].includes(row.status) && Boolean(scope().declared?.premises?.[row.facility_id]);
 
   function alternative(index, values, { rates, level }) {
     const key = (name) => `alternatives.${index}.${name}`;

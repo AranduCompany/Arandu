@@ -407,6 +407,18 @@ test('operações: diz quais aceitam alternativas e o que falta nas outras, sem 
   assert.equal((await call('GET', 'economic-scenarios/operations')).operations.find((row) => row.facility_id === h.FAC_CDI).status, 'incomplete');
 });
 
+test('operações: contrato completo com saldo anterior à última parcela pede o saldo, não o cronograma', async () => {
+  const facility = h.state.facilities.find((row) => row.id === h.FAC_CDI), balance = h.state.balances.find((row) => row.facility_id === h.FAC_CDI);
+  const day = (months, date) => { const d = new Date(`${h.TODAY.slice(0, 7)}-${date}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + months); return d.toISOString().slice(0, 10); };
+  Object.assign(facility, { starts_on: day(-12, '01'), maturity_on: day(12, '01') });
+  h.state.versions[0].terms = { ...h.TERMS, amortization: 'sac', payment_schedule: 'mensal; sem carência; pagamento: no fim do período', fees: [{ service: 'Sem tarifa', unit: 'one_off', amount: 0 }] };
+  const status = async () => (await call('GET', 'economic-scenarios/operations')).operations.find((row) => row.facility_id === h.FAC_CDI);
+  balance.as_of = day(-2, '20');
+  assert.deepEqual([(await status()).status, (await status()).structure], ['balance_behind', null]);
+  balance.as_of = day(0, '01');
+  assert.deepEqual([(await status()).status, (await status()).structure.system], ['available', 'sac'], 'com o saldo novo, a operação entra');
+});
+
 test('alternativas: saldo do registro, hipóteses da pessoa, nada gravado', async () => {
   const out = await alternatives({ facility_id: h.FAC_CDI, cdi_pct: '12', alternatives: [{ label: 'Amortizar', prepayment_brl: 500000, cost_brl: 1000 }, { label: 'Alongar', term_months: 36, cost_brl: 0 }] });
   assert.deepEqual([out.status, out.persistence, out.model_used, h.state.writes], ['calculated', 'not_persisted', false, 0]);

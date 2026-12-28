@@ -41,3 +41,9 @@ test('símbolo da moeda fica junto do número na quebra de linha; o resto do tex
   assert.equal(wholeMoney('EUR -5,00, € 3,00'), 'EUR\u00a0-5,00, €\u00a03,00');
   for (const same of ['Saldo em BRL por indexador', 'CDI de 13,65%', 'Não informado']) assert.equal(wholeMoney(same), same);
 });
+
+test('pendências gravadas como código saem com o nome do dado; texto comum e código desconhecido não mudam', () => {
+  assert.equal(readableText('balance_known_at_cutoff'), 'nenhum saldo registrado até a data de corte');
+  assert.equal(readableText('di_percentage, di_calendar'), 'percentual do CDI ausente; calendário de feriados ausente');
+  for (const text of ['di_percentage, campo_novo', 'saldo, prazo', 'price', '—', 'Falta o contrato']) assert.equal(readableText(text), text);
+});

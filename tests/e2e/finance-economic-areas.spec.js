@@ -571,6 +571,26 @@ test('Visão do Twin: estrutura que falha mostra erro com nova tentativa, sem n�
   await expect(page.getByTestId('twin-currency')).toBeVisible();
 });
 
+test('Exposição ao CDI no Twin: saldo antigo não aparece como calculável nem na lista nem na conta por entidade', async ({ page }) => {
+  await setup(page);
+  const [ready] = TWIN.exposures;
+  await page.route('**/api/finance/economic-twin/di-exposures?*', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, ...TWIN, ipca: null,
+    summary: { ...TWIN.summary, counts: { ...TWIN.summary.counts, calculable_di_252: 2, candidate_incomplete: 0 }, di_rows: 2, consolidated_di_exposure: { status: 'complete', by_currency: { BRL: '4000000.00' }, blocking: [] } },
+    exposures: [ready, { ...ready, facility_id: '00000000-0000-4000-8000-0000000000b9', name: 'Giro com saldo antigo', schedule_gaps: ['balance_older_than_last_due_date'] }] }) }));
+  await page.goto('/finance/twin.html#cdi');
+  await expect(page.getByTestId('twin-entity-row').first().getByRole('cell')).toHaveText([/Entidade Teste 1/, '2', '1', '1', /R\$/, 'Nenhuma em IPCA']);
+  await page.goto('about:blank');
+  await page.goto(`/finance/twin.html?entidade=${ENT}#cdi`);
+  const first = page.getByTestId('twin-exposure').first();
+  await expect(first).toContainText('Giro com saldo antigo');
+  await expect(first).toContainText('Saldo antigo');
+  await expect(first).toContainText('Sem um saldo mais novo, o efeito do CDI não é calculado.');
+  await expect(first.getByRole('list')).toHaveCount(0);
+  await expect(first.getByRole('link', { name: /^Registrar saldo/ })).toBeVisible();
+  await expect(page.getByTestId('twin-exposure').nth(1)).toContainText('Calculável');
+  await expect(page.getByTestId('twin-consolidated')).toContainText('Em 1 operação o saldo é anterior à última parcela vencida');
+});
+
 test('Exposição ao CDI no Twin: várias operações sem contrato levam ao registro em conjunto; uma só, não', async ({ page }) => {
   await setup(page);
   let copies = 2;

@@ -129,6 +129,27 @@ test('sem exposição elegível diz que não é zero e pede o cronograma da expo
   await expect(main.getByText(/premissas declaradas por você/)).toBeVisible();
 });
 
+test('saldo antigo pede o saldo, não o cronograma; o que falta tem nome e o passo abre no registro',async({page})=>{
+  const today=new Date().toISOString().slice(0,10);
+  const reading={...noExposure,as_of:today,operation_names:{[FAC]:'Capital de giro CDI',[ENT]:'Linha sem extrato'},exposures:{counts:{eligible:0,incomplete:2,excluded:0},eligible:[],excluded:[],incomplete:[
+    {facility_id:FAC,contract_id:FAC,contract_version:2,classification:'calculable_di_252',reason:'balance_behind_schedule',schedule_gaps:['balance_older_than_last_due_date'],balance_as_of:'2026-01-15'},
+    {facility_id:ENT,contract_id:FAC,contract_version:1,classification:'candidate_incomplete',reason:'contract_terms_incomplete',missing_terms:['balance_known_at_cutoff']}]}};
+  await setup(page,{responder:()=>reading});
+  await openImpact(page);
+  await page.getByRole('button',{name:'Calcular impacto'}).click();
+  const main=page.locator('#main');
+  await expect(main.getByText(/o saldo registrado é anterior à última parcela vencida\. Atualize o saldo para calcular\. O saldo é de 15 de jan/)).toBeVisible();
+  await expect(main.getByText('O que falta: nenhum saldo registrado até a data de corte.')).toBeVisible();
+  await expect(main.getByText('Falta declarar o cronograma: prazo, sistema e início.')).toHaveCount(0);
+  await expect(main.getByRole('link',{name:'Registrar saldo: Capital de giro CDI'})).toHaveAttribute('href',new RegExp(`registrar-saldo.*${FAC}`));
+  await expect(main.getByRole('link',{name:'Registrar saldo: Linha sem extrato'})).toBeVisible();
+  // Declarar o cronograma continua possível, à parte.
+  await expect(main.getByRole('button',{name:'Usar premissas e recalcular'})).toBeHidden();
+  await main.getByText('Calcular com o saldo antigo e um cronograma declarado').click();
+  await expect(main.getByRole('button',{name:'Usar premissas e recalcular'})).toBeVisible();
+  expect(await main.innerText()).not.toMatch(/balance_|schedule_/);
+});
+
 test('entidade sem operação e entidade sem CDI: a tela diz qual é o caso e leva a quem resolve',async({page})=>{
   const none={...baselineUnavailable,coverage:{...baselineUnavailable.coverage,di_registered_outstanding_brl:'0.00',di_exposures:0}};
   const other={...none,exposures:{counts:{eligible:0,incomplete:0,excluded:1},eligible:[],incomplete:[],excluded:[{facility_id:FAC,contract_id:FAC,contract_version:2,reason:'indexer_not_di'}]}};
@@ -152,6 +173,7 @@ test('CDI não lido: a operação pronta aparece esperando o cálculo, não como
   const main=page.locator('#main');
   await expect(main.getByText('Linha de base indisponível')).toBeVisible();
   await expect(main.getByRole('heading',{name:'Prontas, esperando o CDI'})).toBeVisible();
+  await expect(main.getByText('Elegíveis: 0 · prontas, esperando o CDI: 1 · incompletas: 0 · excluídas: 0.')).toBeVisible();
   await expect(main.getByRole('link',{name:'Giro industrial'})).toBeVisible();
   await expect(main.getByText('Sem CDI publicado')).toHaveCount(0);
   await expect(main.getByText('Nenhuma coleta do CDI foi guardada até a data de corte').filter({visible:true}).first()).toBeVisible();
@@ -2319,6 +2341,16 @@ test('alternativas: operação sem cronograma diz o que falta e leva à declara�
   await alternativesSetup(page,{operations:[],other_indexers:1});
   await page.goto('about:blank');await page.goto(`/finance/economic-impact.html?entidade=${ENT}#alternativas`);
   await expect(page.getByRole('tabpanel',{name:'Alternativas'})).toContainText('A única operação ativa usa outro indexador ou outra moeda');
+});
+
+test('alternativas: saldo anterior à última parcela pede o saldo, não o cronograma',async({page})=>{
+  await alternativesSetup(page,{operations:[{...operationRows[0],status:'balance_behind',structure:null}]});
+  await page.goto(`/finance/economic-impact.html?entidade=${ENT}#alternativas`);
+  const panel=page.getByRole('tabpanel',{name:'Alternativas'});
+  await expect(panel).toContainText('O saldo registrado é anterior à última parcela vencida. Com um saldo mais novo, dá para comparar estruturas.');
+  await expect(panel.getByRole('link',{name:'Registrar saldo'})).toHaveAttribute('href',`/finance/portfolio.html?acao=registrar-saldo#facility-${FAC}`);
+  await expect(panel.getByRole('button',{name:'Declarar o cronograma'})).toHaveCount(0);
+  await expect(panel.getByRole('button',{name:'Comparar com hoje'})).toBeHidden();
 });
 
 test('alternativas: cenário guardado volta ao formulário na aba certa, sem calcular sozinho',async({page})=>{

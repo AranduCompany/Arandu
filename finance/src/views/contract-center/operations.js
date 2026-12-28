@@ -2,7 +2,7 @@
 // campo, o uso no Digital Twin e as divergências de pagamento. Leitura do servidor; a tela não calcula nem aponta causa.
 import { el, enumLabel, formatDate, moneyIn, percent, notHere } from '../../core.js';
 import { button, confirmDialog, loading, mutedText, tag, toast, toastError } from '../../ui.js';
-import { classificationView, exposureGaps, indexerLabel } from '../../../../lib/finance/economic-twin-copy.mjs';
+import { exposureView, exposureGaps, indexerLabel } from '../../../../lib/finance/economic-twin-copy.mjs';
 import { startInvestigationHref } from '../../../../lib/finance/economic-investigation-copy.mjs';
 import { canPropose } from '../../../../lib/finance/mission-state.mjs';
 import { termField } from '../../../../lib/finance/contract-terms.mjs';
@@ -46,7 +46,7 @@ function exposure(out, operation) {
   if (out.exposures.status !== 'available') return mutedText('Uso no Digital Twin indisponível agora. Nada foi presumido.');
   const row = out.exposures.rows.find((item) => item.facility_id === operation.id);
   if (!row) return mutedText('Esta operação não aparece no Digital Twin nesta data.');
-  const view = classificationView(row.classification);
+  const view = exposureView(row);
   const gaps = exposureGaps(row);
   return el('div', { class: 'stack' }, [el('p', { class: 'small' }, [tag(view.label, view.tone), ` ${view.text}`]),
     mutedText(row.balance?.outstanding ? `Saldo de ${moneyIn(row.balance.outstanding, operation.currency)}${row.balance.as_of ? ` em ${formatDate(row.balance.as_of)}` : ''}.` : 'Nenhum saldo registrado. Ausência de saldo não é saldo zero.'),

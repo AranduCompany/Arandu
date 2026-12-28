@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { shapedImpactSignature } from '../../../lib/api/domains/finance-economic-agent.mjs';
+import { exposureReasonText } from '../../../lib/finance/economic-impact-copy.mjs';
 
 const shaped = (exposures, coverage = { eligible_exposures: exposures.length, eligible_outstanding_brl: 'R$ 2.000,00' }) => ({
   calculation: { status: 'calculated' }, baseline: { window: '2026-11-17 a 2026-12-15', annual_di: '13,42% a.a.' }, alternative: { annual_di: '14,42% a.a.' },
@@ -24,4 +25,10 @@ test('ordem de chaves do jsonb, nome da operação e instante de coleta não mud
 test('pendência nova muda a assinatura mesmo sem mudar o total', () => {
   const a = shaped([op('c1', 'R$ 1.000,00', 'R$ 100,00')]);
   assert.notEqual(shapedImpactSignature(a), shapedImpactSignature({ ...a, pending_exposures: [{ status: 'incompleta', reason: 'sem cronograma' }] }));
+});
+
+test('a mesma pendência gravada antes de o saldo antigo ter nome próprio não vira mudança', () => {
+  const at = (reason) => ({ ...shaped([op('c1', 'R$ 1.000,00', 'R$ 100,00')]), pending_exposures: [{ status: 'incompleta', reason: exposureReasonText(reason) }] });
+  assert.equal(shapedImpactSignature(at('balance_behind_schedule')), shapedImpactSignature(at('schedule_premises_missing')));
+  assert.notEqual(shapedImpactSignature(at('balance_behind_schedule')), shapedImpactSignature(at('contract_terms_incomplete')));
 });
