@@ -4,6 +4,7 @@ import { covenantRoom, impactTransmission, sawChange, TRANSMISSION_STAGES } from
 import { flowBars, gapText, roomText, STAGE, STAGE_STATE, stageFinding, transmissionHeadline } from '../../../lib/finance/impact-transmission-copy.mjs';
 import { fxDueDeltas, translateFx } from '../../../lib/finance/fx-translation.mjs';
 import { dependencyMap, mapPath } from '../../../lib/finance/economic-dependency-map.mjs';
+import { transmissionFingerprint } from '../../../lib/finance/indicator-mission-plan.mjs';
 
 // ARA-44: do acontecimento à decisão. O motor só liga leituras; as referências abaixo foram feitas à mão.
 const row = (over = {}) => ({ facility_id: 'f1', name: 'Empréstimo em dólar', contract_id: 'c1', currency: 'USD', outstanding: '500000.00', balance_as_of: '2026-12-01', evidence: { basis: 'contract', contract_version: 2 }, ...over });
@@ -156,4 +157,23 @@ test('mapa: acende o caminho de um conjunto de operações; operação fora do m
   assert.deepEqual(path.operations.map((o) => o.id), ['f1']);
   assert.ok(path.keys.size >= 3);
   assert.equal(mapPath(map, ['fora']), null);
+});
+
+test('covenant que mede a dívida da empresa ou do grupo entra na cadeia mesmo fora do contrato, contado à parte; o de outra empresa, não', () => {
+  const reach = (entities, counts = 'debt') => ({ counts, entities });
+  const items = [covenant({ obligation_id: 'grupo', contract_id: 'c9', reach: reach(null), attention: 'awaiting_data', overdue_periods: 1, overdue_since: '2026-12-03' }),
+    covenant({ obligation_id: 'empresa', contract_id: null, entity: 'Vitta', reach: reach(['e1', 'u1'], 'interest') }), covenant({ obligation_id: 'outra', contract_id: null, reach: reach(['e2']) }), covenant({ obligation_id: 'sem-formula', contract_id: 'c9', reach: null }), covenant({ reach: reach(null) })];
+  const data = chain({ entity: 'e1', covenants: items, plan: plan() });
+  assert.deepEqual(data.risk.covenants.map((row) => [row.obligation_id, row.link]), [['o1', 'contract'], ['grupo', 'scope'], ['empresa', 'scope']], 'o do contrato vem primeiro');
+  assert.deepEqual(data.risk.covenants[1].links, [{ facility_id: 'f1', link: 'scope' }]);
+  assert.equal(stageFinding(data, { key: 'risk', state: 'partial' }), '1 covenant ligado e 2 que incluem esta dívida na conta, plano de caixa guardado');
+  assert.equal(states(data).risk, 'partial', 'medição vencida é lacuna do elo');
+  assert.deepEqual(data.gaps.filter((gap) => gap.code === 'covenant_unmeasured').map((gap) => gapText(gap).text), ['Dívida líquida / EBITDA: há medição vencida. A folga conhecida é a da última medida.']);
+  assert.match(gapText({ code: 'covenant_unmeasured', name: 'Cláusula', measured: false }).text, /sem medição registrada, não há folga/);
+  const only = (rows) => stageFinding(chain({ entity: 'e1', covenants: rows }), { key: 'risk', state: 'partial' });
+  assert.equal(only([items[0]]), '1 covenant inclui esta dívida na conta, sem plano de caixa');
+  assert.equal(only([items[2], items[3]]), 'Nenhum covenant ligado, sem plano de caixa');
+  // O vínculo é do cadastro: não entra no cálculo nem na conferência de uma missão gravada.
+  const seal = (over) => transmissionFingerprint(chain(over), { organizationId: 'o', entityId: 'e1', asOf: '2026-12-24' });
+  assert.equal(seal({ entity: 'e1', covenants: items }), seal({ covenants: [] }));
 });

@@ -7,6 +7,8 @@ import { assigneeSelect, unknownOutcome, TASK_EDITORS } from './shared/tasks.js'
 import { dataStep, rootGaps } from '../../../lib/finance/resolution-queue.mjs';
 import { recordAttrs, recordPage } from '../../../lib/finance/record-links.mjs';
 import { alternativesHref, factorHref, hasAlternatives, operationFactor } from '../../../lib/finance/debt-links.mjs';
+import { covenantLink, REACH_TITLE, reachText } from '../../../lib/finance/covenant-reach.mjs';
+import { covenantOverdue } from '../../../lib/finance/covenant-panel-copy.mjs';
 import { nextDue } from '../../../lib/finance/maturity-only.mjs';
 import { guaranteeFor, guaranteeNote, guaranteeSituation } from '../../../lib/finance/debt-guarantees.mjs';
 
@@ -82,7 +84,8 @@ export const operationLinks = (ctx, o) => el('div', { class: 'context-links' }, 
  */
 export function openOperation(ctx, o, data) {
   const paid = data?.costs?.status === 'available' ? data.costs.by_currency.flatMap((c) => c.by_operation.filter((x) => x.facility_id === o.facility_id).map((x) => ({ ...x, currency: c.currency }))) : null;
-  const covenants = data?.covenants?.status === 'available' ? data.covenants.items.filter((c) => c.contract_id && c.contract_id === o.contract_id) : null;
+  const covenants = data?.covenants?.status === 'available' ? data.covenants.items : null, reached = (link) => (covenants ?? []).filter((c) => covenantLink(c, o) === link), own = reached('contract'), wide = reached('scope');
+  const measuredLine = (c) => [c.last_measurement ? `Última medição em ${formatDate(c.last_measurement.period_end)}` : 'Sem medição', covenantOverdue(c, formatDate), c.next ? `próximo prazo ${formatDate(c.next.due_on)}` : 'nenhum período aberto'].filter(Boolean).join('; ');
   const gaps = rootGaps((data?.structure?.coverage ?? []).flatMap((c) => (c.missing ?? []).filter((m) => m.facility_id === o.facility_id).map((m) => ({ id: c.id, step: m.fix ?? c.id, label: c.label, reason: m.reason }))));
   const window = data?.costs?.window;
   const guarantees = data?.guarantees?.status === 'available' ? data.guarantees.items.filter((g) => g.facility_ids.includes(o.facility_id)).map((g) => guaranteeFor(g, o.facility_id)) : null;
@@ -92,9 +95,9 @@ export function openOperation(ctx, o, data) {
     { title: window ? `Pago de ${formatDate(window.from)} a ${formatDate(window.to)}` : 'Pagamentos', body: paid === null ? mutedText('Os pagamentos não puderam ser lidos agora.') : paid.length
       ? paid.map((x) => definitionList([['Custo informado', moneyIn(x.cost_informed_total, x.currency) ?? 'Não informado'], ['Principal', moneyIn(x.principal, x.currency) ?? 'Não informado'], ['Componentes', x.cost_complete ? 'Completos' : 'Parciais: o que falta não conta como zero']]))
       : mutedText('Nenhum pagamento lançado no período. Isso não é custo zero.') },
-    o.contract_id ? { title: 'Covenants do contrato', body: covenants === null ? mutedText('Os covenants não puderam ser lidos agora.') : covenants.length
-      ? definitionList(covenants.map((c) => [c.title, [c.last_measurement ? `Última medição em ${formatDate(c.last_measurement.period_end)}` : 'Sem medição', c.next ? `próximo prazo ${formatDate(c.next.due_on)}` : 'nenhum período aberto'].join('; ')]))
-      : mutedText('Nenhum covenant financeiro ativo neste contrato.') } : null,
+    o.contract_id ? { title: 'Covenants do contrato', body: covenants === null ? mutedText('Os covenants não puderam ser lidos agora.') : own.length
+      ? definitionList(own.map((c) => [c.title, measuredLine(c)])) : mutedText('Nenhum covenant financeiro ativo neste contrato.') } : null,
+    wide.length ? { title: REACH_TITLE.scope, testid: 'operation-wide-covenants', body: definitionList(wide.map((c) => [c.title, `${reachText(c)}. ${measuredLine(c)}`])) } : null,
     { title: 'Garantias', testid: 'operation-guarantees', body: guarantees === null ? mutedText(data?.guarantees?.reason === 'historical_cutoff_not_provable' ? 'O cadastro de garantias só diz como elas estão hoje. Use a data de hoje para vê-las.' : 'As garantias não puderam ser lidas agora.')
       : guarantees.length ? recordRows(guarantees.map((g) => [g.title, moneyIn(g.amount, g.currency) ?? 'Valor não informado', [`${g.kind_label}. ${guaranteeSituation(g, formatDate)[0]}.`,
         guaranteeNote(g, { date: formatDate, own: o.maturity_on })].filter(Boolean).join(' ')]))

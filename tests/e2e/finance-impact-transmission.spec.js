@@ -91,6 +91,39 @@ test('seguir elo a elo pelo teclado: covenant com folga, lacuna com a ação que
   expect(await page.locator('#main').innerText()).not.toMatch(INTERNAL);
 });
 
+test('covenant do grupo aparece mesmo fora do contrato da dívida: na cadeia, no mapa e no painel da operação, com o vínculo que ele tem', async ({ page }) => {
+  const group = { obligation_id: id('b2'), title: 'Dívida líquida do grupo / EBITDA', contract_id: id('c9'), legal_entity_id: null, entity: 'Nível de grupo', operator: '≤', threshold: '2.5', unit: 'ratio', currency: null, attention: 'awaiting_data', overdue_periods: 1, overdue_since: '2026-12-03',
+    reach: { counts: 'debt', entities: null }, last_measurement: { value: '2.1', period_end: '2026-08-31', within_limit: true }, next: null };
+  const other = { ...group, obligation_id: id('b3'), title: 'Dívida da outra empresa', legal_entity_id: OTHER, reach: { counts: 'debt', entities: [OTHER] } };
+  await setup(page, { links: { covenants: [...covenants, group, other] } });
+  await page.route('**/economic-twin/structure?**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, ...structure(), covenants: { status: 'available', items: [...covenants, group, other] } }) }));
+  const chain = await start(page, '&acontecimento=fx&elo=risk'), panel = page.getByTestId('chain-panel'), map = page.getByTestId('twin-map'), summary = page.getByTestId('map-summary');
+  await expect(step(chain, 'Risco')).toContainText('1 covenant ligado e 1 que inclui esta dívida na conta');
+  await expect(panel.getByRole('heading', { name: 'Covenants que incluem esta dívida na conta' })).toBeVisible();
+  const wide = page.getByTestId('chain-covenant').filter({ hasText: 'Dívida líquida do grupo / EBITDA' });
+  await expect(wide).toContainText('Mede a dívida de todo o grupo');
+  await expect(wide).toContainText('Medição em atraso');
+  await expect(wide).toContainText('1 período vencido sem medição registrada, desde 03 de dez de 2026');
+  await expect(panel.getByRole('listitem').filter({ hasText: 'há medição vencida. A folga conhecida é a da última medida.' }).getByRole('link', { name: 'Abrir covenant' })).toBeVisible();
+  await expect(panel).not.toContainText('Dívida da outra empresa');
+  // Sem contrato, a segunda operação só entra pela conta.
+  await chain.getByRole('group', { name: 'Operação' }).getByRole('button', { name: 'Segunda em dólar' }).click();
+  await expect(page.getByTestId('chain-covenant')).toHaveCount(1);
+  await expect(panel).toContainText('Nenhum covenant financeiro ativo nesses contratos.');
+  const node = (name) => map.locator('.map-node').filter({ has: page.getByText(name, { exact: true }) });
+  await expect(map.getByTestId('map-loose-covenants')).toContainText('1 covenant fica fora do mapa: não está no contrato destas operações nem diz que a dívida delas entra na conta.');
+  await node('Dívida líquida do grupo / EBITDA').click();
+  await expect(node('Segunda em dólar')).toHaveClass(/is-on/);
+  await expect(summary).toContainText('Mede a dívida de todo o grupo, em qualquer contrato.');
+  await node('Segunda em dólar').click();
+  await expect(summary).toContainText('Sem contrato vinculado: não dá para saber que covenants a prendem. Dívida líquida do grupo / EBITDA inclui esta dívida na conta.');
+  await summary.getByRole('button', { name: 'Abrir operação' }).click();
+  await expect(page.getByRole('dialog', { name: 'Segunda em dólar' }).getByTestId('operation-wide-covenants')).toContainText('Mede a dívida de todo o grupo. Última medição em 31 de ago de 2026');
+  await page.keyboard.press('Escape');
+  expect(await page.locator('#main').innerText()).not.toMatch(INTERNAL);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
 test('filtrar por operação muda os números do elo e o caminho aceso no mapa', async ({ page }) => {
   await setup(page);
   const chain = await start(page, '&acontecimento=fx'), panel = page.getByTestId('chain-panel'), map = page.getByTestId('twin-map');

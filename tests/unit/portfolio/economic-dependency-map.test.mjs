@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dependencyMap, mapPositions, mapReach } from '../../../lib/finance/economic-dependency-map.mjs';
+import { dependencyMap, GROUP_LEVEL, mapPositions, mapReach } from '../../../lib/finance/economic-dependency-map.mjs';
 
 const operation = (id, more = {}) => ({ facility_id: id, operation: `Operação ${id}`, legal_entity_id: 'e1', entity: 'Indústria', institution_id: 'b1', institution: 'Banco A', indexer: 'cdi', indexer_label: 'CDI', contract_id: `c${id}`, currency: 'BRL', outstanding: '100.00', balance_state: 'known', ...more });
 const clause = (id, contract) => ({ obligation_id: id, title: `Cláusula ${id}`, contract_id: contract, attention: 'ok' });
@@ -64,4 +64,19 @@ test('valor e participação são os do servidor, por moeda; sem número própri
   assert.deepEqual(mapPositions(full, { kind: 'indexer', id: 'cdi' }), [{ currency: 'BRL', outstanding: '100.00', share_bps: 5000 }]);
   assert.deepEqual(mapPositions(full, { kind: 'indexer', id: 'ipca' }), []);
   assert.deepEqual(mapPositions(full, { kind: 'covenant', id: 'x' }), []);
+});
+
+test('covenant do grupo ou da empresa liga as operações cuja dívida ele mede, e o que não alcança nenhuma é contado fora do mapa', () => {
+  const wide = (id, entities, contract = null) => ({ ...clause(id, contract), reach: { counts: 'debt', entities } });
+  const rows = [operation('1'), operation('2', { contract_id: null }), operation('3', { legal_entity_id: 'e2', entity: 'Logística' }), operation('4', { legal_entity_id: GROUP_LEVEL, entity: 'Nível de grupo' })];
+  const map = dependencyMap(data(rows, [wide('grupo', null), wide('empresa', ['e1', 'u1'], 'c3'), wide('unidade', ['u1']), clause('solta', null)]));
+  assert.deepEqual(labels(mapReach(map, 'covenant:grupo').operations), ['Operação 1', 'Operação 2', 'Operação 3', 'Operação 4']);
+  assert.deepEqual(labels(mapReach(map, 'covenant:empresa').operations), ['Operação 1', 'Operação 2', 'Operação 3'], 'as da empresa pela conta e a do contrato dela');
+  assert.deepEqual(labels(mapReach(map, 'operation:2').covenants).sort(), ['Cláusula empresa', 'Cláusula grupo'], 'sem contrato, a operação ainda entra na conta');
+  assert.equal(map.covenants_loose, 2);
+  // Cláusula sobre a dívida em dólar ou em moeda estrangeira não acende a dívida em reais, nem a de moeda não informada.
+  const only = (currency) => dependencyMap(data([operation('1'), operation('2', { currency: 'USD' }), operation('3', { currency: 'EUR' }), operation('4', { currency: null })], [{ ...clause('m', null), reach: { counts: 'debt', currency, entities: null } }]));
+  assert.deepEqual(labels(mapReach(only('USD'), 'covenant:m').operations), ['Operação 2']);
+  assert.deepEqual(labels(mapReach(only('foreign'), 'covenant:m').operations), ['Operação 2', 'Operação 3']);
+  assert.equal(dependencyMap(data(rows)).covenants_loose, 0);
 });

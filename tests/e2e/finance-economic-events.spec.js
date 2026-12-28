@@ -21,7 +21,7 @@ const structure = { structure: { status: 'available', ladder_status: 'available'
   covenants: { status: 'available', counts: { not_measured: 0 }, items: [{ title: 'Dívida líquida sobre EBITDA', obligation_id: id('b1'), contract_id: CONTRACT, next: { due_on: '2027-01-31' }, attention: 'ok', last_measurement: null }] }, costs: { status: 'available', window: null, by_currency: [] } };
 const investigation = { id: INV, organization_id: ORG, legal_entity_id: ENT, objective_kind: 'scenario', title: 'Dólar de R$ 5,0000 para R$ 5,5000 (23 de dez de 2026)', as_of: '2026-12-24', state: 'open', version: 1, premises: {}, premises_version: 1, created_at: '2026-12-24T12:00:00Z', updated_at: '2026-12-24T12:00:00Z' };
 
-async function setup(page, { role = 'finance_manager', list = events, reply = null, failFirst = false } = {}) {
+async function setup(page, { role = 'finance_manager', list = events, reply = null, failFirst = false, twin = structure } = {}) {
   const calls = { opened: [], reads: 0, steps: [] };
   await page.route('**/api/finance/**', async (route) => {
     const request = route.request(), url = new URL(request.url()), path = url.pathname.replace('/api/finance/', '');
@@ -32,7 +32,7 @@ async function setup(page, { role = 'finance_manager', list = events, reply = nu
     if (path === 'entities') data = { rows: [{ id: ENT, name: 'Entidade Teste 1', legal_name: 'Entidade Teste 1 Ltda', status: 'active' }], scope: 'group', can_admin: false, base_currency: 'BRL' };
     if (path === 'economic-agent/status') data = { available: false, notice: 'Nenhum modelo de IA está habilitado neste ambiente.' };
     if (path === 'economic-agent/briefing') data = { model_used: false, entity: 'Entidade Teste 1', monitor: { enabled: false, note: null }, material_events: [], pending_decisions: [], pending_decisions_total: 0, in_flight: [], recent_results: [], suggestions: [], boundary: 'Resumo determinístico.' };
-    if (path === 'economic-twin/structure') data = structure;
+    if (path === 'economic-twin/structure') data = twin;
     if (path === 'economic-twin/events') { calls.reads += 1; if (failFirst && calls.reads === 1) { status = 502; data = { error: 'Fonte indisponível.' }; } else data = { events: typeof list === 'function' ? list(calls) : list, investigations_read: true }; }
     // Sem pesquisa no período: as expectativas têm a suíte delas (finance-market-expectations).
     if (path === 'economic-twin/expectations') { const kind = url.searchParams.get('event'); data = { kind, surveyed_kind: kind, as_of: '2026-12-24', survey_state: 'missing', survey: null, observed: null, result: null, if_confirmed: { status: 'not_calculated', reason: 'no_survey', stock: null, flow: null, operations: [] }, source: source(1) }; }
@@ -140,4 +140,18 @@ test('quem só consulta lê a cadeia sem o botão; falha de leitura não vira "n
   const panel = page.getByTestId('event-panel');
   await expect(panel.getByTestId('event-operation')).toHaveCount(1);
   await expect(panel.getByRole('button', { name: 'Investigar' })).toHaveCount(0);
+});
+
+test('covenant que mede a dívida do grupo aparece à parte no painel, mesmo com a operação sem contrato', async ({ page }) => {
+  const group = { title: 'Dívida líquida do grupo / EBITDA', obligation_id: id('b2'), contract_id: null, reach: { counts: 'debt', entities: null }, next: null, attention: 'outside_limit', overdue_periods: 0, last_measurement: { value: '3.8', period_end: '2026-09-30', within_limit: false } };
+  await setup(page, { list: [fx({ exposure: exposure({ direct: [row({ contract_id: null, evidence: { basis: 'registry' } })] }) }), ...events.slice(1)], twin: { ...structure, covenants: { status: 'available', counts: {}, items: [...structure.covenants.items, group] } } });
+  const rail = await openCenter(page);
+  await rail.getByRole('listitem').first().getByRole('button').first().click();
+  const panel = page.getByTestId('event-panel'), wide = panel.getByTestId('event-covenants-scope');
+  await expect(wide.getByRole('heading', { name: 'Covenants que incluem esta dívida na conta' })).toBeVisible();
+  await expect(wide.getByRole('listitem')).toHaveCount(1);
+  await expect(wide).toContainText('Mede a dívida de todo o grupo');
+  await expect(wide).toContainText('Medição fora do limite');
+  await expect(wide).toContainText('O efeito sobre o índice não foi calculado.');
+  await expect(panel.getByTestId('event-covenants')).toHaveCount(0);
 });

@@ -8,6 +8,8 @@ import { missionHref, missionStateLabel, missionStateTone } from '../../../lib/f
 import { dataStep } from '../../../lib/finance/resolution-queue.mjs';
 import { reopenScenarioHref } from '../../../lib/finance/saved-scenarios-copy.mjs';
 import { recordPage } from '../../../lib/finance/record-links.mjs';
+import { REACH_TITLE, reachText } from '../../../lib/finance/covenant-reach.mjs';
+import { covenantOverdue, covenantSituation } from '../../../lib/finance/covenant-panel-copy.mjs';
 import { measureText, signedAmount } from '../../../lib/finance/twin-changes-copy.mjs';
 import { el, formatDate, icon, moneyIn, plural, textSpan } from '../core.js';
 import { button, errorState, linkButton, mutedText, skeleton, tag } from '../ui.js';
@@ -177,14 +179,17 @@ export function transmissionPanel(ctx, { scope, data: twin, onPath, onEntity, en
         mutedText(HYPOTHESIS[flow.hypothesis])];
     },
     risk(data, direct) {
-      const { limit, covenants, liquidity } = data.risk, contracts = new Set(direct.map((row) => row.contract_id));
-      const items = covenants?.filter((row) => !only || contracts.has(row.contract_id));
+      const { limit, covenants, liquidity } = data.risk;
+      const linkOf = (row) => (only ? row.links.find((link) => link.facility_id === only)?.link : row.link);
+      const items = covenants?.filter(linkOf), wide = items?.filter((row) => linkOf(row) === 'scope') ?? [], own = items?.filter((row) => linkOf(row) === 'contract') ?? [];
+      const rows = (list) => el('ul', { class: 'event-ops', role: 'list' }, list.map((row) => { const late = covenantOverdue(row, formatDate), [situation, tone] = covenantSituation({ ...row, last_measurement: row.measured }); return el('li', { 'data-testid': 'chain-covenant' }, [
+        el('div', { class: 'event-op' }, [recordLink(ctx, 'obrigacao', row.obligation_id, row.title), num(row.measured ? `${measureText(row.measured.value, row)} para limite ${row.operator} ${measureText(row.threshold, row)}` : 'Sem medição')]),
+        el('div', { class: 'event-op-note' }, [linkOf(row) === 'scope' ? small(reachText(row)) : null, row.measured ? small(`Medido em ${formatDate(row.measured.period_end)}`) : null, tone !== 'neutral' ? tag(situation, tone) : null, late ? small(late) : null,
+          roomText(row.room_pct) ? small(roomText(row.room_pct)) : null, row.push ? small(PUSH[row.push]) : null].filter(Boolean))]); }));
       return [
-        el('h4', { text: 'Covenants dos mesmos contratos' }),
-        items === undefined ? mutedText('Os covenants não puderam ser lidos agora, ou a data de corte está no passado.') : !items.length ? mutedText('Nenhum covenant financeiro ativo nesses contratos.')
-          : el('ul', { class: 'event-ops', role: 'list' }, items.map((row) => el('li', { 'data-testid': 'chain-covenant' }, [
-            el('div', { class: 'event-op' }, [recordLink(ctx, 'obrigacao', row.obligation_id, row.title), num(row.measured ? `${measureText(row.measured.value, row)} para limite ${row.operator} ${measureText(row.threshold, row)}` : 'Sem medição')]),
-            el('div', { class: 'event-op-note' }, [row.measured ? small(`Medido em ${formatDate(row.measured.period_end)}`) : null, roomText(row.room_pct) ? small(roomText(row.room_pct)) : null, row.push ? small(PUSH[row.push]) : null].filter(Boolean))]))),
+        el('h4', { text: REACH_TITLE.contract }),
+        items === undefined ? mutedText('Os covenants não puderam ser lidos agora, ou a data de corte está no passado.') : !own.length ? mutedText('Nenhum covenant financeiro ativo nesses contratos.') : rows(own),
+        wide.length ? el('h4', { text: REACH_TITLE.scope }) : null, wide.length ? rows(wide) : null,
         items?.length ? mutedText('O índice não foi recalculado. Para isso é preciso informar o EBITDA e o que entra no denominador.') : null,
         el('h4', { text: 'Caixa' }),
         liquidity === undefined ? mutedText('O plano de caixa não pôde ser lido agora.') : liquidity === null ? mutedText('Nenhum plano de caixa guardado para esta entidade.') : el('div', { 'data-testid': 'chain-plan' }, [
