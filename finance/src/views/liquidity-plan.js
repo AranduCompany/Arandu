@@ -305,11 +305,13 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
     });
   }
 
+  const unscheduledCount = (plan) => (plan.coverage?.not_covered_detail ?? []).filter((row) => row.facility_id && !row.reason_text).length;
+
   /** O que falta, com o caminho quando se resolve no cadastro. */
-  const missingLine = (s, line, record) => {
-    // Saldo antigo se resolve para todas as operações na mesma tela; o resto, operação por operação.
-    const together = line.startsWith('atualizar o saldo') && ctx.can?.('edit_profile');
-    return el('li', {}, [textSpan(line), record ? el('span', {}, [textSpan('. '), el('a', { href: ctx.href(together ? portfolioHref(s.entity, 'atualizar-saldos') : `/finance/data-quality.html?entidade=${encodeURIComponent(s.entity)}`), text: together ? 'Atualizar saldos' : /^(corrigir|atualizar)/.test(line) ? 'Conferir os dados' : 'Completar o registro' })]) : null].filter(Boolean));
+  const missingLine = (s, line, record, unscheduled = 0) => {
+    // Saldo antigo e cronograma de várias operações se resolvem na mesma tela; o resto, operação por operação.
+    const batch = !ctx.can?.('edit_profile') ? null : line.startsWith('atualizar o saldo') ? ['atualizar-saldos', 'Atualizar saldos'] : line.startsWith('cronograma ou condições') && unscheduled > 1 ? ['registrar-cronogramas', 'Registrar cronogramas'] : null;
+    return el('li', {}, [textSpan(line), record ? el('span', {}, [textSpan('. '), el('a', { href: ctx.href(batch ? portfolioHref(s.entity, batch[0]) : `/finance/data-quality.html?entidade=${encodeURIComponent(s.entity)}`), text: batch ? batch[1] : /^(corrigir|atualizar)/.test(line) ? 'Conferir os dados' : 'Completar o registro' })]) : null].filter(Boolean));
   };
 
   // Sem mês nenhum: ou nada vence mesmo, ou há dívida que o registro não deixa calcular. As duas coisas nunca saem com a mesma frase.
@@ -319,7 +321,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
     const tasks = plan.missing.filter((reason) => reason.endsWith('sem cronograma nem cálculo de serviço')).flatMap((reason) => missingTasks(reason, plan.coverage));
     return el('div', { class: 'liq-missing', role: 'note', 'data-testid': 'plan-without-months' }, [
       el('strong', { text: `Não dá para dizer o que vence neste período: ${plural(held.length, 'operação em reais ficou', 'operações em reais ficaram')} fora da conta. Falta:` }),
-      el('ul', {}, tasks.map((line) => missingLine(s, line, true))), mutedText(study)]);
+      el('ul', {}, tasks.map((line) => missingLine(s, line, true, unscheduledCount(plan)))), mutedText(study)]);
   }
 
   function render(result, args, s) {
@@ -336,7 +338,7 @@ export function liquidityPlanPanel(ctx, { scope, entityLabel, canWrite, saveRow,
     const lines = [...new Set(plan.missing.flatMap((reason) => missingTasks(reason, coverage)))].map((line) => [line, /^(cronograma|condições|corrigir o registro|atualizar o saldo|completar o (c|registro)|registrar a taxa)/.test(line)]).sort((a, b) => a[1] - b[1]);
     const offered = Boolean(plan.funding?.proposals.some((row) => row.outcome));
     const missing = lines.length ? el('div', { class: 'liq-missing', role: 'note' }, [el('strong', { text: `Para ver o saldo de caixa${offered ? ' sem proposta' : ''}, falta:` }),
-      el('ul', {}, lines.map(([line, record]) => missingLine(s, line, record)))]) : null;
+      el('ul', {}, lines.map(([line, record]) => missingLine(s, line, record, unscheduledCount(plan))))]) : null;
     // A pessoa pediu a comparação: se ela não saiu, o motivo fica à vista.
     const noShock = (result.coverage_gaps ?? []).find((gap) => gap.startsWith('choque no CDI não aplicado')) ?? null;
     const outside = [

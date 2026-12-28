@@ -9,7 +9,7 @@ const RECORDS = ['portfolio', 'contracts', 'covenants', 'data-quality', 'provide
 const isRecordPage = (path) => RECORDS.some((name) => path.endsWith(`/finance/${name}.html`));
 const forget = () => { try { sessionStorage.removeItem(RETURN_KEY); } catch { /* sem armazenamento */ } };
 
-/** A tela de estudo aberta: `place()` diz como ela se chama, `{ at, back, entity }`, e o endereço (`href`) quando o da barra não basta. A releitura monta a tela de novo; o ouvinte é um só. */
+/** A tela de estudo aberta: `place()` diz como ela se chama, `{ at, back, entity }`, e o endereço (`href`) quando o da barra não basta; sem resposta, vale o caminho que já havia. A releitura monta a tela de novo; o ouvinte é um só. */
 let study = null;
 export function keepReturnPoint(ctx, root, place) {
   if (!study) document.addEventListener('click', remember);
@@ -21,7 +21,9 @@ function remember(event) {
   if (!link || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || link.target === '_blank' || !(study.root.contains(link) || link.closest('dialog'))) return;
   const to = new URL(link.href, location.href);
   if (to.origin !== location.origin || !isRecordPage(to.pathname)) return;
-  const point = { href: location.pathname + location.search + location.hash, ...study.place(), org: study.ctx.organization?.id ?? null };
+  const place = study.place();
+  if (!place) return;
+  const point = { href: location.pathname + location.search + location.hash, ...place, org: study.ctx.organization?.id ?? null };
   try { sessionStorage.setItem(RETURN_KEY, JSON.stringify(point)); } catch { /* segue sem o caminho de volta */ }
 }
 
@@ -30,6 +32,8 @@ export function returnPoint(ctx) {
   if (!isRecordPage(location.pathname)) { forget(); return null; }
   try {
     const point = JSON.parse(sessionStorage.getItem(RETURN_KEY) || 'null');
+    // Já se está no lugar a que o caminho levava.
+    if (point && String(point.href).split(/[?#]/)[0] === location.pathname) { forget(); return null; }
     // Só endereço interno, da mesma organização.
     return point && typeof point.back === 'string' && /^\/(demo\/)?finance\/[a-z-]+\.html([?#]|$)/.test(point.href) && point.org === (ctx.organization?.id ?? null) ? point : null;
   } catch { return null; }

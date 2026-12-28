@@ -182,7 +182,7 @@ test('dívida: moedas separadas, operação sem saldo fora do total e fatia úni
   assert.deepEqual(debt.metrics[0].items.map((row) => row.label), ['Saldo em BRL', 'Saldo em USD']);
   assert.equal(debt.metrics[0].items[0].hint, '1 de 2 operações com saldo');
   assert.deepEqual(debt.tables.map((row) => row.title), ['Saldo em BRL por indexador', 'Operações']);
-  assert.match(text(debt), /O saldo em BRL é todo com Banco Um S\.A\.(\n|$)/);
+  assert.match(text(debt), /Todo o saldo em BRL está com Banco Um S\.A\.(\n|$)/);
   assert.match(text(debt), /Fora do total por falta de saldo: Linha Beta\./);
   assert.match(text(debt), /mais antigo usado aqui é de 02\/05\/2026/);
   // Real primeiro; dentro da moeda, do maior ao menor, com quem não tem saldo no fim.
@@ -205,6 +205,30 @@ test('vencimentos: soma por moeda, 90 dias na dica e o que já passou fora da so
   const ended = { ...empty.calendar, items: [{ kind: 'contract_end', group: 'contract', on: '2026-06-01', title: 'Contrato-quadro', entity: 'Nível de grupo', overdue: true }] };
   assert.match(buildExecutiveReport({ ...empty, group: false, calendar: ended }).attention[0].text, /Contrato-quadro, no nível do grupo: a data era 01\/06\/2026\./);
   assert.match(buildExecutiveReport({ ...empty, group: true, calendar: ended }).attention[0].text, /Contrato-quadro: a data era/);
+});
+
+test('vencimentos: várias operações sem cronograma são ditas uma vez, e sem elas ninguém afirma que nada vence', () => {
+  const loose = (operation, amount, maturity_on) => ({ operation, facility_id: operation, record: `operacao:${operation}`, amount, currency: 'BRL', maturity_on });
+  const calendar = { ...empty.calendar, items: [due({ on: '2026-11-15', title: 'Conta garantida' })], unscheduled: [loose('Giro A', '100.00', '2028-06-10'), loose('CCB B', '200.00', '2028-09-15')] };
+  const report = buildExecutiveReport({ ...empty, calendar }), said = text(section(report, 'vencimentos')).replace(/\u00a0/g, ' ');
+  assert.equal(said.match(/Total parcial/g).length, 1);
+  assert.match(said, /Total parcial: 2 operações não têm cronograma, .*: Giro A, R\$ 100,00 em 10\/06\/2028; CCB B, R\$ 200,00 em 15\/09\/2028\./);
+  assert.match(section(report, 'vencimentos').metrics[0].items[0].hint, /^sem data conhecida nos próximos 90 dias$/);
+  assert.equal(report.headline.find((item) => item.label === 'Vence em 90 dias').value, 'Não dá para dizer');
+  const one = text(section(buildExecutiveReport({ ...empty, calendar: { ...calendar, unscheduled: calendar.unscheduled.slice(0, 1) } }), 'vencimentos'));
+  assert.match(one, /Total parcial: Giro A não tem cronograma\. O saldo de/);
+});
+
+test('organização de uma empresa só: o nome dela fica no título, e a linha do nível do grupo mantém a coluna', () => {
+  const names = (...list) => new Map(list.map((name, i) => [String(i), name])), one = structure.operations.map((row) => ({ ...row, entity: 'Única Ltda.' }));
+  const mine = { ...structure, operations: one, by_currency: structure.by_currency.map((block) => ({ ...block, dimensions: { ...block.dimensions, entity: [{ label: 'Única Ltda.', outstanding: '1.00', share_bps: 10000 }] } })) };
+  const columns = (report) => section(report, 'divida').tables.find((row) => row.title === 'Operações').columns.map((column) => column.key);
+  const build = (own, entityNames) => buildExecutiveReport({ ...empty, group: true, entityNames, structure: own });
+  assert.ok(!columns(build(mine, names('Única Ltda.'))).includes('entity'));
+  assert.doesNotMatch(text(section(build(mine, names('Única Ltda.')), 'divida')), /está .*Única/);
+  assert.match(text(section(build(mine, names('Única Ltda.', 'Outra Ltda.')), 'divida')), /Todo o saldo em BRL está com Banco Um S\.A\. e em Única Ltda\./);
+  const above = { ...mine, operations: [{ ...one[0], entity: 'Nível de grupo' }, ...one.slice(1)] };
+  assert.ok(columns(build(above, names('Única Ltda.'))).includes('entity'));
 });
 
 test('covenants: fora do limite vem primeiro, exceção é dita e cláusula do grupo é contada à parte', () => {
