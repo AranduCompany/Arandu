@@ -3,6 +3,7 @@
 // Consome a API /finance/negotiation (lib/api/domains/finance-negotiation.mjs) e a apresentação
 // pura lib/finance/negotiation-round-view.mjs. Não decide estado nem autorização: o banco é a
 // autoridade. Não exibe ids, enums nem ISO; nomes vêm dos convites já carregados.
+import { chosenText } from '../../../lib/finance/process-closing.mjs';
 import { el, icon, money, percent, formatDate, formatDateTime, textSpan, textStrong } from '../core.js';
 import { card, button, linkButton, emptyState, errorState, loading, moneyControl, rateControl, mutedText, field, toast, toastError, confirmDialog } from '../ui.js';
 import { RFQ_STATUSES_FOR_ROUNDS } from '../../../lib/finance/negotiation-rounds.mjs';
@@ -338,7 +339,8 @@ async function cancelRound(ctx, round, onDone) {
  * Painel da instituição na proposta de uma solicitação: só rodadas autorizadas, as próprias
  * ofertas, contrapropostas e histórico. A API resolve a instituição pelo token do ator.
  */
-export function institutionRoundsPanel(ctx, assignment) {
+/** `onChosen`: a empresa decidiu pela oferta desta instituição. O servidor só manda a decisão a quem foi escolhido. */
+export function institutionRoundsPanel(ctx, assignment, { onChosen = null } = {}) {
   const root = el('section', { class: 'stack negotiation-institution', 'aria-label': 'Mesa de negociação' });
   if (__ARANDU_DEMO__ && ctx.mode === 'demo') return root;
   const slot = el('div', {}, loading('Carregando a mesa de negociação…'));
@@ -351,6 +353,8 @@ export function institutionRoundsPanel(ctx, assignment) {
       return;
     }
     if (!rounds.length) { slot.replaceChildren(); return; }
+    const chosen = rounds.map(chosenText).filter(Boolean).at(-1);
+    if (chosen) onChosen?.(chosen);
     slot.replaceChildren(card({ title: 'Negociação', subtitle: 'Rodadas em que a sua instituição foi convidada.', body: rounds.map((round) => institutionRound(ctx, assignment, round, render)) }));
   };
   render();
@@ -361,6 +365,7 @@ function institutionRound(ctx, assignment, round, onDone) {
   const names = { [round.provider_id]: 'Sua instituição' };
   const action = institutionAction(round, round.provider_id);
   const body = [el('p', { class: 'small', text: `Rodada ${round.number} · ${deadlineText(round)} · ${stateText(round.state)}` })];
+  if (chosenText(round)) body.push(el('p', { class: 'small', text: chosenText(round) }));
   if (STATUS_FOR_INSTITUTION[action.kind]) body.push(el('p', { class: 'small', text: STATUS_FOR_INSTITUTION[action.kind] }));
   const mine = (round.your_offers || []).slice().sort((a, b) => b.version - a.version);
   if (mine.length) body.push(el('div', { class: 'stack' }, [mutedText(`Suas condições enviadas (v${mine[0].version} · ${KIND_LABEL[mine[0].kind] || 'Proposta'}):`), termsSummary(mine[0].terms)]));

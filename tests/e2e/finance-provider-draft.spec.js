@@ -631,3 +631,30 @@ test('prévia do convite expirado trava aceite e recusa; prévia indisponível n
   await expect(page.getByRole('button', { name: 'Aceitar convite' })).toBeEnabled();
   await expect(page.locator('#invite-preview')).toBeHidden();
 });
+
+test('processo encerrado: o portal diz que não sabe o resultado; cancelada é dita; escolhida na rodada, a decisão aparece', async ({ page }) => {
+  const terms = { offered_amount: 1000000, interest_rate_month: 1.25, term_months: 24 };
+  const closed = { ...ASSIGNMENT, rfq_status: 'contracted', version: 2, submitted_rfq_revision: 1, terms };
+  await mockProvider(page, { assignment: closed });
+  let round = null;
+  await page.route('**/api/finance/negotiation?**', (route) => route.fulfill({ json: { ok: true, rounds: round ? [round] : [] } }));
+  await page.goto(`/provider/proposal.html?proposal=${PROPOSAL}`);
+  const status = page.locator('.proposal-status');
+  await expect(status).toContainText('O portal não mostra se ela foi escolhida: para saber, pergunte à empresa na conversa desta página.');
+  round = { visible: true, id: 'r1', rfq_id: ASSIGNMENT.rfq_id, provider_id: PROVIDER, number: 1, state: 'decided', deadline: '2026-12-10T12:00:00Z', version: 5, rfq_revision: 1, your_offers: [{ provider_id: PROVIDER, version: 1, kind: 'offer', terms }], your_counters: [], your_decision: { provider_id: PROVIDER, offer_version: 1, via: 'corporate', at: '2026-12-11T12:00:00Z' }, history: [] };
+  await page.reload();
+  await expect(status).toContainText('A empresa decidiu pela sua oferta (v1 da rodada 1).');
+  await expect(status).not.toContainText('O portal não mostra');
+  // Não escolhida: o servidor manda a decisão nula, e a tela não deduz o resultado.
+  round = { ...round, your_decision: null };
+  await page.reload();
+  await expect(page.locator('.negotiation-institution')).toContainText('Rodada 1');
+  await expect(status).toContainText('O portal não mostra se ela foi escolhida');
+});
+
+test('solicitação cancelada pela empresa aparece como cancelada na lista e na proposta', async ({ page }) => {
+  await mockProvider(page, { assignment: { ...ASSIGNMENT, rfq_status: 'cancelled', version: 1, submitted_rfq_revision: 1, terms: { offered_amount: 1000000 } } });
+  await page.goto(`/provider/proposal.html?proposal=${PROPOSAL}`);
+  await expect(page.locator('.proposal-status')).toContainText('A empresa cancelou esta solicitação.');
+  await expect(page.locator('#main')).toContainText('Cancelada pela empresa');
+});
