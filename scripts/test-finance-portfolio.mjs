@@ -335,6 +335,13 @@ reset((entry) => entry.url.includes('fin_facilities?') ? [{ id: FACILITY, schedu
   assert.deepEqual([read.payload.ok, read.payload.version, read.payload.items.length, read.payload.balance.as_of], [true, 3, 1, '2026-11-30']);
   assert.ok(sent.some((entry) => entry.url.includes('schedule_version=eq.3') && entry.url.includes(`facility_id=eq.${FACILITY}`)), 'só a versão vigente');
 }
+// O contrato da operação adianta o preenchimento; se a leitura dele falha, o cronograma abre igual.
+for (const broken of [false, true]) {
+  reset((entry) => entry.url.includes('fin_contract_versions?') ? (broken ? new Error('fora do ar') : [{ contract_id: PROVIDER, version: 1, amortization: 'sac', payment_schedule: 'Mensal; sem carência; pagamento: fim do período' }])
+    : entry.url.includes('status=eq.active') ? [{ id: FACILITY, contract_id: PROVIDER }] : entry.url.includes('fin_facilities?') ? [{ id: FACILITY, organization_id: ORG, contract_id: PROVIDER, schedule_version: 0 }] : []);
+  const read = await call('GET', 'facility-schedule', { url: `/api/finance/facility-schedule?facility_id=${FACILITY}` });
+  assert.deepEqual([read.payload.ok, read.payload.contract], [true, broken ? null : { facility_id: FACILITY, contract_id: PROVIDER, contract_version: 1, monthly: true, amortization: 'sac' }]);
+}
 reset(() => []);
 await rejects('GET', 'facility-schedule', { url: `/api/finance/facility-schedule?facility_id=${FACILITY}` }, 404, 'facility_not_found');
 await rejects('GET', 'facility-schedule', { url: '/api/finance/facility-schedule?facility_id=x' }, 400);

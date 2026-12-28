@@ -127,8 +127,38 @@ test('a mesma lacuna em várias operações leva ao registro em conjunto; em uma
   await expect(page.locator('.dq-row')).toHaveCount(2);
   await expect(page.getByRole('link', { name: 'Registrar 2 contratos' })).toHaveAttribute('href', `/finance/portfolio.html?acao=registrar-contratos&entidade=${MATRIZ}`);
   expect(await overflow(page)).toBeLessThanOrEqual(0);
+  // Sem escolher o dado, o registro em conjunto continua à mão.
   await page.getByRole('button', { name: 'Ver todas' }).click();
-  await expect(page.getByRole('link', { name: 'Registrar 2 contratos' })).toHaveCount(0);
+  await expect(page.locator('.dq-card').getByRole('link', { name: 'Registrar 2 contratos' })).toBeVisible();
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+});
+
+test('uma operação só com a lacuna não oferece registro em conjunto', async ({ page }) => {
+  await setup(page, { values: { [GIRO]: { contract_id: null } } });
+  await page.goto(`/finance/data-quality.html?entidade=${MATRIZ}`);
+  await expect(page.locator('.dq-row').first()).toBeVisible();
+  await expect(page.locator('.dq-card').getByRole('link', { name: /contratos$/ })).toHaveCount(0);
+});
+
+test('quem sai da Qualidade para registrar leva o caminho de volta; quem veio de um cenário mantém o do cenário', async ({ page }) => {
+  const loose = { contract_id: null }, kept = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('arandu-volta') || 'null')?.back ?? null);
+  await setup(page, { values: { [GIRO]: loose, [LINHA]: loose } });
+  await page.route('**/finance/portfolio.html*', (route) => route.fulfill({ contentType: 'text/html', body: '<title>Carteira</title>' }));
+  await page.goto(`/finance/data-quality.html?entidade=${MATRIZ}`);
+  await page.locator('.dq-card').getByRole('link', { name: 'Registrar 2 contratos' }).click();
+  await expect(page).toHaveTitle('Carteira');
+  expect(await kept()).toBe('Voltar à Qualidade dos dados');
+  // De volta ao lugar, o caminho já não existe.
+  await page.goto(`/finance/data-quality.html?entidade=${MATRIZ}`);
+  await expect(page.locator('.dq-row').first()).toBeVisible();
+  await expect.poll(kept).toBeNull();
+  await expect(page.getByTestId('return-strip')).toHaveCount(0);
+  await page.evaluate((org) => sessionStorage.setItem('arandu-volta', JSON.stringify({ at: 'de Cenários', back: 'Voltar ao cenário', entity: 'Matriz', org, href: '/finance/economic-impact.html?cenario=liquidity' })), await page.evaluate(() => window.__aranduCtx.organization.id));
+  await page.reload();
+  await expect(page.getByTestId('return-strip')).toContainText('Você saiu de Cenários');
+  await page.locator('.dq-card').getByRole('link', { name: 'Registrar 2 contratos' }).click();
+  await expect(page).toHaveTitle('Carteira');
+  expect(await kept()).toBe('Voltar ao cenário');
 });
 
 test('principal gravado sem os milhares: a tela mostra os dois valores e a correção abre no campo', async ({ page }) => {

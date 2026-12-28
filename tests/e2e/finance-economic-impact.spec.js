@@ -1594,6 +1594,10 @@ test('liquidez sem nenhuma parcela calculável: diz quais operações faltam em 
   await expect(note.getByRole('listitem').filter({hasText:'cronograma ou condições de Linha sem parcelas'}).getByRole('link',{name:'Completar o registro'})).toBeVisible();
   await expect(note.getByRole('listitem').filter({hasText:'atualizar o saldo de Financiamento sintético: há parcelas vencidas depois do último saldo'}).getByRole('link',{name:'Atualizar saldos'})).toHaveAttribute('href',`/finance/portfolio.html?acao=atualizar-saldos&entidade=${ENT}`);
   await expect(out).not.toContainText('Nenhuma dívida em reais vence');
+  // Várias sem cronograma: um registro em conjunto, em vez de operação por operação.
+  active=[...active,{id:savedId(9),name:'Segunda linha',currency:'BRL'}];
+  await page.reload();
+  await expect(note.getByRole('listitem').filter({hasText:'cronograma ou condições de Linha sem parcelas, Segunda linha'}).getByRole('link',{name:'Registrar cronogramas'})).toHaveAttribute('href',`/finance/portfolio.html?acao=registrar-cronogramas&entidade=${ENT}`);
   // Só dívida em outra moeda: nada vence em reais mesmo, e a outra é dita.
   active=[{id:FAC,name:'Financiamento sintético',currency:'USD'}];
   await page.reload();

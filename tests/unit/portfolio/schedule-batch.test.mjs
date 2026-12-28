@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { operationsWithoutSchedule, sameSchedule, scheduleFromOperation } from '../../../lib/finance/schedule-batch.mjs';
+import { conditionsFromContract, operationsWithoutSchedule, sameSchedule, scheduleFromOperation } from '../../../lib/finance/schedule-batch.mjs';
 import { scheduleCheck } from '../../../lib/finance/schedule-fill.mjs';
 
 const TODAY = '2026-12-25';
@@ -22,6 +22,20 @@ test('SAC reparte o último saldo até o centavo, e o calendário aceita o resul
   assert.equal(items.reduce((sum, item) => sum + Math.round(item.principal_amount * 100), 0), 120000050);
   const check = scheduleCheck(items, { balance: { as_of: '2026-12-20', recorded_at: '2026-12-20T10:00:00Z', outstanding_amount: '1200000.50' }, today: TODAY });
   assert.deepEqual([check.reasons, check.left_cents, check.repeated], [[], 0, null]);
+});
+
+test('o contrato adianta o que ele declara: mensal, dia da parcela e amortização; o que ninguém declarou fica em branco', () => {
+  const contract = (over = {}) => ({ facility_id: 'a', contract_id: 'c1', contract_version: 2, monthly: true, amortization: 'sac', ...over });
+  const read = (over = {}, of = contract(), asOf = '2026-12-20') => conditionsFromContract(facility('a', { starts_on: '2026-03-15', maturity_on: '2028-03-15', ...over }), of, asOf);
+  assert.deepEqual(read(), { system: 'sac', every: '1', first: '2027-01-15', note: 'Do contrato, versão 2: amortização SAC; pagamento mensal, no dia 15. Confira.' });
+  assert.equal(read({}, contract(), '2026-12-10').first, '2026-12-15', 'parcela já vencida depois do saldo não é pulada: a conferência pede um saldo mais novo');
+  assert.equal(read({}, contract(), '2026-12-15').first, '2027-01-15');
+  assert.deepEqual([read({ starts_on: null }).first, read({ starts_on: '2026-03-10' }).first, read({ starts_on: '2026-01-31', maturity_on: '2028-01-31' }, contract(), '2027-01-31').first], ['', '', ''], 'sem o dia, quem diz é a pessoa');
+  assert.deepEqual(read({}, contract({ monthly: false, amortization: null })), { system: '', every: '', first: '', note: null });
+  assert.deepEqual(read({ amortization: 'bullet' }, contract({ amortization: 'bullet' })), { system: 'bullet', every: '', first: '', note: null }, 'pagamento único não tem próxima parcela');
+  assert.match(read({ amortization: 'bullet' }).note, /^A amortização do contrato \(SAC\) é diferente da que está na operação\.$/);
+  assert.equal(read({}, contract({ amortization: 'price' })).system, '', 'Price com índice variável não se escreve antes');
+  assert.deepEqual(conditionsFromContract(facility('a', { amortization: 'sac' }), null, '2026-12-20'), { system: 'sac', every: '', first: '', note: null });
 });
 
 test('nada é presumido: cada condição que falta tem o seu erro', () => {

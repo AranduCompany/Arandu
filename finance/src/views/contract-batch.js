@@ -79,7 +79,7 @@ export function openContractBatch(ctx, entities, { facilities }) {
     draw(); error.hidden = true;
     const keys = present(open()), group = (nodes) => el('div', { class: 'import-mapping' }, nodes);
     form.replaceChildren(
-      mutedText('Copie de cada contrato assinado. Número, moeda, valor e amortização vêm da operação registrada. O Arandu não presume nenhum destes termos.'),
+      mutedText('Copie de cada contrato assinado. Número, moeda e valor vêm da operação registrada. O Arandu não presume nenhum destes termos.'),
       ...(keys.length > 1 ? [...keys.flatMap((key) => [el('h3', { class: 'field-label', text: `Em todos os contratos em ${indexersText([key])}` }), group(SHARED_TERMS[key].map((term) => shared[term]))]), group([sharedNotice])]
         : [group([...SHARED_TERMS[keys[0]].map((term) => shared[term]), sharedNotice])]),
       mutedText('Se um contrato for diferente em algum destes pontos, desmarque-o e registre pela operação.'),

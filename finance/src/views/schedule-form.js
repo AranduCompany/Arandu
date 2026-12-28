@@ -3,6 +3,7 @@
 import { el, formatDate, plural, textSpan, todayIso } from '../core.js';
 import { button, errorState, field, loading, moneyControl, mutedText, rateControl, toast } from '../ui.js';
 import { FILL_PERIODS, FILL_SYSTEMS, fillSchedule, fillSystemsFor, installmentsUntil, scheduleCheck } from '../../../lib/finance/schedule-fill.mjs';
+import { conditionsFromContract } from '../../../lib/finance/schedule-batch.mjs';
 import { SCHEDULE_COVERAGE } from '../../../lib/finance/schedule-import-fields.mjs';
 import { amount } from './portfolio-shared.js';
 
@@ -41,14 +42,13 @@ export function openScheduleForm(ctx, facility, { drawerFor, onSheet, onSaved })
 
   /** Condições do contrato → parcelas à vista. Substitui o que estiver na lista, sem gravar. */
   function filler() {
-    const systems = fillSystemsFor(facility.indexer);
-    const known = systems.includes(facility.amortization) ? facility.amortization : '';
+    const systems = fillSystemsFor(facility.indexer), known = conditionsFromContract(facility, current.contract, current.balance?.as_of);
     const c = {
       system: select('fill_system', [['', 'Escolha, como está no contrato'], ...systems.map((key) => [key, FILL_SYSTEMS[key]])]),
-      total: moneyControl({ name: 'fill_total', value: current.balance?.outstanding_amount }), first: el('input', { name: 'fill_first', type: 'date' }),
+      total: moneyControl({ name: 'fill_total', value: current.balance?.outstanding_amount }), first: el('input', { name: 'fill_first', type: 'date', value: known.first }),
       every: select('fill_every', FILL_PERIODS), count: input('fill_count', { min: '1', step: '1' }), rate: rateControl({ name: 'fill_rate' })
     };
-    c.system.value = known;
+    c.system.value = known.system;
     const first = field({ label: 'Primeira parcela', control: c.first }), every = field({ label: 'Periodicidade', control: c.every }), count = field({ label: 'Número de parcelas', control: c.count });
     const rate = field({ label: 'Taxa mensal (%)', control: c.rate, hint: 'A do contrato. Só divide a prestação entre principal e juros; não é gravada.' });
     const problem = el('p', { class: 'field-error', role: 'alert', hidden: true });
@@ -59,7 +59,9 @@ export function openScheduleForm(ctx, facility, { drawerFor, onSheet, onSaved })
       rate.hidden = system !== 'price'; every.hidden = system === 'price' || system === 'bullet'; count.hidden = system === 'bullet';
       if (system === 'price') c.every.value = '1';
       first.querySelector('label').textContent = system === 'bullet' ? 'Vencimento' : 'Primeira parcela';
-      if (system === 'bullet' && !c.first.value) c.first.value = facility.maturity_on ?? '';
+      // A data sugerida muda com o sistema: no pagamento único é o vencimento, nos outros a próxima parcela. A que a pessoa digitou fica.
+      if (system === 'bullet' && (!c.first.value || c.first.value === known.first)) c.first.value = facility.maturity_on ?? '';
+      else if (system !== 'bullet' && known.first && c.first.value === facility.maturity_on) c.first.value = known.first;
       suggest();
     };
     c.count.addEventListener('input', () => { counted = c.count.value !== ''; });
@@ -74,6 +76,7 @@ export function openScheduleForm(ctx, facility, { drawerFor, onSheet, onSaved })
       status.scrollIntoView({ block: 'nearest' });
     } });
     return el('details', { class: 'eco-details schedule-fill', ...(current.items.length ? {} : { open: '' }) }, [el('summary', { text: 'Preencher pelas condições do contrato' }), el('div', { class: 'stack' }, [
+      ...(known.note ? [mutedText(known.note)] : []),
       el('div', { class: 'form-grid' }, [field({ label: 'Como o principal é pago', control: c.system, className: 'span-2',
         hint: systems.includes('price') ? null : 'Com taxa variável, o principal da prestação fixa (Price) muda com o índice. Nesse caso, use a planilha da instituição.' }),
       field({ label: `Principal a distribuir (${facility.currency})`, control: c.total, hint: current.balance?.outstanding_amount != null ? `Último saldo, de ${formatDate(current.balance.as_of)}.` : null }), first, every, count, rate]),

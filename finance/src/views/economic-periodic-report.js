@@ -77,10 +77,11 @@ function keepMoney(node) {
 
 /** O documento. Recebe só o que foi escolhido; quem chama guarda o relatório inteiro. */
 function paper(ctx, report, { sections, note }) {
-  const view = reportView(report, sections);
+  const view = reportView(report, sections), organization = ctx.organization.legal_name ?? ctx.organization.name ?? '';
   return keepMoney(el('article', { class: 'rep-paper', 'data-testid': 'periodic-report', 'aria-label': `Relatório executivo, ${report.scope_label}` }, [
     el('header', { class: 'rep-cover' }, [
-      el('p', { class: 'rep-org', text: ctx.organization.legal_name ?? ctx.organization.name ?? '' }),
+      // Organização de uma empresa só: o nome dela já é o título.
+      organization && organization !== report.scope_label ? el('p', { class: 'rep-org', text: organization }) : null,
       el('h2', { text: report.scope_label }),
       el('p', { class: 'rep-period', text: report.period_label }),
       soft(`Gerado em ${report.generated_at}`)
