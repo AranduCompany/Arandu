@@ -14,7 +14,7 @@ const linked = { id: RFQ, organization_id: ORG, legal_entity_id: ENTITY, title: 
 const contract = { id: CONTRACT, provider_id: BANK, provider_name: 'Banco Atual', product: 'credit', title: 'CCB capital de giro', status: 'active', legal_entity_id: ENTITY, starts_on: '2024-03-01', ends_on: '2027-03-01', current_version: 1 };
 const facility = { id: FACILITY, provider_id: BANK, provider_name: 'Banco Atual', contract_id: CONTRACT, legal_entity_id: ENTITY, name: 'Capital de giro 2024', kind: 'term_loan', currency: 'BRL', indexer: 'cdi', spread_pct_year: 2.9, maturity_on: '2027-03-01', status: 'active', source: 'contract', verified_at: '2026-12-01T00:00:00Z', schedule_version: 1 };
 
-async function setup(page, { contracts = [contract], facilities = [facility], processes = [], created = {}, rfqs = [], origin = true, portfolioStatus = 200, decisions = [], balances = [], schedules = [] } = {}) {
+async function setup(page, { contracts = [contract], facilities = [facility], processes = [], created = {}, rfqs = [], origin = true, portfolioStatus = 200, decisions = [], balances = [], schedules = [], profile = [] } = {}) {
   await page.clock.setFixedTime(new Date('2026-12-24T15:00:00Z'));
   const calls = [];
   await page.route('**/api/finance/**', async (route) => {
@@ -24,12 +24,15 @@ async function setup(page, { contracts = [contract], facilities = [facility], pr
     const json = (value, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ ok: status < 400, ...value }) });
     if (path === 'organizations') return json({ rows: [{ id: ORG, kind: 'BUYER', legal_name: 'Grupo Teste' }] });
     if (path === 'members') return json({ rows: [{ user_id: 'u1', role: 'admin', display_name: 'Ana Tesouraria' }], viewer_id: 'u1' });
-    if (path === 'entities') return json({ rows: [{ id: ENTITY, legal_name: 'Alimentos Teste Ltda', status: 'active' }, { id: OTHER, legal_name: 'Logística Teste Ltda', status: 'active' }], scope: 'group', can_admin: true, base_currency: 'BRL' });
-    if (path === 'overview') return json({ organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo Teste' }, providers: [{ id: BANK, name: 'Banco Atual', status: 'active' }, { id: NEW_BANK, name: 'Banco Novo', status: 'active' }], contracts, rfqs, tasks: [], profile: [] });
+    if (path === 'entities') return json({ rows: [{ id: ENTITY, legal_name: 'Alimentos Teste Ltda', kind: 'legal_entity', status: 'active' }, { id: OTHER, legal_name: 'Logística Teste Ltda', kind: 'legal_entity', status: 'active' }], scope: 'group', can_admin: true, base_currency: 'BRL' });
+    if (path === 'overview') return json({ organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo Teste' }, providers: [{ id: BANK, name: 'Banco Atual', status: 'active' }, { id: NEW_BANK, name: 'Banco Novo', status: 'active' }], contracts, rfqs, tasks: [], profile });
     if (path === 'portfolio') return portfolioStatus === 200 ? json({ facilities, guarantees: [], balances: [{ facility_id: FACILITY, as_of: '2026-12-15', outstanding_amount: 6150000 }, ...balances],
       debt_schedule: { items: [{ facility_id: FACILITY, status: 'available', cashflows: [{ due_on: '2027-01-15', principal: 350000 }, { due_on: '2027-02-15', principal: 350000 }] }, ...schedules] },
       views: { currencies: [], guarantees: [], refinancing_windows: [], review_due: [], definitions: {} } }) : json({ error: 'falha' }, portfolioStatus);
-    if (path === 'rfq-editor') return json({ draft: null, revision: 1 });
+    // Como o servidor: o rascunho guarda só produto, título, prazo e condições.
+    if (path === 'rfq-editor' && request.method() === 'PATCH') { calls.draft = { revision: (calls.draft?.revision ?? 0) + 1, updated_at: '2026-12-24T15:00:00Z', payload: { product: body.product, title: body.title, response_deadline: body.response_deadline, demand: body.demand } }; return json({ revision: calls.draft.revision, updated_at: calls.draft.updated_at }); }
+    if (path === 'rfq-editor' && request.method() === 'DELETE') { calls.draft = null; return json({}); }
+    if (path === 'rfq-editor') return json({ draft: calls.draft ?? null, revision: calls.draft?.revision ?? 0 });
     if (path === 'contract-negotiations') return json({ contract, processes });
     if (path === 'rfqs' && request.method() === 'POST') return json({ id: RFQ, replayed: false, in_progress: false, warnings: [], ...created }, 201);
     if (path === 'events') return json({ rows: origin ? [{ id: uid(90), event_type: 'rfq_created_from_contract', metadata: { contract_id: CONTRACT } }] : [] });
@@ -62,6 +65,67 @@ test('refinanciar uma operação com contrato: a solicitação nasce ligada a el
   await expect(page).toHaveURL(new RegExp(`rfq\\.html\\?id=${RFQ}`));
   const sent = calls.find((call) => call.path === 'rfqs' && call.method === 'POST').body;
   expect(sent).toMatchObject({ product: 'credit', origin_facility_id: FACILITY, legal_entity_id: ENTITY, demand: { amount: '6150000', purpose: 'refinanciamento' } });
+});
+
+// Perfil do grupo com o que só vale para ele, e uma empresa que não tem nada próprio.
+const groupProfile = [['receita_anual', '182000000'], ['tempo_operacao_anos', '23'], ['garantias_disponiveis', 'Recebíveis do grupo']].map(([field_key, field_value]) => ({ field_key, field_value, legal_entity_id: null, source: 'declarado_pela_empresa', updated_at: '2026-12-01T12:00:00Z' }));
+
+test('refinanciamento de uma empresa: o perfil do grupo não vira o dela, e a tela diz que a instituição não vê quem toma o crédito', async ({ page }) => {
+  const calls = await setup(page, { profile: groupProfile });
+  await page.goto(`/finance/new-rfq.html?refinance=${FACILITY}`);
+  const note = page.getByTestId('borrower-note'), field = (name) => page.locator(`#rfq-form [name=${name}]`);
+  await expect(note).toContainText('As instituições leem Grupo Teste como solicitante. Alimentos Teste Ltda, a empresa desta solicitação, não é citada para elas.');
+  for (const name of ['annual_revenue', 'operating_years', 'collateral']) await expect(field(name)).toHaveValue('');
+  await expect(field('amount')).toHaveValue('6150000');
+  await noOverflow(page);
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await expect(page.getByTestId('group-only')).toContainText('O perfil de Alimentos Teste Ltda não tem: Faturamento anual (R$), Tempo de operação (anos), Garantias disponíveis. O grupo tem, mas esses dados não passam de uma empresa para outra');
+  await expect(page.getByRole('link', { name: 'Abrir o perfil desta empresa' })).toHaveAttribute('href', `/finance/passport.html?legal_entity_id=${ENTITY}`);
+  await page.getByRole('button', { name: 'Voltar' }).click();
+  await fill(page);
+  // A revisão repete o aviso, mostra a empresa e conta os obrigatórios como o resumo ao lado.
+  await expect(page.getByTestId('borrower-review')).toContainText('Se ela precisa ser identificada, cite-a no contexto.');
+  await expect(page.locator('#rfq-review')).toContainText('Alimentos Teste Ltda');
+  await expect(page.locator('#rfq-readiness')).toContainText('Obrigatórios preenchidos: 4 de 4.');
+  const block = await page.locator('#rfq-readiness').boundingBox(), text = await page.locator('#rfq-readiness ul').boundingBox();
+  expect(text.width).toBeGreaterThan(block.width * 0.7);
+  await page.getByRole('button', { name: 'Editar Produto' }).click();
+  await page.getByRole('button', { name: 'Citar no contexto' }).click();
+  await expect(note).toBeHidden();
+  await expect(field('description')).toHaveValue(/Empresa que contrata: Alimentos Teste Ltda\.$/);
+  await fill(page);
+  await expect(page.getByTestId('borrower-review')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Criar solicitação' }).click();
+  await expect.poll(() => calls.find((call) => call.path === 'rfqs' && call.method === 'POST')?.body.description).toMatch(/Empresa que contrata: Alimentos Teste Ltda\.$/);
+  expect(calls.find((call) => call.path === 'rfqs' && call.method === 'POST').body.demand.annual_revenue).toBeUndefined();
+});
+
+test('rascunho retomado: contexto, empresa e operação voltam na mesma aba; fora dela, a tela diz o que não voltou', async ({ page, context }) => {
+  const calls = await setup(page, { profile: groupProfile });
+  await page.goto(`/finance/new-rfq.html?refinance=${FACILITY}`);
+  await page.locator('#rfq-form [name=description]').fill('Carência até junho ajuda o giro.');
+  await expect.poll(() => calls.draft?.revision).toBe(1);
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('arandu-solicitacao'))).toContain('"revision":1');
+  await page.reload();
+  await expect(page.getByText('Recuperamos o rascunho que você deixou')).toBeVisible();
+  await expect(page.locator('#rfq-form [name=description]')).toHaveValue('Carência até junho ajuda o giro.');
+  await expect(page.getByText('quando a aba é fechada')).toHaveCount(0);
+
+  // Pelo menu, sem a operação: o rascunho volta e diz de onde veio.
+  await page.goto('/finance/new-rfq.html');
+  await expect(page.locator('select[name=legal_entity_id]')).toHaveValue(ENTITY);
+  await expect(page.locator('#rfq-form [name=description]')).toHaveValue('Carência até junho ajuda o giro.');
+  await expect(page.getByRole('link', { name: 'Retomar pela operação' })).toHaveAttribute('href', `/finance/new-rfq.html?refinance=${FACILITY}`);
+
+  // Em outra aba só existe o que o servidor guardou.
+  const other = await context.newPage(), again = await setup(other, { profile: groupProfile });
+  again.draft = calls.draft;
+  await other.goto('/finance/new-rfq.html');
+  await expect(other.getByText('Ele não guarda o contexto nem a empresa quando a aba é fechada: confira na primeira etapa.')).toBeVisible();
+  await expect(other.locator('#rfq-form [name=description]')).toHaveValue('');
+  await other.goto(`/finance/new-rfq.html?refinance=${FACILITY}`);
+  await expect(other.getByText('Há um rascunho salvo, “Refinanciamento — empréstimo a prazo”')).toContainText('O que você preencher aqui fica no lugar dele.');
+  await expect(other.locator('#rfq-form [name=amount]')).toHaveValue('6150000');
 });
 
 test('contrato já em renegociação: a tela leva à solicitação em curso e, se outra pessoa abriu no meio, nada é sobrescrito', async ({ page }) => {

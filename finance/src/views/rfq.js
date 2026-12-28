@@ -7,6 +7,7 @@ import { PRODUCTS, missingDemand, missingDemandText } from '../../../lib/finance
 import { el, icon, fieldValue, formatDate, relativeDays, daysUntil, plural, productLabel, RFQ_STATUS, PROPOSAL_STATUS, PROVIDER_KINDS, todayIso, timeAgo, textSpan, textStrong } from '../core.js';
 import { card, pill, tag, button, linkButton, emptyState, errorState, loading, tabs, definitionList, toast, confirmDialog, drawer, field, catalogControl, formValues, moneyBlocked, person, menu, progress, onSubmit, mutedText, toastError, optionNodes } from '../ui.js';
 import { loadEntities } from './entities.js';
+import { hiddenBorrower, hiddenBorrowerText } from '../../../lib/finance/borrower-name.mjs';
 import { rfqEntityControl } from './entity-forms.js';
 import { revisionTimeline, collaboration, activityLog } from './shared/collaboration.js';
 import { askDone, askedText, askHref } from './shared/ask-institutions.js';
@@ -187,7 +188,7 @@ export async function rfqDetail(ctx) {
   if (governanceGap) root.append(governanceGapNotice(ctx, governanceGap));
 
   const tabset = tabs([
-    { id: 'visao-geral', label: 'Visão geral', render: async () => overviewTab(ctx, rfq, { manage, pending, approvals, decision, contract, policy, governanceGap, boards: await boardModule }) },
+    { id: 'visao-geral', label: 'Visão geral', render: async () => overviewTab(ctx, rfq, { manage, pending, approvals, decision, contract, policy, governanceGap, boards: await boardModule, entity: entities.byId.get(rfq.legal_entity_id) ?? null }) },
     { id: 'propostas', label: 'Propostas', count: proposals.length+(rfq.external_proposal_count||0), render: () => proposalsTab(ctx, rfq) },
     { id: 'comparacao', label: 'Comparação', render: () => import('./rfq/comparison-tab.js').then((m) => boardModule?.then((boards) => m.comparisonTab(ctx, rfq, decision, { approvals, contract, boards })) ?? m.comparisonTab(ctx, rfq, decision, { approvals, contract })) },
     // Mesa de negociação de crédito (ARA-38): rodadas, comparação econômica e contrapropostas.
@@ -236,13 +237,15 @@ function governanceGapNotice(ctx, gaps) {
 const governanceGapTab = () => emptyState({ title: 'Indisponível até recarregar', text: 'O aviso no topo da página diz o que não carregou. Nada foi alterado.', iconName: 'alert', compact: true });
 
 // ------------------------------------------------------------ visão geral
-function overviewTab(ctx, rfq, { manage, pending, approvals, decision, contract, policy, governanceGap, boards = null }) {
+function overviewTab(ctx, rfq, { manage, pending, approvals, decision, contract, policy, governanceGap, boards = null, entity = null }) {
   const grid = el('div', { class: 'split' });
   const spec = PRODUCTS[rfq.product];
+  const editable = manage && ['draft', 'open', 'collecting'].includes(rfq.status), hidden = editable ? hiddenBorrower({ organization: ctx.organization, entity, title: rfq.title, description: rfq.description }) : null;
   const demand = card({ title: 'Demanda', subtitle: 'O que a empresa pediu, como as instituições convidadas veem.', id: 'demanda', body: [
     rfq.description ? el('p', { class: 'prose', text: rfq.description }) : null,
+    hidden ? el('p', { class: 'callout callout-info compact', 'data-testid': 'borrower-note' }, [icon('info', { size: 14 }), textSpan(`${hiddenBorrowerText(hidden)} Para identificá-la, cite o nome no contexto.`)]) : null,
     definitionList(spec.demandFields, rfq.demand)
-  ], actions: manage && ['draft', 'open', 'collecting'].includes(rfq.status) ? [button('Editar demanda', { size: 'sm', iconName: 'edit', onClick: () => editDrawer(ctx, rfq) })] : null });
+  ], actions: editable ? [button('Editar demanda', { size: 'sm', iconName: 'edit', onClick: () => editDrawer(ctx, rfq) })] : null });
   // Prontidão do rascunho conferida no servidor (somente com servidor real).
   const readinessSlot = rfq.status === 'draft' && !(__ARANDU_DEMO__ && ctx.mode === 'demo') ? el('div') : null;
   if (readinessSlot) import('./rfq/demand-readiness.js').then((m) => {
