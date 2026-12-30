@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildResolutionQueue, RESOLUTION_GROUPS } from '../../../lib/finance/resolution-queue.mjs';
+import { windowPrincipal } from '../../../lib/finance/central-brief.mjs';
+import { LADDER_REASON } from '../../../lib/finance/maturity-only.mjs';
 import { eventDisposition } from '../../../lib/finance/economic-event-disposition.mjs';
 
 // Fila de resolução (ARA-51): organiza leituras que já existem. Dados sintéticos.
@@ -107,6 +109,21 @@ test('principal a vencer: junta o mês de maior compromisso, as parcelas e a inv
   assert.equal(fact.investigation.id, id(31));
   assert.equal(other.investigation.id, id(32));
   assert.deepEqual(q.context.map((f) => f.kind), ['observed_cost']);
+});
+
+test('principal a vencer na fila é a mesma conta de 90 dias do topo da Central, com o que ficou fora dela', () => {
+  const facts = [{ id: 'maturity:BRL', kind: 'maturity', title: 'Principal a vencer em 3 meses (BRL)', value: 'R$ 1.779.117,63', basis: 'declared', detail: 'Cobertura parcial: 1 de 3 operações. Só principal, sem juros.' }];
+  const bucket = (key, amount, entries) => ({ key, amount, entries, entries_total: entries.length });
+  const block = { currency: 'BRL', ladder: { unallocated: [{ facility_id: id(13), operation: 'Sem data', amount: '9.00', reason: LADDER_REASON.maturity_missing }],
+    buckets: [bucket('d30', '50.25', [{ facility_id: F1, operation: 'Giro CDI', due_on: '2027-01-15', amount: '50.25', basis: 'schedule' }]), bucket('d90', '100.50', [{ facility_id: F2, operation: 'Ponte', due_on: '2027-02-15', amount: '100.50', basis: 'final_maturity' }]), bucket('d180', '700.00', [])] } };
+  const read = (own) => build({ briefing: briefing({ facts }), structure: structure({ by_currency: [own] }) }).items.find((i) => i.kind === 'fact');
+  const fact = read(block);
+  assert.deepEqual([fact.title, fact.value.replace(/\u00a0/g, ' ')], ['Principal a vencer em 90 dias (BRL)', 'R$ 150,75']);
+  assert.equal(windowPrincipal(block), '150.75', 'o topo soma as mesmas duas faixas');
+  assert.match(fact.what, /^Só principal, sem juros\. 1 operação sem cronograma entra com o saldo inteiro no vencimento final\. Fora da conta: 1 operação sem data\./);
+  assert.doesNotMatch(fact.what, /Cobertura parcial/, 'a cobertura era da outra conta');
+  // Sem a escada não há segunda conta: vale o que o resumo calculou, com o prazo dele.
+  assert.deepEqual([read({ currency: 'BRL', ladder: null }).title, read({ currency: 'BRL', ladder: null }).value], [facts[0].title, facts[0].value]);
 });
 
 test('dados que faltam: uma linha por operação; cronograma sem saldo é consequência; contagem sem lista não some', () => {

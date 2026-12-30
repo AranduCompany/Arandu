@@ -2,14 +2,13 @@
 // chegam prontas do servidor (economic-twin/changes); aqui se escolhe o momento anterior e se leva a pessoa até cada registro.
 import { parseRecordRef, recordAttrs } from '../../../lib/finance/record-links.mjs';
 import { investigationHref, missionHref } from '../../../lib/finance/mission-state.mjs';
-import { changesHeadline, CHANGE_KIND, COMPOSITION_NOTE, compositionGap, compositionRows, compositionStill, covenantLines, startsEmpty, coverageChanges, debtGap, debtParts, debtSide, INSTALLMENT_NOTE, installmentLines, installmentNotes, installmentRows, operationLines, signedAmount, unreadText } from '../../../lib/finance/twin-changes-copy.mjs';
+import { changesHeadline, CHANGE_KIND, COMPOSITION_NOTE, compositionGap, compositionRows, compositionStill, covenantLines, startsEmpty, coverageChanges, debtGap, debtParts, debtSide, INSTALLMENT_NOTE, installmentLines, installmentNotes, lastMonthEnd, installmentRows, operationLines, signedAmount, unreadText } from '../../../lib/finance/twin-changes-copy.mjs';
 import { el, formatDate, formatDateTime, plural, textSpan } from '../core.js';
 import { table } from './economic-structure.js';
 import { card, emptyState, errorState, field, linkButton, loading, mutedText, tag } from '../ui.js';
 
 const DAY = 86400000;
 const shift = (day, days) => new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
-const lastMonthEnd = (day) => shift(`${day.slice(0, 7)}-01`, -1);
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function debtCard(comparison) {

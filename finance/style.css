@@ -1694,6 +1694,7 @@ textarea.mono{width:100%;max-width:100%;min-width:0}
 .catalog-item>*{min-width:0}
 .catalog-title{margin:0;font-size:var(--fs-md)}
 .tag-row{display:flex;flex-wrap:wrap;gap:var(--s2)}
+.guided-source .icon{display:inline-block;vertical-align:-2px}
 .guided-questions{display:flex;flex-wrap:wrap;gap:var(--s2)}
 .guided-questions .btn{max-width:100%;height:auto;padding-block:6px;white-space:normal;text-align:left}
 .guided-questions [aria-pressed="true"]{border-color:var(--accent);color:var(--text)}
