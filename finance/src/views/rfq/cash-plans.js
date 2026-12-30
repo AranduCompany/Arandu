@@ -76,7 +76,8 @@ export async function cashPlansPanel(ctx, rfq, proposals) {
 /** Efeito no caixa da proposta em aprovação, dentro do próprio pedido. */
 export function approvalCashEffect(ctx, rfq, proposal) {
   const href = ctx.href(`/finance/economic-impact.html?${new URLSearchParams({ ...(rfq.legal_entity_id ? { entidade: rfq.legal_entity_id } : {}), propostas: proposal.id })}`);
-  return plansBody(ctx, rfq, rfq.proposals || [], { focus: proposal.id, empty: () => el('div', { class: 'cash-effect-empty' }, [
+  const listed = rfq.proposals || [];
+  return plansBody(ctx, rfq, listed.some((row) => row.id === proposal.id) ? listed : [...listed, proposal], { focus: proposal.id, empty: () => el('div', { class: 'cash-effect-empty' }, [
     mutedText('Ninguém guardou um plano de caixa com esta proposta. A decisão não depende dele, mas o efeito no caixa ainda não foi estudado.'),
     linkButton('Ver no plano de caixa', href, { variant: 'secondary', size: 'sm', iconName: 'calendar' })]) });
 }

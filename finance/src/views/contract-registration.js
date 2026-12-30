@@ -1,4 +1,5 @@
 /* global __ARANDU_DEMO__ */
+import {proposalRateText} from '../../../lib/finance/proposal-rate.mjs';
 import {el, percent, todayIso} from '../core.js';
 import {button, field, onSubmit, toast, loading, errorState, linkButton} from '../ui.js';
 
@@ -29,7 +30,7 @@ export function contractForm(ctx, rfq, decision, chosen) {
   const notice = el('input', { name: 'renewal_notice_days', type: 'number', min: '0', max: '3650', step: '1', inputmode: 'numeric', placeholder: 'Ex.: 60' });
   const cost = el('textarea', { name: 'cost_summary', rows: '2', maxlength: '1000' });
   cost.value = chosen ? (rfq.product === 'credit'
-    ? `${percent(chosen.terms?.interest_rate_month)} a.m.${chosen.terms?.cet_year ? ` · CET ${percent(chosen.terms.cet_year)} a.a.` : ''} · ${chosen.terms?.term_months || '—'} meses`
+    ? [proposalRateText(chosen.terms) ?? 'Taxa não informada na proposta', chosen.terms?.cet_year ? `CET ${percent(chosen.terms.cet_year)} a.a.` : null, chosen.terms?.term_months ? `${chosen.terms.term_months} meses` : null].filter(Boolean).join(' · ')
     : `MDR débito ${percent(chosen.terms?.mdr_debit)} · crédito ${percent(chosen.terms?.mdr_credit_cash)} · PIX ${percent(chosen.terms?.pix_fee)}`) : '';
   const conditions = el('textarea', { name: 'main_conditions', rows: '2', maxlength: '4000' });
   const reference = el('input', { name: 'document_reference', type: 'url', placeholder: 'https://…' });

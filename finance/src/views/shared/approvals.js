@@ -28,8 +28,8 @@ export function approvalSteps(request, members) {
 const REASON_LABELS = { insufficient_competition: 'Competição insuficiente', terms_outside_policy: 'Condições fora da política', missing_documentation: 'Documentação faltando',
   pricing_review: 'Revisar preço', risk_review: 'Revisar risco', compliance_review: 'Revisar compliance', budget: 'Orçamento', other: 'Outro' };
 
-/** `notice` monta o aviso repetido na confirmação (validade vencida, por exemplo); pode devolver nulo. */
-export function approvalActions(ctx, request, { onDone, notice = null }) {
+/** `offer` diz o que está sendo aprovado e `notice` monta o aviso repetido na confirmação (validade vencida, por exemplo); os dois podem devolver nulo. */
+export function approvalActions(ctx, request, { onDone, offer = null, notice = null }) {
   const actions = el('div', { class: 'approval-actions' });
   // Pedido com policy: motivo estruturado (opcional) ao devolver ou rejeitar.
   const reason = request.policy_snapshot ? el('select', { 'aria-label': 'Motivo ao devolver ou rejeitar (opcional)', class: 'reason-select' },
@@ -47,7 +47,7 @@ export function approvalActions(ctx, request, { onDone, notice = null }) {
       // Tarefa ainda aberta nesta solicitação aparece antes do voto, venha ele da lista, do contexto ou da aba.
       const pendingWork = el('div', { class: 'stack-sm', 'aria-live': 'polite', 'data-testid': 'open-tasks-note' });
       import('./request-tasks.js').then((m) => m.fillOpenTasksNote(ctx, request.rfq_id, pendingWork)).catch(() => pendingWork.replaceChildren('Não foi possível conferir as tarefas abertas desta solicitação agora.'));
-      const ok = await confirmDialog({ title: 'Aprovar esta proposta?', description: 'Sua aprovação fica registrada com data e hora. Se houver próximo aprovador, ele será avisado.', body: el('div', { class: 'stack-sm' }, [notice?.(), pendingWork].filter(Boolean)), confirmLabel: 'Aprovar' });
+      const ok = await confirmDialog({ title: 'Aprovar esta proposta?', description: 'Sua aprovação fica registrada com data e hora. Se houver próximo aprovador, ele será avisado.', body: el('div', { class: 'stack-sm' }, [offer?.(), notice?.(), pendingWork].filter(Boolean)), confirmLabel: 'Aprovar' });
       if (!ok) return;
     }
     for (const node of actions.querySelectorAll('button')) node.disabled = true;

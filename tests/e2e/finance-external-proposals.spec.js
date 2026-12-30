@@ -13,7 +13,7 @@ const record = (over = {}) => ({ id: X1, organization_id: ORG, rfq_id: RFQ, prov
   rfq_revision: 1, rfq_revision_matches: true, recorded_by: 'u1', recorded_at: '2026-10-20T12:00:00Z', document_id: null, document_version: null, document_state: 'not_presented', document_available: false,
   origin: 'buyer_recorded_external', decision_allowed: false, ...over });
 
-async function setup(page, { role = 'admin', list = 'ok', rows = [record()], conflict = false, flow = false, uncertain = false, signed = false, status = rfq.status } = {}) {
+async function setup(page, { role = 'admin', list = 'ok', rows = [record()], conflict = false, flow = false, uncertain = false, signed = false, status = rfq.status, request = {}, approvals = [] } = {}) {
   const calls = [];
   let decided=signed,linked=false,imported=null;
   const signedId='00000000-0000-4000-8000-000000000903';
@@ -31,7 +31,7 @@ async function setup(page, { role = 'admin', list = 'ok', rows = [record()], con
     if(flow && path==='external-proposals/contracts') return json({ok:true,rows:[{id:contractId,title:'Contrato registrado DEMO',current_version:1,starts_on:'2026-01-01',ends_on:'2028-01-01',currency:'BRL'}],page:{has_more:false}});
     if(flow && path==='external-proposals/contract') {linked=true;return json({ok:true,id:contractId,replayed:false},201);}
     if (path === 'organizations') return json({ ok: true, rows: [{ id: ORG, kind: 'BUYER', legal_name: 'Grupo teste' }] });
-    if (path === 'overview') return json({ ok: true, organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo teste' }, providers: [{ id: P1, name: 'Banco Exemplo', status: 'active' }], contracts: [], rfqs: [{ ...rfq, status }], tasks: [] });
+    if (path === 'overview') return json({ ok: true, organization: { id: ORG, kind: 'BUYER', legal_name: 'Grupo teste' }, providers: [{ id: P1, name: 'Banco Exemplo', status: 'active' }], contracts: [], rfqs: [{ ...rfq, status, ...request }], tasks: [] });
     if (path === 'members') return json({ ok: true, rows: [{ user_id: 'u1', role, display_name: 'Ana Tesouraria' }], viewer_id: 'u1' });
     if (path === 'entities') return json({ ok: true, rows: [], scope: 'group', can_admin: role === 'admin' });
     if (path === 'external-proposals' && req.method() === 'GET') {
@@ -48,6 +48,8 @@ async function setup(page, { role = 'admin', list = 'ok', rows = [record()], con
     if (path === 'private-documents') return json({ ok: true, rows: [] });
     if (path === 'comparison') return json({ ok: true, comparison: buildComparison('credit', rows.filter((row) => row.state === 'reviewed').map(externalComparisonProposal), rfq.demand, { revision: 1 }) });
     if (path === 'approval-policy') return json({ ok: true, required_for_decision: false });
+    if (path === 'approvals') return json({ ok: true, rows: approvals });
+    if (path === 'rfqs') return json({ ok: true, rows: [{ ...rfq, status, ...request }], next_states: {}, page: { limit: 25, has_more: false, next_cursor: null }, consistency: 'live_reads_not_transaction_snapshot' });
     return json({ ok: true, rows: [] });
   });
   return calls;
@@ -107,6 +109,8 @@ test('decisão externa: o contrato assinado é registrado sem sair da decisão e
   await expect(sheet.getByText(/prazo de 24 meses, que nesse início/)).toBeHidden();
   await sheet.getByLabel(/^Aviso prévio/).fill('60');
   await sheet.getByRole('button',{name:'Revisar registro'}).click();
+  // Antes de gravar, cada termo aparece com o valor, para conferir com o documento assinado.
+  await expect(sheet.getByTestId('import-terms')).toContainText('400.000');await expect(sheet.getByTestId('import-terms')).toContainText('1,55%');
   await sheet.getByRole('button',{name:'Confirmar registro'}).click();
   await expect(page.getByRole('combobox',{name:/Contrato registrado/})).toHaveValue('00000000-0000-4000-8000-000000000903');
   expect(calls.find(c=>c.path==='contract-import').body).toMatchObject({product:'credit',provider_id:P1,starts_on:'2027-01-31',ends_on:'2029-01-30',renewal_notice_days:60,terms:{principal_amount:400000,rate_pct_month:1.55}});
@@ -125,6 +129,97 @@ test('sem convite e com proposta externa conferida, o próximo passo é comparar
   await expect(next).toContainText('Compare a proposta registrada');
   await expect(next).not.toContainText('Você será avisado quando uma proposta chegar');
   await expect(next.getByRole('link',{name:'Ver comparação'})).toHaveAttribute('href','#comparacao');
+});
+
+// Convite em aberto e proposta recebida por e-mail: a espera acaba onde a proposta já existe, em toda tela que diz de quem é a vez.
+const P2 = '00000000-0000-4000-8000-000000000705', soon = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10), past = new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10);
+const reviewed = record({ state: 'reviewed', decision_allowed: true, currency: 'BRL', reviewed_by: 'u1' });
+const counted = { id: X1, rfq_id: RFQ, provider_id: P1, terms: {} };
+const invited = (provider_id, provider_name) => ({ id: `i-${provider_id}`, provider_id, provider_name, status: 'accepted', expires_at: null });
+
+test('instituição convidada com proposta por e-mail conferida: página, convites e comparação deixam de esperar por ela', async ({ page }) => {
+  await setup(page, { status: 'open', rows: [reviewed], request: { response_deadline: soon, invites: [invited(P1, 'Banco Exemplo')], recorded_proposals: [counted] } });
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  const next = page.getByRole('region', { name: 'Próximo passo' });
+  await expect(next).toContainText('Compare a proposta registrada');
+  await expect(next).toContainText('Ela chegou fora do portal e já pode ir para aprovação ou decisão.');
+  await expect(next).not.toContainText('Aguardando');
+  const invites = page.locator('#convites');
+  await expect(invites).toContainText('1 convidado · 0 responderam · 1 com proposta registrada pela empresa');
+  await expect(invites.locator('.invite-row')).toContainText('Recebida fora do portal, registrada e conferida pela empresa');
+  await expect(invites.locator('.invite-row')).not.toContainText('Preparando');
+  await page.goto(`/finance/rfq.html?id=${RFQ}#comparacao`);
+  await expect(page.locator('#comparison-partial')).toContainText('1 de 1 instituição com proposta, 1 recebida fora do portal.');
+  await page.goto(`/finance/rfq.html?id=${RFQ}#propostas`);
+  await expect(page.getByText('As propostas que chegaram por outro canal estão logo abaixo.')).toBeVisible();
+  await expect(page.getByText('Ainda sem resposta')).toHaveCount(0);
+});
+
+test('transcrita e ainda não conferida: página, convite, lista e Painel pedem a conferência, não a espera', async ({ page }) => {
+  await setup(page, { status: 'open', rows: [record()], request: { response_deadline: soon, invites: [invited(P1, 'Banco Exemplo')], recorded_proposals: [], unconfirmed_proposals: [counted] } });
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  const next = page.getByRole('region', { name: 'Próximo passo' });
+  await expect(next).toContainText('Conferir a proposta transcrita');
+  await expect(next).toContainText('Ela só entra na comparação e na decisão depois de conferida com o material recebido');
+  await expect(next).toContainText('Você pode agir nesta etapa.');
+  await expect(page.locator('#convites .invite-row')).toContainText('Recebida fora do portal e transcrita; falta conferir');
+  await next.getByRole('link', { name: 'Conferir em Propostas' }).click();
+  await expect(page.getByRole('button', { name: 'Conferir transcrição' })).toBeVisible();
+  await page.goto('/finance/rfqs.html');
+  await expect(page.locator(`tr[data-id="${RFQ}"]`)).toContainText('Conferir a proposta transcrita');
+  await page.goto('/finance/dashboard.html');
+  await expect(page.locator('.action-row', { hasText: 'Conferir proposta transcrita: Capital de giro 2026' })).toBeVisible();
+  // Em avaliação, com outra já conferida e política que exige aprovação: comparar agora deixaria a transcrita de fora.
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await setup(page, { status: 'comparing', rows: [reviewed, record({ id: '00000000-0000-4000-8000-000000000802', provider_id: P2, provider_name: 'Banco Dois' })] });
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  await expect(next).toContainText('Conferir a proposta transcrita');
+});
+
+test('outra convidada ainda não respondeu: a espera continua, e a proposta que chegou já pode ser comparada', async ({ page }) => {
+  await setup(page, { status: 'open', rows: [reviewed], request: { response_deadline: soon, invites: [invited(P2, 'Banco Dois')], recorded_proposals: [counted] } });
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  const next = page.getByRole('region', { name: 'Próximo passo' });
+  await expect(next).toContainText('Aguardando 1 de 2 instituições');
+  await expect(next).toContainText('1 proposta recebida fora do portal já pode ser comparada');
+  await expect(next.getByRole('link', { name: 'Ver comparação' })).toHaveAttribute('href', '#comparacao');
+  await page.goto('/finance/rfqs.html');
+  const row = page.locator(`tr[data-id="${RFQ}"]`);
+  await expect(row).toContainText('Aguardando 1 de 2 instituições');
+  await expect(row.getByRole('img', { name: '1 de 2 instituições com proposta, 1 fora do portal' })).toBeVisible();
+});
+
+test('aprovação dada com a solicitação ainda aberta: a página e o Painel pedem a decisão, não a espera', async ({ page }) => {
+  const approved = { id: '00000000-0000-4000-8000-000000000911', organization_id: ORG, rfq_id: RFQ, proposal_id: null, external_proposal_id: X1, external_rfq_revision: 1, proposal_version: 1, status: 'approved', stale: false, requested_by: 'u1', requested_at: '2026-10-27T12:00:00Z',
+    snapshot: { selected_source: { provider_id: P1, provider_name: 'Banco Exemplo', terms: reviewed.terms, currency: 'BRL', current_version: 1, rfq_revision: 1, notice: EXTERNAL_PROPOSAL_NOTICE } }, steps: [{ id: 's1', position: 1, approver_id: 'u2', status: 'approved' }] };
+  await setup(page, { status: 'open', rows: [reviewed], approvals: [approved], request: { response_deadline: soon, invites: [invited(P2, 'Banco Dois')], recorded_proposals: [counted] } });
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  const next = page.getByRole('region', { name: 'Próximo passo' });
+  await expect(next).toContainText('Aprovação concluída: registre a decisão');
+  await expect(next.getByRole('link', { name: 'Registrar decisão' })).toHaveAttribute('href', '#decisao');
+  await page.goto('/finance/dashboard.html');
+  await expect(page.locator('.action-row', { hasText: 'Registrar decisão: Capital de giro 2026' })).toBeVisible();
+});
+
+test('prazo vencido: com proposta registrada o Painel leva à comparação; sem nenhuma, a rever o prazo', async ({ page }) => {
+  await setup(page, { status: 'open', rows: [reviewed], request: { response_deadline: past, invites: [invited(P2, 'Banco Dois')], recorded_proposals: [counted] } });
+  await page.goto('/finance/dashboard.html');
+  const compare = page.locator('.action-row', { hasText: 'Avaliar propostas: Capital de giro 2026' });
+  await expect(compare).toContainText('1 proposta recebida fora do portal, pronta para comparar');
+  await page.goto('/finance/proposals.html');
+  const outside = page.getByTestId('recorded-proposals');
+  await expect(outside).toContainText('Capital de giro 2026 · 1 proposta');
+  await expect(outside.getByRole('link')).toHaveAttribute('href', new RegExp(`rfq\\.html\\?id=${RFQ}#propostas$`));
+
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await setup(page, { status: 'open', rows: [], request: { response_deadline: past, invites: [invited(P2, 'Banco Dois')] } });
+  await page.goto('/finance/dashboard.html');
+  await expect(page.locator('.action-row', { hasText: 'Prazo encerrado sem proposta: Capital de giro 2026' })).toContainText('Reveja o prazo, convide outras instituições ou cancele a solicitação.');
+  await page.goto(`/finance/rfq.html?id=${RFQ}`);
+  const next = page.getByRole('region', { name: 'Próximo passo' });
+  await expect(next).toContainText('Prazo encerrado sem proposta: rever o prazo ou convidar outras');
+  await next.getByRole('button', { name: 'Rever o prazo' }).click();
+  await expect(page.locator('dialog[open]').getByLabel(/Prazo de resposta/)).toBeFocused();
 });
 
 test('resposta perdida: consulta a decisão sem um segundo comando cego',async({page})=>{
@@ -250,8 +345,8 @@ test('registro novo não presume real; correção preserva USD e revisão mostra
   await expect(sheet.getByLabel('Moeda declarada')).toHaveValue('USD');
   await sheet.getByLabel('Motivo da correção').fill('Taxa transcrita com erro de digitação.');
   await sheet.getByRole('button', { name: 'Revisar antes de gravar' }).click();
-  await expect(sheet.locator('#external-review .key-terms')).toContainText('US$ 400.000');
-  await expect(sheet.locator('#external-review .key-terms')).not.toContainText('R$');
+  await expect(sheet.locator('#external-review').getByTestId('transcription')).toContainText('US$ 400.000');
+  await expect(sheet.locator('#external-review').getByTestId('transcription')).not.toContainText('R$');
   await sheet.getByRole('button', { name: 'Gravar nova versão' }).click();
   await expect.poll(() => calls.find((c) => c.path === 'external-proposals/versions')?.body.currency).toBe('USD');
 });
@@ -329,4 +424,55 @@ test('proveniência explícita: quem declarou, transcreveu, conferiu e o que a i
   await expect(prov).toContainText('Não registrada: a instituição não enviou nem confirmou estes termos');
   await expect(page.locator(`#external-${X1}`)).toContainText('Não informado no material: CET informado, Prazo');
   await expect(page.locator(`#external-${X1}`).getByText(/validad[oa] pelo banco|aceit[oa] pela instituição/i)).toHaveCount(0);
+});
+
+// A pessoa confirma que a transcrição corresponde ao material: precisa ver o que foi transcrito, e a taxa como a instituição a declarou.
+test('conferir mostra tudo o que foi transcrito, e crédito em CDI + spread não aparece sem taxa', async ({ page }) => {
+  const terms = { offered_amount: 2000000, index: 'cdi', index_spread: 3.2, cet_year: 19.4, term_months: 24, grace_months: 3, amortization: 'sac', fees_amount: 18000, valid_until: '2027-04-30' };
+  await setup(page, { rows: [record({ terms, currency: 'BRL' })] });
+  await open(page);
+  const card = page.locator(`#external-${X1}`);
+  await expect(card.locator('.key-terms')).toContainText('CDI + 3,2% a.a.');
+  await expect(card.locator('.warn-text')).not.toContainText(/Taxa/);
+  await card.getByRole('button', { name: 'Conferir transcrição' }).click();
+  const list = page.locator('#external-review-form').getByTestId('transcription');
+  await expect(page.locator('#external-review-form')).toContainText('Material: E-mail do gerente, ref. DEMO-01');
+  await expect(list).toContainText('9 condições transcritas. Compare cada uma com o material:');
+  for (const text of ['2.000.000', 'CDI', '3,2%', '19,4%', 'SAC', '18.000', '30 de abr de 2027']) await expect(list).toContainText(text);
+  await expect(list.locator('.warn-text')).toHaveText(/^Sem informação na transcrição: .*Se o material informa, corrija antes\.$/);
+  await expect(list).not.toContainText(/undefined|null|NaN|\d{4}-\d{2}-\d{2}/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  if (process.env.SHOTS) await page.getByRole('dialog').screenshot({ path: `${process.env.SHOTS}/conferir-transcricao-${test.info().project.name}.png` });
+});
+
+test('revisar antes de gravar e a conferência que segue repetem as condições digitadas, na moeda do material', async ({ page }) => {
+  await setup(page, { rows: [] });
+  await open(page);
+  await page.getByRole('button', { name: 'Registrar proposta recebida' }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('combobox', { name: /^Instituição/ }).selectOption(P1);
+  await sheet.getByLabel('Moeda declarada').selectOption('USD');
+  await sheet.getByLabel('Referência do material').fill('E-mail do gerente, ref. DEMO-03');
+  await sheet.getByLabel('Valor ofertado (na moeda do material)').fill('400000');
+  await sheet.getByLabel(/^Indexador/).selectOption('cdi');
+  await sheet.getByLabel(/^Spread/).fill('2,5');
+  await sheet.getByRole('button', { name: 'Revisar antes de gravar' }).click();
+  const typed = page.getByTestId('transcription');
+  await expect(typed).toContainText('3 condições transcritas');
+  await expect(typed).toContainText('US$ 400.000,00');
+  await expect(typed).toContainText('2,5%');
+  await expect(typed).not.toContainText('R$');
+  await sheet.getByRole('button', { name: 'Gravar para conferência' }).click();
+  await expect(page.locator('#external-review-form').getByTestId('transcription')).toContainText('US$ 400.000,00');
+});
+
+test('escolha e confirmação da decisão dizem valor, taxa e prazo da proposta', async ({ page }) => {
+  await setup(page, { flow: true, rows: [record({ state: 'reviewed', decision_allowed: true, currency: 'USD', reviewed_by: 'u1', terms: { offered_amount: 400000, index: 'cdi', index_spread: 3.2, term_months: 24 } })] });
+  await open(page);
+  await page.locator(`#external-${X1}`).getByRole('link', { name: 'Selecionar na decisão' }).click();
+  const form = page.locator('#decision-form');
+  await expect(form.locator('.radio-card')).toContainText('Taxa: CDI + 3,2% a.a.');
+  await expect(form.locator('.radio-card')).toContainText('US$ 400.000,00');
+  await form.getByRole('button', { name: 'Registrar decisão' }).click();
+  await expect(page.getByRole('dialog').getByTestId('offer-line')).toHaveText(/Banco Exemplo.*US\$\s400\.000,00 · Taxa: CDI \+ 3,2% a\.a\. · Prazo: 24 meses/);
 });

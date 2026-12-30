@@ -10,12 +10,15 @@ const task = (n, title, due_on, more = {}) => ({ id: id(n), title, due_on, statu
 const TASKS = [task(50, 'Confirmar TAC da proposta antes da aprovação', '2026-12-26', { assignee_id: 'u2', assignee_name: 'Juliana Ramos' }), task(51, 'Revisar covenant com o jurídico', '2026-12-31'), task(52, 'Anexar a minuta', null)];
 const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-async function setup(page, { tasks = TASKS, more = false, approval = 'pending', turn = true, valid = null, status = 'comparing' } = {}) {
+async function setup(page, { tasks = TASKS, more = false, approval = 'pending', turn = true, valid = null, status = 'comparing', external = null } = {}) {
   const state = { tasks, more, fail: false, reads: [], sent: [] };
   const rfq = { id: RFQ, title: 'Nova linha', product: 'credit', status, revision: 1, demand: { amount: 5000000, purpose: 'capital_de_giro', term_months: 24 }, owner_id: 'u2', created_at: '2026-12-01T10:00:00Z', invites: [],
     proposals: [[ATLAS, 'Atlas Bank'], [CEDRO, 'Cedro Crédito']].map(([provider_id, provider_name], i) => ({ id: id(60 + i), provider_id, provider_name, status: 'submitted', currency: 'BRL', version: 1, rfq_revision: 1, submitted_at: '2026-12-10T10:00:00Z', terms: { index: 'pre', offered_amount: 5000000, interest_rate_month: 1.4, term_months: 24, ...(valid && i === 0 ? { valid_until: valid } : {}) } })) };
   const request = { id: id(70), rfq_id: RFQ, proposal_id: id(60), proposal_version: 1, status: approval, stale: false, freshness: 'current', context_coverage: 'complete', viewer_can_act: turn && approval === 'pending', requested_at: '2026-12-21T10:00:00Z', requested_by: 'u2', rationale: 'Prazo e valor atendem.',
     steps: [{ id: id(72), position: 1, approver_id: 'u2', status: 'approved', acted_at: '2026-12-22T10:00:00Z', comment: 'De acordo. Falta só a revisão jurídica do covenant.' }, { id: id(71), position: 2, approver_id: 'u1', status: approval === 'pending' ? 'pending' : 'approved' }] };
+  // Proposta que chegou por fora: o pedido guarda a transcrição, e a solicitação não a traz entre as do portal.
+  if (external) Object.assign(request, { proposal_id: null, external_proposal_id: external.id, external_rfq_revision: 1, snapshot: { selected_source: { provider_id: external.provider_id, provider_name: external.provider_name, current_version: 1, rfq_revision: 1, terms: external.terms, currency: external.currency } },
+    context_reference: { rfq_id: RFQ, source_id: external.id, source_kind: 'buyer_recorded_external', currency: external.currency, recorded: { proposal_version: 1, rfq_revision: 1 }, current: { proposal_version: 1, rfq_status: status, source_status: 'reviewed' } } });
   await page.clock.setFixedTime(new Date('2026-12-27T15:00:00Z'));
   await page.route('**/api/finance/**', async (route) => {
     const call = route.request(), url = new URL(call.url()), path = url.pathname.replace('/api/finance/', '');
@@ -27,6 +30,7 @@ async function setup(page, { tasks = TASKS, more = false, approval = 'pending', 
     if (path === 'rfqs') return json({ rows: [rfq], next: null });
     if (path === 'comparison') return json({ comparison: buildComparison(rfq.product, rfq.proposals, rfq.demand, { revision: 1 }) });
     if (path === 'approvals') return json({ viewer_id: 'u1', rows: [request] });
+    if (path === 'external-proposals' && external) return state.externalFail ? json({ error: 'Fonte indisponível' }, 502) : json({ rows: [external], page: { has_more: false, next_after: null } });
     if (path === 'tasks') {
       state.reads.push(Object.fromEntries(url.searchParams));
       return state.fail ? json({ error: 'Fonte indisponível' }, 502) : json({ rows: state.tasks, page: { limit: 50, has_more: state.more, next_cursor: null } });
@@ -172,4 +176,45 @@ test('encerrar a coleta com proposta vencida: diz de quem é e que depois a inst
   const late = page.getByRole('dialog').getByTestId('late-proposals');
   await expect(late).toContainText('Atlas Bank: venceu em 26 de dez de 2026.'); await expect(late).not.toContainText('Cedro');
   await expect(late.getByRole('link', { name: 'Perguntar antes de encerrar' })).toHaveAttribute('href', /pedir=validade/);
+});
+
+const HORIZONTE = { id: id(80), organization_id: ORG, rfq_id: RFQ, provider_id: id(12), provider_name: 'Banco Horizonte', product: 'credit', state: 'reviewed', current_version: 1, currency: 'BRL', rfq_revision: 1, rfq_revision_matches: true,
+  terms: { offered_amount: 2000000, index: 'cdi', index_spread: 3.2, cet_year: 19.4, term_months: 24, grace_months: 3, amortization: 'sac', fees_amount: 18000, valid_until: '2027-04-30' }, channel: 'email', received_at: null, source_reference: 'E-mail do gerente',
+  recorded_by: 'u2', recorded_at: '2026-12-20T12:00:00Z', reviewed_by: 'u2', reviewed_at: '2026-12-20T13:00:00Z', document_id: null, document_version: null, document_state: 'not_presented', document_available: false, origin: 'buyer_recorded_external', decision_allowed: true };
+
+test('proposta recebida por e-mail: a caixa, o contexto e a confirmação dizem de quem é, quanto e a que taxa', async ({ page }, info) => {
+  const state = await setup(page, { external: HORIZONTE });
+  await page.goto('/finance/approvals.html');
+  const row = page.locator(`#request-${id(70)}`);
+  await expect(row).toContainText('Banco Horizonte — proposta selecionada (v1), recebida fora do portal');
+  await expect(row.locator('.key-terms')).toContainText(/2\.000\.000/);
+  await expect(row.locator('.key-terms')).toContainText('CDI + 3,2% a.a.');
+  expect(await row.innerText()).not.toMatch(RAW);
+  await page.getByRole('searchbox').fill('horizonte');
+  await expect(row).toBeVisible();
+  await row.getByRole('button', { name: 'Ver contexto' }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.locator('.approval-brief')).toContainText('Banco Horizonte · versão submetida v1');
+  await expect(sheet.locator('.approval-brief')).toContainText('Proposta externa transcrita pela empresa');
+  await expect(sheet).toContainText('Termos da proposta em aprovação');
+  const matrix = sheet.locator('section', { has: page.getByRole('heading', { name: 'Comparação com as demais propostas' }) }).last();
+  for (const name of ['Banco Horizonte', 'Atlas Bank', 'Cedro Crédito']) await expect(matrix).toContainText(name);
+  await expect(matrix).toContainText('não se aplica');
+  // O índice sem o spread não diz a taxa.
+  await expect(matrix.locator('[data-condition="index_spread"]').filter({ visible: true })).toContainText('3,2%');
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  if (process.env.SHOTS) await sheet.screenshot({ path: `${process.env.SHOTS}/aprovar-externa-${info.project.name}.png` });
+  await sheet.getByRole('button', { name: 'Aprovar', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: 'Aprovar esta proposta?' });
+  await expect(confirm.getByTestId('offer-line')).toHaveText(/^Banco Horizonte\. Valor ofertado: R\$\s2\.000\.000 · Taxa: CDI \+ 3,2% a\.a\. · Prazo: 24 meses$/);
+  await confirm.getByRole('button', { name: 'Aprovar' }).click();
+  await expect.poll(() => vote(state).length).toBe(1);
+});
+
+test('leitura das propostas de fora que falha é dita, e não vira "não há outras"', async ({ page }) => {
+  const state = await setup(page, { external: HORIZONTE });
+  state.externalFail = true;
+  await page.goto('/finance/approvals.html');
+  await page.locator(`#request-${id(70)}`).getByRole('button', { name: 'Ver contexto' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Não foi possível ler as propostas recebidas fora do portal. Podem existir outras além destas.');
 });

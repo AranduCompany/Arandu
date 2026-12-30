@@ -19,7 +19,7 @@ import { currentStep, isViewerTurn, approvalNextAction } from './shared/approval
 import { memberName } from './shared/people.js';
 import { coverage, keyTerms } from './shared/terms.js';
 import { lazyDocuments } from './shared/documents.js';
-import { negotiationNextStep } from '../../../lib/finance/negotiation-next-step.mjs';
+import { negotiationNextStep, offersOf } from '../../../lib/finance/negotiation-next-step.mjs';
 import { CHOOSING, expiredText, proposalValidity, requestValidity, validityLine } from '../../../lib/finance/proposal-validity.mjs';
 import { CLOSED_INVITE_NOTE } from '../../../lib/finance/incumbent-onboarding.mjs';
 import { exportProcess } from './rfq/export.js';
@@ -86,7 +86,7 @@ export async function rfqDetail(ctx) {
     ctx.api(`approval-policy?organization_id=${ctx.orgId}`).catch(() => { gaps.add('a política de aprovação'); return { required_for_decision: false }; }),
     // Exigência pela policy v2 (sem proposta escolhida ainda): a decisão sem
     // pedido só passa quando nenhuma policy pede etapa ou bloqueio.
-    ['collecting', 'comparing'].includes(rfq.status) && (proposals.length || rfq.external_decision_alternatives?.length)
+    CHOOSING.includes(rfq.status) && (proposals.length || rfq.external_decision_alternatives?.length)
       ? ctx.send('approval-policies/preview', { rfq_id: rfq.id }).then((out) => out.evaluation).catch((error) => { if (error.status !== 404) gaps.add('a exigência de aprovação'); return null; })
       : Promise.resolve(null),
     // Entidades não dependem da avaliação da política. Não serializar uma
@@ -261,6 +261,8 @@ function overviewTab(ctx, rfq, { manage, pending, approvals, decision, contract,
   const sent = (proposal) => (proposal.status ? ['submitted', 'revised'].includes(proposal.status) : Number(proposal.version || proposal.current_version) > 0);
   const byProvider = new Map((rfq.proposals || []).map((proposal) => [proposal.provider_id, proposal]));
   const answered = new Map([...byProvider].filter(([, proposal]) => sent(proposal)));
+  // Transcrita e conferida pela empresa: encerra a espera, e a linha diz que não foi a instituição que enviou.
+  const recorded = new Set((rfq.recorded_proposals ?? []).map((row) => row.provider_id)), unconfirmed = new Set((rfq.unconfirmed_proposals ?? []).map((row) => row.provider_id)), registered = invites.filter((invite) => recorded.has(invite.provider_id) && !answered.has(invite.provider_id)).length;
   const collecting = ['draft', 'open', 'collecting'].includes(rfq.status), inviting = manage && collecting;
   const inviteList = el('ul', { class: 'invite-list', role: 'list' });
   // O convite tem validade própria: com um prazo de resposta mais longo, quem não aceitar antes fica sem poder responder.
@@ -268,18 +270,21 @@ function overviewTab(ctx, rfq, { manage, pending, approvals, decision, contract,
   for (const invite of invites) {
     const proposal = answered.get(invite.provider_id);
     const withdrawn = byProvider.get(invite.provider_id)?.status === 'withdrawn';
-    const silent = !proposal && !withdrawn && !collecting ? unanswered(invite) : null;
+    const byCompany = !proposal && recorded.has(invite.provider_id), toConfer = !proposal && !byCompany && unconfirmed.has(invite.provider_id);
+    const silent = !proposal && !byCompany && !toConfer && !withdrawn && !collecting ? unanswered(invite) : null;
     const state = proposal ? { label: 'Respondeu', tone: 'success', icon: 'checkCircle' }
+      : byCompany ? { label: 'Proposta registrada', tone: 'success', icon: 'checkCircle' }
+      : toConfer ? { label: 'A conferir', tone: 'warning', icon: 'edit' }
       : silent ? { label: silent.label, tone: 'neutral', icon: 'clock' }
       : withdrawn ? { label: 'Proposta retirada', tone: 'warning', icon: 'x' }
       : invite.status === 'accepted' ? { label: 'Preparando', tone: 'info', icon: 'edit' }
         : invite.status === 'invited' ? { label: 'Convidado', tone: 'neutral', icon: 'send' } : INVITE_CLOSED[invite.status] || { label: 'Convite encerrado', tone: 'neutral', icon: 'x' };
     const detail = proposal ? `Proposta v${proposal.version}${proposal.rfq_revision ? ` · respondeu à revisão ${proposal.rfq_revision}` : ''}`
-      : silent ? silent.detail : withdrawn ? 'A instituição retirou a proposta; ela não entra na comparação' : invite.status === 'accepted' ? 'Aceitou o convite' : invite.status === 'invited' ? `Aguardando aceite${invite.expires_at ? ` até ${formatDate(invite.expires_at)}` : ''}${inviting && endsFirst(invite) ? ', antes do prazo de resposta. Sem o aceite até lá, o convite fecha' : ''}${invite.contact_changed ? '. O contato da instituição mudou depois do convite' : ''}` : INVITE_CLOSED[invite.status]?.detail || 'Não pode mais responder por este convite';
+      : byCompany ? 'Recebida fora do portal, registrada e conferida pela empresa' : toConfer ? 'Recebida fora do portal e transcrita; falta conferir' : silent ? silent.detail : withdrawn ? 'A instituição retirou a proposta; ela não entra na comparação' : invite.status === 'accepted' ? 'Aceitou o convite' : invite.status === 'invited' ? `Aguardando aceite${invite.expires_at ? ` até ${formatDate(invite.expires_at)}` : ''}${inviting && endsFirst(invite) ? ', antes do prazo de resposta. Sem o aceite até lá, o convite fecha' : ''}${invite.contact_changed ? '. O contato da instituição mudou depois do convite' : ''}` : INVITE_CLOSED[invite.status]?.detail || 'Não pode mais responder por este convite';
     inviteList.append(el('li', { class: 'invite-row', dataset: { provider: invite.provider_id } }, [person(invite.provider_name || 'Instituição', detail), pill(state, { size: 'sm' }), inviting && invite.status === 'invited' && !proposal ? inviteLink(ctx, rfq, invite) : null]));
   }
-  const closed = inviting && invites.some((invite) => INVITE_CLOSED[invite.status] && !answered.has(invite.provider_id));
-  const inviteCard = card({ title: 'Instituições convidadas', subtitle: invites.length ? `${plural(invites.length, 'convidado', 'convidados')} · ${answered.size} ${answered.size === 1 ? 'respondeu' : 'responderam'}` : 'Ninguém convidado ainda.', id: 'convites',
+  const closed = inviting && invites.some((invite) => INVITE_CLOSED[invite.status] && !answered.has(invite.provider_id) && !recorded.has(invite.provider_id));
+  const inviteCard = card({ title: 'Instituições convidadas', subtitle: invites.length ? `${plural(invites.length, 'convidado', 'convidados')} · ${answered.size} ${answered.size === 1 ? 'respondeu' : 'responderam'}${registered ? ` · ${registered} com proposta registrada pela empresa` : ''}` : 'Ninguém convidado ainda.', id: 'convites',
     body: [invites.length ? inviteList : emptyState({ title: 'Convide pelo menos três instituições', text: 'Com menos de três propostas, a comparação diz pouco.', iconName: 'users', compact: true }),
       closed ? el('p', { class: 'muted small' }, [`${CLOSED_INVITE_NOTE} Se a proposta chegar por outro canal, `, el('a', { href: '#propostas', text: 'registre em Propostas' }), '.']) : null,
       inviting ? inviteForm(ctx, rfq) : null, closingSlot(ctx, rfq, decision)] });
@@ -337,14 +342,16 @@ function nextStepCard(ctx, rfq, { pending, approvals = [], decision, contract, p
   // O cartão acompanha o estado real do processo, não só o status da RFQ.
   const latest = [...approvals].sort((a, b) => String(b.requested_at).localeCompare(String(a.requested_at)))[0];
   // Refinanciamento e cotação por e-mail: sem convite, mas com propostas já conferidas, o passo é comparar, não esperar.
-  const recorded = rfq.external_decision_alternatives?.length ?? 0;
-  const onlyRecorded = ['open', 'collecting'].includes(rfq.status) && recorded > 0 && !rfq.proposals?.length && !rfq.invites?.some((row) => !INVITE_CLOSED[row.status]);
+  const step = negotiationNextStep(rfq, todayIso()), confer = step.code === 'confer', canonical = confer || ['draft', 'open', 'collecting'].includes(rfq.status) ? step : null;
+  const { received, recorded } = offersOf(rfq), onlyRecorded = canonical?.code === 'decide';
   const deciding = rfq.status === 'comparing' || onlyRecorded;
-  const approved = latest?.status === 'approved' && !latest.stale;
+  // Aprovação pedida antes de todas responderem vale do mesmo jeito: o resultado dela não pode ficar escondido atrás da espera.
+  const choosing = CHOOSING.includes(rfq.status) && received > 0;
+  const approved = choosing && !decision && approvalNextAction(approvals, { required: true }).kind === 'decide';
   // A validade do que está em aprovação, ou já aprovado e à espera da decisão, acompanha o passo.
   const dated = (request) => { const line = validityLine(requestValidity(request, rfq, todayIso()), formatDate); return line ? ` ${line}` : ''; };
   const situational = (() => {
-    if (governanceGap && ['collecting', 'comparing', 'decided'].includes(rfq.status)) return ['Recarregue antes de seguir', 'Parte do contexto de aprovação e decisão não carregou. Nada foi alterado.'];
+    if (governanceGap && (choosing || ['collecting', 'comparing', 'decided'].includes(rfq.status))) return ['Recarregue antes de seguir', 'Parte do contexto de aprovação e decisão não carregou. Nada foi alterado.'];
     if (pending) {
       const step = currentStep(pending);
       const total = (pending.steps || []).length;
@@ -358,21 +365,21 @@ function nextStepCard(ctx, rfq, { pending, approvals = [], decision, contract, p
         ? ['Sua aprovação é necessária', `Etapa ${step.position} de ${total}. Veja o contexto na aba Aprovações e decida.${dated(pending)}`]
         : [`Aguardando ${step ? memberName(ctx.members, step.approver_id) : 'aprovação'}`, `Etapa ${step?.position || '—'} de ${total}. Você será avisado quando a etapa for concluída.${dated(pending)}`];
     }
-    if (deciding && latest?.status === 'changes_requested') return ['Alterações pedidas na aprovação', 'Revise a justificativa ou a escolha e solicite aprovação de novo.'];
-    if (deciding && latest?.status === 'rejected') return ['Aprovação rejeitada', 'Veja o motivo na aba Aprovações antes de decidir o próximo passo.'];
-    if (deciding && !decision && policy?.required_for_decision && approvalNextAction(approvals, { required: true }).kind === 'decide') return ['Aprovação concluída: registre a decisão', `A aprovação cobre a proposta escolhida. Registre a decisão para seguir ao contrato.${dated(latest)}`];
-    if (deciding && !decision && latest?.status === 'approved' && latest.stale) return ['Aprovação desatualizada', 'A proposta mudou depois da aprovação. Solicite nova aprovação antes de decidir.'];
+    if (choosing && latest?.status === 'changes_requested') return ['Alterações pedidas na aprovação', 'Revise a justificativa ou a escolha e solicite aprovação de novo.'];
+    if (choosing && latest?.status === 'rejected') return ['Aprovação rejeitada', 'Veja o motivo na aba Aprovações antes de decidir o próximo passo.'];
+    if (approved) return ['Aprovação concluída: registre a decisão', `A aprovação cobre a proposta escolhida. Registre a decisão para seguir ao contrato.${dated(latest)}`];
+    if (choosing && !decision && latest?.status === 'approved' && latest.stale) return ['Aprovação desatualizada', 'A proposta mudou depois da aprovação. Solicite nova aprovação antes de decidir.'];
+    if (confer) return null; // Antes de comparar: a proposta transcrita e não conferida ficaria de fora.
     if (deciding && policy?.required_for_decision) return ['Compare e peça aprovação', 'A política da empresa exige aprovação antes da decisão. A comparação é factual; a decisão é sempre da empresa.'];
     if (rfq.status === 'decided' && contract) return ['Contrato registrado', 'Os marcos de renovação aparecem em Contratos.'];
-    if (onlyRecorded && approved && !decision) return ['Aprovação concluída: registre a decisão', `A aprovação cobre a proposta escolhida. Registre a decisão para seguir ao contrato.${dated(latest)}`];
-    if (onlyRecorded) return [`Compare ${recorded === 1 ? 'a proposta registrada' : `as ${recorded} propostas registradas`}`, 'Elas chegaram fora do portal e já podem ir para aprovação ou decisão. Convidar outras instituições continua possível.'];
+    if (onlyRecorded) return [`Compare ${recorded === 1 ? 'a proposta registrada' : `as ${recorded} propostas registradas`}`, `${recorded === 1 ? 'Ela chegou fora do portal e já pode' : 'Elas chegaram fora do portal e já podem'} ir para aprovação ou decisão. Convidar outras instituições continua possível.${canonical.detail ? ` ${canonical.detail}.` : ''}`];
     return null;
   })();
   // Rascunho e coleta: mesma regra da lista de solicitações (prazo, quem respondeu,
   // revisão anterior), em vez de um texto fixo por estado.
-  const canonical = !situational && ['draft', 'open', 'collecting'].includes(rfq.status) ? negotiationNextStep(rfq, todayIso()) : null;
+  const shown = situational ? null : canonical;
   const expired = expiredText(rfq.proposals ?? [], todayIso());
-  const text = situational || (canonical && [canonical.text, canonical.detail || {
+  const text = situational || (shown && [shown.text, shown.detail || {
     draft: 'Instituições só veem a solicitação depois de convidadas e com ela aberta.',
     open: 'Você será avisado quando uma proposta chegar.',
     collecting: 'Encerre a coleta quando tiver propostas suficientes para avaliar.' }[rfq.status]]) || {
@@ -386,14 +393,13 @@ function nextStepCard(ctx, rfq, { pending, approvals = [], decision, contract, p
   }[rfq.status] || ['—', ''];
   // Onde agir: aba do processo correspondente. Só um atalho de navegação; as
   // ações continuam nos lugares de sempre e o servidor decide quem pode.
-  const where = governanceGap ? null : pending ? ['#aprovacoes', 'Ver aprovação'] : onlyRecorded && !(approved && !decision) ? ['#comparacao', 'Ver comparação'] : onlyRecorded ? ['#decisao', 'Registrar decisão'] : {
-    draft: ['#convites', 'Ver convites'], open: ['#convites', 'Ver convites'], collecting: canonical?.text.startsWith('Convidar') ? ['#convites', 'Ver convites'] : ['#propostas', 'Ver propostas'],
-    comparing: !decision && policy?.required_for_decision && approvalNextAction(approvals, { required: true }).kind === 'decide' ? ['#decisao', 'Registrar decisão']
-      : rfq.proposals?.length ? ['#comparacao', 'Ver comparação'] : ['#propostas', 'Ver propostas'], decided: ['#decisao', 'Ver decisão']
+  const where = governanceGap ? null : pending ? ['#aprovacoes', 'Ver aprovação'] : approved ? ['#decisao', 'Registrar decisão'] : shown?.code === 'confer' ? ['#propostas', 'Conferir em Propostas'] : onlyRecorded ? ['#comparacao', 'Ver comparação'] : {
+    draft: ['#convites', 'Ver convites'], open: recorded ? ['#comparacao', 'Ver comparação'] : ['#convites', 'Ver convites'], collecting: shown?.text.startsWith('Convidar') ? ['#convites', 'Ver convites'] : ['#propostas', 'Ver propostas'],
+    comparing: received ? ['#comparacao', 'Ver comparação'] : ['#propostas', 'Ver propostas'], decided: ['#decisao', 'Ver decisão']
   }[rfq.status] || null;
-  const missing = canonical && rfq.status === 'draft' ? missingDemand(rfq) : [], lateDraft = canonical && rfq.status === 'draft' && !missing.length && daysUntil(rfq.response_deadline) < 0;
+  const missing = shown && rfq.status === 'draft' ? missingDemand(rfq) : [], reschedule = shown?.code === 'no_answer' || (shown && rfq.status === 'draft' && !missing.length && daysUntil(rfq.response_deadline) < 0);
   const viewerTurn = pending && isViewerTurn(pending, ctx.viewer?.id);
-  const who = canonical?.actor === 'institution' ? 'Ação das instituições convidadas; você acompanha. Para registrar um follow-up, abra o relacionamento da instituição no Quadro de respostas.'
+  const who = shown?.actor === 'institution' ? 'Ação das instituições convidadas; você acompanha. Para registrar um follow-up, abra o relacionamento da instituição no Quadro de respostas.'
     : governanceGap || ['contracted', 'cancelled'].includes(rfq.status) ? null
     : pending ? (viewerTurn || pending.viewer_can_act ? 'Você pode agir nesta etapa.' : 'Ação de quem aprova esta etapa; você acompanha.')
       : manage ? 'Você pode agir nesta etapa.' : 'Ação de quem gerencia a solicitação; você acompanha.';
@@ -401,7 +407,7 @@ function nextStepCard(ctx, rfq, { pending, approvals = [], decision, contract, p
     el('div', { class: 'next-step-copy' }, [el('span', { class: 'next-step-kicker', text: 'Próximo passo' }), el('p', { class: 'next-step-title', text: text[0] }), el('p', { class: 'next-step-text', text: text[1] }),
       who ? el('p', { class: 'next-step-who', text: who }) : null]),
     missing.length && manage ? button('Completar demanda', { size: 'sm', onClick: () => editDrawer(ctx, rfq, { focusKey: missing[0].key }) })
-      : lateDraft && manage ? button('Rever o prazo', { size: 'sm', onClick: () => editDrawer(ctx, rfq, { focusKey: 'response_deadline' }) })
+      : reschedule && manage ? button('Rever o prazo', { size: 'sm', onClick: () => editDrawer(ctx, rfq, { focusKey: 'response_deadline' }) })
       : where ? el('a', { class: 'btn btn-sm btn-secondary next-step-link', href: where[0], text: where[1] }) : null
   ]);
 }
@@ -531,7 +537,7 @@ function proposalsTab(ctx, rfq) {
   const proposals = rfq.proposals || [];
   const wrap = el('div', { class: 'stack' });
   if (!proposals.length) {
-    wrap.append(emptyState({ title: 'Nenhuma proposta pelo portal', text: ['draft'].includes(rfq.status) ? 'Convide instituições e abra a solicitação para começar a receber propostas.' : ['open', 'collecting'].includes(rfq.status) ? 'As instituições convidadas ainda estão preparando as respostas.' : 'A coleta terminou sem proposta pelo portal.', iconName: 'inbox' }));
+    wrap.append(emptyState({ title: 'Nenhuma proposta pelo portal', text: ['draft'].includes(rfq.status) ? 'Convide instituições e abra a solicitação para começar a receber propostas.' : ['open', 'collecting'].includes(rfq.status) ? (rfq.recorded_proposals?.length || rfq.unconfirmed_proposals?.length ? 'As propostas que chegaram por outro canal estão logo abaixo.' : 'As instituições convidadas ainda estão preparando as respostas.') : 'A coleta terminou sem proposta pelo portal.', iconName: 'inbox' }));
   }
   for (const proposal of proposals) {
     const cov = coverage(rfq.product, proposal.terms);
@@ -553,7 +559,7 @@ function proposalsTab(ctx, rfq) {
     ]));
   }
   // Convite recusado, revogado ou expirado não está "aguardando".
-  const waiting = (rfq.invites || []).filter((invite) => ['invited', 'accepted'].includes(invite.status) && !proposals.some((proposal) => proposal.provider_id === invite.provider_id));
+  const waiting = (rfq.invites || []).filter((invite) => ['invited', 'accepted'].includes(invite.status) && !offersOf(rfq).has.has(invite.provider_id));
   if (waiting.length) wrap.append(card({ title: ['draft', 'open', 'collecting'].includes(rfq.status) ? 'Ainda sem resposta' : 'Não responderam', headingLevel: 3, body: el('ul', { class: 'invite-list', role: 'list' }, waiting.map((invite) =>
     el('li', { class: 'invite-row' }, [person(invite.provider_name), mutedText(!['draft', 'open', 'collecting'].includes(rfq.status) ? unanswered(invite).detail : invite.status === 'accepted' ? 'aceitou o convite e está preparando' : 'ainda não aceitou o convite', 'span')]))) }));
   // Ofertas recebidas fora do portal ficam em seção própria: os contadores do

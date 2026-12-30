@@ -47,6 +47,8 @@ const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ORG = id(9101), OTHER_ORG = id(9102), ENT = id(9201), OTHER_ENT = id(9202), PROVIDER = id(9301), CONTRACT = id(9401), FACILITY = id(9501);
 const ANALYST = id(9601), MANAGER = id(9602), ADMIN = id(9603), OUTSIDER = id(9604), VIEWER = id(9605);
 const today = new Date().toISOString().slice(0, 10);
+// Início declarado das parcelas: sem data da primeira parcela o motor só aceita do dia 1 ao 28, e esta suíte usa o relógio real do banco.
+const startDate = Number(today.slice(8)) > 28 ? `${today.slice(0, 8)}28` : today;
 const terms = { indexer: 'cdi', spread_pct_year: 2, di_percentage: 100, di_convention: 'di_252_effective_multiplicative', di_calendar: 'nenhum' };
 psql(`insert into auth.users(id,email) values ('${ANALYST}','a@example.invalid'),('${MANAGER}','m@example.invalid'),('${ADMIN}','ad@example.invalid'),('${OUTSIDER}','o@example.invalid'),('${VIEWER}','v@example.invalid');
 insert into public.fin_organizations(id,legal_name,kind,created_by) values ('${ORG}','Grupo Sintético','BUYER','${ADMIN}'),('${OTHER_ORG}','Outro Grupo','BUYER','${OUTSIDER}');
@@ -160,7 +162,7 @@ const results = [];
 const step = async (name, fn) => { await fn(); results.push(name); };
 
 
-const reading = { premises: { [FACILITY]: { startDate: today, termMonths: 12, system: 'price', holidays: 'nenhum', source: 'premissa sintética de teste' } } };
+const reading = { premises: { [FACILITY]: { startDate, termMonths: 12, system: 'price', holidays: 'nenhum', source: 'premissa sintética de teste' } } };
 const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 let inv;
 const create = (user, extra = {}) => call(user, 'POST', 'economic-investigations/create', { organization_id: ORG, legal_entity_id: ENT, objective_kind: 'scenario', title: 'Cenários de CDI', as_of: today, premises: { premises: reading.premises }, request_key: ID(7001), ...extra });
@@ -1299,7 +1301,7 @@ await step('dólar → missão: da etapa reproduzida à tarefa verificada, sem e
 
   // Missão de CDI em andamento: a de dólar não a encerra. Encerrada pela pessoa, a de dólar pode ser proposta.
   const cdi = () => call(ANALYST, 'POST', `economic-missions/propose?organization_id=${ORG}&legal_entity_id=${ENT}&as_of=${today}`, { shock_pp: '1.0000', threshold_amount: '1.00', threshold_source: 'Política sintética',
-    premises: { [FACILITY]: { startDate: today, termMonths: 12, system: 'price', holidays: 'nenhum', source: 'premissa sintética de teste' } } });
+    premises: { [FACILITY]: { startDate, termMonths: 12, system: 'price', holidays: 'nenhum', source: 'premissa sintética de teste' } } });
   const rate = await cdi();
   assert.equal(rate.status, 201, JSON.stringify(rate.body));
   const blocked = await proposeFrom(ANALYST);

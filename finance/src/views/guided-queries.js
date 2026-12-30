@@ -3,8 +3,9 @@
 // Cada resposta é uma consulta determinística sobre registros que a tela já
 // carregou (ou sobre a API existente), com a fonte e o recorte declarados.
 // Nenhum texto é gerado por IA e nenhuma ação é executada daqui.
-import { el, icon, formatDate, plural, RFQ_STATUS } from '../core.js';
+import { el, icon, formatDate, plural, RFQ_STATUS, todayIso } from '../core.js';
 import { button, drawer, field, linkButton, mutedText } from '../ui.js';
+import { negotiationNextStep, offersOf } from '../../../lib/finance/negotiation-next-step.mjs';
 import { ECONOMIC_QUESTIONS, economicAnswer } from '../../../lib/finance/economic-questions.mjs';
 import { entityName, loadEntities, selectedEntity } from './entities.js';
 import { relationshipWorkItems, OVERVIEW_LIMITS } from './relationship-center.js';
@@ -25,9 +26,9 @@ export function guidedQuestions(ctx, { providerId = null } = {}) {
         empty: 'Nenhum contrato vigente vencido, em janela de renovação ou sem término entre os registros carregados. Contratos não registrados não aparecem.' };
     } },
     { key: 'decision', label: 'Quais negociações aguardam decisão?', run: async () => {
-      const rows = rfqs.filter((row) => row.status === 'comparing');
-      return { rows: rows.map((row) => ({ title: row.title || 'Solicitação', detail: `${row.pending_approval ? 'Aprovação em andamento' : RFQ_STATUS[row.status]?.label} · ${plural((row.proposals || []).length, 'proposta enviada', 'propostas enviadas')} pelo portal.`, href: `/finance/rfq.html?id=${row.id}#${row.pending_approval ? 'aprovacoes' : 'comparacao'}` })),
-        source: `Solicitações carregadas em avaliação (coleta encerrada, sem decisão). Propostas que a empresa registrou de outro canal ficam na solicitação.${limitNote(ctx.data.rfqs || [], OVERVIEW_LIMITS.rfqs, 'solicitações')}`, empty: 'Nenhuma solicitação em avaliação entre as carregadas.' };
+      const rows = rfqs.filter((row) => row.status === 'comparing' || (['open', 'collecting'].includes(row.status) && (row.pending_approval || negotiationNextStep(row, todayIso()).code === 'decide')));
+      return { rows: rows.map((row) => ({ title: row.title || 'Solicitação', detail: `${row.pending_approval ? 'Aprovação em andamento' : RFQ_STATUS[row.status]?.label} · ${plural((row.proposals || []).length, 'proposta enviada', 'propostas enviadas')} pelo portal${offersOf(row).recorded ? `, ${plural(offersOf(row).recorded, 'registrada', 'registradas')} pela empresa` : ''}.`, href: `/finance/rfq.html?id=${row.id}#${row.pending_approval ? 'aprovacoes' : 'comparacao'}` })),
+        source: `Solicitações carregadas em avaliação, em aprovação ou só com propostas registradas pela empresa, sem decisão.${limitNote(ctx.data.rfqs || [], OVERVIEW_LIMITS.rfqs, 'solicitações')}`, empty: 'Nenhuma solicitação em avaliação entre as carregadas.' };
     } },
     { key: 'review', label: 'Quais sinais do Radar estão em revisão?', run: async () => {
       const page = await ctx.api(`opportunities?${new URLSearchParams({ organization_id: ctx.organization.id, status: 'under_review', limit: '25', ...(providerId ? { provider_id: providerId } : {}) })}`);

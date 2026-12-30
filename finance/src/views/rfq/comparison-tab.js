@@ -11,6 +11,7 @@ import { exposureEffectPanel } from './exposure-effect.js';
 import { currentOperationCard } from '../shared/current-operation.js';
 import { scenarioProposalsFor } from '../../../../lib/finance/credit-scenario.mjs';
 import { buildComparison, applyUserWeights } from '../../../../lib/finance/comparison.mjs';
+import { offersOf } from '../../../../lib/finance/negotiation-next-step.mjs';
 
 export function comparisonTab(ctx, rfq, decision = null, { approvals = [], contract = null, boards = null } = {}) {
   const proposals = rfq.proposals || [];
@@ -46,12 +47,13 @@ export function comparisonTab(ctx, rfq, decision = null, { approvals = [], contr
   if ((__ARANDU_DEMO__ && ctx.mode === 'demo')) { model = buildComparison(rfq.product, proposals, rfq.demand, { revision: rfq.revision }); matrix.replaceChildren(comparisonMatrix(rfq, proposals, { persist: true })); mountStudio(model.columns.length); }
   else load();
   // Coleta aberta: a matriz é parcial. Diz quantas convidadas responderam, sem
-  // tratar quem ainda não enviou como pior nem antecipar o resultado.
+  // tratar quem ainda não enviou como pior nem antecipar o resultado. A proposta que
+  // chegou por outro canal está na matriz: conta, e o texto diz por onde veio.
   if (['open', 'collecting'].includes(rfq.status)) {
-    const invited = new Set([...(rfq.invites || []).filter((invite) => ['invited', 'accepted'].includes(invite.status)).map((invite) => invite.provider_id), ...proposals.map((proposal) => proposal.provider_id)]);
-    const answered = new Set(proposals.map((proposal) => proposal.provider_id)).size;
+    const invited = new Set([...(rfq.invites || []).filter((invite) => ['invited', 'accepted'].includes(invite.status)).map((invite) => invite.provider_id), ...proposals.map((proposal) => proposal.provider_id), ...(rfq.recorded_proposals ?? []).map((row) => row.provider_id)]);
+    const { answered, received, recorded } = offersOf(rfq);
     wrap.append(el('p', { class: 'callout callout-info compact', id: 'comparison-partial', role: 'note' }, [icon('info', { size: 14 }), el('span', { text:
-      `Coleta em andamento: ${answered} de ${invited.size} ${invited.size === 1 ? 'instituição convidada enviou' : 'instituições convidadas enviaram'} proposta. Respostas ainda podem chegar ou ganhar nova versão até o encerramento da coleta${answered === 1 ? '; com uma só proposta não há comparação lado a lado' : ''}.` })]));
+      `Coleta em andamento: ${recorded ? `${answered} de ${invited.size} ${invited.size === 1 ? 'instituição' : 'instituições'} com proposta, ${recorded} ${recorded === 1 ? 'recebida' : 'recebidas'} fora do portal` : `${answered} de ${invited.size} ${invited.size === 1 ? 'instituição convidada enviou' : 'instituições convidadas enviaram'} proposta`}. Respostas ainda podem chegar ou ganhar nova versão até o encerramento da coleta${received === 1 ? '; com uma só proposta não há comparação lado a lado' : ''}.` })]));
   }
   if (boards) wrap.append(boards.readinessSection(ctx, rfq));
   // Refinanciamento: o que a empresa tem hoje fica logo acima do que recebeu.

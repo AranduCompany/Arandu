@@ -46,6 +46,8 @@ const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ORG = id(9101), OTHER_ORG = id(9102), ENT = id(9201), OTHER_ENT = id(9202), PROVIDER = id(9301), CONTRACT = id(9401), FACILITY = id(9501);
 const ANALYST = id(9601), MANAGER = id(9602), ADMIN = id(9603), OUTSIDER = id(9604), VIEWER = id(9605);
 const today = new Date().toISOString().slice(0, 10);
+// Início declarado das parcelas: sem data da primeira parcela o motor só aceita do dia 1 ao 28, e esta suíte usa o relógio real do banco.
+const startDate = Number(today.slice(8)) > 28 ? `${today.slice(0, 8)}28` : today;
 const terms = { indexer: 'cdi', spread_pct_year: 2, di_percentage: 100, di_convention: 'di_252_effective_multiplicative', di_calendar: 'nenhum' };
 psql(`insert into auth.users(id,email) values ('${ANALYST}','a@example.invalid'),('${MANAGER}','m@example.invalid'),('${ADMIN}','ad@example.invalid'),('${OUTSIDER}','o@example.invalid'),('${VIEWER}','v@example.invalid');
 insert into public.fin_organizations(id,legal_name,kind,created_by) values ('${ORG}','Grupo Sintético','BUYER','${ADMIN}'),('${OTHER_ORG}','Outro Grupo','BUYER','${OUTSIDER}');
@@ -134,7 +136,7 @@ async function call(user, method, route, body) {
   return { status: res.statusCode, body: res.payload };
 }
 const scope = `organization_id=${ORG}&legal_entity_id=${ENT}&as_of=${today}`;
-const reading = { shock_pp: '1.0000', premises: { [FACILITY]: { startDate: today, termMonths: 12, system: 'price', holidays: 'nenhum', source: 'premissa sintética de teste' } } };
+const reading = { shock_pp: '1.0000', premises: { [FACILITY]: { startDate, termMonths: 12, system: 'price', holidays: 'nenhum', source: 'premissa sintética de teste' } } };
 const propose = (user, extra = {}) => call(user, 'POST', `economic-missions/propose?${scope}`, { ...reading, threshold_amount: '1000.00', threshold_source: 'Política de tesouraria (sintética)', ...extra });
 const taskCount = () => Number(psql(`select count(*) from public.fin_tasks where related_type='economic_mission'`));
 const results = [];
@@ -691,7 +693,7 @@ insert into public.fin_contracts(id,organization_id,provider_id,product,starts_o
 insert into public.fin_contract_versions(contract_id,organization_id,version,effective_from,source,terms,recorded_by,recorded_at) values ('${CONTRACT3}','${ORG}',1,'2026-01-01','registration','${JSON.stringify(terms)}','${ADMIN}','2026-01-02T10:00:00Z');
 insert into public.fin_facilities(id,organization_id,provider_id,kind,name,created_by,legal_entity_id,contract_id,currency,indexer,spread_pct_year,status,created_at,principal_amount) values ('${FACILITY3}','${ORG}','${PROVIDER}','term_loan','CCB CDI investigada','${ADMIN}','${ENT3}','${CONTRACT3}','BRL','cdi',2,'active','2026-01-01T00:00:00Z',3000000.00);
 insert into public.fin_facility_balances(organization_id,facility_id,as_of,source,recorded_by,outstanding_amount,recorded_at) values ('${ORG}','${FACILITY3}','2026-09-30','statement','${ADMIN}',2500000.00,'2026-10-01T09:00:00Z');`);
-const invPremises = { premises: { [FACILITY3]: { startDate: today, termMonths: 12, system: 'price', holidays: 'nenhum', source: 'premissa sintética de teste' } } };
+const invPremises = { premises: { [FACILITY3]: { startDate, termMonths: 12, system: 'price', holidays: 'nenhum', source: 'premissa sintética de teste' } } };
 const invDetail = async (invId, user = ANALYST) => (await call(user, 'GET', `economic-investigations?organization_id=${ORG}&investigation_id=${invId}`)).body;
 const invStep = async (invId, tool, args) => {
   const { investigation } = await invDetail(invId);

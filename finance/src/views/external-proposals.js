@@ -9,6 +9,8 @@ import { externalComparisonProposal } from '../../../lib/finance/external-propos
 import { PRODUCTS } from '../../../lib/finance/product-fields.mjs';
 import { el, icon, formatDateTime, formatDate, plural, textSpan, textStrong, notHere } from '../core.js';
 import { card, pill, tag, button, linkButton, discardDialog, emptyState, errorState, loading, drawer, field, catalogControl, toast, readableError, onSubmit, definitionList, mutedText } from '../ui.js';
+import { recordedAwaitsReview, recordedCounts } from '../../../lib/finance/negotiation-next-step.mjs';
+import { rateFieldIdle } from '../../../lib/finance/proposal-rate.mjs';
 import { keyTerms, coverage } from './shared/terms.js';
 import { memberName } from './shared/people.js';
 
@@ -88,9 +90,24 @@ export function externalProposalsSection(ctx, rfq, { onChange = null } = {}) {
   return section;
 }
 
+const blank = (value) => value === null || value === undefined || value === '';
+// Condições que a transcrição pode ter: sem a instituição, que já é o título, e sem o campo de taxa que a própria proposta dispensa.
+const transcribable = (product, terms) => PRODUCTS[product].proposalFields.filter((spec) => spec.key !== 'institution' && !rateFieldIdle(spec.key, terms));
+const missingNames = (product, terms) => transcribable(product, terms).filter((spec) => spec.comparable && blank(terms?.[spec.key])).map((spec) => spec.label.replace(/\s*\(.*\)$/, ''));
+
+/** Tudo o que foi transcrito, na moeda do material, para comparar linha a linha com o original antes de gravar ou de conferir. */
+function transcription(product, terms, currency) {
+  const missing = missingNames(product, terms), filled = transcribable(product, terms).filter((spec) => !blank(terms?.[spec.key]));
+  return el('section', { class: 'stack-sm', 'data-testid': 'transcription' }, [
+    el('p', { class: 'small', text: filled.length ? `${plural(filled.length, 'condição transcrita', 'condições transcritas')}. Compare cada uma com o material:` : 'Nenhuma condição foi transcrita.' }),
+    filled.length ? definitionList(filled, terms, { currency }) : null,
+    missing.length ? el('p', { class: 'small warn-text', text: `Sem informação na transcrição: ${missing.join(', ')}. Se o material informa, corrija antes.` }) : null
+  ].filter(Boolean));
+}
+
 function externalCard(ctx, rfq, row, { canWrite, canReview, reload }) {
   const cov = coverage(rfq.product, row.terms || {});
-  const missing = PRODUCTS[rfq.product].proposalFields.filter((spec) => spec.comparable && (row.terms?.[spec.key] === null || row.terms?.[spec.key] === undefined || row.terms?.[spec.key] === '')).map((spec) => spec.label.replace(/\s*\(.*\)$/, ''));
+  const missing = missingNames(rfq.product, row.terms);
   const state = STATE[row.state] || { label: 'Estado não reconhecido', tone: 'neutral' };
   const actions = [];
   const live = row.state !== 'withdrawn';
@@ -99,7 +116,7 @@ function externalCard(ctx, rfq, row, { canWrite, canReview, reload }) {
     actions.push(linkButton('Solicitar aprovação', '#aprovacoes', {size:'sm',iconName:'checkCircle'}));
   }
   if (live && canWrite) actions.push(button('Corrigir (nova versão)', { size: 'sm', iconName: 'edit', onClick: () => editor(ctx, rfq, { record: row, onSaved: reload }) }));
-  if (live && canReview && row.state === 'pending_review') actions.push(button('Conferir transcrição', { size: 'sm', variant: 'primary', iconName: 'checkCircle', onClick: () => { review(ctx, row, 'confirm', reload); } }));
+  if (live && canReview && row.state === 'pending_review') actions.push(button('Conferir transcrição', { size: 'sm', variant: 'primary', iconName: 'checkCircle', onClick: () => { review(ctx, { ...row, product: rfq.product }, 'confirm', reload); } }));
   if (live && canReview) actions.push(button('Retirar da análise', { size: 'sm', variant: 'ghost', iconName: 'x', onClick: () => { review(ctx, row, 'withdraw', reload); } }));
   const history = el('details', { class: 'proposal-details' }, el('summary', { text: 'Histórico de versões e conferências' }));
   history.addEventListener('toggle', () => { if (history.open && !history.dataset.loaded) { history.dataset.loaded = '1'; versionHistory(ctx, rfq, row, history); } });
@@ -126,7 +143,7 @@ function externalCard(ctx, rfq, row, { canWrite, canReview, reload }) {
       ['Confirmação da instituição', 'Não registrada: a instituição não enviou nem confirmou estes termos no Arandu']
     ].map(([label, value]) => el('div', { class: 'deflist-row' }, [el('dt', { text: label }), el('dd', { text: value })]))),
     mutedText(row.state === 'reviewed' ? row.decision_allowed===true ? 'Pode ser selecionada por decisão interna da empresa, com a aprovação aplicável. O registro contratual é uma etapa separada; não há assinatura automática.' : 'A transcrição foi conferida. Confira o estado do processo, a revisão e a disponibilidade do documento antes de decidir.' : row.state === 'withdrawn' ? 'Fora da comparação corrente; o histórico continua disponível.' : 'Fica fora da comparação até alguém da gestão conferir a transcrição.'),
-    el('details', { class: 'proposal-details' }, [el('summary', { text: 'Ver todas as condições transcritas' }), definitionList(PRODUCTS[rfq.product].proposalFields.filter((spec) => spec.key !== 'institution'), row.terms || {}, { showMissing: true, currency: row.currency ?? null })]),
+    el('details', { class: 'proposal-details' }, [el('summary', { text: 'Ver todas as condições transcritas' }), definitionList(transcribable(rfq.product, row.terms), row.terms || {}, { showMissing: true, currency: row.currency ?? null })]),
     history,
     actions.length ? el('div', { class: 'row-actions' }, actions) : null
   ]);
@@ -293,7 +310,6 @@ function editor(ctx, rfq, { record = null, onSaved }) {
       currency: currency.value || null, terms, document_id: documentId, document_version: documentId ? Number(documentVersion) : null,
       ...(record ? { id: record.id, expected_version: record.current_version, correction_reason: reason.value.trim() } : {})
     };
-    const filled = Object.keys(terms).length;
     step.replaceChildren(el('div', { class: 'stack', id: 'external-review' }, [
       el('p', { class: 'callout callout-warning compact', role: 'note' }, [icon('alert', { size: 14 }), textSpan('Confira: isto grava uma transcrição feita pela sua empresa. Ela não é proposta autenticada pela instituição, nem aprovação de crédito ou aceite.')]),
       definitionList([
@@ -305,8 +321,7 @@ function editor(ctx, rfq, { record = null, onSaved }) {
         received: receivedAt ? formatDateTime(receivedAt) : 'Não informada', currency: payload.currency || 'Não declarada',
         reference: payload.source_reference, document: documentId ? documentSelect.selectedOptions[0]?.text : 'Nenhum (não há anexo)'
       }),
-      el('p', { class: 'small', text: `${plural(filled, 'condição informada', 'condições informadas')}; as demais ficam como não informadas.` }),
-      keyTerms(rfq.product, terms, { currency: payload.currency }),
+      transcription(rfq.product, terms, payload.currency),
       record ? el('p', { class: 'small' }, [textStrong('Motivo: '), payload.correction_reason]) : null,
       mutedText('Depois de gravada, a versão fica aguardando conferência por alguém da gestão antes de entrar na comparação.'),
       formError
@@ -324,7 +339,8 @@ function editor(ctx, rfq, { record = null, onSaved }) {
       // Quem pode conferir segue direto para a conferência desta versão: são
       // duas declarações distintas, gravadas em dois passos confirmados.
       if (!result.replayed && REVIEW_ROLES.includes(ctx.viewer?.role)) {
-        review(ctx, { id: result.id, current_version: result.version, provider_name: provider.selectedOptions[0]?.text, document_id: payload.document_id }, 'confirm', onSaved);
+        review(ctx, { id: result.id, current_version: result.version, provider_name: provider.selectedOptions[0]?.text, document_id: payload.document_id,
+          product: rfq.product, terms: payload.terms, currency: payload.currency, source_reference: payload.source_reference }, 'confirm', onSaved);
         return;
       }
       onSaved?.();
@@ -350,6 +366,8 @@ function review(ctx, row, action, reload) {
     el('p', { class: 'small', text: confirm
       ? `Você confirma que a versão ${row.current_version} corresponde ao material recebido de ${row.provider_name || 'a instituição'}. Isso não valida as condições, não é aprovação de crédito e não indica aceite da instituição.`
       : 'A proposta sai da comparação corrente. Versões e conferências anteriores continuam no histórico.' }),
+    confirm && row.source_reference ? el('p', { class: 'small' }, [textStrong('Material: '), row.source_reference]) : null,
+    confirm ? transcription(row.product, row.terms ?? {}, row.currency ?? null) : null,
     field({ label: confirm ? 'Como conferiu' : 'Motivo da retirada', control: reason, required: true, hint: 'Entre 10 e 1000 caracteres.' }),
     el('label', { class: 'check-row' }, [material, textSpan('Li o material recebido para esta conferência.')]),
     hasDocument ? el('label', { class: 'check-row' }, [documentRead, textSpan('Li o documento vinculado.')]) : mutedText('Não há documento vinculado a esta versão.'),
@@ -386,7 +404,7 @@ export async function loadExternalDecisionChoices(ctx,rfq) {
         rows.push(...(page.rows||[]));after=page.page?.has_more?page.page.next_after:null;
         if (after && rows.length>=500) throw new Error('Há alternativas demais para a seleção; reduza o escopo.');
       } while(after);
-      return {...rfq,external_proposal_count:rows.length,external_rows:rows,external_decision_alternatives:rows.filter(row=>row.decision_allowed===true).map(row=>({...externalComparisonProposal(row),provider_name:`${row.provider_name||'Instituição declarada'} · fonte externa`}))};
+      return {...rfq,recorded_proposals:rows.filter((row) => recordedCounts(row)),unconfirmed_proposals:rows.filter((row) => recordedAwaitsReview(row)),external_proposal_count:rows.length,external_rows:rows,external_decision_alternatives:rows.filter(row=>row.decision_allowed===true).map(row=>({...externalComparisonProposal(row),provider_name:`${row.provider_name||'Instituição declarada'} · fonte externa`}))};
 }
 
 export function externalDecisionRecovery(ctx,id,requestKey,onUnconfirmed) {

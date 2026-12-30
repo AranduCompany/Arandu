@@ -9,7 +9,7 @@ import { companyForNew, entitiesReady } from '../entities.js';
 import { groupContracts } from '../contract-field.js';
 import { contractTermsFromOperation, contractTermsFromProposal } from '../../../../lib/finance/decided-contract-terms.mjs';
 import { addMonths } from '../contract-registration.js';
-import { knownConditions, termsEditor } from './terms.js';
+import { knownConditions, termsEditor, termsList } from './terms.js';
 import { NEW_PROVIDER, NEW_PROVIDER_LABEL, newProviderFields } from '../shared/new-provider.js';
 
 const addDays = (day, days) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
@@ -195,19 +195,21 @@ export function openImportContract(ctx, entities, { providerId: presetProvider =
     const deadline = ends.value < today ? 'Contrato encerrado: fica na memória da carteira, sem tarefa de renovação.'
       : reviewOn <= today ? `O aviso prévio já começou (${formatDate(reviewOn)}): a revisão da renovação vence hoje.`
       : `Revisar a renovação até ${formatDate(reviewOn)} (${days} dias antes do fim).`;
-    const filled = Object.keys(editor.read() || {}).length;
+    // O que vai para a versão 1 aparece campo a campo: contar os campos não deixa ninguém conferir com o documento.
+    const terms = editor.read() || {}, filled = Object.keys(terms).length;
     const rows = [
       ['Instituição', providerLabel], ['Categoria', CONTRACT_CATEGORIES[category.value] || 'Não informada'], ['Título', title.value.trim()],
       entities.rows.length ? ['Entidade', entity.selectedOptions[0]?.text.replace(/^— /, '') || 'Nível de grupo'] : null,
       ['Vigência', `${formatDate(starts.value)} → ${formatDate(ends.value)}`], ['Aviso prévio', `${days} dias${autoRenew.checked ? ' · renovação automática' : ''}`],
       ['Próximo prazo', deadline], parent.value ? ['Contrato principal', parent.selectedOptions[0]?.text] : null,
-      ['Termos estruturados', filled ? `${filled} ${filled === 1 ? 'campo preenchido' : 'campos preenchidos'} (versão 1)` : 'Nenhum agora; podem ser estruturados depois'],
+      filled ? null : ['Termos estruturados', 'Nenhum agora; podem ser estruturados depois'],
       ['Origem', decided ? 'Contrato assinado fora do portal, declarado pela empresa. O vínculo com a decisão é confirmado em seguida.' : 'Carteira existente, declarada pela empresa. Sem concorrência, proposta ou aprovação no Arandu.'],
       ['Responsável pelo contrato', owner.value ? owner.selectedOptions[0]?.text : 'Você, quem está registrando'],
       ['Tarefa de renovação', 'Criada sem responsável automático: atribua na próxima ação do contrato.']
     ].filter(Boolean);
     review.replaceChildren(el('h3', { class: 'card-title', id: 'contract-import-review-title', text: 'Confira antes de gravar' }),
       el('dl', { class: 'deflist' }, rows.map(([label, value]) => el('div', { class: 'deflist-row' }, [el('dt', { text: label }), el('dd', { text: value })]))),
+      ...(filled ? [el('section', { class: 'stack-sm', 'data-testid': 'import-terms' }, [el('h4', { text: 'Termos estruturados, versão 1' }), termsList(category.value, terms)])] : []),
       mutedText('Nada foi gravado ainda. Confirme para registrar ou volte para corrigir.'));
   };
   // Intenção persistente (#276): uma request_key por intenção material, reenviada

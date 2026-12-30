@@ -4,7 +4,7 @@
 import { desiredFromQuery, negotiationInCourse, refinancingContract, refinancingPrefill } from './refinancing-intake.js';
 import { PRODUCTS, PRODUCT_IDS, checkAcquiringShares } from '../../../lib/finance/product-fields.mjs';
 import { groupOnlyDemand, passportPrefill, SOURCE_LABELS } from '../../../lib/finance/passport.mjs';
-import { negotiationNextStep, ACTOR_LABEL } from '../../../lib/finance/negotiation-next-step.mjs';
+import { negotiationNextStep, answeredText, offersOf, ACTOR_LABEL } from '../../../lib/finance/negotiation-next-step.mjs';
 import { el, icon, fold, daysUntil, relativeDays, formatDate, formatDateTime, productLabel, demandHeadline, RFQ_STATUS, fieldValue, todayIso, textSpan, textStrong, textItem, plural } from '../core.js';
 import { pill, linkButton, button, emptyState, errorState, person, progress, field, catalogControl, formValues, saveIndicator, toast, confirmDialog, tag, onSubmit, toastError } from '../ui.js';
 import { entitiesFailed, loadEntities, entityContextSelect, inContext, entityName, entityField } from './entities.js';
@@ -22,7 +22,7 @@ const ACTOR_TONE = { company: 'accent', institution: 'neutral', approver: 'warni
 // descartado a cada mudança de filtro. Nada aqui infere total global: a tela
 // diz quantas foram carregadas e se há mais neste filtro.
 const PAGE = 25;
-const CONTEXT_KEYS = ['proposals', 'invites', 'invites_count', 'owner_name', 'pending_approval', 'decision_id'];
+const CONTEXT_KEYS = ['proposals', 'recorded_proposals', 'unconfirmed_proposals', 'invites', 'invites_count', 'owner_name', 'pending_approval', 'decision_id'];
 
 export async function rfqList(ctx) {
   const entities = await loadEntities(ctx);
@@ -159,7 +159,7 @@ export async function rfqList(ctx) {
       && (!term || fold(`${rfq.title} ${rfq.description || ''}`).includes(term))
       && (!entitySelect || inContext(entities, rfq, entitySelect.value))
       && (!actor.value || stepOf(rfq)?.actor === actor.value));
-    const responses = (rfq) => (rfq.proposals || []).length;
+    const responses = (rfq) => offersOf(rfq).answered;
     visible.sort((a, b) => sort.value === 'recent' ? String(b.created_at).localeCompare(String(a.created_at))
       : sort.value === 'responses' ? responses(b) - responses(a)
         : String(['open', 'collecting', 'comparing', 'draft'].includes(a.status) ? a.response_deadline || '9999' : 'z').localeCompare(String(['open', 'collecting', 'comparing', 'draft'].includes(b.status) ? b.response_deadline || '9999' : 'z')));
@@ -168,7 +168,7 @@ export async function rfqList(ctx) {
       if (rowCache.has(rfq)) { rows.push(rowCache.get(rfq)); continue; }
       const days = daysUntil(rfq.response_deadline);
       const live = ['open', 'collecting'].includes(rfq.status);
-      const invited = (rfq.invites || []).length || rfq.invites_count || 0;
+      const { institutions: invited, recorded } = offersOf(rfq);
       const step = stepOf(rfq);
       const tr = el('tr', { class: 'row-link', dataset: { entity: 'rfq', id: rfq.id } }, [
         el('td', { 'data-label': 'Solicitação', class: 'cell-primary' }, [
@@ -181,7 +181,7 @@ export async function rfqList(ctx) {
           ? el('span', { class: 'date-cell' }, [textSpan(formatDate(rfq.response_deadline, { withYear: 'auto' })), live ? el('span', { class: 'date-rel', text: relativeDays(rfq.response_deadline) }) : null])
           : el('span', { class: 'muted', text: 'sem prazo' })),
         el('td', { 'data-label': 'Respostas' }, !rfq.contextLoaded ? el('span', { class: 'muted', text: 'Abra para ver convites e respostas' })
-          : invited || responses(rfq) ? progress(responses(rfq), Math.max(invited, responses(rfq)), { label: `${responses(rfq)} de ${invited} instituições responderam` }) : el('span', { class: 'muted', text: 'sem convites' })),
+          : invited || responses(rfq) ? progress(responses(rfq), Math.max(invited, responses(rfq)), { label: recorded ? answeredText(rfq) : `${responses(rfq)} de ${invited} instituições responderam` }) : el('span', { class: 'muted', text: 'sem convites' })),
         el('td', { 'data-label': 'Próxima ação', class: 'next-action' }, el('div', { class: 'next-action-line' }, step ? [
           el('span', { class: 'next-action-text' }, [textSpan(step.text), step.detail ? el('span', { class: 'row-sub', text: step.detail }) : null]),
           step.actor !== 'none' ? tag(ACTOR_LABEL[step.actor], ACTOR_TONE[step.actor]) : null, icon('chevronRight', { size: 14 })]

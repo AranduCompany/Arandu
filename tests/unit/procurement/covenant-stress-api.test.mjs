@@ -1,7 +1,10 @@
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { handleFinance } from '../../../lib/api/domains/finance.mjs';
+
+// "Hoje" é fixo: a premissa começa hoje, e sem data da primeira parcela o motor só aceita início do dia 1 ao 28.
+mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-27T15:00:00Z') });
 
 // ARA-27: POST /api/finance/economic-twin/di-impact com covenant_premises. Covenants lidos sob RLS
 // na organização; entidade e data de registro delimitam o escopo; nada é gravado. Rede simulada.

@@ -26,7 +26,7 @@ export async function providers(ctx) {
   const proposalsBy = new Map();
   for (const rfq of ctx.data.rfqs || []) {
     for (const invite of rfq.invites || []) participation.set(invite.provider_id, (participation.get(invite.provider_id) || 0) + 1);
-    for (const proposal of rfq.proposals || []) proposalsBy.set(proposal.provider_id, (proposalsBy.get(proposal.provider_id) || 0) + 1);
+    for (const proposal of [...(rfq.proposals ?? []), ...(rfq.recorded_proposals ?? [])]) proposalsBy.set(proposal.provider_id, (proposalsBy.get(proposal.provider_id) || 0) + 1);
   }
   const liveContracts = new Map();
   for (const contract of ctx.data.contracts || []) {
