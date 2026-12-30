@@ -98,7 +98,8 @@ export function openContract(ctx, contract, { initialDetail = null, start = null
   function render(detail) {
     lastDetail = detail;
     const current = detail.contract;
-    const effective = detail.effective;
+    // Antes do início do contrato nada vale ainda: lê-se (e corrige-se) a versão que vai valer.
+    const effective = detail.effective ?? detail.scheduled ?? null;
     const sections = [contractSummaryCard(ctx, detail, {
       onStructureTerms: () => termsForm(current, effective?.terms || {}),
       onAmendment: () => amendmentForm(current, effective?.terms || {}),
@@ -125,7 +126,7 @@ export function openContract(ctx, contract, { initialDetail = null, start = null
       version.changes.length ? el('ul', { class: 'diff-list' }, version.changes.map((change) => textItem(`${change.label}: ${change.change === 'added' ? 'incluído' : change.change === 'removed' ? 'removido' : 'alterado'} — ${formatDiff(current, change.key, change.before)} → ${formatDiff(current, change.key, change.after)}`))) : null
     ])));
     const termsActions = manage ? button(current.current_version ? 'Corrigir termos (nova versão)' : 'Registrar termos', { size: 'sm', iconName: 'edit', onClick: () => termsForm(current, effective?.terms || {}) }) : null;
-    sections.push(el('section', { class: 'cc-section' }, [el('div', { class: 'cc-head' }, [el('h3', { text: `Termos vigentes${effective ? ` (v${effective.version})` : ''}` }), termsActions]),
+    sections.push(el('section', { class: 'cc-section' }, [el('div', { class: 'cc-head' }, [el('h3', { text: detail.effective || !effective ? `Termos vigentes${effective ? ` (v${effective.version})` : ''}` : `Termos registrados (v${effective.version}), valem a partir de ${formatDate(effective.effective_from)}` }), termsActions]),
       termsList(current.product, effective?.terms, current.currency),
       detail.versions.length ? el('details', { class: 'cc-history' }, [el('summary', { text: `Histórico de versões (${detail.versions.length})` }), versions]) : null]));
     // Do contrato à exposição: operações ligadas, diferenças, uso no Digital Twin e divergências de pagamento.
@@ -349,7 +350,7 @@ export function openContract(ctx, contract, { initialDetail = null, start = null
   }
 
   // Quem veio registrar os termos começa no formulário; com termos já gravados, no contrato.
-  const begin = () => { if (start === 'terms' && manage && lastDetail?.contract.current_version === 0) termsForm(lastDetail.contract, lastDetail.effective?.terms || {}); };
+  const begin = () => { if (start === 'terms' && manage && lastDetail?.contract.current_version === 0) termsForm(lastDetail.contract, {}); };
   if (initialDetail) { body.replaceChildren(...render(initialDetail)); sectionIndex(body); begin(); }
   else load().then(begin);
   return dialog;

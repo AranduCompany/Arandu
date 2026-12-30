@@ -213,6 +213,20 @@ test('contrato sem termos pede o registro e abre no formulário; o que ainda nã
   await page.getByRole('dialog').getByRole('button', { name: 'Fechar' }).click();
   await expect(page).not.toHaveURL(/abrir=/);
 });
+test('termos gravados antes do início aparecem com a data em que passam a valer, e corrigir parte deles', async ({ page }) => {
+  const starts = day(7), FRESH = contract(1, { title: 'Giro novo', starts_on: starts, current_version: 1 });
+  const scheduled = { version: 1, effective_from: starts, source: 'manual', recorded_at: new Date().toISOString(), terms: { indexer: 'cdi', di_percentage: 112.5, principal_amount: 225000 } };
+  await setup(page, { contracts: [FRESH], detailExtra: { contract: FRESH, effective: null, scheduled, versions: [{ ...scheduled, changes: [] }] } });
+  await page.goto(`/finance/contracts.html?abrir=contrato#contract-${FRESH.id}`);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: /^Termos registrados \(v1\), valem a partir de / })).toBeVisible();
+  await expect(dialog.locator('.contract-summary')).toContainText(/Versão 1, a partir de/);
+  await expect(dialog.locator('.contract-summary')).not.toContainText('Não registrados');
+  await dialog.getByRole('button', { name: 'Corrigir termos (nova versão)' }).click();
+  // Em branco, a correção apagaria o que já estava gravado.
+  await expect(dialog.getByLabel(/^Percentual do DI/)).toHaveValue(/112[.,]5/);
+  await expect(dialog.getByLabel(/^Valor principal contratado/)).toHaveValue(/225/);
+});
 test('na lista, a falta de termos é o próximo passo só de quem a tem; se vale para todos, é dita uma vez', async ({ page }) => {
   await setup(page, { contracts: [...many(4), contract(2000, { title: 'Linha nova', ends_on: day(700), current_version: 0 })] });
   await page.goto('/finance/contracts.html');

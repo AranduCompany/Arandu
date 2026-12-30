@@ -30,7 +30,8 @@ export function contractSummary(detail, { members = [] } = {}) {
   const deadline = noticeKnown && isoDay(c.ends_on) ? stage.deadline : null;
   const owner = c.owner_id ? members.find((m) => m.user_id === c.owner_id) : null;
   const gaps = [];
-  if (!detail.effective) gaps.push({ key: 'terms', text: 'Termos não registrados: sem eles não há comparação de tarifas cobradas nem diferença entre versões.', action: 'terms' });
+  const registered = detail.effective ?? detail.scheduled ?? null;
+  if (!registered) gaps.push({ key: 'terms', text: 'Termos não registrados: sem eles não há comparação de tarifas cobradas nem diferença entre versões.', action: 'terms' });
   if (live && !isoDay(c.ends_on)) gaps.push({ key: 'end', text: 'Sem fim de vigência: os marcos de renovação (90/60/30 dias) não podem ser criados.' });
   if (live && isoDay(c.ends_on) && !deadline) gaps.push({ key: 'notice', text: 'Sem aviso prévio registrado: a data-limite para avisar a não renovação é desconhecida.', action: 'amendment' });
   if (live && !c.owner_id) gaps.push({ key: 'owner', text: 'Sem responsável: ninguém recebe os avisos de renovação deste contrato.' });
@@ -52,7 +53,7 @@ export function contractSummary(detail, { members = [] } = {}) {
     debtClosed: debtClosed(c),
     replaced: replacedStep(c, todayIso()),
     autoRenew: c.auto_renew === true ? 'Sim' : c.auto_renew === false ? 'Não' : 'Não informado',
-    version: detail.effective?.version || null,
+    version: registered?.version || null, versionFrom: detail.effective ? null : registered?.effective_from ?? null,
     owner: c.owner_id ? owner?.display_name || 'Pessoa sem acesso atual a esta organização' : null,
     gaps: serverGaps || gaps,
   };
@@ -74,7 +75,7 @@ export function contractSummaryCard(ctx, detail, { onStructureTerms = null, onAm
     row('Renovação automática', s.autoRenew),
     row('Moeda', c.currency || 'Não informada'),
     row('Origem', origin),
-    row('Termos vigentes', s.version ? `Versão ${s.version}` : 'Não registrados'),
+    row(s.versionFrom ? 'Termos registrados' : 'Termos vigentes', s.version ? `Versão ${s.version}${s.versionFrom ? `, a partir de ${formatDate(s.versionFrom)}` : ''}` : 'Não registrados'),
     row('Responsável', s.owner || 'Sem responsável'),
   ]);
   const manage = ctx.can('create_rfq');

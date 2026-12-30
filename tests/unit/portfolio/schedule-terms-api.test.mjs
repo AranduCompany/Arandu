@@ -26,7 +26,14 @@ test('vale a última versão em vigor; contrato dividido entre operações e con
   });
   assert.deepEqual(rows, [{ facility_id: 'f1', contract_id: 'c1', contract_version: 2, monthly: true, amortization: 'sac' }, { facility_id: 'f5', contract_id: 'c5', contract_version: 1, monthly: false, amortization: null }]);
   assert.ok(asked.every((path) => path.includes(`organization_id=eq.${ORG}`)));
-  assert.match(asked.find((path) => path.includes('fin_contract_versions')), new RegExp(`effective_from=lte.${new Date().toISOString().slice(0, 10)}`));
+});
+
+test('aditivo futuro ainda não vale; contrato que não começou é lido pelos termos que vão valer', async () => {
+  const at = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+  const version = (contract_id, number, effective_from, amortization) => ({ contract_id, version: number, effective_from, amortization, payment_schedule: MONTHLY });
+  const { rows } = await read({ fin_facilities: [{ id: 'f1', contract_id: 'c1' }, { id: 'f2', contract_id: 'c2' }], fin_contract_versions: [version('c1', 1, at(-90), 'sac'), version('c1', 2, at(30), 'bullet'),
+    version('c2', 1, at(7), 'sac'), version('c2', 2, at(7), 'price'), version('c2', 3, at(90), 'bullet')] });
+  assert.deepEqual(rows.map((row) => [row.facility_id, row.contract_version, row.amortization]), [['f1', 1, 'sac'], ['f2', 2, 'price']]);
 });
 
 test('leitura que falha é erro, não "nenhum contrato declara"', async () => {

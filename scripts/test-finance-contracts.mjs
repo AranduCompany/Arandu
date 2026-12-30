@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { handleFinance } from '../lib/api/domains/finance.mjs';
 import { contractTermSuggestions } from '../lib/finance/fact-application.mjs';
-import { normalizeContractTerms, diffContractTerms, effectiveTerms, nextOccurrence, contractTermFields } from '../lib/finance/contract-terms.mjs';
+import { normalizeContractTerms, diffContractTerms, effectiveTerms, scheduledTerms, nextOccurrence, contractTermFields } from '../lib/finance/contract-terms.mjs';
 
 // Contract & Renewal Center v2: catálogo de termos (allowlist), diff factual,
 // termos efetivos por data, recorrência e fronteira da API.
@@ -42,6 +42,9 @@ const ACTOR = '00000000-0000-4000-8000-0000000000a1';
   const versions = [{ version: 1, effective_from: '2026-01-01', terms: { a: 1 } }, { version: 2, effective_from: '2026-06-01', terms: { a: 2 } }, { version: 3, effective_from: '2027-01-01', terms: { a: 3 } }];
   assert.equal(effectiveTerms(versions, '2026-07-01').version, 2, 'aditivo futuro ainda não vale');
   assert.equal(effectiveTerms(versions, '2025-01-01'), null);
+  // Antes do início: a correção gravada com a mesma vigência vale no lugar da primeira; o aditivo posterior, não.
+  assert.equal(scheduledTerms([...versions, { version: 4, effective_from: '2026-01-01', terms: { a: 4 } }], '2025-01-01').version, 4);
+  assert.deepEqual([scheduledTerms(versions, '2026-07-01'), scheduledTerms([], '2026-07-01')], [null, null]);
   assert.equal(nextOccurrence('2026-01-31', 'monthly'), '2026-02-28', 'fim de mês não pula mês');
   assert.equal(nextOccurrence('2026-11-15', 'quarterly'), '2027-02-15');
   assert.equal(nextOccurrence('2026-11-15', 'none'), null);
