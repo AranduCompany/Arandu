@@ -318,6 +318,7 @@ export async function economicImpact(ctx) {
     const none = nothingInCdi(result);
     if (none) return [emptyState({ title: none.title, text: none.text, iconName: 'layers',
       action: none.kind === 'no_cdi' ? button('Ver outros fatores', { type: 'button', onClick: () => workbench.select('fatores', { focus: true }) })
+        : none.kind === 'not_started' ? linkButton('Abrir a carteira', ctx.href(portfolioHref(entitySelect.value)), { iconName: 'layers' })
         : canPropose(ctx.viewer?.role) ? linkButton('Registrar na carteira', ctx.href(portfolioHref(entitySelect.value)), { iconName: 'layers' }) : null })];
     const out = [];
     // Primeiro a resposta (efeito e quando pesa), depois o que ela cobre e em que se apoia.

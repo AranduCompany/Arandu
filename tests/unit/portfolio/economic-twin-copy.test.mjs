@@ -100,3 +100,16 @@ test('o cronograma que o formulário do contrato declara é o que os cálculos r
   assert.equal(explicitMonthlySchedule(normalizeContractTerms('credit', { payment_schedule: MONTHLY_SCHEDULE }).values.payment_schedule), true, 'depois de guardado também');
   assert.equal(explicitMonthlySchedule('Mensal, conforme cláusula 4'), false);
 });
+
+test('contratada que ainda não começou diz a data, sem lacuna nem passo, e o total explica que ela virá', () => {
+  const next = { classification: 'out_of_scope', reasons: ['starts_after_cutoff'], begins_on: '2027-04-15', missing_terms: [], conflicts: [] };
+  assert.deepEqual([exposureView(next).label, exposureView(next).text], ['Ainda não começou', 'A operação começa em 15/04/2027. Entra na conta quando o valor for liberado e o saldo, registrado.']);
+  assert.deepEqual([exposureGaps(next), exposureSteps(next)], [[], []]);
+  assert.equal(exposureView({ ...next, classification: 'outside_di', reasons: ['indexer_not_di'] }).label, 'Ainda não começou');
+  assert.ok(exposureRank({ classification: 'candidate_incomplete' }) < exposureRank(next) && exposureRank(next) < exposureRank({ classification: 'outside_di' }));
+  const complete = { consolidated_di_exposure: { status: 'complete', by_currency: { BRL: '10.00' } } }, none = { consolidated_di_exposure: { status: 'no_di_exposure_registered' } };
+  assert.match(consolidatedView(complete, [next]).text, /na data de corte\. 1 operação contratada ainda não começou e entra quando o saldo for registrado\.$/);
+  assert.match(consolidatedView(none, [next, next]).text, /2 operações contratadas ainda não começaram e entram quando o saldo for registrado\.$/);
+  // A prefixada que vai começar não entra no total em CDI, nem agora nem depois.
+  assert.doesNotMatch(consolidatedView(complete, [{ ...next, classification: 'outside_di' }]).text, /ainda não começou/);
+});

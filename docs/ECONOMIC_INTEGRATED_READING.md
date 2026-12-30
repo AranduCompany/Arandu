@@ -81,7 +81,7 @@ a tela diz isso.
 - Cenário-base: CDI observado na janela, anualizado a 252 dias úteis. Premissa: taxa constante no horizonte.
 - Cenário alternativo: base + `shock_pp`. Selic nunca é convertida em CDI.
 - Versão da metodologia: `economic-impact-read-v1`, com `economic-di-service-impact-v2` e
-  `economic-twin-di-exposure-v2` declarados na resposta.
+  `economic-twin-di-exposure-v3` declarados na resposta.
 
 ## Saída
 

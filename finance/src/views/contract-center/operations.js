@@ -49,7 +49,7 @@ function exposure(out, operation) {
   const view = exposureView(row);
   const gaps = exposureGaps(row);
   return el('div', { class: 'stack' }, [el('p', { class: 'small' }, [tag(view.label, view.tone), ` ${view.text}`]),
-    mutedText(row.balance?.outstanding ? `Saldo de ${moneyIn(row.balance.outstanding, operation.currency)}${row.balance.as_of ? ` em ${formatDate(row.balance.as_of)}` : ''}.` : 'Nenhum saldo registrado. Ausência de saldo não é saldo zero.'),
+    row.begins_on ? null : mutedText(row.balance?.outstanding ? `Saldo de ${moneyIn(row.balance.outstanding, operation.currency)}${row.balance.as_of ? ` em ${formatDate(row.balance.as_of)}` : ''}.` : 'Nenhum saldo registrado. Ausência de saldo não é saldo zero.'),
     gaps.length ? mutedText(`Pendências: ${gaps.join('; ')}.`) : null].filter(Boolean));
 }
 

@@ -237,3 +237,16 @@ test('data de corte passada não mostra operações que terminam: contrato e sol
   const past = await call({ legal_entity_id: h.ENT, as_of: '2026-06-30' });
   assert.deepEqual([past.endings.items, past.leftovers.items], [null, null]);
 });
+
+test('contrato que ainda não começou: os termos já registrados contam, mesmo valendo só a partir do início', async () => {
+  const facility = h.state.facilities.find((f) => f.id === h.FAC_CDI), version = h.state.versions.find((v) => v.contract_id === h.CONTRACT);
+  Object.assign(facility, { starts_on: '2099-01-10', maturity_on: '2100-01-10' });
+  h.state.balances = h.state.balances.filter((b) => b.facility_id !== h.FAC_CDI);
+  const read = async () => { const { structure } = await call({ legal_entity_id: h.ENT }); return [structure.operations.find((o) => o.facility_id === h.FAC_CDI), structure.coverage.find((c) => c.id === 'terms')]; };
+  version.effective_from = '2099-01-10';
+  const [operation, terms] = await read();
+  assert.deepEqual([operation.balance_state, operation.contract_version], ['not_started', version.version]);
+  assert.equal(terms.missing.some((row) => row.facility_id === h.FAC_CDI), false);
+  h.state.versions = h.state.versions.filter((v) => v.contract_id !== h.CONTRACT);
+  assert.equal((await read())[0].contract_version, null, 'sem termos registrados, a falta continua dita');
+});

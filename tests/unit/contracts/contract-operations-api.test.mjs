@@ -113,3 +113,11 @@ test('decisão sem a proposta guardada, ou não lida, é dita; o rascunho fica s
   assert.deepEqual([failed.accepted.status, 'principal_amount' in failed.draft], ['unavailable', false]);
   assert.equal((await call()).accepted.status, 'not_applicable', 'contrato fora de uma concorrência não lê decisão');
 });
+
+test('operação que ainda não começou chega com a data de início, sem termo nem saldo faltando', async () => {
+  const next = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+  const out = await call((table, url) => (table === 'fin_facilities' && !url.includes('contract_id=is.null') ? [facility({ starts_on: next })]
+    : table === 'fin_facility_balances' ? [] : table === 'fin_contracts' ? base(table, url).map((row) => ({ ...row, starts_on: next })) : base(table, url)));
+  const [row] = out.exposures.rows;
+  assert.deepEqual([row.classification, row.begins_on, row.missing_terms], ['out_of_scope', next, []]);
+});

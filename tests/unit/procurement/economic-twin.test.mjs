@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { projectDiExposureSnapshot, DI_TWIN_CLASSIFICATIONS, DI_TWIN_METHODOLOGY } from '../../../lib/finance/economic-twin.mjs';
+import { projectIpcaExposures } from '../../../lib/finance/economic-twin-ipca.mjs';
 import { normalizeContractTerms, parseDiCalendar } from '../../../lib/finance/contract-terms.mjs';
 
 const ORG = 'org-a';
@@ -236,4 +237,33 @@ test('catálogo de termos aceita os campos DI e recusa calendário inválido', (
   assert.deepEqual(ok.values, { di_percentage: 100, di_convention: 'di_252_effective_multiplicative', di_calendar: 'nenhum' });
   assert.equal(normalizeContractTerms('credit', { di_calendar: '2026-13-01' }).errors.length, 1);
   assert.equal(normalizeContractTerms('credit', { di_convention: 'act_365' }).errors.length, 1);
+});
+
+test('contratada que ainda não começou não é lacuna: sai do total com a data e não o impede', () => {
+  const next = facility({ id: 'f2', contract_id: 'c2', name: 'Nova linha', starts_on: '2026-11-15' });
+  const terms = version({ contract_id: 'c2', effective_from: '2026-11-15' });
+  const now = snap({ facilities: [facility({ starts_on: '2026-01-15' }), next], versions: [version(), terms] });
+  const row = byId(now, 'f2');
+  assert.deepEqual([row.classification, row.reasons, row.missing_terms, row.begins_on], ['out_of_scope', ['starts_after_cutoff'], [], '2026-11-15']);
+  assert.deepEqual(now.summary.consolidated_di_exposure, { status: 'complete', by_currency: { BRL: '1000000.50' }, blocking: [] });
+  assert.equal(now.summary.di_rows, 1);
+  assert.equal(byId(now, 'f1').begins_on, undefined);
+  // No dia do início ela volta a ser cobrada: o que falta então é o saldo.
+  const started = byId(snap({ facilities: [facility(), next], versions: [version(), terms], asOf: '2026-11-15' }), 'f2');
+  assert.deepEqual([started.classification, started.missing_terms], ['candidate_incomplete', ['balance_known_at_cutoff']]);
+});
+
+test('com saldo registrado, a data de início não tira a operação da conta; histórico ambíguo continua conflito', () => {
+  const early = snap({ facilities: [facility({ starts_on: '2026-11-15' })] });
+  assert.deepEqual([byId(early, 'f1').classification, byId(early, 'f1').begins_on], ['calculable_di_252', undefined]);
+  const entries = ['2026-12-01', '2026-10-01'].map((starts_on) => history({ previous: { starts_on } }));
+  assert.equal(byId(snap({ facilities: [facility({ starts_on: '2026-11-15' })], facilityHistory: entries, balances: [] }), 'f1').classification, 'evidence_conflict');
+});
+
+test('outro índice continua fora do CDI, e a de IPCA que não começou não conta como cobertura faltando', () => {
+  const row = (id, indexer) => facility({ id, indexer, contract_id: null, starts_on: '2026-11-15' });
+  const result = snap({ facilities: [row('pre', 'pre'), row('ipca', 'ipca'), row('sem', null)], versions: [], balances: [] });
+  assert.deepEqual(['pre', 'ipca', 'sem'].map((id) => [byId(result, id).classification, byId(result, id).begins_on, Boolean(byId(result, id).ipca_source)]),
+    [['outside_di', '2026-11-15', false], ['outside_di', '2026-11-15', false], ['out_of_scope', '2026-11-15', false]]);
+  assert.equal(projectIpcaExposures(result).coverage.status, 'no_ipca_exposure_registered');
 });

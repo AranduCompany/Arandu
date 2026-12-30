@@ -193,7 +193,7 @@ export async function economicTwinPage(ctx) {
     const contract = UUID.test(String(row.contract_id ?? '')) ? ctx.href(`/finance/contracts.html?abrir=contrato#contract-${row.contract_id}`) : null;
     const evidence = [
       // Fora do CDI e do IPCA o contrato não é consultado: a tela não afirma nada sobre a versão dele.
-      row.contract_version ? `Contrato, versão ${row.contract_version}` : !row.contract_id ? 'Sem contrato vinculado' : row.classification === 'outside_di' ? 'Contrato vinculado' : 'Contrato sem versão conhecida na data',
+      row.contract_version ? `Contrato, versão ${row.contract_version}` : !row.contract_id ? 'Sem contrato vinculado' : row.classification === 'outside_di' || row.begins_on ? 'Contrato vinculado' : 'Contrato sem versão conhecida na data',
       row.balance?.recorded_at ? `saldo registrado em ${formatDateTime(row.balance.recorded_at)}` : null,
       row.attributes_changed_after_cutoff ? 'a operação mudou depois da data de corte; vale o estado da data' : null
     ].filter(Boolean).join(' · ');
@@ -203,7 +203,7 @@ export async function economicTwinPage(ctx) {
         tag(indexerLabel(row.indexer), 'neutral'),
         tag(view.label, view.tone)
       ]),
-      el('p', { class: 'num', text: balance }),
+      row.begins_on ? null : el('p', { class: 'num', text: balance }),
       mutedText(view.text),
       gaps.length ? el('ul', { class: 'impact-list', role: 'list', 'aria-label': 'O que falta ou conflita' }, gaps.map((text) => el('li', { text }))) : null,
       // Numa data passada, o que faltava pode já ter sido registrado: o passo só aparece na leitura de hoje.

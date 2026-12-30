@@ -96,7 +96,7 @@ reset();
 {
   const res = await call(`${base}&as_of=2026-10-31`);
   assert.equal(res.payload.ok, true);
-  assert.equal(res.payload.methodology, 'economic-twin-di-exposure-v2');
+  assert.equal(res.payload.methodology, 'economic-twin-di-exposure-v3');
   assert.equal(res.payload.cutoff, '2026-10-31T23:59:59.999Z');
   const cdi = res.payload.exposures.find((row) => row.facility_id === FAC_CDI);
   assert.equal(cdi.classification, 'calculable_di_252');
