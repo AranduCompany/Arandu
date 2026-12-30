@@ -2,7 +2,7 @@
 // Portal da instituição: ver oportunidades, entender a demanda, responder e
 // acompanhar. Mais simples que o portal da empresa, de propósito.
 
-import { PRODUCTS, PRODUCT_IDS } from '../../../lib/finance/product-fields.mjs';
+import { PRODUCTS, PRODUCT_IDS, requiredProposalFields } from '../../../lib/finance/product-fields.mjs';
 import { greeting, el, icon, formatDate, formatDateTime, relativeDays, daysUntil, productLabel, demandHeadline, fieldValue, PROPOSAL_STATUS, timeAgo, textSpan, textStrong, todayIso } from '../core.js';
 import { card, pill, tag, button, linkButton, emptyState, errorState, loading, definitionList, toast, confirmDialog, field, catalogControl, formValues, saveIndicator, onSubmit, mutedText } from '../ui.js';
 import { collaboration } from './shared/collaboration.js';
@@ -29,10 +29,9 @@ function assignmentState(row) {
 // Pendências da própria proposta, a partir dos termos da versão enviada:
 // condições obrigatórias em branco e validade. Nada da empresa ou de concorrentes.
 export function proposalPending(row) {
-  const fields = PRODUCTS[row.product]?.proposalFields || [];
   const terms = row.terms || {};
   const blank = (value) => value === null || value === undefined || value === '';
-  const missing = row.version ? fields.filter((spec) => spec.required && spec.key !== 'institution' && blank(terms[spec.key])).map((spec) => spec.label.replace(/\s*\(.*\)$/, '')) : [];
+  const missing = row.version ? requiredProposalFields(row.product, terms).filter((spec) => spec.key !== 'institution' && blank(terms[spec.key])).map((spec) => spec.label.replace(/\s*\(.*\)$/, '')) : [];
   const live = [...OPEN, 'comparing'].includes(row.rfq_status);
   const days = row.version && terms.valid_until ? daysUntil(terms.valid_until) : null;
   const validity = !row.version || !live ? null
@@ -252,9 +251,12 @@ export async function providerRfqs(ctx) {
 
 // ------------------------------------------------------------- proposta
 const REQUIRED_FIRST = {
-  credit: [['Condições principais', ['institution', 'product_name', 'offered_amount', 'interest_rate_month', 'term_months']], ['Custo e amortização', ['cet_year', 'index', 'index_spread', 'fees_amount', 'declared_total_cost', 'amortization', 'grace_months']], ['Garantias, prazo e observações', ['collateral_required', 'valid_until', 'contracting_days', 'conditions_precedent', 'notes']], ['Contratação parcial', ['accepts_partial_award', 'min_award_amount', 'max_award_amount']]],
+  credit: [['Condições principais', ['institution', 'product_name', 'offered_amount', 'term_months', 'index', 'index_spread', 'interest_rate_month']], ['Custo e amortização', ['cet_year', 'fees_amount', 'declared_total_cost', 'amortization', 'grace_months']], ['Garantias, prazo e observações', ['collateral_required', 'valid_until', 'contracting_days', 'conditions_precedent', 'notes']], ['Contratação parcial', ['accepts_partial_award', 'min_award_amount', 'max_award_amount']]],
   acquiring: [['Condições principais', ['institution', 'product_name', 'mdr_debit', 'mdr_credit_cash']], ['Demais taxas e liquidação', ['mdr_credit_installment', 'pix_fee', 'anticipation_rate', 'settlement_days', 'terminal_rent', 'gateway_cost']], ['Contrato e observações', ['contract_months', 'early_exit_penalty', 'chargeback_terms', 'extra_services', 'valid_until', 'contracting_days', 'conditions_precedent', 'notes']]]
 };
+
+// Prefixada tem taxa mensal; em CDI, IPCA ou outro índice, a taxa é o índice mais o spread.
+const RATE_HINTS = { index: 'Pré-fixado ou em branco: a taxa é a mensal.', interest_rate_month: 'Dispensada quando a proposta tem índice e spread.' };
 
 export async function providerProposal(ctx) {
   const rows = ctx.data.assignments || [];
@@ -327,7 +329,7 @@ export async function providerProposal(ctx) {
       const control = catalogControl(item, assignment.terms?.[key] ?? null);
       control.setAttribute('aria-label', item.label);
       if (key === 'institution' && !control.value) control.value = ctx.organization.legal_name;
-      const wrap = field({ label: item.label, control, required: Boolean(item.required), className: item.type === 'text' && (item.max ?? 0) > 400 ? 'span-2' : '' });
+      const wrap = field({ label: item.label, control, required: Boolean(item.required), hint: assignment.product === 'credit' ? RATE_HINTS[key] : null, className: item.type === 'text' && (item.max ?? 0) > 400 ? 'span-2' : '' });
       wraps.set(key, wrap);
       grid.append(wrap);
     }
@@ -345,7 +347,6 @@ export async function providerProposal(ctx) {
   form.append(el('div', { class: 'proposal-bar' }, [el('div', { class: 'proposal-bar-status' }, [completion, indicator.node]), el('div', { class: 'proposal-bar-actions' }, [saveButton, submit])]),
     mutedText('Depois do envio, cada alteração cria uma nova versão. A empresa vê todas as versões, com data e a revisão da solicitação que cada uma respondeu.'));
 
-  const required = spec.proposalFields.filter((item) => item.required);
   const values = () => {
     const entries = formValues(form);
     delete entries.__note;
@@ -354,7 +355,13 @@ export async function providerProposal(ctx) {
   };
   const updateCompletion = () => {
     const current = values();
-    const missing = required.filter((item) => current[item.key] === undefined);
+    const required = requiredProposalFields(assignment.product, current), missing = required.filter((item) => current[item.key] === undefined);
+    // O asterisco acompanha o que está digitado: com índice e spread, a taxa mensal deixa de ser obrigatória.
+    for (const item of spec.proposalFields.filter((entry) => entry.required)) {
+      const needed = required.includes(item), mark = wraps.get(item.key)?.querySelector('.req'), control = form.elements.namedItem(item.key);
+      if (mark) mark.hidden = !needed;
+      if (control) control.required = needed;
+    }
     completion.replaceChildren(icon(missing.length ? 'edit' : 'checkCircle', { size: 14 }), textSpan(missing.length ? `${required.length - missing.length} de ${required.length} campos obrigatórios · falta ${missing.map((item) => item.label.replace(/\s*\(.*\)$/, '')).join(', ')}` : 'Campos obrigatórios completos'));
   };
   updateCompletion();
@@ -402,6 +409,7 @@ export async function providerProposal(ctx) {
     }).catch((error) => indicator.set('error', `Não foi possível carregar o rascunho: ${error.message}`));
     const touched = (event) => {
       wraps.get(event.target.name)?.setError('');
+      if (['index', 'index_spread'].includes(event.target.name)) wraps.get('interest_rate_month')?.setError('');
       dirty = true;
       updateCompletion();
       if (blocked) return;
@@ -429,8 +437,8 @@ export async function providerProposal(ctx) {
     event.preventDefault();
     const terms = values();
     let firstInvalid = null;
-    for (const item of required) {
-      if (terms[item.key] === undefined) { wraps.get(item.key)?.setError('Obrigatório para enviar.'); firstInvalid ||= form.elements.namedItem(item.key); }
+    for (const item of requiredProposalFields(assignment.product, terms)) {
+      if (terms[item.key] === undefined) { wraps.get(item.key)?.setError(item.key === 'interest_rate_month' && terms.index && terms.index !== 'pre' ? 'Informe o spread do índice ou esta taxa.' : 'Obrigatório para enviar.'); firstInvalid ||= form.elements.namedItem(item.key); }
     }
     for (const control of form.querySelectorAll('input[type=number], [data-typed]')) if (control.value !== '' && !control.checkValidity()) { wraps.get(control.name)?.setError(control.validationMessage); firstInvalid ||= control; }
     if (firstInvalid) { firstInvalid.closest('details')?.setAttribute('open', ''); firstInvalid.focus(); toast('Preencha os campos obrigatórios antes de enviar.', 'error'); return; }
@@ -444,17 +452,18 @@ export async function providerProposal(ctx) {
     const gaps = assignment.product === 'credit' ? proposalCashflowMissing(terms) : [];
     let completing = null;
     const gapNote = gaps.length ? el('div', { class: 'callout callout-info', id: 'proposal-gaps' }, [icon('info'), el('div', { class: 'stack' }, [textSpan(proposalCompletionText(gaps)),
-      el('div', {}, button('Completar agora', { size: 'sm', onClick: (event) => { completing = gaps[0].field; event.currentTarget.closest('dialog').close('cancel'); } }))])]) : null;
+      el('div', {}, button('Completar agora', { size: 'sm', onClick: (event) => { completing = gaps.map((gap) => gap.field); event.currentTarget.closest('dialog').close('cancel'); } }))])]) : null;
     // Data já passada costuma vir da versão anterior: a empresa leria a proposta nova como vencida.
     const until = proposalValidity(terms, todayIso());
     const lateNote = until?.expired ? el('div', { class: 'callout callout-warning', id: 'proposal-late' }, [icon('alert'), el('div', { class: 'stack' }, [textSpan(`A validade informada, ${formatDate(until.on)}, já passou. A empresa vai receber esta versão como vencida.`),
-      el('div', {}, button('Corrigir a validade', { size: 'sm', onClick: (event) => { completing = 'valid_until'; event.currentTarget.closest('dialog').close('cancel'); } }))])]) : null;
+      el('div', {}, button('Corrigir a validade', { size: 'sm', onClick: (event) => { completing = ['valid_until']; event.currentTarget.closest('dialog').close('cancel'); } }))])]) : null;
     const ok = await confirmDialog({ title: assignment.version ? `Enviar a versão ${assignment.version + 1}?` : 'Enviar proposta?', confirmLabel: 'Enviar proposta',
       description: `A empresa verá estas condições como resposta à revisão ${assignment.rfq_revision || 1} da solicitação.`, body: [lateNote, gapNote, summary].filter(Boolean) });
     if (!ok && completing) {
-      const control = form.elements.namedItem(completing);
-      control?.closest('details')?.setAttribute('open', '');
-      control?.focus();
+      // Tudo o que falta fica à vista, mesmo em seção recolhida; o foco vai para o primeiro.
+      const controls = completing.map((key) => form.elements.namedItem(key)).filter(Boolean);
+      for (const control of controls) control.closest('details')?.setAttribute('open', '');
+      controls[0]?.focus();
     }
     if (!ok) return;
     submit.disabled = true;

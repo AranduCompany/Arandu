@@ -6,7 +6,9 @@ import { blankConditions, buildComparison } from '../../../lib/finance/compariso
 import { commonCreditScenarios } from '../../../lib/finance/credit-scenario.mjs';
 import { missingComparable } from '../../../lib/finance/negotiation-board.mjs';
 import { requestedProposal } from '../../../lib/finance/approval-turn.mjs';
-import { proposalFields } from '../../../lib/finance/product-fields.mjs';
+import { normalizeProposal, proposalFields } from '../../../lib/finance/product-fields.mjs';
+import { indexedRateReason } from '../../../lib/finance/products.mjs';
+import { splitAward } from '../../../lib/finance/split-award.mjs';
 
 const CDI = { index: 'cdi', index_spread: 3.2 };
 
@@ -66,4 +68,32 @@ test('o pedido de aprovação encontra a proposta do portal ou a transcrição g
   assert.equal(requestedProposal({ proposal_id: 'p1' }, null), null);
   const external = requestedProposal({ external_proposal_id: 'x1', proposal_version: 2, snapshot: { selected_source: { provider_name: 'Banco Horizonte', terms: CDI, currency: null } } }, rfq);
   assert.deepEqual([external.id, external.version, external.provider_name, external.currency, external.origin], ['x1', 2, 'Banco Horizonte', null, 'buyer_recorded_external']);
+});
+
+test('envio pelo portal: índice com spread dispensa a taxa mensal; sem um dos dois ela continua obrigatória', () => {
+  const base = { institution: 'Banco', product_name: 'Giro', offered_amount: '5000000', term_months: '12' };
+  const errors = (terms) => normalizeProposal('credit', { ...base, ...terms }).errors;
+  const RATE = ['Taxa (% a.m.): campo obrigatório.'];
+  for (const index of ['cdi', 'ipca', 'selic', 'tr', 'outro']) {
+    assert.deepEqual(errors({ index, index_spread: '3.2' }), [], index);
+    assert.deepEqual(errors({ index, index_spread: '0' }), [], `${index} com spread zero declarado`);
+    assert.deepEqual(errors({ index }), RATE, `${index} sem spread`);
+    // O que já era aceito continua aceito: "110% do CDI" não tem spread, e a instituição informa a taxa equivalente.
+    assert.deepEqual(errors({ index, interest_rate_month: '1.2' }), []);
+  }
+  for (const terms of [{}, { index: 'pre' }, { index: 'pre', index_spread: '3' }, { index_spread: '3' }]) assert.deepEqual(errors(terms), RATE, JSON.stringify(terms));
+  assert.deepEqual(errors({ index: 'cdi', index_spread: 'abc' }).length, 1, 'spread inválido é dito como erro do spread');
+  const { values } = normalizeProposal('credit', { ...base, index: 'cdi', index_spread: '3.2' });
+  assert.equal('interest_rate_month' in values, false, 'nada é gravado no lugar da taxa');
+  assert.equal(proposalRateText(values), 'CDI + 3,2% a.a.');
+  assert.ok(normalizeProposal('acquiring', { institution: 'A', product_name: 'B', index: 'cdi', index_spread: 1 }).errors.length >= 2, 'adquirência não muda');
+});
+
+test('oferta indexada sem taxa mensal: o motivo dito é o índice, não um campo que falta', () => {
+  assert.match(indexedRateReason({ index: 'outro' }), /indexada a outro indexador depende/);
+  const offer = (id, terms) => ({ id, status: 'submitted', provider_name: id, currency: 'BRL', terms: { offered_amount: 100, term_months: 12, min_award_amount: 1, ...terms } });
+  const out = splitAward({ amount: 100 }, [{ proposal_id: 'a', amount: '50' }, { proposal_id: 'b', amount: '50' }],
+    [offer('a', CDI), offer('b', { index: 'pre', interest_rate_month: 1, amortization: 'price', grace_months: 0, fees_amount: 0 })]);
+  assert.deepEqual(out.consolidated.per_line.map((row) => row.estimate), [false, true]);
+  assert.match(out.consolidated.per_line[0].reason, /indexada a CDI depende de projeção/);
 });
