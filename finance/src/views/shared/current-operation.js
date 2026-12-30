@@ -88,11 +88,16 @@ export function contractCloseout(ctx, rfq, resulting, onState = null) {
     const bare = live.filter((row) => row.outstanding === null && row.used === null), waiting = bare.filter((row) => row.begins), unfunded = bare.filter((row) => !waiting.includes(row));
     const unscheduled = live.filter((row) => row.unscheduled && Number(row.outstanding) > 0 && !REVOLVING_KINDS.includes(row.facility.kind));
     const twice = open.some((row) => Number(row.outstanding) > 0) && live.some((row) => Number(row.outstanding) > 0);
+    // Sem os termos, a dívida indexada tem saldo mas nenhuma taxa contratual que o Twin e os cenários possam usar.
+    const untermed = resulting.current_version === 0 && ['active', 'renewing'].includes(resulting.status), termsNext = { title: 'Registre os termos do contrato novo', text: 'As condições da proposta aceita já vêm sugeridas; confira no contrato assinado. Sem os termos, dívida em CDI ou IPCA fica fora dos cenários de juros.' };
+    const terms = () => import('../contract-center.js').then((m) => m.openContract(ctx, resulting, { start: 'terms' })).catch(toastError);
     onState?.(!next.length ? { title: open.length ? 'Registre a operação nova na carteira' : 'Registre a operação na carteira', text: open.length ? 'Depois, encerre a anterior. Até lá, a carteira e o plano de caixa seguem com a dívida antiga.'
       : previous.length ? 'A anterior já foi encerrada; falta a operação do contrato novo.' : 'Sem ela, a dívida deste contrato não aparece na exposição, no caixa nem nos cenários.' }
+      : untermed && waiting.length ? termsNext
       : waiting.length ? { title: `O contrato novo começa em ${formatDate(waiting[0].facility.starts_on)}`, text: `Quando o valor for liberado, registre o saldo da operação nova${open.length ? ' e encerre a anterior' : ''}.` }
       : unfunded.length ? { title: 'Registre o saldo da operação nova', text: `Sem saldo, ela fica fora da dívida, do caixa e dos cenários.${open.length ? ' Depois, encerre a anterior.' : ''}` }
       : open.length ? { title: 'Encerre a operação anterior', text: `A operação nova já está na carteira.${twice ? ' Enquanto a anterior seguir ativa, a dívida aparece duas vezes.' : ''}` }
+      : untermed ? termsNext
       : unscheduled.length ? { title: 'Registre o cronograma da operação nova', text: 'Sem as parcelas, ela não entra no calendário nem no plano de caixa.' }
       : settled.some((item) => missingPayoff(item.operation)) ? { title: 'Registre o pagamento da quitação', text: 'A operação anterior foi encerrada, e o pagamento dela ainda não está nos lançamentos. Sem ele, o custo e a conferência do saldo ficam incompletos.' }
       : oldLive ? { title: 'Encerre o contrato anterior', text: 'A dívida já foi trocada na carteira. O contrato antigo ainda está entre os vigentes e segue pedindo renovação.' }
@@ -108,6 +113,8 @@ export function contractCloseout(ctx, rfq, resulting, onState = null) {
       el('ul', { role: 'list' }, [
         next.length ? step(true, `Operação nova na carteira: ${next.map((row) => row.facility.name).join(', ')}`, recordButton(ctx, 'operacao', next[0].id, 'Abrir'))
           : step(false, 'O contrato novo ainda não virou operação da carteira.', act('Registrar operação', null, () => registerFromContract(ctx, resulting.id))),
+        resulting.current_version === undefined ? null : untermed ? step(false, 'Os termos do contrato novo ainda não estão registrados.', ctx.can('create_rfq') ? button('Registrar termos', { size: 'sm', onClick: terms }) : null)
+          : step(true, 'Termos do contrato novo registrados.', recordButton(ctx, 'contrato', resulting.id, 'Abrir')),
         ...waiting.map((row) => step('later', `Saldo de ${row.facility.name}: o contrato começa em ${formatDate(row.facility.starts_on)}. Registre quando o valor for liberado.`)),
         ...unfunded.map((row) => step(false, `${row.facility.name} ainda está sem saldo.`, act('Registrar saldo', row.facility.name, form((forms) => forms.balanceForm(ctx, row.facility, { balances: [] }))))),
         ...unscheduled.map((row) => step(false, `${row.facility.name} ainda está sem parcelas registradas.`, act('Registrar cronograma', row.facility.name, schedule(row)))),

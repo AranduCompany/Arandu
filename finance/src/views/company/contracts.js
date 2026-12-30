@@ -3,7 +3,7 @@
 // Extraído de company.js (v7.0): uma capability por módulo e rota.
 
 import { linkAttrs } from '../../../../lib/finance/record-links.mjs';
-import { el, icon, formatDate, relativeDays, daysUntil, plural, productLabel, contractState, openContracts, todayIso, renewalStage, textSpan } from '../../core.js';
+import { el, icon, formatDate, relativeDays, daysUntil, plural, productLabel, contractAhead, contractState, openContracts, todayIso, renewalStage, textSpan } from '../../core.js';
 import { disclosureHead, pill, tag, button, emptyState, toast, confirmDialog, mutedText, toastError, errorState } from '../../ui.js';
 import { memberName } from '../shared/people.js';
 import { filterToolbar, revealActiveChip } from '../shared/filters.js';
@@ -54,10 +54,14 @@ function lifecycleBar(contract) {
 function contractDays(contract) {
   const days = daysUntil(contract.ends_on);
   if (days === null || !['active', 'renewing'].includes(contract.status)) return null;
+  if (contractAhead(contract)) return el('span', { class: 'contract-days', text: `começa ${relativeDays(contract.starts_on)}` });
   return el('span', { class: `contract-days${days <= 60 ? ' warn' : ''}`, text: days === 0 ? 'vence hoje' : days === 1 ? 'vence amanhã' : days > 1 ? `vence em ${days} dias` : 'vencido' });
 }
 
-function contractNextAction(contract) {
+// O que a falta dos termos impede, por produto. Zero é "nenhuma versão"; sem o campo (sandbox), nada se afirma.
+const TERMS_USE = { credit: 'Sem eles, dívida em CDI ou IPCA fica fora dos cenários de juros.', acquiring: 'Sem eles, não há como comparar a tarifa contratada com a cobrada.' };
+
+function contractNextAction(contract, { told = false } = {}) {
   if (!['active', 'renewing'].includes(contract.status)) return { tone: 'neutral', icon: 'clock', short: 'Mantido para histórico', text: 'Contrato encerrado. Mantido para histórico.' };
   if (debtClosed(contract)) return { tone: 'warning', icon: 'alert', short: 'A dívida já foi encerrada', text: `${debtClosedText(contract.debt_closed)} Se não há mais nada nele, encerre-o.`, cta: true };
   const swap = replacedStep(contract, todayIso());
@@ -68,6 +72,8 @@ function contractNextAction(contract) {
   if (stage.stage === 'window') return { tone: 'warning', icon: 'alert', short: `Decidir até ${formatDate(stage.deadline)}`, text: `Janela de renovação aberta. Decida até ${formatDate(stage.deadline)} (${relativeDays(stage.deadline)}, prazo do aviso prévio) se renova, renegocia ou troca.`, cta: true };
   if (stage.stage === 'past_notice') return { tone: 'danger', icon: 'alert', short: `Aviso prévio passou em ${formatDate(stage.deadline)}`, text: `O prazo do aviso prévio passou em ${formatDate(stage.deadline)}. Negocie com a instituição ou prepare a substituição antes do vencimento (${formatDate(contract.ends_on)}).`, cta: true };
   if (stage.stage === 'expired') return { tone: 'neutral', icon: 'clock', short: 'Atualizar a situação', text: 'A vigência terminou. Abra o contrato para encerrá-lo ou registrar o aditivo que o prorrogou.' };
+  // Antes da janela de renovação, o que falta no registro é o que há a fazer; `told`: a lista já diz isso uma vez para todos.
+  if (contract.current_version === 0 && !told) return { tone: 'info', icon: 'edit', terms: true, short: 'Registrar os termos', text: `Registre os termos do contrato: taxa, índice, prazos e tarifas. ${TERMS_USE[contract.product] ?? 'Sem eles, o Arandu só acompanha as datas.'} A janela de decisão da renovação abre em ${formatDate(stage.opensAt)}.` };
   return { tone: 'success', icon: 'checkCircle', short: `Decisão abre em ${formatDate(stage.opensAt)}`, text: `Nada a fazer agora. A janela de decisão abre ${relativeDays(stage.opensAt)} (${formatDate(stage.opensAt)}).` };
 }
 
@@ -92,15 +98,16 @@ export async function contracts(ctx) {
   const coverage = await portfolioCoverage(ctx);
   const rows = coverage.rows.filter((row) => inContext(entities, row));
   const requestedId = location.hash.startsWith('#contract-') ? location.hash.slice('#contract-'.length) : null;
-  if (new URLSearchParams(location.search).get('abrir') === 'contrato' && requestedId && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestedId)) {
+  const opening = new URLSearchParams(location.search).get('abrir'), start = opening === 'termos' ? 'terms' : null;
+  if (['contrato', 'termos'].includes(opening) && requestedId && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestedId)) {
     const known = rows.find(row => row.id === requestedId);
-    if (known) queueMicrotask(() => mods.contractCenter.openContract(ctx, known));
+    if (known) queueMicrotask(() => mods.contractCenter.openContract(ctx, known, { start }));
     else if (!(ctx.data.contracts || []).some(row => row.id === requestedId)) {
       // Um contrato fora do recorte recente continua acessível pelo endpoint
       // existente, sem aceitar objeto de outra organização/entidade em foco.
       ctx.api(`contract-detail?id=${encodeURIComponent(requestedId)}`).then(detail => {
         if (detail.contract?.id !== requestedId || detail.contract?.organization_id !== ctx.organization.id || !inContext(entities, detail.contract)) throw new Error('Contrato indisponível neste contexto.');
-        mods.contractCenter.openContract(ctx, detail.contract, { initialDetail: detail });
+        mods.contractCenter.openContract(ctx, detail.contract, { initialDetail: detail, start });
       }).catch(error => toastError(error));
     }
   }
@@ -130,18 +137,19 @@ export async function contracts(ctx) {
   // lado. O cartão completo aparece no lugar da linha. Até ALWAYS_OPEN contratos, tudo já fica aberto.
   const listed = ctx.mode !== 'demo' && ordered.length > ALWAYS_OPEN;
   const shared = listed ? sharedExceptions(ordered, todayIso()) : [];
+  const termsButton = (contract, options = {}) => (manage ? button('Registrar termos', { size: 'sm', iconName: 'edit', ...options, attrs: { 'aria-label': `Registrar termos: ${contract.title || contract.provider_name || 'contrato'}` }, onClick: () => mods.contractCenter.openContract(ctx, contract, { start: 'terms' }) }) : null);
   const swap = (from, to) => { from.replaceWith(to); to.querySelector('[aria-expanded]')?.focus({ preventScroll: true }); };
   const row = (contract) => {
-    const next = contractNextAction(contract);
+    const next = contractNextAction(contract, { told: shared.includes('no_terms') });
     const kind = CONTRACT_CATEGORIES[contract.product] || productLabel(contract.product);
-    const missing = contractExceptions(contract, todayIso()).filter((key) => !['window', 'past_notice', 'debt_closed', 'replaced', 'expired', ...shared].includes(key));
+    const missing = contractExceptions(contract, todayIso()).filter((key) => !['window', 'past_notice', 'debt_closed', 'replaced', 'expired', ...(next.terms ? ['no_terms'] : []), ...shared].includes(key));
     const node = el('article', { class: 'contract-row', id: `contract-${contract.id}`, tabindex: '-1', dataset: { entity: 'contract', id: contract.id } }, [
       el('div', { class: 'contract-row-main' }, [
         el('h2', { class: 'contract-row-title' }, el('button', { type: 'button', class: 'contract-row-open', 'aria-expanded': 'false', onclick: () => swap(node, card(contract)) }, [icon('chevronRight', { size: 14 }), textSpan(contract.title || `${contract.provider_name || 'Instituição'}, ${kind.toLocaleLowerCase('pt-BR')}`)])),
         el('p', { class: 'contract-row-meta', text: [contract.title ? contract.provider_name || 'Instituição' : null, kind, entities.rows.length ? entityName(entities, contract.legal_entity_id) : null].filter(Boolean).join(' · ') })]),
       el('p', { class: 'contract-row-when' }, [el('span', { class: 'contract-row-date', text: contract.ends_on ? formatDate(contract.ends_on) : 'Sem vencimento' }), contractDays(contract)]),
       el('p', { class: `contract-row-next tone-${next.tone}` }, [icon(next.icon, { size: 14 }), el('span', { class: 'contract-row-text' }, [textSpan(next.short), missing.length ? el('span', { class: 'muted small', text: missing.length === 1 ? CONTRACT_EXCEPTIONS[missing[0]].label : `${missing.length} pendências no registro` }) : null])]),
-      el('div', { class: 'contract-row-actions' }, [pill(contractState(contract)), ['warning', 'danger', 'info'].includes(next.tone) ? contractStepButton(ctx, contract, { short: true }) : null])
+      el('div', { class: 'contract-row-actions' }, [pill(contractState(contract)), next.terms ? termsButton(contract) : ['warning', 'danger', 'info'].includes(next.tone) ? contractStepButton(ctx, contract, { short: true }) : null])
     ]);
     return node;
   };
@@ -149,7 +157,7 @@ export async function contracts(ctx) {
     const next = contractNextAction(contract);
     // Só crédito e adquirência têm concorrência no Arandu. Em renovação, o
     // mesmo botão leva à concorrência já aberta a partir deste contrato.
-    const restart = contractStepButton(ctx, contract, { variant: next.cta ? 'primary' : 'secondary' });
+    const restart = next.terms ? termsButton(contract, { variant: 'primary' }) : contractStepButton(ctx, contract, { variant: next.cta ? 'primary' : 'secondary' });
     // O contrato guarda a decisão (decision_id), não a solicitação: a origem é
     // a solicitação cuja decisão registrada é a deste contrato.
     const source = contract.decision_id ? (ctx.data.rfqs || []).find((rfq) => rfq.decision_id && rfq.decision_id === contract.decision_id) : null;
@@ -164,7 +172,7 @@ export async function contracts(ctx) {
           listed ? button('Recolher', { size: 'sm', variant: 'ghost', iconName: 'chevronUp', attrs: { 'aria-expanded': 'true', 'aria-label': `Recolher ${contract.title || contract.provider_name || 'contrato'}` }, onClick: () => swap(node, row(contract)) }) : null])
       ]),
       ['active', 'renewing'].includes(contract.status) ? lifecycleBar(contract) : null,
-      ctx.mode === 'demo' ? null : (() => { const list = contractExceptions(contract, todayIso()).filter((key) => key !== 'expired'); return list.length ? el('ul', { class: 'tag-list contract-exceptions', 'aria-label': 'Pendências do registro' }, list.map((k) => el('li', { title: CONTRACT_EXCEPTIONS[k].hint }, tag(CONTRACT_EXCEPTIONS[k].label, ['past_notice', 'expired'].includes(k) ? 'danger' : ['window'].includes(k) ? 'warning' : 'neutral')))) : null; })(),
+      ctx.mode === 'demo' ? null : (() => { const list = contractExceptions(contract, todayIso()).filter((key) => key !== 'expired' && !(next.terms && key === 'no_terms')); return list.length ? el('ul', { class: 'tag-list contract-exceptions', 'aria-label': 'Pendências do registro' }, list.map((k) => el('li', { title: CONTRACT_EXCEPTIONS[k].hint }, tag(CONTRACT_EXCEPTIONS[k].label, ['past_notice', 'expired'].includes(k) ? 'danger' : ['window'].includes(k) ? 'warning' : 'neutral')))) : null; })(),
       el('div', { class: `next-action-box tone-${next.tone}` }, [icon(next.icon, { size: 16 }), el('span', { class: 'next-action-label', text: 'Próxima ação' }), el('span', { class: 'next-action-text', text: next.text }), restart]),
       el('dl', { class: 'deflist deflist-3' }, [
         ['Vigência', `${formatDate(contract.starts_on)} → ${formatDate(contract.ends_on)}`], ['Prazo do aviso prévio', `${contract.renewal_notice_days} dias antes do fim · ${formatDate(contract.review_from)}`],
@@ -174,7 +182,8 @@ export async function contracts(ctx) {
         contract.document_reference ? ['Documento', contract.document_reference] : null
       ].filter(Boolean).map(([label, value]) => el('div', { class: 'deflist-row' }, [el('dt', { text: label }), el('dd', { class: value === 'Não informado' ? 'missing' : '', text: value })]))),
       el('div', { class: 'contract-open' }, [button('Abrir contrato: termos, aditivos e marcos', { size: 'sm', iconName: 'file', onClick: () => mods.contractCenter.openContract(ctx, contract) }),
-        contract.origin === 'imported' ? tag('Carteira existente') : null, contract.current_version ? tag(`Termos v${contract.current_version}`, 'accent') : tag('Termos não estruturados', 'warning'),
+        // No vigente, a pendência ou a próxima ação já diz que faltam os termos.
+        contract.origin === 'imported' ? tag('Carteira existente') : null, contract.current_version ? tag(`Termos v${contract.current_version}`, 'accent') : ctx.mode === 'demo' || !['active', 'renewing'].includes(contract.status) ? tag('Termos não registrados', 'warning') : null,
         source ? el('a', { class: 'contract-link contract-origin', href: ctx.href(`/finance/rfq.html?id=${source.id}#decisao`) }, [textSpan('Ver processo e decisão de origem'), icon('arrowRight', { size: 14 })]) : null]),
       lazyDocuments(ctx, 'contract', contract.id, 'Documentos do contrato', { canUpload: ctx.can('upload_document') }),
       contractLifecycleLinks(ctx, contract)

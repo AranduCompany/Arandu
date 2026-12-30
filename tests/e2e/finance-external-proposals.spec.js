@@ -94,7 +94,7 @@ test('decisão externa: o contrato assinado é registrado sem sair da decisão e
   await sheet.getByLabel(/^Título/).fill('Capital de giro assinado');
   // As condições escolhidas entram nos termos com um clique; o que a pessoa já digitou fica.
   await expect(sheet.getByRole('region',{name:'Condições da proposta escolhida'})).toContainText('Banco Exemplo, versão 1');
-  await sheet.getByText('Termos estruturados (opcional agora, versão 1)').click();
+  await sheet.getByText('Termos do contrato (opcional agora, versão 1)').click();
   await sheet.getByLabel(/^Taxa \(% a\.m\.\)/).fill('1.55');
   await sheet.getByRole('button',{name:'Preencher os termos com estas condições'}).click();
   await expect(sheet.getByLabel(/^Valor principal contratado/)).toHaveValue('400000');

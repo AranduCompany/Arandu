@@ -339,6 +339,8 @@ function passportSnapshotCard(ctx, rfq) {
 }
 
 function nextStepCard(ctx, rfq, { pending, approvals = [], decision, contract, policy, governanceGap = null, manage = false } = {}) {
+  // Crédito contratado tem o próprio fechamento (contractCloseout); nos demais, o que falta são os termos.
+  const untermed = manage && rfq.product !== 'credit' && contract?.current_version === 0 && contract.status === 'active';
   // O cartão acompanha o estado real do processo, não só o status da RFQ.
   const latest = [...approvals].sort((a, b) => String(b.requested_at).localeCompare(String(a.requested_at)))[0];
   // Refinanciamento e cotação por e-mail: sem convite, mas com propostas já conferidas, o passo é comparar, não esperar.
@@ -388,14 +390,15 @@ function nextStepCard(ctx, rfq, { pending, approvals = [], decision, contract, p
     collecting: ['Acompanhe as respostas até o prazo', 'Encerre a coleta quando tiver propostas suficientes para avaliar.'],
     comparing: ['Compare, peça aprovação e decida', `A comparação é factual; a decisão é sempre da empresa.${expired ? ` ${expired}.` : ''}`],
     decided: ['Registre o contrato', 'Com vigência e aviso prévio, o Arandu acompanha a renovação.'],
-    contracted: ['Contrato em acompanhamento', 'Os marcos de renovação aparecem em Contratos.'],
+    contracted: untermed ? ['Registre os termos do contrato', 'Sem eles, não há como comparar a tarifa contratada com a cobrada. Os marcos de renovação já aparecem em Contratos.'] : ['Contrato em acompanhamento', 'Os marcos de renovação aparecem em Contratos.'],
     cancelled: ['Solicitação cancelada', 'O histórico fica preservado para consulta.']
   }[rfq.status] || ['—', ''];
   // Onde agir: aba do processo correspondente. Só um atalho de navegação; as
   // ações continuam nos lugares de sempre e o servidor decide quem pode.
   const where = governanceGap ? null : pending ? ['#aprovacoes', 'Ver aprovação'] : approved ? ['#decisao', 'Registrar decisão'] : shown?.code === 'confer' ? ['#propostas', 'Conferir em Propostas'] : onlyRecorded ? ['#comparacao', 'Ver comparação'] : {
     draft: ['#convites', 'Ver convites'], open: recorded ? ['#comparacao', 'Ver comparação'] : ['#convites', 'Ver convites'], collecting: shown?.text.startsWith('Convidar') ? ['#convites', 'Ver convites'] : ['#propostas', 'Ver propostas'],
-    comparing: received ? ['#comparacao', 'Ver comparação'] : ['#propostas', 'Ver propostas'], decided: ['#decisao', 'Ver decisão']
+    comparing: received ? ['#comparacao', 'Ver comparação'] : ['#propostas', 'Ver propostas'], decided: ['#decisao', 'Ver decisão'],
+    contracted: untermed ? [ctx.href(`/finance/contracts.html?abrir=termos#contract-${contract.id}`), 'Registrar os termos'] : null
   }[rfq.status] || null;
   const missing = shown && rfq.status === 'draft' ? missingDemand(rfq) : [], reschedule = shown?.code === 'no_answer' || (shown && rfq.status === 'draft' && !missing.length && daysUntil(rfq.response_deadline) < 0);
   const viewerTurn = pending && isViewerTurn(pending, ctx.viewer?.id);

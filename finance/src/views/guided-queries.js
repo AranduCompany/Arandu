@@ -38,10 +38,10 @@ export function guidedQuestions(ctx, { providerId = null } = {}) {
       return { rows: (page.rows || []).map((row) => ({ title: row.cells?.[0] || 'Sinal', detail: `${row.cells?.[1] || ''} Prazo: ${row.cells?.[2] || '—'}.`, href: `/finance/opportunities.html?id=${encodeURIComponent(row.id)}` })),
         source: `Oportunidades em revisão, pelas regras da sua empresa.${page.next ? ' Há mais na página Oportunidades.' : ''}`, empty: 'Nenhum sinal em revisão. Sem regra ativa nada dispara.' };
     } },
-    { key: 'conditions', label: 'Quais contratos não têm condições estruturadas?', run: async () => {
+    { key: 'conditions', label: 'Quais contratos não têm os termos registrados?', run: async () => {
       const rows = contracts.filter((row) => LIVE.includes(row.status) && !row.current_version);
       return { rows: rows.map((row) => ({ title: `${row.title || CONTRACT_CATEGORIES[row.product] || 'Contrato'} · ${row.provider_name || 'instituição não informada'}`, detail: 'Termos não estruturados: taxas, tarifas e prazos não podem ser comparados nem monitorados.', href: `/finance/contracts.html?abrir=contrato#contract-${row.id}` })),
-        source: 'Contratos vigentes carregados sem versão de termos registrada.', empty: 'Todos os contratos vigentes carregados têm termos estruturados.' };
+        source: 'Contratos vigentes carregados sem versão de termos registrada.', empty: 'Todos os contratos vigentes carregados têm os termos registrados.' };
     } },
     { key: 'institutions', label: 'Quais instituições têm negociações em andamento?', run: async () => {
       const map = new Map();

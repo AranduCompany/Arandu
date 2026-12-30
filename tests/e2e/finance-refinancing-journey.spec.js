@@ -258,6 +258,14 @@ test('contratado: o cartão diz o que falta para fechar, registra a operação n
   const nova = { ...facility, id: NEW_OP, name: 'CCB Banco Novo', contract_id: RESULT, principal_amount: 7000000, starts_on: '2026-12-22' };
   const state = async (options) => { await page.unrouteAll(); await setup(page, { ...base, ...options }); await page.reload(); };
   const funded = { balances: [{ facility_id: NEW_OP, as_of: '2026-12-23', outstanding_amount: 6000000 }] };
+  // Contrato novo sem termos: a dívida indexada não teria taxa contratual, e o formulário abre aqui mesmo.
+  const bareTerms = { ...result, current_version: 0 };
+  await state({ facilities: [facility, { ...nova, starts_on: '2027-01-14' }], decisions: [{ ...base.decisions[0], contract: bareTerms }], contracts: [{ ...contract, status: 'renewing' }, bareTerms] });
+  await page.route('**/api/finance/contract-detail?**', (route) => route.fulfill({ json: { ok: true, contract: { ...bareTerms, currency: 'BRL' }, effective: null, versions: [], amendments: [], milestones: [], children: [], documents: [], events: [], renewal_milestones: [] } }));
+  await expect(next).toContainText('Registre os termos do contrato novo');
+  await expect(next).toContainText('As condições da proposta aceita já vêm sugeridas');
+  await close.getByRole('button', { name: 'Registrar termos' }).click();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Gravar versão 1' })).toBeVisible();
   // Registrada antes de o dinheiro entrar: não há saldo a registrar ainda, e a dívida não está em dobro.
   await state({ facilities: [facility, { ...nova, starts_on: '2027-01-14' }] });
   await expect(next).toContainText('O contrato novo começa em 14 de jan de 2027');
@@ -285,7 +293,7 @@ test('contratado: o cartão diz o que falta para fechar, registra a operação n
   await expect(next).toContainText('Encerre a operação anterior');
   await expect(close.getByRole('button', { name: 'Registrar cronograma: CCB Banco Novo' })).toBeVisible();
   await state({ ...funded, facilities: [{ ...facility, status: 'matured' }, nova] });
-  await expect(close.locator('[data-done="true"]')).toHaveCount(2);
+  await expect(close.locator('[data-done="true"]')).toHaveCount(3);
   // A dívida já foi trocada; o contrato antigo segue pedindo renovação até ser encerrado.
   await expect(next).toContainText('Encerre o contrato anterior');
   await expect(close.locator('[data-done="false"]')).toContainText('Contrato anterior ainda vigente: CCB capital de giro');
@@ -309,7 +317,7 @@ test('contratado: o cartão diz o que falta para fechar, registra a operação n
   await expect(close.locator('[data-done="unread"]')).toContainText('Não foi possível conferir agora se o pagamento da quitação de Capital de giro 2024 está lançado.');
   await expect(next).toContainText('Encerre o contrato anterior');
   await state({ ...funded, contracts: [{ ...contract, status: 'terminated' }, result], facilities: [{ ...facility, status: 'matured' }, nova] });
-  await expect(close.locator('[data-done="true"]')).toHaveCount(3);
+  await expect(close.locator('[data-done="true"]')).toHaveCount(4);
   await expect(close.locator('[data-done="false"]')).toHaveCount(0);
   await expect(next).toContainText('Refinanciamento fechado');
 });

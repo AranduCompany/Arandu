@@ -30,7 +30,7 @@ export function contractSummary(detail, { members = [] } = {}) {
   const deadline = noticeKnown && isoDay(c.ends_on) ? stage.deadline : null;
   const owner = c.owner_id ? members.find((m) => m.user_id === c.owner_id) : null;
   const gaps = [];
-  if (!detail.effective) gaps.push({ key: 'terms', text: 'Termos não estruturados: sem eles não há comparação de tarifas cobradas nem diferença entre versões.', action: 'terms' });
+  if (!detail.effective) gaps.push({ key: 'terms', text: 'Termos não registrados: sem eles não há comparação de tarifas cobradas nem diferença entre versões.', action: 'terms' });
   if (live && !isoDay(c.ends_on)) gaps.push({ key: 'end', text: 'Sem fim de vigência: os marcos de renovação (90/60/30 dias) não podem ser criados.' });
   if (live && isoDay(c.ends_on) && !deadline) gaps.push({ key: 'notice', text: 'Sem aviso prévio registrado: a data-limite para avisar a não renovação é desconhecida.', action: 'amendment' });
   if (live && !c.owner_id) gaps.push({ key: 'owner', text: 'Sem responsável: ninguém recebe os avisos de renovação deste contrato.' });
@@ -74,13 +74,13 @@ export function contractSummaryCard(ctx, detail, { onStructureTerms = null, onAm
     row('Renovação automática', s.autoRenew),
     row('Moeda', c.currency || 'Não informada'),
     row('Origem', origin),
-    row('Termos vigentes', s.version ? `Versão ${s.version}` : 'Não estruturados'),
+    row('Termos vigentes', s.version ? `Versão ${s.version}` : 'Não registrados'),
     row('Responsável', s.owner || 'Sem responsável'),
   ]);
   const manage = ctx.can('create_rfq');
   const actionFor = (gap) => {
     if (!manage) return null;
-    if (gap.action === 'terms' && onStructureTerms) return button('Estruturar termos', { size: 'sm', onClick: onStructureTerms });
+    if (gap.action === 'terms' && onStructureTerms) return button('Registrar termos', { size: 'sm', onClick: onStructureTerms });
     if (gap.action === 'amendment' && onAmendment && ['active', 'renewing'].includes(c.status)) return button('Registrar aditivo', { size: 'sm', variant: 'ghost', onClick: onAmendment });
     // Leva ao bloco da mesma gaveta que resolve a lacuna (sem nova tela).
     const jump = { documents: ['.lazy-documents, [data-documents]', 'Ver documentos'], owner: ['[aria-labelledby^="owner-"]', 'Ver responsável'], renewal: ['.contract-summary .row-actions', 'Ver renovação'] }[gap.action];

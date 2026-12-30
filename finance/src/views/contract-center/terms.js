@@ -27,7 +27,7 @@ export function termValue(spec, value, currency) {
 
 export function termsList(category, terms, currency) {
   const rows = contractTermFields(category).map((spec) => [spec, termValue(spec, terms?.[spec.key], terms?.currency || currency)]).filter(([, value]) => value !== null);
-  if (!rows.length) return el('p', { class: 'muted', text: 'Nenhum termo estruturado registrado ainda.' });
+  if (!rows.length) return el('p', { class: 'muted', text: 'Nenhum termo registrado ainda.' });
   return el('dl', { class: 'deflist deflist-2' }, rows.map(([spec, value]) => el('div', { class: 'deflist-row' }, [el('dt', { text: spec.label }), el('dd', { text: value })])));
 }
 
