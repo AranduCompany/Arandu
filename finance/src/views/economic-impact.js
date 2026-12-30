@@ -5,7 +5,7 @@
 
 import { recordPage, recordAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, formatDateTime, cutoffHint, cutoffToday, todayIso, textSpan } from '../core.js';
-import { card, button, toast, linkButton, field, emptyState, errorState, loading, onSubmit, mutedText, tabs } from '../ui.js';
+import { card, button, toast, linkButton, field, fieldsBlocked, emptyState, errorState, loading, onSubmit, mutedText, tabs } from '../ui.js';
 import { economicEntitySelect, entitiesGate, loadEntities, entityName } from './entities.js';
 import { keepReturnPoint } from './return-point.js';
 import { missionPanel } from './economic-missions.js';
@@ -15,7 +15,7 @@ import { lazyPanel } from './shared/lazy.js';
 import { outsideOperations } from './scenario-outside.js';
 import { canPropose } from '../../../lib/finance/mission-state.mjs';
 import {
-  IMPACT_BOUNDARY, CALCULATION_COPY, PREMISE_SYSTEMS, baselineReasonText, covenantReasonText, noCdiNotice, nothingInCdi,
+  IMPACT_BOUNDARY, CALCULATION_COPY, PREMISE_MAX_MONTHS, PREMISE_START_HINT, PREMISE_SYSTEMS, baselineReasonText, covenantReasonText, noCdiNotice, nothingInCdi,
   premiseFromForm, shockFromForm, shockListFromForm, windowFromForm, holidaysText, brl, ratePercent, coveragePercent, ppText, mergeHolidays,
   replayLayers, replayBanner, replayShockField
 } from '../../../lib/finance/economic-impact-copy.mjs';
@@ -481,7 +481,7 @@ export async function economicImpact(ctx) {
   function premiseForm(pending) {
     const blocks = pending.map(({ row, name }) => {
       const start = input({ type: 'date', name: 'startDate', max: todayIso(), 'aria-label': `${name}: início do cronograma` });
-      const term = input({ type: 'number', name: 'termMonths', min: '1', max: '360', step: '1', 'aria-label': `${name}: prazo em meses` });
+      const term = input({ type: 'number', name: 'termMonths', min: '1', max: String(PREMISE_MAX_MONTHS), step: '1', 'aria-label': `${name}: prazo em meses` });
       const system = el('select', { class: 'input', name: 'system', 'aria-label': `${name}: sistema de amortização` }, [
         el('option', { value: '', text: 'Escolha o sistema' }),
         ...PREMISE_SYSTEMS.map((item) => el('option', { value: item.value, text: item.label }))
@@ -491,7 +491,7 @@ export async function economicImpact(ctx) {
       return el('fieldset', { class: 'impact-premise', 'data-facility': row.facility_id }, [
         el('legend', { text: `${name}: cronograma declarado` }),
         el('div', { class: 'impact-form-grid' }, [
-          field({ label: 'Início do cronograma', control: start }),
+          field({ label: 'Início do cronograma', control: start, hint: PREMISE_START_HINT }),
           field({ label: 'Prazo (meses)', control: term }),
           field({ label: 'Sistema', control: system }),
           field({ label: 'Feriados', control: holidaysField, hint: 'nenhum, ou datas DD/MM/AAAA separadas por vírgula' }),
@@ -510,20 +510,18 @@ export async function economicImpact(ctx) {
     ]);
     onSubmit(premiseFormNode, (event) => {
       event.preventDefault();
-      const errors = [];
+      const checks = [];
       const next = {};
+      premiseMessage.hidden = true;
       for (const fieldset of premiseFormNode.querySelectorAll('fieldset.impact-premise')) {
-        const values = Object.fromEntries([...fieldset.querySelectorAll('input,select')].map((node) => [node.name, node.value]));
-        if (!values.startDate && !values.termMonths && !values.system && !values.source) continue;
-        const parsed = premiseFromForm(values);
-        if (!parsed.ok) errors.push(...parsed.errors);
-        else next[fieldset.dataset.facility] = parsed.premise;
+        const controls = [...fieldset.querySelectorAll('input,select')];
+        const values = Object.fromEntries(controls.map((node) => [node.name, node.value]));
+        const blank = !values.startDate && !values.termMonths && !values.system && !values.source;
+        const parsed = blank ? null : premiseFromForm(values);
+        checks.push(...controls.map((node) => [node, Boolean(parsed?.fields?.[node.name]), parsed?.fields?.[node.name]]));
+        if (parsed?.ok) next[fieldset.dataset.facility] = parsed.premise;
       }
-      if (errors.length) {
-        premiseMessage.textContent = [...new Set(errors)].join(' ');
-        premiseMessage.hidden = false;
-        return;
-      }
+      if (fieldsBlocked(checks)) return;
       if (!Object.keys(next).length) {
         premiseMessage.textContent = 'Preencha o cronograma de pelo menos uma exposição.';
         premiseMessage.hidden = false;

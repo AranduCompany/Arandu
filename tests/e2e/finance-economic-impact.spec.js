@@ -192,8 +192,20 @@ test('premissa faltando: erro em linha sem enviar, e envio correto recalcula com
   await main.getByLabel('Exposição 1: início do cronograma').fill('2025-01-15');
   await main.getByLabel('Exposição 1: sistema de amortização').selectOption('price');
   await main.getByRole('button',{name:'Usar premissas e recalcular'}).click();
-  await expect(main.getByRole('alert').filter({hasText:'Prazo: de 1 a 360 meses.'})).toBeVisible();
+  const term=main.getByLabel('Exposição 1: prazo em meses');
+  await expect(main.getByText('Informe de 1 a 120 meses.')).toBeVisible();
+  await expect(main.getByText('Descreva de onde vem a premissa (3 a 200 caracteres).')).toBeVisible();
+  await expect(term).toHaveAttribute('aria-invalid','true');
+  await expect(term).toBeFocused();
+  // O motor não monta parcelas nos dias 29 a 31 nem acima de 120 meses: antes, a recusa vinha depois do envio e sem dizer o campo.
+  await term.fill('180');
+  await main.getByLabel('Exposição 1: início do cronograma').fill('2025-01-30');
+  await main.getByRole('button',{name:'Usar premissas e recalcular'}).click();
+  await expect(main.getByText(/Escolha um dia de 1 a 28/)).toBeVisible();
+  await expect(main.getByText('Informe de 1 a 120 meses.')).toBeVisible();
   expect(posts.length).toBe(1);
+  await main.getByLabel('Exposição 1: início do cronograma').fill('2025-01-15');
+  await expect(main.getByText(/Escolha um dia de 1 a 28/)).toBeHidden();
 
   await main.getByLabel('Exposição 1: prazo em meses').fill('36');
   await main.getByLabel('Exposição 1: fonte').fill('Contrato, cláusula 4.1');
