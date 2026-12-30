@@ -32,7 +32,6 @@ async function fill(dialog, { both = true } = {}) {
   await dialog.getByLabel(/^Convenção de cálculo/).selectOption('di_252_effective_multiplicative');
   await dialog.getByLabel(/^Feriados do calendário/).selectOption('national');
   await dialog.getByLabel(/^Quando os contratos em CDI pagam/).selectOption('monthly');
-  await dialog.getByLabel(/^Tarifas dos contratos em CDI/).selectOption({ label: 'Nenhuma tarifa' });
   await dialog.getByLabel(/^Aviso prévio de todos/).fill('30');
   await itemOf(dialog, 'Giro A').getByLabel(/^Amortização/).selectOption('sac');
   await itemOf(dialog, 'Giro A').getByLabel(/^Percentual do CDI/).fill('100');
@@ -46,6 +45,8 @@ test('da carteira aos contratos: preenche, confere e grava cada um com o víncul
   await page.getByRole('button', { name: 'Registrar os contratos' }).click();
   const dialog = dialogOf(page);
   await expect(dialog.getByRole('group')).toHaveCount(2);
+  // A conta de CDI não usa a tarifa: ela não é perguntada para entrar nos cenários.
+  await expect(dialog.getByLabel(/^Tarifas/)).toHaveCount(0);
   // O que a operação já diz vem preenchido; o que só o contrato diz fica vazio.
   await expect(itemOf(dialog, 'Giro A').getByLabel(/^Spread/)).toHaveValue('2,1');
   await expect(itemOf(dialog, 'Giro A').getByLabel(/^Percentual do CDI/)).toHaveValue('');
@@ -64,7 +65,7 @@ test('da carteira aos contratos: preenche, confere e grava cada um com o víncul
   await expect(dialog.getByRole('row', { name: /Giro B/ })).toContainText('112,5% do CDI');
   await expect(dialog.getByRole('row', { name: /Giro B/ })).toContainText('30 dias');
   await expect(dialog.getByRole('row', { name: /Giro B/ })).toContainText('Completa na operação: amortização.');
-  await expect(dialog).toContainText('todo mês, sem carência, no fim do período; nenhuma tarifa.');
+  await expect(dialog).toContainText('todo mês, sem carência, no fim do período.');
   expect(calls.some((call) => call.method === 'POST')).toBe(false);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/contratos-conferir-${test.info().project.name}.png` });
 

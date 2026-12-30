@@ -381,7 +381,7 @@ export async function economicImpact(ctx) {
     return card({
       title: 'Totais no horizonte',
       subtitle: `Saldo comprovado ${brl(t.outstanding)} · horizonte de ${t.horizon_months} meses · último vencimento ${formatDate(t.last_period_end)}`,
-      body: [table(['Medida', 'Cenário base', 'Com choque', 'Diferença'], rows, 'Totais no horizonte'), mutedText('Valores em reais, estimados com as premissas declaradas. Não são realizados.')]
+      body: [table(['Medida', 'Cenário base', 'Com choque', 'Diferença'], rows, 'Totais no horizonte'), mutedText('Valores em reais, estimados com as premissas declaradas. Não são realizados. Tarifas do contrato ficam fora das parcelas: não mudam com o CDI.')]
     });
   }
 

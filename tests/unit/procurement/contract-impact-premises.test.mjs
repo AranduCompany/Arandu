@@ -18,7 +18,6 @@ test('contrato completo fornece premissa com origem e fonte',()=>{
 test('contrato parcial mantém ausência explícita',()=>{
  const row=read(snap([version({terms:{...terms,amortization:null}})])).exposures.incomplete[0];
  assert.equal(row.reason,'schedule_premises_missing');
- assert.equal(snap([version({terms:{...terms,fees:undefined}})]).exposures[0].contract_schedule,null);
  assert.equal(snap([version({terms:{...terms,payment_schedule:undefined}})]).exposures[0].contract_schedule,null);
 });
 test('versão posterior ao corte é ignorada',()=>{
@@ -64,17 +63,28 @@ test('não reutiliza saldo anterior ao último vencimento nem projeta contratos 
   }
 });
 
-test('tarifas, periodicidade e liquidação não são inventadas', () => {
+test('tarifa não entra em parcela nem juros: não impede a conta, e o que não se sabe dela não vira zero', () => {
+  const plain = read(snap([version()], [ongoing()]));
+  for (const fees of [undefined, [], [{ unit: 'one_off', amount: 10 }], [{ unit: 'per_month', amount: 0 }], [{ unit: 'one_off', amount: -1 }], [{ unit: 'one_off', amount: 0.005 }]]) {
+    const { contract_schedule: schedule, schedule_gaps: gaps } = snap([version({ terms: { ...terms, fees } })], [ongoing()]).exposures[0];
+    assert.deepEqual([gaps, 'feesAmount' in schedule], [undefined, false], JSON.stringify(fees));
+    const reading = read(snap([version({ terms: { ...terms, fees } })], [ongoing()]));
+    assert.deepEqual([reading.totals, reading.maturities, reading.coverage.ratio_bps], [plain.totals, plain.maturities, 10000]);
+    assert.ok(reading.limitations.includes('contract_fees_outside_installments'), 'a leitura diz que a tarifa está fora');
+  }
+  // Tarifa única de operação que ainda não começou é conhecida; em operação iniciada só o zero é.
+  assert.equal(snap([version({ terms: { ...terms, fees: [1.05, 2.1].map((amount) => ({ unit: 'one_off', amount })) } })]).exposures[0].contract_schedule.feesAmount, 3.15);
+  assert.equal(snap([version({ terms: { ...terms, fees: [{ unit: 'one_off', amount: 0 }] } })], [ongoing()]).exposures[0].contract_schedule.feesAmount, 0);
+});
+
+test('periodicidade, liquidação e moeda não são inventadas', () => {
   for (const patch of [
-    { fees: [] }, { fees: [{unit:'one_off',amount:10}] }, { fees: [{unit:'per_month',amount:0}] },
     { payment_schedule: 'mensal; carência: 1; pagamento: fim do período' },
     { payment_schedule: 'mensal; sem carência; pagamento: antecipado' },
     { currency: 'USD' }
   ]) {
     assert.equal(snap([version({terms:{...terms,...patch}})], [ongoing()]).exposures[0].contract_schedule, null);
   }
-  const fees = [1.05, 2.1].map(amount => ({unit:'one_off', amount}));
-  assert.equal(snap([version({terms:{...terms, fees}})]).exposures[0].contract_schedule.feesAmount, 3.15);
 });
 
 test('declaração inválida não herda campos do cronograma remanescente', () => {
@@ -87,11 +97,10 @@ test('o que impede montar as parcelas tem nome, e o saldo antigo não vira pedid
   const gaps = (patch = {}, dates = {}) => snap([version({ terms: { ...terms, ...patch } })], [ongoing(dates)]).exposures[0].schedule_gaps;
   assert.equal(gaps(), undefined, 'com cronograma não há lacuna');
   assert.deepEqual(gaps({}, { starts_on: '2025-01-15', maturity_on: '2027-01-15' }), ['balance_older_than_last_due_date']);
-  assert.deepEqual(gaps({ amortization: null, fees: undefined }), ['amortization_supported', 'fees_in_contract_terms']);
+  assert.deepEqual(gaps({ amortization: null, payment_schedule: undefined }), ['amortization_supported', 'payment_schedule_monthly_period_end']);
   assert.deepEqual(gaps({ payment_schedule: undefined }, { amortization: 'sac' }), ['amortization_differs', 'payment_schedule_monthly_period_end']);
-  assert.deepEqual(gaps({ fees: [{ unit: 'one_off', amount: 10 }] }), ['one_off_fee_already_started']);
-  assert.deepEqual(gaps({ fees: [{ unit: 'per_month', amount: 0 }], currency: 'USD' }), ['currency_differs', 'fees_not_one_off']);
-  assert.deepEqual(gaps({ fees: undefined }, { maturity_on: '2026-10-01' }), ['maturity_passed'], 'vencida: o resto não importa');
+  assert.deepEqual(gaps({ currency: 'USD' }), ['currency_differs']);
+  assert.deepEqual(gaps({ payment_schedule: undefined }, { maturity_on: '2026-10-01' }), ['maturity_passed'], 'vencida: o resto não importa');
   assert.deepEqual(gaps({}, { maturity_on: '2027-01-02' }), ['term_dates']);
   assert.deepEqual(gaps({}, { starts_on: '2025-01-31', maturity_on: '2027-01-31' }), ['due_day_after_28']);
   assert.deepEqual(gaps({}, { maturity_on: '2040-01-01' }), ['term_over_120_months']);
@@ -100,8 +109,8 @@ test('o que impede montar as parcelas tem nome, e o saldo antigo não vira pedid
   assert.equal(old.exposures[0].classification, 'calculable_di_252', 'a classificação do Twin não muda');
   const [row] = read(old).exposures.incomplete;
   assert.deepEqual([row.reason, row.balance_as_of], ['balance_behind_schedule', balance.as_of]);
-  const [both] = read(snap([version({ terms: { ...terms, fees: undefined } })], [ongoing({ starts_on: '2025-01-15', maturity_on: '2027-01-15' })])).exposures.incomplete;
-  assert.deepEqual([both.reason, both.schedule_gaps], ['schedule_premises_missing', ['balance_older_than_last_due_date', 'fees_in_contract_terms']], 'com outra lacuna, o saldo novo sozinho não resolve');
+  const [both] = read(snap([version({ terms: { ...terms, payment_schedule: undefined } })], [ongoing({ starts_on: '2025-01-15', maturity_on: '2027-01-15' })])).exposures.incomplete;
+  assert.deepEqual([both.reason, [...both.schedule_gaps].sort()], ['schedule_premises_missing', ['payment_schedule_monthly_period_end', 'balance_older_than_last_due_date'].sort()], 'com outra lacuna, o saldo novo sozinho não resolve');
   // Declarar o cronograma continua possível.
   assert.equal(read(old, { [id]: { startDate: balance.as_of, termMonths: 3, system: 'sac', holidays: 'nenhum', source: 'declaração' } }).exposures.eligible[0].premises_origin, 'declared');
 });

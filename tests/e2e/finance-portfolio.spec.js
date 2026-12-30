@@ -426,6 +426,9 @@ test('contrato de operação em IPCA: as condições que o cálculo exige são d
   await value('di_percentage').fill('');
   // Convenção, defasagem, inflação negativa e cronograma são do contrato: nada vem marcado.
   for (const name of ['ipca_convention', 'ipca_lag_months', 'ipca_negative_policy', 'payment_schedule']) await expect(value(name)).toHaveValue('');
+  const needs = form.getByRole('group', { name: 'O que falta para os cenários' });
+  await expect(needs).toContainText('Falta para a dívida entrar nos cenários de IPCA:');
+  await expect(needs.getByRole('button')).toHaveText(['Convenção de atualização pelo IPCA', 'Defasagem do IPCA (meses)', 'Quando a inflação é negativa', 'Cronograma de pagamento (resumo)']);
   await value('ipca_convention').selectOption({ label: 'IPCA mensal, com juro real composto ao ano' });
   await expect(form.getByText('Parcela de julho corrigida pelo IPCA de junho: 1.')).toBeVisible();
   await value('ipca_lag_months').fill('1');
@@ -439,6 +442,7 @@ test('contrato de operação em IPCA: as condições que o cálculo exige são d
   await declare.click();
   await expect(value('payment_schedule')).toHaveValue('Mensal; sem carência; pagamento: fim do período');
   await expect(form.getByText('O campo já tem outro texto.')).toHaveCount(0);
+  await expect(needs).toHaveText('Estes termos bastam para os cenários de IPCA.');
   await page.getByRole('button', { name: 'Revisar registro' }).click();
   await page.getByRole('button', { name: 'Confirmar registro' }).click();
   await expect(page.getByText('Contrato registrado e vinculado à operação.')).toBeVisible();
@@ -475,6 +479,20 @@ test('cronograma: as condições do contrato viram parcelas à vista, conferidas
   await dialog.getByRole('button', { name: 'Registrar cronograma' }).click();
   await expect.poll(() => calls.find((c) => c.path === 'facility-schedule' && c.method === 'POST')?.body).toEqual({ facility_id: FACILITY, expected_version: 0,
     items: ['2027-01-31', '2027-02-28', '2027-03-31', '2027-04-30', '2027-05-31', '2027-06-30'].map((due_on) => ({ due_on, principal_amount: 1000000 })) });
+});
+
+test('cronograma: Price registrado em dívida de taxa variável não se monta aqui; a tela diz por quê e leva à planilha, sem sugerir outro sistema', async ({ page }, info) => {
+  const calls = await mockSession(page, 'finance_manager', { portfolio: { ...PORTFOLIO, facilities: [{ ...PORTFOLIO.facilities[0], amortization: 'price' }] } });
+  await page.goto(`/finance/portfolio.html?acao=registrar-cronograma#facility-${FACILITY}`);
+  const dialog = page.getByRole('dialog', { name: 'Cronograma de Conta garantida' });
+  await expect(dialog).toContainText('A operação está registrada com prestação fixa (Price). Com taxa variável, o principal de cada parcela muda com o índice: use a planilha da instituição.');
+  await expect(dialog.getByLabel('Como o principal é pago')).toBeHidden();
+  await expect(dialog.getByRole('button', { name: /planilha/i })).toHaveCount(1);
+  if (process.env.SHOTS) await dialog.screenshot({ path: `${process.env.SHOTS}/cronograma-price-${info.project.name}.png` });
+  await dialog.getByRole('button', { name: 'Importar da planilha' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('dialog')).toContainText(/planilha|CSV/i);
+  expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
 });
 
 test('cronograma prefixado: a prestação fixa pede a taxa mensal, que não é gravada; trocar para parcela única usa o vencimento', async ({ page }) => {

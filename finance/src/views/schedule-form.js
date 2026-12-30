@@ -83,10 +83,10 @@ export function openScheduleForm(ctx, facility, { drawerFor, onSheet, onSaved })
       status.scrollIntoView({ block: 'nearest' });
     } });
     pendingFill = () => (c.system.value && c.first.value && (c.system.value === 'bullet' || c.count.value !== '') ? fill : null);
-    return el('details', { class: 'eco-details schedule-fill', ...(current.items.length ? {} : { open: '' }) }, [el('summary', { text: 'Preencher pelas condições do contrato' }), el('div', { class: 'stack' }, [
+    return el('details', { class: 'eco-details schedule-fill', ...(current.items.length || known.own ? {} : { open: '' }) }, [el('summary', { text: 'Preencher pelas condições do contrato' }), el('div', { class: 'stack' }, [
       ...(known.note ? [mutedText(known.note)] : []),
       el('div', { class: 'form-grid' }, [field({ label: 'Como o principal é pago', control: c.system, className: 'span-2',
-        hint: systems.includes('price') ? null : 'Com taxa variável, o principal da prestação fixa (Price) muda com o índice. Nesse caso, use a planilha da instituição.' }),
+        hint: systems.includes('price') || known.own ? null : 'Com taxa variável, o principal da prestação fixa (Price) muda com o índice. Nesse caso, use a planilha da instituição.' }),
       field({ label: `Principal a distribuir (${facility.currency})`, control: c.total, hint: current.balance?.outstanding_amount != null ? `Último saldo, de ${formatDate(current.balance.as_of)}.` : null }), first, every, count, rate]),
       problem, el('div', { class: 'row-actions' }, fill), mutedText('As parcelas aparecem abaixo para você conferir com o contrato. Dia que não é útil não é ajustado.')])]);
   }
@@ -102,11 +102,13 @@ export function openScheduleForm(ctx, facility, { drawerFor, onSheet, onSaved })
     } catch (error) { form.replaceChildren(errorState({ error, onRetry: open }), el('div', { class: 'row-actions' }, sheet())); return; }
     current.items.forEach(addRow);
     if (!current.items.length) addRow();
-    form.replaceChildren(
+    const own = current.items.length ? null : conditionsFromContract(facility, current.contract, current.balance?.as_of).own;
+    form.replaceChildren(...[
       mutedText(current.version ? `Versão ${current.version}, com ${plural(current.items.length, 'parcela', 'parcelas')}. Ao registrar, a lista abaixo vira a versão ${current.version + 1}; a anterior continua no histórico.` : 'Só o principal de cada parcela, sem juros nem correção.'),
+      own ? el('div', { class: 'callout callout-info compact' }, el('div', { class: 'stack' }, [el('p', { text: own }), el('div', { class: 'row-actions' }, button('Importar da planilha', { size: 'sm', iconName: 'download', onClick: () => { panel.close(); onSheet(); } }))])) : null,
       filler(),
       el('div', { class: 'schedule-list' }, [el('div', { class: 'fee-row schedule-head', 'aria-hidden': 'true' }, [textSpan('Vencimento'), textSpan(`Principal (${facility.currency})`)]), rows]), refusal, status,
-      el('div', { class: 'row-actions' }, [button('Adicionar parcela', { size: 'sm', iconName: 'plus', onClick: () => addRow().querySelector('input').focus() }), sheet()]));
+      el('div', { class: 'row-actions' }, [button('Adicionar parcela', { size: 'sm', iconName: 'plus', onClick: () => addRow().querySelector('input').focus() }), own ? null : sheet()].filter(Boolean))].filter(Boolean));
     check();
   }
   rows.addEventListener('input', check);

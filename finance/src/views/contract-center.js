@@ -8,7 +8,7 @@
 import { graphContextCard } from './graph-context.js';
 import { el, icon, notHere, formatDate, formatDateTime, percent, textSpan, textStrong, textItem, plural } from '../core.js';
 import { button, tag, field, fieldsBlocked, drawer, toast, loading, errorState, confirmDialog, onSubmit, readableError, mutedText, toastError } from '../ui.js';
-import { CONTRACT_CATEGORIES, MILESTONE_KINDS, RECURRENCES, contractTermFields } from '../../../lib/finance/contract-terms.mjs';
+import { CONTRACT_CATEGORIES, MILESTONE_KINDS, RECURRENCES, contractTermFields, indexTermGaps } from '../../../lib/finance/contract-terms.mjs';
 import { knownConditions, termValue, termsList, termsEditor } from './contract-center/terms.js';
 import { contractSummaryCard } from './contract-center/summary.js';
 
@@ -349,8 +349,15 @@ export function openContract(ctx, contract, { initialDetail = null, start = null
     } catch (error) { toastError(error); }
   }
 
-  // Quem veio registrar os termos começa no formulário; com termos já gravados, no contrato.
-  const begin = () => { if (start === 'terms' && manage && lastDetail?.contract.current_version === 0) termsForm(lastDetail.contract, {}); };
+  // Quem veio registrar os termos começa no formulário, preenchido com o que já existe. Se nada falta para a conta do índice, começa no contrato.
+  const begin = () => {
+    if (start !== 'terms' || !manage || !lastDetail) return;
+    const terms = (lastDetail.effective ?? lastDetail.scheduled)?.terms ?? {}, gaps = indexTermGaps(terms);
+    if (lastDetail.contract.current_version > 0 && !gaps?.missing.length && !gaps?.unread.length) return;
+    termsForm(lastDetail.contract, terms);
+    // Formulário longo: quem já tem termos chega no primeiro campo que falta, não no topo.
+    if (lastDetail.contract.current_version > 0) { const field = body.querySelector(`[name="${(gaps.missing[0] ?? gaps.unread[0]).key}"]`); field?.scrollIntoView({ block: 'center' }); field?.focus({ preventScroll: true }); }
+  };
   if (initialDetail) { body.replaceChildren(...render(initialDetail)); sectionIndex(body); begin(); }
   else load().then(begin);
   return dialog;

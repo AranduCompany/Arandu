@@ -251,7 +251,7 @@ test('contratado: o cartão diz o que falta para fechar, registra a operação n
   await expect(form).toContainText('Da proposta aceita, versão 2: principal, indexador e taxa. A taxa ao ano equivale a 1,25% ao mês, com juros compostos. Confira no contrato assinado.');
   await expect(form.getByLabel('Contrato', { exact: true })).toHaveValue(RESULT);
   await form.getByRole('button', { name: 'Fechar' }).click();
-  await close.getByRole('button', { name: 'Encerrar Capital de giro 2024' }).click();
+  await close.getByRole('button', { name: 'Encerrar operação: Capital de giro 2024' }).click();
   await expect(page.getByRole('dialog', { name: 'Encerrar Capital de giro 2024' })).toBeVisible();
   expect(calls.filter((call) => call.method === 'POST' && ['facilities', 'facility-balances'].includes(call.path))).toHaveLength(0);
 
@@ -266,6 +266,39 @@ test('contratado: o cartão diz o que falta para fechar, registra a operação n
   await expect(next).toContainText('As condições da proposta aceita já vêm sugeridas');
   await close.getByRole('button', { name: 'Registrar termos' }).click();
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Gravar versão 1' })).toBeVisible();
+  // Termos gravados que não bastam para a conta do índice: o passo segue aberto, diz o que falta e abre a correção já preenchida.
+  const accepted = { indexer: 'cdi', di_percentage: 112.5, spread_pct_year: 0, di_convention: 'di_252_effective_multiplicative', di_calendar: 'nenhum', amortization: 'price' };
+  const detail = (terms) => page.route('**/api/finance/contract-detail?**', (route) => route.fulfill({ json: { ok: true, contract: { ...result, currency: 'BRL' }, effective: { version: 1, effective_from: '2026-12-22', recorded_at: '2026-12-22T12:00:00Z', source: 'manual', terms }, versions: [], amendments: [], milestones: [], children: [], documents: [], events: [], renewal_milestones: [] } }));
+  await state({ ...funded, facilities: [facility, { ...nova, indexer: 'cdi' }] });
+  await detail(accepted);
+  await page.reload();
+  await expect(close).toContainText('Nos termos do contrato novo falta, para os cenários de CDI: periodicidade do pagamento.');
+  await expect(close).not.toContainText('Termos do contrato novo registrados.');
+  if (process.env.SHOTS) await close.screenshot({ path: `${process.env.SHOTS}/refi-termos-${info.project.name}.png` });
+  await close.getByRole('button', { name: 'Completar termos' }).click();
+  const terms = page.getByRole('dialog'), needs = terms.getByRole('group', { name: 'O que falta para os cenários' });
+  await expect(terms.getByRole('button', { name: 'Gravar nova versão' })).toBeVisible();
+  await expect(terms.getByRole('textbox', { name: /^Cronograma de pagamento/ })).toBeFocused();
+  await expect(terms.getByLabel(/^Percentual do DI/)).toHaveValue(/112[.,]5/);
+  await terms.getByLabel(/^Percentual do DI/).focus();
+  await expect(needs).toContainText('Falta para a dívida entrar nos cenários de CDI:');
+  await expect(needs.getByRole('button')).toHaveCount(1);
+  await needs.getByRole('button', { name: 'Cronograma de pagamento (resumo): ir para o campo' }).click();
+  await expect(terms.getByRole('textbox', { name: /^Cronograma de pagamento/ })).toBeFocused();
+  await terms.getByRole('textbox', { name: /^Cronograma de pagamento/ }).fill('Trimestral');
+  await expect(needs).toContainText('O registro vale, mas os cenários de CDI ainda não leem o que está em "Cronograma de pagamento (resumo)".');
+  await terms.getByRole('textbox', { name: /^Cronograma de pagamento/ }).fill('');
+  await terms.getByRole('button', { name: 'Declarar pagamento mensal, sem carência, no fim do período' }).click();
+  await expect(needs).toHaveText('Estes termos bastam para os cenários de CDI.');
+  // Botão longo quebra a linha: no celular ele alargava o painel inteiro.
+  expect(await terms.locator('.drawer-body').evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+  await noOverflow(page);
+  // Com o cronograma declarado, o passo se fecha.
+  await state({ ...funded, facilities: [facility, { ...nova, indexer: 'cdi' }] });
+  await detail({ ...accepted, payment_schedule: 'Mensal; sem carência; pagamento: fim do período' });
+  await page.reload();
+  await expect(close).toContainText('Termos do contrato novo registrados.');
+  await expect(close.getByRole('button', { name: 'Completar termos' })).toHaveCount(0);
   // Registrada antes de o dinheiro entrar: não há saldo a registrar ainda, e a dívida não está em dobro.
   await state({ facilities: [facility, { ...nova, starts_on: '2027-01-14' }] });
   await expect(next).toContainText('O contrato novo começa em 14 de jan de 2027');

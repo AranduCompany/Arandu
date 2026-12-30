@@ -37,7 +37,7 @@ registrada em `limitations`.
 
 Tarifa fixa aparece em `premises.fees`. Ela não entra em parcelas, juros nem
 principal: o motor de amortização a registra à parte. Como é igual nos dois
-cenários, não altera o delta.
+cenários, não altera o delta. Quando não foi informada, `premises.fees` é `null`.
 
 ## Recusas (sem valor presumido)
 

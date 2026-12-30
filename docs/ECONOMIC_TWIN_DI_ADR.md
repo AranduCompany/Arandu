@@ -202,3 +202,9 @@ Regra da v3: operação ativa com `starts_on` posterior ao corte e **sem saldo c
 - Com saldo registrado até o corte, vale o saldo: a regra não se aplica. No dia do início ela volta a ser cobrada como qualquer outra.
 - Histórico ambíguo da operação continua `evidence_conflict`.
 - Nenhum valor calculado muda: a operação já não tinha saldo. Mudam a contagem do que falta, o estado do total e a cobertura. Leituras já gravadas em investigações e missões guardam a metodologia com que foram feitas.
+
+### Tarifas deixam de impedir as parcelas
+
+Até a v2, uma operação em CDI com termos completos só tinha parcelas montadas se o contrato registrasse tarifa única: ausente (`fees_in_contract_terms`), recorrente (`fees_not_one_off`) ou cobrada na contratação de operação já iniciada (`one_off_fee_already_started`), a dívida ficava fora dos cenários. A tarifa nunca entrou em parcela, juros, principal nem na diferença entre cenários; só aparecia em `premises.fees`. A trava pedia um registro de valor zero para liberar a conta e punia quem registrava a tarifa verdadeira.
+
+Na v3 as três lacunas deixam de ser produzidas. A leitura declara `contract_fees_outside_installments`, e `premises.fees` fica `null` quando a soma não é conhecida (não vira zero). Nenhum valor já calculado muda; mais operações passam a ser calculáveis, e o monitor do CDI passa a cobri-las. Os textos das lacunas antigas continuam, para leituras já gravadas.

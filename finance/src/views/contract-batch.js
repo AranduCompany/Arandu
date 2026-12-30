@@ -2,7 +2,7 @@
 // gravação usa as mesmas funções do registro de um contrato (registro e, depois, vínculo com a operação).
 import { el, enumLabel, formatDate, plural, percent, textSpan } from '../core.js';
 import { button, emptyState, field, mutedText, onSubmit, rateControl } from '../ui.js';
-import { CALENDARS, FEES, LAGS, PAYMENTS, SHARED_TERMS, batchIndexers, contractFromOperation, indexersText, operationsWithoutContract } from '../../../lib/finance/contract-batch.mjs';
+import { CALENDARS, LAGS, PAYMENTS, SHARED_TERMS, batchIndexers, contractFromOperation, indexersText, operationsWithoutContract } from '../../../lib/finance/contract-batch.mjs';
 import { contractTermFields } from '../../../lib/finance/contract-terms.mjs';
 import { operationActionHref } from '../../../lib/finance/intent-actions.mjs';
 import { batchDrawer, batchItem, batchRunner, clearOnInput, definite, notSent, openItems, stopsBatch } from './batch-common.js';
@@ -17,7 +17,6 @@ const SHARED = {
   convention: ['Convenção de cálculo do DI', 'Escolha a convenção', termOptions('di_convention')],
   calendar: ['Feriados do calendário DI', 'Escolha os feriados', Object.entries(CALENDARS)],
   di_payments: ['Quando os contratos em CDI pagam', 'Escolha', Object.entries(PAYMENTS)],
-  di_fees: ['Tarifas dos contratos em CDI', 'Escolha', Object.entries(FEES)],
   ipca_convention: ['Convenção de atualização pelo IPCA', 'Escolha a convenção', termOptions('ipca_convention')],
   ipca_lag_months: ['Qual IPCA corrige a parcela', 'Escolha o mês', Object.entries(LAGS), 'Parcela de julho corrigida pelo IPCA de junho: do mês anterior.'],
   ipca_negative_policy: ['Quando a inflação é negativa', 'Escolha a regra', termOptions('ipca_negative_policy')],
