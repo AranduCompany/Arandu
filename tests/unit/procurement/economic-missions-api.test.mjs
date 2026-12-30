@@ -1,7 +1,10 @@
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { handleFinance } from '../../../lib/api/domains/finance.mjs';
+
+// "Hoje" é fixo: a premissa começa hoje, e sem data da primeira parcela o motor só aceita início do dia 1 ao 28.
+mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-27T15:00:00Z') });
 
 // ARA-43: rotas de missão econômica com rede simulada. A prova contra PostgreSQL e PostgREST
 // reais está em scripts/test-economic-missions-api.mjs; aqui fica o contrato da API no CI:
