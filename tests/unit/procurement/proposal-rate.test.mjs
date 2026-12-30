@@ -97,3 +97,26 @@ test('oferta indexada sem taxa mensal: o motivo dito é o índice, não um campo
   assert.deepEqual(out.consolidated.per_line.map((row) => row.estimate), [false, true]);
   assert.match(out.consolidated.per_line[0].reason, /indexada a CDI depende de projeção/);
 });
+
+test('percentual do CDI: define a taxa sozinho, só vale em CDI e só vira linha da comparação quando alguém o declara', () => {
+  const PCT = { index: 'cdi', index_percentage: 110 };
+  assert.equal(proposalRate(PCT), '110% do CDI');
+  assert.equal(proposalRate({ ...PCT, index_spread: 0 }), '110% do CDI');
+  assert.equal(proposalRateText({ ...PCT, index_spread: 2, interest_rate_month: 1.3 }), '110% do CDI + 2% a.a. · 1,3% a.m. informada');
+  assert.equal(proposalRate({ index: 'ipca', index_spread: 6, index_percentage: 110 }), 'IPCA + 6% a.a.', 'fora do CDI o percentual não é lido');
+  assert.deepEqual(['interest_rate_month', 'index_spread', 'index_percentage'].map((key) => rateFieldIdle(key, PCT)), [true, true, false]);
+  assert.equal(rateFieldIdle('index_percentage', CDI), true, 'quem oferta por spread não deve um percentual');
+
+  const base = { institution: 'Banco', product_name: 'Giro', offered_amount: 5000000, term_months: 12 };
+  const sent = normalizeProposal('credit', { ...base, index: 'cdi', index_percentage: '110' });
+  assert.deepEqual([sent.errors, sent.values.index_percentage, 'interest_rate_month' in sent.values], [[], 110, false]);
+  assert.match(normalizeProposal('credit', { ...base, index: 'ipca', index_spread: 6, index_percentage: 110 }).errors.join(), /só vale com o indexador CDI/);
+  assert.match(normalizeProposal('credit', { ...base, index: 'cdi', index_percentage: 0 }).errors.join(), /Percentual do CDI \(%\): abaixo do mínimo/);
+
+  const row = (id, terms, previous) => ({ id, status: 'submitted', version: previous ? 2 : 1, provider_name: id, terms: { ...base, ...terms }, ...(previous ? { previous_version: { version: 1, terms: { ...base, ...previous } } } : {}) });
+  const rowsOf = (...list) => buildComparison('credit', list).rows.filter((item) => item.key === 'index_percentage');
+  assert.deepEqual(rowsOf(row('a', CDI), row('b', { index: 'pre', interest_rate_month: 1.4 })), []);
+  const [line] = rowsOf(row('a', PCT), row('b', CDI));
+  assert.deepEqual([line.values, line.states, line.missing_count], [[110, null], ['present', 'not_applicable'], 0]);
+  assert.equal(rowsOf(row('a', CDI, PCT)).length, 1, 'declarado só na versão anterior também aparece');
+});

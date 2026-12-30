@@ -157,8 +157,32 @@ test('o que falta vira pedido: à própria instituição antes do envio, e a tod
   for (const terms of [{ ...PRE, index: 'selic' }, { ...partial, amortization: 'customizada' }]) assert.deepEqual(proposalCashflowMissing(terms), []);
 
   const text = proposalDataRequest([{ provider_name: 'Banco Atlas', terms: partial }, { provider_name: 'Orbe', terms: { ...CDI, index_spread: null } }, { terms: PRE }]);
-  assert.equal(text, 'Para calcularmos as parcelas, confira se a sua proposta informa: indexador, carência e spread sobre o CDI. Se não há carência, informe 0. Se faltar algum dado, envie uma nova versão da proposta.');
+  assert.equal(text, 'Para calcularmos as parcelas, confira se a sua proposta informa: indexador, carência e percentual do CDI ou spread. Se não há carência, informe 0. Se faltar algum dado, envie uma nova versão da proposta.');
   assert.doesNotMatch(text, /Atlas|Orbe|\b[23]\b/);
   assert.equal(proposalDataRequest([{ terms: PRE }]), null);
   assert.equal(proposalDataRequest([]), null);
+});
+
+test('percentual do CDI: a taxa de cada dia útil é a do CDI vezes o percentual, e só o declarado entra na conta', () => {
+  const { index_spread: _spread, ...bare } = CDI;
+  const terms = { ...bare, index_percentage: '110' }, month = { ...terms, offered_amount: 1000000, term_months: 1, grace_months: 0, amortization: 'bullet' };
+  const flow = (of) => proposalCashflow({ terms: of, receivedOn: '2027-01-15', annualDiPct: '14.9' });
+  // Conta à parte, em ponto flutuante: dias úteis do mês, taxa diária do CDI vezes 1,1, capitalizada.
+  const holidays = new Set(nationalBankHolidaysBetween('2027-01-15', '2027-02-15'));
+  let days = 0;
+  for (let day = Date.UTC(2027, 0, 15); day < Date.UTC(2027, 1, 15); day += 86400000) {
+    const date = new Date(day);
+    if (![0, 6].includes(date.getUTCDay()) && !holidays.has(date.toISOString().slice(0, 10))) days += 1;
+  }
+  const daily = Number((1.149 ** (1 / 252) - 1).toFixed(8)), expected = 1000000 * ((1 + daily * 1.1) ** days - 1);
+  assert.ok(Math.abs(Number(flow(month).payments[0].interest) / 100 - expected) < 0.05, `${flow(month).payments[0].interest} × ${expected}`);
+  // 100% do CDI mais spread é a mesma oferta que "CDI + spread"; os dois juntos somam; zero de spread é o mesmo que nenhum.
+  assert.deepEqual(flow({ ...CDI, index_percentage: 100 }).payments, flow(CDI).payments);
+  assert.deepEqual(flow({ ...terms, index_spread: 0 }).payments, flow(terms).payments);
+  assert.ok(flow({ ...month, index_spread: 2 }).payments[0].interest > flow(month).payments[0].interest);
+  assert.deepEqual(flow({ ...terms, index_percentage: 100 }).payments, flow({ ...CDI, index_spread: 0 }).payments);
+  // Percentual inválido não vira 100%.
+  for (const bad of [0, -1, 1001, 'abc']) assert.deepEqual(proposalCashflowProblem({ ...terms, index_percentage: bad })?.missing, ['index_spread'], String(bad));
+  assert.deepEqual(proposalCashflowMissing(terms), []);
+  assert.equal(proposalTermsText(terms), '110% do CDI, 36 meses, 6 meses de carência, SAC');
 });

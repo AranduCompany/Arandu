@@ -6,7 +6,7 @@ import { PRODUCTS, PRODUCT_IDS, requiredProposalFields } from '../../../lib/fina
 import { greeting, el, icon, formatDate, formatDateTime, relativeDays, daysUntil, productLabel, demandHeadline, fieldValue, PROPOSAL_STATUS, timeAgo, textSpan, textStrong, todayIso } from '../core.js';
 import { card, pill, tag, button, linkButton, emptyState, errorState, loading, definitionList, toast, confirmDialog, field, catalogControl, formValues, saveIndicator, onSubmit, mutedText } from '../ui.js';
 import { collaboration } from './shared/collaboration.js';
-import { revisionDiff } from './shared/terms.js';
+import { proposalTermFields, revisionDiff } from './shared/terms.js';
 import { institutionRoundsPanel } from './negotiation-rounds.js';
 import { proposalChanges } from '../../../lib/finance/comparison-context.mjs';
 import { institutionOutcome } from '../../../lib/finance/process-closing.mjs';
@@ -251,12 +251,13 @@ export async function providerRfqs(ctx) {
 
 // ------------------------------------------------------------- proposta
 const REQUIRED_FIRST = {
-  credit: [['Condições principais', ['institution', 'product_name', 'offered_amount', 'term_months', 'index', 'index_spread', 'interest_rate_month']], ['Custo e amortização', ['cet_year', 'fees_amount', 'declared_total_cost', 'amortization', 'grace_months']], ['Garantias, prazo e observações', ['collateral_required', 'valid_until', 'contracting_days', 'conditions_precedent', 'notes']], ['Contratação parcial', ['accepts_partial_award', 'min_award_amount', 'max_award_amount']]],
+  credit: [['Condições principais', ['institution', 'product_name', 'offered_amount', 'term_months', 'index', 'index_percentage', 'index_spread', 'interest_rate_month']], ['Custo e amortização', ['cet_year', 'fees_amount', 'declared_total_cost', 'amortization', 'grace_months']], ['Garantias, prazo e observações', ['collateral_required', 'valid_until', 'contracting_days', 'conditions_precedent', 'notes']], ['Contratação parcial', ['accepts_partial_award', 'min_award_amount', 'max_award_amount']]],
   acquiring: [['Condições principais', ['institution', 'product_name', 'mdr_debit', 'mdr_credit_cash']], ['Demais taxas e liquidação', ['mdr_credit_installment', 'pix_fee', 'anticipation_rate', 'settlement_days', 'terminal_rent', 'gateway_cost']], ['Contrato e observações', ['contract_months', 'early_exit_penalty', 'chargeback_terms', 'extra_services', 'valid_until', 'contracting_days', 'conditions_precedent', 'notes']]]
 };
 
-// Prefixada tem taxa mensal; em CDI, IPCA ou outro índice, a taxa é o índice mais o spread.
-const RATE_HINTS = { index: 'Pré-fixado ou em branco: a taxa é a mensal.', interest_rate_month: 'Dispensada quando a proposta tem índice e spread.' };
+// Prefixada tem taxa mensal; em CDI, IPCA ou outro índice, a taxa é o índice mais o spread, ou um percentual do CDI.
+const RATE_HINTS = { index: 'Pré-fixado ou em branco: a taxa é a mensal.', index_percentage: 'Em 110% do CDI, informe 110 e deixe o spread em branco.', interest_rate_month: 'Dispensada quando o índice já define a taxa.' };
+const rateGap = (index) => (index === 'cdi' ? 'Informe o percentual do CDI, o spread ou esta taxa.' : index && index !== 'pre' ? 'Informe o spread do índice ou esta taxa.' : 'Obrigatório para enviar.');
 
 export async function providerProposal(ctx) {
   const rows = ctx.data.assignments || [];
@@ -351,12 +352,16 @@ export async function providerProposal(ctx) {
     const entries = formValues(form);
     delete entries.__note;
     for (const [key, value] of Object.entries(entries)) if (value === '') delete entries[key];
+    // Campo que só existe em CDI: fora dele fica escondido, e o que foi digitado antes não vai junto.
+    if (entries.index !== 'cdi') delete entries.index_percentage;
     return entries;
   };
   const updateCompletion = () => {
     const current = values();
+    const share = wraps.get('index_percentage');
+    if (share) share.hidden = current.index !== 'cdi';
     const required = requiredProposalFields(assignment.product, current), missing = required.filter((item) => current[item.key] === undefined);
-    // O asterisco acompanha o que está digitado: com índice e spread, a taxa mensal deixa de ser obrigatória.
+    // O asterisco acompanha o que está digitado: com a taxa definida pelo índice, a mensal deixa de ser obrigatória.
     for (const item of spec.proposalFields.filter((entry) => entry.required)) {
       const needed = required.includes(item), mark = wraps.get(item.key)?.querySelector('.req'), control = form.elements.namedItem(item.key);
       if (mark) mark.hidden = !needed;
@@ -409,7 +414,7 @@ export async function providerProposal(ctx) {
     }).catch((error) => indicator.set('error', `Não foi possível carregar o rascunho: ${error.message}`));
     const touched = (event) => {
       wraps.get(event.target.name)?.setError('');
-      if (['index', 'index_spread'].includes(event.target.name)) wraps.get('interest_rate_month')?.setError('');
+      if (['index', 'index_spread', 'index_percentage'].includes(event.target.name)) wraps.get('interest_rate_month')?.setError('');
       dirty = true;
       updateCompletion();
       if (blocked) return;
@@ -438,7 +443,7 @@ export async function providerProposal(ctx) {
     const terms = values();
     let firstInvalid = null;
     for (const item of requiredProposalFields(assignment.product, terms)) {
-      if (terms[item.key] === undefined) { wraps.get(item.key)?.setError(item.key === 'interest_rate_month' && terms.index && terms.index !== 'pre' ? 'Informe o spread do índice ou esta taxa.' : 'Obrigatório para enviar.'); firstInvalid ||= form.elements.namedItem(item.key); }
+      if (terms[item.key] === undefined) { wraps.get(item.key)?.setError(item.key === 'interest_rate_month' ? rateGap(terms.index) : 'Obrigatório para enviar.'); firstInvalid ||= form.elements.namedItem(item.key); }
     }
     for (const control of form.querySelectorAll('input[type=number], [data-typed]')) if (control.value !== '' && !control.checkValidity()) { wraps.get(control.name)?.setError(control.validationMessage); firstInvalid ||= control; }
     if (firstInvalid) { firstInvalid.closest('details')?.setAttribute('open', ''); firstInvalid.focus(); toast('Preencha os campos obrigatórios antes de enviar.', 'error'); return; }
@@ -509,7 +514,7 @@ export async function providerProposal(ctx) {
   const formCard = open
     ? card({ title: assignment.version ? 'Suas condições' : 'Sua proposta', subtitle: 'Preencha o essencial; os demais blocos são opcionais e ajudam a empresa a comparar.', body: form })
     : card({ title: assignment.version ? `Condições enviadas (versão ${assignment.version})` : 'Nenhuma proposta enviada', subtitle: assignment.version ? 'Registro somente leitura. A coleta desta solicitação está encerrada.' : null,
-      body: assignment.version ? definitionList(spec.proposalFields, assignment.terms, { showMissing: true }) : emptyState({ title: 'A coleta encerrou sem proposta da sua instituição', compact: true }) });
+      body: assignment.version ? definitionList(proposalTermFields(spec.id, assignment.terms), assignment.terms, { showMissing: true }) : emptyState({ title: 'A coleta encerrou sem proposta da sua instituição', compact: true }) });
   const proposalDocs = card({ title: 'Documentos da proposta', headingLevel: 3, subtitle: 'Anexe term sheet, minuta ou planilha de condições para a empresa compradora.', body: el('div', {}, loading()) });
   const buyerDocs = card({ title: 'Documentos da empresa', headingLevel: 3, subtitle: 'Arquivos que a empresa compartilhou com as instituições convidadas.', body: el('div', {}, loading()) });
   import('./documents.js').then(({ documentsPanel }) => {
@@ -557,7 +562,7 @@ export function versionHistory(assignment, spec) {
           ? el('ul', { class: 'diff-list small', 'aria-label': `Mudanças desde a versão ${previous.version}` }, changes.map((item) => el('li', {}, [el('span', { class: 'diff-label', text: `${item.label}: ` }),
             el('span', { class: 'diff-before', text: show(item, previous.terms[item.key]) }), ' → ', el('span', { class: 'diff-after', text: show(item, entry.terms[item.key]) })])))
           : mutedText(`Mesmas condições da versão ${previous.version}.`)) : null,
-        hasTerms ? el('details', { class: 'version-terms' }, [el('summary', { text: 'Condições desta versão' }), definitionList(spec.proposalFields, entry.terms, { showMissing: true, columns: 1 })]) : null
+        hasTerms ? el('details', { class: 'version-terms' }, [el('summary', { text: 'Condições desta versão' }), definitionList(proposalTermFields(spec.id, entry.terms), entry.terms, { showMissing: true, columns: 1 })]) : null
       ])]);
   }));
 }

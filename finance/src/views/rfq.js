@@ -17,7 +17,7 @@ import { proposalDataRequest } from '../../../lib/finance/proposal-cashflow.mjs'
 import { blankConditions } from '../../../lib/finance/comparison.mjs';
 import { currentStep, isViewerTurn, approvalNextAction } from './shared/approvals.js';
 import { memberName } from './shared/people.js';
-import { coverage, keyTerms } from './shared/terms.js';
+import { coverage, keyTerms, proposalTermFields } from './shared/terms.js';
 import { lazyDocuments } from './shared/documents.js';
 import { negotiationNextStep, offersOf } from '../../../lib/finance/negotiation-next-step.mjs';
 import { CHOOSING, expiredText, proposalValidity, requestValidity, validityLine } from '../../../lib/finance/proposal-validity.mjs';
@@ -542,7 +542,7 @@ function proposalsTab(ctx, rfq) {
   for (const proposal of proposals) {
     const cov = coverage(rfq.product, proposal.terms);
     const outdated = proposal.rfq_revision && proposal.rfq_revision < (rfq.revision || 1);
-    const details = el('details', { class: 'proposal-details' }, [el('summary', { text: 'Ver todas as condições' }), definitionList(PRODUCTS[rfq.product].proposalFields.filter((item) => item.key !== 'institution'), proposal.terms, { showMissing: true })]);
+    const details = el('details', { class: 'proposal-details' }, [el('summary', { text: 'Ver todas as condições' }), definitionList(proposalTermFields(rfq.product, proposal.terms).filter((item) => item.key !== 'institution'), proposal.terms, { showMissing: true })]);
     wrap.append(el('article', { class: 'proposal-card', id: `proposal-${proposal.id}` }, [
       el('header', { class: 'proposal-head' }, [
         el('div', {}, [el('h3', { class: 'proposal-name', text: proposal.provider_name }), mutedText(`${PROVIDER_KINDS[proposal.provider_kind] || 'Instituição'} · enviada ${timeAgo(proposal.submitted_at)} · versão ${proposal.version}${proposal.versions_count > 1 ? ` de ${proposal.versions_count}` : ''}`)]),

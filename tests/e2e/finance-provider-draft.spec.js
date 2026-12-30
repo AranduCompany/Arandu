@@ -213,10 +213,11 @@ test('oferta em CDI: índice e spread estão nas condições principais e a taxa
   await expect(rate).toHaveAttribute('required', '');
   await index.selectOption('cdi');
   await send.click();
-  await expect(form.getByText('Informe o spread do índice ou esta taxa.')).toBeVisible();
+  const gap = form.getByText('Informe o percentual do CDI, o spread ou esta taxa.');
+  await expect(gap).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await spread.fill('3,2');
-  await expect(form.getByText('Informe o spread do índice ou esta taxa.')).toBeHidden();
+  await expect(gap).toBeHidden();
   await expect(form.locator('.completion')).toContainText('Campos obrigatórios completos');
   await expect(rate).not.toHaveAttribute('required', '');
   // Prefixada volta a pedir a taxa; de volta ao CDI, não.
@@ -231,6 +232,33 @@ test('oferta em CDI: índice e spread estão nas condições principais e a taxa
   await expect.poll(() => server.posts.length).toBe(1);
   expect(server.posts[0].terms).toMatchObject({ index: 'cdi', offered_amount: '5000000', term_months: '12' });
   expect(server.posts[0].terms).not.toHaveProperty('interest_rate_month');
+});
+
+test('oferta em percentual do CDI: o campo só existe em CDI, define a taxa sozinho e não segue junto quando o índice muda', async ({ page }) => {
+  const server = await sendServer(page);
+  await page.goto(`/provider/proposal.html?proposal=${PROPOSAL}`);
+  const form = page.locator('#proposal-form'), send = form.getByRole('button', { name: 'Revisar e enviar proposta' });
+  const index = form.getByLabel('Indexador', { exact: true }), share = form.getByLabel('Percentual do CDI (%)');
+  for (const [label, value] of [['Produto ofertado', 'Giro safra'], ['Valor ofertado (R$)', '5000000'], ['Prazo (meses)', '12']]) await form.getByLabel(label).fill(value);
+  await expect(share).toBeHidden();
+  await index.selectOption('cdi');
+  await share.fill('110');
+  await expect(form.locator('.completion')).toContainText('Campos obrigatórios completos');
+  // Em IPCA o percentual some da tela e do que é enviado; a taxa volta a faltar.
+  await index.selectOption('ipca');
+  await expect(share).toBeHidden();
+  await send.click();
+  await expect(form.getByText('Informe o spread do índice ou esta taxa.')).toBeVisible();
+  await index.selectOption('cdi');
+  await expect(share).toHaveValue('110');
+  await send.click();
+  const confirm = page.getByRole('dialog', { name: 'Enviar proposta?' });
+  await expect(confirm).toContainText('110%');
+  await expect(confirm).toContainText('Sem sistema de amortização e carência, a empresa não consegue calcular');
+  await confirm.getByRole('button', { name: 'Enviar proposta' }).click();
+  await expect.poll(() => server.posts.length).toBe(1);
+  expect(server.posts[0].terms).toMatchObject({ index: 'cdi', index_percentage: '110' });
+  for (const key of ['interest_rate_month', 'index_spread']) expect(server.posts[0].terms).not.toHaveProperty(key);
 });
 
 test('envio recusado pelo servidor: nada aparece como enviado, botão volta e o motivo é dito', async ({ page }) => {

@@ -13,6 +13,8 @@ test('só o que a proposta informa, sem converter taxa nem inventar campo', () =
   assert.deepEqual(contractTermsFromProposal('credit', { offered_amount: 4200000, interest_rate_month: 1.36, cet_year: 18.1, term_months: 36, grace_months: 3, amortization: 'sac', index: 'cdi', index_spread: 0 }), [
     { key: 'principal_amount', value: 4200000 }, { key: 'rate_pct_month', value: 1.36 }, { key: 'spread_pct_year', value: 0 }, { key: 'indexer', value: 'cdi' }, { key: 'amortization', value: 'sac' }
   ]);
+  // "110% do CDI" chega ao contrato com o mesmo percentual; o spread que a oferta não declara continua por informar.
+  assert.deepEqual(contractTermsFromProposal('credit', { index: 'cdi', index_percentage: 110 }), [{ key: 'indexer', value: 'cdi' }, { key: 'di_percentage', value: 110 }]);
   assert.deepEqual(contractTermsFromProposal('credit', { index: 'outro', amortization: null, offered_amount: '' }), []);
   assert.deepEqual(contractTermsFromProposal('credit', { mdr_debit: 1.1 }), [], 'termo de adquirência não entra em contrato de crédito');
   assert.deepEqual(contractTermsFromProposal('acquiring', { mdr_debit: 1.1, settlement_days: 2 }), [{ key: 'mdr_debit_pct', value: 1.1 }, { key: 'settlement_days', value: 2 }]);
