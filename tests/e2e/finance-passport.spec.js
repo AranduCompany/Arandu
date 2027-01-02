@@ -188,7 +188,7 @@ test('Perfil edita, salva, recarrega e confirma com origem declarada', async ({ 
   await expect(page.locator('#field-receita_anual')).toContainText('Contrato vigente');
   await expect(page.locator('#field-receita_anual')).toContainText('revisão a cada 180 dias');
 
-  await page.getByRole('button', { name: 'Confirmar Volume mensal em cartões e PIX (R$) como atual' }).click();
+  await page.getByRole('button', { name: 'Confirmar como atual: Volume mensal em cartões e PIX (R$)' }).click();
   await expect(page.locator('#field-volume_cartoes_mensal [data-freshness]')).toHaveAttribute('data-freshness', 'current');
   expect(state.confirms).toEqual(['volume_cartoes_mensal']);
 

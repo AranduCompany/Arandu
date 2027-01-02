@@ -157,7 +157,7 @@ function fieldRow(ctx, item, { canEdit, documents }) {
   } else if (canEdit) {
     actions.push(button(item.value ? 'Editar' : 'Preencher', { size: 'sm', variant: item.value ? 'ghost' : 'secondary', attrs: { 'aria-label': `${item.value ? 'Editar' : 'Preencher'} ${item.label}` }, onClick: () => editField(ctx, item, documents) }));
     if (!item.inherited && item.value && ['review_due', 'stale'].includes(item.freshness)) {
-      actions.push(button('Confirmar como atual', { size: 'sm', variant: 'ghost', iconName: 'check', attrs: { 'aria-label': `Confirmar ${item.label} como atual` }, onClick: (event) => confirmField(ctx, item, event.currentTarget) }));
+      actions.push(button('Confirmar como atual', { size: 'sm', variant: 'ghost', iconName: 'check', attrs: { 'aria-label': `Confirmar como atual: ${item.label}` }, onClick: (event) => confirmField(ctx, item, event.currentTarget) }));
     }
   }
   if (item.value && item.origin !== 'organization') actions.push(button('Histórico', { size: 'sm', variant: 'ghost', attrs: { 'aria-label': `Histórico de ${item.label}` }, onClick: () => showHistory(ctx, item) }));

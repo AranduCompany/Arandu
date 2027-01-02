@@ -67,6 +67,9 @@ test('no começo do mês, um pagamento a menos não aparece como queda do custo'
   await expect(page.locator('.hist-compare summary')).toContainText('2 meses lançados contra 3.');
   await expect(page.locator('.hist-compare')).toContainText('Janeiro de 2027 entra só até 02 de jan de 2027.');
   await expect(page.locator('main')).not.toContainText('33,3%');
+  // O link da operação cabe no dedo, também na lista aberta.
+  await page.locator('.hist-compare summary').click();
+  expect((await page.locator('.hist-parts').getByRole('link', { name: 'Equipamentos' }).boundingBox()).height).toBeGreaterThanOrEqual(24);
   expect(await overflow(page)).toBeLessThanOrEqual(1);
 });
 
