@@ -36,6 +36,23 @@ test('cada dado que falta diz o motivo e o campo que o resolve', () => {
   assert.equal(result.operations[0].facility_id, 'b', 'quem tem mais lacunas vem primeiro');
 });
 
+test('a mesma dívida registrada duas vezes: só a mais recente pergunta, vem primeiro e diz o que ela dobra', () => {
+  const twin = (id, created_at, more = {}) => facility(id, { name: 'Giro', status: 'active', provider_id: 'p', kind: 'term_loan', currency: 'BRL', principal_amount: '1000.00', maturity_on: '2028-01-01', created_at, ...more });
+  const run = (more) => build([op('a'), op('b'), op('c', { maturity_on: null })], { facilities: [twin('a', '2026-12-01T10:00:00Z'), twin('b', '2026-12-02T10:00:00Z', more), facility('c')] });
+  const result = run({});
+  assert.deepEqual(result.operations.map((row) => [row.facility_id, row.repeated]), [['b', true], ['c', false], ['a', false]], 'a repetida vem antes de quem tem lacuna');
+  assert.deepEqual([cells(result, 'b').review.state, cells(result, 'b').review.action, cells(result, 'b').review.first], ['check', 'repeated', 'a']);
+  assert.match(cells(result, 'b').review.effect, /em dobro/);
+  assert.equal(cells(result).review.state, 'ok');
+  // Referências diferentes, ou a outra já encerrada: nada a perguntar.
+  assert.equal(run({ status: 'cancelled' }).operations.some((row) => row.repeated), false);
+  assert.equal(build([op('a'), op('b')], { facilities: [twin('a', '1', { source_reference: 'CCB 1' }), twin('b', '2', { source_reference: 'CCB 2' })] }).operations.some((row) => row.repeated), false);
+  // Garantia repetida aparece no grupo de garantias, uma vez.
+  const pledge = (id, created_at) => ({ id, description: 'Recebíveis', kind: 'receivables', currency: 'BRL', committed_amount: '100.00', facility_id: 'a', ends_on: '2028-01-01', created_at });
+  const items = build([op('a')], { guarantees: [pledge('g1', '2026-12-01'), pledge('g2', '2026-12-02')] }).outside.find((group) => group.key === 'guarantees').items.filter((item) => /em dobro/.test(item.text));
+  assert.deepEqual(items.map((item) => [item.id, item.action]), [['g2', 'Conferir garantia']]);
+});
+
 test('CDI: a taxa declarada no contrato conta, mesmo sem spread no cadastro da operação', () => {
   const run = (more) => cells(build([op('a', more)], { facilities: [facility('a', { spread_pct_year: null })] })).rate;
   assert.deepEqual([run({ rate_in_contract: true }).state, run({ rate_in_contract: false }).state, run({}).state], ['ok', 'gap', 'gap']);

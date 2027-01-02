@@ -3,7 +3,8 @@
 import { el, formatDate, todayIso } from '../core.js';
 import { drawer, emptyState, formDrawer } from '../ui.js';
 import { withContractField } from './contract-field.js';
-import { clauseUse, FREQUENCIES, GROUPED_UNITS, KIND_NOTES, MEASURES, obligationInput, obligationProblem, OTHER_MEASURE, periodEnd, shownFields } from '../../../lib/finance/covenant-registration.mjs';
+import { registerOnce } from './shared/register-once.js';
+import { clauseUse, FREQUENCIES, GROUPED_UNITS, KIND_NOTES, LIMIT_WORDS, MEASURES, obligationInput, obligationProblem, OTHER_MEASURE, periodEnd, shownFields } from '../../../lib/finance/covenant-registration.mjs';
 
 const SHORT = new Set(['unit', 'currency', 'operator', 'threshold', 'threshold_amount', 'frequency', 'first_period_start', 'first_period_end', 'first_due_on', 'grace_days', 'due_soon_days', 'owner_id']);
 const line = (testid) => el('p', { class: 'muted small span-2', role: 'status', 'data-testid': testid, hidden: true });
@@ -11,6 +12,10 @@ const say = (node, text) => { node.textContent = text ?? ''; node.hidden = !text
 
 /** Campos que só um tipo ou uma medida pedem. Escondido, o campo fica desligado: não é exigido nem enviado. */
 const CONDITIONAL = new Set(['metric', 'unit', 'currency', 'operator', 'threshold']);
+
+const SAME_CLAUSE = { question: 'Esta cláusula já está registrada?', intro: 'O contrato já tem uma cláusula com a mesma medida e o mesmo limite, ou com o mesmo título. Se for a mesma, registrar de novo pediria duas vezes a medição de cada período.',
+  other: 'É outra cláusula: registrar', rows: (row) => [['Cláusula', row.title], row.metric ? ['Medida', row.metric] : null,
+    row.threshold === undefined || row.threshold === null ? null : ['Limite', `${LIMIT_WORDS[row.operator].replace(/ \(.*$/, '')} ${Number(row.threshold).toLocaleString('pt-BR', { maximumFractionDigits: 6 })}`], ['Frequência', FREQUENCIES[row.frequency]]] };
 
 /**
  * @param {object} form formulário de `covenants/open`, com os contratos e as pessoas da organização
@@ -34,8 +39,10 @@ export function openClauseForm(ctx, form, { entities, wanted = '', contractStep,
     const input = obligationInput(grouped() ? { ...values, threshold: amount } : values);
     const problem = obligationProblem(input, todayIso());
     if (problem) { point(problem); throw Object.assign(new Error('Falta corrigir um campo acima.'), { status: 400 }); }
-    await ctx.send(form.post, { organization_id: ctx.organization.id, ...form.fixed, ...Object.fromEntries(Object.entries(input).filter(([, value]) => value !== null)) });
+    const done = await registerOnce(ctx, form.post, { organization_id: ctx.organization.id, ...form.fixed, ...Object.fromEntries(Object.entries(input).filter(([, value]) => value !== null)) }, SAME_CLAUSE);
+    if (!done) return { keep: true };
     await onSaved();
+    return done.existing ? { done: 'Nada foi gravado de novo: a cláusula já estava registrada.' } : null;
   }, 'Cláusula registrada. O primeiro período já está na lista.', { onUncertain, grid: 'clause-form' });
 
   const control = (key) => dialog.querySelector(`form [name="${key}"]`);

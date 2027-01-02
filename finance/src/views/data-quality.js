@@ -17,7 +17,7 @@ import { canTakeStep } from '../../../lib/finance/covenant-actions.mjs';
 const GROUP = 'grupo';
 const STATE = { ok: ['check', 'Em dia'], none: ['', 'Nada a registrar'], gap: ['x', 'Falta'], check: ['alert', 'Conferir'], waits: ['clock', 'Depende de outro dado'], unread: ['refresh', 'Não lido'] };
 const PENDING = ['gap', 'check', 'waits', 'unread'];
-const VERB = { balance: 'Registrar saldo', complete: 'Completar cadastro', correct: 'Conferir cadastro', schedule: 'Registrar cronograma', terms: 'Registrar termos', payment: 'Registrar pagamento', verify: 'Ver pagamentos', payments: 'Ver pagamentos', confirm: 'Confirmar cadastro' };
+const VERB = { balance: 'Registrar saldo', complete: 'Completar cadastro', correct: 'Conferir cadastro', schedule: 'Registrar cronograma', terms: 'Registrar termos', payment: 'Registrar pagamento', verify: 'Ver pagamentos', payments: 'Ver pagamentos', confirm: 'Confirmar cadastro', repeated: 'Comparar registros' };
 // O dado existe e não confere com outro: o verbo é corrigir, não registrar.
 const FIX = { balance: 'Atualizar saldo', schedule: 'Corrigir cronograma' };
 const verb = (cell) => (cell.mismatch && FIX[cell.action]) || VERB[cell.action];
@@ -64,9 +64,15 @@ export function resolver(ctx, entities) {
       const [read, forms] = await Promise.all([portfolio(), import('./portfolio-forms.js')]);
       const { facilities: rows, guarantees } = read, facility = rows.find((row) => row.id === o.facility_id);
       if (!facility) throw new Error('Esta operação não está mais disponível para a sua conta.');
-      if (cell.action === 'balance') forms.balanceForm(ctx, facility, read);
+      const edit = (row, name) => forms.facilityForm(ctx, entities, row, null, { guarantees }).querySelector(`[name="${name}"]`)?.focus();
+      if (cell.action === 'repeated') {
+        const first = rows.find((row) => row.id === cell.first);
+        if (!first) throw new Error('O outro registro não está mais disponível para a sua conta.');
+        const { openRepeatedOperation } = await import('./repeated-operation.js');
+        await openRepeatedOperation(ctx, { rows: [first, facility], balances: read.balances, edit: (row) => edit(row, 'source_reference') });
+      } else if (cell.action === 'balance') forms.balanceForm(ctx, facility, read);
       else if (cell.action === 'schedule') forms.scheduleForm(ctx, entities, rows, facility);
-      else forms.facilityForm(ctx, entities, facility, null, { guarantees }).querySelector(`[name="${cell.field}"]`)?.focus();
+      else edit(facility, cell.field);
     } catch (error) { toastError(error); } finally { trigger.disabled = false; }
   };
 }
@@ -82,11 +88,13 @@ function actionFor(ctx, o, cell, { manage, resolve, what }) {
 const mark = (state) => el('span', { class: 'dq-mark', 'data-state': state, 'aria-hidden': 'true' }, STATE[state][0] ? icon(STATE[state][0], { size: 14 }) : null);
 
 export function operationRow(ctx, o, dimensions, { picked = null, fixed = null, ...options }) {
-  const every = dimensions.filter((d) => PENDING.includes(o.cells[d.key].state));
+  // Na que parece repetida, decidir isso vem antes de completar os outros dados.
+  const first = (d) => Number(o.cells[d.key].action === 'repeated');
+  const every = dimensions.filter((d) => PENDING.includes(o.cells[d.key].state)).sort((a, b) => first(b) - first(a));
   const pending = picked ? every.filter((d) => d.key === picked) : every;
   // O que não pôde ser lido não é pendência de cadastro: vem dito à parte.
   const named = (test) => every.filter((d) => (o.cells[d.key].state === 'unread') === test).map((d) => d.label.toLowerCase()), missing = named(false), unseen = named(true);
-  const status = !every.length ? tag('Em dia', 'success') : o.gaps ? tag(gapLabel(o), 'warning') : o.checks ? tag('Conferir', 'info') : tag('Não lido', 'neutral');
+  const status = !every.length ? tag('Em dia', 'success') : o.repeated ? tag('Parece repetida', 'warning') : o.gaps ? tag(gapLabel(o), 'warning') : o.checks ? tag('Conferir', 'info') : tag('Não lido', 'neutral');
   const head = [
     el('div', { class: 'dq-name' }, [el('strong', { text: o.operation }), soft([o.institution, o.entity].filter(Boolean).join(' · ')),
       o.starts_on ? soft(`Começa em ${formatDate(o.starts_on)}`) : null,

@@ -73,6 +73,47 @@ async function mockSession(page, role = 'finance_manager', { providers = [{ id: 
   return calls;
 }
 
+test('resposta perdida: enviar de novo mostra a operação já gravada, e a dívida não entra duas vezes', async ({ page }) => {
+  await mockSession(page);
+  // O servidor grava e a resposta se perde; no segundo envio ele reconhece o registro. Só grava outro quando a pessoa diz que é outro.
+  const sent = [];
+  await page.route('**/api/finance/facilities', (route) => {
+    const body = route.request().postDataJSON(); sent.push(body.repeated === true);
+    if (sent.length === 1) return route.abort('connectionreset');
+    if (body.repeated) return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ok: true, id: 'novo' }) });
+    return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ ok: false, code: 'already_registered', error: 'Já existe uma operação registrada com os mesmos dados. Nada foi gravado.',
+      existing: { id: FACILITY, name: 'Giro BB', provider_id: PROVIDER, currency: 'BRL', principal_amount: '500000.00', approved_limit: null, maturity_on: '2028-12-01', created_at: '2026-10-03T12:00:00Z' } }) });
+  });
+  const open = async () => {
+    await page.goto('/finance/portfolio.html?acao=registrar-facility');
+    const form = page.getByRole('dialog', { name: 'Registrar operação', exact: true });
+    await form.getByLabel(/^Nome/).fill('Giro BB'); await form.getByLabel('Principal contratado').fill('500000');
+    return form;
+  };
+  const save = (form) => form.getByRole('button', { name: 'Registrar', exact: true }).click();
+  const ask = page.getByRole('dialog', { name: 'Esta operação já está registrada?' });
+  let form = await open();
+  await save(form);
+  await expect(page.locator('.toast')).toContainText('O servidor não confirmou se o registro foi gravado');
+  await expect(form.getByLabel(/^Nome/)).toHaveValue('Giro BB');
+  await save(form);
+  await expect(ask).toContainText('R$ 500.000,00'); await expect(ask).toContainText('01 de dez de 2028');
+  await noHorizontalOverflow(page);
+  // Fechar sem responder não grava nem perde o que foi digitado.
+  await page.keyboard.press('Escape');
+  await expect(ask).toHaveCount(0); await expect(form.getByLabel(/^Nome/)).toHaveValue('Giro BB');
+  await save(form);
+  await ask.getByRole('button', { name: 'É a mesma: não repetir' }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page.locator('.toast').last()).toContainText('Nada foi gravado de novo');
+  expect(sent).toEqual([false, false, false]);
+  // Outra dívida, com os mesmos números: a pessoa diz, e o registro entra.
+  form = await open(); await save(form);
+  await ask.getByRole('button', { name: 'É outra dívida: registrar' }).click();
+  await expect(form).toHaveCount(0);
+  expect(sent.slice(3)).toEqual([false, true]);
+});
+
 for (const role of ['admin', 'finance_manager', 'analyst', 'approver', 'viewer']) {
   test(`intake facility alcança a ação final conforme o papel: ${role}`, async ({ page }) => {
     const calls = await mockSession(page, role);

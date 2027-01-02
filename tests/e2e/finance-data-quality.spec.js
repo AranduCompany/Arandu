@@ -72,6 +72,37 @@ async function setup(page, { role = 'finance_manager', more = {}, empty = false,
 const row = (page, name) => page.locator('.dq-row').filter({ hasText: name });
 const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
+test('dívida que parece registrada duas vezes: compara os dois registros e retira um, sem apagar', async ({ page }) => {
+  const twin = (created_at) => ({ principal_amount: '500000.00', maturity_on: '2028-12-01', starts_on: '2026-12-01', created_at });
+  const { calls } = await setup(page, { values: { [OK]: { ...twin('2026-12-01T10:00:00Z'), name: 'Giro BB' }, [LINHA]: { ...twin('2026-12-02T10:00:00Z'), name: 'Giro BB', contract_id: null } } });
+  await page.goto('/finance/data-quality.html');
+  const repeated = page.locator('.dq-row').first();
+  await expect(repeated.locator('.dq-status')).toHaveText('Parece repetida');
+  await expect(page.locator('.dq-status', { hasText: 'Parece repetida' })).toHaveCount(1);
+  await repeated.locator('summary').click();
+  await expect(repeated).toContainText('contam o valor em dobro');
+  await repeated.getByRole('button', { name: /^Comparar registros/ }).click();
+  const panel = page.getByRole('dialog', { name: 'São a mesma dívida?' });
+  // O que é igual aparece uma vez; em cada registro, só o que o separa do outro.
+  await expect(panel.getByText('R$ 500.000,00')).toHaveCount(1);
+  await expect(panel.getByText('Sem contrato vinculado')).toHaveCount(1);
+  expect(await panel.innerText()).not.toMatch(RAW);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  // São diferentes: o caminho é informar a referência.
+  await panel.getByRole('button', { name: 'Informar referência: Giro BB, a mais recente' }).click();
+  await expect(page.locator('dialog.drawer[open] [name="source_reference"]')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await repeated.getByRole('button', { name: /^Comparar registros/ }).click();
+  await panel.getByRole('button', { name: 'Retirar este registro: Giro BB, a mais recente' }).click();
+  const confirm = page.getByRole('dialog', { name: 'Retirar este registro?' });
+  await expect(confirm).toContainText('dá para reabrir na Carteira');
+  await confirm.getByRole('button', { name: 'Cancelar' }).click();
+  expect(calls.filter((call) => call.path === 'facilities')).toEqual([]);
+  await panel.getByRole('button', { name: 'Retirar este registro: Giro BB, a mais recente' }).click();
+  await confirm.getByRole('button', { name: 'Retirar registro' }).click();
+  await expect.poll(() => calls.filter((call) => call.path === 'facilities').map((call) => call.body)).toEqual([{ organization_id: ORG, facility_id: LINHA, status: 'cancelled' }]);
+});
+
 test('cronograma que existe e não confere: o motivo aparece e o botão abre o registro que resolve', async ({ page }) => {
   await setup(page, { mismatch: { [OK]: ['principal_exceeds_balance'], [GIRO]: ['payments_since_balance_unknown'] } });
   await page.goto('/finance/data-quality.html');
