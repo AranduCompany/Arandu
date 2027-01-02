@@ -316,6 +316,10 @@ await call('POST', 'facilities', { body: { ...facility, verified_at: '2020-01-01
   await call('POST', 'facilities', { body: { ...facility, repeated: true } }); assert.equal(saves(), 1, 'a pessoa disse que é outra dívida');
   reset((entry) => buyer(entry) ?? (entry.url.includes('fin_facilities?') ? [{ ...twin, source_reference: 'CCB 11' }] : FACILITY));
   await call('POST', 'facilities', { body: { ...facility, source_reference: 'CCB 12' } }); assert.equal(saves(), 1, 'referências diferentes são dívidas diferentes');
+  // A leitura da carteira diz quais operações ativas parecem repetidas; a cancelada já não conta.
+  const rows = [{ ...twin, status: 'active' }, { ...twin, id: ENTITY, status: 'active', created_at: '2026-12-02T10:00:00Z' }, { ...twin, id: '00000000-0000-4000-8000-0000000000cc', status: 'cancelled', created_at: '2026-12-03T10:00:00Z' }];
+  reset((entry) => buyer(entry) ?? (entry.url.includes('fin_facilities?') ? rows : []));
+  assert.deepEqual((await call('GET', 'portfolio', { url: `/api/finance/portfolio?organization_id=${ORG}` })).payload.repeated, [{ facility_id: ENTITY, first_id: FACILITY }]);
   // Garantia e cláusula têm a mesma proteção.
   const GUARANTEE = { organization_id: ORG, kind: 'receivables', description: 'Recebíveis de cartão', currency: 'BRL', committed_amount: '100' };
   reset((entry) => buyer(entry) ?? (entry.url.includes('fin_guarantees?') ? [{ id: FACILITY, description: 'recebiveis de cartao', kind: 'receivables', currency: 'BRL', legal_entity_id: null, facility_id: null, contract_id: null, committed_amount: '100.00' }] : FACILITY));

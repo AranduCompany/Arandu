@@ -18,7 +18,7 @@ import { returnButton } from './return-point.js';
 // Quem veio da Central, ou de um estudo, para completar um dado volta com um toque depois de gravar.
 let resolving = null;
 export function resolvingFromCentral(facilityId) { resolving = facilityId; }
-function saved(ctx, text, facilityId = null) {
+export function saved(ctx, text, facilityId = null) {
   const back = Boolean(facilityId) && facilityId === resolving;
   resolving = null;
   const action = facilityId ? returnButton(ctx) ?? (back ? linkButton('Voltar à Central', ctx.href('/finance/economic-center.html'), { size: 'sm' }) : null) : null;
@@ -274,7 +274,7 @@ async function registerContractFor(ctx, entities, facility) {
  * enquanto a pessoa digita. São avisos: quem grava decide.
  */
 export function balanceForm(ctx, facility, book = null) {
-  const asOf = el('input', { type: 'date', name: 'as_of', required: true, value: todayIso() });
+  const asOf = el('input', { type: 'date', name: 'as_of', required: true, max: todayIso(), value: todayIso() });
   const outstanding = moneyControl({ name: 'outstanding_amount' });
   const used = moneyControl({ name: 'used_limit_amount' });
   const source = select('source', [['declared', SOURCES.declared], ['statement', SOURCES.statement], ['import', SOURCES.import]], 'declared');
@@ -295,7 +295,7 @@ export function balanceForm(ctx, facility, book = null) {
     hasLimit ? field({ label: 'Uso do limite', control: used, optionalLabel: true }) : null, field({ label: 'Origem', control: source }), field({ label: 'Referência', control: reference, optionalLabel: true }),
     notes, el('p', { class: 'muted small span-2', text: 'Cada saldo fica guardado com a data e a origem. Os anteriores não são alterados.' })].filter(Boolean));
   return submitDrawer({ title: `Saldo de ${facility.name}`, form, label: 'Registrar saldo', onSubmit: async () => {
-    if (fieldsBlocked([[asOf, !asOf.value, 'Informe a data do saldo.'], [outstanding, !outstanding.value && !used.value, hasLimit ? 'Informe o saldo devedor ou o uso do limite.' : 'Informe o saldo devedor.']])) return false;
+    if (fieldsBlocked([[asOf, !asOf.value || asOf.value > todayIso(), 'Informe a data do saldo, até hoje.'], [outstanding, !outstanding.value && !used.value, hasLimit ? 'Informe o saldo devedor ou o uso do limite.' : 'Informe o saldo devedor.']])) return false;
     await ctx.send('facility-balances', { facility_id: facility.id, as_of: asOf.value, outstanding_amount: outstanding.value || null, used_limit_amount: used.value || null, source: source.value, source_reference: reference.value || null });
     saved(ctx, 'Saldo registrado.', facility.id);
     ctx.reload();

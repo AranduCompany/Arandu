@@ -1,8 +1,9 @@
 // Duas operações que parecem a mesma dívida (ARA-34): os dois registros lado a lado e o passo para cada resposta. Quem diz se é a
 // mesma é a pessoa. Retirar não apaga: a operação fica cancelada, com o histórico, e pode ser reaberta na Carteira.
 import { el, formatDate, formatDateTime, moneyIn, plural } from '../core.js';
-import { button, confirmDialog, mutedText, toast, toastError } from '../ui.js';
+import { button, confirmDialog, mutedText, toastError } from '../ui.js';
 import { contextPanel, definitionList } from './context-panel.js';
+import { saved } from './portfolio-forms.js';
 import { lastBalanceText, rateText } from './portfolio-shared.js';
 
 const has = (value) => value !== null && value !== undefined && value !== '';
@@ -28,7 +29,7 @@ export async function openRepeatedOperation(ctx, { rows, balances, edit }) {
       description: `“${facility.name}” sai da dívida, do calendário e dos cenários. O histórico fica, e dá para reabrir na Carteira.${costsNote(paid)}` })) return;
     try {
       await ctx.send('facilities', { organization_id: ctx.organization.id, facility_id: facility.id, status: 'cancelled' });
-      panel.close(); toast('Registro retirado. A dívida voltou a contar uma vez.'); ctx.reload();
+      panel.close(); saved(ctx, 'Registro retirado. A dívida voltou a contar uma vez.', rows[1].id); ctx.reload();
     } catch (error) { toastError(error); }
   };
   // O que é igual aparece uma vez; em cada registro, só o que o separa do outro.
