@@ -77,6 +77,20 @@ test('dívida no nível do grupo: toda leitura da dívida da empresa diz que fic
   }
 });
 
+test('dívida que parece registrada duas vezes: toda leitura de total diz isso, sem mudar a conta; num corte passado, não', async () => {
+  h.reset();
+  const names = ['get_company_context', 'get_facilities', 'get_debt_concentration', 'get_capital_structure'], [first] = state.facilities, TWIN = '00000000-0000-4000-8000-0000000000f9';
+  Object.assign(first, { principal_amount: '5000.00', created_at: '2026-01-01T10:00:00Z' });
+  state.facilities.push({ ...first, id: TWIN, contract_id: null, created_at: '2026-01-02T10:00:00Z' });
+  state.balances.push({ facility_id: TWIN, organization_id: ORG, as_of: TODAY, recorded_at: `${TODAY}T00:00:01Z`, outstanding_amount: '480000.00' });
+  const said = (result) => result.coverage_gaps.filter((gap) => /registrada duas vezes/.test(gap)).map((gap) => gap.replace(/\u00a0/g, ' '));
+  for (const name of names) assert.deepEqual(said(await tools()[name].execute({})), [`${first.name} parece registrada duas vezes. Se for a mesma dívida, R$ 480.000,00 contam duas vezes no total`], name);
+  assert.deepEqual(said(await tools('2026-12-20').get_facilities.execute({})), [], 'o registro de hoje não diz nada sobre um corte passado');
+  // Outra referência em cada registro: são dívidas diferentes.
+  Object.assign(first, { source_reference: 'CCB 1' }); Object.assign(state.facilities.at(-1), { source_reference: 'CCB 2' });
+  assert.deepEqual(said(await tools().get_facilities.execute({})), []);
+});
+
 test('custos: tarifa lançada no nível do grupo é dita ao lado e não entra no total da empresa', async () => {
   h.reset();
   const month = shift(TODAY, -40).slice(0, 7);

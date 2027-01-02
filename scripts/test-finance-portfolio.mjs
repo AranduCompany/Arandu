@@ -292,7 +292,7 @@ await rejects('POST', 'provider-reviews', { body: { organization_id: ORG, provid
 
 // Facility: limite ou principal obrigatório; valores e datas validados antes do banco.
 const facility = { organization_id: ORG, provider_id: PROVIDER, kind: 'revolving_credit', name: 'Conta garantida', currency: 'brl', approved_limit: '10000000', indexer: 'cdi', maturity_on: '2027-06-30' };
-reset((entry) => buyer(entry) ?? FACILITY);
+reset((entry) => buyer(entry) ?? (entry.url.includes('fin_facilities?') ? [] : FACILITY));
 await call('POST', 'facilities', { body: { ...facility, verified_at: '2020-01-01', created_by: 'x' } });
 {
   const body = sent.find((entry) => entry.url.includes('rpc/fin_save_facility')).body;
@@ -300,6 +300,41 @@ await call('POST', 'facilities', { body: { ...facility, verified_at: '2020-01-01
   assert.equal(body.p_approved_limit, 10000000);
   assert.equal(body.p_facility, null);
   assert.ok(!('p_verified_at' in body), 'verified_at nunca vem do cliente');
+}
+// A mesma dívida enviada de novo: responde com a que já existe, sem gravar; só grava quando a pessoa diz que é outra. Editar não pergunta.
+{
+  const twin = { id: FACILITY, name: 'Conta Garantida', provider_id: PROVIDER, legal_entity_id: null, contract_id: null, kind: 'revolving_credit', currency: 'BRL', principal_amount: null, approved_limit: '10000000.00', indexer: 'cdi',
+    spread_pct_year: null, rate_pct_year: null, starts_on: null, maturity_on: '2027-06-30', source_reference: null, created_at: '2026-12-01T10:00:00Z' };
+  const saves = () => sent.filter((entry) => entry.url.includes('rpc/fin_save_facility')).length;
+  reset((entry) => buyer(entry) ?? (entry.url.includes('fin_facilities?') ? [twin] : FACILITY));
+  const response = await call('POST', 'facilities', { body: facility });
+  assert.equal(response.statusCode, 409);
+  assert.equal(response.payload.code, 'already_registered'); assert.equal(response.payload.existing.id, FACILITY);
+  assert.equal(saves(), 0, 'a repetida não é gravada');
+  const read = sent.find((entry) => entry.url.includes('fin_facilities?')).url;
+  assert.match(read, new RegExp(`organization_id=eq\\.${ORG}`)); assert.match(read, new RegExp(`provider_id=eq\\.${PROVIDER}`));
+  await call('POST', 'facilities', { body: { ...facility, repeated: true } }); assert.equal(saves(), 1, 'a pessoa disse que é outra dívida');
+  reset((entry) => buyer(entry) ?? (entry.url.includes('fin_facilities?') ? [{ ...twin, source_reference: 'CCB 11' }] : FACILITY));
+  await call('POST', 'facilities', { body: { ...facility, source_reference: 'CCB 12' } }); assert.equal(saves(), 1, 'referências diferentes são dívidas diferentes');
+  // A leitura da carteira diz quais operações ativas parecem repetidas; a cancelada já não conta.
+  const rows = [{ ...twin, status: 'active' }, { ...twin, id: ENTITY, status: 'active', created_at: '2026-12-02T10:00:00Z' }, { ...twin, id: '00000000-0000-4000-8000-0000000000cc', status: 'cancelled', created_at: '2026-12-03T10:00:00Z' }];
+  reset((entry) => buyer(entry) ?? (entry.url.includes('fin_facilities?') ? rows : []));
+  assert.deepEqual((await call('GET', 'portfolio', { url: `/api/finance/portfolio?organization_id=${ORG}` })).payload.repeated, [{ facility_id: ENTITY, first_id: FACILITY }]);
+  // Garantia e cláusula têm a mesma proteção.
+  const GUARANTEE = { organization_id: ORG, kind: 'receivables', description: 'Recebíveis de cartão', currency: 'BRL', committed_amount: '100' };
+  reset((entry) => buyer(entry) ?? (entry.url.includes('fin_guarantees?') ? [{ id: FACILITY, description: 'recebiveis de cartao', kind: 'receivables', currency: 'BRL', legal_entity_id: null, facility_id: null, contract_id: null, committed_amount: '100.00' }] : FACILITY));
+  assert.equal((await call('POST', 'guarantees', { body: GUARANTEE })).statusCode, 409);
+  assert.ok(!sent.some((entry) => entry.url.includes('rpc/')));
+  await call('POST', 'guarantees', { body: { ...GUARANTEE, repeated: true } });
+  assert.equal(sent.filter((entry) => entry.url.includes('rpc/fin_save_guarantee')).length, 1);
+  const clause = { contract_id: ENTITY, kind: 'financial_covenant', title: 'Alavancagem', frequency: 'quarterly', first_period_start: '2026-10-01', first_period_end: '2026-12-31', first_due_on: '2027-02-15', metric: 'Dívida líquida / EBITDA', operator: 'le', threshold: '3.5', unit: 'ratio', source_clause: 'Cl. 9' };
+  // O PostgREST devolve a cláusula embutida como objeto (relação de um para um).
+  const open = { id: FACILITY, title: 'Outro título', kind: 'financial_covenant', contract_id: ENTITY, frequency: 'quarterly', covenant: { metric: 'dívida líquida / ebitda', operator: 'le', threshold: '3.500000', unit: 'ratio', currency: null } };
+  reset((entry) => buyer(entry) ?? (entry.url.includes('fin_obligations?') ? [open] : FACILITY));
+  const again = await call('POST', 'covenants/open', { body: clause });
+  assert.equal(again.statusCode, 409); assert.equal(again.payload.existing.title, 'Outro título'); assert.ok(!('covenant' in again.payload.existing));
+  await call('POST', 'covenants/open', { body: { ...clause, threshold: '4' } });
+  assert.equal(sent.filter((entry) => entry.url.includes('rpc/fin_open_obligation')).length, 1, 'outro limite é outra cláusula');
 }
 // Edição: o que a tela não envia volta como estava (contrato, taxa com quatro casas, notas); vazio limpa.
 const stored = { legal_entity_id: null, provider_id: PROVIDER, contract_id: ENTITY, kind: 'term_loan', name: 'Giro', currency: 'USD', approved_limit: null, principal_amount: 500, indexer: 'pre', spread_pct_year: null,

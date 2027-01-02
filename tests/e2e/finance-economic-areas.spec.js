@@ -242,6 +242,28 @@ test('Visão do Twin de uma empresa: a dívida das unidades dela é dita pelo no
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
+test('Visão do Twin: total que pode contar a mesma dívida duas vezes diz isso e leva à comparação; quem só consulta só lê', async ({ page }) => {
+  const open = async (role) => {
+    await setup(page);
+    if (role) await page.route('**/api/finance/members?**', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, rows: [{ user_id: ME, role, display_name: 'Leitora Teste' }], viewer_id: ME }) }));
+    await page.route('**/api/finance/economic-twin/structure?**', (route) => {
+      const body = structureOf(ENT), [first, twin] = body.structure.operations.filter((row) => row.currency === 'BRL');
+      body.structure.repeated = [{ facility_id: twin.facility_id, first: { facility_id: first.facility_id, operation: first.operation } }];
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, ...body }) });
+    });
+    await page.goto(`/finance/twin.html?entidade=${ENT}`);
+    return page.getByTestId('twin-currency').first();
+  };
+  const currency = await open();
+  await expect(currency.getByTestId('twin-repeated')).toHaveText('1 operação parece repetida: comparar');
+  await expect(currency.getByTestId('twin-repeated')).toHaveAttribute('href', /^\/finance\/portfolio\.html\?acao=comparar-operacao#facility-[0-9a-f-]{36}$/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  const reader = await open('viewer');
+  await expect(reader).toContainText('1 operação parece repetida');
+  await expect(reader.getByTestId('twin-repeated')).toHaveCount(0);
+});
+
 test('Visão do Twin: grupo → participação → operação, com saldo ausente fora do total', async ({ page }) => {
   const seen = await setup(page);
   await page.goto('/finance/twin.html');

@@ -144,6 +144,7 @@ const httpTransport = {
           : `${payload.error || fallback}${reference ? ` Referência para o suporte: ${reference}.` : ''}`;
     const error = new Error(message);
     error.status = response.status;
+    if (payload.existing) error.existing = payload.existing;
     error.code = payload.code || (response.status === 429 ? 'rate_limited' : response.status === 401 ? 'session_expired' : undefined);
     if (response.status === 429) error.retryAfter = retryAfter || 60;
     if (fullReference) error.reference = reference;

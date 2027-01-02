@@ -123,6 +123,14 @@ export async function portfolio(ctx) {
     for (const part of parts) part.node?.setAttribute('aria-busy', 'true');
     try { result = await read(); for (const part of parts) part.draw(); } catch (error) { toastError(error); } finally { for (const part of parts) part.node?.removeAttribute('aria-busy'); }
   };
+  // Os dois registros que parecem a mesma dívida, lado a lado. O aviso fica no mais recente.
+  const firstOf = (id) => result.repeated?.find((row) => row.facility_id === id)?.first_id ?? null;
+  const compareRepeated = (id) => act(async (m) => {
+    const [facility, first] = [id, firstOf(id)].map((key) => result.facilities.find((row) => row.id === key));
+    if (!facility || !first) return;
+    const { openRepeatedOperation } = await import('./repeated-operation.js');
+    await openRepeatedOperation(ctx, { rows: [first, facility], balances: result.balances, edit: (row) => m.facilityForm(ctx, entities, row, null, { guarantees: result.guarantees }).querySelector('[name="source_reference"]')?.focus() });
+  });
   const slot = (attrs, build) => { const part = { node: el('div', attrs), draw: () => part.node.replaceChildren(...build().filter(Boolean)) }; part.draw(); return part; };
 
   function openRequested() {
@@ -134,7 +142,7 @@ export async function portfolio(ctx) {
     act((m) => {
       if (fromCentral) m.resolvingFromCentral(id);
       ({ 'registrar-saldo': () => m.balanceForm(ctx, facility, result), 'registrar-cronograma': () => m.scheduleForm(ctx, entities, result.facilities, facility), 'completar-operacao': () => m.facilityForm(ctx, entities, facility, null, { guarantees: result.guarantees }), 'vincular-contrato': () => m.facilityForm(ctx, entities, facility, null, { guarantees: result.guarantees }).querySelector('[name="contract_id"]')?.focus(),
-        'registrar-pagamento': () => m.registerPayment(ctx, facility),
+        'comparar-operacao': () => compareRepeated(id)(), 'registrar-pagamento': () => m.registerPayment(ctx, facility),
         'encerrar-operacao': () => m.settleForm(ctx, rowsOf(result.facilities).find((row) => row.id === id)) })[action]();
     })();
   }
@@ -143,13 +151,15 @@ export async function portfolio(ctx) {
   function positionRow(view, showFilter) {
     const maturing = scoped(result.views.refinancing_windows).filter((row) => row.currency === view.currency);
     const limit = limitPosition(view), here = new Set(scoped(result.facilities).map((row) => row.id)), lingering = (result.leftovers ?? []).filter((row) => here.has(row.facility_id) && row.currency === view.currency && row.outstanding !== null).length;
+    const doubled = (result.repeated ?? []).filter((row) => here.has(row.facility_id) && result.facilities.find((f) => f.id === row.facility_id)?.currency === view.currency);
     const cellOf = (label, value, notes) => el('div', { class: 'position-cell' }, [el('dt', { text: label }), el('dd', {}, [el('strong', { text: value }), ...notes.filter(Boolean)])]);
     return el('section', { class: 'position-row', 'aria-label': `Posição em ${view.currency}`, 'data-testid': `position-${view.currency}` }, [
       el('div', { class: 'position-head' }, [el('h2', { text: view.currency }), soft(plural(view.facilities, 'operação ativa', 'operações ativas'))]),
       el('dl', { class: 'position-cells' }, [
         cellOf('Saldo devedor', view.not_started === view.facilities ? 'Ainda não começou' : view.outstanding_unknown + (view.not_started ?? 0) === view.facilities ? 'Sem saldo registrado' : amount(view.outstanding, view.currency),
           [view.not_started && view.not_started !== view.facilities ? soft(plural(view.not_started, 'operação ainda não começou', 'operações ainda não começaram')) : null, view.outstanding_unknown ? el('button', { type: 'button', class: 'link-button', text: `${plural(view.outstanding_unknown, 'operação', 'operações')} sem saldo registrado`, onclick: () => showFilter('sem-saldo') }) : null,
-          lingering ? el('button', { type: 'button', class: 'link-button', 'data-testid': 'position-leftovers', text: `Inclui ${plural(lingering, 'operação vencida ou já substituída', 'operações vencidas ou já substituídas')}`, onclick: () => showFilter('confirmar-quitacao') }) : null]),
+          lingering ? el('button', { type: 'button', class: 'link-button', 'data-testid': 'position-leftovers', text: `Inclui ${plural(lingering, 'operação vencida ou já substituída', 'operações vencidas ou já substituídas')}`, onclick: () => showFilter('confirmar-quitacao') }) : null,
+          ...(manage ? doubled : []).slice(0, 1).map((row) => el('button', { type: 'button', class: 'link-button', 'data-testid': 'position-repeated', text: `${plural(doubled.length, 'operação parece repetida', 'operações parecem repetidas')}: comparar`, onclick: compareRepeated(row.facility_id) }))]),
         cellOf('Limite disponível', { none: 'Sem limite registrado', unmeasured: 'Não informado', measured: amount(view.available_limit, view.currency) }[limit.state], [
           limit.state === 'measured' ? el('span', { class: 'share-bar', 'aria-hidden': 'true' }, el('span', { class: 'share-fill', style: `width:${limit.share ?? 0}%` })) : null,
           limit.state === 'measured' ? soft(`Usado ${amount(view.used_limit, view.currency)} de ${amount(limit.measured, view.currency)}`) : null,
@@ -176,7 +186,9 @@ export async function portfolio(ctx) {
     return el('tr', { id: `facility-${facility.id}`, tabindex: '-1', dataset: { entity: 'facility', id: facility.id } }, [
       cell('Operação', [el('button', { type: 'button', class: 'row-open', 'aria-haspopup': 'dialog', text: facility.name, onclick: () => openRow(row) }), row.active ? null : tag(STATUS[facility.status] ?? 'Inativa'),
         el('span', { class: 'row-sub' }, [textSpan(facility.provider_name || 'Instituição não informada'), el('span', { class: 'op-kind', text: ` · ${FACILITY_KINDS[facility.kind] ?? 'Outra'}` }), rateText(facility) ? textSpan(` · ${rateText(facility)}`) : null].filter(Boolean)),
-        row.leftover ? el('span', { class: 'row-sub warn', text: leftoverLabel(row.leftover) }) : null], { class: 'cell-primary' }),
+        row.leftover ? el('span', { class: 'row-sub warn', text: leftoverLabel(row.leftover) }) : null,
+        !firstOf(facility.id) ? null : manage ? el('button', { type: 'button', class: 'link-button', text: 'Parece repetida: comparar registros', 'aria-label': `Parece repetida: comparar registros de ${facility.name}`, onclick: compareRepeated(facility.id) })
+          : el('span', { class: 'row-sub warn', text: 'Parece repetida' })], { class: 'cell-primary' }),
       withEntity ? cell('Entidade', textSpan(entityName(entities, facility.legal_entity_id)), { class: 'op-entity' }) : null,
       cell('Saldo', row.outstanding !== null || row.used !== null
         ? [textStrong(amount(row.outstanding ?? row.used, facility.currency)), el('span', { class: 'row-sub', text: [row.outstanding === null ? 'uso do limite' : null, formatDate(last.as_of, { withYear: 'auto' }), SOURCES[last.source] ?? null].filter(Boolean).join(' · ') })]

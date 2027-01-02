@@ -40,6 +40,17 @@ test('entidade: composição, escada, covenants e custos sob organização e ent
   assert.ok(h.state.sent.every((e) => e.url.includes(`organization_id=eq.${h.ORG}`) || e.url.includes('fin_organizations')));
 });
 
+test('duas operações ativas que parecem a mesma dívida voltam em par; em corte passado, a leitura não afirma nada', async () => {
+  assert.deepEqual((await call({ legal_entity_id: h.ENT })).structure.repeated, []);
+  const first = h.state.facilities.find((row) => row.id === h.FAC_CDI), twin = { ...first, id: '00000000-0000-4000-8000-0000000000aa', principal_amount: '5000.00', created_at: '2026-12-20T10:00:00Z' };
+  Object.assign(first, { principal_amount: '5000.00', created_at: '2026-01-01T10:00:00Z' });
+  h.state.facilities.push(twin);
+  const out = await call({ legal_entity_id: h.ENT });
+  assert.deepEqual(out.structure.repeated, [{ facility_id: twin.id, first: { facility_id: first.id, operation: first.name } }]);
+  assert.equal(out.structure.operations.filter((row) => [twin.id, first.id].includes(row.facility_id)).length, 2, 'nenhuma sai da leitura sozinha');
+  assert.equal((await call({ legal_entity_id: h.ENT, as_of: '2026-12-22' })).structure.repeated, null);
+});
+
 test('grupo: soma as entidades visíveis e a operação sem entidade aparece no nível de grupo', async () => {
   h.state.facilities[1].legal_entity_id = h.OTHER_ENT;
   h.state.facilities[2].legal_entity_id = null;

@@ -139,6 +139,14 @@ test('medir com a dívida da carteira: soma do fim do período, dólar e caixa i
  await d.getByRole('button',{name:'Usar como medição'}).click();const form=page.locator('dialog[open]').last();await expect(form.getByLabel(/^Valor medido/)).toHaveValue('2,5852');
  await expect(form.getByLabel(/^Origem e método/)).toHaveValue(/^EBITDA de R\$\s14\.200\.000,00, informado na simulação do período\. Dívida líquida de R\$\s36\.709\.958,00: R\$\s40\.209\.958,00 de saldos registrados na carteira em 3 operações até 05 de out de 2026, com o dólar a R\$ 5,3333, menos R\$\s3\.500\.000,00 de caixa informado\.$/);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);});
+test('dívida que parece registrada duas vezes: a medição avisa antes de usar a soma, e a dúvida segue na origem',async({page})=>{
+ const twin={...DEBT.operations[1],facility_id:uid(74),repeats:{facility_id:uid(72),operation:'Ponte'}};
+ const{d,box}=await measuring(page,{...DEBT,currencies:[{currency:'BRL',total:'33820000.50',operations:3}],operations:[DEBT.operations[0],DEBT.operations[1],twin]});await box.getByRole('button').click();
+ const note=box.getByTestId('registered-debt-repeated');await expect(note).toHaveText(/^Ponte parece registrada duas vezes\. Se for a mesma dívida, R\$\s410\.000,00 contam duas vezes nesta soma\. Comparar registros$/);
+ await expect(note.getByRole('link',{name:'Comparar registros: Ponte'})).toHaveAttribute('href',`/finance/portfolio.html?acao=comparar-operacao#facility-${uid(74)}`);
+ await box.getByLabel(/^Caixa a descontar/).fill('0');await box.getByRole('button',{name:/^Usar/}).click();
+ await expect(box).toContainText(/em 3 operações até 05 de out de 2026, com 1 operação que parece repetida \(R\$\s410\.000,00\), menos R\$\s0,00 de caixa informado/);
+ expect(await d.locator('.drawer-body').evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);});
 test('valor digitado por cima da carteira volta a ser só informado',async({page})=>{const{d,box}=await measuring(page,{...DEBT,currencies:[DEBT.currencies[0]]});await box.getByRole('button').click();
  await box.getByLabel(/^Caixa a descontar/).fill('0');await box.getByRole('button',{name:/^Usar/}).click();await expect(d.getByLabel('Dívida líquida (R$)')).toHaveValue('33.410.000,50');
  await d.getByLabel('Dívida líquida (R$)').fill('30.000.000,00');await d.getByLabel('EBITDA (R$)',{exact:true}).fill('14.200.000,00');await d.getByRole('button',{name:'Calcular'}).click();await d.getByRole('button',{name:'Usar como medição'}).click();

@@ -73,6 +73,47 @@ async function mockSession(page, role = 'finance_manager', { providers = [{ id: 
   return calls;
 }
 
+test('resposta perdida: enviar de novo mostra a operação já gravada, e a dívida não entra duas vezes', async ({ page }) => {
+  await mockSession(page);
+  // O servidor grava e a resposta se perde; no segundo envio ele reconhece o registro. Só grava outro quando a pessoa diz que é outro.
+  const sent = [];
+  await page.route('**/api/finance/facilities', (route) => {
+    const body = route.request().postDataJSON(); sent.push(body.repeated === true);
+    if (sent.length === 1) return route.abort('connectionreset');
+    if (body.repeated) return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ok: true, id: 'novo' }) });
+    return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ ok: false, code: 'already_registered', error: 'Já existe uma operação registrada com os mesmos dados. Nada foi gravado.',
+      existing: { id: FACILITY, name: 'Giro BB', provider_id: PROVIDER, currency: 'BRL', principal_amount: '500000.00', approved_limit: null, maturity_on: '2028-12-01', created_at: '2026-10-03T12:00:00Z' } }) });
+  });
+  const open = async () => {
+    await page.goto('/finance/portfolio.html?acao=registrar-facility');
+    const form = page.getByRole('dialog', { name: 'Registrar operação', exact: true });
+    await form.getByLabel(/^Nome/).fill('Giro BB'); await form.getByLabel('Principal contratado').fill('500000');
+    return form;
+  };
+  const save = (form) => form.getByRole('button', { name: 'Registrar', exact: true }).click();
+  const ask = page.getByRole('dialog', { name: 'Esta operação já está registrada?' });
+  let form = await open();
+  await save(form);
+  await expect(page.locator('.toast')).toContainText('O servidor não confirmou se o registro foi gravado');
+  await expect(form.getByLabel(/^Nome/)).toHaveValue('Giro BB');
+  await save(form);
+  await expect(ask).toContainText('R$ 500.000,00'); await expect(ask).toContainText('01 de dez de 2028');
+  await noHorizontalOverflow(page);
+  // Fechar sem responder não grava nem perde o que foi digitado.
+  await page.keyboard.press('Escape');
+  await expect(ask).toHaveCount(0); await expect(form.getByLabel(/^Nome/)).toHaveValue('Giro BB');
+  await save(form);
+  await ask.getByRole('button', { name: 'É a mesma: não repetir' }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page.locator('.toast').last()).toContainText('Nada foi gravado de novo');
+  expect(sent).toEqual([false, false, false]);
+  // Outra dívida, com os mesmos números: a pessoa diz, e o registro entra.
+  form = await open(); await save(form);
+  await ask.getByRole('button', { name: 'É outra dívida: registrar' }).click();
+  await expect(form).toHaveCount(0);
+  expect(sent.slice(3)).toEqual([false, true]);
+});
+
 for (const role of ['admin', 'finance_manager', 'analyst', 'approver', 'viewer']) {
   test(`intake facility alcança a ação final conforme o papel: ${role}`, async ({ page }) => {
     const calls = await mockSession(page, role);
@@ -896,6 +937,46 @@ test('operação já substituída: a lista e o painel pedem a confirmação, e a
   await form.locator('[name="source_reference"]').fill('Termo de quitação sintético');
   await form.getByRole('button', { name: 'Encerrar operação' }).click();
   await expect.poll(() => calls.filter((call) => call.method === 'POST').map((call) => [call.path, call.body.as_of ?? call.body.status])).toEqual([['facility-balances', '2026-10-15'], ['facilities', 'matured']]);
+});
+
+test('link da Central abre a comparação da operação repetida; retirar volta à Central e a linha diz o que há', async ({ page }) => {
+  const TWIN = '00000000-0000-4000-8000-0000000000d9', [first] = PORTFOLIO.facilities;
+  const portfolio = { ...PORTFOLIO, facilities: [{ ...first, created_at: '2026-10-01T10:00:00Z' }, { ...first, id: TWIN, created_at: '2026-10-02T10:00:00Z' }], repeated: [{ facility_id: TWIN, first_id: FACILITY }] };
+  const calls = await mockSession(page, 'finance_manager', { portfolio });
+  await page.goto(`/finance/portfolio.html?acao=comparar-operacao&de=central#facility-${TWIN}`);
+  const panel = page.getByRole('dialog', { name: 'São a mesma dívida?' });
+  await expect(panel).toContainText('Conta garantida, a mais antiga');
+  await noHorizontalOverflow(page);
+  await page.keyboard.press('Escape');
+  // O mesmo caminho está na posição e na linha da operação mais recente.
+  await expect(page.locator(`#facility-${FACILITY}`)).not.toContainText('Parece repetida');
+  await page.getByTestId('position-repeated').click();
+  await expect(panel).toBeVisible(); await page.keyboard.press('Escape');
+  await page.locator(`#facility-${TWIN}`).getByRole('button', { name: 'Parece repetida: comparar registros de Conta garantida' }).click();
+  await panel.getByRole('button', { name: 'Retirar este registro: Conta garantida, a mais recente' }).click();
+  await page.getByRole('dialog', { name: 'Retirar este registro?' }).getByRole('button', { name: 'Retirar registro' }).click();
+  await expect.poll(() => calls.filter((call) => call.method === 'POST').map((call) => call.body)).toEqual([{ organization_id: ORG, facility_id: TWIN, status: 'cancelled' }]);
+  await expect(page.locator('.toast').getByRole('link', { name: 'Voltar à Central' })).toHaveAttribute('href', /economic-center/);
+  // Quem só consulta vê o aviso, sem a ação.
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await mockSession(page, 'viewer', { portfolio });
+  await page.goto(`/finance/portfolio.html?r=2&acao=comparar-operacao#facility-${TWIN}`);
+  await expect(page.locator(`#facility-${TWIN}`)).toContainText('Parece repetida');
+  await expect(page.getByRole('button', { name: /comparar registros/ })).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('saldo com data futura: o erro é dito no campo e nada é enviado', async ({ page }) => {
+  const calls = await mockSession(page);
+  await page.clock.setFixedTime(new Date('2026-10-20T15:00:00Z'));
+  await page.goto(`/finance/portfolio.html?acao=registrar-saldo#facility-${FACILITY}`);
+  const form = page.getByRole('dialog', { name: 'Saldo de Conta garantida' });
+  await form.getByLabel(/^Data de referência/).fill('2027-10-20');
+  await form.getByLabel(/^Saldo devedor/).fill('100');
+  await form.getByRole('button', { name: 'Registrar saldo' }).click();
+  await expect(form.getByText('Informe a data do saldo, até hoje.')).toBeVisible();
+  await expect(form.getByLabel(/^Data de referência/)).toBeFocused();
+  expect(calls.some((call) => call.method === 'POST')).toBe(false);
 });
 
 test('link da Central abre a quitação da operação vencida; sem poder editar, só mostra a linha; verificação que falha é dita', async ({ page }) => {

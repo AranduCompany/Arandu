@@ -529,6 +529,20 @@ test('dívida registrada diz quanto do total ainda depende de confirmar quitaç�
   for (const none of [[], null, [left(other('f9'), '999.00')]]) assert.doesNotMatch(hint(none), /inclui/);
 });
 
+test('dívida que parece registrada duas vezes: o topo diz quanto pode contar em dobro, e a segunda não cobra prazo nem quitação', () => {
+  const [F1, F2, F3] = ['f1', 'f2', 'f3'].map(other), own = { ...structure, operations: structure.operations.map((row, i) => ({ ...row, facility_id: [F1, F2, F3][i] })) };
+  const twin = own.operations.find((row) => row.outstanding !== null && Number(row.outstanding)), first = own.operations.find((row) => row !== twin);
+  const row = { facility_id: twin.facility_id, operation: twin.operation, legal_entity_id: ID, entity: 'Alfa', place: null, contract_id: null, currency: twin.currency, maturity_on: '2026-07-15', outstanding: twin.outstanding, balance_as_of: '2026-05-01', balance_state: 'known' };
+  const read = (repeated, over = {}) => buildExecutiveReport({ ...empty, structure: { ...own, repeated }, leftovers: [], endings: [{ ...row, last_principal: null, limit: null, state: 'none', request: null }], ...over });
+  const pair = [{ facility_id: twin.facility_id, first: { facility_id: first.facility_id, operation: first.operation } }], out = read(pair);
+  assert.match(out.headline.find((item) => item.section === 'divida').hint, / podem contar em dobro: 1 operação parece repetida$/);
+  const own2 = out.attention.filter((line) => line.record === `operacao:${twin.facility_id}`);
+  assert.equal(own2.length, 1, 'um assunto só: o vencimento dela espera saber se é a mesma dívida');
+  assert.match(own2[0].text, new RegExp(`^${twin.operation} parece registrada duas vezes, a outra como “${first.operation}”\\. Se for a mesma dívida, .+ contam duas vezes no total\\.$`));
+  assert.ok(!read(pair, { leftovers: [{ ...row, reason: 'matured', since: '2026-05-20', successor: null, shared: false }] }).attention.some((line) => /Falta confirmar se foi quitada/.test(line.text)));
+  for (const none of [[], null, undefined]) assert.doesNotMatch(JSON.stringify(read(none)), /em dobro|duas vezes/);
+});
+
 test('atenção: propostas da substituição são contadas, e leitura que falhou é dita', () => {
   const said = (request) => buildExecutiveReport({ ...empty, endings: [{ facility_id: ID, operation: 'Ponte', entity: 'Alfa', legal_entity_id: ID, place: null, maturity_on: '2026-07-15', currency: 'BRL', outstanding: '4200000.00', balance_state: 'known', last_principal: null, state: 'request', request: { id: ID, title: 'Nova', ...request } }] }).attention[0].text;
   assert.match(said({ status: 'comparing', offers: { received: 2, reviewing: 0, late: [], expired: 0, unknown: 0, standing: 2 } }), /Solicitação em avaliação, com 2 propostas recebidas\.$/);

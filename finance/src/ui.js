@@ -317,14 +317,15 @@ function baseDialog({ title, description = null, className = '', mayClose = null
 }
 
 /** `cancelLabel`: quando dado, recebe o foco no lugar da confirmação (a saída segura de uma pergunta que descarta algo). */
-export function confirmDialog({ title, description = null, body = null, confirmLabel = 'Confirmar', tone = 'primary', cancelLabel = null }) {
+/** `dismissed`: a resposta de quem fecha sem escolher (Esc), quando ela não é a mesma do botão de recusa. */
+export function confirmDialog({ title, description = null, body = null, confirmLabel = 'Confirmar', tone = 'primary', cancelLabel = null, dismissed = false }) {
   return new Promise((resolve) => {
     const opener = document.activeElement;
     const dialog = baseDialog({ title, description });
     if (body) dialog.append(el('div', { class: 'dialog-body' }, body));
     // A resposta vale no clique. Esperar o evento `close`, que chega depois, deixava quem perguntou surdo a um Esc logo em seguida.
     let settled = false;
-    const settle = () => { if (settled) return; settled = true; opener?.focus?.(); resolve(dialog.returnValue === 'ok'); };
+    const settle = () => { if (settled) return; settled = true; opener?.focus?.(); resolve(dialog.returnValue === 'ok' ? true : dialog.returnValue === 'cancel' ? false : dismissed); };
     const answer = (value) => { dialog.close(value); settle(); };
     const ok = button(confirmLabel, { variant: tone, onClick: () => answer('ok') });
     const cancel = button(cancelLabel ?? 'Cancelar', { variant: 'ghost', onClick: () => answer('cancel') });
@@ -536,6 +537,7 @@ export const optionNodes = (options, chosen) => options.map(([value, text]) => (
  * O atributo `hint` é a dica fixa do campo; `note(valor)` escreve abaixo dele o que a escolha implica.
  */
 /** `specs` lista os campos; um elemento pronto entre eles entra como está. `grid` põe os campos em duas colunas, com `wide` ocupando a linha. */
+/** `submit` pode devolver `{ keep: true }`, para o formulário continuar aberto, ou `{ done }`, o aviso que vale no lugar do padrão. */
 export function formDrawer(title, intro, specs, submit, done = 'Registro preservado.', { onUncertain = null, grid = null } = {}) {
   const values = {};
   const read = [];
@@ -563,13 +565,19 @@ export function formDrawer(title, intro, specs, submit, done = 'Registro preserv
   form.addEventListener('submit', async (event) => {
     event.preventDefault(); save.disabled = true; errors.hidden = true;
     read.forEach((fn) => fn());
-    try { await submit(values); dialog.close(); toast(done); save.disabled = false; }
+    try {
+      const result = await submit(values);
+      save.disabled = false;
+      if (result?.keep) return;
+      dialog.close(); toast(result?.done ?? done);
+    }
     catch (e) {
       errors.replaceChildren(e.message, ...(sessionLink(e) ? [' ', sessionLink(e)] : [])); errors.hidden = false;
       // Sem resposta ou 5xx: o registro pode ter sido gravado e estes formulários
       // não têm chave idempotente. Repetir às cegas duplicaria; a pessoa confere
-      // a lista primeiro (o que digitou continua visível aqui até fechar).
-      if (!e.status || e.status >= 500) {
+      // a lista primeiro (o que digitou continua visível aqui até fechar). Quando
+      // o servidor reconhece o registro repetido, enviar de novo é seguro.
+      if (!e.repeatable && (!e.status || e.status >= 500)) {
         save.querySelector('.btn-label').textContent = 'Confira antes de repetir';
         if (onUncertain) errors.append(' ', button('Fechar e conferir a lista', { size: 'sm', iconName: 'refresh', onClick: () => { dialog.close(); onUncertain(); } }));
       } else save.disabled = false;

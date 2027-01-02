@@ -1595,6 +1595,22 @@ test('Central: proposta com a validade vencida deixa de contar como substituiç�
   await expect(item).toContainText('A validade de 1 das 2 propostas venceu: confirme com a instituição se as condições continuam valendo.');
 });
 
+// ARA-58: a mesma dívida registrada duas vezes dobrava o total no topo da Central sem que a fila dissesse.
+test('Central: dívida que parece registrada duas vezes diz quanto conta em dobro e leva à comparação',async({page})=>{
+  const TWIN='00000000-0000-4000-8000-0000000000d9',structure=debtStructure();
+  structure.structure.operations.push({...structure.structure.operations[0],facility_id:TWIN});
+  structure.structure.coverage=[{id:'contract',label:'Contrato vinculado',covered:1,total:3,missing_total:1,missing:[{facility_id:TWIN,operation:'Capital de giro Alfa',reason:'sem contrato vinculado'}]}];
+  structure.structure.repeated=[{facility_id:TWIN,first:{facility_id:OPERATION,operation:'Capital de giro Alfa'}}];
+  await setup(page,{structure});
+  await open(page);
+  const item=page.locator(`[data-key="repeated:${TWIN}"]`);
+  await expect(item).toContainText('Parece repetida');
+  await expect(item).toContainText(/Se for a mesma dívida, R\$\s9\.000\.000,00 contam duas vezes no total\./);
+  await expect(item.getByRole('link',{name:'Comparar registros: Capital de giro Alfa'})).toHaveAttribute('href',`/finance/portfolio.html?acao=comparar-operacao&de=central#facility-${TWIN}`);
+  await expect(page.locator(`[data-key="data:${TWIN}"]`)).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
 // ARA-51/ARA-58: a substituta começava e a antiga seguia somando na dívida, sem que nenhuma tela pedisse a confirmação.
 test('Central: dívida já substituída ou vencida que continua ativa pede a quitação e leva ao formulário',async({page},info)=>{
   const F='00000000-0000-4000-8000-0000000000d1',F2='00000000-0000-4000-8000-0000000000d2',N='00000000-0000-4000-8000-0000000000d5',structure=debtStructure();

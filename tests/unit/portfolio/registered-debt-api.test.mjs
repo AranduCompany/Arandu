@@ -32,6 +32,19 @@ test('cláusula de uma empresa soma ela e as unidades dela, na data pedida, sem 
   assert.equal((await call({ legal_entity_id: UNIT })).scope, 'entity');
 });
 
+test('duas operações ativas que parecem a mesma dívida: a leitura aponta o par sem tirar nenhuma da soma', async () => {
+  const first = h.state.facilities.find((row) => row.id === h.FAC_CDI), TWIN = '00000000-0000-4000-8000-0000000000aa';
+  Object.assign(first, { principal_amount: '5000.00', created_at: '2026-01-01T10:00:00Z' });
+  h.state.facilities.push({ ...first, id: TWIN, created_at: '2026-01-02T10:00:00Z' });
+  h.state.balances.push(...h.state.balances.filter((row) => row.facility_id === h.FAC_CDI).map((row) => ({ ...row, facility_id: TWIN })));
+  const out = await call({ legal_entity_id: h.ENT });
+  assert.deepEqual(out.operations.filter((row) => row.repeats).map((row) => [row.facility_id, row.repeats]), [[TWIN, { facility_id: h.FAC_CDI, operation: first.name }]]);
+  assert.equal(out.currencies[0].operations, 4);
+  // Encerrada não é repetição: pode ter sido a operação anterior.
+  first.status = 'matured';
+  assert.ok((await call({ legal_entity_id: h.ENT })).operations.every((row) => !row.repeats));
+});
+
 test('cláusula do grupo lê todas as operações que a pessoa enxerga', async () => {
   const out = await call();
   assert.deepEqual([out.scope, out.group_level], ['group', 0]);

@@ -562,6 +562,23 @@ test('operação que termina completa a renovação que já está na fila; sem e
   assert.match(build({ structure: { ...structure(), endings: { status: 'unavailable' } } }).unread.join(' '), /operações terminam em 90 dias\. Isso não indica que nenhuma termine/);
 });
 
+test('duas operações que parecem a mesma dívida: uma linha, antes das lacunas e da quitação, com o valor em dúvida', () => {
+  const coverage = [{ id: 'balance', label: 'Saldo', total: 2, missing_total: 1, missing: [{ facility_id: F2, operation: 'Giro CDI', reason: 'saldo antigo' }] }];
+  const twins = (over = {}, more = {}) => ({ ...structure({ coverage, operations: [{ facility_id: F1, operation: 'Giro CDI', legal_entity_id: E1, contract_id: C1, currency: 'BRL', outstanding: '100.00' },
+    { facility_id: F2, operation: 'Giro CDI', legal_entity_id: E1, contract_id: null, currency: 'BRL', outstanding: '100.00', ...over }], repeated: [{ facility_id: F2, first: { facility_id: F1, operation: 'Giro CDI' } }] }), ...more });
+  const items = build({ structure: twins() }).items;
+  assert.deepEqual(items.map((i) => i.key), [`repeated:${F2}`], 'completar os dados do registro que pode sair não vira outra linha');
+  const [own] = items;
+  assert.deepEqual([own.group, own.status, own.next, own.href, own.operations], ['data', { label: 'Parece repetida', tone: 'warning' }, 'Comparar registros', `/finance/portfolio.html?acao=comparar-operacao&de=central#facility-${F2}`, [F2, F1]]);
+  assert.match(own.what, /^Dois registros têm a mesma instituição, moeda e valor\. Se for a mesma dívida, R\$\s100,00 contam duas vezes no total\.$/);
+  // Sem saldo nada está em dobro ainda; com nomes diferentes, os dois são ditos.
+  assert.match(build({ structure: twins({ outstanding: null, operation: 'Giro BB' }) }).items[0].what, /^“Giro BB” e “Giro CDI” têm .* ela vai contar duas vezes quando tiver saldo\.$/);
+  // Quem só consulta chega à operação. Num corte passado a leitura não afirma nada.
+  const [reader] = build({ structure: twins(), viewer: { id: id(90), role: 'viewer' } }).items;
+  assert.deepEqual([reader.next, reader.href], ['Ver operação', `/finance/portfolio.html#facility-${F2}`]);
+  assert.deepEqual(build({ structure: structure({ repeated: null }) }).items, []);
+});
+
 test('dívida vencida ou já substituída que continua ativa: uma linha, com a quitação como passo e as lacunas junto', () => {
   const row = (over = {}) => ({ facility_id: F1, operation: 'Giro CDI', legal_entity_id: E1, contract_id: C1, currency: 'BRL', reason: 'replaced', since: '2027-01-14', matured: false, maturity_on: '2027-02-15', successor: { facility_id: F2, operation: 'Prefixado', starts_on: '2027-01-14' }, shared: false, request: null, outstanding: '100.00', balance_as_of: '2027-01-05', balance_state: 'known', ...over });
   const ending = { facility_id: F1, operation: 'Giro CDI', legal_entity_id: E1, contract_id: C1, currency: 'BRL', maturity_on: '2027-02-15', days: 30, outstanding: '100.00', balance_state: 'known', used: null, last_principal: '100.00', limit: null, state: 'none', request: null };

@@ -1,5 +1,5 @@
 // Cadastro da Carteira: operação, saldo, cronograma e garantia. Carregado só quando a pessoa vai gravar algo.
-import { el, enumLabel, formatDate, todayIso } from '../core.js';
+import { el, enumLabel, formatDate, moneyIn, todayIso } from '../core.js';
 import { button, linkButton, field, drawer, toast, emptyState, fieldsBlocked, moneyBlocked, moneyControl, mutedText, rateControl, readableError, toastError } from '../ui.js';
 import { FACILITY_KINDS, GUARANTEE_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { INDEXERS, AMORTIZATION, CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
@@ -11,13 +11,14 @@ import { operationsToBalance, readBalance } from '../../../lib/finance/balance-b
 import { REVOLVING_KINDS, missingPayoff } from '../../../lib/finance/balance-reconciliation.mjs';
 import { recordRef } from '../../../lib/finance/record-links.mjs';
 import { NEW_PROVIDER, NEW_PROVIDER_LABEL, newProviderFields } from './shared/new-provider.js';
+import { registerOnce } from './shared/register-once.js';
 import { readSettlement } from './shared/settlement.js';
 import { returnButton } from './return-point.js';
 
 // Quem veio da Central, ou de um estudo, para completar um dado volta com um toque depois de gravar.
 let resolving = null;
 export function resolvingFromCentral(facilityId) { resolving = facilityId; }
-function saved(ctx, text, facilityId = null) {
+export function saved(ctx, text, facilityId = null) {
   const back = Boolean(facilityId) && facilityId === resolving;
   resolving = null;
   const action = facilityId ? returnButton(ctx) ?? (back ? linkButton('Voltar à Central', ctx.href('/finance/economic-center.html'), { size: 'sm' }) : null) : null;
@@ -132,6 +133,14 @@ function submitDrawer({ title, subtitle, form, onSubmit, label }) {
   return dialog;
 }
 
+// O que identifica o registro que já existe, para a pessoa dizer se é o mesmo.
+const filled = (value) => value !== null && value !== undefined && value !== '';
+const SAME_DEBT = { question: 'Esta operação já está registrada?', intro: 'Já existe uma operação com a mesma instituição, moeda e valor. Se for a mesma dívida, registrar de novo a contaria em dobro.', other: 'É outra dívida: registrar',
+  rows: (row) => [['Operação', row.name], filled(row.principal_amount) ? ['Principal contratado', moneyIn(row.principal_amount, row.currency)] : null, filled(row.approved_limit) ? ['Limite aprovado', moneyIn(row.approved_limit, row.currency)] : null,
+    row.maturity_on ? ['Vencimento final', formatDate(row.maturity_on)] : null, row.source_reference ? ['Referência', row.source_reference] : null] };
+const SAME_GUARANTEE = { question: 'Esta garantia já está registrada?', intro: 'Já existe uma garantia ativa do mesmo tipo, com a mesma descrição. Se for a mesma, registrar de novo contaria o valor comprometido em dobro.', other: 'É outra garantia: registrar',
+  rows: (row) => [['Garantia', row.description], filled(row.committed_amount) ? ['Valor comprometido', moneyIn(row.committed_amount, row.currency)] : null, row.ends_on ? ['Fim', formatDate(row.ends_on)] : null] };
+
 const FROM_PROPOSAL = { name: 'nome', currency: 'moeda', principal_amount: 'principal', indexer: 'indexador', spread_pct_year: 'spread', rate_pct_year: 'taxa', amortization: 'amortização' };
 /** De onde vieram os valores que a pessoa vai conferir. Taxa mensal que virou anual é dita, com a conta. */
 function acceptedNote(accepted) {
@@ -224,15 +233,22 @@ export function facilityForm(ctx, entities, facility = null, draft = null, { ent
     // Edição envia só o que a pessoa mudou (inclusive o que ela limpou): o servidor mantém o resto como estava.
     const body = facility ? Object.fromEntries(Object.entries(typed).filter(([key, item]) => item !== shown[key]))
       : Object.fromEntries(Object.entries(typed).filter(([, item]) => item !== ''));
+    if (!facility) {
+      const done = await registerOnce(ctx, 'facilities', { organization_id: ctx.organization.id, ...body }, SAME_DEBT);
+      if (!done) return false;
+      saved(ctx, done.existing ? 'Nada foi gravado de novo: a operação já estava registrada.' : 'Operação registrada.');
+      ctx.reload();
+      return true;
+    }
     const moved = await together?.save();
-    try { await ctx.send('facilities', { organization_id: ctx.organization.id, ...(facility ? { facility_id: facility.id } : {}), ...body }); } catch (error) {
+    try { await ctx.send('facilities', { organization_id: ctx.organization.id, facility_id: facility.id, ...body }); } catch (error) {
       if (!moved) throw error;
       throw Object.assign(new Error(`O contrato já passou para a empresa, mas a operação não foi gravada. ${readableError(error)} Salve de novo para concluir.`), { status: error.status ?? 500 });
     }
     try { await covers?.save(); } catch (error) {
       throw Object.assign(new Error(`A operação foi gravada, mas a garantia não passou para a mesma empresa. ${readableError(error)} Salve de novo para concluir.`), { status: error.status ?? 500 });
     }
-    saved(ctx, facility ? 'Operação atualizada.' : 'Operação registrada.', facility?.id);
+    saved(ctx, 'Operação atualizada.', facility.id);
     ctx.reload();
     return true;
   } });
@@ -258,7 +274,7 @@ async function registerContractFor(ctx, entities, facility) {
  * enquanto a pessoa digita. São avisos: quem grava decide.
  */
 export function balanceForm(ctx, facility, book = null) {
-  const asOf = el('input', { type: 'date', name: 'as_of', required: true, value: todayIso() });
+  const asOf = el('input', { type: 'date', name: 'as_of', required: true, max: todayIso(), value: todayIso() });
   const outstanding = moneyControl({ name: 'outstanding_amount' });
   const used = moneyControl({ name: 'used_limit_amount' });
   const source = select('source', [['declared', SOURCES.declared], ['statement', SOURCES.statement], ['import', SOURCES.import]], 'declared');
@@ -279,7 +295,7 @@ export function balanceForm(ctx, facility, book = null) {
     hasLimit ? field({ label: 'Uso do limite', control: used, optionalLabel: true }) : null, field({ label: 'Origem', control: source }), field({ label: 'Referência', control: reference, optionalLabel: true }),
     notes, el('p', { class: 'muted small span-2', text: 'Cada saldo fica guardado com a data e a origem. Os anteriores não são alterados.' })].filter(Boolean));
   return submitDrawer({ title: `Saldo de ${facility.name}`, form, label: 'Registrar saldo', onSubmit: async () => {
-    if (fieldsBlocked([[asOf, !asOf.value, 'Informe a data do saldo.'], [outstanding, !outstanding.value && !used.value, hasLimit ? 'Informe o saldo devedor ou o uso do limite.' : 'Informe o saldo devedor.']])) return false;
+    if (fieldsBlocked([[asOf, !asOf.value || asOf.value > todayIso(), 'Informe a data do saldo, até hoje.'], [outstanding, !outstanding.value && !used.value, hasLimit ? 'Informe o saldo devedor ou o uso do limite.' : 'Informe o saldo devedor.']])) return false;
     await ctx.send('facility-balances', { facility_id: facility.id, as_of: asOf.value, outstanding_amount: outstanding.value || null, used_limit_amount: used.value || null, source: source.value, source_reference: reference.value || null });
     saved(ctx, 'Saldo registrado.', facility.id);
     ctx.reload();
@@ -391,8 +407,10 @@ export function guaranteeForm(ctx, entities, guarantee = null, result = null, { 
     if (fieldsBlocked([[controls.description, controls.description.value.trim().length < 3, 'Descreva a garantia.']])) return false;
     const body = Object.fromEntries(Object.entries(controls).map(([key, control]) => [key, control.value.trim?.() ?? control.value]));
     for (const key of Object.keys(body)) if (body[key] === '') delete body[key];
-    await ctx.send('guarantees', { organization_id: ctx.organization.id, ...(guarantee ? { guarantee_id: guarantee.id } : {}), ...body });
-    toast('Garantia salva.');
+    const done = guarantee ? await ctx.send('guarantees', { organization_id: ctx.organization.id, guarantee_id: guarantee.id, ...body })
+      : await registerOnce(ctx, 'guarantees', { organization_id: ctx.organization.id, ...body }, SAME_GUARANTEE);
+    if (!done) return false;
+    toast(done.existing ? 'Nada foi gravado de novo: a garantia já estava registrada.' : 'Garantia salva.');
     ctx.reload();
     return true;
   } });
