@@ -2,10 +2,10 @@
 // gravação é a mesma do formulário de uma operação, com a versão esperada (zero, porque nenhuma delas tem cronograma).
 import { dueText, el, formatDate, plural, textSpan, todayIso } from '../core.js';
 import { button, emptyState, field, loading, mutedText, onSubmit, rateControl } from '../ui.js';
-import { operationActionHref } from '../../../lib/finance/intent-actions.mjs';
+import { operationActionHref, portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 import { conditionsFromContract, operationsWithoutSchedule, sameSchedule, scheduleFromOperation } from '../../../lib/finance/schedule-batch.mjs';
 import { FILL_PERIODS, FILL_SYSTEMS, fillSystemsFor, installmentsUntil } from '../../../lib/finance/schedule-fill.mjs';
-import { batchDrawer, batchItem, batchRunner, definite, notSent, openItems, stopsBatch } from './batch-common.js';
+import { batchDrawer, batchItem, batchRunner, definite, LONG_LIST, notSent, openItems, pickBar, stopsBatch } from './batch-common.js';
 import { entityName } from './entities.js';
 import { alertBox, picker, showError } from './import-common.js';
 import { amount } from './portfolio-shared.js';
@@ -50,7 +50,7 @@ export function openScheduleBatch(ctx, entities, { facilities, declared }) {
     c.count.addEventListener('input', () => { counted = c.count.value !== ''; });
     for (const control of [c.first, c.every]) control.addEventListener('change', () => { if (c.every.value) suggest(); });
     shape();
-    return batchItem(item, { note: known.note || known.own ? mutedText([known.note, known.own].filter(Boolean).join(' ')) : null, sub: [facility.provider_name, `saldo de ${money(item, item.outstanding)} em ${formatDate(item.as_of)}`, facility.maturity_on ? dueText(facility.maturity_on) : 'sem vencimento registrado', entities.rows.length ? entityName(entities, facility.legal_entity_id) : null],
+    return batchItem(item, { checked: items.length <= LONG_LIST, note: known.note || known.own ? mutedText([known.note, known.own].filter(Boolean).join(' ')) : null, sub: [facility.provider_name, `saldo de ${money(item, item.outstanding)} em ${formatDate(item.as_of)}`, facility.maturity_on ? dueText(facility.maturity_on) : 'sem vencimento registrado', entities.rows.length ? entityName(entities, facility.legal_entity_id) : null],
       body: el('div', { class: 'batch-fields' }, Object.values(item.fields)) });
   }
 
@@ -60,12 +60,15 @@ export function openScheduleBatch(ctx, entities, { facilities, declared }) {
   const form = el('form', { class: 'stack', id: 'schedule-batch-form', novalidate: true });
   const skipped = noBalance.length ? el('p', { class: 'small', 'data-testid': 'schedule-batch-skipped' }, [textSpan(`Fora desta lista, sem saldo registrado para repartir: `),
     ...noBalance.flatMap(({ facility }, i) => [i ? textSpan(', ') : null, el('a', { href: ctx.href(operationActionHref('registrar-saldo', facility.id)), text: facility.name })]).filter(Boolean), textSpan('.')]) : null;
+  // A planilha de operações já pode trazer as condições: as registradas são reconhecidas, e só o cronograma entra.
+  const bySheet = items.length > LONG_LIST ? el('div', { class: 'callout callout-neutral', 'data-testid': 'schedule-batch-sheet' }, el('span', {}, [
+    textSpan(`São ${items.length} operações. Se a sua planilha tem amortização, próxima parcela e periodicidade, `), el('a', { href: ctx.href(portfolioHref(null, 'importar-dividas')), text: 'importe-a com essas colunas' }), textSpan(': as operações já registradas são reconhecidas, e só o cronograma entra.')])) : null;
   function stepFill() {
     for (const item of openItems(items)) item.node ??= card(item);
     list.replaceChildren(...openItems(items).map((item) => item.node)); error.hidden = true;
     form.replaceChildren(...[
       mutedText('Copie as condições de cada contrato; o que o contrato registrado já diz vem preenchido. O principal repartido é o último saldo registrado. Juros não entram, e dia que não é útil não é ajustado.'),
-      list, skipped, error, el('div', { class: 'form-actions' }, [button('Conferir parcelas', { variant: 'primary', type: 'submit', iconName: 'arrowRight' })])].filter(Boolean));
+      bySheet, pickBar(openItems(items)), list, skipped, error, el('div', { class: 'form-actions' }, [button('Conferir parcelas', { variant: 'primary', type: 'submit', iconName: 'arrowRight' })])].filter(Boolean));
     area.replaceChildren(form);
   }
   onSubmit(form, (event) => {
@@ -105,7 +108,7 @@ export function openScheduleBatch(ctx, entities, { facilities, declared }) {
 
   // --------------------------------------------------------------- gravar
   /** Resposta que não chegou: o cronograma do servidor é lido antes de enviar de novo. A versão esperada impede gravar por cima do de outra pessoa. */
-  async function saveOne(item) {
+  async function saveOne(item, send) {
     let checking = false;
     try {
       if (item.sent) {
@@ -120,7 +123,7 @@ export function openScheduleBatch(ctx, entities, { facilities, declared }) {
         checking = false;
       }
       item.sent = true;
-      await ctx.send('facility-schedule', { facility_id: item.facility.id, expected_version: 0, items: item.made });
+      await send('facility-schedule', { facility_id: item.facility.id, expected_version: 0, items: item.made });
       Object.assign(item, { state: 'done', reason: null }); flags.wrote = true;
       return null;
     } catch (cause) {

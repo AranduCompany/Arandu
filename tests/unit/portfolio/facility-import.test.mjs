@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { handleFinance } from '../../../lib/api/domains/finance.mjs';
 import { inspectFacilityFile, parseAmount, parseDay, parseRate, readFacilityRows } from '../../../lib/finance/facility-import.mjs';
-import { canLeaveBlank, FACILITY_IMPORT_FIELDS, REQUIRED_FACILITY_FIELDS, ROW_PROBLEMS } from '../../../lib/finance/facility-import-fields.mjs';
+import { canLeaveBlank, FACILITY_IMPORT_FIELDS, FACILITY_IMPORT_ROWS, REQUIRED_FACILITY_FIELDS, ROW_PROBLEMS } from '../../../lib/finance/facility-import-fields.mjs';
 import { makeXlsx } from '../../fixtures/document-intelligence/builders.mjs';
 
 // Importação de operações de dívida por planilha (ARA-58): leitura sem adivinhação e gravação pelas funções existentes.
@@ -37,11 +37,23 @@ beforeEach(() => {
         db.fin_facilities.push(row);
         return Response.json(row.id);
       }
+      if (name === 'fin_record_facility_schedule') {
+        const row = db.fin_facilities.find((item) => item.id === body.p_facility);
+        if (body.p_expected !== (row.schedule_version ?? 0)) return Response.json({ code: 'P0001', message: 'schedule version conflict' }, { status: 400 });
+        row.schedule_version = body.p_expected + 1;
+        return Response.json(row.schedule_version);
+      }
       db.fin_facility_balances.push({ facility_id: body.p_facility, as_of: body.p_as_of, outstanding_amount: body.p_outstanding, used_limit_amount: body.p_used_limit });
       return Response.json(id(900));
     }
+    // A prévia lê o último saldo de cada operação e os das datas da planilha, nunca o histórico inteiro.
+    const days = /^in\.\((.*)\)$/.exec(new URL(url).searchParams.get('as_of') ?? '')?.[1].split(',');
+    const among = /^in\.\((.*)\)$/.exec(new URL(url).searchParams.get('facility_id') ?? '')?.[1].split(',');
+    if (url.length > 8000) throw new Error('endereço longo demais para a fonte');
+    if (name === 'fin_facility_balances' && !days) throw new Error('leu o histórico inteiro de saldos');
     const only = /^eq\.(.*)$/.exec(new URL(url).searchParams.get('id') ?? '')?.[1];
-    const rows = (db[name] ?? []).filter((row) => !only || row.id === only);
+    const latest = () => [...new Map([...db.fin_facility_balances].sort((a, b) => a.as_of.localeCompare(b.as_of)).map((row) => [row.facility_id, row])).values()];
+    const rows = (name === 'fin_facility_latest_balance' ? latest() : db[name] ?? []).filter((row) => (!only || row.id === only) && (!days || days.includes(row.as_of)) && (!among || among.includes(row.facility_id)));
     return Response.json(rows, { headers: { 'content-range': rows.length ? `0-${rows.length - 1}/${rows.length}` : '*/0' } });
   };
 });
@@ -372,3 +384,96 @@ test('escolha fora das opções da linha é recusada sem gravar', async () => {
   await assert.rejects(confirm(body, shown, []), (e) => e.status === 400);
   assert.equal(rpcs.length, 0);
 });
+
+// Parcelas na mesma planilha: a conta é a do formulário de cronogramas, e o que falta ou não combina é dito, não escolhido.
+const PLAN = 'Contrato;Operação;Banco;Tipo;Principal;Indexador;Taxa;Amortização;Vencimento;Próxima parcela;Periodicidade;Parcelas restantes;Saldo devedor;Data do saldo';
+const planRow = (n, { amortization = 'SAC', maturity = '10/12/2028', next = '10/01/2027', every = 'Mensal', left = '24', balance = '2.400.000,00', index = 'CDI', day = '20/12/2026' } = {}) => `P${n};Operação ${n};Banco Sintético;CCB;3.000.000,00;${index};;${amortization};${maturity};${next};${every};${left};${balance};${day}`;
+const DAY = '2026-12-27';
+const planned = (...rows) => { const text = [PLAN, ...rows].join('\n'); return { file: fileOf(text), mapping: mappingOf(text), defaults: { currency: 'BRL' } }; };
+const on = (day, run) => async (t) => { t.mock.timers.enable({ apis: ['Date'], now: new Date(`${day}T15:00:00Z`) }); await run(t); };
+
+test('planilha com amortização, próxima parcela e periodicidade: o cronograma entra junto, pelo saldo', on(DAY, async () => {
+  const body = planned(planRow(1), planRow(2, { amortization: 'Bullet', next: '', every: '', left: '' }), planRow(3, { every: 'Trimestral', left: '' , maturity: '10/10/2028' }));
+  assert.deepEqual([body.mapping.next_installment_on, body.mapping.installment_every, body.mapping.installments_left], ['Próxima parcela', 'Periodicidade', 'Parcelas restantes']);
+  const shown = await preview(body);
+  assert.deepEqual(shown.rows.map((row) => row.schedule), [
+    { system: 'sac', every: 1, count: 24, first: '2027-01-10', last: '2028-12-10', total: 2400000 },
+    { system: 'bullet', every: null, count: 1, first: '2028-12-10', last: '2028-12-10', total: 2400000 },
+    { system: 'sac', every: 3, count: 8, first: '2027-01-10', last: '2028-10-10', total: 2400000 }]);
+  const out = await confirm(body, shown, [2, 3, 4]);
+  assert.deepEqual([out.imported, out.schedules, out.without_schedule], [3, 3, 0]);
+  const saved = rpcs.filter(([name]) => name === 'fin_record_facility_schedule').map(([, sent]) => sent);
+  assert.deepEqual(saved.map((sent) => [sent.p_expected, sent.p_items.length]), [[0, 24], [0, 1], [0, 8]]);
+  for (const { p_items } of saved) assert.equal(p_items.reduce((sum, item) => sum + Math.round(item.principal_amount * 100), 0), 240000000, 'as parcelas somam o saldo');
+  assert.deepEqual((await preview(body)).rows.map((row) => [row.state, row.schedule]), [['duplicate', { kept: true }], ['duplicate', null], ['duplicate', { kept: true }]], 'repetir não troca o cronograma');
+}));
+
+test('o que falta ou não combina: a operação entra sem cronograma, e a linha diz por quê', on(DAY, async () => {
+  const cases = [
+    [{ amortization: '' }, 'falta a amortização'], [{ every: '', next: '' }, 'faltam a próxima parcela e a periodicidade'],
+    [{ amortization: 'Price' }, 'na Price com taxa variável, o principal de cada parcela muda com o índice'], [{ amortization: 'Price', index: 'Prefixado' }, 'na Price, a conta precisa da taxa mensal do contrato'],
+    [{ amortization: 'Customizada' }, 'a amortização é própria do contrato, e as parcelas precisam vir dele'], [{ balance: '', day: '' }, 'falta o saldo devedor a repartir'],
+    [{ left: '18' }, 'as 18 parcelas terminariam em 10/06/2028, e o vencimento é 10/12/2028'], [{ every: 'Semestral', left: '', maturity: '10/12/2028' }, 'falta o número de parcelas restantes: a conta até o vencimento, em 10/12/2028, não fecha'],
+    [{ next: '15/12/2026' }, 'a próxima parcela, em 15/12/2026, não é depois do saldo, de 20/12/2026'], [{ next: '22/12/2026' }, 'a próxima parcela, em 22/12/2026, já passou, e o saldo é de 20/12/2026']
+  ];
+  const body = planned(...cases.map(([options], n) => planRow(n, options)));
+  const shown = await preview(body);
+  assert.deepEqual(shown.rows.map((row) => [row.state, row.schedule.missing]), cases.map(([, text]) => ['new', text]));
+  const out = await confirm(body, shown, shown.rows.map((row) => row.line));
+  assert.deepEqual([out.imported, out.schedules, rpcs.some(([name]) => name === 'fin_record_facility_schedule')], [10, 0, false]);
+}));
+
+test('periodicidade ou número de parcelas ilegível barra a linha até a pessoa escolher registrar sem ele', on(DAY, async () => {
+  const body = planned(planRow(1, { every: 'Bimestral', left: '12/36' }));
+  const [row] = (await preview(body)).rows;
+  assert.deepEqual([row.state, row.errors.map((error) => error.code)], ['invalid', ['unknown_period', 'invalid_count']]);
+  assert.ok(row.errors.every((error) => canLeaveBlank(error) && ROW_PROBLEMS[error.code]));
+  const [kept] = (await preview({ ...body, leave_blank: true })).rows;
+  assert.deepEqual([kept.state, kept.schedule.missing], ['new', 'falta a periodicidade']);
+}));
+
+test('operação já registrada sem cronograma: a mesma planilha, com as parcelas, completa o registro', on(DAY, async () => {
+  const bare = planned(planRow(1, { amortization: '', next: '', every: '', left: '' }), planRow(2, { next: '', every: '', left: '' }));
+  await confirm(bare, await preview(bare), [2, 3]);
+  rpcs = [];
+  const body = planned(planRow(1), planRow(2));
+  const shown = await preview(body);
+  // A primeira também não tinha a amortização: completar o registro é escolha da pessoa. A segunda só ganha as parcelas.
+  assert.deepEqual(shown.rows.map((row) => [row.state, row.completes ?? null, row.options ?? null, row.schedule.count]), [['conflicting', true, ['update'], 24], ['schedule', null, null, 24]]);
+  const out = await confirm(body, shown, [3], { 2: 'update' });
+  assert.deepEqual([out.updated, out.schedules, out.rows.map((row) => row.state).sort()], [1, 2, ['schedule_recorded', 'updated']]);
+  assert.deepEqual(rpcs.map(([name]) => name).sort(), ['fin_record_facility_schedule', 'fin_record_facility_schedule', 'fin_save_facility'], 'o saldo igual não é gravado de novo');
+}));
+
+test('contrato vinculado: o registro não muda por planilha, mas as parcelas que não o contradizem entram', on(DAY, async () => {
+  const bare = planned(planRow(1, { amortization: '', next: '', every: '', left: '' }));
+  await confirm(bare, await preview(bare), [2]);
+  db.fin_facilities[0].contract_id = id(700);
+  const body = planned(planRow(1)), shown = await preview(body);
+  assert.deepEqual([shown.rows[0].locked, shown.rows[0].options], ['contract', ['schedule']]);
+  rpcs = [];
+  const out = await confirm(body, shown, [], { 2: 'schedule' });
+  assert.deepEqual([out.rows[0].state, rpcs.map(([name]) => name)], ['schedule_recorded', ['fin_record_facility_schedule']]);
+  // Com outro vencimento no registro, as parcelas da planilha contradizem o que vale: não são oferecidas.
+  db.fin_facilities[0].schedule_version = 0; db.fin_facilities[0].maturity_on = '2030-01-10';
+  assert.deepEqual((await preview(body)).rows[0].options, []);
+}));
+
+test('saldo mais antigo que o registrado não muda o que as parcelas repartem; e falha no cronograma não esconde o que entrou', on(DAY, async () => {
+  const bare = planned(planRow(1, { next: '', every: '', left: '' }));
+  await confirm(bare, await preview(bare), [2]);
+  const older = await preview(planned(planRow(1, { day: '30/11/2026', balance: '2.500.000,00' })));
+  assert.deepEqual([older.rows[0].state, older.rows[0].balance.kind, older.rows[0].schedule.total], ['balance', 'older', 2400000]);
+  fail = (name) => (name === 'fin_record_facility_schedule' ? 'invalid schedule' : null);
+  const body = planned(planRow(2)), out = await confirm(body, await preview(body), [2]);
+  assert.deepEqual([out.imported, out.schedules, out.without_schedule, out.rows[0].schedule], [1, 0, 1, 'failed']);
+}));
+
+test('carteira grande entra de uma planilha só; acima do limite, diz qual é', on(DAY, async () => {
+  const rows = Array.from({ length: FACILITY_IMPORT_ROWS }, (_, i) => planRow(i + 1));
+  const body = planned(...rows), shown = await preview(body);
+  assert.equal(shown.stats.new, 300);
+  assert.equal((await confirm(body, shown, shown.rows.map((row) => row.line))).schedules, 300);
+  assert.equal((await preview(body)).stats.duplicate, 300);
+  await assert.rejects(call('inspect', { file: fileOf([PLAN, ...rows, planRow(301)].join('\n')) }), (e) => e.status === 400 && /passa de 300 operações/.test(e.message));
+}));

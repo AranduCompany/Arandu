@@ -10,22 +10,36 @@ import { companyForNew, entitiesReady, entityName } from './entities.js';
 import { FACILITY_KINDS } from '../../../lib/finance/portfolio.mjs';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 import { BATCH_INDEXERS } from '../../../lib/finance/contract-batch.mjs';
-import { canLeaveBlank, dayInColumn, FACILITY_IMPORT_CHOICES, FACILITY_IMPORT_FIELDS, FACILITY_IMPORT_LOCKS, REQUIRED_FACILITY_FIELDS, ROW_PROBLEMS } from '../../../lib/finance/facility-import-fields.mjs';
+import { canLeaveBlank, dayInColumn, FACILITY_IMPORT_CHOICES, FACILITY_IMPORT_FIELDS, FACILITY_IMPORT_LOCKS, FACILITY_IMPORT_ROWS, REQUIRED_FACILITY_FIELDS, ROW_PROBLEMS } from '../../../lib/finance/facility-import-fields.mjs';
 
 const STATE = {
-  new: ['Nova operação', 'success'], balance: ['Já registrada, saldo novo', 'accent'], review: ['Parecida com outra já registrada', 'warning'], duplicate: ['Já registrada', 'neutral'],
+  new: ['Nova operação', 'success'], balance: ['Já registrada, saldo novo', 'accent'], schedule: ['Já registrada, parcelas novas', 'accent'], review: ['Parecida com outra já registrada', 'warning'], duplicate: ['Já registrada', 'neutral'],
   conflicting: ['Difere do registro atual', 'danger'], unresolved: ['Instituição não cadastrada', 'warning'], invalid: ['Com problema', 'danger']
 };
-const WRITABLE = ['new', 'balance', 'review'];
+const WRITABLE = ['new', 'balance', 'schedule', 'review'];
+/** Linha que não pede leitura uma a uma: pronta, ou que só preenche o que estava vazio. Numa planilha longa, só as outras vêm abertas. */
+const quiet = (row) => !row.schedule?.missing && (['new', 'balance', 'schedule', 'duplicate'].includes(row.state) || fills(row)), LONG = 40;
+/** Operação já registrada em que a planilha só preenche o que estava vazio, com uma escolha que grava isso. */
+const fills = (row) => Boolean(row.completes) && row.options.some((key) => key !== 'balance');
 const RESULT = {
-  imported: 'registrada', updated: 'registro atualizado', balance_recorded: 'saldo novo registrado', updated_without_balance: 'registro atualizado, mas o saldo não foi confirmado; registre-o pela operação', imported_without_balance: 'registrada, mas o saldo não foi confirmado; registre-o pela operação',
+  imported: 'registrada', updated: 'registro atualizado', balance_recorded: 'saldo novo registrado', schedule_recorded: 'cronograma registrado', updated_without_balance: 'registro atualizado, mas o saldo não foi confirmado; registre-o pela operação', imported_without_balance: 'registrada, mas o saldo não foi confirmado; registre-o pela operação',
   failed: 'não registrada', unknown: 'sem confirmação do servidor; gere a prévia de novo para conferir'
 };
+const PERIODS = { 1: ['mensal', 'mensais'], 3: ['trimestral', 'trimestrais'], 6: ['semestral', 'semestrais'], 12: ['anual', 'anuais'] };
 const PROVIDER_KINDS = [['bank', 'banco'], ['fintech', 'fintech'], ['credit_provider', 'provedor de crédito'], ['other', 'outra instituição']];
 const LABEL = Object.fromEntries(FACILITY_IMPORT_FIELDS.map(([key, label]) => [key, label]));
 LABEL.legal_entity_id = LABEL.entity;
 
 const rateText = (value) => `${Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 4 })}% a.a.`;
+
+/** O cronograma que entra com a linha, ou por que ela entra sem ele. */
+export function scheduleText(schedule) {
+  if (!schedule) return null;
+  if (schedule.kept) return 'Já tem cronograma: as parcelas da planilha não entram.';
+  if (schedule.missing) return `Sem cronograma: ${schedule.missing}.`;
+  if (schedule.count === 1) return `Principal em uma parcela, em ${formatDate(schedule.first)}.`;
+  return `${schedule.count} parcelas ${PERIODS[schedule.every][1]} de principal, de ${formatDate(schedule.first)} a ${formatDate(schedule.last)}.`;
+}
 
 /** Condição legível: só o que a planilha trouxe; o que falta é dito, não preenchido. */
 export function conditionText(values) {
@@ -40,7 +54,7 @@ export function openFacilityImport(ctx, entities, { entity: focused = '' } = {})
   if (!entitiesReady(entities)) return null;
   const shell = importShell({
     ctx, route: 'facility-imports', forbidden: 'Seu papel não permite registrar operações nesta empresa.',
-    intro: 'CSV ou XLSX, com até 100 operações. Título acima do cabeçalho e linha de total não atrapalham; célula com fórmula precisa virar valor. Use a planilha que você já tem ou o modelo. Nada é gravado antes da sua confirmação.',
+    intro: `CSV ou XLSX, com até ${FACILITY_IMPORT_ROWS} operações. Título acima do cabeçalho e linha de total não atrapalham; célula com fórmula precisa virar valor. Use a planilha que você já tem ou o modelo. Se ela trouxer amortização, próxima parcela e periodicidade, o cronograma entra junto. Nada é gravado antes da sua confirmação.`,
     template: { fields: FACILITY_IMPORT_FIELDS, name: 'modelo-operacoes-de-divida.csv' }, onRead: () => { Object.assign(state, { providerMap: {}, facilityMap: {}, leaveBlank: false }); balanceDay.value = ''; stepTwo(); }
   });
   const { state, area, setStep, failure, numbers } = shell;
@@ -87,8 +101,8 @@ export function openFacilityImport(ctx, entities, { entity: focused = '' } = {})
   });
   async function runPreview() {
     state.preview = (await ctx.send('facility-imports/preview', request())).preview;
-    state.selected = new Set(state.preview.rows.filter((row) => ['new', 'balance'].includes(row.state)).map((row) => row.line));
-    state.updates = new Map();
+    state.selected = new Set(state.preview.rows.filter((row) => ['new', 'balance', 'schedule'].includes(row.state)).map((row) => row.line));
+    state.updates = new Map(); state.unfolded = false;
     stepThree();
   }
 
@@ -140,6 +154,23 @@ export function openFacilityImport(ctx, entities, { entity: focused = '' } = {})
         : `${plural(stuck, 'linha não entra', 'linhas não entram')} só por causa de dado opcional que não deu para ler. Ajuste a planilha ou registre sem estes dados, que ficam como falta.`),
       el('div', {}, apply)]);
   }
+  /** Operações já registradas em que a planilha só preenche o que estava vazio: uma escolha serve para todas. */
+  function completesPanel() {
+    const rows = state.preview.rows.filter(fills), done = rows.every((row) => state.updates.has(row.line));
+    if (rows.length < 2) return null;
+    const all = button(done ? 'Não completar' : `Completar ${rows.length} registros`, { size: 'sm', onClick: () => {
+      for (const row of rows) if (done) state.updates.delete(row.line); else state.updates.set(row.line, row.options.includes('update') ? 'update' : 'schedule');
+      stepThree();
+    } });
+    return el('section', { class: 'callout callout-info stack-sm', 'aria-label': 'Registros a completar', 'data-testid': 'import-completes' }, [
+      textSpan(done ? `${rows.length} registros serão completados quando você confirmar. Nada do que já está neles muda.` : `Em ${rows.length} operações já registradas, a planilha só preenche o que estava vazio. Nada do que está lá muda.`), el('div', {}, all)]);
+  }
+  /** Quantas operações entram com as parcelas e quantas ficam sem, para a pessoa não descobrir depois, linha por linha. */
+  function schedulesNote() {
+    const rows = state.preview.rows.filter((row) => row.schedule), built = rows.filter((row) => row.schedule.count).length, missing = rows.filter((row) => row.schedule.missing).length, kept = rows.filter((row) => row.schedule.kept).length;
+    const parts = [built && `${plural(built, 'operação vem', 'operações vêm')} com as parcelas`, missing && `${missing} sem, com o motivo na linha`, kept && `${kept} já ${kept === 1 ? 'tem cronograma e fica' : 'têm cronograma e ficam'} como ${kept === 1 ? 'está' : 'estão'}`].filter(Boolean);
+    return parts.length ? el('p', { class: 'small', 'data-testid': 'import-schedules', text: `Cronogramas: ${parts.join('; ')}. ${built ? 'O principal repartido é o saldo devedor; juros não entram, e dia que não é útil não é ajustado.' : ''}`.trim() }) : null;
+  }
   const leftText = (left) => {
     const share = left.some(({ code }) => code === 'indexer_percentage'), fields = left.filter(({ code }) => code !== 'indexer_percentage').map(({ field }) => LABEL[field]);
     return [fields.length ? `Entra sem: ${fields.join(', ')}.` : null, share ? 'O percentual do índice fica para os termos do contrato.' : null].filter(Boolean).join(' ');
@@ -172,7 +203,7 @@ export function openFacilityImport(ctx, entities, { entity: focused = '' } = {})
   }
   /** Campo a campo: o que está registrado e o que a planilha traz. A pessoa decide o que entra; sem escolha, nada muda. */
   function difference(row) {
-    const choice = picker([['', 'Manter o registro como está'], ...row.options.map((key) => [key, FACILITY_IMPORT_CHOICES[key]])], { 'aria-label': `O que fazer com a linha ${row.line}` });
+    const choice = picker([['', 'Manter o registro como está'], ...row.options.map((key) => [key, key === 'update' && row.completes ? 'Completar o registro com a planilha' : FACILITY_IMPORT_CHOICES[key]])], { 'aria-label': `O que fazer com a linha ${row.line}` });
     choice.value = state.updates.get(row.line) ?? '';
     choice.addEventListener('change', () => { if (choice.value) state.updates.set(row.line, choice.value); else state.updates.delete(row.line); sync(); });
     return [
@@ -187,21 +218,23 @@ export function openFacilityImport(ctx, entities, { entity: focused = '' } = {})
     const error = alertBox();
     const count = el('p', { class: 'small', role: 'status' });
     const confirm = button('Registrar operações', { variant: 'primary', iconName: 'check' });
-    const chosen = () => state.selected.size + state.updates.size;
-    sync = () => { count.textContent = `${plural(chosen(), 'linha selecionada', 'linhas selecionadas')} para gravar.`; confirm.disabled = !chosen(); };
+    const chosen = () => state.selected.size + state.updates.size, boxes = new Map();
+    // A caixa acompanha a escolha da linha: marcada é o que vai ser gravado, também quando a escolha é completar ou atualizar.
+    sync = () => { for (const [line, box] of boxes) box.checked = state.selected.has(line) || state.updates.has(line); count.textContent = `${plural(chosen(), 'linha selecionada', 'linhas selecionadas')} para gravar.`; confirm.disabled = !chosen(); };
     const row = (item) => {
       const [label, tone] = item.completes ? ['Completa o registro', 'accent'] : STATE[item.state] || ['Situação desconhecida', 'neutral'];
       // Operação já registrada: as condições da linha são as do registro; as da planilha aparecem como diferença.
       const v = item.values, terms = item.current ? Object.fromEntries(Object.entries(item.current).map(([key, value]) => [key, value ?? undefined])) : v;
       const box = el('input', { type: 'checkbox', 'aria-label': `Registrar linha ${item.line}`, disabled: !WRITABLE.includes(item.state) || item.incomplete });
-      box.checked = state.selected.has(item.line);
+      boxes.set(item.line, box);
       box.addEventListener('change', () => { if (box.checked) state.selected.add(item.line); else state.selected.delete(item.line); sync(); });
       const contracted = terms.principal_amount ?? terms.approved_limit;
       const balance = v.outstanding_amount ?? v.used_limit_amount;
       return el('tr', { dataset: { line: String(item.line), state: item.state } }, [
         el('td', { 'data-label': 'Registrar' }, box),
         el('td', { 'data-label': 'Operação', class: 'cell-primary' }, [el('strong', { text: v.name || 'Sem nome' }), el('span', { class: 'row-sub', text: [item.provider_name, v.contract_number && v.contract_number !== v.name && `contrato ${v.contract_number}`, v.legal_entity_id && entityName(entities, v.legal_entity_id), `linha ${item.line}`].filter(Boolean).join(' · ') })]),
-        el('td', { 'data-label': 'Situação' }, el('div', { class: 'stack-sm' }, [el('span', { class: `tag tag-${tone}`, text: label }), problems(item, error), item.left?.length ? el('span', { class: 'small', text: leftText(item.left) }) : null].flat().filter(Boolean))),
+        el('td', { 'data-label': 'Situação' }, el('div', { class: 'stack-sm' }, [el('span', { class: `tag tag-${tone}`, text: label }), problems(item, error), item.left?.length ? el('span', { class: 'small', text: leftText(item.left) }) : null,
+          item.schedule && !item.schedule.kept && item.state !== 'invalid' ? el('span', { class: 'small', text: scheduleText(item.schedule) }) : null].flat().filter(Boolean))),
         el('td', { 'data-label': 'Condição', text: `${conditionText(terms)}${terms.amortization ? ` · ${enumLabel(terms.amortization)}` : ''}` }),
         el('td', { 'data-label': 'Principal ou limite', class: 'num', text: moneyIn(contracted, terms.currency) || 'Não informado' }),
         el('td', { 'data-label': 'Saldo ou uso', class: 'num', text: balance === undefined ? 'Não informado' : `${moneyIn(balance, v.currency)}${v.balance_as_of ? ` em ${formatDate(v.balance_as_of)}` : ''}` }),
@@ -221,13 +254,18 @@ export function openFacilityImport(ctx, entities, { entity: focused = '' } = {})
     });
     const totals = preview.totals.map((total) => textItem(`${total.currency}: ${total.outstanding === null ? 'nenhum saldo informado' : `saldo devedor de ${moneyIn(total.outstanding, total.currency)}`} em ${plural(total.rows, 'operação', 'operações')}${total.without_outstanding && total.outstanding !== null ? `, ${total.without_outstanding} sem saldo` : ''}`));
     const panel = providersPanel(error);
+    // Planilha longa: primeiro o que pede conferência, e o que está pronto fica a um toque. Os totais acima contam todas.
+    const others = preview.rows.filter((item) => !quiet(item)), folded = preview.rows.length - others.length > LONG && !state.unfolded;
+    const shown = folded ? others : preview.rows;
+    const unfold = folded ? el('div', { class: 'stack-sm' }, [mutedText(others.length ? `Abaixo, só ${others.length === 1 ? 'a linha que pede' : `as ${others.length} linhas que pedem`} conferência.` : 'Nenhuma linha pede conferência.'), button(`Ver todas as ${preview.rows.length} linhas`, { size: 'sm', onClick: () => { state.unfolded = true; stepThree(); } })]) : null;
+    const filling = preview.rows.filter((item) => item.completes).length, counts = { ...preview.stats, conflicting: (preview.stats.conflicting ?? 0) - filling };
     area.replaceChildren(...[
-      el('ul', { class: 'import-stats', 'aria-label': 'Resumo da prévia' }, Object.entries(STATE).filter(([key]) => preview.stats[key]).map(([key, [label, tone]]) => el('li', { class: `tag tag-${tone}`, text: `${label}: ${preview.stats[key]}` }))),
-      panel, blanksPanel(error),
+      el('ul', { class: 'import-stats', 'aria-label': 'Resumo da prévia' }, [...Object.entries(STATE).map(([key, [label, tone]]) => [label, tone, counts[key]]), ['Completa o registro', 'accent', filling]].filter(([, , n]) => n).map(([label, tone, n]) => el('li', { class: `tag tag-${tone}`, text: `${label}: ${n}` }))),
+      panel, blanksPanel(error), completesPanel(), schedulesNote(),
       totals.length ? el('section', { class: 'stack-sm', 'aria-label': 'Totais para conferência' }, [el('h3', { class: 'small', text: 'Confira com o seu controle' }), el('ul', { class: 'plain-list small' }, totals)]) : null,
-      el('div', { class: 'table-card' }, el('table', { class: 'data-table compact import-preview' }, [
+      unfold, shown.length ? el('div', { class: 'table-card' }, el('table', { class: 'data-table compact import-preview' }, [
         el('thead', {}, el('tr', {}, ['Registrar', 'Operação', 'Situação', 'Condição', 'Principal ou limite', 'Saldo ou uso', 'Vencimento'].map((text) => el('th', { scope: 'col', text })))),
-        el('tbody', {}, preview.rows.map(row))])),
+        el('tbody', {}, shown.map(row))])) : null,
       absentPanel(preview.absent ?? []),
       count, error, el('div', { class: 'form-actions' }, [button('Voltar às colunas', { variant: 'ghost', onClick: stepTwo }), confirm])
     ].filter(Boolean));
@@ -246,21 +284,24 @@ export function openFacilityImport(ctx, entities, { entity: focused = '' } = {})
   // ---------------------------------------------------------- 4. resultado
   function stepFour(out) {
     setStep(4);
-    const clean = !out.failed && !out.unknown && !out.without_balance;
+    const clean = !out.failed && !out.unknown && !out.without_balance && !out.without_schedule;
     const parts = [out.imported && plural(out.imported, 'operação registrada', 'operações registradas'), out.updated && plural(out.updated, 'operação atualizada', 'operações atualizadas'), out.balances && plural(out.balances, 'saldo novo registrado', 'saldos novos registrados'),
+      out.schedules && plural(out.schedules, 'cronograma registrado', 'cronogramas registrados'),
       out.failed && plural(out.failed, 'linha não registrada', 'linhas não registradas'), out.unknown && plural(out.unknown, 'linha sem confirmação', 'linhas sem confirmação')].filter(Boolean);
     const entity = [...new Set(state.preview.rows.filter((row) => out.rows.some((done) => done.line === row.line && done.facility_id)).map((row) => row.values.legal_entity_id).filter(Boolean))];
     // Sem os termos do contrato, a operação em CDI ou IPCA entra na posição mas o efeito do índice não é calculado.
     const contracts = ctx.can('create_rfq') && state.preview.rows.some((row) => BATCH_INDEXERS.includes(row.values.indexer) && out.rows.some((done) => done.line === row.line && done.state === 'imported'));
-    const pending = clean ? [] : out.rows.filter((row) => !['imported', 'updated', 'balance_recorded'].includes(row.state));
+    const pending = clean ? [] : out.rows.filter((row) => row.schedule === 'failed' || !['imported', 'updated', 'balance_recorded', 'schedule_recorded'].includes(row.state));
+    // Cronograma que falta: a operação entrou sem ele, e a planilha não disse o bastante para montar.
+    const unscheduled = out.rows.some((row) => row.facility_id && row.schedule !== 'recorded' && !state.preview.rows.find((item) => item.line === row.line)?.scheduled);
     area.replaceChildren(
       el('div', { class: `callout callout-${clean ? 'success' : 'warning'}`, role: 'status' }, [icon(clean ? 'checkCircle' : 'alert', { size: 16 }), textSpan(`${parts.join(', ')}.`)]),
-      ...(pending.length ? [el('ul', { class: 'plain-list small' }, pending.map((row) => textItem(`Linha ${row.line}, ${row.name}: ${RESULT[row.state] || 'confira'}${row.reason ? `. ${row.reason}` : ''}`)))] : []),
-      mutedText('A posição econômica já lê estas operações. O cronograma de amortização e, no CDI e no IPCA, os termos do contrato não vêm desta planilha.'),
+      ...(pending.length ? [el('ul', { class: 'plain-list small' }, pending.map((row) => textItem(`Linha ${row.line}, ${row.name}: ${RESULT[row.state] || 'confira'}${row.schedule === 'failed' ? ', mas o cronograma não foi confirmado; registre-o pela operação' : ''}${row.reason ? `. ${row.reason}` : ''}`)))] : []),
+      mutedText(`A posição econômica já lê estas operações. ${unscheduled ? 'Falta o cronograma de amortização das que entraram sem parcelas. ' : ''}No CDI e no IPCA, os termos do contrato não vêm desta planilha.`),
       el('div', { class: 'form-actions' }, [
         button('Importar outra planilha', { variant: 'ghost', onClick: shell.restart }),
         ...(contracts ? [el('a', { class: 'btn btn-secondary', href: ctx.href(portfolioHref(entity.length === 1 ? entity[0] : null, 'registrar-contratos')) }, el('span', { class: 'btn-label', text: 'Registrar contratos' }))] : []),
-        el('a', { class: 'btn btn-secondary', href: ctx.href(portfolioHref(entity.length === 1 ? entity[0] : null, 'registrar-cronogramas')) }, el('span', { class: 'btn-label', text: 'Registrar cronogramas' })),
+        ...(unscheduled ? [el('a', { class: 'btn btn-secondary', href: ctx.href(portfolioHref(entity.length === 1 ? entity[0] : null, 'registrar-cronogramas')) }, el('span', { class: 'btn-label', text: 'Registrar cronogramas' }))] : []),
         // Saldo novo só diz alguma coisa contra o anterior e o que foi pago entre os dois.
         ...(out.balances || out.updated ? [el('a', { class: 'btn btn-secondary', href: ctx.href('/finance/data-quality.html#saldos') }, el('span', { class: 'btn-label', text: 'Conferir saldos e pagamentos' }))] : []),
         ...(entity.length ? [el('a', { class: 'btn btn-primary', href: ctx.href(`/finance/twin.html?entidade=${encodeURIComponent(entity[0])}`) }, el('span', { class: 'btn-label', text: 'Ver posição econômica' }))] : [])]));

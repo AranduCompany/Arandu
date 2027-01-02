@@ -106,7 +106,7 @@ export function openBalanceBatch(ctx, entities, { result, facilities, on = null 
     return Array.isArray(read.balances) ? timesRecorded(read.balances, item.sent) : null;
   };
   /** Resposta que não chegou: o histórico do servidor é lido antes de enviar de novo, para o mesmo saldo não entrar duas vezes. */
-  async function saveOne(item) {
+  async function saveOne(item, send) {
     let checking = false;
     try {
       if (item.sent) {
@@ -118,7 +118,7 @@ export function openBalanceBatch(ctx, entities, { result, facilities, on = null 
       }
       item.sent = { facility_id: item.facility.id, as_of: asOf.value, ...item.read.values, source: source.value, source_reference: reference.value.trim() || null };
       item.before = timesRecorded(item.snapshots, item.sent);
-      await ctx.send('facility-balances', item.sent);
+      await send('facility-balances', item.sent);
       Object.assign(item, { state: 'done', reason: null }); flags.wrote = true;
       return null;
     } catch (cause) {

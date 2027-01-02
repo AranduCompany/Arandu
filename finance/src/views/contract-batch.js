@@ -5,7 +5,7 @@ import { button, emptyState, field, mutedText, onSubmit, rateControl } from '../
 import { CALENDARS, LAGS, PAYMENTS, SHARED_TERMS, batchIndexers, contractFromOperation, indexersText, operationsWithoutContract } from '../../../lib/finance/contract-batch.mjs';
 import { contractTermFields } from '../../../lib/finance/contract-terms.mjs';
 import { operationActionHref } from '../../../lib/finance/intent-actions.mjs';
-import { batchDrawer, batchItem, batchRunner, clearOnInput, definite, notSent, openItems, stopsBatch } from './batch-common.js';
+import { batchDrawer, batchItem, batchRunner, clearOnInput, definite, LONG_LIST, notSent, openItems, pickBar, stopsBatch } from './batch-common.js';
 import { entityName } from './entities.js';
 import { alertBox, picker, showError } from './import-common.js';
 
@@ -42,11 +42,13 @@ export function openContractBatch(ctx, entities, { facilities }) {
   const notice = el('input', { type: 'number', min: '0', max: '3650', step: '1', inputmode: 'numeric', placeholder: 'Ex.: 60' });
   const shared = Object.fromEntries(Object.entries(SHARED).map(([key, [label, , , hint]]) => [key, field({ label, control: pickers[key], required: true, hint: hint ?? null })]));
   const sharedNotice = field({ label: 'Aviso prévio de todos (dias)', control: notice, hint: 'Preencha aqui ou em cada contrato. Se o contrato não define, informe o marco interno que a empresa adota.' });
+  const share = rateControl({ name: 'di_percentage_all', max: 1000, decimals: 4 });
+  const sharedShare = field({ label: 'Percentual do CDI de todos (%)', control: share, hint: 'Preencha aqui ou em cada contrato: 100 em "CDI + spread".' });
   /** A escolha como frase: "inflação negativa conta como zero", não só "conta como zero". */
   const declared = (term) => { const text = pickers[term].selectedOptions[0].text, plain = /^[A-Z]{2}/.test(text) ? text : text[0].toLowerCase() + text.slice(1); return term === 'ipca_negative_policy' ? `inflação negativa ${plain}` : plain; };
   const present = (rows) => batchIndexers(rows.map((item) => item.facility));
 
-  clearOnInput({ ...shared, sharedNotice });
+  clearOnInput({ ...shared, sharedNotice, sharedShare });
 
   function card(item) {
     const { facility, existing } = item;
@@ -58,10 +60,15 @@ export function openContractBatch(ctx, entities, { facilities }) {
     };
     controls.amortization.value = facility.amortization ?? '';
     const labels = { di_percentage: 'Percentual do CDI (%)', spread_pct_year: 'Spread (% a.a.)', amortization: 'Amortização', starts_on: 'Início', ends_on: 'Fim', notice: 'Aviso prévio (dias)' };
-    item.fields = Object.fromEntries(Object.entries(controls).map(([key, control]) => [key, field({ label: labels[key], control, required: key !== 'notice' })]));
+    item.fields = Object.fromEntries(Object.entries(controls).map(([key, control]) => [key, field({ label: labels[key], control, required: !['notice', 'di_percentage'].includes(key) })]));
     item.controls = controls;
     // Contrato que já existe e ninguém usa pode ser o desta operação: a escolha de registrar outro é da pessoa.
-    return batchItem(item, { checked: !existing, sub: [facility.provider_name, facility.source_reference, entities.rows.length ? entityName(entities, facility.legal_entity_id) : null], body: el('div', { class: 'batch-fields' }, Object.values(item.fields)),
+    // Numa lista longa, só vem marcado o que a operação já preencheu: o resto a pessoa marca quando for preencher.
+    const filled = ['spread_pct_year', 'amortization', 'starts_on', 'ends_on'].every((key) => controls[key].value !== '');
+    const fields = el('div', { class: 'batch-fields' }, Object.values(item.fields)), folded = items.length > LONG_LIST && filled;
+    const summary = el('summary'), say = () => { summary.textContent = `${controls.di_percentage?.value ? `${controls.di_percentage.value.replace('.', ',')}% do CDI · ` : ''}Spread ${controls.spread_pct_year.value.replace('.', ',')}% · ${controls.amortization.selectedOptions[0].text} · ${[controls.starts_on, controls.ends_on].map(({ value }) => (value ? formatDate(value) : 'sem data')).join(' a ')}`; };
+    if (folded) { say(); fields.addEventListener('change', say); item.fold = el('details', { class: 'inline-details' }, [summary, fields]); }
+    return batchItem(item, { checked: !existing && (items.length <= LONG_LIST || filled), sub: [facility.provider_name, facility.source_reference, entities.rows.length ? entityName(entities, facility.legal_entity_id) : null], body: item.fold ?? fields,
       note: existing ? el('p', { class: 'small' }, [textSpan(`${plural(existing, 'contrato desta instituição e empresa ainda não está ligado', 'contratos desta instituição e empresa ainda não estão ligados')} a nenhuma operação. Se um deles for o desta, `),
         el('a', { href: ctx.href(operationActionHref('vincular-contrato', facility.id)), text: 'vincule em vez de registrar outro' }), textSpan('.')]) : null });
   }
@@ -79,32 +86,35 @@ export function openContractBatch(ctx, entities, { facilities }) {
     const keys = present(open()), group = (nodes) => el('div', { class: 'import-mapping' }, nodes);
     form.replaceChildren(
       mutedText('Copie de cada contrato assinado. Número, moeda e valor vêm da operação registrada. O Arandu não presume nenhum destes termos.'),
-      ...(keys.length > 1 ? [...keys.flatMap((key) => [el('h3', { class: 'field-label', text: `Em todos os contratos em ${indexersText([key])}` }), group(SHARED_TERMS[key].map((term) => shared[term]))]), group([sharedNotice])]
-        : [group([...SHARED_TERMS[keys[0]].map((term) => shared[term]), sharedNotice])]),
+      ...(keys.length > 1 ? [...keys.flatMap((key) => [el('h3', { class: 'field-label', text: `Em todos os contratos em ${indexersText([key])}` }), group([...SHARED_TERMS[key].map((term) => shared[term]), ...(key === 'cdi' ? [sharedShare] : [])])]), group([sharedNotice])]
+        : [group([...SHARED_TERMS[keys[0]].map((term) => shared[term]), ...(keys[0] === 'cdi' ? [sharedShare] : []), sharedNotice])]),
       mutedText('Se um contrato for diferente em algum destes pontos, desmarque-o e registre pela operação.'),
-      list, error, el('div', { class: 'form-actions' }, [button('Conferir contratos', { variant: 'primary', type: 'submit', iconName: 'arrowRight' })]));
+      ...[pickBar(open())].filter(Boolean), list, error, el('div', { class: 'form-actions' }, [button('Conferir contratos', { variant: 'primary', type: 'submit', iconName: 'arrowRight' })]));
     area.replaceChildren(form);
   }
   onSubmit(form, (event) => {
     event.preventDefault();
     const chosen = open().filter((item) => item.include.checked);
     if (!chosen.length) return showError(error, 'Marque ao menos uma operação.');
-    const common = { ...Object.fromEntries(Object.entries(pickers).map(([key, control]) => [key, control.value])), notice: notice.value };
+    const common = { ...Object.fromEntries(Object.entries(pickers).map(([key, control]) => [key, control.value])), notice: notice.value, di_percentage: share.value };
     const failures = [];
-    for (const wrap of [...Object.values(shared), sharedNotice]) wrap.setError('');
-    // Faltando em vários, o aviso prévio é pedido uma vez, no campo que vale para todos.
+    for (const wrap of [...Object.values(shared), sharedNotice, sharedShare]) wrap.setError('');
+    // Faltando em vários, o aviso prévio e o percentual do CDI são pedidos uma vez, no campo que vale para todos.
     const blankNotice = notice.value === '' && chosen.filter((item) => item.controls.notice.value === '').length > 1;
     if (blankNotice) { sharedNotice.setError('Informe o de todos aqui, ou o de cada contrato.'); failures.push(notice); }
+    const blankShare = share.value === '' && chosen.filter((item) => item.controls.di_percentage?.value === '').length > 1;
+    if (blankShare) { sharedShare.setError('Informe o percentual de todos aqui, ou o de cada contrato.'); failures.push(share); }
     for (const item of chosen) {
       const out = contractFromOperation(item.facility, Object.fromEntries(Object.entries(item.controls).map(([key, control]) => [key, control.value])), common);
       if (blankNotice && item.controls.notice.value === '') delete out.errors.notice;
-      for (const [key, wrap] of Object.entries(item.fields)) { wrap.setError(out.errors[key] ?? ''); if (out.errors[key]) failures.push(item.controls[key]); }
+      if (blankShare && item.controls.di_percentage?.value === '') delete out.errors.di_percentage;
+      for (const [key, wrap] of Object.entries(item.fields)) { wrap.setError(out.errors[key] ?? ''); if (out.errors[key]) { failures.push(item.controls[key]); if (item.fold) item.fold.open = true; } }
       for (const key of Object.keys(shared)) if (out.errors[key]) { shared[key].setError(out.errors[key]); failures.push(pickers[key]); }
       // Conteúdo novo é outra intenção; o mesmo conteúdo reenviado usa a mesma chave e não duplica.
       if (out.material && JSON.stringify(out.material) !== JSON.stringify(item.material)) Object.assign(item, { material: out.material, key: crypto.randomUUID() });
       item.notes = out.notes; item.completes = out.completes;
     }
-    if (failures.length) { showError(error, `Falta completar ${plural(new Set(failures).size, 'campo', 'campos')}.`); ([...Object.values(pickers), notice].find((control) => failures.includes(control)) ?? failures[0]).focus(); return undefined; }
+    if (failures.length) { showError(error, `Falta completar ${plural(new Set(failures).size, 'campo', 'campos')}.`); ([...Object.values(pickers), share, notice].find((control) => failures.includes(control)) ?? failures[0]).focus(); return undefined; }
     return stepReview(chosen);
   });
 
@@ -112,11 +122,14 @@ export function openContractBatch(ctx, entities, { facilities }) {
   function stepReview(chosen) {
     const save = button(`Registrar ${plural(chosen.length, 'contrato', 'contratos')}`, { variant: 'primary', iconName: 'check', onClick: () => run(chosen) });
     const title = el('h3', { class: 'card-title', tabindex: '-1', text: 'Confira antes de gravar' });
-    area.replaceChildren(title,
+    // Ressalva que vale para muitos contratos é dita uma vez, com a contagem; a de poucos fica na linha de cada um.
+    const counted = new Map(); for (const { notes } of chosen) for (const text of notes) counted.set(text, (counted.get(text) ?? 0) + 1);
+    const common = [...counted].filter(([, count]) => count > LONG_LIST);
+    area.replaceChildren(title, ...common.map(([text, count]) => el('p', { class: 'callout callout-warning small' }, textSpan(`Em ${count} de ${chosen.length} contratos. ${text}`))),
       el('div', { class: 'table-card' }, el('table', { class: 'data-table compact import-preview' }, [
         el('thead', {}, el('tr', {}, ['Operação', 'Juros', 'Vigência', 'Aviso prévio'].map((text) => el('th', { scope: 'col', text })))),
         el('tbody', {}, chosen.map(({ facility, material, notes, completes }) => el('tr', { dataset: { facility: facility.id } }, [
-          el('td', { 'data-label': 'Operação', class: 'cell-primary' }, [el('strong', { text: facility.name }), el('span', { class: 'row-sub', text: facility.provider_name || '' }), ...notes.map((text) => el('span', { class: 'row-sub warn-text', text })), Object.keys(completes).length ? el('span', { class: 'row-sub', text: `Completa na operação: ${Object.keys(completes).map((key) => COMPLETES[key]).join(', ')}.` }) : null].filter(Boolean)),
+          el('td', { 'data-label': 'Operação', class: 'cell-primary' }, [el('strong', { text: facility.name }), el('span', { class: 'row-sub', text: facility.provider_name || '' }), ...notes.filter((text) => !common.some(([shared]) => shared === text)).map((text) => el('span', { class: 'row-sub warn-text', text })), Object.keys(completes).length ? el('span', { class: 'row-sub', text: `Completa na operação: ${Object.keys(completes).map((key) => COMPLETES[key]).join(', ')}.` }) : null].filter(Boolean)),
           el('td', { 'data-label': 'Juros' }, [textSpan(interest(material.terms)), el('span', { class: 'row-sub', text: `Amortização: ${enumLabel(material.terms.amortization)}` })]), el('td', { 'data-label': 'Vigência', text: `${formatDate(material.starts_on)} a ${formatDate(material.ends_on)}` }),
           el('td', { 'data-label': 'Aviso prévio', text: plural(material.renewal_notice_days, 'dia', 'dias') })])))])),
       ...present(chosen).map((key) => mutedText(`Nos contratos em ${indexersText([key])}: ${SHARED_TERMS[key].map(declared).join('; ')}.`)),
@@ -127,7 +140,7 @@ export function openContractBatch(ctx, entities, { facilities }) {
 
   // --------------------------------------------------------------- gravar
   /** Registra e vincula um contrato. Resposta incerta nunca vira novo envio cego: o recibo da mesma chave é lido antes. */
-  async function saveOne(item) {
+  async function saveOne(item, send) {
     const org = ctx.organization.id;
     let checking = false;
     try {
@@ -141,12 +154,12 @@ export function openContractBatch(ctx, entities, { facilities }) {
       }
       if (!item.contractId) {
         item.sent = true;
-        const out = await ctx.send('contract-import', { organization_id: org, ...item.material, request_key: item.key });
+        const out = await send('contract-import', { organization_id: org, ...item.material, request_key: item.key });
         if (!UUID.test(out?.id || '')) { item.state = 'unknown'; return null; }
         item.contractId = out.id; flags.wrote = true;
       }
       item.state = 'unlinked';
-      await ctx.send('facilities', { organization_id: org, facility_id: item.facility.id, contract_id: item.contractId, ...item.completes });
+      await send('facilities', { organization_id: org, facility_id: item.facility.id, contract_id: item.contractId, ...item.completes });
       Object.assign(item, { state: 'done', reason: null });
       return null;
     } catch (cause) {
