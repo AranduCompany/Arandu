@@ -119,6 +119,9 @@ test('covenant do grupo aparece mesmo fora do contrato da dívida: na cadeia, no
   await expect(summary).toContainText('Sem contrato vinculado: não dá para saber que covenants a prendem. Dívida líquida do grupo / EBITDA inclui esta dívida na conta.');
   await summary.getByRole('button', { name: 'Abrir operação' }).click();
   await expect(page.getByRole('dialog', { name: 'Segunda em dólar' }).getByTestId('operation-wide-covenants')).toContainText('Mede a dívida de todo o grupo. Última medição em 31 de ago de 2026');
+  // Nome longo de cláusula não toma a coluna da situação: no celular ela saía com uma letra por linha.
+  const facts = page.getByRole('dialog', { name: 'Segunda em dólar' }).getByTestId('operation-wide-covenants').locator('dl');
+  expect(await facts.evaluate((dl) => dl.querySelector('dd').clientWidth / dl.clientWidth)).toBeGreaterThan(0.45);
   await page.keyboard.press('Escape');
   expect(await page.locator('#main').innerText()).not.toMatch(INTERNAL);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
