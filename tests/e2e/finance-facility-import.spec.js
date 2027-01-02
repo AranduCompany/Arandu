@@ -38,9 +38,9 @@ async function setup(page, { role = 'finance_manager', confirm = null, facilitie
       const forced = confirm?.(); if (forced) return json(forced.body, forced.status);
       if (body.updates) {
         const rows = [...body.selected_lines, ...Object.keys(body.updates).map(Number)].map((number) => preview(body).rows.find((row) => row.line === number))
-          .map((row) => ({ line: row.line, name: row.values.name, facility_id: row.facility_id, state: body.updates[row.line] === 'update' ? 'updated' : 'balance_recorded' }));
+          .map((row) => ({ line: row.line, name: row.values.name, facility_id: row.facility_id, state: { update: 'updated', schedule: 'schedule_recorded' }[body.updates[row.line]] ?? 'balance_recorded', ...(row.schedule && !row.schedule.missing && !row.schedule.kept && body.updates[row.line] !== 'balance' ? { schedule: 'recorded' } : {}) }));
         const count = (state) => rows.filter((row) => row.state === state).length;
-        return json({ ok: true, rows, imported: 0, updated: count('updated'), balances: count('balance_recorded'), failed: 0, unknown: 0, without_balance: 0 });
+        return json({ ok: true, rows, imported: 0, updated: count('updated'), balances: count('balance_recorded'), schedules: rows.filter((row) => row.schedule).length, failed: 0, unknown: 0, without_balance: 0 });
       }
       const rows = preview(body).rows.filter((row) => body.selected_lines.includes(row.line)).map((row) => {
         const facility = { id: id(100 + row.line), ...row.values, source_reference: facilityReference(row.values.contract_number) };
@@ -311,4 +311,40 @@ test('sem escolha, a linha diferente fica como está; operação registrada à m
   await expect(dialog.getByRole('button', { name: 'Registrar operações' })).toBeEnabled();
   await row.getByRole('combobox').selectOption({ label: 'Manter o registro como está' });
   await expect(dialog.getByRole('button', { name: 'Registrar operações' })).toBeDisabled();
+});
+
+test('carteira grande já registrada: a planilha completa a amortização e traz as parcelas, e só o que pede conferência aparece', async ({ page }) => {
+  const COUNT = 45, number = (n) => `CCB ${500 + n}`;
+  const ahead = (months, day = 10) => { const now = new Date(); return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + months, day)).toISOString().slice(0, 10); };
+  const sheet = (iso) => iso.split('-').reverse().join('/');
+  const facilities = Array.from({ length: COUNT }, (_, n) => ({ id: id(300 + n), organization_id: ORG, legal_entity_id: ENT, provider_id: BANK, contract_id: null, kind: 'term_loan', name: number(n), currency: 'BRL', principal_amount: 1200000, approved_limit: null,
+    indexer: 'cdi', spread_pct_year: 2, rate_pct_year: null, amortization: null, starts_on: ahead(-10), maturity_on: ahead(14), status: 'active', source: 'import', source_reference: facilityReference(number(n)), schedule_version: 0 }));
+  const balances = facilities.map((one) => ({ facility_id: one.id, as_of: ahead(-1, 1), outstanding_amount: 600000 }));
+  const calls = await setup(page, { facilities, balances });
+  await page.goto('/finance/portfolio.html?acao=importar-dividas');
+  const dialog = page.getByRole('dialog', { name: 'Importar dívidas de uma planilha' });
+  const rows = facilities.map((one, n) => `${number(n)};${one.name};Banco Sintético;Empréstimo;1.200.000,00;CDI;2%;${sheet(ahead(-10))};${sheet(ahead(14))};600.000,00;${sheet(ahead(-1, 1))};${n === 44 ? 'PRICE' : 'SAC'};${n === 43 ? '' : sheet(ahead(2))};Mensal;13`);
+  await upload(dialog, ['Contrato;Operação;Banco;Tipo;Principal;Indexador;Spread;Início;Vencimento;Saldo devedor;Data do saldo;Amortização;Próxima parcela;Periodicidade;Parcelas restantes', ...rows].join('\n'), 'carteira.csv');
+  await dialog.getByRole('button', { name: 'Ler planilha' }).click();
+  await dialog.getByRole('button', { name: 'Gerar prévia' }).click();
+  const completes = dialog.getByTestId('import-completes');
+  await expect(completes).toBeVisible();
+  // Nada entra sem a pessoa: completar é um clique dela.
+  await expect(dialog.getByRole('button', { name: 'Registrar operações' })).toBeDisabled();
+  await completes.getByRole('button', { name: `Completar ${COUNT} registros` }).click();
+  await expect(dialog.getByTestId('import-schedules')).toContainText('43 operações vêm com as parcelas; 2 sem, com o motivo na linha.');
+  await expect(dialog.getByLabel('Registrar linha 45')).toBeChecked();
+  // A prévia abre só nas linhas a conferir, e diz o porquê de cada uma.
+  await expect(dialog.locator('tr[data-line]')).toHaveCount(2);
+  await expect(dialog.locator('tr[data-line="45"]')).toContainText('Sem cronograma: falta a próxima parcela.');
+  await expect(dialog.locator('tr[data-line="46"]')).toContainText('Sem cronograma: na Price com taxa variável, o principal de cada parcela muda com o índice.');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/import-muitas-${test.info().project.name}.png` });
+  await dialog.getByRole('button', { name: `Ver todas as ${COUNT} linhas` }).click();
+  await expect(dialog.locator('tr[data-line]')).toHaveCount(COUNT);
+  await expect(dialog.locator('tr[data-line="2"]')).toContainText('13 parcelas');
+  await dialog.getByRole('button', { name: 'Registrar operações' }).click();
+  await page.getByRole('dialog', { name: `Registrar ${COUNT} linhas?` }).getByRole('button', { name: 'Registrar', exact: true }).click();
+  await expect(dialog.getByRole('status')).toContainText('43 cronogramas registrados');
+  const sent = calls.find((call) => call.path === 'facility-imports/confirm').body;
+  expect(Object.values(sent.updates)).toEqual(Array(COUNT).fill('update'));
 });

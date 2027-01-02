@@ -83,7 +83,7 @@ export function openPaymentReview(ctx, entities, { facilities }) {
   // --------------------------------------------------------------- gravar
   const waiting = () => ctx.api(`facility-payments/unverified?organization_id=${encodeURIComponent(ctx.organization.id)}`);
   /** Resposta que não chegou: se o pagamento já saiu da lista do servidor, a conferência entrou. */
-  async function saveOne(item) {
+  async function saveOne(item, send) {
     let checking = false;
     try {
       if (item.sent) {
@@ -93,7 +93,7 @@ export function openPaymentReview(ctx, entities, { facilities }) {
         checking = false;
       }
       item.sent = true;
-      await ctx.send('facility-payments/verify', { payment_id: item.id, status: 'verified', reason: reason.value.trim() });
+      await send('facility-payments/verify', { payment_id: item.id, status: 'verified', reason: reason.value.trim() });
       Object.assign(item, { state: 'done', reason: null }); flags.wrote = true;
       return null;
     } catch (cause) {

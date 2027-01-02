@@ -6,11 +6,11 @@ const ORG = id(1), ENT = id(2), BANK = id(3);
 const ahead = (months, day = 15) => { const d = new Date(); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months, day)).toISOString().slice(0, 10); };
 const op = (n, name, over = {}) => ({ id: id(n), organization_id: ORG, legal_entity_id: ENT, provider_id: BANK, provider_name: 'Banco Sintético', contract_id: null, kind: 'term_loan', name, currency: 'BRL', principal_amount: 1000000, approved_limit: null,
   indexer: 'cdi', spread_pct_year: 2.1, rate_pct_year: null, amortization: null, starts_on: '2026-03-01', maturity_on: ahead(12), status: 'active', source: 'import', source_reference: `CCB-${n}`, schedule_version: 0, ...over });
-const FACILITIES = [op(10, 'Giro A'), op(11, 'Giro B', { amortization: 'bullet' }), op(12, 'Sem saldo'), op(13, 'Com cronograma', { schedule_version: 1 })];
+const BASE = [op(10, 'Giro A'), op(11, 'Giro B', { amortization: 'bullet' }), op(12, 'Sem saldo'), op(13, 'Com cronograma', { schedule_version: 1 })];
 
-async function setup(page, { role = 'finance_manager', onSave = null, onRead = null, terms = null } = {}) {
+async function setup(page, { role = 'finance_manager', onSave = null, onRead = null, terms = null, facilities: FACILITIES = BASE } = {}) {
   const calls = [], versions = new Map();
-  const balance = new Map([[id(10), 1200000.5], [id(11), 650000], [id(13), 100]]);
+  const balance = new Map([[id(10), 1200000.5], [id(11), 650000], [id(13), 100], ...FACILITIES.filter((row) => !BASE.includes(row)).map((row) => [row.id, 900000])]);
   const entity = { id: ENT, kind: 'legal_entity', parent_id: null, legal_name: 'Vitta Teste S.A.', short_name: 'Vitta', status: 'active', currency: 'BRL' };
   await page.route('**/api/finance/**', async (route) => {
     const request = route.request(), url = new URL(request.url()), path = url.pathname.replace('/api/finance/', ''), body = request.postData() ? JSON.parse(request.postData()) : null;
@@ -144,4 +144,20 @@ test('contratos que não puderam ser lidos: o lote abre igual, com os campos em 
   const a = itemOf(dialogOf(page), 'Giro A');
   await expect(a.getByLabel(/^Próxima parcela/)).toHaveValue('');
   await expect(a.getByLabel(/^Periodicidade/)).toHaveValue('');
+});
+
+test('carteira grande: nenhuma vem marcada, a planilha é o caminho curto, e a pessoa marca o que vai preencher', async ({ page }) => {
+  const many = Array.from({ length: 14 }, (_, n) => op(n < 2 ? 10 + n : 30 + n, `CCB ${100 + n}`));
+  const calls = await setup(page, { facilities: many });
+  await page.goto('/finance/portfolio.html?acao=registrar-cronogramas');
+  const dialog = dialogOf(page);
+  await expect(dialog.getByTestId('batch-pick')).toContainText('Nenhuma de 14 marcada');
+  await expect(dialog.getByTestId('schedule-batch-sheet').getByRole('link')).toHaveAttribute('href', /acao=importar-dividas/);
+  await expect(dialog.getByLabel(/^Próxima parcela/)).toHaveCount(14);
+  for (const field of await dialog.getByLabel(/^Próxima parcela/).all()) await expect(field).toBeHidden();
+  await dialog.getByRole('button', { name: 'Marcar todas', exact: true }).click();
+  await expect(dialog.getByTestId('batch-pick')).toContainText('14 de 14');
+  await dialog.getByRole('button', { name: 'Desmarcar todas', exact: true }).click();
+  await expect(dialog.getByTestId('batch-pick')).toContainText('Nenhuma de 14 marcada');
+  expect(saved(calls)).toHaveLength(0);
 });

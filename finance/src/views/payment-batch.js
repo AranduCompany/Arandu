@@ -126,10 +126,10 @@ export function openPaymentBatch(ctx, entities, { facilities, entity = null }) {
 
   // --------------------------------------------------------------- gravar
   /** Reenviar é seguro: o servidor reconhece o mesmo pagamento pela operação, fonte, competência e data, e devolve o que já existe. */
-  async function saveOne(item) {
+  async function saveOne(item, send) {
     try {
       item.sent ??= paymentToSend(item, item.read, { source_type: source.value, source_reference: reference.value.trim(), evidence_reference: evidence.value.trim() }, item.controls.paid_on.value);
-      await ctx.send('facility-payments', item.sent);
+      await send('facility-payments', item.sent);
       Object.assign(item, { state: 'done', reason: null }); flags.wrote = true;
       return null;
     } catch (cause) {

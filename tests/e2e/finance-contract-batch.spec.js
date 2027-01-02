@@ -6,7 +6,7 @@ const ORG = id(1), ENT = id(2), BANK = id(3);
 const op = (n, name, over = {}) => ({ id: id(n), organization_id: ORG, legal_entity_id: ENT, provider_id: BANK, provider_name: 'Banco Sintético', contract_id: null, kind: 'term_loan', name, currency: 'BRL', principal_amount: 1000000, approved_limit: null,
   indexer: 'cdi', spread_pct_year: 2.1, rate_pct_year: null, amortization: null, starts_on: '2026-03-01', maturity_on: '2028-03-01', status: 'active', source: 'import', source_reference: `Contrato CCB-${n}`, ...over });
 
-async function setup(page, { facilities, role = 'finance_manager', contracts = [], onImport = null, onLink = null, receipt = null } = {}) {
+async function setup(page, { facilities, role = 'finance_manager', contracts = [], onImport = null, onLink = null, onGroup = null, receipt = null } = {}) {
   const calls = [];
   const rows = facilities ?? [op(10, 'Giro A'), op(11, 'Giro B', { spread_pct_year: null }), op(12, 'Máquinas', { indexer: 'pre' })];
   const entity = { id: ENT, kind: 'legal_entity', parent_id: null, legal_name: 'Vitta Teste S.A.', short_name: 'Vitta', status: 'active', currency: 'BRL' };
@@ -22,6 +22,13 @@ async function setup(page, { facilities, role = 'finance_manager', contracts = [
     if (path === 'contract-import') { const forced = onImport?.(body, calls); return forced ? json(forced.body, forced.status) : json({ ok: true, id: id(200 + rows.findIndex((row) => row.name === body.title)), replayed: false }, 201); }
     if (path === 'contract-import-result') return json({ ok: true, ...(receipt ?? { state: 'unconfirmed' }) });
     if (path === 'facilities') { const forced = onLink?.(body, calls); if (forced) return json(forced.body, forced.status); rows.find((row) => row.id === body.facility_id).contract_id = body.contract_id; return json({ ok: true, id: body.facility_id }); }
+    if (path === 'batch-writes') {
+      const forced = onGroup?.(body, calls); if (forced) return json(forced.body, forced.status);
+      return json({ ok: true, results: body.writes.map(({ path: to, body: one }) => {
+        if (to === 'contract-import') return { status: 201, body: { ok: true, id: id(200 + rows.findIndex((row) => row.name === one.title)) } };
+        rows.find((row) => row.id === one.facility_id).contract_id = one.contract_id; return { status: 200, body: { ok: true, id: one.facility_id } };
+      }) });
+    }
     return json({ ok: true, rows: [] });
   });
   return calls;
@@ -156,4 +163,55 @@ test('carteira com CDI e IPCA: cada operação pede só os termos do seu índice
   const sent = calls.filter((call) => call.path === 'contract-import').map((call) => call.body), real = sent.find((body) => body.title === 'Nota comercial').terms;
   expect([real.indexer, real.spread_pct_year, real.amortization, real.ipca_convention, real.ipca_lag_months, real.ipca_negative_policy, real.payment_schedule]).toEqual(['ipca', 7, 'sac', 'ipca_monthly_lag_real_12m_v1', 1, 'floor_zero', 'Mensal; sem carência; pagamento: fim do período']);
   expect(Object.keys(sent.find((body) => body.title === 'Giro A').terms).some((key) => key.startsWith('ipca_'))).toBe(false);
+});
+
+test('carteira grande: o que a planilha já trouxe fica resumido, o percentual é pedido uma vez, e o limite da conta é uma pausa', async ({ page }) => {
+  const many = Array.from({ length: 30 }, (_, n) => op(10 + n, `CCB ${100 + n}`, { amortization: n === 29 ? null : 'sac', maturity_on: n < 20 ? '2028-03-20' : '2028-03-01', ...(n === 25 ? { starts_on: '2026-03-30', maturity_on: '2028-03-30' } : {}) }));
+  let paused = false;
+  const calls = await setup(page, { facilities: many, onGroup: (body) => {
+    if (paused || body.writes[0].path !== 'facilities') return null;
+    paused = true; return { status: 429, body: { ok: false, error: 'Muitas tentativas.', code: 'rate_limited' } };
+  } });
+  await page.goto('/finance/portfolio.html?acao=registrar-contratos');
+  const dialog = dialogOf(page);
+  // Marcadas só as que já têm o que o contrato pede; a que falta completar fica para a pessoa escolher.
+  await expect(dialog.getByTestId('batch-pick')).toContainText('29 de 30');
+  const first = itemOf(dialog, 'CCB 100');
+  await expect(first).toContainText('Spread 2,1% · SAC');
+  await expect(first.getByLabel(/^Spread/)).toBeHidden();
+  await dialog.getByLabel(/^Convenção de cálculo/).selectOption('di_252_effective_multiplicative');
+  await dialog.getByLabel(/^Feriados do calendário/).selectOption('national');
+  await dialog.getByLabel(/^Quando os contratos em CDI pagam/).selectOption('monthly');
+  await dialog.getByLabel(/^Aviso prévio de todos/).fill('30');
+  await dialog.getByRole('button', { name: 'Conferir contratos' }).click();
+  await expect(dialog.getByText('Informe o percentual de todos aqui, ou o de cada contrato.')).toHaveCount(1);
+  await dialog.getByLabel(/^Percentual do CDI de todos/).fill('100');
+  // Um contrato diferente dos outros abre e é corrigido nele mesmo.
+  await first.locator('summary').click();
+  await first.getByLabel(/^Percentual do CDI/).fill('110');
+  await first.getByLabel(/^Spread/).fill('0');
+  await first.getByLabel(/^Spread/).blur();
+  await expect(first.locator('summary')).toContainText('110% do CDI · Spread 0%');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/contratos-muitos-${test.info().project.name}.png` });
+  await dialog.getByRole('button', { name: 'Conferir contratos' }).click();
+  await expect(dialog.getByRole('row', { name: /CCB 100/ })).toContainText('110% do CDI');
+  // A ressalva de muitos é dita uma vez; a de um só fica na linha dele.
+  await expect(dialog.getByText(/Início e vencimento em dias diferentes do mês/)).toHaveCount(1);
+  await expect(dialog.getByText(/^Em 20 de 29 contratos\. Início e vencimento/)).toBeVisible();
+  await expect(dialog.getByRole('row', { name: /CCB 125/ })).toContainText('Parcelas depois do dia 28 do mês');
+  await dialog.getByRole('button', { name: 'Registrar 29 contratos' }).click();
+
+  await expect(dialog.getByRole('status')).toContainText('29 ficaram pendentes.');
+  await expect(dialog).toContainText('Espere 1 minuto e continue: o que já foi gravado não se repete.');
+  await expect(dialog).not.toContainText('Nada foi registrado');
+  await expect(dialog.getByRole('listitem').filter({ hasText: 'CCB 100, CCB 101, CCB 102 e mais 22' })).toHaveCount(1);
+  await dialog.getByRole('button', { name: 'Continuar o que faltou' }).click();
+  await expect(dialog.getByRole('status')).toContainText('29 contratos registrados e vinculados.');
+  // Poucas requisições, e nenhum contrato enviado duas vezes.
+  const groups = calls.filter((call) => call.path === 'batch-writes').map((call) => call.body.writes), imported = groups.flat().filter((one) => one.path === 'contract-import');
+  expect(calls.filter((call) => call.method === 'POST' && call.path !== 'batch-writes')).toHaveLength(0);
+  expect(groups.length).toBeLessThan(7);
+  expect(imported).toHaveLength(29);
+  expect(new Set(imported.map((one) => one.body.request_key)).size).toBe(29);
+  expect(imported.slice(0, 2).map((one) => [one.body.terms.di_percentage, one.body.terms.spread_pct_year])).toEqual([[110, 0], [100, 2.1]]);
 });
