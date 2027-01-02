@@ -17,6 +17,16 @@ test('vale o último saldo até a data, por moeda, sem somar dólar com real', (
   assert.deepEqual([out.oldest, out.newest, balanceDatesText(out)], ['2026-11-20', '2026-11-30', 'Saldos de 20/11/2026 a 30/11/2026.']);
 });
 
+test('dívida que parece registrada duas vezes continua na soma, com o par apontado só quando os dois saldos contam', () => {
+  const first = op('A', { name: 'Giro' }), repeated = new Map([['B', first]]), both = [balance('A', '2026-11-30', '100.00'), balance('B', '2026-11-30', '100.00')];
+  const out = read([first, op('B', { name: 'Giro' })], both, { repeated });
+  assert.deepEqual([out.status, out.currencies[0].total], ['complete', '200.00']);
+  assert.deepEqual(out.operations.map((row) => row.repeats ?? null).filter(Boolean), [{ facility_id: 'A', operation: 'Giro' }]);
+  assert.ok(registryOf(out, 'foreign').operations.every((row) => !row.repeats));
+  // Só um dos dois tem saldo na data: nada conta em dobro.
+  assert.ok(read([first, op('B')], both.slice(1), { repeated }).operations.every((row) => !row.repeats));
+});
+
 test('saldo que falta, que já mudou ou que passou da revisão tem nome e motivo, e a soma deixa de ser completa', () => {
   const out = read([op('A'), op('B'), op('C'), op('D', { review_after_days: 30 }), op('E')],
     [balance('A', '2026-12-24', '6000.00'), balance('B', '2026-10-15', '100.00'), balance('C', '2026-10-15', '100.00'), balance('D', '2026-10-20', '100.00'), balance('E', '2026-10-15', '100.00')],

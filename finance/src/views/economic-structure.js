@@ -12,7 +12,8 @@ import { leftKind, nextDue } from '../../../lib/finance/maturity-only.mjs';
 import { covenantOverdue, covenantSituation, covenantValue } from '../../../lib/finance/covenant-panel-copy.mjs';
 import { debtAfterMeasurement } from '../../../lib/finance/debt-since-measurement.mjs';
 import { wholeMoney } from '../../../lib/finance/display-text.mjs';
-import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
+import { operationActionHref, portfolioHref } from '../../../lib/finance/intent-actions.mjs';
+import { repeatedDebts } from '../../../lib/finance/repeated-debt-copy.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const amount = (value, currency, missing = 'Não informado') => moneyIn(value, currency) ?? missing;
@@ -98,6 +99,12 @@ export function structurePanel(ctx, data, entity = null) {
   }
 
   const cell = (label, value, ...notes) => el('div', { class: 'position-cell' }, [el('dt', { text: label }), el('dd', {}, [el('strong', { class: 'num', text: value }), ...notes].filter(Boolean))]);
+  const twins = repeatedDebts(s);
+  /** O total pode contar a mesma dívida duas vezes: dito junto dele, com a comparação a um toque. */
+  const doubled = (currency) => {
+    const rows = twins.filter((row) => row.currency === currency), text = plural(rows.length, 'operação parece repetida', 'operações parecem repetidas');
+    return !rows.length ? null : ctx.can('edit_profile') ? el('a', { class: 'link-button', 'data-testid': 'twin-repeated', href: ctx.href(operationActionHref('comparar-operacao', rows[0].facility_id)), text: `${text}: comparar` }) : mutedText(text, 'span');
+  };
   const currencies = s.by_currency.map((c) => {
     const dims = DIMENSIONS.filter((d) => c.dimensions[d.id]?.length);
     const later = c.operations_not_started ?? 0, blind = c.operations_without_balance - later;
@@ -107,7 +114,7 @@ export function structurePanel(ctx, data, entity = null) {
       el('div', { class: 'position-row' }, [
         el('div', { class: 'position-head' }, [el('h2', { text: c.currency }), mutedText(plural(c.operations, 'operação ativa', 'operações ativas'), 'span')]),
         el('dl', { class: 'position-cells' }, [
-          cell('Saldo registrado', amount(c.outstanding, c.currency, 'Sem saldo conhecido'), blind ? choice(`${c.currency}|missing`, el('button', { type: 'button', class: 'link-button', text: `${plural(blind, 'operação', 'operações')} sem saldo, fora das participações` }), { currency: c.currency, missing: true, label: `sem saldo (${c.currency})` }) : null, later ? mutedText(`${plural(later, 'operação ainda não começou', 'operações ainda não começaram')}`, 'span') : null),
+          cell('Saldo registrado', amount(c.outstanding, c.currency, 'Sem saldo conhecido'), doubled(c.currency), blind ? choice(`${c.currency}|missing`, el('button', { type: 'button', class: 'link-button', text: `${plural(blind, 'operação', 'operações')} sem saldo, fora das participações` }), { currency: c.currency, missing: true, label: `sem saldo (${c.currency})` }) : null, later ? mutedText(`${plural(later, 'operação ainda não começou', 'operações ainda não começaram')}`, 'span') : null),
           cell('Saldo com contrato vinculado', share(c.contract_share_bps)),
           cell('Saldo mais antigo', c.oldest_balance_on ? formatDate(c.oldest_balance_on) : '—')
         ])

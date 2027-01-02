@@ -3,10 +3,13 @@
 import { el, formatDate, moneyIn, plural, textSpan } from '../../core.js';
 import { button, field, linkButton, mutedText } from '../../ui.js';
 import { moneyInput } from '../../../../lib/finance/money-input.mjs';
-import { portfolioHref } from '../../../../lib/finance/intent-actions.mjs';
+import { operationActionHref, portfolioHref } from '../../../../lib/finance/intent-actions.mjs';
+import { repeatedBrief } from '../../../../lib/finance/repeated-debt-copy.mjs';
 import { balanceDatesText, debtForIndex, missingGroups, outsideTexts, refusedText, registryOf } from '../../../../lib/finance/registered-debt.mjs';
 
 const MISSING_SHOWN = 5;
+const doubled = (registry) => registry.operations.filter((row) => row.repeats && Number(row.amount));
+const twice = (registry) => { const rows = doubled(registry); return rows.length ? `, com ${plural(rows.length, 'operação que parece repetida', 'operações que parecem repetidas')} (${rows.map((row) => moneyIn(row.amount, row.currency)).join(' e ')})` : ''; };
 const typed = (control, decimals) => { const value = moneyInput(control.value); return Number.isFinite(value) && value >= 0 && value < 1e13 ? value.toFixed(decimals) : null; };
 
 /**
@@ -46,6 +49,9 @@ export function registeredDebt(ctx, { entity, on, limit, onUse, clause = true })
         el('ul', { class: 'impact-list', role: 'list' }, [...groups.slice(0, MISSING_SHOWN).map(({ text, rows }) => el('li', {}, el('span', {}, [...names(rows), `. ${text}`]))), ...(rest > 0 ? [el('li', { text: `Mais ${rest}.` })] : [])]));
       if (ctx.can('edit_profile')) nodes.push(linkButton(`Registrar saldos de ${formatDate(on)}`, ctx.href(`${portfolioHref(entity, 'atualizar-saldos')}&em=${on}`), { size: 'sm' }));
     } else if (!registry.movements_read) nodes.push(mutedText('Não foi possível conferir se houve pagamento depois dos saldos. Tente de novo antes de usar a soma.'));
+    // Não impede o uso: só a pessoa sabe se são dívidas diferentes. A dúvida vem antes do botão e segue na origem do valor.
+    for (const row of doubled(registry)) nodes.push(el('p', { 'data-testid': 'registered-debt-repeated' }, [textSpan(`${repeatedBrief({ ...row, outstanding: row.amount, first: row.repeats }, 'nesta soma')} `),
+      ctx.can('edit_profile') ? el('a', { href: ctx.href(operationActionHref('comparar-operacao', row.facility_id)), text: 'Comparar registros', 'aria-label': `Comparar registros: ${row.operation}` }) : link(row)]));
     if (part === 'part') nodes.push(el('p', { text: `A cláusula fala de “${said}”, e esta soma é de toda a dívida registrada. Informe no campo só a parte que a cláusula conta.` }));
     else if (complete) nodes.push(...use(registry));
     if (some) nodes.push(mutedText(`Só as operações${some}, como diz a cláusula.`));
@@ -67,7 +73,7 @@ export function registeredDebt(ctx, { entity, on, limit, onUse, clause = true })
       error.hidden = found.ok;
       if (!found.ok) { error.textContent = refusedText(found.reason); (found.reason === 'rate_missing' ? rate : cash)?.focus(); return; }
       const quote = rate ? `, com o dólar a R$ ${rate.value.trim()}` : '';
-      const provenance = `${moneyIn(found.gross, 'BRL')} de saldos registrados na carteira em ${plural(registry.operations.length, 'operação', 'operações')}${some} até ${formatDate(on)}${quote}${found.cash === null ? '' : `, menos ${moneyIn(found.cash, 'BRL')} de caixa informado`}`;
+      const provenance = `${moneyIn(found.gross, 'BRL')} de saldos registrados na carteira em ${plural(registry.operations.length, 'operação', 'operações')}${some} até ${formatDate(on)}${twice(registry)}${quote}${found.cash === null ? '' : `, menos ${moneyIn(found.cash, 'BRL')} de caixa informado`}`;
       // Valor levado: a referência encolhe para uma linha, e o resultado da conta fica à vista.
       const open = [...box.childNodes];
       box.replaceChildren(el('p', { role: 'status', text: `Valor levado ao campo: ${provenance}.` }), button('Rever os saldos', { size: 'sm', variant: 'ghost', onClick: () => box.replaceChildren(...open) }));
