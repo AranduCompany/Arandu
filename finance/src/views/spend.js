@@ -27,6 +27,10 @@ const at = (month) => new Date(`${month}-01T12:00:00Z`);
 const monthShort = (month) => at(month).toLocaleDateString('pt-BR', { month: 'short', year: '2-digit', timeZone: 'UTC' }).replace('.', '').replace(' de ', '/');
 const monthName = (month) => at(month).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const signed = (value, currency) => `${String(value).startsWith('-') ? '−' : '+'}${moneyIn(String(value).replace('-', ''), currency)}`;
+// Com número diferente de meses lançados, o percentual pareceria queda ou alta: no lugar dele vai a contagem.
+const amountOf = (row, currency) => `${signed(row.delta, currency)}${row.months_note ? '' : percentText(row.delta_pct)}`;
+const change = (row, currency) => `${amountOf(row, currency)}${row.months_note ? `, com ${row.months_note}` : ''}`;
+const changeNodes = (row, currency) => [el('span', { class: 'hist-delta', text: amountOf(row, currency) }), ...(row.months_note ? [el('p', { class: 'muted small', text: `${row.months_note.replace(/^./, (c) => c.toUpperCase())}.` })] : [])];
 const percentText = (value) => (value === null ? '' : ` (${String(value).startsWith('-') ? '−' : '+'}${String(value).replace('-', '').replace('.', ',')}%)`);
 const value = (amount, currency) => (amount === null ? 'Não informado' : moneyIn(amount, currency));
 
@@ -74,8 +78,8 @@ export async function spend(ctx) {
         view.unverified_entries && ctx.can('create_rfq') ? el('a', { class: 'small', href: reviewHref(), text: `${view.unverified_entries} sem conferência` }) : null].filter(Boolean)),
       el('dl', { class: 'position-cells' }, [
         cellOf('Custo pago informado', value(view.cost_total, view.currency), [soft(view.cost_complete ? 'Todos os componentes foram informados.' : missing.length ? `${LIST.format(missing).replace(/^./, (c) => c.toUpperCase())}: sem lançamento, o que não é zero.` : 'Há lançamentos sem algum componente.')]),
-        cellOf('Contra o período anterior', first ? `${signed(first.delta, view.currency)}${percentText(first.delta_pct)}` : 'Não comparável',
-          [soft(first ? `${first.label}.${comparable.length > 1 ? ` Mais ${plural(comparable.length - 1, 'componente comparável', 'componentes comparáveis')} abaixo.` : ''}` : partial ? `Nem toda operação informa ${SHORT[partial.row.key]}. ${partial.own.operation}: ${signed(partial.own.delta, view.currency)}${percentText(partial.own.delta_pct)}.` : 'Falta lançamento do mesmo componente nas duas janelas.')]),
+        cellOf('Contra o período anterior', first ? amountOf(first, view.currency) : 'Não comparável',
+          [soft(first ? `${first.label}${first.months_note ? `, com ${first.months_note}` : ''}.${comparable.length > 1 ? ` Mais ${plural(comparable.length - 1, 'componente comparável', 'componentes comparáveis')} abaixo.` : ''}` : partial ? `Nem toda operação informa ${SHORT[partial.row.key]}. ${partial.own.operation}: ${change(partial.own, view.currency)}.` : 'Falta lançamento do mesmo componente nas duas janelas.')]),
         cellOf('Principal pago', value(view.principal_paid, view.currency), [soft('Reduz o saldo. Não é custo.')])
       ])
     ]);
@@ -95,6 +99,9 @@ export async function spend(ctx) {
       ] });
     });
   }
+  // O mês do corte ainda recebe lançamentos: dito só quando é por isso que as duas janelas não têm o mesmo número de meses.
+  const openMonthText = (rows) => (data.open_month && rows.some((row) => row.months_note || row.by_operation.some((x) => x.months_note))
+    ? ` ${monthName(data.open_month).replace(/^./, (c) => c.toUpperCase())} entra só até ${formatDate(data.window.to)}.` : '');
   function comparison(view) {
     const rows = view.components.filter((row) => row.current !== null || row.previous !== null);
     if (!rows.length) return null;
@@ -102,14 +109,14 @@ export async function spend(ctx) {
       el('h3', { text: `Últimos ${data.months} meses contra os ${data.months} anteriores` }),
       el('ul', { class: 'hist-rows', role: 'list' }, rows.map((row) => {
         const head = [el('strong', { text: row.label }), el('span', { class: 'hist-values' }, [soft(`${value(row.previous, view.currency)} →`), el('b', { text: value(row.current, view.currency) })]),
-          row.comparable ? el('span', { class: 'hist-delta', text: `${signed(row.delta, view.currency)}${percentText(row.delta_pct)}` }) : tag('Não comparável')];
+          ...(row.comparable ? changeNodes(row, view.currency) : [tag('Não comparável')])];
         const operations = row.by_operation.filter((x) => Number(x.delta) !== 0);
         if (!row.comparable) head.push(el('p', { class: 'muted small', text: `${row.reason.charAt(0).toUpperCase()}${row.reason.slice(1).replace(/\.$/, '')}.${operations.length ? ' Abra para ver as operações comparáveis.' : ''}` }));
         if (!operations.length) return el('li', { class: 'hist-row' }, head);
         return el('li', {}, el('details', { class: 'hist-open' }, [el('summary', { class: 'hist-row' }, head),
-          el('ul', { class: 'hist-parts', role: 'list', 'aria-label': `${row.label}: variação por operação` }, operations.map((x) => el('li', {}, [operationLink(x), soft(whose(x)), el('span', { class: 'hist-delta', text: `${signed(x.delta, view.currency)}${percentText(x.delta_pct)}` })])))]));
+          el('ul', { class: 'hist-parts', role: 'list', 'aria-label': `${row.label}: variação por operação` }, operations.map((x) => el('li', {}, [operationLink(x), soft([whose(x), x.months_note].filter(Boolean).join(' · ')), el('span', { class: 'hist-delta', text: amountOf(x, view.currency) })])))]));
       })),
-      mutedText('A variação é aritmética. Ela não diz a causa.')
+      mutedText(`A variação é aritmética. Ela não diz a causa.${openMonthText(rows)}`)
     ]);
   }
 

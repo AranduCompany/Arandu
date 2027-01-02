@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import { handleFinance } from '../../../lib/api/domains/finance.mjs';
 import { readableText } from '../../../lib/finance/economic-report.mjs';
 import { buildExecutiveReport } from '../../../lib/finance/executive-report.mjs';
+import { buildPaymentHistory } from '../../../lib/finance/payment-history.mjs';
 import { CALENDAR_SOURCES } from '../../../lib/finance/financial-calendar.mjs';
 import { applyChoices, choicesFrom, modelOf, orderedSections, REPORT_MODELS, REPORT_SECTIONS, reportCsv, reportMarkdown, reportView } from '../../../lib/finance/executive-report-copy.mjs';
 import * as h from '../../support/economic-agent-harness.mjs';
@@ -169,6 +170,14 @@ test('custos de uma empresa: o que foi pago ou cobrado no nível do grupo é dit
   assert.match(units({ status: 'available', payments: [{ currency: 'BRL', entries: 1, cost_total: '700.00', principal_paid: null }], fees: null }),
     /Nas unidades desta empresa há 1 lançamento de pagamento \(R\$ 700,00 de custo informado\) no período\. Nada disso entra nesta leitura\. As tarifas das unidades não puderam ser lidas agora\./);
   assert.match(units({ status: 'unavailable' }), /pagamentos ou tarifas nas unidades desta empresa/);
+});
+
+test('custos: com um mês a menos lançado, a tabela diz a contagem junto da diferença', () => {
+  const pay = (month) => ({ id: month, facility_id: 'f1', entry_kind: 'payment', competence: `${month}-01`, paid_on: `${month}-15`, currency: 'BRL', verification_status: 'verified', principal_amount: null, interest_amount: '100.00', monetary_correction_amount: null, fees_amount: null, charges_amount: null });
+  const table = (asOf, months) => section(buildExecutiveReport({ ...empty, history: buildPaymentHistory({ asOf, months: 3, facilities: [{ id: 'f1', name: 'Equipamentos', provider_id: 'p1', currency: 'BRL', indexer: 'pre' }], payments: months.map(pay) }) }), 'custos').tables[0];
+  const before = ['2026-08', '2026-09', '2026-10', '2026-11', '2026-12'];
+  assert.match(table('2027-01-02', before).note, /Juros pagos: 2 meses lançados contra 3\. A diferença inclui essa contagem\.$/);
+  assert.doesNotMatch(table('2027-01-31', [...before, '2027-01']).note, /contra 3/);
 });
 
 test('API: o relatório da empresa traz a tarifa do grupo na seção de custos', async () => {
