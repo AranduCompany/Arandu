@@ -227,20 +227,28 @@ test('operação em vigor ausente ou não lida é dita, sem esconder a comparaç
   await expect(page.locator('.comparison-slot').getByText('Banco Novo').first()).toBeVisible();
 });
 
+// Depois de contratar. Cada etapa do fechamento é um teste: a página é aberta de novo a cada estado dos registros.
+const RESULT = uid(20), NEW_OP = uid(21);
+const result = { id: RESULT, provider_id: NEW_BANK, provider_name: 'Banco Novo', product: 'credit', title: 'CCB Banco Novo', status: 'active', legal_entity_id: ENTITY, decision_id: uid(30), starts_on: '2026-12-22', ends_on: '2029-12-22', current_version: 1 };
+const closing = { decisions: [{ id: uid(30), rfq_id: RFQ, proposal_id: OFFER_B, decided_by: 'u1', decided_at: '2026-12-21T12:00:00Z', rationale: 'Prazo maior', criteria: {}, snapshot: {}, contract: result }], rfqs: [{ ...linked, status: 'contracted' }], contracts: [{ ...contract, status: 'renewing' }, result] };
+const nova = { ...facility, id: NEW_OP, name: 'CCB Banco Novo', contract_id: RESULT, principal_amount: 7000000, starts_on: '2026-12-22' };
+const funded = { balances: [{ facility_id: NEW_OP, as_of: '2026-12-23', outstanding_amount: 6000000 }] };
+function closingPage(page) {
+  return {
+    close: page.getByRole('region', { name: 'Fechar o refinanciamento' }), next: page.getByRole('region', { name: 'Próximo passo' }),
+    state: async (options, before) => { await page.unrouteAll(); await setup(page, { ...closing, ...options }); await before?.(); await page.goto(`/finance/rfq.html?id=${RFQ}`); }
+  };
+}
+
 test('contratado: o cartão diz o que falta para fechar, registra a operação nova a partir do contrato e encerra a anterior', async ({ page }, info) => {
-  const RESULT = uid(20), NEW_OP = uid(21);
-  const result = { id: RESULT, provider_id: NEW_BANK, provider_name: 'Banco Novo', product: 'credit', title: 'CCB Banco Novo', status: 'active', legal_entity_id: ENTITY, decision_id: uid(30), starts_on: '2026-12-22', ends_on: '2029-12-22', current_version: 1 };
-  const done = { ...linked, status: 'contracted' };
-  const base = { decisions: [{ id: uid(30), rfq_id: RFQ, proposal_id: OFFER_B, decided_by: 'u1', decided_at: '2026-12-21T12:00:00Z', rationale: 'Prazo maior', criteria: {}, snapshot: {}, contract: result }], rfqs: [done], contracts: [{ ...contract, status: 'renewing' }, result] };
-  const calls = await setup(page, base);
+  const { close, next } = closingPage(page);
+  const calls = await setup(page, closing);
   await page.route('**/api/finance/contract-operations?**', (route) => route.fulfill({ json: { ok: true, operations: [], candidates: [], draft: { name: 'CCB Banco Novo', contract_id: RESULT, provider_id: NEW_BANK, legal_entity_id: ENTITY, currency: 'BRL', principal_amount: 6000000, indexer: 'pre', rate_pct_year: 16.0755, source: 'contract' },
     accepted: { status: 'available', version: 2, terms: [], draft_fields: ['principal_amount', 'indexer', 'rate_pct_year'], monthly_rate_pct: 1.25 } } }));
   await page.goto(`/finance/rfq.html?id=${RFQ}`);
-  const close = page.getByRole('region', { name: 'Fechar o refinanciamento' });
   await expect(close).toContainText('O contrato novo ainda não virou operação da carteira.');
   await expect(close).toContainText('Operação anterior ainda ativa: Capital de giro 2024');
   // Contratado não é fechado: o próximo passo é o que falta na carteira.
-  const next = page.getByRole('region', { name: 'Próximo passo' });
   await expect(next).toContainText('Registre a operação nova na carteira');
   await noOverflow(page);
   if (process.env.SHOTS) await close.screenshot({ path: `${process.env.SHOTS}/refi-fechar-${info.project.name}.png` });
@@ -251,13 +259,54 @@ test('contratado: o cartão diz o que falta para fechar, registra a operação n
   await expect(form).toContainText('Da proposta aceita, versão 2: principal, indexador e taxa. A taxa ao ano equivale a 1,25% ao mês, com juros compostos. Confira no contrato assinado.');
   await expect(form.getByLabel('Contrato', { exact: true })).toHaveValue(RESULT);
   await form.getByRole('button', { name: 'Fechar' }).click();
-  await close.getByRole('button', { name: 'Encerrar Capital de giro 2024' }).click();
+  await close.getByRole('button', { name: 'Encerrar operação: Capital de giro 2024' }).click();
   await expect(page.getByRole('dialog', { name: 'Encerrar Capital de giro 2024' })).toBeVisible();
   expect(calls.filter((call) => call.method === 'POST' && ['facilities', 'facility-balances'].includes(call.path))).toHaveLength(0);
+});
 
-  const nova = { ...facility, id: NEW_OP, name: 'CCB Banco Novo', contract_id: RESULT, principal_amount: 7000000, starts_on: '2026-12-22' };
-  const state = async (options) => { await page.unrouteAll(); await setup(page, { ...base, ...options }); await page.reload(); };
-  const funded = { balances: [{ facility_id: NEW_OP, as_of: '2026-12-23', outstanding_amount: 6000000 }] };
+test('contratado: os termos do contrato novo são pedidos até bastarem para o cenário do índice', async ({ page }, info) => {
+  const { close, next, state } = closingPage(page);
+  // Contrato novo sem termos: a dívida indexada não teria taxa contratual, e o formulário abre aqui mesmo.
+  const bareTerms = { ...result, current_version: 0 };
+  await state({ facilities: [facility, { ...nova, starts_on: '2027-01-14' }], decisions: [{ ...closing.decisions[0], contract: bareTerms }], contracts: [{ ...contract, status: 'renewing' }, bareTerms] });
+  await page.route('**/api/finance/contract-detail?**', (route) => route.fulfill({ json: { ok: true, contract: { ...bareTerms, currency: 'BRL' }, effective: null, versions: [], amendments: [], milestones: [], children: [], documents: [], events: [], renewal_milestones: [] } }));
+  await expect(next).toContainText('Registre os termos do contrato novo');
+  await expect(next).toContainText('As condições da proposta aceita já vêm sugeridas');
+  await close.getByRole('button', { name: 'Registrar termos' }).click();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Gravar versão 1' })).toBeVisible();
+  // Termos gravados que não bastam para a conta do índice: o passo segue aberto, diz o que falta e abre a correção já preenchida.
+  const accepted = { indexer: 'cdi', di_percentage: 112.5, spread_pct_year: 0, di_convention: 'di_252_effective_multiplicative', di_calendar: 'nenhum', amortization: 'price' };
+  const detail = (terms) => page.route('**/api/finance/contract-detail?**', (route) => route.fulfill({ json: { ok: true, contract: { ...result, currency: 'BRL' }, effective: { version: 1, effective_from: '2026-12-22', recorded_at: '2026-12-22T12:00:00Z', source: 'manual', terms }, versions: [], amendments: [], milestones: [], children: [], documents: [], events: [], renewal_milestones: [] } }));
+  await state({ ...funded, facilities: [facility, { ...nova, indexer: 'cdi' }] }, () => detail(accepted));
+  await expect(close).toContainText('Nos termos do contrato novo falta, para os cenários de CDI: periodicidade do pagamento.');
+  await expect(close).not.toContainText('Termos do contrato novo registrados.');
+  if (process.env.SHOTS) await close.screenshot({ path: `${process.env.SHOTS}/refi-termos-${info.project.name}.png` });
+  await close.getByRole('button', { name: 'Completar termos' }).click();
+  const terms = page.getByRole('dialog'), needs = terms.getByRole('group', { name: 'O que falta para os cenários' });
+  await expect(terms.getByRole('button', { name: 'Gravar nova versão' })).toBeVisible();
+  await expect(terms.getByRole('textbox', { name: /^Cronograma de pagamento/ })).toBeFocused();
+  await expect(terms.getByLabel(/^Percentual do DI/)).toHaveValue(/112[.,]5/);
+  await terms.getByLabel(/^Percentual do DI/).focus();
+  await expect(needs).toContainText('Falta para a dívida entrar nos cenários de CDI:');
+  await expect(needs.getByRole('button')).toHaveCount(1);
+  await needs.getByRole('button', { name: 'Cronograma de pagamento (resumo): ir para o campo' }).click();
+  await expect(terms.getByRole('textbox', { name: /^Cronograma de pagamento/ })).toBeFocused();
+  await terms.getByRole('textbox', { name: /^Cronograma de pagamento/ }).fill('Trimestral');
+  await expect(needs).toContainText('O registro vale, mas os cenários de CDI ainda não leem o que está em "Cronograma de pagamento (resumo)".');
+  await terms.getByRole('textbox', { name: /^Cronograma de pagamento/ }).fill('');
+  await terms.getByRole('button', { name: 'Declarar pagamento mensal, sem carência, no fim do período' }).click();
+  await expect(needs).toHaveText('Estes termos bastam para os cenários de CDI.');
+  // Botão longo quebra a linha: no celular ele alargava o painel inteiro.
+  expect(await terms.locator('.drawer-body').evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+  await noOverflow(page);
+  // Com o cronograma declarado, o passo se fecha.
+  await state({ ...funded, facilities: [facility, { ...nova, indexer: 'cdi' }] }, () => detail({ ...accepted, payment_schedule: 'Mensal; sem carência; pagamento: fim do período' }));
+  await expect(close).toContainText('Termos do contrato novo registrados.');
+  await expect(close.getByRole('button', { name: 'Completar termos' })).toHaveCount(0);
+});
+
+test('contratado: o saldo da operação nova é pedido quando o dinheiro entra, e conferido com o principal', async ({ page }) => {
+  const { close, next, state } = closingPage(page);
   // Registrada antes de o dinheiro entrar: não há saldo a registrar ainda, e a dívida não está em dobro.
   await state({ facilities: [facility, { ...nova, starts_on: '2027-01-14' }] });
   await expect(next).toContainText('O contrato novo começa em 14 de jan de 2027');
@@ -278,23 +327,29 @@ test('contratado: o cartão diz o que falta para fechar, registra a operação n
   await balance.getByLabel(/^Saldo devedor/).fill('7.000.000,00');
   await balance.getByLabel(/^Saldo devedor/).blur();
   await expect(balance.getByTestId('balance-notes')).toBeHidden();
+});
 
+test('contratado: a dívida aparece em dobro até a anterior ser encerrada, e depois falta o contrato antigo', async ({ page }) => {
+  const { close, next, state } = closingPage(page);
   // Com a nova com saldo e a anterior ativa, a dívida está em dobro e a tela diz; encerrada, não resta passo.
   await state({ ...funded, facilities: [facility, nova], schedules: [{ facility_id: NEW_OP, status: 'incomplete', reasons: ['future_schedule_missing'] }] });
   await expect(close).toContainText('a dívida aparece duas vezes até a anterior ser encerrada');
   await expect(next).toContainText('Encerre a operação anterior');
   await expect(close.getByRole('button', { name: 'Registrar cronograma: CCB Banco Novo' })).toBeVisible();
   await state({ ...funded, facilities: [{ ...facility, status: 'matured' }, nova] });
-  await expect(close.locator('[data-done="true"]')).toHaveCount(2);
+  await expect(close.locator('[data-done="true"]')).toHaveCount(3);
   // A dívida já foi trocada; o contrato antigo segue pedindo renovação até ser encerrado.
   await expect(next).toContainText('Encerre o contrato anterior');
   await expect(close.locator('[data-done="false"]')).toContainText('Contrato anterior ainda vigente: CCB capital de giro');
   await expect(close.getByRole('button', { name: 'Encerrar contrato' })).toBeVisible();
+});
+
+test('contratado: o pagamento da quitação é pedido antes do contrato anterior, até o refinanciamento fechar', async ({ page }) => {
+  const { close, next, state } = closingPage(page);
   // Encerrada sem o pagamento da quitação nos lançamentos: é o passo que vem antes do contrato. Leitura que falha não vira falta.
   const settlement = (payments) => page.route('**/api/finance/balance-reconciliation?**', (route) => (payments === undefined ? route.fulfill({ status: 503, json: { ok: false } }) : route.fulfill({ json: { ok: true, ...reconcileBalances({ today: '2026-12-24',
     facilities: [{ ...facility, status: 'matured' }], payments, repayments: [], balances: [['2026-12-15', '6150000.00'], ['2026-12-22', '0.00']].map(([as_of, outstanding_amount]) => ({ facility_id: FACILITY, as_of, outstanding_amount, recorded_at: `${as_of}T12:00:00Z` })) }) } })));
-  await settlement([]);
-  await page.reload();
+  await state({ ...funded, facilities: [{ ...facility, status: 'matured' }, nova] }, () => settlement([]));
   await expect(next).toContainText('Registre o pagamento da quitação');
   await close.getByRole('button', { name: 'Registrar pagamento da quitação de Capital de giro 2024' }).click();
   const payment = page.getByRole('dialog', { name: 'Registrar pagamento de Capital de giro 2024' });
@@ -309,7 +364,7 @@ test('contratado: o cartão diz o que falta para fechar, registra a operação n
   await expect(close.locator('[data-done="unread"]')).toContainText('Não foi possível conferir agora se o pagamento da quitação de Capital de giro 2024 está lançado.');
   await expect(next).toContainText('Encerre o contrato anterior');
   await state({ ...funded, contracts: [{ ...contract, status: 'terminated' }, result], facilities: [{ ...facility, status: 'matured' }, nova] });
-  await expect(close.locator('[data-done="true"]')).toHaveCount(3);
+  await expect(close.locator('[data-done="true"]')).toHaveCount(4);
   await expect(close.locator('[data-done="false"]')).toHaveCount(0);
   await expect(next).toContainText('Refinanciamento fechado');
 });

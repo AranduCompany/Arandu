@@ -83,7 +83,7 @@ test('registrar contrato existente envia só termos do catálogo', async ({ page
   await form.getByLabel(/^Início/).fill('2026-01-01');
   await form.getByLabel(/^Fim/).fill('2027-12-31');
   await form.getByLabel(/^Aviso prévio/).fill('60');
-  await form.getByText('Termos estruturados').click();
+  await form.getByText('Termos do contrato (opcional').click();
   await form.getByRole('button', { name: 'Adicionar tarifa' }).click();
   await form.getByLabel('Serviço da tarifa').fill('PIX enviado');
   await form.getByLabel('Valor contratado').fill('0.5');
@@ -104,7 +104,7 @@ test('aditivo preserva datas e gera versão quando altera termos', async ({ page
   await panel.getByRole('button', { name: 'Registrar aditivo' }).click();
   await panel.getByLabel(/Vigência a partir de/).fill('2026-10-01');
   await panel.getByLabel(/Novo fim do contrato/).fill('2028-12-31');
-  await panel.getByLabel('O aditivo altera termos estruturados (gera nova versão)').check();
+  await panel.getByLabel('O aditivo altera os termos registrados (gera nova versão)').check();
   await panel.getByLabel('Spread (% a.a.)').fill('1.9');
   await panel.getByRole('button', { name: 'Registrar aditivo' }).click();
   await page.getByRole('dialog').last().getByRole('button', { name: 'Registrar', exact: true }).click();
@@ -1798,7 +1798,7 @@ test('resumo do contrato: termos não estruturados viram lacuna com ação; leit
   await expect(summary).toContainText('Não calculável');
   await expect(summary).toContainText('Paula Nogueira');
   await expect(summary.locator('[data-gap="owner"], [data-gap="document"]')).toHaveCount(0);
-  await summary.locator('[data-gap="terms"]').getByRole('button', { name: 'Estruturar termos' }).click();
+  await summary.locator('[data-gap="terms"]').getByRole('button', { name: 'Registrar termos' }).click();
   await expect(page.getByRole('button', { name: 'Gravar versão 1' })).toBeVisible();
 
   await page.unroute('**/api/finance/**');
@@ -1880,7 +1880,7 @@ test('contrato que nasceu de uma decisão: as condições aceitas preenchem a ve
   let failed = true;
   await page.route('**/api/finance/contract-operations?**', (route) => route.fulfill({ json: { ok: true, operations: [], candidates: [], draft: {}, accepted: failed ? { status: 'unavailable', version: null, terms: [], draft_fields: [] }
     : { status: 'available', version: 2, terms: [{ key: 'principal_amount', value: 4200000 }, { key: 'rate_pct_month', value: 1.25 }, { key: 'indexer', value: 'pre' }], draft_fields: [] } } }));
-  const open = async () => { await page.goto(`/finance/contracts.html?abrir=contrato#contract-${CONTRACT}`); await page.getByRole('button', { name: 'Estruturar termos' }).first().click(); };
+  const open = async () => { await page.goto(`/finance/contracts.html?abrir=contrato#contract-${CONTRACT}`); await page.getByRole('dialog').getByRole('button', { name: 'Registrar termos' }).first().click(); };
   await open();
   await expect(page.getByText('As condições da proposta aceita não puderam ser lidas agora. Preencha com o contrato assinado.')).toBeVisible();
   failed = false;

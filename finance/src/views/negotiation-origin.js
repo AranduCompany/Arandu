@@ -91,7 +91,7 @@ export function negotiationOrigin(ctx, rfq, { decision = null, contract = null, 
       ['Instituição', origin.provider_name || 'Não informada'], ['Condição', CONTRACT_CATEGORIES[origin.product] || productLabel(origin.product) || 'Não informada'],
       ['Estado do contrato', contractState(origin)?.label || 'Não informado'], ['Vigência', `${formatDate(origin.starts_on)} → ${origin.ends_on ? formatDate(origin.ends_on) : 'término não informado'}`],
       ['Aviso prévio registrado', origin.renewal_notice_days === null || origin.renewal_notice_days === undefined ? 'Não informado' : `${origin.renewal_notice_days} dias (confira no documento)`],
-      ['Termos atuais', origin.current_version ? `Versão ${origin.current_version} registrada` : 'Termos não estruturados'],
+      ['Termos atuais', origin.current_version ? `Versão ${origin.current_version} registrada` : 'Termos não registrados'],
       ['Versão de referência da renegociação', process?.origin ? (process.origin.version_recorded ? `Versão ${process.origin.contract_version} (vigente quando a renegociação começou)` : (origin.current_version ? 'Não registrada (renegociação anterior ao registro de versão)' : 'Sem versão: os termos do contrato não estão estruturados')) : continuityError ? 'Não pôde ser lida agora' : 'Não informado'],
       ['Custo registrado', origin.cost_summary || 'Não informado'], ['Condições registradas', origin.main_conditions || 'Não informado']
     ] : [];

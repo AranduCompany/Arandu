@@ -57,6 +57,13 @@ test('mostra diferenças entre documento, contrato e operação sem apontar caus
   if (process.env.SHOTS) await section.screenshot({ path: `${process.env.SHOTS}/contract-operations-${test.info().project.name}.png` });
 });
 
+test('operação que ainda não começou diz quando começa, sem pendência de termos ou saldo', async ({ page }) => {
+  const reply = { ...full, exposures: { status: 'available', rows: [{ facility_id: LINKED, classification: 'out_of_scope', begins_on: '2027-04-15', contract_version: null, missing_terms: [], conflicts: [], reasons: ['starts_after_cutoff'], balance: null }] } };
+  const { section } = await open(page, { reply });
+  await expect(section).toContainText('Ainda não começou A operação começa em 15/04/2027.');
+  await expect(section).not.toContainText(/Pendências|Nenhum saldo registrado|Falta dado/);
+});
+
 test('vincular pede confirmação, envia só o vínculo e relê', async ({ page }) => {
   const { section, posts, reads } = await open(page, { reply: (n) => (n === 1 ? empty : full) });
   await expect(section).toContainText('Sem o vínculo, os termos dele não entram no Digital Twin');

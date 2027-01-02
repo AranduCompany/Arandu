@@ -67,7 +67,7 @@ test('cartão: mostra a conta, chama aumento de aumento, e separa o que não dá
   assert.match(plain(card.items[0].details[0]), /^"Juros e tarifas em 24 meses: R\$ [\d.,]+ a menos na versão contratada\. Taxa de 1,35% para 1,20% ao mês\./);
   assert.match(card.items[1].details[0], /a mais na versão contratada/);
   assert.deepEqual(card.items[0].form.fields.map(([key]) => key), ['title', 'reason']);
-  assert.deepEqual([card.items[2].form, card.items[2].link.label], [undefined, 'Estruturar termos'], 'sem os termos registrados o banco recusaria o registro');
+  assert.deepEqual([card.items[2].form, card.items[2].link.label], [undefined, 'Registrar termos'], 'sem os termos registrados o banco recusaria o registro');
   assert.deepEqual([card.more.label, card.more.items[0].details], ['1 sem valor a registrar', ['Mudou o prazo.']]);
   assert.match(card.note, /não é economia realizada/);
   assert.doesNotMatch(plain(card).replaceAll(contract.id, ''), /undefined|null,|NaN|melhor/);

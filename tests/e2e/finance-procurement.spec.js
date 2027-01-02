@@ -1120,9 +1120,10 @@ test('governança que não carregou: a solicitação em avaliação não oferece
   // Quando a leitura volta, o fluxo normal reaparece sem recarregar a página inteira.
   failing = false;
   await page.locator('.governance-gap').first().getByRole('button', { name: 'Recarregar' }).click();
+  // O aviso só sai quando a tela relida entra: um clique entre as duas cairia na aba que está sendo trocada.
+  await expect(page.locator('.governance-gap')).toHaveCount(0);
   await page.getByRole('tab', { name: 'Decisão' }).click();
   await expect(page.locator('#decision-form')).toBeVisible();
-  await expect(page.locator('.governance-gap')).toHaveCount(0);
 });
 
 test('aprovações que não carregaram não viram fila vazia no painel nem caixa vazia na lista', async ({ page }) => {

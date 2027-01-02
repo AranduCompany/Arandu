@@ -612,6 +612,23 @@ test('Exposição ao CDI no Twin: saldo antigo não aparece como calculável nem
   await expect(page.getByTestId('twin-consolidated')).toContainText('Em 1 operação o saldo é anterior à última parcela vencida');
 });
 
+test('Exposição ao CDI no Twin: dívida contratada que ainda não começou diz a data e não pede termos nem saldo', async ({ page }) => {
+  await setup(page);
+  const [ready] = TWIN.exposures;
+  const next = { ...ready, facility_id: '00000000-0000-4000-8000-0000000000b7', name: 'Capital de giro novo', classification: 'out_of_scope', reasons: ['starts_after_cutoff'], begins_on: '2027-04-15', balance: null, contract_version: null, missing_terms: [], conflicts: [] };
+  await page.route('**/api/finance/economic-twin/di-exposures?*', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, ...TWIN, ipca: null,
+    summary: { ...TWIN.summary, counts: { ...TWIN.summary.counts, calculable_di_252: 1, candidate_incomplete: 0, out_of_scope: 1 }, di_rows: 1, consolidated_di_exposure: { status: 'complete', by_currency: { BRL: '2000000.00' }, blocking: [] } },
+    exposures: [next, ready] }) }));
+  await page.goto(`/finance/twin.html?entidade=${ENT}#cdi`);
+  await expect(page.getByTestId('twin-consolidated')).toContainText('1 operação contratada ainda não começou e entra quando o saldo for registrado.');
+  const row = page.getByTestId('twin-exposure').nth(1);
+  await expect(row).toContainText('Capital de giro novo');
+  await expect(row).toContainText('Ainda não começou');
+  await expect(row).toContainText('A operação começa em 15/04/2027. Entra na conta quando o valor for liberado e o saldo, registrado.');
+  await expect(row).not.toContainText(/Falta dado|Saldo não registrado|sem versão conhecida/);
+  await expect(row.getByRole('link', { name: /^Registrar/ })).toHaveCount(0);
+});
+
 test('Exposição ao CDI no Twin: várias operações sem contrato levam ao registro em conjunto; uma só, não', async ({ page }) => {
   await setup(page);
   let copies = 2;

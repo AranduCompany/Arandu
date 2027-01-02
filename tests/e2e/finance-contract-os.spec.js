@@ -191,6 +191,57 @@ test('contrato com a data de fim já passada não aparece como vigente, na lista
   await expect(page.locator('.contract-card').filter({ hasText: 'Linha antiga' }).locator('.contract-status')).toContainText('Vigência encerrada');
 });
 
+test('contrato sem termos pede o registro e abre no formulário; o que ainda não começou não é dito vigente', async ({ page }, info) => {
+  const FRESH = contract(1, { title: 'Giro novo', starts_on: day(7), current_version: 0 });
+  await setup(page, { contracts: [FRESH, contract(2, { title: 'Adquirência nova', product: 'acquiring', current_version: 0 })], detailExtra: { contract: FRESH } });
+  await page.goto('/finance/contracts.html');
+  const fresh = card(page, FRESH), step = fresh.locator('.next-action-box');
+  await expect(fresh.locator('.contract-status')).toContainText('Ainda não começou');
+  await expect(fresh.locator('.contract-status')).toContainText('começa em 7 dias');
+  await expect(fresh.locator('.contract-status')).not.toContainText('Vigente');
+  await expect(step).toContainText('Registre os termos do contrato: taxa, índice, prazos e tarifas. Sem eles, dívida em CDI ou IPCA fica fora dos cenários de juros.');
+  await expect(step).not.toContainText('Nada a fazer agora');
+  await expect(fresh.getByText('Termos não registrados')).toHaveCount(0); // a próxima ação já diz
+  await expect(card(page, contract(2)).locator('.next-action-box')).toContainText('Sem eles, não há como comparar a tarifa contratada com a cobrada.');
+  await expect(card(page, contract(2)).locator('.contract-status')).toContainText('Vigente');
+  if (process.env.SHOTS) await fresh.screenshot({ path: `${process.env.SHOTS}/contrato-novo-${info.project.name}.png` });
+  await step.getByRole('button', { name: 'Registrar termos: Giro novo' }).click();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Gravar versão 1' })).toBeVisible();
+  // O mesmo formulário pelo endereço, de onde a solicitação e Valor e savings mandam a pessoa.
+  await page.goto(`/finance/contracts.html?abrir=termos#contract-${FRESH.id}`);
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Gravar versão 1' })).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Fechar' }).click();
+  await expect(page).not.toHaveURL(/abrir=/);
+});
+test('termos gravados antes do início aparecem com a data em que passam a valer, e corrigir parte deles', async ({ page }) => {
+  const starts = day(7), FRESH = contract(1, { title: 'Giro novo', starts_on: starts, current_version: 1 });
+  const scheduled = { version: 1, effective_from: starts, source: 'manual', recorded_at: new Date().toISOString(), terms: { indexer: 'cdi', di_percentage: 112.5, principal_amount: 225000 } };
+  await setup(page, { contracts: [FRESH], detailExtra: { contract: FRESH, effective: null, scheduled, versions: [{ ...scheduled, changes: [] }] } });
+  await page.goto(`/finance/contracts.html?abrir=contrato#contract-${FRESH.id}`);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: /^Termos registrados \(v1\), valem a partir de / })).toBeVisible();
+  await expect(dialog.locator('.contract-summary')).toContainText(/Versão 1, a partir de/);
+  await expect(dialog.locator('.contract-summary')).not.toContainText('Não registrados');
+  await dialog.getByRole('button', { name: 'Corrigir termos (nova versão)' }).click();
+  // Em branco, a correção apagaria o que já estava gravado.
+  await expect(dialog.getByLabel(/^Percentual do DI/)).toHaveValue(/112[.,]5/);
+  await expect(dialog.getByLabel(/^Valor principal contratado/)).toHaveValue(/225/);
+});
+test('na lista, a falta de termos é o próximo passo só de quem a tem; se vale para todos, é dita uma vez', async ({ page }) => {
+  await setup(page, { contracts: [...many(4), contract(2000, { title: 'Linha nova', ends_on: day(700), current_version: 0 })] });
+  await page.goto('/finance/contracts.html');
+  const row = (name) => page.locator('.contract-list > .contract-row').filter({ hasText: name });
+  await expect(row('Linha nova')).toContainText('Registrar os termos');
+  await expect(row('Linha nova')).not.toContainText('Termos não registrados');
+  await expect(row('Linha nova').getByRole('button', { name: 'Registrar termos: Linha nova' })).toBeVisible();
+  await expect(row('Carteira 000')).toContainText('Decisão abre em');
+  await page.unrouteAll();
+  await setup(page, { contracts: many(4).map((c) => ({ ...c, current_version: 0 })) });
+  await page.reload();
+  await expect(row('Carteira 000')).toContainText('Decisão abre em');
+  await expect(page.getByRole('button', { name: /^Registrar termos/ })).toHaveCount(0);
+});
+
 test('carteira grande: no limite da visão geral lê todas as páginas e conta a carteira inteira', async ({ page }) => {
   const all = [...many(249), PAST];
   const calls = await setup(page, { contracts: all.slice(0, 200), pagedContracts: all });

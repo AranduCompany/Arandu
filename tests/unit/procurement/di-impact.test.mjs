@@ -187,6 +187,8 @@ test('tarifa fixa fica fora das parcelas e não altera o delta entre cenários',
   const withFees = run({ premises: premisesOf({ feesAmount: 500 }) });
   assert.equal(withFees.ok, true);
   assert.equal(withFees.premises.fees, '500.00');
+  const { feesAmount, ...untold } = premisesOf({});
+  assert.equal(run({ premises: untold }).premises.fees, null, 'não informada não é zero');
   assert.equal(withFees.baseline.installments, without.baseline.installments);
   assert.equal(withFees.delta.installments, without.delta.installments);
   assert.equal(run({ premises: premisesOf({ feesAmount: -1 }) }).reason, 'fees_invalid');

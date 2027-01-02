@@ -1,7 +1,7 @@
 // Operação sem dado não pode sumir da conta de um cenário (ARA-51): nome, motivo e passo, sem mudar o resultado calculado.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cdiOutside, eachOutside, fxGaps, fxOutside, ipcaOutside, withoutGenericGaps } from '../../../lib/finance/scenario-outside.mjs';
+import { cdiOutside, eachOutside, fxGaps, fxOutside, ipcaLater, ipcaOutside, withoutGenericGaps } from '../../../lib/finance/scenario-outside.mjs';
 import { FX_NO_BASELINE_GAP, FX_OPERATION_GAPS, translateFx } from '../../../lib/finance/fx-translation.mjs';
 
 const incomplete = (reasons, over) => ({ status: 'incomplete', reasons, ...over });
@@ -75,4 +75,15 @@ test('o aviso do quadro perde a frase genérica e guarda o resto', () => {
   assert.equal(withoutGenericGaps(`Limite. ${balance}; ${schedule}. Saldo em reais.`), 'Limite. Saldo em reais.');
   assert.equal(withoutGenericGaps(`Limite. ${schedule}. Saldo em reais.`), 'Limite. Saldo em reais.');
   assert.equal(withoutGenericGaps('Sem lacuna.'), 'Sem lacuna.');
+});
+
+test('contratada que ainda não começou é dita com a data e sem passo, nos três fatores', () => {
+  const text = 'Começa em 15/04/2027 e ainda não tem saldo: nem o crédito nem as parcelas entram na conta.';
+  const [cdi] = cdiOutside({ incomplete: [], excluded: [{ facility_id: 'a', contract_id: 'k', reason: 'starts_after_cutoff', begins_on: '2027-04-15', classification: 'out_of_scope' }] }, () => 'Capital de giro');
+  assert.deepEqual([cdi.text, cdi.steps], [text, []]);
+  const ipca = ipcaLater([{ facility_id: 'b', name: 'Ponte', indexer: 'ipca', begins_on: '2027-04-15' }, { facility_id: 'c', name: 'Prefixada', indexer: 'pre', begins_on: '2027-04-15' }, { facility_id: 'd', name: 'Em curso', indexer: 'ipca' }]);
+  assert.deepEqual(ipca.map((row) => [row.operation, row.text, row.steps]), [['Ponte', text, []]]);
+  const read = translateFx({ asOf: '2027-04-07', baseline: null, allowMissingBaseline: true, scenarios: [{ label: 'Alta', rate: '6.20' }], exposures: [usd('nova', incomplete(['balance_missing_or_invalid'], { outstanding: null }))] });
+  const [fx] = fxOutside(read, [{ id: 'nova', starts_on: '2027-04-15', maturity_on: '2029-04-15' }]);
+  assert.deepEqual([fx.text, fx.steps], [text, []]);
 });

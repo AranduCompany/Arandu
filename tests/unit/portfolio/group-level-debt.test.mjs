@@ -29,3 +29,9 @@ test('pagamentos do grupo: por moeda, sem componente não vira zero, e fonte que
   assert.match(groupLevelPaymentsText(groupLevelPayments({ currencies: [], fees: null })), /^Não foi possível verificar/);
   assert.match(groupLevelPaymentsText(groupLevelPayments({ currencies: [row('BRL')], fees: null })), /As tarifas do grupo não puderam ser lidas agora\.$/);
 });
+
+test('operação contratada que ainda não começou não é saldo faltando', () => {
+  const next = op('BRL', null, { begins_on: '2027-04-15' });
+  assert.equal(groupLevelText(groupLevelDebt([next])), '1 operação no nível do grupo, sem uma empresa específica, fica fora desta leitura: ainda não começou.');
+  assert.match(groupLevelText(groupLevelDebt([op('BRL', '10.00'), op('BRL', null), next])), /: R\$ 10,00 de saldo; 1 sem saldo registrado; 1 ainda não começou\.$/);
+});

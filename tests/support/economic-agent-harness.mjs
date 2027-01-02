@@ -147,7 +147,11 @@ export function installFetch() {
     else if (entry.url.includes('fin_facilities?select=')) body = state.facilities;
     else if (entry.url.includes('fin_providers?select=')) body = state.providers;
     else if (entry.url.includes('fin_contract_versions?select=terms') || entry.url.includes('fin_contract_versions?select=version')) body = state.versions.filter((v) => entry.url.includes(`contract_id=eq.${v.contract_id}`));
-    else if (entry.url.includes('fin_contract_versions?select=')) body = state.versions;
+    else if (entry.url.includes('fin_contract_versions?select=')) {
+      // A fonte real separa o que já vale do que só passa a valer depois.
+      const [, edge, day] = /^(lte|gt)\.(.+)$/.exec(params.get('effective_from') ?? '') ?? [];
+      body = !edge ? state.versions : state.versions.filter((v) => (edge === 'gt' ? v.effective_from > day : v.effective_from <= day));
+    }
     else if (entry.url.includes('fin_facility_balances?select=')) body = until(state.balances, 'as_of', 'recorded_at');
     else if (entry.url.includes('fin_fee_observations?select=')) {
       // Tarifa sem o campo no cenário de teste é da empresa consultada; `null` é a lançada no nível do grupo.

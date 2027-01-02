@@ -65,6 +65,18 @@ test('falha de pagamentos não esconde a exposição nem vira lista vazia', asyn
   assert.equal(out.exposures.status, 'available');
 });
 
+test('contrato que ainda não começou é comparado com os termos que vão valer; o que já começou não usa aditivo futuro', async () => {
+  const next = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+  const versions = [{ contract_id: CONTRACT, organization_id: ORG, version: 1, effective_from: next, recorded_at: '2020-01-01T00:00:00Z', terms }];
+  const serve = (starts_on) => (table, url) => (table === 'fin_contracts' ? base(table, url).map((row) => ({ ...row, starts_on }))
+    : table === 'fin_contract_versions' ? (url.includes('effective_from=lte.') ? [] : versions) : base(table, url));
+  const ahead = await call(serve(next));
+  assert.equal(ahead.contract.version, 1);
+  assert.equal(ahead.operations[0].comparison.find((row) => row.key === 'spread').state, 'same');
+  const running = await call(serve('2026-01-01'));
+  assert.equal(running.contract.version, null);
+});
+
 test('sem operação ligada, exposição e divergência não se aplicam', async () => {
   const out = await call((table, url) => (table === 'fin_facilities' && !url.includes('is.null') ? [] : base(table, url)));
   assert.deepEqual([out.operations.length, out.exposures.status, out.divergences.status], [0, 'not_applicable', 'not_applicable']);
@@ -100,4 +112,12 @@ test('decisão sem a proposta guardada, ou não lida, é dita; o rascunho fica s
   const failed = await call((table, url) => (table === 'fin_decisions' ? new Error() : decided()(table, url)));
   assert.deepEqual([failed.accepted.status, 'principal_amount' in failed.draft], ['unavailable', false]);
   assert.equal((await call()).accepted.status, 'not_applicable', 'contrato fora de uma concorrência não lê decisão');
+});
+
+test('operação que ainda não começou chega com a data de início, sem termo nem saldo faltando', async () => {
+  const next = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+  const out = await call((table, url) => (table === 'fin_facilities' && !url.includes('contract_id=is.null') ? [facility({ starts_on: next })]
+    : table === 'fin_facility_balances' ? [] : table === 'fin_contracts' ? base(table, url).map((row) => ({ ...row, starts_on: next })) : base(table, url)));
+  const [row] = out.exposures.rows;
+  assert.deepEqual([row.classification, row.begins_on, row.missing_terms], ['out_of_scope', next, []]);
 });

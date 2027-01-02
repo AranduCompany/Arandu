@@ -2,8 +2,8 @@
 // Extraído de views/contract-center.js (v7.0).
 
 import { el, formatDate, plural, money, moneyIn, percent, enumLabel } from '../../core.js';
-import { button, field, catalogControl, moneyControl } from '../../ui.js';
-import { FEE_UNITS, MONTHLY_SCHEDULE, contractTermFields } from '../../../../lib/finance/contract-terms.mjs';
+import { button, field, catalogControl, moneyControl, mutedText } from '../../ui.js';
+import { FEE_UNITS, MONTHLY_SCHEDULE, contractTermFields, indexTermGaps } from '../../../../lib/finance/contract-terms.mjs';
 import { nationalBankHolidaysBetween } from '../../../../lib/finance/brazil-bank-holidays.mjs';
 import { holidaysText, mergeHolidays } from '../../../../lib/finance/holidays-text.mjs';
 
@@ -27,7 +27,7 @@ export function termValue(spec, value, currency) {
 
 export function termsList(category, terms, currency) {
   const rows = contractTermFields(category).map((spec) => [spec, termValue(spec, terms?.[spec.key], terms?.currency || currency)]).filter(([, value]) => value !== null);
-  if (!rows.length) return el('p', { class: 'muted', text: 'Nenhum termo estruturado registrado ainda.' });
+  if (!rows.length) return el('p', { class: 'muted', text: 'Nenhum termo registrado ainda.' });
   return el('dl', { class: 'deflist deflist-2' }, rows.map(([spec, value]) => el('div', { class: 'deflist-row' }, [el('dt', { text: spec.label }), el('dd', { text: value })])));
 }
 
@@ -94,6 +94,19 @@ export function termsEditor(category, initial = {}, { period = null } = {}) {
       control.focus();
     } });
   }
+  /** O que ainda falta para a dívida em CDI ou IPCA entrar nos cenários, dito enquanto a pessoa preenche. Não impede gravar. */
+  function indexNote() {
+    const terms = Object.fromEntries([...controls].map(([key, { control }]) => [key, storedTerm(key, String(control.value || '').trim())])), gaps = indexTermGaps(terms);
+    note.hidden = !gaps;
+    if (!gaps) return;
+    const go = ({ key, label }) => button(label, { size: 'sm', attrs: { 'aria-label': `${label}: ir para o campo` }, onClick: () => { const { control } = controls.get(key); control.scrollIntoView({ block: 'center' }); control.focus({ preventScroll: true }); } });
+    note.replaceChildren(...(gaps.missing.length || gaps.unread.length ? [
+      gaps.missing.length ? mutedText(`Falta para a dívida entrar nos cenários de ${gaps.index}:`) : null, gaps.missing.length ? el('div', { class: 'row-actions' }, gaps.missing.map(go)) : null,
+      gaps.unread.length ? mutedText(`O registro vale, mas os cenários de ${gaps.index} ainda não leem o que está em ${gaps.unread.map((spec) => `"${spec.label}"`).join(' e ')}.`) : null
+    ].filter(Boolean) : [mutedText(`Estes termos bastam para os cenários de ${gaps.index}.`)]));
+  }
+  const note = el('div', { class: 'stack span-2', hidden: true, role: 'group', 'aria-label': 'O que falta para os cenários' });
+  if (category === 'credit') for (const type of ['input', 'change']) wrap.addEventListener(type, indexNote);
   const sent = (value) => (value === '' || !Number.isFinite(Number(value)) ? value : Number(value));
   const fees = el('div', { class: 'fee-rows span-2' });
   const addFee = (fee = {}) => {
@@ -108,7 +121,8 @@ export function termsEditor(category, initial = {}, { period = null } = {}) {
   };
   for (const fee of initial.fees || []) addFee(fee);
   wrap.append(el('div', { class: 'span-2' }, [el('p', { class: 'field-label', text: 'Tarifas contratadas' }), fees,
-    button('Adicionar tarifa', { size: 'sm', iconName: 'plus', onClick: () => addFee() })]));
+    button('Adicionar tarifa', { size: 'sm', iconName: 'plus', onClick: () => addFee() })]), note);
+  if (category === 'credit') indexNote();
   wrap.read = () => {
     const terms = {};
     // O que falta ou não dá para ler segue como está: o servidor recusa e diz o campo. Number('') gravaria zero.

@@ -20,7 +20,8 @@ export async function readRecord(ctx, { id }, panel) {
   const c = detail.contract;
   const s = contractSummary(detail, { members: ctx.members || [] });
   const section = (name) => ctx.api(`contract-detail?id=${encodeURIComponent(id)}&section=${name}`);
-  const terms = contractTermFields(c.product).map((spec) => [spec.label, termValue(spec, detail.effective?.terms?.[spec.key], detail.effective?.terms?.currency || c.currency)]).filter(([, value]) => value !== null);
+  const registered = detail.effective ?? detail.scheduled ?? null;
+  const terms = contractTermFields(c.product).map((spec) => [spec.label, termValue(spec, registered?.terms?.[spec.key], registered?.terms?.currency || c.currency)]).filter(([, value]) => value !== null);
   const full = () => import('../contract-center.js').then((m) => m.openContract(ctx, c).addEventListener('close', () => panel.reread()));
   return {
     title: contractLabel(c), subtitle: [s.product, c.title ? c.provider_name : null].filter(Boolean).join(' · '), page: null,
@@ -36,7 +37,7 @@ export async function readRecord(ctx, { id }, panel) {
         s.origin.kind === 'sourcing' ? ['Origem', el('a', { href: ctx.href(`/finance/rfq.html?id=${encodeURIComponent(s.origin.rfq.id)}#decisao`), text: s.origin.rfq.title })] : ['Origem', s.origin.kind === 'imported' ? 'Contrato existente registrado' : 'Registro manual']
       ])] },
       { title: 'O que falta', body: s.gaps.length ? el('ul', { class: 'impact-list', role: 'list' }, s.gaps.map((gap) => el('li', { text: gap.text }))) : null },
-      { title: 'Condições vigentes', body: terms.length ? [definitionList(terms), s.version ? mutedText(`Versão ${s.version} dos termos${detail.effective.effective_from ? `, desde ${formatDate(detail.effective.effective_from)}` : ''}.`) : null] : null },
+      { title: s.versionFrom ? 'Condições registradas' : 'Condições vigentes', body: terms.length ? [definitionList(terms), s.version ? mutedText(`Versão ${s.version} dos termos${registered.effective_from ? `, ${s.versionFrom ? 'a partir de' : 'desde'} ${formatDate(registered.effective_from)}` : ''}.`) : null] : null },
       ...(c.legal_entity_id && entities.byId.has(c.legal_entity_id)
         ? [{ title: 'Contexto econômico da entidade', body: entityEvidence(ctx, c.legal_entity_id) }] : []),
       lazySection('Operações deste contrato', { testid: 'record-operations', empty: 'Nenhuma operação da carteira está ligada a este contrato.',

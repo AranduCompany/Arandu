@@ -132,7 +132,7 @@ export function openImportContract(ctx, entities, { providerId: presetProvider =
     fillParents();
     if (!newProvider.hidden) providerName.focus();
   });
-  const termsBlock = el('details', { class: 'terms-details' }, [el('summary', { text: 'Termos estruturados (opcional agora, versão 1)' }), editorSlot]);
+  const termsBlock = el('details', { class: 'terms-details' }, [el('summary', { text: 'Termos do contrato (opcional agora, versão 1)' }), editorSlot]);
   const conditions = (options) => knownConditions({ ...options, editor: () => editor, onFill: () => { termsBlock.open = true; } });
   const source = decided ? conditions({ label: 'Condições da proposta escolhida', heading: `Proposta escolhida: ${decided.provider_name}, versão ${decided.version}`, body: decided.conditions, origin: 'Da proposta escolhida', known: () => contractTermsFromProposal(decided.product, decided.terms) })
     : operation ? conditions({ label: 'Condições da operação registrada', heading: `Operação da carteira: ${operation.name}`, origin: 'Da operação registrada', known: () => contractTermsFromOperation(category.value, operation),
@@ -202,14 +202,14 @@ export function openImportContract(ctx, entities, { providerId: presetProvider =
       entities.rows.length ? ['Entidade', entity.selectedOptions[0]?.text.replace(/^— /, '') || 'Nível de grupo'] : null,
       ['Vigência', `${formatDate(starts.value)} → ${formatDate(ends.value)}`], ['Aviso prévio', `${days} dias${autoRenew.checked ? ' · renovação automática' : ''}`],
       ['Próximo prazo', deadline], parent.value ? ['Contrato principal', parent.selectedOptions[0]?.text] : null,
-      filled ? null : ['Termos estruturados', 'Nenhum agora; podem ser estruturados depois'],
+      filled ? null : ['Termos do contrato', 'Nenhum agora; podem ser registrados depois'],
       ['Origem', decided ? 'Contrato assinado fora do portal, declarado pela empresa. O vínculo com a decisão é confirmado em seguida.' : 'Carteira existente, declarada pela empresa. Sem concorrência, proposta ou aprovação no Arandu.'],
       ['Responsável pelo contrato', owner.value ? owner.selectedOptions[0]?.text : 'Você, quem está registrando'],
       ['Tarefa de renovação', 'Criada sem responsável automático: atribua na próxima ação do contrato.']
     ].filter(Boolean);
     review.replaceChildren(el('h3', { class: 'card-title', id: 'contract-import-review-title', text: 'Confira antes de gravar' }),
       el('dl', { class: 'deflist' }, rows.map(([label, value]) => el('div', { class: 'deflist-row' }, [el('dt', { text: label }), el('dd', { text: value })]))),
-      ...(filled ? [el('section', { class: 'stack-sm', 'data-testid': 'import-terms' }, [el('h4', { text: 'Termos estruturados, versão 1' }), termsList(category.value, terms)])] : []),
+      ...(filled ? [el('section', { class: 'stack-sm', 'data-testid': 'import-terms' }, [el('h4', { text: 'Termos do contrato, versão 1' }), termsList(category.value, terms)])] : []),
       mutedText('Nada foi gravado ainda. Confirme para registrar ou volte para corrigir.'));
   };
   // Intenção persistente (#276): uma request_key por intenção material, reenviada

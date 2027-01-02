@@ -81,7 +81,7 @@ a tela diz isso.
 - Cenário-base: CDI observado na janela, anualizado a 252 dias úteis. Premissa: taxa constante no horizonte.
 - Cenário alternativo: base + `shock_pp`. Selic nunca é convertida em CDI.
 - Versão da metodologia: `economic-impact-read-v1`, com `economic-di-service-impact-v2` e
-  `economic-twin-di-exposure-v2` declarados na resposta.
+  `economic-twin-di-exposure-v3` declarados na resposta.
 
 ## Saída
 
@@ -157,8 +157,9 @@ Página `/finance/economic-impact.html`, item "Impacto econômico" em Portfólio
 
 Quando não houver `premises` para a facility, a leitura tenta formar o cronograma a partir da versão contratual conhecida no corte e dos campos `starts_on`/`maturity_on` da facility reconstruídos no corte. A resposta inclui `premises_origin` (`contract` ou `declared`) e `premises_source` quando há premissa; o objeto declarado pelo chamador tem precedência integral. Não se presume prazo, calendário ou tarifa ausente. A derivação exige amortização suportada, datas mensais no mesmo dia (1 a 28), carência zero
 e pagamento no fim do período. O resumo aceita, por exemplo, `Mensal; sem carência; pagamento: no fim do período`.
-Tarifas únicas explícitas são somadas em centavos antes do início. Após o início, só se aceitam tarifas explicitamente
-zeradas, pois não há comprovação de pagamento.
+Tarifa não entra em parcela, juros nem principal e não muda com o CDI: ela não impede a conta, e a leitura diz que está fora
+(`contract_fees_outside_installments`). `premises.fees` só informa a soma das tarifas únicas quando ela é conhecida: antes do início, ou
+quando todas são zero. Tarifa ausente, recorrente ou de operação já iniciada fica `null`, porque não há como saber se já foi paga.
 
 Para operações iniciadas, o saldo precisa ter data igual ou posterior ao aniversário mensal mais recente
 e ser conhecido no corte. O cálculo reamortiza esse saldo no prazo restante (até 120 prestações), a partir

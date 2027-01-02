@@ -431,7 +431,9 @@ test('dado que falta: cada lacuna leva ao formulário que a completa, e só as a
     assert.deepEqual(requestedOperationAction(url.search, url.hash)?.facility_id, o.facility_id, gap);
     assert.ok(OPERATION_ACTIONS.includes(url.searchParams.get('acao')), gap);
   }
-  assert.match(dataStep('terms', o).href, /contracts\.html\?abrir=contrato#contract-/);
+  assert.match(dataStep('terms', o).href, /contracts\.html\?abrir=termos#contract-/, 'abre já no formulário de termos');
+  assert.match(dataStep('conflict', o).href, /contracts\.html\?abrir=contrato#contract-/);
+  assert.match(dataStep('terms', o, null, false).href, /abrir=contrato#contract-/, 'quem só consulta não recebe formulário');
   // Sem contrato, os termos dependem de vincular um: o passo vai para a operação, não para um contrato inexistente.
   assert.match(dataStep('terms', { ...o, contract_id: null }).href, /acao=vincular-contrato/);
   assert.equal(dataStep('terms', { ...o, contract_id: null }).verb, 'Vincular contrato');

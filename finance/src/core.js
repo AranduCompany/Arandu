@@ -214,8 +214,11 @@ export const CONTRACT_STATUS = Object.freeze({
   terminated: { label: 'Encerrado antes do fim', tone: 'neutral', icon: 'x' }
 });
 const TERM_ENDED = Object.freeze({ label: 'Vigência encerrada', tone: 'warning', icon: 'clock' });
-/** Situação para mostrar: o contrato cuja data de fim passou não é dito vigente, ainda que o registro continue assim. */
-export const contractState = (contract) => (['active', 'renewing'].includes(contract?.status) && contract.ends_on && String(contract.ends_on).slice(0, 10) < todayIso() ? TERM_ENDED : CONTRACT_STATUS[contract?.status]);
+const NOT_STARTED = Object.freeze({ label: 'Ainda não começou', tone: 'info', icon: 'clock' });
+/** Contrato assinado cuja vigência começa depois de hoje. */
+export const contractAhead = (contract) => contract?.status === 'active' && Boolean(contract.starts_on) && String(contract.starts_on).slice(0, 10) > todayIso();
+/** Situação para mostrar: o contrato cuja data de fim passou, ou que ainda não começou, não é dito vigente, ainda que o registro continue assim. */
+export const contractState = (contract) => (['active', 'renewing'].includes(contract?.status) && contract.ends_on && String(contract.ends_on).slice(0, 10) < todayIso() ? TERM_ENDED : contractAhead(contract) ? NOT_STARTED : CONTRACT_STATUS[contract?.status]);
 /** Quantos contratos em aberto há, com os que já passaram da data de fim ditos à parte. */
 export const openContracts = ({ live = 0, ended = 0 } = {}) => [live - ended ? plural(live - ended, 'contrato vigente', 'contratos vigentes') : null, ended ? `${plural(ended, 'contrato', 'contratos')} com a vigência encerrada` : null].filter(Boolean);
 export const PROPOSAL_STATUS = Object.freeze({

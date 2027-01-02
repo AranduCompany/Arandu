@@ -318,6 +318,7 @@ export async function economicImpact(ctx) {
     const none = nothingInCdi(result);
     if (none) return [emptyState({ title: none.title, text: none.text, iconName: 'layers',
       action: none.kind === 'no_cdi' ? button('Ver outros fatores', { type: 'button', onClick: () => workbench.select('fatores', { focus: true }) })
+        : none.kind === 'not_started' ? linkButton('Abrir a carteira', ctx.href(portfolioHref(entitySelect.value)), { iconName: 'layers' })
         : canPropose(ctx.viewer?.role) ? linkButton('Registrar na carteira', ctx.href(portfolioHref(entitySelect.value)), { iconName: 'layers' }) : null })];
     const out = [];
     // Primeiro a resposta (efeito e quando pesa), depois o que ela cobre e em que se apoia.
@@ -380,7 +381,7 @@ export async function economicImpact(ctx) {
     return card({
       title: 'Totais no horizonte',
       subtitle: `Saldo comprovado ${brl(t.outstanding)} · horizonte de ${t.horizon_months} meses · último vencimento ${formatDate(t.last_period_end)}`,
-      body: [table(['Medida', 'Cenário base', 'Com choque', 'Diferença'], rows, 'Totais no horizonte'), mutedText('Valores em reais, estimados com as premissas declaradas. Não são realizados.')]
+      body: [table(['Medida', 'Cenário base', 'Com choque', 'Diferença'], rows, 'Totais no horizonte'), mutedText('Valores em reais, estimados com as premissas declaradas. Não são realizados. Tarifas do contrato ficam fora das parcelas: não mudam com o CDI.')]
     });
   }
 

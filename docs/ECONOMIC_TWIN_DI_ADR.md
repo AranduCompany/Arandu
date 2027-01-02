@@ -35,7 +35,7 @@ do snapshot e execução de ações têm entregas próprias.
 
 ## Estado da projeção ligada à API (ARA-44, 09/12/2026, revisão 2)
 
-Implementado: `lib/finance/economic-twin.mjs` (metodologia `economic-twin-di-exposure-v2`)
+Implementado: `lib/finance/economic-twin.mjs` (metodologia `economic-twin-di-exposure-v3`; o que mudou da v2 está na revisão 6)
 monta um snapshot as-of das exposições da entidade. A rota é
 `GET /api/finance/economic-twin/di-exposures?organization_id&legal_entity_id[&as_of]`
 (somente leitura, JWT do usuário, organização `BUYER`). Não grava, não cria tabela e não
@@ -63,7 +63,7 @@ Chaves do catálogo `contract-terms.mjs` (sem migração, pois `terms` é JSON v
 
 Classificações: `calculable_di_252` (termos DI completos, saldo conhecido e sem conflito),
 `candidate_incomplete` (com `missing_terms`), `outside_di`, `unknown_indexer`,
-`out_of_scope` (inativa, criada após o corte ou de outra entidade no corte) e
+`out_of_scope` (inativa, criada após o corte, de outra entidade no corte ou contratada que ainda não começou) e
 `evidence_conflict` (com `conflicts`).
 
 Cada exposição traz `capabilities` separadas: `di_indexed_exposure`, `calculable_di_252`,
@@ -190,3 +190,21 @@ Regra (`latest_known_at_cutoff_v1`, usada por `prepareEconomicImpact`): a janela
 - Sem a política (`baselinePolicy: 'exact'`, o padrão do motor puro), o resultado não ganha campo algum.
 
 Não validado: o atraso de publicação vem de uma única amostra e a história de publicação segue `unknown` no replay; o limite de 5 dias corridos é uma escolha conservadora (a do monitor), não uma propriedade da fonte.
+
+## Revisão 6 — operação contratada que ainda não começou (ARA-44, ARA-51)
+
+O cadastro da operação é feito quando o contrato é assinado, e o saldo só existe depois da liberação. Na v2, uma operação em CDI com início depois do corte entrava como `candidate_incomplete` ("nenhum saldo registrado", "nenhuma versão do contrato"): pedia dados que ainda não podem existir, deixava o total consolidado em `partial` e impedia a margem do covenant (`di_coverage_incomplete`) de toda a empresa até o dia da liberação.
+
+Regra da v3: operação ativa com `starts_on` posterior ao corte e **sem saldo conhecido** não é exposição no corte.
+
+- Em CDI ou sem indexador confirmado: `out_of_scope`, motivo `starts_after_cutoff`. Outro índice continua `outside_di`; em IPCA, fica fora de `economic-twin-ipca-exposure-v1`, que só lê as linhas com `ipca_source`.
+- A linha traz `begins_on`, e a operação não some: o Twin, o contrato e a consulta do agente dizem "Ainda não começou", e o cenário a lista entre as que ficaram fora da conta.
+- Com saldo registrado até o corte, vale o saldo: a regra não se aplica. No dia do início ela volta a ser cobrada como qualquer outra.
+- Histórico ambíguo da operação continua `evidence_conflict`.
+- Nenhum valor calculado muda: a operação já não tinha saldo. Mudam a contagem do que falta, o estado do total e a cobertura. Leituras já gravadas em investigações e missões guardam a metodologia com que foram feitas.
+
+### Tarifas deixam de impedir as parcelas
+
+Até a v2, uma operação em CDI com termos completos só tinha parcelas montadas se o contrato registrasse tarifa única: ausente (`fees_in_contract_terms`), recorrente (`fees_not_one_off`) ou cobrada na contratação de operação já iniciada (`one_off_fee_already_started`), a dívida ficava fora dos cenários. A tarifa nunca entrou em parcela, juros, principal nem na diferença entre cenários; só aparecia em `premises.fees`. A trava pedia um registro de valor zero para liberar a conta e punia quem registrava a tarifa verdadeira.
+
+Na v3 as três lacunas deixam de ser produzidas. A leitura declara `contract_fees_outside_installments`, e `premises.fees` fica `null` quando a soma não é conhecida (não vira zero). Nenhum valor já calculado muda; mais operações passam a ser calculáveis, e o monitor do CDI passa a cobri-las. Os textos das lacunas antigas continuam, para leituras já gravadas.

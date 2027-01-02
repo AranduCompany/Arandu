@@ -234,3 +234,16 @@ test('aviso antes do cálculo: só com zero em CDI lido, e com o cenário do ín
   assert.deepEqual(none.options, [{ kind: null, label: 'Ver outros fatores' }]);
   assert.doesNotMatch(none.text, / Há /);
 });
+
+test('só dívida contratada que ainda não começou: a leitura diz a data, não pede cadastro nem cronograma', () => {
+  const read = (snap) => projectEconomicImpactReading({ snapshot: snap, asOf: AS_OF, captures: captures(), shockPp: '1.0000' });
+  const next = facility(F1, C1, { starts_on: '2099-01-10' });
+  const alone = read(snapshot({ facilities: [next], versions: [], balances: [] }));
+  assert.deepEqual([alone.exposures.counts, alone.coverage.di_exposures, alone.coverage.unknown_balance_count], [{ eligible: 0, incomplete: 0, excluded: 1 }, 0, 0]);
+  assert.equal(alone.exposures.excluded[0].begins_on, '2099-01-10');
+  assert.equal(nothingInCdi(alone).kind, 'not_started');
+  assert.match(nothingInCdi(alone).text, /Uma operação contratada começa em 10\/01\/2099 e entra quando o saldo for registrado\.$/);
+  const mixed = nothingInCdi(read(snapshot({ facilities: [next, facility(F2, C2, { indexer: 'pre' })], versions: [], balances: [] })));
+  assert.equal(mixed.kind, 'no_cdi');
+  assert.match(mixed.text, /^A operação registrada não depende do CDI em reais\..* Uma operação contratada começa em 10\/01\/2099/);
+});

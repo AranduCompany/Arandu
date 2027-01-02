@@ -10,7 +10,7 @@ const BANK = '00000000-0000-4000-8000-000000000003', ENT = '00000000-0000-4000-8
 const op = (over = {}) => ({ id: 'f1', name: 'Giro', status: 'active', indexer: 'cdi', provider_id: BANK, legal_entity_id: ENT, contract_id: null, currency: 'BRL', principal_amount: 1000000,
   spread_pct_year: 2.1, amortization: 'sac', starts_on: '2026-03-01', maturity_on: '2027-03-01', source_reference: 'Contrato CCB-X1', ...over });
 const INPUT = { di_percentage: '100', spread_pct_year: '2.1', amortization: 'sac', starts_on: '2026-03-01', ends_on: '2027-03-01', notice: '' };
-const SHARED = { convention: 'di_252_effective_multiplicative', calendar: 'national', di_payments: 'monthly', di_fees: 'none', notice: '30' };
+const SHARED = { convention: 'di_252_effective_multiplicative', calendar: 'national', di_payments: 'monthly', notice: '30' };
 
 test('entram só operações ativas em CDI ou IPCA sem contrato; contrato sem operação na mesma instituição e empresa é avisado', () => {
   const rows = operationsWithoutContract([op({ id: 'b', name: 'B' }), op({ id: 'a', name: 'A' }), op({ id: 'x', indexer: 'ipca', name: 'C' }), op({ id: 'p', indexer: 'pre' }), op({ id: 'y', status: 'matured' }), op({ id: 'z', contract_id: 'c1' }), op({ id: 'w', indexer: null })], []);
@@ -35,7 +35,7 @@ test('o que a operação informa vem dela; o resto é o declarado, e o conjunto 
 test('nada que falta é presumido: cada campo diz o que informar', () => {
   const out = contractFromOperation(op({ spread_pct_year: null }), { di_percentage: '', spread_pct_year: '', starts_on: '', ends_on: '', notice: '' }, { convention: '', calendar: '', notice: '' });
   assert.equal(out.material, null);
-  assert.deepEqual(Object.keys(out.errors).sort(), ['amortization', 'calendar', 'convention', 'di_fees', 'di_payments', 'di_percentage', 'ends_on', 'notice', 'spread_pct_year', 'starts_on']);
+  assert.deepEqual(Object.keys(out.errors).sort(), ['amortization', 'calendar', 'convention', 'di_payments', 'di_percentage', 'ends_on', 'notice', 'spread_pct_year', 'starts_on']);
   const error = (input, shared = {}) => Object.keys(contractFromOperation(op(), { ...INPUT, ...input }, { ...SHARED, ...shared }).errors);
   assert.deepEqual(error({ di_percentage: '0' }), ['di_percentage']);
   assert.deepEqual(error({ di_percentage: '110,5x' }), ['di_percentage']);
@@ -47,13 +47,13 @@ test('nada que falta é presumido: cada campo diz o que informar', () => {
   assert.deepEqual(error({}, { calendar: 'toString' }), ['calendar']);
 });
 
-test('CDI: amortização, pagamento e tarifas entram como declarados; o que não foi declarado fica como falta, com o efeito dito', () => {
+test('CDI: amortização e pagamento entram como declarados; o que não foi declarado fica como falta, com o efeito dito', () => {
   const read = (input, shared, facility = op()) => contractFromOperation(facility, { ...INPUT, ...input }, { ...SHARED, ...shared });
   const { terms } = read().material;
-  assert.deepEqual([terms.amortization, terms.payment_schedule, terms.fees], ['sac', 'Mensal; sem carência; pagamento: fim do período', [{ service: 'Sem tarifa', unit: 'one_off', amount: 0 }]]);
-  const open = read({ amortization: 'customizada' }, { di_payments: 'other', di_fees: 'other' }, op({ amortization: null }));
-  assert.equal('fees' in open.material.terms || 'payment_schedule' in open.material.terms, false);
-  assert.deepEqual(open.notes, ['Sem amortização PRICE, SAC ou Bullet, pagamento mensal e as tarifas nos termos, a posição lê o saldo e os juros, mas não monta as parcelas desta operação.']);
+  assert.deepEqual([terms.amortization, terms.payment_schedule, 'fees' in terms], ['sac', 'Mensal; sem carência; pagamento: fim do período', false], 'tarifa não é perguntada nem presumida: a conta não a usa');
+  const open = read({ amortization: 'customizada' }, { di_payments: 'other' }, op({ amortization: null }));
+  assert.equal('payment_schedule' in open.material.terms, false);
+  assert.deepEqual(open.notes, ['Sem amortização PRICE, SAC ou Bullet e pagamento mensal, a posição lê o saldo e os juros, mas não monta as parcelas desta operação.']);
   assert.match(read({ amortization: 'price' }).notes[0], /^Amortização diferente da que está na operação/);
 });
 
@@ -87,7 +87,7 @@ test('a lacuna corrigida muda a cobertura: a operação passa de incompleta a ca
     balances: [{ facility_id: 'f1', organization_id: 'org', as_of: '2026-12-05', recorded_at: stamp, outstanding_amount: '800000.00' }] }).exposures[0];
   assert.equal(fresh(bare).contract_schedule ?? null, null);
   const { contract_schedule: schedule } = fresh({ ...bare, ...whole.completes });
-  assert.deepEqual([schedule.system, schedule.termMonths, schedule.firstPaymentDate, schedule.feesAmount], ['sac', 3, '2027-01-01', 0]);
+  assert.deepEqual([schedule.system, schedule.termMonths, schedule.firstPaymentDate, 'feesAmount' in schedule], ['sac', 3, '2027-01-01', false], 'tarifa que ninguém declarou não vira zero');
 });
 
 const REAL = { spread_pct_year: '6.5', amortization: 'sac', starts_on: '2026-03-01', ends_on: '2028-03-01', notice: '' };

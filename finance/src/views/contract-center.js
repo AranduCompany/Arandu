@@ -8,7 +8,7 @@
 import { graphContextCard } from './graph-context.js';
 import { el, icon, notHere, formatDate, formatDateTime, percent, textSpan, textStrong, textItem, plural } from '../core.js';
 import { button, tag, field, fieldsBlocked, drawer, toast, loading, errorState, confirmDialog, onSubmit, readableError, mutedText, toastError } from '../ui.js';
-import { CONTRACT_CATEGORIES, MILESTONE_KINDS, RECURRENCES, contractTermFields } from '../../../lib/finance/contract-terms.mjs';
+import { CONTRACT_CATEGORIES, MILESTONE_KINDS, RECURRENCES, contractTermFields, indexTermGaps } from '../../../lib/finance/contract-terms.mjs';
 import { knownConditions, termValue, termsList, termsEditor } from './contract-center/terms.js';
 import { contractSummaryCard } from './contract-center/summary.js';
 
@@ -85,9 +85,9 @@ function sectionIndex(body) {
   build();
 }
 
-export function openContract(ctx, contract, { initialDetail = null } = {}) {
+export function openContract(ctx, contract, { initialDetail = null, start = null } = {}) {
   const body = el('div', { class: 'stack contract-center' }, loading('Carregando contrato…'));
-  const dialog = drawer({ title: contract.title || contract.provider_name || 'Contrato', subtitle: `${CONTRACT_CATEGORIES[contract.product] || contract.product} · ${formatDate(contract.starts_on)} → ${formatDate(contract.ends_on)}`, body, className: 'drawer-wide', onClose: () => { const url = new URL(location.href); if (url.searchParams.get('abrir') === 'contrato' && location.hash === `#contract-${contract.id}`) { url.searchParams.delete('abrir'); history.replaceState(null, '', url.pathname + url.search); } } });
+  const dialog = drawer({ title: contract.title || contract.provider_name || 'Contrato', subtitle: `${CONTRACT_CATEGORIES[contract.product] || contract.product} · ${formatDate(contract.starts_on)} → ${formatDate(contract.ends_on)}`, body, className: 'drawer-wide', onClose: () => { const url = new URL(location.href); if (['contrato', 'termos'].includes(url.searchParams.get('abrir')) && location.hash === `#contract-${contract.id}`) { url.searchParams.delete('abrir'); history.replaceState(null, '', url.pathname + url.search); } } });
   const manage = ctx.can('create_rfq');
   const load = () => ctx.api(`contract-detail?id=${encodeURIComponent(contract.id)}`).then((detail) => { body.replaceChildren(...render(detail)); sectionIndex(body); })
     .catch((error) => body.replaceChildren(errorState({ error, onRetry: load })));
@@ -98,7 +98,8 @@ export function openContract(ctx, contract, { initialDetail = null } = {}) {
   function render(detail) {
     lastDetail = detail;
     const current = detail.contract;
-    const effective = detail.effective;
+    // Antes do início do contrato nada vale ainda: lê-se (e corrige-se) a versão que vai valer.
+    const effective = detail.effective ?? detail.scheduled ?? null;
     const sections = [contractSummaryCard(ctx, detail, {
       onStructureTerms: () => termsForm(current, effective?.terms || {}),
       onAmendment: () => amendmentForm(current, effective?.terms || {}),
@@ -124,8 +125,8 @@ export function openContract(ctx, contract, { initialDetail = null } = {}) {
       version.reason ? el('p', { class: 'small', text: `Justificativa: ${version.reason}` }) : null,
       version.changes.length ? el('ul', { class: 'diff-list' }, version.changes.map((change) => textItem(`${change.label}: ${change.change === 'added' ? 'incluído' : change.change === 'removed' ? 'removido' : 'alterado'} — ${formatDiff(current, change.key, change.before)} → ${formatDiff(current, change.key, change.after)}`))) : null
     ])));
-    const termsActions = manage ? button(current.current_version ? 'Corrigir termos (nova versão)' : 'Estruturar termos', { size: 'sm', iconName: 'edit', onClick: () => termsForm(current, effective?.terms || {}) }) : null;
-    sections.push(el('section', { class: 'cc-section' }, [el('div', { class: 'cc-head' }, [el('h3', { text: `Termos vigentes${effective ? ` (v${effective.version})` : ''}` }), termsActions]),
+    const termsActions = manage ? button(current.current_version ? 'Corrigir termos (nova versão)' : 'Registrar termos', { size: 'sm', iconName: 'edit', onClick: () => termsForm(current, effective?.terms || {}) }) : null;
+    sections.push(el('section', { class: 'cc-section' }, [el('div', { class: 'cc-head' }, [el('h3', { text: detail.effective || !effective ? `Termos vigentes${effective ? ` (v${effective.version})` : ''}` : `Termos registrados (v${effective.version}), valem a partir de ${formatDate(effective.effective_from)}` }), termsActions]),
       termsList(current.product, effective?.terms, current.currency),
       detail.versions.length ? el('details', { class: 'cc-history' }, [el('summary', { text: `Histórico de versões (${detail.versions.length})` }), versions]) : null]));
     // Do contrato à exposição: operações ligadas, diferenças, uso no Digital Twin e divergências de pagamento.
@@ -274,7 +275,7 @@ export function openContract(ctx, contract, { initialDetail = null } = {}) {
         after('Termos gravados como nova versão.');
       } catch (error) { toastError(error); }
     });
-    body.replaceChildren(el('h3', { text: current.current_version ? 'Corrigir termos' : 'Estruturar termos' }), form, button('Voltar', { variant: 'ghost', onClick: load }));
+    body.replaceChildren(el('h3', { text: current.current_version ? 'Corrigir termos' : 'Registrar termos' }), form, button('Voltar', { variant: 'ghost', onClick: load }));
   }
 
   function amendmentForm(current, terms) {
@@ -293,7 +294,7 @@ export function openContract(ctx, contract, { initialDetail = null } = {}) {
       el('div', { class: 'field-grid' }, [field({ label: 'Vigência a partir de', control: effectiveFrom, required: true }), field({ label: 'Assinado em', control: signed, optionalLabel: true }),
         field({ label: 'Novo fim do contrato', control: newEnds, optionalLabel: true, hint: `Atual: ${formatDate(current.ends_on)}` }), field({ label: 'Novo aviso prévio (dias)', control: newNotice, optionalLabel: true, hint: `Atual: ${current.renewal_notice_days} dias` })]),
       field({ label: 'O que mudou', control: summary, optionalLabel: true }),
-      el('label', { class: 'check-row' }, [changeTerms, textSpan('O aditivo altera termos estruturados (gera nova versão)')]), editor,
+      el('label', { class: 'check-row' }, [changeTerms, textSpan('O aditivo altera os termos registrados (gera nova versão)')]), editor,
       el('div', { class: 'form-actions' }, button('Registrar aditivo', { variant: 'primary', type: 'submit', iconName: 'check' }))]);
     onSubmit(form, async (event) => {
       event.preventDefault();
@@ -348,8 +349,17 @@ export function openContract(ctx, contract, { initialDetail = null } = {}) {
     } catch (error) { toastError(error); }
   }
 
-  if (initialDetail) { body.replaceChildren(...render(initialDetail)); sectionIndex(body); }
-  else load();
+  // Quem veio registrar os termos começa no formulário, preenchido com o que já existe. Se nada falta para a conta do índice, começa no contrato.
+  const begin = () => {
+    if (start !== 'terms' || !manage || !lastDetail) return;
+    const terms = (lastDetail.effective ?? lastDetail.scheduled)?.terms ?? {}, gaps = indexTermGaps(terms);
+    if (lastDetail.contract.current_version > 0 && !gaps?.missing.length && !gaps?.unread.length) return;
+    termsForm(lastDetail.contract, terms);
+    // Formulário longo: quem já tem termos chega no primeiro campo que falta, não no topo.
+    if (lastDetail.contract.current_version > 0) { const field = body.querySelector(`[name="${(gaps.missing[0] ?? gaps.unread[0]).key}"]`); field?.scrollIntoView({ block: 'center' }); field?.focus({ preventScroll: true }); }
+  };
+  if (initialDetail) { body.replaceChildren(...render(initialDetail)); sectionIndex(body); begin(); }
+  else load().then(begin);
   return dialog;
 }
 

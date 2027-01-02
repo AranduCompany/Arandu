@@ -50,7 +50,7 @@ export function openScheduleBatch(ctx, entities, { facilities, declared }) {
     c.count.addEventListener('input', () => { counted = c.count.value !== ''; });
     for (const control of [c.first, c.every]) control.addEventListener('change', () => { if (c.every.value) suggest(); });
     shape();
-    return batchItem(item, { note: known.note ? mutedText(known.note) : null, sub: [facility.provider_name, `saldo de ${money(item, item.outstanding)} em ${formatDate(item.as_of)}`, facility.maturity_on ? dueText(facility.maturity_on) : 'sem vencimento registrado', entities.rows.length ? entityName(entities, facility.legal_entity_id) : null],
+    return batchItem(item, { note: known.note || known.own ? mutedText([known.note, known.own].filter(Boolean).join(' ')) : null, sub: [facility.provider_name, `saldo de ${money(item, item.outstanding)} em ${formatDate(item.as_of)}`, facility.maturity_on ? dueText(facility.maturity_on) : 'sem vencimento registrado', entities.rows.length ? entityName(entities, facility.legal_entity_id) : null],
       body: el('div', { class: 'batch-fields' }, Object.values(item.fields)) });
   }
 

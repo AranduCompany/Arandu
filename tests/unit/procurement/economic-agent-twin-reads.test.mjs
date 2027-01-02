@@ -485,3 +485,15 @@ test('margem do covenant com premissas declaradas chega à resposta, e diz o CDI
   const refused = await read();
   assert.deepEqual([refused.coverage, refused.data.margin.items[0].status], ['registered_only', 'não avaliado']);
 });
+
+test('operação contratada que ainda não começou: o agente diz a data, não a chama de incompleta nem deixa o total parcial', async () => {
+  h.reset();
+  const start = shift(TODAY, 15), later = { ...usd(), id: '00000000-0000-4000-8000-0000000000e1', name: 'Capital de giro novo', currency: 'BRL', indexer: 'cdi', starts_on: start };
+  const before = (await tools().get_di_exposures.execute({})).coverage;
+  state.facilities.push(later);
+  const result = await tools().get_di_exposures.execute({}), row = result.blocks[0].rows.find((item) => item.operation === later.name);
+  assert.deepEqual(row, { operation: later.name, status: 'Ainda não começou', outstanding: `começa em ${br(start)}`, gaps: '—' });
+  assert.equal(result.coverage, before);
+  const share = await tools().get_debt_concentration.execute({});
+  assert.equal(share.coverage_gaps.some((gap) => /sem saldo conhecido/.test(gap)), false);
+});
