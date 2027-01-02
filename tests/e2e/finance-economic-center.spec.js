@@ -1032,6 +1032,28 @@ test('premissas: feriados bancários nacionais entram por botão e seguem como c
   expect(calls.asks[0].declared.holidays).not.toMatch(/\s/);
 });
 
+test('premissas: num dia 30, o início sugerido é o dia 28, que o cálculo aceita; o que falta é dito no campo',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-12-30T15:00:00Z'));
+  await setup(page);
+  await open(page);
+  const main=page.locator('#main');
+  await main.getByText('Premissas e limiar declarados').click();
+  const start=main.locator('input[name="start"]'),source=main.locator('input[name="source"]');
+  await expect(start).toHaveValue('2026-12-28');
+  await start.fill('2026-12-30');
+  await main.locator('input[name="threshold"]').fill('50.000,00');
+  await main.getByRole('button',{name:'Aplicar às exposições em CDI'}).click();
+  await expect(main.getByText(/Escolha um dia de 1 a 28/)).toBeVisible();
+  await expect(main.getByText('Descreva de onde vem a premissa (3 a 200 caracteres).')).toBeVisible();
+  await expect(main.getByText('Descreva a política que define o limiar.')).toBeVisible();
+  await expect(start).toBeFocused();
+  await start.fill('2026-12-28');
+  await source.fill('Contrato, cláusula 4.1; data aproximada');
+  await main.locator('input[name="threshold_source"]').fill('Política de tesouraria');
+  await main.getByRole('button',{name:'Aplicar às exposições em CDI'}).click();
+  await expect(page.getByText(/Nenhuma exposição precisa de premissa|Premissas aplicadas/).first()).toBeVisible();
+});
+
 // ARA-43/ARA-58: fila de operações montada pelo MESMO módulo do servidor, impacto gravado no evento e lacunas declaradas.
 test('Central: precisa de ação, operações atingidas pelo CDI e o que ainda não sabemos',async({page})=>{
   const now=Date.now();const at=(min)=>new Date(now+min*60000).toISOString();

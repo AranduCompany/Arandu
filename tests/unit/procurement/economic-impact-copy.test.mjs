@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CALCULATION_COPY, baselineReasonText, exposureReasonText, covenantReasonText, premiseFromForm, shockFromForm,
+  CALCULATION_COPY, baselineReasonText, exposureReasonText, covenantReasonText, premiseFromForm, suggestedPremiseStart, shockFromForm,
   windowFromForm, holidaysText, isCalendarDay, brl, ratePercent, coveragePercent, IMPACT_BOUNDARY, ppText, mergeHolidays
 } from '../../../lib/finance/economic-impact-copy.mjs';
+import { simulateIndexedCredit } from '../../../lib/finance/indexed-credit.mjs';
 
 // Textos e validação da tela Impacto econômico (ARA-44, Onda 1). Dados sintéticos.
 
@@ -40,14 +41,27 @@ test('premissa válida é devolvida como declaração, com prazo numérico', () 
   assert.deepEqual(out.premise, { startDate: '2025-01-15', termMonths: 36, system: 'price', holidays: 'nenhum', source: 'Contrato, cláusula 4.1' });
 });
 
-test('premissa inválida reúne todos os erros, sem aceitar data inexistente', () => {
-  const out = premiseFromForm({ startDate: '2025-02-30', termMonths: '0', system: 'linear', holidays: '', source: 'x' });
+test('premissa inválida diz o que corrigir em cada campo, sem aceitar data inexistente', () => {
+  const out = premiseFromForm({ startDate: '2025-02-30', termMonths: '0', system: 'linear', holidays: 'amanhã', source: 'x' });
   assert.equal(out.ok, false);
-  assert.equal(out.errors.length, 4);
-  assert.ok(out.errors.some((text) => /data válida/.test(text)));
-  assert.ok(out.errors.some((text) => /1 a 360/.test(text)));
-  assert.ok(out.errors.some((text) => /Price, SAC ou Bullet/.test(text)));
-  assert.ok(out.errors.some((text) => /3 a 200/.test(text)));
+  assert.deepEqual(Object.keys(out.fields), ['startDate', 'termMonths', 'system', 'source', 'holidays']);
+  assert.match(out.fields.startDate, /data válida/);
+  assert.match(out.fields.termMonths, /1 a 120/);
+  assert.match(out.fields.system, /Price, SAC ou Bullet/);
+  assert.match(out.fields.source, /3 a 200/);
+  assert.match(out.fields.holidays, /DD\/MM\/AAAA/);
+});
+
+test('premissa: o formulário recusa exatamente o que o motor recusa no início e no prazo, e a data sugerida é sempre aceita', () => {
+  const engine = (startDate, termMonths) => simulateIndexedCredit({ principal: 1000, startDate, termMonths, system: 'sac', feesAmount: 0, holidays: [], source: 'Contrato', annualDiPct: '10', annualSpreadPct: '1', percentage: '100' }).ok;
+  const form = (startDate, termMonths) => premiseFromForm({ ...VALID_PREMISE, startDate, termMonths: String(termMonths) }).ok;
+  for (const day of ['01', '15', '27', '28', '29', '30', '31']) assert.equal(form(`2026-12-${day}`, 12), engine(`2026-12-${day}`, 12), `dia ${day}`);
+  for (const term of [1, 12, 120, 121, 360]) assert.equal(form('2026-12-15', term), engine('2026-12-15', term), `${term} meses`);
+  assert.match(premiseFromForm({ ...VALID_PREMISE, startDate: '2026-12-30' }).fields.startDate, /dia de 1 a 28.*diga isso na fonte/);
+  for (const [today, start] of [['2026-12-28', '2026-12-28'], ['2026-12-29', '2026-12-28'], ['2026-12-31', '2026-12-28'], ['2027-01-01', '2027-01-01']]) {
+    assert.equal(suggestedPremiseStart(today), start);
+    assert.equal(engine(start, 12), true);
+  }
 });
 
 test('feriados: aceita "nenhum", datas válidas e recusa data que não existe', () => {

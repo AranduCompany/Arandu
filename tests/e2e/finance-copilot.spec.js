@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { buildOperationsQueue } from '../../lib/finance/economic-operations-queue.mjs';
+import { buildPaymentHistory } from '../../lib/finance/payment-history.mjs';
+import { twinChanges } from '../../lib/finance/twin-changes.mjs';
 // Arandu Copilot (interface sobre financial-copilot-v1).
 // APIs SIMULADAS: /api/finance/** é interceptado; nenhum modelo de IA real é
 // chamado. A resposta do mock segue o contrato (answer, sources, prepared_actions).
@@ -216,6 +219,50 @@ test('consultas: trocar a empresa refaz a pergunta, sem mudar a página; falha n
   await expect(answer).toContainText('no nível do grupo, sem uma empresa específica, fica fora desta leitura');
   expect(reads).toEqual([null, null, E2]);
   expect(page.url()).toBe(before);
+});
+
+test('consultas: índice, mudanças, pagamentos e missões vêm de cada leitura; uma que falha não derruba nem inventa as outras', async ({ page }) => {
+  await withoutModel(page);
+  const FAC2 = '00000000-0000-4000-8000-0000000000f2', MISSION = '00000000-0000-4000-8000-0000000000a9', seen = [];
+  const full = structure(null);
+  full.structure.operations = [['Ponte IPCA', FAC, '7200000.00', 'Vitta Logística'], ['Debênture', FAC2, '3000000.00', 'Vitta Foods S.A.']].map(([operation, facility_id, outstanding, entity]) => ({ facility_id, operation, entity, outstanding, contract_id: null, currency: 'BRL', indexer: 'ipca', indexer_label: 'IPCA', institution: 'Orbe Capital' }));
+  await page.route('**/api/finance/economic-twin/structure?*', (route) => route.fulfill({ json: full }));
+  const row = (outstanding) => ({ facility_id: FAC, name: 'Ponte IPCA', legal_entity_id: E2, contract_id: null, currency: 'BRL', indexer: 'ipca', status: 'active', balance: { as_of: '2026-12-10', outstanding, conflict: false } });
+  const comparison = twinChanges({ since: '2026-11-30T23:59:59.999Z', until: '2026-12-24T12:00:00.000Z', before: [row('8000000.00')], after: [row('7200000.00')], payments: [], periods: [], measurements: [], reviews: [] });
+  const history = buildPaymentHistory({ asOf: '2026-12-23', months: 6, providerNames: new Map(), facilities: [{ id: FAC, name: 'Ponte IPCA', provider_id: null, currency: 'BRL', indexer: 'ipca', status: 'active' }], payments: [], repayments: [{ facility_id: FAC, schedule_version: 1, due_on: '2026-11-15', principal_amount: '800.00' }] });
+  const queue = buildOperationsQueue({ open: [{ id: MISSION, legal_entity_id: E2, kind: 'debt_service_review', objective: 'Revisar a ponte', state: 'proposed', proposed_at: '2026-12-21T12:00:00Z', created_at: '2026-12-21T12:00:00Z' }], completed: [], tasks: new Map(), observations: new Map(), now: '2026-12-23T12:00:00Z' });
+  let broken = true;
+  const answer = (name, json) => (route) => { seen.push([name, Object.fromEntries(new URL(route.request().url()).searchParams)]); return broken && name === 'payments' ? route.fulfill({ status: 503, json: { ok: false } }) : route.fulfill({ json }); };
+  await page.route('**/api/finance/economic-twin/changes?*', answer('changes', { ok: true, scope: 'group', reference: { kind: 'day', day: '2026-11-30' }, comparison: { ...comparison, operations: comparison.operations.map((o) => ({ ...o, entity: 'Vitta Logística' })) } }));
+  await page.route('**/api/finance/spend/history?*', answer('payments', { ...history, group_level: null, unit_level: null }));
+  await page.route(/economic-missions\?.*queue=operations/, answer('missions', { ok: true, ...queue }));
+  await page.goto('/finance/dashboard.html');
+  await page.locator('#copilot-trigger').click();
+  const d = page.getByRole('dialog', { name: 'Consultas do Arandu' }), out = d.locator('.guided-answer'), ask = (name) => d.getByRole('button', { name }).click();
+  await ask('Quais operações explicam cada índice?');
+  await expect(out).toContainText(/IPCA: R\$\s10\.200\.000,00 em 2 operações\. Uma delas concentra 70,6%\./);
+  await expect(out.getByRole('link', { name: 'IPCA: Ponte IPCA' })).toHaveAttribute('href', new RegExp(`portfolio\\.html#facility-${FAC}`));
+  await ask('O que mudou desde o fim do mês passado?');
+  await expect(out).toContainText('Desde o fim de 30/11/2026: 1 operação mudou.');
+  await expect(out).toContainText(/antes, R\$\s8\.000\.000,00; agora, R\$\s7\.200\.000,00 \(−R\$\s800\.000,00\)/);
+  await expect(out.getByRole('link', { name: 'Abrir o que mudou no Twin' })).toHaveAttribute('href', /entidade=grupo&desde=2026-11-30#mudancas/);
+  await ask('Quais pagamentos diferem do cronograma?');
+  await expect(d.getByRole('alert')).toContainText('Nenhuma resposta foi inventada');
+  await ask('Quais missões esperam alguém ou nova evidência?');
+  await expect(out).toContainText('1 missão aguarda decisão.');
+  await expect(out).toContainText('Aguardando decisão · Vitta Logística · desde 21/12/2026');
+  await expect(out.getByRole('link', { name: 'Revisar a ponte' })).toHaveAttribute('href', new RegExp(`missao=${MISSION}`));
+  broken = false;
+  await ask('Quais pagamentos diferem do cronograma?');
+  await expect(out).toContainText('Ponte IPCA, novembro de 2026');
+  await expect(out.getByRole('link', { name: /^Registrar pagamento/ })).toHaveAttribute('href', new RegExp(`acao=registrar-pagamento#facility-${FAC}`));
+  await ask('O que mudou desde o fim do mês passado?');
+  await expect(out).toContainText('1 operação mudou');
+  expect(seen.map(([name]) => name), 'cada fonte é lida uma vez; a que falhou é lida de novo').toEqual(['changes', 'payments', 'missions', 'payments']);
+  expect(seen[0][1].since < seen[0][1].as_of).toBe(true);
+  expect(seen[1][1]).toMatchObject({ months: '6' });
+  for (const banned of [/[0-9a-f]{8}-[0-9a-f]{4}-/, /undefined/, /\bnull\b/, /\d{4}-\d{2}-\d{2}/]) await expect(d).not.toContainText(banned);
+  expect(await d.evaluate((node) => [...node.querySelectorAll('*')].every((n) => n.scrollWidth <= n.clientWidth + 1 || getComputedStyle(n).overflowX === 'visible'))).toBe(true);
 });
 
 test('sem modelo, a consulta aberta de uma instituição fica nos registros dela', async ({ page }) => {

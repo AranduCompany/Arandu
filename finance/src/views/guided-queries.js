@@ -1,12 +1,15 @@
 // Consultas guiadas: primeira camada do Copilot SEM modelo generativo.
-// A dívida (saldo, vencimentos, covenants e lacunas) é lida do Digital Twin e escrita por economic-questions.mjs.
+// A dívida (saldo, vencimentos, covenants e lacunas) é lida do Digital Twin e escrita por economic-questions.mjs; o que mudou, os
+// pagamentos contra o cronograma e as missões vêm das rotas que as páginas delas já usam.
 // Cada resposta é uma consulta determinística sobre registros que a tela já
 // carregou (ou sobre a API existente), com a fonte e o recorte declarados.
 // Nenhum texto é gerado por IA e nenhuma ação é executada daqui.
-import { el, icon, formatDate, plural, RFQ_STATUS, todayIso } from '../core.js';
+import { cutoffToday, el, icon, formatDate, plural, RFQ_STATUS, todayIso } from '../core.js';
 import { button, drawer, field, linkButton, mutedText } from '../ui.js';
 import { negotiationNextStep, offersOf } from '../../../lib/finance/negotiation-next-step.mjs';
 import { ECONOMIC_QUESTIONS, economicAnswer } from '../../../lib/finance/economic-questions.mjs';
+import { PAYMENT_MONTHS } from '../../../lib/finance/economic-followup-questions.mjs';
+import { lastMonthEnd } from '../../../lib/finance/twin-changes-copy.mjs';
 import { entityName, loadEntities, selectedEntity } from './entities.js';
 import { relationshipWorkItems, OVERVIEW_LIMITS } from './relationship-center.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
@@ -53,15 +56,29 @@ export function guidedQuestions(ctx, { providerId = null } = {}) {
   ];
 }
 
-/** Perguntas sobre a dívida. Uma leitura do Twin por empresa responde a todas; leitura que falha é refeita na próxima vez. */
-function economicQuestions(ctx, { entity, asOf }) {
-  const reads = new Map();
-  const read = () => {
-    const id = entity();
-    if (!reads.has(id)) reads.set(id, ctx.api(`economic-twin/structure?${new URLSearchParams({ organization_id: ctx.organization.id, ...(id ? { legal_entity_id: id } : {}), ...(asOf ? { as_of: asOf } : {}) })}`).catch((error) => { reads.delete(id); throw error; }));
-    return reads.get(id);
+/** Perguntas sobre a dívida. Uma leitura por fonte e por empresa responde a todas que a usam; leitura que falha é refeita na próxima vez. */
+function economicQuestions(ctx, { entity, entities, asOf }) {
+  const reads = new Map(), today = cutoffToday(), org = ctx.organization.id;
+  const path = {
+    structure: (id) => `economic-twin/structure?${new URLSearchParams({ organization_id: org, ...(id ? { legal_entity_id: id } : {}), ...(asOf ? { as_of: asOf } : {}) })}`,
+    changes: (id) => `economic-twin/changes?${new URLSearchParams({ organization_id: org, ...(id ? { legal_entity_id: id } : {}), as_of: asOf ?? today, since: lastMonthEnd(asOf ?? today) })}`,
+    payments: (id) => `spend/history?${new URLSearchParams({ organization_id: org, months: String(PAYMENT_MONTHS), ...(id ? { legal_entity_id: id } : {}) })}`,
+    missions: (id) => `economic-missions?${new URLSearchParams({ organization_id: org, queue: 'operations', ...(id ? { legal_entity_id: id } : {}) })}`
   };
-  return ECONOMIC_QUESTIONS.map((q) => ({ ...q, scoped: true, run: async () => economicAnswer(q.key, await read(), { entity: entity(), edits: ctx.can('edit_profile') }) }));
+  const read = (source, id) => {
+    const key = `${source}|${id ?? ''}`;
+    if (!reads.has(key)) reads.set(key, ctx.api(path[source](id)).catch((error) => { reads.delete(key); throw error; }));
+    return reads.get(key);
+  };
+  const nameOf = (id) => (entities?.available && entities.rows.length > 1 ? entityName(entities, id) : null);
+  return ECONOMIC_QUESTIONS.map((q) => ({ ...q, scoped: true, run: async () => {
+    const id = entity(), source = q.read ?? 'structure';
+    // A comparação de uma empresa não vê a dívida do nível do grupo: a estrutura, já lida ou lida agora, diz quanto ficou de fora.
+    const [data, around] = await Promise.all([read(source, id), source === 'changes' && id ? read('structure', id).then((r) => r.structure ?? null, () => null) : undefined]);
+    const out = economicAnswer(q.key, data, { entity: id, edits: ctx.can('edit_profile'), single: Boolean(entities?.available && entities.rows.length < 2), entityName: id ? undefined : nameOf, structure: around });
+    // Pagamentos e missões só têm a situação de hoje: com uma data de corte anterior na tela, isso é dito.
+    return asOf && asOf < today && ['payments', 'missions'].includes(source) ? { ...out, notes: [`Situação de hoje, ${formatDate(today)}. Esta leitura não volta à data de corte da página.`, ...out.notes] } : out;
+  } }));
 }
 
 /** Empresa em foco só para as perguntas sobre a dívida: a escolha daqui não muda a página que está atrás. */
@@ -100,7 +117,7 @@ export async function openGuidedQueries(ctx, { providerId = null, providerName =
         unread ? el('p', { class: 'callout callout-warning compact', role: 'alert', text: unread })
           : out.rows.length ? el('ol', { class: 'plain-list guided-rows' }, out.rows.map((row) => el('li', {}, [row.href ? el('a', { href: ctx.href(row.href), text: row.title }) : el('strong', { class: 'small', text: row.title }), mutedText(row.detail),
             row.step ? linkButton(row.step.label, ctx.href(row.step.href), { size: 'sm', variant: 'ghost', attrs: { 'aria-label': `${row.step.label}: ${row.title}` } }) : null].filter(Boolean))))
-            : el('p', { class: 'small', text: out.empty }),
+            : out.empty ? el('p', { class: 'small', text: out.empty }) : null,
         ...notes.map((text) => mutedText(text)),
         more ? el('div', { class: 'form-actions' }, linkButton(more.label, ctx.href(more.href), { size: 'sm' })) : null,
         out.source ? el('p', { class: 'muted small guided-source' }, [icon('file', { size: 12 }), ` Fonte: ${out.source}${out.rows.length && !q.scoped ? ` ${plural(out.rows.length, 'registro', 'registros')}.` : ''}`]) : null].filter(Boolean));
@@ -109,17 +126,20 @@ export async function openGuidedQueries(ctx, { providerId = null, providerName =
       show(el('p', { class: 'callout callout-danger compact', role: 'alert', text: `Não foi possível consultar agora${error.status === 403 ? ' (sem permissão para esta consulta)' : ''}. Nenhuma resposta foi inventada.` }));
     }
   };
-  const choices = [];
-  const group = (title, questions, extra = null) => el('section', { class: 'stack-sm' }, [el('h3', { class: 'small', text: title }), extra, el('div', { class: 'guided-questions', role: 'group', 'aria-label': title }, questions.map((q) => {
+  const choices = [], economic = debt ? economicQuestions(ctx, { entity: scope.value, entities, asOf }) : [];
+  const group = (title, questions) => el('section', { class: 'stack-sm' }, [el('h3', { class: 'small', text: title }), el('div', { class: 'guided-questions', role: 'group', 'aria-label': title }, questions.map((q) => {
     const node = button(q.label, { size: 'sm', variant: 'secondary', attrs: { 'aria-pressed': 'false', 'data-question': q.key }, onClick: () => ask(q, node) });
     choices.push(node);
     return node;
-  }))].filter(Boolean));
+  }))]);
   const dialog = drawer({ title: 'Consultas do Arandu', subtitle: providerName ? `Contexto: ${providerName}` : `Contexto: ${ctx.organization.legal_name}${asOf ? `, posição em ${formatDate(asOf)}` : ''}`, className: 'guided-drawer',
     body: el('div', { class: 'stack' }, [
       el('p', { class: 'callout callout-info compact', role: 'note', text: noModel ? 'Não há modelo de IA generativa configurado neste ambiente. Estas consultas respondem direto dos seus registros: nenhum texto é gerado, nada é decidido nem enviado daqui.'
         : 'Consultas determinísticas sobre os seus registros, sem modelo de IA: nenhum texto é gerado, nada é decidido nem enviado daqui.' }),
-      debt ? group('Dívida, prazos e covenants', economicQuestions(ctx, { entity: scope.value, asOf }), scope.node) : null,
+      scope.node, ...[['debt', 'Dívida e vencimentos'], ['follow', 'Pagamentos, covenants e missões']].map(([key, title]) => {
+        const own = economic.filter((q) => q.group === key);
+        return own.length ? group(title, own) : null;
+      }),
       group('Contratos e negociações', guidedQuestions(ctx, { providerId })), answer].filter(Boolean)) });
   queueMicrotask(() => choices[0]?.focus());
   return dialog;

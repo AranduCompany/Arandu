@@ -6,9 +6,9 @@
 
 import { attrsForHref, recordRefAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, formatDateTime, cutoffHint, cutoffToday, productLabel, todayIso, plural, textSpan } from '../core.js';
-import { card, button, field, errorState, tag, confirmDialog, linkButton, skeleton, tabs, toast, mutedText } from '../ui.js';
+import { card, button, field, fieldsBlocked, errorState, tag, confirmDialog, linkButton, skeleton, tabs, toast, mutedText } from '../ui.js';
 import { economicEntitySelect, entitiesGate, loadEntities, entityName } from './entities.js';
-import { PREMISE_SYSTEMS, SCHEDULE_REASONS, premiseFromForm, mergeHolidays } from '../../../lib/finance/economic-impact-copy.mjs';
+import { PREMISE_MAX_MONTHS, PREMISE_START_HINT, PREMISE_SYSTEMS, SCHEDULE_REASONS, premiseFromForm, suggestedPremiseStart, mergeHolidays } from '../../../lib/finance/economic-impact-copy.mjs';
 import { nationalBankHolidaysBetween } from '../../../lib/finance/brazil-bank-holidays.mjs';
 import { SCENARIO_FIELDS, MAX_SCENARIOS, buildScenarioQuestion } from '../../../lib/finance/economic-scenario-question.mjs';
 import { buildEconomicReport, REPORT_KINDS } from '../../../lib/finance/economic-report.mjs';
@@ -196,8 +196,8 @@ export async function economicCenter(ctx) {
 
   // ───────── Premissas declaradas ─────────
   function premisesPanel() {
-    const start = el('input', { class: 'input', type: 'date', name: 'start', value: todayIso() });
-    const term = el('input', { class: 'input', type: 'number', name: 'term', min: '1', max: '360', value: '12' });
+    const start = el('input', { class: 'input', type: 'date', name: 'start', value: suggestedPremiseStart(todayIso()) });
+    const term = el('input', { class: 'input', type: 'number', name: 'term', min: '1', max: String(PREMISE_MAX_MONTHS), value: '12' });
     const system = el('select', { class: 'input', name: 'system' }, PREMISE_SYSTEMS.map(({ value, label }) => el('option', { value, text: label })));
     const src = el('input', { class: 'input', type: 'text', name: 'source', maxlength: '200', placeholder: 'De onde vem esta premissa' });
     const holidays = el('input', { class: 'input', type: 'text', name: 'holidays', value: 'nenhum' });
@@ -207,7 +207,7 @@ export async function economicCenter(ctx) {
     const form = el('form', { class: 'eco-premises', novalidate: 'novalidate' }, [
       mutedText('Premissas são declarações da empresa, não valores contratuais. Valem para esta conversa e são descartadas ao trocar a entidade ou a data.'),
       el('div', { class: 'impact-form-grid' }, [
-        field({ label: 'Início do cronograma', control: start }), field({ label: 'Prazo (meses)', control: term }),
+        field({ label: 'Início do cronograma', control: start, hint: PREMISE_START_HINT }), field({ label: 'Prazo (meses)', control: term }),
         field({ label: 'Sistema de amortização', control: system }), field({ label: 'Fonte da premissa', control: src }),
         field({ label: 'Feriados', control: holidays, hint: 'Valem para o cronograma e para a janela do CDI. Feriado não declarado não é presumido.' }),
         field({ label: 'Limiar de materialidade (R$)', control: threshold, optionalLabel: true, hint: 'Necessário só para preparar uma missão.' }),
@@ -225,12 +225,13 @@ export async function economicCenter(ctx) {
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       const parsed = premiseFromForm({ startDate: start.value, termMonths: term.value, system: system.value, source: src.value, holidays: holidays.value });
-      const errors = parsed.ok ? [] : [...parsed.errors];
       const amount = threshold.value.trim() ? moneyInput(threshold.value) : null;
-      if (amount !== null && !(amount > 0 && amount < 1e15)) errors.push('Limiar: valor positivo em reais, como 50.000,00.');
-      if (amount !== null && thresholdSource.value.trim().length < 3) errors.push('Fonte do limiar: descreva a política que o define.');
-      if (errors.length) { message.textContent = errors.join(' '); message.hidden = false; return; }
       message.hidden = true;
+      if (fieldsBlocked([
+        ...[['startDate', start], ['termMonths', term], ['system', system], ['source', src], ['holidays', holidays]].map(([key, control]) => [control, Boolean(parsed.fields?.[key]), parsed.fields?.[key]]),
+        [threshold, amount !== null && !(amount > 0 && amount < 1e15), 'Informe um valor positivo em reais, como 50.000,00.'],
+        [thresholdSource, amount !== null && thresholdSource.value.trim().length < 3, 'Descreva a política que define o limiar.']
+      ])) return;
       try {
         // As exposições que precisam de premissa vêm do próprio motor; nada é presumido pela tela.
         const query = new URLSearchParams(scopeNow());
