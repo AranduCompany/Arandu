@@ -195,7 +195,13 @@ test('workspace da instituição sem contrato vigente oferece registrar o existe
     ok: true, provider: { id: P_NOVO, name: 'Banco Novo' }, neutrality: 'Fatos.', contracts: [], facilities: [], rfqs: [], invites: [], proposals: [], balances: [], contacts: [], issues: [], relationships: [], map: [], timeline: [], reviews: [], templates: [],
     metrics: { invited: 0, responded: 0, response_rate: null, median_response_days: null, active_contracts: 0, open_issues: 0, median_resolution_days: null, definitions: {} } }) }));
   await page.goto(`/finance/providers.html?provider_id=${P_NOVO}`);
-  await page.getByRole('dialog', { name: 'Banco Novo' }).locator('.rel-start').getByRole('button', { name: 'Registrar contrato existente' }).click();
+  // Aviso com botão ao lado: em tela estreita o botão desce, e o texto não fica numa coluna de poucas letras.
+  const start = page.getByRole('dialog', { name: 'Banco Novo' }).locator('.rel-start'), size = page.viewportSize();
+  await page.setViewportSize({ width: 360, height: 800 });
+  expect(await start.evaluate((box) => box.querySelector('span').clientWidth || box.children[1].getBoundingClientRect().width)).toBeGreaterThan(180);
+  expect(await start.evaluate((box) => { const body = box.closest('.drawer-body'); return body.scrollWidth - body.clientWidth; })).toBeLessThanOrEqual(0);
+  await page.setViewportSize(size);
+  await start.getByRole('button', { name: 'Registrar contrato existente' }).click();
   await expect(page.locator('#contract-import-form').getByLabel(/^Instituição financeira/)).toHaveValue(P_NOVO);
 });
 
@@ -712,6 +718,14 @@ test('catálogo: busca, família, suporte real e ação apropriada por modalidad
   await page.goto('/finance/providers.html');
   await page.getByRole('button', { name: 'Catálogo de produtos' }).click();
   const drawerNode = page.getByRole('dialog', { name: 'Catálogo de produtos financeiros' });
+  await expect(drawerNode.locator('.catalog-item').first()).toBeVisible();
+  // Tela estreita: a etiqueta mais longa quebra a linha, e o botão de fechar não encolhe ao lado do subtítulo.
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 360, height: 800 });
+  expect(await drawerNode.locator('.catalog-item').evaluateAll((items) => Math.max(...items.map((item) => item.scrollWidth - item.clientWidth)))).toBeLessThanOrEqual(0);
+  expect(await drawerNode.locator('.drawer-body').evaluate((body) => body.getBoundingClientRect().right - Math.max(...[...body.querySelectorAll('.catalog-item')].map((item) => item.getBoundingClientRect().right)))).toBeGreaterThanOrEqual(16);
+  expect((await drawerNode.getByRole('button', { name: 'Fechar painel' }).boundingBox()).width).toBeGreaterThanOrEqual(36);
+  await page.setViewportSize(size);
   await drawerNode.getByLabel('Buscar produto financeiro').fill('fianca');
   const fianca = drawerNode.locator('.catalog-item').filter({ hasText: 'Fiança bancária' });
   await expect(fianca).toContainText('Registrar contrato com condições estruturadas');

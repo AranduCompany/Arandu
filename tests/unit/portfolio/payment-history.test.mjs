@@ -37,6 +37,21 @@ test('operação sem o componente tira o total da comparação, não as outras o
   assert.deepEqual(interest.by_operation.map((row) => [row.operation, row.institution, row.delta, row.delta_pct]), [['Equipamentos', 'Horizonte', '-10.00', '-10.0']]);
 });
 
+test('um mês a menos não parece queda: cada comparação diz quantos meses foram lançados de cada lado', () => {
+  const interest = (input) => { const { currencies: [brl], open_month } = read(input); return { ...brl.components.find((row) => row.key === 'interest'), open_month }; };
+  const paid = (id, months) => months.map((month) => pay(id, month, { interest_amount: '100.00' }));
+  const before = ['2026-08', '2026-09', '2026-10'];
+  // Dois de janeiro: a janela atual tem dois pagamentos e a anterior, três. O custo por mês não mudou.
+  const january = interest({ asOf: '2027-01-02', payments: paid(B, [...before, '2026-11', '2026-12']) });
+  assert.deepEqual([january.delta, january.comparable, january.months_note, january.by_operation[0].months_note, january.open_month], ['-100.00', true, '2 meses lançados contra 3', '2 meses lançados contra 3', '2027-01']);
+  // Janeiro pago: as duas janelas têm três meses, e a frase some.
+  const settled = interest({ asOf: '2027-01-31', payments: paid(B, [...before, '2026-11', '2026-12', '2027-01']) });
+  assert.deepEqual([settled.delta, settled.months_note, settled.by_operation[0].months_note, settled.open_month], ['0.00', null, null, null]);
+  // Operação nova: o que parece alta também são meses a mais. Com várias operações, o total diz quantas estão assim.
+  const mixed = interest({ asOf: '2027-01-31', payments: [...paid(B, [...before, '2026-11', '2026-12', '2027-01']), ...paid(A, ['2026-10', '2026-11', '2026-12', '2027-01'])] });
+  assert.deepEqual([mixed.months_note, mixed.by_operation.map((row) => row.months_note)], ['1 de 2 operações com número diferente de meses lançados', ['3 meses lançados contra 1', null]]);
+});
+
 test('pago × cronograma: cada mês tem uma situação; ausência de lançamento não vira zero nem inadimplência', () => {
   const { plan } = read({ payments: [pay(A, '2026-10', { principal_amount: '800.00' }), pay(A, '2026-11', { principal_amount: '700.00' }), pay(B, '2026-10', { principal_amount: '500.00' }, { paid_on: '2026-10-20' })],
     repayments: [due(A, '2026-10', '800.00'), due(A, '2026-11', '800.00'), due(A, '2026-12', '800.00'), due(B, '2026-10', '500.00')] });

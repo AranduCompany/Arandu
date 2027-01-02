@@ -43,6 +43,17 @@ test('custo pago: janela atual × anterior por componente; principal fora; ausen
   assert.equal(state.writes, 0);
 });
 
+test('um mês a menos na janela atual é dito no lugar do percentual', async () => {
+  h.reset();
+  for (const back of [5, 4, 3, 2, 1]) state.payments.push(pay({ facility_id: h.FAC_CDI, competence: monthStart(back), paid_on: monthStart(back), interest_amount: '100.00' }));
+  let result;
+  const r = await ask(h.scriptedProvider([h.toolCall('get_financial_performance', { months: 3 }), (opt) => { result = h.lastToolResult(opt); return h.answer('Comparado.'); }]));
+  const { comparison } = result.data.by_currency[0].cost_components.find((x) => x.component === 'interest');
+  assert.deepEqual([comparison.status, comparison.delta, comparison.months_note, comparison.contribution_by_operation[0].months_note], ['comparable', '-100.00', '2 meses lançados contra 3', '2 meses lançados contra 3']);
+  assert.match(JSON.stringify(r), /, com 2 meses lançados contra 3/);
+  assert.doesNotMatch(JSON.stringify(r), /-33,3%/);
+});
+
 test('sem pagamentos: lacuna declarada, nunca zero', async () => {
   h.reset();
   let result;

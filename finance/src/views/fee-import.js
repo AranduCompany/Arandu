@@ -8,7 +8,7 @@
 // após falha; repetir reenvia a mesma intenção.
 
 import { el, icon, formatDate, moneyIn, uid, plural, textSpan, textItem } from '../core.js';
-import { button, drawer, field, toast, sessionLink, confirmDialog, mutedText } from '../ui.js';
+import { button, drawer, field, fieldsBlocked, toast, sessionLink, confirmDialog, mutedText } from '../ui.js';
 import { CHARGING_UNITS } from '../../../lib/finance/fee-intelligence.mjs';
 import { groupContracts } from './contract-field.js';
 import { loadEntities } from './entities.js';
@@ -99,16 +99,12 @@ export function openFeeImport(ctx, { contracts = [], contractId = null } = {}) {
   fileInput.addEventListener('change', () => { delimiterField.hidden = numbersField.hidden = /\.xlsx$/i.test(fileInput.files?.[0]?.name || ''); });
   async function readFile() {
     const f = fileInput.files?.[0];
-    const problems = [];
-    if (!contract.value) problems.push('Selecione o contrato.');
-    if (!f) problems.push('Escolha um arquivo CSV ou XLSX.');
-    if (!/^[\p{L}\p{N} ._:/-]{3,100}$/u.test(source.value.trim())) problems.push('Informe a origem com 3 a 100 caracteres (letras, números, espaço e . _ : / -).');
     const format = f && (/\.xlsx$/i.test(f.name) ? 'xlsx' : /\.csv$/i.test(f.name) ? 'csv' : null);
-    if (f && !format) problems.push('Formato não suportado: use .csv ou .xlsx.');
-    if (f && f.size > IMPORT_LIMITS.bytes) problems.push(`Arquivo com ${Math.ceil(f.size / 1024)} KiB passa do limite de ${IMPORT_LIMITS.bytes / 1024} KiB. Divida-o em partes.`);
-    if (f && f.size === 0) problems.push('Arquivo vazio.');
-    if (problems.length) { fileErr.replaceChildren(...problems.map((p) => el('p', { text: p }))); fileErr.hidden = false; return; }
+    const fileProblem = !f ? 'Escolha um arquivo CSV ou XLSX.' : !format ? 'Formato não suportado: use .csv ou .xlsx.'
+      : f.size > IMPORT_LIMITS.bytes ? `Arquivo com ${Math.ceil(f.size / 1024)} KiB passa do limite de ${IMPORT_LIMITS.bytes / 1024} KiB. Divida-o em partes.` : f.size === 0 ? 'Arquivo vazio.' : null;
     fileErr.hidden = true;
+    if (fieldsBlocked([[contract, !contract.value, 'Selecione o contrato.'], [fileInput, fileProblem, fileProblem],
+      [source, !/^[\p{L}\p{N} ._:/-]{3,100}$/u.test(source.value.trim()), 'Informe a origem com 3 a 100 caracteres (letras, números, espaço e . _ : / -).']])) return;
     const bytes = new Uint8Array(await f.arrayBuffer());
     Object.assign(state, { file: f, bytes, format, preview: null });
     if (format === 'csv') {

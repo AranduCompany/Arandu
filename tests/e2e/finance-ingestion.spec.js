@@ -103,13 +103,18 @@ test('validação local: separador errado, limite de tamanho e mapeamento incomp
   await page.goto('/finance/fees.html');
   await page.locator('#fee-import-trigger').click();
   const dialog = page.getByRole('dialog', { name: 'Importar tarifas cobradas' });
+  // O que falta é dito no próprio campo, com o foco no primeiro.
+  await dialog.getByRole('button', { name: 'Ler colunas' }).click();
+  await expect(dialog.getByLabel(/^Arquivo/)).toHaveAccessibleDescription('Escolha um arquivo CSV ou XLSX.');
+  await expect(dialog.getByLabel(/^Origem do arquivo/)).toHaveAccessibleDescription(/Informe a origem com 3 a 100 caracteres/);
+  await expect(dialog.locator('[aria-invalid=true]').first()).toBeFocused();
   await dialog.getByLabel(/^Separador/).selectOption(',');
   await upload(page, dialog);
   await expect(dialog.getByRole('alert')).toContainText('Troque o separador');
   await dialog.getByLabel(/^Separador/).selectOption(';');
   await dialog.getByLabel(/^Arquivo/).setInputFiles({ name: 'grande.csv', mimeType: 'text/csv', buffer: Buffer.alloc(70000, 'a') });
   await dialog.getByRole('button', { name: 'Ler colunas' }).click();
-  await expect(dialog.getByRole('alert')).toContainText('passa do limite de 64 KiB');
+  await expect(dialog.getByLabel(/^Arquivo/)).toHaveAccessibleDescription(/passa do limite de 64 KiB/);
   await dialog.getByLabel(/^Arquivo/).setInputFiles({ name: 'tarifas.csv', mimeType: 'text/csv', buffer: Buffer.from(CSV.replace('Serviço', 'Item')) });
   await dialog.getByRole('button', { name: 'Ler colunas' }).click();
   await dialog.getByRole('button', { name: 'Gerar prévia' }).click();

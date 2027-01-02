@@ -58,6 +58,21 @@ test('empresa em foco: diz o que foi pago no nível do grupo, sem somar, e leva 
   await expect(note.getByRole('link', { name: 'Ver o grupo' })).toHaveAttribute('href', /entidade=grupo&meses=6/);
 });
 
+test('no começo do mês, um pagamento a menos não aparece como queda do custo', async ({ page }) => {
+  const paid = ['2026-08', '2026-09', '2026-10', '2026-11', '2026-12'].map((month) => payment(EQUIP, month, { interest_amount: '1000.00' }));
+  await setup(page, { more: { asOf: '2027-01-02', payments: paid, repayments: [], fees: [] } });
+  await page.goto('/finance/spend.html?meses=3');
+  const brl = page.getByTestId('history-BRL');
+  await expect(brl).toContainText(/−R\$\s1\.000,00Juros pagos, com 2 meses lançados contra 3\./);
+  await expect(page.locator('.hist-compare summary')).toContainText('2 meses lançados contra 3.');
+  await expect(page.locator('.hist-compare')).toContainText('Janeiro de 2027 entra só até 02 de jan de 2027.');
+  await expect(page.locator('main')).not.toContainText('33,3%');
+  // O link da operação cabe no dedo, também na lista aberta.
+  await page.locator('.hist-compare summary').click();
+  expect((await page.locator('.hist-parts').getByRole('link', { name: 'Equipamentos' }).boundingBox()).height).toBeGreaterThanOrEqual(24);
+  expect(await overflow(page)).toBeLessThanOrEqual(1);
+});
+
 test('instituição do link: o topo e os registros são só dela, e trocar a escolha atualiza os dois', async ({ page }) => {
   const P1 = id(21), P2 = id(22), records = [];
   const { calls } = await setup(page, { providers: [{ id: P1, name: 'Banco Atlas' }, { id: P2, name: 'Banco Horizonte' }], onRecords: (query) => records.push(query) });
