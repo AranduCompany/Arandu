@@ -1,13 +1,14 @@
 import { el } from '../core.js';
 import { card, button, field, loading, errorState } from '../ui.js';
 import { entityName, outsideEntityText } from './entities.js';
+import { defaultPeriod } from '../../../lib/finance/default-period.mjs';
 
 // Value Intelligence no Painel: cartões compostos no servidor (valor, tarifas,
 // oportunidades) por moeda, entidade e período, com cobertura e links de ação.
 export function executiveSection(ctx, entities) {
-  const year = new Date().getUTCFullYear();
-  const start = el('input', { type: 'date', value: `${year}-01-01` });
-  const end = el('input', { type: 'date', value: `${year}-12-31` });
+  const usual = defaultPeriod();
+  const start = el('input', { type: 'date', value: usual.start });
+  const end = el('input', { type: 'date', value: usual.end });
   const entity = el('select', {}, [['', entities.scope === 'group' ? 'Todas as entidades' : 'Todas as minhas entidades'], ...entities.rows.map((x) => [x.id, entityName(entities, x.id)])].map(([value, text]) => el('option', { value, text })));
   const out = el('div', { class: 'stack' }, loading());
   const load = async () => {

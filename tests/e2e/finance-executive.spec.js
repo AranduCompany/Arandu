@@ -73,3 +73,18 @@ test('indisponibilidade da inteligência de valor não derruba o painel nem inve
   await page.getByRole('tab', { name: /^Tarefas/ }).click();
   await expect(page.getByRole('heading', { name: 'Tarefas' })).toBeVisible();
 });
+
+// Com o ano civil corrente, as quatro telas abriam janeiro vazias, como se a empresa não tivesse registro nenhum.
+test('em janeiro, Tarifas, Valor e savings, Registros de custos e o Painel abrem com o ano que acabou, no mesmo período', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2027-01-02T12:00:00Z'));
+  const calls = await setup(page), range = (path) => { const last = calls.filter((c) => c.path === path).at(-1)?.query; return [last?.start, last?.end]; };
+  for (const [url, tab, path, from, to] of [
+    ['/finance/dashboard.html', 'Valor', 'executive', 'Início do período', 'Fim do período'], ['/finance/fees.html', null, 'fees', 'Período inicial', 'Período final'],
+    ['/finance/value.html', null, 'value', 'Período inicial', 'Período final'], ['/finance/spend.html', 'Registros', 'spend', 'Início', 'Fim']]) {
+    await page.goto(url);
+    if (tab) await page.getByRole('tab', { name: tab }).click();
+    await expect.poll(() => range(path), url).toEqual(['2026-01-01', '2028-12-31']);
+    await expect(page.getByLabel(from, { exact: true }), url).toHaveValue('2026-01-01');
+    await expect(page.getByLabel(to, { exact: true }), url).toHaveValue('2028-12-31');
+  }
+});
