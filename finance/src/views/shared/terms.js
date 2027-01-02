@@ -11,6 +11,7 @@ export const DEFINITIONS = Object.freeze({
   interest_rate_month: 'Taxa nominal mensal informada pela instituição. Não inclui tarifas nem tributos.',
   cet_year: 'Custo Efetivo Total anual declarado pela instituição: juros, tarifas, tributos e seguros. O Arandu não calcula CET.',
   index_spread: 'Acréscimo anual sobre o indexador (CDI, IPCA…). O custo final depende da variação futura do índice.',
+  index_percentage: 'Parte da taxa CDI que o crédito cobra: em 110% do CDI, a taxa de cada dia útil é a do CDI vezes 1,1. O custo final depende da variação futura do CDI.',
   grace_months: 'Meses iniciais sem pagamento de principal. O tratamento dos juros na carência varia por contrato.',
   amortization: 'PRICE: parcelas iguais. SAC: amortização constante, parcelas decrescentes. Bullet: principal no fim.',
   fees_amount: 'Tarifas pontuais informadas (cadastro, estruturação, registro).',
@@ -27,6 +28,9 @@ export const DEFINITIONS = Object.freeze({
 });
 
 export function fieldsByKey(product) { return Object.fromEntries(PRODUCTS[product].proposalFields.map((field) => [field.key, field])); }
+
+/** Condições a mostrar de uma proposta: sem o campo de taxa que ela própria dispensa, que em branco pareceria informação que falta. */
+export const proposalTermFields = (product, terms) => PRODUCTS[product].proposalFields.filter((field) => !rateFieldIdle(field.key, terms));
 
 export function coverage(product, terms) {
   // Campo de taxa que a própria proposta dispensa (mensal num crédito em CDI + spread) não é condição que falta.

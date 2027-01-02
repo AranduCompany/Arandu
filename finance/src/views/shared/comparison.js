@@ -112,7 +112,7 @@ export function comparisonMatrix(rfq, proposals, { currentRevision = rfq.revisio
     history.replaceState(history.state, '', url.pathname + url.search + url.hash);
   };
   const visible = row => {
-    if (detail.value === 'summary' && !byKey[row.key].comparable && !['index', 'index_spread', 'amortization', 'collateral_required'].includes(row.key)) return false;
+    if (detail.value === 'summary' && !byKey[row.key].comparable && !['index', 'index_spread', 'index_percentage', 'amortization', 'collateral_required'].includes(row.key)) return false;
     return filter.value === 'all' || (filter.value === 'differences' && row.differs) ||
       (filter.value === 'missing' && (row.missing_count || row.invalid_count)) ||
       (filter.value === 'changed' && data.columns.some(column => column.changed_keys.includes(row.key)));

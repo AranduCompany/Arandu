@@ -10,8 +10,7 @@ import { PRODUCTS } from '../../../lib/finance/product-fields.mjs';
 import { el, icon, formatDateTime, formatDate, plural, textSpan, textStrong, notHere } from '../core.js';
 import { card, pill, tag, button, linkButton, discardDialog, emptyState, errorState, loading, drawer, field, catalogControl, toast, readableError, onSubmit, definitionList, mutedText } from '../ui.js';
 import { recordedAwaitsReview, recordedCounts } from '../../../lib/finance/negotiation-next-step.mjs';
-import { rateFieldIdle } from '../../../lib/finance/proposal-rate.mjs';
-import { keyTerms, coverage } from './shared/terms.js';
+import { keyTerms, coverage, proposalTermFields } from './shared/terms.js';
 import { memberName } from './shared/people.js';
 
 // Espelho dos papéis da API (RLS e RPC continuam decidindo): só orienta a tela.
@@ -92,7 +91,7 @@ export function externalProposalsSection(ctx, rfq, { onChange = null } = {}) {
 
 const blank = (value) => value === null || value === undefined || value === '';
 // Condições que a transcrição pode ter: sem a instituição, que já é o título, e sem o campo de taxa que a própria proposta dispensa.
-const transcribable = (product, terms) => PRODUCTS[product].proposalFields.filter((spec) => spec.key !== 'institution' && !rateFieldIdle(spec.key, terms));
+const transcribable = (product, terms) => proposalTermFields(product, terms).filter((spec) => spec.key !== 'institution');
 const missingNames = (product, terms) => transcribable(product, terms).filter((spec) => spec.comparable && blank(terms?.[spec.key])).map((spec) => spec.label.replace(/\s*\(.*\)$/, ''));
 
 /** Tudo o que foi transcrito, na moeda do material, para comparar linha a linha com o original antes de gravar ou de conferir. */

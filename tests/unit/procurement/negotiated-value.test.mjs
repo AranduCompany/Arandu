@@ -30,6 +30,8 @@ test('condição diferente ou não informada tira o cálculo e diz qual é', () 
   // Em CDI não há total a calcular, mas o spread e as tarifas que a instituição informou continuam sendo o que mudou.
   const cdi = { index: 'cdi', interest_rate_month: 1.29, index_spread: 3.4, fees_amount: 96000 };
   assert.equal(plain(find([version(1, cdi), version(2, { ...cdi, interest_rate_month: 1.24, index_spread: 3.1, fees_amount: 60000 })]).change), '"Spread de 3,40% para 3,10% ao ano; tarifas de R$ 96.000,00 para R$ 60.000,00"');
+  const share = { index: 'cdi', interest_rate_month: undefined, index_percentage: 114 };
+  assert.equal(plain(find([version(1, share), version(2, { ...share, index_percentage: 110 })]).change), '"Percentual do CDI de 114,00% para 110,00%"');
   assert.equal(find([version(1, { offered_amount: 1 }), version(2)]).change, null, 'com o valor diferente, comparar a taxa enganaria');
   assert.match(why({ grace_months: 3 }, { grace_months: 3 }), /há carência/);
   assert.match(why({ term_months: 72 }, { term_months: 72 }), /72 meses, e um registro de valor cobre até cinco anos/);
