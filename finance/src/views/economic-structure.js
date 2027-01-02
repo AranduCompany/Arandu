@@ -10,6 +10,7 @@ import { outsideDebtNote } from './shared/group-level.js';
 import { unavailableText } from '../../../lib/finance/economic-twin-copy.mjs';
 import { leftKind, nextDue } from '../../../lib/finance/maturity-only.mjs';
 import { covenantOverdue, covenantSituation, covenantValue } from '../../../lib/finance/covenant-panel-copy.mjs';
+import { debtAfterMeasurement } from '../../../lib/finance/debt-since-measurement.mjs';
 import { wholeMoney } from '../../../lib/finance/display-text.mjs';
 import { portfolioHref } from '../../../lib/finance/intent-actions.mjs';
 
@@ -205,7 +206,7 @@ export function covenantsPanel(ctx, data, entity = null) {
       { label: 'Covenant', cell: (i) => (UUID.test(String(i.contract_id ?? '')) ? el('a', { href: ctx.href(`/finance/covenants.html?${new URLSearchParams({ contract_id: i.contract_id, contrato: i.contract_id })}`), ...recordAttrs('obrigacao', i.obligation_id), text: i.title }) : i.title) },
       ...(group ? [{ label: 'Entidade', cell: (i) => i.entity }] : []),
       { label: 'Limite', cell: (i) => (i.threshold === null ? 'Não informado' : el('div', {}, [textSpan(`${i.operator ?? ''} ${unit(i, i.threshold)}`.trim()), i.metric && !i.title.includes(i.metric) ? el('span', { class: 'row-sub', text: i.metric }) : null])) },
-      { label: 'Última medição', num: true, cell: (i) => (i.last_measurement ? el('div', {}, [textSpan(unit(i, i.last_measurement.value)), el('span', { class: 'row-sub', text: `em ${formatDate(i.last_measurement.period_end)}` })]) : 'Sem medição') },
+      { label: 'Última medição', num: true, cell: (i) => { const after = debtAfterMeasurement(i, data.structure?.operations).length; return i.last_measurement ? el('div', {}, [textSpan(unit(i, i.last_measurement.value)), el('span', { class: 'row-sub', text: `em ${formatDate(i.last_measurement.period_end)}` }), after ? el('span', { class: 'row-sub warn-text', text: `antes de ${plural(after, 'dívida nova', 'dívidas novas')}` }) : null].filter(Boolean)) : 'Sem medição'; } },
       { label: 'Folga até o limite', num: true, cell: (i) => unit(i, i.last_measurement?.headroom ?? null) ?? '—' },
       { label: 'Próximo prazo', cell: (i) => (i.next ? el('div', {}, [textSpan(formatDate(i.next.due_on)), el('span', { class: 'row-sub', text: i.next.state })]) : 'Nenhum período aberto') },
       { label: 'Situação', cell: (i) => { const late = covenantOverdue(i, formatDate); return late ? el('div', {}, [tag(...covenantSituation(i)), el('span', { class: 'row-sub', text: late })]) : tag(...covenantSituation(i)); } }

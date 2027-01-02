@@ -11,6 +11,7 @@ import { recordPage } from '../../../../lib/finance/record-links.mjs';
 import { covenantValue, currentPeriods, obligationState } from './covenant-shared.js';
 import { reviewHandoff, roomStudy } from './covenant-treat.js';
 import { evidenceDocument, reviewEvidence } from './covenant-evidence.js';
+import { sinceMeasurement } from './covenant-since.js';
 
 const FREQUENCY = { once: 'Uma vez', monthly: 'Mensal', quarterly: 'Trimestral', annually: 'Anual' };
 const WAIVER = { requested: 'Pedida', approved: 'Aprovada', rejected: 'Rejeitada', expired: 'Vencida', revoked: 'Revogada' };
@@ -94,6 +95,8 @@ export async function readRecord(ctx, { kind, id }, panel) {
     return dialog;
   };
   const nameOf = (form) => (form.post === STEP_FORM.measure && f.has_data ? (f.metric ? 'Registrar nova medição' : 'Registrar nova evidência') : form.label);
+  let periods = null;
+  const readPeriods = () => (periods ??= ctx.api(`covenants?${query(ctx, { format: 'records', obligation_id: p.obligation_id })}`).catch((error) => { periods = null; throw error; }));
   const measure = [...acts.main, ...acts.more].find((form) => form.post === STEP_FORM.measure && f.metric);
   return {
     title: p.title, subtitle: `${OBLIGATION_KINDS[p.kind] ?? 'Obrigação'} · ${formatDate(p.period_start)} a ${formatDate(p.period_end)}`, page: recordPage('covenant', p.id),
@@ -108,6 +111,7 @@ export async function readRecord(ctx, { kind, id }, panel) {
       ] } : null,
       { title: 'O que falta', testid: 'record-missing', body: gaps.length || acts.reviewByOther || !forms ? [forms ? null : el('div', { class: 'callout callout-warning compact', role: 'alert' }, [icon('alert', { size: 14 }),
         el('span', {}, [el('span', { text: 'As ações deste período não carregaram agora. ' }), el('button', { type: 'button', class: 'link-button', text: 'Tentar de novo', onclick: () => panel.reread() })])]), gaps.length ? el('ul', { class: 'impact-list', role: 'list' }, gaps.map((text) => el('li', { text }))) : null, acts.reviewByOther ? reviewHandoff(ctx, { period: p, recordedBy: acts.recordedBy }) : null].filter(Boolean) : null },
+      sinceMeasurement(ctx, { period: p, facts: f, readPeriods }),
       hasRoom(f, p.title) ? { title: 'Quanto falta para o limite', testid: 'record-room', body: roomStudy(ctx, { period: p, facts: f, onUse: measure ? (preset) => open(measure, preset) : null }) } : null,
       { title: 'Registro', body: definitionList([
         ['Prazo', formatDate(p.due_on)], f.grace_until && f.grace_until !== p.due_on ? ['Tolerância', `até ${formatDate(f.grace_until)}`] : null, ['Frequência', FREQUENCY[p.frequency] ?? 'Não informada'],
@@ -118,7 +122,7 @@ export async function readRecord(ctx, { kind, id }, panel) {
       { title: 'Evidências de entrega', body: data.evidence?.length ? recordRows(data.evidence.map((e) => [e.source_reference, formatDate(e.recorded_at), [e.provenance, `registrada por ${who(e.recorded_by)}`].filter(Boolean).join(' · '), evidenceDocument(ctx, e, p.contract_id)])) : null },
       { title: 'Revisões', body: data.reviews?.length ? recordRows(data.reviews.map((r) => [obligationState(r.status)[0], formatDateTime(r.reviewed_at), `${who(r.reviewed_by)}: ${r.reason}`])) : null },
       { title: 'Exceções', body: data.waivers?.length ? recordRows(data.waivers.map((w) => [WAIVER[w.status] ?? 'Situação não informada', `até ${formatDate(w.valid_until)}`, w.reason])) : null },
-      lazySection('Outros períodos', { testid: 'record-periods', read: () => ctx.api(`covenants?${query(ctx, { format: 'records', obligation_id: p.obligation_id })}`),
+      lazySection('Outros períodos', { testid: 'record-periods', read: readPeriods,
         render: ({ rows }) => { const others = rows.filter((row) => row.id !== p.id).sort((a, b) => b.due_on.localeCompare(a.due_on)).slice(0, OTHER_PERIODS);
           return others.length ? recordRows(others.map((row) => [recordLink(ctx, 'covenant', row.id, `${formatDate(row.period_start)} a ${formatDate(row.period_end)}`), tag(...obligationState(row.facts?.status)), `Prazo ${formatDate(row.due_on)}`])) : null; } })
     ],

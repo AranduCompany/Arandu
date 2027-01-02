@@ -78,7 +78,13 @@ test('registrar operação parte dos termos do contrato e exige o tipo', async (
   await expect(form.getByLabel('Referência da origem')).toHaveValue('Contrato 77, versão 2');
   await form.getByRole('button', { name: 'Registrar', exact: true }).click();
   expect(posts).toHaveLength(0);
+  // O tipo não vem do contrato: a falta dele é dita no campo, e não num balão que some.
+  await expect(form.getByLabel('Tipo')).toHaveAttribute('required', '');
+  await form.getByRole('button', { name: 'Registrar', exact: true }).click();
+  await expect(form.getByText('Escolha o tipo da operação.')).toBeVisible();
+  await expect(form.getByLabel('Tipo')).toBeFocused();
   await form.getByLabel('Tipo').selectOption('term_loan');
+  await expect(form.getByText('Escolha o tipo da operação.')).toBeHidden();
   await form.getByRole('button', { name: 'Registrar', exact: true }).click();
   await expect.poll(() => posts.length).toBe(1);
   expect(posts[0]).toMatchObject({ contract_id: CONTRACT, kind: 'term_loan', legal_entity_id: ENTITY, source: 'contract', spread_pct_year: '1.755' });

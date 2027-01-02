@@ -2,7 +2,7 @@
 // Extraído de company.js (v7.0): uma capability por módulo e rota.
 
 import { el, icon, money, percent, formatDateTime, CONTRACT_STATUS, PROPOSAL_STATUS, ROLE_LABELS, textSpan, textStrong, plural } from '../../core.js';
-import { card, tag, button, linkButton, emptyState, errorState, loading, toast, field, person, avatar, onSubmit, mutedText, toastError } from '../../ui.js';
+import { card, tag, button, linkButton, emptyState, errorState, loading, toast, field, fieldsBlocked, person, avatar, onSubmit, mutedText, toastError } from '../../ui.js';
 import { memberName } from '../shared/people.js';
 import { loadEntities } from '../entities.js';
 import { entitySettings, memberScopes } from '../entity-forms.js';
@@ -81,7 +81,7 @@ export async function settings(ctx) {
       button('Salvar', { type: 'submit', iconName: 'check' })]);
     onSubmit(meForm, async (event) => {
       event.preventDefault();
-      if (nameInput.value.trim().length < 2) { toast('Informe seu nome, com pelo menos 2 caracteres.', 'error'); nameInput.focus(); return; }
+      if (fieldsBlocked([[nameInput, nameInput.value.trim().length < 2, 'Informe seu nome, com pelo menos 2 caracteres.']])) return;
       try { await ctx.send('members/me', { organization_id: ctx.organization.id, display_name: nameInput.value.trim(), title: titleInput.value.trim() }, 'PATCH'); toast('Nome e cargo atualizados.'); ctx.reload(); }
       catch (error) { toastError(error); }
     });

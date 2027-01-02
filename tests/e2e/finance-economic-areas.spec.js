@@ -496,6 +496,21 @@ test('covenant registrado numa unidade aparece na empresa dela com a coluna que 
   await expect(covenants.locator('tbody tr').nth(1)).toContainText('Campinas');
 });
 
+test('aba de covenants do Twin diz quando a última medição é anterior a uma dívida nova', async ({ page }) => {
+  await setup(page);
+  await page.route('**/economic-twin/structure?**', (route) => {
+    const data = structureOf(ENT), [clause] = data.covenants.items, [first, second] = data.structure.operations;
+    clause.reach = { counts: 'debt', currency: null, entities: [ENT] };
+    Object.assign(first, { legal_entity_id: ENT, outstanding: '100.00', began_on: DAY(-10) });
+    Object.assign(second, { legal_entity_id: ENT, outstanding: '100.00', began_on: DAY(-400) });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, ...data }) });
+  });
+  await page.goto(`/finance/twin.html?entidade=${ENT}#covenants`);
+  const rows = page.getByTestId('twin-covenants').locator('tbody tr');
+  await expect(rows.filter({ hasText: 'Alavancagem máxima' })).toContainText('antes de 1 dívida nova');
+  await expect(rows.filter({ hasText: 'Cobertura de juros' })).not.toContainText('dívida nova');
+});
+
 test('Visão do Twin: vencimentos por prazo, covenants, custos e cobertura da entidade', async ({ page }) => {
   await setup(page);
   await page.goto(`/finance/twin.html?entidade=${ENT}#vencimentos`);

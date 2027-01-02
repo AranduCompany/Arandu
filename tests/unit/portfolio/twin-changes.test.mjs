@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { twinChanges } from '../../../lib/finance/twin-changes.mjs';
+import { changesHeadline, startsEmpty } from '../../../lib/finance/twin-changes-copy.mjs';
 
 const T0 = '2026-11-30T23:59:59.999Z', T1 = '2026-12-24T12:00:00.000Z', MID = '2026-12-10T10:00:00Z';
 const row = (id, over = {}) => ({ facility_id: id, name: `Operação ${id}`, legal_entity_id: 'e1', contract_id: null, currency: 'BRL', indexer: 'cdi', status: 'active', balance: { as_of: '2026-11-28', outstanding: '100.00', conflict: false }, ...over });
@@ -98,4 +99,14 @@ test('covenant medido no período traz a medição anterior da mesma cláusula',
 
 test('os dois momentos precisam estar em ordem', () => {
   assert.throws(() => twinChanges({ since: T1, until: T0 }), /anterior/);
+});
+
+test('momento anterior sem dívida registrada: diz que tudo entrou depois, sem comparar com o vazio', () => {
+  const first = run({ before: [], after: [row('a'), row('b', { balance: null })], created: new Map([['a', MID], ['b', MID]]) });
+  assert.equal(startsEmpty(first), true);
+  assert.equal(changesHeadline(first), 'As 2 operações foram registradas depois da data escolhida.');
+  assert.equal(changesHeadline(run({ before: [], after: [row('a')], created: new Map([['a', MID]]) })), 'A operação foi registrada depois da data escolhida.');
+  // Dívida anterior sem saldo é dívida que existia; e sem operação nenhuma não há o que ter entrado.
+  assert.equal(startsEmpty(run({ before: [row('a', { balance: null })], after: [row('a'), row('b')], created: new Map([['b', MID]]) })), false);
+  assert.equal(startsEmpty(run({ before: [], after: [] })), false);
 });

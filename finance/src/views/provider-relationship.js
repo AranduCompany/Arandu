@@ -9,7 +9,7 @@ import { debtClosed, endingsUnread, replacedBy } from '../../../lib/finance/sett
 import { unreadNote } from './shared/unread-note.js';
 import { linkAttrs } from '../../../lib/finance/record-links.mjs';
 import { el, icon, formatDate, moneyIn, percent, textSpan, textStrong, renewalStage, plural } from '../core.js';
-import { button, tag, field, drawer, toast, loading, errorState, moneyBlocked, onSubmit, mutedText, rateControl, toastError } from '../ui.js';
+import { button, tag, field, fieldsBlocked, drawer, toast, loading, errorState, moneyBlocked, onSubmit, mutedText, rateControl, toastError } from '../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
 import { relationshipContext, relationshipSummary, relationshipCoverageSection } from './relationship-context.js';
 import { entityTree } from '../../../lib/finance/entities.mjs';
@@ -311,7 +311,7 @@ export async function openProviderRelationship(ctx, provider, {initialDetail = n
       el('div', { class: 'form-actions span-2' }, button('Registrar questão', { variant: 'primary', type: 'submit', iconName: 'check' }))]);
     onSubmit(form, async (event) => {
       event.preventDefault();
-      if (title.value.trim().length < 3) { toast('Dê um título à questão.', 'error'); return; }
+      if (fieldsBlocked([[title, title.value.trim().length < 3, 'Dê um título à questão.']])) return;
       try {
         await ctx.send('provider-issues', { organization_id: ctx.organization.id, provider_id: provider.id, title: title.value.trim(), category: category.value,
           severity: severity.value, contract_id: contract.value || null, legal_entity_id: contract.value ? null : entity.value || null, due_on: due.value || null, description: description.value.trim() || null });
@@ -356,7 +356,7 @@ export async function openProviderRelationship(ctx, provider, {initialDetail = n
       event.preventDefault();
       if (moneyBlocked(form)) return;
       const values = Object.fromEntries([...scores.querySelectorAll('input')].filter((input) => input.value !== '').map((input) => [input.name, Number(input.value)]));
-      if (!Object.keys(values).length || !start.value || !end.value) { toast('Informe o período e ao menos uma nota.', 'error'); return; }
+      if (fieldsBlocked([[scores.querySelector('input'), !Object.keys(values).length, 'Informe ao menos uma nota.'], [start, !start.value, 'Informe o início do período.'], [end, !end.value, 'Informe o fim do período.']])) return;
       try {
         await ctx.send('provider-reviews', { organization_id: ctx.organization.id, provider_id: provider.id, template_id: template.value,
           period_start: start.value, period_end: end.value, scores: values, comment: comment.value.trim() || null });

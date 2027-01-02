@@ -7,7 +7,7 @@
 // claramente não pode fazer e mostra o erro do servidor quando ele recusa.
 import { graphContextCard } from './graph-context.js';
 import { el, icon, notHere, formatDate, formatDateTime, percent, textSpan, textStrong, textItem, plural } from '../core.js';
-import { button, tag, field, drawer, toast, loading, errorState, confirmDialog, onSubmit, readableError, mutedText, toastError } from '../ui.js';
+import { button, tag, field, fieldsBlocked, drawer, toast, loading, errorState, confirmDialog, onSubmit, readableError, mutedText, toastError } from '../ui.js';
 import { CONTRACT_CATEGORIES, MILESTONE_KINDS, RECURRENCES, contractTermFields } from '../../../lib/finance/contract-terms.mjs';
 import { knownConditions, termValue, termsList, termsEditor } from './contract-center/terms.js';
 import { contractSummaryCard } from './contract-center/summary.js';
@@ -268,7 +268,7 @@ export function openContract(ctx, contract, { initialDetail = null } = {}) {
       el('div', { class: 'form-actions' }, button(current.current_version ? 'Gravar nova versão' : 'Gravar versão 1', { variant: 'primary', type: 'submit', iconName: 'check' }))]);
     onSubmit(form, async (event) => {
       event.preventDefault();
-      if (current.current_version && reason.value.trim().length < 3) { toast('Explique a correção.', 'error'); return; }
+      if (current.current_version && fieldsBlocked([[reason, reason.value.trim().length < 3, 'Explique a correção.']])) return;
       try {
         await ctx.send('contract-terms', { contract_id: current.id, expected_version: current.current_version, terms: { ...editor.read(), ...(terms?.product_terms ? { product_terms: terms.product_terms } : {}) }, reason: reason.value.trim() || null });
         after('Termos gravados como nova versão.');
@@ -297,7 +297,7 @@ export function openContract(ctx, contract, { initialDetail = null } = {}) {
       el('div', { class: 'form-actions' }, button('Registrar aditivo', { variant: 'primary', type: 'submit', iconName: 'check' }))]);
     onSubmit(form, async (event) => {
       event.preventDefault();
-      if (!effectiveFrom.value) { toast('Informe a vigência do aditivo.', 'error'); return; }
+      if (fieldsBlocked([[title, title.value.trim().length < 2, 'Informe o título do aditivo.'], [effectiveFrom, !effectiveFrom.value, 'Informe a partir de quando o aditivo vale.']])) return;
       if (!await confirmDialog({ title: 'Registrar aditivo?', description: 'Aditivo é histórico: não pode ser editado nem apagado depois. Datas anteriores ficam preservadas nele.', confirmLabel: 'Registrar' })) return;
       try {
         await ctx.send('contract-amendments', {
@@ -331,7 +331,7 @@ export function openContract(ctx, contract, { initialDetail = null } = {}) {
       el('div', { class: 'form-actions' }, button('Criar marco', { variant: 'primary', type: 'submit', iconName: 'check' }))]);
     onSubmit(form, async (event) => {
       event.preventDefault();
-      if (title.value.trim().length < 2 || !due.value) { toast('Informe título e data do marco.', 'error'); return; }
+      if (fieldsBlocked([[title, title.value.trim().length < 2, 'Informe o título do marco.'], [due, !due.value, 'Informe a data do marco.']])) return;
       try {
         await ctx.send('contract-milestones', { contract_id: current.id, kind: kind.value, title: title.value.trim(), due_on: due.value,
           lead_days: Number(lead.value || 30), recurrence: recurrence.value, ends_after: until.value || null, owner_id: owner.value || null });

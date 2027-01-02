@@ -1,6 +1,6 @@
 // Cadastro de empresa do grupo: o formulário de Configurações e o caminho curto de quem ainda não tem nenhuma. Carregado sob demanda.
 import { el } from '../core.js';
-import { button, drawer, field, onSubmit, toast, toastError } from '../ui.js';
+import { button, drawer, field, fieldsBlocked, onSubmit, toast, toastError } from '../ui.js';
 import { entityTree } from '../../../lib/finance/entities.mjs';
 import { loadEntities } from './entities.js';
 
@@ -36,7 +36,7 @@ export function entityForm(ctx, entities, { first = false, submit = true, onSave
   ].filter(Boolean));
   onSubmit(form, async (event) => {
     event.preventDefault();
-    if (legalName.value.trim().length < 2) { toast(first ? 'Informe a razão social.' : 'Informe a razão social ou o nome da unidade.', 'error'); legalName.focus(); return; }
+    if (fieldsBlocked([[legalName, legalName.value.trim().length < 2, first ? 'Informe a razão social.' : 'Informe a razão social ou o nome da unidade.']])) return;
     const body = Object.fromEntries(new FormData(form));
     if (body.kind !== 'business_unit') delete body.parent_id;
     for (const [key, value] of Object.entries(body)) if (value === '') delete body[key];

@@ -58,6 +58,15 @@ test('casa a mais ou a menos, saldo zero e data antes do início são avisados s
   assert.match(read('1200000', '2025-12-31'), /anterior ao início da operação, em 10\/01\/2026/);
 });
 
+test('no primeiro saldo, a referência é o principal contratado; o uso do limite não é comparado com ele', () => {
+  const fresh = (facility, input) => texts(readBalance(rowOf(facility, []), input, '2026-11-30', TODAY)).join();
+  assert.match(fresh({ principal_amount: '2000000.00' }, { outstanding: '20000000' }), /dez vezes o principal contratado ou mais\. Confira as casas/);
+  assert.match(fresh({ principal_amount: '2000000.00' }, { outstanding: '200000' }), /um décimo do principal contratado ou menos/);
+  assert.equal(fresh({ principal_amount: '2000000.00' }, { outstanding: '1950000' }), '');
+  assert.equal(fresh({ principal_amount: null }, { outstanding: '20000000' }), '');
+  assert.equal(fresh({ kind: 'revolving_credit', principal_amount: '2000000.00' }, { used: '100000' }), '');
+});
+
 test('o cronograma confere o número digitado, e diz quando volta a conferir', () => {
   const plan = [parcel('a', '2026-11-15', '100000.00'), parcel('a', '2026-12-15', '100000.00'), parcel('a', '2027-01-15', '1000000.00'), parcel('a', '2026-11-15', '7.00', 0)];
   const row = rowOf({}, undefined, plan);

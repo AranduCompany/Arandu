@@ -121,8 +121,12 @@ test('correção de termos exige justificativa', async ({ page }) => {
   await panel.getByRole('button', { name: 'Corrigir termos (nova versão)' }).click();
   await panel.getByRole('button', { name: 'Gravar nova versão' }).click();
   await expect(page.getByText('Explique a correção.')).toBeVisible();
+  // O aviso é do campo, que recebe o foco, e some quando a pessoa escreve.
+  await expect(panel.getByLabel(/Justificativa da correção/)).toBeFocused();
+  await expect(panel.getByLabel(/Justificativa da correção/)).toHaveAttribute('aria-invalid', 'true');
   expect(calls.some((call) => call.path === 'contract-terms')).toBe(false);
   await panel.getByLabel(/Justificativa da correção/).fill('Indexador corrigido');
+  await expect(page.getByText('Explique a correção.')).toBeHidden();
   await panel.getByRole('button', { name: 'Gravar nova versão' }).click();
   await expect.poll(() => calls.find((call) => call.path === 'contract-terms')?.body).toMatchObject({ contract_id: CONTRACT, expected_version: 2, reason: 'Indexador corrigido' });
   await noHorizontalOverflow(page);

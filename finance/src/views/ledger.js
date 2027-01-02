@@ -1,6 +1,7 @@
 import { el, icon, plural, productLabel, formatDate, formatDateTime, textSpan, textStrong, textItem } from '../core.js';
 import { card, button, field, drawer, loading, errorState, emptyState, toast, formDrawer, toastError, tag } from '../ui.js';
 import { CONTRACT_CATEGORIES } from '../../../lib/finance/contract-terms.mjs';
+import { defaultPeriod } from '../../../lib/finance/default-period.mjs';
 import { attrsForHref } from '../../../lib/finance/record-links.mjs';
 import { entityName, loadEntities, outsideEntityText, selectedEntity } from './entities.js';
 import { withContractField } from './contract-field.js';
@@ -117,7 +118,7 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
   currentCtx = ctx;
   const entities = await loadEntities(ctx);
   const params = new URL(location.href).searchParams;
-  const year = new Date().getUTCFullYear();
+  const usual = defaultPeriod();
   const manage = ['admin', 'finance_manager'].includes(ctx.viewer?.role);
   const sources = {
     entities: [['', entities.scope === 'group' ? 'Todas as entidades' : 'Todas as minhas entidades'], ...entities.rows.map((x) => [x.id, entityName(entities, x.id)])],
@@ -128,7 +129,7 @@ export async function ledgerPage(ctx, { resource, title, subtitle, filters, scop
   };
   const controls = {}, initial = {};
   const filterField = ([key, label, kind]) => {
-    const control = kind === 'date' ? el('input', { type: 'date' }) : /^(start|end)\b/.test(kind) ? el('input', { type: 'date', value: `${year + Number(kind.split(':')[1] ?? 0)}-${kind.startsWith('start') ? '01-01' : '12-31'}` })
+    const control = kind === 'date' ? el('input', { type: 'date' }) : usual[kind] ? el('input', { type: 'date', value: usual[kind] })
       : el('select', {}, (sources[kind] || [['', 'Todos']]).map(([value, text]) => el('option', { value, text })));
     initial[key] = control.value;
     // Filtro vindo de link (ex.: contract_id) nunca se perde em silêncio: sem a

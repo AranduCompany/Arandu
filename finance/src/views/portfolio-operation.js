@@ -15,6 +15,7 @@ import { entityName, loadEntities } from './entities.js';
 import { SOURCES, amount, rateText } from './portfolio-shared.js';
 import { REACH_TITLE, covenantLink, reachText } from '../../../lib/finance/covenant-reach.mjs';
 import { covenantOverdue, covenantSituation } from '../../../lib/finance/covenant-panel-copy.mjs';
+import { measuredBefore } from '../../../lib/finance/debt-since-measurement.mjs';
 import { replacementText } from '../../../lib/finance/operation-endings-copy.mjs';
 import { leftoverLabel, leftoverText } from '../../../lib/finance/operation-leftovers-copy.mjs';
 
@@ -43,7 +44,7 @@ const wideCovenants = (ctx, facility) => lazySection(REACH_TITLE.scope, { testid
   render: ({ covenants }) => {
     if (covenants?.status !== 'available') throw new Error('covenants_unread');
     const items = covenants.items.filter((item) => covenantLink(item, facility) === 'scope');
-    return items.length ? recordRows(items.map((item) => [recordLink(ctx, 'obrigacao', item.obligation_id, item.title), tag(...covenantSituation(item)), [reachText(item), covenantOverdue(item, formatDate)].filter(Boolean).join('. ')])) : null;
+    return items.length ? recordRows(items.map((item) => [recordLink(ctx, 'obrigacao', item.obligation_id, item.title), tag(...covenantSituation(item)), [reachText(item), measuredBefore(item, facility) ? `Medido em ${formatDate(item.last_measurement.period_end)}, antes de esta dívida começar` : null, covenantOverdue(item, formatDate)].filter(Boolean).join('. ')])) : null;
   } });
 
 function operationView(ctx, { row, entities, result, manage, run, close, onSaved = null }) {
@@ -107,7 +108,7 @@ function operationView(ctx, { row, entities, result, manage, run, close, onSaved
       (row.active || facility.status === 'matured') && snapshots.length > 1 ? lazySection(row.active ? 'Do saldo anterior ao novo' : 'Do último saldo à quitação', { testid: 'record-reconciliation', empty: row.active ? 'Esta operação ainda não tem dois saldos que possam ser conferidos com os pagamentos.' : null,
         read: () => ctx.api(`balance-reconciliation?${new URLSearchParams({ organization_id: ctx.orgId ?? ctx.organization.id, facility_id: facility.id })}`), render: operationReconciliation }) : null,
       snapshots.length > 1 ? { title: 'Histórico de saldo', body: [list(snapshots.slice(0, SNAPSHOTS_SHOWN).map((item) => [formatDate(item.as_of), item.outstanding_amount === null || item.outstanding_amount === undefined ? `${money(item.used_limit_amount)} de uso` : money(item.outstanding_amount), SOURCES[item.source]])),
-        snapshots.length > SNAPSHOTS_SHOWN ? mutedText(`Mais ${plural(snapshots.length - SNAPSHOTS_SHOWN, 'fotografia anterior', 'fotografias anteriores')}.`) : null] } : null,
+        snapshots.length > SNAPSHOTS_SHOWN ? mutedText(`Mais ${plural(snapshots.length - SNAPSHOTS_SHOWN, 'saldo anterior', 'saldos anteriores')}.`) : null] } : null,
       guarantees.length ? { title: 'Garantias desta operação', body: [list(guarantees.map((item) => [item.description, item.committed_amount === null || item.committed_amount === undefined ? 'Sem valor' : amount(item.committed_amount, item.currency), GUARANTEE_KINDS[item.kind]]))] } : null,
       !stale && (canRefinance || replacing) ? { title: 'Avaliar mudança', body: [replacing ? mutedText(replacementText(replacing)) : null, el('div', { class: 'context-links' }, [
         replacing?.request ? linkButton('Ver solicitação', ctx.href(`/finance/rfq.html?id=${encodeURIComponent(replacing.request.id)}`), { size: 'sm', variant: 'ghost' }) : null,

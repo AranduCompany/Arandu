@@ -110,7 +110,7 @@ export function memberScopes(ctx, entities) {
         onSubmit(editor, async (event) => {
           event.preventDefault();
           const ids = [...editor.querySelectorAll('input[name="entity_ids"]:checked')].map((input) => input.value);
-          if (scope.value === 'entities' && !ids.length) { toast('Escolha ao menos uma entidade para o escopo restrito.', 'error'); return; }
+          if (scope.value === 'entities' && !ids.length) { toast('Escolha ao menos uma entidade para o escopo restrito.', 'error'); boxes.querySelector('input')?.focus(); return; }
           try {
             await ctx.send('entity-scopes', { organization_id: ctx.organization.id, user_id: member.user_id, scope: scope.value, entity_ids: ids }, 'PUT');
             toast('Escopo atualizado. A mudança vale na próxima leitura dessa pessoa.');
@@ -155,7 +155,7 @@ export function contractEntityControl(ctx, entities, contract) {
   select.add(new Option('Escolha a entidade…', ''));
   for (const row of entityTree(entities.rows)) if (row.status === 'active') select.add(new Option(`${row.depth ? '— ' : ''}${row.short_name || row.legal_name}`, row.id));
   const save = button('Atribuir entidade', { size: 'sm', onClick: async () => {
-    if (!select.value) { toast('Escolha a entidade do contrato.', 'error'); return; }
+    if (!select.value) { toast('Escolha a entidade do contrato.', 'error'); select.focus(); return; }
     if (!await confirmDialog({ title: 'Atribuir entidade ao contrato?', description: 'A atribuição é feita uma única vez e fica na trilha. Mudanças materiais posteriores entram como aditivo.', confirmLabel: 'Atribuir' })) return;
     try { await ctx.send('contract-entity', { contract_id: contract.id, legal_entity_id: select.value }); toast('Entidade atribuída ao contrato.'); ctx.reload(); }
     catch (error) { toastError(error); }

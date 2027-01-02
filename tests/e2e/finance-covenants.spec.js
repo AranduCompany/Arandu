@@ -170,3 +170,32 @@ test('cláusula que lê parte da dívida: a em dólar soma só dólar; a de curt
  await box.getByLabel(/^Dólar em/).fill('5');await box.getByRole('button',{name:'Usar esta dívida'}).click();await expect(d.getByLabel('Dívida em dólar (R$)')).toHaveValue('6.375.000,00');await expect(box).toContainText('em 1 operação em dólar até');
  await page.unrouteAll({behavior:'ignoreErrors'});const short=await measuring(page,DEBT,of('Dívida de curto prazo'));await short.box.getByRole('button').click();
  await expect(short.box).toContainText('A cláusula fala de “Dívida de curto prazo”, e esta soma é de toda a dívida registrada. Informe no campo só a parte que a cláusula conta.');await expect(short.box.getByRole('button',{name:/^Usar/})).toHaveCount(0);await expect(short.d.getByLabel('Dívida de curto prazo (R$)')).toHaveValue('');});
+
+// A medição fala do dia em que o período terminou; a dívida que começou depois não está nela (ARA-51, ARA-44).
+const GROSS=row(1,13,'2026-09-30','Dívida bruta / EBITDA',{...value('2',true),metric:'Dívida bruta / EBITDA',threshold:2.5});
+const owed=(on,rows,missing=[])=>({on,scope:'group',status:missing.length?'partial':'complete',movements_read:true,group_level:0,guarantees:[],missing,oldest:on,newest:on,currencies:rows.length?[{currency:'BRL',total:rows.reduce((sum,[,,amount])=>sum+Number(amount),0).toFixed(2),operations:rows.length}]:[],
+ operations:rows.map(([n,operation,amount])=>({facility_id:uid(n),operation,legal_entity_id:null,currency:'BRL',amount,balance_as_of:on}))});
+async function measured(page,{clause=GROSS,before,now,periods=[clause]}){await setup(page,'analyst',{rows:periods});const asked=[];
+ await page.route('**/api/finance/covenants/detail?**',route=>{const read={period:clause,measurements:[],evidence:[],reviews:[],waivers:[]};return route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,...(new URL(route.request().url()).searchParams.get('format')==='records'?{...read,record:clause}:presentCovenantDetail(read))})});});
+ await page.route('**/api/finance/covenants?**format=records**',route=>route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,rows:periods})}));
+ await page.route('**/api/finance/registered-debt?**',route=>{const on=new URL(route.request().url()).searchParams.get('on');asked.push(on);const registry=on===clause.period_end?before:now;return registry?route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,registry})}):route.fulfill({status:502,contentType:'application/json',body:JSON.stringify({ok:false,error:'Fonte indisponível'})});});
+ await page.goto(`/finance/covenants.html?painel=covenant:${clause.id}`);const d=page.locator('dialog.drawer-record');await expect(d.getByRole('heading',{name:'Períodos'}).or(d.getByText('Cláusula 10.2')).first()).toBeVisible();return{d,asked,box:d.getByTestId('record-since')};}
+const GIRO=[71,'Capital de giro','1000000.00'],SAFRA=[72,'Capital de giro da safra','300000.00'];
+test('covenant medido antes de uma dívida nova: o painel diz qual, quanto a dívida subiu e se a alta cabe na folga, sem mudar o índice',async({page},info)=>{
+ const{asked,box}=await measured(page,{before:owed('2026-09-30',[GIRO]),now:owed('2026-10-10',[GIRO,SAFRA])});
+ await expect(box).toContainText(/Na carteira, a dívida subiu R\$\s300\.000,00 \(cerca de 30%\): de R\$\s1\.000\.000,00 em 30 de set de 2026 para R\$\s1\.300\.000,00 em/);
+ await expect(box.locator('li')).toHaveText([/^1 dívida que não estava na medição: Capital de giro da safra, R\$\s300\.000,00\.$/]);
+ await expect(box).toContainText('Com o mesmo EBITDA, a alta é maior do que a folga da medição, de cerca de 25%.');await expect(box).toContainText('O índice medido não muda. A próxima medição usa a dívida do fim do próximo período.');await expect(box).not.toContainText('caixa');
+ await expect(box.getByRole('link',{name:'Testar a cláusula com a dívida de hoje'})).toHaveAttribute('href',new RegExp(`cenario=combined&clausula=${uid(1)}`));expect(asked).toHaveLength(2);
+ if(process.env.SHOTS)await box.screenshot({path:`${process.env.SHOTS}/covenant-depois-${info.project.name}.png`});
+ expect(await box.innerText()).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-|\d{4}-\d{2}-\d{2}|undefined|null/);expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);});
+test('dívida líquida não compara com a folga; soma incompleta diz a dívida nova sem inventar a diferença; leitura que falha é dita',async({page})=>{
+ const net={...GROSS,title:'Dívida líquida / EBITDA',facts:{...GROSS.facts,metric:'Dívida líquida / EBITDA'}};
+ let{box}=await measured(page,{clause:net,before:owed('2026-09-30',[GIRO]),now:owed('2026-10-10',[GIRO,SAFRA])});await expect(box).toContainText('A cláusula usa dívida líquida: o caixa também conta.');await expect(box).not.toContainText('mesmo EBITDA');
+ await page.unrouteAll({behavior:'ignoreErrors'});({box}=await measured(page,{before:owed('2026-09-30',[],[{facility_id:uid(71),operation:'Capital de giro',legal_entity_id:null,currency:'BRL',reason:'no_balance',balance_as_of:null,first_after:null}]),now:owed('2026-10-10',[GIRO,SAFRA])}));
+ await expect(box).toContainText('Falta saldo de alguma operação em um dos dois dias. Por isso, não dá para dizer quanto a dívida mudou desde 30 de set de 2026.');await expect(box).toContainText('1 dívida que não estava na medição: Capital de giro da safra');await expect(box).not.toContainText('subiu');
+ await page.unrouteAll({behavior:'ignoreErrors'});({box}=await measured(page,{before:owed('2026-09-30',[GIRO]),now:null}));await expect(box).toContainText('Não foi possível ler isto agora.');await expect(box.getByRole('button',{name:'Tentar de novo'})).toBeVisible();});
+test('sem mudança na dívida, ou com um período mais novo já medido, o painel não abre a seção',async({page})=>{
+ let{box,asked}=await measured(page,{before:owed('2026-09-30',[GIRO]),now:owed('2026-10-10',[GIRO])});await expect.poll(()=>asked.length).toBe(2);await expect(box).toHaveCount(0);
+ await page.unrouteAll({behavior:'ignoreErrors'});const newer={...GROSS,id:uid(14),period_end:'2026-10-05',due_on:'2026-10-08'};({box,asked}=await measured(page,{before:owed('2026-09-30',[GIRO]),now:owed('2026-10-10',[GIRO,SAFRA]),periods:[GROSS,newer]}));
+ await expect(box).toHaveCount(0);expect(asked).toEqual([]);});

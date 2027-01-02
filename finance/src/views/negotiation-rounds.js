@@ -5,7 +5,7 @@
 // autoridade. Não exibe ids, enums nem ISO; nomes vêm dos convites já carregados.
 import { chosenText } from '../../../lib/finance/process-closing.mjs';
 import { el, icon, money, percent, formatDate, formatDateTime, textSpan, textStrong } from '../core.js';
-import { card, button, linkButton, emptyState, errorState, loading, moneyControl, rateControl, mutedText, field, toast, toastError, confirmDialog } from '../ui.js';
+import { card, button, linkButton, emptyState, errorState, loading, moneyControl, rateControl, mutedText, field, fieldsBlocked, toast, toastError, confirmDialog, promptDialog } from '../ui.js';
 import { RFQ_STATUSES_FOR_ROUNDS } from '../../../lib/finance/negotiation-rounds.mjs';
 import {
   stateText, comparisonRows, companyActions, decisionRows, institutionAction, ballFor, historyRows, AMORTIZATION_LABEL
@@ -193,8 +193,9 @@ function createRoundCard(ctx, rfq, accepted, rounds, onDone) {
   const localValue = new Date(localDefault.getTime() - localDefault.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   const deadline = el('input', { type: 'datetime-local', name: 'deadline', required: true, value: localValue });
   const approval = el('input', { type: 'checkbox', name: 'approval_required', checked: true });
+  const invited = el('div', { class: 'stack' }, boxes);
   const form = el('form', { class: 'stack' }, [
-    field({ label: 'Instituições da rodada', control: el('div', { class: 'stack' }, boxes), hint: 'Selecione de 1 a 10 instituições.' }),
+    field({ label: 'Instituições da rodada', control: invited, hint: 'Selecione de 1 a 10 instituições.' }),
     field({ label: 'Prazo para respostas', control: deadline }),
     el('label', { class: 'checkbox-row' }, [approval, textSpan('Exigir aprovação antes da decisão')]),
     mutedText('Com aprovação exigida, a rodada só é decidida depois que a proposta escolhida for aprovada na aba Aprovações, e por alguém que não criou a rodada, não pediu nem deu a aprovação. A política da empresa pode exigir aprovação mesmo sem esta marca.', 'p'),
@@ -203,8 +204,7 @@ function createRoundCard(ctx, rfq, accepted, rounds, onDone) {
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const picked = [...form.querySelectorAll('input[name=institution]:checked')].map((node) => node.value);
-    if (!picked.length) { toast('Selecione ao menos uma instituição.', 'error'); return; }
-    if (!deadline.value) { toast('Informe o prazo.', 'error'); return; }
+    if (fieldsBlocked([[invited, !picked.length, 'Selecione ao menos uma instituição.'], [deadline, !deadline.value, 'Informe o prazo.']])) return;
     const submit = form.querySelector('button[type=submit]');
     submit.disabled = true;
     const ok = await send(ctx, `create:${rfq.id}:${nextNumber}`, {
@@ -319,16 +319,10 @@ function counterForm(ctx, round, row, onDone) {
 }
 
 async function cancelRound(ctx, round, onDone) {
-  const reason = el('input', { type: 'text', id: 'neg-cancel-reason', maxlength: '500', required: true, 'aria-label': 'Motivo do cancelamento' });
-  const ok = await confirmDialog({
-    title: `Cancelar a rodada ${round.number}?`,
-    description: 'O histórico é preservado. As instituições deixam de poder responder nesta rodada.',
-    body: field({ label: 'Motivo', control: reason, required: true }),
-    confirmLabel: 'Cancelar rodada', tone: 'danger'
-  });
-  if (!ok) return null;
-  if (!reason.value.trim()) { toast('Informe o motivo do cancelamento.', 'error'); return null; }
-  const done = await send(ctx, `cancel:${round.id}:${round.version}`, { action: 'cancel', round_id: round.id, reason: reason.value.trim(), expected_version: round.version }, 'Rodada cancelada.');
+  const reason = await promptDialog({ title: `Cancelar a rodada ${round.number}?`, description: 'O histórico é preservado. As instituições deixam de poder responder nesta rodada.',
+    label: 'Motivo do cancelamento', minLength: 3, maxLength: 500, confirmLabel: 'Cancelar rodada', tone: 'danger' });
+  if (reason === null) return null;
+  const done = await send(ctx, `cancel:${round.id}:${round.version}`, { action: 'cancel', round_id: round.id, reason, expected_version: round.version }, 'Rodada cancelada.');
   if (done) onDone();
   return null;
 }

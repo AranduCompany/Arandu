@@ -311,7 +311,7 @@ function passportSnapshotCard(ctx, rfq) {
   // Marcador vazio: o cartão só entra quando há fotografia (sem estado de carga sobrando).
   const slot = el('div', { hidden: true });
   const body = el('div');
-  const node = card({ title: 'Dados do perfil financeiro', subtitle: 'Fotografia do perfil no momento da criação. Mudanças posteriores no perfil não alteram este processo.', id: 'passport', body });
+  const node = card({ title: 'Dados do perfil financeiro', subtitle: 'O perfil como estava quando a solicitação foi criada. Mudanças posteriores no perfil não alteram este processo.', id: 'passport', body });
   ctx.api(`rfq-passport?organization_id=${ctx.orgId}&rfq_id=${encodeURIComponent(rfq.id)}`).then(async ({ rows }) => {
     if (!rows?.length) return;
     // Rótulos do Passport só quando há fotografia: fora do carregamento inicial da rota.

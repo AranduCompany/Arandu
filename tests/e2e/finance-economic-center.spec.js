@@ -1418,6 +1418,27 @@ test('Central: investigação repetida ocupa uma linha, e o covenant leva ao cen
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
+// ARA-51/ARA-44: a medição boa é de antes da dívida nova. A fila diz isso, sem chamar de descumprimento.
+test('Central: covenant dentro do limite, medido antes de uma dívida nova, entra na fila e diz qual dívida ficou de fora',async({page},info)=>{
+  const CLAUSE='00000000-0000-4000-8000-0000000000c7',structure=debtStructure(),op=structure.structure.operations[0];
+  op.began_on='2026-10-15';op.outstanding='2000000.00';op.balance_state='known';
+  const item={obligation_id:CLAUSE,title:'Dívida líquida / EBITDA',legal_entity_id:null,contract_id:null,attention:'ok',overdue_periods:0,metric:'Dívida líquida / EBITDA',operator:'≤',threshold:'3',unit:'ratio',reach:{counts:'debt',currency:null,entities:null},
+    last_measurement:{value:'2.1',period_end:'2026-09-30',within_limit:true,headroom:'0.9',waived_until:null},next:{due_on:'2027-03-03'}};
+  structure.covenants={status:'available',counts:{not_measured:0},items:[item]};
+  await setup(page,{structure});
+  await open(page);
+  const row=page.locator('[data-testid="center-item"][data-kind="covenant"]');
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('Dívida nova depois da medição');
+  await row.locator('.res-title').click();
+  const panel=page.getByRole('dialog');
+  await expect(panel).toContainText(new RegExp(`O índice medido ficou dentro do limite, com folga de 0,9x\\. A medição de 30/09/2026 não inclui 1 dívida que começou depois: ${op.operation}, R\\$\\s2\\.000\\.000,00\\.`));
+  await expect(panel).not.toContainText('descumprimento');
+  if(process.env.SHOTS)await panel.screenshot({path:`${process.env.SHOTS}/central-depois-${info.project.name}.png`});
+  await expect(panel.getByRole('link',{name:'Simular em um cenário'})).toHaveAttribute('href',new RegExp(`clausula=${CLAUSE}`));
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
 // ARA-58/ARA-51: cenário guardado não é pendência. Volta à fila quando os registros mudam, com a ida para refazer.
 test('Central: solicitação com o prazo encerrado entra na fila com o passo da empresa; a que espera a instituição, não',async({page})=>{
   await setup(page,{structure:debtStructure()});

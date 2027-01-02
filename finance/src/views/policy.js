@@ -8,7 +8,7 @@
 // tudo cai no fluxo de aprovação manual de antes.
 
 import { el, icon, notHere, formatDateTime, timeAgo, ROLE_LABELS, textSpan, textStrong, plural } from '../core.js';
-import { button, tag, pill, field, emptyState, errorState, loading, toast, confirmDialog, discardDialog, promptDialog, drawer, onSubmit, moneyControl, mutedText, toastError } from '../ui.js';
+import { button, tag, pill, field, fieldsBlocked, emptyState, errorState, loading, toast, confirmDialog, discardDialog, promptDialog, drawer, onSubmit, moneyControl, mutedText, toastError } from '../ui.js';
 import { memberName, memberTitle } from './shared/people.js';
 import {
   POLICY_FACTS, POLICY_ROLES, STAGE_SCOPES, PRODUCTS, PROVIDER_STATUS, STEP_REASON_CODES, EXCEPTION_REASON_CODES, FLAG_KINDS,
@@ -446,11 +446,11 @@ export function delegationSettings(ctx) {
       .map((member) => el('option', { value: member.user_id, text: `${member.display_name || memberName(ctx.members, member.user_id)} · ${ROLE_LABELS[member.role] || member.role}` }))]);
     const ends = el('input', { type: 'date' });
     const reason = el('input', { maxlength: '500', placeholder: 'Ex.: férias de 10 a 20/11' });
-    const form = el('form', { class: 'policy-inline', novalidate: true }, [field({ label: 'Substituto', control: delegate }), field({ label: 'Até', control: ends }), field({ label: 'Motivo', control: reason }),
+    const form = el('form', { class: 'policy-inline', novalidate: true }, [field({ label: 'Substituto', control: delegate, required: true }), field({ label: 'Até', control: ends, required: true }), field({ label: 'Motivo', control: reason, required: true }),
       button('Delegar', { type: 'submit', size: 'sm', iconName: 'send' })]);
     onSubmit(form, async (event) => {
       event.preventDefault();
-      if (!delegate.value || !ends.value) { toast('Escolha o substituto e a data final.', 'error'); return; }
+      if (fieldsBlocked([[delegate, !delegate.value, 'Escolha quem substitui você.'], [ends, !ends.value, 'Informe até quando.'], [reason, reason.value.trim().length < 3, 'Informe o motivo da delegação.']])) return;
       try {
         await ctx.send('approval-delegations', { organization_id: ctx.organization.id, delegate_id: delegate.value, starts_at: new Date().toISOString(), ends_at: `${ends.value}T23:59:00`, reason: reason.value.trim() });
         toast('Delegação registrada.'); render();

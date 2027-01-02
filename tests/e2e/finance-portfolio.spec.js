@@ -168,6 +168,13 @@ test('painel da operação mostra a cláusula do grupo que conta esta dívida; l
   await expect(section).toContainText('Mede a dívida de todo o grupo. 1 período vencido sem medição registrada, desde 03 de dez de 2026');
   expect(asked).toEqual([null, null]);
   await noHorizontalOverflow(page);
+  // A última medição é de antes de esta dívida começar: o número medido não fala dela.
+  items = [clause({ attention: 'ok', overdue_periods: 0, overdue_since: null, last_measurement: { period_end: '2020-12-31', value: '2.1', within_limit: true } })];
+  const started = { ...PORTFOLIO, facilities: [{ ...PORTFOLIO.facilities[0], starts_on: '2021-02-10' }, ...PORTFOLIO.facilities.slice(1)] };
+  await page.route('**/api/finance/portfolio?**', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, ...started }) }));
+  await page.reload();
+  await page.getByRole('button', { name: 'Conta garantida', exact: true }).click();
+  await expect(section).toContainText('Mede a dívida de todo o grupo. Medido em 31 de dez de 2020, antes de esta dívida começar');
   // Nenhuma cláusula conta esta dívida: a seção sai, porque a do contrato já diz o que há nele.
   items = [];
   await page.reload();
@@ -176,14 +183,14 @@ test('painel da operação mostra a cláusula do grupo que conta esta dívida; l
   await expect(section).toHaveCount(0);
 });
 
-test('registrar fotografia de saldo envia data, origem e valor', async ({ page }) => {
+test('registrar saldo envia data, origem e valor', async ({ page }) => {
   const calls = await mockSession(page);
   await page.goto('/finance/portfolio.html');
   await page.getByRole('button', { name: 'Conta garantida', exact: true }).click();
   await page.getByRole('dialog', { name: 'Conta garantida' }).getByRole('button', { name: 'Registrar saldo' }).click();
   await page.getByLabel(/Uso do limite/).fill('6500000');
   await page.getByLabel('Origem', { exact: true }).selectOption('statement');
-  await page.getByRole('button', { name: 'Registrar fotografia' }).click();
+  await page.getByRole('dialog', { name: 'Saldo de Conta garantida' }).getByRole('button', { name: 'Registrar saldo' }).click();
   await expect.poll(() => calls.find((call) => call.path === 'facility-balances')?.body).toMatchObject({ facility_id: FACILITY, used_limit_amount: '6500000', source: 'statement' });
 });
 
@@ -195,7 +202,7 @@ test('dado que falta: o link abre o formulário da operação, grava e oferece a
   // O pedido sai do endereço; a operação em foco continua nele.
   await expect(page).toHaveURL(`/finance/portfolio.html#facility-${FACILITY}`);
   await dialog.getByLabel('Saldo devedor').fill('5000000');
-  await dialog.getByRole('button', { name: 'Registrar fotografia' }).click();
+  await dialog.getByRole('button', { name: 'Registrar saldo' }).click();
   await expect.poll(() => calls.filter((c) => c.path === 'facility-balances' && c.method === 'POST').length).toBe(1);
   expect(calls.find((c) => c.path === 'facility-balances' && c.method === 'POST').body).toMatchObject({ facility_id: FACILITY, outstanding_amount: '5000000' });
   await expect(page.getByRole('link', { name: 'Voltar à Central' })).toHaveAttribute('href', '/finance/economic-center.html');
@@ -218,7 +225,7 @@ test('quem veio de um cenário volta a ele com um toque depois de gravar, e de o
   await page.goto(`/finance/portfolio.html?acao=registrar-saldo#facility-${FACILITY}`);
   const dialog = page.getByRole('dialog', { name: 'Saldo de Conta garantida' });
   await dialog.getByLabel('Saldo devedor').fill('5000000');
-  await dialog.getByRole('button', { name: 'Registrar fotografia' }).click();
+  await dialog.getByRole('button', { name: 'Registrar saldo' }).click();
   await expect(page.getByRole('status').getByRole('link', { name: 'Voltar ao cenário' })).toHaveAttribute('href', back);
   await expect(page.getByTestId('return-strip')).toContainText('Você saiu de Cenários (Empresa A).');
 });
@@ -480,8 +487,12 @@ test('cronograma prefixado: a prestação fixa pede a taxa mensal, que não é g
   await expect(dialog.getByLabel('Periodicidade')).toBeHidden();
   await dialog.getByLabel('Primeira parcela').fill('2027-01-15');
   await dialog.getByLabel('Número de parcelas').fill('2');
+  // Condições informadas e parcelas ainda não montadas: o passo que falta é dito, com o foco no botão.
+  await dialog.getByRole('button', { name: 'Registrar cronograma' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Use "Preencher parcelas" e confira antes de registrar.');
+  await expect(dialog.getByRole('button', { name: 'Preencher parcelas' })).toBeFocused();
   await dialog.getByRole('button', { name: 'Preencher parcelas' }).click();
-  await expect(dialog.getByRole('alert')).toContainText('informe a taxa mensal do contrato');
+  await expect(dialog.getByText('informe a taxa mensal do contrato')).toBeVisible();
   await rate.fill('1');
   await dialog.getByRole('button', { name: 'Preencher parcelas' }).click();
   await expect(dialog.getByLabel('Principal da parcela').first()).toHaveValue('497,51');
@@ -505,7 +516,14 @@ test('cronograma já registrado: abre com as parcelas gravadas e corrige uma sem
   await dialog.getByRole('button', { name: 'Adicionar parcela' }).click();
   await dialog.getByLabel('Principal da parcela').nth(3).fill('10');
   await dialog.getByRole('button', { name: 'Registrar cronograma' }).click();
-  await expect(page.getByText('Há parcela sem data ou sem valor. Complete ou remova.')).toBeVisible();
+  // O que falta é dito junto da lista, com o foco na parcela a completar, e some quando a pessoa corrige.
+  await expect(dialog.getByRole('alert')).toHaveText('Há parcela sem data ou sem valor. Complete ou remova.');
+  await expect(dialog.getByLabel('Vencimento da parcela').nth(3)).toBeFocused();
+  await dialog.getByLabel('Vencimento da parcela').nth(3).fill('2027-06-30');
+  await expect(dialog.getByRole('alert')).toBeHidden();
+  await dialog.getByRole('button', { name: 'Registrar cronograma' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Há duas parcelas na mesma data. Some as do mesmo dia.');
+  await expect(dialog.getByLabel('Vencimento da parcela').nth(3)).toHaveAttribute('aria-invalid', 'true');
   expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
   await dialog.getByRole('button', { name: 'Remover' }).nth(3).click();
   await dialog.getByRole('button', { name: 'Registrar cronograma' }).click();
@@ -705,10 +723,17 @@ test('primeiro registro sem instituição: ela é cadastrada junto, e tentar de 
   await page.route('**/api/finance/facilities', (route) => { if (!refused) return route.fallback(); refused = false; return route.fulfill({ status: 503, json: { ok: false, error: 'Não foi possível gravar agora.' } }); });
   await page.goto('/finance/portfolio.html?acao=registrar-facility');
   const dialog = page.getByRole('dialog', { name: 'Registrar operação', exact: true });
+  // Tudo o que falta é dito de uma vez, cada um no seu campo, com o foco no primeiro.
+  await dialog.getByRole('button', { name: 'Registrar', exact: true }).click();
+  await expect(dialog.getByText('Informe o nome da operação.')).toBeVisible();
+  await expect(dialog.getByText('Informe o nome da nova instituição.')).toBeVisible();
+  await expect(dialog.locator('[name=name]')).toBeFocused();
   await dialog.locator('[name=name]').fill('Capital de giro CDI');
+  await expect(dialog.getByText('Informe o nome da operação.')).toBeHidden();
   await dialog.locator('[name=principal_amount]').fill('3.000.000,00');
   await dialog.getByRole('button', { name: 'Registrar', exact: true }).click();
-  await expect(page.getByText('Informe o nome da nova instituição.')).toBeVisible();
+  await expect(dialog.getByText('Informe o nome da nova instituição.')).toBeVisible();
+  await expect(dialog.getByLabel(/^Nome da instituição/)).toBeFocused();
   expect(calls.some((call) => call.method === 'POST')).toBe(false);
   await dialog.getByLabel(/^Nome da instituição/).fill('Banco Horizonte');
   await dialog.getByRole('button', { name: 'Registrar', exact: true }).click();
@@ -937,7 +962,7 @@ test('operações: filtro, busca e grupo ficam no endereço e sobrevivem a uma g
   await page.getByRole('button', { name: 'Registrar saldo de Frota nova' }).click();
   const dialog = page.getByRole('dialog', { name: 'Saldo de Frota nova' });
   await dialog.getByLabel('Saldo devedor').fill('100');
-  await dialog.getByRole('button', { name: 'Registrar fotografia' }).click();
+  await dialog.getByRole('button', { name: 'Registrar saldo' }).click();
   await expect.poll(() => calls.filter((c) => c.path === 'facility-balances').length).toBe(1);
   await expect(dialog).toHaveCount(0);
   await expect(chips.getByRole('button', { name: /Sem saldo/ })).toHaveAttribute('aria-pressed', 'true');
@@ -1013,7 +1038,8 @@ test('encerrar operação: saldo zero com data e referência, depois sai das ati
   await expect(form.getByLabel(/^Data da quitação/)).toHaveAttribute('min', '2026-09-30');
   await expect(form.getByLabel(/^Data da quitação/)).toHaveAttribute('max', '2026-10-05');
   await form.getByRole('button', { name: 'Encerrar operação' }).click();
-  await expect(page.getByText('Informe a referência da quitação.')).toBeVisible();
+  await expect(form.getByText('Informe a referência da quitação.')).toBeVisible();
+  await expect(form.getByLabel(/^Referência/)).toBeFocused();
   await form.getByLabel(/^Referência/).fill('Termo de quitação 77');
   await form.getByRole('button', { name: 'Encerrar operação' }).click();
   await expect(page.getByText(/O saldo zero foi registrado, mas a operação continua ativa/)).toBeVisible();
